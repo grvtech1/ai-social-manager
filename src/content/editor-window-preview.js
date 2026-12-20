@@ -8,18 +8,20 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { currentVersion } from './store.js';
 import { getEditorDraft } from './edit-drafts.js';
-import { LINES_ENGINE, planStoryJoin } from './story-plan.js';
+import { LINES_ENGINE, planStoryJoin, storedGeometry } from './story-plan.js';
 import { takesOf } from './takes-job.js';
 import { rangeSettings } from './editor-range-preview.js';
 import { keepPreview, readKept, rememberRequest } from './editor-window-store.js';
 import { joinTakes, matchFor } from '../media/assemble.js';
 import { joinPart } from '../edit/speed-ranges.js';
 import { PREVIEW, previewSettings, renderContent, sceneLayouts } from '../media/render.js';
+import { insertDrawState } from '../media/insert-overlay.js';
 import { parseTranscript, savedTranscript } from '../media/transcript.js';
 import { TRANSCRIPT_CLOCK } from '../cloud/asr-kaggle.js';
 import { FPS } from '../edit/cut.js';
 import { sentences } from '../edit/lines.js';
-import { sliceEdit, windowOf } from '../edit/window.js';
+import { sliceEdit, sliceSegments, windowOf } from '../edit/window.js';
+import { insertSpans } from '../edit/insert-spans.js';
 import { assertDiskSpace } from '../ops/prune.js';
 import { paths } from '../config.js';
 import { insideDir } from '../core/safe-paths.js';
@@ -28,8 +30,17 @@ import { canonicalJson, nowIso, sha256 } from '../core/util.js';
 
 // Change this when what a section preview shows changes, so an older kept preview is not answered for it.
 export const WINDOW_PREVIEW_VERSION = 1;
+// Change this when what a section preview does with editor cards changes (which inserts it keeps, where they land); a preview made with cards is then made again.
+export const WINDOW_CARDS_VERSION = 1;
 const WINDOW_ASSET_ID = 'ast_window_preview';
 const r3 = (x) => Math.round(x * 1000) / 1000;
+
+/** The settings a section key hashes: never `production.editorCards` (whether cards matter is told by `cardsV` alone), so the switch's default moves no saved key. */
+export function keySettings(settings) {
+  if (!settings?.production || !Object.hasOwn(settings.production, 'editorCards')) return settings;
+  const { editorCards: _switch, ...production } = settings.production;
+  return { ...settings, production };
+}
 
 /** The draft package he has open (`rev`), when it is a recording made from takes; else a 409. */
 function recordingDraft(db, contentId, rev) {
@@ -50,7 +61,8 @@ export const roundFrom = (from) => Math.round(from * 10) / 10;
 
 /**
  * The checked request { pkg, takeRows, from, requestKey }: `from` taken to 0.1 s; requestKey is the same for the same
- * draft, takes, settings and request (no file is read, so the route can answer a kept preview at once).
+ * draft, takes, settings and request (no file is read, so the route can answer a kept preview at once). `cards`: this
+ * section draws editor cards (switch on, a drawable insert, a version that may still change; the same gate as the master).
  */
 export function windowRequest(db, settings, contentId, { rev, from: hint, length }) {
   const pkg = recordingDraft(db, contentId, rev);
@@ -59,8 +71,9 @@ export function windowRequest(db, settings, contentId, { rev, from: hint, length
   const takeRows = Object.fromEntries(rows.map((t) => [t.id, t]));
   const takes = rows.map((t) => ({ id: t.id, path: t.path, sha256: t.sha256, meta: t.meta_json }));
   const from = roundFrom(hint);
-  const requestKey = sha256(canonicalJson({ v: WINDOW_PREVIEW_VERSION, from, length, pkg, takes, settings }));
-  return { pkg, takeRows, from, requestKey };
+  const cards = insertDrawState({ db, settings, version: currentVersion(db, contentId), pkg, clip: null }) !== null;
+  const requestKey = sha256(canonicalJson({ v: WINDOW_PREVIEW_VERSION, from, length, pkg, takes, settings: keySettings(settings), ...(cards ? { cardsV: WINDOW_CARDS_VERSION } : {}) }));
+  return { pkg, takeRows, from, requestKey, cards };
 }
 
 /**
@@ -85,8 +98,10 @@ function windowMarkers(pkg, ids, edit, t0) {
 /**
  * The package the render draws the window from: { pkg, lines, markers }. The points in the window, each said only as
  * far as its lines in it (line ids renumbered to the trimmed text, which the captions read), and where each starts.
+ * `cards` (null: the package is handed over exactly as it is): { geometry } of the window clip; only the inserts that land
+ * inside the window are kept, none without geometry (nothing can be placed).
  */
-export function miniPackage(pkg, part, { edit = null, t0 = 0 } = {}) {
+export function miniPackage(pkg, part, { edit = null, t0 = 0, cards = null } = {}) {
   const ids = [...new Set(part.lines.map((l) => l.sceneId))];
   const renamed = new Map();
   const scenes = ids.map((id) => {
@@ -98,11 +113,43 @@ export function miniPackage(pkg, part, { edit = null, t0 = 0 } = {}) {
     return { ...scene, narration: kept.map((l) => said[lineIndex(l.id)]).filter(Boolean).join(' ') };
   });
   const lines = part.lines.map((l) => ({ ...l, id: renamed.get(l.id) }));
-  return { pkg: { ...pkg, scenes }, lines, markers: windowMarkers(pkg, ids, edit, t0) };
+  return { pkg: { ...(cards ? withInsertsInside(pkg, cards.geometry) : pkg), scenes }, lines, markers: windowMarkers(pkg, ids, edit, t0) };
 }
 
-/** The window clip as the render reads a camera clip joined line by line: its words, point starts and join. */
-function windowAsset(part, mini, file) {
+/**
+ * The package with only the inserts that land in the window. None landing leaves the `inserts` key out (the schema wants at
+ * least one), and an editSettings left empty is dropped, as clearing the last insert does (edit-inserts.js).
+ */
+function withInsertsInside(pkg, geometry) {
+  const { inserts: _all, ...others } = pkg.editSettings ?? {};
+  const inserts = insertsInside(pkg, geometry);
+  const editSettings = inserts.length ? { ...others, inserts } : others;
+  const { editSettings: _was, ...bare } = pkg;
+  return Object.keys(editSettings).length ? { ...bare, editSettings } : bare;
+}
+
+/** The package's inserts that map to a piece of the window (the mapper of the master draw, on the window's geometry), in their order. */
+function insertsInside(pkg, geometry) {
+  const inserts = pkg.editSettings?.inserts ?? [];
+  if (!geometry) return [];
+  const spans = insertSpans(geometry, inserts);
+  const landed = new Set(spans.filter((span) => !span.dropped).map((span) => span.key));
+  return inserts.filter((insert) => landed.has(`${insert.takeId}:${insert.fromWord}`));
+}
+
+/**
+ * The plan's cut geometry for the window's frames { f0, f1 }, on the window's clock (it starts at frame 0): the same parts
+ * as `part.segments` (the same trim), each kept-word core held inside its trimmed part. Null for a plan without geometry.
+ */
+export function windowGeometry(geometry, win) {
+  if (!geometry) return null;
+  const hold = (t, s) => Math.min(s.out, Math.max(s.in, t));
+  const segments = sliceSegments(geometry.segments, win.f0, win.f1, geometry.speed ?? 1).map((s) => ({ ...s, wordsIn: hold(s.wordsIn, s), wordsOut: hold(s.wordsOut, s) }));
+  return { segments, speed: geometry.speed ?? 1, shifts: geometry.shifts };
+}
+
+/** The window clip as the render reads a camera clip joined line by line: its words, point starts, join and cut geometry. */
+function windowAsset(part, mini, file, geometry = null) {
   const words = part.words.filter((w) => w.text.trim()).map((w) => ({ text: w.text.slice(0, 40), start: w.start, end: w.end }));
   const transcript = parseTranscript({ source: 'a section of the joined takes', method: 'asr', clock: TRANSCRIPT_CLOCK, words }, { duration: part.seconds + 0.5 });
   const meta = {
@@ -110,7 +157,8 @@ function windowAsset(part, mini, file) {
     ...(mini.markers ? { markers: mini.markers } : {}),
     joinedFrom: {
       engine: LINES_ENGINE, tight: true, speed: part.speed,
-      segments: part.segments.map((s) => ({ sceneId: s.sceneId, lineId: s.lineId, takeId: s.takeId, in: s.in, out: s.out, frames: s.frames, ...(s.speed ? { speed: s.speed } : {}) })),
+      segments: part.segments.map((s, k) => ({ sceneId: s.sceneId, lineId: s.lineId, takeId: s.takeId, in: s.in, out: s.out, frames: s.frames, ...(s.speed ? { speed: s.speed } : {}), ...(geometry ? storedGeometry(geometry.segments[k]) : {}) })),
+      ...(geometry ? { shifts: geometry.shifts } : {}),
       cuts: part.cuts, lines: mini.lines,
     },
   };
@@ -121,11 +169,11 @@ function windowAsset(part, mini, file) {
  * What the window shows, hashed: its frames, parts (with each take's file hash), words, lines, package and settings,
  * and what the colour and loudness match is measured from (every part of the whole join, the takes' levels).
  */
-function windowKey({ win, part, mini, edit, takeRows, settings }) {
+function windowKey({ win, part, mini, edit, takeRows, settings, cards }) {
   const take = (id) => ({ path: takeRows[id]?.path, sha256: takeRows[id]?.sha256, lufs: takeRows[id]?.meta?.takeLook?.lufs ?? null });
   const segments = part.segments.map((s) => ({ ...s, take: take(s.takeId) }));
   const whole = edit.segments.map((s) => ({ takeId: s.takeId, in: s.in, out: s.out, frames: s.frames, take: take(s.takeId) }));
-  return sha256(canonicalJson({ v: WINDOW_PREVIEW_VERSION, frames: [win.f0, win.f1], segments, whole, speed: part.speed, words: part.words, lines: mini.lines, markers: mini.markers, pkg: mini.pkg, settings, preview: PREVIEW }));
+  return sha256(canonicalJson({ v: WINDOW_PREVIEW_VERSION, frames: [win.f0, win.f1], segments, whole, speed: part.speed, words: part.words, lines: mini.lines, markers: mini.markers, pkg: mini.pkg, settings: keySettings(settings), preview: PREVIEW, ...(cards ? { cardsV: WINDOW_CARDS_VERSION } : {}) }));
 }
 
 /** A render row of this content made by this preview: its folder (only when it is ours) and the row go. */
@@ -142,7 +190,7 @@ function dropRender(db, contentId, row) {
 const leftRows = (db, contentId, since) => db.all("SELECT id, dir FROM renders WHERE content_id = ? AND status IN ('range_previewing', 'range_preview_failed', 'range_preview') AND created_at >= ?", contentId, since);
 
 /** Join the window from the original takes into `out` and render it; returns the finished file (moved into `work`). */
-async function makeWindow({ db, secrets, settings, contentId, takeRows, edit, part, mini, work, deps, log }) {
+async function makeWindow({ db, secrets, settings, contentId, takeRows, edit, part, mini, geometry, work, deps, log }) {
   const out = path.join(work, 'window.mp4');
   const onFiles = (segs) => segs.map((s) => joinPart(takeRows[s.takeId].path, s));
   const levels = Object.fromEntries(Object.values(takeRows).map((t) => [t.path, t.meta?.takeLook?.lufs ?? null]));
@@ -151,7 +199,7 @@ async function makeWindow({ db, secrets, settings, contentId, takeRows, edit, pa
   await deps.join({ segments: onFiles(part.segments), out, preset: previewSettings(settings).hardware.x264Preset, levels, speed: part.speed, match, log });
   const result = await deps.render({
     db, secrets, settings: rangeSettings(settings), contentId, log, force: true, preview: true,
-    sceneRange: { from: 0, to: mini.pkg.scenes.length - 1 }, packageHint: mini.pkg, presenterOverride: windowAsset(part, mini, out),
+    sceneRange: { from: 0, to: mini.pkg.scenes.length - 1 }, packageHint: mini.pkg, presenterOverride: windowAsset(part, mini, out, geometry),
   });
   const row = db.get('SELECT id, dir, video_path FROM renders WHERE id = ?', result?.renderId ?? null);
   if (!row?.video_path || !fs.existsSync(row.video_path)) throw new AppError('render_failed', 'The section preview made no video', { status: 500 });
@@ -181,12 +229,13 @@ export function latestWindowPreview(contentId) {
  */
 export async function renderEditorWindowPreview({ db, secrets, settings, contentId, rev, from: hint, length = 8, log = () => {}, deps = {} }) {
   const use = { plan: planStoryJoin, match: matchFor, join: joinTakes, render: renderContent, ...deps };
-  const { pkg, takeRows, from, requestKey } = windowRequest(db, settings, contentId, { rev, from: hint, length });
-  const { edit } = await use.plan({ db, settings, pkg, takeRows, transcriptOf: savedTranscript, log });
+  const { pkg, takeRows, from, requestKey, cards } = windowRequest(db, settings, contentId, { rev, from: hint, length });
+  const { edit, geometry } = await use.plan({ db, settings, pkg, takeRows, transcriptOf: savedTranscript, log });
   const win = windowOf(edit, from, length);
   const part = sliceEdit(edit, win);
-  const mini = miniPackage(pkg, part, { edit, t0: win.f0 / FPS });
-  const key = windowKey({ win, part, mini, edit, takeRows, settings });
+  const onWindow = windowGeometry(geometry, win);
+  const mini = miniPackage(pkg, part, { edit, t0: win.f0 / FPS, cards: cards ? { geometry: onWindow } : null });
+  const key = windowKey({ win, part, mini, edit, takeRows, settings, cards });
   const kept = readKept(contentId);
   if (kept?.key === key) {
     rememberRequest(contentId, requestKey);
@@ -198,7 +247,7 @@ export async function renderEditorWindowPreview({ db, secrets, settings, content
   const work = fs.mkdtempSync(path.join(paths.tmp, 'window-preview-'));
   const since = nowIso();
   try {
-    const file = await makeWindow({ db, secrets, settings, contentId, takeRows, edit, part, mini, work, deps: use, log });
+    const file = await makeWindow({ db, secrets, settings, contentId, takeRows, edit, part, mini, geometry: onWindow, work, deps: use, log });
     const approximate = approximations(db, settings, pkg, mini);
     log(`section ${win.start}-${win.end} s (${part.segments.length} part(s)) made${approximate.length ? `; may differ from the full render: ${approximate.join(', ')}` : ''}`);
     return answer(keepPreview(contentId, { key, requestKey, from: win.start, to: win.end, seconds: win.seconds, approximate, file }), false);

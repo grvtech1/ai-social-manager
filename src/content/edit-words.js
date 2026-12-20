@@ -48,12 +48,18 @@ export const wordCutsOf = (plan, takeId) => (plan?.wordCuts ?? []).find((x) => x
 export const isCutIn = (ranges) => (index) => ranges.some((r) => index >= r.firstWord && index <= r.lastWord);
 
 export const STALE_WORDS = 'Your words changed. Reset the edit.';
+
+/** The number the Edit screen shows for an insert: its place among the inserts of its take, from 1 (they are kept by time). */
+export const insertNumber = (inserts, insert) => inserts.filter((i) => i.takeId === insert.takeId).indexOf(insert) + 1;
+/** The two refusals that keep an insert from losing its words or its sentence, worded once for the editor, chat and an AI batch. */
+export const underInsert = (n) => `These words are under Insert ${n}. Take the insert off first, or keep at least one word.`;
+export const sentenceHasInsert = (n) => `This sentence has Insert ${n} on it. Take the insert off first, then leave the sentence out.`;
 export { SAME_TIME, fitsWords };
 
 const indicesIn = (words, line) => words.flatMap((w, i) => (insideLine(w, line) ? [i] : []));
 
-/** A new plan with the words cut (`cut: true`) or kept again (`cut: false`). context.takeWords: the take's saved words. */
-export function applyWordCut(plan, command, { takeWords } = {}) {
+/** A new plan with the words cut (`cut: true`) or kept again (`cut: false`). context.takeWords: the take's saved words; context.inserts: the video's inserts (cutting every word under one is refused). */
+export function applyWordCut(plan, command, { takeWords, inserts = [] } = {}) {
   if (plan.engine !== 'lines') throw invalid('Plan the takes line by line before cutting words');
   const words = takeWords;
   const lines = keptLinesOf(plan, command.takeId);
@@ -72,6 +78,10 @@ export function applyWordCut(plan, command, { takeWords } = {}) {
   }
   if (command.cut) {
     const isCut = isCutIn(indices);
+    const wasCut = isCutIn(prior);
+    const allCut = (i, cutAt) => Array.from({ length: i.toWord - i.fromWord + 1 }, (_, k) => i.fromWord + k).every(cutAt);
+    const buried = inserts.find((i) => i.takeId === command.takeId && allCut(i, isCut) && !allCut(i, wasCut));
+    if (buried) throw invalid(underInsert(insertNumber(inserts, buried)));
     const touched = lines.filter((l) => asked.some((r) => words[r.firstWord].start < l.end + EPS && words[r.lastWord].end > l.start - EPS));
     if (touched.some((l) => indicesIn(words, l).every(isCut))) throw invalid('This would cut every word of a sentence. Leave out the whole sentence instead.');
   }

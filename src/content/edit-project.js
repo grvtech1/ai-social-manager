@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { decideLine } from './story-plan.js';
 import { INSERT_LOOKS, packageSchema, validatePackage } from './package-schema.js';
 import { applyWordCut } from './edit-words.js';
-import { clearInsert, setInsert } from './edit-inserts.js';
+import { assertNoInsertOnLine, clearInsert, setInsert } from './edit-inserts.js';
 import { canonicalJson } from '../core/util.js';
 import { invalid, notFound } from '../core/errors.js';
 import { chooseStoryFromTranscripts } from '../edit/choose.js';
@@ -119,7 +119,7 @@ export function applyEditorCommand(project, input, context = {}) {
   const next = structuredClone(project);
   let pkg = next.package;
   switch (command.type) {
-    case 'words.cut': pkg.takePlan = applyWordCut(plan(pkg), command, context); break;
+    case 'words.cut': pkg.takePlan = applyWordCut(plan(pkg), command, { ...context, inserts: pkg.editSettings?.inserts ?? [] }); break;
     case 'insert.set': pkg = setInsert(pkg, command, context); break;
     case 'insert.clear': pkg = clearInsert(pkg, command, context); break;
     case 'speed.range':
@@ -164,7 +164,10 @@ export function applyEditorCommand(project, input, context = {}) {
       if(pkg.storyboard)pkg.storyboard.approvedAt=null;
       break;
     }
-    case 'line.decision': pkg.takePlan = decideLine(plan(pkg), command.lineId, command.decision); break;
+    case 'line.decision':
+      if (command.decision) assertNoInsertOnLine(pkg, command.lineId);
+      pkg.takePlan = decideLine(plan(pkg), command.lineId, command.decision);
+      break;
     case 'take.switch': {
       const p = plan(pkg);
       const target = p.points.find(x => x.sceneId === command.sceneId);

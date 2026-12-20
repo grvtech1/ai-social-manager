@@ -4,7 +4,7 @@
 import { INSERT_LOOKS } from './package-schema.js';
 import { cleanWhy } from './edit-history.js';
 import { invalid, notFound } from '../core/errors.js';
-import { STALE_WORDS, fitsWords, insideLine, isCutIn, keptLinesOf, measuredWords, wordCutsOf } from './edit-words.js';
+import { STALE_WORDS, fitsWords, insertNumber, insideLine, isCutIn, keptLinesOf, measuredWords, sentenceHasInsert, wordCutsOf } from './edit-words.js';
 import { cleanCardText } from './clean-text.js';
 
 export { INSERT_LOOKS };
@@ -43,6 +43,15 @@ export function setInsert(pkg, command, { takeWords, author = 'owner' } = {}) {
   };
   const inserts = [...others, insert].sort((a, b) => a.from - b.from || a.takeId.localeCompare(b.takeId));
   return { ...pkg, editSettings: { ...pkg.editSettings, inserts } };
+}
+
+/** Refuses leaving out a kept sentence that has an insert on it (the insert would lose its words); anything else passes. */
+export function assertNoInsertOnLine(pkg, lineId) {
+  const line = pkg.takePlan?.lines?.find((l) => l.id === lineId);
+  if (line?.status !== 'kept') return;
+  const inserts = pkg.editSettings?.inserts ?? [];
+  const found = inserts.find((i) => i.takeId === line.takeId && insideLine({ start: i.from, end: i.to }, line));
+  if (found) throw invalid(sentenceHasInsert(insertNumber(inserts, found)));
 }
 
 /** A new package without the insert of this take that starts at fromWord; an empty list is deleted. The AI never clears his. */

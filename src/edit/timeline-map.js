@@ -25,7 +25,8 @@ function placed(edit) {
  *   moment was cut out;
  * - toSource(outT): { takeId, t } that the joined clip plays at outT (s), or null outside the clip;
  * - spanToOutput(takeId, from, to): the pieces of the take's [from, to) the clip keeps, in output order, each
- *   { from, to, start, end, rate } (take seconds and output seconds; rate = playback speed of that piece);
+ *   { from, to, start, end, rate, part } (take seconds and output seconds; rate = playback speed of that piece; part = the
+ *   index of the plan's segment it comes from, in output order);
  * - seconds: the joined clip's length.
  */
 export function timelineMap(edit) {
@@ -43,11 +44,11 @@ export function timelineMap(edit) {
     return { takeId: seg.takeId, t: Math.min(seg.out, seg.in + ((f - seg.startFrame) * seg.rate) / FPS) };
   };
   const spanToOutput = (takeId, from, to) => segs
-    .filter((s) => s.takeId === takeId && s.out > from && s.in < to)
-    .map((s) => {
+    .flatMap((s, part) => (s.takeId === takeId && s.out > from && s.in < to ? [{ s, part }] : []))
+    .map(({ s, part }) => {
       const a = Math.max(from, s.in);
       const b = Math.min(to, s.out);
-      return { from: a, to: b, start: outTime(s, a, s.rate), end: outTime(s, b, s.rate), rate: s.rate };
+      return { from: a, to: b, start: outTime(s, a, s.rate), end: outTime(s, b, s.rate), rate: s.rate, part };
     });
   return Object.freeze({ toOutput, toSource, spanToOutput, seconds: frames / FPS });
 }

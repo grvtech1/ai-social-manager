@@ -83,3 +83,9 @@ test('review 104 with a line at 1.2x: the map gives each kept word where the pla
   assert.ok(spans.length >= 1 && spans.every((s) => s.rate === 1.2));
   assert.ok(Math.abs(map.seconds - edit.seconds) < 0.001);
 });
+
+test('spanToOutput: each piece names the part (its index in output order) it comes from', () => {
+  const map = timelineMap(SMALL);
+  assert.deepEqual(map.spanToOutput('a', 1.5, 2.75).map((p) => p.part), [0, 1]);
+  assert.deepEqual(map.spanToOutput('b', 5, 6).map((p) => p.part), [2]);
+});

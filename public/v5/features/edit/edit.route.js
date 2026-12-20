@@ -105,7 +105,7 @@ export async function mount(view, route) {
   const drawMeta = () => into('#e-pmeta', previewMetaView({ length: lengthText(s.take.seconds, clock.end), chips: chips(), ...controls() }));
   const drawDoc = () => into('#e-doc', docView(doc, { tab: ui.tab, clock, selected: selected(), focusLine: ui.focusLine, offer: ui.offer, error: ui.docError, locked: s.draft.stale }));
   const drawTimeline = () => into('#e-tline', timelineView({ doc, seconds: s.take.seconds, takeId: s.take.id, peaks: ui.peaks, selected: selected() }));
-  const drawPanel = () => into('#e-ins', insertPanelView({ doc, clock, selected: selected() }));
+  const drawPanel = () => into('#e-ins', insertPanelView({ doc, clock, selected: selected(), notes: s.draft.insertNotes }));
   const drawEdit = () => { drawTop(); drawHead(); drawBands(); drawMeta(); drawDoc(); drawTimeline(); drawPanel(); };
   // Preview this section changes in parts: the same button (busy = aria-disabled, so it keeps the focus), the same status
   // line (only its words, so a screen reader reads each one) and the section, redrawn only when the section changes.

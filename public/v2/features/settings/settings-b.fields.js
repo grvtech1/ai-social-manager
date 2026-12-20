@@ -56,6 +56,7 @@ const VIDEO = [
   num('production.durationMaxSeconds', MORE),
   num('production.wordsPerSecond', MORE),
   f('production.autoPunchIn', 'switch', MORE),
+  f('production.editorCards', 'switch', MORE),
   f('production.progressBar', 'switch', MORE),
   num('production.scenePadSeconds', MORE),
   sel('hardware.x264Preset', ['ultrafast', 'superfast', 'veryfast', 'faster', 'fast', 'medium'], MORE),

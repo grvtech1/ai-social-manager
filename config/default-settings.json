@@ -135,7 +135,8 @@
     },
     "autoZoom": true,
     "coldOpen": "auto",
-    "autoPunchIn": false
+    "autoPunchIn": false,
+    "editorCards": false
   },
   "contentMix": {
     "tutorial": 60,
