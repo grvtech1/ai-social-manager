@@ -84,7 +84,7 @@ const A2 = await import('../public/v2/features/posts/posts.api.js');
 const { detailHtml: v2Detail } = await import('../public/v2/features/posts/detail.view.js');
 const v2 = (extra, opts = {}) => String(v2Detail(A2.buildDetail(H2.detail('review', { importStatus: 'verified', importChecks: 'passed', ...extra }, opts), { options: H2.OPTIONS }), {}));
 const COPY_HELP = 'Makes a new post you can edit. This design stays as it is.';
-const PNG_ONLY = 'This picture has no text the app can edit. You can still change the caption.';
+const PNG_ONLY = 'This picture has no text the app can edit.';
 
 test('v2: with the design tools on, the two new slide buttons join the imported post\'s off buttons and point to its reason line', () => {
   const out = v2({}, { on: true, ids: true });
@@ -112,17 +112,11 @@ test('M2: switch OFF, a PNG-only import is today\'s page: the app\'s sentence an
   assert.doesNotMatch(out, /pp-capform|data-action="caption-save"/);
 });
 
-test('M3: switch ON, a PNG-only import draws the caption form, so "You can still change the caption." is true', async () => {
+test('PNG-only (no spec): switch ON, no caption form and no promise of one: the caption lives in the slides spec this post lacks, so the server refuses a caption save (409)', () => {
   const out = v2(PNG, { on: true });
-  assert.match(out, /id="pp-capform"/);
-  assert.match(out, /data-action="caption-save"/);
-  assert.match(out, /data-caption/);
-  assert.doesNotMatch(out, /data-alt/);
+  assert.doesNotMatch(out, /id="pp-capform"|data-action="caption-save"/);
   assert.ok(H2.textOf(out).includes(PNG_ONLY));
-  const p = await H2.openPost(H2.detail('review', { importStatus: 'verified', importChecks: 'passed', ...PNG }, { on: true }));
-  await p.type({ 'data-caption': '' }, 'My caption');
-  await p.click('caption-save');
-  assert.deepEqual(p.log.sent.at(-1), ['caption', 'p1', { caption: 'My caption', hashtags: [] }]);
+  assert.ok(!H2.textOf(out).includes('You can still change the caption.'));
 });
 
 test('M3: an ordinary imported design (with slides) keeps its read-only caption, switch on or off', () => {

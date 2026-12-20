@@ -10,7 +10,7 @@ import { createImagePost, getImagePost, specForWrite } from './store.js';
 export function copyToTemplate(db, postId, { template = null } = {}) {
   const source = getImagePost(db, postId);
   if (!source.importStatus) throw conflict('This post is not an imported design, so there is nothing to copy', 'Edit it directly.');
-  if (!source.spec?.slides?.length) throw conflict('This picture has no text the app can edit', 'You can still change the caption.');
+  if (!source.spec?.slides?.length) throw conflict('This picture has no text the app can edit');
   const target = template ?? source.template;
   // The copy is its own post: it has slide ids of its own (while the design tools are on), never the keys of the import.
   const checked = validateImagePost(specForWrite(db, { ...source.spec, kind: source.kind, template: target }, null));

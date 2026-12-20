@@ -31,5 +31,5 @@ export const design = {
   status: { changed: 'This changed after approval. Approve again.', smallText: 'Approved with a small-text warning.', hookGone: 'The slide your hook points to was removed.' },
   checks: { anyway: 'Approve anyway' },
   sources: { label: 'Sources page (added by the app)', limits: '6 slides you wrote, plus a Sources page the app adds.' },
-  pngOnly: 'This picture has no text the app can edit. You can still change the caption.',
+  pngOnly: 'This picture has no text the app can edit.',
 };

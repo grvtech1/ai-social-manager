@@ -131,7 +131,7 @@ function captionForm(m, ui) {
   const k = m.caption.counts;
   const sources = m.evidence.length ? html`<h2 class="h3">${T.check.sources}</h2><ul class="small pp-sources">${m.evidence.map((e) => html`<li>${e.url ? html`<a class="pp-link" href="${e.url}" target="_blank" rel="noopener noreferrer">${e.title}</a>` : e.title} · ${e.publisher}</li>`)}</ul>` : '';
   const copy = button({ size: 'sm', variant: 'quiet', label: T.caption.copy, icon: 'copy', action: 'copy' });
-  if (!m.editable && !m.imported?.pngOnly) return html`<section class="pp-pform"><h2 class="h3">${T.caption.title}</h2><p class="pp-capro">${c.text}</p><p class="small">${c.tags.join(' ')}</p><div class="pp-prow">${copy}</div>${sources}</section>`;
+  if (!m.editable) return html`<section class="pp-pform"><h2 class="h3">${T.caption.title}</h2><p class="pp-capro">${c.text}</p><p class="small">${c.tags.join(' ')}</p><div class="pp-prow">${copy}</div>${sources}</section>`;
   const hint = html`${fmtHtml(T.caption.counter, { n: html`<span data-n="cap">${k.chars}</span>`, max: LIMITS.captionMax.toLocaleString('en-US') })} · ${fmtHtml(T.caption.withTags, { n: html`<span data-n="ig">${k.withTags}</span>`, max: LIMITS.captionWithTagsMax.toLocaleString('en-US') })} · ${T.caption.noLinks}`;
   const over = k.overInstagram ? html`<p class="err">${icon('alert')}<span>${fmt(T.caption.overInstagram, { max: LIMITS.captionWithTagsMax.toLocaleString('en-US') })}</span></p>` : '';
   const addRow = c.tags.length < LIMITS.hashtagsMax
@@ -208,7 +208,7 @@ export function detailHtml(m, ui = {}) {
     : fmt(T.detail.eyebrow, { kind: m.kindLabel, template: m.templateName });
   const tools = button({ variant: 'quiet', size: 'sm', label: T.moreTools, href: `#/posts/${encodeURIComponent(m.id)}/tools` });
   const head = html`<div class="pp-prow"><a class="btn btn-quiet pp-back" href="#/posts">${icon('chev-l')}${T.back}</a>${tools}</div><header class="page-head"><p class="strip mono">${eyebrow}</p><h1 class="title" tabindex="-1"${attr('lang', safeLang(m.lang))}>${m.title}</h1></header>${statusBox(m, ui)}${importBanner(m)}`;
-  if (!s) return html`<div class="pp-pdetail">${head}${m.imported?.pngOnly ? html`<div class="pp-ppanel">${captionForm(m, ui)}</div>` : making(m)}</div>`;
+  if (!s) return html`<div class="pp-pdetail">${head}${m.imported?.pngOnly ? '' : making(m)}</div>`;
   const single = m.design?.on && m.design.single; // the short description of a single is asked for even before it has a caption
   return html`<div class="pp-pdetail">${head}${limits(m)}<div class="pp-pgrid3${m.design?.single ? ' pp-pgrid-single' : ''}">${strip(m, sel)}${stage(m, s, ui)}<div class="pp-ppanel">${slideForm(m, s, ui)}${m.caption.text || single ? captionForm(m, ui) : ''}${valueChecks(m, ui)}${look(m, ui)}${where(m, ui)}</div></div></div>`;
 }

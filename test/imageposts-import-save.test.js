@@ -503,7 +503,7 @@ test('RED test 10: an imported picture with nothing the app can draw refuses in 
   const art = createImagePost(db, { kind: 'news', title: 'Pictures only', origin: 'manual', template: 'classic' });
   db.run('UPDATE image_posts SET generation_json = ? WHERE id = ?', JSON.stringify({ method: 'import', at: '2026-10-01T00:00:00.000Z' }), art.id);
   const [posts, jobs] = [count('SELECT COUNT(*) AS n FROM image_posts'), count('SELECT COUNT(*) AS n FROM jobs')];
-  assert.throws(() => copyToTemplate(db, art.id, { template: 'classic' }), (e) => e.status === 409 && e.message === 'This picture has no text the app can edit' && e.hint === 'You can still change the caption.');
+  assert.throws(() => copyToTemplate(db, art.id, { template: 'classic' }), (e) => e.status === 409 && e.message === 'This picture has no text the app can edit' && e.hint == null);
   assert.equal(count('SELECT COUNT(*) AS n FROM image_posts'), posts);
   assert.equal(count('SELECT COUNT(*) AS n FROM jobs'), jobs);
 });
