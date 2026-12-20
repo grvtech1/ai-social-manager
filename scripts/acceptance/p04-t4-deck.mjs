@@ -1,9 +1,12 @@
 #!/usr/bin/env node
 // A7 (Phase 04) acceptance, T4: an imported ten-slide carousel design, saved through the REAL A5 code (the tools' preflight and
 // save modules, the app's import-manifest / import-save / store), on a throw-away database with synthetic pictures only.
-//   node scripts/acceptance/p04-t4-deck.mjs <outDir on D:> [--tools <tools root>] [--a1 <Creation-A1-fixtures.json>] [--keep-work]
+//   [ASM_LIVE_DATA_DIR=<live data folder>] node scripts/acceptance/p04-t4-deck.mjs <outDir> [--tools <tools root>] [--a1 <Creation-A1-fixtures.json>] [--keep-work]
 // Prints one pass/fail table (scenario | expected | measured | PASS/FAIL) and one before/after counts table, writes
-// <outDir>/t4-result.json and <outDir>/jpeg/ (the ten saved final JPEGs, a contact sheet and their hashes). Exit 1 on any FAIL.
+// <outDir>/t4-result.json and <outDir>/jpeg/ (the ten saved final JPEGs, a contact sheet and their hashes). Exit 1 on any FAIL,
+// 2 when refused (usage, a missing input, an output folder in or around a data folder), 3 on a harness error (no verdict).
+// The live data folder (ASM_LIVE_DATA_DIR, else the main checkout's data folder as git names it) is only compared with the
+// output folder, never opened. Work happens in a new <outDir>/work-XXXXXX folder.
 // It never runs tools/app/import-post.mjs or import-post-custom.mjs, never opens the app's data folder, never uses the network
 // (fetch and http(s) requests are blocked and counted). Every number a row reports comes from a call made in this run.
 import fs from 'node:fs';
@@ -12,14 +15,17 @@ import https from 'node:https';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { freshWork, given, harnessErrorsExit3, isFile, removeWork, unsafeDir } from './p04-guard.mjs';
 
 const argv = process.argv.slice(2);
 const flag = (name) => { const i = argv.indexOf(name); return i >= 0 ? argv[i + 1] : null; };
 const refuse = (why) => { console.error(`REFUSED: ${why}`); process.exit(2); };
+let work = null; // this run's own folder, made once the guards pass
+harnessErrorsExit3(() => work); // from here on an uncaught error is exit 3 (no verdict), never a scenario FAIL
 const here = path.dirname(fileURLToPath(import.meta.url));
 const appRoot = path.resolve(here, '..', '..');
-const toolsRoot = path.resolve(flag('--tools') ?? process.env.AIPOP_TOOLS_ROOT ?? refuse('give the tools folder: --tools <folder> or AIPOP_TOOLS_ROOT'));
-const a1Path = path.resolve(flag('--a1') ?? process.env.AIPOP_A1_FIXTURES ?? refuse('give the fixture file: --a1 <Creation-A1-fixtures.json> or AIPOP_A1_FIXTURES'));
+const toolsRoot = path.resolve(given(flag('--tools'), process.env.AIPOP_TOOLS_ROOT) ?? refuse('give the tools folder: --tools <folder> or AIPOP_TOOLS_ROOT'));
+const a1Path = path.resolve(given(flag('--a1'), process.env.AIPOP_A1_FIXTURES) ?? refuse('give the fixture file: --a1 <Creation-A1-fixtures.json> or AIPOP_A1_FIXTURES'));
 const selfFile = fileURLToPath(import.meta.url);
 
 // ---- no network, counted -------------------------------------------------------------------------------------------------
@@ -34,12 +40,15 @@ const loadTools = (rel) => import(toUrl(toolsRoot, 'app', rel));
 
 // ---- child mode: one real save in its own process (simultaneous retries, and a death right after the commit) ------------------
 if (argv.includes('--child')) {
-  const [mode, opId, dataDir, specPath] = [flag('--child'), flag('--op'), flag('--data'), flag('--spec')];
+  const [mode, opId, dataDir, specPath, expectedPath] = [flag('--child'), flag('--op'), given(flag('--data')), flag('--spec'), flag('--expected')];
+  if (!dataDir) refuse('--child needs --data <folder>');
+  const unsafe = unsafeDir(dataDir);
+  if (unsafe) refuse(unsafe);
   delete process.env.ASM_TEST_RUN_DIR;
   process.env.ASM_DATA_DIR = path.resolve(dataDir);
   const { runSave } = await loadTools('import-post-save.mjs');
   try {
-    const r = await runSave({ specPath, appRoot, dataDir, opId });
+    const r = await runSave({ specPath, appRoot, dataDir, opId, expectedPath });
     console.log(`RESULT ${JSON.stringify({ ok: true, ...r, netCalls: net.calls })}`);
   } catch (e) {
     console.log(`RESULT ${JSON.stringify({ ok: false, code: e.code ?? null, status: e.status ?? null, message: e.message, netCalls: net.calls })}`);
@@ -50,16 +59,16 @@ if (argv.includes('--child')) {
 
 // ---- arguments and the guards -----------------------------------------------------------------------------------------------
 const outArg = argv.find((a, i) => !a.startsWith('--') && !['--tools', '--a1'].includes(argv[i - 1]));
-if (!outArg) { console.error('Usage: node scripts/acceptance/p04-t4-deck.mjs <outDir on D:> [--tools <tools root>] [--a1 <fixtures json>] [--keep-work]'); process.exit(2); }
+if (!outArg) { console.error('Usage: [ASM_LIVE_DATA_DIR=<live data folder>] node scripts/acceptance/p04-t4-deck.mjs <outDir> [--tools <tools root>] [--a1 <fixtures json>] [--keep-work]'); process.exit(2); }
 const outDir = path.resolve(outArg);
-const inside = (base, p) => { const rel = path.relative(path.resolve(base).toLowerCase(), path.resolve(p).toLowerCase()); return !rel.startsWith('..') && !path.isAbsolute(rel); };
-for (const live of [path.join(appRoot, 'data'), process.env.ASM_LIVE_DATA_DIR].filter(Boolean)) if (inside(live, outDir)) refuse(`${outDir} is inside an app data folder (${live})`);
-if (!fs.existsSync(path.join(toolsRoot, 'app', 'import-post-preflight.mjs')) || !fs.existsSync(path.join(toolsRoot, 'app', 'import-post-save.mjs'))) refuse(`no A5 tools (import-post-preflight.mjs / import-post-save.mjs) in ${toolsRoot}`);
-if (!fs.existsSync(a1Path)) refuse(`no Creation-A1 fixtures at ${a1Path}`);
+const unsafeOut = unsafeDir(outDir);
+if (unsafeOut) refuse(unsafeOut);
+if (!isFile(path.join(toolsRoot, 'app', 'import-post-preflight.mjs')) || !isFile(path.join(toolsRoot, 'app', 'import-post-save.mjs'))) refuse(`no A5 tools (import-post-preflight.mjs / import-post-save.mjs) in ${toolsRoot}`);
+if (!isFile(a1Path)) refuse(`no Creation-A1 fixtures file at ${a1Path}`);
 const freeMb = (() => { const s = fs.statfsSync(path.parse(outDir).root); return Math.floor((s.bavail * s.bsize) / 1048576); })();
-if (freeMb < 3000) refuse(`only ${freeMb} MB free on D: (the floor is 3000 MB)`);
+if (freeMb < 3000) refuse(`only ${freeMb} MB free on ${path.parse(outDir).root} (the floor is 3000 MB)`);
 
-const work = path.join(outDir, 'work');
+work = freshWork(outDir, 'work');
 const dataDir = path.join(work, 'data');
 fs.mkdirSync(path.join(work, 'tmp'), { recursive: true });
 fs.mkdirSync(path.join(outDir, 'jpeg'), { recursive: true });
@@ -261,7 +270,7 @@ rec('d3 deck restored', 'the last PNG is the original again', `hash ${short(sha2
 const OP_E1 = 'a7_op_e1_0001';
 const OP_E2 = 'a7_op_e2_0001';
 const spawnChild = (mode, op) => new Promise((resolve) => {
-  const p = spawn(process.execPath, [selfFile, '--child', mode, '--op', op, '--data', dataDir, '--spec', deck.specPath, '--tools', toolsRoot, '--a1', a1Path], { env: process.env, stdio: ['ignore', 'pipe', 'pipe'] });
+  const p = spawn(process.execPath, [selfFile, '--child', mode, '--op', op, '--data', dataDir, '--spec', deck.specPath, '--expected', manifestFile, '--tools', toolsRoot, '--a1', a1Path], { env: process.env, stdio: ['ignore', 'pipe', 'pipe'] });
   let [out, err] = ['', ''];
   p.stdout.on('data', (b) => { out += b; });
   p.stderr.on('data', (b) => { err += b; });
@@ -273,13 +282,14 @@ const verdictOf = (outcomes) => {
   return { ok, bad, sameId: ok.length === 2 ? ok[0].postId === ok[1].postId : true, replays: ok.map((o) => o.replayed) };
 };
 const settle = (r) => (r.status === 'fulfilled' ? r.value : { code: r.reason?.code ?? null, message: r.reason?.message ?? String(r.reason) });
-const clearOrSame = (v) => (v.ok.length >= 1 && v.sameId && v.bad.every((b) => /already|saved|replay|same/i.test(b.message ?? ''))) && (v.ok.length === 1 || v.replays.includes(true));
+// The save waits for the other one (BEGIN IMMEDIATE) and then replays it: two answers, one post id, exactly one replay; any refusal fails.
+const clearOrSame = (v) => v.ok.length === 2 && v.bad.length === 0 && v.sameId && v.replays.filter((r) => r === true).length === 1;
 
 await step('e1', async () => {
-  const settled = await Promise.allSettled([runSave({ specPath: deck.specPath, appRoot, dataDir, opId: OP_E1 }), runSave({ specPath: deck.specPath, appRoot, dataDir, opId: OP_E1 })]);
+  const settled = await Promise.allSettled([runSave({ specPath: deck.specPath, appRoot, dataDir, opId: OP_E1, expectedPath: manifestFile }), runSave({ specPath: deck.specPath, appRoot, dataDir, opId: OP_E1, expectedPath: manifestFile })]);
   const v = verdictOf(settled.map(settle));
   detail.e1 = settled.map(settle);
-  rec('e1 two saves at once (same process, two connections)', 'one row survives; both calls return the same post id (one replayed) or a clear "already saved"; one check job',
+  rec('e1 two saves at once (same process, two connections)', 'one row survives; both calls return the same post id, exactly one of them a replay; one check job',
     `rows for the op ${opsRows(OP_E1)}; outcomes ${detail.e1.map((o) => (o.postId ? `${o.postId} replayed=${o.replayed}` : `refused ${o.code}: ${o.message}`)).join(' // ')}; check jobs ${opsJobs(OP_E1)}; staged folders ${stagedFolders(OP_E1).length}`,
     opsRows(OP_E1) === 1 && opsJobs(OP_E1) === 1 && stagedFolders(OP_E1).length === 1 && clearOrSame(v));
 });
@@ -287,7 +297,7 @@ await step('e2', async () => {
   const kids = await Promise.all([spawnChild('save', OP_E2), spawnChild('save', OP_E2)]);
   detail.e2 = kids.map((k) => k.result);
   const v = verdictOf(kids.map((k) => k.result));
-  rec('e2 two saves at once (two real processes)', 'one row survives; both processes return the same post id (one replayed) or a clear "already saved"; one check job; no network call',
+  rec('e2 two saves at once (two real processes)', 'one row survives; both processes return the same post id, exactly one of them a replay; one check job; no network call',
     `rows for the op ${opsRows(OP_E2)}; outcomes ${kids.map((k) => (k.result?.postId ? `${k.result.postId} replayed=${k.result.replayed}` : `refused ${k.result?.code}: ${k.result?.message ?? k.err}`)).join(' // ')}; check jobs ${opsJobs(OP_E2)}; child network calls ${kids.map((k) => k.result?.netCalls).join('/')}`,
     opsRows(OP_E2) === 1 && opsJobs(OP_E2) === 1 && stagedFolders(OP_E2).length === 1 && clearOrSame(v) && kids.every((k) => k.result?.netCalls === 0));
 });
@@ -297,7 +307,7 @@ const wantRefusal = (r) => r && r.code === 'conflict' && r.status === 409 && /ch
 const OP_F1 = 'a7_op_f1_0001';
 const OP_F2 = 'a7_op_f2_0001';
 await step('f1', async () => {
-  const saved = await runSave({ specPath: deck.specPath, appRoot, dataDir, opId: OP_F1 });
+  const saved = await runSave({ specPath: deck.specPath, appRoot, dataDir, opId: OP_F1, expectedPath: manifestFile });
   const crash = await refusal(runImportChecks({ db, postId: saved.postId, hooks: { beforeCheck: () => { throw new Error('checks crashed (injected beforeCheck)'); } } }));
   const mid = getImagePost(db, saved.postId);
   const approveErr = await refusal(approveImagePost(db, saved.postId));
@@ -305,7 +315,7 @@ await step('f1', async () => {
   rec('f1 injected failure after commit', 'the check step fails; post stays saved_unchecked in review (approvedHash null); the real approve path refuses (conflict 409); one row',
     `check step: ${crash?.message ?? 'did NOT fail'}; status ${mid.importStatus}, state ${mid.state}, checks ${mid.generation.import.checks}; approve refused: ${approveErr ? `${approveErr.code} ${approveErr.status} "${approveErr.message}"` : 'NOT refused'}; after refusal state ${afterRefusal.state}, approvedHash ${afterRefusal.approvedHash}; rows for the op ${opsRows(OP_F1)}`,
     crash && mid.importStatus === 'saved_unchecked' && mid.state === 'review' && wantRefusal(approveErr) && afterRefusal.state === 'review' && afterRefusal.approvedHash === null && opsRows(OP_F1) === 1);
-  const resumed = await runSave({ specPath: deck.specPath, appRoot, dataDir, opId: OP_F1 });
+  const resumed = await runSave({ specPath: deck.specPath, appRoot, dataDir, opId: OP_F1, expectedPath: manifestFile });
   const done = await runImportChecks({ db, postId: saved.postId });
   const again = await runImportChecks({ db, postId: saved.postId });
   rec('f1 resume completes once', 'resume = same post id, replayed, still one row and one check job; the checks then pass (verified); a second run changes nothing',
@@ -323,7 +333,7 @@ await step('f2', async () => {
   rec('f2 process dies after commit', 'exit code 137 before any check; the committed post is there as saved_unchecked in review; the real approve path refuses (conflict 409)',
     `child exit ${kid.code}; row ${found ? 'present' : 'MISSING'}; ${found?.importStatus}, state ${found?.state}, checks ${found?.generation.import.checks}; approve refused: ${approveErr ? `${approveErr.code} ${approveErr.status}` : 'NOT refused'}; rows for the op ${opsRows(OP_F2)}, check jobs ${opsJobs(OP_F2)}`,
     kid.code === 137 && found && found.importStatus === 'saved_unchecked' && found.state === 'review' && wantRefusal(approveErr) && opsRows(OP_F2) === 1 && opsJobs(OP_F2) === 1);
-  const resumed = await runSave({ specPath: deck.specPath, appRoot, dataDir, opId: OP_F2 });
+  const resumed = await runSave({ specPath: deck.specPath, appRoot, dataDir, opId: OP_F2, expectedPath: manifestFile });
   const done = await runImportChecks({ db, postId: found.id });
   const again = await runImportChecks({ db, postId: found.id });
   rec('f2 resume completes once', 'resume = same post id, replayed; checks then verified (twice, same result); one row, one job, no second asset set',
@@ -336,16 +346,16 @@ const legacyNow = getImagePost(db, legacyStart.id);
 const moves = snaps.filter((s) => delta(s.before, s.after).approvalsMoved).map((s) => s.id);
 const legacyEverChanged = snaps.some((s) => {
   const [b, a] = [s.before, s.after].map((x) => x.posts.find((p) => p.id === legacyStart.id));
-  return b.state !== a.state || b.approvedHash !== a.approvedHash || b.approvedAt !== a.approvedAt;
+  return !b || !a || b.state !== a.state || b.approvedHash !== a.approvedHash || b.approvedAt !== a.approvedAt;
 });
 rec('g1 legacy post untouched', 'the old-way post is still readable as legacy_unverified, approved with the same hash and time, same slides',
-  `readable=${Boolean(legacyNow)}; ${legacyNow.importStatus}; state ${legacyNow.state}; same hash=${legacyNow.approvedHash === legacyStart.hash}; same time=${legacyNow.approvedAt === legacyStart.at}; same slides=${JSON.stringify(legacyNow.slides) === legacyStart.slides}; changed in any step=${legacyEverChanged}`,
-  legacyNow.importStatus === 'legacy_unverified' && legacyNow.state === 'approved' && legacyNow.approvedHash === legacyStart.hash && legacyNow.approvedAt === legacyStart.at && JSON.stringify(legacyNow.slides) === legacyStart.slides && !legacyEverChanged);
+  `readable=${Boolean(legacyNow)}; ${legacyNow?.importStatus}; state ${legacyNow?.state}; same hash=${legacyNow?.approvedHash === legacyStart.hash}; same time=${legacyNow?.approvedAt === legacyStart.at}; same slides=${JSON.stringify(legacyNow?.slides) === legacyStart.slides}; changed in any step=${legacyEverChanged}`,
+  legacyNow?.importStatus === 'legacy_unverified' && legacyNow?.state === 'approved' && legacyNow?.approvedHash === legacyStart.hash && legacyNow?.approvedAt === legacyStart.at && JSON.stringify(legacyNow?.slides) === legacyStart.slides && !legacyEverChanged);
 rec('g2 approval state moves only where expected', 'before/after every step: no approval state moves except in f1 (one approve, after its checks passed); the approvals table is never written',
   `steps where an approval state moved: [${moves}]; approvals table ${snaps[0].before.approvalsTable} -> ${snaps.at(-1).after.approvalsTable}; approved posts ${snaps[0].before.approvedPosts} -> ${snaps.at(-1).after.approvedPosts}`,
   moves.length === 1 && moves[0] === 'f1' && snaps[0].before.approvalsTable === snaps.at(-1).after.approvalsTable && snaps.at(-1).after.approvedPosts === snaps[0].before.approvedPosts + 1);
 rec('g3 no network', 'no fetch / http(s) request attempted', `blocked attempts in this process: ${net.calls}`, net.calls === 0);
-rec('g4 isolation', `the data folder is ${dataDir} (not the live app data), outDir on D:`, `app data folder ${paths.data}; TEMP ${process.env.TEMP}`, path.resolve(paths.data) === path.resolve(dataDir));
+rec('g4 isolation', `the data folder is ${dataDir} (not the live app data), outDir ${outDir}`, `app data folder ${paths.data}; TEMP ${process.env.TEMP}`, path.resolve(paths.data) === path.resolve(dataDir));
 
 // ---- the tables -----------------------------------------------------------------------------------------------------------------------------------
 const failed = results.filter((r) => !r.pass);
@@ -359,5 +369,6 @@ const summary = { generatedAt: new Date().toISOString(), appRoot, toolsRoot, out
 fs.writeFileSync(path.join(outDir, 't4-result.json'), `${JSON.stringify(summary, null, 2)}\n`);
 
 db.close();
-if (!argv.includes('--keep-work')) fs.rmSync(work, { recursive: true, force: true, maxRetries: 8, retryDelay: 250 });
+if (argv.includes('--keep-work') || failed.length) console.log(`work folder kept: ${work}`);
+else removeWork(outDir, work);
 process.exit(failed.length ? 1 : 0);
