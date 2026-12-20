@@ -18,7 +18,7 @@ import { opKeyOf, probeFacts } from '../src/looks/shot-manifest.js';
 import { lineHash, wordsOf } from '../src/looks/text-hash.js';
 import { specFromLine } from '../src/reels/spec-from-line.js';
 import { writeShotSpec } from '../src/reels/write-spec.js';
-import { newId, nowIso, sha256File } from '../src/core/util.js';
+import { newId, nowIso, sha256, sha256File } from '../src/core/util.js';
 import { createRouter, fail } from '../src/web/http.js';
 import { registerLooks } from '../src/web/api-looks.js';
 import { registerLooksMake } from '../src/web/api-looks-make.js';
@@ -123,14 +123,16 @@ export async function callRoute(router, method, url, body, { phone = false } = {
 
 /**
  * One engine.reels job of a shot: its one-line spec written where the adapter writes it (<reels folder>/_shots/<video>/<line>/<words hash>.spec.json),
- * and the row queued by hand (a master has no range and one attempt, a preview has the range of the whole shot and six attempts).
+ * and the row queued by hand (a master has no range, one attempt, and the sha256 and the length of its spec as they were when it was queued
+ * (`record: false` = a master queued by an older build, with neither); a preview has the range of the whole shot and six attempts).
  * Returns { job, payload, projectDir, specFile, reelId, specName }.
  */
-export function queueShotJob(w, { lineId = 's1', mode = 'master', seconds = 1, contentId = w.item.id, status = 'queued', textHash = lineHash(w.narration(lineId)) } = {}) {
+export function queueShotJob(w, { lineId = 's1', mode = 'master', seconds = 1, contentId = w.item.id, status = 'queued', textHash = lineHash(w.narration(lineId)), record = true } = {}) {
   const { spec, files } = specFromLine({ line: { lineId, narration: w.narration(lineId) }, timing: { seconds } });
   const specName = `${textHash}.spec.json`;
   const { projectDir, specFile } = writeShotSpec({ root: w.root, contentId, lineId, specName, spec, files });
-  const payload = { projectDir, specFile, mode, contentId, disclosureProfile: DISCLOSURE, ...(mode === 'preview' ? { range: { start: 0, end: spec.duration } } : {}) };
+  const recorded = mode === 'master' && record ? { specSha256: sha256(fs.readFileSync(specFile)), specSeconds: spec.duration } : {};
+  const payload = { projectDir, specFile, mode, contentId, disclosureProfile: DISCLOSURE, ...(mode === 'preview' ? { range: { start: 0, end: spec.duration } } : {}), ...recorded };
   const job = enqueue(w.db, { type: 'engine.reels', payload, maxAttempts: mode === 'master' ? 1 : 6, priority: 1 });
   const reelId = stableReelId(projectDir, specName);
   const found = { job, payload, projectDir, specFile, reelId, specName };

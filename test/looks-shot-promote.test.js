@@ -15,7 +15,7 @@ import path from 'node:path';
 import { addVersion } from '../src/content/store.js';
 import { paths } from '../src/config.js';
 import { AppError } from '../src/core/errors.js';
-import { newId, nowIso, sha256File } from '../src/core/util.js';
+import { newId, nowIso, sha256, sha256File } from '../src/core/util.js';
 import { probe } from '../src/media/ffmpeg.js';
 import { opKeyOf, probeFacts, readShot } from '../src/looks/shot-manifest.js';
 import { fail } from '../src/web/http.js';
@@ -132,6 +132,109 @@ test('the same opKey with another payload is 409 promotion_conflict: no second r
   assert.deepEqual([err.code, err.status], ['promotion_conflict', 409]);
   assert.equal(rowsOf(f.db, f.item.id).length, 1);
   assert.deepEqual(addedUploads(uploads), []);
+});
+
+// ---- review fix (HIGH 2): the same save again, when the saved file is gone or the wrong size ----
+
+/** The reader's verdict on the row as it is now: the file at its path, judged against the manifest and the line as they are. */
+async function verdictOf(f, assetId) {
+  const [row] = rowsOf(f.db, f.item.id);
+  assert.equal(row.id, assetId);
+  const shot = JSON.parse(row.meta_json).shot;
+  return readShot(shot, { contentId: f.item.id, textHash: f.shot('s1').textHash, secondsWanted: shot.line.secondsWanted, file: await filesFacts(row.path) });
+}
+
+test('promote again after its file was deleted from the uploads folder: the same asset, its path is a file again (the new copy), the reader says verified, one file, no .part', real, async (t) => {
+  const f = await ready(t);
+  const uploads0 = uploadNames();
+  const first = await f.promote();
+  const [saved] = rowsOf(f.db, f.item.id);
+  fs.rmSync(saved.path);
+  const again = await f.promote();
+  assert.equal(again.assetId, first.assetId, 'the same asset');
+  const [row] = rowsOf(f.db, f.item.id);
+  assert.equal(rowsOf(f.db, f.item.id).length, 1, 'one row');
+  assert.notEqual(row.path, saved.path, 'it points to the new copy');
+  assert.ok(insideUploads(row.path) && fs.existsSync(row.path), 'the new copy is a file in the uploads folder');
+  assert.equal(row.sha256, f.master.sha256);
+  assert.deepEqual(await verdictOf(f, first.assetId), { verdict: 'verified', reason: null });
+  assert.deepEqual(addedUploads(uploads0), [path.basename(row.path)], 'exactly one file: the new copy (no .part, nothing else)');
+});
+
+test('promote again when the saved file has another size than its manifest says: the same asset, the new copy takes its place (a stat only inside the transaction: no read, no hash)', real, async (t) => {
+  const f = await ready(t);
+  const first = await f.promote();
+  const [saved] = rowsOf(f.db, f.item.id);
+  fs.appendFileSync(saved.path, Buffer.from([0]));
+  const spy = spyTx(f.db);
+  const watch = watchFs(spy.open);
+  let again;
+  try {
+    again = await f.promote();
+  } finally {
+    watch.restore();
+    spy.restore();
+  }
+  assert.equal(again.assetId, first.assetId);
+  assert.deepEqual(watch.calls.filter((c) => c.name !== 'statSync'), [], 'only statSync inside the transaction');
+  assert.ok(watch.calls.filter((c) => c.name === 'statSync').length >= 2, 'the old file and the new copy are looked at');
+  const [row] = rowsOf(f.db, f.item.id);
+  assert.notEqual(row.path, saved.path);
+  assert.deepEqual(await verdictOf(f, first.assetId), { verdict: 'verified', reason: null });
+});
+
+test('promote again when the saved file is fine: the row is as it was (same path), the new copy is removed', real, async (t) => {
+  const f = await ready(t);
+  const first = await f.promote();
+  const [saved] = rowsOf(f.db, f.item.id);
+  const uploads = uploadNames();
+  const again = await f.promote();
+  assert.equal(again.assetId, first.assetId);
+  assert.equal(rowsOf(f.db, f.item.id)[0].path, saved.path);
+  assert.deepEqual(addedUploads(uploads), []);
+});
+
+test('the repairing copy changed before the transaction: file_changed, the row keeps its old path, the new copy is removed', real, async (t) => {
+  const f = await ready(t);
+  await f.promote();
+  const [saved] = rowsOf(f.db, f.item.id);
+  fs.rmSync(saved.path);
+  const uploads = uploadNames();
+  const spy = spyTx(f.db, { before: () => { for (const name of addedUploads(uploads).filter((n) => n.endsWith('.mp4'))) fs.appendFileSync(path.join(paths.uploads, name), Buffer.from([0])); } });
+  try {
+    const err = await refused(f.promote());
+    assert.deepEqual([err.code, err.message, err.hint], ['file_changed', 'The file changed.', 'Try again.']);
+  } finally {
+    spy.restore();
+  }
+  assert.equal(rowsOf(f.db, f.item.id)[0].path, saved.path);
+  assert.deepEqual(addedUploads(uploads), []);
+});
+
+// ---- review fix (LOW 5): the spec's hash and length are the ones recorded when the master was queued ----
+
+test('the spec file is changed after the master was queued: the save still uses the sha256 and the seconds recorded in the job', real, async (t) => {
+  const f = await ready(t);
+  const recorded = { sha256: f.entry.payload.specSha256, seconds: f.entry.payload.specSeconds };
+  assert.match(recorded.sha256, /^[0-9a-f]{64}$/);
+  const spec = JSON.parse(fs.readFileSync(f.entry.specFile, 'utf8'));
+  fs.writeFileSync(f.entry.specFile, JSON.stringify({ ...spec, duration: spec.duration + 4 }));
+  assert.notEqual(sha256(fs.readFileSync(f.entry.specFile)), recorded.sha256, 'the file really is another now');
+  await f.promote();
+  const shot = JSON.parse(rowsOf(f.db, f.item.id)[0].meta_json).shot;
+  assert.equal(shot.origin.specSha256, recorded.sha256);
+  assert.equal(shot.line.secondsWanted, recorded.seconds);
+});
+
+test('a master queued with no recorded spec hash or length (an older build) is refused as not ready, nothing visible', real, async (t) => {
+  const w = world3d(t);
+  setLook(w, 's1', '3d');
+  const entry = queueShotJob(w, { mode: 'master', seconds: 1, record: false });
+  await finishMaster(w, entry);
+  const before = { uploads: uploadNames(), state: approvalState(w.db, w.item.id) };
+  const err = await refused((await load()).promoteShot(w.ctx, w.item.id, 's1', { versionId: w.version.id, jobId: entry.job.id }));
+  assert.deepEqual([err.code, err.status], ['shot_not_ready', 409]);
+  assertNothingVisible({ ...w }, before, 'no recorded spec');
 });
 
 // ---- refusals before anything is written ----

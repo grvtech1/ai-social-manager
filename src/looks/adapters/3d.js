@@ -6,9 +6,11 @@
 // (status with { mode: 'master' }); a line has at most one active job in either mode.
 // start answers { runRef, state: 'queued', job }, or { runRef: null, state: 'wait', job: null, wait: { message, fix } } when the engine
 // queue is full (a wait, not a failure: nothing was queued and the same press may be tried again).
+import fs from 'node:fs';
 import { AppError } from '../../core/errors.js';
 import { WORDS_PER_SECOND } from '../../content/cold-open.js';
 import { currentVersion } from '../../content/store.js';
+import { sha256 } from '../../core/util.js';
 import { enqueueEngineJob } from '../../jobs/engine-reels-enqueue.js';
 import { specFromLine } from '../../reels/spec-from-line.js';
 import { writeShotSpec } from '../../reels/write-spec.js';
@@ -98,7 +100,9 @@ function start(ctx, shot, opts = {}) {
   const { spec, files } = specFromLine({ line: { lineId: shot.lineId, narration }, timing: { seconds: secondsFor(opts.seconds, narration) } });
   const { projectDir, specFile } = writeShotSpec({ root, contentId: shot.contentId, lineId: shot.lineId, specName: specName(shot.textHash), spec, files });
   const master = opts.master === true; // the full-size shot: no range, and one attempt (a failed one is not run again by itself)
-  const payload = { projectDir, specFile, mode: master ? 'master' : 'preview', contentId: shot.contentId, disclosureProfile: DISCLOSURE, ...(master ? {} : { range: { start: 0, end: spec.duration } }) };
+  // A master keeps the hash and the length of the spec it is made from: the next start of this line rewrites the same spec file, and saving must use these.
+  const made = master ? { specSha256: sha256(fs.readFileSync(specFile)), specSeconds: spec.duration } : { range: { start: 0, end: spec.duration } };
+  const payload = { projectDir, specFile, mode: master ? 'master' : 'preview', contentId: shot.contentId, disclosureProfile: DISCLOSURE, ...made };
   try {
     const job = enqueueEngineJob(ctx.db, payload, master ? { maxAttempts: 1 } : undefined);
     return Object.freeze({ runRef: job.id, state: 'queued', job });

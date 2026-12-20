@@ -11,13 +11,16 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { AppError } from '../src/core/errors.js';
-import { sha256File } from '../src/core/util.js';
+import { paths } from '../src/config.js';
+import { nowIso, sha256, sha256File } from '../src/core/util.js';
 import { ENGINE_TIMEOUTS, LOCK_GRACE_MS, SNAPSHOT_FOLDER, engineReelsJob, prepare, renderLimits } from '../src/jobs/engine-reels.js';
 import { claimNext, enqueue, fail as failJob } from '../src/jobs/queue.js';
 import { maxRunFor } from '../src/jobs/worker.js';
 import { DISK } from '../src/reels/engine-disk.js';
 import { REMAKES_PER_VIDEO, WAITING_PER_VIDEO } from '../src/looks/limits.js';
+import { applyPlan } from '../src/looks/line-looks.js';
 import { startShot } from '../src/looks/shot-render.js';
+import { lineHash, wordsOf } from '../src/looks/text-hash.js';
 import { DISCLOSURE, jobDetail, jobSummary } from '../src/web/engine-reels-support.js';
 import { world as engineRoutes } from './engine-reels-world.js';
 import { shotJob } from './looks-make-helpers.js';
@@ -213,8 +216,28 @@ test('start with { master: true }: one master job, no range, the server\'s discl
   assert.equal(started.state, 'queued');
   const row = w.db.get('SELECT * FROM jobs WHERE id = ?', started.job.id);
   const payload = JSON.parse(row.payload_json);
-  assert.deepEqual(payload, { projectDir: preview.projectDir, specFile: preview.specFile, mode: 'master', contentId: w.item.id, disclosureProfile: DISCLOSURE });
+  // review fix (LOW 5): the sha256 and the length of the spec as it stands when the master is queued, so a later start of the same line cannot change what is saved
+  const spec = fs.readFileSync(preview.specFile);
+  assert.deepEqual(payload, { projectDir: preview.projectDir, specFile: preview.specFile, mode: 'master', contentId: w.item.id, disclosureProfile: DISCLOSURE, specSha256: sha256(spec), specSeconds: JSON.parse(spec.toString('utf8')).duration });
+  assert.equal(payload.specSeconds, 1);
   assert.equal(row.max_attempts, 1);
+});
+
+test('guard: a preview start records no spec hash or length (its payload keeps its range and nothing new)', async (t) => {
+  const w = world3d(t);
+  const started = startShot(w.ctx, w.shot('s1'), { seconds: 1 });
+  const payload = JSON.parse(w.db.get('SELECT payload_json FROM jobs WHERE id = ?', started.job.id).payload_json);
+  assert.deepEqual(Object.keys(payload).sort(), ['contentId', 'disclosureProfile', 'mode', 'projectDir', 'range', 'specFile']);
+});
+
+test('the recorded spec hash and length are checked by the job: a sha256 and a positive number, nothing else', (t) => {
+  const w = world3d(t);
+  const master = queueShotJob(w, { mode: 'master', seconds: 1 });
+  const check = (payload) => prepare({ payload, settings: { engineReels: { enabled: true } }, reelsRoot: w.root, _tools: { reelEngineScratchDir: w.scratch }, _env: {} });
+  assert.equal(check(master.payload).mode, 'master');
+  for (const bad of [{ specSha256: 'abc' }, { specSha256: 'A'.repeat(64) }, { specSeconds: 0 }, { specSeconds: -1 }, { specSeconds: '1' }, { specSeconds: Infinity }]) {
+    assert.throws(() => check({ ...master.payload, ...bad }), (err) => err.code === 'validation_failed' && /settings are not valid/.test(err.message), JSON.stringify(bad));
+  }
 });
 
 test('a master that fails is not run again by itself (attempts 1 of 1); [Try again] queues a new job; a PREVIEW that fails with the same retryable error still goes back to the queue', async (t) => {
@@ -273,6 +296,36 @@ test('master route: 202 { shot, job: { id, status } }; the queued row is a maste
   assert.deepEqual(reply.body.data.job, { id: row.id, status: 'queued' });
   const payload = JSON.parse(row.payload_json);
   assert.deepEqual([payload.mode, payload.contentId, 'range' in payload, row.max_attempts], ['master', w.item.id, false, 1]);
+});
+
+test('master route: a demo step with no proof of its own is 409 capture_required, as Make it again says (review fix, MEDIUM 4); no job is queued', async (t) => {
+  const page = { kind: 'page', assetId: 'ast_pdf7', page: { marks: [{ text: 'a page of the demo' }], stamps: [] } };
+  const w = world3d(t, {
+    mutate: (p) => ({
+      ...p,
+      scenes: p.scenes.map((s, i) => {
+        const { broll: _drop, ...rest } = s;
+        return { ...rest, role: i === 0 ? 'hook' : i <= 3 ? 'demo' : 'takeaway', ...(s.id === 's2' || s.id === 's4' ? { broll: page } : {}) };
+      }),
+    }),
+  });
+  const proof = path.join(paths.data, 'uploads', 'evidence', 'ast_pdf7.png'); // the page the two steps next to s3 show: a real capture, so the run is a continuous demo
+  fs.mkdirSync(path.dirname(proof), { recursive: true });
+  fs.writeFileSync(proof, Buffer.from('proof'));
+  t.after(() => fs.rmSync(proof, { force: true }));
+  w.db.run("INSERT INTO assets (id, kind, path, original_name, sha256, origin, usage_rights, platforms_allowed_json, content_id, created_at, meta_json) VALUES ('ast_pdf7', 'page_still', ?, 'proof', 'x', 'owned', 'owned', '[]', ?, ?, '{}')", proof, w.item.id, nowIso());
+  // The 3D look is Mix's pick (source "ai"), as in looks-make-evidence.test.js: a look the owner chose himself is "source_check", kept with a warning, for any route.
+  const narration = w.narration('s3');
+  applyPlan(w.db, { contentId: w.item.id, versionId: w.version.id, entries: [{ lineId: 's3', look: '3d', reason: '', textHash: lineHash(narration), words: wordsOf(narration), rev: 0 }], source: 'ai', actor: 'ai' });
+  const router = routesOf(w);
+  const board = (await callRoute(router, 'GET', `/api/content/${w.item.id}/make`)).body.data;
+  assert.equal(board.lines.find((l) => l.lineId === 's3').evidence.status, 'capture_required', 'the step really has no proof of its own');
+  const remake = await callRoute(router, 'POST', `/api/content/${w.item.id}/shots/s3/remake`, { versionId: w.version.id });
+  assert.equal(remake.body.error.code, 'capture_required', 'Make it again says so');
+  const reply = await callRoute(router, 'POST', masterUrl(w, 's3'), { versionId: w.version.id });
+  assert.equal(reply.status, 409, JSON.stringify(reply.body));
+  assert.equal(reply.body.error.code, 'capture_required');
+  assert.equal(w.db.get("SELECT COUNT(*) AS n FROM jobs WHERE type = 'engine.reels'").n, 0, 'no job, in any mode');
 });
 
 test('the spec of a master has the preview\'s length: the route passes the line\'s seconds as the remake route does (R8-3)', async (t) => {

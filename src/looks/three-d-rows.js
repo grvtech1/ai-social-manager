@@ -6,9 +6,10 @@
 // preview file is no longer there is "gone", not "ready". `root` = the reels folder (default: the shot writer's).
 // The 3D jobs of the video and the queue are read ONCE for the whole call, not once for each line.
 // A 3D line with no job of its words keeps the row it had. Same shape as the clip and Paper overlays (withClipStates, withRisoStates).
-// A 3D line that has a preview of its words also carries two keys, read on their own (the preview's state is not changed by them):
+// While the switch engineReels.shotPromotion (in `settings`) is exactly true, a 3D line that has a preview of its words also carries two keys, read on their
+// own (the preview's state is not changed by them). With the switch off the line has the keys it had and the saved shots are not read at all.
 //   master = { state: 'none'|'queued'|'making'|'paused'|'ready'|'failed'|'gone'|'saved', position, progress, bytes, error }   the master job of the line's words
-//            ('saved' = this line has a saved shot, whatever its verdict below)
+//            ('saved' = this line has a saved shot of the words it has now, whatever its verdict below; a saved shot of other words leaves the job's state)
 //   saved  = the reader's verdict { verdict, reason } (shot-manifest.js readShot) of the newest saved shot of this line, or null; the file is looked at (place, size)
 //            but not hashed again here: the sha256 and the facts are the ones recorded when it was saved
 import { parseJson } from '../core/util.js';
@@ -31,16 +32,20 @@ function savedShots(db, contentId) {
   });
 }
 
-/** The reader's verdict on this line's saved shot: the newest one of the line's words now, else the newest of the line; null when the line has none. */
-function savedVerdict(saved, { contentId, lineId, textHash, seconds }) {
+/**
+ * The saved shot of this line that is read: the newest one of the words the line has now, else (for its verdict only) the newest of the line.
+ * { verdict, current }: the reader's verdict ({ verdict, reason }, null when the line has no saved shot), and whether that shot is of the words now.
+ */
+function savedOf(saved, { contentId, lineId, textHash, seconds }) {
   const mine = saved.filter((s) => s.shot.line?.contentId === contentId && s.shot.line?.lineId === lineId);
   const found = mine.find((s) => s.shot.line.textHash === textHash) ?? mine[0];
-  if (!found) return null;
-  return readShot(found.shot, { contentId, textHash, secondsWanted: shotSeconds(seconds), file: recordedFacts(found.row.path, found.shot.master, found.row.sha256) });
+  if (!found) return { verdict: null, current: false };
+  const verdict = readShot(found.shot, { contentId, textHash, secondsWanted: shotSeconds(seconds), file: recordedFacts(found.row.path, found.shot.master, found.row.sha256) });
+  return { verdict, current: found.shot.line.textHash === textHash };
 }
 
-const masterOf = (found, saved) => Object.freeze({
-  state: saved ? 'saved' : found.state, // a saved shot of this line wins over the job state; its verdict says whether it still fits
+const masterOf = (found, { current }) => Object.freeze({
+  state: current ? 'saved' : found.state, // a saved shot of the words now wins over the job state; its verdict says whether it still fits. A shot of other words does not
   position: found.position ?? null, progress: found.progress ?? null, bytes: found.bytes ?? null, error: found.error ?? null,
 });
 
@@ -51,6 +56,7 @@ export function withThreeDStates(db, shots, { contentId, versionId, lines, minut
   if (!shots.some((s) => s.look === '3d')) return Object.freeze([...shots]);
   const folder = scratchDir ?? scratchDirOf(settings);
   const known = { jobs: threeDJobs(db, contentId, { root }), queue: heavyQueue(db), previewThere: (row) => previewThere(row, folder), masterThere: (row) => masterThere(row, folder) };
+  const promotion = settings?.engineReels?.shotPromotion === true; // the switch: with it off a line has the keys it had, and the saved shots are not looked for
   let saved = null;
   const savedList = () => (saved ??= savedShots(db, contentId)); // read once, and only for a video that has a 3D line
   return Object.freeze(shots.map((shot) => {
@@ -58,11 +64,12 @@ export function withThreeDStates(db, shots, { contentId, versionId, lines, minut
     const key = { contentId, versionId, lineId: shot.lineId, look: '3d', textHash: hashOf.get(shot.lineId) };
     const found = threeD.status(db, key, known);
     if (found.state === 'none') return shot; // no preview of these words: the line looks as it did (a saved shot of other words is not shown)
-    const verdict = savedVerdict(savedList(), { contentId, lineId: shot.lineId, textHash: key.textHash, seconds: secondsOf.get(shot.lineId) });
-    const extra = { master: masterOf(threeD.status(db, key, { ...known, mode: 'master' }), verdict), saved: verdict };
     const { state, progress, position, ahead, previewUrl, seconds, error } = found;
     const fresh = state === 'ready' ? { fresh: freshness(seconds, secondsOf.get(shot.lineId)) } : {};
-    return Object.freeze({ ...shot, state, progress, position, ahead, previewUrl, seconds, error, ...fresh, minutesLeft: state === 'making' ? minutesFor(shot.look, shot.lineId) : null, ...extra });
+    const row = { ...shot, state, progress, position, ahead, previewUrl, seconds, error, ...fresh, minutesLeft: state === 'making' ? minutesFor(shot.look, shot.lineId) : null };
+    if (!promotion) return Object.freeze(row);
+    const mine = savedOf(savedList(), { contentId, lineId: shot.lineId, textHash: key.textHash, seconds: secondsOf.get(shot.lineId) });
+    return Object.freeze({ ...row, master: masterOf(threeD.status(db, key, { ...known, mode: 'master' }), mine), saved: mine.verdict });
   }));
 }
 

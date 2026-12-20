@@ -587,8 +587,23 @@ test('GET /make: a 3D line with its preview ready and a master queued sends mast
   assert.ok(d.shots.filter((s) => s.look !== '3d').every((s) => !('master' in s)), 'a line that is not 3D has no master');
 });
 
-test('GET /make: a master already saved to the line sends saved as { verdict, reason } of the reader, and master.state "saved"', real, async (t) => {
-  const w = world3d(t);
+test('GET /make with the switch off: a 3D line with its preview, a master and a saved shot sends neither master nor saved (review fix, HIGH 1)', real, async (t) => {
+  const w = world3d(t, { promotion: false });
+  setLook(w, 's1', '3d');
+  const preview = queueShotJob(w, { mode: 'preview', status: 'succeeded' });
+  putPreviewFile(w, preview, finishPreview(w, preview));
+  await finishMaster(w, queueShotJob(w, { mode: 'master', status: 'queued' }));
+  await plantSaved(t, w);
+  const d = (await callRoute(routesOf(w), 'GET', `/api/content/${w.item.id}/make`)).body.data;
+  assert.equal(d.shotPromotion, false);
+  const s1 = d.shots.find((s) => s.lineId === 's1');
+  assert.equal(s1.state, 'ready', 'the preview is as before');
+  assert.deepEqual([('master' in s1), ('saved' in s1)], [false, false]);
+});
+
+test('GET /make: a master already saved to the line sends saved as { verdict, reason } of the reader (verified), and master.state "saved"', real, async (t) => {
+  // The first line is two words, so the board's length for it is under a second and the shot is the 1 s minimum: the 1 s test master fits it, whatever the script's pace.
+  const w = world3d(t, { mutate: (p) => ({ ...p, scenes: p.scenes.map((s, i) => (i === 0 ? { ...s, narration: 'Hello there.' } : s)) }) });
   setLook(w, 's1', '3d');
   const preview = queueShotJob(w, { mode: 'preview', status: 'succeeded' });
   putPreviewFile(w, preview, finishPreview(w, preview));
@@ -597,7 +612,6 @@ test('GET /make: a master already saved to the line sends saved as { verdict, re
   await plantSaved(t, w);
   const s1 = (await callRoute(routesOf(w), 'GET', `/api/content/${w.item.id}/make`)).body.data.shots.find((s) => s.lineId === 's1');
   assert.equal(s1.master.state, 'saved');
-  assert.ok(['verified', 'unverified', 'stale', 'gone'].includes(s1.saved.verdict), s1.saved.verdict);
-  assert.ok('reason' in s1.saved);
+  assert.deepEqual({ ...s1.saved }, { verdict: 'verified', reason: null });
   assert.doesNotMatch(JSON.stringify(s1), /[A-Za-z]:[\\/]/, 'no path reaches the screen');
 });

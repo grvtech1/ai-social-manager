@@ -185,6 +185,7 @@ export async function masterShot(ctx, contentId, lineId, body, { checks, deps })
   const entry = adapterFor('3d').available({ availability });
   if (entry.available !== true) throw unavailable('3d', entry);
   assertSeenVersion(currentVersion(db, contentId), body.versionId);
+  assertProof(lineEvidence(db, { contentId, pkg, lines: view.lines }).get(lineId), { look: '3d', n: line.n }); // a demo step with no proof of its own gets no shot, as in Make it again
   const shot = { contentId, versionId: body.versionId, lineId, look: '3d', textHash: lineHash(line.narration) };
   return db.tx(() => {
     assertSeenVersion(currentVersion(db, contentId), body.versionId);

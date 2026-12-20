@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { sha256 } from '../src/core/util.js';
 import { prepare, stableReelId } from '../src/jobs/engine-reels.js';
 import { addEvent, claimNext, enqueue } from '../src/jobs/queue.js';
 import { adapterFor, makesNow, shotStatus, startShot } from '../src/looks/shot-render.js';
@@ -197,7 +198,11 @@ test('start with { master: true } queues ONE master job for the spec of the prev
   assert.deepEqual([started.state, started.runRef], ['queued', started.job.id]);
   assert.ok(Object.isFrozen(started));
   const row = w.db.get('SELECT * FROM jobs WHERE id = ?', started.job.id);
-  assert.deepEqual(JSON.parse(row.payload_json), { projectDir: preview.projectDir, specFile: preview.specFile, mode: 'master', contentId: w.item.id, disclosureProfile: DISCLOSURE });
+  // The master records the sha256 of its spec file and the length of its shot as they are NOW: saving the shot later uses these, not the file.
+  assert.deepEqual(JSON.parse(row.payload_json), {
+    projectDir: preview.projectDir, specFile: preview.specFile, mode: 'master', contentId: w.item.id, disclosureProfile: DISCLOSURE,
+    specSha256: sha256(fs.readFileSync(preview.specFile)), specSeconds: 1,
+  });
   assert.equal(row.max_attempts, 1, 'a master is not run again by itself');
   assert.equal(w.db.get("SELECT max_attempts AS n FROM jobs WHERE id = ?", preview.job.id).n, 6, 'the preview keeps its six');
 });

@@ -5,6 +5,7 @@
 //     `hash_cap` refusal: the hash is worked out in chunks, async, and is stopped when it takes longer than `capMs` (default HASH_CAP_MS).
 //   hashFile(file, { capMs }?) -> { bytes, sha256, stamp }   the same chunked, capped hash for a file already known to be ours (a staged copy)
 //   sameStamp(file, stamp) -> boolean   one statSync: true only when the file still has the size and modified time of `stamp`; false on any error, never throws
+//   sizeOf(file) -> bytes | null   one statSync: the size of the file now, null on any error, never throws
 //   whereOf(file, root) -> 'ok' | 'outside' | 'missing'
 //   recordedFacts(file, master, sha256, root?) -> the facts of a SAVED shot for the Make screen without hashing it again: the place and the size are looked
 //     at now, the rest is what was recorded when it was saved (the Apply step hashes the file again before it uses it)
@@ -65,6 +66,15 @@ export async function verifyMaster(file, { root, capMs = HASH_CAP_MS } = {}) {
     info = null; // a truncated file cannot be probed: the facts are null and the reader says so
   }
   return Object.freeze({ where, bytes, sha256, ...probeFacts(info), stamp });
+}
+
+/** The size of the file now, or null when it cannot be looked at (gone, or a drive that dropped): one statSync, so it may be called inside a transaction. */
+export function sizeOf(file) {
+  try {
+    return fs.statSync(file).size;
+  } catch {
+    return null;
+  }
 }
 
 export function sameStamp(file, stamp) {

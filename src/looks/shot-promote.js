@@ -4,11 +4,13 @@
 //   assertPromotionOn(settings): the switch engineReels.shotPromotion (default off); 409 promotion_off otherwise.
 //   payloadDigestOf({ contentId, lineId, versionId, jobId, masterSha256 }) -> sha256 hex of the canonical JSON of those five values.
 // Steps (the file work is done outside the database transaction; inside it there are database statements and ONE statSync):
-//   1 the job: a succeeded master job whose spec folder is exactly this video's line, for the words the line has now, on the version the screen showed
+//   1 the job: a succeeded master job whose spec folder is exactly this video's line, for the words the line has now, on the version the screen showed;
+//     the sha256 and the length of its spec are the ones the job recorded when it was queued (a job without them is not ready)
 //   2 the master in the engine's scratch folder: its size and sha256 (chunked, capped), its probe facts
 //   3 a copy to <uploads>/<id>.mp4.part, its sha256 (the stamp is read before it), renamed to <id>.mp4
 //   4 the manifest `aipop.shot/1` built from those facts and judged by the reader (readShot) before anything is written
-//   5 ONE transaction: the script is still the one saved against, the same opKey is not saved already (same payload: that asset is the answer;
+//   5 ONE transaction: the script is still the one saved against, the same opKey is not saved already (same payload: that asset is the answer, and
+//     this copy is removed; but when that asset's file is gone or has another size, the asset takes this copy: its path is updated, one stat of each file;
 //     another payload: 409 promotion_conflict), the file still has its stamp (else file_changed, rolled back), one `ai_video` row of this video
 // A failure before the commit removes the staged files; a failure after it keeps them (the row stands, promoting again gives the same asset).
 // Nothing here adds a version, takes an approval back or queues a job.
@@ -16,14 +18,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { paths } from '../config.js';
 import { AppError, notFound } from '../core/errors.js';
-import { newId, nowIso, parseJson, sha256 } from '../core/util.js';
+import { newId, nowIso, parseJson } from '../core/util.js';
 import { probe } from '../media/ffmpeg.js';
 import { MASTER_PARTS } from '../jobs/engine-reels.js';
 import { masterResultOk } from '../web/engine-reels-support.js';
 import { reelsProjectsRoot } from '../web/reels-paths.js';
 import { scriptVersion } from './mix-service.js';
 import { GONE } from './shot-rows.js';
-import { HASH_CAP_MS, hashFile, sameStamp, verifyMaster } from './shot-master.js';
+import { HASH_CAP_MS, hashFile, sameStamp, sizeOf, verifyMaster } from './shot-master.js';
 import { SHOT_SCHEMA, opKeyOf, readShot, shotDigest } from './shot-manifest.js';
 import { lineHash } from './text-hash.js';
 import { scratchDirOf } from './three-d-preview.js';
@@ -69,26 +71,19 @@ function lineOf(version, versionId, lineId) {
   return { textHash, occurrence };
 }
 
-/** The master job of this line: succeeded, in master mode, for the words of the line now; its facts are { row, result, specFile }. */
+/**
+ * The master job of this line: succeeded, in master mode, for the words of the line now; its facts are { row, result, spec: { sha256, seconds } }.
+ * The spec's hash and length are the ones the job recorded when it was queued (the spec file is rewritten by the next start of the line, so it is not read
+ * again); a master queued without them is not ready.
+ */
 function masterJobOf(ctx, contentId, lineId, textHash, jobId) {
   const item = threeDJobs(ctx.db, contentId, { root: ctx.reelsRoot ?? reelsProjectsRoot() }).find((j) => j.row.id === jobId);
   const result = item ? parseJson(item.row.result_json, null) : null;
   const ours = item && item.mode === 'master' && fold(item.lineId) === fold(lineId) && item.specName === `${textHash}.spec.json` && item.row.status === 'succeeded';
   if (!ours || !masterResultOk(result)) throw notReady();
-  const payload = parseJson(item.row.payload_json, {});
-  return { row: item.row, result, specFile: path.join(payload.projectDir, item.specName) };
-}
-
-/** The spec the master was made from: its length and its hash. */
-function specOf(specFile) {
-  try {
-    const bytes = fs.readFileSync(specFile);
-    const seconds = Number(JSON.parse(bytes.toString('utf8')).duration);
-    if (Number.isFinite(seconds) && seconds > 0) return { seconds, sha256: sha256(bytes) };
-  } catch {
-    // an unreadable spec is the same refusal as a missing one
-  }
-  throw notReady();
+  const { specSha256, specSeconds } = parseJson(item.row.payload_json, {});
+  if (!/^[0-9a-f]{64}$/.test(specSha256 ?? '') || !(Number.isFinite(specSeconds) && specSeconds > 0)) throw notReady();
+  return { row: item.row, result, spec: { sha256: specSha256, seconds: specSeconds } };
 }
 
 /** The master in the engine's scratch folder with its facts (size, hash, probe); the job's own size and hash must match what is found. */
@@ -153,12 +148,16 @@ function commit(ctx, { ids, line, manifest, names, copy }) {
   return db.tx(() => {
     lineOf(scriptVersion(db, ids.contentId), ids.versionId, ids.lineId); // the script is still the one this was made for
     const same = db.get(
-      "SELECT id, meta_json FROM assets WHERE content_id = ? AND kind = 'ai_video' AND CASE WHEN json_valid(meta_json) THEN json_extract(meta_json, '$.shot.opKey') END = ? ORDER BY created_at, rowid LIMIT 1",
+      "SELECT id, path, meta_json FROM assets WHERE content_id = ? AND kind = 'ai_video' AND CASE WHEN json_valid(meta_json) THEN json_extract(meta_json, '$.shot.opKey') END = ? ORDER BY created_at, rowid LIMIT 1",
       ids.contentId, manifest.opKey,
     );
     if (same) {
       if (parseJson(same.meta_json, {})?.shot?.payloadDigest !== manifest.payloadDigest) throw refuse('promotion_conflict', 'A different shot was saved for these words already.', 'Make this shot again, then save it.');
-      return { assetId: same.id, existing: true };
+      if (sizeOf(same.path) === manifest.master.bytes) return { assetId: same.id, existing: true }; // its file is there: this copy is not needed
+      // Its file is gone or is not the size it was saved with (a stat only, no read): the row takes this copy, which is the same master.
+      if (!sameStamp(names.final, copy.stamp)) throw fileChanged();
+      db.run('UPDATE assets SET path = ? WHERE id = ?', names.final, same.id);
+      return { assetId: same.id, existing: false };
     }
     if (!sameStamp(names.final, copy.stamp)) throw fileChanged();
     db.run(
@@ -184,7 +183,7 @@ export async function promoteShot(ctx, contentId, lineId, { versionId, jobId }, 
   assertPromotionOn(ctx.settings);
   const line = lineOf(scriptVersion(ctx.db, contentId), versionId, lineId);
   const job = masterJobOf(ctx, contentId, lineId, line.textHash, jobId);
-  const spec = specOf(job.specFile);
+  const { spec } = job;
   const { file, facts } = await masterOf(ctx, job, capMs);
   const stream = await streamOf(file, facts.durationS);
   const id = newId('ast');
@@ -199,7 +198,8 @@ export async function promoteShot(ctx, contentId, lineId, { versionId, jobId }, 
     return Object.freeze({ assetId: done.assetId, state: 'saved', next: NEXT });
   } catch (err) {
     // After the commit the row stands and its file stays (promoting again gives the same asset); before it, nothing of this call stays.
-    if (!ctx.db.get('SELECT id FROM assets WHERE id = ?', id)) removeStaged(ctx, names);
+    // The row is this call's own (a new row) or the older one that now points to this copy (a repair).
+    if (!ctx.db.get('SELECT id FROM assets WHERE id = ? OR path = ?', id, names.final)) removeStaged(ctx, names);
     throw err;
   }
 }

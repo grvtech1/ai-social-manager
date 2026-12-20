@@ -78,6 +78,10 @@ const PAYLOAD = z.object({
   contentId: text(80).nullish(),
   disclosureProfile: z.object({ syntheticPresenter: flag, aiTwin: flag, syntheticVoice: flag, animated: flag }).strict().nullish(),
   range: z.object({ start: z.number().finite().min(0), end: z.number().finite().min(0) }).strict().optional(), // Slice 1A: an exact range preview (seconds of the reel)
+  // A master (P06 C1) records the sha256 of its spec file and the length of its shot as they were when it was queued: a later start of the same line
+  // rewrites that spec file, and saving the master to a line (src/looks/shot-promote.js) must use what the master was made from.
+  specSha256: z.string().regex(/^[0-9a-f]{64}$/).optional(),
+  specSeconds: z.number().finite().positive().optional(),
 }).strict();
 
 function parsePayload(payload) {
