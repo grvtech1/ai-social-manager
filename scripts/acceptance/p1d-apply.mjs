@@ -33,7 +33,8 @@ const PHONE_HEADERS = { host: PHONE_HOST, origin: `https://${PHONE_HOST}`, 'x-cs
 const CAP_POOL = 40; // scripted videos read
 const CAP_SCAN = 200; // videos looked at to find them
 const CAP_PROBE_ITEMS = 30; // videos whose lines are looked at for a page
-const CAPTURE_CAP_MS = 3 * 60_000; // the one real capture
+const CAPTURE_CAP_MS = 3 * 60_000; // the real captures of check 2 (Real screen) together: one cap, not one per try
+const MAX_TRIES = 3; // candidates (a video and a line a source page says) check 2 tries before it skips
 const MIN_FREE_MB = 1200; // free space below which no capture is tried
 const ENDED = ['uploading', 'published'];
 const IN_FLIGHT = ['uploading', 'needs_reconciliation', 'scheduled_remote', 'processing_remote'];
@@ -180,7 +181,7 @@ async function main() {
   const { settings } = loadSettings(db);
   const srv = await serve(db, settings);
   const S = {
-    db, settings, ...srv, before, after, pool: [], skips: {}, recording: null, targets: {}, touched: new Set(), usedFresh: new Set(), sequence: 0,
+    db, settings, ...srv, before, after, pool: [], skips: {}, recording: null, targets: {}, touched: new Set(), usedFresh: new Set(), sequence: 0, screenCands: [], read: new Set(),
     currentVersion: (await mod('src/content/store.js')).currentVersion,
     renderScreen: (await mod('src/looks/adapters/screen-render.js')).renderScreen,
     validatePackage: (await mod('src/content/package-schema.js')).validatePackage,
@@ -190,6 +191,7 @@ async function main() {
   const run = (id, fn) => guarded(id, () => fn(S, id));
   try {
     await loadPool(S);
+    S.recording ??= (await findBeyond(S, (id, make) => make.state === 'recording'))?.id ?? null;
     await run('1. real videos', pickVideos);
     await prepare(S, 'face');
     await prepare(S, 'ai');
@@ -212,6 +214,7 @@ async function loadPool(S) {
   const { db, api } = S;
   for (const { id } of db.all('SELECT id FROM content_items ORDER BY created_at DESC LIMIT ?', CAP_SCAN)) {
     if (S.pool.length >= CAP_POOL) break;
+    S.read.add(id);
     const r = await api('GET', makeUrl(id));
     const state = r.body?.data?.state;
     if (r.status !== 200) { S.skips[`http ${r.status}`] = (S.skips[`http ${r.status}`] ?? 0) + 1; continue; }
@@ -222,6 +225,16 @@ async function loadPool(S) {
     }
     S.pool.push({ id, make: r.body.data });
   }
+}
+
+/** The newest video of the whole copy, past the ones read, whose GET make answer `ok(id, make)` accepts (read only). -> { id, make } or null */
+async function findBeyond(S, ok) {
+  for (const { id } of S.db.all('SELECT id FROM content_items ORDER BY created_at DESC')) {
+    if (S.read.has(id)) continue;
+    const r = await S.api('GET', makeUrl(id));
+    if (r.status === 200 && r.body?.data && ok(id, r.body.data)) return { id, make: r.body.data };
+  }
+  return null;
 }
 
 const quiet = (it) => !it.make.item.approved && !it.make.item.scheduled; // a video with no OK to take back is easier to read
@@ -242,29 +255,44 @@ async function probe(S, it, line) {
   }
 }
 
-/** A line a source page says word for word, on a video where Real screen is available. */
-async function findScreenLine(S) {
+/**
+ * Lines a source page says word for word, on videos where Real screen is available: up to MAX_TRIES, the first line of each video
+ * before a second line of one (a video's lines often quote one page). The first one is the line this check always took.
+ * When no line needs the page but one has a captured page of the video, that one alone. -> { list } or { why }
+ */
+async function findScreenLines(S) {
   const cands = S.pool.filter((p) => usable(S, p) && p.make.availability?.screen?.available === true);
   if (!cands.length) return { why: `Real screen is not available on this PC or on any video read (${S.pool[0]?.make.availability?.screen?.reason ?? 'no reason given'})` };
+  const firsts = [];
+  const more = [];
   let cached = null;
   for (const it of [...cands.filter(quiet), ...cands.filter((p) => !quiet(p))].slice(0, CAP_PROBE_ITEMS)) {
+    if (firsts.length >= MAX_TRIES) break;
+    let seen = false;
     for (const line of it.make.lines) {
       const kind = await probe(S, it, line);
-      if (kind === 'capture') return { it, line, kind };
+      if (kind === 'capture') { (seen ? more : firsts).push({ it, line, kind }); seen = true; }
       if (kind === 'cached' && !cached) cached = { it, line, kind };
     }
   }
-  return cached ?? { why: `no line of the ${Math.min(cands.length, CAP_PROBE_ITEMS)} videos with Real screen is quoted word for word by a source` };
+  const list = [...firsts, ...more].slice(0, MAX_TRIES);
+  if (list.length) return { list };
+  return cached ? { list: [cached] } : { why: `no line of the ${Math.min(cands.length, CAP_PROBE_ITEMS)} videos with Real screen is quoted word for word by a source` };
 }
+
+const targetOf = (c) => ({ id: c.it.id, lineId: c.line.lineId, kind: c.kind, make: c.it.make });
 
 // ---- 1. the real videos
 async function pickVideos(S, id) {
-  const found = await findScreenLine(S);
-  if (found.it) S.targets.screen = { id: found.it.id, lineId: found.line.lineId, kind: found.kind, make: found.it.make };
+  const found = await findScreenLines(S);
+  S.screenCands = found.list ?? []; // check 2 (screen) goes down this list when a page cannot be shown
+  if (found.list) S.targets.screen = targetOf(found.list[0]);
   const taken = new Set(Object.values(S.targets).map((t) => t.id));
   const faceOk = (p) => p.make.madeAs === 'face' && p.make.availability?.face?.available !== false;
   for (const [kind, ok] of [['face', faceOk], ['ai', (p) => p.make.madeAs === 'ai']]) {
-    const it = [...S.pool.filter(quiet), ...S.pool.filter((p) => !quiet(p))].find((p) => !taken.has(p.id) && usable(S, p) && ok(p));
+    let it = [...S.pool.filter(quiet), ...S.pool.filter((p) => !quiet(p))].find((p) => !taken.has(p.id) && usable(S, p) && ok(p));
+    // none among the newest ones read: the newest such video of the whole copy (the same rule as the pool: ready, 2 or more lines)
+    if (!it && kind === 'face') it = await findBeyond(S, (id, make) => make.state === 'ready' && make.lines.length >= 2 && !taken.has(id) && usable(S, { id, make }) && faceOk({ make }));
     if (it) { S.targets[kind] = { id: it.id, make: it.make }; taken.add(it.id); }
   }
   const text = (kind) => (S.targets[kind] ? `${S.targets[kind].id} (${S.targets[kind].make.lines.length} lines${quiet({ make: S.targets[kind].make }) ? '' : ', has an OK or a schedule'})` : 'none');
@@ -307,8 +335,8 @@ async function pickLooks(S, target, picks) {
   return { make, bad };
 }
 
-/** Runs one shot.render in-process through the real handler (the real capture when the page is not on file). */
-async function runShotJob(S, jobId) {
+/** Runs one shot.render in-process through the real handler (the real capture when the page is not on file). `capMs` = the time allowed (what is left of the cap). */
+async function runShotJob(S, jobId, capMs = CAPTURE_CAP_MS) {
   const { db } = S;
   const { addEvent, complete, fail, getJob } = await mod('src/jobs/queue.js');
   const { createHandlers } = await mod('src/jobs/handlers.js');
@@ -324,7 +352,7 @@ async function runShotJob(S, jobId) {
       const err = new AppError('job_timeout', `The shot did not finish within ${CAPTURE_CAP_MS / 60_000} minutes.`, { retryable: false });
       controller.abort(err);
       reject(err);
-    }, CAPTURE_CAP_MS);
+    }, capMs);
   });
   const t0 = performance.now();
   try {
@@ -338,12 +366,24 @@ async function runShotJob(S, jobId) {
   } finally { clearTimeout(timer); }
 }
 
-/** Makes the Real screen shot of the line: the remake route, then the job. -> an explanation when it cannot be made, else null. */
-async function makeScreenShot(S, target) {
-  if (target.kind === 'capture' && freeMb() < MIN_FREE_MB) return `only ${Math.round(freeMb())} MB free on the drive of the temp folder (a capture needs ${MIN_FREE_MB} MB)`;
+/** An explanation when too little room is left for a page capture of this target, else null. */
+const lowDisk = (target) => (target.kind === 'capture' && freeMb() < MIN_FREE_MB ? `only ${Math.round(freeMb())} MB free on the drive of the temp folder (a capture needs ${MIN_FREE_MB} MB)` : null);
+
+/** The host name of the page a source gives for a line (never the whole address); '?' when it cannot be read. */
+async function pageHost(S, id, lineId) {
+  try {
+    const { pageChoice, evidenceMap } = await mod('src/looks/adapters/screen-render.js');
+    const pkg = S.currentVersion(S.db, id).package;
+    const source = pkg.sources.find((s) => s.id === pageChoice(pkg, evidenceMap(S.db, pkg), lineId)?.page?.sourceId);
+    return new URL(source.url).hostname || '?';
+  } catch { return '?'; }
+}
+
+/** Makes the Real screen shot of the line: the remake route, then the job (`capMs` = what is left of the cap). -> an explanation when it cannot be made, else null. */
+async function makeScreenShot(S, target, capMs) {
   const r = await S.api('POST', shotUrl(target.id, target.lineId, 'remake'), { look: 'screen', versionId: await versionOf(S.api, target.id) });
   if (r.status !== 202 || !r.body?.data?.job?.id) return `POST remake -> ${errOf(r)}`;
-  const done = await runShotJob(S, r.body.data.job.id);
+  const done = await runShotJob(S, r.body.data.job.id, capMs);
   if (done.failure) return `the shot.render job failed after ${done.secs} s: ${done.failure.code} "${done.failure.message}"${done.failure.code === 'screen_capture_failed' ? ' (the page could not be captured from this PC)' : ''}`;
   const shot = shotOf((await S.api('GET', makeUrl(target.id))).body?.data, target.lineId);
   if (shot?.state !== 'ready') return `GET make: the shot is ${JSON.stringify(shot)}`;
@@ -354,20 +394,35 @@ async function makeScreenShot(S, target) {
 /** Check 2 of one kind: the looks are picked (and the Real screen shot made). Sets target.picks and target.ready. */
 async function prepare(S, kind) {
   const id = `2. looks and shots (${kind})`;
-  const target = S.targets[kind];
-  if (!target) return;
+  const first = S.targets[kind];
+  if (!first) return;
   await guarded(id, async () => {
-    const picks = planFor(S, target);
-    if (!picks) return skip(id, `${target.id}: no two looks to choose between (Your face and Text card are not both usable)`);
-    const { make, bad } = await pickLooks(S, target, picks);
-    S.touched.add(target.id);
-    let why = null;
-    if (!bad.length && kind === 'screen') why = await makeScreenShot(S, target);
-    if (why) return skip(id, `${target.id}: ${why}; the Real screen checks are skipped`);
-    target.picks = picks;
-    target.make = make;
-    target.ready = bad.length === 0;
-    check(id, bad.length === 0, `${target.id}: ${picks.join(', ')}${kind === 'screen' ? `; shot of line ${target.lineId} made in ${target.secs} s (${target.kind === 'capture' ? 'real page capture' : 'a captured page of the video was reused'})` : ''}${problems(bad)}`);
+    // Real screen: up to MAX_TRIES candidates (not a video the other checks work on), under ONE cap; the first that gives a shot counts.
+    const deadline = performance.now() + CAPTURE_CAP_MS;
+    const busy = new Set(['face', 'ai'].map((k) => S.targets[k]?.id));
+    const queue = [first, ...(kind === 'screen' ? S.screenCands.slice(1, MAX_TRIES).filter((c) => !busy.has(c.it.id)).map(targetOf) : [])];
+    const failed = [];
+    for (const [k, target] of queue.entries()) {
+      const left = deadline - performance.now();
+      if (left <= 0) { failed.push(`the ${CAPTURE_CAP_MS / 60_000}-minute cap was used up, so ${queue.length - k} candidate(s) were not tried`); break; }
+      S.targets[kind] = target;
+      const label = kind === 'screen' ? `${target.id} line ${target.lineId} (page host ${await pageHost(S, target.id, target.lineId)})` : target.id;
+      const picks = planFor(S, target);
+      if (!picks) { failed.push(`${label}: no two looks to choose between (Your face and Text card are not both usable)`); continue; }
+      const { make, bad } = await pickLooks(S, target, picks);
+      S.touched.add(target.id);
+      const low = !bad.length && kind === 'screen' ? lowDisk(target) : null;
+      if (low) { failed.push(`${label}: ${low}`); break; }
+      const why = !bad.length && kind === 'screen' ? await makeScreenShot(S, target, left) : null;
+      if (why) { failed.push(`${label}: ${why}`); continue; }
+      target.picks = picks;
+      target.make = make;
+      target.ready = bad.length === 0;
+      const earlier = failed.length ? `; ${failed.length} earlier candidate(s) could not be shown: ${failed.join('; ')}` : '';
+      return check(id, bad.length === 0, `${target.id}: ${picks.join(', ')}${kind === 'screen' ? `; shot of line ${target.lineId} made in ${target.secs} s (${target.kind === 'capture' ? 'real page capture' : 'a captured page of the video was reused'})${earlier}` : ''}${problems(bad)}`);
+    }
+    S.targets[kind] = first; // none could be made: the later checks see the first one, not ready
+    skip(id, `${failed.join('; ')}${kind === 'screen' ? '; the Real screen checks are skipped' : ''}`);
   });
 }
 

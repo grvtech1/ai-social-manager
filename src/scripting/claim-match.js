@@ -2,7 +2,7 @@
 // words, or not. Pure: no database, no files, no network. A figure that is in the page is not enough: "fixed 12 bugs" is
 // not "reported 12 bugs", "OpenAI" is not "Anthropic", "has not fixed" is not "fixed". Only `exact` earns proof credit;
 // every other answer is a flag. The word lists are explicit on purpose: extend them only with a test.
-import { datesIn, figuresIn, numbersIn, sameFigure } from '../research/figures.js';
+import { backs, countedWord, datesIn, figuresIn, isYear, maskCommas, numbersIn, sameFigure, small, spelledIn } from '../research/figures.js';
 import { termsOf } from '../research/fact-match.js';
 
 // Past-tense verbs whose meaning must not slide. Each group has one opposite group: a script that says "fixed" where
@@ -172,22 +172,22 @@ function versionsIn(text) {
   return [...joined, ...spaced].sort((a, b) => a.index - b.index);
 }
 
-/** A version the claim names that the source names differently, or not at all: { match, why } or null. */
+/** What the source says to one version of the claim: { match, why } or null (the same, or more than the claim says). */
+function versionOne(v, s) {
+  const same = s.versions.filter((x) => x.base === v.base);
+  if (!same.length) return s.words.has(v.base) && !s.versions.length ? verdict('review', `The claim says "${v.text}", the source does not say which version.`) : null;
+  if (same.some((x) => x.version === v.version && x.tier === v.tier)) return null;
+  const sameVersion = same.filter((x) => x.version === v.version);
+  if (!sameVersion.length) return verdict('different_entity', `The claim says "${v.text}", the source says "${same[0].text}": a different version.`);
+  if (!v.tier) return null; // the source names more than the claim: left as it was
+  if (sameVersion.every((x) => !x.tier)) return verdict('review', `The claim says "${v.text}", the source does not say which version.`);
+  return verdict('different_entity', `The claim says "${v.text}", the source says "${sameVersion[0].text}": a different model.`);
+}
+
+/** Every version the claim names is read: the first different_entity (in claim order), else the first review, else null. */
 function versionVerdict(c, s) {
-  for (const v of c.versions) {
-    const same = s.versions.filter((x) => x.base === v.base);
-    if (!same.length) {
-      if (s.words.has(v.base) && !s.versions.length) return verdict('review', `The claim says "${v.text}", the source does not say which version.`);
-      continue;
-    }
-    if (same.some((x) => x.version === v.version && x.tier === v.tier)) continue;
-    const sameVersion = same.filter((x) => x.version === v.version);
-    if (!sameVersion.length) return verdict('different_entity', `The claim says "${v.text}", the source says "${same[0].text}": a different version.`);
-    if (!v.tier) continue; // the source names more than the claim: left as it was
-    if (sameVersion.every((x) => !x.tier)) return verdict('review', `The claim says "${v.text}", the source does not say which version.`);
-    return verdict('different_entity', `The claim says "${v.text}", the source says "${sameVersion[0].text}": a different model.`);
-  }
-  return null;
+  const found = c.versions.map((v) => versionOne(v, s)).filter(Boolean);
+  return found.find((x) => x.match === 'different_entity') ?? found[0] ?? null;
 }
 
 /** One action both sides give, with no tense in common: a review that names both tenses, or null. */
@@ -211,15 +211,38 @@ function namesIn(text) {
     .map((m) => ({ name: m.name.toLowerCase(), strong: !m.start || /[A-Z0-9]/.test(m.name.slice(1)) || all.some((o) => o !== m && !o.start && o.name === m.name) }));
 }
 
-/** The scope words ("only", "all") of a text, each with the nearest figure of its clause (or none): [{ word, figure }]. */
+// A4f: a one-digit figure ("$3", "5%", "2x") is a requirement of the claim only: it is no anchor of a scope word, it never backs a bigger figure and it never counts as a shared figure (small, figures.js)
+
+/**
+ * The scope words ("only", "all") of a text, each with the nearest figure of its clause (or none): [{ word, figure }]. A clause ends at a
+ * comma, semicolon, colon or "but", but never inside a figure ("₹1,499"). A small figure and the digits of a model version ("7B" of
+ * "Llama 7B") are no anchor.
+ */
 function scopeItems(text, readOf) {
-  return String(text ?? '').split(/[,;:]|\bbut\b/i).flatMap((clause) => {
-    const spots = [...numbersIn(clause), ...spokenFigures(clause, readOf)];
+  const s = String(text ?? '');
+  const versions = versionsIn(s);
+  const figures = numbersIn(s).filter((f) => !small(f) && !versions.some((v) => insideVersion(f, v) && !SCOPE.has(v.base))); // "Only 10.0" is a scope word and a figure, no version
+  const ends = [...maskCommas(s).matchAll(/[,;:]|\bbut\b/gi)].map((m) => [m.index, m.index + m[0].length]);
+  let from = 0;
+  let k = 0;
+  return [...ends.map(([a, b]) => { const r = [from, a]; from = b; return r; }), [from, s.length]].flatMap(([a, b]) => {
+    while (k < figures.length && figures[k].index < a) k += 1;
+    const clause = s.slice(a, b);
+    const mine = [];
+    for (let i = k; i < figures.length && figures[i].index < b; i += 1) mine.push({ ...figures[i], index: figures[i].index - a });
+    const spots = [...mine, ...spokenFigures(clause, readOf)];
     return [...clause.toLowerCase().matchAll(/[a-z]+/g)].filter((m) => SCOPE.has(m[0])).map((m) => ({
       word: m[0],
-      figure: spots.reduce((a, f) => (!a || Math.abs(f.index - m.index) < Math.abs(a.index - m.index) ? f : a), null),
+      figure: spots.reduce((best, f) => (!best || Math.abs(f.index - m.index) < Math.abs(best.index - m.index) ? f : best), null),
     })).filter((x) => x.figure || x.word !== 'just');
   });
+}
+
+// The years of a text: a bare 19xx / 20xx, as figures.js reads a year ("₹1999", "$2000" and "2024 hours" are figures, no year).
+function yearsIn(text) {
+  const s = String(text ?? '');
+  const figures = figuresIn(s).filter((f) => /^(19|20)\d\d$/.test(f.digits) && !isYear(f));
+  return new Set([...s.matchAll(/\b(?:19|20)\d\d\b/g)].filter((m) => !figures.some((f) => f.index <= m.index && m.index < f.index + f.text.length)).map((m) => m[0]));
 }
 
 const overlaps = (a, b) => a.index < b.index + b.text.length && b.index < a.index + a.text.length;
@@ -232,6 +255,8 @@ function read(text, lang = 'hi') {
   const readOf = { hinglish: lang !== 'en', english: true };
   const spoken = spokenFigures(text, readOf);
   const piecesOfSpoken = (f) => spoken.some((sp) => overlaps(f, sp) && !sp.values.includes(f.value));
+  // a lone English number word that counts a word ("three users", "two minutes"), as a figure; "two million" and "twenty five" are read by the spoken reader, Hinglish "do" / "ek" are not read here
+  const loneWords = spelledIn(text).filter((w) => w.value >= 2 && w.value <= 9 && countedWord(w.next) && !COUNT_WORDS.includes(w.next) && !spoken.some((sp) => overlaps(w, sp)));
   return {
     words: new Set(words),
     terms: new Set([...termsOf(normal(text))].filter((w) => !NUMBER_WORDS.has(w)).map(slot)),
@@ -240,10 +265,11 @@ function read(text, lang = 'hi') {
     groups: new Set(words.map(groupOf).filter(Boolean)),
     negated: words.some(isNegator),
     scope: scopeItems(text, readOf),
-    figures: numbersIn(text).filter((f) => !piecesOfSpoken(f)),
+    figures: [...numbersIn(text, { counted: true }), ...loneWords].filter((f) => !piecesOfSpoken(f)),
+    spelled: spelledIn(text), // English number words with the word they count: "three users" backs "3 users"
     printed: figuresIn(text).map((f) => f.value), // every printed figure, years too: a spoken 2025 can be printed 2,025
     dates: datesIn(text),
-    years: new Set(String(text ?? '').match(/\b(?:19|20)\d\d\b/g) ?? []),
+    years: yearsIn(text),
     spoken: spoken.flatMap((f) => f.values),
     spokenGroups: spoken.map((f) => f.values),
     plain: spoken.filter((f) => f.english).flatMap((f) => f.values),
@@ -299,18 +325,18 @@ function translated(c, s) {
   const digitsIn = (r, v) => r.printed.includes(v);
   // a figure with two values is a translation when either one is printed on the other side (and neither is said the same way there)
   const said = (r, other) => r.spokenGroups.some((group) => !group.some((v) => other.spoken.includes(v)) && group.some((v) => !r.plain.includes(v) && digitsIn(other, v)));
-  return said(c, s) || (said(s, c) && !c.figures.some((f) => s.figures.some((g) => sameFigure(f, g))));
+  return said(c, s) || (said(s, c) && !c.figures.some((f) => !small(f) && s.figures.some((g) => !small(g) && sameFigure(f, g))));
 }
 
 /** The scope words of each side that belong to a figure both have (or to none): a clause's "only 20" says nothing about "100". */
 function scopeWords(c, s) {
-  const has = (r, f) => f === null || [...r.figures, ...r.spoken.map((value) => ({ value, unit: '' }))].some((g) => sameFigure(g, f));
+  const has = (r, f) => f === null || [...r.figures.filter((g) => !small(g)), ...r.spoken.map((value) => ({ value, unit: '' }))].some((g) => sameFigure(g, f));
   const words = (r, other) => new Set(r.scope.filter((x) => has(other, x.figure)).map((x) => x.word));
   return [words(c, s), words(s, c)];
 }
 
 function figureVerdict(c, s) {
-  const unmatched = c.figures.filter((f) => !s.figures.some((g) => sameFigure(f, g)) && !s.plain.includes(f.value));
+  const unmatched = c.figures.filter((f) => !s.figures.some((g) => backs(f, g)) && !s.plain.includes(f.value) && !(small(f) && s.spelled.some((w) => w.value === f.value && w.next === f.next && w.unit === f.unit)));
   if (!unmatched.length) return null;
   const plainSpare = s.plain.filter((v) => !c.figures.some((f) => f.value === v)).map((value) => ({ value, unit: '' }));
   const spare = [...s.figures.filter((g) => !c.figures.some((f) => sameFigure(f, g))), ...plainSpare];

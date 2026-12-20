@@ -8,7 +8,7 @@
 // videos warned "not in its source" for figures on pages the app had read 6,000 characters of, or not at all).
 import { quoteFits, sourceText, textState } from '../research/source-words.js';
 import { matchClaim, spokenFigures } from './claim-match.js';
-import { datesIn, figuresIn, numbersIn, ratesIn, sameFigure, specificFigure, workedOut } from '../research/figures.js';
+import { backs, datesIn, figuresIn, numbersIn, ratesIn, sameFigure, small, specificFigure, workedOut } from '../research/figures.js';
 
 export { datesIn, numbersIn } from '../research/figures.js';
 
@@ -74,12 +74,16 @@ function readers(pkg, evidenceById) {
   const pageOf = (sid) => {
     if (!pages.has(sid)) {
       const text = sourceText(evOf(sid));
-      pages.set(sid, { text, figures: figuresIn(text, { spelled: true }), dates: datesIn(text) });
+      pages.set(sid, { text, figures: figuresIn(text, { spelled: true }), marked: new Set(numbersIn(text).map((g) => g.index)), dates: datesIn(text) });
     }
     return pages.get(sid);
   };
   return { sourceOf, evOf, pageOf };
 }
+
+// A one-digit fact ("$5", "5%", "2x") is found only on a page figure that says what it counts (a price, a percent, a size, an x: `marked`) or has the same
+// unit; a bare digit of the page ("GPT-5", "table 5") is no proof of it.
+const backsDigit = (page, g, f) => !small({ ...f, digits: String(f.digits ?? f.value) }) || page.marked.has(g.index) || (!!f.unit && g.unit === f.unit);
 
 /**
  * The first place a fact is in the sources whose sentence backs the claim (`claim`: the claim's sentence of the fact); else the first
@@ -89,7 +93,7 @@ function locate(r, f, sids, claim, lang) {
   let flagged = null;
   for (const sid of sids) {
     const page = r.pageOf(sid);
-    const hits = f.kind === 'number' ? page.figures.filter((g) => sameFigure(g, f)) : page.dates.filter((x) => sameDay(x, f));
+    const hits = f.kind === 'number' ? page.figures.filter((g) => backs(g, f) && backsDigit(page, g, f)) : page.dates.filter((x) => sameDay(x, f));
     for (const hit of hits) {
       const m = matchClaim({ claim, excerpt: sentenceAt(page.text, hit.index), lang });
       if (KEEPS_CREDIT.has(m.match)) return { sid, at: hit.index };

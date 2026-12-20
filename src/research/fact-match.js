@@ -26,7 +26,9 @@ export function stem(word) {
   return w;
 }
 
-const WEB_ADDRESS = /\b(?:https?:\/\/)?(?:[\w-]+\.)+(?:com|org|net|io|gov|edu|info|co|in|my|uk|de|fr|jp)\b\S*/gi;
+// A start inside a chain of dashes and single dots after a word character is skipped: the start before it matches whenever it would (A4e).
+// Only ".." ends such a chain, so a long run with no web ending ("1.1.1.1...", "a-.a-.") is scanned once, not from every start.
+const WEB_ADDRESS = /(?:\bhttps?:\/\/|\b(?<!\w(?:-|\.-)*\.?))(?:[\w-]+\.)+(?:com|org|net|io|gov|edu|info|co|in|my|uk|de|fr|jp)\b\S*/gi;
 
 /** The content words of a text (names, nouns, verbs): a Set of stems, without generic words or web addresses. */
 export function termsOf(text) {

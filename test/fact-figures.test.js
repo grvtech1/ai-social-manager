@@ -3,7 +3,7 @@
 // and for figures on pages read only 6,000 characters deep or not at all).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { figuresIn, numbersIn, ratesIn, sameFigure, workedOut } from '../src/research/figures.js';
+import { backs, figuresIn, numbersIn, ratesIn, sameFigure, small, spelledIn, workedOut } from '../src/research/figures.js';
 import { claimProof, dateConflicts, factsToLookFor, proofChecks } from '../src/scripting/fact-proof.js';
 import { textState } from '../src/research/source-words.js';
 import { PAGE_TEXT_MAX } from '../src/research/fetch.js';
@@ -151,4 +151,138 @@ test('claimProof: a figure missing from a page read in full is missing; a date i
   const quoted = proofChecks(pkg, evidence, check).find((c) => c.id === 'claims.quoted');
   assert.equal(quoted.status, 'warn');
   assert.match(quoted.detail, /c1: 36 not in the text of s1 \(read in full\)/);
+});
+
+// A4f (20 Dec 2026): a single digit with a magnitude word is a figure ("5 million" is as specific as "15 million"); a bare single digit still is not.
+test('a single digit with a magnitude word or an x multiplier is a figure, a bare one is not', () => {
+  assert.deepEqual(numbersIn('5 million users').map((n) => n.value), [5_000_000]);
+  assert.deepEqual(numbersIn('8 billion visits').map((n) => n.value), [8e9]);
+  assert.deepEqual(numbersIn('1 billion').map((n) => n.value), [1e9]);
+  assert.deepEqual(numbersIn('$5M raised, 3 crore users, 2 lakh people').map((n) => n.value), [5e6, 3e7, 2e5]);
+  assert.deepEqual(numbersIn('2x faster').map((n) => [n.value, n.unit]), [[2, 'x']]);
+  assert.deepEqual(numbersIn('15 million users').map((n) => n.value), [15_000_000]);
+  assert.deepEqual(numbersIn('5 users, 2 tips, 3 times, 4 mm thin').map((n) => n.value), [], 'a bare single digit stays open');
+});
+
+// A4f2 (20 Dec 2026): a single digit is dropped only when it is bare; a price, a percent or a multiplier is a figure.
+test('a single digit with a currency sign or a percent is a figure, a bare one is not', () => {
+  assert.deepEqual(numbersIn('costs $3 per million input tokens').map((n) => [n.value, n.unit]), [[3, '$']]);
+  assert.deepEqual(numbersIn('a plan for ₹9, €5 and £7').map((n) => [n.value, n.unit]), [[9, '₹'], [5, '€'], [7, '£']]);
+  assert.deepEqual(numbersIn('up 5% and 6 % and 7 percent').map((n) => [n.value, n.unit]), [[5, '%'], [6, '%'], [7, '%']]);
+  assert.deepEqual(numbersIn('7 hours, 3 times, 2 tips and 4 users').map((n) => n.value), [], 'a bare single digit stays open');
+});
+test('the base of a stated exchange rate is no price', () => {
+  assert.deepEqual(numbersIn('ECB rate ($1 = ₹94.96) and a $3 plan').map((n) => n.text), ['₹94.96', '$3']);
+});
+
+// A4f review H3: a one-digit fact is found only on a figure the page marks (a price, a percent, a size, an x) or with the same unit, never on a bare digit.
+test('claimProof: a one-digit fact is not found on a bare digit of the page', () => {
+  const run = (claim, page) => proofOf(pkgOf([['c1', claim, ['s1']]], [src('s1', 'ev1')]), [{ id: 'ev1', title: 'Page', excerpt: page }]).c1;
+  const price = run('ChatGPT Plus now costs $5 a month.', 'OpenAI released GPT-5 today. ChatGPT Plus still costs $20 a month.');
+  assert.equal(price.status, 'partial');
+  assert.deepEqual(price.missing, ['$5']);
+  const percent = run('ChatGPT Plus accuracy is up 5% this year.', 'See table 5. ChatGPT Plus accuracy is up 9% this year.');
+  assert.equal(percent.status, 'partial');
+  assert.deepEqual(percent.missing, ['5%']);
+  const times = run('ChatGPT Plus is 2x faster now.', 'Version 2 shipped. ChatGPT Plus is 3x faster now.');
+  assert.equal(times.status, 'partial');
+  assert.deepEqual(times.missing, ['2x']);
+});
+test('claimProof: a one-digit fact is still found on its marked or same-unit figure', () => {
+  const run = (claim, page) => proofOf(pkgOf([['c1', claim, ['s1']]], [src('s1', 'ev1')]), [{ id: 'ev1', title: 'Page', excerpt: page }]).c1;
+  assert.deepEqual(run('ChatGPT Plus now costs $5 a month.', 'ChatGPT Plus now costs $5 a month.').missing, []);
+  assert.deepEqual(run('ChatGPT Plus now costs $5 a month.', 'ChatGPT Plus now costs 5 dollars a month.').missing, []);
+  assert.deepEqual(run('ChatGPT Plus accuracy is up 5% this year.', 'ChatGPT Plus accuracy is up 5 percent this year.').missing, []);
+  assert.deepEqual(run('ChatGPT Plus is 2x faster now.', 'ChatGPT Plus is 2 times faster now.').missing, []);
+  assert.deepEqual(run('ChatGPT Plus has 5,000,000 users now.', 'ChatGPT Plus has 5,000,000 users now.').missing, []);
+});
+
+// A4f review: only the base 1 of a stated rate is skipped, with any spaces and Rs on the right.
+test('the base 1 of a stated rate is skipped in every spelling, any other digit is a price', () => {
+  assert.deepEqual(numbersIn('rate ($1  =  ₹94.96) today').map((n) => n.value), [94.96]);
+  assert.deepEqual(numbersIn('rate ($1 = Rs 94.96) today').map((n) => n.value), [94.96]);
+  assert.deepEqual(numbersIn('rate ($1 = Rs. 94.96) today').map((n) => n.value), [94.96]);
+  assert.deepEqual(numbersIn('Claude Pro costs $3 ~ ₹250 per month').map((n) => n.value), [3, 250]);
+});
+
+// A4f re-review: "per cent" (Indian news style) is a percent; "percentage points" is a unit of its own.
+test('"per cent" is read as a percent, "percentage" is not', () => {
+  assert.deepEqual(numbersIn('up 5 per cent and 6 percent and 7 % and $1%').map((n) => [n.value, n.unit]), [[5, '%'], [6, '%'], [7, '%'], [1, '$']]);
+  assert.deepEqual(figuresIn('Usage rose 15 percentage points').map((f) => [f.value, f.unit]), [[15, 'pt']]);
+});
+test('claimProof: "5%" is found on "5 per cent", never on a bare 5', () => {
+  const run = (claim, page) => proofOf(pkgOf([['c1', claim, ['s1']]], [src('s1', 'ev1')]), [{ id: 'ev1', title: 'Page', excerpt: page }]).c1;
+  const found = run('Accuracy rose 5% this year.', 'Accuracy rose 5 per cent this year.');
+  assert.equal(found.status, 'quoted');
+  assert.deepEqual(found.missing, []);
+  const bare = run('Accuracy rose 5% this year.', 'See table 5. Accuracy rose 9 per cent this year.');
+  assert.equal(bare.status, 'partial');
+  assert.deepEqual(bare.missing, ['5%']);
+});
+
+// A4g (20 Dec 2026): a year is only a bare four-digit number; commas group digits only in real groups; sized figures are not "small".
+test('a four-digit number is a year only when it is bare: a comma, a sign, a size or a unit make it a figure', () => {
+  assert.deepEqual(numbersIn('₹1,999 and $2,000 and 2,000 engineers and 2000K and 2024 hours').map((n) => n.value), [1999, 2000, 2000, 2_000_000, 2024]);
+  assert.deepEqual(numbersIn('in 2025, 1999 and 2,025').map((n) => n.value), [2025]);
+});
+test('commas group digits only in Western (1,234,567) or Indian (12,34,567) groups; any other comma ends the figure', () => {
+  assert.deepEqual(numbersIn('1,00,000 and 1,234,567 and 12,34,567 and 1,499.50').map((n) => n.value), [100000, 1234567, 1234567, 1499.5]);
+  assert.deepEqual(numbersIn('10,20 and 1,2,3 and 1,2345 and 12,3456').map((n) => n.value), [10, 20, 2345, 12, 3456]);
+});
+test('small() is true only for a whole number below 10 with no size word', () => {
+  assert.deepEqual(['5', '5.0', '0', '9'].map((d) => small({ digits: d, size: 1 })), [true, true, true, true]);
+  assert.deepEqual(['0.5', '2.5', '10', '99'].map((d) => small({ digits: d, size: 1 })), [false, false, false, false]);
+  assert.deepEqual(numbersIn('5 million, 4K, $2 billion, 5 lakh, $3, 5%, 2x').map((n) => small(n)), [false, false, false, false, true, true, true]);
+});
+test('equal infinite figures are the same figure', () => {
+  assert.ok(sameFigure({ value: Infinity, unit: '' }, { value: Infinity, unit: '' }));
+  assert.ok(!sameFigure({ value: Infinity, unit: '' }, { value: 5, unit: '' }));
+});
+test('one definition of a stated rate: "$1 = Rs 94.96" is a rate and its base, "Rsomething" is no currency', () => {
+  assert.deepEqual(ratesIn('rate ($1 = Rs 94.96) and ($1  =  Rs. 95)').map((r) => [r.from, r.to, r.value]), [['$', '₹', 94.96], ['$', '₹', 95]]);
+  assert.deepEqual(ratesIn('rate ($1 = Rsomething 94.96)'), []);
+  assert.deepEqual(numbersIn('rate ($1 = Rsomething 94.96)').map((n) => n.value), [1, 94.96]);
+});
+
+// A4g round 2: a figure backs another only when both count the same thing.
+test('backs(): a size word and full digits agree only with the same unit or the same counted word', () => {
+  const [full] = numbersIn('Netflix streams 4,000 titles.');
+  const [k] = numbersIn('Netflix streams 4K titles.');
+  const [kBare] = numbersIn('in 4K.');
+  const [kMovies] = numbersIn('Netflix streams 4K movies.');
+  assert.ok(backs(full, k) && backs(k, full), 'the same counted word');
+  assert.ok(!backs(full, kBare), '4K with nothing after it backs no full-digit figure');
+  assert.ok(!backs(full, kMovies), 'another counted word');
+  const [usd] = numbersIn('It raised $2,000,000,000.');
+  const [bn] = numbersIn('It raised $2 billion.');
+  assert.ok(backs(usd, bn), 'the same currency');
+  const [users] = numbersIn('5,000,000 users');
+  const [fund] = numbersIn('a $5M fund');
+  assert.ok(!backs(users, fund) && !backs(fund, users), 'a one-sided unit never counts');
+});
+test('backs(): a small figure needs the same unit on both sides', () => {
+  const one = (t) => figuresIn(t)[0];
+  assert.ok(backs(one('5.0%'), one('5%')));
+  assert.ok(!backs(one('2.0 update'), one('2x faster')));
+  assert.ok(!backs(one('3 users'), one('$3 plan')));
+  assert.ok(backs(one('3 users'), one('3 users')));
+});
+test('numbersIn(text, { counted }) also reads a bare digit that counts a word ("3 users"), not "step 3 of" or "3rd"', () => {
+  assert.deepEqual(numbersIn('3 users and 2 takes', { counted: true }).map((f) => f.value), [3, 2]);
+  assert.deepEqual(numbersIn('3 users and 2 takes').map((f) => f.value), []);
+  assert.deepEqual(numbersIn('step 3 of 5, the 3rd, at 3 pm', { counted: true }).map((f) => f.value), []);
+});
+test('spelledIn() gives the English number words with the word they count', () => {
+  assert.deepEqual(spelledIn('It has three users and twenty-five tips.').map((w) => ({ value: w.value, next: w.next })), [{ value: 3, next: 'user' }, { value: 25, next: 'tip' }]);
+});
+
+// A4g round 3 (G7, G9): a bare 4-digit number is a year only after a date word or beside a month, or when it counts nothing.
+test('a bare 4-digit number that counts a word ("2000 users") is a figure; after a date word or beside a month it stays a year', () => {
+  assert.deepEqual(numbersIn('Acme has 2000 users and 1999 engineers.').map((n) => n.value), [2000, 1999]);
+  assert.deepEqual(numbersIn('In 2024 users grew. Since 2020 it rose. By 2030, from 2019, until 2025, of 2020.').map((n) => n.value), []);
+  assert.deepEqual(numbersIn('Acme launched in October 2025 and sold 2000 units. It was 2026.').map((n) => n.value), [2000]);
+});
+test('"Rs" or "Rs." before a figure is the rupee unit; "Rsomething" is not', () => {
+  assert.deepEqual(figuresIn('Rs 9,000 and Rs. 8K and ₹7 and Rsomething 6').map((f) => [f.value, f.unit]), [[9000, '₹'], [8000, '₹'], [7, '₹'], [6, '']]);
+  assert.ok(backs(figuresIn('Rs 9,000')[0], figuresIn('Rs 9K')[0]));
 });

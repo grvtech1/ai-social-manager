@@ -18,15 +18,22 @@ const FILE_EXT = /\.(?:json|txt|m?js|cjs|tsx?|jsx|db|log|py|sh|ps1|png|jpe?g|mp4
 // Cut out, in this order: a quoted path; a web or file address (to the end of the line: it may hold spaces); an e-mail address; a
 // machine address (IPv6, IPv4, localhost, with its port); a host name; a drive or network path or a home or POSIX path (to the end of
 // the line: they may hold spaces too).
-const CUTS = [
+// 3.11: three of these (web address, e-mail, host name) tried a match from every start of a long run with no spaces and read the run to its end
+// each time ("a-a-a-…" of 10,000 characters took 1 s, 20,000 took 4 s). Each now starts only where the first start of its run would, so a run is read once;
+// the matches are the same (test/script-state-cuts-parity.test.js checks the old and new patterns on random strings).
+const EMAIL_DOMAIN = String.raw`[\w-]+(?:\.[\w-]+)+`;
+export const CUTS = [
   /(["'`])(?:[A-Za-z]:|~|\\\\|\/)[^"'`]*\1/g,
-  /\b[a-z][a-z0-9+.-]*:\/\/.*$/gi,
-  /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g,
+  // a web address: from the first start of its run (a letter after a word boundary, with no such start earlier in the run)
+  /\b(?=[a-z])(?<!\b[a-z][a-z0-9+.-]*?)[a-z][a-z0-9+.-]*:\/\/.*$/gi,
+  // an e-mail address: from the start of its run; a second one that follows at once ("a@b.cc+d@e.ff") is cut with it
+  new RegExp(String.raw`(?<![\w.+-])[\w.+-]+@${EMAIL_DOMAIN}(?:[.+][\w.+-]*@${EMAIL_DOMAIN})*`, 'g'),
   /\[[0-9a-f:]+\](?::\d+)?/gi,
   /\b\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?\b/g,
   /\blocalhost(?::\d+)?\b/gi,
   /\bwww\.\S+/gi,
-  /\b(?:[a-z0-9-]+\.)+[a-z]{2,}(?::\d+)?(?:[/?#]\S*)?/gi,
+  // a host name: from the first start of its dotted run (labels joined by single dots); the digits of a port (after ":") are no earlier start: the match before took them
+  /\b(?=[a-z0-9-])(?<!(?<!:)\b[a-z0-9-](?:\.?[a-z0-9-])*?\.?)(?:[a-z0-9-]+\.)+[a-z]{2,}(?::\d+)?(?:[/?#]\S*)?/gi,
   /[A-Za-z]:[\\/].*$/,
   /\\\\.*$/,
   /(?<![\w/])~\/.*$/,
@@ -40,11 +47,14 @@ const opaqueToken = (text) => (text.match(/[A-Za-z0-9/+_=-]{20,}/g) ?? []).some(
  * the generic sentence when it reads as a bug of the app, when anything path-like is left, or when nothing readable is. The detail
  * stays in the job's own record (and its log).
  */
-export function plainError(raw) {
+export const plainError = (raw) => plainErrorWith(CUTS, raw);
+
+/** plainError with another list of cuts (the test runs the old list beside the new one). */
+export function plainErrorWith(cuts, raw) {
   const line = String(raw ?? '').split(/\r?\n/).map((l) => l.trim()).find((l) => l && !/^at\s/.test(l)) ?? '';
   const safe = redactString(line);
   if (INTERNAL.test(safe) || safe.includes('[REDACTED]')) return GENERIC;
-  const cleaned = CUTS.reduce((text, re) => text.replace(re, ' '), safe).replace(/^\w*Error:\s*/, '').replace(/\s+/g, ' ').trim();
+  const cleaned = cuts.reduce((text, re) => text.replace(re, ' '), safe).replace(/^\w*Error:\s*/, '').replace(/\s+/g, ' ').trim();
   if (!/[\p{L}]{3}/u.test(cleaned) || /\\|:\/|~/.test(cleaned) || FILE_EXT.test(cleaned) || opaqueToken(cleaned)) return GENERIC;
   return [...cleaned].slice(0, ERROR_MAX).join('');
 }

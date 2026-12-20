@@ -124,9 +124,10 @@ test('a spoken figure that the source gives as another number is a contradiction
   assert.equal(matchClaim({ claim: 'Twelve bugs fixed in Claude', excerpt: 'Claude had twenty bugs fixed.' }).match, 'contradiction');
 });
 
-test('a longer English number is one figure, as before (exact against digits); one..ten stay unread', () => {
+test('a longer English number is one figure, as before (exact against digits); a lone two..nine that counts a word is a figure too (A4g round 3)', () => {
   assert.equal(matchClaim({ claim: 'Twenty five bugs fixed in Claude', excerpt: 'Claude had 25 bugs fixed.' }).match, 'exact');
-  assert.equal(matchClaim({ claim: 'Five bugs fixed in Claude', excerpt: 'Claude had 20 bugs fixed.' }).match, 'exact');
+  assert.equal(matchClaim({ claim: 'Five bugs fixed in Claude', excerpt: 'Claude had 20 bugs fixed.' }).match, 'contradiction');
+  assert.equal(matchClaim({ claim: 'Five bugs fixed in Claude', excerpt: 'Claude had 5 bugs fixed.' }).match, 'exact');
 });
 
 // Compound spoken numbers (A4b, 20 Dec 2026): a run of number words and scale words is ONE figure.
@@ -701,3 +702,21 @@ for (const [claim, excerpt, expected] of VERSION_REVIEW_HELD) {
 test('a different version is still returned first', () => {
   assert.equal(matchClaim({ claim: 'OpenAI launched GPT-5 for 800 million users.', excerpt: 'OpenAI launched GPT-4 for 900 million users.' }).match, 'different_entity');
 });
+
+// A4d-A4f shared cases (test/fixtures/a4-claims.v2.json, one byte-identical copy in the app and in the Stage; v1 stays frozen).
+const FIXTURE_V2 = new URL('./fixtures/a4-claims.v2.json', import.meta.url);
+const FIXTURE_V2_SHA256 = 'e096bd3880431a7a5e5fbf965f30267493ad5f035d3806271416340c685a46eb';
+const textV2 = fs.readFileSync(FIXTURE_V2, 'utf8').replace(/\r\n/g, '\n'); // line ends normalised: git may check the file out with CRLF
+
+test('the A4d-A4f fixture is the frozen one', () => {
+  assert.equal(crypto.createHash('sha256').update(textV2).digest('hex'), FIXTURE_V2_SHA256);
+});
+
+for (const c of JSON.parse(textV2).cases.filter((x) => x.appliesTo.includes('app'))) {
+  test(`v2 case ${c.id}: ${c.expected.match}`, () => {
+    const r = matchClaim({ claim: c.claim, excerpt: c.excerpt });
+    assert.equal(r.match, c.expected.match, r.why);
+    assert.equal(r.human, c.expected.human);
+    assert.equal(r.match === 'exact', c.expected.credit, 'only exact earns credit');
+  });
+}

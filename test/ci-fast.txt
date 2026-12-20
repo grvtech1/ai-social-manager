@@ -63,10 +63,13 @@ test/caption-chunks.test.js
 test/captions-highlight-style.test.js
 test/card-style-slides.test.js
 test/ci-key-scan.test.js
+test/claim-match-perf.test.js
+test/claim-match.test.js
 test/clip-files.test.js
 test/comment-send-retry.test.js
 test/content-list-extras.test.js
 test/content-p0.test.js
+test/content-store-malformed.test.js
 test/content.test.js
 test/core.test.js
 test/cover-realpath.test.js
@@ -188,6 +191,7 @@ test/hinglish-voice.test.js
 test/hook-apply.test.js
 test/hook-loop.test.js
 test/honest-learning.test.js
+test/hook-answer.test.js
 test/hook-timing.test.js
 test/housekeeping.test.js
 test/how-he-judges.test.js
@@ -227,6 +231,7 @@ test/looks-catalog.test.js
 test/looks-estimate.test.js
 test/looks-from-storyboard.test.js
 test/looks-history.test.js
+test/looks-hook-answers.test.js
 test/looks-limits.test.js
 test/looks-line-seconds.test.js
 test/looks-mix-banned.test.js
@@ -283,6 +288,7 @@ test/pause-steady.test.js
 test/phone-ops-stop.test.js
 test/phone-status-quick.test.js
 test/playbook-lessons.test.js
+test/posts-imported-view.test.js
 test/privacy-tick.test.js
 test/produce-from-topic-idempotent.test.js
 test/produce-regenerate-guard.test.js
@@ -344,6 +350,7 @@ test/screen-privacy.test.js
 test/screen-qc.test.js
 test/screen-record-api.test.js
 test/screen-render.test.js
+test/script-keep-owner-hook.test.js
 test/script-spoken-only-rule.test.js
 test/security-low-fixes.test.js
 test/security.test.js
