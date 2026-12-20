@@ -99,3 +99,49 @@ test('reject, fail and manual "posted" marks', async () => {
   assert.equal(failImagePost(db, f.id, 'AI down').lastError, 'AI down');
   assert.throws(() => getImagePost(db, 'ip_missing'), /not found/i);
 });
+
+// ---- A5: an imported carousel design is frozen ----
+const importedGeneration = (extra = {}) => ({ method: 'import', at: '2026-12-20T00:00:00.000Z', import: { opId: 'op_store_0001', payloadDigest: 'd'.repeat(64), manifest: { slides: [] }, checks: 'pending', ...extra } });
+
+async function reviewPost(generation) {
+  const post = createImagePost(db, { kind: 'work', title: 'Meeting notes', origin: 'manual' });
+  await setRender(db, post.id, { spec, files: writeSlides(post.id, 'r1'), generation });
+  return getImagePost(db, post.id);
+}
+
+test('importStatus: none for a normal post, legacy_unverified for an old import, then saved_unchecked and verified', async () => {
+  assert.equal((await reviewPost(null)).importStatus, null);
+  assert.equal((await reviewPost({ method: 'import', at: 'x', note: 'old.json' })).importStatus, 'legacy_unverified');
+  assert.equal((await reviewPost(importedGeneration())).importStatus, 'saved_unchecked');
+  assert.equal((await reviewPost(importedGeneration({ checks: 'failed' }))).importStatus, 'saved_unchecked');
+  assert.equal((await reviewPost(importedGeneration({ checks: 'passed' }))).importStatus, 'verified');
+});
+
+test('updateSpec refuses a frozen import (saved or legacy), says why, and writes nothing', async () => {
+  for (const generation of [importedGeneration(), { method: 'import', at: 'x', note: 'old.json' }]) {
+    const post = await reviewPost(generation);
+    const audits = db.get('SELECT COUNT(*) AS n FROM audit_log').n;
+    assert.throws(() => updateSpec(db, post.id, { ...spec, title: 'Changed' }), (e) => e.code === 'conflict' && /imported design/.test(e.message) && /template/i.test(e.hint));
+    assert.deepEqual(getImagePost(db, post.id), post, 'the post is exactly as it was');
+    assert.equal(db.get('SELECT COUNT(*) AS n FROM audit_log').n, audits);
+  }
+});
+
+test('a frozen import still takes a new caption (the pictures stay) and, once verified, can be approved', async () => {
+  const post = await reviewPost(importedGeneration({ checks: 'passed' }));
+  const edited = updateCaption(db, post.id, { caption: 'A new caption for this imported design.', hashtags: ['#AI'] });
+  assert.equal(edited.state, 'review');
+  assert.equal(edited.importStatus, 'verified');
+  assert.equal((await approveImagePost(db, post.id)).state, 'approved');
+});
+
+test('approve is refused while the checks of an import are pending or failed; legacy and verified stay approvable', async () => {
+  for (const checks of ['pending', 'failed']) {
+    const post = await reviewPost(importedGeneration({ checks }));
+    await assert.rejects(approveImagePost(db, post.id), (e) => e.code === 'conflict' && /checks of this imported design are not finished or have failed/.test(e.message) && /Run the checks again/.test(e.hint));
+    assert.deepEqual(getImagePost(db, post.id), post, 'nothing was written');
+  }
+  for (const generation of [importedGeneration({ checks: 'passed' }), { method: 'import', at: 'x', note: 'old.json' }]) {
+    assert.equal((await approveImagePost(db, (await reviewPost(generation)).id)).state, 'approved');
+  }
+});

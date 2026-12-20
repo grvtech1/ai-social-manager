@@ -8,6 +8,7 @@ import * as quiz from './quiz.js';
 import * as mistake from './mistake.js';
 import * as top3 from './top3.js';
 import { TEMPLATE_RULES } from './rules.js';
+import { isTemplated, templateSlides } from '../slides.js';
 import { W, H, FOOT, FOOT_ROOM, header, footerRow, templateDefs } from './frame.js';
 
 const MODULES = Object.freeze({ breaking, newsroom, chat, quiz, mistake, top3 });
@@ -23,13 +24,7 @@ export const TEMPLATE_INFO = Object.freeze([
   { id: 'classic', name: 'Classic', help: 'The older look: a gradient cover and white cards.' },
 ].map((t) => ({ ...t, kinds: TEMPLATE_RULES[t.id].kinds })));
 
-export const isTemplated = (post) => Boolean(post?.template && post.template !== 'classic');
-
-/** The slides as drawn: where the template draws the call to action as a bar, it rides on the last content slide. */
-export function templateSlides(post) {
-  if (!TEMPLATE_RULES[post.template].ctaInline) return [...post.slides];
-  return [...post.slides.slice(0, -2), { ...post.slides.at(-2), ctaBar: post.slides.at(-1) }];
-}
+export { isTemplated, templateSlides };
 
 /** One template slide as SVG: { svg, overflow }. */
 export function renderTemplateSlideSvg({ slide, post, settings, index, total, creator = null, avatar = null, shots = {} }) {

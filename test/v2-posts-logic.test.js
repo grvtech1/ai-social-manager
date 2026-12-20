@@ -577,3 +577,73 @@ test('Instagram may already show the post (it took it, but the app could not con
   assert.equal(A.buildDetail(detail('published', { igPostedAt: '2026-11-14T08:00:00Z', igState: halfSent }), { options: OPTIONS }).where.instagram.halfSent, false, 'posted: no warning');
   assert.equal(A.buildDetail(detail('approved', { igState: { pictures: 3, carousel: false, published: false } }), { options: OPTIONS }).where.instagram.halfSent, false, 'only pictures sent: nothing live yet');
 });
+
+// ---------- A5: an imported design is read-only, says so, and offers "Copy to template" and "Run checks again" ----------
+test('an imported design: the model is read-only and says what it is; a normal post has no import part', () => {
+  assert.equal(A.buildDetail(detail('review'), { options: OPTIONS }).imported, null);
+  const saved = A.buildDetail(detail('review', { importStatus: 'saved_unchecked', importChecks: 'pending', checking: false }), { options: OPTIONS });
+  assert.equal(saved.editable, false);
+  assert.deepEqual([saved.imported.status, saved.imported.canRunChecks, saved.imported.checking], ['saved_unchecked', true, false]);
+  assert.equal(saved.imported.label, 'Imported design · checks pending');
+  const failed = A.buildDetail(detail('review', { importStatus: 'saved_unchecked', importChecks: 'failed' }), { options: OPTIONS });
+  assert.equal(failed.imported.label, 'Imported design · checks failed');
+  const running = A.buildDetail(detail('review', { importStatus: 'saved_unchecked', importChecks: 'pending', checking: true }), { options: OPTIONS });
+  assert.equal(running.imported.canRunChecks, false, 'not while they run');
+  const ok = A.buildDetail(detail('review', { importStatus: 'verified', importChecks: 'passed' }), { options: OPTIONS });
+  assert.equal(ok.imported.label, 'Imported design · read-only');
+  assert.equal(ok.imported.canRunChecks, false);
+  const legacy = A.buildDetail(detail('approved', { importStatus: 'legacy_unverified', importChecks: null }), { options: OPTIONS });
+  assert.equal(legacy.imported.label, 'Imported design · not verified');
+  assert.equal(legacy.editable, false);
+  assert.deepEqual(A.buildDetail(detail('review', { importStatus: 'verified' }), { options: OPTIONS }).hooks, []);
+});
+
+test('the page of an imported design: label, the reason, Copy to template, Run checks again; no edit control is left live', () => {
+  const page = (extra) => text(detailHtml(A.buildDetail(detail('review', extra), { options: OPTIONS }), { selected: 1 }));
+  const failed = page({ importStatus: 'saved_unchecked', importChecks: 'failed' });
+  assert.match(failed, /Imported design · checks failed/);
+  assert.match(failed, /Imported designs can&#39;t be edited here\. Copy it to a template to change it\.|Imported designs can't be edited here\. Copy it to a template to change it\./);
+  assert.match(failed, /data-action="copy-to-template"/);
+  assert.match(failed, /data-action="run-checks"/);
+  assert.doesNotMatch(failed, /data-action="slide-save"|data-action="caption-save"|data-action="hook"|data-action="look-apply"|data-slide-field/);
+  for (const action of ['slide-up', 'slide-down', 'slide-copy']) assert.match(failed, new RegExp(`data-action="${action}"[^>]*aria-disabled="true"`), `${action} is off`);
+  const verified = page({ importStatus: 'verified', importChecks: 'passed' });
+  assert.match(verified, /Imported design · read-only/);
+  assert.match(verified, /data-action="copy-to-template"/);
+  assert.doesNotMatch(verified, /data-action="run-checks"/);
+  const running = page({ importStatus: 'saved_unchecked', importChecks: 'pending', checking: true });
+  assert.match(running, /data-action="run-checks"[^>]*aria-disabled="true"|Checking now/);
+  assert.doesNotMatch(text(detailHtml(A.buildDetail(detail('review'), { options: OPTIONS }), { selected: 1 })), /copy-to-template|run-checks|Imported design/);
+});
+
+test('the two new endpoints are registered by the server with the same verb', () => {
+  assert.deepEqual([A.endpoint('copyToTemplate', 'p1').method, A.endpoint('copyToTemplate', 'p1').path], ['POST', '/api/image-posts/p1/copy-to-template']);
+  assert.deepEqual([A.endpoint('runChecks', 'p1').method, A.endpoint('runChecks', 'p1').path], ['POST', '/api/image-posts/p1/run-checks']);
+});
+
+// ---------- A5 third pass: approve waits for the checks; why a check failed ----------
+test('v2: Approve is off with the reason while the checks of an import are pending or failed; verified and old imports can be approved', () => {
+  const approve = (extra) => text(detailHtml(A.buildDetail(detail('review', extra), { options: OPTIONS }), { selected: 0 }));
+  for (const importChecks of ['pending', 'failed']) {
+    const m = approve({ importStatus: 'saved_unchecked', importChecks });
+    assert.match(m, /data-action="approve"[^>]*aria-disabled="true"/, importChecks);
+    assert.match(m, /The checks of this imported design are not finished or have failed\. Run the checks again\./);
+  }
+  for (const extra of [{ importStatus: 'verified', importChecks: 'passed' }, { importStatus: 'legacy_unverified' }]) {
+    const m = approve(extra);
+    assert.match(m, /data-action="approve"/);
+    assert.doesNotMatch(m, /data-action="approve"[^>]*aria-disabled="true"/);
+  }
+});
+
+test('v2: a failed check says what is wrong, at most five lines, then "and N more"', () => {
+  const problems = Array.from({ length: 7 }, (_, i) => `Slide ${i + 1}: the picture is missing or changed after it was saved.`);
+  const m = A.buildDetail(detail('review', { importStatus: 'saved_unchecked', importChecks: 'failed', generation: { method: 'import', import: { checks: 'failed', problems } } }), { options: OPTIONS });
+  assert.equal(m.imported.problems.length, 5);
+  assert.equal(m.imported.moreProblems, 2);
+  const page = text(detailHtml(m, { selected: 0 }));
+  assert.match(page, /Slide 1: the picture is missing or changed after it was saved\./);
+  assert.match(page, /and 2 more/);
+  assert.doesNotMatch(page, /Slide 6:/);
+  assert.deepEqual(A.buildDetail(detail('review', { importStatus: 'verified' }), { options: OPTIONS }).imported.problems, []);
+});

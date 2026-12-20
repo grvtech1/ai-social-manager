@@ -22,7 +22,7 @@ import { renderImagePost } from './render.js';
 import { creatorFor, shotsFor } from './media.js';
 import { postAiSettings, prepareImagePost, writeImagePostSpec } from './generate.js';
 import { TEMPLATE_RULES } from './templates/rules.js';
-import { absInMedia, assertStillApproved, beginPublishing, endPublishing, failImagePost, getImagePost, markPosted, sendBackToReview, setFbState, setIgState, setRender } from './store.js';
+import { absInMedia, assertNotImported, assertStillApproved, beginPublishing, endPublishing, failImagePost, getImagePost, markPosted, sendBackToReview, setFbState, setIgState, setRender } from './store.js';
 import { recheckEvidence } from '../research/evidence.js';
 import { estimateCallUsd } from '../ai/llm.js';
 
@@ -47,6 +47,7 @@ function pruneOldRenders(postId, keepDir) {
  */
 export async function makeImagePost({ db, secrets, settings, postId, rewrite = true, instructions = null, jobId = null, log = () => {}, callAi, aiReady }) {
   const post = getImagePost(db, postId);
+  assertNotImported(post);                               // his finished artwork is never written or drawn again
   if (post.state !== 'generating') return { skipped: post.state };
   try {
     let spec = post.spec;

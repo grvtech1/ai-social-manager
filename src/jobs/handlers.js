@@ -55,6 +55,7 @@ import { renderEditorRange } from '../content/editor-preview.js';
 import { renderEditorRangeDraft } from '../content/editor-range-preview.js';
 import { renderEditorWindowPreview } from '../content/editor-window-preview.js';
 import { renderEditorDelivery } from '../content/editor-delivery.js';
+import { runImportChecks } from '../imageposts/import-save.js';
 import { autoDraftImagePosts, makeImagePost, publishImagePostFacebook, publishImagePostInstagram, takeSendAgain } from '../imageposts/jobs.js';
 import { AppError } from '../core/errors.js';
 import { analyzeScreenRecording, ensureScreenAnalysis, queueScreenRerender } from '../media/screen-analyze.js';
@@ -547,6 +548,7 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null, v
     'imagepost.make': ({ postId, rewrite = true, instructions = null }, ctx) => makeImagePost({ db, secrets, settings: getSettings(), postId, rewrite, instructions, jobId: ctx.job.id, log: ctx.log }),
     'imagepost.publish': ({ postId }, ctx) => publishImagePostInstagram({ db, secrets, settings: getSettings(), postId, log: ctx.log, tunnel: quickTunnel }),
     'imagepost.publish_facebook': ({ postId }, ctx) => publishImagePostFacebook({ db, secrets, settings: getSettings(), postId, log: ctx.log, sendAgain: takeSendAgain(db, ctx.job.id) }),
+    'imagepost.import_check': ({ postId }) => runImportChecks({ db, postId }),
     'imagepost.autodraft': (p, ctx) => autoDraftImagePosts({ db, settings: getSettings(), log: ctx.log }),
 
     'publish.post': ({ postId }, ctx) => publishPost({ db, secrets, settings: getSettings(), postId, job: ctx.job, log: ctx.log, heartbeat: ctx.heartbeat, tunnel: quickTunnel }),
