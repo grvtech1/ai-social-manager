@@ -194,8 +194,8 @@ const PHONE_BLOCKED = [
   // P1D: making one shot again starts a page capture (and later a render) on the laptop. Looking at its picture is fine.
   // PS0: an optional third element is the route's own sentence (the 403 then also carries the hint "Open the app on the laptop.").
   [/^\/api\/content\/[^/]+\/shots\/[^/]+\/remake$/, 'write', 'Shots are made at the laptop: the next render needs your attention there.'],
-  // P06 C1: making a full-size shot and saving it to a line are the laptop's too (the Make screen on the phone only reads them).
-  [/^\/api\/content\/[^/]+\/shots\/[^/]+\/(?:master|promote)$/, 'write', 'Make and save shots at the laptop.'],
+  // P06 C1: making a full-size shot and saving it to a line are the laptop's too (the Make screen on the phone only reads them); P08 C5: so is choosing a file for a line (pick).
+  [/^\/api\/content\/[^/]+\/shots\/[^/]+\/(?:master|promote|pick)$/, 'write', 'Make and save shots at the laptop.'],
   // P1B: Undo of an AI pick can make a new version (a hook) or change the cover: at the laptop.
   [/^\/api\/ai-picks\/[^/]+\/undo$/, 'write', 'Undo is done at the laptop: it can change the script or the cover, and the next render needs your attention there.'],
   // Cold-open choice: a new version (it cancels an approval): at the laptop.

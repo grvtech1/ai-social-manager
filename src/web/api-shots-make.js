@@ -5,13 +5,18 @@
 //   POST /api/content/:id/shots/:lineId/master            { versionId } -> 202 { shot, job } (200 { shot, job: null, wait } when the engine queue is full): the full-size 3D shot (P06 C1)
 //   POST /api/content/:id/shots/:lineId/promote           { versionId, jobId } -> { assetId, state: 'saved', next }: saves that finished master to the line (P06 C1)
 //                                                          both are behind the switch engineReels.shotPromotion (409 promotion_off while it is off), laptop only
+//   POST /api/content/:id/shots/:lineId/pick?kind=&versionId=[&timelineBytes=&from=]   RAW body: the timeline bytes (a clip of his reels), then the file -> { assetId, state: 'saved', next }
+//                                                          `kind` clip (a Stage clip for a 3D line) | drawing (his own Paper picture or video for a Paper line); same switch, laptop only (P08 C5)
 //   GET  /api/content/:id/shots/:lineId/preview?look=     the picture of a made shot (phone allowed: it only reads); Paper drawing: the line's still in the reels folder
 //   GET  /api/content/:id/clips/:assetId                  the made AI clip (an ai_video of this video, an MP4 inside the uploads folder)
 // Remake is the laptop's job (src/web/phone.js blocks it; checked here too). CSRF and the { ok, data, error } envelope come from the
 // router and the guard. The preview is served only from the preview folder (preview-files.js): ids and looks are checked first.
+import fs from 'node:fs';
+import path from 'node:path';
 import { z } from 'zod';
 import { paths } from '../config.js';
 import { AppError, invalid } from '../core/errors.js';
+import { newId } from '../core/util.js';
 import { getItem, currentVersion } from '../content/store.js';
 import { LOOK_KEYS, isLook } from '../looks/catalog.js';
 import { findRisoStill } from '../looks/adapters/riso-still.js';
@@ -19,8 +24,10 @@ import { clipPath } from '../looks/clip-files.js';
 import { findPreview, previewsRoot } from '../looks/preview-files.js';
 import { masterShot, remakeShot } from '../looks/remake-service.js';
 import { assertPromotionOn, promoteShot } from '../looks/shot-promote.js';
+import { pickShot } from '../looks/shot-reuse.js';
 import { ok, readJson, serveFile, sniffMedia } from './http.js';
 import { reelsProjectsRoot } from './reels-paths.js';
+import { streamWithHead } from './upload-head.js';
 
 const BODY_LIMIT = 4096;
 const ID = /^[\w-]{1,80}$/;
@@ -32,6 +39,16 @@ const RemakeBody = z.object({ look: z.enum(LOOK_KEYS).optional(), shot: z.string
 
 const MasterBody = z.object({ versionId: z.string().regex(ID) }).strict();
 const PromoteBody = z.object({ versionId: z.string().regex(ID), jobId: z.string().regex(ID) }).strict();
+
+// A pick: a clip of his reels comes with its timeline (a few KB to 1 MB); a drawing is one file alone.
+const TIMELINE_MAX = 1_000_000;
+const PICK_MAX = Object.freeze({ clip: 200e6, drawing: 200e6 }); // a clip of one line (15 s at most) is far smaller; the limit only stops a runaway upload
+const PickQuery = z.object({
+  kind: z.enum(['clip', 'drawing']),
+  versionId: z.string().regex(ID),
+  timelineBytes: z.coerce.number().int().min(1).max(TIMELINE_MAX).optional(),
+  from: z.coerce.number().min(0).max(3600).optional(),
+}).strict().refine((q) => q.kind === 'clip' || (q.timelineBytes === undefined && q.from === undefined), { message: 'A drawing is one file: no timeline.' });
 
 const idOf = (id) => {
   if (!ID.test(id)) throw invalid('That is not a video of this app.');
@@ -128,6 +145,24 @@ export function registerShotsMake(router, { db, getSettings, secrets, log }, { r
     assertPromotionOn(getSettings());
     const { versionId, jobId } = parseBody(PromoteBody, await readJson(req, BODY_LIMIT));
     ok(res, await promoteShot(ctx(), id, lineId, { versionId, jobId }));
+  });
+
+  router.post('/api/content/:id/shots/:lineId/pick', async (req, res, { id, lineId }, url) => {
+    laptopOnlyForMaster(req);
+    idOf(id);
+    lineOf(lineId);
+    assertPromotionOn(getSettings()); // before the body is read
+    const parsed = PickQuery.safeParse(Object.fromEntries(url.searchParams));
+    if (!parsed.success) throw invalid('Send the kind (clip or drawing), the version of the script the screen showed, and for a clip its timeline.', parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })));
+    const { kind, versionId, timelineBytes = 0, from = 0 } = parsed.data;
+    fs.mkdirSync(paths.uploads, { recursive: true });
+    const file = path.join(paths.uploads, `${newId('pck')}.src`);
+    try {
+      const { head } = await streamWithHead(req, { headBytes: timelineBytes, file, limit: PICK_MAX[kind] });
+      ok(res, await pickShot(ctx(), id, lineId, { kind, versionId, file, timeline: head.length ? head : null, from }));
+    } finally {
+      fs.rmSync(file, { force: true }); // the bytes he sent are not kept; the master the app made from them is
+    }
   });
 
   router.get('/api/content/:id/shots/:lineId/preview', (req, res, { id, lineId }, url) => {

@@ -8,6 +8,7 @@ import { STRINGS } from '../../strings/en.js';
 const enc = encodeURIComponent;
 const soft = (p) => p.catch(() => null);
 const MODES = new Set(['mix', 'one']);
+const KINDS = new Set(['clip', 'drawing']);
 
 /**
  * { make, estimates, preflight }. The make answer must load. The estimates and the preflight may fail: null estimates show
@@ -48,6 +49,14 @@ export const makeApi = (api) => Object.freeze({
   master: (id, lineId, versionId = null) => api('POST', `/api/content/${enc(id)}/shots/${enc(lineId)}/master`, withVersion(versionId)),
   // Saves that finished full-size shot (the job that made it) to the line. Answer: { assetId, state: 'saved', next }.
   promote: (id, lineId, { versionId = null, jobId = null } = {}) => api('POST', `/api/content/${enc(id)}/shots/${enc(lineId)}/promote`, { ...withVersion(versionId), ...(jobId ? { jobId } : {}) }),
+  // A file he chose for the line (P08 C5; laptop only, behind the same switch): a clip from one of his reels (kind 'clip', with its timeline file and the second of the
+  // reel it starts at) or his own Paper drawing (kind 'drawing', one file). One raw body: the timeline bytes first (their size is in the address), then the file.
+  // Answer: { assetId, state: 'saved', next }.
+  reuse: (id, lineId, { kind, versionId = null, file, timeline = null, fromS = 0 }) => {
+    if (!KINDS.has(kind)) return Promise.reject(new TypeError(`unknown kind ${kind}`));
+    const query = new URLSearchParams({ kind, ...withVersion(versionId), ...(timeline ? { timelineBytes: String(timeline.size) } : {}), ...(kind === 'clip' && fromS > 0 ? { from: String(fromS) } : {}) });
+    return api('POST', `/api/content/${enc(id)}/shots/${enc(lineId)}/pick?${query}`, new Blob(timeline ? [timeline, file] : [file]), { raw: true, headers: { 'Content-Type': 'application/octet-stream' } });
+  },
   // Next: Post. Puts the looks into the video as ONE new version and queues its render. The server asks first when the video is
   // approved or scheduled (409 needs_confirm); the same call with confirm:true goes on. When the question was the 3D one (details.threeD) the call
   // also says confirmThreeD:true: a Confirm to the looks-only question never lets a 3D shot in. Answer: { versionId, job }.

@@ -18,7 +18,7 @@ const textOf = (markup) => String(markup).replace(/<[^>]+>/g, ' ').replace(/\s+/
 const times = (text, needle) => text.split(needle).length - 1;
 const panelOf = (state, lineId = 'l4', ui = {}) => String(detailView(state, selectedLine(state, lineId), ui));
 
-function screenWith(calls, change = (m) => m, ui = {}) {
+function screenWith(calls, change = (m) => m, ui = {}, more = {}) {
   const state = make(change);
   const box = { ui: { selected: 'l4', busy: false, error: null, confirm: null, recapture: [], wait: null, session: { changes: [], mixPickId: null }, ...ui } };
   const ctx = {
@@ -33,6 +33,7 @@ function screenWith(calls, change = (m) => m, ui = {}) {
     refresher: { wrote() {} },
     poller: { resume() {}, kick() {} },
     refreshAfterChange: async () => {},
+    ...more,
   };
   return { box, state, actions: createActions(ctx) };
 }
@@ -248,4 +249,181 @@ test('guard (green before and after): a refusal of the 3D Confirm itself is stil
   await s.actions.apply(true);
   assert.equal(s.box.ui.error?.message, USING_SCHEDULED);
   assert.equal(s.box.ui.confirm, null);
+});
+
+// ---- P08 C5: "Use a clip from one of my reels" (a clip he made in his own reels, saved to a 3D line) ----
+// The server sends `pick` ({ route, url }) and the reader's verdict `saved` on a line whose saved shot is a file he chose (switch on). The line then says what a
+// saved shot says (no make steps: the file is already full size), and its reasons ask him to choose the clip again.
+
+const REUSE = 'Use a clip from one of my reels';
+const PICK_URL = '/api/content/cnt_makefixture01/clips/ast_pick0001';
+const VERIFIED = { verdict: 'verified', reason: null };
+/** The 3D line l4 with a pick: `canApply` follows the verdict, as the server's masterReady does. */
+const picked = (saved = VERIFIED, line = {}, route = 'stage-range') => two({ canApply: saved.verdict === 'verified', ...line }, { pick: { route, url: PICK_URL }, saved });
+const MAKE_STEPS = ['data-act="master"', 'data-act="promote"', 'Make full-size shot', 'Save this shot for this line', 'Full-size shot is ready.', 'Not saved yet.'];
+
+test('RED (C5): the data layer keeps `pick` only for the three pick routes with the address of a made clip, and `saved` for a 3D line with one', () => {
+  const read = (pick) => make((m) => { m.shots = m.shots.map((s) => (s.lineId === 'l4' ? { ...s, pick } : s)); return m; }).shots.find((s) => s.lineId === 'l4').pick;
+  assert.deepEqual(read({ route: 'stage-range', url: PICK_URL }), { route: 'stage-range', url: PICK_URL });
+  for (const odd of [null, {}, 'x', [], { route: '3d-kit', url: PICK_URL }, { route: 'stage-range', url: 'https://example.com/a.mp4' }, { route: 'stage-range', url: '/api/settings' }, { route: 'stage-range' }]) assert.equal(read(odd), null, JSON.stringify(odd));
+  assert.equal(make().shots.find((s) => s.lineId === 'l4').pick, null, 'a server that sends none');
+});
+
+test('RED (C5): a 3D line shows the button "Use a clip from one of my reels" and the start field (switch on); the phone has both off and the one laptop line once; no other line, and the switch off, show it', () => {
+  const panel = (change, lineId = 'l4') => panelOf(make(change), lineId);
+  const on = panel(two());
+  assert.equal(times(textOf(on), REUSE), 1);
+  assert.match(on, /<button[^>]*data-act="reuse"(?![^>]*disabled)[^>]*>/);
+  assert.match(on, /<input[^>]*data-reusefrom="l4"/);
+  assert.equal(times(textOf(on), 'The clip starts at (seconds)'), 1);
+  assert.equal(/\bStage\b/.test(textOf(on)), false, 'the word Stage is never on screen');
+  const phone = panel((m) => { two()(m); m.canWrite = false; return m; });
+  assert.match(phone, /<button[^>]*data-act="reuse"[^>]* disabled/);
+  assert.match(phone, /<input[^>]*data-reusefrom="l4"[^>]* disabled/);
+  assert.equal(times(textOf(phone), 'Change this at the laptop'), 1, 'the one line, said once');
+  assert.equal(times(textOf(panel((m) => { two()(m); m.shotPromotion = false; return m; })), REUSE), 0, 'the switch off');
+  assert.equal(times(textOf(panel(two(), 'l1')), REUSE), 0, 'a Your face line');
+  assert.equal(times(textOf(panel(two({ block: 'media' }))), REUSE), 0, 'a line the video would never play a shot on');
+});
+
+test('RED (C5): after a pick the line says it is saved and has no make steps; the shot box loses "Preview only"; a pick made this visit says "Run checks again"', () => {
+  const ok = panelOf(make(picked()));
+  assert.equal(times(textOf(ok), 'Saved. It matches your voice.'), 1);
+  for (const gone of MAKE_STEPS) assert.equal(ok.includes(gone), false, gone);
+  assert.equal(times(textOf(shotBoxOf(ok)), 'Preview only'), 0, 'it can go into the video');
+  assert.equal(times(textOf(panelOf(make(picked()), 'l4', { savedNow: ['l4'] })), 'Saved. Run checks again.'), 1);
+  const phone = panelOf(make((m) => { picked()(m); m.canWrite = false; return m; }));
+  assert.equal(times(textOf(phone), 'Saved. It matches your voice.'), 1);
+  assert.equal(times(textOf(phone), 'Change this at the laptop'), 1);
+});
+
+const WHY_CLIP = Object.freeze({
+  digest_mismatch: 'The saved file changed. Choose the clip again.',
+  wrong_size: 'The saved file changed. Choose the clip again.',
+  wrong_duration: 'Your voice is now longer or shorter than this clip. Choose the clip again.',
+  wrong_text: 'The words of this line changed. Choose the clip again.',
+  wrong_project: 'This clip belongs to another video.',
+  file_missing: 'The file is missing. Plug the drive back in, or choose the clip again.',
+  not_in_uploads: 'The file is missing. Plug the drive back in, or choose the clip again.',
+  unknown_schema: 'This shot was saved by a newer version of the app. Update the app to use it.',
+  proxy_not_master: 'This is only a preview. Choose the full-size clip.',
+});
+
+test('RED (C5): a pick the reader does not accept says why in the words of "choose the clip again", ends with "Your pick is kept.", keeps "Preview only" and has no make steps', () => {
+  for (const [reason, sentence] of Object.entries(WHY_CLIP)) {
+    const panel = panelOf(make(picked({ verdict: 'unverified', reason })));
+    assert.equal(times(textOf(panel), `${sentence} Your pick is kept.`), 1, reason);
+    assert.equal(times(textOf(shotBoxOf(panel)), 'Preview only'), 1, `${reason}: the shot cannot go into the video yet, so the explanation stays`);
+    for (const gone of MAKE_STEPS) assert.equal(panel.includes(gone), false, `${reason}: ${gone}`);
+    assert.equal(times(textOf(panel), REUSE), 1, `${reason}: the same button chooses it again`);
+  }
+  const unknown = panelOf(make(picked({ verdict: 'stale', reason: null })));
+  assert.equal(times(textOf(unknown), 'The saved file changed. Choose the clip again. Your pick is kept.'), 1, 'a verdict with no reason says the general one');
+});
+
+test('RED (C5): the picked clip stays on the card as a link to open, picked, unverified, and after Apply (the line is in the video)', () => {
+  const link = (change) => times(String(panelOf(make(change))), `href="${PICK_URL}"`);
+  assert.equal(link(picked()), 1);
+  assert.equal(link(picked({ verdict: 'stale', reason: 'wrong_duration' })), 1, 'a pick that is not accepted is kept, so it can still be watched');
+  assert.equal(link((m) => { picked()(m); m.lines = m.lines.map((l) => (l.lineId === 'l4' ? { ...l, inVideo: true } : l)); return m; }), 1, 'after Apply');
+  assert.equal(link(two({ canApply: true })), 0, 'a 3D line with no pick has no such link');
+  const phone = panelOf(make((m) => { picked()(m); m.canWrite = false; return m; }));
+  assert.equal(phone.includes(`href="${PICK_URL}"`), false, 'the phone does not open it; it says where to watch');
+});
+
+test('RED (C5): Next: Post is on for a 3D line whose pick is accepted, and says "no saved shot" for one that is not', () => {
+  assert.deepEqual(nextOf(picked()), { can: true, why: 'This puts the shots into your video.' });
+  assert.deepEqual(nextOf(picked({ verdict: 'stale', reason: 'wrong_text' })), { can: false, why: 'Shot 4 has no saved shot that can go into the video.' });
+});
+
+// the actions: the button asks the chooser (inside the click), checks what he chose, sends it, reads the screen again
+const clipFile = new File(['clip-bytes'], 'reel-part.mp4', { type: 'video/mp4' });
+const timelineFile = new File(['{"fps":30}'], 'timeline.json', { type: 'application/json' });
+const errorOfScreen = (s) => ({ message: s.box.ui.error?.message, fix: s.box.ui.error?.fix });
+
+test('RED (C5): the button sends the clip, its timeline, the script version and the start second; the line is remembered as saved in this visit; nothing is sent when he cancels', async () => {
+  const sent = [];
+  const asked = [];
+  const calls = { reuse: async (id, lineId, body) => { sent.push([id, lineId, body]); return { assetId: 'ast_1', state: 'saved', next: 'Run checks again' }; } };
+  const s = screenWith(calls, two(), {}, { choose: async (kind) => { asked.push(kind); return [timelineFile, clipFile]; } });
+  s.actions.typeFrom('l4', '12.5');
+  await s.actions.reuse('l4');
+  assert.deepEqual(asked, ['clip']);
+  assert.deepEqual(sent, [['cnt_makefixture01', 'l4', { kind: 'clip', versionId: 'ver_makefixture01', file: clipFile, timeline: timelineFile, fromS: 12.5 }]]);
+  assert.deepEqual(s.box.ui.savedNow, ['l4']);
+  assert.equal(s.box.ui.error, null);
+  const cancelled = screenWith(calls, two(), {}, { choose: async () => [] });
+  await cancelled.actions.reuse('l4');
+  assert.equal(sent.length, 1, 'no call after a cancel');
+  assert.equal(cancelled.box.ui.error, null);
+});
+
+test('RED (C5): a clip needs its timeline file chosen with it; two clips, no clip and a start that is not a number are said in plain words with a Fix, and nothing is sent', async () => {
+  const sent = [];
+  const calls = { reuse: async (...args) => { sent.push(args); return {}; } };
+  const FIX_BOTH = 'Choose the clip and its timeline file together.';
+  const pick = async (files, from = '0') => {
+    const s = screenWith(calls, two(), {}, { choose: async () => files });
+    s.actions.typeFrom('l4', from);
+    await s.actions.reuse('l4');
+    return errorOfScreen(s);
+  };
+  assert.deepEqual(await pick([clipFile]), { message: 'The timeline file is missing.', fix: FIX_BOTH });
+  assert.deepEqual(await pick([timelineFile]), { message: 'The clip is missing.', fix: FIX_BOTH });
+  assert.deepEqual(await pick([clipFile, clipFile, timelineFile]), { message: 'Choose one clip and one timeline file.', fix: FIX_BOTH });
+  for (const bad of ['abc', '-1', '1e9']) assert.deepEqual(await pick([clipFile, timelineFile], bad), { message: 'Type the start as seconds, like 12 or 12.5.', fix: 'Leave 0 if the clip starts at the beginning of the reel.' }, bad);
+  assert.deepEqual(sent, []);
+});
+
+test('RED (C5): the server\'s refusal of a pick is shown with its words and its Fix; the phone and a line that is not 3D never open the chooser', async () => {
+  const calls = { reuse: async () => { throw refusal('pick_missing', 'This file is missing.', 'Choose another clip.', 422); } };
+  const s = screenWith(calls, two(), {}, { choose: async () => [clipFile, timelineFile] });
+  await s.actions.reuse('l4');
+  assert.deepEqual(errorOfScreen(s), { message: 'This file is missing.', fix: 'Choose another clip.' });
+  assert.equal(s.box.ui.savedNow?.includes?.('l4') ?? false, false, 'a refused pick is not remembered as saved');
+  let opened = 0;
+  const choose = async () => { opened += 1; return [clipFile, timelineFile]; };
+  const phone = screenWith(calls, (m) => { two()(m); m.canWrite = false; return m; }, {}, { choose });
+  await phone.actions.reuse('l4');
+  const face = screenWith(calls, two(), {}, { choose });
+  await face.actions.reuse('l1');
+  assert.equal(opened, 0);
+});
+
+test('RED (C5): the pick call sends the timeline bytes then the clip bytes as one raw body, with the timeline size, the version and the start in the address', async () => {
+  const seen = [];
+  const calls = makeApi(async (method, path, body, opts) => { seen.push({ method, path, body, opts }); return { state: 'saved' }; });
+  await calls.reuse('cnt_1', 'l4', { kind: 'clip', versionId: 'ver_1', file: clipFile, timeline: timelineFile, fromS: 12.5 });
+  const one = seen[0];
+  const url = new URL(one.path, 'http://app.test');
+  assert.deepEqual([one.method, url.pathname, one.opts.raw], ['POST', '/api/content/cnt_1/shots/l4/pick', true]);
+  assert.deepEqual(Object.fromEntries(url.searchParams), { kind: 'clip', versionId: 'ver_1', timelineBytes: String(timelineFile.size), from: '12.5' });
+  assert.equal(await one.body.text(), '{"fps":30}clip-bytes');
+  await calls.reuse('cnt_1', 'l4', { kind: 'clip', versionId: 'ver_1', file: clipFile, timeline: timelineFile, fromS: 0 });
+  assert.equal(new URL(seen[1].path, 'http://app.test').searchParams.has('from'), false, 'a start of 0 is not sent');
+  await calls.reuse('cnt_1', 'l5', { kind: 'drawing', versionId: 'ver_1', file: clipFile });
+  const drawing = new URL(seen[2].path, 'http://app.test');
+  assert.deepEqual(Object.fromEntries(drawing.searchParams), { kind: 'drawing', versionId: 'ver_1' });
+  assert.equal(await seen[2].body.text(), 'clip-bytes');
+  await assert.rejects(() => calls.reuse('cnt_1', 'l4', { kind: 'other', versionId: 'ver_1', file: clipFile }), TypeError);
+});
+
+test('RED (C5): the chooser makes one hidden file field per click, asks for the right kinds of file, and gives back the files or nothing', async () => {
+  const fields = [];
+  const doc = { createElement: (tag) => { const el = { tag, handlers: {}, style: {}, files: [], addEventListener(name, fn) { this.handlers[name] = fn; }, click() { this.clicked = true; }, remove() { this.removed = true; } }; fields.push(el); return el; }, body: { append: (el) => { el.appended = true; } } };
+  const { chooseFiles } = await import('../public/v5/features/make/choose-files.js');
+  const clip = chooseFiles('clip', doc);
+  assert.deepEqual([fields[0].type, fields[0].multiple, fields[0].clicked], ['file', true, true]);
+  assert.match(fields[0].accept, /\.mp4/);
+  assert.match(fields[0].accept, /\.json/);
+  fields[0].files = [clipFile, timelineFile];
+  fields[0].handlers.change();
+  assert.deepEqual(await clip, [clipFile, timelineFile]);
+  assert.equal(fields[0].removed, true, 'the field does not stay on the page');
+  const drawing = chooseFiles('drawing', doc);
+  assert.equal(fields[1].multiple, false);
+  assert.match(fields[1].accept, /\.png/);
+  assert.match(fields[1].accept, /\.jpe?g/);
+  fields[1].handlers.cancel();
+  assert.deepEqual(await drawing, [], 'a cancel is no files');
 });

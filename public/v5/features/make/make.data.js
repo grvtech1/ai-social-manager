@@ -41,10 +41,11 @@ const object = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {})
  * /api/content/:id/shots/:lineId/preview?look=). Never any other /api/ address, another site, a protocol or a parent folder.
  */
 const MEDIA_FOLDERS = Object.freeze(['/files/', '/v5/looks/']);
+const CLIP_ROUTE = /^\/api\/content\/[\w-]{1,80}\/clips\/[\w-]{1,80}$/;
 const MEDIA_ROUTES = Object.freeze([
   /^\/api\/takes\/[\w-]{1,80}\/frame\?t=\d{1,5}(\.\d{1,2})?$/, // seconds as the app writes them: 3, 1.3 (Edit), 15.85 (Studio)
   new RegExp(`^/api/content/[\\w-]{1,80}/shots/[\\w-]{1,80}/preview\\?look=(${LOOKS.map((l) => l.key).join('|')})$`),
-  /^\/api\/content\/[\w-]{1,80}\/clips\/[\w-]{1,80}$/, // a made AI clip (a video: watched by a link, never used as a picture)
+  CLIP_ROUTE, // a made AI clip (a video: watched by a link, never used as a picture)
 ]);
 export const mediaPath = (url) => (ownPath(url, MEDIA_FOLDERS) ?? (ownPath(url, ['/api/']) && MEDIA_ROUTES.some((r) => r.test(url)) ? url : null));
 /** The preview of a 3D shot is an MP4 on the engine's laptop-only route: a link to open, never an <img>. Only that exact route counts. */
@@ -121,7 +122,7 @@ const aheadOf = (a) => Object.freeze({ type: text(a?.type), contentId: text(a?.c
 
 /**
  * P06 C1, a 3D shot only. `master` = the full-size shot { state, position, progress, bytes, error: { why } | null, jobId } (sent while the switch is on; a
- * damaged one is "none"); the engine's own failure text is kept as a reason (master-failure.js), never as text. `saved` = the reader's verdict
+ * { verdict, reason } of the shot saved for the line (sent whenever the line has one; a Paper drawing line has it with a `pick` only). Neither is sent when there is nothing to say: null.
  * { verdict, reason } of the shot saved for the line (sent whenever the line has one). Neither is sent when there is nothing to say: null.
  */
 const MASTER_STATES = new Set([...SHOT_STATES, 'saved']);
@@ -134,6 +135,9 @@ const masterOf = (m) => (m && typeof m === 'object' && !Array.isArray(m) ? Objec
   error: m.error && typeof m.error === 'object' ? Object.freeze({ why: failureOf(m.error) }) : null,
   jobId: idOk(m.jobId) ? m.jobId : null, // the job to save; the answer that queued the shot also carries it (make.actions.js)
 }) : null);
+/** P08 C5: a shot he chose for the line (a clip from his reels, his own Paper drawing): { route, url } with the address of the saved clip, else null. */
+const PICK_ROUTES = new Set(['stage-range', 'riso-still', 'riso-segment']);
+const pickOf = (p) => (p && typeof p === 'object' && PICK_ROUTES.has(p.route) && typeof p.url === 'string' && CLIP_ROUTE.test(p.url) ? Object.freeze({ route: p.route, url: p.url }) : null);
 const savedOf = (v) => (VERDICTS.has(v?.verdict) ? Object.freeze({ verdict: v.verdict, reason: orNull(v.reason) }) : null);
 
 const shotOf = (s) => Object.freeze({
@@ -152,7 +156,8 @@ const shotOf = (s) => Object.freeze({
   fresh: FRESH.has(s.fresh) ? s.fresh : null, // a ready 3D shot only: 'stale' = made for the same words at another length (the preview stays)
   needsShot: s.needsShot === true, // an AI clip line the script wrote no shot for: the screen asks him what the clip shows
   master: s.look === '3d' ? masterOf(s.master) : null,
-  saved: s.look === '3d' ? savedOf(s.saved) : null,
+  saved: s.look === '3d' || s.look === 'riso' ? savedOf(s.saved) : null,
+  pick: s.look === '3d' || s.look === 'riso' ? pickOf(s.pick) : null, // a shot he chose for the line (switch on)
 });
 
 const estimateOf = (e) => Object.freeze({

@@ -19,11 +19,12 @@ import { isOff } from './off.js';
 import { createDrafts, browserStorage } from '../../core/drafts.js';
 import { createDraftWriter } from '../../core/draft-writer.js';
 import { createShotDrafts } from './shot-drafts.js';
+import { chooseFiles } from './choose-files.js';
 
 const M = STRINGS.make;
 const ID = /^[\w-]{1,80}$/;
 const CLICKABLE = '[data-shot],[data-seg],[data-look],[data-mode],[data-one],[data-undo],[data-retry],[data-act],[data-shotdraft]';
-const FIRST_UI = Object.freeze({ selected: null, peaks: null, oneOpen: false, note: null, busy: false, error: null, confirm: null, recapture: [], session: { changes: [], mixPickId: null }, remaking: null, wait: null, masterJobs: {}, savedNow: [], pollError: '', pollFix: '', playOpen: false, playing: false, playIndex: 0, playT: 0, playMarkT: 0 });
+const FIRST_UI = Object.freeze({ selected: null, peaks: null, oneOpen: false, note: null, busy: false, error: null, confirm: null, recapture: [], session: { changes: [], mixPickId: null }, remaking: null, wait: null, masterJobs: {}, savedNow: [], reuseFrom: {}, pollError: '', pollFix: '', playOpen: false, playing: false, playIndex: 0, playT: 0, playMarkT: 0 });
 const plainPage = (text) => String(html`<div class="wrap make-page"><div class="board-state" role="alert"><span>${text}</span><a class="btn sm" href="#/home">${M.back}</a></div></div>`);
 
 /** A failed refresh: a 4xx stops the polling and says so with the server's words (a 401 tells him how to sign in again). */
@@ -59,7 +60,7 @@ function createContext(view, id) {
   const stop = new AbortController();
   const box = { alive: true, state: null, preflight: undefined, ui: FIRST_UI };
   const ctx = {
-    id, view, calls: makeApi(api), signal: stop.signal,
+    id, view, calls: makeApi(api), choose: chooseFiles, signal: stop.signal,
     get state() { return box.state; },
     get ui() { return box.ui; },
     set: (patch) => { box.ui = { ...box.ui, ...patch }; },
@@ -136,6 +137,7 @@ function createEvents(ctx, loader) {
     play: () => player.start(), 'play-close': () => player.stop(), 'play-toggle': () => player.toggle(),
     remake: () => actions.remake(selectedLine(ctx.state, ctx.ui.selected).lineId), undo: () => actions.sideUndo(),
     master: () => actions.master(selectedLine(ctx.state, ctx.ui.selected).lineId), promote: () => actions.promote(selectedLine(ctx.state, ctx.ui.selected).lineId),
+    reuse: () => actions.reuse(selectedLine(ctx.state, ctx.ui.selected).lineId),
     rest: () => actions.makeRest(), plan: () => actions.plan(), 'one-cancel': closeOne,
     next: () => actions.next(), 'apply-confirm': () => actions.apply(true), 'apply-cancel': () => actions.cancelApply(),
     'vw-save': () => ctx.voiceWords.save(), 'vw-dismiss': () => ctx.voiceWords.dismiss(),
@@ -181,6 +183,8 @@ export async function mount(view, route) {
   view.addEventListener('input', (ev) => { // what he types in "What the clip shows" is kept for its line (no redraw)
     const box = ev.target.closest?.('[data-shottext]');
     if (box && ctx.state) ctx.actions.typeShot(box.dataset.shottext, box.value);
+    const from = ev.target.closest?.('[data-reusefrom]'); // the second of his reel a clip starts at (no redraw)
+    if (from && ctx.state) ctx.actions.typeFrom(from.dataset.reusefrom, from.value);
     const word = ev.target.closest?.('[data-vw]'); // the spelling of a word the voice stopped on
     if (word && ctx.state) ctx.voiceWords.type(word.dataset.vw, word.value);
   }, { signal: ctx.signal });

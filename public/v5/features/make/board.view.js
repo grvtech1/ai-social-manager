@@ -45,7 +45,7 @@ export function frameView(card, { lang = '', cls = 'mk-fr' } = {}) {
 export const watchView = (card, canWrite) => {
   if (!card.watch) return '';
   return canWrite
-    ? html`<a class="link mk-watch" href="${card.watch}" target="_blank" rel="noopener">${M.watchPreview}</a>`
+    ? html`<a class="link mk-watch" href="${card.watch}" target="_blank" rel="noopener">${card.watchPick ? M.reuse.watch : M.watchPreview}</a>`
     : html`<span class="mk-why mk-watch">${M.watchLaptop}</span>`;
 };
 

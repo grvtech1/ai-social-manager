@@ -6,7 +6,7 @@
 //   Real screen  the page that was captured (a line that already shows a page keeps it; its asset id is the capture, not the preview)
 //   AI clip  the clip the preview run made (a line that already shows a clip keeps it); the AI disclosure follows (withLookDisclosures)
 //   3D  the saved full-size shot of the line (`masters`, shot-apply.js verifiedMasters), put in the way an AI clip is: the render plays it as a clip
-// 3D without such a shot, and Paper drawing, cannot go into the video yet: they are refused with a plain sentence, never dropped.
+// 3D without such a shot, and Paper drawing without a drawing he chose, cannot go into the video yet: they are refused with a plain sentence, never dropped.
 import { AppError } from '../core/errors.js';
 import { applyChoice } from '../content/storyboard-job.js';
 import { setBroll, withDisclosures } from '../content/presenter.js';
@@ -14,6 +14,7 @@ import { usesAiClips, withShow } from '../content/presenter-actions.js';
 import { VIDEO_LOOKS } from './availability.js';
 import { LOOKS } from './catalog.js';
 import { lookOfPoint } from './from-storyboard.js';
+import { takesShot } from './shot-manifest.js';
 
 const VALUE_MAX = 24; // motionSchema 'big' value
 const SUB_MAX = 80; // motionSchema 'big' sub
@@ -26,10 +27,10 @@ export const listText = (ns) => (ns.length < 2 ? String(ns[0] ?? '') : `${ns.sli
 
 /**
  * The lines `[{ lineId, n, look }]` whose look has no way into the video yet. A line with no look is not one of them.
- * `masters` = { lineId: the verified saved shot }: a 3D line that has one of its own is let in (Paper drawing never is), unless it has a `block`
+ * `masters` = { lineId: the verified saved shot }: a 3D or Paper line that has one of its own is let in (a Paper line only with a drawing he chose), unless it has a `block`
  * ('media' | 'opening', shot-blocks.js: the render would never play that shot).
  */
-export const unsupportedShots = (lines, masters = {}) => Object.freeze(lines.filter((l) => l.look && !VIDEO_LOOKS.includes(l.look) && !(l.look === '3d' && !l.block && Object.hasOwn(masters, l.lineId))));
+export const unsupportedShots = (lines, masters = {}) => Object.freeze(lines.filter((l) => l.look && !VIDEO_LOOKS.includes(l.look) && !(takesShot(l.look) && !l.block && Object.hasOwn(masters, l.lineId))));
 
 /** The 3D lines that cannot take a 3D shot at all, whatever is saved for them (shot-blocks.js). */
 export const blockedShots = (lines) => Object.freeze(lines.filter((l) => l.look === '3d' && l.block));
@@ -125,7 +126,7 @@ const masterChoiceFor = (scene, master) => (showsMaster(scene, master.assetId) ?
 function choiceFor(scene, look, pages, clips, masters) {
   if (!look) return null;
   if (look === 'clip') return clipChoiceFor(scene, clips[scene.id]);
-  if (look === '3d') return masterChoiceFor(scene, masters[scene.id]);
+  if (takesShot(look)) return masterChoiceFor(scene, masters[scene.id]); // 3D, and Paper drawing with a drawing he chose: a saved shot
   // A line that shows a page keeps it, unless its shot was made again and gave ANOTHER capture: then the new picture goes in.
   if (alreadyShows(scene, look)) {
     if (look === 'screen' && pages[scene.id]?.gone === true) return { missing: scene.id }; // the page its shot showed is gone

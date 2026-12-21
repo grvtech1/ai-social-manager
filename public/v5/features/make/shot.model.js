@@ -37,7 +37,7 @@ function tileOf(state, line, look) {
   return Object.freeze({
     key: look.key,
     label: look.name,
-    previewOnly: look.previewOnly === true && !(look.key === '3d' && threeDSaved(state, line)), // a 3D line whose saved shot can go in is no longer "preview only"
+    previewOnly: look.previewOnly === true && !(inUse && threeDSaved(state, line)), // a 3D or Paper line whose saved shot can go in is no longer "preview only"
     use: look.use,
     tag: look.tag,
     img,
@@ -115,17 +115,30 @@ function masterDetail(master) {
 /** The reason sentence of a saved shot the reader does not accept ('' when it does, or when there is none). Ends with "Your pick is kept." */
 const savedWhy = (saved) => (saved && saved.verdict !== 'verified' ? `${F.why[saved.reason] ?? F.why.digest_mismatch} ${F.pickKept}` : '');
 
+const R = M.reuse;
+const kindOfPick = (route) => (route === 'stage-range' ? 'clip' : 'drawing');
+/** A shot he chose: the reader's verdict in words of "choose the clip (or drawing) again"; a verdict with no known reason says the general one. */
+const pickWhy = (kind, saved) => fmt(R.why[saved?.reason] ?? R.why.digest_mismatch, { thing: R.thing[kind] });
+
 /**
- * What a 3D line says about its full-size shot, or null when it says nothing (the line looks as it always did).
- * { say, detail, reason, off, button: { act: 'master' | 'promote', label, off (phone), why (a reason shown beside a waiting button) } | null }
+ * What a 3D line (or a Paper line with a drawing he chose) says about its full-size shot, or null when it says nothing (the line looks as it always did).
+ * { say, detail, reason, note, off, button: { act: 'master' | 'promote', label, off (phone), why (a reason shown beside a waiting button) } | null }
  * Switch on (state.shotPromotion) and the shot has a `master`: the state sentence and its one button. Switch off: only a line that already has a saved
  * shot (`saved`, no `master`) says the one off sentence, and has no button. ui = { savedNow: [lineIds saved in this visit] }.
+ * A line with a `pick` (a file he chose, already full size) says the saved states only: Saved, or why not and "Your pick is kept."; it has no make steps.
+ * `note` = what the file is, for a picked still ("Finished image. Not editable.").
  */
 export function fullShot(state, line, { savedNow = [] } = {}) {
-  const shot = line?.look === '3d' ? shotOf(state, line.lineId, '3d') : null;
+  const shot = line?.look === '3d' || line?.look === 'riso' ? shotOf(state, line.lineId, line.look) : null;
   if (!shot) return null;
-  const say = (fields) => Object.freeze({ say: '', detail: '', reason: '', off: '', button: null, ...fields });
-  if (!state.shotPromotion) return shot.saved ? say({ off: F.off }) : null;
+  const say = (fields) => Object.freeze({ say: '', detail: '', reason: '', note: '', off: '', button: null, ...fields });
+  if (!state.shotPromotion) return line.look === '3d' && shot.saved ? say({ off: F.off }) : null;
+  if (shot.pick) {
+    const kind = kindOfPick(shot.pick.route);
+    const note = shot.pick.route === 'riso-still' ? R.stillNote : '';
+    if (shot.saved?.verdict === 'verified') return say({ say: savedNow.includes(line.lineId) ? F.savedChecks : F.saved, note });
+    return say({ say: `${pickWhy(kind, shot.saved)} ${F.pickKept}`, note });
+  }
   const master = shot.master;
   if (!master) return null;
   const phone = !state.canWrite;
@@ -140,6 +153,16 @@ export function fullShot(state, line, { savedNow = [] } = {}) {
     }
     default: return say({ say: F.notSaved, reason: savedWhy(shot.saved), button: make(F.make) }); // none, gone: a saved shot of older words says why it no longer fits
   }
+}
+
+/**
+ * The one button that takes a file he chose for the line (P08 C5): a clip from one of his reels on a 3D line, his own Paper drawing on a Paper line.
+ * null = none: the switch is off, another look, or a line the video would never play a shot on. { act, kind, label, off (the phone), from (asks where the clip starts) }
+ */
+export function reuseButton(state, line) {
+  if (!state.shotPromotion || !line || line.block || (line.look !== '3d' && line.look !== 'riso')) return null;
+  const clip = line.look === '3d';
+  return Object.freeze({ act: 'reuse', kind: clip ? 'clip' : 'drawing', label: clip ? R.clipButton : R.drawingButton, off: !state.canWrite, from: clip });
 }
 
 const MOVES = Object.freeze({ ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 });

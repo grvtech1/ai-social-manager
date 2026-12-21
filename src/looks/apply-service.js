@@ -24,6 +24,7 @@ import { assertFresh, assertSeenVersion, scriptVersion } from './mix-service.js'
 import { looksView } from './service.js';
 import { assertMastersHold, shotSwitchOn, verifiedMasters } from './shot-apply.js';
 import { shotBlocks } from './shot-blocks.js';
+import { takesShot } from './shot-manifest.js';
 import { HASH_CAP_MS } from './shot-master.js';
 import { lineHash } from './text-hash.js';
 import { threeDJobs } from './three-d-jobs.js';
@@ -191,7 +192,7 @@ function assertUnmoved(ctx, contentId, plan) {
   // switch (and the layout that decides what opens the video) is read again from the settings table, one SELECT; everything else keeps using the snapshot.
   const settings = getSettings(ctx.db);
   const blocks = shotBlocks(version.package, settings);
-  assertSupported(plan.lines.map((l) => (l.look === '3d' ? { ...l, block: blocks[l.lineId] ?? null } : l)), shotSwitchOn(settings) ? plan.masters : {});
+  assertSupported(plan.lines.map((l) => (takesShot(l.look) ? { ...l, block: blocks[l.lineId] ?? null } : l)), shotSwitchOn(settings) ? plan.masters : {});
   assertMastersHold(ctx.db, contentId, version, plan.masters); // inside the transaction: statements and one statSync each, no hashing
   assertConfirmed(ctx.db, contentId, plan, plan.threeD);
   return version;
@@ -210,8 +211,8 @@ function write(ctx, contentId, plan) {
   });
 }
 
-/** The 3D lines of this video as shot-apply.js reads them: { lineId, look, textHash, seconds } (the words and the length of the line now). */
-const threeDLinesOf = (lines) => lines.filter((l) => l.look === '3d').map((l) => ({ lineId: l.lineId, look: l.look, textHash: lineHash(l.text), seconds: l.timing?.seconds ?? null, block: l.block ?? null }));
+/** The 3D lines (and the Paper lines with a drawing he chose) of this video as shot-apply.js reads them: { lineId, look, textHash, seconds } (the words and the length of the line now). */
+const threeDLinesOf = (lines) => lines.filter((l) => takesShot(l.look)).map((l) => ({ lineId: l.lineId, look: l.look, textHash: lineHash(l.text), seconds: l.timing?.seconds ?? null, block: l.block ?? null }));
 
 /** True when this Apply puts a saved 3D shot into the video: one of the verified masters is not on its line already. */
 const carriesThreeD = (pkg, masters) => Object.entries(masters).some(([lineId, m]) => !showsMaster(pkg.scenes.find((s) => s.id === lineId), m.assetId));

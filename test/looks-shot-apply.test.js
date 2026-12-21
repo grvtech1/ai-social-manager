@@ -70,7 +70,7 @@ test('a line that already shows this very shot is left alone; another saved shot
   assert.equal(sceneOf(replaced, 's1').broll.assetId, 'ast_master2');
 });
 
-test('guard (green before and after): without a master the 3D look is refused with the old words, and a master of another line or look does not let it in', (t) => {
+test('guard (green before and after): without a master the 3D look is refused with the old words, and a master of another line does not let it in; P08 C5: Paper drawing is let in only by a master of its own line', (t) => {
   const w = world3d(t);
   const refused = (masters) => assert.throws(
     () => applyLooks({ pkg: w.pkg, looks: [{ lineId: 's1', look: '3d' }], ...(masters ? { masters } : {}) }),
@@ -79,17 +79,22 @@ test('guard (green before and after): without a master the 3D look is refused wi
   refused(undefined);
   refused({});
   refused({ s2: MASTER });
-  assert.throws(() => applyLooks({ pkg: w.pkg, looks: [{ lineId: 's1', look: 'riso' }], masters: { s1: MASTER } }), (err) => err.code === 'look_unsupported', 'Paper drawing is never let in by a master');
+  const paper = (masters) => () => applyLooks({ pkg: w.pkg, looks: [{ lineId: 's1', look: 'riso' }], ...(masters ? { masters } : {}) });
+  assert.throws(paper(undefined), (err) => err.code === 'look_unsupported', 'Paper drawing with no drawing he chose is refused');
+  assert.throws(paper({ s2: MASTER }), (err) => err.code === 'look_unsupported', 'a master of another line does not let it in');
+  assert.doesNotThrow(paper({ s1: MASTER }), 'the drawing he chose for this line goes in as the saved shot (P08 C5)');
 });
 
-test('unsupportedShots(lines, masters): only a 3D line with a master of its own is let in; the answer is frozen and the old call is unchanged', () => {
+test('unsupportedShots(lines, masters): only a 3D or Paper line with a master of its own is let in; the answer is frozen and the old call is unchanged', () => {
   const lines = [{ lineId: 'a', n: 1, look: '3d' }, { lineId: 'b', n: 2, look: '3d' }, { lineId: 'c', n: 3, look: 'riso' }, { lineId: 'd', n: 4, look: 'text' }, { lineId: 'e', n: 5, look: null }];
   assert.deepEqual(unsupportedShots(lines).map((l) => l.lineId), ['a', 'b', 'c'], 'no masters: as it always was');
   assert.deepEqual(unsupportedShots(lines, {}).map((l) => l.lineId), ['a', 'b', 'c']);
   const left = unsupportedShots(lines, { a: MASTER, c: MASTER, d: MASTER });
-  assert.deepEqual(left.map((l) => l.lineId), ['b', 'c']);
+  assert.deepEqual(left.map((l) => l.lineId), ['b'], 'c is a Paper line with a master of its own: the drawing he chose (P08 C5)');
   assert.ok(Object.isFrozen(left));
-  assert.match(unsupportedMessage(left), /^Shot 2 uses 3D, which cannot go into the video yet\. Shot 3 uses Paper drawing/);
+  assert.deepEqual(unsupportedShots(lines, { a: MASTER, b: MASTER, d: MASTER }).map((l) => l.lineId), ['c'], 'a Paper line with no master of its own is still refused');
+  assert.match(unsupportedMessage(unsupportedShots(lines, { a: MASTER, b: MASTER })), /^Shot 3 uses Paper drawing, which cannot go into the video yet\./);
+  assert.match(unsupportedMessage(left), /^Shot 2 uses 3D, which cannot go into the video yet\./);
 });
 
 // ---- 2 · shot-apply.js ----

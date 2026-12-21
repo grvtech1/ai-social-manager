@@ -1,6 +1,6 @@
 // P07 C3: a 3D line goes into the video only with a saved full-size shot (P06 C1) that the reader of the manifest accepts for this line, this video,
 // these words and this voice length. The saved shot is an ordinary `ai_video` row, so the video plays it as an AI clip (apply-looks.js).
-//   masterReady(db, contentId, lines, settings) -> frozen { lineId: boolean }   for the 3D lines only; {} with the switch engineReels.shotPromotion off.
+//   masterReady(db, contentId, lines, settings) -> frozen { lineId: boolean }   for the 3D lines and the Paper lines (a drawing he chose); {} with the switch engineReels.shotPromotion off.
 //     For the screen: the place and the size of the file are looked at, nothing is hashed (the verdict of the manifest as it was saved).
 //   verifiedMasters(db, contentId, lines, settings, { capMs, probeWith }?) -> frozen { lineId: { assetId, prompt, show, path, stamp, textHash } }   async
 //     For Apply, BEFORE its transaction: the file is hashed again (chunked, capped: 409 hash_cap), judged by the reader, and its stamp { bytes, mtimeMs } kept.
@@ -15,7 +15,7 @@
 import { AppError, conflict } from '../core/errors.js';
 import { clipPath } from './clip-files.js';
 import { shotSeconds } from './line-seconds.js';
-import { readShot } from './shot-manifest.js';
+import { fitsLook, readShot, takesShot } from './shot-manifest.js';
 import { HASH_CAP_MS, recordedFacts, sameStamp, verifyMaster } from './shot-master.js';
 import { lineHash } from './text-hash.js';
 import { savedShots } from './three-d-rows.js';
@@ -23,19 +23,20 @@ import { savedShots } from './three-d-rows.js';
 const EMPTY = Object.freeze({});
 const SHOW = 'full'; // a master is 9:16, so it plays full screen, as an AI clip made 9:16
 const PROMPT = '3D shot made in this app'; // the package keeps what an AI clip was made from; a master was made from the line's words by the app
+const PICK_PROMPT = Object.freeze({ 'stage-range': 'A clip from one of your own reels', 'riso-still': 'A finished Paper drawing you chose', 'riso-segment': 'A finished Paper drawing clip you chose' }); // a shot he chose, not made here
 const fileChanged = () => new AppError('file_changed', 'The file changed.', { status: 409, hint: 'Try again.' });
 const unreadable = () => new AppError('file_unreadable', 'The file could not be read.', { status: 409, hint: 'Try again.' }); // the words of hash_cap: the same fix
 const isGone = (err) => err?.code === 'ENOENT' || err?.code === 'ENOTDIR';
 
 export const shotSwitchOn = (settings) => settings?.engineReels?.shotPromotion === true;
 
-/** The 3D lines that have a saved shot of the words they have now: [{ line, found: { row, shot } }]. A line with a `block` (shot-blocks.js) has none: nothing of it is read or hashed. */
+/** The 3D lines (and the Paper lines with a drawing he chose) that have a saved shot of the words they have now: [{ line, found: { row, shot } }]. A line with a `block` (shot-blocks.js) has none: nothing of it is read or hashed. */
 function candidates(db, contentId, lines) {
-  const mine = lines.filter((l) => l.look === '3d' && !l.block);
+  const mine = lines.filter((l) => takesShot(l.look) && !l.block);
   if (!mine.length) return [];
   const saved = savedShots(db, contentId); // the newest first
   return mine.flatMap((line) => {
-    const found = saved.find((s) => s.shot.line?.contentId === contentId && s.shot.line?.lineId === line.lineId && s.shot.line?.textHash === line.textHash);
+    const found = saved.find((s) => s.shot.line?.contentId === contentId && s.shot.line?.lineId === line.lineId && s.shot.line?.textHash === line.textHash && fitsLook(line.look, s.shot));
     return found ? [{ line, found }] : [];
   });
 }
@@ -45,7 +46,7 @@ const judge = (contentId, { line, found }, file) => readShot(found.shot, { conte
 export function masterReady(db, contentId, lines, settings) {
   if (!shotSwitchOn(settings)) return EMPTY;
   const withShot = new Map(candidates(db, contentId, lines).map((c) => [c.line.lineId, c]));
-  const ready = lines.filter((l) => l.look === '3d').map((line) => {
+  const ready = lines.filter((l) => l.look === '3d' || withShot.has(l.lineId)).map((line) => {
     const c = withShot.get(line.lineId);
     return [line.lineId, Boolean(c) && judge(contentId, c, recordedFacts(c.found.row.path, c.found.shot.master, c.found.row.sha256))];
   });
@@ -71,7 +72,7 @@ export async function verifiedMasters(db, contentId, lines, settings, { capMs = 
   for (const c of candidates(db, contentId, lines)) { // one after the other: a hash of a full-size shot is the heavy part, and each has its own cap
     const facts = await factsOf(c, { capMs, probeWith });
     if (!facts || !judge(contentId, c, facts)) continue;
-    out[c.line.lineId] = Object.freeze({ assetId: c.found.row.id, prompt: PROMPT, show: SHOW, path: facts.path, stamp: facts.stamp, textHash: c.line.textHash });
+    out[c.line.lineId] = Object.freeze({ assetId: c.found.row.id, prompt: PICK_PROMPT[c.found.shot.origin?.route] ?? PROMPT, show: SHOW, path: facts.path, stamp: facts.stamp, textHash: c.line.textHash });
   }
   return Object.freeze(out);
 }

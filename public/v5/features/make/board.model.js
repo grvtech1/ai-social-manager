@@ -19,8 +19,8 @@ export function timeText(seconds, approx) {
 
 const lookOf = (state, key) => state.looks.find((l) => l.key === key) ?? null;
 export const shotOf = (state, lineId, look) => state.shots.find((s) => s.lineId === lineId && s.look === look) ?? null;
-/** A 3D line whose saved full-size shot can go into the video (the server says so while the switch is on): it is ready for Next: Post and is no longer "Preview only". */
-export const threeDSaved = (state, line) => line?.look === '3d' && state.shotPromotion === true && line.canApply === true;
+/** A 3D line, or a Paper line with a drawing he chose, whose saved full-size shot can go into the video (the server says so while the switch is on): it is ready for Next: Post and is no longer "Preview only". */
+export const threeDSaved = (state, line) => (line?.look === '3d' || line?.look === 'riso') && state.shotPromotion === true && line.canApply === true;
 const lineNumber = (state, lineId) => state.lines.find((l) => l.lineId === lineId)?.n ?? null;
 
 /** What the shot of this line (for its current look) is doing now. */
@@ -97,7 +97,8 @@ function cardOf(state, line) {
     kind,
     img: isCard ? null : (kind === 'ready' && line.look !== 'clip' && shot?.previewUrl) || line.frame.url || look?.img || null, // a clip's address is a video, not a picture
     card: isCard,
-    watch: kind === 'ready' && line.look === '3d' ? shot?.movieUrl ?? null : null, // the 3D preview is a video to open, never a picture
+    watch: shot?.pick?.url ?? (kind === 'ready' && line.look === '3d' ? shot?.movieUrl ?? null : null), // the 3D preview, or the clip he chose for the line (kept even when the reader does not accept it): a video to open, never a picture
+    watchPick: Boolean(shot?.pick),
     cardText: line.frame.text || line.text,
     progress: kind === 'making' ? shot?.progress ?? null : null,
     atText: timeText(line.start, line.timeApprox),

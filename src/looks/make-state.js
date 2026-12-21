@@ -17,9 +17,11 @@ import { makeSignals } from './make-signals.js';
 import { voiceOf } from './make-voice.js';
 import { pictureCheck, previewsRoot } from './preview-files.js';
 import { risoLineCount } from './adapters/riso-still.js';
+import { withPickStates } from './pick-rows.js';
 import { withRisoStates } from './riso-rows.js';
 import { masterReady } from './shot-apply.js';
 import { shotBlocks } from './shot-blocks.js';
+import { takesShot } from './shot-manifest.js';
 import { heavyQueue, queueCounts, shotsOf } from './shot-rows.js';
 import { looksView } from './service.js';
 import { lineHash } from './text-hash.js';
@@ -78,7 +80,7 @@ function timedLines(view, voice, pkg, evidence, blocks) {
       evidence: evidenceView(evidence.get(line.lineId)),
       timing,
       long3d: tooLongFor3d(timing.seconds),
-      ...(line.look === '3d' && blocks[line.lineId] ? { block: blocks[line.lineId] } : {}),
+      ...(takesShot(line.look) && blocks[line.lineId] ? { block: blocks[line.lineId] } : {}),
     });
   });
   return { lines: freeze(lines), seconds };
@@ -148,7 +150,8 @@ function boardOf(ctx, contentId, view, pkg, deps) {
   const made = shotsOf(db, { contentId, versionId, lines: shotLines, queue, minutesFor, hasPicture: pictureCheck({ root: previewsRoot(dataDir), contentId, versionId }) });
   const with3d = withThreeDStates(db, made, { contentId, versionId, lines: shotLines, minutesFor, settings: ctx.settings }); // a 3D shot is an engine.reels preview job
   const withClips = withClipStates(db, { contentId, versionId, shots: with3d, pkg }); // an AI clip is a run of ai-clips.js, not a shot.render job
-  const shots = withRisoStates(db, { contentId, versionId, shots: withClips, minutesFor }); // Paper drawing is the video's one riso run
+  const withPaper = withRisoStates(db, { contentId, versionId, shots: withClips, minutesFor }); // Paper drawing is the video's one riso run
+  const shots = withPickStates(db, withPaper, { contentId, lines: shotLines, settings: ctx.settings }); // a shot he chose (a clip from his reels, his own drawing): the last word on its line
   return freeze({ voice, lines: withApplyReady(lines, masterReady(db, contentId, shotLines, ctx.settings)), seconds, queue, shots, estimates: freeze({ lines: rows, totals: totalsOf(rows, shots, paperRun(lines[0]?.lineId)) }) });
 }
 

@@ -7,6 +7,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { checkFaststart, checkStreamDurations, checkSceneNarrations, checkInstagramHashtags, checkYouTubeChapters } from '../src/riso/file/guards.js';
+import { probeMp4 } from '../src/media/ffmpeg.js';
+import { makeMaster } from '../src/looks/reuse-media.js';
+import { real } from './looks-master-helpers.js';
+import { fixtureFile } from './looks-reuse-helpers.js';
 
 // --- helpers ---
 function tmpFile(name) {
@@ -212,4 +216,16 @@ test('checkYouTubeChapters: H:MM:SS timestamps parsed correctly', () => {
   };
   const r = checkYouTubeChapters(spec, 200);
   assert.equal(r.ok, true);
+});
+
+// --- P08 C5: the clip the app makes of his own Paper drawing (a picture held, or a video cut) meets the same file guards as a finished reel ---
+test('a clip made of his own Paper drawing has its index first (faststart ok) and no sound, which the stream check says as a warning and never a failure', real, async () => {
+  for (const [name, source] of [['picture', { picture: true, path: await fixtureFile('png') }], ['video', { picture: false, path: await fixtureFile('clip') }]]) {
+    const out = tmpFile(`paper-pick-${name}.mp4`);
+    await makeMaster(source, out, { seconds: 1 });
+    assert.equal(checkFaststart(out).ok, true, name);
+    const streams = checkStreamDurations(await probeMp4(out));
+    assert.equal(streams.ok, 'warn', `${name}: no audio stream to compare`);
+    assert.notEqual(streams.ok, false, name);
+  }
 });

@@ -8,9 +8,11 @@ import { errorParts } from './make.api.js';
 import { heavyNotMade, shotOf } from './board.model.js';
 import { nextState } from './next.model.js';
 import { withRecapture } from './recapture.model.js';
-import { selectedLine, sideButtons } from './shot.model.js';
+import { reuseButton, selectedLine, sideButtons } from './shot.model.js';
 
 const M = STRINGS.make;
+const R = M.reuse;
+const START_MAX = 3600; // seconds into a reel: the server's own limit
 
 /**
  * run(where, key, task, patch): where = 'shot' | 'looks' (where an error shows); key = what the change is; patch = ui meanwhile
@@ -109,6 +111,43 @@ function shotActions(ctx, run, undoPick) {
     const answer = await ctx.calls.promote(ctx.id, lineId, { versionId: ctx.state.versionId, jobId });
     if (answer?.state === 'saved') ctx.set({ savedNow: [...new Set([...(ctx.ui.savedNow ?? []), lineId])] });
   });
+  /**
+   * A file he chose for the line (P08 C5): a clip from one of his reels on a 3D line (the clip and its timeline file, and the second of the reel it starts at), or
+   * his own Paper drawing (one file). The chooser opens first, inside the click; what he chose is checked here, then the server judges the files.
+   */
+  const typeFrom = (lineId, text) => ctx.set({ reuseFrom: { ...ctx.ui.reuseFrom, [lineId]: String(text ?? '') } }); // no redraw: the field already shows it
+  const startOf = (text) => {
+    const t = String(text ?? '').trim();
+    const n = t === '' ? 0 : Number(t);
+    return Number.isFinite(n) && n >= 0 && n <= START_MAX ? n : null;
+  };
+  const refuse = (message, hint) => Object.assign(new Error(message), { hint });
+  const isTimeline = (f) => /\.json$/i.test(f.name) || f.type === 'application/json';
+  const chosen = (kind, files) => {
+    if (kind === 'drawing') {
+      if (files.length > 1) throw refuse(R.manyDrawings, R.manyDrawingsFix);
+      return { file: files[0] };
+    }
+    const timelines = files.filter(isTimeline);
+    const clips = files.filter((f) => !isTimeline(f));
+    if (clips.length > 1 || timelines.length > 1) throw refuse(R.manyClips, R.together);
+    if (!clips.length) throw refuse(R.noClip, R.together);
+    if (!timelines.length) throw refuse(R.noTimeline, R.together);
+    return { file: clips[0], timeline: timelines[0] };
+  };
+  async function reuse(lineId) {
+    const line = lineNow(ctx, lineId);
+    const button = line ? reuseButton(ctx.state, line) : null;
+    if (!button || button.off) return undefined;
+    const fromS = button.from ? startOf(ctx.ui.reuseFrom?.[lineId]) : 0;
+    if (fromS === null) { ctx.set({ error: { where: 'shot', message: R.startBad, fix: R.startBadFix } }); ctx.draw(); return undefined; }
+    const files = await ctx.choose(button.kind); // inside the click: nothing is awaited before it
+    if (!files.length) return undefined; // he cancelled
+    return run('shot', `reuse:${lineId}`, async () => {
+      await ctx.calls.reuse(ctx.id, lineId, { kind: button.kind, versionId: ctx.state.versionId, ...chosen(button.kind, files), ...(button.from ? { fromS } : {}) });
+      ctx.set({ savedNow: [...new Set([...(ctx.ui.savedNow ?? []), lineId])] });
+    });
+  }
   function sideUndo() {
     const l = selected();
     const b = sideButtons(ctx.state, l, ctx.ui.session).undo;
@@ -120,7 +159,7 @@ function shotActions(ctx, run, undoPick) {
       ctx.set(withSession(ctx, { changes: ctx.ui.session.changes.filter((_, k) => k !== at) }));
     });
   }
-  return { pickLook, remake, master, promote, typeShot, discardShotDraft, sideUndo };
+  return { pickLook, remake, master, promote, reuse, typeFrom, typeShot, discardShotDraft, sideUndo };
 }
 
 /** The whole video: Mix, One look, Undo of a pick, Make the rest, Pick looks for lines with none. */

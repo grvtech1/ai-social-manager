@@ -19,6 +19,11 @@ import { sha256 } from '../core/util.js';
 
 export const SHOT_SCHEMA = 'aipop.shot/1';
 export const SHOT_ROUTES = Object.freeze(['3d-kit', 'stage-range', 'riso-still', 'riso-segment']);
+/** The looks that can carry a saved shot, and the routes of the shots each one reads: a 3D line (the app's own shot, or a clip from one of his reels), a Paper drawing line (his own drawing). */
+export const LOOK_ROUTES = Object.freeze({ '3d': Object.freeze(['3d-kit', 'stage-range']), riso: Object.freeze(['riso-still', 'riso-segment']) });
+export const takesShot = (look) => Object.hasOwn(LOOK_ROUTES, look);
+/** True when this saved shot is one the look reads. A 3D line reads every shot that is not a Paper route (a manifest of a route this build does not know is still judged, as unverified); Paper reads its two routes. */
+export const fitsLook = (look, shot) => (look === 'riso' ? LOOK_ROUTES.riso.includes(shot?.origin?.route) : !LOOK_ROUTES.riso.includes(shot?.origin?.route));
 const ONE_FRAME = 1 / 30 + 0.005; // one output frame plus the 0.01 s rounding of a length (three-d-rows.js)
 
 const shotSchema = z.object({

@@ -3,6 +3,7 @@
 //     ctx = { db, settings, dataDir, secrets, log } (the routes' own; `reelsRoot` only in tests). `jobId` = the succeeded master job of THIS line.
 //   assertPromotionOn(settings): the switch engineReels.shotPromotion (default off); 409 promotion_off otherwise.
 //   payloadDigestOf({ contentId, lineId, versionId, jobId, masterSha256 }) -> sha256 hex of the canonical JSON of those five values.
+//   lineOf, streamOf, assertReadable, commit (its `rights` default is a 3D shot's) and removeStaged are the writer's own steps, also used by shot-reuse.js (a clip or a drawing he chose).
 // Steps (the file work is done outside the database transaction; inside it there are database statements and ONE statSync):
 //   1 the job: a succeeded master job whose spec folder is exactly this video's line, for the words the line has now, on the version the screen showed;
 //     the sha256 and the length of its spec are the ones the job recorded when it was queued (a job without them is not ready)
@@ -61,7 +62,7 @@ function kitCommitOf() {
 }
 
 /** The line of the script the screen showed, with its words' hash and which time (1, 2, ...) these words are said in the video. */
-function lineOf(version, versionId, lineId) {
+export function lineOf(version, versionId, lineId) {
   if (version.id !== versionId) throw obsolete();
   const scenes = version.package.scenes;
   const scene = scenes.find((s) => s.id === lineId);
@@ -98,7 +99,7 @@ async function masterOf(ctx, job, capMs) {
 }
 
 /** The picture stream's codec and frame count, from one more probe of the master (verifyMaster keeps only the facts the reader takes). */
-async function streamOf(file, durationS) {
+export async function streamOf(file, durationS) {
   let video = null;
   try {
     video = (await probe(file)).streams?.find((s) => s?.codec_type === 'video');
@@ -136,14 +137,17 @@ function manifestOf({ ids, line, job, spec, master, copy, stream }) {
 }
 
 /** The reader of the manifest must accept what is about to be saved (a proxy, a picture with sound or of another length is not a master). */
-function assertReadable(manifest, { contentId, textHash, spec, copy, master }) {
+export function assertReadable(manifest, { contentId, textHash, spec, copy, master }) {
   const file = { where: 'ok', bytes: copy.bytes, sha256: copy.sha256, width: master.width, height: master.height, hasAudio: master.hasAudio, durationS: master.durationS };
   const seen = readShot(manifest, { contentId, textHash, secondsWanted: spec.seconds, jobMode: 'master', file });
   if (seen.verdict !== 'verified') throw notReady('This shot is not a full-size silent picture of this line.');
 }
 
+/** The credit and the note of the asset row: a 3D shot is made by the app (a clip or a drawing he chose says its own, shot-reuse.js). */
+const MADE_HERE = Object.freeze({ credit: 'Made by this app', note: 'A full-size 3D shot you approved' });
+
 /** The one transaction. Only database statements and one stamp compare: no file is read, hashed, copied or removed here. */
-function commit(ctx, { ids, line, manifest, names, copy }) {
+export function commit(ctx, { ids, line, manifest, names, copy, rights = MADE_HERE }) {
   const { db } = ctx;
   return db.tx(() => {
     lineOf(scriptVersion(db, ids.contentId), ids.versionId, ids.lineId); // the script is still the one this was made for
@@ -163,13 +167,13 @@ function commit(ctx, { ids, line, manifest, names, copy }) {
     db.run(
       `INSERT INTO assets (id, kind, path, original_name, sha256, origin, license, attribution, usage_rights, rights_note, platforms_allowed_json, voice_consent, illustrative, privacy_checked, content_id, created_at, meta_json)
        VALUES (?, 'ai_video', ?, ?, ?, 'generated', 'CC0-1.0', ?, 'owned', ?, ?, 0, 1, 0, ?, ?, ?)`,
-      names.id, names.final, `shot-${ids.lineId}.mp4`, copy.sha256, 'Made by this app', 'A full-size 3D shot you approved', JSON.stringify(['youtube', 'instagram']), ids.contentId, nowIso(), JSON.stringify({ shot: manifest }),
+      names.id, names.final, `shot-${ids.lineId}.mp4`, copy.sha256, rights.credit, rights.note, JSON.stringify(['youtube', 'instagram']), ids.contentId, nowIso(), JSON.stringify({ shot: manifest }),
     );
     return { assetId: names.id, existing: false };
   });
 }
 
-function removeStaged(ctx, names) {
+export function removeStaged(ctx, names) {
   for (const file of [names.part, names.final]) {
     try {
       fs.rmSync(file, { force: true });
