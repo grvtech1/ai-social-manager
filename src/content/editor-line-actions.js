@@ -5,7 +5,7 @@ import { openDraft } from './editor-ai-pass.js';
 import { findTellings } from '../edit/align.js';
 import { tokensOf } from '../edit/tokens.js';
 import { findCuts, MAX_CUT_SHARE } from '../edit/fillers.js';
-import { insideLine, keptLinesOf, wordCutsOf, isCutIn } from './edit-words.js';
+import { insideLine, keptLinesOf, wordCutsOf, isCutIn, applyWordCut } from './edit-words.js';
 import { savedTranscript } from '../media/transcript.js';
 import { canonicalJson, sha256, parseJson } from '../core/util.js';
 import { conflict } from '../core/errors.js';
@@ -26,9 +26,12 @@ const context = (db,id,rev,lineId) => {
   return {...state,pkg,line};
 };
 
-function sources(db,id) {
-  const takes = db.all("SELECT id, sha256, meta_json FROM assets WHERE content_id = ? AND kind = 'take_video' ORDER BY created_at,id LIMIT 30",id)
-    .flatMap(row => {
+// takeId: read that one take only, so a long recording of other takes never blocks it.
+function sources(db,id,takeId) {
+  const rows = takeId
+    ? db.all("SELECT id, sha256, meta_json FROM assets WHERE content_id = ? AND kind = 'take_video' AND id = ?",id,takeId)
+    : db.all("SELECT id, sha256, meta_json FROM assets WHERE content_id = ? AND kind = 'take_video' ORDER BY created_at,id LIMIT 30",id);
+  return rows.flatMap(row => {
       const tr = savedTranscript(row);
       if (!tr || !tr.provenance.heard) return [];
       const meta = parseJson(row.meta_json,{});
@@ -36,8 +39,6 @@ function sources(db,id) {
       const seconds = meta.takeLook?.seconds;
       return [{id:row.id, words:tr.words, shift, seconds, exclude:meta.exclude ?? [], revision:hash([row.sha256,tr,shift,seconds,meta.exclude])}];
     });
-  if (takes.reduce((n,t)=>n+t.words.length,0)>12000) throw conflict('Choose fewer takes before comparing sentences.');
-  return takes;
 }
 
 function excluded(pkg,take,span) {
@@ -54,12 +55,13 @@ function attached(pkg,line) {
 }
 function candidateList(db,id,rev,pkg,line) {
   const expected = tokensOf(line.text);
-  if (!expected.length || expected.length>200) return [];
+  if (!expected.length || expected.length>200) return {candidates:[],tooLong:0};
   const candidates = [];
+  let tooLong = 0;
   for (const take of sources(db,id)) {
     if (!Number.isFinite(take.shift) || !Number.isFinite(take.seconds) || take.seconds<=0) continue;
     const tokens = take.words.flatMap((w,i)=>tokensOf(w.text).map(t=>({t,s:w.start,e:w.end,i})));
-    if (tokens.length > MAX_COMPARE_TOKENS) continue;
+    if (tokens.length > MAX_COMPARE_TOKENS) { tooLong += 1; continue; }
     for (const t of findTellings(expected,tokens,{minCoverage:1})) {
       if (t.coverage!==1 || t.pairs.length!==expected.length) continue;
       const firstWord=tokens[t.i0].i, lastWord=tokens[t.i1].i;
@@ -80,18 +82,18 @@ function candidateList(db,id,rev,pkg,line) {
   // The same lead-in and tail for both tellings, even if one is near a file edge.
   const lead=Math.min(.25,...pair.map(c=>c.wordStart-c.start));
   const tail=Math.min(.25,...pair.map(c=>c.end-c.wordEnd));
-  return pair.map(({wordStart,wordEnd,...c})=>({...c,start:wordStart-lead,end:wordEnd+tail}));
+  return {candidates:pair.map(({wordStart,wordEnd,...c})=>({...c,start:wordStart-lead,end:wordEnd+tail})),tooLong};
 }
 
 export function compareLineTakes(db,id,rev,lineId) {
   const {pkg,line}=context(db,id,rev,lineId);
-  return {candidates:candidateList(db,id,rev,pkg,line)};
+  return candidateList(db,id,rev,pkg,line);
 }
 
 export function lockLineTake(db,id,rev,lineId,candidateId) {
   return db.tx(()=>{
     const {pkg,line}=context(db,id,rev,lineId);
-    const chosen=candidateList(db,id,rev,pkg,line).find(c=>c.id===candidateId);
+    const chosen=candidateList(db,id,rev,pkg,line).candidates.find(c=>c.id===candidateId);
     if (!chosen) throw stale();
     return commandEditorDraft(db,id,rev,{type:'line.take',lineId,takeId:chosen.takeId,firstWord:chosen.firstWord,lastWord:chosen.lastWord});
   });
@@ -100,8 +102,14 @@ export function lockLineTake(db,id,rev,lineId,candidateId) {
 function occurrenceOf(line,take) {
   return hash([line.id,line.text,line.takeId,line.start,line.end,take.revision]);
 }
+// The cut is tried on the plan first, so Accept never meets a refusal the offer could have seen (an insert or a sentence left empty).
+function acceptable(pkg,words,command) {
+  try { applyWordCut(pkg.takePlan,command,{takeWords:words,inserts:pkg.editSettings?.inserts ?? []}); return true; }
+  catch (error) { if (error?.status===422) return false; throw error; }
+}
+const cutCommand=(takeId,c)=>({type:'words.cut',takeId,ranges:[{firstWord:c.firstWord,lastWord:c.lastWord}],cut:true});
 function cutsFor(db,id,rev,pkg,line) {
-  const take=sources(db,id).find(t=>t.id===line.takeId);
+  const [take]=sources(db,id,line.takeId);
   if (!take || excluded(pkg,take,line) || pkg.editSettings?.captions?.cues?.length) return [];
   const {words}=take;
   const occurrence=occurrenceOf(line,take);
@@ -109,14 +117,17 @@ function cutsFor(db,id,rev,pkg,line) {
   const kept=keptLinesOf(pkg.takePlan,take.id);
   const keptIndices=words.flatMap((w,i)=>kept.some(l=>insideLine(w,l))?[i]:[]);
   const remaining=Math.floor(keptIndices.length*MAX_CUT_SHARE)-keptIndices.filter(prior).length;
-  const cuts=findCuts(words,kept).cuts;
+  // Only this sentence is searched, so earlier sentences cannot use up its share; `remaining` is the one budget.
+  // The sentence before it is read too: fillers.js keeps the answer word ("Haan") of a sentence after a question.
+  const byTime=[...kept].sort((a,b)=>a.start-b.start), at=byTime.findIndex(l=>l.id===line.id);
+  const cuts=findCuts(words,at<0?[line]:byTime.slice(Math.max(0,at-1),at+1),{maxShare:1}).cuts;
   return cuts.filter(c=>{
     const span=words.slice(c.firstWord,c.lastWord+1);
     return span.length && span.length<=remaining && span.every(w=>insideLine(w,line)) &&
       !keptLinesOf(pkg.takePlan,take.id).some(l=>l.id!==line.id && intersects(l,wordSpan(words,c.firstWord,c.lastWord))) &&
-      !span.some((_,i)=>prior(c.firstWord+i));
+      !span.some((_,i)=>prior(c.firstWord+i)) && acceptable(pkg,words,cutCommand(take.id,c));
   }).slice(0,12).map(c=>{
-    const command={type:'words.cut',takeId:take.id,ranges:[{firstWord:c.firstWord,lastWord:c.lastWord}],cut:true};
+    const command=cutCommand(take.id,c);
     const proposalId=hash([id,rev,occurrence,command]);
     return {id:proposalId,occurrence,transcriptRevision:take.revision,command,why:c.why,
       text:words.slice(c.firstWord,c.lastWord+1).map(w=>w.text).join(' ')};
@@ -147,7 +158,7 @@ export function undoLineCut(db,id,rev,proposalId) {
     const entry=entries[index], command=entry.command;
     const pkg=state.draft.project.package;
     const line=pkg.takePlan?.lines?.find(l=>l.id===entry.summary.lineId && l.status==='kept');
-    const take=sources(db,id).find(t=>t.id===command.takeId);
+    const [take]=sources(db,id,command.takeId);
     if (!line || !take || occurrenceOf(line,take)!==entry.summary.occurrence || excluded(pkg,take,line)) throw stale();
     const range=command.ranges[0];
     const isCut=isCutIn(wordCutsOf(pkg.takePlan,take.id));

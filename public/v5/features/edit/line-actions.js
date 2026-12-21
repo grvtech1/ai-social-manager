@@ -2,23 +2,30 @@
 import { html } from '../../core/html.js';
 import { ownFile } from '../../core/own-path.js';
 
+// The audition's file is let go (no src, no loading) so a closed preview does not keep a download or a decoder busy.
+const release=video=>{if(video.getAttribute('src')){video.removeAttribute('src');video.load();}};
+
 export function createAudition(video) {
-  let serial=0, end=null, frame=0;
-  const cancel=()=>{serial++;end=null;if(frame)globalThis.cancelAnimationFrame?.(frame);frame=0;video.pause();};
-  const tick=()=>{frame=0;if(end===null)return;if(video.currentTime>=end){cancel();return;}if(!video.paused&&globalThis.requestAnimationFrame)frame=globalThis.requestAnimationFrame(tick);};
+  let serial=0, end=null, frame=0, done=null;
+  // `done(true)` when the take reached its end, `done(false)` when it was stopped or replaced: a chain waits on it.
+  const settle=finished=>{const cb=done;done=null;end=null;if(frame)globalThis.cancelAnimationFrame?.(frame);frame=0;video.pause();cb?.(finished);};
+  const stop=()=>{serial++;settle(false);};
+  const cancel=()=>{stop();release(video);};
+  const reached=()=>video.currentTime>=end||video.ended===true;
+  const tick=()=>{frame=0;if(end===null)return;if(reached()){settle(true);return;}if(!video.paused&&globalThis.requestAnimationFrame)frame=globalThis.requestAnimationFrame(tick);};
   return {
     cancel,
-    tick(){if(end!==null && video.currentTime>=end) cancel();},
-    async play(candidate) {
-      cancel();
+    tick(){if(end!==null && reached()) settle(true);},
+    async play(candidate,onDone) {
+      stop();
       const token=serial;
       if (!Number.isFinite(candidate.start) || !Number.isFinite(candidate.end) ||
           candidate.start<0 || candidate.end<=candidate.start ||
           !Number.isFinite(video.duration) || candidate.end>video.duration+.05) throw Error('This take is not ready to play.');
       video.volume=1;video.muted=false;video.playbackRate=1;
-      video.currentTime=candidate.start;end=candidate.end;
+      video.currentTime=candidate.start;end=candidate.end;done=onDone??null;
       try { await video.play(); if(token!==serial && end===null) video.pause(); else if(token===serial)tick(); }
-      catch(error){if(token===serial)cancel();throw error;}
+      catch(error){if(token===serial){done=null;cancel();}throw error;}
     }
   };
 }
@@ -31,6 +38,7 @@ export function lineActionsView({lines=[],lineId='',candidates=[],suggestions=[]
     <div><button class="btn sm" type="button" data-line-action="compare"${off?' disabled':''}>Compare takes</button>
     <button class="btn sm" type="button" data-line-action="suggest"${off?' disabled':''}>Suggest cuts</button>
     <button class="btn sm" type="button" data-line-action="cancel">Close preview</button></div>
+    ${candidates.length===2?html`<div><button type="button" class="btn sm" data-line-action="playBoth"${off?' disabled':''}>Listen to both</button></div>`:''}
     ${candidates.map((c,i)=>html`<div><p>Take ${i+1}${c.current?' (current)':''} · ${c.start.toFixed(2)}–${c.end.toFixed(2)} s</p><p>${c.text}</p>
       <button type="button" class="btn sm" data-line-action="play" data-choice="${c.id}"${off?' disabled':''}>Listen</button>
       <button type="button" class="btn sm" data-line-action="lock" data-choice="${c.id}"${off?' disabled':''}>Use this take</button></div>`)}
@@ -49,8 +57,8 @@ export function loadAudition(video,url,signal) {
     let timer;
     const cleanup=()=>{clearTimeout(timer);video.removeEventListener('loadedmetadata',ready);video.removeEventListener('error',failed);signal.removeEventListener('abort',cancel);};
     const ready=()=>{cleanup();resolve();};
-    const failed=()=>{cleanup();reject(Error('This take could not be played.'));};
-    const cancel=()=>{cleanup();reject(Error('Preview cancelled.'));};
+    const failed=()=>{cleanup();release(video);reject(Error('This take could not be played.'));};
+    const cancel=()=>{cleanup();release(video);reject(Error('Preview cancelled.'));};
     video.addEventListener('loadedmetadata',ready);
     video.addEventListener('error',failed);
     signal.addEventListener('abort',cancel,{once:true});

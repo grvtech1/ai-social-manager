@@ -246,7 +246,7 @@ export async function mount(view, route) {
     return true;
   };
   const lineActions = createLineActions({getState:()=>s,select:$,request:(step,body)=>calls.lineAction(id,step,body),
-    save:(draft)=>applyDraft(draft),queue:task=>run(task),stopMain:()=>player?.stop(),signal:stop.signal});
+    save:(draft)=>applyDraft(draft),queue:task=>run(task),stopMain:()=>player?.stop(),signal:stop.signal,root:view});
   const send = (command, after) => (blocked() ? undefined : run(async () => { applyDraft(await calls.command(id, s.draft.rev, command)); after?.(); }));
   // A word click is worked out when its turn in the queue comes, on the draft after every earlier click was saved.
   const wordStep = (pick) => blocked() || run(async () => {
