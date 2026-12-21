@@ -116,3 +116,16 @@ test('a Real screen recording already saved on the opening is the same: no block
   const reply = await w.apply();
   assert.notEqual(reply.body.error?.code, 'look_unsupported', JSON.stringify(reply.body));
 });
+
+test('the board carries remakeBlock for exactly the legacy line the remake route would refuse: an exempt clip on the opening has block null and remakeBlock "opening"', async () => {
+  const legacy = video({ scenes: OPENING_CLIP, looks: { s1: 'clip' } });
+  const row = await legacy.line('s1');
+  assert.equal(Object.hasOwn(row, 'block'), false, 'not newly blocked');
+  assert.equal(row.remakeBlock, 'opening');
+  const fresh = video({ looks: { s1: 'clip' } });
+  const blocked = await fresh.line('s1');
+  assert.equal(blocked.block, 'opening', 'a new pick says it through block');
+  assert.equal(Object.hasOwn(blocked, 'remakeBlock'), false, 'block already says it: no second field');
+  const face = video({});
+  assert.equal(Object.hasOwn(await face.line('s1'), 'remakeBlock'), false, 'Your face is not in the rule');
+});

@@ -76,7 +76,8 @@ function remakeButton(state, line) {
   const label = made || INSTANT.has(line.look) ? M.remake : M.makeShot;
   if (!state.canWrite) return Object.freeze({ label, disabled: true, reason: M.laptop });
   if (line.evidence?.status === 'capture_required') return Object.freeze({ label, disabled: true, reason: `${M.state.capture}. ${M.state.captureFix}` });
-  const shut = line.block ? blockedSentence([line]) : ''; // a shot the video would never play is not made from here: an AI clip run costs money
+  const gate = line.block || line.remakeBlock;
+  const shut = gate ? blockedSentence([{ ...line, block: gate }]) : ''; // a shot the video would never play is not made from here: an AI clip run costs money
   if (shut) return Object.freeze({ label, disabled: true, reason: shut });
   if (!line.look) return Object.freeze({ label, disabled: true, reason: M.lookNone });
   if (playsRecording(line)) return Object.freeze({ label, disabled: true, reason: recordingGone(line) ? M.recordingGone : M.playsRecording });
