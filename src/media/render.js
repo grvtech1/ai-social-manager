@@ -24,7 +24,7 @@ import { BEAT_FPS, beatFrames, depthTitle, placeBeats, sceneBeats } from './beat
 import { faceExtentForCue, silhouette } from './silhouette.js';
 import { withEditSettings, editedCaptionCues } from './edit-settings.js';
 import { audioMixGraph, LIMITER, placeSounds, VOICE_STEREO } from './audio-mix.js';
-import { shotPlay, shotSoundKey, stemSounds } from './shot-stem.js';
+import { shotPlay, shotSoundKey, stemSounds, storedFingerprint } from './shot-stem.js';
 import { editorSourcePackage } from '../content/editor-source.js';
 import { boundedClipAsset } from './editor-clips.js';
 import { changeBoxes, isFramedFor, KEYBOARD_TOP, zoomFilter, zoomPlan } from './autozoom.js';
@@ -1315,6 +1315,7 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
     const usedAssets = presenterAsset ? [assetUse(presenterAsset)] : [];
     const encodes = [];
     const shotStems = []; // the checked sound stem of each saved 3D shot on screen, with the start and length of its scene
+    let stemFailed = false; // a stem was wanted and did not play: the render is filed so that the next export renders again (storedFingerprint)
     const sfxOn = Boolean(settings.production.sfx?.enabled); // the sound effects switch: also decides whether a shot's stem is looked at
     let t = 0;
     const timings = [];
@@ -1359,8 +1360,9 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
           // holds its last frame), and its sound stem, when the manifest names one that checks out, goes into the final mix from the start of
           // this scene, cut to its length. Any other length plays as an ordinary clip (shot-stem.js shotPlay). The stem is copied into the render
           // folder and the copy is what is checked and mixed (a swapped or deleted original cannot reach the mix, nor fail the render).
-          const { exact, stem } = await shotPlay(src.asset, { duration, sfxOn, log, dir, name: `shot_stem_${shotStems.length}.wav` });
+          const { exact, stem, stemFailed: failed } = await shotPlay(src.asset, { duration, sfxOn, log, dir, name: `shot_stem_${shotStems.length}.wav` });
           if (stem) shotStems.push({ file: stem, start: t, dur: duration });
+          if (failed) stemFailed = true;
           if (face && !splitHere) {
             const tag = aiTag();
             // fit: true — composeFace uses fitOverFill (whole picture over a blurred fill) so the
@@ -1895,7 +1897,7 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
     const timingMethod = audio.mode !== 'upload' ? 'measured_per_scene_audio' : { whisper_aligned: 'measured_word_timestamps', markers: 'scene_markers' }[audio.timing?.method] ?? 'estimated_from_word_count';
     db.run(
       `UPDATE renders SET fingerprint = ?, status = ?, video_path = ?, video_sha256 = ?, cover_path = ?, srt_path = ?, vtt_path = ?, ass_path = ?, duration_s = ?, probe_json = ?, timings_json = ?, tts_provider = ?, assets_json = ?, cost_usd = ?, finished_at = ? WHERE id = ?`,
-      captionClearance?.status === 'measured' ? fingerprints.measured : fingerprint, // measured: filed under the fingerprint that includes the capped caption zone
+      storedFingerprint(captionClearance?.status === 'measured' ? fingerprints.measured : fingerprint, stemFailed), // measured: filed under the fingerprint that includes the capped caption zone
       isRange ? 'range_preview' : preview ? 'preview' : 'succeeded', finalPath, videoSha, coverPath, path.join(dir, 'captions.srt'), path.join(dir, 'captions.vtt'), path.join(dir, 'captions.ass'), total, JSON.stringify(probeJson), // [slice1-range]
       JSON.stringify({
         // V-P1: the lane the QC quality numbers judge this render by (src/qc/media-metrics.js).

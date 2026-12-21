@@ -113,7 +113,7 @@ test('a remake of one shot, and the job it makes (here one that fails), take no 
 });
 
 test('P07 C3: the 3D Apply is the only action that takes an approval back: reads, a refused Mix and an Apply that was not confirmed leave everything as it was; the confirmed one revokes once', real, async (t) => {
-  const w = world3d(t, { mutate: (p) => ({ ...p, scenes: p.scenes.map((x, i) => (i === 0 ? { ...x, narration: 'Hello there.' } : x)) }) });
+  const w = world3d(t, { mutate: (p) => ({ ...p, presenter: { ...p.presenter, layout: 'split' }, scenes: p.scenes.map((x, i) => (i === 0 ? { ...x, narration: 'Hello there.' } : x)) }) }); // split: a 3D shot may open it (a face-first opening is refused: looks-shot-blocks.test.js)
   setLook(w, 's1', '3d');
   for (const id of w.lineIds.slice(1)) setLook(w, id, 'text');
   const planted = await plantSaved(t, w);

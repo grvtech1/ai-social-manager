@@ -13,10 +13,36 @@ import os from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { placeSounds } from '../src/media/audio-mix.js';
+import { ffmpegVersion } from '../src/media/ffmpeg.js';
 
 const load = () => import('../src/media/shot-stem.js'); // inside each test: a missing module fails that test, by name
 const sha = (data) => crypto.createHash('sha256').update(data).digest('hex');
-const STEM_BYTES = Buffer.from('RIFF....WAVEfmt a tiny stand-in for a stem');
+
+/** A real tiny WAV: the 44-byte PCM header, 48,000 Hz, 16-bit mono, `seconds` of a click (a short decaying burst, then silence). */
+function tinyWav(seconds = 0.1) {
+  const rate = 48_000;
+  const samples = Math.round(rate * seconds);
+  const data = Buffer.alloc(samples * 2);
+  for (let i = 0; i < Math.min(samples, 96); i += 1) data.writeInt16LE(Math.round(20_000 * (1 - i / 96)), i * 2);
+  const header = Buffer.alloc(44);
+  header.write('RIFF', 0, 'ascii');
+  header.writeUInt32LE(36 + data.length, 4);
+  header.write('WAVEfmt ', 8, 'ascii');
+  header.writeUInt32LE(16, 16); // size of the format chunk
+  header.writeUInt16LE(1, 20); // PCM
+  header.writeUInt16LE(1, 22); // mono
+  header.writeUInt32LE(rate, 24);
+  header.writeUInt32LE(rate * 2, 28); // bytes a second
+  header.writeUInt16LE(2, 32); // bytes a sample frame
+  header.writeUInt16LE(16, 34); // bits a sample
+  header.write('data', 36, 'ascii');
+  header.writeUInt32LE(data.length, 40);
+  return Buffer.concat([header, data]);
+}
+const STEM_BYTES = tinyWav();
+const JUNK_BYTES = Buffer.from('RIFF....WAVEfmt a tiny stand-in for a stem'); // not a WAV, whatever its hash
+// What ffprobe prints for a good stem, as a probe seam (a test that wants the real ffprobe passes none).
+const audioOf = (seconds) => async () => ({ streams: [{ codec_type: 'audio' }], format: { duration: String(seconds) } });
 
 function folder(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'asm-stem-'));
@@ -50,7 +76,7 @@ const logger = () => {
 // compared with the manifest's. A file swapped or deleted after that cannot reach the mix, and no failure throws or leaves a half copy behind.
 
 const NAME = 'shot_stem_0.wav';
-const opts = (work, extra = {}) => ({ dir: work, name: NAME, ...extra });
+const opts = (work, extra = {}) => ({ dir: work, name: NAME, probeFn: audioOf(0.1), ...extra });
 const quietOf = (lines, ...roots) => lines.every((l) => !roots.some((r) => l.message.includes(r)) && !/[\\/]/.test(l.message));
 
 test('a stem next to the master whose hash is the one in the manifest is copied into the work folder and used from there', async (t) => {
@@ -302,10 +328,11 @@ test('a source that keeps sending past the limit is cut off at once (a stream th
   const work = folder(t);
   const asset = savedShot(uploads);
   let sent = 0;
+  const limit = STEM_BYTES.length; // the file is just at the limit, so only the stream (never the size check) can refuse it
   const readStream = () => new Readable({ highWaterMark: 16, read() { sent += 16; this.push(Buffer.alloc(16)); } });
   const { lines, log } = logger();
-  assert.equal(await verifiedStem(asset, opts(work, { log, maxBytes: 64, readStream, timeoutMs: 5000 })), null);
-  assert.ok(sent <= 64 * 4, `it stopped reading soon after the limit (${sent} bytes pulled)`);
+  assert.equal(await verifiedStem(asset, opts(work, { log, maxBytes: limit, readStream, timeoutMs: 5000 })), null);
+  assert.ok(sent > limit && sent <= limit * 4, `it was read past the limit, and stopped soon after (${sent} bytes pulled)`);
   assert.equal(lines.length, 1);
   assert.deepEqual(fs.readdirSync(work), []);
 });
@@ -324,6 +351,170 @@ test('a copy slower than the time limit (a stream that stalls) is refused, with 
   assert.deepEqual(lines.map((l) => [l.message, l.level]), [['3D shot sound: the sound file could not be read; the shot plays without sound', 'warn']]);
   assert.ok(quietOf(lines, uploads, work));
   assert.deepEqual(fs.readdirSync(work), [], 'no partial copy');
+});
+
+// ---- the copy never follows a link at its place (H5) -----------------------------------------------------------------------------------------------
+// The copy's place is cleared first (a link is removed, never its target) and then opened with the flag 'wx', which fails when anything is there.
+
+const DECOY = Buffer.from('a file the copy must never touch');
+
+test('a stale plain file at the copy\'s place is replaced: the copy is good and holds exactly the stem', async (t) => {
+  const { verifiedStem } = await load();
+  const uploads = folder(t);
+  const work = folder(t);
+  const asset = savedShot(uploads);
+  const dest = path.join(work, NAME);
+  fs.writeFileSync(dest, 'the leftover of an earlier render, longer than the stem. '.repeat(400));
+  const { lines, log } = logger();
+  assert.equal(await verifiedStem(asset, opts(work, { log })), dest);
+  assert.deepEqual(fs.readFileSync(dest), STEM_BYTES);
+  assert.deepEqual(lines, []);
+});
+
+/** The copy of a good stem into a place that is a link (`makeLink(target, place)`) to a decoy outside the work folder: the decoy must stay as it was. */
+async function copyOverLink(t, makeLink, { alsoAbsent = false } = {}) {
+  const { verifiedStem } = await load();
+  const uploads = folder(t);
+  const elsewhere = folder(t);
+  const asset = savedShot(uploads);
+  const decoy = path.join(elsewhere, 'decoy.bin');
+  fs.writeFileSync(decoy, DECOY);
+  for (const target of [decoy, ...(alsoAbsent ? [path.join(elsewhere, 'not-there-yet.bin')] : [])]) {
+    const work = folder(t);
+    const dest = path.join(work, NAME);
+    makeLink(target, dest);
+    const { lines, log } = logger();
+    assert.equal(await verifiedStem(asset, opts(work, { log })), dest);
+    assert.ok(!fs.lstatSync(dest).isSymbolicLink(), 'the place now holds a plain file');
+    assert.deepEqual(fs.readFileSync(dest), STEM_BYTES);
+    assert.deepEqual(lines, []);
+    assert.deepEqual(fs.readFileSync(decoy), DECOY, 'the file the link pointed at is byte for byte what it was');
+    if (target !== decoy) assert.ok(!fs.existsSync(target), 'a target that was not there was not made');
+  }
+}
+
+test('a symbolic link at the copy\'s place is removed, never followed: its target (there or not yet there) is not touched', async (t) => {
+  try {
+    fs.symlinkSync(path.join(folder(t), 'nothing'), path.join(folder(t), 'trial-link'), 'file'); // can this account make one at all?
+  } catch (err) {
+    return t.skip(`this account cannot make a symbolic link here (${err.code}); the hard link, plain-file and flag cases still run`);
+  }
+  await copyOverLink(t, (target, place) => fs.symlinkSync(target, place, 'file'), { alsoAbsent: true });
+});
+
+test('a hard link at the copy\'s place is replaced, never written through: the other name of the file is not touched', async (t) => {
+  await copyOverLink(t, (target, place) => fs.linkSync(target, place));
+});
+
+test('the copy is opened for writing with the flag wx (seam openWrite), so it fails rather than write over anything', async (t) => {
+  const { verifiedStem } = await load();
+  const uploads = folder(t);
+  const work = folder(t);
+  const asset = savedShot(uploads);
+  const seen = [];
+  const openWrite = (file, options) => {
+    seen.push({ file, flags: options?.flags });
+    return fs.createWriteStream(file, options);
+  };
+  assert.equal(await verifiedStem(asset, opts(work, { openWrite })), path.join(work, NAME));
+  assert.deepEqual(seen, [{ file: path.join(work, NAME), flags: 'wx' }]);
+});
+
+test('something that appears at the copy\'s place after it was cleared is not written over: a plain refusal, no throw', async (t) => {
+  const { verifiedStem } = await load();
+  const uploads = folder(t);
+  const work = folder(t);
+  const asset = savedShot(uploads);
+  const { lines, log } = logger();
+  const openWrite = (file, options) => {
+    fs.writeFileSync(file, 'planted between the clearing and the opening');
+    return fs.createWriteStream(file, options);
+  };
+  assert.equal(await verifiedStem(asset, opts(work, { log, openWrite })), null);
+  assert.deepEqual(lines.map((l) => [l.message, l.level]), [['3D shot sound: the sound file could not be read; the shot plays without sound', 'warn']]);
+  assert.ok(quietOf(lines, uploads, work));
+  assert.deepEqual(fs.readdirSync(work), [], 'nothing is left at the copy\'s place');
+});
+
+// ---- a matching hash is not yet a playable file (M6) -------------------------------------------------------------------------------------------
+// After the copy's hash matches, the COPY is probed: an audio stream and a finite length over 0 and at most MAX_STEM_SECONDS, else the same plain
+// refusal as any other failure (copy removed, one line without a path, no sound, no throw).
+
+const UNREADABLE = [['3D shot sound: the sound file could not be read; the shot plays without sound', 'warn']];
+
+test('MAX_STEM_SECONDS is 60 and a stem of exactly that length is allowed; the COPY is probed, once, not the original', async (t) => {
+  const { verifiedStem, MAX_STEM_SECONDS } = await load();
+  assert.equal(MAX_STEM_SECONDS, 60);
+  const uploads = folder(t);
+  const work = folder(t);
+  const probed = [];
+  const probeFn = async (file) => (probed.push(file), audioOf(MAX_STEM_SECONDS)());
+  assert.equal(await verifiedStem(savedShot(uploads), opts(work, { probeFn })), path.join(work, NAME));
+  assert.deepEqual(probed, [path.join(work, NAME)]);
+});
+
+test('a real WAV (made here, 0.1 s) is a stem for the real ffprobe: it sees the audio stream and the length, and the copy is kept', {
+  skip: !ffmpegVersion() && 'FFmpeg not installed',
+}, async (t) => {
+  const { verifiedStem } = await load();
+  const uploads = folder(t);
+  const work = folder(t);
+  const { lines, log } = logger();
+  assert.equal(await verifiedStem(savedShot(uploads), { dir: work, name: NAME, log }), path.join(work, NAME), 'no probe seam given: the real probe');
+  assert.deepEqual(lines, []);
+  assert.deepEqual(fs.readFileSync(path.join(work, NAME)), STEM_BYTES);
+});
+
+test('hash-correct junk bytes are not a stem: nothing playable is seen, so no sound, one plain line, the copy removed', async (t) => {
+  const { verifiedStem } = await load();
+  const uploads = folder(t);
+  const work = folder(t);
+  const asset = savedShot(uploads, { stem: JUNK_BYTES }); // the manifest names exactly these bytes
+  const { lines, log } = logger();
+  assert.equal(await verifiedStem(asset, opts(work, { log, probeFn: async () => ({}) })), null);
+  assert.deepEqual(lines.map((l) => [l.message, l.level]), UNREADABLE);
+  assert.ok(quietOf(lines, uploads, work));
+  assert.deepEqual(fs.readdirSync(work), [], 'the copy is removed');
+});
+
+test('a probe that throws (no ffprobe, killed, an exit code, the error naming a path) is the same refusal, never a throw', async (t) => {
+  const { verifiedStem } = await load();
+  const uploads = folder(t);
+  const work = folder(t);
+  const asset = savedShot(uploads);
+  for (const probeFn of [async () => { throw new Error('ffprobe failed on C:\\somewhere\\secret\\stem.wav'); }, () => { throw new Error('sync'); }]) {
+    const { lines, log } = logger();
+    assert.equal(await verifiedStem(asset, opts(work, { log, probeFn })), null);
+    assert.deepEqual(lines.map((l) => [l.message, l.level]), UNREADABLE);
+    assert.ok(quietOf(lines, uploads, work, 'secret'));
+    assert.deepEqual(fs.readdirSync(work), []);
+  }
+});
+
+test('no length, an unknown length, a length over the cap, no audio stream or no answer is not a stem', async (t) => {
+  const { verifiedStem, MAX_STEM_SECONDS } = await load();
+  const uploads = folder(t);
+  const work = folder(t);
+  const asset = savedShot(uploads);
+  const audio = { codec_type: 'audio' };
+  const cases = {
+    'zero length': audioOf('0.000000'),
+    'negative length': audioOf(-1),
+    'unknown length': audioOf('N/A'),
+    'no length at all': async () => ({ streams: [audio], format: {} }),
+    'not finite': audioOf('Infinity'),
+    'over the cap': audioOf(MAX_STEM_SECONDS + 0.01),
+    'a picture and no audio': async () => ({ streams: [{ codec_type: 'video' }], format: { duration: '1' } }),
+    'no streams': async () => ({ streams: [], format: { duration: '1' } }),
+    'no answer': async () => null,
+    'not an object': async () => 'audio',
+  };
+  for (const [what, probeFn] of Object.entries(cases)) {
+    const { lines, log } = logger();
+    assert.equal(await verifiedStem(asset, opts(work, { log, probeFn })), null, what);
+    assert.deepEqual(lines.map((l) => [l.message, l.level]), UNREADABLE, what);
+    assert.deepEqual(fs.readdirSync(work), [], `${what}: the copy is removed`);
+  }
 });
 
 // ---- the entry of the final mix ----------------------------------------------------------------------------------------------------------------
@@ -407,7 +598,7 @@ test('placeSounds: the same delays finalMux always made (lead taken off, never b
 
 // ---- how a saved shot is played: exactly only when it is the length of its beat ------------------------------------------------------------
 
-const seconds = (value) => async () => ({ format: { duration: String(value) } }); // a probe seam: the master's length, as ffprobe prints it
+const seconds = (value) => async () => ({ streams: [{ codec_type: 'audio' }], format: { duration: String(value) } }); // a probe seam: the master's length, as ffprobe prints it (and, for the stem the same seam checks, an audio stream)
 const PLAIN = { exact: false, stem: null };
 
 test('shotPlay: a master 1.5 s short of its beat plays as an ordinary clip: not exact, no stem, one plain line, nothing copied', async (t) => {
@@ -496,6 +687,54 @@ test('shotPlay never throws for a stem that cannot be used (missing, swapped, un
   assert.deepEqual(await shotPlay(asset, { duration: 2, sfxOn: true, log, dir: work, name: NAME, probeFn: seconds(2) }), { exact: true, stem: null });
   assert.equal(lines.length, 1);
   assert.ok(quietOf(lines, uploads, work));
+});
+
+// ---- a stem that was wanted and did not play is said so (M1) --------------------------------------------------------------------------------
+// shotPlay adds `stemFailed: true` (and only then) when the effects are on, the shot is exact, the manifest names a stem, its file is there, and
+// no checked copy came out of it, whatever the reason. The render files itself under storedFingerprint(...) then, so the next export tries again.
+
+test('shotPlay: a stem that was wanted (effects on, exact, named, file there) and did not play says so, whatever the reason', async (t) => {
+  const { shotPlay } = await load();
+  const uploads = folder(t);
+  const work = folder(t);
+  const another = savedShot(uploads, { id: 'ast_other', named: sha('another stem') }); // the file is there, with another hash
+  const unplayable = savedShot(uploads, { id: 'ast_junk', stem: JUNK_BYTES }); // the right hash, and not a sound
+  const master = (id) => path.join(uploads, `${id}.mp4`);
+  const probeFn = (id) => async (file) => (file === master(id) ? seconds(2)() : { streams: [], format: { duration: '1' } });
+  for (const [what, asset] of [['another hash', another], ['not playable', unplayable]]) {
+    const { lines, log } = logger();
+    assert.deepEqual(await shotPlay(asset, { duration: 2, sfxOn: true, log, dir: work, name: NAME, probeFn: probeFn(asset.id) }), { exact: true, stem: null, stemFailed: true }, what);
+    assert.equal(lines.length, 1, what);
+  }
+  assert.deepEqual(fs.readdirSync(work), [], 'and no copy is left');
+});
+
+test('shotPlay: no stemFailed when the stem played, the effects are off, the manifest names none, or its file is not there (the fingerprint holds that)', async (t) => {
+  const { shotPlay } = await load();
+  const uploads = folder(t);
+  const work = folder(t);
+  const play = (asset, extra = {}) => shotPlay(asset, { duration: 2, sfxOn: true, dir: work, name: NAME, probeFn: seconds(2), ...extra });
+  assert.deepEqual(await play(savedShot(uploads, { id: 'ast_ok' })), { exact: true, stem: path.join(work, NAME) }, 'it played');
+  fs.rmSync(path.join(work, NAME));
+  assert.deepEqual(await play(savedShot(uploads, { id: 'ast_muted', named: sha('another stem') }), { sfxOn: false }), { exact: true, stem: null }, 'effects off');
+  assert.deepEqual(await play(savedShot(uploads, { id: 'ast_none', stem: null })), { exact: true, stem: null }, 'names no stem');
+  assert.deepEqual(await play(savedShot(uploads, { id: 'ast_none2', named: null })), { exact: true, stem: null }, 'names no stem, a file with the name is there');
+  assert.deepEqual(await play(savedShot(uploads, { id: 'ast_gone', stem: null, named: sha(STEM_BYTES) })), { exact: true, stem: null }, 'named, no file');
+  assert.deepEqual(await play(savedShot(uploads, { id: 'ast_short', named: sha('another stem') }), { duration: 3.5 }), PLAIN, 'not the length of its beat: an ordinary clip');
+  assert.deepEqual(fs.readdirSync(work), []);
+});
+
+test('storedFingerprint: the fingerprint as it is when the stem played; when a wanted stem did not, one of its own that the same inputs never give', async () => {
+  const { storedFingerprint } = await load();
+  const plain = sha('plain fingerprint of a render');
+  const measured = sha('measured fingerprint of a render');
+  for (const played of [false, undefined, null]) assert.equal(storedFingerprint(plain, played), plain, `${played}: unchanged`);
+  const failed = storedFingerprint(plain, true);
+  assert.match(failed, /^[0-9a-f]{64}$/, 'still a sha256 (the cloud import checks it)');
+  assert.notEqual(failed, plain);
+  assert.notEqual(failed, measured);
+  assert.equal(storedFingerprint(plain, true), failed, 'the same every time');
+  assert.notEqual(storedFingerprint(measured, true), failed, 'the plain and the measured fingerprints keep apart');
 });
 
 // ---- the sound of the saved shots in a video, for the render fingerprint (S11a) ---------------------------------------------------------------

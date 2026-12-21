@@ -579,6 +579,10 @@ export const STRINGS = Object.freeze({
     notSavedMany: 'Shots {list} have no saved shot that can go into the video.',
     cannotOne: 'Shot {n} uses {look}, which cannot go into the video yet. Choose Your face, Text card, Real screen or AI clip for it.',
     cannotMany: 'Shots {list} use looks that cannot go into the video yet. Choose Your face, Text card, Real screen or AI clip for them.',
+    // A 3D shot the video would never play (the server's own sentences, src/looks/apply-looks.js blockMessages): said first, with or without a saved shot.
+    blockMediaOne: 'Shot {list} already shows your own media, so a 3D shot cannot go in. Choose another look for it.',
+    blockMediaMany: 'Shots {list} already show your own media, so a 3D shot cannot go in. Choose another look for them.',
+    blockOpening: 'Shot {list} is the opening, where your face comes first, so a 3D shot cannot go in there. Choose another look for it.',
     recapture: Object.freeze({ message: 'The saved page of this shot is gone.', fix: 'Remake to capture again.' }),
     confirmYes: 'Put the shots in and go to Post',
     confirmNo: 'Cancel',

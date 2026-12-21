@@ -17,7 +17,7 @@ import { lineHash } from '../src/looks/text-hash.js';
 import { callRoute, plantSaved, real, routesOf, setLook, world3d } from './looks-master-helpers.js';
 
 const load = () => import('../src/looks/shot-apply.js'); // loaded inside each test so a missing module fails that test, by name
-const shortFirstLine = (p) => ({ ...p, scenes: p.scenes.map((s, i) => (i === 0 ? { ...s, narration: 'Hello there.' } : s)) }); // the board's length is the 1 s minimum: the 1 s test master fits it
+const shortFirstLine = (p) => ({ ...p, presenter: { ...p.presenter, layout: 'split' }, scenes: p.scenes.map((s, i) => (i === 0 ? { ...s, narration: 'Hello there.' } : s)) }); // the board's length is the 1 s minimum: the 1 s test master fits it. A split presenter: a 3D shot may open it (a face-first opening is refused: looks-shot-blocks.test.js)
 const MASTER = Object.freeze({ assetId: 'ast_master1', prompt: '3D shot made in this app', show: 'full' });
 const sceneOf = (pkg, id) => pkg.scenes.find((s) => s.id === id);
 const lineOf = (w, lineId = 's1', seconds = 1) => ({ lineId, look: '3d', textHash: lineHash(w.narration(lineId)), seconds });

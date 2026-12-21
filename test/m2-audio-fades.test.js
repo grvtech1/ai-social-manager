@@ -386,3 +386,95 @@ test('the old silent render is not reused once the sound effects are on (a video
     assert.equal(canReuseRender(v.db, v.withSfx(true), v.item.id), reused, reused ? 'unchanged for an ordinary video' : 'sound effects on: render again');
   }
 });
+
+// ── P07 review (M1): a stem that was wanted and did not play is not cached as if it had played ─────────────────────────────────────────
+// The render still ends silent for that shot, but it is filed under storedFingerprint(...), which the same inputs never give later, so the next
+// export renders again instead of reusing the silent file. A healthy stem, the effects off, or a manifest that names no stem keep their key.
+
+const AUDIO_2S = async () => ({ streams: [{ codec_type: 'audio' }], format: { duration: '2' } }); // the probe of a saved shot's master and of its stem
+
+/** What a render of the saved shot does with its stem (shotPlay, then the fingerprint it is filed under), and whether the next export reuses it. */
+async function filedThenExported(v, assetId, { sfxOn = true, key = 'plain' } = {}) {
+  const { shotPlay, storedFingerprint } = await import('../src/media/shot-stem.js');
+  const work = fs.mkdtempSync(path.join(os.tmpdir(), 'asm-m1-'));
+  try {
+    const asset = v.db.get('SELECT * FROM assets WHERE id = ?', assetId);
+    const played = await shotPlay(asset, { duration: 2, sfxOn, dir: work, name: 'shot_stem_0.wav', probeFn: AUDIO_2S });
+    const filed = storedFingerprint(v.fp(sfxOn)[key], played.stemFailed);
+    const video = path.join(paths.uploads, `${assetId}-final.mp4`);
+    fs.writeFileSync(video, 'rendered');
+    const version = currentVersion(v.db, v.item.id);
+    v.db.run("INSERT INTO renders (id, content_id, version_id, status, fingerprint, dir, video_path, duration_s, tts_provider, created_at, finished_at) VALUES (?, ?, ?, 'succeeded', ?, ?, ?, 30, 'upload', ?, ?)", newId('rnd'), v.item.id, version.id, filed, paths.uploads, video, nowIso(), nowIso());
+    return { played, filed, now: v.fp(sfxOn), reused: canReuseRender(v.db, v.withSfx(sfxOn), v.item.id) };
+  } finally {
+    fs.rmSync(work, { recursive: true, force: true });
+  }
+}
+
+test('M1: a wanted stem that did not play (another hash than the manifest names) is filed under a fingerprint the same inputs never give: not reused', async () => {
+  for (const key of ['plain', 'measured']) {
+    const v = aiVideo({ meta: shotMeta(STEM_A), assetId: `ast_fpm1${key}` });
+    fs.writeFileSync(v.stem, 'some other stem than the one the manifest names');
+    try {
+      const done = await filedThenExported(v, `ast_fpm1${key}`, { key });
+      assert.equal(done.played.stemFailed, true, 'the render knew the stem did not play');
+      assert.deepEqual(done.played.stem, null);
+      assert.notEqual(done.filed, done.now[key], `${key}: filed under another fingerprint than the one the next export computes`);
+      assert.equal(done.reused, false, `${key}: the next ordinary export renders again`);
+    } finally {
+      fs.rmSync(v.stem, { force: true });
+    }
+  }
+});
+
+test('M1: the same video with a healthy stem is filed under the fingerprint it always had, and is reused (no regression)', async () => {
+  for (const key of ['plain', 'measured']) {
+    const v = aiVideo({ meta: shotMeta(STEM_A), assetId: `ast_fpm1ok${key}` });
+    fs.writeFileSync(v.stem, 'stem a'); // sha256('stem a') is STEM_A
+    try {
+      const done = await filedThenExported(v, `ast_fpm1ok${key}`, { key });
+      assert.ok(done.played.stem, 'the stem played');
+      assert.ok(!('stemFailed' in done.played));
+      assert.equal(done.filed, done.now[key]);
+      assert.equal(done.reused, true, `${key}: reused`);
+    } finally {
+      fs.rmSync(v.stem, { force: true });
+    }
+  }
+});
+
+test('M1: sound effects off, a manifest that names no stem, or a named stem whose file is not there: the key is unchanged and the render is reused', async () => {
+  const cases = [
+    ['sound effects off', shotMeta(STEM_A), false, 'some other stem than the one the manifest names'],
+    ['the manifest names no stem', shotMeta(null), true, 'stem a'],
+    ['named, and the file is not there', shotMeta(STEM_A), true, null],
+  ];
+  for (const [what, meta, sfxOn, bytes] of cases) {
+    const assetId = `ast_fpm1c${cases.findIndex((c) => c[0] === what)}`;
+    const v = aiVideo({ meta, assetId });
+    if (bytes) fs.writeFileSync(v.stem, bytes);
+    try {
+      const done = await filedThenExported(v, assetId, { sfxOn });
+      assert.ok(!('stemFailed' in done.played), what);
+      assert.equal(done.filed, done.now.plain, what);
+      assert.equal(done.reused, true, what);
+    } finally {
+      fs.rmSync(v.stem, { force: true });
+    }
+  }
+});
+
+test('M1: renderContent files the render under storedFingerprint(...) when a shot\'s stem failed (the wiring, read from the source)', () => {
+  const src = fs.readFileSync(new URL('../src/media/render.js', import.meta.url), 'utf8');
+  const at = (needle) => {
+    const i = src.indexOf(needle);
+    assert.ok(i >= 0, `render.js has ${needle}`);
+    return i;
+  };
+  const declared = at('let stemFailed = false;');
+  const read = at('if (failed) stemFailed = true;');
+  const filed = at('storedFingerprint(captionClearance?.status');
+  assert.ok(declared < read && read < filed, `declared ${declared}, set from shotPlay ${read}, used where the fingerprint is stored ${filed}`);
+  assert.match(src, /import \{[^}]*\bstoredFingerprint\b[^}]*\} from '\.\/shot-stem\.js'/);
+  assert.match(src, /const \{ exact, stem, stemFailed: failed \} = await shotPlay\(/);
+});

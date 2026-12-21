@@ -5,7 +5,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { fromMake } from '../public/v5/features/make/make.data.js';
 import { detailView } from '../public/v5/features/make/detail.view.js';
-import { selectedLine } from '../public/v5/features/make/shot.model.js';
+import { optionTiles, selectedLine } from '../public/v5/features/make/shot.model.js';
+import { optionsView } from '../public/v5/features/make/options.view.js';
 import { createActions } from '../public/v5/features/make/make.actions.js';
 import { nextState } from '../public/v5/features/make/next.model.js';
 import { bandsView } from '../public/v5/features/make/states.view.js';
@@ -109,10 +110,55 @@ test('RED: a 3D line that can go in no longer shows the "Preview only" tag and i
   assert.deepEqual([today.box, today.hint], [1, 1], 'today the shot box says it once, with its hint');
   const saved = tag(two({ canApply: true }));
   assert.deepEqual([saved.box, saved.hint], [0, 0], 'it can go into the video now');
-  assert.equal(saved.all, today.all - 1, 'the look tile keeps its own tag: it is about the look, not about this line');
+  assert.equal(saved.all, today.all - 2, 'the shot box and the 3D tile no longer say it (L1); the Paper drawing tile keeps its own tag');
   assert.deepEqual(tag(two({ canApply: false })).box, 1);
   assert.deepEqual(tag((m) => { two({ canApply: true })(m); m.shotPromotion = false; return m; }).box, 1, 'the switch off: as today');
   assert.deepEqual(tag(two({ canApply: true }, { state: 'gone', previewUrl: null })).box, 0);
+});
+
+// ---- P07 review L1: the look tile says "Preview only" only when the shot cannot be used ----
+
+/** The markup of the "Show this line as" tile of one look, for line `lineId`. */
+const tileMarkup = (state, lineId, key) => String(optionsView(optionTiles(state, selectedLine(state, lineId)))).split('<li ').find((li) => li.includes(`data-look="${key}"`));
+
+test('RED (L1): the 3D tile shows no "Preview only" chip nor its hint when the line\'s saved shot can go in (switch on); a shot that cannot, the switch off, another line or another tile: as today', () => {
+  const chip = (change, lineId = 'l4', key = '3d') => { const li = tileMarkup(make(change), lineId, key); return { chip: times(textOf(li), 'Preview only'), hint: times(textOf(li), 'cannot go into the video yet') }; };
+  assert.deepEqual(chip((m) => m), { chip: 1, hint: 1 }, 'today: the tile says it once, with its hint');
+  assert.deepEqual(chip(two({ canApply: true })), { chip: 0, hint: 0 }, 'ready, in use, the switch on');
+  assert.deepEqual(chip(two({ canApply: true }, { state: 'gone', previewUrl: null })), { chip: 0, hint: 0 }, 'the preview is gone: the saved shot is what goes in');
+  assert.equal(chip(two({ canApply: false })).chip, 1, 'no saved shot that can go in');
+  assert.equal(chip(two({})).chip, 1, 'not said');
+  assert.equal(chip((m) => { two({ canApply: true })(m); m.shotPromotion = false; return m; }).chip, 1, 'the switch off');
+  assert.equal(chip(two({ canApply: true }), 'l1').chip, 1, 'the 3D tile of a line that does not use 3D: nothing is saved for it');
+  assert.equal(chip(two({ canApply: true }), 'l4', 'riso').chip, 1, 'the Paper drawing tile is about Paper drawing: it keeps its tag');
+});
+
+// ---- P07 review H3, H4: the board says what the server says (shot-blocks.js) ----
+
+const MEDIA_ONE = 'Shot 4 already shows your own media, so a 3D shot cannot go in. Choose another look for it.';
+const MEDIA_TWO = 'Shots 2 and 4 already show your own media, so a 3D shot cannot go in. Choose another look for them.';
+const OPENING = 'Shot 1 is the opening, where your face comes first, so a 3D shot cannot go in there. Choose another look for it.';
+
+test('RED (H3, H4): the data layer keeps the line field block only as "media" or "opening"; anything else is null', () => {
+  const read = (v) => make((m) => { m.lines[3] = { ...m.lines[3], block: v }; return m; }).lines.find((l) => l.lineId === 'l4').block;
+  assert.equal(read('media'), 'media');
+  assert.equal(read('opening'), 'opening');
+  for (const odd of ['other', true, 1, {}, ['media']]) assert.equal(read(odd), null, JSON.stringify(odd));
+  assert.equal(make().lines.find((l) => l.lineId === 'l4').block, null, 'a server that sends no block');
+});
+
+test('RED (H3, H4): Next: Post is off with the server\'s own sentence for a 3D line that shows his own media or opens a face-first video, with or without a saved shot, switch on or off', () => {
+  assert.deepEqual(nextOf(two({ canApply: false, block: 'media' })), { can: false, why: MEDIA_ONE });
+  assert.deepEqual(nextOf(two({ canApply: true, block: 'media' })), { can: false, why: MEDIA_ONE }, 'a block beats a saved shot');
+  assert.deepEqual(nextOf((m) => { two({ canApply: false, block: 'media' })(m); m.shotPromotion = false; return m; }), { can: false, why: MEDIA_ONE }, 'the switch off: the same sentence as the server\'s');
+  const first = (change) => nextOf((m) => { m.shotPromotion = true; m.lines = m.lines.filter((l) => ['l1', 'l4'].includes(l.lineId)).map((l) => (l.lineId === 'l1' ? { ...l, look: '3d', canApply: false, block: 'opening' } : l)); return change(m); });
+  assert.deepEqual(first((m) => m), { can: false, why: OPENING });
+  const two24 = nextOf((m) => { m.shotPromotion = true; m.lines = m.lines.filter((l) => ['l1', 'l2', 'l4'].includes(l.lineId)).map((l) => (l.lineId === 'l1' ? l : { ...l, look: '3d', canApply: true, block: 'media' })); return m; });
+  assert.deepEqual(two24, { can: false, why: MEDIA_TWO });
+  const both = nextOf((m) => { m.shotPromotion = true; m.lines = m.lines.filter((l) => ['l1', 'l4'].includes(l.lineId)).map((l) => ({ ...l, look: '3d', canApply: false, block: l.lineId === 'l1' ? 'opening' : 'media' })); return m; });
+  assert.deepEqual(both, { can: false, why: `${MEDIA_ONE} ${OPENING}` }, 'the server\'s order: his media, then the opening');
+  assert.deepEqual(nextOf(two({ canApply: true })), { can: true, why: 'This puts the shots into your video.' }, 'no block: as it was');
+  assert.equal(nextOf((m) => { m.lines = m.lines.map((l) => (l.lineId === 'l1' ? { ...l, block: 'media' } : l)); return m; }).why.includes('own media'), false, 'a block on a line that is not a 3D line says nothing');
 });
 
 /** Your face only (made): Next: Post is on, today and after, so the strip is what is under test, not the gate. */

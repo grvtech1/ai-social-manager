@@ -4,6 +4,8 @@ import './helpers.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import path from 'node:path';
+import { paths } from '../src/config.js';
 import { addVersion, currentVersion } from '../src/content/store.js';
 import { nowIso } from '../src/core/util.js';
 import { updateSettings } from '../src/core/settings.js';
@@ -11,7 +13,7 @@ import { applyLooksToVideo } from '../src/looks/apply-service.js';
 import { listRows } from '../src/looks/line-looks.js';
 import { validatePackage } from '../src/content/package-schema.js';
 import { OK_CHECKS, SIGNAL_DEPS, approvalState, approveAndSchedule } from './looks-make-helpers.js';
-import { callRoute as callWorld, plantSaved, real, routesOf, setLook as setThreeDLook, spyTx, watchFs, world3d } from './looks-master-helpers.js';
+import { callRoute as callWorld, plantSaved, queueShotJob, real, routesOf, setLook as setThreeDLook, spyTx, watchFs, world3d } from './looks-master-helpers.js';
 
 // ---- P07 S9 (C3): a saved full-size 3D shot goes into the video ----
 // A video whose first line is a 3D line with a saved shot of its words (the tiny real master of looks-master-helpers, 1 s: the first line is two words, so
@@ -23,9 +25,10 @@ const USING_SCHEDULED = 'Using this 3D shot makes a new version. It needs a new 
 const LOOKS_APPROVED = 'Putting these looks into the video needs a new OK.';
 const LOOKS_SCHEDULED = 'Putting these looks into the video needs a new OK. Your scheduled post will stop.';
 const shortFirstLine = (p) => ({ ...p, scenes: p.scenes.map((s, i) => (i === 0 ? { ...s, narration: 'Hello there.' } : s)) });
+const splitLayout = (p) => ({ ...shortFirstLine(p), presenter: { ...p.presenter, layout: 'split' } }); // a presenter that is split for this video: a 3D shot on its opening point is allowed (the face-first refusal is in looks-shot-blocks.test.js)
 
 async function threeD(t, { promotion = true, plant = true, first = '3d' } = {}) {
-  const w = world3d(t, { promotion, mutate: shortFirstLine });
+  const w = world3d(t, { promotion, mutate: splitLayout });
   setThreeDLook(w, 's1', first);
   for (const id of w.lineIds.slice(1)) setThreeDLook(w, id, 'text');
   const planted = plant ? await plantSaved(t, w) : null;
@@ -173,6 +176,61 @@ test('3D: the asset row going away after the checks is a conflict, not a version
   done();
 });
 
+// ---- P07 review M2: the asset's CURRENT path must still be the one that was hashed ----
+
+const copyInUploads = (t, from, name) => { const dest = path.join(paths.uploads, name); fs.copyFileSync(from, dest); t.after(() => fs.rmSync(dest, { force: true })); return dest; };
+
+test('RED (M2): the asset row pointing to another file after the checks is 409 file_changed ("The file changed." / "Try again."), no version', real, async (t) => {
+  const w = await threeD(t);
+  const other = copyInUploads(t, w.planted.file, `${w.planted.id}-other.mp4`);
+  const done = w.nothingWritten();
+  await assert.rejects(
+    w.direct({}, { beforeWrite: () => w.db.run('UPDATE assets SET path = ? WHERE id = ?', other, w.planted.id) }),
+    (err) => err.code === 'file_changed' && err.status === 409 && err.message === 'The file changed.' && err.hint === 'Try again.',
+  );
+  done();
+  assert.equal(w.scene1().broll, undefined, 'the video does not show it');
+});
+
+test('guard (green before and after): the same file written another way in the row is not a change', real, async (t) => {
+  const w = await threeD(t);
+  const spelled = [paths.uploads, '..', path.basename(paths.uploads), path.basename(w.planted.file)].join(path.sep); // not normalised: another spelling of the same place
+  assert.notEqual(spelled, w.planted.file);
+  const reply = await w.direct({}, { beforeWrite: () => w.db.run('UPDATE assets SET path = ? WHERE id = ?', spelled, w.planted.id) });
+  assert.ok(reply.versionId);
+  assert.equal(w.scene1().broll.assetId, w.planted.id);
+});
+
+// ---- P07 review M3: a 3D shot job of the video (the preview or the full-size shot, engine.reels) that is waiting or running blocks Apply ----
+
+test('RED (M3): a queued, running or paused 3D job of this video refuses Apply with shot_job_active, before the write and inside it; nothing is written', real, async (t) => {
+  for (const [mode, status] of [['master', 'running'], ['master', 'queued'], ['master', 'paused'], ['preview', 'running']]) {
+    const w = await threeD(t);
+    queueShotJob(w, { mode, status });
+    const done = w.nothingWritten();
+    const error = errorOf(await w.apply());
+    assert.deepEqual([error.code, error.message], ['shot_job_active', 'Shot 1 is still being made.'], `${mode} ${status}`);
+    assert.deepEqual(error.details, { shots: [1] });
+    done();
+  }
+  const late = await threeD(t);
+  const versions = late.versions();
+  await assert.rejects(late.direct({}, { beforeWrite: () => queueShotJob(late, { mode: 'master', status: 'running' }) }), (err) => err.code === 'shot_job_active' && err.status === 409);
+  assert.equal(late.scene1().broll, undefined, 'the video does not show it');
+  assert.equal(late.versions(), versions, 'no new version');
+});
+
+test('guard (green before and after): a finished 3D job, or a running one of another video, does not block Apply', real, async (t) => {
+  for (const status of ['succeeded', 'failed', 'cancelled']) {
+    const w = await threeD(t);
+    queueShotJob(w, { mode: 'master', status });
+    assert.equal((await w.apply()).status, 202, status);
+  }
+  const other = await threeD(t);
+  queueShotJob(other, { mode: 'master', status: 'running', contentId: 'cnt_other' });
+  assert.equal((await other.apply()).status, 202, 'a job of another video');
+});
+
 test('3D: the hash is capped (deterministic: hashCapMs 0 stops at any disk speed): 409 hash_cap, "The file could not be read." / "Try again.", no new version', real, async (t) => {
   const w = await threeD(t);
   const done = w.nothingWritten();
@@ -204,7 +262,7 @@ function scheduleOnly(w) {
 test('3D needs_confirm fires for approved, scheduled and both, with the server\'s own sentence; the details say threeD: true; neither asks nothing', real, async (t) => {
   const cases = [
     ['approved only', (w) => w.db.run('UPDATE content_items SET approved_version_id = ? WHERE id = ?', currentVersion(w.db, w.item.id).id, w.item.id), USING_APPROVED, { approved: true, scheduled: false, threeD: true }],
-    ['scheduled only', scheduleOnly, USING_SCHEDULED, { approved: false, scheduled: true, threeD: true }],
+    ['scheduled only', scheduleOnly, USING_APPROVED, { approved: false, scheduled: true, threeD: true }], // H1: no OK is taken back and no post is cancelled here (a new version cancels posts only with an approval), so no "will stop"
     ['approved and scheduled', approveAndSchedule, USING_SCHEDULED, { approved: true, scheduled: true, threeD: true }],
   ];
   for (const [name, arrange, sentence, details] of cases) {
@@ -242,6 +300,18 @@ test('guard (green before and after): a looks-only Apply on an approved video ke
   const scheduled = await threeD(t, { first: 'text' });
   approveAndSchedule(scheduled);
   assert.equal(errorOf(await scheduled.apply()).message, LOOKS_SCHEDULED);
+});
+
+test('RED (H1): a looks-only Apply on a video that is scheduled but not approved asks, and does not say a post will stop; approved and scheduled still does, and still cancels the post', real, async (t) => {
+  const only = await threeD(t, { first: 'text' });
+  scheduleOnly(only);
+  const error = errorOf(await only.apply());
+  assert.deepEqual([error.code, error.message, error.details], ['needs_confirm', LOOKS_APPROVED, { approved: false, scheduled: true }]);
+  const both = await threeD(t, { first: 'text' });
+  approveAndSchedule(both);
+  assert.equal(errorOf(await both.apply()).message, LOOKS_SCHEDULED);
+  assert.equal((await both.apply({ confirm: true })).status, 202);
+  assert.equal(both.db.get("SELECT state FROM posts WHERE id = 'pst_d2'").state, 'cancelled', 'the post is cancelled, as the sentence said');
 });
 
 test('3D: a saved shot made again after the approval is a new version and takes the OK back (the only action that does)', real, async (t) => {

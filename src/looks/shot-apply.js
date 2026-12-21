@@ -7,10 +7,13 @@
 //     `path` is the real path that was hashed (the stamp is compared on it later). The manifest's size and sha256 are compared before the file is probed.
 //     A file that is gone by then is no master for its line; any other file error is 409 file_unreadable ("The file could not be read.", hint "Try again.").
 //   shotSwitchOn(settings) -> boolean   Settings, Reel engine, "Save finished 3D shots": without it no saved shot goes into a video
-//   assertMastersHold(db, contentId, version, masters)   INSIDE the transaction: database statements and one statSync per master, no file is read or hashed;
-//     the asset row is still there, the line has the words it had, and the file still has its stamp (else 409 file_changed, nothing is written)
-// `lines` = [{ lineId, look, textHash, seconds }] (seconds = the line's length now, as make-state's shotLines). Only the newest saved shot of a line's words counts.
+//   assertMastersHold(db, contentId, version, masters)   INSIDE the transaction: database statements, the path of the row resolved as verifyMaster resolved it
+//     (clip-files.js clipPath) and one statSync per master, no file is read or hashed; the asset row is still there and still names the file that was hashed,
+//     the line has the words it had, and the file still has its stamp (else 409 file_changed, nothing is written)
+// `lines` = [{ lineId, look, textHash, seconds, block? }] (seconds = the line's length now, as make-state's shotLines; block = shot-blocks.js: no saved shot is read for it).
+// Only the newest saved shot of a line's words counts.
 import { AppError, conflict } from '../core/errors.js';
+import { clipPath } from './clip-files.js';
 import { shotSeconds } from './line-seconds.js';
 import { readShot } from './shot-manifest.js';
 import { HASH_CAP_MS, recordedFacts, sameStamp, verifyMaster } from './shot-master.js';
@@ -26,9 +29,9 @@ const isGone = (err) => err?.code === 'ENOENT' || err?.code === 'ENOTDIR';
 
 export const shotSwitchOn = (settings) => settings?.engineReels?.shotPromotion === true;
 
-/** The 3D lines that have a saved shot of the words they have now: [{ line, found: { row, shot } }]. */
+/** The 3D lines that have a saved shot of the words they have now: [{ line, found: { row, shot } }]. A line with a `block` (shot-blocks.js) has none: nothing of it is read or hashed. */
 function candidates(db, contentId, lines) {
-  const mine = lines.filter((l) => l.look === '3d');
+  const mine = lines.filter((l) => l.look === '3d' && !l.block);
   if (!mine.length) return [];
   const saved = savedShots(db, contentId); // the newest first
   return mine.flatMap((line) => {
@@ -76,8 +79,9 @@ export async function verifiedMasters(db, contentId, lines, settings, { capMs = 
 export function assertMastersHold(db, contentId, version, masters) {
   for (const [lineId, master] of Object.entries(masters)) {
     const scene = version.package.scenes.find((s) => s.id === lineId);
-    const row = db.get("SELECT 1 AS found FROM assets WHERE id = ? AND content_id = ? AND kind = 'ai_video'", master.assetId, contentId);
+    const row = db.get("SELECT path FROM assets WHERE id = ? AND content_id = ? AND kind = 'ai_video'", master.assetId, contentId);
     if (!scene || !row || lineHash(scene.narration) !== master.textHash) throw conflict('The script changed while the looks were checked. Reload.', 'Reload the page to see the latest looks.');
+    if (clipPath(row.path) !== master.path) throw fileChanged(); // the row now points to another file than the one that was hashed (the same real path as verifyMaster's)
     if (!sameStamp(master.path, master.stamp)) throw fileChanged(); // a changed file, or a drive that dropped: the one statSync
   }
 }

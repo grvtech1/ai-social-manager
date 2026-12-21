@@ -19,6 +19,7 @@ import { pictureCheck, previewsRoot } from './preview-files.js';
 import { risoLineCount } from './adapters/riso-still.js';
 import { withRisoStates } from './riso-rows.js';
 import { masterReady } from './shot-apply.js';
+import { shotBlocks } from './shot-blocks.js';
 import { heavyQueue, queueCounts, shotsOf } from './shot-rows.js';
 import { looksView } from './service.js';
 import { lineHash } from './text-hash.js';
@@ -62,8 +63,8 @@ const shownInVideo = (pkg, line, proof) => {
  */
 const evidenceView = (proof) => (proof ? freeze({ kind: proof.kind, status: proof.status }) : null);
 
-/** Each line with its start and end: measured when the voice is this script's, else "about" from the script's pace. */
-function timedLines(view, voice, pkg, evidence) {
+/** Each line with its start and end: measured when the voice is this script's, else "about" from the script's pace. `blocks` = shot-blocks.js (a 3D line says why no 3D shot can go in). */
+function timedLines(view, voice, pkg, evidence, blocks) {
   const measured = voice.measured ? voice.scenes : null;
   const seconds = measured ? round2(measured.at(-1).end) : view.seconds;
   const lines = view.lines.map((line, i) => {
@@ -77,6 +78,7 @@ function timedLines(view, voice, pkg, evidence) {
       evidence: evidenceView(evidence.get(line.lineId)),
       timing,
       long3d: tooLongFor3d(timing.seconds),
+      ...(line.look === '3d' && blocks[line.lineId] ? { block: blocks[line.lineId] } : {}),
     });
   });
   return { lines: freeze(lines), seconds };
@@ -127,7 +129,7 @@ function boardOf(ctx, contentId, view, pkg, deps) {
   const { db, dataDir } = ctx;
   const voice = voiceOf(db, dataDir, contentId, pkg);
   const evidence = pkg ? lineEvidence(db, { contentId, pkg, lines: view.lines }) : new Map();
-  const { lines, seconds } = timedLines(view, voice, pkg, evidence);
+  const { lines, seconds } = timedLines(view, voice, pkg, evidence, shotBlocks(pkg, ctx.settings));
   const rows = estimateRows(lines, (deps?.samples ?? allSamples)(db));
   const queue = heavyQueue(db);
   const perLine = (look, lineId) => {
@@ -141,7 +143,7 @@ function boardOf(ctx, contentId, view, pkg, deps) {
     return each && lineCount ? each * lineCount : null;
   };
   const minutesFor = (look, lineId) => (look === 'riso' ? paperRun(lineId) : perLine(look, lineId));
-  const shotLines = lines.map((l, i) => freeze({ lineId: l.lineId, look: l.look, frame: l.frame, textHash: lineHash(view.lines[i].narration), seconds: l.timing.seconds }));
+  const shotLines = lines.map((l, i) => freeze({ lineId: l.lineId, look: l.look, frame: l.frame, textHash: lineHash(view.lines[i].narration), seconds: l.timing.seconds, block: l.block ?? null }));
   const versionId = currentVersion(db, contentId)?.id ?? null;
   const made = shotsOf(db, { contentId, versionId, lines: shotLines, queue, minutesFor, hasPicture: pictureCheck({ root: previewsRoot(dataDir), contentId, versionId }) });
   const with3d = withThreeDStates(db, made, { contentId, versionId, lines: shotLines, minutesFor, settings: ctx.settings }); // a 3D shot is an engine.reels preview job

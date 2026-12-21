@@ -1,7 +1,7 @@
 // App v5 P1D (PR D4): the selected shot (pure, immutable). The "Show this line as" tiles with their state, estimate, reason
 // and Fix (Paper drawing last, "Pick by hand"), the side buttons, and the arrow keys between shot cards.
 import { STRINGS, fmt } from '../../strings/en.js';
-import { playsRecording, recordingGone, shotOf } from './board.model.js';
+import { playsRecording, recordingGone, shotOf, threeDSaved } from './board.model.js';
 
 const M = STRINGS.make;
 const INSTANT = new Set(['face', 'text']);
@@ -37,7 +37,7 @@ function tileOf(state, line, look) {
   return Object.freeze({
     key: look.key,
     label: look.name,
-    previewOnly: look.previewOnly === true,
+    previewOnly: look.previewOnly === true && !(look.key === '3d' && threeDSaved(state, line)), // a 3D line whose saved shot can go in is no longer "preview only"
     use: look.use,
     tag: look.tag,
     img,

@@ -26,17 +26,38 @@ export const listText = (ns) => (ns.length < 2 ? String(ns[0] ?? '') : `${ns.sli
 
 /**
  * The lines `[{ lineId, n, look }]` whose look has no way into the video yet. A line with no look is not one of them.
- * `masters` = { lineId: the verified saved shot }: a 3D line that has one of its own is let in (Paper drawing never is).
+ * `masters` = { lineId: the verified saved shot }: a 3D line that has one of its own is let in (Paper drawing never is), unless it has a `block`
+ * ('media' | 'opening', shot-blocks.js: the render would never play that shot).
  */
-export const unsupportedShots = (lines, masters = {}) => Object.freeze(lines.filter((l) => l.look && !VIDEO_LOOKS.includes(l.look) && !(l.look === '3d' && Object.hasOwn(masters, l.lineId))));
+export const unsupportedShots = (lines, masters = {}) => Object.freeze(lines.filter((l) => l.look && !VIDEO_LOOKS.includes(l.look) && !(l.look === '3d' && !l.block && Object.hasOwn(masters, l.lineId))));
+
+/** The 3D lines that cannot take a 3D shot at all, whatever is saved for them (shot-blocks.js). */
+export const blockedShots = (lines) => Object.freeze(lines.filter((l) => l.look === '3d' && l.block));
 
 /** "Shot 3 uses 3D, which cannot go into the video yet. Choose Your face, Text card or Real screen for it." */
-export function unsupportedMessage(shots) {
+function looksMessage(shots) {
   const byLook = new Map();
   for (const s of shots) byLook.set(s.look, [...(byLook.get(s.look) ?? []), s.n]);
   const parts = [...byLook].map(([look, ns]) => `${ns.length === 1 ? `Shot ${ns[0]} uses` : `Shots ${listText(ns)} use`} ${labelOf(look)}, which cannot go into the video yet.`);
   const choices = VIDEO_LOOKS.map(labelOf);
   return `${parts.join(' ')} Choose ${choices.slice(0, -1).join(', ')} or ${choices.at(-1)} for ${shots.length === 1 ? 'it' : 'them'}.`;
+}
+
+/** What the render would never play (shot-blocks.js), said first: his own media, then the opening. The Make screen words the same sentences (strings/en.js block*). */
+function blockMessages(shots) {
+  const numbers = (block) => shots.filter((s) => s.block === block).map((s) => s.n);
+  const media = numbers('media');
+  const opening = numbers('opening');
+  return [
+    ...(media.length ? [`${media.length === 1 ? `Shot ${media[0]} already shows` : `Shots ${listText(media)} already show`} your own media, so a 3D shot cannot go in. Choose another look for ${media.length === 1 ? 'it' : 'them'}.`] : []),
+    ...(opening.length ? [`Shot ${opening[0]} is the opening, where your face comes first, so a 3D shot cannot go in there. Choose another look for it.`] : []),
+  ];
+}
+
+export function unsupportedMessage(shots) {
+  const blocked = blockedShots(shots);
+  const rest = shots.filter((s) => !blocked.includes(s));
+  return [...blockMessages(blocked), ...(rest.length ? [looksMessage(rest)] : [])].join(' ');
 }
 
 /** The big card of a line: the first words, the head (24 characters at most) as the value, the rest as the line under it. */
