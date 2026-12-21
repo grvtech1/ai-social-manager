@@ -8,7 +8,7 @@ This folder is a byte-exact copy of the outside reel engine runner. **Never edit
 with `node test/engine/sync-from-upstream.mjs`. `test/engine-vendor-drift.test.js` hashes every file against the manifest below, and against the outside folder when it exists.
 
 ## What is here
-- Size added to the repository by this copy (measured when it was made): `vendor/three-r186/` 6.5 MB (6,528,620 bytes), the engine code 0.7 MB (716,791 bytes), `test/engine/` 0.5 MB (536,364 bytes).
+- Size added to the repository by this copy (measured when it was made): `vendor/three-r186/` 6.5 MB (6,528,620 bytes), the engine code 0.7 MB (718,466 bytes), `test/engine/` 0.5 MB (545,908 bytes).
 - 109 engine files (`lib/`, `page/`, the tools, `templates/`, `tools/`, README, CHANGELOG-v1.2-p0, CHANGELOG-v1.3b, AUTHORING, BAR). Their sha256 list is the `engine` block.
 - `vendor/three-r186/` (141 files): three.js r186 (MIT, `three/LICENSE`), two Poly Haven HDRIs (CC0, see `SOURCE.txt`) and the helvetiker font (`fonts/LICENSE`). Copied from the sibling folder `_kit3d/vendor-r186`. The `three` block lists it.
   The engine finds it through the setting `vendor` / env `REEL_VENDOR` (the default in `lib/paths.mjs` points at the outside folder), so the app sets it to this folder.
@@ -84,7 +84,7 @@ be0b523c98fcdd6e79b9d0b4d6ce47629a63025bcdaa6cc58eedf2a03144fda1  lib/sanitize-v
 eed60d5fd427583729821a12e74974fffa0749973b9f1d4e3b97931ee2f89c0b  lib/server.mjs
 c48175b1c36b11041d21df83c67db7ffafd6f83c0f579504c1625d8aacb6b615  lib/session.mjs
 c3cab1740d33af105ce3e12ed496a78b20bbfe34b46f8700c8c1ac69280d0811  lib/settings.mjs
-f6f99e8248f4f4deb52b0f1d9853a22f37d55098ed2fdf22234562ac9d7904fc  lib/sfxcues.mjs
+8d1975d7cf0d56928b216cdc272f13b9068315e7ad49542b064ce97545bac1ef  lib/sfxcues.mjs
 cec0abbeefc3c0c552d41cc965a71f7fdd03e24a4d757342dd12ddba05ef7be0  lib/shot-profile.mjs
 ebb597df908bb84d3bf720abeaa6d588e12bc2424541c8354db715e63c8569a2  lib/spec.mjs
 1c00e03234d9e8bb6ccbae8e11f14ec5810a74bfc1308575925559b10cc77493  lib/specpaths.mjs
@@ -376,7 +376,7 @@ fcce53d5a8004045288711f1c6bcc3dbac8503eb96614d1702f581a2d23961d1  d5dc8977ef9922
 c0258978a9d596231d3292b725b89b2f73b1afda5ce0a3505e9050af71cefa72  51153796e4662361ca86128a01309beb09c2ce8789788e726f948b57c67b5382  sanitize-v13.test.mjs
 eaf08ffa504f453319337ca63653fe205afb990ec1f0bcab14d20b381adbdeee  8ba6b5e3ea5d629d1bc73b0dddd6fb3712a83d60443da832837fb70333216a8f  scaffold.test.mjs
 2cf0504f679d1a896532ce5326d51030e51168d56461b97e77e4cf9807521e5a  c310c95cbc112c3e1d8cee378e6c752a6240b8a120a812ccbc7dbd7784e3368b  server.test.mjs
-b9224d2ac8cebd319b0f7b4c8187882ce19040f0e3035ca8995d4ba28959054e  363ff0b19c3c82d32889cb7280dee8b0c77723a6332993b90c01d323355ba1cb  sfxcues.test.mjs
+fc408e22e1984336ef4b67e6f9efe4678c39145b7086c844909b948950718013  faeb080ba0a6fc4b5d6bbe0206a6018a98285ac38c3b2e271edb3fe53afcc29d  sfxcues.test.mjs
 0a2b879dda9854b75f22d2be2f443763b3f742110ed31604889bdfbb786c0bdf  39a8ba5de82c8549773bf8fc54fdc1b55a62c79ef7cb4f915ebf29c9eea76f6c  shot-gate.test.mjs
 80665fa6897368da42d8a5a0c6638c8378131808d2e57d8af25e665f30b28047  1012ea30b0691f05d920fcf9d540295567de7844dea1bacba224a452e7499557  shot-guard.test.mjs
 d7695778839088061e047aad066a1ee1b9b908f7c3fefbf9606e8fb663810a4b  31c0499557ee0f15f3358eea8a3ad9dee98ebcdc99115cf7d21a544d796a17c3  shot-profile.test.mjs

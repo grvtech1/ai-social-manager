@@ -45,24 +45,41 @@ export function structureCues(S) {
   return { cues, hushes };
 }
 
-/** events -> audio_reel cue entries; an unknown FX name is an error (never a silent drop) */
-export function toCues(events, { names, minGap = X.minGapS, maxPerSec = X.maxPerS } = {}) {
+/** events -> { cues, dropped }; an unknown FX name is an error (never a silent drop). P06 C4: an event may carry `id` (kept on its cue) and
+ *  `pin: true` (a repair release/guide/impact): a pinned cue is never collapsed or capped, and collapse + the per-second cap look at unpinned cues
+ *  only (pinned ones neither count nor displace). `dropped` = [{ id, droppedBy: 'collapse' | 'rate' }] for every event WITH AN ID that lost its cue;
+ *  an event without an id has no name to give a receipt keyed by id (JSON would write `{ droppedBy }` and the receipt reader refuses it), so it is left out.
+ *  Without id/pin a cue is exactly { t, sfx, lvl, kind }, as before. */
+export function toCuesWithReport(events, { names, minGap = X.minGapS, maxPerSec = X.maxPerS } = {}) {
   if (!(names instanceof Set) || !names.size) throw new Error('toCues: the FX names of audio_reel.py are needed');
   const withSfx = events.filter((e) => e.sfx).sort((a, b) => a.t - b.t);
   const bad = withSfx.filter((e) => !names.has(e.sfx));
   if (bad.length) throw new Error(`unknown FX name(s): ${[...new Set(bad.map((e) => e.sfx))].join(', ')}`);
-  const out = [];
+  const cueOf = (e, lvl) => ({ t: e.t, sfx: e.sfx, lvl, kind: e.kind, ...(e.id === undefined ? {} : { id: e.id }), ...(e.pin === true ? { pin: true } : {}) });
+  const out = [], dropped = [];
+  const drop = (c, droppedBy) => { if (c.id !== undefined) dropped.push({ id: c.id, droppedBy }); };
   for (const e of withSfx) {
-    const lvl = e.lvl ?? -14, prev = out[out.length - 1];
-    if (prev && !BEDS.has(e.sfx) && !BEDS.has(prev.sfx) && e.t - prev.t < minGap) { if (lvl > prev.lvl) out[out.length - 1] = { t: e.t, sfx: e.sfx, lvl, kind: e.kind }; continue; }
-    const inSec = out.filter((c) => !BEDS.has(c.sfx) && e.t - c.t < 1 && e.t >= c.t).length;
-    if (!BEDS.has(e.sfx) && inSec >= maxPerSec) continue;
-    out.push({ t: e.t, sfx: e.sfx, lvl, kind: e.kind });
+    const lvl = e.lvl ?? -14;
+    if (e.pin === true) { out.push(cueOf(e, lvl)); continue; }
+    const loose = out.filter((c) => !c.pin), prev = loose[loose.length - 1];
+    if (prev && !BEDS.has(e.sfx) && !BEDS.has(prev.sfx) && e.t - prev.t < minGap) {
+      if (lvl > prev.lvl) { drop(prev, 'collapse'); out[out.indexOf(prev)] = cueOf(e, lvl); } else drop(e, 'collapse');
+      continue;
+    }
+    const inSec = loose.filter((c) => !BEDS.has(c.sfx) && e.t - c.t < 1 && e.t >= c.t).length;
+    if (!BEDS.has(e.sfx) && inSec >= maxPerSec) { drop(e, 'rate'); continue; }
+    out.push(cueOf(e, lvl));
   }
-  return out;
+  return { cues: out, dropped };
 }
 
-export const cueEntries = (cues) => cues.map((c) => [`t:${c.t.toFixed(3)}`, c.sfx, c.lvl, 0]);
+/** events -> audio_reel cue entries (the old return shape: just the cues) */
+export const toCues = (events, opts) => toCuesWithReport(events, opts).cues;
+
+/** a cue with an id gets it as the 5th element ([where, fx, lvl, offset, id], audio_reel.py reads it as the event id); a pinned cue gets `true` as the
+ *  6th (a pinned cue with no id has null as the 5th, which audio_reel.py reads as no id); without either the row stays 4 long, as before */
+export const cueEntries = (cues) => cues.map((c) => [`t:${c.t.toFixed(3)}`, c.sfx, c.lvl, 0,
+  ...(c.pin === true ? [c.id === undefined ? null : c.id, true] : c.id === undefined ? [] : [c.id])]);
 
 /** existing keys win over the profile (a reel can set its own music_db); cues = engine cues + spec.extra_cues; hushes come from the reveal flags (as Stage) */
 export function mergeSpec(spec, entries, hushes = []) {
