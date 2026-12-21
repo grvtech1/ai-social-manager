@@ -44,6 +44,23 @@ test('a verified master goes in as an AI clip on its line (full screen, the clip
   assert.equal(JSON.stringify(w.pkg), before, 'the package given is never changed');
 });
 
+test('P07 S11a, T2 with a 3D step: a saved shot on the middle step of a three-step page demo replaces only that step; the other two keep their asset, page marks and place', (t) => {
+  const w = world3d(t);
+  const demo = ['s2', 's3', 's4'];
+  const pageOf = (id) => ({ kind: 'page', assetId: 'ast_pdf7', page: { marks: [{ text: `marks of ${id}` }], stamps: [] } });
+  const pkg = { ...w.pkg, scenes: w.pkg.scenes.map((s) => (demo.includes(s.id) ? { ...s, role: 'demo', broll: pageOf(s.id) } : s)) };
+  const before = JSON.stringify(pkg);
+  const next = applyLooks({ pkg, looks: [{ lineId: 's2', look: 'screen' }, { lineId: 's3', look: '3d' }, { lineId: 's4', look: 'screen' }], masters: { s3: MASTER } });
+  assert.deepEqual([sceneOf(next, 's3').broll.kind, sceneOf(next, 's3').broll.assetId], ['ai', 'ast_master1'], 'the middle step shows the shot');
+  for (const id of ['s2', 's4']) {
+    assert.equal(sceneOf(next, id), sceneOf(pkg, id), `${id} is the very same scene`);
+    assert.deepEqual(sceneOf(next, id).broll, pageOf(id), `${id} keeps its page asset and marks`);
+  }
+  assert.deepEqual(next.scenes.map((s) => s.id), pkg.scenes.map((s) => s.id), 'the order is as it was');
+  assert.equal(JSON.stringify(pkg), before, 'the package given is never changed');
+  assert.ok(validatePackage(next).ok, 'the package is still valid');
+});
+
 test('a line that already shows this very shot is left alone; another saved shot replaces it', (t) => {
   const w = world3d(t);
   const once = applyLooks({ pkg: w.pkg, looks: [{ lineId: 's1', look: '3d' }], masters: { s1: MASTER } });

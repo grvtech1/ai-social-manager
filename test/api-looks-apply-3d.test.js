@@ -4,7 +4,7 @@ import './helpers.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { currentVersion } from '../src/content/store.js';
+import { addVersion, currentVersion } from '../src/content/store.js';
 import { nowIso } from '../src/core/util.js';
 import { applyLooksToVideo } from '../src/looks/apply-service.js';
 import { listRows } from '../src/looks/line-looks.js';
@@ -79,6 +79,24 @@ test('guard (green before and after): stale revs are refused before anything els
   setThreeDLook(w, 's2', 'face'); // another window changed a line
   const error = errorOf(await callWorld(w.router, 'POST', `/api/content/${w.item.id}/looks/apply`, { revs, versionId: sent.versionId }));
   assert.equal(error.message, 'The looks changed in another window. Reload.');
+});
+
+test('P07 S11a, T5 newer draft: a tab opened before a newer draft (same lines, same revs, an older version id) is refused with Reload and writes nothing; read again, the saved shot goes in', real, async (t) => {
+  const w = await threeD(t);
+  const sent = await w.shown();
+  const oldTab = { revs: Object.fromEntries(sent.lines.map((l) => [l.lineId, l.rev])), versionId: sent.versionId };
+  addVersion(w.db, w.item.id, currentVersion(w.db, w.item.id).package, { createdBy: 'test', note: 'Same lines' }); // a newer draft: no line rev moves
+  assert.notEqual(currentVersion(w.db, w.item.id).id, oldTab.versionId);
+  const done = w.nothingWritten();
+  const versions = w.versions();
+  const error = errorOf(await callWorld(w.router, 'POST', `/api/content/${w.item.id}/looks/apply`, oldTab));
+  assert.equal(error.code, 'conflict');
+  assert.match(error.message, /Reload/);
+  done();
+  assert.equal(w.versions(), versions, 'no version is made');
+  assert.equal(w.scene1().broll, undefined, 'the video does not show the shot');
+  assert.equal((await w.apply()).status, 202, 'the saved shot belongs to the line\'s words, so the newer draft takes it');
+  assert.deepEqual([w.scene1().broll.kind, w.scene1().broll.assetId], ['ai', w.planted.id]);
 });
 
 test('3D: a saved shot whose file changed, or whose drive is not there, is not let in: 409, the old words, nothing written, the pick and the row are kept', real, async (t) => {
