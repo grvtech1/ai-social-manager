@@ -194,15 +194,46 @@ describe('v5 Home in the browser', { skip }, () => {
     }
   });
 
-  it('Tab order: skip link, search, Results, (needs chip, setup chip), topic, Write the script, then the board', async () => {
+  // The brand's grid column shrinks to what the right side leaves, but its words do not: at 390 px with the Settings link and the needs chip the words "AI PopUp" ran
+  // 37 px under "See results" while every box looked fine. So the words are measured with a range, not the brand's box.
+  it('phone widths 320 to 640 with the needs chip: the brand words, See results, Settings and the chip never overlap, and nothing sticks out of the screen', async () => {
+    const MEASURE = `(() => {
+      const box = (r) => ({ l: r.left, t: r.top, r: r.right, b: r.bottom });
+      const words = document.createRange();
+      words.selectNodeContents(document.querySelector('.top .brand').lastChild);
+      const of = (name, sel) => [name, box(document.querySelector(sel).getBoundingClientRect())];
+      const parts = Object.fromEntries([['brand words', box(words.getBoundingClientRect())], of('mark', '.top .mark'), of('See results', '.top .results-link'), of('Settings', '.top .settings-link'), of('chip', '.top .chip.needs'), of('search', '.top .search')]);
+      return JSON.stringify({ parts, sideways: document.documentElement.scrollWidth, chips: document.querySelectorAll('.top .chip.needs').length });
+    })()`;
+    for (const width of [320, 360, 375, 376, 390, 414, 430, 450, 500, 640]) {
+      await open(width, 800);
+      const got = JSON.parse(await evalJs(MEASURE));
+      assert.equal(got.chips, 1, `${width}: the needs chip is on the page (the widest case)`);
+      const names = Object.keys(got.parts);
+      const hits = [];
+      for (let i = 0; i < names.length; i += 1) {
+        for (let j = i + 1; j < names.length; j += 1) {
+          const a = got.parts[names[i]];
+          const b = got.parts[names[j]];
+          if (a.l < b.r - 0.5 && b.l < a.r - 0.5 && a.t < b.b - 0.5 && b.t < a.b - 0.5) hits.push(`${names[i]} on ${names[j]}`);
+        }
+      }
+      assert.deepEqual(hits, [], `${width}: nothing in the top bar sits on anything else`);
+      assert.deepEqual(names.filter((n) => got.parts[n].r > width + 0.5 || got.parts[n].l < -0.5), [], `${width}: nothing sticks out of the screen`);
+      assert.ok(got.sideways <= width, `${width}: no sideways scroll (page is ${got.sideways} px)`);
+    }
+    assert.deepEqual(errors, []);
+  });
+
+  it('Tab order: skip link, search, Results, Settings, (needs chip, setup chip), topic, Write the script, then the board', async () => {
     await open(1440, 900);
     const seen = [];
-    for (let i = 0; i < 7; i += 1) {
+    for (let i = 0; i < 8; i += 1) {
       await press('Tab', 'Tab', 9);
       seen.push(await evalJs('(() => { const e = document.activeElement; const r = e.getBoundingClientRect(); return (e.id || e.className || e.tagName) + (r.width > 0 && r.height > 0 ? "" : " (hidden)"); })()'));
     }
     const order = seen.filter((s) => s !== 'chip warn needs' && !s.startsWith('band-chip'));
-    assert.deepEqual(order.slice(0, 5), ['skip', 'search', 'results-link', 'topic', 'btn k'], seen.join(' > '));
+    assert.deepEqual(order.slice(0, 6), ['skip', 'search', 'results-link', 'settings-link', 'topic', 'btn k'], seen.join(' > '));
     assert.ok(!seen.some((s) => s.endsWith('(hidden)')), seen.join(' > '));
   });
 

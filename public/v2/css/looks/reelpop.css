@@ -60,6 +60,11 @@
 @media (max-width: 89.99rem) {
   :root[data-look="reelpop"] .searchbtn kbd { display: none; }
 }
+/* The "New screens" text button (107 px and a gap) fits beside eight tabs and the "Ctrl K" hint only from 96 rem (1,536 px): at 1,440 px the Automations tab was drawn 29 px onto
+   the status pill, at 1,500 px 24 px stay free. Below 96 rem the bar is exactly as it was before the button (at 1,100 px the button pushed Calendar and More onto the pill). */
+@media (max-width: 95.99rem) {
+  :root[data-look="reelpop"] .tabbar .pagebar .nv-wide { display: none; }
+}
 @media (max-width: 83.99rem) {
   :root[data-look="reelpop"] .tabbar .nav .t-x { display: none; }
   :root[data-look="reelpop"] .tabbar .nav .nav-more { display: inline-flex; }
