@@ -20,14 +20,14 @@ export function skeletonView() {
   return html`<div class="acc-wrap"><div data-region="top"></div>${place('youtube', 'card-youtube')}${place('instagram', 'card-instagram', 'token-instagram')}${place('facebook', 'card-facebook', 'token-facebook')}${place('facebook-switch', 'fb')}${place('phone', 'phone')}${place('devices', 'devices')}${place('telegram', 'telegram')}</div>`;
 }
 
-/** The region names, in the order they are drawn (the page walks this list). */
+/** The region names, in the order they are drawn. The page fills the regions it finds in the frame; this list is for the tests (every region has markup, and none is missing from the frame). */
 export const regionIds = () => REGIONS;
 
 function topRegion(state, { phone }) {
   const parts = [state.accounts, state.fb, ...(phone ? [] : [state.phone, state.telegram])];
   const note = phone ? html`<p class="set-note" data-tone="info">${S.phoneLine}</p>` : html`<p class="set-intro">${S.intro}</p>`;
   const reading = parts.every(pending) ? html`<p class="acc-state" role="status">${S.loading}</p>` : '';
-  const failed = state.accounts.status === 'failed' ? partLine(state.accounts, { words: S.readFailed }) : '';
+  const failed = state.accounts.status === 'failed' ? partLine(state.accounts, { words: S.readFailed, id: 'accounts' }) : '';
   const refresh = phone ? '' : html`<div class="acc-act">${button({ act: 'refresh', fid: 'refresh', label: S.refresh, small: true, locked: state.busy !== null })}</div>`;
   return html`${note}${refresh}${reading}${failed}${messageView(state.message, 'group')}`;
 }
@@ -59,7 +59,7 @@ function tokenRegion(id, state, { phone }) {
   const sending = state.busy === `token:${id}`;
   const pages = form.pages
     ? html`<label class="set-label" for="acc-tok-page-${id}">${T.whichPage}</label><select class="set-in" id="acc-tok-page-${id}" data-acc-input="page" data-fid="token-page:${id}"><option value="">${T.pickPage}</option>${form.pages.map((p) => html`<option value="${p.id}">${p.canPost ? p.name : `${p.name} ${T.cannotPost}`}</option>`)}</select>` : '';
-  return html`<div class="acc-token" role="group" aria-labelledby="acc-tok-h-${id}"><h4 id="acc-tok-h-${id}">${T.title[id]}</h4><p class="set-hint">${T.help[id]}</p>${pages}<label class="set-label" for="acc-tok-in-${id}">${T.label}</label><input class="set-in" id="acc-tok-in-${id}" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" data-acc-input="token" data-fid="token-in:${id}" aria-describedby="acc-tok-hint-${id}"><span class="set-hint" id="acc-tok-hint-${id}">${T.hint}</span>${messageView(state.message, `token:${id}`)}<div class="acts">${button({ act: 'token-close', fid: `token-close:${id}`, label: T.close, small: true, locked: sending })}${button({ act: 'token-send', fid: `token-send:${id}`, label: T.send, small: true, primary: true, locked: sending, busy: sending, extra: raw(` data-platform="${id}"`) })}</div></div>`;
+  return html`<div class="acc-token" role="group" aria-labelledby="acc-tok-h-${id}"><h4 id="acc-tok-h-${id}">${T.title[id]}</h4><p class="set-hint">${T.help[id]}</p>${pages}<label class="set-label" for="acc-tok-in-${id}">${T.label}</label><input class="set-in" id="acc-tok-in-${id}" type="password" autocomplete="new-password" data-1p-ignore data-lpignore="true" autocapitalize="off" spellcheck="false" data-acc-input="token" data-fid="token-in:${id}" aria-describedby="acc-tok-hint-${id}"><span class="set-hint" id="acc-tok-hint-${id}">${T.hint}</span>${messageView(state.message, `token:${id}`)}<div class="acts">${button({ act: 'token-close', fid: `token-close:${id}`, label: T.close, small: true, locked: sending })}${button({ act: 'token-send', fid: `token-send:${id}`, label: T.send, small: true, primary: true, locked: sending, busy: sending, extra: raw(` data-platform="${id}"`) })}</div></div>`;
 }
 
 const rowsView = (rows) => (rows.length ? html`<ul class="acc-rows">${rows.map((r) => html`<li>${r.title ? fill(S.fb.row, { title: r.title, when: r.when }) : fill(S.fb.rowNoTitle, { when: r.when })}</li>`)}</ul>` : '');
@@ -70,7 +70,7 @@ const offBody = (lines) => html`<p>${S.fb.confirmBody}</p><ul class="acc-rows">$
 function fbRegion(state, { phone }) {
   const section = state.fb;
   const head = (c = '') => headView('facebook-switch', S.fb.title, c);
-  if (!section.data) return html`${head()}${partLine(section, { words: S.fb.unknown })}${messageView(state.message, 'fb')}`;
+  if (!section.data) return html`${head()}${partLine(section, { words: S.fb.unknown, id: 'fb' })}${messageView(state.message, 'fb')}`;
   const fb = section.data;
   const locked = state.busy !== null;
   const skipped = fb.skipped.count === 1 ? S.fb.skippedOne : fb.skipped.count > 1 ? fill(S.fb.skippedMany, { n: fb.skipped.count }) : '';

@@ -17,7 +17,7 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
 const flush = async () => { for (let i = 0; i < 16; i += 1) await tick(); };
 
 const FAKE = 'fake-token-not-real';
-const AUTH = 'https://auth.example.test/sign-in?state=fake';
+const AUTH = 'https://accounts.google.com/o/oauth2/v2/auth?state=fake';
 const refusal = (code, status = 403, extra = {}) => Object.assign(new Error('RAW-WORDS-OF-THE-APP-SENTINEL'), { code, status, ...extra });
 
 function rig({ hostname = 'localhost', route = { rest: ['accounts'], params: {} }, youtube = 'connected', rule = null, pages = [] } = {}) {

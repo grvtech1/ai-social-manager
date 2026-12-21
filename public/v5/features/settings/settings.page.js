@@ -196,8 +196,14 @@ export function drawPage(view, data, { target, back = null, win, doc, request, l
   });
   // A click on another page and a closing tab ask first while there are unsaved changes; Back, Forward and a typed address are asked by the
   // router through the same shared guard (core/router.js), so one question covers all of them.
+  // A pasted key or token is not an edit of the Save bar, but leaving would lose it: it counts as one unsaved change for this guard (the same question,
+  // the same words). The text is read nowhere and kept nowhere; leaving (a yes) empties every field. Staying leaves the fields as they are.
+  const guarded = {
+    count: () => store.count() + (accounts.typed() || keys.typed() ? 1 : 0),
+    discard: () => { store.discard(); accounts.wipe(); keys.wipe(); },
+  };
   stops.push(guardLeaving({
-    store, doc, win, currentHash: () => win.location?.hash ?? '',
+    store: guarded, doc, win, currentHash: () => win.location?.hash ?? '',
     ask: async () => win.confirm(W.leave),
     go: (hash) => { win.location.hash = hash; },
     leave,

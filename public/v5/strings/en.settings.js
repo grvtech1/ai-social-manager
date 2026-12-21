@@ -14,7 +14,7 @@ export const settings = Object.freeze({
     brand: 'Who you are on screen: your name, colours, card styles, presenter and the notes the AI keeps in mind.',
     voice: 'How your videos sound and look when they are made: the voice, the captions, the video and your recordings.',
     ai: 'Which AI writes for you, what it may spend, which free AIs help and what each job uses. Three switches here save as soon as you flip them.',
-    accounts: 'Connect YouTube, Instagram and Facebook, turn Facebook posting on or off, set up your phone and Telegram, and keep your keys. These act at once: there is no Save.',
+    accounts: 'Connect YouTube, Instagram and Facebook, turn Facebook posting on or off, set up your phone and Telegram, and keep your keys. Each change happens when you press its button.',
     rules: 'When and where videos go out, what the app may do by itself, and how it treats comments.',
   }),
   more: 'More options ({n})',

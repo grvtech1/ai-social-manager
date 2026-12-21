@@ -21,7 +21,7 @@ export function phoneRegion(state, ctx) {
   const P = S.phone;
   if (ctx.phone) return onLaptop('phone', P.title, P.onlyOnLaptop);
   const section = state.phone;
-  if (!section.data) return html`${headView('phone', P.title, '')}${partLine(section, { words: P.notKnown })}${messageView(state.message, 'phone')}`;
+  if (!section.data) return html`${headView('phone', P.title, '')}${partLine(section, { words: P.notKnown, id: 'phone' })}${messageView(state.message, 'phone')}`;
   const p = section.data;
   const locked = state.busy !== null;
   const canServe = p.tailscale.running && p.tailscale.httpsReady;
@@ -37,7 +37,7 @@ export function devicesRegion(state, ctx) {
   const P = S.phone;
   if (ctx.phone) return onLaptop('devices', P.devicesTitle);
   const section = state.phone;
-  if (!section.data) return html`${headView('devices', P.devicesTitle, '')}${partLine(section, { words: P.notKnown })}${messageView(state.message, 'devices')}`;
+  if (!section.data) return html`${headView('devices', P.devicesTitle, '')}${partLine(section, { words: P.notKnown, id: 'devices' })}${messageView(state.message, 'devices')}`;
   const locked = state.busy !== null;
   const rows = section.data.devices.map((d) => html`<li class="acc-device"><span class="acc-dev-text"><strong>${d.name || P.unnamed}</strong><span class="set-hint">${fill(P.deviceDates, { created: d.created || P.neverUsed, seen: d.seen || P.neverUsed })}</span></span>${button({ act: 'device-remove', fid: `device-remove:${d.id}`, label: P.remove, small: true, locked, busy: state.busy === `remove:${d.id}`, extra: html` data-device="${d.id}" aria-label="${fill(P.removeAria, { name: d.name || P.unnamed })}"` })}</li>`);
   const sure = state.confirm?.kind === 'remove'
@@ -50,13 +50,14 @@ export function telegramRegion(state, ctx) {
   const G = S.telegram;
   if (ctx.phone) return onLaptop('telegram', G.title);
   const section = state.telegram;
-  if (!section.data) return html`${headView('telegram', G.title, '')}${partLine(section, { words: G.notKnown })}${messageView(state.message, 'telegram')}`;
+  if (!section.data) return html`${headView('telegram', G.title, '')}${partLine(section, { words: G.notKnown, id: 'telegram' })}${messageView(state.message, 'telegram')}`;
   const t = section.data;
   const locked = state.busy !== null;
   const bot = t.botUsername ? fill(G.via, { bot: t.botUsername }) : '';
   const status = t.paired ? html`<p class="acc-line">${t.chatHint ? fill(G.paired, { chat: t.chatHint, bot }) : G.pairedNoHint}${t.polling ? G.listening : ''}</p>` : '';
   const code = t.pairingCode ? html`<div class="set-note" data-tone="info"><p>${fill(G.code, { code: t.pairingCode })}</p></div>` : '';
+  const sure = state.confirm?.kind === 'tg-unpair' ? confirmView({ kind: 'tg-unpair', title: G.unpairTitle, body: G.unpairBody, confirmLabel: G.unpairConfirm }) : '';
   const noToken = t.tokenConfigured ? null : G.tokenMissing;
   const buttons = html`<span class="acc-btn">${button({ act: 'tg-pair', fid: 'tg-pair', label: t.paired ? G.pairAgain : G.pair, primary: !t.paired, locked: locked || !t.tokenConfigured, busy: state.busy === 'tg:pair', why: noToken, whyId: 'acc-why-tg' })}${reasonLine('acc-why-tg', noToken)}</span>${t.paired ? html`<span class="acc-btn">${button({ act: 'tg-test', fid: 'tg-test', label: G.test, locked, busy: state.busy === 'tg:test' })}</span><span class="acc-btn">${button({ act: 'tg-unpair', fid: 'tg-unpair', label: G.unpair, locked, busy: state.busy === 'tg:unpair' })}</span>` : ''}`;
-  return html`${headView('telegram', G.title, chip(t.paired ? 'ok' : 'off', t.paired ? G.statePaired : G.stateNot))}<p class="acc-line">${G.sub}</p><ol class="acc-steps"><li><span>${G.step1}</span></li><li>${chip(t.tokenConfigured ? 'ok' : 'warn', t.tokenConfigured ? G.tokenSaved : G.tokenMissing)} <span>${G.step2}</span></li><li><span>${G.step3}</span></li></ol>${status}${code}${t.problem ? html`<p class="set-hint" data-tone="warn">${G.problem}</p>` : ''}<div class="acc-act">${buttons}</div><p class="set-hint">${G.commands}</p>${messageView(state.message, 'telegram')}`;
+  return html`${headView('telegram', G.title, chip(t.paired ? 'ok' : 'off', t.paired ? G.statePaired : G.stateNot))}<p class="acc-line">${G.sub}</p><ol class="acc-steps"><li><span>${G.step1}</span></li><li>${chip(t.tokenConfigured ? 'ok' : 'warn', t.tokenConfigured ? G.tokenSaved : G.tokenMissing)} <span>${G.step2}</span></li><li><span>${G.step3}</span></li></ol>${status}${code}${t.problem ? html`<p class="set-hint" data-tone="warn">${G.problem}</p>` : ''}<div class="acc-act">${buttons}</div><p class="set-hint">${G.commands}</p>${sure}${messageView(state.message, 'telegram')}`;
 }

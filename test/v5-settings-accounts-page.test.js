@@ -15,7 +15,7 @@ const flush = async () => { for (let i = 0; i < 14; i += 1) await tick(); };
 
 const FAKE = 'fake-token-not-real';
 const RAW = 'RAW-WORDS-OF-THE-APP-SENTINEL';
-const AUTH = 'https://auth.example.test/sign-in?state=fake';
+const AUTH = 'https://accounts.google.com/o/oauth2/v2/auth?client_id=fake&state=fake'; // the address the app builds for YouTube
 const NOW = new Date('2026-12-22T10:00:00Z');
 const refusal = (code, status = 403) => Object.assign(new Error(`${RAW} ${FAKE}`), { code, status });
 
@@ -50,6 +50,7 @@ function fakeApp({ youtube = 'disconnected', hold = null, failRead = null } = {}
     if (method === 'GET' && path === '/api/phone') return structuredClone(s.phone);
     if (method === 'POST' && path === '/api/phone/pairing') { s.phone.pairing = { expiresAt: '2026-12-22T10:05:00.000Z' }; return { code: 'ABCD-EFGH', expiresAt: '2026-12-22T10:05:00.000Z', url: 'https://pc.example.test/pair' }; }
     if (method === 'GET' && path === '/api/telegram') return structuredClone(s.telegram);
+    if (method === 'POST' && path === '/api/telegram/unpair') { s.telegram.paired = false; s.telegram.chatHint = null; return structuredClone(s.telegram); }
     throw refusal('not_found', 404);
   };
   return { request, calls, s, hooks, writes: () => calls.filter(([m]) => m !== 'GET'), reads: () => calls.filter(([m]) => m === 'GET').map(([, p]) => p) };
@@ -116,7 +117,9 @@ test('Paste a token opens the field with focus on it; the field is a password fi
   const field = r.byFid('token-in:instagram');
   assert.ok(field);
   assert.match(field.tag, /type="password"/);
-  assert.match(field.tag, /autocomplete="off"/);
+  assert.match(field.tag, /autocomplete="new-password"/);
+  assert.match(field.tag, /data-1p-ignore/);
+  assert.match(field.tag, /data-lpignore="true"/);
   assert.equal(field.value, '');
   assert.equal(r.doc.activeElement, field);
 });
@@ -204,6 +207,42 @@ test('Disconnect opens a confirm with focus on Cancel and sends nothing; Esc and
   assert.equal(r.doc.activeElement, r.byFid('disconnect:youtube'));
   assert.equal(app.writes().length, 0);
   assert.equal(r.key('Escape').prevented, false, 'with no confirm open Esc does nothing');
+});
+
+test('item 12: Unpair opens a question with focus on Cancel and sends nothing; Cancel puts focus back on Unpair; Confirm sends one request', { timeout: 10000 }, async () => {
+  const app = fakeApp();
+  app.s.telegram.paired = true;
+  app.s.telegram.chatHint = '4321';
+  const r = await opened({ app });
+  r.click(r.byFid('tg-unpair'));
+  assert.match(r.region('telegram').html, /data-acc-confirm="tg-unpair"/);
+  assert.equal(r.doc.activeElement, r.byAct('cancel'), 'focus starts on Cancel');
+  assert.equal(app.writes().length, 0, 'one press of Unpair sends nothing');
+  r.click(r.byAct('cancel'));
+  assert.doesNotMatch(r.region('telegram').html, /alertdialog/);
+  assert.equal(r.doc.activeElement, r.byFid('tg-unpair'));
+  assert.equal(app.writes().length, 0);
+  r.click(r.byFid('tg-unpair'));
+  const confirm = r.byAct('confirm');
+  r.click(confirm);
+  r.fire(confirm);
+  await flush();
+  assert.deepEqual(app.writes(), [['POST', '/api/telegram/unpair', undefined]]);
+  assert.match(r.region('telegram').html, new RegExp(S.telegram.saidUnpair));
+});
+
+test('item 5: typed() is true only while a token is typed in its field; wipe() makes it false; the text itself is never read out', { timeout: 10000 }, async () => {
+  const r = await opened();
+  assert.equal(r.page.typed(), false, 'nothing is open');
+  r.click(r.byFid('token-open:instagram'));
+  const field = r.byFid('token-in:instagram');
+  assert.equal(r.page.typed(), false, 'an empty field is nothing to lose');
+  field.value = FAKE;
+  assert.equal(r.page.typed(), true);
+  assert.equal(typeof r.page.typed(), 'boolean', 'it answers yes or no, never the text');
+  r.page.wipe();
+  assert.equal(r.page.typed(), false);
+  assert.equal(field.value, '');
 });
 
 test('Confirm sends one request even when pressed twice, shows the state read back, and focus goes to the card', async () => {

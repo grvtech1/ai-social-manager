@@ -193,9 +193,10 @@ test('key state: saved, missing, not needed, or not checked when the list of key
   assert.match(unknown.html, new RegExp(A.legs.empty));
 });
 
-test('keys stay in the older screens: one plain line with a link to them', async () => {
+test('item 6: keys are under Accounts now: one plain line with a link to the first AI key there (an address of this look, not the older one)', async () => {
   const { html } = await drawn();
-  assert.match(html, /Keys are kept in the older screens\. <a class="tlink" href="\/\?ui=2#\/settings\/ai\?tab=secrets">Open the keys in the older screens<\/a>/);
+  assert.match(html, /Keys are saved under Accounts\. <a class="tlink" href="#\/settings\/accounts\?field=anthropic_api_key">Open the AI keys<\/a>/);
+  assert.doesNotMatch(html, /older screens?|\?ui=2/, 'nothing in the AI group sends him to the older look for keys any more');
   assert.doesNotMatch(html, /type="password"|<input[^>]*type="text"/, 'no key can be typed here');
 });
 

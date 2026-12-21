@@ -278,15 +278,17 @@ test('when the list cannot be read after a change the state is "not known" and t
   assert.equal(o.ctl.state().keys.status, 'ready');
 });
 
-test('a read that is slower than a newer one is dropped (the newest read wins)', async () => {
+test('a read that is slower than a newer one is dropped (the newest read wins)', { timeout: 10000 }, async () => {
+  // Review item 4. The first read's answer is made BEFORE it waits (as a real slow answer is), so it holds the OLD list when it finally lands.
   let release;
   let calls = 0;
   const app = fakeSecrets({ saved: ['openai_api_key'] });
   const ctl = createKeysController({
     request: async (method, path, body) => {
       calls += 1;
+      const answer = await app.request(method, path, body);
       if (calls === 1) await new Promise((r) => { release = r; }); // the first read is slow and old
-      return app.request(method, path, body);
+      return answer;
     },
     timeZone: 'UTC',
   });
@@ -297,7 +299,7 @@ test('a read that is slower than a newer one is dropped (the newest read wins)',
   assert.equal(stateOf(ctl, 'openai_api_key'), 'missing');
   release();
   await slow;
-  assert.equal(stateOf(ctl, 'openai_api_key'), 'missing', 'the old answer did not overwrite the newer one');
+  assert.equal(stateOf(ctl, 'openai_api_key'), 'missing', 'the old answer (it said saved) did not overwrite the newer one');
 });
 
 test('a slot whose saved file cannot be read is said so, can be saved again without a confirm, and can be removed', async () => {
@@ -326,4 +328,226 @@ test('a late answer after the part was left draws nothing and the key is gone wi
   await flush();
   assert.equal(drawn.length, before, 'nothing was drawn after leaving');
   assert.equal(app.reads().length, 1, 'and no list was read for a page that is gone');
+});
+
+// ---------- fix round (review of C1) ----------
+const NOTHING = /nothing was changed|still in use|old key, if there was one/i;
+
+test('item 1: no sentence about a failed change claims "nothing was changed" or that the old key is in use (the app may have applied it)', () => {
+  for (const kind of ['offline', 'other', 'rejected']) assert.doesNotMatch(K.errors[kind], NOTHING, kind);
+  assert.doesNotMatch(K.readFailed, NOTHING, 'a list that cannot be read after a change must not say "nothing was changed" either');
+  for (const [kind, text] of Object.entries(K.said)) assert.doesNotMatch(text, NOTHING, kind);
+});
+
+test('item 1: a first save whose answer was lost after the app applied it reads Saved, and the sentence does not say nothing changed', { timeout: 10000 }, async () => {
+  const app = fakeSecrets();
+  const request = async (method, path, body) => {
+    const out = await app.request(method, path, body);
+    if (method === 'PUT') throw refusal('offline', 0); // the app saved it; only the answer was lost
+    return out;
+  };
+  const ctl = createKeysController({ request, timeZone: 'UTC' });
+  await ctl.load();
+  await ctl.save('openai_api_key', FAKE);
+  assert.equal(stateOf(ctl, 'openai_api_key'), 'saved', 'the row is what the app reports now');
+  const m = ctl.state().message;
+  assert.doesNotMatch(m.text, NOTHING);
+  assert.match(m.text, /shows as saved/);
+  assert.equal(m.tone, 'info');
+  assert.equal(JSON.stringify(ctl.state()).includes(FAKE), false);
+});
+
+test('item 1: a first save that really did not happen says the key was not saved; one the app refused is told without any claim about the old key', { timeout: 10000 }, async () => {
+  for (const [code, status, kind] of [['offline', 0, 'offline'], ['invalid', 400, 'rejected']]) {
+    const app = fakeSecrets({ rules: { 'PUT /api/secrets/gemini_api_key': { throw: refusal(code, status) } } });
+    const o = await open(app);
+    await o.ctl.save('gemini_api_key', FAKE);
+    const m = o.ctl.state().message;
+    assert.equal(m.kind, kind, code);
+    assert.doesNotMatch(m.text, NOTHING, code);
+    assert.equal(stateOf(o.ctl, 'gemini_api_key'), 'missing');
+  }
+});
+
+test('item 1: a replace whose answer was lost does not claim the old key is in use: the row says Saved and the sentence says it cannot tell which key it is', { timeout: 10000 }, async () => {
+  const app = fakeSecrets({ saved: ['openai_api_key'] });
+  const request = async (method, path, body) => {
+    const out = await app.request(method, path, body);
+    if (method === 'PUT') throw refusal('offline', 0); // applied, answer lost
+    return out;
+  };
+  const ctl = createKeysController({ request, timeZone: 'UTC' });
+  await ctl.load();
+  ctl.askReplace('openai_api_key', FAKE2);
+  await ctl.confirm(FAKE2);
+  assert.equal(stateOf(ctl, 'openai_api_key'), 'saved');
+  const m = ctl.state().message;
+  assert.doesNotMatch(m.text, NOTHING);
+  assert.match(m.text, /may still be the old key/);
+  assert.equal(app.store.get('openai_api_key').value, FAKE2, 'and the stand-in app did apply it');
+});
+
+test('item 1: a remove whose answer was lost after the app applied it says it is removed (the list read back shows it)', { timeout: 10000 }, async () => {
+  const app = fakeSecrets({ saved: ['openai_api_key'] });
+  const request = async (method, path, body) => {
+    const out = await app.request(method, path, body);
+    if (method === 'DELETE') throw refusal('offline', 0);
+    return out;
+  };
+  const ctl = createKeysController({ request, timeZone: 'UTC' });
+  await ctl.load();
+  ctl.askRemove('openai_api_key');
+  await ctl.confirm();
+  assert.equal(stateOf(ctl, 'openai_api_key'), 'missing');
+  assert.deepEqual([ctl.state().message.tone, ctl.state().message.kind], ['info', 'removed'], 'what the list shows, said quietly (the answer itself was lost)');
+  assert.doesNotMatch(ctl.state().message.text, NOTHING);
+});
+
+test('item 1: after a failed change whose list cannot be read, the page says the state is not known (no claim either way)', { timeout: 10000 }, async () => {
+  const app = fakeSecrets();
+  let reads = 0;
+  const request = async (method, path, body) => {
+    if (method === 'GET' && (reads += 1) > 1) throw refusal('offline', 0);
+    if (method === 'PUT') throw refusal('offline', 0);
+    return app.request(method, path, body);
+  };
+  const ctl = createKeysController({ request, timeZone: 'UTC' });
+  await ctl.load();
+  await ctl.save('openai_api_key', FAKE);
+  assert.equal(ctl.state().message.kind, 'unread');
+  assert.doesNotMatch(ctl.state().message.text, NOTHING);
+});
+
+test('item 2: while the list is not known (could not be read) Save, Replace, Remove and Confirm do nothing, and no question waits for a later Refresh', { timeout: 10000 }, async () => {
+  const app = fakeSecrets({ saved: ['openai_api_key'] });
+  let failing = true;
+  const request = async (method, path, body) => {
+    if (failing && method === 'GET') throw refusal('offline', 0);
+    return app.request(method, path, body);
+  };
+  const ctl = createKeysController({ request, timeZone: 'UTC' });
+  await ctl.load();
+  assert.equal(ctl.state().keys.status, 'failed');
+  await ctl.save('gemini_api_key', FAKE);
+  ctl.askReplace('openai_api_key', FAKE);
+  assert.equal(ctl.state().confirm, null, 'Replace asks nothing');
+  ctl.askRemove('openai_api_key');
+  assert.equal(ctl.state().confirm, null, 'Remove asks nothing');
+  await ctl.confirm(FAKE);
+  assert.equal(ctl.state().confirm, null, 'no invisible question');
+  assert.equal(ctl.canTake(), false, 'the page does not take text out of a field either');
+  assert.deepEqual(app.writes(), []);
+  failing = false;
+  await ctl.load();
+  assert.equal(ctl.state().keys.status, 'ready');
+  assert.equal(ctl.state().confirm, null, 'and none appears after Refresh');
+  assert.equal(ctl.canTake(), true);
+});
+
+test('item 2: a question that is open is dropped when the list can no longer be read, and Confirm then sends nothing', { timeout: 10000 }, async () => {
+  const app = fakeSecrets({ saved: ['openai_api_key'] });
+  let failing = false;
+  const request = async (method, path, body) => {
+    if (failing && method === 'GET') throw refusal('offline', 0);
+    return app.request(method, path, body);
+  };
+  const ctl = createKeysController({ request, timeZone: 'UTC' });
+  await ctl.load();
+  ctl.askRemove('openai_api_key');
+  assert.equal(ctl.state().confirm.kind, 'remove');
+  failing = true;
+  await ctl.load();
+  assert.equal(ctl.state().keys.status, 'failed');
+  assert.equal(ctl.state().confirm, null, 'the question went with the list');
+  await ctl.confirm();
+  assert.deepEqual(app.writes(), []);
+  failing = false;
+  await ctl.load();
+  assert.equal(ctl.state().confirm, null, 'it does not come back');
+});
+
+test('item 2: a slot the list shows as "not known" (a damaged row) is never saved over from Save: it asks first, like a saved key', { timeout: 10000 }, async () => {
+  const rows = Object.keys(SECRET_DEFS).map((name) => ({ name, configured: name === 'groq_api_key' ? 'maybe' : false, internal: Boolean(SECRET_DEFS[name].internal), updatedAt: null, scheme: null }));
+  const app = fakeSecrets({ rules: { 'GET /api/secrets': { answer: rows } } });
+  const o = await open(app);
+  assert.equal(stateOf(o.ctl, 'groq_api_key'), 'unknown');
+  await o.ctl.save('groq_api_key', FAKE);
+  assert.deepEqual(app.writes(), [], 'Save sends nothing over a slot that may hold a key');
+  o.ctl.askReplace('groq_api_key', FAKE);
+  assert.deepEqual({ ...o.ctl.state().confirm }, { kind: 'replace', name: 'groq_api_key' });
+  assert.deepEqual(app.writes(), [], 'and the question comes first');
+});
+
+test('item 4: two reads in a row — the first one answers AFTER the second and is dropped, also while a change is on its way', { timeout: 10000 }, async () => {
+  let n = 0;
+  const releases = [];
+  const app = fakeSecrets({ saved: ['openai_api_key'] });
+  const ctl = createKeysController({
+    request: async (method, path, body) => {
+      const answer = await app.request(method, path, body); // made now: it is the list as it is NOW
+      if (method === 'GET' && (n += 1) >= 2) await new Promise((r) => { releases.push(r); });
+      return answer;
+    },
+    timeZone: 'UTC',
+  });
+  await ctl.load(); // read 1 (not held)
+  const first = ctl.load(); // read 2: held, its answer says saved
+  await tick();
+  app.store.clear();
+  const second = ctl.load(); // read 3: held, its answer says missing
+  await tick();
+  releases[1](); // the newer one lands first
+  await second;
+  assert.equal(stateOf(ctl, 'openai_api_key'), 'missing');
+  releases[0](); // the older, slower one lands later: it is dropped
+  await first;
+  assert.equal(stateOf(ctl, 'openai_api_key'), 'missing', 'the old list (saved) did not come back');
+});
+
+test('item 7: the key is wiped from the request body on every failure path, whoever still holds that object', { timeout: 10000 }, async () => {
+  for (const [code, status] of [['offline', 0], ['invalid', 400], ['laptop_only', 403], ['csrf', 403]]) {
+    for (const way of ['save', 'replace']) {
+      const app = fakeSecrets({ saved: way === 'replace' ? ['openai_api_key'] : [] });
+      let held = null;
+      const request = (method, path, body) => {
+        if (method === 'PUT') { held = body; throw refusal(code, status); }
+        return app.request(method, path, body);
+      };
+      const ctl = createKeysController({ request, timeZone: 'UTC' });
+      await ctl.load();
+      if (way === 'save') await ctl.save('openai_api_key', FAKE);
+      else { ctl.askReplace('openai_api_key', FAKE); await ctl.confirm(FAKE); }
+      assert.ok(held, `${code} ${way}: a request was made`);
+      assert.equal(held.value, null, `${code} ${way}: the key is gone from the body`);
+      assert.equal(JSON.stringify(ctl.state()).includes(FAKE), false);
+    }
+  }
+});
+
+test('item 9: a change picks its sentence from the list ITS OWN re-read returned, even when the group is opened again meanwhile', { timeout: 10000 }, async () => {
+  const app = fakeSecrets();
+  const releases = [];
+  let gets = 0;
+  const ctl = createKeysController({
+    request: async (method, path, body) => {
+      const answer = await app.request(method, path, body);
+      if (method === 'GET' && (gets += 1) >= 2) await new Promise((r) => { releases.push(r); });
+      return answer;
+    },
+    timeZone: 'UTC',
+  });
+  await ctl.load(); // read 1 (not held): the slot is not set
+  const saving = ctl.save('openai_api_key', FAKE); // the PUT, then its own re-read (read 2, held)
+  await flush();
+  assert.equal(app.writes().length, 1);
+  const reopened = ctl.load(); // the group is opened again: read 3 (held) wins over read 2
+  await tick();
+  releases[0](); // the change's own re-read lands first; the newer read has not landed yet
+  await saving;
+  const m = ctl.state().message;
+  assert.equal(m.kind, 'saved', 'the sentence follows the list the change read back, not the list from before the write');
+  assert.equal(ctl.state().busy, null);
+  releases[1]();
+  await reopened;
+  assert.equal(stateOf(ctl, 'openai_api_key'), 'saved');
 });

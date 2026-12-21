@@ -4,8 +4,8 @@
 // Same rules as en.js: plain words, no jargon, no emoji. Pure: no imports. {name}, {day}, {n} and the like are filled in by code.
 export const accounts = Object.freeze({
   loading: 'Reading your accounts…',
-  readFailed: 'Your accounts could not be read. Nothing was changed.',
-  sectionFailed: 'This could not be read right now. Nothing was changed.',
+  readFailed: 'Your accounts could not be read, so nothing is claimed about them.',
+  sectionFailed: 'This could not be read right now, so nothing is claimed about it.',
   retry: 'Try again',
   reload: 'Reload page',
   refresh: 'Refresh',
@@ -13,7 +13,7 @@ export const accounts = Object.freeze({
   onlyLaptop: 'Do this on the laptop.',
   phoneLine: 'On a phone you can look at your accounts. Connecting, disconnecting, pairing and keys are done on the laptop.',
   notKnown: 'Not known',
-  intro: 'Connect YouTube, Instagram and Facebook, and your phone. Each one is changed at once: there is no Save.',
+  intro: 'Connect YouTube, Instagram and Facebook, and your phone. Each change happens when you press its button.',
   platforms: Object.freeze({
     names: Object.freeze({ youtube: 'YouTube Shorts', instagram: 'Instagram Reels', facebook: 'Facebook Page' }),
     status: Object.freeze({ connected: 'Connected', off: 'Not connected', needs: 'Sign in again', unknown: 'Not known' }),
@@ -177,6 +177,9 @@ export const accounts = Object.freeze({
     pairAgain: 'Pair again',
     test: 'Send a test message',
     unpair: 'Unpair',
+    unpairTitle: 'Unpair Telegram?',
+    unpairBody: 'Telegram stops sending your videos and alerts to this chat. To get them back, pair again with a new code.',
+    unpairConfirm: 'Unpair',
     commands: 'Bot commands: /status, /queue, /stop (emergency stop) and /resume. Approving from the phone accepts the same warnings you would tick on the PC, so use it only after you watched the video.',
     notKnown: 'Telegram could not be read right now, so nothing is claimed.',
     needToken: 'Save the Telegram bot token under Keys first.',

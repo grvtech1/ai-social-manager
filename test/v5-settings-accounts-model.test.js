@@ -5,7 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  PLATFORM_IDS, PART_IDS, platformOf, partOf, readAccounts, actionsOf, lineOf, expiryOf, dayText, requestFor, tokenBodyOf, tokenCheck, pageChoice, choosePagesOf, errorKind,
+  PLATFORM_IDS, PART_IDS, platformOf, partOf, readAccounts, actionsOf, lineOf, expiryOf, dayText, requestFor, tokenBodyOf, tokenCheck, pageChoice, choosePagesOf, errorKind, signInAddress,
 } from '../public/v5/features/settings/accounts.model.js';
 import {
   readFbSwitch, fbRequest, FB_PATHS, readPreflight, preflightLines, readEligibility, eligibilityText,
@@ -22,7 +22,7 @@ const FAKE_TOKEN = 'fake-token-not-real';
 const answer = (patch = {}) => ({
   youtube: { status: 'connected', account_name: 'My Channel', clientConfigured: true, token_expires_at: '2026-12-22T11:00:00Z', last_error: 'raw words with fake-token-not-real', ...patch.youtube },
   instagram: { status: 'disconnected', appConfigured: true, signInPossible: false, ...patch.instagram },
-  facebook: { status: 'connected', account_name: 'My Page', appConfigured: true, details: { link: 'https://example.test/page' }, token_expires_at: null, ...patch.facebook },
+  facebook: { status: 'connected', account_name: 'My Page', appConfigured: true, details: { link: 'https://www.facebook.com/mypage' }, token_expires_at: null, ...patch.facebook },
   mode: 'auto',
 });
 
@@ -67,16 +67,43 @@ test('readAccounts: only the fields the page needs are copied; the app\'s error 
   assert.equal(Object.isFrozen(got.youtube), true);
 });
 
-test('readAccounts: names are text only, cut to a sane length; the Page link must be a secure address of a Facebook Page', () => {
+test('readAccounts: names are text only, cut to a sane length', () => {
   const long = 'x'.repeat(400);
   assert.equal(readAccounts(answer({ youtube: { account_name: long } }), { now: NOW }).youtube.name.length, 120);
   assert.equal(readAccounts(answer({ youtube: { account_name: HOSTILE } }), { now: NOW }).youtube.name, HOSTILE, 'kept as text: the view escapes it');
   for (const bad of [42, {}, ['a'], '', '   ', null]) assert.equal(readAccounts(answer({ youtube: { account_name: bad } }), { now: NOW }).youtube.name, null, String(bad));
-  assert.equal(readAccounts(answer(), { now: NOW }).facebook.link, 'https://example.test/page');
-  for (const bad of ['http://example.test/p', 'javascript:alert(1)', 'https://a b', 'https://x"onmouseover=1', '//example.test/', null, 3]) {
-    assert.equal(readAccounts(answer({ facebook: { details: { link: bad } } }), { now: NOW }).facebook.link, null, String(bad));
+});
+
+test('item 11: the Page link is kept only when it is a secure facebook.com address (or a subdomain of it) with no user name, password or port; only a Facebook Page has one', () => {
+  const link = (v) => readAccounts(answer({ facebook: { details: { link: v } } }), { now: NOW }).facebook.link;
+  assert.equal(link('https://www.facebook.com/mypage'), 'https://www.facebook.com/mypage');
+  for (const good of ['https://facebook.com/mypage', 'https://m.facebook.com/profile.php?id=1', 'https://web.facebook.com/x', 'HTTPS://WWW.FACEBOOK.COM/x']) assert.equal(link(good), good, good);
+  for (const bad of [
+    'https://facebook.com.evil.example', 'https://facebook.com.evil.example/page', 'https://evil.example/?u=facebook.com', 'https://evil.example/facebook.com',
+    'https://user@facebook.com', 'https://user:pw@facebook.com/x', 'https://facebook.com@evil.example/', 'https://evil.example@facebook.com.evil.example',
+    'https://facebook.com:8443/x', 'https://facebook.com:443/x', 'https://notfacebook.com/x', 'https://facebook.com.', 'https://fb.com/x', 'https://evil.example/',
+    'https://facebook.com\\.evil.example/', 'https://evil.example\\@facebook.com/', 'https://xn--facebook-xyz.com/',
+    'http://www.facebook.com/x', 'javascript:alert(1)', 'data:text/html,x', 'https://a b', 'https://x"onmouseover=1', '//www.facebook.com/', 'ftp://facebook.com/', null, undefined, 3, {},
+  ]) assert.equal(link(bad), null, String(bad));
+  assert.equal(readAccounts(answer({ youtube: { details: { link: 'https://www.facebook.com/y' } } }), { now: NOW }).youtube.link, null, 'only a Facebook Page has a link');
+});
+
+test('item 11: a sign-in address is kept only for the host the app itself builds for that platform, and for no other platform', () => {
+  const YT = 'https://accounts.google.com/o/oauth2/v2/auth?client_id=fake&state=fake';
+  const IG = 'https://www.instagram.com/oauth/authorize?client_id=fake&state=fake';
+  assert.equal(signInAddress('youtube', YT), YT);
+  assert.equal(signInAddress('instagram', IG), IG);
+  assert.equal(signInAddress('youtube', IG), null, 'the Instagram address is not a YouTube sign-in');
+  assert.equal(signInAddress('instagram', YT), null);
+  for (const bad of [
+    'https://accounts.google.com.evil.example/o/oauth2/v2/auth', 'https://evil.example/?u=accounts.google.com', 'https://user@accounts.google.com/o/oauth2/v2/auth',
+    'https://accounts.google.com@evil.example/', 'https://accounts.google.com:8443/o', 'https://accounts.google.com\\.evil.example/', 'https://google.com/x',
+    'https://www.google.com/x', 'https://evil.example/', 'http://accounts.google.com/o/oauth2/v2/auth', 'javascript:alert(1)', 'data:text/html,x', '', 'https://a b', null, undefined, 5,
+  ]) assert.equal(signInAddress('youtube', bad), null, String(bad));
+  for (const bad of ['https://www.instagram.com.evil.example/oauth', 'https://instagram.com/oauth/authorize', 'https://user@www.instagram.com/oauth', 'https://www.instagram.com:444/oauth', 'http://www.instagram.com/oauth']) {
+    assert.equal(signInAddress('instagram', bad), null, bad);
   }
-  assert.equal(readAccounts(answer({ youtube: { details: { link: 'https://example.test/y' } } }), { now: NOW }).youtube.link, null, 'only a Facebook Page has a link');
+  for (const odd of ['facebook', '__proto__', 'constructor', '', null, undefined, 3]) assert.equal(signInAddress(odd, YT), null, String(odd));
 });
 
 test('readAccounts: Instagram type is a short lower-case word; a missing app key is "not configured"; the sign-in flag follows the app', () => {

@@ -142,6 +142,8 @@ textarea.set-in { min-height: 96px; resize: vertical; }
 .chip[data-tone="warn"] { background: var(--warn-bg); color: var(--warn-ink); }
 .chip[data-tone="off"] { background: var(--well); color: var(--ink2); }
 .acc-line { margin: 4px 0 8px; max-width: 70ch; overflow-wrap: anywhere; }
+/* A name, an address or a sentence longer than the screen breaks inside the word instead of pushing the page sideways (320 px). */
+.acc-msg, .acc-state, .acc-rows li, .acc-steps li span, .acc-code p, .acc-confirm, .acc-btn .set-hint, .key-state { min-width: 0; overflow-wrap: anywhere; }
 .acc-act { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 10px; margin-top: 12px; }
 .acc-btn { display: inline-flex; flex-direction: column; gap: 4px; max-width: 320px; }
 .acc-btn .set-hint { margin-top: 0; }
@@ -192,6 +194,8 @@ textarea.set-in { min-height: 96px; resize: vertical; }
   .set-sw, .set-ro, .ai-ro { flex-direction: column; align-items: flex-start; gap: 6px; }
   .acc-device { flex-direction: column; align-items: flex-start; }
   .acc-btn { max-width: none; }
+  /* A long button label ("Check if Facebook is worth turning on") wraps on a phone instead of being wider than the screen. */
+  .acc-act .btn, .acc-confirm .btn, .acc-token .btn, .acc-code .btn, .acc-msg .btn, .acc-state .btn, .acc-device .btn { white-space: normal; height: auto; min-height: 44px; padding-top: 8px; padding-bottom: 8px; text-align: left; }
   .ai-meta { margin-left: 0; }
   .set-ro-v { text-align: left; }
 }

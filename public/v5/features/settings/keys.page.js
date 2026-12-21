@@ -187,6 +187,8 @@ export function mountKeys({ view, doc, request, listen, isAlive, reload = () => 
     reveal,
     wipe,
     busy: () => ctl.state().busy !== null,
+    /** Is a key typed in some field right now? (Leaving the page would lose it, so the leave guard asks. The text itself is never read out or kept here.) */
+    typed: () => all(slot(), '[data-acc-input]').some((el) => el.dataset.accInput === 'key' && String(el.value ?? '') !== ''),
     destroy() { wipeFields(slot()); stopListening(); ctl.destroy(); },
   };
 }

@@ -31,6 +31,38 @@ const SECURE_ADDRESS = /^https:\/\/[^\s"'<>]+$/i;
 export const fill = (template, vars) => String(template).replace(/\{(\w+)\}/g, (whole, key) => (key in vars ? String(vars[key]) : whole));
 export const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 export const secureAddress = (v) => (typeof v === 'string' && SECURE_ADDRESS.test(v) ? v : null);
+
+/**
+ * The host of a secure address that has no user name, no password, no port and no backslash, else null. The host is the one the address NAMES (a
+ * look-alike such as facebook.com.example.test or example.test/?u=facebook.com is a different host), and it is read by the platform's own parser.
+ */
+function secureHost(v) {
+  if (!secureAddress(v) || v.includes('\\')) return null;
+  const authority = v.replace(/^https:\/\//i, '').split(/[/?#]/, 1)[0];
+  if (authority.includes('@') || authority.includes(':')) return null;
+  try {
+    const url = new URL(v);
+    return url.protocol === 'https:' && !url.username && !url.password && !url.port ? url.hostname : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The link of a Facebook Page: only facebook.com or a subdomain of it (www., m.), else null. */
+export function pageAddress(v) {
+  const host = secureHost(v);
+  return host !== null && (host === 'facebook.com' || host.endsWith('.facebook.com')) ? v : null;
+}
+
+/**
+ * The sign-in address of a platform: only the host the app itself builds for it (src/publishing/youtube.js: accounts.google.com; src/publishing/instagram.js:
+ * www.instagram.com). Facebook has no sign-in address (its Page is connected with a pasted token).
+ */
+const SIGN_IN_HOSTS = new Map([['youtube', 'accounts.google.com'], ['instagram', 'www.instagram.com']]);
+export function signInAddress(platform, v) {
+  const want = typeof platform === 'string' ? SIGN_IN_HOSTS.get(platform) : undefined;
+  return want !== undefined && secureHost(v) === want ? v : null;
+}
 export const textOf = (v, max) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
 
 export const platformOf = (id) => (typeof id === 'string' ? PLATFORMS.get(id) ?? null : null);
@@ -78,7 +110,7 @@ function cardOf(id, acct, { now, timeZone }) {
     status,
     name: known ? textOf(acct.account_name, MAX_NAME) || null : null,
     type,
-    link: id === 'facebook' ? secureAddress(details.link) : null,
+    link: id === 'facebook' ? pageAddress(details.link) : null,
     expiry: known && status === 'connected' && id !== 'youtube' ? expiryOf(acct.token_expires_at, now, timeZone) : null,
     configured: known && (id === 'youtube' ? acct.clientConfigured === true : acct.appConfigured === true),
     signInPossible: !(id === 'instagram' && known && acct.signInPossible === false),

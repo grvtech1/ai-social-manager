@@ -60,6 +60,8 @@ test('the cards follow the older page: free AIs, which AI does each task, spendi
   assert.deepEqual(AI_CARDS.map((c) => c.defs.length), [AI_FIELDS.free.length, AI_FIELDS.tasks.length, AI_FIELDS.spending.length, AI_FIELDS.advanced.length]);
   for (const c of AI_CARDS) { assert.equal(c.group, 'ai'); assert.ok(c.title && c.sub, c.id); }
   assert.ok(AI_CARDS[3].defs.every((d) => d.level === 'more'), 'Advanced is folded');
+  assert.match(AI_CARDS[0].sub, /Each one needs its own key, saved under Accounts\./, 'item 6: the keys are under Accounts now, not in the older screens');
+  assert.doesNotMatch(AI_CARDS.map((c) => c.sub).join(' '), /older screens?/);
   assert.ok(AI_CARDS.slice(0, 3).every((c) => c.defs.every((d) => d.level !== 'more')));
 });
 

@@ -13,6 +13,7 @@ import { accountsDom } from './v5-accounts-dom-rig.mjs';
 globalThis.document ??= { querySelector: () => null }; // the shared request code reads the page's token when it loads
 const { mount } = await import('../public/v5/features/settings/settings.route.js');
 const { keys: K } = await import('../public/v5/strings/en.keys.js');
+const { settings: W } = await import('../public/v5/strings/en.settings.js');
 
 const tick = () => new Promise((r) => setTimeout(r, 0));
 const flush = async () => { for (let i = 0; i < 16; i += 1) await tick(); };
@@ -63,7 +64,11 @@ function rig({ hostname = 'localhost', route = { rest: ['accounts'], params: {} 
     querySelector: (sel) => (sel === '[data-slot="accounts"]' ? boxA : sel === '[data-slot="keys"]' ? boxK : null),
     querySelectorAll: () => [],
   };
-  const win = { reloads: 0, location: { hostname, hash: '#/settings', reload() { win.reloads += 1; } }, confirmAsked: [], CustomEvent, dispatchEvent() {}, confirm(t) { win.confirmAsked.push(t); return false; }, addEventListener() {}, removeEventListener() {}, open: () => null };
+  const win = {
+    reloads: 0, location: { hostname, hash: '#/settings', reload() { win.reloads += 1; } }, confirmAsked: [], confirmWith: false, unload: [], CustomEvent, dispatchEvent() {},
+    confirm(t) { win.confirmAsked.push(t); return win.confirmWith; }, // the leave question: no, unless a test says yes
+    addEventListener(type, fn) { if (type === 'beforeunload') win.unload.push(fn); }, removeEventListener() {}, open: () => null,
+  };
   const leave = createLeaveRegistry();
   const stop = mount(view, route, { win, api, leave: leave.set });
   const fire = (type, ev) => { for (const fn of handlers.get(type) ?? []) fn(ev); };
@@ -72,7 +77,7 @@ function rig({ hostname = 'localhost', route = { rest: ['accounts'], params: {} 
   const kinds = (method) => calls.filter(([m]) => m === method);
   const sec = (method) => calls.filter(([m, p]) => m === method && p.startsWith('/api/secrets'));
   return {
-    domA, domK, doc, calls, view, win, stop, counts, press, fire, goTo, store, boxK: () => boxK,
+    domA, domK, doc, calls, view, win, stop, counts, press, fire, goTo, store, leave, boxK: () => boxK,
     field: (name) => domK.byFid(`key-in:${name}`),
     writes: () => calls.filter(([m]) => m !== 'GET'), puts: () => kinds('PUT'), secretReads: () => sec('GET'), secretWrites: () => calls.filter(([m, p]) => m !== 'GET' && p.startsWith('/api/secrets')),
   };
@@ -219,6 +224,63 @@ test('the keys and the accounts never have a request running at the same time, i
   releaseB();
   await flush();
   b.stop();
+});
+
+const FAKE_TOKEN = 'fake-token-not-real';
+
+test('item 5: leaving with a typed key asks first (the page\'s own question); empty fields leave without one; staying keeps the text; leaving empties the fields', { timeout: 10000 }, async () => {
+  const r = rig();
+  await flush();
+  const guard = () => r.leave.get()({ from: '#/settings/accounts', to: '#/results' });
+  assert.equal(guard(), true, 'nothing typed: no question');
+  assert.deepEqual(r.win.confirmAsked, []);
+  r.field('gemini_api_key').value = FAKE;
+  assert.equal(await guard(), false, 'he chooses to stay');
+  assert.deepEqual(r.win.confirmAsked, [W.leave], 'the existing wording');
+  assert.equal(r.field('gemini_api_key').value, FAKE, 'after "stay" the text is still there');
+  r.win.confirmWith = true;
+  assert.equal(await guard(), true, 'he chooses to leave');
+  assert.equal(r.field('gemini_api_key').value, '', 'after "leave" the field is empty');
+  assert.equal(guard(), true, 'and nothing asks twice');
+  assert.equal(r.win.location.hash, '#/settings', 'the text is not put in the address');
+  assert.ok(!JSON.stringify([r.calls, r.win.confirmAsked]).includes(FAKE), 'and it is in no request and no question');
+  r.stop();
+});
+
+test('item 5: a pasted token counts the same way, and a closing tab is held while a key or token is typed', { timeout: 10000 }, async () => {
+  const r = rig();
+  await flush();
+  const guard = () => r.leave.get()({ from: '#/settings/accounts', to: '#/results' });
+  r.press(r.domA.byFid('token-open:instagram'));
+  const field = r.domA.byFid('token-in:instagram');
+  assert.ok(field, 'the token form is open');
+  assert.equal(guard(), true, 'an empty token field is nothing to lose');
+  field.value = FAKE_TOKEN;
+  assert.equal(await guard(), false, 'a typed token is asked about');
+  assert.equal(field.value, FAKE_TOKEN);
+  const hold = (typedNow) => { let held = false; r.win.unload.forEach((fn) => fn({ preventDefault() { held = true; }, returnValue: undefined })); assert.equal(held, typedNow); };
+  hold(true);
+  r.win.confirmWith = true;
+  assert.equal(await guard(), true);
+  assert.equal(field.value, '', 'leaving empties the token field too');
+  hold(false);
+  r.field('gemini_api_key').value = FAKE;
+  hold(true);
+  r.stop();
+});
+
+test('item 8: a question in the accounts and a question in the keys can be open together and no id is used twice', { timeout: 10000 }, async () => {
+  const r = rig();
+  await flush();
+  r.press(r.domA.byFid('disconnect:youtube'));
+  r.field('openai_api_key').value = FAKE2;
+  r.press(r.domK.byFid('key-replace:openai_api_key'));
+  assert.match(r.domA.html(), /alertdialog/);
+  assert.match(r.domK.html(), /alertdialog/);
+  const ids = [...[r.domA.html(), r.boxK().html, r.domK.html()].join('\n').matchAll(/\sid="([^"]+)"/g)].map((m) => m[1]);
+  assert.deepEqual(ids.filter((x, i) => ids.indexOf(x) !== i), []);
+  assert.deepEqual(r.writes(), [], 'two questions, nothing sent');
+  r.stop();
 });
 
 test('leaving removes every listener the group added; a late answer draws nothing', async () => {

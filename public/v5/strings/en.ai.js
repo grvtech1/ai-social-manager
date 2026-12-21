@@ -4,7 +4,7 @@
 // Same rules as en.js: simple English, no jargon, no emoji. Pure: no imports. {n} and {model} are filled in by code.
 export const ai = Object.freeze({
   cards: Object.freeze({
-    free: Object.freeze({ title: 'Free AIs', sub: 'These run after the main AI, or when it is busy. Each one needs its own key, saved in the older screens.' }),
+    free: Object.freeze({ title: 'Free AIs', sub: 'These run after the main AI, or when it is busy. Each one needs its own key, saved under Accounts.' }),
     tasks: Object.freeze({ title: 'Which AI does each task', sub: 'If the chosen AI is busy, the next free AI runs and the job records which one wrote it.' }),
     spending: Object.freeze({ title: 'Spending limits', sub: 'Paid calls above these limits are refused.' }),
     advanced: Object.freeze({ title: 'Advanced', sub: 'Most people never change these. The Claude settings show only while Claude is the main AI.' }),
@@ -21,7 +21,7 @@ export const ai = Object.freeze({
     unknownKey: 'Key not checked',
   }),
   legs: Object.freeze({ title: 'Free AIs and their keys', empty: 'The state of the keys could not be read, so they are not listed as saved or missing.' }),
-  keys: Object.freeze({ line: 'Keys are kept in the older screens.', link: 'Open the keys in the older screens' }),
+  keys: Object.freeze({ line: 'Keys are saved under Accounts.', link: 'Open the AI keys' }),
   instant: Object.freeze({
     mark: 'Saves as soon as you switch it. No Save needed.',
     saving: 'Your changes are being saved. Switches work again when that is done.',

@@ -134,7 +134,7 @@ export function mountAccounts({ view, doc, win, request, listen, isAlive, reload
     ['device-remove', (el) => ask(el, () => ctl.askRemove(el.dataset.device))],
     ['tg-pair', () => ctl.tgPair()],
     ['tg-test', () => ctl.tgTest()],
-    ['tg-unpair', () => ctl.tgUnpair()],
+    ['tg-unpair', (el) => ask(el, () => ctl.askUnpair())],
     ['refresh', read],
     ['retry', read],
     ['reload', () => reload()],
@@ -165,6 +165,8 @@ export function mountAccounts({ view, doc, win, request, listen, isAlive, reload
     reveal,
     wipe,
     busy: () => ctl.state().busy !== null,
+    /** Is a token typed in its field right now? (Leaving the page would lose it, so the leave guard asks. The text itself is never read out or kept here.) */
+    typed: () => all(slot(), '[data-acc-input]').some((el) => el.dataset.accInput === 'token' && String(el.value ?? '') !== ''),
     destroy() { wipeFields(slot()); stopListening(); ctl.destroy(); },
   };
 }

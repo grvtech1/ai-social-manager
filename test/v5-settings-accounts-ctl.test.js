@@ -13,7 +13,8 @@ const flush = async () => { for (let i = 0; i < 12; i += 1) await tick(); };
 
 const FAKE_TOKEN = 'fake-token-not-real';
 const RAW = 'RAW-WORDS-OF-THE-APP-SENTINEL';
-const AUTH = 'https://auth.example.test/sign-in?state=fake';
+const AUTH = 'https://accounts.google.com/o/oauth2/v2/auth?client_id=fake&state=fake'; // what the app builds for YouTube (src/publishing/youtube.js)
+const AUTH_IG = 'https://www.instagram.com/oauth/authorize?client_id=fake&state=fake'; // and for Instagram (src/publishing/instagram.js)
 const NOW = new Date('2026-12-22T10:00:00Z');
 
 const refusal = (code, status = 403, extra = {}) => Object.assign(new Error(`${RAW} ${FAKE_TOKEN}`), { code, status, ...extra });
@@ -45,7 +46,7 @@ function fakeApp(init = {}) {
     if (rule?.answer !== undefined) return rule.answer;
     let m;
     if (method === 'GET' && path === '/api/accounts') return clone(s.accounts);
-    if (method === 'POST' && (m = path.match(/^\/api\/accounts\/(\w+)\/connect$/))) return { authUrl: AUTH };
+    if (method === 'POST' && (m = path.match(/^\/api\/accounts\/(\w+)\/connect$/))) return { authUrl: m[1] === 'instagram' ? AUTH_IG : AUTH };
     if (method === 'POST' && (m = path.match(/^\/api\/accounts\/(\w+)\/disconnect$/))) { s.accounts[m[1]] = { ...s.accounts[m[1]], status: 'disconnected', account_name: null }; return { ok: true }; }
     if (method === 'POST' && (m = path.match(/^\/api\/accounts\/(\w+)\/token$/))) {
       if (body.token !== FAKE_TOKEN) throw refusal('invalid', 400);
@@ -145,7 +146,7 @@ test('on a phone: only the accounts and the Facebook switch are read; phone acce
   ctl.askRemove('ph_0123456789ab');
   await ctl.tgPair();
   await ctl.tgTest();
-  await ctl.tgUnpair();
+  ctl.askUnpair();
   assert.deepEqual(app.writes(), [], 'zero writes');
   assert.deepEqual(app.reads().sort(), ['/api/accounts', '/api/settings/facebook-switch'], 'and no more reads');
   assert.equal(ctl.state().message.kind, 'laptop');
@@ -171,7 +172,7 @@ test('connect: opens the sign-in address the app gave (secure only) in the tab t
   assert.equal(ctl.state().message.tone, 'info');
   assert.equal(ctl.state().message.text, S.said.signInOpened);
   assert.equal(app.reads().filter((p) => p === '/api/accounts').length, 2, 'the accounts were read again');
-  assert.doesNotMatch(everything(ctl), /auth\.example|state=fake/, 'the sign-in address is not kept');
+  assert.doesNotMatch(everything(ctl), /accounts\.google|state=fake/, 'the sign-in address is not kept');
 });
 
 test('connect: a blocked tab sends nothing; an address that is not secure is not opened; a failed request closes the tab; Facebook has no sign-in route', async () => {
@@ -566,16 +567,22 @@ test('Telegram: Pair needs the bot token to be saved; it sends one request and s
   assert.equal(ctl.state().telegram.data.pairingCode, '123456');
   assert.equal(ctl.state().message.kind, 'tgPair');
   await ctl.tgTest();
-  await ctl.tgUnpair();
+  ctl.askUnpair();
+  await ctl.confirm();
   assert.equal(app.writes().length, 1, 'not paired yet: no test and no unpair');
+  assert.equal(ctl.state().confirm, null, 'and no question about it');
   app.s.telegram.paired = true;
   app.s.telegram.chatHint = '…1234';
   await ctl.load();
   await ctl.tgTest();
   assert.deepEqual(app.writes()[1], ['POST', '/api/telegram/test', undefined]);
   assert.equal(ctl.state().message.kind, 'tgTest');
-  await ctl.tgUnpair();
+  ctl.askUnpair();
+  assert.deepEqual({ ...ctl.state().confirm }, { kind: 'tg-unpair' }, 'item 12: Unpair asks first');
+  assert.equal(app.writes().length, 2, 'and sends nothing until it is confirmed');
+  await Promise.all([ctl.confirm(), ctl.confirm()]);
   assert.deepEqual(app.writes()[2], ['POST', '/api/telegram/unpair', undefined]);
+  assert.equal(app.writes().length, 3, 'a double press of Confirm sends one request');
   assert.equal(ctl.state().telegram.data.paired, false);
   assert.equal(ctl.state().message.kind, 'tgUnpair');
   const noToken = fakeApp();
@@ -624,4 +631,181 @@ test('the body of a token request is wiped when the request ends: whoever still 
   assert.ok(held, 'the request was made');
   assert.equal(held.token, null);
   assert.equal(JSON.stringify(ctl.state()).includes(FAKE_TOKEN), false);
+});
+
+// ---------- fix round (review of C1) ----------
+test('item 7: the token is wiped from the request body on every failure path, whoever still holds that object', { timeout: 10000 }, async () => {
+  const pages = [{ id: '111', name: 'First Page', canPost: true }, { id: '222', name: 'Second Page', canPost: false }];
+  for (const [code, status, extra] of [['offline', 0, {}], ['invalid', 400, {}], ['laptop_only', 403, {}], ['csrf', 403, {}], ['choose_page', 409, { details: { pages } }]]) {
+    const app = fakeApp();
+    let held = null;
+    const request = (method, path, body) => {
+      if (path.endsWith('/token')) { held = body; throw refusal(code, status, extra); }
+      return app.request(method, path, body);
+    };
+    const ctl = createAccountsController({ request, phone: () => false, now: () => NOW });
+    await ctl.load();
+    ctl.openToken('instagram');
+    await ctl.submitToken(FAKE_TOKEN);
+    assert.ok(held, `${code}: the request was made`);
+    assert.equal(held.token, null, `${code}: the token is gone from the body`);
+    assert.equal(JSON.stringify(ctl.state()).includes(FAKE_TOKEN), false, code);
+  }
+});
+
+test('item 4: two reads in a row — the first answers AFTER the second and is dropped (the newest read of a part wins)', { timeout: 10000 }, async () => {
+  const app = fakeApp({ accounts: { youtube: { status: 'connected', account_name: 'Ch', clientConfigured: true }, instagram: {}, facebook: {}, mode: 'auto' } });
+  const releases = [];
+  let n = 0;
+  const request = async (method, path, body) => {
+    const answer = await app.request(method, path, body); // made now: it is the state as it is NOW
+    if (method === 'GET' && path === '/api/accounts' && (n += 1) >= 2) await new Promise((r) => { releases.push(r); });
+    return answer;
+  };
+  const ctl = createAccountsController({ request, phone: () => false, now: () => NOW, timeZone: 'UTC' });
+  await ctl.load(); // read 1: connected
+  const first = ctl.load(); // read 2 (held): its answer says connected
+  await tick();
+  app.s.accounts.youtube = { status: 'disconnected', clientConfigured: true };
+  const second = ctl.load(); // read 3 (held): its answer says not connected
+  await tick();
+  releases[1](); // the newer one lands first
+  await second;
+  assert.equal(ctl.state().accounts.data.youtube.status, 'off');
+  releases[0](); // the older, slower one lands later: it is dropped
+  await first;
+  assert.equal(ctl.state().accounts.data.youtube.status, 'off', 'the old answer (connected) did not come back');
+});
+
+test('item 4: the page left while the sign-in request runs: the tab is closed, never sent to the address, and nothing is read afterwards', { timeout: 10000 }, async () => {
+  let release;
+  const app = fakeApp({ rules: { 'POST /api/accounts/youtube/connect': { hold: new Promise((r) => { release = r; }) } } });
+  const { ctl } = await open(app);
+  const tab = makeTab();
+  const running = ctl.connect('youtube', tab);
+  await tick();
+  assert.equal(ctl.state().busy, 'connect:youtube');
+  const readsBefore = app.reads().length;
+  ctl.destroy();
+  release();
+  await running;
+  assert.deepEqual(tab.opened, [], 'a page that was left never sends the tab to the sign-in address');
+  assert.equal(tab.closed, 1, 'the blank tab is closed again');
+  assert.equal(app.reads().length, readsBefore, 'and the state was not read for a page that is gone');
+});
+
+test('item 4: "laptop only" from the app to the phone-access or Telegram read limits the page to a phone\'s rights; the same answer to the accounts read does not', { timeout: 10000 }, async () => {
+  for (const [path, want] of [['GET /api/phone', 1], ['GET /api/telegram', 1], ['GET /api/accounts', 0], ['GET /api/settings/facebook-switch', 0]]) {
+    const app = fakeApp({ rules: { [path]: { throw: refusal('laptop_only') } } });
+    const { seen, phoneNow } = await open(app);
+    assert.equal(seen.phone, want, path);
+    assert.equal(phoneNow.value, want === 1, path);
+  }
+  const both = fakeApp({ rules: { 'GET /api/phone': { throw: refusal('laptop_only') }, 'GET /api/telegram': { throw: refusal('laptop_only') } } });
+  const o = await open(both);
+  assert.equal(o.ctl.state().phone.status, 'failed');
+  assert.equal(o.ctl.state().phone.kind, 'laptop');
+  assert.equal(o.ctl.state().accounts.status, 'ready', 'the parts a phone may read are still shown');
+});
+
+test('item 9: a change says its sentence from the state ITS OWN re-read returned, even when the group is opened again meanwhile', { timeout: 10000 }, async () => {
+  const app = fakeApp({ accounts: { youtube: { status: 'connected', account_name: 'Ch', clientConfigured: true }, instagram: {}, facebook: {}, mode: 'auto' } });
+  const releases = [];
+  let gets = 0;
+  const request = async (method, path, body) => {
+    const answer = await app.request(method, path, body);
+    if (method === 'GET' && path === '/api/accounts' && (gets += 1) >= 2) await new Promise((r) => { releases.push(r); });
+    return answer;
+  };
+  const ctl = createAccountsController({ request, phone: () => false, now: () => NOW, timeZone: 'UTC' });
+  await ctl.load(); // read 1 (not held): connected
+  ctl.askDisconnect('youtube');
+  const running = ctl.confirm(); // the POST, then its own re-read (read 2, held): it says not connected
+  await flush();
+  assert.equal(app.writes().length, 1);
+  const reopened = ctl.load(); // the group is opened again: read 3 (held) takes over from read 2
+  await tick();
+  releases[0](); // the change's own re-read lands first; the newer read has not landed yet
+  await running;
+  assert.equal(ctl.state().message.kind, 'disconnected', 'the sentence follows the state the change read back, not the state from before the write');
+  assert.equal(ctl.state().busy, null);
+  releases[1]();
+  await reopened;
+  assert.equal(ctl.state().accounts.data.youtube.status, 'off');
+});
+
+test('item 9: a token that was sent says what the account read back shows, also when the group was opened again meanwhile', { timeout: 10000 }, async () => {
+  const app = pagesApp();
+  const releases = [];
+  let gets = 0;
+  const request = async (method, path, body) => {
+    const answer = await app.request(method, path, body);
+    if (method === 'GET' && path === '/api/accounts' && (gets += 1) >= 2) await new Promise((r) => { releases.push(r); });
+    return answer;
+  };
+  const ctl = createAccountsController({ request, phone: () => false, now: () => NOW, timeZone: 'UTC' });
+  await ctl.load();
+  ctl.openToken('instagram');
+  const sending = ctl.submitToken(FAKE_TOKEN, null);
+  await flush();
+  const reopened = ctl.load();
+  await tick();
+  releases[0]();
+  await sending;
+  assert.equal(ctl.state().message.kind, 'connected');
+  assert.equal(ctl.state().token, null);
+  releases[1]();
+  await reopened;
+});
+
+test('item 11: a sign-in address opens only when it is the host the app builds for that platform; look-alikes, other platforms and odd schemes are not opened', { timeout: 10000 }, async () => {
+  const app = fakeApp();
+  const { ctl } = await open(app);
+  const igTab = makeTab();
+  await ctl.connect('instagram', igTab);
+  assert.deepEqual(igTab.opened, [AUTH_IG], 'the Instagram address opens for Instagram');
+  for (const bad of [
+    'https://accounts.google.com.evil.example/o/oauth2/v2/auth', 'https://evil.example/?u=accounts.google.com', 'https://user@accounts.google.com/o/oauth2/v2/auth',
+    'https://accounts.google.com@evil.example/', 'https://accounts.google.com:8443/o/oauth2/v2/auth', 'https://evil.example/', AUTH_IG, 'http://accounts.google.com/o/oauth2/v2/auth',
+    'javascript:alert(1)', 'data:text/html,x', '', null, undefined, 'https://a b',
+  ]) {
+    app.s.rules['POST /api/accounts/youtube/connect'] = { answer: { authUrl: bad } };
+    const tab = makeTab();
+    await ctl.connect('youtube', tab);
+    assert.deepEqual(tab.opened, [], String(bad));
+    assert.equal(tab.closed, 1, String(bad));
+    assert.equal(ctl.state().message.kind, 'unsafeLink', String(bad));
+    assert.equal(ctl.state().message.text, S.errors.unsafeLink);
+  }
+  app.s.rules['POST /api/accounts/instagram/connect'] = { answer: { authUrl: AUTH } };
+  const wrong = makeTab();
+  await ctl.connect('instagram', wrong);
+  assert.deepEqual(wrong.opened, [], 'a YouTube address is not an Instagram sign-in');
+  assert.equal(ctl.state().message.kind, 'unsafeLink');
+});
+
+test('item 12: Unpair asks first (Cancel closes it, nothing is sent); Confirm sends one request; a phone is refused; Turn off phone access and Turn on Facebook stay one press', { timeout: 10000 }, async () => {
+  const app = fakeApp();
+  app.s.telegram.paired = true;
+  app.s.telegram.chatHint = '…1234';
+  const { ctl } = await open(app);
+  ctl.askUnpair();
+  assert.deepEqual({ ...ctl.state().confirm }, { kind: 'tg-unpair' });
+  ctl.cancel();
+  assert.equal(ctl.state().confirm, null);
+  assert.deepEqual(app.writes(), []);
+  ctl.askUnpair();
+  await ctl.confirm();
+  assert.deepEqual(app.writes(), [['POST', '/api/telegram/unpair', undefined]]);
+  assert.equal(ctl.state().telegram.data.paired, false);
+  assert.deepEqual([ctl.state().message.tone, ctl.state().message.kind], ['ok', 'tgUnpair']);
+  const gone = fakeApp();
+  const phone = await open(gone, { phone: true });
+  phone.ctl.askUnpair();
+  assert.equal(phone.ctl.state().confirm, null);
+  assert.deepEqual(gone.writes(), []);
+  const off = fakeApp();
+  const o = await open(off);
+  await o.ctl.serve(false);
+  assert.equal(off.writes().length, 1, 'turning phone access off is still one press (it goes to the safer side)');
 });

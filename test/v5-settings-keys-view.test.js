@@ -40,13 +40,19 @@ test('the frame is one row for each of the 24 slots, grouped, each with a name, 
   assert.equal(fields.length, 24);
   for (const f of fields) {
     assert.match(f, /type="password"/);
-    assert.match(f, /autocomplete="off"/);
+    assert.match(f, /autocomplete="new-password"/, 'item 10: Chrome ignores "off" on a password field');
+    assert.match(f, /data-1p-ignore/);
+    assert.match(f, /data-lpignore="true"/);
+    assert.match(f, /autocapitalize="off"/);
+    assert.match(f, /spellcheck="false"/);
+    assert.doesNotMatch(f, /\sname=/, 'no name: nothing for a password manager to file the key under');
     assert.match(f, /data-acc-input="key"/);
     assert.doesNotMatch(f, /\svalue=/, 'nothing is ever written into a field by us');
     assert.match(f, /data-fid="key-in:[a-z0-9_]+"/);
   }
   assert.equal([...out.matchAll(/<label[^>]*for="key-in-([a-z0-9_]+)"/g)].length, 24, 'every field has its label');
   assert.doesNotMatch(out, /\sstyle=/);
+  assert.doesNotMatch(out, /<form/);
   assert.equal(new Set([...out.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1])).size, [...out.matchAll(/\sid="([^"]+)"/g)].length, 'unique ids');
 });
 
@@ -167,6 +173,20 @@ test('on a phone: words only. No button, no field anywhere, even with a confirm 
   assert.ok(each['keys-top'].includes(K.phoneLine));
   assert.match(each['row-openai_api_key'], new RegExp(`>${K.state.saved}<`));
   assert.ok(each.signins.includes(K.signIns.title));
+});
+
+test('item 8: an unreadable list with a message that has its own Try again repeats no focus name and no id; the question of the keys has ids of its own part', () => {
+  const retry = { tone: 'error', kind: 'offline', scope: 'group', text: K.errors.offline, retry: true, reload: false };
+  for (const kind of ['offline', 'stale']) {
+    const top = draw({ keys: part('failed', null, kind), confirm: null, busy: null, message: kind === 'stale' ? { ...retry, kind, text: K.errors.stale, retry: false, reload: true } : retry })['keys-top'];
+    assert.ok([...top.matchAll(/data-acc="(?:retry|reload)"/g)].length >= 2, `${kind}: the part line and the message each have a button`);
+    const fids = [...top.matchAll(/data-fid="([^"]+)"/g)].map((m) => m[1]);
+    assert.deepEqual(fids.filter((x, i) => fids.indexOf(x) !== i), [], `${kind}: unique focus names`);
+  }
+  const row = draw(stateOf({ confirm: { kind: 'replace', name: 'openai_api_key' } }))['row-openai_api_key'];
+  assert.match(row, /aria-labelledby="key-cf-t"[^>]*aria-describedby="key-cf-d"/);
+  assert.ok(row.includes('id="key-cf-t"') && row.includes('id="key-cf-d"'));
+  assert.equal(row.includes('acc-cf-'), false, 'the accounts part uses acc-cf-t and acc-cf-d: the two never share an id');
 });
 
 test('every control is one of the part\'s known actions (a fixed list)', () => {

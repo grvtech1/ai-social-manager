@@ -5,7 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { FIELDS } from '../public/v2/features/settings/settings-b.fields.js';
 import {
-  GROUP_IDS, LIVE_GROUPS, GROUPS, CARDS, GLOBAL_SWITCHES, defOf, resolveTarget, fieldHref, openModel, parseFor, refusalText, hiddenErrors,
+  GROUP_IDS, LIVE_GROUPS, GROUPS, CARDS, GLOBAL_SWITCHES, defOf, resolveTarget, fieldHref, keyHref, openModel, parseFor, refusalText, hiddenErrors,
   createEditStore, buildPatch, valueNow, isShown,
 } from '../public/v5/features/settings/settings.model.js';
 import { settings as W } from '../public/v5/strings/en.settings.js';
@@ -87,6 +87,13 @@ test('resolveTarget: a known field opens its own group and is named; an unknown 
   assert.deepEqual(resolveTarget([], { field: 'production.editorCards' }), { group: 'voice', field: 'production.editorCards' });
   assert.deepEqual(resolveTarget(['brand'], { field: 'ai.provider' }), { group: 'brand', field: null }, 'a field this screen does not draw is dropped');
   for (const odd of ['__proto__', 'constructor', '', 'a"b', ['x']]) assert.equal(resolveTarget([], { field: odd }).field, null, String(odd));
+});
+
+test('item 6: keyHref is the address of a key slot in Accounts, and the router resolves it to that group and slot; a name that is not a slot is the group itself', () => {
+  assert.equal(keyHref('anthropic_api_key'), '#/settings/accounts?field=anthropic_api_key');
+  assert.equal(keyHref('kaggle_api_token_3'), '#/settings/accounts?field=kaggle_api_token_3');
+  for (const odd of ['youtube_tokens', '__proto__', 'constructor', 'nope', '../x', '', null, undefined, 3]) assert.equal(keyHref(odd), '#/settings/accounts', String(odd));
+  assert.deepEqual(resolveTarget(['accounts'], { field: 'anthropic_api_key' }), { group: 'accounts', field: 'anthropic_api_key' });
 });
 
 test('resolveTarget: in Accounts the field names a part from a fixed list; any other name is dropped, and a part name counts nowhere else', () => {

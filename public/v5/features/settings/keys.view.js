@@ -12,7 +12,7 @@ const STATE_TONE = new Map([['saved', 'ok'], ['missing', 'off'], ['unreadable', 
 const SIGN_IN_TONE = new Map([['stored', 'ok'], ['none', 'off'], ['unknown', 'off']]);
 const REGIONS = Object.freeze(['keys-top', ...KEY_SLOTS.map((s) => `row-${s.name}`), 'signins']);
 
-/** The region names, in the order they are drawn (the page walks this list). */
+/** The region names, in the order they are drawn. The page fills the regions it finds in the frame; this list is for the tests (every region has markup, and none is missing from the frame). */
 export const keyRegionIds = () => REGIONS;
 
 function rowFrame({ name }, phone) {
@@ -20,7 +20,7 @@ function rowFrame({ name }, phone) {
   const hint = w.hint ? html`<span class="set-hint" id="key-h-${name}">${w.hint}</span>` : '';
   const described = w.hint ? raw(` aria-describedby="key-h-${name}"`) : '';
   const label = phone ? html`<b class="key-name" id="key-l-${name}">${w.label}</b>` : html`<label class="key-name" id="key-l-${name}" for="key-in-${name}">${w.label}</label>`;
-  const field = phone ? '' : html`<input class="set-in key-in" id="key-in-${name}" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="${K.pasteLabel}"${described} data-acc-input="key" data-fid="key-in:${name}">`;
+  const field = phone ? '' : html`<input class="set-in key-in" id="key-in-${name}" type="password" autocomplete="new-password" data-1p-ignore data-lpignore="true" autocapitalize="off" spellcheck="false" placeholder="${K.pasteLabel}"${described} data-acc-input="key" data-fid="key-in:${name}">`;
   return html`<li class="key-row" id="key-${name}" tabindex="-1"><div class="key-text">${label}${hint}</div>${field}<div data-region="row-${name}"></div></li>`;
 }
 
@@ -35,7 +35,7 @@ function topRegion(state, { phone }) {
   const note = phone ? html`<p class="set-note" data-tone="info">${K.phoneLine}</p>` : html`<p class="set-intro">${K.intro}</p>`;
   const refresh = phone ? '' : html`<div class="acc-act">${button({ act: 'refresh', fid: 'keys-refresh', label: K.refresh, small: true, locked: state.busy !== null })}</div>`;
   const reading = section.status === 'idle' || section.status === 'loading' ? html`<p class="acc-state" role="status">${K.loading}</p>` : '';
-  const failed = section.status === 'failed' ? partLine(section, { words: K.readFailed }) : '';
+  const failed = section.status === 'failed' ? partLine(section, { words: K.readFailed, id: 'keys' }) : '';
   return html`<div class="acc-head"><h3 id="acc-h-keys">${K.title}</h3></div>${note}${refresh}${reading}${failed}${messageView(state.message, 'group')}`;
 }
 
@@ -58,8 +58,8 @@ function rowRegion(slot, state, { phone }) {
     ? '' : button({ act: 'remove', fid: `key-remove:${slot}`, label: K.remove, small: true, locked, busy: at, extra: extra(K.removeAria) })}`;
   const c = state.confirm?.name === slot ? state.confirm : null;
   const sure = !c ? '' : c.kind === 'replace'
-    ? confirmView({ kind: 'replace', title: fill(K.replaceTitle, { name: w.label }), body: K.replaceBody, confirmLabel: K.replaceConfirm })
-    : confirmView({ kind: 'remove', title: fill(K.removeTitle, { name: w.label }), body: K.removeBody, confirmLabel: K.removeConfirm });
+    ? confirmView({ kind: 'replace', title: fill(K.replaceTitle, { name: w.label }), body: K.replaceBody, confirmLabel: K.replaceConfirm, part: 'key' })
+    : confirmView({ kind: 'remove', title: fill(K.removeTitle, { name: w.label }), body: K.removeBody, confirmLabel: K.removeConfirm, part: 'key' });
   return html`${head}${note}<div class="acc-act">${buttons}</div>${sure}${message}`;
 }
 

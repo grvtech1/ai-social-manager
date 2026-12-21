@@ -1,7 +1,7 @@
 // App v5 (UI3 Settings slice C1): what the Accounts group does, with no DOM in it (so the rules run under node --test).
 //   - It reads the four parts (GET /api/accounts, the Facebook switch, phone access, Telegram) and shows only what the app said; a damaged answer is
 //     "not known" for that part, never "connected" or "on". After EVERY change it reads the part again: the value pressed is never trusted.
-//   - A disconnect, turning Facebook off and removing a phone first open a confirm (the page starts focus on Cancel); nothing is sent until it is confirmed.
+//   - A disconnect, turning Facebook off, removing a phone and unpairing Telegram first open a confirm (the page starts focus on Cancel); nothing is sent until it is confirmed.
 //   - One request at a time across the whole group: a second press while one runs does nothing (a double click sends one request).
 //   - A phone sends nothing and reads nothing of phone access or Telegram (the app refuses both): every control says "Do this on the laptop".
 //   - A pasted token travels once, in the body of one request. It is in no state, no message and no error; the page empties its field before it calls us.
@@ -9,7 +9,7 @@
 // Every message comes from a code or from the state read back; the app's own words are never shown.
 import { accounts as S } from '../../strings/en.accounts.js';
 import {
-  platformOf, readAccounts, actionsOf, requestFor, tokenCheck, tokenBodyOf, pageChoice, choosePagesOf, errorKind, fill, secureAddress,
+  platformOf, readAccounts, actionsOf, requestFor, tokenCheck, tokenBodyOf, pageChoice, choosePagesOf, errorKind, fill, signInAddress,
 } from './accounts.model.js';
 import { FB_PATHS, readFbSwitch, fbRequest, readPreflight, preflightLines, readEligibility, eligibilityText } from './accounts.fb.model.js';
 import { readPhone, readPairing, readTelegram, phoneRequest, telegramRequest, deviceOf } from './accounts.phone.model.js';
@@ -33,7 +33,7 @@ const NAMES = Object.freeze(Object.keys(SECTIONS));
  * says whether this page is limited to a phone's rights; onPhone() is called when the app says "laptop only" (the page then limits itself too);
  * blocked() says another part of the page (the keys) has a request running, so this one waits.
  * Returns { state, subscribe, load, connect, askDisconnect, openToken, closeToken, submitToken, resetTrial, fbToggle, checkFb, serve, pair, hideCode,
- * askRemove, tgPair, tgTest, tgUnpair, confirm, cancel, canSubmitToken, destroy }.
+ * askRemove, tgPair, tgTest, askUnpair, confirm, cancel, canSubmitToken, destroy }.
  */
 export function createAccountsController({ request, phone = () => false, onPhone = () => {}, blocked = () => false, now = () => new Date(), timeZone }) {
   let state = Object.freeze({ accounts: part(), fb: part(), phone: part(), telegram: part(), eligibility: null, pairing: null, token: null, confirm: null, busy: null, message: null });
@@ -60,20 +60,25 @@ export function createAccountsController({ request, phone = () => false, onPhone
     return { pairing: null, message: say('codeGone', 'phone', 'info', S.phone.codeGone) };
   }
 
+  /** One read of a part. It returns what ITS OWN answer was (a `part`), also when a newer read has taken over and this answer is dropped. */
   async function readPart(name) {
     reads[name] += 1;
     const mine = reads[name];
     const current = () => alive && mine === reads[name];
+    let own;
     try {
       const data = SECTIONS[name].read(await read(request, READ_PATHS[name]), { now: now(), timeZone });
-      if (current()) set({ [name]: data ? part('ready', data) : part('failed', null, 'other'), ...afterRead(name, data) });
+      own = data ? part('ready', data) : part('failed', null, 'other');
+      if (current()) set({ [name]: own, ...afterRead(name, data) });
     } catch (err) {
       const kind = errorKind(err);
+      own = part('failed', null, kind);
       if (current()) {
         if (SECTIONS[name].laptop) tellPhone(kind);
-        set({ [name]: part('failed', null, kind) });
+        set({ [name]: own });
       }
     }
+    return own;
   }
 
   async function load() {
@@ -85,8 +90,9 @@ export function createAccountsController({ request, phone = () => false, onPhone
   }
 
   /**
-   * One change: send it, read the parts it touched again, and say what the state read back shows. `done` / `miss` are [kind, text] for "it shows
-   * what was asked" and "it does not"; `fail` is the [kind, text] an error of the app (not laptop, stale, offline) is told as.
+   * One change: send it, read the parts it touched again, and say what THE STATE THAT READ SHOWED (not the state from before the write, and not the
+   * state a newer read of the same part may have left meanwhile). `done` / `miss` are [kind, text] for "it shows what was asked" and "it does not";
+   * `fail` is the [kind, text] an error of the app (not laptop, stale, offline) is told as.
    */
   async function perform({ busy, scope, req, body, reread, check, done, miss, fail = null, onAnswer = null }) {
     if (!req) return;
@@ -101,13 +107,14 @@ export function createAccountsController({ request, phone = () => false, onPhone
     }
     if (!alive) return;
     if (!failure) onAnswer?.(answer);
-    await Promise.all(reread.map(readPart)); // never trust the pressed value: ask the app what is true now
+    const own = await Promise.all(reread.map(readPart)); // never trust the pressed value: ask the app what is true now
     if (!alive) return;
-    const unread = reread.some((n) => state[n].status !== 'ready');
+    const readBack = { ...state, ...Object.fromEntries(reread.map((n, i) => [n, own[i]])) }; // the state as the change's own re-read returned it
+    const unread = own.some((p) => p.status !== 'ready');
     let message;
     if (failure) message = failure === 'other' && fail ? say(fail[0], scope, 'error', fail[1]) : say(failure, scope);
     else if (unread) message = say('unread', scope);
-    else if (check(state)) message = say(done[0], scope, 'ok', done[1]);
+    else if (check(readBack)) message = say(done[0], scope, 'ok', done[1]);
     else message = say(miss[0], scope, miss[2] ?? 'info', miss[1]);
     set({ busy: null, message });
   }
@@ -129,7 +136,7 @@ export function createAccountsController({ request, phone = () => false, onPhone
     let failure = null;
     let url = null;
     try {
-      url = secureAddress((await send(request, req))?.authUrl);
+      url = signInAddress(id, (await send(request, req))?.authUrl); // only the host the app builds for this platform
       if (!url) failure = 'unsafeLink';
     } catch (err) {
       failure = errorKind(err);
@@ -201,13 +208,13 @@ export function createAccountsController({ request, phone = () => false, onPhone
       body = null; // the token is gone with the request
     }
     if (!alive) return;
-    await readPart('accounts');
+    const own = await readPart('accounts'); // what THIS re-read returned, whatever a newer read left meanwhile
     if (!alive) return;
     const platform = form.platform;
-    const card = cardOf(platform);
+    const card = own.data?.[platform] ?? null;
     if (pages) { set({ busy: null, token: Object.freeze({ platform, pages }), message: say('choosePage', scope, 'info', S.platforms.token.choosePage) }); return; }
     if (failure) { set({ busy: null, message: failure === 'other' ? say('tokenRejected', scope) : say(failure, scope) }); return; }
-    if (state.accounts.status !== 'ready') { set({ busy: null, token: null, message: say('unread', `platform:${platform}`) }); return; }
+    if (own.status !== 'ready') { set({ busy: null, token: null, message: say('unread', `platform:${platform}`) }); return; }
     const message = card?.status === 'connected' ? say('connected', `platform:${platform}`, 'ok', fill(S.said.connected, { name: S.platforms.names[platform] })) : say('notShown', `platform:${platform}`, 'info', S.said.notShown);
     set({ busy: null, token: null, message });
   }
@@ -319,13 +326,16 @@ export function createAccountsController({ request, phone = () => false, onPhone
     return perform({ busy: 'tg:test', scope: 'telegram', req: telegramRequest('test'), reread: ['telegram'], fail: TG_FAIL, check: () => true, done: ['tgTest', S.telegram.saidTest], miss: TG_FAIL });
   }
 
-  function tgUnpair() {
-    if (!ready() || refuseOnPhone('telegram') || !state.telegram.data?.paired) return undefined;
-    return perform({
-      busy: 'tg:unpair', scope: 'telegram', req: telegramRequest('unpair'), reread: ['telegram'], fail: TG_FAIL,
-      check: (s) => s.telegram.data?.paired === false, done: ['tgUnpair', S.telegram.saidUnpair], miss: ['notPaired', S.telegram.notPaired],
-    });
+  /** Unpair ends the pairing (a new code is needed to come back): it opens a question first, like every other way of disconnecting. */
+  function askUnpair() {
+    if (!ready() || refuseOnPhone('telegram') || !state.telegram.data?.paired) return;
+    set({ confirm: Object.freeze({ kind: 'tg-unpair' }), message: null });
   }
+
+  const unpairTelegram = () => perform({
+    busy: 'tg:unpair', scope: 'telegram', req: telegramRequest('unpair'), reread: ['telegram'], fail: TG_FAIL,
+    check: (s) => s.telegram.data?.paired === false, done: ['tgUnpair', S.telegram.saidUnpair], miss: ['notPaired', S.telegram.notPaired],
+  });
 
   // ---------- confirms ----------
   async function confirm() {
@@ -335,12 +345,13 @@ export function createAccountsController({ request, phone = () => false, onPhone
     if (c.kind === 'disconnect') await disconnect(c.platform);
     else if (c.kind === 'fb-off') await fbOff();
     else if (c.kind === 'remove') await removePhone(c.id);
+    else if (c.kind === 'tg-unpair') await unpairTelegram();
   }
 
   return Object.freeze({
     state: () => state,
     subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); },
-    load, connect, askDisconnect, openToken, closeToken, submitToken, canSubmitToken, resetTrial, fbToggle, checkFb, serve, pair, hideCode, askRemove, tgPair, tgTest, tgUnpair, confirm,
+    load, connect, askDisconnect, openToken, closeToken, submitToken, canSubmitToken, resetTrial, fbToggle, checkFb, serve, pair, hideCode, askRemove, tgPair, tgTest, askUnpair, confirm,
     cancel() { if (alive && state.confirm && !state.busy) set({ confirm: null }); },
     destroy() { alive = false; listeners.clear(); },
   });

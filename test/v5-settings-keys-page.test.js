@@ -304,6 +304,42 @@ test('when the page turns into a phone\'s the frame is written again with no fie
   assert.equal(r.box().frames, frames, 'a second redraw writes no new frame');
 });
 
+test('item 2: while the list could not be read Enter in a typed field sends nothing, keeps the text, and no question waits to appear after Refresh', { timeout: 10000 }, async () => {
+  const rules = { 'GET /api/secrets': { throw: refusal('offline', 0) } };
+  const app = fakeSecrets({ saved: ['openai_api_key'], rules });
+  const r = await opened({ app });
+  assert.match(r.region('keys-top').html, new RegExp(K.readFailed));
+  for (const name of ['openai_api_key', 'gemini_api_key']) {
+    r.field(name).value = FAKE;
+    r.key('Enter', r.field(name));
+    await flush();
+    assert.equal(r.field(name).value, FAKE, `${name}: the typed text stays where it is (it was not sent, so it is not taken)`);
+  }
+  assert.deepEqual(app.writes(), []);
+  assert.doesNotMatch(r.html(), /alertdialog/, 'no question, visible or not');
+  delete rules['GET /api/secrets'];
+  r.click(r.byAct('retry'));
+  await flush();
+  assert.match(r.region('row-openai_api_key').html, new RegExp(K.state.saved));
+  assert.doesNotMatch(r.html(), /alertdialog/, 'and none appears after the list is read again');
+  assert.equal(r.field('gemini_api_key').value, FAKE, 'the text typed meanwhile is still there');
+  assert.deepEqual(app.writes(), []);
+});
+
+test('item 5: typed() is true only while a key is typed in some field; wipe() makes it false; it answers yes or no, never the text', { timeout: 10000 }, async () => {
+  const r = await opened();
+  assert.equal(r.page.typed(), false);
+  r.field('gemini_api_key').value = FAKE;
+  assert.equal(r.page.typed(), true);
+  assert.equal(typeof r.page.typed(), 'boolean');
+  r.page.wipe();
+  assert.equal(r.page.typed(), false);
+  r.field('kaggle_api_token_3').value = FAKE2;
+  assert.equal(r.page.typed(), true, 'any of the 24 fields counts');
+  r.page.destroy();
+  assert.equal(r.page.typed(), false);
+});
+
 test('a page that was left draws nothing and answers no press; destroy empties a typed key', async () => {
   const app = fakeSecrets();
   const r = await opened({ app });

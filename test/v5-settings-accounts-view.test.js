@@ -20,7 +20,7 @@ const ready = (data) => part('ready', data);
 const accountsAnswer = (patch = {}) => ({
   youtube: { status: 'connected', account_name: 'My Channel', clientConfigured: true, last_error: RAW, ...patch.youtube },
   instagram: { status: 'disconnected', appConfigured: true, signInPossible: false, ...patch.instagram },
-  facebook: { status: 'connected', account_name: 'My Page', appConfigured: true, details: { link: 'https://example.test/page' }, ...patch.facebook },
+  facebook: { status: 'connected', account_name: 'My Page', appConfigured: true, details: { link: 'https://www.facebook.com/mypage' }, ...patch.facebook },
   mode: 'auto',
 });
 const fbAnswer = (patch = {}) => ({ on: true, offSince: null, unreadable: false, skipped: { count: 0, posts: [] }, willNotGoOut: { count: 0, posts: [] }, ...patch });
@@ -64,6 +64,38 @@ test('every part is drawn with a heading the section points at, ids and focus na
   assert.doesNotMatch(out, /\sstyle=/);
 });
 
+test('item 8: with every part unreadable (five Try again buttons) and a message with its own, no id and no focus name is repeated; a stale page the same', () => {
+  const msg = (over) => ({ tone: 'error', kind: 'offline', scope: 'group', text: S.errors.offline, retry: true, reload: false, ...over });
+  for (const [kind, over] of [['other', msg({})], ['stale', msg({ kind: 'stale', text: S.errors.stale, retry: false, reload: true })]]) {
+    const failed = Object.fromEntries(['accounts', 'fb', 'phone', 'telegram'].map((n) => [n, part('failed', null, kind)]));
+    const out = all(stateOf({ ...failed, message: over }));
+    assert.ok([...out.matchAll(/data-acc="(?:retry|reload)"/g)].length >= 5, `${kind}: every unreadable part has its own button`);
+    const ids = [...out.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1]);
+    assert.deepEqual(ids.filter((x, i) => ids.indexOf(x) !== i), [], `${kind}: unique ids`);
+    const fids = [...out.matchAll(/data-fid="([^"]+)"/g)].map((m) => m[1]);
+    assert.deepEqual(fids.filter((x, i) => fids.indexOf(x) !== i), [], `${kind}: unique focus names`);
+  }
+});
+
+test('item 8: a question has ids of its own part, so two questions of two parts (the accounts and the keys) never share an id', () => {
+  const out = all(stateOf({ confirm: { kind: 'disconnect', platform: 'youtube' } }));
+  assert.match(out, /aria-labelledby="acc-cf-t"/);
+  assert.match(out, /id="acc-cf-t"/);
+  assert.match(out, /id="acc-cf-d"/);
+});
+
+test('item 12: Unpair opens a question that starts on Cancel and sends nothing; the question names Telegram; a phone never sees it', () => {
+  const state = (over = {}) => stateOf({ confirm: { kind: 'tg-unpair' }, ...over }, { telegram: tgAnswer({ paired: true, chatHint: '4321' }) });
+  const out = draw(state());
+  const sure = out.telegram.match(/<div class="confirm acc-confirm"[\s\S]*?<\/div><\/div>/)?.[0] ?? '';
+  assert.match(sure, /data-acc-confirm="tg-unpair"/);
+  assert.ok(sure.includes(S.telegram.unpairTitle) && sure.includes(S.telegram.unpairBody));
+  assert.ok(sure.indexOf('data-acc="cancel"') > 0 && sure.indexOf('data-acc="cancel"') < sure.indexOf('data-acc="confirm"'), 'Cancel comes first');
+  assert.ok(sure.includes(S.telegram.unpairConfirm));
+  assert.equal(draw(stateOf({ confirm: null }, { telegram: tgAnswer({ paired: true, chatHint: '4321' }) })).telegram.includes('acc-confirm'), false, 'no question until Unpair is pressed');
+  assert.doesNotMatch(all(state(), true), /acc-confirm|<button/);
+});
+
 test('the cards say connected only for a connected account; the chip is words, and each state has the right buttons', () => {
   const out = draw(stateOf());
   assert.match(out['card-youtube'], new RegExp(`class="chip" data-tone="ok">${S.platforms.status.connected}<`));
@@ -73,7 +105,7 @@ test('the cards say connected only for a connected account; the chip is words, a
   assert.match(out['card-instagram'], new RegExp(`data-tone="off">${S.platforms.status.off}<`));
   assert.ok(btn(out['card-instagram'], 'token-open'), 'Instagram offers the pasted token');
   assert.ok(btn(out['card-facebook'], 'token-open'), 'Facebook offers a new token');
-  assert.ok(out['card-facebook'].includes('href="https://example.test/page"'));
+  assert.ok(out['card-facebook'].includes('href="https://www.facebook.com/mypage"'));
   assert.match(out['card-facebook'], /rel="noopener noreferrer"/);
 });
 
@@ -114,7 +146,13 @@ test('the pasted-token form is not drawn until it is opened, then it is a passwo
   assert.equal(out['token-facebook'], '');
   const field = out['token-instagram'].match(/<input[^>]*>/)[0];
   assert.match(field, /type="password"/);
-  assert.match(field, /autocomplete="off"/);
+  assert.match(field, /autocomplete="new-password"/, 'item 10: Chrome ignores "off" on a password field');
+  assert.match(field, /data-1p-ignore/);
+  assert.match(field, /data-lpignore="true"/);
+  assert.match(field, /autocapitalize="off"/);
+  assert.match(field, /spellcheck="false"/);
+  assert.doesNotMatch(field, /\sname=/, 'no name: nothing for a password manager to file the token under');
+  assert.doesNotMatch(out['token-instagram'], /<form/);
   assert.match(field, /data-acc-input="token"/);
   assert.doesNotMatch(field, /\svalue=/, 'nothing is ever written into the field by us');
   assert.match(out['token-instagram'], /<label[^>]*for="acc-tok-in-instagram"/);

@@ -67,6 +67,9 @@ export function resolveTarget(rest = [], params = {}) {
 /** The address of a field of this screen; '#/settings' for anything else. */
 export const fieldHref = (path) => (typeof path === 'string' && GROUP_OF_FIELD.has(path) ? `#/settings/${GROUP_OF_FIELD.get(path)}?field=${encodeURIComponent(path)}` : '#/settings');
 
+/** The address of a key slot in the Accounts group (it only scrolls there and puts focus on the field); the group itself for a name that is not a slot. */
+export const keyHref = (name) => (keySlotOf(name) ? `#/settings/accounts?field=${encodeURIComponent(name)}` : '#/settings/accounts');
+
 /**
  * The screen's state from the server's answer: { data: { settings, memory, problems }, hostname }.
  * `readOnly` is a hint for the page (a phone cannot change settings); the server is the real gate and still refuses.
