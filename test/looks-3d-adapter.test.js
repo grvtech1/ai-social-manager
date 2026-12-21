@@ -14,7 +14,7 @@ import { adapterFor, makesNow, shotStatus, startShot } from '../src/looks/shot-r
 import { lineHash } from '../src/looks/text-hash.js';
 import { DISCLOSURE } from '../src/web/engine-reels-support.js';
 import { setupScript } from './looks-make-helpers.js';
-import { finishMaster, finishPreview, queueShotJob, setStatus, world3d } from './looks-master-helpers.js';
+import { finishMaster, finishPreview, queueShotJob, real, setStatus, world3d } from './looks-master-helpers.js';
 
 function world(t) {
   const f = setupScript();
@@ -215,7 +215,7 @@ test('guard (green before and after): a master asks for no more than a preview d
   assert.equal(rows(w.db).length, 3, 'nothing was queued');
 });
 
-test('a line with a succeeded preview and a NEWER succeeded master: the preview status reads the preview, the master status reads the master, and neither reports "gone" for the other', async (t) => {
+test('a line with a succeeded preview and a NEWER succeeded master: the preview status reads the preview, the master status reads the master, and neither reports "gone" for the other', real, async (t) => {
   const w = world3d(t);
   const preview = queueShotJob(w, { mode: 'preview', status: 'succeeded' });
   finishPreview(w, preview);
@@ -231,7 +231,7 @@ test('a line with a succeeded preview and a NEWER succeeded master: the preview 
   assert.equal(m.error, null);
 });
 
-test('a master status of a line with only a preview is "none"; a preview status of a line with only a master is "none"', async (t) => {
+test('a master status of a line with only a preview is "none"; a preview status of a line with only a master is "none"', real, async (t) => {
   const onlyPreview = world3d(t);
   finishPreview(onlyPreview, queueShotJob(onlyPreview, { mode: 'preview', status: 'succeeded' }));
   assert.equal(masterStatus(onlyPreview).state, 'none', 'the preview is not a master');
