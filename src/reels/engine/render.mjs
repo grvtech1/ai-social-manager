@@ -12,6 +12,7 @@ import path from 'node:path';
 import { requireFreeSpace, freeMB, OUT_DIR, SYSTEM_DRIVE, CHROME_VERSION } from './lib/paths.mjs';
 import { loadSpec, pageSpec, specDuration, mouthPath } from './lib/spec.mjs';
 import { lintSpec } from './lib/lint.mjs';
+import { renderProfile } from './lib/shot-profile.mjs';
 import { printLint } from './lint-spec.mjs';
 import { startEncoder, probeVideo } from './lib/ff.mjs';
 import { withSession } from './lib/session.mjs';
@@ -64,7 +65,7 @@ async function renderSegment(sess, { ps, fps, f0, f1, file, enc, shot }) {
 function prevSeries(scratch, wins, k) {
   const p = k > 0 ? readWindow(scratch, wins[k - 1]) : null;
   if (!p?.man.motion || !p.man.lastY) return null;
-  return { motion: Float32Array.from(p.man.motion), mz: p.man.mz ? Float32Array.from(p.man.mz) : null, last: fromB64(p.man.lastY), key: p.man.key };
+  return { motion: Float32Array.from(p.man.motion), mz: p.man.mz ? Float32Array.from(p.man.mz) : null, last: fromB64(p.man.lastY), key: p.man.key, stillIn: p.man.stillIn ?? 0 };
 }
 
 /** the mouth schedule of S. A current one needs nothing; a rebuild (Rhubarb + the shared out folder) happens only while this process holds the render lock, so two queued renders cannot
@@ -90,7 +91,7 @@ async function main(ctx) {
 }
 
 async function renderReel(ctx, S, cfg, lockWaitMs) {
-  const { fps, scratch, gateMode, preview } = cfg, bar = barHash();
+  const { fps, scratch, gateMode, preview } = cfg, { profile, hide } = renderProfile(S.raw), bar = barHash(profile);       // profile 'shot' (the app's one-beat b-roll): no presenter / headline / strip on screen, the shot gate
   const dur = specDuration(S);
   const from = numberOpt(opt, 'from', 0), to = numberOpt(opt, 'to', dur), out = opt('out');
   const dry = args.includes('--dry-run'), windowsOnly = args.includes('--windows-only');
@@ -112,7 +113,7 @@ async function renderReel(ctx, S, cfg, lockWaitMs) {
   const frames = todo.reduce((n, w) => n + (w.f1 - w.f0), 0), est = estimateMinutes(frames, gpuName, preview);
   const gpuNote = gpuInfo.reason === 'explicit' ? 'asked for' : gpuInfo.verified ? 'verified for this machine' : `SLOW PATH, ${gpuInfo.detail}`;
   console.log(`render ${path.basename(S.file)} ${from}-${to} s -> windows ${lo.k}..${hi.k} (${lo.a}-${hi.b} s${lo.f0 !== f0 || hi.f1 !== f1 ? ', widened to whole windows' : ''}): ${wins.length - todo.length} cached, ${todo.length} to render`
-    + `${preview ? ', PREVIEW 540x960' : ''}; gpu ${gpuName} (${gpuNote}); ${SYSTEM_DRIVE} free ${free} MB; scratch ${scratch}`);
+    + `${preview ? ', PREVIEW 540x960' : ''}${profile ? `, ${profile.toUpperCase()} profile` : ''}; gpu ${gpuName} (${gpuNote}); ${SYSTEM_DRIVE} free ${free} MB; scratch ${scratch}`);
   if (todo.length) console.log(`  to render: ${todo.map((w) => `w${w.k}[${w.a}-${w.b}s ${w.beats.join('/')}]`).join(' ')}  = ${frames} frames, estimate ~${est.minutes.toFixed(1)} min at ${est.fps} frames/s`);
   let renderedWins = 0, usedGpu = plannedGpu.gpu;
   const state = () => ({ windows: { total: wins.length, cached: wins.length - todo.length, rendered: renderedWins }, gpu: usedGpu, lock: { waitedS: lockWaitedS() } });
@@ -135,7 +136,7 @@ async function renderReel(ctx, S, cfg, lockWaitMs) {
 
   const t0 = Date.now(); let rendered = 0, failed = null;
   if (todo.length) {
-    await withSession(S, { gpu: cfg.gpuReq, mouthFile, motionOff: cfg.motion === 'off', dsf: cfg.dsf, fxLock: !args.includes('--no-fx-lock'), maxWaitMs: lockWaitMs, owner: `reel engine runner (render.mjs ${path.basename(S.file)} ${lo.a}-${hi.b}s)` }, async (sess) => {
+    await withSession(S, { gpu: cfg.gpuReq, hide, mouthFile, motionOff: cfg.motion === 'off', dsf: cfg.dsf, fxLock: !args.includes('--no-fx-lock'), maxWaitMs: lockWaitMs, owner: `reel engine runner (render.mjs ${path.basename(S.file)} ${lo.a}-${hi.b}s)` }, async (sess) => {
       console.log(`gpu: ${sess.gpu}`);
       usedGpu = sess.gpuInfo ?? gpuReport(gpuInfo, { requested: cfg.gpuReq, used: sess.gpu }).gpu; ctx.set({ gpu: usedGpu });   // sess.gpuInfo = { requested, used, verified, slowPath, renderer, reason } after session.mjs' renderer check
       (sess.warnings || []).forEach((w) => ctx.warn(w.code, w.msg));                       // gpu_renderer_mismatch, gpu_fallback, chrome_no_sandbox
@@ -161,13 +162,13 @@ async function renderReel(ctx, S, cfg, lockWaitMs) {
           if (gated) {                                          // the gate reads the finished .part.mp4: the window only becomes visible (commitWindow) once the gate has run
             const prev = prevSeries(scratch, all, cur.k);
             prevKey = prev?.key ?? null;
-            g = gateSegment({ file: part, from: cur.a, ps, reports, prev, fps, dur: n / fps, scale: cfg.dsf });
+            g = gateSegment({ file: part, from: cur.a, ps, reports, prev, fps, dur: n / fps, scale: cfg.dsf, profile });
             printGate(g, `w${pad(cur.k)}`);
           }
           const accepted = gated && !g.ok && gateMode === 'warn';
           commitWindow(scratch, cur, part, { engine: ENGINE, bar, frames: n, gpu: sess.gpu, chromeVersion: sess.chromeVersion ?? CHROME_VERSION, preview, enc: cfg.enc, secs: +secs.toFixed(1), timing: { seek: Math.round(tm.seek), shot: Math.round(tm.shot), write: Math.round(tm.write) }, beats: cur.beats, scenes: cur.scenes,
             gate: g.skipped ? { ok: null, skipped: true } : { ok: g.ok, failures: g.failures, metrics: g.metrics, accepted, prevKey },
-            motion: Array.from(g.motion, (x) => +x.toFixed(3)), mz: Array.from(g.mz || [], (x) => +x.toFixed(4)), firstY: g.first ? toB64(g.first) : null, lastY: g.last ? toB64(g.last) : null });
+            motion: Array.from(g.motion, (x) => +x.toFixed(3)), mz: Array.from(g.mz || [], (x) => +x.toFixed(4)), firstY: g.first ? toB64(g.first) : null, lastY: g.last ? toB64(g.last) : null, ...(profile ? { stillIn: g.stillIn } : {}) });
           done = cur; renderedWins++; ctx.set(state());
           if (gated && !g.ok && gateMode === 'on') { failWindow(scratch, cur); failed = g; }
         }
@@ -178,8 +179,8 @@ async function renderReel(ctx, S, cfg, lockWaitMs) {
   }
   if (failed) throw new EngineError('gate_failed', `STOP: gate failed, first bad timecode ${failed.failures.find((f) => f.t !== null)?.t ?? 'n/a'} s. Finished windows stay cached in ${scratch}; fix and re-run: only the failed window re-renders.`, { failures: failed.failures.slice(0, 10).map((f) => ({ check: f.check, t: f.t, msg: f.msg })) });
 
-  // a window whose neighbour was re-rendered after its own gate ran: redo only its rolling changes/min verdict from the stored series (no video needed)
-  if (gateMode === 'on') {
+  // a window whose neighbour was re-rendered after its own gate ran: redo only its rolling changes/min verdict from the stored series (no video needed). A shot has no such rule
+  if (gateMode === 'on' && !profile) {
     all = keys();
     for (const w of windowsForRange(all, f0, f1)) {
       const c = readWindow(scratch, w);

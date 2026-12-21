@@ -312,6 +312,18 @@ test('the switch is off: a 3D line WITH a saved shot gains `saved` (the reader\'
   assert.deepEqual({ ...s1.saved }, { verdict: 'verified', reason: null }, 'the shot of the words now is the one read, not the newest of other words');
 });
 
+test('P08 C5: a saved shot of a Paper route (his own drawing) is not the 3D line\x27s: the line says nothing about it, with the switch off or on', real, async (t) => {
+  const { w, master } = withMaster(t);
+  await finishMasterRow(w, master);
+  await plantSaved(t, w);
+  w.db.run("UPDATE assets SET meta_json = json_set(meta_json, '$.shot.origin.route', 'riso-still') WHERE json_extract(meta_json, '$.shot.line.lineId') = 's1'");
+  for (const settings of [{}, { engineReels: { shotPromotion: true } }]) {
+    const s1 = ofLine(spied(w, { settings, lines: seconds1(w) }).out, 's1');
+    assert.ok(!s1.saved, JSON.stringify(settings));
+    assert.notEqual(s1.master?.state, 'saved', JSON.stringify(settings));
+  }
+});
+
 test('the switch is off: a saved shot of OTHER words only is still `saved` (its own verdict: stale, wrong_text), and a saved shot of another line is not this line\'s', real, async (t) => {
   const { w, master } = withMaster(t);
   await finishMasterRow(w, master);

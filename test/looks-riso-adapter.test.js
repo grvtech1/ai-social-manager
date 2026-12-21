@@ -14,6 +14,8 @@ import { enqueue } from '../src/jobs/queue.js';
 import { getStepById, insertStep, updateStep } from '../src/riso/steps-store.js';
 import { slugFor } from '../src/riso/from-content/folder.js';
 import { JPEG, SHA, putStills, risoShot, risoVideo, risoWorld } from './looks-riso-helpers.js';
+import { real, routesOf } from './looks-master-helpers.js';
+import { callPick, fixtureFile, reuseWorld } from './looks-reuse-helpers.js';
 
 const pack = () => ({ sha12: SHA });
 function world(over = {}) {
@@ -389,4 +391,33 @@ test('availability: the switch off, no pack or no D: drive each say why, in plai
   assert.match(noDrive.reason, /second drive is not connected/);
   assert.equal(noDrive.waits, 'drive');
   for (const a of [off, noPack, noDrive]) assert.ok(a.fix.length > 5);
+});
+
+// ---- P08 C5: his own Paper drawing is a saved shot, never a Paper run ----
+
+test('P08 C5: picking his own Paper drawing starts no Paper run: the start function is not called, no job, step or episode is added, and Next: Post still has no Paper look', real, async (t) => {
+  const w = reuseWorld(t, { promotion: true });
+  const started = [];
+  const spied = makeRiso({ activePack: pack, startRun: (...args) => { started.push(args); throw new Error('a pick must not start a run'); } });
+  const counts = () => ({
+    jobs: w.db.get('SELECT COUNT(*) AS n FROM jobs').n,
+    steps: w.db.get('SELECT COUNT(*) AS n FROM riso_steps').n,
+    episodes: w.db.get('SELECT COUNT(*) AS n FROM riso_episodes').n,
+  });
+  const before = counts();
+  const reply = await callPick(routesOf(w), w, 's2', { kind: 'drawing', file: await fixtureFile('png') });
+  assert.equal(reply.status, 200, JSON.stringify(reply.body));
+  assert.deepEqual(counts(), before, 'the jobs, the Paper steps and the episodes are as they were');
+  assert.deepEqual(started, []);
+  const read = spied.status(w.db, { contentId: w.item.id, versionId: w.version.id, lineId: 's2', look: 'riso' });
+  assert.equal(read.state, 'none', 'the Paper maker sees no run: the pick is a saved shot, not a run');
+  assert.deepEqual(started, [], 'reading the line does not start one either');
+  assert.deepEqual([...VIDEO_LOOKS], ['face', 'text', 'screen', 'clip'], 'a saved Paper drawing goes in as an AI clip; the look itself is still not a video look');
+});
+
+test('P08 C5: the code of a pick names neither the Paper maker, nor its start function, nor the shot start (a direct import check)', () => {
+  for (const name of ['src/looks/shot-reuse.js', 'src/looks/reuse-media.js', 'src/looks/pick-rows.js', 'src/looks/stage-timeline.js', 'src/web/upload-head.js']) {
+    const src = fs.readFileSync(new URL(`../${name}`, import.meta.url), 'utf8');
+    assert.doesNotMatch(src, /adapters\/riso\.js|from-content\/start|startFromContent|startShot|shot-render\.js/, name);
+  }
 });

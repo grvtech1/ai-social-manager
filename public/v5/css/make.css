@@ -9,7 +9,7 @@
 .make-page h3 { font-size: 15px; font-weight: 900; }
 .mk-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .mk-why { font-size: 12px; color: var(--muted); }
-.mk-fix { display: block; margin-top: 3px; font-size: 11.5px; font-weight: 400; color: var(--ink2); }
+.mk-fix { display: block; margin-top: 3px; font-size: 12px; font-weight: 400; color: var(--ink2); }
 .mk-fix b { color: var(--ink); font-weight: 900; }
 .mk-keys { margin-top: 10px; font-size: 12px; color: var(--muted); }
 
@@ -19,9 +19,9 @@
 .mk-hint { color: var(--muted); margin-top: 6px; font-size: 14px; }
 .mk-hint b { color: var(--ink); }
 .mk-acts { display: flex; align-items: flex-start; gap: 8px; flex-wrap: wrap; }
-.mk-prog { display: flex; align-items: center; gap: 10px; height: 40px; font-size: 13px; color: var(--muted); white-space: nowrap; }
+.mk-prog { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; height: auto; min-height: 40px; font-size: 13px; color: var(--muted); white-space: normal; } /* a long headline ("3 of 4 shots can go in. 1 needs a change.") wraps, it never widens the page */
 .mk-prog .mk-pb { width: 120px; height: 8px; }
-.mk-rt { font-family: Mono, monospace; font-size: 12px; font-variant-numeric: tabular-nums; }
+.mk-rt { min-width: 0; font-family: Mono, monospace; font-size: 12px; font-variant-numeric: tabular-nums; }
 .mk-rt b { color: var(--ink); font-weight: 400; }
 .mk-next { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
 .mk-next .mk-why { max-width: 240px; text-align: right; }
@@ -177,7 +177,7 @@
 .vw-readings { margin-top: 8px; }
 
 /* the selected shot: preview + line | Show this line as | side buttons */
-.mk-sel { display: grid; grid-template-columns: minmax(0, 400px) minmax(0, 1fr) 210px; gap: 16px; align-items: stretch; margin-top: 14px; }
+.mk-sel { display: grid; grid-template-columns: minmax(0, 400px) minmax(0, 1fr) 270px; gap: 16px; align-items: stretch; margin-top: 14px; }
 /* the shot card fills its height: a larger preview, and the preview + words centred in the card (never an empty bottom) */
 .mk-shotbox { display: grid; grid-template-columns: 172px minmax(0, 1fr); gap: 16px; align-items: start; align-content: center; }
 .mk-bfr { aspect-ratio: 9 / 16; border-radius: 14px; box-shadow: 0 0 0 1px rgba(17,17,17,.1), 0 14px 26px -16px rgba(17,17,17,.45); }
@@ -202,18 +202,23 @@
 .mk-nm .mk-prev { margin-left: 0; } /* the tag goes under the name when the tile is narrow (390 px: three tiles a row) */
 .mk-use { position: absolute; left: 6px; bottom: 6px; z-index: 1; padding: 2px 6px; border-radius: 5px; background: var(--yellow); color: var(--ink); font-size: 10.5px; font-weight: 900; box-shadow: 0 0 0 1.5px var(--ink); }
 .mk-ds { margin-top: 1px; font-size: 12px; color: var(--muted); }
-.mk-off { margin-top: 6px; font-size: 11.5px; line-height: 1.35; color: var(--warn-ink); }
-.mk-side { display: grid; gap: 8px; align-content: start; }
+.mk-off { margin-top: 6px; font-size: 12px; line-height: 1.35; color: var(--warn-ink); }
+.mk-side { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; align-content: start; overflow-wrap: anywhere; } /* one column no child can widen: a long button or note stays in the card */
+.mk-side > * { min-width: 0; }
 .mk-side .btn { width: 100%; justify-content: flex-start; }
 .mk-note { margin-top: 4px; font-size: 12px; color: var(--muted); }
 .mk-shottext { display: grid; gap: 4px; }
 .mk-shottext label { font-size: 13px; font-weight: 700; color: var(--ink); }
 .mk-ta { width: 100%; min-height: 72px; padding: 8px 10px; border: 1.5px solid var(--line); border-radius: 10px; background: var(--card); color: var(--ink); resize: vertical; }
 .mk-ta:disabled { background: var(--well); color: var(--muted); }
+.mk-reuse { display: grid; gap: 4px; }
+.mk-reuse label { font-size: 13px; font-weight: 700; color: var(--ink); }
+.mk-reuse input { width: 100%; min-height: 40px; padding: 8px 10px; border: 1.5px solid var(--line); border-radius: 10px; background: var(--card); color: var(--ink); }
+.mk-reuse input:disabled { background: var(--well); color: var(--muted); }
 .mk-watch a { font-size: 13px; font-weight: 700; color: var(--link); text-decoration: underline; }
 .mk-laptop { font-size: 12.5px; font-weight: 700; color: var(--warn-ink); }
 .mk-wait { font-size: 12.5px; font-weight: 700; color: var(--warn-ink); }
-.mk-watch { display: block; margin-top: 4px; }
+.mk-watch { display: block; margin-top: 4px; text-wrap: balance; }
 
 /* loading and other states */
 .mk-skel-head { height: 64px; margin: 6px 0 14px; border-radius: 14px; background: var(--well); }
@@ -269,6 +274,9 @@
   .mk-vst { align-items: flex-start; }
   .mk-vs { white-space: normal; }
   .mk-shotbox { grid-template-columns: 110px minmax(0, 1fr); }
+  .make-page .mk-bfr .tag.t-riso, .make-page .mk-fr .tag.t-riso { text-transform: none; letter-spacing: 0; font-size: 10px; overflow: visible; text-overflow: clip; } /* "Paper drawing" is the one long look name: it fits the 110 px frame, never cut to "PAPER DRA..." */
+  .mk-info .pick { flex-wrap: wrap; row-gap: 6px; } /* the note goes under the tag, not into a one-word column */
+  .mk-info .pick > span:not(.k) { flex: 1 1 100%; min-width: 0; }
   .mk-line { font-size: 15px; }
   .mk-opts { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .mk-keys { display: none; }

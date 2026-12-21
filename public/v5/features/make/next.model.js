@@ -1,30 +1,53 @@
 // App v5 P1D (PR D8): "Next: Post" on the Make screen (pure). The button is on only when every line has a look the video can take,
 // every shot is made and none is being made. Otherwise it is off and `why` says what to do, in the words the screen already uses.
 import { STRINGS, fmt } from '../../strings/en.js';
-import { notReadyNumbers, recordingGone } from './board.model.js';
+import { APPLY_LOOKS, canPickFile, notReadyNumbers, stoppers } from './board.model.js';
 
 const M = STRINGS.make;
-// The looks that could go into the video before the server told us what each look can do (an old server). The live answer is
-// state.capabilities[look].canApply (make.data.js uses this list only as the fallback for a missing or damaged entry).
-export const APPLY_LOOKS = Object.freeze(['face', 'text', 'screen', 'clip']);
+export { APPLY_LOOKS }; // board.model.js: the looks that could go into the video before the server said what each look can do
 
 /** '7' | '7 and 8' | '5, 7 and 8'. */
 export const listText = (ns) => (ns.length < 2 ? String(ns[0] ?? '') : `${ns.slice(0, -1).join(', ')} and ${ns.at(-1)}`);
 
-/** { can, why }: `why` is the sentence under the button (what to do when it is off). */
+/**
+ * The server's sentences for the 3D, Paper, AI clip and Real screen lines that show his own media or open a face-first video (`block`, src/looks/shot-blocks.js): for the 3D lines, then
+ * Paper, AI clip and Real screen, his media first, then the opening; '' for none. Each look says what could not go in (a 3D shot, a Paper drawing, an AI clip, a captured page).
+ */
+/** The key of M.blockWhat for a line: a Real screen line that plays his recording is "a screen recording", not "a captured page" (apply-looks.js whatOf says the same). */
+const whatKey = (l) => (l.look === 'screen' && l.evidence?.kind === 'recording' ? 'recording' : l.look);
+
+export function blockedSentence(lines) {
+  return Object.entries(M.blockWhat).flatMap(([key, what]) => {
+    const numbers = (block) => lines.filter((l) => whatKey(l) === key && l.block === block).map((l) => l.n);
+    const media = numbers('media');
+    const opening = numbers('opening');
+    return [
+      ...(media.length ? [fmt(media.length === 1 ? M.blockMediaOne : M.blockMediaMany, { list: listText(media), what })] : []),
+      ...(opening.length ? [fmt(M.blockOpening, { list: listText(opening), what })] : []),
+    ];
+  }).join(' ');
+}
+
+/** The button that takes his own file, named after the sentence "cannot go into the video yet" where it is on the shot (a Paper line with no drawing yet). '' = none. */
+const pickClause = (state, line) => (line.look === 'riso' && canPickFile(state, line) ? ` ${fmt(M.orPick, { button: M.reuse.drawingButton })}` : '');
+
+/** { can, why }: `why` is the sentence under the button (what to do when it is off). The lines it stops on are `stoppers` (board.model.js): the headline counts the same ones. */
 export function nextState(state) {
   if (!state.lines.length) return Object.freeze({ can: false, why: '' });
   if (!state.canWrite) return Object.freeze({ can: false, why: M.laptop });
-  const capture = state.lines.filter((l) => l.evidence?.status === 'capture_required').map((l) => l.n); // the server refuses these too
-  if (capture.length) return Object.freeze({ can: false, why: fmt(capture.length === 1 ? M.captureOne : M.captureMany, { list: listText(capture) }) });
-  const bad = state.lines.filter((l) => l.look && !(state.capabilities?.[l.look]?.canApply ?? APPLY_LOOKS.includes(l.look)));
-  if (bad.length === 1) {
-    const look = state.looks.find((l) => l.key === bad[0].look)?.name ?? bad[0].look;
-    return Object.freeze({ can: false, why: fmt(M.cannotOne, { n: bad[0].n, look }) });
+  const stop = stoppers(state);
+  if (stop.capture.length) return Object.freeze({ can: false, why: fmt(stop.capture.length === 1 ? M.captureOne : M.captureMany, { list: listText(stop.capture.map((l) => l.n)) }) }); // the server refuses these too
+  const shut = blockedSentence(state.lines); // a look the video would never play (3D, Paper, AI clip, Real screen): the server refuses it too, before anything is asked to be made
+  if (shut) return Object.freeze({ can: false, why: shut });
+  // A 3D line goes in only with its saved full-size shot (the server's `canApply`, sent while the switch is on); a look that cannot go in at all is named first.
+  const { cannot, unsaved } = stop;
+  if (cannot.length === 1) {
+    const look = state.looks.find((l) => l.key === cannot[0].look)?.name ?? cannot[0].look;
+    return Object.freeze({ can: false, why: `${fmt(M.cannotOne, { n: cannot[0].n, look })}${pickClause(state, cannot[0])}` });
   }
-  if (bad.length) return Object.freeze({ can: false, why: fmt(M.cannotMany, { list: listText(bad.map((l) => l.n)) }) });
-  const gone = state.lines.filter(recordingGone).map((l) => l.n); // the server refuses these too
-  if (gone.length) return Object.freeze({ can: false, why: fmt(gone.length === 1 ? M.recordingGoneOne : M.recordingGoneMany, { list: listText(gone) }) });
+  if (cannot.length) return Object.freeze({ can: false, why: fmt(M.cannotMany, { list: listText(cannot.map((l) => l.n)) }) });
+  if (unsaved.length) return Object.freeze({ can: false, why: fmt(unsaved.length === 1 ? M.notSavedOne : M.notSavedMany, { list: listText(unsaved.map((l) => l.n)) }) });
+  if (stop.gone.length) return Object.freeze({ can: false, why: fmt(stop.gone.length === 1 ? M.recordingGoneOne : M.recordingGoneMany, { list: listText(stop.gone.map((l) => l.n)) }) }); // the server refuses these too
   const notMade = notReadyNumbers(state);
   if (notMade.length) return Object.freeze({ can: false, why: fmt(notMade.length === 1 ? M.notMadeOne : M.notMadeMany, { list: listText(notMade) }) });
   return Object.freeze({ can: true, why: M.nextReady });

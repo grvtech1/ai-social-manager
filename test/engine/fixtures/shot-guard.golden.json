@@ -1,0 +1,695 @@
+{
+  "recorded": "d23bef5 (unchanged code), REEL_SETTINGS=<an isolated settings file>",
+  "lint": {
+    "demo": {
+      "errors": [],
+      "warnings": [
+        {
+          "code": "LIGHT",
+          "msg": "range is 12.0 s: light/dark share (75%) is only checked on >= 20 s"
+        },
+        {
+          "code": "THEMEFLIP",
+          "msg": "beat b3: paper -> dark on a hard cut flips the whole frame's luma in one frame: use in {type:\"crossfade\", dur:0.2} or declare hard:true",
+          "beat": "b3"
+        },
+        {
+          "code": "THEMEFLIP",
+          "msg": "beat b4: dark -> paper on a hard cut flips the whole frame's luma in one frame: use in {type:\"crossfade\", dur:0.2} or declare hard:true",
+          "beat": "b4"
+        },
+        {
+          "code": "THEMEFLIP",
+          "msg": "beat b7: dark -> paper on a hard cut flips the whole frame's luma in one frame: use in {type:\"crossfade\", dur:0.2} or declare hard:true",
+          "beat": "b7"
+        },
+        {
+          "code": "FLIPDENSITY",
+          "msg": "4 paper/dark flips within 6.0 s from 3.0 s: merge or lengthen beats"
+        }
+      ],
+      "stats": {
+        "beats": 8,
+        "changes": 15,
+        "changesPerMin": 75,
+        "lightShare": 0.75,
+        "distinctPoses": 8
+      }
+    },
+    "demo-range-0-8": {
+      "errors": [],
+      "warnings": [
+        {
+          "code": "LIGHT",
+          "msg": "range is 8.0 s: light/dark share (75%) is only checked on >= 20 s"
+        },
+        {
+          "code": "THEMEFLIP",
+          "msg": "beat b3: paper -> dark on a hard cut flips the whole frame's luma in one frame: use in {type:\"crossfade\", dur:0.2} or declare hard:true",
+          "beat": "b3"
+        },
+        {
+          "code": "THEMEFLIP",
+          "msg": "beat b4: dark -> paper on a hard cut flips the whole frame's luma in one frame: use in {type:\"crossfade\", dur:0.2} or declare hard:true",
+          "beat": "b4"
+        },
+        {
+          "code": "FLIPDENSITY",
+          "msg": "4 paper/dark flips within 6.0 s from 3.0 s: merge or lengthen beats"
+        }
+      ],
+      "stats": {
+        "beats": 6,
+        "changes": 10,
+        "changesPerMin": 75,
+        "lightShare": 0.75,
+        "distinctPoses": 8
+      }
+    },
+    "range": {
+      "errors": [],
+      "warnings": [
+        {
+          "code": "LIGHT",
+          "msg": "range is 3.0 s: light/dark share (50%) is only checked on >= 20 s"
+        },
+        {
+          "code": "THEMEFLIP",
+          "msg": "beat r2: paper -> dark on a hard cut flips the whole frame's luma in one frame: use in {type:\"crossfade\", dur:0.2} or declare hard:true",
+          "beat": "r2"
+        }
+      ],
+      "stats": {
+        "beats": 2,
+        "changes": 5,
+        "changesPerMin": 100,
+        "lightShare": 0.5,
+        "distinctPoses": 8
+      }
+    }
+  },
+  "pageSpec": {
+    "demo": {
+      "version": 1,
+      "title": "engine demo",
+      "fps": 30,
+      "duration": 12,
+      "size": [
+        1080,
+        1920
+      ],
+      "chapters": [
+        {
+          "id": "one",
+          "a": 0,
+          "b": 6,
+          "label": "// 01 - one"
+        },
+        {
+          "id": "two",
+          "a": 6,
+          "b": 12,
+          "label": "// 02 - two"
+        }
+      ],
+      "counter": [
+        {
+          "t": 0,
+          "text": "DEMO 1"
+        },
+        {
+          "t": 6,
+          "text": "DEMO 2"
+        }
+      ],
+      "tracker": {
+        "title": "// demo tracker",
+        "icon": "dot",
+        "slots": [
+          {
+            "ev": "s1",
+            "n": "7",
+            "u": "pts",
+            "t": 3
+          },
+          {
+            "ev": "s2",
+            "n": "12",
+            "u": "pts",
+            "t": 9
+          }
+        ]
+      },
+      "motion": {
+        "drift": 1,
+        "parallax": 1,
+        "float": 1,
+        "glint": 1,
+        "grain": 1,
+        "bloom": 1
+      },
+      "beats": [
+        {
+          "mouth": "schedule",
+          "tracker": true,
+          "chips": [],
+          "events": [
+            0.75
+          ],
+          "params": {},
+          "id": "b1",
+          "a": 0,
+          "b": 1.5,
+          "theme": "paper",
+          "scene": "card",
+          "headline": {
+            "words": [
+              {
+                "w": "alpha",
+                "t": 0.2
+              },
+              {
+                "w": "beta",
+                "t": 0.7
+              },
+              {
+                "w": "gamma",
+                "t": 1.2,
+                "key": true
+              }
+            ]
+          },
+          "pose": "point_viewer",
+          "in": {
+            "type": "cut",
+            "dur": 0
+          }
+        },
+        {
+          "mouth": "schedule",
+          "tracker": true,
+          "chips": [],
+          "events": [
+            2.2
+          ],
+          "params": {},
+          "id": "b2",
+          "a": 1.5,
+          "b": 3,
+          "theme": "paper",
+          "scene": "card",
+          "headline": {
+            "words": [
+              {
+                "w": "delta",
+                "t": 1.7
+              },
+              {
+                "w": "epsilon",
+                "t": 2.2,
+                "key": true
+              },
+              {
+                "w": "zeta",
+                "t": 2.6
+              }
+            ]
+          },
+          "pose": "thumbs_up",
+          "in": {
+            "type": "cut",
+            "dur": 0
+          }
+        },
+        {
+          "mouth": "schedule",
+          "tracker": true,
+          "chips": [],
+          "events": [
+            3.75
+          ],
+          "params": {
+            "value": "7"
+          },
+          "id": "b3",
+          "a": 3,
+          "b": 4.5,
+          "theme": "dark",
+          "scene": "num",
+          "headline": {
+            "words": [
+              {
+                "w": "seven",
+                "t": 3,
+                "key": true
+              },
+              {
+                "w": "points",
+                "t": 3.6
+              },
+              {
+                "w": "tracked",
+                "t": 4.2
+              }
+            ]
+          },
+          "pose": "open_palms",
+          "in": {
+            "type": "cut",
+            "dur": 0
+          }
+        },
+        {
+          "mouth": "schedule",
+          "tracker": true,
+          "chips": [],
+          "events": [
+            5.2
+          ],
+          "params": {},
+          "id": "b4",
+          "a": 4.5,
+          "b": 6,
+          "theme": "paper",
+          "scene": "card",
+          "headline": {
+            "words": [
+              {
+                "w": "tracked",
+                "t": 4.2
+              },
+              {
+                "w": "today",
+                "t": 4.9,
+                "key": true
+              }
+            ]
+          },
+          "pose": "count_1",
+          "in": {
+            "type": "cut",
+            "dur": 0
+          }
+        },
+        {
+          "mouth": "schedule",
+          "tracker": true,
+          "chips": [],
+          "events": [
+            6.8
+          ],
+          "params": {},
+          "id": "b5",
+          "a": 6,
+          "b": 7.5,
+          "theme": "paper",
+          "scene": "card",
+          "headline": {
+            "words": [
+              {
+                "w": "eta",
+                "t": 6.1
+              },
+              {
+                "w": "theta",
+                "t": 6.7,
+                "key": true
+              },
+              {
+                "w": "iota",
+                "t": 7.3
+              }
+            ]
+          },
+          "pose": "wave",
+          "in": {
+            "type": "wipe",
+            "dur": 0.2
+          }
+        },
+        {
+          "mouth": "schedule",
+          "tracker": true,
+          "chips": [],
+          "events": [
+            8.2
+          ],
+          "params": {
+            "value": "12"
+          },
+          "id": "b6",
+          "a": 7.5,
+          "b": 9,
+          "theme": "dark",
+          "scene": "num",
+          "headline": {
+            "words": [
+              {
+                "w": "kappa",
+                "t": 7.9
+              },
+              {
+                "w": "lambda",
+                "t": 8.4,
+                "key": true
+              },
+              {
+                "w": "mu",
+                "t": 8.7
+              }
+            ]
+          },
+          "pose": "stop",
+          "in": {
+            "type": "crossfade",
+            "dur": 0.2
+          }
+        },
+        {
+          "mouth": "schedule",
+          "tracker": true,
+          "chips": [],
+          "events": [
+            9.75
+          ],
+          "params": {},
+          "id": "b7",
+          "a": 9,
+          "b": 10.5,
+          "theme": "paper",
+          "scene": "card",
+          "headline": {
+            "words": [
+              {
+                "w": "twelve",
+                "t": 9,
+                "key": true
+              },
+              {
+                "w": "points",
+                "t": 9.6
+              },
+              {
+                "w": "at",
+                "t": 10.2
+              }
+            ]
+          },
+          "pose": "hand_on_chin",
+          "in": {
+            "type": "cut",
+            "dur": 0
+          }
+        },
+        {
+          "mouth": "schedule",
+          "tracker": true,
+          "chips": [],
+          "events": [
+            11.2
+          ],
+          "params": {},
+          "id": "b8",
+          "a": 10.5,
+          "b": 12,
+          "theme": "paper",
+          "scene": "card",
+          "headline": {
+            "words": [
+              {
+                "w": "the",
+                "t": 10.7
+              },
+              {
+                "w": "end.",
+                "t": 11.2,
+                "key": true
+              }
+            ]
+          },
+          "pose": "count_2",
+          "in": {
+            "type": "cut",
+            "dur": 0
+          }
+        }
+      ],
+      "poses": [
+        [
+          0,
+          "point_viewer"
+        ],
+        [
+          1.5,
+          "thumbs_up"
+        ],
+        [
+          3,
+          "open_palms"
+        ],
+        [
+          4.5,
+          "count_1"
+        ],
+        [
+          6,
+          "wave"
+        ],
+        [
+          7.5,
+          "stop"
+        ],
+        [
+          9,
+          "hand_on_chin"
+        ],
+        [
+          10.5,
+          "count_2"
+        ]
+      ],
+      "scenes": {
+        "card": "/reel/scenes/card.js",
+        "num": "/reel/scenes/num.js"
+      },
+      "events": {
+        "s1": 3,
+        "s2": 9,
+        "mid": 6
+      },
+      "blinks": [
+        1.112,
+        3.623,
+        8,
+        11.44
+      ],
+      "poseFade": 0
+    },
+    "range": {
+      "version": 1,
+      "title": "range preview fixture",
+      "fps": 30,
+      "duration": 3,
+      "size": [
+        1080,
+        1920
+      ],
+      "chapters": [
+        {
+          "id": "one",
+          "a": 0,
+          "b": 1.5,
+          "label": "// 01 - card"
+        },
+        {
+          "id": "two",
+          "a": 1.5,
+          "b": 3,
+          "label": "// 02 - num"
+        }
+      ],
+      "counter": [
+        {
+          "t": 0,
+          "text": "RANGE 1"
+        },
+        {
+          "t": 1.5,
+          "text": "RANGE 2"
+        }
+      ],
+      "tracker": null,
+      "motion": {
+        "drift": 1,
+        "parallax": 1,
+        "float": 1,
+        "glint": 1,
+        "grain": 1,
+        "bloom": 1
+      },
+      "beats": [
+        {
+          "mouth": "schedule",
+          "tracker": true,
+          "chips": [],
+          "events": [
+            0.9
+          ],
+          "params": {},
+          "id": "r1",
+          "a": 0,
+          "b": 1.5,
+          "theme": "paper",
+          "scene": "card",
+          "headline": {
+            "words": [
+              {
+                "w": "first",
+                "t": 0.1,
+                "key": true
+              },
+              {
+                "w": "scene",
+                "t": 0.6
+              }
+            ]
+          },
+          "pose": "point_viewer",
+          "poseEvents": [
+            [
+              0.5,
+              "thumbs_up"
+            ],
+            [
+              1,
+              "count_1"
+            ]
+          ],
+          "in": {
+            "type": "cut",
+            "dur": 0
+          }
+        },
+        {
+          "mouth": "schedule",
+          "tracker": true,
+          "chips": [],
+          "events": [
+            2.2
+          ],
+          "params": {
+            "value": "7"
+          },
+          "id": "r2",
+          "a": 1.5,
+          "b": 3,
+          "theme": "dark",
+          "scene": "num",
+          "headline": {
+            "words": [
+              {
+                "w": "second",
+                "t": 1.6,
+                "key": true
+              },
+              {
+                "w": "scene",
+                "t": 2.1
+              }
+            ]
+          },
+          "pose": "open_palms",
+          "poseEvents": [
+            [
+              1.8,
+              "wave"
+            ],
+            [
+              2.1,
+              "stop"
+            ],
+            [
+              2.4,
+              "hand_on_chin"
+            ],
+            [
+              2.7,
+              "count_2"
+            ]
+          ],
+          "in": {
+            "type": "cut",
+            "dur": 0
+          }
+        }
+      ],
+      "poses": [
+        [
+          0,
+          "point_viewer"
+        ],
+        [
+          0.5,
+          "thumbs_up"
+        ],
+        [
+          1,
+          "count_1"
+        ],
+        [
+          1.5,
+          "open_palms"
+        ],
+        [
+          1.8,
+          "wave"
+        ],
+        [
+          2.1,
+          "stop"
+        ],
+        [
+          2.4,
+          "hand_on_chin"
+        ],
+        [
+          2.7,
+          "count_2"
+        ]
+      ],
+      "scenes": {
+        "card": "/reel/scenes/card.js",
+        "num": "/reel/scenes/num.js"
+      },
+      "events": {},
+      "blinks": [
+        1.5
+      ],
+      "poseFade": 0
+    }
+  },
+  "barHash": "9fda802da3",
+  "keys": {
+    "shared": {
+      "page": "5de58d71b161d93fc545c82112d6a8f94aadebd2",
+      "rig": "f6b74597369a80185379cde73852ef93642be8ad:07896015e37dc94650ad0e6c330ca3290a924ede",
+      "poses": "229d4383de30d653cd66303af2b3e4880ad76d57",
+      "assets": "00d2f5db36cce08639c432e6ac1ba31f3f46f976",
+      "vendor": "2bafe7640866faffd22fe7a6c9f51feefffefc88",
+      "chrome": "unknown",
+      "puppeteer": "25.16.0",
+      "fonts": "fe9a9bbf8f31c0474e809ba6690c25e03eb90cc7"
+    },
+    "pageLf": "c2e3062d94e3d51c91577ae4fb478c01c33dcc5e",
+    "demo-seg3": [
+      "f9326d59e884",
+      "1cfd0c63d3fe",
+      "7c7c1030ec2c",
+      "48fecd1ce040"
+    ],
+    "demo-seg8": [
+      "7bdbd3d75c0d",
+      "291d32063dec"
+    ]
+  }
+}

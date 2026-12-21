@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { audioMixGraph, mixTrims, MIX_RANGE, LIMITER, VOICE_STEREO } from '../src/media/audio-mix.js';
+import { audioMixGraph, mixTrims, MIX_RANGE, LIMITER, placeSounds, VOICE_STEREO } from '../src/media/audio-mix.js';
 import { VOICE_STEREO as RENDER_VOICE_STEREO } from '../src/media/render.js';
 import { ffmpeg, ffmpegVersion, audioStats } from '../src/media/ffmpeg.js';
 
@@ -126,4 +126,33 @@ test('ffmpeg: a loud voice at +6 stays under the limiter and still stands 6 dB f
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+// P07 S10: the sound stem of a saved 3D shot is cut to its scene (`dur`), so a stem longer than its scene never plays into the next one.
+// Only an entry that carries `dur` gets the cut: every other effect keeps its graph byte for byte (GOLDEN_FULL above).
+test('an effect with a length (dur) is cut to it before it is delayed; effects without one keep their graph', () => {
+  const stem = { input: 5, tag: 's0', delays: [2500], dur: 2 };
+  const graph = audioMixGraph({ production: production(), total: 30, loud, music: true, sounds: [...SOUNDS, stem] });
+  assert.ok(graph.includes(';[5:a]aresample=48000,volume=-3dB,asplit=1[s00];[s00]atrim=duration=2.000,adelay=delays=2500:all=1[s0d0]'), graph);
+  assert.ok(graph.includes(';[3:a]aresample=48000,volume=-3dB,asplit=2[w0][w1];[w0]adelay=delays=880:all=1[wd0];[w1]adelay=delays=4880:all=1[wd1]'), 'the whoosh is as it was');
+  assert.ok(graph.includes(';[4:a]aresample=48000,volume=-3dB,asplit=1[p0];[p0]adelay=delays=0:all=1[pd0]'), 'the pop is as it was');
+  assert.equal(graph.split('atrim').length - 1, 1, 'one cut, for the one effect that has a length');
+  assert.ok(graph.includes(';[pre][wd0][wd1][pd0][s0d0]amix=inputs=5:duration=first:normalize=0,'), 'and it is mixed once');
+  for (const none of [undefined, null]) {
+    assert.equal(audioMixGraph({ production: production(), total: 30, loud, music: true, sounds: [...SOUNDS, { ...stem, dur: none }] }).includes('atrim'), false, `dur ${none}`);
+  }
+});
+
+test('the cut comes before the delay and before the effects fade, once per copy', () => {
+  const faded = production({ sfx: { enabled: true, volumeDb: -3, fadeIn: 0.5, fadeOut: 0.5 } });
+  const graph = audioMixGraph({ production: faded, total: 30, loud, music: false, sounds: [{ input: 2, tag: 's0', delays: [0, 9000], dur: 1.5 }] });
+  assert.equal(graph.split('[s00]atrim=duration=1.500,adelay=delays=0:all=1').length - 1, 1);
+  assert.equal(graph.split('[s01]atrim=duration=1.500,adelay=delays=9000:all=1').length - 1, 1);
+  assert.ok(graph.indexOf('atrim') < graph.indexOf('adelay') && graph.indexOf('adelay') < graph.indexOf('afade'), 'trim, then delay, then the fade');
+});
+
+test('placeSounds carries dur only when the effect has one (the placed objects of every other effect are what they were)', () => {
+  const placed = placeSounds([{ file: 'w.wav', lead: 0.12, times: [1], tag: 'w' }, { file: 's.wav', lead: 0, times: [2.5], tag: 's0', dur: 2 }], 3);
+  assert.deepEqual(placed, [{ input: 3, tag: 'w', delays: [880] }, { input: 4, tag: 's0', delays: [2500], dur: 2 }]);
+  assert.ok(!('dur' in placed[0]));
 });

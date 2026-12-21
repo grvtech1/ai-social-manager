@@ -12,7 +12,8 @@ import { runMain, EngineError, asEngineError, specWarnings } from './lib/result.
 export function printLint(res, { json = false } = {}) {
   if (json) { console.log(JSON.stringify(res)); return; }
   const { errors, warnings, stats } = res;
-  console.log(`lint-spec: ${stats.beats} beats, ${stats.changes ?? '?'} changes (${stats.changesPerMin ?? '?'}/min), light ${stats.lightShare !== undefined ? Math.round(stats.lightShare * 100) + '%' : '?'}, ${stats.distinctPoses ?? '?'} poses`);
+  if (stats.profile === 'shot') console.log(`lint-spec: ${stats.beats} beat, profile: shot (one-beat b-roll: the shot rules only, no chapter / pose / headline / pacing rules)`);
+  else console.log(`lint-spec: ${stats.beats} beats, ${stats.changes ?? '?'} changes (${stats.changesPerMin ?? '?'}/min), light ${stats.lightShare !== undefined ? Math.round(stats.lightShare * 100) + '%' : '?'}, ${stats.distinctPoses ?? '?'} poses`);
   warnings.forEach((w) => console.log(`  warn  ${w.code}${w.beat ? ' [' + w.beat + ']' : ''}: ${w.msg}`));
   errors.forEach((e) => console.log(`  FAIL  ${e.code}${e.beat ? ' [' + e.beat + ']' : ''}: ${e.msg}`));
   console.log(errors.length ? `LINT FAIL: ${errors.length} error(s)` : 'LINT OK');

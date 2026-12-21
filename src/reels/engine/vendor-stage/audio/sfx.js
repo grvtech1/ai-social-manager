@@ -7,7 +7,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { defaultSections } from '../core/timeline.js';
 
-const AUDIO_REEL = 'C:/Users/Gaurav/Documents/AI-PopUp-work/reels/engine/audio_reel.py';
+const AUDIO_REEL = process.env.REEL_AUDIO_REEL || '';          // snapshot edit: this was a fixed path on one PC; REEL_AUDIO_REEL is the name sfx-cues.mjs reads
 const BEDS = new Set(['typing', 'riser', 'riser_short', 'swell', 'scan', 'engine', 'sting']);
 
 // FX names straight from audio_reel.py's FX dict, so a renamed effect fails here, not silently in the mix

@@ -215,12 +215,18 @@ const TODAY = Object.freeze({
 });
 const NEW_WORDS = Object.freeze(['Not saved yet.', 'Make full-size shot', 'Making the full-size shot.', 'Full-size shot is ready.', 'Save this shot for this line', 'Saved.', 'Wait for the full-size shot to finish.', 'Saving 3D shots is switched off']);
 
+// S12d: on the phone "Change this at the laptop" moved from the end of the side box to its top (next to the disabled buttons). The guard puts that one paragraph back where it was,
+// so every other byte of the panel is still pinned to the hash taken before the full-size shot existed.
+const LAPTOP_P = '<p class="mk-laptop" role="status">Change this at the laptop</p>';
+const asBefore = (panel) => (panel.includes(`<div class="box mk-side">${LAPTOP_P}`)
+  ? panel.replace(`<div class="box mk-side">${LAPTOP_P}`, '<div class="box mk-side">').replace(/<\/div><\/section>(\s*)$/, `${LAPTOP_P}</div></section>$1`) : panel);
+
 test('guard (green before and after): with the switch off a 3D line looks exactly as it did, the switch absent or false', () => {
   for (const [name, phone] of [['laptop', false], ['phone', true]]) {
     for (const answer of [(m) => { m.canWrite = !phone; return m; }, (m) => { m.canWrite = !phone; m.shotPromotion = false; return m; }]) {
       const state = make(answer);
       for (const id of ['l2', 'l4', 'l8']) {
-        assert.equal(sha(panelOf(state, id)), TODAY[`${name}:detail:${id}`], `${name} panel of ${id}`);
+        assert.equal(sha(asBefore(panelOf(state, id))), TODAY[`${name}:detail:${id}`], `${name} panel of ${id}`);
         assert.equal(sha(shotCardView(cardOf(state, id), { canWrite: state.canWrite })), TODAY[`${name}:card:${id}`], `${name} card of ${id}`);
       }
       assert.equal(sha(boardView(state, { selected: 'l4' })), TODAY[`${name}:board`], `${name} board`);

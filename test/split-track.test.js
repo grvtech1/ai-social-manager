@@ -106,3 +106,109 @@ test('an AI clip a little shorter than its point plays slower to fill it; a 2× 
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+// P07 S10: a saved 3D shot is played exactly. A master is picture-only and its sound stem is laid against its frames, so
+// the render must not slow, bounce or loop it: one frame short of its point it holds its last frame; longer it is cut.
+// The clips are 270 x 480 and black except their last frame (white): `lumaAt` of the window centre tells which frame shows.
+const WINDOW = { presH: 820, clipH: 1100, top: 60, split: false };
+const CENTRE_Y = 550;
+
+async function lastFrameWhite(file, frames) {
+  const lit = `drawbox=x=0:y=0:w=iw:h=ih:color=white:t=fill:enable='gte(n,${frames - 1})'`;
+  await ffmpeg(['-f', 'lavfi', '-i', 'color=c=black:s=270x480:r=30', '-vf', lit, '-frames:v', String(frames), '-pix_fmt', 'yuv420p', '-c:v', 'libx264', '-crf', '12', file]);
+}
+
+test('a saved 3D shot one frame short of its point is not slowed: its last frame is held to the end of the point', { skip: !ffmpegVersion() && 'FFmpeg not installed' }, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'asm-exact-'));
+  try {
+    const master = path.join(dir, 'master.mp4'); // 2 s = 60 frames; the point is 61 frames
+    await lastFrameWhite(master, 60);
+    const out = await encodeStockClip({ dir, index: 1, asset: { path: master }, duration: 61 / 30, frame: WINDOW, fit: true, exact: true });
+    assert.ok(Math.abs(Number((await probe(out)).format.duration) - 61 / 30) < 0.05, 'it lasts the point');
+    // Frame 60 (t = 2.0 s) is the last of the point: today the 1.027 slow-down pushes the white frame past the end.
+    assert.ok(await lumaAt(out, 1.99, 540, CENTRE_Y) > 200, 'the last frame of the point is the white last frame of the master, held');
+    assert.ok(await lumaAt(out, 1.9, 540, CENTRE_Y) < 40, 'and it arrives on time: the shot before it is not slowed');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('guard (green before and after): an AI clip with no saved shot is still slowed to fill its point', { skip: !ffmpegVersion() && 'FFmpeg not installed' }, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'asm-notexact-'));
+  try {
+    const clip = path.join(dir, 'ai.mp4');
+    await lastFrameWhite(clip, 60);
+    const out = await encodeStockClip({ dir, index: 1, asset: { path: clip }, duration: 61 / 30, frame: WINDOW, fit: true });
+    assert.ok(Math.abs(Number((await probe(out)).format.duration) - 61 / 30) < 0.05, 'it lasts the point');
+    assert.ok(await lumaAt(out, 1.99, 540, CENTRE_Y) < 40, 'slowed by 1.027: the white last frame falls after the end of the point');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('guard (green before and after): a saved 3D shot longer than its point is cut by the point, never looped', { skip: !ffmpegVersion() && 'FFmpeg not installed' }, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'asm-exactcut-'));
+  try {
+    const master = path.join(dir, 'master.mp4'); // 2 s; the point is 1.5 s, so the white last frame is never reached
+    await lastFrameWhite(master, 60);
+    const out = await encodeStockClip({ dir, index: 1, asset: { path: master }, duration: 1.5, frame: WINDOW, fit: true, exact: true });
+    assert.ok(Math.abs(Number((await probe(out)).format.duration) - 1.5) < 0.05, 'cut at the end of the point');
+    assert.ok(await lumaAt(out, 1.45, 540, CENTRE_Y) < 40, 'nothing white: the shot was neither sped up nor looped');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a saved 3D shot exactly as long as its point plays as made (no hold needed)', { skip: !ffmpegVersion() && 'FFmpeg not installed' }, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'asm-exactequal-'));
+  try {
+    const master = path.join(dir, 'master.mp4');
+    await lastFrameWhite(master, 60);
+    const out = await encodeStockClip({ dir, index: 1, asset: { path: master }, duration: 2, frame: WINDOW, fit: true, exact: true });
+    assert.ok(Math.abs(Number((await probe(out)).format.duration) - 2) < 0.05, 'it lasts the point');
+    assert.ok(await lumaAt(out, 1.95, 540, CENTRE_Y) > 200, 'its last frame (t = 1.967 s) is the last frame of the point');
+    assert.ok(await lumaAt(out, 1.9, 540, CENTRE_Y) < 40, 'on time');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// The hold is one frame, never a freeze: the render only plays a master exactly when it is within one frame (+ 0.005 s of rounding) of its beat.
+// A master far shorter than its point is not stretched to it (the render never asks).
+test('guard: a saved 3D shot at the edge of the tolerance (a frame and 5 ms short of its beat) still fills the beat', { skip: !ffmpegVersion() && 'FFmpeg not installed' }, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'asm-exact2-'));
+  try {
+    const master = path.join(dir, 'master.mp4'); // 60 frames (2 s); the beat is 2.0383 s, which this FFmpeg cuts at 61 frames
+    await lastFrameWhite(master, 60);
+    const out = await encodeStockClip({ dir, index: 1, asset: { path: master }, duration: 2.0383, frame: WINDOW, fit: true, exact: true });
+    assert.ok(Math.abs(Number((await probe(out)).format.duration) - 61 / 30) < 0.01, 'the clip is as long as the beat (61 frames): one held frame is enough');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a saved 3D shot far shorter than its point is held for one frame only, never frozen to the end', { skip: !ffmpegVersion() && 'FFmpeg not installed' }, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'asm-exactfreeze-'));
+  try {
+    const master = path.join(dir, 'master.mp4'); // 2 s; the point is 3.5 s
+    await lastFrameWhite(master, 60);
+    const out = await encodeStockClip({ dir, index: 1, asset: { path: master }, duration: 3.5, frame: WINDOW, fit: true, exact: true });
+    const length = Number((await probe(out)).format.duration);
+    assert.ok(length < 2.2, `no long freeze: the clip ends a frame after the master (${length.toFixed(3)} s)`);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a saved 3D shot a frame LONG is cut at the end of its point (-t), with nothing held or looped', { skip: !ffmpegVersion() && 'FFmpeg not installed' }, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'asm-exactlong-'));
+  try {
+    const master = path.join(dir, 'master.mp4'); // 61 frames, white last frame; the point is 60 frames
+    await lastFrameWhite(master, 61);
+    const out = await encodeStockClip({ dir, index: 1, asset: { path: master }, duration: 2, frame: WINDOW, fit: true, exact: true });
+    assert.ok(Math.abs(Number((await probe(out)).format.duration) - 2) < 0.01, 'cut at the point');
+    assert.ok(await lumaAt(out, 1.95, 540, CENTRE_Y) < 40, 'its white last frame is past the end of the point');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

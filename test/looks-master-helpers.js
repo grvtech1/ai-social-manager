@@ -19,6 +19,7 @@ import { lineHash, wordsOf } from '../src/looks/text-hash.js';
 import { specFromLine } from '../src/reels/spec-from-line.js';
 import { writeShotSpec } from '../src/reels/write-spec.js';
 import { newId, nowIso, sha256, sha256File } from '../src/core/util.js';
+import { updateSettings } from '../src/core/settings.js';
 import { createRouter, fail } from '../src/web/http.js';
 import { registerLooks } from '../src/web/api-looks.js';
 import { registerLooksMake } from '../src/web/api-looks-make.js';
@@ -60,8 +61,8 @@ const ENV_BEFORE = Object.freeze({ ASM_REELS_PROJECTS_ROOT: process.env.ASM_REEL
  * folder (REEL_SCRATCH) in one throw-away folder, both put back when the test ends. `ctx` is what the routes build: settings with 3D on and
  * the promotion switch as asked, plus `reelsRoot`.
  */
-export function world3d(t, { promotion = true, mutate } = {}) {
-  const f = setupScript(mutate ? { mutate } : {});
+export function world3d(t, { promotion = true, mutate, presenter } = {}) {
+  const f = setupScript({ ...(mutate ? { mutate } : {}), ...(presenter ? { presenter } : {}) });
   const base = fs.mkdtempSync(path.join(process.env.ASM_TEST_RUN_DIR || os.tmpdir(), 'master-'));
   const root = path.join(base, 'reels');
   const scratch = path.join(base, 'scratch');
@@ -77,6 +78,8 @@ export function world3d(t, { promotion = true, mutate } = {}) {
     fs.rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
   });
   const settings = { ...f.settings, engineReels: { ...f.settings.engineReels, enabled: true, shotPromotion: promotion } };
+  // The switch lives in the database too: the write reads it again from there (a request's `settings` is only a snapshot of it).
+  updateSettings(f.db, { engineReels: { enabled: true, shotPromotion: promotion } }, 'test');
   const ctx = { ...f.ctx, settings, reelsRoot: root };
   const narration = (lineId) => f.pkg.scenes.find((s) => s.id === lineId).narration;
   const shot = (lineId = 's1') => ({ contentId: f.item.id, versionId: f.version.id, lineId, look: '3d', textHash: lineHash(narration(lineId)) });

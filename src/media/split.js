@@ -219,6 +219,8 @@ const fitOverFill = (w, h, k = '') => `split=2[ff${k}][fb${k}];[fb${k}]${coverCr
 // An AI clip shorter than its point plays slower to fill it, up to this much (one slow shot, never a jump back to
 // its start); a longer point loops it as before.
 export const AI_STRETCH_MAX = 1.6;
+// How many frames a saved 3D shot may be held on its last frame: it plays exactly only within one frame of its beat (shot-manifest.js exactFor).
+const EXACT_HOLD_FRAMES = 1;
 
 /**
  * How an AI clip of `clipSeconds` fills a point of `duration`:
@@ -231,9 +233,12 @@ export const AI_STRETCH_MAX = 1.6;
  * Clips longer than MAX_BOUNCE_S are never bounced: reversing them holds too
  * many frames in RAM.  Callers use bounceForRender and fall back to the loop
  * when it gives no file (refused for size, or the reverse failed).
+ *
+ * `exact` (a saved 3D shot, whose sound stem is laid against its frames): never slowed, bounced or looped, so always
+ * { slow: 1 }.  A shot a frame short of its point is held on its last frame by the encode (tpad); a longer one is cut.
  */
-export function aiFill(clipSeconds, duration) {
-  if (!(clipSeconds > 0) || duration <= clipSeconds) return { slow: 1 };
+export function aiFill(clipSeconds, duration, { exact = false } = {}) {
+  if (exact || !(clipSeconds > 0) || duration <= clipSeconds) return { slow: 1 };
   const k = duration / clipSeconds;
   // 1 % over so the slowed clip lasts the whole point (the encode trims it at exactly duration).
   if (k <= AI_STRETCH_MAX) return { slow: Math.ceil(k * 1.01 * 1000) / 1000 };
@@ -256,7 +261,7 @@ export function aiFill(clipSeconds, duration) {
  * to fill it (aiFill).
  */
 /** `from`: where in the clip to start (seconds; the cold open of a screen recording), else its start. */
-export async function encodeStockClip({ dir, index, asset, duration, frame, tag = null, fit = false, from = 0, signal, log = () => {} }) {
+export async function encodeStockClip({ dir, index, asset, duration, frame, tag = null, fit = false, exact = false, from = 0, signal, log = () => {} }) {
   let out = path.join(dir, `clip_${index}.mp4`);
   const w = 1080;
   const h = frame.clipH;
@@ -265,7 +270,7 @@ export async function encodeStockClip({ dir, index, asset, duration, frame, tag 
   const bandH = frame.seamBand ?? Math.round((frame.top ?? 0) * 1.4);
   const band = frame.split && bandH > 0 ? `,drawbox=x=0:y=${frame.order === 'clipTop' ? h - bandH : 0}:w=iw:h=${bandH}:color=black@0.35:t=fill` : '';
   const clipDur = Number((await probe(asset.path).catch(() => null))?.format?.duration);
-  let fill = fit ? aiFill(clipDur, duration) : { loop: true };
+  let fill = fit || exact ? aiFill(clipDur, duration, { exact }) : { loop: true };
   // When bounce is indicated, create the ping-pong clip once into the render dir.
   // If the reverse is refused (too long or too big) or fails, fall back to today's plain loop.
   let clipPath = asset.path;
@@ -281,7 +286,10 @@ export async function encodeStockClip({ dir, index, asset, duration, frame, tag 
     }
   }
   const slow = fill.slow && fill.slow !== 1 ? `setpts=${fill.slow}*PTS,` : '';
-  const base = `[0:v]${slow}${fit ? fitOverFill(w, h) : coverCrop(w, h, 0.5)},setsar=1,fps=${FPS},scale=out_range=tv${band},format=yuv420p`;
+  // A saved 3D shot a frame short of its point holds its last frame for that one frame (render.js plays a master exactly only when it is within a
+  // frame of its beat); a longer one is cut by -t.
+  const hold = exact ? `tpad=stop_mode=clone:stop=${EXACT_HOLD_FRAMES},` : '';
+  const base = `[0:v]${slow}${fit ? fitOverFill(w, h) : coverCrop(w, h, 0.5)},setsar=1,fps=${FPS},${hold}scale=out_range=tv${band},format=yuv420p`;
   // An AI clip carries its "AI-generated" tag for as long as it is on screen.
   const graph = tag ? `${base}[c];[1:v]format=rgba[t];[c][t]overlay=${tag.x}:${tag.y},format=yuv420p[v]` : `${base}[v]`;
   // Never past what the file holds (a short recording plays from its start and loops, like any clip).
@@ -410,7 +418,8 @@ export async function composeFace({ dir, presenterFile, overlays, total, matteFi
   // looped if shorter than the point they illustrate. A pop-up's entrance is a short numbered
   // image sequence, played once from its start.
   for (const o of overlays) {
-    if (o.video) inputs.push('-stream_loop', '-1', '-t', (o.end - o.start + 0.5).toFixed(3), '-i', o.file);
+    // A saved 3D shot (exact, always fit) is read once as made: held on its last frame below, never looped.
+    if (o.video) inputs.push(...(o.exact && o.fit ? ['-i', o.file] : ['-stream_loop', '-1', '-t', (o.end - o.start + 0.5).toFixed(3), '-i', o.file]));
     else if (o.sequence) inputs.push('-framerate', String(FPS), '-start_number', '0', '-i', o.sequence.pattern);
     else inputs.push('-framerate', String(FPS), '-i', path.basename(o.file));
   }
@@ -431,7 +440,7 @@ export async function composeFace({ dir, presenterFile, overlays, total, matteFi
       // is never cropped away.  Pages and motion cards keep the cover crop (edge-to-edge by design).
       // o.slow (> 1): slow the clip before scaling so a bounced clip fills the point without looping.
       ? o.fit
-        ? `[${first + i}:v]${o.slow && o.slow !== 1 ? `setpts=${o.slow}*PTS,` : ''}${fitOverFill(1080, 1920, i)},setsar=1,fps=${FPS},scale=out_range=tv,format=yuva420p,trim=duration=${(o.end - o.start).toFixed(3)},setpts=PTS-STARTPTS+${o.start.toFixed(3)}/TB`
+        ? `[${first + i}:v]${o.slow && o.slow !== 1 ? `setpts=${o.slow}*PTS,` : ''}${fitOverFill(1080, 1920, i)},setsar=1,fps=${FPS},scale=out_range=tv,format=yuva420p,${o.exact ? `tpad=stop_mode=clone:stop=${EXACT_HOLD_FRAMES},` : ''}trim=duration=${(o.end - o.start).toFixed(3)},setpts=PTS-STARTPTS+${o.start.toFixed(3)}/TB`
         : `[${first + i}:v]${o.slow && o.slow !== 1 ? `setpts=${o.slow}*PTS,` : ''}scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1,fps=${FPS},scale=out_range=tv,format=yuva420p,trim=duration=${(o.end - o.start).toFixed(3)},setpts=PTS-STARTPTS+${o.start.toFixed(3)}/TB`
       : o.sequence
         ? sequenceFilterStr(o, first + i, FPS)

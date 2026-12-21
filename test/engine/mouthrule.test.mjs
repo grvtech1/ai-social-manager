@@ -8,12 +8,13 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { FFMPEG } from '../../src/reels/engine/lib/paths.mjs';
-import { loadSpec } from '../../src/reels/engine/lib/spec.mjs';
+import { loadSpec, mouthPath, specDuration, specFps } from '../../src/reels/engine/lib/spec.mjs';
 import { sha256File } from '../../src/reels/engine/lib/fsx.mjs';
 import { ensureMouth } from '../../src/reels/engine/lib/mouthfile.mjs';
 import { buildMouthJson } from '../../src/reels/engine/mouth-schedule.mjs';
 import { HERE } from './helpers.mjs';
 import { makeTmp } from './helpers/tmpdir.mjs';
+import { shotCopy } from './helpers/shot.mjs';
 
 const FIX = path.join(HERE, 'fixtures');
 const tmp = (p) => makeTmp(test, p);
@@ -113,4 +114,39 @@ test('an unreadable mouth file is rebuilt', () => {
   const p = project(); fs.writeFileSync(p.mouth, '{"runs": [');
   p.go();
   assert.equal(p.rh.count, 1); assert.equal(p.json().voSha, sha256File(p.vo));
+});
+
+test('a SHOT (one-beat b-roll, no voice) with no mouth file gets a closed-mouth placeholder in its own file; Rhubarb never runs on a missing voice (P06 S5b)', () => {
+  const S = shotCopy(test, (r) => ({ ...r, duration: 9, beats: [{ ...r.beats[0], b: 9 }] }));
+  const out = tmp('mr-out-'), state = tmp('mr-state-'), rh = fakeRhubarb(), logs = [];
+  const go = () => ensureMouth(S, { outDir: out, stateDir: state, log: (...a) => logs.push(a.join(' ')), rhubarb: rh.run });
+  const file = go();
+  assert.equal(file, path.join(out, 'mouth-shot.json'), 'a shot never shares the default mouth file of the reels');
+  assert.equal(fs.existsSync(path.join(out, 'mouth.json')), false);
+  assert.equal(rh.count, 0);
+  const m = JSON.parse(fs.readFileSync(file, 'utf8')), frames = Math.round(specDuration(S) * specFps(S));
+  assert.match(m.policy, /^scaffold/, 'a scaffold policy: a later spec WITH a voice rebuilds it instead of adopting a closed mouth');
+  assert.deepEqual([m.fps, m.frames, m.runs], [30, 270, [[0, 270, 0]]]);
+  assert.equal(m.frames, frames);
+  go(); assert.equal(rh.count, 0, 'the placeholder is current while no voice is named');
+});
+
+test('a REEL that names no voice still fails loudly with a clear message and writes no mouth file (the placeholder is for shots only)', () => {
+  const p = project();
+  const specFile = path.join(p.dir, 'demo.spec.json'), raw = JSON.parse(fs.readFileSync(specFile, 'utf8'));
+  delete raw.audio; delete raw.mouth; fs.writeFileSync(specFile, JSON.stringify(raw));
+  const S = loadSpec(specFile);
+  assert.throws(() => ensureMouth(S, { outDir: p.out, stateDir: p.state, log: () => {}, rhubarb: p.rh.run }), /names no voice/);
+  assert.equal(fs.existsSync(path.join(p.out, 'mouth.json')), false);
+  assert.equal(p.rh.count, 0);
+});
+
+test('mouthPath: a shot without mouth.schedule gets mouth-shot.json beside the default; a reel keeps the default; an explicit schedule always wins', () => {
+  const shot = shotCopy(test), fallback = path.join(path.sep, 'x', 'out', 'mouth.json');
+  assert.equal(mouthPath(shot, fallback), path.join(path.sep, 'x', 'out', 'mouth-shot.json'));
+  const dir = tmp('mr-mp-'); fs.cpSync(FIX, dir, { recursive: true });                    // the fixture reel names its own mouth.schedule: drop it to reach the default
+  const reelSpec = path.join(dir, 'demo.spec.json'), raw = JSON.parse(fs.readFileSync(reelSpec, 'utf8')); delete raw.mouth; fs.writeFileSync(reelSpec, JSON.stringify(raw));
+  assert.equal(mouthPath(loadSpec(reelSpec), fallback), fallback);
+  const withFile = shotCopy(test, (r) => ({ ...r, mouth: { schedule: 'my-mouth.json' } }));
+  assert.equal(mouthPath(withFile, fallback), path.join(withFile.dir, 'my-mouth.json'));
 });

@@ -54,6 +54,11 @@ export function assetInputs({ museDir = MUSE_DIR, fontsSrc = FONTS_SRC, digest =
   return { muse: dirDigest(museDir, 8, digest), cleanPoses: digest(tool('clean-poses.py')), makeTypeface: digest(tool('make-typeface.py')), font: digest(path.join(fontsSrc, 'Inter_800ExtraBold.ttf')) };
 }
 
+/** the digest of the engine page folder: the `page` part of sharedInputs(). lf: every file is read with CRLF turned into LF first, so two checkouts of the same page files that differ only
+ *  in line endings give the same value (test/shot-guard.test.mjs G2b tells that drift, which skips, from a changed page, which fails). Not part of any key: the default is what the keys use. */
+export const pageDigest = (dir = PAGE_DIR, { lf = false } = {}) => sha(fs.readdirSync(dir).sort()
+  .map((n) => n + (lf ? sha(Buffer.from(fs.readFileSync(`${dir}/${n}`).toString('latin1').replace(/\r\n/g, '\n'), 'latin1')) : fileDigest(`${dir}/${n}`))).join('|'));
+
 /**
  * everything outside the spec that changes pixels in EVERY window: the engine page, the presenter rig (shared file + our patch of it + the pose pictures it
  * draws, source and cleaned cache), the vendor three build, the bundled fonts and the cleaned typeface/bbox (found by the review: re-cutting a pose picture used
@@ -62,7 +67,7 @@ export function assetInputs({ museDir = MUSE_DIR, fontsSrc = FONTS_SRC, digest =
  */
 export function sharedInputs() {
   return {
-    page: sha(fs.readdirSync(PAGE_DIR).sort().map((n) => n + fileDigest(`${PAGE_DIR}/${n}`)).join('|')),
+    page: pageDigest(),
     rig: [fileDigest(MUSE_RIG_JS), fileDigest(path.join(RUNNER, 'lib/rigpatch.mjs'))].join(':'),
     poses: dirDigest(MUSE_DIR), assets: sha(JSON.stringify(assetInputs())), vendor: dirDigest(VENDOR_DIR, 2),
     chrome: CHROME_VERSION ?? 'unknown', puppeteer: PUPPETEER_VERSION ?? 'unknown',

@@ -91,8 +91,12 @@ export function lintRetention(S, words, dur) {
   const beats = S.raw.beats || [], rows = [];
   const add = (code, ok, value, bar, fix) => rows.push({ group: 'retention', code, ok, value, bar, fix: ok ? '' : fix });
   const body = beats.filter((b) => b.cta !== true);
-  const proof = body.find((b) => b.proof === true || b.hero === true || typeof b.hero === 'string');
-  add('RET-PROOF', !!proof && proof.a <= R.proofS, proof ? `beat ${proof.id} @ ${tc(proof.a)}` : 'none', `a proof / hero beat starts <= ${tc(R.proofS)}`, 'flag a beat that shows a real result proof: true (or the hero) and start it before 0:05.00');
+  // A4 (20 Dec 2026): only a beat flagged proof: true is proof; a hero shot is a look, so its timing is its own row
+  const proof = body.find((b) => b.proof === true);
+  add('RET-PROOF', !!proof && proof.a <= R.proofS, proof ? `beat ${proof.id} @ ${tc(proof.a)}` : 'none', `a proof beat (proof: true) starts <= ${tc(R.proofS)}`, 'flag the beat that shows the real result proof: true (a hero shot is not proof) and start it before 0:05.00');
+  const hero = body.find((b) => b.hero === true || typeof b.hero === 'string');
+  // a reel with no hero beat has nothing to time (HOOK-HERO is the rule that asks for one)
+  add('RET-HERO-TIME', !hero || hero.a <= R.proofS, hero ? `beat ${hero.id} @ ${tc(hero.a)}` : 'no hero beat', `a hero beat starts <= ${tc(R.proofS)}`, 'start the hero shot (hero: true) before 0:05.00');
   const said = findPhrase(words, REHOOK_PHRASES, R.rehookFromS, R.rehookToS);
   const step = resolveSlots(S).find((s) => s.t >= R.rehookFromS && s.t <= R.rehookToS);
   const flagged = beats.find((b) => b.rehook === true && b.a >= R.rehookFromS && b.a <= R.rehookToS);

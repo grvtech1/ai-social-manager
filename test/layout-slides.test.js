@@ -160,6 +160,52 @@ test('back-to-back full-screen clips are one window: the first rises, the last f
   }
 });
 
+// P07 S10: a saved 3D shot on a full-screen point plays exactly. A master one frame short of its point holds its last frame;
+// every other AI clip is looped when it is short, as before (composeFace adds -stream_loop to every video overlay).
+// The master: 59 frames, frames 0-29 white and 30-58 cyan, on a point of 60 frames (1 s to 3 s). Its last frame is shown at t = 2.967 s.
+const CYAN = [0, 255, 255];
+
+async function shortMaster(dir) {
+  const file = path.join(dir, 'master.mp4');
+  await ffmpeg(['-f', 'lavfi', '-i', 'color=c=white:s=1080x1920:r=30', '-vf', "drawbox=x=0:y=0:w=iw:h=ih:color=cyan:t=fill:enable='gte(n,30)'", '-frames:v', '59', '-pix_fmt', 'yuv420p', '-c:v', 'libx264', '-crf', '12', file]);
+  return file;
+}
+
+async function composeShort(dir, extra) {
+  const { presenterFile } = await inputs(dir);
+  const master = await shortMaster(dir);
+  const magenta = path.join(dir, 'magenta.mp4');
+  await ffmpeg(['-f', 'lavfi', '-i', 'color=c=0xff00ff:s=1080x1920:r=30:d=3', '-pix_fmt', 'yuv420p', magenta]);
+  const overlays = [
+    { file: master, video: true, fit: true, ...extra, x: 0, y: 0, start: 1, end: 3, slide: true },
+    { file: magenta, video: true, x: 0, y: 0, start: 3, end: 4, slide: true }, // back to back: the master does not slide out
+  ];
+  return composeFace({ dir, presenterFile, overlays, total: 5 });
+}
+
+test('a saved 3D shot one frame short holds its last frame on a full-screen point: it does not jump back to its first frame', { skip: !ffmpegVersion() && 'FFmpeg not installed' }, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'asm-exact-face-'));
+  try {
+    const out = await composeShort(dir, { exact: true });
+    assert.ok(near(await rgbAt(out, 1.5, 540, 960), WHITE), 'its first half, on time');
+    assert.ok(near(await rgbAt(out, 2.5, 540, 960), CYAN), 'its second half, on time (not slowed)');
+    assert.ok(near(await rgbAt(out, 2.95, 540, 960), CYAN), 'the point\'s last frame (2.967 s) is the held last frame of the master (today it wraps to white)');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('guard (green before and after): an AI clip with no saved shot that is a frame short is looped on a full-screen point, as before', { skip: !ffmpegVersion() && 'FFmpeg not installed' }, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'asm-notexact-face-'));
+  try {
+    const out = await composeShort(dir, {});
+    assert.ok(near(await rgbAt(out, 2.5, 540, 960), CYAN), 'its second half, on time');
+    assert.ok(near(await rgbAt(out, 2.95, 540, 960), WHITE), 'the loop starts again from its first frame');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('a split point shorter than two slides still arrives: the slide shortens to a third of it and his window shows', { skip: !ffmpegVersion() && 'FFmpeg not installed' }, async () => {
   // Code review, 18 Oct: a 0.6 s split point never showed his window (its slides of 0.4 s never finished).
   const { slideFor } = await import('../src/media/split.js');

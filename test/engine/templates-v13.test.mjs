@@ -50,7 +50,7 @@ test('loopend uses the page cam() (v1.3b: imported, not mirrored) and mirrors th
 });
 
 test('templateSource fills the beat id (and loopend\'s target); bad names are refused', () => {
-  assert.deepEqual([...TEMPLATES], ['scene', 'hero3d', 'savecard', 'cursordemo', 'loopend']);
+  assert.deepEqual([...TEMPLATES], ['scene', 'hero3d', 'savecard', 'cursordemo', 'loopend', 'repair3d']);   // P06 C2: repair3d added (a stated contract change)
   assert.match(templateSource('hero3d', { beatId: 'hook-01' }), /id: 'hook-01'/);
   assert.match(templateSource('scene', { beatId: 'b9' }), /id: 'b9'/);
   const loop = templateSource('loopend', { beatId: 'end', loopTo: 'hook-01' });

@@ -32,6 +32,8 @@ export const DISK_BLOCKED = deepFreeze([check('disk', 'block', 'Free disk space 
 export const SIGNAL_DEPS = deepFreeze({ engineMissing: async () => [], hasBrowser: () => true, risoPack: () => null, kaggleOver: () => false, signals: { hasSource: true } });
 
 export const FACE = Object.freeze({ mode: 'camera', assetId: 'ast_face1' });
+/** His face in the split layout: no opening-point block, so a shot can be made on line s1 (the remake route refuses one on a face-first opening). */
+export const SPLIT = Object.freeze({ ...FACE, layout: 'split' });
 
 /** A scripted video whose lines are s1, s2, ...: `presenter` null = a full AI video (no face). */
 export function setupScript({ presenter = FACE, mutate = (p) => p } = {}) {
