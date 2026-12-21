@@ -415,7 +415,7 @@ export const STRINGS = deepFreeze({
       overCaption: 'The caption is longer than {max} characters.', overInstagram: 'With the hashtags it is longer than {max} characters, the Instagram limit.',
     },
     check: {
-      title: 'Value check {passed} of {total}', mustPass: 'must pass', passed: 'Passed', todo: 'To fix', shrunk: 'Some text was shrunk to fit: {list}', sources: 'Sources: check the facts',
+      title: 'Layout checks {passed} of {total}', mustPass: 'must pass', passed: 'Passed', todo: 'To fix', shrunk: 'Some text was shrunk to fit: {list}', sources: 'Sources: check the facts',
     },
     look: { label: 'Look', dialogTitle: 'Make a new post with this look', title: 'Look: {name}', note: 'Pick another look and the app makes a new post about the same thing. This post is set aside.', apply: 'Make it with this look', instructions: 'What should change? (optional)', rewriting: 'Making a new post with this look.' },
     imported, design,

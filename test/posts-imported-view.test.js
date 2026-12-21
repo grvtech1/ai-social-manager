@@ -132,3 +132,11 @@ test('v2: a PNG-only import says so in place of that sentence, has no help line,
   assert.match(out, /data-action="copy-to-template"[^>]*aria-disabled="true"[^>]*aria-describedby="pp-import-why"/);
   assert.match(out, /id="pp-import-why"[^>]*>This picture has no text/);
 });
+
+test('v1: the checks card is named for what it measures (layout), not for value', () => {
+  const value = { passed: 4, total: 6, items: [{ ok: true, label: 'Six slides' }, { ok: false, critical: true, label: 'Source on a slide', fix: 'Name the source on one slide.' }] };
+  const html = page({ value });
+  assert.match(html, /Layout checks: 4\/6/);
+  assert.match(html, /slide order, slide types and sources follow the guide rules/);
+  assert.doesNotMatch(html, /Value check|stop the scroll|say something useful/);
+});
