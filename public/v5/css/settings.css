@@ -12,6 +12,8 @@
 html:has(.set-page) { scroll-padding-bottom: 8rem; }
 .set-head h1 { font-size: 26px; font-weight: 900; letter-spacing: -.02em; }
 .set-intro, .set-about { margin-top: 4px; color: var(--muted); max-width: 70ch; }
+.set-back { margin-top: 6px; }
+.set-back .tlink { display: inline-flex; align-items: center; min-height: 44px; }
 .set-note { margin-top: 12px; padding: 8px 12px; border-radius: 12px; background: var(--card); border: 1.5px solid var(--line); font-size: 13px; color: var(--ink2); max-width: 70ch; }
 .set-note[data-tone="warn"] { background: var(--warn-soft); border-color: var(--warn-soft-line); color: var(--warn-ink); }
 .set-note[data-tone="info"] { background: var(--well); font-weight: 700; }
@@ -66,7 +68,7 @@ textarea.set-in { min-height: 96px; resize: vertical; }
 .set-bar { position: sticky; bottom: 0; z-index: 5; margin-top: 12px; }
 .set-savebar { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; padding: 10px 16px; border-radius: 16px; background: var(--yellow); border: 1.5px solid var(--ink); box-shadow: var(--sh); font-weight: 700; }
 .set-count { margin: 0; }
-.set-act { display: flex; gap: 8px; }
+.set-act { display: flex; gap: 8px; flex-wrap: wrap; }
 .set-act .btn { min-height: 44px; }
 .set-savebar .set-status { flex: 1 0 100%; margin: 0; padding: 0; font-size: 13px; font-weight: 700; color: var(--ink); }
 .set-savebar .set-status[data-tone="error"] { padding-left: 8px; border-left: 4px solid var(--red); }

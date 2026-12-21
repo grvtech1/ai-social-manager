@@ -5,6 +5,7 @@
 import { api } from '../../../v2/core/dom.js';
 import { failText } from '../../../v2/core/request.js';
 import { settings as W } from '../../strings/en.settings.js';
+import { returnOf } from '../../core/return-target.js';
 import { resolveTarget } from './settings.model.js';
 import { loadSettings, plainRequests } from './settings.api.js';
 import { loadingView, failedView } from './settings.view.js';
@@ -16,6 +17,7 @@ export function mount(view, route, deps = {}) {
   const doc = view.ownerDocument ?? globalThis.document;
   const request = plainRequests(deps.api ?? api);
   const target = resolveTarget(route?.rest, route?.params);
+  const back = returnOf(route?.params); // where a link from another screen came from (an accepted in-app address only), else null
   const stops = [];
   let alive = true;
 
@@ -23,7 +25,7 @@ export function mount(view, route, deps = {}) {
   const failed = (err) => {
     // "Change this at the laptop" cannot be fixed by trying again; a timeout or a dropped connection says its own words.
     const phone = err?.code === 'laptop_only';
-    view.innerHTML = String(failedView(phone ? W.phoneLine : failText(err, W.loadFailed), { retry: !phone }));
+    view.innerHTML = String(failedView(phone ? W.phoneLine : failText(err, W.loadFailed), { retry: !phone, back }));
     view.removeAttribute('aria-busy');
     view.querySelector('[data-act="retry"]')?.addEventListener('click', open, { once: true });
   };
@@ -38,7 +40,7 @@ export function mount(view, route, deps = {}) {
       if (alive) failed(err);
       return;
     }
-    if (alive) drawPage(view, data, { target, win, doc, request, listen, stops, isAlive: () => alive, leave: deps.leave });
+    if (alive) drawPage(view, data, { target, back, win, doc, request, listen, stops, isAlive: () => alive, leave: deps.leave });
   }
 
   open();

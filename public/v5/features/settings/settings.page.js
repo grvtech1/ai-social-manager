@@ -15,7 +15,7 @@ const SAVED_EVENT = 'app:settings-changed'; // the older screens send it after a
  * deps: target { group, field }, win, doc, request(method, path, body), listen(type, fn) on the view, stops[] (cleanup functions),
  * isAlive() (false once the page was left), leave (the leave guard's setter; the shared one by default).
  */
-export function drawPage(view, data, { target, win, doc, request, listen, stops, isAlive, leave }) {
+export function drawPage(view, data, { target, back = null, win, doc, request, listen, stops, isAlive, leave }) {
   const model = openModel({ data, hostname: win?.location?.hostname });
   const { store } = model;
   // readOnly can turn on later (the server said "laptop only" to a page that thought it was a laptop); running counts the requests in flight.
@@ -26,10 +26,10 @@ export function drawPage(view, data, { target, win, doc, request, listen, stops,
   const paintBar = (count) => {
     if (state.status?.tone === 'ok' && count > 0) state.status = null; // a new change ends "Saved"
     const slot = $('#set-bar');
-    if (slot) slot.innerHTML = String(barView({ count, status: state.status, readOnly: state.readOnly }));
+    if (slot) slot.innerHTML = String(barView({ count, status: state.status, readOnly: state.readOnly, back }));
   };
   const paintPage = () => {
-    view.innerHTML = String(pageView({ ...model, readOnly: state.readOnly }, { current: state.current }));
+    view.innerHTML = String(pageView({ ...model, readOnly: state.readOnly }, { current: state.current, back }));
     paintBar(store.count());
   };
   const say = (kind, text) => { const line = $(kind === 'assertive' ? '#set-alert' : '#set-say'); if (line) line.textContent = text; };
@@ -73,6 +73,16 @@ export function drawPage(view, data, { target, win, doc, request, listen, stops,
     onDiscarded: live(() => { state.status = { text: V2.settingsB.bar.discarded, tone: 'ok' }; paintPage(); focusStatus(); }),
   });
 
+  // Save and go back (only with a return target): the page goes back ONLY when the whole save was a success. The controller's answer decides, never
+  // its onSaved callback (that also runs after a half save). A partial save, a refusal, a network failure, a second save already running, edits typed
+  // while it ran, or a page that was left all keep him here with the status text the save already showed.
+  async function saveAndGoBack() {
+    if (!back) return;
+    const result = await controller.save();
+    if (result !== 'saved' || !isAlive() || store.count() !== 0) return;
+    win.location.hash = back.hash;
+  }
+
   // A field that waits on another choice and holds a wrong value is dropped when it hides: it could not be fixed, and it would block the save.
   const dropHiddenErrors = () => {
     for (const path of hiddenErrors(store)) {
@@ -107,6 +117,7 @@ export function drawPage(view, data, { target, win, doc, request, listen, stops,
     const act = ev.target.closest('[data-act]')?.dataset.act;
     if (state.readOnly || !act) return;
     if (act === 'save') controller.save();
+    else if (act === 'save-back') saveAndGoBack();
     else if (act === 'discard' && state.running > 0) say('polite', V2.settingsB.bar.saving); // a running save would redraw the old values
     else if (act === 'discard') controller.discard();
   });

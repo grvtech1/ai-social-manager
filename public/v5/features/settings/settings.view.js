@@ -4,6 +4,8 @@
 import { html, raw } from '../../core/html.js';
 import { fmt } from '../../strings/en.js';
 import { settings as W } from '../../strings/en.settings.js';
+import { returnWords as RW } from '../../strings/en.return.js';
+import { backLabel } from '../../core/return-target.js';
 import { STRINGS as V2 } from '../../../v2/strings/en.js';
 import { uiHref } from '../../ui/text-links.js';
 import { GROUPS, GLOBAL_SWITCHES, valueNow, isShown, formatControl } from './settings.model.js';
@@ -121,21 +123,25 @@ export const problemsNote = (problems) => (Array.isArray(problems) && problems.l
  * The save bar and the status line (what happened to the last save). `status`: { text, tone: ok | error }. While something is unsaved the bar holds
  * the count, the two buttons and, under them, the status (one small bar, so it never hides much of the page). With nothing unsaved the status is
  * one quiet line. A read-only page has no buttons at all, whatever is waiting: only the status line.
+ * `back` (an accepted return target): a second button, Save and go back, next to Save.
  */
-export function barView({ count = 0, status = null, readOnly = false }) {
+export function barView({ count = 0, status = null, readOnly = false, back = null }) {
   const line = status ? html`<p class="set-status" id="set-status" tabindex="-1" data-tone="${status.tone}">${status.text}</p>` : '';
   if (readOnly || !Number.isInteger(count) || count <= 0) return line;
-  return html`<div class="set-savebar" role="region" aria-label="${W.bar.region}"><p class="set-count">${plural(count, W.bar.unsaved)}</p><div class="set-act"><button type="button" class="btn sm" data-act="discard">${W.bar.discard}</button><button type="button" class="btn k" data-act="save">${plural(count, W.bar.save)}</button></div>${line}</div>`;
+  return html`<div class="set-savebar" role="region" aria-label="${W.bar.region}"><p class="set-count">${plural(count, W.bar.unsaved)}</p><div class="set-act"><button type="button" class="btn sm" data-act="discard">${W.bar.discard}</button><button type="button" class="btn k" data-act="save">${plural(count, W.bar.save)}</button>${back ? html`<button type="button" class="btn" data-act="save-back">${RW.saveGo}</button>` : ''}</div>${line}</div>`;
 }
 
 export const loadingView = () => html`<div class="wrap"><p class="board-state" role="status">${W.loading}</p></div>`;
-/** The failed state: one sentence and, unless trying again cannot help (`retry: false`), a Try again button. */
-export const failedView = (message, { retry = true } = {}) => html`<div class="wrap"><div class="board-state" role="alert"><span>${message}</span>${retry ? html`<button type="button" class="btn sm" data-act="retry">${W.retry}</button>` : ''}</div></div>`;
+/** The failed state: one sentence and, unless trying again cannot help (`retry: false`), a Try again button; with a return target, the way back too. */
+export const failedView = (message, { retry = true, back = null } = {}) => html`<div class="wrap"><div class="board-state" role="alert"><span>${message}</span>${retry ? html`<button type="button" class="btn sm" data-act="retry">${W.retry}</button>` : ''}</div>${backLine(back)}</div>`;
+
+/** The one plain line that leads back to where he came from (a blocked shot), in the focus order right after the title. Nothing without an accepted target. */
+export const backLine = (back) => (back ? html`<p class="set-back"><a class="tlink" id="set-back" href="${back.hash}">${backLabel(back)}</a></p>` : '');
 
 /** The whole screen: heading, notes, the menu, every group (only `current` is shown), the bar slot, two live lines and the "Older screens" line. */
-export function pageView(model, { current = GROUPS[0].id } = {}) {
+export function pageView(model, { current = GROUPS[0].id, back = null } = {}) {
   const ctx = { store: model.store, readOnly: model.readOnly };
   const note = model.readOnly ? html`<p class="set-note" data-tone="info">${W.phoneLine}</p>` : html`<p class="set-note">${W.saveHint}</p>`;
   const intro = model.readOnly ? '' : html`<p class="set-intro">${W.intro}</p>`; // "a change counts only after you press Save" means nothing where nothing can change
-  return html`<div class="wrap set-page" data-screen="settings"><header class="set-head"><h1 id="set-h">${W.title}</h1>${intro}</header>${note}${problemsNote(model.problems)}<div class="set-layout">${navView(GROUPS, current)}<div class="set-main">${GROUPS.map((g) => panelView(g, ctx, current))}</div></div><div class="set-bar" id="set-bar"></div><p class="set-live" id="set-say" role="status" aria-live="polite"></p><p class="set-live" id="set-alert" role="alert"></p><p class="set-older"><b>${W.olderTitle}</b> ${W.olderHelp} <a class="tlink" href="${uiHref(2)}">${W.olderLink}</a></p></div>`;
+  return html`<div class="wrap set-page" data-screen="settings"><header class="set-head"><h1 id="set-h">${W.title}</h1>${backLine(back)}${intro}</header>${note}${problemsNote(model.problems)}<div class="set-layout">${navView(GROUPS, current)}<div class="set-main">${GROUPS.map((g) => panelView(g, ctx, current))}</div></div><div class="set-bar" id="set-bar"></div><p class="set-live" id="set-say" role="status" aria-live="polite"></p><p class="set-live" id="set-alert" role="alert"></p><p class="set-older"><b>${W.olderTitle}</b> ${W.olderHelp} <a class="tlink" href="${uiHref(2)}">${W.olderLink}</a></p></div>`;
 }

@@ -88,6 +88,7 @@ const SENTENCES = [
   ['switched off for this video', P.switchedOff, 'Settings, under Publishing rules', '#/settings/rules?field=publishing.platforms'],
   ['cards are off', fmt(STRINGS.edit.cardOff, { n: 2 }), 'Settings, turn on: Show editor cards in the video', '#/settings/voice?field=production.editorCards'],
   ['3D shots are off', STRINGS.make.full.off, 'Settings, Reel engine', '#/settings/reel-engine?field=engineReels.shotPromotion'],
+  ['3D reels are off', 'Turn on 3D reels in Settings.', 'Turn on 3D reels in Settings', '#/settings/reel-engine?field=engineReels.enabled'], // the server's own Fix line (src/looks/availability.js)
   ['PC not checked', STRINGS.make.notCheckedFix, 'open Settings and run the checks', '/?ui=2#/settings/voice?tab=reel'],
   ['check platform', STRINGS.postStates.needs_reconciliation.todo, 'Publishing tools', OLD_TOOLS],
   ['stuck', STRINGS.postStates.stuck, 'Publishing tools', OLD_TOOLS],
@@ -176,7 +177,8 @@ test('Make: the off sentence of the full-size 3D shot links to the switch; a PC 
   const make = (change, opts = {}) => fromMake(change(structuredClone(FIX.make)), { estimates: structuredClone(FIX.estimates), preflight: FIX.preflight, ...opts });
   const off = make((m) => { m.shotPromotion = false; m.shots[3] = { ...m.shots[3], saved: { verdict: 'verified', reason: null } }; return m; });
   const panel = String(detailView(off, selectedLine(off, 'l4'), {}));
-  assert.match(panel, /<a class="tlink" href="#\/settings\/reel-engine\?field=engineReels\.shotPromotion">Settings, Reel engine<\/a>\./);
+  // U1a: the link remembers this video and this shot (test/v5-make-return.test.js has the whole story)
+  assert.match(panel, /<a class="tlink" href="#\/settings\/reel-engine\?field=engineReels\.shotPromotion&amp;back=%23%2Fmake%2Fcnt_makefixture01%3Fshot%3Dl4%26n%3D4">Settings, Reel engine<\/a>\./);
   const unchecked = make((m) => m, { preflight: null });
   const tiles = optionsView(optionTiles(unchecked, selectedLine(unchecked, 'l4')));
   assert.match(String(tiles), /<a class="tlink" href="\/\?ui=2#\/settings\/voice\?tab=reel">open Settings and run the checks<\/a>\./);

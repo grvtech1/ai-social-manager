@@ -3,6 +3,7 @@
 // one of the older sections, and a field address comes from the Settings model (an unknown field is just "#/settings").
 import { esc, raw } from '../core/html.js';
 import { fieldHref } from '../features/settings/settings.model.js';
+import { withReturn } from '../core/return-target.js';
 
 /** The address that switches this browser to look 1, 2 or 3 (the server sets a cookie and answers with the page). null for anything else. */
 export function uiHref(value) {
@@ -35,21 +36,26 @@ export const LINKS = Object.freeze({
   'Settings, under Publishing rules': fieldHref('publishing.platforms'),
   'Settings, turn on: Show editor cards in the video': fieldHref('production.editorCards'),
   'Settings, Reel engine': fieldHref('engineReels.shotPromotion'),
+  'Turn on 3D reels in Settings': fieldHref('engineReels.enabled'), // the server's own Fix line for a 3D look that is switched off (src/looks/availability.js)
   'open Settings and run the checks': olderSettingsHref('voice', { tab: 'reel' }),
 });
 
 const PHRASES = Object.keys(LINKS);
 
-function pieces(text) {
+function pieces(text, back) {
   let first = null;
   for (const phrase of PHRASES) {
     const at = text.indexOf(phrase);
     if (at >= 0 && (first === null || at < first.at)) first = { at, phrase };
   }
   if (first === null) return [esc(text)];
-  const link = `<a class="tlink" href="${esc(LINKS[first.phrase])}">${esc(first.phrase)}</a>`;
-  return [esc(text.slice(0, first.at)), link, ...pieces(text.slice(first.at + first.phrase.length))];
+  const link = `<a class="tlink" href="${esc(withReturn(LINKS[first.phrase], back))}">${esc(first.phrase)}</a>`;
+  return [esc(text.slice(0, first.at)), link, ...pieces(text.slice(first.at + first.phrase.length), back)];
 }
 
-/** A sentence as markup: every known phrase becomes a link, the rest is escaped text. Words are never changed. */
-export const linked = (text) => raw(pieces(String(text ?? '')).join(''));
+/**
+ * A sentence as markup: every known phrase becomes a link, the rest is escaped text. Words are never changed.
+ * `back` (core/return-target.js makeReturn): where he came from. A link into the new Settings carries it, so Settings can offer "Back to shot 3"
+ * and "Save and go back"; a link to the older look never does, and a value that is not accepted is dropped.
+ */
+export const linked = (text, options) => raw(pieces(String(text ?? ''), options?.back ?? null).join(''));
