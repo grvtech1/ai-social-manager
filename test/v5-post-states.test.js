@@ -43,10 +43,11 @@ test('a scheduled post says when it goes out', () => {
 });
 
 test('an unknown upload asks him to look only when the app cannot tell', () => {
-  // The buttons named are the ones the video page really has (public/v2/features/videos/videos.api.js checkStatus).
+  // The buttons named are the ones this panel now has (after-post.model.js; the video page has the same two, videos.api.js checkStatus).
   const todo = (over) => one(post({ state: 'needs_reconciliation', ...over })).todo;
-  assert.equal(todo({ needsManualCheck: true }), 'Look at YouTube. Then on the video page, press I posted it myself, or Retry.');
-  assert.equal(todo({ needsManualCheck: true, retryBlocked: true }), 'Look at YouTube. Then on the video page, press I posted it myself, or Not on my account.');
+  assert.equal(todo({ needsManualCheck: true }), 'Look at YouTube. If the video is there, press I posted it myself. If it is not, press Try again.');
+  assert.equal(todo({ needsManualCheck: true, retryBlocked: true }), 'Look at YouTube. If the video is there, press I posted it myself. If it is not, press Not on my account.');
+  assert.equal(todo({ needsManualCheck: true, checking: true }), 'Look at YouTube. The app is checking it right now. If the video is there, press I posted it myself.');
   assert.equal(todo({ needsManualCheck: false }), 'The app has not confirmed it yet. You can press Check platform in Publishing tools.');
 });
 
@@ -81,9 +82,12 @@ test('a queued post whose approval was taken back names the way out: the server 
   for (const state of ['scheduled', 'pending']) {
     const taken = one(post({ state }), { approvals: [revoked('cover changed after approval')], currentApprovalId: null });
     // Approve FIRST: cancelling the last queued post moves the video to "approved", where approving is refused (publisher.js cancelPost).
-    assert.equal(taken.todo, 'Approve it on the video page first. Then press Cancel for it in Publishing tools and post it again.');
+    // The Cancel this post button is offered only after the new approval (after-post.model.js), for that reason.
+    assert.equal(taken.todo, 'It will not go out until you approve the video again. Approve it first, then press Cancel this post and post it again.');
+    assert.equal(taken.act.primary, null);
     const again = one(post({ state }), { approvals: [revoked('cover changed after approval')], currentApprovalId: 'a2' });
-    assert.equal(again.todo, 'It will not go out like this. Press Cancel for it in Publishing tools, then post it again.');
+    assert.equal(again.todo, 'It will not go out like this. Press Cancel this post, then post it again.');
+    assert.equal(again.act.primary.kind, 'cancelPost');
   }
 });
 

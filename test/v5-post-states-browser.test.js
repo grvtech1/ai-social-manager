@@ -94,7 +94,7 @@ test('the Post screen says what each post is doing, and the Posted column opens 
 
   const unknown = await read(videoOf('needs_reconciliation'));
   assert.deepEqual(unknown.words, ['Upload outcome unknown']);
-  assert.deepEqual(unknown.lines, ['Look at YouTube. Then on the video page, press I posted it myself, or Retry.']);
+  assert.deepEqual(unknown.lines, ['Look at YouTube. If the video is there, press I posted it myself. If it is not, press Try again.']);
 
   const failed = await read(videoOf('failed'));
   assert.deepEqual(failed.words, ['Failed']);

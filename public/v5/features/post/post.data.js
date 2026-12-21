@@ -5,6 +5,7 @@ import { nextFreeSlot } from '../../../js/publish-spacing.js';
 import { STRINGS, fmt } from '../../strings/en.js';
 import { PLATFORM_ORDER, ON_PLATFORM_STATES } from './post.model.js';
 import { postStates, approvalClosed } from './states.model.js';
+import { exportOffered } from './after-post.model.js';
 
 const P = STRINGS.post;
 const LIST = new Intl.ListFormat('en', { style: 'long', type: 'conjunction' });
@@ -25,13 +26,15 @@ export function fromDetail({ detail, accounts = null, settings, ops = null, post
   const slot = nextFreeSlot(posts, { contentId: item.id, now, time: pub.postTimes?.youtube ?? DEFAULT_TIME, tz, plannedAt: item.scheduled_at ?? null });
   const approvalId = (detail?.item && currentApproval({ ...detail, approvals: detail.approvals ?? [] })?.id) ?? null;
   const posted = Array.isArray(detail?.posts) ? detail.posts : [];
+  const states = postStates({ posts: posted, approvals: detail?.approvals ?? [], versionId, currentApprovalId: approvalId, itemState: item.state ?? '', paused: Boolean(ops?.emergencyStop || ops?.paused?.publishing), exportOnly: pub.mode === 'export_only', tz, now });
   return Object.freeze({
     id: item.id ?? null,
     title: String(item.title ?? ''),
     lang: item.language === 'hinglish' ? 'hi-Latn' : '',
     renderId: detail?.render?.id ?? null,
     approvalId,
-    states: postStates({ posts: posted, approvals: detail?.approvals ?? [], versionId, currentApprovalId: approvalId, itemState: item.state ?? '', paused: Boolean(ops?.emergencyStop || ops?.paused?.publishing), exportOnly: pub.mode === 'export_only', tz, now }),
+    states,
+    canExport: exportOffered({ itemState: item.state ?? '', approvalId, renderId: detail?.render?.id ?? null, entries: states }), // Export for a manual upload
     closed: approvalClosed(item.state ?? '', approvalId),
     pkg: detail?.version?.package ?? null,
     madeFromScript: fromScript(detail?.version?.package), // Post links back to Make for these; a video from his recording goes back to Edit only

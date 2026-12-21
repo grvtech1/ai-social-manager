@@ -5,8 +5,7 @@ import { html } from '../../core/html.js';
 import { STRINGS, fmt } from '../../strings/en.js';
 import { platformRows, togglePlatform, mainAction, doneText, whenLabel, slotOnClick } from './post.model.js';
 import { fromDetail, headLine } from './post.data.js';
-import { postingDone, settled, linesFor } from './states.model.js';
-import { statesView } from './states.view.js';
+import { postingDone, settled } from './states.model.js';
 import { captionsOf, withCaption, captionChanged, changeStep } from './caption.model.js';
 import { restoreDrafts, bringBack, forgetPlatform, forgetAll, heldFields } from './caption-drafts.js';
 import { createDrafts, browserStorage } from '../../core/drafts.js';
@@ -15,6 +14,7 @@ import { coverChoices, coverLine, coverUndo } from './cover.model.js';
 import { createCoverMaker } from './cover-maker.js';
 import { postTopView, headView, platformsView, whenView, previewView, captionView, coverView } from './post.view.js';
 import { loadPost, loadCovers, loadCoverPicks, postApi } from './post.api.js';
+import { createAfterWire } from './after-post.wire.js';
 
 const P = STRINGS.post;
 const C = STRINGS.caption;
@@ -23,7 +23,7 @@ const ID = /^[\w-]{1,80}$/;
 const EDITABLE = Object.freeze(['instagram', 'youtube']); // the caption tabs with their own words (Facebook uses Instagram's)
 const why = (err) => [err?.message ?? String(err), err?.hint].filter(Boolean).join(' ');
 
-const SKELETON = String(html`<div class="wrap post-page"><div id="p-top"></div><div id="p-head"></div><div id="p-states"></div>
+const SKELETON = String(html`<div class="wrap post-page"><div id="p-top"></div><div id="p-head"></div><div id="p-states"></div><p class="say" id="p-after-say" role="status" aria-live="polite" tabindex="-1"></p>
 <div class="pgrid"><aside class="pv" id="p-preview" aria-label="${P.preview}"></aside>
 <section class="box"><h3 class="sh">${P.where}</h3><div id="p-plats"></div><p class="say" id="p-plats-say" role="status" aria-live="polite"></p>
 <div id="p-cover-box"><h3 class="sh">${V.title} <span>${V.note}</span></h3><div id="p-cover"></div></div></section>
@@ -81,9 +81,12 @@ export async function mount(view, route) {
   const drawAll = () => {
     $('#p-top').innerHTML = String(postTopView({ title: st.data.title, lang: st.data.lang, id, make: st.data.madeFromScript }));
     $('#p-preview').innerHTML = String(previewView({ videoUrl: st.data.videoUrl, posterUrl: st.data.posterUrl }));
-    $('#p-states').innerHTML = String(statesView(linesFor(st.data.states, st.rows)));
+    wire.afterLoad();
     drawHead(); drawPlats(); drawWhen(); drawCover(); drawCaption();
   };
+
+  // ---- After Post: Change time, Try again, I posted it myself, Not on my account, Cancel this post, Export (after-post.flow.js) ----
+  const wire = createAfterWire({ id, api, $, here, state: () => st, load: () => load() }); // after-post.wire.js: the flow, its drawing and its focus
 
   // ---- data ----
   /** { coverPick, canWrite } from the one ai-picks request: the phone (false) gets no Undo; unknown (null) keeps the cover's own clear Undo. */
@@ -120,6 +123,7 @@ export async function mount(view, route) {
   view.addEventListener('click', (ev) => {
     const t = ev.target.closest('button');
     if (!t || !st.data) return;
+    if (t.dataset.after) return wire.onClick(t);
     if (t.dataset.pf) { set({ rows: togglePlatform(st.rows, t.dataset.pf), done: '', error: '' }); drawPlats(); drawHead(); $(`[data-pf="${t.dataset.pf}"]`)?.focus(); return; }
     if (t.dataset.fbfix === 'make') return makeFb();
     if (t.dataset.when) { set({ choice: t.dataset.when, done: '', error: '' }); drawWhen(); drawHead(); $(`[data-when="${t.dataset.when}"]`)?.focus(); return; }
@@ -176,10 +180,13 @@ export async function mount(view, route) {
     }
   }
 
+  view.addEventListener('keydown', (ev) => { if (st.data) wire.onKey(ev); }, { signal: stop.signal }); // Escape closes an open after-Post question
+
   // ---- When: the picked day and time ----
   view.addEventListener('input', (ev) => {
     if (!st.data) return;
     const el = ev.target;
+    if (wire.onInput(el)) return; // a field of the after-Post form or question: kept by the flow
     if (el.id === 'pick-date' || el.id === 'pick-time') {
       set({ picked: { ...st.picked, [el.id === 'pick-date' ? 'date' : 'time']: el.value }, done: '', error: '' });
       drawHead();

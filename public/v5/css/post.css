@@ -50,6 +50,17 @@
 .pl .rt { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
 .pl:has(.rt .btn) .rt { grid-column: 2 / -1; justify-content: flex-start; } /* a row with its own button keeps its words wide */
 .pstates { margin-bottom: 16px; }
+
+/* After Post: the buttons under a post's line, the time form, the question before an action, a failure, Export */
+.pa { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; }
+.pa-btn { min-height: 44px; white-space: normal; justify-content: center; text-align: center; }
+.pa-step { display: grid; gap: 6px; margin-top: 12px; }
+.pa-step h4 { margin: 0; font-size: 14px; }
+.pa-step .acts { display: flex; gap: 8px; flex-wrap: wrap; }
+.pa-err { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 12px; }
+.pa-export { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 12px; }
+.pa-note { flex: 1 1 100%; margin: 0; }
+.pa-folder { overflow-wrap: anywhere; }
 .lg { width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; }
 .lg-instagram { background: #D6336C; color: #fff; }
 .lg-youtube { background: #CC1A14; color: #fff; }

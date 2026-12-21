@@ -4,12 +4,16 @@ import { linked } from '../../ui/text-links.js';
 import { icon } from '../../ui/icons.js';
 import { STRINGS } from '../../strings/en.js';
 import { LOGO } from './post.view.js';
+import { rowButtons, afterView } from './after-post.view.js';
 
 const S = STRINGS.postStates;
 
-/** One row per platform: logo, name, what to do, and the state in one word. '' when the video has no post to show. */
-export function statesView(entries) {
+/**
+ * One row per platform: logo, name, what to do, and the state in one word. '' when the video has no post to show.
+ * `after` = { state (the after-Post flow's), phone, limited, canExport, tz }: with it each row also has its buttons (after-post.view.js); without it, none.
+ */
+export function statesView(entries, after = null) {
   if (!entries.length) return '';
-  const rows = entries.map((e) => html`<div class="pl"><span class="lg lg-${e.key}">${icon(LOGO[e.key])}</span><div><b>${e.name}</b><span class="d">${linked(e.todo)}</span></div><div class="rt"><span class="chip ${e.tone}">${e.word}</span></div></div>`);
-  return html`<section class="box pstates" aria-label="${S.heading}"><h3 class="sh">${S.heading}</h3><div class="plats">${rows}</div></section>`;
+  const rows = entries.map((e) => html`<div class="pl"><span class="lg lg-${e.key}">${icon(LOGO[e.key])}</span><div><b>${e.name}</b><span class="d">${linked(e.todo)}</span>${rowButtons(e, after)}</div><div class="rt"><span class="chip ${e.tone}">${e.word}</span></div></div>`);
+  return html`<section class="box pstates" aria-label="${S.heading}"><h3 class="sh">${S.heading}</h3><div class="plats">${rows}</div>${after ? afterView(after) : ''}</section>`;
 }
