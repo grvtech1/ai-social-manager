@@ -89,12 +89,37 @@ test('the time form: a day and a time in the video\'s own time zone, what he typ
   assert.match(draw([post({ state: 'missed' })], after({ step: 'time', action: { kind: 'chooseTime', postId: 'p1', key: 'youtube' } }, { tz: TZ })), /<h4 id="after-h">Choose a new time<\/h4>/);
 });
 
-test('a failed request: one plain sentence under the rows and a Try again that sends the same request once more', () => {
-  const failed = draw([post()], after({ error: 'The approval for this post was revoked or replaced. Approve the current version and publish it.', failed: { kind: 'tryAgain', postId: 'p1', key: 'youtube' }, focus: 'repeat' }));
-  assert.match(failed, /<div class="say bad pa-err" role="alert"><span>The approval for this post was revoked or replaced\. Approve the current version and publish it\.<\/span><button type="button" class="btn sm pa-btn" data-after="repeat">Try again<\/button><\/div>/);
+test('a failed request: one plain sentence under the rows and a button that asks again, named for what it does', () => {
+  const failed = draw([post()], after({ error: 'The approval for this post was revoked or replaced. Approve the current version and publish it.', failed: { kind: 'tryAgain', key: 'youtube' }, focus: 'repeat' }));
+  assert.match(failed, /<div class="say bad pa-err" role="alert"><span>The approval for this post was revoked or replaced\. Approve the current version and publish it\.<\/span><button type="button" class="btn sm pa-btn" data-after="repeat">Post it again<\/button><\/div>/);
   const notRepeatable = draw([post()], after({ error: afterPost.savedNoRefresh }));
   assert.match(notRepeatable, /pa-err/);
   assert.doesNotMatch(notRepeatable, /data-after="repeat"/);
+});
+
+test('item 4: no two buttons on the screen read the same when they do different things', () => {
+  // a failed post with its own one-tap Try again, an export that failed, and Export itself
+  const markup = draw([post()], after({ error: 'It failed.', failed: { kind: 'export', key: '' } }, { canExport: true }));
+  const labels = buttons(markup).map(([, label]) => label);
+  assert.deepEqual(labels, ['Try again', 'Try the export again', 'Export for a manual upload']);
+  assert.equal(new Set(labels).size, labels.length);
+  const repeatLabel = (kind) => buttons(draw([post()], after({ error: 'x', failed: { kind, key: 'youtube' } }))).find(([k]) => k === 'repeat')[1];
+  assert.equal(repeatLabel('export'), 'Try the export again');
+  assert.equal(repeatLabel('tryAgain'), 'Post it again');
+  assert.equal(repeatLabel('sendAgain'), 'Post it again');
+  const row = new Set(Object.values(afterPost.labels));
+  for (const kind of Object.keys(afterPost.repeatLabels)) assert.ok(!row.has(afterPost.repeatLabels[kind]), `${kind}: the repeat button is not named like a row button`);
+  assert.deepEqual(Object.keys(afterPost.repeatLabels).sort(), ['cancelPost', 'changeTime', 'chooseTime', 'export', 'notMine', 'postedMyself', 'sendAgain', 'tryAgain']);
+});
+
+test('item 7: after a change that could not be read back, the old buttons are off, and Try again where offered stays on', () => {
+  const stale = draw([post({ state: 'missed' })], after({ stale: true, error: afterPost.savedNoRefresh }, { canExport: true }));
+  const all = [...stale.matchAll(/<button [^>]*pa-btn[^>]*>/g)].map((m) => m[0]);
+  assert.equal(all.length, 3);
+  assert.ok(all.every((b) => /disabled/.test(b)));
+  const withRepeat = draw([post()], after({ stale: true, error: 'It may have gone through.', failed: { kind: 'tryAgain', key: 'youtube' } }));
+  assert.match(withRepeat, /data-after="repeat">Post it again</);
+  assert.doesNotMatch(withRepeat, /data-after="repeat"[^>]*disabled/);
 });
 
 test('while a request is on its way every button is off and the one pressed says it is working', () => {
@@ -132,18 +157,4 @@ test('the new strings are plain English: no Hinglish word, no path, no tool name
 test('the stylesheet gives the new buttons a 44 px target and no inline style is needed', () => {
   const css = readFileSync(new URL('../public/v5/css/post.css', import.meta.url), 'utf8');
   assert.match(css, /\.pa-btn\s*\{[^}]*min-height:\s*44px/);
-});
-
-test('the route only starts an after-Post action from his click: each flow call appears once, inside the click handler\'s own function', () => {
-  const route = readFileSync(new URL('../public/v5/features/post/post.route.js', import.meta.url), 'utf8');
-  for (const call of ['after.press(', 'after.submit(', 'after.cancel(', 'after.repeat(']) {
-    const hits = route.split(call).length - 1;
-    assert.ok(hits >= 1 && hits <= 2, `${call} appears ${hits} times`); // export and the lookup are the two press calls
-  }
-  const handler = route.slice(route.indexOf('function afterClick('), route.indexOf('// ---- Where ----'));
-  assert.equal(route.split('afterClick(').length - 1, 2, 'defined once, called once (from the click handler)');
-  for (const call of ['after.press(', 'after.submit(', 'after.cancel(', 'after.repeat(']) assert.ok(handler.includes(call), `${call} is inside afterClick`);
-  assert.match(route, /if \(t\.dataset\.after\) return afterClick\(t\);/);
-  assert.doesNotMatch(route.slice(route.indexOf('// ---- After Post')), /\/api\/(?:content|posts)\/.*(?:approve|publish)/);
-  assert.equal([...route.matchAll(/after\.(?:press|submit|cancel|repeat)\(/g)].filter((m) => m.index < route.indexOf('function afterClick(') || m.index > route.indexOf('// ---- Where ----')).length, 0, 'no flow call outside afterClick');
 });

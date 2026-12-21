@@ -21,11 +21,20 @@ const act = (kind, row) => Object.freeze({ kind, postId: row.id, key: row.platfo
 const result = (primary, secondary = null, exportToo = false) => Object.freeze({ primary, secondary, exportToo });
 
 /**
+ * May the video's waiting posts be moved to a new time? The server (publisher.js reschedule) moves EVERY scheduled or missed post of the video,
+ * the ones the screen does not show included, and refuses when any of them was made with another approval. So Change time and Choose a new time
+ * are offered only when all of them carry the current one. `posts` = every post of the video (GET /api/content/:id .posts).
+ */
+export const moveAllowed = (posts, currentApprovalId) => Boolean(currentApprovalId)
+  && posts.filter((p) => p.state === 'scheduled' || p.state === 'missed').every((p) => p.approval_id === currentApprovalId);
+
+/**
  * The buttons of one post: { primary, secondary, exportToo } (an action is { kind, postId, key, at }). `say` is the case the screen's line
  * is about (states.model.js: '' = the state's own line). The server sends or moves a post only with the approval it was made with, so
- * Change time, Choose a new time and Try again need `currentApprovalId` to be that one. exportToo = Export for a manual upload makes sense here.
+ * Change time, Choose a new time and Try again need `currentApprovalId` to be that one; the two that move a time also need `canMove`
+ * (moveAllowed over the whole video). exportToo = Export for a manual upload makes sense here.
  */
-export function actionsOf(row, say, { currentApprovalId = null } = {}) {
+export function actionsOf(row, say, { currentApprovalId = null, canMove = false } = {}) {
   if (!row?.id) return NONE;
   const mine = Boolean(currentApprovalId) && row.approval_id === currentApprovalId;
   switch (row.state) {
@@ -34,13 +43,14 @@ export function actionsOf(row, say, { currentApprovalId = null } = {}) {
       // "stuck" (no approval at all) gets no button: cancelling the last waiting post of a video in review sets it to approved without an approval.
       if (say === 'stuckApproved') return result(act('cancelPost', row), null, true);
       if (say === 'paused' || say === 'exportOnly') return result(null, null, true);
-      return say === '' && row.state === 'scheduled' && mine ? result(act('changeTime', row)) : NONE;
+      return say === '' && row.state === 'scheduled' && mine && canMove ? result(act('changeTime', row)) : NONE;
     case 'held_for_review':
       return result(null, null, say === 'approvedAgain');
     case 'failed':
       return result(say === '' && mine ? act('tryAgain', row) : null, null, say === '');
     case 'missed':
-      return say === '' && mine ? result(act('chooseTime', row), act('tryAgain', row), true) : result(null, null, say === '');
+      if (say !== '' || !mine) return result(null, null, say === '');
+      return canMove ? result(act('chooseTime', row), act('tryAgain', row), true) : result(act('tryAgain', row), null, true);
     case 'cancelled':
       return result(null, null, say === '');
     case 'needs_reconciliation':
@@ -68,6 +78,7 @@ export function changeTimeCheck({ date, time, tz, now = Date.now(), posts = [], 
   const fail = (message, field) => Object.freeze({ ok: false, message, field });
   if (!date) return fail(T.pick, 'date');
   if (!time) return fail(T.pick, 'time');
+  if (/^\d{5,}-/.test(date)) return fail(T.year, 'date'); // a date field takes a year of up to six digits: say so before the clock does the sum
   const at = zonedMs(date, time, tz);
   const back = Number.isFinite(at) ? localParts(at, tz) : null;
   if (!back || back.date !== date || back.time !== time) return fail(T.pick, 'date'); // not a real day or time
@@ -86,13 +97,29 @@ export function timeDefaults({ at, tz, now = Date.now(), fallbackTime = '18:30' 
 /** The last folder of the path the server answers with: the page shows that name as plain text and never the path. */
 export const folderOf = (dir) => (typeof dir === 'string' ? (dir.split(/[\\/]+/).filter(Boolean).at(-1) ?? '').slice(0, FOLDER_MAX) : '');
 
-const PATHS = /'?(?:(?<!\w)[A-Za-z]:[\\/]|(?<![\w:/.])\/(?=[\w.-]+\/))[^\s'"]*'?/g;
+// Every shape of file path the server's words may carry, taken out in this order (a quoted path first: its last name may hold a space).
+const QUOTED = /(['"])(?:[A-Za-z]:[\\/]|\\\\|file:\/\/|~[\\/]|\/(?=[\w.-]+\/))[^'"]*\1/;
+const DRIVE = /(?<!\w)[A-Za-z]:[\\/](?:[^\\/\s'"]+(?: [^\\/\s'"]+)*[\\/])*[^\\/\s'"]*/; // a drive path, spaces allowed inside the folder names
+const REST = /file:\/\/[^\s'"]*|\\\\[^\s'"]+|%[A-Za-z_][A-Za-z0-9_]*%[^\s'"]*|(?<![\w\\])\\(?=[\w.-]+\\)[^\s'"]*|(?<![\w~])~[\\/][^\s'"]*|(?<![\w:/.])\/(?=[\w.-]+\/)[^\s'"]*/; // a file URL, UNC, %VAR%, a path with no drive, ~/, a posix path
+const PATHS = new RegExp([QUOTED, DRIVE, REST].map((re) => re.source).join('|'), 'g');
 const NO_ANSWER = /^(?:failed to fetch|load failed|networkerror)/i;
 
-/** The reason shown for a refusal or a failure: the server's words and hint, with any file path taken out; one plain sentence when nothing answered. */
+/** A write whose answer never came back (offline, a dropped line, a timeout): the server may or may not have done it. */
+export function isLost(err) {
+  try { return err?.status === 0; } catch { return false; }
+}
+
+/**
+ * The reason shown for a refusal or a failure: the server's words and hint, with any file path taken out; one plain sentence when nothing answered.
+ * Never throws: an odd error object (a getter that throws, a value that cannot be turned into text) is the same plain sentence.
+ */
 export function afterWhy(err) {
-  const message = String(err?.message ?? '').trim();
-  if (!message || err?.status === 0 || NO_ANSWER.test(message)) return afterPost.noAnswer;
-  return [message, String(err?.hint ?? '').trim()].filter(Boolean).map((part) => part.replace(PATHS, 'a file'))
-    .reduce((out, part) => (out ? `${out}${/[.!?]$/.test(out) ? '' : '.'} ${part}` : part), '');
+  try {
+    const message = String(err?.message ?? '').trim();
+    if (!message || err?.status === 0 || NO_ANSWER.test(message)) return afterPost.noAnswer;
+    return [message, String(err?.hint ?? '').trim()].filter(Boolean).map((part) => part.replace(PATHS, 'a file'))
+      .reduce((out, part) => (out ? `${out}${/[.!?]$/.test(out) ? '' : '.'} ${part}` : part), '');
+  } catch {
+    return afterPost.noAnswer;
+  }
 }

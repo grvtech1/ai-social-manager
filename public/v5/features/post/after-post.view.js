@@ -10,10 +10,13 @@ const ASK = Object.freeze({ sendAgain: A.sendAgain, postedMyself: A.postedMyself
 
 const same = (state, a) => Boolean(state.action) && state.action.kind === a.kind && (state.action.key ?? '') === (a.key ?? '');
 
-/** One button of a post. Off while a request is on its way or a question is open; off with its reason next to it where a phone may not press it. */
+/** A button of a row or Export is off while a request is on its way, a question is open, or the page could not read the video after a change. */
+const locked = (state) => Boolean(state.busy || state.step || state.stale);
+
+/** One button of a post. Off while it is locked; off with its reason next to it where a phone may not press it. */
 function button(a, { state, phone, limited }) {
   const limitedHere = phone && limited.includes(a.kind);
-  const off = limitedHere || state.busy || Boolean(state.step);
+  const off = limitedHere || locked(state);
   const why = `after-why-${a.kind}-${a.key}`;
   const attrs = html`${off ? html` disabled` : ''}${state.busy && same(state, a) ? html` aria-busy="true"` : ''}${limitedHere ? html` aria-describedby="${why}"` : ''}`;
   return html`<button type="button" class="btn sm pa-btn" data-after="${a.kind}" data-key="${a.key}"${attrs}>${A.labels[a.kind]}</button>${limitedHere ? html`<span class="d" id="${why}">${A.laptopOnly}</span>` : ''}`;
@@ -50,7 +53,7 @@ function question(state) {
 const exportBlock = ({ state, phone, limited }, canExport) => {
   if (!canExport) return '';
   const limitedHere = phone && limited.includes('export');
-  const off = limitedHere || state.busy || Boolean(state.step);
+  const off = limitedHere || locked(state);
   const busy = state.busy && state.action?.kind === 'export';
   const why = 'after-why-export';
   const note = state.folder ? html`<p class="d pa-note">${A.export.folderIs} <code class="pa-folder">${state.folder}</code>. ${A.export.nothing}</p>` : '';
@@ -62,7 +65,7 @@ export function afterView(after) {
   const { state } = after;
   const open = state.step && state.action ? (state.step === 'time' ? timeForm(state, after.tz) : question(state)) : '';
   const failure = state.error && !state.step
-    ? html`<div class="say bad pa-err" role="alert"><span>${state.error}</span>${state.failed ? html`<button type="button" class="btn sm pa-btn" data-after="repeat"${state.busy ? html` disabled` : ''}>${A.repeat}</button>` : ''}</div>`
+    ? html`<div class="say bad pa-err" role="alert"><span>${state.error}</span>${state.failed ? html`<button type="button" class="btn sm pa-btn" data-after="repeat"${state.busy ? html` disabled` : ''}>${A.repeatLabels[state.failed.kind] ?? A.repeatLabels.tryAgain}</button>` : ''}</div>`
     : '';
   return html`${open}${failure}${exportBlock(after, after.canExport)}`;
 }

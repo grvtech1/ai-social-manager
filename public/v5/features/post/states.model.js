@@ -4,7 +4,7 @@ import { localParts } from '../../../js/publish-spacing.js';
 import { STRINGS, fmt } from '../../strings/en.js';
 import { afterPost } from '../../strings/en.after-post.js';
 import { PLATFORM_ORDER, ON_PLATFORM_STATES, whenLabel } from './post.model.js';
-import { actionsOf } from './after-post.model.js';
+import { actionsOf, moveAllowed } from './after-post.model.js';
 
 const P = STRINGS.post;
 const S = STRINGS.postStates;
@@ -90,13 +90,18 @@ function textOf(row, ctx) {
 /** One entry per platform that has a post worth showing: { key, name, word, todo, tone, open, sent, earlier }, in the screen's platform order. */
 export function postStates({ posts = [], approvals = [], versionId = null, currentApprovalId = null, itemState = '', paused = false, exportOnly = false, tz, now = Date.now() }) {
   const ctx = { approvals, currentApprovalId, itemState, paused, exportOnly, tz, now };
+  // Changing a time moves every waiting post of the video, the older ones this screen does not show too: asked once, over all of them.
+  const canMove = moveAllowed(posts, currentApprovalId);
   return Object.freeze(PLATFORM_ORDER.flatMap((key) => {
     const row = rowFor(posts.filter((p) => p.platform === key), versionId);
     const sent = row ? ON_PLATFORM_STATES.includes(row.state) : false;
     const earlier = sent && Boolean(row.version_id && versionId && row.version_id !== versionId); // a copy of an older version
     if (!row) return [];
     const text = textOf(row, ctx);
-    return [Object.freeze({ key, name: P.rowName[key], sent, earlier, ...text, act: actionsOf(row, text.say, ctx) })];
+    const act = actionsOf(row, text.say, { currentApprovalId, canMove });
+    // Where Choose a new time is a button of this row, the line points at it instead of at "below".
+    const todo = act.primary?.kind === 'chooseTime' ? afterPost.says.missed : text.todo;
+    return [Object.freeze({ key, name: P.rowName[key], sent, earlier, ...text, todo, act })];
   }));
 }
 
