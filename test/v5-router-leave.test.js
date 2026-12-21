@@ -259,3 +259,133 @@ test('by default the router asks the one shared registry that the older save gua
     leaveGuard.clear();
   }
 });
+
+// ---------- the walk back is NOT instant ----------
+// In a browser history.go() lands later than any promise: the answer "Leave anyway" comes back as a resolved promise BEFORE the walk back has
+// landed, so the first version set the address to the one the browser was still on (nothing happens), the walk then landed on the old page, and
+// the move he agreed to never ran. These tests land the walk by hand (`land()`), after the answer; setting the same address does nothing, as in a browser.
+async function lateRig() {
+  const view = fakeView();
+  const win = fakeWin('#/settings');
+  const leave = createLeaveRegistry();
+  const log = [];
+  const spy = { traverse: [], goTo: [], restore: [], entry: 5, waiting: 0 };
+  const page = (name) => async () => ({ mount: () => { log.push(`+${name}`); return () => log.push(`-${name}`); } });
+  const router = createRouter({
+    routes: { home: page('home'), settings: page('settings'), results: page('results') },
+    view, win, onError: quiet, leave,
+    index: () => spy.entry,
+    traverse: (delta) => { spy.traverse.push(delta); spy.waiting += 1; },
+    restore: (hash) => spy.restore.push(hash),
+    goTo: (hash) => { spy.goTo.push(hash); if (win.location.hash !== hash) win.go(hash); },
+  });
+  await flush();
+  log.length = 0;
+  /** The browser finishes the walk back: the old entry (index 5, #/settings) is current again. */
+  const land = () => { spy.waiting = 0; spy.entry = 5; win.go('#/settings'); };
+  return { win, leave, log, spy, router, land };
+}
+
+test('"Leave anyway" said while the walk back is still travelling: when the walk has landed the router goes on to the page he chose, once', async () => {
+  const { win, leave, log, spy, land } = await lateRig();
+  let asks = 0;
+  leave.set(() => { asks += 1; return Promise.resolve(true); });
+  spy.entry = 4;
+  win.go('#/results'); // Back
+  await flush();       // the answer has come back; the walk back has not landed
+  assert.deepEqual(spy.traverse, [1]);
+  assert.deepEqual(log, [], 'the old page is still on screen');
+  land();
+  await flush();
+  assert.deepEqual(log, ['-settings', '+results'], 'ends on the page he chose, the old page closed once');
+  assert.equal(win.location.hash, '#/results');
+  assert.equal(asks, 1, 'one question for the whole move');
+  assert.ok(spy.goTo.length >= 1 && spy.goTo.every((h) => h === '#/results'));
+  assert.equal(spy.traverse.length, 1, 'no second walk, no loop');
+});
+
+test('"Stay" said while the walk back is travelling: the page, its guard and its edits stay; the next move asks again', async () => {
+  const { win, leave, log, spy, land } = await lateRig();
+  let asks = 0;
+  const guard = () => { asks += 1; return Promise.resolve(false); };
+  leave.set(guard);
+  spy.entry = 4;
+  win.go('#/results');
+  await flush();
+  land();
+  await flush();
+  assert.deepEqual(log, [], 'nothing was destroyed or mounted');
+  assert.equal(win.location.hash, '#/settings');
+  assert.equal(leave.get(), guard, 'the guard is still registered');
+  assert.deepEqual(spy.goTo, []);
+  spy.entry = 4;
+  win.go('#/results');
+  await flush();
+  assert.equal(asks, 2, 'the stay was not remembered as a yes');
+});
+
+test('a second Back while he is still being asked is undone and not asked about; the one yes ends on the first page he chose, once', async () => {
+  const { win, leave, log, spy, land } = await lateRig();
+  let asks = 0;
+  let release;
+  leave.set(() => { asks += 1; return new Promise((resolve) => { release = resolve; }); });
+  spy.entry = 4;
+  win.go('#/results');
+  await flush();
+  spy.entry = 3;
+  win.go(''); // Back again, the question is still open
+  await flush();
+  assert.equal(asks, 1, 'no second question');
+  assert.deepEqual(spy.traverse, [1, 2], 'the second move is walked back too');
+  release(true);
+  await flush();
+  land(); // the browser has queued both walks and ends on the old entry
+  await flush();
+  assert.deepEqual(log, ['-settings', '+results'], 'the first page he chose, mounted once');
+  assert.equal(win.location.hash, '#/results');
+});
+
+test('"Leave anyway" said after the walk back has landed still goes on at once (a slow question)', async () => {
+  const { win, leave, log, land } = await lateRig();
+  let release;
+  leave.set(() => new Promise((resolve) => { release = resolve; }));
+  win.go('#/results'); // a typed address: no Navigation API entry moved, the address is put back with replaceState
+  await flush();
+  land();
+  await flush();
+  assert.deepEqual(log, [], 'while he is asked the page stays');
+  release(true);
+  await flush();
+  assert.deepEqual(log, ['-settings', '+results']);
+});
+
+test('stop() while the walk back is travelling: a yes that comes later, and the landing, do nothing', async () => {
+  const { win, leave, log, spy, router, land } = await lateRig();
+  let release;
+  leave.set(() => new Promise((resolve) => { release = resolve; }));
+  spy.entry = 4;
+  win.go('#/results');
+  await flush();
+  router(); // the app is shutting down (or the router was replaced)
+  release(true);
+  land();
+  await flush();
+  assert.deepEqual(log, ['-settings'], 'only the stop closed the page; nothing was mounted');
+  assert.deepEqual(spy.goTo, []);
+});
+
+test('a move he agreed to and then a new page: a leftover yes cannot move him again later', async () => {
+  const { win, leave, log, spy, land } = await lateRig();
+  leave.set(() => Promise.resolve(true));
+  spy.entry = 4;
+  win.go('#/results');
+  await flush();
+  land();
+  await flush();
+  assert.deepEqual(log, ['-settings', '+results']);
+  const goTos = spy.goTo.length;
+  win.go('#/home');
+  await flush();
+  assert.deepEqual(log, ['-settings', '+results', '-results', '+home']);
+  assert.equal(spy.goTo.length, goTos, 'the old yes was used up');
+});
