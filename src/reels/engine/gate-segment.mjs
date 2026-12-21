@@ -8,6 +8,7 @@ import path from 'node:path';
 import { loadSpec, pageSpec } from './lib/spec.mjs';
 import { gateSegment } from './lib/gate.mjs';
 import { probeVideo } from './lib/ff.mjs';
+import { renderProfile } from './lib/shot-profile.mjs';
 
 export function printGate(g, label = '') {
   const m = g.metrics;
@@ -22,7 +23,7 @@ if (process.argv[1] && import.meta.url.endsWith(path.basename(process.argv[1])))
     const file = a[0], S = loadSpec(opt('spec')), ps = pageSpec(S);
     const info = probeVideo(file);
     const reports = opt('reports') ? JSON.parse(fs.readFileSync(opt('reports'), 'utf8')) : [];
-    const g = gateSegment({ file, from: parseFloat(opt('from', '0')), ps, reports, fps: info.fps, dur: info.dur });
+    const g = gateSegment({ file, from: parseFloat(opt('from', '0')), ps, reports, fps: info.fps, dur: info.dur, profile: renderProfile(S.raw).profile });   // a shot spec: the shot gate, as render.mjs runs it
     printGate(g, path.basename(file));
     process.exit(g.ok ? 0 : 1);
   } catch (e) { console.error('FAIL', e.message); process.exit(2); }

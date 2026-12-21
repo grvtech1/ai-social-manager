@@ -1,6 +1,6 @@
 # BAR - the numbers the engine enforces
 
-Source: `references/_analysis/BAR-8-REFS-nov04.md` (8 reference reels, measured with `tools/qc/muse-eval.py`). Gaurav, 4 Nov: "the engine must be
+Source: `references/_analysis/BAR-8-REFS-nov04.md` (8 reference reels, measured with `tools/qc/muse-eval.py`). The owner, 4 Nov: "the engine must be
 better than the 3D references I gave, so that ONE pass gives a better result". So every number below is at or beyond the best reference, it is
 checked by a script (not by eye), and a miss stops the work before time is spent: `lint-spec.mjs` before render, `gate-segment.mjs` after every
 rendered segment, `sheet.mjs` before the full render. All values live in `bar.mjs`.
@@ -49,3 +49,26 @@ rendered segment, `sheet.mjs` before the full render. All values live in `bar.mj
   a window boundary used to vanish from both: the engine read 38/min where muse-eval read 41). `parity.mjs <mp4>` proves window-wise = whole-video
   (0.0 difference on every 16 s window of the reference reel).
 - **Metric gaming is impossible**: a change must move the picture, not only its brightness (content series `mz`, lib/series.mjs).
+
+## Shot profile (21 Dec 2026)
+A one-beat 3D b-roll shot (the app's hero3d or repair3d line: one beat, 1 to 15 s, 1080x1920, 30 fps, no audio) is recognised by its structure
+(`lib/shot-profile.mjs`: one beat without headline / pose / chips, no chapters, no counter, no narration) and gets a lighter check set instead of the reel bar.
+Its numbers live in `bar-shot.mjs`, never in `bar.mjs`: `barHash()` is unchanged, `barHash('shot')` adds the shot numbers, so only shot windows are gated again when they change.
+A spec can opt out with `lint.profile` set to `v1` or `v2` (then it is judged as a reel).
+
+| Check | Reel bar | Shot profile |
+|---|---|---|
+| Lint | chapter, pose, headline, pacing rules (CHAPTER, POSE, HEADLINE, CHANGES, GAPSPAN ...) | SHOT-SIZE, SHOT-FPS, SHOT-DUR, SHOT-THEME, SHOT-SCENE (scene file must be the hero3d or repair3d template), SHOT-PARAMS, plus the shared SPEC / ORDER / GAP / PLACEHOLDER / SCENE / EVENT rules |
+| Motion mean | >= 6 | **>= 0.3** |
+| Longest still run | <= 1.0 s | **<= 1.5 s** |
+| Lowest 2 s, rolling changes/min, presenter checks, headline checks | enforced | not checked (the lowest 2 s is recorded in the metrics) |
+| Background luma, blank frame, text boxes | enforced | enforced |
+| On screen | presenter, headline, tracker, chapter strip, grain | presenter, headline, tracker and strip hidden (`hide` session option); grain stays |
+
+A window shorter than 1 s (the tail of a shot of 8.03-8.15 s is 1-4 frames, which have no 10 fps motion step: the mean would read 0) is not judged on the motion mean.
+
+Where the shot numbers come from (first measured hero3d render, 9 s, 21 Dec 2026): motion mean 0.77/255 (lowest 2 s 0.66), longest still run 0.5 s, luma 0.893 (paper).
+The film grain redraws 10 times a second, so a scene frozen with a live grain still reads about 0.5 (paper bands 0.47-0.64), and a clip with no change at all reads 0.000.
+**Honest limit**: a frame-wide motion number cannot tell "grain only" from "slow camera" with a margin, so the shot floors fail only a DEAD render (time not advancing), never a living shot.
+This matters because the app renders shots with `--gate on`: a floor that failed a good preview would cost more than a frozen scene with grain slipping through. The numbers rest on one hero3d sample;
+the in-app repair3d render re-checks them. `test/shot-gate.test.mjs` pins the two ranges (floor under the grain level, still limit above the measured run).

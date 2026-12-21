@@ -2,6 +2,7 @@
 // motion = mean abs luma difference between frames 0.1 s apart on a 90x160 picture; a "change" = a spike in that series.
 // gateSegment() returns { ok, failures:[{check, t, msg}], metrics, series } - t is the first bad timecode in reel seconds (null = whole segment).
 import { BAR } from '../bar.mjs';
+import { SHOT_BAR } from '../bar-shot.mjs';
 import { decodeRaw } from './ff.mjs';
 import crypto from 'node:crypto';
 import { lumaSeries, step, fromB64 } from './series.mjs';
@@ -79,6 +80,8 @@ function presenterRows(file, ss, t, fps) {
   return { buf, n: Math.floor(buf.length / 3240), fps };
 }
 
+const shotReport = (r) => ({ ...r, headlineLines: [], presenter: null });         // a shot shows no headline and no presenter: only its text boxes are checked
+
 export function checkBoxes(rep, add) {
   const t = rep.time;
   const hl = rep.headlineLines || [];
@@ -104,8 +107,11 @@ export function checkBoxes(rep, add) {
  * file: segment mp4 (starts at reel time `from`). ps: pageSpec. reports: [{time, ...window.__report()}] sampled during render.
  * prev: the previous segment's series { motion, mz, last } (rolling changes/min window; a bare motion array still works). scale: 1 = full size,
  * 0.5 = a --preview render (crop boxes scaled, the full-width bottom-row check skipped). Returns the gate verdict + this segment's series.
+ * profile: null = a reel; 'shot' = the app's one-beat b-roll (lib/shot-profile.mjs): shot floors for motion mean and still run (../bar-shot.mjs), the lowest-2-s motion only recorded,
+ * no rolling changes/min, no presenter checks (frozen, bottom row, scale), no headline checks.
  */
-export function gateSegment({ file, from, ps, reports = [], prev = null, fps = 30, dur, scale = 1 }) {
+export function gateSegment({ file, from, ps, reports = [], prev = null, fps = 30, dur, scale = 1, profile = null }) {
+  const shot = profile === 'shot', lim = shot ? SHOT_BAR : BAR;
   const failures = [], add = (check, t, msg) => failures.push({ check, t: t === null ? null : +t.toFixed(2), msg });
   const ser = lumaSeries(file), m = ser.m;
   const pv = prev && !Array.isArray(prev) && !(prev instanceof Float32Array) ? prev : prev ? { motion: prev } : null;
@@ -122,22 +128,22 @@ export function gateSegment({ file, from, ps, reports = [], prev = null, fps = 3
   let win = Infinity, winAt = 0;
   for (let i = Math.max(0, offs - 19); i + 20 <= joined.length; i++) { let s = 0; for (let k = i; k < i + 20; k++) s += joined[k]; if (s / 20 < win) { win = s / 20; winAt = (i - offs) / 10 + 0.1; } }
   metrics.motionLow2s = Number.isFinite(win) ? +win.toFixed(2) : null;
-  if (mean < BAR.motionMean) add('motion-mean', null, `motion mean ${mean.toFixed(2)}/255 < ${BAR.motionMean}`);
-  if (Number.isFinite(win) && win < BAR.motionLow2s) add('motion-low2s', Math.max(from, from + winAt), `lowest 2 s window ${win.toFixed(2)} < ${BAR.motionLow2s} (starts here)`);
+  if (mean < lim.motionMean && (!shot || span >= SHOT_BAR.motionMinWindowS)) add('motion-mean', null, `motion mean ${mean.toFixed(2)}/255 < ${lim.motionMean}`);   // a shot's 1-4 frame tail has no steps: its mean is 0, not a dead render
+  if (!shot && Number.isFinite(win) && win < BAR.motionLow2s) add('motion-low2s', Math.max(from, from + winAt), `lowest 2 s window ${win.toFixed(2)} < ${BAR.motionLow2s} (starts here)`);
   let run = 0, best = 0, bestAt = 0;
   joined.forEach((x, i) => { run = x < BAR.stillDiff ? run + 1 : 0; if (i >= offs && run > best) { best = run; bestAt = (i - run + 1 - offs) / 10 + 0.1; } });
   metrics.longestStillS = +(best / 10).toFixed(1);
-  if (best / 10 > BAR.stillRunMaxS) add('still-run', Math.max(from, from + bestAt), `frozen for ${(best / 10).toFixed(1)} s (max ${BAR.stillRunMaxS} s) from here`);
+  if (best / 10 > lim.stillRunMaxS) add('still-run', Math.max(from, from + bestAt), `frozen for ${(best / 10).toFixed(1)} s (max ${lim.stillRunMaxS} s) from here`);
   // changes/min over a rolling window (this segment + the one before, 16 s); only enforced when the window is >= 14 s
   const winS = Math.min(BAR.rollingChangesWindowS, joined.length / 10);
   const take = Math.round(winS * 10), from0 = Math.max(0, joined.length - take);
   const spikes = changeSpikes(joined.slice(from0), joinedZ.slice(from0));
   metrics.changesPerMin = +(spikes.length * 60 / winS).toFixed(1); metrics.changeWindowS = +winS.toFixed(1);
-  if (winS >= 14 && metrics.changesPerMin < BAR.changesPerMinMin) add('changes-per-min', from, `${metrics.changesPerMin} changes/min over the last ${winS.toFixed(0)} s (< ${BAR.changesPerMinMin})`);
+  if (!shot && winS >= 14 && metrics.changesPerMin < BAR.changesPerMinMin) add('changes-per-min', from, `${metrics.changesPerMin} changes/min over the last ${winS.toFixed(0)} s (< ${BAR.changesPerMinMin})`);
   // presenter region must never freeze (bottom-right block, 10 fps)
-  const pm = motionSeries(file, { crop: { x: 400 * scale, y: 1300 * scale, w: 680 * scale, h: 620 * scale } });
+  const pm = shot ? [] : motionSeries(file, { crop: { x: 400 * scale, y: 1300 * scale, w: 680 * scale, h: 620 * scale } });      // a shot has no presenter: nothing to measure
   const pmean = pm.reduce((a, b) => a + b, 0) / Math.max(1, pm.length);
-  metrics.presenterMotion = +pmean.toFixed(2);
+  metrics.presenterMotion = shot ? null : +pmean.toFixed(2);
   let pw = Infinity, pAt = 0;
   for (let i = 0; i + 20 <= pm.length; i++) { let s = 0; for (let k = i; k < i + 20; k++) s += pm[k]; if (s / 20 < pw) { pw = s / 20; pAt = i / 10 + 0.1; } }
   if (Number.isFinite(pw) && pw < BAR.presenterMotionMin) add('presenter-frozen', from + pAt, `presenter area moves ${pw.toFixed(2)}/255 over 2 s (min ${BAR.presenterMotionMin})`);
@@ -157,7 +163,7 @@ export function gateSegment({ file, from, ps, reports = [], prev = null, fps = 3
     if (med < lo || med > hi) add('luma', a, `beat ${b.id} (${b.theme}) background luma ${med.toFixed(3)} outside ${lo}-${hi}`);
   }
   // presenter bottom row at y1919 (pose box from the pose schedule)
-  const rows = scale === 1 ? presenterRows(file, 0, span, fps) : { n: 0 };       // preview: 540 px wide, the 1080 px row maths does not apply
+  const rows = scale === 1 && !shot ? presenterRows(file, 0, span, fps) : { n: 0 };       // preview: 540 px wide, the 1080 px row maths does not apply
   const poses = poseSchedule(ps.beats), table = poseTable();
   let rowFail = null, minPx = Infinity;
   for (let k = 0; k < rows.n && !rowFail; k++) {
@@ -175,15 +181,15 @@ export function gateSegment({ file, from, ps, reports = [], prev = null, fps = 3
   metrics.presenterRowMinPx = Number.isFinite(minPx) ? minPx : null;
   if (rowFail) add('presenter-row', rowFail.t, `presenter is not flush with the bottom: only ${rowFail.cnt} px differ from the background on row ${BAR.presenterBottomRow}`);
   // text boxes (reports sampled while rendering)
-  reports.forEach((r) => checkBoxes(r, add));
+  reports.forEach((r) => checkBoxes(shot ? shotReport(r) : r, add));
   metrics.reports = reports.length;
   failures.sort((x, y) => (x.t ?? -1) - (y.t ?? -1));
   return { ok: failures.length === 0, failures, metrics, motion: m, mz: ser.mz, first: ser.first, last: ser.last, spikes };
 }
 
-/** hash of the bar numbers: a window gated against an older bar is not reused (review: verdicts used to survive a BAR change) */
-export function barHash() {
-  return crypto.createHash('sha1').update(JSON.stringify(BAR) + 'gate-v1.1.1').digest('hex').slice(0, 10);
+/** hash of the bar numbers: a window gated against an older bar is not reused (review: verdicts used to survive a BAR change). profile 'shot' adds the shot numbers (../bar-shot.mjs); without a profile the value is the same as before */
+export function barHash(profile = null) {
+  return crypto.createHash('sha1').update(JSON.stringify(BAR) + 'gate-v1.1.1' + (profile === 'shot' ? JSON.stringify(SHOT_BAR) : '')).digest('hex').slice(0, 10);
 }
 
 /**

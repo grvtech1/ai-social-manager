@@ -14,7 +14,8 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { OUT_DIR, STATE_DIR } from './paths.mjs';
-import { mouthPath, specFps } from './spec.mjs';
+import { mouthPath, specFps, specDuration } from './spec.mjs';
+import { isShotSpec } from './shot-profile.mjs';
 import { buildMouthJson, rhubarbCues, cuesFileFor } from '../mouth-schedule.mjs';
 import { buildVoiceMouthJson } from '../mouth-voice.mjs';
 import { VOICE_POLICY } from './mouthvoice.mjs';
@@ -67,8 +68,17 @@ export function ensureMouth(S, { outDir = OUT_DIR, stateDir = STATE_DIR, log = c
   const file = mouthPath(S, path.join(outDir, 'mouth.json'));
   const why = mouthReason(S, { outDir, stateDir, log });
   if (why) {
+    const voPath = S.raw.mouth?.vo || S.raw.audio?.voice;
+    if (!voPath && !isShotSpec(S.raw)) throw new Error(`${why}: the spec names no voice (mouth.vo or audio.voice), so there is nothing to build its mouth schedule from. Fix: name the voice file`);
+    if (!voPath) {                                                  // no voice named, and a 3D shot (the only spec that may have none): a closed mouth, as new-reel writes it; "scaffold" = rebuilt once a voice exists
+      const fps = specFps(S), frames = Math.round(specDuration(S) * fps);
+      log(`${why}: the spec names no voice, writing a closed mouth ->`, file);
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      writeFileAtomic(file, JSON.stringify({ version: 1, fps, frames, policy: 'scaffold: closed (no voice)', runs: [[0, frames, 0]], gate: { ok: true } }));
+      return file;
+    }
     log(`${why}: running rhubarb + collapse ->`, file);
-    const vo = S.rel(S.raw.mouth?.vo || S.raw.audio?.voice);
+    const vo = S.rel(voPath);
     const { json, gate } = voiceMouth(S) ? buildVoiceMouthJson(S, vo) : buildMouthJson(S, { cues: rhubarbCues(vo, cuesFileFor(outDir, vo), false, rhubarb), vo });
     if (!gate.ok) throw new Error('mouth gate failed: ' + gate.errors.join('; '));
     fs.mkdirSync(path.dirname(file), { recursive: true }); writeFileAtomic(file, JSON.stringify(json));

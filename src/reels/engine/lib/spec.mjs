@@ -5,6 +5,7 @@ import path from 'node:path';
 import { PAGE_DIR } from './paths.mjs';
 import { EngineError } from './result.mjs';
 import { checkSpecPaths, formatIssue, isObject } from './specpaths.mjs';
+import { isShotSpec, shotPageFields } from './shot-profile.mjs';
 
 export const readJson = (f) => JSON.parse(fs.readFileSync(f, 'utf8'));
 const posix = (p) => p.split(path.sep).join('/');
@@ -52,7 +53,8 @@ export function loadSpec(file, { paths = 'warn', allowOutside = process.argv.inc
 export const specFps = (S) => S.raw.fps ?? 30;
 export const specDuration = (S) => S.raw.duration ?? S.timeline?.dur;
 export const evTime = (S, name) => S.timeline?.ev?.[name];
-export const mouthPath = (S, fallback) => S.rel(S.raw.mouth?.schedule) || fallback;
+/** the mouth schedule file: the spec's own, else the shared default. A shot (no voice, closed-mouth placeholder) gets mouth-shot.json beside the default so it never shares a file with a reel (another fps, a real schedule) */
+export const mouthPath = (S, fallback) => S.rel(S.raw.mouth?.schedule) || (isShotSpec(S.raw) ? path.join(path.dirname(fallback), 'mouth-shot.json') : fallback);
 
 /** tracker slots with absolute times (slot.t wins, else the named timeline event) */
 export function resolveSlots(S) {
@@ -82,16 +84,17 @@ export function autoBlinks(duration, poses, seed = 7) {
 export function pageSpec(S) {
   const { raw } = S;
   const fps = specFps(S), duration = specDuration(S);
+  const shot = isShotSpec(raw) ? shotPageFields(duration) : null;          // a shot has no chapters or headline, the page reads one of each: an empty chapter and headline (page/ stays as it is)
   const defTrans = raw.transition || { type: 'cut', dur: 0 };
   const beats = (raw.beats || []).map((b, i) => ({
-    mouth: 'schedule', tracker: true, chips: [], events: [], params: {}, ...b,
+    mouth: 'schedule', tracker: true, chips: [], events: [], params: {}, ...b, ...(shot ? { headline: shot.headline } : {}),
     in: i === 0 ? { type: 'cut', dur: 0 } : { ...defTrans, ...(b.in || {}) },
   }));
   const poses = poseSchedule(beats);
   const scenes = Object.fromEntries(Object.entries(raw.scenes || {}).map(([id, p]) => [id, '/reel/' + posix(path.relative(S.dir, S.rel(p)))]));
   return {
     version: 1, title: raw.title || '', fps, duration, size: raw.size || [1080, 1920],
-    chapters: raw.chapters || [], counter: raw.counter || [],
+    chapters: shot ? shot.chapters : raw.chapters || [], counter: raw.counter || [],
     tracker: raw.tracker ? { ...raw.tracker, slots: resolveSlots(S) } : null,
     motion: { drift: 1, parallax: 1, float: 1, glint: 1, grain: 1, bloom: 1, ...(raw.motion || {}) },
     beats, poses, scenes, events: S.timeline?.ev || {},

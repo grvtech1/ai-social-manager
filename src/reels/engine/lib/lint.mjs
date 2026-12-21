@@ -8,6 +8,8 @@ import { presenterPlan, POSE_BBOX } from '../page/presenter-plan.js';
 import { specFps, specDuration, resolveSlots } from './spec.mjs';
 import { lintV11 } from './lint-v11.mjs';
 import { checkV13 } from './sanitize-v13.mjs';
+import { isShotSpec } from './shot-profile.mjs';
+import { lintShot } from './lint-shot.mjs';
 
 const BEAT_ID = /^[A-Za-z0-9_-]{1,64}$/;           // beat ids end up in file names (review.mjs strips/ and crops/): fix round 1, Opus M1
 
@@ -88,6 +90,7 @@ export function lintSpec(S, { range = null, poses = null, scanScenes = true, str
   if (timeline && timeline.dur && Math.abs(timeline.dur - dur) > tol) E('SPEC', `spec duration ${dur} != timeline dur ${timeline.dur}`);
   const beatsAll = raw.beats || [];
   if (!beatsAll.length) { E('SPEC', 'spec has no beats'); return { errors, warnings, stats }; }
+  if (isShotSpec(raw)) return lintShot(S, { errors, warnings, stats });          // the app's one-beat b-roll: its own small rule set (lib/lint-shot.mjs), not the reel's chapter / pose / headline / pacing rules
   const [r0, r1] = range || [0, dur];
   const overlapsRange = (b) => b.b > r0 + 1e-9 && b.a < r1 - 1e-9;
   const beats = beatsAll.filter(overlapsRange);
