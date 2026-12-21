@@ -41,7 +41,7 @@ async function rig({ routes = {} } = {}) {
     view, win, onError: quiet, leave,
     index: () => spy.entry,
     traverse: (delta) => spy.traverse.push(delta),
-    restore: (hash) => spy.restore.push(hash),
+    restore: (hash) => { spy.restore.push(hash); win.location.hash = hash; }, // replaceState: the address goes back at once, with no event
     goTo: (hash) => { spy.goTo.push(hash); win.go(hash); },
   });
   await flush();
@@ -281,8 +281,8 @@ async function lateRig() {
   });
   await flush();
   log.length = 0;
-  /** The browser finishes the walk back: the old entry (index 5, #/settings) is current again. */
-  const land = () => { spy.waiting = 0; spy.entry = 5; win.go('#/settings'); };
+  /** The browser finishes the walk back: the old entry (by default index 5, #/settings) is current again. */
+  const land = (hash = '#/settings', entry = 5) => { spy.waiting = 0; spy.entry = entry; win.go(hash); };
   return { win, leave, log, spy, router, land };
 }
 
@@ -388,4 +388,113 @@ test('a move he agreed to and then a new page: a leftover yes cannot move him ag
   await flush();
   assert.deepEqual(log, ['-settings', '+results', '-results', '+home']);
   assert.equal(spy.goTo.length, goTos, 'the old yes was used up');
+});
+
+// ---------- round 3: stale approval, a question that never ends, a stale yes ----------
+test('P1: "Leave anyway" said when the browser is already on the chosen address (no hashchange will come): the page goes on, and no approval is left behind', async () => {
+  const { win, leave, log, spy } = await lateRig();
+  let asks = 0;
+  leave.set(() => { asks += 1; return Promise.resolve(true); });
+  win.go('#/results'); // a typed address: the address is already the new one, and nothing more will change it
+  await flush();
+  assert.deepEqual(log, ['-settings', '+results'], 'the yes is not lost');
+  assert.equal(asks, 1);
+  assert.deepEqual(spy.goTo, [], 'there was nothing to set');
+  // The approval was used up: a later move to the same address is asked about again (a new page, a new guard).
+  leave.clear();
+  win.go('#/home');
+  await flush();
+  assert.deepEqual(log, ['-settings', '+results', '-results', '+home']);
+  let asks2 = 0;
+  leave.set(() => { asks2 += 1; return Promise.resolve(false); });
+  win.go('#/results');
+  await flush();
+  assert.equal(asks2, 1, 'the new guard is asked: the old yes did not stay behind');
+  assert.deepEqual(log, ['-settings', '+results', '-results', '+home'], 'and its stay kept the page');
+});
+
+test('P1: an approved move does not skip the question for the same address later (the approval is cleared when it is used)', async () => {
+  const { win, leave, log, spy, land } = await lateRig();
+  leave.set(() => Promise.resolve(true));
+  spy.entry = 4;
+  win.go('#/results');
+  await flush();
+  land();
+  await flush();
+  assert.deepEqual(log, ['-settings', '+results']);
+  win.go('#/home'); // the Results page has no guard: a free move
+  await flush();
+  let asks = 0;
+  leave.set(() => { asks += 1; return Promise.resolve(false); });
+  win.go('#/results');
+  await flush();
+  assert.equal(asks, 1, 'asked again: the first yes was for one move only');
+  assert.deepEqual(log, ['-settings', '+results', '-results', '+home']);
+});
+
+test('P2: a page whose question never ends and that is then closed (its guard removed) cannot hold the next page\'s questions', async () => {
+  const { win, leave, log, spy } = await lateRig();
+  let release;
+  leave.set(() => new Promise((resolve) => { release = resolve; })); // an answer that never comes
+  win.go('#/results');
+  await flush();
+  leave.clear(); // the page took its guard back: the router lets the next move through
+  win.go('#/home');
+  await flush();
+  assert.deepEqual(log, ['-settings', '+home']);
+  let asks = 0;
+  let release2;
+  leave.set(() => { asks += 1; return new Promise((resolve) => { release2 = resolve; }); });
+  win.go('#/results');
+  await flush();
+  assert.equal(asks, 1, 'the new page is asked: the old question does not hold the lock');
+  // The old page's answer finally comes: it is dropped, and it does not open the lock under the NEW question.
+  release(true);
+  await flush();
+  assert.deepEqual(log, ['-settings', '+home'], 'a yes of a closed page moves nobody');
+  const before = spy.restore.length;
+  win.go('#/results?again=1');
+  await flush();
+  assert.equal(asks, 1, 'still one question at a time');
+  assert.ok(spy.restore.length > before, 'the extra move was put back');
+  release2(false);
+});
+
+test('P3: a stale "yes" (said while a walk back was travelling, then something else came first) does not move him later on a "stay"', async () => {
+  const { win, leave, log, spy, land } = await lateRig();
+  leave.set(() => Promise.resolve(true));
+  spy.entry = 4;
+  win.go('#/results');
+  await flush();                // yes said; the walk back is still travelling
+  win.go('#/settings/');        // something else lands first: the same page by another spelling, not the walk we asked for
+  await flush();
+  leave.set(() => false);       // now he is asked again, and this time the answer is "stay", at once
+  spy.entry = 3;
+  win.go('#/home');
+  await flush();
+  land();                       // the walk back for THIS move lands
+  await flush();
+  assert.deepEqual(log, [], 'he stays: the old yes is not used');
+  assert.equal(win.location.hash, '#/settings');
+});
+
+test('P3: a yes is used once: after the walk back it moved him, a later "stay" with a walk back keeps him where he is', async () => {
+  const { win, leave, log, spy, land } = await lateRig();
+  leave.set(() => Promise.resolve(true));
+  spy.entry = 4;
+  win.go('#/results');
+  await flush();
+  land();
+  await flush();
+  assert.deepEqual(log, ['-settings', '+results']);
+  win.go('#/home'); // free: the Results page has no guard
+  await flush();
+  leave.set(() => false);
+  spy.entry = 4;
+  win.go('#/results'); // Back to Results: "stay" at once, walked back
+  await flush();
+  land('#/home', 5);
+  await flush();
+  assert.deepEqual(log, ['-settings', '+results', '-results', '+home'], 'the first yes was not kept for this walk');
+  assert.equal(win.location.hash, '#/home');
 });

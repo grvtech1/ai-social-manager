@@ -169,7 +169,7 @@ test('reveal: shows the group of a hidden field, opens its folds, focuses the co
   assert.equal(reveal(root, 'nope', () => {}), false);
   b.hidden = true;
   b.control.focusCount = 0;
-  assert.equal(reveal(root, 'production.voice.kokoroSpeed', () => {}), true);
+  assert.equal(reveal(root, 'production.voice.kokoroSpeed', () => {}), false, 'a field that waits on another choice cannot take focus');
   assert.equal(b.control.focusCount, 0, 'a hidden field is not focused (nobody could see where focus went)');
 });
 
@@ -423,4 +423,19 @@ test('F4: leaving before the settings arrive draws nothing when they do', async 
   release();
   await flush();
   assert.equal(view.innerHTML, loading, 'nothing was drawn after leaving');
+});
+
+test('P4: a refusal that names a field hidden by another choice puts focus on the message, not on the page body', async () => {
+  const details = [{ path: 'production.voice.kokoroSpeed', message: 'Too big: expected number to be <=1.4' }];
+  const r = await rig({ answer: async () => { throw refusal('validation_failed', 422, 'Settings are invalid', { details }); } });
+  r.type('production.voice.kokoroSpeed', '1.2'); // a valid change to a Kokoro-only field ...
+  r.by['production.voice.provider'].control.value = 'sapi';
+  r.fire('change', r.by['production.voice.provider'].control); // ... and then another voice is picked: the field hides, its change stays
+  assert.equal(r.by['production.voice.kokoroSpeed'].hidden, true);
+  r.doc.activeElement = r.act('save'); // the pressed Save button, gone when the bar is drawn again
+  await r.save();
+  assert.match(r.barText(), /Kokoro speed: use a number of 1\.4 or less\./);
+  assert.equal(r.by['production.voice.kokoroSpeed'].control.focusCount, 0, 'nobody can see a hidden box');
+  assert.equal(r.status.focusCount, 1, 'the message has focus');
+  assert.notEqual(r.doc.activeElement, r.body);
 });

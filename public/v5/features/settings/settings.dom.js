@@ -65,14 +65,18 @@ export function syncShown(root, store) {
 /** The box of one field. Looked up by comparing the name, never by building a selector from it. */
 export const boxOf = (root, path) => [...root.querySelectorAll(CONTROLS)].find((b) => b.dataset.path === path) ?? null;
 
-/** Opens the folds around a field, shows its group with `showGroup(id)`, and puts focus on its control (not on a hidden one). Returns whether it found it. */
+/**
+ * Opens the folds around a field, shows its group with `showGroup(id)`, and puts focus on its control. Returns whether focus is now on it:
+ * false for an unknown field and for a hidden one (it waits on another choice; its group and fold are open, but nobody can see a hidden box),
+ * so the caller can put focus somewhere else.
+ */
 export function reveal(root, path, showGroup) {
   const box = boxOf(root, path);
   if (!box) return false;
   const panel = box.closest('.set-panel');
   if (panel?.hidden) showGroup(panel.id.replace(/^set-p-/, ''));
   for (let fold = box.closest('details'); fold; fold = fold.parentElement?.closest('details')) fold.open = true;
-  if (box.hidden) return true; // a field that waits on another choice has no box to focus on: the group and fold are open, that is all
+  if (box.hidden) return false;
   box.querySelector(`${FIELD}, [role="switch"], input[type="radio"]:checked, input[type="radio"], input[type="checkbox"]`)?.focus();
   return true;
 }

@@ -158,7 +158,7 @@ const PHONE_BLOCKED = [
   // Checking the Kaggle accounts sends every saved Kaggle token (his brothers' too) to Kaggle: the laptop's job.
   [/^\/api\/cloud\/(check|accounts\/check)$/, 'write'],
   [/^\/api\/settings(\/|$)/, 'write'],
-  [/^\/api\/brand-memory$/, 'write'], // the notes, do-list, avoid-list and vocabulary that go into every AI prompt: settings, so the laptop's job
+  [/^\/api\/brand-memory(\/|$)/, 'write'], // the notes, do-list, avoid-list and vocabulary that go into every AI prompt: settings, so the laptop's job
   [/^\/api\/accounts(\/|$)/, 'write'],
   [/^\/api\/sources(\/|$)/, 'write'],
   [/^\/api\/ops\/(restore|shutdown|backup)(\/|$)/, 'write'],

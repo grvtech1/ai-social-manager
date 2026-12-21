@@ -38,14 +38,17 @@ export function createRouter({
   let shownHash = null; // the address of the page on screen (to put back after a move that was refused)
   let shownIndex = null; // its history entry, where the Navigation API tells
   let undoing = null; // the address our own history.go() is about to bring back: that one hashchange is not a move
-  let afterUndo = null; // he said yes while that walk back was still travelling: go to this address once it has landed
-  let asking = false; // the page is asking him: one question at a time
+  // He said yes while that walk back was still travelling: go to this address once it has landed. It is only ever set while `undoing` is set, and
+  // the next hashchange that comes with a route (show()) uses both up, so no other place has to clear it.
+  let afterUndo = null;
+  let question = null; // the question he is being asked now (a token): one question at a time; a page that is closed takes it with it
   let approvedFor = null; // the address he agreed to go to: that one move is not asked about again
   let questionGen = 0; // an answer that comes after another page was drawn (or after stop) is dropped
   const end = () => {
     if (typeof cleanup === 'function') cleanup();
     cleanup = null;
     shown = null;
+    question = null; // a question that never ends must not hold the next page's questions (its late answer is dropped by questionGen)
     leave.clear(); // the page takes its guard with it; the next page registers its own
   };
   function undoMove() {
@@ -58,14 +61,16 @@ export function createRouter({
     }
   }
   function proceed(target) {
-    approvedFor = target; // the move he agreed to is not asked about again
-    goTo(target);
+    approvedFor = target; // the move he agreed to is not asked about again; show() uses this up
+    // Where the browser already is no hashchange will come, and the approval would stay behind for the next move to that address: show it now.
+    if (win.location.hash === target) show();
+    else goTo(target);
   }
   /** May the page on screen be left for the address `target`? true: go on. false: the move was undone (an answer, if he is asked, comes later). */
   function mayLeave(target) {
     const ask = leave.get();
     if (shown === null || !ask || target === shownHash) return true;
-    if (asking) {
+    if (question !== null) {
       undoMove();
       return false;
     }
@@ -79,8 +84,8 @@ export function createRouter({
     if (verdict === true) return true;
     undoMove();
     if (typeof verdict?.then !== 'function') return false;
-    asking = true;
-    afterUndo = null;
+    const mine = {};
+    question = mine;
     const ticket = questionGen;
     Promise.resolve(verdict).then((ok) => {
       if (ok !== true || ticket !== questionGen) return;
@@ -90,7 +95,7 @@ export function createRouter({
       else proceed(target);
     }).catch((err) => {
       console.error('A page could not answer the leave question; it stays', err);
-    }).finally(() => { asking = false; });
+    }).finally(() => { if (question === mine) question = null; });
     return false;
   }
   function showFailure() {
@@ -124,7 +129,6 @@ export function createRouter({
     shownHash = hash;
     shownIndex = index();
     questionGen += 1;
-    afterUndo = null;
     try {
       const mod = await routes[route.name]();
       if (mine !== turn) return; // a newer navigation won
@@ -149,8 +153,6 @@ export function createRouter({
   return () => {
     win.removeEventListener('hashchange', onChange);
     questionGen += 1; // a late answer goes nowhere
-    afterUndo = null;
-    undoing = null;
     end();
   };
 }

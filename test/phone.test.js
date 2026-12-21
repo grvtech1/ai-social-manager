@@ -455,3 +455,13 @@ test('S4a: phoneBlockEntry names the master route and the promote route, with th
   assert.equal(phoneBlockEntry('PUT', '/api/settings')[2], undefined, 'settings keeps the generic answer');
   assert.equal(phoneBlockEntry('POST', '/api/content/c1/shots/s1/other'), null, 'only these two routes are named');
 });
+
+test('a phone cannot write to a sub-path of the brand memory either (the row blocks the path and everything under it); reading stays open', () => {
+  for (const [m, p] of [['PUT', '/api/brand-memory'], ['PUT', '/api/brand-memory/'], ['PUT', '/api/brand-memory/notes'], ['POST', '/api/brand-memory/import'], ['DELETE', '/api/brand-memory/x']]) {
+    assert.ok(phoneBlocked(m, p), `${m} ${p}`);
+  }
+  for (const [m, p] of [['GET', '/api/brand-memory'], ['GET', '/api/brand-memory/notes'], ['HEAD', '/api/brand-memory/notes']]) {
+    assert.ok(!phoneBlocked(m, p), `${m} ${p}`);
+  }
+  assert.ok(!phoneBlocked('PUT', '/api/brand-memory-other'), 'a different name that only starts the same is not this row');
+});
