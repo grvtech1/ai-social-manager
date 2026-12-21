@@ -15,13 +15,23 @@ const DUCK = 'sidechaincompress=threshold=0.02:ratio=8:attack=20:release=400';
 /** The effects' part of the graph: each sound split once per time it plays, each copy delayed to its time. */
 function soundsGraph(sounds, production, total, trim) {
   const level = plusDb(production.sfx?.volumeDb ?? 0, trim);
-  return sounds.map(({ input, tag, delays }) => `;[${input}:a]aresample=48000,volume=${level}dB,asplit=${delays.length}${delays.map((_, k) => `[${tag}${k}]`).join('')}`
-    + delays.map((ms, k) => `;[${tag}${k}]adelay=delays=${ms}:all=1${audioFades(production.sfx, total)}[${tag}d${k}]`).join('')).join('');
+  // An effect with a length (`dur`, a 3D shot's stem) is cut to it first, so it never plays into the next scene; the others are not cut.
+  return sounds.map(({ input, tag, delays, dur }) => `;[${input}:a]aresample=48000,volume=${level}dB,asplit=${delays.length}${delays.map((_, k) => `[${tag}${k}]`).join('')}`
+    + delays.map((ms, k) => `;[${tag}${k}]${dur > 0 ? `atrim=duration=${dur.toFixed(3)},` : ''}adelay=delays=${ms}:all=1${audioFades(production.sfx, total)}[${tag}d${k}]`).join('')).join('');
+}
+
+/**
+ * Where each effect plays, for `audioMixGraph`: its input index (the inputs after `firstInput` in order) and `delays` in ms, each time
+ * pulled forward by the effect's `lead` and never before the start; an effect's `dur` (seconds, optional) goes with it.
+ * @param {Array<{tag: string, lead: number, times: number[], dur?: number}>} sounds
+ */
+export function placeSounds(sounds, firstInput) {
+  return sounds.map((snd, i) => ({ input: firstInput + i, tag: snd.tag, delays: snd.times.map((s) => Math.max(0, Math.round((s - snd.lead) * 1000))), ...(snd.dur > 0 ? { dur: snd.dur } : {}) }));
 }
 
 /**
  * The -filter_complex sound graph. Inputs: 1 = narration, 2 = the music when `music`, each sound's own `input` index.
- * @param {{production: object, total: number, loud: string, music?: boolean, sounds?: Array<{input: number, tag: string, delays: number[]}>}} o
+ * @param {{production: object, total: number, loud: string, music?: boolean, sounds?: Array<{input: number, tag: string, delays: number[], dur?: number}>}} o
  *   production: the edited settings' production (music, sfx); loud: the measured voice gain filter ('volume=4.5dB');
  *   sounds: the effects, `delays` in ms; production.mix (his trims, optional) changes only levels: none = today's graph
  * @returns {string} ends in [a]

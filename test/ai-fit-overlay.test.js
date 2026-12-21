@@ -64,6 +64,43 @@ test('composeFace: a fit:true video overlay uses fitOverFill — decrease-scale 
   );
 });
 
+// P07 S10: a saved 3D shot (exact: true) is held on its last frame when it is a frame short, never looped or slowed.
+// The input options (-stream_loop) are not in face_filter.txt; the ffmpeg case in test/layout-slides.test.js covers them.
+test('composeFace: an exact fit overlay holds its last frame (a tpad clone in its chain), after the picture is made', async () => {
+  const script = await filterScriptFor([
+    { fileName: 'shot.mp4', video: true, fit: true, exact: true, x: 0, y: 0, start: 1, end: 3, fadeIn: true, slide: true },
+  ]);
+  const hold = script.split(';').find((part) => part.includes('tpad=stop_mode=clone')); // composeFace joins its parts with ';'
+  assert.ok(hold, 'the exact overlay has a tpad clone');
+  assert.ok(hold.includes('tpad=stop_mode=clone:stop=1,'), 'a hold of one frame at most (the render only plays a master exactly when it is within a frame of its beat), never a long freeze');
+  assert.ok(!hold.includes('stop_duration'), 'not a duration: the hold does not grow with the point');
+  assert.ok(hold.indexOf('fps=30') < hold.indexOf('tpad='), 'the hold comes after the picture is made, so the held frames are not re-processed');
+  assert.ok(hold.indexOf('tpad=') < hold.indexOf('trim=duration=2.000'), 'and before the trim that ends the overlay');
+  assert.ok(!hold.includes('setpts=1'), 'no slow-down');
+});
+
+test('composeFace: an exact fit overlay differs from a plain one by the tpad hold alone (and exact: false is the plain chain)', async () => {
+  const shot = { fileName: 'shot.mp4', video: true, fit: true, x: 0, y: 0, start: 1, end: 3, fadeIn: true, slide: true };
+  const plain = await filterScriptFor([shot]);
+  assert.equal(await filterScriptFor([{ ...shot, exact: false }]), plain, 'exact: false changes nothing');
+  assert.equal((await filterScriptFor([{ ...shot, exact: true }])).replace('tpad=stop_mode=clone:stop=1,', ''), plain);
+});
+
+test('guard (green before and after): a plain fit overlay has no tpad', async () => {
+  const script = await filterScriptFor([
+    { fileName: 'ai_clip.mp4', video: true, fit: true, x: 0, y: 0, start: 1, end: 3, fadeIn: true, slide: true },
+  ]);
+  assert.ok(!script.includes('tpad'), 'an ordinary AI clip overlay is not held (it is looped by its input)');
+});
+
+test('guard (green before and after): a slowed (bounced) fit overlay keeps its slow-down and has no tpad', async () => {
+  const script = await filterScriptFor([
+    { fileName: 'bounced.mp4', video: true, fit: true, slow: 1.263, x: 0, y: 0, start: 0, end: 0.5, fadeIn: false, slide: false },
+  ]);
+  assert.ok(script.includes('setpts=1.263*PTS'), 'the bounce slow-down is still there');
+  assert.ok(!script.includes('tpad'));
+});
+
 test('composeFace: a video overlay without fit keeps the cover-crop chain unchanged', async () => {
   const script = await filterScriptFor([
     { fileName: 'page_clip.mp4', video: true, x: 0, y: 0, start: 0, end: 0.5, fadeIn: false, slide: false },

@@ -23,7 +23,8 @@ import { activeArea, cropToArea } from './active-area.js';
 import { BEAT_FPS, beatFrames, depthTitle, placeBeats, sceneBeats } from './beats.js';
 import { faceExtentForCue, silhouette } from './silhouette.js';
 import { withEditSettings, editedCaptionCues } from './edit-settings.js';
-import { audioMixGraph, LIMITER, VOICE_STEREO } from './audio-mix.js';
+import { audioMixGraph, LIMITER, placeSounds, VOICE_STEREO } from './audio-mix.js';
+import { shotPlay, stemSounds } from './shot-stem.js';
 import { editorSourcePackage } from '../content/editor-source.js';
 import { boundedClipAsset } from './editor-clips.js';
 import { changeBoxes, isFramedFor, KEYBOARD_TOP, zoomFilter, zoomPlan } from './autozoom.js';
@@ -788,7 +789,7 @@ export function captionHeaderFilter(headerHeight = 0) {
   return `scale=w=1080:h=${1920-headerHeight}:force_original_aspect_ratio=decrease:force_divisible_by=2,pad=w=1080:h=1920:x=(ow-iw)/2:y=${headerHeight}:color=0xF4F1EB,setsar=1`;
 }
 
-async function finalMux({ dir, settings, total, musicAsset, frame = null, sfxTimes = [], popTimes = [], keyTimes = [], clickTimes = [], buzzTimes = [], hitTimes = [], log = () => {}, preview = false, captionHeaderHeight = 0 }) {
+async function finalMux({ dir, settings, total, musicAsset, frame = null, sfxTimes = [], popTimes = [], keyTimes = [], clickTimes = [], buzzTimes = [], hitTimes = [], stems = [], log = () => {}, preview = false, captionHeaderHeight = 0 }) {
   const out = path.join(dir, 'final.mp4');
   const fontsDir = fontsDirFor(dir);
   const loud = `volume=${await loudnessGain(path.join(dir, 'narration.wav'))}dB`;
@@ -818,10 +819,12 @@ async function finalMux({ dir, settings, total, musicAsset, frame = null, sfxTim
     ...(buzzTimes.length ? [{ file: await makeBuzz(dir), lead: 0, times: buzzTimes, tag: 'b' }] : []),
     // A soft hit at t=0 when the cold open lands (the clip appears before a word is spoken).
     ...(hitTimes.length ? [{ file: await makeHit(dir), lead: 0, times: hitTimes, tag: 'h' }] : []),
+    // The sound of each saved 3D shot (its stem, checked by the caller), from the start of its scene.
+    ...(await stemSounds(stems, dir)),
   ];
   // [slice6-audio] sfx volume + fade in the graph; sfx.mute=true → sfxOn=false → no sounds array.
   const first = inputs.filter((x) => x === '-i').length;
-  const placed = sounds.map((snd, i) => ({ input: first + i, tag: snd.tag, delays: snd.times.map((s) => Math.max(0, Math.round((s - snd.lead) * 1000))) }));
+  const placed = placeSounds(sounds, first);
   inputs.push(...sounds.flatMap((snd) => ['-i', path.basename(snd.file)]));
   const audioGraph = audioMixGraph({ production: settings.production, total, loud, music: Boolean(musicAsset), sounds: placed });
   // The sound first, on its own: measured as it will be published and settled at -14 LUFS.
@@ -1305,6 +1308,8 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
     const motionNotes = [];
     const usedAssets = presenterAsset ? [assetUse(presenterAsset)] : [];
     const encodes = [];
+    const shotStems = []; // the checked sound stem of each saved 3D shot on screen, with the start and length of its scene
+    const sfxOn = Boolean(settings.production.sfx?.enabled); // the sound effects switch: also decides whether a shot's stem is looked at
     let t = 0;
     const timings = [];
     const tScenes = Date.now();
@@ -1344,13 +1349,18 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
         if (face && i === 0 && scene.role === 'hook') {
           slideIssues.push({ sceneId: scene.id, issue: 'AI clip on the opening point is not shown: your face opens a face-first video' });
         } else {
+          // A saved 3D shot the length of this point (a frame either way) is played exactly (never slowed, bounced or looped; a frame short it
+          // holds its last frame), and its sound stem, when the manifest names one that checks out, goes into the final mix from the start of
+          // this scene, cut to its length. Any other length plays as an ordinary clip (shot-stem.js shotPlay).
+          const { exact, stem } = await shotPlay(src.asset, { duration, sfxOn, log });
+          if (stem) shotStems.push({ file: stem, start: t, dur: duration });
           if (face && !splitHere) {
             const tag = aiTag();
             // fit: true — composeFace uses fitOverFill (whole picture over a blurred fill) so the
             // AI generator's corner watermark and edge columns are never cropped away.
             // Bounce the clip so a loop has no visible jump back to frame zero.
             const clipSrc = src.asset.path;
-            const fillInfo = aiFill(Number((await probe(clipSrc).catch(() => null))?.format?.duration), duration);
+            const fillInfo = aiFill(Number((await probe(clipSrc).catch(() => null))?.format?.duration), duration, { exact });
             let overlayFile = clipSrc;
             let overlaySlow;
             if (fillInfo.bounce) {
@@ -1367,10 +1377,10 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
               }
               // No bounced file (refused or failed): overlayFile stays as the original (stream_loop handles it).
             }
-            faceOverlays.push({ file: overlayFile, video: true, fit: true, x: 0, y: 0, start: t, end: t + duration, fadeIn: true, slide: true, ...(overlaySlow != null ? { slow: overlaySlow } : {}) });
+            faceOverlays.push({ file: overlayFile, video: true, fit: true, x: 0, y: 0, start: t, end: t + duration, fadeIn: true, slide: true, ...(overlaySlow != null ? { slow: overlaySlow } : {}), ...(exact ? { exact } : {}) });
             faceOverlays.push({ file: tag.file, x: sa.left, y: sa.top + 24, start: t, end: t + duration, fadeIn: false, slide: true });
           } else {
-            encodes.push({ stock: true, ai: true, index: i, asset: src.asset, duration });
+            encodes.push({ stock: true, ai: true, index: i, asset: src.asset, duration, ...(exact ? { exact } : {}) });
           }
           timings.push({ sceneId: scene.id, role: scene.role, start: t, end: t + duration, speech: audio.speech[i], narration: scene.narration, reveals: [0], clip: 'ai' });
           t += duration;
@@ -1520,7 +1530,7 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
       if (e.ready) return Promise.resolve(e.ready);
       if (e.coldOpen) return coldOpenClip(e.src, e.duration, clipFrame, sig);
       if (e.gap) return encodeGapClip({ dir, index: e.index, duration: e.duration, frame: clipFrame, signal: sig });
-      if (e.stock) return stage('stock clip', { dir, index: e.index, asset: e.asset, duration: e.duration, from:e.from??0,to:e.to,frame: clipFrame, tag: e.ai ? clipTag() : null, fit: Boolean(e.ai) }, encodeStockClip, `clip_${e.index}.mp4`, { signal: sig, log });
+      if (e.stock) return stage('stock clip', { dir, index: e.index, asset: e.asset, duration: e.duration, from:e.from??0,to:e.to,frame: clipFrame, tag: e.ai ? clipTag() : null, fit: Boolean(e.ai), exact: e.exact }, encodeStockClip, `clip_${e.index}.mp4`, { signal: sig, log });
       return stage('scene', e, encodeScene, `${e.prefix ?? 'seg'}_${e.index}.mp4`, { signal: sig });
     });
     // The presenter track reads only the presenter part of the script and the clip's path: a changed card or caption
@@ -1832,7 +1842,6 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
     // Sound design: a whoosh as each new picture comes in (never at the very start): face-first, each card,
     // cutaway or split point; a split or full-screen video, each point's cut to its new clip (18 Oct: the
     // effects were face-first only). A soft pop with each word that pops up; the page re-creation's ticks.
-    const sfxOn = Boolean(settings.production.sfx?.enabled);
     const entrances = face
       ? [...faceOverlays.filter((o) => o.fadeIn && o.start > 0.3).map((o) => o.start), ...splitWindows.map(([a]) => a).filter((a) => a > 0.3)]
       : timings.slice(1).map((x) => x.start).filter((a) => a > 0.3);
@@ -1841,7 +1850,7 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
     if (sfxOn) for (const t of faceOverlays.filter((o) => o.moveId).map((o) => Math.round(o.start * 1000) / 1000)) sfxTimes.push(t);
     // A soft hit at t = 0 as the opening lands: the cold open's clip, or the hook title over your face.
     const hitTimes = sfxOn && (coldOpenTimings || hookPlan) ? [0] : [];
-    const finalPath = await alone(() => finalMux({ dir, settings, total, musicAsset, frame: capFrame, sfxTimes, popTimes: sfxOn ? popTimes : [], keyTimes: sfxOn ? pageKeys : [], clickTimes: sfxOn ? pageClicks : [], buzzTimes: sfxOn ? pageBuzz : [], hitTimes, log, preview, captionHeaderHeight }));
+    const finalPath = await alone(() => finalMux({ dir, settings, total, musicAsset, frame: capFrame, sfxTimes, popTimes: sfxOn ? popTimes : [], keyTimes: sfxOn ? pageKeys : [], clickTimes: sfxOn ? pageClicks : [], buzzTimes: sfxOn ? pageBuzz : [], hitTimes, stems: shotStems, log, preview, captionHeaderHeight }));
     // The voice alone, kept for the critic (src/critic): the finished sound has whooshes and pops in it.
     if (!preview) {
       await ffmpeg(['-y', '-v', 'error', '-i', 'narration.wav', '-ac', '1', '-ar', '16000', '-c:a', 'flac', VOICE_FILE], { cwd: dir })
