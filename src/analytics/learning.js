@@ -235,7 +235,8 @@ export function dashboardSummary(db, settings) {
   return {
     generatedAt: nowIso(),
     note: 'Metrics are compared only within a platform at ~72 h after publishing. YouTube, Instagram and Facebook define "views" differently and are never summed.',
-    posts: postsWithLatest.map(({ unavailable, ...p }) => ({ ...p, unavailableCount: unavailable.length, unavailable: unavailable.slice(0, 20) })),
+    // hookChoice and trial are for buildOutcomes (it reads `posts`, not this list): no screen reads them per post, so they stay out of the payload.
+    posts: postsWithLatest.map(({ unavailable, hookChoice: _hookChoice, trial: _trial, ...p }) => ({ ...p, unavailableCount: unavailable.length, unavailable: unavailable.slice(0, 20) })),
     viewsByPlatform,
     outcomes: buildOutcomes(db, posts),
     byPlatform: groupMedians(withData, 'platform', metric),
