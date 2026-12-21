@@ -1,7 +1,7 @@
 // R4-V2 P6-B1: the carousel editor (one image post). detailHtml() turns the post model (posts.api.js buildDetail) into markup:
 // back link and title, ONE status box (a sentence and at most one primary: Approve, then Publish to Instagram), then three columns on a
 // laptop: the slide strip (aria-current), the big 4:5 slide (role=img with a text label) with its tools, and the forms (slide text, caption
-// and hashtags, Value check, Look, Where it goes). On a phone the strip becomes a row and Look, Checks and Where start closed.
+// and hashtags, Layout checks, Look, Where it goes). On a phone the strip becomes a row and Look, Checks and Where start closed.
 // The pictures are the real ones the app drew. Every text comes from strings/en.js (block `posts`). No inline style, no handler attribute.
 import { html } from '../../core/dom.js';
 import { button, icon, fmt, fmtHtml, plural, attr, safeLang } from '../../ui/button.js';

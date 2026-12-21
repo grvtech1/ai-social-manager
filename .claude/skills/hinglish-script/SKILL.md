@@ -26,7 +26,7 @@ Write lines that sound like one real Indian tech creator explaining something cl
 - **Connect first (`≤ 9 s` hook):**
   1. Name the viewer's own situation + problem immediately (*"ChatGPT ya kisi bhi AI ko PDF deke sawaal poochhte ho? Toh ye galti aapke saath bhi ho sakti hai."*).
   2. Land the **payoff within ~5 s** (*"Aapko kya karna hai, wo teen kaam end mein bataunga"*) — keep every promise accurately.
-  3. Open an honest loop (*"Aur ye chhed AI ne dhoondha."*), then move into demo/story.
+  3. Open an honest loop (*"Aur ye galti AI ne pakdi."*), then move into demo/story.
 - **Points & visible thread:**
   - One concrete idea per scene (1–3 sentences). Show **3–4 chapters** with concise on-screen thread labels and a **re-hook** at each chapter transition (*"Phir AI aaya."*).
   - **Understanding before news:** Explain what the thing is with one everyday analogy before recounting news events.

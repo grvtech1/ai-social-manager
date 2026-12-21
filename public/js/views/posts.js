@@ -282,7 +282,7 @@ function valueCard(d) {
   const misses = v.items.filter((i) => !i.ok).length;
   return html`
     <details class="card value-card"${misses ? raw(' open') : ''}>
-      <summary><strong>Value check: ${v.passed}/${v.total}</strong> <span class="small muted">· will this post stop the scroll and say something useful</span></summary>
+      <summary><strong>Layout checks: ${v.passed}/${v.total}</strong> <span class="small muted">· slide order, slide types and sources follow the guide rules</span></summary>
       <ul class="value-list">${v.items.map((i) => html`
         <li class="${i.ok ? 'ok' : i.critical ? 'miss critical' : 'miss'}">
           <span class="value-mark" aria-hidden="true">${i.ok ? '✓' : '!'}</span>

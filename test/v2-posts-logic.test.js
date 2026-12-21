@@ -350,7 +350,8 @@ test('detail markup: one primary, Approve then Publish to Instagram, the locked 
   assert.match(text(review), /2100|2,100/);
   assert.match(text(review), /2,200/);
   assert.match(text(review), /5 hashtags|of 5/);
-  assert.match(text(review), /Value check 4 of 6/);
+  assert.match(text(review), /Layout checks 4 of 6/);
+  assert.doesNotMatch(text(review), /Value check/, 'the checks count layout, so the label must not claim value');
   assert.match(text(review), /name="ptpl"/);
   assert.equal(count(review, /name="ptpl"/g), 8, '7 templates + Auto');
   const approved = detailHtml(A.buildDetail(detail('approved'), { options: OPTIONS }), { selected: 0 });
