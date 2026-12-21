@@ -1,6 +1,6 @@
 // lint-shot.mjs - the lint of a SHOT (isShotSpec in lib/shot-profile.mjs): a small rule set in place of the reel's chapter / pose / headline / pacing rules, which would all fail a
 // one-beat camera shot. lintSpec calls it after the shared prelude (spec shapes, v1.3 enums, fps / duration, has beats) and passes the prelude's findings in; the result is those
-// plus its own. Codes: SHOT-SIZE | SHOT-FPS | SHOT-DUR | SHOT-THEME | SHOT-SCENE | SHOT-PARAMS | SHOT-SEAT, and the reel codes SPEC / ORDER / GAP / PLACEHOLDER / SCENE / EVENT for the rules
+// plus its own. Codes: SHOT-SIZE | SHOT-FPS | SHOT-DUR | SHOT-THEME | SHOT-SCENE | SHOT-PARAMS | SHOT-SEAT | SHOT-CONTACT, and the reel codes SPEC / ORDER / GAP / PLACEHOLDER / SCENE / EVENT for the rules
 // a shot shares with a reel. Numbers: ../bar-shot.mjs. Pure apart from reading the scene file.
 import fs from 'node:fs';
 import { BAR, BUILTIN_SCENES } from '../bar.mjs';
@@ -8,6 +8,7 @@ import { SHOT_BAR } from '../bar-shot.mjs';
 import { specFps, specDuration } from './spec.mjs';
 import { matchesShotTemplate } from './shot-profile.mjs';
 import { isObject } from './specpaths.mjs';
+import { seatOf, lintContact } from './repair-seat.mjs';
 
 const BEAT_ID = /^[A-Za-z0-9_-]{1,64}$/;                 // the name rule of lib/lint.mjs: beat ids end up in file names
 const COLOR = /^#[0-9a-fA-F]{6}$/;                        // templates/repair3d.js:83
@@ -45,22 +46,14 @@ function lintScene(S, b, E) {
   return matchesShotTemplate(read(S.rel(file))) ?? fail('SHOT-SCENE', `scene ${file} is not the hero3d or repair3d template as it ships: a shot runs a template unchanged (scene code runs in the browser)`);
 }
 
-/** repair3d draws the contact on frame ceil(seat * fps - 1e-6) (templates/repair3d.js contactFrame) and the sound receipt puts the cue on round(seat * fps): the two agree
- *  only for a seat time on the frame grid, so any other time lets the sound lead the picture by up to a frame. The contact frame must also be one that is rendered. */
-function lintSeat(S, id, seat, E) {
-  const fps = specFps(S), at = seat * fps, frames = Math.round(specDuration(S) * fps), contact = Math.ceil(at - 1e-6), bad = (msg) => E('SHOT-SEAT', `beat ${id}: ${msg}`, id);
-  if (Math.abs(at - Math.round(at)) > 1e-6) bad(`the contact time ${seat} s is not on a frame (${fps} fps): use ${Math.round(at) / fps} s (frame ${Math.round(at)})`);
-  if (contact >= frames) bad(`the contact frame ${contact} is not rendered: the shot has ${frames} frames (0 to ${frames - 1})`);
-}
-
 function lintParams(S, b, tpl, E) {
   const id = b.id, p = b.params ?? {}, bad = (msg) => E('SHOT-PARAMS', `beat ${id}: ${msg}`, id);
   if (!isObject(p)) { bad('params must be an object'); return; }
   if (p.color !== undefined && !(typeof p.color === 'string' && COLOR.test(p.color))) bad(`params.color must be #RRGGBB, got ${JSON.stringify(p.color)}`);
   if (tpl === 'hero3d' && p.hero !== undefined && !(typeof p.hero === 'string' && HERO.test(p.hero))) bad(`params.hero must be 1-${SHOT_BAR.heroLetters} letters and no digits (a number on screen needs a source), got ${JSON.stringify(p.hero)}`);
-  const seat = p.seatT ?? b.events?.[0];
+  const seat = seatOf(b);
   if (tpl === 'repair3d' && !(typeof seat === 'number' && seat > b.a && seat < b.b)) bad(`repair3d needs params.seatT (or one event) strictly inside the beat (${b.a}, ${b.b}), got ${JSON.stringify(seat ?? null)}`);
-  if (tpl === 'repair3d' && Number.isFinite(seat)) lintSeat(S, id, seat, E);
+  if (tpl === 'repair3d') lintContact(S, b, E);             // the contact rules (SHOT-SEAT, SHOT-CONTACT) are shared with the reel lint and the cue bridge: lib/repair-seat.mjs
 }
 
 /** S is a shot; prelude = { errors, warnings, stats } found so far. -> { errors, warnings, stats } with the shot findings added and stats.profile 'shot' (new objects) */

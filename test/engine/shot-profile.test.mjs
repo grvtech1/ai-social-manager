@@ -74,7 +74,7 @@ test('R2 SCENE: a missing scene file is the reel SCENE error, not a SHOT-SCENE o
 });
 
 test('R2 repair3d: a seat time (params.seatT or one event) strictly inside the beat; none, or one at / past an edge, is SHOT-PARAMS', (t) => {
-  const [okEdit, okScene] = repair({ seatT: 4, color: '#E8590C' });
+  const [okEdit, okScene] = repair({ seatT: 4, color: '#E8590C' }, { events: [4] });            // P06 Codex review H1: a repair3d shot lists the contact sound (SHOT-CONTACT), so seatT alone is no longer a valid shot
   assert.deepEqual(codes(shotCopy(t, okEdit, okScene)), [], 'a valid repair3d shot');
   const [evEdit, evScene] = repair({ color: '#E8590C' }, { events: [4] });
   assert.deepEqual(codes(shotCopy(t, evEdit, evScene)), [], 'the seat time from the first event');
@@ -97,15 +97,18 @@ test('R2 SHOT-SEAT: a repair3d seat time off the 30 fps frame grid (2.11 s, from
 });
 
 test('R2 SHOT-SEAT: seat times on the grid lint clean (4, 2.5, 2.1, 1 frame, 61 frames), a hero3d event is not judged, and the time in the message is itself accepted', (t) => {
-  for (const seatT of [4, 2.5, 2.1, 1 / 30, 61 / 30]) assert.deepEqual(codes(seat(t, { seatT })), [], `seatT ${seatT}`);
+  for (const seatT of [4, 2.5, 2.1, 1 / 30, 61 / 30]) assert.deepEqual(codes(seat(t, { seatT }, { events: [seatT] })), [], `seatT ${seatT}`);      // + the contact event (H1)
   assert.deepEqual(codes(shotCopy(t, (r) => withBeat(r, { events: [2.11] }))), [], 'hero3d: an event time is just an event');
 });
 
-test('R2 SHOT-SEAT: the contact frame must be a rendered frame: 8.99 s in a 9 s shot is off the grid AND on frame 270 of 0-269; the last frame (269 / 30 s) is fine', (t) => {
+test('R2 SHOT-SEAT: the contact frame must be a rendered frame: 8.99 s in a 9 s shot is off the grid AND on frame 270 of 0-269; the last frame (269 / 30 s) is NOT fine: the latch cannot close', (t) => {
   assert.deepEqual(seatErrors(seat(t, { seatT: 8.99 }, {}, 9)), [
     'beat b1: the contact time 8.99 s is not on a frame (30 fps): use 9 s (frame 270)',
     'beat b1: the contact frame 270 is not rendered: the shot has 270 frames (0 to 269)']);
-  assert.deepEqual(codes(seat(t, { seatT: 269 / 30 }, {}, 9)), [], 'frame 269 is the last rendered frame of 9 s');
+  // this line used to expect a clean lint for a contact on the last frame (269). That was wrong: the picture ends with the part still open (latch 0), so P06 Codex review L1 makes it an
+  // error: the latch needs 6 frames after the contact, the latest seat of 9 s is frame 263. (test/repair-contact.test.mjs holds the L1 tests.)
+  assert.deepEqual(seatErrors(seat(t, { seatT: 269 / 30 }, { events: [269 / 30] }, 9)), [`beat b1: the latch needs 6 frames after the contact: the latest seat is ${263 / 30} s (frame 263)`], 'frame 269 is the last frame: the latch stays open');
+  assert.deepEqual(codes(seat(t, { seatT: 263 / 30 }, { events: [263 / 30] }, 9)), [], 'frame 263 is the latest contact that lets the latch close on the last frame');
 });
 
 // P06 kit fixes, item 2: user data that has the wrong type is a lint ERROR, never a TypeError out of the lint

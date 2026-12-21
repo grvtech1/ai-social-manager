@@ -7,6 +7,7 @@
 import fs from 'node:fs';
 import { BAR_V2 } from '../bar-v2.mjs';
 import { resolveSlots } from './spec.mjs';
+import { isRepairBeat, contactIndex } from './repair-seat.mjs';
 
 const X = BAR_V2.sfx;
 export const BEDS = new Set(['typing', 'riser', 'riser_short', 'swell', 'scan', 'engine', 'sting']);
@@ -27,7 +28,8 @@ export function specEvents(S) {
   const ev = [], beats = S.raw.beats || [];
   beats.forEach((b) => {
     if (b.a > 1e-6) ev.push({ t: b.a, kind: 'beat', sfx: DEFAULT_SFX.beat, lvl: -14 });
-    (b.events || []).forEach((t) => ev.push({ t, kind: 'event', sfx: DEFAULT_SFX.event, lvl: X.defaultLvl }));
+    const pinAt = b.events?.length && isRepairBeat(S, b) ? contactIndex(S, b) : -1;                  // a repair3d beat: its contact sound is pinned and named, so no neighbour can collapse it
+    (b.events || []).forEach((t, i) => ev.push({ t, kind: 'event', sfx: DEFAULT_SFX.event, lvl: X.defaultLvl, ...(i === pinAt ? { id: `${b.id}-contact`, pin: true } : {}) }));
     (b.chips || []).forEach((c) => { if (typeof c.at === 'number') ev.push({ t: c.at, kind: 'chip', sfx: DEFAULT_SFX.chip, lvl: X.defaultLvl }); });
   });
   resolveSlots(S).forEach((s) => { if (typeof s.t === 'number') ev.push({ t: s.t, kind: 'slot', sfx: DEFAULT_SFX.slot, lvl: X.defaultLvl }); });
@@ -45,10 +47,11 @@ export function structureCues(S) {
   return { cues, hushes };
 }
 
-/** events -> { cues, dropped }; an unknown FX name is an error (never a silent drop). P06 C4: an event may carry `id` (kept on its cue) and
+/** events -> { cues, dropped, droppedAnon }; an unknown FX name is an error (never a silent drop). P06 C4: an event may carry `id` (kept on its cue) and
  *  `pin: true` (a repair release/guide/impact): a pinned cue is never collapsed or capped, and collapse + the per-second cap look at unpinned cues
  *  only (pinned ones neither count nor displace). `dropped` = [{ id, droppedBy: 'collapse' | 'rate' }] for every event WITH AN ID that lost its cue;
- *  an event without an id has no name to give a receipt keyed by id (JSON would write `{ droppedBy }` and the receipt reader refuses it), so it is left out.
+ *  an event without an id has no name to give a receipt keyed by id (JSON would write `{ droppedBy }` and the receipt reader refuses it), so it is not in `dropped`: it is reported in
+ *  `droppedAnon` = [{ t, sfx, droppedBy }] instead (P06 Codex review H1: a lost cue is never silent). A pinned cue is never dropped, so it is in neither list.
  *  Without id/pin a cue is exactly { t, sfx, lvl, kind }, as before. */
 export function toCuesWithReport(events, { names, minGap = X.minGapS, maxPerSec = X.maxPerS } = {}) {
   if (!(names instanceof Set) || !names.size) throw new Error('toCues: the FX names of audio_reel.py are needed');
@@ -56,8 +59,8 @@ export function toCuesWithReport(events, { names, minGap = X.minGapS, maxPerSec 
   const bad = withSfx.filter((e) => !names.has(e.sfx));
   if (bad.length) throw new Error(`unknown FX name(s): ${[...new Set(bad.map((e) => e.sfx))].join(', ')}`);
   const cueOf = (e, lvl) => ({ t: e.t, sfx: e.sfx, lvl, kind: e.kind, ...(e.id === undefined ? {} : { id: e.id }), ...(e.pin === true ? { pin: true } : {}) });
-  const out = [], dropped = [];
-  const drop = (c, droppedBy) => { if (c.id !== undefined) dropped.push({ id: c.id, droppedBy }); };
+  const out = [], dropped = [], droppedAnon = [];
+  const drop = (c, droppedBy) => { if (c.id !== undefined) dropped.push({ id: c.id, droppedBy }); else droppedAnon.push({ t: c.t, sfx: c.sfx, droppedBy }); };
   for (const e of withSfx) {
     const lvl = e.lvl ?? -14;
     if (e.pin === true) { out.push(cueOf(e, lvl)); continue; }
@@ -70,7 +73,7 @@ export function toCuesWithReport(events, { names, minGap = X.minGapS, maxPerSec 
     if (!BEDS.has(e.sfx) && inSec >= maxPerSec) { drop(e, 'rate'); continue; }
     out.push(cueOf(e, lvl));
   }
-  return { cues: [...out].sort((a, b) => a.t - b.t), dropped };          // stable: a pinned cue inside a collapse must not leave the list out of time order (the cue index seeds the variation in audio_reel.py)
+  return { cues: [...out].sort((a, b) => a.t - b.t), dropped, droppedAnon };          // stable: a pinned cue inside a collapse must not leave the list out of time order (the cue index seeds the variation in audio_reel.py)
 }
 
 /** events -> audio_reel cue entries (the old return shape: just the cues) */

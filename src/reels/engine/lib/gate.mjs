@@ -105,7 +105,7 @@ export function checkBoxes(rep, add) {
 
 /**
  * file: segment mp4 (starts at reel time `from`). ps: pageSpec. reports: [{time, ...window.__report()}] sampled during render.
- * prev: the previous segment's series { motion, mz, last } (rolling changes/min window; a bare motion array still works). scale: 1 = full size,
+ * prev: the previous segment's series { motion, mz, last, stillIn } (rolling changes/min window; a shot's carried still run; a bare motion array still works). scale: 1 = full size,
  * 0.5 = a --preview render (crop boxes scaled, the full-width bottom-row check skipped). Returns the gate verdict + this segment's series.
  * profile: null = a reel; 'shot' = the app's one-beat b-roll (lib/shot-profile.mjs): shot floors for motion mean and still run (../bar-shot.mjs), the lowest-2-s motion only recorded,
  * no rolling changes/min, no presenter checks (frozen, bottom row, scale), no headline checks.
@@ -130,8 +130,11 @@ export function gateSegment({ file, from, ps, reports = [], prev = null, fps = 3
   metrics.motionLow2s = Number.isFinite(win) ? +win.toFixed(2) : null;
   if (mean < lim.motionMean && (!shot || span >= SHOT_BAR.motionMinWindowS)) add('motion-mean', null, `motion mean ${mean.toFixed(2)}/255 < ${lim.motionMean}`);   // a shot's 1-4 frame tail has no steps: its mean is 0, not a dead render
   if (!shot && Number.isFinite(win) && win < BAR.motionLow2s) add('motion-low2s', Math.max(from, from + winAt), `lowest 2 s window ${win.toFixed(2)} < ${BAR.motionLow2s} (starts here)`);
-  let run = 0, best = 0, bestAt = 0;
-  joined.forEach((x, i) => { run = x < BAR.stillDiff ? run + 1 : 0; if (i >= offs && run > best) { best = run; bestAt = (i - run + 1 - offs) / 10 + 0.1; } });
+  // a shot also carries the still run from window to window (pv.stillIn = the run just before the previous window's own steps): with short windows (--seg 0.5) a freeze that spans
+  // more than two windows was never measured, so five frozen windows passed (P06 Codex review M1). stillIn = this window's value of the same number, for the next window.
+  let run = shot ? (pv?.stillIn ?? 0) : 0, best = 0, bestAt = 0, stillIn = run;
+  joined.forEach((x, i) => { if (i === offs) stillIn = run; run = x < BAR.stillDiff ? run + 1 : 0; if (i >= offs && run > best) { best = run; bestAt = (i - run + 1 - offs) / 10 + 0.1; } });
+  if (offs >= joined.length) stillIn = run;                  // a window with no steps of its own (the 1-4 frame tail): everything before it is the carry
   metrics.longestStillS = +(best / 10).toFixed(1);
   if (best / 10 > lim.stillRunMaxS) add('still-run', Math.max(from, from + bestAt), `frozen for ${(best / 10).toFixed(1)} s (max ${lim.stillRunMaxS} s) from here`);
   // changes/min over a rolling window (this segment + the one before, 16 s); only enforced when the window is >= 14 s
@@ -184,7 +187,7 @@ export function gateSegment({ file, from, ps, reports = [], prev = null, fps = 3
   reports.forEach((r) => checkBoxes(shot ? shotReport(r) : r, add));
   metrics.reports = reports.length;
   failures.sort((x, y) => (x.t ?? -1) - (y.t ?? -1));
-  return { ok: failures.length === 0, failures, metrics, motion: m, mz: ser.mz, first: ser.first, last: ser.last, spikes };
+  return { ok: failures.length === 0, failures, metrics, motion: m, mz: ser.mz, first: ser.first, last: ser.last, spikes, stillIn };
 }
 
 /** hash of the bar numbers: a window gated against an older bar is not reused (review: verdicts used to survive a BAR change). profile 'shot' adds the shot numbers (../bar-shot.mjs); without a profile the value is the same as before */

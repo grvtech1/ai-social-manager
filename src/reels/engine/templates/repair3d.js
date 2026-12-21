@@ -10,7 +10,7 @@ const FPS = 30;
 const SLIDE_S = 1.1;                                 // s the guided slide lasts, ending at seatT
 const START_GAP = 240;                               // gap at the top of the guide
 const REBOUND = { h: 3.3, s: 0.3 };                  // one gentle bounce after contact: 3 % of the part height, over 0.3 s
-const LATCH_S = 0.2;                                 // s the latch takes to close after contact
+export const LATCH_S = 0.2;                          // s the latch takes to close after contact (exported: lib/repair-seat.mjs reads this line to know how many frames the latch needs)
 
 const PART = { w: 180, h: 110, d: 120 };             // the sliding part, centred on x and z
 const SUPPORT = { w: 260, h: 40, minZ: -80, maxZ: 100 };   // top face at y = 0; wider than the part, with a front lip on the +z (camera) side

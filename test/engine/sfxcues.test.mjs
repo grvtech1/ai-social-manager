@@ -124,7 +124,7 @@ test('collapse and the per-second cap are computed among unpinned cues only: pin
 test('toCuesWithReport returns { cues, dropped }; toCues is its wrapper and returns exactly .cues; an unknown FX name is still an error', () => {
   const input = [ev('a', 1, -10), ev('b', 3, -12), { id: 'c', t: 5, sfx: 'pop', lvl: -9, kind: 'beat' }];
   const r = SC.toCuesWithReport(input, { names: NAMES });
-  assert.deepEqual(Object.keys(r).sort(), ['cues', 'dropped']);
+  assert.deepEqual(Object.keys(r).sort(), ['cues', 'dropped', 'droppedAnon']);                 // droppedAnon: P06 Codex review H1, the losers that have no id to be named by
   assert.deepStrictEqual(r.cues, toCues(input, { names: NAMES }));
   assert.deepStrictEqual(r.dropped, []);
   assert.throws(() => SC.toCuesWithReport([{ t: 1, sfx: 'kaboom' }], { names: NAMES }), /unknown FX name\(s\): kaboom/);
@@ -171,6 +171,20 @@ test('an event with no id never produces a dropped entry with an undefined id (a
   const mixed = SC.toCuesWithReport([ev('a', 1, -16), noId(1.05, -10)], { names: NAMES });   // the id-less one wins; 'a' lost and has an id to name it
   assert.deepStrictEqual(mixed.dropped, [{ id: 'a', droppedBy: 'collapse' }]);
   for (const r of [collapsed, capped, mixed]) assert.ok(r.dropped.every((d) => typeof d.id === 'string'), JSON.stringify(r.dropped));
+});
+
+test('H1 (Codex review) an event with no id that loses its cue is never silent: it is reported in droppedAnon as { t, sfx, droppedBy }, never in dropped; a pinned cue is in neither', () => {
+  const noId = (t, lvl) => ({ t, sfx: 'click', lvl, kind: 'event' });
+  const collapsed = SC.toCuesWithReport([noId(1, -16), noId(1.05, -10)], { names: NAMES });
+  assert.deepStrictEqual(collapsed.droppedAnon, [{ t: 1, sfx: 'click', droppedBy: 'collapse' }]);
+  assert.deepStrictEqual(collapsed.dropped, []);
+  const dense = Array.from({ length: 20 }, (_, i) => noId(i * 0.1, -16)), capped = SC.toCuesWithReport(dense, { names: NAMES });
+  assert.ok(capped.droppedAnon.length > 0 && capped.droppedAnon.every((d) => d.droppedBy === 'rate' && d.sfx === 'click' && typeof d.t === 'number'), JSON.stringify(capped.droppedAnon));
+  assert.equal(capped.cues.length + capped.droppedAnon.length, 20, 'every event is a cue or reported once');
+  const pinned = SC.toCuesWithReport([ev('p', 1, -16, { pin: true }), noId(1.02, -10)], { names: NAMES });
+  assert.deepStrictEqual([pinned.dropped, pinned.droppedAnon], [[], []]);
+  const mixed = SC.toCuesWithReport([ev('a', 1, -16), noId(1.05, -10)], { names: NAMES });
+  assert.deepStrictEqual([mixed.dropped, mixed.droppedAnon], [[{ id: 'a', droppedBy: 'collapse' }], []]);
 });
 
 // The canonical receipt bytes (test_audio_receipt.py holds the same literal and checks audio_receipt.canonical_bytes against it). The literal is what

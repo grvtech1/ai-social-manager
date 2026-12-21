@@ -113,6 +113,65 @@ test('R5 the shot floors are never stricter than the reel ones (a lighter check 
   assert.equal(barHash('shot'), barHash('shot'));
 });
 
+// ---- M1 (P06 Codex review): short windows (--seg 0.5) must not hide a frozen shot: the still run is carried from window to window ----
+// a dark box that never moves on paper: not blank (std well above the blank floor), no motion at all (no grain here, so nothing but the picture is measured)
+const FROZEN = (d) => `${PAPER}:d=${d}[bg];color=c=0x202020:s=400x600:r=30:d=${d}[box];[bg][box]overlay=x=300:y=450`;
+/** n consecutive windows of windowS seconds of one clip, each gated with the previous window's series as render.mjs hands it over (prevSeries: motion, mz, last, and the carried still run) */
+function chain(file, n, windowS) {
+  const out = []; let prev = null;
+  for (let k = 0; k < n; k++) {
+    const g = gate(file, windowS, { profile: 'shot', from: k * windowS, prev });
+    out.push(g); prev = { motion: g.motion, mz: g.mz, last: g.last, stillIn: g.stillIn };
+  }
+  return out;
+}
+
+test('M1 a frozen, non-blank shot cut into 0.5 s (or 0.3 s) windows fails on still-run as soon as the total frozen length passes the shot limit; the first window alone does not', async () => {
+  const B = await shotBar();
+  for (const windowS of [0.5, 0.3]) {
+    const gs = chain(clip(`frozen-w${windowS}.mp4`, FROZEN(windowS)), 12, windowS), first = gs.findIndex((g) => checks(g).includes('still-run'));
+    assert.deepEqual(gs.flatMap((g) => g.failures.filter((f) => f.check !== 'still-run')), [], `window ${windowS}: only the still run may fail (the clip is not blank, the short windows skip the motion mean)`);
+    assert.ok(first > 0, `window ${windowS}: the first window is only ${windowS} s of freeze, it must pass (first failing window ${first})`);
+    assert.ok((first + 1) * windowS >= B.stillRunMaxS && (first + 1) * windowS <= B.stillRunMaxS + windowS + 0.2, `window ${windowS}: failed at window ${first} = ${(first + 1) * windowS} s of freeze, the limit is ${B.stillRunMaxS} s`);
+    assert.ok(gs.slice(first).every((g) => checks(g).includes('still-run')), 'once frozen for longer than the limit, every later window fails too');
+  }
+});
+
+test('M1 the same frozen clip in one window fails too (any window size), and a moving clip cut into 0.5 s windows never fails the still run', () => {
+  assert.ok(checks(gate(clip('frozen-box3.mp4', FROZEN(3)), 3, { profile: 'shot' })).includes('still-run'));
+  const moving = chain(clip('moving-w0.5.mp4', MOVING(0.5)), 8, 0.5);
+  assert.deepEqual(moving.flatMap((g) => g.failures), [], 'a living shot is never failed by the carried run');
+});
+
+test('M1 a window gated alone (no previous window) is judged as before: the carried still run starts at 0', () => {
+  const g = gate(clip('frozen-w0.5.mp4', FROZEN(0.5)), 0.5, { profile: 'shot' });
+  assert.equal(g.stillIn, 0);
+  assert.deepEqual(checks(g), []);
+});
+
+test('M1 render.mjs hands the carried still run on from window to window and stores it in the manifest of a shot window only', () => {
+  const src = fs.readFileSync(path.join(RUNNER, 'render.mjs'), 'utf8');
+  assert.match(src, /stillIn: p\.man\.stillIn/, 'prevSeries passes the carried run');
+  assert.match(src, /\.\.\.\(profile \? \{ stillIn: g\.stillIn \} : \{\}\)/, 'the manifest of a shot window stores it; a reel window is unchanged');
+});
+
+// ---- M2 (P06 Codex review): a KNOWN LIMIT, pinned. An empty paper gradient whose brightness alternates by a few RGB levels (no object, no camera, no grain) has motion above the shot floor ----
+// because the motion measure counts a whole-frame brightness change as movement. A brightness-invariant measure was tried (subtract each frame's mean luma before differencing, and the content
+// series mz of lib/series.mjs): on synthetic clips it did NOT separate the flicker (mean-subtracted motion 0.14-0.26 after H.264, mz 0.057) from the grain-level living clip with any margin
+// (0.51 and 0.044, floor 0.3), and no real hero3d / repair3d render was available to prove the real numbers stay above a floor with margin. So the gate is NOT changed (barHash and the reel numbers
+// stay as they are); this test records today's behaviour so that a later gate change has to update it and BAR.md together. See BAR.md, shot profile, "known limits".
+const GRADIENT = (d) => `gradients=s=1080x1920:c0=0xF2EEE5:c1=0xDDD8CF:x0=0:y0=0:x1=0:y1=1920:r=30:d=${d}:seed=1:speed=0`;           // seed + speed 0: ffmpeg's default gradient is random and drifts, the same clip every run is the point
+const FLICKER = (d) => `${GRADIENT(d)},eq=brightness='0.0078*mod(floor(t*10),2)':eval=frame`;
+
+test('M2 KNOWN LIMIT (pinned): an empty paper gradient that only flickers in brightness passes the shot gate today (documented in BAR.md); the same gradient without the flicker is still frozen and fails', async () => {
+  const B = await shotBar();
+  const g = gate(clip('flicker8.mp4', FLICKER(8)), 8, { profile: 'shot' });
+  assert.deepEqual(g.failures, [], `if this fails the gate has changed: update BAR.md (shot, known limits) and this test together. ${JSON.stringify(g.failures)}`);
+  assert.ok(g.metrics.motionMean >= B.motionMean, `brightness alone reads as motion ${g.metrics.motionMean} (floor ${B.motionMean})`);
+  const still = gate(clip('gradient8.mp4', GRADIENT(8)), 8, { profile: 'shot' });
+  assert.ok(checks(still).includes('motion-mean') && checks(still).includes('still-run'), `the unflickered gradient must fail: ${checks(still)}`);
+});
+
 // ---- R6: render.mjs wiring (no browser: render.mjs cannot be imported, it runs on load) ----
 const json = (f) => JSON.parse(fs.readFileSync(f, 'utf8'));
 

@@ -10,6 +10,7 @@ import { lintV11 } from './lint-v11.mjs';
 import { checkV13 } from './sanitize-v13.mjs';
 import { isShotSpec } from './shot-profile.mjs';
 import { lintShot } from './lint-shot.mjs';
+import { isRepairBeat, lintContact } from './repair-seat.mjs';
 
 const BEAT_ID = /^[A-Za-z0-9_-]{1,64}$/;           // beat ids end up in file names (review.mjs strips/ and crops/): fix round 1, Opus M1
 
@@ -155,6 +156,7 @@ export function lintSpec(S, { range = null, poses = null, scanScenes = true, str
     if (b.in && b.in.type !== undefined && !TRANSITIONS.includes(b.in.type)) E('TRANSITION', `beat ${id}: transition "${b.in.type}" is not ${TRANSITIONS.join('|')}`, id);
     if (b.in && b.in.dur !== undefined && (b.in.dur < 0 || b.in.dur > 0.6)) E('TRANSITION', `beat ${id}: transition dur ${b.in.dur} outside 0-0.6 s`, id);
     (b.events || []).forEach((t) => { if (!(t > b.a && t < b.b)) E('EVENT', `beat ${id}: event time ${t} is outside (${b.a}, ${b.b})`, id); });
+    if (isRepairBeat(S, b)) lintContact(S, b, E, { endS: Number.isFinite(b.b) ? b.b : undefined, what: 'beat' });      // a repair3d beat in a reel: the contact rules of a shot (SHOT-SEAT, SHOT-CONTACT)
     lintHeadline(b, timeline, E, W);
     if (S.sourcesText) onScreenTexts(S, b).forEach((txt) => numbersIn(txt).forEach((n) => numberErr(n, `beat ${id}`, id)));
   });
