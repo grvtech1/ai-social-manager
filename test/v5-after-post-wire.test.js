@@ -181,3 +181,62 @@ test('item 2: after a lost answer the screen reads the video, and Try again asks
   assert.match(dom.html(), /Send it to YouTube again\?/);
   assert.equal(server.writes().length, 1);
 });
+
+test('review: Try again after a lost answer on a failed post asks first, and only his answer sends it', async () => {
+  const { server, dom, click } = setup([row()]);
+  server.control.lost = true;
+  await click('tryAgain', 'youtube');
+  assert.match(dom.html(), /data-after="repeat">Post it again</);
+  server.control.lost = false;
+  await click('repeat');
+  assert.match(dom.html(), /Send it to YouTube again\?/);
+  assert.equal(server.writes().length, 1, 'a question, not a send');
+  assert.equal(dom.log.focus.at(-1), '[data-after="no"]', 'Cancel first');
+  await click('go');
+  assert.equal(server.writes().length, 2);
+});
+
+const key = (name, target) => ({ key: name, target, prevented: false, preventDefault() { this.prevented = true; } });
+const INSIDE = { closest: (sel) => (sel === '.pa-step' ? {} : null) }; // a field or button inside the open question
+const OUTSIDE = { closest: () => null };
+
+test('review: Escape closes the open question like Cancel; the focus goes back to the button that opened it and nothing is sent', async () => {
+  const { server, dom, wire, click } = setup([row({ state: 'scheduled', approval_id: 'a0' })]);
+  await click('cancelPost', 'youtube');
+  assert.match(dom.html(), /data-after="go"/);
+  const ev = key('Escape', INSIDE);
+  assert.equal(wire.onKey(ev), true);
+  assert.equal(ev.prevented, true);
+  assert.equal(wire.flow.state().step, null);
+  assert.doesNotMatch(dom.html(), /data-after="go"/);
+  assert.equal(dom.log.focus.at(-1), '[data-after="cancelPost"][data-key="youtube"]');
+  assert.equal(server.calls.length, 0);
+});
+
+test('review: Escape closes the time form too', async () => {
+  const { dom, wire, click } = setup([row({ state: 'scheduled', scheduled_at: '2026-12-10T11:00:00Z' })]);
+  await click('changeTime', 'youtube');
+  assert.match(dom.html(), /id="after-date"/);
+  assert.equal(wire.onKey(key('Escape', INSIDE)), true);
+  assert.doesNotMatch(dom.html(), /id="after-date"/);
+});
+
+test('review: Escape does nothing with no question open, from outside the question, while a request is on its way, and for other keys', async () => {
+  const { server, wire, click } = setup([row({ state: 'scheduled', approval_id: 'a0' })]);
+  assert.equal(wire.onKey(key('Escape', INSIDE)), false, 'nothing is open');
+  await click('cancelPost', 'youtube');
+  const outside = key('Escape', OUTSIDE);
+  assert.equal(wire.onKey(outside), false);
+  assert.equal(outside.prevented, false, 'the key stays free for the rest of the screen');
+  assert.equal(wire.onKey(key('Enter', INSIDE)), false, 'Enter is not touched');
+  assert.equal(wire.onKey(key('Escape', undefined)), false);
+  assert.equal(wire.flow.state().step, 'confirm');
+  let release;
+  server.control.slow = new Promise((resolve) => { release = resolve; });
+  const sending = click('go');
+  assert.equal(wire.onKey(key('Escape', INSIDE)), false, 'a request on its way is not taken back');
+  assert.equal(wire.flow.state().busy, true);
+  release();
+  await sending;
+  assert.equal(server.writes().length, 1);
+});

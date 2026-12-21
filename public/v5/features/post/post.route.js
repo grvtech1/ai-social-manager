@@ -180,6 +180,8 @@ export async function mount(view, route) {
     }
   }
 
+  view.addEventListener('keydown', (ev) => { if (st.data) wire.onKey(ev); }, { signal: stop.signal }); // Escape closes an open after-Post question
+
   // ---- When: the picked day and time ----
   view.addEventListener('input', (ev) => {
     if (!st.data) return;

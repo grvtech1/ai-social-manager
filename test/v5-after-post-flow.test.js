@@ -108,8 +108,100 @@ test('item 2: the answer was lost and the request never arrived: the page reads 
   assert.equal(server.writes().length, 1, 'nothing is sent again by itself');
   server.control.lost = false;
   await flow.repeat();
-  assert.equal(server.writes().length, 2);
+  s = flow.state();
+  assert.equal(server.writes().length, 1, 'Try again after a lost answer does not send a post at once: it asks first');
+  assert.equal(s.step, 'confirm');
+  assert.equal(s.focus, 'confirm', 'Cancel first');
+  assert.equal(s.action.kind, 'tryAgain');
+  assert.equal(s.action.postId, 'p1');
+  await flow.submit({});
+  assert.equal(server.writes().length, 2, 'only his answer sends it');
   assert.equal(server.posts[0].state, 'scheduled');
+  assert.equal(flow.state().done, 'Queued again on YouTube.');
+});
+
+test('review: after a lost answer, a post with the same platform but a different id is not the one he pressed: no Try again', async () => {
+  const r = setup([row()], { reload: async () => { r.server.posts[0].id = 'p9'; } });
+  r.server.control.lost = true;
+  await r.flow.press(act('tryAgain'));
+  assert.equal(r.flow.state().error, afterPost.mayHaveGone);
+  assert.equal(r.flow.state().failed, null);
+  await r.flow.repeat();
+  assert.equal(r.server.writes().length, 1);
+});
+
+test('review: after a refusal, a Try again whose fresh read offers another post asks first and sends to that post', async () => {
+  const { server, flow } = setup([row()]);
+  server.control.refuse = { message: 'Wait a moment, then try again.' };
+  await flow.press(act('tryAgain'));
+  server.control.refuse = null;
+  server.posts[0].id = 'p9';
+  await flow.repeat();
+  assert.equal(flow.state().step, 'confirm', 'a different post: never sent at once');
+  assert.equal(server.writes().length, 1);
+  await flow.submit({});
+  assert.deepEqual(server.writes().map((w) => w.path), ['/api/posts/p1/retry', '/api/posts/p9/retry']);
+});
+
+test('review: a question open for p1 and a fresh read with the same button for a NEW post p2: the question closes and nothing is sent', async () => {
+  const { server, flow } = setup([row({ state: 'needs_reconciliation', needsManualCheck: true })]);
+  await flow.press(act('postedMyself'));
+  flow.typed('url', 'https://example.com/p/demo');
+  server.posts[0].id = 'p2'; // the same platform, the same state, the same time: another post
+  flow.refresh();
+  const s = flow.state();
+  assert.equal(s.step, null);
+  assert.equal(s.action, null);
+  assert.equal(s.error, afterPost.changed);
+  await flow.submit({ url: 'https://example.com/p/demo' });
+  assert.equal(server.writes().length, 0);
+});
+
+test('review: a refusal on p1, then a fresh read that offers p9: Try again asks again for p9 and the write goes to p9, never p1', async () => {
+  const { server, flow } = setup([row({ state: 'needs_reconciliation', needsManualCheck: true })]);
+  await flow.press(act('sendAgain'));
+  server.control.refuse = { message: 'Wait a moment, then try again.' };
+  await flow.submit({});
+  assert.ok(flow.state().failed);
+  assert.equal(flow.state().action.postId, 'p1', 'the old action is still in the state: it must not be used');
+  server.control.refuse = null;
+  server.posts[0].id = 'p9';
+  await flow.repeat();
+  assert.equal(flow.state().action.postId, 'p9');
+  assert.equal(server.writes().length, 1);
+  await flow.submit({});
+  assert.deepEqual(server.writes().map((w) => w.path), ['/api/posts/p1/retry', '/api/posts/p9/retry']);
+});
+
+test('review: a read while a request is on its way changes nothing', async () => {
+  const { server, flow } = setup([row({ state: 'needs_reconciliation', needsManualCheck: true })]);
+  await flow.press(act('postedMyself'));
+  let release;
+  server.control.slow = new Promise((resolve) => { release = resolve; });
+  const sending = flow.submit({ url: 'https://example.com/p/demo' });
+  assert.equal(flow.state().busy, true);
+  const before = flow.state();
+  server.posts[0].state = 'published'; // moved on elsewhere meanwhile
+  assert.equal(flow.refresh(), before, 'the very same state: the request\'s own answer comes next');
+  assert.equal(flow.state().step, 'confirm');
+  assert.equal(flow.state().error, '');
+  release();
+  await sending;
+  assert.equal(flow.state().busy, false);
+});
+
+test('review: after "done but not readable" the old buttons do nothing until a read works, Try again included', async () => {
+  const { server, flow } = setup([row()], { reload: async () => { throw new Error('Failed to fetch'); } });
+  await flow.press(act('tryAgain'));
+  assert.equal(flow.state().stale, true);
+  await flow.press(act('tryAgain'));
+  await flow.press({ kind: 'export' });
+  await flow.press(act('cancelPost'));
+  assert.equal(server.writes().length, 1, 'no second request while the page cannot tell where the post stands');
+  flow.refresh();
+  assert.equal(flow.state().stale, false);
+  await flow.press(act('tryAgain'));
+  assert.equal(server.writes().length, 2);
 });
 
 test('item 2: offline during "Send it again": the re-read happens, and no second request goes until he answers the question again', async () => {

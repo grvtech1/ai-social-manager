@@ -73,6 +73,13 @@ test('the question before an action: its title names the platform, its words say
   assert.match(again, /If the video is already there, it would be posted a second time\./);
 });
 
+test('review: Try again after a lost answer is a question in the Send it again words, Cancel first', () => {
+  const markup = draw([post()], after({ step: 'confirm', action: { kind: 'tryAgain', postId: 'p1', key: 'youtube' }, focus: 'confirm' }));
+  assert.match(markup, /Send it to YouTube again\?/);
+  assert.match(markup, /If the video is already there, it would be posted a second time\./);
+  assert.deepEqual(buttons(markup.slice(markup.indexOf('class="acts"'))), [['no', 'Cancel'], ['go', 'Send it again']]);
+});
+
 test('while a question is open, the other buttons are off, so there is one thing to answer', () => {
   const markup = draw([post({ state: 'missed' })], after({ step: 'confirm', action: { kind: 'sendAgain', postId: 'p1', key: 'youtube' } }));
   assert.equal([...markup.matchAll(/class="btn sm pa-btn"[^>]*disabled/g)].length, 2);

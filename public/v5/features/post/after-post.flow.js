@@ -77,8 +77,11 @@ export function createAfterPost({ calls, contentId, reload, find = () => null, c
       return;
     }
     const fresh = found(action.kind, action.key);
-    const unchanged = Boolean(fresh) && (!MOVES_TIME.has(action.kind) || fresh.at === action.at); // a moved time shows as a new time on the post
-    set({ busy: false, step: null, error: A.mayHaveGone, stale: false, failed: unchanged ? Object.freeze({ kind: action.kind, key: action.key ?? '', input }) : null, focus: unchanged ? 'repeat' : 'opener' });
+    // Still the same post, and (for a time) still the same time: a moved time shows as a new time on the post.
+    const unchanged = Boolean(fresh) && fresh.postId === action.postId && (!MOVES_TIME.has(action.kind) || fresh.at === action.at);
+    // Try again would send the post at once: after a lost answer it asks first (ask), as Send it again does.
+    const failed = unchanged ? Object.freeze({ kind: action.kind, key: action.key ?? '', postId: action.postId, input, ask: action.kind === 'tryAgain' }) : null;
+    set({ busy: false, step: null, error: A.mayHaveGone, stale: false, failed, focus: unchanged ? 'repeat' : 'opener' });
   }
 
   async function run(action, extra, input = BLANK) {
@@ -89,7 +92,7 @@ export function createAfterPost({ calls, contentId, reload, find = () => null, c
       result = await send(action, extra);
     } catch (err) {
       if (isLost(err)) return lostAnswer(action, input);
-      set({ busy: false, step: null, error: afterWhy(err), failed: Object.freeze({ kind: action.kind, key: action.key ?? '', input }), focus: 'repeat' }); // the server said no: nothing changed
+      set({ busy: false, step: null, error: afterWhy(err), failed: Object.freeze({ kind: action.kind, key: action.key ?? '', postId: action.postId, input, ask: false }), focus: 'repeat' }); // the server said no: nothing changed
       return;
     }
     try {
@@ -101,8 +104,11 @@ export function createAfterPost({ calls, contentId, reload, find = () => null, c
     set({ busy: false, step: null, failed: null, stale: false, field: '', input: BLANK, focus: 'opener', ...outcome(action, result, extra) });
   }
 
-  /** A button was pressed (or asked for again, with what he had typed). Nothing happens while a request is on its way, a question is open or the page is out of date. */
-  async function press(action, { input = null } = {}) {
+  /**
+   * A button was pressed (or asked for again, with what he had typed). Nothing happens while a request is on its way, a question is open or the page
+   * is out of date. ask = Try again opens a question first instead of sending the post at once.
+   */
+  async function press(action, { input = null, ask = false } = {}) {
     if (st.busy || st.step || st.stale || !action || !Object.hasOwn(START, action.kind)) return;
     if (NEEDS_POST.has(action.kind) && !action.postId) return;
     if (action.kind === 'postedMyself' && !action.key) return;
@@ -111,7 +117,7 @@ export function createAfterPost({ calls, contentId, reload, find = () => null, c
       set({ step: null, action: null, opener, error: A.laptopOnly, failed: null, done: '', folder: '', focus: 'opener' });
       return;
     }
-    const start = START[action.kind];
+    const start = ask && action.kind === 'tryAgain' ? 'confirm' : START[action.kind];
     if (start === 'run') { set({ opener }); return run(action, null); }
     const open = { step: start, action, opener, error: '', failed: null, done: '', folder: '', nudge: false };
     if (start === 'time') {
@@ -175,13 +181,17 @@ export function createAfterPost({ calls, contentId, reload, find = () => null, c
     set({ step: null, action: null, error: '', field: '', input: BLANK, focus: 'opener' });
   }
 
-  /** After a failure, on his press only: the button is found again in the video as it is now and opens as if he had pressed it, with what he typed. */
+  /**
+   * After a failure, on his press only: the button is found again in the video as it is now and opens as if he had pressed it, with what he typed.
+   * The stored action is never used. A Try again that would send a post at once asks first when the answer was lost, or when the button is now
+   * for another post than the one he pressed.
+   */
   async function repeat() {
     if (st.busy || st.step || !st.failed) return;
-    const { kind, key, input } = st.failed;
+    const { kind, key, postId, input, ask } = st.failed;
     const fresh = found(kind, key);
     if (!fresh) { set({ failed: null, error: '', focus: 'opener' }); return; } // the post moved on: nothing to ask again
-    return press(fresh, { input });
+    return press(fresh, { input, ask: ask || fresh.postId !== postId });
   }
 
   return Object.freeze({ state: () => st, press, submit, typed, refresh, cancel, repeat });

@@ -58,6 +58,19 @@ export function createAfterWire({ id, api, $, here, state, load, now = Date.now 
     return flow.press(findAction(shown(), kind, t.dataset.key));
   }
 
+  /**
+   * A key pressed anywhere on the screen. Escape inside the open question or form closes it, as Cancel does (the focus goes back to the button that
+   * opened it); not while a request is on its way. Enter is left as it is. true = handled.
+   */
+  function onKey(ev) {
+    if (ev?.key !== 'Escape' || !ev.target?.closest?.('.pa-step')) return false;
+    const s = flow.state();
+    if (!s.step || s.busy) return false;
+    flow.cancel();
+    ev.preventDefault();
+    return true;
+  }
+
   /** Typing in the open form or question. true = it was one of this panel's fields (kept in the flow, so a redraw does not lose it). */
   function onInput(el) {
     const field = FIELD_OF[el?.id];
@@ -66,5 +79,5 @@ export function createAfterWire({ id, api, $, here, state, load, now = Date.now 
     return true;
   }
 
-  return Object.freeze({ flow, afterLoad, draw, onClick, onInput });
+  return Object.freeze({ flow, afterLoad, draw, onClick, onInput, onKey });
 }

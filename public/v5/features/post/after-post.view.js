@@ -6,7 +6,8 @@ import { afterPost } from '../../strings/en.after-post.js';
 
 const A = afterPost;
 const NAME = STRINGS.post.platform;
-const ASK = Object.freeze({ sendAgain: A.sendAgain, postedMyself: A.postedMyself, notMine: A.notMine, cancelPost: A.cancelPost });
+// Try again asks too, after a lost answer (the page cannot tell if the first try arrived): the same question as Send it again.
+const ASK = Object.freeze({ sendAgain: A.sendAgain, tryAgain: A.sendAgain, postedMyself: A.postedMyself, notMine: A.notMine, cancelPost: A.cancelPost });
 
 const same = (state, a) => Boolean(state.action) && state.action.kind === a.kind && (state.action.key ?? '') === (a.key ?? '');
 
