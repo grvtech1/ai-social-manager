@@ -1,0 +1,166 @@
+// App v5 (UI3 Settings slice B2): Settings > AI, the pure side. The group draws the SAME 32 field definitions as the older AI screen
+// (public/v2/features/settings/ai.model.js: spending limits, free AIs, which AI does each task, advanced) and uses the older chooser rules,
+// so the two looks cannot disagree about what a field is or what a save sends. This file lays them out as cards and holds the rules that keep
+// money safe:
+//   - a paid AI is never the default: a missing or unknown provider is "No AI";
+//   - a pick of a main AI becomes edits only from a real, non-empty list of that AI's models (a failed, empty or still loading list stages nothing);
+//   - nothing here reads or keeps a key value: only the NAMES of the keys that are saved.
+// Pure: no DOM, no network.
+import { AI_FIELDS, ALL_AI_FIELDS, aiChoices, currentAiChoice, FREE_LEGS, legStatus, freeKeyWarning } from '../../../v2/features/settings/ai.model.js';
+import { ai as A } from '../../strings/en.ai.js';
+
+const at = (obj, path) => String(path).split('.').reduce((o, k) => (o === null || o === undefined ? undefined : o[k]), obj);
+const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : undefined);
+
+// ---------- the 32 fields, as the screen's own definitions ----------
+const CLAUDE_ONLY = Object.freeze({ path: 'ai.provider', in: Object.freeze(['anthropic']) }); // the Claude settings wait on Claude being the main AI
+const TAB_OF = new Map(Object.entries(AI_FIELDS).flatMap(([tab, specs]) => specs.map((s) => [s.path, tab])));
+
+function defFor(spec) {
+  return Object.freeze({
+    path: spec.path,
+    kind: spec.type,
+    key: spec.key, // finds its name and hint in the older words
+    ...(spec.options ? { options: Object.freeze(spec.options.map((o) => o.value)) } : {}),
+    ...(spec.min !== undefined ? { min: spec.min } : {}),
+    ...(spec.max !== undefined ? { max: spec.max } : {}),
+    ...(spec.type === 'text' ? { trim: true } : {}),
+    ...(TAB_OF.get(spec.path) === 'advanced' ? { level: 'more' } : {}),
+    ...(spec.path.startsWith('ai.anthropic.') ? { showIf: CLAUDE_ONLY } : {}),
+  });
+}
+
+/** The 32 definitions, in the older screen's own order. */
+export const AI_DEFS = Object.freeze(ALL_AI_FIELDS.map(defFor));
+
+const cardOf = (tab) => Object.freeze({ id: `ai-${tab}`, group: 'ai', section: 'ai', tab, title: A.cards[tab].title, sub: A.cards[tab].sub, defs: Object.freeze(AI_DEFS.filter((d) => TAB_OF.get(d.path) === tab)) });
+
+/** The cards of the AI group in the older page's order. Advanced is a fold (all its fields are "more"). */
+export const AI_CARDS = Object.freeze(['free', 'tasks', 'spending', 'advanced'].map(cardOf));
+
+// ---------- the five main AIs ----------
+const CHOICES = Object.freeze(aiChoices({}, () => false).map((c) => Object.freeze({ id: c.id, provider: c.provider, section: c.section, label: c.label, keyName: c.keyName })));
+export const CHOICE_IDS = Object.freeze(CHOICES.map((c) => c.id));
+const MODEL_PATHS = Object.freeze(CHOICES.filter((c) => c.section).map((c) => `ai.${c.section}.model`));
+
+/** The choice a saved ai block names; anything missing or unknown is "No AI" (never a paid one). */
+export const choiceOf = (ai) => currentAiChoice(ai);
+
+/** Does the choice cost money? ChatGPT and Claude always; Gemini unless its key is on the free plan; the AI on this PC and "No AI" never. */
+export const isPaid = (id, gemini) => id === 'openai' || id === 'anthropic' || (id === 'gemini' && gemini?.freeTier !== true);
+
+const keyState = (choice, keys) => (!choice.keyName ? 'none' : keys ? (keys.has(choice.keyName) ? 'saved' : 'missing') : 'unknown');
+
+/** The names of the keys that are saved, from the list the app sends. Only names: a value is never read. */
+export function keySetOf(list) {
+  const names = Array.isArray(list) ? list.filter((x) => x && typeof x === 'object' && typeof x.name === 'string' && x.configured === true).map((x) => x.name) : [];
+  return new Set(names);
+}
+
+function pricesOf(p) {
+  if (!p || typeof p !== 'object') return null;
+  const out = {};
+  for (const k of ['inputPerMTok', 'outputPerMTok']) if (num(p[k]) !== undefined) out[k] = p[k];
+  for (const k of ['freeTier', 'yours']) if (typeof p[k] === 'boolean') out[k] = p[k];
+  return Object.freeze(out);
+}
+
+/** GET /api/ai/models -> { status: 'ready', models: [{ id, price }], source: 'live' | 'saved', keySet } or null for a damaged answer. */
+export function readModels(answer) {
+  if (!answer || typeof answer !== 'object' || !Array.isArray(answer.models)) return null;
+  const models = answer.models.filter((m) => m && typeof m.id === 'string' && m.id.trim() !== '').map((m) => Object.freeze({ id: m.id, price: pricesOf(m.price) }));
+  return Object.freeze({ status: 'ready', models: Object.freeze(models), source: answer.source === 'live' ? 'live' : 'saved', keySet: answer.keySet === true });
+}
+
+/** GET /api/ai/health -> the numbers of each free AI's day (nothing else is kept). */
+export const readHealth = (answer) => Object.freeze((Array.isArray(answer?.legs) ? answer.legs : []).filter((l) => l && typeof l.id === 'string').map((l) => Object.freeze({
+  id: l.id, calls: num(l.calls) ?? 0, callCap: num(l.callCap) ?? 0, neurons: num(l.neurons) ?? 0, neuronCap: num(l.neuronCap) ?? 0, limitReached: l.limitReached === true,
+})));
+
+/**
+ * What picking a main AI changes, from a list that really loaded: { provider, modelPath, model, clear }. `clear` = the model settings of the OTHER
+ * AIs, which must hold no edit of their own. The saved model stays when it is listed, else the first listed model is staged (it shows, and it
+ * counts as a change). No list, a failed, empty or still loading list, or an unknown choice: null, nothing is staged. "No AI" needs no list.
+ */
+export function stagePlan({ choiceId, list, baseline }) {
+  const choice = typeof choiceId === 'string' ? CHOICES.find((c) => c.id === choiceId) : null;
+  if (!choice) return null;
+  if (!choice.section) return Object.freeze({ provider: choice.provider, modelPath: null, model: null, clear: MODEL_PATHS });
+  if (list?.status !== 'ready' || !Array.isArray(list.models) || list.models.length === 0) return null;
+  const modelPath = `ai.${choice.section}.model`;
+  const ids = list.models.map((m) => m.id);
+  const saved = at(baseline, modelPath);
+  return Object.freeze({ provider: choice.provider, modelPath, model: ids.includes(saved) ? saved : ids[0], clear: Object.freeze(MODEL_PATHS.filter((p) => p !== modelPath)) });
+}
+
+/**
+ * What the chooser shows. baseline = the saved settings, now(path) = the value on this page (a staged edit, else the saved value), lists = the model
+ * lists read so far (by choice id), pick = { id, status: 'loading' } while a pick waits for its list, keys = Set of saved key names or null (unknown).
+ */
+export function chooserModel({ baseline, now, lists, pick, keys }) {
+  const gemini = { freeTier: now('ai.gemini.freeTier') };
+  const saved = choiceOf(baseline?.ai);
+  const staged = choiceOf({ provider: now('ai.provider') });
+  const shownId = pick?.id ?? staged.id;
+  const choices = CHOICES.map((c) => Object.freeze({ id: c.id, provider: c.provider, section: c.section, label: c.label, key: keyState(c, keys), saved: c.id === saved.id, shown: c.id === shownId, paid: isPaid(c.id, gemini) }));
+  const shown = CHOICES.find((c) => c.id === shownId);
+  const changed = now('ai.provider') !== baseline?.ai?.provider || MODEL_PATHS.some((p) => now(p) !== at(baseline, p));
+  return Object.freeze({ choices: Object.freeze(choices), shownId, template: !shown.section, model: shown.section ? modelOf(shown, { now, entry: lists?.[shown.id], pick }) : null, staged: changed });
+}
+
+function modelOf(choice, { now, entry, pick }) {
+  const current = now(`ai.${choice.section}.model`);
+  const empty = { loading: false, failed: false, options: Object.freeze([]), shown: null, missing: false, current, price: null, source: null, keySet: null };
+  if (pick?.status === 'loading' || !entry || entry.status === 'loading') return Object.freeze({ ...empty, loading: true });
+  if (entry.status !== 'ready') return Object.freeze({ ...empty, failed: true });
+  if (entry.models.length === 0) return Object.freeze({ ...empty, source: entry.source, keySet: entry.keySet }); // nothing listed: no option, not even the saved model
+  const ids = entry.models.map((m) => m.id);
+  const missing = typeof current === 'string' && current !== '' && !ids.includes(current);
+  const chosen = entry.models.find((m) => m.id === current) ?? entry.models[0];
+  const options = [...(missing ? [{ id: current, missing: true }] : []), ...entry.models.map((m) => ({ id: m.id, missing: false }))];
+  return Object.freeze({ ...empty, options: Object.freeze(options.map((o) => Object.freeze(o))), shown: missing ? current : chosen?.id ?? null, missing, price: missing ? null : chosen?.price ?? null, source: entry.source, keySet: entry.keySet });
+}
+
+// ---------- the three instant switches ----------
+const SWITCH = (path, make) => Object.freeze({ path, make });
+/** Each switch saves at once with its own small patch (the older screens' own calls): Suggest edits, Pacing hints, Design tools for image posts. */
+export const SWITCHES = Object.freeze({
+  suggest: SWITCH('aiEdit.proposals', (on) => ({ aiEdit: { proposals: on } })),
+  pacing: SWITCH('aiEdit.pacingHints', (on) => ({ aiEdit: { pacingHints: on } })),
+  design: SWITCH('imagePosts.designTools', (on) => ({ imagePosts: { designTools: on } })),
+});
+
+/** { on, disabled, needsFree }: on only when exactly true; Suggest edits cannot be turned ON while AI Edit uses the main AI (it can always be turned off). */
+export function switchState(id, settings) {
+  if (typeof id !== 'string' || !Object.hasOwn(SWITCHES, id)) return null;
+  const on = at(settings, SWITCHES[id].path) === true;
+  const needsFree = id === 'suggest' && settings?.aiEdit?.ai === 'main';
+  return Object.freeze({ on, disabled: needsFree && !on, needsFree });
+}
+
+/** The patch a switch sends, or null for an unknown switch or a value that is not exactly true or false. */
+export const switchPatch = (id, on) => (typeof id === 'string' && Object.hasOwn(SWITCHES, id) && typeof on === 'boolean' ? SWITCHES[id].make(on) : null);
+
+// ---------- the free AIs and the notes ----------
+/** The four free AIs: name, key state (null while the keys are unknown), place in the order, the model, the numbers of today. */
+export function legRows({ now, legs, keys }) {
+  const chain = Array.isArray(now('ai.fallbackChain')) ? now('ai.fallbackChain') : [];
+  return Object.freeze(FREE_LEGS.map((leg) => {
+    const place = chain.indexOf(leg.id);
+    const b = (legs ?? []).find((x) => x.id === leg.id);
+    return Object.freeze({
+      id: leg.id, name: leg.name, note: leg.note, publicOnly: leg.publicOnly,
+      place: place >= 0 ? place + 1 : null,
+      model: now(leg.modelPath) ?? '',
+      status: keys ? legStatus(leg, (name) => keys.has(name)) : null,
+      budget: b ? Object.freeze({ calls: b.calls, callCap: b.callCap, neurons: b.neurons, neuronCap: b.neuronCap, limitReached: b.limitReached }) : null,
+    });
+  }));
+}
+
+/** The two notes at the top: the paused main AI (its name only; the app's own reason text is never shown) and the free AIs with no usable key. */
+export function notesOf({ aiPause, freeFallbacks, keys }) {
+  const pause = aiPause && typeof aiPause.model === 'string' && aiPause.model.trim() !== '' ? Object.freeze({ model: aiPause.model }) : null;
+  const warn = keys ? freeKeyWarning({ freeFallbacks, has: (name) => keys.has(name) }) : null;
+  return Object.freeze({ pause, warn });
+}

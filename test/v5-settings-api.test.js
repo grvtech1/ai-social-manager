@@ -5,19 +5,20 @@ import assert from 'node:assert/strict';
 import { loadSettings, plainRequests } from '../public/v5/features/settings/settings.api.js';
 import { settings as W } from '../public/v5/strings/en.settings.js';
 
-test('loadSettings asks GET /api/settings once and keeps the settings, the brand memory and the reset list', async () => {
+test('loadSettings asks GET /api/settings once and keeps the settings, the brand memory, the reset list and the name of a paused main AI', async () => {
   const calls = [];
-  const api = async (method, path) => { calls.push([method, path]); return { settings: { brand: { name: 'Demo' } }, brandMemory: { notes: 'n' }, problems: [{ path: 'brand.name' }], defaults: { x: 1 }, ops: { y: 2 }, pricing: {}, aiPause: null }; };
+  const api = async (method, path) => { calls.push([method, path]); return { settings: { brand: { name: 'Demo' } }, brandMemory: { notes: 'n' }, problems: [{ path: 'brand.name' }], defaults: { x: 1 }, ops: { y: 2 }, pricing: {}, aiPause: { model: 'demo-model', reason: 'a long text of the app that is not kept' } }; };
   const got = await loadSettings(api);
   assert.deepEqual(calls, [['GET', '/api/settings']]);
-  assert.deepEqual(got, { settings: { brand: { name: 'Demo' } }, memory: { notes: 'n' }, problems: [{ path: 'brand.name' }] });
+  assert.deepEqual(got, { settings: { brand: { name: 'Demo' } }, memory: { notes: 'n' }, problems: [{ path: 'brand.name' }], aiPause: { model: 'demo-model' } });
   assert.ok(Object.isFrozen(got));
-  assert.deepEqual(Object.keys(got), ['settings', 'memory', 'problems'], 'nothing else of the answer is kept');
+  assert.deepEqual(Object.keys(got), ['settings', 'memory', 'problems', 'aiPause'], 'nothing else of the answer is kept');
 });
 
 test('loadSettings: a damaged answer is empty values, and a failed call throws for the page to say so', async () => {
   for (const odd of [null, undefined, {}, { settings: null, brandMemory: null, problems: 'x' }]) {
-    assert.deepEqual({ ...(await loadSettings(async () => odd)) }, { settings: {}, memory: {}, problems: [] }, JSON.stringify(odd));
+    assert.deepEqual({ ...(await loadSettings(async () => odd)) }, { settings: {}, memory: {}, problems: [], aiPause: null }, JSON.stringify(odd));
+    assert.equal((await loadSettings(async () => ({ aiPause: odd }))).aiPause, null, 'a damaged pause is none');
   }
   await assert.rejects(loadSettings(async () => { throw new Error('offline'); }), /offline/);
 });

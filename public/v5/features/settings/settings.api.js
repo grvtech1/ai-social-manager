@@ -3,13 +3,17 @@
 // PUT /api/settings with only the changed fields and PUT /api/brand-memory with the whole memory when that changed.
 import { refusalOf } from './settings.refusal.js';
 
-/** GET /api/settings -> { settings, memory, problems }. The answer also carries values this screen never draws; they are not kept. */
+/**
+ * GET /api/settings -> { settings, memory, problems, aiPause }. aiPause is only the name of the main AI that is skipped for now (or null): the app's own
+ * reason text is not kept. The answer also carries values this screen never draws; they are not kept.
+ */
 export async function loadSettings(api) {
   const answer = await api('GET', '/api/settings');
   return Object.freeze({
     settings: answer?.settings ?? {},
     memory: answer?.brandMemory ?? {},
     problems: Array.isArray(answer?.problems) ? answer.problems : [],
+    aiPause: typeof answer?.aiPause?.model === 'string' && answer.aiPause.model.trim() ? Object.freeze({ model: answer.aiPause.model }) : null,
   });
 }
 

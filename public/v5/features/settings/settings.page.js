@@ -9,6 +9,8 @@ import { openModel, defOf, parseFor, hiddenErrors } from './settings.model.js';
 import { pageView, barView } from './settings.view.js';
 import { rawOf, flipSwitch, showError, syncShown, reveal, resetBox, boxOf } from './settings.dom.js';
 import { mountSafety } from './safety.page.js';
+import { mountAi } from './ai.page.js';
+import { aiLabelsIn } from './ai.words.js';
 
 const SAVED_EVENT = 'app:settings-changed'; // the older screens send it after a save, so the shell can read the new state
 
@@ -33,6 +35,7 @@ export function drawPage(view, data, { target, back = null, win, doc, request, l
     view.innerHTML = String(pageView({ ...model, readOnly: state.readOnly }, { current: state.current, back }));
     paintBar(store.count());
     safety.redraw(); // the page's markup was written again: the Safety panel is drawn from what it already knows
+    ai.redraw(); // and so is the live part of the AI group (from the edit store and what it already read)
   };
   const say = (kind, text) => { const line = $(kind === 'assertive' ? '#set-alert' : '#set-say'); if (line) line.textContent = text; };
   const focusStatus = () => { if (!view.contains(doc.activeElement)) $('#set-status')?.focus({ preventScroll: true }); };
@@ -43,6 +46,7 @@ export function drawPage(view, data, { target, back = null, win, doc, request, l
     if (state.status?.tone === 'ok') { state.status = null; paintBar(store.count()); } // he moved on: "Saved" is old news
     say('polite', W.groups[id]);
     if (id === 'safety') safety.show(); // the stop and the pauses are read fresh each time the group is opened
+    if (id === 'ai') ai.show(); // the keys, the free AIs' numbers and the saved AI's models are read each time too (reads only)
   };
 
   // Every request of the save goes through here, so a refusal is known (its code, and the setting it names) when the controller reports it.
@@ -77,12 +81,22 @@ export function drawPage(view, data, { target, back = null, win, doc, request, l
   });
   stops.push(() => safety.destroy());
 
+  // The AI group's live part: the main AI chooser stages edits in the same store (the Save bar saves them); the three switches save at once with their
+  // own small request. Both are laptop only: a phone shows words, and the app's own "laptop only" answer limits the page the same way.
+  const ai = mountAi({
+    view, doc, request, store, aiPause: model.aiPause, listen, isAlive,
+    phone: () => state.readOnly,
+    onPhone: () => { if (!state.readOnly) { state.readOnly = true; paintPage(); } },
+    onStaged: () => { syncShown(view, store); dropHiddenErrors(); },
+  });
+  stops.push(() => ai.destroy());
+
   const controller = createSaveController({
     store, api: call, laptop: !model.readOnly,
-    say: live(say), paint: live(paintBar), showStatus: live(showStatus),
+    say: live((kind, text) => say(kind, aiLabelsIn(text))), paint: live(paintBar), showStatus: live((text, tone) => showStatus(aiLabelsIn(text), tone)), // the older save sentences name a field by its path: an AI field gets its words
     focusPath: live((path) => reveal(view, path, showGroup)),
-    onSaved: () => { win.dispatchEvent?.(new (win.CustomEvent ?? globalThis.CustomEvent)(SAVED_EVENT)); if (isAlive()) focusStatus(); },
-    onDiscarded: live(() => { state.status = { text: V2.settingsB.bar.discarded, tone: 'ok' }; paintPage(); focusStatus(); }),
+    onSaved: () => { win.dispatchEvent?.(new (win.CustomEvent ?? globalThis.CustomEvent)(SAVED_EVENT)); if (isAlive()) { ai.redraw(); focusStatus(); } },
+    onDiscarded: live(() => { ai.cancelPick(); state.status = { text: V2.settingsB.bar.discarded, tone: 'ok' }; paintPage(); focusStatus(); }),
   });
 
   // Save and go back (only with a return target): the page goes back ONLY when the whole save was a success. The controller's answer decides, never
@@ -111,12 +125,14 @@ export function drawPage(view, data, { target, back = null, win, doc, request, l
     store.apply(def.path, value, error);
     syncShown(view, store);
     dropHiddenErrors();
+    if (def.path.startsWith('ai.')) ai.redraw(); // the free AIs and the chooser's notes follow the fields they depend on
     if (def.kind === 'color') { const code = box.querySelector('.set-hex'); if (code) code.textContent = String(value); }
   };
 
   paintPage();
   view.removeAttribute('aria-busy');
   if (target.group === 'safety') safety.show();
+  if (target.group === 'ai') ai.show();
   if (target.field) reveal(view, target.field, showGroup);
 
   listen('input', (ev) => changed(ev.target.closest('.set-ctl')));

@@ -8,6 +8,7 @@ import { returnWords as RW } from '../../strings/en.return.js';
 import { backLabel } from '../../core/return-target.js';
 import { STRINGS as V2 } from '../../../v2/strings/en.js';
 import { uiHref } from '../../ui/text-links.js';
+import { aiWords, aiOptionLabel } from './ai.words.js';
 import { GROUPS, LIVE_GROUPS, GLOBAL_SWITCHES, valueNow, isShown, formatControl } from './settings.model.js';
 
 const T = V2.settingsB;
@@ -15,11 +16,11 @@ const plural = (n, forms) => fmt(forms[n === 1 ? 'one' : 'other'], { n });
 const flag = (name, on) => (on ? raw(` ${name}`) : '');
 
 export const idFor = (path) => `set-${String(path).replace(/[^a-z0-9]+/gi, '-')}`;
-const words = (path) => T.f[path] ?? { label: path };
+const words = (path) => T.f[path] ?? aiWords(path) ?? { label: path }; // the AI fields' words are the older AI screen's (ai.words.js)
 // Own names only: a saved value such as 'constructor' must not find a function on the object's prototype.
 const optionLabel = (path, value) => {
   const names = Object.hasOwn(T.opt, path) ? T.opt[path] : null;
-  return names && Object.hasOwn(names, value) ? names[value] : String(value);
+  return names && Object.hasOwn(names, value) ? names[value] : aiOptionLabel(path, value) ?? String(value);
 };
 
 /** The sentence of an error key for one field ("Enter a number from 0.7 to 1.4."). */
@@ -101,11 +102,12 @@ export function cardView(card, { store, readOnly = false }) {
   const note = waits ? html`<p class="set-note" data-when-empty${flag('hidden', card.defs.some(shownNow))}>${W.autoOnly}</p>` : '';
   const fold = more.length ? html`<details class="set-more"${flag('open', open)}${flag('hidden', moreShown.length === 0)}><summary>${fmt(W.more, { n: moreShown.length })}</summary><div class="set-fields">${more.map(draw)}</div></details>` : '';
   const id = `set-c-${card.id}`;
-  return html`<section class="set-card" aria-labelledby="${id}"><h3 id="${id}">${T.tabs[card.section][card.tab]}</h3>${note}<div class="set-fields">${main.map(draw)}</div>${fold}</section>`;
+  const sub = card.sub ? html`<p class="set-hint set-card-sub">${card.sub}</p>` : '';
+  return html`<section class="set-card" aria-labelledby="${id}"><h3 id="${id}">${card.title ?? T.tabs[card.section][card.tab]}</h3>${sub}${note}<div class="set-fields">${main.map(draw)}</div>${fold}</section>`;
 }
 
-// A live group leaves a slot at the top of its panel: its own file draws what is not a field (the stop and the pauses).
-const liveSlot = (group) => (LIVE_GROUPS.includes(group.id) ? html`<div class="saf-slot" data-slot="${group.id}"></div>` : '');
+// A live group leaves a slot at the top of its panel: its own file draws what is not a field (the stop and the pauses; the AI chooser and switches).
+const liveSlot = (group) => (LIVE_GROUPS.includes(group.id) ? html`<div class="${group.id === 'safety' ? 'saf-slot' : 'ai-slot'}" data-slot="${group.id}"></div>` : '');
 const panelView = (group, ctx, current) => html`<section class="set-panel" id="set-p-${group.id}" aria-labelledby="set-g-${group.id}"${flag('hidden', group.id !== current)}><h2 id="set-g-${group.id}">${W.groups[group.id]}</h2><p class="set-about">${W.about[group.id]}</p>${liveSlot(group)}${group.cards.map((c) => cardView(c, ctx))}</section>`;
 
 /** The menu of groups: buttons, not links, so changing group keeps what has been typed. */
