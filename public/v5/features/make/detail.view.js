@@ -6,7 +6,7 @@ import { icon } from '../../ui/icons.js';
 import { aiPick } from '../../ui/ai-pick.js';
 import { STRINGS, fmt } from '../../strings/en.js';
 import { shotCards, shotOf, timeText } from './board.model.js';
-import { fullShot, optionTiles, reuseButton, sideButtons } from './shot.model.js';
+import { fullShot, optionTiles, reuseButton, reuseNote, sideButtons } from './shot.model.js';
 import { frameView, watchView } from './board.view.js';
 import { freshView, previewTag, sourceView } from './preview.view.js';
 import { optionsView } from './options.view.js';
@@ -77,7 +77,7 @@ ${b.why && state.canWrite ? html`<p class="mk-why" id="mk-full-why">${b.why}</p>
 /** The file he chooses for the line (a clip from one of his reels, his own Paper drawing): its one button, and for a clip the second of the reel it starts at. */
 function reuseView(state, line, { busy, reuseFrom }) {
   const b = reuseButton(state, line);
-  if (!b) return '';
+  if (!b) { const note = reuseNote(state, line); return note ? html`<p class="mk-why">${note}</p>` : ''; } // the reason the button is not here
   const start = b.from ? html`<label for="mk-reuse-from">${M.reuse.startLabel}</label><input id="mk-reuse-from" type="number" min="0" step="0.1" inputmode="decimal" placeholder="0" value="${reuseFrom[line.lineId] ?? ''}" data-reusefrom="${line.lineId}" aria-describedby="mk-reuse-hint"${offAttr(b.off)}><p class="mk-why" id="mk-reuse-hint">${M.reuse.startHint}</p>` : '';
   return html`<div class="mk-reuse">${start}<button type="button" class="btn sm" data-act="${b.act}"${offAttr(b.off, busy)}>${b.label}</button></div>`;
 }

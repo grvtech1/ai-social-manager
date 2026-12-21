@@ -22,7 +22,7 @@ import { CLIPS_PER_MIX } from './limits.js';
 import { makeState } from './make-state.js';
 import { assertFresh, assertSeenVersion, scriptVersion } from './mix-service.js';
 import { looksView } from './service.js';
-import { assertMastersHold, shotSwitchOn, verifiedMasters } from './shot-apply.js';
+import { assertMastersHold, shotNoun, shotSwitchOn, verifiedMasters } from './shot-apply.js';
 import { shotBlocks } from './shot-blocks.js';
 import { takesShot } from './shot-manifest.js';
 import { HASH_CAP_MS } from './shot-master.js';
@@ -154,17 +154,17 @@ function assertOpen(db, contentId) {
 }
 
 /**
- * The OK would be taken back (and a scheduled post stopped) by a new version: he must say yes. `threeD` = the Apply puts a saved 3D shot into the video: the
- * server words that case itself (the screen shows the message as it is).
+ * The OK would be taken back (and a scheduled post stopped) by a new version: he must say yes. `threeD` = what the Apply puts into the video when it is a saved shot (shot-apply.js shotNoun: '3D shot', 'clip', 'drawing' or 'shot'),
+ * else null: the server words that case itself (the screen shows the message as it is).
  */
-function assertConfirmed(db, contentId, { confirm, confirmThreeD = false }, threeD = false) {
+function assertConfirmed(db, contentId, { confirm, confirmThreeD = false }, threeD = null) {
   const approved = Boolean(getItem(db, contentId).approved_version_id);
   const scheduled = Boolean(db.get("SELECT 1 AS found FROM posts WHERE content_id = ? AND state IN ('scheduled', 'scheduled_remote') LIMIT 1", contentId));
   // A 3D change needs the confirm that was said to the 3D sentence (confirmThreeD): a Confirm to the looks-only sentence must not let in a shot saved after it.
   const said = confirm === true && (!threeD || confirmThreeD === true);
   if ((approved || scheduled) && !said) {
     const stops = approved && scheduled ? ' Your scheduled post will stop.' : ''; // a new version cancels posts only together with the OK it takes back (store.js addVersion)
-    const message = threeD ? `Using this 3D shot makes a new version. It needs a new OK.${stops}` : `Putting these looks into the video needs a new OK.${stops}`;
+    const message = threeD ? `Using this ${threeD} makes a new version. It needs a new OK.${stops}` : `Putting these looks into the video needs a new OK.${stops}`;
     throw refuse('needs_confirm', message, 'Confirm to go on, or leave the looks as they are.', { approved, scheduled, ...(threeD ? { threeD: true } : {}) });
   }
 }
@@ -214,8 +214,11 @@ function write(ctx, contentId, plan) {
 /** The 3D lines (and the Paper lines with a drawing he chose) of this video as shot-apply.js reads them: { lineId, look, textHash, seconds } (the words and the length of the line now). */
 const threeDLinesOf = (lines) => lines.filter((l) => takesShot(l.look)).map((l) => ({ lineId: l.lineId, look: l.look, textHash: lineHash(l.text), seconds: l.timing?.seconds ?? null, block: l.block ?? null }));
 
-/** True when this Apply puts a saved 3D shot into the video: one of the verified masters is not on its line already. */
-const carriesThreeD = (pkg, masters) => Object.entries(masters).some(([lineId, m]) => !showsMaster(pkg.scenes.find((s) => s.id === lineId), m.assetId));
+/** What this Apply puts into the video as a saved shot (shotNoun of the verified masters that are not on their line already), or null when there is none. */
+const carriedShot = (pkg, masters) => {
+  const added = Object.entries(masters).filter(([lineId, m]) => !showsMaster(pkg.scenes.find((s) => s.id === lineId), m.assetId)).map(([, m]) => m);
+  return added.length ? shotNoun(added) : null;
+};
 
 /**
  * `beforeWrite` = a test-only seam: runs after every outer check and before the transaction, to change what the write must re-check.
@@ -245,5 +248,5 @@ export async function applyLooksToVideo(ctx, contentId, { revs, versionId, confi
   if (sameScenes(version.package, next)) return Object.freeze({ versionId: version.id, job: null });
   assertOpen(db, contentId); // the refusals about posts come before the question to confirm
   beforeWrite?.();
-  return write(ctx, contentId, { versionId: version.id, revs, confirm, confirmThreeD, looks, pages, clips, masters, threeD: carriesThreeD(version.package, masters), lines: state.lines });
+  return write(ctx, contentId, { versionId: version.id, revs, confirm, confirmThreeD, looks, pages, clips, masters, threeD: carriedShot(version.package, masters), lines: state.lines });
 }

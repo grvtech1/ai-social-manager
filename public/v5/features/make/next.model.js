@@ -11,15 +11,20 @@ export const APPLY_LOOKS = Object.freeze(['face', 'text', 'screen', 'clip']);
 /** '7' | '7 and 8' | '5, 7 and 8'. */
 export const listText = (ns) => (ns.length < 2 ? String(ns[0] ?? '') : `${ns.slice(0, -1).join(', ')} and ${ns.at(-1)}`);
 
-/** The server's sentence for the 3D lines that show his own media or open a face-first video (`block`, src/looks/shot-blocks.js): his media first, then the opening; '' for none. */
-function blockedSentence(lines) {
-  const numbers = (block) => lines.filter((l) => l.look === '3d' && l.block === block).map((l) => l.n);
-  const media = numbers('media');
-  const opening = numbers('opening');
-  return [
-    ...(media.length ? [fmt(media.length === 1 ? M.blockMediaOne : M.blockMediaMany, { list: listText(media) })] : []),
-    ...(opening.length ? [fmt(M.blockOpening, { list: listText(opening) })] : []),
-  ].join(' ');
+/**
+ * The server's sentences for the 3D lines and the Paper lines that show his own media or open a face-first video (`block`, src/looks/shot-blocks.js): for the 3D lines, then
+ * the Paper lines, his media first, then the opening; '' for none. Each look says what could not go in (a 3D shot, a Paper drawing).
+ */
+export function blockedSentence(lines) {
+  return Object.entries(M.blockWhat).flatMap(([look, what]) => {
+    const numbers = (block) => lines.filter((l) => l.look === look && l.block === block).map((l) => l.n);
+    const media = numbers('media');
+    const opening = numbers('opening');
+    return [
+      ...(media.length ? [fmt(media.length === 1 ? M.blockMediaOne : M.blockMediaMany, { list: listText(media), what })] : []),
+      ...(opening.length ? [fmt(M.blockOpening, { list: listText(opening), what })] : []),
+    ];
+  }).join(' ');
 }
 
 /** { can, why }: `why` is the sentence under the button (what to do when it is off). */
@@ -28,7 +33,7 @@ export function nextState(state) {
   if (!state.canWrite) return Object.freeze({ can: false, why: M.laptop });
   const capture = state.lines.filter((l) => l.evidence?.status === 'capture_required').map((l) => l.n); // the server refuses these too
   if (capture.length) return Object.freeze({ can: false, why: fmt(capture.length === 1 ? M.captureOne : M.captureMany, { list: listText(capture) }) });
-  const shut = blockedSentence(state.lines); // a 3D shot the video would never play: the server refuses it too, saved shot or not
+  const shut = blockedSentence(state.lines); // a 3D shot or a Paper drawing the video would never play: the server refuses it too, saved shot or not
   if (shut) return Object.freeze({ can: false, why: shut });
   // A 3D line goes in only with its saved full-size shot (the server's `canApply`, sent while the switch is on); a look that cannot go in at all is named first.
   const bad = state.lines.filter((l) => l.look && !threeDSaved(state, l) && !(state.capabilities?.[l.look]?.canApply ?? APPLY_LOOKS.includes(l.look)));

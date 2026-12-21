@@ -32,8 +32,8 @@ export const listText = (ns) => (ns.length < 2 ? String(ns[0] ?? '') : `${ns.sli
  */
 export const unsupportedShots = (lines, masters = {}) => Object.freeze(lines.filter((l) => l.look && !VIDEO_LOOKS.includes(l.look) && !(takesShot(l.look) && !l.block && Object.hasOwn(masters, l.lineId))));
 
-/** The 3D lines that cannot take a 3D shot at all, whatever is saved for them (shot-blocks.js). */
-export const blockedShots = (lines) => Object.freeze(lines.filter((l) => l.look === '3d' && l.block));
+/** The 3D lines and the Paper lines that cannot take a shot (a 3D shot, a Paper drawing) at all, whatever is saved for them (shot-blocks.js). */
+export const blockedShots = (lines) => Object.freeze(lines.filter((l) => takesShot(l.look) && l.block));
 
 /** "Shot 3 uses 3D, which cannot go into the video yet. Choose Your face, Text card or Real screen for it." */
 function looksMessage(shots) {
@@ -44,15 +44,19 @@ function looksMessage(shots) {
   return `${parts.join(' ')} Choose ${choices.slice(0, -1).join(', ')} or ${choices.at(-1)} for ${shots.length === 1 ? 'it' : 'them'}.`;
 }
 
-/** What the render would never play (shot-blocks.js), said first: his own media, then the opening. The Make screen words the same sentences (strings/en.js block*). */
+const SHOT_OF = Object.freeze({ '3d': 'a 3D shot', riso: 'a Paper drawing' }); // what the creator would be putting in, by the look of the line
+
+/** What the render would never play (shot-blocks.js), said first: for the 3D lines, then the Paper lines: his own media, then the opening. The Make screen words the same sentences (strings/en.js block*). */
 function blockMessages(shots) {
-  const numbers = (block) => shots.filter((s) => s.block === block).map((s) => s.n);
-  const media = numbers('media');
-  const opening = numbers('opening');
-  return [
-    ...(media.length ? [`${media.length === 1 ? `Shot ${media[0]} already shows` : `Shots ${listText(media)} already show`} your own media, so a 3D shot cannot go in. Choose another look for ${media.length === 1 ? 'it' : 'them'}.`] : []),
-    ...(opening.length ? [`Shot ${opening[0]} is the opening, where your face comes first, so a 3D shot cannot go in there. Choose another look for it.`] : []),
-  ];
+  return Object.entries(SHOT_OF).flatMap(([look, what]) => {
+    const numbers = (block) => shots.filter((s) => s.look === look && s.block === block).map((s) => s.n);
+    const media = numbers('media');
+    const opening = numbers('opening');
+    return [
+      ...(media.length ? [`${media.length === 1 ? `Shot ${media[0]} already shows` : `Shots ${listText(media)} already show`} your own media, so ${what} cannot go in. Choose another look for ${media.length === 1 ? 'it' : 'them'}.`] : []),
+      ...(opening.length ? [`Shot ${opening[0]} is the opening, where your face comes first, so ${what} cannot go in there. Choose another look for it.`] : []),
+    ];
+  });
 }
 
 export function unsupportedMessage(shots) {

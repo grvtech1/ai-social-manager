@@ -58,3 +58,45 @@ test('a body shorter than the note is refused in plain words and leaves no file;
   await assert.rejects(() => pending, (err) => err.code === 'upload_aborted' && err.status === 400);
   assert.equal(fs.existsSync(dropped), false);
 });
+
+// ---- P08 fix round (S-L1, L4, S-L3) ----
+
+test('S-L1 a failed upload leaves no file behind, even at once and even when the file is opened after the call (many tries)', async (t) => {
+  const dir = folder();
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  for (let i = 0; i < 25; i += 1) {
+    const file = path.join(dir, `a${i}.src`);
+    const req = new Readable({ read() {} });
+    req.destroy(new Error('socket hang up')); // the error comes in the same breath as the call: the file is not even open yet
+    const pending = streamWithHead(req, { headBytes: 0, file, limit: 100 });
+    await assert.rejects(() => pending, (err) => err.code === 'upload_aborted');
+    assert.equal(fs.existsSync(file), false, `try ${i}: nothing at once`);
+    await new Promise((r) => setTimeout(r, 5));
+    assert.equal(fs.existsSync(file), false, `try ${i}: and nothing a moment later`);
+  }
+  for (let i = 0; i < 10; i += 1) {
+    const file = path.join(dir, `b${i}.src`);
+    await assert.rejects(() => streamWithHead(body('0123456789'), { headBytes: 0, file, limit: 4 }), (err) => err.code === 'payload_too_large');
+    assert.equal(fs.existsSync(file), false, `too large, try ${i}`);
+  }
+});
+
+test('L4 a write that fails while the request waits for it does not leave the request paused: the rest is read and dropped; the error says nothing of this PC', async (t) => {
+  const dir = folder();
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const req = Readable.from([Buffer.alloc(300_000), Buffer.alloc(300_000), Buffer.alloc(300_000)]);
+  const ended = new Promise((resolve) => req.on('end', () => resolve('read to the end')));
+  const file = path.join(dir, 'no-such-folder', 'x.src'); // the open fails after the first chunk was written (a full buffer: the request is paused)
+  await assert.rejects(() => streamWithHead(req, { headBytes: 0, file, limit: 10e6 }), (err) => err.status === 500 && err.message === 'The file could not be saved.' && !err.message.includes(dir) && !/[A-Za-z]:|\\/.test(`${err.message} ${err.hint ?? ''}`));
+  const outcome = await Promise.race([ended, new Promise((r) => setTimeout(() => r('left paused'), 1500))]);
+  assert.equal(outcome, 'read to the end');
+});
+
+test('S-L3 an interrupted upload says one fixed plain sentence, never the system message with a path in it', async (t) => {
+  const dir = folder();
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const req = new Readable({ read() {} });
+  const pending = streamWithHead(req, { headBytes: 0, file: path.join(dir, 'c.src'), limit: 100 });
+  req.destroy(new Error('read ECONNRESET C:\\Users\\someone\\AppData\\Local\\Temp\\x.src'));
+  await assert.rejects(() => pending, (err) => err.code === 'upload_aborted' && err.message === 'The upload was interrupted.' && err.hint === 'Try again.' && !/[A-Za-z]:|\\/.test(err.message));
+});

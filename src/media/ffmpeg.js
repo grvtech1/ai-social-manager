@@ -182,6 +182,12 @@ export async function probeMp4(file) {
   return JSON.parse(stdout);
 }
 
+/** probe for a picture that came from outside (PNG or JPEG, told apart by its first bytes already): read as one picture only, and only from a local file. */
+export async function probeImage(file) {
+  const { stdout } = await runBinary(locateFfmpeg().ffprobe, ['-v', 'error', '-protocol_whitelist', 'file', '-f', 'image2', '-print_format', 'json', '-show_format', '-show_streams', file], { timeoutMs: 60_000 });
+  return JSON.parse(stdout);
+}
+
 export async function durationOf(file) {
   const p = await probe(file);
   return Number(p.format?.duration ?? 0);

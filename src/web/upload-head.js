@@ -1,6 +1,8 @@
 // A raw upload whose first `headBytes` bytes are a small note (a timeline) and whose rest is one file (P08 C5). The note is kept in memory, the file goes straight to
 // disk, and the size limit is enforced on the file. As http.js streamToFile: a failure removes the half-written file and the request is never left hanging.
 //   streamWithHead(req, { headBytes, file, limit }) -> { head: Buffer, size }   `size` = the bytes of the file (0: the body held only the note, or nothing)
+// A failure is reported only when the write stream has closed and the file is removed: the stream opens the file after the call, so a file removed at once can come
+// back when the open finishes. The request is resumed so its rest is read and dropped, never left paused. The errors say nothing of this PC (no path, no system message).
 import fs from 'node:fs';
 import { AppError } from '../core/errors.js';
 
@@ -14,12 +16,20 @@ export function streamWithHead(req, { headBytes, file, limit }) {
     const abort = (err) => {
       if (settled) return;
       settled = true;
+      const done = () => {
+        fs.rmSync(file, { force: true });
+        reject(err);
+      };
+      req.resume(); // a request paused for a full write buffer would stay paused for ever
+      if (out.closed) {
+        done();
+        return;
+      }
+      out.once('close', done);
       out.destroy();
-      fs.rmSync(file, { force: true });
-      reject(err);
     };
-    req.on('error', (e) => abort(new AppError('upload_aborted', `Upload interrupted: ${e.message}`, { status: 400 })));
-    out.on('error', abort);
+    req.on('error', () => abort(new AppError('upload_aborted', 'The upload was interrupted.', { status: 400, hint: 'Try again.' })));
+    out.on('error', () => abort(new AppError('upload_failed', 'The file could not be saved.', { status: 500, hint: 'Try again.' })));
     req.on('data', (chunk) => {
       if (settled) return;
       let rest = chunk;
@@ -33,7 +43,6 @@ export function streamWithHead(req, { headBytes, file, limit }) {
       size += rest.length;
       if (size > limit) {
         abort(new AppError('payload_too_large', `File larger than ${Math.round(limit / 1e6)} MB`, { status: 413 }));
-        req.resume();
         return;
       }
       if (!out.write(rest)) {

@@ -2,6 +2,7 @@
 // and Fix (Paper drawing last, "Pick by hand"), the side buttons, and the arrow keys between shot cards.
 import { STRINGS, fmt } from '../../strings/en.js';
 import { playsRecording, recordingGone, shotOf, threeDSaved } from './board.model.js';
+import { blockedSentence } from './next.model.js';
 
 const M = STRINGS.make;
 const INSTANT = new Set(['face', 'text']);
@@ -157,12 +158,22 @@ export function fullShot(state, line, { savedNow = [] } = {}) {
 
 /**
  * The one button that takes a file he chose for the line (P08 C5): a clip from one of his reels on a 3D line, his own Paper drawing on a Paper line.
- * null = none: the switch is off, another look, or a line the video would never play a shot on. { act, kind, label, off (the phone), from (asks where the clip starts) }
+ * null = none: the switch is off, another look, a line the video would never play a shot on, or a line over 15 seconds (reuseNote says why). { act, kind, label, off (the phone), from (asks where the clip starts) }
  */
 export function reuseButton(state, line) {
-  if (!state.shotPromotion || !line || line.block || (line.look !== '3d' && line.look !== 'riso')) return null;
+  if (!state.shotPromotion || !line || line.block || line.long3d || (line.look !== '3d' && line.look !== 'riso')) return null;
   const clip = line.look === '3d';
   return Object.freeze({ act: 'reuse', kind: clip ? 'clip' : 'drawing', label: clip ? R.clipButton : R.drawingButton, off: !state.canWrite, from: clip });
+}
+
+/**
+ * The reason the button above is not there on a 3D or Paper line (the switch is on): the video would never play a shot on it (his own media, the opening: the server's
+ * sentence), or the line is too long for a clip or a drawing (15 seconds). One reason, the block first. '' = nothing to say.
+ */
+export function reuseNote(state, line) {
+  if (!state.shotPromotion || !line || (line.look !== '3d' && line.look !== 'riso')) return '';
+  if (line.block) return blockedSentence([line]);
+  return line.long3d ? R.tooLong : '';
 }
 
 const MOVES = Object.freeze({ ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 });

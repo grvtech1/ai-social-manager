@@ -89,16 +89,16 @@ const ASSET = 'ast_own1';
 
 /**
  * A video whose line s1 is a 3D line with a saved shot of its words, the other lines Text cards. `presenter`: 'none' (the S11 real runs) | 'face' (a camera
- * presenter, face-first) | 'split' (a camera presenter, split for this video). `media` = the id of the scene that shows his own media.
+ * presenter, face-first) | 'split' (a camera presenter, split for this video). `media` = the id of the scene that shows his own media. `look` = the look of s1 ('3d', or 'riso' for a Paper line).
  */
-async function video(t, { presenter = 'none', media = null, plant = true } = {}) {
+async function video(t, { presenter = 'none', media = null, plant = true, look = '3d' } = {}) {
   const mutate = (p) => {
     const { presenter: _drop, ...bare } = shortFirstLine(p);
     const scenes = media ? bare.scenes.map((s) => (s.id === media ? { ...s, visual: { type: 'media', assetId: ASSET, label: 'Real screenshot' } } : s)) : bare.scenes;
     return presenter === 'none' ? { ...bare, scenes } : { ...bare, scenes, presenter: { mode: 'camera', assetId: 'ast_face1', ...(presenter === 'split' ? { layout: 'split' } : {}) } };
   };
   const w = world3d(t, { mutate });
-  setLook(w, 's1', '3d');
+  setLook(w, 's1', look);
   for (const id of w.lineIds.slice(1)) setLook(w, id, 'text');
   const planted = plant ? await plantSaved(t, w) : null;
   const router = routesOf(w);
@@ -187,4 +187,31 @@ test('H4 the block is looked at again inside the write: a layout that turns face
   );
   assert.equal(approvalState(w.db, w.item.id), before, 'nothing was written');
   assert.equal(w.renders(), 0);
+});
+
+// ---- L2: a Paper line has the same blocks, said in its own words ----
+
+const PAPER_MEDIA_ONE = 'Shot 5 already shows your own media, so a Paper drawing cannot go in. Choose another look for it.';
+const PAPER_OPENING = 'Shot 1 is the opening, where your face comes first, so a Paper drawing cannot go in there. Choose another look for it.';
+
+test('L2 unsupportedMessage: a Paper line on his own media or the opening has its own sentences ("a Paper drawing cannot go in"); the 3D sentences are as they were; both together come 3D first', () => {
+  assert.equal(unsupportedMessage([{ lineId: 'e', n: 5, look: 'riso', block: 'media' }]), PAPER_MEDIA_ONE);
+  assert.equal(unsupportedMessage([{ lineId: 'b', n: 2, look: 'riso', block: 'media' }, { lineId: 'd', n: 4, look: 'riso', block: 'media' }]), 'Shots 2 and 4 already show your own media, so a Paper drawing cannot go in. Choose another look for them.');
+  assert.equal(unsupportedMessage([{ lineId: 'a', n: 1, look: 'riso', block: 'opening' }]), PAPER_OPENING);
+  assert.equal(unsupportedMessage([{ lineId: 'e', n: 5, look: 'riso', block: 'media' }, { lineId: 'c', n: 3, look: '3d', block: 'media' }]), `${MEDIA_ONE} ${PAPER_MEDIA_ONE}`);
+  assert.equal(unsupportedMessage([{ lineId: 'f', n: 6, look: 'riso' }]), PAPER, 'a Paper line with no block: the old words');
+});
+
+test('L2 Apply refuses a Paper line on his own media, or on the opening of a face-first video, with the sentence about a Paper drawing; before any hashing, nothing written', real, async (t) => {
+  const media = await video(t, { media: 's1', look: 'riso', plant: false });
+  const line = await media.line1();
+  assert.deepEqual([line.look, line.canApply === true, line.block], ['riso', false, 'media'], 'the board says it too');
+  const before = approvalState(media.db, media.item.id);
+  const error = refusal(await media.apply());
+  assert.deepEqual([error.code, error.message, error.details], ['look_unsupported', PAPER_MEDIA_ONE.replace('Shot 5', 'Shot 1'), { shots: [1] }]);
+  assert.equal(approvalState(media.db, media.item.id), before);
+  const face = await video(t, { presenter: 'face', look: 'riso', plant: false });
+  const open = await face.line1();
+  assert.deepEqual([open.canApply === true, open.block], [false, 'opening']);
+  assert.deepEqual([refusal(await face.apply()).message], [PAPER_OPENING]);
 });

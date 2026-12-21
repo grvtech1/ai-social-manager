@@ -24,9 +24,13 @@ const EMPTY = Object.freeze({});
 const SHOW = 'full'; // a master is 9:16, so it plays full screen, as an AI clip made 9:16
 const PROMPT = '3D shot made in this app'; // the package keeps what an AI clip was made from; a master was made from the line's words by the app
 const PICK_PROMPT = Object.freeze({ 'stage-range': 'A clip from one of your own reels', 'riso-still': 'A finished Paper drawing you chose', 'riso-segment': 'A finished Paper drawing clip you chose' }); // a shot he chose, not made here
+const NOUN = Object.freeze({ [PROMPT]: '3D shot', 'A clip from one of your own reels': 'clip', 'A finished Paper drawing you chose': 'drawing', 'A finished Paper drawing clip you chose': 'drawing' }); // what the creator calls it, by what the package keeps it as
 const fileChanged = () => new AppError('file_changed', 'The file changed.', { status: 409, hint: 'Try again.' });
 const unreadable = () => new AppError('file_unreadable', 'The file could not be read.', { status: 409, hint: 'Try again.' }); // the words of hash_cap: the same fix
 const isGone = (err) => err?.code === 'ENOENT' || err?.code === 'ENOTDIR';
+
+/** What a saved shot is called on screen: '3D shot', 'clip' or 'drawing'; one word for several kinds, 'shot' (the masters of one Apply). */
+export const shotNoun = (masters) => { const words = new Set(masters.map((m) => NOUN[m.prompt] ?? 'shot')); return words.size === 1 ? [...words][0] : 'shot'; };
 
 export const shotSwitchOn = (settings) => settings?.engineReels?.shotPromotion === true;
 

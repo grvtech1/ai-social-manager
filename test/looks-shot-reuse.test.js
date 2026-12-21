@@ -7,16 +7,21 @@ import './helpers.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
+import { Readable } from 'node:stream';
 import { paths } from '../src/config.js';
+import { AppError } from '../src/core/errors.js';
 import { addVersion, currentVersion } from '../src/content/store.js';
 import { sha256File } from '../src/core/util.js';
 import { probe } from '../src/media/ffmpeg.js';
 import { LOOK_ROUTES, probeFacts, readShot } from '../src/looks/shot-manifest.js';
+import { makeMaster } from '../src/looks/reuse-media.js';
+import { pickShot } from '../src/looks/shot-reuse.js';
 import { lineHash } from '../src/looks/text-hash.js';
 import { savedShots } from '../src/looks/three-d-rows.js';
 import { plainProblems } from './v5-strings-scan.js';
-import { seedItem } from './p1b-fixtures.js';
+import { quiet, seedItem } from './p1b-fixtures.js';
 import { approvalState, approveAndSchedule } from './looks-make-helpers.js';
 import { addedUploads, callRoute, real, routesOf, setLook, uploadNames } from './looks-master-helpers.js';
 import { callPick, fixtureFile, reuseWorld, stageTimeline, stageTimelineSha } from './looks-reuse-helpers.js';
@@ -75,7 +80,7 @@ test('Stage: one clip and its timeline are saved to the 3D line: one ai_video ro
   assert.deepEqual({ lineId: shot.line.lineId, contentId: shot.line.contentId, textHash: shot.line.textHash }, { lineId: 's1', contentId: f.item.id, textHash: lineHash(f.narration('s1')) });
   assert.equal(shot.origin.source.sha256, await sha256File(clip), 'the identity holds the hash of the file he chose');
   assert.equal(shot.origin.stage.timelineSha256, stageTimelineSha(timeline), 'and the timing hash of his timeline (the Stage engine receipt form)');
-  assert.deepEqual(shot.origin.stage.range, { f0: 45, f1: 105 }, 'and the frames [f0, f1) of the clip on the timeline: 1.5 s, 60 frames');
+  assert.deepEqual(shot.origin.stage.range, { f0: 45, f1: 75 }, 'and the frames [f0, f1) of the clip on the timeline: from 1.5 s, the 30 frames of the saved copy');
   const facts = await filesFacts(row.path);
   assert.deepEqual([facts.width, facts.height, facts.hasAudio], [1080, 1920, false]);
   assert.ok(Math.abs(facts.durationS - 1) <= 1 / 30 + 0.005, `as long as the line (1 s): ${facts.durationS}`);
@@ -94,7 +99,7 @@ test('Stage: a clip of another size and frame rate, with sound, is made the same
   const [row] = rowsOf(f.db, f.item.id);
   const facts = await filesFacts(row.path);
   assert.deepEqual([facts.width, facts.height, facts.hasAudio], [1080, 1920, false]);
-  assert.deepEqual(shotOf(row).origin.stage.range, { f0: 0, f1: 60 }, "no start given: it starts at 0; 2 s on the 30 fps timeline = 60 frames");
+  assert.deepEqual(shotOf(row).origin.stage.range, { f0: 0, f1: 30 }, "no start given: it starts at 0; the saved copy is the 30 frames of the line");
 });
 
 test('Stage: the timeline must come with the clip (the pick is the clip and its timeline together); nothing is saved without it', real, async (t) => {
@@ -402,3 +407,218 @@ test('Apply: a Paper line whose picked file is gone is refused again with the ol
   const made = await other.make();
   assert.ok(!made.shots.find((s) => s.lineId === 's1')?.pick, 'a Paper route saved on a 3D line is not a pick of that line');
 });
+
+// ---- P08 fix round: re-pick (H1), the frames of the range (M1), limits and clean-up (S-M1, S-L2, S-L3) ----
+
+const pickCtx = (f) => ({ db: f.db, settings: f.settings, dataDir: paths.data, secrets: { has: () => false }, log: quiet });
+/** A private copy of a fixture, as the route stages the bytes he sent (the pick renames and removes it). */
+async function sandbox(t, kind) {
+  const dir = fs.mkdtempSync(path.join(process.env.ASM_TEST_RUN_DIR || os.tmpdir(), 'asm-sandbox-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'in.src');
+  fs.copyFileSync(await fixtureFile(kind), file);
+  return file;
+}
+/** Counts the staged master files renamed into place (one per encode): a pick answered from what is saved makes none. */
+function countEncodes(t) {
+  const real = fs.renameSync;
+  let n = 0;
+  fs.renameSync = (from, ...rest) => { if (String(from).endsWith('.mp4.part')) n += 1; return real(from, ...rest); };
+  t.after(() => { fs.renameSync = real; });
+  return () => n;
+}
+
+test('H1 re-pick: the same clip with a corrected start replaces the saved shot of the line (same asset, same file, new range); the same input again is answered with no new encode', real, async (t) => {
+  const f = await world(t);
+  const clip = await fixtureFile('clip');
+  const timeline = stageTimeline();
+  const start = f.snap();
+  const first = await f.pick('s1', { kind: 'clip', file: clip, timeline, fromS: 0 });
+  assert.equal(first.status, 200, JSON.stringify(first.body));
+  const [one] = rowsOf(f.db, f.item.id);
+  const sha = await sha256File(one.path);
+  const encodes = countEncodes(t);
+  const fixed = await f.pick('s1', { kind: 'clip', file: clip, timeline, fromS: 1.5 });
+  assert.equal(fixed.status, 200, JSON.stringify(fixed.body));
+  assert.equal(fixed.body.data.assetId, first.body.data.assetId, 'the same asset');
+  const rows = rowsOf(f.db, f.item.id);
+  assert.equal(rows.length, 1, 'no second row');
+  assert.deepEqual(shotOf(rows[0]).origin.stage.range, { f0: 45, f1: 75 }, 'the corrected start: 1.5 s, the 30 frames of the line');
+  assert.deepEqual([rows[0].path, await sha256File(rows[0].path)], [one.path, sha], 'the same file, byte for byte');
+  assert.equal(addedUploads(start.uploads).length, 1, 'one file in the uploads folder');
+  assert.equal(readShot(shotOf(rows[0]), { contentId: f.item.id, textHash: shotOf(rows[0]).line.textHash, secondsWanted: 1, file: await filesFacts(rows[0].path) }).verdict, 'verified');
+  const before = encodes();
+  const again = await f.pick('s1', { kind: 'clip', file: clip, timeline, fromS: 1.5 });
+  assert.equal(again.body.data.assetId, first.body.data.assetId);
+  assert.equal(encodes(), before, 'the same input again makes no new encode');
+});
+
+test('H1 re-pick: a clip picked for a 3D line, the line then made a Paper line, the same mp4 picked as a drawing: the saved shot is replaced (route riso-segment), not refused', real, async (t) => {
+  const f = await world(t);
+  const clip = await fixtureFile('clip');
+  const first = await f.pick('s1', { kind: 'clip', file: clip, timeline: stageTimeline() });
+  assert.equal(first.status, 200, JSON.stringify(first.body));
+  setLook(f, 's1', 'riso');
+  const second = await f.pick('s1', { kind: 'drawing', file: clip });
+  assert.equal(second.status, 200, JSON.stringify(second.body));
+  assert.equal(second.body.data.assetId, first.body.data.assetId);
+  const rows = rowsOf(f.db, f.item.id);
+  assert.equal(rows.length, 1);
+  assert.deepEqual([shotOf(rows[0]).origin.route, shotOf(rows[0]).origin.stage], ['riso-segment', undefined]);
+  assert.equal(rows[0].rights_note, 'A finished Paper drawing clip you chose', 'the note of the row follows the new route');
+});
+
+test('M1 range: the frames recorded are the frames of the saved file ([f0, f0 + master frames)), not the length of the whole file he sent', real, async (t) => {
+  const f = await world(t);
+  for (const [name, fromS] of [['clip', 2], ['clipOdd', 0], ['clipLongAudio', 0.5]]) {
+    const reply = await f.pick('s1', { kind: 'clip', file: await fixtureFile(name), timeline: stageTimeline(), fromS });
+    assert.equal(reply.status, 200, `${name}: ${JSON.stringify(reply.body)}`);
+    const shot = shotOf(rowsOf(f.db, f.item.id).find((r) => r.id === reply.body.data.assetId)); // (the same picture twice is the same master: one row)
+    const { f0, f1 } = shot.origin.stage.range;
+    assert.equal(f0, Math.round(fromS * 30), name);
+    assert.equal(f1 - f0, shot.master.frames, `${name}: the range is as long as the frames in the saved file`);
+    assert.equal(shot.master.frames, 30, `${name}: the line is 1 s`);
+  }
+});
+
+test('M1 range: a clip whose sound is longer than its picture is measured by its picture; a picture shorter than the line is refused in plain words even when the sound is long enough', real, async (t) => {
+  const f = await world(t);
+  const before = f.snap();
+  const short = errorOf(await f.pick('s1', { kind: 'clip', file: await fixtureFile('clipShortPicture'), timeline: stageTimeline() }));
+  assert.deepEqual([short.code, short.message, short.hint], ['pick_short', 'This clip is shorter than the line.', 'Choose a longer clip.']);
+  assert.doesNotMatch(short.message, /silent picture/);
+  assertNothingVisible(f, before, 'a picture shorter than the line');
+  const ok = await f.pick('s1', { kind: 'clip', file: await fixtureFile('clipLongAudio'), timeline: stageTimeline(), fromS: 2 });
+  assert.equal(ok.status, 200, JSON.stringify(ok.body));
+  assert.deepEqual(shotOf(rowsOf(f.db, f.item.id)[0]).origin.stage.range, { f0: 60, f1: 90 }, 'the picture is 30 frames: not the 60 of the whole file');
+});
+
+test('M1 range: the clip must end inside the reel: the last frame of the range is the last frame of the timeline, not one more', real, async (t) => {
+  const f = await world(t);
+  const clip = await fixtureFile('clip');
+  const timeline = stageTimeline({ dur: 2 }); // 60 frames
+  const over = errorOf(await f.pick('s1', { kind: 'clip', file: clip, timeline, fromS: 31 / 30 }));
+  assert.deepEqual([over.code, over.message], ['timeline_mismatch', 'This timeline does not fit this clip.'], 'frames 31 to 61 of a 60 frame reel');
+  const edge = await f.pick('s1', { kind: 'clip', file: clip, timeline, fromS: 1 });
+  assert.equal(edge.status, 200, JSON.stringify(edge.body));
+  assert.deepEqual(shotOf(rowsOf(f.db, f.item.id)[0]).origin.stage.range, { f0: 30, f1: 60 });
+});
+
+test('S-M1 size: a picture or a clip over 2160 x 3840 is refused in plain words and nothing is saved', real, async (t) => {
+  const f = await world(t);
+  const before = f.snap();
+  const picture = errorOf(await f.pick('s2', { kind: 'drawing', file: await fixtureFile('pngHuge') }));
+  assert.deepEqual([picture.code, picture.message, picture.hint], ['pick_large', 'This picture is too large.', 'Use one up to 2160 x 3840 pixels.']);
+  const clip = errorOf(await f.pick('s1', { kind: 'clip', file: await fixtureFile('clipHuge'), timeline: stageTimeline() }));
+  assert.deepEqual([clip.code, clip.message, clip.hint], ['pick_large', 'This clip is too large.', 'Use one up to 2160 x 3840 pixels.']);
+  assertNothingVisible(f, before, 'too large');
+});
+
+test('S-M1 picture: a picture is decoded once and held (no endless re-reading of the file), has the line\'s frames at 30 fps, and the same input gives the same bytes twice (a clip too)', real, async (t) => {
+  const dir = fs.mkdtempSync(path.join(process.env.ASM_TEST_RUN_DIR || os.tmpdir(), 'asm-master-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const source = fs.readFileSync(new URL('../src/looks/reuse-media.js', import.meta.url), 'utf8');
+  assert.doesNotMatch(source, /'-loop'/, 'no looping input that re-reads the file for every frame');
+  for (const [name, source] of [['png', { picture: true, path: await fixtureFile('png') }], ['clip', { picture: false, path: await fixtureFile('clip') }]]) {
+    const out = [path.join(dir, `${name}-1.mp4`), path.join(dir, `${name}-2.mp4`)];
+    for (const file of out) await makeMaster(source, file, { seconds: 1 });
+    assert.equal(await sha256File(out[0]), await sha256File(out[1]), `${name}: the same bytes twice`);
+    const video = (await probe(out[0])).streams.find((s) => s.codec_type === 'video');
+    assert.deepEqual([video.nb_frames, video.width, video.height, video.r_frame_rate, video.codec_name, video.pix_fmt], ['30', 1080, 1920, '30/1', 'h264', 'yuv420p'], name);
+  }
+});
+
+test('S-M1 one at a time: a second pick while one is being saved is refused with 409 "Another clip or drawing is being saved."; the place is free again when it is done, and when it failed', real, async (t) => {
+  const f = await world(t);
+  let release;
+  const gate = new Promise((r) => { release = r; });
+  const slow = f.pick('s1', { kind: 'clip', file: await fixtureFile('clip'), timeline: stageTimeline(), gate });
+  const busy = errorOf(await f.pick('s2', { kind: 'drawing', file: await fixtureFile('png') }));
+  assert.deepEqual([busy.code, busy.message, busy.hint], ['pick_busy', 'Another clip or drawing is being saved.', 'Wait a moment, then try again.']);
+  release();
+  assert.equal((await slow).status, 200);
+  const after = await f.pick('s2', { kind: 'drawing', file: await fixtureFile('png') });
+  assert.equal(after.status, 200, 'free again');
+  const failed = errorOf(await f.pick('s2', { kind: 'drawing', file: await fixtureFile('garbage') }));
+  assert.equal(failed.code, 'pick_type');
+  assert.equal((await f.pick('s1', { kind: 'clip', file: await fixtureFile('clip'), timeline: stageTimeline(), fromS: 1 })).status, 200, 'free again after a refusal');
+});
+
+test('S-M1 cancel: a call dropped before the answer stops the encode and leaves nothing; the place is free again', real, async (t) => {
+  const f = await world(t);
+  const before = f.snap();
+  const dropped = await f.pick('s2', { kind: 'drawing', file: await fixtureFile('png'), closeEarly: true });
+  assert.notEqual(dropped.status, 200);
+  assertNothingVisible(f, before, 'a dropped call');
+  const dir = fs.mkdtempSync(path.join(process.env.ASM_TEST_RUN_DIR || os.tmpdir(), 'asm-abort-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const stop = new AbortController();
+  const encoding = makeMaster({ picture: false, path: await fixtureFile('clip') }, path.join(dir, 'a.mp4'), { seconds: 1, signal: stop.signal });
+  setTimeout(() => stop.abort(new AppError('pick_cancelled', 'The upload was cancelled.', { status: 499 })), 20);
+  await assert.rejects(() => encoding, (err) => err.code === 'pick_cancelled', 'the encode ends with the reason it was stopped for, not "not a picture"');
+  assert.equal((await f.pick('s2', { kind: 'drawing', file: await fixtureFile('png') })).status, 200);
+});
+
+test('S-M1 early checks: a line of another look, and a script version the screen did not show, are refused before one byte of the upload is read', real, async (t) => {
+  const f = await world(t);
+  const unread = () => { let reads = 0; const body = new Readable({ read() { reads += 1; this.push(Buffer.alloc(65536)); this.push(null); } }); return { body, reads: () => reads }; };
+  const wrongLook = unread();
+  const a = errorOf(await f.pick('s2', { kind: 'clip', body: wrongLook.body, timeline: Buffer.alloc(2) }));
+  assert.equal(a.code, 'look_not_pick');
+  const obsolete = unread();
+  const b = errorOf(await f.pick('s1', { kind: 'clip', body: obsolete.body, versionId: 'ver_not_this_one' }));
+  assert.ok(['shot_obsolete', 'conflict'].includes(b.code) || b.status === 409, JSON.stringify(b));
+  assert.deepEqual([wrongLook.reads(), obsolete.reads()], [0, 0], 'the body was never read');
+  assert.deepEqual(addedUploads(f.snap().uploads), [], 'and nothing was written to the uploads folder');
+});
+
+test('S-L2 picture probe: a picture is probed as a local picture only (image2, local files), as a clip is as a local MP4', () => {
+  const ffmpegSource = fs.readFileSync(new URL('../src/media/ffmpeg.js', import.meta.url), 'utf8');
+  assert.match(ffmpegSource, /export async function probeImage[\s\S]{0,400}'-protocol_whitelist', 'file', '-f', 'image2'/);
+  const media = fs.readFileSync(new URL('../src/looks/reuse-media.js', import.meta.url), 'utf8');
+  assert.match(media, /probeImage\(/);
+  assert.doesNotMatch(media, /\bprobe\(file\)/, 'the plain probe, which guesses the format and follows addresses, is not used for what he sends');
+});
+
+test('S-L3 errors: a probe that fails after the copy is made is a fixed plain sentence, never a path of this PC', real, async (t) => {
+  const f = await world(t);
+  const before = f.snap();
+  const boom = async () => { throw new Error('ffprobe failed on C:\\Users\\someone\\uploads\\ast_x.mp4.part'); };
+  const file = await sandbox(t, 'png');
+  await assert.rejects(
+    () => pickShot(pickCtx(f), f.item.id, 's2', { kind: 'drawing', versionId: f.version.id, file }, { probe: boom }),
+    (err) => err.code === 'pick_type' && !/[A-Za-z]:|\\/.test(`${err.message} ${err.hint ?? ''}`) && err.message === 'This is not a picture or a video the app can use.',
+  );
+  assert.deepEqual(addedUploads(before.uploads), [], 'nothing stays');
+});
+
+// ---- L1: the sentence that asks for a new OK says what is going in ----
+
+const clipPick = async () => ({ kind: 'clip', file: await fixtureFile('clip'), timeline: stageTimeline() });
+const drawingPick = async () => ({ kind: 'drawing', file: await fixtureFile('png') });
+async function approvedWith(t, plan) {
+  const f = await world(t);
+  for (const [lineId, look, over] of plan) {
+    if (look) setLook(f, lineId, look);
+    const reply = await f.pick(lineId, await over());
+    assert.equal(reply.status, 200, JSON.stringify(reply.body));
+  }
+  f.db.run('UPDATE content_items SET approved_version_id = ? WHERE id = ?', currentVersion(f.db, f.item.id).id, f.item.id);
+  return f;
+}
+
+for (const [name, plan, word] of [
+  ['clips only', [['s1', null, clipPick], ['s2', '3d', clipPick]], 'clip'],
+  ['drawings only', [['s1', 'riso', drawingPick], ['s2', null, drawingPick]], 'drawing'],
+  ['a clip and a drawing', [['s1', null, clipPick], ['s2', null, drawingPick]], 'shot'],
+]) {
+  test(`L1 new OK (${name}): an approved video asked to take a picked file is told "Using this ${word}", not "3D shot"`, real, async (t) => {
+    const f = await approvedWith(t, plan);
+    const before = f.snap().state;
+    const error = errorOf(await apply(f));
+    assert.equal(error.code, 'needs_confirm');
+    assert.equal(error.message, `Using this ${word} makes a new version. It needs a new OK.`);
+    assert.equal(error.details.threeD, true, 'the screen asks the confirm of this sentence (the field keeps its name)');
+    assert.equal(f.snap().state, before, 'nothing was written');
+  });
+}

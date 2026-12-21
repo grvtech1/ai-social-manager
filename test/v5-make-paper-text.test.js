@@ -158,3 +158,55 @@ test('RED (C5): the drawing button sends one file with the version, no timeline 
   await refused.actions.reuse('l5');
   assert.deepEqual([refused.box.ui.error?.message, refused.box.ui.error?.fix], ['This file is missing.', 'Choose another drawing.']);
 });
+
+// ---- L2 and L3: a line that cannot take a file says why where the button would be ----
+
+const MEDIA_PAPER = (n) => `Shot ${n} already shows your own media, so a Paper drawing cannot go in. Choose another look for it.`;
+const OPENING_PAPER = (n) => `Shot ${n} is the opening, where your face comes first, so a Paper drawing cannot go in there. Choose another look for it.`;
+const MEDIA_3D = (n) => `Shot ${n} already shows your own media, so a 3D shot cannot go in. Choose another look for it.`;
+const TOO_LONG = 'This line is too long to use a clip or a drawing (more than 15 seconds). Split it into two lines in the script.';
+const numberOf = (state, lineId) => state.lines.find((l) => l.lineId === lineId).n;
+const on3d = (change) => (m) => { const line = m.lines.find((l) => l.lineId === 'l4'); change(line); return m; };
+
+test('L2: a Paper line on his own media, or on the opening of a face-first video, says so where the button would be, in the server\'s words, and has no button; Next: Post says it too', () => {
+  const media = three({ block: 'media' });
+  const text = textOf(panelOf(media));
+  assert.equal(times(text, MEDIA_PAPER(numberOf(media, 'l5'))), 1);
+  assert.equal(/data-act="reuse"/.test(panelOf(media)), false);
+  assert.equal(nextState(media).why, MEDIA_PAPER(numberOf(media, 'l5')), 'the same sentence under Next: Post');
+  const opening = three({ block: 'opening' });
+  assert.equal(times(textOf(panelOf(opening)), OPENING_PAPER(numberOf(opening, 'l5'))), 1);
+  assert.equal(nextState(opening).why, OPENING_PAPER(numberOf(opening, 'l5')));
+  assert.equal(/\bStage\b/.test(text), false);
+});
+
+test('L2: a 3D line on his own media says its own sentence in the panel ("a 3D shot cannot go in"); 3D and Paper together are one sentence each, 3D first; a line with no block says nothing', () => {
+  const both = three({ block: 'media' }, {}, on3d((l) => { l.block = 'media'; }));
+  const n4 = numberOf(both, 'l4');
+  assert.equal(times(textOf(panelOf(both, 'l4')), MEDIA_3D(n4)), 1);
+  assert.equal(/data-act="reuse"/.test(panelOf(both, 'l4')), false);
+  assert.equal(nextState(both).why, `${MEDIA_3D(n4)} ${MEDIA_PAPER(numberOf(both, 'l5'))}`);
+  const clear = three();
+  assert.equal(/cannot go in(?![a-z])/.test(textOf(panelOf(clear))), false);
+  assert.equal(/cannot go in(?![a-z])/.test(textOf(panelOf(clear, 'l4'))), false);
+  assert.equal(/cannot go in(?![a-z])/.test(textOf(panelOf(three({ block: 'media' }), 'l1'))), false, 'another look says nothing');
+});
+
+test('L3: a line over 15 seconds has no clip or drawing button; it says why and what to do, once, on a 3D line and on a Paper line', () => {
+  const paper = three({ long3d: true });
+  assert.equal(times(textOf(panelOf(paper)), TOO_LONG), 1);
+  assert.equal(/data-act="reuse"/.test(panelOf(paper)), false);
+  const threeD = three({}, {}, on3d((l) => { l.long3d = true; }));
+  assert.equal(times(textOf(panelOf(threeD, 'l4')), TOO_LONG), 1);
+  assert.equal(/data-act="reuse"/.test(panelOf(threeD, 'l4')), false);
+  assert.equal(times(textOf(panelOf(three(), 'l5')), TOO_LONG), 0, 'a short line has the button and no sentence');
+  assert.match(panelOf(three()), /data-act="reuse"/);
+  const blockedAndLong = three({ long3d: true, block: 'media' });
+  assert.equal(times(textOf(panelOf(blockedAndLong)), TOO_LONG), 0, 'one reason: the block comes first');
+  assert.equal(times(textOf(panelOf(blockedAndLong)), MEDIA_PAPER(numberOf(blockedAndLong, 'l5'))), 1);
+});
+
+test('M1: the start second is what he says; the hint tells him the app does not check it', () => {
+  assert.match(STRINGS.make.reuse.startHint, /The app cannot check this/);
+  assert.match(textOf(panelOf(three({}, {}), 'l4')), /The app cannot check this/);
+});

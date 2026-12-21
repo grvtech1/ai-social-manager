@@ -84,7 +84,7 @@ const lineOf = (l, i) => Object.freeze({
   inVideo: l.inVideo === true,
   long3d: l.long3d === true,
   canApply: typeof l.canApply === 'boolean' ? l.canApply : null, // a 3D line only (switch on): its saved full-size shot can go into the video (true) or not (false); null = not said
-  block: l.block === 'media' || l.block === 'opening' ? l.block : null, // a 3D line only: why no 3D shot can go into this line (his own media, or the opening of a face-first video); null = nothing
+  block: l.block === 'media' || l.block === 'opening' ? l.block : null, // a 3D or Paper line: why no shot can go into this line (his own media, or the opening of a face-first video); null = nothing
   // the one length of the line (the server's: board, 3D length check and shot job all use it); seconds only through num()
   timing: timingOf(l.timing),
   evidence: evidenceOf(l.evidence),
@@ -122,8 +122,8 @@ const aheadOf = (a) => Object.freeze({ type: text(a?.type), contentId: text(a?.c
 
 /**
  * P06 C1, a 3D shot only. `master` = the full-size shot { state, position, progress, bytes, error: { why } | null, jobId } (sent while the switch is on; a
+ * damaged one is "none"); the engine's own failure text is kept as a reason (master-failure.js), never as text. `saved` = the reader's verdict
  * { verdict, reason } of the shot saved for the line (sent whenever the line has one; a Paper drawing line has it with a `pick` only). Neither is sent when there is nothing to say: null.
- * { verdict, reason } of the shot saved for the line (sent whenever the line has one). Neither is sent when there is nothing to say: null.
  */
 const MASTER_STATES = new Set([...SHOT_STATES, 'saved']);
 const VERDICTS = new Set(['verified', 'unverified', 'stale', 'gone']);

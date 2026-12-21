@@ -146,8 +146,12 @@ export function assertReadable(manifest, { contentId, textHash, spec, copy, mast
 /** The credit and the note of the asset row: a 3D shot is made by the app (a clip or a drawing he chose says its own, shot-reuse.js). */
 const MADE_HERE = Object.freeze({ credit: 'Made by this app', note: 'A full-size 3D shot you approved' });
 
-/** The one transaction. Only database statements and one stamp compare: no file is read, hashed, copied or removed here. */
-export function commit(ctx, { ids, line, manifest, names, copy, rights = MADE_HERE }) {
+/**
+ * The one transaction. Only database statements and one stamp compare: no file is read, hashed, copied or removed here.
+ * `replace` (a pick of his, shot-reuse.js): the same master saved again with another identity (the start he corrected, the lane) takes the place of the manifest of the row
+ * it already has: same asset, same file. A shot made by the app (`replace` off) keeps its conflict: a different payload for the same words is 409 promotion_conflict.
+ */
+export function commit(ctx, { ids, line, manifest, names, copy, rights = MADE_HERE, replace = false }) {
   const { db } = ctx;
   return db.tx(() => {
     lineOf(scriptVersion(db, ids.contentId), ids.versionId, ids.lineId); // the script is still the one this was made for
@@ -156,7 +160,11 @@ export function commit(ctx, { ids, line, manifest, names, copy, rights = MADE_HE
       ids.contentId, manifest.opKey,
     );
     if (same) {
-      if (parseJson(same.meta_json, {})?.shot?.payloadDigest !== manifest.payloadDigest) throw refuse('promotion_conflict', 'A different shot was saved for these words already.', 'Make this shot again, then save it.');
+      const meta = parseJson(same.meta_json, {});
+      if (meta?.shot?.payloadDigest !== manifest.payloadDigest) {
+        if (!replace) throw refuse('promotion_conflict', 'A different shot was saved for these words already.', 'Make this shot again, then save it.');
+        db.run('UPDATE assets SET meta_json = ?, attribution = ?, rights_note = ? WHERE id = ?', JSON.stringify({ ...meta, shot: manifest }), rights.credit, rights.note, same.id);
+      }
       if (sizeOf(same.path) === manifest.master.bytes) return { assetId: same.id, existing: true }; // its file is there: this copy is not needed
       // Its file is gone or is not the size it was saved with (a stat only, no read): the row takes this copy, which is the same master.
       if (!sameStamp(names.final, copy.stamp)) throw fileChanged();
