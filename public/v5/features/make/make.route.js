@@ -23,7 +23,7 @@ import { chooseFiles } from './choose-files.js';
 
 const M = STRINGS.make;
 const ID = /^[\w-]{1,80}$/;
-const CLICKABLE = '[data-shot],[data-seg],[data-look],[data-mode],[data-one],[data-undo],[data-retry],[data-act],[data-shotdraft]';
+const CLICKABLE = '[data-shot],[data-seg],[data-fix],[data-look],[data-mode],[data-one],[data-undo],[data-retry],[data-act],[data-shotdraft]';
 const FIRST_UI = Object.freeze({ selected: null, peaks: null, oneOpen: false, note: null, busy: false, error: null, confirm: null, recapture: [], session: { changes: [], mixPickId: null }, remaking: null, wait: null, masterJobs: {}, savedNow: [], reuseFrom: {}, pollError: '', pollFix: '', playOpen: false, playing: false, playIndex: 0, playT: 0, playMarkT: 0 });
 const plainPage = (text) => String(html`<div class="wrap make-page"><div class="board-state" role="alert"><span>${text}</span><a class="btn sm" href="#/home">${M.back}</a></div></div>`);
 
@@ -145,6 +145,7 @@ function createEvents(ctx, loader) {
   function route(d) {
     if ('shot' in d) select(d.shot);
     else if ('seg' in d) select(d.seg, { focus: true });
+    else if ('fix' in d) select(d.fix, { focus: true }); // Fix shot N in the head: the first line that cannot go in
     else if ('look' in d) actions.pickLook(d.look);
     else if (d.mode === 'mix') actions.mix();
     else if (d.mode === 'one') { ctx.set({ oneOpen: !ctx.ui.oneOpen }); ctx.draw(); }

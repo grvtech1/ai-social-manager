@@ -565,6 +565,11 @@ export const STRINGS = Object.freeze({
     retry: 'Try again',
     readyOf: '{n} of {total} ready',
     allReady: 'All {total} shots ready',
+    // Some lines cannot go in (a `block`, src/looks/shot-blocks.js): the headline counts them from the same data, never "ready" above an off Next: Post.
+    canGoIn: '{n} of {total} shots can go in.',
+    needChangeOne: '1 needs a change.',
+    needChangeMany: '{k} need a change.',
+    fixShot: 'Fix shot {n}',
     left: 'about {m} min left',
     leftPlusOne: 'about {m} min left + 1 shot with no history yet',
     leftPlusMany: 'about {m} min left + {k} shots with no history yet',
@@ -579,8 +584,8 @@ export const STRINGS = Object.freeze({
     notSavedMany: 'Shots {list} have no saved shot that can go into the video.',
     cannotOne: 'Shot {n} uses {look}, which cannot go into the video yet. Choose Your face, Text card, Real screen or AI clip for it.',
     cannotMany: 'Shots {list} use looks that cannot go into the video yet. Choose Your face, Text card, Real screen or AI clip for them.',
-    // A 3D shot or a Paper drawing the video would never play (the server's own sentences, src/looks/apply-looks.js blockMessages): said first, with or without a saved shot. {what} = blockWhat of the line's look.
-    blockWhat: Object.freeze({ '3d': 'a 3D shot', riso: 'a Paper drawing' }),
+    // A 3D shot, a Paper drawing, an AI clip or a captured page the video would never play (the server's own sentences, src/looks/apply-looks.js blockMessages): said first, with or without a saved shot. {what} = blockWhat of the line's look.
+    blockWhat: Object.freeze({ '3d': 'a 3D shot', riso: 'a Paper drawing', clip: 'an AI clip', screen: 'a captured page' }),
     blockMediaOne: 'Shot {list} already shows your own media, so {what} cannot go in. Choose another look for it.',
     blockMediaMany: 'Shots {list} already show your own media, so {what} cannot go in. Choose another look for them.',
     blockOpening: 'Shot {list} is the opening, where your face comes first, so {what} cannot go in there. Choose another look for it.',

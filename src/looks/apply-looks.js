@@ -7,6 +7,7 @@
 //   AI clip  the clip the preview run made (a line that already shows a clip keeps it); the AI disclosure follows (withLookDisclosures)
 //   3D  the saved full-size shot of the line (`masters`, shot-apply.js verifiedMasters), put in the way an AI clip is: the render plays it as a clip
 // 3D without such a shot, and Paper drawing without a drawing he chose, cannot go into the video yet: they are refused with a plain sentence, never dropped.
+// A 3D, Paper, AI clip or Real screen line on a scene where the render would never play it (his own media, or the opening of a face-first video: shot-blocks.js) is refused first, with the block's sentence.
 import { AppError } from '../core/errors.js';
 import { applyChoice } from '../content/storyboard-job.js';
 import { setBroll, withDisclosures } from '../content/presenter.js';
@@ -14,6 +15,7 @@ import { usesAiClips, withShow } from '../content/presenter-actions.js';
 import { VIDEO_LOOKS } from './availability.js';
 import { LOOKS } from './catalog.js';
 import { lookOfPoint } from './from-storyboard.js';
+import { blocksLook, shotBlocks } from './shot-blocks.js';
 import { takesShot } from './shot-manifest.js';
 
 const VALUE_MAX = 24; // motionSchema 'big' value
@@ -25,15 +27,18 @@ const cut = (text, max) => [...text].slice(0, max).join('').trim();
 /** '3' | '2 and 3' | '5, 7 and 8'. */
 export const listText = (ns) => (ns.length < 2 ? String(ns[0] ?? '') : `${ns.slice(0, -1).join(', ')} and ${ns.at(-1)}`);
 
+/** A line the render would never play its look on (a `block` of shot-blocks.js, on a look that has one). */
+const isBlocked = (l) => blocksLook(l.look) && Boolean(l.block);
+
 /**
  * The lines `[{ lineId, n, look }]` whose look has no way into the video yet. A line with no look is not one of them.
  * `masters` = { lineId: the verified saved shot }: a 3D or Paper line that has one of its own is let in (a Paper line only with a drawing he chose), unless it has a `block`
- * ('media' | 'opening', shot-blocks.js: the render would never play that shot).
+ * ('media' | 'opening', shot-blocks.js: the render would never play that shot). An AI clip or Real screen line with a `block` is refused too: the render would not play its clip or page.
  */
-export const unsupportedShots = (lines, masters = {}) => Object.freeze(lines.filter((l) => l.look && !VIDEO_LOOKS.includes(l.look) && !(takesShot(l.look) && !l.block && Object.hasOwn(masters, l.lineId))));
+export const unsupportedShots = (lines, masters = {}) => Object.freeze(lines.filter((l) => l.look && (isBlocked(l) || (!VIDEO_LOOKS.includes(l.look) && !(takesShot(l.look) && Object.hasOwn(masters, l.lineId))))));
 
-/** The 3D lines and the Paper lines that cannot take a shot (a 3D shot, a Paper drawing) at all, whatever is saved for them (shot-blocks.js). */
-export const blockedShots = (lines) => Object.freeze(lines.filter((l) => takesShot(l.look) && l.block));
+/** The 3D, Paper, AI clip and Real screen lines that cannot take their look at all, whatever is saved or made for them (shot-blocks.js). */
+export const blockedShots = (lines) => Object.freeze(lines.filter(isBlocked));
 
 /** "Shot 3 uses 3D, which cannot go into the video yet. Choose Your face, Text card or Real screen for it." */
 function looksMessage(shots) {
@@ -44,9 +49,9 @@ function looksMessage(shots) {
   return `${parts.join(' ')} Choose ${choices.slice(0, -1).join(', ')} or ${choices.at(-1)} for ${shots.length === 1 ? 'it' : 'them'}.`;
 }
 
-const SHOT_OF = Object.freeze({ '3d': 'a 3D shot', riso: 'a Paper drawing' }); // what the creator would be putting in, by the look of the line
+const SHOT_OF = Object.freeze({ '3d': 'a 3D shot', riso: 'a Paper drawing', clip: 'an AI clip', screen: 'a captured page' }); // what the creator would be putting in, by the look of the line
 
-/** What the render would never play (shot-blocks.js), said first: for the 3D lines, then the Paper lines: his own media, then the opening. The Make screen words the same sentences (strings/en.js block*). */
+/** What the render would never play (shot-blocks.js), said first: for the 3D lines, then Paper drawing, AI clip and Real screen: his own media, then the opening. The Make screen words the same sentences (strings/en.js block*). */
 function blockMessages(shots) {
   return Object.entries(SHOT_OF).flatMap(([look, what]) => {
     const numbers = (block) => shots.filter((s) => s.look === look && s.block === block).map((s) => s.n);
@@ -146,11 +151,16 @@ function choiceFor(scene, look, pages, clips, masters) {
  * `looks` = [{ lineId, look }]; `pages` = { lineId: the page choice with its capture } for the lines that need one;
  * `clips` = { lineId: { assetId, prompt, show } } for the lines whose AI clip is made (clip-rows.js readyClips).
  * `masters` = { lineId: { assetId, prompt, show } } for the 3D lines whose saved full-size shot is verified (shot-apply.js verifiedMasters).
+ * `settings` = the app settings (the layout that decides what opens a face-first video, shot-blocks.js): a look the render would never play on its scene is refused here, whoever calls.
  * -> a new package (the same scene objects where nothing changes). 409 look_unsupported / no_page_for_line / no_clip_for_line.
  */
-export function applyLooks({ pkg, looks, pages = {}, clips = {}, masters = {} }) {
+export function applyLooks({ pkg, looks, pages = {}, clips = {}, masters = {}, settings }) {
   const lookOf = new Map(looks.map((l) => [l.lineId, l.look]));
-  const lines = pkg.scenes.map((s, i) => ({ lineId: s.id, n: i + 1, look: lookOf.get(s.id) ?? null }));
+  const blocks = shotBlocks(pkg, settings);
+  const lines = pkg.scenes.map((s, i) => {
+    const look = lookOf.get(s.id) ?? null;
+    return { lineId: s.id, n: i + 1, look, ...(blocksLook(look) && blocks[s.id] ? { block: blocks[s.id] } : {}) };
+  });
   const refused = unsupportedShots(lines, masters);
   if (refused.length) throw new AppError('look_unsupported', unsupportedMessage(refused), { status: 409 });
   const choices = pkg.scenes.map((s, i) => choiceFor(s, lines[i].look, pages, clips, masters)).filter(Boolean);

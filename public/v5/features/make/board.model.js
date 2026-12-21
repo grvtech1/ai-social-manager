@@ -109,11 +109,16 @@ function cardOf(state, line) {
 /** Every line as a card, in line order. */
 export const shotCards = (state) => Object.freeze(state.lines.map((l) => cardOf(state, l)));
 
-/** "6 of 8 ready", the time left from history (or "no history yet", or nothing when the estimates did not load), the bar's percent. */
+/**
+ * "6 of 8 ready", the time left from history (or "no history yet", or nothing when the estimates did not load), the bar's percent.
+ * A line the video would never play its look on (`block`, shot-blocks.js) is not ready whatever is made: when there are such lines the text counts them from the same data
+ * ("6 of 8 shots can go in. 2 need a change.") and `fix` names the first one ({ lineId, n, label: "Fix shot 4" }). Without a block there is no `fix` and nothing else changes.
+ */
 export function readout(state) {
   const cards = shotCards(state);
   const total = cards.length;
-  const ready = cards.filter((c) => c.kind === 'ready').length;
+  const blocked = state.lines.filter((l) => l.block);
+  const ready = cards.filter((c) => c.kind === 'ready' && !blocked.some((l) => l.lineId === c.lineId)).length;
   const pct = total ? Math.round((ready / total) * 100) : 0;
   if (total && ready === total) return Object.freeze({ ready, total, pct, text: fmt(M.allReady, { total }), left: '' });
   const { loaded, totals } = state.estimates;
@@ -124,6 +129,10 @@ export function readout(state) {
   else if (loaded && k > 0) left = M.noHistory;
   // the server's 0: nothing left to make (null stays "no history yet"); a line with no look has no shot yet, so it is not "nothing left"
   else if (loaded && m === 0 && state.lines.every((l) => l.look)) left = M.leftNone;
+  if (blocked.length) {
+    const text = `${fmt(M.canGoIn, { n: total - blocked.length, total })} ${blocked.length === 1 ? M.needChangeOne : fmt(M.needChangeMany, { k: blocked.length })}`;
+    return Object.freeze({ ready, total, pct, text, left, fix: Object.freeze({ lineId: blocked[0].lineId, n: blocked[0].n, label: fmt(M.fixShot, { n: blocked[0].n }) }) });
+  }
   return Object.freeze({ ready, total, pct, text: fmt(M.readyOf, { n: ready, total }), left });
 }
 

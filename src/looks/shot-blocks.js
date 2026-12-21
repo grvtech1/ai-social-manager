@@ -1,11 +1,18 @@
-// P07 review H3 and H4: the scenes where a saved 3D shot would be put into the video and then never played. One pure answer, read by the Make screen's board
-// (make-state.js, shot-apply.js) and by Apply (apply-service.js), so both say the same thing about the same scene.
-//   shotBlocks(pkg, settings) -> frozen { [sceneId]: 'media' | 'opening' }   only the scenes that cannot take a 3D shot
-//     'media'    the scene shows his own media (visual.type 'media'): the render's clipSourceFor takes that first, so the AI clip never plays
-//     'opening'  the first point (role hook) of a face-first video: the render skips an AI clip there, your face opens the video
+// P07 review H3 and H4, S12c: the scenes where a look would put a clip, a page or a shot into the video and the render would never play it. One pure answer, read
+// by the Make screen's board (make-state.js, shot-apply.js) and by Apply (apply-looks.js, apply-service.js), so both say the same thing about the same scene.
+//   shotBlocks(pkg, settings) -> frozen { [sceneId]: 'media' | 'opening' }   only the scenes that cannot take such a look (blocksLook: 3D, Paper drawing, AI clip, Real screen)
+//     'media'    the scene shows his own media (visual.type 'media'): the render's clipSourceFor takes that first, so what the look puts in never plays
+//     'opening'  the first point (role hook) of a face-first video: the render shows your face there, never an AI clip, a page or a card (render.js opensWithFace).
+//                A cold open does not change that: it plays the clip of a LATER point (a stock clip or his screen recording, never an AI clip) over the hook's first words.
 //   faceFirstVideo(settings, pkg) -> boolean   the render's own rule (src/media/render.js wantsFaceLayout, not exported there; the render module is not
-//     loaded here). test/looks-shot-blocks.test.js pins it to chooseLayout on every presenter mode and layout.
+//     loaded here). test/looks-shot-blocks.test.js pins it to chooseLayout on every presenter mode and layout; test/looks-visual-source.test.js pins the
+//     opening to opensWithFace.
 import { presenterMode } from '../content/presenter.js';
+import { takesShot } from './shot-manifest.js';
+
+const BROLL_LOOKS = Object.freeze(['clip', 'screen']); // an AI clip and a captured page go into scene.broll too: the render ignores them in the same two places
+/** True for a look that puts a clip, a page or a saved shot into scene.broll: 3D, Paper drawing (a saved shot), AI clip, Real screen (a captured page). Your face and Text card are not guarded (S12c's list). */
+export const blocksLook = (look) => takesShot(look) || BROLL_LOOKS.includes(look);
 
 const CLIP_VOICE = new Set(['camera', 'avatar']); // the presenters that are a clip of him (render.js CLIP_VOICE)
 

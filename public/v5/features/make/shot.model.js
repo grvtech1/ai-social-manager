@@ -169,8 +169,10 @@ export function reuseButton(state, line) {
 /**
  * The reason the button above is not there on a 3D or Paper line (the switch is on): the video would never play a shot on it (his own media, the opening: the server's
  * sentence), or the line is too long for a clip or a drawing (15 seconds). One reason, the block first. '' = nothing to say.
+ * An AI clip or Real screen line the video would never play says its block sentence too, with or without the switch (there is no button for it to explain).
  */
 export function reuseNote(state, line) {
+  if (line?.block && (line.look === 'clip' || line.look === 'screen')) return blockedSentence([line]);
   if (!state.shotPromotion || !line || (line.look !== '3d' && line.look !== 'riso')) return '';
   if (line.block) return blockedSentence([line]);
   return line.long3d ? R.tooLong : '';

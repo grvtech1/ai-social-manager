@@ -20,8 +20,7 @@ import { risoLineCount } from './adapters/riso-still.js';
 import { withPickStates } from './pick-rows.js';
 import { withRisoStates } from './riso-rows.js';
 import { masterReady } from './shot-apply.js';
-import { shotBlocks } from './shot-blocks.js';
-import { takesShot } from './shot-manifest.js';
+import { blocksLook, shotBlocks } from './shot-blocks.js';
 import { heavyQueue, queueCounts, shotsOf } from './shot-rows.js';
 import { looksView } from './service.js';
 import { lineHash } from './text-hash.js';
@@ -65,7 +64,7 @@ const shownInVideo = (pkg, line, proof) => {
  */
 const evidenceView = (proof) => (proof ? freeze({ kind: proof.kind, status: proof.status }) : null);
 
-/** Each line with its start and end: measured when the voice is this script's, else "about" from the script's pace. `blocks` = shot-blocks.js (a 3D line says why no 3D shot can go in). */
+/** Each line with its start and end: measured when the voice is this script's, else "about" from the script's pace. `blocks` = shot-blocks.js (a 3D, Paper, AI clip or Real screen line says why its look cannot go in). */
 function timedLines(view, voice, pkg, evidence, blocks) {
   const measured = voice.measured ? voice.scenes : null;
   const seconds = measured ? round2(measured.at(-1).end) : view.seconds;
@@ -80,7 +79,7 @@ function timedLines(view, voice, pkg, evidence, blocks) {
       evidence: evidenceView(evidence.get(line.lineId)),
       timing,
       long3d: tooLongFor3d(timing.seconds),
-      ...(takesShot(line.look) && blocks[line.lineId] ? { block: blocks[line.lineId] } : {}),
+      ...(blocksLook(line.look) && blocks[line.lineId] ? { block: blocks[line.lineId] } : {}),
     });
   });
   return { lines: freeze(lines), seconds };

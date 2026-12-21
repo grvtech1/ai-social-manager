@@ -4,7 +4,8 @@
 // what could have moved since (the version, the revs, the shot jobs, the OK).
 //   applyLooksToVideo(ctx, contentId, { revs: Map, confirm }, { checks, deps }) -> { versionId, job: { id, status } | null }
 // 404 unknown video; 409 not_make_video, ended, conflict (stale revs), shot_job_active (a shot job, an AI clip run or a 3D shot job of a line), capture_required,
-// clip_limit, shots_not_made, look_unsupported (also a 3D line on his own media or on the opening of a face-first video: shot-blocks.js, said before any hashing),
+// look_unsupported for a 3D, Paper, AI clip or Real screen line on his own media or on the opening of a face-first video (shot-blocks.js: said right after capture_required,
+// before anything is asked to be made or any shot is hashed), clip_limit, shots_not_made, look_unsupported (also a 3D line with no saved shot, a Paper line with no drawing),
 // no_page_for_line, no_clip_for_line, needs_confirm (the OK would be taken back and he did not confirm), hash_cap and file_changed (a 3D line's saved shot:
 // its file is hashed again before the transaction, and inside it the asset row must still name that file and only its size and modified time are compared).
 import { AppError, conflict } from '../core/errors.js';
@@ -23,7 +24,7 @@ import { makeState } from './make-state.js';
 import { assertFresh, assertSeenVersion, scriptVersion } from './mix-service.js';
 import { looksView } from './service.js';
 import { assertMastersHold, shotNoun, shotSwitchOn, verifiedMasters } from './shot-apply.js';
-import { shotBlocks } from './shot-blocks.js';
+import { blocksLook, shotBlocks } from './shot-blocks.js';
 import { takesShot } from './shot-manifest.js';
 import { HASH_CAP_MS } from './shot-master.js';
 import { lineHash } from './text-hash.js';
@@ -132,7 +133,7 @@ function refuseUnsupported(bad) {
 
 const assertSupported = (lines, masters) => refuseUnsupported(unsupportedShots(lines, masters));
 
-/** A 3D line the render would never play (his own media, or the opening of a face-first video: shot-blocks.js) is refused before any shot is hashed, in the board's words. */
+/** A 3D, Paper, AI clip or Real screen line the render would never play (his own media, or the opening of a face-first video: shot-blocks.js) is refused before anything is made or any shot is hashed, in the board's words. */
 const assertNotBlocked = (lines) => refuseUnsupported(blockedShots(lines));
 
 const PLATFORM = Object.freeze({ youtube: 'YouTube', instagram: 'Instagram', facebook: 'Facebook' });
@@ -192,17 +193,17 @@ function assertUnmoved(ctx, contentId, plan) {
   // switch (and the layout that decides what opens the video) is read again from the settings table, one SELECT; everything else keeps using the snapshot.
   const settings = getSettings(ctx.db);
   const blocks = shotBlocks(version.package, settings);
-  assertSupported(plan.lines.map((l) => (takesShot(l.look) ? { ...l, block: blocks[l.lineId] ?? null } : l)), shotSwitchOn(settings) ? plan.masters : {});
+  assertSupported(plan.lines.map((l) => (blocksLook(l.look) ? { ...l, block: blocks[l.lineId] ?? null } : l)), shotSwitchOn(settings) ? plan.masters : {});
   assertMastersHold(ctx.db, contentId, version, plan.masters); // inside the transaction: statements and one statSync each, no hashing
   assertConfirmed(ctx.db, contentId, plan, plan.threeD);
-  return version;
+  return { version, settings };
 }
 
 function write(ctx, contentId, plan) {
   const { db } = ctx;
   return db.tx(() => {
-    const version = assertUnmoved(ctx, contentId, plan);
-    const next = applyLooks({ pkg: version.package, looks: plan.looks, pages: plan.pages, clips: plan.clips, masters: plan.masters });
+    const { version, settings } = assertUnmoved(ctx, contentId, plan);
+    const next = applyLooks({ pkg: version.package, looks: plan.looks, pages: plan.pages, clips: plan.clips, masters: plan.masters, settings });
     const done = withLookDisclosures(next, { stockFootage: stockCredit(db, next) });
     saveAndRender(db, ctx.settings, contentId, done, NOTE);
     const made = currentVersion(db, contentId);
@@ -232,17 +233,17 @@ export async function applyLooksToVideo(ctx, contentId, { revs, versionId, confi
   assertFresh(state.lines, revs);
   assertNoActiveShot(db, contentId, version.id, state.lines);
   assertProof(state.lines);
+  assertNotBlocked(state.lines); // before any "make it" or "choose": the board says the same (next.model.js blockedSentence)
   assertRecordings(state.lines);
   assertClipLimit(state.lines);
   const clips = readyClips(db, { contentId, versionId: version.id, lineIds: state.lines.filter((l) => l.look === 'clip').map((l) => l.lineId) });
   assertMade(state, version.package, clips);
-  assertNotBlocked(state.lines);
   const masters = await verifiedMasters(db, contentId, threeDLinesOf(state.lines), ctx.settings, { capMs: deps?.hashCapMs ?? HASH_CAP_MS }); // the hash is made here, before any transaction
   assertSupported(state.lines, masters);
   const looks = state.lines.map((l) => ({ lineId: l.lineId, look: l.look }));
   const shotAssets = shotAssetsOf(db, contentId, version, state.shots);
   const pages = await capturedPages({ db, pkg: version.package, contentId, looks, shotAssets });
-  const next = applyLooks({ pkg: version.package, looks, pages, clips, masters }); // 409 no_page_for_line / no_clip_for_line before anything is written
+  const next = applyLooks({ pkg: version.package, looks, pages, clips, masters, settings: ctx.settings }); // 409 no_page_for_line / no_clip_for_line before anything is written
   // The video already shows these looks: nothing to put in, so no version, no render, no OK taken back and nothing to confirm.
   // It writes nothing, so it is allowed on a video that is being posted or is posted too (Post opens).
   if (sameScenes(version.package, next)) return Object.freeze({ versionId: version.id, job: null });

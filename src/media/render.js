@@ -944,8 +944,14 @@ function presenterAssetFor(db, settings, pkg) {
   return asset;
 }
 
-/** What fills a scene's clip half: its media, a stock clip, a screen recording, or its visual. */
-function clipSourceFor(db, scene) {
+/**
+ * The point your face opens a face-first video with (the first point, a hook): the render shows your face and the hook line there, never its AI clip, page, card or visual.
+ * One answer for the render and for the looks (src/looks/shot-blocks.js), which refuse what would not be shown there.
+ */
+export const opensWithFace = (face, i, scene) => face && i === 0 && scene.role === 'hook';
+
+/** What fills a scene's clip half: its media, a stock clip, a screen recording, or its visual. Exported for the test of "what is chosen is what is shown" (test/looks-visual-source.test.js). */
+export function clipSourceFor(db, scene) {
   if (scene.visual.type === 'media') return { kind: 'media', asset: assetRow(db, scene.visual.assetId) };
   const b = scene.broll;
   if (b?.kind === 'stock' && b.assetId) return { kind: 'stock', asset: assetRow(db, b.assetId) };
@@ -1353,7 +1359,7 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
       // Your face still opens a face-first video.
       if (src.kind === 'ai') {
         if (!src.asset || !fs.existsSync(src.asset.path)) throw conflict(`The AI clip for scene ${i + 1} is missing`, 'Relink it in Edit room → Media (upload a replacement of the same kind).'); // [slice3-relink]
-        if (face && i === 0 && scene.role === 'hook') {
+        if (opensWithFace(face, i, scene)) {
           slideIssues.push({ sceneId: scene.id, issue: 'AI clip on the opening point is not shown: your face opens a face-first video' });
         } else {
           // A saved 3D shot the length of this point (a frame either way) is played exactly (never slowed, bounced or looped; a frame short it
@@ -1399,7 +1405,7 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
       // A real web page: its lines highlighted as they are said. In the clip half of a split point
       // (or a split video), full screen as a cutaway in a face-first video, the whole frame with no
       // presenter. Your face always opens a face-first video, so a hook point keeps its visual.
-      if (src.kind === 'page' && !(face && !splitHere && i === 0 && scene.role === 'hook')) {
+      if (src.kind === 'page' && !(opensWithFace(face, i, scene) && !splitHere)) {
         if (!src.asset || !fs.existsSync(src.asset.path)) throw conflict(`The captured page for scene ${i + 1} is missing`, 'Relink it in Edit room → Media, or capture the page again.'); // [slice3-relink]
         const meta = parseJson(src.asset.meta_json, null);
         if (!meta?.words) throw conflict(`The captured page for scene ${i + 1} has no words to highlight`, 'Capture it again in Studio → Layout & media → Real web page.');
@@ -1428,7 +1434,7 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
       }
       // A motion card: its parts on the words he says. Placed like a page clip (the clip half of a
       // split point, a full-screen cutaway, or the whole frame with no presenter).
-      if (src.kind === 'motion' && !(face && !splitHere && i === 0 && scene.role === 'hook')) {
+      if (src.kind === 'motion' && !(opensWithFace(face, i, scene) && !splitHere)) {
         const spoken = audio.timing?.scriptWords?.[i] && !transcriptFits ? audio.timing.scriptWords[i] : audio.words?.[i] ?? null;
         const fullScreen = face ? !splitHere : !split;
         const geometry = pageFrameFor(settings, { full: fullScreen, splitF: splitHere ? splitF : frame });
@@ -1453,7 +1459,7 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
       const asset = src.kind === 'visual' || src.kind === 'page' || src.kind === 'motion' ? null : src.asset;
       const sourceLine = sourceLineFor(scene, pkg);
       // A cutaway (never the opening hook) shows the visual full screen; your voice goes on.
-      const cutaway = face && !splitHere && scene.shot === 'cutaway' && !(i === 0 && scene.role === 'hook');
+      const cutaway = face && !splitHere && scene.shot === 'cutaway' && !opensWithFace(face, i, scene);
       const sceneFrame = cutaway ? null : splitHere ? splitF : split || face ? frame : null;
       const full = sceneSvg({ visual, settings, sourceLine, asset, frame: sceneFrame });
       for (const o of full.overflow) slideIssues.push({ sceneId: scene.id, issue: o });
@@ -1468,7 +1474,7 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
       // The words of this point with their times in the video (for pop-ups landing on a word).
       const sceneWords = (sceneScriptWords && !transcriptFits ? sceneScriptWords : audio.words?.[i]) ?? null;
       let sceneBeatCount = 0;
-      if (face && !splitHere && i === 0 && scene.role === 'hook') {
+      if (opensWithFace(face, i, scene) && !splitHere) {
         // The opening point: your face plus the hook line: set big behind your head when your
         // cut-out allows it (drawn once your head is placed), else in the white box.
         hookPlan = { sceneId: scene.id, end: duration };
