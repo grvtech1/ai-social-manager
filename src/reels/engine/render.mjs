@@ -65,7 +65,7 @@ async function renderSegment(sess, { ps, fps, f0, f1, file, enc, shot }) {
 function prevSeries(scratch, wins, k) {
   const p = k > 0 ? readWindow(scratch, wins[k - 1]) : null;
   if (!p?.man.motion || !p.man.lastY) return null;
-  return { motion: Float32Array.from(p.man.motion), mz: p.man.mz ? Float32Array.from(p.man.mz) : null, last: fromB64(p.man.lastY), key: p.man.key };
+  return { motion: Float32Array.from(p.man.motion), mz: p.man.mz ? Float32Array.from(p.man.mz) : null, last: fromB64(p.man.lastY), key: p.man.key, stillIn: p.man.stillIn ?? 0 };
 }
 
 /** the mouth schedule of S. A current one needs nothing; a rebuild (Rhubarb + the shared out folder) happens only while this process holds the render lock, so two queued renders cannot
@@ -168,7 +168,7 @@ async function renderReel(ctx, S, cfg, lockWaitMs) {
           const accepted = gated && !g.ok && gateMode === 'warn';
           commitWindow(scratch, cur, part, { engine: ENGINE, bar, frames: n, gpu: sess.gpu, chromeVersion: sess.chromeVersion ?? CHROME_VERSION, preview, enc: cfg.enc, secs: +secs.toFixed(1), timing: { seek: Math.round(tm.seek), shot: Math.round(tm.shot), write: Math.round(tm.write) }, beats: cur.beats, scenes: cur.scenes,
             gate: g.skipped ? { ok: null, skipped: true } : { ok: g.ok, failures: g.failures, metrics: g.metrics, accepted, prevKey },
-            motion: Array.from(g.motion, (x) => +x.toFixed(3)), mz: Array.from(g.mz || [], (x) => +x.toFixed(4)), firstY: g.first ? toB64(g.first) : null, lastY: g.last ? toB64(g.last) : null });
+            motion: Array.from(g.motion, (x) => +x.toFixed(3)), mz: Array.from(g.mz || [], (x) => +x.toFixed(4)), firstY: g.first ? toB64(g.first) : null, lastY: g.last ? toB64(g.last) : null, ...(profile ? { stillIn: g.stillIn } : {}) });
           done = cur; renderedWins++; ctx.set(state());
           if (gated && !g.ok && gateMode === 'on') { failWindow(scratch, cur); failed = g; }
         }

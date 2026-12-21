@@ -13,6 +13,10 @@ import { windowKeys, sharedInputs } from '../../src/reels/engine/lib/segkey.mjs'
 import { barHash } from '../../src/reels/engine/lib/gate.mjs';
 import { buildSpec } from '../../src/reels/engine/lib/scaffold.mjs';
 import { HERE, FIXTURE } from './helpers.mjs';
+import * as SK from '../../src/reels/engine/lib/segkey.mjs';                                  // namespace import: a missing new export fails ITS test with "not a function", not the whole file
+import { PAGE_DIR } from '../../src/reels/engine/lib/paths.mjs';
+import { guardDecision } from './helpers/pageguard.mjs';
+import { makeTmp } from './helpers/tmpdir.mjs';
 
 const FIX = path.join(HERE, 'fixtures');
 const RANGE = path.join(FIX, 'range.spec.json'), GATEFAIL = path.join(FIX, 'gatefail.spec.json'), MOUTH = path.join(FIX, 'mouth.json');
@@ -31,12 +35,50 @@ test('G2a barHash() is the recorded value (BAR untouched: every cached reel wind
 
 test('G2b the window keys of the demo reel equal the recording (3 s and 8 s windows); skipped, with the names, where this machine\'s shared inputs are not the recorded ones', (t) => {
   const now = sharedInputs(), drift = Object.keys(GOLDEN.keys.shared).filter((k) => now[k] !== GOLDEN.keys.shared[k]);
+  // L2 (P06 Codex review): the page files are compared first, with the line ends normalised on both sides (the recording holds both digests): a changed page/ FAILS here, whatever else differs
+  const page = { golden: GOLDEN.keys.shared.page, goldenLf: GOLDEN.keys.pageLf, now: now.page, nowLf: SK.pageDigest(PAGE_DIR, { lf: true }) }, verdict = guardDecision({ drift, page });
+  if (verdict.action === 'fail') assert.fail(verdict.msg);
   // the recording was made in one checkout (CRLF files) with one rig / poses / vendor / chrome. Another checkout of the same bytes (LF files: the live runner, the app's CI) or another
   // machine hashes differently with no code change, so the keys are not comparable there: skip and say why. In the recording checkout this still fails loudly if page/ etc. moved.
-  if (drift.length) return t.skip(`shared key inputs differ from the recording (${drift.join(', ')}): line endings of the checkout, another rig / poses / vendor / chrome, or an edited page/. Re-record on purpose after an intended page/ edit`);
+  if (verdict.action === 'skip') return t.skip(verdict.msg);
   const S = loadSpec(FIXTURE);
   assert.deepEqual(windowKeys(S, { segS: 3, mouthFile: MOUTH }).map((w) => w.key), GOLDEN.keys['demo-seg3']);
   assert.deepEqual(windowKeys(S, { segS: 8, mouthFile: MOUTH }).map((w) => w.key), GOLDEN.keys['demo-seg8']);
+});
+
+// ---- L2 (P06 Codex review): G2b may only SKIP for differences that belong to the checkout or the machine; a changed page/ (anything but line endings) must FAIL it ----
+const PG = (over = {}) => ({ golden: 'aaa', goldenLf: 'bbb', now: 'aaa', nowLf: 'bbb', ...over });
+
+test('L2 a page/ whose content differs from the recording FAILS the guard, even where rig / poses / vendor differ too; the message holds both digests', () => {
+  const d = guardDecision({ drift: ['page', 'rig', 'poses', 'vendor'], page: PG({ now: 'ccc', nowLf: 'ddd' }) });
+  assert.equal(d.action, 'fail', JSON.stringify(d));
+  assert.match(d.msg, /aaa/, 'the recorded digest'); assert.match(d.msg, /ccc/, 'the digest now');
+});
+
+test('L2 a page/ that differs from the recording only in line endings (CRLF vs LF) still skips, and says why', () => {
+  const d = guardDecision({ drift: ['page', 'rig'], page: PG({ now: 'ccc', nowLf: 'bbb' }) });
+  assert.equal(d.action, 'skip', JSON.stringify(d));
+  assert.match(d.msg, /line endings/);
+});
+
+test('L2 a machine-only drift (rig, poses ... but the same page/) skips; no drift runs the key checks', () => {
+  const skip = guardDecision({ drift: ['rig', 'poses'], page: PG() });
+  assert.equal(skip.action, 'skip'); assert.match(skip.msg, /rig, poses/);
+  assert.equal(guardDecision({ drift: [], page: PG() }).action, 'run');
+});
+
+test('L2 pageDigest(dir, { lf: true }) is the same for CRLF and LF copies of the page files and changes with a one-byte content change; without lf it is the value sharedInputs() keys on', (t) => {
+  const copy = (eol) => {
+    const d = makeTmp(t, 'page-');
+    for (const n of fs.readdirSync(PAGE_DIR)) fs.writeFileSync(path.join(d, n), Buffer.from(fs.readFileSync(path.join(PAGE_DIR, n), 'latin1').replace(/\r\n/g, '\n').replace(/\n/g, eol), 'latin1'));
+    return d;
+  };
+  const crlf = copy('\r\n'), lf = copy('\n'), moved = copy('\n');
+  fs.appendFileSync(path.join(moved, 'util.js'), ' ');
+  assert.notEqual(SK.pageDigest(crlf), SK.pageDigest(lf), 'the raw digests see the line ends');
+  assert.equal(SK.pageDigest(crlf, { lf: true }), SK.pageDigest(lf, { lf: true }));
+  assert.notEqual(SK.pageDigest(moved, { lf: true }), SK.pageDigest(lf, { lf: true }), 'one byte of content');
+  assert.equal(SK.pageDigest(), sharedInputs().page, 'the default is the digest the window keys use');
 });
 
 test('G3 pageSpec of a reel is byte for byte the recording (the shot normalisation touches shots only)', () => {

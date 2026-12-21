@@ -58,7 +58,7 @@ A spec can opt out with `lint.profile` set to `v1` or `v2` (then it is judged as
 
 | Check | Reel bar | Shot profile |
 |---|---|---|
-| Lint | chapter, pose, headline, pacing rules (CHAPTER, POSE, HEADLINE, CHANGES, GAPSPAN ...) | SHOT-SIZE, SHOT-FPS, SHOT-DUR, SHOT-THEME, SHOT-SCENE (scene file must be the hero3d or repair3d template), SHOT-PARAMS, SHOT-SEAT (a repair3d contact time must be a whole frame at 30 fps, so the sound and the picture meet on the same frame), plus the shared SPEC / ORDER / GAP / PLACEHOLDER / SCENE / EVENT rules |
+| Lint | chapter, pose, headline, pacing rules (CHAPTER, POSE, HEADLINE, CHANGES, GAPSPAN ...) | SHOT-SIZE, SHOT-FPS, SHOT-DUR, SHOT-THEME, SHOT-SCENE (scene file must be the hero3d or repair3d template), SHOT-PARAMS, SHOT-SEAT (a repair3d contact time must be a whole frame at 30 fps, so the sound and the picture meet on the same frame, and must leave the frames the latch needs to close), SHOT-CONTACT (a repair3d beat must list a sound event on the contact frame), plus the shared SPEC / ORDER / GAP / PLACEHOLDER / SCENE / EVENT rules |
 | Motion mean | >= 6 | **>= 0.3** |
 | Longest still run | <= 1.0 s | **<= 1.5 s** |
 | Lowest 2 s, rolling changes/min, presenter checks, headline checks | enforced | not checked (the lowest 2 s is recorded in the metrics) |
@@ -66,6 +66,10 @@ A spec can opt out with `lint.profile` set to `v1` or `v2` (then it is judged as
 | On screen | presenter, headline, tracker, chapter strip, grain | presenter, headline, tracker and strip hidden (`hide` session option); grain stays |
 
 A window shorter than 1 s (the tail of a shot of 8.03-8.15 s is 1-4 frames, which have no 10 fps motion step: the mean would read 0) is not judged on the motion mean.
+The still run is carried from window to window (`stillIn` in the window manifest of a shot), so a frozen shot fails once its total frozen length passes 1.5 s whatever the window size (`--seg 0.5` used to hide it: only the window before was counted).
+SHOT-CONTACT: a repair3d beat must list a sound event on the contact frame (`add 2.5 to events`); `lib/sfxcues.mjs` marks that event `pin: true` with the id `<beat>-contact`, so no neighbour can collapse it and the click lands on the frame the part touches.
+The latch limit: the contact must leave `ceil(LATCH_S * fps)` frames (6 at 30 fps, `LATCH_S` is exported by `templates/repair3d.js`) before the last frame, or the picture ends with the latch open (SHOT-SEAT, "the latest seat is ..."); `latestSeat(duration, fps)` in `lib/repair-seat.mjs` is the same limit for a caller that picks the seat.
+SHOT-SEAT and SHOT-CONTACT judge any beat whose scene file is the repair3d template, in a shot and in a normal reel (the render-range lint of `render.mjs` is `lintSpec`), not only under the shot profile.
 
 Where the shot numbers come from (first measured hero3d render, 9 s, 21 Dec 2026): motion mean 0.77/255 (lowest 2 s 0.66), longest still run 0.5 s, luma 0.893 (paper).
 repair3d, one real render (21 Dec): motion mean 0.9 (lowest 2 s 0.71), longest still 0.5 s, luma 0.893; hero3d: see above.
@@ -73,3 +77,4 @@ The film grain redraws 10 times a second, so a scene frozen with a live grain st
 **Honest limit**: a frame-wide motion number cannot tell "grain only" from "slow camera" with a margin, so the shot floors fail only a DEAD render (time not advancing), never a living shot. A band-versus-margin motion check is the idea if a frozen 3D scene must be caught.
 This matters because the app renders shots with `--gate on`: a floor that failed a good preview would cost more than a frozen scene with grain slipping through. The numbers rest on one hero3d sample;
 the in-app repair3d render re-checks them. `test/shot-gate.test.mjs` pins the two ranges (floor under the grain level, still limit above the measured run).
+**Known limit (brightness flicker)**: an empty paper gradient whose brightness alternates by a few RGB levels (no object, no camera, no grain) passes the shot gate, because the motion number counts a whole-frame brightness change as movement. A brightness-invariant measure was tried (subtract each frame's mean luma before differencing; the content series `mz`): on synthetic clips it did not separate the flicker (mean-subtracted motion 0.14-0.26 after H.264, `mz` 0.057) from the grain-level living clip (0.51 and 0.044) with a margin around the 0.3 floor, and no real hero3d / repair3d render was available to show their numbers stay above a new floor. The gate is therefore unchanged; `test/shot-gate.test.mjs` pins today's behaviour. Next step if it must be caught: measure the mean-subtracted motion on one real hero3d and one real repair3d render first.
