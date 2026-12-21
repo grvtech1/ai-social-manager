@@ -58,7 +58,7 @@ A spec can opt out with `lint.profile` set to `v1` or `v2` (then it is judged as
 
 | Check | Reel bar | Shot profile |
 |---|---|---|
-| Lint | chapter, pose, headline, pacing rules (CHAPTER, POSE, HEADLINE, CHANGES, GAPSPAN ...) | SHOT-SIZE, SHOT-FPS, SHOT-DUR, SHOT-THEME, SHOT-SCENE (scene file must be the hero3d or repair3d template), SHOT-PARAMS, plus the shared SPEC / ORDER / GAP / PLACEHOLDER / SCENE / EVENT rules |
+| Lint | chapter, pose, headline, pacing rules (CHAPTER, POSE, HEADLINE, CHANGES, GAPSPAN ...) | SHOT-SIZE, SHOT-FPS, SHOT-DUR, SHOT-THEME, SHOT-SCENE (scene file must be the hero3d or repair3d template), SHOT-PARAMS, SHOT-SEAT (a repair3d contact time must be a whole frame at 30 fps, so the sound and the picture meet on the same frame), plus the shared SPEC / ORDER / GAP / PLACEHOLDER / SCENE / EVENT rules |
 | Motion mean | >= 6 | **>= 0.3** |
 | Longest still run | <= 1.0 s | **<= 1.5 s** |
 | Lowest 2 s, rolling changes/min, presenter checks, headline checks | enforced | not checked (the lowest 2 s is recorded in the metrics) |
@@ -68,7 +68,8 @@ A spec can opt out with `lint.profile` set to `v1` or `v2` (then it is judged as
 A window shorter than 1 s (the tail of a shot of 8.03-8.15 s is 1-4 frames, which have no 10 fps motion step: the mean would read 0) is not judged on the motion mean.
 
 Where the shot numbers come from (first measured hero3d render, 9 s, 21 Dec 2026): motion mean 0.77/255 (lowest 2 s 0.66), longest still run 0.5 s, luma 0.893 (paper).
+repair3d, one real render (21 Dec): motion mean 0.9 (lowest 2 s 0.71), longest still 0.5 s, luma 0.893; hero3d: see above.
 The film grain redraws 10 times a second, so a scene frozen with a live grain still reads about 0.5 (paper bands 0.47-0.64), and a clip with no change at all reads 0.000.
-**Honest limit**: a frame-wide motion number cannot tell "grain only" from "slow camera" with a margin, so the shot floors fail only a DEAD render (time not advancing), never a living shot.
+**Honest limit**: a frame-wide motion number cannot tell "grain only" from "slow camera" with a margin, so the shot floors fail only a DEAD render (time not advancing), never a living shot. A band-versus-margin motion check is the idea if a frozen 3D scene must be caught.
 This matters because the app renders shots with `--gate on`: a floor that failed a good preview would cost more than a frozen scene with grain slipping through. The numbers rest on one hero3d sample;
 the in-app repair3d render re-checks them. `test/shot-gate.test.mjs` pins the two ranges (floor under the grain level, still limit above the measured run).

@@ -70,7 +70,7 @@ export function toCuesWithReport(events, { names, minGap = X.minGapS, maxPerSec 
     if (!BEDS.has(e.sfx) && inSec >= maxPerSec) { drop(e, 'rate'); continue; }
     out.push(cueOf(e, lvl));
   }
-  return { cues: out, dropped };
+  return { cues: [...out].sort((a, b) => a.t - b.t), dropped };          // stable: a pinned cue inside a collapse must not leave the list out of time order (the cue index seeds the variation in audio_reel.py)
 }
 
 /** events -> audio_reel cue entries (the old return shape: just the cues) */

@@ -10,6 +10,7 @@ import { runSfxCues, AUDIO_REEL } from '../../src/reels/engine/sfx-cues.mjs';
 import { loadFixture, variant } from './helpers.mjs';
 import { makeTmp } from './helpers/tmpdir.mjs';
 import { DEMO } from './helpers/v13.mjs';
+import { BAR_V2 } from '../../src/reels/engine/bar-v2.mjs';
 import * as SC from '../../src/reels/engine/lib/sfxcues.mjs';   // P06 C4: namespace import, so a missing new export fails ITS test with "not a function", not the whole file
 
 const NAMES = new Set(['whoosh', 'click', 'pop', 'sting', 'riser_short', 'ting']);
@@ -188,4 +189,53 @@ test('known-answer vector (green before and after): JSON.stringify of the sorted
   assert.equal(JSON.stringify(sortDeep(receipt)), CANONICAL_VECTOR);
   assert.equal(JSON.stringify(sortDeep(JSON.parse(CANONICAL_VECTOR))), CANONICAL_VECTOR);   // reading the bytes back and writing them again changes nothing
   assert.equal(crypto.createHash('sha256').update(CANONICAL_VECTOR, 'utf8').digest('hex'), CANONICAL_VECTOR_SHA256);
+});
+// ---- P06 kit fixes, item 1: the cues come back in time order even when a pinned cue sits inside a collapse. The cue index seeds the Kenney file choice / sfx_vary
+// in audio_reel.py, so an out-of-order list changes the variation. ----
+test('item 1: a pin inside a collapse: A 1.00, P 1.02 (pinned), B 1.05 (louder) -> cues in time order [P, B], and dropped is still A by collapse', () => {
+  const r = SC.toCuesWithReport([ev('A', 1, -16), ev('P', 1.02, -16, { pin: true }), ev('B', 1.05, -10)], { names: NAMES });
+  assert.deepEqual(r.cues.map((c) => [c.id, c.t]), [['P', 1.02], ['B', 1.05]]);
+  assert.deepStrictEqual(r.dropped, [{ id: 'A', droppedBy: 'collapse' }]);
+  assert.equal(r.cues.find((c) => c.id === 'B').sfx, 'click');
+});
+
+// a cheap deterministic generator (an LCG), so the random event sets are the same on every run
+const lcg = (seed) => { let s = seed >>> 0; return () => { s = (Math.imul(s, 1664525) + 1013904223) >>> 0; return s / 4294967296; }; };
+const SFX_POOL = ['whoosh', 'click', 'pop', 'click', 'pop', 'sting', 'riser_short', 'ting'];
+const randomEvents = (rnd, { pins = false, ids = false } = {}) => Array.from({ length: 4 + Math.floor(rnd() * 28) }, (_, i) => ({
+  t: Math.round(rnd() * 400) / 100, sfx: SFX_POOL[Math.floor(rnd() * SFX_POOL.length)], kind: ['beat', 'event', 'slot', 'chip'][Math.floor(rnd() * 4)],
+  ...(rnd() < 0.8 ? { lvl: -8 - Math.floor(rnd() * 5) * 2 } : {}),
+  ...(ids ? { id: `e${i}` } : {}), ...(pins && rnd() < 0.3 ? { pin: true } : {}),
+}));
+// the loop of toCues before P06 C4 (commit 3b1dae7), copied here as the reference
+function referenceToCues(events, { names, minGap, maxPerSec }) {
+  const withSfx = events.filter((e) => e.sfx).sort((a, b) => a.t - b.t);
+  const out = [];
+  for (const e of withSfx) {
+    const lvl = e.lvl ?? -14, prev = out[out.length - 1];
+    if (prev && !BEDS.has(e.sfx) && !BEDS.has(prev.sfx) && e.t - prev.t < minGap) { if (lvl > prev.lvl) out[out.length - 1] = { t: e.t, sfx: e.sfx, lvl, kind: e.kind }; continue; }
+    const inSec = out.filter((c) => !BEDS.has(c.sfx) && e.t - c.t < 1 && e.t >= c.t).length;
+    if (!BEDS.has(e.sfx) && inSec >= maxPerSec) continue;
+    out.push({ t: e.t, sfx: e.sfx, lvl, kind: e.kind });
+  }
+  return out;
+}
+
+test('item 1 (green before and after): 300 seeded random event sets without id or pin give exactly the cues of the old algorithm', () => {
+  const rnd = lcg(20261221), opts = { names: NAMES, minGap: BAR_V2.sfx.minGapS, maxPerSec: BAR_V2.sfx.maxPerS };
+  for (let n = 0; n < 300; n++) {
+    const events = randomEvents(rnd);
+    assert.deepStrictEqual(toCues(events, { names: NAMES }), referenceToCues(events, opts), `set ${n}: ${JSON.stringify(events)}`);
+    assert.deepStrictEqual(SC.toCuesWithReport(events, { names: NAMES }).dropped, [], `set ${n}: no ids, nothing to report`);
+  }
+});
+
+test('item 1: 300 seeded random event sets with ids and pins always come back in time order; every id is kept or dropped once; pins are never dropped', () => {
+  const rnd = lcg(1221), nonDecreasing = (cues) => cues.every((c, i) => i === 0 || cues[i - 1].t <= c.t);
+  for (let n = 0; n < 300; n++) {
+    const events = randomEvents(rnd, { pins: true, ids: true }), r = SC.toCuesWithReport(events, { names: NAMES });
+    assert.ok(nonDecreasing(r.cues), `set ${n}: ${JSON.stringify(r.cues.map((c) => [c.id, c.t]))}`);
+    assert.deepEqual([...r.cues.map((c) => c.id), ...r.dropped.map((d) => d.id)].sort(), events.map((e) => e.id).sort(), `set ${n}`);
+    for (const e of events.filter((x) => x.pin === true)) assert.ok(r.cues.some((c) => c.id === e.id), `set ${n}: pinned ${e.id} lost`);
+  }
 });

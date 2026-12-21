@@ -8,6 +8,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -36,14 +37,17 @@ const load = () => {
   const engine = section(md, 'engine').map(([sha, rel]) => ({ sha, rel }));
   const three = section(md, 'three').map(([sha, rel]) => ({ sha, rel }));
   const tests = section(md, 'tests').map(([adapted, upstream, rel]) => ({ adapted, upstream, rel }));
-  const source = /^Source: (.+)$/m.exec(md)?.[1].trim(), version = /^Version: (\S+)$/m.exec(md)?.[1];
-  return { md, engine, three, tests, source, version };
+  const written = /^Source: (.+)$/m.exec(md)?.[1].trim(), version = /^Version: (\S+)$/m.exec(md)?.[1];
+  // VENDOR.md writes the work folder as "~/..." (no user name in this public repo); REEL_UPSTREAM overrides it
+  const source = process.env.REEL_UPSTREAM || (written?.startsWith('~/') ? path.join(os.homedir(), written.slice(2)) : written);
+  return { md, engine, three, tests, source, written, version };
 };
 
 test('VENDOR.md names the source folder and the version, and states the rule', () => {
   const v = load();
   assert.equal(v.version, 'v1.3b');
-  assert.ok(v.source && /_kit3d[\\/]runner$/.test(v.source), `Source line must end with _kit3d/runner, got ${v.source}`);
+  assert.ok(v.written && /_kit3d[\\/]runner$/.test(v.written), `Source line must end with _kit3d/runner, got ${v.written}`);
+  assert.doesNotMatch(v.written, /^[A-Za-z]:|^\/Users\/|^\/home\//, 'the Source line holds no user folder: write it as ~/... (this repo is public)');
   assert.match(v.md, /fix upstream in AI-PopUp-work\\reels\\_kit3d\\runner, then re-copy/i);
 });
 

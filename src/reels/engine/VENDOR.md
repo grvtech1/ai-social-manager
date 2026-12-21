@@ -1,6 +1,6 @@
 # Vendored reel engine (v1.3b)
 
-Source: C:/Users/Gaurav/Documents/AI-PopUp-work/reels/_kit3d/runner
+Source: ~/Documents/AI-PopUp-work/reels/_kit3d/runner
 Version: v1.3b
 Copied: 2026-12-21
 
@@ -8,7 +8,7 @@ This folder is a byte-exact copy of the outside reel engine runner. **Never edit
 with `node test/engine/sync-from-upstream.mjs`. `test/engine-vendor-drift.test.js` hashes every file against the manifest below, and against the outside folder when it exists.
 
 ## What is here
-- Size added to the repository by this copy (measured when it was made): `vendor/three-r186/` 6.5 MB (6,528,620 bytes), the engine code 0.7 MB (718,466 bytes), `test/engine/` 0.5 MB (545,908 bytes).
+- Size added to the repository by this copy (measured when it was made): `vendor/three-r186/` 6.5 MB (6,528,620 bytes), the engine code 0.7 MB (720,828 bytes), `test/engine/` 0.6 MB (553,876 bytes).
 - 109 engine files (`lib/`, `page/`, the tools, `templates/`, `tools/`, README, CHANGELOG-v1.2-p0, CHANGELOG-v1.3b, AUTHORING, BAR). Their sha256 list is the `engine` block.
 - `vendor/three-r186/` (141 files): three.js r186 (MIT, `three/LICENSE`), two Poly Haven HDRIs (CC0, see `SOURCE.txt`) and the helvetiker font (`fonts/LICENSE`). Copied from the sibling folder `_kit3d/vendor-r186`. The `three` block lists it.
   The engine finds it through the setting `vendor` / env `REEL_VENDOR` (the default in `lib/paths.mjs` points at the outside folder), so the app sets it to this folder.
@@ -34,13 +34,13 @@ Upstream the tests sit in `runner/test/` and find the runner at `..`. Here they 
 `engine`: paths are relative to `src/reels/engine/`.
 
 <!-- manifest:engine -->
-fefbecd91e2bb6e26cc8931d774dce6c4af255400874c1fcdc3c741bd5771f28  AUTHORING.md
-a188ebadba98e69e57a8dd847ca9083cc1afa86e0d811d071901bfafa0430c63  BAR.md
+d0851fc4c97da8d2911b74f0980b917346506bcdc3044bda6e721e00e2e84a25  AUTHORING.md
+1a2a53b139c254927be2012d07b3232883d8489a6ab99427f51554417cf91a11  BAR.md
 31b266c897b4c2a5b5b4fcfbff40264c8023fe28c35147e81b02f659f741e70b  BASELINE-v1.2.md
 31c3233fc758c62933d3f0b35b4a633ef585fb001c64c554265fb4b264471896  CHANGELOG-slice1a-b1.md
 62dd16f27c9002b23fcc038f6c0c3b9bb16ad2dbf4792ba09997c639d4e73c6e  CHANGELOG-v1.2-p0.md
 7d7055cb1ae16bdb5210aaaf2c3b7f38cfe595723ff51fd1a8508b2c2da1c530  CHANGELOG-v1.3b.md
-24c55001db5c56b4b98853ed471b9a4fb747b22039c7425cea0f14a4b63fa419  README.md
+3bb8806680e1d30f36c87c3785ac412ebee4f64ab5094f252fcb6f9111cff33f  README.md
 7ed786e9cbd74a5ef3aa9d02bacb729d9e56a84467c41fc4babb7fe0f9f2c4b3  assemble.mjs
 bd8985ac32d90b110e27a31a43d2160615f7aa70714829e4ae60250e8dafb750  bar-shot.mjs
 29c2b379ea7262c6a4ec47525c7c01f2a6961b8f22c34fae1b1eb6edfacfd57e  bar-v2.mjs
@@ -58,7 +58,7 @@ edeb5d6b1d4f421746055b207e6b80ab64a0560bf0f9bc2bd610fbd28178b84e  lib/gpu.mjs
 d924bd66f041685b6fe19ca90d932b7687418ccdac37ea367af532e38c920afa  lib/img.mjs
 9246eaa4daafc2ab315fc48832966a70837720fe87a13755a6d627bad22c2843  lib/importgraph.mjs
 d6dde20bbdf0cc3314c9cc88ebf55e40f56fefe9ca9d58b71fa785ba2ea364af  lib/intents.json
-83d235587adc9795412ddc3f371cd675b67755b7a0564045927eb59c1de62571  lib/lint-shot.mjs
+306dcac962513649fa42b18cfbc59305d791697a41eb7439201fd4290cb407f4  lib/lint-shot.mjs
 5ed7bb9087252d89e5099e78b72e2c50411fd17631260b8acda142514462e4af  lib/lint-v11.mjs
 c14adca17e5fd57217d7e4df760979040d2245bffe2b77b9eb45bc1bddf4e252  lib/lint-v2.mjs
 01998f9167fc69e16e6178d92d23a4bbcb7428b4fef1cf12ea5071747fd4de08  lib/lint.mjs
@@ -84,7 +84,7 @@ be0b523c98fcdd6e79b9d0b4d6ce47629a63025bcdaa6cc58eedf2a03144fda1  lib/sanitize-v
 eed60d5fd427583729821a12e74974fffa0749973b9f1d4e3b97931ee2f89c0b  lib/server.mjs
 c48175b1c36b11041d21df83c67db7ffafd6f83c0f579504c1625d8aacb6b615  lib/session.mjs
 c3cab1740d33af105ce3e12ed496a78b20bbfe34b46f8700c8c1ac69280d0811  lib/settings.mjs
-8d1975d7cf0d56928b216cdc272f13b9068315e7ad49542b064ce97545bac1ef  lib/sfxcues.mjs
+481fb0cf332a83237c9b8dc73467844bdbbcf85c3f50013eeeb1005c2fa0aaff  lib/sfxcues.mjs
 cec0abbeefc3c0c552d41cc965a71f7fdd03e24a4d757342dd12ddba05ef7be0  lib/shot-profile.mjs
 ebb597df908bb84d3bf720abeaa6d588e12bc2424541c8354db715e63c8569a2  lib/spec.mjs
 1c00e03234d9e8bb6ccbae8e11f14ec5810a74bfc1308575925559b10cc77493  lib/specpaths.mjs
@@ -132,7 +132,7 @@ f8fc4c8addd9e9838db37a9c439e271361987ac93930fe57a1dc70a64f856d16  templates/scen
 fdb1ac826958f1515d7c4f4653ae3b8b070e15b47ff8b539636ef85c33061967  tools/make-typeface.py
 c5d23a48867e3b1f545563db1b6435d2c38ce10917197827ab749f1cef9fd132  use-template.mjs
 8e0f795133a41785c72edbaa24cbafe2239fa7122f37bb9a996592222441b4c2  vendor-stage/SNAPSHOT.txt
-dbb4f9a67f06a83d4075f9ea22ecc0fcdccb353b332fdb516874c28314675ef1  vendor-stage/audio/sfx.js
+27cbd4dab0088fc7b6890a34828dc4c7f92242855cbebfe79faa3b0294463cae  vendor-stage/audio/sfx.js
 e18be4be9db55de3f201ce00ffddb5a7991e78c5f499f6a7e13d5463a97e6cb4  vendor-stage/core/beats.js
 addcd4ad440945a6471dba7f94668d618f4b68c1b8bf844d3cc86c715f313cee  vendor-stage/core/hook.js
 dafdf52ffa40cdc109f62f1a2267c06d1039509e10954a916a0d5ce4df37d1c1  vendor-stage/core/meta.js
@@ -354,13 +354,13 @@ bafdbe2763b48ef637b034d0bdb1da0d3163a968efb33bec0cd3e6b7c0d9bcef  db501d970e075f
 3e637391bc241184e1198995501fd66203ddec51da17b1192f085be10328364f  7899dbc3ce0c3bef17af14e2d5679241f66bbdc3a5e1df242ed8ba3f51246be1  lockid.test.mjs
 718ce0b9cf55a2b39b847039f55ca0519d34af1cf4746d111490bfc7e9d250dd  bb72bd8e9b353938ee5719853f7d0bfc8855a266587239e0d60d4ba724e0baac  make-qc2.test.mjs
 1e1ad99b5819281c3042203cfd58f728009c2656623e6fdd18e4127a91f749bb  ec1ba2716d1374c1f1f4370803b24e8d2663edc8e26c40615af0901abe98c72b  meta.test.mjs
-36eea0314eba9eb6edaa4a4f1cb79840790b4fda63b105a132bbd7f5c4337b70  506f6f5c783e1a49fa65b9e8373aaa7a11cfd74be7600753dcd08fc54bfe7e35  metric.test.mjs
+4341b3a54b097293eec7a46cfc79342071f5bca50ccce47bba628857a2383251  051ea9dadf4dd880b3528c18a7f028d0e1c5322ce4ec414a5231a32fffba1110  metric.test.mjs
 ad15983b4b8956210e121bd1e9e0820ed45a749cdf6571e6569cd19b2f23790d  33dc677ddcb0f7f197cecfc947949f91087f497f2b74939ca5f51493a3a876c1  mouth.test.mjs
 bff1bf66f8d44816b101b4b11a09a9ee947429846673a60ec387b197cc6bfeea  b2a18be95ce033269fc87e1854ade8b08097b8f65482ec40acdc130c6f8ff2bf  mouthguard.test.mjs
 9661c35dfc7cefb15c67b132f33b4b859858a0c2520c4cf0b025355a1d8316de  ec42a54bb3aaecdb780413ba3aee16f14a18b678e05633a89417bf6411cfbcd4  mouthrule.test.mjs
 c3a21ecb6eecaf90a4a0431eea1764bba96ca2cae20d9f2e026c3497787893fe  00672104f9717c2c9a08f33b2947b1539bf0b6a0bca76f9b2c372911f5df939a  mouthvoice.test.mjs
 279cba3689d0c13dea07a6ec649de850a222587f55a55d7444c4a991a4b266e2  4bfc9ced26c08046c70580cc806f4d01ece359f4c2124289c29858365bd3b151  pacecheck.test.mjs
-40011f0013bd97b4d0f238695353af53013d76ece19a7245f5946628a835cbbb  f7f240edbc23f7b52b89db4c4663a1412d8ef3ab1b404a7c8ba83aceba28825d  paths.test.mjs
+1bbe0c10e64511d255860cbc70e17dc4f366058ae5e8bdaea8185d5ef3e30a11  deb0c6b9936b5c92a67af8dae1917d2f65eda320cca6cb89d6f6713dacec4916  paths.test.mjs
 47364d7b240d2bf6e0a5d17b42ecfb80305ba6bec22c3ffcecebb6d15d4b7597  31d8fdd35e1bae22a0c2c58766cacbb708351f6904b03ac574decd49a15575b6  poseplan.test.mjs
 32dca5ffa2c7e26144953085cac314e919ecf9fefbb42b913b604097ab8b1b29  92510e2e8d8909c96659fde08e2afc754473f7641c919facad5ca4253c3afb76  preview.test.mjs
 6d675b74ce90953960feb070af92a9a2f61a564fa46e69c23cf0680efe477df2  b354258bed87b73cce6d7f87b6187bbe4fb7d3c0db6ee4cdc6ba26ae329c58b9  purity.test.mjs
@@ -376,10 +376,10 @@ fcce53d5a8004045288711f1c6bcc3dbac8503eb96614d1702f581a2d23961d1  d5dc8977ef9922
 c0258978a9d596231d3292b725b89b2f73b1afda5ce0a3505e9050af71cefa72  51153796e4662361ca86128a01309beb09c2ce8789788e726f948b57c67b5382  sanitize-v13.test.mjs
 eaf08ffa504f453319337ca63653fe205afb990ec1f0bcab14d20b381adbdeee  8ba6b5e3ea5d629d1bc73b0dddd6fb3712a83d60443da832837fb70333216a8f  scaffold.test.mjs
 2cf0504f679d1a896532ce5326d51030e51168d56461b97e77e4cf9807521e5a  c310c95cbc112c3e1d8cee378e6c752a6240b8a120a812ccbc7dbd7784e3368b  server.test.mjs
-fc408e22e1984336ef4b67e6f9efe4678c39145b7086c844909b948950718013  faeb080ba0a6fc4b5d6bbe0206a6018a98285ac38c3b2e271edb3fe53afcc29d  sfxcues.test.mjs
+c70632535dc81335e9db44b05af64bbe8cef1fc700431f19580064cb3e48e383  066affe3ce1d7c071240819d38a8801af6967a038fe325c189c70f5161b7cdd3  sfxcues.test.mjs
 0a2b879dda9854b75f22d2be2f443763b3f742110ed31604889bdfbb786c0bdf  39a8ba5de82c8549773bf8fc54fdc1b55a62c79ef7cb4f915ebf29c9eea76f6c  shot-gate.test.mjs
 80665fa6897368da42d8a5a0c6638c8378131808d2e57d8af25e665f30b28047  1012ea30b0691f05d920fcf9d540295567de7844dea1bacba224a452e7499557  shot-guard.test.mjs
-d7695778839088061e047aad066a1ee1b9b908f7c3fefbf9606e8fb663810a4b  31c0499557ee0f15f3358eea8a3ad9dee98ebcdc99115cf7d21a544d796a17c3  shot-profile.test.mjs
+84da3f7306a579eb42f11c53bc9f0b7133d2c7a39badec4c7a27c552cff3258c  5a13b9d475957e3dca86095a53cdabb73cca977d3dcfbd037545e69aac41e3bd  shot-profile.test.mjs
 35993d08e35dc76dee53f67b4bbc13a8ac3fdd3596eec7273c20534b7ef62284  bafbae0bac1ad2355dccc15432fbbe49396a0d6373df1fd92ae7168e6be30822  smooth.test.mjs
 b5badc7cd06278dcdcb95661b55851588c27030c2023007ad3e85207173a6db8  1d94013814d733985c2204a434960a987f2079c870c359ee64ab9337321c71fe  spec.test.mjs
 c4368f2274668cf1b48fe70ffa7b15e524b789e33a497b389dc738b5eac8427f  ccbee55a5a594cbfcfdd8e1cf218efbd4f28db584a7fa15d0bebacb1cc7efdb7  specpaths.test.mjs

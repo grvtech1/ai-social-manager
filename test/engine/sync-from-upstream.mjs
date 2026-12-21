@@ -6,10 +6,16 @@
 // The rule: never edit the copy. Fix upstream in AI-PopUp-work\reels\_kit3d\runner, then run this again.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const DEFAULT_UPSTREAM = 'C:/Users/Gaurav/Documents/AI-PopUp-work/reels/_kit3d/runner';
+// the work folder sits in the user's Documents; no user name is written in this public repo (VENDOR.md says "~/..." and the drift test expands it)
+const DEFAULT_UPSTREAM = path.join(os.homedir(), 'Documents', 'AI-PopUp-work', 'reels', '_kit3d', 'runner');
+const portable = (p) => {
+  const home = os.homedir().replace(/\\/g, '/'), full = p.replace(/\\/g, '/');
+  return full.toLowerCase().startsWith(`${home.toLowerCase()}/`) ? `~${full.slice(home.length)}` : full;
+};
 const VERSION = 'v1.3b';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const ENGINE = path.join(ROOT, 'src', 'reels', 'engine');
@@ -103,7 +109,7 @@ function vendorMd(v) {
   const changed = v.tests.filter((t) => t.adapted !== t.upstream).length;
   return `# Vendored reel engine (${VERSION})
 
-Source: ${v.upstream.replace(/\\/g, '/')}
+Source: ${portable(v.upstream)}
 Version: ${VERSION}
 Copied: ${new Date().toISOString().slice(0, 10)}
 

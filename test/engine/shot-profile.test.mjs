@@ -85,6 +85,47 @@ test('R2 repair3d: a seat time (params.seatT or one event) strictly inside the b
   }
 });
 
+// P06 kit fixes, item 3: the scene draws the contact on frame ceil(seat * 30 - 1e-6), the sound receipt puts the cue on round(seat * 30): for a seat time that is not
+// on the frame grid they are one frame (33 ms) apart, so a repair3d seat time must be a whole frame (SHOT-SEAT). secs = the shot length (spec.duration and beat b).
+const seat = (t, params, extra = {}, secs = 8) => { const [e, s] = repair(params, { ...extra, b: secs }); return shotCopy(t, (r) => e({ ...r, duration: secs }), s); };
+const seatErrors = (S) => lint(S).errors.filter((e) => e.code === 'SHOT-SEAT').map((e) => e.msg);
+
+test('R2 SHOT-SEAT: a repair3d seat time off the 30 fps frame grid (2.11 s, from params.seatT or the first event) is an error that names the nearest frame', (t) => {
+  for (const [how, params, extra] of [['params.seatT', { seatT: 2.11 }, {}], ['the first event', {}, { events: [2.11] }]]) {
+    assert.deepEqual(seatErrors(seat(t, params, extra)), ['beat b1: the contact time 2.11 s is not on a frame (30 fps): use 2.1 s (frame 63)'], how);
+  }
+});
+
+test('R2 SHOT-SEAT: seat times on the grid lint clean (4, 2.5, 2.1, 1 frame, 61 frames), a hero3d event is not judged, and the time in the message is itself accepted', (t) => {
+  for (const seatT of [4, 2.5, 2.1, 1 / 30, 61 / 30]) assert.deepEqual(codes(seat(t, { seatT })), [], `seatT ${seatT}`);
+  assert.deepEqual(codes(shotCopy(t, (r) => withBeat(r, { events: [2.11] }))), [], 'hero3d: an event time is just an event');
+});
+
+test('R2 SHOT-SEAT: the contact frame must be a rendered frame: 8.99 s in a 9 s shot is off the grid AND on frame 270 of 0-269; the last frame (269 / 30 s) is fine', (t) => {
+  assert.deepEqual(seatErrors(seat(t, { seatT: 8.99 }, {}, 9)), [
+    'beat b1: the contact time 8.99 s is not on a frame (30 fps): use 9 s (frame 270)',
+    'beat b1: the contact frame 270 is not rendered: the shot has 270 frames (0 to 269)']);
+  assert.deepEqual(codes(seat(t, { seatT: 269 / 30 }, {}, 9)), [], 'frame 269 is the last rendered frame of 9 s');
+});
+
+// P06 kit fixes, item 2: user data that has the wrong type is a lint ERROR, never a TypeError out of the lint
+test('R2 SPEC: beat.events that is not a list ("x", {}, 5) is one SPEC error in simple English and the lint goes on; null (no events) is fine', (t) => {
+  for (const events of ['x', {}, 5]) {
+    const errs = lint(shotCopy(t, (r) => withBeat(r, { events }))).errors;
+    assert.deepEqual(errs.filter((e) => e.code === 'SPEC').map((e) => e.msg), ['beat b1: events must be a list of times in seconds'], JSON.stringify(events));
+  }
+  assert.deepEqual(codes(shotCopy(t, (r) => withBeat(r, { events: null }))), [], 'events: null means no events');
+  const [e, s] = repair({}, { events: 'x' });
+  assert.ok(codes(shotCopy(t, e, s)).includes('SPEC'), 'a repair3d shot with events "x" and no params is an error, not a TypeError');
+});
+
+test('R2 SCENE: a spec.scenes entry that is not a path string (5, {}) is the SCENE error, not a TypeError', (t) => {
+  for (const file of [5, {}]) {
+    const errs = lint(shotCopy(t, (r) => ({ ...r, scenes: { shot: file } }))).errors;
+    assert.ok(errs.some((e) => e.code === 'SCENE' && /must be a file path/.test(e.msg)), `${JSON.stringify(file)}: got [${errs.map((x) => x.code)}]`);
+  }
+});
+
 test('R2 what stays legal: the scene as the template writes it (id replaced), LF or CRLF line ends, no params at all', (t) => {
   const lf = (s) => s.replace(/\r\n/g, '\n'), crlf = (s) => lf(s).replace(/\n/g, '\r\n');
   for (const [name, scene] of [['LF', lf], ['CRLF', crlf], ['templateSource form', () => templateSource('hero3d', { beatId: 'b1' })]]) assert.deepEqual(codes(shotCopy(t, (r) => r, scene)), [], name);
