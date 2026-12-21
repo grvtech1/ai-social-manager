@@ -34,15 +34,15 @@ const noStyle = (s) => assert.doesNotMatch(String(s), /\sstyle\s*=/i);
 const rx = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const attrs = (tag) => Object.fromEntries([...tag.matchAll(/([\w-]+)="([^"]*)"/g)].map((m) => [m[1], m[2]]));
 
-test('the page has one h1, the six groups in order in the menu (Safety first), and the first group is the one shown', () => {
+test('the page has one h1, the seven groups in order in the menu (Safety first), and the first group is the one shown', () => {
   const out = page('localhost');
   assert.equal(out.match(/<h1\b/g).length, 1);
   assert.match(out, new RegExp(`<h1[^>]*>${W.title}</h1>`));
   const nav = [...out.matchAll(/<button[^>]*data-go="([\w-]+)"/g)].map((m) => m[1]);
-  assert.deepEqual(nav, ['safety', 'reel-engine', 'brand', 'voice', 'ai', 'rules']);
+  assert.deepEqual(nav, ['safety', 'reel-engine', 'brand', 'voice', 'ai', 'accounts', 'rules']);
   const panels = [...out.matchAll(/<section class="set-panel"([^>]*)>/g)].map((m) => attrs(m[1]));
-  assert.deepEqual(panels.map((p) => p.id), ['set-p-safety', 'set-p-reel-engine', 'set-p-brand', 'set-p-voice', 'set-p-ai', 'set-p-rules']);
-  assert.deepEqual(panels.map((p) => 'hidden' in p || /\shidden\b/.test(out.match(new RegExp(`<section class="set-panel"[^>]*id="${p.id}"[^>]*>`))[0])), [false, true, true, true, true, true]);
+  assert.deepEqual(panels.map((p) => p.id), ['set-p-safety', 'set-p-reel-engine', 'set-p-brand', 'set-p-voice', 'set-p-ai', 'set-p-accounts', 'set-p-rules']);
+  assert.deepEqual(panels.map((p) => 'hidden' in p || /\shidden\b/.test(out.match(new RegExp(`<section class="set-panel"[^>]*id="${p.id}"[^>]*>`))[0])), [false, true, true, true, true, true, true]);
   assert.match(out, /data-go="safety"[^>]*aria-current="true"/);
   assert.doesNotMatch(out.match(/data-go="brand"[^>]*>/)[0], /aria-current/);
   noStyle(out);
@@ -55,10 +55,16 @@ test('the Safety panel leaves one slot for its own file, with the group name and
   assert.match(safety, /<div class="saf-slot" data-slot="safety"><\/div>/);
   assert.doesNotMatch(safety, /class="set-ctl|class="set-ro/);
   assert.equal(out.match(/data-slot="safety"/g).length, 1);
-  assert.doesNotMatch(out, /data-slot="(?!safety|ai")/, 'no other slot than the two live groups');
+  assert.doesNotMatch(out, /data-slot="(?!safety|ai"|accounts")/, 'no other slot than the live groups');
   const ai = out.match(/<section class="set-panel"[^>]*id="set-p-ai"[\s\S]*?<\/section>/)[0];
   assert.match(ai, /<div class="ai-slot" data-slot="ai"><\/div>/, 'the AI group leaves its own slot above its cards');
   assert.equal(out.match(/data-slot="ai"/g).length, 1);
+  const accounts = out.match(/<section class="set-panel"[^>]*id="set-p-accounts"[\s\S]*?<\/section>/)[0];
+  assert.match(accounts, /<h2 id="set-g-accounts">Accounts<\/h2>/);
+  assert.match(accounts, /<div class="acc-slot" data-slot="accounts"><\/div>/, 'the Accounts group leaves its own slot');
+  assert.doesNotMatch(accounts, /class="set-ctl|class="set-ro/);
+  assert.equal(out.match(/data-slot="accounts"/g).length, 1);
+  assert.equal(String(pageView(open('192.168.0.9'), { current: 'accounts' })).match(/data-slot="accounts"/g).length, 1, 'a phone has the Accounts slot too: it shows words only');
   assert.equal(String(pageView(open('192.168.0.9'), { current: 'ai' })).match(/data-slot="ai"/g).length, 1, 'a phone has the AI slot too: it shows words only');
   assert.equal(String(pageView(open('192.168.0.9'), { current: 'safety' })).match(/data-slot="safety"/g).length, 1, 'a phone has the slot too: it may stop and pause');
 });

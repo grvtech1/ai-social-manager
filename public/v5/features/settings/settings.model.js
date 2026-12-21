@@ -6,17 +6,18 @@ import { FIELDS, TAB_ORDER } from '../../../v2/features/settings/settings-b.fiel
 import { createEditStore, buildPatch, valueNow, isShown, parseControl, formatControl, isLaptopHost } from '../../../v2/features/settings/settings-b.logic.js';
 import { settings as W } from '../../strings/en.settings.js';
 import { AI_CARDS } from './ai.model.js';
+import { partOf } from './accounts.model.js';
 
 export { createEditStore, buildPatch, valueNow, isShown, formatControl };
 
 /**
  * The groups, in the order of the menu: Safety first (the stop and the pauses), then the Reel engine and sound, then the older sections in their
- * older order (AI sits where the older Settings had it, before the publishing rules).
+ * older order (AI sits where the older Settings had it, before the publishing rules; Accounts follows AI).
  */
-export const GROUP_IDS = Object.freeze(['safety', 'reel-engine', 'brand', 'voice', 'ai', 'rules']);
+export const GROUP_IDS = Object.freeze(['safety', 'reel-engine', 'brand', 'voice', 'ai', 'accounts', 'rules']);
 
-/** The groups that open with a live part drawn by its own file (the stop and the pauses; the AI chooser and instant switches): the page leaves a slot for it. */
-export const LIVE_GROUPS = Object.freeze(['safety', 'ai']);
+/** The groups that open with a live part drawn by its own file (the stop and the pauses; the AI chooser and instant switches; the accounts and phone access): the page leaves a slot for it. */
+export const LIVE_GROUPS = Object.freeze(['safety', 'ai', 'accounts']);
 
 /** The switches that change what EVERY video does: the page says so under each (strings: allVideos). */
 export const GLOBAL_SWITCHES = Object.freeze(['engineReels.enabled', 'engineReels.shotPromotion', 'production.sfx.enabled']);
@@ -52,10 +53,12 @@ export const defOf = (path) => (typeof path === 'string' && GROUP_OF_FIELD.has(p
 /**
  * Which group opens and which field to bring into view, from the router's parts: #/settings/<group>?field=<path>.
  * A field this screen draws opens its own group whatever the group part says; an unknown group opens the first one.
+ * In the Accounts group `field` names a part of it (a platform, the Facebook switch, phone access, Telegram) from a fixed list: it only scrolls there.
  */
 export function resolveTarget(rest = [], params = {}) {
   const field = typeof params?.field === 'string' && GROUP_OF_FIELD.has(params.field) ? params.field : null;
   const named = Array.isArray(rest) && GROUP_IDS.includes(rest[0]) ? rest[0] : null;
+  if (!field && named === 'accounts') return { group: 'accounts', field: partOf(params?.field) };
   return { group: field ? GROUP_OF_FIELD.get(field) : named ?? GROUP_IDS[0], field };
 }
 

@@ -107,7 +107,8 @@ export function cardView(card, { store, readOnly = false }) {
 }
 
 // A live group leaves a slot at the top of its panel: its own file draws what is not a field (the stop and the pauses; the AI chooser and switches).
-const liveSlot = (group) => (LIVE_GROUPS.includes(group.id) ? html`<div class="${group.id === 'safety' ? 'saf-slot' : 'ai-slot'}" data-slot="${group.id}"></div>` : '');
+const SLOT_CLASS = new Map([['safety', 'saf-slot'], ['ai', 'ai-slot'], ['accounts', 'acc-slot']]);
+const liveSlot = (group) => (LIVE_GROUPS.includes(group.id) ? html`<div class="${SLOT_CLASS.get(group.id) ?? ''}" data-slot="${group.id}"></div>` : '');
 const panelView = (group, ctx, current) => html`<section class="set-panel" id="set-p-${group.id}" aria-labelledby="set-g-${group.id}"${flag('hidden', group.id !== current)}><h2 id="set-g-${group.id}">${W.groups[group.id]}</h2><p class="set-about">${W.about[group.id]}</p>${liveSlot(group)}${group.cards.map((c) => cardView(c, ctx))}</section>`;
 
 /** The menu of groups: buttons, not links, so changing group keeps what has been typed. */

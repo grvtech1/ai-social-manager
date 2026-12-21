@@ -16,14 +16,14 @@ const SECTION_COUNTS = { voice: 61, brand: 33, rules: 47 };
 const ours = () => CARDS.filter((c) => c.group !== 'ai').flatMap((c) => c.defs); // the 141 older fields (the 32 AI fields are held by v5-settings-ai-model)
 
 test('the groups are Safety first, then Reel engine and sound, Brand, Voice, AI, Publishing rules (the older order)', () => {
-  assert.deepEqual(GROUP_IDS, ['safety', 'reel-engine', 'brand', 'voice', 'ai', 'rules']);
+  assert.deepEqual(GROUP_IDS, ['safety', 'reel-engine', 'brand', 'voice', 'ai', 'accounts', 'rules']);
   assert.deepEqual(GROUPS.map((g) => g.id), GROUP_IDS);
   for (const id of GROUP_IDS) assert.ok(W.groups[id], `a name for ${id}`);
   for (const id of GROUP_IDS) assert.ok(W.about[id], `a line about ${id}`);
 });
 
 test('Safety is a live group: it has no field card (the stop and the pauses act at once, not through Save), and the page leaves a slot for it', () => {
-  assert.deepEqual(LIVE_GROUPS, ['safety', 'ai']);
+  assert.deepEqual(LIVE_GROUPS, ['safety', 'ai', 'accounts']);
   assert.deepEqual(GROUPS.find((g) => g.id === 'safety').cards, []);
   assert.ok(CARDS.every((c) => c.group !== 'safety'));
   assert.ok(defOf('emergencyStop') === null && defOf('ops.paused.worker') === null, 'the switches are not settings the Save bar could send');
@@ -87,6 +87,15 @@ test('resolveTarget: a known field opens its own group and is named; an unknown 
   assert.deepEqual(resolveTarget([], { field: 'production.editorCards' }), { group: 'voice', field: 'production.editorCards' });
   assert.deepEqual(resolveTarget(['brand'], { field: 'ai.provider' }), { group: 'brand', field: null }, 'a field this screen does not draw is dropped');
   for (const odd of ['__proto__', 'constructor', '', 'a"b', ['x']]) assert.equal(resolveTarget([], { field: odd }).field, null, String(odd));
+});
+
+test('resolveTarget: in Accounts the field names a part from a fixed list; any other name is dropped, and a part name counts nowhere else', () => {
+  assert.deepEqual(resolveTarget(['accounts'], {}), { group: 'accounts', field: null });
+  for (const part of ['youtube', 'instagram', 'facebook', 'facebook-switch', 'phone', 'telegram']) assert.deepEqual(resolveTarget(['accounts'], { field: part }), { group: 'accounts', field: part }, part);
+  for (const odd of ['__proto__', 'constructor', 'toString', 'nope', 'devices', '', 'a"b', ['phone'], null, 3]) assert.deepEqual(resolveTarget(['accounts'], { field: odd }), { group: 'accounts', field: null }, String(odd));
+  assert.deepEqual(resolveTarget(['voice'], { field: 'phone' }), { group: 'voice', field: null });
+  assert.deepEqual(resolveTarget([], { field: 'telegram' }), { group: 'safety', field: null });
+  assert.deepEqual(resolveTarget(['accounts'], { field: 'production.coldOpen' }), { group: 'reel-engine', field: 'production.coldOpen' }, 'a setting still opens its own group');
 });
 
 test('fieldHref: a drawn field links to its group and field; anything else is just the Settings screen', () => {

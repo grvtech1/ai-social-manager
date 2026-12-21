@@ -10,6 +10,7 @@ import { pageView, barView } from './settings.view.js';
 import { rawOf, flipSwitch, showError, syncShown, reveal, resetBox, boxOf } from './settings.dom.js';
 import { mountSafety } from './safety.page.js';
 import { mountAi } from './ai.page.js';
+import { mountAccounts } from './accounts.page.js';
 import { aiLabelsIn } from './ai.words.js';
 import { ai as A } from '../../strings/en.ai.js';
 
@@ -37,6 +38,7 @@ export function drawPage(view, data, { target, back = null, win, doc, request, l
     paintBar(store.count());
     safety.redraw(); // the page's markup was written again: the Safety panel is drawn from what it already knows
     ai.redraw(); // and so is the live part of the AI group (from the edit store and what it already read)
+    accounts.redraw(); // and the Accounts group (its frame is written again; a token that was being typed is gone, which is the safe way)
   };
   const say = (kind, text) => { const line = $(kind === 'assertive' ? '#set-alert' : '#set-say'); if (line) line.textContent = text; };
   const focusStatus = () => { if (!view.contains(doc.activeElement)) $('#set-status')?.focus({ preventScroll: true }); };
@@ -48,6 +50,8 @@ export function drawPage(view, data, { target, back = null, win, doc, request, l
     say('polite', W.groups[id]);
     if (id === 'safety') safety.show(); // the stop and the pauses are read fresh each time the group is opened
     if (id === 'ai') ai.show(); // the keys, the free AIs' numbers and the saved AI's models are read each time too (reads only)
+    if (id === 'accounts') accounts.show(); // the accounts, the Facebook switch, phone access and Telegram are read each time too (reads only)
+    else accounts.wipe(); // moving to another group empties a typed token and hides a pairing code
   };
 
   // Every request of the save goes through here, so a refusal is known (its code, and the setting it names) when the controller reports it.
@@ -103,6 +107,15 @@ export function drawPage(view, data, { target, back = null, win, doc, request, l
   });
   stops.push(() => ai.destroy());
 
+  // The Accounts group: every change acts at once with its own small request (there is no Save for it). A phone sees words only; the app's own
+  // "laptop only" answer limits the page the same way.
+  const accounts = mountAccounts({
+    view, doc, win, request, listen, isAlive, reload,
+    phone: () => state.readOnly,
+    onPhone: () => { if (!state.readOnly) { state.readOnly = true; paintPage(); } },
+  });
+  stops.push(() => accounts.destroy());
+
   const controller = createSaveController({
     store, api: call, laptop: !model.readOnly,
     say: live((kind, text) => say(kind, aiLabelsIn(text))), paint: live(paintBar), showStatus: live((text, tone) => showStatus(aiLabelsIn(text), tone)), // the older save sentences name a field by its path: an AI field gets its words
@@ -145,7 +158,8 @@ export function drawPage(view, data, { target, back = null, win, doc, request, l
   view.removeAttribute('aria-busy');
   if (target.group === 'safety') safety.show();
   if (target.group === 'ai') ai.show();
-  if (target.field) reveal(view, target.field, showGroup);
+  if (target.group === 'accounts') accounts.show(target.field); // a deep link names a part: it only scrolls to it
+  else if (target.field) reveal(view, target.field, showGroup);
 
   listen('input', (ev) => changed(ev.target.closest('.set-ctl')));
   listen('change', (ev) => changed(ev.target.closest('.set-ctl')));

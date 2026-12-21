@@ -27,6 +27,8 @@ export const plainRequests = (api) => async (method, path, body) => {
     return await api(method, path, body);
   } catch (err) {
     const { text, path: field } = refusalOf(err);
-    throw Object.assign(new Error(text), { code: err?.code, status: err?.status, path: field });
+    // The Facebook Pages a "choose a Page" answer lists are the one thing a caller needs from `details`; nothing else of it comes through.
+    const pages = err?.code === 'choose_page' && Array.isArray(err.details?.pages) ? { details: { pages: err.details.pages } } : {};
+    throw Object.assign(new Error(text), { code: err?.code, status: err?.status, path: field }, pages);
   }
 };
