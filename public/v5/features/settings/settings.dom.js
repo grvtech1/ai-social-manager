@@ -1,12 +1,12 @@
 // App v5 (UI3 parity, slice A): the small DOM helpers of the Settings screen (read a control, flip a switch, show an error, bring a field
 // into view). Browser only; the rules they use are in settings.model.js and the words in settings.view.js.
 import { settings as W } from '../../strings/en.settings.js';
-import { defOf, valueNow, isShown } from './settings.model.js';
+import { defOf, valueNow, isShown, formatControl } from './settings.model.js';
 import { errorText } from './settings.view.js';
 import { fmt } from '../../strings/en.js';
 
-const FIELD = 'input:not([type="radio"]):not([type="checkbox"]), textarea, select';
-const CONTROLS = '.set-ctl, .set-ro';
+export const FIELD = 'input:not([type="radio"]):not([type="checkbox"]), textarea, select';
+export const CONTROLS = '.set-ctl, .set-ro';
 
 /** What a control holds now, before it is parsed: a string, a boolean (switch) or a list (many choices). */
 export function rawOf(ctl, def) {
@@ -37,6 +37,13 @@ export function showError(ctl, def, code) {
   if (ids.size) input.setAttribute('aria-describedby', [...ids].join(' ')); else input.removeAttribute('aria-describedby');
 }
 
+/** Puts a field's box back to a saved value (text and number boxes) and clears its error, for a field that was hidden with a wrong value in it. */
+export function resetBox(ctl, def, value) {
+  const input = ctl.querySelector(FIELD);
+  if (input) input.value = formatControl(def.kind, value);
+  showError(ctl, def, null);
+}
+
 /** After a change: a field that waits on another choice shows or hides at once, and so do the "more" fold and the "all wait" note of its card. */
 export function syncShown(root, store) {
   const valueOf = (p) => valueNow(store, p);
@@ -58,13 +65,14 @@ export function syncShown(root, store) {
 /** The box of one field. Looked up by comparing the name, never by building a selector from it. */
 export const boxOf = (root, path) => [...root.querySelectorAll(CONTROLS)].find((b) => b.dataset.path === path) ?? null;
 
-/** Opens the folds around a field, shows its group with `showGroup(id)`, and puts focus on its control. Returns whether it found it. */
+/** Opens the folds around a field, shows its group with `showGroup(id)`, and puts focus on its control (not on a hidden one). Returns whether it found it. */
 export function reveal(root, path, showGroup) {
   const box = boxOf(root, path);
   if (!box) return false;
   const panel = box.closest('.set-panel');
   if (panel?.hidden) showGroup(panel.id.replace(/^set-p-/, ''));
   for (let fold = box.closest('details'); fold; fold = fold.parentElement?.closest('details')) fold.open = true;
+  if (box.hidden) return true; // a field that waits on another choice has no box to focus on: the group and fold are open, that is all
   box.querySelector(`${FIELD}, [role="switch"], input[type="radio"]:checked, input[type="radio"], input[type="checkbox"]`)?.focus();
   return true;
 }

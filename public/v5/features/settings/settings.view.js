@@ -6,7 +6,7 @@ import { fmt } from '../../strings/en.js';
 import { settings as W } from '../../strings/en.settings.js';
 import { STRINGS as V2 } from '../../../v2/strings/en.js';
 import { uiHref } from '../../ui/text-links.js';
-import { GROUPS, valueNow, isShown, formatControl } from './settings.model.js';
+import { GROUPS, GLOBAL_SWITCHES, valueNow, isShown, formatControl } from './settings.model.js';
 
 const T = V2.settingsB;
 const plural = (n, forms) => fmt(forms[n === 1 ? 'one' : 'other'], { n });
@@ -14,13 +14,17 @@ const flag = (name, on) => (on ? raw(` ${name}`) : '');
 
 export const idFor = (path) => `set-${String(path).replace(/[^a-z0-9]+/gi, '-')}`;
 const words = (path) => T.f[path] ?? { label: path };
-const optionLabel = (path, value) => T.opt[path]?.[value] ?? String(value);
+// Own names only: a saved value such as 'constructor' must not find a function on the object's prototype.
+const optionLabel = (path, value) => {
+  const names = Object.hasOwn(T.opt, path) ? T.opt[path] : null;
+  return names && Object.hasOwn(names, value) ? names[value] : String(value);
+};
 
 /** The sentence of an error key for one field ("Enter a number from 0.7 to 1.4."). */
 export const errorText = (code, def = {}) => fmt(T.errors[code] ?? T.errors.number, { min: def.min ?? def.lineMin, max: def.max ?? def.lineMax });
 
 const hintAt = (id, hint, tag = 'p') => (hint ? html`<${raw(tag)} class="set-hint" id="${id}-hint">${hint}</${raw(tag)}>` : '');
-const describedBy = (id, hint) => (hint ? html` aria-describedby="${id}-hint"` : '');
+const describedBy = (id, hint, extra = '') => { const ids = [hint ? `${id}-hint` : '', extra].filter(Boolean).join(' '); return ids ? html` aria-describedby="${ids}"` : ''; };
 const labelFor = (id, text) => html`<label class="set-label" for="${id}">${text}</label>`;
 
 function textControl(def, value, id, w) {
@@ -50,12 +54,15 @@ function choiceControl(def, value, id, w) {
 
 function switchControl(def, value, id, w) {
   const on = value === true;
-  return html`<div class="set-sw"><div class="set-sw-text"><span class="set-label" id="${id}-l">${w.label}</span>${hintAt(id, w.hint, 'span')}</div><button type="button" class="tg${on ? ' on' : ''}" role="switch" id="${id}" aria-checked="${on ? 'true' : 'false'}" aria-labelledby="${id}-l"${describedBy(id, w.hint)}><span class="trk" aria-hidden="true"></span><span class="tg-w">${on ? W.on : W.off}</span></button></div>`;
+  const all = GLOBAL_SWITCHES.includes(def.path); // a switch that acts on every video says so, in one line
+  const allLine = all ? html`<span class="set-hint set-all" id="${id}-all">${W.allVideos}</span>` : '';
+  return html`<div class="set-sw"><div class="set-sw-text"><span class="set-label" id="${id}-l">${w.label}</span>${hintAt(id, w.hint, 'span')}${allLine}</div><button type="button" class="tg${on ? ' on' : ''}" role="switch" id="${id}" aria-checked="${on ? 'true' : 'false'}" aria-labelledby="${id}-l"${describedBy(id, w.hint, all ? `${id}-all` : '')}><span class="trk" aria-hidden="true"></span><span class="tg-w">${on ? W.on : W.off}</span></button></div>`;
 }
 
 function colourControl(def, value, id, w) {
-  const hex = /^#[0-9a-f]{6}$/i.test(String(value)) ? String(value) : null; // no valid saved colour: the picker starts at the browser's own colour
-  return html`${labelFor(id, w.label)}<div class="set-colour"><input class="set-pick" id="${id}" type="color"${hex ? html` value="${hex}"` : ''}${describedBy(id, w.hint)}><code class="set-hex">${hex ?? ''}</code></div>${hintAt(id, w.hint)}`;
+  // No valid saved colour: the picker shows the browser's own colour but the page says "Not set", and nothing is written until one is picked.
+  const hex = /^#[0-9a-f]{6}$/i.test(String(value)) ? String(value) : null;
+  return html`${labelFor(id, w.label)}<div class="set-colour"><input class="set-pick" id="${id}" type="color"${hex ? html` value="${hex}"` : ''}${describedBy(id, w.hint)}><code class="set-hex">${hex ?? W.notSet}</code></div>${hintAt(id, w.hint)}`;
 }
 
 const CONTROL = Object.freeze({ select: selectControl, seg: choiceControl, multi: choiceControl, switch: switchControl, color: colourControl });
@@ -82,13 +89,14 @@ export function controlView(def, value, { hidden = false, readOnly = false } = {
 export function cardView(card, { store, readOnly = false }) {
   const shownNow = (d) => isShown(d, (p) => valueNow(store, p));
   const edits = store.entries();
-  const draw = (d) => controlView(d, store.baselineValue(d.path), { hidden: !shownNow(d), readOnly });
+  // A page that turned read-only after a change was typed still shows what was typed (as words); an editable page shows the saved value.
+  const draw = (d) => controlView(d, readOnly ? valueNow(store, d.path) : store.baselineValue(d.path), { hidden: !shownNow(d), readOnly });
   const main = card.defs.filter((d) => d.level !== 'more');
   const more = card.defs.filter((d) => d.level === 'more');
   const moreShown = more.filter(shownNow);
   const open = moreShown.some((d) => edits.has(d.path));
   const waits = card.defs.length > 0 && card.defs.every((d) => d.showIf);
-  const note = waits ? html`<p class="set-note" data-when-empty${flag('hidden', card.defs.some(shownNow))}>${T.autoOnly}</p>` : '';
+  const note = waits ? html`<p class="set-note" data-when-empty${flag('hidden', card.defs.some(shownNow))}>${W.autoOnly}</p>` : '';
   const fold = more.length ? html`<details class="set-more"${flag('open', open)}${flag('hidden', moreShown.length === 0)}><summary>${fmt(W.more, { n: moreShown.length })}</summary><div class="set-fields">${more.map(draw)}</div></details>` : '';
   const id = `set-c-${card.id}`;
   return html`<section class="set-card" aria-labelledby="${id}"><h3 id="${id}">${T.tabs[card.section][card.tab]}</h3>${note}<div class="set-fields">${main.map(draw)}</div>${fold}</section>`;
@@ -109,19 +117,25 @@ const problemNames = (problems) => [...new Set(problems.map((p) => {
 export const problemsNote = (problems) => (Array.isArray(problems) && problems.length
   ? html`<p class="set-note" data-tone="warn">${fmt(T.page.problems, { list: problemNames(problems).join(', ') })}</p>` : '');
 
-/** The save bar (only while something is unsaved) and the status line (what happened to the last save). `status`: { text, tone: ok | error }. */
-export function barView({ count = 0, status = null }) {
+/**
+ * The save bar and the status line (what happened to the last save). `status`: { text, tone: ok | error }. While something is unsaved the bar holds
+ * the count, the two buttons and, under them, the status (one small bar, so it never hides much of the page). With nothing unsaved the status is
+ * one quiet line. A read-only page has no buttons at all, whatever is waiting: only the status line.
+ */
+export function barView({ count = 0, status = null, readOnly = false }) {
   const line = status ? html`<p class="set-status" id="set-status" tabindex="-1" data-tone="${status.tone}">${status.text}</p>` : '';
-  if (!Number.isInteger(count) || count <= 0) return line;
-  return html`${line}<div class="set-savebar" role="region" aria-label="${W.bar.region}"><p>${plural(count, W.bar.unsaved)}</p><div class="set-act"><button type="button" class="btn sm" data-act="discard">${W.bar.discard}</button><button type="button" class="btn k" data-act="save">${plural(count, W.bar.save)}</button></div></div>`;
+  if (readOnly || !Number.isInteger(count) || count <= 0) return line;
+  return html`<div class="set-savebar" role="region" aria-label="${W.bar.region}"><p class="set-count">${plural(count, W.bar.unsaved)}</p><div class="set-act"><button type="button" class="btn sm" data-act="discard">${W.bar.discard}</button><button type="button" class="btn k" data-act="save">${plural(count, W.bar.save)}</button></div>${line}</div>`;
 }
 
 export const loadingView = () => html`<div class="wrap"><p class="board-state" role="status">${W.loading}</p></div>`;
-export const failedView = (message) => html`<div class="wrap"><div class="board-state" role="alert"><span>${message}</span><button type="button" class="btn sm" data-act="retry">${W.retry}</button></div></div>`;
+/** The failed state: one sentence and, unless trying again cannot help (`retry: false`), a Try again button. */
+export const failedView = (message, { retry = true } = {}) => html`<div class="wrap"><div class="board-state" role="alert"><span>${message}</span>${retry ? html`<button type="button" class="btn sm" data-act="retry">${W.retry}</button>` : ''}</div></div>`;
 
 /** The whole screen: heading, notes, the menu, every group (only `current` is shown), the bar slot, two live lines and the "Older screens" line. */
 export function pageView(model, { current = GROUPS[0].id } = {}) {
   const ctx = { store: model.store, readOnly: model.readOnly };
   const note = model.readOnly ? html`<p class="set-note" data-tone="info">${W.phoneLine}</p>` : html`<p class="set-note">${W.saveHint}</p>`;
-  return html`<div class="wrap set-page" data-screen="settings"><header class="set-head"><h1 id="set-h">${W.title}</h1><p class="set-intro">${W.intro}</p></header>${note}${problemsNote(model.problems)}<div class="set-layout">${navView(GROUPS, current)}<div class="set-main">${GROUPS.map((g) => panelView(g, ctx, current))}</div></div><div class="set-bar" id="set-bar"></div><p class="set-live" id="set-say" role="status" aria-live="polite"></p><p class="set-live" id="set-alert" role="alert"></p><p class="set-older"><b>${W.olderTitle}</b> ${W.olderHelp} <a class="tlink" href="${uiHref(2)}">${W.olderLink}</a></p></div>`;
+  const intro = model.readOnly ? '' : html`<p class="set-intro">${W.intro}</p>`; // "a change counts only after you press Save" means nothing where nothing can change
+  return html`<div class="wrap set-page" data-screen="settings"><header class="set-head"><h1 id="set-h">${W.title}</h1>${intro}</header>${note}${problemsNote(model.problems)}<div class="set-layout">${navView(GROUPS, current)}<div class="set-main">${GROUPS.map((g) => panelView(g, ctx, current))}</div></div><div class="set-bar" id="set-bar"></div><p class="set-live" id="set-say" role="status" aria-live="polite"></p><p class="set-live" id="set-alert" role="alert"></p><p class="set-older"><b>${W.olderTitle}</b> ${W.olderHelp} <a class="tlink" href="${uiHref(2)}">${W.olderLink}</a></p></div>`;
 }

@@ -5,7 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { FIELDS } from '../public/v2/features/settings/settings-b.fields.js';
 import {
-  GROUP_IDS, GROUPS, CARDS, defOf, resolveTarget, fieldHref, openModel, parseFor, refusalText,
+  GROUP_IDS, GROUPS, CARDS, GLOBAL_SWITCHES, defOf, resolveTarget, fieldHref, openModel, parseFor, refusalText, hiddenErrors,
   createEditStore, buildPatch, valueNow, isShown,
 } from '../public/v5/features/settings/settings.model.js';
 import { settings as W } from '../public/v5/strings/en.settings.js';
@@ -179,4 +179,57 @@ test('refusalText: the phone and the local-only refusals have their own plain se
   assert.equal(refusalText({ code: 'invalid', message: 'Already done.' }), 'Already done.');
   assert.equal(refusalText(null), W.refusal.other);
   assert.equal(refusalText({ message: '' }), W.refusal.other);
+});
+
+test('B-5: a stale page (csrf or bad_origin) says it is out of date; the word CSRF is never shown', () => {
+  for (const code of ['csrf', 'bad_origin']) {
+    const text = refusalText({ code, status: 403, message: 'Missing or invalid CSRF token — reload the page' });
+    assert.equal(text, W.refusal.stale);
+    assert.equal(text, 'This page is out of date. Reload it, then save again.');
+    assert.doesNotMatch(text, /csrf|token|origin/i);
+  }
+});
+
+// ---------- F-round: a tick that only changes the order is not a change ----------
+test('parseFor with the saved list: the same ticks in another order are the saved list itself, so nothing counts as changed', () => {
+  const def = defOf('publishing.platforms');
+  const saved = ['instagram', 'youtube']; // the older option order is youtube first
+  assert.deepEqual(parseFor(def, ['youtube', 'instagram'], saved).value, saved, 'untick and tick again: the saved order, the same list');
+  const store = createEditStore({ settings: { publishing: { platforms: saved } }, memory: {} });
+  const { value, error } = parseFor(def, ['youtube', 'instagram'], saved);
+  store.apply(def.path, value, error);
+  assert.equal(store.count(), 0, 'no change to save');
+});
+
+test('parseFor with the saved list: saved picks keep their saved place, a new pick goes after them in the option order', () => {
+  const def = defOf('publishing.platforms');
+  assert.deepEqual(parseFor(def, ['instagram', 'youtube', 'facebook'], ['instagram', 'youtube']).value, ['instagram', 'youtube', 'facebook']);
+  assert.deepEqual(parseFor(def, ['youtube'], ['instagram', 'youtube']).value, ['youtube'], 'a removed pick is gone');
+  assert.deepEqual(parseFor(def, ['facebook', 'youtube'], undefined).value, ['youtube', 'facebook'], 'no saved list: the option order, as before');
+  assert.deepEqual(parseFor(def, ['facebook'], 'not a list').value, ['facebook']);
+});
+
+// ---------- F-round: a hidden field never blocks the save ----------
+test('hiddenErrors: a field that waits on another choice, is hidden now and has an invalid edit is named; a shown one or a valid edit is not', () => {
+  const store = createEditStore({ settings: { production: { voice: { provider: 'kokoro', kokoroSpeed: 1.1 } } }, memory: {} });
+  store.apply('production.voice.kokoroSpeed', 'abc', 'number');
+  assert.deepEqual(hiddenErrors(store), [], 'the Kokoro field is shown while Kokoro is picked');
+  store.apply('production.voice.provider', 'sapi', null);
+  assert.deepEqual(hiddenErrors(store), ['production.voice.kokoroSpeed'], 'now it is hidden with a bad value in it');
+  store.apply('production.voice.kokoroSpeed', 1.2, null);
+  assert.deepEqual(hiddenErrors(store), [], 'a valid edit is kept, not dropped');
+});
+
+// ---------- F-round: the three switches that change every video ----------
+test('F7: the three first-group switches that change every video are named', () => {
+  assert.deepEqual([...GLOBAL_SWITCHES], ['engineReels.enabled', 'engineReels.shotPromotion', 'production.sfx.enabled']);
+  for (const path of GLOBAL_SWITCHES) assert.equal(defOf(path)?.kind, 'switch', path);
+  assert.ok(Object.isFrozen(GLOBAL_SWITCHES));
+});
+
+// ---------- F8: who may change settings is decided by the host, not by the width ----------
+test('F8: the model knows the host and nothing about the screen width; a laptop address is writable at any width, and a phone address never is', () => {
+  const data = { settings: BASE().settings, memory: BASE().memory, problems: [] };
+  assert.equal(openModel({ data, hostname: 'localhost', width: 320 }).readOnly, false, 'narrow window on the laptop');
+  assert.equal(openModel({ data, hostname: '192.168.1.20', width: 1920 }).readOnly, true, 'wide screen on a phone address');
 });

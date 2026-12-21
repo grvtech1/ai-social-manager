@@ -15,6 +15,10 @@ export const settings = Object.freeze({
     rules: 'When and where videos go out, what the app may do by itself, and how it treats comments.',
   }),
   more: 'More options ({n})',
+  allVideos: 'This changes it for all your videos.', // under the switches that act on every video
+  notSet: 'Not set', // a colour with no saved value: nothing is sent until one is picked
+  // Our own words for the older note on the automatic rules: this screen has cards, not tabs.
+  autoOnly: 'These rules apply only when "How videos go out" is set to "Post by itself" (in the card called When and where).',
   on: 'On',
   off: 'Off',
   saveHint: 'Press Ctrl+S to save your changes.',
@@ -37,5 +41,7 @@ export const settings = Object.freeze({
     laptop: 'Change this at the laptop.',
     local: 'This setting can only be changed on the laptop itself, outside this page.',
     other: 'The app did not accept this change.',
+    stale: 'This page is out of date. Reload it, then save again.',
+    more: 'And {n} more.',
   }),
 });

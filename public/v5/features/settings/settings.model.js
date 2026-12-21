@@ -11,6 +11,9 @@ export { createEditStore, buildPatch, valueNow, isShown, formatControl };
 /** The groups, in the order of the menu: the Reel engine and sound first, then the older sections in their older order. */
 export const GROUP_IDS = Object.freeze(['reel-engine', 'brand', 'voice', 'rules']);
 
+/** The switches that change what EVERY video does: the page says so under each (strings: allVideos). */
+export const GLOBAL_SWITCHES = Object.freeze(['engineReels.enabled', 'engineReels.shotPromotion', 'production.sfx.enabled']);
+
 const MOVED = Object.freeze(['production.coldOpen']); // drawn with the sound settings, not with Video
 const WITH_REEL = Object.freeze(['reel', 'sound']); // tabs of the older Voice and video section that open the first group
 const older = new Map(Object.values(FIELDS).flatMap((tabs) => Object.values(tabs).flat()).map((d) => [d.path, d]));
@@ -63,13 +66,38 @@ export function openModel({ data, hostname }) {
 }
 
 const AS_TEXT = new Set(['select', 'seg', 'textarea']);
-/** What a control's raw value becomes: { value, error } (error is a key the view turns into words, or null). */
-export const parseFor = (def, raw) => parseControl(AS_TEXT.has(def.kind) ? 'text' : def.kind, raw, def);
 
-/** The server's refusal in plain words: the two refusals that name a file or a rule get their own sentence; any other answer keeps its words. */
+/**
+ * A tick list keeps the saved order: the older parse puts picks in the option order, so ticking a box off and on would "change" a list that
+ * holds the same picks. Saved picks keep their saved place; a new pick goes after them, in the option order.
+ */
+function keepSavedOrder(picked, saved) {
+  if (!Array.isArray(saved)) return picked;
+  const kept = saved.filter((v) => picked.includes(v));
+  return [...kept, ...picked.filter((v) => !kept.includes(v))];
+}
+
+/** What a control's raw value becomes: { value, error } (error is a key the view turns into words, or null). `saved` = the saved value, for tick lists. */
+export function parseFor(def, raw, saved) {
+  const parsed = parseControl(AS_TEXT.has(def.kind) ? 'text' : def.kind, raw, def);
+  return def.kind === 'multi' ? { ...parsed, value: keepSavedOrder(parsed.value, saved) } : parsed;
+}
+
+/**
+ * Fields that wait on another choice, are hidden now, and hold an invalid edit. The save would refuse them and focus a box nobody can see,
+ * so the page drops these edits (the saved value comes back) as soon as the field is hidden.
+ */
+export function hiddenErrors(store) {
+  const valueOf = (p) => valueNow(store, p);
+  const bad = new Set(store.errors().map((e) => e.path));
+  return CARDS.flatMap((c) => c.defs).filter((d) => d.showIf && bad.has(d.path) && !isShown(d, valueOf)).map((d) => d.path);
+}
+
+/** The server's refusal in plain words: the refusals that name a file, a rule or a token get their own sentence; any other answer keeps its words. */
 export function refusalText(err) {
   if (err?.code === 'laptop_only') return W.refusal.laptop;
   if (err?.code === 'local_only') return W.refusal.local;
+  if (err?.code === 'csrf' || err?.code === 'bad_origin') return W.refusal.stale; // a page opened before the app restarted: "reload", never "CSRF"
   const text = String(err?.message ?? '').trim();
   if (!text) return W.refusal.other;
   return /[.!?]$/.test(text) ? text : `${text}.`;

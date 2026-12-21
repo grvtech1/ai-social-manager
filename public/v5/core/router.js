@@ -1,5 +1,6 @@
 // App v5: its own small hash router (v2's router imports v2's routes, so it is not reused). Pure at import.
 import { parseHash } from '../../v2/core/route-parse.js';
+import { leaveGuard } from '../../v2/core/leave-guard.js';
 import { STRINGS } from '../strings/en.js';
 
 const HOME = 'home';
@@ -16,16 +17,75 @@ export function resolveRoute(hash, known) {
  * routes: { name: () => import(...) } whose module exports mount(view, route) -> optional cleanup().
  * Mounts the route for the current hash and again on every hashchange (not when it is the route already shown).
  * A route that cannot open leaves a short message with a Reload button. Returns stop().
+ *
+ * The leave veto is v2's contract (v2/core/leave-guard.js): the page on screen may register ONE guard, and on every change to another route the
+ * router asks it BEFORE it destroys or replaces the page. true: go on. false: stay. A promise: the page is asking him; the old address is put back
+ * (history.go by the distance the browser moved where the Navigation API tells it, else replaceState) and the router goes on only after a yes,
+ * once, with no second question for that move. One question at a time. A guard that throws counts as "stay". A plain fragment is not a move.
+ * The last four options are the ways the router moves the browser; tests pass spies.
  */
-export function createRouter({ routes, view, win = globalThis.window, onError = (err) => console.error('The page could not open', err) }) {
+export function createRouter({
+  routes, view, win = globalThis.window, onError = (err) => console.error('The page could not open', err),
+  leave = leaveGuard,
+  index = () => win?.navigation?.currentEntry?.index ?? null,
+  traverse = (delta) => win?.history?.go?.(delta),
+  restore = (hash) => win?.history?.replaceState?.(null, '', hash || '#'),
+  goTo = (hash) => { win.location.hash = hash; },
+}) {
   let cleanup = null;
   let shown = null; // key of the route that is mounted now
   let turn = 0;
+  let shownHash = null; // the address of the page on screen (to put back after a move that was refused)
+  let shownIndex = null; // its history entry, where the Navigation API tells
+  let undoing = null; // the address our own history.go() is about to bring back: that one hashchange is not a move
+  let asking = false; // the page is asking him: one question at a time
+  let approvedFor = null; // the address he agreed to go to: that one move is not asked about again
+  let questionGen = 0; // an answer that comes after another page was drawn (or after stop) is dropped
   const end = () => {
     if (typeof cleanup === 'function') cleanup();
     cleanup = null;
     shown = null;
+    leave.clear(); // the page takes its guard with it; the next page registers its own
   };
+  function undoMove() {
+    const now = index();
+    if (now !== null && shownIndex !== null && now !== shownIndex) {
+      undoing = shownHash;
+      traverse(shownIndex - now);
+    } else {
+      restore(shownHash);
+    }
+  }
+  /** May the page on screen be left for the address `target`? true: go on. false: the move was undone (an answer, if he is asked, comes later). */
+  function mayLeave(target) {
+    const ask = leave.get();
+    if (shown === null || !ask || target === shownHash) return true;
+    if (asking) {
+      undoMove();
+      return false;
+    }
+    let verdict;
+    try {
+      verdict = ask({ from: shownHash, to: target });
+    } catch (err) {
+      console.error('A page could not answer the leave question; it stays', err);
+      verdict = false;
+    }
+    if (verdict === true) return true;
+    undoMove();
+    if (typeof verdict?.then !== 'function') return false;
+    asking = true;
+    const ticket = questionGen;
+    Promise.resolve(verdict).then((ok) => {
+      if (ok === true && ticket === questionGen) {
+        approvedFor = target;
+        goTo(target);
+      }
+    }).catch((err) => {
+      console.error('A page could not answer the leave question; it stays', err);
+    }).finally(() => { asking = false; });
+    return false;
+  }
   function showFailure() {
     end();
     view.innerHTML = `<div class="wrap"><div class="board-state" role="alert"><span>${S.openFailed}</span><button type="button" class="btn sm">${S.reload}</button></div></div>`;
@@ -36,9 +96,21 @@ export function createRouter({ routes, view, win = globalThis.window, onError = 
     // A plain fragment (the skip link, #preflight) leaves the page alone, but on the first load it still opens Home.
     const route = resolveRoute(win.location.hash, Object.keys(routes)) ?? (turn === 0 ? resolveRoute('', [HOME]) : null);
     if (!route) return;
-    const mine = ++turn;
+    const hash = win.location.hash;
+    if (undoing !== null) {
+      const expected = undoing;
+      undoing = null;
+      if (hash === expected) return; // the walk back we asked for is not a move
+    }
+    const approved = approvedFor !== null && approvedFor === hash;
+    approvedFor = null;
     const key = JSON.stringify(route);
     if (key === shown) return;
+    if (!approved && !mayLeave(hash)) return; // the page on screen is asked BEFORE anything is destroyed or replaced
+    const mine = ++turn;
+    shownHash = hash;
+    shownIndex = index();
+    questionGen += 1;
     try {
       const mod = await routes[route.name]();
       if (mine !== turn) return; // a newer navigation won
@@ -62,6 +134,7 @@ export function createRouter({ routes, view, win = globalThis.window, onError = 
   onChange();
   return () => {
     win.removeEventListener('hashchange', onChange);
+    questionGen += 1; // a late answer goes nowhere
     end();
   };
 }

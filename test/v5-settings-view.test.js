@@ -85,7 +85,7 @@ test('a switch is a real switch button: name from its label, state in aria-check
   const id = idFor('engineReels.enabled');
   assert.equal(btn(on)['aria-labelledby'], `${id}-l`);
   assert.match(on, new RegExp(`id="${id}-l"[^>]*>${rx(T.f['engineReels.enabled'].label)}<`));
-  assert.match(on, new RegExp(`aria-describedby="${id}-hint"`));
+  assert.match(on, new RegExp(`aria-describedby="${id}-hint ${id}-all"`), 'the hint and the all-videos line');
   assert.match(on, new RegExp(`id="${id}-hint"[^>]*>${rx(T.f['engineReels.enabled'].hint.slice(0, 20))}`));
   assert.match(on, /data-kind="switch"/);
 });
@@ -298,4 +298,106 @@ test('"Older screens": one quiet line with a link to the older look, and the pag
   assert.match(out, /class="set-older"[^>]*>[\s\S]*?Older screens/);
   assert.equal((out.match(/href="\/\?ui=2"/g) ?? []).length, 1);
   assert.match(out, /<a [^>]*href="\/\?ui=2"[^>]*>Open the older screens<\/a>/);
+});
+
+// ---------- fix round ----------
+test('F5: a saved value that is the name of an object function ("constructor", "toString") is shown as itself, never as a function', () => {
+  const data = saved();
+  data.settings.production.coldOpen = 'constructor';
+  data.settings.production.motion = 'toString';
+  data.settings.production.voice.provider = 'valueOf';
+  data.settings.publishing.platforms = ['__proto__', 'hasOwnProperty'];
+  const model = openModel({ data: { ...data, problems: [] }, hostname: 'localhost' });
+  const out = String(pageView(model, { current: 'voice' }));
+  assert.match(out, /<option value="valueOf" selected>valueOf<\/option>/, 'an odd saved pick is kept as its own choice, named by itself');
+  assert.doesNotMatch(out, /function|\[native code\]|\[object/i);
+  const phone = String(pageView(openModel({ data: { ...data, problems: [] }, hostname: '192.168.1.20' }), { current: 'voice' }));
+  assert.doesNotMatch(phone, /function|\[native code\]|\[object/i);
+  assert.match(phone, /set-ro-v">constructor</, 'the phone shows the word too');
+  assert.match(phone, /set-ro-v">toString</);
+  assert.match(phone, /set-ro-v">valueOf</);
+  assert.match(phone, /set-ro-v">__proto__, hasOwnProperty</);
+});
+
+test('F7: the three switches that change every video each say so in one plain line; no other switch does', () => {
+  const out = page('localhost', 'reel-engine');
+  const lines = out.match(/This changes it for all your videos\./g) ?? [];
+  assert.equal(lines.length, 3);
+  assert.equal(W.allVideos, 'This changes it for all your videos.');
+  for (const path of ['engineReels.enabled', 'engineReels.shotPromotion', 'production.sfx.enabled']) {
+    const box = String(controlView(defOf(path), true, {}));
+    assert.match(box, new RegExp(`id="${idFor(path)}-all"[^>]*>${rx(W.allVideos)}<`), path);
+    assert.match(box, new RegExp(`aria-describedby="[^"]*${idFor(path)}-all`), `${path}: the switch is described by the line`);
+  }
+  assert.doesNotMatch(String(controlView(defOf('production.tighten.enabled'), false, {})), /all your videos/);
+  assert.doesNotMatch(page('localhost', 'voice'), /set-production-tighten-enabled-all/);
+});
+
+test('F6b: a colour with no saved colour says "Not set", has no empty hex, and sends nothing until one is picked', () => {
+  const data = saved();
+  data.settings.brand.colors.primary = 'not-a-colour';
+  delete data.settings.brand.colors.secondary;
+  const box = String(controlView(defOf('brand.colors.primary'), 'not-a-colour', {}));
+  assert.match(box, /<code class="set-hex">Not set<\/code>/);
+  assert.doesNotMatch(box, /<code class="set-hex"><\/code>/);
+  assert.doesNotMatch(box, /<input[^>]*type="color"[^>]*\svalue=/, 'no value is written into the picker');
+  const set = String(controlView(defOf('brand.colors.primary'), '#3b63ff', {}));
+  assert.match(set, /<code class="set-hex">#3b63ff<\/code>/);
+  assert.equal(W.notSet, 'Not set');
+});
+
+test('B-7: the phone page drops the "press Save" intro and the Ctrl+S hint; the laptop page keeps both; the one line is there once', () => {
+  const phone = page('192.168.1.20');
+  assert.doesNotMatch(phone, /A change counts only after you press Save|Press Ctrl\+S/);
+  assert.doesNotMatch(phone, /class="set-intro"/);
+  assert.equal(phone.match(/Change this at the laptop/g).length, 1);
+  const laptop = page('localhost');
+  assert.match(laptop, /class="set-intro"[^>]*>[^<]*A change counts only after you press Save/);
+  assert.match(laptop, /Press Ctrl\+S/);
+});
+
+test('B-7: the note on the automatic rules names the card, not a tab', () => {
+  const out = page('localhost', 'rules');
+  assert.match(out, /\(in the card called When and where\)/);
+  assert.doesNotMatch(out, /When and where tab/);
+  assert.equal(W.autoOnly, 'These rules apply only when "How videos go out" is set to "Post by itself" (in the card called When and where).');
+  const waits = CARDS.filter((c) => c.defs.length > 0 && c.defs.every((d) => d.showIf));
+  assert.ok(waits.length >= 1, 'at least one card waits on the mode');
+});
+
+test('the bar: the status sits inside the save bar under the buttons (one small bar), and alone it is one quiet line', () => {
+  const both = String(barView({ count: 2, status: { text: 'Settings were not saved. It failed.', tone: 'error' } }));
+  const bar = both.match(/<div class="set-savebar"[\s\S]*<\/div>$/)?.[0] ?? '';
+  assert.match(bar, /<p class="set-status" id="set-status" tabindex="-1" data-tone="error">Settings were not saved\. It failed\.<\/p><\/div>$/, 'the status is the last thing inside the bar');
+  assert.ok(bar.indexOf('data-act="save"') < bar.indexOf('id="set-status"'), 'under the buttons');
+  assert.doesNotMatch(both.replace(bar, ''), /set-status/, 'not above the bar');
+  const alone = String(barView({ count: 0, status: { text: 'Saved 2 changes.', tone: 'ok' } }));
+  assert.match(alone, /^<p class="set-status" id="set-status" tabindex="-1" data-tone="ok">Saved 2 changes\.<\/p>$/);
+  assert.equal(String(barView({ count: 0, status: null })), '');
+});
+
+test('F8: a read-only page has no save control at all, even with changes waiting; only the status line shows', () => {
+  const out = String(barView({ count: 3, status: { text: W.refusal.laptop, tone: 'error' }, readOnly: true }));
+  assert.doesNotMatch(out, /<button|data-act|set-savebar/);
+  assert.match(out, /set-status[^>]*>Change this at the laptop\.</);
+  assert.equal(String(barView({ count: 3, status: null, readOnly: true })), '');
+});
+
+test('F8: a page that turned read-only after a typed change still shows the typed values, as words', () => {
+  const model = open('localhost');
+  model.store.apply('production.coldOpen', 'off', null);
+  model.store.apply('brand.name', 'Typed name', null);
+  const out = String(pageView({ ...model, readOnly: true }, { current: 'brand' }));
+  assert.doesNotMatch(out, /<input|<select|<textarea|role="switch"|set-ctl/);
+  assert.match(out, /Typed name/);
+  const first = String(pageView({ ...model, readOnly: true }, { current: 'reel-engine' }));
+  assert.match(first, /set-ro-v">Off</, 'the cold open the user chose is the value shown');
+  assert.equal(first.match(/Change this at the laptop/g).length, 1);
+});
+
+test('the failed state without a Try again button, for a refusal that retrying cannot fix', () => {
+  assert.match(String(failedView('x')), /data-act="retry"/);
+  const out = String(failedView(W.phoneLine, { retry: false }));
+  assert.doesNotMatch(out, /button|retry/);
+  assert.match(out, /role="alert"[^>]*><span>Change this at the laptop</);
 });

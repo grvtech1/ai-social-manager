@@ -35,3 +35,20 @@ test('plainRequests: the phone and local-only refusals become plain sentences, w
   await assert.rejects(refuse('local_only', 'piperExe can only be set on this PC, in data\\local-tools.json')('PUT', '/api/settings', {}), (err) => err.message === W.refusal.local && !/json|\\/.test(err.message));
   await assert.rejects(refuse('invalid', 'Brand name is too long')('PUT', '/api/settings', {}), (err) => err.message === 'Brand name is too long.' && err.code === 'invalid');
 });
+
+test('B-2: a 422 for one field comes back naming the field and its rule, with the path to focus on the error', async () => {
+  const details = [{ path: 'production.tighten.maxPause', message: 'Too big: expected number to be <=2' }];
+  const request = plainRequests(async () => { throw Object.assign(new Error('Settings are invalid'), { code: 'validation_failed', status: 422, details }); });
+  await assert.rejects(request('PUT', '/api/settings', {}), (err) => err.message === 'Longest pause kept (seconds): use a number of 2 or less.'
+    && err.path === 'production.tighten.maxPause' && err.code === 'validation_failed' && err.status === 422);
+});
+
+test('B-5: a stale page comes back as "out of date", never with the word CSRF', async () => {
+  const request = plainRequests(async () => { throw Object.assign(new Error('Missing or invalid CSRF token — reload the page'), { code: 'csrf', status: 403 }); });
+  await assert.rejects(request('PUT', '/api/settings', {}), (err) => err.message === W.refusal.stale && !/csrf/i.test(err.message) && err.code === 'csrf');
+});
+
+test('a refusal with no field to name has no path, and a timeout keeps its code for the page\'s own words', async () => {
+  const request = plainRequests(async () => { throw Object.assign(new Error('The request took too long.'), { code: 'timeout' }); });
+  await assert.rejects(request('GET', '/api/settings'), (err) => err.code === 'timeout' && err.path === null && /too long/.test(err.message));
+});

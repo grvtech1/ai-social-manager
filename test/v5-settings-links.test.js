@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { STRINGS, fmt } from '../public/v5/strings/en.js';
 import { settings as W } from '../public/v5/strings/en.settings.js';
-import { topBarView } from '../public/v5/ui/top-bar.js';
+import { topBarView, mountTopBar } from '../public/v5/ui/top-bar.js';
 import { uiHref, olderSettingsHref, linked, LINKS } from '../public/v5/ui/text-links.js';
 import { resolveTarget } from '../public/v5/features/settings/settings.model.js';
 import { parseHash } from '../public/v2/core/route-parse.js';
@@ -81,6 +81,7 @@ test('the older page bar has one "New screens" link to the new look, and it is a
 // ---------- A2: the sentences ----------
 const P = STRINGS.post;
 const OLD_ACCOUNTS = '/?ui=2#/settings/accounts';
+const OLD_TOOLS = '/?ui=2#/settings/accounts?tab=tools'; // the older look's own address of Publishing tools
 const SENTENCES = [
   ['not connected', fmt(P.notConnected, { name: 'YouTube' }), 'Settings, under Accounts', OLD_ACCOUNTS],
   ['Facebook not connected', P.notConnectedFacebook, 'Settings, under Accounts', OLD_ACCOUNTS],
@@ -88,9 +89,9 @@ const SENTENCES = [
   ['cards are off', fmt(STRINGS.edit.cardOff, { n: 2 }), 'Settings, turn on: Show editor cards in the video', '#/settings/voice?field=production.editorCards'],
   ['3D shots are off', STRINGS.make.full.off, 'Settings, Reel engine', '#/settings/reel-engine?field=engineReels.shotPromotion'],
   ['PC not checked', STRINGS.make.notCheckedFix, 'open Settings and run the checks', '/?ui=2#/settings/voice?tab=reel'],
-  ['check platform', STRINGS.postStates.needs_reconciliation.todo, 'Publishing tools', OLD_ACCOUNTS],
-  ['stuck', STRINGS.postStates.stuck, 'Publishing tools', OLD_ACCOUNTS],
-  ['stuck, approved', STRINGS.postStates.stuckApproved, 'Publishing tools', OLD_ACCOUNTS],
+  ['check platform', STRINGS.postStates.needs_reconciliation.todo, 'Publishing tools', OLD_TOOLS],
+  ['stuck', STRINGS.postStates.stuck, 'Publishing tools', OLD_TOOLS],
+  ['stuck, approved', STRINGS.postStates.stuckApproved, 'Publishing tools', OLD_TOOLS],
 ];
 
 test('each sentence becomes one link on its own words: the words are unchanged, the address is the right one', () => {
@@ -119,7 +120,7 @@ test('every in-app link goes to a real field of the new Settings screen; every o
       assert.equal(r.name, 'settings', name);
       assert.ok(resolveTarget(r.rest, r.params).field, `${name}: names a field this screen draws`);
     } else {
-      assert.match(href, /^\/\?ui=2#\/settings\/(accounts|voice\?tab=reel)$/, name);
+      assert.match(href, /^\/\?ui=2#\/settings\/(accounts|accounts\?tab=tools|voice\?tab=reel)$/, name);
     }
   }
   for (const [phrase, href] of Object.entries(LINKS)) assert.ok(href.startsWith('#/settings') || href.startsWith('/?ui=2'), phrase);
@@ -159,7 +160,7 @@ test('Post: a platform that is not connected shows its sentence with the link; o
 test('Post: the Your posts panel links Publishing tools', () => {
   const out = String(statesView([{ key: 'instagram', name: 'Instagram', todo: STRINGS.postStates.stuck, word: 'Queued', tone: 'warn' }]));
   assert.equal(anchors(out).length, 1);
-  assert.match(out, /press Cancel for it in <a class="tlink" href="\/\?ui=2#\/settings\/accounts">Publishing tools<\/a> and post it again\./);
+  assert.match(out, /press Cancel for it in <a class="tlink" href="\/\?ui=2#\/settings\/accounts\?tab=tools">Publishing tools<\/a> and post it again\./);
 });
 
 test('Edit: the line that says the cards are off links to the switch', () => {
@@ -183,4 +184,40 @@ test('Make: the off sentence of the full-size 3D shot links to the switch; a PC 
 
 test('the links carry no style attribute', () => {
   for (const [, sentence] of SENTENCES) assert.doesNotMatch(String(linked(sentence)), /\sstyle\s*=/i);
+});
+
+// ---------- fix round ----------
+test('F1: Publishing tools opens the older Accounts page on its Publishing tools tab, the address the older look itself uses', () => {
+  assert.equal(olderSettingsHref('accounts', { tab: 'tools' }), '/?ui=2#/settings/accounts?tab=tools');
+  const own = fs.readFileSync(new URL('../public/v2/features/videos/videos.api.js', import.meta.url), 'utf8');
+  assert.ok(own.includes("href: '#/settings/accounts?tab=tools'"), 'the older look links its own Publishing tools this way');
+  const out = text(String(statesView([{ key: 'instagram', name: 'Instagram', todo: STRINGS.postStates.stuck, word: 'Queued', tone: 'warn' }])));
+  assert.match(out, /Publishing tools/);
+  for (const key of ['needs_reconciliation', 'stuck', 'stuckApproved']) assert.ok(JSON.stringify(STRINGS.postStates[key]).includes('Publishing tools'), key);
+});
+
+test('F6a: the Settings link is the current page on #/settings and on any group or field of it, and only there', () => {
+  const marks = { results: new Map(), settings: new Map() };
+  const link = (name) => ({ setAttribute: (k, v) => marks[name].set(k, v), removeAttribute: (k) => marks[name].delete(k) });
+  const other = { addEventListener() {} };
+  const links = { '.results-link': link('results'), '.settings-link': link('settings') };
+  const el = { innerHTML: '', querySelector: (sel) => links[sel] ?? other };
+  let onHash;
+  const win = { location: { hash: '#/settings' }, addEventListener: (name, fn) => { if (name === 'hashchange') onHash = fn; } };
+  mountTopBar(el, { doc: other, win });
+  assert.equal(marks.settings.get('aria-current'), 'page');
+  assert.equal(marks.results.has('aria-current'), false);
+  for (const hash of ['#/settings/voice', '#/settings/voice?field=production.editorCards', '#/settings?x=1']) {
+    win.location.hash = hash;
+    onHash();
+    assert.equal(marks.settings.get('aria-current'), 'page', hash);
+  }
+  for (const hash of ['#/results', '#/home', '', '#/settingsx', '#/post/abc']) {
+    win.location.hash = hash;
+    onHash();
+    assert.equal(marks.settings.has('aria-current'), false, `not on ${hash}`);
+  }
+  win.location.hash = '#/results';
+  onHash();
+  assert.equal(marks.results.get('aria-current'), 'page', 'the Results link still works the same way');
 });

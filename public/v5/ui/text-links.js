@@ -25,11 +25,13 @@ export function olderSettingsHref(section, { tab } = {}) {
 
 // Sentences of the new screens that send him to Settings or to Publishing tools: the words stay where they are (en.js); the phrase that
 // names the place becomes the link. test/v5-settings-links.test.js fails when a sentence names one of these places without a phrase here.
-// Accounts and Publishing tools are not built in the new look yet (slice C of the UI3 parity work): they link to the older Settings, Accounts.
+// Accounts and Publishing tools are not built in the new look yet (slice C of the UI3 parity work): they link to the older Settings, Accounts
+// (Publishing tools to its own tab there, the address the older look itself uses). The older look's own 'New screens' link is hidden below 64rem
+// on purpose (class nv in the older page bar): the new look is a laptop look first.
 // The reel engine's check card is not built in the new look yet either: that link goes to the older Reel engine tab.
 export const LINKS = Object.freeze({
   'Settings, under Accounts': olderSettingsHref('accounts'),
-  'Publishing tools': olderSettingsHref('accounts'),
+  'Publishing tools': olderSettingsHref('accounts', { tab: 'tools' }),
   'Settings, under Publishing rules': fieldHref('publishing.platforms'),
   'Settings, turn on: Show editor cards in the video': fieldHref('production.editorCards'),
   'Settings, Reel engine': fieldHref('engineReels.shotPromotion'),

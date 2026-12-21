@@ -1,5 +1,5 @@
 // App v5 top bar: the brand, a visible search box (it filters "My videos" by title; Ctrl K jumps to it), the Results and
-// Settings links and the "N things need you" chip that leads to the preflight band.
+// Settings links (each marked as the current page on its own route) and the "N things need you" chip that leads to the preflight band.
 import { html } from '../core/html.js';
 import { icon } from './icons.js';
 import { STRINGS } from '../strings/en.js';
@@ -19,12 +19,19 @@ export const topBarView = ({ needs = 0, search = '' } = {}) => html`<div class="
  */
 export function mountTopBar(el, { onSearch = () => {}, doc = globalThis.document, win = globalThis.window } = {}) {
   el.innerHTML = String(topBarView());
-  const results = el.querySelector('.results-link');
+  // A link is the current page on its own route: Results on #/results, Settings on #/settings and any group or field of it.
+  const pages = [
+    [el.querySelector('.results-link'), (hash) => hash === '#/results'],
+    [el.querySelector('.settings-link'), (hash) => /^#\/settings(?:[/?]|$)/.test(hash)],
+  ];
   const markCurrent = () => {
-    if (win.location.hash === '#/results') results.setAttribute('aria-current', 'page');
-    else results.removeAttribute('aria-current');
+    const hash = win.location.hash;
+    for (const [link, here] of pages) {
+      if (here(hash)) link?.setAttribute?.('aria-current', 'page');
+      else link?.removeAttribute?.('aria-current');
+    }
   };
-  if (results && win) {
+  if (win) {
     win.addEventListener('hashchange', markCurrent);
     markCurrent();
   }
