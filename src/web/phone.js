@@ -180,6 +180,7 @@ const PHONE_BLOCKED = [
   [/^\/api\/content\/[^/]+\/editor\/pacing\/dismiss$/, 'write', 'Dismiss hints at the laptop.'],
   // P1C: the AI first pass (and taking it back) edits the whole draft at once: the laptop's job, like Suggest edits.
   [/^\/api\/content\/[^/]+\/editor\/(?:ai-pass|cleanup)(\/undo)?$/, 'write'],
+  [/^\/api\/content\/[^/]+\/editor\/line-actions\/(compare|suggest|lock|apply|undo)$/, 'write'],
   // Asking for AI clips sends the shots to Kaggle (stopping a run is fine from the phone).
   [/^\/api\/content\/[^/]+\/ai-clips$/, 'write'],
   // Starting "Poori AI video" opens browser pages on the laptop and may send to Kaggle.

@@ -14,6 +14,7 @@ import { scaledRules } from '../edit/cut.js';
 import { proposeInstances } from '../moves/director/rules.js';
 import { AppError, conflict, invalid, notFound } from '../core/errors.js';
 import { parseJson } from '../core/util.js';
+export { compareLineTakes, lockLineTake, suggestLineCuts, applyLineCut, undoLineCut } from './editor-line-actions.js';
 
 export const AI_EDIT_GONE = 'This AI edit is too old to undo. Use Reset.';
 export const AI_EDIT_TAKEN_BACK = 'You already took back the AI edit. Undo your steps or Reset to run it again.';

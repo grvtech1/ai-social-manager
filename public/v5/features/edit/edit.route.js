@@ -4,6 +4,7 @@
 // written: timeline positions are SVG attributes made by the views.
 import { api } from '../../../v2/core/dom.js';
 import { html } from '../../core/html.js';
+import { ownFile } from '../../core/own-path.js';
 import { STRINGS, fmt } from '../../strings/en.js';
 import { platformRows } from '../post/post.model.js';
 import { loadEdit, editApi } from './edit.api.js';
@@ -13,6 +14,7 @@ import { outputClock, clockText, lengthText } from './clock.model.js';
 import { playSpans } from './play.model.js';
 import { speedCommand } from './speed.model.js';
 import { createPlayer } from './edit.player.js';
+import { createLineActions } from './edit.line-actions.js';
 import { watchProxy, swapSource } from './edit.proxy.js';
 import { createQueue } from './edit.queue.js';
 import { docView } from './doc.view.js';
@@ -60,6 +62,8 @@ export async function mount(view, route) {
     drawTop(); drawHead();
   });
   let player = null;
+  let playerTakeId = null;
+  let playerStop = null;
   let poll = null;
   let pace = null; // P10 E2: the pacing hints answer ({ hints, hidden, canWrite }), only when the switch is on
   let paceState = { busyKey: null, error: '' };
@@ -99,7 +103,7 @@ export async function mount(view, route) {
   const drawTimeline = () => into('#e-tline', timelineView({ doc, seconds: s.take.seconds, takeId: s.take.id, peaks: ui.peaks, selected: selected() }));
   const drawPanel = () => into('#e-ins', insertPanelView({ doc, clock, selected: selected(), notes: s.draft.insertNotes }));
   const drawPace = () => { if (pace) into('#e-pace', pacingView({ ...pace, ready: Boolean(player) && Boolean(s.take?.proxyUrl ?? s.take?.url), stale: s.draft.stale, ...paceState })); };
-  const drawEdit = () => { drawTop(); drawHead(); drawBands(); drawPace(); drawMeta(); drawDoc(); drawTimeline(); drawPanel(); };
+  const drawEdit = () => { drawTop(); drawHead(); drawBands(); drawPace(); drawMeta(); drawDoc(); drawTimeline(); drawPanel(); lineActions.draw(); };
   // Preview this section changes in parts: the same button (busy = aria-disabled, so it keeps the focus), the same status
   // line (only its words, so a screen reader reads each one) and the section, redrawn only when the section changes.
   let winDrawn = { box: null, key: '' };
@@ -149,15 +153,22 @@ export async function mount(view, route) {
       if (doc.inserts[0]) set({ sel: { insertFrom: doc.inserts[0].fromWord }, focusLine: doc.words[doc.inserts[0].fromWord].line });
       else if (firstLine) set({ sel: { line: firstLine.k }, focusLine: firstLine.k });
     }
-    const video = $('#e-video');
-    if (video) {
-      player = createPlayer({ video, spans: () => playSpans(doc, clock.pace), onTime: playhead, onState: (playing) => { set({ playing }); if (here()) drawHead(); }, signal: stop.signal });
-      // Seeking his phone's originals is slow: the light copy takes over once the server has made it.
-      if (!s.take.proxyUrl) watchProxy({ takeId: s.take.id, ask: calls.proxy, use: (url) => swapSource(video, url, stop.signal), signal: stop.signal });
-    }
+    bindPlayer();
     drawEdit();
     loadWave(s.take.id, 0);
     if (s.pacingOn) loadPace();
+  }
+  function bindPlayer() {
+    const video = $('#e-video');
+    player?.stop(); playerStop?.abort();
+    playerTakeId = s.take.id;
+    playerStop = new AbortController();
+    const bindingSignal = playerStop.signal;
+    if (video) {
+      player = createPlayer({ video, spans: () => playSpans(doc, clock.pace), onTime: playhead, onState: (playing) => { set({ playing }); if (playing) lineActions.close(); if (here()) drawHead(); }, signal: playerStop.signal });
+      // Seeking his phone's originals is slow: the light copy takes over once the server has made it.
+      if (!s.take.proxyUrl) watchProxy({ takeId: s.take.id, ask: calls.proxy, use: (url) => swapSource(video, url, bindingSignal), signal: bindingSignal });
+    }
   }
   async function load() {
     const got = await loadEdit(api, id);
@@ -188,7 +199,7 @@ export async function mount(view, route) {
     if (here()) drawPace();
   }
   function loadWave(takeId, tries) {
-    calls.waveform(takeId).then((r) => { if (here()) { set({ peaks: r?.peaks ?? null }); drawTimeline(); } }).catch((err) => {
+    calls.waveform(takeId).then((r) => { if (here() && s.take.id===takeId) { set({ peaks: r?.peaks ?? null }); drawTimeline(); } }).catch((err) => {
       if (err?.status === 429 && tries < 3 && here()) setTimeout(() => loadWave(takeId, tries + 1), 1500); // another clip is being read
     });
   }
@@ -198,6 +209,17 @@ export async function mount(view, route) {
     set({ unchanged });
     s = withDraft(s, draft);
     rebuild();
+    if (s.take && playerTakeId && playerTakeId !== s.take.id) {
+      player?.stop(); playerStop?.abort();
+      const video = $('#e-video');
+      set({sel:null,focusLine:null,anchor:null,peaks:null});
+      if (video) {
+        const source = s.take.proxyUrl ?? s.take.url;
+        if (ownFile(source)) { video.src = source; video.removeAttribute('poster'); }
+        else { video.removeAttribute('src'); video.load(); }
+        bindPlayer(); loadWave(s.take.id,0);
+      }
+    }
   };
   function run(task, { onError } = {}) {
     return queue.add(async () => {
@@ -223,6 +245,8 @@ export async function mount(view, route) {
     set({ headError: E.resetFirst }); drawHead();
     return true;
   };
+  const lineActions = createLineActions({getState:()=>s,select:$,request:(step,body)=>calls.lineAction(id,step,body),
+    save:(draft)=>applyDraft(draft),queue:task=>run(task),stopMain:()=>player?.stop(),signal:stop.signal});
   const send = (command, after) => (blocked() ? undefined : run(async () => { applyDraft(await calls.command(id, s.draft.rev, command)); after?.(); }));
   // A word click is worked out when its turn in the queue comes, on the draft after every earlier click was saved.
   const wordStep = (pick) => blocked() || run(async () => {
@@ -267,7 +291,7 @@ export async function mount(view, route) {
   function next(confirmed) {
     if (ui.nextBusy || blocked()) return;
     set({ nextStep: 'edit', nextBusy: true }); drawHead();
-    player?.stop();
+    player?.stop(); lineActions.close();
     run(async () => {
       if (applyStep({ dirty: s.draft.dirty, approved: s.approved, scheduled: s.scheduled, confirmed }) === 'warn') { set({ nextStep: 'warn' }); return; }
       await calls.apply(id, s.draft.rev);
@@ -293,6 +317,7 @@ export async function mount(view, route) {
     if (!line) return;
     const ins = line.inserts[0] ? doc.inserts[line.inserts[0] - 1] : null;
     set({ focusLine: k, sel: ins ? { insertFrom: ins.fromWord } : { line: k } });
+    lineActions.focusLine(line.id);
     drawDoc(); drawTimeline(); drawPanel();
   };
   view.addEventListener('click', (ev) => {
@@ -300,6 +325,7 @@ export async function mount(view, route) {
     const t = ev.target.closest('button, [data-ins], [data-seek]');
     if (!t) return;
     const d = t.dataset;
+    if (lineActions.click(d)) return;
     if ('pseek' in d) {
       const hint = pace?.hints.find((h) => h.key === d.pseek);
       const at = hint ? seekTimeFor(doc, clock, hint) : null;
@@ -341,7 +367,7 @@ export async function mount(view, route) {
     if ('reset' in d) return reset();
     if (d.next) { if (d.next === 'confirm') next(true); else { set({ nextStep: 'edit' }); drawHead(); } return; }
     if (t.id === 'e-cleanup') return cleanup();
-    if (t.id === 'e-play' || t.id === 'e-vplay') return player?.toggle();
+    if (t.id === 'e-play' || t.id === 'e-vplay') { lineActions.close(); return player?.toggle(); }
     if (t.id === 'e-next') return next(false);
     if (t.id === 'e-winbtn') return previewSection();
   }, { signal: stop.signal });
@@ -351,6 +377,7 @@ export async function mount(view, route) {
   }
   view.addEventListener('change', async (ev) => {
     // His tick ("This is me, or I have the person's written consent") is the only source of voice_consent.
+    if (ev.target.id === 'e-action-line') { lineActions.focusLine(ev.target.value); return; }
     if (ev.target.id === 'e-consent') { set({ upConsent: ev.target.checked === true }); showStatePage(); return; }
     if (ev.target.id !== 'e-file' || !ev.target.files?.[0] || ui.upBusy || !ui.upConsent) return;
     set({ upBusy: true, upSay: '', upBad: false }); showStatePage();
@@ -375,7 +402,7 @@ export async function mount(view, route) {
     if (ctrl) return;
     if (ev.key === ' ') {
       if (ev.target.closest?.(OWN_SPACE)) return; // a focused word or button: Space presses it (Tab + Space cuts a word)
-      ev.preventDefault(); player?.toggle(); return;
+      ev.preventDefault(); lineActions.close(); player?.toggle(); return;
     }
     if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
       const lines = visibleLines(doc, ui.tab).filter((l) => l.kind !== 'retake');
@@ -396,5 +423,5 @@ export async function mount(view, route) {
   }).finally(() => {
     if (alive) view.removeAttribute('aria-busy');
   });
-  return () => { alive = false; player?.stop(); if (poll) clearInterval(poll); stop.abort(); };
+  return () => { alive = false; player?.stop(); playerStop?.abort(); if (poll) clearInterval(poll); stop.abort(); };
 }
