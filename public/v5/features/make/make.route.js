@@ -111,7 +111,7 @@ function createLoader(ctx) {
       ctx.drawer.mountShell();
       ctx.draw();
       // Opened on a shot a return link named (not the first one): bring its card into view, as choosing it by hand does.
-      if (ctx.ui.selected !== s.lines[0]?.lineId) ctx.$(`[data-shot="${CSS.escape(ctx.ui.selected)}"]`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      if (ctx.ui.selected && ctx.ui.selected !== s.lines[0]?.lineId) ctx.$(`[data-shot="${CSS.escape(ctx.ui.selected)}"]`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
       ctx.poller.resume(); // Try again after a stop starts the polling over
       loadWave(ctx);
       ctx.voiceWords.load(); // W0.3: the words a ZONOS voice run stopped on (nothing when there are none)

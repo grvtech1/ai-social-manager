@@ -328,9 +328,15 @@ test('a plain Save (or Ctrl+S) never goes back; only the second button does', as
   await r.press('save');
   assert.deepEqual(r.hashes, []);
   assert.match(r.barText(), /^Saved 1 change\.$/);
-  r.type('memory.notes', 'more');
+});
+
+test('Ctrl+S saves a clean change and stays on the page (only the second button goes back)', async () => {
+  const r = await rig();
+  r.flip('engineReels.shotPromotion'); // a change that saves cleanly, so only Ctrl+S itself decides whether he moves
   r.fire('keydown', r.body, { key: 's', ctrlKey: true });
   await flush();
+  assert.equal(r.puts().length, 1, 'Ctrl+S did save');
+  assert.match(r.barText(), /^Saved 1 change\.$/);
   assert.deepEqual(r.hashes, []);
 });
 
