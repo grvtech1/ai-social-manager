@@ -6,7 +6,8 @@ import path from 'node:path';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ENGINE_SPEC_LIMITS, specPathProblem, validateEngineSpec } from '../src/reels/engine-spec.js';
-import { SHOT_SECONDS, specFromLine } from '../src/reels/spec-from-line.js';
+import { latchFrames, latestSeat } from '../src/reels/engine/lib/repair-seat.mjs';
+import { REPAIR_LATCH_FRAMES, SHOT_SECONDS, specFromLine } from '../src/reels/spec-from-line.js';
 
 const NARRATION = 'The biggest saving is hidden in plain sight.';
 const input = (over = {}) => ({ line: { lineId: 's3', narration: NARRATION }, timing: { seconds: 6.04 }, ...over });
@@ -129,17 +130,24 @@ test('action "repair": the repair3d template, one paper beat with the colour and
   assert.ok(Object.isFrozen(spec) && Object.isFrozen(spec.beats[0].events) && Object.isFrozen(files));
 });
 
-test('the contact time is on the 30 fps frame grid and is a frame that is rendered, whatever time is asked (the engine lint SHOT-SEAT)', () => {
+test('the latch frames the app keeps free after the contact are the engine copy\'s own number (templates/repair3d.js LATCH_S), and its latest seat is the clamp', () => {
+  assert.equal(REPAIR_LATCH_FRAMES, latchFrames(30), 'the template changed its latch time: update REPAIR_LATCH_FRAMES in src/reels/spec-from-line.js');
+  for (const seconds of [1, 3.5, 6.04, 9, 15]) {
+    const { spec } = repair({ seatT: 1000 }, seconds);
+    assert.equal(spec.beats[0].params.seatT, latestSeat(spec.duration, 30), `${seconds} s: a very late contact time is the latest seat the engine allows`);
+  }
+});
+test('the contact time is on the 30 fps frame grid, a frame that is rendered, and early enough for the latch to close, whatever time is asked (the engine lint SHOT-SEAT)', () => {
   const frames = 270; // 9 s
   for (const asked of [2.11, 2.5, 8.99, 1 / 3, 0.0001, 0, -4, 9, 9.5, 1000, 4.016666]) {
     const { beats } = repair({ seatT: asked }).spec;
     const seat = beats[0].params.seatT;
     assert.ok(onGrid(seat), `${asked} -> ${seat} is on a frame`);
-    assert.ok(seat > 0 && Math.ceil(seat * 30 - 1e-6) < frames, `${asked} -> ${seat} is a rendered frame inside the beat`);
+    assert.ok(seat > 0 && Math.ceil(seat * 30 - 1e-6) + REPAIR_LATCH_FRAMES <= frames - 1, `${asked} -> ${seat} is a rendered frame with the latch's frames after it`);
     assert.deepEqual(plain(beats[0].events), [seat], `${asked}: the event is the same time`);
   }
   assert.equal(repair({ seatT: 2.11 }).spec.beats[0].params.seatT, Math.round(2.11 * 30) / 30);
-  assert.equal(repair({ seatT: 8.99 }).spec.beats[0].params.seatT, 269 / 30, 'the last rendered frame, not the end of the shot');
+  assert.equal(repair({ seatT: 8.99 }).spec.beats[0].params.seatT, 263 / 30, 'the latest frame that leaves the latch its 6 frames, not the end of the shot');
   assert.equal(repair({ seatT: 0 }).spec.beats[0].params.seatT, 1 / 30, 'never at the start of the shot');
   assert.equal(repair({ seatT: 2.5 }).spec.beats[0].params.seatT, 2.5, 'a time that is on a frame stays as it is');
 });
@@ -149,7 +157,7 @@ test('without a contact time the repair lands inside the shot, on a frame, for e
     const { spec } = repair({}, seconds);
     const seat = spec.beats[0].params.seatT;
     assert.ok(onGrid(seat) && seat > 0 && seat < spec.duration, `${seconds} s -> ${seat}`);
-    assert.ok(Math.ceil(seat * 30 - 1e-6) < Math.round(spec.duration * 30), `${seconds} s: a rendered frame`);
+    assert.ok(Math.ceil(seat * 30 - 1e-6) + REPAIR_LATCH_FRAMES <= Math.round(spec.duration * 30) - 1, `${seconds} s: a rendered frame with the latch's frames after it`);
   }
 });
 

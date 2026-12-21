@@ -4,7 +4,7 @@
 //   files  [{ to, template }]: what write-spec.js puts in the folder; `template` is a name from the engine's own templates, never text
 // The words of the line reach the engine only as data (params.hero: one short Latin word in capitals), never as code or as a path.
 // `action: 'repair'` (explicit, never guessed from the words) makes the repair3d scene instead: one part slides onto a support and latches. It draws no word.
-// Its contact time `seatT` (absolute, seconds) is written ON the 30 fps frame grid and on a frame that is rendered (the engine lint SHOT-SEAT): the sound
+// Its contact time `seatT` (absolute, seconds) is written ON the 30 fps frame grid, on a frame that is rendered and early enough for the latch to close (the engine lint SHOT-SEAT): the sound
 // receipt puts the cue on round(seat * fps) and the picture draws the contact on ceil(seat * fps), which agree only on the grid. Default: 60 % of the shot.
 import { invalid } from '../core/errors.js';
 
@@ -14,6 +14,9 @@ const SCENE_FILE = `scenes/${SCENE}.js`;
 const TEMPLATE = 'hero3d.js';
 const REPAIR_TEMPLATE = 'repair3d.js';
 const REPAIR_SEAT_SHARE = 0.6;
+// The frames the repair needs after the contact to close its latch (repair3d.js LATCH_S 0.2 s at 30 fps): the engine lint SHOT-SEAT refuses a later contact.
+// test/spec-from-line.test.js pins this number against the engine copy (latchFrames), so a change of the template cannot pass unseen.
+export const REPAIR_LATCH_FRAMES = 6;
 const DEFAULT_COLOR = '#FF6B35';
 const HERO_MAX = 8;
 const NAME = /^[\w-]{1,64}$/;
@@ -47,12 +50,12 @@ const heroWord = (narration) => {
   return (longest || 'AI').toUpperCase();
 };
 
-/** The contact time on the frame grid: the frame nearest to `asked` (or 60 % of the shot), kept inside the frames that are rendered and after the first one. */
+/** The contact time on the frame grid: the frame nearest to `asked` (or 60 % of the shot), after the first frame and early enough for the latch to close before the last. */
 function seatTime(asked, duration) {
   if (asked !== undefined && !(typeof asked === 'number' && Number.isFinite(asked))) throw invalid('The contact time must be a number of seconds.');
   const frames = Math.round(duration * FPS);
   const frame = Math.round((asked ?? duration * REPAIR_SEAT_SHARE) * FPS);
-  return Math.min(Math.max(frame, 1), frames - 1) / FPS;
+  return Math.min(Math.max(frame, 1), frames - 1 - REPAIR_LATCH_FRAMES) / FPS;
 }
 
 /** The one beat that is the whole shot: the lit word (default) or the repair (its contact time, as the beat's param and its one event). */
