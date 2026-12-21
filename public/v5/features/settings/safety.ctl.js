@@ -2,6 +2,8 @@
 //   - It reads the state of the app (GET /api/ops) and shows only that. After EVERY change it reads the state again: the value pressed is never
 //     trusted. If that read fails the state is unknown and the page says so; it never keeps showing the old value as if it were true.
 //   - A stop and a release first open a confirm (the page starts focus on Cancel); nothing is sent until it is confirmed. A pause acts at once.
+//   - While the state is not known (being read, or unreadable) the stop stays reachable: it sends only { on: true }, which is safe to repeat and allowed
+//     from a phone, and the state is read again after it. A release, a resume or an un-pause needs the state first and can never be built without it.
 //   - One request at a time: a second press while one runs does nothing (so a double click sends one request).
 //   - A phone may stop and pause; a release or a resume is never built, so nothing is sent (safety.model.js requestOf).
 //   - No timers: nothing resumes, retries or undoes by itself. A release or a resume is always somebody's own press.
@@ -10,8 +12,9 @@ import { safety as S } from '../../strings/en.safety.js';
 import { stopPlan, pausePlan, requestOf, readOps, errorKind, saidOf, PAUSE_KEYS } from './safety.model.js';
 import { loadOps, sendChange } from './safety.api.js';
 
-const RETRY = new Set(['stale', 'offline', 'other', 'unread', 'readFailed']);
-const say = (kind, tone = 'error', text = S.errors[kind]) => Object.freeze({ tone, kind, text, retry: tone === 'error' && RETRY.has(kind) });
+// A stale page needs Reload page (reading again would only meet the same refusal); the other failures can be tried again.
+const RETRY = new Set(['offline', 'other', 'unread', 'readFailed']);
+const say = (kind, tone = 'error', text = S.errors[kind]) => Object.freeze({ tone, kind, text, retry: tone === 'error' && RETRY.has(kind), reload: tone === 'error' && kind === 'stale' });
 
 /**
  * createSafetyController({ request, phone, onPhone }): request(method, path, body) is the Settings screen's request function; phone() says
@@ -30,15 +33,15 @@ export function createSafetyController({ request, phone = () => false, onPhone =
     for (const fn of [...listeners]) fn(state);
   };
 
-  /** The state read from the app, or null (unreadable, damaged, or overtaken by a newer read). */
+  /** The state read from the app ({ ops }), or { ops: null, kind } (unreadable or damaged; kind = errorKind), or { stale: true } (overtaken by a newer read). */
   async function read() {
     reads += 1;
     const mine = reads;
     try {
       const ops = readOps(await loadOps(request));
-      return mine === reads ? { ops } : { stale: true };
-    } catch {
-      return mine === reads ? { ops: null } : { stale: true };
+      return mine === reads ? { ops, kind: 'other' } : { stale: true };
+    } catch (err) {
+      return mine === reads ? { ops: null, kind: errorKind(err) } : { stale: true };
     }
   }
 
@@ -49,7 +52,11 @@ export function createSafetyController({ request, phone = () => false, onPhone =
     set(state.ops ? { busy: 'read', message: null } : { phase: 'loading', message: null });
     const got = await read();
     if (got.stale) return;
-    if (!got.ops) { set({ phase: 'failed', ops: null, busy: null, confirm: null, message: say('readFailed', 'error', S.readFailed) }); return; }
+    if (!got.ops) {
+      // a stop confirm still fits an unknown state; a release confirm does not
+      set({ phase: 'failed', ops: null, busy: null, confirm: state.confirm?.kind === 'stop' ? state.confirm : null, message: got.kind === 'stale' ? say('stale') : say('readFailed', 'error', S.readFailed) });
+      return;
+    }
     set({ phase: 'ready', ops: got.ops, busy: null, confirm: fitted(got.ops, state.confirm), message: null });
   }
 
@@ -65,11 +72,11 @@ export function createSafetyController({ request, phone = () => false, onPhone =
       await sendChange(request, req);
     } catch (err) {
       failure = errorKind(err);
-      if (failure === 'laptop') onPhone();
+      if (failure === 'laptop' && alive) onPhone(); // a late answer never reaches a page that was left
     }
     const got = await read(); // never trust the pressed value: ask the app what is true now
     if (got.stale) { set({ busy: null }); return; } // a newer read took over and draws the state; this press is finished
-    if (!got.ops) { set({ phase: 'failed', ops: null, busy: null, message: say(failure === 'laptop' ? 'laptop' : 'unread') }); return; }
+    if (!got.ops) { set({ phase: 'failed', ops: null, busy: null, message: say(failure === 'laptop' ? 'laptop' : failure === 'stale' || got.kind === 'stale' ? 'stale' : 'unread') }); return; }
     const message = failure ? say(failure) : matches(got.ops, plan) ? say(plan.kind, 'ok', saidOf(plan.kind, plan.name)) : say('changedElsewhere', 'info', S.said.changedElsewhere);
     set({ phase: 'ready', ops: got.ops, busy: null, message });
   }
@@ -80,18 +87,23 @@ export function createSafetyController({ request, phone = () => false, onPhone =
     state: () => state,
     subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); },
     load,
-    /** Stop or Release was pressed: a confirm opens (a release on a phone says "only on the laptop" and opens nothing). */
+    /**
+     * Stop or Release was pressed: a confirm opens (a release on a phone says "only on the laptop" and opens nothing). While the state is not known
+     * it is always a stop (the safe one): a release needs to know that posting is stopped.
+     */
     askStop() {
-      if (!ready()) return;
-      const plan = stopPlan({ stopped: state.ops.stopped, phone: phone() });
+      if (!alive || state.busy) return;
+      const plan = stopPlan({ stopped: state.ops ? state.ops.stopped : false, phone: phone() });
       if (!plan.allowed) { set({ message: say('laptop') }); return; }
       set({ confirm: Object.freeze({ kind: plan.kind }), message: null });
     },
     cancelConfirm() { if (alive && state.confirm && !state.busy) set({ confirm: null }); },
     /** The confirm was confirmed. The plan is made again from the kind that was asked and the phone rule of now. */
     async confirmStop() {
-      if (!ready() || !state.confirm) return;
-      await act(stopPlan({ stopped: state.confirm.kind === 'release', phone: phone() }), 'stop');
+      if (!alive || state.busy || !state.confirm) return;
+      const kind = state.confirm.kind;
+      if (!state.ops && kind !== 'stop') return; // an unknown state never releases
+      await act(stopPlan({ stopped: kind === 'release', phone: phone() }), 'stop');
     },
     /** A pause switch was pressed (acts at once). */
     async togglePause(key) {

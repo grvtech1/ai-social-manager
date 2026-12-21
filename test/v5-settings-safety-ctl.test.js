@@ -184,13 +184,14 @@ test('a release the page allowed but the app refused (a laptop address that is r
   assert.equal(app.posts().length, 1);
 });
 
-test('a stale page (CSRF) shows the real state and the plain "reload" sentence with Try again, never the word CSRF', async () => {
+test('a stale page (CSRF) shows the real state and the plain "reload" sentence with Reload page (not Try again, which only reads again), never the word CSRF', async () => {
   const app = fakeApp({ rules: { 'POST /api/ops/pause': { throw: refusal('csrf', 403, 'Missing or invalid CSRF token — reload the page') } } });
   const { ctl } = await open(app);
   await ctl.togglePause('scheduler');
   assert.equal(ctl.state().ops.paused.scheduler, false, 'not paused: the real state');
   assert.equal(ctl.state().message.text, S.errors.stale);
-  assert.equal(ctl.state().message.retry, true);
+  assert.equal(ctl.state().message.retry, false, 'Try again would only read again: the page is old');
+  assert.equal(ctl.state().message.reload, true);
   assert.doesNotMatch(JSON.stringify(ctl.state()), /csrf/i);
   assert.equal(app.calls.at(-1)[0], 'GET', 'the state was read again after the failure');
 });
@@ -278,9 +279,164 @@ test('a confirm that no longer fits the state read back is closed', async () => 
   assert.equal(ctl.state().confirm, null, 'a "stop" confirm for a state that is already stopped is closed');
 });
 
-test('there is no timer anywhere in the controller: nothing resumes, retries or undoes by itself', () => {
-  for (const file of ['safety.ctl.js', 'safety.model.js', 'safety.api.js']) {
+test('there is no timer anywhere in the Safety or AI files, the markup and the page glue included: nothing resumes, retries or undoes by itself', () => {
+  for (const file of ['safety.ctl.js', 'safety.model.js', 'safety.api.js', 'safety.page.js', 'safety.view.js', 'ai.ctl.js', 'ai.model.js', 'ai.api.js', 'ai.page.js', 'ai.view.js']) {
     const src = fs.readFileSync(new URL(`../public/v5/features/settings/${file}`, import.meta.url), 'utf8').replace(/\/\/[^\n]*/g, '');
     assert.doesNotMatch(src, /setTimeout|setInterval|requestAnimationFrame|queueMicrotask/, file);
   }
+});
+
+// ---------- the stop stays reachable while the state is unknown (review round) ----------
+/** An app whose first `n` reads of the state fail with `code`; every other call goes to the stand-in app. */
+function unreadable(app, { n = 1, code = 'offline' } = {}) {
+  const left = { n };
+  const request = async (method, path, body) => {
+    if (method === 'GET' && path === '/api/ops' && left.n > 0) { left.n -= 1; throw refusal(code, 0); }
+    return app.request(method, path, body);
+  };
+  return { request, left };
+}
+const failedCtl = async (app, { phone = false, ...rest } = {}) => {
+  const flaky = unreadable(app, rest);
+  const seen = { phone: 0 };
+  const ctl = createSafetyController({ request: flaky.request, phone: () => phone, onPhone: () => { seen.phone += 1; } });
+  await ctl.load();
+  assert.equal(ctl.state().phase, 'failed');
+  return { ctl, flaky, seen };
+};
+
+test('the state cannot be read: the stop is still offered, behind its confirm; it sends exactly { on: true } and then reads the state again', async () => {
+  const app = fakeApp();
+  const { ctl } = await failedCtl(app);
+  ctl.askStop();
+  assert.deepEqual({ ...ctl.state().confirm }, { kind: 'stop' });
+  assert.deepEqual(app.posts(), [], 'asking sends nothing');
+  await ctl.confirmStop();
+  assert.deepEqual(app.posts(), [['POST', '/api/ops/emergency-stop', { on: true }]]);
+  assert.equal(app.calls.at(-1)[0], 'GET', 'the state was read after the stop');
+  assert.equal(ctl.state().phase, 'ready');
+  assert.equal(ctl.state().ops.stopped, true);
+  assert.equal(ctl.state().message.text, S.said.stopped);
+});
+
+test('the state cannot be read: Cancel sends nothing, and a stop whose read back fails again leaves the state unknown with the stop still there', async () => {
+  const app = fakeApp();
+  const { ctl, flaky } = await failedCtl(app);
+  ctl.askStop();
+  ctl.cancelConfirm();
+  assert.equal(ctl.state().confirm, null);
+  assert.deepEqual(app.posts(), []);
+  ctl.askStop();
+  flaky.left.n = 1; // the read after the stop fails too
+  await ctl.confirmStop();
+  assert.equal(app.posts().length, 1);
+  assert.equal(ctl.state().phase, 'failed');
+  assert.equal(ctl.state().ops, null);
+  assert.equal(ctl.state().message.text, S.errors.unread);
+  ctl.askStop();
+  assert.equal(ctl.state().confirm.kind, 'stop', 'it can be asked for again');
+});
+
+test('the state cannot be read: nothing that releases, resumes or un-pauses can be sent, whatever is pressed', async () => {
+  const app = fakeApp({ stopped: true, paused: { scheduler: true } });
+  const { ctl } = await failedCtl(app);
+  const before = app.calls.length;
+  for (const key of ['worker', 'scheduler', 'paidGeneration', 'publishing']) await ctl.togglePause(key);
+  assert.equal(app.calls.length, before, 'no pause or resume request');
+  ctl.askStop();
+  assert.equal(ctl.state().confirm.kind, 'stop', 'the only confirm is the stop (never a release), even though the real state is stopped');
+  await ctl.confirmStop();
+  assert.deepEqual(app.posts(), [['POST', '/api/ops/emergency-stop', { on: true }]], 'idempotent: stopping a stop changes nothing, and Release is never sent');
+});
+
+test('a phone whose state cannot be read can still stop (and only stop)', async () => {
+  const app = fakeApp();
+  const { ctl } = await failedCtl(app, { phone: true });
+  ctl.askStop();
+  assert.equal(ctl.state().confirm?.kind, 'stop');
+  await ctl.confirmStop();
+  assert.deepEqual(app.posts(), [['POST', '/api/ops/emergency-stop', { on: true }]]);
+  assert.equal(ctl.state().ops.stopped, true);
+});
+
+test('while the state is still being read the stop can be asked for too (the read can be slow)', async () => {
+  let release;
+  const app = fakeApp({ rules: { 'GET /api/ops': { hold: new Promise((r) => { release = r; }) } } });
+  const ctl = createSafetyController({ request: app.request, phone: () => false });
+  const pending = ctl.load();
+  assert.equal(ctl.state().phase, 'loading');
+  ctl.askStop();
+  assert.equal(ctl.state().confirm?.kind, 'stop');
+  release();
+  await pending;
+  assert.equal(ctl.state().phase, 'ready');
+  assert.equal(ctl.state().confirm?.kind, 'stop', 'the confirm fits the state that was read (not stopped), so it stays');
+  assert.deepEqual(app.posts(), []);
+});
+
+test('an open stop confirm survives a Try again that fails, and closes when the state read shows posting is already stopped', async () => {
+  const app = fakeApp({ stopped: true });
+  const { ctl, flaky } = await failedCtl(app);
+  ctl.askStop();
+  flaky.left.n = 1;
+  await ctl.load();
+  assert.equal(ctl.state().phase, 'failed');
+  assert.equal(ctl.state().confirm?.kind, 'stop', 'still asking');
+  await ctl.load();
+  assert.equal(ctl.state().phase, 'ready');
+  assert.equal(ctl.state().confirm, null, 'it is stopped already: a stop confirm no longer fits');
+});
+
+test('a release confirm never survives into an unknown state', async () => {
+  const app = fakeApp({ stopped: true });
+  const flaky = unreadable(app, { n: 0 });
+  const ctl = createSafetyController({ request: flaky.request, phone: () => false });
+  await ctl.load();
+  ctl.askStop();
+  assert.equal(ctl.state().confirm.kind, 'release');
+  flaky.left.n = 1;
+  await ctl.load();
+  assert.equal(ctl.state().phase, 'failed');
+  assert.equal(ctl.state().confirm, null);
+});
+
+// ---------- a stale page gets Reload page, not Try again ----------
+test('a state read that is refused as stale says so and offers Reload page, never Try again', async () => {
+  for (const code of ['csrf', 'bad_origin']) {
+    const { ctl } = await failedCtl(fakeApp(), { code });
+    assert.equal(ctl.state().message.kind, 'stale', code);
+    assert.equal(ctl.state().message.text, S.errors.stale);
+    assert.equal(ctl.state().message.reload, true);
+    assert.equal(ctl.state().message.retry, false);
+  }
+  const { ctl } = await failedCtl(fakeApp(), { code: 'offline' });
+  assert.equal(ctl.state().message.retry, true, 'any other failed read keeps Try again');
+  assert.equal(ctl.state().message.reload, false);
+});
+
+test('a change refused as stale whose read back also fails stays "stale" (Reload page), and a laptop refusal stays "laptop"', async () => {
+  let reads = 0;
+  const app = fakeApp({ rules: { 'POST /api/ops/pause': { throw: refusal('csrf', 403) } } });
+  const request = async (m, p, b) => { if (m === 'GET') { reads += 1; if (reads > 1) throw refusal('offline', 0); } return app.request(m, p, b); };
+  const ctl = createSafetyController({ request, phone: () => false });
+  await ctl.load();
+  await ctl.togglePause('scheduler');
+  assert.equal(ctl.state().phase, 'failed');
+  assert.equal(ctl.state().message.kind, 'stale');
+  assert.equal(ctl.state().message.reload, true);
+  assert.equal(ctl.state().message.retry, false);
+});
+
+// ---------- a late "laptop only" after the page was left must not reach the page ----------
+test('a "laptop only" answer that comes after the controller was destroyed does not tell the page (so it cannot draw on a page that was left)', async () => {
+  let release;
+  const app = fakeApp({ rules: { 'POST /api/ops/emergency-stop': { hold: new Promise((r) => { release = r; }), throw: refusal('laptop_only') } } });
+  const { ctl, seen } = await open(app);
+  ctl.askStop();
+  const pending = ctl.confirmStop();
+  await tick();
+  ctl.destroy();
+  release();
+  await pending;
+  assert.equal(seen.phone, 0);
 });

@@ -17,11 +17,17 @@ export const ai = Object.freeze({
     free: 'Free',
     staged: 'Not saved yet. Press Save to use it.',
     loadingList: 'Loading the list of models…',
+    notChosen: 'Not chosen', // the first choice of the model list while no model is saved: nothing is shown as chosen that was not
     unknownKey: 'Key not checked',
   }),
   legs: Object.freeze({ title: 'Free AIs and their keys', empty: 'The state of the keys could not be read, so they are not listed as saved or missing.' }),
   keys: Object.freeze({ line: 'Keys are kept in the older screens.', link: 'Open the keys in the older screens' }),
-  instant: Object.freeze({ mark: 'Saves as soon as you switch it. No Save needed.' }),
+  instant: Object.freeze({
+    mark: 'Saves as soon as you switch it. No Save needed.',
+    saving: 'Your changes are being saved. Switches work again when that is done.',
+    switching: 'A switch is being saved. Press Save again in a moment.',
+  }),
+  reload: 'Reload page', // for a page that is out of date: trying again would meet the same refusal
   pause: 'The main AI ({model}) is skipped for now, so scripts use a free AI. The app tries again by itself, or at once when you save a new key.',
   warn: Object.freeze({
     none: 'The free AIs are on, but no key is saved. Add a Gemini, OpenRouter, Groq or Cloudflare key, or they cannot work.',

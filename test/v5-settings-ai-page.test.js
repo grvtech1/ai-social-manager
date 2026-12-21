@@ -65,9 +65,9 @@ function rig({ phone = false, app = fakeApp(), withSlot = true } = {}) {
   const handlers = { change: [], click: [] };
   const view = { querySelector: (sel) => (sel === '[data-slot="ai"]' && withSlot ? box : null) };
   const store = createEditStore({ settings: app.live, memory: {} });
-  const state = { alive: true, phone, phoneSeen: 0, staged: 0 };
+  const state = { alive: true, phone, phoneSeen: 0, staged: 0, reloads: 0 };
   const ai = mountAi({
-    view, doc, request: app.request, store, aiPause: null, isAlive: () => state.alive,
+    view, doc, request: app.request, store, aiPause: null, isAlive: () => state.alive, reload: () => { state.reloads += 1; },
     listen: (type, fn) => handlers[type].push(fn),
     phone: () => state.phone, onPhone: () => { state.phone = true; state.phoneSeen += 1; }, onStaged: () => { state.staged += 1; },
   });
@@ -231,4 +231,23 @@ test('discarding the edits drops a pick that is still waiting for its list', asy
   await flush();
   assert.equal(r.store.count(), 0);
   assert.match(r.node('choice', 'gemini').tag, /\schecked/);
+});
+
+test('a page that is out of date offers Reload page and no Try again, and pressing it reloads once', async () => {
+  const app = fakeApp();
+  const real = app.request;
+  app.request = async (method, path, body) => { if (method === 'PUT') throw Object.assign(new Error('x'), { code: 'csrf', status: 403 }); return real(method, path, body); };
+  const r = rig({ app });
+  r.ai.show();
+  await flush();
+  r.click(r.node('flip', 'design'));
+  await flush();
+  assert.match(r.box.innerHTML, /data-ai="reload"[^>]*>Reload page</);
+  assert.doesNotMatch(r.box.innerHTML, /Try again/);
+  const before = r.app.calls.length;
+  r.click(r.node('reload'));
+  await flush();
+  assert.equal(r.state.reloads, 1);
+  assert.equal(r.app.calls.length, before, 'reloading is not a request');
+  assert.equal(r.state.phoneSeen, 0, 'a stale page is not a phone');
 });

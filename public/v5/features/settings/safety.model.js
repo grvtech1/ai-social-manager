@@ -22,12 +22,12 @@ const JOB_NAMES = Object.freeze([
 ]);
 const jobName = (type) => S.worker.jobs[JOB_NAMES.find(([re]) => re.test(String(type ?? '')))?.[1] ?? 'other'];
 
-/** The worker as { paused, running, problem, job }: what the line needs, nothing else of the app's answer. */
+/** The worker as { paused, running, problem, job }: what the line needs, nothing else of the app's answer. `running` is true or false only when the app said so, else null (unknown). */
 function workerOf(answer, paused) {
   const w = answer?.worker;
   return Object.freeze({
     paused,
-    running: w?.running !== false,
+    running: isBool(w?.running) ? w.running : null,
     problem: w?.health?.ok === false,
     job: typeof w?.current?.type === 'string' ? jobName(w.current.type) : null,
   });
@@ -49,14 +49,15 @@ export function readOps(answer) {
 export function workerLine(ops) {
   const w = ops?.worker;
   if (w?.paused) return S.worker.paused;
+  if (w?.running === null) return S.worker.unknown; // the app did not say: never "Running"
   if (w && !w.running) return S.worker.notRunning;
   if (w?.problem) return S.worker.problem;
   if (w?.job) return fill(S.worker.busy, { job: w.job });
   return S.worker.idle;
 }
 
-/** The headline of the page: stopped first, then "some parts are paused", else running. */
-export const summaryOf = (ops) => (ops.stopped ? S.summary.stopped : PAUSE_KEYS.some((key) => ops.paused[key]) ? S.summary.paused : S.summary.running);
+/** The headline of the page: stopped first, then "some parts are paused", then running only when the background work is known to run without a problem. */
+export const summaryOf = (ops) => (ops.stopped ? S.summary.stopped : PAUSE_KEYS.some((key) => ops.paused[key]) ? S.summary.paused : ops.worker.running === true && !ops.worker.problem ? S.summary.running : S.summary.check);
 
 /**
  * What the stop button does. A stop is safe from anywhere; a release is for the laptop: on a phone it is not allowed, with the reason.

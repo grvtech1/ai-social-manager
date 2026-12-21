@@ -4,6 +4,7 @@
 // their own state; a phone gets words only; every value is escaped; nothing carries a style attribute; no key value can reach the markup.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { STRINGS as V2 } from '../public/v2/strings/en.js';
 import { ai as A } from '../public/v5/strings/en.ai.js';
 import { createEditStore, openModel, CARDS, defOf } from '../public/v5/features/settings/settings.model.js';
@@ -306,4 +307,61 @@ test('a value from the app is escaped everywhere: a model name, the name of a pa
 
 test('nothing in the AI part carries a style attribute, whatever the state', async () => {
   for (const options of [{}, { phone: true }, { secrets: null }, { lists: { gemini: [] } }]) noStyle((await drawn(options)).html);
+});
+
+// ---------- the review round ----------
+test('no saved model: "Not chosen" is the selected first option and no price is shown for a model nobody chose', async () => {
+  const settings = SETTINGS();
+  delete settings.ai.gemini.model;
+  const { html } = await drawn({ settings });
+  assert.match(html, /<select class="set-in" id="ai-model" data-ai="model" aria-describedby="ai-model-src">/, 'only the source is described: there is no price line');
+  assert.match(html, /<option value="" selected>Not chosen<\/option><option value="gemini-3\.8-flash">Gemini 3\.8 Flash<\/option>/);
+  assert.doesNotMatch(html, /id="ai-model-price"/);
+  assert.doesNotMatch(html, /<option value="gemini-3\.8-flash" selected>/);
+});
+
+test('a failed or empty list: Refresh is in the button row (a 44 px target), and the rule for that row is in the stylesheet', async () => {
+  for (const lists of [{ gemini: [] }]) {
+    const { html } = await drawn({ lists });
+    assert.match(html, /<div class="ai-row"><button type="button" class="btn sm" data-ai="refresh">/);
+  }
+  const css = fs.readFileSync(new URL('../public/v5/css/settings.css', import.meta.url), 'utf8');
+  const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({ selectors: m[1].split(',').map((s) => s.trim()), body: m[2] }));
+  for (const selector of ['.ai-row .btn', '.ai-msg .btn']) assert.ok(rules.some((r) => r.selectors.includes(selector) && /min-height:\s*44px/.test(r.body)), `${selector} is 44 px high`);
+});
+
+test('a stale page: the answer to a switch offers Reload page (not Try again); a laptop refusal and other failures do not', async () => {
+  const run = async (code) => {
+    const live = SETTINGS();
+    const request = async (method, path) => { if (method === 'PUT') throw Object.assign(new Error('x'), { code }); return path === '/api/settings' ? { settings: live } : []; };
+    const ctl = createAiController({ request, store: createEditStore({ settings: live, memory: {} }) });
+    await ctl.flip('design');
+    return String(aiView(ctl.view()));
+  };
+  for (const code of ['csrf', 'bad_origin']) {
+    const html = await run(code);
+    assert.match(html, /data-ai="reload"[^>]*>Reload page</, code);
+    assert.ok(html.includes('This page is out of date. Reload it, then try again.'));
+    assert.doesNotMatch(html, /Try again/);
+  }
+  for (const code of ['laptop_only', 'offline', 'validation_failed']) assert.doesNotMatch(await run(code), /data-ai="reload"/, code);
+});
+
+test('while a save is on its way the three switches are unavailable and say why; when it is done they work again', async () => {
+  const live = SETTINGS();
+  const store = createEditStore({ settings: live, memory: {} });
+  const flags = { saving: true };
+  const request = async () => ({ settings: live });
+  const ctl = createAiController({ request, store, saving: () => flags.saving });
+  const html = String(aiView(ctl.view()));
+  for (const id of ['suggest', 'pacing', 'design']) {
+    const tagOf = html.match(new RegExp(`<button[^>]*id="ai-sw-${id}"[^>]*>`))[0];
+    assert.match(tagOf, /aria-disabled="true"/, id);
+    assert.match(tagOf, new RegExp(`aria-describedby="[^"]*ai-sw-${id}-why`), id);
+    assert.match(html, new RegExp(`id="ai-sw-${id}-why">${A.instant.saving}<`), id);
+  }
+  flags.saving = false;
+  const free = String(aiView(ctl.view()));
+  assert.doesNotMatch(free.match(/<button[^>]*id="ai-sw-pacing"[^>]*>/)[0], /aria-disabled/);
+  assert.doesNotMatch(free, new RegExp(A.instant.saving));
 });

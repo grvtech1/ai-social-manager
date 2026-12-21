@@ -22,7 +22,9 @@ const messageText = (m, id) => {
   if (m.kind === 'refreshed') return A.said.refreshed;
   return A.errors[m.kind] ?? A.errors.other;
 };
-const messageView = (m, id, attrs = '') => (m ? html`<p class="ai-msg"${raw(attrs)} role="${m.tone === 'error' ? 'alert' : 'status'}" data-tone="${m.tone}">${messageText(m, id)}</p>` : '');
+// A page that is out of date gets Reload page: trying again would meet the same refusal.
+const reloadButton = html` <button type="button" class="btn sm" data-ai="reload">${A.reload}</button>`;
+const messageView = (m, id, attrs = '') => (m ? html`<p class="ai-msg"${raw(attrs)} role="${m.tone === 'error' ? 'alert' : 'status'}" data-tone="${m.tone}">${messageText(m, id)}${m.kind === 'stale' ? reloadButton : ''}</p>` : '');
 
 // ---------- the notes ----------
 function notesView(notes) {
@@ -45,13 +47,15 @@ function modelBlock(chooser, refreshing) {
   const m = chooser.model;
   if (m.loading) return html`<p class="set-hint ai-model-note" role="status">${A.main.loadingList}</p>`;
   const refresh = html`<button type="button" class="btn sm" data-ai="refresh"${flag('aria-disabled="true"', Boolean(refreshing))}${flag('aria-busy="true"', Boolean(refreshing))}>${M.refresh}</button>`;
-  if (m.failed || m.options.length === 0) return html`<p class="set-hint ai-bad" role="alert">${A.errors[m.failed ? 'listFailed' : 'noModels']}</p>${refresh}`;
-  const options = m.options.map((o) => html`<option value="${o.id}"${flag('selected', o.id === m.shown)}>${prettyModel(o.id)}${o.missing ? M.notInList : ''}</option>`);
+  if (m.failed || m.options.length === 0) return html`<p class="set-hint ai-bad" role="alert">${A.errors[m.failed ? 'listFailed' : 'noModels']}</p><div class="ai-row">${refresh}</div>`;
+  const options = m.options.map((o) => html`<option value="${o.id}"${flag('selected', o.id === m.shown)}>${o.notChosen ? A.main.notChosen : prettyModel(o.id)}${o.missing ? M.notInList : ''}</option>`);
   const price = shown.id === 'local' ? M.localPrice : priceText(m.price);
+  const priceLine = m.notChosen ? '' : html`<p class="set-hint" id="ai-model-price">${price}</p>`; // nothing is chosen, so there is no price to show
+  const described = [m.notChosen ? '' : 'ai-model-price', m.source && shown.id !== 'local' ? 'ai-model-src' : ''].filter(Boolean).join(' ');
   const source = shown.id === 'local' ? '' : html`<p class="set-hint" id="ai-model-src"><span class="ai-chip" data-tone="info">${m.source === 'live' ? M.listLive : M.listSaved}</span> ${M.listNote[m.source === 'live' ? 'live' : 'saved']}</p>`;
   const gone = m.missing ? html`<p class="set-hint ai-bad" role="alert">${fmt(M.modelGone, { model: prettyModel(m.current) })}</p>` : '';
   const needKey = m.keySet === false && shown.id !== 'local' ? html`<p class="set-hint">${M.needKey}</p>` : '';
-  return html`<div class="ai-model"><label class="set-label" for="ai-model">${M.model}</label><select class="set-in" id="ai-model" data-ai="model" aria-describedby="ai-model-price${m.source && shown.id !== 'local' ? ' ai-model-src' : ''}">${options}</select><p class="set-hint" id="ai-model-price">${price}</p>${source}${gone}${needKey}<div class="ai-row">${refresh}</div></div>`;
+  return html`<div class="ai-model"><label class="set-label" for="ai-model">${M.model}</label><select class="set-in" id="ai-model" data-ai="model"${described ? html` aria-describedby="${described}"` : ''}>${options}</select>${priceLine}${source}${gone}${needKey}<div class="ai-row">${refresh}</div></div>`;
 }
 
 function mainCard(view) {
@@ -82,9 +86,10 @@ function legsCard(view) {
 function switchCard(id, sw, view) {
   const w = switchWords(id);
   const busy = view.busy !== null;
-  const locked = busy || sw.disabled;
-  const reason = sw.needsFree ? html`<span class="set-hint" id="ai-sw-${id}-why">${w.needsFree}</span>` : '';
-  const described = [`ai-sw-${id}-h`, `ai-sw-${id}-mark`, sw.needsFree ? `ai-sw-${id}-why` : ''].filter(Boolean).join(' ');
+  const locked = busy || sw.disabled || view.saving;
+  const why = [sw.needsFree ? w.needsFree : '', view.saving ? A.instant.saving : ''].filter(Boolean).join(' '); // the plain reasons it cannot be pressed
+  const reason = why ? html`<span class="set-hint" id="ai-sw-${id}-why">${why}</span>` : '';
+  const described = [`ai-sw-${id}-h`, `ai-sw-${id}-mark`, why ? `ai-sw-${id}-why` : ''].filter(Boolean).join(' ');
   const message = view.switchMessage?.id === id ? messageView(view.switchMessage, id, ` id="ai-sw-${id}-msg"`) : '';
   return html`<section class="set-card ai-card ai-instant" aria-labelledby="ai-sw-${id}-t"><h3 id="ai-sw-${id}-t">${w.title}</h3><div class="set-sw"><div class="set-sw-text"><span class="set-label" id="ai-sw-${id}-l">${w.label}</span><span class="set-hint" id="ai-sw-${id}-h">${w.help}</span><span class="set-hint ai-mark" id="ai-sw-${id}-mark">${A.instant.mark}</span>${reason}</div><button type="button" class="tg${sw.on ? ' on' : ''}" role="switch" id="ai-sw-${id}" data-ai="flip" data-id="${id}" aria-checked="${sw.on ? 'true' : 'false'}" aria-labelledby="ai-sw-${id}-l" aria-describedby="${described}"${flag('aria-disabled="true"', locked)}${flag('aria-busy="true"', view.busy === id)}><span class="trk" aria-hidden="true"></span><span class="tg-w">${sw.on ? W.on : W.off}</span></button></div>${message}</section>`;
 }

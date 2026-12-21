@@ -223,6 +223,25 @@ test('chooserModel: a saved model that is no longer listed is shown as such (not
   assert.equal(chooserModel({ baseline: settings, now: now2, lists: { anthropic: list('c-sonnet') }, pick: null, keys: null }).staged, true);
 });
 
+test('chooserModel: no saved model offers "Not chosen" first and shows no price; the first listed model is not shown as if it were chosen', () => {
+  for (const gone of [undefined, null, '', 7]) {
+    const settings = base();
+    settings.ai.gemini.model = gone;
+    const now = (p) => p.split('.').reduce((o, k) => o?.[k], settings);
+    const m = chooserModel({ baseline: settings, now, lists: { gemini: { ...list('g-flash', 'g-pro'), models: [{ id: 'g-flash', price: { inputPerMTok: 3, outputPerMTok: 15 } }, { id: 'g-pro', price: null }] } }, pick: null, keys: null }).model;
+    assert.deepEqual(m.options.map((o) => [o.id, Boolean(o.notChosen)]), [['', true], ['g-flash', false], ['g-pro', false]], String(gone));
+    assert.equal(m.shown, '', 'the empty choice is the one shown');
+    assert.equal(m.notChosen, true);
+    assert.equal(m.price, null, 'no price: nothing is chosen');
+    assert.equal(m.missing, false);
+  }
+  const settings = base();
+  const now = (p) => p.split('.').reduce((o, k) => o?.[k], settings);
+  const chosen = chooserModel({ baseline: settings, now, lists: { gemini: list('g-flash', 'g-pro') }, pick: null, keys: null }).model;
+  assert.deepEqual(chosen.options.map((o) => o.id), ['g-flash', 'g-pro'], 'a saved model that is listed adds no extra option');
+  assert.equal(chosen.notChosen, false);
+});
+
 test('chooserModel: an empty list offers no option at all (not even the saved model), and a failed list is told apart from an empty one', () => {
   const settings = base();
   const now = (p) => p.split('.').reduce((o, k) => o?.[k], settings);

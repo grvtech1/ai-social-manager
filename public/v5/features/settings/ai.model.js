@@ -110,15 +110,17 @@ export function chooserModel({ baseline, now, lists, pick, keys }) {
 
 function modelOf(choice, { now, entry, pick }) {
   const current = now(`ai.${choice.section}.model`);
-  const empty = { loading: false, failed: false, options: Object.freeze([]), shown: null, missing: false, current, price: null, source: null, keySet: null };
+  const empty = { loading: false, failed: false, options: Object.freeze([]), shown: null, missing: false, notChosen: false, current, price: null, source: null, keySet: null };
   if (pick?.status === 'loading' || !entry || entry.status === 'loading') return Object.freeze({ ...empty, loading: true });
   if (entry.status !== 'ready') return Object.freeze({ ...empty, failed: true });
   if (entry.models.length === 0) return Object.freeze({ ...empty, source: entry.source, keySet: entry.keySet }); // nothing listed: no option, not even the saved model
   const ids = entry.models.map((m) => m.id);
-  const missing = typeof current === 'string' && current !== '' && !ids.includes(current);
-  const chosen = entry.models.find((m) => m.id === current) ?? entry.models[0];
-  const options = [...(missing ? [{ id: current, missing: true }] : []), ...entry.models.map((m) => ({ id: m.id, missing: false }))];
-  return Object.freeze({ ...empty, options: Object.freeze(options.map((o) => Object.freeze(o))), shown: missing ? current : chosen?.id ?? null, missing, price: missing ? null : chosen?.price ?? null, source: entry.source, keySet: entry.keySet });
+  const named = typeof current === 'string' && current !== '';
+  const missing = named && !ids.includes(current);
+  const notChosen = !named; // no saved model: "Not chosen" is shown, never the first listed model as if it were the choice
+  const chosen = named ? entry.models.find((m) => m.id === current) : null;
+  const options = [...(notChosen ? [{ id: '', missing: false, notChosen: true }] : []), ...(missing ? [{ id: current, missing: true }] : []), ...entry.models.map((m) => ({ id: m.id, missing: false }))];
+  return Object.freeze({ ...empty, options: Object.freeze(options.map((o) => Object.freeze(o))), shown: notChosen ? '' : missing ? current : chosen.id, missing, notChosen, price: notChosen || missing ? null : chosen.price, source: entry.source, keySet: entry.keySet });
 }
 
 // ---------- the three instant switches ----------

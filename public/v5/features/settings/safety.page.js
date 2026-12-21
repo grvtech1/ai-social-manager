@@ -7,13 +7,15 @@ import { PAUSE_KEYS } from './safety.model.js';
 
 const STOP = '[data-saf="stop"]';
 const SUMMARY = '#saf-sum';
+const RETRY = '[data-saf="retry"]';
+const RELOAD = '[data-saf="reload"]';
 
 /**
  * deps: view (the Settings page), doc, request(method, path, body), listen(type, fn) on the view, isAlive(), phone() (this page may not
- * release or resume), onPhone() (the app said "laptop only": the page limits itself too).
+ * release or resume), onPhone() (the app said "laptop only": the page limits itself too), reload() (Reload page, for a page that is out of date).
  * Returns { show, redraw, destroy }: show() reads the state (when the Safety group is on screen), redraw() draws it again after the page was redrawn.
  */
-export function mountSafety({ view, doc, request, listen, isAlive, phone, onPhone }) {
+export function mountSafety({ view, doc, request, listen, isAlive, phone, onPhone, reload = () => doc.defaultView?.location?.reload?.() }) {
   const ctl = createSafetyController({ request, phone, onPhone });
   const slot = () => view.querySelector('[data-slot="safety"]');
   let confirmOpen = false;
@@ -29,11 +31,15 @@ export function mountSafety({ view, doc, request, listen, isAlive, phone, onPhon
     const opened = Boolean(state.confirm) && !confirmOpen;
     const closed = !state.confirm && confirmOpen;
     confirmOpen = Boolean(state.confirm);
+    const settled = !state.busy && state.phase !== 'loading';
     if (mine && (opened || closed || refocus)) {
-      const target = opened ? box.querySelector('[data-saf="cancel"]') : box.querySelector(refocus ?? STOP) ?? box.querySelector(SUMMARY);
+      let target = opened ? box.querySelector('[data-saf="cancel"]') : box.querySelector(refocus ?? STOP);
+      // The control that was used is gone (a pause switch when the state became unknown): once things settle, focus goes to the way forward
+      // (Try again or Reload page, else the Stop button), never to the page. While the state is still being read it waits for the new drawing.
+      if (!target && (settled || !refocus)) target = (state.phase === 'failed' ? box.querySelector(RETRY) ?? box.querySelector(RELOAD) ?? box.querySelector(STOP) : box.querySelector(STOP)) ?? box.querySelector(SUMMARY);
       target?.focus?.();
     }
-    if (!state.busy && state.phase !== 'loading') refocus = null; // kept while a request runs or the state is being read
+    if (settled) refocus = null; // kept while a request runs or the state is being read
   }
   const stopListening = ctl.subscribe(paint);
 
@@ -49,6 +55,7 @@ export function mountSafety({ view, doc, request, listen, isAlive, phone, onPhon
       case 'confirm': refocus = STOP; ctl.confirmStop(); break;
       case 'pause': refocus = selectorOf(el); ctl.togglePause(el.dataset.key); break;
       case 'retry': refocus = SUMMARY; ctl.load(); break;
+      case 'reload': reload(); break;
       default: break;
     }
   });

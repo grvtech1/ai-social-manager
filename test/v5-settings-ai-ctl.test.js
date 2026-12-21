@@ -402,3 +402,49 @@ test('a page that was left: a late answer draws nothing and stages nothing', asy
   assert.equal(store.count(), 0);
   assert.equal(state.staged, 0);
 });
+
+// ---------- the review round ----------
+test('while the Save bar is saving, a switch sends nothing (and works again when the save is done)', async () => {
+  const app = fakeApp();
+  const flags = { saving: true };
+  const store = createEditStore({ settings: app.live, memory: {} });
+  const ctl = createAiController({ request: app.request, store, saving: () => flags.saving });
+  assert.equal(ctl.view().saving, true);
+  await ctl.flip('pacing');
+  await ctl.flip('design');
+  assert.deepEqual(app.calls, []);
+  flags.saving = false;
+  await ctl.flip('pacing');
+  assert.deepEqual(app.writes(), [['PUT', '/api/settings', { aiEdit: { pacingHints: true } }]]);
+});
+
+test('the controller tells whether a switch is being saved (the page holds Save back meanwhile)', async () => {
+  let release;
+  const app = fakeApp();
+  const real = app.request;
+  const gate = new Promise((r) => { release = r; });
+  app.request = async (m, p, b) => { if (m === 'PUT') await gate; return real(m, p, b); };
+  const { ctl } = setup({ app });
+  assert.equal(ctl.switching(), false);
+  const pending = ctl.flip('design');
+  await tick();
+  assert.equal(ctl.switching(), true);
+  release();
+  await pending;
+  assert.equal(ctl.switching(), false);
+});
+
+test('a "laptop only" answer to a switch that comes after the controller was destroyed does not tell the page', async () => {
+  let release;
+  const gate = new Promise((r) => { release = r; });
+  const app = fakeApp({ putFails: Object.assign(new Error('x'), { code: 'laptop_only', status: 403 }) });
+  const real = app.request;
+  app.request = async (m, p, b) => { if (m === 'PUT') await gate; return real(m, p, b); };
+  const { ctl, state } = setup({ app });
+  const pending = ctl.flip('suggest');
+  await tick();
+  ctl.destroy();
+  release();
+  await pending;
+  assert.equal(state.phoneSeen, 0);
+});

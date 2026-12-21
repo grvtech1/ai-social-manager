@@ -49,6 +49,25 @@ test('the worker line: paused, not running, a problem (in our words), busy with 
   assert.equal(line({}), S.worker.idle);
 });
 
+test('the worker line never says "Running" when the app did not say so: a missing, null, text, empty or non-boolean "running" is unknown', () => {
+  for (const worker of [undefined, null, 'garbage', {}, { running: 'yes' }, { running: 1 }, { running: null }, []]) {
+    const ops = readOps({ ...answer(), worker });
+    assert.ok(ops, 'the rest of the state is still read');
+    assert.equal(workerLine(ops), S.worker.unknown, JSON.stringify(worker));
+    assert.notEqual(workerLine(ops), S.worker.idle, JSON.stringify(worker));
+  }
+  const paused = readOps({ ...answer({ ops: { paused: { worker: true, scheduler: false, paidGeneration: false, publishing: false } } }), worker: undefined });
+  assert.equal(workerLine(paused), S.worker.paused, 'a pause the app reported is still said first');
+  assert.equal(workerLine(readOps(answer({ worker: { running: true } }))), S.worker.idle, 'an explicit true is still idle');
+});
+
+test('the summary does not say "Everything is running" while the background work is not known to run', () => {
+  for (const worker of [undefined, {}, { running: false }, { running: 'yes' }, { running: true, health: { ok: false } }]) {
+    assert.equal(summaryOf(readOps({ ...answer(), worker })), S.summary.check, JSON.stringify(worker));
+  }
+  assert.equal(summaryOf(readOps({ ...answer({ ops: { emergencyStop: true } }), worker: undefined })), S.summary.stopped, 'a stop is still said first');
+});
+
 test('the summary: stopped first, then "some parts are paused", else running', () => {
   assert.equal(summaryOf(readOps(answer({ ops: { emergencyStop: true } }))), S.summary.stopped);
   assert.equal(summaryOf(readOps(answer({ ops: { paused: { worker: false, scheduler: true, paidGeneration: false, publishing: false } } }))), S.summary.paused);

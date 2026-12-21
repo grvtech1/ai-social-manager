@@ -11,6 +11,8 @@ import { createLeaveRegistry } from '../public/v2/core/leave-guard.js';
 globalThis.document ??= { querySelector: () => null }; // the shared request code reads the page's token when it loads
 const { mount } = await import('../public/v5/features/settings/settings.route.js');
 const { settings: W } = await import('../public/v5/strings/en.settings.js');
+const { ai: A } = await import('../public/v5/strings/en.ai.js');
+const { returnWords: R } = await import('../public/v5/strings/en.return.js');
 
 const tick = () => new Promise((r) => setTimeout(r, 0));
 const flush = async () => { for (let i = 0; i < 16; i += 1) await tick(); };
@@ -23,6 +25,9 @@ const SETTINGS = () => ({
 });
 const MODELS = { gemini: ['g-flash', 'g-pro'], anthropic: ['c-sonnet', 'c-opus'], openai: ['gpt-x'], local: ['llama'] };
 const merge = (to, from) => { for (const [k, v] of Object.entries(from)) { if (v && typeof v === 'object' && !Array.isArray(v)) { to[k] = to[k] ?? {}; merge(to[k], v); } else to[k] = v; } };
+
+const BACK = '#/make/cnt_x1?shot=l3&n=3';
+const GO = '#/make/cnt_x1?shot=l3';
 
 function rig({ hostname = 'localhost', route = { rest: ['ai'], params: {} }, lists = {}, putRule = null } = {}) {
   const doc = { activeElement: null, body: { name: 'body' }, addEventListener() {}, removeEventListener() {} };
@@ -40,7 +45,7 @@ function rig({ hostname = 'localhost', route = { rest: ['ai'], params: {} }, lis
     }
     if (base === '/api/ai/health') return { legs: [] };
     if (base === '/api/secrets') return [{ name: 'gemini_api_key', configured: true }];
-    if (method === 'PUT' && base === '/api/settings') { if (putRule) putRule(body); merge(live, body); return structuredClone(live); }
+    if (method === 'PUT' && base === '/api/settings') { if (putRule) await putRule(body); merge(live, body); return structuredClone(live); }
     if (method === 'GET' && base === '/api/settings') return { settings: structuredClone(live), brandMemory: {}, problems: [], aiPause: null };
     throw new Error(`unexpected call ${method} ${path}`);
   };
@@ -84,6 +89,7 @@ function rig({ hostname = 'localhost', route = { rest: ['ai'], params: {} }, lis
   let barHtml = '';
   const bar = { set innerHTML(v) { barHtml = v; }, get innerHTML() { return barHtml; } };
   const status = { focus() {} };
+  const say = { textContent: '' };
   const view = {
     innerHTML: '', ownerDocument: doc,
     addEventListener(type, fn) { counts.added += 1; handlers.set(type, [...(handlers.get(type) ?? []), fn]); },
@@ -93,11 +99,12 @@ function rig({ hostname = 'localhost', route = { rest: ['ai'], params: {} }, lis
       if (sel === '[data-slot="ai"]') return slot;
       if (sel === '#set-bar') return bar;
       if (sel === '#set-status') return /id="set-status"/.test(barHtml) ? status : null;
+      if (sel === '#set-say') return say;
       return null;
     },
     querySelectorAll: (sel) => (sel === '.set-ctl, .set-ro' ? [threadsBox] : []),
   };
-  const win = { location: { hostname, hash: '#/settings' }, confirmAsked: [], confirmAnswer: false, CustomEvent, dispatchEvent() {}, confirm(t) { win.confirmAsked.push(t); return win.confirmAnswer; }, addEventListener() {}, removeEventListener() {} };
+  const win = { reloads: 0, location: { hostname, hash: '#/settings', reload() { win.reloads += 1; } }, confirmAsked: [], confirmAnswer: false, CustomEvent, dispatchEvent() {}, confirm(t) { win.confirmAsked.push(t); return win.confirmAnswer; }, addEventListener() {}, removeEventListener() {} };
   const leave = createLeaveRegistry();
   const stop = mount(view, route, { win, api, leave: leave.set });
   const fire = (type, target, extra = {}) => { for (const fn of handlers.get(type) ?? []) fn({ target, preventDefault() {}, ...extra }); };
@@ -105,7 +112,7 @@ function rig({ hostname = 'localhost', route = { rest: ['ai'], params: {} }, lis
   const goGroup = (id) => fire('click', { closest: (sel) => (sel === '[data-go]' ? { dataset: { go: id } } : null) });
   const actNode = (name) => ({ closest: (sel) => (sel === '[data-act]' ? { dataset: { act: name } } : null) });
   return {
-    view, slot, win, calls, live, stop, counts, node, fire, goGroup, leave, threadsBox, input, err, barText: () => barHtml.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim(),
+    view, slot, win, calls, live, say, actNode, stop, counts, node, fire, goGroup, leave, threadsBox, input, err, barText: () => barHtml.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim(),
     pick: (id) => fire('change', node('choice', id)),
     press: (n) => { n.focus(); fire('click', n); },
     save: async () => { fire('keydown', view, { key: 's', ctrlKey: true }); await flush(); },
@@ -285,4 +292,124 @@ test('leaving removes every listener the AI group added, and a late list draws n
   await flush();
   assert.equal(r.slot.innerHTML, before);
   assert.deepEqual(r.nonGets(), []);
+});
+
+// ---------- the review round ----------
+test('while a save is on its way the three switches are unavailable with the reason, a press sends nothing, and they work again afterwards', async () => {
+  let release;
+  const held = new Promise((res) => { release = res; });
+  const r = rig({ putRule: (body) => (body.ai ? held : undefined) });
+  await flush();
+  r.pick('anthropic');
+  await flush();
+  r.fire('keydown', r.view, { key: 's', ctrlKey: true });
+  await flush();
+  assert.equal(r.puts().length, 1, 'the save is on its way');
+  for (const id of ['suggest', 'pacing', 'design']) assert.match(r.node('flip', id).tag, /aria-disabled="true"/, id);
+  assert.ok(r.slot.innerHTML.includes(A.instant.saving));
+  r.press(r.node('flip', 'pacing'));
+  await flush();
+  assert.equal(r.puts().length, 1, 'no switch request while the save runs');
+  release();
+  await flush();
+  for (const id of ['suggest', 'pacing', 'design']) assert.doesNotMatch(r.node('flip', id).tag, /aria-disabled/, id);
+  assert.doesNotMatch(r.slot.innerHTML, new RegExp(A.instant.saving));
+  r.press(r.node('flip', 'pacing'));
+  await flush();
+  assert.deepEqual(r.puts().map(([, , b]) => b).at(-1), { aiEdit: { pacingHints: true } });
+  r.stop();
+});
+
+test('the other way: while a switch is being saved, Save (button, Ctrl+S, Save and go back) sends nothing and says why; afterwards it works', async () => {
+  let release;
+  const held = new Promise((res) => { release = res; });
+  const r = rig({ route: { rest: ['ai'], params: { back: BACK } }, putRule: (body) => (body.imagePosts ? held : undefined) });
+  await flush();
+  r.pick('anthropic');
+  await flush();
+  r.press(r.node('flip', 'design'));
+  await tick();
+  assert.equal(r.puts().length, 1, 'the switch is on its way');
+  r.fire('keydown', r.view, { key: 's', ctrlKey: true });
+  await flush();
+  assert.equal(r.say.textContent, A.instant.switching);
+  r.say.textContent = '';
+  r.fire('click', r.actNode('save'));
+  await flush();
+  assert.equal(r.say.textContent, A.instant.switching);
+  r.fire('click', r.actNode('save-back'));
+  await flush();
+  assert.equal(r.puts().length, 1, 'no Save request was sent while the switch ran');
+  assert.notEqual(r.win.location.hash, GO, 'and he was not sent back');
+  release();
+  await flush();
+  r.fire('keydown', r.view, { key: 's', ctrlKey: true });
+  await flush();
+  assert.deepEqual(r.puts().map(([, , b]) => b), [{ imagePosts: { designTools: true } }, { ai: { provider: 'anthropic' } }]);
+  r.stop();
+});
+
+test('a stale page: the answer to a switch shows Reload page; it reloads once and sends nothing', async () => {
+  const r = rig({ putRule: () => { throw Object.assign(new Error('x'), { code: 'csrf', status: 403 }); } });
+  await flush();
+  r.press(r.node('flip', 'design'));
+  await flush();
+  assert.match(r.slot.innerHTML, /data-ai="reload"[^>]*>Reload page</);
+  assert.doesNotMatch(r.slot.innerHTML, /Try again/);
+  const before = r.calls.length;
+  r.press(r.node('reload'));
+  await flush();
+  assert.equal(r.win.reloads, 1);
+  assert.equal(r.calls.length, before);
+  r.stop();
+});
+
+test('a return target works with the AI address: the way back is drawn, Save and go back goes back after a whole save, a hostile one draws neither', async () => {
+  const good = rig({ route: { rest: ['ai'], params: { back: BACK } } });
+  await flush();
+  const link = good.view.innerHTML.match(/<a class="tlink" id="set-back" href="([^"]*)">([^<]*)<\/a>/);
+  assert.ok(link);
+  assert.equal(link[1], GO);
+  good.pick('anthropic');
+  await flush();
+  assert.match(good.barText(), new RegExp(R.saveGo), 'Save and go back is next to Save once something is unsaved');
+  good.fire('click', good.actNode('save-back'));
+  await flush();
+  assert.deepEqual(good.puts().map(([, , b]) => b), [{ ai: { provider: 'anthropic' } }]);
+  assert.equal(good.win.location.hash, GO, 'back to the same shot, after the whole save');
+  good.stop();
+  for (const hostile of ['https://evil.example/x', '//evil.example', 'javascript:alert(1)', encodeURIComponent(encodeURIComponent(BACK))]) {
+    const bad = rig({ route: { rest: ['ai'], params: { back: hostile } } });
+    await flush();
+    assert.doesNotMatch(bad.view.innerHTML, /id="set-back"/, hostile);
+    bad.pick('anthropic');
+    await flush();
+    assert.doesNotMatch(bad.barText(), new RegExp(R.saveGo), hostile);
+    bad.stop();
+  }
+  const field = rig({ route: { rest: [], params: { field: 'ai.local.baseUrl', back: BACK } } });
+  await flush();
+  assert.ok(field.view.innerHTML.includes(GO), 'a field address with a return target also draws the way back');
+  field.stop();
+});
+
+test('a late "laptop only" answer to a switch after the page was left draws nothing on it (the page destroys the AI controller)', async () => {
+  let release;
+  const held = new Promise((res) => { release = res; });
+  const r = rig({ putRule: async () => { await held; throw Object.assign(new Error('x'), { code: 'laptop_only', status: 403 }); } });
+  await flush();
+  r.press(r.node('flip', 'design'));
+  await tick();
+  assert.equal(r.puts().length, 1);
+  const drawn = [];
+  const swallow = () => {};
+  process.on('unhandledRejection', swallow);
+  r.stop();
+  const trap = { configurable: true, get: () => '', set(v) { drawn.push(String(v).slice(0, 40)); throw new Error('drew on a page that was left'); } };
+  Object.defineProperty(r.view, 'innerHTML', trap);
+  Object.defineProperty(r.slot, 'innerHTML', trap);
+  release();
+  await flush();
+  process.off('unhandledRejection', swallow);
+  assert.deepEqual(drawn, []);
 });

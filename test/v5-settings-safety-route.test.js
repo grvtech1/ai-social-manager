@@ -9,9 +9,13 @@ import { createLeaveRegistry } from '../public/v2/core/leave-guard.js';
 globalThis.document ??= { querySelector: () => null }; // the shared request code reads the page's token when it loads
 const { mount } = await import('../public/v5/features/settings/settings.route.js');
 const { safety: S } = await import('../public/v5/strings/en.safety.js');
+const { returnWords: R } = await import('../public/v5/strings/en.return.js');
 
 const tick = () => new Promise((r) => setTimeout(r, 0));
 const flush = async () => { for (let i = 0; i < 14; i += 1) await tick(); };
+
+const BACK = '#/make/cnt_x1?shot=l3&n=3';
+const GO = '#/make/cnt_x1?shot=l3';
 
 function rig({ hostname = 'localhost', route = { rest: [], params: {} }, stopped = false, paused = {}, opsRule = null } = {}) {
   const doc = { activeElement: null, body: { name: 'body' }, added: 0, removed: 0, addEventListener() { doc.added += 1; }, removeEventListener() { doc.removed += 1; } };
@@ -53,7 +57,7 @@ function rig({ hostname = 'localhost', route = { rest: [], params: {} }, stopped
     querySelector: (sel) => (sel === '[data-slot="safety"]' ? slot : null),
     querySelectorAll: () => [],
   };
-  const win = { location: { hostname, hash: '#/settings' }, confirmAsked: [], CustomEvent, dispatchEvent() {}, confirm(t) { win.confirmAsked.push(t); return false; }, addEventListener() {}, removeEventListener() {} };
+  const win = { reloads: 0, location: { hostname, hash: '#/settings', reload() { win.reloads += 1; } }, confirmAsked: [], CustomEvent, dispatchEvent() {}, confirm(t) { win.confirmAsked.push(t); return false; }, addEventListener() {}, removeEventListener() {} };
   const leave = createLeaveRegistry();
   const stop = mount(view, route, { win, api, leave: leave.set });
   const fire = (type, ev) => { for (const fn of handlers.get(type) ?? []) fn(ev); };
@@ -148,4 +152,93 @@ test('leaving removes every listener the group added and a late answer draws not
   await flush();
   assert.equal(r.slot.innerHTML, before, 'nothing was drawn after leaving');
   assert.deepEqual(r.posts(), []);
+});
+
+// ---------- the review round ----------
+const unreadable = (code = 'offline') => (method, path) => { if (method === 'GET' && path === '/api/ops') throw Object.assign(new Error('raw words of the app'), { code, status: 0 }); return undefined; };
+
+test('when the state cannot be read the stop is still there: Cancel first, then exactly { on: true }; nothing releases, resumes or goes through Save', async () => {
+  const r = rig({ opsRule: unreadable() });
+  await flush();
+  assert.match(r.slot.innerHTML, /data-saf="retry"/);
+  assert.doesNotMatch(r.slot.innerHTML, /role="switch"|Release the stop|data-saf="pause"/);
+  r.press(r.node('stop'));
+  await flush();
+  assert.equal(r.doc.activeElement, r.node('cancel'));
+  assert.deepEqual(r.posts(), []);
+  r.press(r.node('cancel'));
+  await flush();
+  assert.equal(r.doc.activeElement, r.node('stop'));
+  r.press(r.node('stop'));
+  await flush();
+  r.press(r.node('confirm'));
+  await flush();
+  assert.deepEqual(r.posts().map(([, p, b]) => [p, b]), [['/api/ops/emergency-stop', { on: true }]]);
+  assert.deepEqual(r.puts(), []);
+  r.stop();
+});
+
+test('a phone address whose state cannot be read can stop, and only stop', async () => {
+  const r = rig({ hostname: '192.168.0.9', stopped: true, opsRule: unreadable() });
+  await flush();
+  assert.doesNotMatch(r.slot.innerHTML, /Release the stop|role="switch"/);
+  r.press(r.node('stop'));
+  await flush();
+  r.press(r.node('confirm'));
+  await flush();
+  assert.deepEqual(r.posts().map(([, p, b]) => [p, b]), [['/api/ops/emergency-stop', { on: true }]]);
+  r.stop();
+});
+
+test('a stale page: Reload page (no Try again); it reloads once through the page\'s window and sends nothing', async () => {
+  const r = rig({ opsRule: unreadable('csrf') });
+  await flush();
+  assert.match(r.slot.innerHTML, /data-saf="reload"[^>]*>Reload page</);
+  assert.doesNotMatch(r.slot.innerHTML, /data-saf="retry"|Try again/);
+  const before = r.calls.length;
+  r.press(r.node('reload'));
+  await flush();
+  assert.equal(r.win.reloads, 1);
+  assert.equal(r.calls.length, before);
+  r.stop();
+});
+
+test('a return target works with the Safety address: a good one draws the way back, a hostile or double-encoded one draws none', async () => {
+  const good = rig({ route: { rest: ['safety'], params: { back: BACK } } });
+  await flush();
+  const link = good.view.innerHTML.match(/<a class="tlink" id="set-back" href="([^"]*)">([^<]*)<\/a>/);
+  assert.ok(link, 'the link back is drawn');
+  assert.equal(link[1], GO);
+  assert.match(link[2], /Back to shot 3/);
+  assert.match(good.slot.innerHTML, /Emergency stop/, 'the Safety group still opens and reads');
+  good.stop();
+  for (const hostile of ['https://evil.example/x', '//evil.example', 'javascript:alert(1)', '#/settings/safety', encodeURIComponent(encodeURIComponent(BACK)), '#/make/cnt_x1?shot=l3&x=<b>']) {
+    const bad = rig({ route: { rest: ['safety'], params: { back: hostile } } });
+    await flush();
+    assert.doesNotMatch(bad.view.innerHTML, /id="set-back"/, hostile);
+    assert.doesNotMatch(bad.view.innerHTML, new RegExp(R.saveGo), hostile);
+    bad.stop();
+  }
+});
+
+test('a late "laptop only" answer after the page was left draws nothing on it (the page destroys the Safety controller)', async () => {
+  let release;
+  const held = new Promise((res) => { release = res; });
+  const r = rig({ stopped: true, opsRule: (method, path) => (method === 'POST' && path === '/api/ops/emergency-stop' ? held.then(() => { throw Object.assign(new Error('x'), { code: 'laptop_only', status: 403 }); }) : undefined) });
+  await flush();
+  r.press(r.node('stop'));
+  await flush();
+  r.press(r.node('confirm'));
+  await tick();
+  assert.equal(r.posts().length, 1, 'the release is on its way');
+  const drawn = [];
+  const swallow = () => {};
+  process.on('unhandledRejection', swallow);
+  r.stop(); // the page is left
+  Object.defineProperty(r.view, 'innerHTML', { configurable: true, get: () => '', set(v) { drawn.push(String(v).slice(0, 40)); throw new Error('drew on a page that was left'); } });
+  Object.defineProperty(r.slot, 'innerHTML', { configurable: true, get: () => '', set(v) { drawn.push(String(v).slice(0, 40)); throw new Error('drew on a page that was left'); } });
+  release();
+  await flush();
+  process.off('unhandledRejection', swallow);
+  assert.deepEqual(drawn, [], 'nothing was written to the page after it was left');
 });

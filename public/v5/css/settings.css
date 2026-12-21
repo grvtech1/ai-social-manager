@@ -89,6 +89,7 @@ textarea.set-in { min-height: 96px; resize: vertical; }
 .saf-chip-row { margin: 0 0 6px; }
 .saf-act { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 12px; }
 .saf-act .btn, .saf-confirm .btn { min-height: 44px; }
+.saf-msg .btn, .saf-state .btn { min-height: 44px; } /* Try again and Reload page: a real tap target, also on a phone */
 .saf-confirm { margin-top: 14px; max-width: 520px; }
 .saf-list { list-style: none; display: grid; gap: 14px; margin-top: 10px; }
 .saf-list .set-sw { padding-bottom: 12px; border-bottom: 1px solid var(--line); }
@@ -117,7 +118,7 @@ textarea.set-in { min-height: 96px; resize: vertical; }
 .ai-model-note { margin-top: 12px; }
 .ai-bad { color: var(--red); font-weight: 700; }
 .ai-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
-.ai-row .btn { min-height: 44px; }
+.ai-row .btn, .ai-msg .btn { min-height: 44px; }
 .ai-staged { font-weight: 700; max-width: 640px; }
 .ai-msg { margin: 10px 0 0; padding: 8px 12px; border-radius: 12px; background: var(--ok-bg); color: var(--green); font-size: 13.5px; font-weight: 700; max-width: 70ch; }
 .ai-msg[data-tone="error"] { background: var(--red-bg); color: var(--red); }

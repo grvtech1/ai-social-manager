@@ -4,6 +4,7 @@
 //     never chosen by the app: not by default, not by a failed list, not by a missing answer. Nothing is saved here: the Save bar saves.
 //   - The three instant switches save at once with a small patch and then READ the setting again; the value pressed is never trusted. A refusal, an
 //     error or a read that cannot be understood leaves the switch where the app says it is and says why. One request at a time.
+//   - While the Save bar is saving, the switches wait (and the page holds Save back while a switch is saving): saving() and switching() tell.
 //   - A phone shows words only: it loads nothing and sends nothing (the app refuses a phone's change anyway).
 //   - Nothing here spends money: every call is a list or a read, and no key value is ever read.
 // Messages are codes ({ tone, kind }); the words are chosen by the view. The app's own error text is never shown.
@@ -23,12 +24,13 @@ const switchSettingsOf = (settings) => Object.freeze({
 });
 
 /**
- * createAiController({ request, store, aiPause, phone, onPhone, onStaged }): request(method, path, body) is the Settings screen's request function;
+ * createAiController({ request, store, aiPause, phone, onPhone, onStaged, saving }): request(method, path, body) is the Settings screen's request function;
  * store is the page's edit store; phone() says whether this page is limited to a phone's rights; onPhone() is called when the app says "laptop only";
- * onStaged() is called after an edit was staged (the page then shows or hides the fields that wait on the provider).
- * Returns { state, view, subscribe, load, pick, pickModel, refresh, flip, cancelPick, destroy }.
+ * onStaged() is called after an edit was staged (the page then shows or hides the fields that wait on the provider); saving() says whether the Save
+ * bar has a save on its way.
+ * Returns { state, view, subscribe, load, pick, pickModel, refresh, flip, switching, cancelPick, destroy }.
  */
-export function createAiController({ request, store, aiPause = null, phone = () => false, onPhone = () => {}, onStaged = () => {} }) {
+export function createAiController({ request, store, aiPause = null, phone = () => false, onPhone = () => {}, onStaged = () => {}, saving = () => false }) {
   let state = Object.freeze({
     keys: null, legs: Object.freeze([]), lists: Object.freeze({}), pick: null, refreshing: null, busy: null, message: null, switchMessage: null,
     switches: switchSettingsOf(store.settings()),
@@ -56,6 +58,7 @@ export function createAiController({ request, store, aiPause = null, phone = () 
       notes: notesOf({ aiPause, freeFallbacks: now('ai.freeFallbacks'), keys: state.keys }),
       switches: Object.freeze(Object.fromEntries(SWITCH_IDS.map((id) => [id, switchState(id, state.switches)]))),
       busy: state.busy,
+      saving: saving(),
       message: state.message,
       switchMessage: state.switchMessage,
     });
@@ -147,7 +150,7 @@ export function createAiController({ request, store, aiPause = null, phone = () 
 
   async function flip(id) {
     const before = switchState(id, state.switches);
-    if (!alive || state.busy || phone() || !before || before.disabled) return;
+    if (!alive || state.busy || phone() || saving() || !before || before.disabled) return;
     const want = !before.on;
     const patch = switchPatch(id, want);
     if (!patch) return;
@@ -157,7 +160,7 @@ export function createAiController({ request, store, aiPause = null, phone = () 
       await saveSwitch(request, patch);
     } catch (err) {
       failure = errorKind(err);
-      if (failure === 'laptop') onPhone();
+      if (failure === 'laptop' && alive) onPhone(); // a late answer never reaches a page that was left
     }
     const read = await readBack(); // never trust the pressed value: ask the app what is true now
     if (!alive) return;
@@ -176,6 +179,8 @@ export function createAiController({ request, store, aiPause = null, phone = () 
     pickModel,
     refresh,
     flip,
+    /** Is a switch being saved right now? (The page does not start a Save meanwhile.) */
+    switching: () => state.busy !== null && SWITCH_IDS.includes(state.busy),
     /** The edits were thrown away: a pick that was waiting for its list is dropped with them. */
     cancelPick() { picks += 1; if (state.pick || state.message) set({ pick: null, message: null }); },
     destroy() { alive = false; listeners.clear(); },

@@ -53,11 +53,11 @@ function rig({ phone = false, app = fakeApp(), withSlot = true } = {}) {
   };
   const handlers = { click: [], keydown: [] };
   const view = { querySelector: (sel) => (sel === '[data-slot="safety"]' && withSlot ? box : null) };
-  const state = { alive: true, phone, phoneSeen: 0 };
+  const state = { alive: true, phone, phoneSeen: 0, reloads: 0 };
   const safety = mountSafety({
     view, doc, request: app.request, isAlive: () => state.alive,
     listen: (type, fn) => handlers[type].push(fn),
-    phone: () => state.phone, onPhone: () => { state.phone = true; state.phoneSeen += 1; },
+    phone: () => state.phone, onPhone: () => { state.phone = true; state.phoneSeen += 1; }, reload: () => { state.reloads += 1; },
   });
   const node = (saf, key) => nodes.find((n) => n.dataset?.saf === saf && (key === undefined || n.dataset.key === key));
   return {
@@ -231,4 +231,123 @@ test('after the page was left: no drawing, no click taken, and the listeners are
   r.safety.destroy();
   assert.equal(r.box.innerHTML, before);
   assert.equal(r.app.posts().length, 0);
+});
+
+// ---------- the review round: the stop while the state is unknown, Reload page, focus after a failed read back ----------
+/** An app whose reads of the state fail while `fail.on` is true. */
+function flaky({ fail, ...rest } = {}) {
+  const app = fakeApp(rest);
+  const request = async (method, path, body) => {
+    if (method === 'GET' && fail.on) { app.calls.push([method, path, body]); throw Object.assign(new Error('x'), { code: fail.code ?? 'offline' }); }
+    return app.request(method, path, body);
+  };
+  return { ...app, request };
+}
+
+test('the state cannot be read: the Stop button is there, its confirm opens with focus on Cancel, and Confirm sends exactly { on: true }', async () => {
+  const fail = { on: true };
+  const r = rig({ app: flaky({ fail }) });
+  r.safety.show();
+  await flush();
+  assert.match(r.box.innerHTML, /data-saf="retry"/);
+  assert.doesNotMatch(r.box.innerHTML, /role="switch"|Release the stop|data-saf="pause"/);
+  r.click(r.node('stop'));
+  await flush();
+  assert.equal(r.doc.activeElement, r.node('cancel'), 'focus starts on Cancel');
+  assert.equal(r.app.posts().length, 0);
+  fail.on = false;
+  r.click(r.node('confirm'));
+  await flush();
+  assert.deepEqual(r.app.posts(), [['POST', '/api/ops/emergency-stop', { on: true }]]);
+  assert.match(r.box.innerHTML, /Stopped/);
+  assert.equal(r.doc.activeElement, r.node('stop'));
+});
+
+test('the state cannot be read: Esc cancels the stop confirm and puts focus back on Stop; a phone can stop too', async () => {
+  const fail = { on: true };
+  const r = rig({ app: flaky({ fail }) });
+  r.safety.show();
+  await flush();
+  r.click(r.node('stop'));
+  await flush();
+  r.key('Escape');
+  await flush();
+  assert.doesNotMatch(r.box.innerHTML, /alertdialog/);
+  assert.equal(r.doc.activeElement, r.node('stop'));
+  assert.equal(r.app.posts().length, 0);
+  const phone = rig({ phone: true, app: flaky({ fail: { on: true } }) });
+  phone.safety.show();
+  await flush();
+  phone.click(phone.node('stop'));
+  await flush();
+  phone.click(phone.node('confirm'));
+  await flush();
+  assert.deepEqual(phone.app.posts(), [['POST', '/api/ops/emergency-stop', { on: true }]]);
+});
+
+test('a stale page: Reload page is shown and no Try again; pressing it reloads once and sends nothing', async () => {
+  const fail = { on: true, code: 'csrf' };
+  const r = rig({ app: flaky({ fail }) });
+  r.safety.show();
+  await flush();
+  assert.match(r.box.innerHTML, /data-saf="reload"[^>]*>Reload page</);
+  assert.doesNotMatch(r.box.innerHTML, /data-saf="retry"|Try again/);
+  const before = r.app.calls.length;
+  r.click(r.node('reload'));
+  await flush();
+  assert.equal(r.state.reloads, 1);
+  assert.equal(r.app.calls.length, before, 'reloading is the page\'s job: nothing was sent');
+});
+
+test('a stale page after a change: the real state is shown with Reload page, and pressing it reloads once', async () => {
+  const app = fakeApp();
+  const request = async (m, p, b) => { if (m === 'POST') throw Object.assign(new Error('x'), { code: 'bad_origin', status: 403 }); return app.request(m, p, b); };
+  const r = rig({ app: { ...app, request } });
+  r.safety.show();
+  await flush();
+  r.click(r.node('pause', 'worker'));
+  await flush();
+  assert.match(r.box.innerHTML, /data-saf="reload"/);
+  assert.doesNotMatch(r.box.innerHTML, /data-saf="retry"/);
+  r.click(r.node('reload'));
+  assert.equal(r.state.reloads, 1);
+});
+
+test('a pause whose read back fails: the state is unknown and focus lands on Try again, not on the page', async () => {
+  const fail = { on: false };
+  const r = rig({ app: flaky({ fail }) });
+  r.safety.show();
+  await flush();
+  fail.on = true; // the read after the change fails
+  r.click(r.node('pause', 'scheduler'));
+  await flush();
+  assert.match(r.box.innerHTML, /data-saf="retry"/);
+  assert.equal(r.doc.activeElement, r.node('retry'));
+  assert.notEqual(r.doc.activeElement, r.doc.body);
+});
+
+test('a stop whose read back fails: focus stays on the Stop button (it is still there)', async () => {
+  const fail = { on: false };
+  const r = rig({ app: flaky({ fail }) });
+  r.safety.show();
+  await flush();
+  r.click(r.node('stop'));
+  await flush();
+  fail.on = true;
+  r.click(r.node('confirm'));
+  await flush();
+  assert.equal(r.doc.activeElement, r.node('stop'));
+  assert.match(r.box.innerHTML, /data-saf="retry"/);
+});
+
+test('a stale page after a change whose read back fails: focus lands on Reload page', async () => {
+  const fail = { on: false, code: 'csrf' };
+  const app = flaky({ fail });
+  const request = async (m, p, b) => { if (m === 'POST') { fail.on = true; throw Object.assign(new Error('x'), { code: 'csrf', status: 403 }); } return app.request(m, p, b); };
+  const r = rig({ app: { ...app, request } });
+  r.safety.show();
+  await flush();
+  r.click(r.node('pause', 'publishing'));
+  await flush();
+  assert.equal(r.doc.activeElement, r.node('reload'));
 });

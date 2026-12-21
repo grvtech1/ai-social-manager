@@ -11,6 +11,7 @@ import { rawOf, flipSwitch, showError, syncShown, reveal, resetBox, boxOf } from
 import { mountSafety } from './safety.page.js';
 import { mountAi } from './ai.page.js';
 import { aiLabelsIn } from './ai.words.js';
+import { ai as A } from '../../strings/en.ai.js';
 
 const SAVED_EVENT = 'app:settings-changed'; // the older screens send it after a save, so the shell can read the new state
 
@@ -50,8 +51,11 @@ export function drawPage(view, data, { target, back = null, win, doc, request, l
   };
 
   // Every request of the save goes through here, so a refusal is known (its code, and the setting it names) when the controller reports it.
+  // The AI group's instant switches wait while a save is on its way (and Save waits while a switch is), so the two never write the same part at once.
+  let ai = null;
   const call = async (method, path, body) => {
     state.running += 1;
+    if (state.running === 1) ai?.redraw();
     state.refusal = null;
     try {
       return await request(method, path, body);
@@ -60,7 +64,13 @@ export function drawPage(view, data, { target, back = null, win, doc, request, l
       throw err;
     } finally {
       state.running -= 1;
+      if (state.running === 0 && isAlive()) ai?.redraw();
     }
+  };
+  const switchBusy = () => {
+    if (!ai?.switching()) return false;
+    say('polite', A.instant.switching);
+    return true;
   };
   const showStatus = (text, tone) => {
     state.status = { text, tone };
@@ -74,8 +84,9 @@ export function drawPage(view, data, { target, back = null, win, doc, request, l
 
   // Safety (the stop and the pauses) acts at once, with its own calls: it is not part of the Save bar. A phone may stop and pause, never release or
   // resume; when the app answers "laptop only" to a page that thought it was on the laptop, the whole page limits itself to what a phone may do.
+  const reload = () => win.location?.reload?.(); // Reload page, for a page that is out of date (the leave guard still asks first while changes are unsaved)
   const safety = mountSafety({
-    view, doc, request, listen, isAlive,
+    view, doc, request, listen, isAlive, reload,
     phone: () => state.readOnly,
     onPhone: () => { if (!state.readOnly) { state.readOnly = true; paintPage(); } },
   });
@@ -83,8 +94,9 @@ export function drawPage(view, data, { target, back = null, win, doc, request, l
 
   // The AI group's live part: the main AI chooser stages edits in the same store (the Save bar saves them); the three switches save at once with their
   // own small request. Both are laptop only: a phone shows words, and the app's own "laptop only" answer limits the page the same way.
-  const ai = mountAi({
-    view, doc, request, store, aiPause: model.aiPause, listen, isAlive,
+  ai = mountAi({
+    view, doc, request, store, aiPause: model.aiPause, listen, isAlive, reload,
+    saving: () => state.running > 0,
     phone: () => state.readOnly,
     onPhone: () => { if (!state.readOnly) { state.readOnly = true; paintPage(); } },
     onStaged: () => { syncShown(view, store); dropHiddenErrors(); },
@@ -137,7 +149,12 @@ export function drawPage(view, data, { target, back = null, win, doc, request, l
 
   listen('input', (ev) => changed(ev.target.closest('.set-ctl')));
   listen('change', (ev) => changed(ev.target.closest('.set-ctl')));
-  listen('keydown', (ev) => { if (!state.readOnly) controller.onKeydown(ev); });
+  const isSaveKey = (ev) => (ev.ctrlKey || ev.metaKey) && !ev.shiftKey && !ev.altKey && String(ev.key).toLowerCase() === 's';
+  listen('keydown', (ev) => {
+    if (state.readOnly) return;
+    if (isSaveKey(ev) && switchBusy()) { ev.preventDefault?.(); return; }
+    controller.onKeydown(ev);
+  });
   listen('click', (ev) => {
     const go = ev.target.closest('[data-go]');
     if (go) { showGroup(go.dataset.go); return; }
@@ -145,6 +162,7 @@ export function drawPage(view, data, { target, back = null, win, doc, request, l
     if (toggle) { flipSwitch(toggle); changed(toggle.closest('.set-ctl')); return; }
     const act = ev.target.closest('[data-act]')?.dataset.act;
     if (state.readOnly || !act) return;
+    if ((act === 'save' || act === 'save-back') && switchBusy()) return;
     if (act === 'save') controller.save();
     else if (act === 'save-back') saveAndGoBack();
     else if (act === 'discard' && state.running > 0) say('polite', V2.settingsB.bar.saving); // a running save would redraw the old values

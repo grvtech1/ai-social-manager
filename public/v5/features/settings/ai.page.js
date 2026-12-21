@@ -11,18 +11,18 @@ function selectorOf(el) {
   const kind = el?.dataset?.ai;
   if (kind === 'choice' && CHOICE_IDS.includes(el.value)) return `[data-ai="choice"][value="${el.value}"]`;
   if (kind === 'flip' && Object.hasOwn(SWITCHES, el.dataset.id)) return `[data-ai="flip"][data-id="${el.dataset.id}"]`;
-  return kind === 'model' || kind === 'refresh' ? `[data-ai="${kind}"]` : null;
+  return kind === 'model' || kind === 'refresh' || kind === 'reload' ? `[data-ai="${kind}"]` : null;
 }
 
 /**
  * deps: view (the Settings page), doc, request(method, path, body), store (the page's edit store), aiPause, listen(type, fn) on the view, isAlive(),
  * phone() (this page may not change anything), onPhone() (the app said "laptop only"), onStaged() (an edit was staged: the page shows the fields that
- * wait on it and the Save bar).
- * Returns { show, redraw, cancelPick, destroy }: show() reads the keys, the free AIs and the saved AI's models (when the AI group is on screen),
+ * wait on it and the Save bar), saving() (the Save bar has a save on its way: the switches wait), reload() (Reload page, for a page that is out of date).
+ * Returns { show, redraw, switching, cancelPick, destroy }: show() reads the keys, the free AIs and the saved AI's models (when the AI group is on screen),
  * redraw() draws the part again after the page, or a field of the page, changed.
  */
-export function mountAi({ view, doc, request, store, aiPause, listen, isAlive, phone, onPhone, onStaged }) {
-  const ctl = createAiController({ request, store, aiPause, phone, onPhone, onStaged });
+export function mountAi({ view, doc, request, store, aiPause, listen, isAlive, phone, onPhone, onStaged, saving, reload = () => doc.defaultView?.location?.reload?.() }) {
+  const ctl = createAiController({ request, store, aiPause, phone, onPhone, onStaged, saving });
   const slot = () => view.querySelector('[data-slot="ai"]');
 
   function paint() {
@@ -48,11 +48,13 @@ export function mountAi({ view, doc, request, store, aiPause, listen, isAlive, p
     if (!el || !box || !box.contains(el) || !isAlive()) return;
     if (el.dataset.ai === 'refresh') ctl.refresh();
     else if (el.dataset.ai === 'flip') ctl.flip(el.dataset.id);
+    else if (el.dataset.ai === 'reload') reload();
   });
 
   return {
     show() { if (slot()) ctl.load(); },
     redraw: paint,
+    switching: () => ctl.switching(),
     cancelPick: () => ctl.cancelPick(),
     destroy() { stopListening(); ctl.destroy(); },
   };
