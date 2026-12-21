@@ -27,6 +27,7 @@ export const editApi = (api) => {
     reset: (id, rev) => draft(id, 'reset')(rev),
     // Apply = one new version of the video (src/content/edit-drafts.js applyEditorDraft): the OK is taken back, if any.
     apply: (id, rev) => draft(id, 'apply')(rev),
+    lineAction: (id, step, body) => api('POST', `/api/content/${enc(id)}/editor/line-actions/${enc(step)}`, body),
     cleanup: (id, rev) => draft(id, 'cleanup')(rev),
     undoCleanup: (id, rev) => draft(id, 'cleanup/undo')(rev),
     editor: (id) => api('GET', `/api/content/${enc(id)}/editor`),

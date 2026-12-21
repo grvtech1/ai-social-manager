@@ -4,6 +4,7 @@
 // Laptop only (src/web/phone.js). CSRF and the { ok, data, error } envelope come from the router.
 import { z } from 'zod';
 import { ok, readJson } from './http.js';
+import { compareLineTakes, lockLineTake, suggestLineCuts, applyLineCut, undoLineCut } from '../content/editor-line-actions.js';
 import { runAiPass, undoAiPass } from '../content/editor-ai-pass.js';
 import { runCleanup, undoCleanup } from '../content/editor-cleanup.js';
 import { invalid } from '../core/errors.js';
@@ -16,7 +17,25 @@ async function revOf(req) {
   return body.data.rev;
 }
 
+const lineId = z.string().min(1).max(60);
+const actionId = z.string().regex(/^[a-f0-9]{64}$/);
+const lineBody = BodySchema.extend({lineId});
+const actionBody = lineBody.extend({actionId});
+async function readAction(req,schema) {
+  const value=schema.safeParse(await readJson(req,4096));
+  if(!value.success) throw invalid('Open a sentence and choose its current suggestion.');
+  return value.data;
+}
+
 export function registerEditorAiPass(router, { db, getSettings }) {
+  for(const [suffix,schema,fn] of [
+    ['compare',lineBody,compareLineTakes],['suggest',lineBody,suggestLineCuts],
+    ['lock',actionBody,lockLineTake],['apply',actionBody,applyLineCut],
+    ['undo',BodySchema.extend({actionId}),undoLineCut],
+  ]) router.post('/api/content/:id/editor/line-actions/'+suffix,async(req,res,{id})=>{
+    const b=await readAction(req,schema);
+    ok(res,suffix==='undo'?fn(db,id,b.rev,b.actionId):fn(db,id,b.rev,b.lineId,b.actionId));
+  });
   router.post('/api/content/:id/editor/cleanup', async (req, res, { id }) => ok(res, runCleanup(db, getSettings(), id, await revOf(req))));
   router.post('/api/content/:id/editor/cleanup/undo', async (req, res, { id }) => ok(res, undoCleanup(db, id, await revOf(req))));
   router.post('/api/content/:id/editor/ai-pass', async (req, res, { id }) => ok(res, runAiPass(db, getSettings(), id, await revOf(req))));

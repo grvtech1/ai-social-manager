@@ -89,5 +89,5 @@ export function statePageView({ mode, reason = '', busy = false, say = '', bad =
 /** The Edit screen's frame (the route fills each slot). With `pace` (the pacing switch is on) one more slot, #e-pace, sits right under the notice bands. */
 export const editSkeleton = ({ pace = false } = {}) => String(html`<div class="wrap edit-page"><div id="e-top"></div><div id="e-head"></div><div id="e-bands"></div>${pace ? html`<div id="e-pace"></div>` : ''}
 <div class="egrid"><aside class="epv" id="e-preview" aria-label="${E.preview}"></aside>
-<section class="box edoc"><div id="e-doc"></div><div id="e-tline"></div></section>
+<section class="box edoc"><div id="e-line-actions"></div><div id="e-audition" hidden><video id="e-audition-video" class="screen" playsinline preload="none"></video></div><div id="e-doc"></div><div id="e-tline"></div></section>
 <aside class="box eins" id="e-ins" aria-label="${E.showOver}"></aside></div></div>`);

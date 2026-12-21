@@ -238,7 +238,7 @@ export function commandsEditorDraft(db, id, input, { kind = null, summary = null
     if (!steps.length) return decode(row, requireVersion(db, id), db);
     const project = steps.at(-1).after;
     const batch = batchEntry(steps, { by, why, at: nowIso(), batchId: newId('bat'), kind });
-    const entry = kind === 'cleanup' ? { ...batch, summary } : batch;
+    const entry = ['cleanup','line-cut','line-cut-undo'].includes(kind) ? { ...batch, summary } : batch;
     const history = fitBytes(appendEntries(JSON.parse(row.commands_json), row.cursor, [entry]), Buffer.byteLength(json(project)));
     if (kind === 'cleanup' && history.length !== row.cursor + 1) throw conflict('Apply your changes first so you can undo the whole clean up.');
     const draft = persist(db, id, row, project, history, history.length);
