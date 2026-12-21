@@ -6,7 +6,7 @@
 import { AppError } from '../core/errors.js';
 import { timingSha256 } from '../content/timing-receipt.js';
 
-const FPS = 30; // the master's frame rate: a clip of another rate is not a clip of this timeline
+export const FPS = 30; // the master's frame rate: a clip of another rate is not a clip of this timeline
 const isTime = (n) => typeof n === 'number' && Number.isFinite(n) && n >= 0;
 const mismatch = () => new AppError('timeline_mismatch', 'This timeline does not fit this clip.', { status: 409, hint: 'Choose the clip and its own timeline file.' });
 

@@ -37,7 +37,7 @@ test('shotBlocks: his own media blocks any scene; the opening hook of a face-fir
   const out = shotBlocks(pkg, settingsOf());
   assert.deepEqual({ ...out }, { a: 'opening', b: 'media' });
   assert.ok(Object.isFrozen(out));
-  assert.deepEqual({ ...shotBlocks({ ...pkg, scenes: [scene('a', { visual: own }), scene('b')] }, settingsOf()) }, { a: 'media' }, 'own media wins on the opening scene: the render plays that first');
+  assert.deepEqual({ ...shotBlocks({ ...pkg, scenes: [scene('a', { visual: own }), scene('b')] }, settingsOf()) }, { a: 'opening' }, 'the opening scene of a face-first video is "opening" also over his own media: the render shows your face there');
   assert.deepEqual({ ...shotBlocks({ scenes: [scene('a'), scene('b', { visual: own })] }, settingsOf()) }, { b: 'media' }, 'no presenter: only the media scene (the real S11 runs)');
   assert.deepEqual({ ...shotBlocks({ ...pkg, presenter: { ...camera, layout: 'split' } }, settingsOf()) }, { b: 'media' }, 'split for this video');
   assert.deepEqual({ ...shotBlocks(pkg, settingsOf('split')) }, { b: 'media' }, 'split in Setup');

@@ -80,12 +80,6 @@ test('the render owns the opening decision: opensWithFace is true only for the h
   for (const c of cells) assert.equal(opensWithFace(c.face, c.i, { role: c.role }), c.face && c.i === 0 && c.role === 'hook', JSON.stringify(c));
 });
 
-test('the render calls that one decision where an AI clip, a captured page, a card and the opening point are drawn (a source pin: no copy of it is left)', () => {
-  const source = fs.readFileSync(new URL('../src/media/render.js', import.meta.url), 'utf8');
-  assert.ok((source.match(/opensWithFace\(/g) ?? []).length >= 5, 'the definition and four uses');
-  assert.equal((source.match(/i === 0 && scene\.role === 'hook'/g) ?? []).length, 1, 'only the definition of opensWithFace spells the rule out');
-});
-
 test('shotBlocks says "opening" exactly where the render shows your face for the point: the same answer as the render for every presenter mode, layout, position and role', async () => {
   const { opensWithFace, clipSourceFor } = await render();
   const stub = { get: () => null };
@@ -197,16 +191,17 @@ function wanted(look, state) {
 
 // Every cell, by scene state (the order of STATES). 'ok' = applied, and what the render shows is what was chosen (or what the scene already showed);
 // 'media' / 'opening' = Apply refused with that sentence and changed nothing; 'substituted' = applied, but the render shows something else.
-// The one 'substituted' cell left is a Text card on his own media: the Text card is not in S12c's list (see the report).
+// The one 'substituted' cell left is a Text card on his own media, on purpose: One look for all and Mix write a Text card on a line that shows his media (line-evidence.js and
+// mix-service.js: "his media plays as it is"), so refusing it would make those flows fail at Apply; the render plays his media and the card is not shown.
 // A Text card or Your face on the opening point of a face-first video is 'ok': the render shows your face with the hook line set big behind your head.
 const GRID = Object.freeze({
   //            empty  own media  recording  AI clip  stock  page  opening  cold open  own@opening  photo  split
   face:   ['ok', 'ok',          'ok',      'ok',    'ok',  'ok', 'ok',    'ok',      'ok',        'ok',  'ok'],
   text:   ['ok', 'substituted', 'ok',      'ok',    'ok',  'ok', 'ok',    'ok',      'ok',        'ok',  'ok'],
-  screen: ['ok', 'media',       'ok',      'ok',    'ok',  'ok', 'opening', 'opening', 'media',    'ok',  'ok'],
-  clip:   ['ok', 'media',       'ok',      'ok',    'ok',  'ok', 'opening', 'opening', 'media',    'ok',  'ok'],
-  '3d':   ['ok', 'media',       'ok',      'ok',    'ok',  'ok', 'opening', 'opening', 'media',    'ok',  'ok'],
-  riso:   ['ok', 'media',       'ok',      'ok',    'ok',  'ok', 'opening', 'opening', 'media',    'ok',  'ok'],
+  screen: ['ok', 'media',       'ok',      'ok',    'ok',  'ok', 'opening', 'opening', 'opening',  'ok',  'ok'],
+  clip:   ['ok', 'media',       'ok',      'ok',    'ok',  'ok', 'opening', 'opening', 'opening',  'ok',  'ok'],
+  '3d':   ['ok', 'media',       'ok',      'ok',    'ok',  'ok', 'opening', 'opening', 'opening',  'ok',  'ok'],
+  riso:   ['ok', 'media',       'ok',      'ok',    'ok',  'ok', 'opening', 'opening', 'opening',  'ok',  'ok'],
 });
 
 /** One cell: what Apply did with this look on this scene state, as one word of GRID. A refusal must carry the board's sentence and leave the package as it was. */

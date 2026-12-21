@@ -135,9 +135,10 @@ const masterOf = (m) => (m && typeof m === 'object' && !Array.isArray(m) ? Objec
   error: m.error && typeof m.error === 'object' ? Object.freeze({ why: failureOf(m.error) }) : null,
   jobId: idOk(m.jobId) ? m.jobId : null, // the job to save; the answer that queued the shot also carries it (make.actions.js)
 }) : null);
-/** P08 C5: a shot he chose for the line (a clip from his reels, his own Paper drawing): { route, url } with the address of the saved clip, else null. */
+/** P08 C5: a shot he chose for the line (a clip from his reels, his own Paper drawing): { route, url, from? } with the address of the saved clip (and, for a clip from his reels, the second it starts at), else null. */
 const PICK_ROUTES = new Set(['stage-range', 'riso-still', 'riso-segment']);
-const pickOf = (p) => (p && typeof p === 'object' && PICK_ROUTES.has(p.route) && typeof p.url === 'string' && CLIP_ROUTE.test(p.url) ? Object.freeze({ route: p.route, url: p.url }) : null);
+const pickOf = (p) => (p && typeof p === 'object' && PICK_ROUTES.has(p.route) && typeof p.url === 'string' && CLIP_ROUTE.test(p.url)
+  ? Object.freeze({ route: p.route, url: p.url, ...(p.route === 'stage-range' && Number.isFinite(p.from) && p.from >= 0 ? { from: p.from } : {}) }) : null); // from = the second of the reel a clip starts at (the saved shot's own range)
 const savedOf = (v) => (VERDICTS.has(v?.verdict) ? Object.freeze({ verdict: v.verdict, reason: orNull(v.reason) }) : null);
 
 const shotOf = (s) => Object.freeze({

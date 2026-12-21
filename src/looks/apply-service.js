@@ -24,7 +24,7 @@ import { makeState } from './make-state.js';
 import { assertFresh, assertSeenVersion, scriptVersion } from './mix-service.js';
 import { looksView } from './service.js';
 import { assertMastersHold, shotNoun, shotSwitchOn, verifiedMasters } from './shot-apply.js';
-import { blocksLook, shotBlocks } from './shot-blocks.js';
+import { blockFor, blocksLook, shotBlocks } from './shot-blocks.js';
 import { takesShot } from './shot-manifest.js';
 import { HASH_CAP_MS } from './shot-master.js';
 import { lineHash } from './text-hash.js';
@@ -193,7 +193,7 @@ function assertUnmoved(ctx, contentId, plan) {
   // switch (and the layout that decides what opens the video) is read again from the settings table, one SELECT; everything else keeps using the snapshot.
   const settings = getSettings(ctx.db);
   const blocks = shotBlocks(version.package, settings);
-  assertSupported(plan.lines.map((l) => (blocksLook(l.look) ? { ...l, block: blocks[l.lineId] ?? null } : l)), shotSwitchOn(settings) ? plan.masters : {});
+  assertSupported(plan.lines.map((l) => (blocksLook(l.look) ? { ...l, block: blockFor(version.package, blocks, l.lineId, l.look) } : l)), shotSwitchOn(settings) ? plan.masters : {});
   assertMastersHold(ctx.db, contentId, version, plan.masters); // inside the transaction: statements and one statSync each, no hashing
   assertConfirmed(ctx.db, contentId, plan, plan.threeD);
   return { version, settings };

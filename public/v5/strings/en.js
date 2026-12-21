@@ -583,9 +583,10 @@ export const STRINGS = Object.freeze({
     notSavedOne: 'Shot {list} has no saved shot that can go into the video.',
     notSavedMany: 'Shots {list} have no saved shot that can go into the video.',
     cannotOne: 'Shot {n} uses {look}, which cannot go into the video yet. Choose Your face, Text card, Real screen or AI clip for it.',
+    orPick: 'Or press "{button}".', // after cannotOne, where that button is on the shot
     cannotMany: 'Shots {list} use looks that cannot go into the video yet. Choose Your face, Text card, Real screen or AI clip for them.',
     // A 3D shot, a Paper drawing, an AI clip or a captured page the video would never play (the server's own sentences, src/looks/apply-looks.js blockMessages): said first, with or without a saved shot. {what} = blockWhat of the line's look.
-    blockWhat: Object.freeze({ '3d': 'a 3D shot', riso: 'a Paper drawing', clip: 'an AI clip', screen: 'a captured page' }),
+    blockWhat: Object.freeze({ '3d': 'a 3D shot', riso: 'a Paper drawing', clip: 'an AI clip', screen: 'a captured page', recording: 'a screen recording' }),
     blockMediaOne: 'Shot {list} already shows your own media, so {what} cannot go in. Choose another look for it.',
     blockMediaMany: 'Shots {list} already show your own media, so {what} cannot go in. Choose another look for them.',
     blockOpening: 'Shot {list} is the opening, where your face comes first, so {what} cannot go in there. Choose another look for it.',
@@ -721,6 +722,8 @@ export const STRINGS = Object.freeze({
       manyDrawings: 'Choose one drawing.',
       manyDrawingsFix: 'Choose one PNG, JPEG or MP4 file.',
       stillNote: 'Finished image. Not editable.',
+      startsAt: 'Starts at {s} s of your reel.', // a saved clip pick; the second is read from the saved shot
+      picked: 'Your own drawing goes in as it is. Choose another one to change it.', // replaces the remake sentences of a Paper line with a drawing he chose
       watch: 'Watch the saved shot',
       thing: Object.freeze({ clip: 'clip', drawing: 'drawing' }),
       why: Object.freeze({

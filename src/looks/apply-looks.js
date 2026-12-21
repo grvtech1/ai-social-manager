@@ -15,7 +15,7 @@ import { usesAiClips, withShow } from '../content/presenter-actions.js';
 import { VIDEO_LOOKS } from './availability.js';
 import { LOOKS } from './catalog.js';
 import { lookOfPoint } from './from-storyboard.js';
-import { blocksLook, shotBlocks } from './shot-blocks.js';
+import { blockFor, blocksLook, shotBlocks } from './shot-blocks.js';
 import { takesShot } from './shot-manifest.js';
 
 const VALUE_MAX = 24; // motionSchema 'big' value
@@ -49,12 +49,14 @@ function looksMessage(shots) {
   return `${parts.join(' ')} Choose ${choices.slice(0, -1).join(', ')} or ${choices.at(-1)} for ${shots.length === 1 ? 'it' : 'them'}.`;
 }
 
-const SHOT_OF = Object.freeze({ '3d': 'a 3D shot', riso: 'a Paper drawing', clip: 'an AI clip', screen: 'a captured page' }); // what the creator would be putting in, by the look of the line
+const SHOT_OF = Object.freeze({ '3d': 'a 3D shot', riso: 'a Paper drawing', clip: 'an AI clip', screen: 'a captured page', recording: 'a screen recording' }); // what the creator would be putting in, by the look of the line
+/** The SHOT_OF key of a line: a Real screen line that plays his recording is "a screen recording", not "a captured page". */
+const whatOf = (s) => (s.look === 'screen' && s.evidence?.kind === 'recording' ? 'recording' : s.look);
 
 /** What the render would never play (shot-blocks.js), said first: for the 3D lines, then Paper drawing, AI clip and Real screen: his own media, then the opening. The Make screen words the same sentences (strings/en.js block*). */
 function blockMessages(shots) {
   return Object.entries(SHOT_OF).flatMap(([look, what]) => {
-    const numbers = (block) => shots.filter((s) => s.look === look && s.block === block).map((s) => s.n);
+    const numbers = (block) => shots.filter((s) => whatOf(s) === look && s.block === block).map((s) => s.n);
     const media = numbers('media');
     const opening = numbers('opening');
     return [
@@ -159,7 +161,8 @@ export function applyLooks({ pkg, looks, pages = {}, clips = {}, masters = {}, s
   const blocks = shotBlocks(pkg, settings);
   const lines = pkg.scenes.map((s, i) => {
     const look = lookOf.get(s.id) ?? null;
-    return { lineId: s.id, n: i + 1, look, ...(blocksLook(look) && blocks[s.id] ? { block: blocks[s.id] } : {}) };
+    const block = blockFor(pkg, blocks, s.id, look);
+    return { lineId: s.id, n: i + 1, look, ...(block ? { block } : {}) };
   });
   const refused = unsupportedShots(lines, masters);
   if (refused.length) throw new AppError('look_unsupported', unsupportedMessage(refused), { status: 409 });

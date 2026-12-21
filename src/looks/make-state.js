@@ -20,7 +20,7 @@ import { risoLineCount } from './adapters/riso-still.js';
 import { withPickStates } from './pick-rows.js';
 import { withRisoStates } from './riso-rows.js';
 import { masterReady } from './shot-apply.js';
-import { blocksLook, shotBlocks } from './shot-blocks.js';
+import { blockFor, shotBlocks } from './shot-blocks.js';
 import { heavyQueue, queueCounts, shotsOf } from './shot-rows.js';
 import { looksView } from './service.js';
 import { lineHash } from './text-hash.js';
@@ -64,6 +64,9 @@ const shownInVideo = (pkg, line, proof) => {
  */
 const evidenceView = (proof) => (proof ? freeze({ kind: proof.kind, status: proof.status }) : null);
 
+/** Why this line's look cannot go in (shot-blocks.js blockFor: a clip or page the video already shows is not newly blocked), or null. */
+const blockOf = (pkg, blocks, line) => blockFor(pkg, blocks, line.lineId, line.look);
+
 /** Each line with its start and end: measured when the voice is this script's, else "about" from the script's pace. `blocks` = shot-blocks.js (a 3D, Paper, AI clip or Real screen line says why its look cannot go in). */
 function timedLines(view, voice, pkg, evidence, blocks) {
   const measured = voice.measured ? voice.scenes : null;
@@ -79,7 +82,7 @@ function timedLines(view, voice, pkg, evidence, blocks) {
       evidence: evidenceView(evidence.get(line.lineId)),
       timing,
       long3d: tooLongFor3d(timing.seconds),
-      ...(blocksLook(line.look) && blocks[line.lineId] ? { block: blocks[line.lineId] } : {}),
+      ...(blockOf(pkg, blocks, line) ? { block: blockOf(pkg, blocks, line) } : {}),
     });
   });
   return { lines: freeze(lines), seconds };
