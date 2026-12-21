@@ -8,6 +8,7 @@ import { settings as W } from '../../strings/en.settings.js';
 import { openModel, defOf, parseFor, hiddenErrors } from './settings.model.js';
 import { pageView, barView } from './settings.view.js';
 import { rawOf, flipSwitch, showError, syncShown, reveal, resetBox, boxOf } from './settings.dom.js';
+import { mountSafety } from './safety.page.js';
 
 const SAVED_EVENT = 'app:settings-changed'; // the older screens send it after a save, so the shell can read the new state
 
@@ -31,6 +32,7 @@ export function drawPage(view, data, { target, back = null, win, doc, request, l
   const paintPage = () => {
     view.innerHTML = String(pageView({ ...model, readOnly: state.readOnly }, { current: state.current, back }));
     paintBar(store.count());
+    safety.redraw(); // the page's markup was written again: the Safety panel is drawn from what it already knows
   };
   const say = (kind, text) => { const line = $(kind === 'assertive' ? '#set-alert' : '#set-say'); if (line) line.textContent = text; };
   const focusStatus = () => { if (!view.contains(doc.activeElement)) $('#set-status')?.focus({ preventScroll: true }); };
@@ -40,6 +42,7 @@ export function drawPage(view, data, { target, back = null, win, doc, request, l
     for (const go of view.querySelectorAll('.set-go')) { if (go.dataset.go === id) go.setAttribute('aria-current', 'true'); else go.removeAttribute('aria-current'); }
     if (state.status?.tone === 'ok') { state.status = null; paintBar(store.count()); } // he moved on: "Saved" is old news
     say('polite', W.groups[id]);
+    if (id === 'safety') safety.show(); // the stop and the pauses are read fresh each time the group is opened
   };
 
   // Every request of the save goes through here, so a refusal is known (its code, and the setting it names) when the controller reports it.
@@ -64,6 +67,15 @@ export function drawPage(view, data, { target, back = null, win, doc, request, l
     // A save button that was pressed is gone with the bar's markup: focus goes to the field the server named, else to the message.
     if (tone === 'error' && !(refusal?.path && reveal(view, refusal.path, showGroup))) focusStatus();
   };
+
+  // Safety (the stop and the pauses) acts at once, with its own calls: it is not part of the Save bar. A phone may stop and pause, never release or
+  // resume; when the app answers "laptop only" to a page that thought it was on the laptop, the whole page limits itself to what a phone may do.
+  const safety = mountSafety({
+    view, doc, request, listen, isAlive,
+    phone: () => state.readOnly,
+    onPhone: () => { if (!state.readOnly) { state.readOnly = true; paintPage(); } },
+  });
+  stops.push(() => safety.destroy());
 
   const controller = createSaveController({
     store, api: call, laptop: !model.readOnly,
@@ -104,6 +116,7 @@ export function drawPage(view, data, { target, back = null, win, doc, request, l
 
   paintPage();
   view.removeAttribute('aria-busy');
+  if (target.group === 'safety') safety.show();
   if (target.field) reveal(view, target.field, showGroup);
 
   listen('input', (ev) => changed(ev.target.closest('.set-ctl')));

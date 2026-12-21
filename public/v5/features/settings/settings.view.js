@@ -8,7 +8,7 @@ import { returnWords as RW } from '../../strings/en.return.js';
 import { backLabel } from '../../core/return-target.js';
 import { STRINGS as V2 } from '../../../v2/strings/en.js';
 import { uiHref } from '../../ui/text-links.js';
-import { GROUPS, GLOBAL_SWITCHES, valueNow, isShown, formatControl } from './settings.model.js';
+import { GROUPS, LIVE_GROUPS, GLOBAL_SWITCHES, valueNow, isShown, formatControl } from './settings.model.js';
 
 const T = V2.settingsB;
 const plural = (n, forms) => fmt(forms[n === 1 ? 'one' : 'other'], { n });
@@ -104,7 +104,9 @@ export function cardView(card, { store, readOnly = false }) {
   return html`<section class="set-card" aria-labelledby="${id}"><h3 id="${id}">${T.tabs[card.section][card.tab]}</h3>${note}<div class="set-fields">${main.map(draw)}</div>${fold}</section>`;
 }
 
-const panelView = (group, ctx, current) => html`<section class="set-panel" id="set-p-${group.id}" aria-labelledby="set-g-${group.id}"${flag('hidden', group.id !== current)}><h2 id="set-g-${group.id}">${W.groups[group.id]}</h2><p class="set-about">${W.about[group.id]}</p>${group.cards.map((c) => cardView(c, ctx))}</section>`;
+// A live group leaves a slot at the top of its panel: its own file draws what is not a field (the stop and the pauses).
+const liveSlot = (group) => (LIVE_GROUPS.includes(group.id) ? html`<div class="saf-slot" data-slot="${group.id}"></div>` : '');
+const panelView = (group, ctx, current) => html`<section class="set-panel" id="set-p-${group.id}" aria-labelledby="set-g-${group.id}"${flag('hidden', group.id !== current)}><h2 id="set-g-${group.id}">${W.groups[group.id]}</h2><p class="set-about">${W.about[group.id]}</p>${liveSlot(group)}${group.cards.map((c) => cardView(c, ctx))}</section>`;
 
 /** The menu of groups: buttons, not links, so changing group keeps what has been typed. */
 export const navView = (groups, current) => html`<nav class="set-nav" aria-label="${W.sectionsLabel}"><ul>${groups.map((g) => html`<li><button type="button" class="set-go" data-go="${g.id}" aria-controls="set-p-${g.id}"${g.id === current ? raw(' aria-current="true"') : ''}>${W.groups[g.id]}</button></li>`)}</ul></nav>`;

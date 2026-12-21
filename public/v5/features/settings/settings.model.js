@@ -8,8 +8,11 @@ import { settings as W } from '../../strings/en.settings.js';
 
 export { createEditStore, buildPatch, valueNow, isShown, formatControl };
 
-/** The groups, in the order of the menu: the Reel engine and sound first, then the older sections in their older order. */
-export const GROUP_IDS = Object.freeze(['reel-engine', 'brand', 'voice', 'rules']);
+/** The groups, in the order of the menu: Safety first (the stop and the pauses), then the Reel engine and sound, then the older sections in their older order. */
+export const GROUP_IDS = Object.freeze(['safety', 'reel-engine', 'brand', 'voice', 'rules']);
+
+/** The groups that open with a live part drawn by its own file (the stop and the pauses are not fields): the page leaves a slot for it. */
+export const LIVE_GROUPS = Object.freeze(['safety']);
 
 /** The switches that change what EVERY video does: the page says so under each (strings: allVideos). */
 export const GLOBAL_SWITCHES = Object.freeze(['engineReels.enabled', 'engineReels.shotPromotion', 'production.sfx.enabled']);

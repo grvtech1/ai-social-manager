@@ -5,7 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { FIELDS } from '../public/v2/features/settings/settings-b.fields.js';
 import {
-  GROUP_IDS, GROUPS, CARDS, GLOBAL_SWITCHES, defOf, resolveTarget, fieldHref, openModel, parseFor, refusalText, hiddenErrors,
+  GROUP_IDS, LIVE_GROUPS, GROUPS, CARDS, GLOBAL_SWITCHES, defOf, resolveTarget, fieldHref, openModel, parseFor, refusalText, hiddenErrors,
   createEditStore, buildPatch, valueNow, isShown,
 } from '../public/v5/features/settings/settings.model.js';
 import { settings as W } from '../public/v5/strings/en.settings.js';
@@ -15,10 +15,19 @@ const pathsOf = (defs) => defs.map((d) => d.path);
 const SECTION_COUNTS = { voice: 61, brand: 33, rules: 47 };
 const ours = () => CARDS.flatMap((c) => c.defs);
 
-test('the groups are Reel engine and sound first, then Brand, Voice, Publishing rules (the older order)', () => {
-  assert.deepEqual(GROUP_IDS, ['reel-engine', 'brand', 'voice', 'rules']);
+test('the groups are Safety first, then Reel engine and sound, Brand, Voice, Publishing rules (the older order)', () => {
+  assert.deepEqual(GROUP_IDS, ['safety', 'reel-engine', 'brand', 'voice', 'rules']);
   assert.deepEqual(GROUPS.map((g) => g.id), GROUP_IDS);
   for (const id of GROUP_IDS) assert.ok(W.groups[id], `a name for ${id}`);
+  for (const id of GROUP_IDS) assert.ok(W.about[id], `a line about ${id}`);
+});
+
+test('Safety is a live group: it has no field card (the stop and the pauses act at once, not through Save), and the page leaves a slot for it', () => {
+  assert.deepEqual(LIVE_GROUPS, ['safety']);
+  assert.deepEqual(GROUPS.find((g) => g.id === 'safety').cards, []);
+  assert.ok(CARDS.every((c) => c.group !== 'safety'));
+  assert.ok(defOf('emergencyStop') === null && defOf('ops.paused.worker') === null, 'the switches are not settings the Save bar could send');
+  assert.equal(GROUP_IDS[0], 'safety', 'Safety is first in the menu');
 });
 
 test('every one of the 141 older fields is drawn once, with the same key, in the same section', () => {
@@ -43,8 +52,8 @@ test('a field is the older definition itself: same kind, options, limits and sho
 });
 
 test('the first group holds the Reel engine switches, Sound design and the cold open; the Video tab no longer does', () => {
-  const first = GROUPS[0];
-  assert.equal(first.id, 'reel-engine');
+  const first = GROUPS.find((g) => g.id === 'reel-engine');
+  assert.ok(first);
   assert.deepEqual(first.cards.map((c) => c.tab), ['reel', 'sound']);
   const paths = pathsOf(first.cards.flatMap((c) => c.defs));
   for (const p of ['engineReels.enabled', 'engineReels.shotPromotion', 'production.sfx.enabled', 'production.coldOpen']) assert.ok(paths.includes(p), p);
@@ -64,11 +73,13 @@ test('the layout is frozen', () => {
   assert.ok(Object.isFrozen(GROUPS) && Object.isFrozen(CARDS) && Object.isFrozen(GROUPS[0]) && Object.isFrozen(CARDS[0].defs));
 });
 
-test('resolveTarget: no part opens the first group; a group name opens it; anything else opens the first group', () => {
-  assert.deepEqual(resolveTarget([], {}), { group: 'reel-engine', field: null });
+test('resolveTarget: no part opens the first group (Safety); a group name opens it; anything else opens the first group', () => {
+  assert.deepEqual(resolveTarget([], {}), { group: 'safety', field: null });
+  assert.deepEqual(resolveTarget(['safety'], {}), { group: 'safety', field: null });
+  assert.deepEqual(resolveTarget(['reel-engine'], {}), { group: 'reel-engine', field: null });
   assert.deepEqual(resolveTarget(['voice'], {}), { group: 'voice', field: null });
   assert.deepEqual(resolveTarget(['rules'], { tab: 'x' }), { group: 'rules', field: null });
-  for (const odd of ['nope', 'constructor', '__proto__', 'toString', '../x', '']) assert.equal(resolveTarget([odd], {}).group, 'reel-engine', odd);
+  for (const odd of ['nope', 'constructor', '__proto__', 'toString', '../x', '']) assert.equal(resolveTarget([odd], {}).group, 'safety', odd);
 });
 
 test('resolveTarget: a known field opens its own group and is named; an unknown or odd field is dropped', () => {
