@@ -3,6 +3,7 @@
 // he picks it, the AI never does), No insert. 3D and Real screen say what they wait for. A sentence with no insert
 // can get one from the same buttons.
 import { html } from '../../core/html.js';
+import { linked } from '../../ui/text-links.js';
 import { aiPick } from '../../ui/ai-pick.js';
 import { STRINGS, fmt } from '../../strings/en.js';
 import { lineTime, insertSpan, clockText } from './clock.model.js';
@@ -39,7 +40,7 @@ export function insertPanelView({ doc, clock, selected, notes = [] }) {
     const words = doc.words.slice(ins.fromWord, ins.toWord + 1).map((w) => w.text).join(' ');
     const note = noteLine(notes.find((x) => x.takeId === ins.takeId && x.fromWord === ins.fromWord), ins.n);
     return html`<div class="ih"><b>${fmt(E.insert, { n: ins.n })}</b><span class="tm">${span ? `${clockText(span.from)} - ${clockText(span.to)}` : E.allCut}</span></div>
-<p class="quote">"${words}"</p>${note ? html`<p class="muted pickline">${note}</p>` : ''}${ins.by === 'ai' && ins.why ? aiPick({ reason: ins.why, undoId: 'ins' }) : ''}${speedOf(doc, selected)}${looksView(ins.look)}`;
+<p class="quote">"${words}"</p>${note ? html`<p class="muted pickline">${linked(note)}</p>` : ''}${ins.by === 'ai' && ins.why ? aiPick({ reason: ins.why, undoId: 'ins' }) : ''}${speedOf(doc, selected)}${looksView(ins.look)}`;
   }
   const line = Number.isInteger(selected?.line) ? doc.lines[selected.line] : null;
   if (line && line.kind === 'kept') {

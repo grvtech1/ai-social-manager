@@ -2,6 +2,7 @@
 // why it has this look (the AI PICK note, or "You chose this look"), the "Show this line as" tiles, and the side buttons
 // ("Make it again", "Undo last change") with the note under them. Off on the phone with "Change this at the laptop".
 import { html } from '../../core/html.js';
+import { linked } from '../../ui/text-links.js';
 import { icon } from '../../ui/icons.js';
 import { aiPick } from '../../ui/ai-pick.js';
 import { STRINGS, fmt } from '../../strings/en.js';
@@ -67,7 +68,7 @@ const waitView = (wait) => (wait?.message
 function fullView(state, line, { busy, savedNow }) {
   const f = fullShot(state, line, { savedNow });
   if (!f) return '';
-  if (f.off) return html`<p class="mk-why mk-full-off">${f.off}</p>`;
+  if (f.off) return html`<p class="mk-why mk-full-off">${linked(f.off)}</p>`;
   const b = f.button;
   const button = b ? html`<button type="button" class="btn sm" data-act="${b.act}"${offAttr(b.off, b.why !== '' || busy)}${b.why ? html` aria-describedby="mk-full-why"` : ''}>${b.label}</button>
 ${b.why && state.canWrite ? html`<p class="mk-why" id="mk-full-why">${b.why}</p>` : ''}` : '';

@@ -18,7 +18,7 @@ const MOVIE = '/api/engine-reels/preview/job_abc123xyz';
 const EVIL = '<img src=x onerror="alert(1)"> & \'quoted\'';
 const make = (change = (m) => m) => fromMake(change(structuredClone(FIX.make)), { estimates: structuredClone(FIX.estimates), preflight: FIX.preflight });
 const withMovie = (m) => { m.shots[3] = { ...m.shots[3], previewUrl: MOVIE }; return m; }; // l4: a 3D shot that is ready
-const textOf = (markup) => String(markup).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+const textOf = (markup) => String(markup).replace(/<\/?a\b[^>]*>/g, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' '); // a link inside a sentence adds no space
 const cardOf = (state, lineId) => shotCards(state).find((c) => c.lineId === lineId);
 const WATCH = new RegExp(`<a [^>]*href="${MOVIE}"[^>]*>Watch the preview</a>`);
 

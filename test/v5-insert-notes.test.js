@@ -37,7 +37,7 @@ const SENTENCES = [
 for (const [name, note, sentence] of SENTENCES) {
   test(`${name}: "${sentence.slice(0, 48)}..." word for word, in the insert panel`, () => {
     assert.equal(noteLine(note, first.n), sentence);
-    assert.ok(panel([note]).includes(sentence), 'shown in the panel');
+    assert.ok(panel([note]).replace(/<[^>]+>/g, '').includes(sentence), 'shown in the panel (a link inside it adds no words)');
   });
 }
 

@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 const DIR = path.resolve('public/v5/css');
-const FILES = ['tokens.css', 'base.css', 'components.css', 'home.css', 'post.css', 'edit.css', 'script.css', 'make.css', 'results.css', 'review.css']; // P1C: the Edit screen; P1B: the Script screen; P1D: the Make screen
+const FILES = ['tokens.css', 'base.css', 'components.css', 'home.css', 'post.css', 'edit.css', 'script.css', 'make.css', 'results.css', 'review.css', 'settings.css']; // UI3 Settings; P1C: the Edit screen; P1B: the Script screen; P1D: the Make screen
 const FAINT = '#6F6D66';
 // The only selectors that may have a dark background: small controls, never a surface.
 const DARK_OK = ['.mark', '.btn.k', '.pick .k', '.tg.on .trk'];
@@ -65,6 +65,12 @@ const bgOf = (rule, tk) => coloursIn(resolve(rule.decls['background-color'] ?? r
 
 test('the v5 stylesheets exist', () => {
   for (const f of FILES) assert.ok(fs.existsSync(path.join(DIR, f)), f);
+});
+
+test('the v5 shell links every stylesheet of the list, once, and no other v5 stylesheet', () => {
+  const shell = fs.readFileSync(path.resolve('public/v5/index.html'), 'utf8');
+  const linked = [...shell.matchAll(/<link rel="stylesheet" href="\/v5\/css\/([\w.-]+)">/g)].map((m) => m[1]);
+  assert.deepEqual([...linked].sort(), [...FILES].sort());
 });
 
 test('no violet anywhere, pale lilac included (the Text card is the v5 yellow)', () => {

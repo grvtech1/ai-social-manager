@@ -45,7 +45,7 @@ test('the platform rows: On/Off in words as switches; a blocked row is Off, disa
   assert.equal((out.match(/class="pl[" ]/g) ?? []).length, 3);
   assert.match(out, /<button type="button" class="tg on" role="switch" aria-checked="true" data-pf="instagram" aria-label="Instagram Reel"><span class="trk" aria-hidden="true"><\/span>On<\/button>/);
   assert.match(out, /class="pl bad"/);
-  assert.match(out, /Facebook is not connected\. Connect your Page in Settings, under Accounts\./);
+  assert.match(out, /Facebook is not connected\. Connect your Page in <a class="tlink" href="[^"]+">Settings, under Accounts<\/a>\./, 'the place he is sent to is a link');
   assert.match(out, /class="tg" role="switch" aria-checked="false" data-pf="facebook" aria-label="Facebook Reel" disabled><span class="trk" aria-hidden="true"><\/span>Off</);
   assert.doesNotMatch(out, /data-fbfix/);
   noStyle(out);

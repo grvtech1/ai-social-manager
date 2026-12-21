@@ -1,0 +1,127 @@
+// App v5 (UI3 parity, slice A): the Settings screen as markup. Pure: model in, markup out (core/html.js escapes every value). One generic
+// control per field kind, drawn from the older field definitions; the names and hints are the older screens' own words (STRINGS.settingsB),
+// the frame of the page is in strings/en.settings.js. Nothing here carries a style attribute (the CSP blocks it). A phone gets words only.
+import { html, raw } from '../../core/html.js';
+import { fmt } from '../../strings/en.js';
+import { settings as W } from '../../strings/en.settings.js';
+import { STRINGS as V2 } from '../../../v2/strings/en.js';
+import { uiHref } from '../../ui/text-links.js';
+import { GROUPS, valueNow, isShown, formatControl } from './settings.model.js';
+
+const T = V2.settingsB;
+const plural = (n, forms) => fmt(forms[n === 1 ? 'one' : 'other'], { n });
+const flag = (name, on) => (on ? raw(` ${name}`) : '');
+
+export const idFor = (path) => `set-${String(path).replace(/[^a-z0-9]+/gi, '-')}`;
+const words = (path) => T.f[path] ?? { label: path };
+const optionLabel = (path, value) => T.opt[path]?.[value] ?? String(value);
+
+/** The sentence of an error key for one field ("Enter a number from 0.7 to 1.4."). */
+export const errorText = (code, def = {}) => fmt(T.errors[code] ?? T.errors.number, { min: def.min ?? def.lineMin, max: def.max ?? def.lineMax });
+
+const hintAt = (id, hint, tag = 'p') => (hint ? html`<${raw(tag)} class="set-hint" id="${id}-hint">${hint}</${raw(tag)}>` : '');
+const describedBy = (id, hint) => (hint ? html` aria-describedby="${id}-hint"` : '');
+const labelFor = (id, text) => html`<label class="set-label" for="${id}">${text}</label>`;
+
+function textControl(def, value, id, w) {
+  const text = formatControl(def.kind, value);
+  if (def.kind === 'textarea' || def.kind === 'lines') {
+    return html`${labelFor(id, w.label)}<textarea class="set-in" id="${id}" rows="4"${describedBy(id, w.hint)}>${text}</textarea>${hintAt(id, w.hint)}`;
+  }
+  const number = def.kind === 'number';
+  const extra = number ? html`${def.min === undefined ? '' : html` min="${def.min}"`}${def.max === undefined ? '' : html` max="${def.max}"`} step="${def.step ?? 'any'}" inputmode="decimal"` : def.max !== undefined ? html` maxlength="${def.max}"` : '';
+  return html`${labelFor(id, w.label)}<input class="set-in" id="${id}" type="${def.kind}" value="${text}"${extra}${describedBy(id, w.hint)}>${hintAt(id, w.hint)}`;
+}
+
+function selectControl(def, value, id, w) {
+  const known = def.options.includes(value);
+  const odd = !known && value !== undefined && value !== null && value !== '' ? html`<option value="${value}" selected>${String(value)}</option>` : '';
+  const options = def.options.map((v) => html`<option value="${v}"${flag('selected', v === value)}>${optionLabel(def.path, v)}</option>`);
+  return html`${labelFor(id, w.label)}<select class="set-in" id="${id}"${describedBy(id, w.hint)}>${odd}${options}</select>${hintAt(id, w.hint)}`;
+}
+
+/** A group of choices: radio buttons (one pick) or checkboxes (any of them) inside a fieldset with a legend. */
+function choiceControl(def, value, id, w) {
+  const many = def.kind === 'multi';
+  const picked = new Set(many ? (Array.isArray(value) ? value : []) : [value]);
+  const items = def.options.map((v) => html`<label class="set-opt"><input type="${many ? 'checkbox' : 'radio'}" name="${def.path}" value="${v}"${flag('checked', picked.has(v))}><span>${optionLabel(def.path, v)}</span></label>`);
+  return html`<fieldset class="set-seg"${describedBy(id, w.hint)}><legend class="set-label">${w.label}</legend><div class="set-seg-row">${items}</div>${hintAt(id, w.hint)}</fieldset>`;
+}
+
+function switchControl(def, value, id, w) {
+  const on = value === true;
+  return html`<div class="set-sw"><div class="set-sw-text"><span class="set-label" id="${id}-l">${w.label}</span>${hintAt(id, w.hint, 'span')}</div><button type="button" class="tg${on ? ' on' : ''}" role="switch" id="${id}" aria-checked="${on ? 'true' : 'false'}" aria-labelledby="${id}-l"${describedBy(id, w.hint)}><span class="trk" aria-hidden="true"></span><span class="tg-w">${on ? W.on : W.off}</span></button></div>`;
+}
+
+function colourControl(def, value, id, w) {
+  const hex = /^#[0-9a-f]{6}$/i.test(String(value)) ? String(value) : null; // no valid saved colour: the picker starts at the browser's own colour
+  return html`${labelFor(id, w.label)}<div class="set-colour"><input class="set-pick" id="${id}" type="color"${hex ? html` value="${hex}"` : ''}${describedBy(id, w.hint)}><code class="set-hex">${hex ?? ''}</code></div>${hintAt(id, w.hint)}`;
+}
+
+const CONTROL = Object.freeze({ select: selectControl, seg: choiceControl, multi: choiceControl, switch: switchControl, color: colourControl });
+
+/** What a phone shows for a value: words, never a control. */
+function readOnlyText(def, value) {
+  if (def.kind === 'switch') return value === true ? W.on : W.off;
+  if (def.kind === 'select' || def.kind === 'seg') return value === undefined || value === null || value === '' ? '—' : optionLabel(def.path, value);
+  if (def.kind === 'multi') return Array.isArray(value) && value.length ? value.map((v) => optionLabel(def.path, v)).join(', ') : '—';
+  return formatControl(def.kind, value) || '—';
+}
+
+/** One setting: the control (or, with readOnly, its name and value as words), tied to its label, hint and error line. `hidden` = it waits on another choice. */
+export function controlView(def, value, { hidden = false, readOnly = false } = {}) {
+  const id = idFor(def.path);
+  const w = words(def.path);
+  const attrs = html`data-path="${def.path}" data-kind="${def.kind}"${flag('hidden', hidden)}`;
+  if (readOnly) return html`<div class="set-ro" ${attrs}><span class="set-ro-l">${w.label}</span><span class="set-ro-v">${readOnlyText(def, value)}</span></div>`;
+  const inner = (CONTROL[def.kind] ?? textControl)(def, value, id, w);
+  return html`<div class="set-ctl" ${attrs}>${inner}<p class="set-err" id="${id}-err" hidden></p></div>`;
+}
+
+/** A card = one older tab: its fields in order, then the optional ones ("more") in a fold that opens by itself when one of them has a change. */
+export function cardView(card, { store, readOnly = false }) {
+  const shownNow = (d) => isShown(d, (p) => valueNow(store, p));
+  const edits = store.entries();
+  const draw = (d) => controlView(d, store.baselineValue(d.path), { hidden: !shownNow(d), readOnly });
+  const main = card.defs.filter((d) => d.level !== 'more');
+  const more = card.defs.filter((d) => d.level === 'more');
+  const moreShown = more.filter(shownNow);
+  const open = moreShown.some((d) => edits.has(d.path));
+  const waits = card.defs.length > 0 && card.defs.every((d) => d.showIf);
+  const note = waits ? html`<p class="set-note" data-when-empty${flag('hidden', card.defs.some(shownNow))}>${T.autoOnly}</p>` : '';
+  const fold = more.length ? html`<details class="set-more"${flag('open', open)}${flag('hidden', moreShown.length === 0)}><summary>${fmt(W.more, { n: moreShown.length })}</summary><div class="set-fields">${more.map(draw)}</div></details>` : '';
+  const id = `set-c-${card.id}`;
+  return html`<section class="set-card" aria-labelledby="${id}"><h3 id="${id}">${T.tabs[card.section][card.tab]}</h3>${note}<div class="set-fields">${main.map(draw)}</div>${fold}</section>`;
+}
+
+const panelView = (group, ctx, current) => html`<section class="set-panel" id="set-p-${group.id}" aria-labelledby="set-g-${group.id}"${flag('hidden', group.id !== current)}><h2 id="set-g-${group.id}">${W.groups[group.id]}</h2><p class="set-about">${W.about[group.id]}</p>${group.cards.map((c) => cardView(c, ctx))}</section>`;
+
+/** The menu of groups: buttons, not links, so changing group keeps what has been typed. */
+export const navView = (groups, current) => html`<nav class="set-nav" aria-label="${W.sectionsLabel}"><ul>${groups.map((g) => html`<li><button type="button" class="set-go" data-go="${g.id}" aria-controls="set-p-${g.id}"${g.id === current ? raw(' aria-current="true"') : ''}>${W.groups[g.id]}</button></li>`)}</ul></nav>`;
+
+const problemNames = (problems) => [...new Set(problems.map((p) => {
+  if (!p?.path) return T.page.allSettings;
+  const area = String(p.path).split('.')[0];
+  return T.f[p.path]?.label ?? (Object.hasOwn(T.page.areas, area) ? T.page.areas[area] : T.page.otherSetting);
+}))];
+
+/** "Some saved settings were not valid ...", naming them in plain words once each; nothing when there are none. */
+export const problemsNote = (problems) => (Array.isArray(problems) && problems.length
+  ? html`<p class="set-note" data-tone="warn">${fmt(T.page.problems, { list: problemNames(problems).join(', ') })}</p>` : '');
+
+/** The save bar (only while something is unsaved) and the status line (what happened to the last save). `status`: { text, tone: ok | error }. */
+export function barView({ count = 0, status = null }) {
+  const line = status ? html`<p class="set-status" id="set-status" tabindex="-1" data-tone="${status.tone}">${status.text}</p>` : '';
+  if (!Number.isInteger(count) || count <= 0) return line;
+  return html`${line}<div class="set-savebar" role="region" aria-label="${W.bar.region}"><p>${plural(count, W.bar.unsaved)}</p><div class="set-act"><button type="button" class="btn sm" data-act="discard">${W.bar.discard}</button><button type="button" class="btn k" data-act="save">${plural(count, W.bar.save)}</button></div></div>`;
+}
+
+export const loadingView = () => html`<div class="wrap"><p class="board-state" role="status">${W.loading}</p></div>`;
+export const failedView = (message) => html`<div class="wrap"><div class="board-state" role="alert"><span>${message}</span><button type="button" class="btn sm" data-act="retry">${W.retry}</button></div></div>`;
+
+/** The whole screen: heading, notes, the menu, every group (only `current` is shown), the bar slot, two live lines and the "Older screens" line. */
+export function pageView(model, { current = GROUPS[0].id } = {}) {
+  const ctx = { store: model.store, readOnly: model.readOnly };
+  const note = model.readOnly ? html`<p class="set-note" data-tone="info">${W.phoneLine}</p>` : html`<p class="set-note">${W.saveHint}</p>`;
+  return html`<div class="wrap set-page" data-screen="settings"><header class="set-head"><h1 id="set-h">${W.title}</h1><p class="set-intro">${W.intro}</p></header>${note}${problemsNote(model.problems)}<div class="set-layout">${navView(GROUPS, current)}<div class="set-main">${GROUPS.map((g) => panelView(g, ctx, current))}</div></div><div class="set-bar" id="set-bar"></div><p class="set-live" id="set-say" role="status" aria-live="polite"></p><p class="set-live" id="set-alert" role="alert"></p><p class="set-older"><b>${W.olderTitle}</b> ${W.olderHelp} <a class="tlink" href="${uiHref(2)}">${W.olderLink}</a></p></div>`;
+}
