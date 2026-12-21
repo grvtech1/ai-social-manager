@@ -24,7 +24,9 @@ export async function mount(view) {
   $('looks-slot').innerHTML = String(looksView(LOOKS));
 
   // ---- preflight band ----
+  let alive = true; // false once Home is left: a late answer must not write into a band that is gone
   loadPreflight(api).then((answer) => {
+    if (!alive) return;
     const rows = preflightRows(answer);
     $('band-slot').innerHTML = String(bandView(rows));
     shellState.patch({ needs: rows.length });
@@ -102,7 +104,6 @@ export async function mount(view) {
     frame.classList.add('sc');
     frame.innerHTML = String(icon('film'));
   }, true);
-  let alive = true;
   const stopData = appData.store.subscribe(drawBoard);
   const stopSearch = shellState.subscribe((next, prev) => { if (next.search !== prev.search) drawBoard(); });
   const stopJobs = appData.start();
