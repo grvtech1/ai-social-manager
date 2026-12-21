@@ -7,6 +7,7 @@
 // no_page_for_line, no_clip_for_line, needs_confirm (the OK would be taken back and he did not confirm), hash_cap and file_changed (a 3D line's saved shot:
 // its file is hashed again before the transaction, and inside it only its size and modified time are compared).
 import { AppError, conflict } from '../core/errors.js';
+import { getSettings } from '../core/settings.js';
 import { currentVersion, getItem } from '../content/store.js';
 import { saveAndRender } from '../content/presenter-actions.js';
 import { stockCredit } from '../media/stock.js';
@@ -175,7 +176,9 @@ function assertUnmoved(ctx, contentId, plan) {
   assertProof(now);
   assertRecordings(now);
   assertOpen(ctx.db, contentId);
-  assertSupported(plan.lines, shotSwitchOn(ctx.settings) ? plan.masters : {}); // the switch went off after the masters were checked: the old refusal
+  // The switch went off after the masters were checked: the old refusal. `ctx.settings` is only the request's snapshot (the one verifiedMasters saw), so the
+  // switch is read again from the settings table, one SELECT; everything else keeps using the snapshot.
+  assertSupported(plan.lines, shotSwitchOn(getSettings(ctx.db)) ? plan.masters : {});
   assertMastersHold(ctx.db, contentId, version, plan.masters); // inside the transaction: statements and one statSync each, no hashing
   assertConfirmed(ctx.db, contentId, plan, plan.threeD);
   return version;

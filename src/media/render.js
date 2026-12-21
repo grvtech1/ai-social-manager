@@ -823,7 +823,7 @@ async function finalMux({ dir, settings, total, musicAsset, frame = null, sfxTim
     // A soft hit at t=0 when the cold open lands (the clip appears before a word is spoken).
     ...(hitTimes.length ? [{ file: await makeHit(dir), lead: 0, times: hitTimes, tag: 'h' }] : []),
     // The sound of each saved 3D shot (its stem, checked by the caller), from the start of its scene.
-    ...(await stemSounds(stems, dir)),
+    ...stemSounds(stems),
   ];
   // [slice6-audio] sfx volume + fade in the graph; sfx.mute=true → sfxOn=false → no sounds array.
   const first = inputs.filter((x) => x === '-i').length;
@@ -1357,8 +1357,9 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
         } else {
           // A saved 3D shot the length of this point (a frame either way) is played exactly (never slowed, bounced or looped; a frame short it
           // holds its last frame), and its sound stem, when the manifest names one that checks out, goes into the final mix from the start of
-          // this scene, cut to its length. Any other length plays as an ordinary clip (shot-stem.js shotPlay).
-          const { exact, stem } = await shotPlay(src.asset, { duration, sfxOn, log });
+          // this scene, cut to its length. Any other length plays as an ordinary clip (shot-stem.js shotPlay). The stem is copied into the render
+          // folder and the copy is what is checked and mixed (a swapped or deleted original cannot reach the mix, nor fail the render).
+          const { exact, stem } = await shotPlay(src.asset, { duration, sfxOn, log, dir, name: `shot_stem_${shotStems.length}.wav` });
           if (stem) shotStems.push({ file: stem, start: t, dur: duration });
           if (face && !splitHere) {
             const tag = aiTag();

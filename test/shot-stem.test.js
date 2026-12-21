@@ -1,7 +1,9 @@
 // P07 S10: the sound of a saved 3D shot travels as a stem. The render drops a clip's own audio (-an), so a master is silent; when its
 // manifest names a stem (sound.stemSha256, 64 hex) and the file <uploads>/<assetId>.stem.wav next to the master has exactly that hash,
-// the final mix gets ONE extra sound for it, copied into the work folder, at the start of its scene. A null hash, a missing file or another
-// hash gives no sound and one plain line in the log (no path). Only the consumer is built: nothing in the app makes a stem yet.
+// the final mix gets ONE extra sound for it, at the start of its scene. The stem is copied into the work folder FIRST (bounded in size and in time)
+// and the hash of the COPY is the one compared with the manifest, so what is mixed is what was checked. A null hash, a missing file, another
+// hash, a file that is too big, too slow or unreadable gives no sound and one plain line in the log (no path), and never an error that fails
+// the render. Only the consumer is built: nothing in the app makes a stem yet.
 import './env.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -9,6 +11,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { Readable } from 'node:stream';
 import { placeSounds } from '../src/media/audio-mix.js';
 
 const load = () => import('../src/media/shot-stem.js'); // inside each test: a missing module fails that test, by name
@@ -42,72 +45,93 @@ const logger = () => {
   return { lines, log: (message, pct, level) => lines.push({ message, level: level ?? 'info' }) };
 };
 
-// ---- the stem is found and checked ------------------------------------------------------------------------------------------------------------
+// ---- the stem is copied first, and the copy is what is checked and mixed -----------------------------------------------------------------------
+// verifiedStem(asset, { dir, name, log }) reads the stem ONCE: a bounded, time-capped copy into `dir/name`, then the hash of the COPY (a local file) is
+// compared with the manifest's. A file swapped or deleted after that cannot reach the mix, and no failure throws or leaves a half copy behind.
 
-test('a stem next to the master whose hash is the one in the manifest is used', async (t) => {
+const NAME = 'shot_stem_0.wav';
+const opts = (work, extra = {}) => ({ dir: work, name: NAME, ...extra });
+const quietOf = (lines, ...roots) => lines.every((l) => !roots.some((r) => l.message.includes(r)) && !/[\\/]/.test(l.message));
+
+test('a stem next to the master whose hash is the one in the manifest is copied into the work folder and used from there', async (t) => {
   const { verifiedStem } = await load();
   const uploads = folder(t);
+  const work = folder(t);
   const asset = savedShot(uploads);
   const { lines, log } = logger();
-  assert.equal(await verifiedStem(asset, { log }), path.join(uploads, 'ast_shot1.stem.wav'));
+  const got = await verifiedStem(asset, opts(work, { log }));
+  assert.equal(got, path.join(work, NAME), 'the path of the COPY, inside the work folder');
+  assert.equal(path.dirname(got), work);
+  assert.deepEqual(fs.readFileSync(got), STEM_BYTES, 'the same bytes');
+  assert.ok(fs.existsSync(path.join(uploads, 'ast_shot1.stem.wav')), 'the original stays');
+  assert.deepEqual(fs.readdirSync(work), [NAME], 'one file, no leftovers');
   assert.deepEqual(lines, [], 'nothing to say');
 });
 
-test('the manifest names no stem (null, the app\'s own masters today): no sound, one plain line, no path', async (t) => {
+test('the manifest names no stem (null, the app\'s own masters today): no sound, one plain line, no path, nothing copied', async (t) => {
   const { verifiedStem } = await load();
   const uploads = folder(t);
+  const work = folder(t);
   const asset = savedShot(uploads, { stem: null }); // sound.stemSha256 is null and there is no file
   const { lines, log } = logger();
-  assert.equal(await verifiedStem(asset, { log }), null);
+  assert.equal(await verifiedStem(asset, opts(work, { log })), null);
   assert.equal(lines.length, 1);
-  assert.ok(!lines[0].message.includes(uploads) && !/[\\/]/.test(lines[0].message), `no path in: ${lines[0].message}`);
+  assert.ok(quietOf(lines, uploads, work), `no path in: ${lines[0].message}`);
+  assert.deepEqual(fs.readdirSync(work), []);
 });
 
-test('the manifest names no stem but a file with the stem\'s name sits there: still no sound (the manifest decides)', async (t) => {
+test('the manifest names no stem but a file with the stem\'s name sits there: still no sound (the manifest decides), nothing copied', async (t) => {
   const { verifiedStem } = await load();
   const uploads = folder(t);
+  const work = folder(t);
   const asset = savedShot(uploads, { named: null });
   fs.writeFileSync(path.join(uploads, 'ast_shot1.stem.wav'), STEM_BYTES);
   const { lines, log } = logger();
-  assert.equal(await verifiedStem(asset, { log }), null);
+  assert.equal(await verifiedStem(asset, opts(work, { log })), null);
   assert.equal(lines.length, 1);
+  assert.deepEqual(fs.readdirSync(work), []);
 });
 
 test('the manifest names a stem but the file is missing: no sound, one plain line, no path', async (t) => {
   const { verifiedStem } = await load();
   const uploads = folder(t);
+  const work = folder(t);
   const asset = savedShot(uploads, { stem: null, named: sha(STEM_BYTES) });
   const { lines, log } = logger();
-  assert.equal(await verifiedStem(asset, { log }), null);
-  assert.equal(lines.length, 1);
-  assert.equal(lines[0].level, 'warn');
-  assert.ok(!lines[0].message.includes(uploads) && !/[\\/]/.test(lines[0].message), `no path in: ${lines[0].message}`);
+  assert.equal(await verifiedStem(asset, opts(work, { log })), null);
+  assert.deepEqual(lines.map((l) => [l.message, l.level]), [['3D shot sound: the sound file is missing; the shot plays without sound', 'warn']]);
+  assert.ok(quietOf(lines, uploads, work));
+  assert.deepEqual(fs.readdirSync(work), []);
 });
 
-test('the stem has another hash than the manifest names: no sound, one plain line, no path', async (t) => {
+test('the stem has another hash than the manifest names: no sound, one plain line, no path, the copy is removed', async (t) => {
   const { verifiedStem } = await load();
   const uploads = folder(t);
+  const work = folder(t);
   const asset = savedShot(uploads, { named: sha('some other stem') });
   const { lines, log } = logger();
-  assert.equal(await verifiedStem(asset, { log }), null);
-  assert.equal(lines.length, 1);
-  assert.equal(lines[0].level, 'warn');
-  assert.ok(!lines[0].message.includes(uploads) && !/[\\/]/.test(lines[0].message), `no path in: ${lines[0].message}`);
+  assert.equal(await verifiedStem(asset, opts(work, { log })), null);
+  assert.deepEqual(lines.map((l) => [l.message, l.level]), [['3D shot sound: the sound file is not the one saved with the shot; the shot plays without sound', 'warn']]);
+  assert.ok(quietOf(lines, uploads, work));
+  assert.deepEqual(fs.readdirSync(work), [], 'nothing left behind');
 });
 
 test('a stem that changed by one byte after it was saved is not used', async (t) => {
   const { verifiedStem } = await load();
   const uploads = folder(t);
+  const work = folder(t);
   const asset = savedShot(uploads);
   fs.appendFileSync(path.join(uploads, 'ast_shot1.stem.wav'), 'x');
   const { lines, log } = logger();
-  assert.equal(await verifiedStem(asset, { log }), null);
+  assert.equal(await verifiedStem(asset, opts(work, { log })), null);
   assert.equal(lines.length, 1);
+  assert.deepEqual(fs.readdirSync(work), []);
 });
 
 test('the stem name comes from the asset id only: an id that could leave the folder, an empty id or no path is refused, never read', async (t) => {
   const { verifiedStem, stemPathOf } = await load();
   const uploads = folder(t);
+  const work = folder(t);
   const inner = path.join(uploads, 'inner');
   fs.mkdirSync(inner);
   fs.writeFileSync(path.join(uploads, 'evil.stem.wav'), STEM_BYTES); // what '../evil' would reach from `inner`
@@ -115,79 +139,232 @@ test('the stem name comes from the asset id only: an id that could leave the fol
     const asset = { ...savedShot(inner), id };
     assert.equal(stemPathOf(asset), null, JSON.stringify(id));
     const { lines, log } = logger();
-    assert.equal(await verifiedStem(asset, { log }), null, JSON.stringify(id));
+    assert.equal(await verifiedStem(asset, opts(work, { log })), null, JSON.stringify(id));
     assert.equal(lines.length, 1);
   }
+  assert.deepEqual(fs.readdirSync(work), []);
   assert.equal(stemPathOf({ ...savedShot(inner), path: undefined }), null);
   assert.equal(stemPathOf(savedShot(inner)), path.join(inner, 'ast_shot1.stem.wav'));
+});
+
+test('the copy goes into the work folder under a plain name only: no folder, no name or an unsafe name is refused, nothing is written', async (t) => {
+  const { verifiedStem } = await load();
+  const uploads = folder(t);
+  const work = folder(t);
+  const asset = savedShot(uploads);
+  for (const bad of [{ dir: work }, { name: NAME }, { dir: work, name: '../escape.wav' }, { dir: work, name: 'a/b.wav' }, { dir: work, name: 'a\\b.wav' }, { dir: work, name: '' }, { dir: '', name: NAME }, {}]) {
+    const { lines, log } = logger();
+    assert.equal(await verifiedStem(asset, { ...bad, log }), null, JSON.stringify(bad));
+    assert.equal(lines.length, 1);
+    assert.ok(quietOf(lines, uploads, work));
+  }
+  assert.deepEqual(fs.readdirSync(work), []);
+  assert.ok(!fs.existsSync(path.join(path.dirname(work), 'escape.wav')));
 });
 
 test('a folder named like the stem is not a stem', async (t) => {
   const { verifiedStem } = await load();
   const uploads = folder(t);
+  const work = folder(t);
   const asset = savedShot(uploads, { stem: null, named: sha(STEM_BYTES) });
   fs.mkdirSync(path.join(uploads, 'ast_shot1.stem.wav'));
   const { lines, log } = logger();
-  assert.equal(await verifiedStem(asset, { log }), null);
+  assert.equal(await verifiedStem(asset, opts(work, { log })), null);
   assert.equal(lines.length, 1);
 });
 
 test('guard: an ordinary AI clip (no saved shot) has no stem and says nothing', async (t) => {
   const { verifiedStem } = await load();
   const uploads = folder(t);
+  const work = folder(t);
   const asset = savedShot(uploads, { manifest: false });
   fs.writeFileSync(path.join(uploads, 'ast_shot1.stem.wav'), STEM_BYTES); // even a file that looks like a stem
   const { lines, log } = logger();
-  assert.equal(await verifiedStem(asset, { log }), null);
+  assert.equal(await verifiedStem(asset, opts(work, { log })), null);
   assert.deepEqual(lines, []);
-  assert.equal(await verifiedStem({ id: 'ast_x', path: path.join(uploads, 'x.mp4'), meta_json: 'not json' }, { log }), null);
-  assert.equal(await verifiedStem({ id: 'ast_x', path: path.join(uploads, 'x.mp4'), meta_json: null }, { log }), null);
+  assert.equal(await verifiedStem({ id: 'ast_x', path: path.join(uploads, 'x.mp4'), meta_json: 'not json' }, opts(work, { log })), null);
+  assert.equal(await verifiedStem({ id: 'ast_x', path: path.join(uploads, 'x.mp4'), meta_json: null }, opts(work, { log })), null);
   assert.deepEqual(lines, []);
+  assert.deepEqual(fs.readdirSync(work), []);
 });
 
 test('verifiedStem without a log function does not throw', async (t) => {
   const { verifiedStem } = await load();
   const uploads = folder(t);
-  assert.equal(await verifiedStem(savedShot(uploads, { stem: null })), null);
+  assert.equal(await verifiedStem(savedShot(uploads, { stem: null }), opts(folder(t))), null);
+});
+
+// ---- what happens to the file while it is copied -------------------------------------------------------------------------------------------------
+
+test('the stem replaced by other bytes after shotPlay returned: the mix still has the verified bytes (it plays the copy)', async (t) => {
+  const { shotPlay, stemSounds } = await load();
+  const uploads = folder(t);
+  const work = folder(t);
+  const asset = savedShot(uploads);
+  const played = await shotPlay(asset, { duration: 2, sfxOn: true, dir: work, name: NAME, probeFn: seconds(2) });
+  assert.ok(played.stem);
+  fs.writeFileSync(path.join(uploads, 'ast_shot1.stem.wav'), 'a different file swapped in after the check');
+  const [entry] = stemSounds([{ file: played.stem, start: 1, dur: 2 }]);
+  assert.equal(sha(fs.readFileSync(entry.file)), sha(STEM_BYTES), 'the file the mix reads is the bytes that were checked');
+  assert.equal(JSON.parse(asset.meta_json).shot.sound.stemSha256, sha(fs.readFileSync(entry.file)), 'and they are the ones the manifest names');
+  fs.rmSync(path.join(uploads, 'ast_shot1.stem.wav'));
+  assert.deepEqual(fs.readFileSync(entry.file), STEM_BYTES, 'also when the original is deleted');
+});
+
+test('the stem deleted between the size check and the copy: null, one plain line, no path, no throw, no partial file', async (t) => {
+  const { verifiedStem } = await load();
+  const uploads = folder(t);
+  const work = folder(t);
+  const asset = savedShot(uploads);
+  const { lines, log } = logger();
+  const readStream = (file, options) => { fs.rmSync(file); return fs.createReadStream(file, options); }; // gone just before the read starts
+  assert.equal(await verifiedStem(asset, opts(work, { log, readStream })), null);
+  assert.equal(lines.length, 1);
+  assert.equal(lines[0].level, 'warn');
+  assert.ok(quietOf(lines, uploads, work), `no path in: ${lines[0].message}`);
+  assert.deepEqual(fs.readdirSync(work), [], 'no partial copy');
+});
+
+test('the stem cannot be read (busy, no permission, the read fails half way): null, one plain line, no path, no throw, no partial file', async (t) => {
+  const { verifiedStem } = await load();
+  const uploads = folder(t);
+  const work = folder(t);
+  const asset = savedShot(uploads);
+  for (const code of ['EBUSY', 'EPERM', 'EIO']) {
+    const { lines, log } = logger();
+    const readStream = () => new Readable({
+      read() {
+        this.push(Buffer.from('half of it'));
+        this.destroy(Object.assign(new Error(`${code}: C:\\somewhere\\secret\\stem.wav`), { code }));
+      },
+    });
+    assert.equal(await verifiedStem(asset, opts(work, { log, readStream })), null, code);
+    assert.deepEqual(lines.map((l) => l.message), ['3D shot sound: the sound file could not be read; the shot plays without sound'], code);
+    assert.ok(quietOf(lines, uploads, work, 'secret'), 'the error text, with its path, is never logged');
+    assert.deepEqual(fs.readdirSync(work), [], `${code}: no partial copy`);
+  }
+});
+
+test('a stem over the size limit is refused before it is copied (limit 64 MiB; here a seam makes it small); exactly the limit is allowed', async (t) => {
+  const { verifiedStem, MAX_STEM_BYTES } = await load();
+  assert.equal(MAX_STEM_BYTES, 64 * 1024 * 1024);
+  const uploads = folder(t);
+  const work = folder(t);
+  const asset = savedShot(uploads); // 41 bytes, with the right hash
+  const quiet = logger();
+  assert.equal(await verifiedStem(asset, opts(work, { log: quiet.log, maxBytes: STEM_BYTES.length })), path.join(work, NAME), 'exactly the limit is allowed');
+  assert.deepEqual(quiet.lines, []);
+  fs.rmSync(path.join(work, NAME));
+  const { lines, log } = logger();
+  let opened = 0;
+  const readStream = (file, options) => { opened += 1; return fs.createReadStream(file, options); };
+  assert.equal(await verifiedStem(asset, opts(work, { log, maxBytes: STEM_BYTES.length - 1, readStream })), null, 'one byte over is refused although the hash is right');
+  assert.equal(opened, 0, 'it was never opened');
+  assert.deepEqual(lines.map((l) => [l.message, l.level]), [['3D shot sound: the sound file is too big; the shot plays without sound', 'warn']]);
+  assert.ok(quietOf(lines, uploads, work));
+  assert.deepEqual(fs.readdirSync(work), []);
+});
+
+test('a real file over the default limit is refused without being read', async (t) => {
+  const { verifiedStem, MAX_STEM_BYTES } = await load();
+  const uploads = folder(t);
+  const work = folder(t);
+  const asset = savedShot(uploads, { stem: null, named: sha(STEM_BYTES) });
+  const stem = path.join(uploads, 'ast_shot1.stem.wav');
+  fs.closeSync(fs.openSync(stem, 'w'));
+  fs.truncateSync(stem, MAX_STEM_BYTES + 1); // the name and the size only: nothing is written
+  const { lines, log } = logger();
+  assert.equal(await verifiedStem(asset, opts(work, { log })), null);
+  assert.equal(lines.length, 1);
+  assert.deepEqual(fs.readdirSync(work), []);
+});
+
+test('a stem that grows while it is copied is refused and the partial copy removed (at most the limit plus one byte is read)', async (t) => {
+  const { verifiedStem } = await load();
+  const uploads = folder(t);
+  const work = folder(t);
+  const asset = savedShot(uploads);
+  const stem = path.join(uploads, 'ast_shot1.stem.wav');
+  // The size check passes (41 bytes = the limit); then the file grows before the read starts: the read is bounded to limit + 1 bytes.
+  let seen = null;
+  const readStream = (file, options) => { seen = options; fs.appendFileSync(file, 'more and more bytes, many more than the limit allows'); return fs.createReadStream(file, options); };
+  const { lines, log } = logger();
+  assert.equal(await verifiedStem(asset, opts(work, { log, maxBytes: STEM_BYTES.length, readStream })), null);
+  assert.equal(seen.end, STEM_BYTES.length, 'the read ends at byte limit (inclusive: limit + 1 bytes at most)');
+  assert.deepEqual(lines.map((l) => l.message), ['3D shot sound: the sound file is too big; the shot plays without sound']);
+  assert.deepEqual(fs.readdirSync(work), [], 'the partial copy is removed');
+  assert.ok(fs.statSync(stem).size > STEM_BYTES.length, 'the original is left alone');
+});
+
+test('a source that keeps sending past the limit is cut off at once (a stream that never ends)', async (t) => {
+  const { verifiedStem } = await load();
+  const uploads = folder(t);
+  const work = folder(t);
+  const asset = savedShot(uploads);
+  let sent = 0;
+  const readStream = () => new Readable({ highWaterMark: 16, read() { sent += 16; this.push(Buffer.alloc(16)); } });
+  const { lines, log } = logger();
+  assert.equal(await verifiedStem(asset, opts(work, { log, maxBytes: 64, readStream, timeoutMs: 5000 })), null);
+  assert.ok(sent <= 64 * 4, `it stopped reading soon after the limit (${sent} bytes pulled)`);
+  assert.equal(lines.length, 1);
+  assert.deepEqual(fs.readdirSync(work), []);
+});
+
+test('a copy slower than the time limit (a stream that stalls) is refused, with one plain line and no partial file; the default limit is 20 s', async (t) => {
+  const { verifiedStem, STEM_COPY_TIMEOUT_MS } = await load();
+  assert.equal(STEM_COPY_TIMEOUT_MS, 20_000);
+  const uploads = folder(t);
+  const work = folder(t);
+  const asset = savedShot(uploads);
+  const readStream = () => new Readable({ read() { /* sends nothing, ever */ } });
+  const { lines, log } = logger();
+  const started = Date.now();
+  assert.equal(await verifiedStem(asset, opts(work, { log, readStream, timeoutMs: 50 })), null);
+  assert.ok(Date.now() - started < 5000, 'it gave up soon');
+  assert.deepEqual(lines.map((l) => [l.message, l.level]), [['3D shot sound: the sound file could not be read; the shot plays without sound', 'warn']]);
+  assert.ok(quietOf(lines, uploads, work));
+  assert.deepEqual(fs.readdirSync(work), [], 'no partial copy');
 });
 
 // ---- the entry of the final mix ----------------------------------------------------------------------------------------------------------------
 
-test('stemSounds: one sound per stem, copied into the work folder (basename only), at its scene start, lead 0', async (t) => {
+test('stemSounds: one sound per checked copy, the files as they are (no copying), at its scene start, lead 0, cut to its scene', async (t) => {
   const { stemSounds } = await load();
-  const uploads = folder(t);
   const work = folder(t);
-  const stem = path.join(uploads, 'ast_shot1.stem.wav');
-  fs.writeFileSync(stem, STEM_BYTES);
-  const sounds = await stemSounds([{ file: stem, start: 2.5, dur: 2 }], work);
+  const copy = path.join(work, NAME);
+  fs.writeFileSync(copy, STEM_BYTES);
+  const sounds = stemSounds([{ file: copy, start: 2.5, dur: 2 }]);
   assert.equal(sounds.length, 1);
   const [one] = sounds;
-  assert.equal(path.dirname(one.file), work, 'the copy is in the work folder');
-  assert.ok(!path.basename(one.file).includes('ast_shot1'), 'named by its place, not by anything of the asset');
-  assert.deepEqual(fs.readFileSync(one.file), STEM_BYTES, 'the same bytes');
+  assert.equal(one.file, copy, 'the file that was checked, in the work folder (finalMux reads it by its basename)');
+  assert.deepEqual(fs.readdirSync(work), [NAME], 'nothing copied, nothing made');
+  assert.deepEqual(fs.readFileSync(copy), STEM_BYTES, 'and not touched');
   assert.equal(one.lead, 0);
   assert.deepEqual(one.times, [2.5]);
   assert.equal(one.dur, 2, 'it carries the length of its scene (the mix cuts the stem there)');
-  assert.ok(fs.existsSync(stem), 'the original stays');
   // What finalMux does with an entry: the delay is the scene start in ms (placeSounds is the line of finalMux that makes `delays`).
   assert.deepEqual(placeSounds(sounds, 2).map(({ input, tag, delays, dur }) => ({ input, tag, delays, dur })), [{ input: 2, tag: one.tag, delays: [2500], dur: 2 }]);
 });
 
+test('stemSounds does not read or copy anything: a name that is not there is still an entry (the copy was made and checked earlier)', async (t) => {
+  const { stemSounds } = await load();
+  const work = folder(t);
+  assert.deepEqual(stemSounds([{ file: path.join(work, 'not-there.wav'), start: 1 }]), [{ file: path.join(work, 'not-there.wav'), lead: 0, times: [1], tag: 's0' }]);
+  assert.deepEqual(fs.readdirSync(work), []);
+});
+
 test('stemSounds: the scene start at the very start of the video gives delay 0; two shots give two entries with their own tags and files', async (t) => {
   const { stemSounds } = await load();
-  const uploads = folder(t);
   const work = folder(t);
-  const [a, b] = ['ast_a', 'ast_b'].map((id, i) => {
-    const file = path.join(uploads, `${id}.stem.wav`);
+  const [a, b] = ['shot_stem_0.wav', 'shot_stem_1.wav'].map((name, i) => {
+    const file = path.join(work, name);
     fs.writeFileSync(file, `stem ${i}`);
     return file;
   });
-  const sounds = await stemSounds([{ file: a, start: 0 }, { file: b, start: 4.0333 }], work);
+  const sounds = stemSounds([{ file: a, start: 0 }, { file: b, start: 4.0333 }]);
   assert.equal(sounds.length, 2);
   assert.notEqual(sounds[0].tag, sounds[1].tag);
   assert.notEqual(sounds[0].file, sounds[1].file);
-  assert.equal(fs.readFileSync(sounds[0].file, 'utf8'), 'stem 0');
-  assert.equal(fs.readFileSync(sounds[1].file, 'utf8'), 'stem 1');
   assert.deepEqual(placeSounds(sounds, 3).map((p) => p.delays), [[0], [4033]]);
   assert.deepEqual(placeSounds(sounds, 3).map((p) => p.input), [3, 4]);
   for (const { tag } of sounds) assert.ok(!['w', 'p', 'k', 'c', 'b', 'h'].includes(tag), 'no clash with the labels of the other effects');
@@ -196,11 +373,10 @@ test('stemSounds: the scene start at the very start of the video gives delay 0; 
 test('the stem is ONE input of the mix graph, delayed to its scene start and at the effects level, next to the other effects', async (t) => {
   const { stemSounds } = await load();
   const { audioMixGraph } = await import('../src/media/audio-mix.js');
-  const uploads = folder(t);
   const work = folder(t);
-  const stem = path.join(uploads, 'ast_shot1.stem.wav');
+  const stem = path.join(work, NAME);
   fs.writeFileSync(stem, STEM_BYTES);
-  const entries = await stemSounds([{ file: stem, start: 2.5, dur: 2 }], work);
+  const entries = stemSounds([{ file: stem, start: 2.5, dur: 2 }]);
   const whoosh = { file: 'whoosh.wav', lead: 0.12, times: [2.5], tag: 'w' };
   const production = { music: { enabled: false }, sfx: { enabled: true, volumeDb: -3 } };
   const graph = audioMixGraph({ production, total: 10, loud: 'volume=0dB', sounds: placeSounds([whoosh, ...entries], 2) });
@@ -212,7 +388,7 @@ test('the stem is ONE input of the mix graph, delayed to its scene start and at 
 
 test('guard (green before and after): no stem gives no entry, so the sounds of the final mix are what they were', async (t) => {
   const { stemSounds } = await load();
-  assert.deepEqual(await stemSounds([], folder(t)), []);
+  assert.deepEqual(stemSounds([]), []);
 });
 
 test('placeSounds: the same delays finalMux always made (lead taken off, never before the start, rounded to ms)', () => {
@@ -229,57 +405,32 @@ test('placeSounds: the same delays finalMux always made (lead taken off, never b
   assert.deepEqual(placeSounds([], 3), []);
 });
 
-// ---- the stem is small and is never read when the effects are muted ---------------------------------------------------------------------------
-
-test('a stem over the size limit is refused before it is hashed (limit 64 MiB; here a seam makes it small)', async (t) => {
-  const { verifiedStem, MAX_STEM_BYTES } = await load();
-  assert.equal(MAX_STEM_BYTES, 64 * 1024 * 1024);
-  const uploads = folder(t);
-  const asset = savedShot(uploads); // 41 bytes, with the right hash
-  const quiet = logger();
-  assert.equal(await verifiedStem(asset, { log: quiet.log, maxBytes: STEM_BYTES.length }), path.join(uploads, 'ast_shot1.stem.wav'), 'exactly the limit is allowed');
-  assert.deepEqual(quiet.lines, []);
-  const { lines, log } = logger();
-  assert.equal(await verifiedStem(asset, { log, maxBytes: STEM_BYTES.length - 1 }), null, 'one byte over is refused although the hash is right');
-  assert.equal(lines.length, 1);
-  assert.equal(lines[0].level, 'warn');
-  assert.ok(!lines[0].message.includes(uploads) && !/[\\/]/.test(lines[0].message), `no path in: ${lines[0].message}`);
-});
-
-test('a real file over the default limit is refused without being read', async (t) => {
-  const { verifiedStem, MAX_STEM_BYTES } = await load();
-  const uploads = folder(t);
-  const asset = savedShot(uploads, { stem: null, named: sha(STEM_BYTES) });
-  const stem = path.join(uploads, 'ast_shot1.stem.wav');
-  fs.closeSync(fs.openSync(stem, 'w'));
-  fs.truncateSync(stem, MAX_STEM_BYTES + 1); // the name and the size only: nothing is written
-  const { lines, log } = logger();
-  assert.equal(await verifiedStem(asset, { log }), null);
-  assert.equal(lines.length, 1);
-});
-
 // ---- how a saved shot is played: exactly only when it is the length of its beat ------------------------------------------------------------
 
 const seconds = (value) => async () => ({ format: { duration: String(value) } }); // a probe seam: the master's length, as ffprobe prints it
 const PLAIN = { exact: false, stem: null };
 
-test('shotPlay: a master 1.5 s short of its beat plays as an ordinary clip: not exact, no stem, one plain line', async (t) => {
+test('shotPlay: a master 1.5 s short of its beat plays as an ordinary clip: not exact, no stem, one plain line, nothing copied', async (t) => {
   const { shotPlay } = await load();
   const uploads = folder(t);
+  const work = folder(t);
   const asset = savedShot(uploads); // a good stem is there, and still not used
   const { lines, log } = logger();
-  assert.deepEqual(await shotPlay(asset, { duration: 3.5, sfxOn: true, log, probeFn: seconds(2) }), PLAIN);
+  assert.deepEqual(await shotPlay(asset, { duration: 3.5, sfxOn: true, log, dir: work, name: NAME, probeFn: seconds(2) }), PLAIN);
   assert.deepEqual(lines, [{ message: 'The saved 3D shot is not the length of this line, so it plays as an ordinary clip.', level: 'warn' }]);
+  assert.deepEqual(fs.readdirSync(work), []);
 });
 
-test('shotPlay: a master a frame short, equal, or a frame long is exact and gets its stem', async (t) => {
+test('shotPlay: a master a frame short, equal, or a frame long is exact and gets its stem: the checked copy inside the work folder', async (t) => {
   const { shotPlay } = await load();
   const uploads = folder(t);
   const asset = savedShot(uploads);
-  const stem = path.join(uploads, 'ast_shot1.stem.wav');
   for (const [master, beat] of [[59 / 30, 2], [2, 2], [61 / 30, 2], [2, 61 / 30]]) {
+    const work = folder(t);
     const { lines, log } = logger();
-    assert.deepEqual(await shotPlay(asset, { duration: beat, sfxOn: true, log, probeFn: seconds(master) }), { exact: true, stem }, `${master} s master, ${beat} s beat`);
+    const played = await shotPlay(asset, { duration: beat, sfxOn: true, log, dir: work, name: NAME, probeFn: seconds(master) });
+    assert.deepEqual(played, { exact: true, stem: path.join(work, NAME) }, `${master} s master, ${beat} s beat`);
+    assert.deepEqual(fs.readFileSync(played.stem), STEM_BYTES);
     assert.deepEqual(lines, []);
   }
 });
@@ -287,46 +438,64 @@ test('shotPlay: a master a frame short, equal, or a frame long is exact and gets
 test('shotPlay: an editor-trimmed (short) master, or a master whose length cannot be read, plays as an ordinary clip', async (t) => {
   const { shotPlay } = await load();
   const uploads = folder(t);
+  const work = folder(t);
   const asset = savedShot(uploads);
   for (const probeFn of [seconds(1), seconds('N/A'), async () => null, async () => { throw new Error('no ffprobe'); }, () => { throw new Error('sync'); }]) {
     const { lines, log } = logger();
-    assert.deepEqual(await shotPlay(asset, { duration: 2, sfxOn: true, log, probeFn }), PLAIN);
+    assert.deepEqual(await shotPlay(asset, { duration: 2, sfxOn: true, log, dir: work, name: NAME, probeFn }), PLAIN);
     assert.equal(lines.length, 1);
     assert.ok(!/[\\/]/.test(lines[0].message), 'no path');
   }
+  assert.deepEqual(fs.readdirSync(work), []);
 });
 
 test('shotPlay: an ordinary AI clip is not probed, not exact, and says nothing', async (t) => {
   const { shotPlay } = await load();
   const uploads = folder(t);
+  const work = folder(t);
   const asset = savedShot(uploads, { manifest: false });
   const { lines, log } = logger();
   let probed = 0;
-  assert.deepEqual(await shotPlay(asset, { duration: 2, sfxOn: true, log, probeFn: async () => { probed += 1; return { format: { duration: '2' } }; } }), PLAIN);
+  assert.deepEqual(await shotPlay(asset, { duration: 2, sfxOn: true, log, dir: work, name: NAME, probeFn: async () => { probed += 1; return { format: { duration: '2' } }; } }), PLAIN);
   assert.equal(probed, 0, 'the old path is the old path: no extra probe');
   assert.deepEqual(lines, []);
+  assert.deepEqual(fs.readdirSync(work), []);
 });
 
-test('shotPlay with the effects muted: still exact, no stem, no hashing and no warning', async (t) => {
+test('shotPlay with the effects muted: still exact, no stem, nothing copied or hashed and no warning', async (t) => {
   const { shotPlay } = await load();
   const uploads = folder(t);
+  const work = folder(t);
   for (const asset of [savedShot(uploads, { id: 'ast_wrong', named: sha('another stem') }), savedShot(uploads, { id: 'ast_gone', stem: null, named: sha(STEM_BYTES) })]) { // a wrong hash; a missing file
     const { lines, log } = logger();
-    assert.deepEqual(await shotPlay(asset, { duration: 2, sfxOn: false, log, probeFn: seconds(2) }), { exact: true, stem: null });
+    assert.deepEqual(await shotPlay(asset, { duration: 2, sfxOn: false, log, dir: work, name: NAME, probeFn: seconds(2) }), { exact: true, stem: null });
     assert.deepEqual(lines, [], 'the stem was never looked at');
   }
   const { lines, log } = logger();
-  assert.deepEqual(await shotPlay(savedShot(uploads), { duration: 2, log, probeFn: seconds(2) }), { exact: true, stem: null }, 'no sfxOn given: off');
+  assert.deepEqual(await shotPlay(savedShot(uploads), { duration: 2, log, dir: work, name: NAME, probeFn: seconds(2) }), { exact: true, stem: null }, 'no sfxOn given: off');
   assert.deepEqual(lines, []);
+  assert.deepEqual(fs.readdirSync(work), [], 'with the effects off nothing was copied');
 });
 
 test('shotPlay with the effects on: an exact shot whose manifest names no stem is exact, silent, with the one plain line', async (t) => {
   const { shotPlay } = await load();
   const uploads = folder(t);
+  const work = folder(t);
   const asset = savedShot(uploads, { stem: null });
   const { lines, log } = logger();
-  assert.deepEqual(await shotPlay(asset, { duration: 2, sfxOn: true, log, probeFn: seconds(2) }), { exact: true, stem: null });
+  assert.deepEqual(await shotPlay(asset, { duration: 2, sfxOn: true, log, dir: work, name: NAME, probeFn: seconds(2) }), { exact: true, stem: null });
   assert.equal(lines.length, 1);
+});
+
+test('shotPlay never throws for a stem that cannot be used (missing, swapped, unreadable): exact picture, no stem, one plain line', async (t) => {
+  const { shotPlay } = await load();
+  const uploads = folder(t);
+  const work = folder(t);
+  const asset = savedShot(uploads, { stem: null, named: sha(STEM_BYTES) }); // named, never saved
+  const { lines, log } = logger();
+  assert.deepEqual(await shotPlay(asset, { duration: 2, sfxOn: true, log, dir: work, name: NAME, probeFn: seconds(2) }), { exact: true, stem: null });
+  assert.equal(lines.length, 1);
+  assert.ok(quietOf(lines, uploads, work));
 });
 
 // ---- the sound of the saved shots in a video, for the render fingerprint (S11a) ---------------------------------------------------------------

@@ -8,20 +8,27 @@
 // next to the master, named from the asset id only. It is used when the shot's manifest names it (sound.stemSha256, 64 hex), the file is a
 // stem-sized file (at most 64 MiB) with exactly that sha256, and the sound effects are on; anything else leaves the shot silent, as before,
 // with one plain line in the log (never a path). Only this consumer exists: no job of the app makes a stem yet.
-//   shotPlay(asset, { duration, sfxOn, log })  -> { exact, stem }: whether to play it exactly, and the checked stem file (else null)
+// The stem is copied into the render's work folder FIRST (at most 64 MiB, at most 20 s), and the hash of the COPY is the one compared with the
+// manifest's: the file the final mix reads is the file that was checked, whatever happens to the original meanwhile. Whatever goes wrong
+// (missing, busy, no permission, too big, too slow, another hash) is one plain line and a shot without sound; it never fails the render.
+//   shotPlay(asset, { duration, sfxOn, log, dir, name }) -> { exact, stem }: whether to play it exactly, and the checked COPY inside `dir` (else null)
 //   stemPathOf(asset)                          -> where the stem of this asset would sit, or null (an id that is not plain letters, digits, _ and -)
-//   verifiedStem(asset, { log })               -> that path when the manifest names a stem and the file matches it, else null
+//   verifiedStem(asset, { dir, name, log })    -> the copy `dir/name` when the manifest names a stem and the copy matches it, else null
 //   shotSoundKey({ assets, sfxOn })            -> what the render fingerprint holds about the sound of a video's saved shots (null when it has none)
-//   stemSounds(stems, dir)                     -> the `sounds[]` entries of finalMux for [{ file, start, dur }]: each file copied into `dir`, at its
-//                                                 scene start, cut to the scene's length `dur`
+//   stemSounds(stems)                          -> the `sounds[]` entries of finalMux for [{ file, start, dur }] (files already in the work folder), at
+//                                                 their scene start, cut to the scene's length `dur`
 import fs from 'node:fs';
 import path from 'node:path';
+import { Transform } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 import { sha256File } from '../core/util.js';
 import { exactFor, exactOf, stemShaOf } from '../looks/shot-manifest.js';
 import { probe } from './ffmpeg.js';
 
 const ASSET_ID = /^[A-Za-z0-9_-]{1,64}$/;
+const COPY_NAME = /^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,63}$/; // a plain file name: no folder, never '.' or '..'
 export const MAX_STEM_BYTES = 64 * 1024 * 1024; // a stem is a few MB; anything bigger is not read
+export const STEM_COPY_TIMEOUT_MS = 20_000; // the copy of a stem has this long
 const NOT_EXACT = Object.freeze({ exact: false, stem: null });
 
 export function stemPathOf(asset) {
@@ -38,8 +45,62 @@ const statOf = (file) => {
   }
 };
 
-/** The stem file of a saved shot, checked against its manifest; null (and one plain line for the log) when it cannot be used. */
-export async function verifiedStem(asset, { log = () => {}, maxBytes = MAX_STEM_BYTES } = {}) {
+const WHY = Object.freeze({
+  missing: 'the sound file is missing',
+  big: 'the sound file is too big',
+  unreadable: 'the sound file could not be read',
+  other: 'the sound file is not the one saved with the shot',
+});
+
+class StemTooBig extends Error {}
+
+/** Passes the bytes on and stops the copy as soon as more than `maxBytes` have gone through. */
+function capped(maxBytes) {
+  let seen = 0;
+  return new Transform({
+    transform(chunk, _encoding, done) {
+      seen += chunk.length;
+      done(seen > maxBytes ? new StemTooBig('over the limit') : null, chunk);
+    },
+  });
+}
+
+/** Copies `from` to `to`: at most `maxBytes` (it reads one byte more, to know), within `timeoutMs`. Rejects when it cannot; the caller removes `to`. */
+async function copyBounded(from, to, { maxBytes, timeoutMs, readStream }) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs); // a plain timer: it keeps a stalled copy from ending the process unnoticed
+  const out = fs.createWriteStream(to);
+  try {
+    await pipeline(readStream(from, { start: 0, end: maxBytes }), capped(maxBytes), out, { signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+    out.destroy();
+    if (!out.closed) await new Promise((resolve) => out.once('close', resolve)); // a file still being opened must not appear after it is removed
+  }
+}
+
+/** Why a copy failed, as a plain sentence: it never holds a path or the text of the error. */
+function whyFailed(err, from) {
+  if (err instanceof StemTooBig) return WHY.big;
+  if (err?.code === 'ENOENT' && !statOf(from)) return WHY.missing;
+  return WHY.unreadable;
+}
+
+/** Copies the stem to `dest` and hashes the COPY: null when it is the file the manifest names, else the plain reason it is not. */
+async function copyChecked(from, dest, named, limits) {
+  try {
+    await copyBounded(from, dest, limits);
+    return (await sha256File(dest)) === named ? null : WHY.other;
+  } catch (err) {
+    return whyFailed(err, from);
+  }
+}
+
+/**
+ * The stem of a saved shot, checked against its manifest: copied to `dir/name` and that copy hashed, so the file returned is the file checked.
+ * Null (and one plain line for the log, no path) when it cannot be used, for whatever reason; the copy of a refused stem is removed. Never throws.
+ */
+export async function verifiedStem(asset, { dir, name, log = () => {}, maxBytes = MAX_STEM_BYTES, timeoutMs = STEM_COPY_TIMEOUT_MS, readStream = fs.createReadStream } = {}) {
   if (!exactOf(asset)) return null; // an ordinary clip: nothing to say
   const refuse = (why, level) => {
     log(`3D shot sound: ${why}; the shot plays without sound`, null, level);
@@ -49,21 +110,25 @@ export async function verifiedStem(asset, { log = () => {}, maxBytes = MAX_STEM_
   if (!named) return refuse('the shot has no sound file');
   const file = stemPathOf(asset);
   if (!file) return refuse('the sound file cannot be found for this shot', 'warn');
+  if (typeof dir !== 'string' || !dir || typeof name !== 'string' || !COPY_NAME.test(name)) return refuse(WHY.unreadable, 'warn');
   const stat = statOf(file);
-  if (!stat) return refuse('the sound file is missing', 'warn');
-  if (stat.size > maxBytes) return refuse('the sound file is too big', 'warn');
-  const actual = await sha256File(file).catch(() => null);
-  if (actual === null) return refuse('the sound file could not be read', 'warn');
-  if (actual !== named) return refuse('the sound file is not the one saved with the shot', 'warn');
-  return file;
+  if (!stat) return refuse(WHY.missing, 'warn');
+  if (stat.size > maxBytes) return refuse(WHY.big, 'warn');
+  const dest = path.join(dir, name);
+  const why = await copyChecked(file, dest, named, { maxBytes, timeoutMs, readStream });
+  if (!why) return dest;
+  // A copy that is not good is not left in the work folder. If even that fails, the render folder is removed with the render anyway.
+  await fs.promises.rm(dest, { force: true, maxRetries: 3, retryDelay: 50 }).catch(() => {});
+  return refuse(why, 'warn');
 }
 
 /**
  * How the render plays a clip of a point of `duration` seconds: { exact, stem }. An ordinary AI clip is not touched (no probe, no line).
  * A saved shot is exact when its file is the length of the beat to within one frame; else it plays as an ordinary clip, with no stem.
- * Its stem is looked at only when the sound effects are on (`sfxOn`): nothing is hashed or logged with them muted.
+ * Its stem is looked at only when the sound effects are on (`sfxOn`): nothing is copied, hashed or logged with them muted. `stem` is the checked
+ * COPY in `dir` named `name` (see verifiedStem).
  */
-export async function shotPlay(asset, { duration, sfxOn = false, log = () => {}, probeFn = probe } = {}) {
+export async function shotPlay(asset, { duration, sfxOn = false, log = () => {}, dir, name, probeFn = probe } = {}) {
   if (!exactOf(asset)) return NOT_EXACT;
   let clipSeconds = NaN;
   try {
@@ -75,7 +140,7 @@ export async function shotPlay(asset, { duration, sfxOn = false, log = () => {},
     log('The saved 3D shot is not the length of this line, so it plays as an ordinary clip.', null, 'warn');
     return NOT_EXACT;
   }
-  return { exact: true, stem: sfxOn ? await verifiedStem(asset, { log }) : null };
+  return { exact: true, stem: sfxOn ? await verifiedStem(asset, { dir, name, log }) : null };
 }
 
 const stemFileThere = (asset) => {
@@ -94,13 +159,7 @@ export function shotSoundKey({ assets = [], sfxOn = false } = {}) {
   return { sfx: Boolean(sfxOn), stems: shots.map((asset) => ({ named: stemShaOf(asset), file: stemFileThere(asset) })) };
 }
 
-/** One `sounds[]` entry per stem for finalMux: the file copied into the work folder (finalMux reads inputs by basename), at its scene start, lead 0, cut to `dur`. */
-export async function stemSounds(stems, dir) {
-  const sounds = [];
-  for (const [i, { file, start, dur }] of stems.entries()) {
-    const copy = path.join(dir, `shot_stem_${i}.wav`);
-    await fs.promises.copyFile(file, copy);
-    sounds.push({ file: copy, lead: 0, times: [start], tag: `s${i}`, ...(dur > 0 ? { dur } : {}) });
-  }
-  return sounds;
+/** One `sounds[]` entry per stem for finalMux: the checked copy already in the work folder (finalMux reads inputs by basename), at its scene start, lead 0, cut to `dur`. */
+export function stemSounds(stems) {
+  return stems.map(({ file, start, dur }, i) => ({ file, lead: 0, times: [start], tag: `s${i}`, ...(dur > 0 ? { dur } : {}) }));
 }

@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { addVersion, currentVersion } from '../src/content/store.js';
 import { nowIso } from '../src/core/util.js';
+import { updateSettings } from '../src/core/settings.js';
 import { applyLooksToVideo } from '../src/looks/apply-service.js';
 import { listRows } from '../src/looks/line-looks.js';
 import { validatePackage } from '../src/content/package-schema.js';
@@ -32,10 +33,10 @@ async function threeD(t, { promotion = true, plant = true, first = '3d' } = {}) 
   const shown = async () => (await callWorld(router, 'GET', `/api/content/${w.item.id}/make`)).body.data;
   const bodyOf = async (body = {}) => { const d = await shown(); return { revs: Object.fromEntries(d.lines.map((l) => [l.lineId, l.rev])), versionId: d.versionId, ...body }; };
   const apply = async (body) => callWorld(router, 'POST', `/api/content/${w.item.id}/looks/apply`, await bodyOf(body));
-  /** the service itself, with the seams: deps (hashCapMs) and beforeWrite (runs after every outer check, before the transaction) */
-  const direct = async (body, { deps = {}, beforeWrite } = {}) => {
+  /** the service itself, with the seams: deps (hashCapMs), beforeWrite (runs after every outer check, before the transaction) and ctx (another request context) */
+  const direct = async (body, { deps = {}, beforeWrite, ctx = w.ctx } = {}) => {
     const sent = await bodyOf(body);
-    return applyLooksToVideo(w.ctx, w.item.id, { ...sent, revs: new Map(Object.entries(sent.revs)) }, { checks: OK_CHECKS, deps: { ...SIGNAL_DEPS, ...deps }, beforeWrite });
+    return applyLooksToVideo(ctx, w.item.id, { ...sent, revs: new Map(Object.entries(sent.revs)) }, { checks: OK_CHECKS, deps: { ...SIGNAL_DEPS, ...deps }, beforeWrite });
   };
   const versions = () => w.db.get('SELECT COUNT(*) AS n FROM content_versions WHERE content_id = ?', w.item.id).n;
   const scene1 = () => currentVersion(w.db, w.item.id).package.scenes.find((s) => s.id === 's1');
@@ -322,24 +323,39 @@ test('M1: confirmThreeD must be true or false: any other value is a 422 and noth
   done();
 });
 
-// ---- L5: the switch is looked at again inside the write ----
+// ---- L5: the switch is looked at again inside the write, from the database ----
+// A request's `ctx.settings` is a snapshot (the route parses a fresh copy per request): turning the switch off elsewhere never reaches it, so the write
+// reads the switch from the settings table.
 
-test('L5: the switch going off after the checks and before the write is refused inside the write with the old look_unsupported words; nothing is written', real, async (t) => {
-  const w = await threeD(t);
+const setSwitch = (w, on) => updateSettings(w.db, { engineReels: { shotPromotion: on } }, 'test');
+
+async function refusedAfterSwitchOff(w, ctx) {
   const done = w.nothingWritten();
   const versions = w.versions();
   await assert.rejects(
-    w.direct({}, { beforeWrite: () => { w.settings.engineReels.shotPromotion = false; } }),
+    w.direct({}, { ctx, beforeWrite: () => setSwitch(w, false) }),
     (err) => err.code === 'look_unsupported' && err.status === 409 && err.message === THREE_D_SENTENCE && JSON.stringify(err.details) === JSON.stringify({ shots: [1] }),
   );
   done();
   assert.equal(w.versions(), versions, 'no new version');
   assert.equal(w.db.get("SELECT COUNT(*) AS n FROM jobs WHERE type = 'content.render'").n, 0, 'no render');
+}
+
+test('L5: the switch turned off in the database after the checks and before the write is refused inside the write with the old look_unsupported words; nothing is written', real, async (t) => {
+  await refusedAfterSwitchOff(await threeD(t));
 });
 
-test('L5: the switch still on at the write changes nothing: the same call goes in', real, async (t) => {
+test('L5: the same when the request\'s settings are a detached copy with the switch ON (what a real request has): the write reads the database', real, async (t) => {
   const w = await threeD(t);
-  const reply = await w.direct({}, { beforeWrite: () => { w.settings.engineReels.shotPromotion = true; } });
+  const detached = { ...w.ctx, settings: structuredClone(w.settings) };
+  assert.equal(detached.settings.engineReels.shotPromotion, true, 'the snapshot still says on');
+  await refusedAfterSwitchOff(w, detached);
+  assert.equal(detached.settings.engineReels.shotPromotion, true, 'and it stays a snapshot: the refusal did not come from it');
+});
+
+test('L5: the switch still on at the write changes nothing: the same call goes in (a detached snapshot too)', real, async (t) => {
+  const w = await threeD(t);
+  const reply = await w.direct({}, { ctx: { ...w.ctx, settings: structuredClone(w.settings) }, beforeWrite: () => setSwitch(w, true) });
   assert.ok(reply.versionId);
   assert.equal(w.scene1().broll.assetId, w.planted.id);
 });
