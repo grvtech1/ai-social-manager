@@ -29,12 +29,13 @@ const SECTIONS = Object.freeze({
 const NAMES = Object.freeze(Object.keys(SECTIONS));
 
 /**
- * createAccountsController({ request, phone, onPhone, now, timeZone }): request(method, path, body) is the Settings screen's request function; phone()
- * says whether this page is limited to a phone's rights; onPhone() is called when the app says "laptop only" (the page then limits itself too).
+ * createAccountsController({ request, phone, onPhone, blocked, now, timeZone }): request(method, path, body) is the Settings screen's request function; phone()
+ * says whether this page is limited to a phone's rights; onPhone() is called when the app says "laptop only" (the page then limits itself too);
+ * blocked() says another part of the page (the keys) has a request running, so this one waits.
  * Returns { state, subscribe, load, connect, askDisconnect, openToken, closeToken, submitToken, resetTrial, fbToggle, checkFb, serve, pair, hideCode,
  * askRemove, tgPair, tgTest, tgUnpair, confirm, cancel, canSubmitToken, destroy }.
  */
-export function createAccountsController({ request, phone = () => false, onPhone = () => {}, now = () => new Date(), timeZone }) {
+export function createAccountsController({ request, phone = () => false, onPhone = () => {}, blocked = () => false, now = () => new Date(), timeZone }) {
   let state = Object.freeze({ accounts: part(), fb: part(), phone: part(), telegram: part(), eligibility: null, pairing: null, token: null, confirm: null, busy: null, message: null });
   let alive = true;
   const reads = Object.fromEntries(NAMES.map((n) => [n, 0])); // the newest read of a part wins: an older, slower answer is dropped
@@ -45,7 +46,7 @@ export function createAccountsController({ request, phone = () => false, onPhone
     state = Object.freeze({ ...state, ...patch });
     for (const fn of [...listeners]) fn(state);
   };
-  const ready = () => alive && !state.busy;
+  const ready = () => alive && !state.busy && !blocked(); // blocked(): another part of the page (the keys) has a request running
   const refuseOnPhone = (scope = 'group') => {
     if (!phone()) return false;
     set({ confirm: null, message: say('laptop', scope) });
@@ -196,6 +197,7 @@ export function createAccountsController({ request, phone = () => false, onPhone
       failure = pages ? 'choosePage' : errorKind(err);
       tellPhone(failure);
     } finally {
+      if (body) body.token = null; // the text is wiped from the body, whoever else still holds that object
       body = null; // the token is gone with the request
     }
     if (!alive) return;

@@ -168,6 +168,20 @@ textarea.set-in { min-height: 96px; resize: vertical; }
 .acc-code:focus, .acc-code h4:focus { outline: 2px solid var(--ink); outline-offset: 2px; }
 .acc-code-big { margin: 6px 0; font-size: 28px; font-weight: 900; letter-spacing: .08em; overflow-wrap: anywhere; }
 
+/* Keys (slice C1, second part): the 24 key slots, each a row with its name, its state in words, a password field that is never filled in, and its buttons.
+   Light surfaces; the state is a word before it is a colour. */
+.keys-card h4 { margin: 18px 0 6px; font-size: 14px; font-weight: 900; }
+.key-list { list-style: none; display: grid; gap: 0; max-width: 640px; }
+.key-row { display: grid; gap: 6px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+.key-row:last-child { border-bottom: 0; }
+.key-row:focus { outline: 2px solid var(--ink); outline-offset: 2px; }
+.key-text { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.key-name { font-weight: 800; font-size: 13.5px; }
+.key-state { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; }
+.key-in { max-width: 420px; }
+.key-row .acc-act { margin-top: 4px; }
+.key-signins { margin-top: 18px; }
+
 @media (max-width: 640px) {
   html:has(.set-page) { scroll-padding-bottom: 13rem; }
   .top .settings-link { padding: 0 8px; font-size: 12px; }

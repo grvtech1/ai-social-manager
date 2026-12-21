@@ -55,7 +55,7 @@ test('the Safety panel leaves one slot for its own file, with the group name and
   assert.match(safety, /<div class="saf-slot" data-slot="safety"><\/div>/);
   assert.doesNotMatch(safety, /class="set-ctl|class="set-ro/);
   assert.equal(out.match(/data-slot="safety"/g).length, 1);
-  assert.doesNotMatch(out, /data-slot="(?!safety|ai"|accounts")/, 'no other slot than the live groups');
+  assert.doesNotMatch(out, /data-slot="(?!safety|ai"|accounts"|keys")/, 'no other slot than the live groups');
   const ai = out.match(/<section class="set-panel"[^>]*id="set-p-ai"[\s\S]*?<\/section>/)[0];
   assert.match(ai, /<div class="ai-slot" data-slot="ai"><\/div>/, 'the AI group leaves its own slot above its cards');
   assert.equal(out.match(/data-slot="ai"/g).length, 1);
@@ -63,8 +63,11 @@ test('the Safety panel leaves one slot for its own file, with the group name and
   assert.match(accounts, /<h2 id="set-g-accounts">Accounts<\/h2>/);
   assert.match(accounts, /<div class="acc-slot" data-slot="accounts"><\/div>/, 'the Accounts group leaves its own slot');
   assert.doesNotMatch(accounts, /class="set-ctl|class="set-ro/);
+  assert.match(accounts, /<div class="keys-slot" data-slot="keys"><\/div>/, 'and a second one for its keys');
   assert.equal(out.match(/data-slot="accounts"/g).length, 1);
+  assert.equal(out.match(/data-slot="keys"/g).length, 1);
   assert.equal(String(pageView(open('192.168.0.9'), { current: 'accounts' })).match(/data-slot="accounts"/g).length, 1, 'a phone has the Accounts slot too: it shows words only');
+  assert.equal(String(pageView(open('192.168.0.9'), { current: 'accounts' })).match(/data-slot="keys"/g).length, 1, 'and the keys slot');
   assert.equal(String(pageView(open('192.168.0.9'), { current: 'ai' })).match(/data-slot="ai"/g).length, 1, 'a phone has the AI slot too: it shows words only');
   assert.equal(String(pageView(open('192.168.0.9'), { current: 'safety' })).match(/data-slot="safety"/g).length, 1, 'a phone has the slot too: it may stop and pause');
 });

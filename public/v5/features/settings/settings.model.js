@@ -7,6 +7,7 @@ import { createEditStore, buildPatch, valueNow, isShown, parseControl, formatCon
 import { settings as W } from '../../strings/en.settings.js';
 import { AI_CARDS } from './ai.model.js';
 import { partOf } from './accounts.model.js';
+import { slotOf as keySlotOf } from './keys.model.js';
 
 export { createEditStore, buildPatch, valueNow, isShown, formatControl };
 
@@ -53,12 +54,13 @@ export const defOf = (path) => (typeof path === 'string' && GROUP_OF_FIELD.has(p
 /**
  * Which group opens and which field to bring into view, from the router's parts: #/settings/<group>?field=<path>.
  * A field this screen draws opens its own group whatever the group part says; an unknown group opens the first one.
- * In the Accounts group `field` names a part of it (a platform, the Facebook switch, phone access, Telegram) from a fixed list: it only scrolls there.
+ * In the Accounts group `field` names a part of it (a platform, the Facebook switch, phone access, Telegram) or one of its 24 key slots, from fixed
+ * lists: it only scrolls there.
  */
 export function resolveTarget(rest = [], params = {}) {
   const field = typeof params?.field === 'string' && GROUP_OF_FIELD.has(params.field) ? params.field : null;
   const named = Array.isArray(rest) && GROUP_IDS.includes(rest[0]) ? rest[0] : null;
-  if (!field && named === 'accounts') return { group: 'accounts', field: partOf(params?.field) };
+  if (!field && named === 'accounts') return { group: 'accounts', field: partOf(params?.field) ?? keySlotOf(params?.field) };
   return { group: field ? GROUP_OF_FIELD.get(field) : named ?? GROUP_IDS[0], field };
 }
 

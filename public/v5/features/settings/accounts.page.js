@@ -31,12 +31,12 @@ function openTab(win) {
 
 /**
  * deps: view (the Settings page), doc, win, request(method, path, body), listen(type, fn) on the view, isAlive(), phone() (this page may not change
- * anything), onPhone() (the app said "laptop only"), reload() (Reload page), now(), timeZone.
- * Returns { show(part), redraw, reveal, wipe, destroy }: show() reads the parts (when the Accounts group is on screen) and then only scrolls to the
+ * anything), onPhone() (the app said "laptop only"), blocked() (the keys part has a request running), reload() (Reload page), now(), timeZone.
+ * Returns { show(part), redraw, reveal, wipe, busy, destroy }: show() reads the parts (when the Accounts group is on screen) and then only scrolls to the
  * part a deep link named; redraw() draws again after the page was written again; wipe() empties any typed token and hides a pairing code.
  */
-export function mountAccounts({ view, doc, win, request, listen, isAlive, reload = () => win?.location?.reload?.(), phone, onPhone, now = () => new Date(), timeZone }) {
-  const ctl = createAccountsController({ request, phone, onPhone, now, timeZone });
+export function mountAccounts({ view, doc, win, request, listen, isAlive, reload = () => win?.location?.reload?.(), phone, onPhone, blocked = () => false, now = () => new Date(), timeZone }) {
+  const ctl = createAccountsController({ request, phone, onPhone, blocked, now, timeZone });
   const slot = () => view.querySelector('[data-slot="accounts"]');
   let cache = new Map(); // the markup last written to each region
   let framed = null; // the slot the frame was written into
@@ -164,6 +164,7 @@ export function mountAccounts({ view, doc, win, request, listen, isAlive, reload
     redraw: paint,
     reveal,
     wipe,
+    busy: () => ctl.state().busy !== null,
     destroy() { wipeFields(slot()); stopListening(); ctl.destroy(); },
   };
 }

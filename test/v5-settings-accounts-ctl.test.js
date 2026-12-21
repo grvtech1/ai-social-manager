@@ -38,7 +38,7 @@ function fakeApp(init = {}) {
   const calls = [];
   const clone = (v) => structuredClone(v);
   const request = async (method, path, body) => {
-    calls.push([method, path, body]);
+    calls.push([method, path, body === undefined ? undefined : structuredClone(body)]); // a snapshot: the page wipes the body it sent
     const rule = s.rules[`${method} ${path}`];
     if (rule?.hold) await rule.hold;
     if (rule?.throw) throw rule.throw;
@@ -611,4 +611,17 @@ test('the page left while a request runs: the late answer draws nothing and star
   await running;
   assert.equal(seen.length, count, 'nothing was drawn after leaving');
   assert.equal(app.calls.length, callsBefore, 'and nothing was read after leaving');
+});
+
+test('the body of a token request is wiped when the request ends: whoever still holds that object sees no token', async () => {
+  const app = fakeApp();
+  let held = null;
+  const request = async (method, path, body) => { if (path.endsWith('/token')) held = body; return app.request(method, path, body); };
+  const ctl = createAccountsController({ request, phone: () => false, now: () => NOW });
+  await ctl.load();
+  ctl.openToken('instagram');
+  await ctl.submitToken(FAKE_TOKEN);
+  assert.ok(held, 'the request was made');
+  assert.equal(held.token, null);
+  assert.equal(JSON.stringify(ctl.state()).includes(FAKE_TOKEN), false);
 });

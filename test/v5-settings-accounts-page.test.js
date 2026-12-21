@@ -34,7 +34,7 @@ function fakeApp({ youtube = 'disconnected', hold = null, failRead = null } = {}
   const calls = [];
   const hooks = { onWrite: null };
   const request = async (method, path, body) => {
-    calls.push([method, path, body]);
+    calls.push([method, path, body === undefined ? undefined : structuredClone(body)]); // a snapshot: the page wipes the body it sent
     if (method !== 'GET') { hooks.onWrite?.(method, path, body); if (hold) await hold; }
     if (method === 'GET' && failRead?.path === path && failRead.times > 0) { failRead.times -= 1; throw failRead.error; }
     let m;

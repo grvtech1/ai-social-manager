@@ -33,7 +33,7 @@ function rig({ hostname = 'localhost', route = { rest: ['accounts'], params: {} 
   };
   const calls = [];
   const api = async (method, path, body) => {
-    calls.push([method, path, body]);
+    calls.push([method, path, body === undefined ? undefined : structuredClone(body)]); // a snapshot: the page wipes the body it sent
     if (method === 'GET' && path === '/api/settings') return { settings: { engineReels: { enabled: true } }, brandMemory: {}, problems: [] };
     if (rule) { const out = rule(method, path, body, s); if (out !== undefined) return out; }
     let m;

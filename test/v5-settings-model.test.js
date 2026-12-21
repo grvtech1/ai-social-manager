@@ -93,6 +93,9 @@ test('resolveTarget: in Accounts the field names a part from a fixed list; any o
   assert.deepEqual(resolveTarget(['accounts'], {}), { group: 'accounts', field: null });
   for (const part of ['youtube', 'instagram', 'facebook', 'facebook-switch', 'phone', 'telegram']) assert.deepEqual(resolveTarget(['accounts'], { field: part }), { group: 'accounts', field: part }, part);
   for (const odd of ['__proto__', 'constructor', 'toString', 'nope', 'devices', '', 'a"b', ['phone'], null, 3]) assert.deepEqual(resolveTarget(['accounts'], { field: odd }), { group: 'accounts', field: null }, String(odd));
+  for (const key of ['openai_api_key', 'kaggle_api_token_3', 'telegram_bot_token']) assert.deepEqual(resolveTarget(['accounts'], { field: key }), { group: 'accounts', field: key }, `a key slot: ${key}`);
+  for (const odd of ['youtube_tokens', 'instagram_tokens', 'facebook_tokens']) assert.deepEqual(resolveTarget(['accounts'], { field: odd }), { group: 'accounts', field: null }, `a sign-in token is not a slot: ${odd}`);
+  assert.deepEqual(resolveTarget(['voice'], { field: 'openai_api_key' }), { group: 'voice', field: null });
   assert.deepEqual(resolveTarget(['voice'], { field: 'phone' }), { group: 'voice', field: null });
   assert.deepEqual(resolveTarget([], { field: 'telegram' }), { group: 'safety', field: null });
   assert.deepEqual(resolveTarget(['accounts'], { field: 'production.coldOpen' }), { group: 'reel-engine', field: 'production.coldOpen' }, 'a setting still opens its own group');

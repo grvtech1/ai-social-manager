@@ -14,7 +14,7 @@ export const settings = Object.freeze({
     brand: 'Who you are on screen: your name, colours, card styles, presenter and the notes the AI keeps in mind.',
     voice: 'How your videos sound and look when they are made: the voice, the captions, the video and your recordings.',
     ai: 'Which AI writes for you, what it may spend, which free AIs help and what each job uses. Three switches here save as soon as you flip them.',
-    accounts: 'Connect YouTube, Instagram and Facebook, turn Facebook posting on or off, and set up your phone and Telegram. These act at once: there is no Save.',
+    accounts: 'Connect YouTube, Instagram and Facebook, turn Facebook posting on or off, set up your phone and Telegram, and keep your keys. These act at once: there is no Save.',
     rules: 'When and where videos go out, what the app may do by itself, and how it treats comments.',
   }),
   more: 'More options ({n})',
@@ -30,7 +30,7 @@ export const settings = Object.freeze({
   loadFailed: 'Your settings did not load. Try again.',
   retry: 'Try again',
   olderTitle: 'Older screens',
-  olderHelp: 'Keys, backups and more are still in the older screens.',
+  olderHelp: 'Backups and more are still in the older screens.',
   olderLink: 'Open the older screens',
   leave: 'You have changes that are not saved. If you leave now they are lost. Leave anyway?',
   bar: Object.freeze({
