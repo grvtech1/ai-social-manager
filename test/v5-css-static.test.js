@@ -256,3 +256,42 @@ test('Top bar: on a phone the links wrap inside the room the brand leaves (113 p
   assert.match(phone[1], /flex-wrap:\s*wrap/);
   assert.match(phone[1], /max-width:\s*calc\(100vw - 165px\)/);
 });
+
+// UI3 Settings fix round (C1 review, item 3): at 320 px a long button label or a long name must not make the page scroll sideways. `.btn` is nowrap (a button
+// as wide as its label), so on a phone the Accounts and Keys buttons wrap their label, and the text of these cards breaks inside a long word or address.
+function mediaBlock(css, query) {
+  const at = css.indexOf(query);
+  assert.ok(at >= 0, query);
+  const open = css.indexOf('{', at);
+  let depth = 0;
+  let end = open;
+  for (; end < css.length; end += 1) {
+    if (css[end] === '{') depth += 1;
+    if (css[end] === '}') { depth -= 1; if (depth === 0) break; }
+  }
+  return css.slice(open + 1, end);
+}
+const selectorsOf = (rule) => rule.selector.split(',').map((x) => x.trim());
+
+test('Settings: on a phone the Accounts and Keys buttons wrap their label (no nowrap, a tap-sized minimum height), so no label is wider than 320 px', () => {
+  const css = read('settings.css');
+  const phone = rules(mediaBlock(css, '@media (max-width: 640px)'));
+  const wrap = phone.find((r) => selectorsOf(r).includes('.acc-act .btn'));
+  assert.ok(wrap, 'a phone rule for the buttons of the group');
+  assert.equal(wrap.decls['white-space'], 'normal');
+  assert.equal(wrap.decls.height, 'auto');
+  assert.equal(wrap.decls['min-height'], '44px');
+  assert.equal(wrap.decls['text-align'], 'left');
+  for (const sel of ['.acc-confirm .btn', '.acc-token .btn', '.acc-code .btn', '.acc-msg .btn', '.acc-state .btn', '.acc-device .btn']) assert.ok(selectorsOf(wrap).includes(sel), sel);
+  assert.match(read('components.css'), /\.btn\s*\{[^}]*white-space:\s*nowrap/, 'the reason: a plain button never wraps');
+});
+
+test('Settings: the text of the Accounts and Keys cards (messages, steps, the pairing code and address, names, hints) breaks inside a long word and may shrink', () => {
+  const list = rules(read('settings.css'));
+  const find = (sel) => list.find((r) => selectorsOf(r).includes(sel) && r.decls['overflow-wrap'] === 'anywhere');
+  for (const sel of ['.acc-code p', '.acc-steps li span', '.acc-msg', '.acc-state', '.acc-rows li', '.acc-line', '.acc-dev-text', '.key-text', '.acc-code-big']) {
+    const rule = find(sel);
+    assert.ok(rule, sel + ' breaks long words');
+    if (sel !== '.acc-line' && sel !== '.acc-code-big') assert.equal(rule.decls['min-width'], '0', sel + ' may shrink inside its row');
+  }
+});

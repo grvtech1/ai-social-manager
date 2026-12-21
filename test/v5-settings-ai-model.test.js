@@ -60,6 +60,8 @@ test('the cards follow the older page: free AIs, which AI does each task, spendi
   assert.deepEqual(AI_CARDS.map((c) => c.defs.length), [AI_FIELDS.free.length, AI_FIELDS.tasks.length, AI_FIELDS.spending.length, AI_FIELDS.advanced.length]);
   for (const c of AI_CARDS) { assert.equal(c.group, 'ai'); assert.ok(c.title && c.sub, c.id); }
   assert.ok(AI_CARDS[3].defs.every((d) => d.level === 'more'), 'Advanced is folded');
+  assert.match(AI_CARDS[0].sub, /Each one needs its own key, saved under Accounts\./, 'item 6: the keys are under Accounts now, not in the older screens');
+  assert.doesNotMatch(AI_CARDS.map((c) => c.sub).join(' '), /older screens?/);
   assert.ok(AI_CARDS.slice(0, 3).every((c) => c.defs.every((d) => d.level !== 'more')));
 });
 
@@ -74,9 +76,9 @@ test('the Claude-only settings wait on the main AI being Claude, as in the older
 });
 
 test('the group list now has six groups: Safety, Reel engine, Brand, Voice, AI (older order), Publishing rules', () => {
-  assert.deepEqual(GROUP_IDS, ['safety', 'reel-engine', 'brand', 'voice', 'ai', 'rules']);
+  assert.deepEqual(GROUP_IDS, ['safety', 'reel-engine', 'brand', 'voice', 'ai', 'accounts', 'rules']);
   assert.deepEqual(GROUPS.map((g) => g.id), GROUP_IDS);
-  assert.deepEqual(LIVE_GROUPS, ['safety', 'ai']);
+  assert.deepEqual(LIVE_GROUPS, ['safety', 'ai', 'accounts']);
   assert.deepEqual(GROUPS.find((g) => g.id === 'ai').cards.map((c) => c.id), AI_CARDS.map((c) => c.id));
   for (const id of GROUP_IDS) { assert.ok(W.groups[id], `a name for ${id}`); assert.ok(W.about[id], `a line about ${id}`); }
   assert.ok(Object.isFrozen(GROUPS.find((g) => g.id === 'ai')));

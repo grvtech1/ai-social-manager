@@ -9,7 +9,7 @@ import { ai as A } from '../../strings/en.ai.js';
 import { settings as W } from '../../strings/en.settings.js';
 import { STRINGS as V2 } from '../../../v2/strings/en.js';
 import { prettyModel, priceText } from '../../../v2/features/settings/ai.model.js';
-import { olderSettingsHref } from '../../ui/text-links.js';
+import { keyHref } from './settings.model.js';
 import { switchWords } from './ai.words.js';
 
 const M = V2.settingsA.ai.main;
@@ -61,7 +61,7 @@ function modelBlock(chooser, refreshing) {
 function mainCard(view) {
   const { chooser } = view;
   const staged = chooser.staged ? html`<p class="set-note ai-staged" data-tone="info">${A.main.staged}</p>` : '';
-  const keys = html`<p class="set-hint ai-keys">${A.keys.line} <a class="tlink" href="${olderSettingsHref('ai', { tab: 'secrets' })}">${A.keys.link}</a></p>`;
+  const keys = html`<p class="set-hint ai-keys">${A.keys.line} <a class="tlink" href="${keyHref('anthropic_api_key')}">${A.keys.link}</a></p>`;
   return html`<section class="set-card ai-card" aria-labelledby="ai-main-h"><h3 id="ai-main-h">${A.main.title}</h3><p class="set-hint set-card-sub">${A.main.sub}</p><p class="set-hint ai-money" id="ai-money">${A.main.money}</p><fieldset class="set-seg ai-choices" aria-describedby="ai-money"><legend class="set-label">${M.legend}</legend><div class="ai-choice-list">${chooser.choices.map(choiceView)}</div></fieldset>${modelBlock(chooser, view.refreshing)}${staged}${messageView(view.message, null, ' id="ai-msg"')}${keys}</section>`;
 }
 

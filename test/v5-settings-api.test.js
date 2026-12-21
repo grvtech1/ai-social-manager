@@ -53,3 +53,13 @@ test('a refusal with no field to name has no path, and a timeout keeps its code 
   const request = plainRequests(async () => { throw Object.assign(new Error('The request took too long.'), { code: 'timeout' }); });
   await assert.rejects(request('GET', '/api/settings'), (err) => err.code === 'timeout' && err.path === null && /too long/.test(err.message));
 });
+
+test('C1: only the Pages of a "choose a Page" answer come through from its details; any other refusal keeps no details', async () => {
+  const pages = [{ id: '1', name: 'One', canPost: true }];
+  const choose = plainRequests(async () => { throw Object.assign(new Error('Pick a Page'), { code: 'choose_page', status: 409, details: { pages, token: 'fake-token-not-real', other: 1 } }); });
+  await assert.rejects(choose('POST', '/api/accounts/facebook/token', {}), (err) => err.code === 'choose_page' && err.status === 409 && JSON.stringify(err.details) === JSON.stringify({ pages }));
+  const other = plainRequests(async () => { throw Object.assign(new Error('No'), { code: 'invalid', status: 400, details: { pages, token: 'fake-token-not-real' } }); });
+  await assert.rejects(other('POST', '/api/accounts/facebook/token', {}), (err) => err.code === 'invalid' && err.details === undefined);
+  const odd = plainRequests(async () => { throw Object.assign(new Error('Pick a Page'), { code: 'choose_page', status: 409, details: { pages: 'x' } }); });
+  await assert.rejects(odd('POST', '/api/accounts/facebook/token', {}), (err) => err.details === undefined);
+});

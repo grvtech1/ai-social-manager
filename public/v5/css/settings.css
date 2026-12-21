@@ -132,6 +132,58 @@ textarea.set-in { min-height: 96px; resize: vertical; }
 .ai-ro { display: flex; justify-content: space-between; gap: 16px; padding: 8px 0; border-bottom: 1px solid var(--line); }
 .ai-ro:last-child { border-bottom: 0; }
 
+/* Accounts (slice C1): the platforms, the Facebook switch, phone access and Telegram. They act at once, so there is no Save bar here. Light surfaces;
+   every state is also a word (the chip says it), never colour alone. A control that cannot be used says why beside it. */
+.acc-wrap { display: grid; gap: 0; }
+.acc-card:focus { outline: 2px solid var(--ink); outline-offset: 2px; }
+.acc-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 8px; }
+.acc-head h3 { margin-bottom: 0; }
+.chip[data-tone="ok"] { background: var(--ok-bg); color: var(--green); }
+.chip[data-tone="warn"] { background: var(--warn-bg); color: var(--warn-ink); }
+.chip[data-tone="off"] { background: var(--well); color: var(--ink2); }
+.acc-line { margin: 4px 0 8px; max-width: 70ch; overflow-wrap: anywhere; }
+/* A name, an address or a sentence longer than the screen breaks inside the word instead of pushing the page sideways (320 px). */
+.acc-msg, .acc-state, .acc-rows li, .acc-steps li span, .acc-code p, .acc-confirm, .acc-btn .set-hint, .key-state { min-width: 0; overflow-wrap: anywhere; }
+.acc-act { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 10px; margin-top: 12px; }
+.acc-btn { display: inline-flex; flex-direction: column; gap: 4px; max-width: 320px; }
+.acc-btn .set-hint { margin-top: 0; }
+.acc-act .btn, .acc-confirm .btn, .acc-token .btn, .acc-code .btn, .acc-msg .btn, .acc-state .btn, .acc-device .btn { min-height: 44px; }
+.acc-state { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 8px 0; padding: 8px 12px; border-radius: 12px; background: var(--well); font-weight: 700; max-width: 70ch; }
+.acc-state[role="alert"] { background: var(--red-bg); color: var(--red); }
+.acc-msg { margin: 12px 0 0; padding: 8px 12px; border-radius: 12px; background: var(--ok-bg); color: var(--green); font-size: 13.5px; font-weight: 700; max-width: 70ch; }
+.acc-msg[data-tone="error"] { background: var(--red-bg); color: var(--red); }
+.acc-msg[data-tone="info"] { background: var(--well); color: var(--ink2); }
+.acc-msg .btn { margin-left: 8px; }
+.acc-confirm { margin-top: 14px; max-width: 520px; }
+.acc-confirm .acts { display: flex; flex-wrap: wrap; gap: 8px; }
+.acc-rows, .acc-steps, .acc-devices { display: grid; gap: 6px; margin: 6px 0 8px 18px; max-width: 70ch; }
+.acc-steps { list-style: none; margin-left: 0; }
+.acc-steps li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.acc-devices { list-style: none; margin-left: 0; gap: 10px; }
+.acc-device { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
+.acc-device:last-child { padding-bottom: 0; border-bottom: 0; }
+.acc-dev-text { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.acc-token { display: grid; gap: 6px; margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); max-width: 520px; }
+.acc-token h4 { font-size: 14px; font-weight: 900; }
+.acc-token .acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+.acc-code { margin-top: 14px; padding: 12px 14px; border-radius: 12px; background: var(--warn-soft); border: 1.5px solid var(--warn-soft-line); max-width: 520px; }
+.acc-code:focus, .acc-code h4:focus { outline: 2px solid var(--ink); outline-offset: 2px; }
+.acc-code-big { margin: 6px 0; font-size: 28px; font-weight: 900; letter-spacing: .08em; overflow-wrap: anywhere; }
+
+/* Keys (slice C1, second part): the 24 key slots, each a row with its name, its state in words, a password field that is never filled in, and its buttons.
+   Light surfaces; the state is a word before it is a colour. */
+.keys-card h4 { margin: 18px 0 6px; font-size: 14px; font-weight: 900; }
+.key-list { list-style: none; display: grid; gap: 0; max-width: 640px; }
+.key-row { display: grid; gap: 6px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+.key-row:last-child { border-bottom: 0; }
+.key-row:focus { outline: 2px solid var(--ink); outline-offset: 2px; }
+.key-text { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.key-name { font-weight: 800; font-size: 13.5px; }
+.key-state { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; }
+.key-in { max-width: 420px; }
+.key-row .acc-act { margin-top: 4px; }
+.key-signins { margin-top: 18px; }
+
 @media (max-width: 640px) {
   html:has(.set-page) { scroll-padding-bottom: 13rem; }
   .top .settings-link { padding: 0 8px; font-size: 12px; }
@@ -140,6 +192,10 @@ textarea.set-in { min-height: 96px; resize: vertical; }
   .set-go { width: auto; }
   .set-card { padding: 14px; }
   .set-sw, .set-ro, .ai-ro { flex-direction: column; align-items: flex-start; gap: 6px; }
+  .acc-device { flex-direction: column; align-items: flex-start; }
+  .acc-btn { max-width: none; }
+  /* A long button label ("Check if Facebook is worth turning on") wraps on a phone instead of being wider than the screen. */
+  .acc-act .btn, .acc-confirm .btn, .acc-token .btn, .acc-code .btn, .acc-msg .btn, .acc-state .btn, .acc-device .btn { white-space: normal; height: auto; min-height: 44px; padding-top: 8px; padding-bottom: 8px; text-align: left; }
   .ai-meta { margin-left: 0; }
   .set-ro-v { text-align: left; }
 }
