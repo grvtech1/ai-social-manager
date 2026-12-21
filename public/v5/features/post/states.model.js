@@ -2,10 +2,14 @@
 // Input: the post rows and approvals of GET /api/content/:id, newest first. The server's own hint and error text are not used.
 import { localParts } from '../../../js/publish-spacing.js';
 import { STRINGS, fmt } from '../../strings/en.js';
+import { afterPost } from '../../strings/en.after-post.js';
 import { PLATFORM_ORDER, ON_PLATFORM_STATES, whenLabel } from './post.model.js';
+import { actionsOf } from './after-post.model.js';
 
 const P = STRINGS.post;
 const S = STRINGS.postStates;
+/** The line for a case: where a button now does the job, the after-Post words; otherwise the state's own line from en.js. */
+const sayText = (key) => (Object.hasOwn(afterPost.says, key) ? afterPost.says[key] : S[key]);
 const QUEUED = new Set(['pending', 'scheduled']);
 const TRY_AGAIN = new Set(['failed', 'missed', 'cancelled']); // ended without reaching the platform: he may still send it
 const DROPPED = Object.freeze({ rejected: 'videoRejected', cancelled: 'videoCancelled' }); // video states that send nothing more
@@ -29,8 +33,8 @@ function rowFor(rows, versionId) {
     ?? null;
 }
 
-/** A line from the strings, with the row's own values in it. */
-const line = (word, todo, tone, { open = false, again = false } = {}) => ({ word, todo, tone, open, again });
+/** A line from the strings, with the row's own values in it. `say` = which case the line is about ('' = the state's own line); the buttons follow it. */
+const line = (word, todo, tone, { open = false, again = false, say = '' } = {}) => ({ word, todo, tone, open, again, say });
 
 /** No approval can be given any more: only a video in review is approved, and these do not go back there by approving. */
 export const approvalClosed = (itemState, currentApprovalId) => !currentApprovalId && Boolean(CLOSED[itemState] || Object.hasOwn(DROPPED, itemState));
@@ -39,30 +43,34 @@ export const approvalClosed = (itemState, currentApprovalId) => !currentApproval
 function heldText(approval, row, { currentApprovalId, itemState, closed }) {
   const approved = Boolean(currentApprovalId) && currentApprovalId !== row.approval_id;
   const word = approved ? S.approvedAgain.word : S.held_for_review.word;
-  if (Object.hasOwn(DROPPED, itemState)) return line(S.approvedAgain.word, S[DROPPED[itemState]], 'warn');
-  if (closed) return line(S.approvedAgain.word, S[CLOSED[itemState]], 'warn');
+  if (Object.hasOwn(DROPPED, itemState)) return line(S.approvedAgain.word, S[DROPPED[itemState]], 'warn', { say: DROPPED[itemState] });
+  if (closed) return line(S.approvedAgain.word, S[CLOSED[itemState]], 'warn', { say: CLOSED[itemState] });
   // A queued row blocks a second post of this version (publisher.js): it must be cancelled first.
-  if (QUEUED.has(row.state)) return line(word, approved ? S.stuckApproved : S.stuck, 'warn', { open: true });
+  if (QUEUED.has(row.state)) {
+    const say = approved ? 'stuckApproved' : 'stuck';
+    return line(word, sayText(say), 'warn', { open: true, say });
+  }
   // He has approved since the hold: asking him to approve again would be wrong.
-  return line(word, approved ? S.approvedAgain.todo : S.held[HELD_BY[approval?.revoked_reason] ?? 'other'], 'warn', { open: true });
+  return line(word, approved ? S.approvedAgain.todo : S.held[HELD_BY[approval?.revoked_reason] ?? 'other'], 'warn', { open: true, say: approved ? 'approvedAgain' : 'held' });
 }
 
-/** What to do about a queued, unknown or ended post, where the state alone does not say. '' = the state's own line. */
-function caseText(row, { currentApprovalId, itemState, paused, exportOnly, closed, now }) {
+/** Which case a queued, unknown or ended post is in, where the state alone does not say: the key of its line. '' = the state's own line. */
+function caseKey(row, { currentApprovalId, itemState, paused, exportOnly, closed, now }) {
   if (QUEUED.has(row.state)) {
-    if (Object.hasOwn(DROPPED, itemState)) return S[DROPPED[itemState]];
-    if (paused) return S.paused;
-    if (exportOnly) return S.exportOnly;
-    return Date.parse(row.scheduled_at ?? '') <= now ? S.late : '';
+    if (Object.hasOwn(DROPPED, itemState)) return DROPPED[itemState];
+    if (paused) return 'paused';
+    if (exportOnly) return 'exportOnly';
+    return Date.parse(row.scheduled_at ?? '') <= now ? 'late' : '';
   }
   if (row.state === 'needs_reconciliation') {
     if (!row.needsManualCheck) return '';
-    return row.retryBlocked ? S.lookBlocked : S.look;
+    if (row.checking) return 'lookChecking'; // the app is looking right now: only his own word can settle it
+    return row.retryBlocked ? 'lookBlocked' : 'look';
   }
   if (!TRY_AGAIN.has(row.state)) return '';
-  if (Object.hasOwn(DROPPED, itemState)) return S[DROPPED[itemState]];
-  if (closed) return S[CLOSED[itemState]];
-  return currentApprovalId ? '' : S.approveFirst;
+  if (Object.hasOwn(DROPPED, itemState)) return DROPPED[itemState];
+  if (closed) return CLOSED[itemState];
+  return currentApprovalId ? '' : 'approveFirst';
 }
 
 function textOf(row, ctx) {
@@ -72,10 +80,11 @@ function textOf(row, ctx) {
   const known = Object.hasOwn(S, row.state) && S[row.state].todo ? S[row.state] : S.unknown;
   const at = Date.parse(row.scheduled_at ?? '');
   const values = { name: P.platform[row.platform], when: (Number.isFinite(at) && whenLabel(localParts(at, ctx.tz), ctx)) || S.setTime };
-  const todo = fmt(caseText(row, { ...ctx, closed }) || known.todo, values);
+  const say = caseKey(row, { ...ctx, closed });
+  const todo = fmt(say ? sayText(say) : known.todo, values);
   const tone = row.state === 'published' ? 'ok' : WARN.has(row.state) || known === S.unknown ? 'warn' : 'len';
   const again = TRY_AGAIN.has(row.state) && !Object.hasOwn(DROPPED, ctx.itemState) && !closed;
-  return line(known.word, todo, tone, { open: again, again });
+  return line(known.word, todo, tone, { open: again, again, say });
 }
 
 /** One entry per platform that has a post worth showing: { key, name, word, todo, tone, open, sent, earlier }, in the screen's platform order. */
@@ -85,13 +94,18 @@ export function postStates({ posts = [], approvals = [], versionId = null, curre
     const row = rowFor(posts.filter((p) => p.platform === key), versionId);
     const sent = row ? ON_PLATFORM_STATES.includes(row.state) : false;
     const earlier = sent && Boolean(row.version_id && versionId && row.version_id !== versionId); // a copy of an older version
-    return row ? [Object.freeze({ key, name: P.rowName[key], sent, earlier, ...textOf(row, ctx) })] : [];
+    if (!row) return [];
+    const text = textOf(row, ctx);
+    return [Object.freeze({ key, name: P.rowName[key], sent, earlier, ...text, act: actionsOf(row, text.say, ctx) })];
   }));
 }
 
+/** No send button where the platform cannot take the video now (Export may still make sense). */
+const withoutSend = (act) => Object.freeze({ primary: null, secondary: null, exportToo: act.exportToo });
+
 /** An ended post on a platform that cannot take the video now: its line points at the reason, not at a time to choose. */
 export const linesFor = (states, rows) => Object.freeze(states.map((s) => (s.again && !rows.find((r) => r.key === s.key)?.canPost
-  ? Object.freeze({ ...s, todo: S.blocked })
+  ? Object.freeze({ ...s, todo: S.blocked, act: withoutSend(s.act) })
   : s)));
 
 /**

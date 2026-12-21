@@ -15,6 +15,9 @@ import { coverChoices, coverLine, coverUndo } from './cover.model.js';
 import { createCoverMaker } from './cover-maker.js';
 import { postTopView, headView, platformsView, whenView, previewView, captionView, coverView } from './post.view.js';
 import { loadPost, loadCovers, loadCoverPicks, postApi } from './post.api.js';
+import { afterApi } from './after-post.api.js';
+import { createAfterPost } from './after-post.flow.js';
+import { findAction, PHONE_LIMITED } from './after-post.model.js';
 
 const P = STRINGS.post;
 const C = STRINGS.caption;
@@ -23,7 +26,7 @@ const ID = /^[\w-]{1,80}$/;
 const EDITABLE = Object.freeze(['instagram', 'youtube']); // the caption tabs with their own words (Facebook uses Instagram's)
 const why = (err) => [err?.message ?? String(err), err?.hint].filter(Boolean).join(' ');
 
-const SKELETON = String(html`<div class="wrap post-page"><div id="p-top"></div><div id="p-head"></div><div id="p-states"></div>
+const SKELETON = String(html`<div class="wrap post-page"><div id="p-top"></div><div id="p-head"></div><div id="p-states"></div><p class="say" id="p-after-say" role="status" aria-live="polite"></p>
 <div class="pgrid"><aside class="pv" id="p-preview" aria-label="${P.preview}"></aside>
 <section class="box"><h3 class="sh">${P.where}</h3><div id="p-plats"></div><p class="say" id="p-plats-say" role="status" aria-live="polite"></p>
 <div id="p-cover-box"><h3 class="sh">${V.title} <span>${V.note}</span></h3><div id="p-cover"></div></div></section>
@@ -81,9 +84,36 @@ export async function mount(view, route) {
   const drawAll = () => {
     $('#p-top').innerHTML = String(postTopView({ title: st.data.title, lang: st.data.lang, id, make: st.data.madeFromScript }));
     $('#p-preview').innerHTML = String(previewView({ videoUrl: st.data.videoUrl, posterUrl: st.data.posterUrl }));
-    $('#p-states').innerHTML = String(statesView(linesFor(st.data.states, st.rows)));
+    drawStates();
     drawHead(); drawPlats(); drawWhen(); drawCover(); drawCaption();
   };
+
+  // ---- After Post: Change time, Try again, I posted it myself, Not on my account, Cancel this post, Export (after-post.flow.js) ----
+  const after = createAfterPost({
+    calls: afterApi(api), contentId: id, reload: () => load(), context: () => ({ tz: st.data.tz, posts: st.raw?.posts ?? [] }),
+    phone: () => st.canWrite === false, // the phone is known from the one ai-picks request; unknown (null) is treated as the laptop
+    onChange: (s) => { if (here()) { drawStates(); applyFocus(s); } },
+  });
+  const afterUi = () => ({ state: after.state(), phone: st.canWrite === false, limited: PHONE_LIMITED, canExport: st.data.canExport, tz: st.data.tz });
+  function drawStates() {
+    $('#p-states').innerHTML = String(statesView(linesFor(st.data.states, st.rows), afterUi()));
+    const say = $('#p-after-say');
+    if (say.textContent !== after.state().done) say.textContent = after.state().done; // only when it changed: a reader says it once
+  }
+  /** The flow says where focus goes: the answer's Cancel, the field to fix, the button that was pressed, or Try again after a failure. */
+  function applyFocus(s) {
+    const opener = s.opener ? `[data-after="${s.opener.kind}"]${s.opener.key ? `[data-key="${s.opener.key}"]` : ''}` : '';
+    const target = { confirm: '[data-after="no"]', repeat: '[data-after="repeat"]', field: `#after-${s.field || 'date'}`, opener }[s.focus];
+    if (target) ($(target) ?? $('#p-states .pa-btn:not([disabled])'))?.focus();
+  }
+  function afterClick(t) {
+    const kind = t.dataset.after;
+    if (kind === 'go') return after.submit({ date: $('#after-date')?.value, time: $('#after-time')?.value, url: $('#after-url')?.value });
+    if (kind === 'no') return after.cancel();
+    if (kind === 'repeat') return after.repeat();
+    if (kind === 'export') return st.data.canExport ? after.press({ kind }) : undefined;
+    return after.press(findAction(linesFor(st.data.states, st.rows), kind, t.dataset.key));
+  }
 
   // ---- data ----
   /** { coverPick, canWrite } from the one ai-picks request: the phone (false) gets no Undo; unknown (null) keeps the cover's own clear Undo. */
@@ -120,6 +150,7 @@ export async function mount(view, route) {
   view.addEventListener('click', (ev) => {
     const t = ev.target.closest('button');
     if (!t || !st.data) return;
+    if (t.dataset.after) return afterClick(t);
     if (t.dataset.pf) { set({ rows: togglePlatform(st.rows, t.dataset.pf), done: '', error: '' }); drawPlats(); drawHead(); $(`[data-pf="${t.dataset.pf}"]`)?.focus(); return; }
     if (t.dataset.fbfix === 'make') return makeFb();
     if (t.dataset.when) { set({ choice: t.dataset.when, done: '', error: '' }); drawWhen(); drawHead(); $(`[data-when="${t.dataset.when}"]`)?.focus(); return; }

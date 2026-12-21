@@ -1,0 +1,68 @@
+// App v5 (UI3 D1a): the markup of the after-Post buttons inside the "Your posts" panel. Pure: model and flow state in, markup out
+// (core/html.js escapes every value). No style attributes: the sizes are in css/post.css (.pa-btn is a 44 px target).
+import { html } from '../../core/html.js';
+import { STRINGS, fmt } from '../../strings/en.js';
+import { afterPost } from '../../strings/en.after-post.js';
+
+const A = afterPost;
+const NAME = STRINGS.post.platform;
+const ASK = Object.freeze({ sendAgain: A.sendAgain, postedMyself: A.postedMyself, notMine: A.notMine, cancelPost: A.cancelPost });
+
+const same = (state, a) => Boolean(state.action) && state.action.kind === a.kind && (state.action.key ?? '') === (a.key ?? '');
+
+/** One button of a post. Off while a request is on its way or a question is open; off with its reason next to it where a phone may not press it. */
+function button(a, { state, phone, limited }) {
+  const limitedHere = phone && limited.includes(a.kind);
+  const off = limitedHere || state.busy || Boolean(state.step);
+  const why = `after-why-${a.kind}-${a.key}`;
+  const attrs = html`${off ? html` disabled` : ''}${state.busy && same(state, a) ? html` aria-busy="true"` : ''}${limitedHere ? html` aria-describedby="${why}"` : ''}`;
+  return html`<button type="button" class="btn sm pa-btn" data-after="${a.kind}" data-key="${a.key}"${attrs}>${A.labels[a.kind]}</button>${limitedHere ? html`<span class="d" id="${why}">${A.laptopOnly}</span>` : ''}`;
+}
+
+/** The buttons under one post's line ('' when it has none, or when the page has no after-Post state). */
+export function rowButtons(entry, after) {
+  const list = [entry.act?.primary, entry.act?.secondary].filter(Boolean);
+  return after && list.length ? html`<div class="pa">${list.map((a) => button(a, after))}</div>` : '';
+}
+
+const fieldError = (state, field) => (state.error && state.field === field ? html` aria-invalid="true" aria-describedby="after-err"` : '');
+const errorLine = (state) => (state.error ? html`<p class="say bad" id="after-err" role="alert">${state.error}</p>` : '');
+const answer = (state, keep, go) => html`<div class="acts"><button type="button" class="btn sm pa-btn" data-after="no"${state.busy ? html` disabled` : ''}>${keep}</button><button type="button" class="btn sm k pa-btn" data-after="go"${state.busy ? html` disabled` : ''}>${go}</button></div>`;
+
+/** The form with a day and a time (Change time, Choose a new time). */
+function timeForm(state, tz) {
+  const T = A.time;
+  const title = state.action.kind === 'chooseTime' ? T.chooseTitle : T.changeTitle;
+  return html`<div class="pa-step" role="group" aria-labelledby="after-h"><h4 id="after-h">${title}</h4><label class="fl" for="after-date">${T.day}</label><input class="in" id="after-date" type="date" value="${state.input.date}"${fieldError(state, 'date')}><label class="fl" for="after-time">${fmt(T.clock, { tz })}</label><input class="in" id="after-time" type="time" value="${state.input.time}"${fieldError(state, 'time')}><p class="d">${fmt(T.hint, { tz })}</p>${errorLine(state)}<div class="acts"><button type="button" class="btn sm k pa-btn" data-after="go"${state.busy ? html` disabled` : ''}>${T.save}</button><button type="button" class="btn sm pa-btn" data-after="no"${state.busy ? html` disabled` : ''}>${T.keep}</button></div></div>`;
+}
+
+/** The question before an action that cannot be taken back: Cancel comes first, and the page puts the focus on it. */
+function question(state) {
+  const words = ASK[state.action.kind];
+  if (!words) return '';
+  const name = NAME[state.action.key] ?? '';
+  const link = state.action.kind === 'postedMyself'
+    ? html`<label class="fl" for="after-url">${words.field}</label><input class="in" id="after-url" type="url" value="${state.input.url}" autocomplete="off"${fieldError(state, 'url')}>`
+    : '';
+  return html`<section class="confirm pa-step" role="group" aria-labelledby="after-h"><b id="after-h">${fmt(words.title, { name })}</b><span>${fmt(words.say, { name })}</span>${link}${errorLine(state)}${answer(state, words.keep, words.confirm)}</section>`;
+}
+
+const exportBlock = ({ state, phone, limited }, canExport) => {
+  if (!canExport) return '';
+  const limitedHere = phone && limited.includes('export');
+  const off = limitedHere || state.busy || Boolean(state.step);
+  const busy = state.busy && state.action?.kind === 'export';
+  const why = 'after-why-export';
+  const note = state.folder ? html`<p class="d pa-note">${A.export.folderIs} <code class="pa-folder">${state.folder}</code>. ${A.export.nothing}</p>` : '';
+  return html`<div class="pa-export"><button type="button" class="btn sm pa-btn" data-after="export"${off ? html` disabled` : ''}${busy ? html` aria-busy="true"` : ''}${limitedHere ? html` aria-describedby="${why}"` : ''}>${A.labels.export}</button>${limitedHere ? html`<span class="d" id="${why}">${A.laptopOnly}</span>` : ''}${note}</div>`;
+};
+
+/** Under the rows: the open form or question, a failure with Try again, and Export for a manual upload. */
+export function afterView(after) {
+  const { state } = after;
+  const open = state.step && state.action ? (state.step === 'time' ? timeForm(state, after.tz) : question(state)) : '';
+  const failure = state.error && !state.step
+    ? html`<div class="say bad pa-err" role="alert"><span>${state.error}</span>${state.failed ? html`<button type="button" class="btn sm pa-btn" data-after="repeat"${state.busy ? html` disabled` : ''}>${A.repeat}</button>` : ''}</div>`
+    : '';
+  return html`${open}${failure}${exportBlock(after, after.canExport)}`;
+}
