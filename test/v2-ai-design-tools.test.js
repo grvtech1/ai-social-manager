@@ -28,7 +28,8 @@ test('guard (green before and after): with the switch off every screen is byte f
     pngOnly: sha(md(H.detail('review', { importStatus: 'verified', importChecks: 'passed', spec: null, slideFiles: [], slideText: [] }))), // M2: taken from the parent commit
     list: sha(listHtml(A.buildList(ROWS), {})), empty: sha(listHtml(A.buildList([]), {})), make: sha(makeFormHtml()),
   }, {
-    review: 'd8a00f8a1d964465', approved: 'db7d7bdae699ab77', ready: 'ecd4c04980ec56bf', imported: '5d3477018588209b', pngOnly: 'e40abaf163d83564',
+    // ready: re-pinned 22 Dec when the checks title changed from "Value check" to "Layout checks" (the only difference on that screen).
+    review: 'd8a00f8a1d964465', approved: 'db7d7bdae699ab77', ready: '5b0aecc703c42e2b', imported: '5d3477018588209b', pngOnly: 'e40abaf163d83564',
     list: 'a8728d1044eb490d', empty: 'b62875a29e495b99', make: '895a66fb095d2d70',
   });
 });
