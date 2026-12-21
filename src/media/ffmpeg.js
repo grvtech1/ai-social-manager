@@ -182,9 +182,9 @@ export async function probeMp4(file) {
   return JSON.parse(stdout);
 }
 
-/** probe for a picture that came from outside (PNG or JPEG, told apart by its first bytes already): read as one picture only, and only from a local file. */
+/** probe for a picture that came from outside (PNG or JPEG, told apart by its first bytes already): read as one picture only, and only from a local file; the decoder is told the most pixels it may allocate (3840 x 2160, the cap of a pick). */
 export async function probeImage(file) {
-  const { stdout } = await runBinary(locateFfmpeg().ffprobe, ['-v', 'error', '-protocol_whitelist', 'file', '-f', 'image2', '-print_format', 'json', '-show_format', '-show_streams', file], { timeoutMs: 60_000 });
+  const { stdout } = await runBinary(locateFfmpeg().ffprobe, ['-v', 'error', '-max_pixels', '8294400', '-protocol_whitelist', 'file', '-f', 'image2', '-print_format', 'json', '-show_format', '-show_streams', file], { timeoutMs: 60_000 });
   return JSON.parse(stdout);
 }
 

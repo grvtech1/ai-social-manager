@@ -23,7 +23,7 @@ import { probeMp4 } from '../media/ffmpeg.js';
 import { lineTiming, shotSeconds, tooLongFor3d } from './line-seconds.js';
 import { voiceOf } from './make-voice.js';
 import { scriptVersion } from './mix-service.js';
-import { inspectSource, makeMaster, wrongType } from './reuse-media.js';
+import { dropFile, inspectSource, makeMaster, wrongType } from './reuse-media.js';
 import { looksView } from './service.js';
 import { HASH_CAP_MS, hashFile, sizeOf } from './shot-master.js';
 import { SHOT_SCHEMA, opKeyOf, probeFacts, shotDigest } from './shot-manifest.js';
@@ -119,10 +119,10 @@ export function takePickSlot() {
   };
 }
 
-export async function pickShot(ctx, contentId, lineId, { kind, versionId, file, timeline = null, from = 0 }, { capMs = HASH_CAP_MS, probe = probeMp4, signal } = {}) {
+export async function pickShot(ctx, contentId, lineId, { kind, versionId, file, timeline = null, from = 0 }, { capMs = HASH_CAP_MS, probe = probeMp4, make = makeMaster, signal } = {}) {
   assertPromotionOn(ctx.settings);
   const { line, seconds } = checkPickLine(ctx, contentId, lineId, { kind, versionId });
-  const source = await inspectSource(file, { kind, seconds });
+  const source = await inspectSource(file, { kind, seconds, log: ctx.log });
   const id = newId('ast');
   const names = { id, part: path.join(paths.uploads, `${id}.mp4.part`), final: path.join(paths.uploads, `${id}.mp4`) };
   try {
@@ -134,7 +134,7 @@ export async function pickShot(ctx, contentId, lineId, { kind, versionId, file, 
     const before = savedBefore(ctx.db, contentId, lineId, { line, seconds, route: found.route, origin: found.origin });
     if (before) return Object.freeze({ assetId: before.row.id, state: 'saved', next: NEXT });
     fs.mkdirSync(paths.uploads, { recursive: true });
-    await makeMaster(source, names.part, { seconds, signal });
+    await make(source, names.part, { seconds, signal, kind });
     const copy = await hashFile(names.part, { capMs });
     const facts = await factsOfMaster(probe, names.part, kind);
     fs.renameSync(names.part, names.final);
@@ -151,6 +151,6 @@ export async function pickShot(ctx, contentId, lineId, { kind, versionId, file, 
     if (!ctx.db.get('SELECT id FROM assets WHERE id = ? OR path = ?', id, names.final)) removeStaged(ctx, names);
     throw err;
   } finally {
-    fs.rmSync(source.path, { force: true }); // the copy he sent is not kept: the master is made from it
+    dropFile(ctx.log, source.path); // the copy he sent is not kept: the master is made from it
   }
 }

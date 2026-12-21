@@ -622,3 +622,112 @@ for (const [name, plan, word] of [
     assert.equal(f.snap().state, before, 'nothing was written');
   });
 }
+
+// ---- P08 re-review: the one-at-a-time place, a header that claims a huge picture, the words of an encode that fails ----
+
+const rmStub = (t, pattern) => { // a reader that holds the file (a virus scan): the removal of a staged file says EBUSY
+  const original = fs.rmSync;
+  const stuck = [];
+  fs.rmSync = (file, ...rest) => {
+    if (pattern.test(String(file))) {
+      stuck.push(String(file));
+      throw Object.assign(new Error(`EBUSY: resource busy or locked, unlink '${file}'`), { code: 'EBUSY' });
+    }
+    return original(file, ...rest);
+  };
+  t.after(() => {
+    fs.rmSync = original;
+    for (const file of stuck) original(file, { force: true });
+  });
+  return stuck;
+};
+
+test('slot: a staged file that cannot be removed (EBUSY) is a warning in the log, not an error: a refusal and a pick still answer as they should, and the next pick is taken', real, async (t) => {
+  const f = await world(t);
+  const stuck = rmStub(t, /pck_[^/\\]*\.src(\.png|\.jpg)?$/);
+  const dir = fs.mkdtempSync(path.join(process.env.ASM_TEST_RUN_DIR || os.tmpdir(), 'asm-text-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const text = path.join(dir, 'note.txt');
+  fs.writeFileSync(text, 'This is not a picture.');
+  const refused = errorOf(await f.pick('s2', { kind: 'drawing', file: text }));
+  assert.equal(refused.code, 'pick_type', 'the refusal is the answer, not the EBUSY of the clean-up');
+  const first = await f.pick('s2', { kind: 'drawing', file: await fixtureFile('png') });
+  assert.equal(first.status, 200, JSON.stringify(first.body));
+  assert.ok(stuck.length >= 2, 'the removal was tried and failed each time');
+  const next = await f.pick('s1', { kind: 'clip', file: await fixtureFile('clip'), timeline: stageTimeline() });
+  assert.equal(next.status, 200, `the place is free again: ${JSON.stringify(next.body)}`);
+});
+
+test('slot: dropFile says one warning with the error code only, never the path', async (t) => {
+  const { dropFile } = await import('../src/looks/reuse-media.js');
+  const original = fs.rmSync;
+  fs.rmSync = () => { throw Object.assign(new Error('EBUSY: unlink \'C:\\Users\\someone\\up\\pck_1.src\''), { code: 'EBUSY' }); };
+  t.after(() => { fs.rmSync = original; });
+  const said = [];
+  dropFile({ warn: (...args) => said.push(args) }, 'C:\\Users\\someone\\up\\pck_1.src');
+  assert.equal(said.length, 1);
+  assert.match(JSON.stringify(said), /EBUSY/);
+  assert.doesNotMatch(JSON.stringify(said), /someone|pck_1|[A-Za-z]:\\\\/);
+  assert.doesNotThrow(() => dropFile(undefined, 'x'), 'no log: still no throw');
+});
+
+const pngHeader = (w, h) => { // the signature and the first chunk only: what a ~1 MB file that claims a huge picture starts with
+  const bytes = Buffer.alloc(33);
+  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(bytes);
+  bytes.writeUInt32BE(13, 8);
+  bytes.write('IHDR', 12, 'ascii');
+  bytes.writeUInt32BE(w, 16);
+  bytes.writeUInt32BE(h, 20);
+  bytes[24] = 8;
+  bytes[25] = 2;
+  return bytes;
+};
+const jpegHeader = (w, h) => Buffer.from([0xff, 0xd8, 0xff, 0xe1, 0x00, 0x04, 0x45, 0x78, 0xff, 0xc0, 0x00, 0x11, 0x08, h >> 8, h & 255, w >> 8, w & 255, 0x03, 0x01, 0x22, 0x00, 0x02, 0x11, 0x01, 0x03, 0x11, 0x01, 0xff, 0xd9]);
+
+test('S-M1 header: a picture whose header claims more than 2160 x 3840 gets the same "too large" sentence before any decoder runs (PNG and JPEG, 9:16 or not)', real, async (t) => {
+  const f = await world(t);
+  const before = f.snap();
+  const dir = fs.mkdtempSync(path.join(process.env.ASM_TEST_RUN_DIR || os.tmpdir(), 'asm-header-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  for (const [name, bytes] of [['png 40000 x 22500', pngHeader(22500, 40000)], ['png square', pngHeader(40000, 40000)], ['jpeg 22500 x 40000', jpegHeader(22500, 40000)], ['png 2160 x 3841', pngHeader(2160, 3841)]]) {
+    const file = path.join(dir, 'in.src');
+    fs.writeFileSync(file, bytes);
+    await assert.rejects(
+      () => pickShot(pickCtx(f), f.item.id, 's2', { kind: 'drawing', versionId: f.version.id, file }),
+      (err) => err.code === 'pick_large' && err.message === 'This picture is too large.' && err.hint === 'Use one up to 2160 x 3840 pixels.',
+      name,
+    );
+    assert.equal(fs.existsSync(file) || fs.existsSync(`${file}.png`) || fs.existsSync(`${file}.jpg`), false, `${name}: nothing stays`);
+  }
+  assert.deepEqual(addedUploads(before.uploads), []);
+});
+
+test('S-M1 header: the picture probe also tells the decoder its pixel limit (the size of the cap), so a file that lies about its header cannot make it allocate gigabytes', () => {
+  const source = fs.readFileSync(new URL('../src/media/ffmpeg.js', import.meta.url), 'utf8');
+  const body = source.slice(source.indexOf('export async function probeImage'));
+  assert.match(body.slice(0, body.indexOf('}\n')), /'-max_pixels', '8294400'/);
+});
+
+test('encode failures: a timeout and a lack of memory are their own plain sentences (no path); any other failure names the file the lane needs (a clip: MP4)', real, async (t) => {
+  const f = await world(t);
+  const path0 = 'C:\\Users\\someone\\up\\in.png';
+  const source = { picture: true, path: path0 };
+  const via = (error, kind) => makeMaster(source, 'out.part', { seconds: 1, kind, run: async () => { throw error; } });
+  const plain = (err) => !/someone|[A-Za-z]:\\|in\.png/.test(`${err.message} ${err.hint ?? ''}`);
+  await assert.rejects(via(new AppError('media_timeout', 'ffmpeg timed out after 300s', { retryable: true }), 'clip'),
+    (err) => err.code === 'media_timeout' && err.message === 'Saving this took too long and was stopped.' && err.hint === 'Choose a smaller file, or try again.' && plain(err));
+  const lowMemory = Object.assign(new AppError('media_failed', `ffmpeg exited with code 1 (out of memory) ${path0}`, { retryable: true }), { outOfMemory: true });
+  await assert.rejects(via(lowMemory, 'drawing'),
+    (err) => err.code === 'media_out_of_memory' && err.message === 'There is not enough memory to save this.' && err.hint === 'Close other apps, then try again.' && plain(err));
+  await assert.rejects(via(new Error(`boom ${path0}`), 'drawing'), (err) => err.code === 'pick_type' && err.hint === 'Choose a PNG, JPEG or MP4 file.' && plain(err));
+  await assert.rejects(via(new Error(`boom ${path0}`), 'clip'), (err) => err.code === 'pick_type' && err.hint === 'Choose an MP4 file.' && plain(err));
+  // through the pick: a Stage clip whose encode fails says MP4, and nothing stays
+  const before = f.snap();
+  const file = await sandbox(t, 'clip');
+  const failing = (media, out, opts) => makeMaster(media, out, { ...opts, run: async () => { throw new Error(`boom ${path0}`); } });
+  await assert.rejects(
+    () => pickShot(pickCtx(f), f.item.id, 's1', { kind: 'clip', versionId: f.version.id, file, timeline: stageTimeline() }, { make: failing }),
+    (err) => err.code === 'pick_type' && err.hint === 'Choose an MP4 file.',
+  );
+  assert.deepEqual(addedUploads(before.uploads), [], 'nothing stays');
+});

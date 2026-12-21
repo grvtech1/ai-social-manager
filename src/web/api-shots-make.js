@@ -24,6 +24,7 @@ import { clipPath } from '../looks/clip-files.js';
 import { findPreview, previewsRoot } from '../looks/preview-files.js';
 import { masterShot, remakeShot } from '../looks/remake-service.js';
 import { assertPromotionOn, promoteShot } from '../looks/shot-promote.js';
+import { dropFile } from '../looks/reuse-media.js';
 import { checkPickLine, pickShot, takePickSlot } from '../looks/shot-reuse.js';
 import { ok, readJson, serveFile, sniffMedia } from './http.js';
 import { reelsProjectsRoot } from './reels-paths.js';
@@ -164,11 +165,11 @@ export function registerShotsMake(router, { db, getSettings, secrets, log }, { r
     try {
       checkPickLine(ctx(), id, lineId, { kind, versionId }); // the cheap checks (the line, its look, its length) before one byte of the upload is read
       fs.mkdirSync(paths.uploads, { recursive: true });
-      const { head } = await streamWithHead(req, { headBytes: timelineBytes, file, limit: PICK_MAX[kind] });
+      const { head } = await streamWithHead(req, { headBytes: timelineBytes, file, limit: PICK_MAX[kind], log });
       ok(res, await pickShot(ctx(), id, lineId, { kind, versionId, file, timeline: head.length ? head : null, from }, { signal: stop.signal }));
     } finally {
-      fs.rmSync(file, { force: true }); // the bytes he sent are not kept; the master the app made from them is
-      release();
+      release(); // first: nothing below may keep the next pick waiting
+      dropFile(log, file); // the bytes he sent are not kept; the master the app made from them is (a file a reader holds is a warning, not an error)
     }
   });
 

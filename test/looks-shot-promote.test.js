@@ -483,3 +483,22 @@ test('old path: a promoted master plays through the clip route with its manifest
     }
   });
 });
+
+// ---- P08 re-review: a pick may take the place of a pick, never of a shot the app made ----
+
+test('commit with replace (a pick of his) keeps promotion_conflict when the row is a 3D shot made by the app: its manifest and credit are not rewritten', real, async (t) => {
+  const f = await ready(t);
+  await f.promote();
+  const [row] = rowsOf(f.db, f.item.id);
+  const shot = JSON.parse(row.meta_json).shot;
+  assert.equal(shot.origin.route, '3d-kit', 'the row is the app\'s own');
+  const { commit } = await load();
+  const other = { ...shot, payloadDigest: 'e'.repeat(64) };
+  const ids = { contentId: f.item.id, versionId: f.version.id, lineId: 's1' };
+  assert.throws(
+    () => commit(f.ctx, { ids, line: null, manifest: other, names: null, copy: null, rights: { credit: 'Chosen by you', note: 'x' }, replace: true }),
+    (err) => err.code === 'promotion_conflict' && err.status === 409,
+  );
+  const [after] = rowsOf(f.db, f.item.id);
+  assert.deepEqual([after.meta_json, after.attribution], [row.meta_json, row.attribution], 'the row is as it was');
+});

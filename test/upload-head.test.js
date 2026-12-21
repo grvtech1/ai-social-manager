@@ -100,3 +100,22 @@ test('S-L3 an interrupted upload says one fixed plain sentence, never the system
   req.destroy(new Error('read ECONNRESET C:\\Users\\someone\\AppData\\Local\\Temp\\x.src'));
   await assert.rejects(() => pending, (err) => err.code === 'upload_aborted' && err.message === 'The upload was interrupted.' && err.hint === 'Try again.' && !/[A-Za-z]:|\\/.test(err.message));
 });
+
+test('a file that cannot be removed (EBUSY) after a failed upload does not crash or hang: the upload still ends with its own error, and one warning says the code only', async (t) => {
+  const dir = folder();
+  const original = fs.rmSync;
+  t.after(() => { fs.rmSync = original; fs.rmSync(dir, { recursive: true, force: true }); });
+  const file = path.join(dir, 'busy.src');
+  fs.rmSync = (target, ...rest) => {
+    if (String(target) === file) throw Object.assign(new Error(`EBUSY: unlink '${target}'`), { code: 'EBUSY' });
+    return original(target, ...rest);
+  };
+  const said = [];
+  const req = new Readable({ read() {} });
+  req.destroy(new Error('socket hang up'));
+  await assert.rejects(() => streamWithHead(req, { headBytes: 0, file, limit: 100, log: { warn: (...args) => said.push(args) } }), (err) => err.code === 'upload_aborted');
+  assert.equal(said.length, 1);
+  assert.doesNotMatch(JSON.stringify(said), /busy\.src|[A-Za-z]:\\\\/);
+  fs.rmSync = original;
+  fs.rmSync(file, { force: true });
+});

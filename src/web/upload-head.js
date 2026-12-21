@@ -1,12 +1,14 @@
 // A raw upload whose first `headBytes` bytes are a small note (a timeline) and whose rest is one file (P08 C5). The note is kept in memory, the file goes straight to
 // disk, and the size limit is enforced on the file. As http.js streamToFile: a failure removes the half-written file and the request is never left hanging.
-//   streamWithHead(req, { headBytes, file, limit }) -> { head: Buffer, size }   `size` = the bytes of the file (0: the body held only the note, or nothing)
+//   streamWithHead(req, { headBytes, file, limit, log? }) -> { head: Buffer, size }   `size` = the bytes of the file (0: the body held only the note, or nothing)
 // A failure is reported only when the write stream has closed and the file is removed: the stream opens the file after the call, so a file removed at once can come
 // back when the open finishes. The request is resumed so its rest is read and dropped, never left paused. The errors say nothing of this PC (no path, no system message).
+// `log` = where a file that could not be removed is said (the error code only).
 import fs from 'node:fs';
 import { AppError } from '../core/errors.js';
+import { dropFile } from '../looks/reuse-media.js';
 
-export function streamWithHead(req, { headBytes, file, limit }) {
+export function streamWithHead(req, { headBytes, file, limit, log }) {
   return new Promise((resolve, reject) => {
     const out = fs.createWriteStream(file, { flags: 'wx' });
     const parts = [];
@@ -17,7 +19,7 @@ export function streamWithHead(req, { headBytes, file, limit }) {
       if (settled) return;
       settled = true;
       const done = () => {
-        fs.rmSync(file, { force: true });
+        dropFile(log, file); // a file a reader holds (EBUSY) is a warning: the upload still ends with its own error
         reject(err);
       };
       req.resume(); // a request paused for a full write buffer would stay paused for ever
