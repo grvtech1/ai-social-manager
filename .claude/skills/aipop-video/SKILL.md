@@ -26,6 +26,7 @@ He judges by eye on his phone. Finish real videos; do not build unrequested plat
 | 3b | Full-AI reel: voice takes on Kaggle, pick, build, stage, render | `aipop-reel` (in-app tools: `full-ai-and-reels`) | Gives his go, runs the Kaggle launch command, listens to the voice |
 | 4 | Screen recordings or live webpage cards | `screen-demo-prep`, `page-bands.cjs` | Records phone/desktop demos |
 | 5 | Literal B-roll / Motion Effects (only where helpful) | `broll-shots`, `src/moves/` | Optional Flow clips |
+| 5b | Per-line looks on the Make screen (`?ui=3`, `#/make/<id>`): Your face, Text card, Real screen, AI clip, 3D shot, Paper drawing; **Next: Post** writes ONE new version | `full-ai-and-reels` section 6, `screen-demo-prep` section 5 | Picks looks and his own reel clip or drawing; says yes when a new OK is needed |
 | 6 | Polish in 7-step AI Video Editor (`#/videos/<id>/edit`) | `video-editor` (drafts, undo/redo, preview range) | Adjusts cuts/captions/effects if wanted |
 | 7 | Automated QC, visual QA & objective fixes | `video-review` (incl. technical gate & mouth check) | — |
 | 8 | Needs-review preview packet -> manual approval -> export | `#/videos/<id>` (`creator.*`) | Watches with sound, ticks checks, approves |

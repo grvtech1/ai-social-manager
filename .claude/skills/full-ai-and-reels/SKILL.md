@@ -1,6 +1,6 @@
 ---
 name: full-ai-and-reels
-description: Make a full-AI @aipop_up reel (no camera take, no face) in his cloned voice through the shared skill aipop-reel, or run the in-app R3 3D Reel Engine, with AI-voice labels, zero extra spend, range previews, timing receipts, and laptop memory safety. Use when the creator wants a video without recording camera takes or wants to run a 3D reel.
+description: Make a full-AI @aipop_up reel (no camera take, no face) in his cloned voice through the shared skill aipop-reel, or run the in-app R3 3D Reel Engine, with AI-voice labels, zero extra spend, range previews, timing receipts, and laptop memory safety. Also covers putting a finished 3D shot, a clip of his own reel or his Paper drawing into a video on the Make screen. Use when the creator wants a video without recording camera takes, wants to run a 3D reel, or wants a 3D shot in a video.
 ---
 
 # Full-AI Reel & R3 3D Reel Engine Workflow
@@ -24,7 +24,7 @@ From any video in v2 (`#/videos/<id>`), open **More → Other tools** (`#/videos
 3. Line-by-line voice candidates are picked in `#/videos/<id>/edit?step=sounds` (`voice.pick`, `src/content/voice-candidates.js`).
 
 ## 4. R3 3D Reel Engine (`engineReels.enabled`)
-Runs `aipop-3d-kit` reel specs inside the app (`src/reels/engine` is a synced copy: never edit it). The app never runs the Stage engine; a finished Stage reel is imported as a draft.
+Runs `aipop-3d-kit` reel specs inside the app (`src/reels/engine` is a synced copy: never edit it). The app never runs the Stage engine; a finished Stage reel is imported as a draft, or one excerpt of it is chosen as a file for one line (section 6).
 1. Enable **Reel engine (3D reels)** under **Settings → Voice & video → Reel engine** (`#/settings/voice?tab=reel`) and verify prerequisites via `GET /api/engine-reels/status` (`Ready`, Chrome, Python, Rhubarb, rig, reels folder).
 2. In **AI voice & 3D reel** (`studio-reelengine.js`):
    - Pick a reel folder & spec (`public/js/views/studio-reelengine.js`).
@@ -34,3 +34,12 @@ Runs `aipop-3d-kit` reel specs inside the app (`src/reels/engine` is a synced co
 
 ## 5. Laptop Resource Safety (`CLAUDE.md`)
 The local laptop has 16 GB RAM and no NVIDIA GPU (`Intel i5`). Run **one** heavy headless Chrome / 3D reel render or TTS/Whisper job at a time and stop long-running previews cleanly with **Stop** (`data-re-cancel`).
+
+## 6. A 3D Shot, a Clip of His Own Reel or His Paper Drawing in a Video (Make screen, `?ui=3`, `#/make/<id>`)
+One line can show a saved 3D shot, a clip of one of his finished reels or his own Paper drawing. All three are the same saved shot (`aipop.shot/1` in `assets.meta_json.shot`, `src/looks/shot-manifest.js`). The shared skill `aipop-3d` ("Phase 07 + 08 in the app") and `aipop-reel` section 10 hold the full text; what you need in the app:
+- **Switch:** **Settings → Reel engine → "Save finished 3D shots"** (`engineReels.shotPromotion`, off by default). Off means no saved shot goes into a video. On a phone both pick buttons are disabled with one line, "Change this at the laptop"; saving is laptop-only (403 `laptop_only`).
+- **A 3D line:** **Make full-size shot** → "Full-size shot is ready." → **Save this shot for this line** → **Next: Post** (its confirm button reads "Put the shots in and go to Post") applies ONE new version (`POST /api/content/:id/looks/apply`, `src/looks/apply-service.js`). An approved or scheduled video asks first ("Using this 3D shot makes a new version. It needs a new OK."): only he says yes. The export plays the shot exactly (same frames, no slowdown or loop); a different length plays as an ordinary clip and says so.
+- **His own file:** **Use a clip from one of my reels** (a 3D line; the clip and its timeline file together, plus the second the clip starts at) or **Use my own Paper drawing** (a Paper line; PNG, JPEG or MP4). The line must be 1 to 15 s. Nothing is run or made by an engine (`src/looks/shot-reuse.js`) and **Mix looks for me** never picks Paper. A pick plays as an AI clip, so the video carries the AI labels.
+- **One block rule, selected = rendered** (`src/looks/shot-blocks.js`): a 3D shot, Paper drawing, AI clip or Real screen page is refused, with one sentence and **Next: Post** off, on a line that shows his own media and on the opening point of a face-first video, because the render (`clipSourceFor`, `opensWithFace` in `src/media/render.js`) would never play it. Never offer such a look there and never edit the package to force it. A Text card on a line with his own media is NOT blocked: the render shows his media, not the card (known limit).
+- **Headline:** "6 of 8 shots can go in. 2 need a change." with **Fix shot 4** (`readout`, `public/v5/features/make/board.model.js`). It never says "All 8 shots ready" over a disabled **Next: Post**.
+- **Proof:** a shot is in the video only when its saved shot verifies and you looked at the export (`video-review`). Its sound needs the stem named in the manifest (`src/media/shot-stem.js`); the app's own master writes no stem today, so it plays silent.
