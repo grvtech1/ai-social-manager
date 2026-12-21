@@ -69,6 +69,20 @@ test('start writes the one-line spec and queues ONE engine.reels preview job tha
   assert.equal(checked.range.f1, 180, 'the range is the whole one-line reel on the frame grid');
 });
 
+test('guard (green before and after, P07 C3): the default spec start writes is byte for byte what it was, on the hero3d scene; no action and no contact time reach it', (t) => {
+  const w = world(t);
+  startShot(w.ctx, w.shot, { seconds: 6, action: 'repair', seatT: 3 }); // the adapter passes neither: only the one-line hero spec is written
+  const [row] = rows(w.db);
+  assert.equal(
+    fs.readFileSync(path.join(row.payload.projectDir, w.specName), 'utf8'),
+    '{"version":1,"title":"Shot s1","fps":30,"duration":6,"size":[1080,1920],"scenes":{"shot":"scenes/shot.js"},"beats":[{"id":"b1","a":0,"b":6,"scene":"shot","theme":"paper","hero":true,"params":{"hero":"BATAUNGA","color":"#FF6B35"}}]}',
+  );
+  assert.equal(
+    fs.readFileSync(path.join(row.payload.projectDir, 'scenes', 'shot.js'), 'utf8'),
+    fs.readFileSync(path.join(import.meta.dirname, '..', 'src', 'reels', 'engine', 'templates', 'hero3d.js'), 'utf8'),
+  );
+});
+
 test('the disclosure flags come from DISCLOSURE on the server, whatever the caller passes', (t) => {
   const w = world(t);
   startShot(w.ctx, w.shot, { seconds: 6, disclosureProfile: { aiTwin: true, animated: false }, mode: 'full', range: { start: 1, end: 2 } });

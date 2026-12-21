@@ -14,6 +14,7 @@ import { claimNext, fail as fail_ } from '../src/jobs/queue.js';
 import { shotRenderJob } from '../src/jobs/shot-render-job.js';
 import { quiet } from './p1b-fixtures.js';
 import { OK_CHECKS, SIGNAL_DEPS, setupScript, approveAndSchedule, approvalState } from './looks-make-helpers.js';
+import { callRoute, plantSaved, real, routesOf, setLook, world3d } from './looks-master-helpers.js';
 
 async function call(router, method, url, body) {
   const u = new URL(url, 'http://127.0.0.1');
@@ -31,8 +32,11 @@ async function call(router, method, url, body) {
   return reply;
 }
 
+// The shots here are made on line s1 like on any line: laid out split, because the remake route refuses a shot on the opening of a face-first video (test/api-shots-remake-block.test.js).
+const SPLIT = Object.freeze({ mode: 'camera', assetId: 'ast_face1', layout: 'split' });
+
 function approvedVideo() {
-  const f = setupScript();
+  const f = setupScript({ presenter: SPLIT });
   const version = approveAndSchedule(f);
   const router = createRouter();
   const ctx = { db: f.db, getSettings: () => f.settings, secrets: { has: () => false }, log: quiet };
@@ -109,4 +113,33 @@ test('a remake of one shot, and the job it makes (here one that fails), take no 
   assert.equal(f.db.get('SELECT status FROM jobs WHERE id = ?', job.id).status, 'failed', 'the video has no page to show: the job fails plainly');
   assert.equal(withoutJobs(), before, 'after the job');
   assert.equal(f.db.get("SELECT revoked_at FROM approvals WHERE id = 'apr_d2'").revoked_at, null);
+});
+
+test('P07 C3: the 3D Apply is the only action that takes an approval back: reads, a refused Mix and an Apply that was not confirmed leave everything as it was; the confirmed one revokes once', real, async (t) => {
+  const w = world3d(t, { mutate: (p) => ({ ...p, presenter: { ...p.presenter, layout: 'split' }, scenes: p.scenes.map((x, i) => (i === 0 ? { ...x, narration: 'Hello there.' } : x)) }) }); // split: a 3D shot may open it (a face-first opening is refused: looks-shot-blocks.test.js)
+  setLook(w, 's1', '3d');
+  for (const id of w.lineIds.slice(1)) setLook(w, id, 'text');
+  const planted = await plantSaved(t, w);
+  approveAndSchedule(w);
+  const router = routesOf(w);
+  const id = w.item.id;
+  const before = approvalState(w.db, id);
+  const made = async () => (await callRoute(router, 'GET', `/api/content/${id}/make`)).body.data;
+  const shown = await made();
+  assert.equal(approvalState(w.db, id), before, 'after the read');
+  assert.equal((await callRoute(router, 'GET', `/api/content/${id}/looks/estimates`)).status, 200);
+  const revs = Object.fromEntries(shown.lines.map((l) => [l.lineId, l.rev]));
+  assert.equal((await callRoute(router, 'POST', `/api/content/${id}/looks/mix`, { mode: 'mix', revs: { s1: 99 }, versionId: shown.versionId })).status, 409);
+  assert.equal(approvalState(w.db, id), before, 'after a refused Mix');
+  const asked = await callRoute(router, 'POST', `/api/content/${id}/looks/apply`, { revs, versionId: shown.versionId });
+  assert.equal(asked.body.error.code, 'needs_confirm');
+  assert.equal(approvalState(w.db, id), before, 'after an Apply that was not confirmed');
+  assert.equal(w.db.get("SELECT revoked_at FROM approvals WHERE id = 'apr_d2'").revoked_at, null);
+  const sent = await callRoute(router, 'POST', `/api/content/${id}/looks/apply`, { revs, versionId: shown.versionId, confirm: true, confirmThreeD: true });
+  assert.equal(sent.status, 202, JSON.stringify(sent.body));
+  assert.ok(w.db.get("SELECT revoked_at FROM approvals WHERE id = 'apr_d2'").revoked_at, 'the OK was taken back');
+  assert.equal(w.db.get('SELECT approved_version_id AS v FROM content_items WHERE id = ?', id).v, null);
+  assert.equal(w.db.get("SELECT state FROM posts WHERE id = 'pst_d2'").state, 'cancelled', 'the scheduled post was stopped');
+  assert.equal(w.db.get('SELECT COUNT(*) AS n FROM content_versions WHERE content_id = ?', id).n, 3, 'one version for the whole Apply');
+  assert.ok(planted.id);
 });

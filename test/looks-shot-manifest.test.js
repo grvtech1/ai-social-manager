@@ -376,3 +376,102 @@ test('sameStamp(path, stamp): true for the file as it was, false after a byte is
   try { answer = sameStamp(copy, stamp); } catch { answer = false; } // the plan lets the call throw: the writer reads a throw as file_changed
   assert.equal(answer, false);
 });
+
+// ---- P07 S10: what the render reads from a saved shot (exactOf, stemShaOf; pure, no file system) --------------------------------------------
+
+/** The manifest of a saved master as promote writes it (contract A), with a stem hash when given. */
+function savedShot(stemSha256 = null, over = {}) {
+  return {
+    schema: 'aipop.shot/1', opKey: sha('op'), payloadDigest: sha('payload'),
+    line: { ...LINE, occurrence: 1, secondsWanted: 2 },
+    master: { sha256: sha('master'), bytes: 1234, frames: 60, fps: 30, durationS: 2, width: 1080, height: 1920, vcodec: 'h264', firstPts: 0, hasAudio: false },
+    origin: { route: '3d-kit', mode: 'master', specSha256: sha('spec'), kitCommit: 'unknown', template: 'hero3d', reelId: 'reel_real', sourceJobId: 'job_real' },
+    events: [], sound: { stemSha256, receiptSha256: null },
+    rights: { origin: 'generated', license: 'CC0-1.0', usageRights: 'owned', illustrative: true },
+    ...over,
+  };
+}
+const metaOf = (shot, extra = {}) => JSON.stringify({ ...extra, ...(shot === undefined ? {} : { shot }) });
+
+test('exactOf: a saved master reads as exact, from the meta text, the parsed meta or the asset row', async () => {
+  const { exactOf } = await load();
+  const want = { frames: 60, fps: 30, durationS: 2 };
+  const text = metaOf(savedShot());
+  assert.deepEqual(exactOf(text), want, 'the meta_json text');
+  assert.deepEqual(exactOf(JSON.parse(text)), want, 'the parsed meta');
+  assert.deepEqual(exactOf({ id: 'ast_1', kind: 'ai_video', meta_json: text }), want, 'the asset row');
+  assert.ok(Object.isFrozen(exactOf(text)), 'frozen');
+});
+
+test('guard: exactOf is null for an ordinary AI clip, a missing or bad meta, and anything that is not a v1 master manifest', async () => {
+  const { exactOf } = await load();
+  for (const meta of [undefined, null, '', 'not json', '{', '[]', '3', 'null', '"shot"', {}, [], 7, '{}', metaOf(undefined, { prompt: 'a cat' }), { meta_json: null }, { meta_json: 'oops' }]) {
+    assert.equal(exactOf(meta), null, JSON.stringify(meta));
+  }
+  const bad = [
+    ['an unknown schema', savedShot(null, { schema: 'aipop.shot/2' })],
+    ['a proxy (origin.mode is not master)', savedShot(null, { origin: { route: '3d-kit', mode: 'preview' } })],
+    ['an unknown route', savedShot(null, { origin: { route: 'elsewhere', mode: 'master' } })],
+    ['a master with sound', savedShot(null, { master: { ...savedShot().master, hasAudio: true } })],
+    ['another size', savedShot(null, { master: { ...savedShot().master, width: 540, height: 960 } })],
+    ['no master', (() => { const s = savedShot(); delete s.master; return s; })()],
+    ['a shot that is a string', 'aipop.shot/1'],
+    ['a shot that is a number', 5],
+  ];
+  for (const [name, shot] of bad) assert.equal(exactOf(metaOf(shot)), null, name);
+});
+
+test('exactOf: a manifest that parses but lacks a length keeps the exactness and says null for the number it does not have', async () => {
+  const { exactOf } = await load();
+  const shot = savedShot();
+  delete shot.master.frames;
+  delete shot.master.durationS;
+  assert.deepEqual(exactOf(metaOf(shot)), { frames: null, fps: 30, durationS: null });
+  assert.deepEqual(exactOf(metaOf(savedShot(null, { master: { ...savedShot().master, frames: -3, durationS: 'long' } }))), { frames: null, fps: 30, durationS: null });
+});
+
+test('stemShaOf: the stem hash only when the manifest names a 64-hex string', async () => {
+  const { stemShaOf } = await load();
+  const sha64 = sha('stem');
+  assert.equal(stemShaOf(metaOf(savedShot(sha64))), sha64);
+  assert.equal(stemShaOf({ meta_json: metaOf(savedShot(sha64)) }), sha64, 'the asset row');
+  for (const bad of [null, undefined, '', 'abc', sha64.toUpperCase(), sha64.slice(1), `${sha64}0`, 12, {}, [], '../x'.padEnd(64, 'a')]) {
+    assert.equal(stemShaOf(metaOf(savedShot(bad))), null, JSON.stringify(bad));
+  }
+  const noSound = savedShot();
+  delete noSound.sound;
+  assert.equal(stemShaOf(metaOf(noSound)), null, 'no sound key');
+  assert.equal(stemShaOf(metaOf(savedShot(sha64, { origin: { route: '3d-kit', mode: 'preview' } }))), null, 'not a master: no stem either');
+  for (const meta of [undefined, null, 'not json', '{}', metaOf(undefined, { prompt: 'a cat' })]) assert.equal(stemShaOf(meta), null);
+});
+
+// ---- P07 S10 follow-up: a master is played exactly only when it is the length of its beat (one frame either way) ----------------------------
+
+test('exactFor: a master the length of its beat, or one frame short or long, is exact', async () => {
+  const { exactFor } = await load();
+  const meta = metaOf(savedShot());
+  const want = { frames: 60, fps: 30, durationS: 2 };
+  assert.deepEqual(exactFor(meta, 2, 2), want, 'equal');
+  assert.deepEqual(exactFor(meta, 59 / 30, 2), want, 'one frame short');
+  assert.deepEqual(exactFor(meta, 61 / 30, 2), want, 'one frame long');
+  assert.deepEqual(exactFor(meta, 2, 2 + 0.038), want, 'a hair under the tolerance (1/30 + 0.005 s)');
+  assert.deepEqual(exactFor({ meta_json: meta }, 2, 2), want, 'the asset row');
+  assert.ok(Object.isFrozen(exactFor(meta, 2, 2)));
+});
+
+test('exactFor: a master that is not the length of its beat is not exact (it plays as an ordinary clip)', async () => {
+  const { exactFor } = await load();
+  const meta = metaOf(savedShot());
+  assert.equal(exactFor(meta, 2, 3.5), null, 'a voice 1.5 s longer than the master');
+  assert.equal(exactFor(meta, 3.5, 2), null, 'a master 1.5 s longer than the beat');
+  assert.equal(exactFor(meta, 1, 2), null, 'an editor-trimmed (short) master');
+  assert.equal(exactFor(meta, 2, 2 + 0.039), null, 'a hair over the tolerance');
+  assert.equal(exactFor(meta, 2 + 0.039, 2), null, 'a hair over the tolerance, the other way');
+});
+
+test('exactFor: no length known gives null, and so does anything that exactOf refuses', async () => {
+  const { exactFor } = await load();
+  const meta = metaOf(savedShot());
+  for (const [clip, beat] of [[NaN, 2], [undefined, 2], [null, 2], [2, NaN], [2, undefined], [0, 0], [Infinity, 2], ['2', 2]]) assert.equal(exactFor(meta, clip, beat), null, `${clip} / ${beat}`);
+  for (const bad of [undefined, null, 'not json', '{}', metaOf(undefined, { prompt: 'a cat' }), metaOf(savedShot(null, { schema: 'aipop.shot/2' }))]) assert.equal(exactFor(bad, 2, 2), null);
+});

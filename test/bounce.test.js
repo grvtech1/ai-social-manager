@@ -66,6 +66,38 @@ test('aiFill: clip just at MAX_BOUNCE_S is still eligible for bounce', () => {
   assert.equal(r.bounce, true);
 });
 
+// ── P07 S10: a saved 3D shot is played exactly ─────────────────────────────
+
+// Guard (written first, green before and after): an AI clip with NO saved 3D shot gets the fill it got before S10,
+// for a clip shorter, equal and longer than its point. render.js serves every AI clip, so nothing outside `exact` may move.
+test('guard: an AI clip without a saved shot keeps its fill (shorter, one frame short, equal, longer)', () => {
+  assert.deepEqual(aiFill(2, 61 / 30), { slow: 1.027 }, 'a 2 s clip under a point of 61 frames is slowed, as today');
+  assert.deepEqual(aiFill(2, 3), { slow: 1.516 });
+  assert.deepEqual(aiFill(2, 2), { slow: 1 });
+  assert.deepEqual(aiFill(2, 1.5), { slow: 1 });
+  assert.deepEqual(aiFill(8, 14), { bounce: true, slow: 1 });
+  assert.deepEqual(aiFill(8, 20), { bounce: true, slow: 1.263 });
+  assert.deepEqual(aiFill(4, 30), { bounce: true, loop: true });
+  assert.deepEqual(aiFill(13, 30), { loop: true });
+});
+
+test('aiFill with exact: a saved 3D shot is never slowed, bounced or looped, whatever its length', () => {
+  const exact = { exact: true };
+  assert.deepEqual(aiFill(2, 61 / 30, exact), { slow: 1 }, 'one frame short: not slowed');
+  assert.deepEqual(aiFill(2, 2, exact), { slow: 1 });
+  assert.deepEqual(aiFill(2, 1.5, exact), { slow: 1 }, 'longer than its point: the encode cuts it');
+  assert.deepEqual(aiFill(2, 3, exact), { slow: 1 }, 'much shorter: still never slowed');
+  assert.deepEqual(aiFill(8, 20, exact), { slow: 1 }, 'never bounced');
+  assert.deepEqual(aiFill(4, 30, exact), { slow: 1 }, 'never looped');
+  assert.deepEqual(aiFill(13, 30, exact), { slow: 1 }, 'never looped, even over MAX_BOUNCE_S');
+});
+
+test('aiFill: an options object with exact false or missing changes nothing', () => {
+  assert.deepEqual(aiFill(2, 61 / 30, { exact: false }), aiFill(2, 61 / 30));
+  assert.deepEqual(aiFill(8, 20, {}), aiFill(8, 20));
+  assert.deepEqual(aiFill(4, 30, { exact: undefined }), aiFill(4, 30));
+});
+
 // ── bounceClip + encode path (need FFmpeg) ─────────────────────────────────
 
 test('bounceClip: duration ≈ 2× − 1 frame, last frame matches first frame', { skip: !ffmpegVersion() && 'FFmpeg not installed' }, async () => {

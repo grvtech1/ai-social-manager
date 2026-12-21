@@ -98,9 +98,13 @@ test('SCRATCH never depends on D: (or any drive) existing: the same text, whatev
 function codeOf(file) {
   return fs.readFileSync(file, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').split('\n').map((l) => l.replace(/(^|\s)\/\/.*$/, '$1')).join('\n');
 }
-test('no default contains a user name, a literal drive or a tool version (static scan of *.mjs and lib/*.mjs)', () => {
-  const files = [...fs.readdirSync(RUNNER).filter((f) => f.endsWith('.mjs')).map((f) => path.join(RUNNER, f)), ...fs.readdirSync(path.join(RUNNER, 'lib')).filter((f) => f.endsWith('.mjs')).map((f) => path.join(RUNNER, 'lib', f))];
-  const RULES = [[/(?<![A-Za-z0-9])[A-Za-z]:(?:\/|\\\\)/, 'a literal drive path'], [/Gaurav/i, 'a user name'], [/['"`]D:/, 'D:'], [/win64-\d/, 'a Chrome version folder'], [/_npx[/\\][0-9a-f]{8,}/, 'an npx hash folder'], [/\b15\d\.0\.\d+\.\d+/, 'a Chrome version']];
+// this PC's own user name is read from the machine (4+ characters, so a short name does not match everywhere): no name has to be written in this file
+const userName = (() => { try { return os.userInfo().username; } catch { return ''; } })();
+const USER_RULE = userName.length >= 4 ? [[new RegExp(userName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i'), 'a user name']] : [];
+const jsUnder = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? jsUnder(path.join(d, e.name)) : e.name.endsWith('.js') ? [path.join(d, e.name)] : []));
+test('no default contains a user name, a literal drive or a tool version (static scan of *.mjs, lib/*.mjs and vendor-stage/**/*.js)', () => {
+  const files = [...fs.readdirSync(RUNNER).filter((f) => f.endsWith('.mjs')).map((f) => path.join(RUNNER, f)), ...fs.readdirSync(path.join(RUNNER, 'lib')).filter((f) => f.endsWith('.mjs')).map((f) => path.join(RUNNER, 'lib', f)), ...jsUnder(path.join(RUNNER, 'vendor-stage'))];
+  const RULES = [[/(?<![A-Za-z0-9])[A-Za-z]:(?:\/|\\\\)/, 'a literal drive path'], ...USER_RULE, [/['"`]D:/, 'D:'], [/win64-\d/, 'a Chrome version folder'], [/_npx[/\\][0-9a-f]{8,}/, 'an npx hash folder'], [/\b15\d\.0\.\d+\.\d+/, 'a Chrome version']];
   const hits = [];
   for (const f of files) codeOf(f).split('\n').forEach((line, i) => { for (const [re, what] of RULES) if (re.test(line)) hits.push(`${path.relative(RUNNER, f)}:${i + 1} ${what}: ${line.trim().slice(0, 100)}`); });
   assert.deepEqual(hits, []);

@@ -283,9 +283,9 @@ test('3D has a shot maker (D7) but is not a look of the video: a 3D shot that is
 
 test('a shot not made comes before a look that cannot go in (the order of the checks)', async () => {
   const f = await readyVideo();
-  f.setLook('opinion', '3d');
-  f.setLook('hook', 'screen'); // Real screen, not made
-  await refused(f, { revs: await f.revs() }, 409, /^Shot 1 is not made yet\.$/);
+  f.setLook('ctx', '3d');
+  f.setLook('opinion', 'screen'); // Real screen, not made (not on the opening point: a face-first video shows your face there, S12c)
+  await refused(f, { revs: await f.revs() }, 409, /^Shot 3 is not made yet\.$/);
 });
 
 test('an approved video asks first: needs_confirm says the OK is taken back, and nothing changes', async () => {
@@ -592,10 +592,10 @@ test('after one apply, applying again with no change is 202 with job null (the s
 test('a Real screen line that is not in the video and has no made shot is still "not made yet"', async () => {
   const f = await readyVideo();
   assert.equal((await f.apply()).status, 202);
-  f.setLook('hook', 'screen');
+  f.setLook('opinion', 'screen'); // not the opening point: a face-first video shows your face there (S12c)
   const error = await refused(f, { revs: await f.revs() }, 409);
   assert.equal(error.code, 'shots_not_made');
-  assert.deepEqual(error.details.shots, [1]);
+  assert.deepEqual(error.details.shots, [3]);
 });
 
 test('no_page_for_line names the lines in details.shots', async () => {

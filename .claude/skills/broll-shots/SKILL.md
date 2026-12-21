@@ -18,7 +18,7 @@ If the answer is no — or would rely on a visual metaphor — use **no B-roll**
 4. **Live web page / docs / changelog → `scripts/creator/page-bands.cjs`:** Highlighted web sections captured cleanly at card aspect (`isFramedFor`).
 5. **Creator/company official demo (for AI model/product reels):** Short credited official product demo or his real screen — never an AI illustration pretending to be the product, self-made audio only.
 6. **Free stock clip (Pexels, literal action):** Picture only; credit `"Footage: Pexels"` in caption.
-7. **Literal AI clip (last resort):**
+7. **Literal AI clip (last resort):** (on the Make screen the AI clip look is refused on a line that shows his own media or opens a face-first video: `src/looks/shot-blocks.js`; choose another look there)
    - **Flow / Veo 3.1** (~20 credits/clip, ~100 clips/month across his 2 existing Google AI Pro accounts)
    - OR local/app **LTX-2.x via WanGP** on free Kaggle T4 (Community Licence free under `$10M` annual revenue — ask once before any Kaggle run).
 

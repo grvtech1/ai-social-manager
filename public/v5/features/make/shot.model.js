@@ -1,7 +1,8 @@
 // App v5 P1D (PR D4): the selected shot (pure, immutable). The "Show this line as" tiles with their state, estimate, reason
 // and Fix (Paper drawing last, "Pick by hand"), the side buttons, and the arrow keys between shot cards.
 import { STRINGS, fmt } from '../../strings/en.js';
-import { playsRecording, recordingGone, shotOf } from './board.model.js';
+import { canPickFile, playsRecording, recordingGone, shotOf, threeDSaved } from './board.model.js';
+import { blockedSentence } from './next.model.js';
 
 const M = STRINGS.make;
 const INSTANT = new Set(['face', 'text']);
@@ -37,7 +38,7 @@ function tileOf(state, line, look) {
   return Object.freeze({
     key: look.key,
     label: look.name,
-    previewOnly: look.previewOnly === true,
+    previewOnly: look.previewOnly === true && !(inUse && threeDSaved(state, line)), // a 3D or Paper line whose saved shot can go in is no longer "preview only"
     use: look.use,
     tag: look.tag,
     img,
@@ -61,6 +62,13 @@ export function optionTiles(state, line) {
   return Object.freeze(ordered.map((l) => tileOf(state, line, l)));
 }
 
+/** The tiles of the panel: "Show this line as" as optionTiles gives them, except that a 3D line over 15 seconds says it once, in the side box, not again on its own dimmed tile. */
+export function panelTiles(state, line) {
+  const tiles = optionTiles(state, line);
+  if (line?.look !== '3d' || line.long3d !== true) return tiles;
+  return Object.freeze(tiles.map((t) => (t.key === '3d' && t.reason === M.long3d ? Object.freeze({ ...t, reason: '', fix: '' }) : t)));
+}
+
 function remakeButton(state, line) {
   const shot = line.look ? shotOf(state, line.lineId, line.look) : null;
   const av = line.look ? state.availability[line.look] : null;
@@ -68,6 +76,9 @@ function remakeButton(state, line) {
   const label = made || INSTANT.has(line.look) ? M.remake : M.makeShot;
   if (!state.canWrite) return Object.freeze({ label, disabled: true, reason: M.laptop });
   if (line.evidence?.status === 'capture_required') return Object.freeze({ label, disabled: true, reason: `${M.state.capture}. ${M.state.captureFix}` });
+  const gate = line.block || line.remakeBlock;
+  const shut = gate ? blockedSentence([{ ...line, block: gate }]) : ''; // a shot the video would never play is not made from here: an AI clip run costs money
+  if (shut) return Object.freeze({ label, disabled: true, reason: shut });
   if (!line.look) return Object.freeze({ label, disabled: true, reason: M.lookNone });
   if (playsRecording(line)) return Object.freeze({ label, disabled: true, reason: recordingGone(line) ? M.recordingGone : M.playsRecording });
   if (shot && ACTIVE.has(shot.state)) return Object.freeze({ label, disabled: true, reason: M.beingMade });
@@ -89,13 +100,24 @@ function undoButton(state, line, { changes = [], mixPickId = null }) {
   return Object.freeze({ kind: null, label: M.undoLast, disabled: true });
 }
 
+/**
+ * { remake, undo, note, makeNote, laptop, remakeWhy, remakeSeen }. remake.hidden = a Paper line with a drawing he chose: it is finished, so there is nothing to make again (one calm sentence instead).
+ * remakeWhy = the reason to print under the remake button; '' when the pick note under the buttons already says it (a line over 15 seconds, a block): one sentence once.
+ * remakeSeen = the id of the paragraph that says why the button is off.
+ */
 export function sideButtons(state, line, session = {}) {
+  const remake = remakeButton(state, line);
+  const picked = line.look === 'riso' && Boolean(shotOf(state, line.lineId, 'riso')?.pick);
+  const said = reuseNote(state, line);
+  const alike = remake.reason !== '' && (remake.reason === said || (remake.reason === M.long3d && said === STRINGS.make.reuse.tooLong));
   return Object.freeze({
-    remake: remakeButton(state, line),
+    remake: picked ? Object.freeze({ ...remake, hidden: true }) : remake,
     undo: undoButton(state, line, session),
-    note: line.look === 'riso' ? M.eachChangePaper : M.eachChange,
-    makeNote: line.look === 'riso' ? M.makePaper : '',
+    note: picked ? STRINGS.make.reuse.picked : line.look === 'riso' ? M.eachChangePaper : M.eachChange,
+    makeNote: line.look === 'riso' && !picked ? M.makePaper : '',
     laptop: state.canWrite ? '' : M.laptop,
+    remakeWhy: alike ? '' : remake.reason,
+    remakeSeen: remake.reason === '' ? '' : alike ? 'mk-reuse-why' : 'mk-remake-why',
   });
 }
 
@@ -115,21 +137,37 @@ function masterDetail(master) {
 /** The reason sentence of a saved shot the reader does not accept ('' when it does, or when there is none). Ends with "Your pick is kept." */
 const savedWhy = (saved) => (saved && saved.verdict !== 'verified' ? `${F.why[saved.reason] ?? F.why.digest_mismatch} ${F.pickKept}` : '');
 
+const R = M.reuse;
+/** Where a saved clip starts on his reel, read from the saved shot (make.data.js keeps `from` only for a clip from his reels). '' = not known. */
+const startNote = (pick) => (pick.route === 'stage-range' && Number.isFinite(pick.from) ? fmt(R.startsAt, { s: pick.from }) : '');
+const kindOfPick = (route) => (route === 'stage-range' ? 'clip' : 'drawing');
+/** A shot he chose: the reader's verdict in words of "choose the clip (or drawing) again"; a verdict with no known reason says the general one. */
+const pickWhy = (kind, saved) => fmt(R.why[saved?.reason] ?? R.why.digest_mismatch, { thing: R.thing[kind] });
+
 /**
- * What a 3D line says about its full-size shot, or null when it says nothing (the line looks as it always did).
- * { say, detail, reason, off, button: { act: 'master' | 'promote', label, off (phone), why (a reason shown beside a waiting button) } | null }
+ * What a 3D line (or a Paper line with a drawing he chose) says about its full-size shot, or null when it says nothing (the line looks as it always did).
+ * { say, detail, reason, note, off, button: { act: 'master' | 'promote', label, off (phone), why (a reason shown beside a waiting button) } | null }
  * Switch on (state.shotPromotion) and the shot has a `master`: the state sentence and its one button. Switch off: only a line that already has a saved
  * shot (`saved`, no `master`) says the one off sentence, and has no button. ui = { savedNow: [lineIds saved in this visit] }.
+ * A line with a `pick` (a file he chose, already full size) says the saved states only: Saved, or why not and "Your pick is kept."; it has no make steps.
+ * `note` = what the file is, for a picked still ("Finished image. Not editable.").
  */
 export function fullShot(state, line, { savedNow = [] } = {}) {
-  const shot = line?.look === '3d' ? shotOf(state, line.lineId, '3d') : null;
+  const shot = line?.look === '3d' || line?.look === 'riso' ? shotOf(state, line.lineId, line.look) : null;
   if (!shot) return null;
-  const say = (fields) => Object.freeze({ say: '', detail: '', reason: '', off: '', button: null, ...fields });
-  if (!state.shotPromotion) return shot.saved ? say({ off: F.off }) : null;
+  const say = (fields) => Object.freeze({ say: '', detail: '', reason: '', note: '', off: '', button: null, ...fields });
+  if (!state.shotPromotion) return line.look === '3d' && shot.saved ? say({ off: F.off }) : null;
+  if (shot.pick) {
+    const kind = kindOfPick(shot.pick.route);
+    const note = shot.pick.route === 'riso-still' ? R.stillNote : '';
+    if (shot.saved?.verdict === 'verified') return say({ say: savedNow.includes(line.lineId) ? F.savedChecks : F.saved, note: note || startNote(shot.pick) });
+    return say({ say: `${pickWhy(kind, shot.saved)} ${F.pickKept}`, note });
+  }
   const master = shot.master;
   if (!master) return null;
   const phone = !state.canWrite;
-  const make = (label) => Object.freeze({ act: 'master', label, off: phone, why: PREVIEW_ACTIVE.has(shot.state) ? F.previewWait : '' });
+  const shut = line.long3d === true || Boolean(line.block); // the server would refuse it (over 15 seconds, or a shot the video never plays): off, and the sentence under the buttons says why
+  const make = (label) => Object.freeze({ act: 'master', label, off: phone || shut, why: PREVIEW_ACTIVE.has(shot.state) ? F.previewWait : '', see: shut && !phone ? 'mk-reuse-why' : '' });
   switch (master.state) {
     case 'queued': case 'making': case 'paused': return say({ say: F.making, detail: masterDetail(master) });
     case 'ready': return say({ say: F.ready, button: Object.freeze({ act: 'promote', label: F.save, off: phone, why: '' }) });
@@ -140,6 +178,28 @@ export function fullShot(state, line, { savedNow = [] } = {}) {
     }
     default: return say({ say: F.notSaved, reason: savedWhy(shot.saved), button: make(F.make) }); // none, gone: a saved shot of older words says why it no longer fits
   }
+}
+
+/**
+ * The one button that takes a file he chose for the line (P08 C5): a clip from one of his reels on a 3D line, his own Paper drawing on a Paper line.
+ * null = none: the switch is off, another look, a line the video would never play a shot on, or a line over 15 seconds (reuseNote says why). { act, kind, label, off (the phone), from (asks where the clip starts) }
+ */
+export function reuseButton(state, line) {
+  if (!canPickFile(state, line)) return null;
+  const clip = line.look === '3d';
+  return Object.freeze({ act: 'reuse', kind: clip ? 'clip' : 'drawing', label: clip ? R.clipButton : R.drawingButton, off: !state.canWrite, from: clip });
+}
+
+/**
+ * The reason the button above is not there on a 3D or Paper line (the switch is on): the video would never play a shot on it (his own media, the opening: the server's
+ * sentence), or the line is too long for a clip or a drawing (15 seconds). One reason, the block first. '' = nothing to say.
+ * An AI clip or Real screen line the video would never play says its block sentence too, with or without the switch (there is no button for it to explain).
+ */
+export function reuseNote(state, line) {
+  if (line?.block && (line.look === 'clip' || line.look === 'screen')) return blockedSentence([line]);
+  if (!state.shotPromotion || !line || (line.look !== '3d' && line.look !== 'riso')) return '';
+  if (line.block) return blockedSentence([line]);
+  return line.long3d ? R.tooLong : '';
 }
 
 const MOVES = Object.freeze({ ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 });

@@ -197,11 +197,21 @@ test('readout: 0 minutes left (the server\'s "nothing left to make") is not "no 
   assert.equal(readout(deepFreeze(fromMake(structuredClone(FIX.make), { estimates: est }))).left, 'no history yet', 'shots with no history still say so');
 });
 
-test('readout when every shot is ready', () => {
-  const make = variant((m) => { m.shots.forEach((s) => { s.state = 'ready'; }); return m; });
-  const r = readout(make);
+test('readout when every shot is ready: "All 8 shots ready" only where Next: Post is open for every one', () => {
+  const open = variant((m) => {
+    m.lines.forEach((l, i) => { l.look = ['face', 'text', 'screen'][i % 3]; });
+    m.shots = m.lines.map((l) => ({ ...m.shots[0], lineId: l.lineId, look: l.look, state: 'ready' }));
+    return m;
+  });
+  const r = readout(open);
   assert.equal(r.text, 'All 8 shots ready');
   assert.equal(r.left, '');
+  assert.equal(Object.hasOwn(r, 'fix'), false);
+  // the same video with its 3D, Paper and AI clip previews made but nothing saved for them: Next: Post is off for those lines, so the headline counts them (S12d review M3)
+  const previews = variant((m) => { m.shots.forEach((s) => { s.state = 'ready'; }); return m; });
+  const p = readout(previews);
+  assert.equal(p.text, '4 of 8 shots can go in. 4 need a change.');
+  assert.deepEqual([p.fix.lineId, p.fix.n], ['l2', 2]);
 });
 
 test('counts per look keep every catalog look; a look with 0 shots is dimmed, not removed', () => {

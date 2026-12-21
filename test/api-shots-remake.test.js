@@ -48,8 +48,12 @@ async function call(router, method, url, body, { phone = false } = {}) {
   return reply;
 }
 
-function setup({ presenter, checks = OK_CHECKS, deps = SIGNAL_DEPS, engine = false, mutate } = {}) {
-  const f = setupScript({ ...(presenter === undefined ? {} : { presenter }), ...(mutate ? { mutate } : {}) });
+// The shots of these tests are made on line s1 as on any line, so the video is laid out split by default: on the opening point of a face-first video no shot can show
+// (shot-blocks.js), and the remake route refuses one (test/api-shots-remake-block.test.js). `presenter` = a camera presenter in the split layout unless a test says otherwise.
+const SPLIT = Object.freeze({ mode: 'camera', assetId: 'ast_face1', layout: 'split' });
+
+function setup({ presenter = SPLIT, checks = OK_CHECKS, deps = SIGNAL_DEPS, engine = false, mutate } = {}) {
+  const f = setupScript({ presenter, ...(mutate ? { mutate } : {}) });
   if (engine) f.settings = { ...f.settings, engineReels: { ...f.settings.engineReels, enabled: true } }; // 3D reels switched on
   const router = createRouter();
   const ctx = { db: f.db, getSettings: () => f.settings, secrets: { has: () => false }, log: quiet };

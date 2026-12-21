@@ -4,6 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import { lintV2, lintHook, lintRetention, lintSpecPace, spokenWords, specPaceGaps, findPhrase, REHOOK_PHRASES } from '../../src/reels/engine/lib/lint-v2.mjs';
 import { loadFixture, variant } from './helpers.mjs';
 import { run, result, tool, DEMO, FIX, demoCopy } from './helpers/v13.mjs';
@@ -53,11 +54,42 @@ const syn = (beats, { slots = [], chapters = [] } = {}) => ({ raw: { beats, chap
 const B = (id, a, b, x = {}) => ({ id, a, b, theme: 'paper', ...x });
 const ret = (S, words, code) => lintRetention(S, words, 30).find((r) => r.code === code);
 
-test('RET-PROOF: a proof / hero beat by 5 s passes, none (or a late one) fails', () => {
+// A4 (20 Dec 2026): RET-PROOF no longer takes a hero beat for proof (the old test passed a hero-only reel; now it fails on purpose).
+// A hero shot is a look, not a fact check: hero timing is its own row, RET-HERO-TIME. Both stay warnings in v2 mode.
+test('RET-PROOF: only a beat flagged proof: true by 5 s passes; a hero alone, none or a late proof fails', () => {
   assert.ok(ret(syn([B('a', 0, 4), B('b', 4, 30, { proof: true })]), [], 'RET-PROOF').ok);
   assert.ok(!ret(syn([B('a', 0, 6), B('b', 6, 30, { proof: true })]), [], 'RET-PROOF').ok);
   assert.ok(!ret(syn([B('a', 0, 30)]), [], 'RET-PROOF').ok);
+  assert.ok(!ret(syn([B('a', 0, 4, { hero: true }), B('b', 4, 30)]), [], 'RET-PROOF').ok, 'a hero beat is not proof');
+  assert.ok(!ret(syn([B('a', 0, 4, { hero: 'bulb' }), B('b', 4, 30)]), [], 'RET-PROOF').ok, 'a named hero is not proof either');
 });
+test('RET-HERO-TIME: a hero beat by 5 s passes, a late one fails; a reel with no hero beat has nothing to time (passes)', () => {
+  assert.ok(ret(syn([B('a', 0, 4, { hero: true }), B('b', 4, 30)]), [], 'RET-HERO-TIME').ok);
+  assert.ok(ret(syn([B('a', 0, 4, { hero: 'bulb' }), B('b', 4, 30)]), [], 'RET-HERO-TIME').ok);
+  assert.ok(!ret(syn([B('a', 0, 6), B('b', 6, 30, { hero: true })]), [], 'RET-HERO-TIME').ok);
+  const none = ret(syn([B('a', 0, 4, { proof: true }), B('b', 4, 30)]), [], 'RET-HERO-TIME');
+  assert.ok(none.ok, 'a proof beat is not a hero, and a reel without a hero is not failed for it');
+  assert.equal(none.value, 'no hero beat');
+});
+test('RET-PROOF and RET-HERO-TIME stay warnings in v2 mode (only the hook rules fail)', () => {
+  const v = lintV2(good((raw) => { raw.beats[0].hero = true; }), { mode: 'v2' });
+  assert.ok(v.warnings.some((w) => w.code === 'RET-PROOF'), 'the hook-clean demo has a hero and no proof beat');
+  assert.ok(!v.errors.some((e) => e.code.startsWith('RET-')));
+  assert.ok(v.rows.find((r) => r.code === 'RET-HERO-TIME').ok);
+});
+
+// the shared A4 cases that apply to the kit: a beat is proof only when it is flagged proof: true
+const A4_SHA256 = '6c97c245a1afd9c1d528d2b17fda1ac116b54f857de1b23d84aee8ffbaa5fd79';
+// line ends normalised: git may check the file out with CRLF
+const a4Text = fs.readFileSync(path.join(FIX, 'a4-claims.v1.json'), 'utf8').replace(/\r\n/g, '\n');
+test('the shared A4 fixture is the frozen one', () => {
+  assert.equal(crypto.createHash('sha256').update(a4Text).digest('hex'), A4_SHA256);
+});
+for (const c of JSON.parse(a4Text).cases.filter((x) => x.appliesTo.includes('kit'))) {
+  test(`A4 case ${c.id}: RET-PROOF credit ${c.expected.credit}`, () => {
+    assert.equal(ret(syn([B('a', 0, 4, c.beat), B('b', 4, 30)]), [], 'RET-PROOF').ok, c.expected.credit);
+  });
+}
 test('RET-REHOOK: a re-hook line, a tracker landing or a rehook beat in 6-10 s passes; nothing there fails', () => {
   const S = syn([B('a', 0, 30)]);
   assert.ok(ret(S, [{ t: 7.1, w: 'lekin', c: 'lekin' }, { t: 7.3, w: 'asli', c: 'asli' }, { t: 7.5, w: 'baat', c: 'baat' }], 'RET-REHOOK').ok);

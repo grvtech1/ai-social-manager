@@ -18,14 +18,14 @@
 import { parseJson } from '../core/util.js';
 import { threeD } from './adapters/3d.js';
 import { shotSeconds } from './line-seconds.js';
-import { readShot } from './shot-manifest.js';
+import { fitsLook, readShot } from './shot-manifest.js';
 import { recordedFacts } from './shot-master.js';
 import { heavyQueue } from './shot-rows.js';
 import { masterThere, previewThere, scratchDirOf } from './three-d-preview.js';
 import { threeDJobs } from './three-d-jobs.js';
 
 /** The saved shots of this video, the last saved first: [{ row, shot }] (the manifest of each, as saved). */
-function savedShots(db, contentId) {
+export function savedShots(db, contentId) {
   return db.all(
     `SELECT id, path, sha256, meta_json FROM assets WHERE content_id = ? AND kind = 'ai_video'
        AND CASE WHEN json_valid(meta_json) THEN json_extract(meta_json, '$.shot') END IS NOT NULL ORDER BY rowid DESC`, contentId,
@@ -40,7 +40,7 @@ function savedShots(db, contentId) {
  * { verdict, current }: the reader's verdict ({ verdict, reason }, null when the line has no saved shot), and whether that shot is of the words now.
  */
 function savedOf(saved, { contentId, lineId, textHash, seconds }) {
-  const mine = saved.filter((s) => s.shot.line?.contentId === contentId && s.shot.line?.lineId === lineId);
+  const mine = saved.filter((s) => s.shot.line?.contentId === contentId && s.shot.line?.lineId === lineId && fitsLook('3d', s.shot)); // a drawing he chose for a Paper line is not this line's
   const found = mine.find((s) => s.shot.line.textHash === textHash) ?? mine[0];
   if (!found) return { verdict: null, current: false };
   const verdict = readShot(found.shot, { contentId, textHash, secondsWanted: shotSeconds(seconds), file: recordedFacts(found.row.path, found.shot.master, found.row.sha256) });

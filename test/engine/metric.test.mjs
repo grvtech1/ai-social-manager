@@ -53,9 +53,8 @@ test('a grey dip over unchanged content is not a change; the same moment as a re
   assert.equal(real.length, 0, `with the content rule it is ignored (${raw} -> ${real})`);
 });
 
-const V4 = 'C:/Users/Gaurav/Documents/AI-PopUp-review/196-VOICE-ai-bijli/full/bijli-full-v4.mp4';
-const ME = 'C:/Users/Gaurav/Documents/AI-PopUp-review/196-VOICE-ai-bijli/full/muse-eval/motion.txt';
-test('parity with muse-eval on the finished Bijli v4: identical motion series and the same cuts (skipped when the files are absent)', { skip: !(fs.existsSync(V4) && fs.existsSync(ME)) }, () => {
+const V4 = process.env.REEL_METRIC_V4 || '', ME = process.env.REEL_METRIC_ME || '';           // the finished reel and its muse-eval motion.txt: private review files, named by the caller
+test('parity with muse-eval on the finished Bijli v4: identical motion series and the same cuts (skipped when the files are absent)', { skip: !(V4 && ME && fs.existsSync(V4) && fs.existsSync(ME)) && 'set REEL_METRIC_V4 (the finished reel) and REEL_METRIC_ME (its muse-eval motion.txt) to run this parity check' }, () => {
   const s = lumaSeries(V4), me = [...fs.readFileSync(ME, 'utf8').matchAll(/YAVG=([0-9.]+)/g)].map((x) => +x[1]);
   assert.equal(s.m.length, me.length);
   const maxDiff = s.m.reduce((d, v, i) => Math.max(d, Math.abs(v - me[i])), 0);

@@ -19,12 +19,15 @@ export function timeText(seconds, approx) {
 
 const lookOf = (state, key) => state.looks.find((l) => l.key === key) ?? null;
 export const shotOf = (state, lineId, look) => state.shots.find((s) => s.lineId === lineId && s.look === look) ?? null;
+/** A 3D line, or a Paper line with a drawing he chose, whose saved full-size shot can go into the video (the server says so while the switch is on): it is ready for Next: Post and is no longer "Preview only". */
+export const threeDSaved = (state, line) => (line?.look === '3d' || line?.look === 'riso') && state.shotPromotion === true && line.canApply === true;
 const lineNumber = (state, lineId) => state.lines.find((l) => l.lineId === lineId)?.n ?? null;
 
 /** What the shot of this line (for its current look) is doing now. */
 function kindOf(state, line, shot) {
   if (line.evidence?.status === 'capture_required') return 'capture'; // a demo step with no proof of its own: nothing is made for it, in any look
   if (!line.look) return 'notMade';
+  if (threeDSaved(state, line) && !ACTIVE.has(shot?.state)) return 'ready'; // the saved shot goes in; its preview (made, gone or failed) is not needed. A job still running is refused by the server
   if (shot && shot.state !== 'none') return shot.state;
   if (['screen', 'clip'].includes(line.look) && line.inVideo) return 'ready'; // after Next: Post the page or clip is in the video; the shot of the old version is not needed
   const av = state.availability[line.look];
@@ -86,7 +89,7 @@ function cardOf(state, line) {
     text: line.text,
     look: line.look,
     lookLabel: look?.name ?? M.lookNone,
-    previewOnly: look?.previewOnly === true,
+    previewOnly: look?.previewOnly === true && !threeDSaved(state, line),
     sourceCheck: line.evidence?.status === 'source_check', // his look on a real demo step: kept, with a warning
     fresh: kind === 'ready' && line.look === '3d' && ['stale', 'unverified'].includes(shot?.fresh) && shot?.master?.state !== 'saved' ? shot.fresh : null, // the preview stays either way; a saved shot says its own state instead (shot.model.js fullShot)
     tag: look?.tag ?? '',
@@ -94,7 +97,8 @@ function cardOf(state, line) {
     kind,
     img: isCard ? null : (kind === 'ready' && line.look !== 'clip' && shot?.previewUrl) || line.frame.url || look?.img || null, // a clip's address is a video, not a picture
     card: isCard,
-    watch: kind === 'ready' && line.look === '3d' ? shot?.movieUrl ?? null : null, // the 3D preview is a video to open, never a picture
+    watch: shot?.pick?.url ?? (kind === 'ready' && line.look === '3d' ? shot?.movieUrl ?? null : null), // the 3D preview, or the clip he chose for the line (kept even when the reader does not accept it): a video to open, never a picture
+    watchPick: Boolean(shot?.pick),
     cardText: line.frame.text || line.text,
     progress: kind === 'making' ? shot?.progress ?? null : null,
     atText: timeText(line.start, line.timeApprox),
@@ -105,13 +109,20 @@ function cardOf(state, line) {
 /** Every line as a card, in line order. */
 export const shotCards = (state) => Object.freeze(state.lines.map((l) => cardOf(state, l)));
 
-/** "6 of 8 ready", the time left from history (or "no history yet", or nothing when the estimates did not load), the bar's percent. */
+/**
+ * "6 of 8 ready", the time left from history (or "no history yet", or nothing when the estimates did not load), the bar's percent.
+ * The headline never says "All 8 shots ready" while Next: Post is off for a shot: it counts the SAME lines (stoppers: a block, a look that cannot go in, a 3D or Paper line with no
+ * saved shot, a recording that is gone, a demo step with no proof). When every shot is made but some of those lines need a change, and whenever a line has a block, the text counts
+ * them ("6 of 8 shots can go in. 2 need a change.") and `fix` names the first one ({ lineId, n, label: "Fix shot 4" }). Otherwise nothing changes and there is no `fix`.
+ */
 export function readout(state) {
   const cards = shotCards(state);
   const total = cards.length;
-  const ready = cards.filter((c) => c.kind === 'ready').length;
+  const stop = stoppers(state);
+  const holding = new Set([...stop.capture, ...stop.blocked, ...stop.cannot, ...stop.unsaved, ...stop.gone].map((l) => l.lineId));
+  const ready = cards.filter((c) => c.kind === 'ready' && !stop.blocked.some((l) => l.lineId === c.lineId)).length;
   const pct = total ? Math.round((ready / total) * 100) : 0;
-  if (total && ready === total) return Object.freeze({ ready, total, pct, text: fmt(M.allReady, { total }), left: '' });
+  if (total && ready === total && holding.size === 0) return Object.freeze({ ready, total, pct, text: fmt(M.allReady, { total }), left: '' });
   const { loaded, totals } = state.estimates;
   const m = totals.remainingMinutes;
   const k = totals.unknownShots;
@@ -120,6 +131,11 @@ export function readout(state) {
   else if (loaded && k > 0) left = M.noHistory;
   // the server's 0: nothing left to make (null stays "no history yet"); a line with no look has no shot yet, so it is not "nothing left"
   else if (loaded && m === 0 && state.lines.every((l) => l.look)) left = M.leftNone;
+  if (holding.size && (stop.blocked.length || cards.every((c) => c.kind === 'ready'))) {
+    const first = state.lines.find((l) => holding.has(l.lineId));
+    const text = `${fmt(M.canGoIn, { n: total - holding.size, total })} ${holding.size === 1 ? M.needChangeOne : fmt(M.needChangeMany, { k: holding.size })}`;
+    return Object.freeze({ ready, total, pct, text, left, fix: Object.freeze({ lineId: first.lineId, n: first.n, label: fmt(M.fixShot, { n: first.n }) }) });
+  }
   return Object.freeze({ ready, total, pct, text: fmt(M.readyOf, { n: ready, total }), left });
 }
 
@@ -159,10 +175,37 @@ export const playsRecording = (line) => line?.look === 'screen' && line?.evidenc
 /** ...and its file is gone from this PC (the server says so on the line). */
 export const recordingGone = (line) => playsRecording(line) && line.inVideo === false;
 
+// The looks that could go into the video before the server told us what each look can do (an old server). The live answer is
+// state.capabilities[look].canApply (make.data.js uses this list only as the fallback for a missing or damaged entry).
+export const APPLY_LOOKS = Object.freeze(['face', 'text', 'screen', 'clip']);
+
+/**
+ * The lines Next: Post stops on, by reason: the ONE decision (next.model.js says it in words, readout above counts it). A line can be in several lists.
+ *   capture   a demo step with no proof of its own          blocked  the render would never play its look (his own media, the opening: `block`)
+ *   cannot    a look that cannot go into the video yet       unsaved  a 3D line with no saved full-size shot (the switch on)
+ *   gone      a screen recording that played, its file gone from this PC
+ */
+export function stoppers(state) {
+  const lines = state.lines;
+  const bad = lines.filter((l) => l.look && !threeDSaved(state, l) && !(state.capabilities?.[l.look]?.canApply ?? APPLY_LOOKS.includes(l.look)));
+  const unsaved = bad.filter((l) => l.look === '3d' && state.shotPromotion === true);
+  return Object.freeze({
+    capture: lines.filter((l) => l.evidence?.status === 'capture_required'),
+    blocked: lines.filter((l) => l.block && Object.hasOwn(M.blockWhat, l.look)),
+    cannot: bad.filter((l) => !unsaved.includes(l)),
+    unsaved,
+    gone: lines.filter(recordingGone),
+  });
+}
+
+/** True when the one button that takes a file he chose is on this line: the switch is on, a 3D or Paper line, nothing blocks it and it is not over 15 seconds. */
+export const canPickFile = (state, line) => Boolean(state.shotPromotion && line && !line.block && !line.long3d && (line.look === '3d' || line.look === 'riso'));
+
 export function heavyNotMade(state) {
   const cards = shotCards(state);
   const plays = new Set(state.lines.filter(playsRecording).map((l) => l.lineId));
-  const startable = cards.filter((c) => c.kind === 'notMade' && c.look && !INSTANT.has(c.look) && !plays.has(c.lineId) && state.availability[c.look]?.available === true
+  const shut = new Set(state.lines.filter((l) => l.block).map((l) => l.lineId)); // a clip or shot the video would never play is not made from here (an AI clip run costs money)
+  const startable = cards.filter((c) => c.kind === 'notMade' && c.look && !INSTANT.has(c.look) && !plays.has(c.lineId) && !shut.has(c.lineId) && state.availability[c.look]?.available === true
     && !(c.look === 'clip' && shotOf(state, c.lineId, 'clip')?.needsShot === true));
   const clipBusy = cards.some((c) => c.look === 'clip' && ACTIVE.has(c.kind));
   const oneClip = clipBusy ? [] : startable.filter((c) => c.look === 'clip').slice(0, 1);

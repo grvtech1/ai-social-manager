@@ -17,7 +17,10 @@ import { makeSignals } from './make-signals.js';
 import { voiceOf } from './make-voice.js';
 import { pictureCheck, previewsRoot } from './preview-files.js';
 import { risoLineCount } from './adapters/riso-still.js';
+import { withPickStates } from './pick-rows.js';
 import { withRisoStates } from './riso-rows.js';
+import { masterReady } from './shot-apply.js';
+import { blockFor, blocksLook, shotBlocks } from './shot-blocks.js';
 import { heavyQueue, queueCounts, shotsOf } from './shot-rows.js';
 import { looksView } from './service.js';
 import { lineHash } from './text-hash.js';
@@ -61,8 +64,13 @@ const shownInVideo = (pkg, line, proof) => {
  */
 const evidenceView = (proof) => (proof ? freeze({ kind: proof.kind, status: proof.status }) : null);
 
-/** Each line with its start and end: measured when the voice is this script's, else "about" from the script's pace. */
-function timedLines(view, voice, pkg, evidence) {
+/** Why this line's look cannot go in (shot-blocks.js blockFor: a clip or page the video already shows is not newly blocked), or null. */
+const blockOf = (pkg, blocks, line) => blockFor(pkg, blocks, line.lineId, line.look);
+/** The block a NEW run on this line would meet, for a line that is exempt from blockOf (a clip or page the video already shows): the remake route refuses it, so the screen does not offer Make it again. */
+const remakeBlockOf = (blocks, line) => (blocksLook(line.look) ? blocks[line.lineId] ?? null : null);
+
+/** Each line with its start and end: measured when the voice is this script's, else "about" from the script's pace. `blocks` = shot-blocks.js (a 3D, Paper, AI clip or Real screen line says why its look cannot go in). */
+function timedLines(view, voice, pkg, evidence, blocks) {
   const measured = voice.measured ? voice.scenes : null;
   const seconds = measured ? round2(measured.at(-1).end) : view.seconds;
   const lines = view.lines.map((line, i) => {
@@ -76,10 +84,17 @@ function timedLines(view, voice, pkg, evidence) {
       evidence: evidenceView(evidence.get(line.lineId)),
       timing,
       long3d: tooLongFor3d(timing.seconds),
+      ...(blockOf(pkg, blocks, line) ? { block: blockOf(pkg, blocks, line) } : remakeBlockOf(blocks, line) ? { remakeBlock: remakeBlockOf(blocks, line) } : {}),
     });
   });
   return { lines: freeze(lines), seconds };
 }
+
+/**
+ * A 3D line also says whether its saved full-size shot can go into the video (`canApply`, P07 C3): `ready` = shot-apply.js masterReady, which has the 3D lines
+ * only and is empty with the switch off. Every other line is returned as it was, so the answer for them (and with the switch off) does not change.
+ */
+const withApplyReady = (lines, ready) => freeze(lines.map((l) => (Object.hasOwn(ready, l.lineId) ? freeze({ ...l, canApply: ready[l.lineId] }) : l)));
 
 /** { lineId, byLook: { look: estimate } } for every line and every look, from the finished runs only (`samples` = allSamples). */
 function estimateRows(lines, samples) {
@@ -120,7 +135,7 @@ function boardOf(ctx, contentId, view, pkg, deps) {
   const { db, dataDir } = ctx;
   const voice = voiceOf(db, dataDir, contentId, pkg);
   const evidence = pkg ? lineEvidence(db, { contentId, pkg, lines: view.lines }) : new Map();
-  const { lines, seconds } = timedLines(view, voice, pkg, evidence);
+  const { lines, seconds } = timedLines(view, voice, pkg, evidence, shotBlocks(pkg, ctx.settings));
   const rows = estimateRows(lines, (deps?.samples ?? allSamples)(db));
   const queue = heavyQueue(db);
   const perLine = (look, lineId) => {
@@ -134,13 +149,14 @@ function boardOf(ctx, contentId, view, pkg, deps) {
     return each && lineCount ? each * lineCount : null;
   };
   const minutesFor = (look, lineId) => (look === 'riso' ? paperRun(lineId) : perLine(look, lineId));
-  const shotLines = lines.map((l, i) => freeze({ lineId: l.lineId, look: l.look, frame: l.frame, textHash: lineHash(view.lines[i].narration), seconds: l.timing.seconds }));
+  const shotLines = lines.map((l, i) => freeze({ lineId: l.lineId, look: l.look, frame: l.frame, textHash: lineHash(view.lines[i].narration), seconds: l.timing.seconds, block: l.block ?? null }));
   const versionId = currentVersion(db, contentId)?.id ?? null;
   const made = shotsOf(db, { contentId, versionId, lines: shotLines, queue, minutesFor, hasPicture: pictureCheck({ root: previewsRoot(dataDir), contentId, versionId }) });
   const with3d = withThreeDStates(db, made, { contentId, versionId, lines: shotLines, minutesFor, settings: ctx.settings }); // a 3D shot is an engine.reels preview job
   const withClips = withClipStates(db, { contentId, versionId, shots: with3d, pkg }); // an AI clip is a run of ai-clips.js, not a shot.render job
-  const shots = withRisoStates(db, { contentId, versionId, shots: withClips, minutesFor }); // Paper drawing is the video's one riso run
-  return freeze({ voice, lines, seconds, queue, shots, estimates: freeze({ lines: rows, totals: totalsOf(rows, shots, paperRun(lines[0]?.lineId)) }) });
+  const withPaper = withRisoStates(db, { contentId, versionId, shots: withClips, minutesFor }); // Paper drawing is the video's one riso run
+  const shots = withPickStates(db, withPaper, { contentId, lines: shotLines, settings: ctx.settings }); // a shot he chose (a clip from his reels, his own drawing): the last word on its line
+  return freeze({ voice, lines: withApplyReady(lines, masterReady(db, contentId, shotLines, ctx.settings)), seconds, queue, shots, estimates: freeze({ lines: rows, totals: totalsOf(rows, shots, paperRun(lines[0]?.lineId)) }) });
 }
 
 /** GET /api/content/:id/looks/estimates. */

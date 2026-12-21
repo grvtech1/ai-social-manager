@@ -446,6 +446,109 @@ test('mixReelAudio: size and duration caps (wav bytes, video seconds)', async ()
   } finally { rm(dir); }
 });
 
+// ---- P07 S11a (C4R): an sfx-events.json made from a receipt ----------------------------------------------------------------
+// The engine's render_events (audio_receipt.py) writes the v1 file beside its sound files: { version: 1, events: [{ file: 'sfx_<id>.wav', t, db }] }, with `t` in
+// seconds from the start of the shot and `db` the level the sound has in the stem. The file names are the ones of the folder it wrote to, so the project folder
+// is its out_dir. Below: a tiny synthetic copy of a real 5 s run (four sounds), and what the engine's range export gives for two windows [f0, f1) of it
+// (a sound is in a window when it meets it; its local time is the shot time minus f0/30; `start` is the sample the engine placed it at inside the window).
+const SHOT_EVENTS = Object.freeze([
+  { file: 'sfx_guide.wav', t: 1.4, db: -16 }, { file: 'sfx_seat.wav', t: 2.5, db: -10 },
+  { file: 'sfx_latch.wav', t: 2.7, db: -12 }, { file: 'sfx_evB.wav', t: 3.63, db: -12 },
+]);
+const WINDOWS = Object.freeze([
+  { frames: [60, 90], durationS: 1, rows: [['sfx_seat.wav', 0.5, -10, 24000], ['sfx_latch.wav', 0.7, -12, 33600]] },
+  { frames: [30, 120], durationS: 3, rows: [['sfx_guide.wav', 0.4, -16, 19200], ['sfx_seat.wav', 1.5, -10, 72000], ['sfx_latch.wav', 1.7, -12, 81600], ['sfx_evB.wav', 2.63, -12, 126240]] },
+]);
+
+/** A project folder that is the engine's out_dir: the events file and the sound files side by side. */
+function receiptProject(events) {
+  const dir = fakeProject({ sfx: false });
+  for (const file of new Set(events.map((e) => e.file))) fs.writeFileSync(path.join(dir, file), WAV_STUB);
+  fs.writeFileSync(path.join(dir, 'sfx-events.json'), `${JSON.stringify({ version: 1, events }, null, 2)}\n`);
+  return dir;
+}
+const receiptMix = (dir, durationS) => base(dir, { durationS, _durationOf: async () => durationS, audioMix: { sfx: 'sfx-events.json' } });
+/** The level and the delay (ms) the mix graph gives each sound, in event order. */
+const placedBy = (calls) => [...mixGraph(calls).matchAll(/volume=(-?[\d.]+)dB,adelay=(\d+)\|\d+/g)].map(([, db, ms]) => ({ db: Number(db), ms: Number(ms) }));
+
+test('receipt events: an sfx-events.json as the engine writes it from a receipt loads: one input per sound, each at its own ms and level', async () => {
+  const { mixReelAudio } = await import('../src/jobs/reels-audio-mix.js');
+  const dir = receiptProject(SHOT_EVENTS);
+  try {
+    const f = fakeFfmpeg();
+    const res = await mixReelAudio({ ...receiptMix(dir, 5), _ffmpeg: f });
+    assert.equal(res.sfxCount, 4);
+    const inputs = f.calls[0].args.flatMap((a, i, arr) => (arr[i - 1] === '-i' ? [a] : []));
+    assert.deepEqual(inputs.map((p) => path.basename(p)), ['vo.wav', 'sfx_guide.wav', 'sfx_seat.wav', 'sfx_latch.wav', 'sfx_evB.wav']);
+    assert.deepEqual(placedBy(f.calls), [{ db: -16, ms: 1400 }, { db: -10, ms: 2500 }, { db: -12, ms: 2700 }, { db: -12, ms: 3630 }]);
+    assert.match(mixGraph(f.calls), /amix=inputs=5:duration=longest:normalize=0/, 'the voice and the four sounds');
+    assert.match(mixGraph(f.calls), /atrim=end=5/);
+  } finally { rm(dir); }
+});
+
+test('receipt events: two sounds 50 ms apart (a pinned pair that overlap), and two at the same instant, all load: the reader merges and drops nothing', async () => {
+  const { mixReelAudio } = await import('../src/jobs/reels-audio-mix.js');
+  const pair = (second) => [{ file: 'sfx_seat.wav', t: 2.5, db: -10 }, { file: 'sfx_latch.wav', t: second, db: -12 }];
+  for (const [name, events, delays] of [['50 ms apart', pair(2.55), [2500, 2550]], ['at the same instant', pair(2.5), [2500, 2500]]]) {
+    const dir = receiptProject(events);
+    try {
+      const f = fakeFfmpeg();
+      const res = await mixReelAudio({ ...receiptMix(dir, 5), _ffmpeg: f });
+      assert.equal(res.sfxCount, 2, name);
+      assert.deepEqual(placedBy(f.calls).map((p) => p.ms), delays, name);
+      assert.match(mixGraph(f.calls), /amix=inputs=3:/, `${name}: the voice and both sounds`);
+    } finally { rm(dir); }
+  }
+});
+
+test('receipt events: a range cut (a clip trimmed to a window that does not start at 0) keeps its sounds at the window\'s own times: the offset is applied once', async () => {
+  const { mixReelAudio } = await import('../src/jobs/reels-audio-mix.js');
+  for (const { frames, durationS, rows } of WINDOWS) {
+    const dir = receiptProject(rows.map(([file, t, db]) => ({ file, t, db })));
+    try {
+      const f = fakeFfmpeg();
+      const res = await mixReelAudio({ ...receiptMix(dir, durationS), _ffmpeg: f });
+      const name = `window ${frames}`;
+      assert.equal(res.sfxCount, rows.length, name);
+      const got = placedBy(f.calls);
+      assert.deepEqual(got.map((p) => p.ms * 48), rows.map((r) => r[3]), `${name}: every sound starts at the sample the engine placed it at inside the window`);
+      assert.deepEqual(got.map((p) => p.db), rows.map((r) => r[2]), name);
+      assert.match(mixGraph(f.calls), new RegExp(`atrim=end=${durationS},asetpts`), `${name}: the mix is as long as the window`);
+    } finally { rm(dir); }
+  }
+});
+
+test('receipt events: a sound that began before the window has a negative local time in the engine\'s range export; the reader refuses the whole file, so a range file must leave it out', async () => {
+  const { mixReelAudio } = await import('../src/jobs/reels-audio-mix.js');
+  // the engine's range export of frames [78, 100) of the same shot: the seat (onset at frame 75) rings on into the window: local tS -0.1, clipped 'head', 4800 samples cut
+  const dir = receiptProject([{ file: 'sfx_seat.wav', t: -0.1, db: -10 }, { file: 'sfx_latch.wav', t: 0.1, db: -12 }]);
+  try {
+    const f = fakeFfmpeg();
+    await assert.rejects(
+      () => mixReelAudio({ ...receiptMix(dir, 22 / 30), _ffmpeg: f }),
+      (e) => e.code === 'reels_audio_input' && /sfx event 0: time must be between 0 and the video length/.test(e.message) && !e.message.includes(dir),
+    );
+    assert.equal(f.calls.length, 0, 'nothing is mixed from a file that is refused');
+  } finally { rm(dir); }
+});
+
+test('receipt events (T8): the reader puts a sound within 24 samples (half a millisecond) of its frame, far inside the 1,600-sample limit; the contact at frame 90 lands on sample 144000', async () => {
+  const { mixReelAudio } = await import('../src/jobs/reels-audio-mix.js');
+  const frames = Array.from({ length: 61 }, (_, frame) => frame);
+  const dir = receiptProject(frames.map((frame) => ({ file: 'sfx_seat.wav', t: frame / 30, db: -10 })));
+  const contact = receiptProject([{ file: 'sfx_seat.wav', t: 90 / 30, db: -10 }]);
+  try {
+    const f = fakeFfmpeg();
+    await mixReelAudio({ ...receiptMix(dir, 3), _ffmpeg: f });
+    const got = placedBy(f.calls);
+    assert.equal(got.length, 61);
+    got.forEach(({ ms }, frame) => assert.ok(Math.abs(ms * 48 - frame * 1600) <= 24, `frame ${frame}: ${ms} ms is sample ${ms * 48}, wanted ${frame * 1600}`));
+    const g = fakeFfmpeg();
+    await mixReelAudio({ ...receiptMix(contact, 6), _ffmpeg: g });
+    assert.deepEqual(placedBy(g.calls).map((p) => p.ms * 48), [144000]);
+  } finally { rm(dir); rm(contact); }
+});
+
 // ---- errors, abort, no mutation -----------------------------------------------------------------------
 
 test('mixReelAudio: an ffmpeg failure becomes reels_audio_mix_failed with absolute paths stripped; partial files are removed', async () => {

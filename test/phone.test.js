@@ -379,6 +379,42 @@ test('server (S4a): a paired phone that asks for a master or a save gets 403 lap
   }
 });
 
+// P08 C5: choosing a clip from his reels, or his own Paper drawing, for a line is laptop-only too (the same sentence as the master and the save).
+test('RED (P08 C5): the pick route is laptop-only with the sentence of the master and the save; reading a shot stays allowed', () => {
+  const entry = phoneBlockEntry('POST', '/api/content/c1/shots/s1/pick');
+  assert.equal(entry?.[2], MASTER_SENTENCE);
+  assert.equal(phoneBlocked('POST', '/api/content/cnt_abc12345/shots/l4/pick'), true);
+  for (const other of ['/api/content/c1/shots/s1/picked', '/api/content/c1/shots/s1/pick/x', '/api/content/c1/shots/pick']) assert.ok(!phoneBlocked('POST', other), other);
+  assert.equal(phoneBlockEntry('GET', '/api/content/c1/shots/s1/preview'), null);
+});
+
+test('RED server (P08 C5): a paired phone that sends a clip or a drawing gets 403 laptop_only with the sentence and the hint, before any byte is read; an unpaired phone gets the same; settings keep the generic answer', async () => {
+  const send = (headers, p, body) => call({ method: 'POST', path: p, host: PHONE_HOST, headers: { Origin: `https://${PHONE_HOST}`, 'Content-Type': 'application/octet-stream', ...headers }, body });
+  const unpaired = await send({}, '/api/content/c1/shots/s1/pick?kind=clip&versionId=ver_x&timelineBytes=2', '{}x');
+  assert.equal(unpaired.status, 403);
+  assert.deepEqual([JSON.parse(unpaired.text).error.code, JSON.parse(unpaired.text).error.message, JSON.parse(unpaired.text).error.hint], ['laptop_only', MASTER_SENTENCE, LAPTOP_HINT]);
+  const code = JSON.parse((await laptop('POST', '/api/phone/pairing', {})).text).data.code;
+  const paired = await call({ method: 'POST', path: '/pair', host: PHONE_HOST, headers: { 'Content-Type': 'application/x-www-form-urlencoded', Origin: `https://${PHONE_HOST}` }, body: `code=${code}` });
+  assert.equal(paired.status, 303);
+  const cookie = String(paired.headers['set-cookie']).split(';')[0];
+  try {
+    const phoneCsrf = (await call({ path: '/', host: PHONE_HOST, headers: { Cookie: cookie } })).text.match(/name="csrf-token" content="([^"]+)"/)[1];
+    const phone = { Cookie: cookie, 'X-CSRF-Token': phoneCsrf };
+    for (const p of ['/api/content/c1/shots/s1/pick?kind=clip&versionId=ver_x&timelineBytes=2&from=3', '/api/content/c1/shots/s1/pick?kind=drawing&versionId=ver_x']) {
+      const answer = await send(phone, p, '{}clip-bytes');
+      assert.equal(answer.status, 403, p);
+      const { error } = JSON.parse(answer.text);
+      assert.deepEqual([error.code, error.message, error.hint], ['laptop_only', MASTER_SENTENCE, LAPTOP_HINT], p);
+    }
+    const settings = await call({ method: 'PUT', path: '/api/settings', host: PHONE_HOST, headers: { ...phone, Origin: `https://${PHONE_HOST}`, 'Content-Type': 'application/json' }, body: '{}' });
+    assert.equal(settings.status, 403);
+    assert.deepEqual(JSON.parse(settings.text).error, GENERIC_LAPTOP_ONLY, 'the generic answer has no hint, byte for byte as before');
+  } finally {
+    const id = JSON.parse((await laptop('GET', '/api/phone')).text).data.devices.at(-1).id;
+    assert.equal((await laptop('DELETE', `/api/phone/devices/${id}`)).status, 200);
+  }
+});
+
 test('RED server (P09 test 11): a paired phone gets each image-post laptop-only route\'s own sentence with the hint; reading stays allowed; /api/settings keeps the generic answer', async () => {
   const code = JSON.parse((await laptop('POST', '/api/phone/pairing', {})).text).data.code;
   const paired = await call({ method: 'POST', path: '/pair', host: PHONE_HOST, headers: { 'Content-Type': 'application/x-www-form-urlencoded', Origin: `https://${PHONE_HOST}` }, body: `code=${code}` });

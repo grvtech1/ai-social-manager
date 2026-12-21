@@ -32,14 +32,14 @@ function hintView(state, note) {
   return html`<p class="mk-hint">${M.hintPlain}</p>`;
 }
 
-/** The head: heading, hint, the readout (bar, "6 of 8 ready", time left, Make the rest), Play all and Next: Post. */
+/** The head: heading, hint, the readout (bar, "6 of 8 ready", time left, Fix shot N for the first line that cannot go in, Make the rest), Play all and Next: Post. */
 export function headView(state, { note = null, busy = false } = {}) {
   const r = readout(state);
   const rest = heavyNotMade(state).length > 0 && state.canWrite;
   const length = clockText(playLength(playSpans(state)));
   const go = nextState(state);
   return html`<section class="mk-head"><div class="mk-htext"><h2>${M.heading}</h2>${hintView(state, note)}</div>
-<div class="mk-acts"><div class="mk-prog">${progressView(r.pct, r.text)}<span class="mk-rt"><b>${r.text}</b>${r.left ? html` · ${r.left}` : ''}</span>${rest ? html`<button type="button" class="btn sm" data-act="rest"${offAttr(false, busy)}>${M.makeRest}</button>` : ''}</div>
+<div class="mk-acts"><div class="mk-prog">${progressView(r.pct, r.text)}<span class="mk-rt"><b>${r.text}</b>${r.left ? html` · ${r.left}` : ''}</span>${r.fix ? html`<button type="button" class="btn sm" data-fix="${r.fix.lineId}">${r.fix.label}</button>` : ''}${rest ? html`<button type="button" class="btn sm" data-act="rest"${offAttr(false, busy)}>${M.makeRest}</button>` : ''}</div>
 <button type="button" class="btn" data-act="play"${state.lines.length ? '' : html` disabled`}>${icon('play', { small: true })}${fmt(M.playAll, { length })}</button>
 <div class="mk-next"><button type="button" class="btn k" data-act="next"${offAttr(!go.can, busy)} aria-describedby="mk-next-why">${M.next}${icon('arrow', { small: true })}</button><p class="mk-why" id="mk-next-why">${go.why}</p></div></div></section>`;
 }

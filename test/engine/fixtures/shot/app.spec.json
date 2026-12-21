@@ -1,0 +1,1 @@
+{"version":1,"title":"Shot s1","fps":30,"duration":8,"size":[1080,1920],"scenes":{"shot":"scenes/shot.js"},"beats":[{"id":"b1","a":0,"b":8,"scene":"shot","theme":"paper","hero":true,"params":{"hero":"EVERYONE","color":"#FF6B35"}}]}

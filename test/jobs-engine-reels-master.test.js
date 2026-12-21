@@ -23,7 +23,7 @@ import { startShot } from '../src/looks/shot-render.js';
 import { lineHash, wordsOf } from '../src/looks/text-hash.js';
 import { DISCLOSURE, jobDetail, jobSummary } from '../src/web/engine-reels-support.js';
 import { world as engineRoutes } from './engine-reels-world.js';
-import { shotJob } from './looks-make-helpers.js';
+import { SPLIT, shotJob } from './looks-make-helpers.js';
 import {
   callRoute, finishMaster, finishPreview, queueShotJob, real, routesOf, setLook, setStatus, tinyFile, world3d,
 } from './looks-master-helpers.js';
@@ -329,7 +329,7 @@ test('master route: a demo step with no proof of its own is 409 capture_required
 });
 
 test('the spec of a master has the preview\'s length: the route passes the line\'s seconds as the remake route does (R8-3)', async (t) => {
-  const w = world3d(t);
+  const w = world3d(t, { presenter: SPLIT });
   setLook(w, 's1', '3d');
   const router = routesOf(w);
   const made = await callRoute(router, 'POST', `/api/content/${w.item.id}/shots/s1/remake`, { versionId: w.version.id });
@@ -360,13 +360,13 @@ test('a full engine queue is a wait, not a failure: 200 with shot.state "wait", 
 
 test('guard (green before and after): master jobs on other lines do not change what Make it again counts: the waiting cap and the remade cap stay as they were', async (t) => {
   const remakeUrl = (w) => `/api/content/${w.item.id}/shots/s1/remake`;
-  const waiting = world3d(t);
+  const waiting = world3d(t, { presenter: SPLIT });
   setLook(waiting, 's1', '3d');
   for (let i = 0; i < WAITING_PER_VIDEO - 1; i += 1) shotJob(waiting.db, { contentId: waiting.item.id, lineId: `x${i}`, look: 'screen', textHash: 'h', status: 'queued' });
   queueShotJob(waiting, { lineId: 's2', mode: 'master', status: 'queued' });
   const first = await callRoute(routesOf(waiting), 'POST', remakeUrl(waiting), { versionId: waiting.version.id });
   assert.equal(first.status, 202, `a queued master is not one of the shots that wait: ${JSON.stringify(first.body)}`);
-  const remade = world3d(t);
+  const remade = world3d(t, { presenter: SPLIT });
   setLook(remade, 's1', '3d');
   for (let i = 0; i < REMAKES_PER_VIDEO - 1; i += 1) shotJob(remade.db, { contentId: remade.item.id, lineId: `y${i}`, look: 'screen', textHash: 'h', status: 'succeeded', versionId: remade.version.id });
   queueShotJob(remade, { lineId: 's2', mode: 'master', status: 'succeeded' });

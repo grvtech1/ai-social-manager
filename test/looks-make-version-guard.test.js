@@ -16,7 +16,7 @@ import { remakeShot } from '../src/looks/remake-service.js';
 import { applyPlan, listRows } from '../src/looks/line-looks.js';
 import { lineHash, wordsOf } from '../src/looks/text-hash.js';
 import { quiet } from './p1b-fixtures.js';
-import { OK_CHECKS, SIGNAL_DEPS, approvalState, setupScript } from './looks-make-helpers.js';
+import { OK_CHECKS, SIGNAL_DEPS, SPLIT, approvalState, setupScript } from './looks-make-helpers.js';
 
 async function call(router, method, url, body) {
   const u = new URL(url, 'http://127.0.0.1');
@@ -36,7 +36,7 @@ async function call(router, method, url, body) {
 
 /** A scripted video whose every line is a Text card (ready at once), so a fresh Next: Post would go through. */
 function setup() {
-  const f = setupScript();
+  const f = setupScript({ presenter: SPLIT });
   const router = createRouter();
   const ctx = { db: f.db, getSettings: () => f.settings, secrets: { has: () => false }, log: quiet };
   registerLooks(router, ctx);

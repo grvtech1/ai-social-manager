@@ -50,6 +50,43 @@ test('the key: every input, files by their content wherever they sit, image sequ
   assert.notEqual(await stageKey('compose', inputs(b), b), key, 'a changed card');
 });
 
+// P07 S10: the 'stock clip' stage of render.js is given { dir, index, asset, duration, from, to, frame, tag, fit, exact }; `exact` (a saved
+// 3D shot is played as made, never slowed or looped) must change the key by itself, and an ordinary AI clip (no `exact`) must keep its key.
+test('the key of a stock clip: `exact` changes it by itself, `exact: undefined` adds nothing, two shots never share an entry', async (t) => {
+  const dir = folder('stage-exact');
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const [a, b] = ['shot_a.mp4', 'shot_b.mp4'].map((n, i) => {
+    const file = path.join(dir, n);
+    fs.writeFileSync(file, `master ${i}`);
+    return { id: `ast_${i}`, kind: 'ai_video', path: file, sha256: `sha-${i}`, meta_json: '{"shot":{"schema":"aipop.shot/1"}}' };
+  });
+  const stage = { dir, index: 2, asset: a, duration: 2, from: 0, to: undefined, frame: { clipH: 1920, top: 0 }, tag: null, fit: true };
+  const key = await stageKey('stock clip', stage, dir);
+  assert.equal(await stageKey('stock clip', { ...stage, exact: undefined }, dir), key, 'exact: undefined adds nothing');
+  assert.notEqual(await stageKey('stock clip', { ...stage, exact: true }, dir), key, 'exact: true is another key');
+  assert.equal(await stageKey('stock clip', { ...stage, exact: true }, dir), await stageKey('stock clip', { ...stage, exact: true }, dir), 'and it is stable');
+  const other = await stageKey('stock clip', { ...stage, asset: b, exact: true }, dir);
+  assert.notEqual(other, await stageKey('stock clip', { ...stage, exact: true }, dir), 'two shots on one video: two entries');
+  assert.notEqual(await stageKey('stock clip', { ...stage, asset: b }, dir), key, 'also when neither is exact');
+});
+
+// P07 S11a (C4R): the key of a stock clip follows the master's bytes, not its name, its row or its time: a preview swapped in under the master's own name cannot be served from the cache.
+test('the key of a stock clip: a master replaced in place (same path, same asset row, same manifest) is another key; the same bytes with a new time are not', async (t) => {
+  const dir = folder('stage-swap');
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'shot.mp4');
+  fs.writeFileSync(file, 'full-size master bytes');
+  const asset = { id: 'ast_swap', kind: 'ai_video', path: file, sha256: 'sha-swap', meta_json: '{"shot":{"schema":"aipop.shot/1"}}' };
+  const stage = { dir, index: 0, asset, duration: 2, from: 0, to: undefined, frame: { clipH: 1920, top: 0 }, tag: null, fit: true, exact: true };
+  const key = await stageKey('stock clip', stage, dir);
+  fs.writeFileSync(file, 'preview');
+  assert.notEqual(await stageKey('stock clip', stage, dir), key, 'a preview under the master\'s name');
+  fs.writeFileSync(file, 'full-size master bytes');
+  const later = new Date(Date.now() + 5000);
+  fs.utimesSync(file, later, later);
+  assert.equal(await stageKey('stock clip', stage, dir), key, 'the same bytes, saved again: the same entry');
+});
+
 test('cachedStage: made once, then copied for the same inputs; never stored when the disk is short', async (t) => {
   const [a, b, c] = [folder('stage-run-a'), folder('stage-run-b'), folder('stage-run-c')];
   t.after(() => [a, b, c].forEach((d) => fs.rmSync(d, { recursive: true, force: true })));
