@@ -44,6 +44,15 @@ test('Results has its own lazy route', async () => {
   assert.equal(typeof ROUTES.results, 'function');
 });
 
+test('Settings has its own lazy route: #/settings no longer falls back to Home, and its group and field are kept', async () => {
+  const { ROUTES } = await import('../public/v5/core/routes.js');
+  const names = Object.keys(ROUTES);
+  assert.deepEqual(resolveRoute('#/settings', names), { name: 'settings', rest: [], params: {} });
+  assert.deepEqual(resolveRoute('#/settings/voice?field=production.editorCards', names), { name: 'settings', rest: ['voice'], params: { field: 'production.editorCards' } });
+  assert.equal(typeof ROUTES.settings, 'function', 'loaded only when opened');
+  assert.equal(resolveRoute('#/settings', known).name, 'home', 'with the old list of one route it still falls back');
+});
+
 test('a fragment that is not a route is left alone (null)', () => {
   assert.equal(resolveRoute('#view', known), null);
 });

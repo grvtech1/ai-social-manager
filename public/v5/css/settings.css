@@ -1,0 +1,95 @@
+/* App v5 Settings (UI3 parity, slice A): the Settings link in the top bar, the group menu, the cards of fields, the save bar, and the
+   links inside sentences. Light surfaces only; the Save button is the black button; the switch is the one from the Post screen (.tg). */
+.top .settings-link { min-height: 44px; display: inline-flex; align-items: center; padding: 0 12px; border: 1px solid var(--dash); border-radius: 12px; background: var(--card); font-weight: 700; }
+.top .settings-link:hover, body:has(.set-page) .settings-link { border-color: var(--ink); background: var(--yellow); }
+
+.tlink { color: var(--link); font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
+.tlink:hover { text-decoration-thickness: 2px; }
+
+.set-page { padding-top: 6px; padding-bottom: 24px; }
+/* The Save bar is sticky at the bottom: a control that takes focus must scroll to ABOVE it (WCAG 2.2 focus not obscured). The page scrolls as a
+   whole, so the room is kept on the root. The bar is one row on a laptop and wraps to three on a phone, hence the two sizes. */
+html:has(.set-page) { scroll-padding-bottom: 8rem; }
+.set-head h1 { font-size: 26px; font-weight: 900; letter-spacing: -.02em; }
+.set-intro, .set-about { margin-top: 4px; color: var(--muted); max-width: 70ch; }
+.set-back { margin-top: 6px; }
+.set-back .tlink { display: inline-flex; align-items: center; min-height: 44px; }
+.set-note { margin-top: 12px; padding: 8px 12px; border-radius: 12px; background: var(--card); border: 1.5px solid var(--line); font-size: 13px; color: var(--ink2); max-width: 70ch; }
+.set-note[data-tone="warn"] { background: var(--warn-soft); border-color: var(--warn-soft-line); color: var(--warn-ink); }
+.set-note[data-tone="info"] { background: var(--well); font-weight: 700; }
+.set-card .set-note { margin: 0 0 12px; }
+
+.set-layout { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 20px; margin-top: 16px; align-items: start; }
+.set-nav ul { list-style: none; display: grid; gap: 6px; position: sticky; top: 12px; }
+.set-go { width: 100%; min-height: 44px; padding: 8px 14px; text-align: left; border-radius: 12px; border: 1.5px solid var(--line); background: var(--card); font-weight: 700; font-size: 14px; }
+.set-go:hover { border-color: var(--ink); }
+.set-go[aria-current="true"] { background: var(--yellow); border-color: var(--ink); }
+
+.set-panel h2 { font-size: 20px; font-weight: 900; letter-spacing: -.01em; }
+.set-about { margin-bottom: 14px; }
+.set-card { margin-bottom: 16px; padding: 16px 18px 18px; border-radius: 22px; background: var(--card); box-shadow: var(--sh); min-width: 0; }
+.set-card h3 { margin-bottom: 12px; font-size: 15px; font-weight: 900; }
+.set-fields { display: grid; gap: 18px; max-width: 640px; }
+.set-ctl, .set-ro { min-width: 0; }
+
+.set-label { display: block; margin-bottom: 4px; font-weight: 700; font-size: 13.5px; }
+.set-hint { display: block; margin-top: 4px; font-size: 12.5px; color: var(--muted); }
+.set-in { display: block; width: 100%; min-height: 44px; padding: 8px 12px; border-radius: 12px; border: 1.5px solid var(--dash); background: var(--card); font-size: 14px; }
+.set-in:hover { border-color: var(--ink); }
+textarea.set-in { min-height: 96px; resize: vertical; }
+.set-in[aria-invalid="true"] { border-color: var(--red); }
+.set-err { margin-top: 4px; font-size: 12.5px; font-weight: 700; color: var(--red); }
+
+.set-seg { min-width: 0; border: 0; }
+.set-seg legend { padding: 0; }
+.set-seg-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.set-opt { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 6px 12px; border: 1.5px solid var(--line); border-radius: 12px; background: var(--card); font-weight: 700; font-size: 13.5px; cursor: pointer; }
+.set-opt input { width: 18px; height: 18px; accent-color: var(--ink); }
+.set-opt:has(input:checked) { background: var(--yellow); border-color: var(--ink); }
+.set-opt:has(:focus-visible) { outline: 3px solid var(--blue); outline-offset: 2px; }
+
+.set-sw { display: flex; justify-content: space-between; align-items: center; gap: 16px; }
+.set-sw-text { min-width: 0; }
+.set-sw .tg { min-height: 44px; }
+
+.set-colour { display: flex; align-items: center; gap: 10px; }
+.set-pick { width: 56px; height: 44px; padding: 2px; border: 1.5px solid var(--dash); border-radius: 10px; background: var(--card); }
+.set-hex { font-family: Mono, monospace; font-size: 13px; color: var(--muted); }
+
+.set-more { margin-top: 14px; padding-top: 6px; border-top: 1px dashed var(--dash); }
+.set-more summary { display: flex; align-items: center; min-height: 44px; font-weight: 700; font-size: 13.5px; cursor: pointer; }
+.set-more .set-fields { margin-top: 12px; }
+
+.set-ro { display: flex; justify-content: space-between; gap: 16px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.set-ro-l { font-weight: 700; }
+.set-ro-v { color: var(--muted); text-align: right; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* One small bar: the count and the buttons, with the status line under them inside it. Alone (after a save) the status is one quiet line. */
+.set-bar { position: sticky; bottom: 0; z-index: 5; margin-top: 12px; }
+.set-savebar { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; padding: 10px 16px; border-radius: 16px; background: var(--yellow); border: 1.5px solid var(--ink); box-shadow: var(--sh); font-weight: 700; }
+.set-count { margin: 0; }
+.set-act { display: flex; gap: 8px; flex-wrap: wrap; }
+.set-act .btn { min-height: 44px; }
+.set-savebar .set-status { flex: 1 0 100%; margin: 0; padding: 0; font-size: 13px; font-weight: 700; color: var(--ink); }
+.set-savebar .set-status[data-tone="error"] { padding-left: 8px; border-left: 4px solid var(--red); }
+.set-bar > .set-status { margin: 0; padding: 4px 12px; border-radius: 10px; font-size: 13px; font-weight: 700; background: var(--ok-bg); color: var(--green); }
+.set-bar > .set-status[data-tone="error"] { background: var(--red-bg); color: var(--red); }
+.set-all { display: block; margin-top: 2px; font-style: italic; }
+.set-live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.set-older { margin-top: 24px; font-size: 13px; color: var(--muted); max-width: 70ch; }
+.set-older b { color: var(--ink2); }
+
+@media (max-width: 640px) {
+  html:has(.set-page) { scroll-padding-bottom: 13rem; }
+  .top .settings-link { padding: 0 8px; font-size: 12px; }
+  .set-layout { grid-template-columns: minmax(0, 1fr); }
+  .set-nav ul { position: static; display: flex; flex-wrap: wrap; }
+  .set-go { width: auto; }
+  .set-card { padding: 14px; }
+  .set-sw, .set-ro { flex-direction: column; align-items: flex-start; gap: 6px; }
+  .set-ro-v { text-align: left; }
+}
+/* At 320 the top bar has 155px for its links: the Settings link gives up its padding so Results and Settings can share one row (the bar must not grow). */
+@media (max-width: 375px) {
+  .top .settings-link { padding: 0 6px; font-size: 11.5px; }
+}

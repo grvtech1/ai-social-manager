@@ -7,4 +7,5 @@ export const ROUTES = Object.freeze({
   review: () => import('../features/review/review.route.js'),
   script: () => import('../features/script/script.route.js'),
   make: () => import('../features/make/make.route.js'),
+  settings: () => import('../features/settings/settings.route.js'),
 });

@@ -76,7 +76,7 @@ test('at most 5 phones; the 6th is refused until one is removed', () => {
 });
 
 test('a phone cannot manage secrets, settings, Telegram, sources, backups, accounts, pairing, delete recordings or stop the app', () => {
-  for (const [m, p] of [['PUT', '/api/secrets/youtube_client'], ['DELETE', '/api/secrets/x'], ['PUT', '/api/settings'], ['POST', '/api/ops/restore'],
+  for (const [m, p] of [['PUT', '/api/secrets/youtube_client'], ['DELETE', '/api/secrets/x'], ['PUT', '/api/settings'], ['PUT', '/api/brand-memory'], ['POST', '/api/ops/restore'],
     ['POST', '/api/ops/shutdown'], ['POST', '/api/accounts/youtube/connect'], ['POST', '/api/phone/pairing'], ['GET', '/api/phone'], ['GET', '/launch'], ['GET', '/oauth/youtube/callback'],
     ['POST', '/api/telegram/pair'], ['GET', '/api/telegram'], ['POST', '/api/telegram/unpair'], ['POST', '/api/jobs/run/ops.backup'], ['POST', '/api/jobs/run/ops.prune'],
     ['DELETE', '/api/assets/ast_1'], ['DELETE', '/api/sources/src_1'], ['POST', '/api/sources'], ['POST', '/api/ops/backup/verify'], ['POST', '/api/content/cnt_1/pages/capture'], ['POST', '/api/content/cnt_1/storyboard']]) {
@@ -339,6 +339,10 @@ test('server (PS0): a laptop-only route with its own sentence answers it with th
     const settings = await phoneSend('PUT', '/api/settings');
     assert.equal(settings.status, 403);
     assert.deepEqual(settings.error, GENERIC_LAPTOP_ONLY, 'the generic answer has no hint, byte for byte as before PS0');
+
+    const memory = await phoneSend('PUT', '/api/brand-memory'); // the same gate over HTTP: the page hiding the controls is not the protection
+    assert.equal(memory.status, 403);
+    assert.equal(memory.error.code, 'laptop_only');
   } finally {
     const id = JSON.parse((await laptop('GET', '/api/phone')).text).data.devices.at(-1).id;
     assert.equal((await laptop('DELETE', `/api/phone/devices/${id}`)).status, 200);
@@ -486,4 +490,14 @@ test('S4a: phoneBlockEntry names the master route and the promote route, with th
   assert.equal(phoneBlockEntry('POST', '/api/content/c1/shots/s1/remake')[2], 'Shots are made at the laptop: the next render needs your attention there.', 'the remake sentence is unchanged');
   assert.equal(phoneBlockEntry('PUT', '/api/settings')[2], undefined, 'settings keeps the generic answer');
   assert.equal(phoneBlockEntry('POST', '/api/content/c1/shots/s1/other'), null, 'only these two routes are named');
+});
+
+test('a phone cannot write to a sub-path of the brand memory either (the row blocks the path and everything under it); reading stays open', () => {
+  for (const [m, p] of [['PUT', '/api/brand-memory'], ['PUT', '/api/brand-memory/'], ['PUT', '/api/brand-memory/notes'], ['POST', '/api/brand-memory/import'], ['DELETE', '/api/brand-memory/x']]) {
+    assert.ok(phoneBlocked(m, p), `${m} ${p}`);
+  }
+  for (const [m, p] of [['GET', '/api/brand-memory'], ['GET', '/api/brand-memory/notes'], ['HEAD', '/api/brand-memory/notes']]) {
+    assert.ok(!phoneBlocked(m, p), `${m} ${p}`);
+  }
+  assert.ok(!phoneBlocked('PUT', '/api/brand-memory-other'), 'a different name that only starts the same is not this row');
 });

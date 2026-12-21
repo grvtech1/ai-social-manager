@@ -1,5 +1,6 @@
 // App v5 P1A (PR 2): the Post screen renderers. Pure: model in, markup out (core/html.js escapes every value). No style attributes.
 import { html } from '../../core/html.js';
+import { linked } from '../../ui/text-links.js';
 import { aiPick } from '../../ui/ai-pick.js';
 import { icon } from '../../ui/icons.js';
 import { STRINGS, fmt } from '../../strings/en.js';
@@ -128,7 +129,7 @@ export function platformsView(rows, { fbBusy = false } = {}) {
       ? html`<button type="button" class="btn sm y" data-fbfix="make"${fbBusy ? html` disabled` : ''}>${fbBusy ? P.makingFb : P.makeFb}</button>`
       : '';
     const tg = html`<button type="button" class="tg${r.on ? ' on' : ''}" role="switch" aria-checked="${r.on ? 'true' : 'false'}" data-pf="${r.key}" aria-label="${r.name}"${r.canPost ? '' : html` disabled`}><span class="trk" aria-hidden="true"></span>${r.on ? P.on : P.off}</button>`;
-    return html`<div class="pl${r.canPost ? '' : ' bad'}"><span class="lg lg-${r.key}">${icon(LOGO[r.key])}</span><div><b>${r.name}</b><span class="d">${r.canPost ? r.note : r.reason}</span></div><div class="rt">${fix}${tg}</div></div>`;
+    return html`<div class="pl${r.canPost ? '' : ' bad'}"><span class="lg lg-${r.key}">${icon(LOGO[r.key])}</span><div><b>${r.name}</b><span class="d">${r.canPost ? r.note : linked(r.reason)}</span></div><div class="rt">${fix}${tg}</div></div>`;
   })}</div>`;
 }
 

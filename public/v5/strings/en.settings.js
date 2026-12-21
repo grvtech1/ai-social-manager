@@ -1,0 +1,47 @@
+// App v5: the Settings screen words (UI3 parity, slice A: the Reel engine and sound, Brand and look, Voice and video and Publishing rules
+// settings). Kept apart from en.js to keep that file under 800 lines. The names and hints of each setting are the older screens' own words
+// (STRINGS.settingsB in public/v2/strings/en.settings.js); only the frame of the page is written here.
+// Same rules as en.js: simple English, no Hinglish, no emoji. Pure: no imports. {n} is filled in by code.
+export const settings = Object.freeze({
+  title: 'Settings',
+  link: 'Settings', // the top bar link
+  intro: 'Change how your videos are made and where they go. A change counts only after you press Save.',
+  sectionsLabel: 'Settings sections',
+  groups: Object.freeze({ 'reel-engine': 'Reel engine and sound', brand: 'Brand and look', voice: 'Voice and video', rules: 'Publishing rules' }),
+  about: Object.freeze({
+    'reel-engine': 'The 3D reel engine, sound effects and cuts.',
+    brand: 'Who you are on screen: your name, colours, card styles, presenter and the notes the AI keeps in mind.',
+    voice: 'How your videos sound and look when they are made: the voice, the captions, the video and your recordings.',
+    rules: 'When and where videos go out, what the app may do by itself, and how it treats comments.',
+  }),
+  more: 'More options ({n})',
+  allVideos: 'This changes it for all your videos.', // under the switches that act on every video
+  notSet: 'Not set', // a colour with no saved value: nothing is sent until one is picked
+  // Our own words for the older note on the automatic rules: this screen has cards, not tabs.
+  autoOnly: 'These rules apply only when "How videos go out" is set to "Post by itself" (in the card called When and where).',
+  on: 'On',
+  off: 'Off',
+  saveHint: 'Press Ctrl+S to save your changes.',
+  phoneLine: 'Change this at the laptop',
+  loading: 'Loading your settings…',
+  loadFailed: 'Your settings did not load. Try again.',
+  retry: 'Try again',
+  olderTitle: 'Older screens',
+  olderHelp: 'Accounts, AI and safety are still in the older screens.',
+  olderLink: 'Open the older screens',
+  leave: 'You have changes that are not saved. If you leave now they are lost. Leave anyway?',
+  bar: Object.freeze({
+    region: 'Unsaved changes',
+    unsaved: Object.freeze({ one: '{n} unsaved change', other: '{n} unsaved changes' }),
+    save: Object.freeze({ one: 'Save {n} change', other: 'Save {n} changes' }),
+    discard: 'Discard',
+  }),
+  // What the server's refusals say here, in plain words (the server's own sentence for these two names a file).
+  refusal: Object.freeze({
+    laptop: 'Change this at the laptop.',
+    local: 'This setting can only be changed on the laptop itself, outside this page.',
+    other: 'The app did not accept this change.',
+    stale: 'This page is out of date. Reload it, then save again.',
+    more: 'And {n} more.',
+  }),
+});

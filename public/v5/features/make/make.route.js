@@ -8,7 +8,7 @@ import { STRINGS, fmt } from '../../strings/en.js';
 import { loadMake, makeApi, plainError } from './make.api.js';
 import { fromMake, nextState } from './make.data.js';
 import { hasActiveShot } from './board.model.js';
-import { selectedLine, moveSelection, defaultSelection } from './shot.model.js';
+import { selectedLine, moveSelection, hintedSelection } from './shot.model.js';
 import { loadingView, errorView } from './states.view.js';
 import { createPoller, createRefresher, afterFailure } from './make.poll.js';
 import { createDrawer } from './make.draw.js';
@@ -56,11 +56,12 @@ function wireRefresh(ctx, box) {
 }
 
 /** The screen's shared parts: the state, the ui, the calls, and the controllers that use them. */
-function createContext(view, id) {
+function createContext(view, id, { call = api, shot = null } = {}) {
   const stop = new AbortController();
   const box = { alive: true, state: null, preflight: undefined, ui: FIRST_UI };
+  let hint = shot; // the shot a return link named: used for the first screen only, then he is the one who chooses
   const ctx = {
-    id, view, calls: makeApi(api), choose: chooseFiles, signal: stop.signal,
+    id, view, api: call, calls: makeApi(call), choose: chooseFiles, signal: stop.signal,
     get state() { return box.state; },
     get ui() { return box.ui; },
     set: (patch) => { box.ui = { ...box.ui, ...patch }; },
@@ -68,7 +69,7 @@ function createContext(view, id) {
     go: (hash) => { window.location.hash = hash; },
     here: () => box.alive && view.querySelector('.make-page') !== null,
     $: (sel) => view.querySelector(sel),
-    adopt: (state, preflight) => { box.state = state; box.preflight = preflight; box.ui = { ...FIRST_UI, selected: defaultSelection(state) }; },
+    adopt: (state, preflight) => { box.state = state; box.preflight = preflight; box.ui = { ...FIRST_UI, selected: hintedSelection(state, hint) }; hint = null; },
   };
   wireRefresh(ctx, box);
   // W1.4: the words he types in "What the clip shows" are kept in the browser until the shot is sent.
@@ -101,7 +102,7 @@ function createLoader(ctx) {
     ctx.view.innerHTML = String(loadingView());
     ctx.view.removeAttribute('aria-busy');
     try {
-      const got = await loadMake(api, ctx.id);
+      const got = await loadMake(ctx.api, ctx.id);
       if (!ctx.alive()) return;
       const s = fromMake(got.make, got);
       if (!s.ok) throw new Error(M.answerBroken); // a null or garbled answer is a load error, never "no lines"
@@ -109,6 +110,8 @@ function createLoader(ctx) {
       ctx.set(ctx.shotDrafts.restore(s.lines)); // typing kept from before, with its notice
       ctx.drawer.mountShell();
       ctx.draw();
+      // Opened on a shot a return link named (not the first one): bring its card into view, as choosing it by hand does.
+      if (ctx.ui.selected && ctx.ui.selected !== s.lines[0]?.lineId) ctx.$(`[data-shot="${CSS.escape(ctx.ui.selected)}"]`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
       ctx.poller.resume(); // Try again after a stop starts the polling over
       loadWave(ctx);
       ctx.voiceWords.load(); // W0.3: the words a ZONOS voice run stopped on (nothing when there are none)
@@ -173,10 +176,11 @@ function createEvents(ctx, loader) {
   return Object.freeze({ onClick, onKey });
 }
 
-export async function mount(view, route) {
+/** mount(view, route, deps?) -> cleanup. deps (tests): api. #/make/<id>?shot=<line id> opens with that shot selected (when the video has it). */
+export async function mount(view, route, deps = {}) {
   const id = route.rest[0];
   if (!id || !ID.test(id)) { view.innerHTML = plainPage(M.noId); view.removeAttribute('aria-busy'); return () => {}; }
-  const ctx = createContext(view, id);
+  const ctx = createContext(view, id, { call: deps.api ?? api, shot: typeof route.params?.shot === 'string' ? route.params.shot : null });
   const loader = createLoader(ctx);
   const events = createEvents(ctx, loader);
   view.addEventListener('click', events.onClick, { signal: ctx.signal });

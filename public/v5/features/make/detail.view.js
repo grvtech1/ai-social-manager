@@ -2,6 +2,7 @@
 // why it has this look (the AI PICK note, or "You chose this look"), the "Show this line as" tiles, and the side buttons
 // ("Make it again", "Undo last change") with the note under them. Off on the phone with "Change this at the laptop".
 import { html } from '../../core/html.js';
+import { linked } from '../../ui/text-links.js';
 import { icon } from '../../ui/icons.js';
 import { aiPick } from '../../ui/ai-pick.js';
 import { STRINGS, fmt } from '../../strings/en.js';
@@ -10,6 +11,7 @@ import { fullShot, panelTiles, reuseButton, reuseNote, sideButtons } from './sho
 import { frameView, watchView } from './board.view.js';
 import { freshView, previewTag, sourceView } from './preview.view.js';
 import { optionsView } from './options.view.js';
+import { makeReturn } from '../../core/return-target.js';
 import { offAttr } from './off.js';
 
 const M = STRINGS.make;
@@ -64,10 +66,10 @@ const waitView = (wait) => (wait?.message
   ? html`<p class="mk-wait" role="status"><b>${M.waitTitle}</b> ${wait.message} <span class="mk-fix"><b>${M.state.fix}</b> ${wait.fix || M.fixGeneric}</span></p>` : '');
 
 /** The full-size 3D shot of the line (P06 C1): its state sentence, why it waits or failed, and its one button; or the one off sentence. Nothing for any other line. */
-function fullView(state, line, { busy, savedNow }) {
+function fullView(state, line, { busy, savedNow, back }) {
   const f = fullShot(state, line, { savedNow });
   if (!f) return '';
-  if (f.off) return html`<p class="mk-why mk-full-off">${f.off}</p>`;
+  if (f.off) return html`<p class="mk-why mk-full-off">${linked(f.off, { back })}</p>`;
   const b = f.button;
   const button = b ? html`<button type="button" class="btn sm" data-act="${b.act}"${offAttr(b.off, b.why !== '' || busy)}${b.see ? html` aria-describedby="${b.see}"` : b.why ? html` aria-describedby="mk-full-why"` : ''}>${b.label}</button>
 ${b.why && state.canWrite ? html`<p class="mk-why" id="mk-full-why">${b.why}</p>` : ''}` : '';
@@ -82,14 +84,14 @@ function reuseView(state, line, { busy, reuseFrom }) {
   return html`<div class="mk-reuse">${start}<button type="button" class="btn sm" data-act="${b.act}"${offAttr(b.off, busy)}>${b.label}</button></div>`;
 }
 
-function sideBox(state, line, { session, busy, error, remaking, shotTexts, shotNotes, wait, savedNow, reuseFrom }) {
+function sideBox(state, line, { session, busy, error, remaking, shotTexts, shotNotes, wait, savedNow, reuseFrom, back }) {
   const b = sideButtons(state, line, session);
   const phone = !state.canWrite;
   const remakeWait = b.remake.disabled || busy || remaking === line.lineId;
   const remake = b.remake.hidden ? '' : html`<button type="button" class="btn sm" data-act="remake"${offAttr(phone, remakeWait)}${b.remakeSeen ? html` aria-describedby="${b.remakeSeen}"` : ''}>${icon('redo', { small: true })}${remaking === line.lineId ? M.remaking : b.remake.label}</button>
 ${b.remakeWhy && state.canWrite ? html`<p class="mk-why" id="mk-remake-why">${b.remakeWhy}</p>` : ''}`;
   return html`<div class="box mk-side">${b.laptop ? html`<p class="mk-laptop" role="status">${b.laptop}</p>` : ''}${shotTextBox(state, line, shotTexts, shotNotes)}
-${remake}${waitView(wait)}${fullView(state, line, { busy, savedNow })}${reuseView(state, line, { busy, reuseFrom })}
+${remake}${waitView(wait)}${fullView(state, line, { busy, savedNow, back })}${reuseView(state, line, { busy, reuseFrom })}
 <button type="button" class="btn sm q" data-act="undo"${offAttr(phone, b.undo.disabled || busy)}>${icon('undo', { small: true })}${b.undo.label}</button>
 ${watchLink(state, line)}<p class="mk-note">${b.note}</p>${b.makeNote ? html`<p class="mk-note mk-paper-run">${b.makeNote}</p>` : ''}${errorView(error)}</div>`;
 }
@@ -101,7 +103,9 @@ export const errorView = (error) => (error?.message ? html`<p class="mk-err" rol
 export function detailView(state, line, { session = {}, busy = false, error = null, remaking = null, shotTexts = {}, shotNotes = {}, wait = null, savedNow = [], reuseFrom = {} } = {}) {
   if (!line) return '';
   const mine = error?.where === 'shot' ? error : null;
+  // A sentence that sends him to a Settings switch remembers this video and this shot, so Settings can bring him back to it (U1a).
+  const back = makeReturn({ route: 'make', id: state.id, shot: line.lineId, n: line.n });
   return html`<section class="mk-sel" aria-labelledby="mk-sel-h">${shotBox(state, line)}
-<div class="box mk-optbox"><h3>${M.showAs}</h3>${optionsView(panelTiles(state, line), { lang: state.lang, busy })}</div>
-${sideBox(state, line, { session, busy, error: mine, remaking, shotTexts, shotNotes, wait: wait?.lineId === line.lineId ? wait : null, savedNow, reuseFrom })}</section>`;
+<div class="box mk-optbox"><h3>${M.showAs}</h3>${optionsView(panelTiles(state, line), { lang: state.lang, busy, back })}</div>
+${sideBox(state, line, { session, busy, error: mine, remaking, shotTexts, shotNotes, wait: wait?.lineId === line.lineId ? wait : null, savedNow, reuseFrom, back })}</section>`;
 }

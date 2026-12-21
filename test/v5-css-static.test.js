@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 const DIR = path.resolve('public/v5/css');
-const FILES = ['tokens.css', 'base.css', 'components.css', 'home.css', 'post.css', 'edit.css', 'script.css', 'make.css', 'results.css', 'review.css']; // P1C: the Edit screen; P1B: the Script screen; P1D: the Make screen
+const FILES = ['tokens.css', 'base.css', 'components.css', 'home.css', 'post.css', 'edit.css', 'script.css', 'make.css', 'results.css', 'review.css', 'settings.css']; // UI3 Settings; P1C: the Edit screen; P1B: the Script screen; P1D: the Make screen
 const FAINT = '#6F6D66';
 // The only selectors that may have a dark background: small controls, never a surface.
 const DARK_OK = ['.mark', '.btn.k', '.pick .k', '.tg.on .trk'];
@@ -65,6 +65,12 @@ const bgOf = (rule, tk) => coloursIn(resolve(rule.decls['background-color'] ?? r
 
 test('the v5 stylesheets exist', () => {
   for (const f of FILES) assert.ok(fs.existsSync(path.join(DIR, f)), f);
+});
+
+test('the v5 shell links every stylesheet of the list, once, and no other v5 stylesheet', () => {
+  const shell = fs.readFileSync(path.resolve('public/v5/index.html'), 'utf8');
+  const linked = [...shell.matchAll(/<link rel="stylesheet" href="\/v5\/css\/([\w.-]+)">/g)].map((m) => m[1]);
+  assert.deepEqual([...linked].sort(), [...FILES].sort());
 });
 
 test('no violet anywhere, pale lilac included (the Text card is the v5 yellow)', () => {
@@ -200,4 +206,31 @@ test('the On/Off switch follows the approved mock: On = ink track with a yellow 
   assert.ok(decl('.tg .trk::after', 'left'), 'Off: the knob sits on the left');
   assert.ok(!/ffe14d/.test(decl('.tg.on', 'background')), 'the whole switch is no longer a yellow pill');
   assert.equal(decl('.tg .trk::after', 'content'), "''", 'the knob is drawn: a pseudo-element without content is not shown');
+});
+
+// UI3 Settings fix round (B-b2): the sticky Save bar must not hide the control that has focus (WCAG 2.2 "focus not obscured"), and it must stay small.
+// Only the browser can measure it (the lead's driver does); these hold the rules that make it work.
+test('Settings: the page scrolls a focused control clear of the sticky bar (scroll-padding-bottom on the scroller), more on a phone', () => {
+  const css = read('settings.css');
+  const rem = (re) => Number(re.exec(css)?.[1] ?? 0);
+  const base = rem(/html:has\(\.set-page\)\s*\{[^}]*scroll-padding-bottom:\s*([\d.]+)rem/);
+  assert.ok(base >= 7, `desktop: at least the bar's height and a margin (found ${base}rem)`);
+  const phone = /@media \(max-width: 640px\)\s*\{[\s\S]*?html:has\(\.set-page\)\s*\{[^}]*scroll-padding-bottom:\s*([\d.]+)rem/.exec(css);
+  assert.ok(phone && Number(phone[1]) >= 12, 'phone: the bar wraps to more rows, so more room');
+  assert.match(css, /\.set-page\s*\{[^}]*padding-bottom:\s*\d+px/, 'the last card can scroll clear of the bar');
+});
+
+test('Settings: the status line sits inside the bar under the buttons (full width, small), and alone it is one quiet line that is not sticky', () => {
+  const css = read('settings.css');
+  assert.match(css, /\.set-savebar \.set-status\s*\{[^}]*flex:\s*1 0 100%/, 'a row of its own under the buttons');
+  assert.match(css, /\.set-savebar \.set-status\s*\{[^}]*margin:\s*0/);
+  assert.match(css, /\.set-bar > \.set-status\s*\{[^}]*font-size:\s*13px/, 'alone: one small line');
+  assert.doesNotMatch(css, /\.set-status\s*\{[^}]*margin-bottom:\s*8px/, 'no extra strip above the bar');
+  assert.match(css, /\.set-bar\s*\{[^}]*position:\s*sticky[^}]*bottom:\s*0/);
+});
+
+test('Settings: the line that says a switch changes every video is quiet, and the top bar links stay compact on a very narrow screen', () => {
+  const css = read('settings.css');
+  assert.match(css, /\.set-all\s*\{/);
+  assert.match(css, /@media \(max-width: 375px\)\s*\{[\s\S]*?\.top \.settings-link\s*\{[^}]*padding:\s*0 6px/, 'the Settings link is as narrow as it can be at 320');
 });

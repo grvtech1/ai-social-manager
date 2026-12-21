@@ -14,6 +14,9 @@ export const selectedLine = (state, lineId) => state.lines.find((l) => l.lineId 
 
 export const defaultSelection = (state) => state.lines[0]?.lineId ?? null;
 
+/** The shot a return link names ('?shot=<line id>'), only when the loaded video really has that line; anything else opens the first line. */
+export const hintedSelection = (state, lineId) => (typeof lineId === 'string' ? state.lines.find((l) => l.lineId === lineId)?.lineId : undefined) ?? defaultSelection(state);
+
 /** The time a tile shows: made already, the server's history label, "no history yet", or "not checked". Never a made-up number. */
 function estimateText(state, line, key, made) {
   if (made) return M.estReady;

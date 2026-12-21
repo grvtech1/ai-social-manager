@@ -1,0 +1,132 @@
+// App v5 (UI3 Settings): what the drawn Settings screen does. It opens the model, draws the page, and wires typing, the switches, the group menu,
+// Save, Discard, Ctrl+S and the leave guard. Saving is the older screens' own save controller (only changed fields are sent); this file adds the
+// parts the screen needs around it: focus after a refusal, the field a refusal names, a page that turns read-only when the server says "laptop
+// only", and a late answer that must not draw on another page. Browser only: the rules are in settings.model.js and the markup in settings.view.js.
+import { createSaveController, guardLeaving } from '../../../v2/features/settings/settings-b.save.js';
+import { STRINGS as V2 } from '../../../v2/strings/en.js';
+import { settings as W } from '../../strings/en.settings.js';
+import { openModel, defOf, parseFor, hiddenErrors } from './settings.model.js';
+import { pageView, barView } from './settings.view.js';
+import { rawOf, flipSwitch, showError, syncShown, reveal, resetBox, boxOf } from './settings.dom.js';
+
+const SAVED_EVENT = 'app:settings-changed'; // the older screens send it after a save, so the shell can read the new state
+
+/**
+ * deps: target { group, field }, win, doc, request(method, path, body), listen(type, fn) on the view, stops[] (cleanup functions),
+ * isAlive() (false once the page was left), leave (the leave guard's setter; the shared one by default).
+ */
+export function drawPage(view, data, { target, back = null, win, doc, request, listen, stops, isAlive, leave }) {
+  const model = openModel({ data, hostname: win?.location?.hostname });
+  const { store } = model;
+  // readOnly can turn on later (the server said "laptop only" to a page that thought it was a laptop); running counts the requests in flight.
+  const state = { readOnly: model.readOnly, current: target.group, status: null, running: 0, refusal: null };
+  const $ = (selector) => view.querySelector(selector);
+  const live = (fn) => (...args) => (isAlive() ? fn(...args) : undefined); // an answer that comes after the page was left draws nothing
+
+  const paintBar = (count) => {
+    if (state.status?.tone === 'ok' && count > 0) state.status = null; // a new change ends "Saved"
+    const slot = $('#set-bar');
+    if (slot) slot.innerHTML = String(barView({ count, status: state.status, readOnly: state.readOnly, back }));
+  };
+  const paintPage = () => {
+    view.innerHTML = String(pageView({ ...model, readOnly: state.readOnly }, { current: state.current, back }));
+    paintBar(store.count());
+  };
+  const say = (kind, text) => { const line = $(kind === 'assertive' ? '#set-alert' : '#set-say'); if (line) line.textContent = text; };
+  const focusStatus = () => { if (!view.contains(doc.activeElement)) $('#set-status')?.focus({ preventScroll: true }); };
+  const showGroup = (id) => {
+    state.current = id;
+    for (const panel of view.querySelectorAll('.set-panel')) panel.hidden = panel.id !== `set-p-${id}`;
+    for (const go of view.querySelectorAll('.set-go')) { if (go.dataset.go === id) go.setAttribute('aria-current', 'true'); else go.removeAttribute('aria-current'); }
+    if (state.status?.tone === 'ok') { state.status = null; paintBar(store.count()); } // he moved on: "Saved" is old news
+    say('polite', W.groups[id]);
+  };
+
+  // Every request of the save goes through here, so a refusal is known (its code, and the setting it names) when the controller reports it.
+  const call = async (method, path, body) => {
+    state.running += 1;
+    state.refusal = null;
+    try {
+      return await request(method, path, body);
+    } catch (err) {
+      state.refusal = err;
+      throw err;
+    } finally {
+      state.running -= 1;
+    }
+  };
+  const showStatus = (text, tone) => {
+    state.status = { text, tone };
+    const refusal = state.refusal;
+    state.refusal = null;
+    if (tone === 'error' && refusal?.code === 'laptop_only') { state.readOnly = true; paintPage(); focusStatus(); return; } // stale: no save control, typed values stay visible
+    paintBar(store.count());
+    // A save button that was pressed is gone with the bar's markup: focus goes to the field the server named, else to the message.
+    if (tone === 'error' && !(refusal?.path && reveal(view, refusal.path, showGroup))) focusStatus();
+  };
+
+  const controller = createSaveController({
+    store, api: call, laptop: !model.readOnly,
+    say: live(say), paint: live(paintBar), showStatus: live(showStatus),
+    focusPath: live((path) => reveal(view, path, showGroup)),
+    onSaved: () => { win.dispatchEvent?.(new (win.CustomEvent ?? globalThis.CustomEvent)(SAVED_EVENT)); if (isAlive()) focusStatus(); },
+    onDiscarded: live(() => { state.status = { text: V2.settingsB.bar.discarded, tone: 'ok' }; paintPage(); focusStatus(); }),
+  });
+
+  // Save and go back (only with a return target): the page goes back ONLY when the whole save was a success. The controller's answer decides, never
+  // its onSaved callback (that also runs after a half save). A partial save, a refusal, a network failure, a second save already running, edits typed
+  // while it ran, or a page that was left all keep him here with the status text the save already showed.
+  async function saveAndGoBack() {
+    if (!back) return;
+    const result = await controller.save();
+    if (result !== 'saved' || !isAlive() || store.count() !== 0) return;
+    win.location.hash = back.hash;
+  }
+
+  // A field that waits on another choice and holds a wrong value is dropped when it hides: it could not be fixed, and it would block the save.
+  const dropHiddenErrors = () => {
+    for (const path of hiddenErrors(store)) {
+      store.apply(path, store.baselineValue(path), null);
+      const box = boxOf(view, path);
+      if (box) resetBox(box, defOf(path), store.baselineValue(path));
+    }
+  };
+  const changed = (box) => {
+    const def = box && defOf(box.dataset.path);
+    if (!def || state.readOnly) return;
+    const { value, error } = parseFor(def, rawOf(box, def), store.baselineValue(def.path));
+    showError(box, def, error);
+    store.apply(def.path, value, error);
+    syncShown(view, store);
+    dropHiddenErrors();
+    if (def.kind === 'color') { const code = box.querySelector('.set-hex'); if (code) code.textContent = String(value); }
+  };
+
+  paintPage();
+  view.removeAttribute('aria-busy');
+  if (target.field) reveal(view, target.field, showGroup);
+
+  listen('input', (ev) => changed(ev.target.closest('.set-ctl')));
+  listen('change', (ev) => changed(ev.target.closest('.set-ctl')));
+  listen('keydown', (ev) => { if (!state.readOnly) controller.onKeydown(ev); });
+  listen('click', (ev) => {
+    const go = ev.target.closest('[data-go]');
+    if (go) { showGroup(go.dataset.go); return; }
+    const toggle = ev.target.closest('.set-ctl [role="switch"]');
+    if (toggle) { flipSwitch(toggle); changed(toggle.closest('.set-ctl')); return; }
+    const act = ev.target.closest('[data-act]')?.dataset.act;
+    if (state.readOnly || !act) return;
+    if (act === 'save') controller.save();
+    else if (act === 'save-back') saveAndGoBack();
+    else if (act === 'discard' && state.running > 0) say('polite', V2.settingsB.bar.saving); // a running save would redraw the old values
+    else if (act === 'discard') controller.discard();
+  });
+  // A click on another page and a closing tab ask first while there are unsaved changes; Back, Forward and a typed address are asked by the
+  // router through the same shared guard (core/router.js), so one question covers all of them.
+  stops.push(guardLeaving({
+    store, doc, win, currentHash: () => win.location?.hash ?? '',
+    ask: async () => win.confirm(W.leave),
+    go: (hash) => { win.location.hash = hash; },
+    leave,
+  }));
+}
