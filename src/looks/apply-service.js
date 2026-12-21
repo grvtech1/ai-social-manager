@@ -4,12 +4,13 @@
 // what could have moved since (the version, the revs, the shot jobs, the OK).
 //   applyLooksToVideo(ctx, contentId, { revs: Map, confirm }, { checks, deps }) -> { versionId, job: { id, status } | null }
 // 404 unknown video; 409 not_make_video, ended, conflict (stale revs), shot_job_active, capture_required, clip_limit, shots_not_made, look_unsupported,
-// no_page_for_line, no_clip_for_line, needs_confirm (the OK would be taken back and he did not confirm).
+// no_page_for_line, no_clip_for_line, needs_confirm (the OK would be taken back and he did not confirm), hash_cap and file_changed (a 3D line's saved shot:
+// its file is hashed again before the transaction, and inside it only its size and modified time are compared).
 import { AppError, conflict } from '../core/errors.js';
 import { currentVersion, getItem } from '../content/store.js';
 import { saveAndRender } from '../content/presenter-actions.js';
 import { stockCredit } from '../media/stock.js';
-import { applyLooks, listText, needsClip, needsPage, sameScenes,unsupportedMessage, unsupportedShots, withLookDisclosures } from './apply-looks.js';
+import { applyLooks, listText, needsClip, needsPage, sameScenes, showsMaster, unsupportedMessage, unsupportedShots, withLookDisclosures } from './apply-looks.js';
 import { capturedPages } from './apply-pages.js';
 import { CAPTURE_REQUIRED, lineEvidence } from './line-evidence.js';
 import { CAPTURE_HINT, RECORDING_HINT } from './remake-service.js';
@@ -19,6 +20,8 @@ import { CLIPS_PER_MIX } from './limits.js';
 import { makeState } from './make-state.js';
 import { assertFresh, assertSeenVersion, scriptVersion } from './mix-service.js';
 import { looksView } from './service.js';
+import { assertMastersHold, shotSwitchOn, verifiedMasters } from './shot-apply.js';
+import { HASH_CAP_MS } from './shot-master.js';
 import { lineHash } from './text-hash.js';
 
 const NOTE = 'Looks from the Make screen';
@@ -114,8 +117,8 @@ function assertMade(state, pkg, clips) {
   if (notMade.length) throw refuse('shots_not_made', `${shotWords(notMade)} ${notMade.length === 1 ? 'is' : 'are'} not made yet.`, 'Make them on this screen, or choose another look for them.', { shots: notMade });
 }
 
-function assertSupported(lines) {
-  const bad = unsupportedShots(lines);
+function assertSupported(lines, masters) {
+  const bad = unsupportedShots(lines, masters);
   if (bad.length) throw refuse('look_unsupported', unsupportedMessage(bad), null, { shots: bad.map((l) => l.n) });
 }
 
@@ -137,20 +140,26 @@ function assertOpen(db, contentId) {
   throw refuse('post_in_flight', message, null, { platform: post.platform, state: post.state });
 }
 
-/** The OK would be taken back (and a scheduled post stopped) by a new version: he must say yes. */
-function assertConfirmed(db, contentId, confirm) {
+/**
+ * The OK would be taken back (and a scheduled post stopped) by a new version: he must say yes. `threeD` = the Apply puts a saved 3D shot into the video: the
+ * server words that case itself (the screen shows the message as it is).
+ */
+function assertConfirmed(db, contentId, { confirm, confirmThreeD = false }, threeD = false) {
   const approved = Boolean(getItem(db, contentId).approved_version_id);
   const scheduled = Boolean(db.get("SELECT 1 AS found FROM posts WHERE content_id = ? AND state IN ('scheduled', 'scheduled_remote') LIMIT 1", contentId));
-  if ((approved || scheduled) && confirm !== true) {
-    const message = `Putting these looks into the video needs a new OK.${scheduled ? ' Your scheduled post will stop.' : ''}`;
-    throw refuse('needs_confirm', message, 'Confirm to go on, or leave the looks as they are.', { approved, scheduled });
+  // A 3D change needs the confirm that was said to the 3D sentence (confirmThreeD): a Confirm to the looks-only sentence must not let in a shot saved after it.
+  const said = confirm === true && (!threeD || confirmThreeD === true);
+  if ((approved || scheduled) && !said) {
+    const stops = scheduled ? ' Your scheduled post will stop.' : '';
+    const message = threeD ? `Using this 3D shot makes a new version. It needs a new OK.${stops}` : `Putting these looks into the video needs a new OK.${stops}`;
+    throw refuse('needs_confirm', message, 'Confirm to go on, or leave the looks as they are.', { approved, scheduled, ...(threeD ? { threeD: true } : {}) });
   }
 }
 
 /**
  * Everything that was read before the writes still holds: the same script version, the same revs, no shot being made, every
- * demo step still has its proof (an asset row can go while the checks run), and every played recording is still on this PC
- * (its file can go while the pages are captured).
+ * demo step still has its proof (an asset row can go while the checks run), every played recording is still on this PC
+ * (its file can go while the pages are captured), and every saved 3D shot still has the size and time it had when it was hashed.
  */
 function assertUnmoved(ctx, contentId, plan) {
   const version = currentVersion(ctx.db, contentId);
@@ -166,7 +175,9 @@ function assertUnmoved(ctx, contentId, plan) {
   assertProof(now);
   assertRecordings(now);
   assertOpen(ctx.db, contentId);
-  assertConfirmed(ctx.db, contentId, plan.confirm);
+  assertSupported(plan.lines, shotSwitchOn(ctx.settings) ? plan.masters : {}); // the switch went off after the masters were checked: the old refusal
+  assertMastersHold(ctx.db, contentId, version, plan.masters); // inside the transaction: statements and one statSync each, no hashing
+  assertConfirmed(ctx.db, contentId, plan, plan.threeD);
   return version;
 }
 
@@ -174,7 +185,7 @@ function write(ctx, contentId, plan) {
   const { db } = ctx;
   return db.tx(() => {
     const version = assertUnmoved(ctx, contentId, plan);
-    const next = applyLooks({ pkg: version.package, looks: plan.looks, pages: plan.pages, clips: plan.clips });
+    const next = applyLooks({ pkg: version.package, looks: plan.looks, pages: plan.pages, clips: plan.clips, masters: plan.masters });
     const done = withLookDisclosures(next, { stockFootage: stockCredit(db, next) });
     saveAndRender(db, ctx.settings, contentId, done, NOTE);
     const made = currentVersion(db, contentId);
@@ -183,8 +194,17 @@ function write(ctx, contentId, plan) {
   });
 }
 
-/** `beforeWrite` = a test-only seam: runs after every outer check and before the transaction, to change what the write must re-check. */
-export async function applyLooksToVideo(ctx, contentId, { revs, versionId, confirm = false }, { checks, deps, beforeWrite = null }) {
+/** The 3D lines of this video as shot-apply.js reads them: { lineId, look, textHash, seconds } (the words and the length of the line now). */
+const threeDLinesOf = (lines) => lines.filter((l) => l.look === '3d').map((l) => ({ lineId: l.lineId, look: l.look, textHash: lineHash(l.text), seconds: l.timing?.seconds ?? null }));
+
+/** True when this Apply puts a saved 3D shot into the video: one of the verified masters is not on its line already. */
+const carriesThreeD = (pkg, masters) => Object.entries(masters).some(([lineId, m]) => !showsMaster(pkg.scenes.find((s) => s.id === lineId), m.assetId));
+
+/**
+ * `beforeWrite` = a test-only seam: runs after every outer check and before the transaction, to change what the write must re-check.
+ * `deps.hashCapMs` = a test-only cap for hashing a saved 3D shot again (default HASH_CAP_MS); it has its own name because `deps` is spread into makeSignals.
+ */
+export async function applyLooksToVideo(ctx, contentId, { revs, versionId, confirm = false, confirmThreeD = false }, { checks, deps, beforeWrite = null }) {
   const { db } = ctx;
   const version = scriptVersion(db, contentId);
   assertSeenVersion(version, versionId); // the version the screen showed; the write rechecks it (assertUnmoved)
@@ -196,15 +216,16 @@ export async function applyLooksToVideo(ctx, contentId, { revs, versionId, confi
   assertClipLimit(state.lines);
   const clips = readyClips(db, { contentId, versionId: version.id, lineIds: state.lines.filter((l) => l.look === 'clip').map((l) => l.lineId) });
   assertMade(state, version.package, clips);
-  assertSupported(state.lines);
+  const masters = await verifiedMasters(db, contentId, threeDLinesOf(state.lines), ctx.settings, { capMs: deps?.hashCapMs ?? HASH_CAP_MS }); // the hash is made here, before any transaction
+  assertSupported(state.lines, masters);
   const looks = state.lines.map((l) => ({ lineId: l.lineId, look: l.look }));
   const shotAssets = shotAssetsOf(db, contentId, version, state.shots);
   const pages = await capturedPages({ db, pkg: version.package, contentId, looks, shotAssets });
-  const next = applyLooks({ pkg: version.package, looks, pages, clips }); // 409 no_page_for_line / no_clip_for_line before anything is written
+  const next = applyLooks({ pkg: version.package, looks, pages, clips, masters }); // 409 no_page_for_line / no_clip_for_line before anything is written
   // The video already shows these looks: nothing to put in, so no version, no render, no OK taken back and nothing to confirm.
   // It writes nothing, so it is allowed on a video that is being posted or is posted too (Post opens).
   if (sameScenes(version.package, next)) return Object.freeze({ versionId: version.id, job: null });
   assertOpen(db, contentId); // the refusals about posts come before the question to confirm
   beforeWrite?.();
-  return write(ctx, contentId, { versionId: version.id, revs, confirm, looks, pages, clips, lines: state.lines });
+  return write(ctx, contentId, { versionId: version.id, revs, confirm, confirmThreeD, looks, pages, clips, masters, threeD: carriesThreeD(version.package, masters), lines: state.lines });
 }

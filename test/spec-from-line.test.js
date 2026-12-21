@@ -90,6 +90,79 @@ test('a line id that is not a plain name, or words that are empty, are refused',
   assert.throws(() => specFromLine(null), (e) => e.code === 'validation_failed');
 });
 
+// ---- P07 C3: a repair is chosen only by an explicit action, never inferred from the words (T1: KAISE must not become a mechanism) ----
+
+const DEFAULT_SPEC = '{"version":1,"title":"Shot s1","fps":30,"duration":6.033333333333333,"size":[1080,1920],"scenes":{"shot":"scenes/shot.js"},"beats":[{"id":"b1","a":0,"b":6.033333333333333,"scene":"shot","theme":"paper","hero":true,"params":{"hero":"BIGGEST","color":"#FF6B35"}}]}';
+const repair = (over = {}, seconds = 9) => specFromLine({ ...input({ timing: { seconds } }), action: 'repair', ...over });
+const onGrid = (t) => Math.abs(t * 30 - Math.round(t * 30)) <= 1e-6;
+
+test('guard (green before and after): with no action the default spec is byte for byte what it was, and the template is hero3d', () => {
+  const made = specFromLine({ line: { lineId: 's1', narration: NARRATION }, timing: { seconds: 6.04 } });
+  assert.equal(JSON.stringify(made.spec), DEFAULT_SPEC);
+  assert.deepEqual(plain(made.files), [{ to: 'scenes/shot.js', template: 'hero3d.js' }]);
+});
+
+test('guard (green before and after): a line full of repair words, or one that asks "kaise", keeps the default hero when no action is given', () => {
+  for (const narration of ['Fix the broken latch: how to repair it step by step.', 'Kaise repair karein? KAISE fix hota hai?', 'Repair repair repair']) {
+    const made = specFromLine(input({ line: { lineId: 's3', narration } }));
+    assert.deepEqual(plain(made.files), [{ to: 'scenes/shot.js', template: 'hero3d.js' }], narration);
+    assert.match(made.spec.beats[0].params.hero, /^[A-Z]{1,8}$/, narration);
+    assert.equal(made.spec.beats[0].params.seatT, undefined, narration);
+  }
+  assert.deepEqual(plain(specFromLine({ ...input(), action: undefined })), plain(specFromLine(input())), 'an action that is not given is the same as none');
+});
+
+test('action "repair": the repair3d template, one paper beat with the colour and the contact time (params.seatT and the one event), and no hero word', () => {
+  const { spec, files } = repair({ seatT: 2.5 });
+  assert.deepEqual(plain(files), [{ to: 'scenes/shot.js', template: 'repair3d.js' }]);
+  assert.equal(spec.beats.length, 1);
+  const [beat] = spec.beats;
+  assert.deepEqual([beat.scene, beat.theme, beat.a, beat.b, beat.hero], ['shot', 'paper', 0, spec.duration, true]);
+  assert.equal(beat.params.seatT, 2.5);
+  assert.deepEqual(plain(beat.events), [2.5], 'the one event is the contact time, absolute, as the engine reads it');
+  assert.match(beat.params.color, /^#[0-9A-F]{6}$/);
+  assert.equal(beat.params.hero, undefined, 'a repair draws no word, so no words of the line reach the engine');
+  assert.equal(spec.scenes[beat.scene], files[0].to);
+  assert.equal(spec.duration, 9);
+  assert.deepEqual([spec.fps, plain(spec.size)], [30, [1080, 1920]]);
+  assert.equal(repair({ brand: { color: '#1a2b3c' } }).spec.beats[0].params.color, '#1A2B3C');
+  assert.ok(Object.isFrozen(spec) && Object.isFrozen(spec.beats[0].events) && Object.isFrozen(files));
+});
+
+test('the contact time is on the 30 fps frame grid and is a frame that is rendered, whatever time is asked (the engine lint SHOT-SEAT)', () => {
+  const frames = 270; // 9 s
+  for (const asked of [2.11, 2.5, 8.99, 1 / 3, 0.0001, 0, -4, 9, 9.5, 1000, 4.016666]) {
+    const { beats } = repair({ seatT: asked }).spec;
+    const seat = beats[0].params.seatT;
+    assert.ok(onGrid(seat), `${asked} -> ${seat} is on a frame`);
+    assert.ok(seat > 0 && Math.ceil(seat * 30 - 1e-6) < frames, `${asked} -> ${seat} is a rendered frame inside the beat`);
+    assert.deepEqual(plain(beats[0].events), [seat], `${asked}: the event is the same time`);
+  }
+  assert.equal(repair({ seatT: 2.11 }).spec.beats[0].params.seatT, Math.round(2.11 * 30) / 30);
+  assert.equal(repair({ seatT: 8.99 }).spec.beats[0].params.seatT, 269 / 30, 'the last rendered frame, not the end of the shot');
+  assert.equal(repair({ seatT: 0 }).spec.beats[0].params.seatT, 1 / 30, 'never at the start of the shot');
+  assert.equal(repair({ seatT: 2.5 }).spec.beats[0].params.seatT, 2.5, 'a time that is on a frame stays as it is');
+});
+
+test('without a contact time the repair lands inside the shot, on a frame, for every length a shot can have', () => {
+  for (const seconds of [0.2, 1, 3.5, 6.04, 8.1, 14.99, 15]) {
+    const { spec } = repair({}, seconds);
+    const seat = spec.beats[0].params.seatT;
+    assert.ok(onGrid(seat) && seat > 0 && seat < spec.duration, `${seconds} s -> ${seat}`);
+    assert.ok(Math.ceil(seat * 30 - 1e-6) < Math.round(spec.duration * 30), `${seconds} s: a rendered frame`);
+  }
+});
+
+test('an action that is not "repair", and a contact time that is not a number, are refused with plain words (the input is never trusted)', () => {
+  for (const action of ['hero', 'REPAIR', 'repair3d', '', 5, null, {}]) {
+    assert.throws(() => specFromLine({ ...input(), action }), (e) => e.code === 'validation_failed' && e.status === 422, String(action));
+  }
+  for (const seatT of [NaN, Infinity, -Infinity, '2', {}, [2]]) {
+    assert.throws(() => repair({ seatT }), (e) => e.code === 'validation_failed' && e.status === 422 && /contact time/.test(e.message), String(seatT));
+  }
+  assert.equal(specFromLine({ ...input(), seatT: 3 }).spec.beats[0].params.seatT, undefined, 'a contact time with no action is ignored: the default hero is unchanged');
+});
+
 test('the output is deeply frozen and new; the input is left alone; the same input gives the same output', () => {
   const given = Object.freeze({ line: Object.freeze({ lineId: 's3', narration: NARRATION }), timing: Object.freeze({ seconds: 6.04 }), brand: Object.freeze({ color: '#1a2b3c' }) });
   const a = specFromLine(given);

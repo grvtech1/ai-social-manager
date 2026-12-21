@@ -18,6 +18,7 @@ import { voiceOf } from './make-voice.js';
 import { pictureCheck, previewsRoot } from './preview-files.js';
 import { risoLineCount } from './adapters/riso-still.js';
 import { withRisoStates } from './riso-rows.js';
+import { masterReady } from './shot-apply.js';
 import { heavyQueue, queueCounts, shotsOf } from './shot-rows.js';
 import { looksView } from './service.js';
 import { lineHash } from './text-hash.js';
@@ -81,6 +82,12 @@ function timedLines(view, voice, pkg, evidence) {
   return { lines: freeze(lines), seconds };
 }
 
+/**
+ * A 3D line also says whether its saved full-size shot can go into the video (`canApply`, P07 C3): `ready` = shot-apply.js masterReady, which has the 3D lines
+ * only and is empty with the switch off. Every other line is returned as it was, so the answer for them (and with the switch off) does not change.
+ */
+const withApplyReady = (lines, ready) => freeze(lines.map((l) => (Object.hasOwn(ready, l.lineId) ? freeze({ ...l, canApply: ready[l.lineId] }) : l)));
+
 /** { lineId, byLook: { look: estimate } } for every line and every look, from the finished runs only (`samples` = allSamples). */
 function estimateRows(lines, samples) {
   return freeze(lines.map((line) => freeze({
@@ -140,7 +147,7 @@ function boardOf(ctx, contentId, view, pkg, deps) {
   const with3d = withThreeDStates(db, made, { contentId, versionId, lines: shotLines, minutesFor, settings: ctx.settings }); // a 3D shot is an engine.reels preview job
   const withClips = withClipStates(db, { contentId, versionId, shots: with3d, pkg }); // an AI clip is a run of ai-clips.js, not a shot.render job
   const shots = withRisoStates(db, { contentId, versionId, shots: withClips, minutesFor }); // Paper drawing is the video's one riso run
-  return freeze({ voice, lines, seconds, queue, shots, estimates: freeze({ lines: rows, totals: totalsOf(rows, shots, paperRun(lines[0]?.lineId)) }) });
+  return freeze({ voice, lines: withApplyReady(lines, masterReady(db, contentId, shotLines, ctx.settings)), seconds, queue, shots, estimates: freeze({ lines: rows, totals: totalsOf(rows, shots, paperRun(lines[0]?.lineId)) }) });
 }
 
 /** GET /api/content/:id/looks/estimates. */

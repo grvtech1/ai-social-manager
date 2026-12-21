@@ -19,12 +19,15 @@ export function timeText(seconds, approx) {
 
 const lookOf = (state, key) => state.looks.find((l) => l.key === key) ?? null;
 export const shotOf = (state, lineId, look) => state.shots.find((s) => s.lineId === lineId && s.look === look) ?? null;
+/** A 3D line whose saved full-size shot can go into the video (the server says so while the switch is on): it is ready for Next: Post and is no longer "Preview only". */
+export const threeDSaved = (state, line) => line?.look === '3d' && state.shotPromotion === true && line.canApply === true;
 const lineNumber = (state, lineId) => state.lines.find((l) => l.lineId === lineId)?.n ?? null;
 
 /** What the shot of this line (for its current look) is doing now. */
 function kindOf(state, line, shot) {
   if (line.evidence?.status === 'capture_required') return 'capture'; // a demo step with no proof of its own: nothing is made for it, in any look
   if (!line.look) return 'notMade';
+  if (threeDSaved(state, line) && !ACTIVE.has(shot?.state)) return 'ready'; // the saved shot goes in; its preview (made, gone or failed) is not needed. A job still running is refused by the server
   if (shot && shot.state !== 'none') return shot.state;
   if (['screen', 'clip'].includes(line.look) && line.inVideo) return 'ready'; // after Next: Post the page or clip is in the video; the shot of the old version is not needed
   const av = state.availability[line.look];
@@ -86,7 +89,7 @@ function cardOf(state, line) {
     text: line.text,
     look: line.look,
     lookLabel: look?.name ?? M.lookNone,
-    previewOnly: look?.previewOnly === true,
+    previewOnly: look?.previewOnly === true && !threeDSaved(state, line),
     sourceCheck: line.evidence?.status === 'source_check', // his look on a real demo step: kept, with a warning
     fresh: kind === 'ready' && line.look === '3d' && ['stale', 'unverified'].includes(shot?.fresh) && shot?.master?.state !== 'saved' ? shot.fresh : null, // the preview stays either way; a saved shot says its own state instead (shot.model.js fullShot)
     tag: look?.tag ?? '',

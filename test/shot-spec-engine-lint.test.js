@@ -50,6 +50,53 @@ test('a shot of every kind of length the app can write is written, recognised an
   }
 });
 
+// ---- P07 C3: the repair3d spec the app writes (action 'repair') must lint clean for any contact time (SHOT-SEAT: on the frame grid, a rendered frame) ----
+
+/** a repair shot written the way the app does, then loaded by the engine */
+async function writtenRepair(root, seconds, n, extra = {}) {
+  const { loadSpec } = await import('../src/reels/engine/lib/spec.mjs');
+  const { spec, files } = specFromLine({ line: { lineId: `s${n}`, narration: 'The biggest saving is hidden in plain sight.' }, timing: { seconds }, action: 'repair', ...extra });
+  const { specFile } = writeShotSpec({ root, contentId: 'c1', lineId: `s${n}`, specName: 'shot.spec.json', spec, files });
+  return { S: loadSpec(specFile), spec };
+}
+
+test('a repair3d shot with any contact time the app can be given (off the frame grid, at the edges, out of the shot) is recognised and linted as a shot with no error', async () => {
+  const { lintSpec } = await import('../src/reels/engine/lib/lint.mjs');
+  const { isShotSpec, renderProfile, matchesShotTemplate } = await import('../src/reels/engine/lib/shot-profile.mjs');
+  const root = sandbox();
+  try {
+    let n = 0;
+    for (const seatT of [2.11, 2.5, 8.99, 1 / 3, 0.0001, 0, -4, 9, 9.5, 1000, 4.016666, undefined]) {
+      const { S, spec } = await writtenRepair(root, 9, ++n, seatT === undefined ? {} : { seatT });
+      const seat = spec.beats[0].params.seatT;
+      assert.equal(isShotSpec(S.raw), true, `${seatT}: not recognised as a shot`);
+      assert.equal(renderProfile(S.raw).profile, 'shot', `${seatT}`);
+      assert.equal(matchesShotTemplate(fs.readFileSync(path.join(S.dir, 'scenes', 'shot.js'), 'utf8')), 'repair3d', `${seatT}: the scene is the repair3d template`);
+      assert.deepEqual(lintSpec(S).errors, [], `${seatT} -> ${seat}`);
+      assert.deepEqual(lintSpec(S, { range: [0, 8] }).errors, [], `${seatT} -> ${seat}, range`);
+    }
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('a repair3d shot of every length the app can write lints clean, with the default and with a late contact time', async () => {
+  const { lintSpec } = await import('../src/reels/engine/lib/lint.mjs');
+  const root = sandbox();
+  try {
+    let n = 0;
+    for (const seconds of [0.2, 1, 3.5, 6.04, 8, 8.0333, 8.1, 14.99, 15]) {
+      for (const extra of [{}, { seatT: seconds - 0.001 }, { seatT: seconds / 2 + 0.013 }]) {
+        const { S, spec } = await writtenRepair(root, seconds, ++n, extra);
+        assert.equal(typeof spec.beats[0].params.seatT, 'number', `${seconds} s: a repair has its contact time`);
+        assert.deepEqual(lintSpec(S).errors, [], `${seconds} s ${JSON.stringify(extra)} (duration ${spec.duration}, seat ${spec.beats[0].params.seatT})`);
+      }
+    }
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test('whatever the line says, the hero word the app picks (1-8 Latin letters, never a number) and the colour pass the engine shot lint', async () => {
   const { lintSpec } = await import('../src/reels/engine/lib/lint.mjs');
   const root = sandbox();

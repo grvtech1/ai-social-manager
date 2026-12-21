@@ -82,6 +82,7 @@ const lineOf = (l, i) => Object.freeze({
   pickId: orNull(l.pickId),
   inVideo: l.inVideo === true,
   long3d: l.long3d === true,
+  canApply: typeof l.canApply === 'boolean' ? l.canApply : null, // a 3D line only (switch on): its saved full-size shot can go into the video (true) or not (false); null = not said
   // the one length of the line (the server's: board, 3D length check and shot job all use it); seconds only through num()
   timing: timingOf(l.timing),
   evidence: evidenceOf(l.evidence),

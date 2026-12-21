@@ -25,7 +25,7 @@ import { masterThere, previewThere, scratchDirOf } from './three-d-preview.js';
 import { threeDJobs } from './three-d-jobs.js';
 
 /** The saved shots of this video, the last saved first: [{ row, shot }] (the manifest of each, as saved). */
-function savedShots(db, contentId) {
+export function savedShots(db, contentId) {
   return db.all(
     `SELECT id, path, sha256, meta_json FROM assets WHERE content_id = ? AND kind = 'ai_video'
        AND CASE WHEN json_valid(meta_json) THEN json_extract(meta_json, '$.shot') END IS NOT NULL ORDER BY rowid DESC`, contentId,

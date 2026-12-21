@@ -1,7 +1,7 @@
 // App v5 P1D (PR D8): "Next: Post" on the Make screen (pure). The button is on only when every line has a look the video can take,
 // every shot is made and none is being made. Otherwise it is off and `why` says what to do, in the words the screen already uses.
 import { STRINGS, fmt } from '../../strings/en.js';
-import { notReadyNumbers, recordingGone } from './board.model.js';
+import { notReadyNumbers, recordingGone, threeDSaved } from './board.model.js';
 
 const M = STRINGS.make;
 // The looks that could go into the video before the server told us what each look can do (an old server). The live answer is
@@ -17,12 +17,16 @@ export function nextState(state) {
   if (!state.canWrite) return Object.freeze({ can: false, why: M.laptop });
   const capture = state.lines.filter((l) => l.evidence?.status === 'capture_required').map((l) => l.n); // the server refuses these too
   if (capture.length) return Object.freeze({ can: false, why: fmt(capture.length === 1 ? M.captureOne : M.captureMany, { list: listText(capture) }) });
-  const bad = state.lines.filter((l) => l.look && !(state.capabilities?.[l.look]?.canApply ?? APPLY_LOOKS.includes(l.look)));
-  if (bad.length === 1) {
-    const look = state.looks.find((l) => l.key === bad[0].look)?.name ?? bad[0].look;
-    return Object.freeze({ can: false, why: fmt(M.cannotOne, { n: bad[0].n, look }) });
+  // A 3D line goes in only with its saved full-size shot (the server's `canApply`, sent while the switch is on); a look that cannot go in at all is named first.
+  const bad = state.lines.filter((l) => l.look && !threeDSaved(state, l) && !(state.capabilities?.[l.look]?.canApply ?? APPLY_LOOKS.includes(l.look)));
+  const unsaved = bad.filter((l) => l.look === '3d' && state.shotPromotion === true);
+  const blocked = bad.filter((l) => !unsaved.includes(l));
+  if (blocked.length === 1) {
+    const look = state.looks.find((l) => l.key === blocked[0].look)?.name ?? blocked[0].look;
+    return Object.freeze({ can: false, why: fmt(M.cannotOne, { n: blocked[0].n, look }) });
   }
-  if (bad.length) return Object.freeze({ can: false, why: fmt(M.cannotMany, { list: listText(bad.map((l) => l.n)) }) });
+  if (blocked.length) return Object.freeze({ can: false, why: fmt(M.cannotMany, { list: listText(blocked.map((l) => l.n)) }) });
+  if (unsaved.length) return Object.freeze({ can: false, why: fmt(unsaved.length === 1 ? M.notSavedOne : M.notSavedMany, { list: listText(unsaved.map((l) => l.n)) }) });
   const gone = state.lines.filter(recordingGone).map((l) => l.n); // the server refuses these too
   if (gone.length) return Object.freeze({ can: false, why: fmt(gone.length === 1 ? M.recordingGoneOne : M.recordingGoneMany, { list: listText(gone) }) });
   const notMade = notReadyNumbers(state);

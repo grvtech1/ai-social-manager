@@ -167,7 +167,8 @@ function looksActions(ctx, run) {
 
 /**
  * Next: Post, the one change that makes a new version of the video. The server asks first when that would take an OK back
- * (409 needs_confirm): the screen shows the warning (a question, not an error) and Confirm sends the same call with confirm:true.
+ * (409 needs_confirm): the screen shows the warning (a question, not an error) and Confirm sends the same call with confirm:true, and with
+ * confirmThreeD:true when the question was the 3D one (details.threeD): he confirms the sentence he read.
  * A refusal shows its words and Fix in the head; a good answer goes to the Post screen.
  */
 function nextActions(ctx, run) {
@@ -177,20 +178,26 @@ function nextActions(ctx, run) {
     const named = (Array.isArray(err.details?.shots) ? err.details.shots : []).filter((id) => known.has(id));
     ctx.set({ recapture: [...new Set([...(ctx.ui.recapture ?? []), ...named])] });
   };
-  const send = async (confirm) => {
+  const send = async (confirm, confirmThreeD) => {
     try {
-      await ctx.calls.apply(ctx.id, { lines: ctx.state.lines, confirm, versionId: ctx.state.versionId });
+      await ctx.calls.apply(ctx.id, { lines: ctx.state.lines, confirm, confirmThreeD, versionId: ctx.state.versionId });
     } catch (err) {
       if (err?.code === 'no_page_for_line') markNoPage(err);
-      if (err?.code !== 'needs_confirm' || confirm) throw err;
-      ctx.set({ confirm: errorParts(err) });
+      // A Confirm to the looks-only question can meet the 3D one (a shot was saved meanwhile): that is asked as a question too. The 3D Confirm itself never loops.
+      const asksThreeD = err?.code === 'needs_confirm' && err.details?.threeD === true && !confirmThreeD;
+      if (err?.code !== 'needs_confirm' || (confirm && !asksThreeD)) throw err;
+      ctx.set({ confirm: { ...errorParts(err), ...(err.details?.threeD === true ? { threeD: true } : {}) } });
       ctx.draw();
       ctx.$('[data-act="apply-confirm"]')?.focus();
       return;
     }
     ctx.go(`#/post/${encodeURIComponent(ctx.id)}`);
   };
-  const apply = (confirm) => (nextState(withRecapture(ctx.state, ctx.ui.recapture)).can ? run('next', 'apply', () => send(confirm)) : undefined);
+  // the question is read before run: it clears the strip
+  const apply = (confirm) => {
+    const confirmThreeD = confirm === true && ctx.ui.confirm?.threeD === true;
+    return nextState(withRecapture(ctx.state, ctx.ui.recapture)).can ? run('next', 'apply', () => send(confirm, confirmThreeD)) : undefined;
+  };
   const cancelApply = () => {
     ctx.set({ confirm: null });
     ctx.draw();

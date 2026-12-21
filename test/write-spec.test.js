@@ -41,6 +41,17 @@ test('the spec and its scene land in <root>/_shots/<video>/<line>, and the engin
   assert.ok(Object.isFrozen(out));
 });
 
+test('repair3d is a known template (written like the hero3d case): the scene is the engine repair3d template, byte for byte, and the engine can load the spec', (t) => {
+  const { root } = area(t);
+  const repair = specFromLine({ line: { lineId: 's3', narration: 'The biggest saving is hidden.' }, timing: { seconds: 6 }, action: 'repair', seatT: 3 });
+  const out = writeShotSpec({ root, contentId: 'cnt_a', lineId: 's3', specName: NAME, ...repair });
+  assert.deepEqual(listing(out.projectDir), ['scenes', path.join('scenes', 'shot.js'), NAME].sort());
+  assert.equal(fs.readFileSync(path.join(out.projectDir, 'scenes', 'shot.js'), 'utf8'), fs.readFileSync(path.join(TEMPLATES, 'repair3d.js'), 'utf8'));
+  const loaded = loadEngineSpec({ projectDir: out.projectDir, specFile: out.specFile });
+  assert.equal(loaded.spec.beats[0].params.seatT, 3);
+  assert.deepEqual(loaded.files.map((f) => f.from), ['scenes/shot.js']);
+});
+
 test('writing again for the same line replaces the files (a remake), and the input is left alone', (t) => {
   const { root } = area(t);
   const first = args(root);

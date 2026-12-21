@@ -49,8 +49,9 @@ export const makeApi = (api) => Object.freeze({
   // Saves that finished full-size shot (the job that made it) to the line. Answer: { assetId, state: 'saved', next }.
   promote: (id, lineId, { versionId = null, jobId = null } = {}) => api('POST', `/api/content/${enc(id)}/shots/${enc(lineId)}/promote`, { ...withVersion(versionId), ...(jobId ? { jobId } : {}) }),
   // Next: Post. Puts the looks into the video as ONE new version and queues its render. The server asks first when the video is
-  // approved or scheduled (409 needs_confirm); the same call with confirm:true goes on. Answer: { versionId, job }.
-  apply: (id, { lines = [], confirm = false, versionId = null } = {}) => api('POST', `/api/content/${enc(id)}/looks/apply`, { revs: revsOf(lines), ...(confirm ? { confirm: true } : {}), ...withVersion(versionId) }),
+  // approved or scheduled (409 needs_confirm); the same call with confirm:true goes on. When the question was the 3D one (details.threeD) the call
+  // also says confirmThreeD:true: a Confirm to the looks-only question never lets a 3D shot in. Answer: { versionId, job }.
+  apply: (id, { lines = [], confirm = false, confirmThreeD = false, versionId = null } = {}) => api('POST', `/api/content/${enc(id)}/looks/apply`, { revs: revsOf(lines), ...(confirm ? { confirm: true } : {}), ...(confirmThreeD ? { confirmThreeD: true } : {}), ...withVersion(versionId) }),
   // His pick for one line (P1B): no render, no version. `rev` = the line's rev the screen saw.
   setLook: (id, lineId, look, rev) => api('PUT', `/api/content/${enc(id)}/looks/${enc(lineId)}`, { look, rev }),
   // Plans a look for every line that has none (P1B): { planned, pickId }.

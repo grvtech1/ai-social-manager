@@ -575,6 +575,8 @@ export const STRINGS = Object.freeze({
     notMadeOne: 'Shot {list} is not made yet.',
     notMadeMany: 'Shots {list} are not made yet.',
     nextReady: 'This puts the shots into your video.',
+    notSavedOne: 'Shot {list} has no saved shot that can go into the video.',
+    notSavedMany: 'Shots {list} have no saved shot that can go into the video.',
     cannotOne: 'Shot {n} uses {look}, which cannot go into the video yet. Choose Your face, Text card, Real screen or AI clip for it.',
     cannotMany: 'Shots {list} use looks that cannot go into the video yet. Choose Your face, Text card, Real screen or AI clip for them.',
     recapture: Object.freeze({ message: 'The saved page of this shot is gone.', fix: 'Remake to capture again.' }),

@@ -13,7 +13,7 @@ export const SHOTS_FOLDER = '_shots';
 const ID = /^[\w-]{1,80}$/;
 const SPEC_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,80}\.spec\.json$/;
 const TEMPLATE_DIR = path.join(import.meta.dirname, 'engine', 'templates');
-const TEMPLATES = Object.freeze({ 'hero3d.js': path.join(TEMPLATE_DIR, 'hero3d.js') });
+const TEMPLATES = Object.freeze({ 'hero3d.js': path.join(TEMPLATE_DIR, 'hero3d.js'), 'repair3d.js': path.join(TEMPLATE_DIR, 'repair3d.js') });
 const NOT_ALLOWED = 'That shot cannot be written.';
 const WRITE_FAILED = 'The shot could not be written.';
 

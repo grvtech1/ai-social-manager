@@ -5,7 +5,8 @@
 //   Text card  a big card made of the first words of the line (a line that already shows a card keeps it)
 //   Real screen  the page that was captured (a line that already shows a page keeps it; its asset id is the capture, not the preview)
 //   AI clip  the clip the preview run made (a line that already shows a clip keeps it); the AI disclosure follows (withLookDisclosures)
-// 3D and Paper drawing cannot go into the video yet: they are refused with a plain sentence, never dropped.
+//   3D  the saved full-size shot of the line (`masters`, shot-apply.js verifiedMasters), put in the way an AI clip is: the render plays it as a clip
+// 3D without such a shot, and Paper drawing, cannot go into the video yet: they are refused with a plain sentence, never dropped.
 import { AppError } from '../core/errors.js';
 import { applyChoice } from '../content/storyboard-job.js';
 import { setBroll, withDisclosures } from '../content/presenter.js';
@@ -23,8 +24,11 @@ const cut = (text, max) => [...text].slice(0, max).join('').trim();
 /** '3' | '2 and 3' | '5, 7 and 8'. */
 export const listText = (ns) => (ns.length < 2 ? String(ns[0] ?? '') : `${ns.slice(0, -1).join(', ')} and ${ns.at(-1)}`);
 
-/** The lines `[{ lineId, n, look }]` whose look has no way into the video yet. A line with no look is not one of them. */
-export const unsupportedShots = (lines) => Object.freeze(lines.filter((l) => l.look && !VIDEO_LOOKS.includes(l.look)));
+/**
+ * The lines `[{ lineId, n, look }]` whose look has no way into the video yet. A line with no look is not one of them.
+ * `masters` = { lineId: the verified saved shot }: a 3D line that has one of its own is let in (Paper drawing never is).
+ */
+export const unsupportedShots = (lines, masters = {}) => Object.freeze(lines.filter((l) => l.look && !VIDEO_LOOKS.includes(l.look) && !(l.look === '3d' && Object.hasOwn(masters, l.lineId))));
 
 /** "Shot 3 uses 3D, which cannot go into the video yet. Choose Your face, Text card or Real screen for it." */
 export function unsupportedMessage(shots) {
@@ -90,10 +94,17 @@ function putClip(pkg, choice) {
 
 const applyOne = (pkg, choice) => (choice.kind === 'ai' ? putClip(pkg, choice) : applyChoice(pkg, choice));
 
+/** True when this scene already plays this saved shot (as an AI clip of that asset): the line has nothing to change. */
+export const showsMaster = (scene, assetId) => scene?.broll?.kind === 'ai' && scene.broll.assetId === assetId;
+
+/** 3D: the verified saved shot goes in as an AI clip, full screen; a line that already shows this very shot keeps it. (unsupportedShots has refused a 3D line with no shot.) */
+const masterChoiceFor = (scene, master) => (showsMaster(scene, master.assetId) ? null : { assetId: master.assetId, prompt: master.prompt, show: master.show, sceneId: scene.id, kind: 'ai' });
+
 /** The storyboard choice that puts `look` on this scene, null when the scene already shows that look, `{ missing }` / `{ noClip }` when its page or clip is not there. */
-function choiceFor(scene, look, pages, clips) {
+function choiceFor(scene, look, pages, clips, masters) {
   if (!look) return null;
   if (look === 'clip') return clipChoiceFor(scene, clips[scene.id]);
+  if (look === '3d') return masterChoiceFor(scene, masters[scene.id]);
   // A line that shows a page keeps it, unless its shot was made again and gave ANOTHER capture: then the new picture goes in.
   if (alreadyShows(scene, look)) {
     if (look === 'screen' && pages[scene.id]?.gone === true) return { missing: scene.id }; // the page its shot showed is gone
@@ -108,14 +119,15 @@ function choiceFor(scene, look, pages, clips) {
 /**
  * `looks` = [{ lineId, look }]; `pages` = { lineId: the page choice with its capture } for the lines that need one;
  * `clips` = { lineId: { assetId, prompt, show } } for the lines whose AI clip is made (clip-rows.js readyClips).
+ * `masters` = { lineId: { assetId, prompt, show } } for the 3D lines whose saved full-size shot is verified (shot-apply.js verifiedMasters).
  * -> a new package (the same scene objects where nothing changes). 409 look_unsupported / no_page_for_line / no_clip_for_line.
  */
-export function applyLooks({ pkg, looks, pages = {}, clips = {} }) {
+export function applyLooks({ pkg, looks, pages = {}, clips = {}, masters = {} }) {
   const lookOf = new Map(looks.map((l) => [l.lineId, l.look]));
   const lines = pkg.scenes.map((s, i) => ({ lineId: s.id, n: i + 1, look: lookOf.get(s.id) ?? null }));
-  const refused = unsupportedShots(lines);
+  const refused = unsupportedShots(lines, masters);
   if (refused.length) throw new AppError('look_unsupported', unsupportedMessage(refused), { status: 409 });
-  const choices = pkg.scenes.map((s, i) => choiceFor(s, lines[i].look, pages, clips)).filter(Boolean);
+  const choices = pkg.scenes.map((s, i) => choiceFor(s, lines[i].look, pages, clips, masters)).filter(Boolean);
   const missing = lines.filter((l) => choices.some((c) => c.missing === l.lineId));
   if (missing.length) throw noPages(missing);
   const noClip = lines.filter((l) => choices.some((c) => c.noClip === l.lineId));
