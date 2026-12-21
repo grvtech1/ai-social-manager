@@ -8,6 +8,10 @@ import { settings as W } from '../../strings/en.settings.js';
 import { openModel, defOf, parseFor, hiddenErrors } from './settings.model.js';
 import { pageView, barView } from './settings.view.js';
 import { rawOf, flipSwitch, showError, syncShown, reveal, resetBox, boxOf } from './settings.dom.js';
+import { mountSafety } from './safety.page.js';
+import { mountAi } from './ai.page.js';
+import { aiLabelsIn } from './ai.words.js';
+import { ai as A } from '../../strings/en.ai.js';
 
 const SAVED_EVENT = 'app:settings-changed'; // the older screens send it after a save, so the shell can read the new state
 
@@ -31,6 +35,8 @@ export function drawPage(view, data, { target, back = null, win, doc, request, l
   const paintPage = () => {
     view.innerHTML = String(pageView({ ...model, readOnly: state.readOnly }, { current: state.current, back }));
     paintBar(store.count());
+    safety.redraw(); // the page's markup was written again: the Safety panel is drawn from what it already knows
+    ai.redraw(); // and so is the live part of the AI group (from the edit store and what it already read)
   };
   const say = (kind, text) => { const line = $(kind === 'assertive' ? '#set-alert' : '#set-say'); if (line) line.textContent = text; };
   const focusStatus = () => { if (!view.contains(doc.activeElement)) $('#set-status')?.focus({ preventScroll: true }); };
@@ -40,11 +46,16 @@ export function drawPage(view, data, { target, back = null, win, doc, request, l
     for (const go of view.querySelectorAll('.set-go')) { if (go.dataset.go === id) go.setAttribute('aria-current', 'true'); else go.removeAttribute('aria-current'); }
     if (state.status?.tone === 'ok') { state.status = null; paintBar(store.count()); } // he moved on: "Saved" is old news
     say('polite', W.groups[id]);
+    if (id === 'safety') safety.show(); // the stop and the pauses are read fresh each time the group is opened
+    if (id === 'ai') ai.show(); // the keys, the free AIs' numbers and the saved AI's models are read each time too (reads only)
   };
 
   // Every request of the save goes through here, so a refusal is known (its code, and the setting it names) when the controller reports it.
+  // The AI group's instant switches wait while a save is on its way (and Save waits while a switch is), so the two never write the same part at once.
+  let ai = null;
   const call = async (method, path, body) => {
     state.running += 1;
+    if (state.running === 1) ai?.redraw();
     state.refusal = null;
     try {
       return await request(method, path, body);
@@ -53,7 +64,13 @@ export function drawPage(view, data, { target, back = null, win, doc, request, l
       throw err;
     } finally {
       state.running -= 1;
+      if (state.running === 0 && isAlive()) ai?.redraw();
     }
+  };
+  const switchBusy = () => {
+    if (!ai?.switching()) return false;
+    say('polite', A.instant.switching);
+    return true;
   };
   const showStatus = (text, tone) => {
     state.status = { text, tone };
@@ -65,12 +82,33 @@ export function drawPage(view, data, { target, back = null, win, doc, request, l
     if (tone === 'error' && !(refusal?.path && reveal(view, refusal.path, showGroup))) focusStatus();
   };
 
+  // Safety (the stop and the pauses) acts at once, with its own calls: it is not part of the Save bar. A phone may stop and pause, never release or
+  // resume; when the app answers "laptop only" to a page that thought it was on the laptop, the whole page limits itself to what a phone may do.
+  const reload = () => win.location?.reload?.(); // Reload page, for a page that is out of date (the leave guard still asks first while changes are unsaved)
+  const safety = mountSafety({
+    view, doc, request, listen, isAlive, reload,
+    phone: () => state.readOnly,
+    onPhone: () => { if (!state.readOnly) { state.readOnly = true; paintPage(); } },
+  });
+  stops.push(() => safety.destroy());
+
+  // The AI group's live part: the main AI chooser stages edits in the same store (the Save bar saves them); the three switches save at once with their
+  // own small request. Both are laptop only: a phone shows words, and the app's own "laptop only" answer limits the page the same way.
+  ai = mountAi({
+    view, doc, request, store, aiPause: model.aiPause, listen, isAlive, reload,
+    saving: () => state.running > 0,
+    phone: () => state.readOnly,
+    onPhone: () => { if (!state.readOnly) { state.readOnly = true; paintPage(); } },
+    onStaged: () => { syncShown(view, store); dropHiddenErrors(); },
+  });
+  stops.push(() => ai.destroy());
+
   const controller = createSaveController({
     store, api: call, laptop: !model.readOnly,
-    say: live(say), paint: live(paintBar), showStatus: live(showStatus),
+    say: live((kind, text) => say(kind, aiLabelsIn(text))), paint: live(paintBar), showStatus: live((text, tone) => showStatus(aiLabelsIn(text), tone)), // the older save sentences name a field by its path: an AI field gets its words
     focusPath: live((path) => reveal(view, path, showGroup)),
-    onSaved: () => { win.dispatchEvent?.(new (win.CustomEvent ?? globalThis.CustomEvent)(SAVED_EVENT)); if (isAlive()) focusStatus(); },
-    onDiscarded: live(() => { state.status = { text: V2.settingsB.bar.discarded, tone: 'ok' }; paintPage(); focusStatus(); }),
+    onSaved: () => { win.dispatchEvent?.(new (win.CustomEvent ?? globalThis.CustomEvent)(SAVED_EVENT)); if (isAlive()) { ai.redraw(); focusStatus(); } },
+    onDiscarded: live(() => { ai.cancelPick(); state.status = { text: V2.settingsB.bar.discarded, tone: 'ok' }; paintPage(); focusStatus(); }),
   });
 
   // Save and go back (only with a return target): the page goes back ONLY when the whole save was a success. The controller's answer decides, never
@@ -99,16 +137,24 @@ export function drawPage(view, data, { target, back = null, win, doc, request, l
     store.apply(def.path, value, error);
     syncShown(view, store);
     dropHiddenErrors();
+    if (def.path.startsWith('ai.')) ai.redraw(); // the free AIs and the chooser's notes follow the fields they depend on
     if (def.kind === 'color') { const code = box.querySelector('.set-hex'); if (code) code.textContent = String(value); }
   };
 
   paintPage();
   view.removeAttribute('aria-busy');
+  if (target.group === 'safety') safety.show();
+  if (target.group === 'ai') ai.show();
   if (target.field) reveal(view, target.field, showGroup);
 
   listen('input', (ev) => changed(ev.target.closest('.set-ctl')));
   listen('change', (ev) => changed(ev.target.closest('.set-ctl')));
-  listen('keydown', (ev) => { if (!state.readOnly) controller.onKeydown(ev); });
+  const isSaveKey = (ev) => (ev.ctrlKey || ev.metaKey) && !ev.shiftKey && !ev.altKey && String(ev.key).toLowerCase() === 's';
+  listen('keydown', (ev) => {
+    if (state.readOnly) return;
+    if (isSaveKey(ev) && switchBusy()) { ev.preventDefault?.(); return; }
+    controller.onKeydown(ev);
+  });
   listen('click', (ev) => {
     const go = ev.target.closest('[data-go]');
     if (go) { showGroup(go.dataset.go); return; }
@@ -116,6 +162,7 @@ export function drawPage(view, data, { target, back = null, win, doc, request, l
     if (toggle) { flipSwitch(toggle); changed(toggle.closest('.set-ctl')); return; }
     const act = ev.target.closest('[data-act]')?.dataset.act;
     if (state.readOnly || !act) return;
+    if ((act === 'save' || act === 'save-back') && switchBusy()) return;
     if (act === 'save') controller.save();
     else if (act === 'save-back') saveAndGoBack();
     else if (act === 'discard' && state.running > 0) say('polite', V2.settingsB.bar.saving); // a running save would redraw the old values

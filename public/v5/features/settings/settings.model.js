@@ -5,11 +5,18 @@
 import { FIELDS, TAB_ORDER } from '../../../v2/features/settings/settings-b.fields.js';
 import { createEditStore, buildPatch, valueNow, isShown, parseControl, formatControl, isLaptopHost } from '../../../v2/features/settings/settings-b.logic.js';
 import { settings as W } from '../../strings/en.settings.js';
+import { AI_CARDS } from './ai.model.js';
 
 export { createEditStore, buildPatch, valueNow, isShown, formatControl };
 
-/** The groups, in the order of the menu: the Reel engine and sound first, then the older sections in their older order. */
-export const GROUP_IDS = Object.freeze(['reel-engine', 'brand', 'voice', 'rules']);
+/**
+ * The groups, in the order of the menu: Safety first (the stop and the pauses), then the Reel engine and sound, then the older sections in their
+ * older order (AI sits where the older Settings had it, before the publishing rules).
+ */
+export const GROUP_IDS = Object.freeze(['safety', 'reel-engine', 'brand', 'voice', 'ai', 'rules']);
+
+/** The groups that open with a live part drawn by its own file (the stop and the pauses; the AI chooser and instant switches): the page leaves a slot for it. */
+export const LIVE_GROUPS = Object.freeze(['safety', 'ai']);
 
 /** The switches that change what EVERY video does: the page says so under each (strings: allVideos). */
 export const GLOBAL_SWITCHES = Object.freeze(['engineReels.enabled', 'engineReels.shotPromotion', 'production.sfx.enabled']);
@@ -29,6 +36,7 @@ export const CARDS = Object.freeze([
   card('reel-engine', 'voice', 'sound', [...FIELDS.voice.sound, ...MOVED.map((p) => older.get(p))]),
   ...cardsOf('brand', 'brand'),
   ...cardsOf('voice', 'voice', WITH_REEL),
+  ...AI_CARDS,
   ...cardsOf('rules', 'rules'),
 ]);
 
@@ -36,9 +44,10 @@ export const CARDS = Object.freeze([
 export const GROUPS = Object.freeze(GROUP_IDS.map((id) => Object.freeze({ id, cards: Object.freeze(CARDS.filter((c) => c.group === id)) })));
 
 const GROUP_OF_FIELD = new Map(CARDS.flatMap((c) => c.defs.map((d) => [d.path, c.group])));
+const DEF_OF = new Map(CARDS.flatMap((c) => c.defs.map((d) => [d.path, older.get(d.path) ?? d])));
 
-/** The older definition of a field this screen draws, else null (so an unknown or odd name never reaches a lookup). */
-export const defOf = (path) => (typeof path === 'string' && GROUP_OF_FIELD.has(path) ? older.get(path) : null);
+/** The definition of a field this screen draws (the older one, or the AI group's own, made from the older AI list), else null (an odd name never reaches a lookup). */
+export const defOf = (path) => (typeof path === 'string' && GROUP_OF_FIELD.has(path) ? DEF_OF.get(path) : null);
 
 /**
  * Which group opens and which field to bring into view, from the router's parts: #/settings/<group>?field=<path>.
@@ -62,6 +71,7 @@ export function openModel({ data, hostname }) {
     store: createEditStore({ settings: data?.settings, memory: data?.memory }),
     readOnly: !isLaptopHost(hostname),
     problems: Array.isArray(data?.problems) ? data.problems : [],
+    aiPause: data?.aiPause ?? null, // the main AI that is skipped for now: the AI group says so
   });
 }
 
@@ -80,6 +90,7 @@ function keepSavedOrder(picked, saved) {
 /** What a control's raw value becomes: { value, error } (error is a key the view turns into words, or null). `saved` = the saved value, for tick lists. */
 export function parseFor(def, raw, saved) {
   const parsed = parseControl(AS_TEXT.has(def.kind) ? 'text' : def.kind, raw, def);
+  if (def.trim && typeof parsed.value === 'string') return { ...parsed, value: parsed.value.trim() }; // the AI text boxes drop a stray space (an address)
   return def.kind === 'multi' ? { ...parsed, value: keepSavedOrder(parsed.value, saved) } : parsed;
 }
 

@@ -79,6 +79,59 @@ textarea.set-in { min-height: 96px; resize: vertical; }
 .set-older { margin-top: 24px; font-size: 13px; color: var(--muted); max-width: 70ch; }
 .set-older b { color: var(--ink2); }
 
+/* Safety (slice B1): the stop and the pauses. They act at once, so there is no Save bar here; a control that cannot be used says why beside it. */
+.saf-state { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 8px 0 16px; padding: 10px 14px; border-radius: 12px; background: var(--well); font-weight: 700; }
+.saf-state[role="alert"] { background: var(--red-bg); color: var(--red); }
+.saf-sum { margin: 4px 0 12px; font-size: 16px; font-weight: 900; }
+.saf-msg { margin: 0 0 14px; padding: 8px 12px; border-radius: 12px; background: var(--ok-bg); color: var(--green); font-size: 13.5px; font-weight: 700; max-width: 70ch; }
+.saf-msg[data-tone="error"] { background: var(--red-bg); color: var(--red); }
+.saf-msg[data-tone="info"] { background: var(--well); color: var(--ink2); }
+.saf-chip-row { margin: 0 0 6px; }
+.saf-act { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 12px; }
+.saf-act .btn, .saf-confirm .btn { min-height: 44px; }
+.saf-msg .btn, .saf-state .btn { min-height: 44px; } /* Try again and Reload page: a real tap target, also on a phone */
+.saf-confirm { margin-top: 14px; max-width: 520px; }
+.saf-list { list-style: none; display: grid; gap: 14px; margin-top: 10px; }
+.saf-list .set-sw { padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+.saf-list .set-sw:last-child { padding-bottom: 0; border-bottom: 0; }
+.tg[aria-disabled="true"] { color: var(--muted); cursor: not-allowed; }
+.tg[aria-disabled="true"] .trk { opacity: .6; }
+.btn[aria-disabled="true"] { background: var(--well); border: 1.5px dashed var(--dash); color: var(--muted); cursor: not-allowed; transform: none; }
+.btn[aria-disabled="true"][aria-busy="true"], .tg[aria-disabled="true"][aria-busy="true"] { cursor: progress; } /* at work, not unavailable */
+
+/* AI (slice B2): the main AI chooser, the free AIs and the three switches that save at once. Light surfaces; a paid choice is marked in words and a
+   warm chip, a free one in a green chip. Nothing is told by colour alone: every chip and key state is also a word. */
+.ai-card .set-card-sub, .set-card-sub { margin: -6px 0 12px; max-width: 70ch; }
+.ai-money { margin-bottom: 12px; font-weight: 700; color: var(--ink2); max-width: 70ch; }
+.ai-choice-list { display: grid; gap: 8px; max-width: 640px; }
+.ai-choice { display: flex; flex-wrap: wrap; width: 100%; }
+.ai-name { font-weight: 800; }
+.ai-meta { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-left: auto; font-size: 12.5px; font-weight: 700; }
+.ai-chip { display: inline-block; padding: 2px 8px; border-radius: 999px; background: var(--well); color: var(--ink2); font-size: 12px; font-weight: 800; }
+.ai-chip[data-tone="paid"] { background: var(--warn-soft); border: 1px solid var(--warn-soft-line); color: var(--warn-ink); }
+.ai-chip[data-tone="free"] { background: var(--ok-bg); color: var(--green); }
+.ai-chip[data-tone="warn"] { background: var(--red-bg); color: var(--red); }
+.ai-key[data-state="saved"] { color: var(--green); }
+.ai-key[data-state="missing"], .ai-key[data-state="half"], .ai-leg .ai-key[data-state="none"] { color: var(--red); }
+.ai-use { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
+.ai-model { display: grid; gap: 2px; max-width: 640px; margin-top: 14px; }
+.ai-model-note { margin-top: 12px; }
+.ai-bad { color: var(--red); font-weight: 700; }
+.ai-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.ai-row .btn, .ai-msg .btn { min-height: 44px; }
+.ai-staged { font-weight: 700; max-width: 640px; }
+.ai-msg { margin: 10px 0 0; padding: 8px 12px; border-radius: 12px; background: var(--ok-bg); color: var(--green); font-size: 13.5px; font-weight: 700; max-width: 70ch; }
+.ai-msg[data-tone="error"] { background: var(--red-bg); color: var(--red); }
+.ai-msg[data-tone="info"] { background: var(--well); color: var(--ink2); }
+.ai-keys { margin-top: 12px; }
+.ai-legs { list-style: none; display: grid; gap: 12px; margin-top: 8px; }
+.ai-leg { display: grid; gap: 2px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+.ai-leg:last-child { padding-bottom: 0; border-bottom: 0; }
+.ai-leg .ai-meta { margin-left: 0; }
+.ai-mark { font-style: italic; }
+.ai-ro { display: flex; justify-content: space-between; gap: 16px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.ai-ro:last-child { border-bottom: 0; }
+
 @media (max-width: 640px) {
   html:has(.set-page) { scroll-padding-bottom: 13rem; }
   .top .settings-link { padding: 0 8px; font-size: 12px; }
@@ -86,7 +139,8 @@ textarea.set-in { min-height: 96px; resize: vertical; }
   .set-nav ul { position: static; display: flex; flex-wrap: wrap; }
   .set-go { width: auto; }
   .set-card { padding: 14px; }
-  .set-sw, .set-ro { flex-direction: column; align-items: flex-start; gap: 6px; }
+  .set-sw, .set-ro, .ai-ro { flex-direction: column; align-items: flex-start; gap: 6px; }
+  .ai-meta { margin-left: 0; }
   .set-ro-v { text-align: left; }
 }
 /* At 320 the top bar has 155px for its links: the Settings link gives up its padding so Results and Settings can share one row (the bar must not grow). */

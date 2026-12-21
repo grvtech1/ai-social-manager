@@ -7,11 +7,13 @@ export const settings = Object.freeze({
   link: 'Settings', // the top bar link
   intro: 'Change how your videos are made and where they go. A change counts only after you press Save.',
   sectionsLabel: 'Settings sections',
-  groups: Object.freeze({ 'reel-engine': 'Reel engine and sound', brand: 'Brand and look', voice: 'Voice and video', rules: 'Publishing rules' }),
+  groups: Object.freeze({ safety: 'Safety', 'reel-engine': 'Reel engine and sound', brand: 'Brand and look', voice: 'Voice and video', ai: 'AI', rules: 'Publishing rules' }),
   about: Object.freeze({
+    safety: 'Stop all posting, pause parts of the app, and see what is running. These act at once: there is no Save.',
     'reel-engine': 'The 3D reel engine, sound effects and cuts.',
     brand: 'Who you are on screen: your name, colours, card styles, presenter and the notes the AI keeps in mind.',
     voice: 'How your videos sound and look when they are made: the voice, the captions, the video and your recordings.',
+    ai: 'Which AI writes for you, what it may spend, which free AIs help and what each job uses. Three switches here save as soon as you flip them.',
     rules: 'When and where videos go out, what the app may do by itself, and how it treats comments.',
   }),
   more: 'More options ({n})',
@@ -27,7 +29,7 @@ export const settings = Object.freeze({
   loadFailed: 'Your settings did not load. Try again.',
   retry: 'Try again',
   olderTitle: 'Older screens',
-  olderHelp: 'Accounts, AI and safety are still in the older screens.',
+  olderHelp: 'Accounts, keys, backups and more are still in the older screens.',
   olderLink: 'Open the older screens',
   leave: 'You have changes that are not saved. If you leave now they are lost. Leave anyway?',
   bar: Object.freeze({

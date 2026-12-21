@@ -1,0 +1,111 @@
+// App v5 (UI3 Settings slice B2): the live part of the AI group as markup. Pure: model in, markup out (core/html.js escapes every value). It holds what
+// is not one of the 32 fields: the notes (a paused main AI, free AIs with no key), the main AI chooser and its model, the free AIs with their keys and
+// today's numbers, and the three switches that save at once. The names, hints and prices are the older AI screen's own words; the money words and
+// the sentences for what can go wrong are in strings/en.ai.js. Every paid choice says "Costs money" in words next to its name. A phone gets words only.
+// Nothing here carries a style attribute (the CSP blocks it), and no key value is ever drawn (only "saved" or "missing").
+import { html, raw } from '../../core/html.js';
+import { fmt } from '../../strings/en.js';
+import { ai as A } from '../../strings/en.ai.js';
+import { settings as W } from '../../strings/en.settings.js';
+import { STRINGS as V2 } from '../../../v2/strings/en.js';
+import { prettyModel, priceText } from '../../../v2/features/settings/ai.model.js';
+import { olderSettingsHref } from '../../ui/text-links.js';
+import { switchWords } from './ai.words.js';
+
+const M = V2.settingsA.ai.main;
+const L = V2.settingsA.ai.legs;
+const flag = (name, on) => (on ? raw(` ${name}`) : '');
+
+const KEY_WORDS = Object.freeze({ saved: M.keySaved, missing: M.keyMissing, none: M.noKeyNeeded, unknown: A.main.unknownKey });
+const messageText = (m, id) => {
+  if (m.kind === 'saved') { const w = switchWords(id); return m.on ? w.savedOn : w.savedOff; }
+  if (m.kind === 'refreshed') return A.said.refreshed;
+  return A.errors[m.kind] ?? A.errors.other;
+};
+// A page that is out of date gets Reload page: trying again would meet the same refusal.
+const reloadButton = html` <button type="button" class="btn sm" data-ai="reload">${A.reload}</button>`;
+const messageView = (m, id, attrs = '') => (m ? html`<p class="ai-msg"${raw(attrs)} role="${m.tone === 'error' ? 'alert' : 'status'}" data-tone="${m.tone}">${messageText(m, id)}${m.kind === 'stale' ? reloadButton : ''}</p>` : '');
+
+// ---------- the notes ----------
+function notesView(notes) {
+  const pause = notes.pause ? html`<p class="set-note" data-tone="warn" id="ai-pause">${fmt(A.pause, { model: prettyModel(notes.pause.model) })}</p>` : '';
+  const warn = notes.warn ? html`<p class="set-note" data-tone="warn" id="ai-warn">${A.warn[notes.warn]}</p>` : '';
+  return html`${pause}${warn}`;
+}
+
+// ---------- the main AI ----------
+function choiceView(c) {
+  const describedBy = `ai-c-${c.id}-meta`;
+  const chip = c.paid ? html`<span class="ai-chip" data-tone="paid">${A.main.costs}</span>` : html`<span class="ai-chip" data-tone="free">${A.main.free}</span>`;
+  const use = c.saved ? html`<span class="ai-use">${M.inUse}</span>` : '';
+  return html`<label class="set-opt ai-choice"><input type="radio" name="ai-choice" data-ai="choice" value="${c.id}"${flag('checked', c.shown)} aria-describedby="${describedBy}"><span class="ai-name">${c.label}</span><span class="ai-meta" id="${describedBy}">${chip}<span class="ai-key" data-state="${c.key}">${KEY_WORDS[c.key]}</span>${use}</span></label>`;
+}
+
+function modelBlock(chooser, refreshing) {
+  const shown = chooser.choices.find((c) => c.shown);
+  if (chooser.template) return html`<p class="set-hint ai-model-note">${M.templateText}</p>`;
+  const m = chooser.model;
+  if (m.loading) return html`<p class="set-hint ai-model-note" role="status">${A.main.loadingList}</p>`;
+  const refresh = html`<button type="button" class="btn sm" data-ai="refresh"${flag('aria-disabled="true"', Boolean(refreshing))}${flag('aria-busy="true"', Boolean(refreshing))}>${M.refresh}</button>`;
+  if (m.failed || m.options.length === 0) return html`<p class="set-hint ai-bad" role="alert">${A.errors[m.failed ? 'listFailed' : 'noModels']}</p><div class="ai-row">${refresh}</div>`;
+  const options = m.options.map((o) => html`<option value="${o.id}"${flag('selected', o.id === m.shown)}>${o.notChosen ? A.main.notChosen : prettyModel(o.id)}${o.missing ? M.notInList : ''}</option>`);
+  const price = shown.id === 'local' ? M.localPrice : priceText(m.price);
+  const priceLine = m.notChosen ? '' : html`<p class="set-hint" id="ai-model-price">${price}</p>`; // nothing is chosen, so there is no price to show
+  const described = [m.notChosen ? '' : 'ai-model-price', m.source && shown.id !== 'local' ? 'ai-model-src' : ''].filter(Boolean).join(' ');
+  const source = shown.id === 'local' ? '' : html`<p class="set-hint" id="ai-model-src"><span class="ai-chip" data-tone="info">${m.source === 'live' ? M.listLive : M.listSaved}</span> ${M.listNote[m.source === 'live' ? 'live' : 'saved']}</p>`;
+  const gone = m.missing ? html`<p class="set-hint ai-bad" role="alert">${fmt(M.modelGone, { model: prettyModel(m.current) })}</p>` : '';
+  const needKey = m.keySet === false && shown.id !== 'local' ? html`<p class="set-hint">${M.needKey}</p>` : '';
+  return html`<div class="ai-model"><label class="set-label" for="ai-model">${M.model}</label><select class="set-in" id="ai-model" data-ai="model"${described ? html` aria-describedby="${described}"` : ''}>${options}</select>${priceLine}${source}${gone}${needKey}<div class="ai-row">${refresh}</div></div>`;
+}
+
+function mainCard(view) {
+  const { chooser } = view;
+  const staged = chooser.staged ? html`<p class="set-note ai-staged" data-tone="info">${A.main.staged}</p>` : '';
+  const keys = html`<p class="set-hint ai-keys">${A.keys.line} <a class="tlink" href="${olderSettingsHref('ai', { tab: 'secrets' })}">${A.keys.link}</a></p>`;
+  return html`<section class="set-card ai-card" aria-labelledby="ai-main-h"><h3 id="ai-main-h">${A.main.title}</h3><p class="set-hint set-card-sub">${A.main.sub}</p><p class="set-hint ai-money" id="ai-money">${A.main.money}</p><fieldset class="set-seg ai-choices" aria-describedby="ai-money"><legend class="set-label">${M.legend}</legend><div class="ai-choice-list">${chooser.choices.map(choiceView)}</div></fieldset>${modelBlock(chooser, view.refreshing)}${staged}${messageView(view.message, null, ' id="ai-msg"')}${keys}</section>`;
+}
+
+// ---------- the free AIs ----------
+function legView(row) {
+  const status = row.status ? html`<span class="ai-key" data-state="${row.status.code}">${row.status.text}</span>` : html`<span class="ai-key" data-state="unknown">${A.main.unknownKey}</span>`;
+  const place = row.place ? fmt(L.order, { n: row.place }) : L.notInOrder;
+  const b = row.budget;
+  const neurons = b && row.id === 'cloudflare' && b.neuronCap > 0 ? fmt(L.neurons, { used: b.neurons, cap: b.neuronCap }) : '';
+  const today = b && b.callCap > 0 ? html`<span class="set-hint">${fmt(L.today, { calls: b.calls, cap: b.callCap, neurons })}</span>` : '';
+  const limit = b?.limitReached ? html`<span class="ai-chip" data-tone="warn">${L.limitReached}</span>` : '';
+  const pub = row.publicOnly ? html`<span class="ai-chip" data-tone="info">${L.publicOnly}</span>` : '';
+  return html`<li class="ai-leg"><span class="ai-name">${row.name}</span><span class="ai-meta">${status}<span class="ai-key">${place}</span>${pub}${limit}</span><span class="set-hint">${row.note}</span>${today}</li>`;
+}
+
+function legsCard(view) {
+  const unknown = view.legs.every((r) => !r.status) ? html`<p class="set-hint">${A.legs.empty}</p>` : '';
+  return html`<section class="set-card ai-card" aria-labelledby="ai-legs-h"><h3 id="ai-legs-h">${A.legs.title}</h3>${unknown}<ul class="ai-legs">${view.legs.map(legView)}</ul></section>`;
+}
+
+// ---------- the three instant switches ----------
+function switchCard(id, sw, view) {
+  const w = switchWords(id);
+  const busy = view.busy !== null;
+  const locked = busy || sw.disabled || view.saving;
+  const why = [sw.needsFree ? w.needsFree : '', view.saving ? A.instant.saving : ''].filter(Boolean).join(' '); // the plain reasons it cannot be pressed
+  const reason = why ? html`<span class="set-hint" id="ai-sw-${id}-why">${why}</span>` : '';
+  const described = [`ai-sw-${id}-h`, `ai-sw-${id}-mark`, why ? `ai-sw-${id}-why` : ''].filter(Boolean).join(' ');
+  const message = view.switchMessage?.id === id ? messageView(view.switchMessage, id, ` id="ai-sw-${id}-msg"`) : '';
+  return html`<section class="set-card ai-card ai-instant" aria-labelledby="ai-sw-${id}-t"><h3 id="ai-sw-${id}-t">${w.title}</h3><div class="set-sw"><div class="set-sw-text"><span class="set-label" id="ai-sw-${id}-l">${w.label}</span><span class="set-hint" id="ai-sw-${id}-h">${w.help}</span><span class="set-hint ai-mark" id="ai-sw-${id}-mark">${A.instant.mark}</span>${reason}</div><button type="button" class="tg${sw.on ? ' on' : ''}" role="switch" id="ai-sw-${id}" data-ai="flip" data-id="${id}" aria-checked="${sw.on ? 'true' : 'false'}" aria-labelledby="ai-sw-${id}-l" aria-describedby="${described}"${flag('aria-disabled="true"', locked)}${flag('aria-busy="true"', view.busy === id)}><span class="trk" aria-hidden="true"></span><span class="tg-w">${sw.on ? W.on : W.off}</span></button></div>${message}</section>`;
+}
+
+// ---------- a phone: words only ----------
+function phoneView(view) {
+  const { chooser } = view;
+  const shown = chooser.choices.find((c) => c.shown);
+  const model = chooser.template ? '' : html`<div class="ai-ro"><span class="set-ro-l">${M.model}</span><span class="set-ro-v">${chooser.model?.current ? prettyModel(chooser.model.current) : A.phone.none}</span></div>`;
+  const switches = ['suggest', 'pacing', 'design'].map((id) => html`<div class="ai-ro"><span class="set-ro-l">${switchWords(id).label}</span><span class="set-ro-v">${view.switches[id].on ? W.on : W.off}</span></div>`);
+  return html`<div class="ai-live ai-phone">${notesView(view.notes)}<section class="set-card" aria-labelledby="ai-main-h"><h3 id="ai-main-h">${A.phone.title}</h3><div class="ai-ro"><span class="set-ro-l">${M.legend}</span><span class="set-ro-v">${shown.label}</span></div>${model}${switches}</section></div>`;
+}
+
+/** The live part of the AI group from the controller's view model. `phone` = words only, no control. */
+export function aiView(view, { phone = false } = {}) {
+  if (phone) return phoneView(view);
+  const switches = ['suggest', 'pacing', 'design'].map((id) => switchCard(id, view.switches[id], view));
+  return html`<div class="ai-live">${notesView(view.notes)}${mainCard(view)}${legsCard(view)}${switches}</div>`;
+}
