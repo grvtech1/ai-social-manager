@@ -24,7 +24,7 @@ import { BEAT_FPS, beatFrames, depthTitle, placeBeats, sceneBeats } from './beat
 import { faceExtentForCue, silhouette } from './silhouette.js';
 import { withEditSettings, editedCaptionCues } from './edit-settings.js';
 import { audioMixGraph, LIMITER, placeSounds, VOICE_STEREO } from './audio-mix.js';
-import { shotPlay, stemSounds } from './shot-stem.js';
+import { shotPlay, shotSoundKey, stemSounds } from './shot-stem.js';
 import { editorSourcePackage } from '../content/editor-source.js';
 import { boundedClipAsset } from './editor-clips.js';
 import { changeBoxes, isFramedFor, KEYBOARD_TOP, zoomFilter, zoomPlan } from './autozoom.js';
@@ -117,7 +117,7 @@ export function transcriptKey(db, pkg, narrationAsset = null) {
 }
 
 // Exported for fingerprint unit tests; not part of the public render API.
-export function renderSettings(settings, narrationAsset, pkg = null, transcript = null, screen = null, moveTimeline = null, faceMeasured = false, insertDraw = null) {
+export function renderSettings(settings, narrationAsset, pkg = null, transcript = null, screen = null, moveTimeline = null, faceMeasured = false, insertDraw = null, shotSound = null) {
   const p = settings.production;
   const mode = pkg ? presenterMode(pkg) : 'none';
   const voice = CLIP_VOICE.has(mode)
@@ -177,6 +177,9 @@ export function renderSettings(settings, narrationAsset, pkg = null, transcript 
     handles: settings.brand.handles,
     // Only present when there is an approved move timeline: absent key never changes existing fingerprints.
     ...(moveTimeline ? { moveTimeline } : {}),
+    // Only present when a point shows a saved 3D shot (shot-stem.js shotSoundKey): the sound effects switch and the shot's stem are part of
+    // its sound even in a video with no presenter clip, which leaves production.sfx out above. Every other render keeps its fingerprint.
+    ...(shotSound ? { shotSound } : {}),
   };
 }
 
@@ -860,9 +863,12 @@ async function finalMux({ dir, settings, total, musicAsset, frame = null, sfxTim
   return out;
 }
 
+/** What a video's fingerprint holds about the sound of its saved 3D shots (shot-stem.js shotSoundKey): null unless an AI point shows one. */
+const shotSoundOf = (db, settings, pkg) => shotSoundKey({ assets: pkg.scenes.map((s) => clipSourceFor(db, s)).filter((src) => src.kind === 'ai').map((src) => src.asset), sfxOn: Boolean(settings.production.sfx?.enabled) });
+
 /** The two fingerprints of a render's inputs: `plain` (the face not measured: what main always gave) and `measured` (the capped caption zone; the same as `plain` when no zone applies). */
-function fingerprintsOf(pkg, args, insertDraw = null) {
-  const of = (measured) => sha256(canonicalJson(renderFingerprintInput(pkg, renderSettings(...args, measured, insertDraw))));
+function fingerprintsOf(pkg, args, insertDraw = null, shotSound = null) {
+  const of = (measured) => sha256(canonicalJson(renderFingerprintInput(pkg, renderSettings(...args, measured, insertDraw, shotSound))));
   return { plain: of(false), measured: of(true) };
 }
 
@@ -918,7 +924,7 @@ function currentFingerprints(db, settings, contentId) {
   const face = layout === 'face' || layout === 'mixed';
   const narrationAsset = db.get("SELECT * FROM assets WHERE content_id = ? AND kind = 'audio_narration' ORDER BY created_at DESC LIMIT 1", contentId);
   const screen = screenKey(screenAssets(pkg.scenes.map((s) => clipSourceFor(db, s).asset)), settings);
-  return { face, fps: fingerprintsOf(pkg, [settings, narrationAsset, pkg, transcriptKey(db, pkg), screen, layoutAwareApprovedKey(db, version.id, face)], insertDrawState({ db, settings, version, pkg, clip: null })) };
+  return { face, fps: fingerprintsOf(pkg, [settings, narrationAsset, pkg, transcriptKey(db, pkg), screen, layoutAwareApprovedKey(db, version.id, face)], insertDrawState({ db, settings, version, pkg, clip: null }), shotSoundOf(db, settings, pkg)) };
 }
 
 const PRESENTER_KINDS = { photo: 'presenter_photo', camera: 'presenter_video', avatar: 'avatar_video' };
@@ -1156,7 +1162,7 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
   // Editor cards (B1): null unless the switch is on, a text insert is there and this version may still change; a section is checked on its own window clip.
   const insertDraw = insertDrawState({ db, settings, version, pkg, clip: presenterOverride });
   const drawnCards = []; // the inserts this render drew, recorded in its timings (the Edit screen counts the ones an approved video lacks)
-  const fingerprints = fingerprintsOf(pkg, [settings, narrationAsset, pkg, transcriptKey(db, pkg, narrationAsset), screenKey(screenAssets(sceneAssets()), settings), layoutAwareApprovedKey(db, version.id, face)], insertDraw);
+  const fingerprints = fingerprintsOf(pkg, [settings, narrationAsset, pkg, transcriptKey(db, pkg, narrationAsset), screenKey(screenAssets(sceneAssets()), settings), layoutAwareApprovedKey(db, version.id, face)], insertDraw, shotSoundOf(db, settings, pkg));
   const fingerprint = fingerprints.plain;
 
   if (!force && !preview) {

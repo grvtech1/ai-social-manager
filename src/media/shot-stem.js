@@ -11,6 +11,7 @@
 //   shotPlay(asset, { duration, sfxOn, log })  -> { exact, stem }: whether to play it exactly, and the checked stem file (else null)
 //   stemPathOf(asset)                          -> where the stem of this asset would sit, or null (an id that is not plain letters, digits, _ and -)
 //   verifiedStem(asset, { log })               -> that path when the manifest names a stem and the file matches it, else null
+//   shotSoundKey({ assets, sfxOn })            -> what the render fingerprint holds about the sound of a video's saved shots (null when it has none)
 //   stemSounds(stems, dir)                     -> the `sounds[]` entries of finalMux for [{ file, start, dur }]: each file copied into `dir`, at its
 //                                                 scene start, cut to the scene's length `dur`
 import fs from 'node:fs';
@@ -75,6 +76,22 @@ export async function shotPlay(asset, { duration, sfxOn = false, log = () => {},
     return NOT_EXACT;
   }
   return { exact: true, stem: sfxOn ? await verifiedStem(asset, { log }) : null };
+}
+
+const stemFileThere = (asset) => {
+  const file = stemPathOf(asset);
+  return Boolean(file && statOf(file));
+};
+
+/**
+ * What a render's fingerprint holds about the sound of the saved shots in a video (`assets`: the rows of its AI points, in scene order): null when
+ * none is a saved shot, so every other video keeps its fingerprint; else { sfx, stems: [{ named, file }] }, per saved shot: the stem hash its manifest
+ * names (or null) and whether the stem file is there. The file is not read here (the fingerprint is asked for often); render time checks its hash.
+ */
+export function shotSoundKey({ assets = [], sfxOn = false } = {}) {
+  const shots = assets.filter((asset) => exactOf(asset));
+  if (!shots.length) return null;
+  return { sfx: Boolean(sfxOn), stems: shots.map((asset) => ({ named: stemShaOf(asset), file: stemFileThere(asset) })) };
 }
 
 /** One `sounds[]` entry per stem for finalMux: the file copied into the work folder (finalMux reads inputs by basename), at its scene start, lead 0, cut to `dur`. */

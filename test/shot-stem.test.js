@@ -328,3 +328,55 @@ test('shotPlay with the effects on: an exact shot whose manifest names no stem i
   assert.deepEqual(await shotPlay(asset, { duration: 2, sfxOn: true, log, probeFn: seconds(2) }), { exact: true, stem: null });
   assert.equal(lines.length, 1);
 });
+
+// ---- the sound of the saved shots in a video, for the render fingerprint (S11a) ---------------------------------------------------------------
+
+test('shotSoundKey: null when no asset is a saved shot (ordinary clips, empty or missing rows), the sound effects on or off', async (t) => {
+  const { shotSoundKey } = await load();
+  const uploads = folder(t);
+  const plain = savedShot(uploads, { manifest: false });
+  for (const sfxOn of [true, false]) {
+    assert.equal(shotSoundKey({ assets: [], sfxOn }), null);
+    assert.equal(shotSoundKey({ assets: [plain, null, undefined, { id: 'ast_x', meta_json: 'oops' }, { id: 'ast_y', meta_json: null }], sfxOn }), null);
+  }
+});
+
+test('shotSoundKey: one entry per saved shot, in scene order, with the stem hash the manifest names and whether the stem file is there', async (t) => {
+  const { shotSoundKey } = await load();
+  const uploads = folder(t);
+  const named = sha(STEM_BYTES);
+  const withStem = savedShot(uploads, { id: 'ast_a' }); // named, and the file is there
+  const noStem = savedShot(uploads, { id: 'ast_b', stem: null }); // names none, no file
+  const lost = savedShot(uploads, { id: 'ast_c', stem: null, named }); // names one, the file is missing
+  const plain = savedShot(uploads, { id: 'ast_d', manifest: false });
+  assert.deepEqual(shotSoundKey({ assets: [withStem, plain, noStem, null, lost], sfxOn: true }), {
+    sfx: true,
+    stems: [{ named, file: true }, { named: null, file: false }, { named, file: false }],
+  });
+  assert.deepEqual(shotSoundKey({ assets: [lost, noStem, withStem], sfxOn: true }).stems, [{ named, file: false }, { named: null, file: false }, { named, file: true }], 'scene order is kept');
+  assert.equal(shotSoundKey({ assets: [withStem], sfxOn: false }).sfx, false);
+  assert.equal(shotSoundKey({ assets: [withStem] }).sfx, false, 'no switch given: off');
+  assert.equal(shotSoundKey({ assets: [withStem], sfxOn: 'yes' }).sfx, true, 'a boolean, whatever is given');
+});
+
+test('shotSoundKey: a plain object (it goes into a fingerprint), and the stem file is not read: its bytes do not change it', async (t) => {
+  const { shotSoundKey } = await load();
+  const uploads = folder(t);
+  const asset = savedShot(uploads, { id: 'ast_a' });
+  const key = shotSoundKey({ assets: [asset], sfxOn: true });
+  assert.deepEqual(JSON.parse(JSON.stringify(key)), key, 'plain data');
+  fs.writeFileSync(path.join(uploads, 'ast_a.stem.wav'), 'other bytes, same name');
+  assert.deepEqual(shotSoundKey({ assets: [asset], sfxOn: true }), key, 'the file is hashed at render time, not here');
+  fs.rmSync(path.join(uploads, 'ast_a.stem.wav'));
+  assert.deepEqual(shotSoundKey({ assets: [asset], sfxOn: true }).stems, [{ named: sha(STEM_BYTES), file: false }], 'only whether it is there');
+});
+
+test('shotSoundKey: a folder named like the stem, or an id that cannot name a stem, is no stem file', async (t) => {
+  const { shotSoundKey } = await load();
+  const uploads = folder(t);
+  const named = sha(STEM_BYTES);
+  const dirNamed = savedShot(uploads, { id: 'ast_dir', stem: null, named });
+  fs.mkdirSync(path.join(uploads, 'ast_dir.stem.wav'));
+  const badId = { ...savedShot(uploads, { id: 'ast_e', stem: null, named }), id: '../ast_e' };
+  assert.deepEqual(shotSoundKey({ assets: [dirNamed, badId], sfxOn: true }).stems, [{ named, file: false }, { named, file: false }]);
+});
