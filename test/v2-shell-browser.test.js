@@ -36,7 +36,7 @@ const BAR_OVERLAPS = `(() => {
   if (sys) { sys.hidden = false; sys.querySelector('[data-sys-text]').textContent = 'Stopped'; }
   window.dispatchEvent(new CustomEvent('app:counts', { detail: { problems: 7, videos: 46, inbox: 45, posts: 5 } })); // the badges of real data widen four tabs
   const tabs = [...document.querySelectorAll('.tabbar #tab-nav a, .tabbar #tab-nav button')].filter(vis);
-  const rest = [...document.querySelectorAll('.tabbar [data-sys], .tabbar .searchbtn, .tabbar [data-action="newvideo"], .tabbar [data-action="keys"], .tabbar [data-action="theme"], .tabbar .gear')].filter(vis);
+  const rest = [...document.querySelectorAll('.tabbar [data-sys], .tabbar .searchbtn, .tabbar [data-action="newvideo"], .tabbar [data-action="keys"], .tabbar [data-action="theme"], .tabbar a[href="/?ui=3"], .tabbar .gear')].filter(vis);
   const hit = [];
   for (const t of tabs) for (const o of rest) {
     const a = t.getBoundingClientRect();
@@ -48,9 +48,9 @@ const BAR_OVERLAPS = `(() => {
   return JSON.stringify({ hit, tabs: tabs.map((t) => t.dataset.nav), gap: Math.round(first - last), sideways: document.documentElement.scrollWidth > document.documentElement.clientWidth });
 })()`;
 
-test('top bar: at 390, 900, 1100, 1279, 1280, 1343, 1344, 1366 and 1440 px no tab sits on the status pill or a button, there is a gap after the last tab, and the page never scrolls sideways', { skip: shellSkip, timeout: 300_000 }, async () => {
+test('top bar: at 390, 900, 1100, 1279, 1280, 1343, 1344, 1366, 1440, 1536 and 1600 px no tab sits on the status pill or a button, there is a gap after the last tab, and the page never scrolls sideways', { skip: shellSkip, timeout: 300_000 }, async () => {
   const page = await boot();
-  for (const width of [390, 900, 1100, 1279, 1280, 1343, 1344, 1366, 1440]) {
+  for (const width of [390, 900, 1100, 1279, 1280, 1343, 1344, 1366, 1440, 1536, 1600]) {
     await page.open('#/today', { width });
     await page.wait('Boolean(document.querySelector(".tabbar [data-sys]"))');
     const got = JSON.parse(await page.evalJs(BAR_OVERLAPS));
@@ -83,6 +83,17 @@ test('page bar: pill, search, New video, keys, theme, Settings are drawn left to
   assert.equal(await page.evalJs('getComputedStyle(document.querySelector(".tabbar [data-action=newvideo] .nv-lbl")).display'), 'none');
   assert.equal(await page.evalJs('document.querySelector(".tabbar [data-action=newvideo]").getAttribute("aria-label")'), 'New video');
   assert.equal(await page.evalJs(`${shown('.tabbar [data-action=newvideo]')}.length`), 1, 'New video stays');
+});
+
+// The "New screens" text button is the widest part of the right side: it is drawn only from 1,536 px (at 1,440 it put the eighth tab on the pill), so below that the bar is as it was before the link.
+test('page bar: the "New screens" button shows from 1536 px and not below (it would push the tabs onto the status pill)', { skip: shellSkip, timeout: 120_000 }, async () => {
+  const page = await boot();
+  for (const [width, count] of [[1600, 1], [1536, 1], [1535, 0], [1440, 0], [1366, 0], [1280, 0], [1100, 0], [900, 0]]) {
+    await page.open('#/today', { width });
+    assert.equal(await page.evalJs(`${shown('.tabbar a[href="/?ui=3"]')}.length`), count, `${width}: ${count ? 'shown' : 'hidden'}`);
+  }
+  await page.open('#/today', { width: 1536 });
+  assert.equal(await page.evalJs('document.querySelector(\'.tabbar a[href="/?ui=3"]\').textContent.trim()'), 'New screens');
 });
 
 test('count badges: shown with words from the app:counts event, hidden at 0', { skip: shellSkip, timeout: 120_000 }, async () => {

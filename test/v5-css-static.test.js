@@ -234,3 +234,25 @@ test('Settings: the line that says a switch changes every video is quiet, and th
   assert.match(css, /\.set-all\s*\{/);
   assert.match(css, /@media \(max-width: 375px\)\s*\{[\s\S]*?\.top \.settings-link\s*\{[^}]*padding:\s*0 6px/, 'the Settings link is as narrow as it can be at 320');
 });
+
+// The Sentence tools picker (Compare takes, P05 B2/B3) lists whole sentences and had no width rule: it was as wide as its longest sentence (469 px on a 390 px phone)
+// and the whole Edit page scrolled sideways at every width below about 640 px. Only the browser can measure it (test/v5-edit-browser.test.js); this holds the rule.
+test('Edit: the Sentence tools picker takes the width of its panel and can shrink below its longest sentence', () => {
+  const list = rules(read('edit.css'));
+  const row = list.find((r) => r.selector === '#e-line-actions label');
+  const pick = list.find((r) => r.selector === '#e-line-actions select');
+  assert.equal(row?.decls.display, 'flex', 'the word and the picker share one row');
+  assert.equal(pick?.decls.flex, '1', 'the picker takes the rest of the row');
+  assert.equal(pick?.decls['min-width'], '0', 'a flex item may shrink below its content');
+  assert.equal(pick?.decls['max-width'], '100%');
+});
+
+// UI3 Settings A put a third item (Settings) into the top bar: with See results and the needs chip the right side was 282 px and sat on the brand words from 376 px to about 430 px
+// (only a range around the words sees it: test/v5-shell-browser.test.js). From the phone breakpoint down the links wrap inside what the brand leaves, so the chip drops to its own row.
+test('Top bar: on a phone the links wrap inside the room the brand leaves (113 px of words, padding and a gap), not only at 375 px and below', () => {
+  const css = read('results.css');
+  const phone = /@media \(max-width: 640px\)\s*\{[\s\S]*?\.top \.tr\s*\{([^}]*)\}/.exec(css);
+  assert.ok(phone, 'a phone rule for the links');
+  assert.match(phone[1], /flex-wrap:\s*wrap/);
+  assert.match(phone[1], /max-width:\s*calc\(100vw - 165px\)/);
+});

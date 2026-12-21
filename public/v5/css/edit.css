@@ -67,6 +67,9 @@
 .edoc .seg .ct { font-weight: 400; margin-left: 3px; }
 .edoc .note { font-size: 12.5px; }
 .edoc .confirm { margin-bottom: 8px; }
+/* Sentence tools: the picker lists whole sentences, so it takes the rest of its row and shrinks, never the width of its longest sentence (469 px on a 390 px phone) */
+#e-line-actions label { display: flex; align-items: center; gap: 8px; }
+#e-line-actions select { flex: 1; min-width: 0; max-width: 100%; }
 .tx { font-size: 16.5px; line-height: 1.85; color: var(--ink2); }
 .tx .ln { border-radius: 8px; padding: 0 6px; margin: 0 -6px; }
 .tx .ln + .ln { margin-top: 8px; }

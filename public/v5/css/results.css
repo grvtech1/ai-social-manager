@@ -64,7 +64,8 @@
   .res-hook-row { border-top: 0; padding-top: 0; }
 }
 @media (max-width: 640px) {
-  .top .tr { gap: 6px; }
+  /* the links keep clear of the brand words (113 px + padding): with See results, Settings and the needs chip they were 282 px wide and sat on "AI PopUp" from 376 px to about 430 px, so the chip goes to its own row */
+  .top .tr { gap: 6px; flex-wrap: wrap; justify-content: end; max-width: calc(100vw - 165px); }
   .top .needs, .top .results-link { padding: 0 8px; font-size: 12px; }
   .results { --gap: 14px; --inset: 16px; }
   .results h1 { margin-top: 14px; }
@@ -75,6 +76,5 @@
   .res-platform dd { display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px; text-align: left; }
 }
 @media (max-width: 375px) {
-  .top .tr { flex-wrap: wrap; justify-content: end; max-width: calc(100vw - 165px); }
   .res-switch button { font-size: 12px; }
 }

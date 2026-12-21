@@ -73,9 +73,21 @@ test('the new Settings page says "Older screens" and links to the older look onc
 test('the older page bar has one "New screens" link to the new look, and it is a plain link', () => {
   const bar = pageBarHtml();
   assert.equal((bar.match(/href="\/\?ui=3"/g) ?? []).length, 1);
-  assert.match(bar, /<a class="btn btn-quiet nv" href="\/\?ui=3">New screens<\/a>/);
+  assert.match(bar, /<a class="btn btn-quiet nv nv-wide" href="\/\?ui=3">New screens<\/a>/);
   assert.doesNotMatch(bar, /ui=2|ui=1/);
   assert.ok(bar.indexOf('data-action="theme"') < bar.indexOf('href="/?ui=3"') && bar.indexOf('href="/?ui=3"') < bar.indexOf('data-nav="settings"'));
+});
+
+// The text button is the widest part of the page bar's right side: at 1,100 px it pushed the Calendar and More tabs onto the status pill.
+// Even at 1,440 px it put the Automations tab 29 px onto the pill, so it is drawn only from 96rem (1,536 px); below that the older look is exactly what it was before the link existed.
+test('the "New screens" text button is hidden below 96rem in the Reel Pop top bar (so the bar is as wide as before the link)', async () => {
+  const { parseRules } = await import('./v2-css-util.mjs');
+  const rules = parseRules(fs.readFileSync(new URL('../public/v2/css/looks/reelpop.css', import.meta.url), 'utf8'));
+  const hides = rules.filter((r) => /\.nv-wide\b/.test(r.sel));
+  assert.equal(hides.length, 1, 'one rule for .nv-wide');
+  assert.equal(hides[0].at, '@media (max-width: 95.99rem)');
+  assert.match(hides[0].sel, /^:root\[data-look="reelpop"\] \.tabbar \.pagebar \.nv-wide$/);
+  assert.match(hides[0].body, /^display:\s*none;?$/);
 });
 
 // ---------- A2: the sentences ----------
