@@ -9,6 +9,7 @@ import { AppError, conflict, notFound } from '../core/errors.js';
 import { currentVersion } from '../content/store.js';
 import { clipLinesOf, clipRunCounts } from './clip-rows.js';
 import { CLIPS_PER_MIX, REMAKES_PER_VIDEO, WAITING_PER_VIDEO } from './limits.js';
+import { unsupportedMessage } from './apply-looks.js';
 import { CAPTURE_REQUIRED, lineEvidence } from './line-evidence.js';
 import { lineTiming } from './line-seconds.js';
 import { voiceOf } from './make-voice.js';
@@ -16,6 +17,7 @@ import { readEnvironment } from './make-state.js';
 import { assertSeenVersion, scriptVersion } from './mix-service.js';
 import { looksView } from './service.js';
 import { adapterFor, shotStatus, startShot } from './shot-render.js';
+import { blocksLook, shotBlocks } from './shot-blocks.js';
 import { lineHash } from './text-hash.js';
 import { threeDJobs } from './three-d-jobs.js';
 
@@ -133,6 +135,16 @@ const summary = (db, shot) => {
   return { lineId: shot.lineId, look: shot.look, state, position, ahead };
 };
 
+/**
+ * A remake starts a NEW run, so a line whose look the video can never show (shot-blocks.js: his own media, the opening of a face-first video) is refused with the sentence
+ * Apply says (409 look_unsupported), before the PC is asked about the look. Unlike Apply it has no exemption for a clip or page the saved video already shows: whatever a new
+ * run makes would be ignored by the render in the same two places. proof = line-evidence.js's entry (the wording says "a screen recording" for a recording).
+ */
+function assertShowable(pkg, settings, line, look, proof) {
+  const block = blocksLook(look) ? shotBlocks(pkg, settings)[line.lineId] : null;
+  if (block) throw refuse('look_unsupported', unsupportedMessage([{ lineId: line.lineId, n: line.n, look, block, evidence: proof }]), null, { shots: [line.n] });
+}
+
 export async function remakeShot(ctx, contentId, lineId, body, { checks, deps }) {
   const { db } = ctx;
   scriptVersion(db, contentId);
@@ -143,12 +155,14 @@ export async function remakeShot(ctx, contentId, lineId, body, { checks, deps })
   assertUnmovedLine(ctx, contentId, { line, versionId });
   const look = body.look ?? line.look;
   if (!look) throw refuse('no_look', 'This shot has no look yet.', 'Pick a look for it, or press Mix looks for me.');
+  const proof = lineEvidence(db, { contentId, pkg, lines: view.lines }).get(lineId);
+  assertShowable(pkg, ctx.settings, line, look, proof);
   const adapter = adapterFor(look);
   const entry = adapter ? adapter.available({ availability }) : { available: false, reason: 'This look is not known.', fix: 'Choose one of the looks in the list.' };
   if (entry.available !== true) throw unavailable(look, entry);
   // The version the screen showed, checked after the awaited reads and again where the job is queued.
   assertSeenVersion(currentVersion(db, contentId), body.versionId);
-  assertProof(lineEvidence(db, { contentId, pkg, lines: view.lines }).get(lineId), { look, n: line.n });
+  assertProof(proof, { look, n: line.n });
   const shot = { contentId, versionId: body.versionId, lineId, look, textHash: lineHash(line.narration) };
   if (adapter.instant) {
     const started = startShot(ctx, shot);

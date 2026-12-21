@@ -17,13 +17,13 @@ import { setOwnerLook, looksView } from '../src/looks/service.js';
 import { startShot } from '../src/looks/shot-render.js';
 import { withThreeDStates } from '../src/looks/three-d-rows.js';
 import { lineHash } from '../src/looks/text-hash.js';
-import { OK_CHECKS, SIGNAL_DEPS, setupScript, voiceAsset } from './looks-make-helpers.js';
+import { OK_CHECKS, SIGNAL_DEPS, SPLIT, setupScript, voiceAsset } from './looks-make-helpers.js';
 
 const fingerprint = (pkg) => crypto.createHash('sha256').update(pkg.scenes.filter((s) => s.narration).map((s) => speechText(s.narration)).join('\n')).digest('hex');
 
 /** A scripted video with 3D on, s1 picked as 3D, a reels folder and an engine scratch folder of its own. */
 function world(t) {
-  const f = setupScript();
+  const f = setupScript({ presenter: SPLIT });
   f.settings = { ...f.settings, engineReels: { ...f.settings.engineReels, enabled: true } };
   f.ctx = { ...f.ctx, settings: f.settings };
   const base = fs.mkdtempSync(path.join(process.env.ASM_TEST_RUN_DIR || os.tmpdir(), 'timing-3d-'));

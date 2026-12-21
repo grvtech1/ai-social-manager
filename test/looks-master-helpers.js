@@ -61,8 +61,8 @@ const ENV_BEFORE = Object.freeze({ ASM_REELS_PROJECTS_ROOT: process.env.ASM_REEL
  * folder (REEL_SCRATCH) in one throw-away folder, both put back when the test ends. `ctx` is what the routes build: settings with 3D on and
  * the promotion switch as asked, plus `reelsRoot`.
  */
-export function world3d(t, { promotion = true, mutate } = {}) {
-  const f = setupScript(mutate ? { mutate } : {});
+export function world3d(t, { promotion = true, mutate, presenter } = {}) {
+  const f = setupScript({ ...(mutate ? { mutate } : {}), ...(presenter ? { presenter } : {}) });
   const base = fs.mkdtempSync(path.join(process.env.ASM_TEST_RUN_DIR || os.tmpdir(), 'master-'));
   const root = path.join(base, 'reels');
   const scratch = path.join(base, 'scratch');

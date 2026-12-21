@@ -32,8 +32,11 @@ async function call(router, method, url, body) {
   return reply;
 }
 
+// The shots here are made on line s1 like on any line: laid out split, because the remake route refuses a shot on the opening of a face-first video (test/api-shots-remake-block.test.js).
+const SPLIT = Object.freeze({ mode: 'camera', assetId: 'ast_face1', layout: 'split' });
+
 function approvedVideo() {
-  const f = setupScript();
+  const f = setupScript({ presenter: SPLIT });
   const version = approveAndSchedule(f);
   const router = createRouter();
   const ctx = { db: f.db, getSettings: () => f.settings, secrets: { has: () => false }, log: quiet };
