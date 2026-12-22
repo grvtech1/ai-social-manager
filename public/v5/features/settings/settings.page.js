@@ -12,6 +12,7 @@ import { mountSafety } from './safety.page.js';
 import { mountAi } from './ai.page.js';
 import { mountAccounts } from './accounts.page.js';
 import { mountKeys } from './keys.page.js';
+import { mountOperations } from './ops.page.js';
 import { aiLabelsIn } from './ai.words.js';
 import { ai as A } from '../../strings/en.ai.js';
 
@@ -41,6 +42,7 @@ export function drawPage(view, data, { target, back = null, win, doc, request, l
     ai.redraw(); // and so is the live part of the AI group (from the edit store and what it already read)
     accounts.redraw(); // and the Accounts group (its frame is written again; a token that was being typed is gone, which is the safe way)
     keys.redraw(); // and its keys (the same: a key that was being typed is gone)
+    operations.redraw(); // and the Operations cards (drawn again from what they already read)
   };
   const say = (kind, text) => { const line = $(kind === 'assertive' ? '#set-alert' : '#set-say'); if (line) line.textContent = text; };
   const focusStatus = () => { if (!view.contains(doc.activeElement)) $('#set-status')?.focus({ preventScroll: true }); };
@@ -54,6 +56,8 @@ export function drawPage(view, data, { target, back = null, win, doc, request, l
     if (id === 'ai') ai.show(); // the keys, the free AIs' numbers and the saved AI's models are read each time too (reads only)
     if (id === 'accounts') { accounts.show(); keys.show(); } // the accounts, the Facebook switch, phone access, Telegram and the keys are read each time too (reads only)
     else { accounts.wipe(); keys.wipe(); } // moving to another group empties a typed token or key, hides a pairing code and closes a confirm
+    if (id === 'operations') operations.show(); // the jobs, health, costs, accounts, data, logs and backups are read each time too (reads only)
+    else operations.wipe(); // moving away closes a question that is open and forgets a choice that was being made
   };
 
   // Every request of the save goes through here, so a refusal is known (its code, and the setting it names) when the controller reports it.
@@ -128,6 +132,15 @@ export function drawPage(view, data, { target, back = null, win, doc, request, l
   });
   stops.push(() => keys.destroy());
 
+  // The Operations group (jobs, health, costs, cloud accounts, data and logs, backups, clean-up): reads when opened, every change asks first and acts at once with its
+  // own small request (there is no Save for it). A phone sees words only; the app's own "laptop only" answer limits the page the same way.
+  const operations = mountOperations({
+    view, doc, request, listen, isAlive, reload,
+    phone: () => state.readOnly,
+    onPhone: () => { if (!state.readOnly) { state.readOnly = true; paintPage(); } },
+  });
+  stops.push(() => operations.destroy());
+
   const controller = createSaveController({
     store, api: call, laptop: !model.readOnly,
     say: live((kind, text) => say(kind, aiLabelsIn(text))), paint: live(paintBar), showStatus: live((text, tone) => showStatus(aiLabelsIn(text), tone)), // the older save sentences name a field by its path: an AI field gets its words
@@ -170,6 +183,7 @@ export function drawPage(view, data, { target, back = null, win, doc, request, l
   view.removeAttribute('aria-busy');
   if (target.group === 'safety') safety.show();
   if (target.group === 'ai') ai.show();
+  if (target.group === 'operations') operations.show(target.field); // a deep link names a card: it only scrolls to it
   if (target.group === 'accounts') { accounts.show(target.field); keys.show(target.field); } // a deep link names a part or a key: it only scrolls to it
   else if (target.field) reveal(view, target.field, showGroup);
 
