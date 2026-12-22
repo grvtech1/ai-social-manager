@@ -50,6 +50,7 @@ test('keyAction: Enter in the ask box sends it, but not while a Hindi or other w
 
 test('focusSelector: the control that has the focus is found again after the screen is drawn anew', () => {
   assert.equal(focusSelector(el({ tag: 's3' })), '[data-tag="s3"]');
+  assert.equal(focusSelector(el({ hold: 'hk' })), '[data-hold="hk"]', 'a question that holds the focus keeps it over a redraw');
   assert.equal(focusSelector(el({ hook: '1' })), '[data-hook="1"]');
   assert.equal(focusSelector(el({ pick: 'riso' })), '[data-pick="riso"]');
   assert.equal(focusSelector(el({ chip: '0' })), '[data-chip="0"]');

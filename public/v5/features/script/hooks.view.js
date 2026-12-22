@@ -19,6 +19,6 @@ export function hooksView(state, { hookStep = null, hookBusy = false, hookMessag
   const next = hookNext(state);
   return html`<section class="hpanel" aria-labelledby="hk-title"><h3 id="hk-title">${H.title}</h3>${note ? aiPick({ reason: note.reason, undoId: state.canWrite ? note.undoId : null }) : ''}
 <div class="hooks">${cards.length ? cards.map((c) => cardView(c, state, off)) : html`<p class="empty">${H.empty}</p>`}</div>
-${next ? html`<p class="say" role="status">${next.line}</p>` : ''}${strip ? confirmView({ ...strip, attr: 'hk' }) : ''}${hookMessage ? html`<p class="say" role="status" aria-live="polite">${hookMessage}</p>` : ''}${hookError ? html`<p class="say bad" role="alert">${hookError}</p>` : ''}
+${next ? html`<p class="say" role="status">${next.line}</p>` : ''}${strip ? confirmView({ ...strip, attr: 'hk', hold: true }) : ''}${hookMessage ? html`<p class="say" role="status" aria-live="polite">${hookMessage}</p>` : ''}${hookError ? html`<p class="say bad" role="alert">${hookError}</p>` : ''}
 ${state.title ? html`<p class="topic"><b>${H.topic}</b> <span${lang(state.lang)}>${state.title}</span></p>` : ''}</section>`;
 }

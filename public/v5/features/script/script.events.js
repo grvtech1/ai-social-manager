@@ -45,7 +45,7 @@ export function keyAction(ev, { menuOpen, asking = null }) {
   return null;
 }
 
-const FOCUS_ATTRS = Object.freeze([['tag', 'data-tag'], ['pick', 'data-pick'], ['hook', 'data-hook'], ['hk', 'data-hk'], ['ask', 'data-ask'], ['chip', 'data-chip'], ['undo', 'data-undo'], ['act', 'data-act']]);
+const FOCUS_ATTRS = Object.freeze([['tag', 'data-tag'], ['pick', 'data-pick'], ['hook', 'data-hook'], ['hk', 'data-hk'], ['ask', 'data-ask'], ['chip', 'data-chip'], ['undo', 'data-undo'], ['act', 'data-act'], ['hold', 'data-hold']]);
 const PLAIN = /^[\w-]{1,40}$/;
 
 /** A selector that finds this control again after the screen is drawn anew (so the focus stays), or null. */

@@ -24,7 +24,7 @@ export function hooksActions(ctx) {
   let asked = null; // the control that asked, so Keep can give it the focus back
   const ask = (step, from) => {
     asked = from;
-    ctx.focusSel = selector('data-hk', 'cancel'); // never the yes: a second Enter must not save
+    ctx.focusSel = selector('data-hold', 'hk'); // the question, not a button: a second Enter neither saves nor drops his pick
     ctx.update({ hookStep: step, hookMessage: '', hookError: '' });
   };
 

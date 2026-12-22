@@ -60,7 +60,8 @@ export function installPressGuard(doc) {
     ev.preventDefault();
     ev.stopImmediatePropagation();
     // The press has moved the focus onto the answer: to the keep button, else off it, so that Enter cannot answer the question either.
-    const keep = safeButton(box);
+    // A question that holds the focus itself (data-hold: its keep button would drop his input) gets it back instead.
+    const keep = box.dataset?.hold !== undefined ? box : safeButton(box);
     if (keep) keep.focus();
     else control.blur();
   }, true);

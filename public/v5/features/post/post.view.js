@@ -16,7 +16,7 @@ const TABS = Object.freeze(['instagram', 'youtube', 'facebook']);
 const count = (s) => [...String(s ?? '')].length;
 
 /** The "needs a new OK" strip: a title, why, and two buttons (`attr` = the data attribute the page listens on). */
-const confirmView = ({ title, why, yes, no, attr }) => html`<div class="confirm" role="alert"><b>${title}</b><span>${why}</span><div class="acts"><button type="button" class="btn sm k" data-${attr}="confirm">${yes}</button><button type="button" class="btn sm" data-${attr}="cancel">${no}</button></div></div>`;
+const confirmView = ({ title, why, yes, no, attr }) => html`<div class="confirm" role="alert" tabindex="-1" data-hold="${attr}"><b>${title}</b><span>${why}</span><div class="acts"><button type="button" class="btn sm k" data-${attr}="confirm">${yes}</button><button type="button" class="btn sm" data-${attr}="cancel">${no}</button></div></div>`;
 
 function captionBody(tab, fields, lang, busy) {
   // While saving, the fields are read-only: words typed now would be replaced by the saved copy on the reload.

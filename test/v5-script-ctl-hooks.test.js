@@ -50,7 +50,7 @@ test('another hook on an approved video: the strip first (nothing saved), then C
   await env.ctl.chooseHook(2);
   assert.equal(env.ctl.ui.hookStep, 2);
   assert.equal(env.calls('chooseHook').length, 0);
-  assert.equal(env.ctl.takeFocus(), '[data-hk="cancel"]');
+  assert.equal(env.ctl.takeFocus(), '[data-hold="hk"]');
   await env.ctl.confirmHook();
   assert.deepEqual(env.calls('chooseHook')[0], ['chooseHook', 'cnt_1', 2]);
   assert.equal(env.ctl.ui.hookStep, null);
@@ -116,7 +116,7 @@ test('Undo of an AI hook pick on an approved video: the same strip first (hookSt
   await env.ctl.undo('pck_hookpick0001');
   assert.equal(env.ctl.ui.hookStep, 'undo');
   assert.equal(env.calls('undo').length, 0);
-  assert.equal(env.ctl.takeFocus(), '[data-hk="cancel"]');
+  assert.equal(env.ctl.takeFocus(), '[data-hold="hk"]');
   await env.ctl.confirmHook();
   assert.equal(env.calls('undo').length, 1);
   assert.equal(env.ctl.ui.hookStep, null);

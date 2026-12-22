@@ -206,7 +206,7 @@ test('hooksView: an Undo button appears only when the server gave the hook pick 
 test('hooksView: choosing another hook of an approved video shows the "needs a new OK" strip with its two buttons', () => {
   const approved = state({}, { approved: true, scheduled: true });
   const out = String(hooksView(approved, { hookStep: 1 }));
-  assert.match(out, /<div class="confirm" role="alert"><b>Changing the hook needs a new OK<\/b><span>Saving this hook needs a new OK\. Your scheduled post will stop\.<\/span>/);
+  assert.match(out, /<div class="confirm" role="alert" tabindex="-1" data-hold="hk"><b>Changing the hook needs a new OK<\/b><span>Saving this hook needs a new OK\. Your scheduled post will stop\.<\/span>/);
   assert.match(out, /data-hk="confirm"[^>]*>Change the hook<\/button>/);
   assert.match(out, /data-hk="cancel"[^>]*>Keep this hook<\/button>/);
   assert.doesNotMatch(String(hooksView(approved, {})), /class="confirm"/);
@@ -217,7 +217,7 @@ test('hooksView: the Undo of an AI hook pick asks first on an approved video (ho
   const approved = state({ hookPick: pick }, { approved: true, scheduled: true });
   const out = String(hooksView(approved, { hookStep: 'undo' }));
   assert.match(out, /data-undo="pck_hookpick0001"/, 'the Undo button stays');
-  assert.match(out, /<div class="confirm" role="alert"><b>Changing the hook needs a new OK<\/b><span>Saving this hook needs a new OK\. Your scheduled post will stop\.<\/span>/);
+  assert.match(out, /<div class="confirm" role="alert" tabindex="-1" data-hold="hk"><b>Changing the hook needs a new OK<\/b><span>Saving this hook needs a new OK\. Your scheduled post will stop\.<\/span>/);
   assert.match(out, /data-hk="confirm"/);
   assert.doesNotMatch(String(hooksView(state({ hookPick: pick }), { hookStep: 'undo' })), /class="confirm"/);
 });

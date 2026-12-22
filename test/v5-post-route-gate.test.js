@@ -226,14 +226,18 @@ test('the same sentence in the Approve box goes when a cover change ends', async
   assert.ok(!p.at('#p-approve').innerHTML.includes(D.busyElsewhere));
 });
 
-const KEEP_CAPTION = '#p-cap .confirm [data-cap="cancel"]';
+// The focus goes to the question itself, never to a button: Enter does nothing there, so a second Enter can neither save nor drop his typing.
+const CAPTION_ASK = '#p-cap .confirm';
+const COVER_ASK = '#p-cover .confirm';
 
-test('the caption question on an approved video: the keep button has the focus, Esc closes it and keeps his typing', async (t) => {
+test('the caption question on an approved video: the question itself has the focus, a second Enter does nothing, Esc keeps his typing', async (t) => {
   const p = await open(t, 'approved');
   await p.type('cap-text', 'Words typed now');
   await p.click(button({ cap: 'save' }));
-  assert.match(p.at('#p-cap').innerHTML, /data-cap="confirm"/);
-  assert.equal(p.focused.at(-1), KEEP_CAPTION);
+  assert.match(p.at('#p-cap').innerHTML, /<div class="confirm" role="alert" tabindex="-1" data-hold="cap">/);
+  assert.equal(p.focused.at(-1), CAPTION_ASK);
+  assert.equal((await p.key('Enter')).prevented, false);
+  assert.match(p.at('#p-cap').innerHTML, /data-cap="confirm"/, 'still asking');
   assert.equal((await p.key('Escape')).prevented, true);
   assert.doesNotMatch(p.at('#p-cap').innerHTML, /data-cap="confirm"/);
   assert.match(p.at('#p-cap').innerHTML, />Words typed now<\/textarea>/);
@@ -245,13 +249,13 @@ test('the caption question on an approved video: the keep button has the focus, 
   assert.deepEqual(p.writes, []);
 });
 
-test('the cover question: the keep button has the focus; Esc or that button closes it and goes back to the cover pressed', async (t) => {
+test('the cover question: the question itself has the focus (his picked cover is not dropped by a second Enter); Esc or the keep button closes it and goes back to the cover pressed', async (t) => {
   const p = await open(t, 'approved');
   const cover = button({ run: 'run1', id: 'c1' }, { classList: { contains: (c) => c === 'cv' } });
   for (const close of [() => p.key('Escape'), () => p.click(button({ cv: 'cancel' }))]) {
     await p.click(cover);
-    assert.match(p.at('#p-cover').innerHTML, /data-cv="confirm"/);
-    assert.equal(p.focused.at(-1), '#p-cover [data-cv="cancel"]');
+    assert.match(p.at('#p-cover').innerHTML, /<div class="confirm" role="alert" tabindex="-1" data-hold="cv">/);
+    assert.equal(p.focused.at(-1), COVER_ASK);
     await close();
     assert.doesNotMatch(p.at('#p-cover').innerHTML, /data-cv="confirm"/);
     assert.equal(p.focused.at(-1), '.cv[data-run="run1"][data-id="c1"]');

@@ -166,6 +166,14 @@ describe('the guard on the page', () => {
       assert.equal(keep.focused, 1, JSON.stringify(mark));
     }
   });
+  it('gives the focus to a question that holds it itself, not to its keep button: an Enter after a double click drops nothing', () => {
+    const ask = el('div', { class: 'confirm', 'data-hold': 'cap' }, [el('button', { 'data-cap': 'confirm' }, ['Save']), el('button', { 'data-cap': 'cancel' }, ['Keep'])]);
+    const [yes, keep] = buttonsOf(ask);
+    const { press } = page();
+    press(el('button', {}, ['Save caption']), 1000);
+    assert.deepEqual(press(yes, 1100, 2), SWALLOWED);
+    assert.deepEqual([ask.focused, keep.focused, yes.focused], [1, 0, 0]);
+  });
   it('takes the focus off the button when the box has no single safe one, so Enter cannot answer it', () => {
     for (const ask of [
       el('div', { class: 'lmenu' }, [el('button', { 'data-pick': 'face' }, ['Face']), el('button', { 'data-pick': '3d' }, ['3D'])]),

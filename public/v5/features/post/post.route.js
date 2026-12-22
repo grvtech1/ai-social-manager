@@ -242,7 +242,7 @@ export async function mount(view, route) {
     const checked = withCaption(st.data.pkg, st.tab, st.typed[st.tab]);
     if (checked.error) { set({ capError: checked.error }); drawCaption(); return; }
     if (changeStep({ approved: Boolean(st.data.approvalId), confirmed: kind === 'confirm' }) === 'warn') {
-      set({ capStep: 'warn' }); drawCaption(); $('#p-cap .confirm [data-cap="cancel"]')?.focus(); return;
+      set({ capStep: 'warn' }); drawCaption(); $('#p-cap .confirm')?.focus(); return; // the question, not a button: a second Enter does nothing
     }
     const savedTab = st.tab; // he may switch tabs while it saves
     const heldKept = heldFields(st.notice, savedTab, st.typed, captionsOf(st.data.pkg)); // typing held because the saved words changed stays kept
@@ -291,7 +291,7 @@ export async function mount(view, route) {
     set({ coverPending: pending, coverError: '' });
     const revokes = Boolean(st.data.approvalId) || (Boolean(pending?.undoPick) && st.coverPick?.revokesApproval === true); // the server's word on an AI pick Undo
     if (changeStep({ approved: revokes, confirmed: false }) === 'warn') {
-      set({ coverStep: 'warn' }); drawCover(); $('#p-cover [data-cv="cancel"]')?.focus(); return undefined;
+      set({ coverStep: 'warn' }); drawCover(); $('#p-cover .confirm')?.focus(); return undefined;
     }
     return coverAction('confirm');
   }
