@@ -1,0 +1,138 @@
+// App v5 (UI3 D1b): how the Post screen uses the three decisions about the whole video. Kept out of post.route.js so it can run under
+// test with a stand-in for the page. The OK for a video is the Review screen's own Approve box (features/approve/), with a question
+// first; Reject and Cancel video are decide.flow.js. $ = look up an element of the screen, here() = this screen is still shown,
+// state() = the screen's data, load() = read the video again, blocked() = something else is on its way, captionDirty() = typed, not saved.
+import { approveSlot } from '../approve/approve.slot.js';
+import { reviewModel } from '../review/review.model.js';
+import { STRINGS, fmt } from '../../strings/en.js';
+import { decide as D } from '../../strings/en.decide.js';
+import { createDecide } from './decide.flow.js';
+import { decideApi } from './decide.api.js';
+import { videoChoices, showsDone } from './decide.model.js';
+import { panelView, actsView } from './decide.view.js';
+
+export function createDecideWire({ id, api, $, here, state, load, blocked = () => false, captionDirty = () => false }) {
+  let slot = null;
+  let approving = false;
+  let memory;
+  const memo = Object.freeze({ get: () => memory, set: (value) => { memory = value; } });
+  const detail = () => state().raw?.detail ?? null;
+  const say = (text) => { const el = $('#p-decide-say'); if (el && el.textContent !== text) el.textContent = text; };
+
+  const flow = createDecide({
+    calls: decideApi(api, id), reload: () => load(), detail, blocked: () => approving || blocked(),
+    onChange: (s) => { if (!here()) return; drawActs(); say(s.done); applyFocus(s); },
+  });
+
+  /** Redraws the buttons and the question; a control of theirs that had the focus gets it back. */
+  function drawActs() {
+    const el = $('#p-decide-acts');
+    if (!el) return;
+    const active = globalThis.document?.activeElement;
+    const held = active && el.contains(active) ? (active.id === 'pd-why' ? '#pd-why' : active.dataset?.pd && `[data-pd="${active.dataset.pd}"]`) : '';
+    el.innerHTML = String(actsView(videoChoices(detail()), flow.state()));
+    if (held) el.querySelector(held)?.focus();
+  }
+
+  function applyFocus(s) {
+    const target = { confirm: '[data-pd="no"]', field: '#pd-why', error: '#pd-err', opener: `[data-pd="${s.opener}"]`, status: '' }[s.focus];
+    if (target === undefined) return;
+    const el = target ? $('#p-decide-acts')?.querySelector(target) : null;
+    (el && !el.disabled ? el : $('#p-decide-say'))?.focus();
+  }
+
+  const dropSlot = () => { slot?.cleanup(); slot = null; };
+
+  function mountSlot() {
+    const el = $('#p-approve');
+    if (!el) return;
+    slot = approveSlot.mount(el, {
+      detail: detail(), api, memo, ask: true, reload: afterApprove,
+      blocked: () => (captionDirty() ? D.saveCaption : blocked() || flow.state().busy ? D.busyElsewhere : ''),
+      onBusy: (on) => { approving = on; },
+    });
+  }
+
+  /** The Approve box asks for this after every answer: read again, then say only what the reading shows. Never throws. */
+  async function afterApprove() {
+    try {
+      await load();
+    } catch {
+      if (!here()) return;
+      const el = $('#p-approve');
+      dropSlot();
+      if (el) el.innerHTML = '';
+      flow.lost();
+      return;
+    }
+    if (!here()) return;
+    if (showsDone('approve', detail())) {
+      const n = detail().version?.version_no;
+      say(Number.isInteger(n) ? fmt(D.approve.done, { n }) : D.approve.doneNoNo);
+      $('#p-decide-say')?.focus();
+      return;
+    }
+    // Not approved: the new box says why. The focus stays beside that sentence: its button, else its first box not ticked.
+    const button = $('#p-approve')?.querySelector('[data-go]');
+    (button && !button.disabled ? button : slot?.focusTarget() ?? $('#p-decide-say'))?.focus();
+  }
+
+  /** The screen read the video again: the whole panel is drawn from the new reading, with a fresh Approve box. */
+  function afterLoad() {
+    if (!here()) return;
+    const panel = $('#p-decide');
+    if (!panel) return;
+    const held = Boolean(globalThis.document?.activeElement) && panel.contains(globalThis.document.activeElement);
+    dropSlot();
+    say('');
+    const now = detail();
+    const before = flow.state();
+    if (now) flow.refresh();
+    const choices = videoChoices(now);
+    panel.innerHTML = now ? String(panelView(choices, choices.review ? reviewModel(now, { now: Date.now() }) : null)) : '';
+    if (!now) return;
+    drawActs();
+    mountSlot();
+    if (before.step && !flow.state().step) $('#p-decide-say')?.focus();
+    else if (held && !panel.contains(globalThis.document.activeElement)) $('#p-decide-say')?.focus();
+  }
+
+  /** A click on a button with data-pd. */
+  function onClick(t) {
+    const kind = t.dataset.pd;
+    if (kind === 'no') return flow.cancel();
+    if (kind === 'go') return flow.submit($('#p-decide-acts')?.querySelector('#pd-why')?.value);
+    return flow.press(kind);
+  }
+
+  /** Escape inside the open question closes it, as the keep button does. true = handled. */
+  function onKey(ev) {
+    if (ev?.key !== 'Escape' || !ev.target?.closest?.('.pd-step')) return false;
+    const s = flow.state();
+    if (!s.step || s.busy) return false;
+    flow.cancel();
+    ev.preventDefault();
+    return true;
+  }
+
+  /** Typing in the reason box. true = it was that box. */
+  function onInput(el) {
+    if (el?.id !== 'pd-why') return false;
+    flow.typed(el.value);
+    return true;
+  }
+
+  return Object.freeze({
+    afterLoad, onClick, onKey, onInput,
+    busy: () => approving || flow.state().busy,
+    stop: dropSlot,
+  });
+}
+
+/** The head's line for a rejected or cancelled video, or ''. */
+export const stoppedLine = (detail) => {
+  const { stopped } = videoChoices(detail);
+  return stopped ? D.stopped[stopped] : '';
+};
+/** Why the post button is off without an OK: it points at the box below only when this screen has one. */
+export const reasonNoOk = (detail) => (videoChoices(detail).review ? D.noOkHere : STRINGS.post.noOk);

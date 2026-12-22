@@ -3,6 +3,8 @@
 // freshTicks drops them when the video, its file, its checks or its latest approval changed. After an approve the ticks are
 // cleared and the screen loads again (it then shows the approved layout). memo = { ticks, note }: note says how the last
 // press ended when the screen had to load again ('refused' or 'unknown'), shown once on the next drawing.
+// The Post screen (UI3 D1b) also gives ask (a question before anything is sent; the Review screen sends on the one press, as before),
+// blocked() (the sentence why nothing may be sent now, or '') and onBusy(true/false) around the request and the reading after it.
 //   refused: the app said no (409, 422, any 4xx). The screen loads again; if that dropped his ticks the video changed under
 //            him, else the reason Approve is grey (or the refusal sentence) is what to read.
 //   unknown: no answer, or the app failed (offline, timeout, 5xx): it may have been approved, so the screen loads again to show it.
@@ -18,15 +20,16 @@ const unknownEnd = (err) => err?.code === 'offline' || err?.code === 'timeout' |
 function handleOf(el) {
   if (!el?.hasAttribute) return '';
   for (const a of ['data-box', 'data-screen']) if (el.hasAttribute(a)) return `[${a}="${CSS.escape(el.getAttribute(a))}"]`;
-  for (const a of ['data-accept', 'data-go']) if (el.hasAttribute(a)) return `[${a}]`;
+  for (const a of ['data-accept', 'data-ask', 'data-yes', 'data-go']) if (el.hasAttribute(a)) return `[${a}]`;
   return '';
 }
 
 export const approveSlot = Object.freeze({
-  mount(el, { detail, api, reload, memo }) {
+  mount(el, { detail, api, reload, memo, ask = false, blocked = () => '', onBusy = () => {} }) {
     const stop = new AbortController();
     let alive = true;
     let busy = false;
+    let asking = false;
     const was = memo.get();
     let ticks = freshTicks(detail, was?.ticks ?? EMPTY_TICKS);
     // A note belongs to the press that made it: still the same ticks (nothing changed), or for 'refused' ticks just dropped.
@@ -38,7 +41,7 @@ export const approveSlot = Object.freeze({
     function draw() {
       const active = globalThis.document.activeElement;
       const handle = el.contains(active) ? handleOf(active) : '';
-      el.innerHTML = String(approveView(approveModel(detail, ticks), { busy, say }));
+      el.innerHTML = String(approveView(approveModel(detail, ticks), { busy, say, asking }));
       if (handle) el.querySelector(handle)?.focus();
     }
 
@@ -49,15 +52,41 @@ export const approveSlot = Object.freeze({
       else if (box.hasAttribute('data-screen')) keep(tickScreen(detail, ticks, box.dataset.screen, box.checked));
       else if (box.hasAttribute('data-accept')) keep(tickAccept(detail, ticks, box.checked));
       say = '';
+      asking = false; // the question was about the ticks as they were
       draw();
     }, { signal: stop.signal });
 
+    /** The question closes and the focus goes back to Approve. */
+    const keepBack = () => {
+      asking = false;
+      draw();
+      el.querySelector('[data-go]')?.focus();
+    };
+
+    el.addEventListener('keydown', (ev) => {
+      if (ev.key !== 'Escape' || !asking || busy) return;
+      ev.preventDefault();
+      keepBack();
+    }, { signal: stop.signal });
+
     el.addEventListener('click', async (ev) => {
-      if (busy || !ev.target.closest('[data-go]')) return;
+      if (busy) return;
+      if (asking && ev.target.closest('[data-ask]')) { keepBack(); return; }
+      const yes = asking && Boolean(ev.target.closest('[data-yes]'));
+      if (!yes && (asking || !ev.target.closest('[data-go]'))) return;
       const body = approveModel(detail, ticks)?.body;
       if (!body) return;
-      busy = true;
+      const why = blocked();
+      if (why) { say = why; asking = false; draw(); return; }
       say = '';
+      if (ask && !yes) {
+        asking = true;
+        draw();
+        el.querySelector('[data-ask]')?.focus();
+        return;
+      }
+      busy = true;
+      onBusy(true);
       draw();
       try {
         await postApprove(api, detail.item.id, body);
@@ -68,6 +97,8 @@ export const approveSlot = Object.freeze({
         busy = false;
         memo.set(Object.freeze({ ticks, note: unknownEnd(err) ? 'unknown' : 'refused' }));
         await reload();
+      } finally {
+        onBusy(false);
       }
     }, { signal: stop.signal });
 

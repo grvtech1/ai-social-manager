@@ -2,6 +2,7 @@
 // No box is ticked unless the model says he ticked it. Approve is a real button, disabled with its reason beside it.
 import { html } from '../../core/html.js';
 import { STRINGS, fmt } from '../../strings/en.js';
+import { decide } from '../../strings/en.decide.js';
 
 const A = STRINGS.approve;
 const on = (yes, word) => (yes ? html` ${word}` : '');
@@ -31,16 +32,26 @@ function tasteView(m, busy) {
   return html`<fieldset class="ap-group"><legend>${title}</legend>${tick('data-accept', null, m.taste.ticked, busy, A.tasteBox)}</fieldset>`;
 }
 
-function goButton(m, busy) {
-  const label = busy ? A.busy : m.versionNo ? fmt(A.button, { n: m.versionNo }) : A.buttonNoNo;
+/** The question before the OK is sent (the Post screen): the button that goes back comes first and gets the focus. */
+function question(m, busy) {
+  const Q = decide.approve;
+  const n = m.versionNo;
+  const wait = busy ? html` aria-disabled="true"` : '';
+  return html`<section class="confirm ap-ask" role="group" aria-labelledby="ap-q"><b id="ap-q">${n ? fmt(Q.title, { n }) : Q.titleNoNo}</b><span>${Q.say}</span><div class="acts"><button type="button" class="btn sm pa-btn" data-ask${wait}>${Q.keep}</button><button type="button" class="btn sm k pa-btn" data-yes${wait}${busy ? html` aria-busy="true"` : ''}>${busy ? A.busy : n ? fmt(Q.confirm, { n }) : Q.confirmNoNo}</button></div></section>`;
+}
+
+function goButton(m, busy, asking) {
+  const label = busy && !asking ? A.busy : m.versionNo ? fmt(A.button, { n: m.versionNo }) : A.buttonNoNo;
+  // With the question open it stays in place, off: a double tap lands on it, never on the question's own button.
+  if (asking) return html`<button type="button" class="btn k ap-go" data-go disabled>${label}</button>`;
   // While approving the button keeps the focus (aria-disabled, not disabled); the slot ignores presses then.
   if (busy) return html`<button type="button" class="btn k ap-go" data-go aria-disabled="true" aria-busy="true">${label}</button>`;
   return html`<button type="button" class="btn k ap-go" data-go${on(!m.enabled, 'disabled')}${m.enabled ? '' : html` aria-describedby="ap-why"`}>${label}</button>`;
 }
 
-/** The Approve box, or nothing when the video is not in review. opts = { busy, say }. */
-export function approveView(m, { busy = false, say = '' } = {}) {
+/** The Approve box, or nothing when the video is not in review. opts = { busy, say, asking }. */
+export function approveView(m, { busy = false, say = '', asking = false } = {}) {
   if (!m) return html``;
   return html`<section class="box ap" aria-labelledby="ap-h"><h3 class="sh" id="ap-h">${A.title}</h3><p class="line">${A.intro}</p>
-${boxesView(m, busy)}${screensView(m, busy)}${tasteView(m, busy)}<p class="ap-why" id="ap-why">${m.reason}</p>${goButton(m, busy)}${say ? html`<p class="say bad ap-say" role="alert">${say}</p>` : ''}</section>`;
+${boxesView(m, busy)}${screensView(m, busy)}${tasteView(m, busy)}<p class="ap-why" id="ap-why">${m.reason}</p>${goButton(m, busy, asking)}${asking ? question(m, busy) : ''}${say ? html`<p class="say bad ap-say" role="alert">${say}</p>` : ''}</section>`;
 }

@@ -87,7 +87,7 @@ const REQUEST_ERRORS = Object.freeze({ slot: P.slotPassed });
  * (sent as expectedApprovalId, so a version changed meanwhile is refused by the server). body is null when the button is off.
  * captionDirty = a caption is typed but not saved: posting would send the old words, so the button waits for Save or Cancel.
  */
-export function mainAction({ rows, choice = 'slot', slot = null, picked = null, tz, now = Date.now(), approvalId = null, captionDirty = false }) {
+export function mainAction({ rows, choice = 'slot', slot = null, picked = null, tz, now = Date.now(), approvalId = null, captionDirty = false, noOk = P.noOk }) {
   const keys = PLATFORM_ORDER.filter((k) => rows.some((r) => r.key === k && r.on && r.canPost));
   const mode = choice === 'now' ? 'now' : 'scheduled';
   if (!keys.length) return Object.freeze({ label: P.chooseWhere, disabled: true, reason: P.turnOnOne, mode, body: null });
@@ -96,7 +96,7 @@ export function mainAction({ rows, choice = 'slot', slot = null, picked = null, 
   const label = mode === 'now' ? fmt(P.postNow, { names }) : when ? fmt(P.scheduleAt, { names, when }) : fmt(P.schedule, { names });
   const off = (reason) => Object.freeze({ label, disabled: true, reason, mode, body: null });
   if (captionDirty) return off(P.saveCaptionFirst);
-  if (!approvalId) return off(P.noOk);
+  if (!approvalId) return off(noOk);
   const req = buildPublishRequest({ choice, slot, picked, platforms: keys, tz, now });
   if (req.error) return off(REQUEST_ERRORS[req.field] ?? req.error);
   return Object.freeze({ label, disabled: false, reason: '', mode, body: Object.freeze({ ...req.body, expectedApprovalId: approvalId }) });

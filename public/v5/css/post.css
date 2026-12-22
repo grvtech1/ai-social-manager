@@ -61,6 +61,12 @@
 .pa-export { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 12px; }
 .pa-note { flex: 1 1 100%; margin: 0; }
 .pa-folder { overflow-wrap: anywhere; }
+.pdecide { margin-top: 16px; }
+.pdecide .line { margin: 2px 0 8px; }
+.pd-acts { display: flex; gap: 8px; flex-wrap: wrap; margin: 12px 0 0; }
+.pd-step, .ap-ask { margin-top: 12px; }
+.pd-step .acts { margin-top: 4px; }
+.pd-step textarea { width: 100%; min-width: 0; }
 .lg { width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; }
 .lg-instagram { background: #D6336C; color: #fff; }
 .lg-youtube { background: #CC1A14; color: #fff; }

@@ -15,6 +15,7 @@ import { createCoverMaker } from './cover-maker.js';
 import { postTopView, headView, platformsView, whenView, previewView, captionView, coverView } from './post.view.js';
 import { loadPost, loadCovers, loadCoverPicks, postApi } from './post.api.js';
 import { createAfterWire } from './after-post.wire.js';
+import { createDecideWire, stoppedLine, reasonNoOk } from './decide.wire.js';
 
 const P = STRINGS.post;
 const C = STRINGS.caption;
@@ -23,11 +24,11 @@ const ID = /^[\w-]{1,80}$/;
 const EDITABLE = Object.freeze(['instagram', 'youtube']); // the caption tabs with their own words (Facebook uses Instagram's)
 const why = (err) => [err?.message ?? String(err), err?.hint].filter(Boolean).join(' ');
 
-const SKELETON = String(html`<div class="wrap post-page"><div id="p-top"></div><div id="p-head"></div><div id="p-states"></div><p class="say" id="p-after-say" role="status" aria-live="polite" tabindex="-1"></p>
+const SKELETON = String(html`<div class="wrap post-page"><div id="p-top"></div><div id="p-head"></div><div id="p-states"></div><p class="say" id="p-after-say" role="status" aria-live="polite" tabindex="-1"></p><p class="say" id="p-decide-say" role="status" aria-live="polite" tabindex="-1"></p>
 <div class="pgrid"><aside class="pv" id="p-preview" aria-label="${P.preview}"></aside>
-<section class="box"><h3 class="sh">${P.where}</h3><div id="p-plats"></div><p class="say" id="p-plats-say" role="status" aria-live="polite"></p>
+<section class="box" id="p-where"><h3 class="sh">${P.where}</h3><div id="p-plats"></div><p class="say" id="p-plats-say" role="status" aria-live="polite"></p>
 <div id="p-cover-box"><h3 class="sh">${V.title} <span>${V.note}</span></h3><div id="p-cover"></div></div></section>
-<section class="box" id="p-edit"><h3 class="sh">${C.title}</h3><div id="p-cap"></div><div id="p-when-box"><h3 class="sh">${P.when}</h3><div id="p-when"></div></div></section></div></div>`);
+<section class="box" id="p-edit"><h3 class="sh">${C.title}</h3><div id="p-cap"></div><div id="p-when-box"><h3 class="sh">${P.when}</h3><div id="p-when"></div></div></section></div><div id="p-decide"></div></div>`);
 
 const plainPage = (text) => String(html`<div class="wrap post-page"><div class="board-state" role="alert"><span>${text}</span><a class="btn sm" href="#/home">${P.back}</a></div></div>`);
 
@@ -55,12 +56,14 @@ export async function mount(view, route) {
 
   // ---- drawing ----
   const changed = () => EDITABLE.some((k) => captionChanged(st.data.pkg, k, st.typed[k])); // any tab typed but not saved
-  const action = () => mainAction({ rows: st.rows, choice: st.choice, slot: st.data.slot, picked: st.picked, tz: st.data.tz, now: Date.now(), approvalId: st.data.approvalId, captionDirty: changed() });
+  const action = () => mainAction({ rows: st.rows, choice: st.choice, slot: st.data.slot, picked: st.picked, tz: st.data.tz, now: Date.now(), approvalId: st.data.approvalId, captionDirty: changed(), noOk: reasonNoOk(st.raw?.detail) });
   const done = () => postingDone(st.rows, st.data.states, st.data.closed);
   function drawHead() {
-    $('#p-head').innerHTML = String(headView({ line: headLine(st.rows), action: action(), busy: st.busy, done: done() }));
-    $('#p-when-box').hidden = done();
-    $('#p-edit').hidden = $('#p-cover-box').hidden = settled(st.rows, st.data.states, st.data.closed);
+    const stopped = stoppedLine(st.raw?.detail); // rejected or cancelled: no post button, nothing to set up
+    $('#p-head').innerHTML = String(headView({ line: headLine(st.rows), action: action(), busy: st.busy, done: done(), stopped }));
+    $('#p-when-box').hidden = done() || Boolean(stopped);
+    $('#p-edit').hidden = $('#p-cover-box').hidden = settled(st.rows, st.data.states, st.data.closed) || Boolean(stopped);
+    $('#p-where').hidden = Boolean(stopped);
     const msg = $('#post-done');
     msg.textContent = st.done || st.error;
     msg.className = st.done ? 'chip ok' : st.error ? 'say bad' : '';
@@ -82,11 +85,25 @@ export async function mount(view, route) {
     $('#p-top').innerHTML = String(postTopView({ title: st.data.title, lang: st.data.lang, id, make: st.data.madeFromScript }));
     $('#p-preview').innerHTML = String(previewView({ videoUrl: st.data.videoUrl, posterUrl: st.data.posterUrl }));
     wire.afterLoad();
+    decideWire.afterLoad();
     drawHead(); drawPlats(); drawWhen(); drawCover(); drawCaption();
   };
 
   // ---- After Post: Change time, Try again, I posted it myself, Not on my account, Cancel this post, Export (after-post.flow.js) ----
   const wire = createAfterWire({ id, api, $, here, state: () => st, load: () => load() }); // after-post.wire.js: the flow, its drawing and its focus
+  // ---- This video: Approve, Reject, Cancel video (decide.wire.js). One request at a time on the whole screen ----
+  const sending = () => st.busy || st.capBusy || st.coverBusy || wire.flow.state().busy;
+  const decideWire = createDecideWire({ id, api, $, here, state: () => st, load: () => load(), blocked: sending, captionDirty: () => changed() });
+  const inFlight = () => sending() || decideWire.busy();
+  /** A flagged screen's "Play from" button of the Approve box: the preview jumps there and plays. */
+  function playFrom(t) {
+    const video = $('#p-preview video');
+    if (!video || !Number.isFinite(t) || t < 0) return;
+    video.currentTime = t;
+    video.scrollIntoView({ block: 'center' });
+    video.focus();
+    video.play()?.catch?.(() => {}); // a refused play leaves it paused at that moment
+  }
 
   // ---- data ----
   /** { coverPick, canWrite } from the one ai-picks request: the phone (false) gets no Undo; unknown (null) keeps the cover's own clear Undo. */
@@ -123,7 +140,9 @@ export async function mount(view, route) {
   view.addEventListener('click', (ev) => {
     const t = ev.target.closest('button');
     if (!t || !st.data) return;
-    if (t.dataset.after) return wire.onClick(t);
+    if (t.dataset.after) return inFlight() ? undefined : wire.onClick(t);
+    if (t.dataset.pd) return decideWire.onClick(t);
+    if (t.dataset.seek) return playFrom(Number(t.dataset.seek));
     if (t.dataset.pf) { set({ rows: togglePlatform(st.rows, t.dataset.pf), done: '', error: '' }); drawPlats(); drawHead(); $(`[data-pf="${t.dataset.pf}"]`)?.focus(); return; }
     if (t.dataset.fbfix === 'make') return makeFb();
     if (t.dataset.when) { set({ choice: t.dataset.when, done: '', error: '' }); drawWhen(); drawHead(); $(`[data-when="${t.dataset.when}"]`)?.focus(); return; }
@@ -154,7 +173,7 @@ export async function mount(view, route) {
   }
 
   async function go() {
-    if (st.busy) return;
+    if (inFlight()) return;
     // The slot shown may have passed while the page stayed open: offer the next free one (worked out now) instead of doing nothing.
     const now = Date.now();
     const fresh = st.choice === 'slot' ? fromDetail({ ...st.raw, now }).slot : null;
@@ -180,13 +199,13 @@ export async function mount(view, route) {
     }
   }
 
-  view.addEventListener('keydown', (ev) => { if (st.data) wire.onKey(ev); }, { signal: stop.signal }); // Escape closes an open after-Post question
+  view.addEventListener('keydown', (ev) => { if (st.data && !wire.onKey(ev)) decideWire.onKey(ev); }, { signal: stop.signal }); // Escape closes an open question
 
   // ---- When: the picked day and time ----
   view.addEventListener('input', (ev) => {
     if (!st.data) return;
     const el = ev.target;
-    if (wire.onInput(el)) return; // a field of the after-Post form or question: kept by the flow
+    if (wire.onInput(el) || decideWire.onInput(el)) return; // a field of an open form or question: kept by its flow
     if (el.id === 'pick-date' || el.id === 'pick-time') {
       set({ picked: { ...st.picked, [el.id === 'pick-date' ? 'date' : 'time']: el.value }, done: '', error: '' });
       drawHead();
@@ -205,7 +224,7 @@ export async function mount(view, route) {
 
   // ---- Caption ----
   async function captionAction(kind) {
-    if (capLocked()) return; // one save at a time, and none while a publish is on its way
+    if (capLocked() || inFlight()) return; // one request at a time: no caption change while anything is on its way
     if (kind === 'cancel') { forgetAll(drafts, writer, id); set({ capStep: 'edit', capError: '', typed: captionsOf(st.data.pkg), notice: null }); drawCaption(); drawHead(); return; }
     const checked = withCaption(st.data.pkg, st.tab, st.typed[st.tab]);
     if (checked.error) { set({ capError: checked.error }); drawCaption(); return; }
@@ -249,7 +268,7 @@ export async function mount(view, route) {
 
   // ---- Cover ----
   function coverChange(pending) {
-    if (st.coverBusy) return undefined; // one cover request at a time: a press while one runs is ignored (no answers out of order)
+    if (inFlight()) return undefined; // one request at a time: a press while one runs is ignored (no answers out of order)
     set({ coverPending: pending, coverError: '' });
     const revokes = Boolean(st.data.approvalId) || (Boolean(pending?.undoPick) && st.coverPick?.revokesApproval === true); // the server's word on an AI pick Undo
     if (changeStep({ approved: revokes, confirmed: false }) === 'warn') {
@@ -258,7 +277,7 @@ export async function mount(view, route) {
     return coverAction('confirm');
   }
   async function coverAction(kind) {
-    if (st.coverBusy) return;
+    if (inFlight()) return;
     const pending = st.coverPending;
     set({ coverStep: 'edit', coverPending: null });
     if (kind !== 'confirm' || !pending) { drawCover(); return; }
@@ -289,5 +308,5 @@ export async function mount(view, route) {
   }).finally(() => {
     if (alive) view.removeAttribute('aria-busy');
   });
-  return () => { alive = false; writer.flush(); coverMaker.stop(); stop.abort(); };
+  return () => { alive = false; writer.flush(); coverMaker.stop(); decideWire.stop(); stop.abort(); };
 }

@@ -5,6 +5,7 @@ import { aiPick } from '../../ui/ai-pick.js';
 import { icon } from '../../ui/icons.js';
 import { STRINGS, fmt } from '../../strings/en.js';
 import { CROP_WORDS } from '../../strings/cover-crops.js';
+import { decide } from '../../strings/en.decide.js';
 import { LIMITS } from './caption.model.js';
 import { ownFile } from '../../core/own-path.js'; // only this app's own files (/files/...) are loaded as media; any other address shows none
 
@@ -110,9 +111,9 @@ export const postTopView = ({ title, lang = '', id = null, make = false }) => ht
  * The head: "Ready to post", one line, the one main button (its label = what it does), why it is off, and the "what happened" chip.
  * done = no platform can take the video and its posts are shown below: no button at all, so nothing offers to post it again.
  */
-export function headView({ line, action, busy = false, done = false }) {
-  if (done) {
-    return html`<section class="phead"><div><h2>${P.doneHeading}</h2><p class="line">${P.doneLine}</p></div>
+export function headView({ line, action, busy = false, done = false, stopped = '' }) {
+  if (done || stopped) {
+    return html`<section class="phead"><div><h2>${stopped ? decide.stopped.head : P.doneHeading}</h2><p class="line">${stopped || P.doneLine}</p></div>
 <div class="acts"><span id="post-done" role="status" aria-live="polite"></span></div></section>`;
   }
   const off = action.disabled || busy;

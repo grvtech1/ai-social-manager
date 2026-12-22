@@ -32,7 +32,7 @@ function groupView(g, { inBox, done }) {
   return html`<h3 class="sh rv-${g.key}">${title} <span>${g.checks.length}</span></h3><ul class="rv-list">${g.checks.map(checkItem)}</ul>`;
 }
 
-function checksView(m, opts) {
+export function checksView(m, opts) {
   if (m.problem === 'noVideo' || m.problem === 'notMade' || m.problem === 'makeFailed') return '';
   if (m.problem === 'noChecks') return html`<section class="box rv-checks"><p class="empty">${R.noChecks}</p></section>`;
   const groups = m.groups.map((g) => groupView(g, opts));
