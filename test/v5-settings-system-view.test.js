@@ -49,7 +49,8 @@ test('the System panel is in the menu after Accounts, shown when asked for, with
   assert.equal([...panel.matchAll(/class="set-ctl"[^>]*data-path="([^"]+)"/g)].length, 31);
   assert.deepEqual([...panel.matchAll(/<h3[^>]*>([^<]*)<\/h3>/g)].map((m) => m[1]), ['Backups', 'Free GPU on Kaggle', 'AI clips', 'Research and content mix', 'Reports', 'Series (Riso)']);
   assert.match(String(pageView(open(), { current: 'ai' })).match(/<section class="set-panel"[^>]*id="set-p-system"[^>]*>/)[0], /\shidden\b/, 'hidden while another group is open');
-  assert.doesNotMatch(panel, /data-slot=/, 'a field group: no live slot');
+  assert.doesNotMatch(panel, /data-slot="(?!series")/, 'no live slot of another group');
+  assert.equal(panel.split('data-slot="series"').length - 1, 1, 'the one slot is the Series list card, which has its own save');
 });
 
 test('every field has its older label tied to its control, and its older hint tied by aria-describedby', () => {
@@ -74,7 +75,7 @@ test('every field has its older label tied to its control, and its older hint ti
 
 test('a number is a number input with the older limits; a time is a time input; the folder is a text box with its length; lists are text areas', () => {
   const keep = attrs(one('backup.keep', 10).match(/<input[^>]*>/)[0]);
-  assert.deepEqual([keep.type, keep.min, keep.max, keep.value, keep.step, keep.inputmode], ['number', '1', '60', '10', 'any', 'decimal']);
+  assert.deepEqual([keep.type, keep.min, keep.max, keep.value, keep.step, keep.inputmode], ['number', '1', '60', '10', '1', 'numeric']);
   const trend = attrs(one('research.trendingMinHnPoints', 100).match(/<input[^>]*>/)[0]);
   assert.deepEqual([trend.min, trend.max], ['1', '5000']);
   const time = attrs(one('backup.dailyTime', '02:30').match(/<input[^>]*>/)[0]);

@@ -8,7 +8,8 @@ import { settings as W } from '../../strings/en.settings.js';
 import { AI_CARDS } from './ai.model.js';
 import { partOf } from './accounts.model.js';
 import { slotOf as keySlotOf } from './keys.model.js';
-import { SYSTEM_CARDS, parseNumbers } from './system.model.js';
+import { SYSTEM_CARDS, parseSystem } from './system.model.js';
+import { SERIES_PART } from './series.model.js';
 
 export { createEditStore, buildPatch, valueNow, isShown, formatControl };
 
@@ -62,6 +63,7 @@ export const defOf = (path) => (typeof path === 'string' && GROUP_OF_FIELD.has(p
 export function resolveTarget(rest = [], params = {}) {
   const field = typeof params?.field === 'string' && GROUP_OF_FIELD.has(params.field) ? params.field : null;
   const named = Array.isArray(rest) && GROUP_IDS.includes(rest[0]) ? rest[0] : null;
+  if (!field && params?.field === SERIES_PART) return { group: 'system', field: SERIES_PART }; // the Series list card of the System group (a part, not a setting)
   if (!field && named === 'accounts') return { group: 'accounts', field: partOf(params?.field) ?? keySlotOf(params?.field) };
   return { group: field ? GROUP_OF_FIELD.get(field) : named ?? GROUP_IDS[0], field };
 }
@@ -99,7 +101,8 @@ function keepSavedOrder(picked, saved) {
 
 /** What a control's raw value becomes: { value, error } (error is a key the view turns into words, or null). `saved` = the saved value, for tick lists. */
 export function parseFor(def, raw, saved) {
-  if (def.numeric) return parseNumbers(raw); // a list of numbers (System: when to measure a post)
+  const own = parseSystem(def, raw); // System: whole numbers, the list of hours and the two topic lists have the server's own limits
+  if (own) return own;
   const parsed = parseControl(AS_TEXT.has(def.kind) ? 'text' : def.kind, raw, def);
   if (def.trim && typeof parsed.value === 'string') return { ...parsed, value: parsed.value.trim() }; // the AI text boxes drop a stray space (an address)
   return def.kind === 'multi' ? { ...parsed, value: keepSavedOrder(parsed.value, saved) } : parsed;

@@ -1,6 +1,8 @@
 // App v5 (UI3 Settings slice B3): the words of the System group that are new on this screen. The names and hints of the 31 settings are the older
 // screens' own (STRINGS.settingsA.system.fields in public/v2/strings/en.settings.js, read by system.words.js); the card titles and lines are the
-// older ones too, copied here so the model stays free of the older strings (test/v5-settings-system-model.test.js holds them equal). Only three things
+// older ones too, copied here so the model reads its card words from this file and not from the older strings (test/v5-settings-system-model.test.js
+// holds them equal). The model still imports the older field list, and that file loads the older strings for its own messages: none of those words
+// are used by the model. Only three things
 // are new: the Kaggle line says where the token is saved now (under Accounts) and says "make your videos" where the older one says "render" (the plain-words
 // scan of the v5 screens refuses that word), and the one plain line on a card whose buttons live under Operations.
 // Same rules as en.js: simple English, no Hinglish, no emoji. Pure: no imports.
@@ -25,6 +27,15 @@ export const system = Object.freeze({
       ops: 'When this is on, its engine actions are under Operations.',
     }),
   }),
-  // The one error the other fields do not have: a list that must hold numbers (the older words: "Use numbers only, one on each line.").
-  errors: Object.freeze({ numbers: 'Use numbers only, one on each line.' }),
+  // The errors the other fields do not have. A list that must hold numbers (the older words: "Use numbers only, one on each line."); a number with a
+  // fraction (the app's own rule in plain words: "use a whole number"); and the limits of the lists, which are the app's own ({itemsMax} and the like are filled in by code).
+  errors: Object.freeze({
+    numbers: 'Use numbers only, one on each line.',
+    whole: 'Use a whole number.',
+    entryRange: 'Each number must be from {entryMin} to {entryMax}.',
+    itemsFew: 'Add a number. This list cannot be empty.',
+    itemsMany: 'Use at most {itemsMax} numbers.',
+    linesMany: 'Use at most {itemsMax} lines.',
+    lineLong: 'Each line must be at most {lineMax} characters.',
+  }),
 });

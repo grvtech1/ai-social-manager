@@ -12,9 +12,12 @@ import { mountSafety } from './safety.page.js';
 import { mountAi } from './ai.page.js';
 import { mountAccounts } from './accounts.page.js';
 import { mountKeys } from './keys.page.js';
+import { mountSeries } from './series.page.js';
+import { SERIES_PART } from './series.model.js';
 import { aiLabelsIn } from './ai.words.js';
 import { systemLabelsIn } from './system.words.js';
 import { ai as A } from '../../strings/en.ai.js';
+import { series as SER } from '../../strings/en.series.js';
 
 const labelsIn = (text) => systemLabelsIn(aiLabelsIn(text)); // the older save sentences name a field by its path: an AI or System field gets its words
 const SAVED_EVENT = 'app:settings-changed'; // the older screens send it after a save, so the shell can read the new state
@@ -43,6 +46,7 @@ export function drawPage(view, data, { target, back = null, win, doc, request, l
     ai.redraw(); // and so is the live part of the AI group (from the edit store and what it already read)
     accounts.redraw(); // and the Accounts group (its frame is written again; a token that was being typed is gone, which is the safe way)
     keys.redraw(); // and its keys (the same: a key that was being typed is gone)
+    series?.redraw(); // and the Series list card of System (its frame is written again; the list that was typed is kept by its controller)
   };
   const say = (kind, text) => { const line = $(kind === 'assertive' ? '#set-alert' : '#set-say'); if (line) line.textContent = text; };
   const focusStatus = () => { if (!view.contains(doc.activeElement)) $('#set-status')?.focus({ preventScroll: true }); };
@@ -56,11 +60,13 @@ export function drawPage(view, data, { target, back = null, win, doc, request, l
     if (id === 'ai') ai.show(); // the keys, the free AIs' numbers and the saved AI's models are read each time too (reads only)
     if (id === 'accounts') { accounts.show(); keys.show(); } // the accounts, the Facebook switch, phone access, Telegram and the keys are read each time too (reads only)
     else { accounts.wipe(); keys.wipe(); } // moving to another group empties a typed token or key, hides a pairing code and closes a confirm
+    if (id !== 'system') series?.close(); // a question about removing a series closes too (the list that was typed stays)
   };
 
   // Every request of the save goes through here, so a refusal is known (its code, and the setting it names) when the controller reports it.
   // The AI group's instant switches wait while a save is on its way (and Save waits while a switch is), so the two never write the same part at once.
   let ai = null;
+  let series = null; // the Series list card of System (a live part with its own save)
   const call = async (method, path, body) => {
     state.running += 1;
     if (state.running === 1) ai?.redraw();
@@ -76,6 +82,7 @@ export function drawPage(view, data, { target, back = null, win, doc, request, l
     }
   };
   const switchBusy = () => {
+    if (series?.busy()) { say('polite', SER.waiting); return true; } // the Series list is saving: Save waits, so the two never write at the same time
     if (!ai?.switching()) return false;
     say('polite', A.instant.switching);
     return true;
@@ -104,7 +111,7 @@ export function drawPage(view, data, { target, back = null, win, doc, request, l
   // own small request. Both are laptop only: a phone shows words, and the app's own "laptop only" answer limits the page the same way.
   ai = mountAi({
     view, doc, request, store, aiPause: model.aiPause, listen, isAlive, reload,
-    saving: () => state.running > 0,
+    saving: () => state.running > 0 || Boolean(series?.busy()),
     phone: () => state.readOnly,
     onPhone: () => { if (!state.readOnly) { state.readOnly = true; paintPage(); } },
     onStaged: () => { syncShown(view, store); dropHiddenErrors(); },
@@ -129,6 +136,16 @@ export function drawPage(view, data, { target, back = null, win, doc, request, l
     blocked: () => accounts.busy(),
   });
   stops.push(() => keys.destroy());
+
+  // The Series list card of System saves on its own, with its own small request (a whole list under one key, never mixed with the Save bar's changes). It
+  // waits while any other part of the page has a request running, and they wait while it has one. A phone sees words only.
+  series = mountSeries({
+    view, doc, request, listen, isAlive, reload, initial: data?.settings?.series,
+    phone: () => state.readOnly,
+    onPhone: () => { if (!state.readOnly) { state.readOnly = true; paintPage(); } },
+    blocked: () => state.running > 0 || Boolean(accounts.busy() || keys.busy() || ai?.switching()),
+  });
+  stops.push(() => series.destroy());
 
   const controller = createSaveController({
     store, api: call, laptop: !model.readOnly,
@@ -158,7 +175,7 @@ export function drawPage(view, data, { target, back = null, win, doc, request, l
   };
   const changed = (box) => {
     const def = box && defOf(box.dataset.path);
-    if (!def || state.readOnly) return;
+    if (!def || def.fileOnly || state.readOnly) return; // a setting only the laptop's file may change is words, never an edit (a stale box is ignored too)
     const { value, error } = parseFor(def, rawOf(box, def), store.baselineValue(def.path));
     showError(box, def, error);
     store.apply(def.path, value, error);
@@ -173,6 +190,7 @@ export function drawPage(view, data, { target, back = null, win, doc, request, l
   if (target.group === 'safety') safety.show();
   if (target.group === 'ai') ai.show();
   if (target.group === 'accounts') { accounts.show(target.field); keys.show(target.field); } // a deep link names a part or a key: it only scrolls to it
+  else if (target.field === SERIES_PART) series.show(target.field); // a deep link to the Series list card only scrolls to it
   else if (target.field) reveal(view, target.field, showGroup);
 
   listen('input', (ev) => changed(ev.target.closest('.set-ctl')));
@@ -201,8 +219,8 @@ export function drawPage(view, data, { target, back = null, win, doc, request, l
   // A pasted key or token is not an edit of the Save bar, but leaving would lose it: it counts as one unsaved change for this guard (the same question,
   // the same words). The text is read nowhere and kept nowhere; leaving (a yes) empties every field. Staying leaves the fields as they are.
   const guarded = {
-    count: () => store.count() + (accounts.typed() || keys.typed() ? 1 : 0),
-    discard: () => { store.discard(); accounts.wipe(); keys.wipe(); },
+    count: () => store.count() + (accounts.typed() || keys.typed() ? 1 : 0) + (series.dirty() ? 1 : 0),
+    discard: () => { store.discard(); accounts.wipe(); keys.wipe(); series.discard(); },
   };
   stops.push(guardLeaving({
     store: guarded, doc, win, currentHash: () => win.location?.hash ?? '',

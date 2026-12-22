@@ -7,6 +7,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createLeaveRegistry } from '../public/v2/core/leave-guard.js';
+import { seriesDom } from './v5-series-dom-rig.mjs';
+import { defaultSettings } from '../src/core/settings.js';
 
 globalThis.document ??= { querySelector: () => null }; // the shared request code reads the page's token when it loads
 const { mount } = await import('../public/v5/features/settings/settings.route.js');
@@ -29,10 +31,13 @@ const merge = (to, from) => { for (const [k, v] of Object.entries(from)) { if (v
 const BACK = '#/make/cnt_x1?shot=l3&n=3';
 const GO = '#/make/cnt_x1?shot=l3';
 
-function rig({ hostname = 'localhost', route = { rest: ['ai'], params: {} }, lists = {}, putRule = null } = {}) {
+function rig({ hostname = 'localhost', route = { rest: ['ai'], params: {} }, lists = {}, putRule = null, series = false } = {}) {
   const doc = { activeElement: null, body: { name: 'body' }, addEventListener() {}, removeEventListener() {} };
   doc.activeElement = doc.body;
   const live = SETTINGS();
+  if (series) live.series = structuredClone(defaultSettings().series); // the Series list card of System, drawn into a stand-in box of its own
+  const dom = seriesDom(doc);
+  const seriesBox = series ? dom.makeBox() : null;
   const calls = [];
   const api = async (method, path, body) => {
     calls.push([method, path, body]);
@@ -97,6 +102,7 @@ function rig({ hostname = 'localhost', route = { rest: ['ai'], params: {} }, lis
     removeAttribute() {}, setAttribute() {}, contains: () => false,
     querySelector(sel) {
       if (sel === '[data-slot="ai"]') return slot;
+      if (sel === '[data-slot="series"]') return seriesBox;
       if (sel === '#set-bar') return bar;
       if (sel === '#set-status') return /id="set-status"/.test(barHtml) ? status : null;
       if (sel === '#set-say') return say;
@@ -112,7 +118,7 @@ function rig({ hostname = 'localhost', route = { rest: ['ai'], params: {} }, lis
   const goGroup = (id) => fire('click', { closest: (sel) => (sel === '[data-go]' ? { dataset: { go: id } } : null) });
   const actNode = (name) => ({ closest: (sel) => (sel === '[data-act]' ? { dataset: { act: name } } : null) });
   return {
-    view, slot, win, calls, live, say, actNode, stop, counts, node, fire, goGroup, leave, threadsBox, input, err, barText: () => barHtml.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim(),
+    view, slot, dom, win, calls, live, say, actNode, stop, counts, node, fire, goGroup, leave, threadsBox, input, err, barText: () => barHtml.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim(),
     pick: (id) => fire('change', node('choice', id)),
     press: (n) => { n.focus(); fire('click', n); },
     save: async () => { fire('keydown', view, { key: 's', ctrlKey: true }); await flush(); },
@@ -243,6 +249,22 @@ test('typing a wrong value into an AI field and pressing Save names it in words 
   assert.deepEqual(r.puts(), []);
   assert.match(r.barText(), /Local AI CPU threads \(1 to 4\)/);
   assert.doesNotMatch(r.barText(), /ai\.local/);
+  r.stop();
+});
+
+test('the address of the AI on this PC is words (the app only lets the laptop\'s file change it): a stale box for it stages nothing and Save sends nothing', async () => {
+  const r = rig();
+  await flush();
+  assert.doesNotMatch(r.view.innerHTML, /<input[^>]*id="set-ai-local-baseUrl"/, 'no box is drawn for it');
+  assert.ok(r.view.innerHTML.includes(A.fileOnly), 'the plain note is drawn');
+  const stale = { value: 'http://other.example:1', getAttribute: () => null, setAttribute() {}, removeAttribute() {}, focus() {} };
+  const staleBox = { dataset: { path: 'ai.local.baseUrl', kind: 'text' }, hidden: false, querySelector: (sel) => (sel === '.set-err' ? r.err : sel.startsWith('input:not') ? stale : null), querySelectorAll: () => [] };
+  stale.closest = (sel) => (sel === '.set-ctl' ? staleBox : null);
+  r.fire('input', stale);
+  r.fire('change', stale);
+  assert.equal(r.barText(), '', 'nothing became an unsaved change');
+  await r.save();
+  assert.deepEqual(r.puts(), [], 'nothing is sent');
   r.stop();
 });
 
@@ -412,4 +434,26 @@ test('a late "laptop only" answer to a switch after the page was left draws noth
   await flush();
   process.off('unhandledRejection', swallow);
   assert.deepEqual(drawn, []);
+});
+
+test('while the Series list is saving, the three switches send nothing (one request at a time); afterwards they work', { timeout: 10000 }, async () => {
+  let release;
+  const held = new Promise((res) => { release = res; });
+  const r = rig({ series: true, putRule: (body) => (body.series ? held : undefined) });
+  await flush();
+  const name = r.dom.nodes().find((n) => n.dataset.field === 'name');
+  name.value = 'Another name';
+  r.fire('input', name);
+  r.press(r.dom.byFid('save'));
+  await flush();
+  assert.deepEqual(r.puts().map(([, , b]) => Object.keys(b)), [['series']], 'the list save is on its way');
+  for (const id of ['suggest', 'pacing', 'design']) r.press(r.node('flip', id));
+  await flush();
+  assert.equal(r.puts().length, 1, 'no switch request while the list saves');
+  release();
+  await flush();
+  r.press(r.node('flip', 'pacing'));
+  await flush();
+  assert.deepEqual(r.puts().map(([, , b]) => b).at(-1), { aiEdit: { pacingHints: true } });
+  r.stop();
 });

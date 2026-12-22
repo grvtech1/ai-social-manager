@@ -14,6 +14,9 @@ const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : undefined)
 
 // ---------- the 32 fields, as the screen's own definitions ----------
 const CLAUDE_ONLY = Object.freeze({ path: 'ai.provider', in: Object.freeze(['anthropic']) }); // the Claude settings wait on Claude being the main AI
+// The address of the AI on this PC is on the app's local-only list (src/core/local-tools.js): only the laptop's own file may change it, every edit over the web is
+// refused. So it is words with a note here, never a box (test/v5-settings-ai-localonly.test.js holds this list to the server's).
+const FILE_ONLY = Object.freeze(['ai.local.baseUrl']);
 const TAB_OF = new Map(Object.entries(AI_FIELDS).flatMap(([tab, specs]) => specs.map((s) => [s.path, tab])));
 
 function defFor(spec) {
@@ -25,6 +28,7 @@ function defFor(spec) {
     ...(spec.min !== undefined ? { min: spec.min } : {}),
     ...(spec.max !== undefined ? { max: spec.max } : {}),
     ...(spec.type === 'text' ? { trim: true } : {}),
+    ...(FILE_ONLY.includes(spec.path) ? { fileOnly: true } : {}),
     ...(TAB_OF.get(spec.path) === 'advanced' ? { level: 'more' } : {}),
     ...(spec.path.startsWith('ai.anthropic.') ? { showIf: CLAUDE_ONLY } : {}),
   });

@@ -68,8 +68,9 @@ test('the four cards of the group are drawn with all 32 fields once each, titles
   const cards = CARDS.filter((c) => c.group === 'ai');
   assert.deepEqual(cards.map((c) => c.title), ['Free AIs', 'Which AI does each task', 'Spending limits', 'Advanced']);
   const out = cards.map((c) => String(cardView(c, { store: model.store, readOnly: false }))).join('');
-  const paths = [...out.matchAll(/class="set-ctl[^"]*"[^>]*data-path="([^"]+)"/g)].map((m) => m[1]);
+  const paths = [...out.matchAll(/class="set-(?:ctl|ro)[^"]*"[^>]*data-path="([^"]+)"/g)].map((m) => m[1]);
   assert.equal(paths.length, 32);
+  assert.deepEqual([...out.matchAll(/class="set-ro[^"]*"[^>]*data-path="([^"]+)"/g)].map((m) => m[1]), ['ai.local.baseUrl'], '31 boxes and one that is words (the address only the laptop\'s file may change)');
   assert.equal(new Set(paths).size, 32);
   assert.deepEqual([...paths].sort(), AI_DEFS.map((d) => d.path).sort(), '32 of 32');
   const visible = text(out);

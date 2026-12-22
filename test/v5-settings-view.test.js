@@ -55,7 +55,7 @@ test('the Safety panel leaves one slot for its own file, with the group name and
   assert.match(safety, /<div class="saf-slot" data-slot="safety"><\/div>/);
   assert.doesNotMatch(safety, /class="set-ctl|class="set-ro/);
   assert.equal(out.match(/data-slot="safety"/g).length, 1);
-  assert.doesNotMatch(out, /data-slot="(?!safety|ai"|accounts"|keys")/, 'no other slot than the live groups');
+  assert.doesNotMatch(out, /data-slot="(?!safety|ai"|accounts"|keys"|series")/, 'no other slot than the live groups');
   const ai = out.match(/<section class="set-panel"[^>]*id="set-p-ai"[\s\S]*?<\/section>/)[0];
   assert.match(ai, /<div class="ai-slot" data-slot="ai"><\/div>/, 'the AI group leaves its own slot above its cards');
   assert.equal(out.match(/data-slot="ai"/g).length, 1);
@@ -91,9 +91,11 @@ test('the Reel engine and sound group draws the two reel switches, Sound design 
 
 test('all 204 fields (141 older, 32 AI and 31 System) are drawn once each, whatever the group', () => {
   const out = page('localhost');
-  const paths = [...out.matchAll(/class="set-ctl[^"]*"[^>]*data-path="([^"]+)"/g)].map((m) => m[1]);
+  const paths = [...out.matchAll(/class="set-(?:ctl|ro)[^"]*"[^>]*data-path="([^"]+)"/g)].map((m) => m[1]);
   assert.equal(paths.length, 204);
   assert.equal(new Set(paths).size, 204);
+  const words = [...out.matchAll(/class="set-ro[^"]*"[^>]*data-path="([^"]+)"/g)].map((m) => m[1]);
+  assert.deepEqual(words, ['ai.local.baseUrl'], 'on the laptop one setting is words: the address of the AI on this PC (only the laptop file may change it)');
   const phone = page('192.168.0.9');
   assert.equal([...phone.matchAll(/class="set-ro[^"]*"[^>]*data-path="([^"]+)"/g)].length, 204, 'the phone draws the same fields as rows');
 });

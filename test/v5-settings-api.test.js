@@ -63,3 +63,12 @@ test('C1: only the Pages of a "choose a Page" answer come through from its detai
   const odd = plainRequests(async () => { throw Object.assign(new Error('Pick a Page'), { code: 'choose_page', status: 409, details: { pages: 'x' } }); });
   await assert.rejects(odd('POST', '/api/accounts/facebook/token', {}), (err) => err.details === undefined);
 });
+
+test('a 422 about the Series list passes on only the places it names (series, series.N.field); other places, other codes and odd entries pass on nothing', async () => {
+  const details = [{ path: 'series.0.id', message: 'app words' }, { path: 'series', message: 'app words' }, { path: 'backup.keep', message: 'app words' }, { path: 'ai.local.baseUrl' }, { path: 7 }, null, 'series.1.name'];
+  const refuse = (code, d) => plainRequests(async () => { throw Object.assign(new Error('app words'), { code, status: 422, details: d }); });
+  await assert.rejects(refuse('validation_failed', details)('PUT', '/api/settings', {}), (err) => JSON.stringify(err.problems) === JSON.stringify(['series.0.id', 'series']) && err.details === undefined);
+  await assert.rejects(refuse('invalid', details)('PUT', '/api/settings', {}), (err) => err.problems === undefined && err.details === undefined);
+  await assert.rejects(refuse('validation_failed', 'series.0.id')('PUT', '/api/settings', {}), (err) => err.problems === undefined);
+  await assert.rejects(refuse('validation_failed', [{ path: 'backup.keep' }])('PUT', '/api/settings', {}), (err) => JSON.stringify(err.problems) === '[]');
+});

@@ -3,11 +3,22 @@
 // so the two looks cannot disagree about what a field is or what a save sends. The buttons of those screens (back up now, Kaggle checks, the Series
 // engine pack) are not fields: they stay under Operations, and a card that has such buttons says so in one plain line.
 // Nothing here changes a setting by itself: Series (Riso) is a switch like the others, off unless it is saved as exactly true.
-// Pure: no DOM, no network.
+// Pure: no DOM, no network. The older field list imported below loads the older strings for its own messages; this file uses none of those words
+// (a field's words come through system.words.js, the card words from strings/en.system.js).
 import { SYSTEM_FIELDS } from '../../../v2/features/settings/system.model.js';
 import { system as S } from '../../strings/en.system.js';
 
 const KIND = Object.freeze({ number: 'number', time: 'time', text: 'text', select: 'select', switch: 'switch', lines: 'lines' });
+
+// The limits of the three lists, the server's own (src/core/settings.js; test/v5-settings-system-limits.test.js holds them to it): when to measure a post is
+// 1 to 6 whole hours from 1 to 2160; the two topic lists have at most 100 and 50 lines of at most 80 and 120 characters. The page may refuse only what the
+// server refuses, so these are never stricter than the server's.
+const SNAPSHOT_LIMITS = Object.freeze({ entryMin: 1, entryMax: 2160, itemsMin: 1, itemsMax: 6 });
+const LIMITS = new Map([
+  ['analytics.snapshotAgesHours', SNAPSHOT_LIMITS],
+  ['research.excludeTopics', Object.freeze({ itemsMax: 100, lineMax: 80 })],
+  ['research.competitors', Object.freeze({ itemsMax: 50, lineMax: 120 })],
+]);
 
 function defFor(spec) {
   return Object.freeze({
@@ -18,6 +29,8 @@ function defFor(spec) {
     ...(spec.min !== undefined ? { min: spec.min } : {}),
     ...(spec.max !== undefined ? { max: spec.max } : {}),
     ...(spec.numeric ? { numeric: true } : {}), // a list that must hold numbers (when to measure a post)
+    ...(spec.type === 'number' ? { int: true } : {}), // every System number is a whole number on the server (a test asks the server about each one)
+    ...(LIMITS.has(spec.path) ? { limits: LIMITS.get(spec.path) } : {}), // how many lines, how long, which numbers
     ...(spec.type === 'text' ? { trim: true } : {}), // the folder box drops a stray space
   });
 }
@@ -68,12 +81,42 @@ export function classOf(path) {
   return Object.freeze(Object.entries(FIELD_CLASSES).filter(([, paths]) => paths.includes(path)).map(([name]) => name));
 }
 
+const linesOf = (raw) => String(raw ?? '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean); // blank lines are dropped, each line is trimmed (what the page sends)
+
 /**
- * A list of numbers, one on each line (the older screen's rule): blank lines are dropped, every other line must be a number.
- * Returns { value, error }: error is 'numbers' (a key the view turns into words) or null. An empty list passes: the server decides how many it wants.
+ * A list of whole numbers, one on each line (when to measure a post): every line a whole number in the entry range, and as many lines as the limits
+ * allow. Returns { value, error }: error is a key the view turns into words (numbers, whole, entryRange, itemsFew, itemsMany) or null.
  */
-export function parseNumbers(raw) {
-  const lines = String(raw ?? '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
-  const numbers = lines.map(Number);
-  return numbers.every((n) => Number.isFinite(n)) ? { value: numbers, error: null } : { value: raw, error: 'numbers' };
+export function parseNumbers(raw, limits = SNAPSHOT_LIMITS) {
+  const numbers = linesOf(raw).map(Number);
+  const refuse = (error) => ({ value: raw, error });
+  if (!numbers.every((n) => Number.isFinite(n))) return refuse('numbers');
+  if (!numbers.every((n) => Number.isInteger(n))) return refuse('whole');
+  if (numbers.some((n) => n < limits.entryMin || n > limits.entryMax)) return refuse('entryRange');
+  if (numbers.length < limits.itemsMin) return refuse('itemsFew');
+  if (numbers.length > limits.itemsMax) return refuse('itemsMany');
+  return { value: numbers, error: null };
+}
+
+/** A list of text lines: at most `itemsMax` lines of at most `lineMax` characters (an empty list is fine). Error keys: lineLong, linesMany. */
+export function parseLines(raw, limits) {
+  const value = linesOf(raw);
+  if (value.some((line) => line.length > limits.lineMax)) return { value, error: 'lineLong' };
+  return value.length > limits.itemsMax ? { value, error: 'linesMany' } : { value, error: null };
+}
+
+/** A whole number in the field's range: a fraction is refused first (as the server does), then the range. Error keys: number, whole, range. */
+export function parseWhole(raw, def) {
+  const text = String(raw ?? '').trim();
+  const n = text === '' ? NaN : Number(text);
+  if (!Number.isFinite(n)) return { value: raw, error: 'number' };
+  if (!Number.isInteger(n)) return { value: n, error: 'whole' };
+  return n < def.min || n > def.max ? { value: n, error: 'range' } : { value: n, error: null };
+}
+
+/** What a System field's own limits make of its text, or null for a field with no limit of this kind (the older rules then apply). */
+export function parseSystem(def, raw) {
+  if (def.numeric) return parseNumbers(raw, def.limits);
+  if (def.kind === 'lines' && def.limits?.lineMax !== undefined) return parseLines(raw, def.limits);
+  return def.int ? parseWhole(raw, def) : null;
 }

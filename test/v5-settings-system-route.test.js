@@ -67,11 +67,12 @@ const at = (obj, path) => path.split('.').reduce((o, k) => o?.[k], obj);
 const textOf = (def, v) => (def.kind === 'lines' ? (Array.isArray(v) ? v.join('\n') : '') : v === undefined || v === null ? '' : String(v));
 
 /** Mounts the screen on stand-ins. The stand-in server keeps the settings, merges a PUT into them, and answers like the app. `refuse` scripts a refusal. */
-async function rig({ hostname = 'localhost', refuse = null, route = { rest: ['system'], params: {} }, panel = null, hold = null } = {}) {
+async function rig({ hostname = 'localhost', refuse = null, route = { rest: ['system'], params: {} }, panel = null, hold = null, riso = false } = {}) {
   const body = node();
   const doc = { activeElement: body, added: 0, removed: 0, addEventListener() { doc.added += 1; }, removeEventListener() { doc.removed += 1; } };
   body.doc = doc;
   let server = SETTINGS();
+  server.risoReels.enabled = riso; // the saved value of the Series (Riso) switch: false, true, or an odd value a damaged file could hold
   const boxes = SYSTEM_DEFS.map((d) => box(doc, d.path, d.kind, { value: textOf(d, at(server, d.path)), on: at(server, d.path) === true, panel }));
   const by = Object.fromEntries(boxes.map((b) => [b.dataset.path, b]));
   const bar = node({ doc });
@@ -226,6 +227,22 @@ test('one request at a time: two quick Saves and Ctrl+S during a save send one r
 });
 
 // ---------- Series (Riso) ----------
+test('Series (Riso) reads On only when the saved value is exactly true: a saved "true", 1, "on" or an object reads Off, on a laptop and on a phone', async () => {
+  const RISO = /id="set-risoReels-enabled"[^>]*aria-checked="(true|false)"/;
+  const RISO_WORDS = /data-path="risoReels\.enabled"[^>]*><span class="set-ro-l">[^<]*<\/span><span class="set-ro-v">([^<]*)<\/span>/;
+  for (const odd of ['true', 1, 'on', 'yes', {}, [], null]) {
+    const laptop = await rig({ riso: odd });
+    assert.equal(RISO.exec(laptop.view.innerHTML)?.[1], 'false', `a saved ${JSON.stringify(odd)} is Off`);
+    const phone = await rig({ riso: odd, hostname: 'phone.example.test' });
+    assert.equal(RISO_WORDS.exec(phone.view.innerHTML)?.[1], 'Off', `a saved ${JSON.stringify(odd)} is Off in words on a phone`);
+  }
+  const on = await rig({ riso: true });
+  assert.equal(RISO.exec(on.view.innerHTML)?.[1], 'true', 'exactly true is On');
+  assert.equal(RISO_WORDS.exec((await rig({ riso: true, hostname: 'phone.example.test' })).view.innerHTML)?.[1], 'On');
+  const off = await rig({ riso: false });
+  assert.equal(RISO.exec(off.view.innerHTML)?.[1], 'false');
+});
+
 test('Series (Riso): off at load, never in a patch it did not cause, and its own switch sends exactly its own patch; nothing else appears when it is on', async () => {
   const r = await rig();
   assert.equal(r.by['risoReels.enabled'].control.getAttribute('aria-checked'), 'false');
@@ -372,12 +389,40 @@ test('Discard puts the saved values back; leaving removes every listener, takes 
   late.fire('click', late.act('save'));
   await flush();
   const html = late.view.innerHTML;
+  const before = { bar: late.bar.innerHTML, say: late.slots['#set-say'].textContent, alert: late.slots['#set-alert'].textContent };
+  assert.match(late.barText(), /1 unsaved change/, 'the save is on its way and the bar still shows the change');
   late.stop();
   assert.equal(late.counts.removed, late.counts.added, 'every view listener is removed');
   assert.equal(late.winHandlers.size, 0);
   assert.equal(late.leave.get(), null, 'the guard is gone');
   release();
   await flush();
+  assert.equal(late.puts().length, 1, 'the save that was sent was answered');
   assert.equal(late.view.innerHTML, html, 'the page was not redrawn');
   assert.equal(late.status.focusCount, 0, 'nothing took focus');
+  // The late answer ("Saved", or a refusal) must not be drawn or announced on a page that is gone: the bar and both live lines stay as they were.
+  assert.equal(late.bar.innerHTML, before.bar, 'the bar slot was not written again');
+  assert.doesNotMatch(late.barText(), /\bSaved\b|Could not|refused/);
+  assert.equal(late.slots['#set-say'].textContent, before.say, 'nothing was announced');
+  assert.equal(late.slots['#set-alert'].textContent, before.alert, 'no alert was raised');
+});
+
+test('a late REFUSAL draws nothing either: no "laptop only" page, no focus, no message on a page that was left', async () => {
+  let release;
+  const hold = { promise: new Promise((resolve) => { release = resolve; }) };
+  const refuse = () => refusal('laptop_only', 403, 'Only the laptop can change settings');
+  const late = await rig({ hold, refuse });
+  late.type('backup.keep', '12');
+  late.fire('click', late.act('save'));
+  await flush();
+  const html = late.view.innerHTML;
+  const before = { bar: late.bar.innerHTML, say: late.slots['#set-say'].textContent, alert: late.slots['#set-alert'].textContent };
+  late.stop();
+  release();
+  await flush();
+  assert.equal(late.view.innerHTML, html, 'a page that was left is not turned read-only or written again');
+  assert.equal(late.bar.innerHTML, before.bar);
+  assert.equal(late.slots['#set-say'].textContent, before.say);
+  assert.equal(late.slots['#set-alert'].textContent, before.alert);
+  assert.equal(late.status.focusCount, 0);
 });

@@ -81,11 +81,14 @@ test('every one of the 31 is found by the screen, opens the System group by its 
 });
 
 test('what is not one of the 31 is not found: the Riso folders (set on the laptop only), the engine pack and the series list', () => {
-  for (const odd of ['risoReels.workDir', 'risoReels.libDir', 'risoReels.pythonExe', 'risoReels.scratchDir', 'risoReels.renderWorkers', 'riso.engine.sha', 'series', 'backup.dbPruneAfterDays', '__proto__', 'constructor', '../x', '%2e%2e', 'x'.repeat(500)]) {
+  for (const odd of ['risoReels.workDir', 'risoReels.libDir', 'risoReels.pythonExe', 'risoReels.scratchDir', 'risoReels.renderWorkers', 'riso.engine.sha', 'backup.dbPruneAfterDays', '__proto__', 'constructor', '../x', '%2e%2e', 'x'.repeat(500)]) {
     assert.equal(defOf(odd), null, odd);
     assert.equal(fieldHref(odd), '#/settings', odd);
     assert.equal(resolveTarget([], { field: odd }).field, null, odd);
   }
+  assert.equal(defOf('series'), null, 'the series list is a card of its own, not one of the 31');
+  assert.equal(fieldHref('series'), '#/settings');
+  assert.deepEqual([resolveTarget([], { field: 'series' }).group, resolveTarget([], { field: 'series' }).field], ['system', 'series'], 'but it has an address of its own, which only scrolls to it');
   assert.equal(systemWords('__proto__'), null);
   assert.equal(systemWords('constructor'), null);
   assert.equal(systemOptionLabel('__proto__', 'x'), null);
@@ -203,6 +206,20 @@ test('the Series (Riso) gate: the switch is shown (not hidden or folded) as in t
   assert.equal(GROUPS.find((g) => g.id === 'system').cards.at(-1).defs.length, 1);
 });
 
+test('a saved Series (Riso) value that is not exactly true is Off: left alone it sends nothing, and switching it on is one change that sends true', () => {
+  for (const odd of ['true', 1, 'on', 'yes', {}, null]) {
+    const s = createEditStore({ settings: { risoReels: { enabled: odd }, backup: { keep: 10 } }, memory: {} });
+    assert.notEqual(valueNow(s, 'risoReels.enabled'), true, JSON.stringify(odd));
+    assert.equal(s.count(), 0);
+    assert.deepEqual(buildPatch(s), { settings: null, memory: null }, 'an odd saved value is never rewritten by itself');
+    s.apply('risoReels.enabled', true);
+    assert.equal(s.count(), 1, `${JSON.stringify(odd)} -> true is a change`);
+    assert.deepEqual(buildPatch(s).settings, { risoReels: { enabled: true } });
+    assert.deepEqual(parseFor(defOf('risoReels.enabled'), true), { value: true, error: null });
+    assert.deepEqual(parseFor(defOf('risoReels.enabled'), false), { value: false, error: null });
+  }
+});
+
 test('nothing in this group can turn Series (Riso) on by itself: only an explicit edit of that switch produces the patch', () => {
   const s = createEditStore({ settings: { risoReels: { enabled: false }, backup: { keep: 10 } }, memory: {} });
   s.apply('backup.keep', 12);
@@ -234,7 +251,7 @@ test('numbers keep the older limits; a time must be HH:MM; a pick is a pick; a s
 test('the list of numbers (when to measure a post) must be numbers, one on each line, as in the older screen', () => {
   assert.deepEqual(parseNumbers('1\n6\n24'), { value: [1, 6, 24], error: null });
   assert.deepEqual(parseNumbers(' 1 \r\n\r\n 6 '), { value: [1, 6], error: null });
-  assert.deepEqual(parseNumbers(''), { value: [], error: null }, 'an empty list is the server\'s to refuse (it wants 1 to 6)');
+  assert.equal(parseNumbers('').error, 'itemsFew', 'an empty list is refused here, as the server wants 1 to 6 (test/v5-settings-system-limits.test.js holds every limit to the server)');
   for (const bad of ['1\nsoon', '1,6', 'x', '1\n\u00a0\nNaN', 'Infinity']) assert.equal(parseNumbers(bad).error, 'numbers', bad);
   assert.deepEqual(parseFor(defOf('analytics.snapshotAgesHours'), '1\n6\n24', [1, 6, 24]), { value: [1, 6, 24], error: null });
   assert.equal(parseFor(defOf('analytics.snapshotAgesHours'), '1\nsoon').error, 'numbers');

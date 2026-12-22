@@ -1,6 +1,6 @@
 // App v5 (UI3 Settings slice B3): the words of the 31 System fields. They are the older System screen's own (strings settingsA.system.fields, found
-// by each field's key), so the two looks cannot name a field differently. Not a model file: it reads the older strings (the models stay free of
-// them). Own names only: a value such as 'constructor' must not find a function on the prototype.
+// by each field's key), so the two looks cannot name a field differently. Not a model file: this is the one file that reads the field words of the
+// older strings (the model does not take a field's words from them). Own names only: a value such as 'constructor' must not find a function on the prototype.
 import { STRINGS as V2 } from '../../../v2/strings/en.js';
 import { SYSTEM_DEFS } from './system.model.js';
 

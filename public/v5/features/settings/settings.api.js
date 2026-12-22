@@ -29,6 +29,9 @@ export const plainRequests = (api) => async (method, path, body) => {
     const { text, path: field } = refusalOf(err);
     // The Facebook Pages a "choose a Page" answer lists are the one thing a caller needs from `details`; nothing else of it comes through.
     const pages = err?.code === 'choose_page' && Array.isArray(err.details?.pages) ? { details: { pages: err.details.pages } } : {};
-    throw Object.assign(new Error(text), { code: err?.code, status: err?.status, path: field }, pages);
+    // The Series list card names the item a refusal is about by its place ("series.2.durationSeconds"): only those paths come through, never the app's words.
+    const places = err?.code === 'validation_failed' && Array.isArray(err.details)
+      ? { problems: err.details.map((d) => d?.path).filter((p) => typeof p === 'string' && (p === 'series' || p.startsWith('series.'))) } : {};
+    throw Object.assign(new Error(text), { code: err?.code, status: err?.status, path: field }, pages, places);
   }
 };
