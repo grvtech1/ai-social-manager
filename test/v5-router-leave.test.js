@@ -498,3 +498,32 @@ test('P3: a yes is used once: after the walk back it moved him, a later "stay" w
   assert.deepEqual(log, ['-settings', '+results', '-results', '+home'], 'the first yes was not kept for this walk');
   assert.equal(win.location.hash, '#/home');
 });
+
+// Back to the page on screen while the next page is still loading (public/v5/core/router.js, the `opening` branch): the address of the page on screen is put back
+// as its own, so a later move is asked about again and a refused move restores that page's address, not the one that never opened.
+function gatedResults(log) {
+  let loaded;
+  const gate = new Promise((r) => { loaded = r; });
+  return { loaded: () => loaded(), results: async () => { await gate; return { mount: () => { log.push('+results'); return () => log.push('-results'); } }; } };
+}
+
+test('back to the page on screen while the next page loads: a later move is asked about again and the address put back is that page', async () => {
+  const late = [];
+  const g = gatedResults(late);
+  const { win, leave, log, spy } = await rig({ routes: { results: g.results } });
+  const answers = [true, false];
+  const asked = [];
+  leave.set((q) => { asked.push(q.to); return answers.shift(); });
+  win.go('#/results'); // Settings is clean: Results starts to load
+  await flush();
+  win.go('#/settings'); // back before it opened
+  await flush();
+  g.loaded();
+  await flush();
+  win.go('#/results'); // he edited Settings meanwhile: the guard says stay
+  await flush();
+  assert.deepEqual(asked, ['#/results', '#/results']);
+  assert.deepEqual([...log, ...late], []);
+  assert.equal(win.location.hash, '#/settings');
+  assert.deepEqual(spy.restore, ['#/settings']);
+});

@@ -126,8 +126,7 @@ export function createRouter({
     const key = JSON.stringify(route);
     if (key === shown) {
       if (opening) { // he went back to the page on screen while another page was still on its way: that opening is cancelled (it has not touched the screen yet)
-        turn += 1;
-        questionGen += 1;
+        turn += 1; // (a question he is being asked keeps its answer: the page that asked it is the page still on screen)
         opening = false;
         shownHash = hash;
         shownIndex = index();
