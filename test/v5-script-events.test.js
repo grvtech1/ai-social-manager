@@ -2,7 +2,7 @@
 // them to controller calls. Pure: plain objects stand for the elements and keys, a recording stub stands for the controller.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { clickAction, keyAction, runAction, focusSelector } from '../public/v5/features/script/script.events.js';
+import { clickAction, keyAction, askingOf, runAction, focusSelector } from '../public/v5/features/script/script.events.js';
 
 const el = (dataset = {}, extra = {}) => ({ dataset, ...extra });
 
@@ -92,4 +92,17 @@ test('runAction: a pick uses the line whose menu is open (the look button does n
   const none = { pickLook: (...a) => calls.push(a), ui: { menu: null } };
   await runAction(none, { type: 'pick', look: 'clip' });
   assert.equal(calls.length, 1, 'no open menu, no pick');
+});
+
+test('keyAction: Escape closes the open question, the hook one or the new script one; with none open it means nothing', () => {
+  assert.deepEqual(keyAction({ key: 'Escape' }, { menuOpen: false, asking: 'hook' }), { type: 'hookCancel', prevent: true });
+  assert.deepEqual(keyAction({ key: 'Escape' }, { menuOpen: false, asking: 'ask' }), { type: 'askCancel', prevent: true });
+  assert.equal(keyAction({ key: 'Escape' }, { menuOpen: false, asking: null }), null);
+  assert.equal(keyAction({ key: 'Enter' }, { menuOpen: false, asking: 'ask' }), null, 'Enter is the focused button\'s');
+  assert.equal(askingOf({ hookStep: null, askStep: 'edit', fixStep: null }), null);
+  assert.equal(askingOf({}), null);
+  assert.equal(askingOf({ hookStep: 0 }), 'hook');
+  assert.equal(askingOf({ hookStep: 'undo' }), 'hook');
+  assert.equal(askingOf({ askStep: 'warn' }), 'ask');
+  assert.equal(askingOf({ fixStep: 'warn' }), 'ask');
 });

@@ -26,7 +26,7 @@ function place(extra = {}) {
   let markup = '';
   let listeners = [];
   return {
-    textContent: '', className: '', hidden: false, disabled: false, value: '', dataset: {}, firstElementChild: {}, ...extra,
+    textContent: '', className: '', hidden: false, disabled: false, value: '', dataset: {}, firstElementChild: {},
     get innerHTML() { return markup; },
     set innerHTML(v) { markup = String(v); },
     addEventListener: (type, fn, { signal } = {}) => {
@@ -34,17 +34,18 @@ function place(extra = {}) {
       signal?.addEventListener('abort', () => { listeners = listeners.filter((l) => l.fn !== fn); });
     },
     emit: (type, ev) => { for (const l of listeners.filter((x) => x.type === type)) l.fn(ev); },
-    contains: () => false, focus: () => {}, removeAttribute: () => {}, scrollIntoView: () => {}, querySelector: () => null,
+    contains: () => false, focus: () => {}, removeAttribute: () => {}, scrollIntoView: () => {}, querySelector: () => null, ...extra,
   };
 }
 
 function page() {
   const places = new Map();
-  const at = (sel) => { if (!places.has(sel)) places.set(sel, place()); return places.get(sel); };
+  const focused = [];
+  const at = (sel) => { if (!places.has(sel)) places.set(sel, place({ focus: () => focused.push(sel) })); return places.get(sel); };
   const view = place();
   view.contains = () => true;
   view.querySelector = (sel) => ((sel === '#p-approve' || sel === '#p-decide-acts') && !at('#p-decide').innerHTML.includes(`id="${sel.slice(1)}"`) ? null : at(sel));
-  return { view, at };
+  return { view, at, focused };
 }
 
 const button = (dataset, more = {}) => ({ dataset, id: '', classList: { contains: () => false }, closest() { return this; }, ...more });
@@ -63,7 +64,7 @@ function videoOf(kind) {
 let mountNo = 0;
 /** Mounts the real route. hold(path) = the next write ending in path stays open until release(). */
 async function open(t, kind) {
-  const { view, at } = page();
+  const { view, at, focused } = page();
   const writes = [];
   const held = [];
   let holding = '';
@@ -102,8 +103,14 @@ async function open(t, kind) {
   const inSlot = async (type, target) => { at('#p-approve').emit(type, { target }); await settle(); };
   const type = async (id, value) => { view.emit('input', { target: { id, value } }); await settle(); };
   const acts = () => at('#p-decide-acts').innerHTML;
+  const key = async (name) => {
+    const ev = { key: name, target: { closest: () => null }, prevented: false, preventDefault() { ev.prevented = true; } };
+    view.emit('keydown', ev);
+    await settle();
+    return ev;
+  };
   return {
-    at, writes, click, inSlot, type, acts, release,
+    at, writes, click, inSlot, type, acts, release, focused, key,
     hold: (path) => { holding = path; },
     fail: (path) => { failing = path; },
     post: async () => { await click(button({ when: 'now' })); await click(button({}, { id: 'post-go' })); },
@@ -217,4 +224,37 @@ test('the same sentence in the Approve box goes when a cover change ends', async
   assert.ok(p.at('#p-approve').innerHTML.includes(D.busyElsewhere));
   await p.release();
   assert.ok(!p.at('#p-approve').innerHTML.includes(D.busyElsewhere));
+});
+
+const KEEP_CAPTION = '#p-cap .confirm [data-cap="cancel"]';
+
+test('the caption question on an approved video: the keep button has the focus, Esc closes it and keeps his typing', async (t) => {
+  const p = await open(t, 'approved');
+  await p.type('cap-text', 'Words typed now');
+  await p.click(button({ cap: 'save' }));
+  assert.match(p.at('#p-cap').innerHTML, /data-cap="confirm"/);
+  assert.equal(p.focused.at(-1), KEEP_CAPTION);
+  assert.equal((await p.key('Escape')).prevented, true);
+  assert.doesNotMatch(p.at('#p-cap').innerHTML, /data-cap="confirm"/);
+  assert.match(p.at('#p-cap').innerHTML, />Words typed now<\/textarea>/);
+  assert.equal(p.focused.at(-1), '[data-cap="save"]');
+  assert.equal((await p.key('Escape')).prevented, false, 'no question open: the key is not taken');
+  await p.click(button({ cap: 'save' }));
+  await p.click(button({ cap: 'cancel' }));
+  assert.equal(p.focused.at(-1), '[data-tab="instagram"]', 'the old caption is back: the focus stays on the panel');
+  assert.deepEqual(p.writes, []);
+});
+
+test('the cover question: the keep button has the focus; Esc or that button closes it and goes back to the cover pressed', async (t) => {
+  const p = await open(t, 'approved');
+  const cover = button({ run: 'run1', id: 'c1' }, { classList: { contains: (c) => c === 'cv' } });
+  for (const close of [() => p.key('Escape'), () => p.click(button({ cv: 'cancel' }))]) {
+    await p.click(cover);
+    assert.match(p.at('#p-cover').innerHTML, /data-cv="confirm"/);
+    assert.equal(p.focused.at(-1), '#p-cover [data-cv="cancel"]');
+    await close();
+    assert.doesNotMatch(p.at('#p-cover').innerHTML, /data-cv="confirm"/);
+    assert.equal(p.focused.at(-1), '.cv[data-run="run1"][data-id="c1"]');
+  }
+  assert.deepEqual(p.writes, []);
 });

@@ -21,7 +21,12 @@ export function hooksActions(ctx) {
     if (ctx.alive) ctx.update({ hookBusy: false, hookMessage: said(answer) });
   }
 
-  const ask = (step) => { ctx.focusSel = selector('data-hk', 'confirm'); ctx.update({ hookStep: step, hookMessage: '', hookError: '' }); };
+  let asked = null; // the control that asked, so Keep can give it the focus back
+  const ask = (step, from) => {
+    asked = from;
+    ctx.focusSel = selector('data-hk', 'cancel'); // never the yes: a second Enter must not save
+    ctx.update({ hookStep: step, hookMessage: '', hookError: '' });
+  };
 
   const saveChoice = (index) => save(() => ctx.calls.chooseHook(ctx.id, index), hookResult, selector('data-hook', index));
   const saveUndo = (pickId) => save(() => ctx.calls.undo(ctx.id, pickId), (answer) => undoText({ ...answer, kind: 'hook' }));
@@ -29,13 +34,13 @@ export function hooksActions(ctx) {
   async function chooseHook(index) {
     const s = ctx.state;
     if (!ctx.canWrite() || ctx.ui.hookBusy || !s.hooks.some((h) => h.index === index && !h.chosen)) return;
-    if (needsOk(s, index)) { ask(index); return; }
+    if (needsOk(s, index)) { ask(index, selector('data-hook', index)); return; }
     await saveChoice(index);
   }
 
   async function undoHook(pickId) {
     if (!ctx.canWrite() || ctx.ui.hookBusy) return;
-    if (hookUndoNeedsOk(ctx.state)) { ask('undo'); return; }
+    if (hookUndoNeedsOk(ctx.state)) { ask('undo', selector('data-undo', pickId)); return; }
     await saveUndo(pickId);
   }
 
@@ -46,7 +51,7 @@ export function hooksActions(ctx) {
     await saveChoice(step);
   }
 
-  const cancelHook = () => { if (ctx.canWrite()) ctx.update({ hookStep: null }); };
+  const cancelHook = () => { if (ctx.canWrite()) { ctx.focusSel = asked; ctx.update({ hookStep: null }); } };
 
   return { chooseHook, undoHook, confirmHook, cancelHook };
 }

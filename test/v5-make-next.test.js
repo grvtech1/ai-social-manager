@@ -309,3 +309,58 @@ test('a second click while the first is still going sends one call', async () =>
   await Promise.all([first, second]);
   assert.equal(n, 1);
 });
+
+// ---- the question of Next: the keep button has the focus, Esc closes it (the real route on a stand-in page) ----
+test('Next: the question opens with the focus on Cancel; Esc closes it, the focus goes back to Next, nothing more is sent', async () => {
+  globalThis.document ??= { querySelector: () => null };
+  globalThis.document.addEventListener ??= () => {};
+  globalThis.window ??= { addEventListener() {}, location: { hash: '' } };
+  globalThis.CSS ??= { escape: (s) => String(s) };
+  const { mount } = await import('../public/v5/features/make/make.route.js');
+  const settle = async () => { for (let i = 0; i < 20; i += 1) await new Promise((r) => setImmediate(r)); };
+  const focused = [];
+  const listeners = {};
+  const slots = new Map();
+  const slot = (sel) => {
+    if (!slots.has(sel)) slots.set(sel, { innerHTML: '', contains: () => false, querySelector: () => null, classList: { toggle() {}, add() {}, remove() {} }, focus: () => focused.push(sel) });
+    return slots.get(sel);
+  };
+  let shell = false;
+  const view = {
+    get innerHTML() { return ''; },
+    set innerHTML(v) { shell = String(v).includes('make-page'); },
+    removeAttribute() {}, setAttribute() {}, contains: () => false,
+    addEventListener: (type, fn) => { listeners[type] = fn; },
+    querySelector: (sel) => (shell ? (sel === '.make-page' ? {} : slot(sel)) : null),
+  };
+  const sent = [];
+  const fresh = () => {
+    const d = structuredClone(FIX.make);
+    d.lines = d.lines.map((l) => ({ ...l, look: 'text', evidence: null, block: null }));
+    d.shots = [];
+    d.availability = { ...d.availability, text: { available: true, reason: '', fix: '', waits: 'none' } };
+    d.capabilities = { ...d.capabilities, text: { ...(d.capabilities?.text ?? {}), canApply: true } };
+    return d;
+  };
+  const api = async (method, path) => {
+    if (path.endsWith('/make')) return fresh();
+    if (path.endsWith('/looks/estimates')) return structuredClone(FIX.estimates);
+    if (path === '/api/preflight') return structuredClone(FIX.preflight);
+    if (path.endsWith('/looks/apply')) { sent.push(path); throw Object.assign(new Error('needs a new OK'), { code: 'needs_confirm', status: 409 }); }
+    throw Object.assign(new Error('nothing here'), { status: 404 });
+  };
+  const cleanup = await mount(view, { name: 'make', rest: ['cnt_makefixture01'], params: {} }, { api });
+  await settle();
+  const press = (act) => { const el = { dataset: { act }, getAttribute: () => null, closest: () => el }; listeners.click({ target: el }); };
+  press('next');
+  await settle();
+  assert.equal(focused.at(-1), '[data-act="apply-cancel"]');
+  let prevented = false;
+  listeners.keydown({ key: 'Escape', target: { closest: () => null }, preventDefault: () => { prevented = true; } });
+  await settle();
+  assert.equal(prevented, true);
+  assert.equal(focused.at(-1), '[data-act="next"]');
+  press('apply-cancel');
+  assert.equal(sent.length, 1, 'only the first ask');
+  cleanup();
+});

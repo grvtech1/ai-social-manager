@@ -29,7 +29,7 @@ function rig({ phone = false, app = fakeApp(), withSlot = true } = {}) {
   doc.activeElement = doc.body;
   let nodes = [];
   const make = (props) => {
-    const node = { ...props, focused: 0, closest: (sel) => (sel === '[data-saf]' && props.dataset.saf ? node : null), focus() { node.focused += 1; doc.activeElement = node; } };
+    const node = { ...props, focused: 0, closest: (sel) => (sel === '[data-saf]' && props.dataset.saf ? node : null), focus(options) { node.focused += 1; node.focusOptions = options; doc.activeElement = node; }, scrollIntoView(options) { node.scrolled = options; } };
     return node;
   };
   const box = {
@@ -41,6 +41,7 @@ function rig({ phone = false, app = fakeApp(), withSlot = true } = {}) {
       nodes = [];
       for (const m of String(value).matchAll(/<button[^>]*data-saf="(\w+)"[^>]*>/g)) nodes.push(make({ dataset: { saf: m[1], key: m[0].match(/data-key="(\w+)"/)?.[1] }, tag: m[0] }));
       if (/id="saf-sum"/.test(value)) nodes.push(make({ dataset: {}, id: 'saf-sum' }));
+      if (/data-saf-confirm=/.test(value)) nodes.push(make({ dataset: {}, confirmBox: true }));
     },
     contains: (n) => nodes.includes(n),
     querySelector(sel) {
@@ -48,6 +49,7 @@ function rig({ phone = false, app = fakeApp(), withSlot = true } = {}) {
       if (m) return nodes.find((n) => n.dataset.saf === m[1] && n.dataset.key === m[2]) ?? null;
       m = sel.match(/^\[data-saf="(\w+)"\]$/);
       if (m) return nodes.find((n) => n.dataset.saf === m[1]) ?? null;
+      if (sel === '[data-saf-confirm]') return nodes.find((n) => n.confirmBox) ?? null;
       return sel === '#saf-sum' ? nodes.find((n) => n.id === 'saf-sum') ?? null : null;
     },
   };
@@ -350,4 +352,29 @@ test('a stale page after a change whose read back fails: focus lands on Reload p
   r.click(r.node('pause', 'publishing'));
   await flush();
   assert.equal(r.doc.activeElement, r.node('reload'));
+});
+
+test('the question opens without throwing the page: the focus does not scroll, the question is brought in only as far as needed', async () => {
+  for (const stopped of [false, true]) {
+    const r = rig({ app: fakeApp({ stopped }) });
+    r.safety.show();
+    await flush();
+    r.click(r.node('stop'));
+    assert.deepEqual(r.node('cancel').focusOptions, { preventScroll: true });
+    assert.deepEqual(r.box.querySelector('[data-saf-confirm]').scrolled, { block: 'nearest' });
+  }
+});
+
+test('Stop pressed again while its question is open: off but still there, the focus goes to Cancel, Esc still closes, nothing sent', async () => {
+  const r = rig();
+  r.safety.show();
+  await flush();
+  r.click(r.node('stop'));
+  assert.match(r.node('stop').tag, /aria-disabled="true"/);
+  r.click(r.node('stop'));
+  assert.equal(r.doc.activeElement.dataset?.saf, 'cancel');
+  assert.match(r.box.innerHTML, /data-saf-confirm/);
+  r.key('Escape');
+  assert.doesNotMatch(r.box.innerHTML, /data-saf-confirm/);
+  assert.equal(r.app.posts().length, 0);
 });

@@ -7,7 +7,7 @@ import { STRINGS, fmt } from '../../strings/en.js';
 import { loadScript, scriptApi } from './script.api.js';
 import { createScriptController } from './script.controller.js';
 import { scriptView } from './script.view.js';
-import { clickAction, keyAction, runAction, focusSelector } from './script.events.js';
+import { clickAction, keyAction, askingOf, runAction, focusSelector } from './script.events.js';
 
 const S = STRINGS.script;
 const ID = /^[\w-]{1,80}$/;
@@ -44,7 +44,7 @@ function wireEvents(view, ctl, signal) {
     if (ctl.ui.menu && !ev.composedPath().includes(view)) ctl.closeMenu({ focus: false });
   }, { signal });
   view.addEventListener('keydown', (ev) => {
-    const a = keyAction(ev, { menuOpen: Boolean(ctl.ui.menu) });
+    const a = keyAction(ev, { menuOpen: Boolean(ctl.ui.menu), asking: askingOf(ctl.ui) });
     if (!a) return;
     if (a.prevent) ev.preventDefault();
     runAction(ctl, a);

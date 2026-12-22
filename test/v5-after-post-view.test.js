@@ -165,3 +165,12 @@ test('the stylesheet gives the new buttons a 44 px target and no inline style is
   const css = readFileSync(new URL('../public/v5/css/post.css', import.meta.url), 'utf8');
   assert.match(css, /\.pa-btn\s*\{[^}]*min-height:\s*44px/);
 });
+
+test('with its question or form open the openers are aria-disabled, not disabled: a second press still arrives', () => {
+  for (const step of [{ step: 'confirm', action: { kind: 'cancelPost', postId: 'p1', key: 'youtube' } }, { step: 'time', action: { kind: 'chooseTime', postId: 'p1', key: 'youtube' } }]) {
+    const markup = draw([post({ state: 'missed' })], after(step, { canExport: true }));
+    const openers = [...markup.matchAll(/<button [^>]*data-after="(?!go|no)[^>]*>/g)].map((m) => m[0]);
+    assert.ok(openers.length >= 2, markup);
+    for (const b of openers) assert.ok(/ aria-disabled="true"/.test(b) && !/ disabled[ >]/.test(b), b);
+  }
+});

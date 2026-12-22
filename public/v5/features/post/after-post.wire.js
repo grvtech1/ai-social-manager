@@ -53,6 +53,8 @@ export function createAfterWire({ id, api, $, here, state, load, ended = () => {
     const kind = t.dataset.after;
     if (kind === 'go') return flow.submit({ date: $('#after-date')?.value, time: $('#after-time')?.value, url: $('#after-url')?.value });
     if (kind === 'no') return flow.cancel();
+    // A second press on an opener while its question is open: to the keep button, nothing else.
+    if (flow.state().step) return $('[data-after="no"]')?.focus();
     if (kind === 'repeat') return flow.repeat();
     if (kind === 'export') return find('export') ? flow.press(EXPORT) : undefined;
     return flow.press(findAction(shown(), kind, t.dataset.key));

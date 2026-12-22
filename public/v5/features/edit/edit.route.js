@@ -300,9 +300,12 @@ export async function mount(view, route) {
       set({ nextBusy: false });
       if (!here()) return;
       drawHead();
-      if (ui.nextStep === 'warn') $('[data-next="confirm"]')?.focus();
+      if (ui.nextStep === 'warn') $('[data-next="cancel"]')?.focus(); // never the yes: a second Enter must not apply
     });
   }
+
+  /** The question of Next is put away: nothing is sent, the focus goes back to Next. */
+  const keepEditing = () => { set({ nextStep: 'edit' }); drawHead(); $('#e-next')?.focus(); };
 
   // ---- clicks ----
   const result = (r) => {
@@ -365,7 +368,7 @@ export async function mount(view, route) {
     if (d.mix) { const [ch, dir] = d.mix.split('-'); blocked() || run(async () => { const c = mixCommand(s.mix, ch, dir); if (c) applyDraft(await calls.command(id, s.draft.rev, c)); }); return; }
     if ('seek' in d) { const box = t.getBoundingClientRect(); player?.seek(((ev.clientX - box.left) / box.width) * s.take.seconds); return; }
     if ('reset' in d) return reset();
-    if (d.next) { if (d.next === 'confirm') next(true); else { set({ nextStep: 'edit' }); drawHead(); } return; }
+    if (d.next) { if (d.next === 'confirm') next(true); else keepEditing(); return; }
     if (t.id === 'e-cleanup') return cleanup();
     if (t.id === 'e-play' || t.id === 'e-vplay') { lineActions.close(); return player?.toggle(); }
     if (t.id === 'e-next') return next(false);
@@ -396,6 +399,7 @@ export async function mount(view, route) {
   // ---- keys: Up/Down move between sentences, Space plays (unless a word or button has focus), Ctrl+Z undo, Ctrl+Shift+Z redo ----
   document.addEventListener('keydown', (ev) => {
     if (!here() || !doc || ev.isComposing || ev.altKey) return;
+    if (ev.key === 'Escape' && ui.nextStep === 'warn') { ev.preventDefault(); keepEditing(); return; }
     if (ev.target.closest?.('input, textarea, select, [contenteditable="true"]')) return;
     const ctrl = ev.ctrlKey || ev.metaKey;
     if (ctrl && (ev.key === 'z' || ev.key === 'Z')) { ev.preventDefault(); travel(ev.shiftKey ? 'redo' : 'undo'); return; }

@@ -9,6 +9,7 @@ import { selector } from './ctl.context.js';
 const stillWriting = STRINGS.script.ask.stillWriting;
 
 export function askActions(ctx, looks) {
+  let asked = null; // the button that asked, so Keep can give it the focus back
   /** Resolves 'done' when the job is no longer running, 'timeout' after maxPolls rounds, 'stopped' when the screen closed. */
   const waitForJob = () => new Promise((resolve) => {
     const round = (n) => {
@@ -79,7 +80,8 @@ export function askActions(ctx, looks) {
     if (!ctx.canWrite() || ctx.ui.askBusy || ctx.ui.stillWriting) return;
     const checked = checkAsk(ctx.ui.askText);
     if (!checked.ok) { ctx.update({ askError: checked.error, askStep: 'edit' }); return; }
-    ctx.focusSel = selector('data-ask', 'confirm');
+    asked = selector('data-act', 'ask');
+    ctx.focusSel = selector('data-ask', 'cancel'); // never the yes: a second Enter must not write
     ctx.update({ askError: '', askStep: 'warn' });
   }
 
@@ -93,7 +95,7 @@ export function askActions(ctx, looks) {
     } else if (ctx.ui.fixStep === 'warn' && !ctx.ui.stateBusy) await rewrite(undefined, 'fix');
   }
 
-  const askCancel = () => { if (ctx.canWrite()) ctx.update({ askStep: 'edit', fixStep: null }); };
+  const askCancel = () => { if (ctx.canWrite()) { ctx.focusSel = asked; ctx.update({ askStep: 'edit', fixStep: null }); } };
 
   /** Reload: reads the script again; after a wait that ran out, the box is freed only when the server no longer says "writing". */
   async function reloadScript() {
@@ -108,7 +110,7 @@ export function askActions(ctx, looks) {
     if (action === 'reload') { await reloadScript(); return; }
     if (!ctx.canWrite() || ctx.ui.stateBusy || ctx.ui.stillWriting || (action !== 'write' && action !== 'retry')) return;
     const s = ctx.state;
-    if (s.script.state === 'ready' || s.approval.approved) { ctx.focusSel = selector('data-ask', 'confirm'); ctx.update({ fixStep: 'warn', stateError: '' }); return; }
+    if (s.script.state === 'ready' || s.approval.approved) { asked = selector('data-act', action); ctx.focusSel = selector('data-ask', 'cancel'); ctx.update({ fixStep: 'warn', stateError: '' }); return; }
     await rewrite(undefined, 'fix');
   }
 

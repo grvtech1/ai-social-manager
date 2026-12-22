@@ -227,7 +227,7 @@ function nextActions(ctx, run) {
       if (err?.code !== 'needs_confirm' || (confirm && !asksThreeD)) throw err;
       ctx.set({ confirm: { ...errorParts(err), ...(err.details?.threeD === true ? { threeD: true } : {}) } });
       ctx.draw();
-      ctx.$('[data-act="apply-confirm"]')?.focus();
+      ctx.$('[data-act="apply-cancel"]')?.focus(); // never the yes: a second Enter must not send
       return;
     }
     ctx.go(`#/post/${encodeURIComponent(ctx.id)}`);

@@ -203,7 +203,16 @@ export async function mount(view, route) {
     }
   }
 
-  view.addEventListener('keydown', (ev) => { if (st.data && !wire.onKey(ev)) decideWire.onKey(ev); }, { signal: stop.signal }); // Escape closes an open question
+  view.addEventListener('keydown', (ev) => { if (st.data && !wire.onKey(ev) && !decideWire.onKey(ev)) closeQuestion(ev); }, { signal: stop.signal }); // Escape closes an open question
+
+  /** Escape closes the cover or the caption question: nothing is sent, and his typing stays in the box. */
+  function closeQuestion(ev) {
+    if (ev.key !== 'Escape') return;
+    if (st.coverStep === 'warn') coverAction('cancel');
+    else if (st.capStep === 'warn') { set({ capStep: 'edit' }); drawCaption(); $('[data-cap="save"]')?.focus(); }
+    else return;
+    ev.preventDefault();
+  }
 
   // ---- When: the picked day and time ----
   view.addEventListener('input', (ev) => {
@@ -229,11 +238,11 @@ export async function mount(view, route) {
   // ---- Caption ----
   async function captionAction(kind) {
     if (capLocked() || !may(kind === 'cancel' ? 'captionCancel' : 'captionSave')) return; // no save while anything is on its way
-    if (kind === 'cancel') { forgetAll(drafts, writer, id); set({ capStep: 'edit', capError: '', typed: captionsOf(st.data.pkg), notice: null }); drawCaption(); drawHead(); return; }
+    if (kind === 'cancel') { forgetAll(drafts, writer, id); set({ capStep: 'edit', capError: '', typed: captionsOf(st.data.pkg), notice: null }); drawCaption(); drawHead(); $(`[data-tab="${st.tab}"]`)?.focus(); return; }
     const checked = withCaption(st.data.pkg, st.tab, st.typed[st.tab]);
     if (checked.error) { set({ capError: checked.error }); drawCaption(); return; }
     if (changeStep({ approved: Boolean(st.data.approvalId), confirmed: kind === 'confirm' }) === 'warn') {
-      set({ capStep: 'warn' }); drawCaption(); $('[data-cap="confirm"]')?.focus(); return;
+      set({ capStep: 'warn' }); drawCaption(); $('#p-cap .confirm [data-cap="cancel"]')?.focus(); return;
     }
     const savedTab = st.tab; // he may switch tabs while it saves
     const heldKept = heldFields(st.notice, savedTab, st.typed, captionsOf(st.data.pkg)); // typing held because the saved words changed stays kept
@@ -271,12 +280,18 @@ export async function mount(view, route) {
   }
 
   // ---- Cover ----
+  /** The control that asked for this cover change. */
+  const coverOpener = (pending) => {
+    if (pending === 'clear') return '[data-undo="cover"]';
+    return pending.undoPick ? `[data-undo="${pending.undoPick}"]` : `.cv[data-run="${pending.run}"][data-id="${pending.id}"]`;
+  };
+
   function coverChange(pending) {
     if (!may('cover')) return undefined; // one request at a time: a press while one runs is ignored (no answers out of order)
     set({ coverPending: pending, coverError: '' });
     const revokes = Boolean(st.data.approvalId) || (Boolean(pending?.undoPick) && st.coverPick?.revokesApproval === true); // the server's word on an AI pick Undo
     if (changeStep({ approved: revokes, confirmed: false }) === 'warn') {
-      set({ coverStep: 'warn' }); drawCover(); $('[data-cv="confirm"]')?.focus(); return undefined;
+      set({ coverStep: 'warn' }); drawCover(); $('#p-cover [data-cv="cancel"]')?.focus(); return undefined;
     }
     return coverAction('confirm');
   }
@@ -284,7 +299,7 @@ export async function mount(view, route) {
     if (!may(kind === 'confirm' ? 'cover' : 'coverKeep')) return;
     const pending = st.coverPending;
     set({ coverStep: 'edit', coverPending: null });
-    if (kind !== 'confirm' || !pending) { drawCover(); return; }
+    if (kind !== 'confirm' || !pending) { drawCover(); if (pending) $(coverOpener(pending))?.focus(); return; }
     set({ coverBusy: true });
     try {
       if (pending === 'clear') await calls.clearCover(st.data.renderId);

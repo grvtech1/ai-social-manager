@@ -14,12 +14,17 @@ const same = (state, a) => Boolean(state.action) && state.action.kind === a.kind
 /** A button of a row or Export is off while a request is on its way, a question is open, or the page could not read the video after a change. */
 const locked = (state) => Boolean(state.busy || state.step || state.stale);
 
+/** Off. With a question open it is aria-disabled, so a second press still arrives (and goes to the keep button); else disabled. */
+const offAttr = (state, limitedHere) => {
+  if (!limitedHere && !locked(state)) return '';
+  return !limitedHere && state.step && !state.stale ? html` aria-disabled="true"` : html` disabled`;
+};
+
 /** One button of a post. Off while it is locked; off with its reason next to it where a phone may not press it. */
 function button(a, { state, phone, limited }) {
   const limitedHere = phone && limited.includes(a.kind);
-  const off = limitedHere || locked(state);
   const why = `after-why-${a.kind}-${a.key}`;
-  const attrs = html`${off ? html` disabled` : ''}${state.busy && same(state, a) ? html` aria-busy="true"` : ''}${limitedHere ? html` aria-describedby="${why}"` : ''}`;
+  const attrs = html`${offAttr(state, limitedHere)}${state.busy && same(state, a) ? html` aria-busy="true"` : ''}${limitedHere ? html` aria-describedby="${why}"` : ''}`;
   return html`<button type="button" class="btn sm pa-btn" data-after="${a.kind}" data-key="${a.key}"${attrs}>${A.labels[a.kind]}</button>${limitedHere ? html`<span class="d" id="${why}">${A.laptopOnly}</span>` : ''}`;
 }
 
@@ -54,11 +59,10 @@ function question(state) {
 const exportBlock = ({ state, phone, limited }, canExport) => {
   if (!canExport) return '';
   const limitedHere = phone && limited.includes('export');
-  const off = limitedHere || locked(state);
   const busy = state.busy && state.action?.kind === 'export';
   const why = 'after-why-export';
   const note = state.folder ? html`<p class="d pa-note">${A.export.folderIs} <code class="pa-folder">${state.folder}</code>. ${A.export.nothing}</p>` : '';
-  return html`<div class="pa-export"><button type="button" class="btn sm pa-btn" data-after="export"${off ? html` disabled` : ''}${busy ? html` aria-busy="true"` : ''}${limitedHere ? html` aria-describedby="${why}"` : ''}>${A.labels.export}</button>${limitedHere ? html`<span class="d" id="${why}">${A.laptopOnly}</span>` : ''}${note}</div>`;
+  return html`<div class="pa-export"><button type="button" class="btn sm pa-btn" data-after="export"${offAttr(state, limitedHere)}${busy ? html` aria-busy="true"` : ''}${limitedHere ? html` aria-describedby="${why}"` : ''}>${A.labels.export}</button>${limitedHere ? html`<span class="d" id="${why}">${A.laptopOnly}</span>` : ''}${note}</div>`;
 };
 
 /** Under the rows: the open form or question, a failure with Try again, and Export for a manual upload. */

@@ -17,10 +17,11 @@ const confirmView = (plan) => html`<div class="confirm saf-confirm" role="alertd
 function stopCard(ops, { phone, busy, confirm }) {
   const known = Boolean(ops);
   const plan = stopPlan({ stopped: known ? ops.stopped : false, phone });
-  const locked = !plan.allowed || busy !== null;
+  const asked = Boolean(confirm) && (known || confirm.kind === 'stop');
+  const locked = !plan.allowed || busy !== null || asked; // question open: off, yet still there for a second press
   const described = ['saf-stop-scope', plan.allowed ? '' : 'saf-stop-why'].filter(Boolean).join(' ');
   const why = plan.allowed ? '' : html`<span class="set-hint" id="saf-stop-why">${plan.reason}</span>`;
-  const sure = confirm && (known || confirm.kind === 'stop') ? confirmView(stopPlan({ stopped: confirm.kind === 'release', phone })) : '';
+  const sure = asked ? confirmView(stopPlan({ stopped: confirm.kind === 'release', phone })) : '';
   const chip = known ? html`<p class="saf-chip-row"><span class="chip ${ops.stopped ? 'warn' : 'ok'}">${ops.stopped ? S.estop.on : S.estop.off}</span></p>` : '';
   const scope = known ? (ops.stopped ? S.estop.scopeOn : S.estop.scopeOff) : `${S.estop.scopeUnknown} ${S.estop.scopeOff}`;
   return html`<section class="set-card" aria-labelledby="saf-stop-h"><h3 id="saf-stop-h">${S.estop.title}</h3>${chip}<p class="set-hint" id="saf-stop-scope">${scope}</p><div class="saf-act"><button type="button" class="btn${plan.danger ? ' k' : ''}" data-saf="stop" aria-describedby="${described}"${flag('aria-disabled="true"', locked)}${flag('aria-busy="true"', busy === 'stop')}>${plan.label}</button>${why}</div>${sure}</section>`;

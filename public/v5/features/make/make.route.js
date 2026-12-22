@@ -167,6 +167,7 @@ function createEvents(ctx, loader) {
   function onKey(ev) {
     if (!ctx.state || ctx.ui.playOpen) return; // the preview's own keys listen on the document (make.play.js)
     if (ev.key === 'Escape' && ctx.ui.oneOpen) { ev.preventDefault(); closeOne(); return; }
+    if (ev.key === 'Escape' && ctx.ui.confirm) { ev.preventDefault(); actions.cancelApply(); return; }
     if (!ev.target.closest?.('[data-shot]') || ev.altKey || ev.ctrlKey || ev.metaKey) return;
     const next = moveSelection(ctx.state.lines.map((l) => l.lineId), ctx.ui.selected, ev.key);
     if (!next) return;

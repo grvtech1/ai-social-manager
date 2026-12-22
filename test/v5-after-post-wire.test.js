@@ -240,3 +240,16 @@ test('review: Escape does nothing with no question open, from outside the questi
   await sending;
   assert.equal(server.writes().length, 1);
 });
+
+test('a second press on an opener while its question is open goes to the keep button, nothing else', async () => {
+  const { server, dom, wire } = setup([row({ state: 'missed' })]);
+  await wire.onClick({ dataset: { after: 'chooseTime', key: 'youtube' } });
+  assert.match(dom.html(), /data-after="no"/);
+  const drawn = dom.log.panelWrites;
+  dom.log.focus.length = 0;
+  await wire.onClick({ dataset: { after: 'chooseTime', key: 'youtube' } });
+  await wire.onClick({ dataset: { after: 'export' } });
+  assert.deepEqual(dom.log.focus, ['[data-after="no"]', '[data-after="no"]']);
+  assert.equal(dom.log.panelWrites, drawn, 'nothing is drawn again');
+  assert.equal(server.writes().length, 0);
+});

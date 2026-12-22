@@ -50,7 +50,7 @@ test('another hook on an approved video: the strip first (nothing saved), then C
   await env.ctl.chooseHook(2);
   assert.equal(env.ctl.ui.hookStep, 2);
   assert.equal(env.calls('chooseHook').length, 0);
-  assert.equal(env.ctl.takeFocus(), '[data-hk="confirm"]');
+  assert.equal(env.ctl.takeFocus(), '[data-hk="cancel"]');
   await env.ctl.confirmHook();
   assert.deepEqual(env.calls('chooseHook')[0], ['chooseHook', 'cnt_1', 2]);
   assert.equal(env.ctl.ui.hookStep, null);
@@ -116,7 +116,7 @@ test('Undo of an AI hook pick on an approved video: the same strip first (hookSt
   await env.ctl.undo('pck_hookpick0001');
   assert.equal(env.ctl.ui.hookStep, 'undo');
   assert.equal(env.calls('undo').length, 0);
-  assert.equal(env.ctl.takeFocus(), '[data-hk="confirm"]');
+  assert.equal(env.ctl.takeFocus(), '[data-hk="cancel"]');
   await env.ctl.confirmHook();
   assert.equal(env.calls('undo').length, 1);
   assert.equal(env.ctl.ui.hookStep, null);
@@ -138,4 +138,19 @@ test('the phone makes no hook Undo call', async () => {
   const env = await started({ data: { ...withPick(), canWrite: false } });
   await env.ctl.undo('pck_hookpick0001');
   assert.equal(env.calls('undo').length, 0);
+});
+
+test('Keep this hook puts the focus back on what asked: the hook card, or Undo', async () => {
+  const card = await started({ approved: true });
+  await card.ctl.chooseHook(1);
+  card.ctl.takeFocus();
+  card.ctl.cancelHook();
+  assert.equal(card.ctl.takeFocus(), '[data-hook="1"]');
+
+  const undo = await started({ data: withPick(), approved: true, scheduled: true });
+  await undo.ctl.undo('pck_hookpick0001');
+  undo.ctl.takeFocus();
+  undo.ctl.cancelHook();
+  assert.equal(undo.ctl.takeFocus(), '[data-undo="pck_hookpick0001"]');
+  assert.equal(undo.calls('undo').length, 0);
 });

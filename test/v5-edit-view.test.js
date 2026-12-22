@@ -4,6 +4,7 @@
 // no captions "None", "Waits for ..." on 3D and Real screen).
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { STRINGS } from '../public/v5/strings/en.js';
 import { buildDoc } from '../public/v5/features/edit/doc.model.js';
 import { outputClock } from '../public/v5/features/edit/clock.model.js';
@@ -466,4 +467,11 @@ test('the focus survives a redraw of the pacing panel: its buttons have a focus 
   assert.equal(focusKey(el({ pdismiss: 'k3', reason: 'need_time' })), '[data-pdismiss="k3"][data-reason="need_time"]');
   assert.equal(focusKey(el({ w: '4' })), '[data-w="4"]', 'the keys that were there still work');
   assert.equal(focusKey({ dataset: {}, id: 'e-cleanup' }), '#e-cleanup');
+});
+
+test('Next on Edit: the question puts the focus on its keep button, and Esc closes it (a source pin: the route is browser-only)', () => {
+  const src = fs.readFileSync(new URL('../public/v5/features/edit/edit.route.js', import.meta.url), 'utf8');
+  assert.match(src, /\$\('\[data-next="cancel"\]'\)\?\.focus\(\)/);
+  assert.doesNotMatch(src, /\$\('\[data-next="confirm"\]'\)\?\.focus\(\)/);
+  assert.match(src, /ev\.key === 'Escape' && ui\.nextStep === 'warn'/);
 });

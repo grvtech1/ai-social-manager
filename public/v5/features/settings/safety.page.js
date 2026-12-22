@@ -37,7 +37,9 @@ export function mountSafety({ view, doc, request, listen, isAlive, phone, onPhon
       // The control that was used is gone (a pause switch when the state became unknown): once things settle, focus goes to the way forward
       // (Try again or Reload page, else the Stop button), never to the page. While the state is still being read it waits for the new drawing.
       if (!target && (settled || !refocus)) target = (state.phase === 'failed' ? box.querySelector(RETRY) ?? box.querySelector(RELOAD) ?? box.querySelector(STOP) : box.querySelector(STOP)) ?? box.querySelector(SUMMARY);
-      target?.focus?.();
+      // A question opens where it stands and is brought in only as far as needed: a focus that jumps the page would put a switch under a second tap.
+      target?.focus?.(opened ? { preventScroll: true } : undefined);
+      if (opened) box.querySelector('[data-saf-confirm]')?.scrollIntoView?.({ block: 'nearest' });
     }
     if (settled) refocus = null; // kept while a request runs or the state is being read
   }
@@ -50,7 +52,7 @@ export function mountSafety({ view, doc, request, listen, isAlive, phone, onPhon
     const box = slot();
     if (!el || !box || !box.contains(el) || !isAlive()) return;
     switch (el.dataset.saf) {
-      case 'stop': ctl.askStop(); break;
+      case 'stop': if (ctl.state().confirm) box.querySelector('[data-saf="cancel"]')?.focus(); else ctl.askStop(); break; // again: to Cancel
       case 'cancel': refocus = STOP; ctl.cancelConfirm(); break;
       case 'confirm': refocus = STOP; ctl.confirmStop(); break;
       case 'pause': refocus = selectorOf(el); ctl.togglePause(el.dataset.key); break;

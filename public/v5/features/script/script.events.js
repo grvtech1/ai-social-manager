@@ -25,8 +25,14 @@ export function clickAction(el) {
   return null;
 }
 
-/** The action of a key. With the look menu open: Up and Down move, Escape closes, Tab closes and lets the focus go on. */
-export function keyAction(ev, { menuOpen }) {
+/** Which question is open: 'hook', 'ask' (a new script, from the box or the state panel), or null. */
+export function askingOf(ui) {
+  if ((ui.hookStep ?? null) !== null) return 'hook';
+  return ui.askStep === 'warn' || ui.fixStep === 'warn' ? 'ask' : null;
+}
+
+/** The action of a key. With the look menu open: Up and Down move, Escape closes, Tab closes and lets the focus go on. Else Escape closes an open question. */
+export function keyAction(ev, { menuOpen, asking = null }) {
   if (menuOpen) {
     if (ev.key === 'ArrowDown') return { type: 'move', delta: 1, prevent: true };
     if (ev.key === 'ArrowUp') return { type: 'move', delta: -1, prevent: true };
@@ -34,6 +40,7 @@ export function keyAction(ev, { menuOpen }) {
     if (ev.key === 'Tab') return { type: 'closeMenu', prevent: false };
     return null;
   }
+  if (asking && ev.key === 'Escape') return { type: asking === 'hook' ? 'hookCancel' : 'askCancel', prevent: true };
   if (ev.target?.id === 'ask-text' && isSubmitKey(ev)) return { type: 'ask', prevent: true };
   return null;
 }

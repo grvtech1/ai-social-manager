@@ -40,9 +40,10 @@ test('Send always asks first (a new script is a new version); Keep this script p
   assert.equal(env.ctl.ui.askStep, 'warn');
   assert.equal(env.ctl.ui.askError, '');
   assert.equal(env.calls('regenerate').length, 0);
-  assert.equal(env.ctl.takeFocus(), '[data-ask="confirm"]');
+  assert.equal(env.ctl.takeFocus(), '[data-ask="cancel"]');
   env.ctl.askCancel();
   assert.equal(env.ctl.ui.askStep, 'edit');
+  assert.equal(env.ctl.takeFocus(), '[data-act="ask"]', 'back to the button that asked');
   assert.equal(env.calls('regenerate').length, 0);
   await env.ctl.askConfirm();
   assert.equal(env.calls('regenerate').length, 0, 'a confirm with nothing waiting does nothing');
@@ -329,7 +330,7 @@ test('Try again on a failed script of an approved video asks first (the new scri
   await env.ctl.fix('retry');
   assert.equal(env.ctl.ui.fixStep, 'warn');
   assert.equal(env.calls('regenerate').length, 0);
-  assert.equal(env.ctl.takeFocus(), '[data-ask="confirm"]');
+  assert.equal(env.ctl.takeFocus(), '[data-ask="cancel"]');
   const done = env.ctl.askConfirm();
   await settle();
   assert.equal(env.calls('regenerate').length, 1);
@@ -395,4 +396,14 @@ test('Next: Make opens the Make screen for this id; refused while a hook, a look
   await settle();
   busy.ctl.next();
   assert.deepEqual(busy.went, [], 'a new script is being written: do not leave');
+});
+
+test('Keep this script on the Try again question puts the focus back on Try again', async () => {
+  const env = await started({ data: noScript('failed'), approved: true });
+  await env.ctl.fix('retry');
+  env.ctl.takeFocus();
+  env.ctl.askCancel();
+  assert.equal(env.ctl.ui.fixStep, null);
+  assert.equal(env.ctl.takeFocus(), '[data-act="retry"]');
+  assert.equal(env.calls('regenerate').length, 0);
 });
