@@ -13,6 +13,7 @@ import { withRecapture } from '../public/v5/features/make/recapture.model.js';
 import { shotCards } from '../public/v5/features/make/board.model.js';
 import { makeApi } from '../public/v5/features/make/make.api.js';
 import { createActions } from '../public/v5/features/make/make.actions.js';
+import { judgePress, signatureOf } from '../public/v5/core/press-guard.js';
 
 const FIX = JSON.parse(fs.readFileSync(new URL('./fixtures/v5-make.json', import.meta.url), 'utf8'));
 const EVIL = '<img src=x onerror="alert(1)"> & \'quoted\'';
@@ -363,4 +364,17 @@ test('Next: the question opens with the focus on Cancel; Esc closes it, the focu
   press('apply-cancel');
   assert.equal(sent.length, 1, 'only the first ask');
   cleanup();
+});
+
+test('the looks question and the 3D question have different buttons to the press guard: a double click cannot answer the second one', () => {
+  const buttons = (confirm) => [...String(bandsView(make(ready), { confirm })).matchAll(/<button ([^>]*data-act="apply-[^>]*)>([^<]*)<\/button>/g)]
+    .map(([, attrs, textContent]) => ({ tagName: 'BUTTON', textContent, attributes: [...attrs.matchAll(/([\w-]+)="([^"]*)"/g)].map(([, name, value]) => ({ name, value })) }));
+  const looks = buttons({ message: 'This needs a new OK.' });
+  const threeD = buttons({ message: 'The 3D title takes a long time.', threeD: true });
+  assert.equal(looks.length, 2);
+  assert.equal(looks[0].textContent, threeD[0].textContent, 'the same words on the yes button');
+  for (const i of [0, 1]) assert.notEqual(signatureOf(looks[i]), signatureOf(threeD[i]));
+  const press = (sig, at, detail) => ({ sig, boxed: true, at, x: 10, y: 10, detail });
+  const first = judgePress(null, press(signatureOf(looks[0]), 1000, 1));
+  assert.equal(judgePress(first.last, press(signatureOf(threeD[0]), 1100, 2)).swallow, true);
 });

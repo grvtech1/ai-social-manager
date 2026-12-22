@@ -22,7 +22,7 @@ export function frameView(frame) {
   return frame.kind === 'sample' ? html`<span class="frw">${img}<small class="smp">${S.sample}</small></span>` : img;
 }
 
-const menuView = (state, line, active) => html`<div class="lmenu" role="listbox" aria-label="${fmt(S.menuAria, { n: line.n })}" data-menu="${line.lineId}">${menuLooks(state).map((m) => html`<button type="button" role="option" class="lo${m.key === active ? ' act' : ''}" data-pick="${m.key}" aria-selected="${m.key === line.look ? 'true' : 'false'}"><span class="tag ${m.tag}">${m.label}</span><span class="use">${m.use}</span>${m.note ? html`<small class="note">${m.note}</small>` : ''}</button>`)}</div>`;
+const menuView = (state, line, active) => html`<div class="lmenu" role="listbox" aria-label="${fmt(S.menuAria, { n: line.n })}" data-menu="${line.lineId}" tabindex="-1" data-hold="look">${menuLooks(state).map((m) => html`<button type="button" role="option" class="lo${m.key === active ? ' act' : ''}" data-pick="${m.key}" aria-selected="${m.key === line.look ? 'true' : 'false'}"><span class="tag ${m.tag}">${m.label}</span><span class="use">${m.use}</span>${m.note ? html`<small class="note">${m.note}</small>` : ''}</button>`)}</div>`;
 
 const tagView = (line, open, off) => {
   const aria = html` aria-haspopup="listbox" aria-expanded="${open ? 'true' : 'false'}"`;

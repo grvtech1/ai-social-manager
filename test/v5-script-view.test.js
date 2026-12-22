@@ -128,6 +128,8 @@ test('the look menu: closed by default; opened it lists the 6 looks (Paper drawi
   assert.match(closed, /data-tag="s3"[^>]*aria-haspopup="listbox" aria-expanded="false"/);
   const open = String(linesView(state(), { menu: { lineId: 's3', active: 'clip' } }));
   assert.equal((open.match(/role="listbox"/g) ?? []).length, 1);
+  // It can hold the focus itself: after a double press the guard gives it the focus, so Escape and the arrows still work.
+  assert.match(open, /<div class="lmenu" role="listbox"[^>]* tabindex="-1" data-hold="look">/);
   assert.match(open, /data-tag="s3"[^>]*aria-expanded="true"/);
   const options = [...open.matchAll(/<button type="button" role="option" class="lo( act)?" data-pick="([^"]+)" aria-selected="(true|false)"/g)].map((m) => [m[2], m[1] ? 'act' : '', m[3]]);
   assert.deepEqual(options, [['face', '', 'false'], ['3d', '', 'false'], ['screen', '', 'true'], ['clip', 'act', 'false'], ['text', '', 'false'], ['riso', '', 'false']]);
