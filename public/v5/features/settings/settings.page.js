@@ -13,8 +13,10 @@ import { mountAi } from './ai.page.js';
 import { mountAccounts } from './accounts.page.js';
 import { mountKeys } from './keys.page.js';
 import { aiLabelsIn } from './ai.words.js';
+import { systemLabelsIn } from './system.words.js';
 import { ai as A } from '../../strings/en.ai.js';
 
+const labelsIn = (text) => systemLabelsIn(aiLabelsIn(text)); // the older save sentences name a field by its path: an AI or System field gets its words
 const SAVED_EVENT = 'app:settings-changed'; // the older screens send it after a save, so the shell can read the new state
 
 /**
@@ -130,7 +132,7 @@ export function drawPage(view, data, { target, back = null, win, doc, request, l
 
   const controller = createSaveController({
     store, api: call, laptop: !model.readOnly,
-    say: live((kind, text) => say(kind, aiLabelsIn(text))), paint: live(paintBar), showStatus: live((text, tone) => showStatus(aiLabelsIn(text), tone)), // the older save sentences name a field by its path: an AI field gets its words
+    say: live((kind, text) => say(kind, labelsIn(text))), paint: live(paintBar), showStatus: live((text, tone) => showStatus(labelsIn(text), tone)),
     focusPath: live((path) => reveal(view, path, showGroup)),
     onSaved: () => { win.dispatchEvent?.(new (win.CustomEvent ?? globalThis.CustomEvent)(SAVED_EVENT)); if (isAlive()) { ai.redraw(); focusStatus(); } },
     onDiscarded: live(() => { ai.cancelPick(); state.status = { text: V2.settingsB.bar.discarded, tone: 'ok' }; paintPage(); focusStatus(); }),

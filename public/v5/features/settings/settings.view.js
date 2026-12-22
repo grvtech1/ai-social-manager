@@ -9,6 +9,8 @@ import { backLabel } from '../../core/return-target.js';
 import { STRINGS as V2 } from '../../../v2/strings/en.js';
 import { uiHref } from '../../ui/text-links.js';
 import { aiWords, aiOptionLabel } from './ai.words.js';
+import { systemWords, systemOptionLabel } from './system.words.js';
+import { system as SYS } from '../../strings/en.system.js';
 import { GROUPS, LIVE_GROUPS, GLOBAL_SWITCHES, valueNow, isShown, formatControl } from './settings.model.js';
 
 const T = V2.settingsB;
@@ -16,15 +18,15 @@ const plural = (n, forms) => fmt(forms[n === 1 ? 'one' : 'other'], { n });
 const flag = (name, on) => (on ? raw(` ${name}`) : '');
 
 export const idFor = (path) => `set-${String(path).replace(/[^a-z0-9]+/gi, '-')}`;
-const words = (path) => T.f[path] ?? aiWords(path) ?? { label: path }; // the AI fields' words are the older AI screen's (ai.words.js)
+const words = (path) => T.f[path] ?? aiWords(path) ?? systemWords(path) ?? { label: path }; // the AI fields' words are the older AI screen's (ai.words.js)
 // Own names only: a saved value such as 'constructor' must not find a function on the object's prototype.
 const optionLabel = (path, value) => {
   const names = Object.hasOwn(T.opt, path) ? T.opt[path] : null;
-  return names && Object.hasOwn(names, value) ? names[value] : aiOptionLabel(path, value) ?? String(value);
+  return names && Object.hasOwn(names, value) ? names[value] : aiOptionLabel(path, value) ?? systemOptionLabel(path, value) ?? String(value);
 };
 
 /** The sentence of an error key for one field ("Enter a number from 0.7 to 1.4."). */
-export const errorText = (code, def = {}) => fmt(T.errors[code] ?? T.errors.number, { min: def.min ?? def.lineMin, max: def.max ?? def.lineMax });
+export const errorText = (code, def = {}) => fmt(T.errors[code] ?? SYS.errors[code] ?? T.errors.number, { min: def.min ?? def.lineMin, max: def.max ?? def.lineMax });
 
 const hintAt = (id, hint, tag = 'p') => (hint ? html`<${raw(tag)} class="set-hint" id="${id}-hint">${hint}</${raw(tag)}>` : '');
 const describedBy = (id, hint, extra = '') => { const ids = [hint ? `${id}-hint` : '', extra].filter(Boolean).join(' '); return ids ? html` aria-describedby="${ids}"` : ''; };
@@ -103,7 +105,8 @@ export function cardView(card, { store, readOnly = false }) {
   const fold = more.length ? html`<details class="set-more"${flag('open', open)}${flag('hidden', moreShown.length === 0)}><summary>${fmt(W.more, { n: moreShown.length })}</summary><div class="set-fields">${more.map(draw)}</div></details>` : '';
   const id = `set-c-${card.id}`;
   const sub = card.sub ? html`<p class="set-hint set-card-sub">${card.sub}</p>` : '';
-  return html`<section class="set-card" aria-labelledby="${id}"><h3 id="${id}">${card.title ?? T.tabs[card.section][card.tab]}</h3>${sub}${note}<div class="set-fields">${main.map(draw)}</div>${fold}</section>`;
+  const ops = card.ops ? html`<p class="set-note set-ops">${card.ops}</p>` : ''; // a card whose buttons live under Operations says so in one line (System)
+  return html`<section class="set-card" aria-labelledby="${id}"><h3 id="${id}">${card.title ?? T.tabs[card.section][card.tab]}</h3>${sub}${note}<div class="set-fields">${main.map(draw)}</div>${fold}${ops}</section>`;
 }
 
 // A live group leaves a slot at the top of its panel: its own file draws what is not a field (the stop and the pauses; the AI chooser and switches).
@@ -118,7 +121,7 @@ export const navView = (groups, current) => html`<nav class="set-nav" aria-label
 const problemNames = (problems) => [...new Set(problems.map((p) => {
   if (!p?.path) return T.page.allSettings;
   const area = String(p.path).split('.')[0];
-  return T.f[p.path]?.label ?? (Object.hasOwn(T.page.areas, area) ? T.page.areas[area] : T.page.otherSetting);
+  return T.f[p.path]?.label ?? systemWords(p.path)?.label ?? (Object.hasOwn(T.page.areas, area) ? T.page.areas[area] : T.page.otherSetting);
 }))];
 
 /** "Some saved settings were not valid ...", naming them in plain words once each; nothing when there are none. */

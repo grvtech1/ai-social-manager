@@ -13,10 +13,10 @@ import { settings as W } from '../public/v5/strings/en.settings.js';
 const flat = (tabs) => Object.values(tabs).flat();
 const pathsOf = (defs) => defs.map((d) => d.path);
 const SECTION_COUNTS = { voice: 61, brand: 33, rules: 47 };
-const ours = () => CARDS.filter((c) => c.group !== 'ai').flatMap((c) => c.defs); // the 141 older fields (the 32 AI fields are held by v5-settings-ai-model)
+const ours = () => CARDS.filter((c) => c.group !== 'ai' && c.group !== 'system').flatMap((c) => c.defs); // the 141 older fields (the 32 AI fields are held by v5-settings-ai-model, the 31 System fields by v5-settings-system-model)
 
 test('the groups are Safety first, then Reel engine and sound, Brand, Voice, AI, Publishing rules (the older order)', () => {
-  assert.deepEqual(GROUP_IDS, ['safety', 'reel-engine', 'brand', 'voice', 'ai', 'accounts', 'rules']);
+  assert.deepEqual(GROUP_IDS, ['safety', 'reel-engine', 'brand', 'voice', 'ai', 'accounts', 'system', 'rules']);
   assert.deepEqual(GROUPS.map((g) => g.id), GROUP_IDS);
   for (const id of GROUP_IDS) assert.ok(W.groups[id], `a name for ${id}`);
   for (const id of GROUP_IDS) assert.ok(W.about[id], `a line about ${id}`);

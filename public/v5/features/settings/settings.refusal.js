@@ -5,6 +5,7 @@ import { STRINGS as V2 } from '../../../v2/strings/en.js';
 import { settings as W } from '../../strings/en.settings.js';
 import { refusalText, defOf } from './settings.model.js';
 import { aiWords } from './ai.words.js';
+import { systemWords } from './system.words.js';
 import { fmt } from '../../strings/en.js';
 
 const T = V2.settingsB;
@@ -40,7 +41,7 @@ export function ruleText(message) {
 
 const capital = (text) => text.charAt(0).toUpperCase() + text.slice(1);
 
-const labelOf = (path) => (own(T.f, path) ? T.f[path].label : aiWords(path)?.label ?? null); // the AI fields' words are the older AI screen's
+const labelOf = (path) => (own(T.f, path) ? T.f[path].label : aiWords(path)?.label ?? systemWords(path)?.label ?? null); // the AI and System fields' words are the older screens'
 
 /** The longest part of a path that is a setting this screen has words for ("a.b.list.3" -> "a.b.list"), else null. */
 function knownPart(path) {

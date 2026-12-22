@@ -203,3 +203,6 @@ textarea.set-in { min-height: 96px; resize: vertical; }
 @media (max-width: 375px) {
   .top .settings-link { padding: 0 6px; font-size: 11.5px; }
 }
+
+/* UI3 Settings B3 System: the one plain line under a card whose buttons live under Operations (after its fields, so it gets space above). */
+.set-card .set-ops { margin: 12px 0 0; max-width: 70ch; min-width: 0; overflow-wrap: anywhere; }

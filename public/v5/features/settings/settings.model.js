@@ -8,14 +8,15 @@ import { settings as W } from '../../strings/en.settings.js';
 import { AI_CARDS } from './ai.model.js';
 import { partOf } from './accounts.model.js';
 import { slotOf as keySlotOf } from './keys.model.js';
+import { SYSTEM_CARDS, parseNumbers } from './system.model.js';
 
 export { createEditStore, buildPatch, valueNow, isShown, formatControl };
 
 /**
  * The groups, in the order of the menu: Safety first (the stop and the pauses), then the Reel engine and sound, then the older sections in their
- * older order (AI sits where the older Settings had it, before the publishing rules; Accounts follows AI).
+ * older order (AI sits where the older Settings had it, before the publishing rules; Accounts follows AI, System follows Accounts).
  */
-export const GROUP_IDS = Object.freeze(['safety', 'reel-engine', 'brand', 'voice', 'ai', 'accounts', 'rules']);
+export const GROUP_IDS = Object.freeze(['safety', 'reel-engine', 'brand', 'voice', 'ai', 'accounts', 'system', 'rules']);
 
 /** The groups that open with a live part drawn by its own file (the stop and the pauses; the AI chooser and instant switches; the accounts and phone access): the page leaves a slot for it. */
 export const LIVE_GROUPS = Object.freeze(['safety', 'ai', 'accounts']);
@@ -39,6 +40,7 @@ export const CARDS = Object.freeze([
   ...cardsOf('brand', 'brand'),
   ...cardsOf('voice', 'voice', WITH_REEL),
   ...AI_CARDS,
+  ...SYSTEM_CARDS,
   ...cardsOf('rules', 'rules'),
 ]);
 
@@ -97,6 +99,7 @@ function keepSavedOrder(picked, saved) {
 
 /** What a control's raw value becomes: { value, error } (error is a key the view turns into words, or null). `saved` = the saved value, for tick lists. */
 export function parseFor(def, raw, saved) {
+  if (def.numeric) return parseNumbers(raw); // a list of numbers (System: when to measure a post)
   const parsed = parseControl(AS_TEXT.has(def.kind) ? 'text' : def.kind, raw, def);
   if (def.trim && typeof parsed.value === 'string') return { ...parsed, value: parsed.value.trim() }; // the AI text boxes drop a stray space (an address)
   return def.kind === 'multi' ? { ...parsed, value: keepSavedOrder(parsed.value, saved) } : parsed;

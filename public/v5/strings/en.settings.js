@@ -7,7 +7,7 @@ export const settings = Object.freeze({
   link: 'Settings', // the top bar link
   intro: 'Change how your videos are made and where they go. A change counts only after you press Save.',
   sectionsLabel: 'Settings sections',
-  groups: Object.freeze({ safety: 'Safety', 'reel-engine': 'Reel engine and sound', brand: 'Brand and look', voice: 'Voice and video', ai: 'AI', accounts: 'Accounts', rules: 'Publishing rules' }),
+  groups: Object.freeze({ safety: 'Safety', 'reel-engine': 'Reel engine and sound', brand: 'Brand and look', voice: 'Voice and video', ai: 'AI', accounts: 'Accounts', system: 'System', rules: 'Publishing rules' }),
   about: Object.freeze({
     safety: 'Stop all posting, pause parts of the app, and see what is running. These act at once: there is no Save.',
     'reel-engine': 'The 3D reel engine, sound effects and cuts.',
@@ -15,6 +15,7 @@ export const settings = Object.freeze({
     voice: 'How your videos sound and look when they are made: the voice, the captions, the video and your recordings.',
     ai: 'Which AI writes for you, what it may spend, which free AIs help and what each job uses. Three switches here save as soon as you flip them.',
     accounts: 'Connect YouTube, Instagram and Facebook, turn Facebook posting on or off, set up your phone and Telegram, and keep your keys. Each change happens when you press its button.',
+    system: 'Backups, the free Kaggle GPU, AI clips, research and reports, and the Series switch. Jobs, health, costs and the buttons that back up and restore are under Operations.',
     rules: 'When and where videos go out, what the app may do by itself, and how it treats comments.',
   }),
   more: 'More options ({n})',
