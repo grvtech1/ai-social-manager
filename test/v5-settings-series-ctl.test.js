@@ -24,7 +24,7 @@ function standIn({ series = SAVED(), phone = false, blocked = false, fail = null
   const request = async (method, path, body) => {
     calls.push([method, path, structuredClone(body)]);
     if (method === 'GET' && path === '/api/settings') {
-      if (flags.readFail) throw coded('offline');
+      if (flags.readFail) throw coded(flags.readFail === true ? 'offline' : flags.readFail);
       app.reads += 1;
       return { settings: { series: structuredClone(app.series), backup: { keep: 9 } }, brandMemory: {} };
     }
@@ -320,9 +320,61 @@ test('while another part of the page has a request running, nothing is sent', { 
   assert.deepEqual(s.calls, []);
   assert.equal(s.ctl.state().draft.length, SAVED().length);
   assert.equal(s.ctl.state().confirm, null);
+  assert.equal(s.ctl.state().message.kind, 'waiting', 'a press that cannot be done says why, in plain words');
+  assert.equal(s.ctl.state().message.text, 'Another change is being saved. Try again in a moment.');
+  assert.equal(s.ctl.state().message.tone, 'info');
+  for (const press of [() => s.ctl.save(), () => s.ctl.add(), () => s.ctl.askRemove(itemOf(s.ctl, 0).uid), () => s.ctl.revert()]) {
+    s.ctl.edit(itemOf(s.ctl, 0).uid, 'format', 'x'); // typing clears a message
+    await press();
+    assert.equal(s.ctl.state().message?.kind, 'waiting');
+  }
   s.flags.blocked = false;
+  s.ctl.askRemove(itemOf(s.ctl, 0).uid);
+  s.flags.blocked = true;
+  s.ctl.confirmRemove();
+  assert.equal(s.ctl.state().message.kind, 'waiting', 'the Confirm of the question waits too');
+  assert.equal(s.ctl.state().draft.length, SAVED().length);
+  s.flags.blocked = false;
+  s.ctl.cancel();
+  assert.equal(s.ctl.dirty(), true, 'what was typed is still there');
   await s.ctl.save();
   assert.equal(s.puts().length, 1);
+});
+
+test('a refusal naming a place one past the end of the list (or nothing) ends the save: it says so generally, is not stuck busy, and the next save works', { ...T }, async () => {
+  const n = SAVED().length;
+  let first = true;
+  const s = standIn({ fail: () => { if (!first) return null; first = false; return refused([`series.${n}.id`, 'series.99.name', '__proto__']); } });
+  typeInto(s.ctl, 0, 'name', 'Changed');
+  await s.ctl.save();
+  const { message, busy } = s.ctl.state();
+  assert.equal(busy, false);
+  assert.equal(message.kind, 'refused');
+  assert.equal(message.text, 'The app did not accept the list.');
+  assert.equal(s.ctl.dirty(), true, 'what was typed is kept');
+  await s.ctl.save();
+  assert.equal(s.puts().length, 2);
+  assert.equal(s.ctl.state().message.kind, 'saved');
+});
+
+test('a read that fails as out of date (while a list is known) offers Reload page, not Try again; any other failed read still offers Try again', { ...T }, async () => {
+  const stale = standIn();
+  stale.flags.readFail = 'csrf';
+  await stale.ctl.load();
+  assert.equal(stale.ctl.state().message.kind, 'stale');
+  assert.equal(stale.ctl.state().message.reload, true);
+  assert.equal(stale.ctl.state().message.retry, false);
+  assert.equal(stale.ctl.state().status, 'ready', 'the list that is known stays');
+  const offline = standIn();
+  offline.flags.readFail = true;
+  await offline.ctl.load();
+  assert.equal(offline.ctl.state().message.kind, 'unread');
+  assert.equal(offline.ctl.state().message.retry, true);
+  const afterSave = standIn({ fail: () => { afterSave.flags.readFail = 'csrf'; return null; } });
+  typeInto(afterSave.ctl, 0, 'name', 'Changed');
+  await afterSave.ctl.save();
+  assert.equal(afterSave.ctl.state().message.kind, 'stale', 'the read after a save found the page out of date');
+  assert.equal(afterSave.ctl.state().message.reload, true);
 });
 
 test('the app\'s refusal of an item names it by its place and its name, in plain words (never the app\'s own text), keeps what was typed, and reads the list again', { ...T }, async () => {

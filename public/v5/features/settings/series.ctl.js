@@ -22,6 +22,7 @@ const say = (kind, text, tone = 'error', extra = {}) => Object.freeze({ tone, ki
 const errorSay = (kind) => say(kind, S.errors[kind], 'error', { retry: kind === 'unread' });
 const FAILED = (kind) => Object.freeze({ status: 'failed', kind });
 const readKind = (err) => { const kind = errorKind(err); return kind === 'offline' || kind === 'stale' ? kind : 'unread'; }; // why a read failed (the page words it)
+const failedRead = (own) => (own.kind === 'stale' ? 'stale' : 'unread'); // the sentence for a read that failed while a list is known: out of date offers Reload page, else Try again
 
 /**
  * createSeriesController({ request, initial, phone, onPhone, blocked }): request(method, path, body) is the Settings screen's request function; `initial` is
@@ -46,7 +47,14 @@ export function createSeriesController({ request, initial, phone = () => false, 
     state = Object.freeze({ ...state, ...patch });
     for (const fn of [...listeners]) fn(state);
   };
-  const ready = () => alive && !state.busy && !blocked();
+  // Can a press be carried out now? Not while this card has its own request running (a second press is the same press) and not while another part of the
+  // page has one: then the press says why, in plain words, instead of doing nothing.
+  const idle = () => {
+    if (!alive || state.busy) return false;
+    if (!blocked()) return true;
+    set({ message: say('waiting', S.wait, 'info') });
+    return false;
+  };
   const known = () => state.status === 'ready' && state.saved !== null;
   const itemAt = (uid) => (typeof uid === 'string' ? state.draft.find((d) => d.uid === uid) ?? null : null);
   const refuseOnPhone = () => {
@@ -75,7 +83,7 @@ export function createSeriesController({ request, initial, phone = () => false, 
     if (!alive) return;
     const own = await readList();
     if (!own.current) return;
-    if (!own.list) { set(state.saved ? { message: errorSay('unread') } : FAILED(own.kind)); return; }
+    if (!own.list) { set(state.saved ? { message: errorSay(failedRead(own)) } : FAILED(own.kind)); return; }
     // Reading never throws away what was typed: a draft with unsaved changes stays, and only the saved list is replaced.
     set(state.draft.length && dirty() ? { saved: own.list, status: 'ready', kind: null, message: null } : { ...fresh(own.list), message: null });
   }
@@ -91,7 +99,7 @@ export function createSeriesController({ request, initial, phone = () => false, 
   }
 
   function add() {
-    if (!ready() || !known() || refuseOnPhone()) return;
+    if (!known() || !idle() || refuseOnPhone()) return;
     if (state.draft.length >= LIMITS.items.max) { set({ message: say('atMost', sizeWords('many')) }); return; }
     const item = blankItem(nextUid());
     set({
@@ -101,14 +109,14 @@ export function createSeriesController({ request, initial, phone = () => false, 
   }
 
   function askRemove(uid) {
-    if (!ready() || !known() || refuseOnPhone() || !itemAt(uid)) return;
+    if (!known() || !itemAt(uid) || !idle() || refuseOnPhone()) return;
     if (state.draft.length <= LIMITS.items.min) { set({ confirm: null, message: say('atLeast', sizeWords('few')) }); return; }
     set({ confirm: Object.freeze({ uid }), message: null });
   }
 
   function confirmRemove() {
     const c = state.confirm;
-    if (!ready() || !c || refuseOnPhone()) return;
+    if (!c || !idle() || refuseOnPhone()) return;
     const index = state.draft.findIndex((d) => d.uid === c.uid);
     if (index < 0) { set({ confirm: null }); return; }
     const words = itemWords(state.draft, index);
@@ -119,14 +127,14 @@ export function createSeriesController({ request, initial, phone = () => false, 
   }
 
   function revert() {
-    if (!ready() || !known() || refuseOnPhone()) return;
+    if (!known() || !idle() || refuseOnPhone()) return;
     set({ ...fresh(state.saved), message: say('discarded', S.said.discarded, 'info') });
   }
 
   /** The message after a write, from the list read back (`own`) and what was sent (`list`). `failure` is the kind of the error, or null. */
   function afterWrite({ failure, err, own, list, draft }) {
     if (failure === 'laptop' || failure === 'stale') return { message: failure === 'laptop' ? say('laptop', S.errors.laptop) : errorSay('stale') };
-    if (!own.list) return { message: errorSay('unread') };
+    if (!own.list) return { message: errorSay(failedRead(own)) };
     const shows = sameList(own.list, list);
     if (!failure && shows) return { message: say('saved', fill(S.said.saved, { n: own.list.length }), 'ok'), clean: true };
     if (!failure) return { message: say('notKept', S.said.notKept) };
@@ -140,7 +148,7 @@ export function createSeriesController({ request, initial, phone = () => false, 
   }
 
   async function save() {
-    if (!ready() || !known() || refuseOnPhone()) return;
+    if (!known() || !idle() || refuseOnPhone()) return;
     const checked = checkDraft(state.draft);
     if (checked.problems.length || checked.count) {
       const first = checked.problems[0];

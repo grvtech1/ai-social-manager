@@ -9,6 +9,8 @@ import assert from 'node:assert/strict';
 import { createLeaveRegistry } from '../public/v2/core/leave-guard.js';
 import { SECRET_DEFS } from '../src/core/secrets.js';
 import { accountsDom } from './v5-accounts-dom-rig.mjs';
+import { seriesDom } from './v5-series-dom-rig.mjs';
+import { defaultSettings } from '../src/core/settings.js';
 
 globalThis.document ??= { querySelector: () => null }; // the shared request code reads the page's token when it loads
 const { mount } = await import('../public/v5/features/settings/settings.route.js');
@@ -22,13 +24,16 @@ const FAKE = 'fake-key-not-real';
 const FAKE2 = 'fake-key-two-not-real';
 const refusal = (code, status = 403) => Object.assign(new Error(`RAW-WORDS-OF-THE-APP-SENTINEL ${FAKE}`), { code, status });
 
-function rig({ hostname = 'localhost', route = { rest: ['accounts'], params: {} }, saved = ['openai_api_key'], rule = null, holdDisconnect = null } = {}) {
+function rig({ hostname = 'localhost', route = { rest: ['accounts'], params: {} }, saved = ['openai_api_key'], rule = null, holdDisconnect = null, withSeries = false } = {}) {
   const doc = { activeElement: null, body: { name: 'body' }, addEventListener() {}, removeEventListener() {} };
   doc.activeElement = doc.body;
   const domA = accountsDom(doc);
   const domK = accountsDom(doc);
   let boxA = domA.makeBox();
   let boxK = domK.makeBox();
+  const domS = seriesDom(doc); // the Series list card of System, which is written into the same page
+  let boxS = domS.makeBox();
+  let liveSeries = structuredClone(defaultSettings().series);
   const store = new Map(saved.map((name) => [name, '2026-11-08T10:00:00Z']));
   const accounts = {
     youtube: { status: 'connected', clientConfigured: true, account_name: 'My Channel' }, instagram: { status: 'disconnected', appConfigured: true, signInPossible: false },
@@ -38,8 +43,9 @@ function rig({ hostname = 'localhost', route = { rest: ['accounts'], params: {} 
   const calls = [];
   const api = async (method, path, body) => {
     calls.push([method, path, body === undefined ? undefined : structuredClone(body)]);
-    if (method === 'GET' && path === '/api/settings') return { settings: { engineReels: { enabled: true } }, brandMemory: {}, problems: [] };
+    if (method === 'GET' && path === '/api/settings') return { settings: { engineReels: { enabled: true }, ...(withSeries ? { series: structuredClone(liveSeries) } : {}) }, brandMemory: {}, problems: [] };
     if (rule) { const out = rule(method, path, body); if (out !== undefined) return out; }
+    if (method === 'PUT' && path === '/api/settings') { liveSeries = structuredClone(body.series); return { ok: true }; }
     let m;
     if (method === 'GET' && path === '/api/secrets') return Object.keys(SECRET_DEFS).map(rowOf);
     if (method === 'PUT' && (m = path.match(/^\/api\/secrets\/(\w+)$/))) { store.set(m[1], '2026-12-22T10:00:00Z'); return rowOf(m[1]); }
@@ -56,12 +62,12 @@ function rig({ hostname = 'localhost', route = { rest: ['accounts'], params: {} 
   let html = '';
   const view = {
     get innerHTML() { return html; },
-    set innerHTML(v) { html = v; boxA = domA.makeBox(); boxK = domK.makeBox(); }, // the page was written again: the slots are new, empty elements
+    set innerHTML(v) { html = v; boxA = domA.makeBox(); boxK = domK.makeBox(); boxS = domS.makeBox(); }, // the page was written again: the slots are new, empty elements
     ownerDocument: doc,
     addEventListener(type, fn) { counts.added += 1; handlers.set(type, [...(handlers.get(type) ?? []), fn]); },
     removeEventListener(type, fn) { counts.removed += 1; handlers.set(type, (handlers.get(type) ?? []).filter((f) => f !== fn)); },
     removeAttribute() {}, setAttribute() {}, contains: () => false,
-    querySelector: (sel) => (sel === '[data-slot="accounts"]' ? boxA : sel === '[data-slot="keys"]' ? boxK : null),
+    querySelector: (sel) => (sel === '[data-slot="accounts"]' ? boxA : sel === '[data-slot="keys"]' ? boxK : sel === '[data-slot="series"]' ? boxS : null),
     querySelectorAll: () => [],
   };
   const win = {
@@ -77,7 +83,7 @@ function rig({ hostname = 'localhost', route = { rest: ['accounts'], params: {} 
   const kinds = (method) => calls.filter(([m]) => m === method);
   const sec = (method) => calls.filter(([m, p]) => m === method && p.startsWith('/api/secrets'));
   return {
-    domA, domK, doc, calls, view, win, stop, counts, press, fire, goTo, store, leave, boxK: () => boxK,
+    domA, domK, domS, doc, calls, view, win, stop, counts, press, fire, goTo, store, leave, boxK: () => boxK,
     field: (name) => domK.byFid(`key-in:${name}`),
     writes: () => calls.filter(([m]) => m !== 'GET'), puts: () => kinds('PUT'), secretReads: () => sec('GET'), secretWrites: () => calls.filter(([m, p]) => m !== 'GET' && p.startsWith('/api/secrets')),
   };
@@ -224,6 +230,32 @@ test('the keys and the accounts never have a request running at the same time, i
   releaseB();
   await flush();
   b.stop();
+});
+
+test('while the Series list is saving, a key save and an account change wait and send nothing; afterwards they work', { timeout: 10000 }, async () => {
+  let release;
+  const held = new Promise((res) => { release = res; });
+  const a = rig({ withSeries: true, rule: (method, path, body) => (method === 'PUT' && path === '/api/settings' && body.series ? held.then(() => undefined) : undefined) });
+  await flush();
+  const name = a.domS.field(0, 'name', [{ uid: 's1' }]);
+  name.value = 'Another name';
+  a.fire('input', { target: name });
+  a.press(a.domS.byFid('save'));
+  await tick();
+  assert.equal(a.puts().length, 1, 'the series list is saving');
+  a.field('gemini_api_key').value = FAKE;
+  a.press(a.domK.byFid('key-save:gemini_api_key'));
+  a.press(a.domA.byFid('disconnect:youtube'));
+  await tick();
+  assert.deepEqual(a.secretWrites(), [], 'no key is saved while the series list is saving');
+  assert.equal(a.domA.byAct('confirm'), null, 'no account question is asked while the series list is saving');
+  assert.equal(a.field('gemini_api_key').value, FAKE, 'and the typed key is left where it is');
+  release();
+  await flush();
+  a.press(a.domK.byFid('key-save:gemini_api_key'));
+  await flush();
+  assert.equal(a.secretWrites().length, 1, 'afterwards the key is saved');
+  a.stop();
 });
 
 const FAKE_TOKEN = 'fake-token-not-real';

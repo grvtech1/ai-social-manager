@@ -30,6 +30,8 @@ const MOST_NAMED = 3;
 const NAME_SHOWN = 40;
 
 const fill = (template, vars) => String(template).replace(/\{(\w+)\}/g, (whole, key) => (Object.hasOwn(vars, key) ? String(vars[key]) : whole));
+/** How many characters a text has, counted as the app counts them (code points: an emoji is one, though a browser counts it as two). */
+const chars = (s) => [...s].length;
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const isItem = (x) => isObject(x) && typeof x.id === 'string' && typeof x.name === 'string' && PILLARS.includes(x.pillar) && typeof x.format === 'string'
   && typeof x.durationSeconds === 'number' && Number.isFinite(x.durationSeconds) && typeof x.needsDemo === 'boolean';
@@ -73,10 +75,10 @@ export function checkItem(item) {
   const found = [];
   const add = (field, rule) => found.push(Object.freeze({ field, rule }));
   if (typeof item?.id !== 'string' || !ID_RULE.test(item.id)) add('id', 'id');
-  if (typeof item?.name !== 'string' || item.name.length < LIMITS.name.min) add('name', 'nameShort');
-  else if (item.name.length > LIMITS.name.max) add('name', 'nameLong');
+  if (typeof item?.name !== 'string' || chars(item.name) < LIMITS.name.min) add('name', 'nameShort');
+  else if (chars(item.name) > LIMITS.name.max) add('name', 'nameLong');
   if (!PILLARS.includes(item?.pillar)) add('pillar', 'pillar');
-  if (typeof item?.format !== 'string' || item.format.length > LIMITS.format.max) add('format', 'formatLong');
+  if (typeof item?.format !== 'string' || chars(item.format) > LIMITS.format.max) add('format', 'formatLong');
   const seconds = secondsRule(item?.durationSeconds);
   if (seconds) add('durationSeconds', seconds);
   if (typeof item?.needsDemo !== 'boolean') add('needsDemo', 'demo');
@@ -120,7 +122,7 @@ export function problemsOf(paths, draft) {
 export function itemWords(draft, index) {
   const name = typeof draft[index]?.name === 'string' ? draft[index].name.trim() : '';
   if (!name) return fill(S.itemTitle, { n: index + 1 });
-  return fill(S.itemNamed, { n: index + 1, name: name.length > NAME_SHOWN ? `${name.slice(0, NAME_SHOWN)}…` : name });
+  return fill(S.itemNamed, { n: index + 1, name: chars(name) > NAME_SHOWN ? `${[...name].slice(0, NAME_SHOWN).join('')}…` : name });
 }
 
 const ruleWords = (rule) => {

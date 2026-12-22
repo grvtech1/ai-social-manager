@@ -7,7 +7,6 @@ export const series = Object.freeze({
   title: 'Series list',
   sub: 'The video series the app plans and writes for. This card saves on its own, with its own Save series button, not with the bar at the bottom of the page.',
   phoneLine: 'On a phone you can read the list. Change it at the laptop.',
-  loading: 'Reading the series list…',
   readFailed: 'The series list could not be read, so nothing is claimed about it.',
   retry: 'Try again',
   reload: 'Reload page',
@@ -15,7 +14,6 @@ export const series = Object.freeze({
   count: '{n} series in the list',
   itemTitle: 'Series {n}',
   itemNamed: 'Series {n} ("{name}")',
-  unnamed: 'No name yet',
   fields: Object.freeze({
     id: Object.freeze({ label: 'Code', hint: '2 to 40 small letters, numbers or dashes. The app uses it to tell the series apart.' }),
     name: Object.freeze({ label: 'Name', hint: '2 to 60 characters.' }),
@@ -33,6 +31,7 @@ export const series = Object.freeze({
   save: 'Save series',
   saving: 'Saving the series list…',
   waiting: 'The series list is saving. Try again in a moment.',
+  wait: 'Another change is being saved. Try again in a moment.',
   discard: 'Discard changes',
   removeTitle: 'Remove {item} from the list?',
   removeBody: 'It comes off the list now and is gone for good when you press Save series. Press Discard changes before that to bring it back.',

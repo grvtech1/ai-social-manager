@@ -11,6 +11,7 @@ import { ruleText } from '../public/v5/features/settings/settings.refusal.js';
 import { system as S } from '../public/v5/strings/en.system.js';
 import { defaultSettings, validateSettings } from '../src/core/settings.js';
 
+const FIRE = String.fromCodePoint(0x1F525); // the app counts an emoji as one character, a browser as two
 const NUMBER_DEFS = SYSTEM_DEFS.filter((d) => d.kind === 'number');
 
 function withValue(path, value) {
@@ -105,16 +106,20 @@ test('when to measure a post: whole hours from 1 to 2160, one to six of them; an
 test('the two topic lists: at most 100 and 50 lines, a line at most 80 and 120 characters; an empty list is fine', () => {
   const rows = (n, width = 3) => Array.from({ length: n }, (_, i) => `${i}`.padStart(width, 'x'));
   const cases = [
-    ['research.excludeTopics', [[rows(0)], [rows(1)], [rows(100)], [rows(101)], [['x'.repeat(80)]], [['x'.repeat(81)]], [['ok', 'y'.repeat(80), 'ok']], [['ok', 'y'.repeat(81)]]]],
-    ['research.competitors', [[rows(0)], [rows(50)], [rows(51)], [['x'.repeat(120)]], [['x'.repeat(121)]]]],
+    ['research.excludeTopics', [[rows(0)], [rows(1)], [rows(100)], [rows(101)], [['x'.repeat(80)]], [['x'.repeat(81)]], [['ok', 'y'.repeat(80), 'ok']], [['ok', 'y'.repeat(81)]], [['x'.repeat(79) + FIRE]], [['x'.repeat(80) + FIRE]], [[FIRE.repeat(80)]], [[FIRE.repeat(81)]]]],
+    ['research.competitors', [[rows(0)], [rows(50)], [rows(51)], [['x'.repeat(120)]], [['x'.repeat(121)]], [['x'.repeat(119) + FIRE]], [['x'.repeat(120) + FIRE]], [[FIRE.repeat(120)]], [[FIRE.repeat(121)]]]],
   ];
   for (const [path, list] of cases) {
-    for (const [value] of list) assert.equal(clientRefuses(path, value.join('\n')), serverRefuses(path, value), `${path} (${value.length} lines, longest ${Math.max(0, ...value.map((v) => v.length))})`);
+    for (const [value] of list) assert.equal(clientRefuses(path, value.join('\n')), serverRefuses(path, value), `${path} (${value.length} lines, longest ${Math.max(0, ...value.map((v) => [...v].length))} characters)`);
   }
   assert.equal(parseFor(defOf('research.excludeTopics'), rows(101).join('\n')).error, 'linesMany');
   assert.equal(parseFor(defOf('research.competitors'), rows(51).join('\n')).error, 'linesMany');
   assert.equal(parseFor(defOf('research.excludeTopics'), 'x'.repeat(81)).error, 'lineLong');
   assert.equal(parseFor(defOf('research.competitors'), 'x'.repeat(121)).error, 'lineLong');
+  assert.equal(parseFor(defOf('research.excludeTopics'), 'x'.repeat(79) + FIRE).error, null, 'letters and an emoji: 80 characters');
+  assert.equal(parseFor(defOf('research.excludeTopics'), 'x'.repeat(80) + FIRE).error, 'lineLong');
+  assert.equal(parseFor(defOf('research.competitors'), 'x'.repeat(119) + FIRE).error, null);
+  assert.equal(parseFor(defOf('research.competitors'), 'x'.repeat(120) + FIRE).error, 'lineLong');
   assert.deepEqual(parseFor(defOf('research.competitors'), ''), { value: [], error: null });
   assert.deepEqual(parseFor(defOf('research.excludeTopics'), ' a \n\n b\r\nc '), { value: ['a', 'b', 'c'], error: null }, 'blank lines are dropped and each line trimmed, as before');
   assert.equal(parseFor(defOf('research.excludeTopics'), `${' '.repeat(5)}${'x'.repeat(80)}${' '.repeat(5)}`).error, null, 'spaces round a line are not counted (the page sends the trimmed line)');

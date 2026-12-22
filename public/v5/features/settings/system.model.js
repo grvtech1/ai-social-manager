@@ -98,10 +98,10 @@ export function parseNumbers(raw, limits = SNAPSHOT_LIMITS) {
   return { value: numbers, error: null };
 }
 
-/** A list of text lines: at most `itemsMax` lines of at most `lineMax` characters (an empty list is fine). Error keys: lineLong, linesMany. */
+/** A list of text lines (a character is counted as the app counts it: an emoji is one): at most `itemsMax` lines of at most `lineMax` characters (an empty list is fine). Error keys: lineLong, linesMany. */
 export function parseLines(raw, limits) {
   const value = linesOf(raw);
-  if (value.some((line) => line.length > limits.lineMax)) return { value, error: 'lineLong' };
+  if (value.some((line) => [...line].length > limits.lineMax)) return { value, error: 'lineLong' };
   return value.length > limits.itemsMax ? { value, error: 'linesMany' } : { value, error: null };
 }
 

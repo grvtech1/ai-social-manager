@@ -88,6 +88,21 @@ test('typing never draws the boxes again: the box being typed in is the same ele
   assert.equal(r.part.dirty(), true, 'a change event after an input event is the same edit');
 });
 
+test('typing while a message is shown clears the message but never draws the boxes again: the box being typed in stays the same element', () => {
+  const r = rig();
+  r.part.redraw();
+  r.press(r.dom.byFid('save'));
+  assert.match(r.foot(), /No changes to save|nothing/i, 'a message is on screen');
+  const name = r.field(0, 'name');
+  name.focus();
+  const writes = r.dom.region('ser-items').writes;
+  r.type(name, 'Typed while a message shows');
+  assert.equal(r.part.state().message, null, 'typing clears the message');
+  assert.equal(r.dom.region('ser-items').writes, writes, 'the list was not written again');
+  assert.equal(r.field(0, 'name'), name, 'the same element');
+  assert.equal(r.doc.activeElement, name, 'focus stays in the box');
+});
+
 test('a kind and a "needs a demo" box that report only a change event (no input event) are read into the draft too', () => {
   const r = rig();
   r.part.redraw();

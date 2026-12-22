@@ -49,6 +49,7 @@ function boxView(d, field, control) {
 }
 
 const names = (d, field) => html` data-ser-in data-uid="${d.uid}" data-field="${field}" data-fid="in:${d.uid}:${field}"`;
+// maxlength is counted in UTF-16 units (an emoji is two) and the app counts characters (an emoji is one): twice the limit, so a box never stops typing before the app would.
 const textBox = (d, field, max) => boxView(d, field, (id, described) => html`<input class="set-in" type="text" id="${id}" value="${d[field]}" maxlength="${max}" autocomplete="off" autocapitalize="off" spellcheck="false"${described}${names(d, field)}>`);
 
 function pillarBox(d) {
@@ -72,7 +73,7 @@ function removeQuestion(state, index) {
 function itemView(state, d, index) {
   const asked = state.confirm?.uid === d.uid ? removeQuestion(state, index) : '';
   const remove = button({ act: 'remove', fid: `remove:${d.uid}`, uid: d.uid, label: S.remove, aria: fill(S.removeAria, { item: itemWords(state.draft, index) }) });
-  return html`<li class="ser-item" id="ser-i-${d.uid}"><fieldset class="ser-fs"><legend class="ser-legend">${fill(S.itemTitle, { n: index + 1 })}</legend>${textBox(d, 'id', LIMITS.id.max)}${textBox(d, 'name', LIMITS.name.max)}${pillarBox(d)}${textBox(d, 'format', LIMITS.format.max)}${secondsBox(d)}${demoBox(d)}<div class="acc-act">${remove}</div>${asked}</fieldset></li>`;
+  return html`<li class="ser-item" id="ser-i-${d.uid}"><fieldset class="ser-fs"><legend class="ser-legend">${fill(S.itemTitle, { n: index + 1 })}</legend>${textBox(d, 'id', LIMITS.id.max)}${textBox(d, 'name', LIMITS.name.max * 2)}${pillarBox(d)}${textBox(d, 'format', LIMITS.format.max * 2)}${secondsBox(d)}${demoBox(d)}<div class="acc-act">${remove}</div>${asked}</fieldset></li>`;
 }
 
 /** What a phone reads for one series: its place and name, then its kind, format, length and whether it needs a demo. */
