@@ -8,6 +8,7 @@ import { settings as W } from '../../strings/en.settings.js';
 import { AI_CARDS } from './ai.model.js';
 import { partOf } from './accounts.model.js';
 import { slotOf as keySlotOf } from './keys.model.js';
+import { partOf as personalPartOf } from './personal.model.js';
 
 export { createEditStore, buildPatch, valueNow, isShown, formatControl };
 
@@ -15,10 +16,10 @@ export { createEditStore, buildPatch, valueNow, isShown, formatControl };
  * The groups, in the order of the menu: Safety first (the stop and the pauses), then the Reel engine and sound, then the older sections in their
  * older order (AI sits where the older Settings had it, before the publishing rules; Accounts follows AI).
  */
-export const GROUP_IDS = Object.freeze(['safety', 'reel-engine', 'brand', 'voice', 'ai', 'accounts', 'rules']);
+export const GROUP_IDS = Object.freeze(['safety', 'reel-engine', 'brand', 'voice', 'ai', 'accounts', 'personal', 'rules']);
 
 /** The groups that open with a live part drawn by its own file (the stop and the pauses; the AI chooser and instant switches; the accounts and phone access): the page leaves a slot for it. */
-export const LIVE_GROUPS = Object.freeze(['safety', 'ai', 'accounts']);
+export const LIVE_GROUPS = Object.freeze(['safety', 'ai', 'accounts', 'personal']);
 
 /** The switches that change what EVERY video does: the page says so under each (strings: allVideos). */
 export const GLOBAL_SWITCHES = Object.freeze(['engineReels.enabled', 'engineReels.shotPromotion', 'production.sfx.enabled']);
@@ -61,6 +62,7 @@ export function resolveTarget(rest = [], params = {}) {
   const field = typeof params?.field === 'string' && GROUP_OF_FIELD.has(params.field) ? params.field : null;
   const named = Array.isArray(rest) && GROUP_IDS.includes(rest[0]) ? rest[0] : null;
   if (!field && named === 'accounts') return { group: 'accounts', field: partOf(params?.field) ?? keySlotOf(params?.field) };
+  if (!field && named === 'personal') return { group: 'personal', field: personalPartOf(params?.field) }; // a card of the Personalization group: it only scrolls there
   return { group: field ? GROUP_OF_FIELD.get(field) : named ?? GROUP_IDS[0], field };
 }
 
