@@ -12,8 +12,11 @@ export function opsDom(doc) {
     const node = {
       value: props.value ?? '', focused: 0, scrolled: 0, ...props,
       getAttribute: (name) => props.attrs?.[name] ?? null,
-      closest(sel) { return sel === '[data-ops]' && node.dataset.ops ? node : sel === '[data-ops-pick]' && node.dataset.opsPick ? node : null; },
-      focus() { node.focused += 1; doc.activeElement = node; },
+      closest(sel) {
+        if (sel.includes('.confirm')) return ['cancel', 'confirm'].includes(node.dataset.ops) ? { dataset: {} } : null; // the question box
+        return sel === '[data-ops]' && node.dataset.ops ? node : sel === '[data-ops-pick]' && node.dataset.opsPick ? node : null;
+      },
+      focus(options) { node.focused += 1; node.focusOptions = options; doc.activeElement = node; },
       scrollIntoView() { node.scrolled += 1; },
     };
     return node;

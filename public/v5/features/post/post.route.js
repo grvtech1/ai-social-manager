@@ -17,6 +17,7 @@ import { loadPost, loadCovers, loadCoverPicks, postApi } from './post.api.js';
 import { createAfterWire } from './after-post.wire.js';
 import { createDecideWire, stoppedLine, reasonNoOk } from './decide.wire.js';
 import { anyInFlight, mayPress } from './post.gate.js';
+import { focusInPlace } from '../../core/focus-in-place.js';
 
 const P = STRINGS.post;
 const C = STRINGS.caption;
@@ -242,7 +243,7 @@ export async function mount(view, route) {
     const checked = withCaption(st.data.pkg, st.tab, st.typed[st.tab]);
     if (checked.error) { set({ capError: checked.error }); drawCaption(); return; }
     if (changeStep({ approved: Boolean(st.data.approvalId), confirmed: kind === 'confirm' }) === 'warn') {
-      set({ capStep: 'warn' }); drawCaption(); $('#p-cap .confirm')?.focus(); return; // the question, not a button: a second Enter does nothing
+      set({ capStep: 'warn' }); drawCaption(); focusInPlace($('#p-cap [data-hold="cap"]')); return; // the question, not a button: a second Enter does nothing
     }
     const savedTab = st.tab; // he may switch tabs while it saves
     const heldKept = heldFields(st.notice, savedTab, st.typed, captionsOf(st.data.pkg)); // typing held because the saved words changed stays kept
@@ -291,7 +292,7 @@ export async function mount(view, route) {
     set({ coverPending: pending, coverError: '' });
     const revokes = Boolean(st.data.approvalId) || (Boolean(pending?.undoPick) && st.coverPick?.revokesApproval === true); // the server's word on an AI pick Undo
     if (changeStep({ approved: revokes, confirmed: false }) === 'warn') {
-      set({ coverStep: 'warn' }); drawCover(); $('#p-cover .confirm')?.focus(); return undefined;
+      set({ coverStep: 'warn' }); drawCover(); focusInPlace($('#p-cover [data-hold="cv"]')); return undefined;
     }
     return coverAction('confirm');
   }

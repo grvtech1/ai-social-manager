@@ -29,7 +29,7 @@ function rig({ phone = false, app = fakeApp(), withSlot = true } = {}) {
   doc.activeElement = doc.body;
   let nodes = [];
   const make = (props) => {
-    const node = { ...props, focused: 0, closest: (sel) => (sel === '[data-saf]' && props.dataset.saf ? node : null), focus(options) { node.focused += 1; node.focusOptions = options; doc.activeElement = node; }, scrollIntoView(options) { node.scrolled = options; } };
+    const node = { ...props, focused: 0, closest: (sel) => (sel.includes('.confirm') ? (['cancel', 'confirm'].includes(props.dataset.saf) ? { dataset: {} } : null) : sel === '[data-saf]' && props.dataset.saf ? node : null), focus(options) { node.focused += 1; node.focusOptions = options; doc.activeElement = node; }, scrollIntoView(options) { node.scrolled = options; } };
     return node;
   };
   const box = {
@@ -354,14 +354,13 @@ test('a stale page after a change whose read back fails: focus lands on Reload p
   assert.equal(r.doc.activeElement, r.node('reload'));
 });
 
-test('the question opens without throwing the page: the focus does not scroll, the question is brought in only as far as needed', async () => {
+test('the question opens without throwing the page: the focus does not scroll', async () => {
   for (const stopped of [false, true]) {
     const r = rig({ app: fakeApp({ stopped }) });
     r.safety.show();
     await flush();
     r.click(r.node('stop'));
     assert.deepEqual(r.node('cancel').focusOptions, { preventScroll: true });
-    assert.deepEqual(r.box.querySelector('[data-saf-confirm]').scrolled, { block: 'nearest' });
   }
 });
 

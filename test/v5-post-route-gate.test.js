@@ -227,8 +227,9 @@ test('the same sentence in the Approve box goes when a cover change ends', async
 });
 
 // The focus goes to the question itself, never to a button: Enter does nothing there, so a second Enter can neither save nor drop his typing.
-const CAPTION_ASK = '#p-cap .confirm';
-const COVER_ASK = '#p-cover .confirm';
+// Each is named by its own mark: the restored-draft note above the caption box is a ".confirm" too, and the first one would win.
+const CAPTION_ASK = '#p-cap [data-hold="cap"]';
+const COVER_ASK = '#p-cover [data-hold="cv"]';
 
 test('the caption question on an approved video: the question itself has the focus, a second Enter does nothing, Esc keeps his typing', async (t) => {
   const p = await open(t, 'approved');

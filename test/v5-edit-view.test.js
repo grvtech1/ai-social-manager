@@ -471,7 +471,7 @@ test('the focus survives a redraw of the pacing panel: its buttons have a focus 
 
 test('Next on Edit: the question puts the focus on its keep button, and Esc closes it (a source pin: the route is browser-only)', () => {
   const src = fs.readFileSync(new URL('../public/v5/features/edit/edit.route.js', import.meta.url), 'utf8');
-  assert.match(src, /\$\('\[data-next="cancel"\]'\)\?\.focus\(\)/);
+  assert.match(src, /focusInPlace\(\$\('\[data-next="cancel"\]'\)\)/);
   assert.doesNotMatch(src, /\$\('\[data-next="confirm"\]'\)\?\.focus\(\)/);
   assert.match(src, /ev\.key === 'Escape' && ui\.nextStep === 'warn'/);
 });

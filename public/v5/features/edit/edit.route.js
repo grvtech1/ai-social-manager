@@ -28,6 +28,7 @@ import { editTopView, editHeadView, bandsView, statePageView, summaryText, editS
 import { pacingView } from './pacing.view.js';
 import { keepFailure, seekTimeFor } from './pacing.model.js';
 import { focusKey, focusTarget, mixCommand, placeCommand } from './controls.model.js';
+import { focusInPlace } from '../../core/focus-in-place.js';
 
 const E = STRINGS.edit;
 const ID = /^[\w-]{1,80}$/;
@@ -300,7 +301,7 @@ export async function mount(view, route) {
       set({ nextBusy: false });
       if (!here()) return;
       drawHead();
-      if (ui.nextStep === 'warn') $('[data-next="cancel"]')?.focus(); // never the yes: a second Enter must not apply
+      if (ui.nextStep === 'warn') focusInPlace($('[data-next="cancel"]')); // never the yes: a second Enter must not apply
     });
   }
 

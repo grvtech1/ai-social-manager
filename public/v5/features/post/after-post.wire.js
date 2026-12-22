@@ -7,6 +7,7 @@ import { linesFor } from './states.model.js';
 import { afterApi } from './after-post.api.js';
 import { createAfterPost } from './after-post.flow.js';
 import { findAction, PHONE_LIMITED } from './after-post.model.js';
+import { focusInPlace } from '../../core/focus-in-place.js';
 
 const EXPORT = Object.freeze({ kind: 'export' });
 const FIELD_OF = Object.freeze({ 'after-date': 'date', 'after-time': 'time', 'after-url': 'url' });
@@ -36,7 +37,7 @@ export function createAfterWire({ id, api, $, here, state, load, ended = () => {
     const target = { confirm: '[data-after="no"]', repeat: '[data-after="repeat"]', field: `#after-${s.field || 'date'}`, opener: s.opener ? buttonOf(s.opener) : '' }[s.focus];
     if (!target) return;
     const el = $(target);
-    (el && !el.disabled ? el : $('#p-after-say'))?.focus();
+    focusInPlace(el && !el.disabled ? el : $('#p-after-say'));
   }
 
   /** The screen read the video again: the flow keeps or closes what is open, then the panel is drawn from the new read. */
@@ -54,7 +55,7 @@ export function createAfterWire({ id, api, $, here, state, load, ended = () => {
     if (kind === 'go') return flow.submit({ date: $('#after-date')?.value, time: $('#after-time')?.value, url: $('#after-url')?.value });
     if (kind === 'no') return flow.cancel();
     // A second press on an opener while its question is open: to the keep button, nothing else.
-    if (flow.state().step) return $('[data-after="no"]')?.focus();
+    if (flow.state().step) return focusInPlace($('[data-after="no"]'));
     if (kind === 'repeat') return flow.repeat();
     if (kind === 'export') return find('export') ? flow.press(EXPORT) : undefined;
     return flow.press(findAction(shown(), kind, t.dataset.key));

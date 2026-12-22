@@ -131,7 +131,13 @@ function page() {
     });
     return done;
   };
-  return { listeners, press };
+  /** The mouse going down (the browser moves the focus and starts a word selection here, before any click). True: the guard stopped that. */
+  const down = (target, timeStamp) => {
+    let prevented = false;
+    listeners[1][1]({ target, timeStamp, clientX: 100, clientY: 300, preventDefault: () => { prevented = true; } });
+    return prevented;
+  };
+  return { listeners, press, down };
 }
 const PASSED = Object.freeze({ prevented: false, stopped: false });
 const SWALLOWED = Object.freeze({ prevented: true, stopped: true });
@@ -139,11 +145,35 @@ const question = (keep, yes, attrs = { class: 'confirm' }) => el('section', attr
 const buttonsOf = (box) => box.querySelectorAll('button');
 
 describe('the guard on the page', () => {
-  it('listens for clicks once, in the capture phase of the document: before any handler a screen puts on its own parts', () => {
+  it('listens once for the click and once for the mouse going down, in the capture phase of the document: before any handler a screen puts on its own parts', () => {
     const { listeners } = page();
-    assert.equal(listeners.length, 1);
-    assert.equal(listeners[0][0], 'click');
-    assert.equal(listeners[0][2], true);
+    assert.deepEqual(listeners.map(([type, , capture]) => [type, capture]), [['click', true], ['mousedown', true]]);
+  });
+  it('keeps the focus where the question put it when the second press of a double press lands on its words or its field', () => {
+    const words = el('b', {}, ['Reject this video?']);
+    const why = el('textarea', {}, []);
+    const label = el('label', {}, ['Why?']);
+    const keep = el('button', { 'data-pd': 'no' }, ['Keep it']);
+    el('section', { class: 'confirm pd-step' }, [words, label, why, keep, el('button', { 'data-pd': 'go' }, ['Reject video'])]);
+    const { press, down } = page();
+    press(el('button', { 'data-pd': 'reject' }, ['Reject video']), 1000);
+    for (const target of [words, why, label]) assert.equal(down(target, 1100), true, target.tagName);
+    assert.deepEqual(press(label, 1100), { prevented: true, stopped: false }, 'a label would pass the press on to its field');
+    assert.equal(keep.focused, 0, 'the guard moves no focus here');
+  });
+  it('leaves the mouse going down and a label alone everywhere else', () => {
+    const words = el('b', {}, ['Cancel this video?']);
+    const label = el('label', {}, ['Why?']);
+    const yes = el('button', { 'data-pd': 'go' }, ['Cancel video']);
+    el('section', { class: 'confirm' }, [words, label, yes]);
+    const { press, down } = page();
+    assert.equal(down(words, 500), false, 'no press before it');
+    press(el('button', {}, ['Open']), 1000);
+    assert.equal(down(yes, 1100), false, 'a button is the click rule\'s business');
+    assert.equal(down(el('p', {}, ['plain page']), 1100), false, 'outside any question');
+    assert.equal(down(words, 1000 + WAIT_MS + 1), false, 'a later press, to select a word');
+    assert.deepEqual(press(label, 1000 + WAIT_MS + 1), PASSED, 'a later press on the label reaches the field');
+    assert.deepEqual(press(el('label', {}, ['Name']), 1100), PASSED, 'a label outside any question');
   });
   it('stops the double click for every handler and puts the focus on the safe button of that question', () => {
     const ask = question({ 'data-pd': 'no' }, { 'data-pd': 'go' });

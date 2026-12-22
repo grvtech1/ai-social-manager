@@ -8,6 +8,7 @@ import { loadScript, scriptApi } from './script.api.js';
 import { createScriptController } from './script.controller.js';
 import { scriptView } from './script.view.js';
 import { clickAction, keyAction, askingOf, runAction, focusSelector } from './script.events.js';
+import { focusInPlace } from '../../core/focus-in-place.js';
 
 const S = STRINGS.script;
 const ID = /^[\w-]{1,80}$/;
@@ -28,7 +29,7 @@ function restoreFocus(view, ctl, kept) {
   const sel = ctl.takeFocus((s) => { const e = view.querySelector(s); return Boolean(e) && !e.disabled; }) ?? kept?.sel;
   const el = sel ? view.querySelector(sel) : null;
   if (!el || el.disabled) return;
-  el.focus();
+  focusInPlace(el);
   if (kept?.caret && el.id === 'ask-text' && kept.caret[0] !== null) el.setSelectionRange(kept.caret[0], kept.caret[1]);
 }
 

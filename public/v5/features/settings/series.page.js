@@ -7,6 +7,7 @@
 import { createSeriesController } from './series.ctl.js';
 import { seriesSkeletonView, seriesRegionViews, itemsKey } from './series.view.js';
 import { SERIES_PART } from './series.model.js';
+import { focusInPlace } from '../../core/focus-in-place.js';
 
 const all = (box, selector) => [...(box?.querySelectorAll?.(selector) ?? [])];
 const fidOf = (el) => el?.dataset?.fid ?? null;
@@ -33,16 +34,16 @@ export function mountSeries({ view, doc, request, listen, isAlive, reload = () =
     const state = ctl.state();
     if (want) {
       const el = findFid(box, want);
-      if (el) { want = null; el.focus?.(); return; }
+      if (el) { want = null; focusInPlace(el); return; }
       if (!state.busy) want = null;
     }
     if (state.focus && state.focus !== handled) {
       handled = state.focus;
       const el = findFid(box, targetFid(state.focus));
-      if (el) { el.focus?.(); return; }
+      if (el) { focusInPlace(el); return; }
     }
     if (!had || (doc.activeElement && box.contains(doc.activeElement))) return; // focus is still where it was, or was never in this card
-    findFid(box, had)?.focus?.(); // the button that was pressed was drawn again: focus goes back to it
+    focusInPlace(findFid(box, had)); // the button that was pressed was drawn again: focus goes back to it
   }
 
   function paint() {

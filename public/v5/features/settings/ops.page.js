@@ -8,6 +8,7 @@ import { createOperationsController } from './ops.ctl.js';
 import { frameView, regionViews } from './ops.view.js';
 import { partOf } from './ops.model.js';
 import { ROLE_KEYS } from './ops.read.model.js';
+import { focusInPlace } from '../../core/focus-in-place.js';
 
 const all = (box, selector) => [...(box?.querySelectorAll?.(selector) ?? [])];
 const fidOf = (el) => el?.dataset?.fid ?? null;
@@ -46,7 +47,7 @@ export function mountOperations({ view, doc, request, listen, isAlive, reload = 
     const card = regionOf(box, want.part);
     const el = findFid(box, want.fid) ?? (card && !card.hidden ? card : null); // never a card that is not on the page
     if (!el) return; // the card is still being changed: focus goes there once it has settled
-    el.focus?.({ preventScroll: false });
+    focusInPlace(el);
     want = null;
   }
 

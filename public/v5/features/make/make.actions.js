@@ -9,6 +9,7 @@ import { heavyNotMade, shotOf } from './board.model.js';
 import { nextState } from './next.model.js';
 import { withRecapture } from './recapture.model.js';
 import { reuseButton, selectedLine, sideButtons } from './shot.model.js';
+import { focusInPlace } from '../../core/focus-in-place.js';
 
 const M = STRINGS.make;
 const R = M.reuse;
@@ -227,7 +228,7 @@ function nextActions(ctx, run) {
       if (err?.code !== 'needs_confirm' || (confirm && !asksThreeD)) throw err;
       ctx.set({ confirm: { ...errorParts(err), ...(err.details?.threeD === true ? { threeD: true } : {}) } });
       ctx.draw();
-      ctx.$('[data-act="apply-cancel"]')?.focus(); // never the yes: a second Enter must not send
+      focusInPlace(ctx.$('[data-act="apply-cancel"]')); // never the yes: a second Enter must not send
       return;
     }
     ctx.go(`#/post/${encodeURIComponent(ctx.id)}`);

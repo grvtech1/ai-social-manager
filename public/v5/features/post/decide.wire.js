@@ -11,6 +11,7 @@ import { decideApi } from './decide.api.js';
 import { videoChoices, showsDone, boxShown } from './decide.model.js';
 import { anyInFlight } from './post.gate.js';
 import { panelView, actsView } from './decide.view.js';
+import { focusInPlace } from '../../core/focus-in-place.js';
 
 export function createDecideWire({ id, api, $, here, state, load, blocked = () => false, captionDirty = () => false }) {
   let slot = null;
@@ -36,14 +37,14 @@ export function createDecideWire({ id, api, $, here, state, load, blocked = () =
     el.innerHTML = String(actsView(videoChoices(detail()), flow.state()));
     if (!held) return;
     // The sentence he was on can go (its change ended): then the button that had asked, else the status line.
-    (el.querySelector(held) ?? el.querySelector(`[data-pd="${flow.state().opener}"]`) ?? $('#p-decide-say'))?.focus();
+    focusInPlace(el.querySelector(held) ?? el.querySelector(`[data-pd="${flow.state().opener}"]`) ?? $('#p-decide-say'));
   }
 
   function applyFocus(s) {
     const target = { confirm: '[data-pd="no"]', field: '#pd-why', error: '#pd-err', opener: `[data-pd="${s.opener}"]`, status: '' }[s.focus];
     if (target === undefined) return;
     const el = target ? $('#p-decide-acts')?.querySelector(target) : null;
-    (el && !el.disabled ? el : errorOrStatus())?.focus();
+    focusInPlace(el && !el.disabled ? el : errorOrStatus());
   }
 
   /** Where the focus goes when its control is gone: the sentence that says why, else the status line. */
@@ -113,7 +114,7 @@ export function createDecideWire({ id, api, $, here, state, load, blocked = () =
     if (kind === 'no') return flow.cancel();
     if (kind === 'go') return flow.submit($('#p-decide-acts')?.querySelector('#pd-why')?.value);
     // A second press on an opener while its question is open: to the keep button, nothing else.
-    if (flow.state().step) return $('#p-decide-acts')?.querySelector('[data-pd="no"]')?.focus();
+    if (flow.state().step) return focusInPlace($('#p-decide-acts')?.querySelector('[data-pd="no"]'));
     return flow.press(kind);
   }
 

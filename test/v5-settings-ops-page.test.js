@@ -63,6 +63,7 @@ test('a confirm opens with focus on Cancel; Cancel puts focus back on the button
   m.press(m.one('backup-delete'));
   assert.equal(m.active().dataset.fid, 'cancel:backups');
   assert.equal(m.active().dataset.ops, 'cancel');
+  assert.deepEqual(m.active().focusOptions, { preventScroll: true }, 'the question opens without throwing the page');
   assert.deepEqual(app.posts(), []);
   m.press(m.active());
   assert.equal(m.active().dataset.kind, 'backup-delete');

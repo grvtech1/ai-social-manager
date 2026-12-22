@@ -7,6 +7,7 @@
 import { createAccountsController } from './accounts.ctl.js';
 import { skeletonView, regionViews } from './accounts.view.js';
 import { partOf } from './accounts.model.js';
+import { focusInPlace } from '../../core/focus-in-place.js';
 
 const all = (box, selector) => [...(box?.querySelectorAll?.(selector) ?? [])];
 const fidOf = (el) => el?.dataset?.fid ?? null;
@@ -50,11 +51,11 @@ export function mountAccounts({ view, doc, win, request, listen, isAlive, reload
     const busy = ctl.state().busy !== null;
     if (want) {
       const el = findFid(box, want.fid) ?? (busy ? null : findSection(box, want.section));
-      if (el) { el.focus?.(); want = null; return; }
+      if (el) { focusInPlace(el); want = null; return; }
       if (!busy) want = null;
     }
     if (!had || (doc.activeElement && box.contains(doc.activeElement))) return; // focus is still where it was, or was never in this part
-    (findFid(box, had.fid) ?? findSection(box, had.section))?.focus?.();
+    focusInPlace(findFid(box, had.fid) ?? findSection(box, had.section));
   }
 
   function paint() {

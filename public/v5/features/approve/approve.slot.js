@@ -12,6 +12,7 @@ import { STRINGS } from '../../strings/en.js';
 import { postApprove } from './approve.api.js';
 import { EMPTY_TICKS, approveModel, freshTicks, tickAccept, tickBox, tickScreen } from './approve.model.js';
 import { approveView } from './approve.view.js';
+import { focusInPlace } from '../../core/focus-in-place.js';
 
 const A = STRINGS.approve;
 const unknownEnd = (err) => err?.code === 'offline' || err?.code === 'timeout' || !(err?.status >= 400 && err?.status < 500);
@@ -42,7 +43,7 @@ export const approveSlot = Object.freeze({
       const active = globalThis.document.activeElement;
       const handle = el.contains(active) ? handleOf(active) : '';
       el.innerHTML = String(approveView(approveModel(detail, ticks), { busy, say, asking }));
-      if (handle) el.querySelector(handle)?.focus();
+      if (handle) focusInPlace(el.querySelector(handle));
     }
 
     el.addEventListener('change', (ev) => {
@@ -72,7 +73,7 @@ export const approveSlot = Object.freeze({
     el.addEventListener('click', async (ev) => {
       if (busy) return;
       if (asking && ev.target.closest('[data-ask]')) { keepBack(); return; }
-      if (asking && ev.target.closest('[data-go]')) { el.querySelector('[data-ask]')?.focus(); return; }
+      if (asking && ev.target.closest('[data-go]')) { focusInPlace(el.querySelector('[data-ask]')); return; }
       const yes = asking && Boolean(ev.target.closest('[data-yes]'));
       if (!yes && (asking || !ev.target.closest('[data-go]'))) return;
       const body = approveModel(detail, ticks)?.body;
@@ -83,7 +84,7 @@ export const approveSlot = Object.freeze({
       if (ask && !yes) {
         asking = true;
         draw();
-        el.querySelector('[data-ask]')?.focus();
+        focusInPlace(el.querySelector('[data-ask]'));
         return;
       }
       busy = true;
