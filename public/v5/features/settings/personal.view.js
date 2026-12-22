@@ -55,7 +55,7 @@ function sampleRegion(state, { phone }) {
   return html`${model}${act}${status}${audio}${messageView(state.message, 'sample')}`;
 }
 
-const CONSENT = new Map([['given', 'consentGiven'], ['none', 'consentNone'], ['unknown', 'consentUnknown']]);
+const CONSENT = new Map([['given', 'consentGiven'], ['none', 'consentNone'], ['unlisted', 'consentUnlisted'], ['unknown', 'consentUnknown']]);
 const consentLine = (words, consent) => html`<p class="set-hint per-text" data-consent="${CONSENT.has(consent) ? consent : 'unknown'}">${words[CONSENT.get(consent) ?? 'consentUnknown']}</p>`;
 
 function refState(state) {
@@ -63,7 +63,7 @@ function refState(state) {
   if (reading(part) || part.status === 'failed') return partLine(part, { id: 'ref' });
   const d = part.data;
   if (d.state !== 'saved') return html`<p class="key-state">${chip('off', P.states.off)} <span>${P.ref.none}</span></p>`;
-  const now = fill(P.ref.now, { day: d.day ? ` on ${d.day}` : '' });
+  const now = fill(P.ref.now, { day: d.day ? fill(P.ref.onDay, { day: d.day }) : '' });
   const words = d.words ? html`<p class="per-words"><span class="set-hint">${P.ref.said}</span>${d.words}</p>` : '';
   return html`<p class="key-state">${chip('ok', P.states.ok)} <span>${now}</span></p>${words}${consentLine(P.ref, d.consent)}`;
 }
@@ -74,7 +74,7 @@ function photoState(state) {
   const d = part.data;
   if (d.state !== 'set') return html`<p class="key-state">${chip('off', P.states.off)} <span>${P.photo.none}</span></p>`;
   const url = localMediaUrl(d.url);
-  const picture = url ? html`<div class="per-photo"><img src="${url}" alt="${P.photo.alt}" width="160"></div>` : html`<p class="set-hint per-text" data-missing>${P.photo.missing}</p>`;
+  const picture = url ? html`<div class="per-photo"><img src="${url}" alt="${P.photo.alt}" width="160"></div>` : html`<p class="set-hint per-text" data-missing>${d.found === false && d.consent === 'unlisted' ? P.photo.missing : P.photo.unread}</p>`;
   return html`<p class="key-state">${chip('ok', P.states.ok)} <span>${P.photo.now}</span></p>${picture}${consentLine(P.photo, d.consent)}`;
 }
 

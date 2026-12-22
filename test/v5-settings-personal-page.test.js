@@ -34,6 +34,7 @@ function rig({ phone = false, app = fakeApp(), withSlot = true, memory = {}, voi
   return {
     app, doc, page, state, dom, store, byFid: dom.byFid, byPer: dom.byPer, nodes: dom.nodes, region: dom.region, html: dom.html, card: dom.card, fire,
     box: () => box,
+    fresh() { box = dom.makeBox(); }, // the Settings page was written again: its slot is a new, empty element
     click(el) { el.focus(); fire('click', { target: el }); },
     press(fid) { this.click(dom.byFid(fid)); },
     key(key, target = doc.activeElement) { const ev = { key, target, prevented: false, preventDefault() { this.prevented = true; } }; fire('keydown', ev); return ev; },
@@ -293,19 +294,25 @@ test('a photo: Save asks first, then two requests; the picture is shown only thr
   noPrivate(r);
 });
 
-test('a photo row whose address is not the app\'s own is not drawn: the page says the picture was not found', async () => {
+test('a photo row whose address is not the app\'s own is not drawn: the page says the picture could not be shown; a row that is not in the newest files says so', async () => {
   const app = fakeApp({ photoId: 'ast_pic9' });
   app.app.assets = [{ id: 'ast_pic9', kind: 'presenter_photo', voice_consent: 1, url: 'https://example.test/face.png' }];
   const r = await opened({ app });
   assert.doesNotMatch(r.html(), /<img/);
-  assert.match(r.region('photo-state').html, new RegExp(P.photo.missing.slice(0, 30)));
+  assert.ok(r.region('photo-state').html.includes(P.photo.unread));
   app.app.assets = [{ id: 'ast_pic9', kind: 'presenter_photo', voice_consent: 1, url: 'data:image/png;base64,AAAA' }];
   r.page.show();
   await flush();
   assert.doesNotMatch(r.html(), /<img|data:/);
+  app.app.assets = [];
+  r.page.show();
+  await flush();
+  assert.ok(r.region('photo-state').html.includes(P.photo.missing), 'not in the list: it may be older than the newest 200 files');
+  assert.ok(r.region('photo-state').html.includes(P.photo.consentUnlisted));
+  assert.doesNotMatch(r.region('photo-state').html, /save the photo again|Save the photo/i);
 });
 
-test('Remove the photo asks first, sends one request with an empty photo, and reads again; consent is shown withdrawn', async () => {
+test('Remove the photo asks first, sends one request with an empty photo, and reads again; the photo only stops being used and says what stays', async () => {
   const r = await opened({ app: fakeApp({ photoId: 'ast_pic9' }) });
   r.press('remove:photo');
   assert.equal(r.doc.activeElement, r.byFid('cancel:photo'));
@@ -316,6 +323,8 @@ test('Remove the photo asks first, sends one request with an empty photo, and re
   assert.match(r.region('photo-state').html, new RegExp(P.photo.none));
   assert.doesNotMatch(r.region('photo-state').html, /<img/);
   assert.match(r.region('photo-act').html, new RegExp(P.said.photoRemoved));
+  assert.doesNotMatch(r.region('photo-act').html, /withdraw/i);
+  assert.equal(r.app.app.assets.length, 1, 'the library keeps the photo row, as the app does');
 });
 
 test('consent is shown as the app has it: given, none and not known each in their own words; a photo or clip with no consent on record is told so', async () => {
@@ -442,4 +451,75 @@ test('the frame is written again only when the page was written again or turned 
   r.page.redraw();
   assert.equal(r.box().frames, 1);
   assert.ok(bytes('x').length);
+});
+
+test('the Settings page written again (Discard) closes an open question: no question stays behind the new, empty form, and Yes has nothing to send', async () => {
+  const r = await opened({ app: fakeApp({ clip: OLD_CLIP, photoId: 'ast_pic9' }) });
+  fillClip(r);
+  r.press('save:ref');
+  await flush();
+  assert.ok(r.byFid('confirm:ref'), 'the question is open');
+  r.fresh();
+  r.page.redraw();
+  await flush();
+  assert.equal(r.byFid('confirm:ref'), null, 'no question behind the wiped form');
+  assert.doesNotMatch(r.html(), /alertdialog/);
+  assert.deepEqual(r.app.writes(), []);
+  r.press('remove:photo');
+  await flush();
+  assert.ok(r.byFid('confirm:photo'));
+  r.fresh();
+  r.page.redraw();
+  await flush();
+  assert.equal(r.byFid('confirm:photo'), null);
+  assert.deepEqual(r.app.writes(), []);
+});
+
+test('wipe() pauses a sample that is playing, and the next paint does not start it again', async () => {
+  const r = await opened();
+  r.press('play');
+  await flush();
+  const audio = r.box().querySelector('[data-per-audio]');
+  assert.ok(audio, 'the sample is drawn');
+  const played = audio.played;
+  r.page.wipe();
+  assert.equal(audio.paused, 1, 'wipe stops the sound');
+  r.page.redraw();
+  assert.equal(audio.played, played, 'and does not play it again');
+});
+
+test('the same size, time and first bytes under another name is another file: after a half-done photo, the new file uploads again', async () => {
+  const rules = { 'PUT /api/settings': { throw: refusal('internal', 500) } };
+  const app = fakeApp({ rules });
+  const r = await opened({ app });
+  fillPhoto(r, { file: pngFile({ name: 'first.png' }) });
+  r.press('save:photo');
+  await flush();
+  r.press('confirm:photo');
+  await flush();
+  assert.equal(app.writes().filter((c) => c[0] === 'UPLOAD').length, 1);
+  delete rules['PUT /api/settings'];
+  fillPhoto(r, { file: pngFile({ name: 'second.png' }) });
+  r.press('save:photo');
+  await flush();
+  r.press('confirm:photo');
+  await flush();
+  assert.equal(app.writes().filter((c) => c[0] === 'UPLOAD').length, 2, 'the other name is a new upload, never the old picture');
+});
+
+test('a second Save press while the first press is still reading the file sends no second question and reads the file once', async () => {
+  const r = await opened();
+  let slices = 0;
+  let release;
+  const gate = new Promise((res) => { release = res; });
+  const file = pngFile();
+  file.slice = () => { slices += 1; return { arrayBuffer: async () => { await gate; return PNG.slice(0, 16).buffer; } }; };
+  fillPhoto(r, { file });
+  r.press('save:photo');
+  r.press('save:photo');
+  release();
+  await flush();
+  assert.equal(slices, 1, 'the file was read once');
+  assert.ok(r.byFid('confirm:photo'), 'one question is open');
+  assert.deepEqual(r.app.writes(), []);
 });

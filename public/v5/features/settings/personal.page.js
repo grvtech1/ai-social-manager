@@ -72,11 +72,18 @@ export function mountPersonal({ view, doc, request, upload, listen, isAlive, rel
     box.querySelector?.('[data-per-audio]')?.play?.()?.catch?.(() => {}); // a browser that wants a press first leaves the controls to the person
   }
 
+  /** A question that was asked about boxes that are gone (or wiped) is closed; a change that is already running is left alone. */
+  function closeQuestion() {
+    opener = null;
+    want = null;
+    ctl.cancel();
+  }
+
   function paint() {
     const box = slot();
     if (!box || !isAlive()) return;
     const onPhone = phone();
-    if (framed !== box || framedPhone !== onPhone) { box.innerHTML = String(personalSkeletonView({ phone: onPhone })); framed = box; framedPhone = onPhone; cache = new Map(); }
+    if (framed !== box || framedPhone !== onPhone) { box.innerHTML = String(personalSkeletonView({ phone: onPhone })); framed = box; framedPhone = onPhone; cache = new Map(); closeQuestion(); } // a page written again has empty boxes: a question about the old ones must not stay behind
     const active = doc.activeElement;
     const had = active && box.contains(active) ? here(active) : null;
     const markup = personalRegionViews(ctl.state(), { phone: onPhone, memory: store.memory() });
@@ -95,6 +102,7 @@ export function mountPersonal({ view, doc, request, upload, listen, isAlive, rel
 
   function wipe() {
     for (const el of all(slot(), '[data-per-input]')) clearField(el);
+    slot()?.querySelector?.('[data-per-audio]')?.pause?.(); // a sample that is playing stops
     ctl.cancel();
     opener = null;
   }
@@ -120,14 +128,18 @@ export function mountPersonal({ view, doc, request, upload, listen, isAlive, rel
     return {
       file: file ? { name: String(file.name ?? ''), size: file.size, head } : undefined,
       body: file,
-      stamp: file ? `${which}|${file.size}|${file.lastModified}|${[...head].join('.')}` : '',
+      stamp: file ? `${which}|${String(file.name ?? '')}|${file.size}|${file.lastModified}|${[...head].join('.')}` : '', // kept in memory only, to know the same file again; never sent
       words: which === 'ref' ? String(field(box, FIELD.words())?.value ?? '') : '',
       consent: field(box, FIELD.consent(which))?.checked === true,
     };
   }
 
+  let taking = false; // a press is reading the file's first bytes: another press waits for it (one question per press)
   async function save(which, from) {
-    const input = await take(which);
+    if (taking) return;
+    taking = true;
+    let input;
+    try { input = await take(which); } finally { taking = false; }
     if (!isAlive()) return;
     opener = from;
     want = { fids: [`cancel:${which}`], section: null };

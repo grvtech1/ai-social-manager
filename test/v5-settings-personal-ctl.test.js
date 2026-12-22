@@ -204,7 +204,7 @@ test('a refusal because the page is stale or the page is not the laptop says so 
   assert.equal(lap.writes().length, 1, 'and it sends nothing more');
 });
 
-test('one request at a time: a second Save or Yes while a change runs sends nothing, and the Save bar running blocks every change with its own sentence', async () => {
+test('one request at a time: a second Save or Yes while a change runs sends nothing, and the Save bar running blocks every change with its own sentence', { timeout: 10000 }, async () => {
   let release;
   const hold = new Promise((r) => { release = r; });
   const r = await opened({ clip: OLD_CLIP, hold });
@@ -214,11 +214,11 @@ test('one request at a time: a second Save or Yes while a change runs sends noth
   assert.equal(r.st().busy, 'ref');
   r.ctl.askSave('photo', photoInput());
   r.ctl.askRemove('ref');
-  await r.ctl.confirm();
+  await within(r.ctl.confirm(), 'a second Yes must not wait for the first request');
   assert.equal(r.writes().length, 1, 'only the first request left');
   assert.equal(r.st().confirm, null);
   release();
-  await running;
+  await within(running, 'the first request');
   assert.equal(r.st().busy, null);
   const b = await opened({ blocked: true });
   b.ctl.askSave('ref', clipInput());
@@ -413,4 +413,88 @@ test('the state is frozen: a caller cannot change what the controller holds', as
   assert.throws(() => { r.st().ref.data.id = 'x'; }, TypeError);
   assert.ok(Object.isFrozen(r.st().tools.data));
   assert.ok(bytes('a').length === 1 && MP3.length > 0);
+});
+
+const within = (promise, label, ms = 2000) => { // a hung request fails this test by name, it never hangs the run
+  let timer;
+  const late = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(`still waiting: ${label}`)), ms); });
+  return Promise.race([promise, late]).finally(() => clearTimeout(timer));
+};
+
+test('a failed Put for file A never lets file B reuse A\'s uploaded picture: B uploads again and is the one put in use', { timeout: 10000 }, async () => {
+  let failPut = true;
+  const fake = fakeApp({});
+  const request = async (m, p, b) => { if (m === 'PUT' && p === '/api/settings' && failPut) { fake.calls.push([m, p, b]); throw refusal('internal', 500); } return fake.request(m, p, b); };
+  const ctl = createPersonalController({ request, upload: fake.upload, timeZone: 'UTC' });
+  await ctl.load();
+  ctl.askSave('photo', photoInput({ stamp: 'a|1|1', body: { tag: 'file-a' } }));
+  await within(ctl.confirm(), 'A');
+  assert.equal(ctl.state().photo.data.state, 'none', 'A was uploaded but is not in use');
+  failPut = false;
+  ctl.askSave('photo', photoInput({ stamp: 'b|2|2', body: { tag: 'file-b' } }));
+  await within(ctl.confirm(), 'B');
+  const uploads = fake.writes().filter((c) => c[0] === 'UPLOAD');
+  assert.equal(uploads.length, 2, 'B was uploaded, not skipped');
+  assert.equal(uploads[1][3].tag, 'file-b');
+  assert.equal(ctl.state().photo.data.id, 'ast_pic2', 'the picture of B is the one in use');
+  assert.equal(fake.writes().filter((c) => c[0] === 'PUT').at(-1)[2].presenter.photoAssetId, 'ast_pic2');
+});
+
+test('the done sentence comes from a fresh read, not from the press: an app that says yes while the state shows no change is told so', { timeout: 10000 }, async () => {
+  const fake = fakeApp({ clip: OLD_CLIP });
+  const upload = async () => ({ assetId: 'ast_ghost' }); // the app answers yes and changes nothing
+  const ctl = createPersonalController({ request: fake.request, upload, timeZone: 'UTC' });
+  await ctl.load();
+  const readsBefore = fake.reads().length;
+  ctl.askSave('ref', clipInput());
+  await within(ctl.confirm(), 'clip');
+  assert.ok(fake.reads().length > readsBefore, 'the part was read again after the change');
+  assert.equal(ctl.state().message.kind, 'notShown');
+  assert.equal(ctl.state().message.tone, 'error');
+  assert.notEqual(ctl.state().message.text, P.said.refSaved);
+  assert.equal(ctl.state().ref.data.id, 'ast_old', 'and the old clip is what the page shows');
+  const photo = fakeApp({});
+  const request = async (m, p, b) => (m === 'PUT' && p === '/api/settings' ? { ok: true } : photo.request(m, p, b)); // yes, and nothing changed
+  const c2 = createPersonalController({ request, upload: photo.upload, timeZone: 'UTC' });
+  await c2.load();
+  c2.askSave('photo', photoInput());
+  await within(c2.confirm(), 'photo');
+  assert.equal(c2.state().message.kind, 'notShown');
+});
+
+test('a photo in use whose row is not among the newest files is not called "saved and in use"; the picture is only unconfirmed', { timeout: 10000 }, async () => {
+  const fake = fakeApp({});
+  const request = async (m, p, b) => { if (m === 'GET' && p === '/api/assets') return []; return fake.request(m, p, b); };
+  const ctl = createPersonalController({ request, upload: fake.upload, timeZone: 'UTC' });
+  await ctl.load();
+  ctl.askSave('photo', photoInput());
+  await within(ctl.confirm(), 'photo');
+  assert.equal(ctl.state().photo.data.found, false);
+  assert.equal(ctl.state().photo.data.consent, 'unlisted');
+  assert.notEqual(ctl.state().message.text, P.said.photoSaved);
+  assert.equal(ctl.state().message.tone, 'error');
+});
+
+test('an older, slower read never replaces a newer one', { timeout: 10000 }, async () => {
+  let release;
+  const slow = new Promise((r) => { release = r; });
+  const fake = fakeApp({ clip: { id: 'ast_new', words: 'new words', consent: 1 } });
+  let firstRefRead = true;
+  const request = async (m, p, b) => {
+    if (m === 'GET' && p === '/api/settings/voice-ref' && firstRefRead) {
+      firstRefRead = false;
+      await slow;
+      return { ready: true, assetId: 'ast_old', createdAt: '2026-12-01T10:00:00Z', transcript: 'old words' };
+    }
+    return fake.request(m, p, b);
+  };
+  const ctl = createPersonalController({ request, upload: fake.upload, timeZone: 'UTC' });
+  const first = ctl.load();
+  await tick();
+  await within(ctl.load(), 'second load');
+  assert.equal(ctl.state().ref.data.id, 'ast_new');
+  release();
+  await within(first, 'first load');
+  assert.equal(ctl.state().ref.data.id, 'ast_new', 'the older answer was dropped');
+  assert.equal(ctl.state().ref.data.words, 'new words');
 });

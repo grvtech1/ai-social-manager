@@ -51,7 +51,7 @@ test('a card says what is not changed: videos already made keep what they have, 
   assert.match(frame, /Videos already made keep the voice they have/);
   assert.match(frame, /Videos already made keep the picture they have/);
   assert.match(frame, /Scripts already written are not changed/);
-  assert.match(frame, /Playing a sample changes nothing/);
+  assert.match(frame, /The sample is only for listening/);
 });
 
 test('every region has markup for every state, and nothing has a style attribute', () => {
@@ -91,6 +91,8 @@ test('the clip card: In use or Not set as a chip AND a sentence, the words as te
   assert.ok(view({ ...REF, consent: 'none' }).includes(P.ref.consentNone));
   assert.ok(view({ ...REF, consent: 'unknown' }).includes(P.ref.consentUnknown));
   assert.ok(view({ ...REF, consent: 'garbage' }).includes(P.ref.consentUnknown), 'an odd value reads as not known');
+  assert.ok(view({ ...REF, consent: 'unlisted' }).includes(P.ref.consentUnlisted), 'a clip that is not in the newest 200 files is said so, not called unreadable');
+  assert.doesNotMatch(view({ ...REF, day: '' }), /A clip is saved on/, 'no day, no "on"');
   const none = view({ state: 'none', id: null, day: '', words: '', consent: 'unknown' });
   assert.match(none, /Not set/);
   assert.match(none, /No clip is saved yet/);
@@ -125,6 +127,7 @@ test('a question: Cancel first, the one button that does it, ids and focus names
   assert.ok(fids(ref).includes('cancel:ref') && fids(photo).includes('cancel:photo'));
   assert.match(ref, /Kaggle/);
   assert.match(ref, /never sent to an AI/);
+  assert.match(ref, /backup folder/);
   const other = String(personalRegionViews(state({ confirm: { kind: 'ref-save' } }), {})['photo-act']);
   assert.doesNotMatch(other, /alertdialog/, 'the clip\'s question is not drawn in the photo card');
 });
@@ -147,8 +150,13 @@ test('the photo card: the picture only from the app\'s own address, with its wor
   for (const url of ['https://example.test/x.png', 'data:image/png;base64,AAAA', '//example.test/x.png', '/files/../x.png', '"><img src=x onerror=alert(1)>', null, undefined]) {
     const out = view({ ...PHOTO, url });
     assert.doesNotMatch(out, /<img|data:|example\.test|onerror/, String(url));
-    assert.ok(out.includes(P.photo.missing));
+    assert.ok(out.includes(P.photo.unread), 'a picture with an address that is not the app\'s own is not shown, and no instruction to save again');
+    assert.ok(!out.includes(P.photo.missing));
   }
+  const unlisted = view({ ...PHOTO, url: null, consent: 'unlisted', found: false });
+  assert.ok(unlisted.includes(P.photo.missing) && unlisted.includes(P.photo.consentUnlisted));
+  assert.doesNotMatch(unlisted, /again/i, 'a picture that is only not in the newest list is not an instruction to save it again');
+  assert.ok(view({ ...PHOTO, url: null, consent: 'unknown', found: false }).includes(P.photo.unread));
   assert.match(view({ ...PHOTO, state: 'none', url: null }), /No photo is set yet/);
   assert.match(view({ ...PHOTO, consent: 'none' }), /data-consent="none"/);
 });
@@ -189,4 +197,20 @@ test('the facts about this computer: the Windows voices (escaped, listed or none
   assert.match(view({ model: 'ready', rig: 'ready', windows: 'off' }), /data-rig="ready">The animated presenter is set up/);
   assert.match(view({ model: 'ready', rig: 'none', windows: 'off' }), /not set up/);
   assert.match(view({ model: 'ready', rig: 'unknown', windows: 'off' }), /could not be checked/);
+});
+
+test('the words of the consent cards are true: the photo card never says consent is withdrawn; the clip and photo say where copies go and what a remove does not delete', () => {
+  const photoWords = [...Object.values(P.photo), P.said.photoRemoved, P.errors.photoGoneLost, P.errors.photoNotSaved, P.errors.photoNotInUse, P.errors.photoSavedLost, P.errors.photoStillThere].join('\n');
+  assert.doesNotMatch(photoWords, /withdraw/i, 'a photo Remove only stops using it: the consent stays on its row');
+  const photo = String(personalRegionViews(state({ confirm: { kind: 'photo-remove' } }), {})['photo-act']);
+  assert.doesNotMatch(photo, /withdraw/i);
+  assert.ok(photo.includes('It stays in your library with the consent you gave.'));
+  assert.ok(photo.includes('Videos that already picked it keep it.'));
+  assert.ok(photo.includes('Copies already in your backups are not deleted.'));
+  assert.equal(P.photo.remove, 'Stop using this photo');
+  const refWords = [P.ref.where, P.ref.saveBody].join('\n');
+  assert.doesNotMatch(refWords, /\bonly to\b/i, 'the clip does not go ONLY to Kaggle: the backup folder gets it too');
+  assert.ok(P.ref.where.includes('backup folder if you set one') && P.ref.saveBody.includes('backup folder if you set one'));
+  assert.ok(P.ref.removeBody.includes('Copies already in your backups, and copies already sent to your Kaggle voice space, are not deleted.'));
+  assert.doesNotMatch(P.sample.body, /changes nothing/i, 'it must not contradict the scope label beside it');
 });

@@ -148,9 +148,10 @@ export function createPersonalController({ request, upload, phone = () => false,
 
   function savePhoto(job) {
     return perform('photo', 'save', () => writePhoto(job), (result, own) => {
-      const inUse = Boolean(result.id) && own.data?.state === 'set' && own.data.id === result.id;
-      if (inUse) sent = null;
-      const uploadedOnly = !inUse && Boolean(result.id) && own.status === 'ready';
+      const named = Boolean(result.id) && own.data?.state === 'set' && own.data.id === result.id; // the setting names it
+      const inUse = named && own.data.found === true; // and the app's own list shows its row: only then it is "saved and in use"
+      if (named) sent = null;
+      const uploadedOnly = !named && Boolean(result.id) && own.status === 'ready';
       return {
         shows: inUse, said: P.said.photoSaved, lost: P.errors.photoSavedLost,
         stays: (d) => (uploadedOnly ? P.errors.photoNotInUse : d.state === 'set' ? P.errors.stillThere : P.errors.noneNow),

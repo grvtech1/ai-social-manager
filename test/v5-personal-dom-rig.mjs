@@ -10,7 +10,7 @@ export function personalDom(doc) {
 
   const make = (props) => {
     const node = {
-      focused: 0, scrolled: 0, played: 0, ...props,
+      focused: 0, scrolled: 0, played: 0, paused: 0, ...props,
       closest(sel) {
         if (sel === '[data-per]') return node.dataset.per ? node : null;
         if (sel === '.per-card') return node.section ?? null;
@@ -19,6 +19,7 @@ export function personalDom(doc) {
       focus() { node.focused += 1; doc.activeElement = node; },
       scrollIntoView() { node.scrolled += 1; },
       play() { node.played += 1; return Promise.resolve(); },
+      pause() { node.paused += 1; },
     };
     return node;
   };

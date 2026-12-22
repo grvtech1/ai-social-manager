@@ -150,7 +150,7 @@ export function readAssets(answer) {
 }
 
 /**
- * The voice clip from GET /api/settings/voice-ref and the asset rows: { state: 'saved' | 'none' | 'unknown', id, day, words, consent }.
+ * The voice clip from GET /api/settings/voice-ref and the asset rows: { state: 'saved' | 'none' | 'unknown', id, day, words, consent }, consent being 'given' | 'none' | 'unlisted' (the clip is not among the rows the app lists) | 'unknown' (the rows could not be read).
  * "saved" only when the app said ready === true and named the clip; ready === false is "none"; anything else is "unknown".
  */
 export function readRef(answer, rows, { timeZone } = {}) {
@@ -158,7 +158,7 @@ export function readRef(answer, rows, { timeZone } = {}) {
   if (!answer.ready) return Object.freeze({ state: 'none', id: null, day: '', words: clip(answer.transcript, TRANSCRIPT_MAX), consent: 'unknown' });
   const id = typeof answer.assetId === 'string' && ASSET_ID.test(answer.assetId) ? answer.assetId : null;
   const row = id && rows ? rows.find((r) => r.id === id && r.kind === 'voice_ref') : null;
-  return Object.freeze({ state: id ? 'saved' : 'unknown', id, day: day(answer.createdAt, timeZone), words: clip(answer.transcript, TRANSCRIPT_MAX), consent: row ? row.consent : 'unknown' });
+  return Object.freeze({ state: id ? 'saved' : 'unknown', id, day: day(answer.createdAt, timeZone), words: clip(answer.transcript, TRANSCRIPT_MAX), consent: row ? row.consent : rows ? 'unlisted' : 'unknown' });
 }
 
 /** The photo from the setting that names it (GET /api/settings, presenter.photoAssetId) and the asset rows: { state: 'none' | 'set' | 'unknown', id, url, consent, found }. */
@@ -168,7 +168,7 @@ export function readPhoto(settingsAnswer, rows) {
   if (raw === undefined || raw === null || raw === '') return Object.freeze({ state: isObject(settingsAnswer?.settings) ? 'none' : 'unknown', id: null, url: null, consent: 'unknown', found: false });
   if (typeof raw !== 'string' || !ASSET_ID.test(raw)) return Object.freeze({ state: 'unknown', id: null, url: null, consent: 'unknown', found: false });
   const row = rows ? rows.find((r) => r.id === raw && r.kind === 'presenter_photo') : null;
-  return Object.freeze({ state: 'set', id: raw, url: row?.url ?? null, consent: row ? row.consent : 'unknown', found: Boolean(row) });
+  return Object.freeze({ state: 'set', id: raw, url: row?.url ?? null, consent: row ? row.consent : rows ? 'unlisted' : 'unknown', found: Boolean(row) });
 }
 
 /** The voice model status from GET /api/voices/kokoro: 'ready' | 'missing' | 'unknown'. */

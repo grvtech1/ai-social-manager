@@ -211,8 +211,8 @@ test('the voice clip is "saved" only when the app said ready and named it; the c
   assert.deepEqual({ ...ref }, { state: 'saved', id: 'ast_ref1', day: '8 Dec', words: 'hello <b>there</b>', consent: 'given' });
   assert.ok(!JSON.stringify(ref).includes('secret-name'), 'the app\'s file name is not kept');
   assert.equal(readRef(answer({ assetId: 'ast_ref2' }), rows).consent, 'none');
-  assert.equal(readRef(answer({ assetId: 'ast_ref3' }), rows).consent, 'unknown', 'a row of another kind is not this clip\'s consent');
-  assert.equal(readRef(answer({ assetId: 'ast_missing' }), rows).consent, 'unknown');
+  assert.equal(readRef(answer({ assetId: 'ast_ref3' }), rows).consent, 'unlisted', 'a row of another kind is not this clip\'s consent');
+  assert.equal(readRef(answer({ assetId: 'ast_missing' }), rows).consent, 'unlisted', 'not in the list of newest files: said so, not an error');
   assert.equal(readRef(answer(), null).consent, 'unknown', 'the rows could not be read');
   assert.equal(readRef({ ready: false, assetId: null, transcript: 'old' }, rows).state, 'none');
   assert.equal(readRef(answer({ assetId: null }), rows).state, 'unknown', 'ready without a clip named is not "saved"');
@@ -226,12 +226,13 @@ test('the photo is read from the setting that names it and the asset rows; a mis
   const rows = readAssets([{ id: 'ast_p1', kind: 'presenter_photo', url: '/files/uploads/ast_p1.jpg', voice_consent: 1 }, { id: 'ast_v1', kind: 'voice_ref', url: '/files/uploads/ast_v1.wav', voice_consent: 1 }]);
   const settings = (id) => ({ settings: { presenter: { photoAssetId: id } } });
   assert.deepEqual({ ...readPhoto(settings('ast_p1'), rows) }, { state: 'set', id: 'ast_p1', url: '/files/uploads/ast_p1.jpg', consent: 'given', found: true });
-  assert.deepEqual({ ...readPhoto(settings('ast_gone'), rows) }, { state: 'set', id: 'ast_gone', url: null, consent: 'unknown', found: false });
+  assert.deepEqual({ ...readPhoto(settings('ast_gone'), rows) }, { state: 'set', id: 'ast_gone', url: null, consent: 'unlisted', found: false });
   assert.equal(readPhoto(settings('ast_v1'), rows).found, false, 'a voice clip is not a photo');
   assert.equal(readPhoto(settings(''), rows).state, 'none');
   assert.equal(readPhoto(settings(undefined), rows).state, 'none');
   assert.equal(readPhoto({ settings: {} }, rows).state, 'none');
   assert.equal(readPhoto(settings('ast_p1'), null).found, false, 'the rows could not be read');
+  assert.equal(readPhoto(settings('ast_p1'), null).consent, 'unknown', 'a list that could not be read is not the same as a row that is not in it');
   for (const damaged of [null, undefined, 'x', [], {}, { settings: 'x' }, settings(5), settings('../x'), settings({})]) {
     const got = readPhoto(damaged, rows).state;
     assert.ok(got === 'unknown' || got === 'none', JSON.stringify(damaged));
