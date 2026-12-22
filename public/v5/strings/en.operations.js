@@ -4,7 +4,7 @@
 // {name}, {when}, {n} and the like are filled in by code. Words for a state always say the state: colour is never the only sign.
 export const operations = Object.freeze({
   loading: 'Reading…',
-  readFailed: 'This could not be read. Nothing was changed.',
+  readFailed: 'This could not be read.',
   retry: 'Try again',
   reload: 'Reload page', // for a page that is out of date: reading again would only meet the same refusal
   refresh: 'Refresh',
@@ -69,7 +69,7 @@ export const operations = Object.freeze({
     runSub: 'These jobs normally run by themselves. Starting one here adds one job to the list.',
     run: 'Run {name}',
     runAria: 'Run {name} now',
-    names: Object.freeze({ 'research.run': 'research', 'planning.autodraft': 'draft planning', 'report.weekly': 'the weekly report', 'ops.backup': 'a backup', 'accounts.refresh': 'an account refresh', 'experiments.analyze': 'the experiment check' }),
+    names: Object.freeze({ 'research.run': 'research', 'report.weekly': 'the weekly report', 'ops.backup': 'a backup', 'accounts.refresh': 'an account refresh', 'experiments.analyze': 'the experiment check' }),
     log: 'Log',
     logAria: 'Show the log of {type}',
     logTitle: 'Log of {type}',
@@ -306,15 +306,16 @@ export const operations = Object.freeze({
     lastJob: 'The last clean-up job on the list is {phase}{when}.',
     button: 'Delete old files now',
     title: 'Delete old files and rows now?',
-    scope: 'Only what is old enough: unused working files of video makes, old log files and export folders, old job logs and cached AI answers.',
-    effect: 'They are deleted from this PC. Backups, posted and approved videos, and the audit trail are kept. This cannot be undone.',
+    scope: 'Only what is old enough: unused working files of video makes, temporary files, old log files and export folders, old job logs, cached AI answers, keyword message records and Kaggle speech-to-text leftovers.',
+    effect: 'They are deleted from this PC. If cloud transcription is set up, speech-to-text leftovers on Kaggle and old keyword message send records are deleted too. Backups, posted and approved videos, and the audit trail are kept. This cannot be undone.',
     confirm: 'Delete old files',
     started: 'Clean-up started. The job is {phase} now. Press Refresh to see how it went.',
     startedUnknown: 'The app accepted the clean-up. Its phase could not be read. Press Refresh.',
     phaseLine: 'The clean-up job is {phase}.',
     removed: 'Removed: {parts}.',
     nothing: 'Nothing old enough to remove.',
-    parts: Object.freeze({ jobEvents: 'job logs', aiCache: 'cached AI answers', logs: 'log files', exports: 'export folders' }),
+    parts: Object.freeze({ removedRenders: 'working files of video makes', tmp: 'temporary files', jobEvents: 'job logs', aiCache: 'cached AI answers', logs: 'log files', exports: 'export folders', healthAlerts: 'old health alerts', toolCalls: 'old tool records', catchUpOffers: 'old catch-up offers', keywordDms: 'keyword message records' }),
+    freed: 'Freed {mb} MB.',
     failed: 'The clean-up job failed.',
   }),
   riso: Object.freeze({

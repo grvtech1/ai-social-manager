@@ -671,3 +671,63 @@ test('Riso: when the Riso folder is not set up nothing can be made or activated,
   await ctl.confirmYes();
   assert.deepEqual(app.posts(), []);
 });
+
+// ---------- fix round ----------
+test('"laptop only" on a READ limits the page to a phone\'s rights, like it does on a write; the failed card keeps no old value', { timeout: 10000 }, async () => {
+  const app = standIn({ rules: { 'GET /api/costs': { throw: refusal('laptop_only', 403, 'raw C:\\Users\\x\\secret') } } });
+  const { ctl, seen } = await open(app);
+  assert.equal(seen.phone, 1);
+  assert.equal(ctl.state().src.costs.status, 'failed');
+  assert.equal(ctl.state().src.costs.data, null);
+});
+
+test('a confirm whose list cannot be read any more is closed, and Confirm then sends nothing', { timeout: 10000 }, async () => {
+  const rules = {};
+  const app = standIn({ rules });
+  const { ctl } = await open(app);
+  ctl.ask('backup-delete', NAME_A);
+  assert.ok(confirmOf(ctl));
+  rules['GET /api/ops'] = { throw: refusal('boom', 500) };
+  await ctl.refresh('backups');
+  assert.equal(confirmOf(ctl), null, 'the question is closed: what it was about is not known now');
+  await ctl.confirmYes();
+  assert.deepEqual(app.posts(), []);
+  ctl.ask('job-retry', 'job_fail1');
+  assert.ok(confirmOf(ctl));
+  rules['GET /api/jobs'] = { answer: { rows: 'damaged' } };
+  await ctl.refresh('jobs');
+  assert.equal(confirmOf(ctl), null, 'a damaged answer closes it too');
+});
+
+test('a confirm whose words changed since it was shown is closed with a note and nothing is sent: what is confirmed is what was read', { timeout: 10000 }, async () => {
+  const app = standIn();
+  const { ctl } = await open(app);
+  ctl.ask('job-retry', 'job_fail1');
+  const shown = confirmOf(ctl).words.scope;
+  app.state.jobs.find((j) => j.id === 'job_fail1').attempts = 2; // the tries line of the question changes
+  await ctl.refresh('jobs');
+  assert.equal(confirmOf(ctl), null, 'it no longer says what is true, so it is closed');
+  assert.equal(note(ctl, 'jobs').text, S.said.changedElsewhere);
+  assert.deepEqual(app.posts(), []);
+  ctl.ask('job-retry', 'job_fail1');
+  assert.notEqual(confirmOf(ctl).words.scope, shown, 'asked again, it says the new state');
+  await ctl.confirmYes();
+  assert.equal(app.posts().length, 1);
+});
+
+test('Riso: a failed read keeps the card (the switch was on): the card says it could not be read; a switch that was never on stays no card', { timeout: 10000 }, async () => {
+  const rules = {};
+  const app = standIn({ state: freshState({ riso: risoState() }), rules });
+  const { ctl } = await open(app);
+  assert.equal(ctl.state().src.riso.data.enabled, true);
+  for (const rule of [{ throw: refusal('boom', 500) }, { answer: 7 }, { throw: refusal('csrf', 403) }]) {
+    rules['GET /api/settings'] = rule;
+    await ctl.refresh('riso');
+    assert.equal(ctl.state().src.riso.status, 'failed');
+    assert.deepEqual({ ...ctl.state().src.riso.data }, { enabled: true, engine: null }, 'the card stays, with nothing old in it');
+  }
+  const never = standIn({ rules: { 'GET /api/settings': { throw: refusal('boom', 500) } } });
+  assert.equal((await open(never)).ctl.state().src.riso.data, null);
+  ctl.ask('riso-update');
+  assert.equal(confirmOf(ctl), null, 'while the engine is not known nothing can be made');
+});

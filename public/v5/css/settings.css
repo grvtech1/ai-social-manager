@@ -221,6 +221,7 @@ textarea.set-in { min-height: 96px; resize: vertical; }
 .ops-msg[data-tone="error"] { background: var(--red-bg); color: var(--red); }
 .ops-msg[data-tone="info"] { background: var(--well); color: var(--ink2); }
 .ops-msg .btn { margin-left: 8px; }
+.ops-msg, .ops-line, .ops-state, .ops-card .set-hint { min-width: 0; overflow-wrap: anywhere; }
 .chip[data-tone="bad"] { background: var(--red-bg); color: var(--red); }
 .ops-rows { list-style: none; display: grid; gap: 10px; margin: 8px 0; padding: 0; max-width: 760px; }
 .ops-row { display: grid; gap: 6px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; min-width: 0; }

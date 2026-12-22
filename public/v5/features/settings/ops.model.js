@@ -16,8 +16,8 @@ export const PART_IDS = Object.freeze(['jobs', 'health', 'costs', 'cloud', 'data
 const PARTS = new Map(PART_IDS.map((id) => [id, id]));
 export const partOf = (id) => (typeof id === 'string' ? PARTS.get(id) ?? null : null);
 
-/** The jobs the older screen lets him start from here (its own list; the app accepts more, this page offers these). */
-export const RUNNABLE = Object.freeze(['research.run', 'planning.autodraft', 'report.weekly', 'ops.backup', 'accounts.refresh', 'experiments.analyze']);
+/** The jobs started from here: the older screen's list less planning.autodraft, which makes cloud renders (it is started from its own screen). Pinned by a test. */
+export const RUNNABLE = Object.freeze(['research.run', 'report.weekly', 'ops.backup', 'accounts.refresh', 'experiments.analyze']);
 const RUN_NAMES = new Map(Object.entries(S.jobs.names));
 const SLOT_SET = new Set(SLOTS);
 
@@ -142,11 +142,14 @@ export function backupSummary(result) {
 
 const PRUNED = new Map(Object.entries(S.cleanup.parts));
 
-/** What a finished clean-up removed: only the counts of the kinds on the list, and only when more than none. */
+/** What a finished clean-up removed: only the counts of the kinds on the list, and only when more than none, plus the space freed when the app reports it. */
 export function pruneSummary(result) {
   const r = isObject(result) ? result : {};
   const parts = [...PRUNED].map(([key, name]) => [name, countOf(r[key])]).filter(([, n]) => n !== null && n > 0).map(([name, n]) => `${name}: ${n}`);
-  return parts.length ? fill(S.cleanup.removed, { parts: parts.join(', ') }) : S.cleanup.nothing;
+  const mb = countOf(r.freedMB);
+  const freed = mb ? ` ${fill(S.cleanup.freed, { mb })}` : '';
+  if (!parts.length) return mb ? fill(S.cleanup.freed, { mb }) : S.cleanup.nothing;
+  return `${fill(S.cleanup.removed, { parts: parts.join(', ') })}${freed}`;
 }
 
 /** The answer of a test run of a backup or a copy in the backup folder: { tone, text }. Only an answer that says ok is a pass. */

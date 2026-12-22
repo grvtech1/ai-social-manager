@@ -7,7 +7,7 @@ import { isObject, clip, isoOf, countOf, numberOf, flagOf, baseName, plainProble
 
 export const ROLE_KEYS = Object.freeze(['render', 'transcribe', 'clips', 'voice']);
 export const SLOTS = Object.freeze([1, 2, 3]);
-const JOB_ID = /^[A-Za-z0-9_.:-]{1,80}$/;
+const JOB_ID = /^(?!\.{1,2}$)[A-Za-z0-9_.:-]{1,80}$/; // never "." or ".."
 const BACKUP_NAME = /^backup-[A-Za-z0-9._-]{1,150}\.tar\.gz$/;
 const STAMP = /^\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z$/;
 /** The id of a job as the app gave it, when it is safe to put in an address; else null. */
@@ -53,9 +53,16 @@ export function readJobs(answer) {
   return Object.freeze({ ...got, shown: MAX_ROWS, counts: Object.freeze({ running: count('running'), waiting: count('queued'), failed: count('failed') }) });
 }
 
-/** A job can be tried again when it failed, was paused or was cancelled (never a posting job); it can be cancelled while it waits, is paused or has failed. */
-export const canRetry = (row) => Boolean(row?.id) && ['failed', 'paused', 'cancelled'].includes(row.phase) && !row.type.startsWith('publish.post');
-export const canCancel = (row) => Boolean(row?.id) && ['queued', 'paused', 'failed'].includes(row.phase);
+// Jobs that are never tried again or cancelled from this list: they spend paid AI or the Kaggle GPU, publish, or are asked for again on their own screen
+// (the app refuses several of them anyway: src/jobs/queue.js). A hidden button cannot start hidden paid or cloud work.
+const NO_RETRY_PREFIX = Object.freeze(['content.', 'riso.', 'veo.', 'voice.', 'publish.', 'imagepost.publish', 'community.', 'cloud.', 'aiclips.', 'fullai.', 'reels.', 'engine.reels', 'shot.']);
+const NO_RETRY_SUFFIX = /\.(?:dispatch|poll|render|collect)$/;
+const NO_CANCEL_PREFIX = Object.freeze(['veo.', 'voice.']); // the app stops these only from their own screen, so their files and costs are cleaned up
+const starts = (type, list) => list.some((p) => type.startsWith(p));
+
+/** A job can be tried again when it failed, was paused or was cancelled, and is not one of the paid, cloud or ask-again jobs; it can be cancelled while it waits, is paused or has failed. */
+export const canRetry = (row) => Boolean(row?.id) && ['failed', 'paused', 'cancelled'].includes(row.phase) && !starts(row.type, NO_RETRY_PREFIX) && !NO_RETRY_SUFFIX.test(row.type);
+export const canCancel = (row) => Boolean(row?.id) && ['queued', 'paused', 'failed'].includes(row.phase) && !starts(row.type, NO_CANCEL_PREFIX);
 
 /** GET /api/jobs/<id> -> { type, phase, events, result } or null. `result` is the job's own summary (read by backup and clean-up only). */
 export function readJobDetail(answer) {

@@ -34,7 +34,7 @@ export function risoView(state, { phone, timeZone, picks }) {
   const top = html`${headView(PART, { locked: state.busy !== null, busy: src.reading })}${sub(S.riso.sub)}`;
   const note = html`${messageView(state.notes.riso, PART)}${state.confirm?.part === PART ? confirmView(state.confirm) : ''}`;
   const engine = src.data.engine;
-  if (!engine) return html`${top}${stateLine(PART, { status: 'failed', kind: 'other' })}${note}`;
+  if (!engine) return html`${top}${stateLine(PART, src.status === 'failed' ? src : { status: 'failed', kind: 'other' })}${note}`;
   const doable = engine.scratchConfigured && !phone;
   const body = phone ? laptopLine() : doable ? actions(locked, picks.riso ?? '') : '';
   return html`${top}${lineView(PART, engineLine(engine, timeZone))}${body}${note}`;

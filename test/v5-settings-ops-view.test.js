@@ -4,6 +4,7 @@
 // and what happens; every id is unique and every label points at something; a missing number says "Not reported", never zero; the Riso card is drawn only while the
 // saved Riso switch is exactly on.
 import test from 'node:test';
+import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { createOperationsController } from '../public/v5/features/settings/ops.ctl.js';
 import { frameView, regionViews } from '../public/v5/features/settings/ops.view.js';
@@ -277,4 +278,36 @@ test('Riso: the typed pack name is only a value, escaped; a confirm for it names
   ctl.cancelConfirm();
   ctl.ask('riso-update');
   assert.match(regionsOf(ctl).riso, /does not change until you activate one/);
+});
+
+// ---------- fix round ----------
+test('the Run list has five buttons (no auto-draft), and a failed cloud or paid job has no Try again button, only its Log', async () => {
+  const state = freshState();
+  state.jobs.unshift({ id: 'job_cloud1', type: 'cloud.dispatch', status: 'failed', attempts: 1, max_attempts: 3 }, { id: 'job_veo1', type: 'veo.submit', status: 'queued', attempts: 0, max_attempts: 1 });
+  const m = regionsOf(await open(standIn({ state }))).jobs;
+  assert.deepEqual([...m.matchAll(/data-kind="job-run" data-key="([^"]+)"/g)].map((x) => x[1]), ['research.run', 'report.weekly', 'ops.backup', 'accounts.refresh', 'experiments.analyze']);
+  assert.doesNotMatch(m, /planning\.autodraft/);
+  assert.doesNotMatch(m, /data-kind="job-retry" data-key="job_cloud1"/);
+  assert.doesNotMatch(m, /data-kind="job-cancel" data-key="job_veo1"/);
+  assert.match(m, /data-ops="log" [^>]*data-key="job_cloud1"/);
+  assert.match(m, /data-kind="job-retry" data-key="job_fail1"/, 'an ordinary failed job still has it');
+});
+
+test('the card text can wrap anywhere: long names and problem lines never push the page sideways', () => {
+  const css = readFileSync(new URL('../public/v5/css/settings.css', import.meta.url), 'utf8');
+  const block = css.slice(css.indexOf('Operations (slice C3)'));
+  for (const sel of ['.ops-msg', '.ops-line', '.ops-state', '.ops-card .set-hint']) {
+    const rule = block.split('\n').find((l) => l.includes(sel) && l.includes('overflow-wrap: anywhere'));
+    assert.ok(rule, `${sel} wraps`);
+  }
+});
+
+test('a Riso card whose read failed after it was on says "could not be read"; a stale page says Reload page', async () => {
+  const rules = {};
+  const ctl = await open(standIn({ state: freshState({ riso: risoState() }), rules }));
+  rules['GET /api/settings'] = { throw: refusal('csrf', 403) };
+  await ctl.refresh('riso');
+  const m = regionsOf(ctl).riso;
+  assert.match(m, /data-ops="reload"/);
+  assert.doesNotMatch(m, /Active pack|data-kind=/);
 });

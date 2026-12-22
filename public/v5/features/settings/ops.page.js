@@ -33,11 +33,12 @@ export function mountOperations({ view, doc, request, listen, isAlive, reload = 
   const findFid = (box, fid) => (fid ? all(box, '[data-fid]').find((el) => fidOf(el) === fid) ?? null : null);
 
   function settle(box, state, mine) {
-    const key = state.confirm ? `${state.confirm.kind}:${state.confirm.part}` : null;
+    const key = state.confirm ? `${state.confirm.kind}:${state.confirm.part}:${JSON.stringify(state.confirm.target ?? null)}` : null; // a question about another thing starts on Cancel again
     if (key && key !== drawnConfirm) want = { fid: `cancel:${state.confirm.part}`, part: state.confirm.part };
     drawnConfirm = key;
-    if (!want || !mine) return;
-    const el = findFid(box, want.fid) ?? (state.busy ? null : regionOf(box, want.part));
+    if (!want || !mine || state.busy) return; // while a change runs the card is drawn again: focus is restored once it has settled
+    const card = regionOf(box, want.part);
+    const el = findFid(box, want.fid) ?? (card && !card.hidden ? card : null); // never a card that is not on the page
     if (!el) return; // the card is still being changed: focus goes there once it has settled
     el.focus?.({ preventScroll: false });
     want = null;
@@ -50,6 +51,7 @@ export function mountOperations({ view, doc, request, listen, isAlive, reload = 
     if (framed !== box) { box.innerHTML = String(frameView()); framed = box; cache = new Map(); }
     const active = doc.activeElement;
     const mine = !active || active === doc.body || box.contains(active); // focus on something else (another group, a field) is left alone
+    if (state.notes.cloud?.kind === 'cloud-roles' && picks.cloud) picks = { ...picks, cloud: null }; // the save was answered: the boxes show what the app reports
     if (state.notes.riso?.kind === 'riso-activate' && state.notes.riso.tone === 'ok' && picks.riso) picks = { ...picks, riso: null }; // the pack name was used: the box is empty again
     for (const [name, markup] of regionViews(state, { phone: phone(), timeZone, picks })) {
       if (cache.get(name) === markup) continue;

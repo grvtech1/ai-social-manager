@@ -6,7 +6,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readJobs, readJobDetail, readDoctor, readPulse, readCosts, readCloud, readBatches, readFlows, readLogs, readOpsParts, readRisoGate, readRisoEngine, packOf, typedPackOf, canRetry, canCancel, jobIdOf, ROLE_KEYS } from '../public/v5/features/settings/ops.read.model.js';
 import { planOf, partOf, partOfKind, kindOf, PART_IDS, RUNNABLE, ACTION_KINDS, backupSummary, pruneSummary, testOutcome, stagedOutcome, followWords, stampIso, risoMadeOutcome, risoActivatedOutcome, missWords } from '../public/v5/features/settings/ops.model.js';
-import { clip, baseName, sizeText, usd, whenText, countOf, plainProblem } from '../public/v5/features/settings/ops.text.model.js';
+import { clip, baseName, sizeText, usd, whenText, countOf, plainProblem, plainLine } from '../public/v5/features/settings/ops.text.model.js';
 import { operations as S } from '../public/v5/strings/en.operations.js';
 import { freshState, risoState, NAME_A, NAME_B, STAMP_A, STAMP_B, HOSTILE } from './v5-ops-fixtures.mjs';
 
@@ -384,4 +384,71 @@ test('what the Riso card says after a change comes from the answer and the engin
   assert.equal(missWords('riso-activate', 'a1b2c3d4e5f6'), S.said.notNow);
   assert.equal(missWords('job-retry', 'nope'), S.said.notNow);
   assert.ok(risoState().enabled);
+});
+
+// ---------- fix round: no hidden paid or cloud work, truthful words, real clean-up counts ----------
+test('the jobs that can be started here are exactly these five, and none of them reaches a paid AI or the Kaggle GPU on its own', () => {
+  assert.deepEqual([...RUNNABLE], ['research.run', 'report.weekly', 'ops.backup', 'accounts.refresh', 'experiments.analyze']);
+  assert.equal(planOf('job-run', 'planning.autodraft', data, {}), null, 'the auto-draft makes cloud renders: it is started from its own screen');
+  for (const type of RUNNABLE) assert.ok(planOf('job-run', type, data, {}), type);
+});
+
+test('Try again is hidden for jobs that spend paid AI, use the Kaggle GPU or are asked for again elsewhere; Cancel is hidden where the app always refuses it', () => {
+  const failed = (type) => ({ id: 'job_x1', type, phase: 'failed' });
+  const hidden = ['cloud.dispatch', 'aiclips.dispatch', 'voice.dispatch', 'voice.poll', 'voice.collect', 'voice.transliterate', 'content.render', 'reels.render', 'engine.reels', 'shot.render', 'content.script',
+    'fullai.next', 'content.storyboard', 'riso.file', 'riso.timeline', 'riso.render', 'riso.voice.dispatch', 'veo.submit', 'veo.poll', 'content.edit_propose', 'publish.post', 'publish.post.retry', 'imagepost.publish', 'community.send_reply'];
+  for (const type of hidden) assert.equal(canRetry(failed(type)), false, `${type} is not retried from the list`);
+  for (const type of ['research.run', 'report.weekly', 'ops.backup', 'ops.prune', 'accounts.refresh', 'experiments.analyze']) assert.equal(canRetry(failed(type)), true, type);
+  for (const type of ['veo.submit', 'veo.poll', 'voice.dispatch', 'voice.poll']) assert.equal(canCancel({ id: 'job_x1', type, phase: 'queued' }), false, `${type} is stopped from its own screen`);
+  assert.equal(canCancel({ id: 'job_x1', type: 'research.run', phase: 'queued' }), true);
+  assert.equal(planOf('job-retry', 'job_cloud1', { ...data, jobs: readJobs([{ id: 'job_cloud1', type: 'cloud.dispatch', status: 'failed', attempts: 1, max_attempts: 3 }]) }, {}), null, 'and no plan exists for it');
+});
+
+test('a job id of "." or ".." is never used; an id with a colon is', () => {
+  for (const odd of ['.', '..', '', '../x', 'a/b', 'x'.repeat(81), null, 5]) assert.equal(jobIdOf(odd), null, String(odd));
+  for (const good of ['job_1', 'job:1', 'a.b', '...x']) assert.equal(jobIdOf(good), good, good);
+});
+
+test('a finished clean-up counts everything the app removes, so a real result never reads "nothing old enough"', () => {
+  const real = { removedRenders: 7, freedMB: 900, dryRun: false, logs: 0, exports: 0, tmp: 3, jobEvents: 0, aiCache: 0, healthAlerts: 0, toolCalls: 0, catchUpOffers: 0, keywordDms: 0 };
+  const text = pruneSummary(real);
+  assert.notEqual(text, S.cleanup.nothing);
+  assert.match(text, /working files of video makes: 7/);
+  assert.match(text, /temporary files: 3/);
+  assert.match(text, /900 MB/);
+  assert.match(pruneSummary({ healthAlerts: 2, toolCalls: 4, catchUpOffers: 1, keywordDms: 5 }), /old health alerts: 2.*tool records: 4.*catch-up offers: 1.*keyword message records: 5/);
+  assert.equal(pruneSummary({ removedRenders: 0, freedMB: 0, tmp: 0, jobEvents: 0 }), S.cleanup.nothing, 'all zeros really is nothing');
+  assert.equal(pruneSummary({ freedMB: -5, tmp: 'x', logs: 1.5 }), S.cleanup.nothing, 'odd numbers are not counted');
+  assert.equal(pruneSummary(null), S.cleanup.nothing);
+});
+
+test('the clean-up confirm names the Kaggle leftovers and the keyword message records', () => {
+  const plan = planOf('prune', undefined, data, {});
+  assert.match(plan.effect, /Kaggle/);
+  assert.match(plan.effect, /keyword message/);
+  assert.match(plan.effect, /cannot be undone/);
+});
+
+test('restore, delete, clean-up and the copy that is not this app\'s are danger confirms; the harmless ones are not', () => {
+  const ask = (kind, target, extra = {}) => planOf(kind, target, data, { timeZone: 'UTC', ...extra });
+  for (const plan of [ask('backup-restore', NAME_A), ask('backup-delete', NAME_A), ask('prune'), ask('vault-restore', STAMP_A), ask('vault-trust', STAMP_A, { trustFor: STAMP_A })]) assert.equal(plan.danger, true, plan.kind);
+  for (const plan of [ask('backup-now'), ask('backup-verify', NAME_A), ask('vault-verify', STAMP_A), ask('cloud-check'), ask('cloud-conn'), ask('riso-update')]) assert.equal(plan.danger, false, plan.kind);
+});
+
+test('a problem text from the app never lets a token-like string through', () => {
+  const tokens = [['sk', '-abcdefghijklmnopqrstuvwx1234'].join(''), ['gh', 'p_abcdefghijklmnopqrstuvwxyz0123456789'].join(''), ['AI', 'zaSyA1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q'].join(''), // built in pieces so the key scan does not see a key shape in the file
+     'Bearer abc.def.ghi', 'a1b2c3d4e5f60718293a4b5c6d7e8f9012345678', 'KGAT_0123456789abcdef0123456789abcdef'];
+  for (const token of tokens) {
+    for (const out of [plainProblem(`Failed with ${token} again`), plainLine(`Failed with ${token} again`)]) {
+      assert.doesNotMatch(out, new RegExp(token.slice(0, 14).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')), token);
+      assert.match(out, /Failed with .*again/);
+    }
+  }
+  assert.doesNotMatch(plainProblem('HTTP 429 too many requests'), /hidden/, 'an ordinary problem text is not touched by the token rule');
+  assert.doesNotMatch(plainProblem('ConnectionRefusedErrorHandlerFactoryBean'), /hidden/, 'a long word with no digit is not a token');
+});
+
+test('"Not read" never claims that nothing changed (a change may have gone through before the read failed)', () => {
+  assert.doesNotMatch(S.readFailed, /nothing (was )?changed/i);
+  for (const text of [S.errors.unread, S.errors.offline, S.errors.other, S.errors.refused, S.errors.missing, S.errors.stale]) assert.doesNotMatch(text, /nothing (was )?changed/i);
 });

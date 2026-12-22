@@ -59,7 +59,17 @@ export function baseName(value) {
 }
 
 /** One plain sentence for an error text of the app (a job's error, a failed check): links and paths are replaced, causes are named in plain words. */
-export const plainProblem = (raw) => (typeof raw === 'string' ? clip(plainServerText(raw)?.plain ?? '') : '');
+const PREFIXED = /\b(?:sk-|ghp_|gho_|github_pat_|AIza|xox[abp]-|KGAT_|ya29\.)[A-Za-z0-9_\-.]{8,}/g;
+const BEARER = /\bBearer\s+\S+/gi;
+const LONG_RUN = /[A-Za-z0-9_\-+/=]{32,}/g;
+const HIDDEN = '[hidden]';
+
+/** Text from the app with anything shaped like a key or token taken out: a known key start, "Bearer ...", or a long run of letters and numbers (with both). */
+export function hideTokens(text) {
+  return String(text).replace(BEARER, HIDDEN).replace(PREFIXED, HIDDEN).replace(LONG_RUN, (run) => (/\d/.test(run) && /[A-Za-z]/.test(run) ? HIDDEN : run));
+}
+
+export const plainProblem = (raw) => (typeof raw === 'string' ? clip(plainServerText(hideTokens(raw))?.plain ?? '') : '');
 
 /** One plain line for a description or a log line: short stays, long is cut at a word; links and paths are replaced. */
-export const plainLine = (raw) => (typeof raw === 'string' ? clip(plainInfo(raw)?.plain ?? '') : '');
+export const plainLine = (raw) => (typeof raw === 'string' ? clip(plainInfo(hideTokens(raw))?.plain ?? '') : '');

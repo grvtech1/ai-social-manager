@@ -23,6 +23,7 @@ const idle = Object.freeze({ status: 'idle', data: null, kind: null, reading: fa
 
 const note = (tone, kind, text) => Object.freeze({ tone, kind, text, retry: tone === 'error' && RETRY_KINDS.has(kind), reload: tone === 'error' && kind === 'stale' });
 const wordsOf = (plan) => Object.freeze({ title: plan.title, scope: plan.scope, effect: plan.effect, confirmLabel: plan.confirmLabel, cancelLabel: plan.cancelLabel, danger: plan.danger });
+const sameWords = (a, b) => a.title === b.title && a.scope === b.scope && a.effect === b.effect && a.confirmLabel === b.confirmLabel && a.danger === b.danger;
 const withKey = (obj, key, value) => Object.freeze({ ...obj, [key]: value });
 const without = (obj, key) => Object.freeze(Object.fromEntries(Object.entries(obj).filter(([k]) => k !== key)));
 
@@ -50,11 +51,20 @@ export function createOperationsController({ request, phone = () => false, onPho
   const data = () => Object.freeze({ jobs: state.src.jobs.data, backups: state.src.ops.data?.backups ?? null, vault: state.src.ops.data?.vault ?? null, cloud: state.src.cloud.data?.cloud ?? null, riso: state.src.riso.data });
   const planFor = (kind, target) => planOf(kind, target, data(), { phone: phone(), timeZone, trustFor: state.trustFor });
 
-  /** A confirm that no longer fits what the app reports (the job moved on, the backup is gone) is closed. */
+  /**
+   * A confirm that no longer fits what the app reports (the job moved on, the backup is gone, the list cannot be read) is closed; so is one whose words are
+   * no longer what its plan says now (what is confirmed is what was read).
+   */
   function fitConfirm() {
     const c = state.confirm;
-    if (c && !planFor(c.kind, c.target)) set({ confirm: null, notes: withKey(state.notes, c.part, note('info', 'gone', S.said.notNow)) });
+    if (!c) return;
+    const plan = planFor(c.kind, c.target);
+    if (!plan) set({ confirm: null, notes: withKey(state.notes, c.part, note('info', 'gone', S.said.notNow)) });
+    else if (!sameWords(wordsOf(plan), c.words)) set({ confirm: null, trustFor: null, notes: withKey(state.notes, c.part, note('info', 'gone', S.said.changedElsewhere)) });
   }
+
+  /** What a failed read leaves: nothing old, except that the Riso card stays (it says it could not be read) when its switch was on. */
+  const afterFailure = (id) => (id === 'riso' && state.src.riso.data?.enabled === true ? Object.freeze({ enabled: true, engine: null }) : null);
 
   /** Reads one source. Resolves true when it was read, false when it failed or was overtaken. */
   async function readSource(id) {
@@ -63,13 +73,16 @@ export function createOperationsController({ request, phone = () => false, onPho
     try {
       const got = await READERS.get(id)(request);
       if (mine !== reads.get(id)) return false;
-      if (!USABLE.get(id)(got)) { setSrc(id, { status: 'failed', data: null, kind: 'unread', reading: false }); return false; }
+      if (!USABLE.get(id)(got)) { setSrc(id, { status: 'failed', data: afterFailure(id), kind: 'unread', reading: false }); fitConfirm(); return false; }
       setSrc(id, { status: 'ready', data: got, kind: null, reading: false });
       fitConfirm();
       return true;
     } catch (err) {
       if (mine !== reads.get(id)) return false;
-      setSrc(id, { status: 'failed', data: null, kind: kindOf(err) === 'stale' ? 'stale' : 'other', reading: false });
+      const kind = kindOf(err);
+      setSrc(id, { status: 'failed', data: afterFailure(id), kind: kind === 'stale' ? 'stale' : 'other', reading: false });
+      if (kind === 'laptop') onPhone(); // the app says this is a phone's page: read-only from now on, like after a refused change
+      fitConfirm();
       return false;
     }
   }
@@ -233,6 +246,7 @@ export function createOperationsController({ request, phone = () => false, onPho
       const plan = planFor(c.kind, c.target);
       if (!plan) { set({ confirm: null, notes: withKey(state.notes, c.part, note('info', 'gone', S.said.notNow)) }); return; }
       if (!plan.allowed) { set({ confirm: null, notes: withKey(state.notes, c.part, note('error', 'laptop', S.errors.laptop)) }); return; }
+      if (!sameWords(wordsOf(plan), c.words)) { set({ confirm: null, trustFor: null, notes: withKey(state.notes, c.part, note('info', 'gone', S.said.changedElsewhere)) }); return; }
       await act(plan);
     },
     /** Moving to another group closes a question that is open (nothing is sent). */

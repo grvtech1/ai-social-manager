@@ -323,3 +323,69 @@ test('the log of a job opens on Log, moves focus to its heading, and Close puts 
   m.press(close);
   assert.equal(m.dom.buttons({ ops: 'close-log' }).length, 0);
 });
+
+// ---------- fix round ----------
+test('after a confirmed change focus is restored: on the button that opened it, or on its card when that button is gone (never lost to the page)', { timeout: 10000 }, async () => {
+  for (const [kind, key, part] of [['job-retry', 'job_fail1', 'jobs'], ['backup-verify', NAME_A, 'backups'], ['backup-delete', NAME_A, 'backups'], ['cloud-check', null, 'cloud']]) {
+    const app = standIn();
+    const m = await opened(app);
+    const opener = key ? m.dom.buttons({ ops: 'act', kind, key })[0] : m.one(kind);
+    const fid = opener.dataset.fid;
+    m.press(opener);
+    m.press(m.dom.buttons({ ops: 'confirm' })[0]);
+    await flush();
+    assert.equal(app.posts().length, 1, kind);
+    assert.notEqual(m.active(), m.doc.body, `${kind}: focus was not lost`);
+    const same = m.dom.all().find((n) => n.dataset.fid === fid);
+    assert.equal(m.active(), same ?? m.dom.box.region(part), `${kind}: on the control that was pressed, or on its card when that control is gone`);
+  }
+});
+
+test('a question for another thing of the same kind starts on Cancel again', { timeout: 10000 }, async () => {
+  const m = await opened(standIn());
+  const [a, b] = m.dom.buttons({ ops: 'act', kind: 'backup-delete' });
+  assert.notEqual(a.dataset.key, b.dataset.key);
+  m.press(a);
+  assert.equal(m.active().dataset.fid, 'cancel:backups');
+  m.doc.activeElement = m.doc.body; // he clicked elsewhere
+  m.press(m.dom.buttons({ ops: 'act', kind: 'backup-delete', key: b.dataset.key })[0]);
+  assert.equal(m.active().dataset.fid, 'cancel:backups', 'the new question, the new Cancel');
+  assert.match(m.dom.box.region('backups').html, new RegExp(b.dataset.key.slice(0, 20)));
+});
+
+test('the account choices are forgotten once a save has been answered: the boxes show what the app reports', { timeout: 10000 }, async () => {
+  const app = standIn({ rules: { 'PUT /api/settings': { answer: {} } } }); // the app answers but keeps its old choice
+  const m = await opened(app);
+  const first = () => m.dom.box.querySelectorAll('[data-ops-pick="role"]')[0];
+  assert.equal(first().value, '1');
+  first().value = '2';
+  m.fire('change', { target: first() });
+  m.press(m.one('cloud-roles'));
+  m.press(m.dom.buttons({ ops: 'confirm' })[0]);
+  await flush();
+  assert.equal(first().value, '1', 'not the old pick, but what the app reports');
+});
+
+test('focus never goes to a card that is not on the page (the Riso switch turned off while a change was running)', { timeout: 10000 }, async () => {
+  const app = withRiso();
+  const m = await opened(app);
+  m.press(m.one('riso-update'));
+  app.state.riso.enabled = false; // turned off in another tab before he confirms
+  m.press(m.dom.buttons({ ops: 'confirm' })[0]);
+  await flush();
+  assert.equal(m.dom.box.region('riso').hidden, true);
+  assert.equal(m.dom.box.region('riso').focused, 0, 'the hidden card was not focused');
+  assert.equal(app.posts().length, 1);
+});
+
+test('Riso: a failed Refresh keeps the card with "could not be read" and Try again', { timeout: 10000 }, async () => {
+  const rules = {};
+  const m = await opened(standIn({ state: freshState({ riso: risoState() }), rules }));
+  rules['GET /api/settings'] = { throw: Object.assign(new Error('x'), { code: 'boom', status: 500 }) };
+  m.press(m.dom.buttons({ ops: 'refresh', part: 'riso' })[0]);
+  await flush();
+  assert.equal(m.dom.box.region('riso').hidden, false);
+  assert.match(m.dom.box.region('riso').html, /role="alert"/);
+  assert.match(m.dom.box.region('riso').html, /data-ops="retry"/);
+  assert.doesNotMatch(m.dom.box.region('riso').html, /Active pack/);
+});
