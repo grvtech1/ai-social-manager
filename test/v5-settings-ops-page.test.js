@@ -389,3 +389,25 @@ test('Riso: a failed Refresh keeps the card with "could not be read" and Try aga
   assert.match(m.dom.box.region('riso').html, /data-ops="retry"/);
   assert.doesNotMatch(m.dom.box.region('riso').html, /Active pack/);
 });
+
+// ---------- reads redraw a card too: the focus must not fall to the page (found by the real-browser driver) ----------
+test('the log of a job keeps focus on its heading after the reading arrives', { timeout: 10000 }, async () => {
+  const m = await opened(standIn());
+  const log = m.dom.buttons({ ops: 'log' })[0];
+  log.focus();
+  m.press(log);
+  await flush();
+  assert.equal(m.active().dataset?.fid, 'log-head');
+});
+
+test('Refresh keeps focus on its own button after the card is drawn again', { timeout: 10000 }, async () => {
+  for (const part of ['jobs', 'backups', 'health', 'costs', 'cloud', 'data']) {
+    const m = await opened(standIn());
+    const button = m.dom.buttons({ ops: 'refresh' }).find((b) => b.dataset.part === part);
+    assert.ok(button, `${part} has a Refresh`);
+    button.focus();
+    m.press(button);
+    await flush();
+    assert.equal(m.active().dataset?.fid, `refresh:${part}`, part);
+  }
+});

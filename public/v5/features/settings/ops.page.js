@@ -32,6 +32,12 @@ export function mountOperations({ view, doc, request, listen, isAlive, reload = 
   const regionOf = (box, name) => all(box, '[data-region]').find((el) => el.dataset.region === name) ?? null;
   const findFid = (box, fid) => (fid ? all(box, '[data-fid]').find((el) => fidOf(el) === fid) ?? null : null);
 
+  // Where focus is, in words that survive a redraw: the control's own name and the card it is on. Null outside a card (the frame is not redrawn).
+  function holdOf(box, el) {
+    const card = all(box, '[data-region]').find((r) => r.contains(el));
+    return card ? { fid: fidOf(el), part: card.dataset.region } : null;
+  }
+
   function settle(box, state, mine) {
     const key = state.confirm ? `${state.confirm.kind}:${state.confirm.part}:${JSON.stringify(state.confirm.target ?? null)}` : null; // a question about another thing starts on Cancel again
     if (key && key !== drawnConfirm) want = { fid: `cancel:${state.confirm.part}`, part: state.confirm.part };
@@ -51,6 +57,7 @@ export function mountOperations({ view, doc, request, listen, isAlive, reload = 
     if (framed !== box) { box.innerHTML = String(frameView()); framed = box; cache = new Map(); }
     const active = doc.activeElement;
     const mine = !active || active === doc.body || box.contains(active); // focus on something else (another group, a field) is left alone
+    const held = active && active !== doc.body && box.contains(active) ? holdOf(box, active) : null; // a reading draws a card again too
     if (state.notes.cloud?.kind === 'cloud-roles' && picks.cloud) picks = { ...picks, cloud: null }; // the save was answered: the boxes show what the app reports
     if (state.notes.riso?.kind === 'riso-activate' && state.notes.riso.tone === 'ok' && picks.riso) picks = { ...picks, riso: null }; // the pack name was used: the box is empty again
     for (const [name, markup] of regionViews(state, { phone: phone(), timeZone, picks })) {
@@ -61,6 +68,7 @@ export function mountOperations({ view, doc, request, listen, isAlive, reload = 
       el.hidden = markup === ''; // a card with nothing to say (the Riso card while its switch is off) is not on the page at all
       cache.set(name, markup);
     }
+    if (held && !want && (!doc.activeElement || doc.activeElement === doc.body)) want = held; // what had focus was drawn again: focus goes back to it
     settle(box, state, mine);
   }
   const stopListening = ctl.subscribe(paint);

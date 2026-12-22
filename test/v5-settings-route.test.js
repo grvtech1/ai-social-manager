@@ -439,3 +439,12 @@ test('P4: a refusal that names a field hidden by another choice puts focus on th
   assert.equal(r.status.focusCount, 1, 'the message has focus');
   assert.notEqual(r.doc.activeElement, r.body);
 });
+
+test('reveal: a setting shown as words only (nothing to focus) is scrolled into view', () => {
+  const doc = { activeElement: null };
+  let scrolled = 0;
+  const words = node({ doc, dataset: { path: 'ai.local.baseUrl' }, scrollIntoView: () => { scrolled += 1; } });
+  words.closest = () => null;
+  assert.equal(reveal({ querySelectorAll: () => [words] }, 'ai.local.baseUrl', () => {}), true);
+  assert.equal(scrolled, 1);
+});

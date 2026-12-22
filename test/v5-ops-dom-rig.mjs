@@ -43,6 +43,7 @@ export function opsDom(doc) {
 
   const makeRegion = (name) => {
     const el = make({ dataset: { region: name, part: name }, html: '', nodes: [], writes: 0, hidden: true });
+    el.contains = (n) => n === el || el.nodes.includes(n);
     Object.defineProperty(el, 'innerHTML', {
       get() { return el.html; },
       set(value) {

@@ -77,6 +77,8 @@ export function reveal(root, path, showGroup) {
   if (panel?.hidden) showGroup(panel.id.replace(/^set-p-/, ''));
   for (let fold = box.closest('details'); fold; fold = fold.parentElement?.closest('details')) fold.open = true;
   if (box.hidden) return false;
-  box.querySelector(`${FIELD}, [role="switch"], input[type="radio"]:checked, input[type="radio"], input[type="checkbox"]`)?.focus();
+  const field = box.querySelector(`${FIELD}, [role="switch"], input[type="radio"]:checked, input[type="radio"], input[type="checkbox"]`);
+  if (field) field.focus();
+  else box.scrollIntoView?.({ block: 'center' }); // shown as words only (set on the laptop): nothing to focus, so it is brought into view
   return true;
 }
