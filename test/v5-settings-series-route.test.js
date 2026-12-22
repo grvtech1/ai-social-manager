@@ -175,6 +175,7 @@ test('the two saves never write at the same time: while one runs the other says 
   q.press(q.dom.byFid('save'));
   await flush();
   assert.equal(q.puts().length, 1, 'the series list waits while the bar saves');
+  assert.match(q.foot(), /Another change is being saved\. Try again in a moment\./, 'and it says so, in plain words');
   releaseBar();
   await flush();
   r.stop();

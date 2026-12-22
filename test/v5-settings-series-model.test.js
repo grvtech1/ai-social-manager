@@ -19,6 +19,10 @@ import { defaultSettings, validateSettings } from '../src/core/settings.js';
 const HOSTILE = '"><img src=x onerror=alert(1)>';
 const SAVED = () => structuredClone(defaultSettings().series);
 const uids = () => { let n = 0; return () => `u${(n += 1)}`; };
+// The app counts characters as code points (an emoji is ONE), a browser counts UTF-16 units (an emoji is two): the page must side with the app.
+const EMOJI = String.fromCodePoint(0x1F600);
+const EMOJI_NAMES = [EMOJI, `a${EMOJI}`, 'x'.repeat(59) + EMOJI, 'x'.repeat(60) + EMOJI, EMOJI.repeat(30), EMOJI.repeat(60), EMOJI.repeat(61)];
+const EMOJI_FORMATS = ['x'.repeat(39) + EMOJI, 'x'.repeat(40) + EMOJI, EMOJI.repeat(40), EMOJI.repeat(41)];
 const base = () => ({ id: 'ab', name: 'ab', pillar: 'tutorial', format: '', durationSeconds: 10, needsDemo: false });
 const asDraft = (item, uid = 'u1') => ({ uid, ...item, durationSeconds: String(item.durationSeconds) });
 
@@ -36,6 +40,24 @@ const serverMessages = (list) => {
 };
 const serverFields = (item) => new Set(serverRefuses([item]).map((p) => p.split('.')[2]));
 const clientFields = (item) => new Set(checkItem(asDraft(item)).map((p) => p.field));
+
+test('a name and a format are counted in characters as the app counts them (an emoji is one): the page takes 59 letters and an emoji, refuses one emoji alone as too short, takes 60 and refuses 61', () => {
+  const name = (s) => checkItem({ ...asDraft(base()), name: s }).find((p) => p.field === 'name')?.rule ?? null;
+  const format = (s) => checkItem({ ...asDraft(base()), format: s }).find((p) => p.field === 'format')?.rule ?? null;
+  assert.equal(name(EMOJI), 'nameShort');
+  assert.equal(name(`a${EMOJI}`), null);
+  assert.equal(name('x'.repeat(59) + EMOJI), null);
+  assert.equal(name(EMOJI.repeat(60)), null);
+  assert.equal(name(EMOJI.repeat(61)), 'nameLong');
+  assert.equal(format('x'.repeat(39) + EMOJI), null);
+  assert.equal(format(EMOJI.repeat(41)), 'formatLong');
+});
+
+test('a long name in a sentence is cut by characters, never through the middle of an emoji', () => {
+  const words = itemWords([{ name: 'a' + EMOJI.repeat(45) }], 0);
+  assert.equal(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(words), false, 'no half of an emoji');
+  assert.ok(words.includes('a' + EMOJI.repeat(39) + '…'));
+});
 
 // ---------- the count of fields stays 204: the list is not a field ----------
 test('the 204 count is untouched: the series list is not one of the settings drawn as fields (141 + 32 + 31)', () => {
@@ -117,9 +139,9 @@ test('limits: one to twenty series; a code of 2 to 40; a name of 2 to 60; a form
 test('item by item the page agrees with the app at the edge of every limit: no value the app takes is refused, none it refuses is taken', () => {
   const cases = {
     id: ['', 'a', 'ab', 'a-', '--', '09', 'a'.repeat(40), 'a'.repeat(41), 'AB', 'a_b', 'a b', 'é1', 'ab\n', ' ab', 'ab '],
-    name: ['', 'a', 'ab', '  ', ' a ', 'x'.repeat(60), 'x'.repeat(61), HOSTILE],
+    name: ['', 'a', 'ab', '  ', ' a ', 'x'.repeat(60), 'x'.repeat(61), HOSTILE, ...EMOJI_NAMES],
     pillar: ['tutorial', 'news', 'experiment', 'Tutorial', '', 'other', '__proto__', 'constructor', 'toString'],
-    format: ['', 'x', 'x'.repeat(40), 'x'.repeat(41)],
+    format: ['', 'x', 'x'.repeat(40), 'x'.repeat(41), ...EMOJI_FORMATS],
     durationSeconds: [9, 10, 11, 100, 179, 180, 181, 0, -5, 9.5, 10.5, 179.5, 1000, 1e3],
     needsDemo: [true, false, 'yes', 1, null, 'false'],
   };
@@ -190,6 +212,15 @@ test('the app\'s refusal names items by their place: "series.2.durationSeconds" 
   assert.equal(problemsOf(['series'], draft).count, null, 'a list within the limits: the size is not blamed');
   assert.deepEqual(problemsOf('not a list', draft), { items: [], count: null });
   assert.deepEqual(problemsOf(undefined, draft), { items: [], count: null });
+});
+
+test('a place exactly one past the end of the list (and far past it) names nothing and does not throw', () => {
+  const draft = SAVED().map((x, i) => ({ uid: `u${i}`, ...x, durationSeconds: String(x.durationSeconds) }));
+  for (const path of [`series.${draft.length}.id`, `series.${draft.length + 1}.name`, 'series.999999999999.id', `series.${draft.length - 1}.id`]) {
+    const found = problemsOf([path], draft);
+    assert.deepEqual(found.items.map((p) => `${p.index}.${p.field}`), path.endsWith(`${draft.length - 1}.id`) ? [`${draft.length - 1}.id`] : [], path);
+  }
+  assert.equal(refusalText(problemsOf([`series.${draft.length}.id`], draft), draft), S.said.refused, 'a refusal that names nothing on the list is said generally');
 });
 
 test('the words of a refusal name the item by its place and its name, say which field and the rule, never the app\'s own text, and stop at three', () => {

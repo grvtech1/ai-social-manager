@@ -48,8 +48,9 @@ test('a laptop gets one small form for each series: every box has its own label 
   const uid = state.draft[0].uid;
   const input = (field) => attrs(items.match(new RegExp(`<(?:input|select)[^>]*id="ser-in-${uid}-${field}"[^>]*>`))[0]);
   assert.deepEqual([input('id').type, input('id').maxlength, input('id').value, input('id').autocapitalize, input('id').spellcheck], ['text', '40', 'ai-in-30', 'off', 'false']);
-  assert.deepEqual([input('name').type, input('name').maxlength, input('name').value], ['text', '60', 'AI in Under a Minute']);
-  assert.deepEqual([input('format').type, input('format').maxlength, input('format').value], ['text', '40', 'explainer']);
+  // the browser counts an emoji as two, the app as one: a box may not stop typing earlier than the app would, so the name and format boxes hold twice the limit (the page checks the real limit)
+  assert.deepEqual([input('name').type, input('name').maxlength, input('name').value], ['text', '120', 'AI in Under a Minute']);
+  assert.deepEqual([input('format').type, input('format').maxlength, input('format').value], ['text', '80', 'explainer']);
   const seconds = input('durationSeconds');
   assert.deepEqual([seconds.type, seconds.min, seconds.max, seconds.step, seconds.inputmode, seconds.value], ['number', '10', '180', '1', 'numeric', '40']);
   assert.match(items, new RegExp(`<select[^>]*id="ser-in-${uid}-pillar"[^>]*>\\s*<option value="tutorial" selected>Tutorial</option><option value="news">News</option><option value="experiment">Experiment</option></select>`));

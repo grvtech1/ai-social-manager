@@ -120,25 +120,27 @@ export function drawPage(view, data, { target, back = null, win, doc, request, l
 
   // The Accounts group: every change acts at once with its own small request (there is no Save for it). A phone sees words only; the app's own
   // "laptop only" answer limits the page the same way.
-  // The keys of the same group are a second live part. The two never write at the same time: each waits while the other has a request running.
+  // The keys of the same group are a second live part. The two never write at the same time: each waits while the other has a request running (and
+  // while the Series list is saving).
   let keys = null;
   const accounts = mountAccounts({
     view, doc, win, request, listen, isAlive, reload,
     phone: () => state.readOnly,
     onPhone: () => { if (!state.readOnly) { state.readOnly = true; paintPage(); } },
-    blocked: () => Boolean(keys?.busy()),
+    blocked: () => Boolean(keys?.busy() || series?.busy()),
   });
   stops.push(() => accounts.destroy());
   keys = mountKeys({
     view, doc, request, listen, isAlive, reload,
     phone: () => state.readOnly,
     onPhone: () => { if (!state.readOnly) { state.readOnly = true; paintPage(); } },
-    blocked: () => accounts.busy(),
+    blocked: () => accounts.busy() || Boolean(series?.busy()),
   });
   stops.push(() => keys.destroy());
 
   // The Series list card of System saves on its own, with its own small request (a whole list under one key, never mixed with the Save bar's changes). It
-  // waits while any other part of the page has a request running, and they wait while it has one. A phone sees words only.
+  // waits while any other part of the page has a request running (and says so), and each of them waits while it has one: the Save bar, the AI switches,
+  // the accounts and the keys. A phone sees words only.
   series = mountSeries({
     view, doc, request, listen, isAlive, reload, initial: data?.settings?.series,
     phone: () => state.readOnly,
