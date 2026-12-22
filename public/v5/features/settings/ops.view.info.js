@@ -94,4 +94,3 @@ export function systemView(state, { timeZone }) {
   const slept = asleep ? plural(asleep, W.asleep) : '';
   return html`${head('system', state)}${sub(W.about)}${lineView('system', last)}${slept ? sub(slept) : ''}<p class="set-hint"><a href="#/settings/safety">${W.link}</a></p>${messageView(state.notes.system, 'system')}`;
 }
-
