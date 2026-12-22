@@ -66,7 +66,7 @@ describe('v5 Script in the browser', { skip }, () => {
     assert.ok(box, `no element ${selector}`);
     const hit = await evalJs(`(() => { const t = document.elementFromPoint(${box.x}, ${box.y}); const e = document.querySelector(${JSON.stringify(selector)}); return t && (e === t || e.contains(t)) ? 'ok' : (t ? t.tagName + '.' + t.className : 'nothing') + ' covers it; busy=' + e.disabled; })()`);
     assert.equal(hit, 'ok', `${selector} is not what the mouse hits`);
-    await pace();
+    await pace(evalJs, selector);
     for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x: box.x, y: box.y, button: 'left', clickCount: 1 });
   };
   const text = (selector) => evalJs(`document.querySelector(${JSON.stringify(selector)})?.textContent.trim() ?? null`);

@@ -122,7 +122,7 @@ describe('v5 Edit in the browser', { skip }, () => {
   const click = async (selector, modifiers = 0) => {
     const box = await evalJs(`(() => { const e = document.querySelector(${JSON.stringify(selector)}); if (!e) return null; e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
     assert.ok(box, `no element ${selector}`);
-    await pace();
+    await pace(evalJs, selector);
     for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x: box.x, y: box.y, button: 'left', clickCount: 1, modifiers });
   };
   const isCut = (i) => `document.querySelector('[data-w="${i}"]')?.classList.contains('cut')`;

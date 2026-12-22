@@ -121,7 +121,7 @@ describe('v5 Make in the browser', { skip }, () => {
   const click = async (selector) => {
     const box = await evalJs(`(() => { const e = document.querySelector(${JSON.stringify(selector)}); if (!e) return null; e.scrollIntoView({ block: 'center', inline: 'center' }); const r = e.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
     assert.ok(box, `no element ${selector}`);
-    await pace();
+    await pace(evalJs, selector);
     for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x: box.x, y: box.y, button: 'left', clickCount: 1 });
   };
   const press = async (key, code, vk) => {
