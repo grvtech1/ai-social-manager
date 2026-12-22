@@ -67,6 +67,7 @@ async function open(t, kind) {
   const writes = [];
   const held = [];
   let holding = '';
+  let failing = '';
   const detail = videoOf(kind);
   const saved = { document: globalThis.document, window: globalThis.window, fetch: globalThis.fetch };
   globalThis.document = { activeElement: null, querySelector: () => ({ content: 't', getAttribute: () => 't' }), addEventListener() {}, createElement: () => place() };
@@ -84,6 +85,10 @@ async function open(t, kind) {
             : path.includes('ai-picks') ? { picks: [], canWrite: true }
               : path.includes('/covers') ? { renderId: 'r1', chosen: null, runs: [{ run: 'run1', candidates: [{ id: 'c1', url: '/files/covers/c1.jpg' }] }] }
                 : [];
+    if (method !== 'GET' && failing && path.endsWith(failing)) {
+      const no = JSON.stringify({ ok: false, error: { code: 'failed', message: 'no' } });
+      return { ok: false, status: 500, headers: { get: () => 'application/json' }, json: async () => JSON.parse(no), text: async () => no };
+    }
     const json = JSON.stringify({ ok: true, data });
     return { ok: true, status: 200, headers: { get: () => 'application/json' }, json: async () => JSON.parse(json), text: async () => json };
   };
@@ -100,6 +105,7 @@ async function open(t, kind) {
   return {
     at, writes, click, inSlot, type, acts, release,
     hold: (path) => { holding = path; },
+    fail: (path) => { failing = path; },
     post: async () => { await click(button({ when: 'now' })); await click(button({}, { id: 'post-go' })); },
     captionSave: async () => { await type('cap-text', 'Words typed now'); await click(button({ cap: 'save' })); if (kind !== 'review') await click(button({ cap: 'confirm' })); },
     cover: async () => { await click(button({ run: 'run1', id: 'c1' }, { classList: { contains: (c) => c === 'cv' } })); if (kind !== 'review') await click(button({ cv: 'confirm' })); },
@@ -185,4 +191,30 @@ test('while a caption save or a cover change is on its way, Approve does not sta
     await p.approve();
     assert.equal(p.writes.filter((w) => w.endsWith('/approve')).length, 0, action);
   }
+});
+
+test('the sentence "wait for the other change" goes when that change ends, done or failed', async (t) => {
+  for (const failed of [false, true]) {
+    for (const [action, path] of Object.entries(WRITES).filter(([name]) => name !== 'cancelVideo')) {
+      const p = await open(t, 'approved');
+      p.hold(path);
+      if (failed) p.fail(path);
+      await p[action]();
+      await p.cancelVideo();
+      assert.ok(p.acts().includes(D.busyElsewhere), action);
+      await p.release();
+      assert.ok(!p.acts().includes(D.busyElsewhere), `${action}, failed: ${failed}`);
+    }
+  }
+});
+
+test('the same sentence in the Approve box goes when a cover change ends', async (t) => {
+  const p = await open(t, 'review');
+  await p.tick();
+  p.hold('/cover');
+  await p.cover();
+  await p.approve();
+  assert.ok(p.at('#p-approve').innerHTML.includes(D.busyElsewhere));
+  await p.release();
+  assert.ok(!p.at('#p-approve').innerHTML.includes(D.busyElsewhere));
 });

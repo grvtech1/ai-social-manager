@@ -72,6 +72,7 @@ export const approveSlot = Object.freeze({
     el.addEventListener('click', async (ev) => {
       if (busy) return;
       if (asking && ev.target.closest('[data-ask]')) { keepBack(); return; }
+      if (asking && ev.target.closest('[data-go]')) { el.querySelector('[data-ask]')?.focus(); return; }
       const yes = asking && Boolean(ev.target.closest('[data-yes]'));
       if (!yes && (asking || !ev.target.closest('[data-go]'))) return;
       const body = approveModel(detail, ticks)?.body;
@@ -105,6 +106,12 @@ export const approveSlot = Object.freeze({
     draw();
     return Object.freeze({
       cleanup: () => { alive = false; stop.abort(); },
+      /** Takes this sentence off the box when it is the one shown: what it said is over. */
+      unsay: (sentence) => {
+        if (say !== sentence) return;
+        say = '';
+        draw();
+      },
       /** His first box not yet ticked, or null. */
       focusTarget: () => el.querySelector('input[type="checkbox"]:not(:checked)'),
     });

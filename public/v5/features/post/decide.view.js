@@ -26,13 +26,14 @@ function question(choices, state) {
 
 /** The Reject and Cancel video buttons (only where offered), the open question, or what went wrong. */
 export function actsView(choices, state) {
-  const locked = Boolean(state.busy || state.step || state.stale);
+  // With a question open they are aria-disabled, so a second press still arrives (and goes to the keep button). Otherwise off is off.
+  const locked = state.step ? waiting(true) : off(state.busy || state.stale);
   // A page that could not be read again keeps the buttons it had, switched off. Reject waits for the job list.
   const buttons = ['reject', 'cancel'].filter((kind) => choices[kind] && (kind !== 'reject' || state.jobs === 'idle'));
   const why = choices.reject ? D.jobs[state.jobs] : undefined;
   const noReject = why && why !== state.error ? html`<p class="d">${why}</p>` : '';
   const row = buttons.length
-    ? html`<div class="pd-acts">${buttons.map((kind) => html`<button type="button" class="btn sm pa-btn" data-pd="${kind}"${off(locked)}>${D[kind].button}</button>`)}</div>`
+    ? html`<div class="pd-acts">${buttons.map((kind) => html`<button type="button" class="btn sm pa-btn" data-pd="${kind}"${locked}>${D[kind].button}</button>`)}</div>`
     : '';
   const failure = state.error && !state.step ? html`<p class="say bad" id="pd-err" role="alert" tabindex="-1">${state.error}</p>` : '';
   return html`${row}${noReject}${state.step ? question(choices, state) : ''}${failure}`;

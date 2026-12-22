@@ -91,10 +91,13 @@ export async function mount(view, route) {
   };
 
   // ---- After Post: Change time, Try again, I posted it myself, Not on my account, Cancel this post, Export (after-post.flow.js) ----
-  const wire = createAfterWire({ id, api, $, here, state: () => st, load: () => load() }); // after-post.wire.js: the flow, its drawing and its focus
+  const wire = createAfterWire({ id, api, $, here, state: () => st, load: () => load(), ended: () => settle() }); // after-post.wire.js: the flow, its drawing and its focus
   // ---- This video: Approve, Reject, Cancel video (decide.wire.js). One request at a time on the whole screen (post.gate.js) ----
   const others = () => ({ publish: st.busy, caption: st.capBusy, cover: st.coverBusy, afterPost: wire.flow.state().busy });
   const decideWire = createDecideWire({ id, api, $, here, state: () => st, load: () => load(), blocked: () => anyInFlight(others()), captionDirty: () => changed() });
+  // A change ended, done or failed: once nothing is on its way, a sentence that said to wait for it goes.
+  const settle = () => { if (!anyInFlight({ ...others(), ...decideWire.flags() })) decideWire.settled(); };
+  const ended = (patch) => { set(patch); settle(); };
   const may = (press) => mayPress(press, { ...others(), ...decideWire.flags() });
   /** A flagged screen's "Play from" button of the Approve box: the preview jumps there and plays. */
   function playFrom(t) {
@@ -190,13 +193,13 @@ export async function mount(view, route) {
     try {
       await calls.publish(id, a.body);
       const done = doneText({ platforms: a.body.platforms, mode: a.mode, when: a.mode === 'now' ? '' : whenLabel(st.choice === 'slot' ? st.data.slot : st.picked, { tz: st.data.tz }) });
-      set({ busy: false });
+      ended({ busy: false });
       await load().catch(() => {});
       if (!here()) return;
       set({ done }); drawHead(); syncCapButtons();
     } catch (err) {
       if (!here()) return;
-      set({ busy: false, error: fmt(P.failed, { why: why(err) }) }); drawHead(); syncCapButtons();
+      ended({ busy: false, error: fmt(P.failed, { why: why(err) }) }); drawHead(); syncCapButtons();
     }
   }
 
@@ -240,10 +243,10 @@ export async function mount(view, route) {
       saved = await calls.savePackage(id, checked.pkg, st.data.versionId);
     } catch (err) {
       if (!here()) return;
-      set({ capBusy: false, capError: err?.code === 'version_stale' ? C.changedElsewhere : fmt(C.failed, { why: why(err) }) }); drawCaption();
+      ended({ capBusy: false, capError: err?.code === 'version_stale' ? C.changedElsewhere : fmt(C.failed, { why: why(err) }) }); drawCaption();
       return;
     }
-    set({ capBusy: false });
+    ended({ capBusy: false });
     forgetPlatform(drafts, writer, id, savedTab, heldKept); // saved: the kept typing of these fields is no longer needed
     try {
       await load();
@@ -296,7 +299,7 @@ export async function mount(view, route) {
         set({ covers, ...(await readPicks(covers)) });
       }
     }
-    set({ coverBusy: false });
+    ended({ coverBusy: false });
     if (here()) drawCover();
   }
 

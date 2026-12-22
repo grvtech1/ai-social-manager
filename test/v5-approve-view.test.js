@@ -85,3 +85,10 @@ test('each screen shows its picture (a still from this app only) and a button pe
   // Each screen is a group named after it, so two "Play from" buttons are told apart by a screen reader.
   assert.match(m, /<div class="ap-screen" role="group" aria-label="tab &lt;x&gt;.png">/);
 });
+
+test('with its question open, Approve is off with aria-disabled: a second press on it can be answered', () => {
+  const d = detail({ qc: { ...detail().qc, checks: [check('creator.visuals', 'manual')] }, qcOverridable: [], qcAccept: null });
+  const m = draw(d, tickBox(d, freshTicks(d, EMPTY_TICKS), 'creator.visuals', true), { asking: true });
+  assert.match(m, /data-go aria-disabled="true">Approve version 3<\/button>/);
+  assert.doesNotMatch(m, /data-go[^>]*\sdisabled/);
+});

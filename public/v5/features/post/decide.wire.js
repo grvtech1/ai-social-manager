@@ -31,9 +31,12 @@ export function createDecideWire({ id, api, $, here, state, load, blocked = () =
     const el = $('#p-decide-acts');
     if (!el) return;
     const active = globalThis.document?.activeElement;
-    const held = active && el.contains(active) ? (active.id === 'pd-why' ? '#pd-why' : active.dataset?.pd && `[data-pd="${active.dataset.pd}"]`) : '';
+    const own = active && ['pd-why', 'pd-err'].includes(active.id) ? `#${active.id}` : active?.dataset?.pd && `[data-pd="${active.dataset.pd}"]`;
+    const held = active && el.contains(active) ? own : '';
     el.innerHTML = String(actsView(videoChoices(detail()), flow.state()));
-    if (held) el.querySelector(held)?.focus();
+    if (!held) return;
+    // The sentence he was on can go (its change ended): then the button that had asked, else the status line.
+    (el.querySelector(held) ?? el.querySelector(`[data-pd="${flow.state().opener}"]`) ?? $('#p-decide-say'))?.focus();
   }
 
   function applyFocus(s) {
@@ -109,7 +112,15 @@ export function createDecideWire({ id, api, $, here, state, load, blocked = () =
     const kind = t.dataset.pd;
     if (kind === 'no') return flow.cancel();
     if (kind === 'go') return flow.submit($('#p-decide-acts')?.querySelector('#pd-why')?.value);
+    // A second press on an opener while its question is open: to the keep button, nothing else.
+    if (flow.state().step) return $('#p-decide-acts')?.querySelector('[data-pd="no"]')?.focus();
     return flow.press(kind);
+  }
+
+  /** A change elsewhere on the screen has ended: a sentence that told him to wait for it is not true any more. */
+  function settled() {
+    flow.settled();
+    slot?.unsay(D.busyElsewhere);
   }
 
   /** Escape inside the open question closes it, as the keep button does. true = handled. */
@@ -131,7 +142,7 @@ export function createDecideWire({ id, api, $, here, state, load, blocked = () =
 
   const flags = () => ({ decision: flow.state().busy, approval: approving });
   return Object.freeze({
-    afterLoad, onClick, onKey, onInput, flags,
+    afterLoad, onClick, onKey, onInput, flags, settled,
     busy: () => anyInFlight(flags()),
     stop: dropSlot,
   });

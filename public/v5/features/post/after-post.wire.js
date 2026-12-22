@@ -12,7 +12,7 @@ const EXPORT = Object.freeze({ kind: 'export' });
 const FIELD_OF = Object.freeze({ 'after-date': 'date', 'after-time': 'time', 'after-url': 'url' });
 const buttonOf = ({ kind, key }) => `[data-after="${kind}"]${key ? `[data-key="${key}"]` : ''}`;
 
-export function createAfterWire({ id, api, $, here, state, load, now = Date.now }) {
+export function createAfterWire({ id, api, $, here, state, load, ended = () => {}, now = Date.now }) {
   /** The posts as the screen shows them: a send is not offered where the platform cannot take the video. */
   const shown = () => (state().data ? linesFor(state().data.states, state().rows) : []);
   /** The button of this kind (on this platform) in the video as it is now; Export is one button for the whole video. */
@@ -21,7 +21,7 @@ export function createAfterWire({ id, api, $, here, state, load, now = Date.now 
 
   const flow = createAfterPost({
     calls: afterApi(api), contentId: id, reload: () => load(), find, context: () => ({ tz: state().data.tz, posts: state().raw?.posts ?? [] }), now, phone,
-    onChange: (s) => { if (!here()) return; draw(); applyFocus(s); },
+    onChange: (s) => { if (!here()) return; draw(); applyFocus(s); if (!s.busy) ended(); },
   });
 
   function draw() {

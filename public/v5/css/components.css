@@ -17,7 +17,7 @@
 .btn.k { background: var(--ink); color: #fff; }
 .btn.k svg { color: var(--yellow); }
 .btn.sm { height: 32px; padding: 0 11px; font-size: 13px; border-radius: 10px; }
-.btn[disabled], .btn.y[disabled] { background: var(--well); border: 1.5px dashed var(--dash); color: var(--muted); cursor: not-allowed; transform: none; }
+.btn[disabled], .btn.y[disabled], .btn[aria-disabled="true"]:not([aria-busy="true"]) { background: var(--well); border: 1.5px dashed var(--dash); color: var(--muted); cursor: not-allowed; transform: none; }
 .btn.y[disabled][aria-busy="true"] { background: var(--yellow); border: 1.5px solid var(--ink); color: var(--ink); cursor: default; transform: none; } /* at work, not unavailable */
 
 /* chips */

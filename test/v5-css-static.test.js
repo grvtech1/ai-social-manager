@@ -312,3 +312,8 @@ test('every v5 stylesheet closes every block it opens', () => {
     assert.equal(depth, 0, `${name}: a block is never closed`);
   }
 });
+
+test('a button that is off with aria-disabled looks like a disabled one; one that is at work (aria-busy) keeps its look', () => {
+  const sels = rules(read('components.css')).find((r) => r.selector.split(',').map((s) => s.trim()).includes('.btn[disabled]'))?.selector;
+  assert.ok(sels?.split(',').map((s) => s.trim()).includes('.btn[aria-disabled="true"]:not([aria-busy="true"])'), sels);
+});

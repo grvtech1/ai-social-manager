@@ -114,7 +114,7 @@ test('Approve asks first: keep button focused, the words say nothing is posted, 
   assert.match(s.approve.innerHTML, /Approve version 3\?/);
   assert.match(s.approve.innerHTML, /Nothing is posted or scheduled/);
   assert.ok(s.approve.innerHTML.indexOf('data-ask') < s.approve.innerHTML.indexOf('data-yes'));
-  assert.match(s.approve.innerHTML, /data-go[^>]*disabled/, 'a double tap lands on a button that is off');
+  assert.match(s.approve.innerHTML, /data-go aria-disabled="true">/, 'off, yet it still takes a press');
   assert.ok(s.log.includes('approve [data-ask]'));
   await s.approve.emit('keydown', { key: 'Escape', preventDefault: () => {} });
   assert.doesNotMatch(s.approve.innerHTML, /data-yes/);
@@ -358,4 +358,56 @@ test('"approve it below" is said only when there is a box below', () => {
   assert.equal(reasonNoOk({ ...detailOf(), urls: { video: null } }), STRINGS.post.noOk);
   assert.equal(reasonNoOk(detailOf({ state: 'approved' })), STRINGS.post.noOk);
   assert.equal(reasonNoOk(undefined), STRINGS.post.noOk);
+});
+
+test('a second press on Approve while its question is open goes to the keep button: nothing sent, the question stays', async () => {
+  const s = await setup();
+  await ticked(s);
+  await press(s.approve, 'data-go');
+  s.log.length = 0;
+  await press(s.approve, 'data-go');
+  assert.deepEqual(s.log, ['approve [data-ask]']);
+  assert.match(s.approve.innerHTML, /data-yes/);
+  assert.equal(s.writes().length, 0);
+});
+
+test('Reject and Cancel video stay pressable but off while a question is open, and a press goes to its keep button', async () => {
+  const s = await setup();
+  s.wire.onClick(control('data-pd', 'cancel'));
+  for (const kind of ['reject', 'cancel']) assert.match(acts(s), new RegExp(`data-pd="${kind}" aria-disabled="true">`), kind);
+  for (const kind of ['cancel', 'reject']) {
+    s.log.length = 0;
+    await s.wire.onClick(control('data-pd', kind));
+    assert.deepEqual(s.log, ['acts [data-pd="no"]'], kind);
+  }
+  assert.doesNotMatch(acts(s), /pd-why/, 'the open question did not change');
+  assert.equal(s.writes().length, 0);
+});
+
+test('when the change he was told to wait for ends, the sentence goes: in the buttons and in the Approve box', async () => {
+  let busy = true;
+  const s = await setup({}, { other: () => busy });
+  await ticked(s);
+  await s.wire.onClick(control('data-pd', 'cancel'));
+  await press(s.approve, 'data-go');
+  assert.ok(acts(s).includes(D.busyElsewhere) && s.approve.innerHTML.includes(D.busyElsewhere));
+  busy = false;
+  s.wire.settled();
+  assert.ok(!acts(s).includes(D.busyElsewhere));
+  assert.ok(!s.approve.innerHTML.includes(D.busyElsewhere));
+  assert.match(s.approve.innerHTML, /data-go/);
+});
+
+test('the sentence that goes had the focus: the focus moves to a place that is still there, not to the page body', async () => {
+  const s = await setup({}, { other: () => true });
+  await s.wire.onClick(control('data-pd', 'cancel'));
+  s.places['#p-decide-acts'].contains = () => true;
+  globalThis.document.activeElement = { id: 'pd-err', dataset: {} };
+  s.log.length = 0;
+  try {
+    s.wire.settled();
+  } finally {
+    globalThis.document.activeElement = null;
+  }
+  assert.deepEqual(s.log, ['acts [data-pd="cancel"]']);
 });

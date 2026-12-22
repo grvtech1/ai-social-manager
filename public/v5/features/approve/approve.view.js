@@ -42,9 +42,9 @@ function question(m, busy) {
 
 function goButton(m, busy, asking) {
   const label = busy && !asking ? A.busy : m.versionNo ? fmt(A.button, { n: m.versionNo }) : A.buttonNoNo;
-  // With the question open it stays in place, off: a double tap lands on it, never on the question's own button.
-  if (asking) return html`<button type="button" class="btn k ap-go" data-go disabled>${label}</button>`;
-  // While approving the button keeps the focus (aria-disabled, not disabled); the slot ignores presses then.
+  // With the question open, and while approving, it is aria-disabled, not disabled: it keeps the focus and a press still reaches the slot,
+  // which sends a second press to the keep button (and ignores every press while approving).
+  if (asking) return html`<button type="button" class="btn k ap-go" data-go aria-disabled="true">${label}</button>`;
   if (busy) return html`<button type="button" class="btn k ap-go" data-go aria-disabled="true" aria-busy="true">${label}</button>`;
   return html`<button type="button" class="btn k ap-go" data-go${on(!m.enabled, 'disabled')}${m.enabled ? '' : html` aria-describedby="ap-why"`}>${label}</button>`;
 }

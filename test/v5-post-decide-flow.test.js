@@ -228,3 +228,20 @@ test('the reject words name the stage as the app names it', async () => {
   assert.ok(view().includes(STRINGS.post.stageNames[1]));
   assert.doesNotMatch(view(), /\{stage\}|back to Record/i);
 });
+
+test('the sentence about another change goes when the video is read again, or when that change ends; others stay', async () => {
+  let other = true;
+  const { flow } = await setup({}, { blocked: () => other });
+  await flow.press('cancel');
+  assert.equal(flow.state().error, D.busyElsewhere);
+  flow.refresh();
+  assert.equal(flow.state().error, '');
+  await flow.press('cancel');
+  flow.settled();
+  assert.equal(flow.state().error, '');
+  other = false;
+  await flow.press('reject');
+  await flow.submit('');
+  flow.settled();
+  assert.equal(flow.state().error, D.reject.need, 'another sentence is not touched');
+});

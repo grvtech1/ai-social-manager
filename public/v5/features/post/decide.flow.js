@@ -39,7 +39,7 @@ export function createDecide({ calls, contentId, reload, detail, blocked = () =>
   async function press(kind) {
     if (st.busy || st.step || st.stale || !KINDS.has(kind) || !offered(kind)) return;
     if (kind === 'reject' && st.jobs && st.jobs !== 'idle') return;
-    if (blocked()) { set({ error: D.busyElsewhere, focus: 'error' }); return; }
+    if (blocked()) { set({ opener: kind, error: D.busyElsewhere, focus: 'error' }); return; }
     set({ step: kind, opener: kind, error: '', done: '', focus: 'confirm' });
   }
 
@@ -93,11 +93,15 @@ export function createDecide({ calls, contentId, reload, detail, blocked = () =>
   function refresh() {
     if (st.busy) return st;
     const gone = st.step && !offered(st.step);
-    return assign({ focus: '', done: '', stale: false, error: gone ? D.changed : st.stale ? '' : st.error, step: gone ? null : st.step });
+    const old = st.stale || st.error === D.busyElsewhere; // a sentence about a reading or a change that is over
+    return assign({ focus: '', done: '', stale: false, error: gone ? D.changed : old ? '' : st.error, step: gone ? null : st.step });
   }
+
+  /** Another change on the screen has ended: the sentence that said to wait for it goes. */
+  const settled = () => (st.error === D.busyElsewhere ? set({ error: '' }) : st);
 
   /** The page could not read the video after a change made elsewhere on it (Approve): nothing more is offered until it is opened again. */
   const lost = () => set({ step: null, stale: true, error: D.unread, focus: 'error' });
 
-  return Object.freeze({ state: () => st, press, typed, submit, cancel, refresh, lost, checkJobs });
+  return Object.freeze({ state: () => st, press, typed, submit, cancel, refresh, settled, lost, checkJobs });
 }
