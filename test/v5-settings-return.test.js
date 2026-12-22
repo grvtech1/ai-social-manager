@@ -147,7 +147,7 @@ test('pageView: with a return target there is one link, right after the title an
   assert.match(mine[0].attrs, /class="tlink"/);
   assert.ok(out.indexOf('id="set-h"') < out.indexOf('id="set-back"'), 'after the title');
   assert.ok(out.indexOf('id="set-back"') < out.indexOf('class="set-intro"'), 'before the intro and the first control');
-  assert.doesNotMatch(String(pageView(model, { current: 'reel-engine' })), /set-back/);
+  assert.doesNotMatch(String(pageView(model, { current: 'reel-engine' })), /id="set-back"/); // the id, not the text: a field id such as set-backup-keep starts the same way
   const noNumber = String(pageView(model, { current: 'reel-engine', back: { ...back, n: null } }));
   assert.match(noNumber, />Back to your video</);
 });
@@ -184,7 +184,7 @@ test('the page reads the return target from its address; the link is drawn and a
   r.stop();
   for (const bad of ['https://evil.example/', 'javascript:alert(1)', '#/settings', '#//evil.example', encodeURIComponent('#/make/cnt_x1'), '', undefined, '#/make/cnt_x1?shot=l3&n=0']) {
     const h = await rig({ route: ROUTE(bad) });
-    assert.doesNotMatch(h.view.innerHTML, /set-back/, `no link for ${String(bad)}`);
+    assert.doesNotMatch(h.view.innerHTML, /id="set-back"/, `no link for ${String(bad)}`);
     h.flip('engineReels.shotPromotion');
     assert.doesNotMatch(h.barHtml(), /save-back/, `no Save and go back for ${String(bad)}`);
     await h.press('save-back');

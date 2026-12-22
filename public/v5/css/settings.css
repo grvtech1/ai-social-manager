@@ -60,7 +60,8 @@ textarea.set-in { min-height: 96px; resize: vertical; }
 .set-more summary { display: flex; align-items: center; min-height: 44px; font-weight: 700; font-size: 13.5px; cursor: pointer; }
 .set-more .set-fields { margin-top: 12px; }
 
-.set-ro { display: flex; justify-content: space-between; gap: 16px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.set-ro { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 16px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.set-ro-note { flex: 1 0 100%; margin: 0; }
 .set-ro-l { font-weight: 700; }
 .set-ro-v { color: var(--muted); text-align: right; white-space: pre-wrap; overflow-wrap: anywhere; }
 
@@ -273,4 +274,22 @@ textarea.set-in { min-height: 96px; resize: vertical; }
   .ops-fields { grid-template-columns: minmax(0, 1fr); }
   .ops-act .btn, .ops-confirm .btn, .ops-msg .btn, .ops-state .btn, .ops-head .btn { white-space: normal; height: auto; min-height: 44px; padding-top: 8px; padding-bottom: 8px; text-align: left; }
   .ops-stat { flex: 1 1 100%; min-width: 0; }
+/* UI3 Settings B3 System: the one plain line under a card whose buttons live under Operations (after its fields, so it gets space above). */
+.set-card .set-ops { margin: 12px 0 0; max-width: 70ch; min-width: 0; overflow-wrap: anywhere; }
+
+/* UI3 Settings B3 System: the Series list card. One column at every width; each series is its own small bordered form; a phone reads the same list as words.
+   Buttons, messages and the question reuse the Accounts classes above (44 px targets, wrapping text, no sideways scroll). */
+.ser-slot { min-width: 0; }
+.ser-card:focus { outline: 2px solid var(--ink); outline-offset: 2px; }
+.ser-list { list-style: none; display: grid; gap: 14px; margin: 12px 0 0; max-width: 640px; }
+.ser-item { min-width: 0; padding: 12px 14px; border: 1.5px solid var(--line); border-radius: 16px; background: var(--card); overflow-wrap: anywhere; }
+.ser-fs { min-width: 0; margin: 0; padding: 0; border: 0; display: grid; gap: 14px; }
+.ser-legend { padding: 0; font-weight: 900; font-size: 14px; }
+.ser-field { min-width: 0; }
+.ser-ro-item { display: grid; gap: 2px; }
+.ser-count { margin: 12px 0 0; }
+.ser-card .acc-act .btn, .ser-card .acc-confirm .btn, .ser-card .acc-msg .btn, .ser-card .acc-state .btn { min-height: 44px; }
+.ser-card .acc-msg, .ser-card .acc-state, .ser-card .acc-confirm { min-width: 0; overflow-wrap: anywhere; }
+@media (max-width: 640px) {
+  .set-ro-note { flex: 0 0 auto; } /* in a column the note is one more line, not a full-height box */
 }

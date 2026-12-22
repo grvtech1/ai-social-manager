@@ -10,14 +10,16 @@ import { partOf } from './accounts.model.js';
 import { slotOf as keySlotOf } from './keys.model.js';
 import { partOf as personalPartOf } from './personal.model.js';
 import { partOf as opsPartOf } from './ops.model.js';
+import { SYSTEM_CARDS, parseSystem } from './system.model.js';
+import { SERIES_PART } from './series.model.js';
 
 export { createEditStore, buildPatch, valueNow, isShown, formatControl };
 
 /**
  * The groups, in the order of the menu: Safety first (the stop and the pauses), then the Reel engine and sound, then the older sections in their
- * older order (AI sits where the older Settings had it, before the publishing rules; Accounts follows AI).
+ * older order (AI sits where the older Settings had it, before the publishing rules; Accounts follows AI, System follows Accounts).
  */
-export const GROUP_IDS = Object.freeze(['safety', 'reel-engine', 'brand', 'voice', 'ai', 'accounts', 'personal', 'operations', 'rules']);
+export const GROUP_IDS = Object.freeze(['safety', 'reel-engine', 'brand', 'voice', 'ai', 'accounts', 'personal', 'system', 'operations', 'rules']);
 
 /** The groups that open with a live part drawn by its own file (the stop and the pauses; the AI chooser and instant switches; the accounts and phone access; the voice, photo and memory; the jobs, backups and clean-up): the page leaves a slot for it. */
 export const LIVE_GROUPS = Object.freeze(['safety', 'ai', 'accounts', 'personal', 'operations']);
@@ -41,6 +43,7 @@ export const CARDS = Object.freeze([
   ...cardsOf('brand', 'brand'),
   ...cardsOf('voice', 'voice', WITH_REEL),
   ...AI_CARDS,
+  ...SYSTEM_CARDS,
   ...cardsOf('rules', 'rules'),
 ]);
 
@@ -62,6 +65,7 @@ export const defOf = (path) => (typeof path === 'string' && GROUP_OF_FIELD.has(p
 export function resolveTarget(rest = [], params = {}) {
   const field = typeof params?.field === 'string' && GROUP_OF_FIELD.has(params.field) ? params.field : null;
   const named = Array.isArray(rest) && GROUP_IDS.includes(rest[0]) ? rest[0] : null;
+  if (!field && params?.field === SERIES_PART) return { group: 'system', field: SERIES_PART }; // the Series list card of the System group (a part, not a setting)
   if (!field && named === 'accounts') return { group: 'accounts', field: partOf(params?.field) ?? keySlotOf(params?.field) };
   if (!field && named === 'personal') return { group: 'personal', field: personalPartOf(params?.field) }; // a card of the Personalization group: it only scrolls there
   if (!field && named === 'operations') return { group: 'operations', field: opsPartOf(params?.field) }; // a card of the Operations group, from a fixed list
@@ -101,6 +105,8 @@ function keepSavedOrder(picked, saved) {
 
 /** What a control's raw value becomes: { value, error } (error is a key the view turns into words, or null). `saved` = the saved value, for tick lists. */
 export function parseFor(def, raw, saved) {
+  const own = parseSystem(def, raw); // System: whole numbers, the list of hours and the two topic lists have the server's own limits
+  if (own) return own;
   const parsed = parseControl(AS_TEXT.has(def.kind) ? 'text' : def.kind, raw, def);
   if (def.trim && typeof parsed.value === 'string') return { ...parsed, value: parsed.value.trim() }; // the AI text boxes drop a stray space (an address)
   return def.kind === 'multi' ? { ...parsed, value: keepSavedOrder(parsed.value, saved) } : parsed;

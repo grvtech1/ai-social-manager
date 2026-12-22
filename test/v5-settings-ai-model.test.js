@@ -76,7 +76,7 @@ test('the Claude-only settings wait on the main AI being Claude, as in the older
 });
 
 test('the group list now has six groups: Safety, Reel engine, Brand, Voice, AI (older order), Publishing rules', () => {
-  assert.deepEqual(GROUP_IDS, ['safety', 'reel-engine', 'brand', 'voice', 'ai', 'accounts', 'personal', 'operations', 'rules']);
+  assert.deepEqual(GROUP_IDS, ['safety', 'reel-engine', 'brand', 'voice', 'ai', 'accounts', 'personal', 'system', 'operations', 'rules']);
   assert.deepEqual(GROUPS.map((g) => g.id), GROUP_IDS);
   assert.deepEqual(LIVE_GROUPS, ['safety', 'ai', 'accounts', 'personal', 'operations']);
   assert.deepEqual(GROUPS.find((g) => g.id === 'ai').cards.map((c) => c.id), AI_CARDS.map((c) => c.id));

@@ -52,16 +52,29 @@ test('ruleText: every common rule of the server\'s checks becomes a plain senten
     'Too small: expected string to have >=2 characters': 'use at least 2 characters',
     'Too big: expected string to have <=60 characters': 'use at most 60 characters',
     'Too big: expected array to have <=20 items': 'use at most 20 items',
-    'Too small: expected array to have >=1 items': 'use at least 1 items',
+    'Too small: expected array to have >=1 items': 'use at least 1 item',
     'Invalid option: expected one of "x"|"y"': 'choose one of the listed options',
     'Invalid input: expected int, received number': 'use a whole number',
     'Invalid input: expected number, received string': 'use a number',
     'Invalid input: expected boolean, received string': 'turn it on or off',
     'Invalid input': 'this value is not accepted',
+    'Invalid string: must match pattern /^[a-z0-9-]{2,40}$/': 'this value is not accepted',
   };
   for (const [message, plain] of Object.entries(cases)) assert.equal(ruleText(message), plain, message);
   assert.equal(ruleText('Pick at most three platforms'), 'Pick at most three platforms', 'a custom plain sentence is kept');
   for (const text of Object.values(cases)) assert.doesNotMatch(text, /expected|received|zod|<=|>=/);
+});
+
+test('ruleText: a count of one is singular ("1 item"), every other count is plural ("2 items", "0 items", "20 items")', () => {
+  const at = (bound, n) => ruleText(`Too ${bound === '>=' ? 'small' : 'big'}: expected array to have ${bound}${n} items`);
+  assert.equal(at('>=', 1), 'use at least 1 item');
+  assert.equal(at('<=', 1), 'use at most 1 item');
+  for (const n of [0, 2, 6, 20, 100]) {
+    assert.equal(at('>=', n), `use at least ${n} items`);
+    assert.equal(at('<=', n), `use at most ${n} items`);
+  }
+  assert.equal(at('>=', 10), 'use at least 10 items', 'a number that only ends in 1 is not singular');
+  assert.equal(at('>=', 11), 'use at least 11 items');
 });
 
 test('B-5: a stale page (csrf, bad_origin) says it is out of date and what to do; the word CSRF is not on screen', () => {

@@ -5,6 +5,7 @@ import { STRINGS as V2 } from '../../../v2/strings/en.js';
 import { settings as W } from '../../strings/en.settings.js';
 import { refusalText, defOf } from './settings.model.js';
 import { aiWords } from './ai.words.js';
+import { systemWords } from './system.words.js';
 import { fmt } from '../../strings/en.js';
 
 const T = V2.settingsB;
@@ -12,21 +13,23 @@ const SERVER_WORDS = 'Settings are invalid';
 const MOST_NAMED = 3;
 const own = (obj, key) => Object.hasOwn(obj, key);
 
+const count = (n) => `${n} ${Number(n) === 1 ? 'item' : 'items'}`; // "1 item", "2 items"
+
 // The server checks with zod; each message shape is turned into a plain rule. A shape not known here is never shown as it is.
 const RULES = Object.freeze([
   [/expected number to be <=\s*([\d.]+)/i, (m) => `use a number of ${m[1]} or less`],
   [/expected number to be >=\s*([\d.]+)/i, (m) => `use a number of ${m[1]} or more`],
   [/expected string to have >=\s*(\d+) char/i, (m) => `use at least ${m[1]} characters`],
   [/expected string to have <=\s*(\d+) char/i, (m) => `use at most ${m[1]} characters`],
-  [/expected array to have >=\s*(\d+) item/i, (m) => `use at least ${m[1]} items`],
-  [/expected array to have <=\s*(\d+) item/i, (m) => `use at most ${m[1]} items`],
+  [/expected array to have >=\s*(\d+) item/i, (m) => `use at least ${count(m[1])}`],
+  [/expected array to have <=\s*(\d+) item/i, (m) => `use at most ${count(m[1])}`],
   [/^Invalid option/i, () => 'choose one of the listed options'],
   [/expected int\b/i, () => 'use a whole number'],
   [/expected number\b/i, () => 'use a number'],
   [/expected boolean\b/i, () => 'turn it on or off'],
 ]);
 const GENERIC = 'this value is not accepted';
-const CHECKER_WORDS = /^(Too (big|small)|Invalid (input|option|value)|Expected |Required)/i;
+const CHECKER_WORDS = /^(Too (big|small)|Invalid (input|option|value|string)|Expected |Required)/i;
 
 /** One server rule in plain words (a custom sentence of the server, with no checker words in it, is kept). */
 export function ruleText(message) {
@@ -40,7 +43,7 @@ export function ruleText(message) {
 
 const capital = (text) => text.charAt(0).toUpperCase() + text.slice(1);
 
-const labelOf = (path) => (own(T.f, path) ? T.f[path].label : aiWords(path)?.label ?? null); // the AI fields' words are the older AI screen's
+const labelOf = (path) => (own(T.f, path) ? T.f[path].label : aiWords(path)?.label ?? systemWords(path)?.label ?? null); // the AI and System fields' words are the older screens'
 
 /** The longest part of a path that is a setting this screen has words for ("a.b.list.3" -> "a.b.list"), else null. */
 function knownPart(path) {

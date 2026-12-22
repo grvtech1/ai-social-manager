@@ -284,7 +284,7 @@ test('an error gets its sentence from its code and status only', () => {
 });
 
 test('the group is registered right after Accounts and before Publishing rules, is a live group with no field cards, and has its name and line; a link opens it on a card or on nothing', () => {
-  assert.deepEqual(GROUP_IDS.slice(GROUP_IDS.indexOf('accounts'), GROUP_IDS.indexOf('accounts') + 3), ['accounts', 'personal', 'rules']);
+  assert.deepEqual(GROUP_IDS.slice(GROUP_IDS.indexOf('accounts'), GROUP_IDS.indexOf('accounts') + 2), ['accounts', 'personal']);
   assert.ok(LIVE_GROUPS.includes('personal'));
   assert.deepEqual(GROUPS.find((g) => g.id === 'personal').cards, [], 'its cards are drawn by its own file, so no older field is drawn twice');
   assert.equal(W.groups.personal, 'Personalization');

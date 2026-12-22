@@ -23,7 +23,7 @@ const saved = () => ({
     brand: { name: 'Demo <b>Channel</b>', colors: { primary: '#3b63ff' } },
     audience: { language: 'hinglish' },
     ai: { debugToken: FAKE_SECRET }, // a value the screen never draws (the AI fields it does draw are held by v5-settings-ai-view)
-    backup: { copyToDir: FAKE_PRIVATE },
+    risoReels: { workDir: FAKE_PRIVATE }, // a laptop-only folder the server will not change over the web: no field draws it (the backup folder, a System field, is drawn and held by v5-settings-system-view)
     secrets: { anthropic_api_key: FAKE_SECRET },
   },
   memory: { doList: ['Short lines'], avoidList: [], vocabulary: [], notes: 'Keep it plain' },
@@ -39,9 +39,9 @@ test('the page has one h1, the eight groups in order in the menu (Safety first),
   assert.equal(out.match(/<h1\b/g).length, 1);
   assert.match(out, new RegExp(`<h1[^>]*>${W.title}</h1>`));
   const nav = [...out.matchAll(/<button[^>]*data-go="([\w-]+)"/g)].map((m) => m[1]);
-  assert.deepEqual(nav, ['safety', 'reel-engine', 'brand', 'voice', 'ai', 'accounts', 'personal', 'operations', 'rules']);
+  assert.deepEqual(nav, ['safety', 'reel-engine', 'brand', 'voice', 'ai', 'accounts', 'personal', 'system', 'operations', 'rules']);
   const panels = [...out.matchAll(/<section class="set-panel"([^>]*)>/g)].map((m) => attrs(m[1]));
-  assert.deepEqual(panels.map((p) => p.id), ['set-p-safety', 'set-p-reel-engine', 'set-p-brand', 'set-p-voice', 'set-p-ai', 'set-p-accounts', 'set-p-personal', 'set-p-operations', 'set-p-rules']);
+  assert.deepEqual(panels.map((p) => p.id), ['set-p-safety', 'set-p-reel-engine', 'set-p-brand', 'set-p-voice', 'set-p-ai', 'set-p-accounts', 'set-p-personal', 'set-p-system', 'set-p-operations', 'set-p-rules']);
   assert.deepEqual(panels.map((p) => 'hidden' in p || /\shidden\b/.test(out.match(new RegExp(`<section class="set-panel"[^>]*id="${p.id}"[^>]*>`))[0])), [false, ...panels.slice(1).map(() => true)]);
   assert.match(out, /data-go="safety"[^>]*aria-current="true"/);
   assert.doesNotMatch(out.match(/data-go="brand"[^>]*>/)[0], /aria-current/);
@@ -55,7 +55,7 @@ test('the Safety panel leaves one slot for its own file, with the group name and
   assert.match(safety, /<div class="saf-slot" data-slot="safety"><\/div>/);
   assert.doesNotMatch(safety, /class="set-ctl|class="set-ro/);
   assert.equal(out.match(/data-slot="safety"/g).length, 1);
-  assert.doesNotMatch(out, /data-slot="(?!safety|ai"|accounts"|keys"|personal"|operations")/, 'no other slot than the live groups');
+  assert.doesNotMatch(out, /data-slot="(?!safety|ai"|accounts"|keys"|personal"|operations"|series")/, 'no other slot than the live groups');
   assert.match(out, /<div class="ops-slot" data-slot="operations"><\/div>/, 'the Operations group leaves its own slot');
   const ai = out.match(/<section class="set-panel"[^>]*id="set-p-ai"[\s\S]*?<\/section>/)[0];
   assert.match(ai, /<div class="ai-slot" data-slot="ai"><\/div>/, 'the AI group leaves its own slot above its cards');
@@ -90,13 +90,15 @@ test('the Reel engine and sound group draws the two reel switches, Sound design 
   assert.match(first, />Sound and cuts</);
 });
 
-test('all 173 fields (141 older and 32 AI) are drawn once each, whatever the group', () => {
+test('all 204 fields (141 older, 32 AI and 31 System) are drawn once each, whatever the group', () => {
   const out = page('localhost');
-  const paths = [...out.matchAll(/class="set-ctl[^"]*"[^>]*data-path="([^"]+)"/g)].map((m) => m[1]);
-  assert.equal(paths.length, 173);
-  assert.equal(new Set(paths).size, 173);
+  const paths = [...out.matchAll(/class="set-(?:ctl|ro)[^"]*"[^>]*data-path="([^"]+)"/g)].map((m) => m[1]);
+  assert.equal(paths.length, 204);
+  assert.equal(new Set(paths).size, 204);
+  const words = [...out.matchAll(/class="set-ro[^"]*"[^>]*data-path="([^"]+)"/g)].map((m) => m[1]);
+  assert.deepEqual(words, ['ai.local.baseUrl'], 'on the laptop one setting is words: the address of the AI on this PC (only the laptop file may change it)');
   const phone = page('192.168.0.9');
-  assert.equal([...phone.matchAll(/class="set-ro[^"]*"[^>]*data-path="([^"]+)"/g)].length, 173, 'the phone draws the same fields as rows');
+  assert.equal([...phone.matchAll(/class="set-ro[^"]*"[^>]*data-path="([^"]+)"/g)].length, 204, 'the phone draws the same fields as rows');
 });
 
 // ---------- the kinds of control ----------
@@ -210,7 +212,7 @@ test('every id that a label, a description or a control group points at exists, 
 });
 
 test('every one of the 141 fields has its words, and every choice of a pick has a name (so no dotted key is ever shown)', () => {
-  const defs = CARDS.filter((c) => c.group !== 'ai').flatMap((c) => c.defs); // the 32 AI fields have their words in v5-settings-ai-view
+  const defs = CARDS.filter((c) => c.group !== 'ai' && c.group !== 'system').flatMap((c) => c.defs); // the 32 AI fields have their words in v5-settings-ai-view, the 31 System fields in v5-settings-system-view
   assert.equal(defs.length, 141);
   for (const d of defs) {
     assert.ok(T.f[d.path]?.label, `${d.path} has a label`);
