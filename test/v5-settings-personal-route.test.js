@@ -86,7 +86,7 @@ test('the group is in the menu right after Accounts and has its own panel, name,
   const r = rig();
   await flush();
   const nav = [...r.view.innerHTML.matchAll(/<button[^>]*data-go="([\w-]+)"/g)].map((m) => m[1]);
-  assert.deepEqual(nav.slice(nav.indexOf('accounts'), nav.indexOf('accounts') + 3), ['accounts', 'personal', 'rules']);
+  assert.deepEqual(nav.slice(nav.indexOf('accounts'), nav.indexOf('accounts') + 3), ['accounts', 'personal', 'operations']);
   assert.match(r.view.innerHTML, /<button[^>]*data-go="personal"[^>]*>Personalization<\/button>/);
   assert.match(r.view.innerHTML, /<h2 id="set-g-personal">Personalization<\/h2>/);
   assert.ok(r.view.innerHTML.includes(W.about.personal));

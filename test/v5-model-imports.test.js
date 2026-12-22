@@ -5,8 +5,9 @@ import path from 'node:path';
 
 const root = path.resolve(import.meta.dirname, '../public');
 // W3.2 S7: Approve reuses the old app's pure approve body and tick rules (approve.model.js, qc-accept.model.js).
+// UI3 Settings C3 (Operations): the cards turn the app's own error and description texts into plain sentences with the older screens' rule (pure, no DOM; links and paths become [link] and [path]).
 // UI3 Settings: the Settings screen draws the older screens' field lists (voice, brand, rules and AI) and uses their edit store and save patch (pure, no DOM).
-const allowed = ['videos/review-counts.js', 'stats/best-of.js', 'videos/approve.model.js', 'videos/qc-accept.model.js', 'settings/settings-b.fields.js', 'settings/settings-b.logic.js', 'settings/ai.model.js'].map(f => 'v2/features/' + f);
+const allowed = ['videos/review-counts.js', 'stats/best-of.js', 'videos/approve.model.js', 'videos/qc-accept.model.js', 'settings/settings-b.fields.js', 'settings/settings-b.logic.js', 'settings/ai.model.js', 'settings/settings-a.plain.js'].map(f => 'v2/features/' + f);
 const imports = /\b(?:import\s*(?:\(\s*)?|from\s*)['"]([^'"]+)['"]/g;
 
 // These two imports predate Results. Pin the exact binding and owner, never a general exception.

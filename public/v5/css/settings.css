@@ -224,3 +224,53 @@ textarea.set-in { min-height: 96px; resize: vertical; }
 .per-audio { display: block; width: 100%; max-width: 420px; margin-top: 10px; }
 .per-lines { margin: 0 0 8px 18px; display: grid; gap: 4px; }
 .per-mem { margin-bottom: 10px; }
+/* Operations (slice C3): jobs, health, costs, cloud accounts, data and logs, backups, the backup folder, clean-up and the Riso engine card. One card each, read on its own.
+   Light surfaces; every state is also a word (the chip says it), never colour alone. A list is a column of rows (no table), so nothing scrolls sideways. */
+.ops-wrap { display: grid; gap: 0; }
+.ops-card:focus { outline: 2px solid var(--ink); outline-offset: 2px; }
+.ops-card[hidden] { display: none; }
+.ops-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; margin-bottom: 8px; }
+.ops-head h3, .ops-head h4 { margin-bottom: 0; }
+.ops-card h4 { margin: 18px 0 6px; font-size: 14px; font-weight: 900; }
+.ops-card h5 { margin: 12px 0 4px; font-size: 13px; font-weight: 800; }
+.ops-line { margin: 4px 0 8px; max-width: 70ch; font-weight: 700; }
+.ops-phone { margin: 0 0 14px; padding: 10px 14px; border-radius: 12px; background: var(--well); font-weight: 700; max-width: 70ch; }
+.ops-state { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 8px 0; padding: 8px 12px; border-radius: 12px; background: var(--well); font-weight: 700; max-width: 70ch; }
+.ops-state[role="alert"] { background: var(--red-bg); color: var(--red); }
+.ops-msg { margin: 10px 0 0; padding: 8px 12px; border-radius: 12px; background: var(--ok-bg); color: var(--green); font-size: 13.5px; font-weight: 700; max-width: 70ch; }
+.ops-msg[data-tone="error"] { background: var(--red-bg); color: var(--red); }
+.ops-msg[data-tone="info"] { background: var(--well); color: var(--ink2); }
+.ops-msg .btn { margin-left: 8px; }
+.ops-msg, .ops-line, .ops-state, .ops-card .set-hint { min-width: 0; overflow-wrap: anywhere; }
+.chip[data-tone="bad"] { background: var(--red-bg); color: var(--red); }
+.ops-rows { list-style: none; display: grid; gap: 10px; margin: 8px 0; padding: 0; max-width: 760px; }
+.ops-row { display: grid; gap: 6px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; min-width: 0; }
+.ops-row-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; min-width: 0; }
+.ops-name { font-weight: 800; font-size: 13.5px; min-width: 0; overflow-wrap: anywhere; }
+.ops-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 4px 14px; margin: 0; }
+.ops-fields div { min-width: 0; }
+.ops-fields dt { font-size: 12px; color: var(--ink2); font-weight: 700; }
+.ops-fields dd { margin: 0; font-size: 13.5px; min-width: 0; overflow-wrap: anywhere; }
+.ops-act { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 10px; margin-top: 8px; }
+.ops-act .btn, .ops-confirm .btn, .ops-msg .btn, .ops-state .btn, .ops-head .btn { min-height: 44px; }
+.ops-confirm { margin-top: 14px; max-width: 560px; min-width: 0; overflow-wrap: anywhere; }
+.ops-confirm .acts { display: flex; flex-wrap: wrap; gap: 8px; }
+.ops-confirm p { margin: 4px 0; }
+.ops-pick { display: grid; gap: 4px; min-width: 0; }
+.ops-picks { list-style: none; display: grid; gap: 10px; margin: 6px 0 8px; padding: 0; max-width: 520px; }
+.ops-pick select, .ops-pick input { max-width: 100%; min-height: 44px; }
+.ops-stats { display: flex; flex-wrap: wrap; gap: 10px 14px; margin: 8px 0; }
+.ops-stat { min-width: 150px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; }
+.ops-stat p { margin: 0; }
+.ops-stat-label { font-size: 12px; font-weight: 700; color: var(--ink2); }
+.ops-stat-value { font-size: 20px; font-weight: 900; overflow-wrap: anywhere; }
+.ops-log { margin-top: 14px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--well); max-width: 760px; }
+.ops-log h4:focus { outline: 2px solid var(--ink); outline-offset: 2px; }
+.ops-laptop { margin: 8px 0; font-weight: 700; }
+.ops-card a { overflow-wrap: anywhere; }
+@media (max-width: 640px) {
+  .ops-head { align-items: flex-start; }
+  .ops-fields { grid-template-columns: minmax(0, 1fr); }
+  .ops-act .btn, .ops-confirm .btn, .ops-msg .btn, .ops-state .btn, .ops-head .btn { white-space: normal; height: auto; min-height: 44px; padding-top: 8px; padding-bottom: 8px; text-align: left; }
+  .ops-stat { flex: 1 1 100%; min-width: 0; }
+}
