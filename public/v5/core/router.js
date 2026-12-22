@@ -35,6 +35,7 @@ export function createRouter({
   let cleanup = null;
   let shown = null; // key of the route that is mounted now
   let turn = 0;
+  let opening = false; // a page is on its way (its code loads, or it mounts): `shown` is still the page it replaces until it has mounted
   let shownHash = null; // the address of the page on screen (to put back after a move that was refused)
   let shownIndex = null; // its history entry, where the Navigation API tells
   let undoing = null; // the address our own history.go() is about to bring back: that one hashchange is not a move
@@ -123,9 +124,19 @@ export function createRouter({
     const approved = approvedFor !== null && approvedFor === hash;
     approvedFor = null;
     const key = JSON.stringify(route);
-    if (key === shown) return;
+    if (key === shown) {
+      if (opening) { // he went back to the page on screen while another page was still on its way: that opening is cancelled (it has not touched the screen yet)
+        turn += 1;
+        questionGen += 1;
+        opening = false;
+        shownHash = hash;
+        shownIndex = index();
+      }
+      return;
+    }
     if (!approved && !mayLeave(hash)) return; // the page on screen is asked BEFORE anything is destroyed or replaced
     const mine = ++turn;
+    opening = true;
     shownHash = hash;
     shownIndex = index();
     questionGen += 1;
@@ -141,8 +152,10 @@ export function createRouter({
       }
       cleanup = next;
       shown = key;
+      opening = false;
     } catch (err) {
       if (mine !== turn) return;
+      opening = false;
       onError(err);
       showFailure();
     }

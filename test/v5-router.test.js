@@ -142,3 +142,57 @@ test('a navigation that is no longer current runs its own cleanup and does not r
   stop();
   assert.deepEqual(log, ['slow cleanup', 'home cleanup']);
 });
+
+// Found by the Accounts and Keys browser run: he leaves Settings for Results and, while Results is still on its way, goes back to Settings (Back, or a link). The address said Settings
+// but the screen showed Results, because the router returned early for "the page already shown" without cancelling the page that was opening (v5 main bumped the turn first).
+function gated() {
+  let open;
+  const gate = new Promise((r) => { open = r; });
+  return { gate, open };
+}
+
+test('going back to the page on screen while another page is still loading cancels that page: the screen stays on the page the address names', async () => {
+  const view = fakeView();
+  const win = fakeWin('#/home');
+  const loading = gated();
+  const log = [];
+  const routes = {
+    home: async () => ({ mount: async () => { log.push('home mount'); return () => log.push('home cleanup'); } }),
+    results: async () => { await loading.gate; return { mount: async () => { log.push('results mount'); return () => log.push('results cleanup'); } }; },
+  };
+  const stop = createRouter({ routes, view, win, onError: quiet });
+  await flush();
+  win.go('#/results'); // Results starts to load (its code is not here yet)
+  await flush();
+  win.go('#/home'); // he goes back before it opened: the page on screen is the page he wants
+  await flush();
+  loading.open();
+  await flush();
+  assert.deepEqual(log, ['home mount'], 'Results never mounts and Home is not torn down');
+  win.go('#/results'); // and a later real move to Results still works
+  await flush();
+  assert.deepEqual(log, ['home mount', 'home cleanup', 'results mount']);
+  stop();
+});
+
+test('going back to the page that was just torn down (the next page is already mounting) opens that page again and drops the one that was mounting', async () => {
+  const view = fakeView();
+  const win = fakeWin('#/home');
+  let releaseResults;
+  const log = [];
+  const routes = {
+    home: async () => ({ mount: async () => { log.push('home mount'); return () => log.push('home cleanup'); } }),
+    results: async () => ({ mount: () => new Promise((r) => { log.push('results mount'); releaseResults = () => r(() => log.push('results cleanup')); }) }),
+  };
+  const stop = createRouter({ routes, view, win, onError: quiet });
+  await flush();
+  win.go('#/results'); // Results is mounting: Home is already torn down
+  await flush();
+  win.go('#/home');
+  await flush();
+  releaseResults();
+  await flush();
+  assert.deepEqual(log, ['home mount', 'home cleanup', 'results mount', 'home mount', 'results cleanup']);
+  stop();
+  assert.deepEqual(log.slice(-1), ['home cleanup']);
+});
