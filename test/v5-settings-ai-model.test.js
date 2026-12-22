@@ -75,7 +75,7 @@ test('the Claude-only settings wait on the main AI being Claude, as in the older
   assert.equal(isShown(claude[0], on('gemini')), false);
 });
 
-test('the group list now has six groups: Safety, Reel engine, Brand, Voice, AI (older order), Publishing rules', () => {
+test('the group list now has ten groups: Safety, Reel engine, Brand, Voice, AI (older order), Accounts, Personalization, System, Operations, Publishing rules', () => {
   assert.deepEqual(GROUP_IDS, ['safety', 'reel-engine', 'brand', 'voice', 'ai', 'accounts', 'personal', 'system', 'operations', 'rules']);
   assert.deepEqual(GROUPS.map((g) => g.id), GROUP_IDS);
   assert.deepEqual(LIVE_GROUPS, ['safety', 'ai', 'accounts', 'personal', 'operations']);

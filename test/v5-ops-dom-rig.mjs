@@ -32,10 +32,10 @@ export function opsDom(doc) {
     for (const m of String(markup).matchAll(/<select[^>]*data-ops-pick="(\w+)"[^>]*>(.*?)<\/select>/g)) {
       const opts = [...m[2].matchAll(/<option value="([^"]*)"( selected)?>/g)];
       const chosen = opts.find((o) => o[2])?.[1] ?? opts[0]?.[1] ?? '';
-      nodes.push(make({ tag: m[0], dataset: { opsPick: m[1], role: attr(m[0], 'data-role') }, id: attr(m[0], 'id'), value: chosen, options: opts.map((o) => o[1]) }));
+      nodes.push(make({ tag: m[0], dataset: { opsPick: m[1], role: attr(m[0], 'data-role'), fid: attr(m[0], 'data-fid') }, id: attr(m[0], 'id'), value: chosen, options: opts.map((o) => o[1]) }));
     }
     for (const m of String(markup).matchAll(/<input[^>]*data-ops-pick="(\w+)"[^>]*>/g)) {
-      nodes.push(make({ tag: m[0], dataset: { opsPick: m[1] }, id: attr(m[0], 'id'), value: unescape(attr(m[0], 'value')), maxlength: attr(m[0], 'maxlength') }));
+      nodes.push(make({ tag: m[0], dataset: { opsPick: m[1], fid: attr(m[0], 'data-fid') }, id: attr(m[0], 'id'), value: unescape(attr(m[0], 'value')), maxlength: attr(m[0], 'maxlength') }));
     }
     for (const m of String(markup).matchAll(/<h4[^>]*data-fid="([^"]+)"[^>]*>/g)) nodes.push(make({ tag: m[0], dataset: { fid: m[1] } }));
     return nodes;

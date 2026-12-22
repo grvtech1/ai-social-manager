@@ -34,7 +34,7 @@ const noStyle = (s) => assert.doesNotMatch(String(s), /\sstyle\s*=/i);
 const rx = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const attrs = (tag) => Object.fromEntries([...tag.matchAll(/([\w-]+)="([^"]*)"/g)].map((m) => [m[1], m[2]]));
 
-test('the page has one h1, the eight groups in order in the menu (Safety first), and the first group is the one shown', () => {
+test('the page has one h1, the ten groups in order in the menu (Safety first), and the first group is the one shown', () => {
   const out = page('localhost');
   assert.equal(out.match(/<h1\b/g).length, 1);
   assert.match(out, new RegExp(`<h1[^>]*>${W.title}</h1>`));

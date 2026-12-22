@@ -60,7 +60,7 @@ function vaultControls(v, { phone, locked, pick }, timeZone) {
   if (phone) return laptopLine();
   const chosen = v.stamps.includes(pick) ? pick : v.stamps[0];
   const options = v.stamps.map((s) => html`<option value="${s}"${s === chosen ? html` selected` : ''}>${whenText(stampIso(s), timeZone) || S.unknown}</option>`);
-  return html`<div class="ops-act"><div class="ops-pick"><label class="set-label" for="ops-vault-stamp">${S.vault.pick}</label><select class="set-in" id="ops-vault-stamp" data-ops-pick="vault">${options}</select></div>${button({ act: 'act', kind: 'vault-verify', key: chosen, fid: 'vault-verify', part: 'vault', label: S.vault.test, aria: S.vault.testAria, locked })}${button({ act: 'act', kind: 'vault-restore', key: chosen, fid: 'vault-restore', part: 'vault', label: S.vault.restore, aria: S.vault.restoreAria, locked })}</div>`;
+  return html`<div class="ops-act"><div class="ops-pick"><label class="set-label" for="ops-vault-stamp">${S.vault.pick}</label><select class="set-in" id="ops-vault-stamp" data-ops-pick="vault" data-fid="pick:vault">${options}</select></div>${button({ act: 'act', kind: 'vault-verify', key: chosen, fid: 'vault-verify', part: 'vault', label: S.vault.test, aria: S.vault.testAria, locked })}${button({ act: 'act', kind: 'vault-restore', key: chosen, fid: 'vault-restore', part: 'vault', label: S.vault.restore, aria: S.vault.restoreAria, locked })}</div>`;
 }
 
 /** The Backup folder card: the copy away from this PC, with Test copy and Restore from the folder. */

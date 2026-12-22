@@ -295,3 +295,20 @@ test('Settings: the text of the Accounts and Keys cards (messages, steps, the pa
     if (sel !== '.acc-line' && sel !== '.acc-code-big') assert.equal(rule.decls['min-width'], '0', sel + ' may shrink inside its row');
   }
 });
+
+// A lost closing brace (a merge did that) puts every later rule inside the block before it: the rules then work only at that width, and no rule test notices.
+test('every v5 stylesheet closes every block it opens', () => {
+  const dir = new URL('../public/v5/css/', import.meta.url);
+  const files = fs.readdirSync(dir).filter((name) => name.endsWith('.css'));
+  assert.ok(files.includes('settings.css'));
+  for (const name of files) {
+    const css = fs.readFileSync(new URL(name, dir), 'utf8').replace(/\/\*[\s\S]*?\*\/|"[^"\n]*"|'[^'\n]*'/g, '');
+    let depth = 0;
+    for (const ch of css) {
+      if (ch === '{') depth += 1;
+      else if (ch === '}') depth -= 1;
+      assert.ok(depth >= 0, `${name}: a block is closed that was never opened`);
+    }
+    assert.equal(depth, 0, `${name}: a block is never closed`);
+  }
+});

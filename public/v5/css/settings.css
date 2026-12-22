@@ -274,6 +274,8 @@ textarea.set-in { min-height: 96px; resize: vertical; }
   .ops-fields { grid-template-columns: minmax(0, 1fr); }
   .ops-act .btn, .ops-confirm .btn, .ops-msg .btn, .ops-state .btn, .ops-head .btn { white-space: normal; height: auto; min-height: 44px; padding-top: 8px; padding-bottom: 8px; text-align: left; }
   .ops-stat { flex: 1 1 100%; min-width: 0; }
+}
+
 /* UI3 Settings B3 System: the one plain line under a card whose buttons live under Operations (after its fields, so it gets space above). */
 .set-card .set-ops { margin: 12px 0 0; max-width: 70ch; min-width: 0; overflow-wrap: anywhere; }
 

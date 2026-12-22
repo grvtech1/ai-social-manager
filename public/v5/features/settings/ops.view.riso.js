@@ -22,7 +22,7 @@ function engineLine(engine, timeZone) {
 function actions(locked, typed) {
   const update = button({ act: 'act', kind: 'riso-update', fid: 'riso-update', part: PART, label: S.riso.updateButton, locked });
   const activate = button({ act: 'act', kind: 'riso-activate', fid: 'riso-activate', part: PART, label: S.riso.activateButton, locked });
-  const field = html`<div class="ops-pick"><label class="set-label" for="ops-riso-sha">${S.riso.shaLabel}</label><input class="set-in" id="ops-riso-sha" type="text" maxlength="12" autocomplete="off" spellcheck="false" data-ops-pick="riso" aria-describedby="ops-riso-sha-hint" value="${typed}"><span class="set-hint" id="ops-riso-sha-hint">${S.riso.shaHint}</span></div>`;
+  const field = html`<div class="ops-pick"><label class="set-label" for="ops-riso-sha">${S.riso.shaLabel}</label><input class="set-in" id="ops-riso-sha" data-fid="pick:riso" type="text" maxlength="12" autocomplete="off" spellcheck="false" data-ops-pick="riso" aria-describedby="ops-riso-sha-hint" value="${typed}"><span class="set-hint" id="ops-riso-sha-hint">${S.riso.shaHint}</span></div>`;
   return html`<div class="ops-act">${update}</div><div class="ops-act">${field}${activate}</div>`;
 }
 

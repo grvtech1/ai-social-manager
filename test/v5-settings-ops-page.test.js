@@ -411,3 +411,16 @@ test('Refresh keeps focus on its own button after the card is drawn again', { ti
     assert.equal(m.active().dataset?.fid, `refresh:${part}`, part);
   }
 });
+
+test('a picker that has focus while its card is drawn again keeps it (not just the card)', { timeout: 10000 }, async () => {
+  const m = await opened(standIn());
+  const button = m.dom.buttons({ ops: 'refresh' }).find((x) => x.dataset.part === 'cloud');
+  button.focus();
+  m.press(button);
+  const select = m.dom.all().find((n) => n.dataset.opsPick === 'role'); // he tabs on to a picker while the reading is on its way
+  assert.ok(select, 'a role picker is on the page');
+  select.focus();
+  await flush();
+  assert.equal(m.active().dataset?.opsPick, 'role');
+  assert.equal(m.active().dataset?.role, select.dataset.role);
+});

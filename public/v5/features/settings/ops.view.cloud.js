@@ -29,7 +29,7 @@ function rolesBlock(cloud, { phone, locked, picks }) {
     const now = picks?.[role] ?? cloud.chosen[role];
     if (phone) return html`<li><span class="set-label">${S.cloud.roles[role]}</span> <span>${now ? fill(S.cloud.account, { n: now }) : S.unknown}</span></li>`;
     const options = cloud.accounts.map((a) => html`<option value="${a.slot}"${Number(now) === a.slot ? html` selected` : ''}>${optionText(a)}</option>`);
-    return html`<li class="ops-pick"><label class="set-label" for="ops-role-${role}">${fill(S.cloud.pickLabel, { role: S.cloud.roles[role] })}</label><select class="set-in" id="ops-role-${role}" data-ops-pick="role" data-role="${role}">${options}</select></li>`;
+    return html`<li class="ops-pick"><label class="set-label" for="ops-role-${role}">${fill(S.cloud.pickLabel, { role: S.cloud.roles[role] })}</label><select class="set-in" id="ops-role-${role}" data-fid="pick:role:${role}" data-ops-pick="role" data-role="${role}">${options}</select></li>`;
   });
   const save = phone ? laptopLine() : html`<div class="ops-act">${button({ act: 'act', kind: 'cloud-roles', fid: 'cloud-roles', part: 'cloud', label: S.cloud.save, primary: true, locked })}</div>`;
   return html`<h4>${S.cloud.pickTitle}</h4><ul class="ops-picks">${rows}</ul>${save}`;
