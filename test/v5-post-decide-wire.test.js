@@ -2,7 +2,7 @@
 // stand-in page. Also the Approve box asking first on this screen only, the head of a stopped video and the "no OK yet" words.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createDecideWire } from '../public/v5/features/post/decide.wire.js';
+import { createDecideWire, reasonNoOk } from '../public/v5/features/post/decide.wire.js';
 import { approveSlot } from '../public/v5/features/approve/approve.slot.js';
 import { approvePayload } from '../public/v2/features/videos/approve.model.js';
 import { headView } from '../public/v5/features/post/post.view.js';
@@ -53,15 +53,17 @@ const control = (attr, value = '', more = {}) => ({
 const press = (el, attr, value) => el.emit('click', { target: control(attr, value) });
 const box = (id, checked) => control('data-box', id, { type: 'checkbox', checked });
 
-function setup(start = {}, { dirty = () => false, other = () => false, approveError = null, readFails = false, approves = true } = {}) {
+async function setup(start = {}, { dirty = () => false, other = () => false, approveError = null, readFails = false, after = null, hold = null } = {}) {
   const log = [];
   const calls = [];
   let detail = detailOf(start);
   const api = async (method, path, body) => {
+    if (path.startsWith('/api/jobs?')) return [];
     calls.push({ method, path, body });
+    if (hold && path.endsWith(hold.path)) await hold.promise;
     if (approveError) throw approveError;
-    if (approves && path === `/api/content/${ID}/approve`) {
-      detail = { ...detail, item: { ...detail.item, state: 'approved' }, approvals: [{ id: 'a1', version_id: 'v2', render_id: 'r1', decision: 'approved', revoked_at: null }] };
+    if (path === `/api/content/${ID}/approve`) {
+      detail = { ...detail, item: { ...detail.item, state: 'approved' }, approvals: [{ id: 'a1', version_id: 'v2', render_id: 'r1', decision: 'approved', revoked_at: null }], ...after };
     }
     return {};
   };
@@ -75,24 +77,25 @@ function setup(start = {}, { dirty = () => false, other = () => false, approveEr
   };
   wire = createDecideWire({ id: ID, api, $, here: () => true, state: () => ({ raw: { detail }, data: { tz: 'Asia/Kolkata' } }), load, blocked: other, captionDirty: dirty });
   wire.afterLoad();
+  await tick(); // the job list arrives
   return { wire, calls, log, places, panel: () => places['#p-decide'].innerHTML, approve: places['#p-approve'], say: () => places['#p-decide-say'].textContent, set: (d) => { detail = d; }, detail: () => detail, writes: () => calls.filter((c) => c.method !== 'GET') };
 }
 const ticked = async (s) => { await s.approve.emit('change', { target: box('creator.visuals', true) }); };
 
-test('a video in review shows its checks and the Approve box; no box is ticked and nothing is sent', () => {
-  const s = setup();
+test('a video in review shows its checks and the Approve box; no box is ticked and nothing is sent', async () => {
+  const s = await setup();
   assert.match(s.panel(), /id="p-approve"/);
   assert.match(s.panel(), /version 3/);
   assert.match(s.panel(), /rv-checks/);
   assert.match(s.panel(), /id="p-decide-acts"/);
   assert.match(s.approve.innerHTML, /data-go[^>]*disabled/);
   assert.doesNotMatch(s.approve.innerHTML, /type="checkbox"[^>]* checked/);
-  assert.equal(s.calls.length, 0);
+  assert.equal(s.writes().length, 0);
 });
 
-test('no Approve box outside review, without checks for this file, or without the video file', () => {
-  for (const start of [{ state: 'approved' }, { state: 'scheduled' }]) assert.doesNotMatch(setup(start).panel(), /p-approve/);
-  const s = setup();
+test('no Approve box outside review, without checks for this file, or without the video file', async () => {
+  for (const start of [{ state: 'approved' }, { state: 'scheduled' }]) assert.doesNotMatch((await setup(start)).panel(), /p-approve/);
+  const s = await setup();
   s.set({ ...s.detail(), qc: null });
   s.wire.afterLoad();
   assert.doesNotMatch(s.panel(), /p-approve/);
@@ -104,7 +107,7 @@ test('no Approve box outside review, without checks for this file, or without th
 });
 
 test('Approve asks first: keep button focused, the words say nothing is posted, Escape closes it, nothing sent', async () => {
-  const s = setup();
+  const s = await setup();
   await ticked(s);
   await press(s.approve, 'data-go');
   assert.equal(s.writes().length, 0);
@@ -123,7 +126,7 @@ test('Approve asks first: keep button focused, the words say nothing is posted, 
 });
 
 test('a tick changed while the question is open closes it', async () => {
-  const s = setup();
+  const s = await setup();
   await ticked(s);
   await press(s.approve, 'data-go');
   await s.approve.emit('change', { target: box('creator.visuals', false) });
@@ -133,7 +136,7 @@ test('a tick changed while the question is open closes it', async () => {
 });
 
 test('confirmed: exactly one request with his ticks, then the video is read again and reported as that reading shows', async () => {
-  const s = setup();
+  const s = await setup();
   await ticked(s);
   const expected = approvePayload(s.detail(), '', undefined, new Set(['creator.visuals']));
   await press(s.approve, 'data-go');
@@ -151,7 +154,7 @@ test('confirmed: exactly one request with his ticks, then the video is read agai
 
 test('an unsaved caption, or something else on its way, stops Approve with the reason', async () => {
   for (const [opts, words] of [[{ dirty: () => true }, D.saveCaption], [{ other: () => true }, D.busyElsewhere]]) {
-    const s = setup({}, opts);
+    const s = await setup({}, opts);
     await ticked(s);
     await press(s.approve, 'data-go');
     assert.ok(s.approve.innerHTML.includes(words));
@@ -161,7 +164,7 @@ test('an unsaved caption, or something else on its way, stops Approve with the r
 });
 
 test('a refused Approve: the screen is read again and says the app did not approve it', async () => {
-  const s = setup({}, { approveError: Object.assign(new Error('A newer version exists.'), { status: 409 }) });
+  const s = await setup({}, { approveError: Object.assign(new Error('A newer version exists.'), { status: 409 }) });
   await ticked(s);
   await press(s.approve, 'data-go');
   await press(s.approve, 'data-yes');
@@ -172,7 +175,7 @@ test('a refused Approve: the screen is read again and says the app did not appro
 });
 
 test('a lost answer: the page says it may or may not be approved', async () => {
-  const s = setup({}, { approveError: Object.assign(new Error('Failed to fetch'), { status: 0 }) });
+  const s = await setup({}, { approveError: Object.assign(new Error('Failed to fetch'), { status: 0 }) });
   await ticked(s);
   await press(s.approve, 'data-go');
   await press(s.approve, 'data-yes');
@@ -181,7 +184,7 @@ test('a lost answer: the page says it may or may not be approved', async () => {
 });
 
 test('the video cannot be read after Approve: no box is left to press and it says where to look', async () => {
-  const s = setup({}, { readFails: true });
+  const s = await setup({}, { readFails: true });
   await ticked(s);
   await press(s.approve, 'data-go');
   await press(s.approve, 'data-yes');
@@ -203,7 +206,7 @@ test('without the ask option (the Review screen) one press still sends, as befor
 });
 
 test('the panel buttons: Cancel video and Reject go through the flow; Escape and typing are handled', async () => {
-  const s = setup();
+  const s = await setup();
   const acts = () => s.places['#p-decide-acts'].innerHTML;
   s.wire.onClick(control('data-pd', 'reject'));
   assert.match(acts(), /pd-why/);
@@ -230,7 +233,7 @@ test('the reason under the post button points at the box on this screen only whe
 });
 
 test('a redraw of the panel buttons keeps the focus on the pressed one, also while its request is on its way', async () => {
-  const s = setup();
+  const s = await setup();
   s.wire.onClick(control('data-pd', 'cancel'));
   const acts = s.places['#p-decide-acts'];
   const confirm = control('data-pd', 'go');
@@ -244,7 +247,7 @@ test('a redraw of the panel buttons keeps the focus on the pressed one, also whi
 });
 
 test('after a refused Approve that dropped his ticks, the focus goes to the first box, not away from the reason', async () => {
-  const s = setup({}, { approveError: Object.assign(new Error('A newer render exists.'), { status: 409 }) });
+  const s = await setup({}, { approveError: Object.assign(new Error('A newer render exists.'), { status: 409 }) });
   await ticked(s);
   await press(s.approve, 'data-go');
   const sent = press(s.approve, 'data-yes');
@@ -253,4 +256,106 @@ test('after a refused Approve that dropped his ticks, the focus goes to the firs
   await tick();
   assert.ok(s.approve.innerHTML.includes(STRINGS.approve.changed));
   assert.equal(s.log.at(-1), 'approve input[type="checkbox"]:not(:checked)');
+});
+
+const slow = (path) => {
+  let release;
+  const promise = new Promise((resolve) => { release = resolve; });
+  return { path, promise, release };
+};
+const acts = (s) => s.places['#p-decide-acts'].innerHTML;
+
+test('while Approve is on its way, Reject and Cancel video do not start and say why', async () => {
+  const hold = slow('/approve');
+  const s = await setup({}, { hold });
+  await ticked(s);
+  s.wire.onClick(control('data-pd', 'cancel')); // a question already open
+  await press(s.approve, 'data-go');
+  const sent = press(s.approve, 'data-yes');
+  assert.equal(s.wire.busy(), true);
+  await s.wire.onClick(control('data-pd', 'go'));
+  assert.ok(acts(s).includes(D.busyElsewhere));
+  s.wire.onClick(control('data-pd', 'no'));
+  await s.wire.onClick(control('data-pd', 'reject'));
+  assert.doesNotMatch(acts(s), /pd-why/);
+  assert.ok(acts(s).includes(D.busyElsewhere));
+  assert.equal(s.writes().length, 1);
+  hold.release();
+  await sent;
+});
+
+test('while Cancel video is on its way, Approve does not start', async () => {
+  const hold = slow('/cancel');
+  const s = await setup({}, { hold });
+  await ticked(s);
+  s.wire.onClick(control('data-pd', 'cancel'));
+  const sent = s.wire.onClick(control('data-pd', 'go'));
+  await press(s.approve, 'data-go');
+  assert.ok(s.approve.innerHTML.includes(D.busyElsewhere));
+  assert.doesNotMatch(s.approve.innerHTML, /data-yes/);
+  assert.equal(s.writes().length, 1);
+  hold.release();
+  await sent;
+});
+
+test('Escape does not close the Approve question while its request is on its way', async () => {
+  const hold = slow('/approve');
+  const s = await setup({}, { hold });
+  await ticked(s);
+  await press(s.approve, 'data-go');
+  const sent = press(s.approve, 'data-yes');
+  await s.approve.emit('keydown', { key: 'Escape', preventDefault: () => {} });
+  assert.match(s.approve.innerHTML, /data-yes[^>]*aria-disabled="true"/);
+  hold.release();
+  await sent;
+});
+
+test('Approve pressed in the question while something else started: the focus stays on the box, not the page body', async () => {
+  let busy = false;
+  const s = await setup({}, { other: () => busy });
+  await ticked(s);
+  await press(s.approve, 'data-go');
+  busy = true;
+  s.log.length = 0;
+  await press(s.approve, 'data-yes');
+  assert.ok(s.approve.innerHTML.includes(D.busyElsewhere));
+  assert.equal(s.log.at(-1), 'approve [data-go]');
+  assert.equal(s.writes().length, 0);
+});
+
+test('a button that is gone after a redraw: the focus goes to the status line, or to the error when there is one', async () => {
+  const s = await setup();
+  s.wire.onClick(control('data-pd', 'cancel'));
+  s.set({ ...s.detail(), item: { ...s.detail().item, state: 'published' } });
+  s.log.length = 0;
+  s.wire.onClick(control('data-pd', 'no'));
+  assert.equal(s.log.at(-1), 'say', 'the Cancel video button is not offered any more');
+});
+
+test('a new reading that closes an open question moves the focus to the reason, not to an empty line', async () => {
+  const s = await setup();
+  s.wire.onClick(control('data-pd', 'cancel'));
+  s.set({ ...s.detail(), item: { ...s.detail().item, state: 'published' } });
+  s.log.length = 0;
+  s.wire.afterLoad();
+  assert.ok(acts(s).includes(D.changed));
+  assert.equal(s.log.at(-1), 'acts #pd-err');
+});
+
+test('an answered Approve whose reading shows another state is not reported as approved', async () => {
+  const s = await setup({}, { after: { item: { id: ID, state: 'rejected', current_version_id: 'v2' } } });
+  await ticked(s);
+  await press(s.approve, 'data-go');
+  await press(s.approve, 'data-yes');
+  await tick();
+  assert.equal(s.say(), D.movedOn);
+  assert.equal(s.log.at(-1), 'say');
+});
+
+test('"approve it below" is said only when there is a box below', () => {
+  assert.equal(reasonNoOk(detailOf()), D.noOkHere);
+  assert.equal(reasonNoOk({ ...detailOf(), qc: null }), STRINGS.post.noOk);
+  assert.equal(reasonNoOk({ ...detailOf(), urls: { video: null } }), STRINGS.post.noOk);
+  assert.equal(reasonNoOk(detailOf({ state: 'approved' })), STRINGS.post.noOk);
+  assert.equal(reasonNoOk(undefined), STRINGS.post.noOk);
 });

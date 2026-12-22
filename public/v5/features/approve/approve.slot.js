@@ -77,7 +77,7 @@ export const approveSlot = Object.freeze({
       const body = approveModel(detail, ticks)?.body;
       if (!body) return;
       const why = blocked();
-      if (why) { say = why; asking = false; draw(); return; }
+      if (why) { say = why; asking = false; draw(); el.querySelector('[data-go]')?.focus(); return; }
       say = '';
       if (ask && !yes) {
         asking = true;

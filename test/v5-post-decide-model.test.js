@@ -1,7 +1,7 @@
 // UI3 D1b: which of Cancel video / Reject the Post screen offers, held to the server's own rules and to the older screen's.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { videoChoices, sentNote, showsDone } from '../public/v5/features/post/decide.model.js';
+import { videoChoices, sentNote, showsDone, jobsBusy, boxShown } from '../public/v5/features/post/decide.model.js';
 import { canTransition, STATES } from '../src/content/states.js';
 import { phoneBlocked } from '../src/web/phone.js';
 import { videoActions } from '../public/v2/features/videos/actions.model.js';
@@ -65,4 +65,27 @@ test('a change is reported only when the new reading shows it', () => {
 
 test('the paired phone is refused none of the three routes, so no button is limited on the phone', () => {
   for (const what of ['approve', 'reject', 'cancel']) assert.equal(phoneBlocked('POST', `/api/content/vid-9/${what}`), false, what);
+});
+
+test('the app is at work on the video while a job of it is queued, running or paused; other videos and ended jobs do not count', () => {
+  const job = (status, contentId = 'vid-9') => ({ id: 'j', type: 'content.render', status, payload: { contentId } });
+  for (const status of ['queued', 'running', 'paused']) assert.equal(jobsBusy([job(status)], 'vid-9'), true, status);
+  for (const status of ['succeeded', 'failed', 'cancelled']) assert.equal(jobsBusy([job(status)], 'vid-9'), false, status);
+  assert.equal(jobsBusy([job('running', 'other')], 'vid-9'), false);
+  assert.equal(jobsBusy([{ id: 'j', status: 'running', payload_json: '{"contentId":"vid-9"}' }], 'vid-9'), true);
+  assert.equal(jobsBusy([{ id: 'j', status: 'running', payload_json: 'not json' }, { id: 'k', status: 'queued' }], 'vid-9'), false);
+});
+
+test('the phone may read the job list, so it decides Reject the same way', () => assert.equal(phoneBlocked('GET', '/api/jobs'), false));
+
+test('the Approve box is there only with checks for this file and a video to watch', () => {
+  assert.equal(boxShown({ problem: '', videoUrl: '/files/a.mp4' }), true);
+  assert.equal(boxShown({ problem: 'noChecks', videoUrl: '/files/a.mp4' }), false);
+  assert.equal(boxShown({ problem: '', videoUrl: null }), false);
+  assert.equal(boxShown(null), false);
+});
+
+test('approved is reported only when the reading says approved: an OK row alone is not enough', () => {
+  const ok = { id: 'a1', version_id: 'v2', render_id: 'r1', decision: 'approved', revoked_at: null };
+  for (const state of ['review_required', 'rejected', 'cancelled', 'scripted']) assert.equal(showsDone('approve', detailOf({ state, approvals: [ok] })), false, state);
 });

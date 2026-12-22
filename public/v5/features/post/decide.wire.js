@@ -8,7 +8,8 @@ import { STRINGS, fmt } from '../../strings/en.js';
 import { decide as D } from '../../strings/en.decide.js';
 import { createDecide } from './decide.flow.js';
 import { decideApi } from './decide.api.js';
-import { videoChoices, showsDone } from './decide.model.js';
+import { videoChoices, showsDone, boxShown } from './decide.model.js';
+import { anyInFlight } from './post.gate.js';
 import { panelView, actsView } from './decide.view.js';
 
 export function createDecideWire({ id, api, $, here, state, load, blocked = () => false, captionDirty = () => false }) {
@@ -20,8 +21,9 @@ export function createDecideWire({ id, api, $, here, state, load, blocked = () =
   const say = (text) => { const el = $('#p-decide-say'); if (el && el.textContent !== text) el.textContent = text; };
 
   const flow = createDecide({
-    calls: decideApi(api, id), reload: () => load(), detail, blocked: () => approving || blocked(),
+    calls: decideApi(api, id), contentId: id, reload: () => load(), detail, blocked: () => approving || blocked(),
     onChange: (s) => { if (!here()) return; drawActs(); say(s.done); applyFocus(s); },
+    onJobs: () => { if (here()) drawActs(); },
   });
 
   /** Redraws the buttons and the question; a control of theirs that had the focus gets it back. */
@@ -38,8 +40,11 @@ export function createDecideWire({ id, api, $, here, state, load, blocked = () =
     const target = { confirm: '[data-pd="no"]', field: '#pd-why', error: '#pd-err', opener: `[data-pd="${s.opener}"]`, status: '' }[s.focus];
     if (target === undefined) return;
     const el = target ? $('#p-decide-acts')?.querySelector(target) : null;
-    (el && !el.disabled ? el : $('#p-decide-say'))?.focus();
+    (el && !el.disabled ? el : errorOrStatus())?.focus();
   }
+
+  /** Where the focus goes when its control is gone: the sentence that says why, else the status line. */
+  const errorOrStatus = () => $('#p-decide-acts')?.querySelector('#pd-err') ?? $('#p-decide-say');
 
   const dropSlot = () => { slot?.cleanup(); slot = null; };
 
@@ -74,7 +79,8 @@ export function createDecideWire({ id, api, $, here, state, load, blocked = () =
     }
     // Not approved: the new box says why. The focus stays beside that sentence: its button, else its first box not ticked.
     const button = $('#p-approve')?.querySelector('[data-go]');
-    (button && !button.disabled ? button : slot?.focusTarget() ?? $('#p-decide-say'))?.focus();
+    if (!button) { say(D.movedOn); $('#p-decide-say')?.focus(); return; } // no box any more: the video went on elsewhere
+    (!button.disabled ? button : slot?.focusTarget() ?? $('#p-decide-say'))?.focus();
   }
 
   /** The screen read the video again: the whole panel is drawn from the new reading, with a fresh Approve box. */
@@ -89,12 +95,13 @@ export function createDecideWire({ id, api, $, here, state, load, blocked = () =
     const before = flow.state();
     if (now) flow.refresh();
     const choices = videoChoices(now);
-    panel.innerHTML = now ? String(panelView(choices, choices.review ? reviewModel(now, { now: Date.now() }) : null)) : '';
+    panel.innerHTML = now ? String(panelView(choices, choices.review ? reviewModel(now, { now: Date.now() }) : null, flow.state().error)) : '';
     if (!now) return;
     drawActs();
     mountSlot();
-    if (before.step && !flow.state().step) $('#p-decide-say')?.focus();
-    else if (held && !panel.contains(globalThis.document.activeElement)) $('#p-decide-say')?.focus();
+    flow.checkJobs();
+    const closed = before.step && !flow.state().step;
+    if (closed || (held && !panel.contains(globalThis.document.activeElement))) errorOrStatus()?.focus();
   }
 
   /** A click on a button with data-pd. */
@@ -122,9 +129,10 @@ export function createDecideWire({ id, api, $, here, state, load, blocked = () =
     return true;
   }
 
+  const flags = () => ({ decision: flow.state().busy, approval: approving });
   return Object.freeze({
-    afterLoad, onClick, onKey, onInput,
-    busy: () => approving || flow.state().busy,
+    afterLoad, onClick, onKey, onInput, flags,
+    busy: () => anyInFlight(flags()),
     stop: dropSlot,
   });
 }
@@ -135,4 +143,4 @@ export const stoppedLine = (detail) => {
   return stopped ? D.stopped[stopped] : '';
 };
 /** Why the post button is off without an OK: it points at the box below only when this screen has one. */
-export const reasonNoOk = (detail) => (videoChoices(detail).review ? D.noOkHere : STRINGS.post.noOk);
+export const reasonNoOk = (detail) => (videoChoices(detail).review && boxShown(reviewModel(detail, { now: Date.now() })) ? D.noOkHere : STRINGS.post.noOk);

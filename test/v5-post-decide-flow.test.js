@@ -6,20 +6,23 @@ import { decideApi } from '../public/v5/features/post/decide.api.js';
 import { videoChoices } from '../public/v5/features/post/decide.model.js';
 import { actsView } from '../public/v5/features/post/decide.view.js';
 import { decide as D } from '../public/v5/strings/en.decide.js';
+import { STRINGS } from '../public/v5/strings/en.js';
 import { standIn, ID } from './v5-post-decide-standin.mjs';
 
-function setup(start, { blocked = () => false } = {}) {
+async function setup(start, { blocked = () => false, control = {} } = {}) {
   const server = standIn(start);
+  Object.assign(server.control, control);
   const changes = [];
-  const flow = createDecide({ calls: decideApi(server.api, ID), reload: server.read, detail: server.detail, blocked, onChange: (s) => changes.push(s) });
+  const flow = createDecide({ calls: decideApi(server.api, ID), contentId: ID, reload: server.read, detail: server.detail, blocked, onChange: (s) => changes.push(s) });
   const view = () => String(actsView(videoChoices(server.detail()), flow.state()));
+  await flow.checkJobs();
   return { server, flow, changes, view };
 }
 const order = (server) => server.calls.map((c) => `${c.method} ${c.path}`);
 const post = (state, platform = 'youtube') => ({ id: `p-${platform}`, platform, state });
 
 test('a press only asks: nothing is sent, the keep button gets the focus, and it closes again without a request', async () => {
-  const { server, flow, view } = setup();
+  const { server, flow, view } = await setup();
   await flow.press('cancel');
   assert.deepEqual([flow.state().step, flow.state().focus, server.calls.length], ['cancel', 'confirm', 0]);
   assert.ok(view().indexOf('data-pd="no"') < view().indexOf('data-pd="go"'), 'keep comes first');
@@ -28,7 +31,7 @@ test('a press only asks: nothing is sent, the keep button gets the focus, and it
 });
 
 test('Cancel video: one POST, then the video is read again and only that reading is reported', async () => {
-  const { server, flow } = setup({ state: 'approved' });
+  const { server, flow } = await setup({ state: 'approved' });
   await flow.press('cancel');
   await flow.submit();
   assert.deepEqual(order(server), [`POST /api/content/${ID}/cancel`, `GET /api/content/${ID}`]);
@@ -37,7 +40,7 @@ test('Cancel video: one POST, then the video is read again and only that reading
 });
 
 test('the report names a platform that already has the video', async () => {
-  const { flow } = setup({ state: 'review_required', posts: [post('published', 'instagram')] });
+  const { flow } = await setup({ state: 'review_required', posts: [post('published', 'instagram')] });
   await flow.press('reject');
   await flow.submit('too slow');
   assert.match(flow.state().done, /^This video is rejected\./);
@@ -45,7 +48,7 @@ test('the report names a platform that already has the video', async () => {
 });
 
 test('Reject asks for a reason: empty sends nothing; with words it sends them once, trimmed, at most 500', async () => {
-  const { server, flow, view } = setup();
+  const { server, flow, view } = await setup();
   await flow.press('reject');
   assert.match(view(), /<textarea[^>]*id="pd-why"[^>]*maxlength="500"/);
   await flow.submit('   ');
@@ -58,7 +61,7 @@ test('Reject asks for a reason: empty sends nothing; with words it sends them on
 });
 
 test('one request at a time: a second confirm, another press and Escape do nothing while one is on its way', async () => {
-  const { server, flow, view } = setup();
+  const { server, flow, view } = await setup();
   let release;
   server.control.slow = new Promise((resolve) => { release = resolve; });
   await flow.press('cancel');
@@ -77,7 +80,7 @@ test('one request at a time: a second confirm, another press and Escape do nothi
 
 test('nothing starts, and nothing is sent, while something else on the screen is on its way', async () => {
   let other = true;
-  const { server, flow } = setup({}, { blocked: () => other });
+  const { server, flow } = await setup({}, { blocked: () => other });
   await flow.press('cancel');
   assert.equal(flow.state().step, null);
   other = false;
@@ -88,7 +91,7 @@ test('nothing starts, and nothing is sent, while something else on the screen is
 });
 
 test('not offered in this state: no question', async () => {
-  const { flow } = setup({ state: 'published' });
+  const { flow } = await setup({ state: 'published' });
   await flow.press('cancel');
   await flow.press('reject');
   await flow.press('nonsense');
@@ -96,7 +99,7 @@ test('not offered in this state: no question', async () => {
 });
 
 test('a refusal shows the server words without any path, reads again, and never says nothing changed', async () => {
-  const { server, flow, view } = setup();
+  const { server, flow, view } = await setup();
   server.control.refuse = new server.Refused('Cannot read D:\\synthetic\\data\\file.db', 'Refresh the page.');
   await flow.press('cancel');
   await flow.submit();
@@ -109,7 +112,7 @@ test('a refusal shows the server words without any path, reads again, and never 
 
 test('no answer, or a failure inside the app: it says it may still go through', async () => {
   for (const break_ of [(c) => { c.lost = true; }, (c, s) => { c.refuse = new s.Refused('boom', '', 500); }]) {
-    const { server, flow } = setup();
+    const { server, flow } = await setup();
     break_(server.control, server);
     await flow.press('cancel');
     await flow.submit();
@@ -119,7 +122,7 @@ test('no answer, or a failure inside the app: it says it may still go through', 
 });
 
 test('the answer was lost but the reading shows it done: it is reported as done', async () => {
-  const { server, flow } = setup();
+  const { server, flow } = await setup();
   server.control.dropAnswer = true;
   await flow.press('cancel');
   await flow.submit();
@@ -127,7 +130,7 @@ test('the answer was lost but the reading shows it done: it is reported as done'
 });
 
 test('the video cannot be read afterwards: it says so, locks the buttons and sends nothing more', async () => {
-  const { server, flow, view } = setup();
+  const { server, flow, view } = await setup();
   server.control.readDown = true;
   await flow.press('cancel');
   await flow.submit();
@@ -139,7 +142,7 @@ test('the video cannot be read afterwards: it says so, locks the buttons and sen
 });
 
 test('a new reading closes a question that no longer applies, clears an old result and trusts the page again', async () => {
-  const { server, flow } = setup();
+  const { server, flow } = await setup();
   await flow.press('reject');
   server.set({ item: { ...server.detail().item, state: 'approved' } });
   flow.refresh();
@@ -152,7 +155,7 @@ test('a new reading closes a question that no longer applies, clears an old resu
 });
 
 test('markup: buttons only where offered, off while a question is open, words escaped, no inline style', async () => {
-  const { flow, view } = setup();
+  const { flow, view } = await setup();
   assert.match(view(), /data-pd="reject"/);
   assert.match(view(), /data-pd="cancel"/);
   assert.doesNotMatch(view(), /confirm/);
@@ -161,5 +164,67 @@ test('markup: buttons only where offered, off while a question is open, words es
   assert.match(view(), /data-pd="reject"[^>]*disabled/);
   assert.match(view(), /&lt;b&gt;/);
   assert.doesNotMatch(view(), /<b>"why"|style=/);
-  assert.equal(String(actsView(videoChoices(setup({ state: 'published' }).server.detail()), flow.state())).includes('data-pd="cancel"'), false);
+  assert.equal(String(actsView(videoChoices((await setup({ state: 'published' })).server.detail()), flow.state())).includes('data-pd="cancel"'), false);
+});
+
+const rejectButton = /data-pd="reject"/;
+const running = [{ id: 'j1', type: 'content.render', status: 'running', payload: { contentId: ID } }];
+
+test('the job list is the one the app already serves: three reads, one per active status', async () => {
+  const { server } = await setup();
+  assert.deepEqual([...server.jobReads].sort(), ['/api/jobs?status=paused', '/api/jobs?status=queued', '/api/jobs?status=running']);
+});
+
+test('while a job of this video is at work, Reject is not offered and one line says why; Cancel video stays', async () => {
+  const { flow, view } = await setup({}, { control: { jobs: running } });
+  assert.doesNotMatch(view(), rejectButton);
+  assert.ok(view().includes(D.jobs.busy));
+  assert.match(view(), /data-pd="cancel"/);
+  await flow.press('reject');
+  assert.equal(flow.state().step, null);
+});
+
+test('when the jobs cannot be read, Reject is not offered and one line says why', async () => {
+  const { view } = await setup({}, { control: { jobsDown: true } });
+  assert.doesNotMatch(view(), rejectButton);
+  assert.ok(view().includes(D.jobs.unknown));
+});
+
+test('before the jobs are read there is no Reject button and no sentence about it', () => {
+  const server = standIn();
+  const flow = createDecide({ calls: decideApi(server.api, ID), contentId: ID, reload: server.read, detail: server.detail });
+  const out = String(actsView(videoChoices(server.detail()), flow.state()));
+  assert.doesNotMatch(out, rejectButton);
+  assert.ok(!out.includes(D.jobs.busy) && !out.includes(D.jobs.unknown));
+});
+
+test('no jobs line where Reject is not possible anyway', async () => {
+  const { view } = await setup({ state: 'approved' }, { control: { jobs: running } });
+  assert.ok(!view().includes(D.jobs.busy));
+});
+
+test('a job that started after the screen was read: Reject is read again before it is sent, and nothing goes out', async () => {
+  for (const [control, words] of [[{ jobs: running }, D.jobs.busy], [{ jobsDown: true }, D.jobs.unknown]]) {
+    const { server, flow, view } = await setup();
+    await flow.press('reject');
+    Object.assign(server.control, control);
+    await flow.submit('too slow');
+    assert.equal(server.writes().length, 0);
+    assert.deepEqual([flow.state().step, flow.state().busy], [null, false]);
+    assert.ok(view().includes(words));
+  }
+});
+
+test('a press while something else is on its way says so instead of doing nothing', async () => {
+  const { server, flow, view } = await setup({}, { blocked: () => true });
+  await flow.press('cancel');
+  assert.deepEqual([flow.state().step, flow.state().error, flow.state().focus, server.writes().length], [null, D.busyElsewhere, 'error', 0]);
+  assert.match(view(), /id="pd-err"/);
+});
+
+test('the reject words name the stage as the app names it', async () => {
+  const { flow, view } = await setup();
+  await flow.press('reject');
+  assert.ok(view().includes(STRINGS.post.stageNames[1]));
+  assert.doesNotMatch(view(), /\{stage\}|back to Record/i);
 });

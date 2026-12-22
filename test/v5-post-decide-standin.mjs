@@ -23,7 +23,8 @@ export function standIn(start = {}) {
   let detail = detailOf(start); // what the server has
   let seen = detail; // what the page last read
   const calls = [];
-  const control = { lost: false, dropAnswer: false, refuse: null, readDown: false, slow: null };
+  const control = { lost: false, dropAnswer: false, refuse: null, readDown: false, slow: null, jobs: [], jobsDown: false };
+  const jobReads = [];
   const noAnswer = () => Object.assign(new Error('Failed to fetch'), { status: 0 });
 
   const move = (to) => {
@@ -34,6 +35,12 @@ export function standIn(start = {}) {
   };
 
   async function api(method, path, body) {
+    const jobs = method === 'GET' && /^\/api\/jobs\?status=(\w+)$/.exec(path);
+    if (jobs) {
+      jobReads.push(path);
+      if (control.jobsDown) throw noAnswer();
+      return control.jobs.filter((j) => j.status === jobs[1]);
+    }
     calls.push({ method, path, body });
     if (control.slow) await control.slow;
     if (control.lost) throw noAnswer();
@@ -48,7 +55,7 @@ export function standIn(start = {}) {
   }
 
   return {
-    api, calls, control, Refused,
+    api, calls, control, jobReads, Refused,
     detail: () => seen,
     set: (patch) => { detail = { ...detail, ...patch }; seen = detail; },
     read: async () => {

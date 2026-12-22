@@ -16,6 +16,7 @@ import { postTopView, headView, platformsView, whenView, previewView, captionVie
 import { loadPost, loadCovers, loadCoverPicks, postApi } from './post.api.js';
 import { createAfterWire } from './after-post.wire.js';
 import { createDecideWire, stoppedLine, reasonNoOk } from './decide.wire.js';
+import { anyInFlight, mayPress } from './post.gate.js';
 
 const P = STRINGS.post;
 const C = STRINGS.caption;
@@ -91,10 +92,10 @@ export async function mount(view, route) {
 
   // ---- After Post: Change time, Try again, I posted it myself, Not on my account, Cancel this post, Export (after-post.flow.js) ----
   const wire = createAfterWire({ id, api, $, here, state: () => st, load: () => load() }); // after-post.wire.js: the flow, its drawing and its focus
-  // ---- This video: Approve, Reject, Cancel video (decide.wire.js). One request at a time on the whole screen ----
-  const sending = () => st.busy || st.capBusy || st.coverBusy || wire.flow.state().busy;
-  const decideWire = createDecideWire({ id, api, $, here, state: () => st, load: () => load(), blocked: sending, captionDirty: () => changed() });
-  const inFlight = () => sending() || decideWire.busy();
+  // ---- This video: Approve, Reject, Cancel video (decide.wire.js). One request at a time on the whole screen (post.gate.js) ----
+  const others = () => ({ publish: st.busy, caption: st.capBusy, cover: st.coverBusy, afterPost: wire.flow.state().busy });
+  const decideWire = createDecideWire({ id, api, $, here, state: () => st, load: () => load(), blocked: () => anyInFlight(others()), captionDirty: () => changed() });
+  const may = (press) => mayPress(press, { ...others(), ...decideWire.flags() });
   /** A flagged screen's "Play from" button of the Approve box: the preview jumps there and plays. */
   function playFrom(t) {
     const video = $('#p-preview video');
@@ -140,7 +141,7 @@ export async function mount(view, route) {
   view.addEventListener('click', (ev) => {
     const t = ev.target.closest('button');
     if (!t || !st.data) return;
-    if (t.dataset.after) return inFlight() ? undefined : wire.onClick(t);
+    if (t.dataset.after) return may(t.dataset.after === 'no' ? 'afterKeep' : 'after') ? wire.onClick(t) : undefined;
     if (t.dataset.pd) return decideWire.onClick(t);
     if (t.dataset.seek) return playFrom(Number(t.dataset.seek));
     if (t.dataset.pf) { set({ rows: togglePlatform(st.rows, t.dataset.pf), done: '', error: '' }); drawPlats(); drawHead(); $(`[data-pf="${t.dataset.pf}"]`)?.focus(); return; }
@@ -173,7 +174,7 @@ export async function mount(view, route) {
   }
 
   async function go() {
-    if (inFlight()) return;
+    if (!may('post')) return;
     // The slot shown may have passed while the page stayed open: offer the next free one (worked out now) instead of doing nothing.
     const now = Date.now();
     const fresh = st.choice === 'slot' ? fromDetail({ ...st.raw, now }).slot : null;
@@ -224,7 +225,7 @@ export async function mount(view, route) {
 
   // ---- Caption ----
   async function captionAction(kind) {
-    if (capLocked() || inFlight()) return; // one request at a time: no caption change while anything is on its way
+    if (capLocked() || !may(kind === 'cancel' ? 'captionCancel' : 'captionSave')) return; // no save while anything is on its way
     if (kind === 'cancel') { forgetAll(drafts, writer, id); set({ capStep: 'edit', capError: '', typed: captionsOf(st.data.pkg), notice: null }); drawCaption(); drawHead(); return; }
     const checked = withCaption(st.data.pkg, st.tab, st.typed[st.tab]);
     if (checked.error) { set({ capError: checked.error }); drawCaption(); return; }
@@ -268,7 +269,7 @@ export async function mount(view, route) {
 
   // ---- Cover ----
   function coverChange(pending) {
-    if (inFlight()) return undefined; // one request at a time: a press while one runs is ignored (no answers out of order)
+    if (!may('cover')) return undefined; // one request at a time: a press while one runs is ignored (no answers out of order)
     set({ coverPending: pending, coverError: '' });
     const revokes = Boolean(st.data.approvalId) || (Boolean(pending?.undoPick) && st.coverPick?.revokesApproval === true); // the server's word on an AI pick Undo
     if (changeStep({ approved: revokes, confirmed: false }) === 'warn') {
@@ -277,7 +278,7 @@ export async function mount(view, route) {
     return coverAction('confirm');
   }
   async function coverAction(kind) {
-    if (inFlight()) return;
+    if (!may(kind === 'confirm' ? 'cover' : 'coverKeep')) return;
     const pending = st.coverPending;
     set({ coverStep: 'edit', coverPending: null });
     if (kind !== 'confirm' || !pending) { drawCover(); return; }

@@ -4,7 +4,7 @@ import { html } from '../../core/html.js';
 import { STRINGS, fmt } from '../../strings/en.js';
 import { decide as D } from '../../strings/en.decide.js';
 import { checksView } from '../review/review.view.js';
-import { sentNote } from './decide.model.js';
+import { sentNote, boxShown } from './decide.model.js';
 
 const R = STRINGS.review;
 // The Review screen's sentence for a video that cannot be judged (review.model.js problem).
@@ -21,33 +21,34 @@ function question(choices, state) {
     ? html`<label class="fl" for="pd-why">${words.field}</label><textarea class="in" id="pd-why" rows="3" maxlength="500"${state.busy ? html` readonly` : ''}${state.error ? html` aria-invalid="true" aria-describedby="pd-err"` : ''}>${state.reason}</textarea>`
     : '';
   const error = state.error ? html`<p class="say bad" id="pd-err" role="alert">${state.error}</p>` : '';
-  return html`<section class="confirm pd-step" role="group" aria-labelledby="pd-h"><b id="pd-h">${words.title}</b><span>${words.say}</span>${note ? html`<span>${note}</span>` : ''}${field}${error}<div class="acts"><button type="button" class="btn sm pa-btn" data-pd="no"${waiting(state.busy)}>${words.keep}</button><button type="button" class="btn sm k pa-btn" data-pd="go"${waiting(state.busy)}${state.busy ? html` aria-busy="true"` : ''}>${state.busy ? D.working : words.confirm}</button></div></section>`;
+  return html`<section class="confirm pd-step" role="group" aria-labelledby="pd-h"><b id="pd-h">${words.title}</b><span>${fmt(words.say, { stage: STRINGS.post.stageNames[1] })}</span>${note ? html`<span>${note}</span>` : ''}${field}${error}<div class="acts"><button type="button" class="btn sm pa-btn" data-pd="no"${waiting(state.busy)}>${words.keep}</button><button type="button" class="btn sm k pa-btn" data-pd="go"${waiting(state.busy)}${state.busy ? html` aria-busy="true"` : ''}>${state.busy ? D.working : words.confirm}</button></div></section>`;
 }
 
 /** The Reject and Cancel video buttons (only where offered), the open question, or what went wrong. */
 export function actsView(choices, state) {
   const locked = Boolean(state.busy || state.step || state.stale);
-  // A page that could not be read again keeps the buttons it had, switched off.
-  const buttons = ['reject', 'cancel'].filter((kind) => choices[kind]);
+  // A page that could not be read again keeps the buttons it had, switched off. Reject waits for the job list.
+  const buttons = ['reject', 'cancel'].filter((kind) => choices[kind] && (kind !== 'reject' || state.jobs === 'idle'));
+  const why = choices.reject ? D.jobs[state.jobs] : undefined;
+  const noReject = why && why !== state.error ? html`<p class="d">${why}</p>` : '';
   const row = buttons.length
     ? html`<div class="pd-acts">${buttons.map((kind) => html`<button type="button" class="btn sm pa-btn" data-pd="${kind}"${off(locked)}>${D[kind].button}</button>`)}</div>`
     : '';
   const failure = state.error && !state.step ? html`<p class="say bad" id="pd-err" role="alert" tabindex="-1">${state.error}</p>` : '';
-  return html`${row}${state.step ? question(choices, state) : ''}${failure}`;
+  return html`${row}${noReject}${state.step ? question(choices, state) : ''}${failure}`;
 }
 
 /** The place for the Approve box with the checks above it, or why there is no box. review = the Review screen's model, or null. */
 function approvePart(review) {
   if (!review) return '';
-  const problem = review.problem ? PROBLEMS[review.problem] : review.videoUrl ? '' : R.missingFile;
-  if (problem) return html`<p class="say bad">${problem}</p>`;
+  if (!boxShown(review)) return html`<p class="say bad">${review.problem ? PROBLEMS[review.problem] : R.missingFile}</p>`;
   const exact = review.versionNo ? fmt(R.exact, { n: review.versionNo }) : R.exactNoNo;
   return html`<p class="d">${exact}</p>${checksView(review, { inBox: true, done: false })}<div id="p-approve"></div>`;
 }
 
-/** The whole panel, or nothing when there is nothing to say or do. choices = videoChoices(detail). */
-export function panelView(choices, review) {
-  if (!choices.review && !choices.reject && !choices.cancel && !choices.stopped) return '';
+/** The whole panel, or nothing when there is nothing to say or do. choices = videoChoices(detail); error = the flow's sentence. */
+export function panelView(choices, review, error = '') {
+  if (!choices.review && !choices.reject && !choices.cancel && !choices.stopped && !error) return '';
   const note = choices.stopped ? sentNote(choices.sentTo) : '';
   const stopped = choices.stopped
     ? html`<p class="line">${D.stopped[choices.stopped]}</p>${note ? html`<p class="line">${note}</p>` : ''}<p class="pd-acts"><a class="btn sm pa-btn" href="#/home">${D.stopped.videos}</a></p>`

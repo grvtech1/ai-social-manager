@@ -1,6 +1,6 @@
 // App v5 (UI3 D1b): the words of Approve, Reject and Cancel video on the Post screen. Kept apart from en.js (that file is at its size
-// limit). Same rules as en.js: simple English, no Hinglish, no emoji, no file paths. Pure: no imports. {n}, {platforms}, {why} are filled
-// in by code.
+// limit). Same rules as en.js: simple English, no Hinglish, no emoji, no file paths. Pure: no imports. {n}, {platforms}, {why}, {stage} are
+// filled in by code.
 export const decide = Object.freeze({
   title: 'This video',
   approve: Object.freeze({
@@ -16,7 +16,7 @@ export const decide = Object.freeze({
   reject: Object.freeze({
     button: 'Reject video',
     title: 'Reject this video?',
-    say: 'It goes back to Record and will not be posted. Posts that are waiting for it are cancelled.',
+    say: 'It goes back to {stage} and will not be posted. Posts that are waiting for it are cancelled.',
     field: 'Why? The next script learns from it.',
     need: 'Write a few words: why is it rejected?',
     keep: 'Keep it',
@@ -31,6 +31,11 @@ export const decide = Object.freeze({
     confirm: 'Cancel video',
     done: 'This video is cancelled.',
   }),
+  jobs: Object.freeze({
+    busy: 'Reject is off while the app is working on this video. Open this screen again when it is done.',
+    unknown: 'Reject is not offered: the app could not say whether it is still working on this video.',
+  }),
+  movedOn: 'This video has changed. Look at what it says now.',
   sent: '{platforms} may already have it. The app cannot take it back: remove it there yourself if you want it gone.',
   stopped: Object.freeze({
     rejected: 'This video was rejected. It will not be posted.',

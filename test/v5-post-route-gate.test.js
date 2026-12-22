@@ -1,0 +1,188 @@
+// UI3 D1b: one request at a time on the whole Post screen. The rule itself (post.gate.js), and the real post.route.js mounted on a
+// stand-in page with a stand-in fetch: while one write is held open, the others send nothing, and the local buttons still work.
+// Every "blocked" case is first shown to send when nothing is held. Synthetic data only, no network, no browser.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mayPress, anyInFlight, LOCAL_PRESSES } from '../public/v5/features/post/post.gate.js';
+import { decide as D } from '../public/v5/strings/en.decide.js';
+import { detailOf, ID } from './v5-post-decide-standin.mjs';
+
+test('the rule: nothing new starts while anything is on its way; the local buttons always work', () => {
+  const idle = { publish: false, caption: false, cover: false, afterPost: false, decision: false, approval: false };
+  assert.equal(anyInFlight(idle), false);
+  assert.equal(mayPress('post', idle), true);
+  for (const name of Object.keys(idle)) {
+    const flags = { ...idle, [name]: true };
+    for (const press of ['post', 'captionSave', 'cover', 'after', 'decision', 'approval']) assert.equal(mayPress(press, flags), false, `${press} while ${name}`);
+    for (const press of LOCAL_PRESSES) assert.equal(mayPress(press, flags), true, `${press} while ${name}`);
+  }
+  assert.deepEqual([...LOCAL_PRESSES].sort(), ['afterKeep', 'captionCancel', 'coverKeep']);
+});
+
+const settle = async () => { for (let i = 0; i < 20; i += 1) await new Promise((resolve) => { setImmediate(resolve); }); };
+
+/** A place on the page: its markup, text and listeners. Any selector finds one, except the panel's inner places while they are not drawn. */
+function place(extra = {}) {
+  let markup = '';
+  let listeners = [];
+  return {
+    textContent: '', className: '', hidden: false, disabled: false, value: '', dataset: {}, firstElementChild: {}, ...extra,
+    get innerHTML() { return markup; },
+    set innerHTML(v) { markup = String(v); },
+    addEventListener: (type, fn, { signal } = {}) => {
+      listeners = [...listeners, { type, fn }];
+      signal?.addEventListener('abort', () => { listeners = listeners.filter((l) => l.fn !== fn); });
+    },
+    emit: (type, ev) => { for (const l of listeners.filter((x) => x.type === type)) l.fn(ev); },
+    contains: () => false, focus: () => {}, removeAttribute: () => {}, scrollIntoView: () => {}, querySelector: () => null,
+  };
+}
+
+function page() {
+  const places = new Map();
+  const at = (sel) => { if (!places.has(sel)) places.set(sel, place()); return places.get(sel); };
+  const view = place();
+  view.contains = () => true;
+  view.querySelector = (sel) => ((sel === '#p-approve' || sel === '#p-decide-acts') && !at('#p-decide').innerHTML.includes(`id="${sel.slice(1)}"`) ? null : at(sel));
+  return { view, at };
+}
+
+const button = (dataset, more = {}) => ({ dataset, id: '', classList: { contains: () => false }, closest() { return this; }, ...more });
+const attribute = (name) => ({ dataset: {}, id: '', classList: { contains: () => false }, hasAttribute: (a) => a === name, getAttribute: () => '', closest(sel) { return sel === 'button' || sel.startsWith(`[${name}`) ? this : null; } });
+
+const PKG = { platforms: { instagram: { caption: 'Saved caption', hashtags: ['#one'], isAiGenerated: false }, youtube: { title: 'Title', description: 'Description' } } };
+const OK = { id: 'a1', version_id: 'v2', render_id: 'r1', decision: 'approved', revoked_at: null };
+const post = (over) => ({ id: 'p1', platform: 'youtube', state: 'failed', approval_id: 'a1', version_id: 'v2', scheduled_at: '2026-01-01T00:00:00Z', ...over });
+
+/** The video as the server has it: approved with a failed YouTube post and an Instagram post that waits for his look, or in review. */
+function videoOf(kind) {
+  const base = kind === 'review' ? detailOf() : detailOf({ state: 'approved', approvals: [OK], posts: [post({}), post({ id: 'p2', platform: 'instagram', state: 'needs_reconciliation', needsManualCheck: true })] });
+  return { ...base, item: { ...base.item, targetPlatforms: ['youtube', 'instagram', 'facebook'] }, version: { ...base.version, package: PKG } };
+}
+
+let mountNo = 0;
+/** Mounts the real route. hold(path) = the next write ending in path stays open until release(). */
+async function open(t, kind) {
+  const { view, at } = page();
+  const writes = [];
+  const held = [];
+  let holding = '';
+  const detail = videoOf(kind);
+  const saved = { document: globalThis.document, window: globalThis.window, fetch: globalThis.fetch };
+  globalThis.document = { activeElement: null, querySelector: () => ({ content: 't', getAttribute: () => 't' }), addEventListener() {}, createElement: () => place() };
+  globalThis.window = { addEventListener() {}, location: { hash: '' } };
+  globalThis.fetch = async (path, opts = {}) => {
+    const method = opts.method ?? 'GET';
+    if (method !== 'GET') {
+      writes.push(`${method} ${path}`);
+      if (holding && path.endsWith(holding)) { holding = ''; await new Promise((resolve) => held.push(resolve)); }
+    }
+    const data = method !== 'GET' ? {}
+      : path === `/api/content/${ID}` ? detail
+        : path === '/api/settings' ? { settings: { publishing: { timezone: 'Asia/Kolkata', platforms: ['youtube', 'instagram', 'facebook'] } } }
+          : path === '/api/accounts' ? { youtube: { status: 'connected' }, instagram: { status: 'connected' }, facebook: { status: 'connected' } }
+            : path.includes('ai-picks') ? { picks: [], canWrite: true }
+              : path.includes('/covers') ? { renderId: 'r1', chosen: null, runs: [{ run: 'run1', candidates: [{ id: 'c1', url: '/files/covers/c1.jpg' }] }] }
+                : [];
+    const json = JSON.stringify({ ok: true, data });
+    return { ok: true, status: 200, headers: { get: () => 'application/json' }, json: async () => JSON.parse(json), text: async () => json };
+  };
+  const { mount } = await import('../public/v5/features/post/post.route.js');
+  mountNo += 1;
+  const stop = await mount(view, { rest: [ID] });
+  await settle();
+  const release = async () => { for (const go of held.splice(0)) go(); await settle(); };
+  t.after(async () => { await release(); stop(); Object.assign(globalThis, saved); });
+  const click = async (target) => { view.emit('click', { target }); await settle(); };
+  const inSlot = async (type, target) => { at('#p-approve').emit(type, { target }); await settle(); };
+  const type = async (id, value) => { view.emit('input', { target: { id, value } }); await settle(); };
+  const acts = () => at('#p-decide-acts').innerHTML;
+  return {
+    at, writes, click, inSlot, type, acts, release,
+    hold: (path) => { holding = path; },
+    post: async () => { await click(button({ when: 'now' })); await click(button({}, { id: 'post-go' })); },
+    captionSave: async () => { await type('cap-text', 'Words typed now'); await click(button({ cap: 'save' })); if (kind !== 'review') await click(button({ cap: 'confirm' })); },
+    cover: async () => { await click(button({ run: 'run1', id: 'c1' }, { classList: { contains: (c) => c === 'cv' } })); if (kind !== 'review') await click(button({ cv: 'confirm' })); },
+    tryAgain: () => click(button({ after: 'tryAgain', key: 'youtube' })),
+    cancelVideo: async () => { await click(button({ pd: 'cancel' })); await click(button({ pd: 'go' })); },
+    tick: () => inSlot('change', { type: 'checkbox', checked: true, dataset: { box: 'creator.visuals' }, hasAttribute: (a) => a === 'data-box', closest: () => null }),
+    approve: async () => { await inSlot('click', attribute('data-go')); await inSlot('click', attribute('data-yes')); },
+  };
+}
+
+const WRITES = Object.freeze({ post: '/publish', captionSave: '/package', cover: '/cover', tryAgain: '/retry', cancelVideo: '/cancel' });
+
+test('nothing held: each of the buttons sends its request (the control for the cases below)', async (t) => {
+  for (const [action, path] of Object.entries(WRITES)) {
+    const p = await open(t, 'approved');
+    await p[action]();
+    assert.ok(p.writes.some((w) => w.endsWith(path)), `${action}: ${p.writes.join(', ')}`);
+  }
+});
+
+test('while Cancel video is on its way: no post, no caption save, no cover change, no after-Post action', async (t) => {
+  const p = await open(t, 'approved');
+  p.hold('/cancel');
+  await p.cancelVideo();
+  for (const action of ['post', 'captionSave', 'cover', 'tryAgain']) await p[action]();
+  assert.deepEqual(p.writes, [`POST /api/content/${ID}/cancel`]);
+});
+
+test('while another write is on its way, a cover press does not even open its question', async (t) => {
+  const press = (p) => p.click(button({ run: 'run1', id: 'c1' }, { classList: { contains: (c) => c === 'cv' } }));
+  const free = await open(t, 'approved');
+  await press(free);
+  assert.match(free.at('#p-cover').innerHTML, /data-cv="confirm"/);
+  const p = await open(t, 'approved');
+  p.hold('/cancel');
+  await p.cancelVideo();
+  await press(p);
+  assert.doesNotMatch(p.at('#p-cover').innerHTML, /data-cv="confirm"/);
+});
+
+test('the local buttons still work then: caption Cancel puts the saved words back, the after-Post keep button closes its question', async (t) => {
+  const p = await open(t, 'approved');
+  await p.click(button({ after: 'postedMyself', key: 'instagram' }));
+  assert.match(p.at('#p-states').innerHTML, /pa-step/);
+  await p.type('cap-text', 'Words typed now');
+  await p.click(button({ tab: 'instagram' })); // drawn again, so the page shows the typed words
+  assert.match(p.at('#p-cap').innerHTML, />Words typed now<\/textarea>/);
+  p.hold('/cancel');
+  await p.cancelVideo();
+  await p.click(button({ after: 'no' }));
+  assert.doesNotMatch(p.at('#p-states').innerHTML, /pa-step/);
+  await p.click(button({ cap: 'cancel' }));
+  assert.match(p.at('#p-cap').innerHTML, />Saved caption<\/textarea>/);
+});
+
+test('while a post action is on its way, Cancel video does not start and says why', async (t) => {
+  for (const [action, path] of Object.entries(WRITES).filter(([name]) => name !== 'cancelVideo')) {
+    const p = await open(t, 'approved');
+    p.hold(path);
+    await p[action]();
+    assert.equal(p.writes.length, 1, action);
+    await p.cancelVideo();
+    assert.equal(p.writes.length, 1, `Cancel video while ${action}`);
+    assert.ok(p.acts().includes(D.busyElsewhere), action);
+  }
+});
+
+test('while Approve is on its way: no caption save, no cover change, no Cancel video', async (t) => {
+  const p = await open(t, 'review');
+  await p.tick();
+  p.hold('/approve');
+  await p.approve();
+  for (const action of ['captionSave', 'cover', 'cancelVideo']) await p[action]();
+  assert.deepEqual(p.writes, [`POST /api/content/${ID}/approve`]);
+});
+
+test('while a caption save or a cover change is on its way, Approve does not start and says why', async (t) => {
+  for (const [action, path] of [['captionSave', '/package'], ['cover', '/cover']]) {
+    const p = await open(t, 'review');
+    await p.tick();
+    p.hold(path);
+    await p[action]();
+    await p.approve();
+    assert.equal(p.writes.filter((w) => w.endsWith('/approve')).length, 0, action);
+  }
+});
