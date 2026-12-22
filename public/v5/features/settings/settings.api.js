@@ -22,9 +22,9 @@ export async function loadSettings(api) {
  * a refusal can name a file (a setting that only the laptop's own files may change). The code and status stay for anyone who asks, and `path` is
  * the setting a refusal is about (the page focuses it), or null.
  */
-export const plainRequests = (api) => async (method, path, body) => {
+export const plainRequests = (api) => async (method, path, body, opts) => {
   try {
-    return await api(method, path, body);
+    return await (opts === undefined ? api(method, path, body) : api(method, path, body, opts)); // a 4th argument (a raw upload) goes through as it is; a request without one is called exactly as before
   } catch (err) {
     const { text, path: field } = refusalOf(err);
     // The Facebook Pages a "choose a Page" answer lists are the one thing a caller needs from `details`; nothing else of it comes through.

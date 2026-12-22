@@ -12,6 +12,8 @@ import { mountSafety } from './safety.page.js';
 import { mountAi } from './ai.page.js';
 import { mountAccounts } from './accounts.page.js';
 import { mountKeys } from './keys.page.js';
+import { mountPersonal } from './personal.page.js';
+import { personal as PW } from '../../strings/en.personal.js';
 import { aiLabelsIn } from './ai.words.js';
 import { ai as A } from '../../strings/en.ai.js';
 
@@ -41,6 +43,7 @@ export function drawPage(view, data, { target, back = null, win, doc, request, l
     ai.redraw(); // and so is the live part of the AI group (from the edit store and what it already read)
     accounts.redraw(); // and the Accounts group (its frame is written again; a token that was being typed is gone, which is the safe way)
     keys.redraw(); // and its keys (the same: a key that was being typed is gone)
+    personal.redraw(); // and the Personalization group (the same: a file or words that were being typed are gone, the consent box is unticked)
   };
   const say = (kind, text) => { const line = $(kind === 'assertive' ? '#set-alert' : '#set-say'); if (line) line.textContent = text; };
   const focusStatus = () => { if (!view.contains(doc.activeElement)) $('#set-status')?.focus({ preventScroll: true }); };
@@ -54,6 +57,8 @@ export function drawPage(view, data, { target, back = null, win, doc, request, l
     if (id === 'ai') ai.show(); // the keys, the free AIs' numbers and the saved AI's models are read each time too (reads only)
     if (id === 'accounts') { accounts.show(); keys.show(); } // the accounts, the Facebook switch, phone access, Telegram and the keys are read each time too (reads only)
     else { accounts.wipe(); keys.wipe(); } // moving to another group empties a typed token or key, hides a pairing code and closes a confirm
+    if (id === 'personal') personal.show(); // the clip, the photo and the facts are read each time the group is opened (reads only)
+    else personal.wipe(); // moving away empties a chosen file and typed words, unticks the consent box and closes a question
   };
 
   // Every request of the save goes through here, so a refusal is known (its code, and the setting it names) when the controller reports it.
@@ -74,6 +79,7 @@ export function drawPage(view, data, { target, back = null, win, doc, request, l
     }
   };
   const switchBusy = () => {
+    if (personal?.busy()) { say('polite', PW.errors.savingFirst); return true; } // a clip or a photo is being saved: the Save bar waits for it
     if (!ai?.switching()) return false;
     say('polite', A.instant.switching);
     return true;
@@ -128,6 +134,17 @@ export function drawPage(view, data, { target, back = null, win, doc, request, l
   });
   stops.push(() => keys.destroy());
 
+  // The Personalization group: the voice sample, your own voice clip, your photo (each with its consent), the brand memory summary and the facts about
+  // this computer. Every change acts at once with its own small request after its own question (there is no Save for it). A phone sees words only; the
+  // app's own "laptop only" answer limits the page the same way. It never writes while the Save bar does (and the Save bar waits for it).
+  const personal = mountPersonal({
+    view, doc, request, upload: request, listen, isAlive, reload, store,
+    phone: () => state.readOnly,
+    onPhone: () => { if (!state.readOnly) { state.readOnly = true; paintPage(); } },
+    blocked: () => state.running > 0,
+  });
+  stops.push(() => personal.destroy());
+
   const controller = createSaveController({
     store, api: call, laptop: !model.readOnly,
     say: live((kind, text) => say(kind, aiLabelsIn(text))), paint: live(paintBar), showStatus: live((text, tone) => showStatus(aiLabelsIn(text), tone)), // the older save sentences name a field by its path: an AI field gets its words
@@ -171,6 +188,7 @@ export function drawPage(view, data, { target, back = null, win, doc, request, l
   if (target.group === 'safety') safety.show();
   if (target.group === 'ai') ai.show();
   if (target.group === 'accounts') { accounts.show(target.field); keys.show(target.field); } // a deep link names a part or a key: it only scrolls to it
+  else if (target.group === 'personal') personal.show(target.field); // a deep link names a card: it only scrolls to it
   else if (target.field) reveal(view, target.field, showGroup);
 
   listen('input', (ev) => changed(ev.target.closest('.set-ctl')));
@@ -199,8 +217,8 @@ export function drawPage(view, data, { target, back = null, win, doc, request, l
   // A pasted key or token is not an edit of the Save bar, but leaving would lose it: it counts as one unsaved change for this guard (the same question,
   // the same words). The text is read nowhere and kept nowhere; leaving (a yes) empties every field. Staying leaves the fields as they are.
   const guarded = {
-    count: () => store.count() + (accounts.typed() || keys.typed() ? 1 : 0),
-    discard: () => { store.discard(); accounts.wipe(); keys.wipe(); },
+    count: () => store.count() + (accounts.typed() || keys.typed() || personal.typed() ? 1 : 0),
+    discard: () => { store.discard(); accounts.wipe(); keys.wipe(); personal.wipe(); },
   };
   stops.push(guardLeaving({
     store: guarded, doc, win, currentHash: () => win.location?.hash ?? '',

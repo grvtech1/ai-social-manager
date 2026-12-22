@@ -203,3 +203,24 @@ textarea.set-in { min-height: 96px; resize: vertical; }
 @media (max-width: 375px) {
   .top .settings-link { padding: 0 6px; font-size: 11.5px; }
 }
+
+/* Personalization (slice C2): the voice sample, your own voice clip, your photo, the brand memory summary and the facts about this computer. They act at once,
+   so there is no Save bar here. Light surfaces; every state is also a word (a chip says it), never colour alone. The buttons, questions and messages are the
+   Accounts ones (.acc-act, .acc-confirm, .acc-msg, .acc-state), so a phone wraps their labels the same way. */
+.per-card:focus { outline: 2px solid var(--ink); outline-offset: 2px; }
+.per-card h4 { margin: 14px 0 6px; font-size: 14px; font-weight: 900; }
+.per-scope { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 2px 0 10px; }
+.per-scope .set-hint { margin-top: 0; }
+/* A sentence, a file's words, a brand memory line or a voice name longer than the screen breaks inside the word instead of pushing the page sideways (320 px). */
+.per-text, .per-words, .per-lines li, .per-notes, .per-card .acc-rows li { min-width: 0; max-width: 70ch; overflow-wrap: anywhere; }
+.per-words { margin: 6px 0 0; }
+.per-notes { margin: 0; white-space: pre-wrap; }
+.per-form { display: grid; gap: 12px; margin-top: 14px; max-width: 520px; }
+.per-field { display: grid; gap: 6px; min-width: 0; }
+.per-consent { display: flex; width: 100%; align-items: flex-start; }
+.per-consent span { min-width: 0; overflow-wrap: anywhere; }
+.per-photo { margin: 10px 0; }
+.per-photo img { display: block; width: 160px; max-width: 100%; height: auto; border-radius: 12px; border: 1.5px solid var(--line); }
+.per-audio { display: block; width: 100%; max-width: 420px; margin-top: 10px; }
+.per-lines { margin: 0 0 8px 18px; display: grid; gap: 4px; }
+.per-mem { margin-bottom: 10px; }
