@@ -16,6 +16,7 @@ import { ensureDataDirs, paths } from '../src/config.js';
 import { SESSION_COOKIE } from '../src/web/session.js';
 import { launchBrowser, locateBrowser } from '../src/media/cdp.js';
 import { makeFake, ID } from './v5-script-browser-fake.js';
+import { pace } from './v5-mouse-pace.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -65,6 +66,7 @@ describe('v5 Script in the browser', { skip }, () => {
     assert.ok(box, `no element ${selector}`);
     const hit = await evalJs(`(() => { const t = document.elementFromPoint(${box.x}, ${box.y}); const e = document.querySelector(${JSON.stringify(selector)}); return t && (e === t || e.contains(t)) ? 'ok' : (t ? t.tagName + '.' + t.className : 'nothing') + ' covers it; busy=' + e.disabled; })()`);
     assert.equal(hit, 'ok', `${selector} is not what the mouse hits`);
+    await pace();
     for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x: box.x, y: box.y, button: 'left', clickCount: 1 });
   };
   const text = (selector) => evalJs(`document.querySelector(${JSON.stringify(selector)})?.textContent.trim() ?? null`);

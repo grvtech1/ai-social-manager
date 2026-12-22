@@ -10,6 +10,7 @@ import assert from 'node:assert/strict';
 import { locateBrowser } from '../src/media/cdp.js';
 import { STRINGS } from '../public/v5/strings/en.js';
 import { openBrowser } from './v5-cdp-page.mjs';
+import { pace } from './v5-mouse-pace.mjs';
 
 const skip = !locateBrowser() ? 'no browser installed' : false;
 const HELD = STRINGS.postStates.held_for_review.word;
@@ -28,6 +29,7 @@ test('W3.2 reach: every new place is at most 2 clicks from Home, at 390 and 1440
       e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
     assert.ok(at, `nothing to click: ${selector}`);
     clicks += 1;
+    await pace();
     for (const type of ['mousePressed', 'mouseReleased']) await page.send('Input.dispatchMouseEvent', { type, x: at[0], y: at[1], button: 'left', clickCount: 1 });
   };
   const home = async () => {

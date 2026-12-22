@@ -32,6 +32,7 @@ import { settingsFor } from './helpers.js';
 import { FILLED } from './editor-ai-pass-helpers.js';
 import { buildDoc } from '../public/v5/features/edit/doc.model.js';
 import { outputClock, pauseRules } from '../public/v5/features/edit/clock.model.js';
+import { pace } from './v5-mouse-pace.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -121,6 +122,7 @@ describe('v5 Edit in the browser', { skip }, () => {
   const click = async (selector, modifiers = 0) => {
     const box = await evalJs(`(() => { const e = document.querySelector(${JSON.stringify(selector)}); if (!e) return null; e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
     assert.ok(box, `no element ${selector}`);
+    await pace();
     for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x: box.x, y: box.y, button: 'left', clickCount: 1, modifiers });
   };
   const isCut = (i) => `document.querySelector('[data-w="${i}"]')?.classList.contains('cut')`;
