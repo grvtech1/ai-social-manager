@@ -15,7 +15,7 @@ const ID = /^[\w-]{1,80}$/;
 const POLL_MS = 5000;
 const MAX_POLLS = 36; // 3 minutes of waiting for a script that is still being written
 
-const plainPage = (text, { retry = false } = {}) => String(html`<div class="wrap script-page"><div class="board-state" role="alert"><span>${text}</span>${retry ? html`<button type="button" class="btn sm" data-act="reload">${S.retryLoad}</button>` : ''}<a class="btn sm" href="#/home">${S.back}</a></div></div>`);
+const plainPage = (text, { retry = false } = {}) => String(html`<div class="wrap script-page"><div class="board-state" role="alert"><span>${text}</span>${retry ? html`<button type="button" class="btn sm" data-act="reload">${S.retryLoad}</button>` : ''}<a class="btn sm" href="#/videos">${S.back}</a></div></div>`);
 
 /** Focus and caret of the control in use, read before a redraw: { sel, caret } or null. */
 const focusOf = (view) => {

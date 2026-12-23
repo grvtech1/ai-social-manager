@@ -14,7 +14,7 @@ export const loadingView = () => html`<div class="wrap make-page" aria-busy="tru
 <div class="mk-skel-head"></div><div class="mk-board mk-skel"><ul class="mk-shots mk-n8">${Array.from({ length: SKELETON_CARDS }, () => html`<li class="mk-cell"><span class="fr mk-fr mk-ghost"></span><span class="mk-gline"></span></li>`)}</ul></div></div>`;
 
 /** A load that failed: the server's plain words, a Fix sentence, Try again and the way back. */
-export const errorView = (message) => html`<div class="wrap make-page"><div class="board-state mk-state" role="alert">${icon('warn')}<div><b>${message}</b><p class="mk-fix"><b>${M.state.fix}</b> ${M.loadFix}</p></div><button type="button" class="btn sm" data-act="reload">${M.retry}</button><a class="btn sm q" href="#/home">${M.back}</a></div></div>`;
+export const errorView = (message) => html`<div class="wrap make-page"><div class="board-state mk-state" role="alert">${icon('warn')}<div><b>${message}</b><p class="mk-fix"><b>${M.state.fix}</b> ${M.loadFix}</p></div><button type="button" class="btn sm" data-act="reload">${M.retry}</button><a class="btn sm q" href="#/videos">${M.back}</a></div></div>`;
 
 const STATES = Object.freeze({
   recording: { words: M.recording, href: (id) => `#/edit/${enc(id)}` },

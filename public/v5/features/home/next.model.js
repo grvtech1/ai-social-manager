@@ -38,6 +38,12 @@ function inSharedOrder(videos, limit) {
   return take(videos, []);
 }
 
+/** The id of the ready video a free day offers (the first one of the shared order, never one with a failure), or ''. */
+export function readyId(videos) {
+  const { kind, video } = nextAction({ videos: videos.filter((v) => !tapOf(v)) });
+  return kind === 'ready' ? video.id : '';
+}
+
 /**
  * videos = the snapshot's videos; stopped = all posting is stopped; later = the ids he put off, oldest press first (they come last, in that order).
  * -> up to `limit` items { kind, id, title, lang, to, platform, coverUrl, updatedAt }; kind: stopped | check | fix | failed | ready | review | record | rejected.

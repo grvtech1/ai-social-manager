@@ -50,6 +50,7 @@ export const returnOf = (params) => parseReturn(params?.[RETURN_PARAM]);
 export function backLabel(target) {
   if (target?.route === 'make' && target.shot !== null && target.n !== null) return fmt(R.toShot, { n: target.n });
   if (target?.route === 'home') return R.toHome;
+  if (target?.route === 'videos') return R.toVideos;
   if (target?.route === 'results') return R.toResults;
   return R.toVideo;
 }

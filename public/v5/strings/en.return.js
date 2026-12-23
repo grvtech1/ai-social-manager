@@ -3,7 +3,8 @@
 export const returnWords = Object.freeze({
   toShot: 'Back to shot {n} of your video',
   toVideo: 'Back to your video',
-  toHome: 'Back to My videos',
+  toHome: 'Back to Home',
+  toVideos: 'Back to My videos',
   toResults: 'Back to Results',
   saveGo: 'Save and go back',
 });

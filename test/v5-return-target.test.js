@@ -131,7 +131,8 @@ test('backLabel: the words come from the target; without a shot number they fall
   assert.equal(backLabel(parseReturn('#/make/cnt_x1?shot=l3')), 'Back to your video');
   assert.equal(backLabel(parseReturn('#/make/cnt_x1')), 'Back to your video');
   assert.equal(backLabel(parseReturn('#/edit/cnt_x1')), 'Back to your video');
-  assert.equal(backLabel(parseReturn('#/home')), 'Back to My videos');
+  assert.equal(backLabel(parseReturn('#/home')), 'Back to Home');
+  assert.equal(backLabel(parseReturn('#/videos')), 'Back to My videos');
   assert.equal(backLabel(parseReturn('#/results')), 'Back to Results');
   assert.equal(backLabel(null), 'Back to your video');
 });
