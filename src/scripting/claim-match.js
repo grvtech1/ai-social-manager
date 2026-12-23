@@ -53,7 +53,7 @@ const verdict = (match, why = WHY[match]) => ({ match, human: HUMAN[match] ?? 'n
 
 // Words a script adds to sell a claim ("free", "best", "delete"). No figure, name or "not" differs, so they need their own check: each one
 // must be in the source sentence too, as the same word or its plain form, or a person decides. "sabse pehle" only means "first of all".
-const FIRST_TIME = /\b(?:pehli|pahli)\s+(?:baar|bar|dafa)\b|\b(?:duniya|world)\s+k[aie]\s+(?:pehl[aie]|first)\b|\bfirst[\s-]+(?:time|ever)\b/; // hinglish-ok: words read in scripts, not UI text
+const FIRST_TIME = /\b(?:pehli|pahli)\s+(?:baar|bar|dafa)\b|\b(?:duniya|world)\s+k[aie]\s+(?:pehl[aie]|first)\b|\bworld'?s\s+first\b|\bfirst[\s-]+(?:time|ever)\b/; // hinglish-ok: words read in scripts, not UI text
 const SELLING_WORDS = [
   [/\b(?:free|muft|mufat|bina\s+(?:paise|paisa|kharch))\b/, /\b(?:free(?:s|d|ing)?|muft|mufat)\b/], // hinglish-ok: words read in scripts, not UI text
   [/\b(?:best|number one)\b/, /\b(?:best|top(?!\s+of\b)|number one|sabse)\b/], // hinglish-ok: words read in scripts, not UI text
@@ -63,7 +63,7 @@ const SELLING_WORDS = [
   [/\bunlimited\b/, /\bunlimited\b/],
   [/\bguarantee(?:s|d|ing)?\b/, /\bguarantee(?:s|d|ing)?\b/],
   // "a clear view" is not deleting: bare "clear" counts only before what gets cleared
-  [/\bdelet(?:e|es|ed|ing)\b/, /\b(?:delet|remov|eras|wip)(?:e|es|ed|ing|s)?\b|\bclear(?:s|ed|ing)\b|\bclear\s+(?:your|the|all|browsing|history|data|cache)\b/],
+  [/\bdelet(?:e|es|ed|ing)\b/, /\b(?:delet|remov|eras|wip)(?:e|es|ed|ing|s)?\b|\bclear(?:s|ed|ing)\b|\bclear\s+(?:your|the|all|browsing|history|data|cache|cookies|recent|search)\b/],
 ];
 
 // "fix kiye", "report kiya", "launch hua", "fix kar diye": an English verb of a group with a Hinglish ending says the same as its past tense.
@@ -340,7 +340,7 @@ function swappedName(c, s) {
 
 /** The first selling word of the claim that its source sentence does not say, or null. */
 function unbackedWord(claim, sentence) {
-  const [said, source] = [normal(claim), normal(sentence).replace(/\bfeel free\b/g, '')];
+  const [said, source] = [claim, sentence].map((text) => normal(text).replace(/\bfeel free\b/g, '')); // "feel free" is an invitation, not a price
   return SELLING_WORDS.map(([word, backed]) => (backed.test(source) ? null : said.match(word)?.[0])).find(Boolean) ?? null;
 }
 

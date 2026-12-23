@@ -32,6 +32,7 @@ test('other forms of the same words are caught too', () => {
     ['Muse Video 2 free hai', 'Feel free to try Muse Video 2'],
     ['Muse Video 2 best model hai', 'Muse Video 2 is our cheapest model'],
     ['Chrome history delete karta hai', 'Chrome shows a clear view of your history'],
+    ["Muse Video 2 world's first video model hai", 'Muse Video 2 video model'],
   ]) assert.equal(match(claim, excerpt), 'review', `${claim} <= ${excerpt}`);
 });
 
@@ -42,6 +43,9 @@ test('plain translations of "sabse" and "first" still pass', () => {
     ['Muse Video 2 sabse bada model hai', 'Muse Video 2 is our largest model.'],
     ['Sabse pehli setting Memory Saver hai', 'The first setting is Memory Saver.'],
     ['Chrome history delete karta hai', 'In Chrome, clear your browsing history.'],
+    ['Chrome cookies delete karta hai', 'In Chrome, clear cookies.'],
+    ['Chrome search history delete karta hai', 'In Chrome, clear search history.'],
+    ['Feel free to try Muse Video 2', 'Feel free to try Muse Video 2'],
   ]) assert.equal(match(claim, excerpt), 'exact', `${claim} <= ${excerpt}`);
 });
 
