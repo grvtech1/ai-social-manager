@@ -1,0 +1,34 @@
+// "Get a video unstuck": a video that could not be made opens Review, where it can be made again; Make or Edit stays one small link away.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { buildVideos } from '../public/v2/shared/status-model.js';
+import { buildBoard } from '../public/v5/features/home/board.model.js';
+import { boardView } from '../public/v5/features/home/home.view.js';
+import { reviewModel } from '../public/v5/features/review/review.model.js';
+import { reviewView } from '../public/v5/features/review/review.view.js';
+import { RECORDING_PROVIDER } from '../src/content/recording-origin.js';
+
+const item = (over) => ({ id: 'c1', title: 'Clip', state: 'failed', updated_at: '2026-12-01T10:00:00Z', current_version_id: 'v1', ...over });
+const board = (over, jobs = []) => String(boardView(buildBoard(buildVideos({ items: [item(over)], jobs }))));
+
+test('a failed video on the board opens Review, with Make or Edit as the second link', () => {
+  assert.match(board({}), /class="vl" href="#\/review\/c1"/);
+  assert.match(board({}), /class="vl2" href="#\/make\/c1"/);
+  assert.match(board({ fromRecording: true }), /class="vl" href="#\/review\/c1"[\s\S]*class="vl2" href="#\/edit\/c1"/);
+});
+
+test('a video still being made, or failed on a platform only, opens the screen it did before', () => {
+  assert.match(board({ state: 'scripted' }, [{ id: 'j', type: 'content.render', status: 'running', payload: { contentId: 'c1' } }]), /class="vl" href="#\/make\/c1"/);
+  const posts = [{ id: 'p', content_id: 'c1', platform: 'youtube', state: 'failed', version_id: 'v1' }];
+  assert.match(String(boardView(buildBoard(buildVideos({ items: [item()], posts })))), /class="vl" href="#\/post\/c1"/);
+});
+
+test('Review of a video that was not made links to the screen where its shots or cuts are changed', () => {
+  const page = (generation) => String(reviewView(reviewModel({
+    item: { id: 'c1', title: 'Clip', state: 'failed', current_version_id: 'v1' }, version: { id: 'v1', package: { generation } }, render: null, posts: [],
+  }), { slots: [{}] }));
+  assert.match(page({ method: 'ai' }), /href="#\/make\/c1"/);
+  assert.match(page({ method: 'manual', provider: RECORDING_PROVIDER }), /href="#\/edit\/c1"/);
+  assert.match(page(), /data-remake-panel/);
+  assert.match(page(), /could not be made/);
+});

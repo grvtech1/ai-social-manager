@@ -28,7 +28,7 @@ function noteOf(video, s) {
 
 const toRow = (video) => {
   const s = stageOf(video);
-  return Object.freeze({ id: video.id, title: video.title, lang: video.lang, coverUrl: video.coverUrl ?? null, stage: s, note: noteOf(video, s), tone: TONE[s] ?? '', editable: video.editable === true, fromRecording: video.fromRecording === true });
+  return Object.freeze({ id: video.id, title: video.title, lang: video.lang, coverUrl: video.coverUrl ?? null, stage: s, note: noteOf(video, s), tone: TONE[s] ?? '', editable: video.editable === true, fromRecording: video.fromRecording === true, failed: video.state === 'failed' });
 };
 
 /**
@@ -46,7 +46,7 @@ export function buildBoard(videos = [], { limit = 3, search = '' } = {}) {
   return Object.freeze({ total: shown.length, searching: q !== '', columns: Object.freeze(columns) });
 }
 
-// Ready and Posted videos open the Post screen; a video in review opens Review (W3.2 S4); videos being made open the Make screen (P1D), except one that starts from his recording:
+// Ready and Posted videos open the Post screen; a video in review, or one that could not be made, opens Review (W3.2 S4: it can be made again there); videos being made open the Make screen (P1D), except one that starts from his recording:
 // it has no script to make shots from, so it opens the Edit screen (P1C). A video in Scripts opens the Script screen (P1B),
 // except one Edit can open. `editable` (src/web/content-list.js editableVersions) means "his recording OR a lines video": the list
 // has no flag that tells the two apart in Scripts, so a lines video there opens Edit too. `fromRecording` is the recording only.
@@ -54,6 +54,6 @@ export function buildBoard(videos = [], { limit = 3, search = '' } = {}) {
 export const linkOf = (row, colKey) => {
   if (colKey === 'ready' || colKey === 'posted') return 'post';
   if (colKey === 'scripts') return row.editable ? 'edit' : 'script';
-  if (colKey === 'making') return row.stage === 'review' ? 'review' : row.fromRecording ? 'edit' : 'make';
+  if (colKey === 'making') return row.stage === 'review' || row.failed ? 'review' : row.fromRecording ? 'edit' : 'make';
   return '';
 };

@@ -17,6 +17,7 @@ export function currentApprovalId(d) {
 
 const PRIVACY_CHECK = 'privacy.media';
 const STOPPED = new Set(['rejected', 'cancelled', 'expired']);
+const RECORDING = 'recording'; // src/content/recording-origin.js RECORDING_PROVIDER, which the browser cannot import
 const FAILED_MAKING = new Set(['failed', 'cancelled']);
 
 /** The check's name in the app's own words, or one fixed sentence for a check this app has no name for. */
@@ -54,6 +55,7 @@ export function reviewModel(d, { now = Date.now(), tz } = {}) {
   const item = d?.item ?? {};
   const posts = Array.isArray(d?.posts) ? d.posts : [];
   const versionId = d?.version?.id ?? item.current_version_id ?? null;
+  const made = d?.version?.package?.generation;
   const problem = problemOf(d ?? {});
   const q = problem ? null : qcView(d);
   const screens = q && q.mustFix.some((c) => c.id === PRIVACY_CHECK) ? screensOf(d) : 0;
@@ -64,6 +66,8 @@ export function reviewModel(d, { now = Date.now(), tz } = {}) {
     title: String(item.title ?? ''),
     lang: item.language === 'hinglish' ? 'hi-Latn' : '',
     kind: kindOf(item.state, posts),
+    failed: item.state === 'failed',
+    workshop: made?.method === 'manual' && made.provider === RECORDING ? 'edit' : 'make', // where its cuts or shots are changed
     versionNo: Number.isInteger(d?.version?.version_no) ? d.version.version_no : null,
     videoUrl: d?.render && ownFile(d?.urls?.video) ? d.urls.video : null,
     posterUrl: ownFile(d?.urls?.cover) ? d.urls.cover : null,

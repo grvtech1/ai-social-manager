@@ -11,7 +11,7 @@ const tapOf = (video) => failures(video).find((f) => f.oneTap) ?? null;
 
 function itemOf(video, kind, { to, platform = '', since = '' } = {}) {
   const s = stageOf(video);
-  const link = to ?? linkOf({ stage: s, editable: video.editable, fromRecording: video.fromRecording }, columnOf(s));
+  const link = to ?? linkOf({ stage: s, editable: video.editable, fromRecording: video.fromRecording, failed: video.state === 'failed' }, columnOf(s));
   return Object.freeze({ kind, key: `${kind}:${platform}:${video.id}${since && `:${since}`}`, id: video.id, title: video.title, lang: video.lang, to: link, platform, coverUrl: video.coverUrl, updatedAt: video.updatedAt });
 }
 
