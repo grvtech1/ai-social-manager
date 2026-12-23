@@ -9,16 +9,18 @@ export const STOPPED_ID = 'stopped'; // the stop has no video: this is its key i
 const STOP_ITEM = Object.freeze({ kind: 'stopped', key: STOPPED_ID, id: '', title: '', lang: '', to: '', platform: '', coverUrl: null, updatedAt: '' });
 const tapOf = (video) => failures(video).find((f) => f.oneTap) ?? null;
 
-function itemOf(video, kind, { to, platform = '' } = {}) {
+function itemOf(video, kind, { to, platform = '', since = '' } = {}) {
   const s = stageOf(video);
   const link = to ?? linkOf({ stage: s, editable: video.editable, fromRecording: video.fromRecording }, columnOf(s));
-  return Object.freeze({ kind, key: `${kind}:${platform}:${video.id}`, id: video.id, title: video.title, lang: video.lang, to: link, platform, coverUrl: video.coverUrl, updatedAt: video.updatedAt });
+  return Object.freeze({ kind, key: `${kind}:${platform}:${video.id}${since && `:${since}`}`, id: video.id, title: video.title, lang: video.lang, to: link, platform, coverUrl: video.coverUrl, updatedAt: video.updatedAt });
 }
 
 /** A failure: a post opens the Post screen ('check' = only he can say whether the platform has it), a video that could not be made its own screen. */
 function failedItem(video, tap) {
-  if (tap.source === 'render') return itemOf(video, 'failed');
-  return itemOf(video, tap.fix === 'check' ? 'check' : 'fix', { to: 'post', platform: tap.platform ?? '' });
+  // The key carries when it failed: the same video failing again, after a retry on another screen, is new and not put off.
+  if (tap.source === 'render') return itemOf(video, 'failed', { since: video.updatedAt });
+  const post = video.posts.find((p) => p.platform === tap.platform && (tap.fix !== 'check' || p.manualCheck));
+  return itemOf(video, tap.fix === 'check' ? 'check' : 'fix', { to: 'post', platform: tap.platform ?? '', since: post?.updatedAt ?? video.updatedAt });
 }
 
 /** One video as an item, or null when nothing about it needs him. */

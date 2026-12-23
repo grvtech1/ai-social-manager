@@ -64,6 +64,18 @@ test('Later is for what he saw: the same video with a new need comes in its own 
   assert.equal(order(onYoutube, { later: [onInstagram.key] })[0], 'fix:a');
 });
 
+test('a failure he put off and that happens again is new: a later post time, or a video that fails to be made again', () => {
+  const others = [item('b', 'review_required', 2), item('c', 'scripted', 1)];
+  const failedAt = (time) => videosOf([item('a', 'approved', 3), ...others], [post('a', 'failed', { updated_at: time })]);
+  const [first] = nextItems({ videos: failedAt('2026-12-20T10:00:00Z') });
+  assert.equal(order(failedAt('2026-12-20T10:00:00Z'), { later: [first.key] })[0], 'review:b', 'the same failure stays put off');
+  assert.equal(order(failedAt('2026-12-21T10:00:00Z'), { later: [first.key] })[0], 'fix:a', 'he retried it on Post and it failed again');
+  const broken = (day) => videosOf([item('a', 'failed', day), ...others]);
+  const [render] = nextItems({ videos: broken(3) });
+  assert.equal(order(broken(3), { later: [render.key] })[0], 'review:b');
+  assert.equal(order(broken(4), { later: [render.key] })[0], 'failed:a');
+});
+
 test('what was put off is forgotten once it is over: a new stop after a released one is first again', () => {
   const videos = videosOf([item('a', 'approved', 3), item('b', 'review_required', 2)]);
   const [a] = nextItems({ videos }).map((i) => i.key);

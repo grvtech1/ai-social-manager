@@ -20,7 +20,7 @@ import { bandView } from './home.view.js';
 import { mountPosting } from './home.posting.js';
 import { mountPrompt } from './home.prompt.js';
 import { factsOf } from './hero.model.js';
-import { nextItems, readyId, stillLater } from './next.model.js';
+import { STOPPED_ID, nextItems, readyId, stillLater } from './next.model.js';
 import { afterView, calmView, failedView, heroView, loadingView, wordsOf } from './now.view.js';
 import { signInState } from './status.model.js';
 import { workingOn } from './side.model.js';
@@ -238,6 +238,8 @@ export async function mount(view, route) {
   view.removeAttribute('aria-busy');
   return () => {
     alive = false;
+    // A stop can be released and made again while Home is closed, and nothing here would see it: it is never put off past this screen.
+    later = Object.freeze(later.filter((k) => k !== STOPPED_ID));
     stopData();
     stopJobs();
     stopPoll();

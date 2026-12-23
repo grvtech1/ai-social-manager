@@ -8,7 +8,8 @@ const root = path.resolve(import.meta.dirname, '../public');
 // UI3 Settings C3 (Operations): the cards turn the app's own error and description texts into plain sentences with the older screens' rule (pure, no DOM; links and paths become [link] and [path]).
 // UI3 Settings: the Settings screen draws the older screens' field lists (voice, brand, rules and AI) and uses their edit store and save patch (pure, no DOM).
 const allowed = ['videos/review-counts.js', 'stats/best-of.js', 'videos/approve.model.js', 'videos/qc-accept.model.js', 'settings/settings-b.fields.js', 'settings/settings-b.logic.js', 'settings/ai.model.js', 'settings/settings-a.plain.js', 'settings/system.model.js'].map(f => 'v2/features/' + f);
-const imports = /\b(?:import\s*(?:\(\s*)?|from\s*)['"]([^'"]+)['"]/g;
+// A quoted word ('import' is also a job type) is not a statement, so a quote right before it does not count.
+const imports = /(?<!['"])\b(?:import\s*(?:\(\s*)?|from\s*)['"]([^'"]+)['"]/g;
 
 // These imports are the shared status rules. Pin the exact binding and owner, never a general exception.
 const existing = new Map([
@@ -50,6 +51,7 @@ test('the guard catches browser state, network calls and a mixed-case import', (
     "import m from '../../../V2/features/stats/stats.model.js';"]) {
     assert.throws(() => check(file, source), /a\.model|->/, source);
   }
+  assert.deepEqual(check(file, "export const BY = ['import', 'reels.render'];"), []);
   assert.doesNotThrow(() => check(file, "import { a } from '../../../v2/features/stats/best-of.js'; const fetched = 1;"));
 });
 
