@@ -168,7 +168,7 @@ function createEvents(ctx, loader) {
     const d = el.dataset;
     const line = selectedLine(ctx.state, ctx.ui.selected)?.lineId;
     const action = d.retry ? 'remake' : d.mode === 'mix' ? 'mix' : d.act;
-    if (['remake', 'master', 'promote', 'rest', 'plan', 'mix', 'next', 'vw-save'].includes(action)
+    if (['remake', 'master', 'promote', 'rest', 'plan', 'mix', 'next', 'vw-save', 'undo'].includes(action)
         && !allow(action + ':' + (d.retry ?? line))) return;
     route(d);
   }
