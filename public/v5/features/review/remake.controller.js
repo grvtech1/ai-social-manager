@@ -1,5 +1,7 @@
 import { loadReview } from './review.api.js';
 import { cancelWork, listBatches, listWork, readSettings, startWork } from './remake.api.js';
+import { STRINGS as OLDER } from '../../../v2/strings/en.js';
+import { plainProblem } from '../settings/ops.text.model.js';
 import { active, choices, cloudWork, mine, sameReview, stageOf, warnings, workState } from './remake.model.js';
 
 const later = (fn) => {
@@ -17,12 +19,20 @@ export function remakeController({ detail, api, paint, reload, schedule = later 
   let reading = false;
   let seen = new Set();
 
+  /** Why it was not made, in plain words with no path or key: the job's reason, or the one kept on a video whose job is no longer listed. '' = not clear, null = nothing failed. */
+  function whyOf(phase, job) {
+    const kept = phase === 'idle' && detail.item.state === 'failed';
+    if (phase !== 'failed' && !kept) return null;
+    const why = plainProblem(kept ? detail.item.state_reason : job?.last_error);
+    return why === OLDER.settingsA.plain.other ? '' : why;
+  }
+
   function show(phase, stage, job, notes) {
     if (!alive) return;
     stop?.();
     stop = null;
     const locked = !['idle', 'cancelled', 'failed', 'skipped', 'cloudEnded'].includes(phase);
-    state = { ...options, ...notes, phase, stage, locked, cancel: ['queued', 'paused'].includes(phase) };
+    state = { ...options, ...notes, phase, stage, locked, why: whyOf(phase, job), cancel: ['queued', 'paused'].includes(phase) };
     if (job) {
       tracked = job.id;
       seen = new Set([...seen, job.id]);
