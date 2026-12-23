@@ -6,12 +6,12 @@ import { confirmSource } from './sources.api.js';
 import { flaggedOf } from './sources.model.js';
 import { SOURCES as T } from '../../strings/en.sources.js';
 
-/** blocked() = the sentence of other work on this video, or ''. The write also starts the checks, so it asks first and is sent once. */
-export function sourcesController({ detail, api, paint, reload, done = false, blocked = () => '', onBusy = () => {}, onDone = () => {}, now }) {
+/** followed = this page shows how the new checks end (remake.panel.js). blocked() = the sentence of other work on this video, or ''. The write also starts the checks, so it asks first and is sent once. */
+export function sourcesController({ detail, api, paint, reload, done = false, followed = true, blocked = () => '', onBusy = () => {}, onDone = () => {}, now }) {
   const fresh = createWriteGuard(now);
   let alive = true;
   let busy = false;
-  let state = { contentId: detail.item.id, flagged: flaggedOf(detail), phase: 'idle', say: '', done };
+  let state = { contentId: detail.item.id, flagged: flaggedOf(detail), phase: 'idle', say: '', done, followed };
 
   function show(next) {
     if (!alive) return;

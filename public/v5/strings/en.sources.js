@@ -15,5 +15,7 @@ export const SOURCES = Object.freeze({
   unread: 'The app couldn’t check that this review is still the latest. Nothing was sent. Reload the review and try again.',
   unknown: 'No answer yet. Your answer may have gone through. Reload the review before trying again.',
   refused: 'The app couldn’t mark this page. Reload the review and try again.',
+  holds: 'If a check does not pass, the app can hold the post when its time comes. The video then comes back to Review for your approval. The Post screen shows if a post is held.',
+  post: 'Open the Post screen',
   done: 'Marked as checked. The checks are running again.',
 });

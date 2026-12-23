@@ -192,3 +192,16 @@ test('the latest review cannot be read: nothing is sent, and it says so', async 
   assert.equal(h.c.sending(), false);
   assert.match(h.html, /data-source-act="reload"/);
 });
+
+test('on an approved or scheduled video nothing follows the new checks here, so it says what they can do and where to look', async () => {
+  const clean = { ...video('scheduled'), sourceChecks: [] };
+  const h = harness(video('scheduled'), { followed: false });
+  await h.press('ask', 's1');
+  assert.match(h.html, /can hold the post/);
+  const after = harness(clean, { followed: false, done: true });
+  assert.match(after.html, /can hold the post/);
+  assert.match(after.html, /comes back to Review/);
+  assert.match(after.html, /href="#\/post\/c1"/);
+  const followed = harness(clean, { done: true });
+  assert.doesNotMatch(followed.html, /hold the post|#\/post\//);
+});

@@ -7,7 +7,7 @@ const pageLink = (s) => (s.url ? html`<a class="tlink" href="${s.url}" target="_
 const button = (act, label, { id, primary = false } = {}) => html`<button type="button" class="btn sm${primary ? ' k' : ''}" data-source-act="${act}"${id ? html` data-source="${id}"` : ''}>${label}</button>`;
 
 const question = (s) => html`<div class="confirm" role="group" aria-labelledby="rv-source-question">
-  <div id="rv-source-question"><p>${T.question}</p>${s.auto ? html`<p>${REMAKE[s.auto]}</p>` : ''}</div>
+  <div id="rv-source-question"><p>${T.question}</p>${s.auto ? html`<p>${REMAKE[s.auto]}</p>` : ''}${s.followed ? '' : html`<p>${T.holds}</p>`}</div>
   <div class="rv-acts">${button('back', T.back)}${button('confirm', T.confirm, { primary: true })}</div></div>`;
 
 /** The pages that hold the video back: read it, then say it still holds. Nothing when there are none. */
@@ -15,7 +15,8 @@ export function sourcesView(s) {
   const { check, gone } = s.flagged;
   const open = s.phase === 'idle'; // one question or answer at a time: the other buttons are away
   const say = s.phase === 'idle' ? s.say || (s.done ? T.done : '') : T[s.phase];
-  const line = say ? html`<p class="line" role="status">${say}</p>` : '';
+  const after = s.done && !s.followed && say === T.done ? html` ${T.holds} <a class="tlink" href="#/post/${encodeURIComponent(s.contentId)}">${T.post}</a>` : '';
+  const line = say ? html`<p class="line" role="status">${say}${after}</p>` : '';
   const reload = ['unread', 'unknown', 'refused'].includes(s.phase) ? html`<div class="rv-acts">${button('reload', T.reload)}</div>` : '';
   if (!check.length && !gone.length) return html`${line}`;
   const flagged = check.map((c) => html`<li>${pageLink(c)}${c.note ? html`<span>${fmt(T.note, { note: c.note })}</span>` : ''}

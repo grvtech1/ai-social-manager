@@ -46,7 +46,7 @@ export function mount(view, route) {
     view.innerHTML = String(reviewView(model, { slots: SLOTS, changed }));
     const ctx = { detail, api, reload: load };
     remake = mountRemake(view.querySelector('[data-remake-panel]'), { ...ctx, onFree: () => { host.unsay(REMAKE.blocked); sources?.unsay(); } });
-    sources = mountSources(view.querySelector('[data-sources-body]'), { ...ctx, done: confirmed, blocked: () => remake?.blocked() ?? '', onBusy: (v) => remake?.onBusy(v), onDone: () => { confirmed = true; } });
+    sources = mountSources(view.querySelector('[data-sources-body]'), { ...ctx, done: confirmed, followed: Boolean(remake), blocked: () => remake?.blocked() ?? '', onBusy: (v) => remake?.onBusy(v), onDone: () => { confirmed = true; } });
     confirmed = false;
     host.mount((i) => view.querySelector(`#rv-slot-${i}`), { ...ctx, blocked: () => sources?.blocked() || remake?.blocked() || '', onBusy: (v) => { remake?.onBusy(v); sources?.onBusy(v); } });
     showFirst();
