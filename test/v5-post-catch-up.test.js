@@ -3,10 +3,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { offersFor } from '../public/v5/features/post/catch-up.model.js';
-import { judgePress } from '../public/v5/core/press-guard.js';
+import { createCatchUpWire } from '../public/v5/features/post/catch-up.wire.js';
+import { actionsOf } from '../public/v5/features/post/after-post.model.js';
+import { secondPress } from './v5-post-actions-press.mjs';
 import { phoneBlockEntry } from '../src/web/phone.js';
 import { open, videoWith, ID, KEY, MISSED, OFFER, CUT } from './v5-post-actions-rig.mjs';
 
+const FAILED = Object.freeze({ id: 'p5', platform: 'youtube', state: 'failed', approval_id: 'a1', version_id: 'v2' });
 const WRITE = Object.freeze({ method: 'POST', path: '/api/posts/p3/catch-up', body: { key: KEY } });
 const missed = (over = {}) => ({ video: videoWith({ posts: [MISSED] }), offers: [OFFER], ...over });
 const OPEN = Object.freeze({ catch: 'open', platform: 'instagram' });
@@ -131,9 +134,10 @@ test('the key is not sent a second time even when the server still offers it', a
   assert.equal(p.writes().length, 1);
 });
 
-test('a double click or double tap on the opener cannot answer the question', () => {
-  const opener = judgePress(null, { sig: 'open', boxed: false, at: 1000, x: 10, y: 10, detail: 1 });
-  for (const detail of [1, 2]) assert.equal(judgePress(opener.last, { sig: 'go', boxed: true, at: 1200, x: 12, y: 14, detail }).swallow, true);
+test('a double click or double tap on the opener cannot answer the real question box', async (t) => {
+  const p = await open(t, missed());
+  await ask(p);
+  for (const detail of [1, 2]) assert.deepEqual(secondPress(p.html('#p-catch'), 'catch', detail), { swallowed: true, focused: ['no'] });
 });
 
 test('Cancel and Escape close the question, send nothing and give the opener the focus back', async (t) => {
@@ -180,7 +184,7 @@ test('sent but the video cannot be read again: it says so and the button is gone
 });
 
 test('while another write is on its way it does not start, and while it is on its way nothing else does', async (t) => {
-  const p = await open(t, missed({ video: videoWith({ posts: [MISSED], ...CUT }) }));
+  const p = await open(t, missed({ video: videoWith({ posts: [MISSED, FAILED], ...CUT }) }));
   p.hold('/fb-version/ok');
   await p.click({ fbok: 'open' });
   await p.click({ fbok: 'go' });
@@ -190,7 +194,7 @@ test('while another write is on its way it does not start, and while it is on it
   await ask(p);
   p.hold('/catch-up');
   await yes(p);
-  await p.click({ after: 'tryAgain', key: 'instagram' });
+  await p.click({ after: 'tryAgain', key: 'youtube' });
   assert.deepEqual(p.writes().map((w) => w.path), [`/api/content/${ID}/fb-version/ok`, '/api/posts/p3/catch-up']);
 });
 
@@ -204,17 +208,6 @@ test('the phone may post it: phone.js refuses neither catch-up route, and the bu
   assert.deepEqual(p.writes(), [WRITE]);
 });
 
-test('a question whose offer is gone is closed with a sentence, and yes then sends nothing', async (t) => {
-  const p = await open(t, missed());
-  await ask(p);
-  p.server.after = (s) => { s.video = videoWith({ posts: [{ ...MISSED, state: 'scheduled' }] }); s.offers = []; };
-  await p.click({ after: 'tryAgain', key: 'instagram' }); // another button of the same post is pressed while the question is open
-  assert.doesNotMatch(p.html('#p-catch'), /data-catch="go"/);
-  assert.match(p.text('#p-catch-say'), /changed while the question was open/);
-  await yes(p);
-  assert.deepEqual(p.writes().map((w) => w.path), ['/api/posts/p3/retry']);
-});
-
 test('after leaving the screen nothing more is drawn or sent', async (t) => {
   const p = await open(t, missed());
   await ask(p);
@@ -225,4 +218,157 @@ test('after leaving the screen nothing more is drawn or sent', async (t) => {
   await p.release();
   assert.equal(p.html('#p-catch'), before);
   assert.equal(p.writes().length, 1);
+});
+
+// 3
+test('while the yes request is on its way the focus is on the busy yes button', async (t) => {
+  const p = await open(t, missed());
+  await ask(p);
+  p.hold('/catch-up');
+  await yes(p);
+  assert.equal(p.focused.at(-1), '#p-catch [data-catch="go"]');
+});
+
+// 6
+const TRY = /data-after="tryAgain" data-key="instagram"/;
+
+test('with an offer there is no Try again beside Post it now, and the line names the button that is there', async (t) => {
+  const p = await open(t, missed());
+  assert.doesNotMatch(p.html('#p-states'), TRY);
+  assert.match(p.html('#p-states'), /data-after="chooseTime" data-key="instagram"/);
+  assert.match(p.html('#p-states'), /Press Choose a new time to pick another time, or Post it now below\./);
+  await p.click({ after: 'tryAgain', key: 'instagram' }); // a press that got here anyway sends nothing
+  assert.deepEqual(p.writes(), []);
+  p.hold('/catch-up');
+  await ask(p);
+  await yes(p);
+  assert.doesNotMatch(p.html('#p-states'), TRY, 'not while the offer is being sent either');
+});
+
+test('where Try again was the only button, the line names Post it now', async (t) => {
+  const older = { ...MISSED, id: 'p8', platform: 'youtube', approval_id: 'a0' }; // an older approval: no time can be moved
+  const p = await open(t, missed({ video: videoWith({ posts: [MISSED, older] }) }));
+  assert.match(p.html('#p-states'), /It did not go out\. Use Post it now below\./);
+  assert.doesNotMatch(p.html('#p-states'), TRY);
+});
+
+test('no offer: Try again is there as before; another post keeps its own', async (t) => {
+  const none = await open(t, missed({ offers: [] }));
+  assert.match(none.html('#p-states'), TRY);
+  const other = await open(t, missed({ video: videoWith({ posts: [MISSED, FAILED] }) }));
+  assert.match(other.html('#p-states'), /data-after="tryAgain" data-key="youtube"/);
+  const exportOnly = await open(t, missed({ mode: 'export_only' }));
+  assert.match(exportOnly.html('#p-states'), TRY);
+});
+
+// ---------- the question's subject goes while it is open (a reading that no press asked for): the wire by itself ----------
+
+function wired() {
+  const el = () => ({ innerHTML: '', textContent: '', className: '', querySelector: () => null });
+  const places = { '#p-catch': el(), '#p-catch-say': el() };
+  const server = { answer: { offers: [OFFER] }, down: false, state: 'missed', writes: [] };
+  const state = () => ({ data: { states: [{ key: 'instagram', postId: 'p3', state: server.state }] }, rows: [{ key: 'instagram', canPost: true }], raw: {} });
+  const api = async (method, path) => {
+    if (method !== 'GET') { server.writes.push(path); return {}; }
+    if (server.down) throw new Error('down');
+    return server.answer;
+  };
+  const wire = createCatchUpWire({ id: ID, api, $: (sel) => places[sel], here: () => true, state, load: async () => {} });
+  const press = (kind) => wire.onClick({ dataset: { catch: kind, platform: 'instagram' } });
+  return { wire, server, press, box: () => places['#p-catch'].innerHTML, said: () => places['#p-catch-say'].textContent };
+}
+
+async function asking() {
+  const p = wired();
+  await p.wire.afterLoad();
+  p.press('open');
+  assert.match(p.box(), /data-catch="go"/);
+  return p;
+}
+
+test('a question whose offer is gone is closed with a sentence, and yes then sends nothing', async () => {
+  const p = await asking();
+  Object.assign(p.server, { state: 'scheduled', answer: { offers: [] } });
+  await p.wire.afterLoad();
+  assert.match(p.said(), /changed while the question was open/);
+  await p.press('go');
+  assert.deepEqual(p.server.writes, []);
+});
+
+test('a failed or odd offers read says the offer could not be read, not that the post changed', async () => {
+  for (const broken of [{ down: true }, { answer: { offers: 'x' } }]) {
+    const p = await asking();
+    Object.assign(p.server, broken);
+    await p.wire.afterLoad();
+    assert.match(p.said(), /could not be read/);
+    assert.doesNotMatch(p.said(), /changed/);
+    assert.equal(p.box(), '');
+  }
+});
+
+// ---------- C: any other press drops the open question first ----------
+
+test('another press closes the catch-up question, then does its own work', async (t) => {
+  for (const [other, written] of [[{ after: 'tryAgain', key: 'youtube' }, ['/api/posts/p5/retry']], [{ tab: 'youtube' }, []], [{ when: 'now' }, []]]) {
+    const p = await open(t, missed({ video: videoWith({ posts: [MISSED, FAILED] }) }));
+    await ask(p);
+    await p.click(other);
+    assert.doesNotMatch(p.html('#p-catch'), /data-catch="go"/, JSON.stringify(other));
+    assert.equal(p.text('#p-catch-say'), '');
+    await yes(p);
+    assert.deepEqual(p.writes().map((w) => w.path), written);
+  }
+});
+
+// ---------- A: Try again on a missed post never publishes with no question ----------
+
+const RETRY = Object.freeze({ method: 'POST', path: '/api/posts/p3/retry', body: {} });
+const again = (p) => p.click({ after: 'tryAgain', key: 'instagram' });
+
+test('the model: a missed post’s Try again asks first, a failed one stays as it was', () => {
+  const row = { id: 'p3', platform: 'instagram', approval_id: 'a1' };
+  const can = { currentApprovalId: 'a1' };
+  assert.equal(actionsOf({ ...row, state: 'missed' }, '', can).primary.ask, true);
+  assert.equal(actionsOf({ ...row, state: 'missed' }, '', { ...can, canMove: true }).secondary.ask, true);
+  assert.ok(!actionsOf({ ...row, state: 'failed' }, '', can).primary.ask);
+});
+
+test('without an offer, Try again on a missed post asks first and sends only from yes', async (t) => {
+  for (const over of [{ offers: [] }, { answer: null }, { mode: 'export_only' }]) {
+    const p = await open(t, missed(over));
+    await again(p);
+    await again(p);
+    assert.match(p.html('#p-states'), /Post it on Instagram\?/, JSON.stringify(over));
+    assert.match(p.html('#p-states'), /It missed its time\. If you say yes, the app tries to post it on Instagram\./);
+    assert.deepEqual(p.writes(), []);
+    await p.click({ after: 'go' });
+    assert.deepEqual(p.writes(), [RETRY]);
+  }
+});
+
+test('Cancel on that question sends nothing', async (t) => {
+  const p = await open(t, missed({ offers: [] }));
+  await again(p);
+  await p.click({ after: 'no' });
+  assert.doesNotMatch(p.html('#p-states'), /data-after="go"/);
+  assert.deepEqual(p.writes(), []);
+});
+
+test('the missed line names what is on screen when no new time can be chosen', async (t) => {
+  const older = { ...MISSED, id: 'p8', platform: 'youtube', approval_id: 'a0' }; // keeps every time where it is
+  const p = await open(t, missed({ offers: [], video: videoWith({ posts: [MISSED, older] }) }));
+  assert.match(p.html('#p-states'), /It did not go out\. Press Try again, or choose a new time below\./);
+  assert.doesNotMatch(p.html('#p-states'), /data-after="chooseTime"/);
+});
+
+test('a Try again question opened before the offers were read closes when an offer arrives for that post', async (t) => {
+  const p = await open(t, missed({ holding: '/catch-up' }));
+  await again(p);
+  assert.match(p.html('#p-states'), /data-after="go"/);
+  await p.release();
+  assert.doesNotMatch(p.html('#p-states'), /data-after="go"/);
+  assert.match(p.html('#p-states'), /changed while the question was open/);
+  assert.match(p.html('#p-catch'), />Post it now</);
+  await p.click({ after: 'go' });
+  assert.deepEqual(p.writes(), []);
 });

@@ -97,13 +97,13 @@ export async function mount(view, route) {
   };
 
   // ---- After Post: Change time, Try again, I posted it myself, Not on my account, Cancel this post, Export (after-post.flow.js) ----
-  const wire = createAfterWire({ id, api, $, here, state: () => st, load: () => load(), ended: () => settle() }); // after-post.wire.js: the flow, its drawing and its focus
+  const wire = createAfterWire({ id, api, $, here, state: () => st, load: () => load(), ended: () => settle(), offered: () => catchWire.offered() }); // after-post.wire.js: the flow, its drawing and its focus
   // ---- This video: Approve, Reject, Cancel video (decide.wire.js). One request at a time on the whole screen (post.gate.js) ----
   const others = () => ({ publish: st.busy, caption: st.capBusy, cover: st.coverBusy, afterPost: wire.flow.state().busy, catchUp: catchWire.busy(), fbCut: fbWire.busy() });
   const decideWire = createDecideWire({ id, api, $, here, state: () => st, load: () => load(), blocked: () => anyInFlight(others()), captionDirty: () => changed() });
   // ---- Post it now (a missed post) and the Facebook cut's OK: a question first, one request at a time with the rest ----
   const asks = { id, api, $, here, state: () => st, load: () => load(), blocked: () => anyInFlight({ ...others(), ...decideWire.flags() }), ended: () => settle() };
-  const catchWire = createCatchUpWire(asks);
+  const catchWire = createCatchUpWire({ ...asks, onOffers: () => wire.offersChanged() });
   const fbWire = createFbCutWire(asks);
   // A change ended, done or failed: once nothing is on its way, a sentence that said to wait for it goes.
   const settle = () => { if (!anyInFlight({ ...others(), ...decideWire.flags() })) decideWire.settled(); };
@@ -154,6 +154,7 @@ export async function mount(view, route) {
   view.addEventListener('click', (ev) => {
     const t = ev.target.closest('button');
     if (!t || !st.data) return;
+    if (!t.dataset.catch) catchWire.leave(); // any other press drops the open "Post it now" question first
     if (t.dataset.after) return may(t.dataset.after === 'no' ? 'afterKeep' : 'after') ? wire.onClick(t) : undefined;
     if (t.dataset.pd) return decideWire.onClick(t);
     if (t.dataset.catch) return catchWire.onClick(t);

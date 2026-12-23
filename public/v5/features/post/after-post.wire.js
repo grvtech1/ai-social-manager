@@ -7,15 +7,16 @@ import { linesFor } from './states.model.js';
 import { afterApi } from './after-post.api.js';
 import { createAfterPost } from './after-post.flow.js';
 import { findAction, PHONE_LIMITED } from './after-post.model.js';
+import { withoutTryAgain } from './catch-up.model.js';
 import { focusInPlace } from '../../core/focus-in-place.js';
 
 const EXPORT = Object.freeze({ kind: 'export' });
 const FIELD_OF = Object.freeze({ 'after-date': 'date', 'after-time': 'time', 'after-url': 'url' });
 const buttonOf = ({ kind, key }) => `[data-after="${kind}"]${key ? `[data-key="${key}"]` : ''}`;
 
-export function createAfterWire({ id, api, $, here, state, load, ended = () => {}, now = Date.now }) {
-  /** The posts as the screen shows them: a send is not offered where the platform cannot take the video. */
-  const shown = () => (state().data ? linesFor(state().data.states, state().rows) : []);
+export function createAfterWire({ id, api, $, here, state, load, ended = () => {}, now = Date.now, offered = () => [] }) {
+  /** The posts as the screen shows them: no send where the platform cannot take the video, no Try again beside "Post it now" (offered()). */
+  const shown = () => (state().data ? withoutTryAgain(linesFor(state().data.states, state().rows), offered()) : []);
   /** The button of this kind (on this platform) in the video as it is now; Export is one button for the whole video. */
   const find = (kind, key) => (kind === 'export' ? (state().data?.canExport ? EXPORT : null) : findAction(shown(), kind, key));
   const phone = () => state().canWrite === false; // the phone is known from the one ai-picks request; unknown (null) is treated as the laptop
@@ -47,6 +48,13 @@ export function createAfterWire({ id, api, $, here, state, load, ended = () => {
     const now = flow.refresh();
     draw();
     if (now !== before) applyFocus(now);
+  }
+
+  /** The offers changed, with no new reading: draw again. An open Try again question whose button went with them closes, as after a reading. */
+  function offersChanged() {
+    if (!here()) return;
+    if (flow.state().step && flow.state().action?.kind === 'tryAgain') afterLoad();
+    else draw();
   }
 
   /** A click on a button with data-after. */
@@ -82,5 +90,5 @@ export function createAfterWire({ id, api, $, here, state, load, ended = () => {
     return true;
   }
 
-  return Object.freeze({ flow, afterLoad, draw, onClick, onInput, onKey });
+  return Object.freeze({ flow, afterLoad, draw, offersChanged, onClick, onInput, onKey });
 }

@@ -4,7 +4,7 @@ import { afterPost } from '../../strings/en.after-post.js';
 import { postExtra } from '../../strings/en.post-extra.js';
 import { focusInPlace } from '../../core/focus-in-place.js';
 import { createAsk } from './ask.flow.js';
-import { fbCutUrl } from './fb-cut.model.js';
+import { fbCut } from './fb-cut.model.js';
 import { fbCutView, fbActsView } from './fb-cut.view.js';
 
 const W = postExtra.fbCut;
@@ -14,10 +14,12 @@ export function createFbCutWire({ id, api, $, here, state, load, blocked = () =>
   let player = '';
   let acts = '';
   const phone = () => state().canWrite === false;
-  const url = () => (confirmed ? '' : fbCutUrl(state().raw?.detail));
+  const cut = () => (confirmed ? null : fbCut(state().raw?.detail));
+  const url = () => cut()?.url ?? '';
+  const sameCut = (a, b) => a?.renderId === b?.renderId && a?.madeAt === b?.madeAt;
 
   const ask = createAsk({
-    send: () => api('POST', `/api/content/${encodeURIComponent(id)}/fb-version/ok`, {}).then(() => { confirmed = true; }),
+    send: ({ renderId, madeAt }) => api('POST', `/api/content/${encodeURIComponent(id)}/fb-version/ok`, { renderId, madeAt }).then(() => { confirmed = true; }),
     reload: () => load(),
     words: () => ({ done: W.done, refused: W.refused, lost: W.lost, noRefresh: afterPost.savedNoRefresh }),
     blocked,
@@ -32,7 +34,10 @@ export function createFbCutWire({ id, api, $, here, state, load, blocked = () =>
     if (nextPlayer !== player) { box.innerHTML = nextPlayer; player = nextPlayer; acts = ''; }
     const el = url() ? $('#p-fbcut-acts') : null;
     const nextActs = el ? String(fbActsView(ask.state(), { phone: phone() })) : '';
-    if (el && nextActs !== acts) { el.innerHTML = nextActs; acts = nextActs; }
+    if (!el || nextActs === acts) return;
+    el.innerHTML = nextActs;
+    acts = nextActs;
+    if (ask.state().busy) focusInPlace(el.querySelector('[data-fbok="go"]')); // the pressed button was redrawn
   }
 
   function say({ said, bad }) {
@@ -52,7 +57,7 @@ export function createFbCutWire({ id, api, $, here, state, load, blocked = () =>
   function afterLoad() {
     confirmed = false;
     if (!here()) return;
-    if (ask.state().asking && !ask.state().busy && ask.state().asking !== url()) ask.drop(W.changed);
+    if (ask.state().asking && !ask.state().busy && !sameCut(ask.state().asking, cut())) ask.drop(W.changed);
     draw();
   }
 
@@ -61,7 +66,7 @@ export function createFbCutWire({ id, api, $, here, state, load, blocked = () =>
     const kind = t.dataset.fbok;
     if (kind === 'no') return ask.cancel();
     if (phone() || !url()) return undefined;
-    return kind === 'go' ? ask.confirm() : ask.press(url());
+    return kind === 'go' ? ask.confirm() : ask.press(cut());
   }
 
   /** Escape inside the open question closes it, as Cancel does. true = handled. */

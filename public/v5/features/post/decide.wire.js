@@ -6,6 +6,8 @@ import { approveSlot } from '../approve/approve.slot.js';
 import { reviewModel } from '../review/review.model.js';
 import { STRINGS, fmt } from '../../strings/en.js';
 import { decide as D } from '../../strings/en.decide.js';
+import { postExtra } from '../../strings/en.post-extra.js';
+import { beforeApproval } from './states.model.js';
 import { createDecide } from './decide.flow.js';
 import { decideApi } from './decide.api.js';
 import { videoChoices, showsDone, boxShown } from './decide.model.js';
@@ -154,5 +156,9 @@ export const stoppedLine = (detail) => {
   const { stopped } = videoChoices(detail);
   return stopped ? D.stopped[stopped] : '';
 };
-/** Why the post button is off without an OK: it points at the box below only when this screen has one. */
-export const reasonNoOk = (detail) => (videoChoices(detail).review && boxShown(reviewModel(detail, { now: Date.now() })) ? D.noOkHere : STRINGS.post.noOk);
+/** Why the post button is off without an OK: it points at the box below only when this screen has one, at Review only while it takes an OK. */
+export const reasonNoOk = (detail) => {
+  const waiting = beforeApproval(detail?.item?.state ?? '');
+  if (waiting) return `${postExtra.approval.noOk} ${waiting}`;
+  return videoChoices(detail).review && boxShown(reviewModel(detail, { now: Date.now() })) ? D.noOkHere : STRINGS.post.noOk;
+};

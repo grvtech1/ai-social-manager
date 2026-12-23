@@ -3,6 +3,7 @@
 import { html } from '../../core/html.js';
 import { STRINGS, fmt } from '../../strings/en.js';
 import { afterPost } from '../../strings/en.after-post.js';
+import { postExtra } from '../../strings/en.post-extra.js';
 
 const A = afterPost;
 const NAME = STRINGS.post.platform;
@@ -47,13 +48,13 @@ function timeForm(state, tz) {
 
 /** The question before an action that cannot be taken back: Cancel comes first, and the page puts the focus on it. */
 function question(state) {
-  const words = ASK[state.action.kind];
+  const words = state.action.ask ? postExtra.tryMissed : ASK[state.action.kind];
   if (!words) return '';
   const name = NAME[state.action.key] ?? '';
   const link = state.action.kind === 'postedMyself'
     ? html`<label class="fl" for="after-url">${words.field}</label><input class="in" id="after-url" type="url" value="${state.input.url}" autocomplete="off"${fieldError(state, 'url')}>`
     : '';
-  return html`<section class="confirm pa-step" role="group" aria-labelledby="after-h"><b id="after-h">${fmt(words.title, { name })}</b><span>${fmt(words.say, { name })}</span>${link}${errorLine(state)}${answer(state, words.keep, words.confirm)}</section>`;
+  return html`<section class="confirm pa-step" role="group" aria-labelledby="after-h"><b id="after-h">${fmt(words.title, { name })}</b><span>${fmt(words.say, { name })}</span>${link}${errorLine(state)}${answer(state, words.keep, fmt(words.confirm, { name }))}</section>`;
 }
 
 const exportBlock = ({ state, phone, limited }, canExport) => {

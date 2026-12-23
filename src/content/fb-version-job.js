@@ -8,7 +8,7 @@ import { makeFbVersion } from '../media/fb-version.js';
 import { alignScript } from '../media/align.js';
 import { estimateSceneTimings, speechRateCheck } from './fb-estimate.js';
 import { REEL_MAX_SECONDS } from '../publishing/facebook.js';
-import { parseJson } from '../core/util.js';
+import { nowIso, parseJson } from '../core/util.js';
 import { enqueue } from '../jobs/queue.js';
 
 /** Whether a render needs a Facebook version made: longer than a Reel, with Facebook among the platforms. */
@@ -132,9 +132,11 @@ export async function fbVersionJob({ db, settings, renderId, manual = false, sce
   // manual=true: always mark for review and record that it was made on top of an approved render, so
   // the publisher refuses until he explicitly confirms the cut looks good (/fb-version/ok).
   // sceneIds: creator chose the scenes — always mark chosen:true so the UI can show the selection.
+  // madeAt: which cut this is, so his OK (/fb-version/ok) is for the one he watched.
+  const stamped = { ...made, madeAt: nowIso() };
   const fbVersion = (derivedTimings || manual)
-    ? { ...made, needsReview: true, ...(estimated ? { timingSource: 'estimated' } : {}), ...(manual ? { manual: true, reviewedAt: null } : {}), ...(sceneIds ? { chosen: true, sceneIds } : {}) }
-    : made;
+    ? { ...stamped, needsReview: true, ...(estimated ? { timingSource: 'estimated' } : {}), ...(manual ? { manual: true, reviewedAt: null } : {}), ...(sceneIds ? { chosen: true, sceneIds } : {}) }
+    : stamped;
 
   db.run('UPDATE renders SET timings_json = ? WHERE id = ?', JSON.stringify({ ...timings, fbVersion }), renderId);
   log(`Facebook version: ${fbVersion.seconds} s${fbVersion.dropped.length ? ` (left out: ${fbVersion.dropped.length} point(s))` : ''}${derivedTimings ? (estimated ? ' [point times estimated from the script — needs review]' : ' [timings from captions — needs review]') : ''}`);

@@ -117,7 +117,7 @@ export function createAfterPost({ calls, contentId, reload, find = () => null, c
       set({ step: null, action: null, opener, error: A.laptopOnly, failed: null, done: '', folder: '', focus: 'opener' });
       return;
     }
-    const start = ask && action.kind === 'tryAgain' ? 'confirm' : START[action.kind];
+    const start = (ask || action.ask) && action.kind === 'tryAgain' ? 'confirm' : START[action.kind]; // action.ask: a missed post
     if (start === 'run') { set({ opener }); return run(action, null); }
     const open = { step: start, action, opener, error: '', failed: null, done: '', folder: '', nudge: false };
     if (start === 'time') {

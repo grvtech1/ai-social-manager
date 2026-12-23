@@ -8,7 +8,8 @@
 //
 // POST /api/content/:id/fb-version/ok
 //   Confirm the FB cut looks good. Sets reviewedAt + reviewedBy in timings_json, audits.
-//   Laptop-only. 409 when no fb file on disk or already reviewed.
+//   Laptop-only. 409 when no fb file on disk or already reviewed. Body { renderId, madeAt } = the cut the screen showed: 409 when
+//   another one is there now. A request without them (the older screens) confirms the latest cut.
 import fs from 'node:fs';
 import path from 'node:path';
 import { enqueue } from '../jobs/queue.js';
@@ -114,7 +115,7 @@ export function enqueueFbVersion(db, contentId, sceneIds = null) {
  * Confirm the FB cut: set reviewedAt + reviewedBy on timings_json.fbVersion, audit.
  * Throws conflict (409) when the FB file is missing from disk or already reviewed.
  */
-export function markFbVersionOk(db, contentId) {
+export function markFbVersionOk(db, contentId, seen = {}) {
   const version = currentVersion(db, contentId);
   if (!version) throw notFound('Content version');
 
@@ -126,6 +127,11 @@ export function markFbVersionOk(db, contentId) {
 
   if (!fbVersion || !render.dir || !fs.existsSync(path.join(render.dir, FB_FILE))) {
     throw conflict('No Facebook version file exists for this render — make the cut first.', null);
+  }
+
+  const otherRender = seen?.renderId !== undefined && seen.renderId !== render.id;
+  if (otherRender || (seen?.madeAt !== undefined && seen.madeAt !== (fbVersion.madeAt ?? null))) {
+    throw conflict('The Facebook cut was made again after you watched it.', 'Watch the new one, then confirm it.');
   }
 
   if (fbVersion.reviewedAt) {
@@ -169,8 +175,8 @@ export function registerFbVersion(router, ctx) {
   });
 
   // Confirm the FB cut looks good; unlocks Facebook publishing.
-  router.post('/api/content/:id/fb-version/ok', (req, res, params) => {
+  router.post('/api/content/:id/fb-version/ok', async (req, res, params) => {
     if (req.viaPhone) throw new AppError('laptop_only', 'Do this on the laptop.', { status: 403 });
-    ok(res, markFbVersionOk(db, params.id));
+    ok(res, markFbVersionOk(db, params.id, await readJson(req)));
   });
 }

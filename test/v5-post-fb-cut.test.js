@@ -2,26 +2,34 @@
 // "This Facebook cut looks good" (POST /api/content/:id/fb-version/ok), with a question first. Laptop only (src/web/phone.js).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { fbCutUrl } from '../public/v5/features/post/fb-cut.model.js';
+import { fbCut } from '../public/v5/features/post/fb-cut.model.js';
+import { reviewModel } from '../public/v5/features/review/review.model.js';
+import { reviewView } from '../public/v5/features/review/review.view.js';
 import { phoneBlockEntry } from '../src/web/phone.js';
-import { open, videoWith, ID, CUT } from './v5-post-actions-rig.mjs';
+import { detailOf } from './v5-post-decide-standin.mjs';
+import { secondPress } from './v5-post-actions-press.mjs';
+import { open, videoWith, ID, CUT, MADE } from './v5-post-actions-rig.mjs';
 
-const WRITE = Object.freeze({ method: 'POST', path: `/api/content/${ID}/fb-version/ok`, body: {} });
+const WRITE = Object.freeze({ method: 'POST', path: `/api/content/${ID}/fb-version/ok`, body: { renderId: 'r1', madeAt: MADE } });
 const waiting = (over = {}) => ({ video: videoWith(CUT), ...over });
 const reviewed = videoWith({ ...CUT, urls: { ...CUT.urls, fbNeedsReview: false } });
 const ask = (p) => p.click({ fbok: 'open' });
 const yes = (p) => p.click({ fbok: 'go' });
 
 test('there is a cut to judge only when the server says so and gives this app’s own file', () => {
-  assert.equal(fbCutUrl({ urls: { fb: '/files/a/facebook.mp4', fbNeedsReview: true } }), '/files/a/facebook.mp4');
-  for (const urls of [null, {}, { fb: '/files/a.mp4' }, { fb: '/files/a.mp4', fbNeedsReview: 'yes' }, { fb: null, fbNeedsReview: true }, { fb: 'https://example.com/a.mp4', fbNeedsReview: true }]) {
-    assert.equal(fbCutUrl({ urls }), '', JSON.stringify(urls));
+  const render = { id: 'r1', timings: { fbVersion: { madeAt: MADE } } };
+  const urls = { fb: '/files/a/facebook.mp4', fbNeedsReview: true };
+  assert.deepEqual(fbCut({ urls, render }), { renderId: 'r1', madeAt: MADE, url: '/files/a/facebook.mp4?v=2026-12-22T09%3A00%3A00.000Z' });
+  assert.deepEqual(fbCut({ urls, render: { id: 'r1' } }), { renderId: 'r1', madeAt: null, url: '/files/a/facebook.mp4?v=r1' }, 'a cut recorded before madeAt');
+  for (const odd of [null, {}, { fb: '/files/a.mp4' }, { ...urls, fbNeedsReview: 'yes' }, { ...urls, fb: null }, { ...urls, fb: 'https://example.com/a.mp4' }]) {
+    assert.equal(fbCut({ urls: odd, render }), null, JSON.stringify(odd));
   }
+  assert.equal(fbCut({ urls, render: null }), null);
 });
 
 test('the screen plays the cut and offers the OK; loading sends nothing', async (t) => {
   const p = await open(t, waiting());
-  assert.match(p.html('#p-fbcut'), /<video[^>]*src="\/files\/renders\/demo\/facebook\.mp4"/);
+  assert.match(p.html('#p-fbcut'), /<video[^>]*src="\/files\/renders\/demo\/facebook\.mp4\?v=2026-12-22T09%3A00%3A00\.000Z"/);
   assert.match(p.html('#p-fbcut-acts'), />This Facebook cut looks good</);
   assert.deepEqual(p.writes(), []);
 });
@@ -137,6 +145,40 @@ test('a question about a cut that is gone is closed with a sentence', async (t) 
   await p.click({ after: 'tryAgain', key: 'youtube' });
   assert.match(p.text('#p-fb-say'), /changed while the question was open/);
   assert.equal(p.html('#p-fbcut'), '');
+  await yes(p);
+  assert.deepEqual(p.writes().map((w) => w.path), ['/api/posts/p5/retry']);
+});
+
+test('a double click or double tap on the opener cannot answer the real question box', async (t) => {
+  const p = await open(t, waiting());
+  await ask(p);
+  for (const detail of [1, 2]) assert.deepEqual(secondPress(p.html('#p-fbcut-acts'), 'fbok', detail), { swallowed: true, focused: ['no'] });
+});
+
+test('while the yes request is on its way the focus is on the busy yes button', async (t) => {
+  const p = await open(t, waiting());
+  await ask(p);
+  p.hold('/fb-version/ok');
+  await yes(p);
+  assert.equal(p.focused.at(-1), '#p-fbcut-acts [data-fbok="go"]');
+});
+
+test('the Facebook note on Review links to this video’s Post screen', () => {
+  const detail = { ...detailOf(), urls: { video: '/files/renders/demo/video.mp4', fbNeedsReview: true } };
+  const markup = String(reviewView(reviewModel(detail, { now: Date.now() })));
+  assert.match(markup, new RegExp(`<p class="rv-note">[^<]*<a class="tlink" href="#/post/${ID}">`));
+});
+
+const FAILED = { id: 'p5', platform: 'youtube', state: 'failed', approval_id: 'a1', version_id: 'v2' };
+const remade = (madeAt) => videoWith({ ...CUT, posts: [FAILED], render: { ...CUT.render, timings: { fbVersion: { needsReview: true, madeAt } } } });
+
+test('a cut made again is drawn again, and the question about the old one is closed', async (t) => {
+  const p = await open(t, waiting({ video: remade(MADE) }));
+  await ask(p);
+  p.server.after = (s) => { s.video = remade('2026-12-22T12:00:00.000Z'); };
+  await p.click({ after: 'tryAgain', key: 'youtube' });
+  assert.match(p.html('#p-fbcut'), /facebook\.mp4\?v=2026-12-22T12%3A00%3A00\.000Z/);
+  assert.match(p.text('#p-fb-say'), /changed while the question was open/);
   await yes(p);
   assert.deepEqual(p.writes().map((w) => w.path), ['/api/posts/p5/retry']);
 });

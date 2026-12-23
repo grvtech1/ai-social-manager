@@ -15,6 +15,36 @@ export const postExtra = Object.freeze({
     refused: 'It was not posted. {why}',
     lost: 'The app did not answer. It may have gone through: look at Your posts before you do anything else.',
     changed: 'This post changed while the question was open, so it was closed.',
+    unread: 'The offer could not be read again, so the question was closed. Open this screen again to see it.',
+    // the line of a missed post whose Try again gave way to "Post it now"
+    missedMove: 'It did not go out. Press Choose a new time to pick another time, or Post it now below.',
+    missedOnly: 'It did not go out. Use Post it now below.',
+  }),
+  // the question before "Try again" on a missed post (no "Post it now" offered for it)
+  tryMissed: Object.freeze({
+    title: 'Post it on {name}?',
+    say: 'It missed its time. If you say yes, the app tries to post it on {name}.',
+    keep: 'Cancel',
+    confirm: 'Post it on {name}',
+  }),
+  // While a video does not wait for his OK, Review takes none: these say what has to happen first, with no link.
+  approval: Object.freeze({
+    noOk: 'This version has no OK yet.',
+    missed: 'It did not go out.',
+    stuck: 'It will not go out until you approve the video again.',
+    unknown: 'The app does not know what happened. Look at {name}.',
+    heldWhy: Object.freeze({
+      cover: 'The cover changed after your approval.',
+      checks: 'The quality checks changed after your approval.',
+      sources: 'A source changed after your approval.',
+      other: 'Something changed after your approval.',
+    }),
+    make: 'The video has to be made and checked first. Then it can be approved.',
+    checks: 'Its checks have to finish first. Then it can be approved.',
+    expired: 'This video has expired. Make a new version first, then approve that.',
+    published: 'A video that is already published cannot be approved again.',
+    approved: 'It cannot be approved as it is. Edit the video to make a new version, then approve that.',
+    notNow: 'It cannot be approved right now.',
   }),
   fbCut: Object.freeze({
     title: 'Facebook cut',

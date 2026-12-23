@@ -18,6 +18,8 @@ export function createAsk({ send, reload, words, blocked = () => false, onChange
   }
 
   const cancel = () => { if (state.asking && !state.busy) set({ asking: null, focus: 'opener' }); };
+  /** He pressed something else: close the question without moving the focus. */
+  const leave = () => { if (state.asking && !state.busy) set({ asking: null }); };
   /** What the question was about is gone: close it and say so. */
   const drop = (said) => { if (state.asking && !state.busy) set({ asking: null, said, bad: false, focus: 'status' }); };
 
@@ -36,5 +38,5 @@ export function createAsk({ send, reload, words, blocked = () => false, onChange
     set({ asking: null, busy: false, said: told(item, error, read), bad: Boolean(error), focus: 'status' });
   }
 
-  return Object.freeze({ press, cancel, drop, confirm, state: () => state });
+  return Object.freeze({ press, cancel, leave, drop, confirm, state: () => state });
 }

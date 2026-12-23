@@ -18,7 +18,7 @@ function videoView(m) {
   if (m.problem === 'makeFailed') return html`<p class="say bad">${R.makeFailed}</p>`;
   if (!m.videoUrl) return html`<p class="say bad">${R.missingFile}</p>`;
   const label = m.versionNo ? fmt(R.exact, { n: m.versionNo }) : R.exactNoNo;
-  return html`<figure class="rv-video"><figcaption>${label}</figcaption><video class="review-video" src="${m.videoUrl}"${m.posterUrl ? html` poster="${m.posterUrl}"` : ''} controls preload="metadata" playsinline aria-label="${label}"></video><p class="say bad rv-missing" role="status" hidden>${R.missingFile}</p></figure>${m.fbCut ? html`<p class="rv-note">${R.fbCut}</p>` : ''}`;
+  return html`<figure class="rv-video"><figcaption>${label}</figcaption><video class="review-video" src="${m.videoUrl}"${m.posterUrl ? html` poster="${m.posterUrl}"` : ''} controls preload="metadata" playsinline aria-label="${label}"></video><p class="say bad rv-missing" role="status" hidden>${R.missingFile}</p></figure>${m.fbCut ? html`<p class="rv-note">${R.fbCut} <a class="tlink" href="#/post/${encodeURIComponent(m.id)}">${R.openPost}</a></p>` : ''}`;
 }
 
 const countsText = (c, screens, done) => [many(c.passed, R.counts.passed), many(c.warns, R.counts.warns), fmt(done ? R.counts.done : R.counts.manual, { n: c.manual + screens })].join(', ');

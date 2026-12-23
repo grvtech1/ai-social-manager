@@ -11,15 +11,24 @@ import { catchUpView } from './catch-up.view.js';
 const W = postExtra.catchUp;
 const enc = encodeURIComponent;
 
-export function createCatchUpWire({ id, api, $, here, state, load, blocked = () => false, ended = () => {} }) {
+export function createCatchUpWire({ id, api, $, here, state, load, blocked = () => false, ended = () => {}, onOffers = () => {} }) {
   let answer = null; // the last catch-up answer as it came
   let sent = new Set(); // keys sent from this screen: never again
   let turn = 0; // the newest reading wins
   let drawn = '';
+  let told = ''; // the offered posts the states panel was last told about
 
   // Export only: the publisher refuses the send, so a press would only use the offer up.
   const cannotSend = () => !state().data || state().raw?.settings?.publishing?.mode === 'export_only';
   const shown = () => (cannotSend() ? [] : offersFor(answer, { contentId: id, states: state().data.states, rows: state().rows }).filter((o) => !sent.has(o.key)));
+  /** The posts with "Post it now", the one whose key is on its way too: the states panel shows no Try again for them. */
+  const offered = () => [...shown(), ...(ask.state().busy ? [ask.state().asking] : [])].map((o) => o.postId);
+  const sync = () => {
+    const now = offered().join();
+    if (now === told) return;
+    told = now;
+    onOffers();
+  };
   const held = () => {
     const ops = state().raw?.ops;
     return { paused: Boolean(ops?.emergencyStop || ops?.paused?.publishing) };
@@ -34,12 +43,14 @@ export function createCatchUpWire({ id, api, $, here, state, load, blocked = () 
   });
 
   function draw() {
+    sync();
     const el = $('#p-catch');
     if (!el) return;
     const next = String(catchUpView(shown(), ask.state(), held()));
     if (next === drawn) return; // unchanged: the focus stays where it is
     el.innerHTML = next;
     drawn = next;
+    if (ask.state().busy) focusInPlace(el.querySelector('[data-catch="go"]')); // the pressed button was redrawn
   }
 
   function say({ said, bad }) {
@@ -64,10 +75,11 @@ export function createCatchUpWire({ id, api, $, here, state, load, blocked = () 
     turn += 1;
     const mine = turn;
     draw();
-    const got = hasMissed(state().data.states) ? await api('GET', `/api/content/${enc(id)}/catch-up`).catch(() => null) : null;
+    const missed = hasMissed(state().data.states);
+    const got = missed ? await api('GET', `/api/content/${enc(id)}/catch-up`).catch(() => null) : null;
     if (mine !== turn || !here()) return;
     answer = got;
-    if (ask.state().asking && !ask.state().busy && !stillOffered()) ask.drop(W.changed);
+    if (ask.state().asking && !ask.state().busy && !stillOffered()) ask.drop(missed && !Array.isArray(got?.offers) ? W.unread : W.changed);
     draw();
   }
 
@@ -87,5 +99,5 @@ export function createCatchUpWire({ id, api, $, here, state, load, blocked = () 
     return true;
   }
 
-  return Object.freeze({ afterLoad, onClick, onKey, busy: () => ask.state().busy });
+  return Object.freeze({ afterLoad, onClick, onKey, offered, leave: ask.leave, busy: () => ask.state().busy });
 }
