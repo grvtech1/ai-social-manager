@@ -8,11 +8,11 @@ const number = (n) => n.toLocaleString('en-IN');
 const many = (n, forms) => fmt(n === 1 ? forms.one : forms.many, { n });
 const langOf = (x) => (x.lang ? html` lang="${x.lang}"` : '');
 
-/** rows = workingOn(...); note = why the work waits (background work paused or not running), or ''. */
-export function workingView(rows, note = '') {
+/** rows = workingOn(...); note = why the work waits (background work paused or not running), or ''; offline = the app does not answer now. */
+export function workingView(rows, note = '', { offline = false } = {}) {
   const list = rows.length
-    ? html`<ul class="work">${rows.map((r) => html`<li><b${langOf(r)}>${r.title}</b><span>${W.working[r.doing]}</span></li>`)}</ul>`
-    : html`<p class="hquiet">${W.working.none}</p>`;
+    ? html`<ul class="work">${rows.map((r) => html`<li><b${langOf(r)}>${r.id ? r.title : W.working.shared[r.what] ?? W.working.shared.other}</b><span>${W.working[r.doing]}</span></li>`)}</ul>`
+    : html`<p class="hquiet">${offline ? W.working.unknown : W.working.none}</p>`;
   return html`<section class="sbox"><h2>${W.working.title}</h2>${list}${note ? html`<p class="hquiet">${note}</p>` : ''}</section>`;
 }
 

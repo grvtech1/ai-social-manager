@@ -5,7 +5,7 @@ import { home } from '../../strings/en.home.js';
 import { stopPlan } from '../settings/safety.model.js';
 
 const W = home.posting;
-const TONE = Object.freeze({ on: 'ok', loading: '', manual: '', stopped: 'bad', paused: 'warn', check: 'warn', unknown: 'warn' });
+const TONE = Object.freeze({ on: 'ok', loading: '', manual: '', stopped: 'bad', paused: 'warn', check: 'warn', signin: 'warn', unknown: 'warn' });
 const TO_SAFETY = new Set(['stopped', 'paused', 'check', 'unknown']);
 
 const askView = () => {
@@ -17,7 +17,7 @@ const askView = () => {
 export function postingView(kind, { busy = null, confirm = null, message = null } = {}) {
   const locked = Boolean(confirm) || busy === 'stop';
   const stop = kind === 'stopped' ? '' : html`<button type="button" class="stop" data-posting="stop"${locked ? html` aria-disabled="true"` : ''}${busy === 'stop' ? html` aria-busy="true"` : ''}>${busy === 'stop' ? W.stopping : W.stop}</button>`;
-  const link = TO_SAFETY.has(kind) ? html`<a class="tlink" href="#/settings/safety" data-posting="safety">${W.safety}</a>` : '';
+  const link = kind === 'signin' ? html`<a class="tlink" href="#/settings/accounts" data-posting="safety">${W.accounts}</a>` : TO_SAFETY.has(kind) ? html`<a class="tlink" href="#/settings/safety" data-posting="safety">${W.safety}</a>` : '';
   // A failed reading is already the line itself ("Could not check"); what is left to say is how a press on Stop ended.
   const said = message && message.tone !== 'ok' && message.kind !== 'readFailed' ? html`<p class="said" role="alert">${message.text}</p>` : '';
   return html`<div class="safe ${TONE[kind]}" role="group" aria-label="${W.title}"><span class="dot" aria-hidden="true"></span><span role="status">${W[kind]}</span>${link}${stop}</div>${confirm ? askView() : ''}${said}`;

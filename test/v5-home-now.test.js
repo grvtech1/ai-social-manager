@@ -11,7 +11,7 @@ import { buildVideos } from '../public/v2/shared/status-model.js';
 import { home as W } from '../public/v5/strings/en.home.js';
 
 const now = Date.parse('2026-12-23T10:00:00Z');
-const item = (over = {}) => ({ kind: 'review', id: 'a&1', title: 'Tom & <Jerry>', lang: 'hi-Latn', to: 'review', platform: '', coverUrl: null, updatedAt: '', ...over });
+const item = (over = {}) => ({ kind: 'review', key: 'review:a&1', id: 'a&1', title: 'Tom & <Jerry>', lang: 'hi-Latn', to: 'review', platform: '', coverUrl: null, updatedAt: '', ...over });
 const text = (s) => String(s).replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
 const noStyle = (s) => assert.doesNotMatch(String(s), /\sstyle\s*=/i);
 
@@ -20,7 +20,7 @@ test('the card: one page heading with the escaped title, one main button to the 
   assert.equal(out.match(/<h1/g).length, 1);
   assert.match(out, /<h1 id="now-h">Check this video <q lang="hi-Latn">Tom &amp; &lt;Jerry&gt;<\/q><\/h1>/);
   assert.match(out, /<a class="btn y big" href="#\/review\/a%261"/);
-  assert.match(out, /data-later="a&amp;1"/);
+  assert.match(out, /data-later="review:a&amp;1"/);
   assert.match(out, /class="hf paper"/, 'no cover: the title on paper');
   assert.doesNotMatch(String(heroView(item())), /data-later/);
   assert.match(String(heroView(item({ coverUrl: '/files/a.png' }))), /<img src="\/files\/a.png" alt=""[^>]*data-title="Tom &amp; &lt;Jerry&gt;"/);
@@ -35,7 +35,7 @@ test('every kind has its own words and button, and names its platform; a stop go
   }
   assert.match(text(heroView(item({ kind: 'fix', to: 'post', platform: 'youtube' }))), /did not go out on YouTube/);
   assert.ok(text(heroView(item({ kind: 'record', to: 'edit' }))).includes(W.now.edit.line), 'a recording is not called a script');
-  const stop = { ...item({ kind: 'stopped', id: '', title: '' }) };
+  const stop = { ...item({ kind: 'stopped', key: 'stopped', id: '', title: '' }) };
   assert.equal(hrefOf(stop), '#/settings/safety');
   assert.match(String(heroView(stop, { canWait: true })), /data-later="stopped"/);
   assert.doesNotMatch(String(heroView(stop)), /class="hf/);
@@ -93,6 +93,32 @@ test('the week: a taken day opens its video, a free day a ready video or the new
   noStyle(taken);
 });
 
+test('a control is named after its item: a refresh that brings another video, or another need, never hands it the focus', () => {
+  const names = (s) => [...String(s).matchAll(/data-focus="([^"]*)"/g)].map((m) => m[1]);
+  const ready = item({ kind: 'ready', key: 'ready:a', id: 'a', to: 'post' });
+  const fix = item({ kind: 'fix', key: 'fix:a', id: 'a', to: 'post' });
+  const other = item({ kind: 'ready', key: 'ready:b', id: 'b', to: 'post' });
+  for (const view of [(x) => heroView(x, { canWait: true }), (x) => afterView([x], 1)]) {
+    const all = [ready, fix, other].flatMap((x) => names(view(x)));
+    assert.ok(all.length >= 3);
+    assert.equal(new Set(all).size, all.length);
+  }
+  const free = [day({ free: { time: '' } })];
+  assert.equal(new Set(['a', 'b', ''].flatMap((id) => names(weekView(free, id)))).size, 3, 'a free day opens another video now');
+});
+
+test('when he posts by hand, nothing offers a time or to fill a day', () => {
+  const ready = item({ kind: 'ready', to: 'post' });
+  const week = weekView([day({ free: { time: '6:30 pm' } })], 'r', { manual: true });
+  for (const out of [heroView(ready, { manual: true }), afterView([ready], 1, { manual: true }), week]) {
+    assert.doesNotMatch(text(out), /pick|fill|6:30/i);
+  }
+  assert.match(text(heroView(ready, { manual: true })), /by hand/);
+  assert.match(String(heroView(ready, { manual: true })), /href="#\/post\/a%261"/);
+  assert.doesNotMatch(String(week), /<a |<button/);
+  assert.match(text(week), /by hand[\s\S]*Free/);
+});
+
 test('the video a free day offers is the shared "ready" one, never one with a failed post', () => {
   const items = [['r1', 'approved', 1], ['r2', 'approved', 5], ['s', 'scripted', 9]].map(([id, state, d]) => ({ id, title: id, state, updated_at: `2026-12-0${d}`, current_version_id: `v${id}` }));
   assert.equal(readyId(buildVideos({ items })), 'r2');
@@ -113,7 +139,7 @@ test('the side column says plainly: loading, failed, no posts, no numbers, and t
 });
 
 test('posting: Stop is there unless it is stopped, there is no way to release, and the question starts with Cancel', () => {
-  for (const kind of ['loading', 'on', 'manual', 'paused', 'check', 'unknown']) {
+  for (const kind of ['loading', 'on', 'manual', 'paused', 'check', 'signin', 'unknown']) {
     const out = String(postingView(kind));
     assert.match(out, /data-posting="stop"/, kind);
     assert.ok(text(out).includes(W.posting[kind]), kind);

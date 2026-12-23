@@ -10,20 +10,22 @@ function page({ stopped = false } = {}) {
   const calls = [];
   let isStopped = stopped;
   const waiting = [];
-  const hold = { reads: false };
+  const hold = { reads: false, failStop: false };
   const answer = () => ({ ops: { emergencyStop: isStopped, paused: { worker: false, scheduler: false, paidGeneration: false, publishing: false } }, worker: { running: true, health: { ok: true } } });
   const request = async (method, path, body) => {
     calls.push([method, path, body]);
+    if (method === 'POST' && hold.failStop) throw new TypeError('no network');
     if (method === 'POST') isStopped = body.on;
     if (method === 'GET' && hold.reads) await new Promise((go) => { waiting.push(go); });
     return answer();
   };
+  const facts = { mode: 'publish_approved', signIn: 'ok', offline: false };
   const on = {};
   const slot = { innerHTML: '', contains: () => false, querySelector: () => null, addEventListener: (type, fn) => { on[type] = fn; }, removeEventListener() {} };
   let changes = 0;
-  const posting = mountPosting({ slot, doc: { activeElement: null }, request, mode: () => 'publish_approved', onChange: () => { changes += 1; } });
+  const posting = mountPosting({ slot, doc: { activeElement: null }, request, facts: () => facts, onChange: () => { changes += 1; } });
   const press = (name) => on.click({ target: { closest: () => ({ dataset: { posting: name } }) } });
-  return { calls, slot, posting, press, hold, waiting, key: (key) => on.keydown({ key, preventDefault() {} }), changes: () => changes, posts: () => calls.filter(([m]) => m === 'POST') };
+  return { facts, reads: () => calls.filter(([m]) => m === 'GET').length, calls, slot, posting, press, hold, waiting, key: (key) => on.keydown({ key, preventDefault() {} }), changes: () => changes, posts: () => calls.filter(([m]) => m === 'POST') };
 }
 
 test('Stop asks first; Cancel and Esc send nothing; the answer sends one request however often it is pressed', async () => {
@@ -71,4 +73,50 @@ test('a press on Stop while the state is being read again opens the question as 
   p.waiting.forEach((go) => go());
   await flush();
   assert.match(p.slot.innerHTML, /alertdialog/);
+});
+
+test('a refresh asked for while the question is open, or while the stop is sent, runs afterwards', async () => {
+  const p = page();
+  p.posting.refresh();
+  await flush();
+  p.press('stop');
+  p.posting.refresh();
+  await flush();
+  assert.equal(p.reads(), 1, 'not under the open question');
+  p.press('cancel');
+  await flush();
+  assert.equal(p.reads(), 2);
+  p.press('stop');
+  p.press('confirm');
+  p.posting.refresh();
+  await flush();
+  assert.equal(p.reads(), 4, 'the read of the stop itself, then the one asked for');
+  assert.match(p.slot.innerHTML, /Posting is stopped/);
+});
+
+test('a refresh does not take away the line that a stop did not work; the next press does', async () => {
+  const p = page();
+  p.posting.refresh();
+  await flush();
+  p.hold.failStop = true;
+  p.press('stop');
+  p.press('confirm');
+  await flush();
+  assert.match(p.slot.innerHTML, /role="alert"/);
+  p.posting.refresh();
+  await flush();
+  assert.match(p.slot.innerHTML, /role="alert"/);
+  p.press('stop');
+  assert.doesNotMatch(p.slot.innerHTML, /role="alert"/);
+});
+
+test('when the app stops answering the line no longer says posting is on', async () => {
+  const p = page();
+  p.posting.refresh();
+  await flush();
+  assert.match(p.slot.innerHTML, /Posting is on/);
+  p.facts.offline = true;
+  p.posting.paint();
+  assert.doesNotMatch(p.slot.innerHTML, /Posting is on/);
+  assert.match(p.slot.innerHTML, /data-posting="stop"/, 'Stop stays in reach');
 });

@@ -7,16 +7,18 @@ import { postingView } from './posting.view.js';
 
 const at = (name) => `[data-posting="${name}"]`;
 
-/** deps: slot, doc, request(method, path, body), mode() (settings.publishing.mode), onChange() (the state read from the app changed). */
-export function mountPosting({ slot, doc, request, mode, onChange }) {
+/** deps: slot, doc, request(method, path, body), facts() (what else postingState() needs: { mode, signIn, offline }), onChange() (the state read from the app changed). */
+export function mountPosting({ slot, doc, request, facts, onChange }) {
   const ctl = createSafetyController({ request });
   let last = '';
   let asked = false;
+  let again = false; // a new reading was asked for while a question was open or a request ran: it runs afterwards
+  let kept = null; // how a stop ended, when it did not work: a new reading must not take that line away
   let wanted = false; // Stop was pressed while the state was being read: the question opens as soon as it is
 
   function paint() {
     const state = ctl.state();
-    const markup = String(postingView(postingState(state, mode()), state));
+    const markup = String(postingView(postingState(state, facts()), { ...state, message: state.message ?? kept }));
     if (markup === last) return;
     const active = slot.contains(doc.activeElement) ? doc.activeElement.dataset.posting : null;
     slot.innerHTML = markup;
@@ -26,7 +28,14 @@ export function mountPosting({ slot, doc, request, mode, onChange }) {
     if (opened) focusInPlace(slot.querySelector(at('cancel')));
     else if (active) focusInPlace(slot.querySelector(at(active)) ?? slot.querySelector(at('stop')) ?? slot.querySelector(at('safety')));
   }
+  function read() {
+    const { message, ops } = ctl.state();
+    again = false;
+    kept = ops?.stopped ? null : message ?? kept;
+    ctl.load();
+  }
   function ask() {
+    kept = null;
     const { busy, ops } = ctl.state();
     wanted = busy === 'read';
     if (!busy && !ops?.stopped) ctl.askStop(); // never when it is stopped: that would ask to release the stop
@@ -36,6 +45,7 @@ export function mountPosting({ slot, doc, request, mode, onChange }) {
     if (state.busy) return;
     onChange();
     if (wanted) ask();
+    else if (again && !state.confirm) read();
   });
 
   const onClick = (ev) => {
@@ -57,8 +67,11 @@ export function mountPosting({ slot, doc, request, mode, onChange }) {
   return Object.freeze({
     paint,
     ops: () => ctl.state().ops,
-    /** Reads the state (again), unless he is in the middle of a stop. */
-    refresh() { if (!ctl.state().busy && !ctl.state().confirm) ctl.load(); },
+    /** Reads the state (again); in the middle of a stop it does so when that is over. */
+    refresh() {
+      if (ctl.state().busy || ctl.state().confirm) again = true;
+      else read();
+    },
     destroy() {
       stopListening();
       ctl.destroy();

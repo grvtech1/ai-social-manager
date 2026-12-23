@@ -2,8 +2,10 @@
 // 7 days and the new video box; on top the date and the posting line. The videos are the shared v2 app data (one snapshot: the numbers of
 // Videos and of v2 Today); the board and "Your looks" are on Videos. Browser only: the rules are in the *.model.js files.
 import { api } from '../../../v2/core/dom.js';
+import { getJobs } from '../../../v2/core/jobs.js';
 import { getAppData } from '../../../v2/core/store.js';
 import { html } from '../../core/html.js';
+import { focusInPlace } from '../../core/focus-in-place.js';
 import { createRedraw } from '../../core/redraw.js';
 import { shellState } from '../../core/shell-state.js';
 import { fmt } from '../../strings/en.js';
@@ -18,14 +20,15 @@ import { bandView } from './home.view.js';
 import { mountPosting } from './home.posting.js';
 import { mountPrompt } from './home.prompt.js';
 import { factsOf } from './hero.model.js';
-import { nextItems, readyId } from './next.model.js';
+import { nextItems, readyId, stillLater } from './next.model.js';
 import { afterView, calmView, failedView, heroView, loadingView, wordsOf } from './now.view.js';
+import { signInState } from './status.model.js';
 import { workingOn } from './side.model.js';
 import { lastDaysView, workingView } from './side.view.js';
 import { buildStrip, dayLine } from './week.model.js';
 import { weekView } from './week.view.js';
 
-let later = Object.freeze([]); // the items he put off, oldest press first: kept until the page is loaded again
+let later = Object.freeze([]); // the keys of the items he put off, oldest press first: kept until the page is loaded again
 
 const HAS_VIDEO = new Set(['review', 'post']); // the screens an item opens when it has a finished video: only then is its length asked for
 
@@ -36,11 +39,26 @@ const PAGE = html`<div class="wrap hm"><div class="day"><p class="date" id="day-
 export async function mount(view, route) {
   view.innerHTML = String(PAGE);
   const $ = (id) => view.querySelector(`#${id}`);
-  const slots = Object.freeze(Object.fromEntries(['now', 'week', 'after', 'work', 'days'].map((name) => [name, createRedraw($(`${name}-slot`), document)])));
+  const redraws = Object.freeze(Object.fromEntries(['now', 'week', 'after', 'work', 'days'].map((name) => [name, createRedraw($(`${name}-slot`), document)])));
+  /** Draws a slot. When the control he was on is gone (its item changed), the focus goes to the heading: Enter must not act on another item. */
+  const put = (name, markup) => {
+    const slot = $(`${name}-slot`);
+    const had = slot.contains(document.activeElement);
+    redraws[name](String(markup));
+    if (!had || slot.contains(document.activeElement)) return;
+    const heading = slot.querySelector('h1,h2') ?? $('now-h');
+    heading?.setAttribute('tabindex', '-1');
+    focusInPlace(heading);
+  };
   const appData = getAppData();
-  let settings; // undefined while it loads, null when it could not be read
+  let settings; // the last ones that could be read: undefined while they load, null when they never could
+  let mode; // how posts go out, read again with the posting state: undefined while it loads, null when the last reading failed
+  let setup; // the last answer of the setup check, the same way
+  let readings = 0; // the newest reading wins
   let numbers; // undefined while loading, then { failed } or { failed: false, summary }
   let numbersAt = 0;
+  let pollFailed = false;
+  let offline = false; // the app's last answer failed: what is on the page may be old
   let hero = Object.freeze({ key: '', facts: null }); // what the app knows about the card's video
 
   // ---- the setup chip ----
@@ -51,57 +69,89 @@ export async function mount(view, route) {
     band.open = true;
     band.querySelector('summary')?.focus();
   };
-  loadPreflight(api).then((answer) => {
+  const drawBand = (slot, markup) => {
+    const [open, had] = [$('preflight')?.open, slot.contains(document.activeElement)];
+    slot.innerHTML = markup;
+    if (open && $('preflight')) $('preflight').open = true;
+    if (had) slot.querySelector('summary')?.focus();
+  };
+  let band = null; // its markup: it is written again only when it changed
+  const readSetup = (mine) => loadPreflight(api).then((answer) => {
     if (!alive) return;
+    if (mine !== readings) return;
+    const first = setup === undefined;
+    setup = answer;
+    posting.paint();
+    if (!answer && !first) return; // the list that is there stays
     const rows = preflightRows(answer);
-    $('band-slot').innerHTML = String(bandView(rows));
+    const markup = String(bandView(rows));
+    if (markup !== band) drawBand($('band-slot'), markup);
+    band = markup;
     shellState.patch({ needs: rows.length });
-    if (route?.params?.setup) openBand(); // he pressed "N things need you" on another screen
+    if (first && route?.params?.setup) openBand(); // he pressed "N things need you" on another screen
   });
   // The top bar's "N things need you" link leads here: open the list and put focus on its chip.
   const openSetup = (ev) => { if (ev.target.closest?.('a[href="#preflight"]')) openBand(); };
   document.addEventListener('click', openSetup);
 
   const prompt = mountPrompt({ slot: $('prompt-slot'), api, onStarted: () => appData.load({ force: true }) });
-  const posting = mountPosting({ slot: $('posting-slot'), doc: document, request: api, mode: () => (settings ? settings.publishing?.mode ?? null : settings), onChange: draw });
+  const posting = mountPosting({ slot: $('posting-slot'), doc: document, request: api, facts: () => ({ mode, signIn: signInState(setup, settings?.publishing?.platforms), offline }), onChange: draw });
+  /** Everything the posting line says is read together: the state, the mode and the sign-ins. */
+  function readPosting() {
+    readings += 1;
+    const mine = readings;
+    posting.refresh();
+    readSetup(mine);
+    loadSettings(api).then((answer) => answer.settings, () => null).then((answer) => {
+      if (!alive || mine !== readings) return;
+      mode = answer?.publishing?.mode ?? null;
+      settings = answer ?? settings ?? null;
+      posting.paint();
+      draw();
+    });
+  }
 
   // ---- drawing ----
+  const byHand = () => settings?.publishing?.mode === 'export_only';
   const itemsOf = (snapshot) => {
     const stopped = posting.ops()?.stopped ?? snapshot.stopped;
+    later = stillLater(later, { videos: snapshot.videos, stopped });
     return { items: nextItems({ videos: snapshot.videos, stopped, later }), total: snapshot.needsYou + (stopped ? 1 : 0) };
   };
   function drawNow(snapshot) {
     const { items, total } = itemsOf(snapshot);
     const [first, ...after] = items;
     askFacts(first);
-    slots.now(String(first ? heroView(first, { facts: hero.facts, canWait: after.length > 0 }) : calmView(snapshot.videos.length > 0)));
-    slots.after(String(afterView(after, total - 1)));
+    put('now', first ? heroView(first, { facts: hero.facts, canWait: after.length > 0, manual: byHand() }) : calmView(snapshot.videos.length > 0));
+    put('after', afterView(after, total - 1, { manual: byHand() }));
   }
   function drawWeek(snapshot) {
     if (settings === undefined) return; // the days need his time zone
     const { timezone, postTimes } = settings?.publishing ?? {};
     const now = Date.now();
     $('day-slot').textContent = dayLine(now, timezone);
-    slots.week(String(weekView(buildStrip({ videos: snapshot.videos, now, tz: timezone, time: postTimes?.youtube ?? '' }), readyId(snapshot.videos))));
+    const days = buildStrip({ videos: snapshot.videos, now, tz: timezone, time: postTimes?.youtube ?? '' });
+    put('week', weekView(days, readyId(snapshot.videos), { manual: byHand() }));
   }
   function drawSide(snapshot) {
     const ops = posting.ops();
     const waits = ops && (ops.paused.worker || ops.worker.running === false);
-    slots.work(String(workingView(workingOn(snapshot.videos), waits ? workerLine(ops) : '')));
+    const { jobs, at } = getJobs().snapshot();
+    put('work', workingView(workingOn(snapshot.videos, at === null ? undefined : jobs), waits ? workerLine(ops) : '', { offline }));
     try {
-      slots.days(String(lastDaysView(numbers, numbersAt)));
+      put('days', lastDaysView(numbers, numbersAt));
     } catch (err) {
       // A reply that passed the shape check but cannot be drawn: the rest of Home stays, the numbers say they failed.
       console.error('Home numbers could not be drawn', err);
       numbers = Object.freeze({ failed: true });
-      slots.days(String(lastDaysView(numbers, numbersAt)));
+      put('days', lastDaysView(numbers, numbersAt));
     }
   }
   function draw() {
     if (!alive) return;
     const { snapshot, status, error } = appData.store.get();
     if (!snapshot) {
-      slots.now(String(status === 'error' ? failedView(error ?? '') : loadingView()));
+      put('now', status === 'error' ? failedView(error ?? '') : loadingView());
       return;
     }
     drawNow(snapshot);
@@ -133,21 +183,16 @@ export async function mount(view, route) {
       draw();
     });
   }
-  loadSettings(api).then((answer) => answer.settings, () => null).then((answer) => {
-    settings = answer;
-    if (!alive) return;
-    posting.paint();
-    draw();
-  });
 
   // ---- presses ----
   const onClick = (ev) => {
-    const put = ev.target.closest('[data-later]')?.dataset.later;
-    if (put) {
-      later = Object.freeze([...later.filter((id) => id !== put), put]);
+    const key = ev.target.closest('[data-later]')?.dataset.later;
+    if (key) {
+      later = Object.freeze([...later.filter((k) => k !== key), key]);
       draw();
+      view.querySelector('[data-later]')?.focus(); // his own press: the next one's Later has the focus
       const [first] = itemsOf(appData.store.get().snapshot).items;
-      if (first) $('now-say').textContent = fmt(W.nowIs, { title: wordsOf(first).title, video: first.title });
+      if (first) $('now-say').textContent = fmt(W.nowIs, { title: wordsOf(first, byHand()).title, video: first.title });
     }
     if (ev.target.closest('[data-new]')) prompt.focus();
     if (ev.target.closest('[data-retry]')) appData.load({ force: true });
@@ -162,21 +207,41 @@ export async function mount(view, route) {
   view.addEventListener('click', onClick);
   view.addEventListener('error', onError, true);
 
+  // Does the app answer? Both the videos and the jobs have to; when it answers again, the posting line is read again.
+  function heard() {
+    const now = pollFailed || appData.store.get().status === 'error';
+    if (now === offline) return;
+    offline = now;
+    posting.paint();
+    if (!offline) readPosting();
+  }
   // The app's own problem list says when posting was stopped or paused somewhere else: the posting line then reads the state again.
   const signs = (state) => JSON.stringify(state.snapshot?.problems.map((p) => p.short) ?? null);
   const stopData = appData.store.subscribe((next, prev) => {
-    if (prev.snapshot && signs(next) !== signs(prev)) posting.refresh();
+    if (prev.snapshot && signs(next) !== signs(prev)) readPosting();
+    heard();
     draw();
   });
+  // The jobs poller asks the app every few seconds: a failed answer means that nothing here is sure any more, and "Posting is on" goes away.
+  const stopPoll = getJobs().subscribe((ev) => {
+    if (ev.type === 'change') return; // a tick follows, and the videos are read again
+    pollFailed = ev.type === 'error';
+    heard();
+    draw();
+  });
+  const onVisible = () => { if (document.visibilityState === 'visible') readPosting(); };
+  document.addEventListener('visibilitychange', onVisible);
   const stopJobs = appData.start();
   draw();
-  posting.refresh();
+  readPosting();
 
   view.removeAttribute('aria-busy');
   return () => {
     alive = false;
     stopData();
     stopJobs();
+    stopPoll();
+    document.removeEventListener('visibilitychange', onVisible);
     posting.destroy();
     view.removeEventListener('click', onClick);
     view.removeEventListener('error', onError, true);
