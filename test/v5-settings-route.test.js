@@ -448,3 +448,38 @@ test('reveal: a setting shown as words only (nothing to focus) is scrolled into 
   assert.equal(reveal({ querySelectorAll: () => [words] }, 'ai.local.baseUrl', () => {}), true);
   assert.equal(scrolled, 1);
 });
+
+// ---------- double presses (the controls that write at once) ----------
+/** A click as the browser gives it out: listeners in order, until one stops the rest. Returns true when the press was stopped. */
+function tap(r, dataset) {
+  let stopped = false;
+  const el = { dataset, disabled: false };
+  const ev = { target: { closest: (sel) => (sel === 'button' ? el : null) }, preventDefault() {}, stopImmediatePropagation() { stopped = true; } };
+  for (const fn of r.handlers.get('click') ?? []) {
+    fn(ev);
+    if (stopped) break;
+  }
+  return stopped;
+}
+
+test('a double press on a control that writes at once is stopped before anything acts on it', async () => {
+  const direct = [{ saf: 'pause' }, { ai: 'flip' }, ...['connect', 'reset-trial', 'fb-toggle', 'fb-check', 'serve-on', 'serve-off', 'pair', 'tg-pair', 'tg-test'].map((acc) => ({ acc }))];
+  const r = await rig();
+  for (const dataset of direct) {
+    assert.equal(tap(r, dataset), false, `first press: ${JSON.stringify(dataset)}`);
+    assert.equal(tap(r, dataset), true, `second tap: ${JSON.stringify(dataset)}`);
+  }
+  r.stop();
+});
+
+test('a held-down Ctrl+S sends nothing; one press saves', async () => {
+  const r = await rig();
+  r.flip('engineReels.enabled');
+  r.fire('keydown', r.body, { key: 's', ctrlKey: true, repeat: true });
+  await flush();
+  assert.deepEqual(r.puts(), []);
+  r.fire('keydown', r.body, { key: 's', ctrlKey: true, repeat: false });
+  await flush();
+  assert.equal(r.puts().length, 1);
+  r.stop();
+});

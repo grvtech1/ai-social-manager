@@ -12,7 +12,7 @@ const settle = async () => { for (let i = 0; i < 12; i += 1) await new Promise((
 globalThis.document = { querySelector: () => null, addEventListener() {} };
 globalThis.window = { addEventListener() {}, location: { hash: '' } };
 globalThis.CSS ??= { escape: (s) => String(s) };
-const { mount } = await import('../public/v5/features/make/make.route.js');
+const { mount, createEvents } = await import('../public/v5/features/make/make.route.js');
 const { createActions } = await import('../public/v5/features/make/make.actions.js');
 
 async function open(t) {
@@ -68,6 +68,31 @@ test('the file chooser stays locked until the upload of the chosen file has ende
   await actions.reuse('l1');
   assert.equal(chooserOpened, 2, 'free again when the upload has ended');
 });
+
+// Each of these starts work on the laptop: two taps in a row must reach the action once.
+for (const [name, dataset, method] of [
+  ['Make it again', { act: 'remake' }, 'remake'],
+  ['Try again on a failed shot', { retry: 'l1' }, 'remake'],
+  ['Make the full-size shot', { act: 'master' }, 'master'],
+  ['Save this shot', { act: 'promote' }, 'promote'],
+  ['Make the rest', { act: 'rest' }, 'makeRest'],
+  ['Pick looks', { act: 'plan' }, 'plan'],
+  ['Mix', { mode: 'mix' }, 'mix'],
+  ['Next: Post', { act: 'next' }, 'next'],
+  ['Save the spoken words', { act: 'vw-save' }, 'save'],
+]) {
+  test(`a double press on "${name}" reaches the action once`, () => {
+    const calls = [];
+    const spy = new Proxy({}, { get: (_, key) => () => calls.push(key) });
+    const events = createEvents({
+      state: { lines: [{ lineId: 'l1' }] }, ui: { selected: 'l1' }, actions: spy, voiceWords: spy, player: spy,
+    }, {});
+    const press = () => events.onClick({ target: { dataset, closest() { return this; } } });
+    press();
+    press();
+    assert.deepEqual(calls, [method]);
+  });
+}
 
 test('a double press on "Undo last change" takes back one change, not two', async (t) => {
   const p = await open(t);

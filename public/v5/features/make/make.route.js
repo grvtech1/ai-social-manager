@@ -126,7 +126,7 @@ function createLoader(ctx) {
 }
 
 /** Clicks and keys. Try again works before any state exists (a failed first load). */
-function createEvents(ctx, loader) {
+export function createEvents(ctx, loader) {
   const { actions, player } = ctx;
   function select(lineId, { focus = false } = {}) {
     if (!ctx.state.lines.some((l) => l.lineId === lineId)) return;

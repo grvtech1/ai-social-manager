@@ -35,7 +35,7 @@ function restoreFocus(view, ctl, kept) {
 }
 
 /** Clicks, keys and typing on the screen become controller calls. All listeners go when `signal` aborts. */
-function wireEvents(view, ctl, signal) {
+export function wireEvents(view, ctl, signal) {
   const allow = createWriteGuard();
   view.addEventListener('click', (ev) => {
     if (ctl.ui.menu && !ev.target.closest('.lmenu, [data-tag]')) ctl.closeMenu({ focus: false }); // a click elsewhere: the focus stays where it went
