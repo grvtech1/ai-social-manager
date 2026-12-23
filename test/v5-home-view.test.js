@@ -109,7 +109,7 @@ test('topBarView: brand, a visible search box, the needs chip only when somethin
   assert.match(none, /type="search"/);
   assert.match(none, /Ctrl K/);
   assert.doesNotMatch(none, /needs you/);
-  assert.match(String(topBarView({ needs: 2 })), /href="#preflight"[^>]*>2 things need you</);
+  assert.match(String(topBarView({ needs: 2 })), /href="#preflight"[^>]*>Setup: 2 to do</);
   noStyle(none);
 });
 

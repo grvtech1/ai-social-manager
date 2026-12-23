@@ -1,5 +1,5 @@
 // App v5 top bar: the brand, the four places (Home, Videos, Results, Settings; each marked as the current page on its own route), the
-// "N things need you" chip that leads to the setup list on Home, and the search box (it filters My videos by title; Ctrl K jumps to it).
+// "Setup: N to do" chip that leads to the setup list on Home, and the search box (it filters My videos by title; Ctrl K jumps to it).
 import { parseHash } from '../../v2/core/route-parse.js';
 import { html } from '../core/html.js';
 import { icon } from './icons.js';

@@ -88,9 +88,9 @@ export async function mount(view, route) {
     if (markup !== band) drawBand($('band-slot'), markup);
     band = markup;
     shellState.patch({ needs: rows.length });
-    if (first && route?.params?.setup) openBand(); // he pressed "N things need you" on another screen
+    if (first && route?.params?.setup) openBand(); // he pressed "Setup: N to do" on another screen
   });
-  // The top bar's "N things need you" link leads here: open the list and put focus on its chip.
+  // The top bar's "Setup: N to do" link leads here: open the list and put focus on its chip.
   const openSetup = (ev) => { if (ev.target.closest?.('a[href="#preflight"]')) openBand(); };
   document.addEventListener('click', openSetup);
 

@@ -233,6 +233,7 @@ describe('v5 Edit in the browser', { skip }, () => {
   });
 
   const clean = async () => {
+    await wait('document.querySelector("#e-cleanup") !== null'); // the button arrives after the words
     await click('#e-cleanup');
     await wait(CLEAN + ' && !document.querySelector("#e-cleanup").disabled');
   };

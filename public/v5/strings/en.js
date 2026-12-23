@@ -7,8 +7,8 @@ export const STRINGS = Object.freeze({
   top: Object.freeze({
     search: 'Search your videos',
     searchKey: 'Ctrl K',
-    needsOne: '{n} thing needs you',
-    needsMany: '{n} things need you',
+    needsOne: 'Setup: {n} to do',
+    needsMany: 'Setup: {n} to do',
   }),
   results,
   home: Object.freeze({

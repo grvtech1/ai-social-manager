@@ -1,6 +1,6 @@
 // App v5 P1A: the Home model. The preflight band (GET /api/preflight checks -> block rows, then warn rows; nothing when the answer is
 // missing or broken), the 6 looks (Paper drawing can be picked by hand, but "Mix looks for me" never uses it), the topic check that
-// mirrors POST /api/topics, and the "things need you" line.
+// mirrors POST /api/topics, and the "Setup: N to do" line.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -65,8 +65,8 @@ test('checkTopic mirrors the server: 5 to 120 characters after trimming', () => 
 
 test('needsText: plain English, nothing when no rows', () => {
   assert.equal(needsText(0), '');
-  assert.equal(needsText(1), '1 thing needs you');
-  assert.equal(needsText(3), '3 things need you');
+  assert.equal(needsText(1), 'Setup: 1 to do');
+  assert.equal(needsText(3), 'Setup: 3 to do');
 });
 
 test('checksText: a hook score has no number yet, so it reads "N of M checks"', () => {

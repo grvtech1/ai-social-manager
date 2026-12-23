@@ -18,7 +18,7 @@ const bar = mountTopBar(document.getElementById('top'), {
   },
 });
 shellState.subscribe((next, prev) => { if (next.needs !== prev.needs) bar.setNeeds(next.needs); });
-// "N things need you" opens the setup list, which is on Home: from any other screen it goes there first (Home itself opens the list).
+// "Setup: N to do" opens the setup list, which is on Home: from any other screen it goes there first (Home itself opens the list).
 document.addEventListener('click', (ev) => {
   if (!ev.target.closest?.('a[href="#preflight"]') || document.getElementById('preflight')) return;
   ev.preventDefault();

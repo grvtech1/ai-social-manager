@@ -42,7 +42,7 @@ export function checkTopic(text) {
   return { ok, title, error: ok ? '' : STRINGS.home.tooShort };
 }
 
-/** '1 thing needs you' / '3 things need you'; '' for none. */
+/** 'Setup: 1 to do' / 'Setup: 3 to do'; '' for none. */
 export const needsText = (n) => (n > 0 ? fmt(n === 1 ? STRINGS.top.needsOne : STRINGS.top.needsMany, { n }) : '');
 
 /** A hook score has no number yet: '4 of 5 checks'. '' when unknown. */
