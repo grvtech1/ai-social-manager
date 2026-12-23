@@ -9,7 +9,7 @@ import { buildBoard } from './board.model.js';
 import { bandView, promptView, looksView, boardView, boardErrorView } from './home.view.js';
 import { loadPreflight, startVideo } from './home.api.js';
 import { loadResults } from '../results/results.api.js';
-import { nextStep } from './next.model.js';
+import { nextItems } from './next.model.js';
 import { nextView, numbersView } from './block.view.js';
 import { icon } from '../../ui/icons.js';
 import { createRedraw } from '../../core/redraw.js';
@@ -77,7 +77,7 @@ export async function mount(view) {
         drawBlock();
       });
     }
-    drawNext(String(nextView(nextStep(buildBoard(snapshot.videos, { limit: Infinity }), snapshot.needsYouIds, snapshot.videos))));
+    drawNext(String(nextView(nextItems({ videos: snapshot.videos, limit: 1 })[0])));
     try {
       drawNumbers(String(numbersView(numbers, numbersAt)));
     } catch (err) {
