@@ -15,6 +15,7 @@ import { createDrawer } from './make.draw.js';
 import { createActions } from './make.actions.js';
 import { createPlayer } from './make.play.js';
 import { createVoiceWords } from './voice-words.actions.js';
+import { createWriteGuard } from '../../core/write-guard.js';
 import { isOff } from './off.js';
 import { createDrafts, browserStorage } from '../../core/drafts.js';
 import { createDraftWriter } from '../../core/draft-writer.js';
@@ -158,11 +159,18 @@ function createEvents(ctx, loader) {
     else if ('retry' in d) actions.remake(d.retry);
     else ACTS[d.act]?.();
   }
+  const allow = createWriteGuard();
   function onClick(ev) {
     const el = ev.target.closest(CLICKABLE);
     if (!el || isOff(el)) return;
     if (el.dataset.act === 'reload') { loader.start(); return; }
-    if (ctx.state) route(el.dataset);
+    if (!ctx.state) return;
+    const d = el.dataset;
+    const line = selectedLine(ctx.state, ctx.ui.selected)?.lineId;
+    const action = d.retry ? 'remake' : d.mode === 'mix' ? 'mix' : d.act;
+    if (['remake', 'master', 'promote', 'rest', 'plan', 'mix', 'next', 'vw-save'].includes(action)
+        && !allow(action + ':' + (d.retry ?? line))) return;
+    route(d);
   }
   function onKey(ev) {
     if (!ctx.state || ctx.ui.playOpen) return; // the preview's own keys listen on the document (make.play.js)

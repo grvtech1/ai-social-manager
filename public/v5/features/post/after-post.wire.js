@@ -2,6 +2,7 @@
 // It holds no state of its own: the flow (after-post.flow.js) does. It knows the page only through what it is given:
 // $ = look up an element of the screen, here() = this screen is still the one shown, state() = the screen's data, load() = read the video again,
 // now() = the clock (a test sets it).
+import { createWriteGuard } from '../../core/write-guard.js';
 import { statesView } from './states.view.js';
 import { linesFor } from './states.model.js';
 import { afterApi } from './after-post.api.js';
@@ -21,6 +22,7 @@ export function createAfterWire({ id, api, $, here, state, load, ended = () => {
   const find = (kind, key) => (kind === 'export' ? (state().data?.canExport ? EXPORT : null) : findAction(shown(), kind, key));
   const phone = () => state().canWrite === false; // the phone is known from the one ai-picks request; unknown (null) is treated as the laptop
 
+  const allow = createWriteGuard();
   const flow = createAfterPost({
     calls: afterApi(api), contentId: id, reload: () => load(), find, context: () => ({ tz: state().data.tz, posts: state().raw?.posts ?? [] }), now, phone,
     onChange: (s) => { if (!here()) return; draw(); applyFocus(s); if (!s.busy) ended(); },
@@ -64,6 +66,10 @@ export function createAfterWire({ id, api, $, here, state, load, ended = () => {
     if (kind === 'no') return flow.cancel();
     // A second press on an opener while its question is open: to the keep button, nothing else.
     if (flow.state().step) return focusInPlace($('[data-after="no"]'));
+    const s = flow.state();
+    if (s.busy || s.stale) return;
+    const action = kind === 'repeat' ? s.failed : { kind, key: t.dataset.key };
+    if (!action?.ask && ['tryAgain', 'export'].includes(action?.kind) && !allow(action.kind + ':' + (action.key ?? ''))) return;
     if (kind === 'repeat') return flow.repeat();
     if (kind === 'export') return find('export') ? flow.press(EXPORT) : undefined;
     return flow.press(findAction(shown(), kind, t.dataset.key));

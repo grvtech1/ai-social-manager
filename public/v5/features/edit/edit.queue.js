@@ -18,3 +18,21 @@ export function createQueue(onCrash) {
   };
   return Object.freeze({ add });
 }
+
+// The queue serializes distinct edits. Coalesce only another press of the
+// very same edit before its turn has finished, even if its node was replaced.
+export function editPresses() {
+  const pending = new Set();
+  async function run(key, button, task) {
+    if (pending.has(key) || button?.disabled) return;
+    pending.add(key);
+    if (button) button.disabled = true;
+    try {
+      return await task();
+    } finally {
+      pending.delete(key);
+      if (button) button.disabled = false;
+    }
+  }
+  return { run };
+}

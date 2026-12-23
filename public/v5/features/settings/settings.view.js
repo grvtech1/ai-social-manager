@@ -140,10 +140,11 @@ export const problemsNote = (problems) => (Array.isArray(problems) && problems.l
  * one quiet line. A read-only page has no buttons at all, whatever is waiting: only the status line.
  * `back` (an accepted return target): a second button, Save and go back, next to Save.
  */
-export function barView({ count = 0, status = null, readOnly = false, back = null }) {
+export function barView({ count = 0, status = null, readOnly = false, back = null, busy = false }) {
+  const off = busy ? html` disabled aria-busy="true"` : '';
   const line = status ? html`<p class="set-status" id="set-status" tabindex="-1" data-tone="${status.tone}">${status.text}</p>` : '';
   if (readOnly || !Number.isInteger(count) || count <= 0) return line;
-  return html`<div class="set-savebar" role="region" aria-label="${W.bar.region}"><p class="set-count">${plural(count, W.bar.unsaved)}</p><div class="set-act"><button type="button" class="btn sm" data-act="discard">${W.bar.discard}</button><button type="button" class="btn k" data-act="save">${plural(count, W.bar.save)}</button>${back ? html`<button type="button" class="btn" data-act="save-back">${RW.saveGo}</button>` : ''}</div>${line}</div>`;
+  return html`<div class="set-savebar" role="region" aria-label="${W.bar.region}"><p class="set-count">${plural(count, W.bar.unsaved)}</p><div class="set-act"><button type="button" class="btn sm" data-act="discard"${off}>${W.bar.discard}</button><button type="button" class="btn k" data-act="save"${off}>${plural(count, W.bar.save)}</button>${back ? html`<button type="button" class="btn" data-act="save-back"${off}>${RW.saveGo}</button>` : ''}</div>${line}</div>`;
 }
 
 export const loadingView = () => html`<div class="wrap"><p class="board-state" role="status">${W.loading}</p></div>`;

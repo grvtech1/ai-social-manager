@@ -69,14 +69,21 @@ async function open(t, kind) {
   const held = [];
   let holding = '';
   let failing = '';
+  let delayRead = false;
+  let lose = false;
   const detail = videoOf(kind);
   const saved = { document: globalThis.document, window: globalThis.window, fetch: globalThis.fetch };
   globalThis.document = { activeElement: null, querySelector: () => ({ content: 't', getAttribute: () => 't' }), addEventListener() {}, createElement: () => place() };
   globalThis.window = { addEventListener() {}, location: { hash: '' } };
   globalThis.fetch = async (path, opts = {}) => {
     const method = opts.method ?? 'GET';
+    if (delayRead && method === 'GET' && path === `/api/content/${ID}`) {
+      delayRead = false;
+      await new Promise(resolve => held.push(resolve));
+    }
     if (method !== 'GET') {
       writes.push(`${method} ${path}`);
+      if (lose) throw new TypeError('Failed to fetch');
       if (holding && path.endsWith(holding)) { holding = ''; await new Promise((resolve) => held.push(resolve)); }
     }
     const data = method !== 'GET' ? {}
@@ -112,6 +119,15 @@ async function open(t, kind) {
   return {
     at, writes, click, inSlot, type, acts, release, focused, key,
     hold: (path) => { holding = path; },
+    holdRead: () => { delayRead = true; },
+    loseReply: () => { lose = true; },
+    export: () => click(button({ after: 'export' })),
+    schedule: async () => {
+      await click(button({ when: 'pick' }));
+      await type('pick-date', new Date(Date.now() + 86400000).toISOString().slice(0, 10));
+      await type('pick-time', '17:00');
+      await click(button({}, { id: 'post-go' }));
+    },
     fail: (path) => { failing = path; },
     post: async () => { await click(button({ when: 'now' })); await click(button({}, { id: 'post-go' })); },
     captionSave: async () => { await type('cap-text', 'Words typed now'); await click(button({ cap: 'save' })); if (kind !== 'review') await click(button({ cap: 'confirm' })); },
@@ -262,4 +278,52 @@ test('the cover question: the question itself has the focus (his picked cover is
     assert.equal(p.focused.at(-1), '.cv[data-run="run1"][data-id="c1"]');
   }
   assert.deepEqual(p.writes, []);
+});
+
+for (const [act, suffix] of Object.entries({ post: '/publish', schedule: '/publish', tryAgain: '/retry', export: '/export' })) {
+  test(`${act} sends once even when the page has already redrawn before the second tap`, async (t) => {
+    const p = await open(t, 'approved');
+    await p[act]();
+    await p[act]();
+    assert.equal(p.writes.length, 1, p.writes.join(', '));
+    assert.ok(p.writes[0].endsWith(suffix));
+  });
+  test(`${act} stays disabled during the request and the read after it`, async (t) => {
+    const p = await open(t, 'approved');
+    p.holdRead();
+    await p[act]();
+    const main = suffix === '/publish';
+    const page = () => p.at(main ? '#p-head' : '#p-states').innerHTML;
+    assert.match(page(), main ? /id="post-go"[^>]*disabled/ : new RegExp('data-after="' + act + '"[^>]*disabled'));
+    await p[act]();
+    assert.equal(p.writes.length, 1);
+    await p.release();
+  });
+}
+
+test('lost publish reply never says it failed or lets another press resend', async (t) => {
+  const p = await open(t, 'approved');
+  p.loseReply();
+  await p.post();
+  assert.match(p.at('#post-done').textContent, /may have|couldn.t confirm/i);
+  await p.post();
+  assert.equal(p.writes.length, 1);
+  assert.match(p.at('#p-head').innerHTML, /id="post-go"[^>]*disabled/);
+});
+
+test('the Facebook copy has its own synchronous guard', async t => {
+  const p = await open(t, 'approved');
+  p.hold('/fb-version');
+  await p.click(button({ fbfix: 'make' }));
+  await p.click(button({ fbfix: 'make' }));
+  assert.deepEqual(p.writes, [`POST /api/content/${ID}/fb-version`]);
+});
+
+test('the chosen cover is disabled while saving', async t => {
+  const p = await open(t, 'review');
+  p.hold('/cover');
+  await p.cover();
+  assert.match(p.at('#p-cover').innerHTML, /data-id="c1"[^>]*disabled/);
+  await p.cover();
+  assert.equal(p.writes.length, 1);
 });

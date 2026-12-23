@@ -2,6 +2,7 @@
 // Save, Discard, Ctrl+S and the leave guard. Saving is the older screens' own save controller (only changed fields are sent); this file adds the
 // parts the screen needs around it: focus after a refusal, the field a refusal names, a page that turns read-only when the server says "laptop
 // only", and a late answer that must not draw on another page. Browser only: the rules are in settings.model.js and the markup in settings.view.js.
+import { createWriteGuard } from '../../core/write-guard.js';
 import { createSaveController, guardLeaving } from '../../../v2/features/settings/settings-b.save.js';
 import { STRINGS as V2 } from '../../../v2/strings/en.js';
 import { settings as W } from '../../strings/en.settings.js';
@@ -40,7 +41,7 @@ export function drawPage(view, data, { target, back = null, win, doc, request, l
   const paintBar = (count) => {
     if (state.status?.tone === 'ok' && count > 0) state.status = null; // a new change ends "Saved"
     const slot = $('#set-bar');
-    if (slot) slot.innerHTML = String(barView({ count, status: state.status, readOnly: state.readOnly, back }));
+    if (slot) slot.innerHTML = String(barView({ count, status: state.status, readOnly: state.readOnly, back, busy: state.running > 0 }));
   };
   const paintPage = () => {
     view.innerHTML = String(pageView({ ...model, readOnly: state.readOnly }, { current: state.current, back }));
@@ -78,7 +79,7 @@ export function drawPage(view, data, { target, back = null, win, doc, request, l
   let series = null; // the Series list card of System (a live part with its own save)
   const call = async (method, path, body) => {
     state.running += 1;
-    if (state.running === 1) ai?.redraw();
+    if (state.running === 1) { paintBar(store.count()); ai?.redraw(); }
     state.refusal = null;
     try {
       return await request(method, path, body);
@@ -87,7 +88,7 @@ export function drawPage(view, data, { target, back = null, win, doc, request, l
       throw err;
     } finally {
       state.running -= 1;
-      if (state.running === 0 && isAlive()) ai?.redraw();
+      if (state.running === 0 && isAlive()) { paintBar(store.count()); ai?.redraw(); }
     }
   };
   const switchBusy = () => {
@@ -110,6 +111,17 @@ export function drawPage(view, data, { target, back = null, win, doc, request, l
   // Safety (the stop and the pauses) acts at once, with its own calls: it is not part of the Save bar. A phone may stop and pause, never release or
   // resume; when the app answers "laptop only" to a page that thought it was on the laptop, the whole page limits itself to what a phone may do.
   const reload = () => win.location?.reload?.(); // Reload page, for a page that is out of date (the leave guard still asks first while changes are unsaved)
+  // These controls write immediately and can return to the same spot after a fast reply.
+  // Draft fields, local controls and existing question buttons keep their own behaviour.
+  const allow = createWriteGuard();
+  listen('click', (ev) => {
+    const el = ev.target?.closest?.('button');
+    const d = el?.dataset;
+    if (!d || el.disabled) return;
+    const direct = d.saf === 'pause' || d.ai === 'flip'
+      || ['connect', 'reset-trial', 'fb-toggle', 'fb-check', 'serve-on', 'serve-off', 'pair', 'tg-pair', 'tg-test'].includes(d.acc);
+    if (direct && !allow(JSON.stringify(d))) ev.stopImmediatePropagation?.();
+  });
   const safety = mountSafety({
     view, doc, request, listen, isAlive, reload,
     phone: () => state.readOnly,
@@ -230,7 +242,7 @@ export function drawPage(view, data, { target, back = null, win, doc, request, l
   const isSaveKey = (ev) => (ev.ctrlKey || ev.metaKey) && !ev.shiftKey && !ev.altKey && String(ev.key).toLowerCase() === 's';
   listen('keydown', (ev) => {
     if (state.readOnly) return;
-    if (isSaveKey(ev) && switchBusy()) { ev.preventDefault?.(); return; }
+    if (isSaveKey(ev) && (ev.repeat || switchBusy())) { ev.preventDefault?.(); return; }
     controller.onKeydown(ev);
   });
   listen('click', (ev) => {

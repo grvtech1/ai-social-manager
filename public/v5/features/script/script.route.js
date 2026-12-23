@@ -8,6 +8,7 @@ import { loadScript, scriptApi } from './script.api.js';
 import { createScriptController } from './script.controller.js';
 import { scriptView } from './script.view.js';
 import { clickAction, keyAction, askingOf, runAction, focusSelector } from './script.events.js';
+import { createWriteGuard } from '../../core/write-guard.js';
 import { focusInPlace } from '../../core/focus-in-place.js';
 
 const S = STRINGS.script;
@@ -35,10 +36,15 @@ function restoreFocus(view, ctl, kept) {
 
 /** Clicks, keys and typing on the screen become controller calls. All listeners go when `signal` aborts. */
 function wireEvents(view, ctl, signal) {
+  const allow = createWriteGuard();
   view.addEventListener('click', (ev) => {
     if (ctl.ui.menu && !ev.target.closest('.lmenu, [data-tag]')) ctl.closeMenu({ focus: false }); // a click elsewhere: the focus stays where it went
     const a = clickAction(ev.target.closest('button'));
-    if (a) runAction(ctl, a);
+    if (!a) return;
+    if (['plan', 'hook', 'undo'].includes(a.type) || (a.type === 'fix' && a.action !== 'reload')) {
+      if (!allow(JSON.stringify(a))) return;
+    }
+    runAction(ctl, a);
   }, { signal });
   document.addEventListener('click', (ev) => {
     // The path was fixed when the click started: the clicked tag is drawn anew by now, so view.contains(ev.target) would say "outside".

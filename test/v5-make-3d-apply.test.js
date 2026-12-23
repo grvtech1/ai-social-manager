@@ -427,3 +427,16 @@ test('RED (C5): the chooser makes one hidden file field per click, asks for the 
   fields[1].handlers.cancel();
   assert.deepEqual(await drawing, [], 'a cancel is no files');
 });
+
+test('reuse opens one chooser and submits one file while the chooser is pending', async () => {
+  const picker = Promise.withResolvers();
+  let opens = 0;
+  let writes = 0;
+  const s = screenWith({ reuse: async () => { writes++; } }, two(), {}, { choose: () => { opens++; return picker.promise; } });
+  const a = s.actions.reuse('l4');
+  const b = s.actions.reuse('l4');
+  picker.resolve([timelineFile, clipFile]);
+  await Promise.all([a, b]);
+  assert.equal(opens, 1);
+  assert.equal(writes, 1);
+});

@@ -136,18 +136,25 @@ function shotActions(ctx, run, undoPick) {
     if (!timelines.length) throw refuse(R.noTimeline, R.together);
     return { file: clips[0], timeline: timelines[0] };
   };
+  let choosing = false;
   async function reuse(lineId) {
+    if (choosing) return;
     const line = lineNow(ctx, lineId);
     const button = line ? reuseButton(ctx.state, line) : null;
     if (!button || button.off) return undefined;
     const fromS = button.from ? startOf(ctx.ui.reuseFrom?.[lineId]) : 0;
     if (fromS === null) { ctx.set({ error: { where: 'shot', message: R.startBad, fix: R.startBadFix } }); ctx.draw(); return undefined; }
-    const files = await ctx.choose(button.kind); // inside the click: nothing is awaited before it
-    if (!files.length) return undefined; // he cancelled
-    return run('shot', `reuse:${lineId}`, async () => {
-      await ctx.calls.reuse(ctx.id, lineId, { kind: button.kind, versionId: ctx.state.versionId, ...chosen(button.kind, files), ...(button.from ? { fromS } : {}) });
-      ctx.set({ savedNow: [...new Set([...(ctx.ui.savedNow ?? []), lineId])] });
-    });
+    choosing = true;
+    try {
+      const files = await ctx.choose(button.kind); // open inside the original click
+      if (!files.length || ctx.alive?.() === false) return;
+      return await run('shot', `reuse:${lineId}`, async () => {
+        await ctx.calls.reuse(ctx.id, lineId, { kind: button.kind, versionId: ctx.state.versionId, ...chosen(button.kind, files), ...(button.from ? { fromS } : {}) });
+        ctx.set({ savedNow: [...new Set([...(ctx.ui.savedNow ?? []), lineId])] });
+      });
+    } finally {
+      choosing = false;
+    }
   }
   function sideUndo() {
     const l = selected();

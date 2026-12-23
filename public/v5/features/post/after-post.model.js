@@ -1,6 +1,7 @@
 // App v5 (UI3 D1a): what a post can do after Post. Pure and immutable: no DOM, no network.
 // The rules are the server's (src/publishing/publisher.js: retryPost, cancelPost, reschedule; src/web/api-growth.js: manual-post), read, never copied
 // loosely: a button is offered only where the server would take the press, and an unknown state or case gets no button, never a default one.
+import { lostReply } from '../../core/write-guard.js';
 import { localParts, zonedMs, nearbyVideos } from '../../../js/publish-spacing.js';
 import { whenLabel } from './post.model.js';
 import { afterPost } from '../../strings/en.after-post.js';
@@ -107,7 +108,7 @@ const NO_ANSWER = /^(?:failed to fetch|load failed|networkerror)/i;
 
 /** A write whose answer never came back (offline, a dropped line, a timeout): the server may or may not have done it. */
 export function isLost(err) {
-  try { return err?.status === 0; } catch { return false; }
+  try { return lostReply(err); } catch { return false; }
 }
 
 /**

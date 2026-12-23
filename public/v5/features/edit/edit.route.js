@@ -16,7 +16,9 @@ import { speedCommand } from './speed.model.js';
 import { createPlayer } from './edit.player.js';
 import { createLineActions } from './edit.line-actions.js';
 import { watchProxy, swapSource } from './edit.proxy.js';
-import { createQueue } from './edit.queue.js';
+import { WRITE } from '../../strings/en.write.js';
+import { createWriteGuard, lostReply } from '../../core/write-guard.js';
+import { createQueue, editPresses } from './edit.queue.js';
 import { docView } from './doc.view.js';
 import { timelineView } from './timeline.view.js';
 import { insertPanelView } from './insert-panel.view.js';
@@ -195,7 +197,7 @@ export async function mount(view, route) {
     } catch (err) {
       const failed = keepFailure(err); // a 404: the switch went off or the hint is gone, so read the list again
       if (failed.reread) pace = await calls.pacing(id).catch(() => pace);
-      paceState = { busyKey: null, error: failed.error };
+      paceState = { busyKey: null, error: lostReply(err) ? WRITE.unknown : failed.error };
     }
     if (here()) drawPace();
   }
@@ -233,7 +235,13 @@ export async function mount(view, route) {
         // First the newest draft when another window changed it (every action, so his next click sends the new rev).
         if (err?.message === E.staleWords) set({ staleWords: true });
         else if (err?.status === 409 && /changed in another window|revision/i.test(err?.message ?? '')) await calls.editor(id).then(applyDraft).catch(() => {});
-        if (!here() || onError?.(err)) return;
+        if (!here()) return;
+        if (lostReply(err)) {
+          if (onError) set({ headError: WRITE.unknown });
+          else set({ docError: WRITE.unknown });
+          return;
+        }
+        if (onError?.(err)) return;
         set({ docError: fmt(E.failed, { why: why(err) }) });
       } finally {
         if (here()) { set({ saving: false }); drawEdit(); }
@@ -241,6 +249,8 @@ export async function mount(view, route) {
     });
   }
   // The server refuses every change on a draft made on an older version, so none is sent: only Reset works (the buttons are off too).
+  const presses = editPresses();
+  const allow = createWriteGuard();
   const blocked = () => {
     if (!s?.draft.stale) return false;
     set({ headError: E.resetFirst }); drawHead();
@@ -270,6 +280,7 @@ export async function mount(view, route) {
   const travel = (step) => blocked() || run(async () => { if (step === 'undo' ? s.draft.canUndo : s.draft.canRedo) applyDraft(await calls[step](id, s.draft.rev)); });
   // resetBusy is cleared inside the task, so the redraw after it (done or failed) gives the button back.
   const reset = () => {
+    if (ui.resetBusy) return;
     set({ resetBusy: true }); drawBands();
     return run(async () => {
       try { applyDraft(await calls.reset(id, s.draft.rev)); set({ staleWords: false, offer: null }); } finally { set({ resetBusy: false }); }
@@ -311,7 +322,7 @@ export async function mount(view, route) {
   // ---- clicks ----
   const result = (r) => {
     if (!r) return;
-    if (r.command) { set({ offer: null }); send(r.command); return; }
+    if (r.command) { set({ offer: null }); return send(r.command); }
     if (r.offer) set({ offer: r.offer, docError: '' });
     if (r.error) set({ docError: r.error, offer: null });
     drawDoc();
@@ -324,10 +335,28 @@ export async function mount(view, route) {
     lineActions.focusLine(line.id);
     drawDoc(); drawTimeline(); drawPanel();
   };
+  // Keep independent words, ranges and level steps usable while a change saves.
   view.addEventListener('click', (ev) => {
     if (!s || s.mode !== 'ready' || !doc) return clickState(ev);
     const t = ev.target.closest('button, [data-ins], [data-seek]');
-    if (!t) return;
+    if (!t || t.disabled) return;
+    const d = t.dataset;
+    const key = focusKey(t);
+    if (key && ('w' in d || d.mix || d.place || d.look || d.speed || d.cap || d.undo === 'ins' || d.offer === 'drop')) {
+      const target = d.look || d.speed || d.undo === 'ins' ? JSON.stringify(ui.sel) : '';
+      const lock = key + target;
+      if (!('w' in d || d.mix) && !allow(lock)) return;
+      const focused = document.activeElement === t;
+      return presses.run(lock, t, () => clickEdit(ev, t)).then(() => {
+        if (focused && here() && document.activeElement === document.body) focusTarget(view, key)?.focus({ preventScroll: true });
+      });
+    }
+    if ((t.id === 'e-cleanup' || t.id === 'e-next' || 'reset' in d || d.pdismiss)
+        && !allow(t.id || d.pdismiss || 'reset')) return;
+    return clickEdit(ev, t);
+  }, { signal: stop.signal });
+
+  function clickEdit(ev, t) {
     const d = t.dataset;
     if (lineActions.click(d)) return;
     if ('pseek' in d) {
@@ -342,39 +371,40 @@ export async function mount(view, route) {
       const anchor = ui.anchor;
       const range = ev.shiftKey && anchor !== null;
       set({ focusLine: doc.words[i]?.line ?? ui.focusLine, anchor: range ? anchor : i });
-      wordStep(() => (range ? rangeCommand(doc, anchor, i) : toggleWord(doc, i)));
-      return;
+      return wordStep(() => (range ? rangeCommand(doc, anchor, i) : toggleWord(doc, i)));
     }
-    if (d.offer) { const offer = ui.offer; set({ offer: null }); if (d.offer === 'drop' && offer) send(offer.command); else drawDoc(); return; }
+    if (d.offer) { const offer = ui.offer; set({ offer: null }); if (d.offer === 'drop' && offer) return send(offer.command); else drawDoc(); return; }
     if ('ins' in d) { const ins = doc.inserts[Number(d.ins) - 1]; if (ins) { set({ sel: { insertFrom: ins.fromWord }, focusLine: doc.words[ins.fromWord]?.line ?? null }); drawDoc(); drawTimeline(); drawPanel(); } return; }
     if ('goline' in d) return chooseLine(Number(d.goline));
     if (d.tab) { set({ tab: d.tab }); drawDoc(); $(`[data-tab="${d.tab}"]`)?.focus(); return; }
     if (d.look) {
       const r = lookCommand(doc, selected(), d.look);
-      if (r?.command?.type === 'insert.set') { send(r.command, () => set({ sel: { insertFrom: r.command.fromWord } })); return; }
-      if (r?.command) { const k = doc.words[r.command.fromWord]?.line; send(r.command, () => set({ sel: { line: k } })); return; }
+      if (r?.command?.type === 'insert.set') { return send(r.command, () => set({ sel: { insertFrom: r.command.fromWord } })); }
+      if (r?.command) { const k = doc.words[r.command.fromWord]?.line; return send(r.command, () => set({ sel: { line: k } })); }
       if (r?.error) { set({ docError: r.error }); drawDoc(); }
       return;
     }
     if (d.speed) {
       const r = speedCommand(doc, selected(), d.speed === 'normal' ? null : Number(d.speed));
-      if (r?.command) send(r.command);
+      if (r?.command) return send(r.command);
       else if (r?.error) { set({ docError: r.error }); drawDoc(); }
       return;
     }
-    if (d.undo === 'ins') { const sel = selected(); const ins = sel?.insert && doc.inserts[sel.insert - 1]; if (ins) result(lookCommand(doc, sel, 'none')); return; }
-    if (d.cap) { send({ type: 'captions.set', highlightStyle: d.cap === 'clean' ? 'none' : 'highlighter' }); return; }
+    if (d.undo === 'ins') { const sel = selected(); const ins = sel?.insert && doc.inserts[sel.insert - 1]; if (ins) return result(lookCommand(doc, sel, 'none')); return; }
+    if (d.cap) return send({ type: 'captions.set', highlightStyle: d.cap === 'clean' ? 'none' : 'highlighter' });
     // Editor 3a + 3b: caption place and sound levels, each worked out in the queue's turn (on the newest draft).
-    if (d.place) { blocked() || run(async () => { const c = placeCommand(d.place, s.place); if (c) applyDraft(await calls.command(id, s.draft.rev, c)); }); return; }
-    if (d.mix) { const [ch, dir] = d.mix.split('-'); blocked() || run(async () => { const c = mixCommand(s.mix, ch, dir); if (c) applyDraft(await calls.command(id, s.draft.rev, c)); }); return; }
+    if (d.place) return blocked() || run(async () => { const c = placeCommand(d.place, s.place); if (c) applyDraft(await calls.command(id, s.draft.rev, c)); });
+    if (d.mix) { const [ch, dir] = d.mix.split('-'); return blocked() || run(async () => { const c = mixCommand(s.mix, ch, dir); if (c) applyDraft(await calls.command(id, s.draft.rev, c)); }); }
     if ('seek' in d) { const box = t.getBoundingClientRect(); player?.seek(((ev.clientX - box.left) / box.width) * s.take.seconds); return; }
     if ('reset' in d) return reset();
     if (d.next) { if (d.next === 'confirm') next(true); else keepEditing(); return; }
-    if (t.id === 'e-cleanup') return cleanup();
+    if (t.id === 'e-cleanup') return cleanup()?.finally(() => {
+      if (here() && document.activeElement === document.body) $('#e-cleanup')?.focus({ preventScroll: true });
+    });
     if (t.id === 'e-play' || t.id === 'e-vplay') { lineActions.close(); return player?.toggle(); }
     if (t.id === 'e-next') return next(false);
     if (t.id === 'e-winbtn') return previewSection();
-  }, { signal: stop.signal });
+  }
 
   function clickState(ev) {
     if (ev.target.closest('[data-check]')) load().catch((err) => { if (here()) { set({ upSay: fmt(E.loadFailed, { why: why(err) }), upBad: true }); showStatePage(); } });
@@ -390,7 +420,7 @@ export async function mount(view, route) {
       set({ upSay: E.uploaded });
       await load();
     } catch (err) {
-      set({ upSay: fmt(E.uploadFailed, { why: why(err) }), upBad: true });
+      set({ upSay: lostReply(err) ? WRITE.unknown : fmt(E.uploadFailed, { why: why(err) }), upBad: true });
     } finally {
       set({ upBusy: false, upConsent: false }); // consent is per file: the next file needs a fresh tick
     }
@@ -403,7 +433,7 @@ export async function mount(view, route) {
     if (ev.key === 'Escape' && ui.nextStep === 'warn') { ev.preventDefault(); keepEditing(); return; }
     if (ev.target.closest?.('input, textarea, select, [contenteditable="true"]')) return;
     const ctrl = ev.ctrlKey || ev.metaKey;
-    if (ctrl && (ev.key === 'z' || ev.key === 'Z')) { ev.preventDefault(); travel(ev.shiftKey ? 'redo' : 'undo'); return; }
+    if (ctrl && (ev.key === 'z' || ev.key === 'Z')) { ev.preventDefault(); const step = ev.shiftKey ? 'redo' : 'undo'; if (!ev.repeat) presses.run(step, null, () => travel(step)); return; }
     if (ctrl) return;
     if (ev.key === ' ') {
       if (ev.target.closest?.(OWN_SPACE)) return; // a focused word or button: Space presses it (Tab + Space cuts a word)
