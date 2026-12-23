@@ -5,6 +5,9 @@ import assert from 'node:assert/strict';
 import { reviewModel } from '../public/v5/features/review/review.model.js';
 import { reviewView } from '../public/v5/features/review/review.view.js';
 import { sourcesController } from '../public/v5/features/review/sources.controller.js';
+import { mountSources } from '../public/v5/features/review/sources.panel.js';
+import { approveSlot } from '../public/v5/features/approve/approve.slot.js';
+import { REMAKE } from '../public/v5/strings/en.remake.js';
 import { sourcesView } from '../public/v5/features/review/sources.view.js';
 
 const check = (sourceId, status, over = {}) => ({ sourceId, evidenceId: `e_${sourceId}`, status, note: null, checkedAt: '2026-12-20T10:00:00Z', confirmable: ['changed', 'disputed'].includes(status), ...over });
@@ -204,4 +207,46 @@ test('on an approved or scheduled video nothing follows the new checks here, so 
   assert.match(after.html, /href="#\/post\/c1"/);
   const followed = harness(clean, { done: true });
   assert.doesNotMatch(followed.html, /hold the post|#\/post\//);
+});
+
+/** The least of an element the two boxes use. */
+function fakeBox() {
+  const events = {};
+  return { events, innerHTML: '', ownerDocument: {}, contains: () => false, querySelector: () => null, addEventListener: (name, fn) => { events[name] = fn; },
+    press(name, value, more = {}) { events.click({ target: { dataset: { sourceAct: value, ...more }, closest: (sel) => (sel.includes(name) ? { dataset: { sourceAct: value, ...more } } : null) } }); } };
+}
+
+test('Approve is held while the answer is sent and after its reply is lost, and free again after a refusal', async (t) => {
+  globalThis.document = {}; // the Approve box asks it for the focus
+  t.after(() => { delete globalThis.document; });
+  t.mock.method(globalThis.performance, 'now', (() => { let at = 0; return () => { at += 2000; return at; }; })());
+  for (const [err, held] of [[{ code: 'offline' }, true], [{ status: 422, code: 'invalid' }, false]]) {
+    const detail = video();
+    const writes = [];
+    let fail;
+    const api = async (method, url) => {
+      if (method === 'POST') { writes.push(url); return new Promise((resolve, reject) => { fail = reject; }); }
+      return url === '/api/settings' ? { settings: { publishing: { mode: 'export' } } } : detail;
+    };
+    const box = fakeBox();
+    const sources = mountSources(box, { detail, api, reload: async () => {} });
+    const approve = fakeBox();
+    const slot = approveSlot.mount(approve, { detail, api, reload: async () => {}, memo: { get: () => undefined, set() {} }, blocked: sources.blocked });
+    const pressApprove = async () => { approve.press('data-go'); await ready(); };
+    assert.equal(sources.blocked(), '');
+    box.press('data-source-act', 'ask', { source: 's1' });
+    await ready();
+    box.press('data-source-act', 'confirm');
+    await ready();
+    assert.deepEqual(writes, ['/api/content/c1/sources/s1/confirm']);
+    await pressApprove();
+    assert.ok(approve.innerHTML.includes(REMAKE.blocked), 'held while it is sent');
+    fail(err);
+    await ready();
+    assert.equal(sources.blocked(), held ? REMAKE.blocked : '');
+    await pressApprove();
+    assert.deepEqual(writes.slice(1), held ? [] : ['/api/content/c1/approve'], held ? 'no approval went out' : 'Approve works again');
+    slot.cleanup();
+    sources.cleanup();
+  }
 });
