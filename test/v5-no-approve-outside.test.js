@@ -1,5 +1,4 @@
-// W3.2 S4: in the new app, only the approve folder may call the approve endpoint. The Review screen itself sends nothing:
-// no identifier "approve" or "acknowledged" and no call other than GET in its folder (its slot list may import the approve folder).
+// Only the approve folder may call the approval endpoint. Review can request checks, make a video and cancel waiting work.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -22,7 +21,7 @@ test('only features/approve/ names the approve endpoint or calls an approve func
   assert.deepEqual(hits.map(rel), []);
 });
 
-test('the Review folder (but its slot list) has no approve identifier and no method other than GET', () => {
+test('Review has no approve identifier and only the two remake requests can write', () => {
   const dir = path.join(V5, 'features/review');
   const own = files(dir).filter((f) => path.basename(f) !== 'review.slots.js');
   assert.ok(own.length >= 4, 'the review files are there');
@@ -30,7 +29,17 @@ test('the Review folder (but its slot list) has no approve identifier and no met
     const src = noImports(noComments(fs.readFileSync(f, 'utf8')));
     assert.doesNotMatch(noStrings(src), /\b(?:approve|acknowledged)\b/, rel(f));
     assert.doesNotMatch(src, /\/approve['"`/?]/, rel(f));
-    assert.doesNotMatch(src, /['"`](?:POST|PUT|PATCH|DELETE)['"`]/i, rel(f));
+    let rest = src;
+    if (rel(f) === 'features/review/remake.api.js') {
+      for (const call of [
+        "api('POST', `/api/content/${encodeURIComponent(id)}/regenerate`, { stage })",
+        "api('POST', `/api/jobs/${encodeURIComponent(id)}/cancel`, {})",
+      ]) {
+        assert.ok(rest.includes(call), call);
+        rest = rest.replace(call, '');
+      }
+    }
+    assert.doesNotMatch(rest, /['"`](?:POST|PUT|PATCH|DELETE)['"`]/i, rel(f));
   }
 });
 

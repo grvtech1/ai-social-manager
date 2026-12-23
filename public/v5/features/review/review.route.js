@@ -1,5 +1,5 @@
-// App v5 W3.2 S4: the Review screen (#/review/<contentId>). Browser only: one GET, the pure view, and two buttons that only
-// move the focus or load again. Slots (review.slots.js) are mounted after every drawing and cleaned before the next.
+// Review owns the player, approval slots and the lifetime of the work status reader.
+import { mountRemake } from './remake.panel.js';
 import { api } from '../../../v2/core/dom.js';
 import { STRINGS } from '../../strings/en.js';
 import { loadReview } from './review.api.js';
@@ -24,29 +24,37 @@ export function mount(view, route) {
   let model = null;
   let asked = 0; // only the newest load may draw: a slow older answer is dropped
   const host = slotHost(SLOTS);
+  let remake;
+  function cleanup() {
+    host.cleanup();
+    remake?.cleanup();
+    remake = null;
+  }
   const stop = new AbortController();
 
-  function draw(detail) {
+  function draw(detail, changed = false) {
     const doc = globalThis.document;
     const hadFocus = view.contains(doc.activeElement) && doc.activeElement !== view;
-    host.cleanup();
+    cleanup();
     model = reviewModel(detail, { now: Date.now() });
-    view.innerHTML = String(reviewView(model, { slots: SLOTS }));
-    host.mount((i) => view.querySelector(`#rv-slot-${i}`), { detail, api, reload: load });
+    view.innerHTML = String(reviewView(model, { slots: SLOTS, changed }));
+    const ctx = { detail, api, reload: load };
+    remake = mountRemake(view.querySelector('[data-remake-panel]'), ctx);
+    host.mount((i) => view.querySelector(`#rv-slot-${i}`), { ...ctx, blocked: remake?.blocked, onBusy: remake?.onBusy });
     showFirst();
     // Drawn again under his keyboard (after Approve, or a reload): the focus goes to the heading, not to the top of the page.
     if (hadFocus && !view.contains(doc.activeElement)) view.querySelector('.rv-head h2')?.focus();
   }
 
-  async function load() {
+  async function load(fresh) {
     const mine = ++asked;
     const current = () => alive && mine === asked;
     try {
-      const detail = await loadReview(api, id);
-      if (current()) draw(detail);
+      const detail = fresh ?? await loadReview(api, id);
+      if (current()) draw(detail, Boolean(fresh));
     } catch (err) {
       if (!current()) return;
-      host.cleanup();
+      cleanup();
       model = null;
       view.innerHTML = String(plainPage(failedText(err), { retry: err?.status !== 404 }));
     } finally {
@@ -98,5 +106,5 @@ export function mount(view, route) {
   }, { capture: true, signal: stop.signal });
 
   load();
-  return () => { alive = false; host.cleanup(); stop.abort(); };
+  return () => { alive = false; cleanup(); stop.abort(); };
 }

@@ -1,0 +1,42 @@
+import { focusInPlace } from '../../core/focus-in-place.js';
+import { REMAKE as T } from '../../strings/en.remake.js';
+import { choices } from './remake.model.js';
+import { remakeController } from './remake.controller.js';
+import { remakeView } from './remake.view.js';
+
+export function mountRemake(panel, { detail, api, reload }) {
+  if (!panel || !choices(detail).open) return null;
+  const body = panel.querySelector('[data-remake-body]');
+  const stop = new AbortController();
+  let previous, lastMarkup, approving = false;
+  const paint = (state) => {
+    const active = body.ownerDocument.activeElement;
+    const focused = body.contains(active);
+    const back = previous?.phase === 'ask' && state.phase === 'idle';
+    const target = state.phase === 'ask' ? 'back' : back ? previous.stage : active?.dataset?.remake;
+    previous = state;
+    const markup = String(remakeView(state));
+    if (lastMarkup === markup) return;
+    lastMarkup = markup;
+    body.innerHTML = markup;
+    if (focused) focusInPlace((target && body.querySelector(`[data-remake="${target}"]`)) || body);
+  };
+  const controller = remakeController({ detail, api, reload, paint });
+  body.addEventListener('click', (ev) => {
+    const action = ev.target.closest('[data-remake]')?.dataset.remake;
+    if (action && !approving) controller.press(action);
+  }, { signal: stop.signal });
+  body.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Escape' && previous?.phase === 'ask') {
+      ev.preventDefault();
+      controller.press('back');
+    }
+  }, { signal: stop.signal });
+  panel.hidden = false;
+  controller.refresh();
+  return {
+    blocked: () => previous?.locked ? T.blocked : '',
+    onBusy(value) { approving = value; panel.inert = value; },
+    cleanup() { stop.abort(); controller.cleanup(); },
+  };
+}
