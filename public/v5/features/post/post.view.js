@@ -1,6 +1,7 @@
 // App v5 P1A (PR 2): the Post screen renderers. Pure: model in, markup out (core/html.js escapes every value). No style attributes.
 import { html } from '../../core/html.js';
 import { linked } from '../../ui/text-links.js';
+import { pointed } from './post.links.js';
 import { aiPick } from '../../ui/ai-pick.js';
 import { icon } from '../../ui/icons.js';
 import { STRINGS, fmt } from '../../strings/en.js';
@@ -111,7 +112,7 @@ export const postTopView = ({ title, lang = '', id = null, make = false }) => ht
  * The head: "Ready to post", one line, the one main button (its label = what it does), why it is off, and the "what happened" chip.
  * done = no platform can take the video and its posts are shown below: no button at all, so nothing offers to post it again.
  */
-export function headView({ line, action, busy = false, done = false, stopped = '' }) {
+export function headView({ line, action, busy = false, done = false, stopped = '', id = null }) {
   if (done || stopped) {
     return html`<section class="phead"><div><h2>${stopped ? decide.stopped.head : P.doneHeading}</h2><p class="line">${stopped || P.doneLine}</p></div>
 <div class="acts"><span id="post-done" role="status" aria-live="polite"></span></div></section>`;
@@ -120,7 +121,7 @@ export function headView({ line, action, busy = false, done = false, stopped = '
   const attrs = off ? html` disabled${action.reason ? html` aria-describedby="post-why"` : ''}` : '';
   return html`<section class="phead"><div><h2>${P.heading}</h2><p class="line">${line}</p></div>
 <div class="acts"><button type="button" class="btn k" id="post-go"${attrs}>${icon(action.mode === 'now' ? 'send' : 'cal', { small: true })}${busy ? P.sending : action.label}</button>
-${action.disabled && action.reason ? html`<p class="why" id="post-why">${action.reason}</p>` : ''}<span id="post-done" role="status" aria-live="polite"></span></div></section>`;
+${action.disabled && action.reason ? html`<p class="why" id="post-why">${pointed(action.reason, id)}</p>` : ''}<span id="post-done" role="status" aria-live="polite"></span></div></section>`;
 }
 
 /** The 3 platform rows: logo, name, note or reason, the On/Off switch in words; Facebook's "Make the Facebook version" when it can. */

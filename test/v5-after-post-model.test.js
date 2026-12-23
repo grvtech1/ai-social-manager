@@ -66,7 +66,7 @@ test('a video that is cancelled, rejected or already published offers no send ac
 test('every action names the post and the platform it acts on', () => {
   const e = one(post({ id: 'px', platform: 'instagram', state: 'missed', scheduled_at: '2026-12-07T03:00:00Z' }));
   assert.deepEqual({ ...e.act.primary }, { kind: 'chooseTime', postId: 'px', key: 'instagram', at: '2026-12-07T03:00:00Z' });
-  assert.deepEqual({ ...e.act.secondary }, { kind: 'tryAgain', postId: 'px', key: 'instagram', at: '2026-12-07T03:00:00Z' });
+  assert.deepEqual({ ...e.act.secondary }, { kind: 'tryAgain', postId: 'px', key: 'instagram', at: '2026-12-07T03:00:00Z', ask: true });
   assert.equal(findAction([e], 'tryAgain', 'instagram'), e.act.secondary);
   assert.equal(findAction([e], 'tryAgain', 'youtube'), null);
   assert.equal(findAction([e], 'cancelPost', 'instagram'), null);
@@ -109,7 +109,7 @@ test('the sentences that sent him to the video page now name the buttons that ar
   assert.equal(todo(post({ state: 'needs_reconciliation', needsManualCheck: true })), 'Look at YouTube. If the video is there, press I posted it myself. If it is not, press Try again.');
   assert.equal(todo(post({ state: 'needs_reconciliation', needsManualCheck: true, retryBlocked: true })), 'Look at YouTube. If the video is there, press I posted it myself. If it is not, press Not on my account.');
   assert.equal(todo(post({ state: 'scheduled' }), { approvals: [revoked], currentApprovalId: 'a2' }), 'It will not go out like this. Press Cancel this post, then post it again.');
-  assert.equal(todo(post({ state: 'scheduled' }), { approvals: [revoked], currentApprovalId: null }), 'It will not go out until you approve the video again. Approve it first, then press Cancel this post and post it again.');
+  assert.equal(todo(post({ state: 'scheduled' }), { approvals: [revoked], currentApprovalId: null, itemState: 'review_required' }), 'It will not go out until you approve the video again. Approve it in Review, then press Cancel this post and post it again.');
   const all = JSON.stringify(afterPost);
   assert.doesNotMatch(all, /video page|Publishing tools|Hinglish/i);
 });

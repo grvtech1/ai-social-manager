@@ -76,6 +76,7 @@ test('the Post screen says what each post is doing, and the Posted column opens 
     return page.evalJs(`({
       words: [...document.querySelectorAll('#p-states .chip')].map((e) => e.textContent),
       lines: [...document.querySelectorAll('#p-states .pl .d')].map((e) => e.textContent),
+      review: document.querySelector('#p-states .pl .d a.tlink')?.getAttribute('href') ?? null,
       button: document.querySelector('#post-go') ? (document.querySelector('#post-go').disabled ? 'off' : 'on') : 'none',
       whenHidden: document.querySelector('#p-when-box').hidden,
       editHidden: document.querySelector('#p-edit').offsetParent === null && document.querySelector('#p-cover').offsetParent === null,
@@ -86,8 +87,9 @@ test('the Post screen says what each post is doing, and the Posted column opens 
 
   const held = await read(seed.held);
   assert.deepEqual(held.words, ['Approval needed again']);
-  assert.deepEqual(held.lines, ['Something changed after your approval. Look at the video and approve again on the video page.']);
+  assert.deepEqual(held.lines, ['Something changed after your approval. Look at the video and approve again in Review.']);
   assert.equal(held.button, 'off');
+  assert.equal(held.review, `#/review/${seed.held}`, 'the held line links to Review');
 
   const processing = await read(videoOf('processing_remote'));
   assert.deepEqual(processing.words, ['Processing on the platform']);

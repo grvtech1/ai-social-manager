@@ -1,6 +1,6 @@
 // App v5 W3.2 S3: the "Your posts" panel of the Post screen. Pure: model in, markup out (core/html.js escapes every value).
 import { html } from '../../core/html.js';
-import { linked } from '../../ui/text-links.js';
+import { pointed } from './post.links.js';
 import { icon } from '../../ui/icons.js';
 import { STRINGS } from '../../strings/en.js';
 import { LOGO } from './post.view.js';
@@ -10,10 +10,11 @@ const S = STRINGS.postStates;
 
 /**
  * One row per platform: logo, name, what to do, and the state in one word. '' when the video has no post to show.
- * `after` = { state (the after-Post flow's), phone, limited, canExport, tz }: with it each row also has its buttons (after-post.view.js); without it, none.
+ * `after` = { state (the after-Post flow's), phone, limited, canExport, tz, contentId }: with it each row also has its buttons (after-post.view.js)
+ * and a sentence that names Review links to this video there; without it, neither.
  */
 export function statesView(entries, after = null) {
   if (!entries.length) return '';
-  const rows = entries.map((e) => html`<div class="pl"><span class="lg lg-${e.key}">${icon(LOGO[e.key])}</span><div><b>${e.name}</b><span class="d">${linked(e.todo)}</span>${rowButtons(e, after)}</div><div class="rt"><span class="chip ${e.tone}">${e.word}</span></div></div>`);
+  const rows = entries.map((e) => html`<div class="pl"><span class="lg lg-${e.key}">${icon(LOGO[e.key])}</span><div><b>${e.name}</b><span class="d">${pointed(e.todo, after?.contentId)}</span>${rowButtons(e, after)}</div><div class="rt"><span class="chip ${e.tone}">${e.word}</span></div></div>`);
   return html`<section class="box pstates" aria-label="${S.heading}"><h3 class="sh">${S.heading}</h3><div class="plats">${rows}</div>${after ? afterView(after) : ''}</section>`;
 }

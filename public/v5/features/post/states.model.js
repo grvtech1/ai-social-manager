@@ -3,11 +3,18 @@
 import { localParts } from '../../../js/publish-spacing.js';
 import { STRINGS, fmt } from '../../strings/en.js';
 import { afterPost } from '../../strings/en.after-post.js';
+import { postExtra } from '../../strings/en.post-extra.js';
 import { PLATFORM_ORDER, ON_PLATFORM_STATES, whenLabel } from './post.model.js';
 import { actionsOf, moveAllowed } from './after-post.model.js';
 
 const P = STRINGS.post;
 const S = STRINGS.postStates;
+const X = postExtra.approval;
+// What has to happen first, by video state. Only a video in review_required takes his OK (store.js approve).
+const WAIT = Object.freeze({ idea: X.make, researched: X.make, scripted: X.make, failed: X.make, rendered: X.checks, expired: X.expired, published: X.published, approved: X.approved });
+/** '' = the video waits for his OK now, so a sentence may point at Review; else what has to happen before that. */
+export const beforeApproval = (itemState) => (itemState === 'review_required' ? '' : (Object.hasOwn(WAIT, itemState) ? WAIT[itemState] : X.notNow));
+
 /** The line for a case: where a button now does the job, the after-Post words; otherwise the state's own line from en.js. */
 const sayText = (key) => (Object.hasOwn(afterPost.says, key) ? afterPost.says[key] : S[key]);
 const QUEUED = new Set(['pending', 'scheduled']);
@@ -45,13 +52,16 @@ function heldText(approval, row, { currentApprovalId, itemState, closed }) {
   const word = approved ? S.approvedAgain.word : S.held_for_review.word;
   if (Object.hasOwn(DROPPED, itemState)) return line(S.approvedAgain.word, S[DROPPED[itemState]], 'warn', { say: DROPPED[itemState] });
   if (closed) return line(S.approvedAgain.word, S[CLOSED[itemState]], 'warn', { say: CLOSED[itemState] });
+  const waiting = beforeApproval(itemState);
   // A queued row blocks a second post of this version (publisher.js): it must be cancelled first.
   if (QUEUED.has(row.state)) {
     const say = approved ? 'stuckApproved' : 'stuck';
-    return line(word, sayText(say), 'warn', { open: true, say });
+    return line(word, say === 'stuck' && waiting ? `${X.stuck} ${waiting}` : sayText(say), 'warn', { open: true, say });
   }
   // He has approved since the hold: asking him to approve again would be wrong.
-  return line(word, approved ? S.approvedAgain.todo : S.held[HELD_BY[approval?.revoked_reason] ?? 'other'], 'warn', { open: true, say: approved ? 'approvedAgain' : 'held' });
+  const why = HELD_BY[approval?.revoked_reason] ?? 'other';
+  const todo = approved ? S.approvedAgain.todo : waiting ? `${X.heldWhy[why]} ${waiting}` : S.held[why];
+  return line(word, todo, 'warn', { open: true, say: approved ? 'approvedAgain' : 'held' });
 }
 
 /** Which case a queued, unknown or ended post is in, where the state alone does not say: the key of its line. '' = the state's own line. */
@@ -81,13 +91,15 @@ function textOf(row, ctx) {
   const at = Date.parse(row.scheduled_at ?? '');
   const values = { name: P.platform[row.platform], when: (Number.isFinite(at) && whenLabel(localParts(at, ctx.tz), ctx)) || S.setTime };
   const say = caseKey(row, { ...ctx, closed });
-  const todo = fmt(say ? sayText(say) : known.todo, values);
+  const waiting = beforeApproval(ctx.itemState); // then no sentence sends him to Review
+  const words = waiting && say === 'approveFirst' ? `${X.missed} ${waiting}` : waiting && known === S.unknown ? X.unknown : say ? sayText(say) : known.todo;
+  const todo = fmt(words, values);
   const tone = row.state === 'published' ? 'ok' : WARN.has(row.state) || known === S.unknown ? 'warn' : 'len';
   const again = TRY_AGAIN.has(row.state) && !Object.hasOwn(DROPPED, ctx.itemState) && !closed;
   return line(known.word, todo, tone, { open: again, again, say });
 }
 
-/** One entry per platform that has a post worth showing: { key, name, word, todo, tone, open, sent, earlier }, in the screen's platform order. */
+/** One entry per platform that has a post worth showing: { key, name, postId, state, word, todo, tone, open, sent, earlier }, in the screen's platform order. */
 export function postStates({ posts = [], approvals = [], versionId = null, currentApprovalId = null, itemState = '', paused = false, exportOnly = false, tz, now = Date.now() }) {
   const ctx = { approvals, currentApprovalId, itemState, paused, exportOnly, tz, now };
   // Changing a time moves every waiting post of the video, the older ones this screen does not show too: asked once, over all of them.
@@ -100,8 +112,8 @@ export function postStates({ posts = [], approvals = [], versionId = null, curre
     const text = textOf(row, ctx);
     const act = actionsOf(row, text.say, { currentApprovalId, canMove });
     // Where Choose a new time is a button of this row, the line points at it instead of at "below".
-    const todo = act.primary?.kind === 'chooseTime' ? afterPost.says.missed : text.todo;
-    return [Object.freeze({ key, name: P.rowName[key], sent, earlier, ...text, todo, act })];
+    const todo = act.primary?.kind === 'chooseTime' ? afterPost.says.missed : act.primary?.ask ? afterPost.says.missedTry : text.todo;
+    return [Object.freeze({ key, name: P.rowName[key], postId: row.id, state: row.state, sent, earlier, ...text, todo, act })];
   }));
 }
 

@@ -37,6 +37,7 @@ export const moveAllowed = (posts, currentApprovalId) => Boolean(currentApproval
 export function actionsOf(row, say, { currentApprovalId = null, canMove = false } = {}) {
   if (!row?.id) return NONE;
   const mine = Boolean(currentApprovalId) && row.approval_id === currentApprovalId;
+  const askFirst = () => Object.freeze({ ...act('tryAgain', row), ask: true }); // a missed post never goes out from one press
   switch (row.state) {
     case 'scheduled':
     case 'pending':
@@ -50,7 +51,7 @@ export function actionsOf(row, say, { currentApprovalId = null, canMove = false 
       return result(say === '' && mine ? act('tryAgain', row) : null, null, say === '');
     case 'missed':
       if (say !== '' || !mine) return result(null, null, say === '');
-      return canMove ? result(act('chooseTime', row), act('tryAgain', row), true) : result(act('tryAgain', row), null, true);
+      return canMove ? result(act('chooseTime', row), askFirst(), true) : result(askFirst(), null, true);
     case 'cancelled':
       return result(null, null, say === '');
     case 'needs_reconciliation':

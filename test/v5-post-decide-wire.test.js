@@ -356,8 +356,8 @@ test('"approve it below" is said only when there is a box below', () => {
   assert.equal(reasonNoOk(detailOf()), D.noOkHere);
   assert.equal(reasonNoOk({ ...detailOf(), qc: null }), STRINGS.post.noOk);
   assert.equal(reasonNoOk({ ...detailOf(), urls: { video: null } }), STRINGS.post.noOk);
-  assert.equal(reasonNoOk(detailOf({ state: 'approved' })), STRINGS.post.noOk);
-  assert.equal(reasonNoOk(undefined), STRINGS.post.noOk);
+  assert.equal(reasonNoOk(detailOf({ state: 'approved' })), 'This version has no OK yet. It cannot be approved as it is. Edit the video to make a new version, then approve that.');
+  assert.equal(reasonNoOk(undefined), 'This version has no OK yet. It cannot be approved right now.');
 });
 
 test('a second press on Approve while its question is open goes to the keep button: nothing sent, the question stays', async () => {

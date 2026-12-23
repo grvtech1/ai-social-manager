@@ -2,6 +2,7 @@
 // The rules are the app's own (public/js/publish-spacing.js: the Facebook 90 s rule and the publish request), imported, never copied.
 import { facebookBlock, buildPublishRequest, staleSlotAction } from '../../../js/publish-spacing.js';
 import { STRINGS, fmt } from '../../strings/en.js';
+import { postExtra } from '../../strings/en.post-extra.js';
 
 const P = STRINGS.post;
 export const PLATFORM_ORDER = Object.freeze(['instagram', 'youtube', 'facebook']);
@@ -39,7 +40,7 @@ function blockOf(key, { offered, enabled, accounts, media, posts }) {
   if (mine.some((p) => OPEN_STATES.has(p.state))) return { reason: fmt(P.alreadyScheduled, { name }), fix: null };
   if (key === 'facebook') {
     const fb = facebookBlock({ durationS: Number(media?.durationS), fbReady: Boolean(media?.fbReady), fbNeedsReview: Boolean(media?.fbNeedsReview) });
-    if (fb.blocked) return { reason: fb.reason, fix: fb.fix };
+    if (fb.blocked) return { reason: fb.fix === 'review' ? postExtra.fbCut.row : fb.reason, fix: fb.fix }; // the button is on this screen
   }
   return { reason: '', fix: null };
 }
