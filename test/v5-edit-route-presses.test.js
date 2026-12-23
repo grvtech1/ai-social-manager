@@ -96,3 +96,16 @@ test('a fast second Ctrl+Z is not dropped while the first undo is on its way; a 
   assert.deepEqual(p.writes.map((w) => w.path), [`/api/content/${ID}/editor/undo`, `/api/content/${ID}/editor/undo`]);
   assert.deepEqual(p.writes.map((w) => w.body.rev), [2, 3], 'the second undo takes the newest rev');
 });
+
+test('every Louder and Quieter press counts, also while the step before is still saving', async (t) => {
+  const p = await open(t);
+  p.hold();
+  for (const mix of ['voice-up', 'voice-up', 'voice-up']) await p.click({ mix });
+  await p.release();
+  const levels = () => p.writes.map((w) => w.body.command.voiceDb);
+  assert.deepEqual(levels(), [2, 4, 6], 'three steps up, each on the one before');
+  p.hold();
+  for (const mix of ['voice-down', 'voice-down']) await p.click({ mix });
+  await p.release();
+  assert.deepEqual(levels().slice(3), [4, 2]);
+});

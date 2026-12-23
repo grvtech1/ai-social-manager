@@ -335,17 +335,17 @@ export async function mount(view, route) {
     lineActions.focusLine(line.id);
     drawDoc(); drawTimeline(); drawPanel();
   };
-  // Keep independent words, ranges and level steps usable while a change saves.
+  // Keep independent words and ranges usable while a change saves. Louder and Quieter are never locked: each press is one step.
   view.addEventListener('click', (ev) => {
     if (!s || s.mode !== 'ready' || !doc) return clickState(ev);
     const t = ev.target.closest('button, [data-ins], [data-seek]');
     if (!t || t.disabled) return;
     const d = t.dataset;
     const key = focusKey(t);
-    if (key && ('w' in d || d.mix || d.place || d.look || d.speed || d.cap || d.undo === 'ins' || d.offer === 'drop')) {
+    if (key && ('w' in d || d.place || d.look || d.speed || d.cap || d.undo === 'ins' || d.offer === 'drop')) {
       const target = d.look || d.speed || d.undo === 'ins' ? JSON.stringify(ui.sel) : '';
       const lock = key + target;
-      if (!('w' in d || d.mix) && !allow(lock)) return;
+      if (!('w' in d) && !allow(lock)) return;
       const focused = document.activeElement === t;
       return presses.run(lock, t, () => clickEdit(ev, t)).then(() => {
         if (focused && here() && document.activeElement === document.body) focusTarget(view, key)?.focus({ preventScroll: true });
