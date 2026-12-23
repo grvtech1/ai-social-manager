@@ -76,6 +76,14 @@ const nextWord = (s, end) => {
 const prevWord = (s, at) => s.slice(Math.max(0, at - 20), at).match(/([a-z]+)\.?[\s,-]*$/i)?.[1].toLowerCase() ?? '';
 // "Rs" or "Rs." right before a figure is the rupee sign ("Rsomething" is not).
 const RS_BEFORE = /(?<![A-Za-z])Rs\.?\s?$/i;
+// The dot of "Rs." before a figure ends no sentence ("Rs. 1,999"). One rule for every sentence splitter: it matches the place right after that dot.
+export const RS_GOES_ON = String.raw`(?<=(?<![A-Za-z])[Rr][Ss]\.)(?=\s*\d)`;
+const AT_RS = new RegExp(RS_GOES_ON, 'y');
+/** True when the sentence goes on at `at`, right after the dot of an "Rs.". */
+export const rsGoesOn = (text, at) => {
+  AT_RS.lastIndex = at;
+  return AT_RS.test(text);
+};
 
 /**
  * Every figure in a text, single digits and years too: [{ text, label, digits, index, value, unit, decimals, size, next }].
@@ -197,6 +205,12 @@ export function spelledIn(text) {
 
 /** True when a figure is specific enough not to turn up by chance on another page: three significant digits or more. */
 export const specificFigure = (f) => f.digits.replace('.', '').replace(/^0+/, '').replace(/0+$/, '').length >= 3;
+
+// A figure with a unit and a bare one that counts another word are two things ("₹999" is not "999 users"): neither stands for the other.
+export const sameKind = (f, g) => {
+  const [u, b] = f.unit ? [f, g] : [g, f];
+  return !u.unit || !!b.unit || !countedWord(b.next) || b.next === u.next;
+};
 
 // "$1 = ₹94.96": a stated exchange rate.
 const RATE = new RegExp(String.raw`([₹$€£])\s?1${RATE_EQ}(${RATE_TO})\s?(${DIGITS})`, 'gi');

@@ -8,7 +8,7 @@
 // videos warned "not in its source" for figures on pages the app had read 6,000 characters of, or not at all).
 import { quoteFits, sourceText, textState } from '../research/source-words.js';
 import { matchClaim, spokenFigures } from './claim-match.js';
-import { backs, datesIn, figuresIn, numbersIn, ratesIn, sameFigure, small, specificFigure, workedOut } from '../research/figures.js';
+import { backs, datesIn, figuresIn, numbersIn, ratesIn, rsGoesOn, sameFigure, small, specificFigure, workedOut } from '../research/figures.js';
 
 export { datesIn, numbersIn } from '../research/figures.js';
 
@@ -18,8 +18,21 @@ const ZONES_MS = [-8 * 3_600_000, 5.5 * 3_600_000];
 
 /** The sentence of `text` around position i (for a quote to show and highlight). */
 function sentenceAt(text, i) {
-  const start = Math.max(text.lastIndexOf('. ', i), text.lastIndexOf('\n', i));
-  const ends = ['. ', '\n'].map((sep) => text.indexOf(sep, i)).filter((x) => x >= 0);
+  // a ". " or a new line ends the sentence, unless it follows the dot of "Rs. 1,999"
+  const goesOn = (x) => x >= 0 && rsGoesOn(text, text[x] === '.' ? x + 1 : x);
+  // loops, not recursion: a price list has thousands of such dots
+  const before = (sep) => {
+    let x = text.lastIndexOf(sep, i);
+    while (goesOn(x)) x = text.lastIndexOf(sep, x - 1);
+    return x;
+  };
+  const after = (sep) => {
+    let x = text.indexOf(sep, i);
+    while (goesOn(x)) x = text.indexOf(sep, x + 1);
+    return x;
+  };
+  const start = Math.max(before('. '), before('\n'));
+  const ends = [after('. '), after('\n')].filter((x) => x >= 0);
   const end = ends.length ? Math.min(...ends) + 1 : text.length;
   return text.slice(start < 0 ? 0 : start + 1, end).trim().slice(0, 300);
 }

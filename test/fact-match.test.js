@@ -1,7 +1,7 @@
 // When one sentence backs another (research/fact-match.js): the year rule of figures.js, "N of M" and digit lists.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { analyse, anchorCount, backs } from '../src/research/fact-match.js';
+import { analyse, anchorCount, backs, sentencesIn } from '../src/research/fact-match.js';
 
 const backing = (a, b) => backs(analyse(a), analyse(b));
 
@@ -22,4 +22,19 @@ test('"N of M" and digit lists must be in the backing sentence', () => {
   assert.equal(backing('Step 3 of 5 sets up the Acme billing page.', 'Step 4 of 5 sets up the Acme billing page.'), false);
   assert.equal(backing('Acme update adds game levels 1,2,3 today for players.', 'Acme update adds game levels 4,5,6 today for players.'), false);
   assert.equal(backing('Step 3 of 5 sets up the Acme billing page today.', 'Step 3 of 5 sets up the Acme billing page today.'), true);
+});
+
+test('a page sentence is not cut at the dot of "Rs." before a figure', () => {
+  const sentence = 'The Pro plan costs Rs. 1,999 a year for one shop.';
+  assert.deepEqual(sentencesIn(`${sentence} Setup is free.`), [sentence, 'Setup is free.']);
+  assert.deepEqual(sentencesIn('The Pro plan costs Rs.\n1,999 a year for one shop.'), [sentence], 'a line wrapped after "Rs."');
+  assert.deepEqual(sentencesIn('It is billed in rs. 500 steps.'), ['It is billed in rs. 500 steps.']);
+  assert.deepEqual(sentencesIn('He works for 5 hrs. 20 people joined.'), ['He works for 5 hrs.', '20 people joined.'], '"hrs." is not "Rs."');
+  assert.deepEqual(sentencesIn('All prices are in Rs. Plans start today.'), ['All prices are in Rs.', 'Plans start today.'], 'no figure after it');
+});
+
+test('a price and a count in one sentence do not stand for each other', () => {
+  assert.equal(backing('Acme has 999 users on the Pro plan.', 'Acme has 500 users on the Pro plan, which costs Rs. 999.'), false);
+  assert.equal(backing('The Acme Pro plan costs ₹500.', 'The Acme Pro plan costs Rs. 999 and has 500 users.'), false);
+  assert.equal(backing('The Acme Pro plan costs ₹999.', 'The Acme Pro plan costs Rs. 999 and has 500 users.'), true);
 });

@@ -2,7 +2,7 @@
 // A fact's anchors are what can be checked exactly: identifiers (CVE-2026-109618, PHP 8.5.12), figures (70%, 2.58
 // million, 2012) and dates (21 October). One sentence backs another only when every anchor of it is in the other and
 // they share words about it; two sentences on the same thing that give one measure two values disagree.
-import { datesIn, figuresIn, hasPart, isYear, partsIn, sameFigure, specificFigure } from './figures.js';
+import { datesIn, figuresIn, hasPart, isYear, partsIn, RS_GOES_ON, rsGoesOn, sameFigure, sameKind, specificFigure } from './figures.js';
 import { tokensOf } from '../media/page-text.js';
 
 const IDENTIFIERS = [/\bCVE-\d{4}-\d{4,7}\b/gi, /\bGHSA(?:-[a-z0-9]{4}){3}\b/gi, /(?<![\w.])v?\d+\.\d+\.\d+(?![\w.]*\d)/gi];
@@ -83,7 +83,7 @@ const mayBeYear = (f) => !f.unit && /^(19|20)\d\d$/.test(f.text);
  */
 export function backs(a, b, common = new Set()) {
   for (const id of a.ids) if (!b.ids.has(id)) return false;
-  for (const f of a.figures) if (!b.figures.some((g) => sameFigure(f, g))) return false;
+  for (const f of a.figures) if (!b.figures.some((g) => sameFigure(f, g) && sameKind(f, g))) return false;
   for (const d of a.dates) if (!b.dates.includes(d)) return false;
   if (a.parts.some((p) => !hasPart(p, b.parts))) return false;
   const n = shared(a, b);
@@ -145,6 +145,8 @@ export function copiesOf(sentencesA, sentencesB) {
   return same / Math.min(A.size, B.size) >= 0.5;
 }
 
+const SENTENCE_BREAK = new RegExp(`(?<=[.!?]["”’)\\]]*)(?!${RS_GOES_ON})\\s+(?=["“‘(]?[A-Z0-9])`);
+
 /**
  * A page's text as sentences. Lines a page wraps mid-sentence are joined first (a line that goes on in lower case,
  * or after a comma), so a sentence is never cut at a line break; headings stay on their own.
@@ -155,10 +157,11 @@ export function sentencesIn(text) {
     const line = raw.trim();
     if (!line) continue;
     const prev = blocks.at(-1);
-    if (prev !== undefined && !/[.!?:]["”’)\]]*$/.test(prev) && (/^[a-z(“"'‘0-9-]/.test(line) || /[,;(–—-]$/.test(prev))) blocks[blocks.length - 1] = `${prev} ${line}`;
+    const goesOn = prev !== undefined && (rsGoesOn(`${prev} ${line}`, prev.length) || (!/[.!?:]["”’)\]]*$/.test(prev) && (/^[a-z(“"'‘0-9-]/.test(line) || /[,;(–—-]$/.test(prev))));
+    if (goesOn) blocks[blocks.length - 1] = `${prev} ${line}`;
     else blocks.push(line);
   }
-  return blocks.flatMap((b) => b.split(/(?<=[.!?]["”’)\]]*)\s+(?=["“‘(]?[A-Z0-9])/)).map((s) => s.replace(/\s+/g, ' ').trim()).filter(Boolean);
+  return blocks.flatMap((b) => b.split(SENTENCE_BREAK)).map((s) => s.replace(/\s+/g, ' ').trim()).filter(Boolean);
 }
 
 const MARKUP = /[<>{}]|\\"|\|\s|=\s*["']/;

@@ -764,3 +764,13 @@ test('a grouped number and a date are no digit list', () => {
   assert.equal(verdictOf('The update adds 12,34,567 levels to the game.', 'The update adds 1234567 levels to the game.'), 'exact');
   assert.equal(verdictOf('The update arrived on Jan 5,2026 for the game.', 'The update arrived on 5 January 2026 for the game.'), 'exact');
 });
+
+test('a longer source sentence lends no figure of another kind: a price is not a count', () => {
+  for (const price of ['Rs. ', '₹']) {
+    assert.equal(verdictOf('The Pro plan costs ₹500.', `The Pro plan costs ${price}999 and has 500 users.`), 'contradiction', price);
+    assert.equal(verdictOf('Acme has 999 users.', `Acme has 500 users and the Pro plan costs ${price}999 now.`), 'contradiction', price);
+  }
+  assert.equal(verdictOf('Acme has 500 users.', 'Acme has 500 users and the Pro plan costs Rs. 999 now.'), 'exact');
+  assert.equal(verdictOf('The Pro plan costs ₹500.', 'The Pro plan costs 500 rupees.'), 'exact');
+  assert.equal(verdictOf('The plan price rose to ₹999.', 'The plan price rose from Rs. 500 to 999.'), 'exact', 'a bare figure that counts nothing');
+});
