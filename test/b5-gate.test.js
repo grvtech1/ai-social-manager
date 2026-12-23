@@ -119,8 +119,17 @@ test('section preview: a cancel mid-render leaves the last good preview and noth
   const rev = commandEditorDraft(f.db, f.item.id, f.rev, { type: 'pace.set', speed: 1.04 }).rev;
   const stop = new AbortController();
   const render = async (args) => {
-    setTimeout(() => stop.abort(new Error('cancelled by him')), 200);
-    return renderContent(args);
+    // cancel as soon as the render has filed its row, so there is something to leave behind
+    const watch = setInterval(() => {
+      if (!f.db.get('SELECT 1 AS x FROM renders WHERE content_id = ?', f.item.id)) return;
+      clearInterval(watch);
+      stop.abort(new Error('cancelled by him'));
+    }, 5);
+    try {
+      return await renderContent(args);
+    } finally {
+      clearInterval(watch);
+    }
   };
   const scope = { signal: stop.signal, active: true, ownsLease: () => true };
   await assert.rejects(withJobContext(scope, () => run(f, rev, { render })), /cancelled by him/);
@@ -129,8 +138,9 @@ test('section preview: a cancel mid-render leaves the last good preview and noth
   const after = leftovers(f);
   assert.deepEqual([after.work, after.kept], [clean.work, clean.kept], 'no work folder or extra file is left');
   const rows = f.db.all('SELECT status, dir FROM renders WHERE content_id = ?', f.item.id);
-  assert.ok(rows.every((r) => r.status === 'range_previewing' && !fs.existsSync(r.dir)), JSON.stringify(rows.map((r) => r.status)));
-  assert.equal(markInterruptedRenders(f.db), rows.length, 'the start-up sweep closes it');
+  assert.equal(rows.length, 1, 'the cancel came while the render had a row');
+  assert.deepEqual([rows[0].status, fs.existsSync(rows[0].dir)], ['range_previewing', false]);
+  assert.equal(markInterruptedRenders(f.db), 1, 'the start-up sweep closes it');
 
   // An edit while the preview renders: the preview is of the draft it was asked for, the edit is saved on top.
   let newer = null;

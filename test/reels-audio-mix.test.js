@@ -803,6 +803,32 @@ test('mixReelAudio (real ffmpeg): music sits ~9 dB lower while the voice speaks,
     } finally { rm(dir); }
   });
 
+test('mixReelAudio (real ffmpeg): a loud score stays 6 dB under the voice at any musicDb or duckDb; a quiet one is left as given',
+  { skip: !HAVE_FFMPEG && 'FFmpeg not installed' },
+  async () => {
+    const { mixReelAudio } = await import('../src/jobs/reels-audio-mix.js');
+    const dir = tmp('cap');
+    try {
+      fs.mkdirSync(path.join(dir, 'audio'));
+      const tone = (file, hz, db, extra = '') => runInJob(() => ffmpeg(['-y', '-f', 'lavfi', '-i', `aevalsrc='${10 ** (db / 20)}*sin(2*PI*${hz}*t)${extra}':s=48000:d=8`, '-c:a', 'pcm_s16le', file], { timeoutMs: 20_000 }));
+      const voice = path.join(dir, 'vo.wav');
+      await tone(voice, 1000, -16, '*lt(t,4)');
+      await tone(path.join(dir, 'audio', 'loud.wav'), 1500, -6);
+      await tone(path.join(dir, 'audio', 'quiet.wav'), 1500, -30);
+      const mix = async (audioMix) => {
+        const outWav = path.join(dir, 'mix.wav');
+        const res = await runInJob(() => mixReelAudio({ projectDir: dir, voiceFile: voice, durationS: 8, outWav, audioMix }));
+        const level = (hz) => db_meanVolume(outWav, `atrim=1:3,bandpass=f=${hz}:width_type=h:w=60,bandpass=f=${hz}:width_type=h:w=60`);
+        return { musicDb: res.plan.musicDb, over: (await level(1000)) - (await level(1500)) };
+      };
+      for (const extra of [{}, { musicDb: 6 }, { musicDb: 6, duckDb: 0 }, { musicDb: 6, duckDb: 24 }]) {
+        const r = await mix({ music: 'audio/loud.wav', ...extra });
+        assert.ok(r.over >= 5.5, `${JSON.stringify(extra)}: voice over music ${r.over.toFixed(1)} dB`);
+      }
+      assert.equal((await mix({ music: 'audio/quiet.wav' })).musicDb, 0, 'a quiet score at the default is as given');
+    } finally { rm(dir); }
+  });
+
 test('mixReelAudio (real ffmpeg): an SFX event lands at its time (+/- 20 ms)',
   { skip: !HAVE_FFMPEG && 'FFmpeg not installed' },
   async () => {

@@ -11,8 +11,9 @@ import { captionFaults, captionFrame, LAYOUTS, PLACES, renderSound } from '../sc
 import { defaultSettings } from '../src/core/settings.js';
 import { buildAss } from '../src/media/captions.js';
 import { ffmpegVersion } from '../src/media/ffmpeg.js';
-import { renderSettings } from '../src/media/render.js';
+import { fingerprintFixes, renderSettings } from '../src/media/render.js';
 import { splitFrame } from '../src/media/slides.js';
+import { canonicalJson, sha256 } from '../src/core/util.js';
 import { buildKineticAss } from '../src/moves/captions-kinetic.js';
 
 const NEEDS_FFMPEG = { skip: !ffmpegVersion() && 'FFmpeg not installed', timeout: 300_000 };
@@ -30,10 +31,24 @@ test('sound: default music ducks under the voice and the file is on the loudness
   assert.ok(r.over >= 12, `voice over music ${r.over} dB`);
 });
 
-test('sound: with the editor at voice quietest and music loudest the voice is still above the music', NEEDS_FFMPEG, async () => {
-  const r = await renderSound({ mix: { voiceDb: -6, musicDb: 6 } });
-  assertOnBar(r);
-  assert.ok(r.over > 0, `voice over music ${r.over} dB`);
+const extremes = { voiceDb: -6, musicDb: 6 };
+for (const [name, options] of [
+  ['the editor at voice quietest and music loudest', { mix: extremes }],
+  ['Setup music at its loudest (-6)', { volumeDb: -6 }],
+  ['Setup -6 and both editor extremes', { volumeDb: -6, mix: extremes }],
+  ['a full-scale bed with every setting at its extreme', { volumeDb: -6, mix: extremes, musicDbfs: -0.1 }],
+]) {
+  test(`sound: with ${name} the voice stays at least 6 dB above the music while speaking`, NEEDS_FFMPEG, async () => {
+    const r = await renderSound(options);
+    assertOnBar(r);
+    assert.ok(r.over >= 6, `voice over music ${r.over} dB`);
+  });
+}
+
+test('sound: two beds 20 dB apart in loudness come out at the same level', NEEDS_FFMPEG, async () => {
+  const loud = await renderSound({ musicDbfs: -6 });
+  const quiet = await renderSound({ musicDbfs: -26 });
+  for (const key of ['musicUnder', 'musicPause']) assert.ok(Math.abs(loud[key] - quiet[key]) <= 0.5, `${key}: ${loud[key]} and ${quiet[key]} dBFS`);
 });
 
 test('sound: a clipped full-scale take with the voice at +6 and effects stays under the true-peak ceiling', NEEDS_FFMPEG, async () => {
@@ -85,15 +100,36 @@ test('captions: a chosen place beside the seam of a split video stays at one hei
   }
 });
 
-test('a render made before these two fixes is not reused where they change it; every other fingerprint is as it was', () => {
-  const s = defaultSettings();
-  const keys = (pkg) => Object.keys(renderSettings(s, null, pkg));
+// Values printed by this same call on 9fbf6bb7, before the two fixes. A deliberate change of Setup's defaults moves them.
+const BEFORE = {
+  'no presenter, music off': '93f980efc7b6dd49c8425df70919d69d6765340c628ef5dccedd0f03eae599e3',
+  'split video, music off': '0dc91ad3f2d540402428d759eaae10d5eb37b7ff3bf05ec01ff4c27628eb86a9',
+};
+
+test('music renders, and split videos whose chosen place reaches your half, render fresh once; every other fingerprint is as it was', () => {
+  const settings = defaultSettings();
   const split = { presenter: { mode: 'camera', layout: 'split' }, scenes: [] };
-  assert.ok(!keys(split).includes('quietVoiceLift') && !keys(split).includes('splitSeam'), 'defaults: no new key');
-  s.production.music = { ...s.production.music, enabled: true };
-  assert.ok(keys(split).includes('quietVoiceLift'), 'music on');
-  s.production.captions = { ...s.production.captions, position: { x: 0.5, y: 1, scale: 1 } };
-  assert.ok(keys(split).includes('splitSeam'), 'a chosen place in a split video');
-  assert.ok(!keys({ ...split, presenter: { mode: 'camera', layout: 'face' } }).includes('splitSeam'), 'not face-first');
-  assert.ok(!keys({ presenter: { mode: 'none' }, scenes: [] }).includes('splitSeam'), 'not without a presenter');
+  const printOf = (pkg, fixes) => sha256(canonicalJson(renderSettings(settings, null, pkg, null, null, null, false, null, null, fixes)));
+  assert.equal(printOf({ presenter: { mode: 'none' }, scenes: [] }), BEFORE['no presenter, music off']);
+  assert.equal(printOf(split), BEFORE['split video, music off']);
+  assert.notEqual(printOf(split, { music: true }), BEFORE['split video, music off']);
+  assert.notEqual(printOf(split, { splitSeam: true }), BEFORE['split video, music off']);
+
+  const db = { get: (_sql, id) => (id === 'ast_bed' ? { id } : undefined) };
+  const fixes = ({ music = false, assetId = '', position = 'lower', layout = 'split', splitOrder = 'faceTop' }) => {
+    const s = defaultSettings();
+    s.production.music = { ...s.production.music, enabled: music, assetId };
+    s.production.captions = { ...s.production.captions, position };
+    return fingerprintFixes(db, s, { presenter: { splitOrder } }, layout);
+  };
+  const at = (y) => ({ x: 0.5, y, scale: 1 });
+  assert.deepEqual(fixes({}), { music: false, splitSeam: false });
+  assert.equal(fixes({ music: true, assetId: 'ast_bed' }).music, true);
+  assert.equal(fixes({ music: true }).music, false, 'music on with no bed chosen');
+  assert.equal(fixes({ music: true, assetId: 'ast_gone' }).music, false, 'a bed that is gone');
+  assert.equal(fixes({ position: at(0.34) }).splitSeam, true, 'Top reaches you in the top half');
+  assert.equal(fixes({ position: at(1) }).splitSeam, false, 'Bottom is on the screen half there');
+  assert.equal(fixes({ position: at(1), splitOrder: 'clipTop' }).splitSeam, true);
+  assert.equal(fixes({ position: at(0.34), splitOrder: 'clipTop' }).splitSeam, false);
+  assert.equal(fixes({ position: at(0.34), layout: 'face' }).splitSeam, false);
 });

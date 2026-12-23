@@ -9,7 +9,7 @@ import { currentVersion, getItem } from '../content/store.js';
 import { transition } from '../content/states.js';
 import { renderFingerprintInput } from '../content/package-schema.js';
 import { coverFaceSvg, coverSplitSvg, coverSvg, FACE_FULL_AT, faceFrame, facePlacement, floatingCardSvg, hookBoxSvg, layoutFrame, sceneSvg, splitFrame, svgToPng, svgToPngAsync, VIDEO_CANVAS } from './slides.js';
-import { buildAss, CAPTION_LAYOUT_VERSION, captionKeyTerms, chunkNarration, cueFitter, expandWords, lineFitter, mergeShortCues, sentenceCues, spokenSentenceCues, timeChunks, toSrt, toVtt, wordTimedCues } from './captions.js';
+import { buildAss, reachesYourHalf, CAPTION_LAYOUT_VERSION, captionKeyTerms, chunkNarration, cueFitter, expandWords, lineFitter, mergeShortCues, sentenceCues, spokenSentenceCues, timeChunks, toSrt, toVtt, wordTimedCues } from './captions.js';
 import { buildKineticAss, resolveAccent as resolveKineticAccent } from '../moves/captions-kinetic.js';
 import { captionZoneReport, faceCaptionZone } from './face-caption-zone.js';
 import { composeFace, displaySize, encodeGapClip, encodePresenter, encodeStockClip, INTERMEDIATE_CRF, JUMP_ZOOM, labelTagPng, MIN_SHOT, presenterLook, presenterStill, splitLift, stackSplit, studioLift, aiFill } from './split.js';
@@ -117,7 +117,7 @@ export function transcriptKey(db, pkg, narrationAsset = null) {
 }
 
 // Exported for fingerprint unit tests; not part of the public render API.
-export function renderSettings(settings, narrationAsset, pkg = null, transcript = null, screen = null, moveTimeline = null, faceMeasured = false, insertDraw = null, shotSound = null) {
+export function renderSettings(settings, narrationAsset, pkg = null, transcript = null, screen = null, moveTimeline = null, faceMeasured = false, insertDraw = null, shotSound = null, fixes = {}) {
   const p = settings.production;
   const mode = pkg ? presenterMode(pkg) : 'none';
   const voice = CLIP_VOICE.has(mode)
@@ -154,10 +154,10 @@ export function renderSettings(settings, narrationAsset, pkg = null, transcript 
     // eslint-disable-next-line no-unused-vars
     captions: (({ faceTrack: _ft, alignedTimes: _at, alignerSource: _as, ...rest }) => rest)(p.captions),
     captionLayout: CAPTION_LAYOUT_VERSION,
-    // A chosen place in a split video now stays out of your half, and a quiet voice is raised before the music ducks:
-    // only renders these two can change carry a key, so every other one keeps its fingerprint.
-    ...(mode !== 'none' && !wantsFaceLayout(settings, pkg, mode) && typeof p.captions.position === 'object' ? { splitSeam: 1 } : {}),
-    ...(p.music.enabled ? { quietVoiceLift: 1 } : {}),
+    // fingerprintFixes: every render with a music bed renders fresh once (the bed is matched to one loudness and held
+    // under the voice), and so does a split video whose chosen caption place reaches your half. No key otherwise.
+    ...(fixes.music ? { musicLevels: 1 } : {}),
+    ...(fixes.splitSeam ? { splitSeam: 1 } : {}),
     ...(p.captions.faceTrack ? { captionFaceTrack: true } : {}),
     ...(p.captions.alignedTimes ? { captionAlignedTimes: true } : {}),
     // Only present when off, so existing renders keep their fingerprints.
@@ -218,6 +218,15 @@ export function motionSpecFor(scene, pkg) {
 
 function assetRow(db, id) {
   return id ? db.get('SELECT * FROM assets WHERE id = ?', id) : null;
+}
+
+/** Which of the 23 Dec sound and caption fixes change this render, for its fingerprint (renderSettings). */
+export function fingerprintFixes(db, settings, pkg, layout) {
+  const { music } = settings.production;
+  return {
+    music: Boolean(music.enabled && assetRow(db, music.assetId)),
+    splitSeam: layout === 'split' && reachesYourHalf(settings, splitFrame(settings, splitOrderOf(settings, pkg))),
+  };
 }
 
 function fontsDirFor(dir) {
@@ -801,6 +810,8 @@ async function finalMux({ dir, settings, total, musicAsset, frame = null, sfxTim
   const fontsDir = fontsDirFor(dir);
   const voice = await loudnessGain(path.join(dir, 'narration.wav'));
   const lift = musicAsset ? voiceLift(voice.lufs) : 0;
+  // the bed's own loudness, so every file sounds the same at one setting and never covers the voice (musicGainDb)
+  const musicLufs = musicAsset ? (await audioStats(musicAsset.path)).integratedLufs : null;
   const loud = `volume=${Math.round((voice.gainDb - lift) * 100) / 100}dB`;
   const inputs = ['-i', 'video.mp4', '-i', 'narration.wav'];
   // Standard (limited-range, BT.709) video for the platforms: phones often record full range,
@@ -835,7 +846,7 @@ async function finalMux({ dir, settings, total, musicAsset, frame = null, sfxTim
   const first = inputs.filter((x) => x === '-i').length;
   const placed = placeSounds(sounds, first);
   inputs.push(...sounds.flatMap((snd) => ['-i', path.basename(snd.file)]));
-  const audioGraph = audioMixGraph({ production: settings.production, total, loud, music: Boolean(musicAsset), sounds: placed, lift });
+  const audioGraph = audioMixGraph({ production: settings.production, total, loud, music: Boolean(musicAsset), sounds: placed, lift, musicLufs, voiceLufs: voice.lufs });
   // The sound first, on its own: measured as it will be published and settled at -14 LUFS.
   const mix = path.join(dir, 'mix.wav');
   await ffmpeg([...inputs, '-filter_complex', audioGraph, '-map', '[a]', '-c:a', 'pcm_s16le', '-ar', '48000', '-ac', '2', '-t', total.toFixed(3), mix], { cwd: dir, timeoutMs: 10 * 60_000 });
@@ -873,8 +884,8 @@ async function finalMux({ dir, settings, total, musicAsset, frame = null, sfxTim
 const shotSoundOf = (db, settings, pkg) => shotSoundKey({ assets: pkg.scenes.map((s) => clipSourceFor(db, s)).filter((src) => src.kind === 'ai').map((src) => src.asset), sfxOn: Boolean(settings.production.sfx?.enabled) });
 
 /** The two fingerprints of a render's inputs: `plain` (the face not measured: what main always gave) and `measured` (the capped caption zone; the same as `plain` when no zone applies). */
-function fingerprintsOf(pkg, args, insertDraw = null, shotSound = null) {
-  const of = (measured) => sha256(canonicalJson(renderFingerprintInput(pkg, renderSettings(...args, measured, insertDraw, shotSound))));
+function fingerprintsOf(pkg, args, insertDraw = null, shotSound = null, fixes = {}) {
+  const of = (measured) => sha256(canonicalJson(renderFingerprintInput(pkg, renderSettings(...args, measured, insertDraw, shotSound, fixes))));
   return { plain: of(false), measured: of(true) };
 }
 
@@ -930,7 +941,7 @@ function currentFingerprints(db, settings, contentId) {
   const face = layout === 'face' || layout === 'mixed';
   const narrationAsset = db.get("SELECT * FROM assets WHERE content_id = ? AND kind = 'audio_narration' ORDER BY created_at DESC LIMIT 1", contentId);
   const screen = screenKey(screenAssets(pkg.scenes.map((s) => clipSourceFor(db, s).asset)), settings);
-  return { face, fps: fingerprintsOf(pkg, [settings, narrationAsset, pkg, transcriptKey(db, pkg), screen, layoutAwareApprovedKey(db, version.id, face)], insertDrawState({ db, settings, version, pkg, clip: null }), shotSoundOf(db, settings, pkg)) };
+  return { face, fps: fingerprintsOf(pkg, [settings, narrationAsset, pkg, transcriptKey(db, pkg), screen, layoutAwareApprovedKey(db, version.id, face)], insertDrawState({ db, settings, version, pkg, clip: null }), shotSoundOf(db, settings, pkg), fingerprintFixes(db, settings, pkg, layout)) };
 }
 
 const PRESENTER_KINDS = { photo: 'presenter_photo', camera: 'presenter_video', avatar: 'avatar_video' };
@@ -1174,7 +1185,7 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
   // Editor cards (B1): null unless the switch is on, a text insert is there and this version may still change; a section is checked on its own window clip.
   const insertDraw = insertDrawState({ db, settings, version, pkg, clip: presenterOverride });
   const drawnCards = []; // the inserts this render drew, recorded in its timings (the Edit screen counts the ones an approved video lacks)
-  const fingerprints = fingerprintsOf(pkg, [settings, narrationAsset, pkg, transcriptKey(db, pkg, narrationAsset), screenKey(screenAssets(sceneAssets()), settings), layoutAwareApprovedKey(db, version.id, face)], insertDraw, shotSoundOf(db, settings, pkg));
+  const fingerprints = fingerprintsOf(pkg, [settings, narrationAsset, pkg, transcriptKey(db, pkg, narrationAsset), screenKey(screenAssets(sceneAssets()), settings), layoutAwareApprovedKey(db, version.id, face)], insertDraw, shotSoundOf(db, settings, pkg), fingerprintFixes(db, settings, pkg, layout));
   const fingerprint = fingerprints.plain;
 
   if (!force && !preview) {

@@ -140,8 +140,8 @@ test('CK1 (c): a video that is approved, or scheduled, gets no cards in a sectio
   }
 });
 
-test('WINDOW_PREVIEW_VERSION is unchanged (a bump would change every saved key, even with the switch off); the cards have their own version', () => {
-  assert.equal(windowPreview.WINDOW_PREVIEW_VERSION, 1);
+test('WINDOW_PREVIEW_VERSION moves only for a change every kept preview must pick up (2: the 23 Dec sound and caption place); the cards have their own version', () => {
+  assert.equal(windowPreview.WINDOW_PREVIEW_VERSION, 2);
   assert.equal(windowPreview.WINDOW_CARDS_VERSION, 1);
 });
 
@@ -163,7 +163,7 @@ test('cards ON: requestKey is the pre-B1 key plus cardsV alone, and differs from
   const f = fixture({ inserts: drawable, editorCards: true });
   const settings = asBefore(f.settings);
   const takes = takesOf(f.db, f.item.id).map((t) => ({ id: t.id, path: t.path, sha256: t.sha256, meta: t.meta_json }));
-  const expected = sha256(canonicalJson({ v: 1, from: windowPreview.roundFrom(FROM), length: LENGTH, pkg: draftPackage(f), takes, settings, cardsV: windowPreview.WINDOW_CARDS_VERSION }));
+  const expected = sha256(canonicalJson({ v: windowPreview.WINDOW_PREVIEW_VERSION, from: windowPreview.roundFrom(FROM), length: LENGTH, pkg: draftPackage(f), takes, settings, cardsV: windowPreview.WINDOW_CARDS_VERSION }));
   assert.equal(requestKey(f), expected);
   assert.notEqual(requestKey(f), keyBefore(f));
 });
