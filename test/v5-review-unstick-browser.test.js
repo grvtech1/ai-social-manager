@@ -25,7 +25,10 @@ const FAKE = (id) => `(() => {
     const held = !window.__sent.length;
     d.sourceChecks = [{ sourceId: 's1', evidenceId: 'e1', status: held ? 'changed' : 'active', note: held ? 'Page changed since it was captured' : null, checkedAt: '2026-12-20T10:00:00Z', confirmable: held },
       { sourceId: 's2', evidenceId: 'e2', status: 'active', note: null, checkedAt: '2026-12-20T10:00:00Z', confirmable: false }];
-    if (window.__failed) Object.assign(d.item, { state: 'failed', state_reason: 'The studio photo for this video is missing' });
+    if (window.__failed) { // this reason is only given once his camera clip is there, and the seed has none: with it, nothing is waited for
+      Object.assign(d.item, { state: 'failed', state_reason: 'The studio photo for this video is missing' });
+      d.recordingNeeded = null;
+    }
     return new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
   };
 })();`;
