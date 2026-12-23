@@ -205,6 +205,7 @@ export async function mount(view, route) {
 
   async function go() {
     if (!may('post') || postHold) return;
+    if (!allow('publish')) return; // first: a press that only shows the next slot counts too, so its second tap sends nothing
     // The slot shown may have passed while the page stayed open: offer the next free one (worked out now) instead of doing nothing.
     const now = Date.now();
     const fresh = st.choice === 'slot' ? fromDetail({ ...st.raw, now }).slot : null;
@@ -216,7 +217,6 @@ export async function mount(view, route) {
     }
     const a = action();
     if (a.disabled) { drawHead(); return; } // the button was drawn on before something changed: show why it is off
-    if (!allow('publish')) return;
     const when = a.mode === 'now' ? '' : whenLabel(st.choice === 'slot' ? st.data.slot : st.picked, { tz: st.data.tz });
     set({ busy: true, done: '', error: '' }); drawHead(); syncCapButtons();
     try {

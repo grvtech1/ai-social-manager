@@ -319,6 +319,22 @@ test('the Facebook copy has its own synchronous guard', async t => {
   assert.deepEqual(p.writes, [`POST /api/content/${ID}/fb-version`]);
 });
 
+test('a double press after the shown slot passed sends nothing; a later press sends the new slot', async t => {
+  let tap = 1000;
+  t.mock.method(performance, 'now', () => tap);
+  const p = await open(t, 'approved');
+  const later = Date.now() + 3 * 86400000; // the page stayed open: the slot it shows has passed
+  t.mock.method(Date, 'now', () => later);
+  const go = button({}, { id: 'post-go' });
+  await p.click(go);
+  tap += 190;
+  await p.click(go);
+  assert.deepEqual(p.writes, [], 'the second tap must not send a time he has not seen');
+  tap += 1000;
+  await p.click(go);
+  assert.deepEqual(p.writes, [`POST /api/content/${ID}/publish`]);
+});
+
 test('after a lost reply the Facebook button stops saying it is being made', async t => {
   // a 120 s video: too long for a Facebook Reel, so the Facebook row offers the 90 s copy
   const p = await open(t, 'approved', (d) => ({ ...d, render: { id: 'r1', duration_s: 120 } }));
