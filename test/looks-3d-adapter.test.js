@@ -69,9 +69,9 @@ test('start writes the one-line spec and queues ONE engine.reels preview job tha
   assert.equal(checked.range.f1, 180, 'the range is the whole one-line reel on the frame grid');
 });
 
-test('guard (green before and after, P07 C3): the default spec start writes is byte for byte what it was, on the hero3d scene; no action and no contact time reach it', (t) => {
+test('guard (green before and after, P07 C3): the default spec start writes is byte for byte what it was, on the hero3d scene; "word" is that default and no contact time reaches it', (t) => {
   const w = world(t);
-  startShot(w.ctx, w.shot, { seconds: 6, action: 'repair', seatT: 3 }); // the adapter passes neither: only the one-line hero spec is written
+  startShot(w.ctx, w.shot, { seconds: 6, action: 'word', seatT: 3 }); // Repair has its own tests (looks-3d-repair-choice.test.js)
   const [row] = rows(w.db);
   assert.equal(
     fs.readFileSync(path.join(row.payload.projectDir, w.specName), 'utf8'),

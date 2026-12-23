@@ -1,5 +1,5 @@
 // 3D: a shot is a small engine.reels PREVIEW job for a one-line spec (src/reels/spec-from-line.js) written into
-// <reels folder>/_shots/<video id>/<line id>/<words hash>.spec.json. The engine job is the one the engine routes queue (retries, stop,
+// <reels folder>/_shots/<video id>/<line id>/<words hash>.spec.json (<words hash>.repair.spec.json when he chose Repair). The engine job is the one the engine routes queue (retries, stop,
 // progress, disk and memory guards, the preview file), so a shot does not run the engine inside a shot.render job. Nothing is
 // enqueued from inside a job: the state of a shot is read from its job row. The disclosure flags are the server's own (DISCLOSURE).
 // A line can also have a MASTER job (P06 C1: the full-size picture, start(..., { master: true }), no range, one attempt): its state is read on its own
@@ -19,12 +19,11 @@ import { reelsProjectsRoot } from '../../web/reels-paths.js';
 import { lookSamples } from '../history.js';
 import { FIX, GONE, aheadOf, heavyQueue, plainFailure } from '../shot-rows.js';
 import { lineHash } from '../text-hash.js';
-import { threeDJobs } from '../three-d-jobs.js';
+import { actionNow, specNameOf, threeDJobs } from '../three-d-jobs.js';
 import { availableFrom, status } from './shared.js';
 
 const ACTIVE = Object.freeze(['queued', 'running', 'paused']);
 const fold = (s) => (process.platform === 'win32' ? String(s).toLowerCase() : String(s));
-const specName = (textHash) => `${textHash}.spec.json`;
 
 /** The words of the line this shot was asked for, from the script now; else the shot is out of date (a rewrite reuses line ids). */
 function narrationOf(db, shot) {
@@ -35,13 +34,15 @@ function narrationOf(db, shot) {
 }
 
 /**
- * The newest job of this shot (its line, and a spec named for the words) that was not cancelled, or null, from `jobs` (threeDJobs).
- * `mode` ('preview' | 'master'): only that mode's jobs; absent, a job of any mode (the start guard: one shot has one active job).
- * The spec is named for the words only, not for the length: an old preview of the same words made at another length stays "ready"
+ * The newest job of this shot (its line, and a spec named for the words and the choice the line has now: Word or Repair) that was not cancelled, or null, from `jobs` (threeDJobs).
+ * `mode` ('preview' | 'master'): only that mode's jobs; absent, a job of any mode and either choice (the start guard: one shot has one active job).
+ * The spec is not named for the length: an old preview of the same words made at another length stays "ready"
  * until the shot is made again.
  */
 function jobOf(jobs, shot, mode) {
-  const found = jobs.find((j) => (mode === undefined || j.mode === mode) && j.row.status !== 'cancelled' && fold(j.lineId) === fold(shot.lineId) && fold(j.specName) === fold(specName(shot.textHash)));
+  const actions = mode === undefined ? ['word', 'repair'] : [actionNow(jobs, shot)];
+  const names = actions.map((action) => fold(specNameOf(shot.textHash, action)));
+  const found = jobs.find((j) => (mode === undefined || j.mode === mode) && j.row.status !== 'cancelled' && fold(j.lineId) === fold(shot.lineId) && names.includes(fold(j.specName)));
   return found?.row ?? null;
 }
 
@@ -96,13 +97,15 @@ function statusOfRow(db, shot, row, known, master) {
 
 function start(ctx, shot, opts = {}) {
   const root = ctx.reelsRoot ?? reelsProjectsRoot();
-  const active = jobOf(threeDJobs(ctx.db, shot.contentId, { root }), shot);
+  const jobs = threeDJobs(ctx.db, shot.contentId, { root });
+  const active = jobOf(jobs, shot);
   if (active && ACTIVE.includes(active.status)) {
     throw new AppError('shot_job_exists', 'This shot is already being made.', { status: 409, hint: 'Wait for it to finish.', details: { jobId: active.id } });
   }
   const narration = narrationOf(ctx.db, shot);
-  const { spec, files } = specFromLine({ line: { lineId: shot.lineId, narration }, timing: { seconds: secondsFor(opts.seconds, narration) } });
-  const { projectDir, specFile } = writeShotSpec({ root, contentId: shot.contentId, lineId: shot.lineId, specName: specName(shot.textHash), spec, files });
+  const action = opts.action ?? actionNow(jobs, shot) ?? 'word'; // his choice; not said (a master, "Make the rest"): the one the line has
+  const { spec, files } = specFromLine({ line: { lineId: shot.lineId, narration }, timing: { seconds: secondsFor(opts.seconds, narration) }, ...(action === 'word' ? {} : { action }) });
+  const { projectDir, specFile } = writeShotSpec({ root, contentId: shot.contentId, lineId: shot.lineId, specName: specNameOf(shot.textHash, action), spec, files });
   const master = opts.master === true; // the full-size shot: no range, and one attempt (a failed one is not run again by itself)
   // A master keeps the hash and the length of the spec it is made from: the next start of this line rewrites the same spec file, and saving must use these.
   const made = master ? { specSha256: sha256(fs.readFileSync(specFile)), specSeconds: spec.duration } : { range: { start: 0, end: spec.duration } };

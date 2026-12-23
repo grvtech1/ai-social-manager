@@ -1,7 +1,7 @@
 // "Make it again" for one shot (P1D D3): what POST /api/content/:id/shots/:lineId/remake does. The checks run in a fixed order and
 // each refusal says what to do. Your face and Text card are ready at once (no job, no cost); Real screen queues one shot.render job.
 // Nothing here adds a version, changes a look, takes an approval back or records a pick: a remake only adds a job row.
-//   remakeShot(ctx, contentId, lineId, { look? }, { checks, deps }) -> { status: 200 | 202, data: { shot, job } }
+//   remakeShot(ctx, contentId, lineId, { look?, action? }, { checks, deps }) -> { status: 200 | 202, data: { shot, job } }
 //   masterShot(ctx, contentId, lineId, { versionId }, { checks, deps }) -> the same, for the full-size picture of a 3D shot (see below)
 // 404 unknown video or line; 409 not_make_video / no script, no_look, look_unavailable, shot_job_exists, shot_queue_full, remake_cap, clip_limit (a third AI clip line), clip_run_active (one AI clip at a time),
 // capture_required (a demo step with no proof of its own), plays_recording (Real screen on a line that plays his recording).
@@ -174,7 +174,7 @@ export async function remakeShot(ctx, contentId, lineId, body, { checks, deps })
     if (look === 'clip') assertClipRoom(db, shot, { pkg, n: line.n });
     // The length the board shows for this line (measured voice, else script pace): the same one the 3D length check and freshness use.
     const { seconds } = lineTiming(view, voiceOf(db, ctx.dataDir, contentId, pkg), index);
-    const started = startShot(ctx, shot, { seconds, fresh: madeBefore(db, shot), written: body.shot ?? null });
+    const started = startShot(ctx, shot, { seconds, fresh: madeBefore(db, shot), written: body.shot ?? null, action: body.action }); // action: a 3D shot only (Word or Repair)
     // The engine's queue is full (3D): a wait, not a failure. Nothing was queued; the same press may be tried again.
     if (!started.job) return { status: 200, data: { shot: { lineId, look, state: started.state, position: null, ahead: [] }, job: null, wait: started.wait } };
     return { status: 202, data: { shot: summary(db, shot), job: { id: started.job.id, status: started.job.status } } };

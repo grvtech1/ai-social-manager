@@ -659,11 +659,19 @@ export const STRINGS = Object.freeze({
     previewOnlyHint: 'You can look at it, but it cannot go into the video yet.',
     freshStale: 'Out of date: the voice is a different length now. Make it again to match.',
     freshUnverified: 'Length not checked.',
+    three: Object.freeze({ // what a 3D shot shows: his choice on the line
+      label: 'What the 3D shot shows',
+      word: 'Word',
+      repair: 'Repair',
+      hint: 'Word: one big word from this line. Repair: a part slides into place and locks, with no word.',
+      old: 'This shot still shows your old choice. Press "Make it again" to change it.',
+    }),
     // The full-size 3D shot (P06 C1): drawn only while Settings, Reel engine, "Save finished 3D shots" is on. Every saved-shot reason ends with pickKept.
     full: Object.freeze({
       notSaved: 'Not saved yet.',
       make: 'Make full-size shot',
       previewWait: 'The preview is still being made. Wait for it to finish.',
+      choiceWait: 'Make the preview with your new choice first.',
       making: 'Making the full-size shot.',
       remakeWait: 'Wait for the full-size shot to finish.',
       failed: 'The full-size shot could not be made.',
@@ -683,6 +691,7 @@ export const STRINGS = Object.freeze({
         wrong_size: 'The saved file changed. Make the shot again.',
         wrong_duration: 'Your voice is now longer or shorter than this shot. Make the shot again.',
         wrong_text: 'The words of this line changed. Make the shot again.',
+        wrong_action: 'The saved shot shows the other choice (Word or Repair). Make the full-size shot again.',
         wrong_project: 'This shot belongs to another video.',
         file_missing: 'The file is missing. Plug the drive back in, or make the shot again.',
         not_in_uploads: 'The file is missing. Plug the drive back in, or make the shot again.',

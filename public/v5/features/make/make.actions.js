@@ -53,6 +53,10 @@ const plainText = (v, fallback) => (typeof v === 'string' && v.trim() ? v.trim()
 /** The remake answer when the engine's queue was full (state "wait", no job): what to show on that shot, else null. */
 const waitOf = (lineId, answer) => (answer?.shot?.state === 'wait' ? { lineId, message: plainText(answer.wait?.message, M.waitTitle), fix: plainText(answer.wait?.fix, M.fixGeneric) } : null);
 
+/** What he chose for the line's 3D shot since the last make ([]: nothing, or the line is not 3D), and the choices without this line's once a job took it (a full queue took nothing). */
+const threeOf = (ctx, lineId) => (lineNow(ctx, lineId)?.look === '3d' && ctx.ui.threeAction?.[lineId] ? [ctx.ui.threeAction[lineId]] : []);
+const threeSent = (ctx, lineId, answer) => (answer?.shot?.state === 'wait' ? {} : { threeAction: Object.fromEntries(Object.entries(ctx.ui.threeAction ?? {}).filter(([k]) => k !== lineId)) });
+
 /** The selected shot: his look pick, Make it again, Undo last change. Each reads the line's newest rev when it runs. */
 function shotActions(ctx, run, undoPick) {
   const selected = () => selectedLine(ctx.state, ctx.ui.selected);
@@ -64,6 +68,13 @@ function shotActions(ctx, run, undoPick) {
       await ctx.calls.setLook(ctx.id, l.lineId, look, now.rev);
       ctx.set(withSession(ctx, { changes: [...ctx.ui.session.changes, { lineId: l.lineId, from: now.look, to: look }] }));
     }, () => unmarked(ctx, l.lineId));
+  }
+  /** Word or Repair for the selected 3D shot: only remembered here (no job, no call); Make it again sends it. */
+  function pickAction(action) {
+    const l = selected();
+    if (!l) return;
+    ctx.set({ threeAction: { ...ctx.ui.threeAction, [l.lineId]: action } });
+    ctx.draw();
   }
   /** What he typed in the "What the clip shows" box: only for a clip line the script wrote no shot for. */
   const typedShot = (lineId) => {
@@ -94,9 +105,9 @@ function shotActions(ctx, run, undoPick) {
   }
   const remake = (lineId) => run('shot', `remake:${lineId}`, async () => {
     const words = typedShot(lineId);
-    const answer = await ctx.calls.remake(ctx.id, lineId, null, words, ctx.state.versionId);
+    const answer = await ctx.calls.remake(ctx.id, lineId, null, words, ctx.state.versionId, ...threeOf(ctx, lineId));
     sent(lineId, answer, words);
-    ctx.set({ wait: waitOf(lineId, answer) });
+    ctx.set({ wait: waitOf(lineId, answer), ...threeSent(ctx, lineId, answer) });
   }, () => ({ remaking: lineId, wait: null, ...unmarked(ctx, lineId) }));
   /**
    * The full-size 3D shot (P06 C1). A full queue comes back as the same wait as Make it again. The job's id is remembered from the answer that
@@ -167,7 +178,7 @@ function shotActions(ctx, run, undoPick) {
       ctx.set(withSession(ctx, { changes: ctx.ui.session.changes.filter((_, k) => k !== at) }));
     });
   }
-  return { pickLook, remake, master, promote, reuse, typeFrom, typeShot, discardShotDraft, sideUndo };
+  return { pickLook, pickAction, remake, master, promote, reuse, typeFrom, typeShot, discardShotDraft, sideUndo };
 }
 
 /** The whole video: Mix, One look, Undo of a pick, Make the rest, Pick looks for lines with none. */
@@ -199,7 +210,8 @@ function looksActions(ctx, run) {
     for (const c of heavyNotMade(ctx.state)) {
       let answer = null;
       try {
-        answer = await ctx.calls.remake(ctx.id, c.lineId, null, null, versionId);
+        answer = await ctx.calls.remake(ctx.id, c.lineId, null, null, versionId, ...threeOf(ctx, c.lineId));
+        ctx.set(threeSent(ctx, c.lineId, answer));
       } catch (err) {
         if (err?.code !== 'clip_run_active') first = first ?? err;
       }

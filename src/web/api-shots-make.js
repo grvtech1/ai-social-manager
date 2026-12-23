@@ -1,7 +1,8 @@
 // The routes of one shot on the Make screen (P1D D3). A shot is never part of the script version: none of these adds a version or
 // touches an approval.
-//   POST /api/content/:id/shots/:lineId/remake            { look?, shot?, versionId } -> 202 { shot, job } (200 { shot, job: null } for Your face and Text card)
+//   POST /api/content/:id/shots/:lineId/remake            { look?, shot?, action?, versionId } -> 202 { shot, job } (200 { shot, job: null } for Your face and Text card)
 //                                                          `shot` = what an AI clip shows, when the script has not written it (cleanShot checks it)
+//                                                          `action` = what a 3D shot shows: word | repair (none said: the choice the line has, else word)
 //   POST /api/content/:id/shots/:lineId/master            { versionId } -> 202 { shot, job } (200 { shot, job: null, wait } when the engine queue is full): the full-size 3D shot (P06 C1)
 //   POST /api/content/:id/shots/:lineId/promote           { versionId, jobId } -> { assetId, state: 'saved', next }: saves that finished master to the line (P06 C1)
 //                                                          both are behind the switch engineReels.shotPromotion (409 promotion_off while it is off), laptop only
@@ -36,7 +37,7 @@ const PICTURES = Object.freeze(['jpeg', 'png']);
 const SHOT_TEXT_MAX = 1000; // a sane size for the body; the real rules (length, no web address, no private detail) are cleanShot's
 
 // versionId = GET Make's versionId; optional here so an older page is told to reload (409 from remakeShot), never served.
-const RemakeBody = z.object({ look: z.enum(LOOK_KEYS).optional(), shot: z.string().max(SHOT_TEXT_MAX).optional(), versionId: z.string().regex(ID).optional() }).strict();
+const RemakeBody = z.object({ look: z.enum(LOOK_KEYS).optional(), shot: z.string().max(SHOT_TEXT_MAX).optional(), action: z.enum(['word', 'repair']).optional(), versionId: z.string().regex(ID).optional() }).strict();
 
 const MasterBody = z.object({ versionId: z.string().regex(ID) }).strict();
 const PromoteBody = z.object({ versionId: z.string().regex(ID), jobId: z.string().regex(ID) }).strict();
@@ -78,7 +79,7 @@ function parseBody(schema, raw) {
 function parseRemake(raw) {
   const parsed = RemakeBody.safeParse(raw);
   if (!parsed.success) throw invalid('Send nothing, or a look from the list (and for an AI clip, what it shows)', parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })));
-  return Object.freeze({ look: parsed.data.look ?? null, shot: parsed.data.shot ?? null, versionId: parsed.data.versionId ?? null });
+  return Object.freeze({ look: parsed.data.look ?? null, shot: parsed.data.shot ?? null, action: parsed.data.action, versionId: parsed.data.versionId ?? null });
 }
 
 /** The AI clip of this video as an MP4 inside the uploads folder: by its id AND this video AND its kind, never by a path. */

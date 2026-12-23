@@ -215,6 +215,9 @@
 .mk-reuse label { font-size: 13px; font-weight: 700; color: var(--ink); }
 .mk-reuse input { width: 100%; min-height: 40px; padding: 8px 10px; border: 1.5px solid var(--line); border-radius: 10px; background: var(--card); color: var(--ink); }
 .mk-reuse input:disabled { background: var(--well); color: var(--muted); }
+.mk-three { display: grid; gap: 4px; justify-items: start; }
+.mk-three .mk-mode { margin-left: 0; }
+.mk-three-h { font-size: 13px; font-weight: 700; color: var(--ink); }
 .mk-watch a { font-size: 13px; font-weight: 700; color: var(--link); text-decoration: underline; }
 .mk-laptop { font-size: 12.5px; font-weight: 700; color: var(--warn-ink); }
 .mk-wait { font-size: 12.5px; font-weight: 700; color: var(--warn-ink); }
