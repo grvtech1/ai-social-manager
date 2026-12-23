@@ -5,12 +5,12 @@ export const MIN_SAMPLE = 3;
 const count = value => Number.isFinite(value) && value >= 0 ? value : null;
 
 // Only rankings can use a reading outside the snapshot window. A recorded zero wins over plays.
-function views(post, latest = false) {
+export function views(post, latest = false) {
   const snapshot = count(post.raw?.views) ?? (post.platform === 'facebook' ? count(post.raw?.plays) : null);
   return latest ? count(post.latest?.value) ?? snapshot : snapshot;
 }
 
-function postsInWindow(posts, now, days) {
+export function postsInWindow(posts, now, days) {
   if (!Number.isFinite(days) || days <= 0) throw new RangeError('Expected a positive number of days');
   const seen = new Set();
   return posts.filter(p => {
