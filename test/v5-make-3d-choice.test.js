@@ -1,0 +1,112 @@
+// The Make screen: on a 3D line he chooses what the 3D shot shows, "Word" (the default) or "Repair". The choice goes out with "Make it again"; until then an older
+// preview is marked as showing the old choice and the full-size shot waits. Pure views, the data layer and the actions; no browser.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { fromMake } from '../public/v5/features/make/make.data.js';
+import { detailView } from '../public/v5/features/make/detail.view.js';
+import { fullShot, selectedLine } from '../public/v5/features/make/shot.model.js';
+import { createActions } from '../public/v5/features/make/make.actions.js';
+import { makeApi } from '../public/v5/features/make/make.api.js';
+
+globalThis.document = { querySelector: () => null, addEventListener() {} };
+globalThis.window = { addEventListener() {}, location: { hash: '' } };
+const { createEvents } = await import('../public/v5/features/make/make.route.js');
+
+const FIX = JSON.parse(fs.readFileSync(new URL('./fixtures/v5-make.json', import.meta.url), 'utf8'));
+const make = (shot = {}, change = (m) => m) => fromMake(change({ ...structuredClone(FIX.make), shots: structuredClone(FIX.make.shots).map((s, i) => (i === 3 ? { ...s, ...shot } : s)) }), { estimates: structuredClone(FIX.estimates), preflight: FIX.preflight }); // l4: a 3D shot that is ready
+const view = (state, ui = {}, id = 'l4') => String(detailView(state, selectedLine(state, id), ui));
+const button = (markup, act) => new RegExp(`<button[^>]*data-act="${act}"[^>]*>`).exec(markup)?.[0] ?? '';
+const OLD = /This shot still shows your old choice\./;
+
+test('only a 3D line has the choice, and Word is on by default', () => {
+  const markup = view(make());
+  assert.match(button(markup, 'three-word'), /aria-pressed="true"/);
+  assert.match(button(markup, 'three-repair'), /aria-pressed="false"/);
+  assert.match(markup, /What the 3D shot shows/);
+  assert.doesNotMatch(markup, OLD);
+  assert.equal(button(view(make(), {}, 'l3'), 'three-word'), '');
+});
+
+test('the choice the shot was made with is the one that is on; an unknown value is Word', () => {
+  assert.match(button(view(make({ action: 'repair' })), 'three-repair'), /aria-pressed="true"/);
+  assert.match(button(view(make({ action: 'explode' })), 'three-word'), /aria-pressed="true"/);
+});
+
+test('a new choice marks the made shot as the old one and holds the full-size shot and its save until the preview is made again', () => {
+  const master = (state) => make({ master: { state } }, (m) => ({ ...m, shotPromotion: true }));
+  const ui = { threeAction: { l4: 'repair' } };
+  const markup = view(master('none'), ui);
+  assert.match(button(markup, 'three-repair'), /aria-pressed="true"/);
+  assert.match(markup, OLD);
+  assert.match(button(markup, 'master'), /disabled/);
+  assert.match(button(view(master('ready'), ui), 'promote'), /disabled/);
+  assert.match(markup, /Make the preview with your new choice first\./);
+  assert.doesNotMatch(button(view(master('none')), 'master'), /disabled/);
+  assert.doesNotMatch(view(master('none'), { threeAction: { l4: 'word' } }), OLD, 'back to what it shows: nothing is old');
+  assert.doesNotMatch(view(make({ state: 'none' }), ui), OLD, 'nothing made yet: nothing is old');
+});
+
+test('a saved shot of the other choice says why it does not go in', () => {
+  const state = make({ master: { state: 'none' }, saved: { verdict: 'stale', reason: 'wrong_action' } }, (m) => ({ ...m, shotPromotion: true }));
+  assert.match(fullShot(state, selectedLine(state, 'l4')).reason, /^The saved shot shows the other choice \(Word or Repair\)\./);
+});
+
+test('the choice is off on the phone and while the shot is being made', () => {
+  assert.match(button(view(make({}, (m) => ({ ...m, canWrite: false }))), 'three-repair'), /disabled/);
+  assert.match(button(view(make({ state: 'making' })), 'three-repair'), /disabled/);
+  assert.match(button(view(make({ master: { state: 'making' } }, (m) => ({ ...m, shotPromotion: true }))), 'three-repair'), /disabled/);
+});
+
+function screen(remake, shot = {}) {
+  const state = make(shot);
+  const box = { ui: { selected: 'l4', busy: false, session: { changes: [], mixPickId: null } } };
+  const ctx = {
+    id: 'cnt_makefixture01', get state() { return state; }, get ui() { return box.ui; }, set: (patch) => { box.ui = { ...box.ui, ...patch }; },
+    draw() {}, $: () => null, go() {}, calls: { remake }, refresher: { wrote() {} }, poller: { resume() {}, kick() {} }, refreshAfterChange: async () => {},
+  };
+  return { box, ctx, actions: createActions(ctx) };
+}
+
+test('Make it again sends the choice he made, forgets it once the job is taken, and keeps it when the queue was full', async () => {
+  const sent = [];
+  let answer = { shot: { state: 'wait' }, wait: {} };
+  const s = screen(async (...args) => { sent.push(args[5]); return answer; });
+  await s.actions.remake('l4');
+  s.actions.pickAction('repair');
+  await s.actions.remake('l4');
+  assert.equal(s.box.ui.threeAction.l4, 'repair', 'a full queue took nothing');
+  answer = { shot: { state: 'queued' }, job: { id: 'job_1' } };
+  await s.actions.remake('l4');
+  assert.deepEqual(sent, [undefined, 'repair', 'repair'], 'no choice made: none is sent');
+  assert.equal(s.box.ui.threeAction.l4, undefined);
+});
+
+test('Make the rest sends the choice of a 3D line that has no shot yet', async () => {
+  const sent = [];
+  const s = screen(async (id, lineId, look, words, versionId, action) => { sent.push([lineId, action]); return { shot: { state: 'queued' } }; }, { state: 'none' });
+  s.actions.pickAction('repair');
+  await s.actions.makeRest();
+  assert.deepEqual(sent.find(([lineId]) => lineId === 'l4'), ['l4', 'repair']);
+  assert.ok(sent.filter(([lineId]) => lineId !== 'l4').every(([, action]) => action === undefined));
+  assert.equal(s.box.ui.threeAction.l4, undefined);
+});
+
+test('the call carries the choice only when there is one', async () => {
+  const bodies = [];
+  const api = makeApi(async (method, url, body) => { bodies.push(body); });
+  await api.remake('c1', 'l4', null, null, 'v1', 'repair');
+  await api.remake('c1', 'l4', null, null, 'v1');
+  assert.deepEqual(bodies, [{ action: 'repair', versionId: 'v1' }, { versionId: 'v1' }]);
+});
+
+test('a press on Word or Repair reaches the choice', () => {
+  const picked = [];
+  const ctx = { actions: { pickAction: (a) => picked.push(a) }, player: {}, state: make(), ui: { selected: 'l4' } };
+  const events = createEvents(ctx, {});
+  for (const act of ['three-repair', 'three-word']) {
+    const el = { dataset: { act }, disabled: false, getAttribute: () => null, hasAttribute: () => false, matches: () => false };
+    events.onClick({ target: { closest: () => el } });
+  }
+  assert.deepEqual(picked, ['repair', 'word']);
+});

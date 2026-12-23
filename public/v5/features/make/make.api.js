@@ -42,9 +42,10 @@ export const makeApi = (api) => Object.freeze({
   },
   // Makes this one shot again (no version, no approval change). Answer: { shot: { lineId, look, state, position, ahead }, job }.
   // `shot` = what an AI clip shows, when the script wrote none (the server checks it and says what is wrong in plain words).
-  remake: (id, lineId, look = null, shot = null, versionId = null) => {
+  // `action` = what a 3D shot shows ('word' | 'repair'), only when he chose it.
+  remake: (id, lineId, look = null, shot = null, versionId = null, action = null) => {
     const said = typeof shot === 'string' ? shot.trim() : '';
-    return api('POST', `/api/content/${enc(id)}/shots/${enc(lineId)}/remake`, { ...(look ? { look } : {}), ...(said ? { shot: said } : {}), ...withVersion(versionId) });
+    return api('POST', `/api/content/${enc(id)}/shots/${enc(lineId)}/remake`, { ...(look ? { look } : {}), ...(said ? { shot: said } : {}), ...(action ? { action } : {}), ...withVersion(versionId) });
   },
   // The full-size 3D shot (P06 C1; laptop only, behind Settings, Reel engine, "Save finished 3D shots"). Makes it for the line: no version, no approval change.
   // Answer: { shot, job: { id, status } } when queued, or { shot: { state: 'wait' }, job: null, wait: { message, fix } } when the engine's queue is full.

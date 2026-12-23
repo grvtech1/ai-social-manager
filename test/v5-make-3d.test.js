@@ -219,7 +219,10 @@ const NEW_WORDS = Object.freeze(['Not saved yet.', 'Make full-size shot', 'Makin
 // S12d: on the phone "Change this at the laptop" moved from the end of the side box to its top (next to the disabled buttons). The guard puts that one paragraph back where it was,
 // so every other byte of the panel is still pinned to the hash taken before the full-size shot existed.
 const LAPTOP_P = '<p class="mk-laptop" role="status">Change this at the laptop</p>';
-const asBefore = (panel) => (panel.includes(`<div class="box mk-side">${LAPTOP_P}`)
+// P06 repair: the Word or Repair box of a 3D line (test/v5-make-3d-choice.test.js) is taken out the same way: it is the only new markup.
+const CHOICE_BOX = /<div class="mk-three">[\s\S]*?<\/div>\s*<p class="mk-why">[^<]*<\/p><\/div>/;
+const asBefore = (whole) => laptopLast(whole.replace(CHOICE_BOX, ''));
+const laptopLast = (panel) => (panel.includes(`<div class="box mk-side">${LAPTOP_P}`)
   ? panel.replace(`<div class="box mk-side">${LAPTOP_P}`, '<div class="box mk-side">').replace(/<\/div><\/section>(\s*)$/, `${LAPTOP_P}</div></section>$1`) : panel);
 
 test('guard (green before and after): with the switch off a 3D line looks exactly as it did, the switch absent or false', () => {

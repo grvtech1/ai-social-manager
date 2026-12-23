@@ -11,14 +11,15 @@
 //     (clip-files.js clipPath) and one statSync per master, no file is read or hashed; the asset row is still there and still names the file that was hashed,
 //     the line has the words it had, and the file still has its stamp (else 409 file_changed, nothing is written)
 // `lines` = [{ lineId, look, textHash, seconds, block? }] (seconds = the line's length now, as make-state's shotLines; block = shot-blocks.js: no saved shot is read for it).
-// Only the newest saved shot of a line's words counts.
+// Only the newest saved shot of a line's words counts; on a 3D line, one that shows the choice the line has now (Word or Repair: three-d-rows.js savedFor).
 import { AppError, conflict } from '../core/errors.js';
 import { clipPath } from './clip-files.js';
 import { shotSeconds } from './line-seconds.js';
 import { fitsLook, readShot, takesShot } from './shot-manifest.js';
 import { HASH_CAP_MS, recordedFacts, sameStamp, verifyMaster } from './shot-master.js';
 import { lineHash } from './text-hash.js';
-import { savedShots } from './three-d-rows.js';
+import { actionNow, threeDJobs } from './three-d-jobs.js';
+import { savedFor, savedShots } from './three-d-rows.js';
 
 const EMPTY = Object.freeze({});
 const SHOW = 'full'; // a master is 9:16, so it plays full screen, as an AI clip made 9:16
@@ -39,8 +40,10 @@ function candidates(db, contentId, lines) {
   const mine = lines.filter((l) => takesShot(l.look) && !l.block);
   if (!mine.length) return [];
   const saved = savedShots(db, contentId); // the newest first
+  const jobs = saved.length ? threeDJobs(db, contentId) : [];
   return mine.flatMap((line) => {
-    const found = saved.find((s) => s.shot.line?.contentId === contentId && s.shot.line?.lineId === line.lineId && s.shot.line?.textHash === line.textHash && fitsLook(line.look, s.shot));
+    const list = saved.filter((s) => s.shot.line?.contentId === contentId && s.shot.line?.lineId === line.lineId && s.shot.line?.textHash === line.textHash && fitsLook(line.look, s.shot));
+    const found = savedFor(list, actionNow(jobs, line));
     return found ? [{ line, found }] : [];
   });
 }

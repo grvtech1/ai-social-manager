@@ -124,6 +124,19 @@ export function sideButtons(state, line, session = {}) {
   });
 }
 
+// ---- what the 3D shot shows: Word (the default) or Repair ----
+/**
+ * null for a line that is not 3D, else { on: 'word' | 'repair', changed, off (the phone), wait (a shot of the line is being made) }. `draft` = what he chose since
+ * the last make (it goes out with Make it again); without one, what the shot shows now. changed = there is a shot and it shows the other choice.
+ */
+export function threeChoice(state, line, draft) {
+  if (line?.look !== '3d') return null;
+  const shot = shotOf(state, line.lineId, '3d');
+  const made = shot?.action ?? 'word';
+  const on = draft ?? made;
+  return Object.freeze({ on, changed: on !== made && shot !== null && shot.state !== 'none', off: !state.canWrite, wait: MASTER_ACTIVE.has(shot?.state) || MASTER_ACTIVE.has(shot?.master?.state) });
+}
+
 // ---- the full-size 3D shot (P06 C1) ----
 const F = M.full;
 const PREVIEW_ACTIVE = new Set(['queued', 'making', 'paused']);
@@ -151,11 +164,11 @@ const pickWhy = (kind, saved) => fmt(R.why[saved?.reason] ?? R.why.digest_mismat
  * What a 3D line (or a Paper line with a drawing he chose) says about its full-size shot, or null when it says nothing (the line looks as it always did).
  * { say, detail, reason, note, off, button: { act: 'master' | 'promote', label, off (phone), why (a reason shown beside a waiting button) } | null }
  * Switch on (state.shotPromotion) and the shot has a `master`: the state sentence and its one button. Switch off: only a line that already has a saved
- * shot (`saved`, no `master`) says the one off sentence, and has no button. ui = { savedNow: [lineIds saved in this visit] }.
+ * shot (`saved`, no `master`) says the one off sentence, and has no button. ui = { savedNow: [lineIds saved in this visit], draft (his new choice, threeChoice) }: with a new choice the buttons wait for its preview.
  * A line with a `pick` (a file he chose, already full size) says the saved states only: Saved, or why not and "Your pick is kept."; it has no make steps.
  * `note` = what the file is, for a picked still ("Finished image. Not editable.").
  */
-export function fullShot(state, line, { savedNow = [] } = {}) {
+export function fullShot(state, line, { savedNow = [], draft } = {}) {
   const shot = line?.look === '3d' || line?.look === 'riso' ? shotOf(state, line.lineId, line.look) : null;
   if (!shot) return null;
   const say = (fields) => Object.freeze({ say: '', detail: '', reason: '', note: '', off: '', button: null, ...fields });
@@ -170,10 +183,11 @@ export function fullShot(state, line, { savedNow = [] } = {}) {
   if (!master) return null;
   const phone = !state.canWrite;
   const shut = line.long3d === true || Boolean(line.block); // the server would refuse it (over 15 seconds, or a shot the video never plays): off, and the sentence under the buttons says why
-  const make = (label) => Object.freeze({ act: 'master', label, off: phone || shut, why: PREVIEW_ACTIVE.has(shot.state) ? F.previewWait : '', see: shut && !phone ? 'mk-reuse-why' : '' });
+  const old = threeChoice(state, line, draft)?.changed ? F.choiceWait : '';
+  const make = (label) => Object.freeze({ act: 'master', label, off: phone || shut, why: PREVIEW_ACTIVE.has(shot.state) ? F.previewWait : old, see: shut && !phone ? 'mk-reuse-why' : '' });
   switch (master.state) {
     case 'queued': case 'making': case 'paused': return say({ say: F.making, detail: masterDetail(master) });
-    case 'ready': return say({ say: F.ready, button: Object.freeze({ act: 'promote', label: F.save, off: phone, why: '' }) });
+    case 'ready': return say({ say: F.ready, button: Object.freeze({ act: 'promote', label: F.save, off: phone, why: old }) });
     case 'failed': return say({ say: F.failed, reason: F.failWhy[master.error?.why] ?? '', button: make(M.state.tryAgain) });
     case 'saved': {
       if (shot.saved?.verdict === 'verified') return say({ say: savedNow.includes(line.lineId) ? F.savedChecks : F.saved });

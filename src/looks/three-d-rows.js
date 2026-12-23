@@ -15,6 +15,7 @@
 //            ('saved' = this line has a saved shot of the words it has now, whatever its verdict below; a saved shot of other words leaves the job's state)
 //   saved  = the reader's verdict { verdict, reason } (shot-manifest.js readShot) of the newest saved shot of this line, or null; the file is looked at (place, size)
 //            but not hashed again here: the sha256 and the facts are the ones recorded when it was saved
+// A row whose shot is Repair (his choice) also has `action: 'repair'`; Word, the default, says nothing.
 import { parseJson } from '../core/util.js';
 import { threeD } from './adapters/3d.js';
 import { shotSeconds } from './line-seconds.js';
@@ -22,7 +23,7 @@ import { fitsLook, readShot } from './shot-manifest.js';
 import { recordedFacts } from './shot-master.js';
 import { heavyQueue } from './shot-rows.js';
 import { masterThere, previewThere, scratchDirOf } from './three-d-preview.js';
-import { threeDJobs } from './three-d-jobs.js';
+import { actionNow, threeDJobs } from './three-d-jobs.js';
 
 /** The saved shots of this video, the last saved first: [{ row, shot }] (the manifest of each, as saved). */
 export function savedShots(db, contentId) {
@@ -36,12 +37,26 @@ export function savedShots(db, contentId) {
 }
 
 /**
+ * The saved shot that counts among `list` (one line's saved shots of its words now, the newest first): the newest one, but a shot this app made only when it
+ * shows `action` ('word' | 'repair', actionNow; null = not known: any). A file he chose counts only while it is the newest: it never comes back for a shot that does not fit.
+ */
+export const savedFor = (list, action) => list.find(({ shot }, i) => (shot.origin?.route === '3d-kit'
+  ? action === null || (shot.origin.template === 'repair3d') === (action === 'repair')
+  : i === 0));
+
+const OTHER_CHOICE = Object.freeze({ verdict: 'stale', reason: 'wrong_action' });
+
+/**
  * The saved shot of this line that is read: the newest one of the words the line has now, else (for its verdict only) the newest of the line.
  * { verdict, current }: the reader's verdict ({ verdict, reason }, null when the line has no saved shot), and whether that shot is of the words now.
+ * A saved shot of these words that shows the other choice (Word or Repair) is stale: wrong_action.
  */
-function savedOf(saved, { contentId, lineId, textHash, seconds }) {
+function savedOf(saved, { contentId, lineId, textHash, seconds, action }) {
   const mine = saved.filter((s) => s.shot.line?.contentId === contentId && s.shot.line?.lineId === lineId && fitsLook('3d', s.shot)); // a drawing he chose for a Paper line is not this line's
-  const found = mine.find((s) => s.shot.line.textHash === textHash) ?? mine[0];
+  const ofWords = mine.filter((s) => s.shot.line.textHash === textHash);
+  const fits = savedFor(ofWords, action);
+  if (ofWords.length && !fits) return { verdict: OTHER_CHOICE, current: false };
+  const found = fits ?? mine[0];
   if (!found) return { verdict: null, current: false };
   const verdict = readShot(found.shot, { contentId, textHash, secondsWanted: shotSeconds(seconds), file: recordedFacts(found.row.path, found.shot.master, found.row.sha256) });
   return { verdict, current: found.shot.line.textHash === textHash };
@@ -69,8 +84,9 @@ export function withThreeDStates(db, shots, { contentId, versionId, lines, minut
     if (found.state === 'none') return shot; // no preview of these words: the line looks as it did (a saved shot of other words is not shown)
     const { state, progress, position, ahead, previewUrl, seconds, error } = found;
     const fresh = state === 'ready' ? { fresh: freshness(seconds, secondsOf.get(shot.lineId)) } : {};
-    const row = { ...shot, state, progress, position, ahead, previewUrl, seconds, error, ...fresh, minutesLeft: state === 'making' ? minutesFor(shot.look, shot.lineId) : null };
-    const mine = savedOf(savedList(), { contentId, lineId: shot.lineId, textHash: key.textHash, seconds: secondsOf.get(shot.lineId) });
+    const action = actionNow(known.jobs, key);
+    const row = { ...shot, state, progress, position, ahead, previewUrl, seconds, error, ...fresh, ...(action === 'repair' ? { action } : {}), minutesLeft: state === 'making' ? minutesFor(shot.look, shot.lineId) : null };
+    const mine = savedOf(savedList(), { contentId, lineId: shot.lineId, textHash: key.textHash, seconds: secondsOf.get(shot.lineId), action });
     // Switch off: only `saved`, and only for a line that has a saved shot (any words); no `master`. The screen reads "saved present, master absent" as the switch-off case.
     if (!promotion) return Object.freeze(mine.verdict ? { ...row, saved: mine.verdict } : row);
     return Object.freeze({ ...row, master: masterOf(threeD.status(db, key, { ...known, mode: 'master' }), mine), saved: mine.verdict });
