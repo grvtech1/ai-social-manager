@@ -93,13 +93,13 @@ async function fromHome(b, server, width) {
   const { js, send, wait } = b;
   await send('Emulation.setDeviceMetricsOverride', { width, height: width === 390 ? 844 : 900, deviceScaleFactor: 1, mobile: false });
   await send('Page.navigate', { url: server.base + '/?ui=3&width=' + width + '#/home' });
-  await wait('document.readyState === "complete" && !!document.querySelector("#topic") && !!document.querySelector(".board")');
+  await wait('document.readyState === "complete" && !!document.querySelector("#topic") && !!document.querySelector(".week")');
   const anchors = await js(`[...document.querySelectorAll('${link}')].map(e => {
     const r = e.getBoundingClientRect(); return [e.textContent.trim(), r.width, r.height, r.x + r.width / 2, r.y + r.height / 2];
   })`);
   assert.equal(anchors.length, 1, 'one Results link on Home');
   const [label, w, h, x, y] = anchors[0];
-  assert.equal(label, 'See results');
+  assert.equal(label, 'Results');
   assert.ok(w >= 44 && h >= 44 && x < width);
   for (const type of ['mousePressed', 'mouseReleased']) {
     await send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 });

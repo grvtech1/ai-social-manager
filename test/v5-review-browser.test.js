@@ -73,8 +73,8 @@ test('Review: the exact video first, plain checks, keyboard only, and nothing bu
   // No usable id: one sentence and a way back, both 44 px.
   await page.go('#/review/not%20an%20id', 'document.querySelector(".rv-page .board-state") !== null');
   assert.deepEqual(await page.evalJs('[...document.querySelectorAll(".rv-page .board-state .btn")].filter((e) => e.getBoundingClientRect().height < 44).length'), 0, 'way back under 44 px');
-  // Home shows 3 videos a column: any video in review it shows opens Review.
-  await page.go('#/home', 'document.querySelector(".board a.vl[href^=\'#/review/\']") !== null');
+  // Videos shows 3 videos a column: any video in review it shows opens Review.
+  await page.go('#/videos', 'document.querySelector(".board a.vl[href^=\'#/review/\']") !== null');
   await page.evalJs('document.querySelector(".board a.vl[href^=\'#/review/\']").click()');
   await page.wait('document.querySelector(".review-video") !== null');
   await page.guards(1440);

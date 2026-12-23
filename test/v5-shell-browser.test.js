@@ -1,7 +1,7 @@
 // App v5 P1A: the v5 Home in a real browser (src/media/cdp.js, headless Edge/Chrome) on a server with a throw-away data folder.
-// Checks: no CSP violation or script error, the 6 looks and 4 columns in one row at 1440 and 1280, no wrapped or overflowing
+// Checks: no CSP violation or script error, the 6 looks and 4 columns of Videos in one row at 1440 and 1280, no wrapped or overflowing
 // button, Tab order, the preflight band hidden when /api/preflight fails, and the prompt starting a real script job.
-// Screenshots (only when V5_SHOTS_DIR is set): home-1440.png and home-1280.png, full page. V5_SHOTS_DATA may point at a
+// Screenshots (only when V5_SHOTS_DIR is set): videos-1440.png and videos-1280.png, full page. V5_SHOTS_DATA may point at a
 // throw-away copy of a data folder (never the live one) so the shots show real numbers.
 import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
@@ -74,10 +74,12 @@ describe('v5 Home in the browser', { skip }, () => {
       await sleep(150);
     }
   };
-  const open = async (width, height) => {
+  const READY = { '#/home': 'document.querySelectorAll(".dy").length === 7', '#/videos': 'document.querySelectorAll(".col").length === 4' };
+  let opened = 0; // each opening is a fresh page (a changed fragment alone would keep the old one)
+  const open = async (width, height, hash = '#/home') => {
     await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
-    await send('Page.navigate', { url: `${base}/` });
-    await wait('document.readyState === "complete" && document.querySelectorAll(".col").length === 4 && !document.getElementById("view").hasAttribute("aria-busy")');
+    await send('Page.navigate', { url: `${base}/?n=${opened += 1}${hash}` });
+    await wait(`document.readyState === "complete" && ${READY[hash]} && !document.getElementById("view").hasAttribute("aria-busy")`);
     await sleep(400); // the preflight answer and the fonts
   };
   const press = async (key, code, vk, shift = false) => {
@@ -136,13 +138,13 @@ describe('v5 Home in the browser', { skip }, () => {
   });
 
   for (const [width, height] of [[1440, 900], [1280, 800]]) {
-    it(`at ${width}: the v5 shell, no CSP violation or error, looks and columns in one row, no wrapped button`, async () => {
-      await open(width, height);
+    it(`Videos at ${width}: the v5 shell, no CSP violation or error, looks and columns in one row, no wrapped button`, async () => {
+      await open(width, height, '#/videos');
       assert.equal(await evalJs('document.querySelector("link[href=\'/v5/css/home.css\']") !== null'), true, 'the v5 shell');
       assert.equal(await evalJs('document.querySelector("link[href*=\'/v2/css\']")'), null, 'no v2 CSS');
       assert.deepEqual(await evalJs('window.__csp'), []);
       assert.deepEqual(errors, []);
-      assert.equal(await evalJs('document.querySelector("h1").textContent'), "What's your next video about?");
+      assert.match(await evalJs('document.querySelector("h1").textContent'), /^My videos \d+ videos$/);
       assert.equal(await evalJs('document.querySelectorAll(".lk").length'), 6);
       assert.equal(await evalJs('new Set([...document.querySelectorAll(".lk")].map((e) => Math.round(e.getBoundingClientRect().top))).size'), 1, 'looks in one row');
       assert.equal(await evalJs('new Set([...document.querySelectorAll(".col")].map((e) => Math.round(e.getBoundingClientRect().top))).size'), 1, 'columns in one row');
@@ -152,60 +154,56 @@ describe('v5 Home in the browser', { skip }, () => {
       const lookImgs = await evalJs('Promise.all(["face","d3a","scr","riso","clip"].map((n) => fetch("/v5/looks/" + n + ".jpg").then((r) => r.status)))');
       assert.deepEqual(lookImgs, [200, 200, 200, 200, 200]);
       const counts = await evalJs('[...document.querySelectorAll(".col .ct")].map((e) => Number(e.textContent)).reduce((a, b) => a + b, 0)');
-      assert.equal(await evalJs('document.querySelector("h2.sec + .board") ? Number(document.querySelectorAll("h2.sec")[1].querySelector("span").textContent.match(/\\d+/)[0]) : -1'), counts, 'the column counts add up to the total');
-      const band = await evalJs('document.querySelectorAll("#preflight .band-row").length');
-      const chip = await evalJs('document.querySelector(".chip.needs")?.textContent ?? ""');
-      assert.equal(chip ? Number(chip.match(/\d+/)[0]) : 0, band, 'the chip counts the band rows');
+      assert.equal(await evalJs('document.querySelector("h1.sec + .board") ? Number(document.querySelector("h1.sec span").textContent.match(/\\d+/)[0]) : -1'), counts, 'the column counts add up to the total');
       if (SHOTS) {
         fs.mkdirSync(SHOTS, { recursive: true });
         const full = await evalJs('document.documentElement.scrollHeight');
         const shot = await send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true, clip: { x: 0, y: 0, width, height: Math.max(height, full), scale: 1 } });
-        fs.writeFileSync(path.join(SHOTS, `home-${width}.png`), Buffer.from(shot.data, 'base64'));
+        fs.writeFileSync(path.join(SHOTS, `videos-${width}.png`), Buffer.from(shot.data, 'base64'));
       }
     });
   }
 
-  it('at 390 (phone): no sideways scroll, nothing past the edge, no overlap, videos stacked, 2 looks per row', async () => {
-    await open(390, 844);
+  it('Videos at 390 (phone): no sideways scroll, nothing past the edge, no overlap, videos stacked, 2 looks per row', async () => {
+    await open(390, 844, '#/videos');
     assert.equal(await evalJs('document.documentElement.scrollWidth <= 390'), true, `no sideways scroll (page is ${await evalJs('document.documentElement.scrollWidth')} px)`);
-    const past = await evalJs('[...document.querySelectorAll(".top *, .band *, .looks *, .board *")].filter((e) => e.getClientRects().length && (e.getBoundingClientRect().right > 390.5 || e.getBoundingClientRect().left < -0.5)).map((e) => e.className + ":" + e.textContent.trim().slice(0, 20))');
-    assert.deepEqual(past, [], 'nothing in the top bar, band, looks or board sticks out of the screen');
+    const past = await evalJs('[...document.querySelectorAll(".top *, .looks *, .board *")].filter((e) => e.getClientRects().length && (e.getBoundingClientRect().right > 390.5 || e.getBoundingClientRect().left < -0.5)).map((e) => e.className + ":" + e.textContent.trim().slice(0, 20))');
+    assert.deepEqual(past, [], 'nothing in the top bar, looks or board sticks out of the screen');
     const clipped = await evalJs('[...document.querySelectorAll(".lk .tag, .vi .chip, .top .chip, .ch b, .vi b")].filter((e) => e.offsetParent && e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent.trim())');
     assert.deepEqual(clipped, [], 'no chip or title is cut');
     assert.equal(await evalJs('getComputedStyle(document.querySelector(".kbd")).display'), 'none', 'the Ctrl K hint is hidden');
-    const rects = await evalJs('(() => { const r = (s) => { const e = document.querySelector(s); if (!e) return null; const b = e.getBoundingClientRect(); return [b.left, b.top, b.right, b.bottom]; }; return { search: r(".search"), tr: r(".top .tr"), brand: r(".brand") }; })()');
-    const hit = (a, b) => a && b && a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
-    assert.equal(hit(rects.search, rects.tr), false, 'search and the needs pill do not overlap');
-    assert.equal(hit(rects.brand, rects.tr), false, 'brand and the needs pill do not overlap');
-    assert.ok(rects.search[2] - rects.search[0] > 300, 'the search box is wide enough to type in');
+    const box = () => evalJs('(() => { const b = document.querySelector(".search").getBoundingClientRect(); return [b.left, b.width, b.height]; })()');
+    assert.deepEqual((await box()).slice(1), [44, 44], 'the search is a button');
+    await evalJs('document.getElementById("search").focus()');
+    const [left, wide] = await box();
+    assert.ok(left >= 0 && wide > 300, 'and wide enough to type in once it is used');
+    await evalJs('document.getElementById("search").blur()');
     assert.equal(await evalJs('new Set([...document.querySelectorAll(".col")].map((e) => Math.round(e.getBoundingClientRect().top))).size'), 4, 'one video column per row');
     assert.ok(await evalJs('[...document.querySelectorAll(".col")].every((e) => e.getBoundingClientRect().width > 300)'), 'each column is full width');
     assert.equal(await evalJs('new Set([...document.querySelectorAll(".lk")].map((e) => Math.round(e.getBoundingClientRect().left))).size'), 2, '2 looks per row');
     assert.equal(await evalJs('(() => { const t = document.querySelector(".txtcard > span"); const g = document.querySelector(".txtcard .tag"); if (!t || !g) return true; const a = t.getBoundingClientRect(); const b = g.getBoundingClientRect(); return a.bottom <= b.top + 0.5; })()'), true, 'the sample text sits above its chip');
-    const stacked = await evalJs('[...document.querySelectorAll(".band-row")].filter((e) => e.querySelector(".fix")).every((e) => e.querySelector(".fix").getBoundingClientRect().top >= e.querySelector("b").getBoundingClientRect().bottom - 1)');
-    assert.equal(stacked, true, 'a banner fix sits under its message');
     assert.equal(await evalJs('(() => { const h = document.querySelector("h2.sec"); const s = h.querySelector("span"); const r = document.createRange(); r.selectNodeContents(h.firstChild); return s.getBoundingClientRect().top >= r.getBoundingClientRect().bottom - 1; })()'), true, 'the heading note sits under the heading');
     assert.deepEqual(errors, []);
     if (SHOTS) {
       fs.mkdirSync(SHOTS, { recursive: true });
       const full = await evalJs('document.documentElement.scrollHeight');
       const shot = await send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true, clip: { x: 0, y: 0, width: 390, height: Math.max(844, full), scale: 1 } });
-      fs.writeFileSync(path.join(SHOTS, 'home-390.png'), Buffer.from(shot.data, 'base64'));
+      fs.writeFileSync(path.join(SHOTS, 'videos-390.png'), Buffer.from(shot.data, 'base64'));
     }
   });
 
   // The brand's grid column shrinks to what the right side leaves, but its words do not: at 390 px with the Settings link and the needs chip the words "AI PopUp" ran
   // 37 px under "See results" while every box looked fine. So the words are measured with a range, not the brand's box.
-  it('phone widths 320 to 640 with the needs chip: the brand words, See results, Settings and the chip never overlap, and nothing sticks out of the screen', async () => {
+  it('widths 320 to 1100 with the needs chip: the brand words, the four places and the chip never overlap, and nothing sticks out of the screen', async () => {
     const MEASURE = `(() => {
       const box = (r) => ({ l: r.left, t: r.top, r: r.right, b: r.bottom });
       const words = document.createRange();
       words.selectNodeContents(document.querySelector('.top .brand').lastChild);
       const of = (name, sel) => [name, box(document.querySelector(sel).getBoundingClientRect())];
-      const parts = Object.fromEntries([['brand words', box(words.getBoundingClientRect())], of('mark', '.top .mark'), of('See results', '.top .results-link'), of('Settings', '.top .settings-link'), of('chip', '.top .chip.needs'), of('search', '.top .search')]);
+      const parts = Object.fromEntries([['brand words', box(words.getBoundingClientRect())], of('mark', '.top .mark'), of('Home', '.top .home-link'), of('Videos', '.top .videos-link'), of('Results', '.top .results-link'), of('Settings', '.top .settings-link'), of('chip', '.top .chip.needs'), of('search', '.top .search')]);
       return JSON.stringify({ parts, sideways: document.documentElement.scrollWidth, chips: document.querySelectorAll('.top .chip.needs').length });
     })()`;
-    for (const width of [320, 360, 375, 376, 390, 414, 430, 450, 500, 640]) {
+    for (const width of [320, 360, 375, 376, 390, 414, 430, 450, 500, 640, 700, 860, 861, 1000, 1080, 1100]) {
       await open(width, 800);
       const got = JSON.parse(await evalJs(MEASURE));
       assert.equal(got.chips, 1, `${width}: the needs chip is on the page (the widest case)`);
@@ -225,15 +223,15 @@ describe('v5 Home in the browser', { skip }, () => {
     assert.deepEqual(errors, []);
   });
 
-  it('Tab order: skip link, search, Results, Settings, (needs chip, setup chip), topic, Write the script, then the board', async () => {
+  it('Tab order: skip link, the four places, (needs chip), search, (Safety), Stop, (setup chip), then the card', async () => {
     await open(1440, 900);
     const seen = [];
-    for (let i = 0; i < 8; i += 1) {
+    for (let i = 0; i < 12; i += 1) {
       await press('Tab', 'Tab', 9);
-      seen.push(await evalJs('(() => { const e = document.activeElement; const r = e.getBoundingClientRect(); return (e.id || e.className || e.tagName) + (r.width > 0 && r.height > 0 ? "" : " (hidden)"); })()'));
+      seen.push(await evalJs('(() => { const e = document.activeElement; const r = e.getBoundingClientRect(); return (e.id || e.dataset.focus || e.dataset.posting || e.className || e.tagName) + (r.width > 0 && r.height > 0 ? "" : " (hidden)"); })()'));
     }
-    const order = seen.filter((s) => s !== 'chip warn needs' && !s.startsWith('band-chip'));
-    assert.deepEqual(order.slice(0, 6), ['skip', 'search', 'results-link', 'settings-link', 'topic', 'btn k'], seen.join(' > '));
+    const order = seen.filter((s) => !['chip warn needs', 'safety'].includes(s) && !s.startsWith('band-chip'));
+    assert.deepEqual(order.slice(0, 9), ['skip', 'home-link', 'videos-link', 'results-link', 'settings-link', 'search', 'stop', 'main', 'later'], seen.join(' > '));
     assert.ok(!seen.some((s) => s.endsWith('(hidden)')), seen.join(' > '));
   });
 
@@ -243,7 +241,7 @@ describe('v5 Home in the browser', { skip }, () => {
       await open(1440, 900);
       assert.equal(await evalJs('document.getElementById("preflight")'), null);
       assert.equal(await evalJs('document.querySelector(".chip.needs")'), null);
-      assert.equal(await evalJs('document.querySelectorAll(".lk").length'), 6, 'the page still works');
+      assert.equal(await evalJs('document.querySelector("#now-h") !== null'), true, 'the page still works');
     } finally {
       await send('Fetch.disable');
     }
@@ -259,17 +257,20 @@ describe('v5 Home in the browser', { skip }, () => {
     await press('Enter', 'Enter', 13);
     await wait(`document.querySelector(".say")?.textContent.startsWith('Writing the script for "${title}"')`);
     assert.equal(await evalJs('document.getElementById("topic").value'), '');
-    await wait(`[...document.querySelectorAll(".col")][0].textContent.includes(${JSON.stringify(title)})`);
+    await wait(`document.querySelector("#work-slot").textContent.includes(${JSON.stringify(title)})`); // its script job is what the app works on
+    await evalJs('location.hash = "#/videos"');
+    await wait(`document.querySelector(".col")?.textContent.includes(${JSON.stringify(title)})`);
     const item = await evalJs(`fetch("/api/content").then((r) => r.json()).then((j) => j.data.find((i) => i.title === ${JSON.stringify(title)}) ?? null)`);
     assert.ok(item, 'a content item was made');
     assert.deepEqual(errors, []);
   });
 
-  it('the top-bar search filters My videos by title', async () => {
+  it('the top-bar search, typed on Home, opens Videos and filters by title; the box keeps the focus', async () => {
     await open(1440, 900);
     await evalJs('document.getElementById("search").focus()');
     await send('Input.insertText', { text: 'zzz-no-such-video' });
-    await wait('document.querySelector(".board-state")?.textContent.includes("No video matches")');
+    await wait('location.hash === "#/videos" && document.querySelector(".board-state")?.textContent.includes("No video matches")');
+    assert.equal(await evalJs('document.activeElement.id'), 'search');
     await evalJs('(() => { const s = document.getElementById("search"); s.value = ""; s.dispatchEvent(new Event("input")); })()');
     await wait('document.querySelectorAll(".col").length === 4');
   });
@@ -323,7 +324,7 @@ describe('v5 Home in the browser', { skip }, () => {
     await openPost(1440, 900);
     assert.deepEqual(await evalJs('window.__csp'), []);
     assert.deepEqual(errors, []);
-    assert.equal(await evalJs('document.querySelector(".back").getAttribute("href")'), '#/home');
+    assert.equal(await evalJs('document.querySelector(".back").getAttribute("href")'), '#/videos');
     assert.deepEqual(await evalJs('[...document.querySelectorAll(".steps .st")].map((e) => e.textContent.trim())'), ['Script', 'Make or Record', 'Edit', '4Post']);
     assert.equal(await evalJs('new Set([...document.querySelectorAll(".pgrid > *")].map((e) => Math.round(e.getBoundingClientRect().top))).size'), 1, 'preview, Where and Caption in one row');
     assert.equal(await evalJs('document.querySelectorAll(".btn.k").length'), 1, 'one main button');
@@ -381,12 +382,12 @@ describe('v5 Home in the browser', { skip }, () => {
       await evalJs(`location.hash = "#/post/${postId}"`);
       await waitHeld(list);
       await evalJs('location.hash = "#/home"');
-      await wait('document.querySelectorAll(".col").length === 4 && !document.getElementById("view").hasAttribute("aria-busy")');
+      await wait('document.querySelectorAll(".dy").length === 7 && !document.getElementById("view").hasAttribute("aria-busy")');
     } finally {
       await release();
     }
     await sleep(800); // the Post answer arrives now
-    assert.equal(await evalJs('document.querySelectorAll(".col").length'), 4, 'Home is still shown');
+    assert.equal(await evalJs('document.querySelectorAll(".dy").length'), 7, 'Home is still shown');
     assert.equal(await evalJs('document.querySelector(".post-page")'), null, 'no Post screen');
     assert.doesNotMatch(await evalJs('document.getElementById("view").textContent'), /Could not open this video/);
     assert.deepEqual(errors, []);
