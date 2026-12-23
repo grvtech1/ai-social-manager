@@ -4,7 +4,7 @@
 // Number and pronoun points of a hook stay advice (src/imageposts/hooks.js scoreHook): nothing here scores them.
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
-import { datesIn, numbersIn } from '../research/figures.js';
+import { datesIn, numbersIn, partsIn } from '../research/figures.js';
 import { matchClaim, spokenFigures } from '../scripting/claim-match.js';
 
 export const ANGLES = Object.freeze(['result', 'problem', 'contrast']);
@@ -149,7 +149,7 @@ const plain = (text) => String(text ?? '').replace(/\*/g, '').replace(/\s+/g, ' 
 export function claimSupported(text, excerpts = [], lang = 'hi') {
   const claim = plain(text);
   const spoken = spokenFigures(claim, { hinglish: lang !== 'en', english: true });
-  if (!numbersIn(claim).length && !datesIn(claim).length && !spoken.length) return true;
+  if (!numbersIn(claim).length && !partsIn(claim).length && !datesIn(claim).length && !spoken.length) return true;
   return excerpts.some((excerpt) => ['exact', 'translated'].includes(matchClaim({ claim, excerpt, lang }).match));
 }
 

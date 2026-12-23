@@ -720,3 +720,47 @@ for (const c of JSON.parse(textV2).cases.filter((x) => x.appliesTo.includes('app
     assert.equal(r.match === 'exact', c.expected.credit, 'only exact earns credit');
   });
 }
+
+// Claim-checker leftovers (Dec 2026): each was reported exact, or cut a price off its sentence.
+const verdictOf = (claim, excerpt) => matchClaim({ claim, excerpt, lang: 'en' }).match;
+
+test('a claim year is not exact against a source that only prints another year-like number', () => {
+  const claim = 'The company launched in 2025.';
+  for (const excerpt of ['The company launched 2026 products.', 'The company launched 2000 products.', 'The company launched products for ₹1999.']) {
+    assert.equal(verdictOf(claim, excerpt), 'date', excerpt);
+  }
+  assert.equal(verdictOf(claim, 'The company launched 2025 products.'), 'exact', 'the number is printed');
+  assert.equal(verdictOf(claim, 'The company launched products.'), 'exact', 'a source with no year is no mismatch');
+});
+
+test('"N of M" is compared as a pair', () => {
+  const page = 'sets up the billing page.';
+  assert.equal(verdictOf(`Step 3 of 5 ${page}`, `Step 4 of 5 ${page}`), 'contradiction');
+  assert.equal(verdictOf('This is billing step 3 of 5.', 'This is billing step 3 of 6.'), 'contradiction');
+  assert.equal(verdictOf('3 of 5 users saw the billing page.', '4 of 5 users saw the billing page.'), 'contradiction');
+  assert.equal(verdictOf('3 of the plans include billing support.', '4 of the plans include billing support.'), 'contradiction');
+  assert.equal(verdictOf(`Step 3 of 5 ${page}`, `This step ${page}`), 'unsupported');
+  for (const excerpt of [`Step 3 of 5 ${page}`, `Step three of five ${page}`]) assert.equal(verdictOf(`Step 3 of 5 ${page}`, excerpt), 'exact', excerpt);
+  assert.equal(verdictOf('3 of the plans include billing support.', '3 of 5 plans include billing support.'), 'exact', 'the claim says less than the source');
+});
+
+test('"Rs." before a figure does not end the source sentence', () => {
+  const claim = 'The yearly plan costs Rs. 1,999.';
+  assert.equal(verdictOf(claim, 'The yearly plan costs Rs. 1,999.'), 'exact');
+  assert.equal(verdictOf(claim, 'The yearly plan costs ₹1,999.'), 'exact');
+  assert.equal(verdictOf(claim, 'The yearly plan costs Rs. 2,999.'), 'contradiction');
+});
+
+test('a digit list is compared whole', () => {
+  const claim = 'The update adds levels 1,2,3 to the game.';
+  assert.equal(verdictOf(claim, 'The update adds levels 1,2,3 to the game.'), 'exact');
+  assert.equal(verdictOf(claim, 'The update adds levels 1, 2, 3 to the game.'), 'exact');
+  assert.equal(verdictOf(claim, 'The update adds levels 4,5,6 to the game.'), 'contradiction');
+  assert.equal(verdictOf(claim, 'The update adds levels 1,2,4 to the game.'), 'contradiction');
+  assert.equal(verdictOf(claim, 'The update adds levels to the game.'), 'unsupported');
+});
+
+test('a grouped number and a date are no digit list', () => {
+  assert.equal(verdictOf('The update adds 12,34,567 levels to the game.', 'The update adds 1234567 levels to the game.'), 'exact');
+  assert.equal(verdictOf('The update arrived on Jan 5,2026 for the game.', 'The update arrived on 5 January 2026 for the game.'), 'exact');
+});

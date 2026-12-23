@@ -132,6 +132,27 @@ const MONTH_WORDS = new Set([...MONTHS, 'jan', 'feb', 'mar', 'apr', 'jun', 'jul'
 export const isYear = (f) => /^(19|20)\d\d$/.test(f.digits) && !f.text.includes(',') && !f.unit && f.size === 1
   && (DATE_WORDS.has(f.prev) || MONTH_WORDS.has(f.prev) || MONTH_WORDS.has(f.next) || !f.next || (NOT_COUNTED.has(f.next) && f.next !== 'a' && f.next !== 'an'));
 
+// "3 of 5" and "1,2,3" hold digits too small to be checked one by one, so each is compared whole. They are kept apart from the figures: a part
+// never backs a figure. Number words are read in "N of M" ("three of five"), never in a bare "one of", "two of the".
+const PART_OF = new RegExp(String.raw`(?<![\w.,])(\d|${ONES.slice(2, 10).join('|')})\s+of\s+(?:the\s+)?(?:(\d+|${ONES.slice(2, 11).join('|')})(?!\w|[.,]\d))?`, 'gi');
+const PART_LIST = /(?<![\w.,])\d+(?:,\s*\d+)+(?!\w|[.,]\d)/g;
+const GROUPED = new RegExp(`^${DIGITS}$`);
+
+/** The "N of M" and digit lists of a text, as strings to compare: "3 of 5", "3 of", "1,2,3". A date or a grouped number ("1,999") is neither. */
+export function partsIn(text) {
+  const s = [DAY_MONTH, MONTH_DAY, ...NOT_FIGURES].reduce((t, re) => t.replace(re, ' ; '), String(text ?? ''));
+  const digit = (w) => (/^\d/.test(w) ? w : String(ONES.indexOf(w.toLowerCase())));
+  const ofs = [...s.matchAll(PART_OF)].filter((m) => /^\d/.test(m[1]) || m[2]).map((m) => `${digit(m[1])} of${m[2] ? ` ${digit(m[2])}` : ''}`);
+  // a list has a one-digit member (longer ones are figures already) and three members, or two written tight ("1,2", not "day 1, 2 users")
+  const lists = [...s.matchAll(PART_LIST)].map((m) => ({ raw: m[0], members: m[0].split(/,\s*/) }))
+    .filter(({ raw, members }) => !GROUPED.test(raw) && members.some((d) => d.length === 1) && (members.length > 2 || !/\s/.test(raw)))
+    .map(({ members }) => members.join(','));
+  return [...ofs, ...lists];
+}
+
+/** True when `parts` has the part: the same "N of M" or list; a bare "N of" is also met by any "N of M". */
+export const hasPart = (part, parts) => parts.some((p) => p === part || (part.endsWith(' of') && p.startsWith(`${part} `)));
+
 // The currency that ends a stated rate ("$1 = ₹94.96", "$1 = Rs 94.96"); "Rsomething" is no currency. One definition for the rate and its base.
 const RATE_TO = String.raw`(?:[₹$€£]|Rs(?![a-z])\.?)`;
 const RATE_EQ = String.raw`\s*(?:=|≈|~)\s*`;

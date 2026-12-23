@@ -2,7 +2,7 @@
 // words, or not. Pure: no database, no files, no network. A figure that is in the page is not enough: "fixed 12 bugs" is
 // not "reported 12 bugs", "OpenAI" is not "Anthropic", "has not fixed" is not "fixed". Only `exact` earns proof credit;
 // every other answer is a flag. The word lists are explicit on purpose: extend them only with a test.
-import { backs, countedWord, datesIn, figuresIn, isYear, maskCommas, numbersIn, sameFigure, small, spelledIn } from '../research/figures.js';
+import { backs, countedWord, datesIn, figuresIn, hasPart, isYear, maskCommas, numbersIn, partsIn, sameFigure, small, spelledIn } from '../research/figures.js';
 import { termsOf } from '../research/fact-match.js';
 
 // Past-tense verbs whose meaning must not slide. Each group has one opposite group: a script that says "fixed" where
@@ -270,6 +270,8 @@ function read(text, lang = 'hi') {
     printed: figuresIn(text).map((f) => f.value), // every printed figure, years too: a spoken 2025 can be printed 2,025
     dates: datesIn(text),
     years: yearsIn(text),
+    yearLike: new Set(String(text ?? '').match(/\b(?:19|20)\d\d\b/g) ?? []), // every bare 19xx / 20xx, read as a year or not
+    parts: partsIn(text),
     spoken: spoken.flatMap((f) => f.values),
     spokenGroups: spoken.map((f) => f.values),
     plain: spoken.filter((f) => f.english).flatMap((f) => f.values),
@@ -287,7 +289,8 @@ const withoutSharedVersions = (r, other) => ({ ...r, figures: r.figures.filter((
 /** The sentence of the excerpt that shares the most content words with the claim, or null when none is about it. */
 function bestSentence(claim, excerpt) {
   const need = Math.min(2, claim.terms.size);
-  const scored = String(excerpt ?? '').split(/(?<=[.!?])\s+|\n+/).map((s) => s.trim()).filter(Boolean)
+  // the dot of "Rs. 1,999" ends no sentence
+  const scored = String(excerpt ?? '').split(/(?<=[.!?])(?!(?<=\bRs\.)\s*\d)\s+|\n+/i).map((s) => s.trim()).filter(Boolean)
     .map((s) => ({ s, n: [...read(s).terms].filter((t) => claim.terms.has(t)).length }));
   const best = scored.reduce((a, b) => (b.n > (a?.n ?? 0) ? b : a), null);
   return best && need > 0 && best.n >= need ? best.s : null;
@@ -351,11 +354,21 @@ function spokenVerdict(c, s) {
   return spare ? 'contradiction' : 'unsupported';
 }
 
+/** An "N of M" or a digit list the source does not have: 'contradiction' when it has another one, 'unsupported' when it has none, or null. */
+function partVerdict(c, s) {
+  const off = c.parts.filter((p) => !hasPart(p, s.parts));
+  if (!off.length) return null;
+  const isOf = (p) => p.includes(' of');
+  return off.some((p) => s.parts.some((q) => isOf(q) === isOf(p))) ? 'contradiction' : 'unsupported';
+}
+
 function dateVerdict(c, s) {
   const unmatched = c.dates.filter((d) => !s.dates.some((x) => sameDay(x, d)));
   if (unmatched.length) return s.dates.length ? 'date' : 'unsupported';
-  // a year the source gives differently ("in 2025" / "in 2026"); a year it does not give is not a mismatch
-  return s.years.size && [...c.years].some((y) => !s.years.has(y)) ? 'date' : null;
+  // a year the source gives differently ("in 2025" / "in 2026"). A source that gives no year is no mismatch, unless it prints another
+  // year-like number ("2026 products", "₹1999"): that may be its year, read as a figure.
+  const differs = (y) => !s.years.has(y) && (s.years.size > 0 || (s.yearLike.size > 0 && !s.yearLike.has(y)));
+  return [...c.years].some(differs) ? 'date' : null;
 }
 
 const spokenValue = (word, { hinglish, english }) => (hinglish && SPOKEN[word] >= 10 ? SPOKEN[word] : english ? ENGLISH_NUMBERS[word] : undefined);
@@ -475,7 +488,8 @@ export function matchClaim({ claim, excerpt, lang = 'hi' }) {
   const dated = dateVerdict(c, s);
   if (dated === 'date') return verdict('date');
   const figure = figureVerdict(c, s);
-  if (figure === 'contradiction') return verdict('contradiction');
+  const part = partVerdict(c, s);
+  if (figure === 'contradiction' || part === 'contradiction') return verdict('contradiction');
   const spokenOff = spokenVerdict(c, s);
   if (spokenOff === 'contradiction') return verdict('contradiction');
   if (version) return version; // a "which version" review waits for the stronger checks above
@@ -486,5 +500,5 @@ export function matchClaim({ claim, excerpt, lang = 'hi' }) {
   if (swap === 'weak') return verdict('review', 'The sentences start with different words (the claim and the source name the subject differently): a person must check that they mean the same.');
   // last: a figure said in words and printed in digits is only a translation when nothing else differs
   if (translated(c, s)) return verdict('translated');
-  return verdict(figure ?? spokenOff ?? dated ?? 'exact');
+  return verdict(figure ?? part ?? spokenOff ?? dated ?? 'exact');
 }

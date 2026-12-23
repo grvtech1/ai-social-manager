@@ -208,3 +208,9 @@ test('payoff_deleted stays honest for a link that was lost at rewrite: an edit t
   assert.equal(flagSpec({ slides: slides('Kuch aur'), hookChoice: flaggedChoice }).hookChoice.flag, 'payoff_deleted');
   assert.equal(flagSpec({ slides: slides(), hookChoice: flaggedChoice }).hookChoice.flag, null);
 });
+
+test('claimSupported: an "N of M" or a digit list is a figure that needs a source', () => {
+  assert.equal(claimSupported('Step 3 of 5 sets up billing', []), false);
+  assert.equal(claimSupported('Levels 1,2,3 are now open', []), false);
+  assert.equal(claimSupported('Step 3 of 5 sets up billing', ['Step 3 of 5 sets up billing.'], 'en'), true);
+});

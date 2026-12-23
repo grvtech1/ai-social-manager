@@ -2,7 +2,7 @@
 // A fact's anchors are what can be checked exactly: identifiers (CVE-2026-109618, PHP 8.5.12), figures (70%, 2.58
 // million, 2012) and dates (21 October). One sentence backs another only when every anchor of it is in the other and
 // they share words about it; two sentences on the same thing that give one measure two values disagree.
-import { datesIn, figuresIn, sameFigure, specificFigure } from './figures.js';
+import { datesIn, figuresIn, hasPart, isYear, partsIn, sameFigure, specificFigure } from './figures.js';
 import { tokensOf } from '../media/page-text.js';
 
 const IDENTIFIERS = [/\bCVE-\d{4}-\d{4,7}\b/gi, /\bGHSA(?:-[a-z0-9]{4}){3}\b/gi, /(?<![\w.])v?\d+\.\d+\.\d+(?![\w.]*\d)/gi];
@@ -49,20 +49,20 @@ export function cvssScoresIn(sentence) {
   return [...new Set([...masked(sentence).matchAll(CVSS_SCORE)].map((m) => m[0]))];
 }
 
-/** A sentence read for its anchors and words: { text, ids, figures, dates, terms, cvss }. */
+/** A sentence read for its anchors and words: { text, ids, figures, parts, dates, terms, cvss }. */
 export function analyse(sentence) {
   const plain = masked(sentence);
   const cvss = cvssScoresIn(sentence);
   // A CVSS score is weighed on its own (sources often disagree on it): it is not an anchor of the sentence.
   const figures = figuresIn(cvss.length ? plain.replace(CVSS_SCORE, ' ') : plain).filter((f) => f.unit || f.digits.replace('.', '').length >= 2);
   const dates = [...new Set(datesIn(plain).map((d) => `${d.day}-${d.month}`))];
-  return { text: sentence, ids: identifiersIn(sentence), figures, dates, terms: termsOf(plain), cvss };
+  return { text: sentence, ids: identifiersIn(sentence), figures, parts: partsIn(plain), dates, terms: termsOf(plain), cvss };
 }
 
-// A bare year ("2026") turns up on every page of a story: it must match, but it does not tie two sentences together.
-const isYear = (f) => !f.unit && /^(19|20)\d\d$/.test(f.digits);
-
-/** The anchors that tie a sentence to another: identifiers, dates and figures other than a bare year. */
+/**
+ * The anchors that tie a sentence to another: identifiers, dates and figures other than a year ("in 2026", as figures.js reads it: a year turns
+ * up on every page of a story, so it must match but ties nothing).
+ */
 export const anchorCount = (a) => a.ids.size + a.dates.length + a.figures.filter((f) => !isYear(f)).length;
 
 const shared = (a, b, skip = null) => {
@@ -72,8 +72,11 @@ const shared = (a, b, skip = null) => {
 };
 const share = (a, b) => shared(a, b) / Math.max(1, Math.min(a.terms.size, b.terms.size));
 
+// Backing is the stricter reading: a bare 19xx / 20xx ("the 2026 report") never ties two sentences, whatever word follows it.
+const mayBeYear = (f) => !f.unit && /^(19|20)\d\d$/.test(f.text);
+
 /**
- * True when sentence `b` backs sentence `a`: every identifier, figure and date of `a` is in `b`, and they share words
+ * True when sentence `b` backs sentence `a`: every identifier, figure, "N of M", digit list and date of `a` is in `b`, and they share words
  * about it. One word is enough beside an identifier, a specific figure or two anchors; one anchor needs two words, one
  * of them not `common` (the story's own words, "php", "website"); a sentence with no anchor needs eight words or more
  * and three shared words that are not common.
@@ -82,9 +85,11 @@ export function backs(a, b, common = new Set()) {
   for (const id of a.ids) if (!b.ids.has(id)) return false;
   for (const f of a.figures) if (!b.figures.some((g) => sameFigure(f, g))) return false;
   for (const d of a.dates) if (!b.dates.includes(d)) return false;
+  if (a.parts.some((p) => !hasPart(p, b.parts))) return false;
   const n = shared(a, b);
-  const anchors = anchorCount(a);
-  if (a.ids.size || a.figures.some((f) => !isYear(f) && specificFigure(f)) || anchors >= 2) return n >= 1;
+  const ties = a.figures.filter((f) => !mayBeYear(f));
+  const anchors = a.ids.size + a.dates.length + ties.length;
+  if (a.ids.size || ties.some(specificFigure) || anchors >= 2) return n >= 1;
   if (anchors === 1) return n >= 2 && share(a, b) >= 0.25 && shared(a, b, common) >= 1;
   const own = [...a.terms].filter((t) => !common.has(t)).length;
   const specific = shared(a, b, common);
