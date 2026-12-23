@@ -1,5 +1,5 @@
 // App v5 P1A: the v5 Home in a real browser (src/media/cdp.js, headless Edge/Chrome) on a server with a throw-away data folder.
-// Checks: no CSP violation or script error, the 6 looks and 4 columns of Videos in one row at 1440 and 1280, no wrapped or overflowing
+// Checks: no CSP violation or script error, the tabs, cards and closed looks of Videos at 1440 and 1280, no wrapped or overflowing
 // button, Tab order, the preflight band hidden when /api/preflight fails, and the prompt starting a real script job.
 // Screenshots (only when V5_SHOTS_DIR is set): videos-1440.png and videos-1280.png, full page. V5_SHOTS_DATA may point at a
 // throw-away copy of a data folder (never the live one) so the shots show real numbers.
@@ -75,7 +75,7 @@ describe('v5 Home in the browser', { skip }, () => {
       await sleep(150);
     }
   };
-  const READY = { '#/home': 'document.querySelectorAll(".dy").length === 7', '#/videos': 'document.querySelectorAll(".col").length === 4' };
+  const READY = { '#/home': 'document.querySelectorAll(".dy").length === 7', '#/videos': 'document.querySelectorAll(".vtab").length === 5' };
   let opened = 0; // each opening is a fresh page (a changed fragment alone would keep the old one)
   const open = async (width, height, hash = '#/home') => {
     await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
@@ -139,23 +139,25 @@ describe('v5 Home in the browser', { skip }, () => {
   });
 
   for (const [width, height] of [[1440, 900], [1280, 800]]) {
-    it(`Videos at ${width}: the v5 shell, no CSP violation or error, looks and columns in one row, no wrapped button`, async () => {
+    it(`Videos at ${width}: the v5 shell, no CSP violation or error, tabs, cards and looks in rows, no wrapped button`, async () => {
       await open(width, height, '#/videos');
       assert.equal(await evalJs('document.querySelector("link[href=\'/v5/css/home.css\']") !== null'), true, 'the v5 shell');
       assert.equal(await evalJs('document.querySelector("link[href*=\'/v2/css\']")'), null, 'no v2 CSS');
       assert.deepEqual(await evalJs('window.__csp'), []);
       assert.deepEqual(errors, []);
       assert.match(await evalJs('document.querySelector("h1").textContent'), /^My videos \d+ videos$/);
+      assert.equal(await evalJs('document.querySelector(".looks-more").open'), false, 'the looks are closed');
+      await evalJs('document.querySelector(".looks-more summary").click()');
       assert.equal(await evalJs('document.querySelectorAll(".lk").length'), 6);
       assert.equal(await evalJs('new Set([...document.querySelectorAll(".lk")].map((e) => Math.round(e.getBoundingClientRect().top))).size'), 1, 'looks in one row');
-      assert.equal(await evalJs('new Set([...document.querySelectorAll(".col")].map((e) => Math.round(e.getBoundingClientRect().top))).size'), 1, 'columns in one row');
+      assert.equal(await evalJs('new Set([...document.querySelectorAll(".vtab")].map((e) => Math.round(e.getBoundingClientRect().top))).size'), 1, 'tabs in one row');
       assert.equal(await evalJs('document.documentElement.scrollWidth <= innerWidth'), true, 'no sideways scroll');
-      const overflow = await evalJs('[...document.querySelectorAll("button, .chip, .tag, .kbd, .ch b")].filter((e) => e.offsetParent && (e.scrollWidth > e.clientWidth + 1 || e.getClientRects().length > 1)).map((e) => e.textContent.trim())');
+      const overflow = await evalJs('[...document.querySelectorAll("button, .chip, .tag, .kbd")].filter((e) => e.offsetParent && (e.scrollWidth > e.clientWidth + 1 || e.getClientRects().length > 1)).map((e) => e.textContent.trim())');
       assert.deepEqual(overflow, [], 'no wrapped or cut button, chip or tag');
       const lookImgs = await evalJs('Promise.all(["face","d3a","scr","riso","clip"].map((n) => fetch("/v5/looks/" + n + ".jpg").then((r) => r.status)))');
       assert.deepEqual(lookImgs, [200, 200, 200, 200, 200]);
-      const counts = await evalJs('[...document.querySelectorAll(".col .ct")].map((e) => Number(e.textContent)).reduce((a, b) => a + b, 0)');
-      assert.equal(await evalJs('document.querySelector("h1.sec + .board") ? Number(document.querySelector("h1.sec span").textContent.match(/\\d+/)[0]) : -1'), counts, 'the column counts add up to the total');
+      const counts = await evalJs('[...document.querySelectorAll(".vtab .n")].map((e) => Number(e.textContent)).reduce((a, b) => a + b, 0)');
+      assert.equal(await evalJs('document.querySelector("h1.sec + .vtabs") ? Number(document.querySelector("h1.sec span").textContent.match(/\\d+/)[0]) : -1'), counts, 'the tab counts add up to the total');
       if (SHOTS) {
         fs.mkdirSync(SHOTS, { recursive: true });
         const full = await evalJs('document.documentElement.scrollHeight');
@@ -165,13 +167,15 @@ describe('v5 Home in the browser', { skip }, () => {
     });
   }
 
-  it('Videos at 390 (phone): no sideways scroll, nothing past the edge, no overlap, videos stacked, 2 looks per row', async () => {
+  it('Videos at 390 (phone): no sideways scroll, nothing past the edge, no overlap, 2 videos and 2 looks per row', async () => {
     await open(390, 844, '#/videos');
+    await evalJs('document.querySelector("[data-tab=drafts]").click()');
+    await evalJs('document.querySelector(".looks-more summary").click()');
     assert.equal(await evalJs('document.documentElement.scrollWidth <= 390'), true, `no sideways scroll (page is ${await evalJs('document.documentElement.scrollWidth')} px)`);
-    const past = await evalJs('[...document.querySelectorAll(".top *, .looks *, .board *")].filter((e) => e.getClientRects().length && (e.getBoundingClientRect().right > 390.5 || e.getBoundingClientRect().left < -0.5)).map((e) => e.className + ":" + e.textContent.trim().slice(0, 20))');
-    assert.deepEqual(past, [], 'nothing in the top bar, looks or board sticks out of the screen');
-    const clipped = await evalJs('[...document.querySelectorAll(".lk .tag, .vi .chip, .top .chip, .ch b, .vi b")].filter((e) => e.offsetParent && e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent.trim())');
-    assert.deepEqual(clipped, [], 'no chip or title is cut');
+    const past = await evalJs('[...document.querySelectorAll(".top *, .looks-more *, #videos-slot *")].filter((e) => e.getClientRects().length && (e.getBoundingClientRect().right > 390.5 || e.getBoundingClientRect().left < -0.5)).map((e) => e.className + ":" + e.textContent.trim().slice(0, 20))');
+    assert.deepEqual(past, [], 'nothing in the top bar, looks or videos sticks out of the screen');
+    const clipped = await evalJs('[...document.querySelectorAll(".lk .tag, .vc .chip, .top .chip")].filter((e) => e.offsetParent && e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent.trim())');
+    assert.deepEqual(clipped, [], 'no chip is cut');
     assert.equal(await evalJs('getComputedStyle(document.querySelector(".kbd")).display'), 'none', 'the Ctrl K hint is hidden');
     const box = () => evalJs('(() => { const b = document.querySelector(".search").getBoundingClientRect(); return [b.left, b.width, b.height]; })()');
     assert.deepEqual((await box()).slice(1), [44, 44], 'the search is a button');
@@ -184,11 +188,9 @@ describe('v5 Home in the browser', { skip }, () => {
     await evalJs('(() => { const s = document.getElementById("search"); s.value = "a"; s.blur(); })()');
     assert.equal(await evalJs(free), true, 'nor when it holds text');
     await evalJs('document.getElementById("search").value = ""');
-    assert.equal(await evalJs('new Set([...document.querySelectorAll(".col")].map((e) => Math.round(e.getBoundingClientRect().top))).size'), 4, 'one video column per row');
-    assert.ok(await evalJs('[...document.querySelectorAll(".col")].every((e) => e.getBoundingClientRect().width > 300)'), 'each column is full width');
+    assert.equal(await evalJs('new Set([...document.querySelectorAll(".vc")].map((e) => Math.round(e.getBoundingClientRect().left))).size'), 2, '2 videos per row');
     assert.equal(await evalJs('new Set([...document.querySelectorAll(".lk")].map((e) => Math.round(e.getBoundingClientRect().left))).size'), 2, '2 looks per row');
     assert.equal(await evalJs('(() => { const t = document.querySelector(".txtcard > span"); const g = document.querySelector(".txtcard .tag"); if (!t || !g) return true; const a = t.getBoundingClientRect(); const b = g.getBoundingClientRect(); return a.bottom <= b.top + 0.5; })()'), true, 'the sample text sits above its chip');
-    assert.equal(await evalJs('(() => { const h = document.querySelector("h2.sec"); const s = h.querySelector("span"); const r = document.createRange(); r.selectNodeContents(h.firstChild); return s.getBoundingClientRect().top >= r.getBoundingClientRect().bottom - 1; })()'), true, 'the heading note sits under the heading');
     assert.deepEqual(errors, []);
     if (SHOTS) {
       fs.mkdirSync(SHOTS, { recursive: true });
@@ -264,8 +266,8 @@ describe('v5 Home in the browser', { skip }, () => {
     await wait(`document.querySelector(".say")?.textContent.startsWith('Writing the script for "${title}"')`);
     assert.equal(await evalJs('document.getElementById("topic").value'), '');
     await wait(`document.querySelector("#work-slot").textContent.includes(${JSON.stringify(title)})`); // its script job is what the app works on
-    await evalJs('location.hash = "#/videos"');
-    await wait(`document.querySelector(".col")?.textContent.includes(${JSON.stringify(title)})`);
+    await evalJs('location.hash = "#/videos?tab=drafts"');
+    await wait(`document.querySelector(".vgrid.drafts")?.textContent.includes(${JSON.stringify(title)})`);
     const item = await evalJs(`fetch("/api/content").then((r) => r.json()).then((j) => j.data.find((i) => i.title === ${JSON.stringify(title)}) ?? null)`);
     assert.ok(item, 'a content item was made');
     assert.deepEqual(errors, []);
@@ -278,7 +280,25 @@ describe('v5 Home in the browser', { skip }, () => {
     await wait('location.hash === "#/videos" && document.querySelector(".board-state")?.textContent.includes("No video matches")');
     assert.equal(await evalJs('document.activeElement.id'), 'search');
     await evalJs('(() => { const s = document.getElementById("search"); s.value = ""; s.dispatchEvent(new Event("input")); })()');
-    await wait('document.querySelectorAll(".col").length === 4');
+    await wait('document.querySelectorAll(".vtab").length === 5');
+  });
+
+  it('My videos: a tab goes in the address and comes back; the way back from a card shows the same tab; the focus stays on the tab', async () => {
+    await open(1440, 900, '#/videos');
+    assert.equal(await evalJs('document.querySelector(".vtab[aria-pressed=true]").dataset.tab'), 'needs', 'a video to check: it opens on Needs you');
+    await evalJs('document.querySelector("[data-tab=drafts]").focus()');
+    await evalJs('document.activeElement.click()');
+    await wait('location.hash === "#/videos?tab=drafts" && document.querySelector(".vgrid.drafts") !== null');
+    assert.equal(await evalJs('document.activeElement.dataset.tab'), 'drafts', 'the redraw keeps the focus on the tab');
+    await evalJs('document.querySelector(".vgrid.drafts a.vl").click()');
+    await wait('!location.hash.startsWith("#/videos") && document.querySelector(".videos-page") === null');
+    await evalJs('location.hash = "#/videos"');
+    await wait('document.querySelector(".vgrid.drafts") !== null');
+    await evalJs('location.hash = "#/home"');
+    await wait('document.querySelector(".videos-page") === null');
+    await evalJs('location.hash = "#/videos"');
+    await wait('document.querySelector(".vgrid.needs") !== null');
+    assert.deepEqual(errors, []);
   });
 
   // ---- v5 Post (PR 2): #/post/<id> ----

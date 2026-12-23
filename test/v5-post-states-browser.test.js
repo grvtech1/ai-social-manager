@@ -115,11 +115,11 @@ test('the Post screen says what each post is doing, and the Posted column opens 
   assert.equal(held.editHidden, false);
   assert.match(done.head, /Your posts are below\./);
 
-  // The door: the whole card of a Posted video opens its Post screen; a held video stays in Making with no such link.
-  await page.go('#/videos', 'document.querySelector(".board a.vl.go") !== null');
+  // The door: the whole card of a Posted video opens its Post screen; a held video is not there.
+  await page.go('#/videos?tab=posted', 'document.querySelector(".vgrid.posted a.vl") !== null');
   await page.guards();
-  assert.equal(await page.evalJs(`document.querySelectorAll('.board a[href="#/post/${seed.held}"]').length`), 0);
-  const card = await page.evalJs(`(() => { const li = document.querySelector('.board a.vl.go').closest('li'); li.scrollIntoView({ block: 'center' }); const r = li.querySelector('.fr').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2, height: li.getBoundingClientRect().height, href: li.querySelector('a.vl').getAttribute('href') }; })()`);
+  assert.equal(await page.evalJs(`document.querySelectorAll('.vgrid a[href="#/post/${seed.held}"]').length`), 0);
+  const card = await page.evalJs(`(() => { const li = document.querySelector('.vgrid.posted a.vl').closest('li'); li.scrollIntoView({ block: 'center' }); const r = li.querySelector('.fr').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2, height: li.getBoundingClientRect().height, href: li.querySelector('a.vl').getAttribute('href') }; })()`);
   assert.ok(card.height >= 44, `card height ${card.height}`);
   for (const type of ['mousePressed', 'mouseReleased']) await page.send('Input.dispatchMouseEvent', { type, x: card.x, y: card.y, button: 'left', clickCount: 1 });
   await page.wait(`location.hash === ${JSON.stringify(card.href)} && document.querySelector('#p-states .pstates') !== null`);

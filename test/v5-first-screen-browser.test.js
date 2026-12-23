@@ -154,7 +154,7 @@ describe('v5 first screen in the browser', { skip }, () => {
   it('the link works from another screen too: it goes to Home and opens the list there', async () => {
     await open(1440, 900);
     await evalJs('location.hash = "#/videos"');
-    await wait('document.querySelector(".board") !== null && document.querySelector(".chip.needs") !== null');
+    await wait('document.querySelector("#videos-slot") !== null && document.querySelector(".chip.needs") !== null');
     await evalJs('document.querySelector(".chip.needs").click()');
     await wait('document.querySelector("#preflight")?.open === true');
     assert.equal(await evalJs('document.activeElement.classList.contains("band-chip")'), true);

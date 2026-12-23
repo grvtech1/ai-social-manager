@@ -22,9 +22,9 @@ test('Approve: nothing ticked sends nothing; every box then Approve approves exa
   let clicks = 0;
   const press = async (k, code, keyCode) => { clicks += 1; await page.key(k, code, keyCode); };
 
-  // Home to Review with its Approve box: one key press on the link (Home shows 3 videos a column, so any video in review it shows).
-  await page.go('#/videos', 'document.querySelector(".board a.vl[href^=\'#/review/\']") !== null');
-  await page.evalJs('document.querySelector(".board a.vl[href^=\'#/review/\']").focus()');
+  // Home to Review with its Approve box: one key press on the link (My videos opens on Needs you, where a video in review is).
+  await page.go('#/videos', 'document.querySelector(".vgrid a.vl[href^=\'#/review/\']") !== null');
+  await page.evalJs('document.querySelector(".vgrid a.vl[href^=\'#/review/\']").focus()');
   clicks = 0;
   await press('Enter', 'Enter', 13);
   await page.wait('document.querySelector("[data-go]") !== null');
@@ -58,7 +58,7 @@ test('Approve: nothing ticked sends nothing; every box then Approve approves exa
     if (boxes > 1) assert.equal(await page.evalJs('document.querySelector("[data-go]").disabled'), true);
 
     // Leaving the page drops the ticks.
-    await page.go('#/videos', 'document.querySelector(".board") !== null');
+    await page.go('#/videos', 'document.querySelector(".vtabs") !== null');
     await page.go(`#/review/${id}`, 'document.querySelector("[data-go]") !== null');
     assert.equal(await count(`${BOXES}:checked`), 0, 'ticks are gone after leaving');
     await page.guards(width);

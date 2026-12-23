@@ -75,10 +75,10 @@ test('Approve: a refusal, a failed app, a dropped line, two quick presses and le
   assert.equal(held.length, 1, 'one request for two presses');
   // Leaving inside the app (the address changes, the page stays), so the request is still waiting.
   await page.evalJs('location.hash = "#/videos"');
-  await page.wait('document.querySelector(".board") !== null');
+  await page.wait('document.querySelector(".vtabs") !== null');
   await drop();
   await sleep(500);
-  assert.equal(await page.evalJs('document.querySelector(".ap") === null && document.querySelector(".board") !== null'), true, 'Videos stays');
+  assert.equal(await page.evalJs('document.querySelector(".ap") === null && document.querySelector(".vtabs") !== null'), true, 'Videos stays');
   await page.guards(1440);
 
   // Nothing reached the server: the video is still in review and nothing was published.

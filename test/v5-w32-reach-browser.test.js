@@ -1,10 +1,10 @@
 // W3.2 S6: the whole set is in reach from Home, in a real browser on the seeded throw-away server, at 390 and 1440 px.
-// Every click is a real mouse press at the element's centre and is counted; the board is on Videos, one click from Home:
+// Every click is a real mouse press at the element's centre and is counted; Videos is one click from Home and opens on Needs you:
 //   0  the views of the last 7 days
 //   1  the Results cards, the best and worst and the outcome row (the top bar's one Results link)
-//   2  the Review screen's counts and the exact video (Videos, a Making row in review)
-//   2  the post states (Videos, a Posted row opens Post)
-//   <= 3  a held video's state on its Review screen (Videos, "See all" when it is not among the first rows, the row)
+//   2  the Review screen's counts and the exact video (Videos, a card in review)
+//   3  the post states (Videos, the Posted tab, a card opens Post)
+//   <= 3  a held video's state on its Review screen (Videos, "Show more" when it is not among the first cards, the card)
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { locateBrowser } from '../src/media/cdp.js';
@@ -38,7 +38,7 @@ test('W3.2 reach: every place is at most 3 clicks from Home, at 390 and 1440', {
   const videos = async () => {
     await home();
     await click('a[href="#/videos"]');
-    await page.wait('document.querySelector(".board") !== null');
+    await page.wait('document.querySelector(".vtabs") !== null');
   };
 
   for (const width of [390, 1440]) {
@@ -58,21 +58,22 @@ test('W3.2 reach: every place is at most 3 clicks from Home, at 390 and 1440', {
 
     // 2 clicks: the Review screen's counts and the exact video.
     await videos();
-    await click('.board a.vl[href^="#/review/"]');
+    await click('.vgrid a.vl[href^="#/review/"]');
     await page.wait('document.querySelector(".review-video") !== null');
     assert.match(await page.evalJs('document.querySelector("#view").innerText'), /This is the exact video that will be posted: version \d+[\s\S]*\d+ passed/);
     assert.equal(clicks, 2, 'Review in 2 clicks');
 
-    // 2 clicks: the post states of a posted video.
+    // 3 clicks: the post states of a posted video.
     await videos();
-    await click('.board a.vl.go[href^="#/post/"]');
+    await click('[data-tab="posted"]');
+    await click('.vgrid.posted a.vl[href^="#/post/"]');
     await page.wait('location.hash.startsWith("#/post/") && document.querySelector(".chip") !== null');
-    assert.equal(clicks, 2, 'post states in 2 clicks');
+    assert.equal(clicks, 3, 'post states in 3 clicks');
 
     // <= 3 clicks: a held video's state on its Review screen.
     await videos();
-    const heldLink = `.board a.vl[href="#/review/${encodeURIComponent(seed.held)}"]`;
-    if (!(await page.evalJs(`document.querySelector(${JSON.stringify(heldLink)}) !== null`))) await click('.board [data-more="making"][aria-expanded="false"]');
+    const heldLink = `.vgrid a.vl[href="#/review/${encodeURIComponent(seed.held)}"]`;
+    if (!(await page.evalJs(`document.querySelector(${JSON.stringify(heldLink)}) !== null`))) await click('[data-more]');
     await page.wait(`document.querySelector(${JSON.stringify(heldLink)}) !== null`);
     await click(heldLink);
     await page.wait(`document.querySelector(".rv-stands")?.innerText.includes(${JSON.stringify(HELD)})`);
