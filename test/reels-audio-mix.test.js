@@ -713,7 +713,11 @@ test('reelsRenderJob: audioMix on => mixed stereo wav is finalized with premixed
       const _finalize = async (raw, audio, out, opts) => { seen.push({ audio, opts }); return finalizeHfAudio(raw, audio, out, opts); };
       const _mixAudio = async (a) => { mixArgs = a; return mixReelAudio(a); };
       const audioMix = { music: 'audio/music.wav', sfx: 'audio/sfx_events.json' };
-      const result = await runInJob(() => reelsRenderJob(jobArgs(fx, { audioMix, _finalize, _mixAudio })));
+      // a score loud enough to be held under the voice, so the job has something to say
+      await runInJob(() => ffmpeg(['-y', '-f', 'lavfi', '-i', 'sine=frequency=220:sample_rate=44100:d=3.5', '-af', 'volume=12dB', '-ac', '2', '-c:a', 'pcm_s16le', path.join(fx.projectDir, 'audio', 'music.wav')], { timeoutMs: 20_000 }));
+      const logs = [];
+      const result = await runInJob(() => reelsRenderJob(jobArgs(fx, { audioMix, _finalize, _mixAudio, log: (message) => logs.push(String(message)) })));
+      assert.equal(logs.filter((line) => /music held \d+(\.\d)? dB under the level set/.test(line)).length, 1, 'one render log line');
       assert.equal(seen.length, 1);
       assert.notEqual(seen[0].audio, fx.voice, 'the mix, not the bare voice, is finalized');
       assert.equal(seen[0].opts.premixed, true);
@@ -815,17 +819,33 @@ test('mixReelAudio (real ffmpeg): a loud score stays 6 dB under the voice at any
       await tone(voice, 1000, -16, '*lt(t,4)');
       await tone(path.join(dir, 'audio', 'loud.wav'), 1500, -6);
       await tone(path.join(dir, 'audio', 'quiet.wav'), 1500, -30);
-      const mix = async (audioMix) => {
+      const mix = async (audioMix, voiceFile = voice) => {
         const outWav = path.join(dir, 'mix.wav');
-        const res = await runInJob(() => mixReelAudio({ projectDir: dir, voiceFile: voice, durationS: 8, outWav, audioMix }));
+        const res = await runInJob(() => mixReelAudio({ projectDir: dir, voiceFile, durationS: 8, outWav, audioMix }));
         const level = (hz) => db_meanVolume(outWav, `atrim=1:3,bandpass=f=${hz}:width_type=h:w=60,bandpass=f=${hz}:width_type=h:w=60`);
-        return { musicDb: res.plan.musicDb, over: (await level(1000)) - (await level(1500)) };
+        return { musicDb: res.plan.musicDb, heldDb: res.plan.heldDb, over: (await level(1000)) - (await level(1500)) };
       };
       for (const extra of [{}, { musicDb: 6 }, { musicDb: 6, duckDb: 0 }, { musicDb: 6, duckDb: 24 }]) {
         const r = await mix({ music: 'audio/loud.wav', ...extra });
         assert.ok(r.over >= 5.5, `${JSON.stringify(extra)}: voice over music ${r.over.toFixed(1)} dB`);
       }
-      assert.equal((await mix({ music: 'audio/quiet.wav' })).musicDb, 0, 'a quiet score at the default is as given');
+      const quiet = await mix({ music: 'audio/quiet.wav' });
+      assert.equal(quiet.musicDb, 0, 'a quiet score at the default is as given');
+      assert.equal(quiet.heldDb, undefined);
+      const held = await mix({ music: 'audio/loud.wav' });
+      assert.equal(held.heldDb, Math.round(-held.musicDb * 10) / 10, 'how far the score was held under what was asked');
+
+      // the voice is measured as it is mixed (one channel, panned), so the same take in two channels caps the same
+      const dual = path.join(dir, 'vo-dual.wav');
+      await runInJob(() => ffmpeg(['-y', '-i', voice, '-af', 'pan=stereo|c0=c0|c1=c0', '-c:a', 'pcm_s16le', dual], { timeoutMs: 20_000 }));
+      assert.ok(Math.abs((await mix({ music: 'audio/loud.wav' }, dual)).musicDb - held.musicDb) <= 0.2, 'a dual-mono stereo voice');
+
+      // only the part of the score that plays is measured: here the video's 8 s, not the 16 s after them
+      const two = (file, first, rest) => runInJob(() => ffmpeg(['-y', '-f', 'lavfi', '-i', `aevalsrc='if(lt(t,8),${10 ** (first / 20)},${10 ** (rest / 20)})*sin(2*PI*1500*t)':s=48000:d=24`, '-c:a', 'pcm_s16le', path.join(dir, 'audio', file)], { timeoutMs: 20_000 }));
+      await two('loud-start.wav', -6, -18);
+      await two('quiet-start.wav', -30, -6);
+      assert.ok(Math.abs((await mix({ music: 'audio/loud-start.wav' })).musicDb - held.musicDb) <= 0.2, 'a loud opening');
+      assert.equal((await mix({ music: 'audio/quiet-start.wav' })).musicDb, 0, 'a quiet opening');
     } finally { rm(dir); }
   });
 

@@ -24,11 +24,14 @@ function assertOnBar(r) {
   assert.equal(r.clipped, 0, 'clipped samples');
 }
 
+const HELD = /music held \d+(\.\d)? dB under the level set/;
+
 test('sound: default music ducks under the voice and the file is on the loudness bar', NEEDS_FFMPEG, async () => {
   const r = await renderSound();
   assertOnBar(r);
   assert.ok(r.duck >= 6, `duck ${r.duck} dB`);
   assert.ok(r.over >= 12, `voice over music ${r.over} dB`);
+  assert.ok(!r.logs.some((line) => HELD.test(line)), 'the default is not held, so nothing says so');
 });
 
 const extremes = { voiceDb: -6, musicDb: 6 };
@@ -42,6 +45,7 @@ for (const [name, options] of [
     const r = await renderSound(options);
     assertOnBar(r);
     assert.ok(r.over >= 6, `voice over music ${r.over} dB`);
+    assert.equal(r.logs.filter((line) => HELD.test(line)).length, 1, 'one render log line says the bed was held');
   });
 }
 
@@ -49,6 +53,16 @@ test('sound: two beds 20 dB apart in loudness come out at the same level', NEEDS
   const loud = await renderSound({ musicDbfs: -6 });
   const quiet = await renderSound({ musicDbfs: -26 });
   for (const key of ['musicUnder', 'musicPause']) assert.ok(Math.abs(loud[key] - quiet[key]) <= 0.5, `${key}: ${loud[key]} and ${quiet[key]} dBFS`);
+});
+
+test('sound: a bed is matched by the part that is heard, not by the rest of its file', NEEDS_FFMPEG, async () => {
+  const steady = await renderSound();
+  for (const bed of [{ musicDbfs: -6, musicRestDbfs: -18 }, { musicDbfs: -26, musicRestDbfs: -6 }]) {
+    const r = await renderSound(bed);
+    for (const key of ['musicUnder', 'musicPause']) {
+      assert.ok(Math.abs(r[key] - steady[key]) <= 0.5, `opening ${bed.musicDbfs}, rest ${bed.musicRestDbfs}: ${key} ${r[key]}, want ${steady[key]} dBFS`);
+    }
+  }
 });
 
 test('sound: a clipped full-scale take with the voice at +6 and effects stays under the true-peak ceiling', NEEDS_FFMPEG, async () => {
