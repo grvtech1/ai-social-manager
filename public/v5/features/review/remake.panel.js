@@ -4,7 +4,7 @@ import { choices } from './remake.model.js';
 import { remakeController } from './remake.controller.js';
 import { remakeView } from './remake.view.js';
 
-export function mountRemake(panel, { detail, api, reload }) {
+export function mountRemake(panel, { detail, api, reload, onFree = () => {} }) {
   if (!panel || !choices(detail).open) return null;
   const body = panel.querySelector('[data-remake-body]');
   const stop = new AbortController();
@@ -14,7 +14,9 @@ export function mountRemake(panel, { detail, api, reload }) {
     const focused = body.contains(active);
     const back = previous?.phase === 'ask' && state.phase === 'idle';
     const target = state.phase === 'ask' ? 'back' : back ? previous.stage : active?.dataset?.remake;
+    const freed = previous?.locked && !state.locked;
     previous = state;
+    if (freed) onFree(); // the sentence that told him to wait is over
     const markup = String(remakeView(state));
     if (lastMarkup === markup) return;
     lastMarkup = markup;

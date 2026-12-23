@@ -6,15 +6,17 @@ const button = (action, label, primary = false) => html`<button type="button" cl
 export function remakeView(s) {
   const { phase, stage } = s;
   if (phase === 'ask') return html`<div class="confirm" role="group" aria-labelledby="rv-question">
-    <p id="rv-question">${T.question[stage]}</p>
+    <div id="rv-question"><p>${T.question[stage]}</p>
+      ${s.paid ? html`<p>${T.paid}</p>` : ''}
+      ${s.auto ? html`<p>${T[s.auto]}</p>` : ''}</div>
     <div class="rv-acts">${button('back', T.back)}${button('confirm', T[stage], true)}</div></div>`;
   const text = T[phase];
   const message = typeof text === 'object' ? text[stage] : text;
   const poll = phase === 'queued' || phase === 'running';
-  const retry = ['offline', 'lost', 'unknown', 'cancelError', 'waiting', 'noChange'].includes(phase);
+  const retry = ['offline', 'lost', 'unknown', 'cancelError', 'waiting', 'noChange', 'cloud'].includes(phase);
   const reload = ['refused', 'cloud', 'lost', 'noChange'].includes(phase);
-  return html`<p class="line" role="status">${message}${poll ? ' ' + T.soon : ''}</p>
-    ${!s.locked && !s.render ? html`<p class="line">${s.imported ? T.imported : s.animated ? T.animated : T.recording}</p>` : ''}
+  return html`<p class="line" role="status">${s.late ? T.late + ' ' : ''}${message}${poll ? ' ' + T.soon : ''}</p>
+    ${!s.locked && !s.render ? html`<p class="line">${s.animated ? T.animated : s.imported ? T.imported : T.recording}</p>` : ''}
     ${!s.locked && !s.qc && s.render ? html`<p class="line">${T.noVideo}</p>` : ''}
     <div class="rv-acts">
       ${!s.locked && s.qc ? button('qc', T.qc) : ''}

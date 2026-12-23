@@ -2,6 +2,7 @@
 import { mountRemake } from './remake.panel.js';
 import { api } from '../../../v2/core/dom.js';
 import { STRINGS } from '../../strings/en.js';
+import { REMAKE } from '../../strings/en.remake.js';
 import { loadReview } from './review.api.js';
 import { reviewModel } from './review.model.js';
 import { reviewView, plainPage } from './review.view.js';
@@ -39,7 +40,7 @@ export function mount(view, route) {
     model = reviewModel(detail, { now: Date.now() });
     view.innerHTML = String(reviewView(model, { slots: SLOTS, changed }));
     const ctx = { detail, api, reload: load };
-    remake = mountRemake(view.querySelector('[data-remake-panel]'), ctx);
+    remake = mountRemake(view.querySelector('[data-remake-panel]'), { ...ctx, onFree: () => host.unsay(REMAKE.blocked) });
     host.mount((i) => view.querySelector(`#rv-slot-${i}`), { ...ctx, blocked: remake?.blocked, onBusy: remake?.onBusy });
     showFirst();
     // Drawn again under his keyboard (after Approve, or a reload): the focus goes to the heading, not to the top of the page.
