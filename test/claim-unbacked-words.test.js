@@ -19,6 +19,32 @@ test('a word the source does not say sends the claim to a person', () => {
   ]) assert.equal(match(claim, excerpt), 'review', `${claim} <= ${excerpt}`);
 });
 
+test('other forms of the same words are caught too', () => {
+  for (const [claim, excerpt] of [
+    ['Chrome deleted your history', 'Chrome shows your history'],
+    ['Chrome is deleting your history', 'Chrome shows your history'],
+    ['Muse Video 2 guarantees HD videos', 'Muse Video 2 HD videos'],
+    ['Muse Video 2 first-ever video model', 'Muse Video 2 video model'],
+    ['Muse Video 2 pehli bar aaya', 'Muse Video 2'],
+    ['Muse Video 2 duniya ka pehla video model', 'Muse Video 2 video model'],
+    ['Muse Video 2 sabse pehla video model', 'Muse Video 2 video model'],
+    ['Muse Video 2 bina paise ke videos banata hai', 'Muse Video 2 makes videos'],
+    ['Muse Video 2 free hai', 'Feel free to try Muse Video 2'],
+    ['Muse Video 2 best model hai', 'Muse Video 2 is our cheapest model'],
+    ['Chrome history delete karta hai', 'Chrome shows a clear view of your history'],
+  ]) assert.equal(match(claim, excerpt), 'review', `${claim} <= ${excerpt}`);
+});
+
+test('plain translations of "sabse" and "first" still pass', () => {
+  for (const [claim, excerpt] of [
+    ['Sabse pahle Memory Saver on karo', 'Memory Saver'],
+    ['Muse Video 2 sabse naya model hai', 'Muse Video 2 is our latest model.'],
+    ['Muse Video 2 sabse bada model hai', 'Muse Video 2 is our largest model.'],
+    ['Sabse pehli setting Memory Saver hai', 'The first setting is Memory Saver.'],
+    ['Chrome history delete karta hai', 'In Chrome, clear your browsing history.'],
+  ]) assert.equal(match(claim, excerpt), 'exact', `${claim} <= ${excerpt}`);
+});
+
 test('the reason names the word, so he knows what to look for', () => {
   assert.match(matchClaim({ claim: 'Muse Video 2 free hai', excerpt: 'Muse Video 2 model' }).why, /"free"/);
 });
