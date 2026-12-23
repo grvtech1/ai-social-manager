@@ -51,6 +51,17 @@ const WHY = {
 };
 const verdict = (match, why = WHY[match]) => ({ match, human: HUMAN[match] ?? 'not_needed', why });
 
+// Words a script adds to sell a claim ("free", "best", "delete"). No figure, name or "not" differs, so they need their own check: each one
+// must be in the source sentence too, as the same word or its plain form, or a person decides. "sabse pehle" only means "first of all".
+const SELLING_WORDS = [
+  [/\b(?:free|muft|mufat)\b/, /\b(?:free(?:s|d|ing)?|muft|mufat)\b/], // hinglish-ok: words read in scripts, not UI text
+  [/\b(?:best|number one|sabse(?!\s+pehle\b))\b/, /\b(?:best|most|top|number one|sabse|fastest|cheapest|smartest|biggest|strongest|easiest)\b/], // hinglish-ok: words read in scripts, not UI text
+  [/\bunlimited\b/, /\bunlimited\b/],
+  [/\bguaranteed?\b/, /\bguarantee(?:s|d)?\b/],
+  [/\bdeletes?\b/, /\b(?:delet|remov|eras|wip|clear)(?:e|es|ed|s|ing)?\b/],
+  [/\bpehli\s+baar\b|\bfirst\s+(?:time|ever)\b/, /\bfirst\b|\bpehli\s+baar\b/], // hinglish-ok: words read in scripts, not UI text
+];
+
 // "fix kiye", "report kiya", "launch hua", "fix kar diye": an English verb of a group with a Hinglish ending says the same as its past tense.
 const HINGLISH_VERBS = { fix: 'fixed', patch: 'patched', resolve: 'resolved', report: 'reported', find: 'found', found: 'found', discover: 'discovered', disclose: 'disclosed', launch: 'launched', release: 'released', ship: 'shipped', announce: 'announced', preview: 'previewed', tease: 'teased', test: 'tested', trial: 'trialled' };
 // Hindi-only verbs (A4b). Each needs a doing ending, never the bare word: "theek" alone is "okay", "jaari hai" is "ongoing".
@@ -323,6 +334,12 @@ function swappedName(c, s) {
   return [...missing, ...extra].some(([, strong]) => strong) ? 'strong' : 'weak';
 }
 
+/** The first selling word of the claim that its source sentence does not say, or null. */
+function unbackedWord(claim, sentence) {
+  const [said, source] = [normal(claim), normal(sentence)];
+  return SELLING_WORDS.map(([word, backed]) => (backed.test(source) ? null : said.match(word)?.[0])).find(Boolean) ?? null;
+}
+
 /** The action words that tell the claim from its sentence: { match, why } or null. */
 function actionVerdict(c, s) {
   const word = (r, group) => [...r.words].find((w) => groupOf(w) === group).replace('rolledout', 'rolled out');
@@ -511,6 +528,8 @@ export function matchClaim({ claim, excerpt, lang = 'hi' }) {
   const tense = tenseVerdict(c, s);
   if (tense) return tense;
   if (swap === 'weak') return verdict('review', 'The sentences start with different words (the claim and the source name the subject differently): a person must check that they mean the same.');
+  const added = !(figure ?? part ?? spokenOff ?? dated) && unbackedWord(claim, sentence);
+  if (added) return verdict('review', `The claim says "${added}", the source does not say it: a person must check it.`);
   // last: a figure said in words and printed in digits is only a translation when nothing else differs
   if (translated(c, s)) return verdict('translated');
   return verdict(figure ?? part ?? spokenOff ?? dated ?? 'exact');
