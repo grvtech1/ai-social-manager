@@ -15,6 +15,8 @@
 .rv-passed summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font-weight: 700; font-size: 14px; }
 .rv-sources li { display: grid; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
 .rv-sources .tlink { display: inline-flex; align-items: center; min-height: 44px; font-weight: 700; }
+.rv-files { display: flex; flex-wrap: wrap; align-items: center; gap: 0 14px; font-size: 13.5px; }
+.rv-files .tlink, .rv-why .tlink { display: inline-flex; align-items: center; min-height: 44px; }
 .rv-why { overflow-wrap: anywhere; }
 .rv-acts { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
 .rv-acts .btn, .rv-head .btn, .rv-page .board-state .btn { min-height: 44px; }

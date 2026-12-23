@@ -16,6 +16,7 @@ export function currentApprovalId(d) {
   return d?.approvals?.find((a) => a.version_id === versionId && a.render_id === d.render?.id && a.decision === 'approved' && !a.revoked_at)?.id ?? null;
 }
 
+const FILES = Object.freeze(['video', 'fb', 'srt', 'vtt', 'cover']); // the older screen's download links, in its order
 const PRIVACY_CHECK = 'privacy.media';
 const STOPPED = new Set(['rejected', 'cancelled', 'expired']);
 const RECORDING = 'recording'; // src/content/recording-origin.js RECORDING_PROVIDER, which the browser cannot import
@@ -72,6 +73,7 @@ export function reviewModel(d, { now = Date.now(), tz } = {}) {
     versionNo: Number.isInteger(d?.version?.version_no) ? d.version.version_no : null,
     videoUrl: d?.render && ownFile(d?.urls?.video) ? d.urls.video : null,
     posterUrl: ownFile(d?.urls?.cover) ? d.urls.cover : null,
+    files: Object.freeze(problem && problem !== 'noChecks' ? [] : FILES.filter((key) => ownFile(d?.urls?.[key])).map((key) => Object.freeze({ name: R.files[key], url: d.urls[key] }))),
     fbCut: Boolean(d?.urls?.fbNeedsReview),
     problem,
     counts: q ? Object.freeze(reviewCounts(q)) : null,

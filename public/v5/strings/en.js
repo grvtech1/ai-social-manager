@@ -176,6 +176,8 @@ export const STRINGS = Object.freeze({
     exact: 'This is the exact video that will be posted: version {n}',
     exactNoNo: 'This is the exact video that will be posted',
     missingFile: 'The video file is missing.',
+    filesTitle: 'Download',
+    files: Object.freeze({ video: 'Video', fb: 'Facebook version', srt: 'Captions (SRT)', vtt: 'Captions (VTT)', cover: 'Cover' }),
     noVideo: 'There is no finished video for this version yet.',
     noChecks: 'The checks have not run on this video yet.',
     fbCut: 'Facebook gets its own shorter cut of this video. Watch and confirm it on the Post screen.',

@@ -114,3 +114,15 @@ test('where it stands shows the word, not the Post screen’s instructions; a mi
   assert.match(m, /playsinline aria-label="This is the exact video that will be posted: version 3">/);
   assert.match(m, /<p class="say bad rv-missing" role="status" hidden>/);
 });
+
+test('the finished files can be downloaded from every page that has them, only from this app', () => {
+  const urls = { video: '/files/m/a.mp4', fb: '/files/m/fb.mp4', srt: '/files/m/a.srt', vtt: '/files/m/a.vtt', cover: '/files/m/a.jpg' };
+  const published = [{ id: 'p', platform: 'youtube', state: 'published', version_id: 'v2' }];
+  for (const over of [{}, { item: { id: 'cnt_1', title: 'T', state: 'approved', current_version_id: 'v2' } }, { item: { id: 'cnt_1', title: 'T', state: 'published', current_version_id: 'v2' }, posts: published }]) {
+    const m = view({ ...over, urls });
+    for (const [url, name] of [['a.mp4', 'Video'], ['fb.mp4', 'Facebook version'], ['a.srt', 'Captions \\(SRT\\)'], ['a.vtt', 'Captions \\(VTT\\)'], ['a.jpg', 'Cover']]) assert.match(m, new RegExp(`<a class="tlink" href="/files/m/${url}" download>${name}</a>`));
+  }
+  assert.doesNotMatch(view({ urls: { video: 'https://evil.example/a.mp4', srt: '/files/../x.srt', vtt: null } }), / download>/);
+  assert.doesNotMatch(view({ urls, render: { id: 'r1', status: 'failed' } }), / download>/, 'not a half-made file');
+  assert.doesNotMatch(view({ urls: {}, render: null }), / download>/);
+});
