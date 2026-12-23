@@ -256,3 +256,8 @@ test('claimProof: a long price list on one line is read without running out of s
   const page = `The list has ${'Rs. 5 and '.repeat(30000)}Rs. 999 for one shop.`;
   assert.equal(rsProof('The list has Rs. 999', page).claimId, 'c1');
 });
+
+test('claimProof: "Rs." after a number ends the page sentence', () => {
+  const proof = rsProof('Basic plan costs Rs 2,999', 'The basic plan costs 499 Rs. 2,999 users bought the pro plan.');
+  assert.equal(proof.quote, '2,999 users bought the pro plan.');
+});

@@ -6,8 +6,9 @@ import { analyse, anchorCount, backs, sentencesIn } from '../src/research/fact-m
 const backing = (a, b) => backs(analyse(a), analyse(b));
 
 test('a four-digit count is an anchor, a dated year is not', () => {
-  for (const text of ['The store added 2,000 titles.', 'The store added 2000 titles.', 'The store sells it for ₹1999.']) assert.equal(anchorCount(analyse(text)), 1, text);
-  for (const text of ['The store opened in 2025.', 'The store opened in October 2025.', 'The store opened. 2025.']) assert.equal(anchorCount(analyse(text)), 0, text);
+  for (const text of ['The store added 2,000 titles.', 'The store sells it for ₹1999.']) assert.equal(anchorCount(analyse(text)), 1, text);
+  // a bare four-digit number may be a year, so here it ties nothing even before a counted word
+  for (const text of ['The store opened in 2025.', 'The store opened in October 2025.', 'The store opened. 2025.', 'The store added 2000 titles.']) assert.equal(anchorCount(analyse(text)), 0, text);
 });
 
 test('"2,000 titles" ties two sentences as "4,000 titles" does', () => {
@@ -37,4 +38,31 @@ test('a price and a count in one sentence do not stand for each other', () => {
   assert.equal(backing('Acme has 999 users on the Pro plan.', 'Acme has 500 users on the Pro plan, which costs Rs. 999.'), false);
   assert.equal(backing('The Acme Pro plan costs ₹500.', 'The Acme Pro plan costs Rs. 999 and has 500 users.'), false);
   assert.equal(backing('The Acme Pro plan costs ₹999.', 'The Acme Pro plan costs Rs. 999 and has 500 users.'), true);
+});
+
+test('"Rs." after a number still ends a page sentence', () => {
+  assert.deepEqual(sentencesIn('The basic plan costs 499 Rs. 2,999 users bought the pro plan.'), ['The basic plan costs 499 Rs.', '2,999 users bought the pro plan.']);
+  assert.deepEqual(sentencesIn('Jio ka naya plan sirf 349 rs.\n3,999 logon ne recharge kiya.'), ['Jio ka naya plan sirf 349 rs.', '3,999 logon ne recharge kiya.']);
+});
+
+test('a count is not backed by a year of the same digits', () => {
+  assert.equal(backing('The company hired 2,026 workers last quarter.', 'In 2026 the company hired more workers.'), false);
+  assert.equal(backing('Infosys hired 2,024 freshers this quarter.', 'Infosys hired freshers in 2024 across India.'), false);
+  assert.equal(backing('Over 2,000 developers joined the beta program.', 'By 2000 developers had joined the beta program.'), false);
+  assert.equal(backing('Acme published the 2026 security report for small shop owners.', 'Acme published the 2026 security report for small shop owners.'), true);
+});
+
+test('"the 2026 report" ties nothing, for the anchor count as for backing', () => {
+  assert.equal(anchorCount(analyse('Acme published the 2026 security report.')), 0);
+});
+
+test('a count of another word does not back a word the sentence counts itself', () => {
+  const page = 'Acme has 500 users and sells a Rs. 99 plan to 20 shops.';
+  assert.equal(backing('Acme has 20 users.', page), false);
+  assert.equal(backing('Acme has 500 users.', page), true);
+});
+
+test('"out of" is compared as "of" when one sentence backs another', () => {
+  assert.equal(backing('Acme says 9 out of 10 shops use the billing page.', 'Acme says 7 out of 10 shops use the billing page.'), false);
+  assert.equal(backing('Acme says 9 of 12 shops use the billing page.', 'Acme says 9 out of 12 shops use the billing page.'), true);
 });

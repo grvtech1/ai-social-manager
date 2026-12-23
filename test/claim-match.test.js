@@ -774,3 +774,29 @@ test('a longer source sentence lends no figure of another kind: a price is not a
   assert.equal(verdictOf('The Pro plan costs ₹500.', 'The Pro plan costs 500 rupees.'), 'exact');
   assert.equal(verdictOf('The plan price rose to ₹999.', 'The plan price rose from Rs. 500 to 999.'), 'exact', 'a bare figure that counts nothing');
 });
+
+test('"Rs." after a number ends the sentence: the next count is no price', () => {
+  assert.equal(verdictOf('Basic plan costs Rs 2,999', 'The basic plan costs 499 Rs. 2,999 users bought the pro plan.'), 'contradiction');
+  assert.equal(matchClaim({ claim: 'Jio ka naya plan Rs 3,999 ka hai', excerpt: 'Jio ka naya plan sirf 349 rs. 3,999 logon ne pehle din recharge kiya.' }).match, 'contradiction');
+});
+
+test('"out of" is "of", a source may say the number in words, and a list may end in "and"', () => {
+  assert.equal(verdictOf('This is 1 of the best billing tools.', 'This is one of the best billing tools.'), 'exact');
+  assert.equal(verdictOf('3 of the plans include billing support.', 'Three of the plans include billing support.'), 'exact');
+  assert.equal(verdictOf('3 of 5 users saw the billing page.', '3 out of 5 users saw the billing page.'), 'exact');
+  assert.equal(verdictOf('3 out of 5 users saw the billing page.', '2 out of 5 users saw the billing page.'), 'contradiction');
+  assert.equal(verdictOf('Steps 1, 2, 3 set up the billing page.', 'Steps 1, 2 and 3 set up the billing page.'), 'exact');
+  assert.equal(verdictOf('Steps 1, 2 and 3 set up the billing page.', 'Steps 4, 5 and 6 set up the billing page.'), 'contradiction');
+  assert.equal(verdictOf('The plan costs ₹1,999 and 5 users join.', 'The plan costs 1999 rupees and 5 users join.'), 'exact', 'a grouped number before "and" is no list');
+});
+
+test('a count of another word does not stand for a word the sentence counts itself', () => {
+  const page = 'Acme has 500 users and sells a Rs. 99 plan to 20 shops.';
+  assert.equal(verdictOf('Acme has 20 users.', page), 'contradiction');
+  assert.equal(verdictOf('Acme has 500 users.', page), 'exact');
+  assert.equal(verdictOf('Acme sells a plan to 20 shops.', page), 'exact');
+});
+
+test('"Rs." after a price written "499/-" ends the sentence too', () => {
+  assert.equal(verdictOf('The plan costs Rs 2,999', 'The plan costs 499/- Rs. 2,999 users bought the plan.'), 'unsupported');
+});

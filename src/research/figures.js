@@ -76,8 +76,9 @@ const nextWord = (s, end) => {
 const prevWord = (s, at) => s.slice(Math.max(0, at - 20), at).match(/([a-z]+)\.?[\s,-]*$/i)?.[1].toLowerCase() ?? '';
 // "Rs" or "Rs." right before a figure is the rupee sign ("Rsomething" is not).
 const RS_BEFORE = /(?<![A-Za-z])Rs\.?\s?$/i;
-// The dot of "Rs." before a figure ends no sentence ("Rs. 1,999"). One rule for every sentence splitter: it matches the place right after that dot.
-export const RS_GOES_ON = String.raw`(?<=(?<![A-Za-z])[Rr][Ss]\.)(?=\s*\d)`;
+// The dot of "Rs." before a figure ends no sentence ("Rs. 1,999"); after a number or "499/-" it does ("499 Rs. 2,999 users": the price is said,
+// a count follows). One rule for every sentence splitter: it matches the place right after that dot.
+export const RS_GOES_ON = String.raw`(?<=(?<!\d(?:\/-)?\s?)(?<![A-Za-z])[Rr][Ss]\.)(?=\s*\d)`;
 const AT_RS = new RegExp(RS_GOES_ON, 'y');
 /** True when the sentence goes on at `at`, right after the dot of an "Rs.". */
 export const rsGoesOn = (text, at) => {
@@ -141,19 +142,24 @@ export const isYear = (f) => /^(19|20)\d\d$/.test(f.digits) && !f.text.includes(
   && (DATE_WORDS.has(f.prev) || MONTH_WORDS.has(f.prev) || MONTH_WORDS.has(f.next) || !f.next || (NOT_COUNTED.has(f.next) && f.next !== 'a' && f.next !== 'an'));
 
 // "3 of 5" and "1,2,3" hold digits too small to be checked one by one, so each is compared whole. They are kept apart from the figures: a part
-// never backs a figure. Number words are read in "N of M" ("three of five"), never in a bare "one of", "two of the".
-const PART_OF = new RegExp(String.raw`(?<![\w.,])(\d|${ONES.slice(2, 10).join('|')})\s+of\s+(?:the\s+)?(?:(\d+|${ONES.slice(2, 11).join('|')})(?!\w|[.,]\d))?`, 'gi');
-const PART_LIST = /(?<![\w.,])\d+(?:,\s*\d+)+(?!\w|[.,]\d)/g;
+// never backs a figure. "out of" is "of".
+const PART_OF = new RegExp(String.raw`(?<![\w.,])(\d|${ONES.slice(1, 10).join('|')})\s+(?:out\s+)?of\s+(?:the\s+)?(?:(\d+|${ONES.slice(2, 11).join('|')})(?!\w|[.,]\d))?`, 'gi');
+const PART_LIST = /(?<![\w.,])(\d+(?:,\s*\d+)+)(?!\w|[.,]\d)(?:(?:\s*,)?\s*(?:and|&)\s*(\d+)(?!\w|[.,]\d))?/gi; // "1, 2, 3", "1, 2 and 3"
 const GROUPED = new RegExp(`^${DIGITS}$`);
 
-/** The "N of M" and digit lists of a text, as strings to compare: "3 of 5", "3 of", "1,2,3". A date or a grouped number ("1,999") is neither. */
-export function partsIn(text) {
+/**
+ * The "N of M" and digit lists of a text, as strings to compare: "3 of 5", "3 of", "1,2,3". A date or a grouped number ("1,999") is neither.
+ * said: how a source may put it, so "one of the best" and "two of the plans" are read too. In a claim number words count only with their total
+ * ("three of five"), never in a bare "one of".
+ */
+export function partsIn(text, { said = false } = {}) {
   const s = [DAY_MONTH, MONTH_DAY, ...NOT_FIGURES].reduce((t, re) => t.replace(re, ' ; '), String(text ?? ''));
   const digit = (w) => (/^\d/.test(w) ? w : String(ONES.indexOf(w.toLowerCase())));
-  const ofs = [...s.matchAll(PART_OF)].filter((m) => /^\d/.test(m[1]) || m[2]).map((m) => `${digit(m[1])} of${m[2] ? ` ${digit(m[2])}` : ''}`);
+  const claimed = (m) => /^\d/.test(m[1]) || (!!m[2] && m[1].toLowerCase() !== 'one');
+  const ofs = [...s.matchAll(PART_OF)].filter((m) => said || claimed(m)).map((m) => `${digit(m[1])} of${m[2] ? ` ${digit(m[2])}` : ''}`);
   // a list has a one-digit member (longer ones are figures already) and three members, or two written tight ("1,2", not "day 1, 2 users")
-  const lists = [...s.matchAll(PART_LIST)].map((m) => ({ raw: m[0], members: m[0].split(/,\s*/) }))
-    .filter(({ raw, members }) => !GROUPED.test(raw) && members.some((d) => d.length === 1) && (members.length > 2 || !/\s/.test(raw)))
+  const lists = [...s.matchAll(PART_LIST)].map((m) => ({ head: m[1], members: [...m[1].split(/,\s*/), ...(m[2] ? [m[2]] : [])] }))
+    .filter(({ head, members }) => !GROUPED.test(head) && members.some((d) => d.length === 1) && (members.length > 2 || !/\s/.test(head)))
     .map(({ members }) => members.join(','));
   return [...ofs, ...lists];
 }
@@ -206,10 +212,12 @@ export function spelledIn(text) {
 /** True when a figure is specific enough not to turn up by chance on another page: three significant digits or more. */
 export const specificFigure = (f) => f.digits.replace('.', '').replace(/^0+/, '').replace(/0+$/, '').length >= 3;
 
-// A figure with a unit and a bare one that counts another word are two things ("₹999" is not "999 users"): neither stands for the other.
-export const sameKind = (f, g) => {
+// What backs a figure is the same kind of thing. A figure with a unit and a bare one counting another word are two things ("₹999" is not
+// "999 users"); so are counts of two words when the sentence gives the first its own number ("500 users ... 20 shops" has no "20 users").
+export const sameKind = (f, g, sentence) => {
   const [u, b] = f.unit ? [f, g] : [g, f];
-  return !u.unit || !!b.unit || !countedWord(b.next) || b.next === u.next;
+  if (u.unit) return !!b.unit || !countedWord(b.next) || b.next === u.next;
+  return !countedWord(f.next) || !countedWord(g.next) || f.next === g.next || !sentence.some((x) => !x.unit && x.next === f.next);
 };
 
 // "$1 = ₹94.96": a stated exchange rate.

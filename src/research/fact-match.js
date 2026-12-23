@@ -49,21 +49,28 @@ export function cvssScoresIn(sentence) {
   return [...new Set([...masked(sentence).matchAll(CVSS_SCORE)].map((m) => m[0]))];
 }
 
-/** A sentence read for its anchors and words: { text, ids, figures, parts, dates, terms, cvss }. */
+/** A sentence read for its anchors and words: { text, ids, figures, parts, partsSaid, dates, terms, cvss }. */
 export function analyse(sentence) {
   const plain = masked(sentence);
   const cvss = cvssScoresIn(sentence);
   // A CVSS score is weighed on its own (sources often disagree on it): it is not an anchor of the sentence.
   const figures = figuresIn(cvss.length ? plain.replace(CVSS_SCORE, ' ') : plain).filter((f) => f.unit || f.digits.replace('.', '').length >= 2);
   const dates = [...new Set(datesIn(plain).map((d) => `${d.day}-${d.month}`))];
-  return { text: sentence, ids: identifiersIn(sentence), figures, parts: partsIn(plain), dates, terms: termsOf(plain), cvss };
+  // the masking drops "out of 10" as a CVSS scale, so only a CVSS sentence's parts are read from the masked text
+  const worded = cvss.length ? plain : sentence;
+  return { text: sentence, ids: identifiersIn(sentence), figures, parts: partsIn(worded), partsSaid: partsIn(worded, { said: true }), dates, terms: termsOf(plain), cvss };
 }
 
-/**
- * The anchors that tie a sentence to another: identifiers, dates and figures other than a year ("in 2026", as figures.js reads it: a year turns
- * up on every page of a story, so it must match but ties nothing).
- */
-export const anchorCount = (a) => a.ids.size + a.dates.length + a.figures.filter((f) => !isYear(f)).length;
+// A bare 19xx / 20xx may be a year whatever word follows it ("the 2026 report"), and a year turns up on every page of a story: it must match, but
+// it ties no two sentences together. "2,000" and "₹1999" are no years.
+const mayBeYear = (f) => !f.unit && /^(19|20)\d\d$/.test(f.text);
+const ties = (a) => a.figures.filter((f) => !mayBeYear(f));
+
+/** The anchors that tie a sentence to another: identifiers, dates and figures other than a year. */
+export const anchorCount = (a) => a.ids.size + a.dates.length + ties(a).length;
+
+// g (of the backing sentence) stands for f: the same value and kind, and never a year for a count ("2,026 workers" is not met by "in 2026")
+const meets = (f, g, sentence) => sameFigure(f, g) && sameKind(f, g, sentence) && (isYear(f) || !isYear(g));
 
 const shared = (a, b, skip = null) => {
   let n = 0;
@@ -71,9 +78,6 @@ const shared = (a, b, skip = null) => {
   return n;
 };
 const share = (a, b) => shared(a, b) / Math.max(1, Math.min(a.terms.size, b.terms.size));
-
-// Backing is the stricter reading: a bare 19xx / 20xx ("the 2026 report") never ties two sentences, whatever word follows it.
-const mayBeYear = (f) => !f.unit && /^(19|20)\d\d$/.test(f.text);
 
 /**
  * True when sentence `b` backs sentence `a`: every identifier, figure, "N of M", digit list and date of `a` is in `b`, and they share words
@@ -83,13 +87,12 @@ const mayBeYear = (f) => !f.unit && /^(19|20)\d\d$/.test(f.text);
  */
 export function backs(a, b, common = new Set()) {
   for (const id of a.ids) if (!b.ids.has(id)) return false;
-  for (const f of a.figures) if (!b.figures.some((g) => sameFigure(f, g) && sameKind(f, g))) return false;
+  for (const f of a.figures) if (!b.figures.some((g) => meets(f, g, b.figures))) return false;
   for (const d of a.dates) if (!b.dates.includes(d)) return false;
-  if (a.parts.some((p) => !hasPart(p, b.parts))) return false;
+  if (a.parts.some((p) => !hasPart(p, b.partsSaid))) return false;
   const n = shared(a, b);
-  const ties = a.figures.filter((f) => !mayBeYear(f));
-  const anchors = a.ids.size + a.dates.length + ties.length;
-  if (a.ids.size || ties.some(specificFigure) || anchors >= 2) return n >= 1;
+  const anchors = anchorCount(a);
+  if (a.ids.size || ties(a).some(specificFigure) || anchors >= 2) return n >= 1;
   if (anchors === 1) return n >= 2 && share(a, b) >= 0.25 && shared(a, b, common) >= 1;
   const own = [...a.terms].filter((t) => !common.has(t)).length;
   const specific = shared(a, b, common);

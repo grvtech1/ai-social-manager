@@ -272,6 +272,7 @@ function read(text, lang = 'hi') {
     years: yearsIn(text),
     yearLike: new Set(String(text ?? '').match(/\b(?:19|20)\d\d\b/g) ?? []), // every bare 19xx / 20xx, read as a year or not
     parts: partsIn(text),
+    partsSaid: partsIn(text, { said: true }),
     spoken: spoken.flatMap((f) => f.values),
     spokenGroups: spoken.map((f) => f.values),
     plain: spoken.filter((f) => f.english).flatMap((f) => f.values),
@@ -341,7 +342,7 @@ function scopeWords(c, s) {
 }
 
 function figureVerdict(c, s) {
-  const unmatched = c.figures.filter((f) => !s.figures.some((g) => backs(f, g) && sameKind(f, g)) && !s.plain.includes(f.value) && !(small(f) && s.spelled.some((w) => w.value === f.value && w.next === f.next && w.unit === f.unit)));
+  const unmatched = c.figures.filter((f) => !s.figures.some((g) => backs(f, g) && sameKind(f, g, s.figures)) && !s.plain.includes(f.value) && !(small(f) && s.spelled.some((w) => w.value === f.value && w.next === f.next && w.unit === f.unit)));
   if (!unmatched.length) return null;
   const plainSpare = s.plain.filter((v) => !c.figures.some((f) => f.value === v)).map((value) => ({ value, unit: '' }));
   const spare = [...s.figures.filter((g) => !c.figures.some((f) => sameFigure(f, g))), ...plainSpare];
@@ -358,10 +359,10 @@ function spokenVerdict(c, s) {
 
 /** An "N of M" or a digit list the source does not have: 'contradiction' when it has another one, 'unsupported' when it has none, or null. */
 function partVerdict(c, s) {
-  const off = c.parts.filter((p) => !hasPart(p, s.parts));
+  const off = c.parts.filter((p) => !hasPart(p, s.partsSaid));
   if (!off.length) return null;
   const isOf = (p) => p.includes(' of');
-  return off.some((p) => s.parts.some((q) => isOf(q) === isOf(p))) ? 'contradiction' : 'unsupported';
+  return off.some((p) => s.partsSaid.some((q) => isOf(q) === isOf(p))) ? 'contradiction' : 'unsupported';
 }
 
 function dateVerdict(c, s) {
