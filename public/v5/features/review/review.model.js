@@ -5,6 +5,7 @@ import { reviewCounts } from '../../../v2/features/videos/review-counts.js';
 import { ownFile } from '../../core/own-path.js';
 import { STRINGS } from '../../strings/en.js';
 import { CHECK_NAMES } from '../../strings/checks.js';
+import { sourcesOf } from './sources.model.js';
 import { postStates } from '../post/states.model.js';
 
 const R = STRINGS.review;
@@ -78,5 +79,6 @@ export function reviewModel(d, { now = Date.now(), tz } = {}) {
     groups,
     firstOpen: groups.find((g) => g.key !== 'warn' && g.key !== 'passed')?.checks[0]?.id ?? null,
     states,
+    sources: sourcesOf(d),
   });
 }
