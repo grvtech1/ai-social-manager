@@ -1,24 +1,39 @@
-// App v5 Home: the side column's data. What the app is working on (the jobs the shared snapshot already has) and the last 7 days (rows of
+// App v5 Home: the side column's data. What the app is working on (the active jobs) and the last 7 days (rows of
 // GET /api/analytics/summary). Pure and immutable: no DOM, no network.
 import { WEEK_DAYS } from '../../../v2/features/stats/best-of.js';
 import { postsInWindow, views } from '../results/results.model.js';
 
-// Which words a job gets. A job that is not here (a planned post, a number refresh) is not "making a video", so it is not listed.
+// Which words a job gets; the first match counts. A job that makes nothing (a post, a number refresh, a backup) is not here, so it is not listed.
 const DOING = Object.freeze([
-  [/^content\.script$/, 'script'], [/^(?:voice|takes)\./, 'voice'], [/^content\.qc$/, 'check'], [/^content\.render$/, 'video'],
-  [/^(?:content\.(?:preview|storyboard|scene|edit_chat|stock_autopick)|cloud\.)/, 'other'],
+  [/^content\.script$/, 'script'], [/^content\.qc$/, 'check'], [/^(?:riso\.)?voice\./, 'voice'],
+  [/^(?:content\.render|cloud\.\w+|engine\.reels|(?:reels|riso)\.render|veo\.assemble)$/, 'video'],
+  [/^imagepost\.(?:make|autodraft|import_check)$/, 'image'],
+  [/^(?:content|takes|editor|fullai|shot|screen|aiclips|veo|riso)\.(?!cleanup$)/, 'other'],
 ]);
 const doingOf = (job) => DOING.find(([re]) => re.test(job.type))?.[1] ?? null;
+// A job that looks again and again at work done on another computer waits between two looks: the work goes on.
+const goesOn = (job) => job.status === 'running' || (job.status === 'queued' && job.type.endsWith('.poll'));
 
-/** Video[] -> [{ id, title, lang, doing }]: one row per video being made. doing = a key of the words; a job that has not started says so. */
-export function workingOn(videos) {
-  return Object.freeze(videos.flatMap((v) => {
-    const jobs = v.jobs.filter(doingOf);
-    if (!jobs.length) return [];
-    const running = jobs.find((j) => j.status === 'running');
-    const doing = running ? doingOf(running) : jobs.every((j) => j.status === 'paused') ? 'paused' : 'queued';
-    return [Object.freeze({ id: v.id, title: v.title, lang: v.lang, doing })];
-  }));
+/** What a group of jobs is doing: the words of the one that goes on; else that all of it is paused, or that it has not started. */
+function stateOf(jobs) {
+  const on = jobs.find(goesOn);
+  if (on) return doingOf(on);
+  return jobs.every((j) => j.status === 'paused') ? 'paused' : 'queued';
+}
+
+/**
+ * videos = the snapshot's; jobs = every active job { type, status, contentId } of the jobs poller, or undefined before its first answer (then the
+ * videos' own jobs). -> [{ id, title, lang, what, doing }]: one row per video being made, then one row per kind of work whose job names no video
+ * in the list (a voice run, a batch: id ''). what and doing are keys of the words.
+ */
+export function workingOn(videos, jobs) {
+  const making = (jobs ?? videos.flatMap((v) => v.jobs.map((j) => ({ ...j, contentId: v.id })))).filter(doingOf);
+  const known = new Set(videos.map((v) => v.id));
+  const own = videos.map((v) => [v, making.filter((j) => j.contentId === v.id)]).filter(([, mine]) => mine.length)
+    .map(([v, mine]) => Object.freeze({ id: v.id, title: v.title, lang: v.lang, what: '', doing: stateOf(mine) }));
+  const general = making.filter((j) => !known.has(j.contentId));
+  const kinds = [...new Set(general.map(doingOf))];
+  return Object.freeze([...own, ...kinds.map((what) => Object.freeze({ id: '', title: '', lang: '', what, doing: stateOf(general.filter((j) => doingOf(j) === what)) }))]);
 }
 
 /** The posts of the last 7 days: { posts, measured, views (the total of the measured ones), best: { title, lang, views } | null }. */
