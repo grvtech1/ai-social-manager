@@ -31,7 +31,7 @@ export const nameOf = (check) => {
 function kindOf(state, posts) {
   if (state === 'review_required') return 'review';
   if (state === 'approved') return 'approved';
-  if (posts.length) return 'posts';
+  if (posts.some((p) => p.state !== 'cancelled')) return 'posts';
   return STOPPED.has(state) ? 'stopped' : 'notReady';
 }
 

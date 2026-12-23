@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildVideos } from '../public/v2/shared/status-model.js';
 import { buildBoard } from '../public/v5/features/home/board.model.js';
+import { nextItems } from '../public/v5/features/home/next.model.js';
 import { boardView } from '../public/v5/features/home/home.view.js';
 import { reviewModel } from '../public/v5/features/review/review.model.js';
 import { reviewView } from '../public/v5/features/review/review.view.js';
@@ -31,4 +32,15 @@ test('Review of a video that was not made links to the screen where its shots or
   assert.match(page({ method: 'manual', provider: RECORDING_PROVIDER }), /href="#\/edit\/c1"/);
   assert.match(page(), /data-remake-panel/);
   assert.match(page(), /could not be made/);
+});
+
+test('a failed video that was scheduled once: its cancelled posts do not hide the reason and the way to make it again', () => {
+  const posts = [{ id: 'p', content_id: 'c1', platform: 'youtube', state: 'cancelled', version_id: 'v1' }];
+  assert.match(String(boardView(buildBoard(buildVideos({ items: [item()], posts })))), /class="vl" href="#\/review\/c1"/);
+  const [next] = nextItems({ videos: buildVideos({ items: [item()], posts }) });
+  assert.deepEqual([next.kind, next.to], ['failed', 'review']);
+  const detail = { item: { id: 'c1', title: 'Clip', state: 'failed', current_version_id: 'v1' }, version: { id: 'v1', package: {} }, render: null };
+  const page = (rows) => String(reviewView(reviewModel({ ...detail, posts: rows }), { slots: [{}] }));
+  assert.match(page(posts), /could not be made[\s\S]*data-remake-panel/);
+  assert.doesNotMatch(page([...posts, { ...posts[0], id: 'q', platform: 'instagram', state: 'published' }]), /data-remake-panel/, 'a post that is out still decides');
 });
