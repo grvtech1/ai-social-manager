@@ -4,15 +4,15 @@
 import { failures, nextAction, newestFirst, stage as stageOf } from '../../../v2/shared/status-model.js';
 import { columnOf, linkOf } from './board.model.js';
 
-export const STOPPED_ID = 'stopped'; // the stop has no video: its place in the "Later" list goes by this name
+export const STOPPED_ID = 'stopped'; // the stop has no video: this is its key in the "Later" list
 
-const STOP_ITEM = Object.freeze({ kind: 'stopped', id: '', title: '', lang: '', to: '', platform: '', coverUrl: null, updatedAt: '' });
+const STOP_ITEM = Object.freeze({ kind: 'stopped', key: STOPPED_ID, id: '', title: '', lang: '', to: '', platform: '', coverUrl: null, updatedAt: '' });
 const tapOf = (video) => failures(video).find((f) => f.oneTap) ?? null;
 
 function itemOf(video, kind, { to, platform = '' } = {}) {
   const s = stageOf(video);
   const link = to ?? linkOf({ stage: s, editable: video.editable, fromRecording: video.fromRecording }, columnOf(s));
-  return Object.freeze({ kind, id: video.id, title: video.title, lang: video.lang, to: link, platform, coverUrl: video.coverUrl, updatedAt: video.updatedAt });
+  return Object.freeze({ kind, key: `${kind}:${platform}:${video.id}`, id: video.id, title: video.title, lang: video.lang, to: link, platform, coverUrl: video.coverUrl, updatedAt: video.updatedAt });
 }
 
 /** A failure: a post opens the Post screen ('check' = only he can say whether the platform has it), a video that could not be made its own screen. */
@@ -45,19 +45,25 @@ export function readyId(videos) {
 }
 
 /**
- * videos = the snapshot's videos; stopped = all posting is stopped; later = the ids he put off, oldest press first (they come last, in that order).
- * -> up to `limit` items { kind, id, title, lang, to, platform, coverUrl, updatedAt }; kind: stopped | check | fix | failed | ready | review | record | rejected.
+ * The keys he put off that still name something he needs to do. The rest is forgotten: a stop that was released, or a need that is over, is new
+ * when it comes back.
+ */
+export function stillLater(later, { videos = [], stopped = false }) {
+  const keys = new Set([...videos.map((v) => oneItem(v)?.key), stopped ? STOPPED_ID : null]);
+  return Object.freeze(later.filter((key) => keys.has(key)));
+}
+
+/**
+ * videos = the snapshot's videos; stopped = all posting is stopped; later = the keys he put off, oldest press first (they come last, in that order).
+ * A key is the video AND what it needs, so a video with a new need is not put off. -> up to `limit` items { kind, key, id, title, lang, to, platform, coverUrl, updatedAt }; kind: stopped | check | fix | failed | ready | review | record | rejected.
  */
 export function nextItems({ videos = [], stopped = false, later = [], limit = 3 }) {
   const putOff = new Set(later);
-  const fresh = videos.filter((v) => !putOff.has(v.id));
+  const fresh = videos.filter((v) => !putOff.has(oneItem(v)?.key));
   const failed = newestFirst(fresh.filter(tapOf));
   const waiting = inSharedOrder(fresh.filter((v) => !tapOf(v)), limit);
-  const last = later.map((id) => {
-    if (id === STOPPED_ID) return stopped ? STOP_ITEM : null;
-    const video = videos.find((v) => v.id === id);
-    return video ? oneItem(video) : null;
-  });
+  const waits = [stopped ? STOP_ITEM : null, ...videos.map(oneItem)].filter(Boolean);
+  const last = later.map((key) => waits.find((item) => item.key === key));
   const first = stopped && !putOff.has(STOPPED_ID) ? [STOP_ITEM] : [];
   return Object.freeze([...first, ...[...failed, ...waiting].map(oneItem), ...last.filter(Boolean)].slice(0, limit));
 }

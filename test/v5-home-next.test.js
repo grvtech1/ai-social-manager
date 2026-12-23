@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildVideos, nextAction, snapshot } from '../public/v2/shared/status-model.js';
-import { nextItems } from '../public/v5/features/home/next.model.js';
+import { STOPPED_ID, nextItems, stillLater } from '../public/v5/features/home/next.model.js';
 
 const item = (id, state, day = 1, over = {}) => ({ id, title: `Clip ${id}`, state, updated_at: `2026-12-${String(day).padStart(2, '0')}T10:00:00Z`, current_version_id: `ver_${id}`, ...over });
 const post = (id, state, over = {}) => ({ id: `p_${id}_${state}`, content_id: id, platform: 'instagram', state, version_id: `ver_${id}`, ...over });
@@ -46,11 +46,32 @@ test('each item opens the screen the board opens; a video he rejected says so', 
 
 test('Later moves an item behind the others; pressing it again and again goes round, and nothing is lost', () => {
   const videos = videosOf([item('a', 'approved', 3), item('b', 'review_required', 2), item('c', 'scripted', 1)]);
-  assert.deepEqual(order(videos, { later: ['a'] }), ['review:b', 'record:c', 'ready:a']);
-  assert.deepEqual(order(videos, { later: ['a', 'b'] }), ['record:c', 'ready:a', 'review:b']);
-  assert.deepEqual(order(videos, { later: ['b', 'c', 'a'] }), ['review:b', 'record:c', 'ready:a']);
-  assert.deepEqual(order(videos, { later: ['gone', 'a'] }), ['review:b', 'record:c', 'ready:a'], 'an id that needs nothing any more is dropped');
-  assert.deepEqual(order(videos, { stopped: true, later: ['stopped'] }), ['ready:a', 'review:b', 'record:c', 'stopped:']);
+  const [a, b, c] = nextItems({ videos }).map((i) => i.key);
+  assert.deepEqual(order(videos, { later: [a] }), ['review:b', 'record:c', 'ready:a']);
+  assert.deepEqual(order(videos, { later: [a, b] }), ['record:c', 'ready:a', 'review:b']);
+  assert.deepEqual(order(videos, { later: [b, c, a] }), ['review:b', 'record:c', 'ready:a']);
+  assert.deepEqual(order(videos, { later: ['gone', a] }), ['review:b', 'record:c', 'ready:a'], 'a key that needs nothing any more is dropped');
+  assert.deepEqual(order(videos, { stopped: true, later: [STOPPED_ID] }), ['ready:a', 'review:b', 'record:c', 'stopped:']);
+});
+
+test('Later is for what he saw: the same video with a new need comes in its own place, and a failure on another platform is a new one', () => {
+  const others = [item('b', 'review_required', 2), item('c', 'scripted', 1)];
+  const [ready] = nextItems({ videos: videosOf([item('a', 'approved', 3), ...others]) });
+  const failed = videosOf([item('a', 'approved', 3), ...others], [post('a', 'failed')]);
+  assert.deepEqual(order(failed, { later: [ready.key] }), ['fix:a', 'review:b', 'record:c'], 'put off when it was ready, then it failed');
+  const [onInstagram] = nextItems({ videos: failed });
+  const onYoutube = videosOf([item('a', 'approved', 3), ...others], [post('a', 'failed', { platform: 'youtube' })]);
+  assert.equal(order(onYoutube, { later: [onInstagram.key] })[0], 'fix:a');
+});
+
+test('what was put off is forgotten once it is over: a new stop after a released one is first again', () => {
+  const videos = videosOf([item('a', 'approved', 3), item('b', 'review_required', 2)]);
+  const [a] = nextItems({ videos }).map((i) => i.key);
+  const later = Object.freeze([STOPPED_ID, a, 'gone']);
+  assert.deepEqual(stillLater(later, { videos, stopped: true }), [STOPPED_ID, a]);
+  const released = stillLater(later, { videos, stopped: false });
+  assert.deepEqual(released, [a]);
+  assert.equal(order(videos, { stopped: true, later: released })[0], 'stopped:');
 });
 
 test('the list is the shared "needs you" list: same videos, nothing invented, nothing missing', () => {
