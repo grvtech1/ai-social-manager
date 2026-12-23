@@ -33,6 +33,7 @@ import { FILLED } from './editor-ai-pass-helpers.js';
 import { buildDoc } from '../public/v5/features/edit/doc.model.js';
 import { outputClock, pauseRules } from '../public/v5/features/edit/clock.model.js';
 import { pace } from './v5-mouse-pace.mjs';
+import { WAIT_MS } from '../public/v5/core/press-guard.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -128,6 +129,13 @@ describe('v5 Edit in the browser', { skip }, () => {
     await wait(ready);
     const box = await evalJs(`(() => { const e = ${target}; e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
     for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x: box.x, y: box.y, button: 'left', clickCount: 1, modifiers });
+  };
+  /** A second press of one button within WAIT_MS is a double press and is dropped (core/write-guard.js): he needs longer to read what came back. */
+  const readIt = () => sleep(WAIT_MS + 100);
+  /** Stops the page's clock, so two presses are a double press however slow the laptop is. The answer starts the clock again. */
+  const stopClock = async () => {
+    await evalJs('(() => { const at = performance.now(); performance.now = () => at; })()');
+    return () => evalJs('delete performance.now');
   };
   const isCut = (i) => `document.querySelector('[data-w="${i}"]')?.classList.contains('cut')`;
   const draftOf = (id) => evalJs(`fetch("/api/content/${id}/editor").then((r) => r.json()).then((j) => j.data)`);
@@ -256,6 +264,7 @@ describe('v5 Edit in the browser', { skip }, () => {
         await shoot('cleanup-' + width + '-' + phase + '.png', width, height);
       };
       await snap('before');
+      const startClock = await stopClock();
       await holding('*/editor/cleanup', async ({ heldOne, release }) => {
         await click('#e-cleanup');
         await heldOne();
@@ -263,7 +272,13 @@ describe('v5 Edit in the browser', { skip }, () => {
         await release();
       });
       await wait(CLEAN);
+      await click('#e-cleanup'); // the second tap of a double press lands on "Undo clean up": it must not take the clean up back
+      await sleep(300);
+      assert.equal(await evalJs(CLEAN), true, 'a double press cleans up once');
+      assert.equal((await draftOf(ids.shots)).dirty, true);
+      await startClock();
       await snap('after');
+      await readIt();
       await click('#e-cleanup');
       await wait('document.querySelector("#e-cleanup")?.textContent.trim() === "Clean up my recording"');
       await snap('undo');
@@ -551,6 +566,7 @@ describe('v5 Edit in the browser', { skip }, () => {
     await clean();
     const status = await evalJs(`(async () => { const d = await fetch("/api/content/${ids.other}/editor").then((r) => r.json()).then((j) => j.data); const r = await fetch("/api/content/${ids.other}/editor/command", { method: "POST", headers: { "Content-Type": "application/json", "X-CSRF-Token": document.querySelector('meta[name="csrf-token"]').content }, body: JSON.stringify({ rev: d.rev, command: { type: "captions.set", highlightStyle: "none" } }) }); return r.status; })()`);
     assert.equal(status, 200);
+    await readIt(); // he was busy in the other window before he presses Undo here
     await click('#e-cleanup');
     await wait('/changed in another window/.test(document.querySelector(".ehead").textContent)');
     await wait('document.getElementById("e-cleanup").disabled');
@@ -639,17 +655,23 @@ describe('v5 Edit in the browser', { skip }, () => {
   it('a failed Reset gives the button back ("Reset the edit", on); a Reset that works clears the band', async () => {
     await openEdit(ids.stale, 1440, 900, 'document.querySelector("[data-reset]") !== null');
     await send('Fetch.enable', { patterns: [{ urlPattern: '*/editor/reset*' }] });
-    const refuse = (p) => send('Fetch.fulfillRequest', { requestId: p.requestId, responseCode: 409, responseHeaders: [{ name: 'Content-Type', value: 'application/json' }], body: Buffer.from(JSON.stringify({ ok: false, data: null, error: { message: 'The draft is busy.' } })).toString('base64') }).catch(() => {});
+    let asked = 0;
+    const refuse = (p) => { asked += 1; return send('Fetch.fulfillRequest', { requestId: p.requestId, responseCode: 409, responseHeaders: [{ name: 'Content-Type', value: 'application/json' }], body: Buffer.from(JSON.stringify({ ok: false, data: null, error: { message: 'The draft is busy.' } })).toString('base64') }).catch(() => {}); };
     const stopRefusing = browser.cdp.on('Fetch.requestPaused', refuse);
+    const startClock = await stopClock();
     try {
       await click('[data-reset]');
       await wait('/The draft is busy/.test(document.querySelector(".edit-page").textContent)');
+      await click('[data-reset]'); // the second tap of a double press, on the button given back: one Reset only
       await sleep(200);
+      assert.equal(asked, 1, 'a double press asks once');
       assert.deepEqual(await evalJs('[document.querySelector("[data-reset]").textContent, document.querySelector("[data-reset]").disabled]'), ['Reset the edit', false]);
     } finally {
+      await startClock();
       stopRefusing();
       await send('Fetch.disable');
     }
+    await readIt(); // he reads why it failed, then tries again
     await click('[data-reset]');
     await wait('document.querySelector("[data-reset]") === null');
     assert.deepEqual(errors, []);

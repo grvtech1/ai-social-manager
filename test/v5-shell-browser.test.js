@@ -20,6 +20,7 @@ import { packageFromIdea } from '../src/scripting/template.js';
 import { getIdea } from '../src/research/ideas.js';
 import { saveAccount } from '../src/publishing/oauth.js';
 import { chooseCover } from '../src/media/cover-choice.js';
+import { WAIT_MS } from '../public/v5/core/press-guard.js';
 import { svgToPng } from '../src/media/slides.js';
 
 const POST_TITLE = 'Gemini ab aapka kaam khud karega';
@@ -434,11 +435,13 @@ describe('v5 Home in the browser', { skip }, () => {
     await evalJs('(() => { const real = Date.now.bind(Date); Date.now = () => real() + 3 * 86_400_000; })()'); // 3 days later
     try {
       const list = await hold('*/api/content/*/publish');
-      await evalJs('document.getElementById("post-go").click()');
+      // a double press: both taps in one turn of the page, each on the button as it is drawn then
+      await evalJs('(() => { const tap = () => document.getElementById("post-go").click(); tap(); tap(); })()');
       await wait('document.getElementById("post-done").textContent.startsWith("That time has passed. The next free slot is ")');
       assert.match(await evalJs('document.getElementById("post-done").textContent'), /Press the button again to confirm\.$/);
-      assert.equal(list.length, 0, 'the first press sends nothing');
       assert.equal(await evalJs('document.getElementById("post-go").disabled'), false, 'he can press again to confirm');
+      await new Promise((r) => setTimeout(r, WAIT_MS + 100)); // he reads the new time, then presses
+      assert.equal(list.length, 0, 'a double press sends nothing: the new time is unread at the second tap');
       await evalJs('document.getElementById("post-go").click()');
       await waitHeld(list);
       const body = JSON.parse(list[0].request.postData);
