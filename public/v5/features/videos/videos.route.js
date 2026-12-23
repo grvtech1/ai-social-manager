@@ -1,7 +1,7 @@
 // App v5: Videos. Five tabs of cards over the shared v2 app data (the same videos Home and v2 count), the search of the top bar, Show more,
 // Try again, and "Your looks" in a closed section below. The open tab is in the address (?tab=). Browser only.
 import { getAppData } from '../../../v2/core/store.js';
-import { formatHash } from '../../../v2/core/route-parse.js';
+import { formatHash, parseHash } from '../../../v2/core/route-parse.js';
 import { shellState } from '../../core/shell-state.js';
 import { html } from '../../core/html.js';
 import { createRedraw } from '../../core/redraw.js';
@@ -46,6 +46,15 @@ export async function mount(view, route) {
     drawPage();
   }
 
+  /** The menu link goes to the plain address, which the router may count as the page already open: the tab follows the address. */
+  function followAddress() {
+    const to = parseHash(location.hash);
+    if (to?.name !== 'videos') return;
+    tab = to.params.tab ?? '';
+    shown = PAGE;
+    drawPage();
+  }
+
   function showMore() {
     const before = slot.querySelectorAll('.vc').length;
     shown += PAGE;
@@ -74,6 +83,7 @@ export async function mount(view, route) {
     drawPage();
   });
   const stopJobs = appData.start();
+  window.addEventListener('hashchange', followAddress);
   drawPage();
 
   view.removeAttribute('aria-busy');
@@ -81,5 +91,6 @@ export async function mount(view, route) {
     stopData();
     stopSearch();
     stopJobs();
+    window.removeEventListener('hashchange', followAddress);
   };
 }

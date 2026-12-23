@@ -290,6 +290,11 @@ describe('v5 Home in the browser', { skip }, () => {
     await evalJs('document.activeElement.click()');
     await wait('location.hash === "#/videos?tab=drafts" && document.querySelector(".vgrid.drafts") !== null');
     assert.equal(await evalJs('document.activeElement.dataset.tab'), 'drafts', 'the redraw keeps the focus on the tab');
+    // The menu link goes to the plain address: the screen follows it, though the router has nothing new to open.
+    await evalJs('document.querySelector(".top a[href=\'#/videos\']").click()');
+    await wait('location.hash === "#/videos" && document.querySelector(".vgrid.needs") !== null');
+    await evalJs('document.querySelector("[data-tab=drafts]").click()');
+    await wait('document.querySelector(".vgrid.drafts") !== null');
     await evalJs('document.querySelector(".vgrid.drafts a.vl").click()');
     await wait('!location.hash.startsWith("#/videos") && document.querySelector(".videos-page") === null');
     await evalJs('location.hash = "#/videos"');
