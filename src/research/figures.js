@@ -76,9 +76,18 @@ const nextWord = (s, end) => {
 const prevWord = (s, at) => s.slice(Math.max(0, at - 20), at).match(/([a-z]+)\.?[\s,-]*$/i)?.[1].toLowerCase() ?? '';
 // "Rs" or "Rs." right before a figure is the rupee sign ("Rsomething" is not).
 const RS_BEFORE = /(?<![A-Za-z])Rs\.?\s?$/i;
-// The dot of "Rs." before a figure ends no sentence ("Rs. 1,999"); after a number or "499/-" it does ("499 Rs. 2,999 users": the price is said,
-// a count follows). One rule for every sentence splitter: it matches the place right after that dot.
-export const RS_GOES_ON = String.raw`(?<=(?<!\d(?:\/-)?\s?)(?<![A-Za-z])[Rr][Ss]\.)(?=\s*\d)`;
+// The dot of "Rs." before a figure ends no sentence ("Rs. 1,999"), but only where the words before "Rs." clearly lead into a price: the start of
+// the text or line, an opening bracket, ":", "=", a "-" after no number (not "499/-") or one of a few words. Anything else ends a sentence there
+// ("12 lakh Rs. 300 students"): a safe miss is better than a count read as a price. A "-", "plan", "sirf", "just" or "for only" that follows a
+// number ("499 sirf Rs.", "12 lakh - Rs.") leads nowhere: the number was the price. Add a word only with a test.
+const anyCase = (words) => words.replace(/[a-z]/g, (c) => `[${c}${c.toUpperCase()}]`);
+const PRICE_WORDS = anyCase('cost|costs|price|priced|at|for|is|of|keemat|daam'); // hinglish-ok: words read in scripts and pages, not UI text
+const SUFFIX_WORDS = anyCase('plan|sirf|just'); // hinglish-ok: words read in scripts and pages, not UI text; these can also follow a price, so no number may stand before them
+const BEFORE_ONLY = anyCase('cost|costs|priced|at|for|is'); // "for only Rs." leads in, "499 only Rs." does not
+const AFTER_NO_NUMBER = String.raw`(?<!(?:[\d\/\-]|(?<![A-Za-z])(?:${anyCase('lakh|lakhs|crore|crores|hazaar|thousand|million|billion|rupee|rupees|rupaye|rs')}))\s*)`; // hinglish-ok: words read in scripts and pages, not UI text
+const RS_LEAD = String.raw`(?:^|[\n(\[{:=]|${AFTER_NO_NUMBER}-|(?<![A-Za-z])(?:(?:${PRICE_WORDS})|${AFTER_NO_NUMBER}(?:${SUFFIX_WORDS})|${AFTER_NO_NUMBER}(?:${BEFORE_ONLY})\s+${anyCase('only')})(?=\s))`;
+// One rule for every sentence splitter: it matches the place right after that dot.
+export const RS_GOES_ON = String.raw`(?<=${RS_LEAD}\s*[Rr][Ss]\.)(?=\s*\d)`;
 const AT_RS = new RegExp(RS_GOES_ON, 'y');
 /** True when the sentence goes on at `at`, right after the dot of an "Rs.". */
 export const rsGoesOn = (text, at) => {
@@ -211,6 +220,9 @@ export function spelledIn(text) {
 
 /** True when a figure is specific enough not to turn up by chance on another page: three significant digits or more. */
 export const specificFigure = (f) => f.digits.replace('.', '').replace(/^0+/, '').replace(/0+$/, '').length >= 3;
+
+/** Four bare digits that may be a year, whatever word follows them ("the 2026 report"). "2,000" and "₹1999" are none. */
+export const mayBeYear = (f) => !f.unit && /^(19|20)\d\d$/.test(f.text);
 
 // What backs a figure is the same kind of thing. A figure with a unit and a bare one counting another word are two things ("₹999" is not
 // "999 users"); so are counts of two words when the sentence gives the first its own number ("500 users ... 20 shops" has no "20 users").

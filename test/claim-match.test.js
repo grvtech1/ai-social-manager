@@ -772,7 +772,7 @@ test('a longer source sentence lends no figure of another kind: a price is not a
   }
   assert.equal(verdictOf('Acme has 500 users.', 'Acme has 500 users and the Pro plan costs Rs. 999 now.'), 'exact');
   assert.equal(verdictOf('The Pro plan costs ₹500.', 'The Pro plan costs 500 rupees.'), 'exact');
-  assert.equal(verdictOf('The plan price rose to ₹999.', 'The plan price rose from Rs. 500 to 999.'), 'exact', 'a bare figure that counts nothing');
+  assert.equal(verdictOf('The plan price rose to ₹999.', 'The plan price rose: Rs. 500 to 999.'), 'exact', 'a bare figure that counts nothing');
 });
 
 test('"Rs." after a number ends the sentence: the next count is no price', () => {
@@ -791,7 +791,7 @@ test('"out of" is "of", a source may say the number in words, and a list may end
 });
 
 test('a count of another word does not stand for a word the sentence counts itself', () => {
-  const page = 'Acme has 500 users and sells a Rs. 99 plan to 20 shops.';
+  const page = 'Acme has 500 users and sells a plan at Rs. 99 to 20 shops.';
   assert.equal(verdictOf('Acme has 20 users.', page), 'contradiction');
   assert.equal(verdictOf('Acme has 500 users.', page), 'exact');
   assert.equal(verdictOf('Acme sells a plan to 20 shops.', page), 'exact');
@@ -799,4 +799,30 @@ test('a count of another word does not stand for a word the sentence counts itse
 
 test('"Rs." after a price written "499/-" ends the sentence too', () => {
   assert.equal(verdictOf('The plan costs Rs 2,999', 'The plan costs 499/- Rs. 2,999 users bought the plan.'), 'unsupported');
+});
+
+test('a count after "Rs." is no price unless a lead-in to a price stands before "Rs."', () => {
+  const cases = [
+    ['300', 'Pro plan ki price 12 lakh Rs. 300 students ne di.'],
+    ['300', 'Pro plan ki price 12 lakh rupees Rs. 300 students ne di.'],
+    ['250', 'Pro plan ki price 1.5 crore Rs. 250 logon ne di.'],
+    ['2,999', 'Pro plan ki price 5 lakh Rs. 2,999 users ne di.'],
+    ['2,999', 'Pro plan ki price 499  Rs. 2,999 users ne di.'],
+    ['3,999', 'Pro plan ki price 349 rs. 3,999 logon ne di.'],
+    ['3,999', 'The Pro plan price is listed in Rs. 3,999 people bought the Pro plan.'],
+  ];
+  for (const [n, excerpt] of cases) assert.notEqual(matchClaim({ claim: `Pro plan ki price Rs ${n} hai`, excerpt }).match, 'exact', excerpt);
+  assert.equal(matchClaim({ claim: 'Pro plan ki price Rs 2,999 hai', excerpt: 'Pro plan ki price Rs. 2,999 hai.' }).match, 'exact');
+});
+
+test('a long run of capitalised words is read in linear time', () => {
+  const started = performance.now();
+  matchClaim({ claim: 'Acme fixed the billing bugs.', excerpt: 'Alpha '.repeat(150000) });
+  matchClaim({ claim: 'Alpha. '.repeat(20000), excerpt: 'x' });
+  assert.ok(performance.now() - started < 5000, `took ${Math.round(performance.now() - started)} ms`);
+});
+
+test('a count is not backed by a number that may be a year and counts another word', () => {
+  assert.notEqual(verdictOf('The firm hired 2,026 workers this year.', 'The 2026 report says the firm hired workers.'), 'exact');
+  assert.equal(verdictOf('The firm hired 2,000 workers.', 'The firm hired 2000 workers.'), 'exact', 'the same count written without a comma');
 });

@@ -252,12 +252,21 @@ test('claimProof: a whole sentence lends no count to a price', () => {
   assert.equal(rsProof('Acme has 999 users', 'Acme has 500 users and the Pro plan costs Rs. 999 now.').status, 'review');
 });
 
-test('claimProof: a long price list on one line is read without running out of stack', () => {
-  const page = `The list has ${'Rs. 5 and '.repeat(30000)}Rs. 999 for one shop.`;
-  assert.equal(rsProof('The list has Rs. 999', page).claimId, 'c1');
+test('claimProof: a long sentence is quoted round its figure, 300 characters at most, word for word', () => {
+  const filler = 'with many small extras for the shop and counter, '.repeat(12);
+  const late = `Acme sells plans. The plan comes ${filler}and it costs Rs. 999 a month.`;
+  const list = `The list has ${'one for Rs. 5 '.repeat(2000)}and one for Rs. 999 for one shop ${'and one for Rs. 7 '.repeat(2000)}.`;
+  for (const page of [late, list]) {
+    const { quote } = rsProof('It costs Rs. 999', page);
+    assert.ok(quote.includes('Rs. 999'), quote);
+    assert.ok(quote.length <= 300 && page.includes(quote), quote);
+    assert.match(quote, /^\S.*\S$/);
+  }
 });
 
-test('claimProof: "Rs." after a number ends the page sentence', () => {
-  const proof = rsProof('Basic plan costs Rs 2,999', 'The basic plan costs 499 Rs. 2,999 users bought the pro plan.');
-  assert.equal(proof.quote, '2,999 users bought the pro plan.');
+test('claimProof: a long sentence with its figure early keeps its first words', () => {
+  const page = `Acme has not priced the plan at Rs. 999 a month, ${'with many small extras for the shop, '.repeat(12)}and so on.`;
+  const proof = rsProof('Acme priced the plan at Rs. 999 a month', page);
+  assert.equal(proof.status, 'review');
+  assert.match(proof.review[0].quote, /^Acme has not priced/);
 });

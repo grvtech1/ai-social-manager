@@ -29,7 +29,7 @@ test('a page sentence is not cut at the dot of "Rs." before a figure', () => {
   const sentence = 'The Pro plan costs Rs. 1,999 a year for one shop.';
   assert.deepEqual(sentencesIn(`${sentence} Setup is free.`), [sentence, 'Setup is free.']);
   assert.deepEqual(sentencesIn('The Pro plan costs Rs.\n1,999 a year for one shop.'), [sentence], 'a line wrapped after "Rs."');
-  assert.deepEqual(sentencesIn('It is billed in rs. 500 steps.'), ['It is billed in rs. 500 steps.']);
+  assert.deepEqual(sentencesIn('It is billed in rs. 500 steps.'), ['It is billed in rs.', '500 steps.'], '"in" is no lead-in to a price');
   assert.deepEqual(sentencesIn('He works for 5 hrs. 20 people joined.'), ['He works for 5 hrs.', '20 people joined.'], '"hrs." is not "Rs."');
   assert.deepEqual(sentencesIn('All prices are in Rs. Plans start today.'), ['All prices are in Rs.', 'Plans start today.'], 'no figure after it');
 });
@@ -57,7 +57,7 @@ test('"the 2026 report" ties nothing, for the anchor count as for backing', () =
 });
 
 test('a count of another word does not back a word the sentence counts itself', () => {
-  const page = 'Acme has 500 users and sells a Rs. 99 plan to 20 shops.';
+  const page = 'Acme has 500 users and sells a plan at Rs. 99 to 20 shops.';
   assert.equal(backing('Acme has 20 users.', page), false);
   assert.equal(backing('Acme has 500 users.', page), true);
 });
@@ -65,4 +65,27 @@ test('a count of another word does not back a word the sentence counts itself', 
 test('"out of" is compared as "of" when one sentence backs another', () => {
   assert.equal(backing('Acme says 9 out of 10 shops use the billing page.', 'Acme says 7 out of 10 shops use the billing page.'), false);
   assert.equal(backing('Acme says 9 of 12 shops use the billing page.', 'Acme says 9 out of 12 shops use the billing page.'), true);
+});
+
+test('"Rs." joins its figure only after a clear lead-in to a price', () => {
+  const joined = ['Price: Rs. 999 a month.', 'The plan (Rs. 999 a month) is new.', 'Rs. 999 a month is the price.', 'Pro = Rs. 999 a month.', 'Pro plan - Rs. 999 a month.',
+    'Iski keemat Rs. 999 hai.', 'Iska daam sirf Rs. 999 hai.', 'It is priced at just Rs. 999 now.', 'It is yours for only Rs. 999 now.', 'The Pro plan Rs. 999 is new.', 'A fee of Rs. 999 applies.', 'PRICE Rs. 999 ONLY TODAY.'];
+  for (const text of joined) assert.deepEqual(sentencesIn(text), [text], text);
+  const split = ['12 lakh Rs. 300 students placed hue.', '12 lakh rupees Rs. 300 students placed hue.', '1.5 crore Rs. 250 logon ne liya.', '5 lakh Rs. 2,999 users bought it.',
+    '499  Rs. 2,999 users bought it.', '349 rs. 3,999 logon ne liya.', 'The price is listed in Rs. 3,999 people bought it.', 'It costs 499/- Rs. 2,999 users bought it.',
+    'It costs 499 - Rs. 2,999 users bought it.', 'It costs 499 only Rs. 2,999 users bought it.', 'It costs 12 lakh only Rs. 300 students placed hue.', 'Amounts are MRP Rs. 999 people know.'];
+  for (const text of split) assert.equal(sentencesIn(text).length, 2, text);
+});
+
+test('a count is not backed by a number that may be a year, whatever word follows it', () => {
+  assert.equal(backing('The firm hired 2,026 workers this year.', 'The 2026 report says the firm hired workers.'), false);
+  assert.equal(backing('Infosys hired 2,024 freshers this quarter.', 'Infosys 2024 batch ke freshers hire kiye gaye.'), false);
+  assert.equal(backing('Infosys hired 2,024 freshers this quarter.', 'Infosys hired freshers in its 2024 campus drive.'), false);
+});
+
+test('a lead-in that follows a number does not let "Rs." join: the number was the price', () => {
+  for (const text of ['It costs 499 plan Rs. 2,999 users bought it.', 'It costs 499 sirf Rs. 2,999 users bought it.', 'It costs 499/- just Rs. 2,999 users bought it.',
+    'It costs 499 for only Rs. 2,999 users bought it.', 'Prize 12 lakh - Rs. 300 students placed hue.', 'Prize 5 crore plan Rs. 300 students placed hue.']) {
+    assert.equal(sentencesIn(text).length, 2, text);
+  }
 });

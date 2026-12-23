@@ -16,25 +16,32 @@ const sameDay = (a, b) => a.day === b.day && a.month === b.month && (a.year === 
 // A launch's day is its day in the US or in India: a story published at 03:00 UTC may be "yesterday" where it happened.
 const ZONES_MS = [-8 * 3_600_000, 5.5 * 3_600_000];
 
-/** The sentence of `text` around position i (for a quote to show and highlight). */
+const QUOTE_MAX = 300;
+const FIGURE_ROOM = 40; // what a figure or a date can take from its first character on
+
+/**
+ * The sentence of `text` around position i, for a quote to show and highlight: at most QUOTE_MAX characters of it, word for word, that hold i.
+ * Only the text within QUOTE_MAX of i is read, however long the page or the sentence.
+ */
 function sentenceAt(text, i) {
+  const from = Math.max(0, i - QUOTE_MAX);
+  const to = Math.min(text.length, i + QUOTE_MAX);
   // a ". " or a new line ends the sentence, unless it follows the dot of "Rs. 1,999"
-  const goesOn = (x) => x >= 0 && rsGoesOn(text, text[x] === '.' ? x + 1 : x);
-  // loops, not recursion: a price list has thousands of such dots
-  const before = (sep) => {
-    let x = text.lastIndexOf(sep, i);
-    while (goesOn(x)) x = text.lastIndexOf(sep, x - 1);
-    return x;
-  };
-  const after = (sep) => {
-    let x = text.indexOf(sep, i);
-    while (goesOn(x)) x = text.indexOf(sep, x + 1);
-    return x;
-  };
-  const start = Math.max(before('. '), before('\n'));
-  const ends = [after('. '), after('\n')].filter((x) => x >= 0);
-  const end = ends.length ? Math.min(...ends) + 1 : text.length;
-  return text.slice(start < 0 ? 0 : start + 1, end).trim().slice(0, 300);
+  const breaks = [...text.slice(from, to + 1).matchAll(/\.(?= )|\n/g)].map((m) => from + m.index).filter((x) => !rsGoesOn(text, text[x] === '.' ? x + 1 : x));
+  const before = breaks.findLast((x) => x <= i);
+  const after = breaks.find((x) => x >= i);
+  // null: the sentence starts or ends further away than what is read
+  const start = before !== undefined ? before + 1 : from === 0 ? 0 : null;
+  const end = after !== undefined ? after + 1 : to === text.length ? to : null;
+  // from its first word when that still holds the figure (a "not" up there must be read), else round the figure
+  const fromStart = start !== null && ((end !== null && end - start <= QUOTE_MAX) || i - start <= QUOTE_MAX - FIGURE_ROOM);
+  const begin = fromStart ? start : i - QUOTE_MAX / 2;
+  const stop = Math.min(end ?? to, begin + QUOTE_MAX);
+  // no half word at a cut edge (half of "1,999" reads as another number), and never at the cost of the figure
+  const head = fromStart || /\s/.test(text[begin - 1]) ? 0 : (text.slice(begin, i).match(/^\S*\s+/)?.[0].length ?? 0);
+  const cut = text.slice(begin + head, stop);
+  const tail = stop === end || /\s/.test(text[stop] ?? ' ') ? null : cut.match(/\s+\S*$/);
+  return (tail && tail.index > i - begin - head ? cut.slice(0, tail.index) : cut).trim();
 }
 
 /** True when a source was published on a claim's date ("OpenAI launched Dots on 29 September": the story of that day). */

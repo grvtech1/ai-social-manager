@@ -2,7 +2,7 @@
 // words, or not. Pure: no database, no files, no network. A figure that is in the page is not enough: "fixed 12 bugs" is
 // not "reported 12 bugs", "OpenAI" is not "Anthropic", "has not fixed" is not "fixed". Only `exact` earns proof credit;
 // every other answer is a flag. The word lists are explicit on purpose: extend them only with a test.
-import { backs, countedWord, datesIn, figuresIn, hasPart, isYear, maskCommas, numbersIn, partsIn, RS_GOES_ON, sameFigure, sameKind, small, spelledIn } from '../research/figures.js';
+import { backs, countedWord, datesIn, figuresIn, hasPart, isYear, maskCommas, mayBeYear, numbersIn, partsIn, RS_GOES_ON, sameFigure, sameKind, small, spelledIn } from '../research/figures.js';
 import { termsOf } from '../research/fact-match.js';
 
 // Past-tense verbs whose meaning must not slide. Each group has one opposite group: a script that says "fixed" where
@@ -206,9 +206,16 @@ function tenseVerdict(c, s) {
  */
 function namesIn(text) {
   const s = String(text ?? '');
-  const all = [...s.matchAll(/\b[A-Z][A-Za-z0-9]+\b/g)].map((m) => ({ name: m[0], start: m.index === 0 || /[.!?]\s+$|\n$/.test(s.slice(0, m.index)) }));
+  // opens a sentence or a line: only the white space before the word is walked back, so a long text stays linear
+  const opens = (at) => {
+    let k = at;
+    while (k > 0 && /\s/.test(s[k - 1])) k -= 1;
+    return at === 0 || s[at - 1] === '\n' || (k < at && /[.!?]/.test(s[k - 1] ?? ''));
+  };
+  const all = [...s.matchAll(/\b[A-Z][A-Za-z0-9]+\b/g)].map((m) => ({ name: m[0], start: opens(m.index) }));
+  const inside = new Set(all.filter((m) => !m.start).map((m) => m.name));
   return all.filter((m) => !(m.start && (/s$/.test(m.name) || SCOPE.has(m.name.toLowerCase()))))
-    .map((m) => ({ name: m.name.toLowerCase(), strong: !m.start || /[A-Z0-9]/.test(m.name.slice(1)) || all.some((o) => o !== m && !o.start && o.name === m.name) }));
+    .map((m) => ({ name: m.name.toLowerCase(), strong: !m.start || /[A-Z0-9]/.test(m.name.slice(1)) || inside.has(m.name) }));
 }
 
 // A4f: a one-digit figure ("$3", "5%", "2x") is a requirement of the claim only: it is no anchor of a scope word, it never backs a bigger figure and it never counts as a shared figure (small, figures.js)
@@ -341,8 +348,11 @@ function scopeWords(c, s) {
   return [words(c, s), words(s, c)];
 }
 
+// a count is not met by a bare number that may be a year and counts another word ("2,026 workers" is not "the 2026 report")
+const yearForCount = (f, g) => !mayBeYear(f) && mayBeYear(g) && f.next !== g.next;
+
 function figureVerdict(c, s) {
-  const unmatched = c.figures.filter((f) => !s.figures.some((g) => backs(f, g) && sameKind(f, g, s.figures)) && !s.plain.includes(f.value) && !(small(f) && s.spelled.some((w) => w.value === f.value && w.next === f.next && w.unit === f.unit)));
+  const unmatched = c.figures.filter((f) => !s.figures.some((g) => backs(f, g) && sameKind(f, g, s.figures) && !yearForCount(f, g)) && !s.plain.includes(f.value) && !(small(f) && s.spelled.some((w) => w.value === f.value && w.next === f.next && w.unit === f.unit)));
   if (!unmatched.length) return null;
   const plainSpare = s.plain.filter((v) => !c.figures.some((f) => f.value === v)).map((value) => ({ value, unit: '' }));
   const spare = [...s.figures.filter((g) => !c.figures.some((f) => sameFigure(f, g))), ...plainSpare];

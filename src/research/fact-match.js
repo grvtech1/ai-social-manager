@@ -2,7 +2,7 @@
 // A fact's anchors are what can be checked exactly: identifiers (CVE-2026-109618, PHP 8.5.12), figures (70%, 2.58
 // million, 2012) and dates (21 October). One sentence backs another only when every anchor of it is in the other and
 // they share words about it; two sentences on the same thing that give one measure two values disagree.
-import { datesIn, figuresIn, hasPart, isYear, partsIn, RS_GOES_ON, rsGoesOn, sameFigure, sameKind, specificFigure } from './figures.js';
+import { datesIn, figuresIn, hasPart, mayBeYear, partsIn, RS_GOES_ON, rsGoesOn, sameFigure, sameKind, specificFigure } from './figures.js';
 import { tokensOf } from '../media/page-text.js';
 
 const IDENTIFIERS = [/\bCVE-\d{4}-\d{4,7}\b/gi, /\bGHSA(?:-[a-z0-9]{4}){3}\b/gi, /(?<![\w.])v?\d+\.\d+\.\d+(?![\w.]*\d)/gi];
@@ -63,14 +63,13 @@ export function analyse(sentence) {
 
 // A bare 19xx / 20xx may be a year whatever word follows it ("the 2026 report"), and a year turns up on every page of a story: it must match, but
 // it ties no two sentences together. "2,000" and "₹1999" are no years.
-const mayBeYear = (f) => !f.unit && /^(19|20)\d\d$/.test(f.text);
 const ties = (a) => a.figures.filter((f) => !mayBeYear(f));
 
 /** The anchors that tie a sentence to another: identifiers, dates and figures other than a year. */
 export const anchorCount = (a) => a.ids.size + a.dates.length + ties(a).length;
 
-// g (of the backing sentence) stands for f: the same value and kind, and never a year for a count ("2,026 workers" is not met by "in 2026")
-const meets = (f, g, sentence) => sameFigure(f, g) && sameKind(f, g, sentence) && (isYear(f) || !isYear(g));
+// g (of the backing sentence) stands for f: the same value and kind, and never a possible year for a count ("2,026 workers" is not met by "2026")
+const meets = (f, g, sentence) => sameFigure(f, g) && sameKind(f, g, sentence) && (mayBeYear(f) || !mayBeYear(g));
 
 const shared = (a, b, skip = null) => {
   let n = 0;
