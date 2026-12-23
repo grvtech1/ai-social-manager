@@ -433,7 +433,7 @@ export async function mount(view, route) {
     if (ev.key === 'Escape' && ui.nextStep === 'warn') { ev.preventDefault(); keepEditing(); return; }
     if (ev.target.closest?.('input, textarea, select, [contenteditable="true"]')) return;
     const ctrl = ev.ctrlKey || ev.metaKey;
-    if (ctrl && (ev.key === 'z' || ev.key === 'Z')) { ev.preventDefault(); const step = ev.shiftKey ? 'redo' : 'undo'; if (!ev.repeat) presses.run(step, null, () => travel(step)); return; }
+    if (ctrl && (ev.key === 'z' || ev.key === 'Z')) { ev.preventDefault(); if (!ev.repeat) travel(ev.shiftKey ? 'redo' : 'undo'); return; }
     if (ctrl) return;
     if (ev.key === ' ') {
       if (ev.target.closest?.(OWN_SPACE)) return; // a focused word or button: Space presses it (Tab + Space cuts a word)
