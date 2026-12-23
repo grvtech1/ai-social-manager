@@ -8,7 +8,7 @@
 // videos warned "not in its source" for figures on pages the app had read 6,000 characters of, or not at all).
 import { quoteFits, sourceText, textState } from '../research/source-words.js';
 import { matchClaim, spokenFigures } from './claim-match.js';
-import { backs, datesIn, figuresIn, numbersIn, ratesIn, sameFigure, small, specificFigure, workedOut } from '../research/figures.js';
+import { backs, datesIn, figuresIn, numbersIn, ratesIn, rsGoesOn, sameFigure, small, specificFigure, workedOut } from '../research/figures.js';
 
 export { datesIn, numbersIn } from '../research/figures.js';
 
@@ -16,12 +16,22 @@ const sameDay = (a, b) => a.day === b.day && a.month === b.month && (a.year === 
 // A launch's day is its day in the US or in India: a story published at 03:00 UTC may be "yesterday" where it happened.
 const ZONES_MS = [-8 * 3_600_000, 5.5 * 3_600_000];
 
-/** The sentence of `text` around position i (for a quote to show and highlight). */
+const QUOTE_MAX = 300;
+const SENTENCE_REACH = 5_000; // how far from i a sentence's start and end are looked for, however long the page
+
+/**
+ * The sentence of `text` around position i, for a quote to show and highlight: its first QUOTE_MAX characters, word for word.
+ * Always from the first word: a quote cut in from the middle can drop the "not" before its figure and pass as proof.
+ */
 function sentenceAt(text, i) {
-  const start = Math.max(text.lastIndexOf('. ', i), text.lastIndexOf('\n', i));
-  const ends = ['. ', '\n'].map((sep) => text.indexOf(sep, i)).filter((x) => x >= 0);
-  const end = ends.length ? Math.min(...ends) + 1 : text.length;
-  return text.slice(start < 0 ? 0 : start + 1, end).trim().slice(0, 300);
+  const from = Math.max(0, i - SENTENCE_REACH);
+  const part = text.slice(from, i + SENTENCE_REACH);
+  const at = i - from;
+  // a ". " or a new line ends the sentence, unless it follows the dot of "Rs. 1,999"
+  const breaks = [...part.matchAll(/\.(?= )|\n/g)].map((m) => m.index).filter((x) => !rsGoesOn(text, from + x + (part[x] === '.' ? 1 : 0)));
+  const start = breaks.findLast((x) => x <= at) ?? -1;
+  const end = breaks.find((x) => x >= at);
+  return part.slice(start + 1, end === undefined ? part.length : end + 1).trim().slice(0, QUOTE_MAX);
 }
 
 /** True when a source was published on a claim's date ("OpenAI launched Dots on 29 September": the story of that day). */

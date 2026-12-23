@@ -720,3 +720,109 @@ for (const c of JSON.parse(textV2).cases.filter((x) => x.appliesTo.includes('app
     assert.equal(r.match === 'exact', c.expected.credit, 'only exact earns credit');
   });
 }
+
+// Claim-checker leftovers (Dec 2026): each was reported exact, or cut a price off its sentence.
+const verdictOf = (claim, excerpt) => matchClaim({ claim, excerpt, lang: 'en' }).match;
+
+test('a claim year is not exact against a source that only prints another year-like number', () => {
+  const claim = 'The company launched in 2025.';
+  for (const excerpt of ['The company launched 2026 products.', 'The company launched 2000 products.', 'The company launched products for ₹1999.']) {
+    assert.equal(verdictOf(claim, excerpt), 'date', excerpt);
+  }
+  assert.equal(verdictOf(claim, 'The company launched 2025 products.'), 'exact', 'the number is printed');
+  assert.equal(verdictOf(claim, 'The company launched products.'), 'exact', 'a source with no year is no mismatch');
+});
+
+test('"N of M" is compared as a pair', () => {
+  const page = 'sets up the billing page.';
+  assert.equal(verdictOf(`Step 3 of 5 ${page}`, `Step 4 of 5 ${page}`), 'contradiction');
+  assert.equal(verdictOf('This is billing step 3 of 5.', 'This is billing step 3 of 6.'), 'contradiction');
+  assert.equal(verdictOf('3 of 5 users saw the billing page.', '4 of 5 users saw the billing page.'), 'contradiction');
+  assert.equal(verdictOf('3 of the plans include billing support.', '4 of the plans include billing support.'), 'contradiction');
+  assert.equal(verdictOf(`Step 3 of 5 ${page}`, `This step ${page}`), 'unsupported');
+  for (const excerpt of [`Step 3 of 5 ${page}`, `Step three of five ${page}`]) assert.equal(verdictOf(`Step 3 of 5 ${page}`, excerpt), 'exact', excerpt);
+  assert.equal(verdictOf('3 of the plans include billing support.', '3 of 5 plans include billing support.'), 'exact', 'the claim says less than the source');
+});
+
+test('"Rs." before a figure does not end the source sentence', () => {
+  const claim = 'The yearly plan costs Rs. 1,999.';
+  assert.equal(verdictOf(claim, 'The yearly plan costs Rs. 1,999.'), 'exact');
+  assert.equal(verdictOf(claim, 'The yearly plan costs ₹1,999.'), 'exact');
+  assert.equal(verdictOf(claim, 'The yearly plan costs Rs. 2,999.'), 'contradiction');
+});
+
+test('a digit list is compared whole', () => {
+  const claim = 'The update adds levels 1,2,3 to the game.';
+  assert.equal(verdictOf(claim, 'The update adds levels 1,2,3 to the game.'), 'exact');
+  assert.equal(verdictOf(claim, 'The update adds levels 1, 2, 3 to the game.'), 'exact');
+  assert.equal(verdictOf(claim, 'The update adds levels 4,5,6 to the game.'), 'contradiction');
+  assert.equal(verdictOf(claim, 'The update adds levels 1,2,4 to the game.'), 'contradiction');
+  assert.equal(verdictOf(claim, 'The update adds levels to the game.'), 'unsupported');
+});
+
+test('a grouped number and a date are no digit list', () => {
+  assert.equal(verdictOf('The update adds 12,34,567 levels to the game.', 'The update adds 1234567 levels to the game.'), 'exact');
+  assert.equal(verdictOf('The update arrived on Jan 5,2026 for the game.', 'The update arrived on 5 January 2026 for the game.'), 'exact');
+});
+
+test('a longer source sentence lends no figure of another kind: a price is not a count', () => {
+  for (const price of ['Rs. ', '₹']) {
+    assert.equal(verdictOf('The Pro plan costs ₹500.', `The Pro plan costs ${price}999 and has 500 users.`), 'contradiction', price);
+    assert.equal(verdictOf('Acme has 999 users.', `Acme has 500 users and the Pro plan costs ${price}999 now.`), 'contradiction', price);
+  }
+  assert.equal(verdictOf('Acme has 500 users.', 'Acme has 500 users and the Pro plan costs Rs. 999 now.'), 'exact');
+  assert.equal(verdictOf('The Pro plan costs ₹500.', 'The Pro plan costs 500 rupees.'), 'exact');
+  assert.equal(verdictOf('The plan price rose to ₹999.', 'The plan price rose: Rs. 500 to 999.'), 'exact', 'a bare figure that counts nothing');
+});
+
+test('"Rs." after a number ends the sentence: the next count is no price', () => {
+  assert.equal(verdictOf('Basic plan costs Rs 2,999', 'The basic plan costs 499 Rs. 2,999 users bought the pro plan.'), 'contradiction');
+  assert.equal(matchClaim({ claim: 'Jio ka naya plan Rs 3,999 ka hai', excerpt: 'Jio ka naya plan sirf 349 rs. 3,999 logon ne pehle din recharge kiya.' }).match, 'contradiction');
+});
+
+test('"out of" is "of", a source may say the number in words, and a list may end in "and"', () => {
+  assert.equal(verdictOf('This is 1 of the best billing tools.', 'This is one of the best billing tools.'), 'exact');
+  assert.equal(verdictOf('3 of the plans include billing support.', 'Three of the plans include billing support.'), 'exact');
+  assert.equal(verdictOf('3 of 5 users saw the billing page.', '3 out of 5 users saw the billing page.'), 'exact');
+  assert.equal(verdictOf('3 out of 5 users saw the billing page.', '2 out of 5 users saw the billing page.'), 'contradiction');
+  assert.equal(verdictOf('Steps 1, 2, 3 set up the billing page.', 'Steps 1, 2 and 3 set up the billing page.'), 'exact');
+  assert.equal(verdictOf('Steps 1, 2 and 3 set up the billing page.', 'Steps 4, 5 and 6 set up the billing page.'), 'contradiction');
+  assert.equal(verdictOf('The plan costs ₹1,999 and 5 users join.', 'The plan costs 1999 rupees and 5 users join.'), 'exact', 'a grouped number before "and" is no list');
+});
+
+test('a count of another word does not stand for a word the sentence counts itself', () => {
+  const page = 'Acme has 500 users and sells a plan at Rs. 99 to 20 shops.';
+  assert.equal(verdictOf('Acme has 20 users.', page), 'contradiction');
+  assert.equal(verdictOf('Acme has 500 users.', page), 'exact');
+  assert.equal(verdictOf('Acme sells a plan to 20 shops.', page), 'exact');
+});
+
+test('"Rs." after a price written "499/-" ends the sentence too', () => {
+  assert.equal(verdictOf('The plan costs Rs 2,999', 'The plan costs 499/- Rs. 2,999 users bought the plan.'), 'unsupported');
+});
+
+test('a count after "Rs." is no price unless a lead-in to a price stands before "Rs."', () => {
+  const cases = [
+    ['300', 'Pro plan ki price 12 lakh Rs. 300 students ne di.'],
+    ['300', 'Pro plan ki price 12 lakh rupees Rs. 300 students ne di.'],
+    ['250', 'Pro plan ki price 1.5 crore Rs. 250 logon ne di.'],
+    ['2,999', 'Pro plan ki price 5 lakh Rs. 2,999 users ne di.'],
+    ['2,999', 'Pro plan ki price 499  Rs. 2,999 users ne di.'],
+    ['3,999', 'Pro plan ki price 349 rs. 3,999 logon ne di.'],
+    ['3,999', 'The Pro plan price is listed in Rs. 3,999 people bought the Pro plan.'],
+  ];
+  for (const [n, excerpt] of cases) assert.notEqual(matchClaim({ claim: `Pro plan ki price Rs ${n} hai`, excerpt }).match, 'exact', excerpt);
+  assert.equal(matchClaim({ claim: 'Pro plan ki price Rs 2,999 hai', excerpt: 'Pro plan ki price Rs. 2,999 hai.' }).match, 'exact');
+});
+
+test('a long run of capitalised words is read in linear time', () => {
+  const started = performance.now();
+  matchClaim({ claim: 'Acme fixed the billing bugs.', excerpt: 'Alpha '.repeat(150000) });
+  matchClaim({ claim: 'Alpha. '.repeat(20000), excerpt: 'x' });
+  assert.ok(performance.now() - started < 5000, `took ${Math.round(performance.now() - started)} ms`);
+});
+
+test('a count is not backed by a number that may be a year and counts another word', () => {
+  assert.notEqual(verdictOf('The firm hired 2,026 workers this year.', 'The 2026 report says the firm hired workers.'), 'exact');
+  assert.equal(verdictOf('The firm hired 2,000 workers.', 'The firm hired 2000 workers.'), 'exact', 'the same count written without a comma');
+});

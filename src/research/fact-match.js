@@ -2,7 +2,7 @@
 // A fact's anchors are what can be checked exactly: identifiers (CVE-2026-109618, PHP 8.5.12), figures (70%, 2.58
 // million, 2012) and dates (21 October). One sentence backs another only when every anchor of it is in the other and
 // they share words about it; two sentences on the same thing that give one measure two values disagree.
-import { datesIn, figuresIn, sameFigure, specificFigure } from './figures.js';
+import { datesIn, figuresIn, hasPart, mayBeYear, partsIn, RS_GOES_ON, rsGoesOn, sameFigure, sameKind, specificFigure } from './figures.js';
 import { tokensOf } from '../media/page-text.js';
 
 const IDENTIFIERS = [/\bCVE-\d{4}-\d{4,7}\b/gi, /\bGHSA(?:-[a-z0-9]{4}){3}\b/gi, /(?<![\w.])v?\d+\.\d+\.\d+(?![\w.]*\d)/gi];
@@ -49,21 +49,27 @@ export function cvssScoresIn(sentence) {
   return [...new Set([...masked(sentence).matchAll(CVSS_SCORE)].map((m) => m[0]))];
 }
 
-/** A sentence read for its anchors and words: { text, ids, figures, dates, terms, cvss }. */
+/** A sentence read for its anchors and words: { text, ids, figures, parts, partsSaid, dates, terms, cvss }. */
 export function analyse(sentence) {
   const plain = masked(sentence);
   const cvss = cvssScoresIn(sentence);
   // A CVSS score is weighed on its own (sources often disagree on it): it is not an anchor of the sentence.
   const figures = figuresIn(cvss.length ? plain.replace(CVSS_SCORE, ' ') : plain).filter((f) => f.unit || f.digits.replace('.', '').length >= 2);
   const dates = [...new Set(datesIn(plain).map((d) => `${d.day}-${d.month}`))];
-  return { text: sentence, ids: identifiersIn(sentence), figures, dates, terms: termsOf(plain), cvss };
+  // the masking drops "out of 10" as a CVSS scale, so only a CVSS sentence's parts are read from the masked text
+  const worded = cvss.length ? plain : sentence;
+  return { text: sentence, ids: identifiersIn(sentence), figures, parts: partsIn(worded), partsSaid: partsIn(worded, { said: true }), dates, terms: termsOf(plain), cvss };
 }
 
-// A bare year ("2026") turns up on every page of a story: it must match, but it does not tie two sentences together.
-const isYear = (f) => !f.unit && /^(19|20)\d\d$/.test(f.digits);
+// A bare 19xx / 20xx may be a year whatever word follows it ("the 2026 report"), and a year turns up on every page of a story: it must match, but
+// it ties no two sentences together. "2,000" and "₹1999" are no years.
+const ties = (a) => a.figures.filter((f) => !mayBeYear(f));
 
-/** The anchors that tie a sentence to another: identifiers, dates and figures other than a bare year. */
-export const anchorCount = (a) => a.ids.size + a.dates.length + a.figures.filter((f) => !isYear(f)).length;
+/** The anchors that tie a sentence to another: identifiers, dates and figures other than a year. */
+export const anchorCount = (a) => a.ids.size + a.dates.length + ties(a).length;
+
+// g (of the backing sentence) stands for f: the same value and kind, and never a possible year for a count ("2,026 workers" is not met by "2026")
+const meets = (f, g, sentence) => sameFigure(f, g) && sameKind(f, g, sentence) && (mayBeYear(f) || !mayBeYear(g));
 
 const shared = (a, b, skip = null) => {
   let n = 0;
@@ -73,18 +79,19 @@ const shared = (a, b, skip = null) => {
 const share = (a, b) => shared(a, b) / Math.max(1, Math.min(a.terms.size, b.terms.size));
 
 /**
- * True when sentence `b` backs sentence `a`: every identifier, figure and date of `a` is in `b`, and they share words
+ * True when sentence `b` backs sentence `a`: every identifier, figure, "N of M", digit list and date of `a` is in `b`, and they share words
  * about it. One word is enough beside an identifier, a specific figure or two anchors; one anchor needs two words, one
  * of them not `common` (the story's own words, "php", "website"); a sentence with no anchor needs eight words or more
  * and three shared words that are not common.
  */
 export function backs(a, b, common = new Set()) {
   for (const id of a.ids) if (!b.ids.has(id)) return false;
-  for (const f of a.figures) if (!b.figures.some((g) => sameFigure(f, g))) return false;
+  for (const f of a.figures) if (!b.figures.some((g) => meets(f, g, b.figures))) return false;
   for (const d of a.dates) if (!b.dates.includes(d)) return false;
+  if (a.parts.some((p) => !hasPart(p, b.partsSaid))) return false;
   const n = shared(a, b);
   const anchors = anchorCount(a);
-  if (a.ids.size || a.figures.some((f) => !isYear(f) && specificFigure(f)) || anchors >= 2) return n >= 1;
+  if (a.ids.size || ties(a).some(specificFigure) || anchors >= 2) return n >= 1;
   if (anchors === 1) return n >= 2 && share(a, b) >= 0.25 && shared(a, b, common) >= 1;
   const own = [...a.terms].filter((t) => !common.has(t)).length;
   const specific = shared(a, b, common);
@@ -140,6 +147,8 @@ export function copiesOf(sentencesA, sentencesB) {
   return same / Math.min(A.size, B.size) >= 0.5;
 }
 
+const SENTENCE_BREAK = new RegExp(`(?<=[.!?]["”’)\\]]*)(?!${RS_GOES_ON})\\s+(?=["“‘(]?[A-Z0-9])`);
+
 /**
  * A page's text as sentences. Lines a page wraps mid-sentence are joined first (a line that goes on in lower case,
  * or after a comma), so a sentence is never cut at a line break; headings stay on their own.
@@ -150,10 +159,11 @@ export function sentencesIn(text) {
     const line = raw.trim();
     if (!line) continue;
     const prev = blocks.at(-1);
-    if (prev !== undefined && !/[.!?:]["”’)\]]*$/.test(prev) && (/^[a-z(“"'‘0-9-]/.test(line) || /[,;(–—-]$/.test(prev))) blocks[blocks.length - 1] = `${prev} ${line}`;
+    const goesOn = prev !== undefined && (rsGoesOn(`${prev} ${line}`, prev.length) || (!/[.!?:]["”’)\]]*$/.test(prev) && (/^[a-z(“"'‘0-9-]/.test(line) || /[,;(–—-]$/.test(prev))));
+    if (goesOn) blocks[blocks.length - 1] = `${prev} ${line}`;
     else blocks.push(line);
   }
-  return blocks.flatMap((b) => b.split(/(?<=[.!?]["”’)\]]*)\s+(?=["“‘(]?[A-Z0-9])/)).map((s) => s.replace(/\s+/g, ' ').trim()).filter(Boolean);
+  return blocks.flatMap((b) => b.split(SENTENCE_BREAK)).map((s) => s.replace(/\s+/g, ' ').trim()).filter(Boolean);
 }
 
 const MARKUP = /[<>{}]|\\"|\|\s|=\s*["']/;

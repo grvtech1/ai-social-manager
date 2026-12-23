@@ -227,3 +227,41 @@ test('claimProof: "paanch sau do" is found as 500 or 502, and "20 hazaar 5" as 2
   }
   assert.deepEqual(one('Acme ke paanch sau do users hain', 'Acme has 700 users.').missing, ['paanch sau do']);
 });
+
+// "Rs. 1,999" is one sentence: the claim, the page sentence checked and the quote are not cut at the dot.
+const rsProof = (claim, page) => claimProof(
+  { sources: [{ id: 's1', publisher: 'Acme', evidenceId: 'ev1' }], claims: [{ id: 'c1', text: claim, type: 'fact', sourceIds: ['s1'] }] },
+  { ev1: { excerpt: page } },
+)[0];
+
+test('claimProof: the quote is the whole sentence round "Rs.", word for word from the page', () => {
+  const sentence = 'The Pro plan costs Rs. 999 a month for one shop.';
+  const proof = rsProof('The Pro plan costs Rs. 999 a month', `Acme sells two plans. ${sentence} Setup is free.`);
+  assert.equal(proof.status, 'quoted');
+  assert.equal(proof.quote, sentence);
+});
+
+test('claimProof: a "not" before "Rs." is read, so the cut end of a sentence earns no credit', () => {
+  const proof = rsProof('Acme priced the Pro plan at Rs. 999 a month', 'Acme has not priced the Pro plan at Rs. 999 a month.');
+  assert.equal(proof.status, 'review');
+  assert.equal(proof.review[0].quote, 'Acme has not priced the Pro plan at Rs. 999 a month.');
+});
+
+test('claimProof: a whole sentence lends no count to a price', () => {
+  assert.equal(rsProof('The Pro plan costs ₹500', 'The Pro plan costs Rs. 999 and has 500 users.').status, 'review');
+  assert.equal(rsProof('Acme has 999 users', 'Acme has 500 users and the Pro plan costs Rs. 999 now.').status, 'review');
+});
+
+test('claimProof: a long sentence is quoted from its first word, so a far "not" is never cut off', () => {
+  const filler = 'including its cloud unit, its devices arm and its advertising business, '.repeat(8);
+  const sentence = `Acme has not, ${filler}added 2,999 new users in March.`;
+  const { quote } = rsProof('Acme added 2,999 new users in March', `Acme sells plans. ${sentence} Next.`);
+  assert.equal(quote, sentence.slice(0, 300).trim());
+});
+
+test('claimProof: a long sentence with its figure early keeps its first words', () => {
+  const page = `Acme has not priced the plan at Rs. 999 a month, ${'with many small extras for the shop, '.repeat(12)}and so on.`;
+  const proof = rsProof('Acme priced the plan at Rs. 999 a month', page);
+  assert.equal(proof.status, 'review');
+  assert.match(proof.review[0].quote, /^Acme has not priced/);
+});

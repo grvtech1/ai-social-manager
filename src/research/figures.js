@@ -76,6 +76,24 @@ const nextWord = (s, end) => {
 const prevWord = (s, at) => s.slice(Math.max(0, at - 20), at).match(/([a-z]+)\.?[\s,-]*$/i)?.[1].toLowerCase() ?? '';
 // "Rs" or "Rs." right before a figure is the rupee sign ("Rsomething" is not).
 const RS_BEFORE = /(?<![A-Za-z])Rs\.?\s?$/i;
+// The dot of "Rs." before a figure ends no sentence ("Rs. 1,999"), but only where the words before "Rs." clearly lead into a price: the start of
+// the text or line, an opening bracket, ":", "=", a "-" after no number (not "499/-") or one of a few words. Anything else ends a sentence there
+// ("12 lakh Rs. 300 students"): a safe miss is better than a count read as a price. A "-", "plan", "sirf", "just" or "for only" that follows a
+// number ("499 sirf Rs.", "12 lakh - Rs.") leads nowhere: the number was the price. Add a word only with a test.
+const anyCase = (words) => words.replace(/[a-z]/g, (c) => `[${c}${c.toUpperCase()}]`);
+const PRICE_WORDS = anyCase('cost|costs|price|priced|at|for|is|of|keemat|daam'); // hinglish-ok: words read in scripts and pages, not UI text
+const SUFFIX_WORDS = anyCase('plan|sirf|just'); // hinglish-ok: words read in scripts and pages, not UI text; these can also follow a price, so no number may stand before them
+const BEFORE_ONLY = anyCase('cost|costs|priced|at|for|is'); // "for only Rs." leads in, "499 only Rs." does not
+const AFTER_NO_NUMBER = String.raw`(?<!(?:[\d\/\-]|(?<![A-Za-z])(?:${anyCase('lakh|lakhs|crore|crores|hazaar|thousand|million|billion|rupee|rupees|rupaye|rs')}))\s*)`; // hinglish-ok: words read in scripts and pages, not UI text
+const RS_LEAD = String.raw`(?:^|[\n(\[{:=]|${AFTER_NO_NUMBER}-|(?<![A-Za-z])(?:(?:${PRICE_WORDS})|${AFTER_NO_NUMBER}(?:${SUFFIX_WORDS})|${AFTER_NO_NUMBER}(?:${BEFORE_ONLY})\s+${anyCase('only')})(?=\s))`;
+// One rule for every sentence splitter: it matches the place right after that dot.
+export const RS_GOES_ON = String.raw`(?<=${RS_LEAD}\s*[Rr][Ss]\.)(?=\s*\d)`;
+const AT_RS = new RegExp(RS_GOES_ON, 'y');
+/** True when the sentence goes on at `at`, right after the dot of an "Rs.". */
+export const rsGoesOn = (text, at) => {
+  AT_RS.lastIndex = at;
+  return AT_RS.test(text);
+};
 
 /**
  * Every figure in a text, single digits and years too: [{ text, label, digits, index, value, unit, decimals, size, next }].
@@ -132,6 +150,32 @@ const MONTH_WORDS = new Set([...MONTHS, 'jan', 'feb', 'mar', 'apr', 'jun', 'jul'
 export const isYear = (f) => /^(19|20)\d\d$/.test(f.digits) && !f.text.includes(',') && !f.unit && f.size === 1
   && (DATE_WORDS.has(f.prev) || MONTH_WORDS.has(f.prev) || MONTH_WORDS.has(f.next) || !f.next || (NOT_COUNTED.has(f.next) && f.next !== 'a' && f.next !== 'an'));
 
+// "3 of 5" and "1,2,3" hold digits too small to be checked one by one, so each is compared whole. They are kept apart from the figures: a part
+// never backs a figure. "out of" is "of".
+const PART_OF = new RegExp(String.raw`(?<![\w.,])(\d|${ONES.slice(1, 10).join('|')})\s+(?:out\s+)?of\s+(?:the\s+)?(?:(\d+|${ONES.slice(2, 11).join('|')})(?!\w|[.,]\d))?`, 'gi');
+const PART_LIST = /(?<![\w.,])(\d+(?:,\s*\d+)+)(?!\w|[.,]\d)(?:(?:\s*,)?\s*(?:and|&)\s*(\d+)(?!\w|[.,]\d))?/gi; // "1, 2, 3", "1, 2 and 3"
+const GROUPED = new RegExp(`^${DIGITS}$`);
+
+/**
+ * The "N of M" and digit lists of a text, as strings to compare: "3 of 5", "3 of", "1,2,3". A date or a grouped number ("1,999") is neither.
+ * said: how a source may put it, so "one of the best" and "two of the plans" are read too. In a claim number words count only with their total
+ * ("three of five"), never in a bare "one of".
+ */
+export function partsIn(text, { said = false } = {}) {
+  const s = [DAY_MONTH, MONTH_DAY, ...NOT_FIGURES].reduce((t, re) => t.replace(re, ' ; '), String(text ?? ''));
+  const digit = (w) => (/^\d/.test(w) ? w : String(ONES.indexOf(w.toLowerCase())));
+  const claimed = (m) => /^\d/.test(m[1]) || (!!m[2] && m[1].toLowerCase() !== 'one');
+  const ofs = [...s.matchAll(PART_OF)].filter((m) => said || claimed(m)).map((m) => `${digit(m[1])} of${m[2] ? ` ${digit(m[2])}` : ''}`);
+  // a list has a one-digit member (longer ones are figures already) and three members, or two written tight ("1,2", not "day 1, 2 users")
+  const lists = [...s.matchAll(PART_LIST)].map((m) => ({ head: m[1], members: [...m[1].split(/,\s*/), ...(m[2] ? [m[2]] : [])] }))
+    .filter(({ head, members }) => !GROUPED.test(head) && members.some((d) => d.length === 1) && (members.length > 2 || !/\s/.test(head)))
+    .map(({ members }) => members.join(','));
+  return [...ofs, ...lists];
+}
+
+/** True when `parts` has the part: the same "N of M" or list; a bare "N of" is also met by any "N of M". */
+export const hasPart = (part, parts) => parts.some((p) => p === part || (part.endsWith(' of') && p.startsWith(`${part} `)));
+
 // The currency that ends a stated rate ("$1 = ₹94.96", "$1 = Rs 94.96"); "Rsomething" is no currency. One definition for the rate and its base.
 const RATE_TO = String.raw`(?:[₹$€£]|Rs(?![a-z])\.?)`;
 const RATE_EQ = String.raw`\s*(?:=|≈|~)\s*`;
@@ -176,6 +220,17 @@ export function spelledIn(text) {
 
 /** True when a figure is specific enough not to turn up by chance on another page: three significant digits or more. */
 export const specificFigure = (f) => f.digits.replace('.', '').replace(/^0+/, '').replace(/0+$/, '').length >= 3;
+
+/** Four bare digits that may be a year, whatever word follows them ("the 2026 report"). "2,000" and "₹1999" are none. */
+export const mayBeYear = (f) => !f.unit && /^(19|20)\d\d$/.test(f.text);
+
+// What backs a figure is the same kind of thing. A figure with a unit and a bare one counting another word are two things ("₹999" is not
+// "999 users"); so are counts of two words when the sentence gives the first its own number ("500 users ... 20 shops" has no "20 users").
+export const sameKind = (f, g, sentence) => {
+  const [u, b] = f.unit ? [f, g] : [g, f];
+  if (u.unit) return !!b.unit || !countedWord(b.next) || b.next === u.next;
+  return !countedWord(f.next) || !countedWord(g.next) || f.next === g.next || !sentence.some((x) => !x.unit && x.next === f.next);
+};
 
 // "$1 = ₹94.96": a stated exchange rate.
 const RATE = new RegExp(String.raw`([₹$€£])\s?1${RATE_EQ}(${RATE_TO})\s?(${DIGITS})`, 'gi');
