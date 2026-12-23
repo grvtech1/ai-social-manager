@@ -64,3 +64,14 @@ test('confirmSource refuses a source not flagged, a page that is gone, and a vid
   assert.throws(() => confirmSource(db, out.contentId, 's9'), /no captured page|already going out/);
   db.close();
 });
+
+test('confirmSource: another version than the one he read is a conflict and clears nothing; a caller that names none still works', () => {
+  const db = freshDb();
+  const { contentId, evidenceId, sourceId } = videoCiting(db);
+  assert.throws(() => confirmSource(db, contentId, sourceId, { expectedVersionId: 'v_old' }), (err) => err.code === 'version_stale' && err.status === 409);
+  assert.equal(db.get('SELECT status FROM evidence WHERE id = ?', evidenceId).status, 'changed');
+  assert.equal(db.get("SELECT COUNT(*) AS n FROM jobs WHERE type = 'content.qc'").n, 0);
+  const now = db.get('SELECT current_version_id AS id FROM content_items WHERE id = ?', contentId).id;
+  assert.equal(confirmSource(db, contentId, sourceId, { expectedVersionId: now }).source.status, 'active');
+  db.close();
+});

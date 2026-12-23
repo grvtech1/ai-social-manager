@@ -342,7 +342,10 @@ export function registerContent(router, ctx) {
     ok(res, { versionId: v.id, versionNo: v.version_no, waitingFor: wait });
   });
   // He read the page: the source the re-check flagged still says what the video cites (Sources & claims tab).
-  router.post('/api/content/:id/sources/:sid/confirm', (req, res, { id, sid }) => ok(res, confirmSource(db, id, sid)));
+  router.post('/api/content/:id/sources/:sid/confirm', async (req, res, { id, sid }) => {
+    const { expectedVersionId } = await readJson(req);
+    ok(res, confirmSource(db, id, sid, { expectedVersionId }));
+  });
   router.post('/api/content/:id/regenerate', async (req, res, { id }) => {
     const b = await readJson(req);
     ok(res, regenerate(db, id, b.stage, { instructions: b.instructions ? String(b.instructions).slice(0, 600) : null }));

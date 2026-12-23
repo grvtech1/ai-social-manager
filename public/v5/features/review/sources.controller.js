@@ -46,7 +46,7 @@ export function sourcesController({ detail, api, paint, reload, done = false, fo
       if (!alive) return;
       if (!sameSource(latest)) return await reload(latest);
       sent = true;
-      await confirmSource(api, detail.item.id, state.id);
+      await confirmSource(api, detail.item.id, state.id, detail.version.id);
       if (!alive) return;
       onDone();
       await reload();

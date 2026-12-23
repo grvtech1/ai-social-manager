@@ -4,7 +4,7 @@ import { getItem, currentVersion } from './store.js';
 import { regenerate } from './produce.js';
 import { setEvidenceStatus } from '../research/evidence.js';
 import { textStateOf } from '../research/source-words.js';
-import { conflict, invalid } from '../core/errors.js';
+import { AppError, conflict, invalid } from '../core/errors.js';
 import { nowIso } from '../core/util.js';
 
 // A source he may confirm: one the re-check marked changed, or one he marked disputed himself. A removed page
@@ -25,9 +25,15 @@ export function sourceChecks(db, pkg) {
   });
 }
 
-/** He read the page: it still says what the video cites. The source is active again and the checks run again. */
-export function confirmSource(db, contentId, sourceId) {
+/**
+ * He read the page: it still says what the video cites. The source is active again and the checks run again. Source ids are only places in a
+ * list, so `expectedVersionId` (optional: older callers send none) is the version he read: another one now is refused.
+ */
+export function confirmSource(db, contentId, sourceId, { expectedVersionId = null } = {}) {
   const item = getItem(db, contentId);
+  if (expectedVersionId != null && item.current_version_id !== String(expectedVersionId)) {
+    throw new AppError('version_stale', 'This video changed since you opened it. Reload to see the latest version.', { status: 409 });
+  }
   if (['uploading', 'published'].includes(item.state)) throw conflict('This video is already going out or out', 'Nothing to confirm now.');
   const pkg = currentVersion(db, contentId)?.package;
   const source = pkg?.sources.find((s) => s.id === sourceId);

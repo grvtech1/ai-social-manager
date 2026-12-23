@@ -92,7 +92,7 @@ test('it asks first, can go back, and sends the one request once', async () => {
   await ready(); // the latest review is read before the one request
   answer({ job: { id: 'j1' } });
   await sent;
-  assert.deepEqual(h.posts(), [['POST', '/api/content/c1/sources/s1/confirm']]);
+  assert.deepEqual(h.posts(), [['POST', '/api/content/c1/sources/s1/confirm', { expectedVersionId: 'v1' }]], 'with the version he read');
   assert.deepEqual([h.loads, h.done], [1, 1]);
 });
 
