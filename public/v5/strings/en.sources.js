@@ -12,6 +12,7 @@ export const SOURCES = Object.freeze({
   reload: 'Reload review',
   sending: 'Sending your answer…',
   wait: 'Wait for the work on this video to finish, then try again.',
+  unread: 'The app couldn’t check that this review is still the latest. Nothing was sent. Reload the review and try again.',
   unknown: 'No answer yet. Your answer may have gone through. Reload the review before trying again.',
   refused: 'The app couldn’t mark this page. Reload the review and try again.',
   done: 'Marked as checked. The checks are running again.',

@@ -16,7 +16,7 @@ export function sourcesView(s) {
   const open = s.phase === 'idle'; // one question or answer at a time: the other buttons are away
   const say = s.phase === 'idle' ? s.say || (s.done ? T.done : '') : T[s.phase];
   const line = say ? html`<p class="line" role="status">${say}</p>` : '';
-  const reload = ['unknown', 'refused'].includes(s.phase) ? html`<div class="rv-acts">${button('reload', T.reload)}</div>` : '';
+  const reload = ['unread', 'unknown', 'refused'].includes(s.phase) ? html`<div class="rv-acts">${button('reload', T.reload)}</div>` : '';
   if (!check.length && !gone.length) return html`${line}`;
   const flagged = check.map((c) => html`<li>${pageLink(c)}${c.note ? html`<span>${fmt(T.note, { note: c.note })}</span>` : ''}
     ${s.phase === 'ask' && s.id === c.id ? question(s) : open ? html`<div class="rv-acts">${button('ask', T.confirm, { id: c.id })}</div>` : ''}</li>`);

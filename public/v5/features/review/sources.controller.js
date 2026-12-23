@@ -1,6 +1,7 @@
 import { createWriteGuard, lostReply } from '../../core/write-guard.js';
 import { readSettings } from './remake.api.js';
-import { warnings } from './remake.model.js';
+import { sameReview, warnings } from './remake.model.js';
+import { loadReview } from './review.api.js';
 import { confirmSource } from './sources.api.js';
 import { flaggedOf } from './sources.model.js';
 import { SOURCES as T } from '../../strings/en.sources.js';
@@ -27,19 +28,30 @@ export function sourcesController({ detail, api, paint, reload, done = false, bl
     show({ phase: 'ask', id, auto: warnings(detail, settings, 'qc').auto });
   }
 
+  /** Source ids are only places in a list (s1, s2): the page he read must still be the one behind this id, on the same version and checks. */
+  const sameSource = (latest) => {
+    const read = state.flagged.check.find((c) => c.id === state.id);
+    return sameReview(detail, latest) && flaggedOf(latest).check.some((c) => c.id === read.id && c.url === read.url);
+  };
+
   async function confirm() {
     if (!fresh(state.id)) return;
     if (blocked()) return show({ phase: 'idle', say: T.wait });
     busy = true;
     onBusy(true);
     show({ phase: 'sending' });
+    let sent = false;
     try {
+      const latest = await loadReview(api, detail.item.id);
+      if (!alive) return;
+      if (!sameSource(latest)) return await reload(latest);
+      sent = true;
       await confirmSource(api, detail.item.id, state.id);
       if (!alive) return;
       onDone();
       await reload();
     } catch (err) {
-      show({ phase: lostReply(err) ? 'unknown' : 'refused' });
+      show({ phase: !sent ? 'unread' : lostReply(err) ? 'unknown' : 'refused' });
     } finally {
       busy = false;
       onBusy(false);
@@ -51,7 +63,7 @@ export function sourcesController({ detail, api, paint, reload, done = false, bl
     if (act === 'ask' && state.phase === 'idle' && state.flagged.check.some((c) => c.id === id)) return ask(id);
     if (act === 'back' && state.phase === 'ask') return show({ phase: 'idle' });
     if (act === 'confirm' && state.phase === 'ask') return confirm();
-    if (act === 'reload' && ['unknown', 'refused'].includes(state.phase)) return reload();
+    if (act === 'reload' && ['unread', 'unknown', 'refused'].includes(state.phase)) return reload();
   }
 
   paint(state);

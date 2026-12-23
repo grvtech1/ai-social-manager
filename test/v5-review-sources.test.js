@@ -17,18 +17,20 @@ const video = (state = 'review_required') => ({
   render: { id: 'r1', status: 'succeeded' }, qc: { id: 'q1', render_id: 'r1', checks: [] }, posts: [], urls: { video: '/files/m/a.mp4' },
   sourceChecks: [check('s1', 'changed', { note: 'Page changed since it was captured' }), check('s2', 'retracted'), check('s3', 'active'), check('s4', null, { evidenceId: null })],
 });
+const ready = () => new Promise((resolve) => setImmediate(resolve));
 const page = (d) => String(reviewView(reviewModel(d), { slots: [{}] }));
 
 function harness(detail = video(), opts = {}) {
-  const h = { calls: [], busy: [], loads: 0, done: 0, at: 0, settings: { publishing: { mode: 'publish_approved', auto: { enabled: false } } }, write: async () => ({ job: { id: 'j1' } }) };
+  const h = { read: async () => h.latest, calls: [], busy: [], loads: 0, done: 0, at: 0, latest: detail, settings: { publishing: { mode: 'publish_approved', auto: { enabled: false } } }, write: async () => ({ job: { id: 'j1' } }) };
   const api = async (...args) => {
     h.calls.push(args);
     if (args[0] === 'POST') return h.write();
+    if (args[1] === '/api/content/c1') return h.read();
     assert.equal(args[1], '/api/settings');
     if (!h.settings) throw new Error('private');
     return { settings: h.settings };
   };
-  h.c = sourcesController({ detail, api, paint: (s) => { h.state = s; h.html = String(sourcesView(s)); }, reload: async () => { h.loads += 1; },
+  h.c = sourcesController({ detail, api, paint: (s) => { h.state = s; h.html = String(sourcesView(s)); }, reload: async (fresh) => { h.loads += 1; h.reused = fresh; },
     onBusy: (v) => h.busy.push(v), onDone: () => { h.done += 1; }, now: () => h.at, ...opts });
   h.posts = () => h.calls.filter(([m]) => m === 'POST');
   /** A press a person makes after reading: not the second tap of a double press. */
@@ -84,6 +86,7 @@ test('it asks first, can go back, and sends the one request once', async () => {
   const sent = h.press('confirm');
   assert.ok(h.c.sending());
   h.press('confirm');
+  await ready(); // the latest review is read before the one request
   answer({ job: { id: 'j1' } });
   await sent;
   assert.deepEqual(h.posts(), [['POST', '/api/content/c1/sources/s1/confirm']]);
@@ -154,8 +157,38 @@ test('after the answer the box says the checks run again; leaving stops a late a
   let answer;
   h.write = () => new Promise((resolve) => { answer = resolve; });
   const sent = h.press('confirm');
+  await ready();
   h.c.cleanup();
   answer({});
   await sent;
   assert.equal(h.loads, 0);
+});
+
+test('the review changed since he read the page: nothing is sent and the latest one is drawn', async () => {
+  const other = (over) => ({ ...video(), ...over });
+  const moved = video();
+  moved.version.package.sources[0].url = 'https://example.com/another-page';
+  const cleared = video();
+  cleared.sourceChecks[0] = check('s1', 'active');
+  for (const latest of [other({ version: { ...video().version, id: 'v2' } }), other({ render: { id: 'r2' } }), other({ qc: { id: 'q2' } }), video('approved'), moved, cleared]) {
+    const h = harness();
+    await h.press('ask', 's1');
+    h.latest = latest;
+    await h.press('confirm');
+    assert.equal(h.posts().length, 0);
+    assert.equal(h.reused, latest);
+    assert.equal(h.done, 0);
+    assert.deepEqual(h.busy, [true, false]);
+  }
+});
+
+test('the latest review cannot be read: nothing is sent, and it says so', async () => {
+  const h = harness();
+  await h.press('ask', 's1');
+  h.read = async () => { throw { code: 'offline' }; };
+  await h.press('confirm');
+  assert.equal(h.posts().length, 0);
+  assert.match(h.html, /Nothing was sent/);
+  assert.equal(h.c.sending(), false);
+  assert.match(h.html, /data-source-act="reload"/);
 });
