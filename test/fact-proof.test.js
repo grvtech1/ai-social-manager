@@ -252,16 +252,11 @@ test('claimProof: a whole sentence lends no count to a price', () => {
   assert.equal(rsProof('Acme has 999 users', 'Acme has 500 users and the Pro plan costs Rs. 999 now.').status, 'review');
 });
 
-test('claimProof: a long sentence is quoted round its figure, 300 characters at most, word for word', () => {
-  const filler = 'with many small extras for the shop and counter, '.repeat(12);
-  const late = `Acme sells plans. The plan comes ${filler}and it costs Rs. 999 a month.`;
-  const list = `The list has ${'one for Rs. 5 '.repeat(2000)}and one for Rs. 999 for one shop ${'and one for Rs. 7 '.repeat(2000)}.`;
-  for (const page of [late, list]) {
-    const { quote } = rsProof('It costs Rs. 999', page);
-    assert.ok(quote.includes('Rs. 999'), quote);
-    assert.ok(quote.length <= 300 && page.includes(quote), quote);
-    assert.match(quote, /^\S.*\S$/);
-  }
+test('claimProof: a long sentence is quoted from its first word, so a far "not" is never cut off', () => {
+  const filler = 'including its cloud unit, its devices arm and its advertising business, '.repeat(8);
+  const sentence = `Acme has not, ${filler}added 2,999 new users in March.`;
+  const { quote } = rsProof('Acme added 2,999 new users in March', `Acme sells plans. ${sentence} Next.`);
+  assert.equal(quote, sentence.slice(0, 300).trim());
 });
 
 test('claimProof: a long sentence with its figure early keeps its first words', () => {
