@@ -4,6 +4,8 @@ import { html } from '../../core/html.js';
 import { icon } from '../../ui/icons.js';
 import { STRINGS, fmt } from '../../strings/en.js';
 import { LOGO } from '../post/post.view.js';
+import { REMAKE } from '../../strings/en.remake.js';
+import { remakePanel } from './remake.view.js';
 
 const R = STRINGS.review;
 const many = (n, forms) => fmt(n === 1 ? forms.one : forms.many, { n });
@@ -36,7 +38,7 @@ export function checksView(m, opts) {
   if (m.problem === 'noVideo' || m.problem === 'notMade' || m.problem === 'makeFailed') return '';
   if (m.problem === 'noChecks') return html`<section class="box rv-checks"><p class="empty">${R.noChecks}</p></section>`;
   const groups = m.groups.map((g) => groupView(g, opts));
-  return html`<section class="box rv-checks" aria-label="${R.checksTitle}"><h3 class="sh">${R.checksTitle}</h3><p class="line">${countsText(m.counts, m.screens, opts.done)}</p>${groups}</section>`;
+  return html`<section class="box rv-checks" aria-label="${R.checksTitle}"><h3 class="sh">${R.checksTitle}</h3>${opts.summaryAbove ? '' : html`<p class="line">${countsText(m.counts, m.screens, opts.done)}</p>`}${groups}</section>`;
 }
 
 /** Where each platform stands, in the Post screen's words (the word only: what to do is on the Post screen); a copy of an earlier version says so. */
@@ -49,13 +51,24 @@ function standsView(m) {
 const postLink = (m) => html`<a class="btn" href="#/post/${encodeURIComponent(m.id)}">${R.openPost}</a>`;
 
 /** The whole screen. slots = the features that fill places here (review.slots.js); with none, the older app is named. */
-export function reviewView(m, { slots = [] } = {}) {
-  if (m.kind === 'notReady' || m.kind === 'stopped') return html`<div class="wrap rv-page">${topView(m)}<p class="empty rv-early">${m.kind === 'stopped' ? R.stopped : R.notReady}</p></div>`;
-  if (m.kind === 'posts') return html`<div class="wrap rv-page">${topView(m)}${standsView(m)}<p class="rv-acts">${postLink(m)}</p></div>`;
+export function reviewView(m, { slots = [], changed = false } = {}) {
+  const top = html`${topView(m)}${changed ? html`<p class="rv-note" role="status">${REMAKE.changed}</p>` : ''}`;
+  if (m.kind === 'notReady' || m.kind === 'stopped') return html`<div class="wrap rv-page">${top}<p class="empty rv-early">${m.kind === 'stopped' ? R.stopped : R.notReady}</p>${m.kind === 'notReady' ? remakePanel() : ''}</div>`;
+  if (m.kind === 'posts') return html`<div class="wrap rv-page">${top}${standsView(m)}<p class="rv-acts">${postLink(m)}</p></div>`;
   const inReview = m.kind === 'review';
   const head = inReview ? R.heading : (m.versionNo ? fmt(R.approved, { n: m.versionNo }) : R.approvedNoNo);
   const first = inReview && m.firstOpen ? html`<button type="button" class="btn k" data-first>${R.first}</button>` : '';
   const places = inReview ? (slots.length ? slots.map((_, i) => html`<div class="rv-slot" id="rv-slot-${i}"></div>`) : html`<p class="muted rv-older">${R.olderApp}</p>`) : '';
-  return html`<div class="wrap rv-page">${topView(m)}<section class="rv-head"><h2 tabindex="-1">${head}</h2>${first}</section>
-<div class="rv-grid"><div class="rv-left">${videoView(m)}</div><div class="rv-right">${standsView(m)}${checksView(m, { inBox: inReview && slots.length > 0, done: m.kind === 'approved' })}${places}${inReview ? '' : html`<p class="rv-acts">${postLink(m)}</p>`}</div></div></div>`;
+  const watch = inReview && m.videoUrl && (!m.problem || m.problem === 'noChecks');
+  const summary = watch && m.counts ? html`<p class="line">${countsText(m.counts, m.screens, false)}</p>` : '';
+  return html`<div class="wrap rv-page">${top}
+    ${watch ? '' : html`<section class="rv-head"><h2 tabindex="-1">${head}</h2>${first}</section>`}
+    <div class="rv-grid"><div class="rv-left">
+      ${watch ? html`<section class="box rv-checks"><div class="rv-head"><h2 tabindex="-1">${REMAKE.watch}</h2></div>
+        ${videoView(m)}${summary}</section>${first ? html`<div class="rv-head">${first}</div>` : ''}` : videoView(m)}
+      ${inReview ? remakePanel() : ''}
+    </div><div class="rv-right">${standsView(m)}
+      ${checksView(m, { inBox: inReview && slots.length > 0, done: m.kind === 'approved', summaryAbove: watch })}
+      ${places}${inReview ? '' : html`<p class="rv-acts">${postLink(m)}</p>`}
+    </div></div></div>`;
 }

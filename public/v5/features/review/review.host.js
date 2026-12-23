@@ -25,6 +25,10 @@ export function slotHost(slots) {
       });
     },
     cleanup,
+    /** Takes a sentence that is over off every slot that shows it. */
+    unsay(sentence) {
+      for (const handle of live) handle?.unsay?.(sentence);
+    },
     /** The first slot's first open box, or null (the screen then uses its own first check). */
     focusTarget() {
       for (const handle of live) {
