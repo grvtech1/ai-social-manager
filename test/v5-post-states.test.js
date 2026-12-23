@@ -8,6 +8,7 @@ import { statesView } from '../public/v5/features/post/states.view.js';
 import { platformRows, mainAction, ON_PLATFORM_STATES } from '../public/v5/features/post/post.model.js';
 import { fromDetail } from '../public/v5/features/post/post.data.js';
 import { headView } from '../public/v5/features/post/post.view.js';
+import { STRINGS } from '../public/v5/strings/en.js';
 import { boardView } from '../public/v5/features/home/home.view.js';
 import { POST_STATES } from '../src/publishing/post-states.js';
 
@@ -54,15 +55,15 @@ test('an unknown upload asks him to look only when the app cannot tell', () => {
 test('a state the app does not know says it needs attention', () => {
   const entry = one(post({ state: 'something_new' }));
   assert.equal(entry.word, 'Needs attention');
-  assert.equal(entry.todo, 'Open the video page to see what happened.');
+  assert.equal(entry.todo, 'Open Review to see what happened.');
 });
 
 test('a held post says what changed, in the app’s own words', () => {
   const held = (reason) => one(post({ state: 'held_for_review' }), { approvals: [revoked(reason)], currentApprovalId: null }).todo;
-  assert.equal(held('cover changed after approval'), 'The cover changed after your approval. Look at it and approve again on the video page.');
-  assert.equal(held('quality checks changed before publishing'), 'The quality checks changed after your approval. Look at the video and approve again on the video page.');
-  assert.equal(held('sources changed before publishing'), 'A source changed after your approval. Check the sources and approve again on the video page.');
-  assert.equal(held('something else'), 'Something changed after your approval. Look at the video and approve again on the video page.');
+  assert.equal(held('cover changed after approval'), 'The cover changed after your approval. Look at it and approve again in Review.');
+  assert.equal(held('quality checks changed before publishing'), 'The quality checks changed after your approval. Look at the video and approve again in Review.');
+  assert.equal(held('sources changed before publishing'), 'A source changed after your approval. Check the sources and approve again in Review.');
+  assert.equal(held('something else'), 'Something changed after your approval. Look at the video and approve again in Review.');
 });
 
 test('after the new approval, a held post says to send it, not to approve again', () => {
@@ -83,7 +84,7 @@ test('a queued post whose approval was taken back names the way out: the server 
     const taken = one(post({ state }), { approvals: [revoked('cover changed after approval')], currentApprovalId: null });
     // Approve FIRST: cancelling the last queued post moves the video to "approved", where approving is refused (publisher.js cancelPost).
     // The Cancel this post button is offered only after the new approval (after-post.model.js), for that reason.
-    assert.equal(taken.todo, 'It will not go out until you approve the video again. Approve it first, then press Cancel this post and post it again.');
+    assert.equal(taken.todo, 'It will not go out until you approve the video again. Approve it in Review, then press Cancel this post and post it again.');
     assert.equal(taken.act.primary, null);
     const again = one(post({ state }), { approvals: [revoked('cover changed after approval')], currentApprovalId: 'a2' });
     assert.equal(again.todo, 'It will not go out like this. Press Cancel this post, then post it again.');
@@ -104,7 +105,7 @@ test('after another platform has published, a held or ended post does not ask fo
 test('an ended post without an approval says to approve first; a cancelled video says it will not go out', () => {
   for (const state of ['failed', 'missed', 'cancelled']) {
     const entry = one(post({ state }), { currentApprovalId: null, itemState: 'review_required' });
-    assert.equal(entry.todo, 'It did not go out. Approve the video on the video page, then post it again.', state);
+    assert.equal(entry.todo, 'It did not go out. Approve the video in Review, then post it again.', state);
     const gone = one(post({ state }), { currentApprovalId: null, itemState: 'cancelled' });
     assert.equal(gone.todo, 'It will not go out. This video was cancelled.', state);
     assert.equal(gone.open, false, state);
@@ -161,7 +162,7 @@ test('in Export only mode a queued post does not say when it goes out', () => {
 test('a queued post does not promise a time that has passed, or any time while publishing is paused', () => {
   assert.equal(one(post({ state: 'scheduled', scheduled_at: '2026-12-07T04:00:00Z' })).todo, 'Its time has passed and it has not gone out yet. Wait a little.');
   for (const state of ['scheduled', 'pending']) {
-    assert.equal(one(post({ state }), { paused: true }).todo, 'Publishing is paused. It will not go out until you turn it back on.', state);
+    assert.equal(one(post({ state }), { paused: true }).todo, 'Publishing is paused. It will not go out until publishing is turned back on in Safety settings.', state);
   }
   assert.equal(one(post({ state: 'scheduled_remote' }), { paused: true }).todo, 'YouTube publishes it on its own. Nothing to do.');
   const data = fromDetail({ detail: detail([post({ state: 'scheduled' })]), accounts: CONNECTED, settings: { publishing: { timezone: TZ } }, ops: { paused: { publishing: true } }, now: NOW });
@@ -312,4 +313,35 @@ test('the Home Posted column opens the Post screen; the Making column does not',
   const markup = String(boardView({ total: 2, searching: false, columns: [col('posted', 'cnt_done'), col('making', 'cnt_work')] }));
   assert.match(markup, /<a class="vl go" href="#\/post\/cnt_done">/);
   assert.ok(!markup.includes('#/post/cnt_work'));
+});
+
+// ---------- UI3 D1c: a sentence that names a place is a link to it ----------
+
+const linkedPanel = (entries) => String(statesView(entries, { contentId: 'c1', state: {}, phone: false, limited: [], canExport: false, tz: TZ }));
+
+test('held, approve-first and unknown sentences link to this video in Review', () => {
+  const rows = [
+    statesOf([post({ state: 'held_for_review' })], { approvals: [revoked('cover changed after approval')], currentApprovalId: null }),
+    statesOf([post({ state: 'failed' })], { currentApprovalId: null, itemState: 'review_required' }),
+    statesOf([post({ state: 'something_new' })]),
+  ];
+  for (const entries of rows) assert.match(linkedPanel(entries), /<a class="tlink" href="#\/review\/c1">Review<\/a>/);
+});
+
+test('the paused sentence links to the Safety settings', () => {
+  assert.match(linkedPanel(statesOf([post({ state: 'scheduled' })], { paused: true })), /<a class="tlink" href="#\/settings\/safety">Safety settings<\/a>/);
+});
+
+test('the reason under the post button links to Review when there is no OK', () => {
+  const action = mainAction({ rows: [{ key: 'youtube', on: true, canPost: true }], tz: TZ, approvalId: null });
+  assert.match(String(headView({ line: '', action, id: 'c1' })), /Approve it in <a class="tlink" href="#\/review\/c1">Review<\/a> first\./);
+});
+
+test('each entry says which post it is about', () => {
+  assert.equal(one(post({ id: 'p7', state: 'missed' })).postId, 'p7');
+});
+
+test('no sentence of the Post screen sends him to the video page', () => {
+  const all = JSON.stringify([STRINGS.post, STRINGS.postStates, STRINGS.review.fbCut]);
+  assert.doesNotMatch(all, /video page/i);
 });

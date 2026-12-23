@@ -17,7 +17,7 @@ export const afterPost = Object.freeze({
     look: 'Look at {name}. If the video is there, press I posted it myself. If it is not, press Try again.',
     lookBlocked: 'Look at {name}. If the video is there, press I posted it myself. If it is not, press Not on my account.',
     lookChecking: 'Look at {name}. The app is checking it right now. If the video is there, press I posted it myself.',
-    stuck: 'It will not go out until you approve the video again. Approve it first, then press Cancel this post and post it again.',
+    stuck: 'It will not go out until you approve the video again. Approve it in Review, then press Cancel this post and post it again.',
     stuckApproved: 'It will not go out like this. Press Cancel this post, then post it again.',
     missed: 'It did not go out. Press Choose a new time to pick another time, or Try again to send it now.',
   }),

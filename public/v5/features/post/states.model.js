@@ -87,7 +87,7 @@ function textOf(row, ctx) {
   return line(known.word, todo, tone, { open: again, again, say });
 }
 
-/** One entry per platform that has a post worth showing: { key, name, word, todo, tone, open, sent, earlier }, in the screen's platform order. */
+/** One entry per platform that has a post worth showing: { key, name, postId, state, word, todo, tone, open, sent, earlier }, in the screen's platform order. */
 export function postStates({ posts = [], approvals = [], versionId = null, currentApprovalId = null, itemState = '', paused = false, exportOnly = false, tz, now = Date.now() }) {
   const ctx = { approvals, currentApprovalId, itemState, paused, exportOnly, tz, now };
   // Changing a time moves every waiting post of the video, the older ones this screen does not show too: asked once, over all of them.
@@ -101,7 +101,7 @@ export function postStates({ posts = [], approvals = [], versionId = null, curre
     const act = actionsOf(row, text.say, { currentApprovalId, canMove });
     // Where Choose a new time is a button of this row, the line points at it instead of at "below".
     const todo = act.primary?.kind === 'chooseTime' ? afterPost.says.missed : text.todo;
-    return [Object.freeze({ key, name: P.rowName[key], sent, earlier, ...text, todo, act })];
+    return [Object.freeze({ key, name: P.rowName[key], postId: row.id, state: row.state, sent, earlier, ...text, todo, act })];
   }));
 }
 

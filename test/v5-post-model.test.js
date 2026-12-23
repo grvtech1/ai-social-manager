@@ -152,7 +152,7 @@ test('no OK for this version: the button is off and says why', () => {
   const a = mainAction({ rows: on(['instagram']), choice: 'now', tz: TZ, now: MON_10AM, approvalId: null });
   assert.equal(a.disabled, true);
   assert.equal(a.label, 'Post Instagram now');
-  assert.equal(a.reason, 'This version has no OK yet. Approve it on the video page first.');
+  assert.equal(a.reason, 'This version has no OK yet. Approve it in Review first.');
   assert.equal(a.body, null);
 });
 

@@ -119,6 +119,12 @@
 .wn[disabled] { color: var(--muted); cursor: not-allowed; }
 .pick-at { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
 
+/* D1c: "Post it now" under Your posts, and the Facebook cut that waits for his OK */
+.catch { display: grid; gap: 10px; margin-bottom: 16px; }
+.cu { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.fbcut { display: grid; gap: 8px; justify-items: start; margin-top: 14px; }
+.fbcut video { width: 100%; max-width: 220px; aspect-ratio: 9 / 16; border-radius: 12px; background: var(--cream); }
+
 /* small laptop: preview above, two columns */
 @media (max-width: 1100px) {
   .pgrid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }

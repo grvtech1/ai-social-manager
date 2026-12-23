@@ -109,7 +109,7 @@ test('the sentences that sent him to the video page now name the buttons that ar
   assert.equal(todo(post({ state: 'needs_reconciliation', needsManualCheck: true })), 'Look at YouTube. If the video is there, press I posted it myself. If it is not, press Try again.');
   assert.equal(todo(post({ state: 'needs_reconciliation', needsManualCheck: true, retryBlocked: true })), 'Look at YouTube. If the video is there, press I posted it myself. If it is not, press Not on my account.');
   assert.equal(todo(post({ state: 'scheduled' }), { approvals: [revoked], currentApprovalId: 'a2' }), 'It will not go out like this. Press Cancel this post, then post it again.');
-  assert.equal(todo(post({ state: 'scheduled' }), { approvals: [revoked], currentApprovalId: null }), 'It will not go out until you approve the video again. Approve it first, then press Cancel this post and post it again.');
+  assert.equal(todo(post({ state: 'scheduled' }), { approvals: [revoked], currentApprovalId: null }), 'It will not go out until you approve the video again. Approve it in Review, then press Cancel this post and post it again.');
   const all = JSON.stringify(afterPost);
   assert.doesNotMatch(all, /video page|Publishing tools|Hinglish/i);
 });

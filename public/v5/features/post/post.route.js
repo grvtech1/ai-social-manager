@@ -17,6 +17,8 @@ import { loadPost, loadCovers, loadCoverPicks, postApi } from './post.api.js';
 import { createAfterWire } from './after-post.wire.js';
 import { createDecideWire, stoppedLine, reasonNoOk } from './decide.wire.js';
 import { anyInFlight, mayPress } from './post.gate.js';
+import { createCatchUpWire } from './catch-up.wire.js';
+import { createFbCutWire } from './fb-cut.wire.js';
 import { focusInPlace } from '../../core/focus-in-place.js';
 
 const P = STRINGS.post;
@@ -26,9 +28,10 @@ const ID = /^[\w-]{1,80}$/;
 const EDITABLE = Object.freeze(['instagram', 'youtube']); // the caption tabs with their own words (Facebook uses Instagram's)
 const why = (err) => [err?.message ?? String(err), err?.hint].filter(Boolean).join(' ');
 
-const SKELETON = String(html`<div class="wrap post-page"><div id="p-top"></div><div id="p-head"></div><div id="p-states"></div><p class="say" id="p-after-say" role="status" aria-live="polite" tabindex="-1"></p><p class="say" id="p-decide-say" role="status" aria-live="polite" tabindex="-1"></p>
+const SKELETON = String(html`<div class="wrap post-page"><div id="p-top"></div><div id="p-head"></div><div id="p-states"></div><p class="say" id="p-after-say" role="status" aria-live="polite" tabindex="-1"></p><div id="p-catch"></div><p class="say" id="p-catch-say" role="status" aria-live="polite" tabindex="-1"></p><p class="say" id="p-decide-say" role="status" aria-live="polite" tabindex="-1"></p>
 <div class="pgrid"><aside class="pv" id="p-preview" aria-label="${P.preview}"></aside>
 <section class="box" id="p-where"><h3 class="sh">${P.where}</h3><div id="p-plats"></div><p class="say" id="p-plats-say" role="status" aria-live="polite"></p>
+<div id="p-fbcut"></div><p class="say" id="p-fb-say" role="status" aria-live="polite" tabindex="-1"></p>
 <div id="p-cover-box"><h3 class="sh">${V.title} <span>${V.note}</span></h3><div id="p-cover"></div></div></section>
 <section class="box" id="p-edit"><h3 class="sh">${C.title}</h3><div id="p-cap"></div><div id="p-when-box"><h3 class="sh">${P.when}</h3><div id="p-when"></div></div></section></div><div id="p-decide"></div></div>`);
 
@@ -62,7 +65,7 @@ export async function mount(view, route) {
   const done = () => postingDone(st.rows, st.data.states, st.data.closed);
   function drawHead() {
     const stopped = stoppedLine(st.raw?.detail); // rejected or cancelled: no post button, nothing to set up
-    $('#p-head').innerHTML = String(headView({ line: headLine(st.rows), action: action(), busy: st.busy, done: done(), stopped }));
+    $('#p-head').innerHTML = String(headView({ line: headLine(st.rows), action: action(), busy: st.busy, done: done(), stopped, id }));
     $('#p-when-box').hidden = done() || Boolean(stopped);
     $('#p-edit').hidden = $('#p-cover-box').hidden = settled(st.rows, st.data.states, st.data.closed) || Boolean(stopped);
     $('#p-where').hidden = Boolean(stopped);
@@ -87,6 +90,8 @@ export async function mount(view, route) {
     $('#p-top').innerHTML = String(postTopView({ title: st.data.title, lang: st.data.lang, id, make: st.data.madeFromScript }));
     $('#p-preview').innerHTML = String(previewView({ videoUrl: st.data.videoUrl, posterUrl: st.data.posterUrl }));
     wire.afterLoad();
+    catchWire.afterLoad();
+    fbWire.afterLoad();
     decideWire.afterLoad();
     drawHead(); drawPlats(); drawWhen(); drawCover(); drawCaption();
   };
@@ -94,8 +99,12 @@ export async function mount(view, route) {
   // ---- After Post: Change time, Try again, I posted it myself, Not on my account, Cancel this post, Export (after-post.flow.js) ----
   const wire = createAfterWire({ id, api, $, here, state: () => st, load: () => load(), ended: () => settle() }); // after-post.wire.js: the flow, its drawing and its focus
   // ---- This video: Approve, Reject, Cancel video (decide.wire.js). One request at a time on the whole screen (post.gate.js) ----
-  const others = () => ({ publish: st.busy, caption: st.capBusy, cover: st.coverBusy, afterPost: wire.flow.state().busy });
+  const others = () => ({ publish: st.busy, caption: st.capBusy, cover: st.coverBusy, afterPost: wire.flow.state().busy, catchUp: catchWire.busy(), fbCut: fbWire.busy() });
   const decideWire = createDecideWire({ id, api, $, here, state: () => st, load: () => load(), blocked: () => anyInFlight(others()), captionDirty: () => changed() });
+  // ---- Post it now (a missed post) and the Facebook cut's OK: a question first, one request at a time with the rest ----
+  const asks = { id, api, $, here, state: () => st, load: () => load(), blocked: () => anyInFlight({ ...others(), ...decideWire.flags() }), ended: () => settle() };
+  const catchWire = createCatchUpWire(asks);
+  const fbWire = createFbCutWire(asks);
   // A change ended, done or failed: once nothing is on its way, a sentence that said to wait for it goes.
   const settle = () => { if (!anyInFlight({ ...others(), ...decideWire.flags() })) decideWire.settled(); };
   const ended = (patch) => { set(patch); settle(); };
@@ -147,6 +156,8 @@ export async function mount(view, route) {
     if (!t || !st.data) return;
     if (t.dataset.after) return may(t.dataset.after === 'no' ? 'afterKeep' : 'after') ? wire.onClick(t) : undefined;
     if (t.dataset.pd) return decideWire.onClick(t);
+    if (t.dataset.catch) return catchWire.onClick(t);
+    if (t.dataset.fbok) return fbWire.onClick(t);
     if (t.dataset.seek) return playFrom(Number(t.dataset.seek));
     if (t.dataset.pf) { set({ rows: togglePlatform(st.rows, t.dataset.pf), done: '', error: '' }); drawPlats(); drawHead(); $(`[data-pf="${t.dataset.pf}"]`)?.focus(); return; }
     if (t.dataset.fbfix === 'make') return makeFb();
@@ -204,7 +215,7 @@ export async function mount(view, route) {
     }
   }
 
-  view.addEventListener('keydown', (ev) => { if (st.data && !wire.onKey(ev) && !decideWire.onKey(ev)) closeQuestion(ev); }, { signal: stop.signal }); // Escape closes an open question
+  view.addEventListener('keydown', (ev) => { if (st.data && !wire.onKey(ev) && !decideWire.onKey(ev) && !catchWire.onKey(ev) && !fbWire.onKey(ev)) closeQuestion(ev); }, { signal: stop.signal }); // Escape closes an open question
 
   /** Escape closes the cover or the caption question: nothing is sent, and his typing stays in the box. */
   function closeQuestion(ev) {

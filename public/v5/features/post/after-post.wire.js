@@ -27,7 +27,7 @@ export function createAfterWire({ id, api, $, here, state, load, ended = () => {
 
   function draw() {
     const data = state().data;
-    $('#p-states').innerHTML = String(statesView(shown(), { state: flow.state(), phone: phone(), limited: PHONE_LIMITED, canExport: Boolean(data?.canExport), tz: data?.tz }));
+    $('#p-states').innerHTML = String(statesView(shown(), { state: flow.state(), phone: phone(), limited: PHONE_LIMITED, canExport: Boolean(data?.canExport), tz: data?.tz, contentId: id }));
     const say = $('#p-after-say');
     if (say.textContent !== flow.state().done) say.textContent = flow.state().done; // only when it changed: a reader says it once
   }
