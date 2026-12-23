@@ -11,6 +11,7 @@ import { invalid } from '../core/errors.js';
 const FPS = 30;
 const SCENE = 'shot';
 const SCENE_FILE = `scenes/${SCENE}.js`;
+const REPAIR_SCENE_FILE = 'scenes/repair.js'; // its own file: both choices of a line share one folder, and a job that is retried must still find its own scene
 const TEMPLATE = 'hero3d.js';
 const REPAIR_TEMPLATE = 'repair3d.js';
 const REPAIR_SEAT_SHARE = 0.6;
@@ -72,14 +73,15 @@ export function specFromLine(given) {
   if (typeof line.narration !== 'string' || !line.narration.trim()) throw invalid('This line has no words, so a 3D shot cannot be made for it.');
   if (action !== undefined && action !== 'repair') throw invalid('That action is not one a 3D shot can have.');
   const duration = seconds(timing?.seconds);
+  const sceneFile = action === 'repair' ? REPAIR_SCENE_FILE : SCENE_FILE;
   const spec = {
     version: 1,
     title: `Shot ${line.lineId}`,
     fps: FPS,
     duration,
     size: [1080, 1920],
-    scenes: { [SCENE]: SCENE_FILE },
+    scenes: { [SCENE]: sceneFile },
     beats: [beatOf({ action, narration: line.narration, brand, duration, seatT })],
   };
-  return deepFreeze({ spec, files: [{ to: SCENE_FILE, template: action === 'repair' ? REPAIR_TEMPLATE : TEMPLATE }] });
+  return deepFreeze({ spec, files: [{ to: sceneFile, template: action === 'repair' ? REPAIR_TEMPLATE : TEMPLATE }] });
 }

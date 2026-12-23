@@ -115,7 +115,7 @@ test('guard (green before and after): a line full of repair words, or one that a
 
 test('action "repair": the repair3d template, one paper beat with the colour and the contact time (params.seatT and the one event), and no hero word', () => {
   const { spec, files } = repair({ seatT: 2.5 });
-  assert.deepEqual(plain(files), [{ to: 'scenes/shot.js', template: 'repair3d.js' }]);
+  assert.deepEqual(plain(files), [{ to: 'scenes/repair.js', template: 'repair3d.js' }]);
   assert.equal(spec.beats.length, 1);
   const [beat] = spec.beats;
   assert.deepEqual([beat.scene, beat.theme, beat.a, beat.b, beat.hero], ['shot', 'paper', 0, spec.duration, true]);

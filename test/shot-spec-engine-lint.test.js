@@ -71,7 +71,7 @@ test('a repair3d shot with any contact time the app can be given (off the frame 
       const seat = spec.beats[0].params.seatT;
       assert.equal(isShotSpec(S.raw), true, `${seatT}: not recognised as a shot`);
       assert.equal(renderProfile(S.raw).profile, 'shot', `${seatT}`);
-      assert.equal(matchesShotTemplate(fs.readFileSync(path.join(S.dir, 'scenes', 'shot.js'), 'utf8')), 'repair3d', `${seatT}: the scene is the repair3d template`);
+      assert.equal(matchesShotTemplate(fs.readFileSync(path.join(S.dir, 'scenes', 'repair.js'), 'utf8')), 'repair3d', `${seatT}: the scene is the repair3d template`);
       assert.deepEqual(lintSpec(S).errors, [], `${seatT} -> ${seat}`);
       assert.deepEqual(lintSpec(S, { range: [0, 8] }).errors, [], `${seatT} -> ${seat}, range`);
     }

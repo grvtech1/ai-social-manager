@@ -93,6 +93,21 @@ test('a make again with no choice said (an older page, "Make the rest") keeps th
   assert.equal('action' in w.row(), false);
 });
 
+test('a failed job that is retried after the other choice was made still has its own scene', real, async (t) => {
+  const w = world(t);
+  const scene = (e) => fs.readFileSync(path.join(e.payload.projectDir, e.spec.scenes.shot), 'utf8');
+  const word = await w.remake('word');
+  const wordScene = scene(word);
+  setStatus(w, word.job.id, 'failed');
+  const repair = await w.remake('repair');
+  const repairScene = scene(repair);
+  assert.notEqual(repairScene, wordScene);
+  assert.equal(scene(word), wordScene, 'the Repair start leaves the scene of the Word job alone');
+  setStatus(w, repair.job.id, 'failed');
+  await w.remake('word');
+  assert.equal(scene(repair), repairScene, 'and the other way round');
+});
+
 test('one line has one active job, whatever the choice', real, async (t) => {
   const w = world(t);
   await w.remake('repair');
