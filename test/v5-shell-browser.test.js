@@ -177,7 +177,12 @@ describe('v5 Home in the browser', { skip }, () => {
     await evalJs('document.getElementById("search").focus()');
     const [left, wide] = await box();
     assert.ok(left >= 0 && wide > 300, 'and wide enough to type in once it is used');
-    await evalJs('document.getElementById("search").blur()');
+    // Used, or left with text in it, it never lies over anything in the bar (the setup chip most of all).
+    const free = `(() => { const s = document.querySelector(".search").getBoundingClientRect(); return [...document.querySelectorAll(".brand, .nav a, .setup-link")].every((e) => { const b = e.getBoundingClientRect(); return b.width === 0 || b.bottom <= s.top + 0.5 || b.top >= s.bottom - 0.5 || b.right <= s.left + 0.5 || b.left >= s.right - 0.5; }); })()`;
+    assert.equal(await evalJs(free), true, 'nothing under the search while it is used');
+    await evalJs('(() => { const s = document.getElementById("search"); s.value = "a"; s.blur(); })()');
+    assert.equal(await evalJs(free), true, 'nor when it holds text');
+    await evalJs('document.getElementById("search").value = ""');
     assert.equal(await evalJs('new Set([...document.querySelectorAll(".col")].map((e) => Math.round(e.getBoundingClientRect().top))).size'), 4, 'one video column per row');
     assert.ok(await evalJs('[...document.querySelectorAll(".col")].every((e) => e.getBoundingClientRect().width > 300)'), 'each column is full width');
     assert.equal(await evalJs('new Set([...document.querySelectorAll(".lk")].map((e) => Math.round(e.getBoundingClientRect().left))).size'), 2, '2 looks per row');
@@ -228,7 +233,7 @@ describe('v5 Home in the browser', { skip }, () => {
     const seen = [];
     for (let i = 0; i < 12; i += 1) {
       await press('Tab', 'Tab', 9);
-      seen.push(await evalJs('(() => { const e = document.activeElement; const r = e.getBoundingClientRect(); return (e.id || e.dataset.focus || e.dataset.posting || e.className || e.tagName) + (r.width > 0 && r.height > 0 ? "" : " (hidden)"); })()'));
+      seen.push(await evalJs('(() => { const e = document.activeElement; const r = e.getBoundingClientRect(); return (e.id || e.dataset.focus?.split(":")[0] || e.dataset.posting || e.className || e.tagName) + (r.width > 0 && r.height > 0 ? "" : " (hidden)"); })()'));
     }
     const order = seen.filter((s) => !['chip warn needs', 'safety'].includes(s) && !s.startsWith('band-chip'));
     assert.deepEqual(order.slice(0, 9), ['skip', 'home-link', 'videos-link', 'results-link', 'settings-link', 'search', 'stop', 'main', 'later'], seen.join(' > '));

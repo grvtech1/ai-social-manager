@@ -59,15 +59,15 @@
 
 /* narrow screens: the brand, the chip and the search on the first row, the four places on the second */
 @media (max-width: 860px) {
-  .top { position: relative; flex-wrap: wrap; gap: 8px 10px; padding: 10px 16px; }
+  .top { flex-wrap: wrap; gap: 8px 10px; padding: 10px 16px; }
   .nav { order: 1; flex: 1 0 100%; justify-content: space-between; gap: 2px; }
   .nav a { flex: 1 1 auto; padding: 0 6px; font-size: 16px; }
 }
-/* phones: the search is a button until it is used, then it takes the whole first row (no second row of its own); no Ctrl K hint */
+/* phones: the search is a button until it is used, then it takes a row of its own, so it never lies over the setup chip; no Ctrl K hint */
 @media (max-width: 640px) {
   .search { width: 44px; padding: 0; gap: 0; justify-content: center; }
   .search input { flex: 0 0 0; width: 0; opacity: 0; }
-  .search:focus-within, .search:has(input:not(:placeholder-shown)) { position: absolute; z-index: 2; left: 16px; right: 16px; top: 10px; width: auto; padding: 0 10px 0 14px; gap: 10px; }
+  .search:focus-within, .search:has(input:not(:placeholder-shown)) { order: 1; flex: 1 0 100%; padding: 0 10px 0 14px; gap: 10px; }
   .search:focus-within input, .search:has(input:not(:placeholder-shown)) input { flex: 1; width: auto; opacity: 1; }
   .kbd { display: none; }
   .fr .tag { max-width: calc(100% - 14px); overflow: hidden; text-overflow: ellipsis; }

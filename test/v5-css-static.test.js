@@ -187,7 +187,7 @@ test('a phone media query lays out Home for 390 px', () => {
   assert.equal(phone['h2.sec']?.['flex-direction'], 'column', 'the section head stacks its note');
   assert.equal(phone['.search']?.width, '44px', 'the search is a tap-sized button until it is used');
   const used = phone['.search:focus-within, .search:has(input:not(:placeholder-shown))'];
-  assert.deepEqual([used?.position, used?.left, used?.right, used?.width], ['absolute', '16px', '16px', 'auto'], 'then it takes the whole row');
+  assert.deepEqual([used?.position, used?.order, used?.flex], [undefined, '1', '1 0 100%'], 'then it takes a row of its own: it never lies over the setup chip');
   assert.ok(phone['.queue li'] && phone['.week'] && phone['.hnow'], 'the card, the week and the list have a phone rule');
 });
 
