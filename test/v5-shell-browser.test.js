@@ -400,7 +400,7 @@ describe('v5 Home in the browser', { skip }, () => {
     await wait('document.querySelector("[data-cap=save]").disabled === false');
     await evalJs('document.querySelector("[data-cap=save]").click()');
     await wait('document.querySelector("#p-cap .confirm")?.textContent.includes("Changing the caption needs a new OK")');
-    assert.equal(await evalJs('document.activeElement.dataset.cap'), 'confirm', 'focus moves to the choice');
+    assert.equal(await evalJs('document.activeElement.dataset.hold'), 'cap', 'focus moves to the question itself, so a second Enter saves nothing');
     await evalJs('document.querySelector("[data-cap=cancel]").click()');
     await wait('!document.querySelector("#p-cap .confirm")');
     assert.equal(await evalJs(`fetch("/api/content/${postId}").then((r) => r.json()).then((j) => j.data.versions.length)`), before, 'nothing was saved');
