@@ -122,6 +122,15 @@ describe('v5 first screen in the browser', { skip }, () => {
     await wait('document.querySelector("#preflight").open === false');
   });
 
+  it('at 390 an opened row has its fix under its message, and nothing sticks out', async () => {
+    await open(390, 844);
+    await evalJs('document.querySelector("#preflight").open = true');
+    const stacked = await evalJs('[...document.querySelectorAll(".band-row")].map((e) => e.querySelector(".fix").getBoundingClientRect().top >= e.querySelector("b").getBoundingClientRect().bottom - 1)');
+    assert.deepEqual(stacked, [true, true, true]);
+    const past = await evalJs('[...document.querySelectorAll(".band *")].filter((e) => e.getClientRects().length && (e.getBoundingClientRect().right > 390.5 || e.getBoundingClientRect().left < -0.5)).map((e) => e.className)');
+    assert.deepEqual(past, []);
+  });
+
   it('a blocking row makes the chip stronger than warnings alone; no rows means no chip', async () => {
     await open(1440, 900);
     assert.match(await evalJs('document.querySelector(".band-chip").className'), /\bblock\b/);

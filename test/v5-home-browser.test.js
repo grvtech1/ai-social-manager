@@ -32,9 +32,21 @@ test('Home: the card, Later, the week, the numbers after the videos, and Stop al
   for (let i = 0; i < 100 && !held.some((p) => p.request.url.endsWith('/api/content')); i += 1) await sleep(100);
   await sleep(1000);
   assert.equal(asked(page, '/api/analytics/'), 0, 'no numbers request before the videos are drawn');
-  onHeld.fn = (p) => page.send('Fetch.continueRequest', { requestId: p.requestId }).catch(() => {});
+  const letGo = (p) => page.send('Fetch.continueRequest', { requestId: p.requestId }).catch(() => {});
+  const numbers = [];
+  onHeld.fn = (p) => (p.request.url.includes('/api/analytics/summary') ? numbers.push(p) : letGo(p));
   held.splice(0).forEach(onHeld.fn);
+  // While the numbers load, his keyboard is on the card's button: their arrival does not take the focus away.
+  await page.wait('document.querySelector(".hnow .btn.y") !== null && document.querySelectorAll(".dy").length === 7');
+  for (let i = 0; i < 100 && !numbers.length; i += 1) await sleep(100);
+  assert.equal(numbers.length, 1, 'the numbers are asked for once the videos are drawn');
+  await page.evalJs('document.querySelector(".hnow .btn.y").focus()');
+  const on = await page.evalJs('document.activeElement.dataset.focus');
+  onHeld.fn = letGo;
+  numbers.splice(0).forEach(letGo);
   await page.wait('document.querySelector(".hnow h1") !== null && document.querySelectorAll(".dy").length === 7 && document.querySelector("#days-slot .sbox p:not([role])") !== null');
+
+  assert.equal(await page.evalJs('document.activeElement?.dataset.focus'), on, 'the button keeps the focus when the numbers arrive');
 
   // 2. The card: one page heading, one main button to a screen of that video, one call for what is known about it.
   assert.equal(await page.evalJs('document.querySelectorAll("h1").length'), 1);
@@ -46,7 +58,7 @@ test('Home: the card, Later, the week, the numbers after the videos, and Stop al
   await page.evalJs('document.querySelector("[data-later]").focus()');
   await page.key('Enter', 'Enter', 13);
   await page.wait(`document.querySelector("#now-h").innerText !== ${JSON.stringify(first)}`);
-  assert.equal(await page.evalJs('document.activeElement?.dataset.focus'), 'later');
+  assert.match(await page.evalJs('document.activeElement?.dataset.focus ?? ""'), /^later:/);
   assert.match(await text(page, '#now-say'), /^Now: /);
   for (let i = 0; i < 40 && await text(page, '#now-h') !== first; i += 1) await page.evalJs('document.querySelector("[data-later]").click()');
   assert.equal(await text(page, '#now-h'), first);
