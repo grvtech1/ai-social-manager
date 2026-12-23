@@ -12,6 +12,7 @@ export const TAB_KEYS = Object.freeze(['needs', 'drafts', 'making', 'ready', 'po
 
 const TAB_OF_COLUMN = Object.freeze({ scripts: 'drafts', making: 'making', ready: 'ready', posted: 'posted' });
 const POST_WORDS = Object.freeze({ check: [V.note.postCheck, V.action.postCheck], open: [V.note.postHeld, V.action.postFix] });
+const PLANNED = new Set(['pending', 'scheduled', 'scheduled_remote', 'uploading']);
 const DAY = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short' });
 const MONTH = new Intl.DateTimeFormat('en-GB', { month: 'long', year: 'numeric' });
 
@@ -29,20 +30,33 @@ function postPlace(failure) {
   return { tab: 'needs', tone: 'bad', to: 'post', note: fmt(note, { platform: PLATFORM_NAME[failure.platform] ?? V.aPost }), action };
 }
 
+const scriptJobs = (video) => video.jobs.filter((j) => j.type === 'content.script');
+
+/** What makes the video now: its own jobs, and the cloud batch it is in. */
+const makersOf = (video) => [...makingJobs(video), ...(video.cloudRender ? [{ status: video.cloudRender }] : [])];
+
+/** The shared stage, except where work on the video says more: a failed one whose script is written again, and one a cloud batch makes. */
+function stageNow(video, makers) {
+  const stage = stageOf(video);
+  if (stage === 'editing' && scriptJobs(video).length) return 'writing';
+  return makers.length && ['record', 'review'].includes(stage) ? 'editing' : stage;
+}
+
 function draftPlace(video, stage, workerPaused) {
-  const wait = stage === 'writing' ? waitOf(video.jobs.filter((j) => j.type === 'content.script'), workerPaused) : '';
-  const rejected = video.state === 'rejected';
-  return { tone: rejected ? 'warn' : '', note: V.note[wait || (rejected ? 'rejected' : stage)] };
+  if (stage === 'writing') return { note: V.note[waitOf(scriptJobs(video), workerPaused) || stage] };
+  if (video.state === 'rejected') return { tone: 'warn', note: V.note.rejected };
+  if (video.state === 'expired') return { note: V.note.expired, action: V.action[video.versionId ? 'script' : 'idea'] };
+  return {};
 }
 
 /** { tab, note, tone, to, action } of one video. */
 function placeOf(video, workerPaused) {
-  const stage = stageOf(video);
-  const jobs = makingJobs(video);
+  const jobs = makersOf(video);
+  const stage = stageNow(video, jobs);
   const to = linkOf({ stage, editable: video.editable, fromRecording: video.fromRecording, failed: video.state === 'failed' }, columnOf(stage));
   const tap = failures(video).find((f) => f.oneTap);
   if (tap && tap.source !== 'render') return postPlace(tap);
-  if (tap && !jobs.length) return { tab: 'needs', tone: 'bad', to, note: V.note.stopped, action: V.action.stopped };
+  if (tap && stage === 'editing' && !jobs.length) return { tab: 'needs', tone: 'bad', to, note: V.note.stopped, action: V.action.stopped };
   if (stage === 'review') return { tab: 'needs', tone: 'warn', to, note: V.note.review, action: V.action.review };
   const base = { tab: TAB_OF_COLUMN[columnOf(stage)], tone: '', to, note: V.note[stage], action: V.action[stage] ?? V.action[to] };
   if (base.tab === 'drafts') return { ...base, ...draftPlace(video, stage, workerPaused) };
@@ -53,11 +67,11 @@ function placeOf(video, workerPaused) {
   return stage === 'ready' ? { ...base, tone: 'ok' } : base;
 }
 
-/** The day a card shows: when it was posted, when it goes out, else when it last changed. */
+/** The day a card shows: when it was posted ('' when no post row says), when it goes out, else when it last changed. */
 function whenOf(video, tab) {
   const published = video.posts.filter((p) => p.state === 'published').map((p) => p.publishedAt).filter(Boolean);
-  if (tab === 'posted' && published.length) return published.reduce((a, b) => (a > b ? a : b));
-  const planned = video.posts.filter((p) => p.state === 'scheduled').map((p) => p.scheduledAt).filter(Boolean);
+  if (tab === 'posted') return published.reduce((a, b) => (a > b ? a : b), '');
+  const planned = video.posts.filter((p) => PLANNED.has(p.state)).map((p) => p.scheduledAt).filter(Boolean);
   if (tab === 'ready' && planned.length) return planned.reduce((a, b) => (a < b ? a : b));
   return video.updatedAt;
 }

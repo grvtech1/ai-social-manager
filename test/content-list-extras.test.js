@@ -71,7 +71,7 @@ test('listExtras: the topic title when the video came from a topic, and every fi
   assert.equal(c6.topic, 'Hackers disrupt refrigeration systems');
   assert.equal(out.find((i) => i.id === 'c1').topic, null);
   for (const [i, row] of out.entries()) {
-    const { coverUrl, renderedAt, topic, approvalId, editable, fromRecording, ...rest } = row;
+    const { coverUrl, renderedAt, topic, approvalId, editable, fromRecording, cloudRender, ...rest } = row;
     assert.deepEqual(rest, items[i], 'the original row, unchanged, in the same order');
   }
   assert.notEqual(out, items, 'a new array; the rows given are not edited');
@@ -121,7 +121,7 @@ test('listExtras: four queries for the whole list, and none for an empty one', (
   let calls = 0;
   const counting = { ...db, all: (...args) => { calls += 1; return db.all(...args); }, get: (...args) => { calls += 1; return db.get(...args); } };
   listExtras(counting, items, paths.data);
-  assert.ok(calls <= 4, `${calls} queries`);
+  assert.ok(calls <= 5, `${calls} queries`);
   calls = 0;
   assert.deepEqual(listExtras(counting, [], paths.data), []);
   assert.equal(calls, 0);
@@ -146,4 +146,13 @@ test('GET /api/content sends the rows through listExtras (the one change to the 
   const src = fs.readFileSync(path.join(import.meta.dirname, '..', 'src', 'web', 'api-content.js'), 'utf8');
   const route = src.slice(src.indexOf("router.get('/api/content',"), src.indexOf("router.get('/api/content/:id',"));
   assert.match(route, /listExtras\(db, listContent\(db, \{ state: url\.searchParams\.get\('state'\) \|\| null \}\), paths\.data\)/);
+});
+
+test('cloudRender: a video in an unfinished cloud batch is queued or running; a finished batch or none says null', () => {
+  const { db, cleanup } = seed();
+  const batch = (id, status, ids) => db.run("INSERT INTO cloud_batches (id, provider, status, content_ids_json, created_at, updated_at) VALUES (?, 'kaggle', ?, ?, ?, ?)", id, status, JSON.stringify(ids), at(1), at(1));
+  batch('b1', 'collecting', ['c1']); batch('b2', 'running', ['c2']); batch('b3', 'done', ['c3']); batch('b4', 'failed', ['c3']); batch('b5', 'collecting', ['c2']);
+  const by = new Map(listExtras(db, listContent(db, {}), paths.data).map((i) => [i.id, i.cloudRender]));
+  assert.deepEqual([by.get('c1'), by.get('c2'), by.get('c3')], ['queued', 'running', null]);
+  cleanup();
 });

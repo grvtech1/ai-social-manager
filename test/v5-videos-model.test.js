@@ -50,6 +50,29 @@ test('a failed video that is being made again is under Making, and opens Review 
   assert.deepEqual([row.note, row.to], ['Being made now', 'review']);
 });
 
+test('a video rendering in the cloud is being made, though none of its own jobs is active', () => {
+  const see = (state, cloudRender, tab, extra) => { const r = only({ items: [item('a', state, { cloudRender })], ...extra }, tab); return [r.note, r.to]; };
+  assert.deepEqual(see('scripted', 'running', 'making'), ['Being made now', 'make'], 'the first render');
+  assert.deepEqual(see('failed', 'running', 'making'), ['Being made now', 'review'], 'made again');
+  assert.deepEqual(see('review_required', 'queued', 'making'), ['Waiting in line', 'make']);
+  assert.deepEqual(see('failed', null, 'needs'), ['Stopped', 'review']);
+  assert.deepEqual(see('approved', 'running', 'ready'), ['Ready to post', 'post']);
+  assert.deepEqual(see('failed', 'nonsense', 'needs'), ['Stopped', 'review'], 'only the two known words');
+});
+
+test('a failed video whose script is written again is a draft that says so, not Stopped', () => {
+  const see = (status) => { const r = only({ items: [item('a', 'failed')], jobs: [job('a', status, 'content.script')] }, 'drafts'); return [r.note, r.to]; };
+  assert.deepEqual(see('running'), ['Writing the script now', 'script']);
+  assert.deepEqual(see('queued'), ['Waiting in line', 'script']);
+  assert.deepEqual(see('paused'), ['Paused', 'script']);
+});
+
+test('an expired idea does not say it waits for a script', () => {
+  assert.equal(only({ items: [item('a', 'expired', { current_version_id: null })] }, 'drafts').note, 'Expired');
+  const scripted = only({ items: [item('a', 'expired')] }, 'drafts');
+  assert.deepEqual([scripted.note, scripted.action], ['Expired', 'Open the script']);
+});
+
 test('a script still in line does not say it is being written', () => {
   const note = (status) => only({ items: [item('a', 'idea')], jobs: [job('a', status, 'content.script')] }, 'drafts').note;
   assert.equal(note('running'), 'Writing the script now');
@@ -127,7 +150,9 @@ test('Posted is grouped by the month it was posted, latest first; the other tabs
   assert.deepEqual(p.groups.map((g) => [g.label, g.rows.map((r) => r.id)]), [['December 2026', ['c', 'b']], ['October 2026', ['a']]]);
   assert.equal(p.groups[0].rows[0].date, '15 Dec');
   assert.deepEqual(page({ items: [item('d', 'idea')] }).groups.map((g) => g.label), ['']);
-  assert.deepEqual(page({ items: [item('d', 'published', { updated_at: '' })] }).groups.map((g) => [g.label, g.rows[0].date]), [['Earlier', '']]);
+  // The posts list is capped: with no post row the day is not known, and the last change is not it.
+  const old = page({ items: [item('d', 'published'), rows[0][0]], posts: [rows[0][1]] });
+  assert.deepEqual(old.groups.map((g) => [g.label, g.rows[0].date]), [['October 2026', '5 Oct'], ['Earlier', '']]);
 });
 
 test('a posted video names its platforms; a scheduled one shows the day it goes out', () => {
@@ -135,6 +160,10 @@ test('a posted video names its platforms; a scheduled one shows the day it goes 
   assert.deepEqual([...only(data, 'posted').platforms], ['instagram', 'youtube']);
   const plan = { items: [item('y', 'scheduled')], posts: [post('y', 'instagram', 'scheduled', { scheduled_at: '2026-12-26T10:00:00Z' }), post('y', 'youtube', 'scheduled', { scheduled_at: '2026-12-25T10:00:00Z' })] };
   assert.equal(only(plan, 'ready').date, '25 Dec');
+  for (const state of ['scheduled_remote', 'pending', 'uploading']) {
+    const remote = { items: [item('y', 'scheduled')], posts: [post('y', 'youtube', state, { scheduled_at: '2026-12-27T10:00:00Z' })] };
+    assert.equal(only(remote, 'ready').date, '27 Dec', state);
+  }
 });
 
 test('only a same-origin cover reaches a card', () => {

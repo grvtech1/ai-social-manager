@@ -61,6 +61,7 @@ export const STRINGS = Object.freeze({
       writing: 'Writing the script now',
       record: 'Script ready',
       rejected: 'Not approved',
+      expired: 'Expired',
       editing: 'Being made now',
       queued: 'Waiting in line',
       paused: 'Paused',

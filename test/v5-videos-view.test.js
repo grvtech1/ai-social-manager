@@ -46,7 +46,8 @@ test('a video to check or a stopped one keeps its Make or Edit link beside the a
 
 test('Show more says how many it adds and how many are shown; Posted has month headings', () => {
   const items = Array.from({ length: 30 }, (_, i) => item(`n${i}`, 'published'));
-  const out = view({ items });
+  const posts = items.map((i) => ({ id: `p-${i.id}`, content_id: i.id, platform: 'youtube', state: 'published', published_at: '2026-12-01T10:00:00Z' }));
+  const out = view({ items, posts });
   assert.match(out, /data-more="videos"[^>]*>Show 6 more</);
   assert.match(out, /24 of 30/);
   assert.match(out, /<h2 class="vmonth">December 2026<\/h2>/);

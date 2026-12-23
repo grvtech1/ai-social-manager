@@ -1,11 +1,12 @@
 // v2 Videos list (9 Nov fix): what GET /api/content adds to each row so the list can show the real video. coverUrl is the /files/ address
 // of the cover of the LATEST finished render of the CURRENT version (the render the video page shows), only when that file is on disk
 // inside the data folder (else the row shows a placeholder); renderedAt is when that render was made; topic is the title of the topic the
-// video came from; editable says whether the v5 Edit screen can open it. One query each for the renders, the topics, the approvals and
-// the editable versions, whatever the length of the list. The rows given are not edited.
+// video came from; editable says whether the v5 Edit screen can open it; cloudRender whether a cloud batch is making it. One query each for the renders,
+// the topics, the approvals, the editable versions and the cloud batches, whatever the length of the list. The rows given are not edited.
 import fs from 'node:fs';
 import { mediaUrl } from './http.js';
 import { RECORDING_PROVIDER } from '../content/recording-origin.js';
+import { parseJson } from '../core/util.js';
 
 const marks = (n) => Array.from({ length: n }, () => '?').join(',');
 
@@ -42,9 +43,18 @@ export function editableVersions(db, versionIds) {
   return new Map(db.all(sql, RECORDING_PROVIDER, ...versionIds, RECORDING_PROVIDER).map((r) => [r.id, r.recording === 1]));
 }
 
+// The videos in a cloud batch that has not ended. Its jobs carry only the batch, so nothing on the video itself says it is being rendered.
+// -> Map content id -> 'queued' (the batch is still collecting) or 'running'.
+function cloudRenders(db) {
+  const rows = db.all("SELECT status, content_ids_json FROM cloud_batches WHERE status NOT IN ('done', 'failed')");
+  const waits = (r) => r.status.startsWith('collecting');
+  const inOrder = [...rows.filter(waits), ...rows.filter((r) => !waits(r))]; // running wins
+  return new Map(inOrder.flatMap((r) => parseJson(r.content_ids_json, []).map((id) => [id, waits(r) ? 'queued' : 'running'])));
+}
+
 const coverOf = (render, dataDir) => (render?.cover_path && fs.existsSync(render.cover_path) ? mediaUrl(dataDir, render.cover_path) : null);
 
-/** listExtras(db, items, dataDir) -> new rows: each item plus { coverUrl, renderedAt, topic, approvalId } (null when unknown), editable and fromRecording. */
+/** listExtras(db, items, dataDir) -> new rows: each item plus { coverUrl, renderedAt, topic, approvalId } (null when unknown), editable, fromRecording and cloudRender ('queued', 'running' or null). */
 export function listExtras(db, items, dataDir) {
   if (!items.length) return [];
   const unique = (pick) => [...new Set(items.map(pick).filter(Boolean))];
@@ -53,8 +63,9 @@ export function listExtras(db, items, dataDir) {
   const topics = topicTitles(db, unique((i) => i.topic_id));
   const approvals = activeApprovals(db, unique((i) => i.id));
   const editable = editableVersions(db, versionIds);
+  const cloud = cloudRenders(db);
   return items.map((i) => {
     const render = renders.get(i.current_version_id) ?? null;
-    return { ...i, coverUrl: coverOf(render, dataDir), renderedAt: render?.created_at ?? null, topic: topics.get(i.topic_id) ?? null, approvalId: approvals.get(i.id) ?? null, editable: editable.has(i.current_version_id), fromRecording: editable.get(i.current_version_id) === true };
+    return { ...i, coverUrl: coverOf(render, dataDir), renderedAt: render?.created_at ?? null, topic: topics.get(i.topic_id) ?? null, approvalId: approvals.get(i.id) ?? null, editable: editable.has(i.current_version_id), fromRecording: editable.get(i.current_version_id) === true, cloudRender: cloud.get(i.id) ?? null };
   });
 }
