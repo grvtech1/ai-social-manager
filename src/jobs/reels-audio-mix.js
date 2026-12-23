@@ -211,6 +211,10 @@ function planMix({ audioMix, projectDir, voiceFile, durationS, limits, realpath 
   });
 }
 
+// What the voice and the score go through before their levels meet: each is measured through the same (wavLufs).
+const VOICE_CHAIN = `aresample=${SAMPLE_RATE},pan=stereo|c0=${PAN_FACTOR}*c0|c1=${PAN_FACTOR}*c0`;
+const SCORE_CHAIN = `aresample=${SAMPLE_RATE},aformat=channel_layouts=stereo`;
+
 /** The ffmpeg filter graph: voice (+ ducker detector), music, SFX at their ms -> one stereo float stream. */
 function buildGraph(plan, durationS) {
   const d = fmt(durationS);
@@ -218,13 +222,12 @@ function buildGraph(plan, durationS) {
   const labels = [];
   const ducking = plan.music !== null && plan.duckDb > 0;
   // input 0 = voice, then music, then the SFX files in event order
-  chains.push(`[0:a]aresample=${SAMPLE_RATE},pan=stereo|c0=${PAN_FACTOR}*c0|c1=${PAN_FACTOR}*c0`
-    + `${ducking ? ',asplit=2[vo_a][vo_b]' : '[vo_a]'}`);
+  chains.push(`[0:a]${VOICE_CHAIN}${ducking ? ',asplit=2[vo_a][vo_b]' : '[vo_a]'}`);
   chains.push(`[vo_a]apad=whole_dur=${d}[vo]`);
   labels.push('[vo]');
   let next = 1;
   if (plan.music !== null) {
-    chains.push(`[${next}:a]aresample=${SAMPLE_RATE},aformat=channel_layouts=stereo,volume=${fmt(plan.musicDb)}dB[mus]`);
+    chains.push(`[${next}:a]${SCORE_CHAIN},volume=${fmt(plan.musicDb)}dB[mus]`);
     if (ducking) {
       // The detector is padded to the video length too: sidechaincompress ends when its sidechain input ends, so a
       // voice shorter than the video would otherwise cut the score dead at the end of the voice.
@@ -262,10 +265,10 @@ export function parseLoudnorm(stderr) {
   return m;
 }
 
-/** Integrated loudness of a checked WAV, read as a plain wav; NaN when it cannot be measured. */
-async function wavLufs(file, signal) {
+/** Integrated loudness of a checked WAV as the mix hears it: its first `seconds`, through `chain`; NaN when it cannot be measured. */
+async function wavLufs(file, chain, seconds, signal) {
   try {
-    const { stderr } = await realFfmpeg([...WAV_INPUT_FLAGS, '-i', file, '-af', 'ebur128', '-f', 'null', '-'], { signal, timeoutMs: FFMPEG_PASS_TIMEOUT_MS });
+    const { stderr } = await realFfmpeg([...WAV_INPUT_FLAGS, '-t', fmt(seconds), '-i', file, '-af', `${chain},ebur128`, '-f', 'null', '-'], { signal, timeoutMs: FFMPEG_PASS_TIMEOUT_MS });
     return Number(stderr.slice(stderr.lastIndexOf('Summary:')).match(/I:\s*(-?[\d.]+) LUFS/)?.[1] ?? NaN);
   } catch (err) {
     if (signal?.aborted) throw signal.reason ?? err;
@@ -277,13 +280,13 @@ async function wavLufs(file, signal) {
  * The plan with a score that would cover the voice turned down: under speech it stays 6 dB below it at any musicDb or
  * duckDb. A score already that low, or a silent or unmeasured one, is left as given.
  */
-async function holdUnderVoice(plan, signal) {
+async function holdUnderVoice(plan, seconds, signal) {
   if (plan.music === null) return plan;
-  const [voice, music] = [await wavLufs(plan.voice, signal), await wavLufs(plan.music, signal)];
+  const [voice, music] = [await wavLufs(plan.voice, VOICE_CHAIN, seconds, signal), await wavLufs(plan.music, SCORE_CHAIN, seconds, signal)];
   if (!(voice > -60 && music > -60)) return plan;
   const credit = plan.alreadyDucked ? ALREADY_DUCKED_CREDIT_DB : Math.min(plan.duckDb, MAX_DUCK_CREDIT_DB);
   const cap = Math.round((voice - VOICE_OVER_MUSIC_DB - music + credit) * 100) / 100;
-  return cap < plan.musicDb ? Object.freeze({ ...plan, musicDb: cap }) : plan;
+  return cap < plan.musicDb ? Object.freeze({ ...plan, musicDb: cap, heldDb: Math.round((plan.musicDb - cap) * 10) / 10 }) : plan;
 }
 
 /**
@@ -314,7 +317,7 @@ export async function mixReelAudio({
     throw inputError(`The video length must be between 0 and ${limits.maxDurationS} s`);
   }
   const asked = planMix({ audioMix, projectDir, voiceFile, durationS: seconds, limits, realpath: _realpath });
-  const plan = await holdUnderVoice(asked, signal);
+  const plan = await holdUnderVoice(asked, seconds, signal);
 
   const rawWav = path.join(path.dirname(outWav), `${path.basename(outWav, path.extname(outWav))}.raw.wav`);
   const inputs = [plan.voice, ...(plan.music ? [plan.music] : []), ...plan.sfx.map((e) => e.file)];
@@ -372,5 +375,6 @@ export async function mixReelAudio({
 function planSummary(plan) {
   return {
     duckDb: plan.duckDb, alreadyDucked: plan.alreadyDucked, musicDb: plan.musicDb, music: plan.music !== null, sfx: plan.sfx.length,
+    ...(plan.heldDb ? { heldDb: plan.heldDb } : {}),
   };
 }

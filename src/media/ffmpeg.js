@@ -193,9 +193,9 @@ export async function durationOf(file) {
   return Number(p.format?.duration ?? 0);
 }
 
-/** Loudness and peak analysis of a media file's audio. */
-export async function audioStats(file) {
-  const { stderr } = await ffmpeg(['-i', file, '-af', 'volumedetect,ebur128=peak=true', '-f', 'null', '-'], { timeoutMs: 5 * 60_000 });
+/** Loudness and peak analysis of a media file's audio; `inputOptions` go before the file, as a mix would read it. */
+export async function audioStats(file, { inputOptions = [] } = {}) {
+  const { stderr } = await ffmpeg([...inputOptions, '-i', file, '-af', 'volumedetect,ebur128=peak=true', '-f', 'null', '-'], { timeoutMs: 5 * 60_000 });
   const num = (re) => {
     const m = stderr.match(re);
     return m ? Number(m[1]) : null;

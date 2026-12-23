@@ -44,6 +44,19 @@ export function musicGainDb(asked, { musicLufs, voiceLufs }) {
   return level === asked ? asked : Math.round(level * 100) / 100;
 }
 
+/**
+ * The music bed's gain in this mix, and how many dB the voice cap holds it under the level asked for (0: not held).
+ * lift, musicLufs, voiceLufs as in audioMixGraph.
+ */
+export function bedGain({ production, lift = 0, musicLufs = null, voiceLufs = null }) {
+  const trim = graphTrims(production.mix);
+  const asked = plusDb(production.music.volumeDb, trim.music);
+  // the voice as the bed meets it: lifted and trimmed
+  const spoken = heard(voiceLufs) ? voiceLufs + lift + trim.voice : null;
+  const db = musicGainDb(asked, { musicLufs, voiceLufs: spoken });
+  return { db, heldDb: Math.round((musicGainDb(asked, { musicLufs, voiceLufs: null }) - db) * 10) / 10 };
+}
+
 /** The effects' part of the graph: each sound split once per time it plays, each copy delayed to its time. */
 function soundsGraph(sounds, production, total, trim) {
   const level = plusDb(production.sfx?.volumeDb ?? 0, trim);
@@ -74,9 +87,7 @@ export function audioMixGraph({ production, total, loud, music = false, sounds =
   const trim = graphTrims(production.mix);
   // The voice trim is on the voice itself, never on the ducking key, so the music ducks exactly as before.
   const voicePad = trim.voice ? `[vo]volume=${trim.voice}dB[vt];[vt]` : '[vo]';
-  // the voice as the bed meets it: lifted and trimmed
-  const spoken = heard(voiceLufs) ? voiceLufs + lift + trim.voice : null;
-  const bed = music ? musicGainDb(plusDb(production.music.volumeDb, trim.music), { musicLufs, voiceLufs: spoken }) : 0;
+  const bed = music ? bedGain({ production, lift, musicLufs, voiceLufs }).db : 0;
   const voice = music
     ? `[1:a]aresample=48000,${VOICE_STEREO}${lift ? `,volume=${lift}dB` : ''},asplit=2[vo][sc];[2:a]aresample=48000,volume=${bed}dB${audioFades(production.music, total)}[m];[m][sc]${DUCK}[duck];${voicePad}[duck]amix=inputs=2:duration=first:normalize=0,${loud}[pre]`
     : `[1:a]aresample=48000,${VOICE_STEREO},${loud}${trim.voice ? `,volume=${trim.voice}dB` : ''}[pre]`;

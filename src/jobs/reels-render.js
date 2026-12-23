@@ -581,6 +581,7 @@ export async function reelsRenderJob({
         projectDir: snapDir, voiceFile: snapVoice, videoFile: rawRender, audioMix, outWav: mixedWav, signal,
       });
       signal?.throwIfAborted();
+      if (mixed?.plan?.heldDb) log(`reels.render: music held ${mixed.plan.heldDb} dB under the level set, so the voice stays above it`);
       finalizeSource = mixedWav;
       finalizeOpts = { signal, premixed: true, targetLufs: mixed?.targetLufs ?? audioMix.targetLufs ?? DEFAULT_TARGET_LUFS };
     } else if (premixedAudio) {

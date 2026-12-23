@@ -22,6 +22,7 @@ const RATE = 48000;
 const VOICE_HZ = 1000; // the "voice" tone and the "music" tone are read apart by frequency
 const MUSIC_HZ = 1500;
 const SECONDS = 8;
+const OPENING_S = 12; // longer than the video: all of the bed that is heard
 const SPEECH = [[0.3, 2.3], [3.8, 5.8], [6.1, 7.6]];
 const PAUSE = [3.0, 3.6];
 const LINES = ['this is line one', 'now comes line two', 'then the last line'];
@@ -92,8 +93,9 @@ async function measureSound(video, dir) {
 /**
  * Render a video from a generated "recording" and music bed through renderContent (preview quality) and measure it.
  * Levels are dBFS of the generated tones; `mix` is editSettings.mix (the editor's Quieter / Louder buttons).
+ * `musicRestDbfs`: the bed is `musicDbfs` only for its opening (more than the video lasts), then this level.
  */
-export async function renderSound({ voiceDbfs = -16, voiceShape = 'sine', musicDbfs = -10, musicOn = true, volumeDb = -22, mix = null, cleanup = true, sfx = false } = {}) {
+export async function renderSound({ voiceDbfs = -16, voiceShape = 'sine', musicDbfs = -10, musicRestDbfs = null, musicOn = true, volumeDb = -22, mix = null, cleanup = true, sfx = false } = {}) {
   const db = freshDb();
   try {
     const base = settingsFor(db, { review: { humanOnly: false } });
@@ -103,18 +105,20 @@ export async function renderSound({ voiceDbfs = -16, voiceShape = 'sine', musicD
     addVersion(db, item.id, { ...idea, scenes, presenter: { mode: 'none' }, ...(mix ? { editSettings: { mix } } : {}) }, { createdBy: 'test' });
     const transcript = { source: 'test', method: 'manual', words: transcriptWords() };
     await addAsset(db, { kind: 'audio_narration', contentId: item.id, expr: `${carriers[voiceShape](voiceDbfs)}*(${gate})`, channels: 1, seconds: SECONDS, meta: { transcript } });
-    const musicId = await addAsset(db, { kind: 'music', contentId: null, expr: `${amp(musicDbfs)}*sin(2*PI*${MUSIC_HZ}*t)`, channels: 2, seconds: 4 });
+    const level = musicRestDbfs === null ? amp(musicDbfs) : `if(lt(t,${OPENING_S}),${amp(musicDbfs)},${amp(musicRestDbfs)})`;
+    const musicId = await addAsset(db, { kind: 'music', contentId: null, expr: `${level}*sin(2*PI*${MUSIC_HZ}*t)`, channels: 2, seconds: musicRestDbfs === null ? 4 : 40 });
     const settings = settingsFor(db);
     settings.production.music = { enabled: musicOn, assetId: musicId, volumeDb };
     settings.production.sfx.enabled = sfx;
     settings.production.cleanup.enabled = cleanup;
     settings.production.tighten.enabled = false;
     settings.hardware.x264Preset = 'ultrafast';
-    const render = await renderContent({ db, contentId: item.id, settings, secrets: { get: async () => null }, preview: true, force: true });
+    const logs = [];
+    const render = await renderContent({ db, contentId: item.id, settings, secrets: { get: async () => null }, preview: true, force: true, log: (message) => logs.push(String(message)) });
     const row = db.get('SELECT video_path FROM renders WHERE id = ?', render.renderId);
     const dir = fs.mkdtempSync(path.join(paths.tmp, 'b4-'));
     try {
-      return await measureSound(row.video_path, dir);
+      return { ...(await measureSound(row.video_path, dir)), logs };
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
       fs.rmSync(path.dirname(row.video_path), { recursive: true, force: true });

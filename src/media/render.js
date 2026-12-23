@@ -23,7 +23,7 @@ import { activeArea, cropToArea } from './active-area.js';
 import { BEAT_FPS, beatFrames, depthTitle, placeBeats, sceneBeats } from './beats.js';
 import { faceExtentForCue, silhouette } from './silhouette.js';
 import { withEditSettings, editedCaptionCues } from './edit-settings.js';
-import { audioMixGraph, LIMITER, placeSounds, VOICE_STEREO, voiceLift } from './audio-mix.js';
+import { audioMixGraph, bedGain, LIMITER, placeSounds, VOICE_STEREO, voiceLift } from './audio-mix.js';
 import { shotPlay, shotSoundKey, stemSounds, storedFingerprint } from './shot-stem.js';
 import { editorSourcePackage } from '../content/editor-source.js';
 import { boundedClipAsset } from './editor-clips.js';
@@ -810,8 +810,12 @@ async function finalMux({ dir, settings, total, musicAsset, frame = null, sfxTim
   const fontsDir = fontsDirFor(dir);
   const voice = await loudnessGain(path.join(dir, 'narration.wav'));
   const lift = musicAsset ? voiceLift(voice.lufs) : 0;
-  // the bed's own loudness, so every file sounds the same at one setting and never covers the voice (musicGainDb)
-  const musicLufs = musicAsset ? (await audioStats(musicAsset.path)).integratedLufs : null;
+  // The loudness of the bed as it plays (looped, cut at the video's end), so every file sounds the same at one setting
+  // and never covers the voice (musicGainDb): an intro unlike the rest of the file is what is measured.
+  const bedInput = ['-stream_loop', '-1'];
+  const musicLufs = musicAsset ? (await audioStats(musicAsset.path, { inputOptions: [...bedInput, '-t', total.toFixed(3)] })).integratedLufs : null;
+  const held = musicAsset ? bedGain({ production: settings.production, lift, musicLufs, voiceLufs: voice.lufs }).heldDb : 0;
+  if (held > 0) log(`music held ${held} dB under the level set, so the voice stays above it`);
   const loud = `volume=${Math.round((voice.gainDb - lift) * 100) / 100}dB`;
   const inputs = ['-i', 'video.mp4', '-i', 'narration.wav'];
   // Standard (limited-range, BT.709) video for the platforms: phones often record full range,
@@ -828,7 +832,7 @@ async function finalMux({ dir, settings, total, musicAsset, frame = null, sfxTim
   // with his voice / music / effects trims from editSettings.mix; none = the graph as before).
   // [slice6-audio] music.mute=true → musicAsset is null (withEditSettings sets enabled:false, line ~1703) → voice-only path.
   // [slice6-audio] music.fadeIn/fadeOut → audioFades() appends afade filters; voice track never touched.
-  if (musicAsset) inputs.push('-stream_loop', '-1', '-i', musicAsset.path);
+  if (musicAsset) inputs.push(...bedInput, '-i', musicAsset.path);
   // Each whoosh starts a little before its card lands, so it peaks as the card appears; a pop
   // lands with its word.
   const sounds = [
