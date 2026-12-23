@@ -44,6 +44,24 @@ test('a video that went out today is posted; one half out is still planned; one 
   assert.equal(kind([post('a', 'instagram', 'needs_reconciliation', '2026-12-23T04:00:00Z', { needsManualCheck: true })]), 'check');
 });
 
+test('an upload that is still checked, or is on the platform but not public, takes its day: the day is not offered again', () => {
+  const only = (state, at, over) => strip([item('a')], [post('a', 'youtube', state, at, over)]);
+  const today = '2026-12-23T04:00:00Z';
+  const ahead = '2026-12-25T13:00:00Z';
+  const kind = (days, i) => [days[i].entries[0]?.kind, days[i].free];
+  assert.deepEqual(kind(only('needs_reconciliation', today), 0), ['checking', null]);
+  assert.deepEqual(kind(only('needs_reconciliation', ahead), 2), ['checking', null]);
+  assert.deepEqual(kind(only('uploading', ahead), 2), ['planned', null], 'sent early for a later day');
+  assert.deepEqual(kind(only('uploading', today), 0), ['going', null]);
+  assert.deepEqual(kind(only('processing_remote', today), 0), ['going', null], 'its time has passed: not "planned"');
+  assert.deepEqual(kind(only('scheduled_remote', today), 0), ['checking', null]);
+  assert.deepEqual(kind(only('scheduled_remote', ahead), 2), ['planned', null]);
+  for (const state of ['uploaded_private', 'uploaded_unlisted']) {
+    assert.deepEqual(kind(only(state, today), 0), ['hidden', null], state);
+    assert.deepEqual(kind(only(state, null, { updated_at: today }), 0), ['hidden', null], `${state} sent without a planned time`);
+  }
+});
+
 test('a failed or missed post does not fill its day; a post without a readable time is on no day', () => {
   for (const [state, at] of [['failed', '2026-12-24T13:00:00Z'], ['missed', '2026-12-24T13:00:00Z'], ['scheduled', null], ['scheduled', 'soon']]) {
     const days = strip([item('a')], [post('a', 'instagram', state, at)]);

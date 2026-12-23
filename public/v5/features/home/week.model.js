@@ -5,7 +5,7 @@ import { localParts, zonedMs } from '../../../js/publish-spacing.js';
 
 const DAYS = 7;
 const ORDER = Object.freeze(['instagram', 'youtube', 'facebook']);
-const ON_ITS_WAY = new Set(['pending', 'scheduled', 'scheduled_remote', 'uploading', 'processing_remote']);
+const KINDS = Object.freeze(['check', 'checking', 'going', 'planned', 'hidden', 'posted']); // a day's video says the first of these its posts have
 const WEEKDAYS = Object.freeze(['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']);
 
 const utc = (date, plus = 0) => { const [y, m, d] = date.split('-').map(Number); return new Date(Date.UTC(y, m - 1, d + plus)); };
@@ -22,19 +22,29 @@ export function dayLine(now, tz) {
   return `${part({ weekday: 'long' })}, ${part({ day: 'numeric', month: 'long' })}`;
 }
 
-/** Where a post stands on the strip: { kind, at } or null (a failed post fills no day: it is in the card above). */
-function placeOf(post) {
-  if (post.state === 'published') return { kind: 'posted', at: Date.parse(post.publishedAt ?? '') };
-  if (post.manualCheck) return { kind: 'check', at: Date.parse(post.scheduledAt ?? '') };
-  if (!ON_ITS_WAY.has(post.state)) return null;
-  return { kind: post.state === 'uploading' ? 'going' : 'planned', at: Date.parse(post.scheduledAt ?? '') };
+/**
+ * Where a post stands on the strip: { kind, at }, or null (a failed post fills no day: it is in the card above). Everything the platform has or may
+ * have takes its day, so the day is not offered again: 'checking' = the app is still finding out, 'hidden' = it is there but not public.
+ */
+function placeOf(post, now) {
+  const planned = Date.parse(post.scheduledAt ?? '');
+  const ahead = planned > now;
+  switch (post.state) {
+    case 'published': return { kind: 'posted', at: Date.parse(post.publishedAt ?? '') };
+    case 'needs_reconciliation': return { kind: post.manualCheck ? 'check' : 'checking', at: planned };
+    case 'uploading': case 'processing_remote': return { kind: ahead ? 'planned' : 'going', at: planned };
+    case 'scheduled_remote': return { kind: ahead ? 'planned' : 'checking', at: planned };
+    case 'uploaded_private': case 'uploaded_unlisted': return { kind: 'hidden', at: Number.isFinite(planned) ? planned : Date.parse(post.updatedAt) };
+    case 'pending': case 'scheduled': return { kind: 'planned', at: planned };
+    default: return null;
+  }
 }
 
 /** One video on one day: its first time, and each platform (with its own time when that is later). */
 function entryOf(video, placed, tz) {
   const at = Math.min(...placed.map((p) => p.at));
   const clock = (ms) => timeText(localParts(ms, tz).time);
-  const kind = ['check', 'going', 'planned', 'posted'].find((k) => placed.some((p) => p.kind === k));
+  const kind = KINDS.find((k) => placed.some((p) => p.kind === k));
   const platforms = placed.toSorted((a, b) => ORDER.indexOf(a.key) - ORDER.indexOf(b.key))
     .map((p) => Object.freeze({ key: p.key, time: clock(p.at) === clock(at) ? '' : clock(p.at) }));
   return Object.freeze({ id: video.id, title: video.title, lang: video.lang, coverUrl: video.coverUrl, kind, at, time: clock(at), platforms: Object.freeze(platforms) });
@@ -46,7 +56,7 @@ function entryOf(video, placed, tz) {
  */
 export function buildStrip({ videos = [], now, tz, time = '' }) {
   const today = localParts(now, tz).date;
-  const placed = videos.flatMap((video) => video.posts.map((post) => ({ video, key: post.platform, ...placeOf(post) })))
+  const placed = videos.flatMap((video) => video.posts.map((post) => ({ video, key: post.platform, ...placeOf(post, now) })))
     .filter((p) => Number.isFinite(p.at)).map((p) => ({ ...p, date: localParts(p.at, tz).date }));
   return Object.freeze(Array.from({ length: DAYS }, (_, i) => {
     const day = utc(today, i);
