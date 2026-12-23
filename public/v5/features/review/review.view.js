@@ -6,6 +6,7 @@ import { STRINGS, fmt } from '../../strings/en.js';
 import { LOGO } from '../post/post.view.js';
 import { REMAKE } from '../../strings/en.remake.js';
 import { remakePanel } from './remake.view.js';
+import { sourcesPanel } from './sources.view.js';
 
 const R = STRINGS.review;
 const many = (n, forms) => fmt(n === 1 ? forms.one : forms.many, { n });
@@ -22,6 +23,8 @@ function videoView(m) {
   const label = m.versionNo ? fmt(R.exact, { n: m.versionNo }) : R.exactNoNo;
   return html`<figure class="rv-video"><figcaption>${label}</figcaption><video class="review-video" src="${m.videoUrl}"${m.posterUrl ? html` poster="${m.posterUrl}"` : ''} controls preload="metadata" playsinline aria-label="${label}"></video><p class="say bad rv-missing" role="status" hidden>${R.missingFile}</p></figure>${m.fbCut ? html`<p class="rv-note">${R.fbCut} <a class="tlink" href="#/post/${encodeURIComponent(m.id)}">${R.openPost}</a></p>` : ''}`;
 }
+
+const filesView = (m) => (m.files.length ? html`<p class="rv-files"><b>${R.filesTitle}</b>${m.files.map((f) => html`<a class="tlink" href="${f.url}" download>${f.name}</a>`)}</p>` : '');
 
 const countsText = (c, screens, done) => [many(c.passed, R.counts.passed), many(c.warns, R.counts.warns), fmt(done ? R.counts.done : R.counts.manual, { n: c.manual + screens })].join(', ');
 const checkItem = (c) => html`<li data-check="${c.id}" tabindex="-1">${c.name}</li>`;
@@ -53,8 +56,8 @@ const postLink = (m) => html`<a class="btn" href="#/post/${encodeURIComponent(m.
 /** The whole screen. slots = the features that fill places here (review.slots.js); with none, the older app is named. */
 export function reviewView(m, { slots = [], changed = false } = {}) {
   const top = html`${topView(m)}${changed ? html`<p class="rv-note" role="status">${REMAKE.changed}</p>` : ''}`;
-  if (m.kind === 'notReady' || m.kind === 'stopped') return html`<div class="wrap rv-page">${top}<p class="empty rv-early">${m.kind === 'stopped' ? R.stopped : R.notReady}</p>${m.kind === 'notReady' ? remakePanel() : ''}</div>`;
-  if (m.kind === 'posts') return html`<div class="wrap rv-page">${top}${standsView(m)}<p class="rv-acts">${postLink(m)}</p></div>`;
+  if (m.kind === 'notReady' || m.kind === 'stopped') return html`<div class="wrap rv-page">${top}<p class="empty rv-early">${m.kind === 'stopped' ? R.stopped : m.failed ? R.failed : R.notReady}</p>${m.kind === 'notReady' ? html`${sourcesPanel(m.sources)}${remakePanel()}<p class="rv-acts"><a class="btn" href="#/${m.workshop}/${encodeURIComponent(m.id)}">${R.workshop[m.workshop]}</a></p>` : ''}</div>`;
+  if (m.kind === 'posts') return html`<div class="wrap rv-page">${top}${standsView(m)}${filesView(m)}${sourcesPanel(m.sources)}<p class="rv-acts">${postLink(m)}</p></div>`;
   const inReview = m.kind === 'review';
   const head = inReview ? R.heading : (m.versionNo ? fmt(R.approved, { n: m.versionNo }) : R.approvedNoNo);
   const first = inReview && m.firstOpen ? html`<button type="button" class="btn k" data-first>${R.first}</button>` : '';
@@ -65,9 +68,9 @@ export function reviewView(m, { slots = [], changed = false } = {}) {
     ${watch ? '' : html`<section class="rv-head"><h2 tabindex="-1">${head}</h2>${first}</section>`}
     <div class="rv-grid"><div class="rv-left">
       ${watch ? html`<section class="box rv-checks"><div class="rv-head"><h2 tabindex="-1">${REMAKE.watch}</h2></div>
-        ${videoView(m)}${summary}</section>${first ? html`<div class="rv-head">${first}</div>` : ''}` : videoView(m)}
+        ${videoView(m)}${filesView(m)}${summary}</section>${first ? html`<div class="rv-head">${first}</div>` : ''}` : html`${videoView(m)}${filesView(m)}`}
       ${inReview ? remakePanel() : ''}
-    </div><div class="rv-right">${standsView(m)}
+    </div><div class="rv-right">${standsView(m)}${sourcesPanel(m.sources)}
       ${checksView(m, { inBox: inReview && slots.length > 0, done: m.kind === 'approved', summaryAbove: watch })}
       ${places}${inReview ? '' : html`<p class="rv-acts">${postLink(m)}</p>`}
     </div></div></div>`;

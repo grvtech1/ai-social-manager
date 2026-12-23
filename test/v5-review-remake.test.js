@@ -125,10 +125,30 @@ test('a lost cancellation race rechecks the job and never claims cancellation', 
   assert.doesNotMatch(h.html, /data-remake="cancel"/);
   await h.press('cancel');
   assert.equal(h.posts().length, 1);
-  h.jobs = [job('failed', 'qc', { last_error: '<secret>' })];
+  h.jobs = [job('failed', 'qc', { last_error: 'The studio photo <b> is missing sk-secret12345678' })];
   await h.c.refresh();
   assert.match(h.html, /failed/i);
-  assert.doesNotMatch(h.html, /secret/);
+  assert.match(h.html, /What stopped it: The studio photo &lt;b&gt; is missing/);
+  assert.match(h.html, /href="#\/settings\/operations\?field=jobs"/);
+  assert.doesNotMatch(h.html, /secret|<b>/);
+  h.jobs = [job('failed', 'qc', { last_error: 'Error: spawn C:\\private\\x.exe ENOENT' })];
+  await h.c.refresh();
+  assert.match(h.html, /The reason is not clear/);
+  assert.doesNotMatch(h.html, /private|technical details|What stopped it/);
+});
+
+test('a video that was not made says why, also when its job is no longer listed', async () => {
+  const detail = { ...video(), item: { id: 'c1', state: 'failed', state_reason: 'Render failed: Not enough free memory' }, render: null, qc: null };
+  const h = harness(detail);
+  await h.c.refresh();
+  assert.match(h.html, /What stopped it: Render failed: Not enough free memory/);
+  assert.match(h.html, /data-remake="render"/);
+  h.jobs = [job('running', 'render')];
+  await h.c.refresh();
+  assert.doesNotMatch(h.html, /What stopped it/);
+  const fine = harness();
+  await fine.c.refresh();
+  assert.doesNotMatch(fine.html, /What stopped it/);
 });
 
 test('follow the exact chained check, reload only when checks finish, drop stale ticks', async () => {

@@ -49,8 +49,8 @@ const titleOf = (row, colKey) => {
   const to = linkOf(row, colKey);
   return to ? html`<a class="vl${colKey === 'posted' ? ' go' : ''}" href="#/${to}/${encodeURIComponent(row.id)}">${row.title}</a>` : row.title;
 };
-// W3.2 S4: a video in review opens Review; its Make or Edit screen stays one small link away.
-const secondLink = (row, colKey) => (colKey === 'making' && row.stage === 'review'
+// W3.2 S4: a video in review (or one that could not be made) opens Review; its Make or Edit screen stays one small link away.
+const secondLink = (row, colKey) => (colKey === 'making' && linkOf(row, colKey) === 'review'
   ? html`<a class="vl2" href="#/${row.fromRecording ? 'edit' : 'make'}/${encodeURIComponent(row.id)}">${row.fromRecording ? H.openEdit : H.openMake}</a>`
   : '');
 const rowView = (row, colKey) => html`<li class="vi">${thumb(row, colKey)}<div><b${row.lang ? html` lang="${row.lang}"` : ''}>${titleOf(row, colKey)}</b><div class="m">${row.tone ? html`<span class="chip ${row.tone}">${row.note}</span>` : row.note}</div>${secondLink(row, colKey)}</div></li>`;

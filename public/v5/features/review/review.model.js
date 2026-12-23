@@ -5,6 +5,7 @@ import { reviewCounts } from '../../../v2/features/videos/review-counts.js';
 import { ownFile } from '../../core/own-path.js';
 import { STRINGS } from '../../strings/en.js';
 import { CHECK_NAMES } from '../../strings/checks.js';
+import { sourcesOf } from './sources.model.js';
 import { postStates } from '../post/states.model.js';
 
 const R = STRINGS.review;
@@ -15,8 +16,10 @@ export function currentApprovalId(d) {
   return d?.approvals?.find((a) => a.version_id === versionId && a.render_id === d.render?.id && a.decision === 'approved' && !a.revoked_at)?.id ?? null;
 }
 
+const FILES = Object.freeze(['video', 'fb', 'srt', 'vtt', 'cover']); // the older screen's download links, in its order
 const PRIVACY_CHECK = 'privacy.media';
 const STOPPED = new Set(['rejected', 'cancelled', 'expired']);
+const RECORDING = 'recording'; // src/content/recording-origin.js RECORDING_PROVIDER, which the browser cannot import
 const FAILED_MAKING = new Set(['failed', 'cancelled']);
 
 /** The check's name in the app's own words, or one fixed sentence for a check this app has no name for. */
@@ -28,7 +31,7 @@ export const nameOf = (check) => {
 function kindOf(state, posts) {
   if (state === 'review_required') return 'review';
   if (state === 'approved') return 'approved';
-  if (posts.length) return 'posts';
+  if (posts.some((p) => p.state !== 'cancelled')) return 'posts';
   return STOPPED.has(state) ? 'stopped' : 'notReady';
 }
 
@@ -54,6 +57,7 @@ export function reviewModel(d, { now = Date.now(), tz } = {}) {
   const item = d?.item ?? {};
   const posts = Array.isArray(d?.posts) ? d.posts : [];
   const versionId = d?.version?.id ?? item.current_version_id ?? null;
+  const made = d?.version?.package?.generation;
   const problem = problemOf(d ?? {});
   const q = problem ? null : qcView(d);
   const screens = q && q.mustFix.some((c) => c.id === PRIVACY_CHECK) ? screensOf(d) : 0;
@@ -64,9 +68,12 @@ export function reviewModel(d, { now = Date.now(), tz } = {}) {
     title: String(item.title ?? ''),
     lang: item.language === 'hinglish' ? 'hi-Latn' : '',
     kind: kindOf(item.state, posts),
+    failed: item.state === 'failed',
+    workshop: made?.method === 'manual' && made.provider === RECORDING ? 'edit' : 'make', // where its cuts or shots are changed
     versionNo: Number.isInteger(d?.version?.version_no) ? d.version.version_no : null,
     videoUrl: d?.render && ownFile(d?.urls?.video) ? d.urls.video : null,
     posterUrl: ownFile(d?.urls?.cover) ? d.urls.cover : null,
+    files: Object.freeze(problem && problem !== 'noChecks' ? [] : FILES.filter((key) => ownFile(d?.urls?.[key])).map((key) => Object.freeze({ name: R.files[key], url: d.urls[key] }))),
     fbCut: Boolean(d?.urls?.fbNeedsReview),
     problem,
     counts: q ? Object.freeze(reviewCounts(q)) : null,
@@ -74,5 +81,6 @@ export function reviewModel(d, { now = Date.now(), tz } = {}) {
     groups,
     firstOpen: groups.find((g) => g.key !== 'warn' && g.key !== 'passed')?.checks[0]?.id ?? null,
     states,
+    sources: sourcesOf(d),
   });
 }

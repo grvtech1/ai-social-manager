@@ -97,6 +97,8 @@ export function buildVideos({ items = [], posts = [], jobs = [], learned = [] } 
 // state says uploading, scheduled or even failed. A video with a published post is live whatever the state says (DEFINITIONS.live), so the
 // strip's Live frame and Stats' "published videos" are the same set.
 const LIVE_ELSEWHERE = new Set(['uploading', 'scheduled', 'approved', 'failed']);
+/** A cancelled post is over: a failed video with nothing else is the video's own failure, not an upload's. */
+const hasOpenPosts = (video) => video.posts.some((p) => p.state !== 'cancelled');
 const isLive = (video) => video.state === 'published' || (LIVE_ELSEWHERE.has(video.state) && video.posts.some((p) => p.state === 'published'));
 
 /** The one stage of a video (null only for a cancelled one). An unknown state shows as an idea: visible, never dropped. */
@@ -108,7 +110,7 @@ export function stage(video) {
     if (MAKING_STATES.has(s) && video.jobs.some((j) => MAKING_JOB.test(j.type))) return 'editing';
   }
   if (isLive(video)) return video.learned ? 'learned' : 'live';
-  if (s === 'failed') return video.posts.length ? 'ready' : 'editing';
+  if (s === 'failed') return hasOpenPosts(video) ? 'ready' : 'editing';
   return BASE_STAGE[s] ?? 'idea';
 }
 
@@ -147,7 +149,7 @@ export function failures(video) {
   const posts = video.state === 'review_required' ? video.posts.filter((p) => p.manualCheck) : video.posts.filter((p) => !stale(p));
   const list = [...posts.filter((p) => p.manualCheck), ...posts.filter((p) => !p.manualCheck)].map((p) => postFailure(video, p)).filter(Boolean);
   if (video.state === 'failed' && !list.some((f) => f.oneTap)) {
-    list.push({ videoId: video.id, platform: null, source: video.posts.length ? 'post' : 'render', oneTap: true, fix: 'retry', why: video.reason || 'The video could not be made.' });
+    list.push({ videoId: video.id, platform: null, source: hasOpenPosts(video) ? 'post' : 'render', oneTap: true, fix: 'retry', why: video.reason || 'The video could not be made.' });
   }
   return list;
 }

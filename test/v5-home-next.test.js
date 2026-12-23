@@ -41,7 +41,7 @@ test('each item opens the screen the board opens; a video he rejected says so', 
     item('chk', 'review_required', 1), item('rdy', 'approved', 1), item('f1', 'failed', 5), item('f2', 'failed', 4, { fromRecording: true, editable: true }),
   ]);
   const to = Object.fromEntries(nextItems({ videos, limit: 20 }).map((i) => [i.id, `${i.kind} ${i.to}`]));
-  assert.deepEqual(to, { rec: 'record edit', scr: 'record script', no: 'rejected script', chk: 'review review', rdy: 'ready post', f1: 'failed make', f2: 'failed edit' });
+  assert.deepEqual(to, { rec: 'record edit', scr: 'record script', no: 'rejected script', chk: 'review review', rdy: 'ready post', f1: 'failed review', f2: 'failed review' });
 });
 
 test('Later moves an item behind the others; pressing it again and again goes round, and nothing is lost', () => {

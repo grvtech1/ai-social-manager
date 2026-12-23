@@ -1,4 +1,5 @@
 import { html } from '../../core/html.js';
+import { fmt } from '../../strings/en.js';
 import { REMAKE as T } from '../../strings/en.remake.js';
 
 const button = (action, label, primary = false) => html`<button type="button" class="btn sm${primary ? ' k' : ''}" data-remake="${action}">${label}</button>`;
@@ -16,6 +17,7 @@ export function remakeView(s) {
   const retry = ['offline', 'lost', 'unknown', 'cancelError', 'waiting', 'noChange', 'cloud'].includes(phase);
   const reload = ['refused', 'cloud', 'lost', 'noChange'].includes(phase);
   return html`<p class="line" role="status">${s.late ? T.late + ' ' : ''}${message}${poll ? ' ' + T.soon : ''}</p>
+    ${typeof s.why === 'string' ? html`<p class="line rv-why">${s.why ? fmt(T.why, { why: s.why }) : T.whyUnclear} <a class="tlink" href="#/settings/operations?field=jobs">${T.jobs}</a></p>` : ''}
     ${!s.locked && !s.render ? html`<p class="line">${s.animated ? T.animated : s.imported ? T.imported : T.recording}</p>` : ''}
     ${!s.locked && !s.qc && s.render ? html`<p class="line">${T.noVideo}</p>` : ''}
     <div class="rv-acts">

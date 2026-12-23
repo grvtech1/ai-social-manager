@@ -38,7 +38,7 @@ test('Review: the exact video first, plain checks, keyboard only, and nothing bu
     assert.deepEqual(small, [], 'controls under 44 px');
     const want = await page.evalJs(`document.querySelectorAll(${JSON.stringify(FOCUSABLE)}).length`);
     await page.evalJs('document.activeElement?.blur(); window.__seen = new Set(); document.addEventListener("focusin", (e) => { if (e.target.closest("#view")) window.__seen.add(e.target); });');
-    for (let i = 0; i < 60; i += 1) await page.key('Tab', 'Tab', 9);
+    for (let i = 0; i < 90; i += 1) await page.key('Tab', 'Tab', 9);
     assert.equal(await page.evalJs(`[...document.querySelectorAll(${JSON.stringify(FOCUSABLE)})].filter((e) => !window.__seen.has(e)).length`), 0, `Tab reaches all ${want} controls`);
 
     // "Go to the first check" moves the focus to the first box not ticked, by keyboard, and ticks nothing.
