@@ -1,7 +1,5 @@
-/* App v5 Settings (UI3 parity, slice A): the Settings link in the top bar, the group menu, the cards of fields, the save bar, and the
+/* App v5 Settings (UI3 parity, slice A): the group menu, the cards of fields, the save bar, and the
    links inside sentences. Light surfaces only; the Save button is the black button; the switch is the one from the Post screen (.tg). */
-.top .settings-link { min-height: 44px; display: inline-flex; align-items: center; padding: 0 12px; border: 1px solid var(--dash); border-radius: 12px; background: var(--card); font-weight: 700; }
-.top .settings-link:hover, body:has(.set-page) .settings-link { border-color: var(--ink); background: var(--yellow); }
 
 .tlink { color: var(--link); font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
 .tlink:hover { text-decoration-thickness: 2px; }
@@ -187,7 +185,6 @@ textarea.set-in { min-height: 96px; resize: vertical; }
 
 @media (max-width: 640px) {
   html:has(.set-page) { scroll-padding-bottom: 13rem; }
-  .top .settings-link { padding: 0 8px; font-size: 12px; }
   .set-layout { grid-template-columns: minmax(0, 1fr); }
   .set-nav ul { position: static; display: flex; flex-wrap: wrap; }
   .set-go { width: auto; }
@@ -200,11 +197,6 @@ textarea.set-in { min-height: 96px; resize: vertical; }
   .ai-meta { margin-left: 0; }
   .set-ro-v { text-align: left; }
 }
-/* At 320 the top bar has 155px for its links: the Settings link gives up its padding so Results and Settings can share one row (the bar must not grow). */
-@media (max-width: 375px) {
-  .top .settings-link { padding: 0 6px; font-size: 11.5px; }
-}
-
 /* Personalization (slice C2): the voice sample, your own voice clip, your photo, the brand memory summary and the facts about this computer. They act at once,
    so there is no Save bar here. Light surfaces; every state is also a word (a chip says it), never colour alone. The buttons, questions and messages are the
    Accounts ones (.acc-act, .acc-confirm, .acc-msg, .acc-state), so a phone wraps their labels the same way. */

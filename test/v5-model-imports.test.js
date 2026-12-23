@@ -10,9 +10,10 @@ const root = path.resolve(import.meta.dirname, '../public');
 const allowed = ['videos/review-counts.js', 'stats/best-of.js', 'videos/approve.model.js', 'videos/qc-accept.model.js', 'settings/settings-b.fields.js', 'settings/settings-b.logic.js', 'settings/ai.model.js', 'settings/settings-a.plain.js', 'settings/system.model.js'].map(f => 'v2/features/' + f);
 const imports = /\b(?:import\s*(?:\(\s*)?|from\s*)['"]([^'"]+)['"]/g;
 
-// These two imports predate Results. Pin the exact binding and owner, never a general exception.
+// These imports are the shared status rules. Pin the exact binding and owner, never a general exception.
 const existing = new Map([
   ['v5/features/home/board.model.js', "import { stage as stageOf, newestFirst } from '../../../v2/shared/status-model.js';"],
+  ['v5/features/home/next.model.js', "import { failures, nextAction, newestFirst, stage as stageOf } from '../../../v2/shared/status-model.js';"], // what needs him: the shared order
   ['v5/features/post/post.data.js', "import { currentApproval } from '../../../v2/features/videos/publishing.model.js';"],
 ]);
 

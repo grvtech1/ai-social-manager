@@ -253,7 +253,7 @@ test('statePageView noTake: upload stays off until he ticks "This is me"; only t
 
 test('editTopView: back to My videos, the title (escaped), the stage track with Edit as the current step, Saved', () => {
   const out = String(editTopView({ title: 'My <rec>', lang: 'hi-Latn', saving: false }));
-  assert.match(out, /href="#\/home"/);
+  assert.match(out, /href="#\/videos"/);
   assert.match(out, /My &lt;rec&gt;/);
   assert.match(out, /class="st now" aria-current="step"><b>3<\/b><span>Edit<\/span>/);
   assert.equal(count(out, /class="st done"/g), 2);

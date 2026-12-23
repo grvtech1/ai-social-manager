@@ -1,11 +1,12 @@
 // App v5: redraw a slot without losing keyboard focus. Pure at import (the slot and document are passed in).
 
-/** A stable name for a focusable button inside the board, or null when it has none. */
+/** A stable name for a focusable control inside a slot (data-focus names any other than the board's own), or null when it has none. */
 export function focusKeyOf(el) {
   const data = el?.dataset;
   if (!data) return null;
   if ('more' in data) return `more:${data.more}`;
   if ('retry' in data) return 'retry';
+  if ('focus' in data) return `focus:${data.focus}`;
   return null;
 }
 
@@ -21,7 +22,7 @@ export function createRedraw(slot, doc) {
     const key = active && slot.contains(active) ? focusKeyOf(active) : null;
     slot.innerHTML = markup;
     last = markup;
-    if (key) [...slot.querySelectorAll('[data-more],[data-retry]')].find((el) => focusKeyOf(el) === key)?.focus();
+    if (key) [...slot.querySelectorAll('[data-more],[data-retry],[data-focus]')].find((el) => focusKeyOf(el) === key)?.focus();
     return true;
   };
 }

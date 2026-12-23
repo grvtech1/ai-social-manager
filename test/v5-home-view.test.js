@@ -93,7 +93,7 @@ test('boardView: a search with no hits says so', () => {
 
 test('promptView: a labelled textarea and the main button; busy disables it; a message shows', () => {
   const idle = String(promptView({}));
-  assert.match(idle, /<h1 id="prompt-title">What&#39;s your next video about\?<\/h1>/);
+  assert.match(idle, /<h2 id="prompt-title">What&#39;s your next video about\?<\/h2>/);
   assert.match(idle, /<textarea[^>]*aria-labelledby="prompt-title"/);
   assert.match(idle, /Write the script/);
   const busy = String(promptView({ busy: true, say: 'Starting', bad: false }));
@@ -105,6 +105,7 @@ test('promptView: a labelled textarea and the main button; busy disables it; a m
 test('topBarView: brand, a visible search box, the needs chip only when something needs him', () => {
   const none = String(topBarView({ needs: 0 }));
   assert.match(none, /AI PopUp/);
+  assert.deepEqual([...none.matchAll(/<a class="[a-z]+-link" href="(#\/[a-z]+)">([^<]+)<\/a>/g)].map((m) => `${m[1]} ${m[2]}`), ['#/home Home', '#/videos Videos', '#/results Results', '#/settings Settings']);
   assert.match(none, /type="search"/);
   assert.match(none, /Ctrl K/);
   assert.doesNotMatch(none, /needs you/);

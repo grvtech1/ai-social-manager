@@ -9,9 +9,9 @@ const R = STRINGS.review;
 const many = (n, forms) => fmt(n === 1 ? forms.one : forms.many, { n });
 
 /** A page with one message and the way back (and Try again after a failed load). */
-export const plainPage = (text, { retry = false } = {}) => html`<div class="wrap rv-page"><div class="board-state" role="alert"><span>${text}</span><a class="btn sm" href="#/home">${R.back}</a>${retry ? html`<button type="button" class="btn sm" data-retry>${R.retry}</button>` : ''}</div></div>`;
+export const plainPage = (text, { retry = false } = {}) => html`<div class="wrap rv-page"><div class="board-state" role="alert"><span>${text}</span><a class="btn sm" href="#/videos">${R.back}</a>${retry ? html`<button type="button" class="btn sm" data-retry>${R.retry}</button>` : ''}</div></div>`;
 
-const topView = (m) => html`<div class="ptop"><a class="back" href="#/home">${icon('back', { small: true })}${R.back}</a><h1 class="vt"${m.lang ? html` lang="${m.lang}"` : ''}>${m.title}</h1></div>`;
+const topView = (m) => html`<div class="ptop"><a class="back" href="#/videos">${icon('back', { small: true })}${R.back}</a><h1 class="vt"${m.lang ? html` lang="${m.lang}"` : ''}>${m.title}</h1></div>`;
 
 function videoView(m) {
   if (m.problem === 'noVideo' || m.problem === 'notMade') return html`<p class="empty">${m.problem === 'notMade' ? R.notMade : R.noVideo}</p>`;

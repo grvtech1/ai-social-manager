@@ -1,15 +1,22 @@
 /* App v5 components: top bar, buttons, chips, look tags, frames, the AI PICK note. */
 
-/* top bar */
-.top { display: grid; grid-template-columns: 1fr minmax(0, 520px) 1fr; align-items: center; gap: 16px; padding: 14px 28px; }
-.brand { display: flex; align-items: center; gap: 10px; font-weight: 900; font-size: 16px; letter-spacing: -.02em; white-space: nowrap; }
-.mark { width: 32px; height: 32px; border-radius: 9px; background: var(--ink); color: var(--yellow); display: grid; place-items: center; font-weight: 900; flex: none; }
-.search { display: flex; align-items: center; gap: 8px; width: 100%; height: 40px; padding: 0 8px 0 12px; border-radius: 12px; background: var(--card); border: 1.5px solid var(--line); color: var(--muted); }
-.search:focus-within { border-color: var(--ink); }
-.search input { flex: 1; min-width: 0; height: 100%; border: 0; background: transparent; outline: none; font-weight: 700; font-size: 13.5px; color: var(--ink); }
+/* top bar: the brand, the four places, the setup chip and the search */
+.top { display: flex; align-items: center; gap: 20px; padding: 12px 40px; border-bottom: 1px solid var(--line); background: var(--bar); }
+.brand { display: flex; align-items: center; gap: 10px; font-weight: 900; font-size: 18px; letter-spacing: -.02em; white-space: nowrap; }
+.mark { width: 34px; height: 34px; border-radius: 9px; background: var(--ink); color: var(--yellow); display: grid; place-items: center; font-weight: 900; flex: none; }
+.nav { display: flex; gap: 4px; margin-left: 12px; }
+.nav a { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 16px; border-radius: 10px; color: var(--ink2); font-size: 17px; font-weight: 700; white-space: nowrap; }
+.nav a:hover { background: var(--well); }
+.nav a[aria-current="page"] { background: var(--ink); color: #fff; }
+.setup-link { margin-left: auto; }
+.setup-link .needs { min-height: 44px; padding: 0 14px; }
+.search { display: flex; align-items: center; gap: 10px; flex: 0 1 280px; min-width: 0; height: 44px; padding: 0 10px 0 14px; border-radius: 12px; background: var(--card); box-shadow: inset 0 0 0 1.5px var(--line); color: var(--muted); } /* a shadow, not a border: the box he types in is the full 44 px */
+.search:focus-within { box-shadow: inset 0 0 0 1.5px var(--ink); }
+.search input { flex: 1; min-width: 0; height: 100%; border: 0; background: transparent; outline: none; font-size: 16px; color: var(--ink); }
 .search input::placeholder { color: var(--faint); }
 .kbd { font-size: 11px; font-weight: 700; color: var(--muted); background: var(--well); border-radius: 6px; padding: 2px 6px; white-space: nowrap; }
-.tr { justify-self: end; display: flex; gap: 10px; align-items: center; white-space: nowrap; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+@media (max-width: 1080px) { .top { gap: 12px; padding: 12px 28px; } .nav { margin-left: 0; } .nav a { padding: 0 12px; } .search { flex-basis: 220px; } .kbd { display: none; } }
 
 /* buttons */
 .btn { display: inline-flex; align-items: center; gap: 7px; height: 40px; padding: 0 16px; border-radius: 12px; background: var(--card); border: 1.5px solid var(--ink); font-weight: 700; font-size: 14px; white-space: nowrap; transition: transform .16s var(--ease); }
@@ -50,12 +57,18 @@
 .pick .u { margin-left: auto; flex: none; display: inline-flex; gap: 5px; align-items: center; font-weight: 700; color: var(--muted); font-size: 12.5px; }
 .pick .u:hover { color: var(--ink); }
 
-/* phones: brand and the needs pill on one row, the search box on its own full-width row, no Ctrl K hint */
+/* narrow screens: the brand, the chip and the search on the first row, the four places on the second */
+@media (max-width: 860px) {
+  .top { flex-wrap: wrap; gap: 8px 10px; padding: 10px 16px; }
+  .nav { order: 1; flex: 1 0 100%; justify-content: space-between; gap: 2px; }
+  .nav a { flex: 1 1 auto; padding: 0 6px; font-size: 16px; }
+}
+/* phones: the search is a button until it is used, then it takes a row of its own, so it never lies over the setup chip; no Ctrl K hint */
 @media (max-width: 640px) {
-  .top { grid-template-columns: minmax(0, 1fr) auto; gap: 10px 12px; padding: 12px 16px; }
-  .brand { grid-column: 1; grid-row: 1; }
-  .tr { grid-column: 2; grid-row: 1; }
-  .search { grid-column: 1 / -1; grid-row: 2; }
+  .search { position: relative; flex: none; width: 44px; padding: 0; gap: 0; justify-content: center; }
+  .search input { position: absolute; inset: 0; width: 44px; opacity: 0; }
+  .search:focus-within, .search:has(input:not(:placeholder-shown)) { order: 1; flex: 1 0 100%; padding: 0 10px 0 14px; gap: 10px; }
+  .search:focus-within input, .search:has(input:not(:placeholder-shown)) input { position: static; flex: 1; width: auto; opacity: 1; }
   .kbd { display: none; }
   .fr .tag { max-width: calc(100% - 14px); overflow: hidden; text-overflow: ellipsis; }
   .chip { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }

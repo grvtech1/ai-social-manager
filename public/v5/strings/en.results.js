@@ -2,7 +2,6 @@
 // Same rules as en.js: simple English, no Hinglish, no emoji. Pure: no imports.
 export const results = Object.freeze({
   title: 'Results',
-  link: 'See results',
   loading: 'Loading your numbers…',
   failed: 'Could not load the numbers',
   retry: 'Try again',

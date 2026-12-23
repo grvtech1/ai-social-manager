@@ -4,10 +4,24 @@ import { mountTopBar } from './ui/top-bar.js';
 import { createRouter } from './core/router.js';
 import { ROUTES } from './core/routes.js';
 import { shellState } from './core/shell-state.js';
+import { createSearchNav } from './core/search-nav.js';
 import { installPressGuard } from './core/press-guard.js';
+import { leaveGuard } from '../v2/core/leave-guard.js';
 
 installPressGuard(document); // first: a double press must not reach any screen's own handler
 document.body.insertAdjacentHTML('afterbegin', SPRITE);
-const bar = mountTopBar(document.getElementById('top'), { onSearch: (search) => shellState.patch({ search }) });
+const searchNav = createSearchNav({ win: window, guard: leaveGuard.get });
+const bar = mountTopBar(document.getElementById('top'), {
+  onSearch: (search, how) => {
+    shellState.patch({ search });
+    searchNav(search, how);
+  },
+});
 shellState.subscribe((next, prev) => { if (next.needs !== prev.needs) bar.setNeeds(next.needs); });
+// "N things need you" opens the setup list, which is on Home: from any other screen it goes there first (Home itself opens the list).
+document.addEventListener('click', (ev) => {
+  if (!ev.target.closest?.('a[href="#preflight"]') || document.getElementById('preflight')) return;
+  ev.preventDefault();
+  window.location.hash = '#/home?setup=1';
+});
 createRouter({ routes: ROUTES, view: document.getElementById('view') });

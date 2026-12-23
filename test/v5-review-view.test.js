@@ -35,7 +35,7 @@ test('without a slot: no box to tick and no way to approve, and the older app is
   const m = view();
   assert.doesNotMatch(m, /type="checkbox"|role="checkbox"|>Approve/);
   assert.match(m, /To approve for now, use the older app\./);
-  assert.doesNotMatch(m, /href="\/\?ui=2|href="#\/videos/, 'no link: the apps switch by a cookie');
+  assert.doesNotMatch(m, /href="\/\?ui=2|href="#\/videos\//, 'no link: the apps switch by a cookie');
 });
 
 test('with a slot, its place is drawn and the older-app line is not', () => {
@@ -85,7 +85,7 @@ test('a failed load says a whole fixed sentence, with nothing left to fill in', 
 });
 
 test('a page with only a message has a way back', () => {
-  assert.match(String(plainPage('Gone')), /<span>Gone<\/span><a class="btn sm" href="#\/home">My videos<\/a>/);
+  assert.match(String(plainPage('Gone')), /<span>Gone<\/span><a class="btn sm" href="#\/videos">My videos<\/a>/);
 });
 
 test('a video still being made, one whose making failed, and a stopped video each get their own sentence', () => {

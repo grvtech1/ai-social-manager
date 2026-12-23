@@ -20,7 +20,7 @@ export function summaryText({ cuts, seconds, inserts }, ai) {
 }
 
 /** Back to My videos, the title, the stage track (Edit now), and whether the draft is saved. */
-export const editTopView = ({ title, lang = '', saving = false }) => html`<div class="ptop etop"><a class="back" href="#/home">${icon('back', { small: true })}${E.back}</a><h2 class="vt"${lang ? html` lang="${lang}"` : ''}>${title}</h2>${stageTrackView(EDIT_STAGE)}<span class="saved" role="status" aria-live="polite">${saving ? E.saving : html`${icon('check', { small: true })}${E.saved}`}</span></div>`;
+export const editTopView = ({ title, lang = '', saving = false }) => html`<div class="ptop etop"><a class="back" href="#/videos">${icon('back', { small: true })}${E.back}</a><h2 class="vt"${lang ? html` lang="${lang}"` : ''}>${title}</h2>${stageTrackView(EDIT_STAGE)}<span class="saved" role="status" aria-live="polite">${saving ? E.saving : html`${icon('check', { small: true })}${E.saved}`}</span></div>`;
 
 const confirmView = (scheduled) => html`<div class="confirm" role="alert"><b>${scheduled ? E.warnScheduled : E.warn}</b><div class="acts"><button type="button" class="btn sm k" data-next="confirm">${E.confirm}</button><button type="button" class="btn sm" data-next="cancel">${E.cancel}</button></div></div>`;
 
@@ -83,7 +83,7 @@ export function statePageView({ mode, reason = '', busy = false, say = '', bad =
   if (mode === 'waiting') {
     return html`<div class="board-state estate"><span>${reason || E.waiting}</span><button type="button" class="btn sm" data-check>${E.checkAgain}</button>${note}</div>`;
   }
-  return html`<div class="board-state estate"><span>${E.notLines}</span><a class="btn sm" href="#/home">${E.back}</a></div>`;
+  return html`<div class="board-state estate"><span>${E.notLines}</span><a class="btn sm" href="#/videos">${E.back}</a></div>`;
 }
 
 /** The Edit screen's frame (the route fills each slot). With `pace` (the pacing switch is on) one more slot, #e-pace, sits right under the notice bands. */

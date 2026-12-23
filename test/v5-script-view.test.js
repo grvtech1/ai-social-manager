@@ -256,7 +256,7 @@ test('stateView: while the fix runs the button is disabled and says so; the phon
 
 test('scriptView (ready): the top row with the stage track at Script, the head with the headline, Made as and Next: Make, the hooks and the lines', () => {
   const out = String(scriptView(state(), {}, { id: 'cnt_1' }));
-  assert.match(out, /<a class="back" href="#\/home">.*My videos<\/a>/);
+  assert.match(out, /<a class="back" href="#\/videos">.*My videos<\/a>/);
   assert.match(out, /<h1 class="vt" lang="hi-Latn">Gemini ab aapka kaam khud karega<\/h1>/);
   assert.match(out, /<li class="st now" aria-current="step"><b>1<\/b><span>Script<\/span><\/li>/);
   assert.match(out, /<h2>Your script<\/h2>/);

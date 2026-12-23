@@ -35,7 +35,7 @@ const ID = /^[\w-]{1,80}$/;
 const WAIT_POLL_MS = 15_000;
 const OWN_SPACE = 'button, a, input, textarea, select, [role="button"], [contenteditable="true"]'; // Space belongs to these
 const why = (err) => [err?.message ?? String(err), err?.hint].filter(Boolean).join(' ');
-const plainPage = (text) => String(html`<div class="wrap edit-page"><div class="board-state" role="alert"><span>${text}</span><a class="btn sm" href="#/home">${E.back}</a></div></div>`);
+const plainPage = (text) => String(html`<div class="wrap edit-page"><div class="board-state" role="alert"><span>${text}</span><a class="btn sm" href="#/videos">${E.back}</a></div></div>`);
 const STATE_PAGE = String(html`<div class="wrap edit-page"><div id="e-top"></div><div id="e-state"></div></div>`);
 export async function mount(view, route) {
   const id = route.rest[0];

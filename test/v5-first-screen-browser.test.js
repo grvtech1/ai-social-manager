@@ -1,4 +1,4 @@
-// App v5 W1.3: the first screen. With 3 setup rows the topic box and its button stay above the fold (390x844 and 1440x900),
+// App v5 W1.3: the first screen. With 3 setup rows the card's main button stays above the fold (390x844 and 1440x900),
 // the rows are ONE chip until it is opened (mouse or keyboard), and a blocking row makes the chip stronger.
 // Real headless browser (src/media/cdp.js) on a server with a throw-away data folder; /api/preflight is answered by the test.
 import { after, before, describe, it } from 'node:test';
@@ -45,8 +45,8 @@ describe('v5 first screen in the browser', { skip }, () => {
     checks = rows;
     await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
     await send('Page.navigate', { url: `${base}/` });
-    await wait('document.readyState === "complete" && document.querySelectorAll(".col").length === 4 && !document.getElementById("view").hasAttribute("aria-busy")');
-    await wait(rows.length ? 'document.querySelector(".band-chip, .band-row") !== null' : 'document.querySelector("#topic") !== null');
+    await wait('document.readyState === "complete" && document.querySelectorAll(".dy").length === 7 && !document.getElementById("view").hasAttribute("aria-busy")');
+    await wait(rows.length ? 'document.querySelector(".band-chip, .band-row") !== null' : 'document.querySelector("#now-h") !== null');
     await sleep(300); // fonts
   };
   const press = async (key, code, vk, text) => {
@@ -55,7 +55,6 @@ describe('v5 first screen in the browser', { skip }, () => {
     await send('Input.dispatchKeyEvent', { type: 'keyUp', ...common });
   };
   const bottomOf = (selector) => evalJs(`Math.round(document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect().bottom)`);
-  const topOf = (selector) => evalJs(`Math.round(document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect().top)`);
 
   before(async () => {
     const port = 23900 + Math.floor(Math.random() * 40) * 2;
@@ -93,20 +92,17 @@ describe('v5 first screen in the browser', { skip }, () => {
   });
 
   for (const [width, height] of [[390, 844], [1440, 900]]) {
-    it(`at ${width}x${height} with 3 setup rows: one chip, the topic box and its button are above the fold`, async (t) => {
+    it(`at ${width}x${height} with 3 setup rows: one chip, and the card with its main button is above the fold`, async (t) => {
       await open(width, height);
-      const top = await topOf('#topic');
-      const box = await bottomOf('#prompt');
-      const button = await bottomOf('#prompt .btn.k');
-      t.diagnostic(`topic box top y=${top}, box bottom y=${box}, Write the script button bottom y=${button} (screen ${height} px)`);
+      const button = await bottomOf('.hnow .btn.y');
+      t.diagnostic(`main button bottom y=${button} (screen ${height} px)`);
       assert.equal(await evalJs('document.querySelectorAll(".band-chip").length'), 1, 'one chip');
       assert.match(await evalJs('document.querySelector(".band-chip").textContent.trim()'), /^Setup needs 3 things, 1 blocks making videos$/);
       assert.ok(await evalJs('document.querySelector(".band-chip").getBoundingClientRect().height >= 44'), 'a touch target of at least 44 px');
       assert.equal(await evalJs('document.querySelector(".band-chip .sr").getBoundingClientRect().width <= 1'), true, 'the spoken part takes no room');
       assert.equal(await evalJs('document.querySelectorAll(".band-row").length'), 3, 'the rows are in the page');
       assert.equal(await evalJs('[...document.querySelectorAll(".band-row")].some((e) => e.checkVisibility())'), false, 'but hidden until the chip is opened');
-      assert.ok(box <= height, `the topic box ends at ${box}, inside the ${height} px screen`);
-      assert.ok(button <= height, `the Write the script button ends at ${button}`);
+      assert.ok(button <= height, `the main button ends at ${button}`);
       assert.equal(await evalJs('document.documentElement.scrollWidth <= innerWidth'), true, 'no sideways scroll');
     });
   }
@@ -126,7 +122,16 @@ describe('v5 first screen in the browser', { skip }, () => {
     await wait('document.querySelector("#preflight").open === false');
   });
 
-  it('a blocking row makes the chip stronger than warnings alone; no rows means no chip', async (t) => {
+  it('at 390 an opened row has its fix under its message, and nothing sticks out', async () => {
+    await open(390, 844);
+    await evalJs('document.querySelector("#preflight").open = true');
+    const stacked = await evalJs('[...document.querySelectorAll(".band-row")].map((e) => e.querySelector(".fix").getBoundingClientRect().top >= e.querySelector("b").getBoundingClientRect().bottom - 1)');
+    assert.deepEqual(stacked, [true, true, true]);
+    const past = await evalJs('[...document.querySelectorAll(".band *")].filter((e) => e.getClientRects().length && (e.getBoundingClientRect().right > 390.5 || e.getBoundingClientRect().left < -0.5)).map((e) => e.className)');
+    assert.deepEqual(past, []);
+  });
+
+  it('a blocking row makes the chip stronger than warnings alone; no rows means no chip', async () => {
     await open(1440, 900);
     assert.match(await evalJs('document.querySelector(".band-chip").className'), /\bblock\b/);
     const strong = await evalJs('parseFloat(getComputedStyle(document.querySelector(".band-chip")).borderTopWidth)');
@@ -135,7 +140,6 @@ describe('v5 first screen in the browser', { skip }, () => {
     assert.match(await evalJs('document.querySelector(".band-chip").textContent.trim()'), /^Setup needs 2 things$/);
     assert.ok(strong > await evalJs('parseFloat(getComputedStyle(document.querySelector(".band-chip")).borderTopWidth)'), 'the blocking chip has a thicker edge');
     await open(1440, 900, []);
-    t.diagnostic(`with no rows: topic box top y=${await topOf('#topic')}`);
     assert.equal(await evalJs('document.querySelector(".band-chip")'), null);
     assert.equal(await evalJs('document.getElementById("preflight")'), null);
   });
@@ -145,5 +149,14 @@ describe('v5 first screen in the browser', { skip }, () => {
     await wait('document.querySelector(".chip.needs") !== null');
     await evalJs('document.querySelector(".chip.needs").click()');
     await wait('document.querySelector("#preflight").open === true');
+  });
+
+  it('the link works from another screen too: it goes to Home and opens the list there', async () => {
+    await open(1440, 900);
+    await evalJs('location.hash = "#/videos"');
+    await wait('document.querySelector(".board") !== null && document.querySelector(".chip.needs") !== null');
+    await evalJs('document.querySelector(".chip.needs").click()');
+    await wait('document.querySelector("#preflight")?.open === true');
+    assert.equal(await evalJs('document.activeElement.classList.contains("band-chip")'), true);
   });
 });

@@ -10,7 +10,7 @@ const DIR = path.resolve('public/v5/css');
 const FILES = ['tokens.css', 'base.css', 'components.css', 'home.css', 'post.css', 'edit.css', 'script.css', 'make.css', 'results.css', 'review.css', 'settings.css']; // UI3 Settings; P1C: the Edit screen; P1B: the Script screen; P1D: the Make screen
 const FAINT = '#6F6D66';
 // The only selectors that may have a dark background: small controls, never a surface.
-const DARK_OK = ['.mark', '.btn.k', '.pick .k', '.tg.on .trk'];
+const DARK_OK = ['.mark', '.nav a[aria-current="page"]', '.btn.k', '.pick .k', '.tg.on .trk'];
 
 const read = (f) => fs.readFileSync(path.join(DIR, f), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
 const all = () => FILES.map(read).join('\n');
@@ -109,7 +109,7 @@ test('a disabled yellow button looks unavailable, but one that is busy (disabled
   assert.equal(busy.decls.transform, 'none', 'no hover lift');
 });
 
-test('no dark backgrounds: only the logo mark, the black button, the AI PICK tag and the On switch track may be ink', () => {
+test('no dark backgrounds: only the logo mark, the place he is at in the top bar, the black button, the AI PICK tag and the On switch track may be ink', () => {
   const css = all();
   const tk = tokens(css);
   const hits = [];
@@ -185,8 +185,10 @@ test('a phone media query lays out Home for 390 px', () => {
   assert.ok(phone['.band-row .fix'], 'the fix text has its own phone rule');
   assert.match(phone['.band-row']?.display ?? '', /grid|block/, 'the banner stacks message and fix');
   assert.equal(phone['h2.sec']?.['flex-direction'], 'column', 'the section head stacks its note');
-  assert.ok(phone['.top'], 'the top bar has a phone rule');
-  assert.match(phone['.search']?.['grid-column'] ?? '', /-1/, 'the search takes its own full-width row');
+  assert.equal(phone['.search']?.width, '44px', 'the search is a tap-sized button until it is used');
+  const used = phone['.search:focus-within, .search:has(input:not(:placeholder-shown))'];
+  assert.deepEqual([used?.position, used?.order, used?.flex], [undefined, '1', '1 0 100%'], 'then it takes a row of its own: it never lies over the setup chip');
+  assert.ok(phone['.queue li'] && phone['.week'] && phone['.hnow'], 'the card, the week and the list have a phone rule');
 });
 
 test('the On/Off switch follows the approved mock: On = ink track with a yellow knob on the right, Off = light grey track with a white knob on the left', () => {
@@ -229,10 +231,9 @@ test('Settings: the status line sits inside the bar under the buttons (full widt
   assert.match(css, /\.set-bar\s*\{[^}]*position:\s*sticky[^}]*bottom:\s*0/);
 });
 
-test('Settings: the line that says a switch changes every video is quiet, and the top bar links stay compact on a very narrow screen', () => {
+test('Settings: the line that says a switch changes every video is quiet', () => {
   const css = read('settings.css');
   assert.match(css, /\.set-all\s*\{/);
-  assert.match(css, /@media \(max-width: 375px\)\s*\{[\s\S]*?\.top \.settings-link\s*\{[^}]*padding:\s*0 6px/, 'the Settings link is as narrow as it can be at 320');
 });
 
 // The Sentence tools picker (Compare takes, P05 B2/B3) lists whole sentences and had no width rule: it was as wide as its longest sentence (469 px on a 390 px phone)
@@ -247,14 +248,15 @@ test('Edit: the Sentence tools picker takes the width of its panel and can shrin
   assert.equal(pick?.decls['max-width'], '100%');
 });
 
-// UI3 Settings A put a third item (Settings) into the top bar: with See results and the needs chip the right side was 282 px and sat on the brand words from 376 px to about 430 px
-// (only a range around the words sees it: test/v5-shell-browser.test.js). From the phone breakpoint down the links wrap inside what the brand leaves, so the chip drops to its own row.
-test('Top bar: on a phone the links wrap inside the room the brand leaves (113 px of words, padding and a gap), not only at 375 px and below', () => {
-  const css = read('results.css');
-  const phone = /@media \(max-width: 640px\)\s*\{[\s\S]*?\.top \.tr\s*\{([^}]*)\}/.exec(css);
-  assert.ok(phone, 'a phone rule for the links');
-  assert.match(phone[1], /flex-wrap:\s*wrap/);
-  assert.match(phone[1], /max-width:\s*calc\(100vw - 165px\)/);
+// The top bar had three rows on a phone and its links sat on the brand words below about 430 px. The four places now have a row of their own that they share
+// evenly (test/v5-shell-browser.test.js measures it from 320 px up).
+test('Top bar: on a narrow screen the four places share one full row under the brand, each at least 44 px high', () => {
+  const css = read('components.css');
+  const nav = (sel) => rules(mediaBlock(css, '@media (max-width: 860px)')).find((r) => r.selector === sel)?.decls ?? {};
+  assert.equal(nav('.top')['flex-wrap'], 'wrap');
+  assert.equal(nav('.nav').flex, '1 0 100%');
+  assert.equal(nav('.nav a').flex, '1 1 auto');
+  assert.equal(rules(css).find((r) => r.selector === '.nav a').decls['min-height'], '44px');
 });
 
 // UI3 Settings fix round (C1 review, item 3): at 320 px a long button label or a long name must not make the page scroll sideways. `.btn` is nowrap (a button

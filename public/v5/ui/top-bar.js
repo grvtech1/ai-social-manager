@@ -1,33 +1,34 @@
-// App v5 top bar: the brand, a visible search box (it filters "My videos" by title; Ctrl K jumps to it), the Results and
-// Settings links (each marked as the current page on its own route) and the "N things need you" chip that leads to the preflight band.
+// App v5 top bar: the brand, the four places (Home, Videos, Results, Settings; each marked as the current page on its own route), the
+// "N things need you" chip that leads to the setup list on Home, and the search box (it filters My videos by title; Ctrl K jumps to it).
+import { parseHash } from '../../v2/core/route-parse.js';
 import { html } from '../core/html.js';
 import { icon } from './icons.js';
 import { STRINGS } from '../strings/en.js';
-import { settings as W } from '../strings/en.settings.js';
+import { home as W } from '../strings/en.home.js';
 import { needsText } from '../features/home/home.model.js';
 
 const T = STRINGS.top;
+const PAGES = Object.freeze(['home', 'videos', 'results', 'settings']);
+const needsChip = (n) => (n > 0 ? html`<a class="chip warn needs" href="#preflight">${needsText(n)}</a>` : '');
 
 /** Pure: the bar's markup. */
-export const topBarView = ({ needs = 0, search = '' } = {}) => html`<div class="brand"><span class="mark" aria-hidden="true">P</span>${STRINGS.app.name}</div>
-<label class="search">${icon('search', { small: true })}<input id="search" type="search" placeholder="${T.search}" aria-label="${T.search}" autocomplete="off" value="${search}"><span class="kbd" aria-hidden="true">${T.searchKey}</span></label>
-<div class="tr"><a class="results-link" href="#/results">${STRINGS.results.link}</a><a class="settings-link" href="#/settings">${W.link}</a><span class="setup-link">${needs > 0 ? html`<a class="chip warn needs" href="#preflight">${needsText(needs)}</a>` : ''}</span></div>`;
+export const topBarView = ({ needs = 0, search = '' } = {}) => html`<div class="brand"><span class="mark" aria-hidden="true">P</span><span class="bw">${STRINGS.app.name}</span></div>
+<nav class="nav" aria-label="${W.nav.label}">${PAGES.map((p) => html`<a class="${p}-link" href="#/${p}">${W.nav[p]}</a>`)}</nav>
+<span class="setup-link">${needsChip(needs)}</span>
+<label class="search">${icon('search')}<input id="search" type="search" placeholder="${T.search}" aria-label="${T.search}" autocomplete="off" value="${search}"><span class="kbd" aria-hidden="true">${T.searchKey}</span></label>`;
 
 /**
- * Draws the bar into `el` and wires it: typing calls onSearch(text); Ctrl K focuses the box.
+ * Draws the bar into `el` and wires it: typing calls onSearch(text), Enter calls onSearch(text, { enter: true }); Ctrl K focuses the box.
  * Returns { setNeeds(n) } so a page can update the chip without redrawing the box.
  */
 export function mountTopBar(el, { onSearch = () => {}, doc = globalThis.document, win = globalThis.window } = {}) {
   el.innerHTML = String(topBarView());
-  // A link is the current page on its own route: Results on #/results, Settings on #/settings and any group or field of it.
-  const pages = [
-    [el.querySelector('.results-link'), (hash) => hash === '#/results'],
-    [el.querySelector('.settings-link'), (hash) => /^#\/settings(?:[/?]|$)/.test(hash)],
-  ];
+  const links = PAGES.map((page) => [page, el.querySelector(`.${page}-link`)]);
   const markCurrent = () => {
-    const hash = win.location.hash;
-    for (const [link, here] of pages) {
-      if (here(hash)) link?.setAttribute?.('aria-current', 'page');
+    const route = parseHash(win.location.hash);
+    if (!route) return; // a plain fragment (the skip link) stays on the same page
+    for (const [page, link] of links) {
+      if ((route.name || 'home') === page) link?.setAttribute?.('aria-current', 'page');
       else link?.removeAttribute?.('aria-current');
     }
   };
@@ -37,16 +38,15 @@ export function mountTopBar(el, { onSearch = () => {}, doc = globalThis.document
   }
   const box = el.querySelector('#search');
   box.addEventListener('input', () => onSearch(box.value));
+  box.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') onSearch(box.value, { enter: true }); });
   doc.addEventListener('keydown', (ev) => {
     if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'k') {
       ev.preventDefault();
       box.focus();
     }
   });
-  const tr = el.querySelector('.setup-link');
+  const slot = el.querySelector('.setup-link');
   return Object.freeze({
-    setNeeds(n) {
-      tr.innerHTML = n > 0 ? String(html`<a class="chip warn needs" href="#preflight">${needsText(n)}</a>`) : '';
-    },
+    setNeeds(n) { slot.innerHTML = String(needsChip(n)); },
   });
 }

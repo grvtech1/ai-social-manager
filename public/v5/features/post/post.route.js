@@ -35,7 +35,7 @@ const SKELETON = String(html`<div class="wrap post-page"><div id="p-top"></div><
 <div id="p-cover-box"><h3 class="sh">${V.title} <span>${V.note}</span></h3><div id="p-cover"></div></div></section>
 <section class="box" id="p-edit"><h3 class="sh">${C.title}</h3><div id="p-cap"></div><div id="p-when-box"><h3 class="sh">${P.when}</h3><div id="p-when"></div></div></section></div><div id="p-decide"></div></div>`);
 
-const plainPage = (text) => String(html`<div class="wrap post-page"><div class="board-state" role="alert"><span>${text}</span><a class="btn sm" href="#/home">${P.back}</a></div></div>`);
+const plainPage = (text) => String(html`<div class="wrap post-page"><div class="board-state" role="alert"><span>${text}</span><a class="btn sm" href="#/videos">${P.back}</a></div></div>`);
 
 export async function mount(view, route) {
   const id = route.rest[0];

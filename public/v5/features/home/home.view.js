@@ -3,6 +3,7 @@
 import { html } from '../../core/html.js';
 import { icon } from '../../ui/icons.js';
 import { STRINGS, fmt } from '../../strings/en.js';
+import { home as W } from '../../strings/en.home.js';
 import { linkOf } from './board.model.js';
 
 const H = STRINGS.home;
@@ -21,9 +22,9 @@ export function bandView(rows) {
   return html`<details class="band" id="preflight"><summary class="band-chip ${level}">${icon('warn', { small: true })}<span>${label}</span>${heard}</summary><div class="band-list" role="group" aria-label="${H.preflightTitle}">${list}</div></details>`;
 }
 
-/** The prompt: the page's h1 labels the textarea; the main button starts the script. */
+/** The new video box: its heading labels the textarea; the main button starts the script. */
 export function promptView({ busy = false, say = '', bad = false, text = '' } = {}) {
-  return html`<section class="hero"><h1 id="prompt-title">${H.title}</h1>
+  return html`<section class="hero"><h2 id="prompt-title">${H.title}</h2>
 <form class="prompt" id="prompt" novalidate><textarea class="in" id="topic" rows="2" maxlength="120" aria-labelledby="prompt-title" placeholder="${H.placeholder}">${text}</textarea>
 <div class="prow"><span class="say${bad ? ' bad' : ''}" role="status" aria-live="polite">${say}</span>
 <button class="btn k" type="submit"${busy ? html` disabled aria-busy="true"` : ''}>${busy ? H.writing : H.write}${icon('arrow', { small: true })}</button></div></form></section>`;
@@ -56,7 +57,7 @@ const rowView = (row, colKey) => html`<li class="vi">${thumb(row, colKey)}<div><
 
 /** The 4 columns. `expanded`: column keys showing every row. */
 export function boardView(board, { expanded = [], search = '' } = {}) {
-  const head = html`<h2 class="sec">${H.videos} <span>${board.total === 1 ? H.videosOne : fmt(H.videosCount, { n: board.total })}</span></h2>`;
+  const head = html`<h1 class="sec">${H.videos} <span>${board.total === 1 ? H.videosOne : fmt(H.videosCount, { n: board.total })}</span></h1>`;
   if (board.searching && board.total === 0) return html`${head}<div class="board-state">${fmt(H.noMatch, { q: search.trim() })}</div>`;
   const cols = board.columns.map((c) => {
     const open = expanded.includes(c.key);
@@ -69,4 +70,7 @@ export function boardView(board, { expanded = [], search = '' } = {}) {
 }
 
 /** The board's place while loading failed: the reason and Try again. */
-export const boardErrorView = (why) => html`<h2 class="sec">${H.videos}</h2><div class="board-state" role="alert"><span>${fmt(H.loadFailed, { why })}</span><button type="button" class="btn sm" data-retry>${H.retry}</button></div>`;
+export const boardErrorView = (why) => html`<h1 class="sec">${H.videos}</h1><div class="board-state" role="alert"><span>${fmt(H.loadFailed, { why })}</span><button type="button" class="btn sm" data-retry>${H.retry}</button></div>`;
+
+/** The board's place until the first answer. */
+export const boardLoadingView = () => html`<h1 class="sec">${H.videos}</h1><p class="muted" role="status">${W.loading}</p>`;

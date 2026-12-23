@@ -16,7 +16,7 @@ import { stateView } from './state.view.js';
 const S = STRINGS.script;
 
 /** Back to My videos, the video title and the stage track with Script as the current step. */
-export const scriptTopView = ({ title, lang }) => html`<div class="ptop"><a class="back" href="#/home">${icon('back', { small: true })}${S.back}</a><h1 class="vt"${lang ? html` lang="${lang}"` : ''}>${title}</h1>${stageTrackView(0)}</div>`;
+export const scriptTopView = ({ title, lang }) => html`<div class="ptop"><a class="back" href="#/videos">${icon('back', { small: true })}${S.back}</a><h1 class="vt"${lang ? html` lang="${lang}"` : ''}>${title}</h1>${stageTrackView(0)}</div>`;
 
 /** "Your script", the headline, who makes the video (text only: nothing to switch yet) and Next: Make. */
 function headView(state) {

@@ -52,7 +52,7 @@ export function panelView(choices, review, error = '') {
   if (!choices.review && !choices.reject && !choices.cancel && !choices.stopped && !error) return '';
   const note = choices.stopped ? sentNote(choices.sentTo) : '';
   const stopped = choices.stopped
-    ? html`<p class="line">${D.stopped[choices.stopped]}</p>${note ? html`<p class="line">${note}</p>` : ''}<p class="pd-acts"><a class="btn sm pa-btn" href="#/home">${D.stopped.videos}</a></p>`
+    ? html`<p class="line">${D.stopped[choices.stopped]}</p>${note ? html`<p class="line">${note}</p>` : ''}<p class="pd-acts"><a class="btn sm pa-btn" href="#/videos">${D.stopped.videos}</a></p>`
     : '';
   return html`<section class="box pdecide" aria-labelledby="pd-title"><h3 class="sh" id="pd-title">${D.title}</h3>${stopped}${approvePart(review)}<div id="p-decide-acts"></div></section>`;
 }

@@ -21,7 +21,7 @@ test('the top bar always has one direct Results link, with or without setup need
   for (const needs of [0, 3]) {
     const bar = String(topBarView({ needs }));
     assert.equal(bar.match(/href="#\/results"/g)?.length, 1);
-    assert.match(bar, /<a [^>]*href="#\/results"[^>]*>See results<\/a>/);
+    assert.match(bar, /<a [^>]*href="#\/results"[^>]*>Results<\/a>/);
   }
 });
 

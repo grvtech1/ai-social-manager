@@ -20,7 +20,7 @@ const MAKE_STAGE = 1; // Script, Make or Record, Edit, Post
 const enc = encodeURIComponent;
 
 /** Back to My videos, the title, and the stage track with Make now and Script a link back. */
-export const makeTopView = ({ title, lang, id }) => html`<div class="ptop"><a class="back" href="#/home">${icon('back', { small: true })}${M.back}</a><h1 class="vt"${lang ? html` lang="${lang}"` : ''}>${title}</h1>${stageTrackView(MAKE_STAGE, { links: { 0: `#/script/${enc(id)}` } })}</div>`;
+export const makeTopView = ({ title, lang, id }) => html`<div class="ptop"><a class="back" href="#/videos">${icon('back', { small: true })}${M.back}</a><h1 class="vt"${lang ? html` lang="${lang}"` : ''}>${title}</h1>${stageTrackView(MAKE_STAGE, { links: { 0: `#/script/${enc(id)}` } })}</div>`;
 
 /** "AI gave each line..." only when AI chose every look; Paper drawing is always his hand pick, so it never counts as AI. */
 const allByAi = (lines) => lines.length > 0 && lines.every((l) => l.source === 'ai' && l.look !== 'riso');

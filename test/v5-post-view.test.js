@@ -20,7 +20,7 @@ test('the stage track: Script, Make or Record, Edit done; Post is now (DESIGN 0b
 
 test('the top row: back to My videos, the video title (escaped, with its language) and the stage track', () => {
   const out = String(postTopView({ title: 'Gemini <b>ab</b>', lang: 'hi-Latn' }));
-  assert.match(out, /<a class="back" href="#\/home">.*My videos<\/a>/);
+  assert.match(out, /<a class="back" href="#\/videos">.*My videos<\/a>/);
   assert.match(out, /<h1 class="vt" lang="hi-Latn">Gemini &lt;b&gt;ab&lt;\/b&gt;<\/h1>/);
   assert.match(out, /class="steps"/);
   noStyle(out);
