@@ -52,12 +52,39 @@ const WHY = {
 const verdict = (match, why = WHY[match]) => ({ match, human: HUMAN[match] ?? 'not_needed', why });
 
 // Words a script adds to sell a claim ("free", "best", "delete"). No figure, name or "not" differs, so they need their own check: each one
-// must be in the source sentence too, as the same word or its plain form, or a person decides. "sabse pehle" only means "first of all".
+// must be in the source sentence too, in the same meaning, or a person decides. "sabse pehle" only means "first of all".
 const FIRST_TIME = /\b(?:pehli|pahli)\s+(?:baar|bar|dafa)\b|\b(?:duniya|world)\s+k[aie]\s+(?:pehl[aie]|first)\b|\bworld'?s\s+first\b|\bfirst[\s-]+(?:time|ever)\b/; // hinglish-ok: words read in scripts, not UI text
+// "free" as a price: not "ad-free", "free of ads", "free up" or "free trial"; "free karta hai" (makes room) is a verb of its own
+const TRIAL = /\bfree\s+(?:[\w-]+\s+){0,3}trial\b/;
+const WITHOUT = /\w[-\u2010\u2013]free\b|\bads?\s+free\b|\bfree\s+(?:of|from)\s+(?!(?:any\s+)?(?:charge|cost)\b)/;
+const PRICE = String.raw`(?<!\w[-\u2010\u2013])(?<!\bads?\s)\bfree\b(?!\s+up\b|\s+(?:[\w-]+\s+){0,3}trial\b|\s+(?:of|from)\s+(?!(?:any\s+)?(?:charge|cost)\b))`;
+const MADE_FREE = String.raw`\s+(?:kar\w*|kiy[aei]|ho\s+ja\w*)\b`; // hinglish-ok: words read in scripts, not UI text
+// "top" as praise: not a place on the screen
+const TOP = String.raw`(?<!\b(?:at|on|in|to|from)\s+(?:the\s+)?)\btop\b(?![\s-]+(?:of|right|left|bar|corner|menu|row|edge)\b)`;
+// "sabse" + adjective: only its own superlative backs it, not any superlative; other adjectives need "most <word>" or "<word>est"
+const SUPERLATIVES = [
+  ['tez|fast', 'fastest|quickest'], // hinglish-ok: words read in scripts, not UI text
+  ['sast[aei]|cheap', 'cheapest|lowest[\\s-](?:price|cost)'], // hinglish-ok: words read in scripts, not UI text
+  ['meh[ae]?ng[aei]|mahang[aei]', 'costliest|most expensive|highest[\\s-](?:price|cost)'], // hinglish-ok: words read in scripts, not UI text
+  ['bad[aei]|big', 'biggest|largest|greatest'], // hinglish-ok: words read in scripts, not UI text
+  ['ch?hot[aei]|small', 'smallest|shortest'], // hinglish-ok: words read in scripts, not UI text
+  ['lamb[aei]|long', 'longest'], // hinglish-ok: words read in scripts, not UI text
+  ['nay[aei]|nai|nayi|new|latest', 'latest|newest|most recent'], // hinglish-ok: words read in scripts, not UI text
+  ['puran[aei]|old', 'oldest'], // hinglish-ok: words read in scripts, not UI text
+  ['ac+h+[aei]|ba[dr]hiya|behtar|behtare+n|best', `best|number one|${TOP}`], // hinglish-ok: words read in scripts, not UI text
+  ['[zj]yada', '(?<!\\bat )most|highest|maximum'], // hinglish-ok: words read in scripts, not UI text
+  ['kam', '(?<!\\bat )least|lowest|fewest|minimum'], // hinglish-ok: words read in scripts, not UI text
+  ['aa?sa+n|easy', 'easiest|simplest'], // hinglish-ok: words read in scripts, not UI text
+  ['smart|samajhdar|hoshiyar', 'smartest|most (?:intelligent|capable)'], // hinglish-ok: words read in scripts, not UI text
+  ['ta+[kq]a?twar|mazboot|strong|powerful', 'strongest|most powerful'], // hinglish-ok: words read in scripts, not UI text
+];
+const GOOD = SUPERLATIVES.find(([said]) => said.endsWith('best'))[0];
 const SELLING_WORDS = [
-  [/\b(?:free|muft|mufat|bina\s+(?:paise|paisa|kharch))\b/, /\b(?:free(?:s|d|ing)?|muft|mufat)\b/], // hinglish-ok: words read in scripts, not UI text
-  [/\b(?:best|number one)\b/, /\b(?:best|top(?!\s+of\b)|number one|sabse)\b/], // hinglish-ok: words read in scripts, not UI text
-  [/\bsabse\b(?!\s+(?:pehl[aei]|pahl[aei]|pehele|phele)\b)/, /\b(?:best|most|top|number one|sabse|maximum|fastest|cheapest|smartest|biggest|largest|latest|longest|newest|highest|lowest|smallest|strongest|easiest)\b/], // hinglish-ok: words read in scripts, not UI text
+  [new RegExp(`${PRICE}(?!${MADE_FREE})|\\b(?:muft|mufat|bina\\s+(?:paise|paisa|kharch))\\b`), new RegExp(`${PRICE}|\\b(?:muft|mufat)\\b`)], // hinglish-ok: words read in scripts, not UI text
+  [new RegExp(`\\bfree(?:\\s+up\\b|${MADE_FREE})`), new RegExp(`\\bfree(?:s|d|ing|\\s+up)\\b|${PRICE}|\\b(?:muft|mufat)\\b`)], // hinglish-ok: words read in scripts, not UI text
+  [TRIAL, TRIAL],
+  [WITHOUT, WITHOUT],
+  [/(?<!\bsabse\s+)\b(?:best|number one)\b/, new RegExp(`\\b(?:best|number one)\\b|${TOP}|\\bsabse\\s+(?:${GOOD})\\b`)], // hinglish-ok: words read in scripts, not UI text
   [/\bsabse\s+(?:pehl[ai]|pahl[ai])\b/, /\bfirst\b/], // hinglish-ok: words read in scripts, not UI text
   [FIRST_TIME, /\bfirst\b|\b(?:pehli|pahli)\s+(?:baar|bar|dafa)\b/], // hinglish-ok: words read in scripts, not UI text
   [/\bunlimited\b/, /\bunlimited\b/],
@@ -338,10 +365,19 @@ function swappedName(c, s) {
   return [...missing, ...extra].some(([, strong]) => strong) ? 'strong' : 'weak';
 }
 
+/** The first "sabse <adjective>" of the claim whose own superlative the source does not say, or undefined. */
+function unbackedSabse(said, source) {
+  const backs = (adj) => {
+    const [own, english] = SUPERLATIVES.find(([words]) => new RegExp(`^(?:${words})$`).test(adj)) ?? [adj, `most ${adj}|${adj}est`];
+    return new RegExp(`\\bsabse\\s+(?:${own})\\b|\\b(?:${english})\\b`).test(source);
+  };
+  return [...said.matchAll(/\bsabse\b(?!\s+(?:pehl[aei]|pahl[aei]|pehele|phele)\b)(?:\s+([a-z]+))?/g)].find(([, adj]) => !(adj ? backs(adj) : /\bsabse\b/.test(source)))?.[0]; // hinglish-ok: words read in scripts, not UI text
+}
+
 /** The first selling word of the claim that its source sentence does not say, or null. */
 function unbackedWord(claim, sentence) {
   const [said, source] = [claim, sentence].map((text) => normal(text).replace(/\bfeel free\b/g, '')); // "feel free" is an invitation, not a price
-  return SELLING_WORDS.map(([word, backed]) => (backed.test(source) ? null : said.match(word)?.[0])).find(Boolean) ?? null;
+  return SELLING_WORDS.map(([word, backed]) => (backed.test(source) ? null : said.match(word)?.[0])).find(Boolean) ?? unbackedSabse(said, source) ?? null;
 }
 
 /** The action words that tell the claim from its sentence: { match, why } or null. */

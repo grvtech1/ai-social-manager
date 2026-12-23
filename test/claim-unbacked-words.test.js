@@ -70,3 +70,38 @@ test('a plain "pehle" or "pehla" step is not a first-ever claim', () => {
   assert.equal(match('Pehle Memory Saver on karo', 'Memory Saver'), 'exact');
   assert.equal(match('Sabse pehle Memory Saver on karo', 'Memory Saver'), 'exact');
 });
+
+test('a word that only looks like the selling word does not back it', () => {
+  for (const [claim, excerpt] of [
+    ['YouTube Premium free hai', 'YouTube Premium is ad-free.'],
+    ['YouTube Premium free hai', 'YouTube Premium is ad\u2011free.'],
+    ['YouTube Premium free hai', 'YouTube Premium is free of ads.'],
+    ['Chrome Memory Saver free hai', 'Chrome Memory Saver frees up memory.'],
+    ['Chrome Memory Saver free hai', 'Chrome Memory Saver helps free up memory.'],
+    ['Muse Video 2 free hai', 'Muse Video 2 offers a free trial.'],
+    ['Muse Video 2 free hai', 'Muse Video 2 offers a free 30-day trial.'],
+    ['Muse Video 2 ad-free hai', 'Muse Video 2 is free.'],
+    ['Muse Video 2 best model hai', 'Muse Video 2 model is at the top right of the menu.'],
+    ['Muse Video 2 best model hai', 'Muse Video 2 model is in the top bar.'],
+    ['Muse Video 2 best model hai', 'Muse Video 2 model is in the top-left corner.'],
+    ['Muse Video 2 sabse sasta model hai', 'Muse Video 2 is our largest model.'],
+    ['Muse Video 2 sabse sasta model hai', 'Muse Video 2 is our lowest latency model.'],
+    ['Muse Video 2 sabse tez hai', 'Muse Video 2 makes clips of at most 30 seconds.'],
+    ['Muse Video 2 sabse zyada clips banata hai', 'Muse Video 2 makes at most 30 clips.'],
+    ['Muse Video 2 sabse naya aur sabse sasta model hai', 'Muse Video 2 is our latest model.'],
+  ]) assert.equal(match(claim, excerpt), 'review', `${claim} <= ${excerpt}`);
+});
+
+test('the same meaning in its own words still passes', () => {
+  for (const [claim, excerpt] of [
+    ['YouTube Premium ad-free hai', 'YouTube Premium is ad-free.'],
+    ['Muse Video 2 free trial deta hai', 'Muse Video 2 offers a free trial.'],
+    ['Muse Video 2 free hai', 'Muse Video 2 is free, and so is the free trial.'],
+    ['Chrome memory free karta hai', 'Chrome helps free up memory.'],
+    ['Muse Video 2 best model hai', 'Muse Video 2 is our top model.'],
+    ['Muse Video 2 sabse sasta model hai', 'Muse Video 2 is our cheapest model.'],
+    ['Muse Video 2 sabse chhota model hai', 'Muse Video 2 is our smallest model.'],
+    ['Muse Video 2 sabse sasta model hai', 'Muse Video 2 is our lowest-price model.'],
+    ['Muse Video 2 sabse tez model hai', 'Muse Video 2 sabse tez model hai'],
+  ]) assert.equal(match(claim, excerpt), 'exact', `${claim} <= ${excerpt}`);
+});
