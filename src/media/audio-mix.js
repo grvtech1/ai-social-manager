@@ -3,6 +3,7 @@
 // at -14 LUFS (settleLoudness), so the final loudness never depends on these levels.
 import { audioFades } from './edit-settings.js';
 import { MIX_RANGE } from './mix-range.js';
+import { WORKING_LUFS } from './voice-clean.js';
 
 // Sample peaks at most -2 dBFS (true peaks stay under the -1.5 dBTP the platforms ask for).
 export const LIMITER = 'alimiter=limit=0.79:attack=1:release=50:level=false';
@@ -11,6 +12,12 @@ export const LIMITER = 'alimiter=limit=0.79:attack=1:release=50:level=false';
 export const VOICE_STEREO = 'aformat=channel_layouts=mono,pan=stereo|c0=0.70711*c0|c1=0.70711*c0';
 
 const DUCK = 'sidechaincompress=threshold=0.02:ratio=8:attack=20:release=400';
+
+/**
+ * The dB a take well under the working level (clean-up off) is raised before the ducker. The ducker listens at a fixed
+ * level and the gain to -14 LUFS comes after the mix, so a quiet take never ducked the music and the music rose with it.
+ */
+export const voiceLift = (lufs) => (Number.isFinite(lufs) && lufs < WORKING_LUFS - 3 ? Math.round(Math.min(30, WORKING_LUFS - lufs) * 10) / 10 : 0);
 
 /** The effects' part of the graph: each sound split once per time it plays, each copy delayed to its time. */
 function soundsGraph(sounds, production, total, trim) {
@@ -31,17 +38,18 @@ export function placeSounds(sounds, firstInput) {
 
 /**
  * The -filter_complex sound graph. Inputs: 1 = narration, 2 = the music when `music`, each sound's own `input` index.
- * @param {{production: object, total: number, loud: string, music?: boolean, sounds?: Array<{input: number, tag: string, delays: number[], dur?: number}>}} o
+ * @param {{production: object, total: number, loud: string, music?: boolean, sounds?: Array<{input: number, tag: string, delays: number[], dur?: number}>, lift?: number}} o
  *   production: the edited settings' production (music, sfx); loud: the measured voice gain filter ('volume=4.5dB');
  *   sounds: the effects, `delays` in ms; production.mix (his trims, optional) changes only levels: none = today's graph
+ *   lift: voiceLift's dB, on the voice and its ducking key before the mix (`loud` is then the gain left to give)
  * @returns {string} ends in [a]
  */
-export function audioMixGraph({ production, total, loud, music = false, sounds = [] }) {
+export function audioMixGraph({ production, total, loud, music = false, sounds = [], lift = 0 }) {
   const trim = graphTrims(production.mix);
   // The voice trim is on the voice itself, never on the ducking key, so the music ducks exactly as before.
   const voicePad = trim.voice ? `[vo]volume=${trim.voice}dB[vt];[vt]` : '[vo]';
   const voice = music
-    ? `[1:a]aresample=48000,${VOICE_STEREO},asplit=2[vo][sc];[2:a]aresample=48000,volume=${plusDb(production.music.volumeDb, trim.music)}dB${audioFades(production.music, total)}[m];[m][sc]${DUCK}[duck];${voicePad}[duck]amix=inputs=2:duration=first:normalize=0,${loud}[pre]`
+    ? `[1:a]aresample=48000,${VOICE_STEREO}${lift ? `,volume=${lift}dB` : ''},asplit=2[vo][sc];[2:a]aresample=48000,volume=${plusDb(production.music.volumeDb, trim.music)}dB${audioFades(production.music, total)}[m];[m][sc]${DUCK}[duck];${voicePad}[duck]amix=inputs=2:duration=first:normalize=0,${loud}[pre]`
     : `[1:a]aresample=48000,${VOICE_STEREO},${loud}${trim.voice ? `,volume=${trim.voice}dB` : ''}[pre]`;
   if (!sounds.length) return `${voice};[pre]${LIMITER}[a]`;
   const mixIn = sounds.flatMap(({ tag, delays }) => delays.map((_, k) => `[${tag}d${k}]`));

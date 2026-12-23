@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { audioMixGraph, mixTrims, MIX_RANGE, LIMITER, placeSounds, VOICE_STEREO } from '../src/media/audio-mix.js';
+import { audioMixGraph, mixTrims, MIX_RANGE, LIMITER, placeSounds, VOICE_STEREO, voiceLift } from '../src/media/audio-mix.js';
 import { VOICE_STEREO as RENDER_VOICE_STEREO } from '../src/media/render.js';
 import { ffmpeg, ffmpegVersion, audioStats } from '../src/media/ffmpeg.js';
 
@@ -155,4 +155,13 @@ test('placeSounds carries dur only when the effect has one (the placed objects o
   const placed = placeSounds([{ file: 'w.wav', lead: 0.12, times: [1], tag: 'w' }, { file: 's.wav', lead: 0, times: [2.5], tag: 's0', dur: 2 }], 3);
   assert.deepEqual(placed, [{ input: 3, tag: 'w', delays: [880] }, { input: 4, tag: 's0', delays: [2500], dur: 2 }]);
   assert.ok(!('dur' in placed[0]));
+});
+
+test('a take well under the working level is raised to it before the ducker; a cleaned or spoken one is left alone', () => {
+  for (const lufs of [-14, -23, -26, Number.NaN, null]) assert.equal(voiceLift(lufs), 0, `${lufs} LUFS`);
+  assert.equal(voiceLift(-34), 11);
+  assert.equal(voiceLift(-70), 30, 'capped');
+  const o = { production: production(), total: 2, loud: 'volume=0dB', music: true };
+  assert.equal(audioMixGraph({ ...o, lift: 0 }), audioMixGraph(o), 'no lift: the graph as before');
+  assert.ok(audioMixGraph({ ...o, lift: 11 }).startsWith(`[1:a]aresample=48000,${VOICE_STEREO},volume=11dB,asplit=2[vo][sc];`), 'before the ducking key');
 });

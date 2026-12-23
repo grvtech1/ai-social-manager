@@ -374,7 +374,12 @@ export function captionPlacement(cue, { settings, frame, fontSize, lineCount = 1
   if (position && requested < 24) throw new Error('Caption scale makes the text smaller than 24 output pixels; increase the size or scale');
   const safeTop = settings.production.safeArea.top;
   const safeBottom = H - settings.production.safeArea.bottom;
-  const seamLocked = Number.isFinite(cue?.marginV) && cue.marginV > 0;
+  // A split video: your face is in your half and is not measured there, so a chosen place that would reach into your
+  // half stays on the seam (the screen half takes any place).
+  // Judged on one line of the video's own size, so a bigger key word does not sit at another height.
+  const block = Math.ceil(captionFontSize(settings) * 1.3 + CAPTION_OUTLINE * 2 + CAPTION_SHADOW);
+  const intoYourHalf = Boolean(frame.seamY && position) && (frame.order === 'clipTop' ? position.y * H > frame.captionBottom : position.y * H - block < frame.captionTop);
+  const seamLocked = intoYourHalf || (Number.isFinite(cue?.marginV) && cue.marginV > 0);
   const bottomLimit = position && seamLocked ? Math.min(safeBottom, explicit) : safeBottom;
   const gap = 18 + CAPTION_OUTLINE + CAPTION_SHADOW;
   const lowerBoundary = Number.isFinite(faceBottom) ? Math.max(safeTop, faceBottom + gap) : safeTop;
