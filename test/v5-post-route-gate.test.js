@@ -63,7 +63,7 @@ function videoOf(kind) {
 
 let mountNo = 0;
 /** Mounts the real route. hold(path) = the next write ending in path stays open until release(). */
-async function open(t, kind) {
+async function open(t, kind, change = (d) => d) {
   const { view, at, focused } = page();
   const writes = [];
   const held = [];
@@ -71,7 +71,7 @@ async function open(t, kind) {
   let failing = '';
   let delayRead = false;
   let lose = false;
-  const detail = videoOf(kind);
+  const detail = change(videoOf(kind));
   const saved = { document: globalThis.document, window: globalThis.window, fetch: globalThis.fetch };
   globalThis.document = { activeElement: null, querySelector: () => ({ content: 't', getAttribute: () => 't' }), addEventListener() {}, createElement: () => place() };
   globalThis.window = { addEventListener() {}, location: { hash: '' } };
@@ -317,6 +317,17 @@ test('the Facebook copy has its own synchronous guard', async t => {
   await p.click(button({ fbfix: 'make' }));
   await p.click(button({ fbfix: 'make' }));
   assert.deepEqual(p.writes, [`POST /api/content/${ID}/fb-version`]);
+});
+
+test('after a lost reply the Facebook button stops saying it is being made', async t => {
+  // a 120 s video: too long for a Facebook Reel, so the Facebook row offers the 90 s copy
+  const p = await open(t, 'approved', (d) => ({ ...d, render: { id: 'r1', duration_s: 120 } }));
+  p.loseReply();
+  await p.click(button({ fbfix: 'make' }));
+  assert.match(p.at('#p-plats-say').textContent, /may have/i);
+  const made = /data-fbfix="make"[^>]*>/.exec(p.at('#p-plats').innerHTML);
+  assert.ok(made, 'the Facebook button is drawn');
+  assert.doesNotMatch(made[0], /disabled/, 'it can be pressed again: the laptop keeps one job for two presses');
 });
 
 test('the chosen cover is disabled while saving', async t => {

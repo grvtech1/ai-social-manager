@@ -197,7 +197,7 @@ export async function mount(view, route) {
       say.className = 'say'; say.textContent = P.fbStarted;
     } catch (err) {
       if (!here()) return;
-      set({ fbBusy: lostReply(err) }); drawPlats();
+      set({ fbBusy: false }); drawPlats();
       say.className = 'say bad'; say.textContent = lostReply(err) ? WRITE.unknown : fmt(P.fbFailed, { why: why(err) });
     }
     restore('#p-plats-say');
