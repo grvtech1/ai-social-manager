@@ -1,6 +1,8 @@
 // App v5 P1B (PR B4): the Script screen's calls. `api(method, path, body)` is v2's transport (CSRF, timeouts, ApiError); it returns the
 // answer's `data` and throws an ApiError with the server's plain message and hint. Looks and Undo are the new endpoints (P1B B3);
 // the hook choice and the script rewrite already exist (src/web/api-hooks.js, api-content.js).
+import { lostReply } from '../../core/write-guard.js';
+import { WRITE } from '../../strings/en.write.js';
 import { STRINGS } from '../../strings/en.js';
 
 const enc = encodeURIComponent;
@@ -43,7 +45,8 @@ export const scriptApi = (api) => Object.freeze({
 });
 
 /** The server's plain message and its hint, nothing else (no code, no stack). */
-export function plainError(err) {
+export function plainError(err, { read = false } = {}) {
+  if (!read && lostReply(err)) return WRITE.unknown;
   const message = typeof err?.message === 'string' ? err.message.trim() : '';
   if (!message) return STRINGS.script.failedGeneric;
   const hint = typeof err?.hint === 'string' ? err.hint.trim() : '';

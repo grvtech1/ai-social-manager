@@ -63,20 +63,27 @@ function videoOf(kind) {
 
 let mountNo = 0;
 /** Mounts the real route. hold(path) = the next write ending in path stays open until release(). */
-async function open(t, kind) {
+async function open(t, kind, change = (d) => d) {
   const { view, at, focused } = page();
   const writes = [];
   const held = [];
   let holding = '';
   let failing = '';
-  const detail = videoOf(kind);
+  let delayRead = false;
+  let lose = false;
+  const detail = change(videoOf(kind));
   const saved = { document: globalThis.document, window: globalThis.window, fetch: globalThis.fetch };
   globalThis.document = { activeElement: null, querySelector: () => ({ content: 't', getAttribute: () => 't' }), addEventListener() {}, createElement: () => place() };
   globalThis.window = { addEventListener() {}, location: { hash: '' } };
   globalThis.fetch = async (path, opts = {}) => {
     const method = opts.method ?? 'GET';
+    if (delayRead && method === 'GET' && path === `/api/content/${ID}`) {
+      delayRead = false;
+      await new Promise(resolve => held.push(resolve));
+    }
     if (method !== 'GET') {
       writes.push(`${method} ${path}`);
+      if (lose) throw new TypeError('Failed to fetch');
       if (holding && path.endsWith(holding)) { holding = ''; await new Promise((resolve) => held.push(resolve)); }
     }
     const data = method !== 'GET' ? {}
@@ -112,6 +119,15 @@ async function open(t, kind) {
   return {
     at, writes, click, inSlot, type, acts, release, focused, key,
     hold: (path) => { holding = path; },
+    holdRead: () => { delayRead = true; },
+    loseReply: () => { lose = true; },
+    export: () => click(button({ after: 'export' })),
+    schedule: async () => {
+      await click(button({ when: 'pick' }));
+      await type('pick-date', new Date(Date.now() + 86400000).toISOString().slice(0, 10));
+      await type('pick-time', '17:00');
+      await click(button({}, { id: 'post-go' }));
+    },
     fail: (path) => { failing = path; },
     post: async () => { await click(button({ when: 'now' })); await click(button({}, { id: 'post-go' })); },
     captionSave: async () => { await type('cap-text', 'Words typed now'); await click(button({ cap: 'save' })); if (kind !== 'review') await click(button({ cap: 'confirm' })); },
@@ -262,4 +278,79 @@ test('the cover question: the question itself has the focus (his picked cover is
     assert.equal(p.focused.at(-1), '.cv[data-run="run1"][data-id="c1"]');
   }
   assert.deepEqual(p.writes, []);
+});
+
+for (const [act, suffix] of Object.entries({ post: '/publish', schedule: '/publish', tryAgain: '/retry', export: '/export' })) {
+  test(`${act} sends once even when the page has already redrawn before the second tap`, async (t) => {
+    const p = await open(t, 'approved');
+    await p[act]();
+    await p[act]();
+    assert.equal(p.writes.length, 1, p.writes.join(', '));
+    assert.ok(p.writes[0].endsWith(suffix));
+  });
+  test(`${act} stays disabled during the request and the read after it`, async (t) => {
+    const p = await open(t, 'approved');
+    p.holdRead();
+    await p[act]();
+    const main = suffix === '/publish';
+    const page = () => p.at(main ? '#p-head' : '#p-states').innerHTML;
+    assert.match(page(), main ? /id="post-go"[^>]*disabled/ : new RegExp('data-after="' + act + '"[^>]*disabled'));
+    await p[act]();
+    assert.equal(p.writes.length, 1);
+    await p.release();
+  });
+}
+
+test('lost publish reply never says it failed or lets another press resend', async (t) => {
+  const p = await open(t, 'approved');
+  p.loseReply();
+  await p.post();
+  assert.match(p.at('#post-done').textContent, /may have|couldn.t confirm/i);
+  await p.post();
+  assert.equal(p.writes.length, 1);
+  assert.match(p.at('#p-head').innerHTML, /id="post-go"[^>]*disabled/);
+});
+
+test('the Facebook copy has its own synchronous guard', async t => {
+  const p = await open(t, 'approved');
+  p.hold('/fb-version');
+  await p.click(button({ fbfix: 'make' }));
+  await p.click(button({ fbfix: 'make' }));
+  assert.deepEqual(p.writes, [`POST /api/content/${ID}/fb-version`]);
+});
+
+test('a double press after the shown slot passed sends nothing; a later press sends the new slot', async t => {
+  let tap = 1000;
+  t.mock.method(performance, 'now', () => tap);
+  const p = await open(t, 'approved');
+  const later = Date.now() + 3 * 86400000; // the page stayed open: the slot it shows has passed
+  t.mock.method(Date, 'now', () => later);
+  const go = button({}, { id: 'post-go' });
+  await p.click(go);
+  tap += 190;
+  await p.click(go);
+  assert.deepEqual(p.writes, [], 'the second tap must not send a time he has not seen');
+  tap += 1000;
+  await p.click(go);
+  assert.deepEqual(p.writes, [`POST /api/content/${ID}/publish`]);
+});
+
+test('after a lost reply the Facebook button stops saying it is being made', async t => {
+  // a 120 s video: too long for a Facebook Reel, so the Facebook row offers the 90 s copy
+  const p = await open(t, 'approved', (d) => ({ ...d, render: { id: 'r1', duration_s: 120 } }));
+  p.loseReply();
+  await p.click(button({ fbfix: 'make' }));
+  assert.match(p.at('#p-plats-say').textContent, /may have/i);
+  const made = /data-fbfix="make"[^>]*>/.exec(p.at('#p-plats').innerHTML);
+  assert.ok(made, 'the Facebook button is drawn');
+  assert.doesNotMatch(made[0], /disabled/, 'it can be pressed again: the laptop keeps one job for two presses');
+});
+
+test('the chosen cover is disabled while saving', async t => {
+  const p = await open(t, 'review');
+  p.hold('/cover');
+  await p.cover();
+  assert.match(p.at('#p-cover').innerHTML, /data-id="c1"[^>]*disabled/);
+  await p.cover();
+  assert.equal(p.writes.length, 1);
 });

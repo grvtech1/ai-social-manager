@@ -119,10 +119,14 @@ describe('v5 Edit in the browser', { skip }, () => {
     await send('Input.dispatchKeyEvent', { type: 'keyUp', ...common });
   };
   /** A real mouse click in the middle of the element (scrolled into view); modifiers 8 = Shift. */
-  const click = async (selector, modifiers = 0) => {
-    const box = await evalJs(`(() => { const e = document.querySelector(${JSON.stringify(selector)}); if (!e) return null; e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
-    assert.ok(box, `no element ${selector}`);
+  const click = async (selector, modifiers = 0, { allowDisabled = false } = {}) => {
+    const target = `document.querySelector(${JSON.stringify(selector)})`;
+    const ready = `(() => { const e = ${target}; return !!e && (${allowDisabled} || !e.disabled) && e.getClientRects().length > 0; })()`;
+    await wait(ready);
     await pace(evalJs, selector);
+    // The panel may have been replaced during the wait. Measure the current button just before the press.
+    await wait(ready);
+    const box = await evalJs(`(() => { const e = ${target}; e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
     for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x: box.x, y: box.y, button: 'left', clickCount: 1, modifiers });
   };
   const isCut = (i) => `document.querySelector('[data-w="${i}"]')?.classList.contains('cut')`;
@@ -244,6 +248,7 @@ describe('v5 Edit in the browser', { skip }, () => {
       assert.equal(before.dirty, false);
       const snap = async phase => {
         await evalJs('window.scrollTo(0,0)');
+        await wait('document.querySelector("#e-cleanup")?.getClientRects().length > 0');
         const box = await evalJs('document.querySelector("#e-cleanup").getBoundingClientRect().toJSON()');
         assert.ok(box.width >= 44 && box.height >= 44 && box.top >= 0 && box.bottom <= height, JSON.stringify(box));
         assert.ok(await evalJs('document.documentElement.scrollWidth <= innerWidth'));
@@ -531,6 +536,8 @@ describe('v5 Edit in the browser', { skip }, () => {
     await holding('*/editor/command*', async ({ release, heldOne }) => {
       await click(`[data-w="${ws[1]}"]`);
       await heldOne();
+      assert.equal(await evalJs(`document.querySelector('[data-w="${ws[1]}"]').disabled`), true);
+      await click(`[data-w="${ws[1]}"]`, 0, { allowDisabled: true });
       await click(`[data-w="${ws[3]}"]`, 8);
       await sleep(200);
       await release();
@@ -830,7 +837,7 @@ describe('v5 Edit in the browser', { skip }, () => {
         assert.equal(await evalJs(`(${PACE_TEXT}).split("Change this at the laptop").length - 1`), 1, 'the laptop line once');
         assert.equal(await evalJs('document.querySelectorAll("#e-pace .say.bad, #e-pace [role=alert], .toast").length'), 0, 'no toast and no error line');
         assert.equal(await evalJs('document.querySelectorAll("#e-pace [data-pseek]:not([disabled])").length > 0'), true, 'Show me where still works');
-        await click('#e-pace [data-pdismiss]'); // a click on an off chip does nothing
+        await click('#e-pace [data-pdismiss]', 0, { allowDisabled: true }); // a click on an off chip does nothing
         await sleep(300);
         assert.equal(await evalJs('document.querySelectorAll("#e-pace .say.bad, .toast").length'), 0);
         assert.equal(await evalJs('document.documentElement.scrollWidth <= 390'), true);

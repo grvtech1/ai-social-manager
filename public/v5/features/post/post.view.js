@@ -76,12 +76,12 @@ function cropNotes(items) {
 }
 
 /** The cover choices (picture buttons; pressed = chosen), the AI PICK note with Undo, and (step 'warn') the "needs a new OK" strip. */
-export function coverView(model, { step = 'edit', error = '', canMake = false, making = false, pickId = null, canUndo = false } = {}) {
+export function coverView(model, { step = 'edit', error = '', canMake = false, making = false, busy = false, pickId = null, canUndo = false } = {}) {
   if (!model.items.length) {
     const make = canMake ? html`<button type="button" class="btn sm y" data-cv="make"${making ? html` disabled aria-busy="true"` : ''}>${making ? V.making : V.make}</button>` : '';
     return html`<p class="empty">${V.none}</p>${make}${error ? html`<p class="say bad" role="alert">${error}</p>` : ''}`;
   }
-  const items = model.items.map((c, i) => html`<button type="button" class="cv${c.on ? ' on' : ''}" data-run="${c.run}" data-id="${c.id}" aria-pressed="${c.on ? 'true' : 'false'}" aria-label="${isCrop(c) ? fmt(CROP_WORDS.label, { n: i + 1, crop: CROP_WORDS.names[c.crop] }) : fmt(V.one, { n: i + 1 })}"${isCrop(c) ? html` aria-describedby="${noteId(c)}"` : ''}>${ownFile(c.url) ? html`<img src="${c.url}" alt="" loading="lazy" decoding="async">` : ''}</button>`);
+  const items = model.items.map((c, i) => html`<button type="button" class="cv${c.on ? ' on' : ''}" data-run="${c.run}" data-id="${c.id}"${busy ? html` disabled aria-busy="true"` : ''} aria-pressed="${c.on ? 'true' : 'false'}" aria-label="${isCrop(c) ? fmt(CROP_WORDS.label, { n: i + 1, crop: CROP_WORDS.names[c.crop] }) : fmt(V.one, { n: i + 1 })}"${isCrop(c) ? html` aria-describedby="${noteId(c)}"` : ''}>${ownFile(c.url) ? html`<img src="${c.url}" alt="" loading="lazy" decoding="async">` : ''}</button>`);
   return html`<div class="covers">${items}</div>${cropNotes(model.items)}${model.aiPick ? aiPick({ reason: model.aiPick.reason, undoId: canUndo ? (pickId ?? 'cover') : null }) : ''}${error ? html`<p class="say bad" role="alert">${error}</p>` : ''}${step === 'warn' ? confirmView({ title: V.warn, why: V.warnWhy, yes: V.confirm, no: V.cancel, attr: 'cv' }) : ''}`;
 }
 
@@ -112,16 +112,16 @@ export const postTopView = ({ title, lang = '', id = null, make = false }) => ht
  * The head: "Ready to post", one line, the one main button (its label = what it does), why it is off, and the "what happened" chip.
  * done = no platform can take the video and its posts are shown below: no button at all, so nothing offers to post it again.
  */
-export function headView({ line, action, busy = false, done = false, stopped = '', id = null }) {
+export function headView({ line, action, busy = false, held = false, done = false, stopped = '', id = null }) {
   if (done || stopped) {
     return html`<section class="phead"><div><h2>${stopped ? decide.stopped.head : P.doneHeading}</h2><p class="line">${stopped || P.doneLine}</p></div>
-<div class="acts"><span id="post-done" role="status" aria-live="polite"></span></div></section>`;
+<div class="acts"><span id="post-done" role="status" tabindex="-1" aria-live="polite"></span></div></section>`;
   }
-  const off = action.disabled || busy;
+  const off = action.disabled || busy || held;
   const attrs = off ? html` disabled${action.reason ? html` aria-describedby="post-why"` : ''}` : '';
   return html`<section class="phead"><div><h2>${P.heading}</h2><p class="line">${line}</p></div>
 <div class="acts"><button type="button" class="btn k" id="post-go"${attrs}>${icon(action.mode === 'now' ? 'send' : 'cal', { small: true })}${busy ? P.sending : action.label}</button>
-${action.disabled && action.reason ? html`<p class="why" id="post-why">${pointed(action.reason, id)}</p>` : ''}<span id="post-done" role="status" aria-live="polite"></span></div></section>`;
+${action.disabled && action.reason ? html`<p class="why" id="post-why">${pointed(action.reason, id)}</p>` : ''}<span id="post-done" role="status" tabindex="-1" aria-live="polite"></span></div></section>`;
 }
 
 /** The 3 platform rows: logo, name, note or reason, the On/Off switch in words; Facebook's "Make the Facebook version" when it can. */

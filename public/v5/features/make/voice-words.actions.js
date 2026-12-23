@@ -3,7 +3,7 @@
 // a refused save keeps what he typed and says why under the word (bad letters) or above the buttons. After a save the page looks
 // again now and then, so a voice that stops on new words shows the new list instead of the old "saved" note.
 import { fromPending, withTyped, rowsReady, payloadOf, badLetters } from './voice-words.model.js';
-import { plainError } from './make.api.js';
+import { errorParts } from './make.api.js';
 import { STRINGS, fmt } from '../../strings/en.js';
 
 const WATCH_MS = 5000;
@@ -13,7 +13,7 @@ const WATCH_ROUNDS = 120; // about ten minutes, then the page stops looking (a r
 function failed(err) {
   const bad = badLetters(err);
   const errors = Object.fromEntries((bad?.rows ?? []).map((r) => [r.key, { chars: r.chars }]));
-  return { errors, error: !bad || bad.rest > 0 ? plainError(err) : '' };
+  return { errors, error: !bad || bad.rest > 0 ? [errorParts(err).message, errorParts(err).fix].filter(Boolean).join(' ') : '' };
 }
 
 export function createVoiceWords(ctx) {

@@ -1,6 +1,8 @@
 // App v5 P1A: "Make covers" for a video that has none. One click starts the covers job (the server allows one run at a time per
 // render), then the screen looks for the covers every 5 s and stops when they exist, after 3 minutes, or when the screen closes.
 // Browser-free: the request, the look, the timers and the clock come in, so tests drive it with a fake clock.
+import { lostReply } from '../../core/write-guard.js';
+import { WRITE } from '../../strings/en.write.js';
 import { STRINGS, fmt } from '../../strings/en.js';
 
 const V = STRINGS.cover;
@@ -45,7 +47,7 @@ export function createCoverMaker({ request, found, onChange, timers }) {
       try {
         await request();
       } catch (err) {
-        finish(fmt(V.makeFailed, { why: why(err) }));
+        finish(lostReply(err) ? WRITE.unknown : fmt(V.makeFailed, { why: why(err) }));
         return;
       }
       if (closed) return;

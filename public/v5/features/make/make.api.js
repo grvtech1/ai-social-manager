@@ -3,6 +3,8 @@
 // The make read and the estimates (P1D PR D2), Mix / One look (D2) and remake (D3) are new endpoints; the look pick, plan
 // and Undo are P1B's (src/web/api-looks.js, api-ai-picks.js); the preflight and waveform already exist.
 // Only `apply` (Next: Post, D8) makes a new version of the video and takes an OK away, and the server asks first.
+import { lostReply } from '../../core/write-guard.js';
+import { WRITE } from '../../strings/en.write.js';
 import { STRINGS } from '../../strings/en.js';
 
 const enc = encodeURIComponent;
@@ -75,6 +77,7 @@ export const makeApi = (api) => Object.freeze({
 
 /** { message, fix } for a failed call: the server's plain message, and its hint as the Fix (or a plain Fix when it gave none). */
 export function errorParts(err) {
+  if (lostReply(err)) return Object.freeze({ message: WRITE.unknown, fix: '' });
   const message = typeof err?.message === 'string' && err.message.trim() ? err.message.trim() : STRINGS.make.failedGeneric;
   const hint = typeof err?.hint === 'string' ? err.hint.trim() : '';
   return Object.freeze({ message, fix: hint || STRINGS.make.fixGeneric });

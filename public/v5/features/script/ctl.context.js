@@ -33,7 +33,7 @@ export function createContext({ id, load, calls, redraw, timers, go, pollMs, max
       return true;
     } catch (err) {
       if (!ctx.alive) return false;
-      ctx.loadError = plainError(err);
+      ctx.loadError = plainError(err, { read: true });
       ctx.draw();
       return false;
     }

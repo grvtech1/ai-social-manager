@@ -19,6 +19,8 @@ import { createDecideWire, stoppedLine, reasonNoOk } from './decide.wire.js';
 import { anyInFlight, mayPress } from './post.gate.js';
 import { createCatchUpWire } from './catch-up.wire.js';
 import { createFbCutWire } from './fb-cut.wire.js';
+import { createWriteGuard, lostReply } from '../../core/write-guard.js';
+import { WRITE } from '../../strings/en.write.js';
 import { focusInPlace } from '../../core/focus-in-place.js';
 
 const P = STRINGS.post;
@@ -30,7 +32,7 @@ const why = (err) => [err?.message ?? String(err), err?.hint].filter(Boolean).jo
 
 const SKELETON = String(html`<div class="wrap post-page"><div id="p-top"></div><div id="p-head"></div><div id="p-states"></div><p class="say" id="p-after-say" role="status" aria-live="polite" tabindex="-1"></p><div id="p-catch"></div><p class="say" id="p-catch-say" role="status" aria-live="polite" tabindex="-1"></p><p class="say" id="p-decide-say" role="status" aria-live="polite" tabindex="-1"></p>
 <div class="pgrid"><aside class="pv" id="p-preview" aria-label="${P.preview}"></aside>
-<section class="box" id="p-where"><h3 class="sh">${P.where}</h3><div id="p-plats"></div><p class="say" id="p-plats-say" role="status" aria-live="polite"></p>
+<section class="box" id="p-where"><h3 class="sh">${P.where}</h3><div id="p-plats"></div><p class="say" id="p-plats-say" tabindex="-1" role="status" aria-live="polite"></p>
 <div id="p-fbcut"></div><p class="say" id="p-fb-say" role="status" aria-live="polite" tabindex="-1"></p>
 <div id="p-cover-box"><h3 class="sh">${V.title} <span>${V.note}</span></h3><div id="p-cover"></div></div></section>
 <section class="box" id="p-edit"><h3 class="sh">${C.title}</h3><div id="p-cap"></div><div id="p-when-box"><h3 class="sh">${P.when}</h3><div id="p-when"></div></div></section></div><div id="p-decide"></div></div>`);
@@ -45,6 +47,12 @@ export async function mount(view, route) {
     return () => {};
   }
   const calls = postApi(api);
+  const allow = createWriteGuard();
+  let postHold = '';
+  // Don't steal focus if the user moved on while waiting for the reply.
+  const restore = (sel) => {
+    if (here() && (!document.activeElement || document.activeElement === document.body)) $(sel)?.focus({ preventScroll: true });
+  };
   const stop = new AbortController(); // the listeners sit on the shared #view: they go when this screen closes
   let alive = true;
   let root = null; // this screen's top element: gone from the view = another screen is shown, so nothing more is drawn
@@ -65,17 +73,21 @@ export async function mount(view, route) {
   const done = () => postingDone(st.rows, st.data.states, st.data.closed);
   function drawHead() {
     const stopped = stoppedLine(st.raw?.detail); // rejected or cancelled: no post button, nothing to set up
-    $('#p-head').innerHTML = String(headView({ line: headLine(st.rows), action: action(), busy: st.busy, done: done(), stopped, id }));
+    $('#p-head').innerHTML = String(headView({ line: headLine(st.rows), action: action(), busy: st.busy, held: Boolean(postHold), done: done(), stopped, id }));
     $('#p-when-box').hidden = done() || Boolean(stopped);
     $('#p-edit').hidden = $('#p-cover-box').hidden = settled(st.rows, st.data.states, st.data.closed) || Boolean(stopped);
     $('#p-where').hidden = Boolean(stopped);
     const msg = $('#post-done');
-    msg.textContent = st.done || st.error;
-    msg.className = st.done ? 'chip ok' : st.error ? 'say bad' : '';
+    msg.textContent = postHold || st.done || st.error;
+    msg.className = postHold ? 'say bad' : st.done ? 'chip ok' : st.error ? 'say bad' : '';
   }
   const drawPlats = () => { $('#p-plats').innerHTML = String(platformsView(st.rows, { fbBusy: st.fbBusy })); };
   const drawWhen = () => { $('#p-when').innerHTML = String(whenView({ choice: st.choice, slotLabel: whenLabel(st.data.slot, { tz: st.data.tz }), planned: st.data.slot.planned, picked: st.picked })); };
-  const drawCover = () => { $('#p-cover').innerHTML = String(coverView(coverChoices(st.covers), { step: st.coverStep, error: st.coverError, canMake: Boolean(st.data.renderId), making: st.coverMaking, pickId: st.coverPick?.pickId ?? null, canUndo: st.canWrite !== false })); };
+  const drawCover = () => {
+    $('#p-cover').innerHTML = String(coverView(coverChoices(st.covers), { step: st.coverStep, error: st.coverError, canMake: Boolean(st.data.renderId), making: st.coverMaking, busy: st.coverBusy, pickId: st.coverPick?.pickId ?? null, canUndo: st.canWrite !== false }));
+    const undo = $('#p-cover [data-undo]');
+    if (undo) undo.disabled = st.coverBusy;
+  };
   const dirty = () => st.tab !== 'facebook' && captionChanged(st.data.pkg, st.tab, st.typed[st.tab]);
   const capLocked = () => st.capBusy || st.busy; // a caption save or a publish is on its way: no caption change now
   /** Save and Cancel on or off without redrawing the fields (the caret stays where he types). */
@@ -153,7 +165,7 @@ export async function mount(view, route) {
   // ---- Where ----
   view.addEventListener('click', (ev) => {
     const t = ev.target.closest('button');
-    if (!t || !st.data) return;
+    if (!t || t.disabled || !st.data) return;
     if (!t.dataset.catch) catchWire.leave(); // any other press drops the open "Post it now" question first
     if (t.dataset.after) return may(t.dataset.after === 'no' ? 'afterKeep' : 'after') ? wire.onClick(t) : undefined;
     if (t.dataset.pd) return decideWire.onClick(t);
@@ -171,11 +183,12 @@ export async function mount(view, route) {
     if (t.dataset.undo && st.canWrite === false) return undefined; // the phone cannot undo: the button is not drawn, and a click that got here is ignored
     if (t.dataset.undo === 'cover') return coverChange('clear');
     if (t.dataset.undo && t.dataset.undo === st.coverPick?.pickId) return coverChange({ undoPick: t.dataset.undo });
-    if (t.dataset.cv === 'make') return coverMaker.click();
+    if (t.dataset.cv === 'make') return !coverMaker.making && allow('makeCovers') && coverMaker.click();
     if (t.dataset.cv) return coverAction(t.dataset.cv);
   }, { signal: stop.signal });
 
   async function makeFb() {
+    if (st.fbBusy || !allow('fb')) return;
     set({ fbBusy: true }); drawPlats();
     const say = $('#p-plats-say');
     try {
@@ -185,12 +198,14 @@ export async function mount(view, route) {
     } catch (err) {
       if (!here()) return;
       set({ fbBusy: false }); drawPlats();
-      say.className = 'say bad'; say.textContent = fmt(P.fbFailed, { why: why(err) });
+      say.className = 'say bad'; say.textContent = lostReply(err) ? WRITE.unknown : fmt(P.fbFailed, { why: why(err) });
     }
+    restore('#p-plats-say');
   }
 
   async function go() {
-    if (!may('post')) return;
+    if (!may('post') || postHold) return;
+    if (!allow('publish')) return; // first: a press that only shows the next slot counts too, so its second tap sends nothing
     // The slot shown may have passed while the page stayed open: offer the next free one (worked out now) instead of doing nothing.
     const now = Date.now();
     const fresh = st.choice === 'slot' ? fromDetail({ ...st.raw, now }).slot : null;
@@ -202,17 +217,29 @@ export async function mount(view, route) {
     }
     const a = action();
     if (a.disabled) { drawHead(); return; } // the button was drawn on before something changed: show why it is off
+    const when = a.mode === 'now' ? '' : whenLabel(st.choice === 'slot' ? st.data.slot : st.picked, { tz: st.data.tz });
     set({ busy: true, done: '', error: '' }); drawHead(); syncCapButtons();
     try {
       await calls.publish(id, a.body);
-      const done = doneText({ platforms: a.body.platforms, mode: a.mode, when: a.mode === 'now' ? '' : whenLabel(st.choice === 'slot' ? st.data.slot : st.picked, { tz: st.data.tz }) });
-      ended({ busy: false });
-      await load().catch(() => {});
       if (!here()) return;
-      set({ done }); drawHead(); syncCapButtons();
+      try {
+        await load();
+        set({ done: doneText({ platforms: a.body.platforms, mode: a.mode, when }) });
+      } catch {
+        postHold = WRITE.postSaved;
+      }
     } catch (err) {
       if (!here()) return;
-      ended({ busy: false, error: fmt(P.failed, { why: why(err) }) }); drawHead(); syncCapButtons();
+      if (lostReply(err)) {
+        postHold = WRITE.postUnknown;
+        await load().catch(() => {});
+      } else set({ error: fmt(P.failed, { why: why(err) }) });
+    } finally {
+      if (here()) {
+        ended({ busy: false });
+        drawHead(); syncCapButtons();
+        restore('#post-done');
+      }
     }
   }
 
@@ -257,6 +284,7 @@ export async function mount(view, route) {
     if (changeStep({ approved: Boolean(st.data.approvalId), confirmed: kind === 'confirm' }) === 'warn') {
       set({ capStep: 'warn' }); drawCaption(); focusInPlace($('#p-cap [data-hold="cap"]')); return; // the question, not a button: a second Enter does nothing
     }
+    if (!allow('caption:' + st.tab)) return;
     const savedTab = st.tab; // he may switch tabs while it saves
     const heldKept = heldFields(st.notice, savedTab, st.typed, captionsOf(st.data.pkg)); // typing held because the saved words changed stays kept
     set({ capStep: 'edit', capBusy: true }); drawCaption();
@@ -265,10 +293,10 @@ export async function mount(view, route) {
       saved = await calls.savePackage(id, checked.pkg, st.data.versionId);
     } catch (err) {
       if (!here()) return;
-      ended({ capBusy: false, capError: err?.code === 'version_stale' ? C.changedElsewhere : fmt(C.failed, { why: why(err) }) }); drawCaption();
+      ended({ capBusy: false, capError: err?.code === 'version_stale' ? C.changedElsewhere : lostReply(err) ? WRITE.unknown : fmt(C.failed, { why: why(err) }) }); drawCaption();
+      restore('[data-cap="save"]');
       return;
     }
-    ended({ capBusy: false });
     forgetPlatform(drafts, writer, id, savedTab, heldKept); // saved: the kept typing of these fields is no longer needed
     try {
       await load();
@@ -276,11 +304,15 @@ export async function mount(view, route) {
       // Saved, but the fresh copy did not come: show the saved words as saved (no second version by accident) and no OK (a new version has none).
       if (!here()) return;
       set({ data: Object.freeze({ ...st.data, pkg: checked.pkg, versionId: saved?.versionId ?? null, approvalId: null }), capError: C.savedNoRefresh });
-      drawCaption(); drawHead();
+      drawHead();
       return;
+    } finally {
+      if (here()) {
+        ended({ capBusy: false }); drawCaption();
+        restore(`[data-tab="${st.tab}"]`);
+      }
     }
-    if (!here()) return;
-    $('#p-cap .say').textContent = C.saved;
+    if (here()) $('#p-cap .say').textContent = C.saved;
   }
 
   /** The notice's two buttons: put the saved words back for good, or bring back the typing that waited because the saved words changed. */
@@ -313,22 +345,27 @@ export async function mount(view, route) {
     const pending = st.coverPending;
     set({ coverStep: 'edit', coverPending: null });
     if (kind !== 'confirm' || !pending) { drawCover(); if (pending) $(coverOpener(pending))?.focus(); return; }
-    set({ coverBusy: true });
+    if (!allow(coverOpener(pending))) { drawCover(); restore(coverOpener(pending)); return; }
+    set({ coverBusy: true }); drawCover();
+    let saved = false;
     try {
       if (pending === 'clear') await calls.clearCover(st.data.renderId);
       else if (pending.undoPick) await calls.undoPick(id, pending.undoPick);
       else await calls.chooseCover(st.data.renderId, pending);
+      saved = true;
       const covers = await loadCovers(api, st.data.renderId);
       set({ covers, ...(await readPicks(covers)) });
     } catch (err) {
-      set({ coverError: fmt(V.failed, { why: why(err) }) });
+      set({ coverError: saved ? WRITE.coverSaved : lostReply(err) ? WRITE.unknown : fmt(V.failed, { why: why(err) }) });
       if (pending.undoPick) { // the pick may be gone (409): read the picks again so the next Undo is the right one
         const covers = await loadCovers(api, st.data.renderId).catch(() => st.covers);
         set({ covers, ...(await readPicks(covers)) });
       }
     }
-    ended({ coverBusy: false });
-    if (here()) drawCover();
+    if (here()) {
+      ended({ coverBusy: false }); drawCover();
+      restore($(coverOpener(pending)) ? coverOpener(pending) : '#p-cover .cv');
+    }
   }
 
   window.addEventListener('pagehide', () => writer.flush(), { signal: stop.signal }); // the page is closing: keep the last words now
