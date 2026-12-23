@@ -3,6 +3,7 @@
 // at -14 LUFS (settleLoudness), so the final loudness never depends on these levels.
 import { audioFades } from './edit-settings.js';
 import { MIX_RANGE } from './mix-range.js';
+import { WORKING_LUFS } from './voice-clean.js';
 
 // Sample peaks at most -2 dBFS (true peaks stay under the -1.5 dBTP the platforms ask for).
 export const LIMITER = 'alimiter=limit=0.79:attack=1:release=50:level=false';
@@ -11,6 +12,37 @@ export const LIMITER = 'alimiter=limit=0.79:attack=1:release=50:level=false';
 export const VOICE_STEREO = 'aformat=channel_layouts=mono,pan=stereo|c0=0.70711*c0|c1=0.70711*c0';
 
 const DUCK = 'sidechaincompress=threshold=0.02:ratio=8:attack=20:release=400';
+
+/**
+ * The dB a take well under the working level (clean-up off) is raised before the ducker. The ducker listens at a fixed
+ * level and the gain to -14 LUFS comes after the mix, so a quiet take never ducked the music and the music rose with it.
+ */
+export const voiceLift = (lufs) => (Number.isFinite(lufs) && lufs < WORKING_LUFS - 3 ? Math.round(Math.min(30, WORKING_LUFS - lufs) * 10) / 10 : 0);
+
+// A music bed's level: each file is first matched to one reference loudness, so a setting sounds the same for every
+// file (-14 LUFS, where finished tracks usually sit; the app ships no bed to measure), then held under the voice.
+export const MUSIC_REF_LUFS = -14;
+export const MUSIC_BOOST_MAX_DB = 20;
+export const VOICE_OVER_MUSIC_DB = 6;
+const heard = (lufs) => Number.isFinite(lufs) && lufs > -60; // below this a file is silent, or was not measured
+
+/** The dB that brings a bed to the reference loudness; 0 within half a dB of it, or when it cannot be measured. */
+export const musicMatchDb = (lufs) => {
+  if (!heard(lufs)) return 0;
+  const db = Math.min(MUSIC_BOOST_MAX_DB, MUSIC_REF_LUFS - lufs);
+  return Math.abs(db) < 0.5 ? 0 : Math.round(db * 10) / 10;
+};
+
+/**
+ * The gain the bed gets: the level asked for, matched, and never so high that the bed is louder than 6 dB under the
+ * voice (the ducker then only lowers it further while he speaks). Both loudnesses are as they enter the mix.
+ */
+export function musicGainDb(asked, { musicLufs, voiceLufs }) {
+  if (!heard(musicLufs)) return asked;
+  const matched = asked + musicMatchDb(musicLufs);
+  const level = heard(voiceLufs) ? Math.min(matched, voiceLufs - VOICE_OVER_MUSIC_DB - musicLufs) : matched;
+  return level === asked ? asked : Math.round(level * 100) / 100;
+}
 
 /** The effects' part of the graph: each sound split once per time it plays, each copy delayed to its time. */
 function soundsGraph(sounds, production, total, trim) {
@@ -31,17 +63,22 @@ export function placeSounds(sounds, firstInput) {
 
 /**
  * The -filter_complex sound graph. Inputs: 1 = narration, 2 = the music when `music`, each sound's own `input` index.
- * @param {{production: object, total: number, loud: string, music?: boolean, sounds?: Array<{input: number, tag: string, delays: number[], dur?: number}>}} o
+ * @param {{production: object, total: number, loud: string, music?: boolean, sounds?: Array<{input: number, tag: string, delays: number[], dur?: number}>, lift?: number, musicLufs?: number, voiceLufs?: number}} o
  *   production: the edited settings' production (music, sfx); loud: the measured voice gain filter ('volume=4.5dB');
  *   sounds: the effects, `delays` in ms; production.mix (his trims, optional) changes only levels: none = today's graph
+ *   lift: voiceLift's dB, on the voice and its ducking key before the mix (`loud` is then the gain left to give)
+ *   musicLufs, voiceLufs: the bed's and the narration's measured loudness (musicGainDb); not given = the level as set
  * @returns {string} ends in [a]
  */
-export function audioMixGraph({ production, total, loud, music = false, sounds = [] }) {
+export function audioMixGraph({ production, total, loud, music = false, sounds = [], lift = 0, musicLufs = null, voiceLufs = null }) {
   const trim = graphTrims(production.mix);
   // The voice trim is on the voice itself, never on the ducking key, so the music ducks exactly as before.
   const voicePad = trim.voice ? `[vo]volume=${trim.voice}dB[vt];[vt]` : '[vo]';
+  // the voice as the bed meets it: lifted and trimmed
+  const spoken = heard(voiceLufs) ? voiceLufs + lift + trim.voice : null;
+  const bed = music ? musicGainDb(plusDb(production.music.volumeDb, trim.music), { musicLufs, voiceLufs: spoken }) : 0;
   const voice = music
-    ? `[1:a]aresample=48000,${VOICE_STEREO},asplit=2[vo][sc];[2:a]aresample=48000,volume=${plusDb(production.music.volumeDb, trim.music)}dB${audioFades(production.music, total)}[m];[m][sc]${DUCK}[duck];${voicePad}[duck]amix=inputs=2:duration=first:normalize=0,${loud}[pre]`
+    ? `[1:a]aresample=48000,${VOICE_STEREO}${lift ? `,volume=${lift}dB` : ''},asplit=2[vo][sc];[2:a]aresample=48000,volume=${bed}dB${audioFades(production.music, total)}[m];[m][sc]${DUCK}[duck];${voicePad}[duck]amix=inputs=2:duration=first:normalize=0,${loud}[pre]`
     : `[1:a]aresample=48000,${VOICE_STEREO},${loud}${trim.voice ? `,volume=${trim.voice}dB` : ''}[pre]`;
   if (!sounds.length) return `${voice};[pre]${LIMITER}[a]`;
   const mixIn = sounds.flatMap(({ tag, delays }) => delays.map((_, k) => `[${tag}d${k}]`));

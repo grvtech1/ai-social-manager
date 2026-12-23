@@ -29,7 +29,7 @@ import { AppError, conflict } from '../core/errors.js';
 import { canonicalJson, nowIso, sha256 } from '../core/util.js';
 
 // Change this when what a section preview shows changes, so an older kept preview is not answered for it.
-export const WINDOW_PREVIEW_VERSION = 1;
+export const WINDOW_PREVIEW_VERSION = 2;
 // Change this when what a section preview does with editor cards changes (which inserts it keeps, where they land); a preview made with cards is then made again.
 export const WINDOW_CARDS_VERSION = 1;
 const WINDOW_ASSET_ID = 'ast_window_preview';

@@ -26,6 +26,7 @@ import { AppError } from '../core/errors.js';
 import { durationOf, ffmpeg as realFfmpeg } from '../media/ffmpeg.js';
 import { PAN_FACTOR, DEFAULT_TARGET_LUFS } from '../media/hf-loudness.js';
 import { stripAbsPaths } from '../core/strip-paths.js';
+import { VOICE_OVER_MUSIC_DB } from '../media/audio-mix.js';
 
 export const AUDIO_MIX_LIMITS = Object.freeze({
   maxWavBytes: 150 * 1024 * 1024,
@@ -44,6 +45,10 @@ const DUCK_DB_DEFAULT = 9;
 const DUCK_DB_RANGE = [0, 24];
 const MUSIC_DB_RANGE = [-30, 6];
 const SFX_DB_RANGE = [-40, 6];
+// The duck the cap on a loud score counts on: audio_reel.py's own (about 6.9) for a stem ducked outside the app, else
+// this mix's duckDb (steady, the key is levelled), never more than the ducker was measured to give.
+const ALREADY_DUCKED_CREDIT_DB = 6;
+const MAX_DUCK_CREDIT_DB = 18;
 const SAMPLE_RATE = 48000;
 // The pan is finalizeHfAudio's own (PAN_FACTOR, imported): -3.01 dB per channel, mono voice into both channels.
 // Each ffmpeg pass of the mix gets the same generous limit (a long reel on this laptop can take minutes).
@@ -257,6 +262,30 @@ export function parseLoudnorm(stderr) {
   return m;
 }
 
+/** Integrated loudness of a checked WAV, read as a plain wav; NaN when it cannot be measured. */
+async function wavLufs(file, signal) {
+  try {
+    const { stderr } = await realFfmpeg([...WAV_INPUT_FLAGS, '-i', file, '-af', 'ebur128', '-f', 'null', '-'], { signal, timeoutMs: FFMPEG_PASS_TIMEOUT_MS });
+    return Number(stderr.slice(stderr.lastIndexOf('Summary:')).match(/I:\s*(-?[\d.]+) LUFS/)?.[1] ?? NaN);
+  } catch (err) {
+    if (signal?.aborted) throw signal.reason ?? err;
+    return Number.NaN; // the mix itself reports a file it cannot read
+  }
+}
+
+/**
+ * The plan with a score that would cover the voice turned down: under speech it stays 6 dB below it at any musicDb or
+ * duckDb. A score already that low, or a silent or unmeasured one, is left as given.
+ */
+async function holdUnderVoice(plan, signal) {
+  if (plan.music === null) return plan;
+  const [voice, music] = [await wavLufs(plan.voice, signal), await wavLufs(plan.music, signal)];
+  if (!(voice > -60 && music > -60)) return plan;
+  const credit = plan.alreadyDucked ? ALREADY_DUCKED_CREDIT_DB : Math.min(plan.duckDb, MAX_DUCK_CREDIT_DB);
+  const cap = Math.round((voice - VOICE_OVER_MUSIC_DB - music + credit) * 100) / 100;
+  return cap < plan.musicDb ? Object.freeze({ ...plan, musicDb: cap }) : plan;
+}
+
 /**
  * Mix the score and the SFX under the narration and master the result.
  *
@@ -284,7 +313,8 @@ export async function mixReelAudio({
   if (!isSafeNumber(seconds) || seconds <= 0 || seconds > limits.maxDurationS) {
     throw inputError(`The video length must be between 0 and ${limits.maxDurationS} s`);
   }
-  const plan = planMix({ audioMix, projectDir, voiceFile, durationS: seconds, limits, realpath: _realpath });
+  const asked = planMix({ audioMix, projectDir, voiceFile, durationS: seconds, limits, realpath: _realpath });
+  const plan = await holdUnderVoice(asked, signal);
 
   const rawWav = path.join(path.dirname(outWav), `${path.basename(outWav, path.extname(outWav))}.raw.wav`);
   const inputs = [plan.voice, ...(plan.music ? [plan.music] : []), ...plan.sfx.map((e) => e.file)];
