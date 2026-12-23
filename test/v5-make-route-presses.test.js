@@ -13,6 +13,7 @@ globalThis.document = { querySelector: () => null, addEventListener() {} };
 globalThis.window = { addEventListener() {}, location: { hash: '' } };
 globalThis.CSS ??= { escape: (s) => String(s) };
 const { mount } = await import('../public/v5/features/make/make.route.js');
+const { createActions } = await import('../public/v5/features/make/make.actions.js');
 
 async function open(t) {
   let answer = structuredClone(FIX.make);
@@ -46,6 +47,27 @@ async function open(t) {
   const click = async (dataset) => { onClick({ target: { dataset, closest() { return this; } } }); await settle(); };
   return { writes, click };
 }
+
+test('the file chooser stays locked until the upload of the chosen file has ended', async () => {
+  const line = { lineId: 'l1', look: 'riso', block: null, long3d: false };
+  const state = { versionId: 'ver_1', canWrite: true, shotPromotion: true, lines: [line], shots: [] };
+  let ui = { selected: 'l1', session: { changes: [], mixPickId: null } };
+  let chooserOpened = 0;
+  const upload = Promise.withResolvers();
+  const actions = createActions({
+    id: ID, get state() { return state; }, get ui() { return ui; }, set: (patch) => { ui = { ...ui, ...patch }; }, draw() {}, $: () => null,
+    choose: async () => { chooserOpened += 1; return [{ name: 'drawing.png', type: 'image/png' }]; },
+    calls: { reuse: () => upload.promise }, refresher: { wrote() {} }, poller: { resume() {}, kick() {} }, refreshAfterChange: async () => {},
+  });
+  const first = actions.reuse('l1');
+  await settle();
+  await actions.reuse('l1');
+  assert.equal(chooserOpened, 1, 'no second chooser while the file is on its way');
+  upload.resolve({});
+  await first;
+  await actions.reuse('l1');
+  assert.equal(chooserOpened, 2, 'free again when the upload has ended');
+});
 
 test('a double press on "Undo last change" takes back one change, not two', async (t) => {
   const p = await open(t);
