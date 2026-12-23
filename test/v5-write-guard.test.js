@@ -23,6 +23,16 @@ test('lost replies include the transport codes, a timeout and an unreadable resp
   for (const status of [400, 403, 409, 422]) assert.equal(lostReply({ status }), false);
 });
 
+test('a server error that says what went wrong is not a lost reply', async () => {
+  for (const err of [{ status: 503, code: 'media_timeout' }, { status: 500, code: 'render_failed' }, { status: 502, code: 'tailscale_failed' }]) {
+    assert.equal(lostReply(err), false, err.code);
+  }
+  for (const err of [{ status: 500, code: 'internal_error' }, { status: 500 }, { status: 502 }]) assert.equal(lostReply(err), true);
+  const { errorParts } = await import('../public/v5/features/make/make.api.js');
+  const real = errorParts({ status: 503, code: 'media_timeout', message: 'Saving this took too long and was stopped.', hint: 'Choose a smaller file, or try again.' });
+  assert.equal(real.message, 'Saving this took too long and was stopped.');
+});
+
 test('an edit locks only its own action through the queue, including a replacement button', async () => {
   const gate = editPresses();
   const first = { disabled: false };

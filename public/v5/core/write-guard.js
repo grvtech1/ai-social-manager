@@ -12,8 +12,11 @@ export function createWriteGuard(now = () => performance.now()) {
   };
 }
 
-// The transport may have lost a reply after the laptop took the change.
+// The transport may have lost a reply after the laptop took the change. A 5xx (or a 2xx)
+// is unknown only when it does not say what went wrong; a named error is shown as it is.
 export function lostReply(err) {
-  return err?.code === 'offline' || err?.code === 'timeout' || err?.status === 0
-    || err?.status === 408 || err?.status >= 500 || (err?.status >= 200 && err.status < 300);
+  const { code, status } = err ?? {};
+  if (code === 'offline' || code === 'timeout' || status === 0 || status === 408) return true;
+  const answered = status >= 500 || (status >= 200 && status < 300);
+  return answered && (!code || code === 'internal_error');
 }
