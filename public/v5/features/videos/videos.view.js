@@ -1,0 +1,69 @@
+// App v5 My videos: the renderers. Pure: model in, markup out (core/html.js escapes every value). No style attributes: classes are in css/videos.css.
+import { html } from '../../core/html.js';
+import { icon } from '../../ui/icons.js';
+import { STRINGS, fmt } from '../../strings/en.js';
+import { home as W } from '../../strings/en.home.js';
+import { PAGE } from './videos.model.js';
+
+const V = STRINGS.videos;
+const LIST = new Intl.ListFormat('en', { style: 'long', type: 'conjunction' });
+const PLATFORM_ICON = Object.freeze({ instagram: 'ig', youtube: 'yt', facebook: 'fb' });
+
+const headView = (note = '') => html`<h1 class="sec">${V.title}${note ? html` <span>${note}</span>` : ''}</h1>`;
+
+/** "3 videos match "gemini": 1 in Drafts, 2 in Posted", or the number of videos. */
+function countWords(page, search) {
+  if (!page.searching) return page.total === 1 ? V.countOne : fmt(V.count, { n: page.total });
+  const where = page.tabs.filter((t) => t.count).map((t) => fmt(V.matchIn, { n: t.count, tab: t.label })).join(', ');
+  return fmt(page.total === 1 ? V.matchOne : V.match, { n: page.total, q: search.trim(), where });
+}
+
+const tabView = (t, page) => html`<button type="button" class="vtab" data-tab="${t.key}" data-focus="tab-${t.key}" aria-pressed="${t.key === page.tab ? 'true' : 'false'}"${page.searching && !t.count ? html` disabled` : ''}>${t.label} <span class="n">${t.count}</span></button>`;
+
+const pictureView = (row) => (row.coverUrl
+  ? html`<span class="fr"><img src="${row.coverUrl}" alt="" loading="lazy" decoding="async"></span>`
+  : html`<span class="fr sc">${icon(row.tab === 'drafts' ? 'pen' : 'film')}</span>`);
+
+const platformsView = (keys) => (keys.length
+  ? html`${keys.map((k) => icon(PLATFORM_ICON[k], { small: true }))}<span class="sr"> ${fmt(V.onPlatforms, { platforms: LIST.format(keys.map((k) => STRINGS.post.platform[k])) })}</span>`
+  : '');
+
+/** One card. The action link covers the whole card; a video in Review keeps a small link to its Make or Edit screen. */
+function cardView(row) {
+  const id = encodeURIComponent(row.id);
+  const named = html`<span class="sr">: ${row.title}</span>`;
+  const second = row.workshop ? html`<a class="vl2" href="#/${row.workshop}/${id}">${V.workshop[row.workshop]}${named}</a>` : '';
+  return html`<li class="vc">${pictureView(row)}<h3 class="vname"${row.lang ? html` lang="${row.lang}"` : ''}>${row.title}</h3>
+<div class="m"><span class="chip ${row.tone}">${row.note}${platformsView(row.platforms)}</span>${row.date ? html`<time datetime="${row.at}">${row.date}</time>` : ''}</div>
+<div class="va"><a class="vl" href="#/${row.to}/${id}">${row.action}${named}</a>${second}</div></li>`;
+}
+
+const groupView = (g, tab) => html`${g.label ? html`<h2 class="vmonth">${g.label}</h2>` : ''}<ul class="vgrid ${tab}">${g.rows.map(cardView)}</ul>`;
+
+const moreView = (page) => (page.hidden
+  ? html`<div class="vmore"><button type="button" class="btn" data-more="videos">${fmt(V.showMore, { n: Math.min(PAGE, page.hidden) })}</button><span>${fmt(V.shownOf, { n: page.count - page.hidden, total: page.count })}</span></div>`
+  : '');
+
+/** The screen for loaded data: the tabs with their counts, and the cards of the one that is open. */
+export function pageView(page, { search = '' } = {}) {
+  if (page.searching && !page.total) return html`${headView()}<div class="board-state" role="status">${fmt(V.noMatch, { q: search.trim() })}</div>`;
+  if (!page.total) return html`${headView()}<div class="board-state"><span>${V.none}</span><a class="btn" href="#/home">${V.start}</a></div>`;
+  const cards = page.count ? page.groups.map((g) => groupView(g, page.tab)) : html`<p class="board-state">${page.tab === 'needs' ? V.nothingNeeded : V.empty}</p>`;
+  return html`${headView(countWords(page, search))}<div class="vtabs" role="group" aria-label="${V.tabs}">${page.tabs.map((t) => tabView(t, page))}</div>${cards}${moreView(page)}`;
+}
+
+/** The place of the cards while loading failed: the reason and Try again. */
+export const errorView = (why) => html`${headView()}<div class="board-state" role="alert"><span>${fmt(STRINGS.home.loadFailed, { why })}</span><button type="button" class="btn sm" data-retry>${STRINGS.home.retry}</button></div>`;
+
+/** The place of the cards until the first answer. */
+export const loadingView = () => html`${headView()}<p class="muted" role="status">${W.loading}</p>`;
+
+const lookFrame = (look) => (look.still
+  ? html`<span class="fr look-${look.key}"><span class="tag ${look.tag}">${look.label}</span></span>`
+  : html`<span class="fr txtcard"><span>${STRINGS.looks.text.sampleTop}<br><mark>${STRINGS.looks.text.sampleMark}</mark></span><span class="tag ${look.tag}">${look.label}</span></span>`);
+
+/** The 6 looks, with what each is best for: closed until he opens it. Display only. */
+export function looksView(looks) {
+  return html`<details class="looks-more"><summary>${V.looks} <span>${V.looksNote}</span></summary>
+<ul class="looks">${looks.map((l) => html`<li class="lk">${lookFrame(l)}<b>${l.label}</b><span class="d">${l.use}</span></li>`)}</ul></details>`;
+}

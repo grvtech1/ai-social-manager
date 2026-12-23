@@ -1,38 +1,63 @@
-// App v5: Videos. The whole board (4 columns, See all / Show fewer, the search of the top bar, Try again) and "Your looks" below it, both
-// from the Home they used to be on. The videos are the shared v2 app data: the same numbers Home and v2 show. Browser only.
+// App v5: Videos. Five tabs of cards over the shared v2 app data (the same videos Home and v2 count), the search of the top bar, Show more,
+// Try again, and "Your looks" in a closed section below. The open tab is in the address (?tab=). Browser only.
 import { getAppData } from '../../../v2/core/store.js';
+import { formatHash } from '../../../v2/core/route-parse.js';
 import { shellState } from '../../core/shell-state.js';
 import { html } from '../../core/html.js';
 import { createRedraw } from '../../core/redraw.js';
 import { icon } from '../../ui/icons.js';
 import { LOOKS } from '../home/home.model.js';
-import { buildBoard } from '../home/board.model.js';
-import { looksView, boardView, boardErrorView, boardLoadingView } from '../home/home.view.js';
+import { PAGE, videosPage } from './videos.model.js';
+import { errorView, loadingView, looksView, pageView } from './videos.view.js';
 
-const ROWS = 3; // rows a column shows before See all
+let left = null; // { tab, shown } he opened a video from: the way back ("My videos" has no tab in its address) shows it again, once
 
-/** The board's markup for the shared data's state. */
-function boardMarkup({ snapshot, status, error }, expanded, search) {
-  if (!snapshot) return status === 'error' ? boardErrorView(error ?? '') : boardLoadingView();
-  const board = buildBoard(snapshot.videos, { limit: Infinity, search });
-  const columns = board.columns.map((c) => (expanded.includes(c.key) ? c : Object.freeze({ ...c, rows: c.rows.slice(0, ROWS), hidden: Math.max(0, c.count - ROWS) })));
-  return boardView(Object.freeze({ ...board, columns }), { expanded, search });
+/** The place he opens at: the tab of the address, else the one he left through a card. */
+function startAt(tab) {
+  const back = left;
+  left = null;
+  return back && (!tab || tab === back.tab) ? back : { tab: tab ?? '', shown: PAGE };
 }
 
-export async function mount(view) {
-  view.innerHTML = String(html`<div class="wrap videos-page"><div id="board-slot"></div>${looksView(LOOKS)}</div>`);
-  const slot = view.querySelector('#board-slot');
+const isPaused = (snapshot) => snapshot.problems.some((p) => p.id === 'worker-paused');
+
+export async function mount(view, route) {
+  view.innerHTML = String(html`<div class="wrap videos-page"><div id="videos-slot"></div>${looksView(LOOKS)}</div>`);
+  const slot = view.querySelector('#videos-slot');
   const appData = getAppData();
-  let expanded = [];
-  const draw = createRedraw(slot, document); // writes only a changed board and keeps focus on the same button
-  const drawBoard = () => draw(String(boardMarkup(appData.store.get(), expanded, shellState.get().search)));
+  let { tab, shown } = startAt(route?.params?.tab);
+  let open = tab; // the tab on screen: while searching it can be another one than he chose
+  const draw = createRedraw(slot, document); // writes only a changed page and keeps focus on the same button
+
+  function drawPage() {
+    const { snapshot, status, error } = appData.store.get();
+    if (!snapshot) { draw(String(status === 'error' ? errorView(error ?? '') : loadingView())); return; }
+    const { search } = shellState.get();
+    const page = videosPage(snapshot.videos, { tab, search, shown, workerPaused: isPaused(snapshot) });
+    open = page.tab;
+    if (!page.searching) tab = page.tab; // it stays open when new data empties it
+    draw(String(pageView(page, { search })));
+  }
+
+  function openTab(key) {
+    tab = key;
+    shown = PAGE;
+    history.replaceState(history.state, '', formatHash({ name: 'videos', params: { tab } }));
+    drawPage();
+  }
+
+  function showMore() {
+    const before = slot.querySelectorAll('.vc').length;
+    shown += PAGE;
+    drawPage();
+    slot.querySelectorAll('.vc .vl')[before]?.focus(); // the first new card: the button may be gone
+  }
 
   slot.addEventListener('click', (ev) => {
-    const key = ev.target.closest('[data-more]')?.dataset.more;
-    if (key) {
-      expanded = expanded.includes(key) ? expanded.filter((k) => k !== key) : [...expanded, key];
-      drawBoard();
-    }
+    const key = ev.target.closest('[data-tab]')?.dataset.tab;
+    if (key) openTab(key);
+    if (ev.target.closest('[data-more]')) showMore();
+    if (ev.target.closest('.vc a')) left = { tab: open, shown };
     if (ev.target.closest('[data-retry]')) appData.load({ force: true });
   });
   // A cover whose file is gone shows the plain placeholder instead of a broken picture.
@@ -42,10 +67,14 @@ export async function mount(view) {
     frame.classList.add('sc');
     frame.innerHTML = String(icon('film'));
   }, true);
-  const stopData = appData.store.subscribe(drawBoard);
-  const stopSearch = shellState.subscribe((next, prev) => { if (next.search !== prev.search) drawBoard(); });
+  const stopData = appData.store.subscribe(drawPage);
+  const stopSearch = shellState.subscribe((next, prev) => {
+    if (next.search === prev.search) return;
+    shown = PAGE;
+    drawPage();
+  });
   const stopJobs = appData.start();
-  drawBoard();
+  drawPage();
 
   view.removeAttribute('aria-busy');
   return () => {

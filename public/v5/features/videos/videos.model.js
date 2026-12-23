@@ -1,0 +1,104 @@
+// App v5 My videos: every video under exactly one of five tabs, with the honest words of its chip and its one next action.
+// The stages are the shared status model's; only the split into tabs is this screen's own. Pure and immutable: no DOM, no network.
+import { failures, makingJobs, newestFirst, stage as stageOf } from '../../../v2/shared/status-model.js';
+import { columnOf, linkOf } from '../home/board.model.js';
+import { STRINGS, fmt } from '../../strings/en.js';
+
+const V = STRINGS.videos;
+const PLATFORM_NAME = STRINGS.post.platform;
+
+export const PAGE = 24; // cards at first, and what Show more adds
+export const TAB_KEYS = Object.freeze(['needs', 'drafts', 'making', 'ready', 'posted']);
+
+const TAB_OF_COLUMN = Object.freeze({ scripts: 'drafts', making: 'making', ready: 'ready', posted: 'posted' });
+const POST_WORDS = Object.freeze({ check: [V.note.postCheck, V.action.postCheck], open: [V.note.postHeld, V.action.postFix] });
+const DAY = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short' });
+const MONTH = new Intl.DateTimeFormat('en-GB', { month: 'long', year: 'numeric' });
+
+const inWords = (format, at) => (Number.isNaN(Date.parse(at)) ? '' : format.format(new Date(at)));
+
+/** '' when one of the jobs runs now, else why they do not: 'queued' or 'paused'. */
+function waitOf(jobs, workerPaused) {
+  if (jobs.some((j) => j.status === 'running')) return '';
+  return jobs.some((j) => j.status === 'queued') && !workerPaused ? 'queued' : 'paused';
+}
+
+/** A post only he can fix: the Post screen has the button. */
+function postPlace(failure) {
+  const [note, action] = POST_WORDS[failure.fix] ?? [V.note.postFailed, V.action.postFix];
+  return { tab: 'needs', tone: 'bad', to: 'post', note: fmt(note, { platform: PLATFORM_NAME[failure.platform] ?? V.aPost }), action };
+}
+
+function draftPlace(video, stage, workerPaused) {
+  const wait = stage === 'writing' ? waitOf(video.jobs.filter((j) => j.type === 'content.script'), workerPaused) : '';
+  const rejected = video.state === 'rejected';
+  return { tone: rejected ? 'warn' : '', note: V.note[wait || (rejected ? 'rejected' : stage)] };
+}
+
+/** { tab, note, tone, to, action } of one video. */
+function placeOf(video, workerPaused) {
+  const stage = stageOf(video);
+  const jobs = makingJobs(video);
+  const to = linkOf({ stage, editable: video.editable, fromRecording: video.fromRecording, failed: video.state === 'failed' }, columnOf(stage));
+  const tap = failures(video).find((f) => f.oneTap);
+  if (tap && tap.source !== 'render') return postPlace(tap);
+  if (tap && !jobs.length) return { tab: 'needs', tone: 'bad', to, note: V.note.stopped, action: V.action.stopped };
+  if (stage === 'review') return { tab: 'needs', tone: 'warn', to, note: V.note.review, action: V.action.review };
+  const base = { tab: TAB_OF_COLUMN[columnOf(stage)], tone: '', to, note: V.note[stage], action: V.action[stage] ?? V.action[to] };
+  if (base.tab === 'drafts') return { ...base, ...draftPlace(video, stage, workerPaused) };
+  if (base.tab === 'making') {
+    const wait = waitOf(jobs, workerPaused);
+    return { ...base, tone: wait ? '' : 'run', note: V.note[wait || stage] };
+  }
+  return stage === 'ready' ? { ...base, tone: 'ok' } : base;
+}
+
+/** The day a card shows: when it was posted, when it goes out, else when it last changed. */
+function whenOf(video, tab) {
+  const published = video.posts.filter((p) => p.state === 'published').map((p) => p.publishedAt).filter(Boolean);
+  if (tab === 'posted' && published.length) return published.reduce((a, b) => (a > b ? a : b));
+  const planned = video.posts.filter((p) => p.state === 'scheduled').map((p) => p.scheduledAt).filter(Boolean);
+  if (tab === 'ready' && planned.length) return planned.reduce((a, b) => (a < b ? a : b));
+  return video.updatedAt;
+}
+
+function toRow(video, workerPaused) {
+  const place = placeOf(video, workerPaused);
+  const at = whenOf(video, place.tab);
+  const platforms = place.tab === 'posted' ? Object.keys(PLATFORM_NAME).filter((k) => video.posts.some((p) => p.platform === k && p.state === 'published')) : [];
+  return Object.freeze({
+    ...place, id: video.id, title: video.title, lang: video.lang, coverUrl: video.coverUrl, at, date: inWords(DAY, at), platforms: Object.freeze(platforms),
+    workshop: place.to === 'review' ? (video.fromRecording ? 'edit' : 'make') : '', // where a video in Review has its shots or cuts changed
+  });
+}
+
+/** Posted: one group for each month, latest first. Any other tab: one group with no heading. */
+function groupsOf(rows, tab) {
+  if (tab !== 'posted') return Object.freeze([Object.freeze({ label: '', rows: Object.freeze(rows) })]);
+  const months = Map.groupBy(rows, (r) => inWords(MONTH, r.at) || V.earlier);
+  return Object.freeze([...months].map(([label, list]) => Object.freeze({ label, rows: Object.freeze(list) })));
+}
+
+/** The tab to show: the chosen one (while searching only when it has a match), else the first tab with a video. */
+function tabToShow(tabs, chosen, searching) {
+  const mine = tabs.find((t) => t.key === chosen);
+  if (mine && (mine.count || !searching)) return mine.key;
+  return (tabs.find((t) => t.count) ?? tabs[0]).key;
+}
+
+/**
+ * Video[] -> { total, searching, tab, tabs: [{ key, label, count }], groups: [{ label, rows }], count, hidden }. `tab` = the one he chose;
+ * `search` keeps the videos whose title holds it (any case), in every tab; `shown` = how many cards of the tab are drawn.
+ */
+export function videosPage(videos = [], { tab = '', search = '', shown = PAGE, workerPaused = false } = {}) {
+  const q = String(search ?? '').trim().toLowerCase();
+  const found = videos.filter((v) => stageOf(v) !== null && (!q || v.title.toLowerCase().includes(q)));
+  const rows = newestFirst(found).map((v) => toRow(v, workerPaused));
+  const tabs = Object.freeze(TAB_KEYS.map((key) => Object.freeze({ key, label: V.tab[key], count: rows.filter((r) => r.tab === key).length })));
+  const open = tabToShow(tabs, tab, q !== '');
+  const mine = rows.filter((r) => r.tab === open);
+  const sorted = open === 'posted' ? mine.toSorted((a, b) => (Date.parse(b.at) || 0) - (Date.parse(a.at) || 0)) : mine;
+  return Object.freeze({
+    total: rows.length, searching: q !== '', tab: open, tabs, count: mine.length, hidden: Math.max(0, mine.length - shown), groups: groupsOf(sorted.slice(0, shown), open),
+  });
+}

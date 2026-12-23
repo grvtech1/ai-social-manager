@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 const DIR = path.resolve('public/v5/css');
-const FILES = ['tokens.css', 'base.css', 'components.css', 'home.css', 'post.css', 'edit.css', 'script.css', 'make.css', 'results.css', 'review.css', 'settings.css']; // UI3 Settings; P1C: the Edit screen; P1B: the Script screen; P1D: the Make screen
+const FILES = ['tokens.css', 'base.css', 'components.css', 'home.css', 'videos.css', 'post.css', 'edit.css', 'script.css', 'make.css', 'results.css', 'review.css', 'settings.css']; // UI3 Settings; P1C: the Edit screen; P1B: the Script screen; P1D: the Make screen
 const FAINT = '#6F6D66';
 // The only selectors that may have a dark background: small controls, never a surface.
 const DARK_OK = ['.mark', '.nav a[aria-current="page"]', '.btn.k', '.pick .k', '.tg.on .trk'];
@@ -121,7 +121,7 @@ test('no dark backgrounds: only the logo mark, the place he is at in the top bar
     }
   }
   assert.deepEqual(hits, []);
-  const surfaces = rules(css).filter((r) => /^(?:html|body|\.top|\.wrap|\.col|\.prompt|\.lk|\.vi|\.band)$/.test(r.selector));
+  const surfaces = rules(css).filter((r) => /^(?:html|body|\.top|\.wrap|\.vc|\.prompt|\.lk|\.band)$/.test(r.selector));
   assert.ok(surfaces.length >= 5, 'the page surfaces are styled');
 });
 
@@ -161,7 +161,7 @@ test('fonts come from /v2/fonts (files that exist); no v2 stylesheet and no web 
   for (const u of urls.filter((x) => x.startsWith('/v5/looks/'))) assert.ok(fs.existsSync(path.resolve('public', u.slice(1))), u);
 });
 
-// ---- phones (390 px): one column of videos, 2 looks per row, stacked banners and heads, no Ctrl K hint ----
+// ---- phones (390 px): 2 videos and 2 looks per row, stacked banners and heads, no Ctrl K hint ----
 test('a phone media query lays out Home for 390 px', () => {
   const blocks = [];
   for (const f of FILES) {
@@ -179,7 +179,7 @@ test('a phone media query lays out Home for 390 px', () => {
   }
   assert.ok(blocks.length > 0, 'a phone breakpoint (max-width 500-699px) exists');
   const phone = Object.fromEntries(rules(blocks.join('\n')).map((r) => [r.selector, r.decls]));
-  assert.match(phone['.board']?.['grid-template-columns'] ?? '', /^(minmax\(0,\s*1fr\)|1fr)$/, 'the board is one column');
+  assert.match(phone['.vgrid']?.['grid-template-columns'] ?? '', /^repeat\(2,/, 'the videos are 2 columns');
   assert.match(phone['.looks']?.['grid-template-columns'] ?? '', /^repeat\(2,/, 'the looks are 2 columns');
   assert.equal(phone['.kbd']?.display, 'none', 'the Ctrl K hint is hidden');
   assert.ok(phone['.band-row .fix'], 'the fix text has its own phone rule');

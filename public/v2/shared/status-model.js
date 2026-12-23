@@ -101,13 +101,16 @@ const LIVE_ELSEWHERE = new Set(['uploading', 'scheduled', 'approved', 'failed'])
 const hasOpenPosts = (video) => video.posts.some((p) => p.state !== 'cancelled');
 const isLive = (video) => video.state === 'published' || (LIVE_ELSEWHERE.has(video.state) && video.posts.some((p) => p.state === 'published'));
 
+/** The queued, running or paused jobs that make this video (its voice, shots, render or checks). */
+export const makingJobs = (video) => video.jobs.filter((j) => MAKING_JOB.test(j.type));
+
 /** The one stage of a video (null only for a cancelled one). An unknown state shows as an idea: visible, never dropped. */
 export function stage(video) {
   const s = video.state;
   if (s === 'cancelled') return null;
   if (BEFORE_APPROVAL.has(s)) {
     if (video.jobs.some((j) => j.type === 'content.script')) return 'writing';
-    if (MAKING_STATES.has(s) && video.jobs.some((j) => MAKING_JOB.test(j.type))) return 'editing';
+    if (MAKING_STATES.has(s) && makingJobs(video).length) return 'editing';
   }
   if (isLive(video)) return video.learned ? 'learned' : 'live';
   if (s === 'failed') return hasOpenPosts(video) ? 'ready' : 'editing';

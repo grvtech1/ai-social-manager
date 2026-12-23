@@ -2,17 +2,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildVideos } from '../public/v2/shared/status-model.js';
-import { buildBoard } from '../public/v5/features/home/board.model.js';
 import { nextItems } from '../public/v5/features/home/next.model.js';
-import { boardView } from '../public/v5/features/home/home.view.js';
+import { videosPage } from '../public/v5/features/videos/videos.model.js';
+import { pageView } from '../public/v5/features/videos/videos.view.js';
 import { reviewModel } from '../public/v5/features/review/review.model.js';
 import { reviewView } from '../public/v5/features/review/review.view.js';
 import { RECORDING_PROVIDER } from '../src/content/recording-origin.js';
 
 const item = (over) => ({ id: 'c1', title: 'Clip', state: 'failed', updated_at: '2026-12-01T10:00:00Z', current_version_id: 'v1', ...over });
-const board = (over, jobs = []) => String(boardView(buildBoard(buildVideos({ items: [item(over)], jobs }))));
+const board = (over, jobs = []) => String(pageView(videosPage(buildVideos({ items: [item(over)], jobs }))));
 
-test('a failed video on the board opens Review, with Make or Edit as the second link', () => {
+test('a failed video in My videos opens Review, with Make or Edit as the second link', () => {
   assert.match(board({}), /class="vl" href="#\/review\/c1"/);
   assert.match(board({}), /class="vl2" href="#\/make\/c1"/);
   assert.match(board({ fromRecording: true }), /class="vl" href="#\/review\/c1"[\s\S]*class="vl2" href="#\/edit\/c1"/);
@@ -21,7 +21,7 @@ test('a failed video on the board opens Review, with Make or Edit as the second 
 test('a video still being made, or failed on a platform only, opens the screen it did before', () => {
   assert.match(board({ state: 'scripted' }, [{ id: 'j', type: 'content.render', status: 'running', payload: { contentId: 'c1' } }]), /class="vl" href="#\/make\/c1"/);
   const posts = [{ id: 'p', content_id: 'c1', platform: 'youtube', state: 'failed', version_id: 'v1' }];
-  assert.match(String(boardView(buildBoard(buildVideos({ items: [item()], posts })))), /class="vl" href="#\/post\/c1"/);
+  assert.match(String(pageView(videosPage(buildVideos({ items: [item()], posts })))), /class="vl" href="#\/post\/c1"/);
 });
 
 test('Review of a video that was not made links to the screen where its shots or cuts are changed', () => {
@@ -36,7 +36,7 @@ test('Review of a video that was not made links to the screen where its shots or
 
 test('a failed video that was scheduled once: its cancelled posts do not hide the reason and the way to make it again', () => {
   const posts = [{ id: 'p', content_id: 'c1', platform: 'youtube', state: 'cancelled', version_id: 'v1' }];
-  assert.match(String(boardView(buildBoard(buildVideos({ items: [item()], posts })))), /class="vl" href="#\/review\/c1"/);
+  assert.match(String(pageView(videosPage(buildVideos({ items: [item()], posts })))), /class="vl" href="#\/review\/c1"/);
   const [next] = nextItems({ videos: buildVideos({ items: [item()], posts }) });
   assert.deepEqual([next.kind, next.to], ['failed', 'review']);
   const detail = { item: { id: 'c1', title: 'Clip', state: 'failed', current_version_id: 'v1' }, version: { id: 'v1', package: {} }, render: null };

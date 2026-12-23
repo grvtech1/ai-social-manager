@@ -4,8 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildVideos } from '../public/v2/shared/status-model.js';
 import { html, raw, esc } from '../public/v5/core/html.js';
-import { bandView, looksView, boardView, promptView } from '../public/v5/features/home/home.view.js';
-import { buildBoard } from '../public/v5/features/home/board.model.js';
+import { bandView, promptView } from '../public/v5/features/home/home.view.js';
 import { LOOKS, preflightRows } from '../public/v5/features/home/home.model.js';
 import { topBarView } from '../public/v5/ui/top-bar.js';
 import { aiPick } from '../public/v5/ui/ai-pick.js';
@@ -48,47 +47,6 @@ test('bandView: a screen reader hears how many rows block making videos; nothing
   assert.match(chip(String(bandView(rows('warn', 'warn', 'block')))), /Setup needs 3 things<\/span><span class="sr">, 1 blocks making videos<\/span>/);
   assert.match(chip(String(bandView(rows('block', 'block', 'warn')))), /<span class="sr">, 2 block making videos<\/span>/);
   assert.doesNotMatch(chip(String(bandView(rows('warn', 'warn')))), /class="sr"|block making/);
-});
-
-test('looksView: 6 looks, each frame by class (no inline picture), Paper drawing included, the text card drawn', () => {
-  const out = String(looksView(LOOKS));
-  assert.equal((out.match(/class="lk"/g) ?? []).length, 6);
-  for (const k of ['face', '3d', 'screen', 'riso', 'clip']) assert.match(out, new RegExp(`fr look-${k}`));
-  assert.match(out, /Paper drawing/);
-  assert.match(out, /txtcard/);
-  noStyle(out);
-});
-
-test('boardView: 4 columns with counts; titles escaped with their lang; covers as <img>; See all when more', () => {
-  const items = [
-    { id: 'a', title: '<script>x</script>', state: 'idea', language: 'hinglish', updated_at: '2026-12-01' },
-    ...[1, 2, 3, 4].map((n) => ({ id: `p${n}`, title: `Posted ${n}`, state: 'published', updated_at: `2026-12-0${n}`, coverUrl: `/files/media/p${n}/cover.png` })),
-  ];
-  const out = String(boardView(buildBoard(buildVideos({ items }))));
-  assert.equal((out.match(/class="col"/g) ?? []).length, 4);
-  assert.match(out, /&lt;script&gt;x&lt;\/script&gt;/);
-  assert.doesNotMatch(out, /<script>/);
-  assert.match(out, /lang="hi-Latn"/);
-  assert.match(out, /<img src="\/files\/media\/p4\/cover.png" alt=""/);
-  assert.match(out, /data-more="posted"[^>]*>See all 4</);
-  assert.match(out, /Nothing here yet/);
-  noStyle(out);
-});
-
-test('boardView: a video in "Ready to post" links to its Post screen; other columns do not', () => {
-  const items = [
-    { id: 'cnt_ready&1', title: 'Approved one', state: 'approved', updated_at: '2026-12-02' },
-    { id: 'cnt_idea', title: 'An idea', state: 'idea', updated_at: '2026-12-01' },
-  ];
-  const out = String(boardView(buildBoard(buildVideos({ items }))));
-  assert.match(out, /<a class="vl" href="#\/post\/cnt_ready%261">Approved one<\/a>/);
-  assert.doesNotMatch(out, /#\/post\/cnt_idea/);
-  noStyle(out);
-});
-
-test('boardView: a search with no hits says so', () => {
-  const out = String(boardView(buildBoard([], { search: 'zzz' }), { search: 'zzz' }));
-  assert.match(out, /No video matches &quot;zzz&quot;/);
 });
 
 test('promptView: a labelled textarea and the main button; busy disables it; a message shows', () => {

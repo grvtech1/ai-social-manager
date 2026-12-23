@@ -16,7 +16,9 @@ import { editTopView, editHeadView, bandsView, statePageView, summaryText, editS
 import { pacingView } from '../public/v5/features/edit/pacing.view.js';
 import { takeTimeAt, keepFailure, seekTimeFor } from '../public/v5/features/edit/pacing.model.js';
 import { focusKey } from '../public/v5/features/edit/controls.model.js';
-import { boardView } from '../public/v5/features/home/home.view.js';
+import { buildVideos } from '../public/v2/shared/status-model.js';
+import { videosPage } from '../public/v5/features/videos/videos.model.js';
+import { pageView } from '../public/v5/features/videos/videos.view.js';
 import { postTopView } from '../public/v5/features/post/post.view.js';
 import { PKG, TAKE, RULES, WORDS, deepFreeze } from './v5-edit-fixture.js';
 
@@ -262,12 +264,11 @@ test('editTopView: back to My videos, the title (escaped), the stage track with 
 });
 
 test('Home: a video being made from his recording links to Edit; any other video being made links to Make (P1D D8); Post: "Back to edit"', () => {
-  const row = { id: 'cnt_1', title: 'Rec', lang: '', coverUrl: null, stage: 'editing', note: 'Being made now', tone: '', editable: true, fromRecording: true };
-  const board = (rows) => ({ total: rows.length, searching: false, columns: [{ key: 'making', label: 'Being made', count: rows.length, hidden: 0, rows }] });
-  assert.match(String(boardView(board([row]))), /href="#\/edit\/cnt_1"/);
-  const script = String(boardView(board([{ ...row, id: 'cnt_2', title: 'Script video', editable: false, fromRecording: false }])));
+  const made = (id, title, over) => String(pageView(videosPage(buildVideos({ items: [{ id, title, state: 'scripted', updated_at: '2026-12-01', ...over }], jobs: [{ id: 'j', type: 'content.render', status: 'running', payload: { contentId: id } }] }))));
+  assert.match(made('cnt_1', 'Rec', { editable: true, fromRecording: true }), /href="#\/edit\/cnt_1"/);
+  const script = made('cnt_2', 'Script video', {});
   assert.doesNotMatch(script, /href="#\/edit\//, 'a script video would land on "not split into sentences"');
-  assert.match(script, /href="#\/make\/cnt_2"[^>]*>Script video</);
+  assert.match(script, /href="#\/make\/cnt_2"[^>]*>See progress</);
   assert.match(String(postTopView({ title: 'Rec', id: 'cnt_1' })), /href="#\/edit\/cnt_1"[^>]*>.*Back to edit/s);
   assert.doesNotMatch(String(postTopView({ title: 'Rec' })), /Back to edit/, 'no id, no link');
 });

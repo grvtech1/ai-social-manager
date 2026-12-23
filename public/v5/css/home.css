@@ -1,4 +1,4 @@
-/* App v5 Home (the one thing now, the week, after this, the side column) and Videos (the board and the looks). No inline styles: the CSP blocks them. */
+/* App v5 Home (the one thing now, the week, after this, the side column). No inline styles: the CSP blocks them. */
 .wrap { max-width: 1240px; margin: 0 auto; padding: 0 28px 40px; }
 
 /* preflight band: one small chip that opens the list; block rows in the warning yellow, warn rows lighter */
@@ -28,58 +28,16 @@ h1.sec, h2.sec { font-size: 20px; font-weight: 900; letter-spacing: -.02em; marg
 h1.sec span, h2.sec span { font-size: 13px; font-weight: 400; color: var(--muted); letter-spacing: 0; }
 h1.sec { font-size: 32px; }
 
-/* looks */
-.looks { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; list-style: none; }
-.lk { background: var(--card); border-radius: 18px; box-shadow: var(--sh); padding: 8px 8px 12px; }
-.lk .fr { aspect-ratio: 4 / 5; border-radius: 12px; }
-.lk b { display: block; font-size: 14px; margin: 9px 4px 0; }
-.lk .d { display: block; font-size: 12px; color: var(--muted); margin: 2px 4px 0; line-height: 1.35; }
-.look-face { background-image: url('/v5/looks/face.jpg'); }
-.look-3d { background-image: url('/v5/looks/d3a.jpg'); background-position: center 40%; }
-.look-screen { background-image: url('/v5/looks/scr.jpg'); background-position: center 30%; }
-.look-riso { background-image: url('/v5/looks/riso.jpg'); background-position: center 30%; }
-.look-clip { background-image: url('/v5/looks/clip.jpg'); }
-
-/* board */
-.board { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
-.col { background: rgba(255,255,255,.65); border: 1px solid var(--line); border-radius: 22px; padding: 12px; display: flex; flex-direction: column; min-height: 160px; }
-.ch { display: flex; align-items: center; justify-content: space-between; padding: 2px 4px 10px; }
-.ch b { font-size: 14px; }
-.ch .ct { font-size: 12.5px; font-weight: 700; color: var(--muted); background: var(--well); border-radius: 99px; padding: 2px 8px; }
-.vis { list-style: none; display: grid; gap: 6px; }
-.vi { display: grid; grid-template-columns: 50px minmax(0, 1fr); gap: 10px; align-items: center; padding: 8px; border-radius: 14px; background: var(--card); }
-.vi .fr { width: 50px; height: 70px; border-radius: 9px; }
-.vi .fr.sc { background: var(--cream); border: 1px dashed var(--dash-soft); display: grid; place-items: center; color: var(--muted); box-shadow: none; }
-.vi b { font-size: 13px; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.vi .vl:hover { text-decoration: underline; text-underline-offset: 3px; }
-/* A Posted video has no other control: the whole card opens its Post screen. */
-.vi { position: relative; }
-.vi .vl2 { display: inline-flex; align-items: center; min-height: 44px; font-size: 12.5px; font-weight: 700; color: var(--ink2); text-decoration: underline; text-underline-offset: 3px; }
-.vi .vl.go::after { content: ''; position: absolute; inset: 0; border-radius: 14px; }
-.vi .m { font-size: 12px; color: var(--muted); margin-top: 3px; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
-.more { margin-top: auto; padding-top: 10px; align-self: center; font-size: 12.5px; font-weight: 700; color: var(--muted); }
-.more:hover { color: var(--ink); }
 .empty { padding: 14px 4px; font-size: 13px; color: var(--muted); }
 .board-state { padding: 18px; border-radius: 22px; background: var(--card); box-shadow: var(--sh); display: flex; gap: 12px; align-items: center; }
 
-@media (max-width: 1100px) {
-  .looks { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .board { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-}
-
-/* phones: one video column per row, 2 looks per row, banner fix under its message, section note under its heading */
+/* phones: banner fix under its message, section note under its heading */
 @media (max-width: 640px) {
   .wrap { padding: 0 16px 32px; }
   .band-row { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; column-gap: 10px; row-gap: 4px; }
   .band-row .fix { grid-column: 2; margin-left: 0; padding-left: 0; text-align: left; }
   h2.sec { flex-direction: column; align-items: flex-start; gap: 2px; }
   h1.sec { flex-direction: column; align-items: flex-start; gap: 2px; }
-  .looks { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-  .txtcard { font-size: 18px; padding-bottom: 34px; }
-  .board { grid-template-columns: minmax(0, 1fr); }
-  .col { min-height: 0; }
-  .more { min-height: 44px; padding: 0 16px; }
-  .vi .vl { display: flex; align-items: center; min-height: 44px; }
 }
 
 /* ---- Home ---- */

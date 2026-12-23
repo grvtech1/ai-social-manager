@@ -1,0 +1,150 @@
+// App v5 My videos: which tab a video is under, the honest words of its chip, the search across tabs, Show more and the months of Posted.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { STAGES, buildVideos, makingJobs, snapshot } from '../public/v2/shared/status-model.js';
+import { PAGE, TAB_KEYS, videosPage } from '../public/v5/features/videos/videos.model.js';
+
+const item = (id, state, extra = {}) => ({ id, title: `Video ${id}`, state, updated_at: '2026-12-01T10:00:00Z', current_version_id: `v-${id}`, ...extra });
+const job = (contentId, status, type = 'content.render') => ({ id: `j-${contentId}-${status}`, type, status, payload: { contentId } });
+const post = (contentId, platform, state, extra = {}) => ({ id: `p-${contentId}-${platform}`, content_id: contentId, platform, state, version_id: `v-${contentId}`, ...extra });
+const page = (data, opts) => videosPage(buildVideos(data), opts);
+const rowsOf = (p) => p.groups.flatMap((g) => g.rows);
+const only = (data, tab, opts) => { const rows = rowsOf(page(data, { tab, ...opts })); assert.equal(rows.length, 1, `one video under ${tab}`); return rows[0]; };
+const countsOf = (p) => Object.fromEntries(p.tabs.map((t) => [t.key, t.count]));
+
+test('five tabs, in order; every video is under exactly one, a cancelled one under none', () => {
+  assert.deepEqual([...TAB_KEYS], ['needs', 'drafts', 'making', 'ready', 'posted']);
+  const states = ['idea', 'researched', 'expired', 'scripted', 'rejected', 'rendered', 'review_required', 'approved', 'scheduled', 'uploading', 'published', 'failed', 'cancelled', 'something_new'];
+  const p = page({ items: states.map((s) => item(s, s)) });
+  assert.deepEqual(p.tabs.map((t) => t.label), ['Needs you', 'Drafts', 'Making', 'Ready', 'Posted']);
+  assert.equal(p.total, states.length - 1);
+  assert.equal(p.tabs.reduce((n, t) => n + t.count, 0), p.total);
+  assert.deepEqual(countsOf(p), { needs: 3, drafts: 6, making: 0, ready: 3, posted: 1 });
+  assert.ok(Object.isFrozen(p) && Object.isFrozen(p.tabs) && Object.isFrozen(p.groups));
+});
+
+test('a video that could not be made needs him and says Stopped; it is never "Being made now"', () => {
+  const data = { items: [item('a', 'failed')] };
+  const row = only(data, 'needs');
+  assert.deepEqual([row.note, row.tone, row.to, row.action, row.workshop], ['Stopped', 'bad', 'review', 'See why', 'make']);
+  assert.equal(countsOf(page(data)).making, 0);
+  const cancelled = { ...data, posts: [post('a', 'youtube', 'cancelled')] };
+  assert.equal(only(cancelled, 'needs').note, 'Stopped');
+});
+
+test('Making: only a running job is "Being made now"; queued is in line, paused is paused', () => {
+  const note = (status, opts) => only({ items: [item('a', 'scripted')], jobs: [job('a', status)] }, 'making', opts).note;
+  assert.equal(note('running'), 'Being made now');
+  assert.equal(note('queued'), 'Waiting in line');
+  assert.equal(note('paused'), 'Paused');
+  assert.equal(note('queued', { workerPaused: true }), 'Paused', 'all background work is paused');
+  assert.equal(note('running', { workerPaused: true }), 'Being made now', 'a job that already runs goes on');
+  const both = { items: [item('a', 'scripted')], jobs: [job('a', 'queued'), job('a', 'running', 'voice.generate')] };
+  assert.equal(only(both, 'making').note, 'Being made now');
+  const other = { items: [item('a', 'scripted')], jobs: [job('a', 'queued'), job('a', 'running', 'content.other')] };
+  assert.equal(only(other, 'making').note, 'Waiting in line', 'a running job that makes nothing does not count');
+});
+
+test('a failed video that is being made again is under Making, and opens Review where it was started', () => {
+  const row = only({ items: [item('a', 'failed')], jobs: [job('a', 'running')] }, 'making');
+  assert.deepEqual([row.note, row.to], ['Being made now', 'review']);
+});
+
+test('a script still in line does not say it is being written', () => {
+  const note = (status) => only({ items: [item('a', 'idea')], jobs: [job('a', status, 'content.script')] }, 'drafts').note;
+  assert.equal(note('running'), 'Writing the script now');
+  assert.equal(note('queued'), 'Waiting in line');
+  assert.equal(note('paused'), 'Paused');
+});
+
+test('a post only he can fix brings its video to Needs you and opens Post; one the app retries does not', () => {
+  const live = (state, extra) => ({ items: [item('a', 'published')], posts: [post('a', 'youtube', 'published'), post('a', 'facebook', state, extra)] });
+  const failed = only(live('failed'), 'needs');
+  assert.deepEqual([failed.note, failed.tone, failed.to, failed.action], ['Facebook not posted', 'bad', 'post', 'Fix the post']);
+  assert.equal(only(live('held_for_review'), 'needs').note, 'Facebook is on hold');
+  const check = only(live('uploading', { needsManualCheck: true }), 'needs');
+  assert.deepEqual([check.note, check.action], ['Check Facebook', 'Check the post']);
+  assert.equal(countsOf(page(live('scheduled', { last_error: 'busy' }))).posted, 1);
+});
+
+test('the chip and the next action of every other stage', () => {
+  const see = (state, tab, extra) => { const r = only({ items: [item('a', state, extra)] }, tab); return [r.note, r.to, r.action]; };
+  assert.deepEqual(see('rendered', 'needs'), ['Needs your check', 'review', 'Check it']);
+  assert.deepEqual(see('idea', 'drafts'), ['Waiting for a script', 'script', 'Open the idea']);
+  assert.deepEqual(see('scripted', 'drafts'), ['Script ready', 'script', 'Open the script']);
+  assert.deepEqual(see('scripted', 'drafts', { editable: true }), ['Script ready', 'edit', 'Open the edit']);
+  assert.deepEqual(see('rejected', 'drafts'), ['Not approved', 'script', 'Open the script']);
+  assert.deepEqual(see('approved', 'ready'), ['Ready to post', 'post', 'Post it']);
+  assert.deepEqual(see('scheduled', 'ready'), ['Scheduled', 'post', 'See the plan']);
+  assert.deepEqual(see('uploading', 'ready'), ['Posting now', 'post', 'See the post']);
+  assert.deepEqual(see('published', 'posted'), ['Posted', 'post', 'See the post']);
+});
+
+test('a video being made opens Make, or Edit when it starts from his recording', () => {
+  const to = (extra) => only({ items: [item('a', 'scripted', extra)], jobs: [job('a', 'running')] }, 'making').to;
+  assert.equal(to({}), 'make');
+  assert.equal(to({ editable: true }), 'make', 'a lines video from a script');
+  assert.equal(to({ editable: true, fromRecording: true }), 'edit');
+});
+
+test('it opens on Needs you when something needs him, else on the first tab with a video; a chosen tab stays, even when it empties', () => {
+  const all = { items: [item('a', 'approved'), item('b', 'rendered')] };
+  assert.equal(page(all).tab, 'needs');
+  assert.equal(page({ items: [item('a', 'approved')] }).tab, 'ready');
+  assert.equal(page({ items: [] }).tab, 'needs');
+  assert.equal(page(all, { tab: 'ready' }).tab, 'ready');
+  assert.equal(page(all, { tab: 'posted' }).tab, 'posted');
+  assert.equal(page(all, { tab: 'nope' }).tab, 'needs', 'an unknown tab in the address');
+});
+
+test('the search counts matches in every tab and shows a tab that has one', () => {
+  const data = { items: [item('a', 'idea', { title: 'Gemini tricks' }), item('b', 'published', { title: 'Free gemini' }), item('c', 'approved', { title: 'Other' })] };
+  const p = page(data, { tab: 'ready', search: '  GEMINI ' });
+  assert.equal(p.searching, true);
+  assert.equal(p.total, 2);
+  assert.deepEqual(countsOf(p), { needs: 0, drafts: 1, making: 0, ready: 0, posted: 1 });
+  assert.equal(p.tab, 'drafts', 'the chosen tab has no match');
+  assert.equal(page(data, { tab: 'posted', search: 'gemini' }).tab, 'posted', 'the chosen tab has one');
+  assert.equal(page(data, { tab: 'ready', search: ' ' }).searching, false);
+  assert.equal(page(data, { search: 'zzz' }).total, 0);
+});
+
+test('24 cards at first, newest first, and how many are left', () => {
+  assert.equal(PAGE, 24);
+  const data = { items: Array.from({ length: 30 }, (_, i) => item(`n${i}`, 'scripted', { updated_at: new Date(Date.UTC(2026, 10, 1 + i)).toISOString() })) };
+  const first = page(data);
+  assert.equal(rowsOf(first).length, 24);
+  assert.equal(first.hidden, 6);
+  assert.equal(rowsOf(first)[0].id, 'n29');
+  const more = page(data, { shown: 48 });
+  assert.deepEqual([rowsOf(more).length, more.hidden], [30, 0]);
+});
+
+test('Posted is grouped by the month it was posted, latest first; the other tabs are one group', () => {
+  const posted = (id, at) => [item(id, 'published', { updated_at: '2026-12-20T10:00:00Z' }), post(id, 'youtube', 'published', { published_at: at })];
+  const rows = [posted('a', '2026-10-05T10:00:00Z'), posted('b', '2026-12-05T10:00:00Z'), posted('c', '2026-12-15T10:00:00Z')];
+  const p = page({ items: rows.map((r) => r[0]), posts: rows.map((r) => r[1]) });
+  assert.deepEqual(p.groups.map((g) => [g.label, g.rows.map((r) => r.id)]), [['December 2026', ['c', 'b']], ['October 2026', ['a']]]);
+  assert.equal(p.groups[0].rows[0].date, '15 Dec');
+  assert.deepEqual(page({ items: [item('d', 'idea')] }).groups.map((g) => g.label), ['']);
+  assert.deepEqual(page({ items: [item('d', 'published', { updated_at: '' })] }).groups.map((g) => [g.label, g.rows[0].date]), [['Earlier', '']]);
+});
+
+test('a posted video names its platforms; a scheduled one shows the day it goes out', () => {
+  const data = { items: [item('x', 'published')], posts: [post('x', 'instagram', 'published'), post('x', 'youtube', 'published')] };
+  assert.deepEqual([...only(data, 'posted').platforms], ['instagram', 'youtube']);
+  const plan = { items: [item('y', 'scheduled')], posts: [post('y', 'instagram', 'scheduled', { scheduled_at: '2026-12-26T10:00:00Z' }), post('y', 'youtube', 'scheduled', { scheduled_at: '2026-12-25T10:00:00Z' })] };
+  assert.equal(only(plan, 'ready').date, '25 Dec');
+});
+
+test('only a same-origin cover reaches a card', () => {
+  assert.equal(only({ items: [item('a', 'approved', { coverUrl: '/files/media/a/cover.png' })] }, 'ready').coverUrl, '/files/media/a/cover.png');
+  assert.equal(only({ items: [item('a', 'approved', { coverUrl: 'https://evil.example/x.png' })] }, 'ready').coverUrl, null);
+});
+
+test('the shared stages and counts are untouched: a failed video is still "editing" for the other screens', () => {
+  const videos = buildVideos({ items: [item('a', 'failed'), item('b', 'scripted')], jobs: [job('b', 'queued')] });
+  assert.equal(snapshot({ videos }).counts.editing, 2);
+  assert.ok(STAGES.includes('editing'));
+  assert.deepEqual(makingJobs(videos[1]).map((j) => j.status), ['queued']);
+});

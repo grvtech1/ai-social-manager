@@ -12,7 +12,9 @@ import { pointed } from '../public/v5/features/post/post.links.js';
 import { reasonNoOk } from '../public/v5/features/post/decide.wire.js';
 import { detailOf } from './v5-post-decide-standin.mjs';
 import { STRINGS } from '../public/v5/strings/en.js';
-import { boardView } from '../public/v5/features/home/home.view.js';
+import { buildVideos } from '../public/v2/shared/status-model.js';
+import { videosPage } from '../public/v5/features/videos/videos.model.js';
+import { pageView } from '../public/v5/features/videos/videos.view.js';
 import { POST_STATES } from '../src/publishing/post-states.js';
 
 const TZ = 'Asia/Kolkata';
@@ -310,11 +312,10 @@ test('cover and caption editing go only when every post is already on its platfo
   assert.equal(settled([{ canPost: true, fix: null }], statesOf([post()])), false);
 });
 
-test('the Home Posted column opens the Post screen; the Making column does not', () => {
-  const row = (id) => ({ id, title: `Video ${id}`, note: 'n', tone: '', lang: '', editable: false, fromRecording: false });
-  const col = (key, id) => ({ key, label: key, count: 1, hidden: 0, rows: [row(id)] });
-  const markup = String(boardView({ total: 2, searching: false, columns: [col('posted', 'cnt_done'), col('making', 'cnt_work')] }));
-  assert.match(markup, /<a class="vl go" href="#\/post\/cnt_done">/);
+test('a posted video in My videos opens the Post screen; one being made does not', () => {
+  const videos = buildVideos({ items: [{ id: 'cnt_done', title: 'Done', state: 'published' }, { id: 'cnt_work', title: 'Work', state: 'scripted' }], jobs: [{ id: 'j', type: 'content.render', status: 'running', payload: { contentId: 'cnt_work' } }] });
+  const markup = ['posted', 'making'].map((tab) => String(pageView(videosPage(videos, { tab })))).join('');
+  assert.match(markup, /<a class="vl" href="#\/post\/cnt_done">/);
   assert.ok(!markup.includes('#/post/cnt_work'));
 });
 
