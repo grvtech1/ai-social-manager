@@ -10,12 +10,14 @@ import { assertOpen } from '../looks/apply-service.js';
 import { isRecordingOrigin } from './recording-origin.js';
 import { addVersion, currentVersion, getItem } from './store.js';
 import { saveAndRender } from './presenter-actions.js';
-import { HOLD, lineVoiceKind } from './line-edit-voice.js';
+import { lineVoiceKind, storedVoiceMatches } from './line-edit-voice.js';
+import { HOLD } from './hold-reasons.js';
 import { WORDS_MAX, cleanWords, lineEdited, wordsProblem } from './line-edit.js';
 
 const LINE_ID = /^[a-z0-9-]{1,12}$/;
 const NOTE = 'One line changed by hand';
 const RECORDING = 'This video uses your recording. Change it in Edit.';
+const FINISHED = 'This video was brought in as a finished file. Make changes in the original project.'; // as the Review panel says it (en.remake.js imported)
 const WORDS_ERROR = Object.freeze({ short: 'Write a few words.', hidden: 'These words hold a hidden character. Remove it and try again.', long: `Use ${WORDS_MAX} letters at most.` });
 
 const refuse = (code, message, details = null) => new AppError(code, message, { status: 409, details });
@@ -41,10 +43,12 @@ function lineIndex(pkg, lineId) {
 }
 
 /** Everything that would make the new words disagree with what the render keeps. Returns the kind of voice (line-edit-voice.js). */
-function assertEditable(db, settings, contentId, pkg) {
+function assertEditable(db, settings, contentId, version) {
+  const { package: pkg } = version;
   if (getItem(db, contentId).state === 'cancelled') throw refuse('cancelled', 'This video was cancelled.');
   if (isRecordingOrigin(pkg)) throw conflict(RECORDING);
-  const kind = lineVoiceKind(db, settings, contentId, pkg);
+  const kind = lineVoiceKind(db, settings, contentId, pkg, version.created_by);
+  if (kind === 'baked') throw conflict(FINISHED); // an app render would replace the finished picture and sound
   if (kind === 'own') throw conflict(RECORDING);
   if (pkg.editSettings?.captions?.cues?.length) throw conflict('Reset custom caption timings before changing the words of a line', 'Do this in Edit.');
   return kind;
@@ -64,7 +68,7 @@ export function saveLineEdit({ db, settings }, contentId, lineId, body) {
     const version = currentVersion(db, contentId);
     if (!version) throw notFound('Content version');
     const index = lineIndex(version.package, lineId);
-    const kind = assertEditable(db, settings, contentId, version.package);
+    const kind = assertEditable(db, settings, contentId, version);
     if (b.versionId !== version.id) throw refuse('version_stale', 'This script changed. Reload to see the latest.');
     if (index === 0) throw refuse('hook_locked', 'To change line 1, pick another hook.');
     const words = cleanWords(typeof b.words === 'string' ? b.words : '');
@@ -76,7 +80,9 @@ export function saveLineEdit({ db, settings }, contentId, lineId, body) {
     assertOpen(db, contentId);
     const { approved, posts } = assertConfirmed(db, contentId, b);
     const { pkg, dropped } = lineEdited(version.package, lineId, words);
-    const saved = HOLD[kind] ? saveAndHold(db, contentId, pkg, HOLD[kind]) : saveAndRender(db, settings, contentId, pkg, NOTE);
+    // A stored voice that already says the new words (the old words put back) is found by the render: no need to wait for a new one.
+    const waits = kind === 'stored' ? !storedVoiceMatches(db, contentId, pkg, pkg.scenes) : kind === 'animated';
+    const saved = waits ? saveAndHold(db, contentId, pkg, HOLD[kind]) : saveAndRender(db, settings, contentId, pkg, NOTE);
     return { ...saved, versionId: currentVersion(db, contentId).id, approvalTakenBack: approved, postsStopped: posts, dropped };
   });
 }

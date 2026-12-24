@@ -1,6 +1,7 @@
 // One concrete action, based on current inputs, jobs and target-platform results.
 import { isTasteCheck } from '../qc/override.js';
 import { isNoVoice } from '../../public/js/no-voice.js';
+import { holdKindOf } from './hold-reasons.js';
 const STATE_LABELS = Object.freeze({ idea: 'idea', researched: 'idea researched', scripted: 'script ready', rendered: 'rendered', review_required: 'ready for your review', approved: 'approved', scheduled: 'scheduled', uploading: 'uploading', published: 'published', rejected: 'rejected', failed: 'failed', cancelled: 'cancelled', expired: 'expired' });
 export const stateLabel = state => STATE_LABELS[state] ?? String(state ?? '').replace(/_/g, ' ');
 const PLATFORMS = { youtube: 'YouTube', instagram: 'Instagram', facebook: 'Facebook' };
@@ -25,7 +26,9 @@ const confirmed = p => p.state === 'published';
 
 export function nextStep({ item, render = null, qc = null, jobs = [], posts = [], due = [], estimate = null, mode = 'export_only', recordingNeeded, accounts = null, ops = null, worker = null, enabledPlatforms = null, reviewRequired = false, aiEditWaitingCount = 0 }) {
   const working = jobs.find(j => ['queued', 'running'].includes(j.status));
-  const waiting = recordingNeeded === undefined ? /^Waiting for (.+)$/.exec(item.state_reason ?? '')?.[1] : recordingNeeded;
+  // Held after a hand edit of a line until a new voice is made (src/content/line-edit-save.js): not a video waiting for his recording.
+  const held = item.state === 'scripted' ? holdKindOf(item.state_reason) : null;
+  const waiting = held ? null : recordingNeeded === undefined ? /^Waiting for (.+)$/.exec(item.state_reason ?? '')?.[1] : recordingNeeded;
   if (waiting && !['approved', 'scheduled', 'uploading', 'published', 'cancelled', 'rejected'].includes(item.state) && working?.type !== 'content.script') {
     const bare = waiting.replace(/^your /, '');
     const what = bare.charAt(0).toUpperCase() + bare.slice(1);
@@ -38,6 +41,8 @@ export function nextStep({ item, render = null, qc = null, jobs = [], posts = []
     const what = working.type === 'content.render' ? 'Video rendering' : working.type === 'content.qc' ? 'Running QC on the new render' : working.type === 'content.script' ? 'Script being generated' : 'Working on this video';
     return { who: 'app', text: `${what}${working.status === 'queued' ? ' (queued)' : ''}. App will update the page.` };
   }
+  if (held === 'stored') return { who: 'you', text: 'The words changed, so the saved voice no longer matches. Make a new AI voice.', action: 'aivoice' };
+  if (held === 'animated') return { who: 'you', text: 'The words changed, so make a new voice first, then the animated video.', action: 'aivoice' };
   const selected = currentPosts(item, posts);
   // A post waiting for his own check goes first, whatever version it was made with, with the saved words that name his two ways out.
   const pending = posts.find(p => p.needsManualCheck && publishablePlatforms(item).includes(p.platform))

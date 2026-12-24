@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { paths } from '../config.js';
+import { HOLD_REASONS } from '../content/hold-reasons.js';
 import { readJson, ok, mediaUrl } from './http.js';
 import { getBrandMemory, getOps, loadSettings, saveBrandMemory, updateOps, updateSettings, defaultSettings } from '../core/settings.js';
 import { LOCAL_ONLY_SETTINGS, checkBaseUrlChange } from '../core/local-tools.js';
@@ -82,7 +83,7 @@ export function signInEndingAlert(platform, account, now, timeZone) {
 export function readyToRecord(db) {
   const all = db.all(
     "SELECT id, title, state_reason FROM content_items WHERE state = 'scripted' AND state_reason LIKE 'Waiting for%' ORDER BY updated_at ASC",
-  );
+  ).filter((row) => !HOLD_REASONS.includes(row.state_reason)); // a video held for a new voice waits for the voice, not for his recording
   return { count: all.length, items: all.slice(0, 5) };
 }
 

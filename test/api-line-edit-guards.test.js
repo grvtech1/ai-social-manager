@@ -4,7 +4,9 @@
 import './helpers.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { currentVersion, getItem } from '../src/content/store.js';
+import { addVersion, currentVersion, getItem } from '../src/content/store.js';
+import { narrationFingerprint } from '../src/media/tts-indicf5.js';
+import { nowIso } from '../src/core/util.js';
 import { settingsFor } from './helpers.js';
 import { approvalState, approveAndSchedule } from './looks-make-helpers.js';
 import { WORDS, addNarrationUpload, setup, withScene } from './line-edit-helpers.js';
@@ -133,4 +135,53 @@ test('a script with pop-ups and a stored voice still names what was dropped', as
   const f = setup({ mutate: (p) => voice('zonos')(withScene('s3', { beats: [{ word: 'workflow', text: 'Workflow', kind: 'keyword' }] })(p)) });
   const r = await f.edit('s3', 'An agent decides each step by itself.');
   assert.deepEqual(r.body.data.dropped, ['Workflow']);
+});
+
+const IMPORTED = 'This video was brought in as a finished file. Make changes in the original project.';
+
+test('a finished reel (made by import or reels.render) is refused: an app render would replace its picture and sound', async () => {
+  for (const maker of ['import', 'reels.render']) {
+    const f = setup();
+    addVersion(f.db, f.item.id, currentVersion(f.db, f.item.id).package, { createdBy: maker, note: 'A finished file' });
+    assert.equal((await f.looks()).lineVoice, 'baked', maker);
+    const state = approvalState(f.db, f.item.id);
+    const r = await f.edit('s3', WORDS);
+    assert.equal(r.status, 409, maker);
+    assert.equal(r.body.error.message, IMPORTED, maker);
+    assert.equal(approvalState(f.db, f.item.id), state, `${maker}: nothing written`);
+  }
+});
+
+/** A stored voice made for exactly these words: the render would find it. */
+function addStoredVoice(f, id, scenes) {
+  f.db.run(
+    `INSERT INTO assets (id, content_id, kind, path, original_name, sha256, origin, usage_rights, platforms_allowed_json, voice_consent, illustrative, privacy_checked, created_at, meta_json)
+     VALUES (?, ?, 'voice_narration', 'x.wav', 'x.wav', 'aaaa', 'generated', 'owned', '["youtube"]', 1, 0, 1, ?, ?)`,
+    id, f.item.id, nowIso(), JSON.stringify({ narrationFingerprint: narrationFingerprint(scenes) }),
+  );
+}
+const withWords = (f, lineId, words) => currentVersion(f.db, f.item.id).package.scenes.map((s) => (s.id === lineId ? { ...s, narration: words } : s));
+
+test('a stored voice that already matches the new words (the old words put back) does not wait: the render is queued', async () => {
+  const f = setup({ mutate: voice('zonos') });
+  addStoredVoice(f, 'ast_match1', withWords(f, 's3', WORDS));
+  const r = await f.edit('s3', WORDS);
+  assert.equal(r.status, 200);
+  assert.equal(r.body.data.queued, true);
+  assert.equal(r.body.data.waitingFor, undefined);
+  assert.equal(f.renders(), 1);
+});
+
+test('a stored voice made for other words still waits; so does one pinned to this script that does not match', async () => {
+  const other = setup({ mutate: voice('zonos') });
+  addStoredVoice(other, 'ast_other1', withWords(other, 's3', 'Some other words entirely.'));
+  const r = await other.edit('s3', WORDS);
+  assert.equal(r.body.data.waitingFor, 'a new AI voice');
+  assert.equal(other.renders(), 0);
+  const pinned = setup({ mutate: voice('kokoro', { narrationAssetId: 'ast_pin1' }) });
+  addStoredVoice(pinned, 'ast_pin1', withWords(pinned, 's3', 'Not these words at all.'));
+  assert.equal((await pinned.edit('s3', WORDS)).body.data.waitingFor, 'a new AI voice');
+  const matching = setup({ mutate: voice('kokoro', { narrationAssetId: 'ast_pin2' }) });
+  addStoredVoice(matching, 'ast_pin2', withWords(matching, 's3', WORDS));
+  assert.equal((await matching.edit('s3', WORDS)).body.data.queued, true);
 });

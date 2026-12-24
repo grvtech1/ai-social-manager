@@ -1,4 +1,5 @@
 // What a hand edit of one line does to the SOUND of a video, said before he agrees (and checked again before any write).
+//   baked     a finished reel (made outside the app): an app render would replace its picture and sound, so the edit is refused
 //   own       his own recording plays (a camera or avatar clip, or an uploaded narration): the old sound would stay, so the edit is refused
 //   animated  the animated pipeline makes the video: the standard render is skipped, so nothing is queued here
 //   waiting   the video still waits for something he adds (his clip, photo or voice recording)
@@ -7,16 +8,18 @@
 //   paid      ElevenLabs or OpenAI: a render sends every line again (tts.js), which costs credits
 //   free      Kokoro, Windows voice, Piper: every line is made again on this PC
 import { STORED_NARRATION_ENGINES, voiceFor } from '../media/voice-engines.js';
+import { narrationFingerprint } from '../media/tts-indicf5.js';
+import { isBakedCreator } from './baked.js';
+import { parseJson } from '../core/util.js';
 import { presenterMode } from './presenter.js';
 import { waitingFor } from './presenter-actions.js';
 
 const CLIP_VOICE = new Set(['camera', 'avatar']);
 const PAID_VOICES = new Set(['elevenlabs', 'openai']);
 
-/** What the save waits for when it queues no render: kind -> words after "Waiting for". */
-export const HOLD = Object.freeze({ stored: 'a new AI voice', animated: 'a new animated video' });
-
-export function lineVoiceKind(db, settings, contentId, pkg) {
+/** `createdBy` = who made the current version (a finished reel is made by 'import' or 'reels.render'). */
+export function lineVoiceKind(db, settings, contentId, pkg, createdBy = null) {
+  if (isBakedCreator(createdBy)) return 'baked';
   const upload = db.get("SELECT 1 AS found FROM assets WHERE content_id = ? AND kind = 'audio_narration' LIMIT 1", contentId);
   const mode = presenterMode(pkg);
   if (upload || (CLIP_VOICE.has(mode) && pkg.presenter?.assetId)) return 'own';
@@ -25,4 +28,19 @@ export function lineVoiceKind(db, settings, contentId, pkg) {
   const provider = voiceFor(settings, pkg).provider;
   if (pkg.voice?.narrationAssetId || STORED_NARRATION_ENGINES.has(provider)) return 'stored';
   return PAID_VOICES.has(provider) ? 'paid' : 'free';
+}
+
+/**
+ * Whether the stored voice already says these scenes (the old words put back): a render would find it, so the save need not wait.
+ * The same match the render makes (src/media/tts-indicf5.js): the voice pinned to the script, else the newest one made for this text.
+ * A voice with no fingerprint (a very old one) does not count: it would play whatever it says.
+ */
+export function storedVoiceMatches(db, contentId, pkg, scenes) {
+  const fingerprint = narrationFingerprint(scenes);
+  const pinned = pkg.voice?.narrationAssetId;
+  const row = pinned
+    ? db.get("SELECT meta_json FROM assets WHERE id = ? AND content_id = ? AND kind = 'voice_narration'", pinned, contentId)
+    : db.get("SELECT meta_json FROM assets WHERE content_id = ? AND kind = 'voice_narration' AND json_extract(meta_json, '$.narrationFingerprint') = ? LIMIT 1", contentId, fingerprint);
+  const meta = parseJson(row?.meta_json, null);
+  return meta?.narrationFingerprint === fingerprint;
 }
