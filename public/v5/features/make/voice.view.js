@@ -4,6 +4,7 @@
 import { html } from '../../core/html.js';
 import { icon } from '../../ui/icons.js';
 import { STRINGS, fmt } from '../../strings/en.js';
+import { linked } from '../../ui/text-links.js';
 import { segments } from './board.model.js';
 import { needsTitle } from './voice-words.view.js';
 
@@ -26,8 +27,8 @@ function bars(peaks) {
 function statusView(state, words) {
   const v = state.voice;
   if (words?.stopped && words.words.length && !words.done && v.matches !== true) return html`<span class="mk-vs warn">${icon('warn', { small: true })}${needsTitle(words.words.length)}</span><span class="mk-vfix"><b>${M.state.fix}</b> ${M.voiceNeedsFix}</span>`;
-  if (!v.assetId) return html`<span class="mk-vs warn">${icon('warn', { small: true })}${M.voiceNone}</span><span class="mk-vfix"><b>${M.state.fix}</b> ${M.voiceNoneFix}</span>`;
-  if (v.matches === false) return html`<span class="mk-vs bad">${icon('warn', { small: true })}${M.voiceMismatch}</span><span class="mk-vfix"><b>${M.state.fix}</b> ${M.voiceMismatchFix}</span>`;
+  if (!v.assetId) return html`<span class="mk-vs warn">${icon('warn', { small: true })}${M.voiceNone}</span><span class="mk-vfix"><b>${M.state.fix}</b> ${linked(M.voiceNoneFix)}</span>`;
+  if (v.matches === false) return html`<span class="mk-vs bad">${icon('warn', { small: true })}${M.voiceMismatch}</span><span class="mk-vfix"><b>${M.state.fix}</b> ${linked(M.voiceMismatchFix)}</span>`;
   if (v.matches === true) return html`<span class="mk-vs ok">${icon('check', { small: true })}${fmt(M.voiceMatch, { n: state.lines.length })}</span>`;
   return html`<span class="mk-vs">${M.voiceUnknown}</span>`;
 }

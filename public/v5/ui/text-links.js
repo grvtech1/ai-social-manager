@@ -32,6 +32,7 @@ export function olderSettingsHref(section, { tab } = {}) {
 // The reel engine's check card is not built in the new look yet either: that link goes to the older Reel engine tab.
 export const LINKS = Object.freeze({
   'Settings, under Accounts': olderSettingsHref('accounts'),
+  'the older app': uiHref(2), // where the voice and the older video page still live
   'Publishing tools': olderSettingsHref('accounts', { tab: 'tools' }),
   'Settings, under Publishing rules': fieldHref('publishing.platforms'),
   'Settings, turn on: Show editor cards in the video': fieldHref('production.editorCards'),

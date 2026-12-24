@@ -298,12 +298,17 @@ test('voice: the waveform with a mark at each shot start, and the three statuses
   assert.equal((ok.match(/class="mk-cut"/g) ?? []).length, 7, 'a mark between each pair of shots');
   assert.match(ok, /class="mk-span"/);
   assert.ok(textOf(ok).includes('All 8 lines match the voice'));
-  const bad = textOf(String(voiceView(make((m) => { m.voice.matches = false; return m; }), {})));
+  const plain = (markup) => textOf(markup.replace(/<\/?a[^>]*>/g, '')); // a link inside a sentence adds no space
+  const bad = plain(String(voiceView(make((m) => { m.voice.matches = false; return m; }), {})));
   assert.ok(bad.includes('The voice does not match the script: make the voice again'));
-  assert.ok(bad.includes('Fix: Open the video page and make the voice again.'));
-  const none = textOf(String(voiceView(make((m) => { m.voice = null; return m; }), {})));
+  assert.ok(bad.includes('Fix: Make the voice again in the older app, then come back.'));
+  const noneMarkup = String(voiceView(make((m) => { m.voice = null; return m; }), {}));
+  const none = plain(noneMarkup);
   assert.ok(none.includes('Voice not made yet'));
-  assert.ok(none.includes('Fix:'));
+  assert.ok(none.includes('Fix: Make the voice in the older app, then come back.'));
+  // UI3 step 2 (F8): "the older app" is a real link, and no sentence sends him to a "video page" this look does not have
+  assert.match(noneMarkup, /<a class="tlink" href="\/\?ui=2">the older app<\/a>/);
+  assert.doesNotMatch(none + bad, /video page/);
 });
 
 test('board: the timeline strip has a segment per shot and a playhead', () => {
