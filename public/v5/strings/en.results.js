@@ -50,7 +50,6 @@ export const results = Object.freeze({
   next: Object.freeze({
     kicker: 'What to do next',
     kickerOn: 'What to do next, from your {platform} numbers',
-    firm: Object.freeze({ opening: 'Open more videos this way: {a}' }), // a kind of video is guessed, so it never gets this far
     guess: Object.freeze({
       topic: 'The app guesses the kind from words in the title and can be wrong. Open “Which videos?” to check.',
       opening: 'The app guesses the opening from the first words of the script and can be wrong. Open “Which videos?” to check.',
@@ -78,7 +77,6 @@ export const results = Object.freeze({
     topicWhy: 'On {platform} a typical “{a}” video has {am} views after about 3 days. A typical “{b}” video has {bm}.',
     openingWhy: 'On {platform} {am}% of people skip a typical video that opens this way. The next opening, “{b}”, has {bm}%.',
     closeWhy: '“{a}” and “{b}” do about the same on {platform}. Make the one you like.',
-    sureFirm: 'This is a strong sign: 10 or more videos of each kind, and most of one group is ahead of most of the other.',
     sureHint: 'This is a hint, not a rule. It comes from {an} and {bn}.',
     differs: 'On {platform} “{label}” is ahead.',
     start: 'Start a new video',

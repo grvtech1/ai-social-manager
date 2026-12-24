@@ -42,13 +42,11 @@ test('the guess is said with every answer that names a kind or an opening', () =
   assert.ok(say([...opens('A story', skips(10)), ...opens('Talks to the viewer', skips(60))]).includes(T.guess.opening));
 });
 
-test('an opening is a strong sign only with ten on both sides and middle halves that do not overlap', () => {
+test('an opening is guessed too: ten clear videos on both sides are still a hint', () => {
   const clear = [...opens('A story', skips(10)), ...opens('Talks to the viewer', skips(60))];
-  assert.equal(nextStep(clear).kind, 'firm');
-  assert.equal(nextStep(clear.slice(1)).kind, 'hint', 'nine on one side');
-  const wide = [10, 20, 22, 24, 30, 32, 40, 58, 60, 62]; // middle half up to 53.5
-  const later = [20, 44, 50, 52, 60, 62, 64, 70, 80, 90]; // its middle half starts at 50.5
-  assert.equal(nextStep([...opens('A story', wide), ...opens('Talks to the viewer', later)]).kind, 'hint', 'the middle halves overlap');
+  assert.equal(nextStep(clear).kind, 'hint');
+  assert.ok(say(clear).includes('This is a hint, not a rule. It comes from 10 videos and 10 videos.') && say(clear).includes(T.guess.opening));
+  assert.doesNotMatch(say(clear), /strong sign/);
 });
 
 test('a near tie has no leader: a typical number inside the range of the other kind, or a gap too small to matter', () => {
@@ -157,13 +155,14 @@ test('between equally strong platforms the one with the most measured videos is 
   assert.ok(say(posts).includes('On Instagram “Problem → fix” is ahead'));
 });
 
-test('the opening is compared by skip rate, where lower is better, and wins only when it is the stronger sign', () => {
+test('the opening is compared by skip rate, where lower is better, and wins only when the kinds have no leader', () => {
   const openings = [...opens('A story', skips(10)), ...opens('Talks to the viewer', skips(60))];
   const r = nextStep(openings);
-  assert.deepEqual([r.kind, r.by, r.platform, r.groups[0].label], ['firm', 'opening', 'instagram', 'A story']);
+  assert.deepEqual([r.kind, r.by, r.platform, r.groups[0].label], ['hint', 'opening', 'instagram', 'A story']);
   const topics = [...many('News', [400, 500, 600]), ...many('Problem → fix', [100, 200, 300])];
-  assert.equal(nextStep([...topics, ...openings]).by, 'opening');
-  assert.equal(nextStep([...topics, ...openings.slice(0, 5), ...openings.slice(10, 15)]).by, 'topic');
+  assert.equal(nextStep([...topics, ...openings]).by, 'topic');
+  const tied = [...many('News', [100, 110, 120]), ...many('Problem → fix', [101, 111, 121])];
+  assert.equal(nextStep([...tied, ...openings]).by, 'opening');
 });
 
 test('the evidence names every kind with its number, its count and its own videos, without an inline style', () => {

@@ -25,8 +25,8 @@ function reason({ kind, by, platform, n, groups: [a, b] }) {
 
 /** How sure the answer is; what is missing when there is none. */
 function sure({ kind, by, groups, need, platform, differs }) {
-  if (kind === 'firm' || kind === 'hint') {
-    const first = kind === 'firm' ? T.sureFirm : fmt(T.sureHint, { an: videos(groups[0].n), bn: videos(groups[1].n) });
+  if (kind === 'hint') {
+    const first = fmt(T.sureHint, { an: videos(groups[0].n), bn: videos(groups[1].n) });
     return [first, ...differs.map(d => fmt(T.differs, { platform: names[d.platform], label: d.label }))].join(' ');
   }
   if (kind !== 'few') return '';

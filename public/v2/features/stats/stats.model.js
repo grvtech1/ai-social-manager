@@ -4,14 +4,15 @@
 // middle halves do not overlap; the views of YouTube, Instagram and Facebook are never added together; a missing number carries its reason;
 // nothing says what caused a result. "Real face = 3-6x views" is not a rule and appears nowhere.
 import { STRINGS } from '../../strings/en.js';
-import { bestOf, viewsOf, ageDays, PLATFORMS, WEEK_DAYS, isHinglish, FIRM_N, quartiles } from './best-of.js';
+import { bestOf, viewsOf, ageDays, PLATFORMS, WEEK_DAYS, isHinglish, quartiles } from './best-of.js';
 import { median, videoCount } from './charts.js';
 
 const T = STRINGS.stats;
 export const TABS = Object.freeze(['week', 'videos', 'compare', 'learning', 'more']);
 export const DEFAULT_TAB = 'week';
 export const MIN_KIND_N = 3; // the server's WHY.minGroup; why.rules.minGroup wins when it sends one
-export { FIRM_N, quartiles };
+export const FIRM_N = 10; // fewer videos in a kind than this: its median is a rough guide
+export { quartiles };
 const BAR_VIDEOS = 12;
 
 const fmt = (template, vars = {}) => String(template).replace(/\{(\w+)\}/g, (whole, key) => (key in vars ? String(vars[key]) : whole));

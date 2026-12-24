@@ -1,22 +1,21 @@
 // Results, "What to do next" (UI3 review F12): one conclusion from the owner's own numbers. Pure.
 // The rules are the app's own: numbers from about 72 hours after posting, one platform at a time, a video counted once
-// by its newest version, 3 videos or more in a kind, and a strong sign only with 10 or more on both sides and middle
-// halves that do not overlap (the old Stats page has the same rule). Trial reels and samples are never counted.
-// The kind of a video is guessed from words in its title and cannot be corrected yet, so kinds never get past a hint.
-import { FIRM_N, PLATFORMS, quartiles } from '../../../v2/features/stats/best-of.js';
+// by its newest version, 3 videos or more in a kind. Trial reels and samples are never counted.
+// The kind of a video and its opening are guessed by word rules and cannot be corrected yet, so no answer gets past a hint.
+import { PLATFORMS, quartiles } from '../../../v2/features/stats/best-of.js';
 import { MIN_SAMPLE, MIN_VIEWS, views } from './results.model.js';
 
 const MIN_MEDIAN_VIEWS = 5; // as in src/analytics/learning.js: under this, nobody sees the platform
-const STRENGTH = Object.freeze(['firm', 'hint', 'close', 'low', 'few']);
+const STRENGTH = Object.freeze(['hint', 'close', 'low', 'few']);
 // A smaller gap than this between two typical numbers is a tie.
 const GAP = Object.freeze({ views: 20, times: 1.25, skipPoints: 5 });
 
 // A share of a handful of views says nothing.
 const skipRate = post => Number.isFinite(post.calc?.skip_rate) && views(post) >= MIN_VIEWS ? post.calc.skip_rate : null;
 const KINDS = Object.freeze({
-  topic: Object.freeze({ label: post => post.topic, value: post => views(post), lower: false, firm: false,
+  topic: Object.freeze({ label: post => post.topic, value: post => views(post), lower: false,
     gap: (a, b) => a - b >= GAP.views && a >= b * GAP.times }),
-  opening: Object.freeze({ label: post => post.opening, value: skipRate, lower: true, firm: true,
+  opening: Object.freeze({ label: post => post.opening, value: skipRate, lower: true,
     gap: (a, b) => b - a >= GAP.skipPoints }),
 });
 
@@ -50,10 +49,7 @@ const inside = (value, group) => value >= group.low && value <= group.high;
 function verdictOf([a, b], by) {
   if (!b) return 'few';
   if (by === 'topic' && a.median < MIN_MEDIAN_VIEWS) return 'low';
-  const { lower, firm, gap } = KINDS[by];
-  if (inside(a.median, b) || inside(b.median, a) || !gap(a.median, b.median)) return 'close';
-  const apart = lower ? a.high < b.low : a.low > b.high;
-  return firm && apart && a.n >= FIRM_N && b.n >= FIRM_N ? 'firm' : 'hint';
+  return inside(a.median, b) || inside(b.median, a) || !KINDS[by].gap(a.median, b.median) ? 'close' : 'hint';
 }
 
 /** How many more videos the two fullest kinds need before they can be compared. */
@@ -78,10 +74,8 @@ function compareKinds(posts, platform, by) {
     unknown: rows.length - known.length, unread: distinct(own) - rows.length, trials, n: rows.length };
 }
 
-const hasLeader = result => result?.kind === 'firm' || result?.kind === 'hint';
-
 /**
- * { kind: 'firm'|'hint'|'close'|'low'|'few'|'waiting', by, platform, groups (best first), need, differs, unknown (no kind known), unread (no
+ * { kind: 'hint'|'close'|'low'|'few'|'waiting', by, platform, groups (best first), need, differs, unknown (no kind known), unread (no
  * number), trials, n }. The strongest answer wins; between equals a kind of video before an opening, then the platform with the most videos.
  */
 export function nextStep(posts) {
@@ -91,8 +85,8 @@ export function nextStep(posts) {
   const opening = compareKinds(posts, 'instagram', 'opening'); // only Instagram reports a skip rate
   const [best] = [topics[0], opening].filter(Boolean).toSorted(byStrength);
   if (!best) return { kind: 'waiting', groups: [], n: distinct(posts.filter(counts)) };
-  const differs = best.by === 'topic' && hasLeader(best)
-    ? topics.slice(1).filter(t => hasLeader(t) && t.groups[0].label !== best.groups[0].label)
+  const differs = best.by === 'topic' && best.kind === 'hint'
+    ? topics.slice(1).filter(t => t.kind === 'hint' && t.groups[0].label !== best.groups[0].label)
       .map(t => ({ platform: t.platform, label: t.groups[0].label }))
     : [];
   return { ...best, differs };
