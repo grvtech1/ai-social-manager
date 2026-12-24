@@ -3,6 +3,7 @@ import { SPRITE } from './ui/icons.js';
 import { mountTopBar } from './ui/top-bar.js';
 import { createRouter } from './core/router.js';
 import { ROUTES } from './core/routes.js';
+import { pageTitle } from './core/page-title.js';
 import { shellState } from './core/shell-state.js';
 import { createSearchNav } from './core/search-nav.js';
 import { installPressGuard } from './core/press-guard.js';
@@ -24,4 +25,4 @@ document.addEventListener('click', (ev) => {
   ev.preventDefault();
   window.location.hash = '#/home?setup=1';
 });
-createRouter({ routes: ROUTES, view: document.getElementById('view') });
+createRouter({ routes: ROUTES, view: document.getElementById('view'), onShown: (name) => { document.title = pageTitle(name); } });
