@@ -378,6 +378,27 @@ test('talking-point markers on a recording are validated at the server', async (
   assert.ok(typeof savedMeta.durationS === 'number' && savedMeta.durationS > 0, `durationS must also be stored alongside markers, got ${JSON.stringify(savedMeta)}`);
 });
 
+test('a voice recorded in the app is tied to the script version he read, only when the server finds it current', async () => {
+  const open = async () => (await (await get('/api/calendar')).json()).data.find((s) => s.topic_id && s.pillar !== 'news' && !s.content_id);
+  const slot = (await open()) ?? (await post('/api/calendar/generate', { days: 7 }), await open());
+  const item = (await (await post(`/api/calendar/${slot.id}/produce`)).json()).data.item;
+  const detail = await waitFor(async () => (await (await get(`/api/content/${item.id}`)).json()).data.version && (await (await get(`/api/content/${item.id}`)).json()).data, 90000);
+  const wav = silentWav(2);
+  const up = (extra) => fetch(`${base}/api/assets?${new URLSearchParams({ kind: 'audio_narration', usage_rights: 'owned', voice_consent: '1', filename: 'narration.wav', content_id: item.id, ...extra })}`, {
+    method: 'POST', headers: { 'Content-Type': 'audio/wav', 'X-CSRF-Token': token, Cookie: cookie }, body: wav,
+  });
+  const tied = (await (await up({ read_version: detail.version.id })).json()).data;
+  const tiedMeta = JSON.parse(tied.meta_json);
+  assert.match(tiedMeta.narrationFingerprint, /^[a-f0-9]{64}$/);
+  assert.deepEqual([tiedMeta.readFrom, tiedMeta.readVersionId], ['record-screen', detail.version.id]);
+  assert.equal(tied.narrationNote, undefined);
+  const stale = (await (await up({ read_version: 'ver_not_here' })).json()).data;
+  assert.equal(JSON.parse(stale.meta_json).narrationFingerprint, undefined, 'a version the server does not know gives no fingerprint');
+  assert.match(stale.narrationNote, /not tied to the script/);
+  const plain = (await (await up({})).json()).data;
+  assert.equal(JSON.parse(plain.meta_json).readFrom, undefined, 'no version sent: nothing claimed');
+});
+
 test('a test take is checked before the real one: advice back, nothing saved, no render', { skip: !ffmpegVersion() && 'FFmpeg not installed' }, async () => {
   const clip = path.join(dataDir, 'take-test.mp4');
   // Sideways and bright behind a dim "you".

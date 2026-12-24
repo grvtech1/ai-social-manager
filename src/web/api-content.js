@@ -30,6 +30,7 @@ import { qcAfterPrivacyTick } from '../qc/run.js';
 import { numbersDue } from '../analytics/manual-numbers.js';
 import { isWorking } from '../content/working.js';
 import { finishedReelOf, hasFinishedVideo, notAppliedNote, saveOwnerEdit } from '../content/finished-reel.js';
+import { readStamp } from '../content/read-stamp.js';
 import { holdIfWaiting, onAssetUploaded, recordingNeededFor } from '../content/presenter-actions.js';
 import { noteRecordingNotStarted, queueUploadChain, routeRecording, routesThroughAiEdit, takeUploadStartsChain } from '../content/recording-route.js';
 import { STUDIO_GRADE_NAMES } from '../content/package-schema.js';
@@ -555,6 +556,9 @@ export function registerContent(router, ctx) {
     const probedSeconds = probeInfo ? Number(probeInfo.format?.duration) : null;
     if (markers) db.run('UPDATE assets SET meta_json = ? WHERE id = ?', JSON.stringify({ markers, ...(Number.isFinite(probedSeconds) && probedSeconds > 0 ? { durationS: probedSeconds } : {}) }), id);
     else if (Number.isFinite(probedSeconds) && probedSeconds > 0) db.run('UPDATE assets SET meta_json = ? WHERE id = ?', JSON.stringify({ durationS: probedSeconds }), id);
+    // A voice recorded in the app says which script it was read from; the server alone decides if that version is the current one.
+    const stamp = q.kind === 'audio_narration' ? readStamp(db, q.content_id || null, q.read_version) : { meta: {} };
+    if (Object.keys(stamp.meta).length) db.run('UPDATE assets SET meta_json = ? WHERE id = ?', JSON.stringify({ ...parseJson(db.get('SELECT meta_json FROM assets WHERE id = ?', id)?.meta_json, {}), ...stamp.meta }), id);
     // A cut-out made from an AI-generated or AI-edited photo (ai_made=1) is labelled "AI photo" wherever it is shown big.
     // Read-merge-write so durationS (set above) survives the face UPDATE.
     if (face) {
@@ -607,7 +611,7 @@ export function registerContent(router, ctx) {
     const chain = !notApplied && takeUploadStartsChain(db, settings, secrets, take) ? queueUploadChain(db, saved.content_id, { takeId: saved.id }) : null;
     // A video started from his recording (P1C) whose chain does not start says what to do, here and on the video.
     const waits = chain || notApplied ? null : noteRecordingNotStarted(db, settings, secrets, take);
-    ok(res, { ...saved, applied, ...(notApplied ? { notApplied } : {}), ...(chain ? { aiEditStarts: chain.run_after } : {}), ...(waits ? { aiEditWaits: waits } : {}) }, 201);
+    ok(res, { ...saved, applied, ...(notApplied ? { notApplied } : {}), ...(stamp.note ? { narrationNote: stamp.note } : {}), ...(chain ? { aiEditStarts: chain.run_after } : {}), ...(waits ? { aiEditWaits: waits } : {}) }, 201);
   }, { raw: true });
   router.post('/api/assets/:id/privacy-checked', (req, res, { id }) => {
     if (!db.get('SELECT id FROM assets WHERE id = ?', id)) throw notFound('Asset');
