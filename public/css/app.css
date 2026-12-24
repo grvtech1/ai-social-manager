@@ -26,6 +26,7 @@ h1, h2, .hero-text h1, .home-section-title { letter-spacing: -0.03em; }
 
 /* ---------- 1. Design tokens ---------- */
 :root {
+  --topbar-line: var(--text); /* the black rule under the top bar (Design C identity) */
   color-scheme: light;
   /* Palette */
   --bg:         #FFFFFF;
@@ -149,115 +150,118 @@ h1, h2, .hero-text h1, .home-section-title { letter-spacing: -0.03em; }
 /* ---------- 1b. Dark mode — Auto (system) + manual override ----------
    Two blocks with identical values: one fires on system preference, the other
    on the explicit data-theme="dark" attribute set by the theme toggle button.
-   Contrast ratios (vs --surface #141414): --text 16.17:1, --text-2 7.75:1,
-   --muted 5.20:1, --accent 5.30:1, --good 8.08:1, --warn 8.58:1, --bad 6.66:1. */
+   A dim navy from his own brand palette (Setup → Creator), lighter than black (24 Oct: pure black looked heavy).
+   Contrast ratios (vs --surface #1B2440): --text 13.90:1, --text-2 9.56:1, --muted 6.85:1, --accent 5.51:1,
+   --good 8.78:1, --bad 6.98:1; button ink on --accent 6.83:1 (test/theme-tokens.test.js checks them from this file). */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     color-scheme: dark;
-    --bg:         #0A0A0A;
-    --bg-2:       #111111;
-    --surface:    #141414;
-    --surface-2:  #1C1C1C;
-    --border:     #2A2A2A;
-    --grid:       #222222;
-    --text:       #F0F0F0;
-    --text-2:     #A8A8A8;
-    --muted:      #888888;
-    --accent:     #8B74FF;
-    --accent-ink: #0A0A0A;   /* text on an accent button: white on this violet is 3.5:1, near-black ~5.5:1 */
-    --tp-stress:  #f59e0b;   /* teleprompter marks on the dark card (the light ones are ~3:1 there) */
-    --tp-pause:   #60a5fa;
-    --on-accent:  #0A0A0A;
-    --accent-2:   #4A3BAA;
-    --accent-bg:  #1A1535;
-    --accent-line: #2D2560;
-    --good:       #22c55e;
-    --good-bg:    #0a2010;
-    --good-line:  #1a4a2a;
-    --warn:       #f59e0b;
-    --warn-bg:    #2a1a00;
-    --warn-line:  #5a3a10;
-    --bad:        #f87171;
-    --bad-bg:     #2a0a0a;
-    --bad-line:   #5a1a1a;
-    --series:     #5a9ae8;
-    --info-bg:    #0a1530;
-    --info:       #4a9eff;
-    --info-border: #1a3570;
-    --info-line:  rgba(74, 158, 255, 0.8);
-    --info-bg-on: rgba(74, 158, 255, 0.2);
-    --step-complete: #3a7a5a;
-    --shadow:     0 1px 3px rgba(0,0,0,.3), 0 2px 8px rgba(0,0,0,.4);
-    --shadow-lg:  0 4px 24px rgba(0,0,0,.5);
-    --skeleton-shine: rgba(255, 255, 255, 0.07);
-    --border-hover: #3A3A3A;
-    --btn-dark-hover: #D0D0D0;
-    --accent-hover: #A08BFF;
-    --bad-hover:  #FF9898;
-    --topbar-bg:  rgba(10, 10, 10, .94);
-    --num-shadow: 0 1px 4px rgba(0, 0, 0, .6);
-    --focus-ring-color: rgba(139, 116, 255, .18);
-    --placeholder: #6B6B6B;
-    --overlay-btn-bg: rgba(30, 30, 30, 0.92);
-    --overlay-btn-text: #E8E8E8;
-    --overlay-btn-shadow: rgba(0, 0, 0, 0.5);
-    --overlay-dot-bg: rgba(0, 0, 0, 0.72);
-    --accent-shadow: rgba(139, 116, 255, 0.20);
-    --warn-border-light: rgba(245, 158, 11, 0.25);
+    --bg:         #141B2E;
+    --bg-2:       #182037;
+    --surface:    #1B2440;
+    --surface-2:  #232E4E;
+    --border:     #33416A;
+    --grid:       #2A3557;
+    --text:       #F1F4FC;
+    --text-2:     #C5CCE3;
+    --muted:      #A3ADCC;
+    --accent:     #9D8BFF;
+    --accent-ink: #0B1020;   /* text on an accent button: dark ink on this violet ~6.8:1 */
+    --tp-stress:  #FBBF24;   /* teleprompter marks on the dark card (the light ones are ~3:1 there) */
+    --tp-pause:   #7DB9FF;
+    --on-accent:  #0B1020;
+    --accent-2:   #5D4FD6;
+    --accent-bg:  #2A2C66;
+    --accent-line: #3E3F8C;
+    --good:       #4ADE80;
+    --good-bg:    #13301F;
+    --good-line:  #23553A;
+    --warn:       #FBBF24;
+    --warn-bg:    #33280F;
+    --warn-line:  #66501C;
+    --bad:        #FF8F8F;
+    --bad-bg:     #361A24;
+    --bad-line:   #6A2F3C;
+    --series:     #6EA8FE;
+    --info-bg:    #172C52;
+    --info:       #6BB0FF;
+    --info-border: #2A4C86;
+    --info-line:  rgba(107, 176, 255, 0.8);
+    --info-bg-on: rgba(107, 176, 255, 0.2);
+    --step-complete: #3E8A64;
+    --shadow:     0 1px 3px rgba(0,0,0,.25), 0 2px 8px rgba(0,0,0,.3);
+    --shadow-lg:  0 4px 24px rgba(0,0,0,.4);
+    --skeleton-shine: rgba(255, 255, 255, 0.06);
+    --border-hover: #44547F;
+    --btn-dark-hover: #DDE3F3;
+    --accent-hover: #B1A2FF;
+    --bad-hover:  #FFA8A8;
+    --topbar-bg:  rgba(20, 27, 46, .94);
+    --num-shadow: 0 1px 4px rgba(0, 0, 0, .5);
+    --focus-ring-color: rgba(157, 139, 255, .22);
+    --placeholder: #8E99BA;
+    --overlay-btn-bg: rgba(27, 36, 64, 0.92);
+    --overlay-btn-text: #EEF1FA;
+    --overlay-btn-shadow: rgba(0, 0, 0, 0.45);
+    --overlay-dot-bg: rgba(11, 16, 32, 0.72);
+    --accent-shadow: rgba(157, 139, 255, 0.22);
+    --warn-border-light: rgba(251, 191, 36, 0.25);
+    --topbar-line: #33416A;
   }
 }
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --bg:         #0A0A0A;
-  --bg-2:       #111111;
-  --surface:    #141414;
-  --surface-2:  #1C1C1C;
-  --border:     #2A2A2A;
-  --grid:       #222222;
-  --text:       #F0F0F0;
-  --text-2:     #A8A8A8;
-  --muted:      #888888;
-  --accent:     #8B74FF;
-  --accent-ink: #0A0A0A;
-  --tp-stress:  #f59e0b;
-  --tp-pause:   #60a5fa;
-  --on-accent:  #0A0A0A;
-  --accent-2:   #4A3BAA;
-  --accent-bg:  #1A1535;
-  --accent-line: #2D2560;
-  --good:       #22c55e;
-  --good-bg:    #0a2010;
-  --good-line:  #1a4a2a;
-  --warn:       #f59e0b;
-  --warn-bg:    #2a1a00;
-  --warn-line:  #5a3a10;
-  --bad:        #f87171;
-  --bad-bg:     #2a0a0a;
-  --bad-line:   #5a1a1a;
-  --series:     #5a9ae8;
-  --info-bg:    #0a1530;
-  --info:       #4a9eff;
-  --info-border: #1a3570;
-  --info-line:  rgba(74, 158, 255, 0.8);
-  --info-bg-on: rgba(74, 158, 255, 0.2);
-  --step-complete: #3a7a5a;
-  --shadow:     0 1px 3px rgba(0,0,0,.3), 0 2px 8px rgba(0,0,0,.4);
-  --shadow-lg:  0 4px 24px rgba(0,0,0,.5);
-  --skeleton-shine: rgba(255, 255, 255, 0.07);
-  --border-hover: #3A3A3A;
-  --btn-dark-hover: #D0D0D0;
-  --accent-hover: #A08BFF;
-  --bad-hover:  #FF9898;
-  --topbar-bg:  rgba(10, 10, 10, .94);
-  --num-shadow: 0 1px 4px rgba(0, 0, 0, .6);
-  --focus-ring-color: rgba(139, 116, 255, .18);
-  --placeholder: #6B6B6B;
-  --overlay-btn-bg: rgba(30, 30, 30, 0.92);
-  --overlay-btn-text: #E8E8E8;
-  --overlay-btn-shadow: rgba(0, 0, 0, 0.5);
-  --overlay-dot-bg: rgba(0, 0, 0, 0.72);
-  --accent-shadow: rgba(139, 116, 255, 0.20);
-  --warn-border-light: rgba(245, 158, 11, 0.25);
+  --bg:         #141B2E;
+  --bg-2:       #182037;
+  --surface:    #1B2440;
+  --surface-2:  #232E4E;
+  --border:     #33416A;
+  --grid:       #2A3557;
+  --text:       #F1F4FC;
+  --text-2:     #C5CCE3;
+  --muted:      #A3ADCC;
+  --accent:     #9D8BFF;
+  --accent-ink: #0B1020;
+  --tp-stress:  #FBBF24;
+  --tp-pause:   #7DB9FF;
+  --on-accent:  #0B1020;
+  --accent-2:   #5D4FD6;
+  --accent-bg:  #2A2C66;
+  --accent-line: #3E3F8C;
+  --good:       #4ADE80;
+  --good-bg:    #13301F;
+  --good-line:  #23553A;
+  --warn:       #FBBF24;
+  --warn-bg:    #33280F;
+  --warn-line:  #66501C;
+  --bad:        #FF8F8F;
+  --bad-bg:     #361A24;
+  --bad-line:   #6A2F3C;
+  --series:     #6EA8FE;
+  --info-bg:    #172C52;
+  --info:       #6BB0FF;
+  --info-border: #2A4C86;
+  --info-line:  rgba(107, 176, 255, 0.8);
+  --info-bg-on: rgba(107, 176, 255, 0.2);
+  --step-complete: #3E8A64;
+  --shadow:     0 1px 3px rgba(0,0,0,.25), 0 2px 8px rgba(0,0,0,.3);
+  --shadow-lg:  0 4px 24px rgba(0,0,0,.4);
+  --skeleton-shine: rgba(255, 255, 255, 0.06);
+  --border-hover: #44547F;
+  --btn-dark-hover: #DDE3F3;
+  --accent-hover: #B1A2FF;
+  --bad-hover:  #FFA8A8;
+  --topbar-bg:  rgba(20, 27, 46, .94);
+  --num-shadow: 0 1px 4px rgba(0, 0, 0, .5);
+  --focus-ring-color: rgba(157, 139, 255, .22);
+  --placeholder: #8E99BA;
+  --overlay-btn-bg: rgba(27, 36, 64, 0.92);
+  --overlay-btn-text: #EEF1FA;
+  --overlay-btn-shadow: rgba(0, 0, 0, 0.45);
+  --overlay-dot-bg: rgba(11, 16, 32, 0.72);
+  --accent-shadow: rgba(157, 139, 255, 0.22);
+  --warn-border-light: rgba(251, 191, 36, 0.25);
+  --topbar-line: #33416A;
 }
 
 /* ---------- 2. Reset & base ---------- */
@@ -298,7 +302,7 @@ pre { white-space: pre-wrap; background: var(--surface-2); padding: 10px; border
 /* ---- Top bar ---- */
 .topbar {
   background: var(--bg);
-  border-bottom: 2px solid var(--text);
+  border-bottom: 2px solid var(--topbar-line);
   /* the brand and the settings button line up with the page content at any width */
   padding: 0 max(var(--gutter), calc((100% - var(--content)) / 2));
   display: flex;
