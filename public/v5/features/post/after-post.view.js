@@ -4,6 +4,7 @@ import { html } from '../../core/html.js';
 import { STRINGS, fmt } from '../../strings/en.js';
 import { afterPost } from '../../strings/en.after-post.js';
 import { postExtra } from '../../strings/en.post-extra.js';
+import { buttonsOf } from './after-post.model.js';
 
 const A = afterPost;
 const NAME = STRINGS.post.platform;
@@ -22,16 +23,16 @@ const offAttr = (state, limitedHere) => {
 };
 
 /** One button of a post. Off while it is locked; off with its reason next to it where a phone may not press it. */
-function button(a, { state, phone, limited }) {
+function button(a, { state, phone, limited }, label = A.labels[a.kind]) {
   const limitedHere = phone && limited.includes(a.kind);
   const why = `after-why-${a.kind}-${a.key}`;
   const attrs = html`${offAttr(state, limitedHere)}${state.busy && same(state, a) ? html` aria-busy="true"` : ''}${limitedHere ? html` aria-describedby="${why}"` : ''}`;
-  return html`<button type="button" class="btn sm pa-btn" data-after="${a.kind}" data-key="${a.key}"${attrs}>${A.labels[a.kind]}</button>${limitedHere ? html`<span class="d" id="${why}">${A.laptopOnly}</span>` : ''}`;
+  return html`<button type="button" class="btn sm pa-btn" data-after="${a.kind}" data-key="${a.key}"${attrs}>${label}</button>${limitedHere ? html`<span class="d" id="${why}">${A.laptopOnly}</span>` : ''}`;
 }
 
 /** The buttons under one post's line ('' when it has none, or when the page has no after-Post state). */
 export function rowButtons(entry, after) {
-  const list = [entry.act?.primary, entry.act?.secondary].filter(Boolean);
+  const list = buttonsOf(entry.act);
   return after && list.length ? html`<div class="pa">${list.map((a) => button(a, after))}</div>` : '';
 }
 
@@ -66,12 +67,15 @@ const exportBlock = ({ state, phone, limited }, canExport) => {
   return html`<div class="pa-export"><button type="button" class="btn sm pa-btn" data-after="export"${offAttr(state, limitedHere)}${busy ? html` aria-busy="true"` : ''}${limitedHere ? html` aria-describedby="${why}"` : ''}>${A.labels.export}</button>${limitedHere ? html`<span class="d" id="${why}">${A.laptopOnly}</span>` : ''}${note}</div>`;
 };
 
-/** Under the rows: the open form or question, a failure with Try again, and Export for a manual upload. */
+/** Before any post: one "I posted it on {name} myself" button for each platform that has no post (after.manual = the offers). */
+const manualBlock = (after) => (after.manual?.length ? html`<div class="pa">${after.manual.map((a) => button(a, after, fmt(A.manualFor, { name: NAME[a.key] })))}</div>` : '');
+
+/** Under the rows: the open form or question, a failure with Try again, the hand-posted links, and Export for a manual upload. */
 export function afterView(after) {
   const { state } = after;
   const open = state.step && state.action ? (state.step === 'time' ? timeForm(state, after.tz) : question(state)) : '';
   const failure = state.error && !state.step
     ? html`<div class="say bad pa-err" role="alert"><span>${state.error}</span>${state.failed ? html`<button type="button" class="btn sm pa-btn" data-after="repeat"${state.busy ? html` disabled` : ''}>${A.repeatLabels[state.failed.kind] ?? A.repeatLabels.tryAgain}</button>` : ''}</div>`
     : '';
-  return html`${open}${failure}${exportBlock(after, after.canExport)}`;
+  return html`${open}${failure}${manualBlock(after)}${exportBlock(after, after.canExport)}`;
 }

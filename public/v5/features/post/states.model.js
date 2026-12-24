@@ -5,7 +5,7 @@ import { STRINGS, fmt } from '../../strings/en.js';
 import { afterPost } from '../../strings/en.after-post.js';
 import { postExtra } from '../../strings/en.post-extra.js';
 import { PLATFORM_ORDER, ON_PLATFORM_STATES, whenLabel } from './post.model.js';
-import { actionsOf, moveAllowed } from './after-post.model.js';
+import { actionsOf, moveAllowed, lookedOf } from './after-post.model.js';
 
 const P = STRINGS.post;
 const S = STRINGS.postStates;
@@ -113,12 +113,12 @@ export function postStates({ posts = [], approvals = [], versionId = null, curre
     const act = actionsOf(row, text.say, { currentApprovalId, canMove });
     // Where Choose a new time is a button of this row, the line points at it instead of at "below".
     const todo = act.primary?.kind === 'chooseTime' ? afterPost.says.missed : act.primary?.ask ? afterPost.says.missedTry : text.todo;
-    return [Object.freeze({ key, name: P.rowName[key], postId: row.id, state: row.state, sent, earlier, ...text, todo, act })];
+    return [Object.freeze({ key, name: P.rowName[key], postId: row.id, state: row.state, sent, earlier, ...text, todo, act, looked: lookedOf(row, { tz, now }) })];
   }));
 }
 
 /** No send button where the platform cannot take the video now (Export may still make sense). */
-const withoutSend = (act) => Object.freeze({ primary: null, secondary: null, exportToo: act.exportToo });
+const withoutSend = (act) => Object.freeze({ primary: null, secondary: null, more: act.more, exportToo: act.exportToo });
 
 /** An ended post on a platform that cannot take the video now: its line points at the reason, not at a time to choose. */
 export const linesFor = (states, rows) => Object.freeze(states.map((s) => (s.again && !rows.find((r) => r.key === s.key)?.canPost

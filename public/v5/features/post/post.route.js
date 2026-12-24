@@ -12,6 +12,8 @@ import { createDrafts, browserStorage } from '../../core/drafts.js';
 import { createDraftWriter } from '../../core/draft-writer.js';
 import { coverChoices, coverLine, coverUndo } from './cover.model.js';
 import { createCoverMaker } from './cover-maker.js';
+import { trialView, trialPick } from './trial.view.js';
+import { coverRequest, coverOptionsView, newRunSince, formOf, MAKE_LABELS } from './cover-options.js';
 import { postTopView, headView, platformsView, whenView, previewView, captionView, coverView } from './post.view.js';
 import { loadPost, loadCovers, loadCoverPicks, postApi } from './post.api.js';
 import { createAfterWire } from './after-post.wire.js';
@@ -34,7 +36,7 @@ const SKELETON = String(html`<div class="wrap post-page"><div id="p-top"></div><
 <div class="pgrid"><aside class="pv" id="p-preview" aria-label="${P.preview}"></aside>
 <section class="box" id="p-where"><h3 class="sh">${P.where}</h3><div id="p-plats"></div><p class="say" id="p-plats-say" tabindex="-1" role="status" aria-live="polite"></p>
 <div id="p-fbcut"></div><p class="say" id="p-fb-say" role="status" aria-live="polite" tabindex="-1"></p>
-<div id="p-cover-box"><h3 class="sh">${V.title} <span>${V.note}</span></h3><div id="p-cover"></div></div></section>
+<div id="p-cover-box"><h3 class="sh">${V.title} <span>${V.note}</span></h3><div id="p-cover"></div><div id="p-cover-opts"></div></div></section>
 <section class="box" id="p-edit"><h3 class="sh">${C.title}</h3><div id="p-cap"></div><div id="p-when-box"><h3 class="sh">${P.when}</h3><div id="p-when"></div></div></section></div><div id="p-decide"></div></div>`);
 
 const plainPage = (text) => String(html`<div class="wrap post-page"><div class="board-state" role="alert"><span>${text}</span><a class="btn sm" href="#/videos">${P.back}</a></div></div>`);
@@ -59,7 +61,7 @@ export async function mount(view, route) {
   const here = () => alive && Boolean(root) && view.contains(root);
   let st = { raw: null, data: null, rows: [], choice: 'slot', picked: { date: '', time: '' }, busy: false, done: '', error: '', fbBusy: false,
     covers: null, coverPick: null, canWrite: null, coverStep: 'edit', coverPending: null, coverBusy: false, coverError: '', coverMaking: false,
-    tab: 'instagram', typed: null, capStep: 'edit', capBusy: false, capError: '', notice: null };
+    tab: 'instagram', trial: '', typed: null, capStep: 'edit', capBusy: false, capError: '', notice: null };
   const set = (patch) => { st = { ...st, ...patch }; };
   // W1.4: unsaved caption typing is kept in the browser and comes back when this video is opened again.
   const drafts = createDrafts({ storage: browserStorage() });
@@ -69,7 +71,7 @@ export async function mount(view, route) {
 
   // ---- drawing ----
   const changed = () => EDITABLE.some((k) => captionChanged(st.data.pkg, k, st.typed[k])); // any tab typed but not saved
-  const action = () => mainAction({ rows: st.rows, choice: st.choice, slot: st.data.slot, picked: st.picked, tz: st.data.tz, now: Date.now(), approvalId: st.data.approvalId, captionDirty: changed(), noOk: reasonNoOk(st.raw?.detail) });
+  const action = () => mainAction({ rows: st.rows, choice: st.choice, slot: st.data.slot, picked: st.picked, tz: st.data.tz, now: Date.now(), approvalId: st.data.approvalId, captionDirty: changed(), noOk: reasonNoOk(st.raw?.detail), trial: trialPick(st.raw?.accounts ?? null, st.trial) });
   const done = () => postingDone(st.rows, st.data.states, st.data.closed);
   function drawHead() {
     const stopped = stoppedLine(st.raw?.detail); // rejected or cancelled: no post button, nothing to set up
@@ -81,13 +83,43 @@ export async function mount(view, route) {
     msg.textContent = postHold || st.done || st.error;
     msg.className = postHold ? 'say bad' : st.done ? 'chip ok' : st.error ? 'say bad' : '';
   }
-  const drawPlats = () => { $('#p-plats').innerHTML = String(platformsView(st.rows, { fbBusy: st.fbBusy })); };
+  const igOn = () => st.rows.some((r) => r.key === 'instagram' && r.on && r.canPost);
+  const drawPlats = () => { $('#p-plats').innerHTML = String(platformsView(st.rows, { fbBusy: st.fbBusy })) + (igOn() ? String(trialView({ accounts: st.raw?.accounts ?? null, value: st.trial })) : ''); };
   const drawWhen = () => { $('#p-when').innerHTML = String(whenView({ choice: st.choice, slotLabel: whenLabel(st.data.slot, { tz: st.data.tz }), planned: st.data.slot.planned, picked: st.picked })); };
   const drawCover = () => {
     $('#p-cover').innerHTML = String(coverView(coverChoices(st.covers), { step: st.coverStep, error: st.coverError, canMake: Boolean(st.data.renderId), making: st.coverMaking, busy: st.coverBusy, pickId: st.coverPick?.pickId ?? null, canUndo: st.canWrite !== false }));
     const undo = $('#p-cover [data-undo]');
     if (undo) undo.disabled = st.coverBusy;
+    drawCoverOpts();
   };
+  // The options box is drawn again only when its content must change (covers that can be reused, a job running): what he typed stays.
+  const latestRun = () => st.covers?.runs?.[0] ?? null;
+  function drawCoverOpts() {
+    const box = $('#p-cover-opts');
+    if (!box) return;
+    const key = `${Boolean(st.data.renderId)}:${Boolean(latestRun()?.reusable)}`;
+    if (box.dataset.key !== key) {
+      const open = box.querySelector('details')?.open;
+      box.innerHTML = st.data.renderId ? String(coverOptionsView({ line: coverLine(st.data.pkg, st.data.title), latest: latestRun(), typed: formOf(box) })) : '';
+      box.dataset.key = key;
+      if (open) box.querySelector('details').open = true;
+    }
+    const make = box.querySelector('[data-cv="make-opts"]');
+    if (make) { make.disabled = st.coverMaking; make.textContent = st.coverMaking ? MAKE_LABELS.making : MAKE_LABELS.make; }
+  }
+  /** His press of Make covers in the options box: the form is read and checked here; nothing starts unless it is fine. */
+  function makeWithOptions() {
+    const f = $('#p-cover-opts');
+    const val = (name) => f.querySelector(`[name=${name}]`)?.value ?? '';
+    const run = latestRun();
+    const asked = coverRequest({ line: val('line'), badge: val('badge'), prop: val('prop'), frames: val('frames'), same: Boolean(f.querySelector('[name=same]')?.checked),
+      looks: [...f.querySelectorAll('[name=look]:checked')].map((b) => b.value) }, { reusableRun: run?.reusable ? run.run : null });
+    if (!asked.ok) { set({ coverError: asked.error }); drawCover(); return undefined; }
+    set({ coverError: '' });
+    if (coverMaker.making || !allow('makeCovers')) return undefined;
+    coverBase = run?.run ?? null;
+    return coverMaker.click(asked.body);
+  }
   const dirty = () => st.tab !== 'facebook' && captionChanged(st.data.pkg, st.tab, st.typed[st.tab]);
   const capLocked = () => st.capBusy || st.busy; // a caption save or a publish is on its way: no caption change now
   /** Save and Cancel on or off without redrawing the fields (the caret stays where he types). */
@@ -150,11 +182,12 @@ export async function mount(view, route) {
   }
 
   // ---- Make covers (a video with none): one job, then a look every 5 s for at most 3 minutes ----
+  let coverBase = null; // the newest covers when he pressed: new covers are another set than this one
   const coverMaker = createCoverMaker({
-    request: () => calls.makeCovers(st.data.renderId, coverLine(st.data.pkg, st.data.title)),
+    request: (options) => calls.makeCovers(st.data.renderId, coverLine(st.data.pkg, st.data.title), options),
     found: async () => {
       const answer = await loadCovers(api, st.data.renderId);
-      const has = coverChoices(answer).items.length > 0;
+      const has = newRunSince(answer, coverBase);
       if (has && here()) set({ covers: answer });
       return has;
     },
@@ -183,7 +216,8 @@ export async function mount(view, route) {
     if (t.dataset.undo && st.canWrite === false) return undefined; // the phone cannot undo: the button is not drawn, and a click that got here is ignored
     if (t.dataset.undo === 'cover') return coverChange('clear');
     if (t.dataset.undo && t.dataset.undo === st.coverPick?.pickId) return coverChange({ undoPick: t.dataset.undo });
-    if (t.dataset.cv === 'make') return !coverMaker.making && allow('makeCovers') && coverMaker.click();
+    if (t.dataset.cv === 'make') { coverBase = latestRun()?.run ?? null; return !coverMaker.making && allow('makeCovers') && coverMaker.click(); }
+    if (t.dataset.cv === 'make-opts') return makeWithOptions();
     if (t.dataset.cv) return coverAction(t.dataset.cv);
   }, { signal: stop.signal });
 
@@ -224,7 +258,7 @@ export async function mount(view, route) {
       if (!here()) return;
       try {
         await load();
-        set({ done: doneText({ platforms: a.body.platforms, mode: a.mode, when }) });
+        set({ done: doneText({ platforms: a.body.platforms, mode: a.mode, when, trial: a.body.instagramTrial ?? null }) });
       } catch {
         postHold = WRITE.postSaved;
       }
@@ -259,6 +293,8 @@ export async function mount(view, route) {
     if (!st.data) return;
     const el = ev.target;
     if (wire.onInput(el) || decideWire.onInput(el)) return; // a field of an open form or question: kept by its flow
+    if (el.name === 'same') { const frames = $('#cvo-frames'); if (frames) frames.disabled = el.checked; return; } // the same frames: the number of frames does not apply
+    if (el.name === 'p-trial') { set({ trial: el.value, done: '', error: '' }); drawHead(); return; }
     if (el.id === 'pick-date' || el.id === 'pick-time') {
       set({ picked: { ...st.picked, [el.id === 'pick-date' ? 'date' : 'time']: el.value }, done: '', error: '' });
       drawHead();

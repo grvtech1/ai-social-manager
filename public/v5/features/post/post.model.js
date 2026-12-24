@@ -17,7 +17,7 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 const LIST = new Intl.ListFormat('en', { style: 'long', type: 'conjunction' });
 
 /** The server's rule (src/content/next-step.js publishablePlatforms): Facebook comes with Instagram. */
-const offeredOf = (targets) => (targets.includes('instagram') && !targets.includes('facebook') ? [...targets, 'facebook'] : targets);
+export const offeredOf = (targets) => (targets.includes('instagram') && !targets.includes('facebook') ? [...targets, 'facebook'] : targets);
 
 function noteOf(key, pkg) {
   if (key === 'instagram') return pkg?.platforms?.instagram?.isAiGenerated ? P.noteAi : P.noteReel;
@@ -79,26 +79,29 @@ export function whenLabel({ date, time } = {}, { now = Date.now(), tz }) {
   return `${day} ${time}`;
 }
 
-const namesOf = (keys) => keys.map((k) => P.platform[k]).join(' + ');
+// A Trial Reel is named on the button and in the done line: he sees what he chose.
+const nameOf = (k, trial) => (k === 'instagram' && trial ? postExtra.trialName : P.platform[k]);
+const namesOf = (keys, trial = null) => keys.map((k) => nameOf(k, trial)).join(' + ');
 const REQUEST_ERRORS = Object.freeze({ slot: P.slotPassed });
 
 /**
  * The one main button: { label, disabled, reason, mode: 'now' | 'scheduled', body } from the rows that are On and can post,
  * the When choice ('slot' | 'now' | 'pick'), the slot or the picked { date, time }, and the approval this screen saw
  * (sent as expectedApprovalId, so a version changed meanwhile is refused by the server). body is null when the button is off.
+ * trial = 'MANUAL' | 'SS_PERFORMANCE' | null (a normal Reel): sent as instagramTrial, and only when Instagram is on.
  * captionDirty = a caption is typed but not saved: posting would send the old words, so the button waits for Save or Cancel.
  */
-export function mainAction({ rows, choice = 'slot', slot = null, picked = null, tz, now = Date.now(), approvalId = null, captionDirty = false, noOk = P.noOk }) {
+export function mainAction({ rows, choice = 'slot', slot = null, picked = null, tz, now = Date.now(), approvalId = null, captionDirty = false, noOk = P.noOk, trial = null }) {
   const keys = PLATFORM_ORDER.filter((k) => rows.some((r) => r.key === k && r.on && r.canPost));
   const mode = choice === 'now' ? 'now' : 'scheduled';
   if (!keys.length) return Object.freeze({ label: P.chooseWhere, disabled: true, reason: P.turnOnOne, mode, body: null });
-  const names = namesOf(keys);
+  const names = namesOf(keys, trial);
   const when = mode === 'now' ? '' : whenLabel((choice === 'slot' ? slot : picked) ?? {}, { now, tz });
   const label = mode === 'now' ? fmt(P.postNow, { names }) : when ? fmt(P.scheduleAt, { names, when }) : fmt(P.schedule, { names });
   const off = (reason) => Object.freeze({ label, disabled: true, reason, mode, body: null });
   if (captionDirty) return off(P.saveCaptionFirst);
   if (!approvalId) return off(noOk);
-  const req = buildPublishRequest({ choice, slot, picked, platforms: keys, tz, now });
+  const req = buildPublishRequest({ choice, slot, picked, platforms: keys, trial: keys.includes('instagram') ? trial : null, tz, now });
   if (req.error) return off(REQUEST_ERRORS[req.field] ?? req.error);
   return Object.freeze({ label, disabled: false, reason: '', mode, body: Object.freeze({ ...req.body, expectedApprovalId: approvalId }) });
 }
@@ -116,7 +119,7 @@ export function slotOnClick({ choice, slot, fresh, tz, now = Date.now() }) {
 }
 
 /** What happened, for the green chip: 'Scheduled for Instagram and YouTube · Thu 16:30' / 'Posting now on Instagram and YouTube'. */
-export function doneText({ platforms, mode, when = '' }) {
-  const names = LIST.format(PLATFORM_ORDER.filter((k) => platforms.includes(k)).map((k) => P.platform[k]));
+export function doneText({ platforms, mode, when = '', trial = null }) {
+  const names = LIST.format(PLATFORM_ORDER.filter((k) => platforms.includes(k)).map((k) => nameOf(k, trial)));
   return mode === 'now' ? fmt(P.doneNow, { names }) : fmt(P.doneScheduled, { names, when });
 }

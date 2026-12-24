@@ -10,8 +10,9 @@ import { changeTimeCheck, timeDefaults, folderOf, afterWhy, isLost, PHONE_LIMITE
 const P = STRINGS.post;
 const A = afterPost;
 // How a button starts: 'time' = a form with a day and a time, 'confirm' = a question first, 'run' = the request at once.
-const START = Object.freeze({ changeTime: 'time', chooseTime: 'time', tryAgain: 'run', export: 'run', sendAgain: 'confirm', postedMyself: 'confirm', notMine: 'confirm', cancelPost: 'confirm' });
-const NEEDS_POST = new Set(['tryAgain', 'sendAgain', 'postedMyself', 'notMine', 'cancelPost']);
+const START = Object.freeze({ changeTime: 'time', chooseTime: 'time', tryAgain: 'run', checkPlatform: 'run', export: 'run', sendAgain: 'confirm', postedMyself: 'confirm', notMine: 'confirm', cancelPost: 'confirm' });
+// postedMyself also works with no post yet (postId null: a platform he posted to by hand before the app posted anything).
+const NEEDS_POST = new Set(['tryAgain', 'sendAgain', 'postedMyself', 'notMine', 'cancelPost', 'checkPlatform']);
 const MOVES_TIME = new Set(['changeTime', 'chooseTime']);
 const FIELDS = new Set(['date', 'time', 'url']);
 const BLANK = Object.freeze({ date: '', time: '', url: '' });
@@ -26,6 +27,7 @@ function outcome(action, result, extra) {
       return Number(result?.moved) > 0
         ? { done: [fmt(A.time.done, { when: extra.when }), extra.nudge ? A.time.nudge : ''].filter(Boolean).join(' '), folder: '', error: '' }
         : { done: '', folder: '', error: A.time.nothingMoved };
+    case 'checkPlatform': return { done: fmt(A.checkPlatform.done, { name }), folder: '', error: '' };
     case 'tryAgain': return { done: fmt(A.tryAgain.done, { name }), folder: '', error: '' };
     case 'sendAgain': return { done: fmt(A.sendAgain.done, { name }), folder: '', error: '' };
     case 'postedMyself': return { done: fmt(A.postedMyself.done, { name }), folder: '', error: '' };
@@ -37,7 +39,7 @@ function outcome(action, result, extra) {
 
 /**
  * calls = afterApi(api); contentId = the video; reload() = read the video again (the page's own load); find(kind, key) = the button of that kind
- * on that platform in the video as it is now (an action, or null); context() = { tz, posts } now; phone() = this is a phone;
+ * on that platform in the video as it is now (an action, or null); context() = { tz, posts, approvalId } now (approvalId is sent with a hand-posted link and an export); phone() = this is a phone;
  * limited = the kinds the phone may not press (model PHONE_LIMITED); onChange(state) = redraw.
  */
 export function createAfterPost({ calls, contentId, reload, find = () => null, context, now = Date.now, phone = () => false, limited = PHONE_LIMITED, onChange = () => {} }) {
@@ -61,11 +63,12 @@ export function createAfterPost({ calls, contentId, reload, find = () => null, c
     changeTime: () => calls.reschedule(contentId, extra.body),
     chooseTime: () => calls.reschedule(contentId, extra.body),
     tryAgain: () => calls.retryPost(action.postId),
+    checkPlatform: () => calls.reconcilePost(action.postId),
     sendAgain: () => calls.retryPost(action.postId),
-    postedMyself: () => calls.manualPost(contentId, { platform: action.key, url: extra.url }),
+    postedMyself: () => calls.manualPost(contentId, { platform: action.key, url: extra.url, approvalId: context().approvalId }),
     notMine: () => calls.cancelPost(action.postId, { notOnAccount: true }),
     cancelPost: () => calls.cancelPost(action.postId),
-    export: () => calls.exportPackage(contentId),
+    export: () => calls.exportPackage(contentId, context().approvalId),
   }[action.kind]());
 
   /** The request did not get an answer: read the video first, then say it may have gone through, and offer Try again only if nothing moved. */
@@ -110,7 +113,7 @@ export function createAfterPost({ calls, contentId, reload, find = () => null, c
    */
   async function press(action, { input = null, ask = false } = {}) {
     if (st.busy || st.step || st.stale || !action || !Object.hasOwn(START, action.kind)) return;
-    if (NEEDS_POST.has(action.kind) && !action.postId) return;
+    if (NEEDS_POST.has(action.kind) && !action.postId && !(action.kind === 'postedMyself' && action.postId === null)) return;
     if (action.kind === 'postedMyself' && !action.key) return;
     const opener = Object.freeze({ kind: action.kind, key: action.key ?? '' });
     if (phone() && limited.includes(action.kind)) {

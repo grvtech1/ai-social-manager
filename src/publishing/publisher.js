@@ -1160,8 +1160,12 @@ export function nothingOnPlatform({ db, settings, post, why, log = () => {}, now
   return { state: 'missed', safeToRetry: true };
 }
 
-/** After a crash or ambiguous response: find out what actually happened on the platform. */
-export async function reconcilePost({ db, secrets, settings, postId, log = () => {} }) {
+/**
+ * After a crash or ambiguous response: find out what actually happened on the platform.
+ * lookOnly (his "Check the platform" button): only look and record what is found. When nothing is on the platform, or an upload could be
+ * resumed, the post stays as it is with a hint, and no publish job is queued: he decides with Try again.
+ */
+export async function reconcilePost({ db, secrets, settings, postId, log = () => {}, lookOnly = false }) {
   const post = db.get('SELECT * FROM posts WHERE id = ?', postId);
   if (!post) throw notFound('Post');
   // An upload in progress is its own job's to finish: a reconciliation never resets it.
@@ -1188,6 +1192,7 @@ export async function reconcilePost({ db, secrets, settings, postId, log = () =>
   };
   const youtubeState = (st) => youtubeOutcome(st, { requestedPublishAt: session.publishAt });
   const resume = (why) => {
+    if (lookOnly) return waitForHim(`${why} Nothing was sent now. Press Try again if you want it to go on.`, { resumable: true });
     // A time still ahead is kept: the upload goes on then, not now.
     const ahead = new Date(post.scheduled_at).getTime() > Date.now();
     const hint = ahead ? `${why} It goes on at its planned time.` : why;
@@ -1200,7 +1205,15 @@ export async function reconcilePost({ db, secrets, settings, postId, log = () =>
     log(hint);
     return { resumed: true };
   };
-  const safeToRetry = (why) => nothingOnPlatform({ db, settings, post, why, log });
+  // Look only: no state change, no job; the hint tells him what the look found.
+  const waitForHim = (hint, extra) => {
+    setPost(db, postId, { recovery_hint: hint });
+    log(hint);
+    return { state: post.state, lookOnly: true, ...extra };
+  };
+  const safeToRetry = (why) => (lookOnly
+    ? waitForHim(`${why} Nothing was sent now. Press Try again if you want to send it.`, { safeToRetry: true })
+    : nothingOnPlatform({ db, settings, post, why, log }));
   // The manual check: needsManualCheck opens his two ways out (paste the link as a post he made himself, or Retry).
   // The old error goes: the page would show its own advice for it (a network one says "press Retry").
   const waitForOwner = (hint) => setPost(db, postId, { state: 'needs_reconciliation', last_error: null, recovery_hint: hint, upload_session_json: JSON.stringify({ ...session, needsManualCheck: true }) });
@@ -1294,7 +1307,7 @@ export async function reconcilePost({ db, secrets, settings, postId, log = () =>
  * The user uploaded by hand (export mode) and reports the post URL so analytics can follow it.
  * With `settings`, the post gets its check-ins (24 h, 72 h, 7 days) like an API post.
  */
-export function recordManualPost(db, contentId, { platform, url }, settings = null) {
+export function recordManualPost(db, contentId, { platform, url, expectedApprovalId }, settings = null) {
   if (!publishablePlatforms(getItem(db, contentId)).includes(platform)) throw invalid(`${platform} is not selected for this video`);
   const approval = activeApproval(db, contentId);
   const rows = db.all("SELECT id, platform, state, version_id, approval_id, remote_id, upload_session_json FROM posts WHERE content_id = ? AND platform = ? AND state IN ('published', 'uploaded_private', 'uploaded_unlisted', 'scheduled_remote', 'processing_remote', 'needs_reconciliation', 'uploading') ORDER BY created_at DESC", contentId, platform);
@@ -1302,6 +1315,8 @@ export function recordManualPost(db, contentId, { platform, url }, settings = nu
   // when its approval is gone or another version is recorded since (recording a link sends nothing); the insert below
   // updates it in place.
   const waiting = rows.find(needsManualCheck) ?? null;
+  // The page that sent this showed one approval: a link is never recorded against another version than the one he looked at.
+  if (expectedApprovalId !== undefined && approval?.id !== expectedApprovalId) throw conflict('The approval changed while this page was open', 'Open the video again, then record the link.');
   const live = waiting ?? rows[0];
   if (!approval && !waiting) throw conflict('Only approved content can be recorded as posted');
   const { remoteId, url: postUrl } = parsePostUrl(platform, url);

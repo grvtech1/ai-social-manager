@@ -34,13 +34,13 @@ function fakeDom(page) {
   return { $, log, values, html: () => panelHtml, say: () => sayText };
 }
 
-function setup(rows, { canPost = true, canWrite = true } = {}) {
+function setup(rows, { canPost = true, canWrite = true, targets = [] } = {}) {
   const server = standIn({ rows, contentId: ID });
   const page = { here: true };
   const dom = fakeDom(page);
   const state = () => ({
     data: fromDetail({
-      detail: { item: { id: ID, state: 'approved' }, version: { id: 'v2' }, render: { id: 'r1' }, posts: server.posts.map((p) => ({ ...p })),
+      detail: { item: { id: ID, state: 'approved', targetPlatforms: targets }, version: { id: 'v2' }, render: { id: 'r1' }, posts: server.posts.map((p) => ({ ...p })),
         approvals: [{ id: 'a1', version_id: 'v2', render_id: 'r1', decision: 'approved', revoked_at: null },
           { id: 'a0', version_id: 'v1', render_id: 'r1', decision: 'approved', revoked_at: '2026-12-06T00:00:00Z', revoked_reason: 'cover changed after approval' }] },
       settings: { publishing: { timezone: TZ } }, now: NOW,
@@ -252,4 +252,39 @@ test('a second press on an opener while its question is open goes to the keep bu
   assert.deepEqual(dom.log.focus, ['[data-after="no"]', '[data-after="no"]']);
   assert.equal(dom.log.panelWrites, drawn, 'nothing is drawn again');
   assert.equal(server.writes().length, 0);
+});
+
+// UI3 build order item 2 (upload): the panel before any post, and the extra buttons of a post.
+test('before any post the panel offers Export and one hand-posted link per platform; a press records the link on that platform only', async () => {
+  const { server, dom, click, wire } = setup([], { targets: ['instagram', 'youtube'] });
+  const html = dom.html();
+  assert.match(html, /Upload it yourself/);
+  assert.match(html, /data-after="export"/);
+  assert.match(html, /data-after="postedMyself" data-key="instagram"[^>]*>I posted it on Instagram myself</);
+  assert.match(html, /data-after="postedMyself" data-key="youtube"[^>]*>I posted it on YouTube myself</);
+  assert.match(html, /data-after="postedMyself" data-key="facebook"/, 'Facebook follows Instagram, as the platform rows do');
+  await click('postedMyself', 'instagram');
+  assert.equal(server.calls.length, 0, 'the press only opens the question');
+  assert.match(dom.html(), /id="after-url"/);
+  dom.values['#after-url'] = 'https://www.instagram.com/reel/abc123/';
+  await click('go');
+  const sent = server.calls.filter((c) => c.method === 'POST');
+  assert.equal(sent.length, 1);
+  assert.deepEqual(sent[0].body, { platform: 'instagram', url: 'https://www.instagram.com/reel/abc123/', expectedApprovalId: 'a1' });
+  assert.ok(wire);
+});
+
+test('before any post and nothing to offer, the panel stays empty', () => {
+  const { dom } = setup([], { targets: [] });
+  assert.match(dom.html(), /data-after="export"/, 'Export is still there for an approved video with a render');
+  const none = setup([row({ state: 'published', approval_id: 'a1' })], { targets: ['youtube'] });
+  assert.doesNotMatch(none.dom.html(), /Upload it yourself/);
+});
+
+test('a failed post shows Try again, I posted it myself, Check the platform and Cancel this post; a press of Check sends one request', async () => {
+  const { server, dom, click } = setup([row()]);
+  for (const kind of ['tryAgain', 'postedMyself', 'checkPlatform', 'cancelPost']) assert.match(dom.html(), new RegExp(`data-after="${kind}" data-key="youtube"`), kind);
+  await click('checkPlatform', 'youtube');
+  await click('checkPlatform', 'youtube');
+  assert.equal(server.calls.filter((c) => c.path.endsWith('/reconcile')).length, 1);
 });

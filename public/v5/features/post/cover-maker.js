@@ -11,7 +11,7 @@ export const GIVE_UP_MS = 180_000;
 const why = (err) => [err?.message ?? String(err), err?.hint].filter(Boolean).join(' ');
 
 /**
- * request(): starts the job. found(): true when the covers exist. onChange({ making, error }): redraw.
+ * request(options): starts the job (options = what the click was given, or undefined). found(): true when the covers exist. onChange({ making, error }): redraw.
  * timers = { set, clear, now } (setTimeout, clearTimeout, Date.now).
  */
 export function createCoverMaker({ request, found, onChange, timers }) {
@@ -40,12 +40,12 @@ export function createCoverMaker({ request, found, onChange, timers }) {
 
   return Object.freeze({
     get making() { return making; },
-    async click() {
+    async click(options) {
       if (making || closed) return;
       making = true;
       onChange({ making: true, error: '' });
       try {
-        await request();
+        await request(options);
       } catch (err) {
         finish(lostReply(err) ? WRITE.unknown : fmt(V.makeFailed, { why: why(err) }));
         return;

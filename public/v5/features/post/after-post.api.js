@@ -10,7 +10,10 @@ export const afterApi = (api) => Object.freeze({
   /** Cancels a waiting or ended post; notOnAccount closes a post that waits for his check ("it is not on my account"). */
   cancelPost: (postId, { notOnAccount = false } = {}) => api('POST', `/api/posts/${enc(postId)}/cancel`, notOnAccount ? { notOnAccount: true } : {}),
   /** "I posted it myself": records his own post by its link; the app stops trying to post it. */
-  manualPost: (contentId, { platform, url }) => api('POST', `/api/content/${enc(contentId)}/manual-post`, { platform, url }),
+  // approvalId = the approval this page showed: the server refuses (409) when another one is current.
+  manualPost: (contentId, { platform, url, approvalId = null }) => api('POST', `/api/content/${enc(contentId)}/manual-post`, { platform, url, ...(approvalId ? { expectedApprovalId: approvalId } : {}) }),
+  /** Asks the app to look at the platform for this post. lookOnly: it records what it finds, and never queues a publish; the post waits for his Try again. */
+  reconcilePost: (postId) => api('POST', `/api/posts/${enc(postId)}/reconcile`, { lookOnly: true }),
   /** Writes the folder for a manual upload; answers { dir, videoUrl }. Nothing is posted. */
-  exportPackage: (contentId) => api('POST', `/api/content/${enc(contentId)}/export`, {}),
+  exportPackage: (contentId, approvalId = null) => api('POST', `/api/content/${enc(contentId)}/export`, approvalId ? { expectedApprovalId: approvalId } : {}),
 });

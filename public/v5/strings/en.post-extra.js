@@ -1,6 +1,7 @@
 // App v5 (UI3 D1c): the words of "Post it now" and of the Facebook cut that waits for his OK. Kept apart from en.js (that file is at its
 // size limit). Same rules as en.js: simple English, no Hinglish, no emoji, no file paths. Pure: no imports. {name}, {why} are filled in by code.
 export const postExtra = Object.freeze({
+  trialName: 'Instagram Trial Reel',
   catchUp: Object.freeze({
     line: '{name} missed its time. You can still post it now.',
     button: 'Post it now',

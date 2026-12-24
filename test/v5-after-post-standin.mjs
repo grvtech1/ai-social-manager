@@ -33,20 +33,25 @@ export function standIn({ rows, contentId = 'c1', approvalId = 'a1', now = NOW, 
       return { moved: moving.length, at: new Date(at).toISOString() };
     },
     [`POST ${base}/manual-post`]: (body) => {
-      const p = posts.find((x) => x.platform === body?.platform && x.state === 'needs_reconciliation' && x.needsManualCheck);
-      if (!p) throw new Refused('Only approved content can be recorded as posted');
-      if (!/^https:\/\/[\w.-]+\/\S+$/.test(body.url ?? '')) throw new Refused('That is not a link to a post on this platform', '', 422);
-      p.state = 'published'; p.needsManualCheck = false;
-      return { ...p, verification: { status: 'unknown' } };
+      // the server's rule (recordManualPost): a post waiting for his check or a failed one is settled by his link, a platform with no post gets one,
+      // and a platform that already has a live post is refused
+      const same = posts.filter((x) => x.platform === body?.platform);
+      const p = same.find((x) => (x.state === 'needs_reconciliation' && x.needsManualCheck) || x.state === 'failed' || x.state === 'cancelled') ?? null;
+      if (!p && same.length) throw new Refused(`A ${body?.platform} post is already recorded for this item`, '', 409);
+      if (!/^https:\/\/[\w.-]+\/\S+$/.test(body?.url ?? '')) throw new Refused('That is not a link to a post on this platform', '', 422);
+      const post = p ?? posts[posts.push({ id: `p-${body.platform}`, platform: body.platform, approval_id: approvalId, version_id: 'v2' }) - 1];
+      post.state = 'published'; post.needsManualCheck = false;
+      return { ...post, verification: { status: 'unknown' } };
     },
     [`POST ${base}/export`]: () => ({ dir: exportDir, videoUrl: '/files/exports/demo/video.mp4' }),
   };
   const postRoute = (method, path) => {
-    const m = /^\/api\/posts\/([\w-]+)\/(retry|cancel)$/.exec(path);
+    const m = /^\/api\/posts\/([\w-]+)\/(retry|cancel|reconcile)$/.exec(path);
     if (method !== 'POST' || !m) return null;
     const [, id, what] = m;
     return (body) => {
       const p = find(id);
+      if (what === 'reconcile') return { id: `job-${id}`, type: 'publish.reconcile', status: 'queued' };
       if (what === 'retry') {
         const manual = p.state === 'needs_reconciliation' && p.needsManualCheck;
         if (!manual && !['failed', 'missed'].includes(p.state)) throw new Refused(`A ${p.state} post cannot be retried`);
