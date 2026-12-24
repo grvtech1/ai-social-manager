@@ -26,6 +26,7 @@ import { withEditSettings, editedCaptionCues } from './edit-settings.js';
 import { audioMixGraph, bedGain, LIMITER, placeSounds, VOICE_STEREO, voiceLift } from './audio-mix.js';
 import { shotPlay, shotSoundKey, stemSounds, storedFingerprint } from './shot-stem.js';
 import { pictureSlots } from './frame-cuts.js';
+import { exactOf } from '../looks/shot-manifest.js';
 import { editorSourcePackage } from '../content/editor-source.js';
 import { boundedClipAsset } from './editor-clips.js';
 import { changeBoxes, isFramedFor, KEYBOARD_TOP, zoomFilter, zoomPlan } from './autozoom.js';
@@ -159,6 +160,8 @@ export function renderSettings(settings, narrationAsset, pkg = null, transcript 
     // under the voice), and so does a split video whose chosen caption place reaches your half. No key otherwise.
     ...(fixes.music ? { musicLevels: 1 } : {}),
     ...(fixes.splitSeam ? { splitSeam: 1 } : {}),
+    // The same for a video with a saved 3D shot in its joined pictures: earlier renders let its contacts drift from their sound (frame-cuts.js).
+    ...(fixes.frameCuts ? { frameCuts: 1 } : {}),
     ...(p.captions.faceTrack ? { captionFaceTrack: true } : {}),
     ...(p.captions.alignedTimes ? { captionAlignedTimes: true } : {}),
     // Only present when off, so existing renders keep their fingerprints.
@@ -227,6 +230,7 @@ export function fingerprintFixes(db, settings, pkg, layout) {
   return {
     music: Boolean(music.enabled && assetRow(db, music.assetId)),
     splitSeam: layout === 'split' && reachesYourHalf(settings, splitFrame(settings, splitOrderOf(settings, pkg))),
+    ...(layout !== 'face' && pkg.scenes?.some((s) => s.broll?.kind === 'ai' && exactOf(assetRow(db, s.broll.assetId))) ? { frameCuts: true } : {}),
   };
 }
 

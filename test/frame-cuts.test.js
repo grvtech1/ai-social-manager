@@ -8,6 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { pictureSlots } from '../src/media/frame-cuts.js';
 import { encodeStockClip } from '../src/media/split.js';
+import { fingerprintFixes, renderSettings } from '../src/media/render.js';
 import { ffmpeg, ffmpegVersion, probe } from '../src/media/ffmpeg.js';
 import { sha256 } from '../src/core/util.js';
 import { freshDb, settingsFor } from './helpers.js';
@@ -54,6 +55,33 @@ test('`seconds` gives an encoder exactly `frames` frames, whether it rounds the 
     const [{ seconds, frames: got }] = pictureSlots([frames / 30]);
     const written = Number(seconds.toFixed(3)); // the encoders write -t to the millisecond
     assert.deepEqual([got, Math.round(written * 30), Math.ceil(written * 30 - 1e-9)], [frames, frames, frames], `${seconds} s`);
+  }
+});
+
+const savedShot = { shot: {
+  schema: 'aipop.shot/1', opKey: sha256('op'), payloadDigest: sha256('payload'),
+  line: { contentId: 'vid_1', versionId: 'ver_1', lineId: 'ln_1', textHash: 'abc', occurrence: 1, secondsWanted: 2 },
+  master: { sha256: sha256('master'), bytes: 6, frames: 60, fps: 30, durationS: 2, width: 1080, height: 1920, vcodec: 'h264', firstPts: 0, hasAudio: false },
+  origin: { route: '3d-kit', mode: 'master', specSha256: sha256('spec'), kitCommit: 'unknown', template: 'hero3d', reelId: 'reel_1', sourceJobId: 'job_1' },
+  events: [], sound: { stemSha256: null, receiptSha256: null },
+  rights: { origin: 'generated', license: 'CC0-1.0', usageRights: 'owned', illustrative: true },
+} };
+
+test('only a video with a saved 3D shot in its joined pictures renders fresh once; every other fingerprint is as it was', () => {
+  const db = freshDb();
+  try {
+    const add = (id, meta) => db.run("INSERT INTO assets (id, kind, path, original_name, sha256, origin, usage_rights, meta_json, created_at) VALUES (?, 'ai_video', 'x.mp4', 'x.mp4', 'x', 'generated', 'owned', ?, 'now')", id, JSON.stringify(meta));
+    add('ast_shot', savedShot);
+    add('ast_cat', { prompt: 'a cat' });
+    const fixes = (assetId, layout) => fingerprintFixes(db, settingsFor(db, {}), { presenter: {}, scenes: [{ visual: { type: 'icon' }, broll: { kind: 'ai', assetId } }] }, layout);
+    for (const layout of ['full', 'split', 'mixed']) assert.equal(fixes('ast_shot', layout).frameCuts, true, layout);
+    assert.equal('frameCuts' in fixes('ast_shot', 'face'), false, 'face-first: each picture is laid at its own time, nothing adds up');
+    assert.equal('frameCuts' in fixes('ast_cat', 'full'), false, 'an ordinary clip');
+    const held = (given) => renderSettings(settingsFor(db, {}), null, null, null, null, null, false, null, null, given);
+    assert.equal(held(fixes('ast_shot', 'full')).frameCuts, 1, 'and it is part of what the fingerprint is made of');
+    assert.equal('frameCuts' in held(fixes('ast_cat', 'full')), false);
+  } finally {
+    db.close();
   }
 });
 
