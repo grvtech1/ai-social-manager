@@ -2,17 +2,23 @@
 // aiEditStarts = the transcription of a camera take is queued for that time; aiEditWaits = it does not start by itself, and why;
 // applied / notApplied = what happened to the video when a voice narration came in. Pure.
 import { fmt } from '../../strings/en.js';
-import { CAPTURE as K } from '../../strings/en.record.js';
+import { CAPTURE as K, OWN } from '../../strings/en.record.js';
 
 const MINUTE = 60_000;
 const sentence = (s) => (/[.!?]$/.test(String(s).trim()) ? String(s).trim() : `${String(s).trim()}.`);
+
+/** The server stamped the voice with this script (it found the version current): the fingerprint is in the saved asset. */
+function tiedToScript(r) {
+  try { return typeof JSON.parse(r.meta_json ?? 'null')?.narrationFingerprint === 'string'; } catch { return false; }
+}
 
 /** One or two plain sentences about what the server did with the take. */
 export function savedNote({ source, response, now = Date.now() }) {
   const r = response ?? {};
   if (source === 'voice') {
     if (r.notApplied) return sentence(r.notApplied);
-    return r.applied ? K.voiceAdded : K.voiceKept;
+    const base = r.applied ? K.voiceAdded : K.voiceKept;
+    return r.narrationNote ? `${base} ${sentence(r.narrationNote)}` : tiedToScript(r) ? `${base} ${OWN.match}.` : base;
   }
   if (r.aiEditStarts) return fmt(K.startsIn, { n: Math.max(1, Math.round((Date.parse(r.aiEditStarts) - now) / MINUTE)) });
   return `${r.aiEditWaits ? `${sentence(r.aiEditWaits)} ` : ''}${K.savedPlain}`;

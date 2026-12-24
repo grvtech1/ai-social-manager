@@ -38,3 +38,12 @@ test('the way on follows what was saved: a saved voice goes to Make, a saved cam
   assert.deepEqual(wayOn(s), { make: true, edit: true });
   assert.deepEqual(wayOn(C.addTake(base, 0, { id: 'x', url: 'u', seconds: 5, bytes: 9, source: 'camera' })), { make: false, edit: false }, 'a take not saved is not a way on');
 });
+
+test('a voice saved while reading the current script says so; one the server could not tie says why', () => {
+  const tied = { applied: { versionNo: 3 }, meta_json: JSON.stringify({ narrationFingerprint: 'a'.repeat(64), readFrom: 'record-screen' }) };
+  assert.match(savedNote({ source: 'voice', response: tied, now: NOW }), /video is being made again\. Recorded while reading this script\.$/);
+  const kept = savedNote({ source: 'voice', response: { applied: null, narrationNote: 'The script changed while you were recording.' }, now: NOW });
+  assert.match(kept, /The script changed while you were recording\.$/);
+  assert.doesNotMatch(kept, /Recorded while reading/);
+  assert.doesNotMatch(savedNote({ source: 'voice', response: { applied: null, meta_json: 'not json' }, now: NOW }), /Recorded while reading/);
+});

@@ -4,8 +4,9 @@ import { editApi } from '../edit/edit.api.js';
 
 export const recordApi = (api) => Object.freeze({
   upload: editApi(api).upload,
-  uploadNarration: (id, file, { consent = false } = {}) => {
-    const q = new URLSearchParams({ kind: 'audio_narration', usage_rights: 'owned', ...(consent === true ? { voice_consent: '1' } : {}), filename: file.name, content_id: id });
+  uploadNarration: (id, file, { consent = false, readVersion = null } = {}) => {
+    // readVersion: the script version he was reading. Only a hint: the server decides if it is this video's current one.
+    const q = new URLSearchParams({ kind: 'audio_narration', usage_rights: 'owned', ...(consent === true ? { voice_consent: '1' } : {}), ...(readVersion ? { read_version: String(readVersion) } : {}), filename: file.name, content_id: id });
     return api('POST', `/api/assets?${q}`, file, { raw: true, headers: { 'Content-Type': file.type || 'application/octet-stream' } });
   },
 });

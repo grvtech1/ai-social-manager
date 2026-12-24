@@ -76,12 +76,12 @@ test('a camera take goes through the Edit upload once, with his consent, and mar
 test('a voice take is sent as a narration of the whole script, with its audio type', async () => {
   const r = rig({ response: { applied: { versionNo: 2 } } });
   const s = await withTake('voice', WHOLE, 'audio/webm;codecs=opus');
-  const out = await useTake({ session: s, calls: r.calls, id: 'v1', line: WHOLE, takeId: 't1', consent: true, makeFile: r.makeFile });
+  const out = await useTake({ session: s, calls: r.calls, id: 'v1', line: WHOLE, takeId: 't1', consent: true, readVersion: 'ver_7', makeFile: r.makeFile });
   assert.equal(out.ok, true);
   assert.equal(out.source, 'voice');
   assert.equal(r.calls.uploads.length, 0);
   assert.equal(r.calls.narrations.length, 1);
-  assert.deepEqual(r.calls.narrations[0].opts, { consent: true });
+  assert.deepEqual(r.calls.narrations[0].opts, { consent: true, readVersion: 'ver_7' }, 'the version he was reading goes with the voice');
   assert.equal(r.calls.narrations[0].file.name, 'script-take-1.webm');
   assert.equal(r.calls.narrations[0].file.type, 'audio/webm');
 });

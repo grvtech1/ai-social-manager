@@ -32,3 +32,11 @@ test('a camera take uses the Edit upload as it is: take_video', async () => {
   assert.equal(q.get('kind'), 'take_video');
   assert.equal(q.get('voice_consent'), '1');
 });
+
+test('the script version he read is sent with a voice take; without one nothing is sent', async () => {
+  const { api, calls } = fakeApi();
+  await recordApi(api).uploadNarration('c', file, { consent: true, readVersion: 'ver_9' });
+  await recordApi(api).uploadNarration('c', file, { consent: true });
+  assert.equal(new URL(calls[0].path, 'http://x').searchParams.get('read_version'), 'ver_9');
+  assert.equal(new URL(calls[1].path, 'http://x').searchParams.has('read_version'), false);
+});
