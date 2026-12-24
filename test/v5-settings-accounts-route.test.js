@@ -64,7 +64,7 @@ function rig({ hostname = 'localhost', route = { rest: ['accounts'], params: {} 
     querySelector: (sel) => (sel === '[data-slot="accounts"]' ? box : null),
     querySelectorAll: () => [],
   };
-  const win = { reloads: 0, location: { hostname, hash: '#/settings', reload() { win.reloads += 1; } }, confirmAsked: [], CustomEvent, dispatchEvent() {}, confirm(t) { win.confirmAsked.push(t); return false; }, addEventListener() {}, removeEventListener() {}, open: () => null };
+  const win = { reloads: 0, location: { hostname, hash: '#/settings', reload() { win.reloads += 1; } }, confirmAsked: [], CustomEvent, dispatchEvent() {}, confirmWith: false, confirm(t) { win.confirmAsked.push(t); return win.confirmWith; }, addEventListener() {}, removeEventListener() {}, open: () => null };
   const leave = createLeaveRegistry();
   const stop = mount(view, route, { win, api, leave: leave.set });
   const fire = (type, ev) => { for (const fn of handlers.get(type) ?? []) fn(ev); };
@@ -162,7 +162,7 @@ test('the app says "laptop only" to a page that thought it was on the laptop: th
   r.stop();
 });
 
-test('moving to another group empties a typed token, closes its form and hides a pairing code; the typed text was never sent', async () => {
+test('moving to another group asks first, then empties a typed token, closes its form and hides a pairing code; the typed text was never sent', async () => {
   const r = rig();
   await flush();
   r.press(r.dom.byFid('pair'));
@@ -171,6 +171,10 @@ test('moving to another group empties a typed token, closes its form and hides a
   const field = r.dom.byFid('token-in:instagram');
   field.value = FAKE;
   assert.ok(r.dom.html().includes('ABCD-EFGH'));
+  r.goTo('rules');
+  await flush();
+  assert.deepEqual([field.value, r.win.confirmAsked.length], [FAKE, 1], 'no: nothing is lost');
+  r.win.confirmWith = true;
   r.goTo('rules');
   await flush();
   assert.equal(field.value, '');

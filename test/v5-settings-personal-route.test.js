@@ -171,7 +171,7 @@ test('"laptop only" from the app limits the page the same way: the group is draw
   r.stop();
 });
 
-test('moving to another group empties the file and the words, unticks the consent box and closes a question', async () => {
+test('moving to another group asks first, then empties the file and the words, unticks the consent box and closes a question', async () => {
   const r = rig();
   await flush();
   r.fill();
@@ -179,6 +179,9 @@ test('moving to another group empties the file and the words, unticks the consen
   await flush();
   assert.ok(r.field('confirm:ref'));
   const file = r.field('ref-file');
+  r.goTo('rules');
+  assert.deepEqual([file.files.length, r.win.confirmAsked.length], [1, 1], 'no: nothing is lost');
+  r.win.confirmWith = true;
   r.goTo('rules');
   assert.equal(file.files.length, 0);
   assert.equal(r.field('ref-words').value, '');

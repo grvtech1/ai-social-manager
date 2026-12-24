@@ -193,10 +193,11 @@ export function drawPage(view, data, { target, back = null, win, doc, request, l
 
   // Find a setting: a result opens the group of the setting and puts focus on it, the way a deep link does. It moves nothing and saves nothing.
   const parts = { accounts, keys, personal, operations, series };
-  // Leaving the Accounts or Personalization group empties what is typed there, so a result in another group asks first (false = he stays).
+  // Leaving the Accounts or Personalization group empties what is typed there, so the menu and a search result ask first (false = he stays).
   const typedHere = () => accounts.typed() || keys.typed() || personal.typed();
+  const mayOpen = (group) => group === state.current || !typedHere() || win.confirm(W.dropTyped);
   const openFound = ({ path, group, live: name, part }) => {
-    if (group !== state.current && typedHere() && !win.confirm(W.dropTyped)) return false;
+    if (!mayOpen(group)) return false;
     if (path) return reveal(view, path, showGroup) ? boxOf(view, path) : null;
     if (state.current !== group) showGroup(group);
     if (parts[name]) { parts[name].reveal(part); return null; }
@@ -267,7 +268,7 @@ export function drawPage(view, data, { target, back = null, win, doc, request, l
   });
   listen('click', (ev) => {
     const go = ev.target.closest('[data-go]');
-    if (go) { showGroup(go.dataset.go); return; }
+    if (go) { if (mayOpen(go.dataset.go)) showGroup(go.dataset.go); return; }
     const toggle = ev.target.closest('.set-ctl [role="switch"]');
     if (toggle) { flipSwitch(toggle); changed(toggle.closest('.set-ctl')); return; }
     const act = ev.target.closest('[data-act]')?.dataset.act;
