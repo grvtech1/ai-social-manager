@@ -19,7 +19,9 @@ import { looksView } from './service.js';
 import { adapterFor, shotStatus, startShot } from './shot-render.js';
 import { blocksLook, shotBlocks } from './shot-blocks.js';
 import { lineHash } from './text-hash.js';
-import { threeDJobs } from './three-d-jobs.js';
+import { OBJECT_ACTIONS, threeDJobs } from './three-d-jobs.js';
+import { provePageObject } from '../reels/object-page.js';
+import { objectTemplatesThere } from '../reels/write-spec.js';
 
 const OWN = "type = 'shot.render' AND CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.contentId') END = ?";
 const VERSION = "CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.versionId') END = ?";
@@ -145,6 +147,16 @@ function assertShowable(pkg, settings, line, look, proof) {
   if (block) throw refuse('look_unsupported', unsupportedMessage([{ lineId: line.lineId, n: line.n, look, block, evidence: proof }]), null, { shots: [line.n] });
 }
 
+/** A gauge or comparison (P10 E1): the engine copy must have its templates, the line must be 3D, and the object must be proven on this video's own captured page, before any job or file exists. */
+async function checkedObject(ctx, { contentId, pkg, look, body }) {
+  if (!OBJECT_ACTIONS.includes(body.action)) return null;
+  if (look !== '3d') throw refuse('look_not_3d', 'Only a 3D shot can show a gauge or a comparison.', 'Pick the 3D look for this shot first.');
+  if (!objectTemplatesThere(ctx.objectTemplates)) throw refuse('object_shots_not_ready', 'Gauge and comparison shots are not ready in this version yet.', 'Use Word or Repair for now.');
+  const proof = await provePageObject({ db: ctx.db, contentId, pkg, input: body.object, cropper: ctx.objectCropper });
+  if (!proof.ok || proof.object.type !== body.action) throw refuse('source_needed', 'Source needed', 'Pick a number that is written on the source page, with its sign and unit.', { reason: proof.reason ?? 'incomplete' });
+  return proof;
+}
+
 export async function remakeShot(ctx, contentId, lineId, body, { checks, deps }) {
   const { db } = ctx;
   scriptVersion(db, contentId);
@@ -163,6 +175,7 @@ export async function remakeShot(ctx, contentId, lineId, body, { checks, deps })
   // The version the screen showed, checked after the awaited reads and again where the job is queued.
   assertSeenVersion(currentVersion(db, contentId), body.versionId);
   assertProof(proof, { look, n: line.n });
+  const object = await checkedObject(ctx, { contentId, pkg, look, body });
   const shot = { contentId, versionId: body.versionId, lineId, look, textHash: lineHash(line.narration) };
   if (adapter.instant) {
     const started = startShot(ctx, shot);
@@ -174,7 +187,7 @@ export async function remakeShot(ctx, contentId, lineId, body, { checks, deps })
     if (look === 'clip') assertClipRoom(db, shot, { pkg, n: line.n });
     // The length the board shows for this line (measured voice, else script pace): the same one the 3D length check and freshness use.
     const { seconds } = lineTiming(view, voiceOf(db, ctx.dataDir, contentId, pkg), index);
-    const started = startShot(ctx, shot, { seconds, fresh: madeBefore(db, shot), written: body.shot ?? null, action: body.action }); // action: a 3D shot only (Word or Repair)
+    const started = startShot(ctx, shot, { seconds, fresh: madeBefore(db, shot), written: body.shot ?? null, action: body.action, ...(object ? { object } : {}) }); // action: a 3D shot only (Word, Repair, or a checked gauge or comparison)
     // The engine's queue is full (3D): a wait, not a failure. Nothing was queued; the same press may be tried again.
     if (!started.job) return { status: 200, data: { shot: { lineId, look, state: started.state, position: null, ahead: [] }, job: null, wait: started.wait } };
     return { status: 202, data: { shot: summary(db, shot), job: { id: started.job.id, status: started.job.status } } };

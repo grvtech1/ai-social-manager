@@ -4,9 +4,11 @@
 // screen overlay.
 //   threeDJobs(db, contentId, { root }?) -> frozen [{ row, lineId, specName, mode }], newest first (the job row is the database's own; mode 'preview' | 'master')
 //   activeMasterJobs(db) -> frozen [job row], every master job that is queued, running or paused (the rollback check and the Make screen: an older app cannot read it)
-//   specNameOf(textHash, action) -> the spec file name of a shot: its words, and "repair" when he chose Repair (Word, the default, keeps the plain name)
-//   actionNow(jobs, { lineId, textHash }) -> 'word' | 'repair' | null, what this line's 3D shot shows: the choice of the newest preview job of its words that was not cancelled
-//            (null: no such job). The choice is kept nowhere else, so the preview, the master and the saved shot read the same one.
+//   specNameOf(textHash, action, key?) -> the spec file name of a shot: its words, "repair" when he chose Repair (Word, the default, keeps the plain name), and for a gauge or a comparison
+//            (P10 E1) the action with the 8 hex letters naming its object (object-page.js objectKey): another value is another file, so an old shot is never shown for it
+//   choiceNow(jobs, { lineId, textHash }) -> { action: 'word' | 'repair' | 'gauge' | 'compare', key: string | null } | null, what this line's 3D shot shows: the choice of the newest preview
+//            job of its words that was not cancelled (null: no such job). The choice is kept nowhere else, so the preview, the master and the saved shot read the same one.
+//   actionNow(jobs, line) -> the action of choiceNow, or null
 // `root` = the reels folder (default: the one the shot writer uses, reelsProjectsRoot()).
 import fs from 'node:fs';
 import path from 'node:path';
@@ -35,15 +37,26 @@ function lineOfFolder(projectDir, contentId, root) {
   return fold(dir) === fold(path.join(root, SHOTS_FOLDER, contentId, lineId)) ? lineId : null;
 }
 
-export const specNameOf = (textHash, action) => `${textHash}${action === 'repair' ? '.repair' : ''}.spec.json`;
+export const OBJECT_ACTIONS = Object.freeze(['gauge', 'compare']);
+const SPEC_NAME = /^([^.]+?)(?:\.(repair)|\.(gauge|compare)-([0-9a-f]{8}))?\.spec\.json$/;
 
-export function actionNow(jobs, { lineId, textHash }) {
-  const repair = fold(specNameOf(textHash, 'repair'));
-  const names = [fold(specNameOf(textHash, 'word')), repair];
-  const found = jobs.find((j) => j.mode === 'preview' && j.row.status !== 'cancelled' && fold(j.lineId) === fold(lineId) && names.includes(fold(j.specName)));
-  if (!found) return null;
-  return fold(found.specName) === repair ? 'repair' : 'word';
+export const specNameOf = (textHash, action, key) => `${textHash}${action === 'repair' ? '.repair' : OBJECT_ACTIONS.includes(action) ? `.${action}-${key}` : ''}.spec.json`;
+
+/** What a spec file name says: { textHash, action, key }, or null when it is not one of ours. */
+export function choiceOfName(name) {
+  const m = SPEC_NAME.exec(String(name));
+  return m ? { textHash: m[1], action: m[3] ?? m[2] ?? 'word', key: m[4] ?? null } : null;
 }
+
+export function choiceNow(jobs, { lineId, textHash }) {
+  for (const j of jobs) {
+    const c = j.mode === 'preview' && j.row.status !== 'cancelled' && fold(j.lineId) === fold(lineId) ? choiceOfName(j.specName) : null;
+    if (c && fold(c.textHash) === fold(textHash)) return { action: c.action, key: c.key };
+  }
+  return null;
+}
+
+export const actionNow = (jobs, line) => choiceNow(jobs, line)?.action ?? null;
 
 export function threeDJobs(db, contentId, { root = reelsProjectsRoot() } = {}) {
   const base = realRoot(root);

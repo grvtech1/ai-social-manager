@@ -82,6 +82,8 @@ const PAYLOAD = z.object({
   // rewrites that spec file, and saving the master to a line (src/looks/shot-promote.js) must use what the master was made from.
   specSha256: z.string().regex(/^[0-9a-f]{64}$/).optional(),
   specSeconds: z.number().finite().positive().optional(),
+  // P10 E1: a gauge or comparison shot names its object (the kind and the 8 hex letters of its key). An app that does not know the field refuses the job, so a rollback must cancel these first.
+  object: z.object({ type: z.enum(['gauge', 'compare']), key: z.string().regex(/^[0-9a-f]{8}$/) }).strict().optional(),
 }).strict();
 
 function parsePayload(payload) {

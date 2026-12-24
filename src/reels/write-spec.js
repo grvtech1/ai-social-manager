@@ -48,6 +48,9 @@ function checkInput({ contentId, lineId, specName, files, crop, templateDir }) {
   }
 }
 
+/** True when the engine copy has the kit's gauge and comparison templates (it has not until the kit is merged and the copy is made again). */
+export const objectTemplatesThere = (templateDir = TEMPLATE_DIR) => ['gauge3d.js', 'compare3d.js'].every((name) => fs.existsSync(path.join(templateDir, name)));
+
 const lstatOrNull = (p) => {
   try {
     return fs.lstatSync(p);

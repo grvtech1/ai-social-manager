@@ -85,7 +85,7 @@ export function withThreeDStates(db, shots, { contentId, versionId, lines, minut
     const { state, progress, position, ahead, previewUrl, seconds, error } = found;
     const fresh = state === 'ready' ? { fresh: freshness(seconds, secondsOf.get(shot.lineId)) } : {};
     const action = actionNow(known.jobs, key);
-    const row = { ...shot, state, progress, position, ahead, previewUrl, seconds, error, ...fresh, ...(action === 'repair' ? { action } : {}), minutesLeft: state === 'making' ? minutesFor(shot.look, shot.lineId) : null };
+    const row = { ...shot, state, progress, position, ahead, previewUrl, seconds, error, ...fresh, ...(action && action !== 'word' ? { action } : {}), minutesLeft: state === 'making' ? minutesFor(shot.look, shot.lineId) : null };
     const mine = savedOf(savedList(), { contentId, lineId: shot.lineId, textHash: key.textHash, seconds: secondsOf.get(shot.lineId), action });
     // Switch off: only `saved`, and only for a line that has a saved shot (any words); no `master`. The screen reads "saved present, master absent" as the switch-off case.
     if (!promotion) return Object.freeze(mine.verdict ? { ...row, saved: mine.verdict } : row);
