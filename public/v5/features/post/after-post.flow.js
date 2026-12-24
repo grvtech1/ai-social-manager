@@ -39,7 +39,7 @@ function outcome(action, result, extra) {
 
 /**
  * calls = afterApi(api); contentId = the video; reload() = read the video again (the page's own load); find(kind, key) = the button of that kind
- * on that platform in the video as it is now (an action, or null); context() = { tz, posts } now; phone() = this is a phone;
+ * on that platform in the video as it is now (an action, or null); context() = { tz, posts, approvalId } now (approvalId is sent with a hand-posted link and an export); phone() = this is a phone;
  * limited = the kinds the phone may not press (model PHONE_LIMITED); onChange(state) = redraw.
  */
 export function createAfterPost({ calls, contentId, reload, find = () => null, context, now = Date.now, phone = () => false, limited = PHONE_LIMITED, onChange = () => {} }) {
@@ -65,10 +65,10 @@ export function createAfterPost({ calls, contentId, reload, find = () => null, c
     tryAgain: () => calls.retryPost(action.postId),
     checkPlatform: () => calls.reconcilePost(action.postId),
     sendAgain: () => calls.retryPost(action.postId),
-    postedMyself: () => calls.manualPost(contentId, { platform: action.key, url: extra.url }),
+    postedMyself: () => calls.manualPost(contentId, { platform: action.key, url: extra.url, approvalId: context().approvalId }),
     notMine: () => calls.cancelPost(action.postId, { notOnAccount: true }),
     cancelPost: () => calls.cancelPost(action.postId),
-    export: () => calls.exportPackage(contentId),
+    export: () => calls.exportPackage(contentId, context().approvalId),
   }[action.kind]());
 
   /** The request did not get an answer: read the video first, then say it may have gone through, and offer Try again only if nothing moved. */

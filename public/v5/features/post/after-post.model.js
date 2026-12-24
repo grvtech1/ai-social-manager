@@ -3,7 +3,7 @@
 // loosely: a button is offered only where the server would take the press, and an unknown state or case gets no button, never a default one.
 import { lostReply } from '../../core/write-guard.js';
 import { localParts, zonedMs, nearbyVideos } from '../../../js/publish-spacing.js';
-import { whenLabel, PLATFORM_ORDER } from './post.model.js';
+import { whenLabel, offeredOf, PLATFORM_ORDER } from './post.model.js';
 import { afterPost } from '../../strings/en.after-post.js';
 
 const T = afterPost.time;
@@ -47,17 +47,19 @@ const CANCELLABLE = new Set(['scheduled', 'held_for_review', 'failed', 'missed']
 const CANCEL_CASES = new Set(['', 'paused', 'exportOnly', 'approvedAgain']);
 
 /**
- * The buttons after the first two (none of them sends the video): Cancel this post, Check the platform (the app's reading of the account,
- * not for a post he recorded by hand, and not while it is already checking), and I posted it myself on a failed post. Cancel and the link
+ * The buttons after the first two (none of them sends the video): Cancel this post, Check the platform (a look only: it asks the server with
+ * lookOnly, so it never queues a publish; not for a post he recorded by hand), and I posted it myself on a failed post. Cancel and the link
  * need the video's current approval: without one, cancelling the last waiting post would set the video to approved with none.
  */
 function moreOf(row, say, { currentApprovalId = null } = {}, base) {
   if (!row?.id) return [];
   const approved = Boolean(currentApprovalId);
   const failed = row.state === 'failed' && say === '';
+  // He may have put the video up himself: also from a missed post, and from a waiting one that publishing is paused or export-only for.
+  const byHand = failed || (row.state === 'missed' && say === '') || (row.state === 'scheduled' && (say === 'paused' || say === 'exportOnly'));
   const look = row.state === 'needs_reconciliation' && (say === 'look' || say === 'lookBlocked');
   return [
-    failed && approved ? act('postedMyself', row) : null,
+    byHand && approved ? act('postedMyself', row) : null,
     (failed || look) && row.mode !== 'manual' ? act('checkPlatform', row) : null,
     approved && CANCELLABLE.has(row.state) && CANCEL_CASES.has(say) && base.primary?.kind !== 'cancelPost' ? act('cancelPost', row) : null,
   ].filter(Boolean);
@@ -100,14 +102,18 @@ export const findAction = (entries, kind, key) => entries.flatMap((e) => buttons
 /** Export for a manual upload: an approved video with a render, in a state the server exports, and a post that did not go out by itself. */
 export const exportOffered = ({ itemState, approvalId, renderId, entries }) => Boolean(approvalId && renderId && EXPORT_STATES.has(itemState) && (!entries.length || entries.some((e) => e.act?.exportToo)));
 
+// The video states in which a link may still be recorded: an earlier hand-posted link makes the video published, and the other platforms stay open.
+const MANUAL_STATES = new Set(['approved', 'scheduled', 'published', 'failed']);
+
 /**
- * I posted it myself, before any post of its own: one offer per target platform with no post row (or only a cancelled one), on an approved
- * video with a render. The server (publisher.js recordManualPost) records a link and refuses a platform that already has a post.
+ * I posted it myself, with no post of its own on that platform: one offer per platform the video is posted to (Facebook comes with Instagram,
+ * as in the rows) that has no post row, or only a cancelled one, while the video has an approval and a render. The server (publisher.js
+ * recordManualPost) records a link and refuses a platform that already has a post. A platform with a row uses that row's own buttons.
  * postId null = there is no post yet. targets = the platforms the video is meant for.
  */
 export const manualOffers = ({ itemState, approvalId, renderId, targets = [], entries = [] }) => Object.freeze(
-  approvalId && renderId && itemState === 'approved'
-    ? PLATFORM_ORDER.filter((k) => targets.includes(k) && entries.every((e) => e.key !== k || e.state === 'cancelled'))
+  approvalId && renderId && MANUAL_STATES.has(itemState)
+    ? PLATFORM_ORDER.filter((k) => offeredOf(targets).includes(k) && entries.every((e) => e.key !== k || e.state === 'cancelled'))
       .map((k) => Object.freeze({ kind: 'postedMyself', postId: null, key: k, at: null }))
     : []);
 

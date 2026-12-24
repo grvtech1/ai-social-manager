@@ -28,7 +28,7 @@ export function createAfterWire({ id, api, $, here, state, load, ended = () => {
 
   const allow = createWriteGuard();
   const flow = createAfterPost({
-    calls: afterApi(api), contentId: id, reload: () => load(), find, context: () => ({ tz: state().data.tz, posts: state().raw?.posts ?? [] }), now, phone,
+    calls: afterApi(api), contentId: id, reload: () => load(), find, context: () => ({ tz: state().data.tz, posts: state().raw?.posts ?? [], approvalId: state().data.approvalId ?? null }), now, phone,
     onChange: (s) => { if (!here()) return; draw(); applyFocus(s); if (!s.busy) ended(); },
   });
 

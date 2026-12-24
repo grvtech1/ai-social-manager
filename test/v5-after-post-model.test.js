@@ -69,7 +69,7 @@ test('every action names the post and the platform it acts on', () => {
   assert.deepEqual({ ...e.act.secondary }, { kind: 'tryAgain', postId: 'px', key: 'instagram', at: '2026-12-07T03:00:00Z', ask: true });
   assert.equal(findAction([e], 'tryAgain', 'instagram'), e.act.secondary);
   assert.equal(findAction([e], 'tryAgain', 'youtube'), null);
-  assert.equal(findAction([e], 'cancelPost', 'instagram'), e.act.more[0], 'a missed post can also be cancelled');
+  assert.equal(findAction([e], 'cancelPost', 'instagram'), e.act.more.find((a) => a.kind === 'cancelPost'), 'a missed post can also be cancelled');
   assert.equal(findAction([e], 'checkPlatform', 'instagram'), null);
 });
 

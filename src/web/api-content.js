@@ -414,7 +414,8 @@ export function registerContent(router, ctx) {
     ok(res, reschedule(db, s, id, at));
   });
   router.post('/api/content/:id/export', async (req, res, { id }) => {
-    const r = await exportPackage({ db, settings: getSettings(), contentId: id });
+    const { expectedApprovalId } = (await readJson(req, 1_000)) ?? {};
+    const r = await exportPackage({ db, settings: getSettings(), contentId: id, ...(typeof expectedApprovalId === 'string' ? { expectedApprovalId } : {}) });
     ok(res, { ...r, videoUrl: mediaUrl(paths.data, path.join(r.dir, 'video.mp4')) });
   });
 

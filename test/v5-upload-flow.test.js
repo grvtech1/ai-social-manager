@@ -25,7 +25,7 @@ function setup(rows) {
   const server = standIn({ rows });
   const flow = createAfterPost({
     calls: afterApi(server.api), contentId: 'c1', reload: async () => { await server.api('GET', '/api/content/c1'); }, find: finder(server),
-    context: () => ({ tz: TZ, posts: [] }), now: () => NOW, phone: () => false,
+    context: () => ({ tz: TZ, posts: [], approvalId: 'a1' }), now: () => NOW, phone: () => false,
   });
   return { server, flow };
 }
@@ -35,9 +35,10 @@ test('Check the platform: one request for the post, then the video is read again
   const { server, flow } = setup([row()]);
   await flow.press(act('checkPlatform'));
   assert.deepEqual(order(server), ['POST /api/posts/p1/reconcile', 'GET /api/content/c1']);
-  assert.equal(flow.state().done, 'The app is checking YouTube. Open this screen again in a minute to see what it found.');
+  assert.equal(flow.state().done, 'The app is looking at YouTube. Nothing is sent. Open this screen again in a minute to see what it found.');
   assert.equal(flow.state().step, null);
   assert.equal(server.posts[0].state, 'failed', 'checking changes nothing by itself');
+  assert.deepEqual(server.calls[0].body, { lookOnly: true }, 'the check asks for a look only');
 });
 
 test('Check the platform: a double press sends one request', async () => {
@@ -88,7 +89,7 @@ test('I posted it myself on a failed post: the link is needed first, then one re
   assert.equal(flow.state().error, afterPost.postedMyself.need);
   await flow.submit({ url: LINK });
   assert.deepEqual(order(server), ['POST /api/content/c1/manual-post', 'GET /api/content/c1']);
-  assert.deepEqual(server.calls[0].body, { platform: 'youtube', url: LINK });
+  assert.deepEqual(server.calls[0].body, { platform: 'youtube', url: LINK, expectedApprovalId: 'a1' });
   assert.equal(server.posts[0].state, 'published');
 });
 
@@ -106,7 +107,7 @@ test('I posted it myself before any post: asks for the link, records it on that 
   release();
   await first;
   assert.equal(order(server).filter((c) => c.includes('/manual-post')).length, 1);
-  assert.deepEqual(server.calls.find((c) => c.path.endsWith('/manual-post')).body, { platform: 'instagram', url: LINK });
+  assert.deepEqual(server.calls.find((c) => c.path.endsWith('/manual-post')).body, { platform: 'instagram', url: LINK, expectedApprovalId: 'a1' });
   assert.equal(server.posts.find((p) => p.platform === 'instagram').state, 'published');
   assert.equal(flow.state().done, 'Marked as posted on Instagram.');
   assert.equal(finder(server)('postedMyself', 'instagram'), null, 'once recorded, the offer is gone');
@@ -128,4 +129,11 @@ test('a question about a post that is gone is closed when the offer is no longer
   flow.refresh();
   assert.equal(flow.state().step, null);
   assert.equal(flow.state().error, afterPost.changed);
+});
+
+test('a hand-posted link and an export carry the approval the page showed', async () => {
+  const { server, flow } = setup([row()]);
+  await flow.press({ kind: 'export' });
+  assert.deepEqual(server.calls.find((c) => c.path.endsWith('/export')).body, { expectedApprovalId: 'a1' });
+  assert.equal(server.calls.find((c) => c.method === 'POST').body.expectedApprovalId, 'a1');
 });

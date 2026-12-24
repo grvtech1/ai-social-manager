@@ -258,7 +258,7 @@ export async function mount(view, route) {
       if (!here()) return;
       try {
         await load();
-        set({ done: doneText({ platforms: a.body.platforms, mode: a.mode, when }) });
+        set({ done: doneText({ platforms: a.body.platforms, mode: a.mode, when, trial: a.body.instagramTrial ?? null }) });
       } catch {
         postHold = WRITE.postSaved;
       }
@@ -293,6 +293,7 @@ export async function mount(view, route) {
     if (!st.data) return;
     const el = ev.target;
     if (wire.onInput(el) || decideWire.onInput(el)) return; // a field of an open form or question: kept by its flow
+    if (el.name === 'same') { const frames = $('#cvo-frames'); if (frames) frames.disabled = el.checked; return; } // the same frames: the number of frames does not apply
     if (el.name === 'p-trial') { set({ trial: el.value, done: '', error: '' }); drawHead(); return; }
     if (el.id === 'pick-date' || el.id === 'pick-time') {
       set({ picked: { ...st.picked, [el.id === 'pick-date' ? 'date' : 'time']: el.value }, done: '', error: '' });

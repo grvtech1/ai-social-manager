@@ -62,7 +62,7 @@ export const afterPost = Object.freeze({
     nothingMoved: 'No waiting post was moved. Open this screen again to see where it stands.',
   }),
   tryAgain: Object.freeze({ done: 'Queued again on {name}.' }),
-  checkPlatform: Object.freeze({ done: 'The app is checking {name}. Open this screen again in a minute to see what it found.' }),
+  checkPlatform: Object.freeze({ done: 'The app is looking at {name}. Nothing is sent. Open this screen again in a minute to see what it found.' }),
   sendAgain: Object.freeze({
     title: 'Send it to {name} again?',
     say: 'Look at {name} first. If the video is already there, it would be posted a second time. Only send it again if it is not there.',

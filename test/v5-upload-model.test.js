@@ -19,9 +19,10 @@ test('a failed post can be cancelled, checked on the platform, or marked as post
 });
 
 test('a waiting, missed or held post can be cancelled, and only while the video has an approval', () => {
-  assert.deepEqual(more(post({ state: 'scheduled' })), ['cancelPost']);
-  assert.deepEqual(more(post({ state: 'missed' })), ['cancelPost']);
-  assert.deepEqual(more(post({ state: 'scheduled' }), { paused: true }), ['cancelPost']);
+  assert.deepEqual(more(post({ state: 'scheduled' })), ['cancelPost'], 'a normal waiting post: no hand-posted link, the app will post it');
+  assert.deepEqual(more(post({ state: 'missed' })), ['postedMyself', 'cancelPost']);
+  assert.deepEqual(more(post({ state: 'scheduled' }), { paused: true }), ['postedMyself', 'cancelPost']);
+  assert.deepEqual(more(post({ state: 'scheduled' }), { exportOnly: true }), ['postedMyself', 'cancelPost']);
   const approvedAgain = { approvals: [revoked, { id: 'a2', revoked_at: null }], currentApprovalId: 'a2' };
   assert.deepEqual(more(post({ state: 'held_for_review' }), approvedAgain), ['cancelPost']);
   // no approval at all: cancelling the last waiting post would set the video to approved without one
@@ -65,9 +66,11 @@ test('I posted it myself before any post: each target platform without a post of
   assert.deepEqual(manualOffers({ ...base, entries: failedYt }).map((a) => a.key), ['instagram', 'facebook'], 'a platform with a post row uses that row\'s own buttons');
   const cancelledYt = [one(post({ state: 'cancelled' }))];
   assert.ok(manualOffers({ ...base, entries: cancelledYt }).some((a) => a.key === 'youtube'), 'a cancelled post does not block a hand-posted link');
-  for (const bad of [{ approvalId: null }, { renderId: null }, { itemState: 'review_required' }, { itemState: 'uploading' }, { itemState: 'published' }, { targets: [] }, { targets: ['tiktok'] }]) {
+  for (const bad of [{ approvalId: null }, { renderId: null }, { itemState: 'review_required' }, { itemState: 'uploading' }, { itemState: 'cancelled' }, { targets: [] }, { targets: ['tiktok'] }]) {
     assert.deepEqual(manualOffers({ ...base, ...bad }), [], JSON.stringify(bad));
   }
+  assert.deepEqual(manualOffers({ ...base, targets: ['instagram'] }).map((a) => a.key), ['instagram', 'facebook'], 'Facebook follows Instagram, as the platform rows do');
+  assert.deepEqual(manualOffers({ ...base, targets: ['youtube'] }).map((a) => a.key), ['youtube']);
   assert.ok(Object.isFrozen(manualOffers(base)));
   assert.ok(manualOffers(base).every(Object.isFrozen));
 });
@@ -82,4 +85,39 @@ test('a Trial Reel choice goes into the publish request only when Instagram is o
   assert.equal(go({ trial: null }).body.instagramTrial, undefined);
   const igOff = [{ key: 'instagram', on: false, canPost: true }, { key: 'youtube', on: true, canPost: true }];
   assert.equal(go({ rows: igOff, trial: 'MANUAL' }).body.instagramTrial, undefined, 'a choice that is out of sight is never sent');
+});
+
+test('two platforms by hand: after the first link the video is published and the others are still offered, until each has its link', () => {
+  const base = { approvalId: 'a1', renderId: 'r1', targets: ['instagram', 'youtube'] };
+  const keys = (itemState, entries) => manualOffers({ ...base, itemState, entries }).map((a) => a.key);
+  assert.deepEqual(keys('approved', []), ['instagram', 'youtube', 'facebook']);
+  const yt = [one(post({ state: 'published' }))];
+  assert.deepEqual(keys('published', yt), ['instagram', 'facebook'], 'YouTube has its link; the others stay open');
+  const ig = [one(post({ id: 'p2', platform: 'instagram', state: 'published' }))];
+  assert.deepEqual(keys('published', [...ig, ...yt]), ['facebook']);
+  assert.deepEqual(keys('published', [...ig, ...yt, one(post({ id: 'p3', platform: 'facebook', state: 'published' }))]), []);
+  assert.deepEqual(keys('scheduled', yt), ['instagram', 'facebook']);
+});
+
+test('the screen\'s data: after one hand-posted link the other platforms still have the link buttons and Export', async () => {
+  const { fromDetail } = await import('../public/v5/features/post/post.data.js');
+  const detail = { item: { id: 'c1', state: 'published', targetPlatforms: ['youtube', 'instagram'] }, version: { id: 'v2' }, render: { id: 'r1' },
+    approvals: [{ id: 'a1', version_id: 'v2', render_id: 'r1', decision: 'approved', revoked_at: null }],
+    posts: [{ id: 'p1', platform: 'youtube', state: 'published', mode: 'manual', version_id: 'v2', approval_id: 'a1' }] };
+  const data = fromDetail({ detail, settings: { publishing: { timezone: TZ } }, now: NOW });
+  assert.deepEqual(data.manual.map((a) => a.key), ['instagram', 'facebook']);
+  assert.equal(data.canExport, true);
+  const all = fromDetail({ detail: { ...detail, posts: [...detail.posts, { id: 'p2', platform: 'instagram', state: 'published', version_id: 'v2', approval_id: 'a1' }, { id: 'p3', platform: 'facebook', state: 'published', version_id: 'v2', approval_id: 'a1' }] }, settings: { publishing: { timezone: TZ } }, now: NOW });
+  assert.deepEqual(all.manual, []);
+  assert.equal(all.canExport, false);
+});
+
+test('the main button and the done line say Trial Reel when one was chosen', async () => {
+  const { doneText } = await import('../public/v5/features/post/post.model.js');
+  assert.match(go({ trial: 'MANUAL' }).label, /Instagram Trial Reel \+ YouTube/);
+  assert.doesNotMatch(go().label, /Trial/);
+  const igOff = [{ key: 'instagram', on: false, canPost: true }, { key: 'youtube', on: true, canPost: true }];
+  assert.doesNotMatch(go({ rows: igOff, trial: 'MANUAL' }).label, /Trial/);
+  assert.match(doneText({ platforms: ['instagram', 'youtube'], mode: 'now', trial: 'SS_PERFORMANCE' }), /Instagram Trial Reel/);
+  assert.doesNotMatch(doneText({ platforms: ['instagram', 'youtube'], mode: 'now' }), /Trial/);
 });

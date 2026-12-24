@@ -39,10 +39,12 @@ test('the form shows the last covers\' words, badge and picture, all looks ticke
   assert.equal([...markup.matchAll(/name="look"[^>]* checked/g)].length, Object.keys(LOOKS).length);
   assert.match(markup, /name="same" checked/);
   assert.match(markup, /<option value="3" selected>/);
+  assert.match(markup, /id="cvo-frames" name="frames" disabled>/, 'frames do not apply while the same frames are ticked');
   assert.deepEqual(FRAMES, [2, 3, 4]);
   const none = String(coverOptionsView({ line: 'Fallback', latest: null }));
   assert.match(none, /name="line"[^>]*value="Fallback"/);
   assert.doesNotMatch(none, /name="same"/);
+  assert.doesNotMatch(none, /name="frames" disabled/);
   assert.doesNotMatch(String(coverOptionsView({ line: 'x', latest: { ...latest, reusable: false } })), /name="same"/);
 });
 
@@ -88,4 +90,16 @@ test('the Post screen has the options box, waits for a new set, and keeps the ch
   assert.match(route, /id="p-cover-opts"/);
   assert.match(route, /newRunSince\(/);
   assert.match(route, /make-opts/);
+  assert.match(route, /el\.name === 'same'/);
+});
+
+test('covers still being made: the refusal is shown in his words, the old covers are not taken for the answer, and he can try again', async () => {
+  const seen = [];
+  const refusal = Object.assign(new Error('Covers are still being made for this video.'), { status: 409, hint: 'Wait until they are ready, then try again with the new words or look.' });
+  const maker = createCoverMaker({ request: async () => { throw refusal; }, found: async () => true, onChange: (s) => seen.push(s), timers: { set: () => 1, clear: () => {}, now: () => 0 } });
+  await maker.click({ badge: 'X' });
+  assert.equal(maker.making, false);
+  assert.match(seen.at(-1).error, /Covers are still being made for this video\. Wait until they are ready/);
+  await maker.click({ badge: 'X' }); // the button works again
+  assert.equal(seen.filter((s) => s.making).length, 2);
 });

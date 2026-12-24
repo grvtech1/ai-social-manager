@@ -37,6 +37,7 @@ export const newRunSince = (answer, baseRun) => {
  */
 export function coverOptionsView({ line = '', latest = null } = {}) {
   const props = W.props.map((p) => html`<option value="${p.value}"${p.value === (latest?.prop ?? '') ? html` selected` : ''}>${p.label}</option>`);
+  const sameOn = Boolean(latest?.reusable); // ticked from the start: the frames are the old ones, so the number does not apply
   const frames = FRAMES.map((n) => html`<option value="${n}"${n === 3 ? html` selected` : ''}>${n}</option>`);
   const looks = Object.entries(LOOKS).map(([k, label]) => html`<label class="check"><input type="checkbox" name="look" value="${k}" checked> <span>${label}</span></label>`);
   const same = latest?.reusable ? html`<label class="check"><input type="checkbox" name="same" checked> <span>${W.same}</span></label>` : '';
@@ -44,7 +45,7 @@ export function coverOptionsView({ line = '', latest = null } = {}) {
 <label class="fl" for="cvo-line">${W.line}</label><input class="in" id="cvo-line" name="line" type="text" autocomplete="off" value="${latest?.line || line}"><p class="d">${W.lineHelp}</p>
 <label class="fl" for="cvo-badge">${W.badge}</label><input class="in" id="cvo-badge" name="badge" type="text" autocomplete="off" value="${latest?.badge ?? ''}"><p class="d">${W.badgeHelp}</p>
 <label class="fl" for="cvo-prop">${W.prop}</label><select class="in" id="cvo-prop" name="prop">${props}</select>
-<label class="fl" for="cvo-frames">${W.frames}</label><select class="in" id="cvo-frames" name="frames">${frames}</select>
+<label class="fl" for="cvo-frames">${W.frames}</label><select class="in" id="cvo-frames" name="frames"${sameOn ? html` disabled` : ''}>${frames}</select>
 <fieldset class="cvlooks"><legend>${W.looks}</legend>${looks}</fieldset>${same}
 <button type="button" class="btn sm y" data-cv="make-opts">${W.make}</button><p class="d">${W.slowHelp}</p></div></details>`;
 }

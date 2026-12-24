@@ -159,9 +159,10 @@ export function registerGrowth(router, ctx) {
     const { cover } = await readJson(req, 10_000);
     ok(res, await applyPostCover({ db, secrets, settings: getSettings(), postId: id, expected: cover, actor: req.viaPhone ? 'phone' : 'owner' }));
   });
-  router.post('/api/posts/:id/reconcile', (req, res, { id }) => {
+  router.post('/api/posts/:id/reconcile', async (req, res, { id }) => {
     if (!db.get('SELECT id FROM posts WHERE id = ?', id)) throw notFound('Post');
-    ok(res, enqueue(db, { type: 'publish.reconcile', payload: { postId: id }, maxAttempts: RECONCILE_MAX_ATTEMPTS, idempotencyKey: `reconcile:manual:${id}:${Date.now()}` }));
+    const lookOnly = (await readJson(req, 1_000))?.lookOnly === true; // his "Check the platform" button: look, never publish
+    ok(res, enqueue(db, { type: 'publish.reconcile', payload: { postId: id, ...(lookOnly ? { lookOnly: true } : {}) }, maxAttempts: RECONCILE_MAX_ATTEMPTS, idempotencyKey: `reconcile:manual:${id}:${Date.now()}` }));
   });
   // One reading asked by hand at a time per post (Home's ⟳ and Publishing's button): a second press while it waits
   // returns that job; once it has run, a new press asks again.

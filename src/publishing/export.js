@@ -119,13 +119,14 @@ function checklistMarkdown(pkg, approval, settings, scheduledAt, targets) {
   ].filter((l) => l !== '').join('\n');
 }
 
-export async function exportPackage({ db, settings, contentId, actor = 'owner', dir: dirOverride = null }) {
+export async function exportPackage({ db, settings, contentId, actor = 'owner', dir: dirOverride = null, expectedApprovalId }) {
   const item = getItem(db, contentId);
   if (!['approved', 'scheduled', 'published', 'uploading', 'failed'].includes(item.state) || !item.approved_version_id) {
     throw conflict('Only approved content can be exported', 'Approve the current version first.');
   }
   const approval = activeApproval(db, contentId);
   if (!approval) throw conflict('No active approval found');
+  if (expectedApprovalId !== undefined && approval.id !== expectedApprovalId) throw conflict('The approval changed while this page was open', 'Open the video again, then export.');
   const render = db.get('SELECT * FROM renders WHERE id = ?', approval.render_id);
   const version = await verifyIntegrity(db, approval.version_id, render);
   if (version.content_hash !== approval.content_hash || render.video_sha256 !== approval.video_sha256) {

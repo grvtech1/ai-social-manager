@@ -552,7 +552,7 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null, v
     'imagepost.autodraft': (p, ctx) => autoDraftImagePosts({ db, settings: getSettings(), log: ctx.log }),
 
     'publish.post': ({ postId }, ctx) => publishPost({ db, secrets, settings: getSettings(), postId, job: ctx.job, log: ctx.log, heartbeat: ctx.heartbeat, tunnel: quickTunnel }),
-    'publish.reconcile': ({ postId }, ctx) => reconcilePost({ db, secrets, settings: getSettings(), postId, log: ctx.log }),
+    'publish.reconcile': ({ postId, lookOnly }, ctx) => reconcilePost({ db, secrets, settings: getSettings(), postId, log: ctx.log, lookOnly: lookOnly === true }),
     'publish.verify': ({ postId }, ctx) => verifyScheduledPost({ db, secrets, settings: getSettings(), postId, log: ctx.log }),
     'analytics.collect': ({ postId, label }, ctx) => collectSnapshot({ db, secrets, settings: getSettings(), postId, label, log: ctx.log })
       .catch(async (err) => {

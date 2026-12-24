@@ -25,7 +25,7 @@ test('each state gets its own buttons, named in plain words', () => {
   const labels = (rows, over) => buttons(draw(rows, after(), over)).map(([, label]) => label);
   assert.deepEqual(labels([post({ state: 'scheduled' })]), ['Change time', 'Cancel this post']);
   assert.deepEqual(labels([post({ state: 'failed' })]), ['Try again', 'I posted it myself', 'Check the platform', 'Cancel this post']);
-  assert.deepEqual(labels([post({ state: 'missed' })]), ['Choose a new time', 'Try again', 'Cancel this post']);
+  assert.deepEqual(labels([post({ state: 'missed' })]), ['Choose a new time', 'Try again', 'I posted it myself', 'Cancel this post']);
   assert.deepEqual(labels([post({ state: 'needs_reconciliation', needsManualCheck: true })]), ['I posted it myself', 'Try again', 'Check the platform']);
   assert.deepEqual(labels([post({ state: 'needs_reconciliation', needsManualCheck: true, retryBlocked: true })]), ['I posted it myself', 'Not on my account', 'Check the platform']);
   assert.deepEqual(labels([post({ state: 'scheduled' })], { approvals: [{ id: 'a1', revoked_at: '2026-12-07T00:00:00Z', revoked_reason: 'x' }], currentApprovalId: 'a2' }), ['Cancel this post']);
@@ -82,7 +82,7 @@ test('review: Try again after a lost answer is a question in the Send it again w
 
 test('while a question is open, the other buttons are off, so there is one thing to answer', () => {
   const markup = draw([post({ state: 'missed' })], after({ step: 'confirm', action: { kind: 'sendAgain', postId: 'p1', key: 'youtube' } }));
-  assert.equal([...markup.matchAll(/class="btn sm pa-btn"[^>]*disabled/g)].length, 3);
+  assert.equal([...markup.matchAll(/class="btn sm pa-btn"[^>]*disabled/g)].length, 4);
 });
 
 test('the time form: a day and a time in the video\'s own time zone, what he typed stays, an error sits next to the field', () => {
@@ -122,7 +122,7 @@ test('item 4: no two buttons on the screen read the same when they do different 
 test('item 7: after a change that could not be read back, the old buttons are off, and Try again where offered stays on', () => {
   const stale = draw([post({ state: 'missed' })], after({ stale: true, error: afterPost.savedNoRefresh }, { canExport: true }));
   const all = [...stale.matchAll(/<button [^>]*pa-btn[^>]*>/g)].map((m) => m[0]);
-  assert.equal(all.length, 4);
+  assert.equal(all.length, 5);
   assert.ok(all.every((b) => /disabled/.test(b)));
   const withRepeat = draw([post()], after({ stale: true, error: 'It may have gone through.', failed: { kind: 'tryAgain', key: 'youtube' } }));
   assert.match(withRepeat, /data-after="repeat">Post it again</);
@@ -132,7 +132,7 @@ test('item 7: after a change that could not be read back, the old buttons are of
 test('while a request is on its way every button is off and the one pressed says it is working', () => {
   const markup = draw([post({ state: 'missed' })], after({ busy: true, action: { kind: 'tryAgain', postId: 'p1', key: 'youtube' } }, { canExport: true }));
   const all = [...markup.matchAll(/<button [^>]*pa-btn[^>]*>/g)].map((m) => m[0]);
-  assert.equal(all.length, 4);
+  assert.equal(all.length, 5);
   assert.ok(all.every((b) => /disabled/.test(b)));
   assert.equal(all.filter((b) => /aria-busy="true"/.test(b)).length, 1);
   assert.match(all.find((b) => /aria-busy/.test(b)), /data-after="tryAgain"/);

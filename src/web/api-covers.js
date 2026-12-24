@@ -33,6 +33,12 @@ export function registerCovers(router, ctx) {
     if (from !== null && !RUN_NAME.test(String(from))) throw new AppError('validation_failed', 'Unknown set of covers', { status: 422 });
     const { contentId, runs } = coverRuns(db, id); // the render exists and is finished
     if (from && !runs.some((r) => r.run === from)) throw new AppError('not_found', 'Those covers are gone', { status: 404, hint: 'Make new covers.' });
+    // A job still running for this render answers a repeat of the same request; a different request is refused, not quietly answered with the old job.
+    const running = db.get("SELECT payload_json FROM jobs WHERE type = 'content.covers' AND status IN ('queued', 'running') AND idempotency_key = ?", `covers:${id}`);
+    if (running) {
+      const was = JSON.parse(running.payload_json);
+      if (JSON.stringify(was.request) !== JSON.stringify(request) || (was.from ?? null) !== from) throw new AppError('conflict', 'Covers are still being made for this video.', { status: 409, hint: 'Wait until they are ready, then try again with the new words or look.' });
+    }
     // One run at a time per render: a second click while it runs gets the same job. contentId: Studio shows it working.
     ok(res, enqueue(db, { type: 'content.covers', payload: { contentId, renderId: id, request, from }, idempotencyKey: `covers:${id}`, allowRepeat: true, maxAttempts: 1 }), 202);
   });

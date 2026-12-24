@@ -262,7 +262,7 @@ test('before any post the panel offers Export and one hand-posted link per platf
   assert.match(html, /data-after="export"/);
   assert.match(html, /data-after="postedMyself" data-key="instagram"[^>]*>I posted it on Instagram myself</);
   assert.match(html, /data-after="postedMyself" data-key="youtube"[^>]*>I posted it on YouTube myself</);
-  assert.doesNotMatch(html, /data-key="facebook"/);
+  assert.match(html, /data-after="postedMyself" data-key="facebook"/, 'Facebook follows Instagram, as the platform rows do');
   await click('postedMyself', 'instagram');
   assert.equal(server.calls.length, 0, 'the press only opens the question');
   assert.match(dom.html(), /id="after-url"/);
@@ -270,7 +270,7 @@ test('before any post the panel offers Export and one hand-posted link per platf
   await click('go');
   const sent = server.calls.filter((c) => c.method === 'POST');
   assert.equal(sent.length, 1);
-  assert.deepEqual(sent[0].body, { platform: 'instagram', url: 'https://www.instagram.com/reel/abc123/' });
+  assert.deepEqual(sent[0].body, { platform: 'instagram', url: 'https://www.instagram.com/reel/abc123/', expectedApprovalId: 'a1' });
   assert.ok(wire);
 });
 
