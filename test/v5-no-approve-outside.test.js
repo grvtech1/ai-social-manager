@@ -40,7 +40,7 @@ test('Review has no approve identifier and only the two remake requests and the 
       }
     }
     if (rel(f) === 'features/review/sources.api.js') {
-      const call = "api('POST', `/api/content/${encodeURIComponent(id)}/sources/${encodeURIComponent(sourceId)}/confirm`)";
+      const call = "api('POST', `/api/content/${encodeURIComponent(id)}/sources/${encodeURIComponent(sourceId)}/confirm`, { expectedVersionId })";
       assert.ok(rest.includes(call), call);
       rest = rest.replace(call, '');
     }
