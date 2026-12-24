@@ -76,10 +76,12 @@ test('Home: one start when empty, the week on the first screen, a free day goes 
     assert.notEqual(await js('getComputedStyle(document.activeElement).outlineStyle'), 'none');
     await page.key('Enter', 'Enter', 13);
     await page.wait('document.querySelector("#pick-date") !== null');
+    assert.equal(await js('document.getElementById("pb-when").hidden'), true, 'the day is chosen: the decision is one line with Change');
+    assert.match(await js('document.getElementById("ph-when").textContent'), /5:15 pm/);
     assert.match(await js('location.hash'), new RegExp(`^#/post/${ready}\\?day=${day}$`));
     assert.deepEqual(await js('[document.querySelector("[data-when=pick]").getAttribute("aria-pressed"), document.getElementById("pick-date").value, document.getElementById("pick-time").value]'), ['true', day, '17:15']);
     assert.match(await js('document.querySelector(".from-home").textContent'), new RegExp(`day, ${Number(day.slice(8))} \\w+ is filled in`));
-    assert.match(await js('document.getElementById("post-go").textContent'), /5:15 pm$/);
+    assert.match(await js('document.getElementById("post-line").textContent'), /^Goes to .*, 5:15 pm\.$/);
     assert.equal(await js('document.getElementById("post-go").disabled'), false);
     await page.guards(width);
   }

@@ -243,7 +243,7 @@ describe('v5 Make in the browser', { skip }, () => {
     await openMake();
     await click('[data-mode="one"]');
     await wait('document.querySelector(".mk-one") !== null');
-    assert.equal(await evalJs('[...document.querySelectorAll("[data-one]")].map((b) => b.dataset.one).join()'), 'face,3d,screen,clip,text,riso');
+    assert.equal(await evalJs('[...document.querySelectorAll("[data-one]")].map((b) => b.dataset.one).join()'), 'face,3d,screen,text,riso,clip');
     assert.equal(await evalJs('document.querySelector("[data-one=\\"clip\\"]").disabled'), true);
     assert.ok((await text('.mk-one .dim')).includes('Fix: Try again after the hours reset on Monday'));
     await guards();
@@ -624,16 +624,16 @@ describe('v5 Make in the browser', { skip }, () => {
     await guards();
   });
 
-  it('Next: Check sends the revs of every line once and goes to the Post screen of the video', async () => {
+  it('Next: Check sends the revs of every line once and goes to the Check screen of the video', async () => {
     state.answers[APPLY] = () => ({ versionId: 'ver_fixture1', job: { id: 'job_render1', status: 'queued' } });
     await openMake(1440, 900, allReady);
     await click('[data-act="next"]');
-    await wait(`location.hash === "#/post/${ID}"`, 8000);
+    await wait(`location.hash === "#/review/${ID}"`, 8000);
     assert.equal(callsTo(APPLY).length, 1);
     assert.deepEqual(callsTo(APPLY)[0].body, { revs: revsOf(allReady(structuredClone(FIX.make))), versionId: 'ver_makefixture01' });
   });
 
-  it('on an approved video the warning shows with a visible Confirm; Confirm sends confirm:true and goes to Post; Cancel sends nothing', async () => {
+  it('on an approved video the warning shows with a visible Confirm; Confirm sends confirm:true and goes to Check; Cancel sends nothing', async () => {
     const asked = { message: 'Putting these looks into the video needs a new OK. Your scheduled post will stop.', hint: 'Confirm to go on, or leave the looks as they are.' };
     state.answers[APPLY] = (body) => (body?.confirm === true ? { versionId: 'ver_fixture2', job: null } : { __status: 409, error: { code: 'needs_confirm', ...asked } });
     await openMake(1440, 900, allReady);
@@ -649,7 +649,7 @@ describe('v5 Make in the browser', { skip }, () => {
     await click('[data-act="next"]');
     await wait('document.querySelector("[data-act=\\"apply-confirm\\"]") !== null', 8000);
     await click('[data-act="apply-confirm"]');
-    await wait(`location.hash === "#/post/${ID}"`, 8000);
+    await wait(`location.hash === "#/review/${ID}"`, 8000);
     assert.deepEqual(callsTo(APPLY).map((c) => c.body?.confirm === true), [false, false, true]);
   });
 

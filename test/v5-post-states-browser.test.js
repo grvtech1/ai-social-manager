@@ -79,7 +79,7 @@ test('the Post screen says what each post is doing, and the Posted column opens 
       review: document.querySelector('#p-states .pl .d a.tlink')?.getAttribute('href') ?? null,
       button: document.querySelector('#post-go') ? (document.querySelector('#post-go').disabled ? 'off' : 'on') : 'none',
       whenHidden: document.querySelector('#p-when-box').hidden,
-      editHidden: document.querySelector('#p-edit').offsetParent === null && document.querySelector('#p-cover').offsetParent === null,
+      editHidden: document.querySelector('#p-edit').offsetParent === null && document.querySelector('#p-cover-box').offsetParent === null,
       head: document.querySelector('#p-head').textContent,
       page: document.body.textContent,
     })`);

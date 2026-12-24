@@ -351,21 +351,23 @@ describe('v5 Home in the browser', { skip }, () => {
     }
   };
 
-  it('Post at 1440: top row and stage track, 3 columns, Facebook off with its reason, the exact main button, covers with AI PICK', async () => {
+  it('Post at 1440: top row and stage track, the preview beside the four folded decisions, the sentence beside the one main button, Facebook off with its reason, covers with AI PICK', async () => {
     assert.ok(postId, 'a video to post');
     await openPost(1440, 900);
     assert.deepEqual(await evalJs('window.__csp'), []);
     assert.deepEqual(errors, []);
     assert.equal(await evalJs('document.querySelector(".back").getAttribute("href")'), '#/videos');
     assert.deepEqual(await evalJs('[...document.querySelectorAll(".steps .st")].map((e) => e.textContent.trim())'), ['Script', 'Make or Record', 'Edit', 'Check', '5Post']);
-    assert.equal(await evalJs('new Set([...document.querySelectorAll(".pgrid > *")].map((e) => Math.round(e.getBoundingClientRect().top))).size'), 1, 'preview, Where and Caption in one row');
+    assert.equal(await evalJs('new Set([...document.querySelectorAll(".pgrid > *")].map((e) => Math.round(e.getBoundingClientRect().top))).size'), 1, 'the preview beside the decisions');
+    assert.deepEqual(await evalJs('[...document.querySelectorAll(".prow [data-plan]")].map((b) => b.dataset.plan + ":" + b.getAttribute("aria-expanded"))'), ['where:false', 'when:false', 'cover:false', 'caption:false'], 'nothing needs him: all folded');
     assert.equal(await evalJs('document.querySelectorAll(".btn.k").length'), 1, 'one main button');
     assert.equal(await evalJs('document.documentElement.scrollWidth <= innerWidth'), true, 'no sideways scroll');
     const overflow = await evalJs('[...document.querySelectorAll(".post-page button, .post-page .chip")].filter((e) => e.offsetParent && (e.scrollWidth > e.clientWidth + 1 || e.getClientRects().length > 1)).map((e) => e.textContent.trim())');
     assert.deepEqual(overflow, [], 'no wrapped or cut button');
     if (seeded()) {
       assert.equal(await evalJs('document.querySelector(".vt").textContent'), await evalJs(`fetch("/api/content/${postId}").then((r) => r.json()).then((j) => j.data.item.title)`), 'the title the server has (a version sets it from its topic)');
-      assert.match(await evalJs('document.getElementById("post-go").textContent'), /^Schedule Instagram \+ YouTube · (Today|Tomorrow|Mon|Tue|Wed|Thu|Fri|Sat|Sun)[^·]* \d{1,2}:\d\d [ap]m$/);
+      assert.match(await evalJs('document.getElementById("post-line").textContent'), /^Goes to Instagram and YouTube (today|tomorrow|on (Mon|Tue|Wed|Thu|Fri|Sat|Sun)[^,]*), \d{1,2}:\d\d [ap]m\.$/);
+      assert.equal(await evalJs('document.getElementById("post-go").textContent'), 'Schedule');
       assert.equal(await evalJs('document.getElementById("post-go").disabled'), false);
       assert.equal(await evalJs('document.querySelector(".pl.bad [data-pf]").dataset.pf'), 'facebook');
       assert.match(await evalJs('document.querySelector(".pl.bad .d").textContent'), /Facebook is not connected/);
@@ -375,6 +377,7 @@ describe('v5 Home in the browser', { skip }, () => {
       assert.match(await evalJs('document.querySelector("#p-cover .pick")?.textContent ?? ""'), /AI pick.*The AI picked this cover/);
       assert.equal(await evalJs('document.querySelector("#cap-text").getAttribute("lang")'), 'hi-Latn');
     }
+    await evalJs('document.querySelector("[data-plan=where]").click()'); // the switches are in the opened decision
     // The knob is a ::after of the track: it must really be drawn (content set, size, colour, side), not only named in the CSS.
     const knob = (sel) => evalJs(`(() => { const t = document.querySelector(${JSON.stringify(sel)} + " .trk"); if (!t) return null; const k = getComputedStyle(t, "::after"); const tr = getComputedStyle(t);
       return { content: k.content, w: parseFloat(k.width), h: parseFloat(k.height), bg: k.backgroundColor, left: k.left, right: k.right, track: tr.backgroundColor, trackW: parseFloat(tr.width) }; })()`);
@@ -400,7 +403,7 @@ describe('v5 Home in the browser', { skip }, () => {
     assert.equal(await evalJs('document.documentElement.scrollWidth <= 390'), true, `no sideways scroll (page is ${await evalJs('document.documentElement.scrollWidth')} px)`);
     const past = await evalJs('[...document.querySelectorAll(".post-page *")].filter((e) => e.getClientRects().length && (e.getBoundingClientRect().right > 390.5 || e.getBoundingClientRect().left < -0.5)).map((e) => e.className + ":" + e.textContent.trim().slice(0, 20))');
     assert.deepEqual(past, [], 'nothing on the Post screen sticks out of the screen');
-    assert.equal(await evalJs('new Set([...document.querySelectorAll(".pgrid > .box")].map((e) => Math.round(e.getBoundingClientRect().left))).size'), 1, 'one column');
+    assert.equal(await evalJs('new Set([...document.querySelectorAll(".pplan > .box")].map((e) => Math.round(e.getBoundingClientRect().left))).size'), 1, 'one column');
     const cut = await evalJs('[...document.querySelectorAll(".post-page .tg, .post-page .chip, .seg button, .wn b")].filter((e) => e.offsetParent && e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent.trim())');
     assert.deepEqual(cut, [], 'no switch, chip or tab is cut');
     assert.deepEqual(errors, []);
@@ -428,8 +431,7 @@ describe('v5 Home in the browser', { skip }, () => {
   it('Post: editing a caption warns "Changing the caption needs a new OK" before anything is saved', { skip: DATA ? 'shots only' : false }, async () => {
     await openPost(1440, 900);
     const before = await evalJs(`fetch("/api/content/${postId}").then((r) => r.json()).then((j) => j.data.versions.length)`);
-    await evalJs('document.getElementById("cap-text").focus()');
-    await send('Input.insertText', { text: ' Naya.' });
+    await typeCaption(' Naya.');
     await wait('document.querySelector("[data-cap=save]").disabled === false');
     await evalJs('document.querySelector("[data-cap=save]").click()');
     await wait('document.querySelector("#p-cap .confirm")?.textContent.includes("Changing the caption needs a new OK")');
@@ -443,8 +445,7 @@ describe('v5 Home in the browser', { skip }, () => {
   it('Post: an unsaved caption edit turns the main button off ("Save or cancel the caption first"); Cancel brings the saved words back', { skip: DATA ? 'shots only' : false }, async () => {
     await openPost(1440, 900);
     const saved = await evalJs('document.getElementById("cap-text").value');
-    await evalJs('document.getElementById("cap-text").focus()');
-    await send('Input.insertText', { text: ' Naya.' });
+    await typeCaption(' Naya.');
     await wait('document.getElementById("post-go").disabled === true');
     assert.equal(await evalJs('document.getElementById("post-why")?.textContent'), 'Save or cancel the caption first.');
     assert.equal(await evalJs('document.activeElement.id'), 'cap-text', 'typing keeps the focus in the caption');
@@ -521,7 +522,7 @@ describe('v5 Home in the browser', { skip }, () => {
   it('Post: the main button schedules Instagram + YouTube and says what happened in a green chip', { skip: DATA ? 'shots only' : false }, async () => {
     await open(1440, 900); // a fresh page: nothing left over from the tests before
     await openPost(1440, 900);
-    const label = await evalJs('document.getElementById("post-go").textContent');
+    const line = await evalJs('document.getElementById("post-line").textContent');
     const approvalId = await evalJs(`fetch("/api/content/${postId}").then((r) => r.json()).then((j) => j.data.approvals.find((a) => a.decision === "approved" && !a.revoked_at)?.id ?? null)`);
     const list = await hold(`*/api/content/${postId}/publish`);
     let body;
@@ -534,11 +535,11 @@ describe('v5 Home in the browser', { skip }, () => {
     }
     assert.deepEqual(body.platforms, ['instagram', 'youtube'], 'the platforms that are On');
     assert.match(body.date, /^\d{4}-\d{2}-\d{2}$/);
-    assert.ok(label.endsWith(` ${timeText(body.time)}`), `the time on the button: ${label} / ${body.time}`);
+    assert.ok(line.endsWith(`, ${timeText(body.time)}.`), `the time in the sentence: ${line} / ${body.time}`);
     assert.ok(approvalId, 'the seeded video has an OK');
     assert.equal(body.expectedApprovalId, approvalId, 'the OK this screen saw');
     await wait('document.querySelector("#post-done.chip.ok")?.textContent.startsWith("Scheduled for Instagram and YouTube · ")');
-    assert.equal(await evalJs('document.querySelector("#post-done").textContent').then((t) => t.split(' · ')[1]), label.split(' · ')[1], 'the chip names the same time as the button');
+    assert.ok((await evalJs('document.querySelector("#post-done").textContent')).endsWith(` ${timeText(body.time)}`), 'the chip names the same time as the sentence');
     const posts = await evalJs(`fetch("/api/posts").then((r) => r.json()).then((j) => j.data.filter((p) => p.content_id === ${JSON.stringify(postId)}).map((p) => p.platform + ":" + p.state).sort())`);
     assert.deepEqual(posts, ['instagram:scheduled', 'youtube:scheduled']);
     assert.match(await evalJs('document.querySelector("[data-pf=instagram]").closest(".pl").textContent'), /Already scheduled on Instagram/);
@@ -548,6 +549,7 @@ describe('v5 Home in the browser', { skip }, () => {
   // ---- caption saves (their own video: a save takes the OK away) ----
   const versionsOf = (id) => evalJs(`fetch("/api/content/${id}").then((r) => r.json()).then((j) => j.data.versions.length)`);
   const typeCaption = async (text) => {
+    await evalJs('document.querySelector("[data-plan=caption][aria-expanded=false]")?.click()'); // folded: a folded box takes no typing
     await evalJs('document.getElementById("cap-text").focus()');
     await send('Input.insertText', { text });
   };

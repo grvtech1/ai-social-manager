@@ -98,8 +98,11 @@ describe('v5 Post keeps unsaved typing', { skip }, () => {
     await send('Page.navigate', { url: `${base}/#/post/${ID}` });
     await wait('document.readyState === "complete" && document.querySelector("#cap-text") !== null');
   };
+  /** Opens the caption decision when it is folded (UI3 step 5b): a folded box takes no typing. */
+  const unfold = () => evalJs('document.querySelector("[data-plan=caption][aria-expanded=false]")?.click()');
   /** Types at the end of the caption box with real key input, then waits past the 500 ms write. */
   const type = async (extra) => {
+    await unfold();
     await evalJs('(() => { const e = document.querySelector("#cap-text"); e.focus(); e.setSelectionRange(e.value.length, e.value.length); })()');
     await send('Input.insertText', { text: extra });
     await sleep(800);
@@ -194,6 +197,7 @@ describe('v5 Post keeps unsaved typing', { skip }, () => {
     state.versionId = 'v3';
     await open();
     assert.match(await noteText(), /saved version changed/);
+    await unfold();
     await evalJs('(() => { const e = document.querySelector("#cap-tags"); e.focus(); e.setSelectionRange(e.value.length, e.value.length); })()');
     await send('Input.insertText', { text: ' #two' });
     await sleep(800);
@@ -205,6 +209,7 @@ describe('v5 Post keeps unsaved typing', { skip }, () => {
 
   it('typing that has not been written yet is not lost when a save reloads the page data', async () => {
     await open();
+    await unfold();
     await evalJs('(() => { const e = document.querySelector("#cap-text"); e.focus(); e.setSelectionRange(e.value.length, e.value.length); })()');
     await send('Input.insertText', { text: ' plus my own words' }); // not written yet: the 500 ms have not passed
     await click('[data-tab="youtube"]');
