@@ -44,14 +44,20 @@ function experimentFor(db, weekIndex, dayIndex, startDate) {
   return { id: exp.id, variable: spec.variable, variant: spec.variants[dayIndex % spec.variants.length] };
 }
 
-export function generateCalendar(db, settings, { startDate = null, days = 30, overwrite = false } = {}) {
+/** skipDates: days to leave exactly as they are (no slot made, no unstarted slot replaced). Returns { start, end, created, dates }: dates = the days that got a slot. */
+export function generateCalendar(db, settings, { startDate = null, days = 30, overwrite = false, skipDates = [] } = {}) {
   if (days < 1 || days > 90) throw invalid('Plan between 1 and 90 days');
+  if (!Array.isArray(skipDates) || skipDates.some((d) => !/^\d{4}-\d{2}-\d{2}$/.test(String(d)))) throw invalid('skipDates must be a list of days written YYYY-MM-DD');
+  const skip = new Set(skipDates);
   const tz = settings.publishing.timezone;
   const start = startDate ?? addDaysToDateStr(localDate(new Date(), tz), 1);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(start)) throw invalid('Start date must be YYYY-MM-DD');
   const perDay = settings.production.ideasPerDay;
   const end = addDaysToDateStr(start, days - 1);
-  if (overwrite) db.run("DELETE FROM calendar_slots WHERE date BETWEEN ? AND ? AND content_id IS NULL AND status = 'planned'", start, end);
+  if (overwrite) {
+    const rows = db.all("SELECT id, date FROM calendar_slots WHERE date BETWEEN ? AND ? AND content_id IS NULL AND status = 'planned'", start, end);
+    for (const row of rows) if (!skip.has(row.date)) db.run('DELETE FROM calendar_slots WHERE id = ?', row.id);
+  }
   const taken = new Set(db.all('SELECT topic_id FROM calendar_slots WHERE topic_id IS NOT NULL').map((r) => r.topic_id));
   // Content made outside the calendar (samples, "Produce" from Research) keeps its topic eligible
   // so the calendar can schedule it; anything already slotted is skipped above.
@@ -75,9 +81,11 @@ export function generateCalendar(db, settings, { startDate = null, days = 30, ov
   const weightOf = (t) => learning?.seriesWeights?.[t.series] ?? 1;
   const seq = pillarSequence(settings.contentMix, days * perDay);
   const created = [];
+  const madeOn = new Set();
   let lastSeries = null;
   for (let d = 0; d < days; d += 1) {
     const date = addDaysToDateStr(start, d);
+    if (skip.has(date)) continue;
     for (let k = 0; k < perDay; k += 1) {
       if (db.get('SELECT id FROM calendar_slots WHERE date = ? AND slot_index = ?', date, k)) continue;
       const pillar = seq[d * perDay + k];
@@ -130,9 +138,10 @@ export function generateCalendar(db, settings, { startDate = null, days = 30, ov
       if (existing) db.run('UPDATE content_items SET slot_id = ? WHERE id = ?', id, existing.id);
       if (slot.topic_id) taken.add(slot.topic_id);
       created.push(id);
+      madeOn.add(date);
     }
   }
-  return { start, end, created: created.length };
+  return { start, end, created: created.length, dates: [...madeOn] };
 }
 
 export function listCalendar(db, { from, to }) {
