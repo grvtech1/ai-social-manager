@@ -46,6 +46,8 @@ export const recorder = Object.freeze({
     const gone = () => onError('unplugged');
     const tracks = stream.getTracks();
     for (const t of tracks) t.addEventListener('ended', gone);
+    // A recorder the browser stopped by itself (a device pulled out) delivers its last piece just before its stop event: wait for that.
+    const stopped = new Promise((resolve) => rec.addEventListener('stop', resolve, { once: true }));
     rec.start(1000);
     return {
       onError: (fn) => { onError = fn; },
@@ -54,7 +56,11 @@ export const recorder = Object.freeze({
         for (const t of tracks) t.removeEventListener('ended', gone);
         const type = rec.mimeType || mime || (picture ? 'video/webm' : 'audio/webm'); // what the browser really wrote (Safari writes mp4)
         const done = () => resolve({ blob: new Blob(chunks, { type }), mime: type });
-        if (rec.state === 'inactive') { done(); return; }
+        if (rec.state === 'inactive') {
+          let timer;
+          Promise.race([stopped, new Promise((r) => { timer = setTimeout(r, 1500); })]).then(() => { clearTimeout(timer); done(); });
+          return;
+        }
         rec.onstop = done;
         rec.stop();
       }),
