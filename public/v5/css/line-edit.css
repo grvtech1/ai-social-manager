@@ -1,0 +1,22 @@
+/* App v5 Script screen, UI3 step 4: change the words of one line by hand (features/script/line-edit.view.js). It sits under the words of a line.
+   EVERY selector starts with .script-page, like script.css: other screens share names (.confirm, .btn) and must not be touched.
+   Sizes come from tokens.css: text 16 (--fs-body), helper 13 (--fs-help); controls 40 (44 on a phone), main buttons 48. */
+.script-page .le-open { margin-top: 6px; min-height: var(--ctl); }
+.script-page .ln > .say .le-note { margin-top: 6px; font-size: var(--fs-help); color: var(--muted); }
+
+.script-page .le { display: grid; gap: 6px; margin-top: 8px; padding: 10px 12px 12px; border-radius: 12px; background: var(--paper); min-width: 0; }
+.script-page .le [hidden] { display: none; }
+.script-page .le-label { font-size: var(--fs-help); font-weight: 700; color: var(--ink2); }
+.script-page .le-text { display: block; width: 100%; min-width: 0; min-height: 88px; resize: vertical; padding: 8px 10px; border: 1.5px solid var(--ctl-line); border-radius: 12px; background: var(--card); font-size: var(--fs-body); line-height: 1.5; }
+.script-page .le-text:focus-visible { border-color: var(--ink); outline: 3px solid var(--ink); outline-offset: 2px; }
+.script-page .le-text[readonly], .script-page .le-text[disabled] { background: var(--well); color: var(--muted); }
+.script-page .le-text[disabled] { cursor: not-allowed; }
+.script-page .le-help { margin: 0; font-size: var(--fs-help); color: var(--muted); }
+.script-page .le-err { margin: 0; font-size: var(--fs-help); font-weight: 700; color: var(--red); }
+.script-page .le-acts { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
+.script-page .le .confirm { margin-top: 4px; }
+
+@media (max-width: 640px) {
+  .script-page .le { padding: 10px; }
+  .script-page .le-acts .btn, .script-page .le .confirm .acts .btn { flex: 1 1 auto; justify-content: center; }
+}

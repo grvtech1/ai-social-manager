@@ -8,7 +8,7 @@ import { scriptView } from '../public/v5/features/script/script.view.js';
 
 const DATA = JSON.parse(fs.readFileSync(new URL('./fixtures/v5-script-looks.json', import.meta.url), 'utf8')).data;
 const strip = (css) => css.replace(/\/\*[\s\S]*?\*\//g, '');
-const CSS = ['tokens', 'base', 'components', 'home', 'post', 'edit', 'script'].map((f) => strip(fs.readFileSync(new URL(`../public/v5/css/${f}.css`, import.meta.url), 'utf8'))).join('\n');
+const CSS = ['tokens', 'base', 'components', 'home', 'post', 'edit', 'script', 'line-edit'].map((f) => strip(fs.readFileSync(new URL(`../public/v5/css/${f}.css`, import.meta.url), 'utf8'))).join('\n');
 const SCRIPT = strip(fs.readFileSync(new URL('../public/v5/css/script.css', import.meta.url), 'utf8'));
 
 const classesOf = (markup) => new Set([...String(markup).matchAll(/class="([^"]*)"/g)].flatMap((m) => m[1].split(/\s+/)).filter(Boolean));
@@ -16,7 +16,7 @@ const hasRule = (cls) => new RegExp(`\\.${cls.replace(/-/g, '\\-')}(?![\\w-])`).
 
 const screens = () => {
   const ready = fromLooks(DATA, { approved: true, scheduled: false });
-  const open = scriptView(ready, { menu: { lineId: ready.lines[1].lineId, active: 'screen' }, hookStep: 0, askStep: 'warn', planning: true, noteMessage: 'm', noteError: 'e', lineErrors: { [ready.lines[2].lineId]: 'x' }, hookMessage: 'm', hookError: 'e', askError: 'e', askBusy: true, undone: true }, { id: 'cnt_1' });
+  const open = scriptView(ready, { menu: { lineId: ready.lines[1].lineId, active: 'screen' }, editLine: ready.lines[1].lineId, editText: 'x', editError: 'e', hookStep: 0, askStep: 'warn', planning: true, noteMessage: 'm', noteError: 'e', lineErrors: { [ready.lines[2].lineId]: 'x' }, hookMessage: 'm', hookError: 'e', askError: 'e', askBusy: true, undone: true }, { id: 'cnt_1' });
   const none = scriptView(fromLooks({ ...DATA, script: { state: 'none', error: null, jobId: null }, lines: [] }), { fixStep: 'warn', stateError: 'x' }, { id: 'cnt_1' });
   const phone = scriptView(fromLooks({ ...DATA, canWrite: false }), {}, { id: 'cnt_1' });
   return [open, none, phone];

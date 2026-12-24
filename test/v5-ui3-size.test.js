@@ -5,7 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 
-const FILES = ['tokens', 'base', 'components', 'home', 'videos', 'post', 'edit', 'script', 'make', 'results', 'review', 'settings'];
+const FILES = ['tokens', 'base', 'components', 'home', 'videos', 'post', 'edit', 'script', 'line-edit', 'make', 'results', 'review', 'review-change', 'settings'];
 // Home keeps its own larger scale (17 px, 48-56 px buttons); every other screen follows the shared tokens.
 const SCREENS = FILES.filter((f) => !['tokens', 'base', 'home'].includes(f));
 const strip = (css) => css.replace(/\/\*[\s\S]*?\*\//g, '');
