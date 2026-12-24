@@ -13,19 +13,13 @@
 import { addVersion, currentVersion, getItem, latestRender } from './store.js';
 import { editablePackage } from './presenter-actions.js';
 import { withDisclosures } from './presenter.js';
+import { isWorking, WORKING_NOW } from './working.js';
 import { engineStatus } from '../media/voice-engines.js';
 import { activeVoiceRun, queueVoiceRun, VOICE_RUN_ENGINES } from '../cloud/voice-runs.js';
 import { queueAiClips, aiClipChoices } from '../cloud/ai-clips.js';
 import { enqueue } from '../jobs/queue.js';
 import { AppError, conflict, invalid, notFound } from '../core/errors.js';
 import { nowIso, parseJson } from '../core/util.js';
-
-/** A job, a voice run or a clip run of this video waits or runs. A new start would work against it, and a paid voice would be paid for nothing. */
-export function isWorking(db, contentId) {
-  return Boolean(db.get("SELECT 1 FROM jobs WHERE json_extract(payload_json, '$.contentId') = ? AND status IN ('queued', 'running')", contentId)
-    ?? activeVoiceRun(db, contentId)
-    ?? db.get("SELECT 1 FROM ai_clip_runs WHERE content_id = ? AND status IN ('queued','uploading','processing','running','importing')", contentId));
-}
 
 /**
  * Start the "Poori AI video" pipeline for a scripted item.
@@ -68,7 +62,7 @@ export async function startFullAi(db, settings, secrets, contentId, { voiceEngin
       return { versionId: current.id };
     }
   }
-  if (isWorking(db, contentId)) throw conflict('The app is working on this video now. Wait until it is done.');
+  if (isWorking(db, contentId)) throw conflict(WORKING_NOW);
 
   // Build the new package: presenter.mode=none, pkg.voice, pkg.fullAi, disclosures, platform labels.
   const disclosurePatch = {

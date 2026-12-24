@@ -76,3 +76,16 @@ test('a cancelled video is not started', async () => {
   await assert.rejects(() => full(w), { code: 'conflict', message: /cancelled/ });
   assert.equal(versions(w), 1);
 });
+
+test('a finished video that was animated here is not sent to Stage: its own words, and the way to a new script', async () => {
+  const w = finishedReel('reels.render', { change: (pkg) => ({ ...pkg, presenter: { ...pkg.presenter, mode: 'animated' } }) });
+  transition(w.db, w.id, 'review_required', { reason: 'filed' });
+  const own = (err) => {
+    assert.equal(err.message, 'This animated video is finished, so it stays as it is. "Write a new script" makes a new version.');
+    return err.status === 409;
+  };
+  await assert.rejects(() => animated(w), own);
+  await assert.rejects(() => full(w), own);
+  w.db.run("UPDATE renders SET timings_json = json_set(timings_json, '$.sceneMap', json('{}'))"); // a 3D reel's own mark, whatever its script was written for
+  await assert.rejects(() => full(w), { message: /^Made in Stage/ });
+});

@@ -12,6 +12,9 @@ import { addVersion, getItem } from './store.js';
 
 const CAN_CHANGE = 'You can change its title, description, caption and hashtags: the finished video stays as it is.';
 const WAY_OUT = '"Write a new script" makes a new video.';
+// The animated presenter's video is made in this app: there is no Stage project to change.
+const ANIMATED = 'This animated video is finished, so it stays as it is';
+const ANIMATED_WAY_OUT = '"Write a new script" makes a new version.';
 const SHOWN_LABELS = { aiGeneratedVisuals: 'AI', illustrativeVisuals: 'illustration' };
 
 const packageOf = (db, versionId) => parseJson(db.get('SELECT package_json FROM content_versions WHERE id = ?', versionId)?.package_json, null);
@@ -35,15 +38,26 @@ const currentReel = (db, contentId) => {
   return versionId ? finishedReelOf(db, versionId) : null;
 };
 
+/** Was this reel animated in the app (api-animated.js)? A 3D reel is filed by the same job and carries its engine's scene map. */
+function isAnimated(db, reel) {
+  const { imported, sceneMap } = parseJson(reel.timings_json, {});
+  return imported?.by === 'reels.render' && !sceneMap && packageOf(db, reel.version_id)?.presenter?.mode === 'animated';
+}
+const bakedWords = (db, reel) => (isAnimated(db, reel) ? ANIMATED : REFUSAL.baked);
+
 /** Refuse a change that would replace the finished reel with an app render. The Edit screen's Apply says so first instead, and a forced render is his own ask. */
 export function assertNotFinished(db, contentId) {
-  if (currentReel(db, contentId)) throw conflict(`${REFUSAL.baked}. ${WAY_OUT}`, CAN_CHANGE);
+  const reel = currentReel(db, contentId);
+  if (reel) throw conflict(isAnimated(db, reel) ? `${ANIMATED}. ${ANIMATED_WAY_OUT}` : `${REFUSAL.baked}. ${WAY_OUT}`, CAN_CHANGE);
 }
 
 const RECORDINGS = new Set(['presenter_video', 'avatar_video', 'audio_narration', 'take_video']);
 
 /** What to say when a recording uploaded for a finished reel is only saved (`asset`: its row); null when it is used as always. */
-export const notAppliedNote = (db, asset) => (asset.content_id && RECORDINGS.has(asset.kind) && currentReel(db, asset.content_id) ? `Saved, not applied. ${REFUSAL.baked}.` : null);
+export function notAppliedNote(db, asset) {
+  const reel = asset.content_id && RECORDINGS.has(asset.kind) ? currentReel(db, asset.content_id) : null;
+  return reel ? `Saved, not applied. ${bakedWords(db, reel)}.` : null;
+}
 
 export function assertReelFile(reel) {
   if (!reel.video_path || !fs.existsSync(reel.video_path)) throw conflict('The finished video file is missing', 'Import the finished video again, then change its words.');
@@ -98,7 +112,7 @@ export function saveOwnerEdit(db, contentId, pkg, note) {
     if (!reel) return { version, keepsReel: false };
     const was = packageOf(db, before);
     const refused = was ? whyNotKept(was, version.package) : REFUSAL.baked;
-    if (refused) throw conflict(refused, CAN_CHANGE);
+    if (refused) throw conflict(refused === REFUSAL.baked ? bakedWords(db, reel) : refused, CAN_CHANGE);
     keepReel(db, contentId, version.id, reel);
     return { version, keepsReel: true };
   });

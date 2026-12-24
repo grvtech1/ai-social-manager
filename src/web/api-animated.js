@@ -12,6 +12,7 @@ import { AppError, conflict, notFound, invalid } from '../core/errors.js';
 import { parseJson, nowIso } from '../core/util.js';
 import { getItem, currentVersion } from '../content/store.js';
 import { assertNotFinished } from '../content/finished-reel.js';
+import { isWorking, WORKING_NOW } from '../content/working.js';
 import { enqueue } from '../jobs/queue.js';
 import { getMouthCues } from '../presenter/lipsync.js';
 import { buildAnimatedProject } from '../presenter/animated/build.js';
@@ -151,6 +152,21 @@ function buildRigConfig(_settings) {
 // enqueueAnimatedRender — main action
 // ---------------------------------------------------------------------------
 
+/** The version an animated render may be made of now; throws when the video's state (L4), a missing version or a finished reel forbids it. */
+function renderableVersion(db, contentId) {
+  const item = getItem(db, contentId);
+  if (!RENDERABLE_STATES.has(item.state)) {
+    throw conflict(
+      `Cannot build animated render: content is '${item.state}'. Only scripted and review_required content can be rendered.`,
+      'Change the content state before requesting a render.',
+    );
+  }
+  const version = currentVersion(db, contentId);
+  if (!version) throw notFound('Content version');
+  assertNotFinished(db, contentId); // a finished reel is never replaced by a new render
+  return version;
+}
+
 /**
  * Build the HyperFrames animated presenter project for `contentId` and
  * enqueue a `reels.render` job.
@@ -170,19 +186,8 @@ export async function enqueueAnimatedRender(db, settings, contentId, {
   _outDir = null,
   _getMouthCues: getMouthCuesFn = getMouthCues,
 } = {}) {
-  // 1. Load content item and guard its state (L4: only RENDERABLE_STATES are accepted)
-  const item = getItem(db, contentId);
-  if (!RENDERABLE_STATES.has(item.state)) {
-    throw conflict(
-      `Cannot build animated render: content is '${item.state}'. Only scripted and review_required content can be rendered.`,
-      'Change the content state before requesting a render.',
-    );
-  }
-
-  // 2. Current version must exist
-  const version = currentVersion(db, contentId);
-  if (!version) throw notFound('Content version');
-  assertNotFinished(db, contentId); // a finished reel is never replaced by a new render
+  // 1-2. The item's state, its current version, and no finished reel
+  const version = renderableVersion(db, contentId);
 
   // 3. Idempotency: one running/queued job per content (M2: not per version)
   const idemKey = `animated:render:${contentId}`;
@@ -196,6 +201,7 @@ export async function enqueueAnimatedRender(db, settings, contentId, {
       'Check the Jobs page to see its progress or cancel it first.',
     );
   }
+  if (isWorking(db, contentId)) throw conflict(WORKING_NOW);
 
   // 4. Resolve rig config (injectable or from local-tools.json via H1 pattern)
   const rigConfig = _rigConfig ?? buildRigConfig(settings);
@@ -389,6 +395,15 @@ export async function enqueueAnimatedRender(db, settings, contentId, {
   // 13. Validate all three paths are inside animatedProjectsRoot (the canonical root for both
   //     validateReelsPaths at enqueue time and the job re-validation at run time — H2 fix).
   validateReelsPaths(buildResult.projectDir, projectVoiceFile, buildResult.specFile, projectsRoot);
+
+  // The project took seconds to make: what was true at the press is asked again, with nothing between this and the enqueue
+  try {
+    renderableVersion(db, contentId);
+    if (isWorking(db, contentId)) throw conflict(WORKING_NOW);
+  } catch (err) {
+    fs.rmSync(buildResult.projectDir, { recursive: true, force: true }); // this call's own fresh folder
+    throw err;
+  }
 
   // 14. Enqueue reels.render job (idempotency key is per-content, not per-version — M2)
   const job = enqueue(db, {

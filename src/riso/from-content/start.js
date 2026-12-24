@@ -3,6 +3,7 @@
 import { AppError } from '../../core/errors.js';
 import { enqueue } from '../../jobs/queue.js';
 import { activeApproval, currentVersion, getItem } from '../../content/store.js';
+import { hasWorkingJob } from '../../content/working.js';
 import { activeVoiceRun } from '../../cloud/voice-runs.js';
 import { getEpisodeByReelRel, getLiveStep, insertEpisode, insertStep, updateStep } from '../steps-store.js';
 import { slugFor } from './folder.js';
@@ -27,13 +28,7 @@ function versionToUse(db, contentId) {
   }
   if (item.approved_version_id || activeApproval(db, contentId)) throw no('riso_approved', 'This video is approved. Take the approval back first.');
   if (!STATES.includes(item.state)) throw no('riso_state', 'This video cannot become a Riso reel at this stage.');
-  // A shot of the Make screen (a Real screen capture, a 3D preview) never changes the video, so it does not make the video busy.
-  const working = db.get(
-    `SELECT 1 FROM jobs WHERE status IN ('queued', 'running') AND json_extract(payload_json, '$.contentId') = ?
-     AND type != 'shot.render' AND NOT (type = 'engine.reels' AND json_extract(payload_json, '$.mode') = 'preview')`,
-    contentId,
-  );
-  if (working || activeVoiceRun(db, contentId)) throw no('riso_busy', 'The app is already working on this video. Wait until it is done.');
+  if (hasWorkingJob(db, contentId) || activeVoiceRun(db, contentId)) throw no('riso_busy', 'The app is already working on this video. Wait until it is done.');
   return { item, version };
 }
 
