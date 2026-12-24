@@ -458,7 +458,7 @@ test('over midnight "tomorrow" became "today": the first press sends nothing, sa
   await go(p);
   assert.deepEqual(p.writes, []);
   assert.match(p.at('#p-go').innerHTML, /today, 6:30 pm/);
-  assert.match(p.at('#post-done').textContent, /changed while the page was open/);
+  assert.match(p.at('#post-done').textContent, /^The sentence above the button changed while the page was open\. Read it again, then press the button\.$/);
   assert.equal(p.focused.at(-1), '#post-go');
   await new Promise((resolve) => { setTimeout(resolve, WAIT_MS + 20); }); // a second tap of the same press sends nothing either
   await go(p);

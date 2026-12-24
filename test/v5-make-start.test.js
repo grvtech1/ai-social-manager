@@ -60,8 +60,8 @@ test('not while the video is approved, posted, being worked on or without a scri
   for (const state of ['uploading', 'published']) assert.equal(code({ item: { state } }), 'posted');
   assert.equal(code({ item: { state: 'cancelled' } }), 'cancelled');
   assert.equal(code({ item: { state: 'rejected' } }), '', 'a rejected one may be made again');
-  assert.equal(code({ next: { who: 'app' } }), 'busy');
-  assert.equal(code({ working: true }), 'busy', 'a job waits while the worker is paused: the next step names him, the job is still there');
+  assert.equal(code({ working: true }), 'busy', 'also while the worker is paused and the next step names him');
+  assert.equal(code({ working: false, next: { who: 'app' } }), '', 'only a shot of this screen is being made: it never changes the video, and the server takes the start');
   assert.equal(code({ version: null }), 'noScript');
   assert.equal(code({}, { canWrite: false }), 'phone');
 });
@@ -213,7 +213,7 @@ test('while a step is moving it looks again every 15 s and stops when nothing mo
 
 test('finished steps never open the way past a job that is at work: no choice, no question, a paid voice neither', async () => {
   for (const status of [steps('done', 'done', 'done', 'skipped', 'done', 'done'), steps('done', 'failed'), steps('done', 'done', 'needs-review', 'skipped')]) {
-    for (const busy of [{ next: { who: 'app' } }, { working: true }]) {
+    for (const busy of [{ working: true, next: { who: 'app' } }, { working: true }]) {
       const s = screen({ options: { ...OPTIONS, status }, detail: { ...DETAIL, ...busy } });
       s.flow.act('voice');
       await s.settle();
@@ -226,12 +226,33 @@ test('finished steps never open the way past a job that is at work: no choice, n
   }
 });
 
+test('while other work holds the start it looks again at the same pace, and the button comes back by itself; closing the panel stops it', async () => {
+  for (const way of ['voice', 'animated']) {
+    const s = screen({ detail: { ...DETAIL, working: true } });
+    s.flow.act(way);
+    await s.settle();
+    assert.ok(text(s.html()).includes(S.busy));
+    const wait = s.log.timers.at(-1);
+    assert.equal(wait?.ms, POLL_MS, way);
+    s.now.detail = DETAIL;
+    wait.fn();
+    await s.settle();
+    assert.match(s.html(), /<button type="button" class="btn y" data-start="ask">/, 'on again');
+    assert.equal(s.log.timers.filter(Boolean).filter((x) => x !== wait).length, 0, 'nothing to wait for: no next look');
+    const left = screen({ detail: { ...DETAIL, working: true } });
+    left.flow.act(way);
+    await left.settle();
+    left.flow.act(way);
+    assert.equal(left.log.timers.filter(Boolean).length, 0, 'closed');
+  }
+});
+
 test('a finished reel: both ways say so before any question, with the button off and the way to a new script', async () => {
   for (const way of ['voice', 'animated']) {
     const s = screen({ detail: { ...DETAIL, keepsFinishedReel: true, next: { who: 'app' } } });
     s.flow.act(way);
     await s.settle();
-    assert.match(text(s.html()), /finished video.*Write a new script.*makes a new video/);
+    assert.match(text(s.html()), /finished video.*Write a new script.*makes a new version/);
     assert.match(s.html(), /data-start="ask" aria-disabled="true" aria-describedby="ms-shut"/);
     assert.match(s.html(), new RegExp(`href="#/script/${ID}"`));
     assert.doesNotMatch(s.html(), /type="radio"/);
@@ -253,7 +274,7 @@ test('started, but the steps could not be read: it does not point at steps that 
 });
 
 test('Stop the voice: one cancel request, then the steps are read again', async () => {
-  const s = screen({ options: { ...OPTIONS, status: steps('done', 'running'), voiceRun: { id: 'run_1', cancellable: true } }, detail: { ...DETAIL, next: { who: 'app' } } });
+  const s = screen({ options: { ...OPTIONS, status: steps('done', 'running'), voiceRun: { id: 'run_1', cancellable: true } }, detail: { ...DETAIL, working: true, next: { who: 'app' } } });
   s.flow.act('voice');
   await s.settle();
   assert.match(s.html(), /data-start="stop"/, 'the app is at work on this very video: its steps are shown, not "wait"');

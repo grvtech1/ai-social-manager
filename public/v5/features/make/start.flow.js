@@ -33,10 +33,15 @@ export function createStart({ id, call, reload, alive = () => true, blocked = ()
     follow();
     return data !== null;
   }
-  /** While a step of the AI voice video is moving, look again every 15 s; not in a hidden tab, not while a question is open. */
+  /** Something he waits for: a step of the AI voice video is moving, or other work holds the start. */
+  function waiting() {
+    const steps = startSteps(ui.data.options);
+    return steps?.moving === true || startStop({ detail: ui.data.detail, steps }).code === 'busy';
+  }
+  /** While he waits, look again every 15 s; not in a hidden tab, not while a question is open. */
   function follow() {
     timers.clearTimeout(timer);
-    if (!alive() || ui.open !== 'voice' || !startSteps(ui.data.options)?.moving) return;
+    if (!alive() || !ui.open || !waiting()) return;
     timer = timers.setTimeout(() => (hidden() || ask.state().asking ? follow() : load({ quiet: true })), POLL_MS);
   }
 

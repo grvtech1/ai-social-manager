@@ -56,7 +56,7 @@ export const START = Object.freeze({
   approved: 'This video has your OK. To make it another way, open Check and press "Change something".',
   posted: 'This video is already with a platform, so it is not made again here.',
   cancelled: 'This video was cancelled, so nothing is made from it.',
-  finished: 'This is a finished video. A start here would replace it. "Write a new script" on the Script screen makes a new video.',
+  finished: 'This is a finished video. A start here would replace it. "Write a new script" on the Script screen makes a new version.',
   script: 'Open Script',
   busy: 'The app is working on this video now. Wait until it is done.',
   noScript: 'This video has no script yet.',

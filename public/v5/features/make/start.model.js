@@ -2,7 +2,7 @@
 // what the panel shows out. The rules are the older look's (public/v2/features/videos/actions.model.js, public/js/views/studio.js): not while
 // the video is approved, posted or being worked on, only at the laptop; the free voice that needs nothing is the one chosen at first.
 //   options  = GET /api/content/:id/full-ai { engines, elevenlabsCredits, humanOnly, status, voiceRun }
-//   detail   = GET /api/content/:id { item, version, next, working, keepsFinishedReel }
+//   detail   = GET /api/content/:id { item, version, working, keepsFinishedReel }
 //   animated = GET /api/presenter/animated/status { configured }
 import { START as S } from '../../strings/en.make-start.js';
 import { STRINGS, fmt } from '../../strings/en.js';
@@ -28,8 +28,9 @@ export function startStop({ detail, canWrite = true, steps = null }) {
   if (state === 'cancelled') return say('cancelled', S.cancelled);
   if (detail.keepsFinishedReel === true) return say('finished', S.finished);
   if (APPROVED.has(state)) return say('approved', S.approved);
-  // While its own steps are moving they are shown, with the start held by them. Any other work holds a new start.
-  if ((detail.working === true || detail.next?.who === 'app') && steps?.moving !== true) return say('busy', S.busy);
+  // `working` is the server's own rule for a start (src/content/working.js): a shot of this screen does not count. While the steps of this
+  // panel's video are moving they are shown, with the start held by them; any other work holds a new start.
+  if (detail.working === true && steps?.moving !== true) return say('busy', S.busy);
   return say('', '');
 }
 
