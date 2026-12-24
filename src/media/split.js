@@ -221,6 +221,8 @@ const fitOverFill = (w, h, k = '') => `split=2[ff${k}][fb${k}];[fb${k}]${coverCr
 export const AI_STRETCH_MAX = 1.6;
 // How many frames a saved 3D shot may be held on its last frame: it plays exactly only within one frame of its beat (shot-manifest.js exactFor).
 const EXACT_HOLD_FRAMES = 1;
+// Joined to its neighbours it fills a slot of whole frames (frame-cuts.js), which for a 60-frame shot under a 2.038 s beat is sometimes 62.
+const JOINED_HOLD_FRAMES = 2;
 
 /**
  * How an AI clip of `clipSeconds` fills a point of `duration`:
@@ -286,9 +288,9 @@ export async function encodeStockClip({ dir, index, asset, duration, frame, tag 
     }
   }
   const slow = fill.slow && fill.slow !== 1 ? `setpts=${fill.slow}*PTS,` : '';
-  // A saved 3D shot a frame short of its point holds its last frame for that one frame (render.js plays a master exactly only when it is within a
+  // A saved 3D shot a frame or two short of its slot holds its last frame for them (render.js plays a master exactly only when it is within a
   // frame of its beat); a longer one is cut by -t.
-  const hold = exact ? `tpad=stop_mode=clone:stop=${EXACT_HOLD_FRAMES},` : '';
+  const hold = exact ? `tpad=stop_mode=clone:stop=${JOINED_HOLD_FRAMES},` : '';
   const base = `[0:v]${slow}${fit ? fitOverFill(w, h) : coverCrop(w, h, 0.5)},setsar=1,fps=${FPS},${hold}scale=out_range=tv${band},format=yuv420p`;
   // An AI clip carries its "AI-generated" tag for as long as it is on screen.
   const graph = tag ? `${base}[c];[1:v]format=rgba[t];[c][t]overlay=${tag.x}:${tag.y},format=yuv420p[v]` : `${base}[v]`;
