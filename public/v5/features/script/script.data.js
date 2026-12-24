@@ -1,6 +1,7 @@
 // App v5 P1B (PR B4): the GET /api/content/:id/looks answer (P1B-PLAN section 3) -> one plain, deeply frozen screen state.
 // Nothing here throws on a damaged answer: it gives an empty state that says 'unknown', and the screen shows a Reload.
 import { LOOKS } from '../home/home.model.js';
+import { withoutFileNames } from '../../core/file-names.js';
 import { ownPath } from '../../core/own-path.js';
 
 const KNOWN_LOOKS = new Set(LOOKS.map((l) => l.key));
@@ -34,7 +35,7 @@ const lineOf = (l, i) => Object.freeze({
   look: orNull(l.look),
   ...(orNull(l.look) && !KNOWN_LOOKS.has(l.look) ? { unknownLook: true } : {}),
   source: l.source === 'ai' || l.source === 'owner' ? l.source : null,
-  reason: text(l.reason),
+  reason: withoutFileNames(text(l.reason)),
   rev: int(l.rev, 0),
   frame: frameOf(l.frame),
   pickId: orNull(l.pickId),
@@ -52,7 +53,7 @@ export const makeHref = (id) => `#/make/${encodeURIComponent(id)}`;
 const hookOf =(h, i) => Object.freeze({
   index: Number.isInteger(h.index) ? h.index : i,
   text: text(h.text),
-  rationale: text(h.rationale),
+  rationale: withoutFileNames(text(h.rationale)),
   checksPassed: Number.isInteger(h.checksPassed) ? h.checksPassed : null,
   checksTotal: Number.isInteger(h.checksTotal) ? h.checksTotal : null,
   chosen: h.chosen === true,
@@ -71,7 +72,7 @@ const lookOf = (l) => Object.freeze({ key: l.key, label: text(l.label), tag: tex
 
 const scriptOf = (s) => Object.freeze({ state: typeof s?.state === 'string' ? s.state : 'unknown', error: orNull(s?.error), jobId: orNull(s?.jobId) });
 
-const hookPickOf = (p) => (p && typeof p === 'object' ? Object.freeze({ reason: text(p.reason), undoId: orNull(p.undoId) }) : null);
+const hookPickOf = (p) => (p && typeof p === 'object' ? Object.freeze({ reason: withoutFileNames(text(p.reason)), undoId: orNull(p.undoId) }) : null);
 
 /**
  * data = the answer's `data` (the v2 transport already unwraps { ok, data, error }).

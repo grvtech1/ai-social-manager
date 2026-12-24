@@ -1,5 +1,6 @@
 // App v5 P1D (PR D4): the GET /api/content/:id/make answer (P1D-PLAN PR D2), the estimates and the preflight -> one plain,
 // frozen screen state. Nothing here throws on a damaged answer: unknown parts become empty or "not checked", never "ready".
+import { withoutFileNames } from '../../core/file-names.js';
 import { LOOKS } from '../home/home.model.js';
 import { STRINGS } from '../../strings/en.js';
 import { ownPath } from '../../core/own-path.js';
@@ -76,7 +77,7 @@ const lineOf = (l, i) => Object.freeze({
   timeApprox: l.timeApprox !== false,
   look: KNOWN.has(l.look) ? l.look : null,
   source: l.source === 'ai' || l.source === 'owner' ? l.source : null,
-  reason: text(l.reason),
+  reason: withoutFileNames(text(l.reason)),
   rev: int(l.rev, 0),
   frame: frameOf(l.frame),
   samples: samplesOf(l.samples),
