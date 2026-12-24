@@ -1,5 +1,5 @@
 // App v5 P1A (PR 2): the Post screen's model. Pure: the platform rows (On/Off with a plain reason), the one main button built
-// from the real state ("Schedule Instagram + YouTube · Thu 16:30", "Post Instagram + YouTube now"), and the "what happened" chip.
+// from the real state ("Schedule Instagram + YouTube · Thu 4:30 pm", "Post Instagram + YouTube now"), and the "what happened" chip.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { platformRows, togglePlatform, whenLabel, mainAction, doneText, slotOnClick } from '../public/v5/features/post/post.model.js';
@@ -105,10 +105,10 @@ test('togglePlatform flips one row that can post, returns new rows and leaves th
 // ---- the day and time words ----
 
 test('whenLabel: Today / Tomorrow / weekday within the week / weekday + date later, 24 h clock', () => {
-  assert.equal(whenLabel(THU_SLOT, { now: MON_10AM, tz: TZ }), 'Thu 16:30');
-  assert.equal(whenLabel({ date: '2026-12-07', time: '18:00' }, { now: MON_10AM, tz: TZ }), 'Today 18:00');
-  assert.equal(whenLabel({ date: '2026-12-08', time: '09:05' }, { now: MON_10AM, tz: TZ }), 'Tomorrow 09:05');
-  assert.equal(whenLabel({ date: '2026-12-17', time: '16:30' }, { now: MON_10AM, tz: TZ }), 'Thu 17 Dec 16:30');
+  assert.equal(whenLabel(THU_SLOT, { now: MON_10AM, tz: TZ }), 'Thu 4:30 pm');
+  assert.equal(whenLabel({ date: '2026-12-07', time: '18:00' }, { now: MON_10AM, tz: TZ }), 'Today 6:00 pm');
+  assert.equal(whenLabel({ date: '2026-12-08', time: '09:05' }, { now: MON_10AM, tz: TZ }), 'Tomorrow 9:05 am');
+  assert.equal(whenLabel({ date: '2026-12-17', time: '16:30' }, { now: MON_10AM, tz: TZ }), 'Thu 17 Dec 4:30 pm');
   assert.equal(whenLabel({ date: '', time: '' }, { now: MON_10AM, tz: TZ }), '');
 });
 
@@ -116,9 +116,9 @@ test('whenLabel: Today / Tomorrow / weekday within the week / weekday + date lat
 
 const on = (keys) => platformRows(base()).map((r) => ({ ...r, on: keys.includes(r.key) }));
 
-test('the main button for the slot: "Schedule Instagram + YouTube · Thu 16:30", and the request it sends', () => {
+test('the main button for the slot: "Schedule Instagram + YouTube · Thu 4:30 pm", and the request it sends', () => {
   const a = mainAction({ rows: on(['instagram', 'youtube']), choice: 'slot', slot: THU_SLOT, tz: TZ, now: MON_10AM, approvalId: 'apr_1' });
-  assert.equal(a.label, 'Schedule Instagram + YouTube · Thu 16:30');
+  assert.equal(a.label, 'Schedule Instagram + YouTube · Thu 4:30 pm');
   assert.equal(a.disabled, false);
   assert.equal(a.reason, '');
   assert.equal(a.mode, 'scheduled');
@@ -136,7 +136,7 @@ test('one platform, three platforms, and a picked time', () => {
   assert.equal(mainAction({ rows: on(['youtube']), choice: 'now', tz: TZ, now: MON_10AM, approvalId: 'a' }).label, 'Post YouTube now');
   assert.equal(mainAction({ rows: on(['facebook', 'youtube', 'instagram']), choice: 'now', tz: TZ, now: MON_10AM, approvalId: 'a' }).label, 'Post Instagram + YouTube + Facebook now');
   const picked = mainAction({ rows: on(['instagram']), choice: 'pick', picked: { date: '2026-12-08', time: '09:05' }, tz: TZ, now: MON_10AM, approvalId: 'a' });
-  assert.equal(picked.label, 'Schedule Instagram · Tomorrow 09:05');
+  assert.equal(picked.label, 'Schedule Instagram · Tomorrow 9:05 am');
   assert.deepEqual(picked.body, { platforms: ['instagram'], date: '2026-12-08', time: '09:05', expectedApprovalId: 'a' });
 });
 
@@ -172,7 +172,7 @@ test('a picked time that is missing or past: off, with the reason', () => {
 test('an unsaved caption edit: the button is off and says to save or cancel it first (else publish would drop the edit)', () => {
   const a = mainAction({ rows: on(['instagram', 'youtube']), choice: 'slot', slot: THU_SLOT, tz: TZ, now: MON_10AM, approvalId: 'apr_1', captionDirty: true });
   assert.equal(a.disabled, true);
-  assert.equal(a.label, 'Schedule Instagram + YouTube · Thu 16:30');
+  assert.equal(a.label, 'Schedule Instagram + YouTube · Thu 4:30 pm');
   assert.equal(a.reason, 'Save or cancel the caption first.');
   assert.equal(a.body, null);
   assert.equal(mainAction({ rows: on(['instagram']), choice: 'now', tz: TZ, now: MON_10AM, approvalId: 'a', captionDirty: false }).disabled, false);
@@ -184,7 +184,7 @@ test('slotOnClick (the clock is passed in): the slot still ahead sends; a passed
   assert.deepEqual(slotOnClick({ choice: 'now', slot: THU_SLOT, fresh: null, tz: TZ, now: THU_5PM }), { step: 'send' }, 'only the slot choice can pass');
   const fresh = Object.freeze({ date: '2026-12-11', time: '16:30', ms: Date.parse('2026-12-11T11:00:00Z'), planned: false });
   assert.deepEqual(slotOnClick({ choice: 'slot', slot: THU_SLOT, fresh, tz: TZ, now: THU_5PM }),
-    { step: 'refresh', slot: fresh, note: 'That time has passed. The next free slot is Tomorrow 16:30. Press the button again to confirm.' });
+    { step: 'refresh', slot: fresh, note: 'That time has passed. The next free slot is Tomorrow 4:30 pm. Press the button again to confirm.' });
   assert.deepEqual(slotOnClick({ choice: 'slot', slot: THU_SLOT, fresh: { date: '', time: '', ms: NaN, planned: false }, tz: TZ, now: THU_5PM }),
     { step: 'pick', note: 'That time has passed. Pick another time.' });
 });
@@ -199,7 +199,7 @@ test('a row that cannot post never goes into the request even if marked on', () 
 // ---- what happened ----
 
 test('doneText says what happened, in full platform names', () => {
-  assert.equal(doneText({ platforms: ['instagram', 'youtube'], mode: 'scheduled', when: 'Thu 16:30' }), 'Scheduled for Instagram and YouTube · Thu 16:30');
+  assert.equal(doneText({ platforms: ['instagram', 'youtube'], mode: 'scheduled', when: 'Thu 4:30 pm' }), 'Scheduled for Instagram and YouTube · Thu 4:30 pm');
   assert.equal(doneText({ platforms: ['instagram', 'youtube', 'facebook'], mode: 'now' }), 'Posting now on Instagram, YouTube, and Facebook');
-  assert.equal(doneText({ platforms: ['youtube'], mode: 'scheduled', when: 'Today 18:00' }), 'Scheduled for YouTube · Today 18:00');
+  assert.equal(doneText({ platforms: ['youtube'], mode: 'scheduled', when: 'Today 6:00 pm' }), 'Scheduled for YouTube · Today 6:00 pm');
 });

@@ -100,7 +100,7 @@ const LOOKED = Object.freeze([[/Nothing was sent now\. Press Try again if you wa
 
 /**
  * What his "Check the platform" found, for the row of a post that still waits for him: { text, when } or null. Plain words by what was found;
- * `when` = 'Looked Today 09:30' (the post's last change, in the publishing time zone). The server's own sentence is never shown.
+ * `when` = 'Looked Today 9:30 am' (the post's last change, in the publishing time zone). The server's own sentence is never shown.
  */
 export function lookedOf(row, { tz, now = Date.now() } = {}) {
   if (!['failed', 'needs_reconciliation'].includes(row?.state) || typeof row.recovery_hint !== 'string') return null;

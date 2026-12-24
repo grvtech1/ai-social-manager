@@ -5,6 +5,7 @@ import { html } from '../../core/html.js';
 import { STRINGS, fmt } from '../../strings/en.js';
 import { platformRows, togglePlatform, mainAction, doneText, whenLabel, slotOnClick } from './post.model.js';
 import { fromDetail, headLine } from './post.data.js';
+import { homeDayNote, pickedFromHome } from './from-home.model.js';
 import { postingDone, settled } from './states.model.js';
 import { captionsOf, withCaption, captionChanged, changeStep } from './caption.model.js';
 import { restoreDrafts, bringBack, forgetPlatform, forgetAll, heldFields } from './caption-drafts.js';
@@ -59,7 +60,7 @@ export async function mount(view, route) {
   let alive = true;
   let root = null; // this screen's top element: gone from the view = another screen is shown, so nothing more is drawn
   const here = () => alive && Boolean(root) && view.contains(root);
-  let st = { raw: null, data: null, rows: [], choice: 'slot', picked: { date: '', time: '' }, busy: false, done: '', error: '', fbBusy: false,
+  let st = { raw: null, data: null, rows: [], choice: 'slot', picked: { date: '', time: '' }, homeDay: '', busy: false, done: '', error: '', fbBusy: false,
     covers: null, coverPick: null, canWrite: null, coverStep: 'edit', coverPending: null, coverBusy: false, coverError: '', coverMaking: false,
     tab: 'instagram', trial: '', typed: null, capStep: 'edit', capBusy: false, capError: '', notice: null };
   const set = (patch) => { st = { ...st, ...patch }; };
@@ -75,7 +76,7 @@ export async function mount(view, route) {
   const done = () => postingDone(st.rows, st.data.states, st.data.closed);
   function drawHead() {
     const stopped = stoppedLine(st.raw?.detail); // rejected or cancelled: no post button, nothing to set up
-    $('#p-head').innerHTML = String(headView({ line: headLine(st.rows), action: action(), busy: st.busy, held: Boolean(postHold), done: done(), stopped, id }));
+    $('#p-head').innerHTML = String(headView({ line: headLine(st.rows), action: action(), busy: st.busy, held: Boolean(postHold), done: done(), stopped, id, note: homeDayNote({ day: st.homeDay, choice: st.choice, picked: st.picked }) }));
     $('#p-when-box').hidden = done() || Boolean(stopped);
     $('#p-edit').hidden = $('#p-cover-box').hidden = settled(st.rows, st.data.states, st.data.closed) || Boolean(stopped);
     $('#p-where').hidden = Boolean(stopped);
@@ -177,7 +178,9 @@ export async function mount(view, route) {
     if (!here()) return;
     writer.flush(); // typing still waiting for its 500 ms is kept now, so the fresh read below does not show the old words
     const { typed, notice } = restoreDrafts(drafts, id, data.pkg);
-    set({ raw: got, data, rows: platformRows(data.rowsInput), covers, ...picked, typed, notice, choice: data.slot.date ? st.choice : 'pick' });
+    const fromHome = st.data ? null : pickedFromHome(route.params?.day, data.usualTime); // the free day he pressed on Home: the first load only
+    set({ raw: got, data, rows: platformRows(data.rowsInput), covers, ...picked, typed, notice, choice: data.slot.date ? st.choice : 'pick',
+      ...(fromHome ? { choice: 'pick', picked: fromHome, homeDay: fromHome.date } : {}) });
     drawAll();
   }
 

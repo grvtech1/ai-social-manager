@@ -2,6 +2,7 @@
 // already has. A day with a planned or published post shows it; a day with none is free at his usual time (settings.postTimes.youtube: every
 // platform goes out at it). Pure and immutable: no DOM, no network, no clock except `now`.
 import { localParts, zonedMs } from '../../../js/publish-spacing.js';
+import { timeText } from '../../core/clock.js';
 
 const DAYS = 7;
 const ORDER = Object.freeze(['instagram', 'youtube', 'facebook']);
@@ -9,12 +10,6 @@ const KINDS = Object.freeze(['check', 'checking', 'going', 'planned', 'hidden', 
 const WEEKDAYS = Object.freeze(['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']);
 
 const utc = (date, plus = 0) => { const [y, m, d] = date.split('-').map(Number); return new Date(Date.UTC(y, m - 1, d + plus)); };
-
-/** '18:30' -> '6:30 pm'; '' when unreadable. */
-export function timeText(time) {
-  const m = /^(\d{2}):(\d{2})$/.exec(String(time ?? ''));
-  return m ? `${Number(m[1]) % 12 || 12}:${m[2]} ${Number(m[1]) < 12 ? 'am' : 'pm'}` : '';
-}
 
 /** 'Wednesday, 23 December' in the time zone. */
 export function dayLine(now, tz) {

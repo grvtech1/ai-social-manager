@@ -1,6 +1,7 @@
 // App v5 P1A (PR 2): the Post screen's model. Pure and immutable: no DOM, no network.
 // The rules are the app's own (public/js/publish-spacing.js: the Facebook 90 s rule and the publish request), imported, never copied.
 import { facebookBlock, buildPublishRequest, staleSlotAction } from '../../../js/publish-spacing.js';
+import { timeText } from '../../core/clock.js';
 import { STRINGS, fmt } from '../../strings/en.js';
 import { postExtra } from '../../strings/en.post-extra.js';
 
@@ -69,14 +70,14 @@ const dayNo = (date) => {
   return Date.UTC(y, m - 1, d) / 86_400_000;
 };
 
-/** { date, time } -> 'Today 18:00' · 'Tomorrow 09:05' · 'Thu 16:30' (within the week) · 'Thu 17 Dec 16:30'; '' when unreadable. */
+/** { date, time } -> 'Today 6:00 pm' · 'Tomorrow 9:05 am' · 'Thu 4:30 pm' (within the week) · 'Thu 17 Dec 4:30 pm'; '' when unreadable. */
 export function whenLabel({ date, time } = {}, { now = Date.now(), tz }) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date ?? '')) || !/^\d{2}:\d{2}$/.test(String(time ?? ''))) return '';
   const ahead = dayNo(date) - dayNo(localDate(now, tz));
   const [y, m, d] = date.split('-').map(Number);
   const weekday = WEEKDAYS[new Date(Date.UTC(y, m - 1, d)).getUTCDay()];
   const day = ahead === 0 ? P.today : ahead === 1 ? P.tomorrow : ahead > 1 && ahead < 7 ? weekday : `${weekday} ${d} ${MONTHS[m - 1]}`;
-  return `${day} ${time}`;
+  return `${day} ${timeText(time)}`;
 }
 
 // A Trial Reel is named on the button and in the done line: he sees what he chose.
@@ -118,7 +119,7 @@ export function slotOnClick({ choice, slot, fresh, tz, now = Date.now() }) {
   return { step, note: P.slotPassed };
 }
 
-/** What happened, for the green chip: 'Scheduled for Instagram and YouTube · Thu 16:30' / 'Posting now on Instagram and YouTube'. */
+/** What happened, for the green chip: 'Scheduled for Instagram and YouTube · Thu 4:30 pm' / 'Posting now on Instagram and YouTube'. */
 export function doneText({ platforms, mode, when = '', trial = null }) {
   const names = LIST.format(PLATFORM_ORDER.filter((k) => platforms.includes(k)).map((k) => nameOf(k, trial)));
   return mode === 'now' ? fmt(P.doneNow, { names }) : fmt(P.doneScheduled, { names, when });

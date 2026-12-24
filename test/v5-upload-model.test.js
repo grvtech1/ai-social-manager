@@ -130,7 +130,7 @@ test('what a look found is shown on the post: plain words, when it was looked, o
   const at = (state, hint, updated = '2026-12-07T04:00:00Z') => post({ state, recovery_hint: hint, updated_at: updated });
   const failed = lookedOf(at('failed', HINT_SEND), { tz: TZ, now: NOW });
   assert.match(failed.text, /The video is not there\. Nothing was sent\. Press Try again to send it\./);
-  assert.equal(failed.when, 'Looked Today 09:30');
+  assert.equal(failed.when, 'Looked Today 9:30 am');
   assert.match(lookedOf(at('needs_reconciliation', HINT_GO), { tz: TZ, now: NOW }).text, /Part of the upload is already there\. Nothing was sent\. Press Try again to continue it\./);
   assert.doesNotMatch(JSON.stringify(failed), /Reconciliation|Facebook could not/, 'the server\'s own words are not shown');
   for (const state of ['published', 'scheduled', 'missed', 'cancelled', 'uploading']) assert.equal(lookedOf(at(state, HINT_SEND), { tz: TZ, now: NOW }), null, state);

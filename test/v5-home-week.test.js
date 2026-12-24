@@ -2,7 +2,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildVideos } from '../public/v2/shared/status-model.js';
-import { buildStrip, dayLine, timeText } from '../public/v5/features/home/week.model.js';
+import { buildStrip, dayLine } from '../public/v5/features/home/week.model.js';
+import { timeText } from '../public/v5/core/clock.js';
 
 const TZ = 'Asia/Kolkata';
 const now = Date.parse('2026-12-23T10:00:00Z'); // Wednesday, 3:30 pm in India

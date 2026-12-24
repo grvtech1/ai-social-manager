@@ -125,7 +125,7 @@ test('the Change time rules: a day and a time, not in the past, in the video\'s 
   const ok = check('2026-12-07', '18:30');
   assert.equal(ok.ok, true);
   assert.deepEqual({ ...ok.body }, { date: '2026-12-07', time: '18:30' });
-  assert.equal(ok.when, 'Today 18:30');
+  assert.equal(ok.when, 'Today 6:30 pm');
   assert.equal(ok.nudge, false);
 });
 

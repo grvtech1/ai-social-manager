@@ -110,16 +110,16 @@ export const postTopView = ({ title, lang = '', id = null, make = false }) => ht
 
 /**
  * The head: "Ready to post", one line, the one main button (its label = what it does), why it is off, and the "what happened" chip.
- * done = no platform can take the video and its posts are shown below: no button at all, so nothing offers to post it again.
+ * note = where the filled-in day came from. done = no platform can take the video and its posts are shown below: no button at all, so nothing offers to post it again.
  */
-export function headView({ line, action, busy = false, held = false, done = false, stopped = '', id = null }) {
+export function headView({ line, action, busy = false, held = false, done = false, stopped = '', id = null, note = '' }) {
   if (done || stopped) {
     return html`<section class="phead"><div><h2>${stopped ? decide.stopped.head : P.doneHeading}</h2><p class="line">${stopped || P.doneLine}</p></div>
 <div class="acts"><span id="post-done" role="status" tabindex="-1" aria-live="polite"></span></div></section>`;
   }
   const off = action.disabled || busy || held;
   const attrs = off ? html` disabled${action.reason ? html` aria-describedby="post-why"` : ''}` : '';
-  return html`<section class="phead"><div><h2>${P.heading}</h2><p class="line">${line}</p></div>
+  return html`<section class="phead"><div><h2>${P.heading}</h2><p class="line">${line}</p>${note ? html`<p class="from-home">${note}</p>` : ''}</div>
 <div class="acts"><button type="button" class="btn k" id="post-go"${attrs}>${icon(action.mode === 'now' ? 'send' : 'cal', { small: true })}${busy ? P.sending : action.label}</button>
 ${action.disabled && action.reason ? html`<p class="why" id="post-why">${pointed(action.reason, id)}</p>` : ''}<span id="post-done" role="status" tabindex="-1" aria-live="polite"></span></div></section>`;
 }

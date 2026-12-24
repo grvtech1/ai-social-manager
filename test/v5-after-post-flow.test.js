@@ -402,7 +402,7 @@ test('Change time: a good time sends date and time, the page reads the post agai
   assert.deepEqual(server.calls[0].body, { date: '2026-12-08', time: '18:30' });
   assert.equal(seen[0].posts[0].scheduled_at, '2026-12-08T13:00:00.000Z');
   const s = flow.state();
-  assert.equal(s.done, 'Moved to Tomorrow 18:30.');
+  assert.equal(s.done, 'Moved to Tomorrow 6:30 pm.');
   assert.equal(s.step, null);
   assert.equal(s.focus, 'opener');
 });
@@ -412,7 +412,7 @@ test('Choose a new time on a missed post is the same request; when no post was m
   await missed.flow.press(act('chooseTime'));
   await missed.flow.submit({ date: '2026-12-08', time: '18:30' });
   assert.equal(missed.server.posts[0].state, 'scheduled');
-  assert.equal(missed.flow.state().done, 'Moved to Tomorrow 18:30.');
+  assert.equal(missed.flow.state().done, 'Moved to Tomorrow 6:30 pm.');
   const none = setup([row({ state: 'failed' })]);
   await none.flow.press(act('chooseTime'));
   await none.flow.submit({ date: '2026-12-08', time: '18:30' });
@@ -435,7 +435,7 @@ test('Change time: a close video only warns, and the time still goes through', a
   await flow.press(act('changeTime'));
   await flow.submit({ date: '2026-12-08', time: '18:30' });
   assert.equal(server.writes().length, 1);
-  assert.equal(flow.state().done, `Moved to Tomorrow 18:30. ${afterPost.time.nudge}`);
+  assert.equal(flow.state().done, `Moved to Tomorrow 6:30 pm. ${afterPost.time.nudge}`);
 });
 
 test('I posted it myself: a question first (focus on Cancel), no request until he confirms with the link', async () => {

@@ -44,7 +44,7 @@ test('the words, one per state', () => {
 });
 
 test('a scheduled post says when it goes out', () => {
-  assert.equal(one(post({ state: 'scheduled' })).todo, 'Goes out Thu 16:30. Nothing to do.');
+  assert.equal(one(post({ state: 'scheduled' })).todo, 'Goes out Thu 4:30 pm. Nothing to do.');
   assert.equal(one(post({ state: 'scheduled', scheduled_at: null })).todo, 'Goes out at the set time. Nothing to do.');
 });
 

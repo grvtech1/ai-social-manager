@@ -23,7 +23,8 @@ export function fromDetail({ detail, accounts = null, settings, ops = null, post
   const pub = settings?.publishing ?? {};
   const tz = pub.timezone;
   const duration = Number(detail?.render?.duration_s);
-  const slot = nextFreeSlot(posts, { contentId: item.id, now, time: pub.postTimes?.youtube ?? DEFAULT_TIME, tz, plannedAt: item.scheduled_at ?? null });
+  const usualTime = pub.postTimes?.youtube ?? DEFAULT_TIME;
+  const slot = nextFreeSlot(posts, { contentId: item.id, now, time: usualTime, tz, plannedAt: item.scheduled_at ?? null });
   const approvalId = (detail?.item && currentApproval({ ...detail, approvals: detail.approvals ?? [] })?.id) ?? null;
   const posted = Array.isArray(detail?.posts) ? detail.posts : [];
   const states = postStates({ posts: posted, approvals: detail?.approvals ?? [], versionId, currentApprovalId: approvalId, itemState: item.state ?? '', paused: Boolean(ops?.emergencyStop || ops?.paused?.publishing), exportOnly: pub.mode === 'export_only', tz, now });
@@ -45,6 +46,7 @@ export function fromDetail({ detail, accounts = null, settings, ops = null, post
     posterUrl: detail?.urls?.cover ?? null,
     tz,
     slot: Object.freeze(slot),
+    usualTime,
     rowsInput: Object.freeze({
       targets: Array.isArray(item.targetPlatforms) ? item.targetPlatforms : [],
       enabled: Array.isArray(pub.platforms) ? pub.platforms : [],

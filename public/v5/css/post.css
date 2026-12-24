@@ -24,6 +24,7 @@
 .phead { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; padding: 6px 0 16px; flex-wrap: wrap; }
 .phead h2 { font-size: 30px; font-weight: 900; letter-spacing: -.02em; line-height: 1.1; }
 .phead .line { color: var(--ink2); font-size: 14px; margin-top: 4px; }
+.phead .from-home { margin-top: 6px; font-size: 14px; font-weight: 700; color: var(--green); }
 .phead .acts { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; max-width: 100%; }
 .phead .why { font-size: 12.5px; color: var(--warn-ink); max-width: 420px; text-align: right; }
 #post-done:empty { display: none; }
