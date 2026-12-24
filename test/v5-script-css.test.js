@@ -35,7 +35,7 @@ test('the page links script.css', () => {
 
 test('the layout follows the approved mock', () => {
   assert.match(SCRIPT, /\.sgrid\s*\{[^}]*grid-template-columns:\s*380px minmax\(0,\s*1fr\)/);
-  assert.match(SCRIPT, /\.ln\s*\{[^}]*grid-template-columns:\s*26px 46px minmax\(0,\s*1fr\) 150px/);
+  assert.match(SCRIPT, /\.ln\s*\{[^}]*grid-template-columns:\s*26px 46px minmax\(0,\s*1fr\) minmax\(150px,\s*max-content\)/);
   assert.match(SCRIPT, /\.lk \.fr\s*\{[^}]*width:\s*40px;[^}]*height:\s*56px/);
   assert.match(SCRIPT, /\.hk\.on\s*\{[^}]*border:\s*2\.5px solid var\(--ink\)/);
   assert.match(SCRIPT, /\.ln\.hot\s*\{[^}]*var\(--yellow\)/);

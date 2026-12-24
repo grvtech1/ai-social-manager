@@ -86,9 +86,9 @@
 .tx .ln.dropped .w { color: var(--muted); text-decoration: line-through; }
 .tx .ln.retake .rt { color: var(--muted); text-decoration: line-through; }
 .tx .pz { white-space: nowrap; font-size: var(--fs-min); font-weight: 700; color: var(--muted); background: var(--well); border-radius: 99px; padding: 1px 7px; vertical-align: 2px; }
-/* dense: the time and the look mark sit inside running text, so they cannot be 40 px tall; an invisible hit area reaches the line pitch (about 37 px) without moving a word */
-.tx .ts::after { content: ''; position: absolute; inset: -8px 0 -8px -6px; }
-.tx .tag::after { content: ''; position: absolute; inset: -10px -2px; }
+/* dense: the time and the look mark sit inside running text, so they cannot be 40 px tall; an invisible hit area stays inside the mark's own line (about 30 px tall: look mark 21 px + 2 above + 7 below; time 22 px + 8 above in the gap between sentences + 4 below), so it cannot take a click from a word on the next line, and moves nothing */
+.tx .ts::after { content: ''; position: absolute; inset: -8px 0 -4px -6px; }
+.tx .tag::after { content: ''; position: absolute; inset: -2px 0 -7px; }
 .tx .ins { border-radius: 5px; padding: 1px 2px; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
 .tx .ins.on { outline: 2.5px solid var(--ink); outline-offset: 1px; }
 .tx .tag { position: relative; font-size: var(--fs-min); padding: 3px 5px; vertical-align: 3px; margin-left: 4px; box-shadow: 1.5px 1.5px 0 var(--ink); }

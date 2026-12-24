@@ -69,7 +69,7 @@ const DENSE_12 = new Set([
   '.tx .ts', '.tx .pz', '.tx .tag', // the word-by-word transcript: time, pause and look marks sit inside running text
   '.blk text', '.mk-seg text', // SVG labels inside the 18-26 px timeline blocks
   '.mk-mini', '.mk-hand', '.mk-prev', '.mk-od', '.mk-rib', '.mk-est', '.mk-use', '.op .use', // text on a small thumbnail or shot frame
-  '.make-page .mk-bfr .tag.t-riso', '.make-page .mk-fr .tag.t-riso', // the long look name "Paper drawing" on a 110 px phone frame: 12 px, two lines
+  '.make-page .mk-bfr .tag.t-riso', '.make-page .mk-fr .tag.t-riso', // the long look name "Paper drawing" in the shot frames (132 px wide at the narrowest): 12 px
   '.script-page .lk .fr.txtcard', '.script-page .frw .smp', // the 40 px sample card on a script line
 ]);
 test('D6/F7: on every screen except Home, text is 16 px or more, or 13 px helper text; 12 px only in the listed dense places; nothing between', () => {
@@ -110,7 +110,7 @@ test('no screen rule can make a button shorter than its shared height: a .btn se
 // D1/D2: every shared control gets the control height from the token, so a phone gets 44 px
 const CONTROLS = [
   ['post', '.back'], ['components', '.pick .u'], ['post', '.st-link'], ['post', '.tg'], ['post', '.seg button'],
-  ['edit', '.pb'], ['make', '.mk-watch'], ['make', '.mk-mode button'], ['script', '.script-page .lk .tag'],
+  ['edit', '.pb'], ['make', '.mk-watch'], ['make', '.mk-mode button'], ['script', '.script-page .lk > .tag'],
   ['script', '.script-page .ask-chip'], ['script', '.script-page .lo'], ['edit', '.estate .consent'],
 ];
 test('D1/D2: back, undo, step, switch, tab, watch, look and chip controls take the control height (40 px laptop, 44 px phone)', () => {
@@ -177,4 +177,28 @@ test('D5: every control in the list draws its border with --ctl-line, not the li
     if (!text.includes('var(--ctl-line)')) bad.push(`${file} ${selector}`);
   }
   assert.deepEqual(bad, []);
+});
+
+// the hit area is read as how far it reaches beyond the mark: [top, right, bottom, left] in px (a negative inset reaches out)
+const reach = (value) => { const v = value.split(/\s+/).map((x) => -Number.parseFloat(x)); return [v[0], v[1] ?? v[0], v[2] ?? v[0], v[3] ?? v[1] ?? v[0]]; };
+test('D1: the hit areas of the time and the look mark stay inside their own line (the line is 30.5 px, the look mark 21 px, the time 22 px): they cannot take a click from the word above or below', () => {
+  const tag = reach(RULES.edit.find((x) => x.selectors.includes('.tx .tag::after')).decls.inset);
+  assert.ok(tag[0] <= 2 && tag[2] <= 7, `look mark reaches ${tag}`);
+  assert.ok(tag[1] <= 0 && tag[3] <= 0, 'and not sideways into a word');
+  const ts = reach(RULES.edit.find((x) => x.selectors.includes('.tx .ts::after')).decls.inset);
+  assert.ok(ts[2] <= 4, `time reaches ${ts}`); // the wrapped line under it starts at the same left edge
+  assert.ok(ts[0] <= 8, 'above the time is the 8 px gap between two sentences');
+});
+
+test('F3/D6: the long look name fits its frame on a laptop too: mixed case without letter gap on the shot frames at every width, and any tag in a frame is cut by an ellipsis at worst', () => {
+  const base = (sel) => Object.assign({}, ...RULES[sel.file].filter((x) => x.media === null && x.selectors.includes(sel.s)).map((x) => x.decls));
+  for (const s of ['.make-page .mk-fr .tag.t-riso', '.make-page .mk-bfr .tag.t-riso']) {
+    const d = base({ file: 'make', s });
+    assert.equal(d['text-transform'], 'none', s);
+    assert.equal(d['letter-spacing'], '0', s);
+  }
+  const fr = base({ file: 'components', s: '.fr .tag' });
+  assert.equal(fr['max-width'], 'calc(100% - 14px)');
+  assert.equal(fr.overflow, 'hidden');
+  assert.equal(fr['text-overflow'], 'ellipsis');
 });

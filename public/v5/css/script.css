@@ -44,7 +44,7 @@
 
 /* lines */
 .script-page .lines { display: grid; margin-top: 4px; }
-.script-page .ln { display: grid; grid-template-columns: 26px 46px minmax(0, 1fr) 150px; gap: 12px; align-items: center; padding: 10px 8px; border-radius: 14px; }
+.script-page .ln { display: grid; grid-template-columns: 26px 46px minmax(0, 1fr) minmax(150px, max-content); gap: 12px; align-items: center; padding: 10px 8px; border-radius: 14px; }
 .script-page .ln + .ln { border-top: 1px solid var(--line); }
 .script-page .ln .n { font-weight: 900; font-size: 13px; color: var(--muted); text-align: center; }
 .script-page .ln .tm { font-family: Mono, monospace; font-size: var(--fs-help); color: var(--faint); }
@@ -55,11 +55,12 @@
 .script-page .ln .role { font-weight: 700; letter-spacing: .02em; }
 .script-page .ln.hot { background: var(--cream); box-shadow: inset 0 0 0 1.5px var(--yellow); border-top-color: transparent; }
 .script-page .ln.hot + .ln { border-top-color: transparent; }
-.script-page .lk { position: relative; display: flex; align-items: center; gap: 8px; justify-content: flex-end; }
+.script-page .lk { position: relative; display: flex; align-items: center; gap: 8px; justify-content: flex-end; background: none; border-radius: 0; box-shadow: none; padding: 0; } /* the last four cancel the Videos look card (.lk in videos.css) */
 .script-page .lk .fr { width: 40px; height: 56px; border-radius: 8px; flex: none; }
 .script-page .lk .fr.none { background: var(--well); border: 1.5px dashed var(--dash); box-shadow: none; }
 .script-page .lk .fr.txtcard { font-size: var(--fs-min); padding: 3px; }
-.script-page .lk .tag { display: inline-flex; align-items: center; min-height: var(--ctl); box-shadow: 1.5px 1.5px 0 var(--ink); cursor: pointer; }
+.script-page .lk .tag { box-shadow: 1.5px 1.5px 0 var(--ink); cursor: pointer; }
+.script-page .lk > .tag { display: inline-flex; align-items: center; min-height: var(--ctl); } /* the line's own tag only; the option tags inside the look menu are not controls (their row is) */
 .script-page .lk .tag[disabled] { cursor: not-allowed; }
 .script-page .lk .tag[data-look="other"] { background: var(--well); }
 .script-page .lk .lk-pick { background: var(--yellow); }
