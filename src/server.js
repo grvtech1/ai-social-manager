@@ -43,6 +43,7 @@ import { registerLearning } from './web/api-learning.js';
 import { registerTakes } from './web/api-takes.js';
 import { registerAiClips } from './web/api-aiclips.js';
 import { registerHooks } from './web/api-hooks.js';
+import { registerLineEdit } from './web/api-line-edit.js';
 import { registerLooks } from './web/api-looks.js';
 import { registerAiPicks } from './web/api-ai-picks.js';
 import { registerLooksMake } from './web/api-looks-make.js';
@@ -233,6 +234,7 @@ async function main() {
   registerAiClips(router, ctx);
   registerLearning(router, ctx);
   registerHooks(router, ctx);
+  registerLineEdit(router, ctx); // UI3 step 4: the words of one script line, by hand
   registerLooks(router, ctx); // P1B: the look of each script line
   registerAiPicks(router, ctx); // P1B: what the AI changed, and Undo
   registerColdOpen(router, ctx);

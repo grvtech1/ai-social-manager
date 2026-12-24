@@ -190,6 +190,8 @@ const PHONE_BLOCKED = [
   [/^\/api\/content\/[^/]+\/dm-offer$/, 'write'],
   // Choosing another hook makes a new version (it cancels an approval): at the laptop.
   [/^\/api\/content\/[^/]+\/hooks\/choose$/, 'write'],
+  // UI3 step 4: new words for one line make a new version (they cancel an approval): at the laptop.
+  [/^\/api\/content\/[^/]+\/lines\/[^/]+$/, 'write'],
   // P1B: a look (his pick or the AI's plan) changes what the next render makes: at the laptop. Reading them is fine.
   // [\s\S], not `.`: a line break at the end of a decoded line id must not hide the path from the rule.
   [/^\/api\/content\/[^/]+\/looks(\/[\s\S]*)?$/, 'write'],

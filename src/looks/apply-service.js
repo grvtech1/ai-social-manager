@@ -143,7 +143,7 @@ const IN_FLIGHT = "state IN ('uploading', 'needs_reconciliation', 'scheduled_rem
  * The video can still get a new version: it is not being posted or posted, and no post of it is on a platform's side. The same
  * posts store.js addVersion refuses on, said first, so the screen never asks him to confirm a change that would then fail.
  */
-function assertOpen(db, contentId) {
+export function assertOpen(db, contentId) {
   if (ENDED.includes(getItem(db, contentId).state)) throw refuse('ended', 'This video is already being posted or is posted.', 'Make a new video to try other looks.');
   const post = db.get(`SELECT platform, state FROM posts WHERE content_id = ? AND ${IN_FLIGHT} LIMIT 1`, contentId);
   if (!post) return;
