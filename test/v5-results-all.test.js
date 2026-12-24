@@ -70,6 +70,27 @@ test('compare uses numbers of the same age on the platforms both videos are on, 
   assert.ok(!r.platforms[0].rows.some(x => x.key === 'shares'), 'a line that neither video has is not shown');
 });
 
+test('a trial reel in the comparison is labelled and nobody is called ahead on that platform', () => {
+  const ig = (id, extra) => post(id, 'instagram', 1, { raw: { views: 100 * id, reels_skip_rate: 10 * id }, ...extra });
+  const posts = [ig(1, { trial: 'MANUAL' }), ig(2), yt(1, { views: 300 }, 900), yt(2, { views: 100 }, 900)];
+  const r = compareTwo(posts, ['v1', 'v2']);
+  const [youtube, instagram] = r.platforms;
+  assert.deepEqual([youtube.trials, instagram.trials], [[false, false], [true, false]]);
+  assert.ok(instagram.rows.every(x => x.ahead === null));
+  assert.equal(youtube.rows.find(x => x.key === 'views').ahead, 'a', 'the other platform is still compared');
+  const out = String(compareView(r));
+  assert.equal(out.split(T.trial).length - 1, 1);
+  assert.equal(out.split(T.trialNote).length - 1, 1);
+  assert.equal(out.split('>' + T.ahead + '<').length - 1, 1);
+  assert.ok(!String(compareView(compareTwo(posts.slice(2), ['v1', 'v2']))).includes(T.trial));
+});
+
+test('the page does not claim both videos had the same time', () => {
+  const out = text(compareView(compareTwo([yt(1, { views: 300 }, 900), yt(2, { views: 100 }, 1200)], ['v1', 'v2'])));
+  assert.ok(out.includes('about 2 to 4 days after'));
+  assert.doesNotMatch(out, /same time/);
+});
+
 test('Facebook plays stand in for views, a one-sided number names nobody ahead', () => {
   const r = compareTwo([post(1, 'facebook', 3, { raw: { plays: 3 } }), post(2, 'facebook', 9)], ['v1', 'v2']);
   assert.deepEqual(r.platforms[0].rows.map(x => [x.key, x.a, x.b, x.ahead]), [['views', 3, null, null], ['latest', 3, 9, null]]);
@@ -99,26 +120,31 @@ globalThis.document ??= { querySelector: () => null };
 const { mount } = await import('../public/v5/features/results/results.route.js');
 
 test('on the page: two picks close the other boxes, Compare fills its place and takes the focus, Clear opens all again', async t => {
-  const posts = [1, 2, 3].map(id => post(id, 'youtube', id, { raw: { views: id } }));
+  const posts = Array.from({ length: 22 }, (_, i) => post(i + 1, 'youtube', i + 1, { raw: { views: i + 1 } }));
   t.mock.method(globalThis, 'fetch', async () => new Response(JSON.stringify({ ok: true, data: { posts, byTopic: [], byOpening: [] } }),
     { headers: { 'content-type': 'application/json' } }));
   const parts = new Map();
   const part = id => { if (!parts.has(id)) parts.set(id, { innerHTML: '', focused: 0, focus() { this.focused += 1; } }); return parts.get(id); };
-  const boxes = ['v1', 'v2', 'v3'].map(id => ({ dataset: { pick: id }, checked: false, disabled: false }));
+  const boxes = Array.from({ length: 22 }, (_, i) => 'v' + (i + 1)).map(id => ({ dataset: { pick: id }, checked: false, disabled: false, focused: 0, focus() { if (!this.disabled) this.focused += 1; } }));
+  const rows = boxes.map(() => ({ focused: 0, attrs: {}, setAttribute(k, v) { this.attrs[k] = v; }, focus() { if (this.attrs.tabindex) this.focused += 1; } }));
   let click;
   const view = { innerHTML: '', busy: true, setAttribute() {}, removeAttribute() { view.busy = false; }, removeEventListener() {},
-    addEventListener: (_, fn) => { click = fn; }, querySelector: part, querySelectorAll: sel => sel === '[data-pick]' ? boxes : [] };
+    addEventListener: (_, fn) => { click = fn; }, querySelector: part, querySelectorAll: sel => sel === '[data-pick]' ? boxes : sel === '.res-video' ? rows : [] };
   const stop = mount(view);
   for (let i = 0; i < 200 && view.busy; i++) await new Promise(r => setTimeout(r, 5));
   const press = (sel, el = {}) => click({ target: { closest: s => s === sel ? el : null } });
   press('[data-pick]', boxes[0]);
   press('[data-pick]', boxes[1]);
-  assert.deepEqual(boxes.map(b => [b.checked, b.disabled]), [[true, false], [true, false], [false, true]]);
+  assert.deepEqual(boxes.slice(0, 3).map(b => [b.checked, b.disabled]), [[true, false], [true, false], [false, true]]);
+  press('[data-more]'); // the first new box is closed while two are picked: its row takes the focus
+  assert.deepEqual([boxes[20].focused, rows[20].focused], [0, 1]);
   press('[data-compare]');
   assert.ok(part('#res-compare').innerHTML.includes('Clip 1') && part('#res-compare').innerHTML.includes('Clip 2'));
   assert.equal(part('#res-compare-title').focused, 1);
   press('[data-unpick]');
-  assert.deepEqual(boxes.map(b => [b.checked, b.disabled]), [[false, false], [false, false], [false, false]]);
+  assert.ok(boxes.every(b => !b.checked && !b.disabled));
+  press('[data-more]');
+  assert.equal(boxes[20].focused, 1, 'an open box takes the focus itself');
   assert.equal(part('#res-compare').innerHTML + part('#res-pick-bar').innerHTML, '');
   assert.equal(part('#res-all-title').focused, 1);
   stop();

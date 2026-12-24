@@ -42,10 +42,10 @@ function cell(row, side) {
   return html`<td><strong>${shown}</strong>${row.ahead === side ? html` <span class="res-ahead">${T.ahead}</span>` : ''}</td>`;
 }
 
-function platformTable({ platform, rows }, titles) {
+function platformTable({ platform, trials, rows }, titles) {
   return html`<table class="res-table"><caption class="res-name res-${platform}">${names[platform]}</caption>
-    <thead><tr><th scope="col">${T.number}</th>${titles.map(t => html`<th scope="col"${lang(t)}>${t}</th>`)}</tr></thead>
-    <tbody>${rows.map(row => html`<tr><th scope="row">${T.metrics[row.key]}</th>${cell(row, 'a')}${cell(row, 'b')}</tr>`)}</tbody></table>`;
+    <thead><tr><th scope="col">${T.number}</th>${titles.map((t, i) => html`<th scope="col"><span${lang(t)}>${t}</span>${trials[i] ? html` <small>${T.trial}</small>` : ''}</th>`)}</tr></thead>
+    <tbody>${rows.map(row => html`<tr><th scope="row">${T.metrics[row.key]}</th>${cell(row, 'a')}${cell(row, 'b')}</tr>`)}</tbody></table>${trials.includes(true) ? html`<p class="res-note">${T.trialNote}</p>` : ''}`;
 }
 
 export function compareView({ titles, platforms }) {

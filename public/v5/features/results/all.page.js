@@ -39,7 +39,11 @@ export function createAllVideos({ view, posts, draw }) {
 
   function showAll() {
     if (!put('#res-list', draw(() => allView(allVideos(posts), { shown: Infinity, picked })))) return;
-    view.querySelectorAll('[data-pick]')[PAGE]?.focus();
+    const box = view.querySelectorAll('[data-pick]')[PAGE];
+    if (box && !box.disabled) { box.focus(); return; }
+    const row = view.querySelectorAll('.res-video')[PAGE]; // two are picked, so the new boxes are closed: the row takes the focus
+    row?.setAttribute('tabindex', '-1');
+    row?.focus();
   }
 
   /** True when the click was for this block. */
