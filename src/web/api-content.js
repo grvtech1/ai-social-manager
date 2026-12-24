@@ -28,7 +28,7 @@ import { insideDir } from '../core/safe-paths.js';
 import { getAccount } from '../publishing/oauth.js';
 import { qcAfterPrivacyTick } from '../qc/run.js';
 import { numbersDue } from '../analytics/manual-numbers.js';
-import { hasFinishedVideo, notAppliedNote, saveOwnerEdit } from '../content/finished-reel.js';
+import { finishedReelOf, hasFinishedVideo, notAppliedNote, saveOwnerEdit } from '../content/finished-reel.js';
 import { holdIfWaiting, onAssetUploaded, recordingNeededFor } from '../content/presenter-actions.js';
 import { noteRecordingNotStarted, queueUploadChain, routeRecording, routesThroughAiEdit, takeUploadStartsChain } from '../content/recording-route.js';
 import { STUDIO_GRADE_NAMES } from '../content/package-schema.js';
@@ -266,7 +266,8 @@ export function registerContent(router, ctx) {
   });
   router.get('/api/content/:id', (req, res, { id }) => {
     const found = contentDetail(db, id);
-    const detail = { ...withUrls(found), finishedVideo: Boolean(found.version && hasFinishedVideo(db, found.version.id)) };
+    const detail = { ...withUrls(found), finishedVideo: Boolean(found.version && hasFinishedVideo(db, found.version.id)),
+      keepsFinishedReel: Boolean(found.version && finishedReelOf(db, found.version.id)) }; // also while its copy job waits: no start may replace it
     const settings = getSettings();
     // How long the script runs at your measured pace (before recording: is it the right length?).
     const estimate = detail.version ? scriptEstimate(detail.version.package, settings, measuredPace(db)) : null;
@@ -317,7 +318,7 @@ export function registerContent(router, ctx) {
       groups: screens.map(({ path: file, ...g }) => ({ ...g, url: file && g.kind !== 'screen recording' ? mediaUrl(paths.data, file) : null })),
     } : null;
     const qcAccept = detail.qc ? { ...acceptView(detail.qc), versionId: detail.version.id, ...tickState(detail.approvals, here), privacy, screens: privacyState(detail.approvals, here) } : null;
-    ok(res, { ...detail, estimate, unfinished, next, workflow, recordingNeeded, reviewRequired, qcOverridable, overrideCounts, qcAccept, privacyPending, sourceChecks: sourceChecks(db, detail.version?.package), dmOffer: dmOfferOf(db, id) });
+    ok(res, { ...detail, estimate, unfinished, next, working: jobs.length > 0, workflow, recordingNeeded, reviewRequired, qcOverridable, overrideCounts, qcAccept, privacyPending, sourceChecks: sourceChecks(db, detail.version?.package), dmOffer: dmOfferOf(db, id) });
   });
   // The + keeps idx_jobs_created (v39) out: walking it to find one video's jobs is slower than reading the table (30 ms, not 15).
   router.get('/api/content/:id/jobs', (req, res, { id }) => ok(res, db.all(

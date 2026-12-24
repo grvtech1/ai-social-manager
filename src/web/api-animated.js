@@ -11,6 +11,7 @@ import { paths } from '../config.js';
 import { AppError, conflict, notFound, invalid } from '../core/errors.js';
 import { parseJson, nowIso } from '../core/util.js';
 import { getItem, currentVersion } from '../content/store.js';
+import { assertNotFinished } from '../content/finished-reel.js';
 import { enqueue } from '../jobs/queue.js';
 import { getMouthCues } from '../presenter/lipsync.js';
 import { buildAnimatedProject } from '../presenter/animated/build.js';
@@ -181,6 +182,7 @@ export async function enqueueAnimatedRender(db, settings, contentId, {
   // 2. Current version must exist
   const version = currentVersion(db, contentId);
   if (!version) throw notFound('Content version');
+  assertNotFinished(db, contentId); // a finished reel is never replaced by a new render
 
   // 3. Idempotency: one running/queued job per content (M2: not per version)
   const idemKey = `animated:render:${contentId}`;

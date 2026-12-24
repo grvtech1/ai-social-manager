@@ -14,11 +14,19 @@ import { addVersion, currentVersion, getItem, latestRender } from './store.js';
 import { editablePackage } from './presenter-actions.js';
 import { withDisclosures } from './presenter.js';
 import { engineStatus } from '../media/voice-engines.js';
-import { queueVoiceRun, VOICE_RUN_ENGINES } from '../cloud/voice-runs.js';
+import { activeVoiceRun, queueVoiceRun, VOICE_RUN_ENGINES } from '../cloud/voice-runs.js';
 import { queueAiClips, aiClipChoices } from '../cloud/ai-clips.js';
 import { enqueue } from '../jobs/queue.js';
-import { AppError, invalid, notFound } from '../core/errors.js';
+import { AppError, conflict, invalid, notFound } from '../core/errors.js';
 import { nowIso, parseJson } from '../core/util.js';
+
+/** A new start while a job, a voice run or a clip run of this video is on its way would work against it, and a paid voice would be paid for nothing. */
+function assertIdle(db, contentId) {
+  const working = db.get("SELECT 1 FROM jobs WHERE json_extract(payload_json, '$.contentId') = ? AND status IN ('queued', 'running')", contentId)
+    ?? activeVoiceRun(db, contentId)
+    ?? db.get("SELECT 1 FROM ai_clip_runs WHERE content_id = ? AND status IN ('queued','uploading','processing','running','importing')", contentId);
+  if (working) throw conflict('The app is working on this video now', 'Wait until it is done, then start again.');
+}
 
 /**
  * Start the "Poori AI video" pipeline for a scripted item.
@@ -37,6 +45,7 @@ export async function startFullAi(db, settings, secrets, contentId, { voiceEngin
   // editablePackage checks: item exists + state is not locked.
   // (throws not_found or conflict)
   const pkg = editablePackage(db, contentId);
+  if (getItem(db, contentId).state === 'cancelled') throw conflict('This video is cancelled');
 
   // Engine readiness check.
   const status = engineStatus(voiceEngine, { settings, secrets, pkg });
@@ -53,16 +62,14 @@ export async function startFullAi(db, settings, secrets, contentId, { voiceEngin
       contentId,
     );
     // voice.* job payloads carry runId (not contentId), so check the voice_runs table directly.
-    const activeVoiceRun = db.get(
-      "SELECT id FROM voice_runs WHERE content_id = ? AND status IN ('queued','transliterating','uploading','running','downloading')",
-      contentId,
-    );
+    const voiceRun = activeVoiceRun(db, contentId);
     const activeClipRun = db.get("SELECT id FROM ai_clip_runs WHERE content_id = ? AND status IN ('queued','uploading','processing','running','importing')", contentId);
     const activeRender = db.get("SELECT id FROM jobs WHERE type = 'content.render' AND status IN ('queued','running') AND json_extract(payload_json, '$.contentId') = ?", contentId);
-    if (existingJob || activeVoiceRun || activeClipRun || activeRender) {
+    if (existingJob || voiceRun || activeClipRun || activeRender) {
       return { versionId: current.id };
     }
   }
+  assertIdle(db, contentId);
 
   // Build the new package: presenter.mode=none, pkg.voice, pkg.fullAi, disclosures, platform labels.
   const disclosurePatch = {
