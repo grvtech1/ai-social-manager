@@ -14,7 +14,7 @@ const full = (w, voiceEngine = 'kokoro') => startFullAi(w.db, w.settings(), noSe
 const animated = (w) => enqueueAnimatedRender(w.db, w.settings(), w.id, { _rigConfig: { rigDir: 'unused' }, _outDir: 'unused' });
 const jobs = (w) => w.db.get('SELECT COUNT(*) AS n FROM jobs').n;
 const versions = (w) => w.db.get('SELECT COUNT(*) AS n FROM content_versions').n;
-const FINISHED = /"Write a new script" makes a new video/;
+const FINISHED = /"Write a new script" makes a new version/;
 const detailOf = async (server) => (await server.detail()).json.data;
 
 test('a finished reel: neither start replaces it, and nothing is stored or queued', async (t) => {

@@ -16,7 +16,7 @@ const takePlan = { madeAt: '2026-01-01T00:00:00.000Z', by: 'owner', points: [] }
 const storyboard = { madeAt: '2026-01-01T00:00:00.000Z', by: 'rules', approvedAt: null, scenes: [] };
 const change = (pkg) => ({ ...asFiled(pkg), takePlan, storyboard });
 const decisions = (w) => w.db.get('SELECT COUNT(*) AS n FROM edit_decisions').n;
-const SAID = `${REFUSAL.baked}. "Write a new script" makes a new video.`; // also names the way out
+const SAID = `${REFUSAL.baked}. "Write a new script" makes a new version.`; // also names the way out
 const refused = { code: 'conflict', message: SAID };
 
 const ACTIONS = {

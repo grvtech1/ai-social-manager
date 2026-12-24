@@ -11,7 +11,7 @@ import { renderFingerprintInput, validatePackage } from './package-schema.js';
 import { addVersion, getItem } from './store.js';
 
 const CAN_CHANGE = 'You can change its title, description, caption and hashtags: the finished video stays as it is.';
-const WAY_OUT = '"Write a new script" makes a new video.';
+const WAY_OUT = '"Write a new script" makes a new version.';
 // The animated presenter's video is made in this app: there is no Stage project to change.
 const ANIMATED = 'This animated video is finished, so it stays as it is';
 const ANIMATED_WAY_OUT = '"Write a new script" makes a new version.';
