@@ -201,7 +201,7 @@ export async function makeState(ctx, contentId, { canWrite, checks, deps }) {
     capabilities,
     estimates: board.estimates,
     shots: board.shots,
-    voice: freeze({ assetId: voice.assetId, matches: voice.matches, measured: voice.measured, audioUrl: voice.audioUrl }),
+    voice: freeze({ assetId: voice.assetId, matches: voice.matches, measured: voice.measured, audioUrl: voice.audioUrl, ...(voice.own ? { own: true, ...(voice.readFrom ? { readFrom: voice.readFrom } : {}) } : {}) }),
     queue: queueCounts(board.queue),
   });
 }
