@@ -44,6 +44,8 @@ plus `rejected`, `failed`, `cancelled`, `expired`. All changes go through `trans
 records `(version, package hash, render id, video SHA-256, acknowledged checks)`. Any new version revokes the approval
 and cancels scheduled posts; publishing re-verifies both hashes. Renders are keyed by a fingerprint of everything that
 changes pixels or audio, so a metadata-only edit reuses the existing render (and still needs re-approval).
+A finished reel made outside the app is compared through the version it was filed with (`src/media/finished-render.js`): its words
+can be edited and the file stays; a saved edit of its picture or sound is refused (`src/content/finished-edit.js`).
 
 ## Data model (SQLite, `data/app.db`)
 
