@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { pictureSlots } from '../src/media/frame-cuts.js';
+import { cutSlot, pictureSlots } from '../src/media/frame-cuts.js';
 import { encodeStockClip } from '../src/media/split.js';
 import { fingerprintFixes, renderSettings } from '../src/media/render.js';
 import { ffmpeg, ffmpegVersion, probe } from '../src/media/ffmpeg.js';
@@ -48,6 +48,19 @@ test('a slot starts where the one before it ends, and lasts at least one frame',
     assert.ok(Math.abs(s.start * 30 - sum(slots.slice(0, i).map((x) => x.frames))) < 1e-6, `slot ${i} starts at ${s.start}`);
   });
   assert.deepEqual(pictureSlots([]), []);
+});
+
+test('a slot cut in two (the cold open and the rest of the hook) keeps exactly its frames, so no later cut moves', () => {
+  for (let i = 0; i < 4000; i += 1) {
+    const [slot] = pictureSlots([2.2 + (i * 7919 % 5000) / 1000]);
+    const parts = cutSlot(slot, 1.5 + (i * 104729 % 600) / 1000);
+    assert.equal(parts.length, 2);
+    assert.equal(parts[0].frames + parts[1].frames, slot.frames);
+    assert.ok(parts.every((p) => p.frames >= 1 && Math.floor((p.frames * 1000) / 30) / 1000 === p.seconds));
+  }
+  const [slot] = pictureSlots([2]);
+  assert.deepEqual(cutSlot(slot, 1.99).map((p) => p.frames), [60], 'less than a frame is left: one part');
+  assert.deepEqual(cutSlot(slot, 5).map((p) => p.frames), [60]);
 });
 
 test('`seconds` gives an encoder exactly `frames` frames, whether it rounds the length or keeps every frame that starts before it', () => {

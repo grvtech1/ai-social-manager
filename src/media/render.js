@@ -25,7 +25,7 @@ import { faceExtentForCue, silhouette } from './silhouette.js';
 import { withEditSettings, editedCaptionCues } from './edit-settings.js';
 import { audioMixGraph, bedGain, LIMITER, placeSounds, VOICE_STEREO, voiceLift } from './audio-mix.js';
 import { shotPlay, shotSoundKey, stemSounds, storedFingerprint } from './shot-stem.js';
-import { pictureSlots } from './frame-cuts.js';
+import { cutSlot, pictureSlots } from './frame-cuts.js';
 import { exactOf } from '../looks/shot-manifest.js';
 import { editorSourcePackage } from '../content/editor-source.js';
 import { boundedClipAsset } from './editor-clips.js';
@@ -1376,8 +1376,7 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
       // first seconds hold the cold open's clip instead (and the blank the rest), so every later clip keeps its time.
       if (mixed && !splitHere) {
         if (coldOpenTimings && i === 0) {
-          const tail = duration - coldOpenEnd;
-          const parts = pictureSlots(tail > 0.04 ? [coldOpenEnd, tail] : [duration]);
+          const parts = cutSlot(slot, coldOpenEnd);
           encodes.push({ coldOpen: true, index: 'co', src: coldOpenSrc, duration: parts[0].seconds });
           if (parts[1]) encodes.push({ gap: true, index: 'co_tail', duration: parts[1].seconds });
         } else {
