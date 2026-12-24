@@ -3,7 +3,9 @@ import path from 'node:path';
 import { enqueue } from './queue.js';
 import { runResearch } from '../research/collector.js';
 import { scriptContent } from '../scripting/generate.js';
-import { canReuseRender, renderContent, reusableFinishedRender } from '../media/render.js';
+import { canReuseRender, renderContent } from '../media/render.js';
+import { copyFinishedReel } from '../media/finished-render.js';
+import { reelForJob } from '../content/finished-reel.js';
 import { cloudConfigured, dispatchBatch, pollBatch, queueCloudRender } from '../cloud/batches.js';
 import { dispatchClipRun, pollClipRun } from '../cloud/ai-clips.js';
 import { runQc } from '../qc/run.js';
@@ -438,25 +440,27 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null, v
     // Editor 2c: a few seconds of a recording from his takes, by output time (src/content/editor-window-preview.js).
     'editor.window-preview': ({ contentId, rev, from, length }, ctx) => renderEditorWindowPreview({ db, secrets, settings: getSettings(), contentId, rev, from, length, log: ctx.log }),
     'editor.delivery': (payload) => renderEditorDelivery({db,...payload}),
-    'content.render': async ({ contentId, force = false, chain = true, local = false }, ctx) => {
+    'content.render': async ({ contentId, force = false, chain = true, local = false, versionId = null, keepRender = null }, ctx) => {
       const settings = getSettings();
       // Item 2(a): animated packages use the animated render pipeline (Studio → Animated video).
       // Skip silently so no Kaggle upload is triggered. The animated render job is enqueued
       // separately by POST /api/content/:id/animated-render.
-      const currentPkg = currentVersion(db, contentId)?.package;
-      // A finished reel whose words alone changed keeps its file, animated or not.
-      if (presenterMode(currentPkg) === 'animated' && (force || !reusableFinishedRender(db, settings, contentId))) {
+      const version = currentVersion(db, contentId);
+      const currentPkg = version?.package;
+      // A finished reel keeps its own file, animated or not: never an app render, here or in the cloud (he can force one).
+      const reel = version && !force ? reelForJob(db, version, { versionId, keepRender }) : null;
+      if (!reel && presenterMode(currentPkg) === 'animated') {
         ctx.log('Animated presenter — skipping standard render; use Studio → Animated video instead');
         return { skipped: 'animated' };
       }
       // Cloud rendering (Setup): the render joins the next Kaggle batch; QC starts when it comes back.
       // A metadata-only edit still reuses the last render here at once.
-      if (!local && cloudConfigured(settings, secrets) && (force || !canReuseRender(db, settings, contentId))) {
+      if (!reel && !local && cloudConfigured(settings, secrets) && (force || !canReuseRender(db, settings, contentId))) {
         const batchId = queueCloudRender(db, settings, contentId);
         ctx.log(`sent to cloud rendering (batch ${batchId}); the upload starts in ${settings.cloud.batchDelayMinutes} min so more videos can join`);
         return { cloud: true, batchId };
       }
-      const r = await renderContent({ db, secrets, settings, contentId, jobId: ctx.job.id, log: ctx.log, force });
+      const r = reel ? copyFinishedReel(db, { contentId, version, reel, log: ctx.log }) : await renderContent({ db, secrets, settings, contentId, jobId: ctx.job.id, log: ctx.log, force });
       // Shared post-render steps (FB version when > 90 s): identical to cloud import path.
       await afterRenderFiled(db, r.renderId, { settings, log: ctx.log });
       if (chain) enqueue(db, { type: 'content.qc', payload: { contentId }, idempotencyKey: `qc:${r.renderId}`, maxAttempts: 2 });

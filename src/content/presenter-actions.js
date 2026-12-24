@@ -1,7 +1,8 @@
 // Presenter and clip-half actions from the Studio. Each one stores a new version (so any
 // approval is revoked and the video is reviewed again) and queues a render — unless the video
 // is waiting for one of your recordings, in which case it waits instead of failing.
-import { addVersion, currentVersion, getItem, latestRender } from './store.js';
+import { addVersion, currentVersion, getItem } from './store.js';
+import { finishedReelOf } from './finished-reel.js';
 import { applyPresenter, presenterMode, setBroll, withDisclosures } from './presenter.js';
 import { PRESENTER_MODES, BROLL_KINDS, LOOK_LABELS, LOOK_NAMES, SPLIT_ORDERS, STUDIO_GRADE_NAMES, motionSchema, pageBrollSchema, validatePackage } from './package-schema.js';
 import { voiceFor } from '../media/voice-engines.js';
@@ -12,7 +13,6 @@ import { quoteFits, sourceText } from '../research/source-words.js';
 import { privateDetail } from '../core/pii.js';
 import { pointKind, recordDecision } from '../analytics/edit-learning.js';
 import { enqueue } from '../jobs/queue.js';
-import { isFinishedRender } from '../media/finished-render.js';
 import { stockCredit } from '../media/stock.js';
 import { conflict, invalid, notFound } from '../core/errors.js';
 import { parseJson } from '../core/util.js';
@@ -39,7 +39,7 @@ export function waitingFor(db, settings, contentId, pkg) {
  * A later version you or the AI write is made here again and waits as usual.
  */
 export function recordingNeededFor(db, settings, contentId, version) {
-  if (!version || version.created_by === 'import' || isFinishedRender(latestRender(db, version.id))) return null;
+  if (!version || version.created_by === 'import' || finishedReelOf(db, version.id)) return null;
   return waitingFor(db, settings, contentId, version.package);
 }
 

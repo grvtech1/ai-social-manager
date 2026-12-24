@@ -28,7 +28,7 @@ import { insideDir } from '../core/safe-paths.js';
 import { getAccount } from '../publishing/oauth.js';
 import { qcAfterPrivacyTick } from '../qc/run.js';
 import { numbersDue } from '../analytics/manual-numbers.js';
-import { saveOwnerEdit } from '../content/finished-edit.js';
+import { saveOwnerEdit } from '../content/finished-reel.js';
 import { holdIfWaiting, onAssetUploaded, recordingNeededFor } from '../content/presenter-actions.js';
 import { noteRecordingNotStarted, queueUploadChain, routeRecording, routesThroughAiEdit, takeUploadStartsChain } from '../content/recording-route.js';
 import { STUDIO_GRADE_NAMES } from '../content/package-schema.js';
@@ -337,10 +337,10 @@ export function registerContent(router, ctx) {
       throw new AppError('version_stale', 'This video changed since you opened it. Reload to see the latest version.', { status: 409 });
     }
     const settings = getSettings();
-    const { version: v, keepsReel } = saveOwnerEdit(db, settings, id, b.package, String(b.note ?? 'Edited in the studio').slice(0, 200));
-    // Still waiting for your recording: keep the new script, render when the recording arrives (a finished reel waits for nothing).
+    const { version: v, keepsReel } = saveOwnerEdit(db, id, b.package, String(b.note ?? 'Edited in the studio').slice(0, 200));
+    // Still waiting for your recording: keep the new script, render when the recording arrives (a finished reel waits for nothing: its job is queued).
     const wait = keepsReel ? null : holdIfWaiting(db, settings, id);
-    if (!wait) enqueue(db, { type: 'content.render', payload: { contentId: id, chain: true }, idempotencyKey: `render:${v.id}`, maxAttempts: 2 });
+    if (!wait && !keepsReel) enqueue(db, { type: 'content.render', payload: { contentId: id, chain: true }, idempotencyKey: `render:${v.id}`, maxAttempts: 2 });
     ok(res, { versionId: v.id, versionNo: v.version_no, waitingFor: wait });
   });
   // He read the page: the source the re-check flagged still says what the video cites (Sources & claims tab).

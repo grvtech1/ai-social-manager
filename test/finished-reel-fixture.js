@@ -14,6 +14,9 @@ import { createHandlers } from '../src/jobs/handlers.js';
 import { renderFingerprints } from '../src/media/render.js';
 import { createRouter, fail, send } from '../src/web/http.js';
 import { registerContent } from '../src/web/api-content.js';
+import { registerColdOpen } from '../src/web/api-cold-open.js';
+import { registerHooks } from '../src/web/api-hooks.js';
+import { registerTakes } from '../src/web/api-takes.js';
 
 export const MAKERS = ['import', 'reels.render'];
 
@@ -21,7 +24,15 @@ export const MAKERS = ['import', 'reels.render'];
 // (no FFmpeg, no Windows voice, no network), and leaves its failed row as the proof that it started.
 export const PIPER = { production: { voice: { provider: 'piper' } } };
 
-const clock = (() => { let ms = Date.UTC(2026, 0, 1); return () => new Date(ms += 1000).toISOString(); })();
+// Later than every earlier one, also than the app's own rows made meanwhile.
+const clock = (() => { let ms = 0; return () => new Date(ms = Math.max(ms + 1, Date.now())).toISOString(); })();
+
+/** A script as an import brings it, not as the app's template writes it: the reel opens with its own line, not with a hook. */
+export const asFiled = (pkg) => ({
+  ...pkg,
+  scenes: pkg.scenes.map((s, i) => (i === 0 ? { ...s, narration: 'This reel opens with a line of its own.' } : s)),
+  disclosures: { ...pkg.disclosures, aiGeneratedVisuals: false, notes: ['Voice note.'] },
+});
 
 /** The fingerprint each maker stores (import-finished.js, reels-render.js): about the file, never about the package's inputs. */
 const makerPrint = (maker, pkg, video) => sha256(canonicalJson(maker === 'import'
@@ -60,7 +71,7 @@ export function video(maker, { patch = PIPER, change = (pkg) => pkg } = {}) {
 
 /** The same with the finished reel filed on it. */
 export function finishedReel(maker, options) {
-  const w = video(maker, options);
+  const w = video(maker, { change: asFiled, ...options });
   const reel = fileRender(w.db, { contentId: w.id, versionId: w.v1.id, pkg: w.v1.package, finished: maker });
   transition(w.db, w.id, 'rendered', { reason: 'filed' });
   return { ...w, reel };
@@ -75,7 +86,7 @@ export function appRender(w) {
 /** PUT /api/content/:id/package through the real route: { status, json }. */
 export async function serve(t, { db, settings, id }) {
   const router = createRouter();
-  registerContent(router, { db, getSettings: settings, secrets: {} });
+  for (const register of [registerContent, registerHooks, registerColdOpen, registerTakes]) register(router, { db, getSettings: settings, secrets: { has: () => false } });
   const server = http.createServer(async (req, res) => {
     try {
       const url = new URL(req.url, 'http://127.0.0.1');
@@ -86,12 +97,24 @@ export async function serve(t, { db, settings, id }) {
   });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   t.after(() => new Promise((resolve) => { server.closeAllConnections(); server.close(resolve); }));
-  const base = `http://127.0.0.1:${server.address().port}/api/content/${id}`;
+  const origin = `http://127.0.0.1:${server.address().port}`;
+  const base = `${origin}/api/content/${id}`;
   const call = async (method, where, body) => {
     const r = await fetch(`${base}${where}`, { method, headers: { 'Content-Type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) });
     return { status: r.status, json: await r.json() };
   };
-  return { put: (pkg) => call('PUT', '/package', { package: pkg }), detail: () => call('GET', '') };
+  return {
+    put: (pkg) => call('PUT', '/package', { package: pkg }),
+    detail: () => call('GET', ''),
+    choose: (index) => call('POST', '/hooks/choose', { index }),
+    coldOpen: (sceneId) => call('PUT', '/cold-open', { sceneId }),
+    takesSpeed: (speed) => call('PUT', '/takes/speed', { speed }),
+    upload: async (kind, file, name) => {
+      const query = new URLSearchParams({ kind, usage_rights: 'owned', voice_consent: '1', filename: name, content_id: id });
+      const r = await fetch(`${origin}/api/assets?${query}`, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: file });
+      return { status: r.status, json: await r.json() };
+    },
+  };
 }
 
 /** Run the video's newest queued content.render job with the app's own handler. `cloud`: a cloud token is saved. */
@@ -103,6 +126,21 @@ export async function runRenderJob(w, { cloud = false } = {}) {
   const handlers = createHandlers({ db: w.db, secrets, getSettings: w.settings });
   return handlers['content.render'](JSON.parse(job.payload_json), { job: { id: job.id }, log: () => {} });
 }
+
+/** His OK on the current version and a post waiting for its time, as the app stores them. */
+export function approveAndSchedule(w) {
+  const { id: versionId, content_hash: hash } = current(w);
+  const at = clock();
+  w.db.run("INSERT INTO approvals (id, content_id, version_id, render_id, content_hash, video_sha256, decision, reviewer, created_at) VALUES ('apr_1', ?, ?, ?, ?, ?, 'approved', 'owner', ?)", w.id, versionId, w.reel.id, hash, w.reel.video_sha256, at);
+  w.db.run("INSERT INTO posts (id, content_id, platform, version_id, approval_id, state, mode, scheduled_at, created_at, updated_at) VALUES ('pst_1', ?, 'instagram', ?, 'apr_1', 'scheduled', 'api', '2099-01-01T00:00:00.000Z', ?, ?)", w.id, versionId, at, at);
+  w.db.run("UPDATE content_items SET state = 'scheduled', approved_version_id = ? WHERE id = ?", versionId, w.id);
+}
+
+/** Everything a refusal must leave as it was. */
+export const stored = (w) => JSON.stringify([
+  w.db.get('SELECT state, approved_version_id, current_version_id, title FROM content_items WHERE id = ?', w.id),
+  w.db.all('SELECT * FROM approvals'), w.db.all('SELECT * FROM posts'), w.db.all('SELECT id FROM content_versions'), w.db.all('SELECT id FROM renders'), w.db.all('SELECT id FROM jobs'),
+]);
 
 export const current = (w) => {
   const row = w.db.get('SELECT v.* FROM content_versions v JOIN content_items c ON c.current_version_id = v.id WHERE c.id = ?', w.id);

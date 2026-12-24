@@ -73,7 +73,6 @@ import { cardStyleId, styleOfSettings, withCardStyle } from './card-style.js';
 import { cachedClip } from './clip-cache.js';
 import { joinedCuts } from './assemble.js';
 import { dropIntermediates } from './render-files.js';
-import { finishedRenderFor } from './finished-render.js';
 import { insertCardBox, insertCards, insertDrawState, skippedInserts, solidTestCard } from './insert-overlay.js';
 import { LOCKED_STATES } from './locked-states.js';
 import { heardCaptionWords } from '../edit/captions.js';
@@ -910,8 +909,8 @@ function reuseRender(db, { contentId, versionId, fingerprints, face }) {
   return copyRender(db, prior, versionId);
 }
 
-/** File `prior`'s video again as `versionId`'s own render; returns the new render's id. */
-function copyRender(db, prior, versionId) {
+/** Render `prior`'s video again as `versionId`'s own render; returns the new render's id. */
+export function copyRender(db, prior, versionId) {
   const id = newId('rnd');
   db.run(
     // The same video keeps the cover he chose for it (the new version is approved with it, like any other).
@@ -927,24 +926,10 @@ function copyRender(db, prior, versionId) {
  * inputs), so a render request can be answered at once on this PC instead of in the cloud.
  */
 export function canReuseRender(db, settings, contentId) {
-  if (reusableFinishedRender(db, settings, contentId)) return true;
   const now = currentFingerprints(db, settings, contentId);
   if (!now) return false;
   const prior = findReusable(db, contentId, now.fps, now.face);
   return Boolean(prior?.video_path && fs.existsSync(prior.video_path));
-}
-
-/** The finished reel (finished-render.js) the current version was made with or would keep, its file here or not; null for the app's own videos. */
-export function finishedRenderOf(db, settings, contentId) {
-  const row = db.get('SELECT v.* FROM content_versions v JOIN content_items c ON c.current_version_id = v.id WHERE c.id = ?', contentId);
-  const pkg = parseJson(row?.package_json, null);
-  return pkg ? finishedRenderFor(db, { ...row, package: pkg }, (version, at) => versionFingerprints(db, settings, version, at)?.fps.plain ?? null) : null;
-}
-
-/** finishedRenderOf with its file here: the current version keeps this video (only the words around it changed). */
-export function reusableFinishedRender(db, settings, contentId) {
-  const reel = finishedRenderOf(db, settings, contentId);
-  return reel?.video_path && fs.existsSync(reel.video_path) ? reel : null;
 }
 
 /** The two fingerprints (fingerprintsOf) the current version of a content item would render with; null when it has no version or no readable package. Exported for the tests. */
@@ -954,11 +939,7 @@ export function renderFingerprints(db, settings, contentId) {
 
 function currentFingerprints(db, settings, contentId) {
   const version = currentVersion(db, contentId);
-  return version ? versionFingerprints(db, settings, version) : null;
-}
-
-/** `at`: with only the narration that was here at that time (a recording added after a finished reel is a new sound); null = now. */
-function versionFingerprints(db, settings, version, at = null) {
+  if (!version) return null;
   let pkg;
   try{pkg=editorSourcePackage(db,version);}catch{return null;}
   const styled=withCardStyle(settings,pkg);
@@ -967,7 +948,7 @@ function versionFingerprints(db, settings, version, at = null) {
   // returns null for non-face layouts — matching the fingerprint renderContent stores.
   const layout = chooseLayout(db, settings, pkg);
   const face = layout === 'face' || layout === 'mixed';
-  const narrationAsset = db.get("SELECT * FROM assets WHERE content_id = ? AND kind = 'audio_narration' AND (? IS NULL OR created_at <= ?) ORDER BY created_at DESC LIMIT 1", version.content_id, at, at);
+  const narrationAsset = db.get("SELECT * FROM assets WHERE content_id = ? AND kind = 'audio_narration' ORDER BY created_at DESC LIMIT 1", contentId);
   const screen = screenKey(screenAssets(pkg.scenes.map((s) => clipSourceFor(db, s).asset)), settings);
   return { face, fps: fingerprintsOf(pkg, [settings, narrationAsset, pkg, transcriptKey(db, pkg), screen, layoutAwareApprovedKey(db, version.id, face)], insertDrawState({ db, settings, version, pkg, clip: null }), shotSoundOf(db, settings, pkg), fingerprintFixes(db, settings, pkg, layout)) };
 }
@@ -1165,12 +1146,6 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
   if (LOCKED_STATES.has(item.state) && !isRange) throw conflict(`Rendering is locked while content is "${item.state}"`, 'Edit the script (creating a new version) to change an approved video.'); // [slice1-range] range preview never changes version/approval — allow all editor-accessible states
   const version = currentVersion(db, contentId);
   if (!version) throw conflict('There is no script to render yet', 'Generate or write the script first.');
-  const reel = !force && !preview ? reusableFinishedRender(db, given, contentId) : null;
-  if (reel) {
-    log('only the words around a finished video changed — keeping its file (metadata-only edit)');
-    if (item.state !== 'rendered') transition(db, contentId, 'rendered', { reason: `Finished video kept for v${version.version_no}` });
-    return { renderId: copyRender(db, reel, version.id), reused: true };
-  }
   const sourcePackage = packageHint ?? editorSourcePackage(db, version); // [slice1-range] draft package for range renders
   const pkg = (() => { const base = preview ? previewPackage(sourcePackage) : sourcePackage; return isRange ? { ...base, scenes: base.scenes.slice(sceneRange.from, sceneRange.to + 1) } : base; })(); // [slice1-range] filter scenes; fingerprint unchanged for full renders (isRange=false)
   // The card style this video is drawn in (card-style.js: his choice for it, else by its topic), resolved once: every

@@ -8,14 +8,15 @@ import fs from 'node:fs';
 import { addVersion } from '../src/content/store.js';
 import { getEditorDraft, restoreEditorVersion } from '../src/content/edit-drafts.js';
 import { REFUSAL } from '../src/content/edit-propose/policy.js';
-import { canReuseRender, reusableFinishedRender } from '../src/media/render.js';
-import { MAKERS, animated, appRender, current, fileRender, finishedReel, rendersOf, runRenderJob, serve, video, withNarration, withWords } from './finished-reel-fixture.js';
+import { finishedReelOf } from '../src/content/finished-reel.js';
+import { pruneRenders } from '../src/ops/prune.js';
+import { MAKERS, animated, appRender, approveAndSchedule, asFiled, current, fileRender, finishedReel, rendersOf, runRenderJob, serve, stored, video, withNarration, withWords } from './finished-reel-fixture.js';
 
 const COPIED = ['dir', 'video_path', 'video_sha256', 'cover_path', 'srt_path', 'duration_s', 'timings_json', 'tts_provider', 'assets_json', 'fingerprint'];
 const jobs = (w, type) => w.db.get('SELECT COUNT(*) AS n FROM jobs WHERE type LIKE ?', type).n;
-const approveNow = (w) => w.db.run("UPDATE content_items SET state = 'approved', approved_version_id = ? WHERE id = ?", w.v1.id, w.id);
-const approvedVersion = (w) => w.db.get('SELECT approved_version_id AS v FROM content_items WHERE id = ?', w.id).v;
-
+const restore = (w, versionId) => restoreEditorVersion(w.db, w.settings(), w.id, getEditorDraft(w.db, w.id).rev, versionId);
+/** The video file the current version has, after its render job. */
+const fileNow = async (w, options) => { assert.equal((await runRenderJob(w, options)).reused, true); return rendersOf(w, current(w).id).at(-1).video_path; };
 for (const maker of MAKERS) {
   test(`${maker}: a caption edit gives the new version the finished video, on this PC`, async (t) => {
     const w = finishedReel(maker);
@@ -74,46 +75,62 @@ test('Setup changed between the import and the edit: the finished video is kept'
   assert.equal((await runRenderJob(w)).reused, true);
 });
 
-test('a newer finished reel of the same script is the one that is kept; with its file gone the older one does not come back', async (t) => {
+test('two imports of one script are two videos: each version keeps, and gets back, its own', async (t) => {
   const w = finishedReel('import');
   const v2 = addVersion(w.db, w.id, w.v1.package, { createdBy: 'import' });
-  const newer = fileRender(w.db, { contentId: w.id, versionId: v2.id, pkg: v2.package, finished: 'import' });
+  const b = fileRender(w.db, { contentId: w.id, versionId: v2.id, pkg: v2.package, finished: 'import' });
   const { put } = await serve(t, w);
   await put(withWords(v2.package, 'New'));
-  assert.equal((await runRenderJob(w)).reused, true);
-  assert.equal(rendersOf(w, current(w).id)[0].video_path, newer.video_path);
-  fs.rmSync(newer.video_path);
-  assert.equal(canReuseRender(w.db, w.settings(), w.id), false);
+  assert.equal(await fileNow(w), b.video_path, 'the second import, edited');
+  restore(w, w.v1.id);
+  assert.equal(await fileNow(w), w.reel.video_path, 'the first import, restored');
+  await put(withWords(current(w).package, 'Newer'));
+  assert.equal(await fileNow(w), w.reel.video_path, 'and edited after that');
 });
 
-test('an app render he asked for on the finished reel stands in for it from then on, also after a change in Setup', () => {
+test('an app render he asked for on the finished reel stands in for it from then on', async (t) => {
   const w = finishedReel('import');
-  appRender(w);
-  addVersion(w.db, w.id, withWords(w.v1.package, 'New'), { createdBy: 'user' });
-  assert.equal(reusableFinishedRender(w.db, w.settings(), w.id), null, 'not the older reel');
-  assert.equal(canReuseRender(w.db, w.settings(), w.id), true, 'his own render, as before');
-  w.setup({ brand: { name: 'Another name' } });
-  assert.equal(canReuseRender(w.db, w.settings(), w.id), false);
+  const own = appRender(w);
+  const { put } = await serve(t, w);
+  await put(withWords(w.v1.package, 'New'));
+  assert.equal(await fileNow(w), own.video_path);
+  assert.equal((await put(withNarration(current(w).package, 'Another line.'))).status, 200, 'an app video is edited as before');
 });
 
-test('a missing video file is not reusable', () => {
+test('a voice recorded while the reel was locked, or a late cloud render on an older version, changes nothing for a caption edit', async (t) => {
   const w = finishedReel('import');
-  addVersion(w.db, w.id, withWords(w.v1.package, 'New'), { createdBy: 'user' });
-  assert.equal(canReuseRender(w.db, w.settings(), w.id), true);
-  fs.rmSync(w.reel.video_path);
-  assert.equal(canReuseRender(w.db, w.settings(), w.id), false);
+  const { put } = await serve(t, w);
+  await put(withWords(w.v1.package, 'New'));
+  assert.equal(await fileNow(w), w.reel.video_path);
+  w.db.run("INSERT INTO assets (id, kind, path, original_name, sha256, origin, usage_rights, content_id, created_at) VALUES ('ast_voice', 'audio_narration', 'voice.wav', 'voice.wav', 'abc', 'recorded', 'owned', ?, ?)", w.id, new Date().toISOString());
+  fileRender(w.db, { contentId: w.id, versionId: w.v1.id, pkg: w.v1.package, fingerprint: 'late cloud render' });
+  assert.equal((await put(withWords(current(w).package, 'Newer'))).status, 200);
+  assert.equal(await fileNow(w), w.reel.video_path);
 });
 
-test('a voice recording added after the finished reel is a new sound: the reel is not kept', () => {
+test('the words changed again while the job waits: the reel its job names is still the one copied; a new script is not given it', async (t) => {
   const w = finishedReel('import');
-  const at = new Date(Date.parse(w.reel.created_at) + 1).toISOString();
-  w.db.run("INSERT INTO assets (id, kind, path, original_name, sha256, origin, usage_rights, content_id, created_at) VALUES ('ast_voice', 'audio_narration', 'voice.wav', 'voice.wav', 'abc', 'recorded', 'owned', ?, ?)", w.id, at);
-  addVersion(w.db, w.id, withWords(w.v1.package, 'New'), { createdBy: 'owner' });
-  assert.equal(canReuseRender(w.db, w.settings(), w.id), false);
+  const { put } = await serve(t, w);
+  await put(withWords(w.v1.package, 'New'));
+  addVersion(w.db, w.id, withWords(w.v1.package, 'Comment line'), { createdBy: 'auto-dm' });
+  assert.equal(await fileNow(w), w.reel.video_path);
+  await put(withWords(w.v1.package, 'Newer'));
+  addVersion(w.db, w.id, withNarration(w.v1.package, 'A new script.'), { createdBy: 'ai' });
+  await assert.rejects(runRenderJob(w), { code: 'missing_requirement' }, 'the new script is rendered as before');
+});
+
+test('a label for AI-made pictures can be added to a finished reel; taking one away is refused', async (t) => {
+  const w = finishedReel('import');
+  const label = (pkg, on) => ({ ...pkg, disclosures: { ...pkg.disclosures, aiGeneratedVisuals: on } });
+  const { put } = await serve(t, w);
+  assert.equal((await put(label(w.v1.package, true))).status, 200);
+  assert.equal(await fileNow(w), w.reel.video_path);
+  assert.equal(current(w).package.disclosures.aiGeneratedVisuals, true);
+  assert.equal((await put(label(current(w).package, false))).status, 409);
 });
 
 test('an animated finished reel keeps its video too; an animated video without one is skipped as before', async (t) => {
-  const w = finishedReel('reels.render', { change: animated });
+  const w = finishedReel('reels.render', { change: (pkg) => animated(asFiled(pkg)) });
   await (await serve(t, w)).put(withWords(w.v1.package, 'New'));
   assert.equal((await runRenderJob(w)).reused, true);
   const other = video('template', { change: animated });
@@ -121,16 +138,16 @@ test('an animated finished reel keeps its video too; an animated video without o
   assert.deepEqual(await runRenderJob(other), { skipped: 'animated' });
 });
 
-test('the kept video is checked again and waits for a new OK; nothing is posted', async (t) => {
+test('a caption edit takes his OK back and stops the scheduled post, as for any video; the kept video is checked again', async (t) => {
   const w = finishedReel('import');
-  approveNow(w);
+  approveAndSchedule(w);
   const { put } = await serve(t, w);
-  await put(withWords(w.v1.package, 'New'));
+  assert.equal((await put(withWords(w.v1.package, 'New'))).status, 200);
   const { renderId } = await runRenderJob(w);
-  assert.equal(w.db.get('SELECT state FROM content_items WHERE id = ?', w.id).state, 'rendered');
-  assert.equal(approvedVersion(w), null);
-  assert.ok(w.db.get("SELECT id FROM jobs WHERE type = 'content.qc' AND idempotency_key = ?", `qc:${renderId}`), 'the quality checks run on the kept video');
-  assert.equal(w.db.get('SELECT COUNT(*) AS n FROM posts').n, 0);
+  assert.deepEqual({ ...w.db.get('SELECT state, approved_version_id FROM content_items WHERE id = ?', w.id) }, { state: 'rendered', approved_version_id: null });
+  assert.ok(w.db.get("SELECT revoked_at FROM approvals WHERE id = 'apr_1'").revoked_at);
+  assert.equal(w.db.get("SELECT state FROM posts WHERE id = 'pst_1'").state, 'cancelled');
+  assert.ok(w.db.get("SELECT id FROM jobs WHERE type = 'content.qc' AND idempotency_key = ?", `qc:${renderId}`));
   assert.equal(jobs(w, 'publish.%'), 0);
 });
 
@@ -139,18 +156,19 @@ const PIXELS = {
   'a card': (pkg) => ({ ...pkg, scenes: pkg.scenes.map((s, i) => (i === 1 ? { ...s, visual: { type: 'title', headline: 'Another card' } } : s)) }),
   'the caption style of this video': (pkg) => ({ ...pkg, editSettings: { captions: { fontSize: 60 } } }),
   'the words on the cover': (pkg) => ({ ...pkg, cover: { text: 'Another cover' } }),
+  'the voice picks': (pkg) => ({ ...pkg, voice: { engine: 'indicf5', pickedSeeds: [{ unitId: 'u1', seed: 2 }] } }),
+  'the takes': (pkg) => ({ ...pkg, takePlan: { madeAt: '2026-01-01T00:00:00.000Z', by: 'owner', points: [], speed: 1.03 } }),
 };
 for (const [what, change] of Object.entries(PIXELS)) {
   test(`a saved edit of ${what} does not replace a finished reel: refused, and nothing changes`, async (t) => {
     const w = finishedReel('import');
-    approveNow(w);
+    approveAndSchedule(w);
     const { put } = await serve(t, w);
+    const before = stored(w);
     const saved = await put(change(w.v1.package));
     assert.equal(saved.status, 409);
     assert.equal(saved.json.error.message, REFUSAL.baked);
-    assert.equal(current(w).id, w.v1.id, 'no new version');
-    assert.equal(approvedVersion(w), w.v1.id, 'his OK stays');
-    assert.equal(jobs(w, 'content.render'), 0);
+    assert.equal(stored(w), before, 'his OK, the scheduled post, the version and the jobs stay');
   });
 }
 
@@ -173,15 +191,35 @@ test('a caption edit of a finished reel whose file is gone is refused, never ans
   assert.equal(current(w).id, w.v1.id);
 });
 
+test('the file goes between the save and the job: the job says so, and neither this PC nor the cloud makes another video', async (t) => {
+  for (const cloud of [false, true]) {
+    const w = finishedReel('import', { patch: { production: { voice: { provider: 'piper' } }, cloud: { enabled: cloud } } });
+    const { put } = await serve(t, w);
+    await put(withWords(w.v1.package, 'New'));
+    fs.rmSync(w.reel.video_path);
+    await assert.rejects(runRenderJob(w, { cloud }), { code: 'conflict', message: /file is missing/ });
+    assert.equal(rendersOf(w, current(w).id).length, 0);
+    assert.equal(w.db.get('SELECT COUNT(*) AS n FROM cloud_batches').n, 0);
+    assert.match((await put(withWords(w.v1.package, 'Newer'))).json.error.message, /file is missing/, 'still a finished reel');
+  }
+});
+
+test('a finished version whose render was cleaned up is not restored as an app video', () => {
+  const w = finishedReel('import');
+  addVersion(w.db, w.id, withNarration(w.v1.package, 'The app says another line.'), { createdBy: 'owner' });
+  pruneRenders(w.db, { olderThanDays: 1, now: new Date(Date.now() + 40 * 86_400_000) });
+  assert.equal(fs.existsSync(w.reel.video_path), false);
+  assert.throws(() => restore(w, w.v1.id), /file is missing/);
+});
+
 test('a restored finished version gets its finished video back; any other restore is previewed as before', () => {
   const w = finishedReel('import');
   const v2 = addVersion(w.db, w.id, withNarration(w.v1.package, 'The app says another line.'), { createdBy: 'owner' });
   appRender(w);
-  const restore = (versionId) => restoreEditorVersion(w.db, w.settings(), w.id, getEditorDraft(w.db, w.id).rev, versionId);
-  assert.equal(restore(w.v1.id).job.type, 'content.render');
-  assert.equal(reusableFinishedRender(w.db, w.settings(), w.id).id, w.reel.id);
+  assert.equal(restore(w, w.v1.id).job.type, 'content.render');
+  assert.equal(finishedReelOf(w.db, current(w).id).id, w.reel.id);
   w.db.run("UPDATE jobs SET status = 'succeeded' WHERE type = 'content.render'");
-  assert.equal(restore(v2.id).job.type, 'content.preview');
+  assert.equal(restore(w, v2.id).job.type, 'content.preview');
 });
 
 test("the app's own video: a caption edit reuses its render, a script edit is saved and rendered, and a waiting video still waits", async (t) => {

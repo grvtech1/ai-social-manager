@@ -1,0 +1,85 @@
+// A finished reel: a video made outside the app's own render (a Stage import, a native 3D reel), filed with `timings.imported`. Whether a
+// version has one is decided by that version's OWN latest render, never by another with equal inputs: two imports of one script are two
+// different videos. Only the words around it may change here; the job that follows carries the render to keep (`keepRender`).
+import fs from 'node:fs';
+import { conflict } from '../core/errors.js';
+import { canonicalJson, parseJson } from '../core/util.js';
+import { enqueue } from '../jobs/queue.js';
+import { REFUSAL } from './edit-propose/policy.js';
+import { withDelivery } from './delivery.js';
+import { renderFingerprintInput, validatePackage } from './package-schema.js';
+import { addVersion, getItem } from './store.js';
+
+const CAN_CHANGE = 'You can change its title, description, caption and hashtags: the finished video stays as it is.';
+const SHOWN_LABELS = ['aiGeneratedVisuals', 'illustrativeVisuals'];
+
+const packageOf = (db, versionId) => parseJson(db.get('SELECT package_json FROM content_versions WHERE id = ?', versionId)?.package_json, null);
+const isFinishedRender = (render) => Boolean(parseJson(render?.timings_json, null)?.imported);
+const ownRender = (db, versionId) => db.get("SELECT * FROM renders WHERE version_id = ? AND status IN ('succeeded', 'pruned') ORDER BY created_at DESC, rowid DESC LIMIT 1", versionId);
+
+/** The render of the finished reel a version has, or will get from its queued job; null for the app's own videos. Its file may be gone (assertReelFile). */
+export function finishedReelOf(db, versionId) {
+  const own = ownRender(db, versionId);
+  if (own) return isFinishedRender(own) ? own : null;
+  const job = db.get('SELECT payload_json FROM jobs WHERE idempotency_key = ?', `render:${versionId}`);
+  const { keepRender = null } = parseJson(job?.payload_json, {});
+  return keepRender ? db.get('SELECT * FROM renders WHERE id = ?', keepRender) ?? null : null;
+}
+
+const currentReel = (db, contentId) => {
+  const { current_version_id: versionId } = getItem(db, contentId);
+  return versionId ? finishedReelOf(db, versionId) : null;
+};
+
+/** Refuse a change that would replace the finished reel with an app render. The Edit screen's Apply says so first instead, and a forced render is his own ask. */
+export function assertNotFinished(db, contentId) {
+  if (currentReel(db, contentId)) throw conflict(REFUSAL.baked, CAN_CHANGE);
+}
+
+export function assertReelFile(reel) {
+  if (!reel.video_path || !fs.existsSync(reel.video_path)) throw conflict('The finished video file is missing', 'Import the finished video again, then change its words.');
+}
+
+/** What of a package is in the picture and the sound: the app's own fingerprint input, and the take and voice choices the next join reads. */
+function videoInputs(pkg) {
+  const { disclosures: _labels, ...input } = renderFingerprintInput(pkg, null);
+  return canonicalJson({ ...input, takePlan: pkg.takePlan ?? null, pickedSeeds: pkg.voice?.pickedSeeds ?? null });
+}
+
+/** Only the words around the video differ. A label for AI-made or illustrative pictures may be added, never taken away. */
+export function onlyWordsChanged(before, after) {
+  const today = validatePackage(withDelivery(before)); // as a save today would store it
+  const was = today.ok ? today.value : before;
+  return SHOWN_LABELS.every((k) => !was.disclosures[k] || after.disclosures[k]) && videoInputs(was) === videoInputs(after);
+}
+
+/** Queue the job that gives `versionId` the file of `reel` (jobs/handlers.js content.render). */
+export function keepReel(db, contentId, versionId, reel) {
+  assertReelFile(reel);
+  return enqueue(db, { type: 'content.render', payload: { contentId, chain: true, versionId, keepRender: reel.id }, idempotencyKey: `render:${versionId}`, maxAttempts: 2 });
+}
+
+/** The reel a render job must copy: the version's own, or the one the job carries when only words were changed again since it was queued. */
+export function reelForJob(db, version, { versionId = null, keepRender = null }) {
+  const own = finishedReelOf(db, version.id);
+  if (own || !keepRender || versionId === version.id || ownRender(db, version.id)) return own;
+  const asked = packageOf(db, versionId);
+  return asked && onlyWordsChanged(asked, version.package) ? db.get('SELECT * FROM renders WHERE id = ?', keepRender) ?? null : null;
+}
+
+/**
+ * His saved package (PUT /api/content/:id/package) as a new version: { version, keepsReel }. A finished reel keeps its video
+ * (its job is queued here, with the version); a change of its picture or sound is refused and nothing is stored.
+ */
+export function saveOwnerEdit(db, contentId, pkg, note) {
+  return db.tx(() => {
+    const { current_version_id: before } = getItem(db, contentId);
+    const reel = currentReel(db, contentId);
+    const version = addVersion(db, contentId, pkg, { createdBy: 'user', note, actor: 'owner' });
+    if (!reel) return { version, keepsReel: false };
+    const was = packageOf(db, before);
+    if (!was || !onlyWordsChanged(was, version.package)) throw conflict(REFUSAL.baked, CAN_CHANGE);
+    keepReel(db, contentId, version.id, reel);
+    return { version, keepsReel: true };
+  });
+}
