@@ -12,6 +12,7 @@ import { createDrafts, browserStorage } from '../../core/drafts.js';
 import { createDraftWriter } from '../../core/draft-writer.js';
 import { coverChoices, coverLine, coverUndo } from './cover.model.js';
 import { createCoverMaker } from './cover-maker.js';
+import { trialView, trialPick } from './trial.view.js';
 import { postTopView, headView, platformsView, whenView, previewView, captionView, coverView } from './post.view.js';
 import { loadPost, loadCovers, loadCoverPicks, postApi } from './post.api.js';
 import { createAfterWire } from './after-post.wire.js';
@@ -59,7 +60,7 @@ export async function mount(view, route) {
   const here = () => alive && Boolean(root) && view.contains(root);
   let st = { raw: null, data: null, rows: [], choice: 'slot', picked: { date: '', time: '' }, busy: false, done: '', error: '', fbBusy: false,
     covers: null, coverPick: null, canWrite: null, coverStep: 'edit', coverPending: null, coverBusy: false, coverError: '', coverMaking: false,
-    tab: 'instagram', typed: null, capStep: 'edit', capBusy: false, capError: '', notice: null };
+    tab: 'instagram', trial: '', typed: null, capStep: 'edit', capBusy: false, capError: '', notice: null };
   const set = (patch) => { st = { ...st, ...patch }; };
   // W1.4: unsaved caption typing is kept in the browser and comes back when this video is opened again.
   const drafts = createDrafts({ storage: browserStorage() });
@@ -69,7 +70,7 @@ export async function mount(view, route) {
 
   // ---- drawing ----
   const changed = () => EDITABLE.some((k) => captionChanged(st.data.pkg, k, st.typed[k])); // any tab typed but not saved
-  const action = () => mainAction({ rows: st.rows, choice: st.choice, slot: st.data.slot, picked: st.picked, tz: st.data.tz, now: Date.now(), approvalId: st.data.approvalId, captionDirty: changed(), noOk: reasonNoOk(st.raw?.detail) });
+  const action = () => mainAction({ rows: st.rows, choice: st.choice, slot: st.data.slot, picked: st.picked, tz: st.data.tz, now: Date.now(), approvalId: st.data.approvalId, captionDirty: changed(), noOk: reasonNoOk(st.raw?.detail), trial: trialPick(st.raw?.accounts ?? null, st.trial) });
   const done = () => postingDone(st.rows, st.data.states, st.data.closed);
   function drawHead() {
     const stopped = stoppedLine(st.raw?.detail); // rejected or cancelled: no post button, nothing to set up
@@ -81,7 +82,8 @@ export async function mount(view, route) {
     msg.textContent = postHold || st.done || st.error;
     msg.className = postHold ? 'say bad' : st.done ? 'chip ok' : st.error ? 'say bad' : '';
   }
-  const drawPlats = () => { $('#p-plats').innerHTML = String(platformsView(st.rows, { fbBusy: st.fbBusy })); };
+  const igOn = () => st.rows.some((r) => r.key === 'instagram' && r.on && r.canPost);
+  const drawPlats = () => { $('#p-plats').innerHTML = String(platformsView(st.rows, { fbBusy: st.fbBusy })) + (igOn() ? String(trialView({ accounts: st.raw?.accounts ?? null, value: st.trial })) : ''); };
   const drawWhen = () => { $('#p-when').innerHTML = String(whenView({ choice: st.choice, slotLabel: whenLabel(st.data.slot, { tz: st.data.tz }), planned: st.data.slot.planned, picked: st.picked })); };
   const drawCover = () => {
     $('#p-cover').innerHTML = String(coverView(coverChoices(st.covers), { step: st.coverStep, error: st.coverError, canMake: Boolean(st.data.renderId), making: st.coverMaking, busy: st.coverBusy, pickId: st.coverPick?.pickId ?? null, canUndo: st.canWrite !== false }));
@@ -259,6 +261,7 @@ export async function mount(view, route) {
     if (!st.data) return;
     const el = ev.target;
     if (wire.onInput(el) || decideWire.onInput(el)) return; // a field of an open form or question: kept by its flow
+    if (el.name === 'p-trial') { set({ trial: el.value, done: '', error: '' }); drawHead(); return; }
     if (el.id === 'pick-date' || el.id === 'pick-time') {
       set({ picked: { ...st.picked, [el.id === 'pick-date' ? 'date' : 'time']: el.value }, done: '', error: '' });
       drawHead();
