@@ -2,6 +2,7 @@
 // approval is revoked and the video is reviewed again) and queues a render — unless the video
 // is waiting for one of your recordings, in which case it waits instead of failing.
 import { addVersion, currentVersion, getItem } from './store.js';
+import { assertNotFinished, finishedReelOf } from './finished-reel.js';
 import { applyPresenter, presenterMode, setBroll, withDisclosures } from './presenter.js';
 import { PRESENTER_MODES, BROLL_KINDS, LOOK_LABELS, LOOK_NAMES, SPLIT_ORDERS, STUDIO_GRADE_NAMES, motionSchema, pageBrollSchema, validatePackage } from './package-schema.js';
 import { voiceFor } from '../media/voice-engines.js';
@@ -34,10 +35,11 @@ export function waitingFor(db, settings, contentId, pkg) {
 /**
  * What a version waits for from you, or null. A finished video edited outside the app and imported as it is
  * (version made by 'import', tools/app/import-finished.mjs) waits for nothing: its picture and sound are final, it
- * goes straight to review and approval. A later version you or the AI write is made here again and waits as usual.
+ * goes straight to review and approval. So does any version whose video is a finished reel (its words alone were edited).
+ * A later version you or the AI write is made here again and waits as usual.
  */
 export function recordingNeededFor(db, settings, contentId, version) {
-  if (!version || version.created_by === 'import') return null;
+  if (!version || version.created_by === 'import' || finishedReelOf(db, version.id)) return null;
   return waitingFor(db, settings, contentId, version.package);
 }
 
@@ -48,12 +50,16 @@ export function holdIfWaiting(db, settings, contentId) {
   return wait;
 }
 
-/** The current script of a video that may still change (not approved, scheduled or published). */
-export function editablePackage(db, contentId) {
+/**
+ * The current script of a video that may still change (not approved, scheduled or published, and not a finished reel, which the
+ * change would replace). `draft`: only the Edit screen's draft changes; its Apply says first that a finished reel is replaced.
+ */
+export function editablePackage(db, contentId, { draft = false } = {}) {
   const item = getItem(db, contentId);
   if (LOCKED.has(item.state)) throw conflict(`This video is ${item.state}`, 'Edit the script first (that creates a new version to review) if you want to change it.');
   const version = currentVersion(db, contentId);
   if (!version) throw conflict('There is no script yet');
+  if (!draft) assertNotFinished(db, contentId);
   return version.package;
 }
 
@@ -70,6 +76,7 @@ export function assertUnchanged(db, contentId, versionId, message) {
 
 /** Store `pkg` as a new version and render it, or hold it while his recording is missing. */
 export function saveAndRender(db, settings, contentId, pkg, note) {
+  assertNotFinished(db, contentId);
   const v = addVersion(db, contentId, pkg, { createdBy: 'owner', note, actor: 'owner' });
   const wait = holdIfWaiting(db, settings, contentId);
   if (wait) return { versionNo: v.version_no, waitingFor: wait };

@@ -5,6 +5,7 @@ import { paths } from '../config.js';
 import { insideDir, isNetworkPath } from '../core/safe-paths.js';
 import { conflict, invalid } from '../core/errors.js';
 import { newId, nowIso, parseJson, sha256, sha256File } from '../core/util.js';
+import { assertNotFinished } from './finished-reel.js';
 import { addVersion, currentVersion } from './store.js';
 import { withDisclosures } from './presenter.js';
 import { getEditorDraft,resetEditorDraft } from './edit-drafts.js';
@@ -342,6 +343,7 @@ export async function selectVoiceCandidates({db,contentId,versionId,selections,s
   const effectiveSmoothDetect=smoothPausesDetect??((rawPcm,text)=>wavStats(rawPcm,RATE,text));
   const version=currentVersion(db,contentId);
   if(!version || version.id!==versionId)throw conflict('The script changed; reopen its voice candidates');
+  assertNotFinished(db,contentId);
   if(version.package.presenter?.mode && version.package.presenter.mode!=='none')throw conflict('The presenter recording supplies this video\'s voice', 'Use the faceless narration route before selecting synthesized narration.');
   const draft=getEditorDraft(db,contentId);
   if(draft.dirty||draft.stale)throw conflict('Apply or reset your saved editor draft before choosing narration');

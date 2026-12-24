@@ -20,7 +20,7 @@ import { getIdea } from '../research/ideas.js';
 import { generateCalendar, listCalendar, updateSlot } from '../planning/calendar.js';
 import { produceFromSlot, produceFromTopic, regenerate } from '../content/produce.js';
 import { confirmSource, sourceChecks } from '../content/source-confirm.js';
-import { addVersion, approve, cancelItem, contentDetail, getItem, listContent, reject } from '../content/store.js';
+import { approve, cancelItem, contentDetail, getItem, listContent, reject } from '../content/store.js';
 import { measuredPace, scriptEstimate } from '../content/pace.js';
 import { unfinishedLines } from '../qc/spoken.js';
 import { nextStep, productionWorkflow } from '../content/next-step.js';
@@ -28,6 +28,7 @@ import { insideDir } from '../core/safe-paths.js';
 import { getAccount } from '../publishing/oauth.js';
 import { qcAfterPrivacyTick } from '../qc/run.js';
 import { numbersDue } from '../analytics/manual-numbers.js';
+import { hasFinishedVideo, notAppliedNote, saveOwnerEdit } from '../content/finished-reel.js';
 import { holdIfWaiting, onAssetUploaded, recordingNeededFor } from '../content/presenter-actions.js';
 import { noteRecordingNotStarted, queueUploadChain, routeRecording, routesThroughAiEdit, takeUploadStartsChain } from '../content/recording-route.js';
 import { STUDIO_GRADE_NAMES } from '../content/package-schema.js';
@@ -264,7 +265,8 @@ export function registerContent(router, ctx) {
     ok(res, items.map((c) => (steps.has(c.id) ? { ...c, aie_step: steps.get(c.id) } : c)));
   });
   router.get('/api/content/:id', (req, res, { id }) => {
-    const detail = withUrls(contentDetail(db, id));
+    const found = contentDetail(db, id);
+    const detail = { ...withUrls(found), finishedVideo: Boolean(found.version && hasFinishedVideo(db, found.version.id)) };
     const settings = getSettings();
     // How long the script runs at your measured pace (before recording: is it the right length?).
     const estimate = detail.version ? scriptEstimate(detail.version.package, settings, measuredPace(db)) : null;
@@ -335,10 +337,11 @@ export function registerContent(router, ctx) {
       // Its own code: addVersion's 409s (a post uploading, an unreadable version) mean something else and keep 'conflict'.
       throw new AppError('version_stale', 'This video changed since you opened it. Reload to see the latest version.', { status: 409 });
     }
-    const v = addVersion(db, id, b.package, { createdBy: 'user', note: String(b.note ?? 'Edited in the studio').slice(0, 200), actor: 'owner' });
-    // Still waiting for your recording: keep the new script, render when the recording arrives.
-    const wait = holdIfWaiting(db, getSettings(), id);
-    if (!wait) enqueue(db, { type: 'content.render', payload: { contentId: id, chain: true }, idempotencyKey: `render:${v.id}`, maxAttempts: 2 });
+    const settings = getSettings();
+    const { version: v, keepsReel } = saveOwnerEdit(db, id, b.package, String(b.note ?? 'Edited in the studio').slice(0, 200));
+    // Still waiting for your recording: keep the new script, render when the recording arrives (a finished reel waits for nothing: its job is queued).
+    const wait = keepsReel ? null : holdIfWaiting(db, settings, id);
+    if (!wait && !keepsReel) enqueue(db, { type: 'content.render', payload: { contentId: id, chain: true }, idempotencyKey: `render:${v.id}`, maxAttempts: 2 });
     ok(res, { versionId: v.id, versionNo: v.version_no, waitingFor: wait });
   });
   // He read the page: the source the re-check flagged still says what the video cites (Sources & claims tab).
@@ -593,14 +596,16 @@ export function registerContent(router, ctx) {
     // sends his recording to Kaggle); any other recording uploaded for a video is used straight away (new version + render).
     const settings = getSettings();
     const viaRecorder = q.kind === 'presenter_video' && q.via === 'recorder' && !req.viaPhone && routesThroughAiEdit(settings, secrets);
-    const applied = (viaRecorder ? routeRecording(db, settings, saved, { focusY, background, studioGrade }) : null) ?? onAssetUploaded(db, settings, saved, { focusY, background, studioGrade });
+    // For a finished reel it is only kept: used, it would replace the video with an app render.
+    const notApplied = notAppliedNote(db, saved);
+    const applied = notApplied ? null : (viaRecorder ? routeRecording(db, settings, saved, { focusY, background, studioGrade }) : null) ?? onAssetUploaded(db, settings, saved, { focusY, background, studioGrade });
     // Takes he adds for a video on the laptop: AI Edit transcribes, chooses and joins them by itself (from the phone
     // they wait for the laptop, as a Studio recording does).
     const take = { kind: q.kind, contentId: saved.content_id, viaPhone: req.viaPhone };
-    const chain = takeUploadStartsChain(db, settings, secrets, take) ? queueUploadChain(db, saved.content_id, { takeId: saved.id }) : null;
+    const chain = !notApplied && takeUploadStartsChain(db, settings, secrets, take) ? queueUploadChain(db, saved.content_id, { takeId: saved.id }) : null;
     // A video started from his recording (P1C) whose chain does not start says what to do, here and on the video.
-    const waits = chain ? null : noteRecordingNotStarted(db, settings, secrets, take);
-    ok(res, { ...saved, applied, ...(chain ? { aiEditStarts: chain.run_after } : {}), ...(waits ? { aiEditWaits: waits } : {}) }, 201);
+    const waits = chain || notApplied ? null : noteRecordingNotStarted(db, settings, secrets, take);
+    ok(res, { ...saved, applied, ...(notApplied ? { notApplied } : {}), ...(chain ? { aiEditStarts: chain.run_after } : {}), ...(waits ? { aiEditWaits: waits } : {}) }, 201);
   }, { raw: true });
   router.post('/api/assets/:id/privacy-checked', (req, res, { id }) => {
     if (!db.get('SELECT id FROM assets WHERE id = ?', id)) throw notFound('Asset');

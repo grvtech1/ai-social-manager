@@ -134,6 +134,7 @@ export const STRINGS = deepFreeze({
   },
   // R4-V2 P4-B2: the Videos pages (list, one video, schedule). {n}, {stage}, {title} and the like are filled in by code.
   videos: {
+    replacesFinished: { title: 'Replace the finished video?', body: 'This replaces your finished video with a new one made by the app. Continue?', confirmLabel: 'Make a new one', cancelLabel: 'Keep it' },
     title: 'Your videos', accent: 'videos', stripLoading: 'Videos',
     numbers: {
       title: 'Numbers', viewsLine: { one: '{platform} {n} view', other: '{platform} {n} views' }, latest: 'Views updated {ago}', notIn: 'Not in yet', views: { one: 'view', other: 'views' },
@@ -279,7 +280,7 @@ export const STRINGS = deepFreeze({
       regen: {
         title: 'Regenerate', question: 'What should the app make again?', start: 'Start', keep: 'Keep it',
         qc: 'Check it again', qcSay: 'The checks run again. The video stays as it is.',
-        render: 'Make the video again', renderSay: 'Same script. The new video replaces this one; this one stays in History.',
+        render: 'Make the video again', renderSay: 'Same script. The app makes a new video, and a finished video made in Stage is replaced too. This one stays in History.',
         script: 'Write a new script', scriptSay: 'A new script, then a new video. This one stays in History.',
         ask: 'What should change? (optional)', askHint: 'For example: make the hook a question.',
         toast: { qc: 'Checking it again.', render: 'Making the video again.', script: 'Writing a new script.' },

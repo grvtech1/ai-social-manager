@@ -906,6 +906,11 @@ function findReusable(db, contentId, fps, face) {
 function reuseRender(db, { contentId, versionId, fingerprints, face }) {
   const prior = findReusable(db, contentId, fingerprints, face);
   if (!prior || !prior.video_path || !fs.existsSync(prior.video_path)) return null;
+  return copyRender(db, prior, versionId);
+}
+
+/** Render `prior`'s video again as `versionId`'s own render; returns the new render's id. */
+export function copyRender(db, prior, versionId) {
   const id = newId('rnd');
   db.run(
     // The same video keeps the cover he chose for it (the new version is approved with it, like any other).

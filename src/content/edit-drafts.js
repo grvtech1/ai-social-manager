@@ -20,6 +20,7 @@ import { conflict, invalid, notFound } from '../core/errors.js';
 import { BATCH_KINDS, MAX_DRAFT_BYTES, MAX_HISTORY, appendEntries, batchEntry, checkBatch, checkEntries, failedAt, fitBytes, historyItems, moveCursor, stepDetail } from './edit-history.js';
 import { historyContext } from './edit-history-context.js';
 import { bakedNotice } from './baked.js';
+import { assertReelFile, finishedReelOf, keepReel } from './finished-reel.js';
 import { insertNotes } from './insert-notes.js';
 import { DRAFT_REFUSED_STATES } from '../media/locked-states.js';
 
@@ -53,7 +54,7 @@ function decode(row, version, db = null) {
     dirty: !sameProject(project, base), stale: row.base_version_id !== version?.id,
     updatedAt: row.updated_at,
     history: historyItems(commands, row.cursor),
-    ...bakedNotice(version),
+    ...bakedNotice(version, Boolean(db && version && finishedReelOf(db, version.id))),
     ...cardNotes(db, row, project, version),
   };
 }
@@ -407,8 +408,10 @@ export function restoreEditorVersion(db,settings,id,rev,versionId) {
     if (source.content_id !== id) throw notFound('A saved version of this video');
     const sourceNeedsJoin=Boolean(db.get("SELECT id FROM jobs WHERE type='takes.join' AND json_extract(payload_json,'$.editorVersionId')=? LIMIT 1",source.id));
     const forceJoin=sourceNeedsJoin&&!editorSource(db,id,source.id);
+    const reel = finishedReelOf(db,source.id); // a finished version comes back with its own file, never as an app preview
+    if (reel) assertReelFile(reel);
     const version = addVersion(db,id,forceJoin?source.package:editorSourcePackage(db,source),{createdBy:'owner',note:`Restored version ${source.version_no}`,actor:'owner',restoredFrom:source.id});
-    const queued = enqueueApplied(db,settings,id,previous.package,version,{forceJoin});
+    const queued = reel ? { job:keepReel(db,id,version.id,reel) } : enqueueApplied(db,settings,id,previous.package,version,{forceJoin});
     const project = createEditProject(version.package);
     const draft = persist(db,id,row,project,[],0,{baseVersionId:version.id,baseJson:json(project)});
     db.audit('owner','editor.restore',id,{sourceVersionId:source.id,versionId:version.id});

@@ -476,3 +476,11 @@ test('Next on Edit: the question puts the focus on its keep button, and Esc clos
   assert.doesNotMatch(src, /\$\('\[data-next="confirm"\]'\)\?\.focus\(\)/);
   assert.match(src, /ev\.key === 'Escape' && ui\.nextStep === 'warn'/);
 });
+
+test('editHeadView: a finished video says next to the save button that an edit replaces it; other videos do not', () => {
+  const head = (extra) => String(editHeadView({ summary: '', cleanup: { canRun: true }, play: { label: 'Play' }, next: { step: 'edit' }, ...extra }));
+  const out = head({ finishedVideo: true });
+  assert.match(out, /<p class="why" id="e-finished">This is a finished video\. Saving an edit replaces it with a new video made by the app\.<\/p>/);
+  assert.match(out, /id="e-next" aria-describedby="e-finished"/);
+  assert.doesNotMatch(head({}), /e-finished/);
+});

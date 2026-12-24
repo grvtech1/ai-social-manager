@@ -10,6 +10,7 @@ import { mountChanges } from './editor-changes.js';
 import { stepDone } from '../editor-changes-model.js';
 import { canPreviewPart } from '../can-do.js';
 import { EDITOR_WS } from '../strings.js';
+import { FINISHED_NOTICE, mayReplace } from '../finished-video.js';
 
 // Only a dialog that is really open owns the keyboard: the classic page always holds its closed "More" menu (hidden).
 const DIALOGS = 'dialog[open], [role="dialog"][aria-modal="true"]';
@@ -63,7 +64,7 @@ function pollRangeJob(box, jobId) {
  * Wire the range preview button in `box`.
  * Returns a `cancelAll()` function that cancels any active poll — call it on unmount or remount.
  */
-function wireRangePreview(box, { id, versionId }) {
+function wireRangePreview(box, { id, versionId, finishedVideo = false }) {
   let activePollCancel = null;
   const cancelAll = () => { activePollCancel?.(); activePollCancel = null; };
   const btn = box.querySelector('[data-range-go]');
@@ -71,6 +72,7 @@ function wireRangePreview(box, { id, versionId }) {
   const renderBtn = box.querySelector('[data-range-render]');
   if (renderBtn) {
     renderBtn.addEventListener('click', async () => {
+      if (!mayReplace(finishedVideo)) return;
       renderBtn.disabled = true;
       try {
         await api('POST', `/api/content/${encodeURIComponent(id)}/regenerate`, { stage: 'render' });
@@ -169,6 +171,7 @@ export async function mountWorkspace(el, { id, load, focus = null }) {
       </header>
       ${GUARDED.has(item.state) ? html`<div class="alert warn ew-guard" role="note"><span><strong>This video is ${item.state === 'scheduled' ? 'scheduled' : 'approved'}.</strong> Changes save to the draft. Applying creates a new version and removes approval${item.state === 'scheduled' ? ' and schedule' : ''}.</span></div>` : ''}
       ${LOCKED[item.state] ? html`<div class="alert info ew-guard" role="note"><span><strong>This video is ${LOCKED[item.state]}.</strong> View only: apply will not run and the live post will not change. To make changes, create a new editable video.</span></div>` : ''}
+      <div class="alert warn ew-guard" role="note" data-ew-finished hidden><span>${FINISHED_NOTICE}</span></div>
       <div class="alert info ew-guard" role="note" data-ew-recovery hidden>
         <span>Incomplete edit found — continue from there?</span>
         <button class="btn sm" type="button" data-ew-recovery-keep>Yes, keep going</button>
@@ -316,7 +319,7 @@ export async function mountWorkspace(el, { id, load, focus = null }) {
       })() : ''}
     `);
     cancelRangePoll?.(); // cancel any active poll before wiring the new preview pane
-    cancelRangePoll = wireRangePreview(box, { id, versionId: version?.id });
+    cancelRangePoll = wireRangePreview(box, { id, versionId: version?.id, finishedVideo: data.d.finishedVideo });
   }
 
   function syncStepDone() {
@@ -369,6 +372,8 @@ export async function mountWorkspace(el, { id, load, focus = null }) {
     chip.dataset.tone = tone;
     applyBtn.disabled = locked || !draftState?.dirty || Boolean(draftState?.stale);
     applyBtn.hidden = locked;
+    const finished = el.querySelector('[data-ew-finished]');
+    finished.hidden = locked || !draftState?.finished;
   }
 
   async function showStep() {
@@ -383,7 +388,7 @@ export async function mountWorkspace(el, { id, load, focus = null }) {
         d: data.d, jobs: data.jobs, refresh, current,
         previewVideo: () => el.querySelector('.ew-preview video'),
         onDraft: (draft) => {
-          draftState = { dirty: Boolean(draft.dirty), stale: Boolean(draft.stale), rev: draft.rev };
+          draftState = { dirty: Boolean(draft.dirty), stale: Boolean(draft.stale), rev: draft.rev, finished: draft.bakedWarning === true };
           if (Array.isArray(draft.history)) { data.draft = draft; if (current()) syncStepDone(); }
           changes?.sync(draft);
           if (current()) { showRecoveryBannerOnce(draft); draftChip(); }
@@ -395,7 +400,7 @@ export async function mountWorkspace(el, { id, load, focus = null }) {
     }
     if (!draftState && current()) {
       // The steps that do not read the draft still show whether one is waiting to be applied.
-      api('GET', endpoint(id)).then((draft) => { if (current()) { draftState = { dirty: Boolean(draft.dirty), stale: Boolean(draft.stale), rev: draft.rev }; showRecoveryBannerOnce(draft); draftChip(); } }).catch(() => {});
+      api('GET', endpoint(id)).then((draft) => { if (current()) { draftState = { dirty: Boolean(draft.dirty), stale: Boolean(draft.stale), rev: draft.rev, finished: draft.bakedWarning === true }; showRecoveryBannerOnce(draft); draftChip(); } }).catch(() => {});
     }
   }
 

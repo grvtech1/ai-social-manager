@@ -336,7 +336,7 @@ function createPage(pageEl, addr) {
     record: (b) => busy(b, record),
     'catch-up': (b) => busy(b, fix(async () => (await import('./catch-up.api.js')).catchUpPost(st.selected, b.dataset.post, b.dataset.key, b), T.done.catchUp), T.destinations.catchUp.failed),
     'retry-post': (b) => busy(b, fix(() => data.retryPost(st.selected, st.model.status.primary.postId), T.done.retry)),
-    'retry-render': (b) => busy(b, fix(() => data.regenerate(st.selected, 'render'), T.done.render)),
+    'retry-render': (b) => busy(b, async () => { if (await (await import('./finished.confirm.js')).mayReplace(st.detail, b)) await fix(() => data.regenerate(st.selected, 'render'), T.done.render)(); }),
     'make-fb': (b) => busy(b, fix(() => data.makeFacebookVersion(st.selected), T.done.fb)),
     'confirm-source': (b) => busy(b, fix(() => data.confirmSource(st.selected, b.dataset.source), T.accept.sourceDone)),
   };

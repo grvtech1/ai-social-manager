@@ -6,5 +6,8 @@ export const BAKED_REASON = 'Made in Stage/3D: applying this makes an app render
 
 export const isBakedCreator = (createdBy) => BAKED_CREATORS.includes(createdBy);
 
-/** { bakedWarning, bakedReason } for a version made outside the app, else nothing (so other drafts keep their shape). */
-export const bakedNotice = (version) => (isBakedCreator(version?.created_by) ? { bakedWarning: true, bakedReason: BAKED_REASON } : {});
+/**
+ * { bakedWarning, bakedReason } for a version made outside the app, else nothing (so other drafts keep their shape). `finished`: the
+ * version has a finished reel's file all the same (his caption edit of one, finished-reel.js), whoever made it.
+ */
+export const bakedNotice = (version, finished = false) => (finished || isBakedCreator(version?.created_by) ? { bakedWarning: true, bakedReason: BAKED_REASON } : {});

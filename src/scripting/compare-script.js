@@ -7,6 +7,7 @@ import { aiScriptSchema, draftContext, finishPackage, packageFromAnswer, prepare
 import { validatePackage } from '../content/package-schema.js';
 import { withDelivery } from '../content/delivery.js';
 import { addVersion, getItem } from '../content/store.js';
+import { assertNotFinished } from '../content/finished-reel.js';
 import { holdIfWaiting } from '../content/presenter-actions.js';
 import { measuredPace } from '../content/pace.js';
 import { enqueue } from '../jobs/queue.js';
@@ -67,6 +68,7 @@ export function scriptCandidate({ db, settings, inputs, data, provider, model })
  * recording), as a new script.
  */
 export function applyScriptPick({ db, settings, run, entry }) {
+  assertNotFinished(db, run.content_id);
   const ctx = draftContext(db, settings, run.content_id);
   const others = run.entries.filter((e) => e.label !== entry.label && e.outcome === 'ok').map((e) => e.label);
   const version = addVersion(db, run.content_id, entry.output.payload, {

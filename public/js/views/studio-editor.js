@@ -1,4 +1,6 @@
 import { api, act, html, modal, field, esc, toast } from '../lib.js';
+import { uploadSaid } from '../finished-video.js';
+import { openingLine } from '../opening-line.js';
 import { screenPanel } from './screen-panel.js';
 import { openScreenRecorder } from './screen-recorder.js';
 
@@ -42,7 +44,7 @@ export async function openEditor(d, refresh) {
       </details>
       <details open><summary><strong>Scenes</strong></summary>
         ${pkg.scenes.map((s, si) => html`<div class="card"><div class="spread"><strong>Scene ${si + 1} · ${s.role} · ${s.visual.type}</strong>${si > 0 && s.role !== 'cta' ? html`<label class="check small"><input type="checkbox" name="scene.${si}.remove"> remove</label>` : ''}</div>
-          ${si === 0 ? html`<p class="small muted">Narration = the recommended hook.</p>` : field({ label: 'Narration', name: `scene.${si}.narration`, type: 'textarea', value: s.narration, attrs: 'rows="2"' })}
+          ${si === 0 ? html`<p class="small muted">Changes only when you change the recommended hook above.</p>` : field({ label: 'Narration', name: `scene.${si}.narration`, type: 'textarea', value: s.narration, attrs: 'rows="2"' })}
           ${visualFields(s.visual, si)}
           ${!['media', 'code', 'cta'].includes(s.visual.type) && s.role !== 'hook' ? html`<label class="check small"><input type="checkbox" name="scene.${si}.toCode"> Show as a terminal/code card (monospace; start command lines with "$ ", comments with "# "; edit the lines after saving)</label>` : ''}</div>`)}
         ${assets.length ? html`<div class="card"><strong>Insert a real media scene before the takeaway</strong>
@@ -169,7 +171,7 @@ function buildPackage(form, original, rawOriginal) {
     for (const k of Object.keys(visual)) if (visual[k] === '' && !['headline', 'heading', 'text', 'value', 'label'].includes(k)) delete visual[k];
     if (visual.type === 'media' && !(visual.clipStart > 0)) delete visual.clipStart;
     const shown = val(form, `scene.${si}.toCode`) ? toCodeCard(visual) : visual;
-    return { ...s, narration: si === 0 ? p.hooks[p.recommendedHook].text : val(form, `scene.${si}.narration`).trim(), visual: shown, remove: val(form, `scene.${si}.remove`) };
+    return { ...s, narration: si === 0 ? openingLine(original, p.hooks, p.recommendedHook) : val(form, `scene.${si}.narration`).trim(), visual: shown, remove: val(form, `scene.${si}.remove`) };
   }).filter((s) => !s.remove).map(({ remove, ...s }) => s);
   const assetId = val(form, 'insert.assetId');
   if (assetId) {
@@ -222,7 +224,7 @@ export function openAssetUpload(item, refresh) {
           const asset = await api('POST', `/api/assets?${q}`, file, { raw: true, headers: { 'Content-Type': file.type || 'application/octet-stream' } });
           if (['screen_recording', 'screenshot'].includes(kind) && form.querySelector('[name=privacy]').checked) await api('POST', `/api/assets/${asset.id}/privacy-checked`);
           close();
-          toast(kind === 'audio_narration' ? 'Narration uploaded. Use Regenerate → Render to rebuild the video with your voice.' : `Uploaded ${esc(file.name)}. Use Edit → "Insert a real media scene".`);
+          toast(uploadSaid(asset, kind, file.name));
           await refresh();
         });
       };

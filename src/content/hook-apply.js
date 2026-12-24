@@ -3,6 +3,7 @@
 // hook change always has the same effects: a new version (an approval is revoked), and a render queued.
 import { notFound } from '../core/errors.js';
 import { chooseHook } from './hook-choice.js';
+import { assertNotFinished } from './finished-reel.js';
 import { holdIfWaiting } from './presenter-actions.js';
 import { addVersion, currentVersion, getItem } from './store.js';
 import { enqueue } from '../jobs/queue.js';
@@ -14,6 +15,7 @@ import { enqueue } from '../jobs/queue.js';
 export function chooseHookVersion({ db, settings, log }, contentId, index, { note = `Hook changed to option ${index + 1}`, actor = 'owner' } = {}) {
   const version = currentVersion(db, contentId);
   if (!version) throw notFound('Content version');
+  if (index !== version.package.recommendedHook) assertNotFinished(db, contentId);
   const chosen = chooseHook(version.package, index, { chosenBy: 'owner', contentRevision: version.version_no });
   if (!chosen) {
     // The hook already in use: no new version, so the approval stays.

@@ -9,6 +9,7 @@ import { classifyComment } from './classify.js';
 import { AppError, invalid, notFound, MissingRequirementError } from '../core/errors.js';
 import { newId, nowIso, parseJson, truncate } from '../core/util.js';
 import { currentVersion, addVersion, getItem } from '../content/store.js';
+import { finishedReelOf } from '../content/finished-reel.js';
 
 const COMMENT_SCOPE = 'instagram_business_manage_comments';
 // Instagram's 7-day DM window, with a 10-min margin so a comment near the edge is not skipped
@@ -229,10 +230,14 @@ export function saveDmOffer(db, settings, contentId, { link, message = null }, {
 }
 
 /** The Comment → DM line in the Instagram caption, as a new version before the render; after it, a note only. */
-function captionLine(db, kdm, item, contentId) {
+export function captionLine(db, kdm, item, contentId) {
   const cta = kdm.captionCta ?? '';
   let captionNote = null;
   if (cta.length > 0) {
+    const shown = currentVersion(db, contentId);
+    if (shown && finishedReelOf(db, shown.id)) {
+      return shown.package?.platforms?.instagram?.caption?.includes(cta) ? {} : { captionNote: 'Caption unchanged: this is a finished video. Add the line on the Post screen.' };
+    }
     // Also any item still holding an approval (a failed publish keeps it so Retry works): a new version would revoke it.
     if (LOCKED_STATES.has(item.state) || item.approved_version_id) {
       captionNote = RENDERED_STATES.has(item.state)
