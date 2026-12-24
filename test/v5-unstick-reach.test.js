@@ -1,4 +1,4 @@
-// "Get a video unstuck": a video that could not be made opens Review, where it can be made again; Make or Edit stays one small link away.
+// "Get a video unstuck": a video that could not be made opens Review, where it can be made again; Make or Edit is one link away there.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildVideos } from '../public/v2/shared/status-model.js';
@@ -12,10 +12,10 @@ import { RECORDING_PROVIDER } from '../src/content/recording-origin.js';
 const item = (over) => ({ id: 'c1', title: 'Clip', state: 'failed', updated_at: '2026-12-01T10:00:00Z', current_version_id: 'v1', ...over });
 const board = (over, jobs = []) => String(pageView(videosPage(buildVideos({ items: [item(over)], jobs }))));
 
-test('a failed video in My videos opens Review, with Make or Edit as the second link', () => {
+test('a failed video in My videos opens Review, and that is the one next action of its row', () => {
   assert.match(board({}), /class="vl" href="#\/review\/c1"/);
-  assert.match(board({}), /class="vl2" href="#\/make\/c1"/);
-  assert.match(board({ fromRecording: true }), /class="vl" href="#\/review\/c1"[\s\S]*class="vl2" href="#\/edit\/c1"/);
+  assert.match(board({ fromRecording: true }), /class="vl" href="#\/review\/c1"/);
+  for (const out of [board({}), board({ fromRecording: true })]) assert.doesNotMatch(out, /href="#\/(make|edit)\//, 'Make and Edit are on Review (the test below)');
 });
 
 test('a video still being made, or failed on a platform only, opens the screen it did before', () => {
