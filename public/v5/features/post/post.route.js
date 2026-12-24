@@ -178,7 +178,7 @@ export async function mount(view, route) {
     if (!here()) return;
     writer.flush(); // typing still waiting for its 500 ms is kept now, so the fresh read below does not show the old words
     const { typed, notice } = restoreDrafts(drafts, id, data.pkg);
-    const fromHome = st.data ? null : pickedFromHome(route.params?.day, data.usualTime); // the free day he pressed on Home: the first load only
+    const fromHome = st.data ? null : pickedFromHome(route.params?.day, data.usualTime, { tz: data.tz, now: Date.now() }); // the free day he pressed on Home: the first load only
     set({ raw: got, data, rows: platformRows(data.rowsInput), covers, ...picked, typed, notice, choice: data.slot.date ? st.choice : 'pick',
       ...(fromHome ? { choice: 'pick', picked: fromHome, homeDay: fromHome.date } : {}) });
     drawAll();

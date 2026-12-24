@@ -30,7 +30,7 @@ export const home = Object.freeze({
   lists: Object.freeze({
     needs: Object.freeze({ title: 'Needs you', count: '{n} waiting', more: '{n} more', all: 'See all {n} in Videos' }),
     ready: Object.freeze({ title: 'Ready to post', note: 'You approved these.', all: 'See all ready videos' }),
-    ideas: Object.freeze({ title: 'Next ideas', note: 'Scripts to make when you have time.', all: 'See all your drafts' }),
+    ideas: Object.freeze({ title: 'Next ideas', note: 'Drafts to finish when you have time.', all: 'See all your drafts' }),
   }),
   week: Object.freeze({
     title: 'Your week',

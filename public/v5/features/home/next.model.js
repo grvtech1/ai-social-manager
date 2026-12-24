@@ -77,6 +77,13 @@ export function nextItems({ videos = [], stopped = false, later = [], limit = 3 
 
 const ROWS = 2; // of each list
 
+/** The first rows of a list; a stop he put off keeps the last one, so it is never cut off. */
+function rowsOf(all) {
+  const top = all.slice(0, ROWS);
+  const stop = all.find((i) => i.kind === 'stopped');
+  return Object.freeze(stop && !top.includes(stop) ? [...top.slice(0, ROWS - 1), stop] : top);
+}
+
 /**
  * Home's plan: { first, needs, ready, ideas, needsTotal }. first = the card (null when there is nothing to do). Each list = { items (the first
  * two), count (all of that kind but the card's) }. needsTotal = the number on the Videos tab "Needs you"; a stop he put off waits in `needs`
@@ -88,7 +95,7 @@ export function homePlan({ videos = [], stopped = false, later = [] }) {
   const listOf = (name) => {
     const mine = videos.filter((v) => v.id !== first?.id && OFFERED[tabOf(v)] === name && oneItem(v));
     const stop = name === 'needs' && stopWaits;
-    return Object.freeze({ items: nextItems({ videos: mine, stopped: stop, later, limit: ROWS }), count: mine.length + (stop ? 1 : 0) });
+    return Object.freeze({ items: rowsOf(nextItems({ videos: mine, stopped: stop, later, limit: mine.length + 1 })), count: mine.length + (stop ? 1 : 0) });
   };
   return Object.freeze({ first, needs: listOf('needs'), ready: listOf('ready'), ideas: listOf('ideas'), needsTotal: videos.filter((v) => tabOf(v) === 'needs').length });
 }

@@ -10,9 +10,25 @@ import { mainAction } from '../public/v5/features/post/post.model.js';
 const TZ = 'Asia/Kolkata';
 const now = Date.parse('2026-12-23T10:00:00Z');
 
+const at = { tz: TZ, now };
+
 test('the pressed day comes with his usual time; anything that is not a real day is left out', () => {
-  assert.deepEqual({ ...pickedFromHome('2026-12-25', '18:30') }, { date: '2026-12-25', time: '18:30' });
-  for (const bad of [undefined, '', 'friday', '2026-02-31', '2026-13-01', '25-12-2026', '2026-12-25x']) assert.equal(pickedFromHome(bad, '18:30'), null, String(bad));
+  assert.deepEqual({ ...pickedFromHome('2026-12-25', '18:30', at) }, { date: '2026-12-25', time: '18:30' });
+  for (const bad of [undefined, '', 'friday', '2026-02-31', '2026-13-01', '25-12-2026', '2026-12-25x']) assert.equal(pickedFromHome(bad, '18:30', at), null, String(bad));
+});
+
+test('only a day of the week on Home is taken: today and the six days after it, in the publishing time zone', () => {
+  const date = (day, when = now) => pickedFromHome(day, '18:30', { tz: TZ, now: when })?.date ?? null;
+  assert.deepEqual(['2026-12-22', '2026-12-23', '2026-12-29', '2026-12-30', '2027-12-24'].map((d) => date(d)), [null, '2026-12-23', '2026-12-29', null, null]);
+  const pastMidnight = Date.parse('2026-12-23T19:00:00Z'); // 00:30 on the 24th in India
+  assert.deepEqual([date('2026-12-23', pastMidnight), date('2026-12-30', pastMidnight)], [null, '2026-12-30']);
+});
+
+test('today after his usual time cannot be scheduled', () => {
+  const rows = [{ key: 'youtube', on: true, canPost: true }];
+  const later = Date.parse('2026-12-23T14:00:00Z'); // 19:30 in India
+  const a = mainAction({ rows, choice: 'pick', picked: pickedFromHome('2026-12-23', '18:30', { tz: TZ, now: later }), tz: TZ, now: later, approvalId: 'ap' });
+  assert.equal(a.disabled, true);
 });
 
 test('the usual time is the one in the settings, else the app default', () => {
@@ -23,10 +39,10 @@ test('the usual time is the one in the settings, else the app default', () => {
 
 test('it is a time he can send at once: the button names the day', () => {
   const rows = [{ key: 'youtube', on: true, canPost: true }];
-  const a = mainAction({ rows, choice: 'pick', picked: pickedFromHome('2026-12-25', '18:30'), tz: TZ, now, approvalId: 'ap' });
+  const a = mainAction({ rows, choice: 'pick', picked: pickedFromHome('2026-12-25', '18:30', at), tz: TZ, now, approvalId: 'ap' });
   assert.equal(a.label, 'Schedule YouTube · Fri 6:30 pm');
   assert.deepEqual([a.disabled, a.body.date, a.body.time], [false, '2026-12-25', '18:30']);
-  assert.match(String(whenView({ choice: 'pick', picked: pickedFromHome('2026-12-25', '18:30') })), /id="pick-date" type="date" value="2026-12-25"[\s\S]*id="pick-time" type="time" value="18:30"/);
+  assert.match(String(whenView({ choice: 'pick', picked: pickedFromHome('2026-12-25', '18:30', at) })), /id="pick-date" type="date" value="2026-12-25"[\s\S]*id="pick-time" type="time" value="18:30"/);
 });
 
 test('the note says which day, and goes when he takes another day or another choice', () => {
@@ -43,5 +59,5 @@ test('the note says which day, and goes when he takes another day or another cho
 
 test('the Post screen reads the day from its address on the first load only (a reload of the data keeps what he picked)', () => {
   const src = fs.readFileSync(new URL('../public/v5/features/post/post.route.js', import.meta.url), 'utf8');
-  assert.match(src, /st\.data \? null : pickedFromHome\(route\.params\?\.day, data\.usualTime\)/);
+  assert.match(src, /st\.data \? null : pickedFromHome\(route\.params\?\.day, data\.usualTime, \{ tz: data\.tz, now: Date\.now\(\) \}\)/);
 });

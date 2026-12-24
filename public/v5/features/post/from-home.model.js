@@ -12,8 +12,17 @@ function dayOf(text) {
   return !Number.isNaN(at.getTime()) && at.toISOString().startsWith(text) ? at : null;
 }
 
-/** What "Pick a time" starts with: { date, time } (that day at his usual time), or null when the address carries no real day. */
-export const pickedFromHome = (day, usualTime) => (dayOf(day) ? Object.freeze({ date: day, time: usualTime }) : null);
+const DAYS_ON_HOME = 7; // the week strip: today and the six days after it
+
+const todayIn = (tz, now) => new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
+
+/** What "Pick a time" starts with: { date, time } (that day at his usual time), or null when the address carries no day of this week. */
+export function pickedFromHome(day, usualTime, { tz, now }) {
+  const at = dayOf(day);
+  if (!at) return null;
+  const ahead = (at - dayOf(todayIn(tz, now))) / 86_400_000;
+  return ahead >= 0 && ahead < DAYS_ON_HOME ? Object.freeze({ date: day, time: usualTime }) : null;
+}
 
 /** The line that says which day came from Home; '' once he chose another day, or another way to post. */
 export const homeDayNote = ({ day = '', choice, picked }) => (day && choice === 'pick' && picked?.date === day ? fmt(postExtra.fromHome, { day: longDay(dayOf(day)) }) : '');

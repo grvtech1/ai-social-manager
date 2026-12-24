@@ -67,3 +67,11 @@ test('Later still goes round all of it, and a stop he put off waits in the list 
   assert.equal(last.first.id, 'c');
   assert.deepEqual([ids(last.needs), ids(last.ready), ids(last.ideas)], [['b'], ['a'], []]);
 });
+
+test('a stop he put off keeps its row, however many videos wait', () => {
+  const videos = videosOf([item('b', 'review_required', 2), item('c', 'review_required', 3), item('d', 'review_required', 4)]);
+  const first = homePlan({ videos, stopped: true });
+  const next = homePlan({ videos, stopped: true, later: [first.first.key] });
+  assert.equal(next.first.id, 'b');
+  assert.deepEqual([ids(next.needs), next.needs.count, next.needsTotal], [['c', 'stopped'], 3, 3]);
+});
