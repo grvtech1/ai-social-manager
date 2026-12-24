@@ -2,7 +2,7 @@
 .videos-page { max-width: 1920px; padding: 0 40px 64px; }
 
 .vtabs { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 20px; }
-.vtab { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 10px 0 16px; border: 1px solid var(--line); border-radius: 99px; background: var(--card); font-size: 15px; font-weight: 700; color: var(--ink2); }
+.vtab { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 10px 0 16px; border: 1px solid var(--ctl-line); border-radius: 99px; background: var(--card); font-size: var(--fs-body); font-weight: 700; color: var(--ink2); }
 .vtab:hover { border-color: var(--ink); }
 .vtab .n { min-width: 26px; padding: 2px 8px; border-radius: 99px; background: var(--well); font-size: 13px; text-align: center; color: var(--muted); font-variant-numeric: tabular-nums; }
 .vtab[aria-pressed="true"] { background: var(--yellow); border-color: var(--ink); color: var(--ink); }
@@ -20,15 +20,15 @@
 .vgrid.drafts .fr { aspect-ratio: 4 / 5; }
 .vgrid.drafts .fr.sc { background: repeating-linear-gradient(var(--cream) 0 23px, #F0EDE4 23px 24px); }
 .vgrid.drafts .fr.sc .i { box-sizing: content-box; padding: 10px; border-radius: 50%; background: var(--cream); }
-.vname { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; min-height: 2.6em; margin: 10px 4px 0; font-size: 14.5px; font-weight: 700; line-height: 1.3; overflow-wrap: anywhere; }
-.vc .m { display: grid; justify-items: start; gap: 5px; margin: 8px 4px 0; font-size: 12.5px; color: var(--muted); }
+.vname { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; min-height: 2.6em; margin: 10px 4px 0; font-size: var(--fs-body); font-weight: 700; line-height: 1.3; overflow-wrap: anywhere; }
+.vc .m { display: grid; justify-items: start; gap: 5px; margin: 8px 4px 0; font-size: var(--fs-help); color: var(--muted); }
 .vc .chip { background: var(--well); color: var(--ink2); }
 .vc .chip.ok { background: var(--ok-bg); color: var(--green); }
 .vc .chip.warn { background: var(--warn-bg); color: var(--warn-ink); }
 .vc .chip.bad { background: var(--red-bg); color: var(--red); }
 .vc .chip.run { background: #E3ECFF; color: var(--link); }
 .va { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: auto 4px 0; }
-.vl, .vl2 { display: inline-flex; align-items: center; min-height: 44px; font-size: 14px; font-weight: 700; }
+.vl, .vl2 { display: inline-flex; align-items: center; min-height: 44px; font-size: var(--fs-body); font-weight: 700; }
 .vl::after { content: ''; position: absolute; inset: 0; border-radius: 18px; }
 .vl:focus-visible { outline: none; }
 .vl:focus-visible::after { outline: 3px solid var(--blue); outline-offset: 2px; }
@@ -45,8 +45,8 @@
 .looks { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; max-width: 1240px; list-style: none; }
 .lk { background: var(--card); border-radius: 18px; box-shadow: var(--sh); padding: 8px 8px 12px; }
 .lk .fr { aspect-ratio: 4 / 5; border-radius: 12px; }
-.lk b { display: block; font-size: 14px; margin: 9px 4px 0; }
-.lk .d { display: block; font-size: 12px; color: var(--muted); margin: 2px 4px 0; line-height: 1.35; }
+.lk b { display: block; font-size: var(--fs-body); margin: 9px 4px 0; }
+.lk .d { display: block; font-size: var(--fs-help); color: var(--muted); margin: 2px 4px 0; line-height: 1.35; }
 .look-face { background-image: url('/v5/looks/face.jpg'); }
 .look-3d { background-image: url('/v5/looks/d3a.jpg'); background-position: center 40%; }
 .look-screen { background-image: url('/v5/looks/scr.jpg'); background-position: center 30%; }
@@ -61,7 +61,7 @@
 @media (max-width: 640px) {
   .videos-page { padding: 0 16px 32px; }
   .vtabs { gap: 6px; }
-  .vtab { padding: 0 8px 0 12px; font-size: 14px; }
+  .vtab { padding: 0 8px 0 12px; font-size: var(--fs-body); }
   .vgrid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
   .looks { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
   .txtcard { font-size: 18px; padding-bottom: 34px; }

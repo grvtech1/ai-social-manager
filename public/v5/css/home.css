@@ -46,7 +46,7 @@ h1.sec { font-size: 32px; }
 .hm { max-width: 1280px; padding: 0 40px 64px; font-size: 17px; }
 .hm .btn { height: auto; min-height: 48px; padding: 0 18px; font-size: 17px; border-radius: 14px; }
 .hm .btn.big { min-height: 56px; padding: 0 26px; font-size: 19px; }
-.hm .btn:not(.y, .k) { border-color: var(--dash); }
+.hm .btn:not(.y, .k) { border-color: var(--ctl-line); }
 .hm .sec { font-size: 22px; margin: 24px 0 10px; justify-content: flex-start; flex-wrap: wrap; gap: 2px 12px; }
 .hm .sec span { font-size: 15px; }
 .day { display: flex; align-items: flex-start; gap: 16px; padding: 14px 0; }
@@ -74,7 +74,7 @@ h1.sec { font-size: 32px; }
 .hf { position: relative; display: block; aspect-ratio: 9 / 16; border-radius: 12px; overflow: hidden; background: var(--well); box-shadow: 0 0 0 1px rgba(17,17,17,.08); }
 .hf img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .hf.paper { display: grid; place-content: center; padding: 10%; background: var(--cream); box-shadow: inset 0 0 0 1px var(--dash); color: var(--ink2); }
-.pt { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 6; overflow: hidden; font-size: 11px; font-weight: 900; line-height: 1.2; overflow-wrap: anywhere; }
+.pt { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 6; overflow: hidden; font-size: var(--fs-min); font-weight: 900; line-height: 1.2; overflow-wrap: anywhere; }
 
 /* the one thing now */
 .hnow { display: grid; grid-template-columns: 164px minmax(0, 1fr); gap: 30px; padding: 22px; border-radius: 24px; background: var(--card); box-shadow: var(--sh); }
@@ -145,7 +145,7 @@ a.slot:hover .fill, button.slot:hover .fill { color: var(--ink); text-decoration
 .bignum { font-size: 32px; font-weight: 900; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
 .hm .hero { padding: 20px 22px; border-radius: 20px; background: var(--card); border: 1px solid var(--line); }
 .hm .prompt { margin-top: 12px; padding: 0; border: 0; box-shadow: none; background: none; }
-.hm .prompt .in { min-height: 104px; padding: 12px 14px; border: 1.5px solid var(--dash); border-radius: 14px; background: var(--cream); font-size: 17px; }
+.hm .prompt .in { min-height: 104px; padding: 12px 14px; border: 1.5px solid var(--ctl-line); border-radius: 14px; background: var(--cream); font-size: 17px; }
 .hm .prompt .in:focus { border-color: var(--ink); }
 .hm .prow { display: grid; }
 .hm .prow .say { font-size: 15px; }

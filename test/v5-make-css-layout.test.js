@@ -34,7 +34,9 @@ function value(selector, prop, media = null) {
   }
   return found;
 }
-const px = (v) => (v && /^-?[\d.]+px$/.test(v) ? Number.parseFloat(v) : null);
+// a size may be a token of tokens.css (--fs-body, --fs-help, --fs-min, --ctl-main): read it as its px value
+const TOKENS = Object.fromEntries([...fs.readFileSync(new URL('../public/v5/css/tokens.css', import.meta.url), 'utf8').matchAll(/--([\w-]+):\s*(\d+px)\s*;/g)].map((m) => [m[1], m[2]]));
+const px = (v) => { const w = v && /^var\(--([\w-]+)\)$/.exec(v); const t = w ? TOKENS[w[1]] : v; return t && /^-?[\d.]+px$/.test(t) ? Number.parseFloat(t) : null; };
 const PHONE = '(max-width: 640px)';
 
 test('the CSS reader finds a nested rule, a plain rule and an absent one', () => {
