@@ -48,3 +48,14 @@ test('the truth about what leaves the laptop is one read-only GET, and a failure
   const broken = async () => { throw new Error('offline'); };
   assert.equal(await recordApi(broken).truth('c'), null);
 });
+
+test('the key of what the page told him is sent with either kind of take; without one nothing is sent', async () => {
+  const { api, calls } = fakeApi();
+  const r = recordApi(api);
+  await r.uploadNarration('c', file, { consent: true, truthKey: 'pc|false|true' });
+  await r.upload('c', file, { consent: true, truthKey: 'kaggle|false' });
+  await r.upload('c', file, { consent: true });
+  const key = (i) => new URL(calls[i].path, 'http://x').searchParams.get('truth_key');
+  assert.deepEqual([key(0), key(1), key(2)], ['pc|false|true', 'kaggle|false', null]);
+  assert.equal(new URL(calls[1].path, 'http://x').searchParams.get('kind'), 'take_video');
+});

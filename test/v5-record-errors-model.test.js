@@ -48,7 +48,7 @@ test('every problem has a sentence and a next step; the ones with a button name 
     assert.ok(p.next.length > 10, key);
     assert.equal(typeof p.fix, 'string', key);
   }
-  assert.deepEqual(Object.keys(PROBLEMS).sort(), ['busy', 'denied', 'empty', 'failed', 'full', 'noCam', 'noMic', 'offline', 'phone', 'picked', 'recorder', 'tooBig', 'unplugged', 'unsupported']);
+  assert.deepEqual(Object.keys(PROBLEMS).sort(), ['busy', 'changed', 'denied', 'empty', 'failed', 'full', 'noCam', 'noMic', 'offline', 'phone', 'picked', 'recorder', 'tooBig', 'unplugged', 'unsupported']);
 });
 
 test('problemText fills in the reason and ends each part with a full stop', () => {
@@ -66,4 +66,10 @@ test('a connection dropped while the take was going up is "offline", whatever th
     { status: 502, message: 'Bad Gateway' }, { status: 504, message: 'Gateway Timeout' },
   ]) assert.equal(uploadProblem(err).key, 'offline', String(err?.message));
   assert.equal(uploadProblem(new Error('Something unrelated failed')).key, 'failed');
+});
+
+test('an upload refused because what leaves the laptop changed is its own problem, and the take is kept', () => {
+  const p = uploadProblem(Object.assign(new Error('What happens to this take has changed since the page was opened.'), { status: 409, code: 'record_changed' }));
+  assert.equal(p.key, 'changed');
+  assert.match(problemText('changed').next, /press Use this take again/);
 });

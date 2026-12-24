@@ -16,7 +16,7 @@ const typeOf = (mime, source) => String(mime || '').split(';')[0] || (source ===
  * key is a problem of strings/en.record.js PROBLEMS, or 'consent' (his tick is missing: nothing is sent). `response` is the server's answer.
  * calls = { upload, uploadNarration } (record.api.js).
  */
-export async function useTake({ session, calls, id, line, takeId, consent, readVersion = null, makeFile }) {
+export async function useTake({ session, calls, id, line, takeId, consent, readVersion = null, keys = null, makeFile }) {
   const st = session.state();
   if (st.savingId) return { ok: false, busy: true };
   const take = (st.takes[line] ?? []).find((t) => t.id === takeId);
@@ -31,7 +31,8 @@ export async function useTake({ session, calls, id, line, takeId, consent, readV
   session.saving(takeId);
   let response;
   try {
-    response = await send(id, file, take.source === 'voice' && readVersion ? { consent: true, readVersion } : { consent: true });
+    const truthKey = keys?.[take.source === 'voice' ? 'voice' : 'camera'];
+    response = await send(id, file, { consent: true, ...(take.source === 'voice' && readVersion ? { readVersion } : {}), ...(truthKey ? { truthKey } : {}) });
   } catch (err) {
     const p = uploadProblem(err);
     session.saveFailed(p.key, p.why);

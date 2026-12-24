@@ -29,6 +29,7 @@ export function uploadProblem(err) {
   const message = String(err?.message ?? '');
   if (/disk|space left|no space|ENOSPC/i.test(message)) return { key: 'full', why: text(err) };
   if (err?.status === 413 || /larger than|too large|too big/i.test(message)) return { key: 'tooBig', why: text(err) };
+  if (err?.code === 'record_changed') return { key: 'changed', why: '' };
   if (DROPPED(err)) return { key: 'offline', why: text(err) };
   if (err?.code === 'offline' || err?.code === 'timeout' || err?.status === 0 || err?.status === 408) return { key: 'offline', why: text(err) };
   if (/laptop/i.test(message)) return { key: 'phone', why: text(err) };

@@ -8,7 +8,7 @@ import { savedNote, wayOn } from './saved.model.js';
 
 const MAKING = Object.freeze(['counting', 'recording']);
 
-export function createRecordController({ id, truth = null, model, storage, session, prompter, wake, upload, fullscreen, paint, live, say = () => {}, box = () => null }) {
+export function createRecordController({ id, truth: firstTruth = null, model, storage, session, prompter, wake, upload, fullscreen, paint, live, say = () => {}, box = () => null }) {
   const total = model.lines.length;
   let pos = Object.freeze({ index: Math.min(R.readPlace(storage, id, model.lines), total), total });
   let sizeStep = R.readSize(storage);
@@ -20,6 +20,7 @@ export function createRecordController({ id, truth = null, model, storage, sessi
   let wakeState = null;
   let fullMsg = '';
   let notes = Object.freeze({}); // take id -> what the server did with it (savedNote)
+  let truth = firstTruth; // what leaves the laptop, as the server last said (null = unknown)
   const structKey = () => JSON.stringify({ ...session.state(), level: 0, seconds: 0, bytes: 0 }); // the clock, the level and the size are patched in place: a redraw under a press would swallow Stop
   let lastKey = structKey();
 
@@ -140,6 +141,13 @@ export function createRecordController({ id, truth = null, model, storage, sessi
     hidden(isHidden) { if (isHidden && !['recording', 'counting'].includes(session.state().phase)) session.release(); },
     /** The page is being left (or put to sleep): the camera and microphone go off whatever is happening. */
     pageHide() { session.release(); },
+    truthNow: () => truth,
+    /** A newer answer: the sentences under the take change at once (not while recording: the recorder side is left alone until it stops). */
+    setTruth(next) {
+      const same = JSON.stringify(next) === JSON.stringify(truth);
+      truth = next;
+      if (!same && !['recording', 'counting'].includes(session.state().phase)) paint(['side']);
+    },
     sessionChanged() {
       const key = structKey();
       if (key === lastKey) { live(session.state()); return; }

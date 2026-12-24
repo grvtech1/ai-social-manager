@@ -274,3 +274,28 @@ test('what the server says leaves the laptop is passed to the views as it is', (
   assert.equal(rig({ truth: said }).ctl.args().ui.truth, said);
   assert.equal(rig().ctl.args().ui.truth, null, 'no answer stays no answer');
 });
+
+test('a newer answer about what leaves the laptop replaces the old one and redraws the recorder side only when it differs', () => {
+  const first = { soundGoes: 'nowhere', rendersInCloud: false, voiceHeard: 'pc', voiceMakes: true, keys: { camera: 'a', voice: 'b' }, why: 'off' };
+  const r = rig({ truth: first });
+  assert.equal(r.ctl.truthNow(), first);
+  const base = r.painted.length;
+  r.ctl.setTruth({ ...first });
+  assert.equal(r.painted.length, base, 'the same keys: no redraw');
+  const second = { ...first, soundGoes: 'kaggle', keys: { camera: 'c', voice: 'b' }, why: null };
+  r.ctl.setTruth(second);
+  assert.equal(r.ctl.truthNow(), second);
+  assert.deepEqual(r.painted.at(-1), ['side']);
+  r.ctl.setTruth(null);
+  assert.deepEqual(r.painted.at(-1), ['side'], 'an answer that cannot be read is shown as unknown');
+  assert.equal(r.ctl.args().ui.truth, null);
+});
+
+test('a newer answer never redraws the recorder under a take being recorded', () => {
+  const r = rig({ truth: null });
+  r.setState(C.recording(C.ready(C.asking(C.initial()), { mics: [], cams: [], micId: '', camId: '' })));
+  const base = r.painted.length;
+  r.ctl.setTruth({ soundGoes: 'kaggle', rendersInCloud: false, voiceHeard: 'pc', voiceMakes: true, keys: { camera: 'x', voice: 'y' }, why: null });
+  assert.equal(r.painted.length, base);
+  assert.equal(r.ctl.truthNow().keys.camera, 'x', 'it is still remembered for the next press');
+});

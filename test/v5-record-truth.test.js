@@ -6,10 +6,10 @@ import { TRUTH as T } from '../public/v5/strings/en.record.truth.js';
 import { linked } from '../public/v5/ui/text-links.js';
 
 const say = (source, raw) => sendsLines(source, truthOf(raw)).join(' | ');
-const raw = (o) => ({ soundGoes: 'nowhere', rendersInCloud: false, voiceHeard: 'pc', why: null, ...o });
+const raw = (o) => ({ soundGoes: 'nowhere', rendersInCloud: false, voiceHeard: 'pc', voiceMakes: true, keys: { camera: 'k1', voice: 'k2' }, why: null, ...o });
 
 test('anything but a whole answer from the server is "unknown", and unknown never promises', () => {
-  for (const bad of [null, undefined, {}, 'x', { soundGoes: 'mars', rendersInCloud: false }, { soundGoes: 'kaggle' }]) assert.equal(truthOf(bad).known, false);
+  for (const bad of [null, undefined, {}, 'x', { soundGoes: 'mars', rendersInCloud: false }, { soundGoes: 'kaggle' }, { ...raw({}), keys: null }, { ...raw({}), voiceMakes: 'yes' }]) assert.equal(truthOf(bad).known, false);
   for (const source of ['camera', 'voice']) {
     const out = say(source, null);
     assert.equal(out, T.unknown);
@@ -55,4 +55,17 @@ test('the setting names in the sentences are links to the settings, with a way b
   const out = String(linked(say('camera', raw({ soundGoes: 'kaggle', rendersInCloud: true })), { back: '#/record/v1' }));
   assert.match(out, /href="#\/settings\/voice\?field=aiEdit\.fromRecorder&amp;back=%23%2Frecord%2Fv1">Join recordings by themselves<\/a>/);
   assert.match(out, /href="#\/settings\/system\?field=cloud\.enabled&amp;back=%23%2Frecord%2Fv1">the Kaggle switch in Settings<\/a>/);
+});
+
+test('a voice that is only kept says so, and does not talk about making the video again', () => {
+  const out = say('voice', raw({ voiceMakes: false, rendersInCloud: true }));
+  assert.match(out, /saves your voice with this video on this laptop/);
+  assert.match(out, /The video is not made again/);
+  assert.doesNotMatch(out, /is made again\.|goes to Kaggle/);
+  assert.match(say('voice', raw({ voiceMakes: true })), /and the video is made again/);
+});
+
+test('the keys the page sends are the server\'s own, per kind', () => {
+  const t = truthOf(raw({}));
+  assert.deepEqual([t.keys.camera, t.keys.voice], ['k1', 'k2']);
 });

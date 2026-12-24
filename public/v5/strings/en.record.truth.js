@@ -15,6 +15,7 @@ export const TRUTH = Object.freeze({
     noSpeech: 'Finding the words is not set up (Kaggle, or speech heard on this laptop).',
   }),
   voiceBase: 'Use this take adds your voice to this video on this laptop, and the video is made again.',
+  voiceKept: 'Use this take saves your voice with this video on this laptop. The video is not made again: it is approved, a finished video, or built on a camera clip, so the voice is only kept.',
   voiceHeard: Object.freeze({
     pc: 'The app finds the words for the captions on this laptop.',
     deepgram: 'The app sends the sound to Deepgram to find the words for the captions.',

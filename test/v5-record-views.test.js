@@ -16,7 +16,7 @@ const detail = { item: { title: 'My <b>video</b>', language: 'hinglish' }, versi
 const model = lineCues(detail);
 const ui = { mode: 'lines', sizeStep: 2, sizeTop: 4, wake: 'on', consent: false, consentMsg: false, full: false, fullOk: true, fullMsg: '', leave: 0 };
 const draw = (over = {}) => recordView({ id: 'vid-1', model, st: over.st ?? C.initial(), p: prompterStart({ reduced: false }), pos: over.pos ?? start(model.lines.length), ui: { ...ui, ...(over.ui ?? {}) } });
-const TRUTH = { soundGoes: 'kaggle', rendersInCloud: false, voiceHeard: 'pc', why: null };
+const TRUTH = { soundGoes: 'kaggle', rendersInCloud: false, voiceHeard: 'pc', voiceMakes: true, keys: { camera: 'a', voice: 'b' }, why: null };
 const take = (id, extra = {}) => ({ id, url: `blob:${id}`, seconds: 5, bytes: 100, source: 'voice', ...extra });
 
 test('one line in large type with its counter, marks, energy and pace', () => {
