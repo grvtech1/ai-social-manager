@@ -286,3 +286,7 @@ test('"Rs" or "Rs." before a figure is the rupee unit; "Rsomething" is not', () 
   assert.deepEqual(figuresIn('Rs 9,000 and Rs. 8K and ₹7 and Rsomething 6').map((f) => [f.value, f.unit]), [[9000, '₹'], [8000, '₹'], [7, '₹'], [6, '']]);
   assert.ok(backs(figuresIn('Rs 9,000')[0], figuresIn('Rs 9K')[0]));
 });
+test('"499 rupaye" is a price like "499 rupees" and "₹499"', () => {
+  assert.deepEqual(figuresIn('499 rupaye, 499 rupees and ₹499').map((f) => f.unit), ['₹', '₹', '₹']);
+  assert.ok(!sameFigure(fig('499 rupaye'), fig('499 hours')));
+});

@@ -14,7 +14,8 @@ const NOT_FIGURES = [/\b\d{4}-\d{2}-\d{2}\b/g, /\b\d{1,2}:\d{2}\b/g];
 // Commas group digits only in real groups: Western (1-3 digits, then groups of 3: 1,234,567) or Indian (1-2 digits, groups of 2,
 // then a last group of 3: 12,34,567). Any other comma ends the figure ("10,20" is 10 and 20).
 const DIGITS = String.raw`(?:\d{1,2}(?:,\d{2})+,\d{3}|\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?`;
-const NUMBER = new RegExp(String.raw`(?:([₹$€£])\s?)?(?<![\w.])(${DIGITS})(?!\d)(?:\s?(%)|\s?(percent|per\s?cent|crore|lakh|million|billion|bn|mn)\b|([kmbx])\b)?`, 'gi');
+const NUMBER = new RegExp(String.raw`(?:([₹$€£])\s?)?(?<![\w.])(${DIGITS})(?!\d)(?:\s?(%)|\s?(percent|per\s?cent|pratishat|fisadi|feesadi|crore|lakh|million|billion|bn|mn)\b|([kmbx])\b)?`, 'gi');
+const PERCENT = new Set(['%', 'percent', 'pratishat', 'fisadi', 'feesadi']); // hinglish-ok: percent words read in scripts, not UI text
 const SIZE = { crore: 1e7, lakh: 1e5, million: 1e6, mn: 1e6, m: 1e6, billion: 1e9, bn: 1e9, b: 1e9, k: 1e3 };
 // The word after a figure that says what it counts, in English or Hinglish ("34 hours", "34 ghante", "48MP").
 const UNIT_WORDS = {
@@ -28,7 +29,7 @@ const UNIT_WORDS = {
   gb: ['gb'], tb: ['tb'], mb: ['mb'], mp: ['mp', 'megapixel', 'megapixels'], mah: ['mah'], fps: ['fps'], hz: ['hz'], nm: ['nm', 'nanometer'], mm: ['mm'], cm: ['cm'],
   tokens: ['token', 'tokens'],
   pt: ['point', 'points', 'pts', 'percentage'],
-  '₹': ['rupee', 'rupees', 'rs', 'inr'],
+  '₹': ['rupee', 'rupees', 'rupaye', 'rupaya', 'rupaiye', 'rupaiya', 'rupiye', 'rupye', 'rs', 'inr'], // hinglish-ok: unit-word list for parsing Hinglish figure text in scripts/sources (not UI)
   $: ['dollar', 'dollars', 'usd'],
   x: ['guna', 'times'],
 };
@@ -116,7 +117,7 @@ export function figuresIn(text, { spelled = false } = {}) {
     const size = SIZE[word] ?? 1;
     const after = unitAfter(s, m.index + m[0].length);
     const rs = !m[1] && RS_BEFORE.test(s.slice(Math.max(0, m.index - 5), m.index)); // "Rs 9,000" is ₹9,000
-    const unit = m[1] ?? (rs ? '₹' : word === '%' || word === 'percent' ? '%' : word === 'x' ? 'x' : after?.unit ?? '');
+    const unit = m[1] ?? (rs ? '₹' : PERCENT.has(word) ? '%' : word === 'x' ? 'x' : after?.unit ?? '');
     const label = `${m[0]}${after && !m[1] && !word ? after.raw : ''}`.trim();
     out.push({ text: m[0].trim(), label, digits, index: m.index, value: Number(digits) * size, unit, decimals: digits.split('.')[1]?.length ?? 0, size, next: nextWord(s, m.index + m[0].length), prev: prevWord(s, m.index) });
   }
@@ -189,7 +190,7 @@ const RATE_BASE = new RegExp(`^${RATE_EQ}${RATE_TO}`, 'i');
 export function numbersIn(text, { counted = false } = {}) {
   const s = String(text ?? '');
   const rateBase = (f) => f.digits === '1' && RATE_BASE.test(s.slice(f.index + f.text.length)); // the "$1" of "$1 = ₹94.96" is a rate's base, not a price
-  const marked = (f) => f.size > 1 || /(?:%|per\s?cent)$/i.test(f.text) || /\dx$/i.test(f.text) || (/^[₹$€£]/.test(f.text) && !rateBase(f)); // a size, a percent, a price or a multiplier says what the digit counts
+  const marked = (f) => f.size > 1 || /(?:%|per\s?cent|pratishat|fisadi|feesadi)$/i.test(f.text) || /\dx$/i.test(f.text) || (/^[₹$€£]/.test(f.text) && !rateBase(f)); // a size, a percent, a price or a multiplier says what the digit counts
   return figuresIn(text).filter((f) => f.digits && !isYear(f) && (f.digits.replace('.', '').length >= 2 || marked(f) || f.unit === '₹' || (counted && countedWord(f.next))));
 }
 

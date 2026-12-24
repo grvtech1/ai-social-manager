@@ -179,6 +179,14 @@ test('claimProof: a figure flagged in its own source is credited when another so
   assert.deepEqual(p.elsewhere, [{ text: '417', sourceId: 's2' }]);
 });
 
+test('proofChecks: the advice for a review flag says that he may tick it when the source does say it', () => {
+  const check = (id, group, label, status, detail, fix) => ({ id, status, fix });
+  const q = proofChecks(REVIEW_PKG('Anthropic fixed 12 bugs in Claude Code'), [{ id: 'ev1', excerpt: 'Anthropic reported 12 bugs in Claude Code.' }], check).find((c) => c.id === 'claims.quoted');
+  assert.equal(q.status, 'warn');
+  assert.match(q.fix, /if it does say this[^;:]*, tick;/);
+  assert.match(q.fix, /change the claim/);
+});
+
 test('proofChecks: the pass message counts the figures said in words', () => {
   const check = (id, group, label, status, detail) => ({ id, group, label, status, detail });
   const q = proofChecks(REVIEW_PKG('Sau flaws reported in the audit'), [{ id: 'ev1', excerpt: '100 flaws reported in the audit.' }], check).find((c) => c.id === 'claims.quoted');
@@ -255,8 +263,9 @@ test('claimProof: a whole sentence lends no count to a price', () => {
 test('claimProof: a long sentence is quoted from its first word, so a far "not" is never cut off', () => {
   const filler = 'including its cloud unit, its devices arm and its advertising business, '.repeat(8);
   const sentence = `Acme has not, ${filler}added 2,999 new users in March.`;
-  const { quote } = rsProof('Acme added 2,999 new users in March', `Acme sells plans. ${sentence} Next.`);
-  assert.equal(quote, sentence.slice(0, 300).trim());
+  const proof = rsProof('Acme added 2,999 new users in March', `Acme sells plans. ${sentence} Next.`);
+  assert.equal(proof.status, 'review', 'the sentence says it was not added, also when its "not" is far from the figure');
+  assert.equal(proof.review[0].quote, sentence.slice(0, 300).trim());
 });
 
 test('claimProof: a long sentence with its figure early keeps its first words', () => {
