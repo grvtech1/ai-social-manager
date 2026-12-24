@@ -6,6 +6,7 @@ import { editorCaptions } from './editor-preview.js';
 import { waitingFor } from './presenter-actions.js';
 import { editorSourcePackage } from './editor-source.js';
 import { editorSource } from './editor-source.js';
+import { reusableFinishedRender } from '../media/render.js';
 import { savedTranscript } from '../media/transcript.js';
 import { getSettings } from '../core/settings.js';
 import { applyTranscriptAligned } from '../cloud/align-hindi.js';
@@ -353,6 +354,8 @@ function assertEditableState(db,id) {
 }
 function enqueueApplied(db, settings, id, previous, version,{forceJoin=false}={}) {
   const pkg = version.package;
+  // The inputs of a finished reel again (it was restored): its own file comes back, never an app preview of it.
+  if (reusableFinishedRender(db, settings, id)) return { job: enqueue(db,{ type:'content.render',payload:{contentId:id,chain:true},idempotencyKey:`render:${version.id}`,maxAttempts:2 }) };
   const takeChanged = canonicalJson(previous.takePlan ?? null) !== canonicalJson(pkg.takePlan ?? null)
     || canonicalJson(previous.scenes.map(s => ({ id:s.id, narration:s.narration, layout:s.layout, shot:s.shot }))) !== canonicalJson(pkg.scenes.map(s => ({ id:s.id, narration:s.narration, layout:s.layout, shot:s.shot })));
   const presenter = pkg.presenter?.assetId ? db.get('SELECT meta_json FROM assets WHERE id = ?', pkg.presenter.assetId) : null;

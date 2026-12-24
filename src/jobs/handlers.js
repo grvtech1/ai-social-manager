@@ -3,7 +3,7 @@ import path from 'node:path';
 import { enqueue } from './queue.js';
 import { runResearch } from '../research/collector.js';
 import { scriptContent } from '../scripting/generate.js';
-import { canReuseRender, renderContent } from '../media/render.js';
+import { canReuseRender, renderContent, reusableFinishedRender } from '../media/render.js';
 import { cloudConfigured, dispatchBatch, pollBatch, queueCloudRender } from '../cloud/batches.js';
 import { dispatchClipRun, pollClipRun } from '../cloud/ai-clips.js';
 import { runQc } from '../qc/run.js';
@@ -444,7 +444,8 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null, v
       // Skip silently so no Kaggle upload is triggered. The animated render job is enqueued
       // separately by POST /api/content/:id/animated-render.
       const currentPkg = currentVersion(db, contentId)?.package;
-      if (presenterMode(currentPkg) === 'animated') {
+      // A finished reel whose words alone changed keeps its file, animated or not.
+      if (presenterMode(currentPkg) === 'animated' && (force || !reusableFinishedRender(db, settings, contentId))) {
         ctx.log('Animated presenter — skipping standard render; use Studio → Animated video instead');
         return { skipped: 'animated' };
       }

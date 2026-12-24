@@ -20,7 +20,7 @@ import { getIdea } from '../research/ideas.js';
 import { generateCalendar, listCalendar, updateSlot } from '../planning/calendar.js';
 import { produceFromSlot, produceFromTopic, regenerate } from '../content/produce.js';
 import { confirmSource, sourceChecks } from '../content/source-confirm.js';
-import { addVersion, approve, cancelItem, contentDetail, getItem, listContent, reject } from '../content/store.js';
+import { approve, cancelItem, contentDetail, getItem, listContent, reject } from '../content/store.js';
 import { measuredPace, scriptEstimate } from '../content/pace.js';
 import { unfinishedLines } from '../qc/spoken.js';
 import { nextStep, productionWorkflow } from '../content/next-step.js';
@@ -28,6 +28,7 @@ import { insideDir } from '../core/safe-paths.js';
 import { getAccount } from '../publishing/oauth.js';
 import { qcAfterPrivacyTick } from '../qc/run.js';
 import { numbersDue } from '../analytics/manual-numbers.js';
+import { saveOwnerEdit } from '../content/finished-edit.js';
 import { holdIfWaiting, onAssetUploaded, recordingNeededFor } from '../content/presenter-actions.js';
 import { noteRecordingNotStarted, queueUploadChain, routeRecording, routesThroughAiEdit, takeUploadStartsChain } from '../content/recording-route.js';
 import { STUDIO_GRADE_NAMES } from '../content/package-schema.js';
@@ -335,9 +336,10 @@ export function registerContent(router, ctx) {
       // Its own code: addVersion's 409s (a post uploading, an unreadable version) mean something else and keep 'conflict'.
       throw new AppError('version_stale', 'This video changed since you opened it. Reload to see the latest version.', { status: 409 });
     }
-    const v = addVersion(db, id, b.package, { createdBy: 'user', note: String(b.note ?? 'Edited in the studio').slice(0, 200), actor: 'owner' });
-    // Still waiting for your recording: keep the new script, render when the recording arrives.
-    const wait = holdIfWaiting(db, getSettings(), id);
+    const settings = getSettings();
+    const { version: v, keepsReel } = saveOwnerEdit(db, settings, id, b.package, String(b.note ?? 'Edited in the studio').slice(0, 200));
+    // Still waiting for your recording: keep the new script, render when the recording arrives (a finished reel waits for nothing).
+    const wait = keepsReel ? null : holdIfWaiting(db, settings, id);
     if (!wait) enqueue(db, { type: 'content.render', payload: { contentId: id, chain: true }, idempotencyKey: `render:${v.id}`, maxAttempts: 2 });
     ok(res, { versionId: v.id, versionNo: v.version_no, waitingFor: wait });
   });
