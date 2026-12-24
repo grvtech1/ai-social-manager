@@ -313,6 +313,15 @@ test('RED: trial reels (MANUAL, SS_PERFORMANCE) are their own Instagram groups, 
   sub(cellOf(groupOf(o, { platform: 'youtube' }), 'none', 'views'), { value: 400 }, 'youtube ignores the trial label');
 });
 
+test('each post in the summary names its topic kind and its trial label, so Results can compare kinds without the trial reels', () => {
+  const db = freshDb();
+  addPost(db, { topic: 'news' });
+  addPost(db, { topic: 'concept', trial: 'MANUAL' });
+  const { posts } = dashboardSummary(db, settingsFor(db));
+  assert.deepEqual(posts.map(p => [p.topic, p.trial]).toSorted(), [['How something works', 'MANUAL'], ['News', null]]);
+  assert.ok(posts.every(p => !('hookChoice' in p)));
+});
+
 // ---- who made the hook choice ---------------------------------------------------------------------------------
 
 test('RED: only the published version\'s hookChoice makes an arm: an un-chosen offer, an undone app pick and a later version are not arms', () => {

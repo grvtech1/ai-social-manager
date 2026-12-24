@@ -3,6 +3,10 @@ import { STRINGS, fmt } from '../../strings/en.js';
 import { PLATFORMS, WEEK_DAYS } from '../../../v2/features/stats/best-of.js';
 import { groupsOf, outcomeRow, postsPerWeek, weekOf } from './results.model.js';
 import { hookResultsView } from './hooks.view.js';
+import { nextStep } from './next.model.js';
+import { nextView } from './next.view.js';
+import { allVideos, PAGE } from './all.model.js';
+import { allSection } from './all.view.js';
 
 const T = STRINGS.results;
 const names = STRINGS.post.platform;
@@ -90,13 +94,16 @@ export function outcomesView(rows, now) {
 
 function sections(summary, now, selected) {
   const { posts: rows, byTopic, byOpening } = summary;
-  return html`<p class="res-intro">${cadence(postsPerWeek(rows, now))}</p>
+  return html`${nextView(nextStep(rows))}
+    ${allSection(allVideos(rows), { shown: PAGE, picked: [] })}
+    <details class="res-more"><summary><b>${T.moreNumbers}</b><small>${T.moreNumbersNote}</small></summary>
+    <p class="res-intro">${cadence(postsPerWeek(rows, now))}</p>
     <div class="res-cards">${card(byTopic)}${card(byOpening, true)}</div>
     ${[byTopic, byOpening].some(list => groupsOf(list).facebook.length)
       ? html`<p class="res-note res-foot">${T.facebookNote}</p>` : ''}
     ${weekView(rows, now, selected ?? defaultPlatform(rows, now))}
     ${outcomesView(rows, now)}
-    ${hookResultsView(summary.outcomes)}`;
+    ${hookResultsView(summary.outcomes)}</details>`;
 }
 
 export function resultsView({ summary, failed }, now, selected) {

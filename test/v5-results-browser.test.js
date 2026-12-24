@@ -58,9 +58,9 @@ async function press(send, key, windowsVirtualKeyCode) {
 }
 
 async function checkControls({ js, send }) {
-  const controls = 'a[href], input, button';
+  const controls = 'a[href], input, button, summary';
   const boxes = await js(`[...document.querySelectorAll('${controls}')].filter(e => e.checkVisibility())
-    .map(e => { const b = e.getBoundingClientRect(); return [e.id || e.className, b.width, b.height]; })`);
+    .map(e => { const b = (e.closest('label') ?? e).getBoundingClientRect(); return [e.id || e.className, b.width, b.height]; })`);
   for (const [id, w, h] of boxes) assert.ok(w >= 44 && h >= 44, id + ' ' + w + ' x ' + h);
   await js('document.querySelector(".skip").focus()');
   const seen = new Set([0]);
@@ -112,12 +112,14 @@ async function fromHome(b, server, width) {
 
 async function checkLayout(b, width, summary) {
   const { js } = b;
+  assert.ok(await js('document.querySelector("[data-lead]").getBoundingClientRect().bottom < innerHeight'), 'the answer is on the first screen');
+  assert.equal(await js('document.querySelector(".res-more").open'), false);
+  await js('document.querySelector(".res-more").open = true');
   const cards = await js('[...document.querySelectorAll(".res-card")].map(e => [e.checkVisibility(), e.offsetTop, e.querySelectorAll(".res-card-row").length])');
   assert.equal(cards.length, 2);
   assert.ok(cards.every(([visible]) => visible));
   assert.deepEqual(cards.map(r => r[2]), [summary.byTopic.length, summary.byOpening.length]);
   assert.equal(cards[0][1] === cards[1][1], width >= 1024);
-  assert.ok(await js('document.querySelector(".res-card").getBoundingClientRect().top < innerHeight'));
   assert.ok(await js('document.documentElement.scrollWidth <= innerWidth'));
   assert.equal(await js('document.querySelectorAll(".results [style]").length'), 0);
   assert.doesNotMatch(await js('document.querySelector(".results").innerText'), /NaN|undefined|null/);
@@ -163,7 +165,7 @@ async function checkRetry(b, server, summary) {
     assert.deepEqual(reads.slice(before), [summaryPath, summaryPath]);
     assert.equal(await js('document.querySelectorAll(".res-card:first-child .res-card-row").length'), 3);
     assert.equal(await js('document.querySelectorAll(".res-card:first-child .res-few").length'), 1);
-    assert.equal(await js('document.activeElement.dataset.platform'), 'youtube');
+    assert.ok(await js('"lead" in document.activeElement.dataset'), 'after a retry the focus is on the answer');
     for (const width of [320, 390, 640, 768, 1024, 1440]) {
       await send('Emulation.setDeviceMetricsOverride', { width, height: 844, deviceScaleFactor: 1, mobile: false });
       assert.ok(await js('document.documentElement.scrollWidth <= innerWidth'), 'overflow at ' + width);

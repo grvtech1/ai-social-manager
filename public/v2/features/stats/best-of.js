@@ -18,3 +18,13 @@ export function bestOf(week, now) {
   }
   return null;
 }
+
+export const FIRM_N = 10; // fewer videos in a kind than this: its median is a rough guide
+
+/** { q1, q3 } by linear interpolation, or null under 4 values (a "middle half" of fewer is not a thing). */
+export function quartiles(values) {
+  const s = values.filter(Number.isFinite).sort((a, b) => a - b);
+  if (s.length < 4) return null;
+  const at = (p) => { const i = (s.length - 1) * p; const lo = Math.floor(i); return s[lo] + (s[Math.ceil(i)] - s[lo]) * (i - lo); };
+  return { q1: at(0.25), q3: at(0.75) };
+}
