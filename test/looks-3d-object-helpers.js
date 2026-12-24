@@ -31,7 +31,7 @@ export function world(t, { ready = true } = {}) {
   const words = SENTENCE.split(' ').map((x, i) => [x, i * 60, 100, 50, 20, 0]);
   w.db.run(
     `INSERT INTO assets (id, kind, path, original_name, sha256, origin, usage_rights, platforms_allowed_json, voice_consent, illustrative, privacy_checked, content_id, created_at, meta_json)
-     VALUES ('ast_page', 'page_still', ?, 'page.png', 'aaaa', 'web_capture', 'quoted', '["youtube"]', 0, 0, 0, ?, ?, ?)`,
+     VALUES ('ast_page', 'page_still', ?, 'page.png', 'aaaa', 'web_capture', 'quoted', '["youtube"]', 0, 0, 1, ?, ?, ?)`,
     file, w.item.id, nowIso(), JSON.stringify({ url: w.pkg.sources[0].url, finalUrl: w.pkg.sources[0].url, css: { w: 900, h: 1400 }, scale: 2, words, pii: [] }));
   const hooks = {}; // a test may act while the crop is made
   const ctx = { ...w.ctx, ...(ready ? { objectTemplates: templates } : {}), objectCropper: async () => { await hooks.crop?.(); return PNG; } };

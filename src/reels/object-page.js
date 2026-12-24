@@ -2,7 +2,11 @@
 //   provePageObject({ db, contentId, pkg, input, cropper? }) -> { ok: true, object, key, crop? } | { ok: false, message: 'Source needed', reason }
 //   key    8 hex letters naming the object (objectKey): the spec file and the crop are named for it, so a changed value never reuses an old shot
 //   crop   (comparison only) { key, marks: { a, b }, bytes }: a PNG of the band of the page where the two numbers stand, and where each stands in it (parts, 0..1)
-//   reason as object-input.js, plus 'too_far_apart' (the two numbers do not fit one readable crop), 'private_details' (the crop would show an email, a phone number or an IP address, or the capture was never checked for them) and 'no_crop'
+//   reason as object-input.js, plus 'no_source_name' (no short name without a number for the source), 'label_not_in_source' (a label is not next to its own number on the page),
+//          'too_far_apart' (the two numbers do not fit one readable crop), 'private_details' (the crop would show an image, a filled form field, an email, a phone number or an IP address, or the
+//          page was cut short or never confirmed as free of private details) and 'no_crop'
+// The name of the source on screen is never the typed one: it is the package source's publisher, else the host of the capture (a name with a number in it is not used).
+// A label counts only when its words stand in the same block as its number, within LABEL_GAP words, and nearer to it than to any other number there (a label before its number wins a tie).
 // The page must be a page_still asset of THIS video, captured from the url of the source the object names, with its file still there. The numbers are proven against the words of that
 // capture only. `cropper({ file, x, y, w, h })` (image pixels) -> PNG bytes; the default cuts the still with ffmpeg.
 import fs from 'node:fs';
@@ -11,11 +15,13 @@ import path from 'node:path';
 import { parseJson, sha256 } from '../core/util.js';
 import { ffmpeg } from '../media/ffmpeg.js';
 import { isBotWall } from '../media/page-capture.js';
-import { lineRects } from '../media/page-text.js';
+import { lineRects, normToken, tokensOf } from '../media/page-text.js';
 import { proveObject } from './object-input.js';
 
 const BAND = { pad: 40, least: 120, widest: 2.4 }; // css px above and below the numbers; the least height; the widest the band may be against its height (the kit shows it in a 3.6 : 1 box)
 const PNG_START = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+const LABEL_GAP = 4;
+const SOURCE_MAX = 50; // what the kit's source line can draw
 const PAGE_NUMBER = 1; // a web capture is one page
 
 const refuse = (reason) => Object.freeze({ ok: false, message: 'Source needed', reason });
@@ -33,8 +39,36 @@ function captureOf(db, contentId, pkg, input) {
   const meta = row ? parseJson(row.meta_json, null) : null;
   const same = meta && (meta.url === source.url || meta.finalUrl === source.url);
   if (!same || isBotWall(meta) || !Array.isArray(meta.words) || typeof row.path !== 'string' || !fs.existsSync(row.path)) return null;
-  return { sourceId, assetId, page: PAGE_NUMBER, words: meta.words, file: row.path, meta };
+  return { sourceId, assetId, page: PAGE_NUMBER, words: meta.words, file: row.path, meta, publisher: source.publisher, checked: Boolean(row.privacy_checked) };
 }
+
+/** The short name of the source for the screen: its publisher, else the host of the capture; never one with a number in it. */
+function sourceNameOf({ publisher, meta }) {
+  let host = '';
+  try {
+    host = new URL(meta.finalUrl ?? meta.url).hostname.replace(/^www\./, '');
+  } catch { /* no host */ }
+  return [publisher, host].map((n) => (typeof n === 'string' ? n.trim() : '')).find((n) => n && n.length <= SOURCE_MAX && !/\p{Nd}/u.test(n)) ?? null;
+}
+
+const spanOf = ({ text, wordOffset }) => ({ from: wordOffset, to: wordOffset + text.trim().split(/\s+/u).length });
+/** Words from a label span [s, e) to a number span: 0 when they touch; a label after its number counts half a word more. */
+const apart = (s, e, { from, to }) => (s >= to ? s - to + 0.5 : from >= e ? from - e : 0);
+
+/** True when the words of `label` stand next to the number at `own` and nearer to it than to any other number of the same block. */
+function labelNear(words, label, own) {
+  const tokens = tokensOf(label);
+  const block = words[own.from]?.[5];
+  const numbers = words.flatMap((w, j) => (w[5] === block && /\p{Nd}/u.test(String(w[0])) && (j < own.from || j >= own.to) ? [{ from: j, to: j + 1 }] : []));
+  for (let i = 0; i + tokens.length <= words.length; i += 1) {
+    if (words[i][5] !== block || !tokens.every((tk, k) => normToken(words[i + k][0]) === tk)) continue;
+    const d = apart(i, i + tokens.length, own);
+    if (d <= LABEL_GAP && numbers.every((n) => apart(i, i + tokens.length, n) > d)) return true;
+  }
+  return false;
+}
+
+const sidesOf = (object) => (object.type === 'compare' ? [object.a, object.b] : [object]);
 
 /** Where the words of `side.text` stand: [x, y, w, h] in css pixels (one box, even when the text wraps). */
 function boxOf(words, { text, wordOffset }) {
@@ -42,6 +76,10 @@ function boxOf(words, { text, wordOffset }) {
   const x0 = Math.min(...rects.map((r) => r[0])), y0 = Math.min(...rects.map((r) => r[1]));
   return [x0, y0, Math.max(...rects.map((r) => r[0] + r[2])) - x0, Math.max(...rects.map((r) => r[1] + r[3])) - y0];
 }
+
+/** True when the crop would show something private: an image or a filled field in the band, a page cut short, or a page nobody confirmed. */
+const showsPrivate = ({ meta, checked }, band) => !checked || meta.truncated === true || !Array.isArray(meta.pii)
+  || [...meta.pii, ...(meta.images ?? []), ...(meta.fields ?? []).filter((f) => f[5])].some((box) => overlaps(box, band));
 
 const overlaps = ([x, y, w, h], band) => x < band.w && x + w > 0 && y < band.y1 && y + h > band.y0;
 
@@ -56,8 +94,7 @@ function bandOf(meta, words, { a, b }) {
   const band = { w, y0, y1 };
   if (y1 - y0 > w / BAND.widest) return { tooFar: true };
   const mark = ([x, y, bw, bh]) => [x / w, (y - y0) / (y1 - y0), bw / w, bh / (y1 - y0)];
-  // a capture that was never looked at for private details (no `pii` list) is not trusted
-  return { ...band, pii: !Array.isArray(meta.pii) || meta.pii.some((box) => overlaps(box, band)), marks: { a: mark(boxA), b: mark(boxB) } };
+  return { ...band, marks: { a: mark(boxA), b: mark(boxB) } };
 }
 
 /** The default cropper: one cut of the still with ffmpeg, through a temporary folder that is removed at once. */
@@ -85,15 +122,18 @@ async function cropOf({ capture, band, key, cropper }) {
 
 export async function provePageObject({ db, contentId, pkg, input, cropper = cutWithFfmpeg }) {
   const capture = captureOf(db, contentId, pkg, input);
-  const proof = proveObject(input, capture ?? { sourceId: null, assetId: null, page: null, words: null });
+  const source = capture ? sourceNameOf(capture) : null;
+  if (capture && !source) return refuse('no_source_name');
+  const proof = proveObject(capture ? { ...input, source } : input, capture ?? { sourceId: null, assetId: null, page: null, words: null });
   if (!proof.ok) return proof; // with no capture the page it is given has no words, so that is wrong_page
   const { object } = proof;
+  if (!sidesOf(object).every((side) => labelNear(capture.words, side.label, spanOf(side)))) return refuse('label_not_in_source');
   const key = objectKey(object);
   if (object.type === 'gauge') return Object.freeze({ ok: true, object, key });
   const band = bandOf(capture.meta, capture.words, object);
   if (!band) return refuse('wrong_page');
   if (band.tooFar) return refuse('too_far_apart');
-  if (band.pii) return refuse('private_details');
+  if (showsPrivate(capture, band)) return refuse('private_details');
   const crop = await cropOf({ capture, band, key, cropper });
   return crop ? Object.freeze({ ok: true, object, key, crop }) : refuse('no_crop');
 }

@@ -26,6 +26,7 @@ test('a gauge: the spec is named for the object, the job carries it, the row say
   assert.deepEqual(e.payload.object, { type: 'gauge', key: /gauge-([0-9a-f]{8})/.exec(e.name)[1] });
   assert.equal(e.spec.scenes.shot, 'scenes/gauge.js');
   assert.equal(e.spec.beats[0].params.value, -18);
+  assert.equal(e.spec.beats[0].params.source, 'Anthropic', 'the package source, not text typed by the browser');
   assert.equal(e.spec.beats[0].params.unit, '°C');
   assert.deepEqual(e.spec.beats[0].events, [e.spec.beats[0].params.stopT]);
   assert.equal(fs.existsSync(path.join(e.payload.projectDir, 'crops')), false);
@@ -64,7 +65,7 @@ test('another value for the same words is another shot: the old preview is not s
   const first = await w.remake('gauge', GAUGE);
   finishPreview(w, first, { seconds: 3 });
   assert.equal(w.row().state === 'ready' || w.row().state === 'gone', true);
-  const second = await w.remake('gauge', { ...GAUGE, value: 4, text: '4 °C', wordOffset: 4 });
+  const second = await w.remake('gauge', { ...GAUGE, label: 'Fridge', value: 4, text: '4 °C', wordOffset: 4 });
   assert.notEqual(second.name, first.name);
   assert.equal(w.row().state, 'queued');
   assert.equal(w.row().previewUrl ?? null, null);
@@ -129,4 +130,16 @@ test('a master whose preview spec is not readable is refused as gone', async (t)
   finishPreview(w, preview, { seconds: 3 });
   fs.writeFileSync(preview.payload.specFile, '{ not json');
   await assert.rejects(w.master(), refusedWith('shot_gone'));
+});
+
+test('a master is refused when the line is more than one frame longer or shorter than the preview it would reuse', async (t) => {
+  const { startShot } = await import('../src/looks/shot-render.js');
+  const w = world(t);
+  const preview = await w.remake('gauge', GAUGE);
+  finishPreview(w, preview, { seconds: preview.spec.duration });
+  const master = (seconds) => startShot(w.ctx, w.shot('s1'), { seconds, master: true });
+  const before = w.jobCount();
+  for (const off of [2 / 30, -2 / 30, 1]) assert.throws(() => master(preview.spec.duration + off), (e) => e.code === 'shot_obsolete' && e.status === 409, String(off));
+  assert.equal(w.jobCount(), before);
+  assert.equal(master(preview.spec.duration + 1 / 30).state, 'queued', 'one frame is rounding');
 });

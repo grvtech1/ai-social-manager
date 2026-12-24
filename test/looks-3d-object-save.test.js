@@ -24,7 +24,7 @@ test('a gauge master is saved as gauge3d with its object key; a new value makes 
   assert.equal(w.row().master.state, 'saved');
   const seconds = preview.spec.duration;
   assert.equal(ready(w, seconds), true);
-  const other = await w.remake('gauge', { ...GAUGE, value: 4, text: '4 °C', wordOffset: 4 });
+  const other = await w.remake('gauge', { ...GAUGE, label: 'Fridge', value: 4, text: '4 °C', wordOffset: 4 });
   finishPreview(w, other, { seconds });
   assert.equal(ready(w, seconds), false);
   assert.deepEqual({ ...await verifiedMasters(w.db, w.item.id, lineOf(w, seconds), w.settings) }, {});

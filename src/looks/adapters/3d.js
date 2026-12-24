@@ -111,6 +111,8 @@ function objectSpec(ctx, root, shot, jobs, narration, { action, now }, opts) {
     const payload = preview ? parseJson(preview.row.payload_json, null) : null;
     const spec = payload && fs.existsSync(payload.specFile) ? parseJson(fs.readFileSync(payload.specFile, 'utf8'), null) : null;
     if (!spec) throw new AppError('shot_gone', 'The picture of this shot is gone, so it cannot be made full size.', { status: 409, hint: 'Make the shot again.' });
+    // The preview spec is reused as it is, so the line must still be as long as it was made for (one frame is rounding).
+    if (Math.abs(Math.round(secondsFor(opts.seconds, narration) * 30) - Math.round(spec.duration * 30)) > 1) throw new AppError('shot_obsolete', 'The line is a different length now, so this shot cannot be made full size.', { status: 409, hint: 'Make the shot again.' });
     return { projectDir: payload.projectDir, specFile: payload.specFile, spec, key: now.key };
   }
   const { object: checked } = opts;
