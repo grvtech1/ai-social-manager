@@ -2,7 +2,7 @@
    EVERY selector starts with .rv-change or .rv-ch (names nothing else uses): the Post screen's question (.confirm, .pd-step, .pa-btn) is drawn
    here too and keeps its own rules from post.css; only what post.css scopes to .post-page (the reason box, the red sentence) is set again below.
    Sizes come from tokens.css: text 16 (--fs-body), helper 13 (--fs-help); rows and buttons 40 (44 on a phone), at least 56 for a row. */
-.rv-change-open { min-height: var(--ctl); }
+.rv-change-open, .rv-ch-acts .btn { min-height: 44px; } /* the Review screen keeps 44 px targets (review.css) */
 .rv-ch { margin-top: 12px; }
 .rv-ch > .sh { margin: 0 0 8px; }
 .rv-ch-list { display: grid; gap: 8px; }
