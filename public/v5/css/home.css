@@ -3,7 +3,7 @@
 
 /* the setup list: not on the page until the chip in the top bar opens it; block rows in the warning yellow, warn rows lighter */
 .band { display: block; margin: 0 0 16px; }
-.band:not([open]) { display: none; }
+details.band:not([open]) { display: none; }
 .band-chip { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 4px 14px; border-radius: 999px; font-size: 13.5px; font-weight: 700; color: var(--warn-ink); cursor: pointer; list-style: none; }
 .band-chip::-webkit-details-marker { display: none; }
 .band-chip.warn { background: var(--warn-soft); border: 1px solid var(--warn-soft-line); }
