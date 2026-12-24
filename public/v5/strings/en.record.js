@@ -146,3 +146,11 @@ export const ENTRY = Object.freeze({
     more: 'Showing {n} of {total}. The rest are on My videos.',
   }),
 });
+
+/** The voice row of Make for a voice he recorded in the app: honest about what is known (it was read from this script), never "checked". */
+export const OWN = Object.freeze({
+  match: 'Recorded while reading this script',
+  mismatch: 'Your recording is not for this script',
+  again: 'Record it again',
+  after: 'to read the script as it is now.',
+});

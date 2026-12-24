@@ -196,6 +196,8 @@ const voiceOf = (v) => Object.freeze({
   matches: v?.matches === true ? true : v?.matches === false ? false : null,
   measured: v?.measured === true,
   audioUrl: mediaPath(v?.audioUrl),
+  own: v?.own === true,
+  readFrom: v?.readFrom === 'record-screen' ? 'record-screen' : null, // the one source the server stamps
 });
 
 /**
