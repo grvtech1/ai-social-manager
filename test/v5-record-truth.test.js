@@ -1,0 +1,58 @@
+// UI3 step 6, round 4: the Record screen says exactly what the server says leaves this laptop, before "Use this take".
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { truthOf, sendsLines } from '../public/v5/features/record/truth.model.js';
+import { TRUTH as T } from '../public/v5/strings/en.record.truth.js';
+import { linked } from '../public/v5/ui/text-links.js';
+
+const say = (source, raw) => sendsLines(source, truthOf(raw)).join(' | ');
+const raw = (o) => ({ soundGoes: 'nowhere', rendersInCloud: false, voiceHeard: 'pc', why: null, ...o });
+
+test('anything but a whole answer from the server is "unknown", and unknown never promises', () => {
+  for (const bad of [null, undefined, {}, 'x', { soundGoes: 'mars', rendersInCloud: false }, { soundGoes: 'kaggle' }]) assert.equal(truthOf(bad).known, false);
+  for (const source of ['camera', 'voice']) {
+    const out = say(source, null);
+    assert.equal(out, T.unknown);
+    assert.doesNotMatch(out, /nothing is sent|stays on this laptop/i);
+  }
+});
+
+const CAMERA = [
+  ['kaggle', { soundGoes: 'kaggle' }, [/sends only the sound to Kaggle/, /deletes it there afterwards/, /picture stays on this laptop/, /switch off Join recordings by themselves/], [/the Kaggle switch in Settings/, /your face/]],
+  ['kaggle + cloud render', { soundGoes: 'kaggle', rendersInCloud: true }, [/sends only the sound to Kaggle/, /video with your face goes to Kaggle/, /the Kaggle switch in Settings/], []],
+  ['pc', { soundGoes: 'pc' }, [/heard on this laptop/, /Nothing is sent to Kaggle for the words/], [/sends only the sound to Kaggle/, /your face/]],
+  ['pc + cloud render', { soundGoes: 'pc', rendersInCloud: true }, [/heard on this laptop/, /video with your face goes to Kaggle/], [/sends only the sound/]],
+  ['nowhere (off)', { soundGoes: 'nowhere', why: 'off' }, [/Nothing is sent anywhere/, /Join recordings by themselves is switched off/], [/your face/]],
+  ['nowhere (phone)', { soundGoes: 'nowhere', why: 'phone' }, [/Nothing is sent anywhere/, /phone/], []],
+  ['nowhere (locked)', { soundGoes: 'nowhere', why: 'locked' }, [/Nothing is sent anywhere/, /approved/], []],
+  ['nowhere (points)', { soundGoes: 'nowhere', why: 'points' }, [/Nothing is sent anywhere/, /points/], []],
+  ['nowhere (no speech set up)', { soundGoes: 'nowhere', why: 'noSpeech' }, [/Nothing is sent anywhere/, /not set up/], []],
+  ['nowhere + cloud render on: no promise about a render he did not ask for', { soundGoes: 'nowhere', why: 'off', rendersInCloud: true }, [/Nothing is sent anywhere/], [/your face goes to Kaggle/]],
+];
+for (const [name, patch, has, hasNot] of CAMERA) {
+  test(`camera take, ${name}`, () => {
+    const out = say('camera', raw(patch));
+    for (const re of has) assert.match(out, re);
+    for (const re of hasNot) assert.doesNotMatch(out, re);
+  });
+}
+
+const VOICE = [
+  ['heard here', { voiceHeard: 'pc' }, [/words for the captions on this laptop/], [/Deepgram|face|cloud work/]],
+  ['deepgram', { voiceHeard: 'deepgram' }, [/sends the sound to Deepgram/], [/on this laptop\./]],
+  ['not heard', { voiceHeard: 'nowhere' }, [/does not find the words/], [/Deepgram/]],
+  ['cloud render', { rendersInCloud: true }, [/Kaggle cloud work is on/, /goes to Kaggle with your voice and any camera clip of you/, /the Kaggle switch in Settings/], []],
+];
+for (const [name, patch, has, hasNot] of VOICE) {
+  test(`voice take, ${name}`, () => {
+    const out = say('voice', raw(patch));
+    for (const re of has) assert.match(out, re);
+    for (const re of hasNot) assert.doesNotMatch(out, re);
+  });
+}
+
+test('the setting names in the sentences are links to the settings, with a way back', () => {
+  const out = String(linked(say('camera', raw({ soundGoes: 'kaggle', rendersInCloud: true })), { back: '#/record/v1' }));
+  assert.match(out, /href="#\/settings\/voice\?field=aiEdit\.fromRecorder&amp;back=%23%2Frecord%2Fv1">Join recordings by themselves<\/a>/);
+  assert.match(out, /href="#\/settings\/system\?field=cloud\.enabled&amp;back=%23%2Frecord%2Fv1">the Kaggle switch in Settings<\/a>/);
+});

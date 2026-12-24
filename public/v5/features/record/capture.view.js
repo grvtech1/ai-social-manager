@@ -6,6 +6,7 @@ import { STRINGS, fmt } from '../../strings/en.js';
 import { CAPTURE as K, RECORD } from '../../strings/en.record.js';
 import { WHOLE, clock, sizeText, limitStatus, limitOf, takesOf, chosenOf, canAdd, MAX_TAKES } from './capture.model.js';
 import { problemText } from './errors.model.js';
+import { truthOf, sendsLines } from './truth.model.js';
 import { linked } from '../../ui/text-links.js';
 import { makeReturn } from '../../core/return-target.js';
 
@@ -32,7 +33,7 @@ function takeRow(t, i, chosen) {
 }
 
 /** Where the take goes when he presses Use this take: said before he presses (what the server does is in src/content/takes-job.js and recording-route.js). */
-const sends = (source, id) => html`<div class="rec-sends" id="rec-sends"><p class="rec-hint">${source === 'voice' ? K.sendsVoice : K.sendsCamera}</p>${source === 'voice' ? '' : html`<p class="rec-hint">${linked(K.sendsCameraOff, { back: makeReturn({ route: 'record', id }) })}</p>`}</div>`;
+const sends = (source, id, truth) => html`<div class="rec-sends" id="rec-sends">${sendsLines(source, truthOf(truth)).map((line) => html`<p class="rec-hint">${linked(line, { back: makeReturn({ route: 'record', id }) })}</p>`)}</div>`;
 
 function review(st, line, ui) {
   const take = chosenOf(st, line);
@@ -43,7 +44,7 @@ function review(st, line, ui) {
   const copy = st.saveProblem ? { url: take.url, name: `${line === WHOLE ? 'script' : `line-${line + 1}`}-take.webm` } : null;
   return html`<div class="rec-review">${media}
 <label class="consent"><input type="checkbox" id="rec-consent"${ui.consent ? html` checked` : ''}${busy ? html` disabled` : ''}>${STRINGS.edit.consent}</label>${ui.consentMsg ? html`<p class="say bad" role="alert">${K.needConsent}</p>` : ''}
-${sends(take.source, ui.id)}<div class="rec-row"><button type="button" class="btn k" data-act="use" aria-describedby="rec-sends"${busy ? html` disabled aria-busy="true"` : ''}>${busy ? K.using : K.use}</button><button type="button" class="btn" data-act="record"${busy || !canAdd(st, line) ? html` disabled` : ''}>${K.again}</button><button type="button" class="btn" data-act="del" data-take="${take.id}"${busy ? html` disabled` : ''}>${K.del}</button></div>
+${sends(take.source, ui.id, ui.truth)}<div class="rec-row"><button type="button" class="btn k" data-act="use" aria-describedby="rec-sends"${busy ? html` disabled aria-busy="true"` : ''}>${busy ? K.using : K.use}</button><button type="button" class="btn" data-act="record"${busy || !canAdd(st, line) ? html` disabled` : ''}>${K.again}</button><button type="button" class="btn" data-act="del" data-take="${take.id}"${busy ? html` disabled` : ''}>${K.del}</button></div>
 ${st.saveProblem ? problemView(st.saveProblem.key, st.saveProblem.why, { copy, fixAct: 'use' }) : ''}</div>`;
 }
 
