@@ -28,7 +28,7 @@ const UNIT_WORDS = {
   gb: ['gb'], tb: ['tb'], mb: ['mb'], mp: ['mp', 'megapixel', 'megapixels'], mah: ['mah'], fps: ['fps'], hz: ['hz'], nm: ['nm', 'nanometer'], mm: ['mm'], cm: ['cm'],
   tokens: ['token', 'tokens'],
   pt: ['point', 'points', 'pts', 'percentage'],
-  '₹': ['rupee', 'rupees', 'rs', 'inr'],
+  '₹': ['rupee', 'rupees', 'rupaye', 'rupay', 'rs', 'inr'], // hinglish-ok: unit-word list for parsing Hinglish figure text in scripts/sources (not UI)
   $: ['dollar', 'dollars', 'usd'],
   x: ['guna', 'times'],
 };
