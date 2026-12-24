@@ -10,6 +10,12 @@ import { needsText } from '../features/home/home.model.js';
 const T = STRINGS.top;
 const PAGES = Object.freeze(['home', 'videos', 'results', 'settings']);
 const H = STRINGS.home;
+const OF_VIDEOS = Object.freeze(['script', 'make', 'edit', 'review', 'post']); // the screens that make one video belong to My videos
+/** Which of the four places a route name belongs to, or null (a name the bar does not know). */
+export const currentPage = (name) => {
+  const page = name || 'home';
+  return OF_VIDEOS.includes(page) ? 'videos' : PAGES.includes(page) ? page : null;
+};
 function needsChip(n, blocks) {
   if (!(n > 0)) return '';
   const heard = blocks > 0 ? html`<span class="sr">${fmt(blocks === 1 ? H.setupBlockOne : H.setupBlockMany, { n: blocks })}</span>` : '';
@@ -33,7 +39,7 @@ export function mountTopBar(el, { onSearch = () => {}, doc = globalThis.document
     const route = parseHash(win.location.hash);
     if (!route) return; // a plain fragment (the skip link) stays on the same page
     for (const [page, link] of links) {
-      if ((route.name || 'home') === page) link?.setAttribute?.('aria-current', 'page');
+      if (currentPage(route.name) === page) link?.setAttribute?.('aria-current', 'page');
       else link?.removeAttribute?.('aria-current');
     }
   };

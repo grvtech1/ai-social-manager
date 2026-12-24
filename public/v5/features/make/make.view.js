@@ -16,7 +16,7 @@ import { playView } from './play.view.js';
 import { offAttr } from './off.js';
 
 const M = STRINGS.make;
-const MAKE_STAGE = 1; // Script, Make or Record, Edit, Post
+const MAKE_STAGE = 1; // Script, Make or Record, Edit, Check, Post
 const enc = encodeURIComponent;
 
 /** Back to My videos, the title, and the stage track with Make now and Script a link back. */

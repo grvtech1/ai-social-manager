@@ -134,7 +134,7 @@ export const STRINGS = Object.freeze({
     backToEdit: 'Back to edit',
     backToMake: 'Back to Make',
     stages: 'Stages',
-    stageNames: Object.freeze(['Script', 'Make or Record', 'Edit', 'Post']),
+    stageNames: Object.freeze(['Script', 'Make or Record', 'Edit', 'Check', 'Post']),
     where: 'Where',
     when: 'When',
     on: 'On',

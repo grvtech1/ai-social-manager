@@ -9,10 +9,10 @@ const noStyle = (out) => assert.doesNotMatch(out, /style=|onclick|onerror/i);
 const CONNECTED = { instagram: { status: 'connected' }, youtube: { status: 'connected' }, facebook: { status: 'connected' } };
 const rowsWith = (over = {}) => platformRows({ targets: ['instagram', 'youtube'], enabled: ['instagram', 'youtube', 'facebook'], accounts: CONNECTED, media: { durationS: 48 }, posts: [], pkg: null, ...over });
 
-test('the stage track: Script, Make or Record, Edit done; Post is now (DESIGN 0b point 8)', () => {
+test('the stage track: Script, Make or Record, Edit, Check done; Post is now (DESIGN 0b point 8)', () => {
   const out = String(stageTrackView());
   assert.deepEqual([...out.matchAll(/<li class="st ([a-z]+)"[^>]*>.*?<span>([^<]+)<\/span><\/li>/g)].map((m) => [m[1], m[2]]),
-    [['done', 'Script'], ['done', 'Make or Record'], ['done', 'Edit'], ['now', 'Post']]);
+    [['done', 'Script'], ['done', 'Make or Record'], ['done', 'Edit'], ['done', 'Check'], ['now', 'Post']]);
   assert.match(out, /<ol class="steps" aria-label="Stages">/);
   assert.match(out, /class="st now" aria-current="step"/);
   noStyle(out);

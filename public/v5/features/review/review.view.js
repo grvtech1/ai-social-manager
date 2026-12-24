@@ -3,18 +3,19 @@
 import { html } from '../../core/html.js';
 import { icon } from '../../ui/icons.js';
 import { STRINGS, fmt } from '../../strings/en.js';
-import { LOGO } from '../post/post.view.js';
+import { LOGO, stageTrackView, stageLinks } from '../post/post.view.js';
 import { REMAKE } from '../../strings/en.remake.js';
 import { remakePanel } from './remake.view.js';
 import { sourcesPanel } from './sources.view.js';
 
 const R = STRINGS.review;
+const CHECK_STAGE = 3; // Script, Make or Record, Edit, Check, Post
 const many = (n, forms) => fmt(n === 1 ? forms.one : forms.many, { n });
 
 /** A page with one message and the way back (and Try again after a failed load). */
 export const plainPage = (text, { retry = false } = {}) => html`<div class="wrap rv-page"><div class="board-state" role="alert"><span>${text}</span><a class="btn sm" href="#/videos">${R.back}</a>${retry ? html`<button type="button" class="btn sm" data-retry>${R.retry}</button>` : ''}</div></div>`;
 
-const topView = (m) => html`<div class="ptop"><a class="back" href="#/videos">${icon('back', { small: true })}${R.back}</a><h1 class="vt"${m.lang ? html` lang="${m.lang}"` : ''}>${m.title}</h1></div>`;
+const topView = (m) => html`<div class="ptop"><a class="back" href="#/videos">${icon('back', { small: true })}${R.back}</a><h1 class="vt"${m.lang ? html` lang="${m.lang}"` : ''}>${m.title}</h1>${stageTrackView(CHECK_STAGE, { links: stageLinks({ id: m.id }) })}</div>`;
 
 function videoView(m) {
   if (m.problem === 'noVideo' || m.problem === 'notMade') return html`<p class="empty">${m.problem === 'notMade' ? R.notMade : R.noVideo}</p>`;

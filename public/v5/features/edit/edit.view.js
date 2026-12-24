@@ -8,7 +8,7 @@ import { STRINGS, fmt } from '../../strings/en.js';
 import { stageTrackView } from '../post/post.view.js';
 
 const E = STRINGS.edit;
-const EDIT_STAGE = 2; // Script, Make or Record, Edit, Post
+const EDIT_STAGE = 2; // Script, Make or Record, Edit, Check, Post
 const UPLOAD_TYPES = 'video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm'; // what the server takes for a take_video
 
 /** The head's sentence: the AI's when its first pass is in the edit, his own otherwise. */

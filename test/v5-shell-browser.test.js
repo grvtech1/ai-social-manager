@@ -357,7 +357,7 @@ describe('v5 Home in the browser', { skip }, () => {
     assert.deepEqual(await evalJs('window.__csp'), []);
     assert.deepEqual(errors, []);
     assert.equal(await evalJs('document.querySelector(".back").getAttribute("href")'), '#/videos');
-    assert.deepEqual(await evalJs('[...document.querySelectorAll(".steps .st")].map((e) => e.textContent.trim())'), ['Script', 'Make or Record', 'Edit', '4Post']);
+    assert.deepEqual(await evalJs('[...document.querySelectorAll(".steps .st")].map((e) => e.textContent.trim())'), ['Script', 'Make or Record', 'Edit', 'Check', '5Post']);
     assert.equal(await evalJs('new Set([...document.querySelectorAll(".pgrid > *")].map((e) => Math.round(e.getBoundingClientRect().top))).size'), 1, 'preview, Where and Caption in one row');
     assert.equal(await evalJs('document.querySelectorAll(".btn.k").length'), 1, 'one main button');
     assert.equal(await evalJs('document.documentElement.scrollWidth <= innerWidth'), true, 'no sideways scroll');
