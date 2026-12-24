@@ -17,7 +17,7 @@ export const apiError = (message, { status = 400, hint } = {}) => Object.assign(
 
 const withLook = (line, look, over = {}) => ({ ...line, look, source: 'ai', pickId: 'pck_plan2', rev: line.rev + 1, ...over });
 
-/** over: { data, approved, scheduled, impl: { setLook, plan, undo, chooseHook, regenerate, looks, load } }. */
+/** over: { data, approved, scheduled, impl: { setLook, plan, undo, chooseHook, lineEdit, regenerate, looks, load }, paidVoice }. */
 export function makeEnv(over = {}) {
   const env = { data: clone(over.data ?? FIXTURE.data), approved: over.approved ?? false, scheduled: over.scheduled ?? false, log: [], redraws: 0, went: [], timers: [], impl: over.impl ?? {} };
   const rec = (name, fallback) => async (...args) => {
@@ -47,9 +47,14 @@ export function makeEnv(over = {}) {
       env.data.hooks = env.data.hooks.map((h) => ({ ...h, chosen: h.index === index }));
       return { version: 2, unchanged: false, approvalRevoked: env.approved, captionChanged: false, waitingFor: null };
     }),
+    lineEdit: rec('lineEdit', async (id, lineId, body) => {
+      env.data.lines = env.data.lines.map((l) => (l.lineId === lineId ? { ...l, narration: body.words } : l));
+      env.data.versionId = 'ver_after';
+      return { versionId: 'ver_after', versionNo: 2, queued: true, approvalTakenBack: env.approved, postsStopped: env.scheduled ? 1 : 0, dropped: [] };
+    }),
     regenerate: rec('regenerate', async () => { env.data.script = { state: 'writing', error: null, jobId: 'job_9' }; return { versionId: null }; }),
   };
-  const load = rec('load', async () => ({ looks: clone(env.data), approved: env.approved, scheduled: env.scheduled }));
+  const load = rec('load', async () => ({ looks: clone(env.data), approved: env.approved, scheduled: env.scheduled, paidVoice: over.paidVoice ?? false }));
   const timers = {
     set: (fn) => { env.timers.push(fn); return env.timers.length; },
     clear: (n) => { if (n) env.timers[n - 1] = null; },

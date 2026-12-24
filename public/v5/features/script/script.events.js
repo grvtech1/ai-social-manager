@@ -16,6 +16,10 @@ export function clickAction(el) {
   if (d.hook !== undefined) return index(d.hook) === null ? null : { type: 'hook', index: index(d.hook) };
   if (d.hk === 'confirm') return { type: 'hookConfirm' };
   if (d.hk === 'cancel') return { type: 'hookCancel' };
+  if (d.edit) return { type: 'editOpen', lineId: d.edit };
+  if (d.le === 'save') return { type: 'editSave' };
+  if (d.le === 'confirm') return { type: 'editConfirm' };
+  if (d.le === 'cancel') return { type: 'editCancel' };
   if (d.ask === 'confirm') return { type: 'askConfirm' };
   if (d.ask === 'cancel') return { type: 'askCancel' };
   if (d.chip !== undefined) return index(d.chip) === null ? null : { type: 'chip', index: index(d.chip) };
@@ -25,10 +29,11 @@ export function clickAction(el) {
   return null;
 }
 
-/** Which question is open: 'hook', 'ask' (a new script, from the box or the state panel), or null. */
+/** Which question is open: 'hook', 'ask' (a new script, from the box or the state panel), 'edit' (the words of a line), or null. */
 export function askingOf(ui) {
   if ((ui.hookStep ?? null) !== null) return 'hook';
-  return ui.askStep === 'warn' || ui.fixStep === 'warn' ? 'ask' : null;
+  if (ui.askStep === 'warn' || ui.fixStep === 'warn') return 'ask';
+  return (ui.editLine ?? null) !== null ? 'edit' : null;
 }
 
 /** The action of a key. With the look menu open: Up and Down move, Escape closes, Tab closes and lets the focus go on. Else Escape closes an open question. */
@@ -40,12 +45,12 @@ export function keyAction(ev, { menuOpen, asking = null }) {
     if (ev.key === 'Tab') return { type: 'closeMenu', prevent: false };
     return null;
   }
-  if (asking && ev.key === 'Escape') return { type: asking === 'hook' ? 'hookCancel' : 'askCancel', prevent: true };
+  if (asking && ev.key === 'Escape') return { type: { hook: 'hookCancel', edit: 'editCancel' }[asking] ?? 'askCancel', prevent: true };
   if (ev.target?.id === 'ask-text' && isSubmitKey(ev)) return { type: 'ask', prevent: true };
   return null;
 }
 
-const FOCUS_ATTRS = Object.freeze([['tag', 'data-tag'], ['pick', 'data-pick'], ['hook', 'data-hook'], ['hk', 'data-hk'], ['ask', 'data-ask'], ['chip', 'data-chip'], ['undo', 'data-undo'], ['act', 'data-act'], ['hold', 'data-hold']]);
+const FOCUS_ATTRS = Object.freeze([['tag', 'data-tag'], ['pick', 'data-pick'], ['hook', 'data-hook'], ['hk', 'data-hk'], ['ask', 'data-ask'], ['chip', 'data-chip'], ['undo', 'data-undo'], ['act', 'data-act'], ['hold', 'data-hold'], ['edit', 'data-edit'], ['le', 'data-le']]);
 const PLAIN = /^[\w-]{1,40}$/;
 
 /** A selector that finds this control again after the screen is drawn anew (so the focus stays), or null. */
@@ -66,6 +71,10 @@ export async function runAction(ctl, a) {
     case 'hook': return ctl.chooseHook(a.index);
     case 'hookConfirm': return ctl.confirmHook();
     case 'hookCancel': return ctl.cancelHook();
+    case 'editOpen': return ctl.openEdit(a.lineId);
+    case 'editSave': return ctl.saveEdit();
+    case 'editConfirm': return ctl.confirmEdit();
+    case 'editCancel': return ctl.cancelEdit();
     case 'askConfirm': return ctl.askConfirm();
     case 'askCancel': return ctl.askCancel();
     case 'chip': return ctl.askChip(a.index);

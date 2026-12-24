@@ -73,12 +73,14 @@ const hookPickOf = (p) => (p && typeof p === 'object' ? Object.freeze({ reason: 
 /**
  * data = the answer's `data` (the v2 transport already unwraps { ok, data, error }).
  * approval = { approved, scheduled } from the video page: the looks answer does not carry it, and it decides the "needs a new OK" strips.
+ * paidVoice = the voice of this video may be paid for again by a new render (the hand edit of a line says so before it saves).
  */
-export function fromLooks(data, { approved = false, scheduled = false } = {}) {
+export function fromLooks(data, { approved = false, scheduled = false, paidVoice = false } = {}) {
   const d = data && typeof data === 'object' && !Array.isArray(data) && data.script ? data : null;
   const lines = d ? array(d.lines).filter((l) => l && typeof l.lineId === 'string' && l.lineId).map(lineOf) : [];
   return Object.freeze({
     script: scriptOf(d?.script),
+    versionId: orNull(d?.versionId),
     title: text(d?.title),
     lang: langAttr(d?.lang),
     madeAs: d?.madeAs === 'face' ? 'face' : 'ai',
@@ -91,5 +93,6 @@ export function fromLooks(data, { approved = false, scheduled = false } = {}) {
     hookPick: hookPickOf(d?.hookPick),
     looks: Object.freeze(array(d?.looks).filter((l) => l && typeof l.key === 'string').map(lookOf)),
     approval: Object.freeze({ approved: approved === true, scheduled: scheduled === true }),
+    voice: Object.freeze({ paid: paidVoice === true }),
   });
 }

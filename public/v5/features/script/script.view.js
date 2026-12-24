@@ -1,6 +1,6 @@
 // App v5 P1B (PR B4): the whole Script screen as markup. Pure: state (script.data.js fromLooks) + ui in, markup out.
 // ui (all optional): menu, lineErrors, lineBusy, planning, undone, hookStep, hookBusy, hookMessage, hookError,
-// askText, askStep, askBusy, askError, stateBusy. The route (P1B B5) keeps `ui` and redraws.
+// askText, askStep, askBusy, askError, stateBusy, editLine, editText, editStep, editBusy, editError, editMessage. The route (P1B B5) keeps `ui` and redraws.
 import { html } from '../../core/html.js';
 import { icon } from '../../ui/icons.js';
 import { STRINGS } from '../../strings/en.js';
@@ -36,5 +36,5 @@ export function scriptView(state, ui = {}, { id }) {
   const notes = lookNotes(state, { planning: ui.planning === true, undone: ui.undone === true });
   return html`<div class="script-page">${top}${headView(state)}
 <div class="sgrid">${hooksView(state, ui)}<section class="lpanel" aria-labelledby="ln-title"><div class="lh"><h3 id="ln-title">${S.linesTitle}</h3><span class="muted">${S.linesNote} · ${S.timesNote}</span></div>
-${lookNotesView(notes, { canWrite: state.canWrite })}${ui.noteMessage ? html`<p class="say" role="status" aria-live="polite">${ui.noteMessage}</p>` : ''}${ui.noteError ? html`<p class="say bad" role="alert">${ui.noteError}</p>` : ''}${linesView(state, ui)}${askView(state, ui)}</section></div></div>`;
+${lookNotesView(notes, { canWrite: state.canWrite })}${ui.noteMessage ? html`<p class="say" role="status" aria-live="polite">${ui.noteMessage}</p>` : ''}${ui.noteError ? html`<p class="say bad" role="alert">${ui.noteError}</p>` : ''}${ui.editMessage ? html`<p class="say" role="status" aria-live="polite">${ui.editMessage}</p>` : ''}${linesView(state, ui)}${askView(state, ui)}</section></div></div>`;
 }

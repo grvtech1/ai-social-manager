@@ -8,6 +8,7 @@ import { aiPick } from '../../ui/ai-pick.js';
 import { STRINGS, fmt } from '../../strings/en.js';
 import { LOOKS } from '../home/home.model.js';
 import { menuLooks, roleText, clock } from './lines.model.js';
+import { lineEditView } from './line-edit.view.js';
 
 const S = STRINGS.script;
 const BY_KEY = Object.freeze(Object.fromEntries(LOOKS.map((l) => [l.key, l])));
@@ -33,17 +34,18 @@ const tagView = (line, open, off) => {
   return html`<button type="button" class="tag ${look.tag}" data-look="${look.key}" data-tag="${line.lineId}"${aria} aria-label="${fmt(S.tagAria, { n: line.n, look: look.label })}"${dis}>${look.label}</button>`;
 };
 
-function rowView(state, line, { menu, lineErrors, lineBusy }) {
+function rowView(state, line, ui) {
+  const { menu = null, lineErrors = {}, lineBusy = null } = ui;
   const open = menu?.lineId === line.lineId;
   const role = roleText(line.role);
   const error = lineErrors[line.lineId];
   const off = !state.canWrite || lineBusy === line.lineId;
-  return html`<div class="ln${line.role === 'hook' ? ' hot' : ''}" role="listitem" data-line="${line.lineId}"><span class="n">${line.n}</span><span class="tm">${clock(line.at)}</span><div class="say"><span class="tw"${lang(state.lang)}>${line.narration}</span>${role ? html`<small class="role">${role}</small>` : ''}${line.unknownLook ? html`<small class="why">${S.otherLookNote}</small>` : line.source === 'ai' && line.reason ? html`<small class="why">${line.reason}</small>` : ''}${error ? html`<p class="say bad" role="alert">${error}</p>` : ''}</div><div class="lk">${tagView(line, open, off)}${line.source === 'owner' ? html`<span class="own">${S.own}</span>` : ''}${frameView(line.frame)}${open ? menuView(state, line, menu.active ?? line.look) : ''}</div></div>`;
+  return html`<div class="ln${line.role === 'hook' ? ' hot' : ''}" role="listitem" data-line="${line.lineId}"><span class="n">${line.n}</span><span class="tm">${clock(line.at)}</span><div class="say"><span class="tw"${lang(state.lang)}>${line.narration}</span>${role ? html`<small class="role">${role}</small>` : ''}${line.unknownLook ? html`<small class="why">${S.otherLookNote}</small>` : line.source === 'ai' && line.reason ? html`<small class="why">${line.reason}</small>` : ''}${error ? html`<p class="say bad" role="alert">${error}</p>` : ''}${lineEditView(state, line, ui)}</div><div class="lk">${tagView(line, open, off)}${line.source === 'owner' ? html`<span class="own">${S.own}</span>` : ''}${frameView(line.frame)}${open ? menuView(state, line, menu.active ?? line.look) : ''}</div></div>`;
 }
 
 /** Every line in script order. */
-export function linesView(state, { menu = null, lineErrors = {}, lineBusy = null } = {}) {
-  return html`<div class="lines" role="list">${state.lines.map((line) => rowView(state, line, { menu, lineErrors, lineBusy }))}</div>`;
+export function linesView(state, ui = {}) {
+  return html`<div class="lines" role="list">${state.lines.map((line) => rowView(state, line, ui))}</div>`;
 }
 
 const noteView = (note, canWrite) => {

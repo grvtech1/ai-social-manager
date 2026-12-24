@@ -18,11 +18,14 @@ const MAX_POLLS = 36; // 3 minutes of waiting for a script that is still being w
 
 const plainPage = (text, { retry = false } = {}) => String(html`<div class="wrap script-page"><div class="board-state" role="alert"><span>${text}</span>${retry ? html`<button type="button" class="btn sm" data-act="reload">${S.retryLoad}</button>` : ''}<a class="btn sm" href="#/videos">${S.back}</a></div></div>`);
 
+// The boxes he types in: a redraw keeps the caret where it was.
+const TEXT_BOXES = Object.freeze(['ask-text', 'le-text']);
+
 /** Focus and caret of the control in use, read before a redraw: { sel, caret } or null. */
 const focusOf = (view) => {
   const active = document.activeElement;
   if (!view.contains(active)) return null;
-  return { sel: focusSelector(active), caret: active.id === 'ask-text' ? [active.selectionStart, active.selectionEnd] : null };
+  return { sel: focusSelector(active), caret: TEXT_BOXES.includes(active.id) ? [active.selectionStart, active.selectionEnd] : null };
 };
 
 /** Puts the focus back: the controller's hint when its control can take it now, else the control he was using. */
@@ -31,7 +34,7 @@ function restoreFocus(view, ctl, kept) {
   const el = sel ? view.querySelector(sel) : null;
   if (!el || el.disabled) return;
   focusInPlace(el);
-  if (kept?.caret && el.id === 'ask-text' && kept.caret[0] !== null) el.setSelectionRange(kept.caret[0], kept.caret[1]);
+  if (kept?.caret && TEXT_BOXES.includes(el.id) && kept.caret[0] !== null) el.setSelectionRange(kept.caret[0], kept.caret[1]);
 }
 
 /** Clicks, keys and typing on the screen become controller calls. All listeners go when `signal` aborts. */
@@ -41,7 +44,7 @@ export function wireEvents(view, ctl, signal) {
     if (ctl.ui.menu && !ev.target.closest('.lmenu, [data-tag]')) ctl.closeMenu({ focus: false }); // a click elsewhere: the focus stays where it went
     const a = clickAction(ev.target.closest('button'));
     if (!a) return;
-    if (['plan', 'hook', 'undo'].includes(a.type) || (a.type === 'fix' && a.action !== 'reload')) {
+    if (['plan', 'hook', 'undo', 'editConfirm'].includes(a.type) || (a.type === 'fix' && a.action !== 'reload')) {
       if (!allow(JSON.stringify(a))) return;
     }
     runAction(ctl, a);
@@ -58,6 +61,7 @@ export function wireEvents(view, ctl, signal) {
   }, { signal });
   view.addEventListener('input', (ev) => {
     if (ev.target.id === 'ask-text') ctl.askInput(ev.target.value); // no redraw: the caret stays where he types
+    if (ev.target.id === 'le-text') ctl.editInput(ev.target.value);
   }, { signal });
 }
 

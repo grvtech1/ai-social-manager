@@ -107,3 +107,24 @@ test('keyAction: Escape closes the open question, the hook one or the new script
   assert.equal(askingOf({ askStep: 'warn' }), 'ask');
   assert.equal(askingOf({ fixStep: 'warn' }), 'ask');
 });
+
+test('hand edit of a line: its buttons, Escape and the focus selector', async () => {
+  assert.deepEqual(clickAction(el({ edit: 's3' })), { type: 'editOpen', lineId: 's3' });
+  assert.deepEqual(clickAction(el({ le: 'save' })), { type: 'editSave' });
+  assert.deepEqual(clickAction(el({ le: 'confirm' })), { type: 'editConfirm' });
+  assert.deepEqual(clickAction(el({ le: 'cancel' })), { type: 'editCancel' });
+  assert.equal(clickAction(el({ le: 'weird' })), null);
+  assert.equal(clickAction(el({ edit: 's3' }, { disabled: true })), null);
+  assert.equal(askingOf({ editLine: 's3' }), 'edit');
+  assert.equal(askingOf({ editLine: null }), null);
+  assert.equal(askingOf({ hookStep: 1, editLine: 's3' }), 'hook', 'an open hook question comes first');
+  assert.deepEqual(keyAction({ key: 'Escape' }, { menuOpen: false, asking: 'edit' }), { type: 'editCancel', prevent: true });
+  assert.equal(focusSelector({ dataset: { edit: 's3' } }), '[data-edit="s3"]');
+  assert.equal(focusSelector({ dataset: { le: 'save' } }), '[data-le="save"]');
+  assert.equal(focusSelector({ dataset: {}, id: 'le-text' }), '#le-text');
+  const calls = [];
+  const rec = (name) => (...a) => { calls.push([name, ...a]); };
+  const ctl = { openEdit: rec('openEdit'), saveEdit: rec('saveEdit'), confirmEdit: rec('confirmEdit'), cancelEdit: rec('cancelEdit') };
+  for (const a of [{ type: 'editOpen', lineId: 's3' }, { type: 'editSave' }, { type: 'editConfirm' }, { type: 'editCancel' }]) await runAction(ctl, a);
+  assert.deepEqual(calls, [['openEdit', 's3'], ['saveEdit'], ['confirmEdit'], ['cancelEdit']]);
+});
