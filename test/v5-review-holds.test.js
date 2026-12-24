@@ -17,14 +17,14 @@ function world({ remakeBlocked = '', sourcesBlocked = '', changeBlocked = '' } =
 
 test('the OK on its way holds Check again, the sources and the Change panel', () => {
   const w = world();
-  w.holds.approve.onBusy(true);
+  w.holds.first.onBusy(true);
   assert.deepEqual(w.log, ['remake:true', 'sources:true', 'change:true']);
 });
 
 test('Approve may not go while Reject is on its way, nor while work on the video runs, each with its own sentence', () => {
-  assert.equal(world({ changeBlocked: D.busyElsewhere }).holds.approve.blocked(), D.busyElsewhere);
-  assert.equal(world({ remakeBlocked: REMAKE.blocked }).holds.approve.blocked(), REMAKE.blocked);
-  assert.equal(world().holds.approve.blocked(), '');
+  assert.equal(world({ changeBlocked: D.busyElsewhere }).holds.first.blocked(), D.busyElsewhere);
+  assert.equal(world({ remakeBlocked: REMAKE.blocked }).holds.first.blocked(), REMAKE.blocked);
+  assert.equal(world().holds.first.blocked(), '');
 });
 
 test('Reject may not go while work on the video runs, but its own flag does not hold it', () => {
@@ -43,7 +43,7 @@ test('Reject on its way holds Check again and the sources, not itself; when it e
 
 test('a panel that is not mounted (a layout without it) holds nothing and breaks nothing', () => {
   const holds = createHolds({ host: { unsay() {} }, remake: () => null, sources: () => null, change: () => null });
-  assert.equal(holds.approve.blocked(), '');
+  assert.equal(holds.first.blocked(), '');
   assert.equal(holds.change.blocked(), '');
-  assert.doesNotThrow(() => { holds.approve.onBusy(true); holds.change.onBusy(false); });
+  assert.doesNotThrow(() => { holds.first.onBusy(true); holds.change.onBusy(false); });
 });

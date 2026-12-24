@@ -60,7 +60,7 @@ export function mount(view, route) {
     remake = mountRemake(view.querySelector('[data-remake-panel]'), { ...ctx, onFree: () => { host.unsay(REMAKE.blocked); sources?.unsay(); change?.settled(); } });
     sources = mountSources(view.querySelector('[data-sources-body]'), { ...ctx, done: confirmed, followed: Boolean(remake), blocked: () => remake?.blocked() ?? '', onBusy: (v) => remake?.onBusy(v), onDone: () => { confirmed = true; } });
     confirmed = false;
-    host.mount((i) => view.querySelector(`#rv-slot-${i}`), { ...ctx, blocked: holds.approve.blocked, onBusy: holds.approve.onBusy });
+    host.mount((i) => view.querySelector(`#rv-slot-${i}`), { ...ctx, blocked: holds.first.blocked, onBusy: holds.first.onBusy });
     // The panel's Reject holds the other boxes while it is on its way; the OK on its way holds the panel.
     change = mountChange(view.querySelector('[data-change-panel]'), { ...ctx, model, onDone: (text) => { notice = text; }, blocked: holds.change.blocked, onBusy: holds.change.onBusy });
     dock = mountDock(view.querySelector('.rv-watch'));
