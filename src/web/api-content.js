@@ -28,7 +28,7 @@ import { insideDir } from '../core/safe-paths.js';
 import { getAccount } from '../publishing/oauth.js';
 import { qcAfterPrivacyTick } from '../qc/run.js';
 import { numbersDue } from '../analytics/manual-numbers.js';
-import { saveOwnerEdit } from '../content/finished-reel.js';
+import { notAppliedNote, saveOwnerEdit } from '../content/finished-reel.js';
 import { holdIfWaiting, onAssetUploaded, recordingNeededFor } from '../content/presenter-actions.js';
 import { noteRecordingNotStarted, queueUploadChain, routeRecording, routesThroughAiEdit, takeUploadStartsChain } from '../content/recording-route.js';
 import { STUDIO_GRADE_NAMES } from '../content/package-schema.js';
@@ -595,14 +595,16 @@ export function registerContent(router, ctx) {
     // sends his recording to Kaggle); any other recording uploaded for a video is used straight away (new version + render).
     const settings = getSettings();
     const viaRecorder = q.kind === 'presenter_video' && q.via === 'recorder' && !req.viaPhone && routesThroughAiEdit(settings, secrets);
-    const applied = (viaRecorder ? routeRecording(db, settings, saved, { focusY, background, studioGrade }) : null) ?? onAssetUploaded(db, settings, saved, { focusY, background, studioGrade });
+    // For a finished reel it is only kept: used, it would replace the video with an app render.
+    const notApplied = notAppliedNote(db, saved);
+    const applied = notApplied ? null : (viaRecorder ? routeRecording(db, settings, saved, { focusY, background, studioGrade }) : null) ?? onAssetUploaded(db, settings, saved, { focusY, background, studioGrade });
     // Takes he adds for a video on the laptop: AI Edit transcribes, chooses and joins them by itself (from the phone
     // they wait for the laptop, as a Studio recording does).
     const take = { kind: q.kind, contentId: saved.content_id, viaPhone: req.viaPhone };
-    const chain = takeUploadStartsChain(db, settings, secrets, take) ? queueUploadChain(db, saved.content_id, { takeId: saved.id }) : null;
+    const chain = !notApplied && takeUploadStartsChain(db, settings, secrets, take) ? queueUploadChain(db, saved.content_id, { takeId: saved.id }) : null;
     // A video started from his recording (P1C) whose chain does not start says what to do, here and on the video.
-    const waits = chain ? null : noteRecordingNotStarted(db, settings, secrets, take);
-    ok(res, { ...saved, applied, ...(chain ? { aiEditStarts: chain.run_after } : {}), ...(waits ? { aiEditWaits: waits } : {}) }, 201);
+    const waits = chain || notApplied ? null : noteRecordingNotStarted(db, settings, secrets, take);
+    ok(res, { ...saved, applied, ...(notApplied ? { notApplied } : {}), ...(chain ? { aiEditStarts: chain.run_after } : {}), ...(waits ? { aiEditWaits: waits } : {}) }, 201);
   }, { raw: true });
   router.post('/api/assets/:id/privacy-checked', (req, res, { id }) => {
     if (!db.get('SELECT id FROM assets WHERE id = ?', id)) throw notFound('Asset');

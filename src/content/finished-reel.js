@@ -36,6 +36,11 @@ export function assertNotFinished(db, contentId) {
   if (currentReel(db, contentId)) throw conflict(REFUSAL.baked, CAN_CHANGE);
 }
 
+const RECORDINGS = new Set(['presenter_video', 'avatar_video', 'audio_narration', 'take_video']);
+
+/** What to say when a recording uploaded for a finished reel is only saved (`asset`: its row); null when it is used as always. */
+export const notAppliedNote = (db, asset) => (asset.content_id && RECORDINGS.has(asset.kind) && currentReel(db, asset.content_id) ? `Saved, not applied. ${REFUSAL.baked}.` : null);
+
 export function assertReelFile(reel) {
   if (!reel.video_path || !fs.existsSync(reel.video_path)) throw conflict('The finished video file is missing', 'Import the finished video again, then change its words.');
 }

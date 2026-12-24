@@ -183,7 +183,7 @@ export async function openPresenter(item, refresh) {
             if (!root.querySelector('[name=consent]').checked) throw new Error('Confirm that this is you');
             // The face centre you marked on the clip's frame goes with it (one version, one render).
             const a = await upload(f, m === 'avatar' ? 'avatar_video' : 'presenter_video', item.id, true, { focus_y: String(clipFocus()), ...(m === 'camera' ? { background: root.querySelector('[name=background]').value, studio_grade: root.querySelector('[name=studioGrade]').value } : {}) });
-            toast(a.applied?.waitingFor ? `Saved — waiting for ${a.applied.waitingFor}` : 'Clip uploaded — rendering with it now');
+            toast(a.notApplied ? a.notApplied : a.applied?.waitingFor ? `Saved — waiting for ${a.applied.waitingFor}` : 'Clip uploaded — rendering with it now');
             close();
             await refresh();
             return;
@@ -718,7 +718,7 @@ export function openRecorder(item, pkg, refresh) {
             (f) => { status.textContent = f < 1 ? `Uploading… ${Math.round(f * 100)} % — keep this page open` : 'Uploaded — saving…'; })
           : await upload(new File([blob], `narration-${item.id}.webm`, { type: 'audio/webm' }), 'audio_narration', item.id, true, extra);
         close();
-        toast(a.applied?.waitingFor ? `Saved — waiting for ${a.applied.waitingFor}`
+        toast(a.notApplied ? a.notApplied : a.applied?.waitingFor ? `Saved — waiting for ${a.applied.waitingFor}`
           : a.applied?.aiEdit ? 'Your recording is in — AI Edit is cutting it line by line (Kaggle, about 15–20 min), then it renders. Studio → AI Edit shows each step.'
             : cam ? 'Your camera clip is in — rendering the face-first video now' : 'Your voice is in — rendering now (jump cuts + captions of what you said)');
         await refresh();

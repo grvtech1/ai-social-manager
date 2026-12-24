@@ -101,7 +101,7 @@ function proposalInstead({ db, settings, contentId, request }) {
  * on, an unreadable draft.
  */
 export function chatToDraft({ db, settings, contentId, request, parseRequest }) {
-  editablePackage(db, contentId); // a live video is refused, as the chat always did
+  editablePackage(db, contentId, { draft: true }); // a live video is refused, as the chat always did
   // The rules cost no AI: here only what the version is (a baked reel) is checked; the billed route is refused by requestProposal.
   const { aiMode: _billed, ...origin } = baseFacts(db, settings, contentId);
   const why = refusalFor(origin);

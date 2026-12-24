@@ -9,6 +9,7 @@ import { aiConfigured, structuredCall, untrusted, UNTRUSTED_RULE } from '../ai/l
 import { visualSchema } from '../content/package-schema.js';
 import { addVersion, createContentItem, currentVersion, getItem } from '../content/store.js';
 import { enqueue } from '../jobs/queue.js';
+import { assertNotFinished } from '../content/finished-reel.js';
 import { conflict, invalid, MissingRequirementError } from '../core/errors.js';
 import { truncate } from '../core/util.js';
 import { HUMAN_STYLE_RULES } from './human-style.js';
@@ -52,6 +53,7 @@ export function rewritableScene(db, contentId, sceneId) {
   if (['uploading', 'published'].includes(item.state)) throw conflict(`Cannot rewrite while the video is ${item.state}`);
   const version = currentVersion(db, contentId);
   if (!version) throw conflict('This video has no script yet');
+  assertNotFinished(db, contentId);
   const pkg = version.package;
   const idx = pkg.scenes.findIndex((s) => s.id === sceneId);
   if (idx < 0) throw invalid('Unknown scene');
@@ -103,6 +105,7 @@ export function withRewrittenScene(pkg, idx, data) {
 
 /** A rewrite's result: the new version, then the render. */
 export function applySceneRewrite(db, contentId, next, { createdBy, note }) {
+  assertNotFinished(db, contentId);
   const v = addVersion(db, contentId, next, { createdBy, note, actor: 'owner' });
   enqueue(db, { type: 'content.render', payload: { contentId, chain: true }, idempotencyKey: `render:${v.id}`, maxAttempts: 2 });
   return v;
