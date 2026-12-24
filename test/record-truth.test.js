@@ -8,6 +8,7 @@ import { setupScript } from './looks-make-helpers.js';
 import { recordTruth } from '../src/content/record-truth.js';
 import { takeUploadStartsChain } from '../src/content/recording-route.js';
 import { TAKE_KIND } from '../src/content/takes-job.js';
+import { keyNameOf } from '../src/content/record-truth.js';
 
 const KAGGLE = { has: (n) => n === 'kaggle_api_token', get: async () => 'KGAT_test' };
 const NONE = { has: () => false, get: async () => null };
@@ -16,26 +17,28 @@ const DG = { has: (n) => n === 'kaggle_api_token' || n === 'deepgram_api_key', g
 const NO_WHISPER = () => false;
 
 const TABLE = [
-  ['Kaggle for the sound, cloud rendering on', { cloud: { enabled: true } }, KAGGLE, WHISPER, {}, { soundGoes: 'kaggle', rendersInCloud: true, voiceHeard: 'pc', why: null }],
-  ['timing is faster-whisper and ready: the sound stays on this PC, the cloud still renders', { cloud: { enabled: true }, production: { timing: { method: 'faster-whisper' } } }, KAGGLE, WHISPER, {}, { soundGoes: 'pc', rendersInCloud: true, voiceHeard: 'pc', why: null }],
-  ['faster-whisper and no cloud: all on this PC', { cloud: { enabled: false }, production: { timing: { method: 'faster-whisper' } } }, NONE, WHISPER, {}, { soundGoes: 'pc', rendersInCloud: false, voiceHeard: 'pc', why: null }],
-  ['faster-whisper chosen but not set up: nothing starts', { cloud: { enabled: false }, production: { timing: { method: 'faster-whisper' } } }, NONE, NO_WHISPER, {}, { soundGoes: 'nowhere', rendersInCloud: false, voiceHeard: 'pc', why: 'noSpeech' }],
-  ['the cloud off: nothing leaves', { cloud: { enabled: false } }, KAGGLE, WHISPER, {}, { soundGoes: 'nowhere', rendersInCloud: false, voiceHeard: 'pc', why: 'noSpeech' }],
-  ['no Kaggle token: the cloud cannot be used', { cloud: { enabled: true } }, NONE, WHISPER, {}, { soundGoes: 'nowhere', rendersInCloud: false, voiceHeard: 'pc', why: 'noSpeech' }],
-  ['Join recordings by themselves off: the take is only saved, a render may still go to the cloud', { cloud: { enabled: true }, aiEdit: { fromRecorder: false } }, KAGGLE, WHISPER, {}, { soundGoes: 'nowhere', rendersInCloud: true, voiceHeard: 'pc', why: 'off' }],
-  ['the points engine: not started', { cloud: { enabled: true }, aiEdit: { engine: 'points' } }, KAGGLE, WHISPER, {}, { soundGoes: 'nowhere', rendersInCloud: true, voiceHeard: 'pc', why: 'points' }],
-  ['from the phone: never sent', { cloud: { enabled: true } }, KAGGLE, WHISPER, { viaPhone: true }, { soundGoes: 'nowhere', rendersInCloud: true, voiceHeard: 'pc', why: 'phone' }],
-  ['Deepgram chosen and its key saved: the voice goes to Deepgram', { cloud: { enabled: true }, production: { timing: { method: 'deepgram' } } }, DG, WHISPER, {}, { soundGoes: 'kaggle', rendersInCloud: true, voiceHeard: 'deepgram', why: null }],
-  ['Deepgram chosen but no key: this PC hears it', { cloud: { enabled: true }, production: { timing: { method: 'deepgram' } } }, KAGGLE, WHISPER, {}, { soundGoes: 'kaggle', rendersInCloud: true, voiceHeard: 'pc', why: null }],
-  ['timing estimate: nobody hears the voice', { cloud: { enabled: false }, production: { timing: { method: 'estimate' } } }, NONE, WHISPER, {}, { soundGoes: 'nowhere', rendersInCloud: false, voiceHeard: 'nowhere', why: 'noSpeech' }],
+  ['Kaggle for the sound, cloud rendering on', { cloud: { enabled: true } }, KAGGLE, WHISPER, {}, { soundGoes: 'kaggle', rendersInCloud: true, voiceHeard: 'pc', voiceMakes: true, why: null }],
+  ['timing is faster-whisper and ready: the sound stays on this PC, the cloud still renders', { cloud: { enabled: true }, production: { timing: { method: 'faster-whisper' } } }, KAGGLE, WHISPER, {}, { soundGoes: 'pc', rendersInCloud: true, voiceHeard: 'pc', voiceMakes: true, why: null }],
+  ['faster-whisper and no cloud: all on this PC', { cloud: { enabled: false }, production: { timing: { method: 'faster-whisper' } } }, NONE, WHISPER, {}, { soundGoes: 'pc', rendersInCloud: false, voiceHeard: 'pc', voiceMakes: true, why: null }],
+  ['faster-whisper chosen but not set up: nothing starts', { cloud: { enabled: false }, production: { timing: { method: 'faster-whisper' } } }, NONE, NO_WHISPER, {}, { soundGoes: 'nowhere', rendersInCloud: false, voiceHeard: 'pc', voiceMakes: true, why: 'noSpeech' }],
+  ['the cloud off: nothing leaves', { cloud: { enabled: false } }, KAGGLE, WHISPER, {}, { soundGoes: 'nowhere', rendersInCloud: false, voiceHeard: 'pc', voiceMakes: true, why: 'noSpeech' }],
+  ['no Kaggle token: the cloud cannot be used', { cloud: { enabled: true } }, NONE, WHISPER, {}, { soundGoes: 'nowhere', rendersInCloud: false, voiceHeard: 'pc', voiceMakes: true, why: 'noSpeech' }],
+  ['Join recordings by themselves off: the take is only saved, a render may still go to the cloud', { cloud: { enabled: true }, aiEdit: { fromRecorder: false } }, KAGGLE, WHISPER, {}, { soundGoes: 'nowhere', rendersInCloud: true, voiceHeard: 'pc', voiceMakes: true, why: 'off' }],
+  ['the points engine: not started', { cloud: { enabled: true }, aiEdit: { engine: 'points' } }, KAGGLE, WHISPER, {}, { soundGoes: 'nowhere', rendersInCloud: true, voiceHeard: 'pc', voiceMakes: true, why: 'points' }],
+  ['from the phone: never sent', { cloud: { enabled: true } }, KAGGLE, WHISPER, { viaPhone: true }, { soundGoes: 'nowhere', rendersInCloud: true, voiceHeard: 'pc', voiceMakes: true, why: 'phone' }],
+  ['Deepgram chosen and its key saved: the voice goes to Deepgram', { cloud: { enabled: true }, production: { timing: { method: 'deepgram' } } }, DG, WHISPER, {}, { soundGoes: 'kaggle', rendersInCloud: true, voiceHeard: 'deepgram', voiceMakes: true, why: null }],
+  ['Deepgram chosen but no key: this PC hears it', { cloud: { enabled: true }, production: { timing: { method: 'deepgram' } } }, KAGGLE, WHISPER, {}, { soundGoes: 'kaggle', rendersInCloud: true, voiceHeard: 'pc', voiceMakes: true, why: null }],
+  ['timing estimate: nobody hears the voice', { cloud: { enabled: false }, production: { timing: { method: 'estimate' } } }, NONE, WHISPER, {}, { soundGoes: 'nowhere', rendersInCloud: false, voiceHeard: 'nowhere', voiceMakes: true, why: 'noSpeech' }],
 ];
 
 for (const [name, patch, secrets, whisper, extra, want] of TABLE) {
   test(`record truth: ${name}`, () => {
-    const f = setupScript();
+    const f = setupScript({ presenter: null });
     const settings = settingsFor(f.db, patch);
     const got = recordTruth(f.db, settings, secrets, { contentId: f.item.id, ...extra }, { whisperReady: whisper, whisperOff: (s) => s.production.timing?.method === 'estimate' });
-    assert.deepEqual(got, want);
+    const { keys, ...rest } = got;
+    assert.deepEqual(rest, want);
+    assert.deepEqual(keys, { camera: `${got.soundGoes}|${got.rendersInCloud}`, voice: `${got.voiceHeard}|${got.rendersInCloud}|${got.voiceMakes}` });
     // The answer and the real rule never disagree about whether the sound is sent at all.
     const starts = takeUploadStartsChain(f.db, settings, secrets, { kind: TAKE_KIND, contentId: f.item.id, viaPhone: extra.viaPhone ?? false }, whisper);
     assert.equal(got.soundGoes !== 'nowhere', starts);
@@ -54,4 +57,27 @@ test('record truth: it reads and writes nothing', () => {
   const before = JSON.stringify(f.db.all('SELECT id FROM jobs'));
   recordTruth(f.db, settingsFor(f.db, { cloud: { enabled: true } }), KAGGLE, { contentId: f.item.id }, { whisperReady: WHISPER });
   assert.equal(JSON.stringify(f.db.all('SELECT id FROM jobs')), before);
+});
+
+test('record truth: a voice is only kept (the video is not made again) when approved, or built on a camera clip', () => {
+  const settings = (db) => settingsFor(db, { cloud: { enabled: true } });
+  const plain = setupScript({ presenter: null });
+  assert.equal(recordTruth(plain.db, settings(plain.db), KAGGLE, { contentId: plain.item.id }, { whisperReady: WHISPER }).voiceMakes, true);
+  const locked = setupScript({ presenter: null });
+  locked.db.run("UPDATE content_items SET state = 'approved' WHERE id = ?", locked.item.id);
+  assert.equal(recordTruth(locked.db, settings(locked.db), KAGGLE, { contentId: locked.item.id }, { whisperReady: WHISPER }).voiceMakes, false);
+  const clip = setupScript();
+  assert.equal(recordTruth(clip.db, settings(clip.db), KAGGLE, { contentId: clip.item.id }, { whisperReady: WHISPER }).voiceMakes, false, 'the face presenter is a camera clip');
+});
+
+test('record truth: the key of each kind changes only when something that kind depends on changes', () => {
+  const f = setupScript({ presenter: null });
+  const at = (patch, secrets = KAGGLE) => recordTruth(f.db, settingsFor(f.db, patch), secrets, { contentId: f.item.id }, { whisperReady: WHISPER, whisperOff: () => false }).keys;
+  const base = at({ cloud: { enabled: true } });
+  assert.notEqual(at({ cloud: { enabled: true }, aiEdit: { fromRecorder: false } }).camera, base.camera, 'switching Join recordings by themselves off changes the camera key');
+  assert.equal(at({ cloud: { enabled: true }, aiEdit: { fromRecorder: false } }).voice, base.voice, 'and not the voice key');
+  assert.notEqual(at({ cloud: { enabled: false } }).voice, base.voice);
+  assert.equal(keyNameOf('audio_narration'), 'voice');
+  assert.equal(keyNameOf(TAKE_KIND), 'camera');
+  assert.equal(keyNameOf('presenter_video'), null);
 });
