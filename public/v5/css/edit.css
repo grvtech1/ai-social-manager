@@ -10,7 +10,6 @@
 .ehead h1 { font-size: 30px; font-weight: 900; letter-spacing: -.02em; line-height: 1.1; }
 .ehead .hl { min-width: 0; flex: 1 1 420px; }
 .ehead .row { display: flex; gap: 10px; flex-wrap: wrap; justify-content: flex-end; }
-.ehead .row .btn { min-height: 44px; }
 .ehead .row .btn:hover { transform: none; box-shadow: 0 2px 0 var(--ink); }
 .ehead .confirm { max-width: 460px; }
 .eband { margin-bottom: 12px; }
@@ -31,12 +30,12 @@
 
 /* preview */
 .epv .phone { width: 100%; }
-.vbar { display: grid; grid-template-columns: 38px minmax(0, 1fr) auto; gap: 10px; align-items: center; margin-top: 10px; }
-.pb { width: 38px; height: 38px; border-radius: 99px; background: var(--card); border: 1.5px solid var(--ink); display: grid; place-items: center; }
+.vbar { display: grid; grid-template-columns: var(--ctl) minmax(0, 1fr) auto; gap: 10px; align-items: center; margin-top: 10px; }
+.pb { width: var(--ctl); height: var(--ctl); border-radius: 99px; background: var(--card); border: 1.5px solid var(--ink); display: grid; place-items: center; }
 .pg { width: 100%; height: 4px; display: block; }
 .pg .bg { fill: var(--line); }
 .pg .fg { fill: var(--ink); }
-.vbar .tm { font-family: Mono, monospace; font-size: 12px; color: var(--muted); }
+.vbar .tm { font-family: Mono, monospace; font-size: var(--fs-help); color: var(--muted); }
 .epv .meta { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; }
 .chip.len { background: var(--card); color: var(--ink); border: 1px solid var(--line); }
 .caps { margin-top: 12px; }
@@ -46,26 +45,26 @@
 .ewin .btn[aria-busy="true"] { background: var(--yellow); border: 1.5px solid var(--ink); color: var(--ink); cursor: default; transform: none; }
 .ewin-say { font-size: 13px; color: var(--muted); }
 .ewin-say.bad { color: var(--red); font-weight: 700; }
-.ewin-note { font-size: 12.5px; color: var(--ink); background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; }
+.ewin-note { font-size: var(--fs-help); color: var(--ink); background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; }
 .epv .ewin-phone { width: 100%; }
-.ewin-at { font-family: Mono, monospace; font-size: 12px; color: var(--muted); }
-.caps p { font-size: 12px; color: var(--muted); margin-bottom: 6px; font-weight: 700; }
+.ewin-at { font-family: Mono, monospace; font-size: var(--fs-help); color: var(--muted); }
+.caps p { font-size: var(--fs-help); color: var(--muted); margin-bottom: 6px; font-weight: 700; }
 .caps .seg { display: flex; width: 100%; }
 .caps .seg button { flex: 1; }
 .caps .seg button[aria-pressed="true"] { background: var(--card); color: var(--ink); box-shadow: 0 1px 2px rgba(17,17,17,.12); }
 /* Editor 3a + 3b: caption place buttons and the sound levels (Quieter, value, Louder), under the video */
-.enote { font-size: 12px; color: var(--muted); margin-top: 6px; }
+.enote { font-size: var(--fs-help); color: var(--muted); margin-top: 6px; }
 .emix { margin-top: 12px; display: grid; gap: 6px; }
-.emix > p:first-child { font-size: 12px; color: var(--muted); font-weight: 700; }
+.emix > p:first-child { font-size: var(--fs-help); color: var(--muted); font-weight: 700; }
 .mixrow { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 6px; }
 .mixname { grid-column: 1 / -1; font-size: 13px; font-weight: 700; color: var(--ink); }
-.mixval { font-family: Mono, monospace; font-size: 12px; color: var(--ink); text-align: center; white-space: nowrap; }
+.mixval { font-family: Mono, monospace; font-size: var(--fs-help); color: var(--ink); text-align: center; white-space: nowrap; }
 .mixrow .btn[disabled] { opacity: .45; cursor: default; }
 
 /* document */
 .edoc .tools { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 8px; flex-wrap: wrap; }
 .edoc .seg .ct { font-weight: 400; margin-left: 3px; }
-.edoc .note { font-size: 12.5px; }
+.edoc .note { font-size: var(--fs-help); }
 .edoc .confirm { margin-bottom: 8px; }
 /* Sentence tools: the picker lists whole sentences, so it takes the rest of its row and shrinks, never the width of its longest sentence (469 px on a 390 px phone) */
 #e-line-actions label { display: flex; align-items: center; gap: 8px; }
@@ -77,8 +76,8 @@
 /* the chosen sentence's speed row under it: only where the panel sits under the document (see the 1100px block) */
 .tx .spd-inline { display: none; line-height: 1.4; margin: 8px 0 12px; }
 .tx .spd-inline + .ln { margin-top: 8px; }
-.tx .spd-inline .sh { font-size: 14px; font-weight: 900; margin: 0 0 6px; color: var(--ink); }
-.tx .ts { font-family: Mono, monospace; font-size: 11.5px; color: var(--faint); margin-right: 8px; vertical-align: 2px; min-width: 30px; display: inline-block; text-align: left; }
+.tx .spd-inline .sh { font-size: var(--fs-body); font-weight: 900; margin: 0 0 6px; color: var(--ink); }
+.tx .ts { position: relative; font-family: Mono, monospace; font-size: var(--fs-min); color: var(--faint); margin-right: 8px; vertical-align: 2px; min-width: 30px; display: inline-block; text-align: left; }
 .tx .w { padding: 0 1px; border-radius: 4px; line-height: 1.5; }
 .tx .w:hover { background: var(--well); }
 .tx .w.est { text-decoration: underline dotted var(--faint); text-underline-offset: 3px; cursor: help; }
@@ -86,10 +85,13 @@
 .tx .w.cut { color: var(--red); background: var(--red-bg); text-decoration: line-through; text-decoration-thickness: 2px; text-decoration-color: var(--red); }
 .tx .ln.dropped .w { color: var(--muted); text-decoration: line-through; }
 .tx .ln.retake .rt { color: var(--muted); text-decoration: line-through; }
-.tx .pz { white-space: nowrap; font-size: 11.5px; font-weight: 700; color: var(--faint); background: var(--well); border-radius: 99px; padding: 1px 7px; vertical-align: 2px; }
+.tx .pz { white-space: nowrap; font-size: var(--fs-min); font-weight: 700; color: var(--muted); background: var(--well); border-radius: 99px; padding: 1px 7px; vertical-align: 2px; }
+/* dense: the time and the look mark sit inside running text, so they cannot be 40 px tall; an invisible hit area reaches the line pitch (about 37 px) without moving a word */
+.tx .ts::after { content: ''; position: absolute; inset: -8px 0 -8px -6px; }
+.tx .tag::after { content: ''; position: absolute; inset: -10px -2px; }
 .tx .ins { border-radius: 5px; padding: 1px 2px; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
 .tx .ins.on { outline: 2.5px solid var(--ink); outline-offset: 1px; }
-.tx .tag { font-size: 9.5px; padding: 3px 5px; vertical-align: 3px; margin-left: 4px; box-shadow: 1.5px 1.5px 0 var(--ink); }
+.tx .tag { position: relative; font-size: var(--fs-min); padding: 3px 5px; vertical-align: 3px; margin-left: 4px; box-shadow: 1.5px 1.5px 0 var(--ink); }
 
 /* insert looks: Text card = yellow, 3D = blue, Real screen = ink, Paper drawing = pink */
 .ins.lk-text { background: rgba(255,225,77,.45); box-shadow: inset 0 -2px 0 #B89400; }
@@ -103,14 +105,14 @@
 
 /* timeline: positions are SVG attributes (percent of the take) */
 .tline { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
-.tlh { display: flex; justify-content: space-between; gap: 8px 16px; flex-wrap: wrap; font-size: 12.5px; color: var(--muted); margin-bottom: 6px; }
+.tlh { display: flex; justify-content: space-between; gap: 8px 16px; flex-wrap: wrap; font-size: var(--fs-help); color: var(--muted); margin-bottom: 6px; }
 .tlh b { color: var(--ink); }
-.tlh .keys { font-family: Mono, monospace; font-size: 11.5px; }
+.tlh .keys { font-family: Mono, monospace; font-size: var(--fs-help); }
 .tl { position: relative; }
 .tl .trk { display: block; width: 100%; height: 26px; margin-bottom: 4px; overflow: visible; }
 .blk { cursor: pointer; }
 .blk .bg { stroke: var(--ink); stroke-width: 1.5; fill: var(--card); }
-.blk text { font-family: Inter, sans-serif; font-size: 10px; font-weight: 900; text-transform: uppercase; letter-spacing: .03em; fill: var(--ink); }
+.blk text { font-family: Inter, sans-serif; font-size: var(--fs-min); font-weight: 900; text-transform: uppercase; letter-spacing: .03em; fill: var(--ink); }
 .blk.lk-text .bg { fill: var(--yellow); }
 .blk.lk-3d .bg { fill: var(--blue); }
 .blk.lk-3d text { fill: #fff; }
@@ -130,21 +132,21 @@
 /* insert panel */
 .eins .ih { display: flex; align-items: baseline; gap: 8px; }
 .eins .ih b { font-size: 16px; font-weight: 900; }
-.eins .ih .tm { font-family: Mono, monospace; font-size: 12px; color: var(--faint); }
+.eins .ih .tm { font-family: Mono, monospace; font-size: var(--fs-help); color: var(--faint); }
 .eins .quote { font-weight: 700; margin: 6px 0 12px; overflow-wrap: anywhere; }
-.eins .sh { font-size: 15px; font-weight: 900; margin: 16px 0 10px; }
+.eins .sh { font-size: var(--fs-body); font-weight: 900; margin: 16px 0 10px; }
 .eins .pickline { font-size: 13px; }
 .spd .seg { display: flex; width: 100%; gap: 2px; padding: 3px; border-radius: 12px; background: var(--well); }
 .spd .seg button { flex: 1; padding: 8px 4px; border-radius: 9px; font-weight: 700; font-size: 13px; color: var(--muted); white-space: nowrap; }
 .spd .seg button[aria-pressed="true"] { background: var(--card); color: var(--ink); box-shadow: 0 1px 2px rgba(17,17,17,.12); }
-.spd .note { font-size: 12px; color: var(--muted); margin-top: 6px; }
+.spd .note { font-size: var(--fs-help); color: var(--muted); margin-top: 6px; }
 .opts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .op { text-align: left; display: grid; gap: 4px; min-width: 0; align-content: start; }
 .op .fr { aspect-ratio: 4 / 5; border-radius: 12px; }
 .op.on .fr { box-shadow: 0 0 0 3px var(--ink); }
 .op .nm { display: flex; justify-content: space-between; align-items: center; gap: 6px; font-size: 13px; }
-.op .use { font-size: 10.5px; font-weight: 900; background: var(--yellow); padding: 2px 6px; border-radius: 5px; white-space: nowrap; }
-.op .wt { font-size: 11.5px; color: var(--muted); line-height: 1.3; }
+.op .use { font-size: var(--fs-min); font-weight: 900; background: var(--yellow); padding: 2px 6px; border-radius: 5px; white-space: nowrap; }
+.op .wt { font-size: var(--fs-help); color: var(--muted); line-height: 1.3; }
 .op .fr.none { background: var(--paper); border: 1.5px dashed var(--dash); box-shadow: none; }
 .op .fr.ecard { background: var(--yellow); display: grid; place-items: center; padding: 10px; text-align: center; font-weight: 900; font-size: 17px; line-height: 1.15; }
 
@@ -155,7 +157,7 @@
 .estate .up:focus-within { outline: 3px solid var(--blue); outline-offset: 2px; }
 .estate .up.off, .estate .up.off input { opacity: .7; cursor: not-allowed; }
 .estate .up.off input { opacity: 0; }
-.estate .consent { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--ink); cursor: pointer; }
+.estate .consent { display: flex; align-items: center; gap: 8px; min-height: var(--ctl); font-size: var(--fs-body); color: var(--ink); cursor: pointer; }
 .estate .consent input { width: 18px; height: 18px; accent-color: var(--ink); cursor: pointer; }
 .estate .consent:focus-within { outline: 3px solid var(--blue); outline-offset: 2px; border-radius: 4px; }
 
@@ -177,7 +179,7 @@
   .egrid { grid-template-columns: minmax(0, 1fr); }
   .eins { grid-column: auto; }
   .epv .phone { max-width: 200px; margin: 0 auto; }
-  .tx { font-size: 15.5px; }
+  .tx { font-size: var(--fs-body); }
   .eband .btn { margin-left: 0; }
   /* the band's button goes under the text, not into the icon column (which widened it and pushed the text right) */
   .eband .band-row .btn { grid-column: 2; justify-self: start; }

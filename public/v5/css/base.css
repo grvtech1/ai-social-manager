@@ -2,7 +2,7 @@
 * { box-sizing: border-box; margin: 0; padding: 0; }
 html { background: var(--paper); }
 body {
-  font-family: Inter, 'Segoe UI', sans-serif; color: var(--ink); font-size: 14px; line-height: 1.45; -webkit-font-smoothing: antialiased; min-height: 100vh; caret-color: var(--blue);
+  font-family: Inter, 'Segoe UI', sans-serif; color: var(--ink); font-size: var(--fs-body); line-height: 1.45; -webkit-font-smoothing: antialiased; min-height: 100vh; caret-color: var(--blue);
   background-image: radial-gradient(rgba(17,17,17,.07) 1px, transparent 1.2px); background-size: 18px 18px;
 }
 ::selection { background: var(--yellow); }

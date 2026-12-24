@@ -11,15 +11,15 @@
 .rv-list { list-style: none; display: grid; gap: 4px; margin: 4px 0 12px; }
 .rv-list li { min-height: 44px; display: flex; align-items: center; padding: 8px 12px; border-radius: 12px; background: var(--well); font-size: 13.5px; }
 .rv-list li:focus { outline: 3px solid var(--ink); outline-offset: 2px; }
-.rv-checks .line { color: var(--ink2); font-size: 14px; margin: 2px 0 10px; }
-.rv-passed summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font-weight: 700; font-size: 14px; }
+.rv-checks .line { color: var(--ink2); font-size: var(--fs-body); margin: 2px 0 10px; }
+.rv-passed summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font-weight: 700; font-size: var(--fs-body); }
 .rv-sources li { display: grid; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
 .rv-sources .tlink { display: inline-flex; align-items: center; min-height: 44px; font-weight: 700; }
 .rv-files { display: flex; flex-wrap: wrap; align-items: center; gap: 0 14px; font-size: 13.5px; }
 .rv-files .tlink, .rv-why .tlink, [data-sources-body] .line .tlink { display: inline-flex; align-items: center; min-height: 44px; }
 .rv-why { overflow-wrap: anywhere; }
 .rv-acts { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
-.rv-acts .btn, .rv-head .btn, .rv-page .board-state .btn { min-height: 44px; }
+.rv-acts .btn, .rv-head .btn { min-height: 44px; }
 .rv-older { font-size: 13px; }
 .rv-early { margin-top: 16px; }
 .rv-stands { margin-bottom: 0; }
@@ -31,9 +31,9 @@
 .rv-page .ptop .back { min-height: 44px; display: inline-flex; align-items: center; }
 .rv-page .st-link { min-height: 44px; min-width: 44px; justify-content: center; }
 /* W3.2 S7: the Approve box (features/approve/). Each box is a 44 px row; the reason sits right above the button. */
-.ap .line { color: var(--ink2); font-size: 14px; margin: 2px 0 10px; }
+.ap .line { color: var(--ink2); font-size: var(--fs-body); margin: 2px 0 10px; }
 .ap-group { border: 0; padding: 0; margin: 0 0 12px; display: grid; gap: 4px; min-width: 0; }
-.ap-group legend { font-weight: 800; font-size: 14px; padding: 0 0 6px; }
+.ap-group legend { font-weight: 800; font-size: var(--fs-body); padding: 0 0 6px; }
 .ap-box { min-height: 44px; display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-radius: 12px; background: var(--well); font-size: 13.5px; cursor: pointer; }
 .ap-box input { width: 22px; height: 22px; flex: none; accent-color: var(--ink); }
 .ap-box input:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }

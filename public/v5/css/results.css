@@ -3,11 +3,11 @@
 .results { --gap: 18px; --inset: 22px; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .results h1 { margin: 22px 0 5px; font-size: clamp(32px, 4vw, 42px); font-weight: 900; letter-spacing: -.04em; line-height: 1.1; }
 .results h2 { font-size: 22px; letter-spacing: -.035em; font-weight: 900; line-height: 1.22; }
-.results h3 { font-size: 15px; }
+.results h3 { font-size: var(--fs-body); }
 .results ul, .results ol { list-style: none; }
 .results small, .res-note, .res-intro { color: var(--muted); }
-.results small { display: block; font-size: 12px; font-weight: 400; }
-.res-intro { font-size: 15px; }
+.results small { display: block; font-size: var(--fs-help); font-weight: 400; }
+.res-intro { font-size: var(--fs-body); }
 .res-note { font-size: 13px; margin-top: 5px; }
 .res-foot { margin: 12px 0; }
 .res-cards, .res-grid, .res-ranks { display: grid; gap: var(--gap); margin-top: var(--gap); }
@@ -50,8 +50,8 @@
 .res-hook-group { min-width: 0; padding: var(--inset); border: 1px solid var(--line); border-radius: 20px; background: var(--card); box-shadow: var(--sh); }
 .res-hook-rows { display: grid; gap: 12px; margin-top: 12px; }
 .res-hook-row { padding-top: 12px; border-top: 1px solid var(--line); }
-.res-hook-row h4 { font-size: 14px; }
-.res-hook-row ul { display: grid; gap: 4px; margin-top: 6px; font-size: 14px; }
+.res-hook-row h4 { font-size: var(--fs-body); }
+.res-hook-row ul { display: grid; gap: 4px; margin-top: 6px; font-size: var(--fs-body); }
 @media (min-width: 1024px) {
   .res-cards, .res-ranks { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .res-grid, .res-hook-rows { grid-template-columns: repeat(3, minmax(0, 1fr)); }
@@ -68,5 +68,5 @@
   .res-platform dd { display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px; text-align: left; }
 }
 @media (max-width: 375px) {
-  .res-switch button { font-size: 12px; }
+  .res-switch button { font-size: var(--fs-help); }
 }
