@@ -117,17 +117,22 @@ export function mountOperations({ view, doc, request, listen, isAlive, reload = 
     ctl.cancelConfirm();
   });
 
+  /** Only moves the eye: scrolls to a card and puts focus on it. */
+  function reveal(field) {
+    const part = partOf(field);
+    const card = part && slot() ? regionOf(slot(), part) : null;
+    if (card && !card.hidden) { card.scrollIntoView?.({ block: 'start' }); card.focus?.({ preventScroll: true }); }
+  }
+
   return {
     /** Reads every card (reads only). `field` = a card named by a deep link: it only scrolls there and puts focus on the card. */
     show(field = null) {
       if (!slot()) return;
       paint();
-      const part = partOf(field);
-      const box = slot();
-      const card = part ? regionOf(box, part) : null;
-      if (card && !card.hidden) { card.scrollIntoView?.({ block: 'start' }); card.focus?.({ preventScroll: true }); }
+      reveal(field);
       ctl.show();
     },
+    reveal,
     redraw: paint,
     wipe() { picks = { vault: null, cloud: null, riso: null }; want = null; opener = null; ctl.wipe(); ctl.closeLog(); paint(); },
     destroy() { stopListening(); ctl.destroy(); },

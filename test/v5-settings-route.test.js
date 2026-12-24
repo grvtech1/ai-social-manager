@@ -483,3 +483,20 @@ test('a held-down Ctrl+S sends nothing; one press saves', async () => {
   assert.equal(r.puts().length, 1);
   r.stop();
 });
+
+test('a search result opens the real field, marks it and says where it is; it writes nothing and leaves unsaved words alone', async () => {
+  const r = await rig();
+  const marks = [];
+  r.by['memory.notes'].classList = { add: (name) => marks.push(name), remove() {} };
+  r.type('production.voice.kokoroSpeed', '1.2');
+  const hit = (id) => ({ closest: (sel) => (sel === '[data-find]' ? { dataset: { find: id } } : null) });
+  r.fire('click', hit('memory.notes'));
+  assert.equal(r.doc.activeElement, r.by['memory.notes'].control);
+  assert.deepEqual(marks, ['set-found']);
+  assert.match(r.slots['#set-say'].textContent, /Brand and look/);
+  r.fire('click', hit('not-a-setting'));
+  assert.equal(r.doc.activeElement, r.by['memory.notes'].control, 'an unknown name does nothing');
+  assert.equal(r.puts().length, 0);
+  assert.match(r.barText(), /1 unsaved change/);
+  r.stop();
+});

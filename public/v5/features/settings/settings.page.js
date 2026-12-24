@@ -17,6 +17,7 @@ import { mountPersonal } from './personal.page.js';
 import { personal as PW } from '../../strings/en.personal.js';
 import { mountOperations } from './ops.page.js';
 import { mountSeries } from './series.page.js';
+import { mountFind } from './find.page.js';
 import { SERIES_PART } from './series.model.js';
 import { aiLabelsIn } from './ai.words.js';
 import { systemLabelsIn } from './system.words.js';
@@ -52,6 +53,7 @@ export function drawPage(view, data, { target, back = null, win, doc, request, l
     keys.redraw(); // and its keys (the same: a key that was being typed is gone)
     personal.redraw(); // and the Personalization group (the same: a file or words that were being typed are gone, the consent box is unticked)
     operations.redraw(); // and the Operations cards (drawn again from what they already read)
+    find.redraw(); // and the search box (with what was typed in it)
     series?.redraw(); // and the Series list card of System (its frame is written again; the list that was typed is kept by its controller)
   };
   const say = (kind, text) => { const line = $(kind === 'assertive' ? '#set-alert' : '#set-say'); if (line) line.textContent = text; };
@@ -189,6 +191,20 @@ export function drawPage(view, data, { target, back = null, win, doc, request, l
   });
   stops.push(() => series.destroy());
 
+  // Find a setting: a result opens the group of the setting and puts focus on it, the way a deep link does. It moves nothing and saves nothing.
+  const parts = { accounts, keys, personal, operations, series };
+  const openFound = ({ path, group, live: name, part }) => {
+    if (path) return reveal(view, path, showGroup) ? boxOf(view, path) : null;
+    if (state.current !== group) showGroup(group);
+    if (parts[name]) { parts[name].reveal(part); return null; }
+    const head = $(`#set-g-${group}`); // the stop, the pauses and the main AI open their group
+    head?.setAttribute('tabindex', '-1');
+    head?.scrollIntoView?.({ block: 'start' });
+    head?.focus?.({ preventScroll: true });
+    return null;
+  };
+  const find = mountFind({ view, store, listen, say: (text) => say('polite', text), open: openFound });
+
   const controller = createSaveController({
     store, api: call, laptop: !model.readOnly,
     say: live((kind, text) => say(kind, labelsIn(text))), paint: live(paintBar), showStatus: live((text, tone) => showStatus(labelsIn(text), tone)),
@@ -223,6 +239,7 @@ export function drawPage(view, data, { target, back = null, win, doc, request, l
     store.apply(def.path, value, error);
     syncShown(view, store);
     dropHiddenErrors();
+    find.values();
     if (def.path.startsWith('ai.')) ai.redraw(); // the free AIs and the chooser's notes follow the fields they depend on
     if (def.kind === 'color') { const code = box.querySelector('.set-hex'); if (code) code.textContent = String(value); }
   };
