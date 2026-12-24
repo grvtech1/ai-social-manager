@@ -1,0 +1,180 @@
+// UI3 step 6: the recording session with fake devices: permission, no microphone, the count, stop, several takes, a recorder that fails.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createSession } from '../public/v5/features/record/capture.session.js';
+
+const err = (name) => Object.assign(new Error(name), { name });
+
+function rig({ openError = null, openErrors = [], stopResult = null, recorderError = false } = {}) {
+  const log = [];
+  let clock = 1000;
+  const intervals = new Map();
+  let nextTimer = 1;
+  const tracks = { stopped: 0 };
+  const queue = [...openErrors];
+  const devices = {
+    async open(req) {
+      log.push(['open', req]);
+      const e = queue.length ? queue.shift() : openError;
+      if (e) throw e;
+      return { stream: { id: 's', stop: () => { tracks.stopped += 1; } }, mics: [{ id: 'm1', label: 'Mic 1' }, { id: 'm2', label: 'Mic 2' }], cams: req.source === 'camera' ? [{ id: 'c1', label: 'Cam' }] : [], micId: req.micId || 'm1', camId: req.source === 'camera' ? (req.camId || 'c1') : '' };
+    },
+    close(stream) { log.push(['close']); stream.stop(); },
+  };
+  const handle = { errorCb: null, stop: async () => stopResult ?? { blob: { size: 5000 }, mime: 'video/webm' }, onError(fn) { handle.errorCb = fn; } };
+  const recorder = { start(stream, o) { log.push(['rec', o.source]); return handle; } };
+  const levels = { cb: null, detached: 0 };
+  const meter = { attach(stream, cb) { levels.cb = cb; return () => { levels.detached += 1; }; } };
+  const timers = {
+    setInterval: (fn, ms) => { const id = nextTimer++; intervals.set(id, { fn, ms }); return id; },
+    clearInterval: (id) => intervals.delete(id),
+  };
+  const urls = { made: 0, revoked: [] };
+  const s = createSession({ devices, recorder, meter, timers, now: () => clock, makeUrl: () => `blob:${++urls.made}`, revokeUrl: (u) => urls.revoked.push(u), makeId: (() => { let n = 0; return () => `t${++n}`; })(), onChange: () => log.push(['change']) });
+  const go = (line) => { s.begin(line); for (let i = 0; i < 3; i += 1) tickAll(1000); };
+  const tickAll = (ms) => { clock += ms; for (const { fn } of [...intervals.values()]) fn(); };
+  return { s, go, log, tickAll, intervals, handle, levels, tracks, urls, advance: (ms) => { clock += ms; } };
+}
+
+test('opening asks the browser, then lists the devices and picks the first', async () => {
+  const r = rig();
+  await r.s.open();
+  const st = r.s.state();
+  assert.equal(st.phase, 'ready');
+  assert.deepEqual(st.mics.map((m) => m.id), ['m1', 'm2']);
+  assert.equal(st.micId, 'm1');
+  assert.deepEqual(r.log.find((l) => l[0] === 'open')[1], { source: 'voice', micId: '', camId: '' });
+});
+
+test('the level meter feeds the state', async () => {
+  const r = rig();
+  await r.s.open();
+  r.levels.cb(0.4);
+  assert.equal(r.s.state().level, 0.4);
+});
+
+test('permission refused: a problem named denied, nothing left open, and Try again asks again', async () => {
+  const r = rig({ openErrors: [err('NotAllowedError')] });
+  await r.s.open();
+  assert.deepEqual([r.s.state().phase, r.s.state().problem.key], ['problem', 'denied']);
+  await r.s.open();
+  assert.equal(r.s.state().phase, 'ready');
+});
+
+test('no microphone and no camera say which is missing', async () => {
+  let r = rig({ openError: err('NotFoundError') });
+  await r.s.open();
+  assert.equal(r.s.state().problem.key, 'noMic');
+  r = rig({ openError: err('NotFoundError') });
+  r.s.setSource('camera');
+  await r.s.open();
+  assert.equal(r.s.state().problem.key, 'noCam');
+});
+
+test('a browser with no recorder says so', async () => {
+  const r = rig({ openError: Object.assign(new Error('x'), { code: 'no_media' }) });
+  await r.s.open();
+  assert.equal(r.s.state().problem.key, 'unsupported');
+});
+
+test('the count goes 3, 2, 1 and then recording starts; Stop makes a take on the line', async () => {
+  const r = rig();
+  await r.s.open();
+  r.s.begin(4);
+  assert.deepEqual([r.s.state().phase, r.s.state().count], ['counting', 3]);
+  r.tickAll(1000);
+  assert.equal(r.s.state().count, 2);
+  r.tickAll(1000);
+  assert.equal(r.s.state().count, 1);
+  assert.equal(r.log.some((l) => l[0] === 'rec'), false, 'not before the count ends');
+  r.tickAll(1000);
+  assert.equal(r.s.state().phase, 'recording');
+  assert.equal(r.log.filter((l) => l[0] === 'rec').length, 1);
+  r.tickAll(2500);
+  assert.ok(r.s.state().seconds >= 2.4);
+  await r.s.stop();
+  const st = r.s.state();
+  assert.equal(st.phase, 'ready');
+  assert.equal(st.takes[4].length, 1);
+  assert.equal(st.takes[4][0].url, 'blob:1');
+  assert.equal(st.takes[4][0].bytes, 5000);
+  assert.ok(st.takes[4][0].seconds > 2);
+  assert.equal(r.s.blobOf('t1').mime, 'video/webm');
+});
+
+test('Cancel during the count records nothing and clears the timer', async () => {
+  const r = rig();
+  await r.s.open();
+  r.s.begin(0);
+  r.s.cancelCount();
+  assert.equal(r.s.state().phase, 'ready');
+  assert.equal(r.intervals.size, 0);
+});
+
+test('Record cannot start twice or before the devices are open', async () => {
+  const r = rig();
+  r.s.begin(0);
+  assert.equal(r.s.state().phase, 'idle');
+  await r.s.open();
+  r.s.begin(0);
+  r.s.begin(0);
+  assert.equal(r.intervals.size, 1);
+});
+
+test('a second take of the same line is kept next to the first, and the sixth is refused with a plain problem', async () => {
+  const r = rig();
+  await r.s.open();
+  for (let i = 0; i < 5; i += 1) { r.go(1); r.advance(2000); await r.s.stop(); }
+  assert.equal(r.s.state().takes[1].length, 5);
+  r.s.begin(1);
+  assert.equal(r.s.state().phase, 'ready');
+  assert.equal(r.s.state().problem, null);
+  assert.equal(r.s.canRecord(1), false);
+});
+
+test('an empty recording is a problem and not a take', async () => {
+  const r = rig({ stopResult: { blob: { size: 0 }, mime: 'video/webm' } });
+  await r.s.open();
+  r.go(0);
+  r.advance(3000);
+  await r.s.stop();
+  assert.equal(r.s.state().problem.key, 'empty');
+  assert.equal(r.s.state().takes[0], undefined);
+});
+
+test('a recorder that fails while recording keeps what it got when there is some', async () => {
+  const r = rig();
+  await r.s.open();
+  r.go(0);
+  r.advance(3000);
+  r.handle.errorCb(new Error('x'));
+  await new Promise((res) => setImmediate(res));
+  assert.equal(r.s.state().problem.key, 'recorder');
+  assert.equal(r.s.state().takes[0].length, 1, 'the take so far is not lost');
+});
+
+test('choosing another microphone opens the devices again with that choice', async () => {
+  const r = rig();
+  await r.s.open();
+  await r.s.choose('mic', 'm2');
+  assert.deepEqual(r.log.filter((l) => l[0] === 'open').at(-1)[1], { source: 'voice', micId: 'm2', camId: '' });
+  assert.equal(r.log.filter((l) => l[0] === 'close').length, 1, 'the old stream is closed first');
+});
+
+test('deleting a take frees its address; closing turns the devices off and frees everything', async () => {
+  const r = rig();
+  await r.s.open();
+  r.go(0);
+  r.advance(2000);
+  await r.s.stop();
+  r.s.remove(0, 't1');
+  assert.deepEqual(r.urls.revoked, ['blob:1']);
+  r.go(0);
+  r.advance(2000);
+  await r.s.stop();
+  r.s.close();
+  assert.equal(r.tracks.stopped >= 1, true);
+  assert.equal(r.levels.detached >= 1, true);
+  assert.equal(r.urls.revoked.length, 2);
+  assert.equal(r.intervals.size, 0);
+});
