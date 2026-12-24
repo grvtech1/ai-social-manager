@@ -40,3 +40,11 @@ test('the script version he read is sent with a voice take; without one nothing 
   assert.equal(new URL(calls[0].path, 'http://x').searchParams.get('read_version'), 'ver_9');
   assert.equal(new URL(calls[1].path, 'http://x').searchParams.has('read_version'), false);
 });
+
+test('the truth about what leaves the laptop is one read-only GET, and a failure is null (never a guess)', async () => {
+  const { api, calls } = fakeApi();
+  assert.deepEqual(await recordApi(api).truth('cnt 1'), { id: 'ast_1', applied: null });
+  assert.deepEqual([calls[0].method, calls[0].path], ['GET', '/api/content/cnt%201/record-truth']);
+  const broken = async () => { throw new Error('offline'); };
+  assert.equal(await recordApi(broken).truth('c'), null);
+});

@@ -4,6 +4,8 @@ import { editApi } from '../edit/edit.api.js';
 
 export const recordApi = (api) => Object.freeze({
   upload: editApi(api).upload,
+  // What leaves the laptop when a take is saved for this video (read only). Anything but an answer is null: the page then says it does not know.
+  truth: async (id) => { try { return await api('GET', `/api/content/${encodeURIComponent(id)}/record-truth`); } catch { return null; } },
   uploadNarration: (id, file, { consent = false, readVersion = null } = {}) => {
     // readVersion: the script version he was reading. Only a hint: the server decides if it is this video's current one.
     const q = new URLSearchParams({ kind: 'audio_narration', usage_rights: 'owned', ...(consent === true ? { voice_consent: '1' } : {}), ...(readVersion ? { read_version: String(readVersion) } : {}), filename: file.name, content_id: id });

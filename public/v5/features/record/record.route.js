@@ -88,6 +88,7 @@ export async function mount(view, route) {
   async function run() {
     view.innerHTML = loadingPage();
     let detail;
+    let truth = null;
     try {
       detail = await api('GET', `/api/content/${encodeURIComponent(id)}`);
     } catch (err) {
@@ -97,6 +98,7 @@ export async function mount(view, route) {
       view.querySelector('[data-act="reload"]')?.addEventListener('click', reload);
       return () => {};
     }
+    truth = await recordApi(api).truth(id); // null when it cannot be read: the page then says so
     if (!still()) return () => {}; // he went somewhere else while it loaded: the page is not drawn over his new one
     view.removeAttribute('aria-busy');
     const model = lineCues(detail);
@@ -117,7 +119,7 @@ export async function mount(view, route) {
     const calls = recordApi(api);
     const storage = (() => { try { return window.localStorage; } catch { return null; } })();
     ctl = createRecordController({
-      id, model, storage, session, prompter, wake, fullscreen: real.fullscreen,
+      id, truth, model, storage, session, prompter, wake, fullscreen: real.fullscreen,
       upload: (line, takeId) => useTake({ session, calls, id, line, takeId, consent: true, readVersion: detail.version?.id ?? null, makeFile: (blob, name, type) => new File([blob], name, { type }) }),
       paint: live((parts) => repaint(view, ctl, prompter, parts)),
       live: live((st) => patchLive(view, st)),

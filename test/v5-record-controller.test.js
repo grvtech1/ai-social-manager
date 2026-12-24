@@ -9,7 +9,7 @@ import { createRecordController } from '../public/v5/features/record/record.cont
 const detail = { item: { title: 'T' }, version: { package: { scenes: [{ narration: 'One.' }, { narration: 'Two.' }, { narration: 'Three.' }] } } };
 const press = (key, extra = {}) => ({ key, target: { closest: () => null }, preventDefault() { this.prevented = true; }, ...extra });
 
-function rig({ storage = null, fullOk = true, uploadResult = { ok: true, source: 'camera', response: { aiEditStarts: '2099-01-01T00:02:00.000Z' } } } = {}) {
+function rig({ truth = null, storage = null, fullOk = true, uploadResult = { ok: true, source: 'camera', response: { aiEditStarts: '2099-01-01T00:02:00.000Z' } } } = {}) {
   const calls = [];
   let state = C.ready(C.asking(C.withSource(C.initial(), 'camera')), { mics: [], cams: [], micId: '', camId: '' }); // a camera take belongs to the line on screen
   const session = {
@@ -24,7 +24,7 @@ function rig({ storage = null, fullOk = true, uploadResult = { ok: true, source:
   const store = storage ?? { getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, v) };
   const uploads = [];
   const ctl = createRecordController({
-    id: 'v1', model: lineCues(detail), storage: store, session, prompter, wake: { hold: () => calls.push('wake') },
+    id: 'v1', truth, model: lineCues(detail), storage: store, session, prompter, wake: { hold: () => calls.push('wake') },
     upload: async (line, takeId) => { uploads.push([line, takeId]); return uploadResult; }, fullscreen: { supported: () => fullOk, active: () => false, toggle: async () => { calls.push('full'); } },
     paint: (parts) => painted.push(parts), live: () => calls.push('live'), say: (t) => calls.push(`say:${t}`), box: () => ({}),
   });
@@ -242,4 +242,10 @@ test('the way on follows what was saved', () => {
   const s = r.session.state();
   r.setState(C.saved(C.addTake(s, 0, { id: 'x', url: 'u', seconds: 3, bytes: 9, source: 'camera' }), 0, 'x'));
   assert.deepEqual(r.ctl.ui().wayOn, { make: false, edit: true });
+});
+
+test('what the server says leaves the laptop is passed to the views as it is', () => {
+  const said = { soundGoes: 'pc', rendersInCloud: false, voiceHeard: 'pc', why: null };
+  assert.equal(rig({ truth: said }).ctl.args().ui.truth, said);
+  assert.equal(rig().ctl.args().ui.truth, null, 'no answer stays no answer');
 });

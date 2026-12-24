@@ -8,7 +8,7 @@ import { savedNote, wayOn } from './saved.model.js';
 
 const MAKING = Object.freeze(['counting', 'recording']);
 
-export function createRecordController({ id, model, storage, session, prompter, wake, upload, fullscreen, paint, live, say = () => {}, box = () => null }) {
+export function createRecordController({ id, truth = null, model, storage, session, prompter, wake, upload, fullscreen, paint, live, say = () => {}, box = () => null }) {
   const total = model.lines.length;
   let pos = Object.freeze({ index: Math.min(R.readPlace(storage, id, model.lines), total), total });
   let sizeStep = R.readSize(storage);
@@ -28,7 +28,7 @@ export function createRecordController({ id, model, storage, session, prompter, 
   const phase = () => session.state().phase;
   const making = () => MAKING.includes(phase());
   const moving = () => making() && lineKey() !== C.WHOLE; // the line does not change under a camera take
-  const ui = () => Object.freeze({ mode, sizeStep, sizeTop: R.SIZE_STEPS.length - 1, wake: wakeState, consent, consentMsg, leave, notes, wayOn: wayOn(session.state()), full: fullscreen.active(), fullOk: fullscreen.supported(), fullMsg });
+  const ui = () => Object.freeze({ truth, mode, sizeStep, sizeTop: R.SIZE_STEPS.length - 1, wake: wakeState, consent, consentMsg, leave, notes, wayOn: wayOn(session.state()), full: fullscreen.active(), fullOk: fullscreen.supported(), fullMsg });
 
   function go(next) {
     if (moving() || next === pos) return;
