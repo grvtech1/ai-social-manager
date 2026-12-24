@@ -44,5 +44,12 @@ test('broken, odd or missing storage gives an empty list and never throws', () =
   assert.deepEqual(readLater(off), []);
   assert.deepEqual(readLater(null), []);
   assert.doesNotThrow(() => { saveLater(off, ['a']); saveLater(off, []); saveLater(null, ['a']); });
-  saveLater(memory(), Array.from({ length: 300 }, (_, i) => `k${i}`));
+});
+
+test('a very long list keeps the 100 newest presses, in their order', () => {
+  const storage = memory();
+  saveLater(storage, Array.from({ length: 300 }, (_, i) => `k${i}`));
+  const kept = readLater(storage);
+  assert.deepEqual([kept.length, kept[0], kept.at(-1)], [100, 'k200', 'k299']);
+  assert.equal(JSON.parse(storage.map.get(LATER_KEY)).length, 100, 'and no more than that is stored');
 });
