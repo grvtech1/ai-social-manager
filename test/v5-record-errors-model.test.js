@@ -48,7 +48,7 @@ test('every problem has a sentence and a next step; the ones with a button name 
     assert.ok(p.next.length > 10, key);
     assert.equal(typeof p.fix, 'string', key);
   }
-  assert.deepEqual(Object.keys(PROBLEMS).sort(), ['busy', 'denied', 'empty', 'failed', 'full', 'noCam', 'noMic', 'offline', 'phone', 'picked', 'recorder', 'tooBig', 'unsupported']);
+  assert.deepEqual(Object.keys(PROBLEMS).sort(), ['busy', 'denied', 'empty', 'failed', 'full', 'noCam', 'noMic', 'offline', 'phone', 'picked', 'recorder', 'tooBig', 'unplugged', 'unsupported']);
 });
 
 test('problemText fills in the reason and ends each part with a full stop', () => {

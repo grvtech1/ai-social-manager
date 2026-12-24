@@ -119,6 +119,7 @@ export const PROBLEMS = Object.freeze({
   busy: Object.freeze({ text: 'Another program is using the microphone or camera.', next: 'Close the other program, then try again.', fix: 'Try again' }),
   picked: Object.freeze({ text: 'The microphone or camera you chose is not available any more.', next: 'Choose another one from the list, then try again.', fix: 'Try again' }),
   unsupported: Object.freeze({ text: 'This browser cannot record from the page.', next: 'Open the app in Chrome or Edge on this laptop, or upload a finished recording in Edit.', fix: '' }),
+  unplugged: Object.freeze({ text: 'The microphone or camera was disconnected, so the recording stopped.', next: 'Your take so far is kept below if it has any sound. Check the cable, then record again.', fix: 'Record again' }),
   recorder: Object.freeze({ text: 'The recording stopped by itself.', next: 'Your take so far is kept below if it has any sound. Record again when you are ready.', fix: 'Record again' }),
   empty: Object.freeze({ text: 'The recording came out empty.', next: 'Check the microphone level, then record again.', fix: 'Record again' }),
   full: Object.freeze({ text: 'This laptop has no room left to save the take.', next: 'Free some space, then press Use this take again. Your take is still here.', fix: 'Try saving again' }),

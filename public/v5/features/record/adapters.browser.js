@@ -42,11 +42,16 @@ export const recorder = Object.freeze({
     let onError = () => {};
     rec.ondataavailable = (ev) => { if (ev.data?.size) { chunks.push(ev.data); size += ev.data.size; } };
     rec.onerror = (ev) => onError(ev.error ?? new Error('recorder'));
+    // A microphone or camera pulled out in the middle ends its track: the take so far is kept and the screen says what happened.
+    const gone = () => onError('unplugged');
+    const tracks = stream.getTracks();
+    for (const t of tracks) t.addEventListener('ended', gone);
     rec.start(1000);
     return {
       onError: (fn) => { onError = fn; },
       bytes: () => size, // the pieces arrive every second (start(1000)), so the size is known while recording
       stop: () => new Promise((resolve) => {
+        for (const t of tracks) t.removeEventListener('ended', gone);
         const type = rec.mimeType || mime || (picture ? 'video/webm' : 'audio/webm'); // what the browser really wrote (Safari writes mp4)
         const done = () => resolve({ blob: new Blob(chunks, { type }), mime: type });
         if (rec.state === 'inactive') { done(); return; }
