@@ -96,3 +96,8 @@ test('F12 (found by the browser run of the headline): the readout row wraps inst
   assert.ok(px(value('.mk-prog', 'min-height')) >= 40, String(value('.mk-prog', 'min-height')));
   assert.equal(value('.mk-rt', 'min-width'), '0');
 });
+
+test('review F7: the "older app" link in the voice row is a 40 px tap target at phone width', () => {
+  assert.equal(value('.make-page .mk-vfix .tlink', 'display', PHONE), 'inline-flex');
+  assert.ok(px(value('.make-page .mk-vfix .tlink', 'min-height', PHONE)) >= 40, String(value('.make-page .mk-vfix .tlink', 'min-height', PHONE)));
+});

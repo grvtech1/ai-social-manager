@@ -276,6 +276,7 @@
   .mk-voice { grid-template-columns: minmax(0, 1fr); }
   .mk-vst { align-items: flex-start; }
   .mk-vs { white-space: normal; }
+  .make-page .mk-vfix .tlink { display: inline-flex; align-items: center; min-height: 40px; } /* the "older app" link: a 40 px target */
   .mk-shotbox { grid-template-columns: 110px minmax(0, 1fr); }
   .make-page .mk-bfr .tag.t-riso, .make-page .mk-fr .tag.t-riso { text-transform: none; letter-spacing: 0; font-size: 10px; overflow: visible; text-overflow: clip; } /* "Paper drawing" is the one long look name: it fits the 110 px frame, never cut to "PAPER DRA..." */
   .mk-info .pick { flex-wrap: wrap; row-gap: 6px; } /* the note goes under the tag, not into a one-word column */
