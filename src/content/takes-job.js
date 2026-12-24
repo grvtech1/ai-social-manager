@@ -1,7 +1,7 @@
 // His recorded takes, from upload to one camera clip (AI Edit plan, stage 4). Takes are uploaded as
 // assets of kind 'take_video' (one shot per file, or several attempts in one). Then:
-//   1. transcribe — Whisper large-v3 on Kaggle (only the sound goes up; deleted after, checked)
-//      when he turned cloud rendering on (Setup → Cloud, with its token), else Whisper base on this PC
+//   1. transcribe — short takes on this PC when available, then the configured route for the rest:
+//      Whisper large-v3 on Kaggle (sound only, deleted after) when enabled, else Whisper base on this PC
 //      (weak on Hinglish; never another service); the parts he left out of a take are silenced first;
 //      each take's look and sound are measured; a Kaggle run cut short is cleaned up later;
 //   2. plan — the attempts at every point found and scored from the transcripts, chosen together,
@@ -45,6 +45,7 @@ import { editorSource, editorJoinReady } from './editor-source.js';
 import { assertDiskSpace } from '../ops/prune.js';
 import { invalid, conflict, MissingRequirementError } from '../core/errors.js';
 import { newId, nowIso, parseJson, sha256File, truncate } from '../core/util.js';
+import { assertJobActive } from '../core/job-context.js';
 import { fasterWhisperFiles } from '../media/asr-faster-whisper.js';
 
 export const TAKE_KIND = 'take_video';
@@ -113,7 +114,7 @@ export async function hearOnPc({ take, pkg, settings, log, hearing = hearRecordi
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'asm-take-'));
   try {
     const wav = path.join(work, 'take.wav');
-    await ffmpeg(soundArgs(take.path, wav, take.meta.exclude), { timeoutMs: 10 * 60_000 });
+    await ffmpeg(['-protocol_whitelist', 'file', ...soundArgs(take.path, wav, take.meta.exclude)], { timeoutMs: 10 * 60_000 });
     // A video started from his recording has only placeholder narration: it must not steer what is heard.
     const keyterms = isRecordingOrigin(pkg) ? [] : [...new Set(pkg.scenes.flatMap((s) => s.narration.match(/\b[A-Z][\w.-]{2,}\b/g) ?? []))].slice(0, 50);
     // The takes' sound stays on this PC here, whatever the caption timing uses (Setup may name Deepgram).
@@ -142,13 +143,15 @@ function saveTranscript(db, take, transcript, aligned = null) {
   const filteredAligned = aligned ? kept.map(({ al }) => al) : null;
   if (!words.length) return { problem: 'no words were heard inside the take' };
   if (words.length > MAX_TRANSCRIPT_WORDS) return { problem: `too long for the app (${words.length} words; at most ${MAX_TRANSCRIPT_WORDS}, about 20 minutes): split it into shorter takes` };
+  let t;
   try {
-    const t = parseTranscript({ ...transcript, words }, { duration });
-    setMeta(db, take, { transcript: t, ...(filteredAligned ? { transcriptAligned: filteredAligned } : {}) });
-    return { kept: t.words.length };
+    t = parseTranscript({ ...transcript, words }, { duration });
   } catch (err) {
     return { problem: `the transcript did not pass the checks (${truncate(err.message, 160)})` };
   }
+  // Word-aligned times from an earlier transcript no longer describe these words.
+  setMeta(db, take, { transcript: t, transcriptAligned: filteredAligned ?? undefined });
+  return { kept: t.words.length };
 }
 
 /**
@@ -173,6 +176,48 @@ async function markUnheard(db, contentId, ids, { log, measure }) {
   return found;
 }
 
+export const SHORT_TAKE_SECONDS = 3 * 60;
+const localTranscript = heard => ({
+  source: truncate(heard?.engine ?? 'this PC (Whisper)', 120), method: 'asr',
+  ...(heard?.clock ? { clock: heard.clock } : {}), words: heard?.words ?? [],
+});
+
+// Only recognition failures may fall back. A lost lease, cancellation or database error must stop the job.
+async function tryShortTake({ db, take, pkg, settings, hear, log, heartbeat }) {
+  const timing = { ...settings.production.timing, method: 'faster-whisper' };
+  const local = { ...settings, production: { ...settings.production, timing } };
+  let heard, reason;
+  try {
+    heard = await hear({ take, pkg, settings: local, log: (line, data, level) => {
+      if (level === 'warn') reason = 'speech recognition was unavailable';
+      else log(line, data, level);
+    } });
+  } catch (err) {
+    if (err?.name === 'AbortError' || ['job_obsolete', 'job_cancelled', 'job_timeout'].includes(err?.code)) throw err;
+    reason = err?.code === 'media_timeout' ? 'reading the sound timed out' : 'reading the sound failed';
+  }
+  assertJobActive();
+  heartbeat();
+  if (heard?.words?.length) {
+    const saved = saveTranscript(db, take, localTranscript(heard));
+    if (saved.kept) return true;
+    reason = 'the word times did not pass the checks';
+  }
+  log(`Take ${take.id}: ${reason ?? 'no words were heard'} on this PC. Trying the usual method.`, null, 'warn');
+  return false;
+}
+
+async function remainingTakes(takes, context) {
+  if (context.settings.production.timing?.method === 'faster-whisper' || !fasterWhisperFiles()) return takes;
+  const remaining = [];
+  for (const take of takes) {
+    const seconds = take.meta.takeLook?.seconds;
+    if (!(Number.isFinite(seconds) && seconds > 0 && seconds < SHORT_TAKE_SECONDS)
+        || !await tryShortTake({ ...context, take })) remaining.push(take);
+  }
+  return remaining;
+}
+
 /**
  * Job 'takes.transcribe': every take of the video without a transcript gets one (and the takes named in `again`, a
  * new one: an older transcript that missed some of his speech; with `only`, just those takes), and every take its look and sound. `asr`, `hear`,
@@ -189,9 +234,20 @@ export async function transcribeTakes({ db, secrets, settings, contentId, again 
   const redo = new Set(Array.isArray(again) ? again : []);
   // `only`: these takes and no other (a Studio recording on its own way through AI Edit sends just its own take).
   const limit = Array.isArray(only) ? new Set(only) : null;
-  const todo = takesOf(db, contentId).filter((t) => (!savedTranscript(t) || redo.has(t.id)) && (!limit || limit.has(t.id)));
-  if (!todo.length) return { transcribed: 0, where: null, cleanup: null, notKept: [], unheard: [] };
-  const ids = new Set(todo.map((t) => t.id));
+  const requested = takesOf(db, contentId).filter((t) => (!savedTranscript(t) || redo.has(t.id)) && (!limit || limit.has(t.id)));
+  if (!requested.length) return { transcribed: 0, where: null, cleanup: null, notKept: [], unheard: [] };
+  const ids = new Set(requested.map(t => t.id));
+  const todo = await remainingTakes(requested, { db, pkg, settings, hear, log, heartbeat });
+  const localCount = requested.length - todo.length;
+  const rest = todo.length
+    ? await transcribeRemaining({ db, pkg, settings, secrets, contentId, todo, log, heartbeat, kaggleClient, asr, hear })
+    : { transcribed: 0, where: 'local', cleanup: null, notKept: [] };
+  const unheard = await markUnheard(db, contentId, ids, { log, measure });
+  return { ...rest, transcribed: localCount + rest.transcribed, ...(localCount ? { localCount } : {}), unheard };
+}
+
+async function transcribeRemaining(context) {
+  const { db, log } = context;
   const notKept = [];
   // 29 Oct 2026: aligned is a parallel array to transcript.words with CTC-aligned times or null.
   const keep = (take, transcript, aligned = null) => {
@@ -202,6 +258,10 @@ export async function transcribeTakes({ db, secrets, settings, contentId, again 
     }
     return r.kept ? 1 : 0;
   };
+  return transcribeBatch(context, keep, notKept);
+}
+
+async function transcribeBatch({ db, pkg, settings, secrets, contentId, todo, log, heartbeat, kaggleClient, asr, hear }, keep, notKept) {
   // His recordings' sound goes to Kaggle only when he turned the cloud on himself (Setup → Advanced, Kaggle), on the
   // account he chose for transcriptions (Operations → Costs); an account whose week is nearly used sends it to this PC.
   let overQuota = null;
@@ -233,8 +293,7 @@ export async function transcribeTakes({ db, secrets, settings, contentId, again 
         // aligned is parallel to romanisedWords(res); null per word when alignment was skipped/failed.
         transcribed += keep(take, { source: ASR_SOURCE, method: 'asr', clock: TRANSCRIPT_CLOCK, words: romanisedWords(res) }, alignedTimesOf(res));
       }
-      const unheard = await markUnheard(db, contentId, ids, { log, measure });
-      return { transcribed, where: 'kaggle', cleanup: cleanup ? { allVerified: cleanup.allVerified, pending: cleanup.pending } : null, notKept, unheard };
+      return { transcribed, where: 'kaggle', cleanup: cleanup ? { allVerified: cleanup.allVerified, pending: cleanup.pending } : null, notKept };
     }
   }
   if (offline) log('offline faster-whisper selected: takes stay on this PC; CPU int8, no Kaggle or cloud fallback');
@@ -245,10 +304,9 @@ export async function transcribeTakes({ db, secrets, settings, contentId, again 
   for (const take of todo.filter((t) => offline || !savedTranscript(t))) {
     const heard = await hear({ take, pkg, settings, log });
     heartbeat();
-    transcribed += keep(take, { source: truncate(heard?.engine ?? 'this PC (Whisper)', 120), method: 'asr', ...(heard?.clock ? { clock: heard.clock } : {}), words: heard?.words ?? [] });
+    transcribed += keep(take, localTranscript(heard));
   }
-  const unheard = await markUnheard(db, contentId, ids, { log, measure });
-  return { transcribed, where: offline ? 'local' : 'pc', cleanup: null, notKept, unheard };
+  return { transcribed, where: offline ? 'local' : 'pc', cleanup: null, notKept };
 }
 
 /** Preserve the recognizer provenance when local/cloud takes are joined. */

@@ -341,7 +341,7 @@ function recordingEdit(db, contentId, log) {
 }
 
 /**
- * A recording item after its transcription: his lines when Kaggle heard it, or nothing new was to be heard (where is
+ * A recording item after its transcription: his lines when Kaggle or the short-take route heard it, or nothing new was to be heard (where is
  * null: every take was heard before); else the chain stops with the real reason (this PC and the offline model cannot
  * follow Hinglish well enough to cut on).
  */
@@ -350,7 +350,9 @@ function recordingNext(db, contentId, done, log) {
     noteForRecording(db, contentId, `Your recording was not transcribed (${truncate(plainText(done.notKept[0]), 160)}). Press Transcribe to try again.`, log);
     return { chainStopped: 'kaggle_failed' };
   }
-  if (done.where && done.where !== 'kaggle') {
+  // Only the automatic short-take path supplies localCount. Explicit offline and base keep their existing guard.
+  const shortOnly = done.where === 'local' && done.localCount > 0 && done.localCount === done.transcribed;
+  if (done.where && done.where !== 'kaggle' && !shortOnly) {
     noteForRecording(db, contentId, NEEDS_KAGGLE, log);
     return { chainStopped: 'kaggle_failed' };
   }

@@ -37,11 +37,17 @@ function jobLine(jobs) {
     ${jobs.transcribe?.result?.cleanup && !jobs.transcribe.result.cleanup.allVerified ? html`<div class="alert warn small"><span>The Kaggle copy of the sound is not confirmed deleted yet (the app checks again in a few hours): ${jobs.transcribe.result.cleanup.pending.join(' · ')}</span></div>` : ''}`;
 }
 
+function heardOn(source) {
+  if (/\bKaggle\b/i.test(source)) return 'Heard on Kaggle';
+  if (/^(this PC\b|faster-whisper\b)/i.test(source)) return 'Heard on this PC';
+  return 'Saved transcript';
+}
+
 function takeRow(t) {
   return html`<li>
     <div class="take-top"><a class="take-name" href="${t.url}" target="_blank" rel="noopener">${t.name}</a><span class="muted small">${t.seconds ? `${secs(t.seconds)} · ` : ''}added ${fmtDate(t.createdAt)}</span>
       ${t.transcript ? badge('pass', `${t.transcript.words} words`) : badge('warn', 'not transcribed')}${t.clipped ? badge('warn', 'sound clipped') : ''}</div>
-    ${t.transcript ? html`<div class="help take-transcript" title="${t.transcript.text}">${t.transcript.source}: "${t.transcript.text}${t.transcript.text.length >= 400 ? '…' : ''}"</div>` : ''}
+    ${t.transcript ? html`<div class="help take-transcript" title="${t.transcript.text}">${heardOn(t.transcript.source)}: "${t.transcript.text}${t.transcript.text.length >= 400 ? '…' : ''}"</div>` : ''}
     ${t.unheard?.seconds >= 1.5 ? html`<div class="alert warn small"><span>${t.unheard.seconds} s of your speech has no words in this transcript (${t.unheard.stretches.map((s) => `${secs(s.from)}–${secs(s.to)}`).join(', ')}): the lines you said there would be cut out. <button class="btn sm" type="button" data-again="${t.id}">Transcribe it again</button></span></div>` : ''}
     <details class="take-exclude" data-open="ex-${t.id}"><summary>${t.exclude.length ? html`Left out: <span data-left-out>${t.exclude.map((r) => `${secs(r.from)}–${secs(r.to)}`).join(', ')}</span> · change` : 'Leave out a part of it…'}</summary>
       <div class="row small"><label class="small">leave out from <input type="number" min="0" step="0.1" data-ex-from="${t.id}" data-typed="ex-from-${t.id}" class="sm-num"> to <input type="number" min="0" step="0.1" data-ex-to="${t.id}" data-typed="ex-to-${t.id}" class="sm-num"> s</label>
@@ -102,8 +108,8 @@ export async function mountTakes(el, d, refresh, data = null, onData = null) {
     ${jobLine(t.jobs)}
     <div class="take-actions">
       <div class="take-action-wrap">
-        <button class="${tone('transcribe')}" data-run="transcribe" type="button" ${!untranscribed || busy ? 'disabled' : ''}>Transcribe ${untranscribed ? `(${untranscribed})` : ''}${t.kaggle ? ' on Kaggle' : ' on this PC'}</button>
-        <span class="take-hint">${t.offlineSpeech ? 'Offline faster-whisper: CPU int8; no upload or download. Needs installed local files; check Hindi/English words by ear.' : t.kaggle ? 'Kaggle: Whisper large-v3, only the sound goes up, deleted after' : 'This PC — weaker on Hinglish; turn on Kaggle in Setup → Advanced for best results'}</span>
+        <button class="${tone('transcribe')}" data-run="transcribe" type="button" ${!untranscribed || busy ? 'disabled' : ''}>Transcribe ${untranscribed ? `(${untranscribed})` : ''}</button>
+        <span class="take-hint">${t.offlineSpeech ? 'Your takes stay on this PC. Check the words by ear.' : 'Short takes use this PC when possible. If enabled, Kaggle may receive the sound for other takes or retries.'}</span>
       </div>
       <div class="take-action-wrap">
         <button class="${tone('plan')}" data-run="plan" type="button" ${!transcribed || busy ? 'disabled' : ''}>${t.plan ? 'Choose again' : 'Choose the best takes'}</button>
