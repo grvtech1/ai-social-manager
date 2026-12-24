@@ -6,46 +6,12 @@
 import './helpers.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Readable } from 'node:stream';
 import { currentVersion, getItem } from '../src/content/store.js';
 import { validatePackage } from '../src/content/package-schema.js';
 import { RECORDING_PROVIDER } from '../src/content/recording-origin.js';
-import { createRouter, fail } from '../src/web/http.js';
-import { registerLineEdit } from '../src/web/api-line-edit.js';
-import { registerLooks } from '../src/web/api-looks.js';
 import { phoneBlocked } from '../src/web/phone.js';
-import { quiet } from './p1b-fixtures.js';
-import { approvalState, approveAndSchedule, setupScript } from './looks-make-helpers.js';
-
-async function call(router, method, url, body, { phone = false } = {}) {
-  const u = new URL(url, 'http://127.0.0.1');
-  const route = router.match(method, u.pathname);
-  assert.ok(route, `no route for ${method} ${u.pathname}`);
-  const reply = {};
-  const res = { writeHead(status) { reply.status = status; }, end(value) { reply.body = JSON.parse(value); } };
-  const req = Readable.from(body === undefined ? [] : [Buffer.from(typeof body === 'string' ? body : JSON.stringify(body))]);
-  req.viaPhone = phone;
-  try {
-    await route.handler(req, res, route.params, u);
-  } catch (err) {
-    fail(res, err);
-  }
-  return reply;
-}
-
-const WORDS = 'Example: an agent decides each step by itself, and a workflow does not.';
-const withScene = (id, extra) => (p) => ({ ...p, scenes: p.scenes.map((s) => (s.id === id ? { ...s, ...extra } : s)) });
-
-function setup(opts) {
-  const f = setupScript(opts);
-  const router = createRouter();
-  registerLooks(router, { db: f.db, getSettings: () => f.settings });
-  registerLineEdit(router, { db: f.db, getSettings: () => f.settings, secrets: { has: () => false }, log: quiet });
-  const put = (lineId, body, o) => call(router, 'PUT', `/api/content/${f.item.id}/lines/${lineId}`, body, o);
-  const edit = (lineId, words, extra = {}, o) => put(lineId, { words, versionId: currentVersion(f.db, f.item.id).id, ...extra }, o);
-  const renders = () => f.db.all("SELECT * FROM jobs WHERE type = 'content.render'").length;
-  return { ...f, router, put, edit, renders, versions: () => f.db.get('SELECT COUNT(*) AS n FROM content_versions WHERE content_id = ?', f.item.id).n };
-}
+import { WORDS, call, setup, withScene } from './line-edit-helpers.js';
+import { approvalState, approveAndSchedule } from './looks-make-helpers.js';
 
 test('one line changes: only that scene differs, the old version row is intact, the render is queued', async () => {
   const f = setup();
@@ -147,19 +113,20 @@ test('a post that is being sent or is already on a platform refuses before the q
   }
 });
 
-test('an approved and scheduled video needs confirm: without it the OK and the post stay; with it they are taken back', async () => {
+test('an approved and scheduled video needs both confirms: the OK and the post stay until each is given', async () => {
   const f = setup();
   approveAndSchedule(f);
   const state = approvalState(f.db, f.item.id);
-  for (const confirm of [undefined, false, 'true', 1, null]) {
-    const r = await f.edit('s3', WORDS, confirm === undefined ? {} : { confirm });
-    assert.equal(r.status, 409, String(confirm));
+  const refused = [{}, { confirm: false }, { confirm: 'true' }, { confirm: 1 }, { confirm: null }, { confirm: true }, { confirm: true, confirmPosts: 'true' }, { confirmPosts: true }];
+  for (const extra of refused) {
+    const r = await f.edit('s3', WORDS, extra);
+    assert.equal(r.status, 409, JSON.stringify(extra));
     assert.equal(r.body.error.code, 'needs_confirm');
-    assert.deepEqual(r.body.error.details, { approved: true, scheduled: true });
+    assert.deepEqual(r.body.error.details, { approved: true, scheduled: true, posts: 1 });
     assert.equal(approvalState(f.db, f.item.id), state);
   }
   assert.equal(f.renders(), 0);
-  const r = await f.edit('s3', WORDS, { confirm: true });
+  const r = await f.edit('s3', WORDS, { confirm: true, confirmPosts: true });
   assert.equal(r.status, 200);
   assert.equal(r.body.data.approvalTakenBack, true);
   assert.equal(r.body.data.postsStopped, 1);
@@ -168,20 +135,38 @@ test('an approved and scheduled video needs confirm: without it the OK and the p
   assert.equal(item.approved_version_id, null);
   assert.equal(item.state, 'scripted');
   assert.equal(f.db.get("SELECT state FROM posts WHERE id = 'pst_d2'").state, 'cancelled');
-  assert.equal(f.db.get("SELECT COUNT(*) AS n FROM approvals WHERE content_id = ? AND revoked_at IS NULL", f.item.id).n, 0);
+  assert.equal(f.db.get('SELECT COUNT(*) AS n FROM approvals WHERE content_id = ? AND revoked_at IS NULL', f.item.id).n, 0);
   assert.equal(f.renders(), 1);
 });
 
-test('an approved video that is not scheduled also needs confirm, and says so', async () => {
+test('a post that appeared after the page loaded (scheduled, pending or missed) is not cancelled by a confirm that named only the OK', async () => {
+  for (const post of ['scheduled', 'pending', 'missed']) {
+    const f = setup();
+    approveAndSchedule(f);
+    f.db.run('UPDATE posts SET state = ? WHERE content_id = ?', post, f.item.id);
+    const state = approvalState(f.db, f.item.id);
+    const r = await f.edit('s3', WORDS, { confirm: true });
+    assert.equal(r.status, 409, post);
+    assert.equal(r.body.error.code, 'needs_confirm');
+    assert.equal(r.body.error.details.posts, 1);
+    assert.equal(approvalState(f.db, f.item.id), state, `${post}: nothing written`);
+    const ok = await f.edit('s3', WORDS, { confirm: true, confirmPosts: true });
+    assert.equal(ok.body.data.postsStopped, 1, post);
+    assert.equal(f.db.get('SELECT state FROM posts WHERE content_id = ?', f.item.id).state, 'cancelled');
+  }
+});
+
+test('an approved video that has no post to stop needs only the OK confirm', async () => {
   const f = setup();
   approveAndSchedule(f);
   f.db.run("UPDATE posts SET state = 'draft' WHERE content_id = ?", f.item.id);
   const r = await f.edit('s3', WORDS);
   assert.equal(r.status, 409);
-  assert.deepEqual(r.body.error.details, { approved: true, scheduled: false });
+  assert.deepEqual(r.body.error.details, { approved: true, scheduled: false, posts: 0 });
   const ok = await f.edit('s3', WORDS, { confirm: true });
   assert.equal(ok.body.data.approvalTakenBack, true);
   assert.equal(ok.body.data.postsStopped, 0);
+  assert.equal(f.db.get('SELECT state FROM posts WHERE content_id = ?', f.item.id).state, 'draft');
 });
 
 test('a video with no OK needs no confirm, and a hand edit never approves or schedules anything', async () => {

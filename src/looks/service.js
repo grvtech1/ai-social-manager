@@ -4,6 +4,7 @@
 //   setOwnerLook     his pick for one line (a compare-and-set on the line's rev)
 // A look is never part of the script version: nothing here adds a version, so nothing here changes an approval.
 import { isRecordingOrigin } from '../content/recording-origin.js';
+import { lineVoiceKind } from '../content/line-edit-voice.js';
 import { getItem, currentVersion } from '../content/store.js';
 import { isSplit } from '../content/presenter.js';
 import { measuredPace, scriptEstimate } from '../content/pace.js';
@@ -124,6 +125,7 @@ export function looksView(ctx, contentId, { canWrite, hookAnswers = false }) {
   return Object.freeze({
     script,
     versionId: version?.id ?? null, // the version whose words the lines show: a hand edit of a line sends it back (api-line-edit.js)
+    lineVoice: pkg ? lineVoiceKind(db, settings, contentId, pkg) : 'unknown', // what a hand edit does to the sound (line-edit-voice.js): the question names it
     title: pkg?.topic?.title ?? item.title,
     lang: pkg?.language ?? item.language ?? 'hinglish',
     madeAs: madeAsOf(pkg),

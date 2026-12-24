@@ -13,6 +13,17 @@ export const WORDS_MAX = 400;
 /** The words as the script keeps them: line breaks and runs of spaces become one space, no space at either end. */
 export const cleanWords = (words) => String(words ?? '').replace(/\s+/g, ' ').trim();
 
+// Control characters and the marks that turn text round (direction marks, embeddings, isolates) are never words. The joiners Hindi needs (U+200C, U+200D) are not in this list.
+const HIDDEN = /[\p{Cc}\u200E\u200F\u061C\u202A-\u202E\u2066-\u2069]/u;
+const SPOKEN = /[\p{L}\p{N}]/u;
+
+/** Why cleaned words cannot be saved: 'hidden' (a control or direction character), 'short' (under 2 letters, or no letter or digit at all), 'long'; or null. */
+export function wordsProblem(words) {
+  if (HIDDEN.test(words)) return 'hidden';
+  if (words.length < WORDS_MIN || !SPOKEN.test(words)) return 'short';
+  return words.length > WORDS_MAX ? 'long' : null;
+}
+
 // The names of the parts of a page highlight or a motion card that start on a spoken word.
 const TIMING_KEYS = Object.freeze(['word', 'tagWord', 'hotWord']);
 
