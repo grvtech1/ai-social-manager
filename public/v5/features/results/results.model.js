@@ -1,6 +1,6 @@
 import { ageDays, isHinglish, PLATFORMS, WEEK_DAYS } from '../../../v2/features/stats/best-of.js';
 
-const MIN_VIEWS = 100;
+export const MIN_VIEWS = 100;
 export const MIN_SAMPLE = 3;
 const count = value => Number.isFinite(value) && value >= 0 ? value : null;
 

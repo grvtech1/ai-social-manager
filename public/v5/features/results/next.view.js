@@ -14,24 +14,25 @@ function headline({ kind, by, groups }) {
   return typeof T[kind] === 'string' ? T[kind] : fmt(T[kind][by], { a: groups[0].label });
 }
 
-function reason({ kind, by, platform, groups: [a, b] }) {
+function reason({ kind, by, platform, n, groups: [a, b] }) {
   const where = { platform: names[platform] };
-  if (kind === 'waiting') return T.waitingWhy;
+  if (kind === 'waiting') return n === 0 ? T.waitingNone : n === 1 ? T.waitingOne : fmt(T.waitingMany, { n });
   if (kind === 'low') return fmt(T.lowWhy, where);
   if (kind === 'few') return T.fewWhy;
   const pair = { ...where, a: a.label, b: b.label, am: number(a.median), bm: number(b.median) };
   return fmt(kind === 'close' ? T.closeWhy : by === 'topic' ? T.topicWhy : T.openingWhy, pair);
 }
 
-function sure({ kind, groups, need, platform, differs }) {
+/** How sure the answer is; what is missing when there is none. */
+function sure({ kind, by, groups, need, platform, differs }) {
   if (kind === 'firm' || kind === 'hint') {
     const first = kind === 'firm' ? T.sureFirm : fmt(T.sureHint, { an: videos(groups[0].n), bn: videos(groups[1].n) });
     return [first, ...differs.map(d => fmt(T.differs, { platform: names[d.platform], label: d.label }))].join(' ');
   }
   if (kind !== 'few') return '';
-  if (!need.length) return groups.length ? T.needOther : '';
   const list = need.map(n => fmt(T.needOne, n)).join(', ');
-  return fmt(T.need, { platform: names[platform], list });
+  return [list ? fmt(T.need, { platform: names[platform], list }) : '',
+    groups.length === 1 ? fmt(T.needOther[by], { label: groups[0].label }) : ''].filter(Boolean).join(' ');
 }
 
 const title = v => html`<span${isHinglish(v.title) ? html` lang="hi-Latn"` : ''}>${v.title}</span>`;
@@ -47,12 +48,15 @@ function kindRow(group, by, most, first) {
       <ul>${group.videos.map(v => html`<li>${title(v)}<b>${valueText(v.value, by)}</b></li>`)}</ul></details></li>`;
 }
 
-function evidence({ kind, by, platform, groups, unknown, trials }) {
+const counted = (n, one, many) => n ? n === 1 ? one : fmt(many, { n }) : '';
+
+function evidence({ kind, by, platform, groups, unknown, unread, trials }) {
   if (kind === 'waiting') return '';
   const most = Math.max(...groups.map(g => g.median));
   const notes = [
-    unknown && by === 'topic' ? unknown === 1 ? T.leftOutOne : fmt(T.leftOutMany, { n: unknown }) : '',
-    trials ? trials === 1 ? T.trialsOne : fmt(T.trialsMany, { n: trials }) : '', T.limits];
+    by === 'topic' ? counted(unknown, T.leftOutOne, T.leftOutMany) : '',
+    by === 'topic' ? counted(unread, T.unreadOne, T.unreadMany) : counted(unread, T.thinOne, T.thinMany),
+    counted(trials, T.trialsOne, T.trialsMany), T.limits];
   return html`<div class="res-proof">${groups.length ? html`<h3>${fmt(T.evidence[by], { platform: names[platform] })}</h3>
     <ul class="res-kinds">${groups.map((g, i) => kindRow(g, by, most, i === 0))}</ul>` : ''}
     <p class="res-note">${notes.filter(Boolean).join(' ')}</p></div>`;
@@ -60,9 +64,11 @@ function evidence({ kind, by, platform, groups, unknown, trials }) {
 
 /** The answer block at the top of Results. `data-lead` takes the focus after a retry. */
 export function nextView(next) {
-  const how = sure(next);
+  const guess = next.groups.length ? T.guess[next.by] : ''; // beside every answer that names a kind
+  const how = [sure(next), guess].filter(Boolean).join(' ');
+  const kicker = next.platform ? fmt(T.kickerOn, { platform: names[next.platform] }) : T.kicker;
   return html`<section class="res-next ${next.kind}" aria-labelledby="res-next-title">
-    <p class="res-kicker">${T.kicker}</p>
+    <p class="res-kicker">${kicker}</p>
     <h2 id="res-next-title" data-lead tabindex="-1">${headline(next)}</h2>
     <p class="res-why">${reason(next)}</p>
     ${how ? html`<p class="res-sure">${how}</p>` : ''}
