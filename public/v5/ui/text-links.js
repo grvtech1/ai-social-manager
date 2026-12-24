@@ -40,6 +40,7 @@ export const LINKS = Object.freeze({
   'Turn on 3D reels in Settings': fieldHref('engineReels.enabled'), // the server's own Fix line for a 3D look that is switched off (src/looks/availability.js)
   'open Settings and run the checks': olderSettingsHref('voice', { tab: 'reel' }),
   // The other Fix lines of a look that needs set-up (src/looks/availability.js), each at its own place
+  'the presenter for new videos in Settings': fieldHref('presenter.defaultMode'),
   'Add the Kaggle sign-in in Settings': keyHref('kaggle_api_token'),
   'Turn on Paper drawing in Settings': fieldHref('risoReels.enabled'),
   'Choose a pack in Settings, under Paper drawing': '#/settings/operations?field=riso', // the pack card of the Operations group (a part, not a setting)

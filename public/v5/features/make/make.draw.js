@@ -11,14 +11,15 @@ import { stateView, bandsView } from './states.view.js';
 import { playView } from './play.view.js';
 import { voiceWordsView } from './voice-words.view.js';
 import { withRecapture } from './recapture.model.js';
+import { startView } from './start.view.js';
 
 const M = STRINGS.make;
-const SHELL = String(html`<div class="wrap make-page"><div id="mk-top"></div><div id="mk-head"></div><div id="mk-bands"></div><div id="mk-looks"></div><div id="mk-board"></div><div id="mk-words"></div><div id="mk-sel"></div><p class="mk-keys">${M.keys}</p><div id="mk-play"></div></div>`);
-const FOCUS_KEYS = ['shot', 'look', 'mode', 'one', 'act', 'undo', 'retry', 'seg', 'shottext', 'vw'];
+const SHELL = String(html`<div class="wrap make-page"><div id="mk-top"></div><div id="mk-head"></div><div id="mk-bands"></div><div id="mk-start"></div><div id="mk-looks"></div><div id="mk-board"></div><div id="mk-words"></div><div id="mk-sel"></div><p class="mk-keys">${M.keys}</p><div id="mk-play"></div></div>`);
+const FOCUS_KEYS = ['shot', 'look', 'mode', 'one', 'act', 'undo', 'retry', 'seg', 'shottext', 'vw', 'start', 'startvoice', 'startask'];
 const KEEP_SCROLL = ['.mk-scroll', '.mk-lookrow'];
 // When the focused control is gone after a redraw (the note's Undo after it ran), the focus goes to the slot's main control.
 const FALLBACK = Object.freeze({ '#mk-looks': '[data-mode="mix"]', '#mk-sel': '[data-act="remake"]', '#mk-head': '[data-act="play"]', '#mk-board': '.mk-shot[tabindex="0"]' });
-const OTHER_SLOTS = ['#mk-bands', '#mk-looks', '#mk-board', '#mk-words', '#mk-sel', '#mk-play'];
+const OTHER_SLOTS = ['#mk-bands', '#mk-start', '#mk-looks', '#mk-board', '#mk-words', '#mk-sel', '#mk-play'];
 
 /** A selector that finds the same control in the new markup (values escaped), or null. */
 export function focusKey(el) {
@@ -34,7 +35,7 @@ function caretOf(el) {
   return el?.matches?.(TYPED) ? { start: el.selectionStart, end: el.selectionEnd, direction: el.selectionDirection ?? 'none' } : null;
 }
 
-/** ctx = { state, ui, here() }. */
+/** ctx = { state, ui, here(), start (start.flow.js) }. */
 export function createDrawer(view, ctx) {
   const drawn = new Map(); // slot -> the markup written last
   const $ = (sel) => view.querySelector(sel);
@@ -64,6 +65,7 @@ export function createDrawer(view, ctx) {
     const line = selectedLine(state, ui.selected);
     into('#mk-head', headView(state, ui));
     into('#mk-bands', bandsView(state, ui));
+    into('#mk-start', startView(ctx.start.state(), state));
     into('#mk-looks', looksBarView(state, ui));
     into('#mk-board', boardView(state, { selected: line?.lineId ?? null, peaks: ui.peaks, busy: ui.busy, words: ui.vw }));
     into('#mk-words', voiceWordsView(ui.vw));

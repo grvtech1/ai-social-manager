@@ -1,0 +1,82 @@
+// UI3 step 5b: what the "Make the whole video another way" panel does. Nothing is read until he opens a way (one of the reads asks the paid voice
+// service how many credits are left), nothing is started without the question, and one start is on its way at a time (post/ask.flow.js).
+//   call(method, path, body) = the app's transport; reload() reads the Make screen again; onChange(focus) draws; timers/hidden are given (tests).
+// Routes, all the older look's own: GET/POST /api/content/:id/full-ai, POST /api/voice-runs/:id/cancel, GET /api/presenter/animated/status,
+// POST /api/content/:id/animated-render, GET /api/content/:id.
+import { START as S } from '../../strings/en.make-start.js';
+import { createAsk } from '../post/ask.flow.js';
+import { chosenVoice, startSteps, voiceChoices, voiceStop } from './start.model.js';
+
+export const POLL_MS = 15_000; // the older look's own pace
+const EMPTY = Object.freeze({ options: null, detail: null, animated: null });
+const enc = encodeURIComponent;
+
+export function createStart({ id, call, reload, alive = () => true, blocked = () => false, onChange, timers = globalThis, hidden = () => false }) {
+  let ui = Object.freeze({ open: '', loading: false, error: false, data: EMPTY, picked: '', stopping: false, stopError: false });
+  let turn = 0; // the newest read wins
+  let timer = null;
+  const at = `/api/content/${enc(id)}`;
+  const set = (patch, focus = '') => { ui = Object.freeze({ ...ui, ...patch }); if (alive()) onChange(focus); };
+
+  async function read(way) {
+    const [detail, options, animated] = await Promise.all([call('GET', at), way === 'voice' ? call('GET', `${at}/full-ai`) : null, way === 'animated' ? call('GET', '/api/presenter/animated/status') : null]);
+    return Object.freeze({ detail, options, animated });
+  }
+  async function load({ quiet = false } = {}) {
+    turn += 1;
+    const mine = turn;
+    if (!quiet) set({ loading: true, error: false });
+    const data = await read(ui.open).catch(() => null);
+    if (mine !== turn || !alive()) return;
+    if (data) set({ data, loading: false, error: false }); else if (!quiet) set({ loading: false, error: true }); // a failed look at the steps keeps the last ones
+    follow();
+  }
+  /** While a step of the AI voice video is moving, look again every 15 s; not in a hidden tab, not while a question is open. */
+  function follow() {
+    timers.clearTimeout(timer);
+    if (!alive() || ui.open !== 'voice' || !startSteps(ui.data.options)?.moving) return;
+    timer = timers.setTimeout(() => (hidden() || ask.state().asking ? follow() : load({ quiet: true })), POLL_MS);
+  }
+
+  const ask = createAsk({
+    send: (item) => (item.way === 'voice' ? call('POST', `${at}/full-ai`, { voice: { engine: item.voice.id }, aiClips: { engine: null } }) : call('POST', `${at}/animated-render`, {})),
+    reload: async () => { await reload(); await load({ quiet: true }); },
+    words: (item) => ({ done: S[item.way].done, refused: S.refused, lost: S.lost, noRefresh: S.noRefresh }),
+    blocked,
+    onChange: (s) => { if (alive()) onChange(s.focus); },
+  });
+
+  function open(way) {
+    if (ask.state().busy) return;
+    ask.leave();
+    const next = ui.open === way ? '' : way;
+    set({ open: next, data: EMPTY, error: false, stopError: false });
+    turn += 1; // an answer still on its way belongs to the panel he left
+    follow();
+    if (next) load();
+  }
+  function press() {
+    if (ui.open === 'animated') return ask.press({ way: 'animated' });
+    const voice = chosenVoice(voiceChoices(ui.data.options), ui.picked);
+    return voice && !voiceStop(voice, ui.data.options) ? ask.press({ way: 'voice', voice }) : undefined; // the voice he was asked about is the one that is sent
+  }
+  async function stop() {
+    const run = startSteps(ui.data.options)?.run;
+    if (!run || ui.stopping) return;
+    set({ stopping: true, stopError: false });
+    const failed = await call('POST', `/api/voice-runs/${enc(run)}/cancel`).then(() => false, () => true);
+    await load({ quiet: true });
+    set({ stopping: false, stopError: failed });
+  }
+  const ACTS = Object.freeze({ voice: () => open('voice'), animated: () => open('animated'), retry: () => load(), ask: press, stop });
+
+  return Object.freeze({
+    state: () => Object.freeze({ ...ui, ask: ask.state() }),
+    act: (name) => ACTS[name]?.(),
+    answer: (name) => (name === 'go' ? ask.confirm() : ask.cancel()),
+    pick: (voiceId) => { if (!ask.state().asking) set({ picked: voiceId }); },
+    /** Escape inside the open question closes it, as Not now does. true = handled. */
+    escape: () => { if (!ask.state().asking || ask.state().busy) return false; ask.cancel(); return true; },
+    dispose: () => timers.clearTimeout(timer),
+  });
+}

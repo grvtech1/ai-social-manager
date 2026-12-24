@@ -39,6 +39,35 @@
 .mk-band.bad { background: var(--red-bg); color: var(--red); }
 .mk-band span { color: var(--ink2); }
 
+/* another way to make the whole video (features/make/start.view.js): one quiet row; open, one column of plain choices */
+.mk-startbox { margin-bottom: 14px; padding: 10px 14px; border-radius: 16px; border: 1px solid var(--line); background: var(--bar); }
+.ms-head { display: flex; align-items: center; gap: 8px 14px; flex-wrap: wrap; }
+.ms-ways { display: flex; gap: 8px; flex-wrap: wrap; }
+.ms-ways .btn { border-color: var(--ctl-line); }
+.ms-ways .btn[aria-expanded="true"] { background: var(--cream); border-color: var(--ink); }
+#ms-body:not(:empty) { display: grid; justify-items: start; gap: 12px; max-width: 720px; padding: 14px 0 6px; }
+.ms-line { font-size: var(--fs-body); color: var(--ink2); }
+.ms-line:empty { display: none; }
+.ms-line.warn { color: var(--warn-ink); }
+.ms-line.bad { color: var(--red); font-weight: 700; }
+.ms-voices { display: grid; gap: 8px; width: 100%; border: 0; }
+.ms-voices legend { margin-bottom: 8px; font-size: var(--fs-body); font-weight: 700; }
+.ms-voice { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 8px 14px; border: 1.5px solid var(--ctl-line); border-radius: 14px; background: var(--card); cursor: pointer; }
+.ms-voice.on { border-color: var(--ink); background: var(--cream); }
+.ms-voice input { flex: none; width: 20px; height: 20px; accent-color: var(--ink); }
+.ms-voice b, .ms-voice small { display: block; }
+.ms-voice small { font-size: var(--fs-help); color: var(--muted); }
+.mk-startbox .mk-notready { width: 100%; margin-top: 0; }
+.ms-steps { display: grid; justify-items: start; gap: 10px; width: 100%; }
+.ms-steps h4 { font-size: var(--fs-body); }
+.ms-steps ol { display: flex; flex-wrap: wrap; gap: 8px; list-style: none; }
+.ms-stage { padding: 6px 12px; border-radius: 12px; background: var(--well); font-size: 13px; }
+.ms-stage b { display: block; }
+.ms-stage.s-done { background: var(--ok-bg); }
+.ms-stage.s-running, .ms-stage.s-queued { background: var(--cream); }
+.ms-stage.s-needs-review { background: var(--warn-bg); color: var(--warn-strong); }
+.ms-stage.s-failed { background: var(--red-bg); color: var(--red); }
+
 /* looks in this video */
 .mk-lrow { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding-bottom: 14px; }
 .mk-lab { font-size: 13px; margin-right: 4px; white-space: nowrap; }

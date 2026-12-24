@@ -21,10 +21,13 @@ import { createDrafts, browserStorage } from '../../core/drafts.js';
 import { createDraftWriter } from '../../core/draft-writer.js';
 import { createShotDrafts } from './shot-drafts.js';
 import { chooseFiles } from './choose-files.js';
+import { createStart } from './start.flow.js';
+import { focusInPlace } from '../../core/focus-in-place.js';
 
 const M = STRINGS.make;
 const ID = /^[\w-]{1,80}$/;
-const CLICKABLE = '[data-shot],[data-seg],[data-fix],[data-look],[data-mode],[data-one],[data-undo],[data-retry],[data-act],[data-shotdraft]';
+const CLICKABLE = '[data-shot],[data-seg],[data-fix],[data-look],[data-mode],[data-one],[data-undo],[data-retry],[data-act],[data-shotdraft],[data-start],[data-startask]';
+const START_FOCUS = Object.freeze({ safe: '[data-startask="no"]', opener: '[data-start="ask"]', status: '#ms-say' }); // where the start panel's question puts the focus
 const FIRST_UI = Object.freeze({ selected: null, peaks: null, oneOpen: false, note: null, busy: false, error: null, confirm: null, recapture: [], session: { changes: [], mixPickId: null }, remaking: null, wait: null, masterJobs: {}, savedNow: [], reuseFrom: {}, threeAction: {}, pollError: '', pollFix: '', playOpen: false, playing: false, playIndex: 0, playT: 0, playMarkT: 0 });
 const plainPage = (text) => String(html`<div class="wrap make-page"><div class="board-state" role="alert"><span>${text}</span><a class="btn sm" href="#/videos">${M.back}</a></div></div>`);
 
@@ -84,7 +87,11 @@ function createContext(view, id, { call = api, shot = null } = {}) {
   ctx.actions = createActions(ctx);
   ctx.player = createPlayer(ctx);
   ctx.voiceWords = createVoiceWords(ctx);
-  ctx.dispose = () => { box.alive = false; writer.flush(); stop.abort(); ctx.poller.stop(); ctx.player.dispose(); };
+  ctx.start = createStart({
+    id, call, reload: () => ctx.refreshAfterChange(), alive: () => box.alive, blocked: () => box.ui.busy, hidden: () => document.hidden,
+    onChange: (focus) => { ctx.draw(); const el = START_FOCUS[focus] ? ctx.$(START_FOCUS[focus]) : null; if (el) focusInPlace(el); },
+  });
+  ctx.dispose = () => { box.alive = false; writer.flush(); stop.abort(); ctx.poller.stop(); ctx.player.dispose(); ctx.start.dispose(); };
   return ctx;
 }
 
@@ -167,6 +174,8 @@ export function createEvents(ctx, loader) {
     if (el.dataset.act === 'reload') { loader.start(); return; }
     if (!ctx.state) return;
     const d = el.dataset;
+    if (d.startask) { if (d.startask !== 'go' || allow('start')) ctx.start.answer(d.startask); return; }
+    if (d.start) { ctx.start.act(d.start); return; }
     const line = selectedLine(ctx.state, ctx.ui.selected)?.lineId;
     const action = d.retry ? 'remake' : d.mode === 'mix' ? 'mix' : d.act;
     if (['remake', 'master', 'promote', 'rest', 'plan', 'mix', 'next', 'vw-save', 'undo'].includes(action)
@@ -175,6 +184,7 @@ export function createEvents(ctx, loader) {
   }
   function onKey(ev) {
     if (!ctx.state || ctx.ui.playOpen) return; // the preview's own keys listen on the document (make.play.js)
+    if (ev.key === 'Escape' && ev.target.closest?.('.ms-ask') && ctx.start.escape()) { ev.preventDefault(); return; }
     if (ev.key === 'Escape' && ctx.ui.oneOpen) { ev.preventDefault(); closeOne(); return; }
     if (ev.key === 'Escape' && ctx.ui.confirm) { ev.preventDefault(); actions.cancelApply(); return; }
     if (!ev.target.closest?.('[data-shot]') || ev.altKey || ev.ctrlKey || ev.metaKey) return;
@@ -203,6 +213,7 @@ export async function mount(view, route, deps = {}) {
     const word = ev.target.closest?.('[data-vw]'); // the spelling of a word the voice stopped on
     if (word && ctx.state) ctx.voiceWords.type(word.dataset.vw, word.value);
   }, { signal: ctx.signal });
+  view.addEventListener('change', (ev) => { const voice = ev.target.dataset?.startvoice; if (voice && ctx.state) ctx.start.pick(voice); }, { signal: ctx.signal });
   document.addEventListener('visibilitychange', () => { if (!document.hidden) ctx.poller.kick(); }, { signal: ctx.signal });
   window.addEventListener('pagehide', () => ctx.flushDrafts(), { signal: ctx.signal }); // the page is closing: keep the last words now
   loader.start();
