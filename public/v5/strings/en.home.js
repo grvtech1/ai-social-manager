@@ -13,7 +13,7 @@ export const home = Object.freeze({
     failed: item('This video was not made', 'Something stopped it. Open it to see what to do next.', 'Open the video'),
     ready: item('Post this video', 'You approved it. Now pick when it goes out.', 'Pick a time'),
     readyByHand: item('Post this video', 'You approved it. The app is set so that you post by hand. Open it to do that.', 'Open the post'),
-    review: item('Check this video', 'It is made. Watch it once, then approve it. If it is not right, make the video again.', 'Watch and check'),
+    review: item('Check this video', 'It is made. Watch it once, then approve it if it looks right.', 'Watch and check'),
     record: item('Make this video', 'The script is ready. Make it when you have time.', 'Open the script'),
     edit: item('Finish this video', 'It is waiting for you on the Edit screen.', 'Open Edit'),
     rejected: item('Change this script', 'You did not approve it. Change the script, then make it again.', 'Open the script'),

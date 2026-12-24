@@ -96,3 +96,10 @@ test('going round with Later passes every video the shared model says waits for 
   assert.equal(nextItems({ videos }).length, 3, 'the hero and the 2 after it');
   assert.ok(Object.isFrozen(nextItems({ videos })) && Object.isFrozen(nextItems({ videos })[0]));
 });
+
+test('the "Check this video" line is true for every kind of video: no "make the video again" (Review has no such button for an imported, recorded or animated one)', async () => {
+  const { home } = await import('../public/v5/strings/en.home.js');
+  const text = JSON.stringify(home);
+  assert.ok(text.includes('Watch it once, then approve it'));
+  assert.ok(!/make the video again/i.test(text));
+});
