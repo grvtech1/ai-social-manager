@@ -8,6 +8,8 @@ import { REMAKE } from '../../strings/en.remake.js';
 import { loadReview } from './review.api.js';
 import { reviewModel } from './review.model.js';
 import { reviewView, plainPage } from './review.view.js';
+import { loadingPage } from './loading.view.js';
+import { mountDock } from './dock.js';
 import { SLOTS } from './review.slots.js';
 import { slotHost } from './review.host.js';
 import { createHolds } from './review.holds.js';
@@ -31,6 +33,7 @@ export function mount(view, route) {
   let remake;
   let sources;
   let change;
+  let dock;
   let notice = ''; // what he just did (the video was rejected), said once where the page is drawn again
   let confirmed = false; // he said a page still holds: said once after the redraw
   function cleanup() {
@@ -41,6 +44,8 @@ export function mount(view, route) {
     sources = null;
     change?.cleanup();
     change = null;
+    dock?.cleanup();
+    dock = null;
   }
   const holds = createHolds({ host, remake: () => remake, sources: () => sources, change: () => change });
   const stop = new AbortController();
@@ -58,6 +63,7 @@ export function mount(view, route) {
     host.mount((i) => view.querySelector(`#rv-slot-${i}`), { ...ctx, blocked: holds.approve.blocked, onBusy: holds.approve.onBusy });
     // The panel's Reject holds the other boxes while it is on its way; the OK on its way holds the panel.
     change = mountChange(view.querySelector('[data-change-panel]'), { ...ctx, model, onDone: (text) => { notice = text; }, blocked: holds.change.blocked, onBusy: holds.change.onBusy });
+    dock = mountDock(view.querySelector('.rv-watch'));
     showFirst();
     // Drawn again under his keyboard (after Approve, or a reload): the focus goes to the heading, not to the top of the page.
     if (hadFocus && !view.contains(doc.activeElement)) view.querySelector('.rv-head h2')?.focus();
@@ -95,7 +101,7 @@ export function mount(view, route) {
     const video = view.querySelector('.review-video');
     if (!video || video.hidden || !Number.isFinite(t) || t < 0) return;
     video.currentTime = t;
-    video.scrollIntoView({ block: 'center' });
+    video.scrollIntoView({ block: 'nearest' }); // it stays in view beside the checks (or as the strip): the check he is at is not scrolled away
     video.focus();
     // A refused play (no sound allowed yet, or the file just went missing) leaves the video paused at that moment; the
     // missing-file sentence comes from the video's own error event.
@@ -108,7 +114,7 @@ export function mount(view, route) {
   view.addEventListener('click', (ev) => {
     const button = ev.target.closest('button');
     if (!button) return;
-    if (button.hasAttribute('data-retry')) { load(); return; }
+    if (button.hasAttribute('data-retry')) { view.innerHTML = String(loadingPage()); view.focus?.(); load(); return; }
     if (button.hasAttribute('data-seek')) { playFrom(Number(button.dataset.seek)); return; }
     if (!button.hasAttribute('data-first')) return;
     const target = firstTarget();
@@ -123,6 +129,7 @@ export function mount(view, route) {
     ev.target.parentElement?.querySelector('.rv-missing')?.removeAttribute('hidden');
   }, { capture: true, signal: stop.signal });
 
+  view.innerHTML = String(loadingPage()); // the first read only: a later read keeps the page he is on
   load();
   return () => { alive = false; cleanup(); stop.abort(); };
 }

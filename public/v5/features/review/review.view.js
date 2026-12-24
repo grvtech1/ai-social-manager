@@ -70,7 +70,7 @@ export function reviewView(m, { slots = [], changed = false, notice = '' } = {})
   return html`<div class="wrap rv-page">${top}
     ${watch ? '' : html`<section class="rv-head"><h2 tabindex="-1">${head}</h2>${first}</section>`}
     <div class="rv-grid"><div class="rv-left">
-      ${watch ? html`<section class="box rv-checks"><div class="rv-head"><h2 tabindex="-1">${REMAKE.watch}</h2></div>
+      ${watch ? html`<section class="box rv-checks rv-watch"><div class="rv-head"><h2 tabindex="-1">${REMAKE.watch}</h2></div>
         ${videoView(m)}${filesView(m)}${summary}</section>${first ? html`<div class="rv-head">${first}</div>` : ''}` : html`${videoView(m)}${filesView(m)}`}
       ${inReview ? remakePanel() : ''}
     </div><div class="rv-right">${standsView(m)}${sourcesPanel(m.sources)}

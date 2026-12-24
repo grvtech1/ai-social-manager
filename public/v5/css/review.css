@@ -47,3 +47,19 @@
 @media (max-width: 760px) {
   .ap-go { width: 100%; justify-content: center; }
 }
+/* UI3 step 5b. F15: the video stays in view while he ticks the checks. Wide screen: the left column holds still and scrolls inside itself when it is taller than the window. */
+@media (min-width: 761px) {
+  .rv-left { position: sticky; top: 12px; max-height: calc(100vh - 24px); overflow-y: auto; margin: 0 -14px; padding: 0 14px 18px; } /* the side room keeps the card's shadow from being cut */
+}
+/* Phone: once the big video has scrolled away it is a small strip at the top edge (features/review/dock.js); a check that gets the focus stops below it. */
+@media (max-width: 760px) {
+  .is-docked .rv-video { position: fixed; inset: 0 0 auto; z-index: 5; grid-template-columns: auto minmax(0, 1fr); align-items: center; justify-items: start; gap: 12px; padding: 8px 16px; background: var(--card); box-shadow: var(--sh); }
+  .is-docked .rv-video figcaption { grid-area: 1 / 2; text-align: left; }
+  .is-docked .review-video { grid-area: 1 / 1; height: clamp(110px, 20vh, 170px); border-radius: 10px; }
+  .rv-right :is(input, button, a, summary, li) { scroll-margin-top: calc(20vh + 40px); }
+}
+/* D7: while the video is read, grey places where the video and the checks come */
+.rv-load { color: var(--ink2); padding: 6px 0 16px; }
+.rv-ghost { display: block; border-radius: 18px; background: var(--well); }
+.rv-ghost-video { height: min(45vh, 480px); aspect-ratio: 9 / 16; justify-self: center; }
+.rv-ghost-row { height: 44px; }
