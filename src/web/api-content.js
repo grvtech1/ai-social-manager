@@ -30,6 +30,7 @@ import { qcAfterPrivacyTick } from '../qc/run.js';
 import { numbersDue } from '../analytics/manual-numbers.js';
 import { isWorking } from '../content/working.js';
 import { finishedReelOf, hasFinishedVideo, notAppliedNote, saveOwnerEdit } from '../content/finished-reel.js';
+import { recordTruth } from '../content/record-truth.js';
 import { readStamp } from '../content/read-stamp.js';
 import { holdIfWaiting, onAssetUploaded, recordingNeededFor } from '../content/presenter-actions.js';
 import { noteRecordingNotStarted, queueUploadChain, routeRecording, routesThroughAiEdit, takeUploadStartsChain } from '../content/recording-route.js';
@@ -265,6 +266,11 @@ export function registerContent(router, ctx) {
       if (!steps.has(j.id) || j.status === 'running') steps.set(j.id, AI_EDIT_STEP[j.type]);
     }
     ok(res, items.map((c) => (steps.has(c.id) ? { ...c, aie_step: steps.get(c.id) } : c)));
+  });
+  // What leaves this laptop when a take is saved for this video (the Record screen says it before he presses Use this take). Read only.
+  router.get('/api/content/:id/record-truth', (req, res, { id }) => {
+    getItem(db, id);
+    ok(res, recordTruth(db, getSettings(), secrets, { contentId: id, viaPhone: Boolean(req.viaPhone) }));
   });
   router.get('/api/content/:id', (req, res, { id }) => {
     const found = contentDetail(db, id);

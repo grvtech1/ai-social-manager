@@ -32,8 +32,8 @@ export const SWITCHED_OFF = 'AI Edit by itself was switched off meanwhile (or th
 export const ROUTE_NOTE = 'Your Studio recording: AI Edit cuts it line by line (transcribing, then choosing and joining); the join renders';
 
 /** Whether a recording from the Studio's recorder goes through AI Edit by itself (see the top of this file). */
-export function routesThroughAiEdit(settings, secrets) {
-  const speechReady = settings.production.timing?.method === 'faster-whisper' ? fasterWhisperFiles() : cloudConfigured(settings, secrets, 'transcribe');
+export function routesThroughAiEdit(settings, secrets, whisperReady = fasterWhisperFiles) {
+  const speechReady = settings.production.timing?.method === 'faster-whisper' ? whisperReady() : cloudConfigured(settings, secrets, 'transcribe');
   return settings.aiEdit?.fromRecorder !== false && (settings.aiEdit?.engine ?? LINES_ENGINE) === LINES_ENGINE && speechReady;
 }
 
@@ -252,8 +252,8 @@ export function noteTranscribeFailed(db, contentId, log = () => {}) {
  * (routesThroughAiEdit: the switch, the lines engine and the cloud), and never from the phone: that would send his
  * recording to Kaggle from a device that is not his laptop (takes.transcribe is a laptop-only job, src/web/phone.js).
  */
-export function takeUploadStartsChain(db, settings, secrets, { kind, contentId, viaPhone }) {
-  if (kind !== TAKE_KIND || !contentId || viaPhone || !routesThroughAiEdit(settings, secrets)) return false;
+export function takeUploadStartsChain(db, settings, secrets, { kind, contentId, viaPhone }, whisperReady = fasterWhisperFiles) {
+  if (kind !== TAKE_KIND || !contentId || viaPhone || !routesThroughAiEdit(settings, secrets, whisperReady)) return false;
   // An approved or published video is not cut again (the chain would only fail at its first step).
   const item = db.get('SELECT state FROM content_items WHERE id = ?', contentId);
   return Boolean(item) && !LOCKED.has(item.state);
