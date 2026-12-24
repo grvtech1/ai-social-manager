@@ -2,7 +2,7 @@
 // returns the answer's `data` and throws an ApiError with the server's plain message and hint.
 // The make read and the estimates (P1D PR D2), Mix / One look (D2) and remake (D3) are new endpoints; the look pick, plan
 // and Undo are P1B's (src/web/api-looks.js, api-ai-picks.js); the preflight and waveform already exist.
-// Only `apply` (Next: Post, D8) makes a new version of the video and takes an OK away, and the server asks first.
+// Only `apply` (Next: Check, D8) makes a new version of the video and takes an OK away, and the server asks first.
 import { lostReply } from '../../core/write-guard.js';
 import { WRITE } from '../../strings/en.write.js';
 import { STRINGS } from '../../strings/en.js';
@@ -60,7 +60,7 @@ export const makeApi = (api) => Object.freeze({
     const query = new URLSearchParams({ kind, ...withVersion(versionId), ...(timeline ? { timelineBytes: String(timeline.size) } : {}), ...(kind === 'clip' && fromS > 0 ? { from: String(fromS) } : {}) });
     return api('POST', `/api/content/${enc(id)}/shots/${enc(lineId)}/pick?${query}`, new Blob(timeline ? [timeline, file] : [file]), { raw: true, headers: { 'Content-Type': 'application/octet-stream' } });
   },
-  // Next: Post. Puts the looks into the video as ONE new version and queues its render. The server asks first when the video is
+  // Next: Check. Puts the looks into the video as ONE new version and queues its render. The server asks first when the video is
   // approved or scheduled (409 needs_confirm); the same call with confirm:true goes on. When the question was the 3D one (details.threeD) the call
   // also says confirmThreeD:true: a Confirm to the looks-only question never lets a 3D shot in. Answer: { versionId, job }.
   apply: (id, { lines = [], confirm = false, confirmThreeD = false, versionId = null } = {}) => api('POST', `/api/content/${enc(id)}/looks/apply`, { revs: revsOf(lines), ...(confirm ? { confirm: true } : {}), ...(confirmThreeD ? { confirmThreeD: true } : {}), ...withVersion(versionId) }),

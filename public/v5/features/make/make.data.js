@@ -240,7 +240,7 @@ export function fromMake(data, { estimates = null, preflight = undefined } = {})
     pickId: orNull(d.pickId),
     lines: Object.freeze(lines),
     looks: catalog(caps),
-    capabilities: caps, // what each look can do: canApply decides Next: Post; limit 'preview_only' is the tag before anything is made
+    capabilities: caps, // what each look can do: canApply decides Next: Check; limit 'preview_only' is the tag before anything is made
     availability: Object.freeze(Object.fromEntries(LOOKS.map((l) => [l.key, availOf(l.key, avail[l.key], pc.checked)]))),
     estimates: estimatesOf(estimates ?? d.estimates),
     shots: Object.freeze(shots),

@@ -1,6 +1,6 @@
 // S12d review follow-ups (M2, L2): the block rule of S12c refuses a NEW selection, never a video that already has it.
 // 1 a line whose AI clip or Real screen is already saved in the package (and so already in the rendered video: the render just ignores it on the opening) does not
-//   newly block Apply, Next: Post or the approval, and gets no "Fix shot N"; a different new pick on that line, and 3D or Paper, are blocked as before
+//   newly block Apply, Next: Check or the approval, and gets no "Fix shot N"; a different new pick on that line, and 3D or Paper, are blocked as before
 // 2 his own media on the opening point of a face-first video says "opening" (the render shows your face there): the sentence is true
 // 3 a Real screen line that is a recording says "a screen recording", not "a captured page"
 import './helpers.js';

@@ -1,6 +1,6 @@
-// App v5 P1D (PR D8): shots whose captured page is no longer on file. Next: Post found this out (the server names the lines), so the
+// App v5 P1D (PR D8): shots whose captured page is no longer on file. Next: Check found this out (the server names the lines), so the
 // screen marks those Real screen shots as failed with a plain reason and a Fix ("Remake to capture again"): the card says it, the
-// readout counts it as not ready and Next: Post stays off until the shot is made again. Pure: the state given is not changed.
+// readout counts it as not ready and Next: Check stays off until the shot is made again. Pure: the state given is not changed.
 import { STRINGS } from '../../strings/en.js';
 
 const M = STRINGS.make;

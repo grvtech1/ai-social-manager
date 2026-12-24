@@ -1,4 +1,4 @@
-// "Next: Post" (P1D D8), the pure part: the looks of the lines and the pages that were captured -> a NEW package. Nothing is
+// "Next: Check" (P1D D8), the pure part: the looks of the lines and the pages that were captured -> a NEW package. Nothing is
 // written here and the package it gets is never changed. It reuses the storyboard's applyChoice, so each look goes into the video
 // the way the storyboard puts it there:
 //   Your face  no b-roll, his face

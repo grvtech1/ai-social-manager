@@ -1,4 +1,4 @@
-// App v5 P1D (PR D8): "Next: Post" on the Make screen (pure). The button is on only when every line has a look the video can take,
+// App v5 P1D (PR D8): "Next: Check" on the Make screen (pure). The button is on only when every line has a look the video can take,
 // every shot is made and none is being made. Otherwise it is off and `why` says what to do, in the words the screen already uses.
 import { STRINGS, fmt } from '../../strings/en.js';
 import { APPLY_LOOKS, canPickFile, notReadyNumbers, stoppers } from './board.model.js';

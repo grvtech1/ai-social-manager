@@ -1,5 +1,5 @@
 // P1D D6: Paper drawing is a look he picks by hand. Now that it has a shot maker (so it can be made), the mix and the AI must still
-// never pick it, "Pick by hand" must still come last, and Next: Post must still refuse it. The rule lives in four places; each is pinned.
+// never pick it, "Pick by hand" must still come last, and Next: Check must still refuse it. The rule lives in four places; each is pinned.
 // Run: node --disable-warning=ExperimentalWarning --import ./test/env.mjs --test --test-concurrency=1 test/looks-riso-never-mixed.test.js
 import './helpers.js';
 import test from 'node:test';
@@ -70,7 +70,7 @@ test('writes: a pick written by the AI refuses Paper drawing; the same pick by h
   assert.equal(write('owner').after[0].look, 'riso');
 });
 
-test('Next: Post still refuses a Paper drawing line (a maker is not a place in the video)', () => {
+test('Next: Check still refuses a Paper drawing line (a maker is not a place in the video)', () => {
   assert.ok(SHOT_ADAPTERS.includes('riso') && !VIDEO_LOOKS.includes('riso'));
   assert.deepEqual(unsupportedShots([{ lineId: 'a', n: 1, look: 'riso' }, { lineId: 'b', n: 2, look: 'face' }]).map((l) => l.lineId), ['a']);
   assert.equal(

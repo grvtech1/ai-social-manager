@@ -1,11 +1,11 @@
 // P08 S12d: what the real-browser run and the review of S12c found on the Make screen, in the models and views (no browser here).
-// 5  Next: Post names "Use my own Paper drawing" where that pick is possible
+// 5  Next: Check names "Use my own Paper drawing" where that pick is possible
 // 6  a picked Paper drawing: no "Make it again", one calm sentence
 // 7  a saved clip pick says where it starts, read from the saved pick, not from the field
 // 8  a line over 15 s says "too long" once, and "Make full-size shot" is off with a reason in words
 // 10 on the phone "Change this at the laptop" sits at the top of the card, next to the disabled buttons
 // 14 a line with a block is never made again from the screen ("Make the rest" skips it, "Make it again" is off) - an AI clip run costs money
-// 16 the headline never says "All 8 shots ready" above a Next: Post that is off (the same decision, counted)
+// 16 the headline never says "All 8 shots ready" above a Next: Check that is off (the same decision, counted)
 // 17 a Real screen line that plays a recording says "a screen recording"
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -35,11 +35,11 @@ const three = ({ l4 = {}, l5 = {}, s4 = {}, s5 = {} } = {}, change = (m) => m) =
 const panelOf = (state, lineId = 'l5') => String(detailView(state, selectedLine(state, lineId), {}));
 const only = (state, lineId) => nextState({ ...state, lines: state.lines.filter((l) => l.lineId === lineId), shots: state.shots.filter((s) => s.lineId === lineId) });
 
-// ---- 5 · Next: Post names the button ----
+// ---- 5 · Next: Check names the button ----
 
 const CANNOT_PAPER = 'Shot 5 uses Paper drawing, which cannot go into the video yet. Choose Your face, Text card, Real screen or AI clip for it.';
 
-test('5: Next: Post for a Paper line with no drawing says the button: one short added clause', () => {
+test('5: Next: Check for a Paper line with no drawing says the button: one short added clause', () => {
   assert.equal(only(three(), 'l5').why, `${CANNOT_PAPER} Or press "Use my own Paper drawing".`);
 });
 
@@ -191,7 +191,7 @@ test('14: "Make it again" is off for a line with a block, with the block sentenc
   assert.equal(describedBy(panel, 'remake').text, MEDIA_CLIP);
 });
 
-// ---- 16 · the headline follows Next: Post ----
+// ---- 16 · the headline follows Next: Check ----
 
 const ALL_FINE = ['face', 'text', 'screen', 'face', 'text', 'face', 'screen', 'text'];
 function fine(m) {
@@ -205,12 +205,12 @@ const same = (state) => {
   return { open: go.can, claimsAll: /^All \d+ shots ready$/.test(head.text), head };
 };
 
-test('16: all fine: "All 8 shots ready" and Next: Post open', () => {
+test('16: all fine: "All 8 shots ready" and Next: Check open', () => {
   const s = same(build(fine));
   assert.deepEqual([s.open, s.claimsAll], [true, true]);
 });
 
-test('16: a 3D line with a made preview and no saved shot: Next: Post is off, so the headline does not say "All 8 shots ready"', () => {
+test('16: a 3D line with a made preview and no saved shot: Next: Check is off, so the headline does not say "All 8 shots ready"', () => {
   const state = build((m) => { fine(m); m.lines[3].look = '3d'; m.shots[3] = { ...m.shots[3], look: '3d' }; return m; });
   const s = same(state);
   assert.deepEqual([s.open, s.claimsAll], [false, false]);
@@ -249,9 +249,9 @@ test('17: the board says "a screen recording" for a Real screen line that plays 
   assert.equal(blockedSentence([{ n: 3, look: 'screen', block: 'media', evidence: { kind: 'page', status: null } }]), 'Shot 3 already shows your own media, so a captured page cannot go in. Choose another look for it.');
 });
 
-// ---- 15 · a video that already has the clip: Next: Post and the headline do not change ----
+// ---- 15 · a video that already has the clip: Next: Check and the headline do not change ----
 
-test('15: a line the server sends with no `block` (its AI clip is already saved in the video) keeps Next: Post open and the headline "All 8 shots ready"; the same line with a block does not', () => {
+test('15: a line the server sends with no `block` (its AI clip is already saved in the video) keeps Next: Check open and the headline "All 8 shots ready"; the same line with a block does not', () => {
   const withClip = (block) => build((m) => { fine(m); m.lines[0].look = 'clip'; m.lines[0].block = block; m.shots[0] = { ...m.shots[0], look: 'clip' }; return m; });
   const legacy = withClip(null);
   assert.deepEqual([nextState(legacy).can, readout(legacy).text, Object.hasOwn(readout(legacy), 'fix')], [true, 'All 8 shots ready', false]);

@@ -1,5 +1,5 @@
 // The state of an AI clip shot (P1D D5), read from the ai_clip_runs rows: the newest run of this video, for the script now, that holds a
-// point of the line. A preview run (src/cloud/ai-clips.js) only makes the clip; Next: Post puts it into the video. Reads only.
+// point of the line. A preview run (src/cloud/ai-clips.js) only makes the clip; Next: Check puts it into the video. Reads only.
 //   clipRowState(db, { contentId, versionId, lineId }) -> frozen { state, seconds, error, clip }
 //     state: 'none' | 'queued' | 'making' | 'ready' | 'failed' | 'gone'; clip = { assetId, prompt, show: 'full' | 'half' } when ready.
 //   withClipStates(db, { contentId, versionId, shots }) -> the shots of shot-rows.js with the clip lines read from the runs

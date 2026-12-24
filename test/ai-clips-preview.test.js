@@ -1,5 +1,5 @@
 // P1D D5: an AI clip made for the Make screen is a PREVIEW run. It makes the clip and keeps its asset, but it attaches nothing:
-// no new version, no render, no approval change (the looks go into the video only with Next: Post).
+// no new version, no render, no approval change (the looks go into the video only with Next: Check).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

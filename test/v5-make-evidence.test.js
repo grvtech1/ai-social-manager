@@ -1,5 +1,5 @@
 // App v5 P01 (A3): the Make screen says what a demo step's proof needs. A step with no page or recording of its own shows
-// "Capture required" on its shot, offers no job (Make it again, Make the rest) and keeps Next: Post off; a look he chose on a real
+// "Capture required" on its shot, offers no job (Make it again, Make the rest) and keeps Next: Check off; a look he chose on a real
 // step stays, with a source check in words (read-only, so the phone sees it too).
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -59,7 +59,7 @@ test('Capture required on the shot: not ready even with a made preview, says wha
   assert.match(b.remake.reason, /^Capture required\./);
 });
 
-test('Make the rest skips a step waiting for its capture; Next: Post is off and names it', () => {
+test('Make the rest skips a step waiting for its capture; Next: Check is off and names it', () => {
   const s = make({ proof: { l2: CAPTURE, l5: CAPTURE }, looks: { l2: 'screen', l5: 'screen' } });
   const waiting = make({ proof: { l2: CAPTURE }, looks: { l2: 'screen' } });
   assert.ok(!heavyNotMade(waiting).some((c) => c.lineId === 'l2'));
@@ -87,7 +87,7 @@ test('a recorded demo step on Real screen offers no Make it again: the recording
   assert.match(b.remake.reason, /plays your screen recording/);
 });
 
-test('a screen recording no longer on this PC: no Make it again, not sent by Make the rest, Next: Post says what to do', () => {
+test('a screen recording no longer on this PC: no Make it again, not sent by Make the rest, Next: Check says what to do', () => {
   const s = make({ proof: { l2: { kind: 'recording', status: null } }, looks: { l2: 'screen' }, gone: ['l2'], notMade: ['l2'] });
   const b = sideButtons(s, selectedLine(s, 'l2'));
   assert.equal(b.remake.disabled, true);

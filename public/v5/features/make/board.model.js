@@ -19,7 +19,7 @@ export function timeText(seconds, approx) {
 
 const lookOf = (state, key) => state.looks.find((l) => l.key === key) ?? null;
 export const shotOf = (state, lineId, look) => state.shots.find((s) => s.lineId === lineId && s.look === look) ?? null;
-/** A 3D line, or a Paper line with a drawing he chose, whose saved full-size shot can go into the video (the server says so while the switch is on): it is ready for Next: Post and is no longer "Preview only". */
+/** A 3D line, or a Paper line with a drawing he chose, whose saved full-size shot can go into the video (the server says so while the switch is on): it is ready for Next: Check and is no longer "Preview only". */
 export const threeDSaved = (state, line) => (line?.look === '3d' || line?.look === 'riso') && state.shotPromotion === true && line.canApply === true;
 const lineNumber = (state, lineId) => state.lines.find((l) => l.lineId === lineId)?.n ?? null;
 
@@ -29,7 +29,7 @@ function kindOf(state, line, shot) {
   if (!line.look) return 'notMade';
   if (threeDSaved(state, line) && !ACTIVE.has(shot?.state)) return 'ready'; // the saved shot goes in; its preview (made, gone or failed) is not needed. A job still running is refused by the server
   if (shot && shot.state !== 'none') return shot.state;
-  if (['screen', 'clip'].includes(line.look) && line.inVideo) return 'ready'; // after Next: Post the page or clip is in the video; the shot of the old version is not needed
+  if (['screen', 'clip'].includes(line.look) && line.inVideo) return 'ready'; // after Next: Check the page or clip is in the video; the shot of the old version is not needed
   const av = state.availability[line.look];
   if (INSTANT.has(line.look) && av?.available === true) return 'ready'; // an answer that did not say true (not checked) is not made
   if (av?.available === false && WAITING.has(av.waits)) return 'waits';
@@ -111,7 +111,7 @@ export const shotCards = (state) => Object.freeze(state.lines.map((l) => cardOf(
 
 /**
  * "6 of 8 ready", the time left from history (or "no history yet", or nothing when the estimates did not load), the bar's percent.
- * The headline never says "All 8 shots ready" while Next: Post is off for a shot: it counts the SAME lines (stoppers: a block, a look that cannot go in, a 3D or Paper line with no
+ * The headline never says "All 8 shots ready" while Next: Check is off for a shot: it counts the SAME lines (stoppers: a block, a look that cannot go in, a 3D or Paper line with no
  * saved shot, a recording that is gone, a demo step with no proof). When every shot is made but some of those lines need a change, and whenever a line has a block, the text counts
  * them ("6 of 8 shots can go in. 2 need a change.") and `fix` names the first one ({ lineId, n, label: "Fix shot 4" }). Otherwise nothing changes and there is no `fix`.
  */
@@ -163,7 +163,7 @@ export function segments(state) {
 /** The page polls only while a shot is waiting in the queue or being made (a 3D line's full-size shot too, whatever its preview says). */
 export const hasActiveShot = (state) => shotCards(state).some((c) => ACTIVE.has(c.kind)) || state.shots.some((s) => ACTIVE.has(s.master?.state));
 
-/** The numbers of the shots that are not ready (Next: Post names them). */
+/** The numbers of the shots that are not ready (Next: Check names them). */
 export const notReadyNumbers = (state) => shotCards(state).filter((c) => c.kind !== 'ready').map((c) => c.n);
 
 /**
@@ -180,7 +180,7 @@ export const recordingGone = (line) => playsRecording(line) && line.inVideo === 
 export const APPLY_LOOKS = Object.freeze(['face', 'text', 'screen', 'clip']);
 
 /**
- * The lines Next: Post stops on, by reason: the ONE decision (next.model.js says it in words, readout above counts it). A line can be in several lists.
+ * The lines Next: Check stops on, by reason: the ONE decision (next.model.js says it in words, readout above counts it). A line can be in several lists.
  *   capture   a demo step with no proof of its own          blocked  the render would never play its look (his own media, the opening: `block`)
  *   cannot    a look that cannot go into the video yet       unsaved  a 3D line with no saved full-size shot (the switch on)
  *   gone      a screen recording that played, its file gone from this PC

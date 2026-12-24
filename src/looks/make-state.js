@@ -187,7 +187,7 @@ export async function makeState(ctx, contentId, { canWrite, checks, deps }) {
   const { voice } = board;
   return freeze({
     item: itemOf(ctx.db, view, contentId),
-    versionId, // sent back by Mix, One look, Make it again and Next: Post: a change is made only on the version the screen showed
+    versionId, // sent back by Mix, One look, Make it again and Next: Check: a change is made only on the version the screen showed
     state: screenState(view, pkg),
     madeAs: view.madeAs,
     canWrite: view.canWrite,

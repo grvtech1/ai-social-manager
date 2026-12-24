@@ -1,7 +1,7 @@
 // S12c on the Make screen: a 3D, Paper, AI clip or Real screen line the render would never play (`block` 'media' | 'opening', src/looks/shot-blocks.js) is said once, in the
-// server's own words, and the headline never says "All 8 shots ready" or "6 of 8 ready" above a Next: Post that is off for it.
+// server's own words, and the headline never says "All 8 shots ready" or "6 of 8 ready" above a Next: Check that is off for it.
 // 1 the words: the board's sentences are the server's, for every look and reason (a parity grid against src/looks/apply-looks.js)
-// 2 Next: Post is off with the exact sentence, before "not made yet" and "cannot go in yet"; the detail panel says it for an AI clip or Real screen line too
+// 2 Next: Check is off with the exact sentence, before "not made yet" and "cannot go in yet"; the detail panel says it for an AI clip or Real screen line too
 // 3 the headline: "6 of 8 shots can go in. 2 need a change." with the first blocked shot as the action (Fix shot 4); unchanged when nothing is blocked
 // Views are pure (escaped, no style attribute). No browser.
 import test from 'node:test';
@@ -73,9 +73,9 @@ test('fromMake keeps the block of an AI clip or Real screen line (null for anoth
   assert.deepEqual([state.lines[3].block, state.lines[0].block, state.lines[1].block], ['media', 'opening', null]);
 });
 
-// ---- 2 · Next: Post and the detail panel ----
+// ---- 2 · Next: Check and the detail panel ----
 
-test('Next: Post is off with the exact sentence for an AI clip line on his own media and a Real screen line on the opening, every shot made or not', () => {
+test('Next: Check is off with the exact sentence for an AI clip line on his own media and a Real screen line on the opening, every shot made or not', () => {
   const n = nextState(make(blockedOf({ 4: ['clip', 'media'], 1: ['screen', 'opening'] })));
   assert.deepEqual([n.can, n.why], [false, `${MEDIA_CLIP} ${OPEN_PAGE}`]);
   const notMade = nextState(make((m) => { blockedOf({ 4: ['clip', 'media'] })(m); m.shots[4] = { ...m.shots[4], state: 'none', previewUrl: null }; return m; }));
@@ -131,13 +131,13 @@ test('the blocked shots are counted whether or not they are made; the first one 
   assert.equal(r.fix.n, 3);
 });
 
-test('the head shows the headline, Fix shot N as a button that selects it, and the exact sentence under the off Next: Post; no inline style', () => {
+test('the head shows the headline, Fix shot N as a button that selects it, and the exact sentence under the off Next: Check; no inline style', () => {
   const markup = String(headView(make(blockedOf({ 4: ['clip', 'media'], 1: ['screen', 'opening'] }))));
   const text = textOf(markup);
   assert.ok(text.includes('6 of 8 shots can go in. 2 need a change.'), text);
   assert.doesNotMatch(text, /shots ready/);
   assert.match(markup, /<button[^>]*data-fix="l1"[^>]*>\s*Fix shot 1\s*<\/button>/);
-  assert.ok(text.includes(`${MEDIA_CLIP} ${OPEN_PAGE}`), 'the exact sentence under Next: Post');
+  assert.ok(text.includes(`${MEDIA_CLIP} ${OPEN_PAGE}`), 'the exact sentence under Next: Check');
   assert.match(markup, /data-act="next"[^>]*disabled/);
   assert.doesNotMatch(markup, / style=/);
   const clean = String(headView(make(ready)));

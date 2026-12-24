@@ -208,11 +208,12 @@ const blockOf = (panel) => textOf(/<div class="mk-full">[\s\S]*?<\/div>/.exec(pa
 
 // Today's markup of the 3D lines with the switch off, taken on 72b22fd7 before the full-size shot existed (first 16 hex of the sha256).
 // The six detail hashes were taken again when a look that cannot be made lost its time badge; that badge was the only difference.
+// And again when the looks that cannot be made moved into the "Not ready yet" list (UI3 step 5b); the card hashes did not change.
 const TODAY = Object.freeze({
-  'laptop:detail:l2': '56dcb31d7de5bb8d', 'laptop:card:l2': 'a86cbb31ee0d92d5', 'laptop:detail:l4': 'd590cbc8f03fc00c', 'laptop:card:l4': '542e71ce0445bcdc',
-  'laptop:detail:l8': '2e75ccbec7bcdf32', 'laptop:card:l8': 'dcb9e26323cc3eaf', 'laptop:board': '9ef67e89d325e332',
-  'phone:detail:l2': 'd107d26096998d87', 'phone:card:l2': 'a86cbb31ee0d92d5', 'phone:detail:l4': 'e45e5834eec74eac', 'phone:card:l4': '542e71ce0445bcdc',
-  'phone:detail:l8': '8326a6cb47196273', 'phone:card:l8': 'dcb9e26323cc3eaf', 'phone:board': '9ef67e89d325e332',
+  'laptop:detail:l2': '3864b1423944f51b', 'laptop:card:l2': 'a86cbb31ee0d92d5', 'laptop:detail:l4': 'aaecf6f6a0906154', 'laptop:card:l4': '542e71ce0445bcdc',
+  'laptop:detail:l8': '7bbea86f7e7c819b', 'laptop:card:l8': 'dcb9e26323cc3eaf', 'laptop:board': '9ef67e89d325e332',
+  'phone:detail:l2': '93225b9342d4d453', 'phone:card:l2': 'a86cbb31ee0d92d5', 'phone:detail:l4': 'e4bd9058889dd219', 'phone:card:l4': '542e71ce0445bcdc',
+  'phone:detail:l8': 'ffc1a9f58dba8c02', 'phone:card:l8': 'dcb9e26323cc3eaf', 'phone:board': '9ef67e89d325e332',
 });
 const NEW_WORDS = Object.freeze(['Not saved yet.', 'Make full-size shot', 'Making the full-size shot.', 'Full-size shot is ready.', 'Save this shot for this line', 'Saved.', 'Wait for the full-size shot to finish.', 'Saving 3D shots is switched off']);
 

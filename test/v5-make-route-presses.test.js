@@ -78,7 +78,7 @@ for (const [name, dataset, method] of [
   ['Make the rest', { act: 'rest' }, 'makeRest'],
   ['Pick looks', { act: 'plan' }, 'plan'],
   ['Mix', { mode: 'mix' }, 'mix'],
-  ['Next: Post', { act: 'next' }, 'next'],
+  ['Next: Check', { act: 'next' }, 'next'],
   ['Save the spoken words', { act: 'vw-save' }, 'save'],
 ]) {
   test(`a double press on "${name}" reaches the action once`, () => {

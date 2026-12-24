@@ -1,5 +1,5 @@
 // P01 A2 (T1, T5): what each look can do is said apart from whether it can be made now. `capabilities` = can the app make a
-// preview of it at all, and can Next: Post put it into the video; `availability` stays "can it be made on this PC now".
+// preview of it at all, and can Next: Check put it into the video; `availability` stays "can it be made on this PC now".
 // T1: the 3D look today makes a TITLE of one word of the line (hero3d), so an ordinary word becomes the 3D title. The screen
 // must call it "3D title" and "Preview only" before any job is spent: it is never a custom 3D mechanism.
 import './helpers.js';

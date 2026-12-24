@@ -182,8 +182,8 @@ test('disclosures: the AI clip is gone, so the video is no longer disclosed as A
   assert.ok(validatePackage(done).ok);
 });
 
-test('VIDEO_LOOKS (what Next: Post can put in the video) is its own list, apart from the shot makers: a look with a maker is not yet a look the video can take', () => {
-  assert.notEqual(VIDEO_LOOKS, SHOT_ADAPTERS, 'two lists: a maker for 3D or Paper drawing must not let Next: Post put it in');
+test('VIDEO_LOOKS (what Next: Check can put in the video) is its own list, apart from the shot makers: a look with a maker is not yet a look the video can take', () => {
+  assert.notEqual(VIDEO_LOOKS, SHOT_ADAPTERS, 'two lists: a maker for 3D or Paper drawing must not let Next: Check put it in');
   assert.deepEqual([...VIDEO_LOOKS], ['face', 'text', 'screen', 'clip']);
   assert.ok(Object.isFrozen(VIDEO_LOOKS));
   assert.deepEqual(unsupportedShots([{ lineId: 'a', n: 1, look: 'riso' }, { lineId: 'b', n: 2, look: 'face' }, { lineId: 'c', n: 3, look: 'clip' }]).map((l) => l.lineId), ['a']);

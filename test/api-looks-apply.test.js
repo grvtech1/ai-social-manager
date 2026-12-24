@@ -1,4 +1,4 @@
-// P1D D8: POST /api/content/:id/looks/apply (src/web/api-looks-make.js, src/looks/apply-service.js): "Next: Post".
+// P1D D8: POST /api/content/:id/looks/apply (src/web/api-looks-make.js, src/looks/apply-service.js): "Next: Check".
 // Rules: laptop only; the checks run in a fixed order (stale revs, a shot job active, a shot not made, a look that cannot go in, an OK
 // to take back) and a refusal writes nothing; a good call makes exactly ONE version and queues the render; the OK is taken back only
 // with `confirm: true`. The page capture is a fake that writes a small real picture: no browser, no network, no render.
@@ -250,7 +250,7 @@ test('AI clip can go into the video, but only once its clip is made: until then 
   assert.equal(error.code, 'shots_not_made');
 });
 
-test('Paper drawing has a shot maker now, and Next: Post still refuses it with its plain reason and writes nothing', async () => {
+test('Paper drawing has a shot maker now, and Next: Check still refuses it with its plain reason and writes nothing', async () => {
   assert.ok(SHOT_ADAPTERS.includes('riso') && !VIDEO_LOOKS.includes('riso'));
   const f = await readyVideo();
   f.setLook('opinion', 'riso');
@@ -263,7 +263,7 @@ test('Paper drawing has a shot maker now, and Next: Post still refuses it with i
 
 test('3D has a shot maker (D7) but is not a look of the video: a 3D shot that is made and ready is still refused, nothing is dropped', async () => {
   assert.ok(SHOT_ADAPTERS.includes('3d'), '3D has a maker');
-  assert.ok(!VIDEO_LOOKS.includes('3d'), 'a maker alone does not let Next: Post put 3D in');
+  assert.ok(!VIDEO_LOOKS.includes('3d'), 'a maker alone does not let Next: Check put 3D in');
   const f = await readyVideo();
   f.setLook('opinion', '3d');
   const shot = { contentId: f.id, versionId: f.version.id, lineId: 'opinion', look: '3d', textHash: lineHash(f.pkg.scenes.find((s) => s.id === 'opinion').narration) };

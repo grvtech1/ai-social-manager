@@ -196,7 +196,7 @@ function versionPackage(db, versionId) {
  * { attached, skipped: ["s2: why"], note, versionNo }.
  */
 export function attachClips({ db, settings, run, engine, kept: made, log = () => {} }) {
-  // A preview (the Make screen) only keeps its clips: they go into the video with Next: Post, never here.
+  // A preview (the Make screen) only keeps its clips: they go into the video with Next: Check, never here.
   const kept = made.filter((k) => k.preview !== true);
   if (!kept.length) return { attached: [], skipped: [], note: null };
   const item = getItem(db, run.content_id);

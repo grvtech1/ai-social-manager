@@ -1,6 +1,6 @@
 // App v5 P1D (PR D4): the Make screen's changes. They run one at a time through one queue; a repeat of a change that is still
 // waiting (a double click: same key) is dropped. After every change, done or refused, the screen reads the shots again (a
-// stale rev is not repeated forever) and polls while a shot is queued or making. Only Next: Post (nextActions) takes an OK away,
+// stale rev is not repeated forever) and polls while a shot is queued or making. Only Next: Check (nextActions) takes an OK away,
 // and only after the server asked and he confirmed.
 import { STRINGS, fmt } from '../../strings/en.js';
 import { createQueue } from '../edit/edit.queue.js';
@@ -45,7 +45,7 @@ function createRunner(ctx) {
 }
 
 const lineNow = (ctx, lineId) => ctx.state.lines.find((l) => l.lineId === lineId);
-/** A patch that takes this line off the shots Next: Post found without a page (a remake or a new look makes the mark wrong). */
+/** A patch that takes this line off the shots Next: Check found without a page (a remake or a new look makes the mark wrong). */
 const unmarked = (ctx, lineId) => ({ recapture: (ctx.ui.recapture ?? []).filter((id) => id !== lineId) });
 const withSession = (ctx, patch) => ({ session: { ...ctx.ui.session, ...patch } });
 const WAIT_MAX = 300;
@@ -225,10 +225,10 @@ function looksActions(ctx, run) {
 }
 
 /**
- * Next: Post, the one change that makes a new version of the video. The server asks first when that would take an OK back
+ * Next: Check, the one change that makes a new version of the video. The server asks first when that would take an OK back
  * (409 needs_confirm): the screen shows the warning (a question, not an error) and Confirm sends the same call with confirm:true, and with
  * confirmThreeD:true when the question was the 3D one (details.threeD): he confirms the sentence he read.
- * A refusal shows its words and Fix in the head; a good answer goes to the Post screen.
+ * A refusal shows its words and Fix in the head; a good answer goes to Check (the Review screen).
  */
 function nextActions(ctx, run) {
   /** The server named shots whose captured page is gone: mark them (only lines this screen has) so each card says what to do. */
@@ -250,7 +250,7 @@ function nextActions(ctx, run) {
       focusInPlace(ctx.$('[data-act="apply-cancel"]')); // never the yes: a second Enter must not send
       return;
     }
-    ctx.go(`#/post/${encodeURIComponent(ctx.id)}`);
+    ctx.go(`#/review/${encodeURIComponent(ctx.id)}`); // the new version is being made: Check follows the work and is the next step, Post comes after his OK
   };
   // the question is read before run: it clears the strip
   const apply = (confirm) => {

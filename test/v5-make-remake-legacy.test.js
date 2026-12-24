@@ -1,5 +1,5 @@
 // S12d review follow-up (MEDIUM 1): a line whose AI clip or Real screen is already saved on a face-first opening (or on his own media) is not newly blocked (no "Fix shot N",
-// Next: Post and the approval stay), but the remake route always starts a NEW run that the render would ignore, so it refuses (409 look_unsupported). The screen must not
+// Next: Check and the approval stay), but the remake route always starts a NEW run that the render would ignore, so it refuses (409 look_unsupported). The screen must not
 // offer "Make it again" there: the Make state carries `remakeBlock` for exactly that line and the shot model turns the button off with the block sentence.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -28,7 +28,7 @@ test('Make it again is off, with the block sentence, on a legacy line the remake
   assert.match(remake.reason, /an AI clip cannot go in there/);
 });
 
-test('the same for a Real screen line on his own media, and the line stays unblocked for Next: Post (no block)', () => {
+test('the same for a Real screen line on his own media, and the line stays unblocked for Next: Check (no block)', () => {
   const s = withLine({ look: 'screen', remakeBlock: 'media' });
   const line = selectedLine(s, 'l4');
   assert.equal(line.block, null, 'the exemption of S12d: not newly blocked');

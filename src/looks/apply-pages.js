@@ -1,4 +1,4 @@
-// "Next: Post" (P1D D8): the pages the Real screen shots captured, as the storyboard's own page choices. The Real screen job (D3)
+// "Next: Check" (P1D D8): the pages the Real screen shots captured, as the storyboard's own page choices. The Real screen job (D3)
 // kept only a small picture for the Make screen and left the capture itself as a page_still asset of the video, and it wrote that
 // asset's id in its result. A line whose shot is made gets exactly that page (the one he saw), never "the newest capture of the
 // page" (another line's remake could have made a newer one). When the shot's job has no asset on record:

@@ -1,6 +1,6 @@
 // P1D D2: nothing on the Make screen takes an approval back. After Mix, One look, a pick for one line, Undo and every read, an
 // approved video keeps its approval (revoked_at stays NULL), its approved version, its scheduled post and its version count.
-// Only "Next: Post" (PR D8) makes a new version. (A remake of one shot, and its job, are the last test: PR D3.)
+// Only "Next: Check" (PR D8) makes a new version. (A remake of one shot, and its job, are the last test: PR D3.)
 import './helpers.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';

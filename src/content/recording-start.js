@@ -1,7 +1,7 @@
 // A recording-first video (P1C): he records before any script. createRecording makes the video with a placeholder
 // version (recording-package.js) for his upload to land in; after the transcription startRecordingEdit makes his own
 // sentences the lines of a new version and says "Your edit is ready". Nothing is planned, joined or rendered here:
-// that waits for his edit (Next: Post applies it).
+// that waits for his edit (Next: Check applies it).
 import { addVersion, createContentItem, currentVersion } from './store.js';
 import { editablePackage } from './presenter-actions.js';
 import { takesOf } from './takes-job.js';

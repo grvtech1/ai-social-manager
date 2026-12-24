@@ -121,7 +121,7 @@ test('RED (C5): a drawing the reader does not accept says why in "drawing" words
   }
 });
 
-test('RED (C5): the picked drawing stays on the card as a link to open, and after Apply; Next: Post takes a Paper line with an accepted drawing and names one without', () => {
+test('RED (C5): the picked drawing stays on the card as a link to open, and after Apply; Next: Check takes a Paper line with an accepted drawing and names one without', () => {
   const link = (state) => times(panelOf(state), `href="${PICK_URL}"`);
   assert.equal(link(pickedPaper()), 1);
   assert.equal(link(pickedPaper(VERIFIED, 'riso-still', (m) => { m.lines = m.lines.map((l) => (l.lineId === 'l5' ? { ...l, inVideo: true } : l)); return m; })), 1, 'after Apply');
@@ -168,12 +168,12 @@ const TOO_LONG = 'This line is too long to use a clip or a drawing (more than 15
 const numberOf = (state, lineId) => state.lines.find((l) => l.lineId === lineId).n;
 const on3d = (change) => (m) => { const line = m.lines.find((l) => l.lineId === 'l4'); change(line); return m; };
 
-test('L2: a Paper line on his own media, or on the opening of a face-first video, says so where the button would be, in the server\'s words, and has no button; Next: Post says it too', () => {
+test('L2: a Paper line on his own media, or on the opening of a face-first video, says so where the button would be, in the server\'s words, and has no button; Next: Check says it too', () => {
   const media = three({ block: 'media' });
   const text = textOf(panelOf(media));
   assert.equal(times(text, MEDIA_PAPER(numberOf(media, 'l5'))), 1);
   assert.equal(/data-act="reuse"/.test(panelOf(media)), false);
-  assert.equal(nextState(media).why, MEDIA_PAPER(numberOf(media, 'l5')), 'the same sentence under Next: Post');
+  assert.equal(nextState(media).why, MEDIA_PAPER(numberOf(media, 'l5')), 'the same sentence under Next: Check');
   const opening = three({ block: 'opening' });
   assert.equal(times(textOf(panelOf(opening)), OPENING_PAPER(numberOf(opening, 'l5'))), 1);
   assert.equal(nextState(opening).why, OPENING_PAPER(numberOf(opening, 'l5')));

@@ -31,9 +31,9 @@ function world(over = {}) {
   return { ...w, riso, shot, reelRel, counts };
 }
 
-test('Paper drawing has a shot maker, so the Make screen can offer it; Next: Post still cannot put it in the video', () => {
+test('Paper drawing has a shot maker, so the Make screen can offer it; Next: Check still cannot put it in the video', () => {
   assert.ok(SHOT_ADAPTERS.includes('riso'));
-  assert.ok(!VIDEO_LOOKS.includes('riso'), 'a maker alone does not let Next: Post use the look');
+  assert.ok(!VIDEO_LOOKS.includes('riso'), 'a maker alone does not let Next: Check use the look');
   assert.ok(!VIDEO_LOOKS.includes('3d'));
   assert.equal(adapterFor('riso').makes, true);
   assert.ok(makesNow().includes('riso'));
@@ -395,7 +395,7 @@ test('availability: the switch off, no pack or no D: drive each say why, in plai
 
 // ---- P08 C5: his own Paper drawing is a saved shot, never a Paper run ----
 
-test('P08 C5: picking his own Paper drawing starts no Paper run: the start function is not called, no job, step or episode is added, and Next: Post still has no Paper look', real, async (t) => {
+test('P08 C5: picking his own Paper drawing starts no Paper run: the start function is not called, no job, step or episode is added, and Next: Check still has no Paper look', real, async (t) => {
   const w = reuseWorld(t, { promotion: true });
   const started = [];
   const spied = makeRiso({ activePack: pack, startRun: (...args) => { started.push(args); throw new Error('a pick must not start a run'); } });

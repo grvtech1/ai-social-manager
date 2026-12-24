@@ -151,7 +151,7 @@ test('another line, or a job that was cancelled before it started, does not make
   assert.equal(freshOf(f2.jobs()[1]), undefined, 'a cancelled job that never ran made nothing');
 });
 
-test('after Next: Post (a new version) the shot of a line made before is made AGAIN: fresh:true', async () => {
+test('after Next: Check (a new version) the shot of a line made before is made AGAIN: fresh:true', async () => {
   const f = setup();
   f.setLook('s2', 'screen');
   assert.equal((await f.remake('s2')).status, 202);

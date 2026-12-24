@@ -1,7 +1,7 @@
-// App v5 P1D (PR D8): "Next: Post" on the Make screen. The button is on only when every line has a look the video can take, every
+// App v5 P1D (PR D8): "Next: Check" on the Make screen. The button is on only when every line has a look the video can take, every
 // shot is made and no shot is being made; otherwise it is off with the reason. A click sends the revs of the lines; the server's
 // needs_confirm shows the warning with a visible Confirm button, which sends the call again with confirm:true; a good answer
-// goes to #/post/<id>. Views are pure (escaped, no style attribute); the actions run on a fake screen context.
+// goes to #/review/<id> (Check). Views are pure (escaped, no style attribute); the actions run on a fake screen context.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -84,7 +84,7 @@ test('a script with no lines has nothing to put in: off', () => {
 
 // ---- the markup ----
 
-test('the head: Next: Post is a real button, off with a reason it points to, on when it can go', () => {
+test('the head: Next: Check is a real button, off with a reason it points to, on when it can go', () => {
   const off = String(headView(make()));
   assert.match(off, /<button[^>]*data-act="next"[^>]*\sdisabled/);
   assert.match(off, /aria-describedby="mk-next-why"/);
@@ -106,7 +106,7 @@ test('the confirm strip: the server words escaped, a visible Confirm and Cancel,
   const markup = String(bandsView(state, { confirm: { message: EVIL, fix: 'Confirm to go on.' } }));
   assert.ok(!markup.includes('<img'), 'escaped');
   assert.match(markup, /&lt;img/);
-  assert.match(markup, /<button[^>]*data-act="apply-confirm"[^>]*>[^<]*Put the shots in and go to Post/);
+  assert.match(markup, /<button[^>]*data-act="apply-confirm"[^>]*>[^<]*Put the shots in and go to Check/);
   assert.match(markup, /<button[^>]*data-act="apply-cancel"[^>]*>[^<]*Cancel/);
   assert.match(markup, /role="alert"/);
   assert.doesNotMatch(markup, /\sstyle=/i);
@@ -159,7 +159,7 @@ function screen({ state = make(ready), apply = async () => ({ versionId: 'ver_1'
 test('a good answer goes to the Post screen of this video', async () => {
   const s = screen();
   await s.actions.next();
-  assert.deepEqual(s.went, ['#/post/cnt_makefixture01']);
+  assert.deepEqual(s.went, ['#/review/cnt_makefixture01']);
   assert.equal(s.box.ui.error, null);
   assert.equal(s.box.ui.confirm, null);
 });
@@ -178,7 +178,7 @@ test('needs_confirm shows the warning and goes nowhere; Confirm sends it again w
   assert.equal(s.box.ui.error, null, 'it is a question, not an error');
   await s.actions.apply(true);
   assert.deepEqual(sent, [false, true]);
-  assert.deepEqual(s.went, ['#/post/cnt_makefixture01']);
+  assert.deepEqual(s.went, ['#/review/cnt_makefixture01']);
   assert.equal(s.box.ui.confirm, null);
 });
 
@@ -212,11 +212,11 @@ test('Next does nothing while the button is off (a shot is not made, or the phon
 test('an apply with nothing to change (job null, the same version) still goes to the Post screen', async () => {
   const s = screen({ apply: async () => ({ versionId: 'ver_same', job: null }) });
   await s.actions.next();
-  assert.deepEqual(s.went, ['#/post/cnt_makefixture01']);
+  assert.deepEqual(s.went, ['#/review/cnt_makefixture01']);
   assert.equal(s.box.ui.error, null);
 });
 
-// ---- a page that is no longer on file: the shot says so, and Next: Post is off until it is made again ----
+// ---- a page that is no longer on file: the shot says so, and Next: Check is off until it is made again ----
 
 const NO_PAGE = () => Object.assign(new Error('Shot 3 has no captured page to show.'), { code: 'no_page_for_line', hint: 'Make this shot again, or choose another look for it.', details: { shots: ['l3'] } });
 
@@ -248,7 +248,7 @@ test('the server names the shots with no page: they are marked, the error shows 
   assert.deepEqual(s.went, []);
 });
 
-test('Make it again on that shot takes the mark off, so Next: Post can be tried again', async () => {
+test('Make it again on that shot takes the mark off, so Next: Check can be tried again', async () => {
   const remade = [];
   const s = screen({ apply: async () => { throw NO_PAGE(); } });
   s.ctx.calls.remake = async (id, lineId) => { remade.push(lineId); return {}; };
@@ -267,7 +267,7 @@ test('a queued remake takes only its own mark off when it runs: a mark added mea
   const first = s.actions.remake('l3'); // runs and waits
   await new Promise((resolve) => setImmediate(resolve));
   const second = s.actions.remake('l5'); // queued behind it
-  s.ctx.set({ recapture: ['l5', 'l7'] }); // a refused Next: Post marks l7 meanwhile
+  s.ctx.set({ recapture: ['l5', 'l7'] }); // a refused Next: Check marks l7 meanwhile
   release();
   await Promise.all([first, second]);
   assert.deepEqual(s.box.ui.recapture, ['l7']);

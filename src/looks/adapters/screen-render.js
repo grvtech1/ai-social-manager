@@ -34,7 +34,7 @@ export function pageChoice(pkg, evidenceById, sceneId) {
 
 export const evidenceMap = (db, pkg) => Object.fromEntries(evidenceByIds(db, [...new Set(pkg.sources.map((s) => s.evidenceId).filter(Boolean))]).map((e) => [e.id, e]));
 
-/** -> { from, assetId }: the picture's file and the page_still asset it is a picture of (the job keeps it for Next: Post). `fresh` = a shot made again: the page is captured anew (a new asset), never the picture the line shows or a recent capture. */
+/** -> { from, assetId }: the picture's file and the page_still asset it is a picture of (the job keeps it for Next: Check). `fresh` = a shot made again: the page is captured anew (a new asset), never the picture the line shows or a recent capture. */
 export async function renderScreen({ db, log = () => {} }, shot, { pkg, scene, capture, fresh = false }) {
   const own = fresh ? null : ownPicture(db, scene);
   if (own) return own;

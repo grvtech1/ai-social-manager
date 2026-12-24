@@ -1,7 +1,7 @@
 // App v5 P1D (PR D4): the Make screen (#/make/<contentId>). Browser only: loads the answers, then hands the work to small
 // controllers: make.draw.js (slots), make.actions.js (changes, one at a time), make.play.js (Play all) and make.poll.js
 // (polls while a shot is queued or making: stops on a 4xx, backs off on a 5xx, waits while the tab is hidden). Nothing is
-// written just by opening the page. Only Next: Post (make.actions.js) makes a version of the video, after it asked and he confirmed.
+// written just by opening the page. Only Next: Check (make.actions.js) makes a version of the video, after it asked and he confirmed.
 import { api } from '../../../v2/core/dom.js';
 import { html } from '../../core/html.js';
 import { STRINGS, fmt } from '../../strings/en.js';

@@ -16,7 +16,7 @@ const CAPTURE_NEED_GB = 1.2; // a Real screen page capture (P1D plan: "a real ca
 const PREVIEW_NEED_GB = 1; // a one-line 3D preview: the engine's own floor of 600 MB (engine-disk.js DISK.floorMB) + about 60 MB of windows and margin, rounded up
 const COULD_NOT = /could not be (checked|read)/i; // how the preflight words a check that failed to run
 export const SHOT_ADAPTERS = Object.freeze(['face', 'text', 'screen', 'clip', 'riso', '3d']); // the looks that have a shot maker (D3, D5, D6, D7)
-export const VIDEO_LOOKS = Object.freeze(['face', 'text', 'screen', 'clip']); // the looks Next: Post can put into the video; a maker alone (3D, Paper) does not add a look here
+export const VIDEO_LOOKS = Object.freeze(['face', 'text', 'screen', 'clip']); // the looks Next: Check can put into the video; a maker alone (3D, Paper) does not add a look here
 const FREE_GB = /\(([\d.]+) GB free\)/;
 const TOOL_WORDS = Object.freeze({ chrome: 'Chrome', puppeteer: 'the page tool', python: 'the script tool', rhubarb: 'the mouth timing tool', rig: 'the presenter rig' });
 
@@ -143,7 +143,7 @@ function answerFor(key, ctx) {
 
 /**
  * What each look CAN do, apart from whether it can be made on this PC now (P01 A2): canPreview = it has a shot maker (signals
- * .shotAdapters, default SHOT_ADAPTERS); canApply = Next: Post can put it into the video (VIDEO_LOOKS). limit 'preview_only' =
+ * .shotAdapters, default SHOT_ADAPTERS); canApply = Next: Check can put it into the video (VIDEO_LOOKS). limit 'preview_only' =
  * a preview can be made but it cannot go into the video (3D and Paper drawing today), said before any job is spent.
  *   looksCapabilities({ signals, looks? }) -> frozen { [key]: { canPreview, canApply, limit: 'preview_only' | null } }
  */

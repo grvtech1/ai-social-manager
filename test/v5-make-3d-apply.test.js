@@ -1,5 +1,5 @@
 // App v5 P07 S9 (C3) and M1 (moved out of v5-make-3d.test.js, which keeps the Make screen's 3D shot tests up to the save): a saved full-size shot goes
-// into the video. Next: Post reads the server's `canApply`, the confirm strip shows the server's 3D sentence as it is, and Confirm echoes it (confirmThreeD).
+// into the video. Next: Check reads the server's `canApply`, the confirm strip shows the server's 3D sentence as it is, and Confirm echoes it (confirmThreeD).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -40,7 +40,7 @@ function screenWith(calls, change = (m) => m, ui = {}, more = {}) {
 const refusal = (code, message, hint, status = 409) => Object.assign(new Error(message), { code, status, hint });
 
 // ---- P07 S9 (C3): a saved full-size shot goes into the video ----
-// The server sends `canApply` on a 3D line (true: its saved shot is accepted and can go in; false: not) only while the switch is on. Next: Post reads it,
+// The server sends `canApply` on a 3D line (true: its saved shot is accepted and can go in; false: not) only while the switch is on. Next: Check reads it,
 // the "Preview only" tag of the shot box goes away for a line that can go in, and the confirm strip shows the server's 3D sentence as it is.
 
 const USING_APPROVED = 'Using this 3D shot makes a new version. It needs a new OK.';
@@ -64,7 +64,7 @@ test('RED: the data layer keeps the line field canApply only as a true or false 
   assert.equal(make().lines.find((l) => l.lineId === 'l4').canApply, null, 'a server that sends no canApply');
 });
 
-test('guard (green before and after): with the switch off, or a server that does not say canApply, Next: Post is off for a 3D line with the old sentence naming the shot', () => {
+test('guard (green before and after): with the switch off, or a server that does not say canApply, Next: Check is off for a 3D line with the old sentence naming the shot', () => {
   assert.deepEqual(nextOf((m) => { two()(m); m.shotPromotion = false; return m; }), { can: false, why: OLD_WORDS });
   assert.deepEqual(nextOf((m) => { two({ canApply: true })(m); m.shotPromotion = false; return m; }), { can: false, why: OLD_WORDS }, 'a canApply with the switch off is no claim');
   assert.deepEqual(nextOf(two({ canApply: false }, {})).can, false);
@@ -72,7 +72,7 @@ test('guard (green before and after): with the switch off, or a server that does
   assert.deepEqual([phone.can, phone.why], [false, 'Change this at the laptop'], 'the phone says its one line first');
 });
 
-test('RED: switch on, a 3D line with no saved shot that can go in: Next: Post is off and names the shot ("Shot 4 has no saved shot that can go into the video."), then on once it can', () => {
+test('RED: switch on, a 3D line with no saved shot that can go in: Next: Check is off and names the shot ("Shot 4 has no saved shot that can go into the video."), then on once it can', () => {
   assert.deepEqual(nextOf(two({ canApply: false })), { can: false, why: 'Shot 4 has no saved shot that can go into the video.' });
   assert.deepEqual(nextOf(two({})), { can: false, why: 'Shot 4 has no saved shot that can go into the video.' }, 'canApply not said: not saved');
   assert.deepEqual(nextOf(two({ canApply: true })), { can: true, why: 'This puts the shots into your video.' });
@@ -82,7 +82,7 @@ test('RED: switch on, a 3D line with no saved shot that can go in: Next: Post is
   assert.deepEqual(one, { can: false, why: 'Shot 4 has no saved shot that can go into the video.' }, 'only the shot that cannot go in is named');
 });
 
-test('RED: a 3D line that can go in is ready for Next: Post even when its preview is gone or was never made (the saved shot is what goes in)', () => {
+test('RED: a 3D line that can go in is ready for Next: Check even when its preview is gone or was never made (the saved shot is what goes in)', () => {
   for (const state of ['none', 'gone']) {
     assert.deepEqual(nextOf(two({ canApply: true }, { state, previewUrl: null })), { can: true, why: 'This puts the shots into your video.' }, state);
   }
@@ -148,7 +148,7 @@ test('RED (H3, H4): the data layer keeps the line field block only as "media" or
   assert.equal(make().lines.find((l) => l.lineId === 'l4').block, null, 'a server that sends no block');
 });
 
-test('RED (H3, H4): Next: Post is off with the server\'s own sentence for a 3D line that shows his own media or opens a face-first video, with or without a saved shot, switch on or off', () => {
+test('RED (H3, H4): Next: Check is off with the server\'s own sentence for a 3D line that shows his own media or opens a face-first video, with or without a saved shot, switch on or off', () => {
   assert.deepEqual(nextOf(two({ canApply: false, block: 'media' })), { can: false, why: MEDIA_ONE });
   assert.deepEqual(nextOf(two({ canApply: true, block: 'media' })), { can: false, why: MEDIA_ONE }, 'a block beats a saved shot');
   assert.deepEqual(nextOf((m) => { two({ canApply: false, block: 'media' })(m); m.shotPromotion = false; return m; }), { can: false, why: MEDIA_ONE }, 'the switch off: the same sentence as the server\'s');
@@ -162,7 +162,7 @@ test('RED (H3, H4): Next: Post is off with the server\'s own sentence for a 3D l
   assert.equal(nextOf((m) => { m.lines = m.lines.map((l) => (l.lineId === 'l1' ? { ...l, block: 'media' } : l)); return m; }).why.includes('own media'), false, 'a block on a line that is not a 3D line says nothing');
 });
 
-/** Your face only (made): Next: Post is on, today and after, so the strip is what is under test, not the gate. */
+/** Your face only (made): Next: Check is on, today and after, so the strip is what is under test, not the gate. */
 const onlyFace = (m) => { m.lines = m.lines.filter((l) => l.lineId === 'l1'); m.shots = m.shots.filter((s) => s.lineId === 'l1'); return m; };
 
 test('guard (green before and after): the confirm strip shows the server\'s 3D sentence word for word (approved only; scheduled with or without approval), and none when nothing was asked', async () => {
@@ -331,7 +331,7 @@ test('RED (C5): the picked clip stays on the card as a link to open, picked, unv
   assert.equal(phone.includes(`href="${PICK_URL}"`), false, 'the phone does not open it; it says where to watch');
 });
 
-test('RED (C5): Next: Post is on for a 3D line whose pick is accepted, and says "no saved shot" for one that is not', () => {
+test('RED (C5): Next: Check is on for a 3D line whose pick is accepted, and says "no saved shot" for one that is not', () => {
   assert.deepEqual(nextOf(picked()), { can: true, why: 'This puts the shots into your video.' });
   assert.deepEqual(nextOf(picked({ verdict: 'stale', reason: 'wrong_text' })), { can: false, why: 'Shot 4 has no saved shot that can go into the video.' });
 });

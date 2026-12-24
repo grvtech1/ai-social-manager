@@ -554,7 +554,7 @@ describe('v5 Make in the browser', { skip }, () => {
     await shoot('make-390.png', 390, 844);
   });
 
-  // Next: Post (P1D D8). Every line a look that can go into the video (Your face, Text card, Real screen) and every shot made.
+  // Next: Check (P1D D8). Every line a look that can go into the video (Your face, Text card, Real screen) and every shot made.
   const allReady = (m) => {
     const looks = ['face', 'text', 'screen', 'face', 'text', 'face', 'screen', 'text'];
     m.lines.forEach((l, i) => { l.look = looks[i]; l.source = 'owner'; });
@@ -573,7 +573,7 @@ describe('v5 Make in the browser', { skip }, () => {
   const CAPTURE_NEXT = 'Capture required for shot 3: it is a demo step with no page or recording of its own.';
   const SOURCE = 'Source check: this is a real step, shown with the look you chose. Check it still shows what you say.';
 
-  it('P01 A3: Capture required on its shot, Next: Post off and naming it, at 1440, 390 and 320 with no sideways scroll', async () => {
+  it('P01 A3: Capture required on its shot, Next: Check off and naming it, at 1440, 390 and 320 with no sideways scroll', async () => {
     for (const [width, height] of [[1440, 900], [390, 844], [320, 700]]) {
       await openMake(width, height, withProof);
       await guards();
@@ -585,7 +585,7 @@ describe('v5 Make in the browser', { skip }, () => {
     }
     await evalJs('document.querySelector("[data-act=\\"next\\"]").click()');
     await sleep(300);
-    assert.equal(callsTo(APPLY).length, 0, 'the off Next: Post sends nothing');
+    assert.equal(callsTo(APPLY).length, 0, 'the off Next: Check sends nothing');
   });
 
   it('P01 A3 with the keys: on the waiting step Make it again is off with Capture required; his look on a real step says Source check', async () => {
@@ -610,7 +610,7 @@ describe('v5 Make in the browser', { skip }, () => {
   const revsOf = (m) => Object.fromEntries(m.lines.map((l) => [l.lineId, l.rev]));
   const APPLY = `POST /api/content/${ID}/looks/apply`;
 
-  it('Next: Post is off with its reason while a shot uses 3D or Paper drawing, and on when every shot can go in', async () => {
+  it('Next: Check is off with its reason while a shot uses 3D or Paper drawing, and on when every shot can go in', async () => {
     await openMake();
     assert.equal(await evalJs('document.querySelector("[data-act=\\"next\\"]").disabled'), true);
     assert.ok((await text('#mk-next-why')).includes('cannot go into the video yet'), await text('#mk-next-why'));
@@ -624,7 +624,7 @@ describe('v5 Make in the browser', { skip }, () => {
     await guards();
   });
 
-  it('Next: Post sends the revs of every line once and goes to the Post screen of the video', async () => {
+  it('Next: Check sends the revs of every line once and goes to the Post screen of the video', async () => {
     state.answers[APPLY] = () => ({ versionId: 'ver_fixture1', job: { id: 'job_render1', status: 'queued' } });
     await openMake(1440, 900, allReady);
     await click('[data-act="next"]');
@@ -663,12 +663,12 @@ describe('v5 Make in the browser', { skip }, () => {
     assert.equal(await evalJs('location.hash'), `#/make/${ID}`);
   });
 
-  it('a Real screen shot whose page is gone: the card says "Remake to capture again", Next: Post turns off, and Try again takes the mark off', async () => {
+  it('a Real screen shot whose page is gone: the card says "Remake to capture again", Next: Check turns off, and Try again takes the mark off', async () => {
     state.answers[APPLY] = () => ({ __status: 409, error: { code: 'no_page_for_line', message: 'Shot 3 has no captured page to show.', hint: 'Make this shot again, or choose another look for it.', details: { shots: ['l3'] } } });
     await openMake(1440, 900, allReady);
     await click('[data-act="next"]');
     await wait('(document.querySelector("[data-shot=\\"l3\\"]")?.textContent ?? "").includes("Remake to capture again")', 8000);
-    assert.equal(await evalJs('document.querySelector("[data-act=\\"next\\"]").disabled'), true, 'Next: Post is off');
+    assert.equal(await evalJs('document.querySelector("[data-act=\\"next\\"]").disabled'), true, 'Next: Check is off');
     assert.ok((await text('#mk-next-why')).includes('Shot 3 is not made yet.'), await text('#mk-next-why'));
     assert.ok((await text('.mk-band.bad')).includes('Shot 3 has no captured page to show.'), 'the head band says it too');
     assert.equal(callsTo(APPLY).length, 1);

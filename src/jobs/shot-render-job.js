@@ -52,7 +52,7 @@ export async function shotRenderJob({ db, settings, payload, log = () => {}, sig
     sceneOf(db, shot);
     const saved = savePreview({ root, ...shot, currentVersionId: currentVersion(db, shot.contentId).id, from });
     const seconds = typeof payload.seconds === 'number' && payload.seconds > 0 ? payload.seconds : null;
-    // assetId: the page the picture is of (an id, no path): Next: Post puts exactly that page into the video.
+    // assetId: the page the picture is of (an id, no path): Next: Check puts exactly that page into the video.
     return { look: shot.look, ...(seconds ? { seconds } : {}), bytes: saved.bytes, ...(typeof assetId === 'string' && assetId ? { assetId } : {}) };
   } catch (err) {
     if (signal?.aborted) throw signal.reason ?? err;

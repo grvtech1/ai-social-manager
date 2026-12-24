@@ -29,9 +29,9 @@ test('the whole page: no style attribute, no emoji, no inline handler', () => {
   assert.doesNotMatch(markup, /\son[a-z]+=/i);
 });
 
-test('the page has the heading, the readout, Play all with its length, Next: Post and the stage track', () => {
+test('the page has the heading, the readout, Play all with its length, Next: Check and the stage track', () => {
   const t = textOf(page(make()));
-  for (const s of ['Your video, shot by shot', '6 of 8 ready', 'about 4 min left', 'Play all · 0:48', 'Next: Post', 'Looks in this video', 'Mix looks for me', 'One look for all', 'Show this line as', 'Make it again', 'Undo last change', 'All 8 lines match the voice']) {
+  for (const s of ['Your video, shot by shot', '6 of 8 ready', 'about 4 min left', 'Play all · 0:48', 'Next: Check', 'Looks in this video', 'Mix looks for me', 'One look for all', 'Show this line as', 'Make it again', 'Undo last change', 'All 8 lines match the voice']) {
     assert.ok(t.includes(s), s);
   }
   assert.ok(page(make()).includes('href="#/script/cnt_makefixture01"'), 'the stage track links back to Script');
@@ -105,7 +105,7 @@ test('the looks row can be reached and scrolled with the keys at 390 (tabindex 0
   assert.match(String(looksBarView(make(), {})), /<ul class="mk-lookrow" tabindex="0" aria-label="Looks in this video and how many shots use each">/);
 });
 
-test('Next: Post names the shots that are not made yet (once every look can go into the video)', () => {
+test('Next: Check names the shots that are not made yet (once every look can go into the video)', () => {
   const state = make((m) => {
     for (const i of [1, 3, 4, 5]) { m.lines[i].look = 'text'; m.shots[i].look = 'text'; }
     m.lines[7].look = 'screen'; // shot 8 waits in the queue, shot 7 is being made
@@ -115,7 +115,7 @@ test('Next: Post names the shots that are not made yet (once every look can go i
   assert.ok(textOf(page(state)).includes('Shots 7 and 8 are not made yet.'));
 });
 
-test('Next: Post says which shots use a look that cannot go into the video yet (3D, Paper drawing)', () => {
+test('Next: Check says which shots use a look that cannot go into the video yet (3D, Paper drawing)', () => {
   assert.ok(textOf(page(make())).includes('Shots 2, 4, 5 and 8 use looks that cannot go into the video yet.'));
 });
 

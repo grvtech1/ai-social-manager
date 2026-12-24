@@ -1,5 +1,5 @@
 // P07 S9 (C3): POST /api/content/:id/looks/apply with a saved full-size 3D shot (src/looks/apply-service.js, src/looks/shot-apply.js). The older cases of
-// Next: Post stay in api-looks-apply.test.js, untouched; these are the ones that need a real saved shot (tiny real master, so FFmpeg must be installed).
+// Next: Check stay in api-looks-apply.test.js, untouched; these are the ones that need a real saved shot (tiny real master, so FFmpeg must be installed).
 import './helpers.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';

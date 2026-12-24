@@ -1,6 +1,6 @@
 // App v5 P1D D5 round 2: the AI clip on the Make screen. A clip line that has no shot written with the script (needsShot) shows a
 // text box "What the clip shows" above the Make button, and the Make button sends its text. A made clip can be watched (its own
-// route) and is never used as a picture. AI clip can go into the video (Next: Post). Views are pure: escaped, no style attribute.
+// route) and is never used as a picture. AI clip can go into the video (Next: Check). Views are pure: escaped, no style attribute.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -88,7 +88,7 @@ test('a made clip can be watched: a plain link to its route, in a new tab; it is
   assert.doesNotMatch(view(withClip({ needsShot: false })), /Watch the clip/);
 });
 
-test('AI clip can go into the video: Next: Post takes it when its shot is made, and says "AI clip" among the choices', () => {
+test('AI clip can go into the video: Next: Check takes it when its shot is made, and says "AI clip" among the choices', () => {
   assert.deepEqual([...APPLY_LOOKS], ['face', 'text', 'screen', 'clip']);
   assert.match(STRINGS.make.cannotOne, /Choose Your face, Text card, Real screen or AI clip for it\.$/);
   assert.match(STRINGS.make.cannotMany, /Choose Your face, Text card, Real screen or AI clip for them\.$/);
@@ -103,7 +103,7 @@ test('AI clip can go into the video: Next: Post takes it when its shot is made, 
   assert.deepEqual([notMade.can, notMade.why], [false, 'Shot 2 is not made yet.']);
 });
 
-test('a clip already in the video after Next: Post counts as made (the shot of the older script is not needed)', () => {
+test('a clip already in the video after Next: Check counts as made (the shot of the older script is not needed)', () => {
   const allReady = (m) => {
     m.lines.forEach((l, i) => { l.look = i === 1 ? 'clip' : 'face'; l.source = 'owner'; });
     m.shots = m.lines.map((l) => ({ lineId: l.lineId, look: l.look, state: l.look === 'clip' ? 'none' : 'ready', progress: null, minutesLeft: null, position: null, ahead: [], previewUrl: null, seconds: null, error: null }));

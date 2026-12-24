@@ -1,6 +1,6 @@
 // P01 A3: a continuous demo keeps its own proof. Three demo steps on one real page (T2 of the creation fixtures) all stay on Real
 // screen through Mix, with their asset, page marks and offsets as they were; a step with no proof of its own says "Capture
-// required" and no job, Mix or Next: Post makes up for it; a look he chose on such a step stays, with a source check.
+// required" and no job, Mix or Next: Check makes up for it; a look he chose on such a step stays, with a source check.
 import './helpers.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -193,7 +193,7 @@ test('T2 variant 2 (no look yet): an AI Text card on a step with no proof of its
   assert.equal(f.state(), s, 'nothing written');
 });
 
-test('T2 through Next: Post: Mix, a Text card on every other line, then Next: Post keeps the three demo pages, one new version, one render', async () => {
+test('T2 through Next: Check: Mix, a Text card on every other line, then Next: Check keeps the three demo pages, one new version, one render', async () => {
   const f = setup();
   assert.equal((await f.mix()).status, 201);
   for (const l of (await f.read()).lines) if (!STEPS.includes(l.lineId)) assert.equal((await f.pick(l.lineId, 'text')).status, 200);
@@ -214,7 +214,7 @@ test('T2 through Next: Post: Mix, a Text card on every other line, then Next: Po
   assert.equal(f.db.get("SELECT COUNT(*) AS n FROM jobs WHERE type = 'content.render'").n, 1, 'exactly one render job');
 });
 
-test('Capture required blocks Next: Post with zero writes; the step named in the answer', async () => {
+test('Capture required blocks Next: Check with zero writes; the step named in the answer', async () => {
   const f = setup({ middle: 'gone' });
   const s = f.state();
   const r = await f.apply();
@@ -275,7 +275,7 @@ test('G8: a page whose file was deleted is not "in the video" any more, outside 
   assert.deepEqual((await line()).evidence, { kind: 'page', status: null }, 'not part of the demo: its proof is named, no Capture required');
 });
 
-test('Next: Post rechecks the proof in its last write: a step page removed while the checks ran = 409, nothing written', async () => {
+test('Next: Check rechecks the proof in its last write: a step page removed while the checks ran = 409, nothing written', async () => {
   const f = setup();
   assert.equal((await f.mix()).status, 201);
   for (const l of (await f.read()).lines) if (!STEPS.includes(l.lineId)) assert.equal((await f.pick(l.lineId, 'text')).status, 200);
@@ -300,7 +300,7 @@ function withRecordingOnS5(f, { file }) {
   asset(f.db, f.id, { id: 'ast_rec_s5', kind: 'screen_recording', file });
 }
 
-test('a recording outside a demo whose file is gone: Make it again and Next: Post both say so, nothing written (no dead end)', async () => {
+test('a recording outside a demo whose file is gone: Make it again and Next: Check both say so, nothing written (no dead end)', async () => {
   const f = setup();
   withRecordingOnS5(f, { file: false });
   assert.equal((await f.mix()).status, 201);
@@ -318,7 +318,7 @@ test('a recording outside a demo whose file is gone: Make it again and Next: Pos
   assert.equal(f.state(), s, 'no version, job or approval change');
 });
 
-test('Next: Post rechecks a played recording in its last write: its file removed while the checks ran = 409, nothing written', async () => {
+test('Next: Check rechecks a played recording in its last write: its file removed while the checks ran = 409, nothing written', async () => {
   const f = setup();
   withRecordingOnS5(f, { file: true });
   assert.equal((await f.mix()).status, 201);
@@ -352,7 +352,7 @@ function withMediaOnS3(f, label) {
 }
 
 for (const label of ['Real screen recording', 'Illustration']) {
-  test(`a demo step that plays his own media (${label}) is its own proof: no Capture required, Next: Post goes through`, async () => {
+  test(`a demo step that plays his own media (${label}) is its own proof: no Capture required, Next: Check goes through`, async () => {
     const f = setup();
     withMediaOnS3(f, label);
     assert.deepEqual(await evidenceOf(f, 's3'), { kind: 'media', status: 'ok' });

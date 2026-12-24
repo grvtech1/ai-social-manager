@@ -1,5 +1,5 @@
 // AI clip: a PREVIEW run on the Kaggle account chosen for AI clips (src/cloud/ai-clips.js). The run makes the clip and keeps it; it
-// attaches nothing (the clip goes into the video with Next: Post). The state of a shot is the newest ai_clip_runs row of its line
+// attaches nothing (the clip goes into the video with Next: Check). The state of a shot is the newest ai_clip_runs row of its line
 // (src/looks/clip-rows.js). One run per video at a time and a Kaggle sign-in are checked by queueAiClips; no account is ever switched.
 import { queueAiClips } from '../../cloud/ai-clips.js';
 import { AppError } from '../../core/errors.js';

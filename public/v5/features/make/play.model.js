@@ -1,5 +1,5 @@
 // App v5 P1D (PR D4): Play all (pure). The shots move on the voice times: which shot is on at time t, the length, the clock.
-// It previews the shots only; the final video is made later (Next: Post).
+// It previews the shots only; the final video is made later (Next: Check).
 
 const FALLBACK_SECONDS = 3; // a line's share when neither the line times nor the video length are known
 

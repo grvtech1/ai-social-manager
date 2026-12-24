@@ -32,7 +32,7 @@ function hintView(state, note) {
   return html`<p class="mk-hint">${M.hintPlain}</p>`;
 }
 
-/** The head: heading, hint, the readout (bar, "6 of 8 ready", time left, Fix shot N for the first line that cannot go in, Make the rest), Play all and Next: Post. */
+/** The head: heading, hint, the readout (bar, "6 of 8 ready", time left, Fix shot N for the first line that cannot go in, Make the rest), Play all and Next: Check. */
 export function headView(state, { note = null, busy = false } = {}) {
   const r = readout(state);
   const rest = heavyNotMade(state).length > 0 && state.canWrite;

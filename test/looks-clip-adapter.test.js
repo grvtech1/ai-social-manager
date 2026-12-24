@@ -171,7 +171,7 @@ function clipVideo(clips = ['s2'], mutate = undefined) {
 // The page sends the version it showed; here the "page" has just loaded the current one.
 const applyNow = (f) => applyLooksToVideo(withToken(f), f.item.id, { confirm: false, versionId: currentVersion(f.db, f.item.id).id }, { checks: OK_CHECKS, deps: SIGNAL_DEPS });
 
-test('Next: Post puts the made clip into the video: one version, one render, the clip on its line, the AI disclosure set', async () => {
+test('Next: Check puts the made clip into the video: one version, one render, the clip on its line, the AI disclosure set', async () => {
   const f = clipVideo();
   const assetId = clipAsset(f);
   runRow(f, { status: 'done', result: { attached: [], clips: [{ sceneId: 's2', assetId }] } });
@@ -187,7 +187,7 @@ test('Next: Post puts the made clip into the video: one version, one render, the
   assert.ok(validatePackage(pkg).ok, JSON.stringify(validatePackage(pkg).issues));
 });
 
-test('Next: Post will not go on while the clip is not made: it names the shot', async () => {
+test('Next: Check will not go on while the clip is not made: it names the shot', async () => {
   const f = clipVideo();
   runRow(f, { status: 'failed', error: 'It stopped.' }); // a run being made is refused earlier, as shot_job_active (see below)
   const before = approvalState(f.db, f.item.id);
@@ -224,7 +224,7 @@ test('a newer cancelled run does not hide the clip an earlier run made', () => {
   assert.equal(statusOf(f).state, 'queued', 'a live newer run still counts');
 });
 
-test('Next: Post refuses a third AI clip and names its shot; two are fine', async () => {
+test('Next: Check refuses a third AI clip and names its shot; two are fine', async () => {
   const f = clipVideo(['s2', 's3', 's4']);
   assert.ok(f.lineIds.length >= 5);
   const before = approvalState(f.db, f.item.id);
@@ -243,7 +243,7 @@ test('the limit counts the clips the video already shows too', async () => {
   assert.equal(out.job, null, 'two clips that the video shows already: nothing to put in');
 });
 
-test('Next: Post puts two made clips in', async () => {
+test('Next: Check puts two made clips in', async () => {
   const f = clipVideo(['s2', 's3']);
   for (const id of ['s2', 's3']) runRow(f, { status: 'done', lines: [id], result: { attached: [], clips: [{ sceneId: id, assetId: clipAsset(f) }] } });
   const out = await applyNow(f);
@@ -252,7 +252,7 @@ test('Next: Post puts two made clips in', async () => {
   assert.deepEqual(pkg.scenes.filter((s) => s.broll?.kind === 'ai').map((s) => s.id), ['s2', 's3']);
 });
 
-test('Next: Post will not go on while a clip is being made, and names the shot', async () => {
+test('Next: Check will not go on while a clip is being made, and names the shot', async () => {
   const f = clipVideo(['s2']);
   runRow(f, { status: 'done', result: { attached: [], clips: [{ sceneId: 's2', assetId: clipAsset(f) }] } });
   for (const status of ['queued', 'uploading', 'processing', 'running', 'importing']) {

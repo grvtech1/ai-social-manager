@@ -57,7 +57,7 @@ export function createDrawer(view, ctx) {
   function draw() {
     const { ui } = ctx;
     if (!ctx.here() || !ctx.state) return;
-    const state = withRecapture(ctx.state, ui.recapture); // shots Next: Post found without their page show as failed
+    const state = withRecapture(ctx.state, ui.recapture); // shots Next: Check found without their page show as failed
     const other = stateView(state);
     into('#mk-top', makeTopView(state));
     if (other) { into('#mk-head', other); OTHER_SLOTS.forEach((s) => into(s, '')); return; }

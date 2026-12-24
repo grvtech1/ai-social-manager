@@ -33,7 +33,7 @@ export function shotBlocks(pkg, settings) {
 
 /**
  * The block that stops `look` on this line, or null. A NEW selection is refused; an AI clip or Real screen that the saved package already shows on the scene is not (the
- * video was made with it and is fine as rendered: the render just ignores it there), so it never newly stops Next: Post, an approval or a posted video. `blocks` = shotBlocks(pkg, settings).
+ * video was made with it and is fine as rendered: the render just ignores it there), so it never newly stops Next: Check, an approval or a posted video. `blocks` = shotBlocks(pkg, settings).
  * 3D and Paper are not in the package as such, so their blocks always stand.
  */
 export function blockFor(pkg, blocks, lineId, look) {

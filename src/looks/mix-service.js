@@ -3,7 +3,7 @@
 // Undo of P1B puts every line back exactly. Nothing here adds a version, makes a job or touches an approval: a look is not
 // part of the script version.
 //   Mix       source 'ai', actor 'ai': the AI's lines only; his own picks are locked and kept; never Paper drawing, and only looks
-//             Next: Post can put into the video (VIDEO_LOOKS: not 3D yet).
+//             Next: Check can put into the video (VIDEO_LOOKS: not 3D yet).
 //   One look  source 'owner', actor 'owner': every line, his picks included (his explicit choice; Paper drawing is allowed).
 import { AppError, conflict } from '../core/errors.js';
 import { isRecordingOrigin } from '../content/recording-origin.js';
@@ -70,7 +70,7 @@ function mixLines(version, view) {
 
 const NOT_IN_VIDEO = 'It cannot go into the video yet.';
 
-/** Mix plans only looks Next: Post can put into the video: a look with a maker but no way into the video (3D) is left out, with why. */
+/** Mix plans only looks Next: Check can put into the video: a look with a maker but no way into the video (3D) is left out, with why. */
 const forMix = (availability) => Object.freeze(Object.fromEntries(Object.entries(availability ?? {}).map(([key, entry]) => [
   key, VIDEO_LOOKS.includes(key) || entry?.available !== true ? entry : Object.freeze({ ...entry, available: false, reason: NOT_IN_VIDEO }),
 ])));

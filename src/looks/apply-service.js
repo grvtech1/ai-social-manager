@@ -1,4 +1,4 @@
-// "Next: Post" (P1D D8): what POST /api/content/:id/looks/apply does. The one place where the looks become part of the video:
+// "Next: Check" (P1D D8): what POST /api/content/:id/looks/apply does. The one place where the looks become part of the video:
 // ONE new version (the OK is taken back, posts not gone out are cancelled: store.js addVersion) and its render. The checks run in
 // a fixed order and every refusal comes before anything is written; the writes then run in one transaction that looks again at
 // what could have moved since (the version, the revs, the shot jobs, the OK).
@@ -78,7 +78,7 @@ function assertNoActiveShot(db, contentId, versionId, lines) {
   if (!active.size) return;
   const ns = lines.filter((l) => active.has(l.lineId)).map((l) => l.n);
   const message = ns.length ? `${shotWords(ns)} ${ns.length === 1 ? 'is' : 'are'} still being made.` : 'A shot of this video is still being made.';
-  throw refuse('shot_job_active', message, 'Wait for it to finish, then press Next: Post again.', { shots: ns });
+  throw refuse('shot_job_active', message, 'Wait for it to finish, then press Next: Check again.', { shots: ns });
 }
 
 /**

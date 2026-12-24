@@ -3,7 +3,7 @@
 //   GET  /api/content/:id/make              the whole screen in one read (phone allowed: it only reads)
 //   GET  /api/content/:id/looks/estimates   minutes for every look of every line, from his own history (phone allowed)
 //   POST /api/content/:id/looks/mix         { mode: 'mix' } or { mode: 'one', look }, plus { revs, versionId } -> 201 { lines, pickId, skipped, notes }
-//   POST /api/content/:id/looks/apply       { revs, versionId, confirm?, confirmThreeD? } -> 202 { versionId, job }: the ONE new version of the video (Next: Post)
+//   POST /api/content/:id/looks/apply       { revs, versionId, confirm?, confirmThreeD? } -> 202 { versionId, job }: the ONE new version of the video (Next: Check)
 // versionId = GET Make's versionId: a write from a page that showed another version (or none) is a 409 Reload with nothing written.
 // Mix, One look and Apply are the laptop's job (src/web/phone.js blocks /looks/* writes; checked here too). CSRF and the
 // { ok, data, error } envelope come from the router and the guard.
@@ -70,7 +70,7 @@ function parseApplyBody(raw) {
   const parsed = ApplyBody.safeParse(raw);
   if (!parsed.success) throw invalid('Send the revision of each line, and confirm true or false', parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })));
   // The looks are put into the video exactly as the screen showed them: without the revisions a pick made in another window could be lost.
-  if (parsed.data.revs === undefined) throw invalid('Next: Post needs the revision of each line the screen showed. Reload the page and try again.');
+  if (parsed.data.revs === undefined) throw invalid('Next: Check needs the revision of each line the screen showed. Reload the page and try again.');
   return Object.freeze({ revs: parseRevs(parsed.data.revs), confirm: parsed.data.confirm === true, confirmThreeD: parsed.data.confirmThreeD === true, versionId: parsed.data.versionId });
 }
 
@@ -113,7 +113,7 @@ export function registerLooksMake(router, { db, getSettings, secrets, log }, { c
     ok(res, await mixOrOne(ctx(), id, body, { checks: checksNow(), deps: reads }), 201);
   });
 
-  // "Next: Post": the one write that makes a version (the OK is taken back, so it asks first: 409 needs_confirm, then confirm: true).
+  // "Next: Check": the one write that makes a version (the OK is taken back, so it asks first: 409 needs_confirm, then confirm: true).
   router.post('/api/content/:id/looks/apply', async (req, res, { id }) => {
     laptopOnly(req);
     idOf(id);

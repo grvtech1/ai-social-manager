@@ -1,5 +1,5 @@
 // P01 A2: a change from the Make screen is made only on the script version that screen showed. Line revs alone do not say
-// that: a new version can keep every line's rev. GET Make names the version; Mix, One look, Remake and Next: Post send it back
+// that: a new version can keep every line's rev. GET Make names the version; Mix, One look, Remake and Next: Check send it back
 // and a page that is older (or does not send it) gets a 409 Reload with nothing written: no version, job, pick or approval change.
 import './helpers.js';
 import test from 'node:test';
@@ -34,7 +34,7 @@ async function call(router, method, url, body) {
   return reply;
 }
 
-/** A scripted video whose every line is a Text card (ready at once), so a fresh Next: Post would go through. */
+/** A scripted video whose every line is a Text card (ready at once), so a fresh Next: Check would go through. */
 function setup() {
   const f = setupScript({ presenter: SPLIT });
   const router = createRouter();
@@ -89,7 +89,7 @@ test('GET Make names the script version the screen shows', async () => {
   assert.equal((await f.read()).versionId, currentVersion(f.db, f.id).id);
 });
 
-test('Next: Post from the screen it shows: 202, one new version and one render', async () => {
+test('Next: Check from the screen it shows: 202, one new version and one render', async () => {
   const f = setup();
   const data = await f.read();
   const versions = f.db.get('SELECT COUNT(*) AS n FROM content_versions WHERE content_id = ?', f.id).n;
@@ -99,14 +99,14 @@ test('Next: Post from the screen it shows: 202, one new version and one render',
   assert.equal(f.db.get("SELECT COUNT(*) AS n FROM jobs WHERE type = 'content.render'").n, 1);
 });
 
-test('Next: Post from a tab opened before a new version with the same line revs: 409 Reload, nothing written', async () => {
+test('Next: Check from a tab opened before a new version with the same line revs: 409 Reload, nothing written', async () => {
   const f = setup();
   const seen = await oldTab(f);
   const error = await refused(f, () => f.apply(seen), 409, 'conflict');
   assert.match(error.message, /Reload/);
 });
 
-test('Next: Post from an old tab sending today\'s body (revs only, no version): 409 Reload, nothing written', async () => {
+test('Next: Check from an old tab sending today\'s body (revs only, no version): 409 Reload, nothing written', async () => {
   const f = setup();
   const { revs } = await oldTab(f);
   await refused(f, () => f.apply({ revs }), 409, 'conflict');
@@ -146,7 +146,7 @@ test('Make it again from an old tab or an older page: 409, no shot job queued', 
   assert.equal(f.shotJobs(), 0);
 });
 
-test('the version moves while Next: Post waits on its checks: 409, nothing written (the last write rechecks)', async () => {
+test('the version moves while Next: Check waits on its checks: 409, nothing written (the last write rechecks)', async () => {
   const f = setup();
   const data = await f.read();
   const before = snapshot(f);
@@ -162,7 +162,7 @@ test('the version moves while Next: Post waits on its checks: 409, nothing writt
   assert.equal(f.db.get("SELECT COUNT(*) AS n FROM jobs WHERE type = 'content.render'").n, 0, 'no render');
 });
 
-test('a double press of Next: Post leaves one logical change: one new version and one render', async () => {
+test('a double press of Next: Check leaves one logical change: one new version and one render', async () => {
   const f = setup();
   const data = await f.read();
   const body = { revs: f.revsOf(data), versionId: data.versionId };
