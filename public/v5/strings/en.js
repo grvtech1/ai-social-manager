@@ -355,6 +355,7 @@ export const STRINGS = Object.freeze({
     next: 'Next: Post',
     saving: 'Saving...',
     saved: 'Saved',
+    finishedVideo: 'This is a finished video. Saving an edit replaces it with a new video made by the app.',
     warn: 'Saving this edit needs a new OK.',
     warnScheduled: 'Saving this edit needs a new OK. Your scheduled post will stop.',
     confirm: 'Save and go to Post',

@@ -46,14 +46,14 @@ function cleanupButton(step, stale, reason) {
 /**
  * Show only a recording's cleanup action. No-op feedback is local to the current revision.
  */
-export function editHeadView({ summary, cleanup, play = {}, next = {}, error = '', stale = false }) {
+export function editHeadView({ summary, cleanup, play = {}, next = {}, error = '', stale = false, finishedVideo = false }) {
   const reason = stale ? E.resetFirst : cleanup ? cleanupWhy(cleanup) : '';
   const action = cleanup ? cleanupButton(cleanup, stale, reason) : '';
   const result = cleanup?.unchanged ? {} : cleanup?.canUndo ? cleanup.summary : null;
   const playBtn = html`<button type="button" class="btn" id="e-play"${play.off ? html` disabled` : ''}>${icon(play.playing ? 'pause' : 'play', { small: true })}${play.playing ? E.pause : play.label}</button>`;
-  const nextBtn = html`<button type="button" class="btn k" id="e-next"${next.busy || next.off || stale ? html` disabled` : ''}>${next.busy ? E.saving : E.next}${icon('arrow', { small: true })}</button>`;
+  const nextBtn = html`<button type="button" class="btn k" id="e-next"${finishedVideo ? html` aria-describedby="e-finished"` : ''}${next.busy || next.off || stale ? html` disabled` : ''}>${next.busy ? E.saving : E.next}${icon('arrow', { small: true })}</button>`;
   return html`<section class="phead ehead"><div class="hl"><h1>${E.heading}</h1><p class="line" role="status">${result ? cleanupText(result) : summary}</p></div>
-<div class="acts"><div class="row">${action}${playBtn}${nextBtn}</div>${reason ? html`<p class="why" id="e-cleanup-why">${reason}</p>` : ''}${next.step === 'warn' ? confirmView(next.scheduled) : ''}${error ? html`<p class="say bad" role="alert">${error}</p>` : ''}</div></section>`;
+<div class="acts"><div class="row">${action}${playBtn}${nextBtn}</div>${reason ? html`<p class="why" id="e-cleanup-why">${reason}</p>` : ''}${finishedVideo ? html`<p class="why" id="e-finished">${E.finishedVideo}</p>` : ''}${next.step === 'warn' ? confirmView(next.scheduled) : ''}${error ? html`<p class="say bad" role="alert">${error}</p>` : ''}</div></section>`;
 }
 
 /** A reason from the server ends with a full stop before the next sentence ("…3.0 GB free" has none). */

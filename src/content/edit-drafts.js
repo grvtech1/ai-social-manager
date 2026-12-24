@@ -54,7 +54,7 @@ function decode(row, version, db = null) {
     dirty: !sameProject(project, base), stale: row.base_version_id !== version?.id,
     updatedAt: row.updated_at,
     history: historyItems(commands, row.cursor),
-    ...bakedNotice(version),
+    ...bakedNotice(version, Boolean(db && version && finishedReelOf(db, version.id))),
     ...cardNotes(db, row, project, version),
   };
 }

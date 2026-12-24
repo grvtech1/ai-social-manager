@@ -165,3 +165,12 @@ test('P10 E2: pacingOn follows settings.aiEdit.pacingHints and is off for anythi
   for (const value of [false, undefined, 'true', 1, null]) assert.equal(screenState(withFlag(value)).pacingOn, false, String(value));
   assert.equal(screenState(answers()).pacingOn, false, 'settings without an aiEdit block');
 });
+
+test('a finished video made outside the app is known as one, also after a draft answer that says so', () => {
+  assert.equal(screenState(answers()).draft.finishedVideo, false);
+  const raw = answers();
+  const s = screenState({ ...raw, editor: { ...raw.editor, bakedWarning: true } });
+  assert.equal(s.draft.finishedVideo, true);
+  assert.equal(withDraft(s, { ...raw.editor, bakedWarning: true }).draft.finishedVideo, true);
+  assert.equal(withDraft(s, raw.editor).draft.finishedVideo, false, 'saved: an app version now');
+});

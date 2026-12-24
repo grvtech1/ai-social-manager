@@ -97,6 +97,7 @@ export async function mount(view, route) {
     next: { step: ui.nextStep, scheduled: s.scheduled, busy: ui.nextBusy },
     error: ui.headError,
     stale: s.draft.stale,
+    finishedVideo: s.draft.finishedVideo,
   }));
   const drawBands = () => into('#e-bands', bandsView({ staleWords: ui.staleWords || doc.stale, staleVersion: s.draft.stale, editExists: s.editExists, renderBlock: s.renderBlock, resetBusy: ui.resetBusy }));
   const chips = () => readiness(platformRows({ ...s.rowsInput, media: { ...s.rowsInput.media, durationS: clock.end } }));
