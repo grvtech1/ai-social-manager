@@ -172,7 +172,7 @@ test('the phone: the buttons mirror the server\'s own laptop-only list (src/web/
   const api = async (method, path) => { sent.push([method, path]); return {}; };
   const calls = afterApi(api);
   const byKind = { changeTime: () => calls.reschedule('c1', { date: '2026-12-08', time: '18:30' }), chooseTime: () => calls.reschedule('c1', { date: '2026-12-08', time: '18:30' }),
-    tryAgain: () => calls.retryPost('p1'), sendAgain: () => calls.retryPost('p1'), postedMyself: () => calls.manualPost('c1', { platform: 'youtube', url: 'https://example.com/x' }),
+    tryAgain: () => calls.retryPost('p1'), checkPlatform: () => calls.reconcilePost('p1'), sendAgain: () => calls.retryPost('p1'), postedMyself: () => calls.manualPost('c1', { platform: 'youtube', url: 'https://example.com/x' }),
     notMine: () => calls.cancelPost('p1', { notOnAccount: true }), cancelPost: () => calls.cancelPost('p1'), export: () => calls.exportPackage('c1') };
   const blocked = [];
   const seen = {};
@@ -183,7 +183,7 @@ test('the phone: the buttons mirror the server\'s own laptop-only list (src/web/
     if (phoneBlocked(sent[0][0], sent[0][1])) blocked.push(kind);
   })).then(() => {
     assert.deepEqual(blocked.sort(), [...PHONE_LIMITED].sort(), 'PHONE_LIMITED is exactly the kinds whose route the server refuses from a phone');
-    assert.deepEqual(Object.keys(seen).sort(), ['cancelPost', 'changeTime', 'chooseTime', 'export', 'notMine', 'postedMyself', 'sendAgain', 'tryAgain']);
+    assert.deepEqual(Object.keys(seen).sort(), ['cancelPost', 'changeTime', 'checkPlatform', 'chooseTime', 'export', 'notMine', 'postedMyself', 'sendAgain', 'tryAgain']);
   });
 });
 
