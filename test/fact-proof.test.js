@@ -179,6 +179,14 @@ test('claimProof: a figure flagged in its own source is credited when another so
   assert.deepEqual(p.elsewhere, [{ text: '417', sourceId: 's2' }]);
 });
 
+test('proofChecks: the advice for a review flag says that he may tick it when the source does say it', () => {
+  const check = (id, group, label, status, detail, fix) => ({ id, status, fix });
+  const q = proofChecks(REVIEW_PKG('Anthropic fixed 12 bugs in Claude Code'), [{ id: 'ev1', excerpt: 'Anthropic reported 12 bugs in Claude Code.' }], check).find((c) => c.id === 'claims.quoted');
+  assert.equal(q.status, 'warn');
+  assert.match(q.fix, /if it does say this[^;:]*, tick;/);
+  assert.match(q.fix, /change the claim/);
+});
+
 test('proofChecks: the pass message counts the figures said in words', () => {
   const check = (id, group, label, status, detail) => ({ id, group, label, status, detail });
   const q = proofChecks(REVIEW_PKG('Sau flaws reported in the audit'), [{ id: 'ev1', excerpt: '100 flaws reported in the audit.' }], check).find((c) => c.id === 'claims.quoted');

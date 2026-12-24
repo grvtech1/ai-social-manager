@@ -73,7 +73,7 @@ const VERIFIED = new Set(['found', 'elsewhere', 'worked']);
 // the passage must also give the same thing and the same action for the figure (passageFault, claim-credit.js).
 const KEEPS_CREDIT = new Set(['exact', 'unsupported', 'translated']);
 // Places of one figure read on the pages: all figures of a script share PLACES_ALL, so a page that repeats its numbers for ever does not stall QC.
-const PLACES_ALL = 1500;
+const PLACES_ALL = 1000;
 const PLACES_MAX = 200;
 const PLACES_MIN = 10;
 const ROUNDS = 4;
@@ -94,7 +94,7 @@ function workOut(row, rows, rates) {
 }
 
 /** The saved pages of a script's sources, each read once: { sourceOf, evOf, pageOf, placesMax } (page: { text, figures, dates }). */
-function readers(pkg, evidenceById) {
+function readers(pkg, evidenceById, lang) {
   const sourceOf = (sid) => pkg.sources.find((s) => s.id === sid);
   const evOf = (sid) => evidenceById[sourceOf(sid)?.evidenceId];
   const pages = new Map();
@@ -107,14 +107,25 @@ function readers(pkg, evidenceById) {
     }
     return pages.get(sid);
   };
-  const figures = pkg.claims.reduce((n, c) => n + numbersIn(c.text).length + datesIn(c.text).length, 0);
-  const placesMax = Math.min(PLACES_MAX, Math.max(PLACES_MIN, Math.floor(PLACES_ALL / Math.max(1, figures))));
+  const facts = pkg.claims.reduce((n, c) => n + factsOf(c.text, lang).length, 0);
+  const placesMax = Math.min(PLACES_MAX, Math.max(PLACES_MIN, Math.floor(PLACES_ALL / Math.max(1, facts))));
   return { sourceOf, evOf, pageOf, placesMax };
 }
 
 // A one-digit fact ("$5", "5%", "2x") is found only on a page figure that says what it counts (a price, a percent, a size, an x: `marked`) or has the same
 // unit; a bare digit of the page ("GPT-5", "table 5") is no proof of it.
 const backsDigit = (page, g, f) => !small({ ...f, digits: String(f.digits ?? f.value) }) || page.marked.has(g.index) || (!!f.unit && g.unit === f.unit);
+
+/** How many places of each source are read (at least one): equal shares of the budget; what a source with fewer places leaves goes to the others. */
+function placeShares(counts, budget) {
+  const order = counts.map((n, i) => ({ n, i })).sort((a, b) => a.n - b.n);
+  let left = budget;
+  return new Map(order.map(({ n, i }, k) => {
+    const share = Math.min(n, Math.max(1, Math.floor(left / (order.length - k))));
+    left -= share;
+    return [i, share];
+  }));
+}
 
 /**
  * The first place a fact is in the sources whose sentence backs the claim (`claim`: the claim's sentence of the fact, passageAt); else a
@@ -123,12 +134,12 @@ const backsDigit = (page, g, f) => !small({ ...f, digits: String(f.digits ?? f.v
 function locate(r, f, sids, claim, lang) {
   let flagged = null;
   let numberOnly = null;
-  let left = r.placesMax;
-  for (const sid of sids) {
+  const hitsOn = (page) => (f.kind === 'number' ? page.figures.filter((g) => backs(g, f) && backsDigit(page, g, f)) : page.dates.filter((x) => sameDay(x, f)));
+  const hits = sids.map((sid) => hitsOn(r.pageOf(sid)));
+  const shares = placeShares(hits.map((h) => h.length), r.placesMax);
+  for (const [i, sid] of sids.entries()) {
     const page = r.pageOf(sid);
-    const hits = f.kind === 'number' ? page.figures.filter((g) => backs(g, f) && backsDigit(page, g, f)) : page.dates.filter((x) => sameDay(x, f));
-    for (const hit of hits.slice(0, left)) {
-      left -= 1;
+    for (const hit of hits[i].slice(0, shares.get(i))) {
       const m = matchClaim({ claim: claim.text.trim().slice(0, QUOTE_MAX), excerpt: plainActions(sentenceAt(page.text, hit.index)), lang });
       const fault = KEEPS_CREDIT.has(m.match) ? passageFault({ claim, fact: f, place: passageAt(page.text, hit.index), hit, page, lang }) : { why: m.why, near: true };
       if (!fault) return { sid, at: hit.index };
@@ -164,19 +175,23 @@ function resolveFigure(r, c, fact, others, lang) {
   return tries.find((x) => x.state === 'found' || x.state === 'elsewhere') ?? tries[0];
 }
 
-/** A claim with each of its figures and dates resolved. lang 'en': no figure said in Hinglish words. */
-function resolveClaim(r, pkg, c, lang) {
-  const others = pkg.sources.map((s) => s.id).filter((sid) => !c.sourceIds.includes(sid));
-  const digitFacts = numbersIn(c.text).map((n) => ({ kind: 'number', ...n }));
+/** The figures and dates of a claim's text. lang 'en': no figure said in Hinglish words. */
+function factsOf(text, lang) {
+  const digitFacts = numbersIn(text).map((n) => ({ kind: 'number', ...n }));
   // counts: the unit and the next word of a figure said in words ("sau percent", "sau rupaye"), read as if it were in digits
-  const countsOf = (n) => { const [g] = figuresIn(`${n.value}${c.text.slice(n.index + n.text.length)}`); return { unit: g?.unit ?? '', next: g?.next ?? '' }; };
-  const spokenFacts = lang === 'en' ? [] : spokenFigures(c.text).map((n) => ({ kind: 'number', spoken: true, ...n, counts: countsOf(n) }));
+  const countsOf = (n) => { const [g] = figuresIn(`${n.value}${text.slice(n.index + n.text.length)}`); return { unit: g?.unit ?? '', next: g?.next ?? '' }; };
+  const spokenFacts = lang === 'en' ? [] : spokenFigures(text).map((n) => ({ kind: 'number', spoken: true, ...n, counts: countsOf(n) }));
   const overlap = (x, y) => x.index < y.index + y.text.length && y.index < x.index + x.text.length;
   // "20 hazaar" is one figure: the digit 20 is only a piece of it. "2.5 lakh" has the same value as its digit figure: the digit fact stands, once.
   const digits = digitFacts.filter((d) => !spokenFacts.some((n) => overlap(d, n) && !n.values.includes(d.value)));
   const spoken = spokenFacts.filter((n) => !digits.some((d) => overlap(d, n) && n.values.includes(d.value)));
-  const facts = [...digits, ...spoken, ...datesIn(c.text).map((d) => ({ kind: 'date', ...d }))];
-  return { claim: c, facts: facts.map((fact) => resolveFigure(r, c, fact, others, lang)) };
+  return [...digits, ...spoken, ...datesIn(text).map((d) => ({ kind: 'date', ...d }))];
+}
+
+/** A claim with each of its figures and dates resolved. */
+function resolveClaim(r, pkg, c, lang) {
+  const others = pkg.sources.map((s) => s.id).filter((sid) => !c.sourceIds.includes(sid));
+  return { claim: c, facts: factsOf(c.text, lang).map((fact) => resolveFigure(r, c, fact, others, lang)) };
 }
 
 /**
@@ -237,8 +252,8 @@ function resultRow(r, { claim: c, facts }) {
  * evidenceById: { [evidenceId]: evidence row (title, summary, excerpt, published_at, check_note) }.
  */
 export function claimProof(pkg, evidenceById) {
-  const r = readers(pkg, evidenceById);
   const lang = pkg.language === 'en' ? 'en' : 'hi';
+  const r = readers(pkg, evidenceById, lang);
   const resolved = pkg.claims.filter((c) => c.type !== 'advice').map((c) => resolveClaim(r, pkg, c, lang));
   return workedOutRows(resolved).map((row) => resultRow(r, row));
 }
@@ -346,7 +361,7 @@ export function proofChecks(pkg, evidence, check, { handChecked = new Set() } = 
     const flags = reviewed.map((r) => `${r.claimId}: ${r.text} is in ${r.sourceId} but its sentence says something different (${r.why})`);
     out.push(check('claims.quoted', 'Accuracy', LABEL, 'warn', [...missing, ...flags, ...byHand].join('; '),
       partial.length ? 'Open the source: if it is there (in a chart, an image or a table the page draws), tick; if you counted or worked it out, say how in the script; otherwise correct the figure or link the source that has it.'
-        : 'Read the sentence in the source: change the claim to say what the source says, or link a source that says it your way.'));
+        : 'Read the sentence in the source: if it does say this in other words, tick; otherwise change the claim to say what the source says, or link a source that says it your way.'));
   } else if (byHand.length) {
     out.push(check('claims.quoted', 'Accuracy', LABEL, 'manual', byHand.join('; '), 'Open the page, find each figure or date, then tick.'));
   } else {

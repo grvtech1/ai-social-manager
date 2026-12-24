@@ -81,6 +81,15 @@ each('more verbs that do not stand for each other', 'review', [
   ['23 lakh logon ka data leak hua', 'The new rule protects the data of 2.3 million people.'],
   ['Acme ko 50 records mile', 'Attackers stole 50 records from Acme.'], ['Acme ne 50 accounts banaye', 'Acme banned 50 accounts.'], ['Acme ki kamai $42 billion rahi', 'Acme lost $42 billion last year.'],
 ]);
+each('money or a job that is gone is lost; people who went somewhere are not', 'quoted', [
+  ['38 lakh rupaye chale gaye', 'The family lost ₹38 lakh in the scam.'], ['₹38 lakh chale gaye', 'The family lost ₹38 lakh in the scam.'],
+  ['500 logon ki naukri gayi', '500 people lost their jobs.'], ['500 logon ki naukri chali gayi', '500 people lost their jobs.'],
+]);
+each('money or a job that is gone is lost; people who went somewhere are not', 'review', [
+  ['Acme ke 500 log Goa chale gaye', 'Acme lost 500 people last year.'], ['Acme ke 500 customers chale gaye Goa', 'Acme lost 500 customers last year.'],
+  ['500 logon ki naukri gayi', 'Acme lost 500 customers.'], ['500 logon ki naukri gayi', 'Acme hired 500 people.'],
+]);
+
 each('more verbs that say the same', 'quoted', [
   ['Acme ne 25 tests paas kiye', 'Acme passed 25 tests.'], ['Accident mein 40 log mare', 'The accident killed 40 people.'], ['40 log ghayal hue', 'The accident injured 40 people.'], ['40 log bach gaye', 'All in all, 40 people survived the accident.'],
   ['23 lakh logon ka data leak hua', 'The breach exposed the data of 2.3 million people.'],
@@ -173,6 +182,25 @@ test('many claims against a hostile page stay within one limit of work', () => {
   const rows = claimProof({ language: 'hi', sources: [{ id: 's1', evidenceId: 'ev1' }], claims }, { ev1: { excerpt: page } });
   assert.ok(rows.every((r) => r.status === 'review'));
   assert.ok(performance.now() - started < 5000, `took ${Math.round(performance.now() - started)} ms`);
+});
+
+test('figures said in words count towards the limit of work too', () => {
+  const page = 'and the team found bugs on 100 servers, with 200 partners and 300 tools and '.repeat(2600);
+  const claims = Array.from({ length: 30 }, (_, i) => ({ id: `c${i}`, text: 'Acme ne sau zero-days, do sau flaws aur teen sau bugs theek kiye', type: 'fact', sourceIds: ['s1'] }));
+  const started = performance.now();
+  const rows = claimProof({ language: 'hi', sources: [{ id: 's1', evidenceId: 'ev1' }], claims }, { ev1: { excerpt: page } });
+  const took = Math.round(performance.now() - started);
+  assert.ok(rows.every((r) => r.status === 'review'));
+  assert.ok(took < 5000, `took ${took} ms`);
+});
+
+test('a page that repeats a figure leaves room for the right sentence on another source, in either order', () => {
+  const evidence = { ev1: { excerpt: 'The site runs on 100 servers. '.repeat(80) }, ev2: { excerpt: 'Acme fixed 100 bugs.' } };
+  const sources = [{ id: 's1', evidenceId: 'ev1' }, { id: 's2', evidenceId: 'ev2' }];
+  for (const sourceIds of [['s1', 's2'], ['s2', 's1']]) {
+    const claims = Array.from({ length: 40 }, (_, i) => ({ id: `c${i}`, text: 'Acme fixed 100 bugs', type: 'fact', sourceIds }));
+    assert.deepEqual([...new Set(claimProof({ language: 'hi', sources, claims }, evidence).map((r) => r.status))], ['quoted'], sourceIds.join());
+  }
 });
 
 test('the fact check is never muted by a learned rule', () => {
