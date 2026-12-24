@@ -6,10 +6,10 @@ import { STRINGS } from '../public/v5/strings/en.js';
 import { REMAKE } from '../public/v5/strings/en.remake.js';
 import { LINKS, linked } from '../public/v5/ui/text-links.js';
 
-test('F3: Home does not offer "ask for a change": Review has no such button, it has "Make the video again"', () => {
+test('F3: Home does not offer "ask for a change", nor "make the video again", which not every kind of video has', () => {
   const { line } = home.now.review;
   assert.doesNotMatch(line, /ask for a change/i);
-  assert.ok(line.includes(REMAKE.render.toLowerCase()), 'it names the button Review has');
+  assert.ok(!line.toLowerCase().includes(REMAKE.render.toLowerCase()), 'an imported, recorded or animated video has no such button on Review');
 });
 
 test('F8: the Make voice lines name the older app (a link), not a "video page" that this look does not have', () => {
