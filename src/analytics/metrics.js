@@ -1,6 +1,7 @@
 // Platform metric definitions (from official docs, 2026-10-01) and calculated metrics.
 // Raw observations are stored as-is; everything below is computed on read.
 export const METRIC_DEFINITIONS = [
+  ['youtube', 'shownInFeed', 'Shown in feed', 'Times this Short appeared in the Shorts feed. Enter the count from YouTube Studio.', 'count', 'https://support.google.com/youtube/answer/12942217'],
   ['youtube', 'views', 'Views', 'Since 31 Mar 2025, a Shorts view counts every time it starts to play or replay (no minimum watch time).', 'count', 'https://developers.google.com/youtube/analytics/metrics'],
   ['youtube', 'engagedViews', 'Engaged views', 'Shorts views where the viewer chose to keep watching (the pre-2025 view definition; used for revenue).', 'count', 'https://developers.google.com/youtube/analytics/metrics'],
   ['youtube', 'estimatedMinutesWatched', 'Minutes watched', 'Estimated minutes watched.', 'minutes', 'https://developers.google.com/youtube/analytics/metrics'],
