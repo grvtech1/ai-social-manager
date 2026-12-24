@@ -134,6 +134,7 @@ export const STRINGS = deepFreeze({
   },
   // R4-V2 P4-B2: the Videos pages (list, one video, schedule). {n}, {stage}, {title} and the like are filled in by code.
   videos: {
+    replacesFinished: { title: 'Replace the finished video?', body: 'This replaces your finished video with a new one made by the app. Continue?', confirmLabel: 'Make a new one', cancelLabel: 'Keep it' },
     title: 'Your videos', accent: 'videos', stripLoading: 'Videos',
     numbers: {
       title: 'Numbers', viewsLine: { one: '{platform} {n} view', other: '{platform} {n} views' }, latest: 'Views updated {ago}', notIn: 'Not in yet', views: { one: 'view', other: 'views' },

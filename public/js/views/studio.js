@@ -4,6 +4,7 @@ import { NEXT_BUTTON, NEXT_WHO, STUDIO_FILTERS, STUDIO, EXPERIMENT_SIDES, PATH_D
 import { canAnimatedPresenter, canEditVideo, canPublish, canTrialReel } from '../can-do.js';
 import { describeStatus, unrepeated } from '../status.js';
 import { isNoVoice } from '../no-voice.js';
+import { mayReplace } from '../finished-video.js';
 import { icon } from '../icons.js';
 import { openEditor, openAssetUpload } from './studio-editor.js';
 import { openPresenter, openRecorder } from './presenter.js';
@@ -236,6 +237,7 @@ ${d.next ? html`<div class="next-step ${tone}"><div><span class="next-label">${l
       if (action === 'operations') { location.hash = opsHref(); return; }
       if (action === 'setup') { location.hash = settingsHref(); return; }
       if (['connections', 'posts'].includes(action)) { location.hash = settingsHref('connections', { v1Hash: '#/publishing' }); return; }
+      if (action === 'render' && !mayReplace(d.finishedVideo)) return;
       if (['script', 'render', 'qc'].includes(action)) {
         return act(b, async () => { await api('POST', `/api/content/${item.id}/regenerate`, { stage: action }); await refresh(); }, 'Stage queued');
       }

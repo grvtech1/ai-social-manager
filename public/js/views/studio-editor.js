@@ -1,4 +1,5 @@
 import { api, act, html, modal, field, esc, toast } from '../lib.js';
+import { uploadSaid } from '../finished-video.js';
 import { openingLine } from '../opening-line.js';
 import { screenPanel } from './screen-panel.js';
 import { openScreenRecorder } from './screen-recorder.js';
@@ -223,7 +224,7 @@ export function openAssetUpload(item, refresh) {
           const asset = await api('POST', `/api/assets?${q}`, file, { raw: true, headers: { 'Content-Type': file.type || 'application/octet-stream' } });
           if (['screen_recording', 'screenshot'].includes(kind) && form.querySelector('[name=privacy]').checked) await api('POST', `/api/assets/${asset.id}/privacy-checked`);
           close();
-          toast(kind === 'audio_narration' ? 'Narration uploaded. Use Regenerate → Render to rebuild the video with your voice.' : `Uploaded ${esc(file.name)}. Use Edit → "Insert a real media scene".`);
+          toast(uploadSaid(asset, kind, file.name));
           await refresh();
         });
       };
