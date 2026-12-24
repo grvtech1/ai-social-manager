@@ -7,10 +7,10 @@
 // start answers { runRef, state: 'queued', job }, or { runRef: null, state: 'wait', job: null, wait: { message, fix } } when the engine
 // queue is full (a wait, not a failure: nothing was queued and the same press may be tried again).
 import fs from 'node:fs';
-import { AppError } from '../../core/errors.js';
+import { AppError, invalid } from '../../core/errors.js';
 import { WORDS_PER_SECOND } from '../../content/cold-open.js';
 import { currentVersion } from '../../content/store.js';
-import { sha256 } from '../../core/util.js';
+import { parseJson, sha256 } from '../../core/util.js';
 import { enqueueEngineJob } from '../../jobs/engine-reels-enqueue.js';
 import { specFromLine } from '../../reels/spec-from-line.js';
 import { writeShotSpec } from '../../reels/write-spec.js';
@@ -19,7 +19,7 @@ import { reelsProjectsRoot } from '../../web/reels-paths.js';
 import { lookSamples } from '../history.js';
 import { FIX, GONE, aheadOf, heavyQueue, plainFailure } from '../shot-rows.js';
 import { lineHash } from '../text-hash.js';
-import { actionNow, specNameOf, threeDJobs } from '../three-d-jobs.js';
+import { OBJECT_ACTIONS, choiceNow, choiceOfName, specNameOf, threeDJobs } from '../three-d-jobs.js';
 import { availableFrom, status } from './shared.js';
 
 const ACTIVE = Object.freeze(['queued', 'running', 'paused']);
@@ -40,9 +40,12 @@ function narrationOf(db, shot) {
  * until the shot is made again.
  */
 function jobOf(jobs, shot, mode) {
-  const actions = mode === undefined ? ['word', 'repair'] : [actionNow(jobs, shot)];
-  const names = actions.map((action) => fold(specNameOf(shot.textHash, action)));
-  const found = jobs.find((j) => (mode === undefined || j.mode === mode) && j.row.status !== 'cancelled' && fold(j.lineId) === fold(shot.lineId) && names.includes(fold(j.specName)));
+  const now = mode === undefined ? null : choiceNow(jobs, shot) ?? { action: 'word', key: null };
+  const found = jobs.find((j) => {
+    if ((mode !== undefined && j.mode !== mode) || j.row.status === 'cancelled' || fold(j.lineId) !== fold(shot.lineId)) return false;
+    const c = choiceOfName(j.specName);
+    return c !== null && fold(c.textHash) === fold(shot.textHash) && (now === null || (c.action === now.action && c.key === now.key));
+  });
   return found?.row ?? null;
 }
 
@@ -95,6 +98,30 @@ function statusOfRow(db, shot, row, known, master) {
   }
 }
 
+/** What the line shows now, from `opts.action` (his choice) or the newest preview job; a gauge or comparison also has its checked object (`opts.object`, object-page.js) unless it is a master. */
+function chosen(jobs, shot, opts) {
+  const now = choiceNow(jobs, shot);
+  return { action: opts.action ?? now?.action ?? 'word', now };
+}
+
+/** The spec of a gauge or comparison. A preview writes it from the checked object (named for it); a master takes the file its preview wrote, which has that name for good. */
+function objectSpec(ctx, root, shot, jobs, narration, { action, now }, opts) {
+  if (opts.master === true && !opts.object) {
+    const preview = now?.action === action ? jobs.find((j) => j.mode === 'preview' && j.row.status !== 'cancelled' && fold(j.lineId) === fold(shot.lineId) && fold(j.specName) === fold(specNameOf(shot.textHash, action, now.key))) : null;
+    const payload = preview ? parseJson(preview.row.payload_json, null) : null;
+    const spec = payload && fs.existsSync(payload.specFile) ? parseJson(fs.readFileSync(payload.specFile, 'utf8'), null) : null;
+    if (!spec) throw new AppError('shot_gone', 'The picture of this shot is gone, so it cannot be made full size.', { status: 409, hint: 'Make the shot again.' });
+    // The preview spec is reused as it is, so the line must still be as long as it was made for (one frame is rounding).
+    if (Math.abs(Math.round(secondsFor(opts.seconds, narration) * 30) - Math.round(spec.duration * 30)) > 1) throw new AppError('shot_obsolete', 'The line is a different length now, so this shot cannot be made full size.', { status: 409, hint: 'Make the shot again.' });
+    return { projectDir: payload.projectDir, specFile: payload.specFile, spec, key: now.key };
+  }
+  const { object: checked } = opts;
+  if (!checked?.ok || checked.object.type !== action) throw invalid('This 3D shot has no checked number to show.');
+  const { spec, files } = specFromLine({ line: { lineId: shot.lineId, narration }, timing: { seconds: secondsFor(opts.seconds, narration) }, action, object: checked.object, ...(checked.crop ? { crop: { key: checked.key, marks: checked.crop.marks } } : {}) });
+  const written = writeShotSpec({ root, contentId: shot.contentId, lineId: shot.lineId, specName: specNameOf(shot.textHash, action, checked.key), spec, files, crop: checked.crop?.bytes, templateDir: ctx.objectTemplates });
+  return { ...written, spec, key: checked.key };
+}
+
 function start(ctx, shot, opts = {}) {
   const root = ctx.reelsRoot ?? reelsProjectsRoot();
   const jobs = threeDJobs(ctx.db, shot.contentId, { root });
@@ -103,13 +130,14 @@ function start(ctx, shot, opts = {}) {
     throw new AppError('shot_job_exists', 'This shot is already being made.', { status: 409, hint: 'Wait for it to finish.', details: { jobId: active.id } });
   }
   const narration = narrationOf(ctx.db, shot);
-  const action = opts.action ?? actionNow(jobs, shot) ?? 'word'; // his choice; not said (a master, "Make the rest"): the one the line has
-  const { spec, files } = specFromLine({ line: { lineId: shot.lineId, narration }, timing: { seconds: secondsFor(opts.seconds, narration) }, ...(action === 'word' ? {} : { action }) });
-  const { projectDir, specFile } = writeShotSpec({ root, contentId: shot.contentId, lineId: shot.lineId, specName: specNameOf(shot.textHash, action), spec, files });
+  const pick = chosen(jobs, shot, opts); // his choice; not said (a master, "Make the rest"): the one the line has
+  const { action } = pick;
+  const isObject = OBJECT_ACTIONS.includes(action);
+  const { spec, projectDir, specFile, key } = isObject ? objectSpec(ctx, root, shot, jobs, narration, pick, opts) : plainSpec(root, shot, narration, action, opts);
   const master = opts.master === true; // the full-size shot: no range, and one attempt (a failed one is not run again by itself)
   // A master keeps the hash and the length of the spec it is made from: the next start of this line rewrites the same spec file, and saving must use these.
   const made = master ? { specSha256: sha256(fs.readFileSync(specFile)), specSeconds: spec.duration } : { range: { start: 0, end: spec.duration } };
-  const payload = { projectDir, specFile, mode: master ? 'master' : 'preview', contentId: shot.contentId, disclosureProfile: DISCLOSURE, ...made };
+  const payload = { projectDir, specFile, mode: master ? 'master' : 'preview', contentId: shot.contentId, disclosureProfile: DISCLOSURE, ...made, ...(isObject ? { object: { type: action, key } } : {}) };
   try {
     const job = enqueueEngineJob(ctx.db, payload, master ? { maxAttempts: 1 } : undefined);
     return Object.freeze({ runRef: job.id, state: 'queued', job });
@@ -117,6 +145,12 @@ function start(ctx, shot, opts = {}) {
     if (err?.code !== 'engine_queue_full') throw err;
     return Object.freeze({ runRef: null, state: 'wait', job: null, wait: Object.freeze({ message: cleanText(err.message), fix: cleanText(err.hint) }) });
   }
+}
+
+/** The spec of a Word or Repair shot, written for the words of the line. */
+function plainSpec(root, shot, narration, action, opts) {
+  const { spec, files } = specFromLine({ line: { lineId: shot.lineId, narration }, timing: { seconds: secondsFor(opts.seconds, narration) }, ...(action === 'word' ? {} : { action }) });
+  return { spec, ...writeShotSpec({ root, contentId: shot.contentId, lineId: shot.lineId, specName: specNameOf(shot.textHash, action), spec, files }) };
 }
 
 export const threeD = Object.freeze({

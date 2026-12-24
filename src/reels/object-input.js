@@ -20,17 +20,26 @@ const AROUND = 4; // words read before and after the named text
 // ---- the shape ----
 const text = (max) => z.string().max(max).regex(/^\S(?:.*\S)?$/su);
 const proof = { value: z.number(), text: z.string().max(400).regex(/\S/), wordOffset: z.number().int().nonnegative() };
-const side = z.object({ label: text(MAX.label), ...proof }).strict();
+const name = (max) => text(max).regex(/^\P{Nd}+$/u); // a label or a unit has no number in it: the kit proves every number on screen, so one that is not a value would be refused there
+const side = z.object({ label: name(MAX.label), ...proof }).strict();
 const shared = {
-  purpose: text(300), unit: text(MAX.number), source: text(MAX.source), sourceId: text(80), assetId: text(80),
+  purpose: text(300), unit: name(MAX.number), source: text(MAX.source), sourceId: text(80), assetId: text(80),
   page: z.number().int().positive(), stopT: z.number().positive(),
 };
-const gauge = z.object({ type: z.literal('gauge'), ...shared, label: text(MAX.label), ...proof, range: z.tuple([z.number(), z.number()]), start: z.object(proof).strict().optional() }).strict();
+const gauge = z.object({ type: z.literal('gauge'), ...shared, label: name(MAX.label), ...proof, range: z.tuple([z.number(), z.number()]), start: z.object(proof).strict().optional() }).strict();
 const compare = z.object({ type: z.literal('compare'), ...shared, a: side, b: side }).strict();
 
 const valuesOf = (object) => (object.type === 'compare' ? [object.a, object.b] : [object, ...(object.start ? [object.start] : [])]);
-const inRange = ({ range: [min, max], value, start }) => min < max && [value, start?.value ?? 0].every((v) => v >= min && v <= max);
-const fits = (object) => valuesOf(object).every((v) => `${v.value}${object.unit}`.length <= MAX.number) && (object.type === 'compare' || inRange(object));
+const inRange = ({ range: [min, max], value, start }) => min < max && [0, value, start?.value ?? 0].every((v) => v >= min && v <= max); // the needle starts at zero: the scale holds it
+/** A value as the kit's templates draw it (their `shown`): a real minus sign, thousands commas, the unit; at most MAX.number characters. */
+const drawn = (value, unit) => {
+  const [int, frac] = String(Math.abs(value)).split('.');
+  const n = int.replace(/\B(?=(\d{3})+$)/g, ',') + (frac ? `.${frac}` : '');
+  const sign = value < 0 ? '−' : '';
+  return ['₹', '$', '€', '£'].includes(unit) ? `${sign}${unit}${n}` : `${sign}${n}${unit === '%' ? '' : ' '}${unit}`;
+};
+const fits = (object) => valuesOf(object).every((v) => !/e/.test(String(v.value)) && drawn(v.value, object.unit).length <= MAX.number)
+  && (object.type === 'compare' ? !(object.a.value === 0 && object.b.value === 0) : inRange(object));
 const schema = z.discriminatedUnion('type', [gauge, compare]).refine(fits);
 
 // ---- the numbers of a text, with their signs ----

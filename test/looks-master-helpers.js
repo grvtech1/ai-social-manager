@@ -37,13 +37,13 @@ const H264 = ['-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '32', '-pix_fmt
 const made = new Map();
 let dir = null;
 
-/** One small real file per kind, made once per process: 'master' 1080x1920 silent, 'proxy' 540x960 silent, 'aac' 1080x1920 with an AAC track. 30 frames each. */
+/** One small real file per kind, made once per process: 'master' 1080x1920 silent, 'proxy' 540x960 silent, 'aac' 1080x1920 with an AAC track. 30 frames each; 'frames-<n>' is 'master' with n frames (the length of a gauge or comparison shot follows its line). */
 export function tinyFile(kind = 'master') {
   if (!made.has(kind)) {
     made.set(kind, (async () => {
       dir ??= fs.mkdtempSync(path.join(process.env.ASM_TEST_RUN_DIR || os.tmpdir(), 'asm-master-fx-'));
       const file = path.join(dir, `${kind}.mp4`);
-      const colour = `color=c=0x2255aa:s=${kind === 'proxy' ? '540x960' : '1080x1920'}:r=30:d=1`;
+      const colour = `color=c=0x2255aa:s=${kind === 'proxy' ? '540x960' : '1080x1920'}:r=30:d=${/^frames-\d+$/.test(kind) ? Number(kind.slice(7)) / 30 : 1}`;
       if (kind === 'aac') await ffmpeg(['-f', 'lavfi', '-i', colour, '-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=mono', '-t', '1', ...H264, '-c:a', 'aac', file]);
       else await ffmpeg(['-f', 'lavfi', '-i', colour, '-an', ...H264, file]);
       return file;

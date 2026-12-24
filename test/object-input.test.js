@@ -180,3 +180,27 @@ test('a comparison needs both values, in the one unit, on the one page', () => {
   refused({ ...input, b: side('', 65, '65%', 7) }, page, 'incomplete');
   refused({ ...input, a: { ...input.a, unit: 'minutes' } }, page, 'incomplete');
 });
+
+// ---- the rules of the 3D kit's lint (kit runner/lib/object-stop.mjs), so a refused object never reaches a job ----
+test('the scale must hold zero, as the kit draws the needle from zero', () => {
+  const page = pageOf('Sales were 10 % today');
+  const ok = { ...GAUGE, unit: '%', value: 10, text: '10 %', wordOffset: 2 };
+  assert.equal(proveObject({ ...ok, range: [0, 30] }, page).ok, true);
+  refused({ ...ok, range: [5, 30] }, page, 'incomplete');
+  refused({ ...ok, range: [-30, -5], start: { value: -10, text: '10 %', wordOffset: 2 } }, page, 'incomplete');
+});
+
+test('the length drawn (value with thousands commas, sign and unit) is at most 13 characters', () => {
+  const at = (n) => proveObject({ ...GAUGE, unit: '°C', range: [-1e12, 1e12], value: n, text: `${n} °C`, wordOffset: 2 }, pageOf(`It is ${n} °C now`));
+  assert.equal(at(12345678).ok, true, '12,345,678 °C is 13 characters');
+  assert.equal(at(123456789).ok, false, '123,456,789 °C is 14: it was 11 as typed, but the scene draws commas');
+});
+
+test('a comparison of 0 against 0, and a label or unit with a number in it, are refused', () => {
+  const page = pageOf('The fridge 0 °C and the freezer 0 °C today');
+  const cmp = { ...GAUGE, type: 'compare', value: undefined, text: undefined, wordOffset: undefined, range: undefined, a: { label: 'Fridge', value: 0, text: '0 °C', wordOffset: 2 }, b: { label: 'Freezer', value: 0, text: '0 °C', wordOffset: 7 } };
+  const { label: _l, value: _v, text: _t, wordOffset: _w, range: _r, ...compare } = cmp;
+  refused(compare, page, 'incomplete');
+  refused({ ...good, label: 'Zone 5' }, PAGE, 'incomplete');
+  refused({ ...good, unit: '°C2' }, PAGE, 'incomplete');
+});

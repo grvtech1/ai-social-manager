@@ -18,7 +18,7 @@ import { shotSeconds } from './line-seconds.js';
 import { fitsLook, readShot, takesShot } from './shot-manifest.js';
 import { HASH_CAP_MS, recordedFacts, sameStamp, verifyMaster } from './shot-master.js';
 import { lineHash } from './text-hash.js';
-import { actionNow, threeDJobs } from './three-d-jobs.js';
+import { choiceNow, threeDJobs } from './three-d-jobs.js';
 import { savedFor, savedShots } from './three-d-rows.js';
 
 const EMPTY = Object.freeze({});
@@ -43,7 +43,8 @@ function candidates(db, contentId, lines) {
   const jobs = saved.length ? threeDJobs(db, contentId) : [];
   return mine.flatMap((line) => {
     const list = saved.filter((s) => s.shot.line?.contentId === contentId && s.shot.line?.lineId === line.lineId && s.shot.line?.textHash === line.textHash && fitsLook(line.look, s.shot));
-    const found = savedFor(list, actionNow(jobs, line));
+    const choice = choiceNow(jobs, line);
+    const found = savedFor(list, choice?.action ?? null, choice?.key ?? null);
     return found ? [{ line, found }] : [];
   });
 }
