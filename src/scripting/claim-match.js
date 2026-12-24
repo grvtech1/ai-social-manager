@@ -188,7 +188,7 @@ const ci = (word) => [...word].map((ch) => `[${ch.toUpperCase()}${ch}]`).join(''
 const TIERS = ['pro', 'flash', 'mini', 'ultra', 'nano', 'max', 'plus', 'lite', 'turbo'];
 // A count is no version: a number cut short ("4090"), one with a thousands comma ("2,500"), or one with a magnitude word, "%" or "x" after it ("800 million", "20%", "2x").
 // figures.js has no list of magnitude words to import (its NUMBER pattern holds them inline), so this closed list stands here; extend it only with a test.
-const COUNT_WORDS = ['thousand', 'hundred', 'million', 'billion', 'trillion', 'lakh', 'crore', 'karod', 'arab', 'hazaar', 'sau', 'mn', 'bn', 'percent']; // hinglish-ok: magnitude words read in scripts, not UI text
+const COUNT_WORDS = ['thousand', 'hundred', 'million', 'billion', 'trillion', 'lakh', 'crore', 'karod', 'arab', 'hazaar', 'sau', 'mn', 'bn', 'percent', 'pratishat', 'fisadi', 'feesadi']; // hinglish-ok: magnitude words read in scripts, not UI text
 const NOT_A_COUNT = `(?!\\d|[.,]\\d)(?!\\s*(?:%|(?:${COUNT_WORDS.map(ci).join('|')})(?![A-Za-z0-9])|[xX](?![A-Za-z0-9])))`;
 const VERSION_TAIL = `(\\d{1,3}(?:\\.\\d+)*)${NOT_A_COUNT}([A-Za-z](?![A-Za-z0-9]))?((?:[-\\s]+(?:${TIERS.map(ci).join('|')}|\\d+(?:\\.\\d+)?[Bb])(?![A-Za-z0-9])){0,2})`;
 const VERSION_JOINED = new RegExp(`(?<![A-Za-z0-9])([A-Za-z]{1,12})-?${VERSION_TAIL}`, 'g');
