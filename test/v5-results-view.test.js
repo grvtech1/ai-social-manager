@@ -195,7 +195,8 @@ test('the Results link is marked as the current page only on Results', () => {
 test('a platform switch that cannot draw shows the failed state, not a half-switched page', async t => {
   const recent = (i, platform, extra) => ({ ...post(i, platform, 100 + i, 3),
     publishedAt: new Date(Date.now() - 3 * 86400000).toISOString(), ...extra });
-  const posts = [...[0, 1, 2, 3, 4].map(i => recent(i, 'youtube')),
+  // 20 newer videos fill the first page of the list, so the bad titles are first drawn by the switch.
+  const posts = [...Array.from({ length: 20 }, (_, i) => ({ ...recent(100 + i, 'youtube'), publishedAt: new Date(Date.now() - 86400000).toISOString() })),
     ...[5, 6, 7, 8].map(i => recent(i, 'instagram', { title: { toString: 1, valueOf: 1 } }))];
   t.mock.method(console, 'error', () => {});
   t.mock.method(globalThis, 'fetch', reply({ ...good, posts }));

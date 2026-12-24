@@ -33,7 +33,10 @@ function oneItem(video) {
   const tap = tapOf(video);
   if (tap) return failedItem(video, tap);
   const { kind } = nextAction({ videos: [video] });
-  return kind === 'none' ? null : itemOf(video, video.state === 'rejected' ? 'rejected' : kind);
+  if (kind === 'none') return null;
+  // A check is of one version and one make of it: a video that was made again is new to watch, so an old "Later" does not hide it.
+  const since = kind === 'review' ? [video.versionId, video.renderedAt].filter(Boolean).join('@') : '';
+  return itemOf(video, video.state === 'rejected' ? 'rejected' : kind, { since });
 }
 
 /** The first `limit` videos of the shared order: nextAction() is asked again without the ones it has already named. */

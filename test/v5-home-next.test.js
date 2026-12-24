@@ -76,6 +76,19 @@ test('a failure he put off and that happens again is new: a later post time, or 
   assert.equal(order(broken(4), { later: [render.key] })[0], 'failed:a');
 });
 
+test('a video to check that he put off is new again when it was made again: another version, or the same version rendered again', () => {
+  const others = [item('b', 'approved', 2), item('c', 'scripted', 1)];
+  const madeAs = (version, renderedAt) => videosOf([item('a', 'review_required', 3, { current_version_id: version, renderedAt }), ...others]);
+  const first = madeAs('ver_1', '2026-12-20T10:00:00Z');
+  const { key } = nextItems({ videos: first }).find((i) => i.id === 'a');
+  assert.deepEqual(order(first, { later: [key] }).at(-1), 'review:a', 'the same make stays put off');
+  assert.deepEqual(stillLater([key], { videos: first }), [key]);
+  for (const remade of [madeAs('ver_2', '2026-12-20T10:00:00Z'), madeAs('ver_1', '2026-12-21T10:00:00Z')]) {
+    assert.deepEqual(order(remade, { later: [key] }), ['ready:b', 'review:a', 'record:c']);
+    assert.deepEqual(stillLater([key], { videos: remade }), []);
+  }
+});
+
 test('what was put off is forgotten once it is over: a new stop after a released one is first again', () => {
   const videos = videosOf([item('a', 'approved', 3), item('b', 'review_required', 2)]);
   const [a] = nextItems({ videos }).map((i) => i.key);

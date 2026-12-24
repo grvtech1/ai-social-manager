@@ -4,7 +4,7 @@
 // middle halves do not overlap; the views of YouTube, Instagram and Facebook are never added together; a missing number carries its reason;
 // nothing says what caused a result. "Real face = 3-6x views" is not a rule and appears nowhere.
 import { STRINGS } from '../../strings/en.js';
-import { bestOf, viewsOf, ageDays, PLATFORMS, WEEK_DAYS, isHinglish } from './best-of.js';
+import { bestOf, viewsOf, ageDays, PLATFORMS, WEEK_DAYS, isHinglish, quartiles } from './best-of.js';
 import { median, videoCount } from './charts.js';
 
 const T = STRINGS.stats;
@@ -12,20 +12,13 @@ export const TABS = Object.freeze(['week', 'videos', 'compare', 'learning', 'mor
 export const DEFAULT_TAB = 'week';
 export const MIN_KIND_N = 3; // the server's WHY.minGroup; why.rules.minGroup wins when it sends one
 export const FIRM_N = 10; // fewer videos in a kind than this: its median is a rough guide
+export { quartiles };
 const BAR_VIDEOS = 12;
 
 const fmt = (template, vars = {}) => String(template).replace(/\{(\w+)\}/g, (whole, key) => (key in vars ? String(vars[key]) : whole));
 const num = (n) => Number(n).toLocaleString('en-IN');
 
 export const resolveTab = (tab) => (TABS.includes(tab) ? tab : DEFAULT_TAB);
-
-/** { q1, q3 } by linear interpolation, or null under 4 values (a "middle half" of fewer is not a thing). */
-export function quartiles(values) {
-  const s = values.filter(Number.isFinite).sort((a, b) => a - b);
-  if (s.length < 4) return null;
-  const at = (p) => { const i = (s.length - 1) * p; const lo = Math.floor(i); return s[lo] + (s[Math.ceil(i)] - s[lo]) * (i - lo); };
-  return { q1: at(0.25), q3: at(0.75) };
-}
 
 /** One table cell: the number, or null with the reason it is missing. A real 0 is a number. */
 function cellOf(video, platform, { now, failed }) {

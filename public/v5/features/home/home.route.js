@@ -5,6 +5,7 @@ import { api } from '../../../v2/core/dom.js';
 import { getJobs } from '../../../v2/core/jobs.js';
 import { getAppData } from '../../../v2/core/store.js';
 import { html } from '../../core/html.js';
+import { browserStorage } from '../../core/drafts.js';
 import { focusInPlace } from '../../core/focus-in-place.js';
 import { createRedraw } from '../../core/redraw.js';
 import { shellState } from '../../core/shell-state.js';
@@ -20,6 +21,7 @@ import { bandView } from './home.view.js';
 import { mountPosting } from './home.posting.js';
 import { mountPrompt } from './home.prompt.js';
 import { factsOf } from './hero.model.js';
+import { readLater, saveLater } from './later.store.js';
 import { STOPPED_ID, homePlan, readyId, stillLater } from './next.model.js';
 import { afterView, calmView, failedView, heroView, loadingView, wordsOf } from './now.view.js';
 import { signInState } from './status.model.js';
@@ -28,7 +30,12 @@ import { lastDaysView, workingView } from './side.view.js';
 import { buildStrip, dayLine } from './week.model.js';
 import { weekView } from './week.view.js';
 
-let later = Object.freeze([]); // the keys of the items he put off, oldest press first: kept until the page is loaded again
+const storage = browserStorage();
+let later = readLater(storage); // the keys of the items he put off, oldest press first: a reload keeps them
+const putOff = (keys) => {
+  if (keys.join() !== later.join()) saveLater(storage, keys);
+  later = Object.freeze(keys);
+};
 
 const HAS_VIDEO = new Set(['review', 'post']); // the screens an item opens when it has a finished video: only then is its length asked for
 
@@ -123,7 +130,7 @@ export async function mount(view, route) {
   const byHand = () => settings?.publishing?.mode === 'export_only';
   const planOf = (snapshot) => {
     const stopped = posting.ops()?.stopped ?? snapshot.stopped;
-    later = stillLater(later, { videos: snapshot.videos, stopped });
+    putOff(stillLater(later, { videos: snapshot.videos, stopped }));
     return homePlan({ videos: snapshot.videos, stopped, later });
   };
   /** With no video yet the new video box is the one thing to do: it goes under the card's words. Moved, never drawn twice; his typing stays. */
@@ -208,7 +215,7 @@ export async function mount(view, route) {
   const onClick = (ev) => {
     const key = ev.target.closest('[data-later]')?.dataset.later;
     if (key) {
-      later = Object.freeze([...later.filter((k) => k !== key), key]);
+      putOff([...later.filter((k) => k !== key), key]);
       draw();
       view.querySelector('[data-later]')?.focus(); // his own press: the next one's Later has the focus
       const { first } = planOf(appData.store.get().snapshot);

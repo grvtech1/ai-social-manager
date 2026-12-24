@@ -22,11 +22,13 @@ export function resolveRoute(hash, known) {
  * router asks it BEFORE it destroys or replaces the page. true: go on. false: stay. A promise: the page is asking him; the old address is put back
  * (history.go by the distance the browser moved where the Navigation API tells it, else replaceState) and the router goes on only after a yes,
  * once, with no second question for that move. One question at a time. A guard that throws counts as "stay". A plain fragment is not a move.
+ * `onShown(name)` is told which screen is on the page once it has mounted, and null when it could not open (the tab title follows it).
  * The last four options are the ways the router moves the browser; tests pass spies.
  */
 export function createRouter({
   routes, view, win = globalThis.window, onError = (err) => console.error('The page could not open', err),
   leave = leaveGuard,
+  onShown = () => {},
   index = () => win?.navigation?.currentEntry?.index ?? null,
   traverse = (delta) => win?.history?.go?.(delta),
   restore = (hash) => win?.history?.replaceState?.(null, '', hash || '#'),
@@ -152,11 +154,13 @@ export function createRouter({
       cleanup = next;
       shown = key;
       opening = false;
+      onShown(route.name);
     } catch (err) {
       if (mine !== turn) return;
       opening = false;
       onError(err);
       showFailure();
+      onShown(null);
     }
   }
   const onChange = () => { show(); };

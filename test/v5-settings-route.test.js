@@ -483,3 +483,46 @@ test('a held-down Ctrl+S sends nothing; one press saves', async () => {
   assert.equal(r.puts().length, 1);
   r.stop();
 });
+
+test('a search result opens the real field, marks it and says where it is; it writes nothing and leaves unsaved words alone', async () => {
+  const r = await rig();
+  const marks = [];
+  r.by['memory.notes'].classList = { add: (name) => marks.push(name), remove() {} };
+  r.type('production.voice.kokoroSpeed', '1.2');
+  const hit = (id) => ({ closest: (sel) => (sel === '[data-find]' ? { dataset: { find: id } } : null) });
+  r.fire('click', hit('memory.notes'));
+  assert.equal(r.doc.activeElement, r.by['memory.notes'].control);
+  assert.deepEqual(marks, ['set-found']);
+  assert.match(r.slots['#set-say'].textContent, /Brand and look/);
+  r.fire('click', hit('not-a-setting'));
+  assert.equal(r.doc.activeElement, r.by['memory.notes'].control, 'an unknown name does nothing');
+  assert.equal(r.puts().length, 0);
+  assert.match(r.barText(), /1 unsaved change/);
+  r.stop();
+});
+
+test('the menu and a search result in another group ask before a typed token, key or voice words are lost; "no" keeps them and stays', async () => {
+  const hit = (id) => ({ closest: (sel) => (sel === '[data-find]' ? { dataset: { find: id } } : null) });
+  const cases = [['accounts', '[data-slot="accounts"]', { accInput: 'token' }], ['accounts', '[data-slot="keys"]', { accInput: 'key' }], ['personal', '[data-slot="personal"]', { perInput: 'words' }]];
+  for (const [group, slot, dataset] of cases) {
+    const r = await rig({ route: { rest: [group], params: {} }, panel: node({ hidden: true, id: 'set-p-voice' }) });
+    const typed = node({ doc: r.doc, dataset, value: 'typed by him' });
+    const inputs = Object.keys(dataset)[0] === 'perInput' ? '[data-per-input]' : '[data-acc-input]';
+    r.slots[slot] = node({ doc: r.doc, innerHTML: '', contains: () => false, querySelectorAll: (sel) => (sel === inputs ? [typed] : []) });
+    r.by['production.voice.kokoroSpeed'].classList = { add() {}, remove() {} };
+    const asked = r.win.confirmAsked.length;
+    r.fire('click', { closest: (sel) => (sel === '[data-go]' ? { dataset: { go: 'brand' } } : null) });
+    assert.deepEqual([r.win.confirmAsked.slice(asked), typed.value, r.slots['#set-say'].textContent], [[W.dropTyped], 'typed by him', ''], `${slot}: the menu`);
+    r.fire('click', hit('production.voice.kokoroSpeed'));
+    assert.deepEqual(r.win.confirmAsked.slice(asked + 1), [W.dropTyped], slot);
+    assert.equal(typed.value, 'typed by him', slot);
+    assert.equal(r.by['production.voice.kokoroSpeed'].control.focusCount, 0, 'he stays where he is');
+    r.win.confirmAnswer = true;
+    r.fire('click', hit('production.voice.kokoroSpeed'));
+    assert.equal(typed.value, '', 'he agreed: the old rule empties it');
+    assert.equal(r.by['production.voice.kokoroSpeed'].control.focusCount, 1);
+    r.fire('click', hit('production.voice.kokoroSpeed'));
+    assert.equal(r.win.confirmAsked.length, asked + 3, 'nothing typed, no question');
+    r.stop();
+  }
+});

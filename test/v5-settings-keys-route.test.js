@@ -181,7 +181,7 @@ test('the app says "laptop only" to a page that thought it was on the laptop: th
   r.stop();
 });
 
-test('moving to another group empties every typed key and closes a confirm; the typed text was never sent', async () => {
+test('moving to another group asks first, then empties every typed key and closes a confirm; the typed text was never sent', async () => {
   const r = rig();
   await flush();
   r.field('gemini_api_key').value = FAKE;
@@ -189,6 +189,10 @@ test('moving to another group empties every typed key and closes a confirm; the 
   r.press(r.domK.byFid('key-replace:openai_api_key'));
   assert.match(r.domK.region('row-openai_api_key').html, /alertdialog/);
   const gemini = r.field('gemini_api_key');
+  r.goTo('rules');
+  await flush();
+  assert.deepEqual([gemini.value, r.win.confirmAsked.length], [FAKE, 1], 'no: nothing is lost');
+  r.win.confirmWith = true;
   r.goTo('rules');
   await flush();
   assert.equal(gemini.value, '');

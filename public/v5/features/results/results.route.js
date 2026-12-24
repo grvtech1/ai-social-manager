@@ -3,11 +3,13 @@ import { loadResults } from './results.api.js';
 import { resultsView, ranksView } from './results.view.js';
 import { defaultHookPick, nextHookPick } from './hooks.model.js';
 import { HOOK_KEYS, hookBodyView } from './hooks.view.js';
+import { createAllVideos } from './all.page.js';
 
 export function mount(view) {
   let active = true;
   let summary;
   let now;
+  let allClick = () => false; // the clicks of the list of all videos
   let pick; // the Hook results choices; undefined until the first click
 
   // A reply that passes the shape check can still hold a value the page cannot draw: then the whole
@@ -31,10 +33,11 @@ export function mount(view) {
     now = Date.now();
     summary = state.summary;
     pick = undefined;
+    allClick = summary ? createAllVideos({ view, posts: summary.posts, draw }) : () => false;
     const markup = draw(() => resultsView(state, now));
     if (markup !== null) view.innerHTML = markup;
     view.removeAttribute('aria-busy');
-    if (retry) (view.querySelector('[data-retry], [aria-pressed="true"]') ?? view).focus();
+    if (retry) (view.querySelector('[data-retry], [data-lead]') ?? view).focus();
   }
 
   // A Hook results chip redraws only its body. The chips outside the body keep their place, so only they change aria-pressed.
@@ -57,6 +60,7 @@ export function mount(view) {
 
   function click(event) {
     if (event.target.closest('[data-retry]')) return load(true);
+    if (allClick(event.target)) return;
     const hookChip = event.target.closest('[data-hook]');
     if (hookChip) return hookClick(hookChip);
     const chip = event.target.closest('[data-platform]');

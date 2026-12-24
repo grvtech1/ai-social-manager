@@ -161,7 +161,7 @@ test('fonts come from /v2/fonts (files that exist); no v2 stylesheet and no web 
   for (const u of urls.filter((x) => x.startsWith('/v5/looks/'))) assert.ok(fs.existsSync(path.resolve('public', u.slice(1))), u);
 });
 
-// ---- phones (390 px): 2 videos and 2 looks per row, stacked banners and heads, no Ctrl K hint ----
+// ---- phones (390 px): videos as rows and 2 looks per row, stacked banners and heads, no Ctrl K hint ----
 test('a phone media query lays out Home for 390 px', () => {
   const blocks = [];
   for (const f of FILES) {
@@ -179,7 +179,8 @@ test('a phone media query lays out Home for 390 px', () => {
   }
   assert.ok(blocks.length > 0, 'a phone breakpoint (max-width 500-699px) exists');
   const phone = Object.fromEntries(rules(blocks.join('\n')).map((r) => [r.selector, r.decls]));
-  assert.match(phone['.vgrid']?.['grid-template-columns'] ?? '', /^repeat\(2,/, 'the videos are 2 columns');
+  assert.equal(phone['.vname']?.['grid-column'], '2 / -1', 'a video is a row: its title has the full width');
+  assert.equal(phone['.vl']?.['grid-row'], '2', 'and its action is on the line of its state');
   assert.match(phone['.looks']?.['grid-template-columns'] ?? '', /^repeat\(2,/, 'the looks are 2 columns');
   assert.equal(phone['.kbd']?.display, 'none', 'the Ctrl K hint is hidden');
   assert.ok(phone['.band-row .fix'], 'the fix text has its own phone rule');

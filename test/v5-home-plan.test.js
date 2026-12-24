@@ -63,7 +63,7 @@ test('Later still goes round all of it, and a stop he put off waits in the list 
   const next = homePlan({ videos, stopped: true, later: [first.first.key] });
   assert.equal(next.first.id, 'a');
   assert.deepEqual([ids(next.needs), next.needs.count, next.needsTotal], [['b', 'stopped'], 2, 1]);
-  const last = homePlan({ videos, later: [next.first.key, 'review::b'] });
+  const last = homePlan({ videos, later: [next.first.key, next.needs.items[0].key] });
   assert.equal(last.first.id, 'c');
   assert.deepEqual([ids(last.needs), ids(last.ready), ids(last.ideas)], [['b'], ['a'], []]);
 });

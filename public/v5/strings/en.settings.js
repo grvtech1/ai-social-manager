@@ -36,6 +36,7 @@ export const settings = Object.freeze({
   olderHelp: 'The older screens are still there if you want to compare.',
   olderLink: 'Open the older screens',
   leave: 'You have changes that are not saved. If you leave now they are lost. Leave anyway?',
+  dropTyped: 'What you typed or picked here is not saved. If you open another setting it is lost. Open it anyway?', // a token, a key or voice words, before a search result leaves their group
   bar: Object.freeze({
     region: 'Unsaved changes',
     unsaved: Object.freeze({ one: '{n} unsaved change', other: '{n} unsaved changes' }),

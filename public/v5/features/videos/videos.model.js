@@ -7,7 +7,7 @@ import { STRINGS, fmt } from '../../strings/en.js';
 const V = STRINGS.videos;
 const PLATFORM_NAME = STRINGS.post.platform;
 
-export const PAGE = 24; // cards at first, and what Show more adds
+export const PAGE = 24; // rows at first, and what Show more adds
 export const TAB_KEYS = Object.freeze(['needs', 'drafts', 'making', 'ready', 'posted']);
 
 const TAB_OF_COLUMN = Object.freeze({ scripts: 'drafts', making: 'making', ready: 'ready', posted: 'posted' });
@@ -70,7 +70,7 @@ function placeOf(video, workerPaused) {
 /** The tab a video is under: Home asks here what "needs you" means, so the two screens can only agree. */
 export const tabOf = (video) => placeOf(video, false).tab;
 
-/** The day a card shows: when it was posted ('' when no post row says), when it goes out, else when it last changed. */
+/** The day a row shows: when it was posted ('' when no post row says), when it goes out, else when it last changed. */
 function whenOf(video, tab) {
   const published = video.posts.filter((p) => p.state === 'published').map((p) => p.publishedAt).filter(Boolean);
   if (tab === 'posted') return published.reduce((a, b) => (a > b ? a : b), '');
@@ -85,7 +85,6 @@ function toRow(video, workerPaused) {
   const platforms = place.tab === 'posted' ? Object.keys(PLATFORM_NAME).filter((k) => video.posts.some((p) => p.platform === k && p.state === 'published')) : [];
   return Object.freeze({
     ...place, id: video.id, title: video.title, lang: video.lang, coverUrl: video.coverUrl, at, date: inWords(DAY, at), platforms: Object.freeze(platforms),
-    workshop: place.to === 'review' ? (video.fromRecording ? 'edit' : 'make') : '', // where a video in Review has its shots or cuts changed
   });
 }
 
@@ -105,7 +104,7 @@ function tabToShow(tabs, chosen, searching) {
 
 /**
  * Video[] -> { total, searching, tab, tabs: [{ key, label, count }], groups: [{ label, rows }], count, hidden }. `tab` = the one he chose;
- * `search` keeps the videos whose title holds it (any case), in every tab; `shown` = how many cards of the tab are drawn.
+ * `search` keeps the videos whose title holds it (any case), in every tab; `shown` = how many rows of the tab are drawn.
  */
 export function videosPage(videos = [], { tab = '', search = '', shown = PAGE, workerPaused = false } = {}) {
   const q = String(search ?? '').trim().toLowerCase();

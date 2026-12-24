@@ -19,9 +19,9 @@ const plural = (n, forms) => fmt(forms[n === 1 ? 'one' : 'other'], { n });
 const flag = (name, on) => (on ? raw(` ${name}`) : '');
 
 export const idFor = (path) => `set-${String(path).replace(/[^a-z0-9]+/gi, '-')}`;
-const words = (path) => T.f[path] ?? aiWords(path) ?? systemWords(path) ?? { label: path }; // the AI fields' words are the older AI screen's (ai.words.js)
+export const fieldWords = (path) => T.f[path] ?? aiWords(path) ?? systemWords(path) ?? { label: path }; // the AI fields' words are the older AI screen's (ai.words.js)
 // Own names only: a saved value such as 'constructor' must not find a function on the object's prototype.
-const optionLabel = (path, value) => {
+export const optionLabel = (path, value) => {
   const names = Object.hasOwn(T.opt, path) ? T.opt[path] : null;
   return names && Object.hasOwn(names, value) ? names[value] : aiOptionLabel(path, value) ?? systemOptionLabel(path, value) ?? String(value);
 };
@@ -74,7 +74,7 @@ function colourControl(def, value, id, w) {
 const CONTROL = Object.freeze({ select: selectControl, seg: choiceControl, multi: choiceControl, switch: switchControl, color: colourControl });
 
 /** What a phone shows for a value: words, never a control. */
-function readOnlyText(def, value) {
+export function readOnlyText(def, value) {
   if (def.kind === 'switch') return value === true ? W.on : W.off;
   if (def.kind === 'select' || def.kind === 'seg') return value === undefined || value === null || value === '' ? '—' : optionLabel(def.path, value);
   if (def.kind === 'multi') return Array.isArray(value) && value.length ? value.map((v) => optionLabel(def.path, v)).join(', ') : '—';
@@ -84,7 +84,7 @@ function readOnlyText(def, value) {
 /** One setting: the control (or, with readOnly, its name and value as words), tied to its label, hint and error line. `hidden` = it waits on another choice. */
 export function controlView(def, value, { hidden = false, readOnly = false } = {}) {
   const id = idFor(def.path);
-  const w = words(def.path);
+  const w = fieldWords(def.path);
   const attrs = html`data-path="${def.path}" data-kind="${def.kind}"${flag('hidden', hidden)}`;
   if (readOnly || def.fileOnly) { // words, never a box: a phone sees every setting so, and a setting only the laptop's own file may change says so (AI: the address of the AI on this PC)
     const note = def.fileOnly ? html`<span class="set-hint set-ro-note">${AI.fileOnly}</span>` : '';
@@ -93,6 +93,8 @@ export function controlView(def, value, { hidden = false, readOnly = false } = {
   const inner = (CONTROL[def.kind] ?? textControl)(def, value, id, w);
   return html`<div class="set-ctl" ${attrs}>${inner}<p class="set-err" id="${id}-err" hidden></p></div>`;
 }
+
+export const cardTitle = (card) => card.title ?? T.tabs[card.section][card.tab];
 
 /** A card = one older tab: its fields in order, then the optional ones ("more") in a fold that opens by itself when one of them has a change. */
 export function cardView(card, { store, readOnly = false }) {
@@ -110,7 +112,7 @@ export function cardView(card, { store, readOnly = false }) {
   const id = `set-c-${card.id}`;
   const sub = card.sub ? html`<p class="set-hint set-card-sub">${card.sub}</p>` : '';
   const ops = card.ops ? html`<p class="set-note set-ops">${card.ops}</p>` : ''; // a card whose buttons live under Operations says so in one line (System)
-  return html`<section class="set-card" aria-labelledby="${id}"><h3 id="${id}">${card.title ?? T.tabs[card.section][card.tab]}</h3>${sub}${note}<div class="set-fields">${main.map(draw)}</div>${fold}${ops}</section>`;
+  return html`<section class="set-card" aria-labelledby="${id}"><h3 id="${id}">${cardTitle(card)}</h3>${sub}${note}<div class="set-fields">${main.map(draw)}</div>${fold}${ops}</section>`;
 }
 
 // A live group leaves a slot at the top of its panel: its own file draws what is not a field (the stop and the pauses; the AI chooser and switches).
@@ -159,5 +161,5 @@ export function pageView(model, { current = GROUPS[0].id, back = null } = {}) {
   const ctx = { store: model.store, readOnly: model.readOnly };
   const note = model.readOnly ? html`<p class="set-note" data-tone="info">${W.phoneLine}</p>` : html`<p class="set-note">${W.saveHint}</p>`;
   const intro = model.readOnly ? '' : html`<p class="set-intro">${W.intro}</p>`; // "a change counts only after you press Save" means nothing where nothing can change
-  return html`<div class="wrap set-page" data-screen="settings"><header class="set-head"><h1 id="set-h">${W.title}</h1>${backLine(back)}${intro}</header>${note}${problemsNote(model.problems)}<div class="set-layout">${navView(GROUPS, current)}<div class="set-main">${GROUPS.map((g) => panelView(g, ctx, current))}</div></div><div class="set-bar" id="set-bar"></div><p class="set-live" id="set-say" role="status" aria-live="polite"></p><p class="set-live" id="set-alert" role="alert"></p><p class="set-older"><b>${W.olderTitle}</b> ${W.olderHelp} <a class="tlink" href="${uiHref(2)}">${W.olderLink}</a></p></div>`;
+  return html`<div class="wrap set-page" data-screen="settings"><header class="set-head"><h1 id="set-h">${W.title}</h1>${backLine(back)}${intro}</header>${note}${problemsNote(model.problems)}<div class="set-find" id="set-find"></div><div class="set-layout">${navView(GROUPS, current)}<div class="set-main">${GROUPS.map((g) => panelView(g, ctx, current))}</div></div><div class="set-bar" id="set-bar"></div><p class="set-live" id="set-say" role="status" aria-live="polite"></p><p class="set-live" id="set-alert" role="alert"></p><p class="set-older"><b>${W.olderTitle}</b> ${W.olderHelp} <a class="tlink" href="${uiHref(2)}">${W.olderLink}</a></p></div>`;
 }
