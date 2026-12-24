@@ -3,6 +3,8 @@
 
 /** At most this many takes of one line are kept; a sixth is refused, so no take is ever dropped without him. */
 export const MAX_TAKES = 5;
+/** The key of the takes of the whole script (read in the scrolling prompter) next to the 0-based line numbers. */
+export const WHOLE = 'all';
 const SOURCES = Object.freeze(['voice', 'camera']);
 const MIN_SECONDS = 0.5;
 
@@ -61,7 +63,7 @@ export function saved(s, line, id) {
 }
 
 /** Every take not saved yet: [{ line, take }]. What the leave question counts. */
-export const unsaved = (s) => Object.entries(s.takes).flatMap(([line, list]) => list.filter((t) => !t.used).map((take) => Object.freeze({ line: Number(line), take })));
+export const unsaved = (s) => Object.entries(s.takes).flatMap(([line, list]) => list.filter((t) => !t.used).map((take) => Object.freeze({ line: /^\d+$/.test(line) ? Number(line) : line, take })));
 
 /** Loudness 0..1 from a byte time-domain reading (128 = silence): the root mean square of the swing, boosted so speech moves the bar. */
 export function levelOf(samples) {

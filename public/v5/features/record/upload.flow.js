@@ -1,11 +1,12 @@
 // UI3 step 6: "Use this take". The take goes through the upload the Edit screen already uses (editApi.upload: kind take_video, owned, his tick for
 // the voice), so the server handles it exactly like a recording he uploaded. Once at a time; a failure keeps the take and says what to do next.
 import { uploadProblem } from './errors.model.js';
+import { WHOLE } from './capture.model.js';
 
 const EXT = 'webm';
 
-/** "line-3-take-2.webm": line is the 0-based index, n the number of this take of the line. */
-export const fileNameFor = (line, mime, n) => `line-${line + 1}-take-${n}.${/mp4/i.test(mime) ? 'mp4' : EXT}`;
+/** "line-3-take-2.webm" ("script-take-2.webm" for the whole script): line is the 0-based index, n the number of this take of the line. */
+export const fileNameFor = (line, mime, n) => `${line === WHOLE ? 'script' : `line-${line + 1}`}-take-${n}.${/mp4/i.test(mime) ? 'mp4' : EXT}`;
 const typeOf = (mime) => String(mime || '').split(';')[0] || 'video/webm';
 
 /**

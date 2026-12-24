@@ -58,6 +58,7 @@ export const RECORD = Object.freeze({
 
 export const CAPTURE = Object.freeze({
   heading: 'Record this line',
+  headingAll: 'Record the whole script',
   voiceOnly: 'Voice only',
   camera: 'Camera and voice',
   sourceName: 'What to record',

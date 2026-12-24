@@ -1,0 +1,60 @@
+// UI3 step 6: the recorder beside the script: what to record, the devices, the level, the count, Stop, the takes of this line and "Use this take".
+// Pure: the session's state in, markup out. No inline style: the level is a native <meter>.
+import { html } from '../../core/html.js';
+import { icon } from '../../ui/icons.js';
+import { STRINGS, fmt } from '../../strings/en.js';
+import { CAPTURE as K, RECORD } from '../../strings/en.record.js';
+import { WHOLE, clock, takesOf, chosenOf, canAdd, MAX_TAKES } from './capture.model.js';
+import { problemText } from './errors.model.js';
+
+const option = (d, id) => html`<option value="${d.id}"${d.id === id ? html` selected` : ''}>${d.label || d.id}</option>`;
+const select = (key, label, list, id) => html`<label class="rec-field"><span>${label}</span><select class="in" id="rec-${key}" data-device="${key}">${list.map((d) => option(d, id))}</select></label>`;
+
+const sources = (st) => html`<fieldset class="rec-source"><legend>${K.sourceName}</legend>
+${['voice', 'camera'].map((v) => html`<label class="rec-radio"><input type="radio" name="rec-source" value="${v}" data-source="${v}"${st.source === v ? html` checked` : ''}${['asking', 'counting', 'recording'].includes(st.phase) ? html` disabled` : ''}><span>${v === 'voice' ? K.voiceOnly : K.camera}</span></label>`)}</fieldset>`;
+
+/** A problem: one sentence, the next step, and the one button that does it. `copy` = { url, name } adds "keep a copy". */
+export function problemView(key, why, { copy = null, fixAct = 'fix' } = {}) {
+  const p = problemText(key, why);
+  return html`<div class="rec-problem" role="alert"><p><b>${p.text}</b> ${p.next}</p>${p.fix ? html`<button type="button" class="btn sm" data-act="${fixAct}">${p.fix}</button>` : ''}${copy ? html` <a class="btn sm" href="${copy.url}" download="${copy.name}">${K.keepCopy}</a>` : ''}</div>`;
+}
+
+const meter = (level) => html`<div class="rec-level"><label for="rec-meter">${K.micLevel}</label><meter id="rec-meter" min="0" max="100" low="8" value="${Math.round(level * 100)}">${Math.round(level * 100)}%</meter><p class="rec-hint" id="rec-levelsay" role="status">${level < 0.04 ? K.quiet : K.levelOk}</p></div>`;
+
+function takeRow(t, i, chosen) {
+  return html`<li class="rec-take${t.id === chosen?.id ? ' on' : ''}"><button type="button" class="btn sm" data-act="pick" data-take="${t.id}" aria-pressed="${t.id === chosen?.id ? 'true' : 'false'}">${fmt(K.takeN, { n: i + 1, s: clock(t.seconds) })}${t.used ? html` · ${K.usedLine}` : t.id === chosen?.id ? html` · ${K.picked}` : ''}</button></li>`;
+}
+
+function review(st, line, ui) {
+  const take = chosenOf(st, line);
+  if (!take) return '';
+  const busy = st.savingId === take.id;
+  const media = take.source === 'camera' ? html`<video class="rec-media" id="rec-media" src="${take.url}" controls playsinline aria-label="${K.watch}"></video>` : html`<audio class="rec-media" id="rec-media" src="${take.url}" controls aria-label="${K.listen}"></audio>`;
+  if (take.used) return html`<div class="rec-review">${media}<p class="say" role="status">${K.used}</p></div>`;
+  const copy = st.saveProblem ? { url: take.url, name: `${line === WHOLE ? 'script' : `line-${line + 1}`}-take.webm` } : null;
+  return html`<div class="rec-review">${media}
+<label class="consent"><input type="checkbox" id="rec-consent"${ui.consent ? html` checked` : ''}${busy ? html` disabled` : ''}>${STRINGS.edit.consent}</label>${ui.consentMsg ? html`<p class="say bad" role="alert">${K.needConsent}</p>` : ''}
+<div class="rec-row"><button type="button" class="btn k" data-act="use"${busy ? html` disabled aria-busy="true"` : ''}>${busy ? K.using : K.use}</button><button type="button" class="btn" data-act="record"${busy || !canAdd(st, line) ? html` disabled` : ''}>${K.again}</button><button type="button" class="btn" data-act="del" data-take="${take.id}"${busy ? html` disabled` : ''}>${K.del}</button></div>
+${st.saveProblem ? problemView(st.saveProblem.key, st.saveProblem.why, { copy, fixAct: 'use' }) : ''}</div>`;
+}
+
+function controls(st, line) {
+  if (st.phase === 'idle' || st.phase === 'asking') {
+    return html`<button type="button" class="btn k" data-act="open"${st.phase === 'asking' ? html` disabled aria-busy="true"` : ''}>${icon('mic', { small: true })}${st.phase === 'asking' ? K.opening : K.open}</button>`;
+  }
+  if (st.phase === 'counting') return html`<p class="rec-count-big" role="status" aria-live="assertive">${fmt(K.counting, { n: st.count })}</p><button type="button" class="btn" data-act="cancel">${K.cancelCount}</button>`;
+  if (st.phase === 'recording') return html`<p class="rec-live" role="status"><span class="rec-dot" aria-hidden="true"></span><span id="rec-clock">${fmt(K.recording, { s: clock(st.seconds) })}</span></p><button type="button" class="btn k" data-act="stop" aria-keyshortcuts="r">${K.stop}</button>`;
+  const full = !canAdd(st, line);
+  return html`${select('mic', K.mic, st.mics, st.micId)}${st.source === 'camera' ? select('cam', K.cam, st.cams, st.camId) : ''}${meter(st.level)}
+<div class="rec-row"><button type="button" class="btn k" data-act="record"${full ? html` disabled aria-describedby="rec-full"` : ''} aria-keyshortcuts="r"><span class="rec-dot" aria-hidden="true"></span>${K.record}</button><button type="button" class="btn sm" data-act="release">${K.closeCam}</button></div>${full ? html`<p class="rec-hint" id="rec-full">${fmt(K.tooMany, { n: MAX_TAKES })}</p>` : ''}`;
+}
+
+/** line = the 0-based line on screen; ui = { consent, consentMsg, id }. */
+export function captureView(st, line, ui) {
+  const list = takesOf(st, line);
+  const problem = st.phase === 'problem' && st.problem ? problemView(st.problem.key, st.problem.why, { fixAct: st.problem.key === 'noCam' ? 'voice' : 'fix' }) : '';
+  return html`<section class="box rec-capture" aria-labelledby="rec-h"><h2 id="rec-h">${line === WHOLE ? K.headingAll : K.heading}</h2>${sources(st)}${problem}${st.phase === 'problem' ? '' : controls(st, line)}
+${list.length ? html`<div class="rec-takes"><h3>${K.takes}</h3><ul>${list.map((t, i) => takeRow(t, i, chosenOf(st, line)))}</ul></div>` : ''}${review(st, line, ui)}
+${list.some((t) => !t.used) ? html`<p class="rec-hint" role="status">${K.unsaved}</p>` : ''}
+<p class="rec-hint">${K.local}</p>${Object.values(st.takes).some((l) => l.some((t) => t.used)) ? html`<a class="btn sm" href="#/edit/${encodeURIComponent(ui.id)}">${RECORD.toEdit}</a>` : ''}</section>`;
+}
