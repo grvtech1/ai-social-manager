@@ -104,6 +104,16 @@ each('money is lost only where the page says a loss', 'quoted', [
 const NO_LOSS = ['The family gave ₹38 lakh to charity.', 'The house costs ₹38 lakh.', 'Police recovered ₹38 lakh.', 'The family won ₹38 lakh.'];
 const LOSS_CLAIMS = [GONE_MONEY, 'Parivaar se ₹38 lakh ki thagi hui', 'Parivaar ne ₹38 lakh gawaye', 'Gang ne ₹38 lakh thag liye', 'Gang ne ₹38 lakh udaa liye', 'Gang ne ₹38 lakh loot liye', 'Gang ne ₹38 lakh chura liye', 'परिवार से ₹38 lakh की ठगी हुई'];
 each('money is lost only where the page says a loss', 'review', [...LOSS_CLAIMS, 'The family lost ₹38 lakh'].flatMap((claim) => NO_LOSS.map((page) => [claim, page, claim.startsWith('The') ? 'en' : 'hi'])));
+// every loss word, said after an amount: a price on the page is no proof of it, a loss is
+const LOST_WORDS = ['ka nuksan hua', 'ka nuksaan hua', 'nuksan', 'nuksaan', 'ka ghata hua', 'ka ghaata hua', 'doob gaye', 'dub gaye', 'doob gaya', 'dub gaya', 'doob gayi', 'haar gaye', 'chali gayi', 'chori hue', 'ki chori hui', 'loss', 'ka loss hua',
+  'का नुकसान हुआ', 'का घाटा हुआ', 'डूब गए', 'डूब गये', 'डूब गया'].map((w) => `38 lakh rupaye ${w}`);
+each('a loss is no price', 'review', [...LOST_WORDS, '38 lakh rupaye leak hue', '38 lakh rupaye hataye', '38 lakh rupaye hata diye', '38 lakh rupaye removed', '38 lakh rupaye deleted'].map((claim) => [claim, 'The house costs ₹38 lakh.']));
+each('a loss is a loss', 'quoted', LOST_WORDS.map((claim) => [claim, 'The family reported a loss of ₹38 lakh.']));
+each('a loss is a loss', 'quoted', [
+  ['Company ko 38 lakh rupaye ka nuksaan hua', "The company's net loss was ₹38 lakh."], ['Company ko 38 lakh rupaye ka ghata hua', "The company's net loss was ₹38 lakh."], ['Company ko ₹38 lakh ka nuksaan hua', 'The company posted a ₹38 lakh loss.'],
+  [GONE_MONEY, 'Company ko ₹38 lakh ka nuksaan hua.'], [GONE_MONEY, 'Company ko ₹38 lakh ka ghata hua.'], [GONE_MONEY, 'Parivaar ke ₹38 lakh doob gaye.'], [GONE_MONEY, 'कंपनी को ₹38 lakh का नुकसान हुआ।'], [GONE_MONEY, 'कंपनी को ₹38 lakh का घाटा हुआ।'], [GONE_MONEY, 'परिवार के ₹38 lakh डूब गए।'],
+  ['38 lakh rupaye hataye', 'The bank removed ₹38 lakh from the account.'],
+]);
 each('every way to say the loss is backed by "lost"', 'quoted', LOSS_CLAIMS.map((claim) => [claim, 'The family lost ₹38 lakh to the gang.']));
 
 each('more verbs that say the same', 'quoted', [

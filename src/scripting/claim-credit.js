@@ -111,7 +111,7 @@ function partsOf(text, flaw) {
 
 /**
  * The action a figure belongs to: that of its own part of the sentence, else of the part before it ("fixed 12 bugs and 400 flaws"), else of a
- * part after it that has no figure of its own ("100 flaws, all of them fixed"): { groups, others, open, verbs, loss, part }. verbs, loss: the same for the
+ * part after it that has no figure of its own ("100 flaws, all of them fixed"): { groups, others, open, verbs, loss, part }. verbs, loss(): the same for the
  * verbs of claim-meaning.js and its words for lost money. part: the figure's own part of the sentence.
  */
 function actionAt(passage) {
@@ -123,7 +123,7 @@ function actionAt(passage) {
   const own = read(parts[i]);
   const inOrder = [parts[i], ...parts.slice(0, i).reverse(), ...parts.slice(i + 1).filter((p) => !/\d/.test(p.text))];
   const verbs = inOrder.map((p) => verbsIn(p.text)).find((v) => v.size) ?? new Map();
-  const loss = inOrder.filter((p) => verbsIn(p.text).size || lossIn(p.text)).map((p) => lossIn(p.text))[0] ?? null;
+  const loss = () => inOrder.filter((p) => verbsIn(p.text).size || lossIn(p.text)).map((p) => lossIn(p.text))[0] ?? null;
   const near = inOrder.find((p) => actionsOf(p.text, flaw).groups.size);
   return { ...(near ? read(near) : own), others: own.others, verbs, loss, part: parts[i].text };
 }
@@ -160,11 +160,13 @@ function verbFault(said, there, place, counted, unit) {
   const pair = oppositeVerbs(said.verbs, there.verbs);
   if (pair) return `The claim says "${pair[0]}", the source says "${pair[1]}".`;
   const acts = (a) => a.groups.size > 0 || a.verbs.size > 0;
-  const lost = MONEY.has(unit) ? said.loss : null;
+  const lost = MONEY.has(unit) ? said.loss() : null;
   const unread = !acts(said) && !denied(said.part) ? hindiAction(said.part) : [];
   if ((acts(said) || unread.length || lost) && planned(said.part) !== planned(there.part)) return 'One side says it is done, the other that it is planned or possible.';
   if (forecast(there.part) !== forecast(said.part)) return 'One side says it is so, the other that it is expected.';
-  if (lost && !there.loss) return `The claim says "${lost}", the source does not say that about this figure.`;
+  if (lost && !there.loss()) return `The claim says "${lost}", the source does not say that about this figure.`;
+  const moved = MONEY.has(unit) && ['leak', 'remove'].find((key) => said.verbs.has(key) && !there.verbs.has(key));
+  if (moved) return `The claim says "${said.verbs.get(moved)}", the source does not say that about this figure.`;
   if (!acts(said) && !lost && there.verbs.has('lose')) return `The source says "${there.verbs.get('lose')}", the claim does not.`;
   const change = said.verbs.get('up') ?? said.verbs.get('down');
   if (unit && change && !there.verbs.has('up') && !there.verbs.has('down')) return `The claim says "${change}", the source does not say that about this figure.`;

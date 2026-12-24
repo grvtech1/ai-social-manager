@@ -6,12 +6,15 @@
 
 const words = (src) => new RegExp(`\\b(?:${src})\\b`, 'i');
 
+// a word right after "₹38 lakh" or "38 lakh rupaye"; the word is looked for first, or a long page takes too long
+const afterMoney = (word) => `(?=${word})(?<=(?:[₹$€£]\\s?[\\d,.]+(?:\\s+(?:lakh|crore|hazaar|million|billion))?|rupa[iy]?[aey]*|rupiye|rupye|rupees|pais[ae])\\s+)${word}`; // hinglish-ok: words read in scripts, not UI text
+
 // Verbs by what they say, each with the ones that say the opposite. `soft`: a passage without any verb may still back it ("mile", "banaye"). "kam" is a fall only as a verb ("kam hue"), never in "50 se kam" (less than 50).
 const VERBS = [
   { key: 'up', not: ['down', 'lose'], re: words('rose|risen|rises?|rising|grew|grows?|grown|increas(?:e|es|ed|ing)|climb(?:s|ed)|jump(?:s|ed)|surged|soared|growth|raised\\s+to|more\\s+expensive|mehng[aei]\\s+(?:hu[aei]|ho)|(?:went|is|are|was|were)\\s+up(?!\\s+to)|badh(?:a|i|e|aya|aye|ayi)?') }, // hinglish-ok: words read in scripts, not UI text
-  { key: 'down', not: ['up', 'gain'], re: words('fell|falls?|fallen|drop(?:s|ped)?|decreas(?:e|es|ed|ing)|declin(?:e|es|ed|ing)(?!\\s+to)|reduc(?:e|es|ed)|cuts?|slipped|plunged|shrank|came\\s+down|cheaper|sast[aei]\\s+(?:hu[aei]|ho)|(?<=%\\s)off|(?:went|is|are|was|were)\\s+down|gir(?:a|i|e)?|ghat(?:a|i|e|aya|aye|ayi)?|(?<!se\\s)kam\\s+(?:hu[aei]|ho|kiy[ae]|kar)') }, // hinglish-ok: words read in scripts, not UI text
+  { key: 'down', not: ['up', 'gain'], re: words('fell|falls?|fallen|drop(?:s|ped)?|decreas(?:e|es|ed|ing)|declin(?:e|es|ed|ing)(?!\\s+to)|reduc(?:e|es|ed)|cuts?|slipped|plunged|shrank|came\\s+down|cheaper|sast[aei]\\s+(?:hu[aei]|ho)|(?<=%\\s)off|(?:went|is|are|was|were)\\s+down|gir(?:a|i|e)?|(?<!\\bk[aei]\\s+)ghat(?:a|i|e|aya|aye|ayi)?|(?<!se\\s)kam\\s+(?:hu[aei]|ho|kiy[ae]|kar)') }, // hinglish-ok: words read in scripts, not UI text
   { key: 'gain', not: ['lose', 'down'], re: words('gain(?:s|ed)?|added|won|wins?|jod[aei]|jeet[aei]') }, // hinglish-ok: words read in scripts, not UI text
-  { key: 'lose', not: ['gain', 'up'], re: words('lost|los(?:e|es|ing)|kho(?:y[aei]|\\s+diy[ae])|haar[aei]|(?:(?<=₹\\s?[\\d,.]+(?:\\s+(?:lakh|crore|hazaar))?\\s+)|(?:rupa[iy]?[aey]*|rupiye|rupye|rupees|pais[ae])\\s+)chal[ae]\\s+gay[ae]') }, // only money "goes" lost, people go to a place; hinglish-ok: words read in scripts, not UI text
+  { key: 'lose', not: ['gain', 'up'], re: words(`lost|los(?:e|es|ing)|kho(?:y[aei]|\\s+diy[ae])|haar(?:[aei]|\\s+gay[aei])|${afterMoney('chal[aei]\\s+gay[aei]')}`) }, // only money "goes" lost, people go to a place; hinglish-ok: words read in scripts, not UI text
   { key: 'jobless', not: ['hire'], re: words('naukri(?:yan|yaan)?\\s+(?:chali\\s+)?gay[ai]|lost\\s+(?:their|his|her)\\s+jobs?') }, // hinglish-ok: words read in scripts, not UI text
   { key: 'hire', not: ['fire'], re: words('hir(?:e|es|ed|ing)|recruit(?:s|ed)?|bharti') }, // hinglish-ok: words read in scripts, not UI text
   { key: 'fire', not: ['hire'], re: words('naukri(?:yan|yaan)?\\s+(?:chali\\s+)?gay[ai]|let\\s+go\\s+of|fired|firing|la(?:id|y|ys|ying)\\s+off|layoffs?|sacked|cut(?:s|ting)?\\s+(?:[\\d,.]+\\s+)?jobs|nika+l[aei]?') }, // hinglish-ok: words read in scripts, not UI text
@@ -50,8 +53,8 @@ export function oppositeVerbs(claim, place) {
 }
 
 // Money that is gone, as reports of scams say it. Only for an amount of money, so no count of people or records is read by these words.
-const LOSS = words('loss(?:es)?\\s+of|net\\s+loss(?:es)?|siphon(?:s|ed|ing)?|swindled|(?:duped|cheated|defrauded|robbed|conned|scammed)\\s+(?:\\w+\\s+){0,4}?of|thagi|(?:thag|uda+|loot)\\s+liy[ae]|gan?wa(?:y[ae]|\\s+diy[ae])'); // hinglish-ok: words read in scripts, not UI text
-const LOSS_HI = /(?<![\p{L}\p{M}])(?:ठगी|ग[ंँ]वाए)(?![\p{L}\p{M}])/u; // hinglish-ok: words read in scripts, not UI text
+const LOSS = words(`${afterMoney('loss(?:es)?')}|k[aei]\\s+loss(?:es)?|nuksaa?n|k[aei]\\s+gha+t[ae]|(?:doob|dub)\\s+gay[aei]|chori\\s+(?:hu[aei]|kiy[ae]|kar)|loss(?:es)?\\s+of|net\\s+loss(?:es)?|siphon(?:s|ed|ing)?|swindled|(?:duped|cheated|defrauded|robbed|conned|scammed)\\s+(?:\\w+\\s+){0,4}?of|thagi|(?:thag|uda+|loot)\\s+liy[ae]|gan?wa(?:y[ae]|\\s+diy[ae])`); // hinglish-ok: words read in scripts, not UI text
+const LOSS_HI = /(?<![\p{L}\p{M}])(?:ठगी|ग[ंँ]वाए|नुकसान|घाट[ाे]|डूब\s+ग(?:ए|ये|या|ई))(?![\p{L}\p{M}])/u; // hinglish-ok: words read in scripts, not UI text
 const LOSS_WORDS = [...VERBS.filter((v) => ['lose', 'steal'].includes(v.key)).map((v) => v.re), LOSS, LOSS_HI];
 /** The word of a text that says money is gone, or null. */
 export const lossIn = (text) => LOSS_WORDS.map((re) => text.match(re)?.[0]).find(Boolean) ?? null;
