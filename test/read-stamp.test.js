@@ -41,3 +41,21 @@ test('an upload with no video gets no stamp', () => {
   const f = setupScript();
   assert.deepEqual(readStamp(f.db, null, f.version.id), { meta: {} });
 });
+
+test('a newer version with the same spoken words still counts: each save of a voice makes a new version', () => {
+  const f = setupScript();
+  const again = addVersion(f.db, f.item.id, { ...f.pkg, disclosures: { ...(f.pkg.disclosures ?? {}), syntheticVoice: false } }, { createdBy: 'test', note: 'Your narration added' });
+  const s = readStamp(f.db, f.item.id, f.version.id);
+  assert.equal(s.meta.narrationFingerprint, voiceTextFingerprint(again.package.scenes));
+  assert.equal(s.meta.readVersionId, f.version.id);
+  assert.equal(s.note, undefined);
+});
+
+test('different spoken words in the newer version are still caught, and a caption-only change is not a change of voice', () => {
+  const f = setupScript();
+  addVersion(f.db, f.item.id, { ...f.pkg, scenes: f.pkg.scenes.map((x, i) => (i ? x : { ...x, narration: `${x.narration} Plus more.` })) }, { createdBy: 'test' });
+  assert.match(readStamp(f.db, f.item.id, f.version.id).note, /script changed/i);
+  const g = setupScript();
+  addVersion(g.db, g.item.id, { ...g.pkg, scenes: g.pkg.scenes.map((x) => ({ ...x, onScreenText: 'A new caption' })) }, { createdBy: 'test' });
+  assert.equal(readStamp(g.db, g.item.id, g.version.id).note, undefined);
+});
