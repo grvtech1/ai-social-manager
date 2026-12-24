@@ -7,7 +7,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { validateEngineSpec } from '../src/reels/engine-spec.js';
 import { proveObject } from '../src/reels/object-input.js';
-import { OBJECT_HOLD_S, OBJECT_MOVE_S, specFromLine } from '../src/reels/spec-from-line.js';
+import { OBJECT_HOLD_S, OBJECT_MIN_SECONDS, OBJECT_MOVE_S, specFromLine } from '../src/reels/spec-from-line.js';
 
 const pageOf = (...blocks) => ({ sourceId: 'src_1', assetId: 'ast_1', page: 1, words: blocks.flatMap((text, block) => text.split(' ').map((w) => [w, 0, 0, 10, 10, block])) });
 const BASE = { purpose: 'Show how cold the store is', unit: '°C', source: 'Example Labs, page 4', sourceId: 'src_1', assetId: 'ast_1', page: 1, stopT: 2.5 };
@@ -78,9 +78,10 @@ test('the stop is moved onto the frame grid, after the motion and early enough f
   assert.deepEqual(beats[0].events, [beats[0].params.stopT]);
 });
 
-test('a short line gets room for the motion and the hold', () => {
-  const { spec } = make('gauge', { timing: { seconds: 1.2 } });
-  assert.ok(spec.duration >= 3);
+test('a line too short for the motion and the hold is refused, not made longer', () => {
+  for (const seconds of [1.2, OBJECT_MIN_SECONDS - 0.01, 0, NaN]) assert.throws(() => make('gauge', { timing: { seconds } }), (e) => e.code === 'validation_failed' && /too short/.test(e.message), String(seconds));
+  const { spec } = make('gauge', { timing: { seconds: OBJECT_MIN_SECONDS } });
+  assert.equal(spec.duration, OBJECT_MIN_SECONDS);
   const stop = spec.beats[0].params.stopT;
   assert.ok(stop >= OBJECT_MOVE_S && stop <= spec.duration - OBJECT_HOLD_S - 1 / 30);
 });

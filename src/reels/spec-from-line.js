@@ -26,7 +26,7 @@ const HERO_MAX = 8;
 // The motion and the hold of the kit's gauge3d.js / compare3d.js (their MOVE_S and HOLD_S); test/spec-from-line-object.test.js pins them against the engine copy once it has the templates.
 export const OBJECT_MOVE_S = 1.1;
 export const OBJECT_HOLD_S = 1;
-const OBJECT_MIN_SECONDS = 3; // the motion, the hold and a moment to read
+export const OBJECT_MIN_SECONDS = 2.5; // the motion, the hold and a moment to read: a shorter line is refused, never made longer (its picture would not be as long as its words)
 const OBJECT_TEMPLATES = Object.freeze({ gauge: 'gauge3d.js', compare: 'compare3d.js' });
 const CROP_KEY_NAME = /^[0-9a-f]{8}$/; // the crop file is named for its object, so a job that is retried still finds its own picture
 const CROP_KEY = 'page';
@@ -111,7 +111,8 @@ export function specFromLine(given) {
   if (typeof line.narration !== 'string' || !line.narration.trim()) throw invalid('This line has no words, so a 3D shot cannot be made for it.');
   const isObject = typeof action === 'string' && Object.hasOwn(OBJECT_TEMPLATES, action);
   if (action !== undefined && action !== 'repair' && !isObject) throw invalid('That action is not one a 3D shot can have.');
-  const duration = seconds(timing?.seconds, isObject ? OBJECT_MIN_SECONDS : SHOT_SECONDS.min);
+  if (isObject && !(timing?.seconds >= OBJECT_MIN_SECONDS)) throw invalid(`This line is too short for a gauge or a comparison (it needs at least ${OBJECT_MIN_SECONDS} seconds).`);
+  const duration = seconds(timing?.seconds);
   const sceneFile = isObject ? `scenes/${action}.js` : action === 'repair' ? REPAIR_SCENE_FILE : SCENE_FILE;
   const spec = {
     version: 1,

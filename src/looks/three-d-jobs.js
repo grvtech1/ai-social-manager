@@ -8,7 +8,6 @@
 //            (P10 E1) the action with the 8 hex letters naming its object (object-page.js objectKey): another value is another file, so an old shot is never shown for it
 //   choiceNow(jobs, { lineId, textHash }) -> { action: 'word' | 'repair' | 'gauge' | 'compare', key: string | null } | null, what this line's 3D shot shows: the choice of the newest preview
 //            job of its words that was not cancelled (null: no such job). The choice is kept nowhere else, so the preview, the master and the saved shot read the same one.
-//   actionNow(jobs, line) -> the action of choiceNow, or null
 // `root` = the reels folder (default: the one the shot writer uses, reelsProjectsRoot()).
 import fs from 'node:fs';
 import path from 'node:path';
@@ -37,6 +36,7 @@ function lineOfFolder(projectDir, contentId, root) {
   return fold(dir) === fold(path.join(root, SHOTS_FOLDER, contentId, lineId)) ? lineId : null;
 }
 
+export const TEMPLATES = Object.freeze({ word: 'hero3d', repair: 'repair3d', gauge: 'gauge3d', compare: 'compare3d' }); // the templates spec-from-line.js writes, by his choice
 export const OBJECT_ACTIONS = Object.freeze(['gauge', 'compare']);
 const SPEC_NAME = /^([^.]+?)(?:\.(repair)|\.(gauge|compare)-([0-9a-f]{8}))?\.spec\.json$/;
 
@@ -55,8 +55,6 @@ export function choiceNow(jobs, { lineId, textHash }) {
   }
   return null;
 }
-
-export const actionNow = (jobs, line) => choiceNow(jobs, line)?.action ?? null;
 
 export function threeDJobs(db, contentId, { root = reelsProjectsRoot() } = {}) {
   const base = realRoot(root);

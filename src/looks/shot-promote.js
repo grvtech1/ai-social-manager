@@ -30,9 +30,8 @@ import { HASH_CAP_MS, hashFile, sameStamp, sizeOf, verifyMaster } from './shot-m
 import { SHOT_SCHEMA, opKeyOf, readShot, shotDigest } from './shot-manifest.js';
 import { lineHash } from './text-hash.js';
 import { scratchDirOf } from './three-d-preview.js';
-import { actionNow, specNameOf, threeDJobs } from './three-d-jobs.js';
+import { TEMPLATES, choiceNow, specNameOf, threeDJobs } from './three-d-jobs.js';
 
-const TEMPLATES = Object.freeze({ word: 'hero3d', repair: 'repair3d' }); // the templates spec-from-line.js writes, by his choice
 const NEXT = 'Run checks again';
 const fold = (s) => (process.platform === 'win32' ? String(s).toLowerCase() : String(s));
 const refuse = (code, message, hint) => new AppError(code, message, { status: 409, hint });
@@ -73,20 +72,20 @@ export function lineOf(version, versionId, lineId) {
 }
 
 /**
- * The master job of this line: succeeded, in master mode, for the words of the line and the choice (Word or Repair) it has now; its facts are { row, result, template, spec: { sha256, seconds } }.
+ * The master job of this line: succeeded, in master mode, for the words of the line and the choice (Word, Repair, or a gauge or comparison and its object) it has now; its facts are { row, result, template, objectKey, spec: { sha256, seconds } }.
  * The spec's hash and length are the ones the job recorded when it was queued (the spec file is rewritten by the next start of the line, so it is not read
  * again); a master queued without them is not ready.
  */
 function masterJobOf(ctx, contentId, lineId, textHash, jobId) {
   const jobs = threeDJobs(ctx.db, contentId, { root: ctx.reelsRoot ?? reelsProjectsRoot() });
   const item = jobs.find((j) => j.row.id === jobId);
-  const action = actionNow(jobs, { lineId, textHash }) ?? 'word';
+  const { action, key } = choiceNow(jobs, { lineId, textHash }) ?? { action: 'word', key: null };
   const result = item ? parseJson(item.row.result_json, null) : null;
-  const ours = item && item.mode === 'master' && fold(item.lineId) === fold(lineId) && item.specName === specNameOf(textHash, action) && item.row.status === 'succeeded';
+  const ours = item && item.mode === 'master' && fold(item.lineId) === fold(lineId) && item.specName === specNameOf(textHash, action, key) && item.row.status === 'succeeded';
   if (!ours || !masterResultOk(result)) throw notReady();
   const { specSha256, specSeconds } = parseJson(item.row.payload_json, {});
   if (!/^[0-9a-f]{64}$/.test(specSha256 ?? '') || !(Number.isFinite(specSeconds) && specSeconds > 0)) throw notReady();
-  return { row: item.row, result, template: TEMPLATES[action], spec: { sha256: specSha256, seconds: specSeconds } };
+  return { row: item.row, result, template: TEMPLATES[action], objectKey: key, spec: { sha256: specSha256, seconds: specSeconds } };
 }
 
 /** The master in the engine's scratch folder with its facts (size, hash, probe); the job's own size and hash must match what is found. */
@@ -131,7 +130,7 @@ function manifestOf({ ids, line, job, spec, master, copy, stream }) {
     payloadDigest: payloadDigestOf({ ...ids, masterSha256: copy.sha256 }),
     line: { contentId, versionId, lineId, textHash: line.textHash, occurrence: line.occurrence, secondsWanted: spec.seconds },
     master: { sha256: copy.sha256, bytes: copy.bytes, frames: stream.frames, fps: 30, durationS: master.durationS, width: master.width, height: master.height, vcodec: stream.vcodec, firstPts: 0, hasAudio: master.hasAudio },
-    origin: { route: '3d-kit', mode: 'master', specSha256: spec.sha256, kitCommit: kitCommitOf(), template: job.template, reelId: job.result.reelId, sourceJobId: jobId },
+    origin: { route: '3d-kit', mode: 'master', specSha256: spec.sha256, kitCommit: kitCommitOf(), template: job.template, ...(job.objectKey ? { objectKey: job.objectKey } : {}), reelId: job.result.reelId, sourceJobId: jobId },
     events: [],
     sound: { stemSha256: null, receiptSha256: null },
     rights: { origin: 'generated', license: 'CC0-1.0', usageRights: 'owned', illustrative: true },
