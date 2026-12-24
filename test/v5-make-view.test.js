@@ -243,7 +243,7 @@ test('tiles: In use badge, the time label, Paper drawing last with "Pick by hand
   assert.match(on, /mk-tfr[^>]*>(?:(?!mk-nm).)*class="mk-use">In use</s, 'In use sits on the frame, not beside the name');
   assert.doesNotMatch(on, /mk-nm">(?:(?!<\/span><\/span>).)*mk-use/s);
   assert.ok(textOf(markup).includes('about 1 min'));
-  const items = markup.split('<li').slice(1);
+  const items = markup.split('class="mk-notready"')[0].split('<li').slice(1); // the looks he can use
   assert.match(items.at(-1), /data-look="riso"/);
   assert.ok(textOf(items.at(-1)).includes('Pick by hand'));
 });
@@ -287,7 +287,7 @@ test('looks bar: One look for all opens a short list, Paper drawing last, unavai
   const bar = String(looksBarView(make(), { oneOpen: true }));
   const items = bar.split('data-one=').slice(1);
   assert.equal(items.length, 6);
-  assert.match(items.at(-1), /^"riso"/);
+  assert.match(items.at(-2), /^"riso"/, 'last of the looks he can use; AI clip waits under them');
   const clip = items.find((p) => p.startsWith('"clip"'));
   assert.match(clip, /disabled/);
   assert.ok(textOf(clip).includes('The Kaggle hours for this week are used up.'));

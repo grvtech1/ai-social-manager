@@ -1,6 +1,6 @@
 // App v5 P1D (PR D4): "Looks in this video". Pure: a chip per catalog look with a real frame from his reels and its count
 // (0 shots = dimmed, never removed), the "Mix looks for me / One look for all" switch, the short One look list (Paper
-// drawing last, a look that cannot be made off with its reason and Fix), and after a change the note with Undo: the black
+// drawing last; looks that cannot be made wait under it, off, with their reason and Fix), and after a change the note with Undo: the black
 // AI PICK note after a Mix, a plain note after One look (his own choice carries no AI tag).
 import { html } from '../../core/html.js';
 import { icon } from '../../ui/icons.js';
@@ -9,6 +9,7 @@ import { STRINGS, fmt } from '../../strings/en.js';
 import { lookCounts } from './board.model.js';
 import { offAttr } from './off.js';
 import { previewTag } from './preview.view.js';
+import { notReadyView } from './not-ready.view.js';
 
 const M = STRINGS.make;
 const LOOKS = STRINGS.looks;
@@ -20,13 +21,10 @@ const chipView = (c) => html`<li class="mk-chip${c.dim ? ' dim' : ''}" data-coun
 const oneLookUsed = (lines) => lines.length > 1 && lines.every((l) => l.look && l.look === lines[0].look);
 
 function oneListView(state, busy) {
-  const ordered = [...state.looks.filter((l) => l.mixable), ...state.looks.filter((l) => !l.mixable)];
-  const items = ordered.map((l) => {
-    const av = state.availability[l.key];
-    const why = av.available === false ? html`<span class="mk-off">${av.reason} <span class="mk-fix"><b>${M.state.fix}</b> ${av.fix}</span></span>` : '';
-    return html`<li class="${av.available === false ? 'dim' : ''}"><button type="button" class="mk-onebtn" data-one="${l.key}"${offAttr(av.available === false, busy)}><span class="mk-th lk-${l.key}">${thumb(l.img)}</span><span>${l.name}</span>${previewTag(l.previewOnly)}${l.mixable ? '' : html`<span class="mk-hand">${M.pickByHand}</span>`}</button>${why}</li>`;
-  });
-  return html`<div class="mk-one" role="group" aria-labelledby="mk-one-h"><p class="mk-oneh" id="mk-one-h">${M.oneTitle}</p><ul>${items}</ul><button type="button" class="btn sm q" data-act="one-cancel">${M.oneCancel}</button></div>`;
+  const ordered = [...state.looks.filter((l) => l.mixable), ...state.looks.filter((l) => !l.mixable)].map((l) => ({ ...l, ...state.availability[l.key] }));
+  const off = (l) => l.available === false;
+  const pick = (l) => html`<button type="button" class="mk-onebtn" data-one="${l.key}"${offAttr(off(l), busy)}><span class="mk-th lk-${l.key}">${thumb(l.img)}</span><span>${l.name}</span>${previewTag(l.previewOnly)}${l.mixable ? '' : html`<span class="mk-hand">${M.pickByHand}</span>`}</button>`;
+  return html`<div class="mk-one" role="group" aria-labelledby="mk-one-h"><p class="mk-oneh" id="mk-one-h">${M.oneTitle}</p><ul>${ordered.filter((l) => !off(l)).map((l) => html`<li>${pick(l)}</li>`)}</ul>${notReadyView(ordered.filter(off), pick)}<button type="button" class="btn sm q" data-act="one-cancel">${M.oneCancel}</button></div>`;
 }
 
 /**

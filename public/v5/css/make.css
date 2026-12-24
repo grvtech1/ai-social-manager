@@ -204,6 +204,16 @@
 .mk-nm .mk-prev { margin-left: 0; } /* the tag goes under the name when the tile is narrow (390 px: three tiles a row) */
 .mk-use { position: absolute; left: 6px; bottom: 6px; z-index: 1; padding: 2px 6px; border-radius: 5px; background: var(--yellow); color: var(--ink); font-size: var(--fs-min); font-weight: 900; box-shadow: 0 0 0 1.5px var(--ink); }
 .mk-ds { margin-top: 1px; font-size: var(--fs-help); color: var(--muted); }
+.mk-opts.few { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+/* F9: the looks that cannot be used now, one quiet list under the ones that can (features/make/not-ready.view.js) */
+.mk-notready { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line); }
+.mk-notready h4 { font-size: var(--fs-help); font-weight: 700; color: var(--muted); }
+.make-page .mk-notready ul { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; margin: 8px 0 0; list-style: none; }
+.mk-nrs { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.mk-nrb { display: inline-flex; align-items: center; gap: 8px; min-height: var(--ctl); font-size: 13px; font-weight: 700; color: var(--muted); cursor: not-allowed; }
+.mk-nrb img { filter: grayscale(1); opacity: .45; }
+.mk-nrn { font-size: 13px; }
+.mk-notready .mk-off { margin-top: 2px; color: var(--ink2); }
 .mk-off { margin-top: 6px; font-size: var(--fs-help); line-height: 1.35; color: var(--warn-ink); }
 .mk-side { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; align-content: start; overflow-wrap: anywhere; } /* one column no child can widen: a long button or note stays in the card */
 .mk-side > * { min-width: 0; }
@@ -284,6 +294,6 @@
   .mk-info .pick { flex-wrap: wrap; row-gap: 6px; } /* the note goes under the tag, not into a one-word column */
   .mk-info .pick > span:not(.k) { flex: 1 1 100%; min-width: 0; }
   .mk-line { font-size: var(--fs-body); }
-  .mk-opts { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .mk-opts, .mk-opts.few { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .mk-keys { display: none; }
 }

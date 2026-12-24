@@ -2,7 +2,7 @@
 // An address is never made from text that someone typed or the server sent: the look number must be 1, 2 or 3, a Settings section must be
 // one of the older sections, and a field address comes from the Settings model (an unknown field is just "#/settings").
 import { esc, raw } from '../core/html.js';
-import { fieldHref } from '../features/settings/settings.model.js';
+import { fieldHref, keyHref } from '../features/settings/settings.model.js';
 import { withReturn } from '../core/return-target.js';
 
 /** The address that switches this browser to look 1, 2 or 3 (the server sets a cookie and answers with the page). null for anything else. */
@@ -39,6 +39,11 @@ export const LINKS = Object.freeze({
   'Settings, Reel engine': fieldHref('engineReels.shotPromotion'),
   'Turn on 3D reels in Settings': fieldHref('engineReels.enabled'), // the server's own Fix line for a 3D look that is switched off (src/looks/availability.js)
   'open Settings and run the checks': olderSettingsHref('voice', { tab: 'reel' }),
+  // The other Fix lines of a look that needs set-up (src/looks/availability.js), each at its own place
+  'Add the Kaggle sign-in in Settings': keyHref('kaggle_api_token'),
+  'Turn on Paper drawing in Settings': fieldHref('risoReels.enabled'),
+  'Choose a pack in Settings, under Paper drawing': '#/settings/operations?field=riso', // the pack card of the Operations group (a part, not a setting)
+  'Finish the 3D set-up in Settings': olderSettingsHref('voice', { tab: 'reel' }), // the reel engine's check card is still in the older look
 });
 
 const PHRASES = Object.keys(LINKS);
