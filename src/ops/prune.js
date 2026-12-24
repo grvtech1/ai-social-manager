@@ -1,7 +1,8 @@
 // Disk housekeeping. Renders take ~20-60 MB each and every edit makes a new one, so old,
 // unusable render folders are deleted after N days. A folder is KEPT when any render that uses
 // it (reused renders share their source's folder) belongs to a current version, an active
-// approval, or a post. Backups are never touched here; old exports and daily logs expire (below).
+// approval, or a post, or when the current version's render job will copy it (a finished reel).
+// Backups are never touched here; old exports and daily logs expire (below).
 import fs from 'node:fs';
 import path from 'node:path';
 import { paths } from '../config.js';
@@ -45,6 +46,8 @@ export function pruneRenders(db, { olderThanDays, now = new Date(), dryRun = fal
             AND r.status NOT IN ('preview','previewing','preview_failed','range_preview','range_previewing','range_preview_failed')
        UNION SELECT r.dir FROM renders r JOIN approvals a ON a.render_id = r.id WHERE a.revoked_at IS NULL
        UNION SELECT r.dir FROM renders r JOIN approvals a ON a.render_id = r.id JOIN posts p ON p.approval_id = a.id
+       UNION SELECT r.dir FROM content_items c JOIN jobs j ON j.idempotency_key = 'render:' || c.current_version_id JOIN renders r ON r.id = json_extract(j.payload_json, '$.keepRender')
+          WHERE c.state != 'cancelled'
        UNION SELECT dir FROM renders WHERE created_at >= ? OR status IN ('running', 'range_previewing')`,
       cutoff
     ).map((r) => path.resolve(r.dir))

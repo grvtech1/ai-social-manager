@@ -204,6 +204,15 @@ test('the file goes between the save and the job: the job says so, and neither t
   }
 });
 
+test('the clean-up of old renders keeps the file a waiting job will copy', async (t) => {
+  const w = finishedReel('import');
+  const { put } = await serve(t, w);
+  await put(withWords(w.v1.package, 'New'));
+  pruneRenders(w.db, { olderThanDays: 1, now: new Date(Date.now() + 40 * 86_400_000) });
+  assert.ok(fs.existsSync(w.reel.video_path));
+  assert.equal(await fileNow(w), w.reel.video_path);
+});
+
 test('a finished version whose render was cleaned up is not restored as an app video', () => {
   const w = finishedReel('import');
   addVersion(w.db, w.id, withNarration(w.v1.package, 'The app says another line.'), { createdBy: 'owner' });
