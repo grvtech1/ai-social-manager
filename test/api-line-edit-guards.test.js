@@ -152,6 +152,67 @@ test('a finished reel (made by import or reels.render) is refused: an app render
   }
 });
 
+/** A finished render row of a version; `imported` is what both reel makers write into its timings (reels-render.js, import-finished.js). */
+function addRender(f, versionId, { imported = false, at = nowIso() } = {}) {
+  f.db.run(
+    "INSERT INTO renders (id, content_id, version_id, status, timings_json, created_at, finished_at) VALUES (?, ?, ?, 'succeeded', ?, ?, ?)",
+    `rnd_${versionId}_${imported ? 'i' : 'a'}`, f.item.id, versionId, JSON.stringify(imported ? { imported: { by: 'test' } } : { lane: 'A' }), at, at,
+  );
+}
+const withCaption = (pkg) => ({ ...pkg, platforms: { ...pkg.platforms, instagram: { ...pkg.platforms.instagram, caption: 'A new caption for the post.' } } });
+/** A finished file, then a caption-only version by the Post screen (created_by 'user') whose render copies the finished render (render.js reuseRender keeps timings_json). */
+function finishedThenCaptionEdit(f, maker, { reused = true } = {}) {
+  const pkg = currentVersion(f.db, f.item.id).package;
+  const first = addVersion(f.db, f.item.id, pkg, { createdBy: maker, note: 'A finished file' });
+  addRender(f, first.id, { imported: true, at: '2026-01-01T00:00:00.000Z' });
+  const second = addVersion(f.db, f.item.id, withCaption(pkg), { createdBy: 'user', note: 'Edited in the studio' });
+  if (reused) f.db.run("INSERT INTO renders (id, content_id, version_id, status, timings_json, created_at, finished_at) SELECT 'rnd_reuse', content_id, ?, 'succeeded', timings_json, ?, ? FROM renders WHERE version_id = ?", second.id, '2026-01-02T00:00:00.000Z', '2026-01-02T00:00:00.000Z', first.id);
+  return second;
+}
+
+test('a finished reel is still refused after a caption-only version whose render was reused (import and reels.render)', async () => {
+  for (const maker of ['import', 'reels.render']) {
+    const f = setup();
+    const second = finishedThenCaptionEdit(f, maker);
+    assert.equal(currentVersion(f.db, f.item.id).created_by, 'user');
+    assert.equal(currentVersion(f.db, f.item.id).id, second.id);
+    assert.equal((await f.looks()).lineVoice, 'baked', maker);
+    const state = approvalState(f.db, f.item.id);
+    const r = await f.edit('s3', WORDS);
+    assert.equal(r.status, 409, maker);
+    assert.equal(r.body.error.message, IMPORTED, maker);
+    assert.equal(approvalState(f.db, f.item.id), state, `${maker}: nothing written`);
+    assert.equal(f.renders(), 0, maker);
+  }
+});
+
+test('a finished reel is refused while the render of its caption-only version is still to come', async () => {
+  const f = setup();
+  finishedThenCaptionEdit(f, 'reels.render', { reused: false });
+  assert.equal((await f.looks()).lineVoice, 'baked');
+  assert.equal((await f.edit('s3', WORDS)).status, 409);
+});
+
+test('a video whose own render is an ordinary app render is still editable, whatever came before it', async () => {
+  const f = setup();
+  const pkg = currentVersion(f.db, f.item.id).package;
+  const first = addVersion(f.db, f.item.id, pkg, { createdBy: 'import', note: 'A finished file' });
+  addRender(f, first.id, { imported: true, at: '2026-01-01T00:00:00.000Z' });
+  const second = addVersion(f.db, f.item.id, withCaption(pkg), { createdBy: 'user', note: 'Edited in the studio' });
+  addRender(f, second.id, { imported: false, at: '2026-01-02T00:00:00.000Z' });
+  assert.equal((await f.looks()).lineVoice, 'free');
+  const r = await f.edit('s3', WORDS);
+  assert.equal(r.status, 200);
+});
+
+test('an ordinary video with an app render and a newer version without one is editable', async () => {
+  const f = setup();
+  addRender(f, currentVersion(f.db, f.item.id).id, { imported: false, at: '2026-01-01T00:00:00.000Z' });
+  addVersion(f.db, f.item.id, currentVersion(f.db, f.item.id).package, { createdBy: 'user', note: 'Edited in the studio' });
+  assert.equal((await f.looks()).lineVoice, 'free');
+  assert.equal((await f.edit('s3', WORDS)).status, 200);
+});
+
 /** A stored voice made for exactly these words: the render would find it. */
 function addStoredVoice(f, id, scenes) {
   f.db.run(

@@ -47,7 +47,7 @@ function assertEditable(db, settings, contentId, version) {
   const { package: pkg } = version;
   if (getItem(db, contentId).state === 'cancelled') throw refuse('cancelled', 'This video was cancelled.');
   if (isRecordingOrigin(pkg)) throw conflict(RECORDING);
-  const kind = lineVoiceKind(db, settings, contentId, pkg, version.created_by);
+  const kind = lineVoiceKind(db, settings, contentId, pkg, version);
   if (kind === 'baked') throw conflict(FINISHED); // an app render would replace the finished picture and sound
   if (kind === 'own') throw conflict(RECORDING);
   if (pkg.editSettings?.captions?.cues?.length) throw conflict('Reset custom caption timings before changing the words of a line', 'Do this in Edit.');

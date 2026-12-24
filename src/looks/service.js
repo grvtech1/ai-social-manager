@@ -125,7 +125,7 @@ export function looksView(ctx, contentId, { canWrite, hookAnswers = false }) {
   return Object.freeze({
     script,
     versionId: version?.id ?? null, // the version whose words the lines show: a hand edit of a line sends it back (api-line-edit.js)
-    lineVoice: pkg ? lineVoiceKind(db, settings, contentId, pkg, version.created_by) : 'unknown', // what a hand edit does to the sound (line-edit-voice.js): the question names it
+    lineVoice: pkg ? lineVoiceKind(db, settings, contentId, pkg, version) : 'unknown', // what a hand edit does to the sound (line-edit-voice.js): the question names it
     title: pkg?.topic?.title ?? item.title,
     lang: pkg?.language ?? item.language ?? 'hinglish',
     madeAs: madeAsOf(pkg),

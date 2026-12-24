@@ -9,7 +9,7 @@
 //   free      Kokoro, Windows voice, Piper: every line is made again on this PC
 import { STORED_NARRATION_ENGINES, voiceFor } from '../media/voice-engines.js';
 import { narrationFingerprint } from '../media/tts-indicf5.js';
-import { isBakedCreator } from './baked.js';
+import { isFinishedFile } from './finished-file.js';
 import { parseJson } from '../core/util.js';
 import { presenterMode } from './presenter.js';
 import { waitingFor } from './presenter-actions.js';
@@ -17,9 +17,9 @@ import { waitingFor } from './presenter-actions.js';
 const CLIP_VOICE = new Set(['camera', 'avatar']);
 const PAID_VOICES = new Set(['elevenlabs', 'openai']);
 
-/** `createdBy` = who made the current version (a finished reel is made by 'import' or 'reels.render'). */
-export function lineVoiceKind(db, settings, contentId, pkg, createdBy = null) {
-  if (isBakedCreator(createdBy)) return 'baked';
+/** `version` = the current version row: a finished reel is told by its maker or by the render in use (finished-file.js). */
+export function lineVoiceKind(db, settings, contentId, pkg, version = null) {
+  if (isFinishedFile(db, contentId, version)) return 'baked';
   const upload = db.get("SELECT 1 AS found FROM assets WHERE content_id = ? AND kind = 'audio_narration' LIMIT 1", contentId);
   const mode = presenterMode(pkg);
   if (upload || (CLIP_VOICE.has(mode) && pkg.presenter?.assetId)) return 'own';
