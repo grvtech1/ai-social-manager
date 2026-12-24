@@ -10,6 +10,7 @@ import { reviewModel } from './review.model.js';
 import { reviewView, plainPage } from './review.view.js';
 import { SLOTS } from './review.slots.js';
 import { slotHost } from './review.host.js';
+import { createHolds } from './review.holds.js';
 
 const R = STRINGS.review;
 const ID = /^[\w-]{1,80}$/;
@@ -30,6 +31,7 @@ export function mount(view, route) {
   let remake;
   let sources;
   let change;
+  let notice = ''; // what he just did (the video was rejected), said once where the page is drawn again
   let confirmed = false; // he said a page still holds: said once after the redraw
   function cleanup() {
     host.cleanup();
@@ -40,6 +42,7 @@ export function mount(view, route) {
     change?.cleanup();
     change = null;
   }
+  const holds = createHolds({ host, remake: () => remake, sources: () => sources, change: () => change });
   const stop = new AbortController();
 
   function draw(detail, changed = false) {
@@ -47,17 +50,18 @@ export function mount(view, route) {
     const hadFocus = view.contains(doc.activeElement) && doc.activeElement !== view;
     cleanup();
     model = reviewModel(detail, { now: Date.now() });
-    view.innerHTML = String(reviewView(model, { slots: SLOTS, changed }));
+    view.innerHTML = String(reviewView(model, { slots: SLOTS, changed, notice }));
     const ctx = { detail, api, reload: load };
     remake = mountRemake(view.querySelector('[data-remake-panel]'), { ...ctx, onFree: () => { host.unsay(REMAKE.blocked); sources?.unsay(); change?.settled(); } });
     sources = mountSources(view.querySelector('[data-sources-body]'), { ...ctx, done: confirmed, followed: Boolean(remake), blocked: () => remake?.blocked() ?? '', onBusy: (v) => remake?.onBusy(v), onDone: () => { confirmed = true; } });
     confirmed = false;
-    host.mount((i) => view.querySelector(`#rv-slot-${i}`), { ...ctx, blocked: () => change?.blocked() || sources?.blocked() || remake?.blocked() || '', onBusy: (v) => { remake?.onBusy(v); sources?.onBusy(v); change?.onBusy(v); } });
+    host.mount((i) => view.querySelector(`#rv-slot-${i}`), { ...ctx, blocked: holds.approve.blocked, onBusy: holds.approve.onBusy });
     // The panel's Reject holds the other boxes while it is on its way; the OK on its way holds the panel.
-    change = mountChange(view.querySelector('[data-change-panel]'), { ...ctx, model, blocked: () => sources?.blocked() || remake?.blocked() || '', onBusy: (v) => { remake?.onBusy(v); sources?.onBusy(v); } });
+    change = mountChange(view.querySelector('[data-change-panel]'), { ...ctx, model, onDone: (text) => { notice = text; }, blocked: holds.change.blocked, onBusy: holds.change.onBusy });
     showFirst();
     // Drawn again under his keyboard (after Approve, or a reload): the focus goes to the heading, not to the top of the page.
     if (hadFocus && !view.contains(doc.activeElement)) view.querySelector('.rv-head h2')?.focus();
+    if (notice) { view.querySelector('#rv-notice')?.focus(); notice = ''; } // the change he made: the focus goes to its sentence, not to the page
   }
 
   async function load(fresh) {
