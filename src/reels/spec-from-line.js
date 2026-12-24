@@ -4,7 +4,7 @@
 //   files  [{ to, template }]: what write-spec.js puts in the folder; `template` is a name from the engine's own templates, never text
 // The words of the line reach the engine only as data (params.hero: one short Latin word in capitals), never as code or as a path.
 // `action: 'repair'` (explicit, never guessed from the words) makes the repair3d scene instead: one part slides onto a support and latches. It draws no word.
-// `action: 'gauge' | 'compare'` (P10 E1) makes the kit's gauge3d / compare3d scene from `object`, what src/reels/object-input.js proved (`crop` = { marks: { a, b } } for compare: the
+// `action: 'gauge' | 'compare'` (P10 E1) makes the kit's gauge3d / compare3d scene from `object`, what src/reels/object-input.js proved (`crop` = { key, marks: { a, b } } for compare, `key` = 8 hex letters naming the object: the
 // parts, 0..1, of the page crop where the two numbers stand). Only the words the scene draws go into the spec, never the proof. Its stop time is moved onto the frame grid, after the motion
 // and early enough for the hold (the engine lint SHOT-STOP says the same). The crop file itself is not here: write-spec.js writes it.
 // Its contact time `seatT` (absolute, seconds) is written ON the 30 fps frame grid, on a frame that is rendered and early enough for the latch to close (the engine lint SHOT-SEAT): the sound
@@ -28,7 +28,7 @@ export const OBJECT_MOVE_S = 1.1;
 export const OBJECT_HOLD_S = 1;
 const OBJECT_MIN_SECONDS = 3; // the motion, the hold and a moment to read
 const OBJECT_TEMPLATES = Object.freeze({ gauge: 'gauge3d.js', compare: 'compare3d.js' });
-const CROP_FILE = 'crops/page.png';
+const CROP_KEY_NAME = /^[0-9a-f]{8}$/; // the crop file is named for its object, so a job that is retried still finds its own picture
 const CROP_KEY = 'page';
 const NAME = /^[\w-]{1,64}$/;
 const HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
@@ -77,6 +77,7 @@ function stopTime(asked, duration) {
   return Math.min(Math.max(frame, first), last) / FPS;
 }
 
+const cropFile = (crop) => `crops/${crop?.key}.png`; // a bad crop is refused by objectParams, which runs before the spec is used
 const NO_OBJECT = 'This 3D shot has no checked number to show.';
 const markOk = (m) => Array.isArray(m) && m.length === 4 && m.every(Number.isFinite) && m[0] >= 0 && m[1] >= 0 && m[2] > 0 && m[3] > 0 && m[0] + m[2] <= 1 + 1e-6 && m[1] + m[3] <= 1 + 1e-6;
 const said = ({ label, value, text }) => ({ label, value, text });
@@ -88,7 +89,7 @@ function objectParams(action, object, crop, stopT) {
   if (action === 'gauge') {
     return { label: object.label, value: object.value, text: object.text, ...common, range: [...object.range], ...(object.start ? { start: { value: object.start.value, text: object.start.text } } : {}) };
   }
-  if (!markOk(crop?.marks?.a) || !markOk(crop?.marks?.b)) throw invalid('The two numbers could not be found on the page picture.');
+  if (!CROP_KEY_NAME.test(crop?.key) || !markOk(crop?.marks?.a) || !markOk(crop?.marks?.b)) throw invalid('The two numbers could not be found on the page picture.');
   return { ...common, a: said(object.a), b: said(object.b), shot: CROP_KEY, marks: { a: [...crop.marks.a], b: [...crop.marks.b] } };
 }
 
@@ -119,9 +120,9 @@ export function specFromLine(given) {
     duration,
     size: [1080, 1920],
     scenes: { [SCENE]: sceneFile },
-    ...(action === 'compare' ? { assets: { [CROP_KEY]: CROP_FILE } } : {}),
+    ...(action === 'compare' ? { assets: { [CROP_KEY]: cropFile(crop) } } : {}),
     beats: [beatOf({ action, narration: line.narration, brand, duration, seatT, object, crop })],
   };
   const template = isObject ? OBJECT_TEMPLATES[action] : action === 'repair' ? REPAIR_TEMPLATE : TEMPLATE;
-  return deepFreeze({ spec, files: [{ to: sceneFile, template }, ...(action === 'compare' ? [{ to: CROP_FILE, crop: true }] : [])] });
+  return deepFreeze({ spec, files: [{ to: sceneFile, template }, ...(action === 'compare' ? [{ to: cropFile(crop), crop: true }] : [])] });
 }

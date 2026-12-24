@@ -13,7 +13,7 @@ const pageOf = (...blocks) => ({ sourceId: 'src_1', assetId: 'ast_1', page: 1, w
 const BASE = { purpose: 'Show how cold the store is', unit: '°C', source: 'Example Labs, page 4', sourceId: 'src_1', assetId: 'ast_1', page: 1, stopT: 2.5 };
 const gauge = proveObject({ ...BASE, type: 'gauge', label: 'Cold store', value: -18, text: '-18 °C', wordOffset: 5, range: [-30, 30], start: { value: 4, text: '4 °C', wordOffset: 13 } }, pageOf('The store is kept at -18 °C all year.', 'It was at first 4 °C again'));
 const compare = proveObject({ ...BASE, type: 'compare', a: { label: 'Fridge', value: 4, text: '4 °C', wordOffset: 4 }, b: { label: 'Freezer', value: -18, text: '-18 °C', wordOffset: 9 } }, pageOf('The fridge is at 4 °C and the freezer -18 °C today'));
-const CROP = { marks: { a: [0.1, 0.2, 0.2, 0.1], b: [0.5, 0.2, 0.3, 0.1] } };
+const CROP = { key: '1a2b3c4d', marks: { a: [0.1, 0.2, 0.2, 0.1], b: [0.5, 0.2, 0.3, 0.1] } };
 const line = { lineId: 's3', narration: 'The freezer is much colder than the fridge.' };
 const make = (action, over = {}) => specFromLine({ line, timing: { seconds: 6 }, action, object: (action === 'gauge' ? gauge : compare).object, ...(action === 'compare' ? { crop: CROP } : {}), ...over });
 const deepFrozen = (v) => v === null || typeof v !== 'object' || (Object.isFrozen(v) && Object.values(v).every(deepFrozen));
@@ -43,8 +43,8 @@ test('a gauge with no start leaves start out (it starts at zero)', () => {
 
 test('a comparison: the crop is an asset, the marks come with it, nothing of the proof leaks into the spec', () => {
   const { spec, files } = make('compare');
-  assert.deepEqual(files, [{ to: 'scenes/compare.js', template: 'compare3d.js' }, { to: 'crops/page.png', crop: true }]);
-  assert.deepEqual(spec.assets, { page: 'crops/page.png' });
+  assert.deepEqual(files, [{ to: 'scenes/compare.js', template: 'compare3d.js' }, { to: 'crops/1a2b3c4d.png', crop: true }]);
+  assert.deepEqual(spec.assets, { page: 'crops/1a2b3c4d.png' });
   const [beat] = spec.beats;
   assert.deepEqual(beat.params, {
     unit: '°C', source: 'Example Labs, page 4', sourceId: 'src_1', stopT: 2.5, shot: 'page', marks: CROP.marks, color: '#FF6B35',
@@ -91,8 +91,9 @@ test('no object, the wrong object, a bad crop or a bad colour: refused with plai
   refused({ object: compare.object });
   refused({ action: 'compare', object: gauge.object });
   refused({ action: 'compare', crop: undefined });
-  refused({ action: 'compare', crop: { marks: { a: [0, 0, 2, 1], b: CROP.marks.b } } });
-  refused({ action: 'compare', crop: { marks: { a: CROP.marks.a } } });
+  refused({ action: 'compare', crop: { ...CROP, key: '../x' } });
+  refused({ action: 'compare', crop: { ...CROP, marks: { a: [0, 0, 2, 1], b: CROP.marks.b } } });
+  refused({ action: 'compare', crop: { ...CROP, marks: { a: CROP.marks.a } } });
   refused({ brand: { color: 'red' } });
 });
 
