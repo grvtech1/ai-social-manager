@@ -28,7 +28,7 @@ import { insideDir } from '../core/safe-paths.js';
 import { getAccount } from '../publishing/oauth.js';
 import { qcAfterPrivacyTick } from '../qc/run.js';
 import { numbersDue } from '../analytics/manual-numbers.js';
-import { notAppliedNote, saveOwnerEdit } from '../content/finished-reel.js';
+import { hasFinishedVideo, notAppliedNote, saveOwnerEdit } from '../content/finished-reel.js';
 import { holdIfWaiting, onAssetUploaded, recordingNeededFor } from '../content/presenter-actions.js';
 import { noteRecordingNotStarted, queueUploadChain, routeRecording, routesThroughAiEdit, takeUploadStartsChain } from '../content/recording-route.js';
 import { STUDIO_GRADE_NAMES } from '../content/package-schema.js';
@@ -265,7 +265,8 @@ export function registerContent(router, ctx) {
     ok(res, items.map((c) => (steps.has(c.id) ? { ...c, aie_step: steps.get(c.id) } : c)));
   });
   router.get('/api/content/:id', (req, res, { id }) => {
-    const detail = withUrls(contentDetail(db, id));
+    const found = contentDetail(db, id);
+    const detail = { ...withUrls(found), finishedVideo: Boolean(found.version && hasFinishedVideo(db, found.version.id)) };
     const settings = getSettings();
     // How long the script runs at your measured pace (before recording: is it the right length?).
     const estimate = detail.version ? scriptEstimate(detail.version.package, settings, measuredPace(db)) : null;

@@ -4,14 +4,15 @@
 import fs from 'node:fs';
 import { conflict } from '../core/errors.js';
 import { canonicalJson, parseJson } from '../core/util.js';
-import { enqueue } from '../jobs/queue.js';
+import { enqueue, getJob, retryJob } from '../jobs/queue.js';
 import { REFUSAL } from './edit-propose/policy.js';
 import { withDelivery } from './delivery.js';
 import { renderFingerprintInput, validatePackage } from './package-schema.js';
 import { addVersion, getItem } from './store.js';
 
 const CAN_CHANGE = 'You can change its title, description, caption and hashtags: the finished video stays as it is.';
-const SHOWN_LABELS = ['aiGeneratedVisuals', 'illustrativeVisuals'];
+const WAY_OUT = '"Write a new script" makes a new video.';
+const SHOWN_LABELS = { aiGeneratedVisuals: 'AI', illustrativeVisuals: 'illustration' };
 
 const packageOf = (db, versionId) => parseJson(db.get('SELECT package_json FROM content_versions WHERE id = ?', versionId)?.package_json, null);
 const isFinishedRender = (render) => Boolean(parseJson(render?.timings_json, null)?.imported);
@@ -26,6 +27,9 @@ export function finishedReelOf(db, versionId) {
   return keepRender ? db.get('SELECT * FROM renders WHERE id = ?', keepRender) ?? null : null;
 }
 
+/** The version's file is a finished reel now (none is only waiting for its copy job): a forced render would replace it. */
+export const hasFinishedVideo = (db, versionId) => isFinishedRender(ownRender(db, versionId));
+
 const currentReel = (db, contentId) => {
   const { current_version_id: versionId } = getItem(db, contentId);
   return versionId ? finishedReelOf(db, versionId) : null;
@@ -33,7 +37,7 @@ const currentReel = (db, contentId) => {
 
 /** Refuse a change that would replace the finished reel with an app render. The Edit screen's Apply says so first instead, and a forced render is his own ask. */
 export function assertNotFinished(db, contentId) {
-  if (currentReel(db, contentId)) throw conflict(REFUSAL.baked, CAN_CHANGE);
+  if (currentReel(db, contentId)) throw conflict(`${REFUSAL.baked}. ${WAY_OUT}`, CAN_CHANGE);
 }
 
 const RECORDINGS = new Set(['presenter_video', 'avatar_video', 'audio_narration', 'take_video']);
@@ -45,17 +49,19 @@ export function assertReelFile(reel) {
   if (!reel.video_path || !fs.existsSync(reel.video_path)) throw conflict('The finished video file is missing', 'Import the finished video again, then change its words.');
 }
 
-/** What of a package is in the picture and the sound: the app's own fingerprint input, and the take and voice choices the next join reads. */
+/** What of a package is in the picture and the sound: the app's own fingerprint input, the card style, and the take and voice choices the next join reads. */
 function videoInputs(pkg) {
   const { disclosures: _labels, ...input } = renderFingerprintInput(pkg, null);
-  return canonicalJson({ ...input, takePlan: pkg.takePlan ?? null, pickedSeeds: pkg.voice?.pickedSeeds ?? null });
+  return canonicalJson({ ...input, cardStyle: pkg.cardStyle ?? null, takePlan: pkg.takePlan ?? null, pickedSeeds: pkg.voice?.pickedSeeds ?? null });
 }
 
-/** Only the words around the video differ. A label for AI-made or illustrative pictures may be added, never taken away. */
-export function onlyWordsChanged(before, after) {
+/** Why `after` may not keep the video of `before`; null when only the words around it differ. A label for AI-made or illustrative pictures may be added, never taken away. */
+function whyNotKept(before, after) {
   const today = validatePackage(withDelivery(before)); // as a save today would store it
   const was = today.ok ? today.value : before;
-  return SHOWN_LABELS.every((k) => !was.disclosures[k] || after.disclosures[k]) && videoInputs(was) === videoInputs(after);
+  if (videoInputs(was) !== videoInputs(after)) return REFUSAL.baked;
+  const gone = Object.keys(SHOWN_LABELS).find((k) => was.disclosures[k] && !after.disclosures[k]);
+  return gone ? `The ${SHOWN_LABELS[gone]} label stays on once it is set.` : null;
 }
 
 /** Queue the job that gives `versionId` the file of `reel` (jobs/handlers.js content.render). */
@@ -64,12 +70,20 @@ export function keepReel(db, contentId, versionId, reel) {
   return enqueue(db, { type: 'content.render', payload: { contentId, chain: true, versionId, keepRender: reel.id }, idempotencyKey: `render:${versionId}`, maxAttempts: 2 });
 }
 
+/** Render was asked while the current version's reel only waits for its copy job: that job (again when it stopped); null in every other case. */
+export function retryKeptReel(db, contentId) {
+  const { current_version_id: versionId } = getItem(db, contentId);
+  if (!versionId || ownRender(db, versionId) || !finishedReelOf(db, versionId)) return null;
+  const job = db.get('SELECT id, status FROM jobs WHERE idempotency_key = ?', `render:${versionId}`);
+  return ['queued', 'running'].includes(job.status) ? getJob(db, job.id) : retryJob(db, job.id);
+}
+
 /** The reel a render job must copy: the version's own, or the one the job carries when only words were changed again since it was queued. */
 export function reelForJob(db, version, { versionId = null, keepRender = null }) {
   const own = finishedReelOf(db, version.id);
   if (own || !keepRender || versionId === version.id || ownRender(db, version.id)) return own;
   const asked = packageOf(db, versionId);
-  return asked && onlyWordsChanged(asked, version.package) ? db.get('SELECT * FROM renders WHERE id = ?', keepRender) ?? null : null;
+  return asked && !whyNotKept(asked, version.package) ? db.get('SELECT * FROM renders WHERE id = ?', keepRender) ?? null : null;
 }
 
 /**
@@ -83,7 +97,8 @@ export function saveOwnerEdit(db, contentId, pkg, note) {
     const version = addVersion(db, contentId, pkg, { createdBy: 'user', note, actor: 'owner' });
     if (!reel) return { version, keepsReel: false };
     const was = packageOf(db, before);
-    if (!was || !onlyWordsChanged(was, version.package)) throw conflict(REFUSAL.baked, CAN_CHANGE);
+    const refused = was ? whyNotKept(was, version.package) : REFUSAL.baked;
+    if (refused) throw conflict(refused, CAN_CHANGE);
     keepReel(db, contentId, version.id, reel);
     return { version, keepsReel: true };
   });

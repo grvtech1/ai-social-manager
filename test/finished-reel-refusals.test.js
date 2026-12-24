@@ -16,7 +16,8 @@ const takePlan = { madeAt: '2026-01-01T00:00:00.000Z', by: 'owner', points: [] }
 const storyboard = { madeAt: '2026-01-01T00:00:00.000Z', by: 'rules', approvedAt: null, scenes: [] };
 const change = (pkg) => ({ ...asFiled(pkg), takePlan, storyboard });
 const decisions = (w) => w.db.get('SELECT COUNT(*) AS n FROM edit_decisions').n;
-const refused = { code: 'conflict', message: REFUSAL.baked };
+const SAID = `${REFUSAL.baked}. "Write a new script" makes a new video.`; // also names the way out
+const refused = { code: 'conflict', message: SAID };
 
 const ACTIONS = {
   'any save that renders': (w) => saveAndRender(w.db, w.settings(), w.id, w.v1.package, 'x'),
@@ -45,7 +46,7 @@ test('the routes of the hook, the cold open and the takes refuse too, also after
   const { put, choose, coldOpen, takesSpeed } = await serve(t, w);
   const other = (w.v1.package.recommendedHook + 1) % 3;
   const all = async () => [await choose(other), await coldOpen(null), await takesSpeed(1.04)].map((r) => [r.status, r.json.error?.message]);
-  const want = [[409, REFUSAL.baked], [409, REFUSAL.baked], [409, REFUSAL.baked]];
+  const want = [[409, SAID], [409, SAID], [409, SAID]];
   assert.deepEqual(await all(), want);
   await put(withWords(w.v1.package, 'New'));
   assert.deepEqual(await all(), want, 'while its job waits');

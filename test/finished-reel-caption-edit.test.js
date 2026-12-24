@@ -126,7 +126,10 @@ test('a label for AI-made pictures can be added to a finished reel; taking one a
   assert.equal((await put(label(w.v1.package, true))).status, 200);
   assert.equal(await fileNow(w), w.reel.video_path);
   assert.equal(current(w).package.disclosures.aiGeneratedVisuals, true);
-  assert.equal((await put(label(current(w).package, false))).status, 409);
+  const off = await put(label(current(w).package, false));
+  assert.deepEqual([off.status, off.json.error.message], [409, 'The AI label stays on once it is set.']);
+  const both = await put(withNarration(label(current(w).package, false), 'Another line.'));
+  assert.equal(both.json.error.message, REFUSAL.baked, 'a new picture or sound is still named first');
 });
 
 test('an animated finished reel keeps its video too; an animated video without one is skipped as before', async (t) => {
@@ -155,6 +158,7 @@ const PIXELS = {
   'a spoken line': (pkg) => withNarration(pkg, 'Another line is spoken here now.'),
   'a card': (pkg) => ({ ...pkg, scenes: pkg.scenes.map((s, i) => (i === 1 ? { ...s, visual: { type: 'title', headline: 'Another card' } } : s)) }),
   'the caption style of this video': (pkg) => ({ ...pkg, editSettings: { captions: { fontSize: 60 } } }),
+  'the card style': (pkg) => ({ ...pkg, cardStyle: 'neo' }),
   'the words on the cover': (pkg) => ({ ...pkg, cover: { text: 'Another cover' } }),
   'the voice picks': (pkg) => ({ ...pkg, voice: { engine: 'indicf5', pickedSeeds: [{ unitId: 'u1', seed: 2 }] } }),
   'the takes': (pkg) => ({ ...pkg, takePlan: { madeAt: '2026-01-01T00:00:00.000Z', by: 'owner', points: [], speed: 1.03 } }),
