@@ -8,7 +8,7 @@
 .results small, .res-note, .res-intro { color: var(--muted); }
 .results small { display: block; font-size: var(--fs-help); font-weight: 400; }
 .res-intro { font-size: var(--fs-body); }
-.res-note { font-size: 13px; margin-top: 5px; }
+.res-note { font-size: var(--fs-help); margin-top: 5px; }
 .res-foot { margin: 12px 0; }
 .res-cards, .res-grid, .res-ranks { display: grid; gap: var(--gap); margin-top: var(--gap); }
 .res-card, .res-week, .res-platform, .res-state {
@@ -30,7 +30,7 @@
 .res-value, .res-platform dd { text-align: right; }
 .res-value { flex-shrink: 0; }
 .res-value strong, .res-ranks strong { font-size: 18px; letter-spacing: -.02em; }
-.res-caution { margin-top: auto; border-radius: 10px; padding: 10px 12px; background: var(--paper); font-size: 13px; }
+.res-caution { margin-top: auto; border-radius: 10px; padding: 10px 12px; background: var(--paper); font-size: var(--fs-help); }
 .res-week, .res-outcomes, .res-state { margin-top: 26px; }
 .res-heading { flex-wrap: wrap; }
 .res-switch { display: flex; padding: 4px; background: var(--paper); border-radius: 14px; }
@@ -39,14 +39,14 @@
 .res-switch button:hover { border-color: var(--ink); }
 .res-ranks > div { min-width: 0; background: var(--cream); border: 1px solid var(--line); border-radius: 14px; padding: 15px; }
 .res-ranks li, .res-platform dl > div { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
-.res-platform dt { color: var(--muted); font-size: 13px; }
+.res-platform dt { color: var(--muted); font-size: var(--fs-help); }
 .res-platform dd { min-width: 0; }
 .res-state { display: grid; justify-items: start; gap: 12px; }
 .res-state .btn { min-height: 44px; }
 .res-hooks { display: grid; gap: var(--gap); margin-top: 26px; }
 .res-hook-chips, .res-hook-body { display: grid; gap: 10px; }
 .res-hook-body { gap: var(--gap); }
-.res-hook-top { border-radius: 10px; padding: 10px 12px; background: var(--paper); font-size: 13px; }
+.res-hook-top { border-radius: 10px; padding: 10px 12px; background: var(--paper); font-size: var(--fs-help); }
 .res-hook-group { min-width: 0; padding: var(--inset); border: 1px solid var(--line); border-radius: 20px; background: var(--card); box-shadow: var(--sh); }
 .res-hook-rows { display: grid; gap: 12px; margin-top: 12px; }
 .res-hook-row { padding-top: 12px; border-top: 1px solid var(--line); }
@@ -73,6 +73,8 @@
 .res-which li { display: flex; justify-content: space-between; gap: 12px; padding: 7px 0; border-top: 1px solid var(--line); }
 
 /* All your videos, and two of them side by side */
+/* The bar sticks to the bottom: a box that takes focus scrolls to above it. */
+html:has(.res-pick-bar:not(:empty)) { scroll-padding-bottom: 8rem; }
 .res-all { margin-top: 30px; }
 .res-videos { margin: 12px 0; border-top: 1px solid var(--line); }
 .res-video { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 330px) auto; gap: 6px 18px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line); }
@@ -107,7 +109,7 @@
   .res-video { grid-template-columns: minmax(0, 1fr) auto; }
   .res-video dl { grid-column: 1 / -1; grid-row: 2; }
   .res-next .btn { width: 100%; justify-content: center; }
-  .res-switch button { flex: 1; min-width: 0; padding: 0 2px; font-size: 13px; }
+  .res-switch button { flex: 1; min-width: 0; padding: 0 2px; font-size: var(--fs-help); }
   .res-platform dl > div { display: grid; gap: 3px; }
   .res-platform dd { display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px; text-align: left; }
 }

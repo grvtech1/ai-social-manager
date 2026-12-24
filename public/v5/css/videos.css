@@ -4,7 +4,7 @@
 .vtabs { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 20px; }
 .vtab { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 10px 0 16px; border: 1px solid var(--ctl-line); border-radius: 99px; background: var(--card); font-size: var(--fs-body); font-weight: 700; color: var(--ink2); }
 .vtab:hover { border-color: var(--ink); }
-.vtab .n { min-width: 26px; padding: 2px 8px; border-radius: 99px; background: var(--well); font-size: 13px; text-align: center; color: var(--muted); font-variant-numeric: tabular-nums; }
+.vtab .n { min-width: 26px; padding: 2px 8px; border-radius: 99px; background: var(--well); font-size: var(--fs-help); text-align: center; color: var(--muted); font-variant-numeric: tabular-nums; }
 .vtab[aria-pressed="true"] { background: var(--yellow); border-color: var(--ink); color: var(--ink); }
 .vtab[aria-pressed="true"] .n { background: var(--card); color: var(--ink); }
 .vtab[disabled] { border-color: var(--line); background: transparent; color: var(--faint); cursor: default; }
@@ -33,14 +33,14 @@
 .board-state .vclear { margin: 0; }
 .vstale { margin: 0 0 16px; }
 .vmore .btn { min-height: 44px; color: var(--ink); }
-.vmore { display: grid; justify-items: center; gap: 8px; margin: 28px 0 0; font-size: 13px; color: var(--muted); }
+.vmore { display: grid; justify-items: center; gap: 8px; margin: 28px 0 0; font-size: var(--fs-help); color: var(--muted); }
 
 /* looks */
 .looks-more { margin: 40px 0 0; border-top: 1px solid var(--line); }
 .looks-more summary { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; min-height: 56px; font-size: 16px; font-weight: 700; cursor: pointer; }
 .looks-more summary::before { content: '+'; width: 1ch; font-size: 20px; }
 .looks-more[open] summary::before { content: '\2212'; }
-.looks-more summary span { font-size: 13px; font-weight: 400; color: var(--muted); }
+.looks-more summary span { font-size: var(--fs-help); font-weight: 400; color: var(--muted); }
 .looks { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; margin-bottom: 16px; list-style: none; }
 .lk { background: var(--card); border-radius: 18px; box-shadow: var(--sh); padding: 8px 8px 12px; }
 .lk .fr { aspect-ratio: 4 / 5; border-radius: 12px; }
