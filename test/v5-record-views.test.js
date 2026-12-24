@@ -184,7 +184,8 @@ test('before he presses Use this take, a camera take says where its sound goes a
   assert.ok(say > 0 && say < out.indexOf('data-act="use"'), 'said before the button');
   assert.match(out, /If the app is set to join recordings by itself and Kaggle is set up/);
   assert.match(out, /deletes it there afterwards\. The picture stays on this laptop\./);
-  assert.match(out, /switch off &quot;Join recordings by themselves&quot; in Settings of the older app/);
+  assert.match(out, /switch off <a class="tlink" href="#\/settings\/voice\?field=aiEdit\.fromRecorder&amp;back=%23%2Frecord%2Fvid-1">Join recordings by themselves<\/a> in Settings\./);
+  assert.doesNotMatch(out, /older app/);
   assert.match(out, /data-act="use" aria-describedby="rec-sends"/);
 });
 
