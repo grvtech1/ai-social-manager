@@ -65,7 +65,7 @@ const hookOf =(h, i) => Object.freeze({
 });
 
 // What a hand edit of a line does to the sound (src/content/line-edit-voice.js); anything else is 'unknown' and read as the strongest warning.
-const VOICE_KINDS = new Set(['own', 'animated', 'waiting', 'stored', 'paid', 'free']);
+const VOICE_KINDS = new Set(['baked', 'own', 'animated', 'waiting', 'stored', 'paid', 'free']);
 
 const lookOf = (l) => Object.freeze({ key: l.key, label: text(l.label), tag: text(l.tag), mixable: l.mixable !== false });
 

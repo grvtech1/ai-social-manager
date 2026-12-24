@@ -102,3 +102,11 @@ test('when his own recording plays there is no button: one note says to change i
   assert.equal((lines.match(/data-edit=/g) ?? []).length, 0);
   assert.equal((lines.match(/uses your recording/g) ?? []).length, 1);
 });
+
+test('a finished file has no button: one note with the own sentence of the app, under the first line that could be edited', () => {
+  const s = state({}, { ...DATA, lineVoice: 'baked' });
+  assert.doesNotMatch(show(s, s.lines[1]), /data-edit=/);
+  assert.match(show(s, s.lines[1]), /This video was brought in as a finished file\. Make changes in the original project\./);
+  assert.equal(show(s, s.lines[2]), '');
+  assert.equal((String(linesView(s, DEFAULT_UI)).match(/brought in as a finished file/g) ?? []).length, 1);
+});

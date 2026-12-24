@@ -22,8 +22,9 @@ function editorView(state, line, { editText = '', editStep = 'edit', editBusy = 
 /** What goes under the words of a line: the Edit words button, the open editor, or (first line) why there is no button. */
 export function lineEditView(state, line, ui = {}) {
   if (line.lineId === state.lines[0]?.lineId) return html`<small class="le-note">${L.hookLine}</small>`;
-  // His recording plays: its words change in Edit. Said once, under the first line that could have been edited.
-  if (state.voice.kind === 'own') return line.lineId === state.lines[1]?.lineId ? html`<small class="le-note">${L.ownVoice}</small>` : '';
+  // A finished file, or his recording playing: its words are not changed here. Said once, under the first line that could have been edited.
+  const why = { baked: L.baked, own: L.ownVoice }[state.voice.kind];
+  if (why) return line.lineId === state.lines[1]?.lineId ? html`<small class="le-note">${why}</small>` : '';
   if (ui.editLine === line.lineId) return editorView(state, line, ui);
   return html`<button type="button" class="btn sm le-open" data-edit="${line.lineId}" aria-label="${fmt(L.openAria, { n: line.n })}"${off(!state.canWrite || ui.editBusy === true)}>${L.open}</button>`;
 }

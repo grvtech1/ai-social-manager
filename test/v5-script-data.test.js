@@ -120,7 +120,7 @@ test('the version the lines show and the kind of voice (what a hand edit does to
   assert.equal(fromLooks(DATA).versionId, DATA.versionId);
   assert.equal(fromLooks({ ...DATA, versionId: undefined }).versionId, null);
   assert.equal(fromLooks(DATA).voice.kind, 'free');
-  for (const kind of ['own', 'animated', 'waiting', 'stored', 'paid', 'free']) assert.equal(fromLooks({ ...DATA, lineVoice: kind }).voice.kind, kind);
+  for (const kind of ['baked', 'own', 'animated', 'waiting', 'stored', 'paid', 'free']) assert.equal(fromLooks({ ...DATA, lineVoice: kind }).voice.kind, kind);
   assert.equal(fromLooks({ ...DATA, lineVoice: 'new' }).voice.kind, 'unknown');
   assert.equal(fromLooks({ ...DATA, lineVoice: undefined }).voice.kind, 'unknown');
   assert.equal(fromLooks(null).versionId, null);

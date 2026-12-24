@@ -101,11 +101,14 @@ test('lineEdit sends the words, the version the screen showed and both confirms 
   ]);
 });
 
-test('loadScript: a post a new version would stop (pending, scheduled or missed) counts as scheduled, so the question names it; other posts do not', async () => {
-  const item = { id: 'c', approved_version_id: 'ver_1', state: 'approved' };
-  const read = async (posts) => (await loadScript(fake({ 'GET /api/content/c/looks?hooks=answers': { script: {} }, 'GET /api/content/c': { item, posts } }).api, 'c')).scheduled;
-  for (const state of ['pending', 'scheduled', 'missed']) assert.equal(await read([{ state: 'published' }, { state }]), true, state);
-  assert.equal(await read([{ state: 'published' }, { state: 'failed' }, { state: 'cancelled' }]), false);
-  assert.equal(await read([]), false);
-  assert.equal(await read(undefined), false);
+test('loadScript: scheduled is true only when a post will really be cancelled (an OK, and a pending, scheduled or missed post); unknown posts follow the video state', async () => {
+  const read = async (item, posts) => (await loadScript(fake({ 'GET /api/content/c/looks?hooks=answers': { script: {} }, 'GET /api/content/c': { item, ...(posts === undefined ? {} : { posts }) } }).api, 'c')).scheduled;
+  const ok = { id: 'c', approved_version_id: 'ver_1', state: 'approved' };
+  for (const state of ['pending', 'scheduled', 'missed']) assert.equal(await read(ok, [{ state: 'published' }, { state }]), true, state);
+  assert.equal(await read(ok, [{ state: 'published' }, { state: 'failed' }, { state: 'cancelled' }]), false);
+  assert.equal(await read(ok, []), false);
+  assert.equal(await read({ ...ok, approved_version_id: null }, [{ state: 'pending' }]), false, 'no OK: a new version cancels no post');
+  assert.equal(await read({ ...ok, state: 'scheduled' }, [{ state: 'published' }]), false, 'the video says scheduled but no post would stop');
+  assert.equal(await read({ ...ok, state: 'scheduled' }, undefined), true, 'posts not read: the video state decides');
+  assert.equal(await read(ok, undefined), false);
 });

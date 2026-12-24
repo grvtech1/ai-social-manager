@@ -11,11 +11,14 @@ const WITH_ANSWERS = '?hooks=answers';
 const STOPPED_POSTS = Object.freeze(['pending', 'scheduled', 'missed']); // the posts a new version cancels with the OK it takes back (src/content/store.js)
 const MAX_INSTRUCTIONS = 600; // the length the server keeps (regenerate in src/web/api-content.js)
 
+/** Whether a new version would cancel a post: it cancels pending, scheduled and missed posts, and only together with the OK it takes back. Posts not read: the video state decides. */
+const postWillStop = (item, posts) => (Array.isArray(posts) ? Boolean(item.approved_version_id) && posts.some((p) => STOPPED_POSTS.includes(p?.state)) : item.state === 'scheduled');
+
 /**
  * { looks, approved, scheduled }. The looks must load. The video page is read only for its approval: when it cannot be read
  * the video counts as approved AND scheduled, so the screen asks with the strongest warning rather than take an OK or a post away
  * without a word.
- * `scheduled` also counts a post a new version would stop (pending, scheduled or missed), so the question names it.
+ * `scheduled` is true only when a post will really be cancelled (postWillStop), so the question names it only then.
  */
 export async function loadScript(api, id) {
   const [looks, detail] = await Promise.all([
@@ -24,7 +27,7 @@ export async function loadScript(api, id) {
   ]);
   const item = detail?.item;
   if (!item) return { looks, approved: true, scheduled: true };
-  return { looks, approved: Boolean(item.approved_version_id), scheduled: item.state === 'scheduled' || (Array.isArray(detail.posts) && detail.posts.some((p) => STOPPED_POSTS.includes(p?.state))) };
+  return { looks, approved: Boolean(item.approved_version_id), scheduled: postWillStop(item, detail.posts) };
 }
 
 const instructionsOf = (text) => (typeof text === 'string' ? text.trim().slice(0, MAX_INSTRUCTIONS) : '');

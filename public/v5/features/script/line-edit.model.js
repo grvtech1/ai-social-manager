@@ -25,8 +25,11 @@ export function checkWords(text) {
 /** The box holds the words the line has now (nothing to save). */
 export const sameWords = (line, text) => cleanWords(line.narration) === cleanWords(text);
 
+// A finished file and a video that plays his own recording cannot be changed here (the server refuses both).
+const BLOCKED_VOICES = new Set(['baked', 'own']);
+
 /** Any line but the first (its words are the hook: pick another hook), only at the laptop, and not on a video that plays his own recording. */
-export const canEditLine = (state, lineId) => state.canWrite && state.voice.kind !== 'own' && state.lines.some((l, i) => i > 0 && l.lineId === lineId);
+export const canEditLine = (state, lineId) => state.canWrite && !BLOCKED_VOICES.has(state.voice.kind) && state.lines.some((l, i) => i > 0 && l.lineId === lineId);
 
 /** The question before saving: what the save does to the video and its voice (by kind of voice), and what it takes away. Always asked. */
 export function editConfirm(state) {

@@ -54,8 +54,10 @@ test('canEditLine: not the first line (its words are the hook), not on the phone
   assert.equal(canEditLine(s, 'nope'), false);
   const phone = fromLooks({ ...DATA, canWrite: false });
   assert.equal(canEditLine(phone, phone.lines[1].lineId), false);
-  const own = state({}, 'own');
-  assert.equal(canEditLine(own, own.lines[1].lineId), false);
+  for (const kind of ['own', 'baked']) {
+    const blocked = state({}, kind);
+    assert.equal(canEditLine(blocked, blocked.lines[1].lineId), false, kind);
+  }
 });
 
 const OK = ' The OK is taken back. The video needs a new OK.';
@@ -71,11 +73,11 @@ test('the question says what a save does to the video and its voice, by the kind
   assert.equal(editConfirm(state({}, 'paid')).why, `${made} The voice of the whole video may be made again with a paid voice service. That costs credits.`);
   assert.equal(
     editConfirm(state({}, 'stored')).why,
-    'This makes a new version, but the video is not made again yet. The saved AI voice no longer matches the words. To make a new voice, open this video in the older app, choose AI voice video and press Start. That can use cloud time.',
+    'This makes a new version. If the saved AI voice no longer matches the new words, the video is not made again yet. To make a new voice, open this video in the older app, choose AI voice video and press Start. That can use cloud time. It also takes your presenter off the video and plans the pictures again, so some may change.',
   );
   assert.equal(
     editConfirm(state({}, 'animated')).why,
-    'This makes a new version, but the video is not made again yet. To make it again, open this video in the older app and press Make animated video.',
+    'This makes a new version, but the video is not made again yet. The old voice would still be used, so make a new voice first: open this video in the older app, choose AI voice video and press Start. Then press Make animated video. A new voice also takes your presenter off the video and plans the pictures again, so some may change.',
   );
   assert.equal(editConfirm(state({}, 'waiting')).why, 'This makes a new version. The video is made once you add what it is waiting for.');
 });
@@ -125,4 +127,8 @@ test('the strings are simple English: short sentences, no code words', () => {
     assert.doesNotMatch(text, /\b(api|json|http|server|stale|undefined|null|request|payload|error code|kaggle|\d{3} )\b/i, text);
     for (const sentence of text.split(/(?<=[.?!])\s+/)) assert.ok(sentence.split(/\s+/).length <= 30, sentence);
   }
+});
+
+test('a finished file is named with the own words of the app for it', () => {
+  assert.equal(LINE_EDIT.baked, 'This video was brought in as a finished file. Make changes in the original project.');
 });

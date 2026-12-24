@@ -268,3 +268,9 @@ test('a video with his own recording cannot open the editor', async () => {
   env.ctl.openEdit('s2');
   assert.equal(env.ctl.ui.editLine, null);
 });
+
+test('a finished file cannot open the editor', async () => {
+  const env = await started({ data: { ...clone(FIXTURE.data), lineVoice: 'baked' } });
+  env.ctl.openEdit('s2');
+  assert.equal(env.ctl.ui.editLine, null);
+});
