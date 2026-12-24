@@ -4,6 +4,9 @@
 //   files  [{ to, template }]: what write-spec.js puts in the folder; `template` is a name from the engine's own templates, never text
 // The words of the line reach the engine only as data (params.hero: one short Latin word in capitals), never as code or as a path.
 // `action: 'repair'` (explicit, never guessed from the words) makes the repair3d scene instead: one part slides onto a support and latches. It draws no word.
+// `action: 'gauge' | 'compare'` (P10 E1) makes the kit's gauge3d / compare3d scene from `object`, what src/reels/object-input.js proved (`crop` = { marks: { a, b } } for compare: the
+// parts, 0..1, of the page crop where the two numbers stand). Only the words the scene draws go into the spec, never the proof. Its stop time is moved onto the frame grid, after the motion
+// and early enough for the hold (the engine lint SHOT-STOP says the same). The crop file itself is not here: write-spec.js writes it.
 // Its contact time `seatT` (absolute, seconds) is written ON the 30 fps frame grid, on a frame that is rendered and early enough for the latch to close (the engine lint SHOT-SEAT): the sound
 // receipt puts the cue on round(seat * fps) and the picture draws the contact on ceil(seat * fps), which agree only on the grid. Default: 60 % of the shot.
 import { invalid } from '../core/errors.js';
@@ -20,6 +23,13 @@ const REPAIR_SEAT_SHARE = 0.6;
 export const REPAIR_LATCH_FRAMES = 6;
 const DEFAULT_COLOR = '#FF6B35';
 const HERO_MAX = 8;
+// The motion and the hold of the kit's gauge3d.js / compare3d.js (their MOVE_S and HOLD_S); test/spec-from-line-object.test.js pins them against the engine copy once it has the templates.
+export const OBJECT_MOVE_S = 1.1;
+export const OBJECT_HOLD_S = 1;
+const OBJECT_MIN_SECONDS = 3; // the motion, the hold and a moment to read
+const OBJECT_TEMPLATES = Object.freeze({ gauge: 'gauge3d.js', compare: 'compare3d.js' });
+const CROP_FILE = 'crops/page.png';
+const CROP_KEY = 'page';
 const NAME = /^[\w-]{1,64}$/;
 const HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
 export const SHOT_SECONDS = Object.freeze({ min: 1, max: 15 }); // a one-line preview stays small: 15 s is two engine windows
@@ -32,10 +42,10 @@ const deepFreeze = (v) => {
   return v;
 };
 
-const seconds = (value) => {
+const seconds = (value, least = SHOT_SECONDS.min) => {
   if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) throw invalid('This line has no length yet, so a 3D shot cannot be made for it.');
   if (value > SHOT_SECONDS.max) throw invalid(`This line is too long for a 3D shot (more than ${SHOT_SECONDS.max} seconds).`);
-  return Math.max(SHOT_SECONDS.min, Math.round(value * FPS) / FPS);
+  return Math.max(least, Math.round(value * FPS) / FPS);
 };
 
 const color = (brand) => {
@@ -59,21 +69,49 @@ function seatTime(asked, duration) {
   return Math.min(Math.max(frame, 1), frames - 1 - REPAIR_LATCH_FRAMES) / FPS;
 }
 
+/** The stop on the frame grid: the frame nearest to `asked`, after the motion and with the hold's frames after it. */
+function stopTime(asked, duration) {
+  const frame = Math.round(asked * FPS);
+  const first = Math.ceil(OBJECT_MOVE_S * FPS - 1e-6);
+  const last = Math.round(duration * FPS) - 1 - Math.ceil(OBJECT_HOLD_S * FPS - 1e-6);
+  return Math.min(Math.max(frame, first), last) / FPS;
+}
+
+const NO_OBJECT = 'This 3D shot has no checked number to show.';
+const markOk = (m) => Array.isArray(m) && m.length === 4 && m.every(Number.isFinite) && m[0] >= 0 && m[1] >= 0 && m[2] > 0 && m[3] > 0 && m[0] + m[2] <= 1 + 1e-6 && m[1] + m[3] <= 1 + 1e-6;
+const said = ({ label, value, text }) => ({ label, value, text });
+
+/** The params of a gauge or a comparison: what the scene draws, from a proven object (and for a comparison the marks on the crop). */
+function objectParams(action, object, crop, stopT) {
+  if (object?.type !== action) throw invalid(NO_OBJECT);
+  const common = { unit: object.unit, source: object.source, sourceId: object.sourceId, stopT };
+  if (action === 'gauge') {
+    return { label: object.label, value: object.value, text: object.text, ...common, range: [...object.range], ...(object.start ? { start: { value: object.start.value, text: object.start.text } } : {}) };
+  }
+  if (!markOk(crop?.marks?.a) || !markOk(crop?.marks?.b)) throw invalid('The two numbers could not be found on the page picture.');
+  return { ...common, a: said(object.a), b: said(object.b), shot: CROP_KEY, marks: { a: [...crop.marks.a], b: [...crop.marks.b] } };
+}
+
 /** The one beat that is the whole shot: the lit word (default) or the repair (its contact time, as the beat's param and its one event). */
-function beatOf({ action, narration, brand, duration, seatT }) {
+function beatOf({ action, narration, brand, duration, seatT, object, crop }) {
   const base = { id: 'b1', a: 0, b: duration, scene: SCENE, theme: 'paper', hero: true };
+  if (action in OBJECT_TEMPLATES) {
+    const stopT = stopTime(object?.stopT, duration);
+    return { ...base, params: { ...objectParams(action, object, crop, stopT), color: color(brand) }, events: [stopT] };
+  }
   if (action !== 'repair') return { ...base, params: { hero: heroWord(narration), color: color(brand) } };
   const seat = seatTime(seatT, duration);
   return { ...base, params: { color: color(brand), seatT: seat }, events: [seat] };
 }
 
 export function specFromLine(given) {
-  const { line, timing, brand, action, seatT } = given ?? {};
+  const { line, timing, brand, action, seatT, object, crop } = given ?? {};
   if (!line || typeof line.lineId !== 'string' || !NAME.test(line.lineId)) throw invalid('That line cannot be made as a 3D shot.');
   if (typeof line.narration !== 'string' || !line.narration.trim()) throw invalid('This line has no words, so a 3D shot cannot be made for it.');
-  if (action !== undefined && action !== 'repair') throw invalid('That action is not one a 3D shot can have.');
-  const duration = seconds(timing?.seconds);
-  const sceneFile = action === 'repair' ? REPAIR_SCENE_FILE : SCENE_FILE;
+  const isObject = typeof action === 'string' && Object.hasOwn(OBJECT_TEMPLATES, action);
+  if (action !== undefined && action !== 'repair' && !isObject) throw invalid('That action is not one a 3D shot can have.');
+  const duration = seconds(timing?.seconds, isObject ? OBJECT_MIN_SECONDS : SHOT_SECONDS.min);
+  const sceneFile = isObject ? `scenes/${action}.js` : action === 'repair' ? REPAIR_SCENE_FILE : SCENE_FILE;
   const spec = {
     version: 1,
     title: `Shot ${line.lineId}`,
@@ -81,7 +119,9 @@ export function specFromLine(given) {
     duration,
     size: [1080, 1920],
     scenes: { [SCENE]: sceneFile },
-    beats: [beatOf({ action, narration: line.narration, brand, duration, seatT })],
+    ...(action === 'compare' ? { assets: { [CROP_KEY]: CROP_FILE } } : {}),
+    beats: [beatOf({ action, narration: line.narration, brand, duration, seatT, object, crop })],
   };
-  return deepFreeze({ spec, files: [{ to: sceneFile, template: action === 'repair' ? REPAIR_TEMPLATE : TEMPLATE }] });
+  const template = isObject ? OBJECT_TEMPLATES[action] : action === 'repair' ? REPAIR_TEMPLATE : TEMPLATE;
+  return deepFreeze({ spec, files: [{ to: sceneFile, template }, ...(action === 'compare' ? [{ to: CROP_FILE, crop: true }] : [])] });
 }
