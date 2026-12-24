@@ -29,12 +29,12 @@ const sizeGroup = (step, top) => html`<div class="rec-size" role="group" aria-la
 /** The reading area. `pos` = { index, total }; `ui` = { sizeStep, sizeTop, wake }. */
 export function readView({ id, model, pos, ui }) {
   if (isDone(pos)) {
-    return html`<div class="rec-read">${where(pos)}<h2 class="rec-done">${R.doneTitle}</h2><p class="rec-sub">${R.doneBody}</p>
+    return html`<div class="rec-read" data-size="${ui.sizeStep}">${where(pos)}<h2 class="rec-done">${R.doneTitle}</h2><p class="rec-sub">${R.doneBody}</p>
 <div class="rec-nav"><button type="button" class="btn" data-act="back" aria-keyshortcuts="ArrowLeft">${icon('back', { small: true })}${R.readAgain}</button><a class="btn k" href="#/edit/${encodeURIComponent(id)}">${R.toEdit}${icon('arrow', { small: true })}</a></div></div>`;
   }
   const i = pos.index;
   const after = model.lines[i + 1];
-  return html`<div class="rec-read">${where(pos)}${cueLine(model.cues[i])}
+  return html`<div class="rec-read" data-size="${ui.sizeStep}">${where(pos)}${cueLine(model.cues[i])}
 <p class="rec-line" id="rec-line"${model.lang ? html` lang="${model.lang}"` : ''}>${lineText(model, i)}</p>
 ${after ? html`<p class="rec-next" aria-hidden="true"><span>${R.nextUp}</span> ${after}</p>` : ''}
 ${model.hasMarks ? html`<p class="rec-legend">${R.legend}</p>` : ''}${sizeGroup(ui.sizeStep, ui.sizeTop)}

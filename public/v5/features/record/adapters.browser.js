@@ -41,7 +41,7 @@ export const devices = Object.freeze({
       audio: { ...exact(micId), echoCancellation: true, noiseSuppression: true },
       video: camera ? { ...exact(camId), width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30 } } : false,
     });
-    if (!camera) addCard(stream);
+    try { if (!camera) addCard(stream); } catch (err) { for (const t of stream.getTracks()) t.stop(); throw err; }
     const found = lists(await md.enumerateDevices().catch(() => []));
     const used = (kind) => stream[kind]()[0]?.getSettings?.().deviceId ?? '';
     return { stream, ...found, micId: used('getAudioTracks'), camId: camera ? used('getVideoTracks') : '' };
@@ -64,7 +64,8 @@ export const recorder = Object.freeze({
     return {
       onError: (fn) => { onError = fn; },
       stop: () => new Promise((resolve) => {
-        const done = () => resolve({ blob: new Blob(chunks, { type: mime || 'video/webm' }), mime: mime || 'video/webm' });
+        const type = rec.mimeType || mime || 'video/webm'; // what the browser really wrote (Safari writes mp4)
+        const done = () => resolve({ blob: new Blob(chunks, { type }), mime: type });
         if (rec.state === 'inactive') { done(); return; }
         rec.onstop = done;
         rec.stop();

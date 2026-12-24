@@ -21,10 +21,13 @@ const ID = /^[\w-]{1,80}$/;
 const MODES = Object.freeze(['lines', 'prompter']);
 const message = (err) => [err?.message ?? String(err), err?.hint].filter(Boolean).join(' ');
 
+/** The selector that finds the control again after a redraw: its id, or its action (and its take), so the focus stays on the very same control. */
+const selectorOf = (el) => (el.id ? `#${el.id}` : el.dataset?.take ? `[data-act="${el.dataset.act}"][data-take="${el.dataset.take}"]` : el.dataset?.act ? `[data-act="${el.dataset.act}"]` : '');
+
 /** The part of the page (script or recorder) is drawn again; the control in use keeps the focus and the prompter keeps its place. */
 function repaint(view, ctl, prompter, parts) {
   const active = document.activeElement;
-  const keep = view.contains(active) ? (active.dataset?.act ? `[data-act="${active.dataset.act}"]` : active.id ? `#${active.id}` : '') : '';
+  const keep = view.contains(active) ? selectorOf(active) : '';
   const args = ctl.args();
   if (parts.includes('script')) view.querySelector('#rec-script').innerHTML = String(scriptPart(args));
   if (parts.includes('side')) view.querySelector('#rec-side').innerHTML = String(sidePart(args));
@@ -71,48 +74,65 @@ export async function mount(view, route) {
     view.removeAttribute('aria-busy');
     return () => {};
   }
-  view.innerHTML = loadingPage();
-  let detail;
-  try {
-    detail = await api('GET', `/api/content/${encodeURIComponent(id)}`);
-  } catch (err) {
-    view.innerHTML = failedPage(message(err), id);
+  let current = () => {};
+  let gone = false;
+  const still = () => !gone && window.location.hash.startsWith(`#/record/${id}`); // the page he asked for is still the one on screen
+  const reload = async () => { current = await run(); };
+
+  async function run() {
+    view.innerHTML = loadingPage();
+    let detail;
+    try {
+      detail = await api('GET', `/api/content/${encodeURIComponent(id)}`);
+    } catch (err) {
+      if (!still()) return () => {};
+      view.innerHTML = failedPage(message(err), id);
+      view.removeAttribute('aria-busy');
+      view.querySelector('[data-act="reload"]')?.addEventListener('click', reload);
+      return () => {};
+    }
+    if (!still()) return () => {}; // he went somewhere else while it loaded: the page is not drawn over his new one
     view.removeAttribute('aria-busy');
-    view.querySelector('[data-act="reload"]')?.addEventListener('click', () => mount(view, route));
-    return () => {};
+    const model = lineCues(detail);
+    if (!model.lines.length) {
+      view.innerHTML = plainPage({ text: R.empty, id });
+      return () => {};
+    }
+    return start(model);
   }
-  view.removeAttribute('aria-busy');
-  const model = lineCues(detail);
-  if (!model.lines.length) {
-    view.innerHTML = plainPage({ text: R.empty, id });
-    return () => {};
+
+  function start(model) {
+    const stop = new AbortController();
+    const live = (fn) => (...args) => { if (!stop.signal.aborted) fn(...args); }; // nothing is drawn after the page is left
+    let ctl;
+    const session = createSession({ ...real, makeUrl: (b) => URL.createObjectURL(b), revokeUrl: (u) => URL.revokeObjectURL(u), makeId: () => crypto.randomUUID(), now: () => performance.now(), onChange: live(() => ctl.sessionChanged()) });
+    const prompter = createPrompterRun({ box: () => view.querySelector('#rec-ptext'), raf: (fn) => requestAnimationFrame(fn), caf: (n) => cancelAnimationFrame(n), now: () => performance.now(), reduced: real.prefersLessMotion(), onChange: live(() => ctl.prompterChanged()) });
+    const wake = createWake({ request: real.wakeRequest, doc: document, onChange: live((s) => ctl.setWake(s)) });
+    const calls = editApi(api);
+    const storage = (() => { try { return window.localStorage; } catch { return null; } })();
+    ctl = createRecordController({
+      id, model, storage, session, prompter, wake, fullscreen: real.fullscreen,
+      upload: (line, takeId) => useTake({ session, calls, id, line, takeId, consent: true, makeFile: (blob, name, type) => new File([blob], name, { type }) }),
+      paint: live((parts) => repaint(view, ctl, prompter, parts)),
+      live: live((st) => patchLive(view, st)),
+      say: live((text) => { const el = view.querySelector('#rec-say'); if (el) el.textContent = text; }),
+      box: () => view.querySelector('#rec-script'), // full screen is taken on the box a redraw never replaces
+    });
+    view.innerHTML = recordView(ctl.args());
+    wireEvents(view, ctl, prompter, stop.signal);
+    const unguard = guardUnsaved({ register: leaveGuard.set, count: ctl.unsavedCount, ask: ctl.askLeave, win: window });
+    if (MODES.includes(route.params?.mode)) ctl.act('mode', { mode: route.params.mode });
+    wake.hold();
+    return () => {
+      stop.abort();
+      unguard();
+      prompter.stop();
+      session.close();
+      wake.release();
+      if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    };
   }
-  const stop = new AbortController();
-  let ctl;
-  const session = createSession({ ...real, makeUrl: (b) => URL.createObjectURL(b), revokeUrl: (u) => URL.revokeObjectURL(u), makeId: () => crypto.randomUUID(), now: () => performance.now(), onChange: () => ctl.sessionChanged() });
-  const prompter = createPrompterRun({ box: () => view.querySelector('#rec-ptext'), raf: (fn) => requestAnimationFrame(fn), caf: (n) => cancelAnimationFrame(n), now: () => performance.now(), reduced: real.prefersLessMotion(), onChange: () => ctl.prompterChanged() });
-  const wake = createWake({ request: real.wakeRequest, doc: document, onChange: (s) => ctl.setWake(s) });
-  const calls = editApi(api);
-  const storage = (() => { try { return window.localStorage; } catch { return null; } })();
-  ctl = createRecordController({
-    id, model, storage, session, prompter, wake, fullscreen: real.fullscreen,
-    upload: (line, takeId) => useTake({ session, calls, id, line, takeId, consent: true, makeFile: (blob, name, type) => new File([blob], name, { type }) }),
-    paint: (parts) => repaint(view, ctl, prompter, parts),
-    live: (st) => patchLive(view, st),
-    say: (text) => { const el = view.querySelector('#rec-say'); if (el) el.textContent = text; },
-    box: () => view.querySelector('#rec-stage'),
-  });
-  view.innerHTML = recordView(ctl.args());
-  wireEvents(view, ctl, prompter, stop.signal);
-  const unguard = guardUnsaved({ register: leaveGuard.set, count: ctl.unsavedCount, ask: ctl.askLeave, win: window });
-  if (MODES.includes(route.params?.mode)) ctl.act('mode', { mode: route.params.mode });
-  wake.hold();
-  return () => {
-    stop.abort();
-    unguard();
-    prompter.stop();
-    session.close();
-    wake.release();
-    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
-  };
+
+  current = await run();
+  return () => { gone = true; current(); };
 }
