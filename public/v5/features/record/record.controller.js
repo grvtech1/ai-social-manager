@@ -20,7 +20,7 @@ export function createRecordController({ id, truth = null, model, storage, sessi
   let wakeState = null;
   let fullMsg = '';
   let notes = Object.freeze({}); // take id -> what the server did with it (savedNote)
-  const structKey = () => JSON.stringify({ ...session.state(), level: 0, seconds: 0 });
+  const structKey = () => JSON.stringify({ ...session.state(), level: 0, seconds: 0, bytes: 0 }); // the clock, the level and the size are patched in place: a redraw under a press would swallow Stop
   let lastKey = structKey();
 
   // A voice-only take is a narration: one for the whole script, read through in either mode. A camera take is of the line on screen.
@@ -136,6 +136,10 @@ export function createRecordController({ id, truth = null, model, storage, sessi
       paint(['side']);
       return promise;
     },
+    /** The tab went to the background: with nothing being recorded the camera and microphone go off (one press turns them on again). */
+    hidden(isHidden) { if (isHidden && !['recording', 'counting'].includes(session.state().phase)) session.release(); },
+    /** The page is being left (or put to sleep): the camera and microphone go off whatever is happening. */
+    pageHide() { session.release(); },
     sessionChanged() {
       const key = structKey();
       if (key === lastKey) { live(session.state()); return; }

@@ -131,6 +131,8 @@ export async function mount(view, route) {
     const unguard = guardUnsaved({ register: leaveGuard.set, count: ctl.unsavedCount, ask: ctl.askLeave, win: window });
     if (MODES.includes(route.params?.mode)) ctl.act('mode', { mode: route.params.mode });
     wake.hold();
+    document.addEventListener('visibilitychange', () => ctl.hidden(document.hidden), { signal: stop.signal });
+    window.addEventListener('pagehide', () => ctl.pageHide(), { signal: stop.signal });
     return () => {
       stop.abort();
       unguard();

@@ -168,6 +168,31 @@ test('level and clock changes patch the page; anything else redraws the recorder
   assert.deepEqual(r.painted.at(-1), ['side']);
 });
 
+test('the size growing every second only patches the clock text: the Stop button is never rebuilt under a press', () => {
+  const r = rig();
+  r.setState(C.recording(C.ready(C.asking(C.initial()), { mics: [], cams: [], micId: '', camId: '' })));
+  r.ctl.sessionChanged();
+  const base = r.painted.length;
+  for (const bytes of [1e6, 2e6, 55e6]) { r.setState(C.progress(r.session.state(), 3, bytes)); r.ctl.sessionChanged(); }
+  assert.equal(r.painted.length, base);
+});
+
+test('a hidden page lets the camera and microphone go unless it is recording; leaving the page always does', () => {
+  const r = rig();
+  r.ctl.hidden(false);
+  assert.ok(!r.calls.includes('release'), 'visible: nothing');
+  r.ctl.hidden(true);
+  assert.equal(r.calls.filter((c) => c === 'release').length, 1, 'hidden and idle: off');
+  r.setState(C.recording(C.ready(C.asking(C.initial()), { mics: [], cams: [], micId: '', camId: '' })));
+  r.ctl.hidden(true);
+  assert.equal(r.calls.filter((c) => c === 'release').length, 1, 'hidden while recording: kept on');
+  r.setState(C.counting(r.session.state(), 3));
+  r.ctl.hidden(true);
+  assert.equal(r.calls.filter((c) => c === 'release').length, 1, 'hidden during the count: kept on');
+  r.ctl.pageHide();
+  assert.equal(r.calls.filter((c) => c === 'release').length, 2, 'pagehide: always off');
+});
+
 test('source choice, device choice and the fix buttons call the session', async () => {
   const r = rig();
   r.ctl.act('source', { source: 'camera' });
