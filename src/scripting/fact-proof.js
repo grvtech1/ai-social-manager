@@ -8,6 +8,7 @@
 // videos warned "not in its source" for figures on pages the app had read 6,000 characters of, or not at all).
 import { quoteFits, sourceText, textState } from '../research/source-words.js';
 import { matchClaim, spokenFigures } from './claim-match.js';
+import { lowerWords, passageFault } from './claim-credit.js';
 import { backs, datesIn, figuresIn, numbersIn, ratesIn, rsGoesOn, sameFigure, small, specificFigure, workedOut } from '../research/figures.js';
 
 export { datesIn, numbersIn } from '../research/figures.js';
@@ -19,11 +20,8 @@ const ZONES_MS = [-8 * 3_600_000, 5.5 * 3_600_000];
 const QUOTE_MAX = 300;
 const SENTENCE_REACH = 5_000; // how far from i a sentence's start and end are looked for, however long the page
 
-/**
- * The sentence of `text` around position i, for a quote to show and highlight: its first QUOTE_MAX characters, word for word.
- * Always from the first word: a quote cut in from the middle can drop the "not" before its figure and pass as proof.
- */
-function sentenceAt(text, i) {
+/** Where the sentence of `text` around position i starts and ends: [start, end]. */
+function sentenceSpan(text, i) {
   const from = Math.max(0, i - SENTENCE_REACH);
   const part = text.slice(from, i + SENTENCE_REACH);
   const at = i - from;
@@ -31,7 +29,19 @@ function sentenceAt(text, i) {
   const breaks = [...part.matchAll(/\.(?= )|\n/g)].map((m) => m.index).filter((x) => !rsGoesOn(text, from + x + (part[x] === '.' ? 1 : 0)));
   const start = breaks.findLast((x) => x <= at) ?? -1;
   const end = breaks.find((x) => x >= at);
-  return part.slice(start + 1, end === undefined ? part.length : end + 1).trim().slice(0, QUOTE_MAX);
+  return [from + start + 1, from + (end === undefined ? part.length : end + 1)];
+}
+
+/**
+ * The sentence of `text` around position i, for a quote to show and highlight: its first QUOTE_MAX characters, word for word.
+ * Always from the first word: a quote cut in from the middle can drop the "not" before its figure and pass as proof.
+ */
+const sentenceAt = (text, i) => text.slice(...sentenceSpan(text, i)).trim().slice(0, QUOTE_MAX);
+
+/** The whole sentence around a figure that starts at i, and the page on either side of it (claim-credit.js reads them). */
+function passageAt(text, i) {
+  const [start, end] = sentenceSpan(text, i);
+  return { text: text.slice(start, end), at: i - start, before: text.slice(Math.max(0, start - SENTENCE_REACH), start), after: text.slice(end, end + SENTENCE_REACH) };
 }
 
 /** True when a source was published on a claim's date ("OpenAI launched Dots on 29 September": the story of that day). */
@@ -54,11 +64,12 @@ function unreadWhy(src, ev) {
 }
 
 const VERIFIED = new Set(['found', 'elsewhere', 'worked']);
-// A figure in a sentence that says something else than the claim earns no proof: only `exact` keeps credit, every other match
-// moves the figure to `review`. Two exceptions (lead decisions D-A4-1, D-A4-2): `unsupported` stays a find (the sentence has no action
-// or name to compare, e.g. a table row: nothing speaks against the figure), and `translated` ("sau" said, "100" printed) stays a find
-// with a note for a person.
+// A figure in a sentence that says something else than the claim earns no proof: every match but these moves the figure to `review`.
+// `unsupported` (lead decision D-A4-1) only says that the two share too few words to compare, e.g. a table row or a Hinglish claim, and
+// `translated` (D-A4-2) that "sau" is said and "100" printed (a find with a note for a person). None of the three is proof by itself:
+// the passage must also give the same thing and the same action for the figure (passageFault, claim-credit.js).
 const KEEPS_CREDIT = new Set(['exact', 'unsupported', 'translated']);
+const PLACES_MAX = 200; // places of one figure read on a page: a page that repeats a number for ever does not stall QC
 const ROUNDS = 4;
 const shownFigures = (row) => row.facts.filter((x) => x.fact.kind === 'number' && VERIFIED.has(x.state)).map((x) => x.fact);
 
@@ -84,7 +95,9 @@ function readers(pkg, evidenceById) {
   const pageOf = (sid) => {
     if (!pages.has(sid)) {
       const text = sourceText(evOf(sid));
-      pages.set(sid, { text, figures: figuresIn(text, { spelled: true }), marked: new Set(numbersIn(text).map((g) => g.index)), dates: datesIn(text) });
+      let words = null;
+      const lower = () => { words ??= lowerWords(text); return words; };
+      pages.set(sid, { text, lower, figures: figuresIn(text, { spelled: true }), marked: new Set(numbersIn(text).map((g) => g.index)), dates: datesIn(text) });
     }
     return pages.get(sid);
   };
@@ -96,22 +109,25 @@ function readers(pkg, evidenceById) {
 const backsDigit = (page, g, f) => !small({ ...f, digits: String(f.digits ?? f.value) }) || page.marked.has(g.index) || (!!f.unit && g.unit === f.unit);
 
 /**
- * The first place a fact is in the sources whose sentence backs the claim (`claim`: the claim's sentence of the fact); else the first
- * place whose sentence does not (with why): { sid, at, why? }.
+ * The first place a fact is in the sources whose sentence backs the claim (`claim`: the claim's sentence of the fact, passageAt); else a
+ * place whose sentence does not (with why), the first that is about the claim before one that only has the number: { sid, at, why? }.
  */
 function locate(r, f, sids, claim, lang) {
   let flagged = null;
+  let numberOnly = null;
   for (const sid of sids) {
     const page = r.pageOf(sid);
     const hits = f.kind === 'number' ? page.figures.filter((g) => backs(g, f) && backsDigit(page, g, f)) : page.dates.filter((x) => sameDay(x, f));
-    for (const hit of hits) {
-      const m = matchClaim({ claim, excerpt: sentenceAt(page.text, hit.index), lang });
-      if (KEEPS_CREDIT.has(m.match)) return { sid, at: hit.index };
-      flagged ??= { sid, at: hit.index, why: m.why };
+    for (const hit of hits.slice(0, PLACES_MAX)) {
+      const m = matchClaim({ claim: claim.text.trim().slice(0, QUOTE_MAX), excerpt: sentenceAt(page.text, hit.index), lang });
+      const fault = KEEPS_CREDIT.has(m.match) ? passageFault({ claim, fact: f, place: passageAt(page.text, hit.index), hit, page, lang }) : { why: m.why, near: true };
+      if (!fault) return { sid, at: hit.index };
+      const place = { sid, at: hit.index, why: fault.why };
+      if (fault.near) flagged ??= place; else numberOnly ??= place;
     }
     if (f.kind === 'date' && publishedOn(r.evOf(sid), f)) return { sid, at: -1 };
   }
-  return flagged;
+  return flagged ?? numberOnly;
 }
 
 /**
@@ -119,7 +135,7 @@ function locate(r, f, sids, claim, lang) {
  * places have a sentence that says something else, else pending. An exact place in any source earns the credit, whatever the others say.
  */
 function resolveFact(r, c, fact, others, lang) {
-  const clause = sentenceAt(c.text, fact.index);
+  const clause = passageAt(c.text, fact.index);
   const own = locate(r, fact, c.sourceIds, clause, lang);
   if (own && !own.why) return { fact, state: 'found', ...own };
   // A stated rate's figure ("₹94.96" in "$1 = ₹94.96") stands only on the claim's own sources (the rate's page).
@@ -142,7 +158,9 @@ function resolveFigure(r, c, fact, others, lang) {
 function resolveClaim(r, pkg, c, lang) {
   const others = pkg.sources.map((s) => s.id).filter((sid) => !c.sourceIds.includes(sid));
   const digitFacts = numbersIn(c.text).map((n) => ({ kind: 'number', ...n }));
-  const spokenFacts = lang === 'en' ? [] : spokenFigures(c.text).map((n) => ({ kind: 'number', spoken: true, ...n }));
+  // counts: the unit and the next word of a figure said in words ("sau percent", "sau rupaye"), read as if it were in digits
+  const countsOf = (n) => { const [g] = figuresIn(`${n.value}${c.text.slice(n.index + n.text.length)}`); return { unit: g?.unit ?? '', next: g?.next ?? '' }; };
+  const spokenFacts = lang === 'en' ? [] : spokenFigures(c.text).map((n) => ({ kind: 'number', spoken: true, ...n, counts: countsOf(n) }));
   const overlap = (x, y) => x.index < y.index + y.text.length && y.index < x.index + x.text.length;
   // "20 hazaar" is one figure: the digit 20 is only a piece of it. "2.5 lakh" has the same value as its digit figure: the digit fact stands, once.
   const digits = digitFacts.filter((d) => !spokenFacts.some((n) => overlap(d, n) && !n.values.includes(d.value)));

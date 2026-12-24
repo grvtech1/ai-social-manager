@@ -3,7 +3,7 @@
 // not "reported 12 bugs", "OpenAI" is not "Anthropic", "has not fixed" is not "fixed". Only `exact` earns proof credit;
 // every other answer is a flag. The word lists are explicit on purpose: extend them only with a test.
 import { backs, countedWord, datesIn, figuresIn, hasPart, isYear, maskCommas, mayBeYear, numbersIn, partsIn, RS_GOES_ON, sameFigure, sameKind, small, spelledIn } from '../research/figures.js';
-import { termsOf } from '../research/fact-match.js';
+import { stem, termsOf } from '../research/fact-match.js';
 
 // Past-tense verbs whose meaning must not slide. Each group has one opposite group: a script that says "fixed" where
 // the source says "reported" claims more than the source shows.
@@ -203,6 +203,31 @@ const startsSentence = (text, index) => {
 };
 // a spaced base needs a capital, and a plain capitalised word that only starts the sentence ("Cost 20") is a name only with a dotted version or a tier ("Llama 3.1 70B")
 const spacedBase = (m, text) => /[A-Z]/.test(m[1]) && (/[A-Z]/.test(m[1].slice(1)) || m[2].includes('.') || m[4] !== '' || !startsSentence(text, m.index));
+
+// "a fix", "to fix", "can fix": the word before says that nothing is done yet, or that it is a noun
+const NOT_DONE_YET = new Set(['a', 'an', 'the', 'no', 'any', 'for', 'to', 'be', 'will', 'would', 'shall', 'can', 'could', 'may', 'might', 'should', 'must']);
+const BEFORE_FIGURE = new Set(['more', 'less', 'than', 'over', 'about', 'around', 'nearly', 'almost', 'up', 'to', 'at', 'least', 'all', 'the', 'these', 'some']);
+
+/**
+ * The audited actions a text says are done or going on, in English or with a Hinglish ending: groups, a Map of group -> the word as said ("fixed",
+ * "reporting"). "fixes" and "report" count only right before a figure ("fixes 100 bugs"): elsewhere they may be nouns. others: verbs of no group.
+ * matchClaim reads past forms only; the credit check (claim-credit.js) needs the others too, as a page says "reporting 100 bugs".
+ */
+export function actionsIn(text) {
+  const words = (normal(text).match(/[a-z][a-z']*|\d[\d,.]*/g) ?? []).map(bare);
+  const figureNext = (i) => { let k = i + 1; while (BEFORE_FIGURE.has(words[k])) k += 1; return /^\d/.test(words[k] ?? ''); };
+  const groups = new Map();
+  words.forEach((w, i) => {
+    if (NOT_DONE_YET.has(words[i - 1])) return;
+    const past = own(GROUP_OF, w) ?? own(GROUP_OF, own(HINGLISH_VERBS, own(ING_VERBS, w)));
+    const group = past ?? (figureNext(i) ? own(GROUP_OF, own(HINGLISH_VERBS, stem(w))) : undefined);
+    if (group && !groups.has(group)) groups.set(group, w);
+  });
+  return { groups, others: words.filter((w) => isAction(w) && !groupOf(w) && !PIECE_WORDS.has(w)) };
+}
+
+/** True when the text has a "not" ("never", "nahi", "unfixed"). */
+export const negatedIn = (text) => wordsOf(text).some(isNegator); // hinglish-ok: negation words read in scripts, not UI text
 
 /** The model versions of a text: [{ base, version, tier, text, index, end }], base lower case, tier as words ("pro", "70b"). */
 function versionsIn(text) {

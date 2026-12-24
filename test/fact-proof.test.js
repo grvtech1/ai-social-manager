@@ -255,8 +255,9 @@ test('claimProof: a whole sentence lends no count to a price', () => {
 test('claimProof: a long sentence is quoted from its first word, so a far "not" is never cut off', () => {
   const filler = 'including its cloud unit, its devices arm and its advertising business, '.repeat(8);
   const sentence = `Acme has not, ${filler}added 2,999 new users in March.`;
-  const { quote } = rsProof('Acme added 2,999 new users in March', `Acme sells plans. ${sentence} Next.`);
-  assert.equal(quote, sentence.slice(0, 300).trim());
+  const proof = rsProof('Acme added 2,999 new users in March', `Acme sells plans. ${sentence} Next.`);
+  assert.equal(proof.status, 'review', 'the sentence says it was not added, also when its "not" is far from the figure');
+  assert.equal(proof.review[0].quote, sentence.slice(0, 300).trim());
 });
 
 test('claimProof: a long sentence with its figure early keeps its first words', () => {
