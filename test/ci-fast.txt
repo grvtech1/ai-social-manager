@@ -43,6 +43,8 @@ test/animated-cards.test.js
 test/api-ai-picks.test.js
 test/api-content-script-quality.test.js
 test/api-editor-ai-pass.test.js
+test/w43-cleanup.test.js
+test/w43-copy.test.js
 test/api-editor-history-flag.test.js
 test/api-editor-resources.test.js
 test/api-editor-window.test.js

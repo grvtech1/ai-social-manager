@@ -10,6 +10,8 @@
 .ehead h1 { font-size: 30px; font-weight: 900; letter-spacing: -.02em; line-height: 1.1; }
 .ehead .hl { min-width: 0; flex: 1 1 420px; }
 .ehead .row { display: flex; gap: 10px; flex-wrap: wrap; justify-content: flex-end; }
+.ehead .row .btn { min-height: 44px; }
+.ehead .row .btn:hover { transform: none; box-shadow: 0 2px 0 var(--ink); }
 .ehead .confirm { max-width: 460px; }
 .eband { margin-bottom: 12px; }
 .eband .btn { margin-left: auto; }

@@ -10,7 +10,6 @@ import { mixOf, placeOf, soundOn } from './controls.model.js';
 const E = STRINGS.edit;
 const NAMES = STRINGS.post.platform;
 const LIST = new Intl.ListFormat('en', { style: 'long', type: 'conjunction' });
-const RECORDING_NOTE = 'Lines from your recording'; // src/content/recording-start.js
 const OPEN_POSTS = new Set(['pending', 'scheduled', 'uploading', 'scheduled_remote', 'processing_remote', 'needs_reconciliation']);
 
 const freezeAll = (o) => Object.freeze(o);
@@ -59,16 +58,18 @@ export function screenState(raw) {
   // A stale draft's history, changes and undo steps belong to the older version, not to what the screen shows: none of it counts.
   const history = !stale && Array.isArray(editor?.history) ? editor.history : [];
   const versionId = detail?.version?.id ?? item.current_version_id ?? null;
-  const version = (detail?.versions ?? []).find((v) => v.id === versionId);
-  const linesVersion = version?.created_by === 'system' && String(version.change_note ?? '').startsWith(RECORDING_NOTE);
   const draft = freezeAll({ rev: editor?.rev ?? 0, dirty: !stale && Boolean(editor?.dirty), stale, canUndo: !stale && Boolean(editor?.canUndo), canRedo: !stale && Boolean(editor?.canRedo), history });
-  const hasEdits = Boolean(pkg?.takePlan?.wordCuts?.length || pkg?.editSettings?.inserts?.length);
   const post = fromDetail({ detail, accounts: raw.accounts ?? null, settings: raw.settings ?? {}, posts: raw.posts ?? [] });
+  // Older AI edits stay in the regular history. Use plain Undo to take one back.
   const aiApplied = aiStillIn(history);
-  // The server runs the pass only on a clean draft of his recording with no cuts or inserts yet, at least one kept
-  // sentence (with its take) and words in the take (editor-ai-pass.js).
   const keptLine = (pkg?.takePlan?.lines ?? []).some((l) => l.status === 'kept' && l.takeId);
-  const aiCanRun = recording && mode === 'ready' && keptLine && Boolean(take?.words.length) && !aiApplied && !draft.dirty && !draft.stale && !hasEdits;
+  const active = history.filter(h => h.applied);
+  const step = active.findLast(h => h.kind === 'cleanup');
+  const cleanup = freezeAll({
+    applied: Boolean(step), summary: step?.summary,
+    canUndo: Boolean(step) && active.at(-1) === step,
+    canRun: !step && mode === 'ready' && keptLine && !stale,
+  });
   return freezeAll({
     raw,
     id: item.id ?? null,
@@ -80,18 +81,14 @@ export function screenState(raw) {
     pkg,
     take,
     draft,
-    rules: pauseRules(takes?.pauses?.face),
+    rules: pauseRules(pkg?.takePlan?.pauseScales?.face ?? takes?.pauses?.face),
     speed: Number(pkg?.takePlan?.speed ?? takes?.speed ?? 1) || 1,
     approved: (detail?.approvals ?? []).some((a) => a.decision === 'approved' && !a.revoked_at && a.version_id === versionId),
     scheduled: (detail?.posts ?? []).some((p) => OPEN_POSTS.has(p.state)),
     renderBlock: (preflight?.checks ?? []).find((c) => c.id === 'disk' && c.level === 'block')?.message ?? '',
     editExists: item.state_reason === E.editExists,
     aiApplied,
-    aiAny: history.some((h) => h.kind === 'ai-pass'),
-    aiCanRun,
-    // On open only on a draft nobody wrote yet (rev 0): every write moves rev on and Reset does not set it back, so
-    // after his Reset the pass waits for his "Run AI edit".
-    autoRun: aiCanRun && linesVersion && draft.rev === 0 && !history.length,
+    cleanup: recording ? cleanup : null,
     captions: captionChoice(pkg),
     // Editor 3a + 3b: the caption place button, his sound levels, and which sounds this video has.
     place: placeOf(pkg),

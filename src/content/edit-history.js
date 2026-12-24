@@ -72,7 +72,7 @@ export function checkBatch(input) {
 }
 
 /** Markers only the server sets on a batch entry (never from a request): the AI first pass and its "Undo AI edit" inverse. */
-export const BATCH_KINDS = Object.freeze(['ai-pass', 'ai-undo']);
+export const BATCH_KINDS = Object.freeze(['ai-pass', 'ai-undo', 'cleanup', 'cleanup-undo']);
 
 /** The ONE log entry of a batch whose effective steps are [{ command, before, after }]: the first command with the first before and the last after. */
 export function batchEntry(steps, { by, why, at, batchId, kind = null }) {
@@ -132,7 +132,8 @@ function kindsOf(entries, { start, end }) {
 function stepItem(entries, step, cursor) {
   const first = entries[step.start];
   const kind = BATCH_KINDS.includes(first.kind) ? { kind: first.kind } : {};
-  return { type: first.command.type, at: first.at, applied: step.end <= cursor, by: authorOf(first), why: whyOf(first), commandKinds: kindsOf(entries, step), ...kind };
+  return { type: first.command.type, at: first.at, applied: step.end <= cursor, by: authorOf(first), why: whyOf(first), commandKinds: kindsOf(entries, step), ...kind,
+    ...(first.kind === 'cleanup' && first.summary ? { summary: first.summary } : {}) };
 }
 
 /** The cheap list for the API, one item per step: type (its first command), at, applied, by, why, commandKinds. Never reads a snapshot. */

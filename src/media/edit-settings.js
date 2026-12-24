@@ -14,7 +14,11 @@ export function withEditSettings(settings, pkg) {
     if (key === 'captions' && override.kinetic) production.captions.kinetic = { ...settings.production.captions?.kinetic, ...override.kinetic };
   }
   // Editor 3b: his voice / music / effects trims, read by the sound graph (audio-mix.js); only present when he set one.
-  if (edits.mix) production.mix = { ...edits.mix };
+  if (edits.mix) {
+    const { levelVoice, ...levels } = edits.mix;
+    if (levelVoice) production.cleanup = { ...production.cleanup, enabled: true };
+    if (Object.keys(levels).length) production.mix = levels;
+  }
   return { ...settings, production };
 }
 
