@@ -1,12 +1,12 @@
 // App v5 P1A (PR 2): the Post screen renderers. Pure: model in, markup out (core/html.js escapes every value). No style attributes.
 import { html } from '../../core/html.js';
 import { linked } from '../../ui/text-links.js';
-import { pointed } from './post.links.js';
 import { aiPick } from '../../ui/ai-pick.js';
 import { icon } from '../../ui/icons.js';
 import { STRINGS, fmt } from '../../strings/en.js';
 import { CROP_WORDS } from '../../strings/cover-crops.js';
 import { decide } from '../../strings/en.decide.js';
+import { PLAN } from '../../strings/en.post-plan.js';
 import { LIMITS } from './caption.model.js';
 import { ownFile } from '../../core/own-path.js'; // only this app's own files (/files/...) are loaded as media; any other address shows none
 
@@ -124,19 +124,16 @@ export function stageTrackView(now = P.stageNames.length - 1, { links = {}, done
 export const postTopView = ({ title, lang = '', id = null, make = false, done = null }) => html`<div class="ptop"><a class="back" href="#/videos">${icon('back', { small: true })}${P.back}</a><h1 class="vt"${lang ? html` lang="${lang}"` : ''}>${title}</h1>${stageTrackView(undefined, { links: stageLinks({ id, make }), done })}${id ? html`<span class="plinks">${make ? html`<a class="back to-make" href="#/make/${encodeURIComponent(id)}">${icon('back', { small: true })}${P.backToMake}</a>` : ''}<a class="back to-edit" href="#/edit/${encodeURIComponent(id)}">${icon('pen', { small: true })}${P.backToEdit}</a></span>` : ''}</div>`;
 
 /**
- * The head: "Ready to post", one line, the one main button (its label = what it does), why it is off, and the "what happened" chip.
- * note = where the filled-in day came from. done = no platform can take the video and its posts are shown below: no button at all, so nothing offers to post it again.
+ * The head: "Ready to post" (or not yet, while something holds the button), one line, and where the filled-in day came from (note). The button
+ * and its sentence are in the bar (goView, plan.view.js). done = no platform can take the video and its posts are shown below: there is no
+ * bar at all then, so nothing offers to post it again, and what happened is said here.
  */
-export function headView({ line, action, busy = false, held = false, done = false, stopped = '', id = null, note = '' }) {
+export function headView({ line, action, done = false, stopped = '', note = '' }) {
   if (done || stopped) {
     return html`<section class="phead"><div><h2>${stopped ? decide.stopped.head : P.doneHeading}</h2><p class="line">${stopped || P.doneLine}</p></div>
 <div class="acts"><span id="post-done" role="status" tabindex="-1" aria-live="polite"></span></div></section>`;
   }
-  const off = action.disabled || busy || held;
-  const attrs = off ? html` disabled${action.reason ? html` aria-describedby="post-why"` : ''}` : '';
-  return html`<section class="phead"><div><h2>${P.heading}</h2><p class="line">${line}</p>${note ? html`<p class="from-home">${note}</p>` : ''}</div>
-<div class="acts"><button type="button" class="btn k" id="post-go"${attrs}>${icon(action.mode === 'now' ? 'send' : 'cal', { small: true })}${busy ? P.sending : action.label}</button>
-${action.disabled && action.reason ? html`<p class="why" id="post-why">${pointed(action.reason, id)}</p>` : ''}<span id="post-done" role="status" tabindex="-1" aria-live="polite"></span></div></section>`;
+  return html`<section class="phead"><div><h2>${action.disabled ? PLAN.notYet : P.heading}</h2><p class="line">${line}</p>${note ? html`<p class="from-home">${note}</p>` : ''}</div></section>`;
 }
 
 /** The 3 platform rows: logo, name, note or reason, the On/Off switch in words; Facebook's "Make the Facebook version" when it can. */

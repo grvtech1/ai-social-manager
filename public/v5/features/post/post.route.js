@@ -1,7 +1,6 @@
 // App v5 P1A (PR 2): the Post screen (#/post/<contentId>). Browser only: loads the existing API answers, draws the pure views and
 // wires the clicks. Every message is set through textContent; every markup string comes from the escaping views.
 import { api } from '../../../v2/core/dom.js';
-import { html } from '../../core/html.js';
 import { STRINGS, fmt } from '../../strings/en.js';
 import { platformRows, togglePlatform, mainAction, doneText, whenLabel, slotOnClick } from './post.model.js';
 import { fromDetail, headLine } from './post.data.js';
@@ -14,14 +13,20 @@ import { createDraftWriter } from '../../core/draft-writer.js';
 import { coverChoices, coverLine, coverUndo } from './cover.model.js';
 import { createCoverMaker } from './cover-maker.js';
 import { trialView, trialPick } from './trial.view.js';
-import { coverRequest, coverOptionsView, newRunSince, formOf, MAKE_LABELS } from './cover-options.js';
+import { newRunSince } from './cover-options.js';
+import { drawOptions, readOptions } from './cover-box.js';
 import { postTopView, doneSteps, headView, platformsView, whenView, previewView, captionView, coverView } from './post.view.js';
+import { goLine, goNotes, planRows } from './plan.model.js';
+import { goView } from './plan.view.js';
+import { createPlanDraw } from './plan.draw.js';
+import { PAGE_CLASS, plainPage, postPage } from './page.view.js';
 import { loadPost, loadCovers, loadCoverPicks, postApi } from './post.api.js';
 import { createAfterWire } from './after-post.wire.js';
 import { createDecideWire, stoppedLine, reasonNoOk } from './decide.wire.js';
 import { anyInFlight, mayPress } from './post.gate.js';
 import { createCatchUpWire } from './catch-up.wire.js';
 import { createFbCutWire } from './fb-cut.wire.js';
+import { createCoverWire } from './cover.wire.js';
 import { createWriteGuard, lostReply } from '../../core/write-guard.js';
 import { WRITE } from '../../strings/en.write.js';
 import { focusInPlace } from '../../core/focus-in-place.js';
@@ -33,19 +38,10 @@ const ID = /^[\w-]{1,80}$/;
 const EDITABLE = Object.freeze(['instagram', 'youtube']); // the caption tabs with their own words (Facebook uses Instagram's)
 const why = (err) => [err?.message ?? String(err), err?.hint].filter(Boolean).join(' ');
 
-const SKELETON = String(html`<div class="wrap post-page"><div id="p-top"></div><div id="p-head"></div><div id="p-states"></div><p class="say" id="p-after-say" role="status" aria-live="polite" tabindex="-1"></p><div id="p-catch"></div><p class="say" id="p-catch-say" role="status" aria-live="polite" tabindex="-1"></p><p class="say" id="p-decide-say" role="status" aria-live="polite" tabindex="-1"></p>
-<div class="pgrid"><aside class="pv" id="p-preview" aria-label="${P.preview}"></aside>
-<section class="box" id="p-where"><h3 class="sh">${P.where}</h3><div id="p-plats"></div><p class="say" id="p-plats-say" tabindex="-1" role="status" aria-live="polite"></p>
-<div id="p-fbcut"></div><p class="say" id="p-fb-say" role="status" aria-live="polite" tabindex="-1"></p>
-<div id="p-cover-box"><h3 class="sh">${V.title} <span>${V.note}</span></h3><div id="p-cover"></div><div id="p-cover-opts"></div></div></section>
-<section class="box" id="p-edit"><h3 class="sh">${C.title}</h3><div id="p-cap"></div><div id="p-when-box"><h3 class="sh">${P.when}</h3><div id="p-when"></div></div></section></div><div id="p-decide"></div></div>`);
-
-const plainPage = (text) => String(html`<div class="wrap post-page"><div class="board-state" role="alert"><span>${text}</span><a class="btn sm" href="#/videos">${P.back}</a></div></div>`);
-
 export async function mount(view, route) {
   const id = route.rest[0];
   if (!id || !ID.test(id)) {
-    view.innerHTML = plainPage(P.noId);
+    view.innerHTML = String(plainPage(P.noId));
     view.removeAttribute('aria-busy');
     return () => {};
   }
@@ -60,9 +56,10 @@ export async function mount(view, route) {
   let alive = true;
   let root = null; // this screen's top element: gone from the view = another screen is shown, so nothing more is drawn
   const here = () => alive && Boolean(root) && view.contains(root);
+  // open = the decision he pressed Change on (a row that needs him is open as well, plan.model.js)
   let st = { raw: null, data: null, rows: [], choice: 'slot', picked: { date: '', time: '' }, homeDay: '', busy: false, done: '', error: '', fbBusy: false,
     covers: null, coverPick: null, canWrite: null, coverStep: 'edit', coverPending: null, coverBusy: false, coverError: '', coverMaking: false,
-    tab: 'instagram', trial: '', typed: null, capStep: 'edit', capBusy: false, capError: '', notice: null };
+    tab: 'instagram', trial: '', typed: null, capStep: 'edit', capBusy: false, capError: '', notice: null, open: '' };
   const set = (patch) => { st = { ...st, ...patch }; };
   // W1.4: unsaved caption typing is kept in the browser and comes back when this video is opened again.
   const drafts = createDrafts({ storage: browserStorage() });
@@ -74,10 +71,17 @@ export async function mount(view, route) {
   const changed = () => EDITABLE.some((k) => captionChanged(st.data.pkg, k, st.typed[k])); // any tab typed but not saved
   const action = () => mainAction({ rows: st.rows, choice: st.choice, slot: st.data.slot, picked: st.picked, tz: st.data.tz, now: Date.now(), approvalId: st.data.approvalId, captionDirty: changed(), noOk: reasonNoOk(st.raw?.detail), trial: trialPick(st.raw?.accounts ?? null, st.trial) });
   const done = () => postingDone(st.rows, st.data.states, st.data.closed);
+  const chosen = () => ({ rows: st.rows, choice: st.choice, slot: st.data.slot, picked: st.picked, tz: st.data.tz, now: Date.now(), trial: trialPick(st.raw?.accounts ?? null, st.trial), rules: st.data.rules });
+  const rowsOnPage = createPlanDraw($);
+  const drawPlan = () => rowsOnPage(planRows({ ...chosen(), covers: st.covers, coverMaking: st.coverMaking, coverNeeds: st.coverStep === 'warn' || Boolean(st.coverError),
+    typed: st.typed, lang: st.data.lang, unsaved: changed(), captionNeeds: st.capStep === 'warn' || st.capBusy || Boolean(st.capError || st.notice), open: st.open }));
   function drawHead() {
     const stopped = stoppedLine(st.raw?.detail); // rejected or cancelled: no post button, nothing to set up
-    $('#p-head').innerHTML = String(headView({ line: headLine(st.rows), action: action(), busy: st.busy, held: Boolean(postHold), done: done(), stopped, id, note: homeDayNote({ day: st.homeDay, choice: st.choice, picked: st.picked }) }));
-    $('#p-when-box').hidden = done() || Boolean(stopped);
+    const over = done() || Boolean(stopped);
+    $('#p-head').innerHTML = String(headView({ line: headLine(st.rows), action: action(), done: done(), stopped, note: homeDayNote({ day: st.homeDay, choice: st.choice, picked: st.picked }) }));
+    $('#p-go').innerHTML = over ? '' : String(goView({ line: goLine(chosen()), notes: goNotes(chosen()), action: action(), busy: st.busy, held: Boolean(postHold), id }));
+    drawPlan();
+    $('#p-when-box').hidden = over;
     $('#p-edit').hidden = $('#p-cover-box').hidden = settled(st.rows, st.data.states, st.data.closed) || Boolean(stopped);
     $('#p-where').hidden = Boolean(stopped);
     const msg = $('#post-done');
@@ -91,30 +95,14 @@ export async function mount(view, route) {
     $('#p-cover').innerHTML = String(coverView(coverChoices(st.covers), { step: st.coverStep, error: st.coverError, canMake: Boolean(st.data.renderId), making: st.coverMaking, busy: st.coverBusy, pickId: st.coverPick?.pickId ?? null, canUndo: st.canWrite !== false }));
     const undo = $('#p-cover [data-undo]');
     if (undo) undo.disabled = st.coverBusy;
-    drawCoverOpts();
+    drawOptions($('#p-cover-opts'), { renderId: st.data.renderId, latest: latestRun(), line: coverLine(st.data.pkg, st.data.title), making: st.coverMaking });
+    drawPlan();
   };
-  // The options box is drawn again only when its content must change (covers that can be reused, a job running): what he typed stays.
   const latestRun = () => st.covers?.runs?.[0] ?? null;
-  function drawCoverOpts() {
-    const box = $('#p-cover-opts');
-    if (!box) return;
-    const key = `${Boolean(st.data.renderId)}:${Boolean(latestRun()?.reusable)}`;
-    if (box.dataset.key !== key) {
-      const open = box.querySelector('details')?.open;
-      box.innerHTML = st.data.renderId ? String(coverOptionsView({ line: coverLine(st.data.pkg, st.data.title), latest: latestRun(), typed: formOf(box) })) : '';
-      box.dataset.key = key;
-      if (open) box.querySelector('details').open = true;
-    }
-    const make = box.querySelector('[data-cv="make-opts"]');
-    if (make) { make.disabled = st.coverMaking; make.textContent = st.coverMaking ? MAKE_LABELS.making : MAKE_LABELS.make; }
-  }
   /** His press of Make covers in the options box: the form is read and checked here; nothing starts unless it is fine. */
   function makeWithOptions() {
-    const f = $('#p-cover-opts');
-    const val = (name) => f.querySelector(`[name=${name}]`)?.value ?? '';
     const run = latestRun();
-    const asked = coverRequest({ line: val('line'), badge: val('badge'), prop: val('prop'), frames: val('frames'), same: Boolean(f.querySelector('[name=same]')?.checked),
-      looks: [...f.querySelectorAll('[name=look]:checked')].map((b) => b.value) }, { reusableRun: run?.reusable ? run.run : null });
+    const asked = readOptions($('#p-cover-opts'), run);
     if (!asked.ok) { set({ coverError: asked.error }); drawCover(); return undefined; }
     set({ coverError: '' });
     if (coverMaker.making || !allow('makeCovers')) return undefined;
@@ -130,8 +118,10 @@ export async function mount(view, route) {
     const undo = $('#p-cap .ft [data-cap="cancel"]');
     if (undo) undo.disabled = !changed() || capLocked();
   };
-  const drawCaption = () => { $('#p-cap').innerHTML = String(captionView({ tab: st.tab, fields: st.typed, step: st.capStep, dirty: dirty(), changed: changed(), busy: st.capBusy, error: st.capError, lang: st.data.lang, notice: st.notice })); syncCapButtons(); };
+  const drawCaption = () => { $('#p-cap').innerHTML = String(captionView({ tab: st.tab, fields: st.typed, step: st.capStep, dirty: dirty(), changed: changed(), busy: st.capBusy, error: st.capError, lang: st.data.lang, notice: st.notice })); syncCapButtons(); drawPlan(); };
   const drawAll = () => {
+    root.className = PAGE_CLASS; // read: the loading sentence goes, the page is shown
+    $('#p-load').innerHTML = '';
     $('#p-top').innerHTML = String(postTopView({ title: st.data.title, lang: st.data.lang, id, make: st.data.madeFromScript, done: doneSteps({ made: Boolean(st.data.renderId), approved: Boolean(st.data.approvalId) }) }));
     $('#p-preview').innerHTML = String(previewView({ videoUrl: st.data.videoUrl, posterUrl: st.data.posterUrl }));
     wire.afterLoad();
@@ -154,6 +144,7 @@ export async function mount(view, route) {
   const settle = () => { if (!anyInFlight({ ...others(), ...decideWire.flags() })) decideWire.settled(); };
   const ended = (patch) => { set(patch); settle(); };
   const may = (press) => mayPress(press, { ...others(), ...decideWire.flags() });
+  const cover = createCoverWire({ id, api, calls, $, here, state: () => st, set, draw: () => drawCover(), may, allow, ended, restore, readPicks: (covers) => readPicks(covers), why });
   /** A flagged screen's "Play from" button of the Approve box: the preview jumps there and plays. */
   function playFrom(t) {
     const video = $('#p-preview video');
@@ -201,32 +192,34 @@ export async function mount(view, route) {
   // ---- Where ----
   view.addEventListener('click', (ev) => {
     const t = ev.target.closest('button');
+    if (t && t.dataset.reload !== undefined) return start();
     if (!t || t.disabled || !st.data) return;
     if (!t.dataset.catch) catchWire.leave(); // any other press drops the open "Post it now" question first
     if (t.dataset.after) return may(t.dataset.after === 'no' ? 'afterKeep' : 'after') ? wire.onClick(t) : undefined;
     if (t.dataset.pd) return decideWire.onClick(t);
     if (t.dataset.catch) return catchWire.onClick(t);
-    if (t.dataset.fbok) return fbWire.onClick(t);
+    if (t.dataset.fbok) { set({ open: 'where' }); return fbWire.onClick(t); } // the row stays open: he reads there what came of it
     if (t.dataset.seek) return playFrom(Number(t.dataset.seek));
-    if (t.dataset.pf) { set({ rows: togglePlatform(st.rows, t.dataset.pf), done: '', error: '' }); drawPlats(); drawHead(); $(`[data-pf="${t.dataset.pf}"]`)?.focus(); return; }
+    if (t.dataset.pf) { set({ rows: togglePlatform(st.rows, t.dataset.pf), done: '', error: '', open: 'where' }); drawPlats(); drawHead(); $(`[data-pf="${t.dataset.pf}"]`)?.focus(); return; }
     if (t.dataset.fbfix === 'make') return makeFb();
-    if (t.dataset.when) { set({ choice: t.dataset.when, done: '', error: '' }); drawWhen(); drawHead(); $(`[data-when="${t.dataset.when}"]`)?.focus(); return; }
+    if (t.dataset.when) { set({ choice: t.dataset.when, done: '', error: '', open: 'when' }); drawWhen(); drawHead(); $(`[data-when="${t.dataset.when}"]`)?.focus(); return; }
+    if (t.dataset.plan) { set({ open: st.open === t.dataset.plan ? '' : t.dataset.plan }); drawPlan(); $(`[data-plan="${t.dataset.plan}"]`)?.focus(); return; }
     if (t.id === 'post-go') return go();
     if (t.dataset.tab) { set({ tab: t.dataset.tab, capStep: 'edit', capError: '' }); drawCaption(); $(`[data-tab="${t.dataset.tab}"]`)?.focus(); return; }
     if (t.dataset.cap) return captionAction(t.dataset.cap);
     if (t.dataset.draft) return draftAction(t.dataset.draft);
-    if (t.classList.contains('cv') && !t.classList.contains('on')) return coverChange({ run: t.dataset.run, id: t.dataset.id });
+    if (t.classList.contains('cv') && !t.classList.contains('on')) return cover.change({ run: t.dataset.run, id: t.dataset.id });
     if (t.dataset.undo && st.canWrite === false) return undefined; // the phone cannot undo: the button is not drawn, and a click that got here is ignored
-    if (t.dataset.undo === 'cover') return coverChange('clear');
-    if (t.dataset.undo && t.dataset.undo === st.coverPick?.pickId) return coverChange({ undoPick: t.dataset.undo });
+    if (t.dataset.undo === 'cover') return cover.change('clear');
+    if (t.dataset.undo && t.dataset.undo === st.coverPick?.pickId) return cover.change({ undoPick: t.dataset.undo });
     if (t.dataset.cv === 'make') { coverBase = latestRun()?.run ?? null; return !coverMaker.making && allow('makeCovers') && coverMaker.click(); }
     if (t.dataset.cv === 'make-opts') return makeWithOptions();
-    if (t.dataset.cv) return coverAction(t.dataset.cv);
+    if (t.dataset.cv) return cover.act(t.dataset.cv);
   }, { signal: stop.signal });
 
   async function makeFb() {
     if (st.fbBusy || !allow('fb')) return;
-    set({ fbBusy: true }); drawPlats();
+    set({ fbBusy: true, open: 'where' }); drawPlats();
     const say = $('#p-plats-say');
     try {
       await calls.makeFbVersion(id);
@@ -276,6 +269,7 @@ export async function mount(view, route) {
         ended({ busy: false });
         drawHead(); syncCapButtons();
         restore('#post-done');
+        if (done()) $('#post-done').scrollIntoView({ block: 'center' }); // the bar he pressed is gone: what happened is said at the top
       }
     }
   }
@@ -285,7 +279,7 @@ export async function mount(view, route) {
   /** Escape closes the cover or the caption question: nothing is sent, and his typing stays in the box. */
   function closeQuestion(ev) {
     if (ev.key !== 'Escape') return;
-    if (st.coverStep === 'warn') coverAction('cancel');
+    if (st.coverStep === 'warn') cover.act('cancel');
     else if (st.capStep === 'warn') { set({ capStep: 'edit' }); drawCaption(); $('[data-cap="save"]')?.focus(); }
     else return;
     ev.preventDefault();
@@ -299,14 +293,14 @@ export async function mount(view, route) {
     if (el.name === 'same') { const frames = $('#cvo-frames'); if (frames) frames.disabled = el.checked; return; } // the same frames: the number of frames does not apply
     if (el.name === 'p-trial') { set({ trial: el.value, done: '', error: '' }); drawHead(); return; }
     if (el.id === 'pick-date' || el.id === 'pick-time') {
-      set({ picked: { ...st.picked, [el.id === 'pick-date' ? 'date' : 'time']: el.value }, done: '', error: '' });
+      set({ picked: { ...st.picked, [el.id === 'pick-date' ? 'date' : 'time']: el.value }, done: '', error: '', open: 'when' });
       drawHead();
       return;
     }
     const field = { 'cap-text': ['instagram', 'caption'], 'cap-tags': ['instagram', 'hashtags'], 'cap-title': ['youtube', 'title'], 'cap-desc': ['youtube', 'description'] }[el.id];
     if (!field) return;
     const [key, name] = field;
-    set({ typed: { ...st.typed, [key]: { ...st.typed[key], [name]: el.value } }, capStep: 'edit', capError: '' });
+    set({ typed: { ...st.typed, [key]: { ...st.typed[key], [name]: el.value } }, capStep: 'edit', capError: '', open: 'caption' });
     const fields = st.typed[key];
     writer.write(id, name, el.value, captionsOf(st.data.pkg)[key][name]); // kept after 500 ms of no typing
     $('#cap-count').textContent = fmt(C.count, { n: [...(key === 'instagram' ? fields.caption : fields.title)].length, max: key === 'instagram' ? 2200 : 100 });
@@ -317,6 +311,7 @@ export async function mount(view, route) {
   // ---- Caption ----
   async function captionAction(kind) {
     if (capLocked() || !may(kind === 'cancel' ? 'captionCancel' : 'captionSave')) return; // no save while anything is on its way
+    set({ open: 'caption' }); // the row stays open: he reads here what came of it
     if (kind === 'cancel') { forgetAll(drafts, writer, id); set({ capStep: 'edit', capError: '', typed: captionsOf(st.data.pkg), notice: null }); drawCaption(); drawHead(); $(`[data-tab="${st.tab}"]`)?.focus(); return; }
     const checked = withCaption(st.data.pkg, st.tab, st.typed[st.tab]);
     if (checked.error) { set({ capError: checked.error }); drawCaption(); return; }
@@ -357,64 +352,25 @@ export async function mount(view, route) {
   /** The notice's two buttons: put the saved words back for good, or bring back the typing that waited because the saved words changed. */
   function draftAction(kind) {
     if (capLocked()) return;
+    set({ open: 'caption' });
     if (kind === 'discard') { forgetAll(drafts, writer, id); set({ capStep: 'edit', capError: '', typed: captionsOf(st.data.pkg), notice: null }); }
     else if (kind === 'keep' && st.notice) set({ typed: bringBack(drafts, id, st.data.pkg, st.typed, st.notice.held), notice: null, capStep: 'edit', capError: '' });
     else return;
     drawCaption(); drawHead();
   }
 
-  // ---- Cover ----
-  /** The control that asked for this cover change. */
-  const coverOpener = (pending) => {
-    if (pending === 'clear') return '[data-undo="cover"]';
-    return pending.undoPick ? `[data-undo="${pending.undoPick}"]` : `.cv[data-run="${pending.run}"][data-id="${pending.id}"]`;
-  };
-
-  function coverChange(pending) {
-    if (!may('cover')) return undefined; // one request at a time: a press while one runs is ignored (no answers out of order)
-    set({ coverPending: pending, coverError: '' });
-    const revokes = Boolean(st.data.approvalId) || (Boolean(pending?.undoPick) && st.coverPick?.revokesApproval === true); // the server's word on an AI pick Undo
-    if (changeStep({ approved: revokes, confirmed: false }) === 'warn') {
-      set({ coverStep: 'warn' }); drawCover(); focusInPlace($('#p-cover [data-hold="cv"]')); return undefined;
-    }
-    return coverAction('confirm');
-  }
-  async function coverAction(kind) {
-    if (!may(kind === 'confirm' ? 'cover' : 'coverKeep')) return;
-    const pending = st.coverPending;
-    set({ coverStep: 'edit', coverPending: null });
-    if (kind !== 'confirm' || !pending) { drawCover(); if (pending) $(coverOpener(pending))?.focus(); return; }
-    if (!allow(coverOpener(pending))) { drawCover(); restore(coverOpener(pending)); return; }
-    set({ coverBusy: true }); drawCover();
-    let saved = false;
-    try {
-      if (pending === 'clear') await calls.clearCover(st.data.renderId);
-      else if (pending.undoPick) await calls.undoPick(id, pending.undoPick);
-      else await calls.chooseCover(st.data.renderId, pending);
-      saved = true;
-      const covers = await loadCovers(api, st.data.renderId);
-      set({ covers, ...(await readPicks(covers)) });
-    } catch (err) {
-      set({ coverError: saved ? WRITE.coverSaved : lostReply(err) ? WRITE.unknown : fmt(V.failed, { why: why(err) }) });
-      if (pending.undoPick) { // the pick may be gone (409): read the picks again so the next Undo is the right one
-        const covers = await loadCovers(api, st.data.renderId).catch(() => st.covers);
-        set({ covers, ...(await readPicks(covers)) });
-      }
-    }
-    if (here()) {
-      ended({ coverBusy: false }); drawCover();
-      restore($(coverOpener(pending)) ? coverOpener(pending) : '#p-cover .cv');
-    }
-  }
-
   window.addEventListener('pagehide', () => writer.flush(), { signal: stop.signal }); // the page is closing: keep the last words now
   // The cleanup goes back at once and the video loads after: leaving mid-load must not draw into (or replace) the next screen.
-  view.innerHTML = SKELETON;
-  root = view.firstElementChild;
-  load().catch((err) => {
-    if (here()) view.innerHTML = plainPage(fmt(P.loadFailed, { why: why(err) }));
-  }).finally(() => {
-    if (alive) view.removeAttribute('aria-busy');
-  });
+  function start() {
+    view.setAttribute?.('aria-busy', 'true');
+    view.innerHTML = String(postPage());
+    root = view.firstElementChild;
+    load().catch((err) => {
+      if (here()) view.innerHTML = String(plainPage(fmt(P.loadFailed, { why: why(err) }), { retry: true }));
+    }).finally(() => {
+      if (alive) view.removeAttribute('aria-busy');
+    });
+  }
+  start();
   return () => { alive = false; writer.flush(); coverMaker.stop(); decideWire.stop(); stop.abort(); };
 }

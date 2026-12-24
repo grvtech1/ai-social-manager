@@ -2,6 +2,7 @@
 // button, the platform rows (On/Off in words, Facebook's reason and its "Make the Facebook version" button), and When.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { goView } from '../public/v5/features/post/plan.view.js';
 import { postTopView, stageTrackView, headView, platformsView, whenView, previewView, coverView } from '../public/v5/features/post/post.view.js';
 import { platformRows, mainAction } from '../public/v5/features/post/post.model.js';
 
@@ -26,16 +27,19 @@ test('the top row: back to My videos, the video title (escaped, with its languag
   noStyle(out);
 });
 
-test('the head: "Ready to post", the line, and the one main button with its exact label; off = disabled with the reason', () => {
+test('the head says ready or not yet; the bar has the sentence and the one main button; off = disabled with the reason', () => {
   const action = mainAction({ rows: rowsWith(), choice: 'now', tz: 'Asia/Kolkata', now: Date.parse('2026-12-07T04:30:00Z'), approvalId: 'a' });
-  const out = String(headView({ line: 'Instagram and YouTube are ready.', action }));
-  assert.match(out, /<h2>Ready to post<\/h2>/);
+  const head = (a) => String(headView({ line: 'Instagram and YouTube are ready.', action: a }));
+  assert.match(head(action), /<h2>Ready to post<\/h2>/);
+  assert.match(head({ ...action, disabled: true }), /<h2>Not ready to post yet<\/h2>/);
+  assert.doesNotMatch(head(action), /post-go|post-done/, 'the button and what happened are in the bar only');
+  const out = head(action) + String(goView({ line: 'Goes to Instagram now.', action }));
   assert.match(out, /Instagram and YouTube are ready\./);
   assert.equal((out.match(/class="btn k/g) ?? []).length, 1, 'one main button');
-  assert.match(out, /<button type="button" class="btn k" id="post-go">.*Post Instagram \+ YouTube \+ Facebook now<\/button>/);
+  assert.match(out, /<button type="button" class="btn k" id="post-go" aria-describedby="post-line">.*Post now<\/button>/);
   assert.match(out, /id="post-done" role="status"/);
-  const off = String(headView({ line: '', action: { label: 'Post Instagram now', disabled: true, reason: 'This version has no OK yet. Approve it on the video page first.' } }));
-  assert.match(off, /id="post-go" disabled aria-describedby="post-why"/);
+  const off = String(goView({ line: '', action: { label: 'Post Instagram now', disabled: true, reason: 'This version has no OK yet. Approve it on the video page first.' } }));
+  assert.match(off, /id="post-go" disabled aria-describedby="post-line post-why"/);
   assert.match(off, /<p class="why" id="post-why">This version has no OK yet\./);
   noStyle(out);
 });

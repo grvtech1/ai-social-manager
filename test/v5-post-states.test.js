@@ -8,6 +8,7 @@ import { statesView } from '../public/v5/features/post/states.view.js';
 import { platformRows, mainAction, ON_PLATFORM_STATES } from '../public/v5/features/post/post.model.js';
 import { fromDetail } from '../public/v5/features/post/post.data.js';
 import { headView } from '../public/v5/features/post/post.view.js';
+import { goView } from '../public/v5/features/post/plan.view.js';
 import { pointed } from '../public/v5/features/post/post.links.js';
 import { reasonNoOk } from '../public/v5/features/post/decide.wire.js';
 import { detailOf } from './v5-post-decide-standin.mjs';
@@ -338,7 +339,7 @@ test('the paused sentence links to the Safety settings', () => {
 
 test('the reason under the post button links to Review when there is no OK', () => {
   const action = mainAction({ rows: [{ key: 'youtube', on: true, canPost: true }], tz: TZ, approvalId: null });
-  assert.match(String(headView({ line: '', action, id: 'c1' })), /Approve it in <a class="tlink" href="#\/review\/c1">Review<\/a> first\./);
+  assert.match(String(goView({ line: '', action, id: 'c1' })), /Approve it in <a class="tlink" href="#\/review\/c1">Review<\/a> first\./);
 });
 
 test('each entry says which post it is about', () => {
@@ -373,7 +374,7 @@ test('the reason under the post button links to Review only while the video wait
   for (const state of ['scripted', 'rendered', 'failed', 'expired', 'approved', 'published', '']) {
     const reason = reasonNoOk(detailOf({ state }));
     assert.ok(reason.startsWith('This version has no OK yet. '), state);
-    assert.doesNotMatch(String(headView({ line: '', action: { disabled: true, reason, label: 'x' }, id: 'c1' })), /#\/review|\bReview\b/, state);
+    assert.doesNotMatch(String(goView({ line: '', action: { disabled: true, reason, label: 'x' }, id: 'c1' })), /#\/review|\bReview\b/, state);
   }
   assert.equal(reasonNoOk(detailOf({ state: 'rendered' })), 'This version has no OK yet. Its checks have to finish first. Then it can be approved.');
 });

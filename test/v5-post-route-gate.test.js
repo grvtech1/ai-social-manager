@@ -63,7 +63,8 @@ function videoOf(kind) {
 
 let mountNo = 0;
 /** Mounts the real route. hold(path) = the next write ending in path stays open until release(). */
-async function open(t, kind, change = (d) => d) {
+async function open(t, kind, change = (d) => d, { firstReadFails = false } = {}) {
+  let broken = firstReadFails;
   const { view, at, focused } = page();
   const writes = [];
   const held = [];
@@ -93,7 +94,8 @@ async function open(t, kind, change = (d) => d) {
             : path.includes('ai-picks') ? { picks: [], canWrite: true }
               : path.includes('/covers') ? { renderId: 'r1', chosen: null, runs: [{ run: 'run1', candidates: [{ id: 'c1', url: '/files/covers/c1.jpg' }] }] }
                 : [];
-    if (method !== 'GET' && failing && path.endsWith(failing)) {
+    if ((method !== 'GET' && failing && path.endsWith(failing)) || (broken && path === `/api/content/${ID}`)) {
+      broken = false;
       const no = JSON.stringify({ ok: false, error: { code: 'failed', message: 'no' } });
       return { ok: false, status: 500, headers: { get: () => 'application/json' }, json: async () => JSON.parse(no), text: async () => no };
     }
@@ -117,7 +119,7 @@ async function open(t, kind, change = (d) => d) {
     return ev;
   };
   return {
-    at, writes, click, inSlot, type, acts, release, focused, key,
+    view, at, writes, click, inSlot, type, acts, release, focused, key,
     hold: (path) => { holding = path; },
     holdRead: () => { delayRead = true; },
     loseReply: () => { lose = true; },
@@ -293,7 +295,7 @@ for (const [act, suffix] of Object.entries({ post: '/publish', schedule: '/publi
     p.holdRead();
     await p[act]();
     const main = suffix === '/publish';
-    const page = () => p.at(main ? '#p-head' : '#p-states').innerHTML;
+    const page = () => p.at(main ? '#p-go' : '#p-states').innerHTML;
     assert.match(page(), main ? /id="post-go"[^>]*disabled/ : new RegExp('data-after="' + act + '"[^>]*disabled'));
     await p[act]();
     assert.equal(p.writes.length, 1);
@@ -308,7 +310,7 @@ test('lost publish reply never says it failed or lets another press resend', asy
   assert.match(p.at('#post-done').textContent, /may have|couldn.t confirm/i);
   await p.post();
   assert.equal(p.writes.length, 1);
-  assert.match(p.at('#p-head').innerHTML, /id="post-go"[^>]*disabled/);
+  assert.match(p.at('#p-go').innerHTML, /id="post-go"[^>]*disabled/);
 });
 
 test('the Facebook copy has its own synchronous guard', async t => {
@@ -353,4 +355,54 @@ test('the chosen cover is disabled while saving', async t => {
   assert.match(p.at('#p-cover').innerHTML, /data-id="c1"[^>]*disabled/);
   await p.cover();
   assert.equal(p.writes.length, 1);
+});
+
+// ---- UI3 step 5b (F14, D7): the folded decisions, and a video that could not be read ----
+const openRows = (p) => ['where', 'when', 'cover', 'caption'].filter((key) => p.at(`#pb-${key}`).hidden === false);
+
+test('the decisions come folded; Change opens one at a time and sends nothing; what he works in stays open', async t => {
+  const p = await open(t, 'approved');
+  assert.deepEqual(openRows(p), []);
+  assert.match(p.at('#p-go').innerHTML, /id="post-line">Goes to [^<]+\.</);
+  await p.click(button({ plan: 'when' }));
+  assert.deepEqual(openRows(p), ['when']);
+  assert.equal(p.focused.at(-1), '[data-plan="when"]');
+  await p.click(button({ when: 'pick' }));
+  await p.type('pick-date', new Date(Date.now() + 86400000).toISOString().slice(0, 10));
+  await p.type('pick-time', '17:00');
+  assert.deepEqual(openRows(p), ['when'], 'a complete time does not fold the fields under his hands');
+  await p.click(button({ plan: 'cover' }));
+  assert.deepEqual(openRows(p), ['cover']);
+  await p.click(button({ plan: 'cover' }));
+  assert.deepEqual(openRows(p), []);
+  assert.deepEqual(p.writes, []);
+});
+
+test('unsaved words keep the caption open, and it stays open after Save so he reads what came of it', async t => {
+  const p = await open(t, 'review');
+  await p.type('cap-text', 'Words typed now');
+  await p.click(button({ plan: 'where' }));
+  assert.deepEqual(openRows(p), ['where', 'caption']);
+  assert.doesNotMatch(p.at('#ph-caption').innerHTML, /data-plan/);
+  p.fail('/package');
+  await p.click(button({ cap: 'save' }));
+  assert.deepEqual(openRows(p), ['caption']);
+  assert.match(p.at('#p-cap').innerHTML, /Could not save the caption/);
+});
+
+test('the question before a cover change opens its row', async t => {
+  const p = await open(t, 'approved');
+  await p.click(button({ run: 'run1', id: 'c1' }, { classList: { contains: (c) => c === 'cv' } }));
+  assert.deepEqual(openRows(p), ['cover']);
+  assert.match(p.at('#p-cover').innerHTML, /needs a new OK/);
+  assert.deepEqual(p.writes, []);
+});
+
+test('a video that could not be read: Try again reads it again', async t => {
+  const p = await open(t, 'approved', (d) => d, { firstReadFails: true });
+  assert.match(p.view.innerHTML, /Could not open this video[\s\S]*data-reload/);
+  assert.equal(p.at('#p-go').innerHTML, '');
+  await p.click(button({ reload: '' }));
+  assert.match(p.view.innerHTML, /id="p-where"/);
+  assert.match(p.at('#p-go').innerHTML, /id="post-go"/);
 });

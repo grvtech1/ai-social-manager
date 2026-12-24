@@ -112,12 +112,15 @@ test('the screen\'s data: after one hand-posted link the other platforms still h
   assert.equal(all.canExport, false);
 });
 
-test('the main button and the done line say Trial Reel when one was chosen', async () => {
+test('the sentence beside the main button and the done line say Trial Reel when one was chosen', async () => {
   const { doneText } = await import('../public/v5/features/post/post.model.js');
-  assert.match(go({ trial: 'MANUAL' }).label, /Instagram Trial Reel \+ YouTube/);
-  assert.doesNotMatch(go().label, /Trial/);
+  const { goLine } = await import('../public/v5/features/post/plan.model.js');
+  const line = (rows, trial = null) => goLine({ rows, choice: 'now', trial });
+  const both = [{ key: 'instagram', on: true, canPost: true }, { key: 'youtube', on: true, canPost: true }];
+  assert.equal(line(both, 'MANUAL'), 'Goes to Instagram (as a Trial Reel) and YouTube now.');
+  assert.doesNotMatch(line(both), /Trial/);
   const igOff = [{ key: 'instagram', on: false, canPost: true }, { key: 'youtube', on: true, canPost: true }];
-  assert.doesNotMatch(go({ rows: igOff, trial: 'MANUAL' }).label, /Trial/);
+  assert.doesNotMatch(line(igOff, 'MANUAL'), /Trial/);
   assert.match(doneText({ platforms: ['instagram', 'youtube'], mode: 'now', trial: 'SS_PERFORMANCE' }), /Instagram Trial Reel/);
   assert.doesNotMatch(doneText({ platforms: ['instagram', 'youtube'], mode: 'now' }), /Trial/);
 });

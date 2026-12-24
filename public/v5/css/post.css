@@ -1,5 +1,5 @@
 /* App v5 Post screen (#/post/<id>), from the approved mock v5/post.html; every inline style of the mock is a class here. */
-.post-page { max-width: 1400px; }
+.post-page { max-width: 1120px; }
 .post-page .say { font-size: 13px; color: var(--muted); }
 .post-page .say.bad { color: var(--red); font-weight: 700; }
 .post-page .say:empty { display: none; }
@@ -20,17 +20,15 @@
 .st.now { background: var(--yellow); color: var(--ink); padding: 4px 12px 4px 4px; border-radius: 99px; border: 1.5px solid var(--ink); }
 .st.now b { width: 22px; height: 22px; border-radius: 99px; background: var(--card); display: grid; place-items: center; font-size: var(--fs-min); }
 
-/* head: title, line, the one main button */
+/* head: title, line; the main button is in the bar at the end of this file */
 .phead { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; padding: 6px 0 16px; flex-wrap: wrap; }
 .phead h2 { font-size: 30px; font-weight: 900; letter-spacing: -.02em; line-height: 1.1; }
 .phead .line { color: var(--ink2); font-size: var(--fs-body); margin-top: 4px; }
 .phead .from-home { margin-top: 6px; font-size: var(--fs-body); font-weight: 700; color: var(--green); }
-.phead .acts { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; max-width: 100%; }
-.phead .why { font-size: var(--fs-help); color: var(--warn-ink); max-width: 420px; text-align: right; }
 #post-done:empty { display: none; }
 
-/* three columns: preview, Where + Cover, Caption + When */
-.pgrid { display: grid; grid-template-columns: 290px minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+/* two columns: the preview, and the four decisions one under the other */
+.pgrid { display: grid; grid-template-columns: 290px minmax(0, 1fr); gap: 16px; align-items: start; }
 .box { background: var(--card); border-radius: 22px; box-shadow: var(--sh); padding: 16px 18px 18px; min-width: 0; }
 .sh { display: flex; justify-content: space-between; align-items: baseline; font-size: var(--fs-body); font-weight: 900; margin: 18px 0 10px; }
 .box > .sh:first-child { margin-top: 0; }
@@ -132,10 +130,9 @@
 .fbcut { display: grid; gap: 8px; justify-items: start; margin-top: 14px; }
 .fbcut video { width: 100%; max-width: 220px; aspect-ratio: 9 / 16; border-radius: 12px; background: var(--cream); }
 
-/* small laptop: preview above, two columns */
-@media (max-width: 1100px) {
-  .pgrid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
-  .pv { grid-column: 1 / -1; max-width: 260px; }
+/* small laptop: a narrower preview, so a decision keeps its line */
+@media (max-width: 900px) {
+  .pgrid { grid-template-columns: 200px minmax(0, 1fr); }
 }
 /* phone: one column, nothing wider than the screen */
 @media (max-width: 640px) {
@@ -147,11 +144,8 @@
   .st.done::after { width: 8px; }
   .phead { align-items: stretch; }
   .phead h2 { font-size: 24px; }
-  .phead .acts { align-items: stretch; width: 100%; }
-  .phead .btn.k { white-space: normal; height: auto; min-height: var(--ctl-main); padding: 8px 14px; justify-content: center; text-align: center; }
-  .phead .why { text-align: left; max-width: none; }
   .pgrid { grid-template-columns: minmax(0, 1fr); }
-  .pv { max-width: 220px; margin: 0 auto; }
+  .pv, .pgrid .p-ghost-video { width: 150px; margin: 0 auto; }
   .covers { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .when { grid-template-columns: minmax(0, 1fr); }
   .pl { grid-template-columns: 34px minmax(0, 1fr); }
@@ -164,3 +158,43 @@
 .cvlooks legend { padding: 0; font-weight: 700; font-size: var(--fs-body); }
 .cvlooks .check, .cvform .check { display: flex; gap: 8px; align-items: center; min-height: 44px; }
 .pa-look { display: block; margin-top: 4px; }
+
+/* UI3 step 5b, F14. One decision in one line: its name, what is chosen, Change; its fields open under it. */
+.pplan { display: grid; gap: 10px; min-width: 0; }
+.prow { padding: 12px 16px 12px 18px; }
+.pr-head { display: grid; grid-template-columns: 76px minmax(0, 1fr) auto; align-items: center; gap: 6px 14px; min-height: 48px; }
+.pr-n { font-size: var(--fs-help); font-weight: 700; color: var(--muted); }
+.pr-s { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.pr-w { min-width: 0; }
+.pr-t { font-size: var(--fs-body); font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pr-note { font-size: var(--fs-help); color: var(--muted); }
+.pr-logos { display: flex; gap: 4px; flex: none; }
+.pr-cv { flex: none; height: 64px; aspect-ratio: 9 / 16; object-fit: cover; border-radius: 8px; background: var(--well); }
+.pr-body { padding: 12px 0 6px; }
+.pplan :is(button, input, textarea, select, summary, a) { scroll-margin: 16px 0 140px; } /* a field that gets the focus stops above the bar */
+
+/* The bar with the main button: at the lower edge of the window until its own place is reached. */
+#p-go { position: sticky; bottom: 12px; z-index: 5; margin-top: 16px; }
+.pgo { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 6px 20px; padding: 12px 14px 12px 20px; border-radius: 18px; background: var(--cream); border: 1.5px solid var(--ink); box-shadow: var(--sh); }
+.pgo-line { font-size: 20px; font-weight: 900; line-height: 1.25; letter-spacing: -.01em; }
+.pgo-note { margin-top: 2px; font-size: var(--fs-help); color: var(--ink2); }
+.pgo .why { margin-top: 2px; font-size: var(--fs-body); color: var(--warn-ink); }
+.pgo .btn.k { min-width: 150px; justify-content: center; }
+.pgo #post-done { grid-column: 1 / -1; justify-self: start; }
+
+/* while the video is read: one sentence and grey places; the drawn page waits behind them */
+.is-loading > :not(#p-load) { display: none; }
+.p-load { padding: 6px 0 16px; color: var(--ink2); }
+.p-ghost { display: block; border-radius: 18px; background: var(--well); }
+.p-ghost-video { aspect-ratio: 9 / 16; }
+.p-ghost-row { height: 72px; }
+
+@media (max-width: 640px) {
+  .prow { padding: 10px 12px 10px 14px; }
+  .pr-head { grid-template-columns: minmax(0, 1fr) auto; }
+  .pr-n, .pr-s { grid-column: 1; }
+  .pr-head .btn { grid-column: 2; grid-row: 1 / span 2; }
+  #p-go { bottom: 0; margin: 14px -14px 0; }
+  .pgo { grid-template-columns: minmax(0, 1fr); padding: 10px 14px; border-width: 1.5px 0; border-radius: 0; }
+  .pgo-line { font-size: var(--fs-body); }
+}

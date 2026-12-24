@@ -4,6 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { coverRequest, coverOptionsView, newRunSince, formOf, LOOKS, FRAMES } from '../public/v5/features/post/cover-options.js';
+import { postPage } from '../public/v5/features/post/page.view.js';
 import { createCoverMaker } from '../public/v5/features/post/cover-maker.js';
 import { postApi } from '../public/v5/features/post/post.api.js';
 
@@ -87,7 +88,7 @@ test('the cover maker hands the options to the request, and a second press while
 
 test('the Post screen has the options box, waits for a new set, and keeps the choice of cover as it is', () => {
   const route = readFileSync(new URL('../public/v5/features/post/post.route.js', import.meta.url), 'utf8');
-  assert.match(route, /id="p-cover-opts"/);
+  assert.match(String(postPage()), /id="p-cover-opts"/);
   assert.match(route, /newRunSince\(/);
   assert.match(route, /make-opts/);
   assert.match(route, /el\.name === 'same'/);

@@ -70,36 +70,42 @@ const dayNo = (date) => {
   return Date.UTC(y, m - 1, d) / 86_400_000;
 };
 
-/** { date, time } -> 'Today 6:00 pm' · 'Tomorrow 9:05 am' · 'Thu 4:30 pm' (within the week) · 'Thu 17 Dec 4:30 pm'; '' when unreadable. */
-export function whenLabel({ date, time } = {}, { now = Date.now(), tz }) {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date ?? '')) || !/^\d{2}:\d{2}$/.test(String(time ?? ''))) return '';
+/** { day, time, near } of a slot, or null when unreadable: near = today or tomorrow (a sentence says those without "on"). */
+export function whenParts({ date, time } = {}, { now = Date.now(), tz }) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date ?? '')) || !/^\d{2}:\d{2}$/.test(String(time ?? ''))) return null;
   const ahead = dayNo(date) - dayNo(localDate(now, tz));
   const [y, m, d] = date.split('-').map(Number);
   const weekday = WEEKDAYS[new Date(Date.UTC(y, m - 1, d)).getUTCDay()];
   const day = ahead === 0 ? P.today : ahead === 1 ? P.tomorrow : ahead > 1 && ahead < 7 ? weekday : `${weekday} ${d} ${MONTHS[m - 1]}`;
-  return `${day} ${timeText(time)}`;
+  return Object.freeze({ day, time: timeText(time), near: ahead === 0 || ahead === 1 });
 }
 
-// A Trial Reel is named on the button and in the done line: he sees what he chose.
+/** { date, time } -> 'Today 6:00 pm' · 'Tomorrow 9:05 am' · 'Thu 4:30 pm' (within the week) · 'Thu 17 Dec 4:30 pm'; '' when unreadable. */
+export function whenLabel(slot, at) {
+  const parts = whenParts(slot, at);
+  return parts ? `${parts.day} ${parts.time}` : '';
+}
+
+/** The platforms this press goes to: On, and able to take the video. */
+export const onKeys = (rows) => PLATFORM_ORDER.filter((k) => rows.some((r) => r.key === k && r.on && r.canPost));
+
+// A Trial Reel is named in the done line (and in the sentence beside the button, plan.model.js): he sees what he chose.
 const nameOf = (k, trial) => (k === 'instagram' && trial ? postExtra.trialName : P.platform[k]);
-const namesOf = (keys, trial = null) => keys.map((k) => nameOf(k, trial)).join(' + ');
 const REQUEST_ERRORS = Object.freeze({ slot: P.slotPassed });
 
 /**
- * The one main button: { label, disabled, reason, mode: 'now' | 'scheduled', body } from the rows that are On and can post,
+ * The one main button: { label (Post now | Schedule; what goes where and when is the sentence beside it, plan.model.js), disabled, reason, mode: 'now' | 'scheduled', body } from the rows that are On and can post,
  * the When choice ('slot' | 'now' | 'pick'), the slot or the picked { date, time }, and the approval this screen saw
  * (sent as expectedApprovalId, so a version changed meanwhile is refused by the server). body is null when the button is off.
  * trial = 'MANUAL' | 'SS_PERFORMANCE' | null (a normal Reel): sent as instagramTrial, and only when Instagram is on.
  * captionDirty = a caption is typed but not saved: posting would send the old words, so the button waits for Save or Cancel.
  */
 export function mainAction({ rows, choice = 'slot', slot = null, picked = null, tz, now = Date.now(), approvalId = null, captionDirty = false, noOk = P.noOk, trial = null }) {
-  const keys = PLATFORM_ORDER.filter((k) => rows.some((r) => r.key === k && r.on && r.canPost));
+  const keys = onKeys(rows);
   const mode = choice === 'now' ? 'now' : 'scheduled';
-  if (!keys.length) return Object.freeze({ label: P.chooseWhere, disabled: true, reason: P.turnOnOne, mode, body: null });
-  const names = namesOf(keys, trial);
-  const when = mode === 'now' ? '' : whenLabel((choice === 'slot' ? slot : picked) ?? {}, { now, tz });
-  const label = mode === 'now' ? fmt(P.postNow, { names }) : when ? fmt(P.scheduleAt, { names, when }) : fmt(P.schedule, { names });
+  const label = mode === 'now' ? P.postNow : P.schedule;
   const off = (reason) => Object.freeze({ label, disabled: true, reason, mode, body: null });
+  if (!keys.length) return off(P.turnOnOne);
   if (captionDirty) return off(P.saveCaptionFirst);
   if (!approvalId) return off(noOk);
   const req = buildPublishRequest({ choice, slot, picked, platforms: keys, trial: keys.includes('instagram') ? trial : null, tz, now });

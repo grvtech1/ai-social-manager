@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { homeDayNote, pickedFromHome } from '../public/v5/features/post/from-home.model.js';
 import { fromDetail } from '../public/v5/features/post/post.data.js';
+import { goLine } from '../public/v5/features/post/plan.model.js';
 import { headView, whenView } from '../public/v5/features/post/post.view.js';
 import { mainAction } from '../public/v5/features/post/post.model.js';
 
@@ -37,10 +38,10 @@ test('the usual time is the one in the settings, else the app default', () => {
   assert.equal(data({}).usualTime, '18:30');
 });
 
-test('it is a time he can send at once: the button names the day', () => {
+test('it is a time he can send at once: the sentence beside the button names the day', () => {
   const rows = [{ key: 'youtube', on: true, canPost: true }];
   const a = mainAction({ rows, choice: 'pick', picked: pickedFromHome('2026-12-25', '18:30', at), tz: TZ, now, approvalId: 'ap' });
-  assert.equal(a.label, 'Schedule YouTube · Fri 6:30 pm');
+  assert.equal(goLine({ rows, choice: 'pick', picked: pickedFromHome('2026-12-25', '18:30', at), tz: TZ, now }), 'Goes to YouTube on Fri, 6:30 pm.');
   assert.deepEqual([a.disabled, a.body.date, a.body.time], [false, '2026-12-25', '18:30']);
   assert.match(String(whenView({ choice: 'pick', picked: pickedFromHome('2026-12-25', '18:30', at) })), /id="pick-date" type="date" value="2026-12-25"[\s\S]*id="pick-time" type="time" value="18:30"/);
 });

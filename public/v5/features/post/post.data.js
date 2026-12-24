@@ -27,7 +27,9 @@ export function fromDetail({ detail, accounts = null, settings, ops = null, post
   const slot = nextFreeSlot(posts, { contentId: item.id, now, time: usualTime, tz, plannedAt: item.scheduled_at ?? null });
   const approvalId = (detail?.item && currentApproval({ ...detail, approvals: detail.approvals ?? [] })?.id) ?? null;
   const posted = Array.isArray(detail?.posts) ? detail.posts : [];
-  const states = postStates({ posts: posted, approvals: detail?.approvals ?? [], versionId, currentApprovalId: approvalId, itemState: item.state ?? '', paused: Boolean(ops?.emergencyStop || ops?.paused?.publishing), exportOnly: pub.mode === 'export_only', tz, now });
+  const paused = Boolean(ops?.emergencyStop || ops?.paused?.publishing);
+  const exportOnly = pub.mode === 'export_only';
+  const states = postStates({ posts: posted, approvals: detail?.approvals ?? [], versionId, currentApprovalId: approvalId, itemState: item.state ?? '', paused, exportOnly, tz, now });
   const manual = manualOffers({ itemState: item.state ?? '', approvalId, renderId: detail?.render?.id ?? null, targets: Array.isArray(item.targetPlatforms) ? item.targetPlatforms : [], entries: states });
   return Object.freeze({
     id: item.id ?? null,
@@ -46,6 +48,8 @@ export function fromDetail({ detail, accounts = null, settings, ops = null, post
     posterUrl: detail?.urls?.cover ?? null,
     tz,
     slot: Object.freeze(slot),
+    // what the Settings change about "goes to ...": nothing goes out, or YouTube does not show it to everyone (public on time = the upload waits private, then opens)
+    rules: Object.freeze({ paused, exportOnly, youtubeAs: pub.youtube?.privacyStatus ?? 'public', publicOnTime: pub.youtube?.uploadEarlyWithPublishAt === true }),
     usualTime,
     rowsInput: Object.freeze({
       targets: Array.isArray(item.targetPlatforms) ? item.targetPlatforms : [],
@@ -60,7 +64,7 @@ export function fromDetail({ detail, accounts = null, settings, ops = null, post
 
 const names = (rows) => LIST.format(PLATFORM_ORDER.filter((k) => rows.some((r) => r.key === k)).map((k) => P.platform[k]));
 
-/** 'Instagram and YouTube are ready. Facebook is off: see why below.' */
+/** 'Instagram and YouTube are ready. Facebook is off: see why at Where.' */
 export function headLine(rows) {
   const ready = rows.filter((r) => r.canPost);
   const off = rows.filter((r) => !r.canPost);

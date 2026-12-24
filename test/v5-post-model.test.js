@@ -1,5 +1,5 @@
 // App v5 P1A (PR 2): the Post screen's model. Pure: the platform rows (On/Off with a plain reason), the one main button built
-// from the real state ("Schedule Instagram + YouTube · Thu 4:30 pm", "Post Instagram + YouTube now"), and the "what happened" chip.
+// from the real state (Schedule, Post now; what goes where and when is the sentence beside it, v5-post-plan.test.js), and the "what happened" chip.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { platformRows, togglePlatform, whenLabel, mainAction, doneText, slotOnClick } from '../public/v5/features/post/post.model.js';
@@ -116,34 +116,33 @@ test('whenLabel: Today / Tomorrow / weekday within the week / weekday + date lat
 
 const on = (keys) => platformRows(base()).map((r) => ({ ...r, on: keys.includes(r.key) }));
 
-test('the main button for the slot: "Schedule Instagram + YouTube · Thu 4:30 pm", and the request it sends', () => {
+test('the main button for the slot: "Schedule", and the request it sends', () => {
   const a = mainAction({ rows: on(['instagram', 'youtube']), choice: 'slot', slot: THU_SLOT, tz: TZ, now: MON_10AM, approvalId: 'apr_1' });
-  assert.equal(a.label, 'Schedule Instagram + YouTube · Thu 4:30 pm');
+  assert.equal(a.label, 'Schedule');
   assert.equal(a.disabled, false);
   assert.equal(a.reason, '');
   assert.equal(a.mode, 'scheduled');
   assert.deepEqual(a.body, { platforms: ['instagram', 'youtube'], date: '2026-12-10', time: '16:30', expectedApprovalId: 'apr_1' });
 });
 
-test('the main button for Now: "Post Instagram + YouTube now", no date in the request', () => {
+test('the main button for Now: "Post now", no date in the request', () => {
   const a = mainAction({ rows: on(['instagram', 'youtube']), choice: 'now', slot: THU_SLOT, tz: TZ, now: MON_10AM, approvalId: 'apr_1' });
-  assert.equal(a.label, 'Post Instagram + YouTube now');
+  assert.equal(a.label, 'Post now');
   assert.equal(a.mode, 'now');
   assert.deepEqual(a.body, { platforms: ['instagram', 'youtube'], expectedApprovalId: 'apr_1' });
 });
 
 test('one platform, three platforms, and a picked time', () => {
-  assert.equal(mainAction({ rows: on(['youtube']), choice: 'now', tz: TZ, now: MON_10AM, approvalId: 'a' }).label, 'Post YouTube now');
-  assert.equal(mainAction({ rows: on(['facebook', 'youtube', 'instagram']), choice: 'now', tz: TZ, now: MON_10AM, approvalId: 'a' }).label, 'Post Instagram + YouTube + Facebook now');
+  assert.deepEqual(mainAction({ rows: on(['youtube']), choice: 'now', tz: TZ, now: MON_10AM, approvalId: 'a' }).body.platforms, ['youtube']);
+  assert.deepEqual(mainAction({ rows: on(['facebook', 'youtube', 'instagram']), choice: 'now', tz: TZ, now: MON_10AM, approvalId: 'a' }).body.platforms, ['instagram', 'youtube', 'facebook']);
   const picked = mainAction({ rows: on(['instagram']), choice: 'pick', picked: { date: '2026-12-08', time: '09:05' }, tz: TZ, now: MON_10AM, approvalId: 'a' });
-  assert.equal(picked.label, 'Schedule Instagram · Tomorrow 9:05 am');
   assert.deepEqual(picked.body, { platforms: ['instagram'], date: '2026-12-08', time: '09:05', expectedApprovalId: 'a' });
 });
 
 test('no platform On: the button is off and says what to do', () => {
   const a = mainAction({ rows: on([]), choice: 'slot', slot: THU_SLOT, tz: TZ, now: MON_10AM, approvalId: 'a' });
   assert.equal(a.disabled, true);
-  assert.equal(a.label, 'Choose where to post');
+  assert.equal(a.label, 'Schedule');
   assert.equal(a.reason, 'Turn on at least one platform.');
   assert.equal(a.body, null);
 });
@@ -151,7 +150,7 @@ test('no platform On: the button is off and says what to do', () => {
 test('no OK for this version: the button is off and says why', () => {
   const a = mainAction({ rows: on(['instagram']), choice: 'now', tz: TZ, now: MON_10AM, approvalId: null });
   assert.equal(a.disabled, true);
-  assert.equal(a.label, 'Post Instagram now');
+  assert.equal(a.label, 'Post now');
   assert.equal(a.reason, 'This version has no OK yet. Approve it in Review first.');
   assert.equal(a.body, null);
 });
@@ -159,7 +158,6 @@ test('no OK for this version: the button is off and says why', () => {
 test('a picked time that is missing or past: off, with the reason', () => {
   const none = mainAction({ rows: on(['instagram']), choice: 'pick', picked: { date: '', time: '' }, tz: TZ, now: MON_10AM, approvalId: 'a' });
   assert.equal(none.disabled, true);
-  assert.equal(none.label, 'Schedule Instagram');
   assert.equal(none.reason, 'Pick a day and time.');
   const past = mainAction({ rows: on(['instagram']), choice: 'pick', picked: { date: '2026-12-06', time: '10:00' }, tz: TZ, now: MON_10AM, approvalId: 'a' });
   assert.equal(past.disabled, true);
@@ -172,7 +170,7 @@ test('a picked time that is missing or past: off, with the reason', () => {
 test('an unsaved caption edit: the button is off and says to save or cancel it first (else publish would drop the edit)', () => {
   const a = mainAction({ rows: on(['instagram', 'youtube']), choice: 'slot', slot: THU_SLOT, tz: TZ, now: MON_10AM, approvalId: 'apr_1', captionDirty: true });
   assert.equal(a.disabled, true);
-  assert.equal(a.label, 'Schedule Instagram + YouTube · Thu 4:30 pm');
+  assert.equal(a.label, 'Schedule');
   assert.equal(a.reason, 'Save or cancel the caption first.');
   assert.equal(a.body, null);
   assert.equal(mainAction({ rows: on(['instagram']), choice: 'now', tz: TZ, now: MON_10AM, approvalId: 'a', captionDirty: false }).disabled, false);
@@ -193,7 +191,7 @@ test('a row that cannot post never goes into the request even if marked on', () 
   const rows = platformRows(base({ accounts: { ...CONNECTED, facebook: { status: 'disconnected' } } })).map((r) => ({ ...r, on: true }));
   const a = mainAction({ rows, choice: 'now', tz: TZ, now: MON_10AM, approvalId: 'a' });
   assert.deepEqual(a.body.platforms, ['instagram', 'youtube']);
-  assert.equal(a.label, 'Post Instagram + YouTube now');
+  assert.equal(a.label, 'Post now');
 });
 
 // ---- what happened ----

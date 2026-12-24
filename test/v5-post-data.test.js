@@ -86,7 +86,7 @@ test('fromDetail: a video with no render or version still opens (nothing to post
 
 test('headLine: which platforms are ready and which are off, in full names', () => {
   const rows = (on, off) => [...on.map((k) => ({ key: k, canPost: true })), ...off.map((k) => ({ key: k, canPost: false }))];
-  assert.equal(headLine(rows(['instagram', 'youtube'], ['facebook'])), 'Instagram and YouTube are ready. Facebook is off: see why below.');
+  assert.equal(headLine(rows(['instagram', 'youtube'], ['facebook'])), 'Instagram and YouTube are ready. Facebook is off: see why at Where.');
   assert.equal(headLine(rows(['youtube'], [])), 'YouTube is ready.');
   assert.equal(headLine(rows([], ['instagram', 'youtube', 'facebook'])), 'No platform can take this video yet: see why below.');
 });
