@@ -5,24 +5,12 @@ import { STRINGS, fmt } from '../../strings/en.js';
 import { decide as D } from '../../strings/en.decide.js';
 import { checksView } from '../review/review.view.js';
 import { sentNote, boxShown } from './decide.model.js';
+import { question, waiting } from './decide.question.js';
 
 const R = STRINGS.review;
 // The Review screen's sentence for a video that cannot be judged (review.model.js problem).
 const PROBLEMS = Object.freeze({ noVideo: R.noVideo, notMade: R.notMade, makeFailed: R.makeFailed, noChecks: R.noChecks });
 const off = (yes) => (yes ? html` disabled` : '');
-// While a request is on its way the question's buttons keep the focus: aria-disabled, not disabled (the flow ignores presses then).
-const waiting = (yes) => (yes ? html` aria-disabled="true"` : '');
-
-/** The question before Reject or Cancel video: the keep button comes first and gets the focus. */
-function question(choices, state) {
-  const words = D[state.step];
-  const note = sentNote(choices.sentTo);
-  const field = state.step === 'reject'
-    ? html`<label class="fl" for="pd-why">${words.field}</label><textarea class="in" id="pd-why" rows="3" maxlength="500"${state.busy ? html` readonly` : ''}${state.error ? html` aria-invalid="true" aria-describedby="pd-err"` : ''}>${state.reason}</textarea>`
-    : '';
-  const error = state.error ? html`<p class="say bad" id="pd-err" role="alert">${state.error}</p>` : '';
-  return html`<section class="confirm pd-step" role="group" aria-labelledby="pd-h"><b id="pd-h">${words.title}</b><span>${fmt(words.say, { stage: STRINGS.post.stageNames[1] })}</span>${note ? html`<span>${note}</span>` : ''}${field}${error}<div class="acts"><button type="button" class="btn sm pa-btn" data-pd="no"${waiting(state.busy)}>${words.keep}</button><button type="button" class="btn sm k pa-btn" data-pd="go"${waiting(state.busy)}${state.busy ? html` aria-busy="true"` : ''}>${state.busy ? D.working : words.confirm}</button></div></section>`;
-}
 
 /** The Reject and Cancel video buttons (only where offered), the open question, or what went wrong. */
 export function actsView(choices, state) {
