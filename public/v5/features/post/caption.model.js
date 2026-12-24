@@ -41,6 +41,9 @@ function checkYoutube({ title, description }) {
 
 const CHECK = Object.freeze({ instagram: checkInstagram, youtube: checkYoutube });
 
+/** Why these words cannot be saved or posted, or ''. */
+export const captionIssue = (key, fields) => CHECK[key](fields).error;
+
 /** { pkg, error }: a new package with only platform `key`'s words changed, or pkg null and the reason in simple English. */
 export function withCaption(pkg, key, fields) {
   const check = CHECK[key];

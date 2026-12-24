@@ -1,8 +1,9 @@
 // UI3 step 5b (F14): the four decisions of the Post screen, each as one line (Where, When, Cover, Caption), and the sentence beside the main
 // button that says exactly what will happen. Pure: no DOM, no network. The rules stay in post.model.js; this only says them.
-import { buildPublishRequest } from '../../../js/publish-spacing.js';
+import { buildPublishRequest, uploadsEarly, zonedMs } from '../../../js/publish-spacing.js';
 import { STRINGS, fmt } from '../../strings/en.js';
 import { PLAN as W } from '../../strings/en.post-plan.js';
+import { captionIssue } from './caption.model.js';
 import { coverChoices } from './cover.model.js';
 import { onKeys, whenLabel, whenParts } from './post.model.js';
 
@@ -23,12 +24,21 @@ export function goLine({ rows, choice, slot, picked, tz, now = Date.now(), trial
   return at.near ? fmt(W.goNear, { names, day: at.day.toLowerCase(), time: at.time }) : fmt(W.goOn, { names, day: at.day, time: at.time });
 }
 
-/** What the Settings change about that sentence: publishing paused or export-only, and a YouTube video that will not be public. */
-export function goNotes({ rows, choice, rules }) {
+const zoneName = (timeZone, at) => new Intl.DateTimeFormat('en', { timeZone, timeZoneName: 'longGeneric' }).formatToParts(at).find((p) => p.type === 'timeZoneName').value;
+
+/**
+ * What the sentence leaves out: publishing paused or export-only, a YouTube video that will not be public (the server's own rule: private
+ * until its time only when it is uploaded early), and a time that is not in the time zone of this computer (localTz).
+ */
+export function goNotes({ rows, choice, slot, picked, tz, now = Date.now(), localTz = tz, rules }) {
   const keys = onKeys(rows);
   if (!keys.length) return Object.freeze([]);
-  const hidden = keys.includes('youtube') && !(choice !== 'now' && rules.publicOnTime) ? W.youtubeAs[rules.youtubeAs] : '';
-  return Object.freeze([rules.exportOnly ? STRINGS.postStates.exportOnly : rules.paused ? STRINGS.postStates.paused : '', hidden ?? ''].filter(Boolean));
+  const when = choice === 'now' ? null : choice === 'slot' ? slot : picked;
+  const at = when ? zonedMs(when.date, when.time, tz) : now;
+  const opens = Number.isNaN(at) ? rules.publicOnTime : uploadsEarly(rules.publicOnTime, at, now);
+  const hidden = keys.includes('youtube') && !opens ? W.youtubeAs[rules.youtubeAs] : '';
+  const zone = when && zoneName(tz, now) !== zoneName(localTz, now) ? fmt(W.otherZone, { zone: zoneName(tz, now) }) : '';
+  return Object.freeze([rules.exportOnly ? STRINGS.postStates.exportOnly : rules.paused ? STRINGS.postStates.paused : '', hidden ?? '', zone].filter(Boolean));
 }
 
 function whereRow({ rows, trial }) {
@@ -50,9 +60,15 @@ function coverRow({ covers, coverMaking, coverNeeds }) {
   return { text, note: at >= 0 && aiPick ? W.coverAi : '', thumb: at >= 0 ? items[at].url : '', needs: coverNeeds };
 }
 
-function captionRow({ typed, lang, unsaved, captionNeeds }) {
-  const words = (typed.instagram.caption || typed.youtube.title || '').replace(/\s+/g, ' ').trim();
-  return { text: words || W.noCaption, lang: words ? lang : '', note: unsaved ? W.unsaved : '', needs: captionNeeds || unsaved };
+/** The words of the platforms that are on (all of them while none is), and what is wrong with any of those. Facebook takes the Instagram words. */
+function captionRow({ rows, typed, lang, unsaved, captionNeeds }) {
+  const keys = onKeys(rows);
+  const reel = keys.find((k) => k !== 'youtube');
+  const uses = (key) => !keys.length || keys.includes(key);
+  const words = ((reel || !keys.length ? typed.instagram.caption : '') || (uses('youtube') ? typed.youtube.title : '')).replace(/\s+/g, ' ').trim();
+  const issues = [[reel, 'instagram'], [keys.includes('youtube') && 'youtube', 'youtube']].filter(([key]) => key)
+    .map(([key, from]) => [key, captionIssue(from, typed[from])]).filter(([, issue]) => issue).map(([key, issue]) => `${P.platform[key]}: ${issue}`);
+  return { text: words || W.noCaption, lang: words ? lang : '', note: [unsaved ? W.unsaved : '', ...issues].filter(Boolean).join(' · '), needs: captionNeeds || unsaved };
 }
 
 /**

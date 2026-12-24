@@ -4,6 +4,10 @@
 
 export const SPACING_HOURS = 20;
 
+const EARLY_LIMIT_MS = 15 * 60_000;
+/** "Upload early": YouTube gets the video now and opens it at `at` (ms). Only for a time more than 15 minutes away; a nearer one goes up at its time. */
+export const uploadsEarly = (on, at, now = Date.now()) => on === true && at > now + EARLY_LIMIT_MS;
+
 /** The Publish dialog's button: with "Publish now" ticked the post goes out at once, so it must not read "Schedule". */
 export const publishButtonText = (publishNow) => (publishNow === true ? 'Publish now' : 'Schedule');
 

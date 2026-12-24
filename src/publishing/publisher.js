@@ -35,6 +35,7 @@ import { failureDetails } from './meta-details.js';
 import { assertInstagramLive } from './instagram-check.js';
 import { approvalInvalidMessage } from './revoke-reason.js';
 import { paths } from '../config.js';
+import { uploadsEarly } from '../../public/js/publish-spacing.js';
 
 // Publishing writes no video files (the render is sent as it is), only logs, the database and saved upload progress:
 // it needs far less room than a render (3 GB). 12 Nov: a publish crashed on "ENOSPC" with the disk full.
@@ -267,7 +268,7 @@ export function schedulePublishing(db, settings, contentId, { platforms, at = nu
         postId, contentId, platform, approval.version_id, approval.id, mode, when.toISOString(), optionsJson, nowIso(), nowIso()
       );
     }
-    const early = platform === 'youtube' && settings.publishing.youtube.uploadEarlyWithPublishAt && when.getTime() > Date.now() + 15 * 60_000;
+    const early = platform === 'youtube' && uploadsEarly(settings.publishing.youtube.uploadEarlyWithPublishAt, when.getTime());
     const attempt = db.get('SELECT COUNT(*) AS n FROM publish_attempts WHERE post_id = ?', postId).n;
     // allowRepeat: a post cancelled from the Posts list keeps a cancelled job under this same key; without it enqueue() hands
     // that dead job back and queues nothing, so the post would read "Scheduled" and never run. A job still queued, running or
@@ -397,7 +398,7 @@ export function retryPost(db, postId, { settings = null, actor = 'owner', idempo
   if (!approval || approval.id !== post.approval_id) throw conflict('The approval for this post was revoked or replaced', manual ? replacedWaysOut(post.platform) : 'Approve the current version and publish it.');
   const planned = new Date(post.scheduled_at).getTime();
   const ahead = planned > Date.now();
-  const early = ahead && post.platform === 'youtube' && settings?.publishing?.youtube?.uploadEarlyWithPublishAt === true && planned > Date.now() + 15 * 60_000;
+  const early = ahead && post.platform === 'youtube' && uploadsEarly(settings?.publishing?.youtube?.uploadEarlyWithPublishAt, planned);
   const hint = ahead ? 'Retry pressed: it goes on at its planned time.' : null;
   return db.tx(() => {
     stopChecks(db, postId);
@@ -624,7 +625,7 @@ async function publishYoutube({ db, secrets, settings, post, pkg, render, cover,
       throw new MissingRequirementError(`This video is already on YouTube (${dup.url ?? 'published'} on ${String(dup.publishedAt).slice(0, 10)})`,
         'A second upload of the same video gets almost no views and can look like spam. Keep the first one. If it was deleted on YouTube, or this really is a new video, change the YouTube title and publish again.');
     }
-    const publishAt = settings.publishing.youtube.uploadEarlyWithPublishAt && new Date(post.scheduled_at).getTime() > Date.now() + 15 * 60_000 ? post.scheduled_at : null;
+    const publishAt = uploadsEarly(settings.publishing.youtube.uploadEarlyWithPublishAt, new Date(post.scheduled_at).getTime()) ? post.scheduled_at : null;
     let lastPct = -1;
     const video = await youtubeUpload({
       accessToken, filePath: render.video_path, resource: youtubeResource(pkg, settings, { publishAt }), session, notifySubscribers: settings.publishing.youtube.notifySubscribers,

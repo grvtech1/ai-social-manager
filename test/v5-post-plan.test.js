@@ -2,6 +2,8 @@
 // Pure models and views. How the route folds them is in v5-post-route-gate.test.js. Synthetic data only.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { uploadsEarly } from '../public/js/publish-spacing.js';
 import { goLine, goNotes, planRows, PLAN_ROWS } from '../public/v5/features/post/plan.model.js';
 import { goView, planRowView } from '../public/v5/features/post/plan.view.js';
 import { createPlanDraw } from '../public/v5/features/post/plan.draw.js';
@@ -44,6 +46,14 @@ test('the sentence and the request never disagree: the same platforms, the same 
   }
 });
 
+test('over midnight the request stays the same and the sentence does not: one drawn before it is wrong after it', () => {
+  const s = base({ slot: { ...SLOT, date: '2026-12-08' }, now: Date.parse('2026-12-07T18:20:00Z') }); // 23:50 in India
+  const later = { ...s, now: s.now + 20 * 60_000 };
+  assert.deepEqual(mainAction({ ...s, approvalId: 'a1' }).body, mainAction({ ...later, approvalId: 'a1' }).body);
+  assert.match(goLine(s), /tomorrow, 6:30 pm\.$/);
+  assert.match(goLine(later), /today, 6:30 pm\.$/); // how the press meets this is in v5-post-route-gate.test.js
+});
+
 test('what the Settings change is said: paused, export only, and a YouTube video that is not public', () => {
   const notes = (rules, over = {}) => goNotes(base({ rules: { ...RULES, ...rules }, ...over }));
   assert.deepEqual(notes({}), []);
@@ -54,6 +64,28 @@ test('what the Settings change is said: paused, export only, and a YouTube video
   assert.deepEqual(notes({ youtubeAs: 'private', publicOnTime: true }), [], 'YouTube opens it at the time');
   assert.deepEqual(notes({ youtubeAs: 'private', publicOnTime: true }, { choice: 'now' }), [W.youtubeAs.private]);
   assert.deepEqual(notes({ youtubeAs: 'private' }, { rows: [row('instagram')] }), [], 'not when YouTube is off');
+  // too near for "upload early": the server sends it without a time to open, so it stays private (publisher.js, the same uploadsEarly)
+  const inMinutes = (n) => ({ choice: 'pick', picked: { date: '2026-12-07', time: `10:${String(n).padStart(2, '0')}` } });
+  for (const n of [10, 15]) assert.deepEqual(notes({ youtubeAs: 'private', publicOnTime: true }, inMinutes(n)), [W.youtubeAs.private], `${n} minutes away`);
+  assert.deepEqual(notes({ youtubeAs: 'private', publicOnTime: true }, inMinutes(16)), []);
+  assert.deepEqual(notes({ youtubeAs: 'unlisted', publicOnTime: true }, { slot: { ...SLOT, time: '10:10' } }), [W.youtubeAs.unlisted], 'the planned slot too');
+  assert.deepEqual(notes({ youtubeAs: 'private', publicOnTime: true }, { choice: 'pick' }), [], 'no time yet: nothing to say');
+});
+
+test('one limit for "upload early": the publisher has no number of its own', () => {
+  const now = Date.parse('2026-12-07T04:30:00Z');
+  assert.deepEqual([15 * 60_000, 15 * 60_000 + 1].map((ms) => uploadsEarly(true, now + ms, now)), [false, true]);
+  assert.equal(uploadsEarly(false, now + 86_400_000, now), false);
+  const source = fs.readFileSync(new URL('../src/publishing/publisher.js', import.meta.url), 'utf8');
+  assert.equal(source.match(/uploadsEarly\(/g).length, 3);
+  assert.doesNotMatch(source, /Date\.now\(\) \+ 15 \* 60/);
+});
+
+test('the time zone is named when this computer has another one, and only when a time is shown', () => {
+  const notes = (localTz, over = {}) => goNotes(base({ localTz, ...over }));
+  assert.deepEqual(notes('America/New_York'), ['The times on this page are in India Standard Time, not in this computer\'s time.']);
+  assert.deepEqual(notes('Asia/Calcutta'), [], 'the same zone under its older name');
+  assert.deepEqual(notes('America/New_York', { choice: 'now' }), []);
 });
 
 test('all four decisions are folded into one line when nothing needs him', () => {
@@ -81,6 +113,18 @@ test('what is missing is said in the folded line: Facebook waiting for him, no c
   assert.equal(byKey({ covers: null }).cover.text, W.noCover);
   assert.equal(byKey({ covers: { ...base().covers, chosen: null } }).cover.text, W.noCoverChosen);
   assert.equal(byKey({ typed: { instagram: { caption: ' ' }, youtube: { title: '' } } }).caption.text, W.noCaption);
+});
+
+test('the caption line shows the words of a platform that is on, and what is wrong with any that is on', () => {
+  const only = (...keys) => ALL.map((r) => ({ ...r, on: keys.includes(r.key) }));
+  const typed = { instagram: { caption: 'The caption', hashtags: '' }, youtube: { title: 'The title', description: '' } };
+  assert.equal(byKey({ rows: only('youtube'), typed }).caption.text, 'The title');
+  assert.equal(byKey({ rows: only('facebook'), typed }).caption.text, 'The caption', 'Facebook takes the Instagram words');
+  const noTitle = { ...typed, youtube: { title: '', description: '' } };
+  assert.match(byKey({ rows: only('instagram', 'youtube'), typed: noTitle }).caption.note, /^YouTube: .+/);
+  assert.equal(byKey({ rows: only('instagram'), typed: noTitle }).caption.note, '', 'not of a platform that is off');
+  assert.equal(byKey({ rows: only('youtube'), typed: noTitle }).caption.text, W.noCaption);
+  assert.match(byKey({ rows: only('facebook'), typed: { ...typed, instagram: { caption: '', hashtags: '' } } }).caption.note, /^Facebook: .+/);
 });
 
 test('a folded line: the name, the choice escaped in its own language, and a Change button that says what it changes', () => {
@@ -128,6 +172,7 @@ test('the page: every place once, each decision a named section, the loading sen
   assert.match(out, /is-loading/);
   assert.ok(out.includes(LOADING.post));
   for (const key of PLAN_ROWS) assert.match(out, new RegExp(`aria-labelledby="pr-${key}"`));
+  assert.ok(out.indexOf('id="p-plats-say"') > out.indexOf('id="p-fbcut"></div></div>'), 'the answers about Facebook stand outside the folded part: a screen reader hears them');
   assert.ok(out.indexOf('id="p-edit"') < out.indexOf('id="p-go"') && out.indexOf('id="p-go"') < out.indexOf('id="p-decide"'));
   assert.match(String(plainPage('x <y>', { retry: true })), /role="alert"><span>x &lt;y&gt;<\/span><button[^>]* data-reload>Try again</);
   assert.doesNotMatch(String(plainPage('x')), /data-reload/);
