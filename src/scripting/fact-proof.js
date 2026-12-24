@@ -8,7 +8,7 @@
 // videos warned "not in its source" for figures on pages the app had read 6,000 characters of, or not at all).
 import { quoteFits, sourceText, textState } from '../research/source-words.js';
 import { matchClaim, spokenFigures } from './claim-match.js';
-import { lowerWords, passageFault } from './claim-credit.js';
+import { plainActions, lowerWords, passageFault } from './claim-credit.js';
 import { backs, datesIn, figuresIn, numbersIn, ratesIn, rsGoesOn, sameFigure, small, specificFigure, workedOut } from '../research/figures.js';
 
 export { datesIn, numbersIn } from '../research/figures.js';
@@ -18,6 +18,8 @@ const sameDay = (a, b) => a.day === b.day && a.month === b.month && (a.year === 
 const ZONES_MS = [-8 * 3_600_000, 5.5 * 3_600_000];
 
 const QUOTE_MAX = 300;
+const CONTEXT_REACH = 300; // the page on either side of a sentence, for a cell's label
+const PASSAGE_REACH = 2_000; // the characters of a sentence that are read for proof, on either side of the figure
 const SENTENCE_REACH = 5_000; // how far from i a sentence's start and end are looked for, however long the page
 
 /** Where the sentence of `text` around position i starts and ends: [start, end]. */
@@ -40,8 +42,9 @@ const sentenceAt = (text, i) => text.slice(...sentenceSpan(text, i)).trim().slic
 
 /** The whole sentence around a figure that starts at i, and the page on either side of it (claim-credit.js reads them). */
 function passageAt(text, i) {
-  const [start, end] = sentenceSpan(text, i);
-  return { text: text.slice(start, end), at: i - start, before: text.slice(Math.max(0, start - SENTENCE_REACH), start), after: text.slice(end, end + SENTENCE_REACH) };
+  const [first, last] = sentenceSpan(text, i);
+  const [start, end] = [Math.max(first, i - PASSAGE_REACH), Math.min(last, i + PASSAGE_REACH)];
+  return { text: text.slice(start, end), at: i - start, start, before: text.slice(Math.max(0, start - CONTEXT_REACH), start), after: text.slice(end, end + CONTEXT_REACH) };
 }
 
 /** True when a source was published on a claim's date ("OpenAI launched Dots on 29 September": the story of that day). */
@@ -69,7 +72,10 @@ const VERIFIED = new Set(['found', 'elsewhere', 'worked']);
 // `translated` (D-A4-2) that "sau" is said and "100" printed (a find with a note for a person). None of the three is proof by itself:
 // the passage must also give the same thing and the same action for the figure (passageFault, claim-credit.js).
 const KEEPS_CREDIT = new Set(['exact', 'unsupported', 'translated']);
-const PLACES_MAX = 200; // places of one figure read on a page: a page that repeats a number for ever does not stall QC
+// Places of one figure read on the pages: all figures of a script share PLACES_ALL, so a page that repeats its numbers for ever does not stall QC.
+const PLACES_ALL = 1500;
+const PLACES_MAX = 200;
+const PLACES_MIN = 10;
 const ROUNDS = 4;
 const shownFigures = (row) => row.facts.filter((x) => x.fact.kind === 'number' && VERIFIED.has(x.state)).map((x) => x.fact);
 
@@ -87,7 +93,7 @@ function workOut(row, rows, rates) {
   return changed ? { ...row, facts } : row;
 }
 
-/** The saved pages of a script's sources, each read once: { sourceOf, evOf, pageOf } (page: { text, figures, dates }). */
+/** The saved pages of a script's sources, each read once: { sourceOf, evOf, pageOf, placesMax } (page: { text, figures, dates }). */
 function readers(pkg, evidenceById) {
   const sourceOf = (sid) => pkg.sources.find((s) => s.id === sid);
   const evOf = (sid) => evidenceById[sourceOf(sid)?.evidenceId];
@@ -97,11 +103,13 @@ function readers(pkg, evidenceById) {
       const text = sourceText(evOf(sid));
       let words = null;
       const lower = () => { words ??= lowerWords(text); return words; };
-      pages.set(sid, { text, lower, figures: figuresIn(text, { spelled: true }), marked: new Set(numbersIn(text).map((g) => g.index)), dates: datesIn(text) });
+      pages.set(sid, { text, lower, passageAt: (i) => passageAt(text, i), figures: figuresIn(text, { spelled: true }), marked: new Set(numbersIn(text).map((g) => g.index)), dates: datesIn(text) });
     }
     return pages.get(sid);
   };
-  return { sourceOf, evOf, pageOf };
+  const figures = pkg.claims.reduce((n, c) => n + numbersIn(c.text).length + datesIn(c.text).length, 0);
+  const placesMax = Math.min(PLACES_MAX, Math.max(PLACES_MIN, Math.floor(PLACES_ALL / Math.max(1, figures))));
+  return { sourceOf, evOf, pageOf, placesMax };
 }
 
 // A one-digit fact ("$5", "5%", "2x") is found only on a page figure that says what it counts (a price, a percent, a size, an x: `marked`) or has the same
@@ -115,11 +123,13 @@ const backsDigit = (page, g, f) => !small({ ...f, digits: String(f.digits ?? f.v
 function locate(r, f, sids, claim, lang) {
   let flagged = null;
   let numberOnly = null;
+  let left = r.placesMax;
   for (const sid of sids) {
     const page = r.pageOf(sid);
     const hits = f.kind === 'number' ? page.figures.filter((g) => backs(g, f) && backsDigit(page, g, f)) : page.dates.filter((x) => sameDay(x, f));
-    for (const hit of hits.slice(0, PLACES_MAX)) {
-      const m = matchClaim({ claim: claim.text.trim().slice(0, QUOTE_MAX), excerpt: sentenceAt(page.text, hit.index), lang });
+    for (const hit of hits.slice(0, left)) {
+      left -= 1;
+      const m = matchClaim({ claim: claim.text.trim().slice(0, QUOTE_MAX), excerpt: plainActions(sentenceAt(page.text, hit.index)), lang });
       const fault = KEEPS_CREDIT.has(m.match) ? passageFault({ claim, fact: f, place: passageAt(page.text, hit.index), hit, page, lang }) : { why: m.why, near: true };
       if (!fault) return { sid, at: hit.index };
       const place = { sid, at: hit.index, why: fault.why };

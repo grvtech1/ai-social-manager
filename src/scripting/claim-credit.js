@@ -4,15 +4,21 @@
 // same action, the same "not", and some sign that it is about the claim. In doubt the answer is a reason for the owner, never proof.
 // Pure: no database, no files, no network.
 import { actionsIn, negatedIn } from './claim-match.js';
-import { countedWord } from '../research/figures.js';
+import { actorFault, denied, firmVerb, forecast, goneIn, hindiAction, measureFault, oppositeVerbs, planned, verbsIn } from './claim-meaning.js';
+import { countedWord, figuresIn } from '../research/figures.js';
 import { stem, termsOf } from '../research/fact-match.js';
 
-// Hindi action words matchClaim does not read. Covered: "theek ki / ho gayi" (fixed) and, only in a sentence that names a flaw, "band / solve / close /
-// khatam / door / sudhar / hata kar diye", "chhutkara", "ka fix" (fixed) and "mili", "dhoondhe", "khoje" (found). Any other Hindi verb is not
-// read: the figure and the thing it counts then decide. Extend it only with a test.
-const FLAW_NEAR = /\b(?:bugs?|flaws?|zero[\s-]days?|vulnerabilit\w+|weakness\w*|kh?ami\w*)\b/i; // hinglish-ok: words read in scripts, not UI text
-const HINDI_FIXED = /\bth(?:ee|i)k\s+(?:nahin?\s+)?(?:ki|kari|ho\s+gay[aei])\b/gi; // hinglish-ok: words read in scripts, not UI text
+// Hindi action words matchClaim does not read. Covered: "theek kiye / hue / ho gaye" (fixed) and, only in a sentence that names a flaw, "band / solve / close /
+// khatam / door / sudhar / hata kar diye", "chhutkara", "ka fix" (fixed) and "mili", "dhoondhe", "khoje" (found). Any other Hindi
+// verb is not read: when the page names an action, a person decides (verbFault). Extend it only with a test.
+const FLAW_NEAR = /\b(?:bugs?|flaws?|zero[\s-]days?|vulnerabilit\w+|weakness\w*|kh?ami\w*|kamzori\w*)\b/i; // hinglish-ok: words read in scripts, not UI text
+const HINDI_FIXED = /\bth(?:ee|i)k\s+(?:nahin?\s+)?(?:ki|kari|kiy[ae]|kar\s+(?:di|diy[ae])|hu[aei]|ho\s+(?:gay[aei]|chuk\w+))\b/gi; // hinglish-ok: words read in scripts, not UI text
 const HINDI_REMOVED = /\b(?:(?:band|solve|close|khatam|door|sudha?r|hata)\s+(?:nahin?\s+)?(?:kar\s+|ho\s+)?(?:diy[ae]|di|kiy[ae]|ki|gay[aei])|hataye|sudhare|khatam|chh?utkar\w*|k[aei]\s+(?:fix|patch|solution))\b/gi; // hinglish-ok: words read in scripts, not UI text
+// "released fixes for 90 bugs" is "fixed 90 bugs"
+const FIXES_FOR = /\b(?:released|shipped|issued|published)\s+(?:[a-z]+\s+){0,2}(?:fix(?:es)?|patch(?:es)?)\s+for\b/gi;
+const ISSUED = /\bissued(?=\s+\d)/gi; // one Hindi word says both "issued" and "released"
+/** The text with "released fixes for" as "fixed" and "issued 15 patches" as "released", for matchClaim too. */
+export const plainActions = (text) => text.replace(FIXES_FOR, 'fixed').replace(ISSUED, 'released');
 const HINDI_FOUND = /\b(?:mil[aei]|mil\s+gay[aei]|dhoondh\w*|dhundh\w*|khoj\w*)\b/gi; // hinglish-ok: words read in scripts, not UI text
 // "jo kisi ko pata nahi thi", "jo kisi ne nahi dekhi": "previously unknown", so its "nahi" says nothing against the claim
 const UNKNOWN_BEFORE = /\b(?:pata|maloom)\s+nahin?\b|\bnahin?\s+(?:pata|maloom|dekh\w*|jaant\w*)\b/gi; // hinglish-ok: words read in scripts, not UI text
@@ -20,10 +26,18 @@ const UNKNOWN_BEFORE = /\b(?:pata|maloom)\s+nahin?\b|\bnahin?\s+(?:pata|maloom|d
 const STILL_OPEN = /\b(?:remain\w*|pending|await\w*|baaki|baki)\b/i; // hinglish-ok: words read in scripts, not UI text
 
 // One thing under different names: a claim that says a word of `said` is met by a word of `said` or `also`, never the other way round (a "bug" may
-// be a zero-day; a "zero-day" is more than a bug). Only flaws and people are covered; any other pair of names goes to a person.
+// be a zero-day; a "zero-day" is more than a bug). A page that prints the claim's own word too tells the two apart (customers among users): then they are
+// not the same, but for `general` words ("log" is anybody). Any other pair of names goes to a person. Extend it only with a test.
 const SAME_THING = [
-  { said: new Set(['bug', 'flaw', 'vulnerability', 'weakness', 'kami', 'kamiya', 'kamiyan', 'kamiyaan', 'kamiyon', 'khami', 'khamiya', 'khamiyan', 'khamiyaan', 'khamiyon']), also: new Set(['zeroday', 'cve']) }, // hinglish-ok: words read in scripts, not UI text
-  { said: new Set(['people', 'person', 'log', 'logon']), also: new Set(['user', 'customer']) }, // hinglish-ok: words read in scripts, not UI text
+  { said: new Set(['bug', 'flaw', 'vulnerability', 'weakness', 'kami', 'kamiya', 'kamiyan', 'kamiyaan', 'kamiyon', 'khami', 'khamiya', 'khamiyan', 'khamiyaan', 'khamiyon', 'kamzori', 'kamzoriyan', 'kamzoriyon']), also: new Set(['zeroday', 'cve']), general: true }, // hinglish-ok: words read in scripts, not UI text
+  { said: new Set(['people', 'person', 'log', 'logon']), also: new Set(['user', 'customer', 'client', 'employee', 'worker', 'staff']), general: true }, // hinglish-ok: words read in scripts, not UI text
+  { said: new Set(['employee', 'worker', 'staff']) },
+  { said: new Set(['user', 'customer', 'client']) },
+  { said: new Set(['photo', 'image', 'picture', 'tasveer', 'tasveerein', 'tasveeron']) }, // hinglish-ok: words read in scripts, not UI text
+  { said: new Set(['language', 'bhasha', 'bhashaen', 'bhashayein', 'bhashaon']) }, // hinglish-ok: words read in scripts, not UI text
+  { said: new Set(['country', 'desh', 'deshon']) }, // hinglish-ok: words read in scripts, not UI text
+  { said: new Set(['city', 'shehar', 'shehron', 'shahar', 'shahron']) }, // hinglish-ok: words read in scripts, not UI text
+  { said: new Set(['store', 'shop', 'dukaan', 'dukaanein', 'dukaanon']) }, // hinglish-ok: words read in scripts, not UI text
 ];
 const FLAWS = SAME_THING[0].said;
 
@@ -31,10 +45,13 @@ const PHRASE_REACH = 80; // characters read after a figure for what it counts
 const PHRASE_WORDS = 5;
 const LABEL_WORDS = 8; // a line this short with no full stop is a heading or a table cell
 const CONTEXT_REACH = 200;
+const LABEL_LINES = 3;
+const RIVAL_REACH = 400; // characters on either side of a price where the other rows of its table are looked for
+const RIVALS_MAX = 12;
 const ACTION_REACH = 300; // characters on either side of a figure where its action is looked for, however long the sentence
 // "100+ flaws", "100 plus flaws", "100 se zyada flaws": the words between a figure and what it counts
-const LEAD = /^[ \t-]*(?:\+|plus\b|or more\b|se\s+(?:bhi\s+)?(?:zyada|jyada|adhik|upar)\b)?[ \t+-]*/i; // hinglish-ok: words read in scripts, not UI text
-const HINDI_ENDINGS = new Set(['kiya', 'kiye', 'kar', 'kari', 'hua', 'hue', 'hui', 'gaya', 'gaye', 'gayi', 'mila', 'mile', 'mili', 'theek', 'nahi', 'nahin']); // hinglish-ok: words read in scripts, not UI text
+const LEAD = /^[ \t-]*(?:\+|plus\b|or more\b|se\s+(?:bhi\s+)?(?:zyada|jyada|adhik|upar|kam|neeche)\b)?[ \t+-]*/i; // hinglish-ok: words read in scripts, not UI text
+const HINDI_ENDINGS = new Set(['ne', 'kiya', 'kiye', 'kar', 'kari', 'hua', 'hue', 'hui', 'gaya', 'gaye', 'gayi', 'mila', 'mile', 'mili', 'theek', 'nahi', 'nahin']); // hinglish-ok: words read in scripts, not UI text
 
 const oneWord = (text) => text.replace(/\bzero[\s-]day(s?)\b/gi, 'zeroday$1');
 
@@ -60,16 +77,19 @@ function heads(things) {
   return (plurals.length ? plurals : things).map((x) => x.word);
 }
 
-function sameThing(claim, page) {
-  const [said, printed] = [heads(claim), heads(page)];
+const classOf = (things) => SAME_THING.find((t) => !t.general && heads(things).some((w) => t.said.has(w)));
+
+function sameThing(claim, printedThings, page) {
+  const [said, printed] = [heads(claim), heads(printedThings)];
+  const apart = (w) => page.lower().has(root(w)); // the page has the claim's own word for another thing
   if (said.some((w) => printed.includes(w))) return true;
-  if (said.includes('zeroday') && page.some((x) => x.word === 'zeroday') && printed.some((w) => FLAWS.has(w))) return true; // "zero-day flaws"
-  return SAME_THING.some((t) => said.some((w) => t.said.has(w)) && printed.some((w) => t.said.has(w) || t.also.has(w)));
+  if (said.includes('zeroday') && printedThings.some((x) => x.word === 'zeroday') && printed.some((w) => FLAWS.has(w))) return true; // "zero-day flaws"
+  return SAME_THING.some((t) => said.some((w) => t.said.has(w) && (t.general || !apart(w))) && printed.some((w) => t.said.has(w) || t.also?.has(w)));
 }
 
 /** The audited actions of a text, Hindi ones too (`flaw`: its sentence names a flaw): { groups: Map(group -> word as said), others: [verbs outside the groups] }. */
 function actionsOf(text, flaw) {
-  const fixed = text.replace(HINDI_FIXED, 'fixed');
+  const fixed = plainActions(text).replace(HINDI_FIXED, 'fixed');
   return actionsIn(flaw ? fixed.replace(HINDI_REMOVED, 'fixed').replace(HINDI_FOUND, 'found') : fixed);
 }
 
@@ -91,7 +111,8 @@ function partsOf(text, flaw) {
 
 /**
  * The action a figure belongs to: that of its own part of the sentence, else of the part before it ("fixed 12 bugs and 400 flaws"), else of a
- * part after it that has no figure of its own ("100 flaws, all of them fixed"): { groups, others, open }.
+ * part after it that has no figure of its own ("100 flaws, all of them fixed"): { groups, others, open, verbs, part }. verbs: the same for the verbs of
+ * claim-meaning.js. part: the figure's own part of the sentence.
  */
 function actionAt(passage) {
   const from = Math.max(0, passage.at - ACTION_REACH);
@@ -100,15 +121,14 @@ function actionAt(passage) {
   const i = parts.findLastIndex((p) => p.from <= passage.at - from);
   const read = (p) => ({ ...actionsOf(p.text, flaw), open: STILL_OPEN.test(parts[i].text) });
   const own = read(parts[i]);
-  if (own.groups.size) return own;
-  const near = [...parts.slice(0, i).reverse(), ...parts.slice(i + 1).filter((p) => !/\d/.test(p.text))].find((p) => actionsOf(p.text, flaw).groups.size);
-  return near ? { ...read(near), others: own.others } : own;
+  const inOrder = [parts[i], ...parts.slice(0, i).reverse(), ...parts.slice(i + 1).filter((p) => !/\d/.test(p.text))];
+  const verbs = inOrder.map((p) => verbsIn(p.text)).find((v) => v.size) ?? new Map();
+  const near = inOrder.find((p) => actionsOf(p.text, flaw).groups.size);
+  return { ...(near ? read(near) : own), others: own.others, verbs, part: parts[i].text };
 }
 
 /** Why the passage does not say the claim's action about this figure, or null. `counted`: a bare count, not a price, a percent or a date. */
-function actionFault(claim, place, counted) {
-  const said = actionAt(claim);
-  const there = actionAt(place);
+function actionFault(said, there, place, counted) {
   const wordOf = (a, group = [...a.groups.keys()][0]) => a.groups.get(group).replace('rolledout', 'rolled out');
   const slid = (group) => `The claim says "${wordOf(said, group)}", the source says "${wordOf(there)}".`;
   const absent = (group) => `The claim says "${wordOf(said, group)}", the source does not say that about this figure.`;
@@ -128,6 +148,31 @@ function actionFault(claim, place, counted) {
   return counted && !said.groups.has('reported') ? absent() : null;
 }
 
+const NO_VERB = new Set(['based', 'limited', 'unlimited', 'advanced', 'related', 'called', 'named', 'speed', 'indeed']); // end like a verb, name no action
+
+/**
+ * Why the verbs of claim-meaning.js speak against the passage, or null: the opposite one ("rose" / "fell"), a plan for a deed, or, for a count, a verb of
+ * the claim that the passage does not have (for a price or a percent only a rise or a fall) or that the app cannot read (Hindi) while the passage names an action.
+ */
+function verbFault(said, there, place, counted, measured) {
+  const pair = oppositeVerbs(said.verbs, there.verbs);
+  if (pair) return `The claim says "${pair[0]}", the source says "${pair[1]}".`;
+  const acts = (a) => a.groups.size > 0 || a.verbs.size > 0;
+  const unread = !acts(said) && !denied(said.part) ? hindiAction(said.part) : [];
+  if ((acts(said) || unread.length) && planned(said.part) !== planned(there.part)) return 'One side says it is done, the other that it is planned or possible.';
+  if (forecast(there.part) !== forecast(said.part)) return 'One side says it is so, the other that it is expected.';
+  if (!acts(said) && there.verbs.has('lose')) return `The source says "${there.verbs.get('lose')}", the claim does not.`;
+  const change = said.verbs.get('up') ?? said.verbs.get('down');
+  if (measured && change && !there.verbs.has('up') && !there.verbs.has('down')) return `The claim says "${change}", the source does not say that about this figure.`;
+  if (!counted || [...said.verbs.keys()].some((k) => there.verbs.has(k)) || [...said.groups.keys()].some((g) => there.groups.has(g))) return null;
+  if (!acts(said) && goneIn(there.verbs)) return `The source says "${goneIn(there.verbs)}", the claim does not.`;
+  const named = acts(there) || there.others.some((w) => !NO_VERB.has(w));
+  const verb = firmVerb(said.verbs) ?? (named ? [...said.verbs.values()][0] : null);
+  if (verb && !said.groups.size) return `The claim says "${verb}", the source does not say that about this figure.`;
+  const known = rootsOf(place.text);
+  return unread.length && named && !unread.some((w) => known.has(root(stem(w.toLowerCase())))) ? `The app cannot read what the claim says was done ("${unread.join(' ')}"): a person must check it.` : null;
+}
+
 const shownText = (f) => String(f.text ?? '').trim();
 const without = ({ text, at }, f) => `${text.slice(0, at)} ${text.slice(at + f.text.length)}`;
 const root = (w) => (w.length > 4 ? w.replace(/(?:ing|ed|e)$/, '') : w); // "share", "shared" and "sharing" are one word
@@ -135,13 +180,40 @@ const rootsOf = (text) => new Set([...termsOf(oneWord(text))].map(root));
 
 const isLabel = (text) => text.trim().split(/\s+/).length <= LABEL_WORDS && !/[.!?]\s*$/.test(text);
 
-/** The words of the passage. A cell or a heading is read with the two lines above it and the one below: they say what it is. */
+/**
+ * The words of the passage. A cell or a heading is read with its label: the lines above it, up to three, that belong to no other figure; when there are none,
+ * the line below it. "Pro plan / ₹1,499 / Team plan / ₹4,999": the label of ₹4,999 is "Team plan".
+ */
 function passageWords(place, hit, measured) {
   const own = rootsOf(without(place, hit));
   if (!isLabel(place.text) || (own.size && !measured)) return own;
   const lines = (text) => text.split('\n').map((x) => x.trim()).filter(Boolean);
-  return new Set([...own, ...rootsOf([...lines(place.before.slice(-CONTEXT_REACH)).slice(-2), ...lines(place.after.slice(0, CONTEXT_REACH)).slice(0, 1)].join('\n'))]);
+  const above = lines(place.before.slice(-CONTEXT_REACH)).slice(-LABEL_LINES);
+  const label = above.slice(above.findLastIndex((x) => figuresIn(x).some((f) => f.unit)) + 1);
+  const below = lines(place.after.slice(0, CONTEXT_REACH)).slice(0, 1).filter((x) => !figuresIn(x).some((f) => f.unit));
+  return new Set([...own, ...rootsOf((label.length ? label : below).join('\n'))]);
 }
+
+/**
+ * Why a figure beside this one is the claim's, or null: another price (or percent) close by whose label has more of the claim's words, or as many and fewer
+ * others ("Nova 9" for "Nova 9 Max"). Labels are cells and headings, or the parts of one sentence ("Pro costs ₹1,499 and Team costs ₹4,999").
+ */
+function rivalFault(claim, place, fact, hit, page) {
+  const inCell = isLabel(place.text);
+  const words = rootsOf(claimPart(claim).replace(fact.text, ' '));
+  const shared = (label) => [...label].filter((w) => words.has(w));
+  const score = (label) => shared(label).length * 100 - (inCell ? Math.min(99, label.size - shared(label).length) : 0);
+  const labelAt = (index, f) => (inCell ? passageWords(page.passageAt(index), f, true) : rootsOf(claimPart({ text: place.text, at: index - place.start }).replace(f.text, ' ')));
+  const near = (f) => (inCell ? Math.abs(f.index - hit.index) <= RIVAL_REACH : f.index >= place.start && f.index < place.start + place.text.length);
+  const rivals = page.figures.filter((f) => f.unit === hit.unit && f.value !== hit.value && near(f)).slice(0, RIVALS_MAX);
+  if (!rivals.length) return null;
+  const own = labelAt(hit.index, hit);
+  // in a sentence one ordinary word in common ("score") says little: the other figure needs a name of the claim, or two words
+  const telling = (label) => inCell || shared(label).length >= 2 || shared(label).some((w) => !own.has(w) && !page.lower().has(w));
+  const better = rivals.find((f) => { const label = labelAt(f.index, f); return score(label) > score(own) && shared(label).length > 0 && telling(label); });
+  return better ? `The source gives ${shownText(better)} for what the claim names, not ${shownText(hit)}.` : null;
+}
+const claimPart = (passage) => { const parts = partsOf(passage.text, false); return parts.findLast((p) => p.from <= passage.at).text; };
 
 /**
  * Why nothing ties the passage to the claim, or null. Two words in common do, or one that is more than a name. A claim word the page never
@@ -177,8 +249,11 @@ function thingFault(claim, place, fact, hit, page, lang) {
   const after = thingsAfter(place.text, place.at + hit.text.length);
   const printed = after.length ? after : [...passageWords(place, hit, false)].map((word) => ({ word, plural: true }));
   const rooted = (xs) => xs.map((x) => ({ ...x, word: root(x.word) }));
-  if (sameThing(said, printed) || (!after.length && sameThing(rooted(said), printed))) return null;
-  const comparable = said.find((x) => lang === 'en' || x.plural || page.lower().has(root(x.word)));
+  if (after.some((x) => x.word === 'job') && [claim, place].every((x) => verbsIn(x.text).has('fire'))) return null; // "cut 500 jobs" is 500 people
+  if (said.some((x) => x.word === 'employee') && after.some((x) => x.word === 'people') && /\bemploys\b/i.test(place.text)) return null;
+  if (sameThing(said, printed, page) || (!after.length && sameThing(rooted(said), printed, page))) return null;
+  const apart = after.length > 0 && classOf(said) && classOf(printed); // two names of the table, but not of one thing: countries and cities
+  const comparable = apart || said.find((x) => lang === 'en' || x.plural || page.lower().has(root(x.word)));
   if (!comparable) return undefined;
   const name = (xs) => heads(xs).join(' ').replace('zeroday', 'zero-day');
   return after.length ? `The claim counts "${name(said)}", the source counts "${name(after)}".` : `The source does not say that ${shownText(hit)} counts "${name(said)}".`;
@@ -198,18 +273,21 @@ function otherKind(claim, place, fact, hit) {
 /**
  * Why the passage at `place` does not back `fact` of the claim: { why, near }, or null when it does. `near` is true when the passage is about the
  * claim but says something else (the one to show him), false when only the number is the same.
- * claim, place: { text, at }, a whole sentence and where its figure starts; place also has `before` and `after`, the page around the sentence.
- * fact, hit: the two figures (or dates). page.lower(): the words (roots) the page prints in lower case. lang: 'en' or 'hi'.
+ * claim, place: { text, at, start, before, after }: a whole sentence, where its figure starts in it, where it starts on the page, the page around it.
+ * fact, hit: the two figures (or dates). page: { figures, passageAt(index), lower() }, lower: the words (roots) it prints in lower case. lang: 'en' or 'hi'.
  */
 export function passageFault({ claim, fact, place, hit, page, lang }) {
   if (fact.kind === 'number' && otherKind(claim, place, fact, hit)) return { why: `The source's ${shownText(hit)} is another kind of figure than the claim's ${shownText(fact)}.`, near: false };
-  const counted = fact.kind === 'number' && !unitOf(fact) && !hit.unit && !fact.decimals;
+  const counted = fact.kind === 'number' && !unitOf(fact) && !hit.unit && (!fact.decimals || fact.size > 1); // "1.8 million" is a count, "4.6" is not
   const thing = counted ? thingFault(claim, place, fact, hit, page, lang) : undefined;
   if (thing) return { why: thing, near: false };
-  const negated = (text) => negatedIn(text.replace(UNKNOWN_BEFORE, ' '));
+  const negated = (text) => negatedIn(text.replace(UNKNOWN_BEFORE, ' ')) || denied(text);
   if (negated(claim.text) !== negated(place.text)) return { why: 'One side says "not", the other does not.', near: true };
-  const action = actionFault(claim, place, counted);
-  if (action) return { why: action, near: true };
+  const [said, there] = [actionAt(claim), actionAt(place)];
+  const isVerb = (w) => /ed$/.test(w) || actionsIn(w).groups.size > 0 || verbsIn(w).size > 0;
+  const other = actionFault(said, there, place, counted) ?? verbFault(said, there, place, counted, !!hit.unit) ?? actorFault(claim, place, { isVerb, isWord: (w) => page.lower().has(root(stem(w.toLowerCase()))) })
+    ?? (fact.kind === 'number' ? measureFault(claim, place, fact, hit) ?? (hit.unit ? rivalFault(claim, place, fact, hit, page) : null) : null);
+  if (other) return { why: other, near: true };
   const words = thing === undefined ? wordsFault(claim, place, fact, hit, page, lang) : null;
   return words ? { why: words, near: false } : null;
 }
