@@ -23,11 +23,11 @@ test('without the after-Post state the panel is exactly what it was: words and l
 
 test('each state gets its own buttons, named in plain words', () => {
   const labels = (rows, over) => buttons(draw(rows, after(), over)).map(([, label]) => label);
-  assert.deepEqual(labels([post({ state: 'scheduled' })]), ['Change time']);
-  assert.deepEqual(labels([post({ state: 'failed' })]), ['Try again']);
-  assert.deepEqual(labels([post({ state: 'missed' })]), ['Choose a new time', 'Try again']);
-  assert.deepEqual(labels([post({ state: 'needs_reconciliation', needsManualCheck: true })]), ['I posted it myself', 'Try again']);
-  assert.deepEqual(labels([post({ state: 'needs_reconciliation', needsManualCheck: true, retryBlocked: true })]), ['I posted it myself', 'Not on my account']);
+  assert.deepEqual(labels([post({ state: 'scheduled' })]), ['Change time', 'Cancel this post']);
+  assert.deepEqual(labels([post({ state: 'failed' })]), ['Try again', 'I posted it myself', 'Check the platform', 'Cancel this post']);
+  assert.deepEqual(labels([post({ state: 'missed' })]), ['Choose a new time', 'Try again', 'Cancel this post']);
+  assert.deepEqual(labels([post({ state: 'needs_reconciliation', needsManualCheck: true })]), ['I posted it myself', 'Try again', 'Check the platform']);
+  assert.deepEqual(labels([post({ state: 'needs_reconciliation', needsManualCheck: true, retryBlocked: true })]), ['I posted it myself', 'Not on my account', 'Check the platform']);
   assert.deepEqual(labels([post({ state: 'scheduled' })], { approvals: [{ id: 'a1', revoked_at: '2026-12-07T00:00:00Z', revoked_reason: 'x' }], currentApprovalId: 'a2' }), ['Cancel this post']);
   assert.deepEqual(labels([post({ state: 'published' })]), []);
   assert.deepEqual(labels([post({ state: 'something_new' })]), []);
@@ -82,7 +82,7 @@ test('review: Try again after a lost answer is a question in the Send it again w
 
 test('while a question is open, the other buttons are off, so there is one thing to answer', () => {
   const markup = draw([post({ state: 'missed' })], after({ step: 'confirm', action: { kind: 'sendAgain', postId: 'p1', key: 'youtube' } }));
-  assert.equal([...markup.matchAll(/class="btn sm pa-btn"[^>]*disabled/g)].length, 2);
+  assert.equal([...markup.matchAll(/class="btn sm pa-btn"[^>]*disabled/g)].length, 3);
 });
 
 test('the time form: a day and a time in the video\'s own time zone, what he typed stays, an error sits next to the field', () => {
@@ -108,7 +108,7 @@ test('item 4: no two buttons on the screen read the same when they do different 
   // a failed post with its own one-tap Try again, an export that failed, and Export itself
   const markup = draw([post()], after({ error: 'It failed.', failed: { kind: 'export', key: '' } }, { canExport: true }));
   const labels = buttons(markup).map(([, label]) => label);
-  assert.deepEqual(labels, ['Try again', 'Try the export again', 'Export for a manual upload']);
+  assert.deepEqual(labels, ['Try again', 'I posted it myself', 'Check the platform', 'Cancel this post', 'Try the export again', 'Export for a manual upload']);
   assert.equal(new Set(labels).size, labels.length);
   const repeatLabel = (kind) => buttons(draw([post()], after({ error: 'x', failed: { kind, key: 'youtube' } }))).find(([k]) => k === 'repeat')[1];
   assert.equal(repeatLabel('export'), 'Try the export again');
@@ -116,13 +116,13 @@ test('item 4: no two buttons on the screen read the same when they do different 
   assert.equal(repeatLabel('sendAgain'), 'Post it again');
   const row = new Set(Object.values(afterPost.labels));
   for (const kind of Object.keys(afterPost.repeatLabels)) assert.ok(!row.has(afterPost.repeatLabels[kind]), `${kind}: the repeat button is not named like a row button`);
-  assert.deepEqual(Object.keys(afterPost.repeatLabels).sort(), ['cancelPost', 'changeTime', 'chooseTime', 'export', 'notMine', 'postedMyself', 'sendAgain', 'tryAgain']);
+  assert.deepEqual(Object.keys(afterPost.repeatLabels).sort(), ['cancelPost', 'changeTime', 'checkPlatform', 'chooseTime', 'export', 'notMine', 'postedMyself', 'sendAgain', 'tryAgain']);
 });
 
 test('item 7: after a change that could not be read back, the old buttons are off, and Try again where offered stays on', () => {
   const stale = draw([post({ state: 'missed' })], after({ stale: true, error: afterPost.savedNoRefresh }, { canExport: true }));
   const all = [...stale.matchAll(/<button [^>]*pa-btn[^>]*>/g)].map((m) => m[0]);
-  assert.equal(all.length, 3);
+  assert.equal(all.length, 4);
   assert.ok(all.every((b) => /disabled/.test(b)));
   const withRepeat = draw([post()], after({ stale: true, error: 'It may have gone through.', failed: { kind: 'tryAgain', key: 'youtube' } }));
   assert.match(withRepeat, /data-after="repeat">Post it again</);
@@ -132,7 +132,7 @@ test('item 7: after a change that could not be read back, the old buttons are of
 test('while a request is on its way every button is off and the one pressed says it is working', () => {
   const markup = draw([post({ state: 'missed' })], after({ busy: true, action: { kind: 'tryAgain', postId: 'p1', key: 'youtube' } }, { canExport: true }));
   const all = [...markup.matchAll(/<button [^>]*pa-btn[^>]*>/g)].map((m) => m[0]);
-  assert.equal(all.length, 3);
+  assert.equal(all.length, 4);
   assert.ok(all.every((b) => /disabled/.test(b)));
   assert.equal(all.filter((b) => /aria-busy="true"/.test(b)).length, 1);
   assert.match(all.find((b) => /aria-busy/.test(b)), /data-after="tryAgain"/);
@@ -158,7 +158,7 @@ test('the new strings are plain English: no Hinglish word, no path, no tool name
   assert.doesNotMatch(words, /\b(abhi|karo|nahi|kaise|bhai|hai)\b/i);
   assert.doesNotMatch(words, /[A-Za-z]:\\|\/Users\//);
   const labels = afterPost.labels;
-  assert.deepEqual(Object.values(labels).sort(), ['Cancel this post', 'Change time', 'Choose a new time', 'Export for a manual upload', 'I posted it myself', 'Not on my account', 'Try again', 'Try again'].sort());
+  assert.deepEqual(Object.values(labels).sort(), ['Cancel this post', 'Change time', 'Check the platform', 'Choose a new time', 'Export for a manual upload', 'I posted it myself', 'Not on my account', 'Try again', 'Try again'].sort());
 });
 
 test('the stylesheet gives the new buttons a 44 px target and no inline style is needed', () => {
@@ -173,4 +173,22 @@ test('with its question or form open the openers are aria-disabled, not disabled
     assert.ok(openers.length >= 2, markup);
     for (const b of openers) assert.ok(/ aria-disabled="true"/.test(b) && !/ disabled[ >]/.test(b), b);
   }
+});
+
+// UI3 build order item 2 (upload)
+test('before any post the panel is about uploading by hand: Export and one link button for each platform without a post', () => {
+  const offers = ['instagram', 'facebook'].map((key) => ({ kind: 'postedMyself', postId: null, key, at: null }));
+  const markup = String(statesView([], after({}, { canExport: true, manual: offers })));
+  assert.match(markup, /<h3 class="sh">Upload it yourself<\/h3>/);
+  assert.deepEqual(buttons(markup).map(([, label]) => label), ['I posted it on Instagram myself', 'I posted it on Facebook myself', 'Export for a manual upload']);
+  assert.match(markup, /data-after="postedMyself" data-key="facebook"/);
+  assert.equal(String(statesView([], after())), '', 'nothing to offer: nothing drawn');
+  assert.equal(String(statesView([], null)), '');
+});
+
+test('the link question for a platform with no post names that platform and asks for the link', () => {
+  const offer = { kind: 'postedMyself', postId: null, key: 'youtube', at: null };
+  const markup = String(statesView([], after({ step: 'confirm', action: offer, opener: { kind: 'postedMyself', key: 'youtube' } }, { manual: [offer] })));
+  assert.match(markup, /Did you post it on YouTube yourself\?/);
+  assert.match(markup, /<input class="in" id="after-url" type="url"/);
 });

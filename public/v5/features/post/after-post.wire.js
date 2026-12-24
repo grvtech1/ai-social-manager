@@ -19,7 +19,11 @@ export function createAfterWire({ id, api, $, here, state, load, ended = () => {
   /** The posts as the screen shows them: no send where the platform cannot take the video, no Try again beside "Post it now" (offered()). */
   const shown = () => (state().data ? withoutTryAgain(linesFor(state().data.states, state().rows), offered()) : []);
   /** The button of this kind (on this platform) in the video as it is now; Export is one button for the whole video. */
-  const find = (kind, key) => (kind === 'export' ? (state().data?.canExport ? EXPORT : null) : findAction(shown(), kind, key));
+  const find = (kind, key) => {
+    if (kind === 'export') return state().data?.canExport ? EXPORT : null;
+    // I posted it myself with no post yet: the offers of a platform that has no row.
+    return findAction(shown(), kind, key) ?? (kind === 'postedMyself' ? (state().data?.manual ?? []).find((a) => a.key === key) ?? null : null);
+  };
   const phone = () => state().canWrite === false; // the phone is known from the one ai-picks request; unknown (null) is treated as the laptop
 
   const allow = createWriteGuard();
@@ -30,7 +34,7 @@ export function createAfterWire({ id, api, $, here, state, load, ended = () => {
 
   function draw() {
     const data = state().data;
-    $('#p-states').innerHTML = String(statesView(shown(), { state: flow.state(), phone: phone(), limited: PHONE_LIMITED, canExport: Boolean(data?.canExport), tz: data?.tz, contentId: id }));
+    $('#p-states').innerHTML = String(statesView(shown(), { state: flow.state(), phone: phone(), limited: PHONE_LIMITED, canExport: Boolean(data?.canExport), manual: data?.manual ?? [], tz: data?.tz, contentId: id }));
     const say = $('#p-after-say');
     if (say.textContent !== flow.state().done) say.textContent = flow.state().done; // only when it changed: a reader says it once
   }
@@ -69,10 +73,10 @@ export function createAfterWire({ id, api, $, here, state, load, ended = () => {
     const s = flow.state();
     if (s.busy || s.stale) return;
     const action = kind === 'repeat' ? s.failed : { kind, key: t.dataset.key };
-    if (!action?.ask && ['tryAgain', 'export'].includes(action?.kind) && !allow(action.kind + ':' + (action.key ?? ''))) return;
+    if (!action?.ask && ['tryAgain', 'export', 'checkPlatform'].includes(action?.kind) && !allow(action.kind + ':' + (action.key ?? ''))) return;
     if (kind === 'repeat') return flow.repeat();
     if (kind === 'export') return find('export') ? flow.press(EXPORT) : undefined;
-    return flow.press(findAction(shown(), kind, t.dataset.key));
+    return flow.press(find(kind, t.dataset.key));
   }
 
   /**

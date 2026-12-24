@@ -11,6 +11,8 @@ export const afterApi = (api) => Object.freeze({
   cancelPost: (postId, { notOnAccount = false } = {}) => api('POST', `/api/posts/${enc(postId)}/cancel`, notOnAccount ? { notOnAccount: true } : {}),
   /** "I posted it myself": records his own post by its link; the app stops trying to post it. */
   manualPost: (contentId, { platform, url }) => api('POST', `/api/content/${enc(contentId)}/manual-post`, { platform, url }),
+  /** Asks the app to look at the platform again for this post (the app's own check; it does not send the video). */
+  reconcilePost: (postId) => api('POST', `/api/posts/${enc(postId)}/reconcile`, {}),
   /** Writes the folder for a manual upload; answers { dir, videoUrl }. Nothing is posted. */
   exportPackage: (contentId) => api('POST', `/api/content/${enc(contentId)}/export`, {}),
 });

@@ -5,7 +5,7 @@ import { nextFreeSlot } from '../../../js/publish-spacing.js';
 import { STRINGS, fmt } from '../../strings/en.js';
 import { PLATFORM_ORDER, ON_PLATFORM_STATES } from './post.model.js';
 import { postStates, approvalClosed } from './states.model.js';
-import { exportOffered } from './after-post.model.js';
+import { exportOffered, manualOffers } from './after-post.model.js';
 
 const P = STRINGS.post;
 const LIST = new Intl.ListFormat('en', { style: 'long', type: 'conjunction' });
@@ -35,6 +35,7 @@ export function fromDetail({ detail, accounts = null, settings, ops = null, post
     approvalId,
     states,
     canExport: exportOffered({ itemState: item.state ?? '', approvalId, renderId: detail?.render?.id ?? null, entries: states }), // Export for a manual upload
+    manual: manualOffers({ itemState: item.state ?? '', approvalId, renderId: detail?.render?.id ?? null, targets: Array.isArray(item.targetPlatforms) ? item.targetPlatforms : [], entries: states }), // I posted it myself, before any post
     closed: approvalClosed(item.state ?? '', approvalId),
     pkg: detail?.version?.package ?? null,
     madeFromScript: fromScript(detail?.version?.package), // Post links back to Make for these; a video from his recording goes back to Edit only

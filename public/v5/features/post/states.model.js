@@ -118,7 +118,7 @@ export function postStates({ posts = [], approvals = [], versionId = null, curre
 }
 
 /** No send button where the platform cannot take the video now (Export may still make sense). */
-const withoutSend = (act) => Object.freeze({ primary: null, secondary: null, exportToo: act.exportToo });
+const withoutSend = (act) => Object.freeze({ primary: null, secondary: null, more: act.more, exportToo: act.exportToo });
 
 /** An ended post on a platform that cannot take the video now: its line points at the reason, not at a time to choose. */
 export const linesFor = (states, rows) => Object.freeze(states.map((s) => (s.again && !rows.find((r) => r.key === s.key)?.canPost

@@ -10,6 +10,7 @@ export const afterPost = Object.freeze({
     postedMyself: 'I posted it myself',
     notMine: 'Not on my account',
     cancelPost: 'Cancel this post',
+    checkPlatform: 'Check the platform',
     export: 'Export for a manual upload',
   }),
   // The line under a post in "Your posts" where a button now does what the line used to send him to the video page for.
@@ -22,6 +23,9 @@ export const afterPost = Object.freeze({
     missed: 'It did not go out. Press Choose a new time to pick another time, or Try again to send it now.',
     missedTry: 'It did not go out. Press Try again, or choose a new time below.',
   }),
+  manualFor: 'I posted it on {name} myself',
+  // The panel before the app has posted anything: the two ways to upload by hand.
+  upload: Object.freeze({ heading: 'Upload it yourself', say: 'Export the files and upload them yourself, then paste the link here. Nothing is posted from this panel.' }),
   laptopOnly: 'Only on the laptop',
   noAnswer: 'The app did not answer. Check that it is running, then try again.',
   savedNoRefresh: 'It was done, but the page could not read the new state. Open this screen again to see it.',
@@ -38,6 +42,7 @@ export const afterPost = Object.freeze({
     postedMyself: 'Mark it as posted',
     notMine: 'Close this post',
     cancelPost: 'Cancel it again',
+    checkPlatform: 'Check again',
     export: 'Try the export again',
   }),
   keep: 'Cancel',
@@ -57,6 +62,7 @@ export const afterPost = Object.freeze({
     nothingMoved: 'No waiting post was moved. Open this screen again to see where it stands.',
   }),
   tryAgain: Object.freeze({ done: 'Queued again on {name}.' }),
+  checkPlatform: Object.freeze({ done: 'The app is checking {name}. Open this screen again in a minute to see what it found.' }),
   sendAgain: Object.freeze({
     title: 'Send it to {name} again?',
     say: 'Look at {name} first. If the video is already there, it would be posted a second time. Only send it again if it is not there.',

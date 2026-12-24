@@ -3,6 +3,7 @@ import { html } from '../../core/html.js';
 import { pointed } from './post.links.js';
 import { icon } from '../../ui/icons.js';
 import { STRINGS } from '../../strings/en.js';
+import { afterPost } from '../../strings/en.after-post.js';
 import { LOGO } from './post.view.js';
 import { rowButtons, afterView } from './after-post.view.js';
 
@@ -14,7 +15,11 @@ const S = STRINGS.postStates;
  * and a sentence that names Review links to this video there; without it, neither.
  */
 export function statesView(entries, after = null) {
-  if (!entries.length) return '';
+  if (!entries.length) {
+    // No post yet: only Export and the hand-posted links can be here, so the panel is about uploading by hand.
+    if (!after?.canExport && !after?.manual?.length) return '';
+    return html`<section class="box pstates" aria-label="${afterPost.upload.heading}"><h3 class="sh">${afterPost.upload.heading}</h3><p class="d">${afterPost.upload.say}</p>${afterView(after)}</section>`;
+  }
   const rows = entries.map((e) => html`<div class="pl"><span class="lg lg-${e.key}">${icon(LOGO[e.key])}</span><div><b>${e.name}</b><span class="d">${pointed(e.todo, after?.contentId)}</span>${rowButtons(e, after)}</div><div class="rt"><span class="chip ${e.tone}">${e.word}</span></div></div>`);
   return html`<section class="box pstates" aria-label="${S.heading}"><h3 class="sh">${S.heading}</h3><div class="plats">${rows}</div>${after ? afterView(after) : ''}</section>`;
 }
