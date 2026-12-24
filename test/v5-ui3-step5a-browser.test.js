@@ -46,6 +46,14 @@ test('UI3 step 5a: Videos, Home "Later", Results and Settings', { skip, timeout:
       await click(page, '[data-clear]');
       await page.wait('document.querySelectorAll(".videos-page .vc").length > 1');
       assert.equal(await page.evalJs('document.querySelector("#search").value'), '');
+      await page.evalJs('document.querySelector("#search").focus()');
+      await type(page, 'zebra-nothing');
+      await page.wait('document.querySelector("[data-clear]") !== null');
+      await page.evalJs('document.querySelector("[data-drafts]").closest("details").open = true');
+      await click(page, '[data-drafts]');
+      await page.wait('document.querySelector(\'[data-tab="drafts"]\').getAttribute("aria-pressed") === "true"');
+      assert.equal(await page.evalJs('document.querySelector("#search").value'), '', '"Open your drafts" ends the search');
+      assert.equal(await count(page, '[data-clear]'), 0);
       await page.guards(width);
     });
 

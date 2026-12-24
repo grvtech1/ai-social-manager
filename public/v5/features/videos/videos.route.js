@@ -71,7 +71,11 @@ export async function mount(view, route) {
     if (ev.target.closest('.vc a')) left = { tab: open, shown };
     if (ev.target.closest('[data-retry]')) appData.load({ force: true });
   });
-  view.querySelector('[data-drafts]').addEventListener('click', () => { openTab('drafts'); focusTab(); });
+  view.querySelector('[data-drafts]').addEventListener('click', () => {
+    shellState.patch({ search: '' }); // a search shows its matches in any tab: the button promises all his drafts
+    openTab('drafts');
+    focusTab();
+  });
   // A cover whose file is gone shows the plain placeholder instead of a broken picture.
   slot.addEventListener('error', (ev) => {
     const frame = ev.target.tagName === 'IMG' ? ev.target.parentElement : null;
