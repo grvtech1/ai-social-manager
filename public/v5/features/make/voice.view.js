@@ -29,7 +29,7 @@ function statusView(state, words) {
   const v = state.voice;
   if (words?.stopped && words.words.length && !words.done && v.matches !== true) return html`<span class="mk-vs warn">${icon('warn', { small: true })}${needsTitle(words.words.length)}</span><span class="mk-vfix"><b>${M.state.fix}</b> ${M.voiceNeedsFix}</span>`;
   if (!v.assetId) return html`<span class="mk-vs warn">${icon('warn', { small: true })}${M.voiceNone}</span><span class="mk-vfix"><b>${M.state.fix}</b> ${linked(M.voiceNoneFix)}</span>`;
-  if (v.own && v.matches === false) return html`<span class="mk-vs bad">${icon('warn', { small: true })}${OWN.mismatch}</span><span class="mk-vfix"><b>${M.state.fix}</b> <a class="tlink" href="#/record/${state.id}">${OWN.again}</a> ${OWN.after}</span>`;
+  if (v.own && v.matches === false) return html`<span class="mk-vs bad">${icon('warn', { small: true })}${OWN.mismatch}</span><span class="mk-vfix"><b>${M.state.fix}</b> <a class="tlink" href="#/record/${encodeURIComponent(state.id)}">${OWN.again}</a> ${OWN.after}</span>`;
   if (v.own && v.matches === true) return html`<span class="mk-vs ok">${icon('check', { small: true })}${OWN.match}</span>`;
   if (v.matches === false) return html`<span class="mk-vs bad">${icon('warn', { small: true })}${M.voiceMismatch}</span><span class="mk-vfix"><b>${M.state.fix}</b> ${linked(M.voiceMismatchFix)}</span>`;
   if (v.matches === true) return html`<span class="mk-vs ok">${icon('check', { small: true })}${fmt(M.voiceMatch, { n: state.lines.length })}</span>`;

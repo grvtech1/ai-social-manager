@@ -58,3 +58,12 @@ test('problemText fills in the reason and ends each part with a full stop', () =
   assert.match(problemText('denied').text, /\.$/);
   assert.equal(problemText('nope').text, PROBLEMS.busy.text, 'an unknown key falls back to a known sentence');
 });
+
+test('a connection dropped while the take was going up is "offline", whatever the browser calls it', () => {
+  for (const err of [
+    new TypeError('Failed to fetch'), new TypeError('NetworkError when attempting to fetch resource.'), new TypeError('Load failed'), new TypeError('network error'),
+    Object.assign(new Error('aborted'), { name: 'AbortError' }), Object.assign(new Error('x'), { name: 'NetworkError' }), new Error('read ECONNRESET'),
+    { status: 502, message: 'Bad Gateway' }, { status: 504, message: 'Gateway Timeout' },
+  ]) assert.equal(uploadProblem(err).key, 'offline', String(err?.message));
+  assert.equal(uploadProblem(new Error('Something unrelated failed')).key, 'failed');
+});
