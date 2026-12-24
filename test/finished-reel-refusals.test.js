@@ -94,3 +94,8 @@ test('the Edit screen still takes a draft of a finished reel: only its Apply rep
   assert.equal(editablePackage(w.db, w.id, { draft: true }).topic.title, w.v1.package.topic.title);
   assert.throws(() => editablePackage(w.db, w.id), refused);
 });
+
+test('the forced render says before it starts that a finished video is replaced too', async () => {
+  const { STRINGS } = await import('../public/v2/strings/en.js');
+  assert.match(STRINGS.videos.acts.regen.renderSay, /finished video made in Stage is replaced too/);
+});
