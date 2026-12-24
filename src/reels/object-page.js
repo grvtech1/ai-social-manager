@@ -6,7 +6,8 @@
 //          'too_far_apart' (the two numbers do not fit one readable crop), 'private_details' (the crop would show an image, a filled form field, an email, a phone number or an IP address, or the
 //          page was cut short or never confirmed as free of private details) and 'no_crop'
 // The name of the source on screen is never the typed one: it is the package source's publisher, else the host of the capture (a name with a number in it is not used).
-// A label counts only when its words stand in the same block as its number, within LABEL_GAP words, and nearer to it than to any other number there (a label before its number wins a tie).
+// A label counts only when its words stand once in the block of its number, within LABEL_GAP words of it, with no other number between them and none on the other side of the label:
+// a reading that could bind another number is refused (a wrong refusal costs a retry; a wrong number is on screen).
 // The page must be a page_still asset of THIS video, captured from the url of the source the object names, with its file still there. The numbers are proven against the words of that
 // capture only. `cropper({ file, x, y, w, h })` (image pixels) -> PNG bytes; the default cuts the still with ffmpeg.
 import fs from 'node:fs';
@@ -52,20 +53,24 @@ function sourceNameOf({ publisher, meta }) {
 }
 
 const spanOf = ({ text, wordOffset }) => ({ from: wordOffset, to: wordOffset + text.trim().split(/\s+/u).length });
-/** Words from a label span [s, e) to a number span: 0 when they touch; a label after its number counts half a word more. */
-const apart = (s, e, { from, to }) => (s >= to ? s - to + 0.5 : from >= e ? from - e : 0);
-
-/** True when the words of `label` stand next to the number at `own` and nearer to it than to any other number of the same block. */
+/**
+ * True when the words of `label` stand once in the block of the number at `own` (word indexes [from, to)), with no other reading possible: within LABEL_GAP words of it, no
+ * number between them, and no other number on the far side of the label. A label with a number on both sides ("18% in Kota, 40% in Delhi") or one that stands twice is not clear: it is refused.
+ */
 function labelNear(words, label, own) {
   const tokens = tokensOf(label);
   const block = words[own.from]?.[5];
-  const numbers = words.flatMap((w, j) => (w[5] === block && /\p{Nd}/u.test(String(w[0])) && (j < own.from || j >= own.to) ? [{ from: j, to: j + 1 }] : []));
-  for (let i = 0; i + tokens.length <= words.length; i += 1) {
-    if (words[i][5] !== block || !tokens.every((tk, k) => normToken(words[i + k][0]) === tk)) continue;
-    const d = apart(i, i + tokens.length, own);
-    if (d <= LABEL_GAP && numbers.every((n) => apart(i, i + tokens.length, n) > d)) return true;
-  }
-  return false;
+  if (!tokens.length) return false;
+  const hits = words.flatMap((w, i) => (i + tokens.length <= words.length && tokens.every((tk, k) => words[i + k][5] === block && normToken(words[i + k][0]) === tk) ? [i] : []));
+  if (hits.length !== 1) return false;
+  const [s] = hits;
+  const e = s + tokens.length;
+  if (s < own.to && e > own.from) return false; // the label is the number's own words
+  const others = words.flatMap((w, j) => (w[5] === block && /\p{Nd}/u.test(String(w[0])) && (j < own.from || j >= own.to) ? [j] : []));
+  const after = own.from >= e;
+  const far = after ? others.filter((j) => j < s) : others.filter((j) => j >= e);
+  const between = after ? others.filter((j) => j >= e && j < own.from) : others.filter((j) => j < s && j >= own.to);
+  return far.length === 0 && between.length === 0 && (after ? own.from - e : s - own.to) <= LABEL_GAP;
 }
 
 const sidesOf = (object) => (object.type === 'compare' ? [object.a, object.b] : [object]);

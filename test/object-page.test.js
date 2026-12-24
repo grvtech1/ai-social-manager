@@ -10,9 +10,14 @@ import { nowIso } from '../src/core/util.js';
 import { objectKey, provePageObject } from '../src/reels/object-page.js';
 
 const URL_A = 'https://example.com/report';
-const SENTENCE = 'The fridge is at 4 °C and the freezer -18 °C today';
+const SENTENCE = 'The fridge is at 4 °C | The freezer is at -18 °C today'; // two lines (blocks): a label with a number on both sides is not clear
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
-const wordsOf = (sentence, y = 100) => sentence.split(' ').map((w, i) => [w, i * 60, y, 50, 20, 0]);
+const wordsOf = (sentence, y = 100) => { // '|' starts a new block
+  const out = [];
+  let block = 0;
+  for (const w of sentence.split(' ')) { if (w === '|') block += 1; else out.push([w, out.length * 60, y, 50, 20, block]); }
+  return out;
+};
 
 function world(t, { words = wordsOf(SENTENCE), meta = {}, kind = 'page_still', contentId = 'cnt_a', write = true, checked = 1, publisher = 'Example', url = URL_A } = {}) {
   const dir = fs.mkdtempSync(path.join(process.env.ASM_TEST_RUN_DIR || os.tmpdir(), 'obj-page-'));
@@ -28,8 +33,8 @@ function world(t, { words = wordsOf(SENTENCE), meta = {}, kind = 'page_still', c
   return { db, pkg, file };
 }
 const BASE = { purpose: 'Compare', unit: '°C', source: 'Example Labs', sourceId: 'src_1', assetId: 'ast_1', page: 1, stopT: 3 };
-const GAUGE = { ...BASE, type: 'gauge', label: 'Freezer', value: -18, text: '-18 °C', wordOffset: 9, range: [-30, 30] };
-const COMPARE = { ...BASE, type: 'compare', a: { label: 'Fridge', value: 4, text: '4 °C', wordOffset: 4 }, b: { label: 'Freezer', value: -18, text: '-18 °C', wordOffset: 9 } };
+const GAUGE = { ...BASE, type: 'gauge', label: 'Freezer', value: -18, text: '-18 °C', wordOffset: 10, range: [-30, 30] };
+const COMPARE = { ...BASE, type: 'compare', a: { label: 'Fridge', value: 4, text: '4 °C', wordOffset: 4 }, b: { label: 'Freezer', value: -18, text: '-18 °C', wordOffset: 10 } };
 const fakeCrop = (calls) => async (rect) => { calls.push(rect); return PNG; };
 const prove = (w, input, cropper = fakeCrop([])) => provePageObject({ db: w.db, contentId: 'cnt_a', pkg: w.pkg, input, cropper });
 const sourceNeeded = (answer, reason) => assert.deepEqual(answer, { ok: false, message: 'Source needed', reason });
@@ -58,7 +63,7 @@ test('a comparison gets the crop of the band of the page where both numbers stan
   const { a, b } = answer.crop.marks;
   const near = (got, want) => got.forEach((v, i) => assert.ok(Math.abs(v - want[i]) < 1e-3, `${got} vs ${want}`));
   near(a, [240 / 900, 50 / 120, 110 / 900, 20 / 120]);
-  near(b, [540 / 900, 50 / 120, 110 / 900, 20 / 120]);
+  near(b, [600 / 900, 50 / 120, 110 / 900, 20 / 120]);
 });
 
 test('a page that is not this video\'s capture of that source is Source needed, and nothing is cropped', async (t) => {
@@ -81,7 +86,7 @@ test('a value the page does not say with its sign is Source needed (-18 is not 1
 });
 
 test('the two numbers must stand close on the page, and the crop must not hold private details', async (t) => {
-  const far = [...wordsOf('The fridge is at 4 °C', 100), ...wordsOf('and the freezer -18 °C today', 900)];
+  const far = [...wordsOf('The fridge is at 4 °C', 100), ...wordsOf('and the freezer -18 °C today', 900).map((w) => [...w.slice(0, 5), 1])];
   sourceNeeded(await prove(world(t, { words: far }), { ...COMPARE, b: { ...COMPARE.b, wordOffset: 9 } }), 'too_far_apart');
   sourceNeeded(await prove(world(t, { meta: { pii: [[10, 90, 300, 20, 'phone']] } }), COMPARE), 'private_details');
   sourceNeeded(await prove(world(t, { meta: { pii: undefined } }), COMPARE), 'private_details'); // never checked for them
@@ -104,21 +109,49 @@ test('the source name is never free text: the package source, else the host of t
   sourceNeeded(await prove(world(t, { publisher: '', url: 'https://a1.example.com/r' }), GAUGE), 'no_source_name');
 });
 
-const TEA = 'Kota 18 % Delhi 40 % today';
-const KOTA = { label: 'Kota', value: 18, text: '18 %', wordOffset: 1 };
-const DELHI = { label: 'Delhi', value: 40, text: '40 %', wordOffset: 4 };
 const PERCENT = { ...COMPARE, unit: '%' };
+/** words of the lines, one block per line */
+const blocksOf = (...lines) => lines.flatMap((line, block) => line.split(' ').map((w, i) => [w, i * 60, 100 + block * 40, 50, 20, block]));
+/** a side of an object: its text "18 %" is looked up in the words (the values of a line are all different) */
+const sideOf = (words, label, value) => {
+  const parts = [String(value), '%'];
+  const at = words.map((w, i) => i).filter((i) => words[i][0] === parts[0] && words[i + 1]?.[0] === '%')[0];
+  return { label, value, text: parts.join(' '), wordOffset: at };
+};
+const gaugeOf = (words, label, value) => ({ ...GAUGE, unit: '%', range: [0, 100], ...sideOf(words, label, value) });
+const ok = async (t, words, input) => (await prove(world(t, { words }), input)).ok;
 
-test('each label stands next to its own number on the page, or the object is Source needed', async (t) => {
-  const w = () => world(t, { words: wordsOf(TEA) });
-  assert.equal((await prove(w(), { ...PERCENT, a: KOTA, b: DELHI })).ok, true);
-  sourceNeeded(await prove(w(), { ...PERCENT, a: { ...KOTA, label: 'Delhi' }, b: { ...DELHI, label: 'Kota' } }), 'label_not_in_source');
-  sourceNeeded(await prove(w(), { ...PERCENT, a: { ...KOTA, label: 'Mars' } , b: DELHI }), 'label_not_in_source');
-  const tea = world(t, { words: wordsOf('Tea sales rose 18 % in March') });
-  sourceNeeded(await prove(tea, { ...GAUGE, unit: '%', label: 'Mars', value: 18, text: '18 %', wordOffset: 3 }), 'label_not_in_source');
-  assert.equal((await prove(tea, { ...GAUGE, unit: '%', label: 'Tea sales', value: 18, text: '18 %', wordOffset: 3 })).ok, true);
-  const far = world(t, { words: wordsOf('Tea is nice and cold and sweet and fresh 18 % today') });
-  sourceNeeded(await prove(far, { ...GAUGE, unit: '%', label: 'Tea', value: 18, text: '18 %', wordOffset: 9 }), 'label_not_in_source');
+test('a label is bound to its number only when the reading is clear: wrong refusals are fine, a wrong number is not', async (t) => {
+  // one line each (a table, a list): clear
+  const rows = blocksOf('Kota 18 %', 'Delhi 40 %');
+  assert.equal(await ok(t, rows, { ...PERCENT, a: sideOf(rows, 'Kota', 18), b: sideOf(rows, 'Delhi', 40) }), true);
+  sourceNeeded(await prove(world(t, { words: rows }), { ...PERCENT, a: sideOf(rows, 'Delhi', 18), b: sideOf(rows, 'Kota', 40) }), 'label_not_in_source');
+  // a sentence: number first
+  const first = blocksOf('18 % in Kota , 40 % in Delhi and 25 % in Pune');
+  for (const [label, value, want] of [['Kota', 18, false], ['Kota', 40, false], ['Delhi', 40, false], ['Delhi', 25, false], ['Pune', 25, true], ['Pune', 40, false], ['Pune', 18, false]]) {
+    assert.equal(await ok(t, first, gaugeOf(first, label, value)), want, `${label} = ${value}`);
+  }
+  const wrongPair = { ...PERCENT, a: sideOf(first, 'Kota', 40), b: sideOf(first, 'Delhi', 25) };
+  sourceNeeded(await prove(world(t, { words: first }), wrongPair), 'label_not_in_source');
+  sourceNeeded(await prove(world(t, { words: first }), { ...PERCENT, a: sideOf(first, 'Kota', 18), b: sideOf(first, 'Delhi', 40) }), 'label_not_in_source'); // the true pair is refused too: the reading is not clear
+  // a sentence: label first
+  const lead = blocksOf('Sales grew 18 % in Kota and 40 % in Delhi');
+  for (const [label, value, want] of [['Kota', 40, false], ['Kota', 18, false], ['Delhi', 18, false], ['Delhi', 40, true]]) {
+    assert.equal(await ok(t, lead, gaugeOf(lead, label, value)), want, `${label} = ${value}`);
+  }
+  // simple cases
+  const tea = blocksOf('Tea sales rose 18 % in March');
+  assert.equal(await ok(t, tea, gaugeOf(tea, 'Tea sales', 18)), true);
+  sourceNeeded(await prove(world(t, { words: tea }), gaugeOf(tea, 'Mars', 18)), 'label_not_in_source');
+  const far = blocksOf('Tea is nice and cold and sweet and fresh 18 % today');
+  sourceNeeded(await prove(world(t, { words: far }), gaugeOf(far, 'Tea', 18)), 'label_not_in_source');
+  const twice = blocksOf('Kota 18 % and again Kota 5 %');
+  sourceNeeded(await prove(world(t, { words: twice }), gaugeOf(twice, 'Kota', 18)), 'label_not_in_source');
+});
+
+test('a label with no words in it (a dash, a mark) is refused', async (t) => {
+  const tea = blocksOf('Tea sales rose 18 % in March');
+  for (const label of ['-', '—', '...']) sourceNeeded(await prove(world(t, { words: tea }), gaugeOf(tea, label, 18)), 'label_not_in_source');
 });
 
 test('a comparison crop is refused when it would show an image, a filled field, a page cut short, or a page nobody checked for private details', async (t) => {
