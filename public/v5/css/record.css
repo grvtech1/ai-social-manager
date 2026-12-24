@@ -39,8 +39,8 @@
 .rec-pend { margin: 1em 0 0; color: var(--muted); font-size: var(--fs-body); }
 .rec-pbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .rec-speed { font-size: var(--fs-help); color: var(--muted); }
-.rec-prompter:fullscreen { background: var(--paper); padding: 16px; }
-.rec-prompter:fullscreen .rec-ptext { flex: 1; height: auto; }
+.rec-script:fullscreen { background: var(--paper); padding: 16px; overflow: auto; }
+.rec-script:fullscreen .rec-ptext { height: 65vh; }
 /* the recorder */
 .rec-capture h2, .rec-capture h3 { margin: 0; }
 .rec-source { border: 0; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px 16px; }

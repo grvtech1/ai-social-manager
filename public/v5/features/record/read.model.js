@@ -38,7 +38,7 @@ export const readSize = (storage) => {
   return raw === null || raw === undefined ? DEFAULT_SIZE_STEP : clampStep(Number(raw));
 };
 
-const TYPING = 'input, textarea, select, [contenteditable]';
+const TYPING = 'input, textarea, select, [contenteditable], audio, video'; // a take player's own keys (seek, play) are its own
 const NATIVE_SPACE = 'button, a[href], summary';
 const free = (ev) => ev && !ev.defaultPrevented && !ev.ctrlKey && !ev.metaKey && !ev.altKey && !ev.repeat && !ev.target?.closest?.(TYPING);
 const onNative = (ev) => Boolean(ev.target?.closest?.(NATIVE_SPACE));

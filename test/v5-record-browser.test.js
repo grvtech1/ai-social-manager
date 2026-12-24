@@ -51,7 +51,7 @@ describe('v5 Record in the browser', { skip }, () => {
     await send('Page.navigate', { url: 'about:blank' });
     opened += 1;
     await send('Page.navigate', { url: `${base}/?n=${opened}${hash}` });
-    await wait('document.readyState === "complete" && document.querySelector(".rec-page") !== null');
+    await wait('document.readyState === "complete" && document.querySelector("#rec-side") !== null');
   };
   const record = async () => {
     await press('[data-act="open"]');

@@ -108,3 +108,9 @@ test('the cues of every line come from the existing recording card: stress words
   assert.ok(cues[0].parts.some((p) => p.pause === 'short'));
   assert.equal(cues[1], null);
 });
+
+test('keys on a take player (audio or video) belong to the player, not to the script', () => {
+  const player = { closest: (sel) => (/audio|video/.test(sel) ? {} : null) };
+  assert.equal(keyAction(press('ArrowLeft', { target: player })), null);
+  assert.equal(keyAction(press(' ', { target: player })), null);
+});

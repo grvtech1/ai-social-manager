@@ -178,3 +178,42 @@ test('deleting a take frees its address; closing turns the devices off and frees
   assert.equal(r.urls.revoked.length, 2);
   assert.equal(r.intervals.size, 0);
 });
+
+test('closing while the devices are still being asked turns them off when they arrive and draws nothing', async () => {
+  const log = [];
+  let release;
+  const s = createSession({
+    devices: { open: () => new Promise((res) => { release = () => res({ stream: { id: 'late' }, mics: [], cams: [], micId: '', camId: '' }); }), close: (st) => log.push(`close:${st.id}`) },
+    recorder: { start() { return { stop: async () => ({ blob: { size: 9 }, mime: 'video/webm' }), onError() {} }; } }, meter: { attach: () => () => log.push('detach') },
+    timers: { setInterval: () => 1, clearInterval() {} }, now: () => 0, makeUrl: () => 'u', revokeUrl() {}, makeId: () => 't', onChange: () => log.push('change'),
+  });
+  const pending = s.open();
+  s.close();
+  log.length = 0;
+  release();
+  await pending;
+  assert.deepEqual(log, ['close:late']);
+});
+
+test('a recorder that cannot start is a problem, not a silent count', async () => {
+  let tick;
+  const broken = createSession({
+    devices: { async open() { return { stream: {}, mics: [], cams: [], micId: '', camId: '' }; }, close() {} },
+    recorder: { start() { throw err('NotSupportedError'); } }, meter: { attach: () => () => {} },
+    timers: { setInterval: (fn) => { tick = fn; return 1; }, clearInterval() {} }, now: () => 0, makeUrl: () => 'u', revokeUrl() {}, makeId: () => 't',
+  });
+  await broken.open();
+  broken.begin(0);
+  for (let i = 0; i < 3; i += 1) tick();
+  assert.equal(broken.state().phase, 'problem');
+  assert.equal(broken.state().problem.key, 'recorder');
+});
+
+test('a stop that comes after close makes no take', async () => {
+  const r = rig();
+  await r.s.open();
+  r.go(0);
+  r.s.close();
+  await r.s.stop();
+  assert.equal(r.s.state().takes[0], undefined);
+});

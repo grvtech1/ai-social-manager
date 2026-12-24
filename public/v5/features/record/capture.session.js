@@ -16,8 +16,9 @@ export function createSession({ devices, recorder, meter, timers, now, makeUrl, 
   let rec = null; // { handle, line, startedAt, clockTimer }
   let countTimer = null;
   let asking = false;
+  let closed = false;
   const blobs = new Map(); // take id -> { blob, mime }
-  const set = (next) => { st = next; onChange(); };
+  const set = (next) => { if (closed) return; st = next; onChange(); };
 
   function closeDevices() {
     if (!open) return;
@@ -34,6 +35,7 @@ export function createSession({ devices, recorder, meter, timers, now, makeUrl, 
     set(C.asking(st));
     try {
       const got = await devices.open({ source: st.source, micId: st.micId, camId: st.camId });
+      if (closed) { devices.close(got.stream); return; } // he left while the browser was asking: the camera goes off again
       open = { stream: got.stream, detach: meter.attach(got.stream, (level) => set(C.setLevel(st, level))) };
       set(C.ready(st, got));
     } catch (err) {
@@ -51,7 +53,7 @@ export function createSession({ devices, recorder, meter, timers, now, makeUrl, 
 
   /** Ends the recording: adds the take unless it is empty, then goes on with `problem` (null = no problem). */
   async function finish(problem) {
-    if (!rec) return;
+    if (!rec || closed) return;
     const { handle, line, startedAt, clockTimer } = rec;
     rec = null;
     timers.clearInterval(clockTimer);
@@ -85,7 +87,8 @@ export function createSession({ devices, recorder, meter, timers, now, makeUrl, 
         left -= 1;
         if (left > 0) { set(C.counting(st, left)); return; }
         stopCount();
-        const handle = recorder.start(open.stream, { source: st.source });
+        let handle;
+        try { handle = recorder.start(open.stream, { source: st.source }); } catch { set(C.failed(st, 'recorder')); return; }
         const startedAt = now();
         const clockTimer = timers.setInterval(() => set(C.elapsed(st, (now() - startedAt) / 1000)), CLOCK_MS);
         rec = { handle, line, startedAt, clockTimer };
@@ -108,6 +111,7 @@ export function createSession({ devices, recorder, meter, timers, now, makeUrl, 
     /** Turns the camera and microphone off; the takes stay. */
     release() { closeDevices(); if (['ready', 'asking'].includes(st.phase)) set(C.withSource(st, st.source)); },
     close() {
+      closed = true;
       stopCount();
       if (rec) { timers.clearInterval(rec.clockTimer); rec = null; }
       closeDevices();

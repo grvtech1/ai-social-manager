@@ -1,5 +1,6 @@
 // UI3 step 6: the Record screen's controller with fakes: place, keys, size, modes, Use this take, the leave question, level updates, full screen.
 import test from 'node:test';
+import fs from 'node:fs';
 import assert from 'node:assert/strict';
 import * as C from '../public/v5/features/record/capture.model.js';
 import { lineCues } from '../public/v5/features/record/read.model.js';
@@ -193,4 +194,16 @@ test('the screen-awake lock is asked again on his first press or key', () => {
   const r = rig();
   r.ctl.gesture();
   assert.ok(r.calls.includes('wake'));
+});
+
+test('a recording being made counts as something to lose when he leaves', () => {
+  const r = rig();
+  assert.equal(r.ctl.unsavedCount(), 0);
+  r.setState(C.recording(r.session.state()));
+  assert.equal(r.ctl.unsavedCount(), 1);
+});
+
+test('full screen is taken on the script box, which a redraw does not replace', () => {
+  const src = fs.readFileSync('public/v5/features/record/record.route.js', 'utf8');
+  assert.match(src, /box: \(\) => view\.querySelector\('#rec-script'\)/);
 });

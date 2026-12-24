@@ -116,7 +116,8 @@ export function createRecordController({ id, model, storage, session, prompter, 
     setWake(state) { wakeState = state; paint(['script']); },
     gesture: () => { wake.hold(); },
     prompterChanged: () => paint(['script']),
-    unsavedCount: () => C.unsaved(session.state()).length,
+    // A take being made counts too: leaving then would throw it away.
+    unsavedCount: () => C.unsaved(session.state()).length + (phase() === 'recording' ? 1 : 0),
     askLeave(n) {
       if (answer) return answer.promise;
       leave = n;

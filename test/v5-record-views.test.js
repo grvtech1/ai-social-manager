@@ -164,3 +164,13 @@ test('the Record screen files stay under 400 lines', () => {
   const dir = path.resolve('public/v5/features/record');
   for (const f of fs.readdirSync(dir)) assert.ok(fs.readFileSync(path.join(dir, f), 'utf8').split('\n').length < 400, f);
 });
+
+test('the size is on the script itself (so A+ and A- change what is drawn again), and the mode buttons are redrawn with it', () => {
+  const out = draw({ ui: { sizeStep: 3 } });
+  assert.match(out, /<div class="rec-read" data-size="3"/);
+  assert.doesNotMatch(out, /<div class="wrap rec-page" data-size/);
+  const script = out.slice(out.indexOf('id="rec-script"'), out.indexOf('id="rec-side"'));
+  assert.match(script, /data-act="mode" data-mode="lines" aria-pressed="true"/);
+  const prompter = draw({ ui: { mode: 'prompter' } });
+  assert.match(prompter.slice(prompter.indexOf('id="rec-script"')), /data-mode="prompter" aria-pressed="true"/);
+});

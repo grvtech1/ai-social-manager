@@ -11,7 +11,7 @@ const option = (d, id) => html`<option value="${d.id}"${d.id === id ? html` sele
 const select = (key, label, list, id) => html`<label class="rec-field"><span>${label}</span><select class="in" id="rec-${key}" data-device="${key}">${list.map((d) => option(d, id))}</select></label>`;
 
 const sources = (st) => html`<fieldset class="rec-source"><legend>${K.sourceName}</legend>
-${['voice', 'camera'].map((v) => html`<label class="rec-radio"><input type="radio" name="rec-source" value="${v}" data-source="${v}"${st.source === v ? html` checked` : ''}${['asking', 'counting', 'recording'].includes(st.phase) ? html` disabled` : ''}><span>${v === 'voice' ? K.voiceOnly : K.camera}</span></label>`)}</fieldset>`;
+${['voice', 'camera'].map((v) => html`<label class="rec-radio"><input type="radio" id="rec-src-${v}" name="rec-source" value="${v}" data-source="${v}"${st.source === v ? html` checked` : ''}${['asking', 'counting', 'recording'].includes(st.phase) ? html` disabled` : ''}><span>${v === 'voice' ? K.voiceOnly : K.camera}</span></label>`)}</fieldset>`;
 
 /** A problem: one sentence, the next step, and the one button that does it. `copy` = { url, name } adds "keep a copy". */
 export function problemView(key, why, { copy = null, fixAct = 'fix' } = {}) {
@@ -43,10 +43,10 @@ function controls(st, line) {
     return html`<button type="button" class="btn k" data-act="open"${st.phase === 'asking' ? html` disabled aria-busy="true"` : ''}>${icon('mic', { small: true })}${st.phase === 'asking' ? K.opening : K.open}</button>`;
   }
   if (st.phase === 'counting') return html`<p class="rec-count-big" role="status" aria-live="assertive">${fmt(K.counting, { n: st.count })}</p><button type="button" class="btn" data-act="cancel">${K.cancelCount}</button>`;
-  if (st.phase === 'recording') return html`<p class="rec-live" role="status"><span class="rec-dot" aria-hidden="true"></span><span id="rec-clock">${fmt(K.recording, { s: clock(st.seconds) })}</span></p><button type="button" class="btn k" data-act="stop" aria-keyshortcuts="r">${K.stop}</button>`;
+  if (st.phase === 'recording') return html`<p class="rec-live" role="status"><span class="rec-dot" aria-hidden="true"></span><span id="rec-clock">${fmt(K.recording, { s: clock(st.seconds) })}</span></p><button type="button" class="btn k" data-act="stop">${K.stop}</button>`;
   const full = !canAdd(st, line);
   return html`${select('mic', K.mic, st.mics, st.micId)}${st.source === 'camera' ? select('cam', K.cam, st.cams, st.camId) : ''}${meter(st.level)}
-<div class="rec-row"><button type="button" class="btn k" data-act="record"${full ? html` disabled aria-describedby="rec-full"` : ''} aria-keyshortcuts="r"><span class="rec-dot" aria-hidden="true"></span>${K.record}</button><button type="button" class="btn sm" data-act="release">${K.closeCam}</button></div>${full ? html`<p class="rec-hint" id="rec-full">${fmt(K.tooMany, { n: MAX_TAKES })}</p>` : ''}`;
+<div class="rec-row"><button type="button" class="btn k" data-act="record"${full ? html` disabled aria-describedby="rec-full"` : ''}><span class="rec-dot" aria-hidden="true"></span>${K.record}</button><button type="button" class="btn sm" data-act="release">${K.closeCam}</button></div>${full ? html`<p class="rec-hint" id="rec-full">${fmt(K.tooMany, { n: MAX_TAKES })}</p>` : ''}`;
 }
 
 /** line = the 0-based line on screen; ui = { consent, consentMsg, id }. */
