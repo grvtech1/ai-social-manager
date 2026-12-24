@@ -12,6 +12,7 @@ import { animatedStop, chosenVoice, startSteps, startStop, voiceChoices, voiceQu
 const V = S.voice;
 const A = S.animated;
 const checkLink = (id) => html`<a class="btn sm" href="#/review/${encodeURIComponent(id)}">${S.steps.look}</a>`;
+const scriptLink = (id) => html`<a class="btn sm" href="#/script/${encodeURIComponent(id)}">${S.script}</a>`;
 const lineOf = (text) => html`<p class="ms-line">${linked(text)}</p>`;
 
 const voiceOption = (v, { on, off }) => html`<label class="ms-voice${on ? ' on' : ''}"><input type="radio" name="ms-voice" value="${v.id}" data-startvoice="${v.id}"${on ? html` checked` : ''}${off ? html` disabled` : ''}><span><b>${v.name}</b><small>${v.note}</small></span></label>`;
@@ -32,7 +33,7 @@ function voiceView(ui, state) {
   const shut = voice ? voiceStop(voice, ui.data.options) : '';
   const held = ui.ask.busy || steps?.moving === true;
   const ready = voices.filter((v) => v.ready).map((v) => voiceOption(v, { on: v.id === voice?.id, off: held || Boolean(ui.ask.asking) }));
-  const go = ui.ask.asking ? question(voiceQuestion(ui.ask.asking.voice, ui.data.options), ui.ask.busy)
+  const go = ui.ask.asking ? question(voiceQuestion(ui.ask.asking.voice, ui.data.options, ui.data.detail), ui.ask.busy)
     : html`<button type="button" class="btn y" data-start="ask"${offAttr(false, held || !voice || shut !== '')}${shut ? html` aria-describedby="ms-shut"` : ''}>${steps ? V.again : V.go}</button>${shut ? html`<p class="ms-line warn" id="ms-shut">${shut}</p>` : ''}`;
   return html`<p class="ms-line">${V.lead}</p>${ui.data.options?.humanOnly === true ? html`<p class="ms-line warn">${linked(V.humanOnly)}</p>` : ''}
 <fieldset class="ms-voices"><legend>${V.pick}</legend>${ready}</fieldset>${notReadyView(voices.filter((v) => !v.ready), (v) => html`<b class="mk-nrn">${v.name}</b>`)}
@@ -49,9 +50,11 @@ function animatedView(ui, state) {
 function bodyView(ui, state) {
   if (ui.loading) return html`<p class="ms-line" role="status">${S.loading}</p>`;
   if (ui.error) return html`<p class="ms-line bad" role="alert">${S.loadFailed}</p><button type="button" class="btn sm" data-start="retry">${S.retry}</button>`;
-  const stop = startStop({ detail: ui.data.detail, canWrite: state.canWrite });
-  const steps = ui.open === 'voice' ? startSteps(ui.data.options) : null; // the app is at work on the very thing this panel started: its steps, not "wait"
-  if (stop.code && !(stop.code === 'busy' && steps)) return html`<p class="ms-line warn">${stop.text}</p>${stop.code === 'approved' ? checkLink(state.id) : ''}`;
+  const stop = startStop({ detail: ui.data.detail, canWrite: state.canWrite, steps: startSteps(ui.data.options) });
+  if (stop.code === 'finished') {
+    return html`<p class="ms-line warn" id="ms-shut">${stop.text}</p><button type="button" class="btn y" data-start="ask" aria-disabled="true" aria-describedby="ms-shut">${S[ui.open].go}</button>${scriptLink(state.id)}`;
+  }
+  if (stop.code) return html`<p class="ms-line warn">${stop.text}</p>${stop.code === 'approved' ? checkLink(state.id) : ''}`;
   return ui.open === 'voice' ? voiceView(ui, state) : animatedView(ui, state);
 }
 

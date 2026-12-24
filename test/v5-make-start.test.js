@@ -58,7 +58,10 @@ test('not while the video is approved, posted, being worked on or without a scri
   assert.equal(code({}), '');
   for (const state of ['approved', 'scheduled']) assert.equal(code({ item: { state } }), 'approved');
   for (const state of ['uploading', 'published']) assert.equal(code({ item: { state } }), 'posted');
+  assert.equal(code({ item: { state: 'cancelled' } }), 'cancelled');
+  assert.equal(code({ item: { state: 'rejected' } }), '', 'a rejected one may be made again');
   assert.equal(code({ next: { who: 'app' } }), 'busy');
+  assert.equal(code({ working: true }), 'busy', 'a job waits while the worker is paused: the next step names him, the job is still there');
   assert.equal(code({ version: null }), 'noScript');
   assert.equal(code({}, { canWrite: false }), 'phone');
 });
@@ -81,6 +84,22 @@ test('the steps: skipped ones are left out, the plan that waits for him is said,
   const waits = startSteps({ status: steps('done', 'done', 'needs-review', 'skipped'), voiceRun: { id: 'run_1', cancellable: false } });
   assert.deepEqual([waits.moving, waits.note, waits.run], [false, 'plan', null]);
   assert.equal(startSteps({ status: steps('done', 'failed') }).note, 'failed');
+});
+
+test('a finished reel has no start, whatever else is true of the video, and the approved one is not sent to Check for nothing', () => {
+  const code = (over) => startStop({ detail: { ...DETAIL, keepsFinishedReel: true, ...over } }).code;
+  assert.equal(code({}), 'finished');
+  assert.equal(code({ finishedVideo: false, working: true, next: { who: 'app' } }), 'finished', 'its caption was edited: the copy job still waits');
+  assert.equal(code({ item: { state: 'approved' } }), 'finished');
+});
+
+test('the question says where his voice goes, and what happens to the OK and the posts that wait', () => {
+  const lines = (id, detail = DETAIL) => voiceQuestion(voiceChoices(OPTIONS).find((v) => v.id === id), OPTIONS, detail).lines.join(' ');
+  for (const id of ['voxcpm2', 'indicf5']) assert.match(lines(id), new RegExp(`About ${VOICE_ENGINES[id].timeEstimateMinutes} min of your Kaggle hours\\. Your voice sample and script go to Kaggle\\.`));
+  assert.doesNotMatch(lines('kokoro'), /Kaggle/);
+  const failed = { ...DETAIL, item: { id: ID, state: 'failed', approved_version_id: 'ver_1' } };
+  assert.match(lines('kokoro', failed), /OK is taken back and posts that are waiting are cancelled/);
+  assert.doesNotMatch(lines('kokoro'), /OK is taken back/);
 });
 
 // ---------- the flow ----------
@@ -127,12 +146,16 @@ test('the AI voice video: the question first, the safe answer sends nothing, Sta
   s.flow.answer('no');
   assert.deepEqual([s.posts().length, s.log.focus.at(-1)], [0, 'opener']);
   s.flow.act('ask');
+  s.now.options = { ...OPTIONS, status: steps('done', 'pending', 'queued', 'skipped') };
+  s.now.detail = { ...DETAIL, working: true, next: { who: 'app' } };
   s.flow.answer('go');
   s.flow.answer('go');
   await s.settle();
   assert.deepEqual(s.posts(), [['POST', `/api/content/${ID}/full-ai`, { voice: { engine: 'kokoro' }, aiClips: { engine: null } }]]);
   assert.equal(s.log.reloads, 1, 'the Make screen is read again: the video has a new version');
   assert.ok(text(s.html()).includes(S.voice.done));
+  assert.ok(s.html().includes(S.steps.title), 'and they are');
+  assert.match(s.html(), /data-start="ask" aria-disabled="true"/, 'no second start on top of it');
   assert.equal(s.log.focus.at(-1), 'status');
 });
 
@@ -186,6 +209,47 @@ test('while a step is moving it looks again every 15 s and stops when nothing mo
   assert.ok(text(s.html()).includes('approve it in the older app'));
   assert.equal(s.log.timers.filter(Boolean).filter((x) => x !== wait).length, 0, 'nothing moves: no next look');
   s.flow.dispose();
+});
+
+test('finished steps never open the way past a job that is at work: no choice, no question, a paid voice neither', async () => {
+  for (const status of [steps('done', 'done', 'done', 'skipped', 'done', 'done'), steps('done', 'failed'), steps('done', 'done', 'needs-review', 'skipped')]) {
+    for (const busy of [{ next: { who: 'app' } }, { working: true }]) {
+      const s = screen({ options: { ...OPTIONS, status }, detail: { ...DETAIL, ...busy } });
+      s.flow.act('voice');
+      await s.settle();
+      assert.ok(text(s.html()).includes(S.busy));
+      assert.doesNotMatch(s.html(), /type="radio"|data-start="ask"/);
+      s.flow.pick('elevenlabs');
+      s.flow.act('ask');
+      assert.equal(s.flow.state().ask.asking, null);
+    }
+  }
+});
+
+test('a finished reel: both ways say so before any question, with the button off and the way to a new script', async () => {
+  for (const way of ['voice', 'animated']) {
+    const s = screen({ detail: { ...DETAIL, keepsFinishedReel: true, next: { who: 'app' } } });
+    s.flow.act(way);
+    await s.settle();
+    assert.match(text(s.html()), /finished video.*Write a new script.*makes a new video/);
+    assert.match(s.html(), /data-start="ask" aria-disabled="true" aria-describedby="ms-shut"/);
+    assert.match(s.html(), new RegExp(`href="#/script/${ID}"`));
+    assert.doesNotMatch(s.html(), /type="radio"/);
+    s.flow.act('ask');
+    assert.equal(s.flow.state().ask.asking, null);
+  }
+});
+
+test('started, but the steps could not be read: it does not point at steps that are not there', async () => {
+  const fail = {};
+  const s = screen({ fail });
+  s.flow.act('voice');
+  await s.settle();
+  s.flow.act('ask');
+  fail[`GET /api/content/${ID}/full-ai`] = new Error('x');
+  s.flow.answer('go');
+  await s.settle();
+  assert.deepEqual([s.posts().length, s.flow.state().ask.said], [1, S.noRefresh]);
 });
 
 test('Stop the voice: one cancel request, then the steps are read again', async () => {

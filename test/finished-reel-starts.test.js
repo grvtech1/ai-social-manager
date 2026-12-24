@@ -62,11 +62,12 @@ test('an AI voice video is not started while a job of this video waits or runs; 
   }
 });
 
-test('a voice run that is still going holds a start with another voice, before a new version is made', async () => {
+test('a voice run that is still going holds a start with another voice, before a new version is made', async (t) => {
   const w = video('template');
   w.db.run("INSERT INTO voice_runs (id, content_id, version_id, status, created_at, updated_at) VALUES ('vrn_1', ?, ?, 'running', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')", w.id, w.v1.id);
   await assert.rejects(() => full(w), { code: 'conflict', message: /working on this video/ });
   assert.equal(versions(w), 1);
+  assert.equal((await detailOf(await serve(t, w))).working, true);
 });
 
 test('a cancelled video is not started', async () => {

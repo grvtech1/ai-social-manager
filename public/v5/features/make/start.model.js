@@ -2,7 +2,7 @@
 // what the panel shows out. The rules are the older look's (public/v2/features/videos/actions.model.js, public/js/views/studio.js): not while
 // the video is approved, posted or being worked on, only at the laptop; the free voice that needs nothing is the one chosen at first.
 //   options  = GET /api/content/:id/full-ai { engines, elevenlabsCredits, humanOnly, status, voiceRun }
-//   detail   = GET /api/content/:id { item, version, next }
+//   detail   = GET /api/content/:id { item, version, next, working, keepsFinishedReel }
 //   animated = GET /api/presenter/animated/status { configured }
 import { START as S } from '../../strings/en.make-start.js';
 import { STRINGS, fmt } from '../../strings/en.js';
@@ -18,15 +18,18 @@ const V = S.voice;
 const whole = (n) => (Number.isFinite(n) ? Math.round(n) : 0);
 const count = (n) => new Intl.NumberFormat('en-IN').format(whole(n));
 
-/** Why no whole video can be started now, or ''. `code` 'approved' gets a link to Check. */
-export function startStop({ detail, canWrite = true }) {
+/** Why no whole video can be started now, or ''. `code` 'approved' gets a link to Check, 'finished' one to Script. `steps` = startSteps() of the open way. */
+export function startStop({ detail, canWrite = true, steps = null }) {
   const state = detail?.item?.state ?? '';
   const say = (code, text) => Object.freeze({ code, text });
   if (!canWrite) return say('phone', STRINGS.make.laptop);
   if (!detail?.version) return say('noScript', S.noScript);
-  if (APPROVED.has(state)) return say('approved', S.approved);
   if (POSTED.has(state)) return say('posted', S.posted);
-  if (detail.next?.who === 'app') return say('busy', S.busy);
+  if (state === 'cancelled') return say('cancelled', S.cancelled);
+  if (detail.keepsFinishedReel === true) return say('finished', S.finished);
+  if (APPROVED.has(state)) return say('approved', S.approved);
+  // While its own steps are moving they are shown, with the start held by them. Any other work holds a new start.
+  if ((detail.working === true || detail.next?.who === 'app') && steps?.moving !== true) return say('busy', S.busy);
   return say('', '');
 }
 
@@ -60,13 +63,15 @@ export function voiceStop(voice, options) {
   return voice?.paid && left !== null && voice.credits > left ? fmt(V.tooFew, { n: count(voice.credits), left: count(left) }) : '';
 }
 
-/** The question before the start: { title, lines, yes }. A paid voice names its credits in the title and on the button. */
-export function voiceQuestion(voice, options) {
+/** The question before the start: { title, lines, yes }. A paid voice names its credits in the title and on the button, a Kaggle one what goes there. */
+export function voiceQuestion(voice, options, detail = null) {
   const left = creditsLeft(options);
+  const sent = ON_KAGGLE.has(voice.id) ? [voice.note] : [];
+  const lost = detail?.item?.approved_version_id ? [V.okLost] : []; // a post failed: his OK still stands, and a new version takes it back
   const money = voice.paid ? [left === null ? V.leftUnknown : fmt(V.left, { n: count(left) })] : [];
   return Object.freeze({
     title: voice.paid ? fmt(V.askPaid, { n: count(voice.credits) }) : V.ask,
-    lines: Object.freeze([...money, fmt(V.effect, { voice: `${voice.name[0].toLowerCase()}${voice.name.slice(1)}` }), V.plan]),
+    lines: Object.freeze([...money, ...sent, ...lost, fmt(V.effect, { voice: `${voice.name[0].toLowerCase()}${voice.name.slice(1)}` }), V.plan]),
     yes: voice.paid ? V.yesPaid : V.yes,
   });
 }

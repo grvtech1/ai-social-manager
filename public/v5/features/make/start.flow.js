@@ -5,7 +5,7 @@
 // POST /api/content/:id/animated-render, GET /api/content/:id.
 import { START as S } from '../../strings/en.make-start.js';
 import { createAsk } from '../post/ask.flow.js';
-import { chosenVoice, startSteps, voiceChoices, voiceStop } from './start.model.js';
+import { chosenVoice, startSteps, startStop, voiceChoices, voiceStop } from './start.model.js';
 
 export const POLL_MS = 15_000; // the older look's own pace
 const EMPTY = Object.freeze({ options: null, detail: null, animated: null });
@@ -22,14 +22,16 @@ export function createStart({ id, call, reload, alive = () => true, blocked = ()
     const [detail, options, animated] = await Promise.all([call('GET', at), way === 'voice' ? call('GET', `${at}/full-ai`) : null, way === 'animated' ? call('GET', '/api/presenter/animated/status') : null]);
     return Object.freeze({ detail, options, animated });
   }
+  /** false = the read failed. */
   async function load({ quiet = false } = {}) {
     turn += 1;
     const mine = turn;
     if (!quiet) set({ loading: true, error: false });
     const data = await read(ui.open).catch(() => null);
-    if (mine !== turn || !alive()) return;
+    if (mine !== turn || !alive()) return true;
     if (data) set({ data, loading: false, error: false }); else if (!quiet) set({ loading: false, error: true }); // a failed look at the steps keeps the last ones
     follow();
+    return data !== null;
   }
   /** While a step of the AI voice video is moving, look again every 15 s; not in a hidden tab, not while a question is open. */
   function follow() {
@@ -40,7 +42,7 @@ export function createStart({ id, call, reload, alive = () => true, blocked = ()
 
   const ask = createAsk({
     send: (item) => (item.way === 'voice' ? call('POST', `${at}/full-ai`, { voice: { engine: item.voice.id }, aiClips: { engine: null } }) : call('POST', `${at}/animated-render`, {})),
-    reload: async () => { await reload(); await load({ quiet: true }); },
+    reload: async () => { await reload(); if (!(await load({ quiet: true }))) throw new Error('not read'); }, // the answer must not point at steps that are not there
     words: (item) => ({ done: S[item.way].done, refused: S.refused, lost: S.lost, noRefresh: S.noRefresh }),
     blocked,
     onChange: (s) => { if (alive()) onChange(s.focus); },
@@ -56,6 +58,8 @@ export function createStart({ id, call, reload, alive = () => true, blocked = ()
     if (next) load();
   }
   function press() {
+    const steps = startSteps(ui.data.options);
+    if (steps?.moving || startStop({ detail: ui.data.detail, steps }).code) return undefined;
     if (ui.open === 'animated') return ask.press({ way: 'animated' });
     const voice = chosenVoice(voiceChoices(ui.data.options), ui.picked);
     return voice && !voiceStop(voice, ui.data.options) ? ask.press({ way: 'voice', voice }) : undefined; // the voice he was asked about is the one that is sent

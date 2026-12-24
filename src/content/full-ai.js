@@ -20,12 +20,11 @@ import { enqueue } from '../jobs/queue.js';
 import { AppError, conflict, invalid, notFound } from '../core/errors.js';
 import { nowIso, parseJson } from '../core/util.js';
 
-/** A new start while a job, a voice run or a clip run of this video is on its way would work against it, and a paid voice would be paid for nothing. */
-function assertIdle(db, contentId) {
-  const working = db.get("SELECT 1 FROM jobs WHERE json_extract(payload_json, '$.contentId') = ? AND status IN ('queued', 'running')", contentId)
+/** A job, a voice run or a clip run of this video waits or runs. A new start would work against it, and a paid voice would be paid for nothing. */
+export function isWorking(db, contentId) {
+  return Boolean(db.get("SELECT 1 FROM jobs WHERE json_extract(payload_json, '$.contentId') = ? AND status IN ('queued', 'running')", contentId)
     ?? activeVoiceRun(db, contentId)
-    ?? db.get("SELECT 1 FROM ai_clip_runs WHERE content_id = ? AND status IN ('queued','uploading','processing','running','importing')", contentId);
-  if (working) throw conflict('The app is working on this video now', 'Wait until it is done, then start again.');
+    ?? db.get("SELECT 1 FROM ai_clip_runs WHERE content_id = ? AND status IN ('queued','uploading','processing','running','importing')", contentId));
 }
 
 /**
@@ -69,7 +68,7 @@ export async function startFullAi(db, settings, secrets, contentId, { voiceEngin
       return { versionId: current.id };
     }
   }
-  assertIdle(db, contentId);
+  if (isWorking(db, contentId)) throw conflict('The app is working on this video now. Wait until it is done.');
 
   // Build the new package: presenter.mode=none, pkg.voice, pkg.fullAi, disclosures, platform labels.
   const disclosurePatch = {
