@@ -32,5 +32,5 @@ export const sidePart = ({ id, model, st, pos, ui }) => html`${ui.leave ? leaveV
 /** st = capture state; p = prompter state; pos = { index, total }; ui = { mode, sizeStep, sizeTop, wake, consent, consentMsg, full, fullOk, fullMsg, leave }. */
 export function recordView(args) {
   const { id, model, ui } = args;
-  return String(html`<div class="wrap rec-page" data-size="${ui.sizeStep}">${top(id, model.title || R.title)}${modes(ui.mode)}<div class="rec-grid"><section class="box rec-script" id="rec-script" aria-label="${R.title}">${scriptPart(args)}</section><div id="rec-side">${sidePart(args)}</div></div></div>`);
+  return String(html`<div class="wrap rec-page" data-size="${ui.sizeStep}">${top(id, model.title || R.title)}${modes(ui.mode)}<p class="sr" id="rec-say" role="status" aria-live="polite"></p><div class="rec-grid"><section class="box rec-script" id="rec-script" aria-label="${R.title}">${scriptPart(args)}</section><div id="rec-side">${sidePart(args)}</div></div></div>`);
 }
