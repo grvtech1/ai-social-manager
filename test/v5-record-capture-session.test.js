@@ -252,3 +252,20 @@ test('a camera take has a bigger limit than a voice take', async () => {
   r.tickAll(250);
   assert.equal(r.s.state().phase, 'recording');
 });
+
+test('a take stopped at the limit always fits the server limit, even with one more tick and one more chunk', async () => {
+  for (const [source, limit, perTick, lastChunk] of [['voice', 60e6, 4e6, 3e6], ['camera', 600e6, 40e6, 30e6]]) {
+    const r = rig();
+    let bytes = 0;
+    r.handle.bytes = () => bytes;
+    r.handle.stop = async () => ({ blob: { size: bytes + lastChunk }, mime: 'x/y' });
+    r.s.setSource(source);
+    await r.s.open();
+    r.go(0);
+    for (let i = 0; i < 400 && r.s.state().phase === 'recording'; i += 1) { bytes += perTick; r.tickAll(1000); }
+    await new Promise((res) => setImmediate(res));
+    const st = r.s.state();
+    assert.equal(st.notice, 'limit');
+    assert.ok(st.takes[0][0].bytes <= limit, `${source}: ${st.takes[0][0].bytes} must fit ${limit}`);
+  }
+});

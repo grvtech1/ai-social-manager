@@ -107,3 +107,13 @@ test('when the upload fails the take stays, unsaved, with the reason and the nex
   assert.equal(s.state().takes[2][0].used, false);
   assert.ok(s.blobOf('t1'), 'the recording is still in this page');
 });
+
+test('a take that is somehow over the server limit is never sent: it says too big', async () => {
+  const r = rig();
+  const s = await withTake('voice', WHOLE, 'audio/webm');
+  const kept = s.blobOf('t1');
+  Object.defineProperty(kept.blob, 'size', { value: 61e6 });
+  const out = await useTake({ session: s, calls: r.calls, id: 'v1', line: WHOLE, takeId: 't1', consent: true, makeFile: r.makeFile });
+  assert.deepEqual([out.ok, out.key], [false, 'tooBig']);
+  assert.equal(r.calls.narrations.length, 0);
+});

@@ -124,9 +124,12 @@ test('size limits follow the server: 60 MB for a voice narration, 600 MB for a c
   assert.equal(C.limitStatus('voice', 10e6), 'ok');
   assert.equal(C.limitStatus('voice', 47.9e6), 'ok');
   assert.equal(C.limitStatus('voice', 48e6), 'warn');
-  assert.equal(C.limitStatus('voice', 59.9e6), 'warn');
+  assert.equal(C.limitStatus('voice', 53.9e6), 'warn');
+  assert.equal(C.limitStatus('voice', 54e6), 'full', 'it stops at 90% so the last chunk still fits');
   assert.equal(C.limitStatus('voice', 60e6), 'full');
   assert.equal(C.limitStatus('camera', 480e6), 'warn');
+  assert.equal(C.limitStatus('camera', 539e6), 'warn');
+  assert.equal(C.limitStatus('camera', 540e6), 'full');
   assert.equal(C.limitStatus('camera', 700e6), 'full');
 });
 

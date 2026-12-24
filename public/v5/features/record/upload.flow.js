@@ -2,7 +2,7 @@
 // a voice-only take goes the way the older recorder sends a narration (audio_narration). Either way the server handles it like a file he
 // uploaded himself. Once at a time; a failure keeps the take and says what to do next.
 import { uploadProblem } from './errors.model.js';
-import { WHOLE } from './capture.model.js';
+import { WHOLE, limitOf } from './capture.model.js';
 
 // What the server takes for each kind (src/web/api-content.js): a narration is .wav .mp3 .m4a .webm .ogg; a take .mp4 .mov .webm.
 const extOf = (mime, source) => (/ogg/i.test(mime) ? 'ogg' : /mp4/i.test(mime) ? (source === 'voice' ? 'm4a' : 'mp4') : 'webm');
@@ -24,6 +24,7 @@ export async function useTake({ session, calls, id, line, takeId, consent, readV
   if (consent !== true) return { ok: false, key: 'consent', why: '' };
   const kept = session.blobOf(takeId);
   if (!take || !kept) return { ok: false, key: 'failed', why: 'this take is not in the page any more' };
+  if (kept.blob.size > limitOf(take.source)) { session.saveFailed('tooBig', ''); return { ok: false, key: 'tooBig', why: '' }; } // never sent: the server would refuse it
   const n = (st.takes[line] ?? []).findIndex((t) => t.id === takeId) + 1;
   const file = makeFile(kept.blob, fileNameFor(line, kept.mime, n, take.source), typeOf(kept.mime, take.source));
   const send = take.source === 'voice' ? calls.uploadNarration : calls.upload;

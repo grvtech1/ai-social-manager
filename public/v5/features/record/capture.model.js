@@ -10,6 +10,7 @@ const MIN_SECONDS = 0.5;
 // The most the server keeps (src/web/api-content.js: audio_narration 60 MB, take_video 600 MB). A warning comes at 80%.
 const LIMITS = Object.freeze({ voice: 60e6, camera: 600e6 });
 const WARN_AT = 0.8;
+const STOP_AT = 0.9; // stop early: the next tick and the last chunk still fit under the server limit
 
 const make = (s) => Object.freeze(s);
 const START = Object.freeze({
@@ -84,8 +85,8 @@ export const isEmptyTake = ({ bytes, seconds }) => !(bytes > 0) || !(seconds >= 
 export const clock = (seconds) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
 
 export const limitOf = (source) => LIMITS[source] ?? LIMITS.voice;
-/** 'ok' | 'warn' (80% of the server's limit) | 'full' (at the limit: the recording stops and the take is kept). */
-export const limitStatus = (source, bytes) => (bytes >= limitOf(source) ? 'full' : bytes >= limitOf(source) * WARN_AT ? 'warn' : 'ok');
+/** 'ok' | 'warn' (80% of the server's limit) | 'full' (90%: the recording stops and the take is kept, and it still fits). */
+export const limitStatus = (source, bytes) => (bytes >= limitOf(source) * STOP_AT ? 'full' : bytes >= limitOf(source) * WARN_AT ? 'warn' : 'ok');
 
 /** 3200000 -> "3.1 MB". */
 export const sizeText = (bytes) => (bytes >= 1_048_576 ? `${(bytes / 1_048_576).toFixed(1)} MB` : `${Math.round(bytes / 1024)} KB`);
