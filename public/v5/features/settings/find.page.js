@@ -7,7 +7,7 @@ import { find as T } from '../../strings/en.find.js';
 
 const BY_ID = new Map(INDEX.map((e) => [e.id, e]));
 
-/** deps: view, store, listen, say(text), open(entry): brings the entry into view and returns the box to mark, or null. */
+/** deps: view, store, listen, say(text), open(entry): brings the entry into view and returns the box to mark, null (nothing to mark) or false (he chose to stay). */
 export function mountFind({ view, store, listen, say, open }) {
   let query = '';
   let marked = null;
@@ -29,8 +29,10 @@ export function mountFind({ view, store, listen, say, open }) {
     const waits = waitsFor(entry, store);
     // A hidden setting cannot be shown: the choice it waits on opens instead (the result said so). The main AI is a live part, not a field.
     const target = waits ? BY_ID.get(waits.path) ?? BY_ID.get('part:group:main') : entry;
+    const box = open(target);
+    if (box === false) return;
     marked?.classList.remove('set-found');
-    marked = open(target);
+    marked = box;
     marked?.classList.add('set-found');
     say(fmt(T.found, target));
   }

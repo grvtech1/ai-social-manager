@@ -28,7 +28,7 @@ function fit(word, entry) {
   return starts(entry.help, word) ? 2 : 0;
 }
 
-const readable = (entry) => ({ entry, name: plain(entry.label), own: plain(entry.also), where: plain(entry.place), picks: plain(entry.choices), help: plain(entry.hint) });
+const readable = (entry) => ({ entry, name: wordsOf(entry.label).join(' '), own: plain(entry.also), where: plain(entry.place), picks: plain(entry.choices), help: plain(entry.hint) });
 
 export function search(index, query) {
   const words = queryWords(query);

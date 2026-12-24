@@ -193,7 +193,10 @@ export function drawPage(view, data, { target, back = null, win, doc, request, l
 
   // Find a setting: a result opens the group of the setting and puts focus on it, the way a deep link does. It moves nothing and saves nothing.
   const parts = { accounts, keys, personal, operations, series };
+  // Leaving the Accounts or Personalization group empties what is typed there, so a result in another group asks first (false = he stays).
+  const typedHere = () => accounts.typed() || keys.typed() || personal.typed();
   const openFound = ({ path, group, live: name, part }) => {
+    if (group !== state.current && typedHere() && !win.confirm(W.dropTyped)) return false;
     if (path) return reveal(view, path, showGroup) ? boxOf(view, path) : null;
     if (state.current !== group) showGroup(group);
     if (parts[name]) { parts[name].reveal(part); return null; }

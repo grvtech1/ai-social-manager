@@ -20,8 +20,9 @@ test('every field of the screen is in the list once, with real words', () => {
   for (const e of INDEX) assert.ok(e.label && e.label !== e.path && e.place && !/undefined|null/.test(e.label + e.place + e.hint), e.id);
 });
 
-test('every field is found by its own name', () => {
-  for (const e of INDEX.filter(x => x.path)) assert.ok(search(INDEX, e.label).some(x => x.id === e.id), e.label);
+test('every setting is among the 8 shown results for its own name', () => {
+  // The page shows the first 8 results, so a setting further down is not found. Every live part (keys, accounts, jobs) counts too.
+  for (const e of INDEX) assert.ok(top(e.label, 8).includes(e.id), `${e.label}: ${top(e.label, 8)}`);
   for (const name of ['Caption size', 'Usual posting time', 'Emergency stop', 'Cloud accounts']) {
     assert.equal(search(INDEX, name)[0].label, name);
   }
@@ -69,8 +70,8 @@ test('results are buttons with the name and the place; more than eight are count
   assert.equal(out.match(/<button[^>]*data-find=/g).length, 8);
   assert.ok(text(out).includes('3 more'));
   assert.ok(text(out).includes(INDEX[0].place));
-  const none = text(resultsView([], { query: '<b>zebra', store: store() }));
-  assert.ok(none.includes('“&lt;b&gt;zebra”') || none.includes('zebra'));
+  const none = String(resultsView([], { query: '<b>zebra', store: store() }));
+  assert.ok(none.includes('Nothing found for “&lt;b&gt;zebra”.'), none);
   assert.ok(none.includes(T.noneHelp));
   assert.equal(String(resultsView([], { query: '  ', store: store() })), '');
 });
@@ -95,7 +96,7 @@ test('the search box has a name, its own status line and no inline style', () =>
 });
 
 const { mountFind } = await import('../public/v5/features/settings/find.page.js');
-function rig(settings) {
+function rig(settings, stays = () => false) {
   const parts = new Map();
   const part = id => { if (!parts.has(id)) parts.set(id, { innerHTML: '', textContent: '', hidden: false, value: '' }); return parts.get(id); };
   const on = {};
@@ -104,7 +105,7 @@ function rig(settings) {
   const boxes = [];
   const s = store(settings);
   const page = mountFind({ view: { querySelector: part }, store: s, listen: (type, fn) => { on[type] = fn; }, say: t => said.push(t),
-    open: entry => { opened.push(entry.id); boxes.push(box()); return boxes.at(-1); } });
+    open: entry => { if (stays()) return false; opened.push(entry.id); boxes.push(box()); return boxes.at(-1); } });
   page.redraw();
   const input = part('#set-find-in');
   input.id = 'set-find-in';
@@ -135,6 +136,15 @@ test('Enter opens the best result, marks it, says where it is, and the next jump
   r.type('zebra');
   r.key('Enter');
   assert.equal(r.opened.length, 2, 'nothing found opens nothing');
+});
+
+test('when he chooses to stay, nothing is marked or said and the old mark stays', () => {
+  let stay = false;
+  const r = rig({}, () => stay);
+  r.press('publishing.mode');
+  stay = true;
+  r.press('production.sfx.enabled');
+  assert.deepEqual([r.opened.length, r.said.length, r.boxes[0].c.has('set-found')], [1, 1, true]);
 });
 
 test('a hidden setting opens the choice it waits on; Claude settings open the main AI', () => {
