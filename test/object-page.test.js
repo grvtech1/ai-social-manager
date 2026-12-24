@@ -84,6 +84,7 @@ test('the two numbers must stand close on the page, and the crop must not hold p
   const far = [...wordsOf('The fridge is at 4 °C', 100), ...wordsOf('and the freezer -18 °C today', 900)];
   sourceNeeded(await prove(world(t, { words: far }), { ...COMPARE, b: { ...COMPARE.b, wordOffset: 9 } }), 'too_far_apart');
   sourceNeeded(await prove(world(t, { meta: { pii: [[10, 90, 300, 20, 'phone']] } }), COMPARE), 'private_details');
+  sourceNeeded(await prove(world(t, { meta: { pii: undefined } }), COMPARE), 'private_details'); // never checked for them
 });
 
 test('a crop that cannot be made, or comes back as no picture, is Source needed (no error text)', async (t) => {

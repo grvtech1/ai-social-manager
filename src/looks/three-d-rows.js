@@ -45,7 +45,8 @@ export const savedFor = (list, action, key = null) => list.find(({ shot }, i) =>
   if (shot.origin?.route !== '3d-kit') return i === 0;
   if (action === null) return true;
   if (OBJECT_ACTIONS.includes(action)) return shot.origin.template === TEMPLATES[action] && shot.origin.objectKey === key;
-  return (shot.origin.template === 'repair3d') === (action === 'repair');
+  const objectShot = OBJECT_ACTIONS.some((a) => TEMPLATES[a] === shot.origin.template); // a gauge or comparison is neither Word nor Repair
+  return !objectShot && (shot.origin.template === 'repair3d') === (action === 'repair');
 });
 
 const OTHER_CHOICE = Object.freeze({ verdict: 'stale', reason: 'wrong_action' });

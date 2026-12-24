@@ -2,7 +2,7 @@
 //   provePageObject({ db, contentId, pkg, input, cropper? }) -> { ok: true, object, key, crop? } | { ok: false, message: 'Source needed', reason }
 //   key    8 hex letters naming the object (objectKey): the spec file and the crop are named for it, so a changed value never reuses an old shot
 //   crop   (comparison only) { key, marks: { a, b }, bytes }: a PNG of the band of the page where the two numbers stand, and where each stands in it (parts, 0..1)
-//   reason as object-input.js, plus 'too_far_apart' (the two numbers do not fit one readable crop), 'private_details' (the crop would show an email, a phone number or an address) and 'no_crop'
+//   reason as object-input.js, plus 'too_far_apart' (the two numbers do not fit one readable crop), 'private_details' (the crop would show an email, a phone number or an IP address, or the capture was never checked for them) and 'no_crop'
 // The page must be a page_still asset of THIS video, captured from the url of the source the object names, with its file still there. The numbers are proven against the words of that
 // capture only. `cropper({ file, x, y, w, h })` (image pixels) -> PNG bytes; the default cuts the still with ffmpeg.
 import fs from 'node:fs';
@@ -56,7 +56,8 @@ function bandOf(meta, words, { a, b }) {
   const band = { w, y0, y1 };
   if (y1 - y0 > w / BAND.widest) return { tooFar: true };
   const mark = ([x, y, bw, bh]) => [x / w, (y - y0) / (y1 - y0), bw / w, bh / (y1 - y0)];
-  return { ...band, pii: (meta.pii ?? []).some((box) => overlaps(box, band)), marks: { a: mark(boxA), b: mark(boxB) } };
+  // a capture that was never looked at for private details (no `pii` list) is not trusted
+  return { ...band, pii: !Array.isArray(meta.pii) || meta.pii.some((box) => overlaps(box, band)), marks: { a: mark(boxA), b: mark(boxB) } };
 }
 
 /** The default cropper: one cut of the still with ffmpeg, through a temporary folder that is removed at once. */

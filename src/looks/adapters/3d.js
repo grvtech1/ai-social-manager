@@ -109,8 +109,9 @@ function objectSpec(ctx, root, shot, jobs, narration, { action, now }, opts) {
   if (opts.master === true && !opts.object) {
     const preview = now?.action === action ? jobs.find((j) => j.mode === 'preview' && j.row.status !== 'cancelled' && fold(j.lineId) === fold(shot.lineId) && fold(j.specName) === fold(specNameOf(shot.textHash, action, now.key))) : null;
     const payload = preview ? parseJson(preview.row.payload_json, null) : null;
-    if (!payload || !fs.existsSync(payload.specFile)) throw new AppError('shot_gone', 'The picture of this shot is gone, so it cannot be made full size.', { status: 409, hint: 'Make the shot again.' });
-    return { projectDir: payload.projectDir, specFile: payload.specFile, spec: JSON.parse(fs.readFileSync(payload.specFile, 'utf8')), key: now.key };
+    const spec = payload && fs.existsSync(payload.specFile) ? parseJson(fs.readFileSync(payload.specFile, 'utf8'), null) : null;
+    if (!spec) throw new AppError('shot_gone', 'The picture of this shot is gone, so it cannot be made full size.', { status: 409, hint: 'Make the shot again.' });
+    return { projectDir: payload.projectDir, specFile: payload.specFile, spec, key: now.key };
   }
   const { object: checked } = opts;
   if (!checked?.ok || checked.object.type !== action) throw invalid('This 3D shot has no checked number to show.');

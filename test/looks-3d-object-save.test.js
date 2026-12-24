@@ -32,3 +32,18 @@ test('a gauge master is saved as gauge3d with its object key; a new value makes 
   await assert.rejects(promoteShot(w.ctx, w.item.id, 's1', { versionId: w.version.id, jobId: master.job.id }), (err) => err.code === 'shot_not_ready');
   assert.notEqual(path.basename(other.payload.specFile), path.basename(preview.payload.specFile));
 });
+
+test('a saved gauge shot does not go in for Word or Repair', real, async (t) => {
+  const w = world(t);
+  const preview = await w.remake('gauge', GAUGE);
+  finishPreview(w, preview, { seconds: preview.spec.duration });
+  const master = await w.master();
+  await finishMaster(w, master, { kind: frames(master) });
+  await promoteShot(w.ctx, w.item.id, 's1', { versionId: w.version.id, jobId: master.job.id });
+  const seconds = preview.spec.duration;
+  for (const action of ['word', 'repair']) {
+    finishPreview(w, await w.remake(action), { seconds });
+    assert.equal(ready(w, seconds), false, action);
+    assert.deepEqual(w.row().saved, { verdict: 'stale', reason: 'wrong_action' }, action);
+  }
+});

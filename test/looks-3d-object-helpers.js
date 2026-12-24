@@ -33,7 +33,8 @@ export function world(t, { ready = true } = {}) {
     `INSERT INTO assets (id, kind, path, original_name, sha256, origin, usage_rights, platforms_allowed_json, voice_consent, illustrative, privacy_checked, content_id, created_at, meta_json)
      VALUES ('ast_page', 'page_still', ?, 'page.png', 'aaaa', 'web_capture', 'quoted', '["youtube"]', 0, 0, 0, ?, ?, ?)`,
     file, w.item.id, nowIso(), JSON.stringify({ url: w.pkg.sources[0].url, finalUrl: w.pkg.sources[0].url, css: { w: 900, h: 1400 }, scale: 2, words, pii: [] }));
-  const ctx = { ...w.ctx, ...(ready ? { objectTemplates: templates } : {}), objectCropper: async () => PNG };
+  const hooks = {}; // a test may act while the crop is made
+  const ctx = { ...w.ctx, ...(ready ? { objectTemplates: templates } : {}), objectCropper: async () => { await hooks.crop?.(); return PNG; } };
   const jobOf = (id) => w.db.get('SELECT * FROM jobs WHERE id = ?', id);
   const jobCount = () => w.db.get("SELECT COUNT(*) AS n FROM jobs WHERE type = 'engine.reels'").n;
   const entry = (id) => {
@@ -45,5 +46,5 @@ export function world(t, { ready = true } = {}) {
   const master = async () => entry((await masterShot(ctx, w.item.id, 's1', { versionId: w.version.id }, TOOLS)).data.job.id);
   const line = { lineId: 's1', look: '3d', textHash, seconds: 1 };
   const row = () => withThreeDStates(w.db, [{ lineId: 's1', look: '3d', state: 'none' }], { contentId: w.item.id, versionId: w.version.id, lines: [line], minutesFor: () => null, settings: w.settings })[0];
-  return { ...w, ctx, textHash, jobOf, jobCount, remake, master, row, shotsFolder: () => path.join(w.root, '_shots') };
+  return { ...w, ctx, hooks, textHash, jobOf, jobCount, remake, master, row, shotsFolder: () => path.join(w.root, '_shots') };
 }

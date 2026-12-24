@@ -114,3 +114,19 @@ test('the job payload may name its object (kind and key), and nothing else about
   for (const bad of [{ type: 'dial', key: payload.object.key }, { type: 'gauge', key: 'XYZ' }, { type: 'gauge', key: payload.object.key, value: -18 }, { type: 'gauge' }, 'gauge']) assert.throws(() => check(bad), notValid, JSON.stringify(bad));
   try { check(payload.object); } catch (err) { assert.equal(notValid(err), false, 'the payload is read; the engine copy may still refuse the scene'); }
 });
+
+test('a line that was moved to another look while its page was checked gets no object job', async (t) => {
+  const w = world(t);
+  w.hooks.crop = () => setLook(w, 's1', 'screen');
+  await assert.rejects(w.remake('compare', COMPARE), (e) => e.status === 409);
+  assert.equal(w.jobCount(), 0);
+  assert.equal(fs.existsSync(w.shotsFolder()), false);
+});
+
+test('a master whose preview spec is not readable is refused as gone', async (t) => {
+  const w = world(t);
+  const preview = await w.remake('gauge', GAUGE);
+  finishPreview(w, preview, { seconds: 3 });
+  fs.writeFileSync(preview.payload.specFile, '{ not json');
+  await assert.rejects(w.master(), refusedWith('shot_gone'));
+});

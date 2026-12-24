@@ -183,6 +183,7 @@ export async function remakeShot(ctx, contentId, lineId, body, { checks, deps })
   }
   return db.tx(() => {
     assertSeenVersion(currentVersion(db, contentId), body.versionId);
+    if (object) assertUnmovedLine(ctx, contentId, { line, versionId }); // the page check awaited: the line may have moved meanwhile
     assertRoom(db, shot);
     if (look === 'clip') assertClipRoom(db, shot, { pkg, n: line.n });
     // The length the board shows for this line (measured voice, else script pace): the same one the 3D length check and freshness use.
