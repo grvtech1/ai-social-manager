@@ -11,7 +11,7 @@ const deepFrozen = (o) => o === null || typeof o !== 'object' || (Object.isFroze
 
 test('the fixture is the envelope of the contract: { ok, data, error } with data holding every field of section 3', () => {
   assert.deepEqual(Object.keys(FIXTURE).sort(), ['data', 'error', 'ok']);
-  assert.deepEqual(Object.keys(DATA).sort(), ['canWrite', 'hookPick', 'hooks', 'lang', 'lineCount', 'lines', 'looks', 'madeAs', 'script', 'seconds', 'title', 'unplanned', 'versionId']);
+  assert.deepEqual(Object.keys(DATA).sort(), ['canWrite', 'hookPick', 'hooks', 'lang', 'lineCount', 'lineVoice', 'lines', 'looks', 'madeAs', 'script', 'seconds', 'title', 'unplanned', 'versionId']);
   for (const l of DATA.lines) assert.deepEqual(Object.keys(l).sort(), ['at', 'frame', 'lineId', 'look', 'n', 'narration', 'pickId', 'reason', 'rev', 'role', 'source']);
   for (const h of DATA.hooks) assert.deepEqual(Object.keys(h).sort(), ['answer', 'checksPassed', 'checksTotal', 'chosen', 'index', 'overTime', 'rationale', 'supported', 'text', 'why']);
 });
@@ -116,11 +116,13 @@ test('canWrite is true only when the server says exactly true (a missing answer 
   assert.equal(fromLooks(without).canWrite, false);
 });
 
-test('the version the lines show and whether the voice may be paid come with the state (a hand edit sends the first back)', () => {
+test('the version the lines show and the kind of voice (what a hand edit does to the sound) come with the state', () => {
   assert.equal(fromLooks(DATA).versionId, DATA.versionId);
   assert.equal(fromLooks({ ...DATA, versionId: undefined }).versionId, null);
-  assert.equal(fromLooks(DATA).voice.paid, false);
-  assert.equal(fromLooks(DATA, { paidVoice: true }).voice.paid, true);
-  assert.equal(fromLooks(DATA, { paidVoice: 'yes' }).voice.paid, false);
+  assert.equal(fromLooks(DATA).voice.kind, 'free');
+  for (const kind of ['own', 'animated', 'waiting', 'stored', 'paid', 'free']) assert.equal(fromLooks({ ...DATA, lineVoice: kind }).voice.kind, kind);
+  assert.equal(fromLooks({ ...DATA, lineVoice: 'new' }).voice.kind, 'unknown');
+  assert.equal(fromLooks({ ...DATA, lineVoice: undefined }).voice.kind, 'unknown');
   assert.equal(fromLooks(null).versionId, null);
+  assert.equal(fromLooks(null).voice.kind, 'unknown');
 });

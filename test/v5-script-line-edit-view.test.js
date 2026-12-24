@@ -64,7 +64,7 @@ test('an error sits under the box as an alert; busy disables the box and both bu
 });
 
 test('on the question step the box is read only and the strip asks, with the buttons of the strip', () => {
-  const s = state({ approved: true, scheduled: true, paidVoice: true });
+  const s = state({ approved: true, scheduled: true }, { ...DATA, lineVoice: 'paid' });
   const out = show(s, s.lines[1], { editLine: 's2', editText: 'fine words', editStep: 'warn' });
   assert.match(out, /<textarea[^>]*readonly/);
   assert.match(out, /class="confirm" role="alert" tabindex="-1" data-hold="le"/);
@@ -90,4 +90,15 @@ test('the lines of the Script screen carry the control; the saved message is sai
   const page = String(scriptView(s, { ...DEFAULT_UI, editMessage: 'Words saved. The video is being made again.' }, { id: 'cnt_1' }));
   assert.match(page, /<p class="say" role="status" aria-live="polite">Words saved\. The video is being made again\.<\/p>/);
   assert.doesNotMatch(String(scriptView(s, DEFAULT_UI, { id: 'cnt_1' })), /Words saved/);
+});
+
+test('when his own recording plays there is no button: one note says to change it in Edit, under the first line that could be edited', () => {
+  const s = state({}, { ...DATA, lineVoice: 'own' });
+  assert.doesNotMatch(show(s, s.lines[1]), /data-edit=/);
+  assert.match(show(s, s.lines[1]), /This video uses your recording\. Change it in Edit\./);
+  assert.equal(show(s, s.lines[2]), '');
+  assert.match(show(s, s.lines[0]), /To change line 1/);
+  const lines = String(linesView(s, DEFAULT_UI));
+  assert.equal((lines.match(/data-edit=/g) ?? []).length, 0);
+  assert.equal((lines.match(/uses your recording/g) ?? []).length, 1);
 });

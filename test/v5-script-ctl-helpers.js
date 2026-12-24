@@ -17,7 +17,7 @@ export const apiError = (message, { status = 400, hint } = {}) => Object.assign(
 
 const withLook = (line, look, over = {}) => ({ ...line, look, source: 'ai', pickId: 'pck_plan2', rev: line.rev + 1, ...over });
 
-/** over: { data, approved, scheduled, impl: { setLook, plan, undo, chooseHook, lineEdit, regenerate, looks, load }, paidVoice }. */
+/** over: { data, approved, scheduled, impl: { setLook, plan, undo, chooseHook, lineEdit, regenerate, looks, load } }. */
 export function makeEnv(over = {}) {
   const env = { data: clone(over.data ?? FIXTURE.data), approved: over.approved ?? false, scheduled: over.scheduled ?? false, log: [], redraws: 0, went: [], timers: [], impl: over.impl ?? {} };
   const rec = (name, fallback) => async (...args) => {
@@ -54,7 +54,7 @@ export function makeEnv(over = {}) {
     }),
     regenerate: rec('regenerate', async () => { env.data.script = { state: 'writing', error: null, jobId: 'job_9' }; return { versionId: null }; }),
   };
-  const load = rec('load', async () => ({ looks: clone(env.data), approved: env.approved, scheduled: env.scheduled, paidVoice: over.paidVoice ?? false }));
+  const load = rec('load', async () => ({ looks: clone(env.data), approved: env.approved, scheduled: env.scheduled }));
   const timers = {
     set: (fn) => { env.timers.push(fn); return env.timers.length; },
     clear: (n) => { if (n) env.timers[n - 1] = null; },

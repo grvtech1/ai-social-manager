@@ -85,7 +85,7 @@ test('Yes on a video with no OK: one call with the words, the version the screen
   const env = await asked();
   const loads = env.calls('load').length;
   await env.ctl.confirmEdit();
-  assert.deepEqual(env.calls('lineEdit'), [['lineEdit', 'cnt_1', 's2', { words: NEW_WORDS, versionId: FIXTURE.data.versionId, confirm: false }]]);
+  assert.deepEqual(env.calls('lineEdit'), [['lineEdit', 'cnt_1', 's2', { words: NEW_WORDS, versionId: FIXTURE.data.versionId, confirm: false, confirmPosts: false }]]);
   assert.equal(env.calls('load').length, loads + 1);
   assert.equal(env.ctl.ui.editLine, null);
   assert.equal(env.ctl.ui.editBusy, false);
@@ -95,11 +95,15 @@ test('Yes on a video with no OK: one call with the words, the version the screen
   assert.equal(env.ctl.takeFocus(() => true), '[data-edit="s2"]');
 });
 
-test('Yes on an approved video sends confirm true (his Yes was to the question that said the OK is taken back); the answer says it', async () => {
-  const env = await asked({ approved: true, scheduled: true });
-  await env.ctl.confirmEdit();
-  assert.equal(env.calls('lineEdit')[0][3].confirm, true);
-  assert.equal(env.ctl.ui.editMessage, 'Words saved. The video is being made again. The OK is taken back.');
+test('Yes to a question that said the OK is taken back sends confirm true, and to one that said a post stops sends confirmPosts true; the answer says both', async () => {
+  const okOnly = await asked({ approved: true });
+  await okOnly.ctl.confirmEdit();
+  assert.deepEqual([okOnly.calls('lineEdit')[0][3].confirm, okOnly.calls('lineEdit')[0][3].confirmPosts], [true, false]);
+  assert.equal(okOnly.ctl.ui.editMessage, 'Words saved. The video is being made again. The OK is taken back.');
+  const both = await asked({ approved: true, scheduled: true });
+  await both.ctl.confirmEdit();
+  assert.deepEqual([both.calls('lineEdit')[0][3].confirm, both.calls('lineEdit')[0][3].confirmPosts], [true, true]);
+  assert.equal(both.ctl.ui.editMessage, 'Words saved. The video is being made again. The OK is taken back. Your scheduled post was stopped.');
 });
 
 test('dropped pop-ups are named in the answer', async () => {
@@ -149,7 +153,7 @@ test('a script that changed since the screen loaded: the plain message, the line
   assert.equal(env.ctl.ui.editStep, 'edit');
 });
 
-test('the OK came back while he typed: the server asks, so the question is shown again with the OK and its warning', async () => {
+test('the OK came back while he typed: the server asks, so the question is shown again with the OK and its warning and the server words', async () => {
   const env = await asked();
   env.approved = true;
   env.impl.lineEdit = async () => { throw Object.assign(new Error('Saving these words makes a new version.'), { status: 409, code: 'needs_confirm' }); };
@@ -157,7 +161,8 @@ test('the OK came back while he typed: the server asks, so the question is shown
   assert.equal(env.ctl.state.approval.approved, true);
   assert.equal(env.ctl.ui.editStep, 'warn');
   assert.equal(env.ctl.ui.editLine, 's2');
-  assert.equal(env.ctl.ui.editError, '');
+  assert.equal(env.ctl.ui.editError, 'Saving these words makes a new version.');
+  assert.equal(env.ctl.ui.editVersion, FIXTURE.data.versionId, 'the version he opened the editor on is kept');
   env.impl.lineEdit = undefined;
   await env.ctl.confirmEdit();
   assert.equal(env.calls('lineEdit').at(-1)[3].confirm, true);
@@ -197,8 +202,69 @@ test('opening another line while one is open starts that line fresh', async () =
   assert.equal(env.ctl.ui.editText, env.ctl.state.lines[2].narration);
 });
 
-test('the paid-voice flag and the version reach the state the views read', async () => {
-  const env = await started({ paidVoice: true });
-  assert.equal(env.ctl.state.voice.paid, true);
+test('the kind of voice and the version reach the state the views read', async () => {
+  const env = await started({ data: { ...clone(FIXTURE.data), lineVoice: 'stored' } });
+  assert.equal(env.ctl.state.voice.kind, 'stored');
   assert.equal(env.ctl.state.versionId, FIXTURE.data.versionId);
+});
+
+test('the version sent is the one the editor was opened on, not the newest: a reload while he types does not move it', async () => {
+  const env = await opened();
+  env.data.versionId = 'ver_newer'; // another window saved a newer script; the screen reads it again (a hook change, Plan looks...)
+  await env.ctl.reload();
+  assert.equal(env.ctl.state.versionId, 'ver_newer');
+  assert.equal(env.ctl.ui.editVersion, FIXTURE.data.versionId);
+  env.ctl.saveEdit();
+  env.impl.lineEdit = async () => { throw Object.assign(new Error('This script changed. Reload to see the latest.'), { status: 409, code: 'version_stale' }); };
+  await env.ctl.confirmEdit();
+  assert.equal(env.calls('lineEdit')[0][3].versionId, FIXTURE.data.versionId);
+});
+
+test('after the script changed message is on screen with the new words, the version moves forward and his words are kept; the next save sends the new version', async () => {
+  const env = await asked();
+  env.data.versionId = 'ver_newer';
+  env.impl.lineEdit = async () => { throw Object.assign(new Error('This script changed. Reload to see the latest.'), { status: 409, code: 'version_stale' }); };
+  await env.ctl.confirmEdit();
+  assert.equal(env.ctl.ui.editError, 'This script changed. Reload to see the latest.');
+  assert.equal(env.ctl.ui.editVersion, 'ver_newer');
+  assert.equal(env.ctl.ui.editText, NEW_WORDS);
+  assert.equal(env.ctl.ui.editStep, 'edit', 'he must press Save words and answer the question again');
+  env.impl.lineEdit = undefined;
+  env.ctl.saveEdit();
+  await env.ctl.confirmEdit();
+  assert.equal(env.calls('lineEdit').at(-1)[3].versionId, 'ver_newer');
+});
+
+test('the version does not move when the reload after the message failed (he has not seen the new words)', async () => {
+  const env = await asked();
+  env.data.versionId = 'ver_newer';
+  env.impl.lineEdit = async () => { throw Object.assign(new Error('This script changed. Reload to see the latest.'), { status: 409, code: 'version_stale' }); };
+  env.impl.load = async () => { throw new Error('offline'); };
+  await env.ctl.confirmEdit();
+  assert.equal(env.ctl.ui.editVersion, FIXTURE.data.versionId);
+  assert.equal(env.ctl.ui.editText, NEW_WORDS);
+});
+
+test('a lost reply does not move the version either (the save may have gone through)', async () => {
+  const env = await asked();
+  env.data.versionId = 'ver_after_maybe';
+  env.impl.lineEdit = async () => { throw Object.assign(new Error('Failed to fetch'), { code: 'offline', status: 0 }); };
+  await env.ctl.confirmEdit();
+  assert.equal(env.ctl.ui.editVersion, FIXTURE.data.versionId);
+});
+
+test('a video that waits (stored voice) says it waits, and the question named it before he agreed', async () => {
+  const env = await started({ data: { ...clone(FIXTURE.data), lineVoice: 'stored' } });
+  env.ctl.openEdit('s2');
+  env.ctl.editInput(NEW_WORDS);
+  env.ctl.saveEdit();
+  env.impl.lineEdit = async () => ({ versionId: 'v2', versionNo: 2, waitingFor: 'a new AI voice', approvalTakenBack: false, postsStopped: 0, dropped: [] });
+  await env.ctl.confirmEdit();
+  assert.equal(env.ctl.ui.editMessage, 'Words saved. The video is not made again yet. It waits for a new AI voice.');
+});
+
+test('a video with his own recording cannot open the editor', async () => {
+  const env = await started({ data: { ...clone(FIXTURE.data), lineVoice: 'own' } });
+  env.ctl.openEdit('s2');
+  assert.equal(env.ctl.ui.editLine, null);
 });

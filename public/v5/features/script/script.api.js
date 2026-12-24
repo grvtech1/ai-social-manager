@@ -4,17 +4,18 @@
 import { lostReply } from '../../core/write-guard.js';
 import { WRITE } from '../../strings/en.write.js';
 import { STRINGS } from '../../strings/en.js';
-import { warnings } from '../review/remake.model.js';
 
 const enc = encodeURIComponent;
 // The Script screen shows which line answers each hook and whether its figures are backed: the server reads the sources only when asked.
 const WITH_ANSWERS = '?hooks=answers';
+const STOPPED_POSTS = Object.freeze(['pending', 'scheduled', 'missed']); // the posts a new version cancels with the OK it takes back (src/content/store.js)
 const MAX_INSTRUCTIONS = 600; // the length the server keeps (regenerate in src/web/api-content.js)
 
 /**
- * { looks, approved, scheduled, paidVoice }. The looks must load. The video page is read only for its approval: when it cannot be read
+ * { looks, approved, scheduled }. The looks must load. The video page is read only for its approval: when it cannot be read
  * the video counts as approved AND scheduled, so the screen asks with the strongest warning rather than take an OK or a post away
- * without a word. paidVoice is the Review screen's rule (a render may use a paid voice again), and unknown counts as paid.
+ * without a word.
+ * `scheduled` also counts a post a new version would stop (pending, scheduled or missed), so the question names it.
  */
 export async function loadScript(api, id) {
   const [looks, detail] = await Promise.all([
@@ -22,8 +23,8 @@ export async function loadScript(api, id) {
     api('GET', `/api/content/${enc(id)}`).catch(() => null),
   ]);
   const item = detail?.item;
-  if (!item) return { looks, approved: true, scheduled: true, paidVoice: true };
-  return { looks, approved: Boolean(item.approved_version_id), scheduled: item.state === 'scheduled', paidVoice: warnings(detail, null, 'render').paid };
+  if (!item) return { looks, approved: true, scheduled: true };
+  return { looks, approved: Boolean(item.approved_version_id), scheduled: item.state === 'scheduled' || (Array.isArray(detail.posts) && detail.posts.some((p) => STOPPED_POSTS.includes(p?.state))) };
 }
 
 const instructionsOf = (text) => (typeof text === 'string' ? text.trim().slice(0, MAX_INSTRUCTIONS) : '');
@@ -36,8 +37,8 @@ export const scriptApi = (api) => Object.freeze({
   plan: (id) => api('POST', `/api/content/${enc(id)}/looks/plan`, {}),
   // Puts back what the AI changed (looks, hook or cover): the pick's id is on its AI PICK note. The server needs the video's id too (422 without it).
   undo: (id, pickId) => api('POST', `/api/ai-picks/${enc(pickId)}/undo?content=${enc(id)}`, {}),
-  // The words of one line, by hand: a new version and a render (src/web/api-line-edit.js). `versionId` = the version the screen showed; `confirm` only when his Yes was to a question that said the OK is taken back.
-  lineEdit: (id, lineId, { words, versionId, confirm }) => api('PUT', `/api/content/${enc(id)}/lines/${enc(lineId)}`, { words, versionId, confirm }),
+  // The words of one line, by hand: a new version and a render (src/web/api-line-edit.js). `versionId` = the version the screen showed; `confirm` / `confirmPosts` only when his Yes was to a question that said the OK is taken back / a post will stop.
+  lineEdit: (id, lineId, { words, versionId, confirm, confirmPosts }) => api('PUT', `/api/content/${enc(id)}/lines/${enc(lineId)}`, { words, versionId, confirm, confirmPosts }),
   // A new version: the OK is taken back and a render starts (src/web/api-hooks.js).
   chooseHook: (id, index) => api('POST', `/api/content/${enc(id)}/hooks/choose`, { index }),
   // Writes the script again (a new version). No instructions = "write it" and "try again".

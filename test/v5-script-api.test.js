@@ -91,26 +91,21 @@ test('errors keep the server\'s plain message and its hint; nothing else (no sta
   assert.equal(plainError({ message: '   ' }), 'Something went wrong. Try again.');
 });
 
-test('lineEdit sends the words, the version the screen showed and the confirm to the line of the video; ids are encoded', async () => {
+test('lineEdit sends the words, the version the screen showed and both confirms to the line of the video; ids are encoded', async () => {
   const { api, calls } = fake({});
-  await scriptApi(api).lineEdit('cnt_1', 's3', { words: 'New words here.', versionId: 'ver_9', confirm: true });
-  await scriptApi(api).lineEdit('a/b', 'x y', { words: 'More words.', versionId: 'ver_9', confirm: false });
+  await scriptApi(api).lineEdit('cnt_1', 's3', { words: 'New words here.', versionId: 'ver_9', confirm: true, confirmPosts: true });
+  await scriptApi(api).lineEdit('a/b', 'x y', { words: 'More words.', versionId: 'ver_9', confirm: false, confirmPosts: false });
   assert.deepEqual(calls, [
-    ['PUT', '/api/content/cnt_1/lines/s3', { words: 'New words here.', versionId: 'ver_9', confirm: true }],
-    ['PUT', '/api/content/a%2Fb/lines/x%20y', { words: 'More words.', versionId: 'ver_9', confirm: false }],
+    ['PUT', '/api/content/cnt_1/lines/s3', { words: 'New words here.', versionId: 'ver_9', confirm: true, confirmPosts: true }],
+    ['PUT', '/api/content/a%2Fb/lines/x%20y', { words: 'More words.', versionId: 'ver_9', confirm: false, confirmPosts: false }],
   ]);
 });
 
-test('loadScript says whether the voice may be paid, from the last render and the voice of the script; unknown counts as paid', async () => {
-  const page = (item, render, engine) => ({ item, render, version: { package: engine ? { voice: { engine } } : {} } });
-  const item = { id: 'c', approved_version_id: null, state: 'draft' };
-  const read = async (detail) => (await loadScript(fake({ 'GET /api/content/c/looks?hooks=answers': { script: {} }, 'GET /api/content/c': detail }).api, 'c')).paidVoice;
-  assert.equal(await read(page(item, { tts_provider: 'elevenlabs' })), true);
-  assert.equal(await read(page(item, { tts_provider: 'openai' })), true);
-  assert.equal(await read(page(item, { tts_provider: 'edge' })), false);
-  assert.equal(await read(page(item, { tts_provider: 'upload' }, 'elevenlabs')), false, 'his own recording is never made again');
-  assert.equal(await read(page(item, null, 'elevenlabs')), true);
-  assert.equal(await read(page(item, null, null)), false);
-  assert.equal(await read(new Error('down')), true, 'the video page could not be read: the strongest warning');
-  assert.equal(await read({}), true);
+test('loadScript: a post a new version would stop (pending, scheduled or missed) counts as scheduled, so the question names it; other posts do not', async () => {
+  const item = { id: 'c', approved_version_id: 'ver_1', state: 'approved' };
+  const read = async (posts) => (await loadScript(fake({ 'GET /api/content/c/looks?hooks=answers': { script: {} }, 'GET /api/content/c': { item, posts } }).api, 'c')).scheduled;
+  for (const state of ['pending', 'scheduled', 'missed']) assert.equal(await read([{ state: 'published' }, { state }]), true, state);
+  assert.equal(await read([{ state: 'published' }, { state: 'failed' }, { state: 'cancelled' }]), false);
+  assert.equal(await read([]), false);
+  assert.equal(await read(undefined), false);
 });

@@ -64,6 +64,9 @@ const hookOf =(h, i) => Object.freeze({
   why: h.why === 'no_answer' || h.why === 'figure_unsupported' ? h.why : null,
 });
 
+// What a hand edit of a line does to the sound (src/content/line-edit-voice.js); anything else is 'unknown' and read as the strongest warning.
+const VOICE_KINDS = new Set(['own', 'animated', 'waiting', 'stored', 'paid', 'free']);
+
 const lookOf = (l) => Object.freeze({ key: l.key, label: text(l.label), tag: text(l.tag), mixable: l.mixable !== false });
 
 const scriptOf = (s) => Object.freeze({ state: typeof s?.state === 'string' ? s.state : 'unknown', error: orNull(s?.error), jobId: orNull(s?.jobId) });
@@ -73,9 +76,8 @@ const hookPickOf = (p) => (p && typeof p === 'object' ? Object.freeze({ reason: 
 /**
  * data = the answer's `data` (the v2 transport already unwraps { ok, data, error }).
  * approval = { approved, scheduled } from the video page: the looks answer does not carry it, and it decides the "needs a new OK" strips.
- * paidVoice = the voice of this video may be paid for again by a new render (the hand edit of a line says so before it saves).
  */
-export function fromLooks(data, { approved = false, scheduled = false, paidVoice = false } = {}) {
+export function fromLooks(data, { approved = false, scheduled = false } = {}) {
   const d = data && typeof data === 'object' && !Array.isArray(data) && data.script ? data : null;
   const lines = d ? array(d.lines).filter((l) => l && typeof l.lineId === 'string' && l.lineId).map(lineOf) : [];
   return Object.freeze({
@@ -93,6 +95,6 @@ export function fromLooks(data, { approved = false, scheduled = false, paidVoice
     hookPick: hookPickOf(d?.hookPick),
     looks: Object.freeze(array(d?.looks).filter((l) => l && typeof l.key === 'string').map(lookOf)),
     approval: Object.freeze({ approved: approved === true, scheduled: scheduled === true }),
-    voice: Object.freeze({ paid: paidVoice === true }),
+    voice: Object.freeze({ kind: VOICE_KINDS.has(d?.lineVoice) ? d.lineVoice : 'unknown' }),
   });
 }

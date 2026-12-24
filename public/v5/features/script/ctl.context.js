@@ -10,7 +10,7 @@ export const DEFAULT_UI = Object.freeze({
   hookStep: null, hookBusy: false, hookMessage: '', hookError: '',
   askText: '', askStep: 'edit', askBusy: false, askError: '',
   stateBusy: false, stateError: '', fixStep: null, stillWriting: false,
-  editLine: null, editText: '', editStep: 'edit', editBusy: false, editError: '', editMessage: '',
+  editLine: null, editVersion: null, editText: '', editStep: 'edit', editBusy: false, editError: '', editMessage: '',
 });
 
 /** A CSS attribute selector for a focus hint; null when the value is not a plain id. */
@@ -28,7 +28,7 @@ export function createContext({ id, load, calls, redraw, timers, go, pollMs, max
     try {
       const got = await load();
       if (!ctx.alive) return false;
-      ctx.state = fromLooks(got.looks, { approved: got.approved, scheduled: got.scheduled, paidVoice: got.paidVoice });
+      ctx.state = fromLooks(got.looks, { approved: got.approved, scheduled: got.scheduled });
       ctx.loadError = '';
       ctx.draw();
       return true;
