@@ -117,3 +117,33 @@ test('the clock reads minutes and seconds', () => {
   assert.equal(C.clock(7.4), '0:07');
   assert.equal(C.clock(75), '1:15');
 });
+
+test('size limits follow the server: 60 MB for a voice narration, 600 MB for a camera take; a warning from 80%, full at the limit', () => {
+  assert.equal(C.limitOf('voice'), 60e6);
+  assert.equal(C.limitOf('camera'), 600e6);
+  assert.equal(C.limitStatus('voice', 10e6), 'ok');
+  assert.equal(C.limitStatus('voice', 47.9e6), 'ok');
+  assert.equal(C.limitStatus('voice', 48e6), 'warn');
+  assert.equal(C.limitStatus('voice', 59.9e6), 'warn');
+  assert.equal(C.limitStatus('voice', 60e6), 'full');
+  assert.equal(C.limitStatus('camera', 480e6), 'warn');
+  assert.equal(C.limitStatus('camera', 700e6), 'full');
+});
+
+test('the size reads in plain units', () => {
+  assert.equal(C.sizeText(0), '0 KB');
+  assert.equal(C.sizeText(512_000), '500 KB');
+  assert.equal(C.sizeText(3_200_000), '3.1 MB');
+  assert.equal(C.sizeText(250e6), '238.4 MB');
+});
+
+test('while recording the state carries the bytes so far, and a notice can be set and cleared', () => {
+  let s = C.recording(C.initial());
+  assert.equal(s.bytes, 0);
+  s = C.progress(s, 7.4, 1_500_000);
+  assert.deepEqual([s.seconds, s.bytes], [7.4, 1_500_000]);
+  s = C.withNotice(s, 'limit');
+  assert.equal(s.notice, 'limit');
+  assert.equal(C.recording(s).notice, '', 'a new recording clears it');
+  assert.equal(C.counting(C.withNotice(C.initial(), 'limit'), 3).notice, '');
+});

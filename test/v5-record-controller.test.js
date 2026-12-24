@@ -9,9 +9,9 @@ import { createRecordController } from '../public/v5/features/record/record.cont
 const detail = { item: { title: 'T' }, version: { package: { scenes: [{ narration: 'One.' }, { narration: 'Two.' }, { narration: 'Three.' }] } } };
 const press = (key, extra = {}) => ({ key, target: { closest: () => null }, preventDefault() { this.prevented = true; }, ...extra });
 
-function rig({ storage = null, fullOk = true, uploadResult = { ok: true } } = {}) {
+function rig({ storage = null, fullOk = true, uploadResult = { ok: true, source: 'camera', response: { aiEditStarts: '2099-01-01T00:02:00.000Z' } } } = {}) {
   const calls = [];
-  let state = C.ready(C.asking(C.initial()), { mics: [], cams: [], micId: '', camId: '' });
+  let state = C.ready(C.asking(C.withSource(C.initial(), 'camera')), { mics: [], cams: [], micId: '', camId: '' }); // a camera take belongs to the line on screen
   const session = {
     state: () => state, setState(s) { state = s; },
     open: async () => { calls.push('open'); }, recover: () => calls.push('recover'), setSource: (s) => calls.push(`source:${s}`), release: () => calls.push('release'),
@@ -84,9 +84,9 @@ test('R before the devices are open opens them; Space while recording is not "ne
   r.session.setState(C.initial());
   r.ctl.key(press('r'));
   assert.ok(r.calls.includes('open'));
-  r.session.setState(C.recording(C.initial()));
+  r.session.setState(C.recording(C.withSource(C.initial(), 'camera')));
   r.ctl.key(press(' '));
-  assert.equal(r.ctl.pos().index, 0);
+  assert.equal(r.ctl.pos().index, 0, 'a camera take is of one line: the line stays');
 });
 
 test('the prompter mode takes its own keys and stops when he goes back to lines', () => {
@@ -206,4 +206,40 @@ test('a recording being made counts as something to lose when he leaves', () => 
 test('full screen is taken on the script box, which a redraw does not replace', () => {
   const src = fs.readFileSync('public/v5/features/record/record.route.js', 'utf8');
   assert.match(src, /box: \(\) => view\.querySelector\('#rec-script'\)/);
+});
+
+test('a voice-only take is of the whole script: the keys move through the lines while recording, and the take is the whole one', async () => {
+  const r = rig();
+  r.setState(C.recording(C.withSource(C.initial(), 'voice')));
+  r.ctl.key(press(' '));
+  assert.equal(r.ctl.pos().index, 1, 'he reads on while the take runs');
+  r.setState(C.addTake(C.withSource(r.session.state(), 'voice'), C.WHOLE, { id: 'v1', url: 'u', seconds: 40, bytes: 9, source: 'voice' }));
+  r.ctl.setConsent(true);
+  await r.ctl.act('use');
+  assert.deepEqual(r.uploads, [[C.WHOLE, 'v1']]);
+  r.ctl.act('pick', { take: 'v1' });
+  assert.ok(r.calls.includes('pick:all:v1'));
+});
+
+test('after a save the screen keeps what the server did, for that take', async () => {
+  const r = rig();
+  r.setState(C.addTake(r.session.state(), 0, { id: 't1', url: 'u', seconds: 3, bytes: 9, source: 'camera' }));
+  r.ctl.setConsent(true);
+  await r.ctl.act('use');
+  assert.match(r.ctl.ui().notes.t1, /goes to Kaggle in about/);
+});
+
+test('the mode cannot change while a take is being made', () => {
+  const r = rig();
+  r.setState(C.recording(r.session.state()));
+  r.ctl.act('mode', { mode: 'prompter' });
+  assert.equal(r.ctl.ui().mode, 'lines');
+});
+
+test('the way on follows what was saved', () => {
+  const r = rig();
+  assert.deepEqual(r.ctl.ui().wayOn, { make: false, edit: false });
+  const s = r.session.state();
+  r.setState(C.saved(C.addTake(s, 0, { id: 'x', url: 'u', seconds: 3, bytes: 9, source: 'camera' }), 0, 'x'));
+  assert.deepEqual(r.ctl.ui().wayOn, { make: false, edit: true });
 });

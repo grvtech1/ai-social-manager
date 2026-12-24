@@ -3,8 +3,6 @@
 // The recording stays in this page until he presses Use this take; leaving with a take that is not saved asks first (leave.js).
 import { api } from '../../../v2/core/dom.js';
 import { leaveGuard } from '../../../v2/core/leave-guard.js';
-import { editApi } from '../edit/edit.api.js';
-import { fmt } from '../../strings/en.js';
 import { RECORD as R, CAPTURE as K } from '../../strings/en.record.js';
 import { createSession } from './capture.session.js';
 import { createPrompterRun } from './prompter.run.js';
@@ -13,8 +11,9 @@ import { createRecordController } from './record.controller.js';
 import { guardUnsaved } from './leave.js';
 import { useTake } from './upload.flow.js';
 import { lineCues } from './read.model.js';
-import { clock } from './capture.model.js';
 import { recordView, scriptPart, sidePart, plainPage, loadingPage, failedPage } from './record.view.js';
+import { clockText, warnText } from './capture.view.js';
+import { recordApi } from './record.api.js';
 import * as real from './adapters.browser.js';
 
 const ID = /^[\w-]{1,80}$/;
@@ -31,6 +30,9 @@ function repaint(view, ctl, prompter, parts) {
   const args = ctl.args();
   if (parts.includes('script')) view.querySelector('#rec-script').innerHTML = String(scriptPart(args));
   if (parts.includes('side')) view.querySelector('#rec-side').innerHTML = String(sidePart(args));
+  // The leave question is a native <dialog> opened with showModal(): the browser keeps Tab inside it and makes the page behind it inert.
+  const dialog = view.querySelector('#rec-dialog');
+  if (dialog && !dialog.open) dialog.showModal();
   const box = view.querySelector('#rec-ptext');
   if (box) box.scrollTop = prompter.state().pos;
   const phase = args.st.phase;
@@ -46,7 +48,9 @@ function patchLive(view, st) {
   const say = view.querySelector('#rec-levelsay');
   if (say) say.textContent = st.level < 0.04 ? K.quiet : K.levelOk;
   const c = view.querySelector('#rec-clock');
-  if (c) c.textContent = fmt(K.recording, { s: clock(st.seconds) });
+  if (c) c.textContent = clockText(st);
+  const w = view.querySelector('#rec-warn');
+  if (w) w.textContent = warnText(st);
 }
 
 function wireEvents(view, ctl, prompter, signal) {
@@ -62,6 +66,8 @@ function wireEvents(view, ctl, prompter, signal) {
     else if (t.matches?.('input[name="rec-source"]')) ctl.act('source', { source: t.value });
     else if (t.matches?.('select[data-device]')) ctl.act('device', { device: t.dataset.device === 'cam' ? 'cam' : 'mic', value: t.value });
   }, { signal });
+  // Esc closes a modal dialog by itself; the question is answered "Stay" instead, so the page and the controller agree.
+  view.addEventListener('cancel', (ev) => { if (ev.target.id === 'rec-dialog') { ev.preventDefault(); ctl.act('leaveStay'); } }, { signal, capture: true });
   view.addEventListener('scroll', (ev) => { if (ev.target.id === 'rec-ptext') prompter.onScroll(); }, { signal, capture: true });
   document.addEventListener('keydown', (ev) => { ctl.gesture(); ctl.key(ev); }, { signal });
   document.addEventListener('fullscreenchange', () => ctl.prompterChanged(), { signal });
@@ -108,7 +114,7 @@ export async function mount(view, route) {
     const session = createSession({ ...real, makeUrl: (b) => URL.createObjectURL(b), revokeUrl: (u) => URL.revokeObjectURL(u), makeId: () => crypto.randomUUID(), now: () => performance.now(), onChange: live(() => ctl.sessionChanged()) });
     const prompter = createPrompterRun({ box: () => view.querySelector('#rec-ptext'), raf: (fn) => requestAnimationFrame(fn), caf: (n) => cancelAnimationFrame(n), now: () => performance.now(), reduced: real.prefersLessMotion(), onChange: live(() => ctl.prompterChanged()) });
     const wake = createWake({ request: real.wakeRequest, doc: document, onChange: live((s) => ctl.setWake(s)) });
-    const calls = editApi(api);
+    const calls = recordApi(api);
     const storage = (() => { try { return window.localStorage; } catch { return null; } })();
     ctl = createRecordController({
       id, model, storage, session, prompter, wake, fullscreen: real.fullscreen,

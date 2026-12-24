@@ -142,7 +142,7 @@ describe('v5 Record in the browser', { skip }, () => {
     await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }] });
   });
 
-  it('voice only: record, listen, Use this take sends one take_video through the upload; the line is then saved', async () => {
+  it('voice only: one take of the whole script, listen, Use this take sends one audio_narration; the way on is Make', async () => {
     await open();
     await record();
     assert.equal(await evalJs('document.querySelector("#rec-media").tagName'), 'AUDIO');
@@ -151,13 +151,15 @@ describe('v5 Record in the browser', { skip }, () => {
     assert.equal(uploads.length, 0);
     await press('#rec-consent');
     await press('[data-act="use"]');
-    await wait('document.body.innerText.includes("Saved on this laptop")');
+    await wait('document.body.innerText.includes("Saved with this video")');
     assert.equal(uploads.length, 1);
-    assert.equal(uploads[0].query.kind, 'take_video');
+    assert.equal(uploads[0].query.kind, 'audio_narration');
+    assert.equal(uploads[0].query.usage_rights, 'owned');
     assert.equal(uploads[0].query.content_id, ID);
     assert.equal(uploads[0].query.voice_consent, '1');
     assert.ok(uploads[0].bytes > 0);
-    assert.equal(await evalJs('document.querySelector("a[href=\\"#/edit/' + ID + '\\"]") !== null'), true, 'the way on to Edit');
+    assert.equal(await evalJs('document.querySelector("a[href=\\"#/make/' + ID + '\\"]") !== null'), true, 'the way on to Make');
+    assert.match(await text('.rec-sends'), /Deepgram/, 'said before he pressed');
   });
 
   it('camera and voice: the take is watched; two takes of the line can be picked between', async () => {
@@ -165,6 +167,7 @@ describe('v5 Record in the browser', { skip }, () => {
     await press('input[data-source="camera"]');
     await record();
     assert.equal(await evalJs('document.querySelector("#rec-media").tagName'), 'VIDEO');
+    assert.match(await text('.rec-sends'), /only the sound of the take to Kaggle/);
     await press('[data-act="record"]');
     await wait('document.querySelector("[data-act=stop]") !== null', 10_000);
     await sleep(1200);

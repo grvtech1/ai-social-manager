@@ -7,10 +7,13 @@ export const MAX_TAKES = 5;
 export const WHOLE = 'all';
 const SOURCES = Object.freeze(['voice', 'camera']);
 const MIN_SECONDS = 0.5;
+// The most the server keeps (src/web/api-content.js: audio_narration 60 MB, take_video 600 MB). A warning comes at 80%.
+const LIMITS = Object.freeze({ voice: 60e6, camera: 600e6 });
+const WARN_AT = 0.8;
 
 const make = (s) => Object.freeze(s);
 const START = Object.freeze({
-  phase: 'idle', source: 'voice', mics: Object.freeze([]), cams: Object.freeze([]), micId: '', camId: '', level: 0, count: 0, seconds: 0,
+  phase: 'idle', source: 'voice', mics: Object.freeze([]), cams: Object.freeze([]), micId: '', camId: '', level: 0, count: 0, seconds: 0, bytes: 0, notice: '',
   problem: null, takes: Object.freeze({}), chosen: Object.freeze({}), savingId: '', saveProblem: null,
 });
 const next = (s, change) => make({ ...s, ...change });
@@ -18,9 +21,11 @@ const next = (s, change) => make({ ...s, ...change });
 export const initial = () => START;
 export const asking = (s) => next(s, { phase: 'asking', problem: null });
 export const ready = (s, { mics, cams, micId, camId }) => next(s, { phase: 'ready', problem: null, mics: Object.freeze([...mics]), cams: Object.freeze([...cams]), micId, camId, level: 0 });
-export const counting = (s, count) => next(s, { phase: 'counting', count });
-export const recording = (s) => next(s, { phase: 'recording', seconds: 0 });
+export const counting = (s, count) => next(s, { phase: 'counting', count, notice: '' });
+export const recording = (s) => next(s, { phase: 'recording', seconds: 0, bytes: 0, notice: '' });
 export const elapsed = (s, seconds) => next(s, { seconds });
+export const progress = (s, seconds, bytes) => next(s, { seconds, bytes });
+export const withNotice = (s, notice) => next(s, { notice });
 export const setLevel = (s, level) => (s.level === level ? s : next(s, { level }));
 export const failed = (s, key, why = '') => next(s, { phase: 'problem', problem: Object.freeze({ key, why }), level: 0 });
 export const toReady = (s) => next(s, { phase: 'ready', problem: null, count: 0 });
@@ -77,3 +82,10 @@ export const isEmptyTake = ({ bytes, seconds }) => !(bytes > 0) || !(seconds >= 
 
 /** 75 -> "1:15". */
 export const clock = (seconds) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
+
+export const limitOf = (source) => LIMITS[source] ?? LIMITS.voice;
+/** 'ok' | 'warn' (80% of the server's limit) | 'full' (at the limit: the recording stops and the take is kept). */
+export const limitStatus = (source, bytes) => (bytes >= limitOf(source) ? 'full' : bytes >= limitOf(source) * WARN_AT ? 'warn' : 'ok');
+
+/** 3200000 -> "3.1 MB". */
+export const sizeText = (bytes) => (bytes >= 1_048_576 ? `${(bytes / 1_048_576).toFixed(1)} MB` : `${Math.round(bytes / 1024)} KB`);

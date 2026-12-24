@@ -51,6 +51,13 @@ export function createSession({ devices, recorder, meter, timers, now, makeUrl, 
     return { id, take };
   }
 
+  /** The clock tick: the length and the size so far; at the server's limit the recording stops and the take is kept. */
+  function watch(handle, startedAt) {
+    const bytes = handle.bytes?.() ?? 0;
+    set(C.progress(st, (now() - startedAt) / 1000, bytes));
+    if (C.limitStatus(st.source, bytes) === 'full') finish(null).then(() => set(C.withNotice(st, 'limit')));
+  }
+
   /** Ends the recording: adds the take unless it is empty, then goes on with `problem` (null = no problem). */
   async function finish(problem) {
     if (!rec || closed) return;
@@ -90,7 +97,7 @@ export function createSession({ devices, recorder, meter, timers, now, makeUrl, 
         let handle;
         try { handle = recorder.start(open.stream, { source: st.source }); } catch { set(C.failed(st, 'recorder')); return; }
         const startedAt = now();
-        const clockTimer = timers.setInterval(() => set(C.elapsed(st, (now() - startedAt) / 1000)), CLOCK_MS);
+        const clockTimer = timers.setInterval(() => watch(handle, startedAt), CLOCK_MS);
         rec = { handle, line, startedAt, clockTimer };
         handle.onError?.(() => { finish('recorder'); });
         set(C.recording(st));

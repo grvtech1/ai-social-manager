@@ -4,28 +4,10 @@
 import { levelOf } from './capture.model.js';
 
 const VIDEO_TYPES = Object.freeze(['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm']);
+const AUDIO_TYPES = Object.freeze(['audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus']);
 const noMedia = () => Object.assign(new Error('This browser cannot record from the page'), { code: 'no_media' });
-const pickType = () => VIDEO_TYPES.find((t) => globalThis.MediaRecorder?.isTypeSupported?.(t)) ?? '';
+const pickType = (list) => list.find((t) => globalThis.MediaRecorder?.isTypeSupported?.(t)) ?? '';
 const exact = (id) => (id ? { deviceId: { exact: id } } : {});
-const extras = new WeakMap(); // stream -> its still-picture timer
-
-/**
- * The editor needs a picture in every take, so a voice-only take carries a plain light card as its picture: a canvas stream, redrawn a few
- * times a second so the browser keeps sending frames. No camera is opened.
- */
-function addCard(stream) {
-  const canvas = document.createElement('canvas');
-  canvas.width = 640;
-  canvas.height = 360;
-  const ctx = canvas.getContext('2d');
-  let tick = 0;
-  const paint = () => { ctx.fillStyle = tick++ % 2 ? '#FFFDF5' : '#FFFDF4'; ctx.fillRect(0, 0, canvas.width, canvas.height); };
-  paint();
-  const timer = setInterval(paint, 200);
-  const track = canvas.captureStream(5).getVideoTracks()[0];
-  if (track) stream.addTrack(track);
-  extras.set(stream, timer);
-}
 
 const lists = (all) => ({
   mics: all.filter((d) => d.kind === 'audioinput').map((d, i) => ({ id: d.deviceId, label: d.label || `Microphone ${i + 1}` })),
@@ -41,30 +23,31 @@ export const devices = Object.freeze({
       audio: { ...exact(micId), echoCancellation: true, noiseSuppression: true },
       video: camera ? { ...exact(camId), width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30 } } : false,
     });
-    try { if (!camera) addCard(stream); } catch (err) { for (const t of stream.getTracks()) t.stop(); throw err; }
     const found = lists(await md.enumerateDevices().catch(() => []));
     const used = (kind) => stream[kind]()[0]?.getSettings?.().deviceId ?? '';
     return { stream, ...found, micId: used('getAudioTracks'), camId: camera ? used('getVideoTracks') : '' };
   },
   close(stream) {
-    clearInterval(extras.get(stream));
     for (const t of stream.getTracks()) t.stop();
   },
 });
 
 export const recorder = Object.freeze({
   start(stream) {
-    const mime = pickType();
-    const rec = new MediaRecorder(stream, { ...(mime ? { mimeType: mime } : {}), videoBitsPerSecond: 8_000_000, audioBitsPerSecond: 128_000 });
+    const picture = stream.getVideoTracks().length > 0;
+    const mime = pickType(picture ? VIDEO_TYPES : AUDIO_TYPES);
+    const rec = new MediaRecorder(stream, { ...(mime ? { mimeType: mime } : {}), ...(picture ? { videoBitsPerSecond: 8_000_000 } : {}), audioBitsPerSecond: 128_000 });
     const chunks = [];
+    let size = 0;
     let onError = () => {};
-    rec.ondataavailable = (ev) => { if (ev.data?.size) chunks.push(ev.data); };
+    rec.ondataavailable = (ev) => { if (ev.data?.size) { chunks.push(ev.data); size += ev.data.size; } };
     rec.onerror = (ev) => onError(ev.error ?? new Error('recorder'));
     rec.start(1000);
     return {
       onError: (fn) => { onError = fn; },
+      bytes: () => size, // the pieces arrive every second (start(1000)), so the size is known while recording
       stop: () => new Promise((resolve) => {
-        const type = rec.mimeType || mime || 'video/webm'; // what the browser really wrote (Safari writes mp4)
+        const type = rec.mimeType || mime || (picture ? 'video/webm' : 'audio/webm'); // what the browser really wrote (Safari writes mp4)
         const done = () => resolve({ blob: new Blob(chunks, { type }), mime: type });
         if (rec.state === 'inactive') { done(); return; }
         rec.onstop = done;

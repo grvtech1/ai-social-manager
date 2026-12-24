@@ -1,7 +1,7 @@
 // UI3 step 6: one line of the script in large type, with its stress words, pauses, energy and pace. Pure: model in, markup out.
 import { html } from '../../core/html.js';
 import { icon } from '../../ui/icons.js';
-import { RECORD as R } from '../../strings/en.record.js';
+import { RECORD as R, CAPTURE as K } from '../../strings/en.record.js';
 import { fmt } from '../../strings/en.js';
 import { frames, filmMode, isDone } from './read.model.js';
 
@@ -30,7 +30,7 @@ const sizeGroup = (step, top) => html`<div class="rec-size" role="group" aria-la
 export function readView({ id, model, pos, ui }) {
   if (isDone(pos)) {
     return html`<div class="rec-read" data-size="${ui.sizeStep}">${where(pos)}<h2 class="rec-done">${R.doneTitle}</h2><p class="rec-sub">${R.doneBody}</p>
-<div class="rec-nav"><button type="button" class="btn" data-act="back" aria-keyshortcuts="ArrowLeft">${icon('back', { small: true })}${R.readAgain}</button><a class="btn k" href="#/edit/${encodeURIComponent(id)}">${R.toEdit}${icon('arrow', { small: true })}</a></div></div>`;
+<div class="rec-nav"><button type="button" class="btn" data-act="back" aria-keyshortcuts="ArrowLeft">${icon('back', { small: true })}${R.readAgain}</button>${ui.wayOn?.make ? html`<a class="btn k" href="#/make/${encodeURIComponent(id)}">${K.toMake}${icon('arrow', { small: true })}</a>` : ''}${ui.wayOn?.edit || !ui.wayOn?.make ? html`<a class="btn k" href="#/edit/${encodeURIComponent(id)}">${R.toEdit}${icon('arrow', { small: true })}</a>` : ''}</div></div>`;
   }
   const i = pos.index;
   const after = model.lines[i + 1];

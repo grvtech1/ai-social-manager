@@ -4,8 +4,9 @@
 import * as R from './read.model.js';
 import * as C from './capture.model.js';
 import { RECORD, CAPTURE } from '../../strings/en.record.js';
+import { savedNote, wayOn } from './saved.model.js';
 
-const MOVING = Object.freeze(['counting', 'recording']); // the line does not change under a take being made
+const MAKING = Object.freeze(['counting', 'recording']);
 
 export function createRecordController({ id, model, storage, session, prompter, wake, upload, fullscreen, paint, live, say = () => {}, box = () => null }) {
   const total = model.lines.length;
@@ -18,13 +19,16 @@ export function createRecordController({ id, model, storage, session, prompter, 
   let answer = null; // { promise, resolve } of the open leave question
   let wakeState = null;
   let fullMsg = '';
+  let notes = Object.freeze({}); // take id -> what the server did with it (savedNote)
   const structKey = () => JSON.stringify({ ...session.state(), level: 0, seconds: 0 });
   let lastKey = structKey();
 
-  const lineKey = () => (mode === 'prompter' ? C.WHOLE : Math.min(pos.index, total - 1));
+  // A voice-only take is a narration: one for the whole script, read through in either mode. A camera take is of the line on screen.
+  const lineKey = () => (mode === 'prompter' || session.state().source === 'voice' ? C.WHOLE : Math.min(pos.index, total - 1));
   const phase = () => session.state().phase;
-  const moving = () => MOVING.includes(phase());
-  const ui = () => Object.freeze({ mode, sizeStep, sizeTop: R.SIZE_STEPS.length - 1, wake: wakeState, consent, consentMsg, leave, full: fullscreen.active(), fullOk: fullscreen.supported(), fullMsg });
+  const making = () => MAKING.includes(phase());
+  const moving = () => making() && lineKey() !== C.WHOLE; // the line does not change under a camera take
+  const ui = () => Object.freeze({ mode, sizeStep, sizeTop: R.SIZE_STEPS.length - 1, wake: wakeState, consent, consentMsg, leave, notes, wayOn: wayOn(session.state()), full: fullscreen.active(), fullOk: fullscreen.supported(), fullMsg });
 
   function go(next) {
     if (moving() || next === pos) return;
@@ -59,7 +63,12 @@ export function createRecordController({ id, model, storage, session, prompter, 
     if (!consent) { consentMsg = true; paint(['side']); return; }
     const line = lineKey();
     const result = await upload(line, take.id);
-    if (result?.ok) { consent = false; say(CAPTURE.used); }
+    if (result?.ok) {
+      consent = false;
+      const note = savedNote({ source: result.source, response: result.response });
+      notes = Object.freeze({ ...notes, [take.id]: note });
+      say(`${CAPTURE.used} ${note}`);
+    }
     paint(['side']);
   }
 
@@ -77,7 +86,7 @@ export function createRecordController({ id, model, storage, session, prompter, 
     sizeUp: () => size(R.sizeUp(sizeStep)),
     sizeDown: () => size(R.sizeDown(sizeStep)),
     mode: ({ mode: m }) => {
-      if (!['lines', 'prompter'].includes(m) || m === mode || moving()) return;
+      if (!['lines', 'prompter'].includes(m) || m === mode || making()) return;
       if (mode === 'prompter') prompter.stop();
       mode = m;
       paint(['script', 'side']);

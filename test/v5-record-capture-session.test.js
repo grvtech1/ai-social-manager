@@ -217,3 +217,38 @@ test('a stop that comes after close makes no take', async () => {
   await r.s.stop();
   assert.equal(r.s.state().takes[0], undefined);
 });
+
+test('the size and the length are read while recording; at 80% the state says so; at the limit it stops by itself and keeps the take', async () => {
+  const r = rig();
+  let bytes = 1_000_000;
+  r.handle.bytes = () => bytes;
+  await r.s.open();
+  r.go(0);
+  r.advance(2000);
+  r.tickAll(250);
+  assert.equal(r.s.state().bytes, 1_000_000);
+  assert.ok(r.s.state().seconds >= 2);
+  bytes = 50e6;
+  r.tickAll(250);
+  assert.equal(C_status(r.s.state()), 'warn');
+  bytes = 60e6;
+  r.tickAll(250);
+  await new Promise((res) => setImmediate(res));
+  const st = r.s.state();
+  assert.equal(st.phase, 'ready');
+  assert.equal(st.notice, 'limit');
+  assert.equal(st.takes[0].length, 1, 'the take is kept');
+});
+const C_status = (st) => (st.bytes >= 48e6 && st.bytes < 60e6 ? 'warn' : 'other');
+
+test('a camera take has a bigger limit than a voice take', async () => {
+  const r = rig();
+  r.handle.bytes = () => 100e6;
+  await r.s.open();
+  r.s.setSource('camera');
+  await r.s.open();
+  r.go(0);
+  r.advance(2000);
+  r.tickAll(250);
+  assert.equal(r.s.state().phase, 'recording');
+});

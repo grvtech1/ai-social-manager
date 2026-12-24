@@ -87,7 +87,7 @@ test('the recorder before and while: get ready, devices and level, count, record
 });
 
 test('a take: listen or watch, the tick, Use this take, Record again, Delete; several takes with a pick', () => {
-  let st = C.ready(C.asking(C.initial()), { mics: [], cams: [], micId: '', camId: '' });
+  let st = C.ready(C.asking(C.withSource(C.initial(), 'camera')), { mics: [], cams: [], micId: '', camId: '' });
   st = C.addTake(C.addTake(st, 0, take('a')), 0, take('b', { source: 'camera' }));
   const out = draw({ st });
   assert.match(out, /<video class="rec-media"[^>]*src="blob:b"/);
@@ -101,12 +101,12 @@ test('a take: listen or watch, the tick, Use this take, Record again, Delete; se
 });
 
 test('the sixth take is not offered; a saved take shows the way on to Edit', () => {
-  let st = C.ready(C.asking(C.initial()), { mics: [], cams: [], micId: '', camId: '' });
+  let st = C.ready(C.asking(C.withSource(C.initial(), 'camera')), { mics: [], cams: [], micId: '', camId: '' });
   for (let i = 0; i < 5; i += 1) st = C.addTake(st, 0, take(`t${i}`));
   assert.match(draw({ st }), /This line has 5 takes/);
   st = C.saved(st, 0, 't4');
-  const out = draw({ st });
-  assert.match(out, /Saved on this laptop/);
+  const out = draw({ st, ui: { wayOn: { make: false, edit: true } } });
+  assert.match(out, /Saved with this video/);
   assert.match(out, /href="#\/edit\/vid-1"/);
 });
 
@@ -122,18 +122,18 @@ test('every problem shows one sentence, the next step and its button', () => {
 });
 
 test('a failed save keeps the take, says why, offers Try again and a copy', () => {
-  let st = C.addTake(C.ready(C.asking(C.initial()), { mics: [], cams: [], micId: '', camId: '' }), 0, take('a'));
+  let st = C.addTake(C.ready(C.asking(C.withSource(C.initial(), 'camera')), { mics: [], cams: [], micId: '', camId: '' }), 0, take('a'));
   st = C.saveFailed(C.saving(st, 'a'), 'full', '');
   const out = draw({ st });
   assert.match(out, /no room left/);
-  assert.match(out, /data-act="use">Try saving again/);
+  assert.match(out, /data-act="use"[^>]*>Try saving again/);
   assert.match(out, /download="line-1-take\.webm"/);
-  assert.match(out, /data-act="use">Use this take/);
+  assert.match(out, /data-act="use"[^>]*>Use this take/);
 });
 
 test('a take being saved cannot be pressed again', () => {
-  const st = C.saving(C.addTake(C.ready(C.asking(C.initial()), { mics: [], cams: [], micId: '', camId: '' }), 0, take('a')), 'a');
-  assert.match(draw({ st }), /data-act="use" disabled aria-busy="true">Saving your take/);
+  const st = C.saving(C.addTake(C.ready(C.asking(C.withSource(C.initial(), 'camera')), { mics: [], cams: [], micId: '', camId: '' }), 0, take('a')), 'a');
+  assert.match(draw({ st }), /data-act="use"[^>]*disabled aria-busy="true">Saving your take/);
 });
 
 test('the leave question names how many takes and puts Stay first', () => {
@@ -173,4 +173,86 @@ test('the size is on the script itself (so A+ and A- change what is drawn again)
   assert.match(script, /data-act="mode" data-mode="lines" aria-pressed="true"/);
   const prompter = draw({ ui: { mode: 'prompter' } });
   assert.match(prompter.slice(prompter.indexOf('id="rec-script"')), /data-mode="prompter" aria-pressed="true"/);
+});
+
+const camReady = () => C.ready(C.asking(C.withSource(C.initial(), 'camera')), { mics: [], cams: [], micId: '', camId: '' });
+const voiceReady = () => C.ready(C.asking(C.initial()), { mics: [], cams: [], micId: '', camId: '' });
+
+test('before he presses Use this take, a camera take says where its sound goes and that the picture stays here', () => {
+  const out = draw({ st: C.addTake(camReady(), 0, take('a', { source: 'camera' })) });
+  const say = out.indexOf('sends only the sound of the take to Kaggle');
+  assert.ok(say > 0 && say < out.indexOf('data-act="use"'), 'said before the button');
+  assert.match(out, /If the app is set to join recordings by itself and Kaggle is set up/);
+  assert.match(out, /deletes it there afterwards\. The picture stays on this laptop\./);
+  assert.match(out, /switch off &quot;Join recordings by themselves&quot; in Settings of the older app/);
+  assert.match(out, /data-act="use" aria-describedby="rec-sends"/);
+});
+
+test('a voice-only take says it becomes the video\'s voice and how its words are found', () => {
+  const out = draw({ st: C.addTake(voiceReady(), C.WHOLE, take('v')) });
+  assert.match(out, /your voice is added to this video and the video is made again/);
+  assert.match(out, /on this laptop, or with Deepgram if you chose that in Settings/);
+  assert.doesNotMatch(out, /Kaggle/);
+  assert.match(out, /one take of the whole script/);
+});
+
+test('nothing on the screen says or implies that everything stays on the laptop', () => {
+  const states = [C.initial(), voiceReady(), camReady(), C.addTake(camReady(), 0, take('a', { source: 'camera' })), C.saved(C.addTake(camReady(), 0, take('a', { source: 'camera' })), 0, 'a'), C.failed(C.initial(), 'full')];
+  for (const st of states) for (const mode of ['lines', 'prompter']) {
+    const text = draw({ st, ui: { mode, leave: 1, wayOn: { make: true, edit: true } } }).replace(/<[^>]+>/g, ' ');
+    assert.doesNotMatch(text, /stays? on this laptop (?!\.)|only on this laptop|never leaves|nowhere else|goes nowhere|saved on this laptop/i, text.slice(0, 80));
+  }
+  assert.match(draw({ st: camReady() }), /Nothing leaves this page until you press Use this take\./);
+});
+
+test('the note about what the server did is shown under the saved take', () => {
+  const st = C.saved(C.addTake(camReady(), 0, take('a', { source: 'camera' })), 0, 'a');
+  const out = draw({ st, ui: { notes: { a: 'The sound of this take goes to Kaggle in about 2 minutes to find the words.' } } });
+  assert.match(out, /Saved with this video\. The sound of this take goes to Kaggle in about 2 minutes/);
+});
+
+test('while recording it shows the length and the size, the warning from 80%, and the stop at the limit says so', () => {
+  const base = C.recording(C.withSource(C.initial(), 'camera'));
+  assert.match(draw({ st: C.progress(base, 7.4, 3_200_000) }), /Recording 0:07 · 3\.1 MB/);
+  assert.match(draw({ st: C.progress(base, 7.4, 3_200_000) }), /id="rec-warn" role="status"><\/p>/);
+  assert.match(draw({ st: C.progress(base, 300, 500e6) }), /at 83% of the largest size the app can save\. Stop soon\./);
+  const stopped = C.withNotice(camReady(), 'limit');
+  assert.match(draw({ st: stopped }), /reached the largest size the app can save, so it stopped\. Your take is kept below\./);
+});
+
+test('the way on: a saved voice goes to Make, a saved camera take to Edit, both when both were saved', () => {
+  const none = draw({ ui: { wayOn: { make: false, edit: false } } });
+  assert.doesNotMatch(none, /#\/make\//);
+  assert.match(draw({ ui: { wayOn: { make: true, edit: false } } }), /href="#\/make\/vid-1">Next: Make the video/);
+  const both = draw({ ui: { wayOn: { make: true, edit: true } } });
+  assert.match(both, /#\/make\/vid-1/);
+  assert.match(both, /#\/edit\/vid-1/);
+  assert.match(draw({ pos: { index: 3, total: 3 }, ui: { wayOn: { make: true, edit: false } } }), /#\/make\/vid-1/);
+});
+
+test('the leave question is a native dialog (it is opened with showModal, which keeps Tab inside it)', () => {
+  const out = draw({ ui: { leave: 1 } });
+  assert.match(out, /<dialog class="rec-leave" id="rec-dialog" role="alertdialog"/);
+  assert.match(out, /<\/dialog>/);
+});
+
+test('the mirror is for the prompter text only: the class sits on the text box alone, never on a take, the recorder or the page', () => {
+  const p = { ...prompterStart({ reduced: false }), mirror: true };
+  const st = C.addTake(camReady(), C.WHOLE, take('w', { source: 'camera' }));
+  const out = recordView({ id: 'v', model, st, p, pos: start(3), ui: { ...ui, mode: 'prompter' } });
+  assert.equal((out.match(/is-mirrored/g) ?? []).length, 1);
+  assert.match(out, /<div class="rec-ptext is-mirrored" id="rec-ptext"/);
+  const media = out.match(/<video class="rec-media"[^>]*>/)[0];
+  assert.doesNotMatch(media, /mirror/);
+  const css = fs.readFileSync('public/v5/css/record.css', 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  for (const [, selector, body] of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) if (/transform|scaleX/.test(body)) assert.match(selector.trim(), /^\.rec-ptext\.is-mirrored \.rec-ppad$/, `only the prompter text is flipped: ${selector.trim()}`);
+  for (const f of ['adapters.browser.js', 'capture.session.js', 'capture.model.js', 'capture.view.js', 'upload.flow.js']) {
+    assert.doesNotMatch(fs.readFileSync(path.join('public/v5/features/record', f), 'utf8'), /mirror|scaleX|scale\(-1/i, `${f} never flips the recording`);
+  }
+});
+
+test('a voice-only recording has no made-up picture: no canvas or still image is added to the stream', () => {
+  const src = fs.readFileSync('public/v5/features/record/adapters.browser.js', 'utf8');
+  assert.doesNotMatch(src, /canvas|captureStream|addTrack/);
+  assert.match(src, /video: camera \? \{/);
 });

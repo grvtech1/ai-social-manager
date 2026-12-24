@@ -60,7 +60,9 @@
 .rec-review { display: flex; flex-direction: column; gap: 10px; }
 .rec-problem { background: var(--warn-bg); color: var(--warn-ink); border-radius: 14px; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
 .rec-problem p { margin: 0; }
-.rec-leave { background: var(--warn-bg); color: var(--warn-ink); border: 2px solid var(--warn-strong); border-radius: 18px; padding: 14px 16px; margin-bottom: 12px; display: flex; flex-direction: column; gap: 8px; }
+.rec-leave { background: var(--warn-bg); color: var(--warn-ink); border: 2px solid var(--warn-strong); border-radius: 18px; padding: 14px 16px; max-width: min(92vw, 520px); }
+.rec-leave[open] { display: flex; flex-direction: column; gap: 8px; }
+.rec-leave::backdrop { background: rgba(17, 17, 17, .35); }
 .rec-leave h2, .rec-leave p { margin: 0; }
 /* the chooser on Home */
 .rec-choose { display: flex; flex-direction: column; gap: 8px; }
@@ -69,3 +71,5 @@
 .rec-choices li { display: flex; gap: 8px; align-items: center; justify-content: space-between; }
 .rec-ctitle { min-width: 0; overflow-wrap: anywhere; font-weight: 700; }
 .rec-choose .btn { min-height: 44px; min-width: 44px; }
+.rec-sends { display: flex; flex-direction: column; gap: 4px; }
+.rec-sends .rec-hint { color: var(--ink2); }

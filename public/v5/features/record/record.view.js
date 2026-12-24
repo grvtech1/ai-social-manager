@@ -19,15 +19,15 @@ export const failedPage = (why, id) => plainPage({ text: fmt(R.loadFailed, { why
 const modes = (mode) => html`<div class="rec-modes" role="group" aria-label="${R.modeName}">${[['lines', R.modeLines], ['prompter', R.modePrompter]].map(([k, label]) => html`<button type="button" class="btn sm" data-act="mode" data-mode="${k}" aria-pressed="${mode === k ? 'true' : 'false'}">${label}</button>`)}</div>`;
 
 /** The question when he leaves with takes that are not saved: Stay is first and the default. */
-export const leaveView = (n) => html`<div class="rec-leave" role="alertdialog" aria-labelledby="rec-lt" aria-describedby="rec-lb"><h2 id="rec-lt">${K.leaveTitle}</h2><p id="rec-lb">${fmt(K.leaveBody, { n, takes: n === 1 ? K.leaveTake : K.leaveTakes })}</p><div class="rec-row"><button type="button" class="btn k" data-act="leaveStay">${K.leaveStay}</button><button type="button" class="btn" data-act="leaveGo">${K.leaveGo}</button></div></div>`;
+export const leaveView = (n) => html`<dialog class="rec-leave" id="rec-dialog" role="alertdialog" aria-labelledby="rec-lt" aria-describedby="rec-lb"><h2 id="rec-lt">${K.leaveTitle}</h2><p id="rec-lb">${fmt(K.leaveBody, { n, takes: n === 1 ? K.leaveTake : K.leaveTakes })}</p><div class="rec-row"><button type="button" class="btn k" data-act="leaveStay">${K.leaveStay}</button><button type="button" class="btn" data-act="leaveGo">${K.leaveGo}</button></div></dialog>`;
 
-const lineOf = (model, pos, ui) => (ui.mode === 'prompter' ? WHOLE : Math.min(pos.index, model.lines.length - 1));
+const lineOf = (model, pos, ui, st) => (ui.mode === 'prompter' || st.source === 'voice' ? WHOLE : Math.min(pos.index, model.lines.length - 1));
 
 /** The script side: one line at a time, or the scrolling prompter. */
 export const scriptPart = ({ id, model, p, pos, ui }) => html`${modes(ui.mode)}${ui.mode === 'prompter' ? prompterView(model, p, ui) : readView({ id, model, pos, ui })}`;
 
 /** The recorder side, with the leave question on top when he is being asked. In the prompter the recorder takes the whole script (WHOLE); one line at a time it takes the line on screen. */
-export const sidePart = ({ id, model, st, pos, ui }) => html`${ui.leave ? leaveView(ui.leave) : ''}${captureView(st, lineOf(model, pos, ui), { ...ui, id })}`;
+export const sidePart = ({ id, model, st, pos, ui }) => html`${ui.leave ? leaveView(ui.leave) : ''}${captureView(st, lineOf(model, pos, ui, st), { ...ui, id })}`;
 
 /** st = capture state; p = prompter state; pos = { index, total }; ui = { mode, sizeStep, sizeTop, wake, consent, consentMsg, full, fullOk, fullMsg, leave }. */
 export function recordView(args) {
