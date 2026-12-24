@@ -384,7 +384,7 @@ test('a voice recorded in the app is tied to the script version he read, only wh
   const item = (await (await post(`/api/calendar/${slot.id}/produce`)).json()).data.item;
   const detail = await waitFor(async () => (await (await get(`/api/content/${item.id}`)).json()).data.version && (await (await get(`/api/content/${item.id}`)).json()).data, 90000);
   const truth = (await (await get(`/api/content/${item.id}/record-truth`)).json()).data;
-  assert.deepEqual(Object.keys(truth).sort(), ['rendersInCloud', 'soundGoes', 'why']);
+  assert.deepEqual(Object.keys(truth).sort(), ['rendersInCloud', 'soundGoes', 'voiceHeard', 'why']);
   assert.equal(truth.soundGoes, 'nowhere', 'a fresh test app has no Kaggle: nothing is sent');
   assert.equal((await get('/api/content/ctn_missing/record-truth')).status, 404);
   const wav = silentWav(2);
