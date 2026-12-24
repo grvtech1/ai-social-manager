@@ -89,6 +89,22 @@ each('money or a job that is gone is lost; people who went somewhere are not', '
   ['Acme ke 500 log Goa chale gaye', 'Acme lost 500 people last year.'], ['Acme ke 500 customers chale gaye Goa', 'Acme lost 500 customers last year.'],
   ['500 logon ki naukri gayi', 'Acme lost 500 customers.'], ['500 logon ki naukri gayi', 'Acme hired 500 people.'],
 ]);
+each('a job that is gone was cut by somebody', 'quoted', [
+  ['500 logon ki naukri gayi', 'Acme laid off 500 people.'], ['500 logon ki naukri gayi', 'Acme cut 500 jobs.'], ['500 logon ki naukri gayi', 'Acme let go of 500 employees.'],
+]);
+
+const GONE_MONEY = '38 lakh rupaye chale gaye';
+each('money is lost only where the page says a loss', 'quoted', [
+  'The family lost ₹38 lakh.', 'Victims lose ₹38 lakh a day.', 'He ended up losing ₹38 lakh.', 'The family reported a loss of ₹38 lakh.', 'The company posted a net loss of ₹38 lakh.', "Acme's net loss was ₹38 lakh.",
+  'In all, ₹38 lakh was stolen.', 'The gang stole ₹38 lakh.', 'The gang siphoned ₹38 lakh from the account.', 'He was duped of ₹38 lakh.', 'He was cheated of ₹38 lakh.', 'He was cheated out of ₹38 lakh.',
+  'The gang defrauded a retired teacher of ₹38 lakh.', 'The gang swindled ₹38 lakh.', 'He was robbed of ₹38 lakh.', 'He was conned out of ₹38 lakh.', 'He was scammed out of ₹38 lakh.',
+  'Parivaar se ₹38 lakh ki thagi hui.', 'Gang ne ₹38 lakh thag liye.', 'Parivaar ne ₹38 lakh gawaye.', 'Parivaar ne ₹38 lakh gawa diye.', 'Parivaar ke ₹38 lakh chale gaye.', 'Gang ne ₹38 lakh udaa liye.', 'Gang ne ₹38 lakh loot liye.',
+  'परिवार से ₹38 lakh की ठगी हुई।', 'परिवार ने ₹38 lakh गंवाए।',
+].map((page) => [GONE_MONEY, page]));
+const NO_LOSS = ['The family gave ₹38 lakh to charity.', 'The house costs ₹38 lakh.', 'Police recovered ₹38 lakh.', 'The family won ₹38 lakh.'];
+const LOSS_CLAIMS = [GONE_MONEY, 'Parivaar se ₹38 lakh ki thagi hui', 'Parivaar ne ₹38 lakh gawaye', 'Gang ne ₹38 lakh thag liye', 'Gang ne ₹38 lakh udaa liye', 'Gang ne ₹38 lakh loot liye', 'Gang ne ₹38 lakh chura liye', 'परिवार से ₹38 lakh की ठगी हुई'];
+each('money is lost only where the page says a loss', 'review', [...LOSS_CLAIMS, 'The family lost ₹38 lakh'].flatMap((claim) => NO_LOSS.map((page) => [claim, page, claim.startsWith('The') ? 'en' : 'hi'])));
+each('every way to say the loss is backed by "lost"', 'quoted', LOSS_CLAIMS.map((claim) => [claim, 'The family lost ₹38 lakh to the gang.']));
 
 each('more verbs that say the same', 'quoted', [
   ['Acme ne 25 tests paas kiye', 'Acme passed 25 tests.'], ['Accident mein 40 log mare', 'The accident killed 40 people.'], ['40 log ghayal hue', 'The accident injured 40 people.'], ['40 log bach gaye', 'All in all, 40 people survived the accident.'],

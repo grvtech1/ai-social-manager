@@ -4,7 +4,7 @@
 // same action, the same "not", and some sign that it is about the claim. In doubt the answer is a reason for the owner, never proof.
 // Pure: no database, no files, no network.
 import { actionsIn, negatedIn } from './claim-match.js';
-import { actorFault, denied, firmVerb, forecast, goneIn, hindiAction, measureFault, oppositeVerbs, planned, verbsIn } from './claim-meaning.js';
+import { actorFault, denied, firmVerb, forecast, goneIn, hindiAction, lossIn, measureFault, oppositeVerbs, planned, verbsIn } from './claim-meaning.js';
 import { countedWord, figuresIn } from '../research/figures.js';
 import { stem, termsOf } from '../research/fact-match.js';
 
@@ -111,8 +111,8 @@ function partsOf(text, flaw) {
 
 /**
  * The action a figure belongs to: that of its own part of the sentence, else of the part before it ("fixed 12 bugs and 400 flaws"), else of a
- * part after it that has no figure of its own ("100 flaws, all of them fixed"): { groups, others, open, verbs, part }. verbs: the same for the verbs of
- * claim-meaning.js. part: the figure's own part of the sentence.
+ * part after it that has no figure of its own ("100 flaws, all of them fixed"): { groups, others, open, verbs, loss, part }. verbs, loss: the same for the
+ * verbs of claim-meaning.js and its words for lost money. part: the figure's own part of the sentence.
  */
 function actionAt(passage) {
   const from = Math.max(0, passage.at - ACTION_REACH);
@@ -123,8 +123,9 @@ function actionAt(passage) {
   const own = read(parts[i]);
   const inOrder = [parts[i], ...parts.slice(0, i).reverse(), ...parts.slice(i + 1).filter((p) => !/\d/.test(p.text))];
   const verbs = inOrder.map((p) => verbsIn(p.text)).find((v) => v.size) ?? new Map();
+  const loss = inOrder.filter((p) => verbsIn(p.text).size || lossIn(p.text)).map((p) => lossIn(p.text))[0] ?? null;
   const near = inOrder.find((p) => actionsOf(p.text, flaw).groups.size);
-  return { ...(near ? read(near) : own), others: own.others, verbs, part: parts[i].text };
+  return { ...(near ? read(near) : own), others: own.others, verbs, loss, part: parts[i].text };
 }
 
 /** Why the passage does not say the claim's action about this figure, or null. `counted`: a bare count, not a price, a percent or a date. */
@@ -148,22 +149,25 @@ function actionFault(said, there, place, counted) {
   return counted && !said.groups.has('reported') ? absent() : null;
 }
 
+const MONEY = new Set(['₹', '$', '€', '£']);
 const NO_VERB = new Set(['based', 'limited', 'unlimited', 'advanced', 'related', 'called', 'named', 'speed', 'indeed']); // end like a verb, name no action
 
 /**
  * Why the verbs of claim-meaning.js speak against the passage, or null: the opposite one ("rose" / "fell"), a plan for a deed, or, for a count, a verb of
- * the claim that the passage does not have (for a price or a percent only a rise or a fall) or that the app cannot read (Hindi) while the passage names an action.
+ * the claim that the passage does not have (for a price or a percent only a rise or a fall, for money a loss too) or that the app cannot read (Hindi) while the passage names an action.
  */
-function verbFault(said, there, place, counted, measured) {
+function verbFault(said, there, place, counted, unit) {
   const pair = oppositeVerbs(said.verbs, there.verbs);
   if (pair) return `The claim says "${pair[0]}", the source says "${pair[1]}".`;
   const acts = (a) => a.groups.size > 0 || a.verbs.size > 0;
+  const lost = MONEY.has(unit) ? said.loss : null;
   const unread = !acts(said) && !denied(said.part) ? hindiAction(said.part) : [];
-  if ((acts(said) || unread.length) && planned(said.part) !== planned(there.part)) return 'One side says it is done, the other that it is planned or possible.';
+  if ((acts(said) || unread.length || lost) && planned(said.part) !== planned(there.part)) return 'One side says it is done, the other that it is planned or possible.';
   if (forecast(there.part) !== forecast(said.part)) return 'One side says it is so, the other that it is expected.';
-  if (!acts(said) && there.verbs.has('lose')) return `The source says "${there.verbs.get('lose')}", the claim does not.`;
+  if (lost && !there.loss) return `The claim says "${lost}", the source does not say that about this figure.`;
+  if (!acts(said) && !lost && there.verbs.has('lose')) return `The source says "${there.verbs.get('lose')}", the claim does not.`;
   const change = said.verbs.get('up') ?? said.verbs.get('down');
-  if (measured && change && !there.verbs.has('up') && !there.verbs.has('down')) return `The claim says "${change}", the source does not say that about this figure.`;
+  if (unit && change && !there.verbs.has('up') && !there.verbs.has('down')) return `The claim says "${change}", the source does not say that about this figure.`;
   if (!counted || [...said.verbs.keys()].some((k) => there.verbs.has(k)) || [...said.groups.keys()].some((g) => there.groups.has(g))) return null;
   if (!acts(said) && goneIn(there.verbs)) return `The source says "${goneIn(there.verbs)}", the claim does not.`;
   const named = acts(there) || there.others.some((w) => !NO_VERB.has(w));
@@ -285,7 +289,7 @@ export function passageFault({ claim, fact, place, hit, page, lang }) {
   if (negated(claim.text) !== negated(place.text)) return { why: 'One side says "not", the other does not.', near: true };
   const [said, there] = [actionAt(claim), actionAt(place)];
   const isVerb = (w) => /ed$/.test(w) || actionsIn(w).groups.size > 0 || verbsIn(w).size > 0;
-  const other = actionFault(said, there, place, counted) ?? verbFault(said, there, place, counted, !!hit.unit) ?? actorFault(claim, place, { isVerb, isWord: (w) => page.lower().has(root(stem(w.toLowerCase()))) })
+  const other = actionFault(said, there, place, counted) ?? verbFault(said, there, place, counted, hit.unit) ?? actorFault(claim, place, { isVerb, isWord: (w) => page.lower().has(root(stem(w.toLowerCase()))) })
     ?? (fact.kind === 'number' ? measureFault(claim, place, fact, hit) ?? (hit.unit ? rivalFault(claim, place, fact, hit, page) : null) : null);
   if (other) return { why: other, near: true };
   const words = thing === undefined ? wordsFault(claim, place, fact, hit, page, lang) : null;

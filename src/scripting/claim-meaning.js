@@ -14,7 +14,7 @@ const VERBS = [
   { key: 'lose', not: ['gain', 'up'], re: words('lost|los(?:e|es|ing)|kho(?:y[aei]|\\s+diy[ae])|haar[aei]|(?:(?<=₹\\s?[\\d,.]+(?:\\s+(?:lakh|crore|hazaar))?\\s+)|(?:rupa[iy]?[aey]*|rupiye|rupye|rupees|pais[ae])\\s+)chal[ae]\\s+gay[ae]') }, // only money "goes" lost, people go to a place; hinglish-ok: words read in scripts, not UI text
   { key: 'jobless', not: ['hire'], re: words('naukri(?:yan|yaan)?\\s+(?:chali\\s+)?gay[ai]|lost\\s+(?:their|his|her)\\s+jobs?') }, // hinglish-ok: words read in scripts, not UI text
   { key: 'hire', not: ['fire'], re: words('hir(?:e|es|ed|ing)|recruit(?:s|ed)?|bharti') }, // hinglish-ok: words read in scripts, not UI text
-  { key: 'fire', not: ['hire'], re: words('fired|firing|la(?:id|y|ys|ying)\\s+off|layoffs?|sacked|cut(?:s|ting)?\\s+(?:[\\d,.]+\\s+)?jobs|nika+l[aei]?') }, // hinglish-ok: words read in scripts, not UI text
+  { key: 'fire', not: ['hire'], re: words('naukri(?:yan|yaan)?\\s+(?:chali\\s+)?gay[ai]|let\\s+go\\s+of|fired|firing|la(?:id|y|ys|ying)\\s+off|layoffs?|sacked|cut(?:s|ting)?\\s+(?:[\\d,.]+\\s+)?jobs|nika+l[aei]?') }, // hinglish-ok: words read in scripts, not UI text
   { key: 'sell', not: ['buy'], re: words('sold|sells?|selling|bech[aei]?|bik(?:[aei]|\\s+(?:chuk[aei]|gay[aei]))') }, // hinglish-ok: words read in scripts, not UI text
   { key: 'buy', not: ['sell'], re: words('bought|buys?|buying|acquir(?:es|ed)|kha?r(?:ee|i)d[aei]?') }, // hinglish-ok: words read in scripts, not UI text
   { key: 'open', not: ['close'], re: words('opened|opens|opening|khol[aei]?|khul[aei]?') }, // hinglish-ok: words read in scripts, not UI text
@@ -48,6 +48,13 @@ export function oppositeVerbs(claim, place) {
   for (const [key, said] of claim) for (const other of NOT_WITH[key]) if (place.has(other)) return [said, place.get(other)];
   return null;
 }
+
+// Money that is gone, as reports of scams say it. Only for an amount of money, so no count of people or records is read by these words.
+const LOSS = words('loss(?:es)?\\s+of|net\\s+loss(?:es)?|siphon(?:s|ed|ing)?|swindled|(?:duped|cheated|defrauded|robbed|conned|scammed)\\s+(?:\\w+\\s+){0,4}?of|thagi|(?:thag|uda+|loot)\\s+liy[ae]|gan?wa(?:y[ae]|\\s+diy[ae])'); // hinglish-ok: words read in scripts, not UI text
+const LOSS_HI = /(?<![\p{L}\p{M}])(?:ठगी|ग[ंँ]वाए)(?![\p{L}\p{M}])/u; // hinglish-ok: words read in scripts, not UI text
+const LOSS_WORDS = [...VERBS.filter((v) => ['lose', 'steal'].includes(v.key)).map((v) => v.re), LOSS, LOSS_HI];
+/** The word of a text that says money is gone, or null. */
+export const lossIn = (text) => LOSS_WORDS.map((re) => text.match(re)?.[0]).find(Boolean) ?? null;
 
 // "Acme lost 100 customers" is no proof of "Acme has 100 customers"
 const GONE = ['lose', 'fire', 'close'];
