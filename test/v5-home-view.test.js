@@ -28,7 +28,7 @@ test('bandView: nothing without rows; block and warn rows carry their level and 
   noStyle(out);
 });
 
-test('bandView: one compact chip that counts the rows and opens the full list (W1.3)', () => {
+test('bandView: one list that the chip in the top bar opens; its head counts the rows (W1.3)', () => {
   const rows = (...levels) => preflightRows({ checks: levels.map((level, i) => ({ id: `c${i}`, level, message: `Message ${i}`, fix: `Fix ${i}` })) });
   const three = String(bandView(rows('warn', 'warn', 'block')));
   assert.match(three, /^<details class="band[^"]*" id="preflight"/, 'a disclosure the top bar link can reach');
@@ -67,7 +67,8 @@ test('topBarView: brand, a visible search box, the needs chip only when somethin
   assert.match(none, /type="search"/);
   assert.match(none, /Ctrl K/);
   assert.doesNotMatch(none, /needs you/);
-  assert.match(String(topBarView({ needs: 2 })), /href="#preflight"[^>]*>Setup: 2 to do</);
+  assert.match(String(topBarView({ needs: 2 })), /<a class="chip warn needs" href="#preflight"[^>]*>Setup: 2 to do<\/a>/);
+  assert.match(String(topBarView({ needs: 3, needsBlock: 1 })), /<a class="chip warn needs block" href="#preflight"[^>]*>Setup: 3 to do<span class="sr">, 1 blocks making videos<\/span><\/a>/, 'strong, and heard, when a row blocks');
   noStyle(none);
 });
 

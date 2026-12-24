@@ -1,8 +1,9 @@
 /* App v5 Home (the one thing now, the week, after this, the side column). No inline styles: the CSP blocks them. */
 .wrap { max-width: 1240px; margin: 0 auto; padding: 0 28px 40px; }
 
-/* preflight band: one small chip that opens the list; block rows in the warning yellow, warn rows lighter */
+/* the setup list: not on the page until the chip in the top bar opens it; block rows in the warning yellow, warn rows lighter */
 .band { display: block; margin: 0 0 16px; }
+.band:not([open]) { display: none; }
 .band-chip { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 4px 14px; border-radius: 999px; font-size: 13.5px; font-weight: 700; color: var(--warn-ink); cursor: pointer; list-style: none; }
 .band-chip::-webkit-details-marker { display: none; }
 .band-chip.warn { background: var(--warn-soft); border: 1px solid var(--warn-soft-line); }
@@ -45,9 +46,9 @@ h1.sec { font-size: 32px; }
 .hm .btn { height: auto; min-height: 48px; padding: 0 18px; font-size: 17px; border-radius: 14px; }
 .hm .btn.big { min-height: 56px; padding: 0 26px; font-size: 19px; }
 .hm .btn:not(.y, .k) { border-color: var(--dash); }
-.hm .sec { font-size: 24px; margin: 36px 0 14px; justify-content: flex-start; flex-wrap: wrap; gap: 2px 12px; }
-.hm .sec span { font-size: 16px; }
-.day { display: flex; align-items: flex-start; gap: 16px; padding: 24px 0 20px; }
+.hm .sec { font-size: 22px; margin: 24px 0 10px; justify-content: flex-start; flex-wrap: wrap; gap: 2px 12px; }
+.hm .sec span { font-size: 15px; }
+.day { display: flex; align-items: flex-start; gap: 16px; padding: 14px 0; }
 .date { min-height: 1.45em; padding-top: 13px; font-size: 18px; font-weight: 700; color: var(--muted); }
 
 /* posting: a pill with Stop; its question opens under it */
@@ -75,25 +76,25 @@ h1.sec { font-size: 32px; }
 .pt { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 6; overflow: hidden; font-size: 11px; font-weight: 900; line-height: 1.2; overflow-wrap: anywhere; }
 
 /* the one thing now */
-.hnow { display: grid; grid-template-columns: 270px minmax(0, 1fr); gap: 34px; padding: 30px; border-radius: 24px; background: var(--card); box-shadow: var(--sh); }
+.hnow { display: grid; grid-template-columns: 164px minmax(0, 1fr); gap: 30px; padding: 22px; border-radius: 24px; background: var(--card); box-shadow: var(--sh); }
 .hnow.solo { grid-template-columns: minmax(0, 1fr); }
 .hnow .hf { border-radius: 16px; align-self: start; }
 .hnow .nb { align-self: center; }
-.hnow .pt { font-size: 26px; letter-spacing: -.02em; }
-.hnow .play { position: absolute; inset: 0; margin: auto; width: 72px; height: 72px; border-radius: 50%; display: grid; place-items: center; background: var(--card); color: var(--ink); box-shadow: var(--sh); }
-.hnow .play .i { width: 30px; height: 30px; fill: currentColor; stroke: none; }
+.hnow .pt { font-size: 18px; letter-spacing: -.02em; }
+.hnow .play { position: absolute; inset: 0; margin: auto; width: 56px; height: 56px; border-radius: 50%; display: grid; place-items: center; background: var(--card); color: var(--ink); box-shadow: var(--sh); }
+.hnow .play .i { width: 24px; height: 24px; fill: currentColor; stroke: none; }
 .hnow .len { position: absolute; right: 10px; bottom: 10px; padding: 3px 9px; border-radius: 8px; background: var(--card); color: var(--ink); font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; }
-.hnow h1 { font-size: 44px; font-weight: 900; line-height: 1.06; letter-spacing: -.03em; text-wrap: balance; }
-.hnow h1 q { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; padding-bottom: .08em; quotes: none; font-family: Serif, Georgia, serif; font-style: italic; font-weight: 400; letter-spacing: 0; overflow-wrap: anywhere; }
-.hnow .lead { margin-top: 14px; max-width: 36ch; font-size: 20px; color: var(--ink2); }
-.hnow .facts { display: grid; gap: 10px; margin-top: 20px; list-style: none; font-weight: 700; }
+.hnow h1 { font-size: 36px; font-weight: 900; line-height: 1.06; letter-spacing: -.03em; text-wrap: balance; }
+.hnow h1 q { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; padding-bottom: .08em; quotes: none; font-family: Serif, Georgia, serif; font-style: italic; font-weight: 400; letter-spacing: 0; overflow-wrap: anywhere; }
+.hnow .lead { margin-top: 10px; max-width: 44ch; font-size: 18px; color: var(--ink2); }
+.hnow .facts { display: flex; flex-wrap: wrap; gap: 6px 22px; margin-top: 14px; list-style: none; font-weight: 700; }
 .hnow .facts li { display: flex; align-items: center; gap: 10px; }
 .hnow .facts .ok { color: var(--green); }
 .hnow .facts .look { color: var(--warn-ink); }
-.hnow .acts { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 26px; }
+.hnow .acts { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 20px; }
 
 /* the week */
-.week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; padding: 12px; border-radius: 20px; background: var(--card); border: 1px solid var(--line); list-style: none; }
+.week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; padding: 8px; border-radius: 20px; background: var(--card); border: 1px solid var(--line); list-style: none; }
 .dy { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 6px; border-radius: 14px; }
 .dy.today { background: var(--warn-soft); box-shadow: inset 0 0 0 2px var(--ink); }
 .dy h3 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 5px; min-height: 28px; font-size: 14px; font-weight: 700; color: var(--muted); }
@@ -101,6 +102,10 @@ h1.sec { font-size: 32px; }
 .dy.today h3 { color: var(--ink); }
 .tdy { flex: none; font-size: 12px; }
 .en { display: grid; gap: 8px; border-radius: 10px; }
+.en .hf { width: 64px; border-radius: 10px; }
+/* a small frame has no room for words of 12 px, and the title is beside it: a plain sheet with a play mark */
+.en .pt, .queue .pt { display: none; }
+.en .paper::before, .queue .paper:not(:has(.i))::before { content: ''; width: 14px; height: 16px; background: var(--muted); clip-path: polygon(0 0, 100% 50%, 0 100%); }
 .en:hover .ti, .queue a:hover { text-decoration: underline; text-underline-offset: 3px; }
 .et { display: grid; gap: 3px; min-width: 0; font-size: 13px; color: var(--muted); }
 .hst { line-height: 1.3; }
@@ -115,18 +120,17 @@ h1.sec { font-size: 32px; }
 .plat.p-instagram::before { background: #D6336C; }
 .plat.p-youtube::before { background: #CC1A14; }
 .plat.p-facebook::before { background: #1460D0; }
-.slot { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; aspect-ratio: 9 / 16; width: 100%; border: 2px dashed var(--dash); border-radius: 12px; font-size: 14px; color: var(--muted); text-align: center; }
-.slot b { font-size: 15px; color: var(--ink); white-space: nowrap; }
-.slot .fill { padding: 3px 12px; border: 1px solid var(--dash); border-radius: 8px; font-weight: 700; color: var(--ink); }
-a.slot:hover, button.slot:hover { border-color: var(--ink); }
-.slot.past { border-style: solid; border-color: var(--line); }
+/* a free day is quiet: the days with a video are what he looks for */
+.slot { display: flex; flex: 1; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; min-height: 48px; padding: 2px; border-radius: 10px; font-size: 14px; color: var(--muted); text-align: left; }
+.slot .fill { font-size: 13px; font-weight: 700; color: var(--ink2); text-decoration: underline; text-decoration-color: var(--dash); text-underline-offset: 4px; }
+a.slot:hover, button.slot:hover { background: var(--cream); }
+a.slot:hover .fill, button.slot:hover .fill { color: var(--ink); text-decoration-color: currentColor; }
 
 /* after this */
 .queue { display: grid; gap: 12px; list-style: none; }
 .queue li { display: grid; grid-template-columns: 64px minmax(0, 1fr) auto; gap: 18px; align-items: center; padding: 12px 18px 12px 12px; border-radius: 18px; background: var(--card); border: 1px solid var(--line); }
 .queue b { font-size: 18px; line-height: 1.3; overflow-wrap: anywhere; }
 .queue p { margin-top: 2px; font-size: 16px; color: var(--muted); }
-.queue .pt { font-size: 9px; }
 .all { display: inline-flex; align-items: center; min-height: 44px; margin-top: 6px; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
 
 /* the side column */
@@ -140,12 +144,19 @@ a.slot:hover, button.slot:hover { border-color: var(--ink); }
 .bignum { font-size: 32px; font-weight: 900; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
 .hm .hero { padding: 20px 22px; border-radius: 20px; background: var(--card); border: 1px solid var(--line); }
 .hm .prompt { margin-top: 12px; padding: 0; border: 0; box-shadow: none; background: none; }
-.hm .prompt .in { min-height: 104px; padding: 12px 14px; border: 1.5px solid var(--dash); border-radius: 14px; background: var(--cream); font-size: 17px; }
+.hm .prompt .in { min-height: 84px; padding: 12px 14px; border: 1.5px solid var(--dash); border-radius: 14px; background: var(--cream); font-size: 17px; }
 .hm .prompt .in:focus { border-color: var(--ink); }
 .hm .prow { display: grid; }
 .hm .prow .say { font-size: 15px; }
 .hm .prow .say:empty { display: none; }
 .hm .prow .btn { justify-content: center; }
+
+/* no video yet: the card's words and the new video box are one thing (home.route.js puts the box under them) */
+.first .hnow { padding: 12px 0 0; background: none; box-shadow: none; }
+.first .hero { margin-top: 18px; }
+.first .hero h2 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.first .prompt { margin-top: 0; }
+.first .prow { justify-items: start; }
 
 @media (max-width: 1180px) {
   .hgrid { grid-template-columns: minmax(0, 1fr); }
@@ -153,7 +164,7 @@ a.slot:hover, button.slot:hover { border-color: var(--ink); }
 }
 @media (max-width: 640px) {
   .hm { padding: 0 16px 48px; }
-  .hm .sec { margin-top: 28px; font-size: 22px; }
+  .hm .sec { margin-top: 28px; }
   .day { display: grid; gap: 10px; padding: 16px 0; }
   .date { padding: 0; font-size: 17px; }
   .posting { margin: 0; justify-items: stretch; }
@@ -163,7 +174,7 @@ a.slot:hover, button.slot:hover { border-color: var(--ink); }
   .hnow { grid-template-columns: 112px minmax(0, 1fr); grid-template-rows: auto 1fr; gap: 0 16px; padding: 18px; border-radius: 20px; }
   .hnow .nb { display: contents; }
   .hnow .hf { grid-row: 1 / span 2; border-radius: 12px; }
-  .hnow .pt { font-size: 14px; }
+  .hnow .pt { font-size: 13px; }
   .hnow .play { width: 48px; height: 48px; }
   .hnow .play .i { width: 20px; height: 20px; }
   .hnow .len { right: 6px; bottom: 6px; padding: 2px 7px; }
@@ -175,16 +186,15 @@ a.slot:hover, button.slot:hover { border-color: var(--ink); }
   .dy { display: grid; grid-template-columns: 58px minmax(0, 1fr); gap: 6px 12px; align-items: center; }
   .dy h3 { grid-column: 1; display: grid; line-height: 1.2; }
   .en, .slot { grid-column: 2; }
+  .en .hf { width: 54px; }
   .en { grid-template-columns: 54px minmax(0, 1fr); gap: 12px; align-items: center; min-height: 44px; font-size: 15px; }
   .en.also { grid-template-columns: minmax(0, 1fr); }
-  .en .pt { font-size: 8px; }
   .et { font-size: 15px; }
   .hst b { display: inline; font-size: 17px; }
   .hplats { display: flex; flex-wrap: wrap; gap: 0 10px; }
   .plat { font-size: 13px; }
-  .slot { flex-direction: row; justify-content: flex-start; aspect-ratio: auto; min-height: 48px; padding: 0 10px 0 14px; gap: 10px; font-size: 16px; }
-  .slot b { font-size: 17px; }
-  .slot .fill { margin-left: auto; }
+  .slot { flex-direction: row; align-items: center; min-height: 48px; padding: 0 10px 0 2px; gap: 10px; font-size: 16px; }
+  .slot .fill { margin-left: auto; font-size: 15px; }
   .queue li { grid-template-columns: 54px minmax(0, 1fr); gap: 12px 14px; padding: 12px; }
   .queue .btn { grid-column: 1 / -1; justify-content: center; white-space: normal; }
   .rail { grid-template-columns: minmax(0, 1fr); margin-top: 28px; }

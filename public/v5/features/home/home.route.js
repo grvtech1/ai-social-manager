@@ -1,6 +1,6 @@
-// App v5: Home. One thing that needs him now (with Later), his week, what comes after, and beside them what the app is working on, the last
-// 7 days and the new video box; on top the date and the posting line. The videos are the shared v2 app data (one snapshot: the numbers of
-// Videos and of v2 Today); the board and "Your looks" are on Videos. Browser only: the rules are in the *.model.js files.
+// App v5: Home. One thing that needs him now (with Later), his week, what comes after, and beside them the new video box, what the app is
+// working on and the last 7 days; on top the date and the posting line. The videos are the shared v2 app data, and what needs him is counted
+// like the Videos tab "Needs you"; the board and "Your looks" are on Videos. Browser only: the rules are in the *.model.js files.
 import { api } from '../../../v2/core/dom.js';
 import { getJobs } from '../../../v2/core/jobs.js';
 import { getAppData } from '../../../v2/core/store.js';
@@ -20,7 +20,7 @@ import { bandView } from './home.view.js';
 import { mountPosting } from './home.posting.js';
 import { mountPrompt } from './home.prompt.js';
 import { factsOf } from './hero.model.js';
-import { STOPPED_ID, nextItems, readyId, stillLater } from './next.model.js';
+import { STOPPED_ID, homePlan, readyId, stillLater } from './next.model.js';
 import { afterView, calmView, failedView, heroView, loadingView, wordsOf } from './now.view.js';
 import { signInState } from './status.model.js';
 import { workingOn } from './side.model.js';
@@ -34,7 +34,7 @@ const HAS_VIDEO = new Set(['review', 'post']); // the screens an item opens when
 
 const PAGE = html`<div class="wrap hm"><div class="day"><p class="date" id="day-slot"></p><div class="posting" id="posting-slot"></div></div><div id="band-slot"></div>
 <div class="hgrid"><div class="hmain"><div id="now-slot"></div><p class="sr" id="now-say" role="status"></p><div id="week-slot"></div><div id="after-slot"></div></div>
-<div class="rail"><div id="work-slot"></div><div id="days-slot"></div><div id="prompt-slot"></div></div></div></div>`;
+<div class="rail" id="rail"><div id="prompt-slot"></div><div id="work-slot"></div><div id="days-slot"></div></div></div></div>`;
 
 export async function mount(view, route) {
   view.innerHTML = String(PAGE);
@@ -61,7 +61,7 @@ export async function mount(view, route) {
   let offline = false; // the app's last answer failed: what is on the page may be old
   let hero = Object.freeze({ key: '', facts: null }); // what the app knows about the card's video
 
-  // ---- the setup chip ----
+  // ---- the setup list (its chip is in the top bar) ----
   let alive = true; // false once Home is left: a late answer must not write into a band that is gone
   const openBand = () => {
     const band = $('preflight');
@@ -87,12 +87,15 @@ export async function mount(view, route) {
     const markup = String(bandView(rows));
     if (markup !== band) drawBand($('band-slot'), markup);
     band = markup;
-    shellState.patch({ needs: rows.length });
+    shellState.patch({ needs: rows.length, needsBlock: rows.filter((r) => r.level === 'block').length });
     if (first && route?.params?.setup) openBand(); // he pressed "Setup: N to do" on another screen
   });
-  // The top bar's "Setup: N to do" link leads here: open the list and put focus on its chip.
+  // The top bar's "Setup: N to do" link leads here: open the list and put focus on its head.
   const openSetup = (ev) => { if (ev.target.closest?.('a[href="#preflight"]')) openBand(); };
   document.addEventListener('click', openSetup);
+  // Closed, the list is gone from the page: the focus goes back to the chip that opened it.
+  const onToggle = (ev) => { if (ev.target.id === 'preflight' && !ev.target.open) document.querySelector('.top .needs')?.focus(); };
+  view.addEventListener('toggle', onToggle, true);
 
   const prompt = mountPrompt({ slot: $('prompt-slot'), api, onStarted: () => appData.load({ force: true }) });
   const posting = mountPosting({ slot: $('posting-slot'), doc: document, request: api, facts: () => ({ mode, signIn: signInState(setup, settings?.publishing?.platforms), offline }), onChange: draw });
@@ -113,17 +116,29 @@ export async function mount(view, route) {
 
   // ---- drawing ----
   const byHand = () => settings?.publishing?.mode === 'export_only';
-  const itemsOf = (snapshot) => {
+  const planOf = (snapshot) => {
     const stopped = posting.ops()?.stopped ?? snapshot.stopped;
     later = stillLater(later, { videos: snapshot.videos, stopped });
-    return { items: nextItems({ videos: snapshot.videos, stopped, later }), total: snapshot.needsYou + (stopped ? 1 : 0) };
+    return homePlan({ videos: snapshot.videos, stopped, later });
   };
+  /** With no video yet the new video box is the one thing to do: it goes under the card's words. Moved, never drawn twice; his typing stays. */
+  function placePrompt(isFirst) {
+    const box = $('prompt-slot');
+    if ((box.parentElement === $('rail')) === !isFirst) return;
+    const typing = box.contains(document.activeElement) ? document.activeElement : null;
+    if (isFirst) $('now-slot').after(box);
+    else $('rail').prepend(box);
+    view.querySelector('.hm').classList.toggle('first', isFirst);
+    typing?.focus({ preventScroll: true });
+  }
   function drawNow(snapshot) {
-    const { items, total } = itemsOf(snapshot);
-    const [first, ...after] = items;
+    const plan = planOf(snapshot);
+    const { first } = plan;
     askFacts(first);
-    put('now', first ? heroView(first, { facts: hero.facts, canWait: after.length > 0, manual: byHand() }) : calmView(snapshot.videos.length > 0));
-    put('after', afterView(after, total - 1, { manual: byHand() }));
+    const canWait = plan.needs.count + plan.ready.count + plan.ideas.count > 0;
+    put('now', first ? heroView(first, { facts: hero.facts, canWait, manual: byHand() }) : calmView(snapshot.videos.length > 0));
+    placePrompt(!first && !snapshot.videos.length);
+    put('after', afterView(plan, { manual: byHand() }));
   }
   function drawWeek(snapshot) {
     if (settings === undefined) return; // the days need his time zone
@@ -131,7 +146,7 @@ export async function mount(view, route) {
     const now = Date.now();
     $('day-slot').textContent = dayLine(now, timezone);
     const days = buildStrip({ videos: snapshot.videos, now, tz: timezone, time: postTimes?.youtube ?? '' });
-    put('week', weekView(days, readyId(snapshot.videos), { manual: byHand() }));
+    put('week', weekView(days, readyId(snapshot.videos), { manual: byHand(), first: !snapshot.videos.length }));
   }
   function drawSide(snapshot) {
     const ops = posting.ops();
@@ -191,7 +206,7 @@ export async function mount(view, route) {
       later = Object.freeze([...later.filter((k) => k !== key), key]);
       draw();
       view.querySelector('[data-later]')?.focus(); // his own press: the next one's Later has the focus
-      const [first] = itemsOf(appData.store.get().snapshot).items;
+      const { first } = planOf(appData.store.get().snapshot);
       if (first) $('now-say').textContent = fmt(W.nowIs, { title: wordsOf(first, byHand()).title, video: first.title });
     }
     if (ev.target.closest('[data-new]')) prompt.focus();
@@ -248,5 +263,6 @@ export async function mount(view, route) {
     view.removeEventListener('click', onClick);
     view.removeEventListener('error', onError, true);
     document.removeEventListener('click', openSetup);
+    view.removeEventListener('toggle', onToggle, true);
   };
 }

@@ -67,6 +67,9 @@ function placeOf(video, workerPaused) {
   return stage === 'ready' ? { ...base, tone: 'ok' } : base;
 }
 
+/** The tab a video is under: Home asks here what "needs you" means, so the two screens can only agree. */
+export const tabOf = (video) => placeOf(video, false).tab;
+
 /** The day a card shows: when it was posted ('' when no post row says), when it goes out, else when it last changed. */
 function whenOf(video, tab) {
   const published = video.posts.filter((p) => p.state === 'published').map((p) => p.publishedAt).filter(Boolean);

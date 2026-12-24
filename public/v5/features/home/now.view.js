@@ -45,10 +45,11 @@ export function heroView(item, { facts = null, canWait = false, manual = false }
 <div class="acts"><a class="btn y big" href="${hrefOf(item)}" data-focus="main:${item.key}">${words.button}${icon('arrow')}</a>${later}</div></div></section>`;
 }
 
-/** Nothing needs him (or there is no video yet): the way to a new one. */
+/** Nothing needs him: the way to a new video. With no video yet the new video box itself is under these words (home.route.js), so no button. */
 export function calmView(hasVideos) {
   const words = hasVideos ? W.nothing : W.empty;
-  return html`<section class="hnow solo" aria-labelledby="now-h"><div class="nb"><h1 id="now-h">${words.title}</h1><p class="lead">${words.line}</p><div class="acts"><button type="button" class="btn y big" data-new data-focus="main:new">${words.button}${icon('arrow')}</button></div></div></section>`;
+  const go = hasVideos ? html`<div class="acts"><button type="button" class="btn y big" data-new data-focus="main:new">${words.button}${icon('arrow')}</button></div>` : '';
+  return html`<section class="hnow solo" aria-labelledby="now-h"><div class="nb"><h1 id="now-h">${words.title}</h1><p class="lead">${words.line}</p>${go}</div></section>`;
 }
 
 export const loadingView = () => html`<section class="hnow solo"><p class="lead" role="status">${W.loading}</p></section>`;
@@ -60,9 +61,20 @@ function rowView(item, manual) {
   return html`<li>${stop ? html`<span class="hf paper">${icon('pause')}</span>` : html`<span class="${frameClass(item)}">${pictureView(item)}</span>`}<div><b${langOf(item)}>${stop ? words.title : item.title}</b><p>${words.line}</p></div><a class="btn" href="${hrefOf(item)}" data-focus="after:${item.key}">${words.button}${stop ? '' : html`<span class="sr">: ${item.title}</span>`}</a></li>`;
 }
 
-/** The next items and how many more need him (more = every one but the card's). Nothing when the card's is the only one. */
-export function afterView(items, more, { manual = false } = {}) {
-  if (!items.length) return html``;
-  const all = more > items.length ? html`<a class="tlink all" href="#/videos" data-focus="all">${W.seeAll}</a>` : '';
-  return html`<h2 class="sec">${W.after} <span>${many(more, W.more)}</span></h2><ul class="queue">${items.map((item) => rowView(item, manual))}</ul>${all}`;
+const NEEDS_HIM = Object.freeze(['stopped', 'fix', 'check', 'failed', 'review']); // the kinds of the Videos tab "Needs you" (and the stop)
+const TAB = Object.freeze({ needs: 'needs', ready: 'ready', ideas: 'drafts' });
+
+function listView(name, { items, count }, { note, all, manual }) {
+  if (!items.length) return '';
+  const link = count > items.length ? html`<a class="tlink all" href="#/videos?tab=${TAB[name]}" data-focus="all:${name}">${all}</a>` : '';
+  return html`<h2 class="sec">${W.lists[name].title}${note ? html` <span>${note}</span>` : ''}</h2><ul class="queue">${items.map((item) => rowView(item, manual))}</ul>${link}`;
+}
+
+/** What comes after the card, from homePlan(): what else needs him (with the number of the Videos tab), then what is ready to post, then next ideas. */
+export function afterView(plan, { manual = false } = {}) {
+  const more = NEEDS_HIM.includes(plan.first?.kind);
+  const { needs, ready, ideas } = W.lists;
+  return html`${listView('needs', plan.needs, { note: fmt(more ? needs.more : needs.count, { n: plan.needs.count }), all: fmt(needs.all, { n: plan.needsTotal }), manual })}${
+    listView('ready', plan.ready, { note: manual ? '' : ready.note, all: ready.all, manual })}${
+    listView('ideas', plan.ideas, { note: ideas.note, all: ideas.all, manual })}`;
 }

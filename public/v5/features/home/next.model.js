@@ -1,7 +1,9 @@
-// App v5 Home: what needs him now, in order. A stop first, then the videos with a failure only he can fix (newest first), then the shared
+// App v5 Home: the one thing now and what comes after it. A stop first, then the videos with a failure only he can fix (newest first), then the shared
 // nextAction() order of the status model (ready, review, record). It used to read the board's columns left to right, so a ready script beat
-// a video waiting for his check. Pure: no DOM, no network, no server text.
+// a video waiting for his check. What NEEDS him is the Videos tab "Needs you" and nothing else: an approved video is ready to post, a script
+// is a next idea. Pure: no DOM, no network, no server text.
 import { failures, nextAction, newestFirst, stage as stageOf } from '../../../v2/shared/status-model.js';
+import { tabOf } from '../videos/videos.model.js';
 import { columnOf, linkOf } from './board.model.js';
 
 export const STOPPED_ID = 'stopped'; // the stop has no video: this is its key in the "Later" list
@@ -23,8 +25,11 @@ function failedItem(video, tap) {
   return itemOf(video, tap.fix === 'check' ? 'check' : 'fix', { to: 'post', platform: tap.platform ?? '', since: post?.updatedAt ?? video.updatedAt });
 }
 
-/** One video as an item, or null when nothing about it needs him. */
+const OFFERED = Object.freeze({ needs: 'needs', ready: 'ready', drafts: 'ideas' }); // the Videos tabs Home offers something from -> its own lists
+
+/** One video as an item, or null when it has nothing for him to do (one that is being made waits for the app, not for him). */
 function oneItem(video) {
+  if (!OFFERED[tabOf(video)]) return null;
   const tap = tapOf(video);
   if (tap) return failedItem(video, tap);
   const { kind } = nextAction({ videos: [video] });
@@ -61,11 +66,29 @@ export function stillLater(later, { videos = [], stopped = false }) {
  */
 export function nextItems({ videos = [], stopped = false, later = [], limit = 3 }) {
   const putOff = new Set(later);
-  const fresh = videos.filter((v) => !putOff.has(oneItem(v)?.key));
+  const fresh = videos.filter((v) => { const mine = oneItem(v); return mine && !putOff.has(mine.key); });
   const failed = newestFirst(fresh.filter(tapOf));
   const waiting = inSharedOrder(fresh.filter((v) => !tapOf(v)), limit);
   const waits = [stopped ? STOP_ITEM : null, ...videos.map(oneItem)].filter(Boolean);
   const last = later.map((key) => waits.find((item) => item.key === key));
   const first = stopped && !putOff.has(STOPPED_ID) ? [STOP_ITEM] : [];
   return Object.freeze([...first, ...[...failed, ...waiting].map(oneItem), ...last.filter(Boolean)].slice(0, limit));
+}
+
+const ROWS = 2; // of each list
+
+/**
+ * Home's plan: { first, needs, ready, ideas, needsTotal }. first = the card (null when there is nothing to do). Each list = { items (the first
+ * two), count (all of that kind but the card's) }. needsTotal = the number on the Videos tab "Needs you"; a stop he put off waits in `needs`
+ * and is in its count, but it is no video, so it is not in needsTotal.
+ */
+export function homePlan({ videos = [], stopped = false, later = [] }) {
+  const [first = null] = nextItems({ videos, stopped, later, limit: 1 });
+  const stopWaits = stopped && first?.kind !== 'stopped';
+  const listOf = (name) => {
+    const mine = videos.filter((v) => v.id !== first?.id && OFFERED[tabOf(v)] === name && oneItem(v));
+    const stop = name === 'needs' && stopWaits;
+    return Object.freeze({ items: nextItems({ videos: mine, stopped: stop, later, limit: ROWS }), count: mine.length + (stop ? 1 : 0) });
+  };
+  return Object.freeze({ first, needs: listOf('needs'), ready: listOf('ready'), ideas: listOf('ideas'), needsTotal: videos.filter((v) => tabOf(v) === 'needs').length });
 }

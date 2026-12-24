@@ -17,7 +17,7 @@ const bar = mountTopBar(document.getElementById('top'), {
     searchNav(search, how);
   },
 });
-shellState.subscribe((next, prev) => { if (next.needs !== prev.needs) bar.setNeeds(next.needs); });
+shellState.subscribe((next, prev) => { if (next.needs !== prev.needs || next.needsBlock !== prev.needsBlock) bar.setNeeds(next.needs, next.needsBlock); });
 // "Setup: N to do" opens the setup list, which is on Home: from any other screen it goes there first (Home itself opens the list).
 document.addEventListener('click', (ev) => {
   if (!ev.target.closest?.('a[href="#preflight"]') || document.getElementById('preflight')) return;

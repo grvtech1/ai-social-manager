@@ -58,22 +58,39 @@ test('factsOf reads the Review answer: checks of another file or no video give n
   assert.deepEqual({ ...factsOf(detail) }, { ...none, seconds: 41.3 });
 });
 
-test('After this: the rows, how many more need him, and the way to all of them when they do not fit', () => {
-  const rows = [item({ id: 'b' }), item({ id: 'c', kind: 'ready', to: 'post' })];
-  const two = String(afterView(rows, 2));
-  assert.match(text(two), /^After this 2 more things need you/);
-  assert.doesNotMatch(two, /#\/videos/);
+const none = { items: [], count: 0 };
+const planOf = (over = {}) => ({ first: item({ id: 'x' }), needs: none, ready: none, ideas: none, needsTotal: 0, ...over });
+const script = item({ id: 's', key: 'record::s', kind: 'record', to: 'script' });
+
+test('Needs you: the rest of what needs him, its number, and a link to the same list on Videos, with the number of that tab', () => {
+  const rows = [item({ id: 'b' }), item({ id: 'c', kind: 'fix', to: 'post' })];
+  const two = String(afterView(planOf({ needs: { items: rows, count: 2 }, needsTotal: 3 })));
+  assert.match(text(two), /^Needs you 2 more/);
+  assert.doesNotMatch(two, /#\/videos/, 'all of them are here');
   assert.match(two, /href="#\/post\/c"/);
-  assert.match(String(afterView(rows, 7)), /7 more things need you[\s\S]*href="#\/videos"/);
-  assert.match(text(afterView([rows[0]], 1)), /1 more thing needs you/);
-  assert.equal(String(afterView([], 0)), '');
+  const seven = String(afterView(planOf({ needs: { items: rows, count: 7 }, needsTotal: 8 })));
+  assert.match(seven, /href="#\/videos\?tab=needs"[^>]*>See all 8 in Videos</);
+  const all = afterView(planOf({ first: item({ kind: 'ready', to: 'post' }), needs: { items: [rows[0]], count: 1 }, needsTotal: 1 }));
+  assert.match(text(all), /^Needs you 1 Tom/, 'the card is an approved video: nothing is "more"');
+  assert.equal(String(afterView(planOf())), '');
   noStyle(two);
+});
+
+test('approved videos and scripts have their own lists: neither says that it needs him', () => {
+  const ready = item({ id: 'r', key: 'ready::r', kind: 'ready', to: 'post' });
+  const out = afterView(planOf({ ready: { items: [ready], count: 1 }, ideas: { items: [script], count: 5 } }));
+  assert.match(text(out), /^Ready to post [\s\S]*Next ideas/);
+  assert.doesNotMatch(text(out), /needs? you/i);
+  assert.match(String(out), /href="#\/videos\?tab=drafts"/);
+  assert.doesNotMatch(String(out), /tab=ready/, 'the one ready video is here');
+  assert.match(text(afterView(planOf({ ideas: { items: [script], count: 1 } }))), /when you have time/);
 });
 
 test('nothing to do and no videos yet lead to the new video box; a failed load says why and offers Try again', () => {
   assert.ok(text(calmView(true)).includes(W.nothing.title));
   assert.ok(text(calmView(false)).includes(W.empty.title));
   assert.match(String(calmView(true)), /<button[^>]*data-new/);
+  assert.doesNotMatch(String(calmView(false)), /<button/, 'no videos yet: the box itself is under the card, so no button leads to it');
   assert.match(String(failedView('<down>')), /role="alert"[\s\S]*&lt;down&gt;[\s\S]*data-retry/);
 });
 
@@ -86,10 +103,14 @@ test('the week: a taken day opens its video, a free day a ready video or the new
   assert.match(taken, /<a class="en also" href="#\/post\/b"/);
   assert.match(text(taken), /23 Wed Today Clip a 6:30 pm planned Clip a Instagram YouTube 7:00 pm/);
   const free = [day({ free: { time: '6:30 pm' } })];
-  assert.match(String(weekView(free, 'r&1')), /<a class="slot" href="#\/post\/r%261"/);
+  assert.match(String(weekView(free, 'r&1')), /<a class="slot" href="#\/post\/r%261\?day=2026-12-23"/, 'the pressed day goes along');
   assert.match(String(weekView(free, '')), /<button type="button" class="slot" data-new/);
   assert.doesNotMatch(String(weekView([day()], 'r')), /<a |<button/);
-  assert.match(text(weekView([day({ free: { time: '' } })], '')), /Free Fill/, 'no made-up time');
+  assert.match(text(weekView([day({ free: { time: '' } })], '')), /Free Add video/);
+  assert.doesNotMatch(text(weekView([day({ free: { time: '' } })], '')), /usual time/, 'no made-up time');
+  const two = text(weekView([day({ free: { time: '6:30 pm' } }), day({ date: '2026-12-24', isToday: false, free: { time: '6:30 pm' } })], 'r'));
+  assert.equal(two.match(/6:30 pm/g).length, 1, 'the usual time is said once, not on every free day');
+  assert.doesNotMatch(text(weekView(free, '', { first: true })), /No video is ready/, 'on an empty Home the card says it');
   noStyle(taken);
 });
 
@@ -98,7 +119,7 @@ test('a control is named after its item: a refresh that brings another video, or
   const ready = item({ kind: 'ready', key: 'ready:a', id: 'a', to: 'post' });
   const fix = item({ kind: 'fix', key: 'fix:a', id: 'a', to: 'post' });
   const other = item({ kind: 'ready', key: 'ready:b', id: 'b', to: 'post' });
-  for (const view of [(x) => heroView(x, { canWait: true }), (x) => afterView([x], 1)]) {
+  for (const view of [(x) => heroView(x, { canWait: true }), (x) => afterView(planOf({ needs: { items: [x], count: 1 } }))]) {
     const all = [ready, fix, other].flatMap((x) => names(view(x)));
     assert.ok(all.length >= 3);
     assert.equal(new Set(all).size, all.length);
@@ -110,8 +131,8 @@ test('a control is named after its item: a refresh that brings another video, or
 test('when he posts by hand, nothing offers a time or to fill a day', () => {
   const ready = item({ kind: 'ready', to: 'post' });
   const week = weekView([day({ free: { time: '6:30 pm' } })], 'r', { manual: true });
-  for (const out of [heroView(ready, { manual: true }), afterView([ready], 1, { manual: true }), week]) {
-    assert.doesNotMatch(text(out), /pick|fill|6:30/i);
+  for (const out of [heroView(ready, { manual: true }), afterView(planOf({ ready: { items: [ready], count: 1 } }), { manual: true }), week]) {
+    assert.doesNotMatch(text(out), /pick|add video|6:30/i);
   }
   assert.match(text(heroView(ready, { manual: true })), /by hand/);
   assert.match(String(heroView(ready, { manual: true })), /href="#\/post\/a%261"/);

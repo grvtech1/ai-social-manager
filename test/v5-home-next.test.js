@@ -86,7 +86,7 @@ test('what was put off is forgotten once it is over: a new stop after a released
   assert.equal(order(videos, { stopped: true, later: released })[0], 'stopped:');
 });
 
-test('the list is the shared "needs you" list: same videos, nothing invented, nothing missing', () => {
+test('going round with Later passes every video the shared model says waits for him: nothing invented, nothing missing', () => {
   const videos = videosOf(
     [item('a', 'approved'), item('b', 'review_required'), item('c', 'scripted'), item('d', 'failed'), item('i', 'idea'), item('l', 'published'), item('s', 'scheduled')],
     [post('s', 'scheduled', { scheduled_at: '2026-12-24T13:00:00Z' })],

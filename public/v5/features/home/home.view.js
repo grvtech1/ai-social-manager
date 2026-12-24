@@ -7,8 +7,8 @@ import { STRINGS, fmt } from '../../strings/en.js';
 const H = STRINGS.home;
 
 /**
- * The preflight band: ONE small chip ("Setup needs 3 things", strong when a row blocks) that opens the full list
- * (block rows, then lighter warn rows). Nothing when there are no rows.
+ * The setup list (block rows, then lighter warn rows). Closed, none of it is on the page (home.css): the chip in the top bar says how many
+ * and opens it, and its own head closes it. Nothing when there are no rows.
  */
 export function bandView(rows) {
   if (!rows.length) return html``;

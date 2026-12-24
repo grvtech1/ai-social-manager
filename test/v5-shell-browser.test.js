@@ -364,7 +364,7 @@ describe('v5 Home in the browser', { skip }, () => {
     assert.deepEqual(overflow, [], 'no wrapped or cut button');
     if (seeded()) {
       assert.equal(await evalJs('document.querySelector(".vt").textContent'), await evalJs(`fetch("/api/content/${postId}").then((r) => r.json()).then((j) => j.data.item.title)`), 'the title the server has (a version sets it from its topic)');
-      assert.match(await evalJs('document.getElementById("post-go").textContent'), /^Schedule Instagram \+ YouTube · (Today|Tomorrow|Mon|Tue|Wed|Thu|Fri|Sat|Sun)[^·]* \d\d:\d\d$/);
+      assert.match(await evalJs('document.getElementById("post-go").textContent'), /^Schedule Instagram \+ YouTube · (Today|Tomorrow|Mon|Tue|Wed|Thu|Fri|Sat|Sun)[^·]* \d{1,2}:\d\d [ap]m$/);
       assert.equal(await evalJs('document.getElementById("post-go").disabled'), false);
       assert.equal(await evalJs('document.querySelector(".pl.bad [data-pf]").dataset.pf'), 'facebook');
       assert.match(await evalJs('document.querySelector(".pl.bad .d").textContent'), /Facebook is not connected/);
