@@ -85,7 +85,6 @@ export const CAPTURE = Object.freeze({
   using: 'Saving your take…',
   used: 'Saved on this laptop. Go to the next line when you are ready.',
   usedLine: 'This line is saved.',
-  consent: 'This is me, or I have the person\u2019s written consent',
   needConsent: 'Tick the box above to say the voice and face are yours.',
   local: 'The recording stays on this laptop until you press Use this take. Then the app saves it with this video and starts reading the words.',
   unsaved: 'You have a recording that is not saved yet. Press Use this take to keep it, or delete it.',
@@ -113,7 +112,7 @@ export const PROBLEMS = Object.freeze({
   empty: Object.freeze({ text: 'The recording came out empty.', next: 'Check the microphone level, then record again.', fix: 'Record again' }),
   full: Object.freeze({ text: 'This laptop has no room left to save the take.', next: 'Free some space, then press Use this take again. Your take is still here.', fix: 'Try saving again' }),
   tooBig: Object.freeze({ text: 'This take is too big to save.', next: 'Record a shorter take, one line at a time.', fix: 'Record again' }),
-  offline: Object.freeze({ text: 'The app could not be reached, so the take is not saved.', next: 'Check that the app is running, then try again. Your take is still here.', fix: 'Try saving again' }),
+  offline: Object.freeze({ text: 'The app did not answer, so it is not clear whether the take was saved.', next: 'Check that the app is running and open Edit to see if the take is there. If it is not, try again. Your take is still here.', fix: 'Try saving again' }),
   phone: Object.freeze({ text: 'Saving a take only works on the laptop.', next: 'Open the app on the laptop to save this take.', fix: '' }),
   failed: Object.freeze({ text: 'The take could not be saved ({why}).', next: 'Your take is still here. Try again, or keep a copy on this laptop.', fix: 'Try saving again' }),
 });
