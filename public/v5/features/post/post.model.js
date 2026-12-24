@@ -64,6 +64,12 @@ export function platformRows({ targets = [], enabled = [], accounts = null, medi
 /** New rows with platform `key` switched; a row that cannot post stays Off. */
 export const togglePlatform = (rows, key) => Object.freeze(rows.map((r) => (r.key === key && r.canPost ? Object.freeze({ ...r, on: !r.on }) : r)));
 
+/** Which platforms he turned off: the ones off now that could be on, and an earlier choice about one that cannot post at the moment. */
+export const offKeys = (rows, before = []) => Object.freeze(rows.filter((r) => (r.canPost ? !r.on : before.includes(r.key))).map((r) => r.key));
+
+/** Fresh rows (the video was read again) with his own Off choices kept. */
+export const keepOff = (rows, off) => Object.freeze(rows.map((r) => (r.on && off.includes(r.key) ? Object.freeze({ ...r, on: false }) : r)));
+
 const localDate = (ms, tz) => new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(ms));
 const dayNo = (date) => {
   const [y, m, d] = date.split('-').map(Number);

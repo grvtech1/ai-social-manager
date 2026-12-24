@@ -1,5 +1,5 @@
 // UI3 D1c: how the Post screen uses the Facebook cut's OK. $, here(), state(), load() as in decide.wire.js; blocked() = something else
-// is on its way. The phone is known from state().canWrite === false, as for the after-Post buttons.
+// is on its way; onAnswer() = the route shows the row this stands in, before the sentence about the answer. The phone is known from state().canWrite === false, as for the after-Post buttons.
 import { afterPost } from '../../strings/en.after-post.js';
 import { postExtra } from '../../strings/en.post-extra.js';
 import { focusInPlace } from '../../core/focus-in-place.js';
@@ -9,7 +9,7 @@ import { fbCutView, fbActsView } from './fb-cut.view.js';
 
 const W = postExtra.fbCut;
 
-export function createFbCutWire({ id, api, $, here, state, load, blocked = () => false, ended = () => {} }) {
+export function createFbCutWire({ id, api, $, here, state, load, blocked = () => false, ended = () => {}, onAnswer = () => {} }) {
   let confirmed = false; // his OK was taken and the video was not read since: the box does not stay
   let player = '';
   let acts = '';
@@ -23,7 +23,7 @@ export function createFbCutWire({ id, api, $, here, state, load, blocked = () =>
     reload: () => load(),
     words: () => ({ done: W.done, refused: W.refused, lost: W.lost, noRefresh: afterPost.savedNoRefresh }),
     blocked,
-    onChange: (s) => { if (!here()) return; draw(); say(s); applyFocus(s); if (!s.busy) ended(); },
+    onChange: (s) => { if (!here()) return; if (s.focus === 'status') onAnswer(); draw(); say(s); applyFocus(s); if (!s.busy) ended(); },
   });
 
   /** Each part is redrawn only when it changes: the video keeps its place, the focus stays. */

@@ -2,7 +2,7 @@
 // wires the clicks. Every message is set through textContent; every markup string comes from the escaping views.
 import { api } from '../../../v2/core/dom.js';
 import { STRINGS, fmt } from '../../strings/en.js';
-import { platformRows, togglePlatform, mainAction, doneText, whenLabel, slotOnClick } from './post.model.js';
+import { platformRows, togglePlatform, keepOff, offKeys, mainAction, doneText, whenLabel, slotOnClick } from './post.model.js';
 import { fromDetail, headLine } from './post.data.js';
 import { homeDayNote, pickedFromHome } from './from-home.model.js';
 import { postingDone, settled } from './states.model.js';
@@ -18,6 +18,7 @@ import { drawOptions, readOptions } from './cover-box.js';
 import { postTopView, doneSteps, headView, platformsView, whenView, previewView, captionView, coverView } from './post.view.js';
 import { goLine, goNotes, planRows } from './plan.model.js';
 import { goView } from './plan.view.js';
+import { PLAN } from '../../strings/en.post-plan.js';
 import { createPlanDraw } from './plan.draw.js';
 import { PAGE_CLASS, plainPage, postPage } from './page.view.js';
 import { loadPost, loadCovers, loadCoverPicks, postApi } from './post.api.js';
@@ -59,7 +60,7 @@ export async function mount(view, route) {
   // open = the decision he pressed Change on (a row that needs him is open as well, plan.model.js)
   let st = { raw: null, data: null, rows: [], choice: 'slot', picked: { date: '', time: '' }, homeDay: '', busy: false, done: '', error: '', fbBusy: false,
     covers: null, coverPick: null, canWrite: null, coverStep: 'edit', coverPending: null, coverBusy: false, coverError: '', coverMaking: false,
-    tab: 'instagram', trial: '', typed: null, capStep: 'edit', capBusy: false, capError: '', notice: null, open: '' };
+    tab: 'instagram', trial: '', typed: null, capStep: 'edit', capBusy: false, capError: '', notice: null, open: '', off: [] }; // off = the platforms he turned off here
   const set = (patch) => { st = { ...st, ...patch }; };
   // W1.4: unsaved caption typing is kept in the browser and comes back when this video is opened again.
   const drafts = createDrafts({ storage: browserStorage() });
@@ -71,7 +72,9 @@ export async function mount(view, route) {
   const changed = () => EDITABLE.some((k) => captionChanged(st.data.pkg, k, st.typed[k])); // any tab typed but not saved
   const action = () => mainAction({ rows: st.rows, choice: st.choice, slot: st.data.slot, picked: st.picked, tz: st.data.tz, now: Date.now(), approvalId: st.data.approvalId, captionDirty: changed(), noOk: reasonNoOk(st.raw?.detail), trial: trialPick(st.raw?.accounts ?? null, st.trial) });
   const done = () => postingDone(st.rows, st.data.states, st.data.closed);
-  const chosen = () => ({ rows: st.rows, choice: st.choice, slot: st.data.slot, picked: st.picked, tz: st.data.tz, now: Date.now(), trial: trialPick(st.raw?.accounts ?? null, st.trial), rules: st.data.rules });
+  const chosen = () => ({ rows: st.rows, choice: st.choice, slot: st.data.slot, picked: st.picked, tz: st.data.tz, now: Date.now(), trial: trialPick(st.raw?.accounts ?? null, st.trial), rules: st.data.rules, localTz: Intl.DateTimeFormat().resolvedOptions().timeZone });
+  const promise = () => ({ line: goLine(chosen()), notes: goNotes(chosen()) }); // the sentence and its notes, as true at this moment
+  let promised = ''; // the ones on the screen
   const rowsOnPage = createPlanDraw($);
   const drawPlan = () => rowsOnPage(planRows({ ...chosen(), covers: st.covers, coverMaking: st.coverMaking, coverNeeds: st.coverStep === 'warn' || Boolean(st.coverError),
     typed: st.typed, lang: st.data.lang, unsaved: changed(), captionNeeds: st.capStep === 'warn' || st.capBusy || Boolean(st.capError || st.notice), open: st.open }));
@@ -79,7 +82,9 @@ export async function mount(view, route) {
     const stopped = stoppedLine(st.raw?.detail); // rejected or cancelled: no post button, nothing to set up
     const over = done() || Boolean(stopped);
     $('#p-head').innerHTML = String(headView({ line: headLine(st.rows), action: action(), done: done(), stopped, note: homeDayNote({ day: st.homeDay, choice: st.choice, picked: st.picked }) }));
-    $('#p-go').innerHTML = over ? '' : String(goView({ line: goLine(chosen()), notes: goNotes(chosen()), action: action(), busy: st.busy, held: Boolean(postHold), id }));
+    const now = promise();
+    promised = JSON.stringify(now);
+    $('#p-go').innerHTML = over ? '' : String(goView({ ...now, action: action(), busy: st.busy, held: Boolean(postHold), id }));
     drawPlan();
     $('#p-when-box').hidden = over;
     $('#p-edit').hidden = $('#p-cover-box').hidden = settled(st.rows, st.data.states, st.data.closed) || Boolean(stopped);
@@ -139,7 +144,7 @@ export async function mount(view, route) {
   // ---- Post it now (a missed post) and the Facebook cut's OK: a question first, one request at a time with the rest ----
   const asks = { id, api, $, here, state: () => st, load: () => load(), blocked: () => anyInFlight({ ...others(), ...decideWire.flags() }), ended: () => settle() };
   const catchWire = createCatchUpWire({ ...asks, onOffers: () => wire.offersChanged() });
-  const fbWire = createFbCutWire(asks);
+  const fbWire = createFbCutWire({ ...asks, onAnswer: () => showWhere() });
   // A change ended, done or failed: once nothing is on its way, a sentence that said to wait for it goes.
   const settle = () => { if (!anyInFlight({ ...others(), ...decideWire.flags() })) decideWire.settled(); };
   const ended = (patch) => { set(patch); settle(); };
@@ -170,7 +175,7 @@ export async function mount(view, route) {
     writer.flush(); // typing still waiting for its 500 ms is kept now, so the fresh read below does not show the old words
     const { typed, notice } = restoreDrafts(drafts, id, data.pkg);
     const fromHome = st.data ? null : pickedFromHome(route.params?.day, data.usualTime, { tz: data.tz, now: Date.now() }); // the free day he pressed on Home: the first load only
-    set({ raw: got, data, rows: platformRows(data.rowsInput), covers, ...picked, typed, notice, choice: data.slot.date ? st.choice : 'pick',
+    set({ raw: got, data, rows: keepOff(platformRows(data.rowsInput), st.off), covers, ...picked, typed, notice, choice: data.slot.date ? st.choice : 'pick',
       ...(fromHome ? { choice: 'pick', picked: fromHome, homeDay: fromHome.date } : {}) });
     drawAll();
   }
@@ -200,7 +205,7 @@ export async function mount(view, route) {
     if (t.dataset.catch) return catchWire.onClick(t);
     if (t.dataset.fbok) { set({ open: 'where' }); return fbWire.onClick(t); } // the row stays open: he reads there what came of it
     if (t.dataset.seek) return playFrom(Number(t.dataset.seek));
-    if (t.dataset.pf) { set({ rows: togglePlatform(st.rows, t.dataset.pf), done: '', error: '', open: 'where' }); drawPlats(); drawHead(); $(`[data-pf="${t.dataset.pf}"]`)?.focus(); return; }
+    if (t.dataset.pf) { const rows = togglePlatform(st.rows, t.dataset.pf); set({ rows, off: offKeys(rows, st.off), done: '', error: '', open: 'where' }); drawPlats(); drawHead(); $(`[data-pf="${t.dataset.pf}"]`)?.focus(); return; }
     if (t.dataset.fbfix === 'make') return makeFb();
     if (t.dataset.when) { set({ choice: t.dataset.when, done: '', error: '', open: 'when' }); drawWhen(); drawHead(); $(`[data-when="${t.dataset.when}"]`)?.focus(); return; }
     if (t.dataset.plan) { set({ open: st.open === t.dataset.plan ? '' : t.dataset.plan }); drawPlan(); $(`[data-plan="${t.dataset.plan}"]`)?.focus(); return; }
@@ -217,17 +222,19 @@ export async function mount(view, route) {
     if (t.dataset.cv) return cover.act(t.dataset.cv);
   }, { signal: stop.signal });
 
+  const showWhere = () => { set({ open: 'where' }); drawPlan(); }; // an answer about Facebook came: its row is open, whatever he opened meanwhile
   async function makeFb() {
     if (st.fbBusy || !allow('fb')) return;
-    set({ fbBusy: true, open: 'where' }); drawPlats();
+    set({ fbBusy: true }); showWhere(); drawPlats();
     const say = $('#p-plats-say');
     try {
       await calls.makeFbVersion(id);
       if (!here()) return;
+      showWhere();
       say.className = 'say'; say.textContent = P.fbStarted;
     } catch (err) {
       if (!here()) return;
-      set({ fbBusy: false }); drawPlats();
+      set({ fbBusy: false }); showWhere(); drawPlats();
       say.className = 'say bad'; say.textContent = lostReply(err) ? WRITE.unknown : fmt(P.fbFailed, { why: why(err) });
     }
     restore('#p-plats-say');
@@ -242,6 +249,11 @@ export async function mount(view, route) {
     const check = slotOnClick({ choice: st.choice, slot: st.data.slot, fresh, tz: st.data.tz, now });
     if (check.step !== 'send') {
       set({ data: check.slot ? Object.freeze({ ...st.data, slot: check.slot }) : st.data, choice: check.step === 'pick' ? 'pick' : st.choice, done: '', error: check.note });
+      drawWhen(); drawHead(); $('#post-go')?.focus();
+      return;
+    }
+    if (JSON.stringify(promise()) !== promised) { // "tomorrow" became "today" at midnight: he reads the new sentence first
+      set({ done: '', error: PLAN.lineChanged });
       drawWhen(); drawHead(); $('#post-go')?.focus();
       return;
     }

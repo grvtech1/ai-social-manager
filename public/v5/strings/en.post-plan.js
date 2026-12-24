@@ -16,6 +16,8 @@ export const PLAN = Object.freeze({
     private: 'YouTube gets it as a private video: only you can see it there.',
     unlisted: 'YouTube gets it as an unlisted video: only people with the link can see it.',
   }),
+  otherZone: 'The times on this page are in {zone}, not in this computer\'s time.',
+  lineChanged: 'This line changed while the page was open. Read it again, then press the button.',
   noWhere: 'No platform is on',
   fbWaits: 'Facebook needs one more step from you',
   now: 'Now, when you press the button',

@@ -9,7 +9,8 @@ import { PLAN_ROWS } from './plan.model.js';
 
 const P = STRINGS.post;
 const say = (id) => html`<p class="say" id="${id}" role="status" aria-live="polite" tabindex="-1"></p>`;
-const row = (key, id, fields) => html`<section class="box prow" id="${id}" aria-labelledby="pr-${key}"><div class="pr-head" id="ph-${key}"></div><div class="pr-body" id="pb-${key}" hidden>${fields}</div></section>`;
+// `said`: what came of a press. It stands outside the folded part, so that it is read out also when the row was closed.
+const row = (key, id, fields, said = '') => html`<section class="box prow" id="${id}" aria-labelledby="pr-${key}"><div class="pr-head" id="ph-${key}"></div><div class="pr-body" id="pb-${key}" hidden>${fields}</div>${said}</section>`;
 const ghosts = PLAN_ROWS.map(() => html`<span class="p-ghost p-ghost-row"></span>`);
 
 /** The class of the page once it is drawn; before that it also has is-loading (post.css shows only #p-load then). */
@@ -18,7 +19,7 @@ export const PAGE_CLASS = 'wrap post-page';
 export const postPage = () => html`<div class="${PAGE_CLASS} is-loading"><div id="p-load"><div class="ptop"><a class="back" href="#/videos">${icon('back', { small: true })}${P.back}</a></div><p class="p-load" role="status">${LOADING.post}</p><div class="pgrid" aria-hidden="true"><span class="p-ghost p-ghost-video"></span><div class="pplan">${ghosts}</div></div></div>
 <div id="p-top"></div><div id="p-head"></div><div id="p-states"></div>${say('p-after-say')}<div id="p-catch"></div>${say('p-catch-say')}${say('p-decide-say')}
 <div class="pgrid"><aside class="pv" id="p-preview" aria-label="${P.preview}"></aside><div class="pplan">
-${row('where', 'p-where', html`<div id="p-plats"></div>${say('p-plats-say')}<div id="p-fbcut"></div>${say('p-fb-say')}`)}
+${row('where', 'p-where', html`<div id="p-plats"></div><div id="p-fbcut"></div>`, html`${say('p-plats-say')}${say('p-fb-say')}`)}
 ${row('when', 'p-when-box', html`<div id="p-when"></div>`)}
 ${row('cover', 'p-cover-box', html`<div id="p-cover"></div><div id="p-cover-opts"></div>`)}
 ${row('caption', 'p-edit', html`<div id="p-cap"></div>`)}

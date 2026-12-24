@@ -4,6 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mayPress, anyInFlight, LOCAL_PRESSES } from '../public/v5/features/post/post.gate.js';
+import { WAIT_MS } from '../public/v5/core/press-guard.js';
 import { decide as D } from '../public/v5/strings/en.decide.js';
 import { detailOf, ID } from './v5-post-decide-standin.mjs';
 
@@ -67,6 +68,7 @@ async function open(t, kind, change = (d) => d, { firstReadFails = false } = {})
   let broken = firstReadFails;
   const { view, at, focused } = page();
   const writes = [];
+  const bodies = [];
   const held = [];
   let holding = '';
   let failing = '';
@@ -84,6 +86,7 @@ async function open(t, kind, change = (d) => d, { firstReadFails = false } = {})
     }
     if (method !== 'GET') {
       writes.push(`${method} ${path}`);
+      bodies.push(JSON.parse(opts.body ?? 'null'));
       if (lose) throw new TypeError('Failed to fetch');
       if (holding && path.endsWith(holding)) { holding = ''; await new Promise((resolve) => held.push(resolve)); }
     }
@@ -119,7 +122,7 @@ async function open(t, kind, change = (d) => d, { firstReadFails = false } = {})
     return ev;
   };
   return {
-    view, at, writes, click, inSlot, type, acts, release, focused, key,
+    view, at, writes, bodies, click, inSlot, type, acts, release, focused, key,
     hold: (path) => { holding = path; },
     holdRead: () => { delayRead = true; },
     loseReply: () => { lose = true; },
@@ -405,6 +408,78 @@ test('Make the Facebook version: its row stays open, so he reads what came of it
   await p.click(button({ tab: 'youtube' })); // the next redraw does not fold it away
   assert.deepEqual(openRows(p), ['where']);
   assert.match(p.at('#p-plats-say').textContent, /is being made/);
+});
+
+test('the answer about the Facebook version opens Where again, whatever he opened meanwhile', async t => {
+  for (const fails of [false, true]) {
+    const p = await open(t, 'approved', (d) => ({ ...d, render: { id: 'r1', duration_s: 120 } }));
+    if (fails) p.fail('/fb-version');
+    p.hold('/fb-version');
+    await p.click(button({ fbfix: 'make' }));
+    await p.click(button({ plan: 'when' }));
+    assert.deepEqual(openRows(p), ['when']);
+    await p.release();
+    assert.deepEqual(openRows(p), ['where']);
+    assert.match(p.at('#p-plats-say').textContent, fails ? /Could not|no/ : /is being made/);
+  }
+});
+
+test('the answer to his OK for the Facebook cut opens Where again too', async t => {
+  const cut = (d) => ({ ...d, render: { id: 'r1', duration_s: 120, timings: { fbVersion: { madeAt: 'then' } } }, urls: { ...d.urls, fb: '/files/a/facebook.mp4', fbNeedsReview: true } });
+  const p = await open(t, 'approved', cut);
+  p.hold('/fb-version/ok');
+  await p.click(button({ fbok: 'open' }));
+  await p.click(button({ fbok: 'go' }));
+  assert.deepEqual(p.writes, [`POST /api/content/${ID}/fb-version/ok`]);
+  await p.click(button({ plan: 'when' }));
+  await p.release();
+  assert.deepEqual(openRows(p), ['where']);
+  assert.notEqual(p.at('#p-fb-say').textContent, '');
+});
+
+/** The clock of the page and the model, set by the test. */
+function clock(t, iso) {
+  const real = Date.now;
+  let at = Date.parse(iso);
+  Date.now = () => at;
+  t.after(() => { Date.now = real; });
+  return (next) => { at = Date.parse(next); };
+}
+const go = (p) => p.click(button({}, { id: 'post-go' }));
+
+test('over midnight "tomorrow" became "today": the first press sends nothing, says so and shows the new sentence; the next one sends it', async t => {
+  const to = clock(t, '2026-12-07T18:20:00Z'); // 23:50 in India
+  const p = await open(t, 'approved');
+  await p.click(button({ when: 'pick' }));
+  await p.type('pick-date', '2026-12-08');
+  await p.type('pick-time', '18:30');
+  assert.match(p.at('#p-go').innerHTML, /tomorrow, 6:30 pm/);
+  to('2026-12-07T18:40:00Z'); // 00:10
+  await go(p);
+  assert.deepEqual(p.writes, []);
+  assert.match(p.at('#p-go').innerHTML, /today, 6:30 pm/);
+  assert.match(p.at('#post-done').textContent, /changed while the page was open/);
+  assert.equal(p.focused.at(-1), '#post-go');
+  await new Promise((resolve) => { setTimeout(resolve, WAIT_MS + 20); }); // a second tap of the same press sends nothing either
+  await go(p);
+  assert.deepEqual(p.writes, [`POST /api/content/${ID}/publish`]);
+  assert.equal(p.bodies[0].date, '2026-12-08');
+});
+
+test('a platform he turned off stays off after the video is read again, and is not in the request', async t => {
+  const p = await open(t, 'approved', (d) => ({ ...d, posts: [] }));
+  const on = () => p.at('#p-go').innerHTML.match(/Goes to [^<]+/)?.[0] ?? '';
+  assert.match(on(), /YouTube/);
+  await p.click(button({ pf: 'youtube' }));
+  assert.doesNotMatch(on(), /YouTube/);
+  await p.cover();
+  await p.captionSave();
+  assert.ok(p.writes.some((w) => w.endsWith('/package')), 'the video was read again');
+  assert.doesNotMatch(on(), /YouTube/);
+  await p.post();
+  assert.deepEqual(p.bodies.at(-1).platforms.includes('youtube'), false);
+  await p.click(button({ pf: 'youtube' }));
+  assert.match(on(), /YouTube/, 'and he can turn it on again');
 });
 
 test('a video that could not be read: Try again reads it again', async t => {
