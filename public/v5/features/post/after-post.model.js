@@ -3,11 +3,11 @@
 // loosely: a button is offered only where the server would take the press, and an unknown state or case gets no button, never a default one.
 import { lostReply } from '../../core/write-guard.js';
 import { localParts, zonedMs, nearbyVideos } from '../../../js/publish-spacing.js';
-import { whenLabel } from './post.model.js';
+import { whenLabel, PLATFORM_ORDER } from './post.model.js';
 import { afterPost } from '../../strings/en.after-post.js';
 
 const T = afterPost.time;
-const NONE = Object.freeze({ primary: null, secondary: null, exportToo: false });
+const NONE = Object.freeze({ primary: null, secondary: null, more: Object.freeze([]), exportToo: false });
 // The video states in which the server writes an export (src/publishing/export.js); a video that is uploading right now is left alone.
 const EXPORT_STATES = new Set(['approved', 'scheduled', 'failed', 'published']);
 const FOLDER_MAX = 80;
@@ -19,7 +19,7 @@ const FOLDER_MAX = 80;
 export const PHONE_LIMITED = Object.freeze([]);
 
 const act = (kind, row) => Object.freeze({ kind, postId: row.id, key: row.platform, at: row.scheduled_at ?? null });
-const result = (primary, secondary = null, exportToo = false) => Object.freeze({ primary, secondary, exportToo });
+const result = (primary, secondary = null, exportToo = false) => Object.freeze({ primary, secondary, more: NONE.more, exportToo });
 
 /**
  * May the video's waiting posts be moved to a new time? The server (publisher.js reschedule) moves EVERY scheduled or missed post of the video,
@@ -35,7 +35,35 @@ export const moveAllowed = (posts, currentApprovalId) => Boolean(currentApproval
  * Change time, Choose a new time and Try again need `currentApprovalId` to be that one; the two that move a time also need `canMove`
  * (moveAllowed over the whole video). exportToo = Export for a manual upload makes sense here.
  */
-export function actionsOf(row, say, { currentApprovalId = null, canMove = false } = {}) {
+export function actionsOf(row, say, opts = {}) {
+  const base = mainActions(row, say, opts);
+  const list = moreOf(row, say, opts, base);
+  return list.length ? Object.freeze({ ...base, more: Object.freeze(list) }) : base;
+}
+
+// A post that waits, missed its time or ended can be cancelled; the server (publisher.js cancelPost) takes these four states.
+const CANCELLABLE = new Set(['scheduled', 'held_for_review', 'failed', 'missed']);
+// The cases (states.model.js) in which a plain Cancel is right; an unknown case gets no button.
+const CANCEL_CASES = new Set(['', 'paused', 'exportOnly', 'approvedAgain']);
+
+/**
+ * The buttons after the first two (none of them sends the video): Cancel this post, Check the platform (the app's reading of the account,
+ * not for a post he recorded by hand, and not while it is already checking), and I posted it myself on a failed post. Cancel and the link
+ * need the video's current approval: without one, cancelling the last waiting post would set the video to approved with none.
+ */
+function moreOf(row, say, { currentApprovalId = null } = {}, base) {
+  if (!row?.id) return [];
+  const approved = Boolean(currentApprovalId);
+  const failed = row.state === 'failed' && say === '';
+  const look = row.state === 'needs_reconciliation' && (say === 'look' || say === 'lookBlocked');
+  return [
+    failed && approved ? act('postedMyself', row) : null,
+    (failed || look) && row.mode !== 'manual' ? act('checkPlatform', row) : null,
+    approved && CANCELLABLE.has(row.state) && CANCEL_CASES.has(say) && base.primary?.kind !== 'cancelPost' ? act('cancelPost', row) : null,
+  ].filter(Boolean);
+}
+
+function mainActions(row, say, { currentApprovalId = null, canMove = false } = {}) {
   if (!row?.id) return NONE;
   const mine = Boolean(currentApprovalId) && row.approval_id === currentApprovalId;
   const askFirst = () => Object.freeze({ ...act('tryAgain', row), ask: true }); // a missed post never goes out from one press
@@ -66,10 +94,22 @@ export function actionsOf(row, say, { currentApprovalId = null, canMove = false 
 }
 
 /** The action of this kind on this platform's row, or null. */
-export const findAction = (entries, kind, key) => entries.flatMap((e) => [e.act?.primary, e.act?.secondary]).find((a) => a && a.kind === kind && a.key === key) ?? null;
+export const buttonsOf = (act) => [act?.primary, act?.secondary, ...(act?.more ?? [])].filter(Boolean);
+export const findAction = (entries, kind, key) => entries.flatMap((e) => buttonsOf(e.act)).find((a) => a && a.kind === kind && a.key === key) ?? null;
 
 /** Export for a manual upload: an approved video with a render, in a state the server exports, and a post that did not go out by itself. */
-export const exportOffered = ({ itemState, approvalId, renderId, entries }) => Boolean(approvalId && renderId && EXPORT_STATES.has(itemState) && entries.some((e) => e.act?.exportToo));
+export const exportOffered = ({ itemState, approvalId, renderId, entries }) => Boolean(approvalId && renderId && EXPORT_STATES.has(itemState) && (!entries.length || entries.some((e) => e.act?.exportToo)));
+
+/**
+ * I posted it myself, before any post of its own: one offer per target platform with no post row (or only a cancelled one), on an approved
+ * video with a render. The server (publisher.js recordManualPost) records a link and refuses a platform that already has a post.
+ * postId null = there is no post yet. targets = the platforms the video is meant for.
+ */
+export const manualOffers = ({ itemState, approvalId, renderId, targets = [], entries = [] }) => Object.freeze(
+  approvalId && renderId && itemState === 'approved'
+    ? PLATFORM_ORDER.filter((k) => targets.includes(k) && entries.every((e) => e.key !== k || e.state === 'cancelled'))
+      .map((k) => Object.freeze({ kind: 'postedMyself', postId: null, key: k, at: null }))
+    : []);
 
 /**
  * What a press of Save the new time does, before anything is sent (the older screen's rule: a day and a time that have passed are refused):

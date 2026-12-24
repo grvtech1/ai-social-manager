@@ -86,9 +86,10 @@ const REQUEST_ERRORS = Object.freeze({ slot: P.slotPassed });
  * The one main button: { label, disabled, reason, mode: 'now' | 'scheduled', body } from the rows that are On and can post,
  * the When choice ('slot' | 'now' | 'pick'), the slot or the picked { date, time }, and the approval this screen saw
  * (sent as expectedApprovalId, so a version changed meanwhile is refused by the server). body is null when the button is off.
+ * trial = 'MANUAL' | 'SS_PERFORMANCE' | null (a normal Reel): sent as instagramTrial, and only when Instagram is on.
  * captionDirty = a caption is typed but not saved: posting would send the old words, so the button waits for Save or Cancel.
  */
-export function mainAction({ rows, choice = 'slot', slot = null, picked = null, tz, now = Date.now(), approvalId = null, captionDirty = false, noOk = P.noOk }) {
+export function mainAction({ rows, choice = 'slot', slot = null, picked = null, tz, now = Date.now(), approvalId = null, captionDirty = false, noOk = P.noOk, trial = null }) {
   const keys = PLATFORM_ORDER.filter((k) => rows.some((r) => r.key === k && r.on && r.canPost));
   const mode = choice === 'now' ? 'now' : 'scheduled';
   if (!keys.length) return Object.freeze({ label: P.chooseWhere, disabled: true, reason: P.turnOnOne, mode, body: null });
@@ -98,7 +99,7 @@ export function mainAction({ rows, choice = 'slot', slot = null, picked = null, 
   const off = (reason) => Object.freeze({ label, disabled: true, reason, mode, body: null });
   if (captionDirty) return off(P.saveCaptionFirst);
   if (!approvalId) return off(noOk);
-  const req = buildPublishRequest({ choice, slot, picked, platforms: keys, tz, now });
+  const req = buildPublishRequest({ choice, slot, picked, platforms: keys, trial: keys.includes('instagram') ? trial : null, tz, now });
   if (req.error) return off(REQUEST_ERRORS[req.field] ?? req.error);
   return Object.freeze({ label, disabled: false, reason: '', mode, body: Object.freeze({ ...req.body, expectedApprovalId: approvalId }) });
 }

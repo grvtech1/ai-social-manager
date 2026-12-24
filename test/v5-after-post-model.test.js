@@ -69,13 +69,14 @@ test('every action names the post and the platform it acts on', () => {
   assert.deepEqual({ ...e.act.secondary }, { kind: 'tryAgain', postId: 'px', key: 'instagram', at: '2026-12-07T03:00:00Z', ask: true });
   assert.equal(findAction([e], 'tryAgain', 'instagram'), e.act.secondary);
   assert.equal(findAction([e], 'tryAgain', 'youtube'), null);
-  assert.equal(findAction([e], 'cancelPost', 'instagram'), null);
+  assert.equal(findAction([e], 'cancelPost', 'instagram'), e.act.more[0], 'a missed post can also be cancelled');
+  assert.equal(findAction([e], 'checkPlatform', 'instagram'), null);
 });
 
 test('an unknown state or an unknown case never gets an action, whatever else is true', () => {
-  assert.deepEqual({ ...actionsOf({ state: 'nope', approval_id: 'a1', id: 'p' }, '', { currentApprovalId: 'a1' }) }, { primary: null, secondary: null, exportToo: false });
-  assert.deepEqual({ ...actionsOf({ state: 'failed', approval_id: 'a1', id: 'p' }, 'surprise', { currentApprovalId: 'a1' }) }, { primary: null, secondary: null, exportToo: false });
-  assert.deepEqual({ ...actionsOf(null, '', {}) }, { primary: null, secondary: null, exportToo: false });
+  assert.deepEqual({ ...actionsOf({ state: 'nope', approval_id: 'a1', id: 'p' }, '', { currentApprovalId: 'a1' }) }, { primary: null, secondary: null, more: [], exportToo: false });
+  assert.deepEqual({ ...actionsOf({ state: 'failed', approval_id: 'a1', id: 'p' }, 'surprise', { currentApprovalId: 'a1' }) }, { primary: null, secondary: null, more: [], exportToo: false });
+  assert.deepEqual({ ...actionsOf(null, '', {}) }, { primary: null, secondary: null, more: [], exportToo: false });
 });
 
 test('entries and actions are frozen', () => {
@@ -101,7 +102,8 @@ test('Export for a manual upload: only for an approved video that has a render a
   assert.equal(exportOffered({ ...base, approvalId: null }), false);
   assert.equal(exportOffered({ ...base, renderId: null }), false);
   assert.equal(exportOffered({ ...base, entries: [one(post({ state: 'scheduled' }))] }), false);
-  assert.equal(exportOffered({ ...base, entries: [] }), false);
+  assert.equal(exportOffered({ ...base, entries: [] }), true, 'before the first post there is no row, and Export is still offered');
+  assert.equal(exportOffered({ ...base, entries: [], itemState: 'review_required' }), false);
 });
 
 test('the sentences that sent him to the video page now name the buttons that are here', () => {

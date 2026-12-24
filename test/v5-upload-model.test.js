@@ -1,0 +1,85 @@
+// UI3 build order item 2 (upload): the extra buttons of a post (cancel, check the platform, I posted it myself on a failed post), the
+// "I posted it myself" offer for an approved video with no post yet, and the Trial Reel / cover request rules. Pure models only.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { postStates } from '../public/v5/features/post/states.model.js';
+import { findAction, manualOffers } from '../public/v5/features/post/after-post.model.js';
+import { mainAction } from '../public/v5/features/post/post.model.js';
+import { TZ, NOW } from './v5-after-post-standin.mjs';
+
+const post = (over = {}) => ({ id: 'p1', platform: 'youtube', state: 'published', version_id: 'v2', approval_id: 'a1', scheduled_at: '2026-12-10T11:00:00Z', ...over });
+const OK = Object.freeze({ id: 'a1', revoked_at: null, revoked_reason: null });
+const revoked = { id: 'a1', revoked_at: '2026-12-07T00:00:00Z', revoked_reason: 'cover changed after approval' };
+const one = (row, over = {}) => postStates({ posts: [row], approvals: [OK], versionId: 'v2', currentApprovalId: 'a1', tz: TZ, now: NOW, ...over })[0];
+const more = (row, over) => one(row, over).act.more.map((a) => a.kind);
+
+test('a failed post can be cancelled, checked on the platform, or marked as posted by hand', () => {
+  assert.deepEqual(more(post({ state: 'failed' })), ['postedMyself', 'checkPlatform', 'cancelPost']);
+  assert.deepEqual(more(post({ state: 'failed', mode: 'manual' })), ['postedMyself', 'cancelPost'], 'a manual post has nothing to check');
+});
+
+test('a waiting, missed or held post can be cancelled, and only while the video has an approval', () => {
+  assert.deepEqual(more(post({ state: 'scheduled' })), ['cancelPost']);
+  assert.deepEqual(more(post({ state: 'missed' })), ['cancelPost']);
+  assert.deepEqual(more(post({ state: 'scheduled' }), { paused: true }), ['cancelPost']);
+  const approvedAgain = { approvals: [revoked, { id: 'a2', revoked_at: null }], currentApprovalId: 'a2' };
+  assert.deepEqual(more(post({ state: 'held_for_review' }), approvedAgain), ['cancelPost']);
+  // no approval at all: cancelling the last waiting post would set the video to approved without one
+  assert.deepEqual(more(post({ state: 'scheduled' }), { approvals: [revoked], currentApprovalId: null }), []);
+  assert.deepEqual(more(post({ state: 'held_for_review' }), { approvals: [revoked], currentApprovalId: null }), []);
+});
+
+test('the stuck post keeps its one Cancel button and does not get a second one', () => {
+  const e = one(post({ state: 'scheduled' }), { approvals: [revoked], currentApprovalId: 'a2' });
+  assert.equal(e.act.primary.kind, 'cancelPost');
+  assert.deepEqual(e.act.more, []);
+});
+
+test('Check the platform: a failed post, and a post he must look at while the app is not checking it', () => {
+  assert.deepEqual(more(post({ state: 'needs_reconciliation', needsManualCheck: true })), ['checkPlatform']);
+  assert.deepEqual(more(post({ state: 'needs_reconciliation', needsManualCheck: true, retryBlocked: true })), ['checkPlatform']);
+  assert.deepEqual(more(post({ state: 'needs_reconciliation', needsManualCheck: true, checking: true })), []);
+  assert.deepEqual(more(post({ state: 'needs_reconciliation' })), []);
+});
+
+test('posts that are over, running or live get no extra button', () => {
+  for (const state of ['published', 'uploading', 'processing_remote', 'uploaded_private', 'cancelled', 'pending', 'something_new']) assert.deepEqual(more(post({ state })), [], state);
+});
+
+test('a failed post with no approval to post with gets no extra button', () => {
+  assert.deepEqual(more(post({ state: 'failed' }), { approvals: [revoked], currentApprovalId: null, itemState: 'review_required' }), []);
+});
+
+test('findAction finds a button in the extra list too', () => {
+  const entries = [{ ...one(post({ state: 'failed' })) }];
+  assert.equal(findAction(entries, 'cancelPost', 'youtube').postId, 'p1');
+  assert.equal(findAction(entries, 'checkPlatform', 'youtube').kind, 'checkPlatform');
+  assert.equal(findAction(entries, 'checkPlatform', 'instagram'), null);
+});
+
+test('I posted it myself before any post: each target platform without a post of its own, on an approved video with a render', () => {
+  const base = { itemState: 'approved', approvalId: 'a1', renderId: 'r1', targets: ['youtube', 'instagram', 'facebook'], entries: [] };
+  assert.deepEqual(manualOffers(base).map((a) => [a.kind, a.key, a.postId]), [['postedMyself', 'instagram', null], ['postedMyself', 'youtube', null], ['postedMyself', 'facebook', null]]);
+  assert.deepEqual(manualOffers({ ...base, targets: ['youtube'] }).map((a) => a.key), ['youtube']);
+  const failedYt = [one(post({ state: 'failed' }))];
+  assert.deepEqual(manualOffers({ ...base, entries: failedYt }).map((a) => a.key), ['instagram', 'facebook'], 'a platform with a post row uses that row\'s own buttons');
+  const cancelledYt = [one(post({ state: 'cancelled' }))];
+  assert.ok(manualOffers({ ...base, entries: cancelledYt }).some((a) => a.key === 'youtube'), 'a cancelled post does not block a hand-posted link');
+  for (const bad of [{ approvalId: null }, { renderId: null }, { itemState: 'review_required' }, { itemState: 'uploading' }, { itemState: 'published' }, { targets: [] }, { targets: ['tiktok'] }]) {
+    assert.deepEqual(manualOffers({ ...base, ...bad }), [], JSON.stringify(bad));
+  }
+  assert.ok(Object.isFrozen(manualOffers(base)));
+  assert.ok(manualOffers(base).every(Object.isFrozen));
+});
+
+const rows = [{ key: 'instagram', on: true, canPost: true }, { key: 'youtube', on: true, canPost: true }];
+const go = (extra = {}) => mainAction({ rows, choice: 'now', tz: TZ, now: NOW, approvalId: 'a1', ...extra });
+
+test('a Trial Reel choice goes into the publish request only when Instagram is on', () => {
+  assert.equal(go().body.instagramTrial, undefined, 'no choice: a normal Reel');
+  assert.equal(go({ trial: 'MANUAL' }).body.instagramTrial, 'MANUAL');
+  assert.equal(go({ trial: 'SS_PERFORMANCE' }).body.instagramTrial, 'SS_PERFORMANCE');
+  assert.equal(go({ trial: null }).body.instagramTrial, undefined);
+  const igOff = [{ key: 'instagram', on: false, canPost: true }, { key: 'youtube', on: true, canPost: true }];
+  assert.equal(go({ rows: igOff, trial: 'MANUAL' }).body.instagramTrial, undefined, 'a choice that is out of sight is never sent');
+});
