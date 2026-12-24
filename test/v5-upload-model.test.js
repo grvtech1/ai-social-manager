@@ -121,3 +121,22 @@ test('the main button and the done line say Trial Reel when one was chosen', asy
   assert.match(doneText({ platforms: ['instagram', 'youtube'], mode: 'now', trial: 'SS_PERFORMANCE' }), /Instagram Trial Reel/);
   assert.doesNotMatch(doneText({ platforms: ['instagram', 'youtube'], mode: 'now' }), /Trial/);
 });
+
+const HINT_SEND = 'Reconciliation: no matching Reel exists on the account. Nothing was sent now. Press Try again if you want to send it.';
+const HINT_GO = 'The Reel is on Facebook but not published yet. Nothing was sent now. Press Try again if you want it to go on.';
+
+test('what a look found is shown on the post: plain words, when it was looked, only on a post that waits for him', async () => {
+  const { lookedOf } = await import('../public/v5/features/post/after-post.model.js');
+  const at = (state, hint, updated = '2026-12-07T04:00:00Z') => post({ state, recovery_hint: hint, updated_at: updated });
+  const failed = lookedOf(at('failed', HINT_SEND), { tz: TZ, now: NOW });
+  assert.match(failed.text, /The video is not there\. Nothing was sent\. Press Try again to send it\./);
+  assert.equal(failed.when, 'Looked Today 09:30');
+  assert.match(lookedOf(at('needs_reconciliation', HINT_GO), { tz: TZ, now: NOW }).text, /Part of the upload is already there\. Nothing was sent\. Press Try again to continue it\./);
+  assert.doesNotMatch(JSON.stringify(failed), /Reconciliation|Facebook could not/, 'the server\'s own words are not shown');
+  for (const state of ['published', 'scheduled', 'missed', 'cancelled', 'uploading']) assert.equal(lookedOf(at(state, HINT_SEND), { tz: TZ, now: NOW }), null, state);
+  assert.equal(lookedOf(at('failed', 'Something else went wrong.'), { tz: TZ, now: NOW }), null);
+  assert.equal(lookedOf(at('failed', null), { tz: TZ, now: NOW }), null);
+  assert.equal(lookedOf(at('failed', HINT_SEND, 'not a date'), { tz: TZ, now: NOW }).when, 'Looked');
+  const entry = one(at('failed', HINT_SEND));
+  assert.match(entry.looked.text, /Press Try again to send it/);
+});

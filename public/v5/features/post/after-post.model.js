@@ -95,6 +95,22 @@ function mainActions(row, say, { currentApprovalId = null, canMove = false } = {
   }
 }
 
+// The ends of the hints a look-only check writes (src/publishing/publisher.js reconcilePost): they say which of the two it found.
+const LOOKED = Object.freeze([[/Nothing was sent now\. Press Try again if you want to send it\.$/, 'notThere'], [/Nothing was sent now\. Press Try again if you want it to go on\.$/, 'partly']]);
+
+/**
+ * What his "Check the platform" found, for the row of a post that still waits for him: { text, when } or null. Plain words by what was found;
+ * `when` = 'Looked Today 09:30' (the post's last change, in the publishing time zone). The server's own sentence is never shown.
+ */
+export function lookedOf(row, { tz, now = Date.now() } = {}) {
+  if (!['failed', 'needs_reconciliation'].includes(row?.state) || typeof row.recovery_hint !== 'string') return null;
+  const found = LOOKED.find(([re]) => re.test(row.recovery_hint.trim()));
+  if (!found) return null;
+  const ms = Date.parse(row.updated_at ?? '');
+  const at = Number.isFinite(ms) ? whenLabel(localParts(ms, tz), { now, tz }) : '';
+  return Object.freeze({ text: afterPost.looked[found[1]], when: at ? afterPost.looked.when.replace('{when}', at) : 'Looked' });
+}
+
 /** The action of this kind on this platform's row, or null. */
 export const buttonsOf = (act) => [act?.primary, act?.secondary, ...(act?.more ?? [])].filter(Boolean);
 export const findAction = (entries, kind, key) => entries.flatMap((e) => buttonsOf(e.act)).find((a) => a && a.kind === kind && a.key === key) ?? null;

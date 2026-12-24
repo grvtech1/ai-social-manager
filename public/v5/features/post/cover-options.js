@@ -31,19 +31,27 @@ export const newRunSince = (answer, baseRun) => {
   return Boolean(newest?.run) && newest.run !== baseRun && Array.isArray(newest.candidates) && newest.candidates.length > 0;
 };
 
+/** What is in the options box now: { line, badge, prop, frames, looks, same } (strings, and the ticked looks), or null when the box has no fields. */
+export function formOf(root) {
+  const val = (name) => root.querySelector(`[name=${name}]`)?.value;
+  if (val('line') === undefined) return null;
+  return { line: val('line'), badge: val('badge') ?? '', prop: val('prop') ?? '', frames: val('frames') ?? '3', looks: [...root.querySelectorAll('[name=look]:checked')].map((b) => b.value), ...(root.querySelector('[name=same]') ? { same: Boolean(root.querySelector('[name=same]').checked) } : {}) }; // no box for it yet: it starts ticked
+}
+
 /**
  * The options form in a closed box. latest = the newest covers' run from the answer ({ run, line, badge, prop, reusable }) or null;
- * line = the words to start with when there are no covers yet. The page sets the button's working state itself (MAKE_LABELS), so a redraw never loses his typing.
+ * typed = formOf() of the box being replaced: what he typed is kept. line = the words to start with when there are no covers yet. The page sets the button's working state itself (MAKE_LABELS), so a redraw never loses his typing.
  */
-export function coverOptionsView({ line = '', latest = null } = {}) {
-  const props = W.props.map((p) => html`<option value="${p.value}"${p.value === (latest?.prop ?? '') ? html` selected` : ''}>${p.label}</option>`);
-  const sameOn = Boolean(latest?.reusable); // ticked from the start: the frames are the old ones, so the number does not apply
-  const frames = FRAMES.map((n) => html`<option value="${n}"${n === 3 ? html` selected` : ''}>${n}</option>`);
-  const looks = Object.entries(LOOKS).map(([k, label]) => html`<label class="check"><input type="checkbox" name="look" value="${k}" checked> <span>${label}</span></label>`);
-  const same = latest?.reusable ? html`<label class="check"><input type="checkbox" name="same" checked> <span>${W.same}</span></label>` : '';
+export function coverOptionsView({ line = '', latest = null, typed = null } = {}) {
+  const t = typed ?? {};
+  const props = W.props.map((p) => html`<option value="${p.value}"${p.value === (t.prop ?? latest?.prop ?? '') ? html` selected` : ''}>${p.label}</option>`);
+  const sameOn = Boolean(latest?.reusable) && t.same !== false; // ticked from the start: the frames are the old ones, so the number does not apply
+  const frames = FRAMES.map((n) => html`<option value="${n}"${n === Number(t.frames ?? 3) ? html` selected` : ''}>${n}</option>`);
+  const looks = Object.entries(LOOKS).map(([k, label]) => html`<label class="check"><input type="checkbox" name="look" value="${k}"${!t.looks || t.looks.includes(k) ? html` checked` : ''}> <span>${label}</span></label>`);
+  const same = latest?.reusable ? html`<label class="check"><input type="checkbox" name="same"${sameOn ? html` checked` : ''}> <span>${W.same}</span></label>` : '';
   return html`<details class="cvopt"><summary>${W.summary}</summary><div class="cvform">
-<label class="fl" for="cvo-line">${W.line}</label><input class="in" id="cvo-line" name="line" type="text" autocomplete="off" value="${latest?.line || line}"><p class="d">${W.lineHelp}</p>
-<label class="fl" for="cvo-badge">${W.badge}</label><input class="in" id="cvo-badge" name="badge" type="text" autocomplete="off" value="${latest?.badge ?? ''}"><p class="d">${W.badgeHelp}</p>
+<label class="fl" for="cvo-line">${W.line}</label><input class="in" id="cvo-line" name="line" type="text" autocomplete="off" value="${t.line ?? (latest?.line || line)}"><p class="d">${W.lineHelp}</p>
+<label class="fl" for="cvo-badge">${W.badge}</label><input class="in" id="cvo-badge" name="badge" type="text" autocomplete="off" value="${t.badge ?? latest?.badge ?? ''}"><p class="d">${W.badgeHelp}</p>
 <label class="fl" for="cvo-prop">${W.prop}</label><select class="in" id="cvo-prop" name="prop">${props}</select>
 <label class="fl" for="cvo-frames">${W.frames}</label><select class="in" id="cvo-frames" name="frames"${sameOn ? html` disabled` : ''}>${frames}</select>
 <fieldset class="cvlooks"><legend>${W.looks}</legend>${looks}</fieldset>${same}

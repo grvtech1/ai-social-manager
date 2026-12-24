@@ -35,7 +35,7 @@ test('Check the platform: one request for the post, then the video is read again
   const { server, flow } = setup([row()]);
   await flow.press(act('checkPlatform'));
   assert.deepEqual(order(server), ['POST /api/posts/p1/reconcile', 'GET /api/content/c1']);
-  assert.equal(flow.state().done, 'The app is looking at YouTube. Nothing is sent. Open this screen again in a minute to see what it found.');
+  assert.equal(flow.state().done, 'The app is looking at YouTube. Nothing is sent. What it finds shows on this post when you open this screen again in a minute.');
   assert.equal(flow.state().step, null);
   assert.equal(server.posts[0].state, 'failed', 'checking changes nothing by itself');
   assert.deepEqual(server.calls[0].body, { lookOnly: true }, 'the check asks for a look only');

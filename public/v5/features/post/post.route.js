@@ -13,7 +13,7 @@ import { createDraftWriter } from '../../core/draft-writer.js';
 import { coverChoices, coverLine, coverUndo } from './cover.model.js';
 import { createCoverMaker } from './cover-maker.js';
 import { trialView, trialPick } from './trial.view.js';
-import { coverRequest, coverOptionsView, newRunSince, MAKE_LABELS } from './cover-options.js';
+import { coverRequest, coverOptionsView, newRunSince, formOf, MAKE_LABELS } from './cover-options.js';
 import { postTopView, headView, platformsView, whenView, previewView, captionView, coverView } from './post.view.js';
 import { loadPost, loadCovers, loadCoverPicks, postApi } from './post.api.js';
 import { createAfterWire } from './after-post.wire.js';
@@ -100,7 +100,7 @@ export async function mount(view, route) {
     const key = `${Boolean(st.data.renderId)}:${Boolean(latestRun()?.reusable)}`;
     if (box.dataset.key !== key) {
       const open = box.querySelector('details')?.open;
-      box.innerHTML = st.data.renderId ? String(coverOptionsView({ line: coverLine(st.data.pkg, st.data.title), latest: latestRun() })) : '';
+      box.innerHTML = st.data.renderId ? String(coverOptionsView({ line: coverLine(st.data.pkg, st.data.title), latest: latestRun(), typed: formOf(box) })) : '';
       box.dataset.key = key;
       if (open) box.querySelector('details').open = true;
     }

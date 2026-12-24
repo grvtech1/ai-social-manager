@@ -192,3 +192,11 @@ test('the link question for a platform with no post names that platform and asks
   assert.match(markup, /Did you post it on YouTube yourself\?/);
   assert.match(markup, /<input class="in" id="after-url" type="url"/);
 });
+
+test('a look that found something shows on that post\'s row, escaped, with when it was looked', () => {
+  const hint = 'Reconciliation: <b>x</b> Nothing was sent now. Press Try again if you want to send it.';
+  const markup = draw([post({ recovery_hint: hint, updated_at: '2026-12-07T04:00:00Z' })]);
+  assert.match(markup, /<span class="d pa-look">The app looked at the platform\. The video is not there\. Nothing was sent\. Press Try again to send it\. Looked Today 09:30<\/span>/);
+  assert.doesNotMatch(markup, /<b>x<\/b>/);
+  assert.doesNotMatch(draw([post({ recovery_hint: null })]), /pa-look/);
+});

@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { coverRequest, coverOptionsView, newRunSince, LOOKS, FRAMES } from '../public/v5/features/post/cover-options.js';
+import { coverRequest, coverOptionsView, newRunSince, formOf, LOOKS, FRAMES } from '../public/v5/features/post/cover-options.js';
 import { createCoverMaker } from '../public/v5/features/post/cover-maker.js';
 import { postApi } from '../public/v5/features/post/post.api.js';
 
@@ -102,4 +102,27 @@ test('covers still being made: the refusal is shown in his words, the old covers
   assert.match(seen.at(-1).error, /Covers are still being made for this video\. Wait until they are ready/);
   await maker.click({ badge: 'X' }); // the button works again
   assert.equal(seen.filter((s) => s.making).length, 2);
+});
+
+test('words typed while the first covers are made survive the rebuild of the box', () => {
+  const typed = { line: 'My new words', badge: '3 CHECKS', prop: 'robot', frames: '4', looks: ['blast'], same: false };
+  const markup = String(coverOptionsView({ line: 'Fallback', latest: { run: 'r1', line: 'Old', badge: '', prop: '', reusable: true }, typed }));
+  assert.match(markup, /name="line"[^>]*value="My new words"/);
+  assert.match(markup, /name="badge"[^>]*value="3 CHECKS"/);
+  assert.match(markup, /<option value="robot" selected>/);
+  assert.match(markup, /<option value="4" selected>/);
+  assert.equal([...markup.matchAll(/name="look"[^>]* checked/g)].length, 1);
+  assert.match(markup, /name="look" value="blast" checked/);
+  assert.doesNotMatch(markup, /name="same" checked/, 'he unticked it: it stays unticked');
+  assert.doesNotMatch(markup, /name="frames" disabled/, 'same frames are off, so the number applies');
+});
+
+test('formOf reads the box as it is, and nothing from an empty box', () => {
+  const field = (v) => ({ value: v });
+  const els = { line: field('A'), badge: field('B'), prop: field('lock'), frames: field('2'), same: { checked: false } };
+  const root = { querySelector: (sel) => els[/name=(\w+)/.exec(sel)?.[1]] ?? null, querySelectorAll: () => [{ value: 'pro' }, { value: 'depth' }] };
+  assert.deepEqual(formOf(root), { line: 'A', badge: 'B', prop: 'lock', frames: '2', looks: ['pro', 'depth'], same: false });
+  const noSame = { ...els }; delete noSame.same;
+  assert.equal('same' in formOf({ ...root, querySelector: (sel) => noSame[/name=(\w+)/.exec(sel)?.[1]] ?? null }), false, 'no box for it yet: it starts ticked when it appears');
+  assert.equal(formOf({ querySelector: () => null, querySelectorAll: () => [] }), null);
 });

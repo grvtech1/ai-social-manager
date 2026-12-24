@@ -62,7 +62,13 @@ export const afterPost = Object.freeze({
     nothingMoved: 'No waiting post was moved. Open this screen again to see where it stands.',
   }),
   tryAgain: Object.freeze({ done: 'Queued again on {name}.' }),
-  checkPlatform: Object.freeze({ done: 'The app is looking at {name}. Nothing is sent. Open this screen again in a minute to see what it found.' }),
+  checkPlatform: Object.freeze({ done: 'The app is looking at {name}. Nothing is sent. What it finds shows on this post when you open this screen again in a minute.' }),
+  // What a look found, on the post's row (the server's own words are not shown).
+  looked: Object.freeze({
+    notThere: 'The app looked at the platform. The video is not there. Nothing was sent. Press Try again to send it.',
+    partly: 'The app looked at the platform. Part of the upload is already there. Nothing was sent. Press Try again to continue it.',
+    when: 'Looked {when}',
+  }),
   sendAgain: Object.freeze({
     title: 'Send it to {name} again?',
     say: 'Look at {name} first. If the video is already there, it would be posted a second time. Only send it again if it is not there.',

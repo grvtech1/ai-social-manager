@@ -5,7 +5,7 @@ import { STRINGS, fmt } from '../../strings/en.js';
 import { afterPost } from '../../strings/en.after-post.js';
 import { postExtra } from '../../strings/en.post-extra.js';
 import { PLATFORM_ORDER, ON_PLATFORM_STATES, whenLabel } from './post.model.js';
-import { actionsOf, moveAllowed } from './after-post.model.js';
+import { actionsOf, moveAllowed, lookedOf } from './after-post.model.js';
 
 const P = STRINGS.post;
 const S = STRINGS.postStates;
@@ -113,7 +113,7 @@ export function postStates({ posts = [], approvals = [], versionId = null, curre
     const act = actionsOf(row, text.say, { currentApprovalId, canMove });
     // Where Choose a new time is a button of this row, the line points at it instead of at "below".
     const todo = act.primary?.kind === 'chooseTime' ? afterPost.says.missed : act.primary?.ask ? afterPost.says.missedTry : text.todo;
-    return [Object.freeze({ key, name: P.rowName[key], postId: row.id, state: row.state, sent, earlier, ...text, todo, act })];
+    return [Object.freeze({ key, name: P.rowName[key], postId: row.id, state: row.state, sent, earlier, ...text, todo, act, looked: lookedOf(row, { tz, now }) })];
   }));
 }
 

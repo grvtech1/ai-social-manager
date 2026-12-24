@@ -20,6 +20,6 @@ export function statesView(entries, after = null) {
     if (!after?.canExport && !after?.manual?.length) return '';
     return html`<section class="box pstates" aria-label="${afterPost.upload.heading}"><h3 class="sh">${afterPost.upload.heading}</h3><p class="d">${afterPost.upload.say}</p>${afterView(after)}</section>`;
   }
-  const rows = entries.map((e) => html`<div class="pl"><span class="lg lg-${e.key}">${icon(LOGO[e.key])}</span><div><b>${e.name}</b><span class="d">${pointed(e.todo, after?.contentId)}</span>${rowButtons(e, after)}</div><div class="rt"><span class="chip ${e.tone}">${e.word}</span></div></div>`);
+  const rows = entries.map((e) => html`<div class="pl"><span class="lg lg-${e.key}">${icon(LOGO[e.key])}</span><div><b>${e.name}</b><span class="d">${pointed(e.todo, after?.contentId)}</span>${e.looked ? html`<span class="d pa-look">${e.looked.text} ${e.looked.when}</span>` : ''}${rowButtons(e, after)}</div><div class="rt"><span class="chip ${e.tone}">${e.word}</span></div></div>`);
   return html`<section class="box pstates" aria-label="${S.heading}"><h3 class="sh">${S.heading}</h3><div class="plats">${rows}</div>${after ? afterView(after) : ''}</section>`;
 }
