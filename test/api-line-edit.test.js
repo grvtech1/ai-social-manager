@@ -12,6 +12,7 @@ import { validatePackage } from '../src/content/package-schema.js';
 import { RECORDING_PROVIDER } from '../src/content/recording-origin.js';
 import { createRouter, fail } from '../src/web/http.js';
 import { registerLineEdit } from '../src/web/api-line-edit.js';
+import { registerLooks } from '../src/web/api-looks.js';
 import { phoneBlocked } from '../src/web/phone.js';
 import { quiet } from './p1b-fixtures.js';
 import { approvalState, approveAndSchedule, setupScript } from './looks-make-helpers.js';
@@ -38,6 +39,7 @@ const withScene = (id, extra) => (p) => ({ ...p, scenes: p.scenes.map((s) => (s.
 function setup(opts) {
   const f = setupScript(opts);
   const router = createRouter();
+  registerLooks(router, { db: f.db, getSettings: () => f.settings });
   registerLineEdit(router, { db: f.db, getSettings: () => f.settings, secrets: { has: () => false }, log: quiet });
   const put = (lineId, body, o) => call(router, 'PUT', `/api/content/${f.item.id}/lines/${lineId}`, body, o);
   const edit = (lineId, words, extra = {}, o) => put(lineId, { words, versionId: currentVersion(f.db, f.item.id).id, ...extra }, o);
@@ -117,6 +119,8 @@ test('a refusal writes nothing', async () => {
 
 test('the limits are 2 and 400 letters after trimming', async () => {
   const f = setup();
+  const short = await f.edit('s3', ' a ');
+  assert.equal(short.body.error.message, 'Write a few words.');
   assert.equal((await f.edit('s3', ' ok ')).status, 200);
   assert.equal((await f.edit('s3', 'y'.repeat(400))).status, 200);
 });
@@ -240,4 +244,14 @@ test('a video that waits for his recording keeps the new words and says what it 
 test('the phone guard blocks the write and not a read', () => {
   assert.equal(phoneBlocked('PUT', '/api/content/cnt_1/lines/s3'), true);
   assert.equal(phoneBlocked('GET', '/api/content/cnt_1/lines/s3'), false);
+});
+
+test('the Script screen reads the version it shows from the looks answer, so it can send it back', async () => {
+  const f = setup();
+  const read = async () => (await call(f.router, 'GET', `/api/content/${f.item.id}/looks`)).body.data;
+  assert.equal((await read()).versionId, currentVersion(f.db, f.item.id).id);
+  await f.edit('s3', WORDS);
+  const d = await read();
+  assert.equal(d.versionId, currentVersion(f.db, f.item.id).id);
+  assert.equal(d.lines.find((l) => l.lineId === 's3').narration, WORDS);
 });

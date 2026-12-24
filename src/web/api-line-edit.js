@@ -36,7 +36,7 @@ const stoppedPosts = (db, contentId) => db.get("SELECT COUNT(*) AS n FROM posts 
 
 function checkedWords(raw) {
   const words = typeof raw === 'string' ? cleanWords(raw) : null;
-  if (words === null || words.length < WORDS_MIN) throw invalid(`Write at least ${WORDS_MIN} letters.`);
+  if (words === null || words.length < WORDS_MIN) throw invalid('Write a few words.');
   if (words.length > WORDS_MAX) throw invalid(`Use ${WORDS_MAX} letters at most.`);
   return words;
 }

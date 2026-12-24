@@ -123,6 +123,7 @@ export function looksView(ctx, contentId, { canWrite, hookAnswers = false }) {
   const lines = pkg ? linesOf(ctx, contentId, version) : Object.freeze([]);
   return Object.freeze({
     script,
+    versionId: version?.id ?? null, // the version whose words the lines show: a hand edit of a line sends it back (api-line-edit.js)
     title: pkg?.topic?.title ?? item.title,
     lang: pkg?.language ?? item.language ?? 'hinglish',
     madeAs: madeAsOf(pkg),
