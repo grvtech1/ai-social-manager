@@ -104,3 +104,13 @@ test('the remake route takes action and object, and a body that is not one is re
   }
   assert.equal(w.jobCount(), 0);
 });
+
+test('the job payload may name its object (kind and key), and nothing else about it', async (t) => {
+  const { prepare } = await import('../src/jobs/engine-reels.js');
+  const w = world(t);
+  const { payload } = await w.remake('gauge', GAUGE);
+  const check = (object) => prepare({ payload: { ...payload, object }, settings: { engineReels: { enabled: true } }, reelsRoot: w.root, _tools: { reelEngineScratchDir: w.scratch }, _env: {} });
+  const notValid = (err) => err.code === 'validation_failed' && /settings are not valid/.test(err.message);
+  for (const bad of [{ type: 'dial', key: payload.object.key }, { type: 'gauge', key: 'XYZ' }, { type: 'gauge', key: payload.object.key, value: -18 }, { type: 'gauge' }, 'gauge']) assert.throws(() => check(bad), notValid, JSON.stringify(bad));
+  try { check(payload.object); } catch (err) { assert.equal(notValid(err), false, 'the payload is read; the engine copy may still refuse the scene'); }
+});
