@@ -1,6 +1,6 @@
 // App v5 P1C (PR C4): the Edit screen's state from the API answers (public/v5/features/edit/edit.data.js). Pure and
 // immutable: which state the screen is in (no take, waiting, not lines, ready), the draft, the take, the pause rules,
-// approval and scheduled posts, the render block, whether the AI pass runs on open, the captions choice and the chips.
+// approval and scheduled posts, the render block, explicit recording cleanup, the captions choice and the chips.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { screenState, withDraft, applyStep, readiness, captionChoice } from '../public/v5/features/edit/edit.data.js';
@@ -58,12 +58,12 @@ test('a stale draft (made on an older version) opens on the current version, so 
   assert.equal(s.mode, 'ready', 'not the dead-end "not split into sentences" page');
   assert.equal(s.draft.stale, true, 'the older-version band with Reset shows');
   assert.equal(s.pkg, current);
-  assert.equal(s.aiCanRun, false);
+  assert.equal(s.cleanup?.canRun ?? false, false);
   assert.equal(screenState(answers({ pkg: oldPkg, versionPkg: current, stale: false })).mode, 'notLines', 'a current draft is still read as it is');
   assert.equal(screenState(answers({ pkg: oldPkg, versionPkg: oldPkg, stale: true })).mode, 'notLines', 'the current version is not lines either');
   // The stale draft's own history, dirty flag and undo steps are not the current version's: none of it shows.
   const old = screenState(answers({ pkg: oldPkg, versionPkg: current, stale: true, dirty: true, rev: 4, history: [{ by: 'ai', why: 'x', applied: true, kind: 'ai-pass' }, { by: 'owner', applied: true }] }));
-  assert.deepEqual([old.aiApplied, old.aiAny, old.draft.history.length, old.draft.dirty, old.draft.canUndo, old.draft.canRedo], [false, false, 0, false, false, false]);
+  assert.deepEqual([old.aiApplied, old.draft.history.length, old.draft.dirty, old.draft.canUndo, old.draft.canRedo], [false, 0, false, false, false]);
   assert.deepEqual([old.draft.rev, old.draft.stale], [4, true], 'Reset still needs the rev');
   assert.equal(screenState(answers({ rev: 4, history: [{ by: 'ai', why: 'x', applied: true, kind: 'ai-pass' }] })).aiApplied, true, 'a current draft keeps its history');
 });
@@ -78,45 +78,27 @@ test('a video with lines on two takes shows the main take (most kept lines) and 
   assert.equal(s.pkg.takePlan.lines.filter((l) => l.takeId === other).length, 1, 'the other take lines stay in the plan');
 });
 
-test('autoRun: the AI first pass runs on open only on the fresh lines version with a never-written draft (rev 0)', () => {
-  assert.equal(screenState(answers({ rev: 0 })).autoRun, true);
-  assert.equal(screenState(answers({ rev: 0, history: [{ by: 'owner', why: '', applied: true }] })).autoRun, false, 'he already edited');
-  assert.equal(screenState(answers({ rev: 0, dirty: true })).autoRun, false);
-  assert.equal(screenState(answers({ rev: 0, pkg: PKG })).autoRun, false, 'cuts or inserts exist already');
-  assert.equal(screenState(answers({ rev: 0, versions: [{ id: 'ver_2', created_by: 'owner', change_note: 'Editor draft applied' }] })).autoRun, false, 'his own applied edit');
-  assert.equal(screenState(answers({ rev: 0, words: [] })).autoRun, false, 'not ready');
-});
-
-test('after a Reset (empty history, rev moved on) the AI pass does not run again on open; "Run AI edit" is offered instead', () => {
-  const afterReset = screenState(answers({ rev: 3 }));
-  assert.equal(afterReset.autoRun, false, 'his Reset is not undone by a new AI pass');
-  assert.equal(afterReset.aiCanRun, true);
-  assert.equal(screenState(answers({ rev: 3, dirty: true })).aiCanRun, false, 'the server runs the pass only on a clean draft');
-  assert.equal(screenState(answers({ rev: 3, stale: true })).aiCanRun, false);
-  assert.equal(screenState(answers({ rev: 3, pkg: PKG })).aiCanRun, false, 'cuts or inserts exist already');
-  assert.equal(screenState(answers({ rev: 3, history: [{ by: 'ai', why: 'x', applied: true, kind: 'ai-pass' }] })).aiCanRun, false, 'the AI edit is in');
-  const script = deepFreeze({ ...freshPkg, generation: { method: 'ai', provider: 'openai' } });
-  assert.equal(screenState(answers({ rev: 3, pkg: script })).aiCanRun, false, 'only a video from his recording');
-});
-
-test('"Run AI edit" only when a sentence is kept and the take has words (the server says "no lines yet" otherwise)', () => {
+test('cleanup needs a recording with a kept sentence and words', () => {
+  assert.equal(screenState(answers({ rev: 3 })).cleanup.canRun, true);
+  assert.equal(screenState(answers({ words: [] })).cleanup.canRun, false);
+  assert.equal(screenState(answers({ pkg: { ...freshPkg, generation: { provider: 'script' } } })).cleanup, null);
   const allDropped = deepFreeze({ ...freshPkg, takePlan: { ...freshPkg.takePlan, lines: freshPkg.takePlan.lines.map((l) => ({ ...l, status: 'dropped' })) } });
   const s = screenState(answers({ rev: 3, pkg: allDropped }));
   assert.equal(s.mode, 'ready', 'the edit still opens');
-  assert.equal(s.aiCanRun, false);
-  assert.equal(s.autoRun, false);
+  assert.equal(s.cleanup?.canRun ?? false, false);
+
   const noTakeId = deepFreeze({ ...freshPkg, takePlan: { ...freshPkg.takePlan, lines: [...freshPkg.takePlan.lines.map((l) => ({ ...l, status: 'dropped' })), { ...freshPkg.takePlan.lines[0], id: 'lx', takeId: null }] } });
-  assert.equal(screenState(answers({ rev: 3, pkg: noTakeId })).aiCanRun, false, 'a kept line needs its take');
-  assert.equal(screenState(answers({ rev: 3 })).aiCanRun, true);
+  assert.equal(screenState(answers({ rev: 3, pkg: noTakeId })).cleanup.canRun, false, 'a kept line needs its take');
+  assert.equal(screenState(answers({ rev: 3 })).cleanup.canRun, true);
 });
 
-test('aiApplied / aiAny from the history kinds; a later "ai-undo" took it back; editExists from the server reason', () => {
+test('aiApplied from the history kinds; a later "ai-undo" took it back; editExists from the server reason', () => {
   const ai = { by: 'ai', kind: 'ai-pass', why: 'AI first pass', applied: true };
   assert.equal(screenState(answers({ history: [ai] })).aiApplied, true);
   const undone = screenState(answers({ history: [{ ...ai, applied: false }] }));
-  assert.deepEqual([undone.aiApplied, undone.aiAny], [false, true]);
+  assert.deepEqual(undone.aiApplied, false);
   const inverse = screenState(answers({ history: [ai, { by: 'owner', applied: true }, { by: 'owner', kind: 'ai-undo', applied: true }] }));
-  assert.deepEqual([inverse.aiApplied, inverse.aiAny], [false, true], 'taken back by its inverse');
+  assert.deepEqual(inverse.aiApplied, false, 'taken back by its inverse');
   const redoable = screenState(answers({ history: [ai, { by: 'owner', kind: 'ai-undo', applied: false }] }));
   assert.equal(redoable.aiApplied, true, 'the inverse was undone: the AI edit is back');
   assert.equal(screenState(answers({ history: [{ by: 'ai', why: 'AI first pass', applied: true }] })).aiApplied, false, 'no kind: not the pass');
@@ -164,4 +146,15 @@ test('readiness: the ready platforms in one chip, each blocked one as "needs a f
   assert.deepEqual(readiness(rows), { ready: 'Instagram and YouTube ready', fixes: [{ text: 'Facebook needs a fix', why: rows[2].reason }] });
   const off = platformRows({ targets: ['youtube'], enabled: ['youtube'], accounts: { youtube: { status: 'connected' } }, media: {} });
   assert.deepEqual(readiness(off), { ready: 'YouTube ready', fixes: [] });
+});
+
+test('cleanup is explicit, works over edits, and undo waits for later changes to be undone', () => {
+  const state = screenState(answers({ dirty: true, pkg: PKG }));
+  assert.equal(state.cleanup.canRun, true);
+  const step = { kind: 'cleanup', applied: true, summary: { wordsCut: 2 } };
+  const done = withDraft(state, { history: [step] });
+  assert.equal(done.cleanup.canUndo, true);
+  assert.equal(done.cleanup.summary.wordsCut, 2);
+  assert.equal(withDraft(done, { history: [step, { applied: true }] }).cleanup.canUndo, false);
+  assert.equal(withDraft(done, { history: [{ ...step, applied: false }] }).cleanup.canRun, true);
 });

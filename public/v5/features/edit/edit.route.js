@@ -60,7 +60,7 @@ export async function mount(view, route) {
   let s = null; // screenState
   let doc = null;
   let clock = null;
-  let ui = { tab: 'all', sel: null, focusLine: null, anchor: null, offer: null, docError: '', headError: '', saving: false, aiBusy: false, aiGone: false,
+  let ui = { tab: 'all', sel: null, focusLine: null, anchor: null, offer: null, docError: '', headError: '', saving: false, cleanupBusy: false, unchanged: false,
     nextStep: 'edit', nextBusy: false, resetBusy: false, staleWords: false, peaks: null, playing: false, upBusy: false, upSay: '', upBad: false, upConsent: false, win: IDLE };
   const set = (patch) => { ui = { ...ui, ...patch }; };
   // A step that throws (even while drawing) shows in the head and the steps after it still run.
@@ -92,8 +92,8 @@ export async function mount(view, route) {
   };
   const drawTop = () => into('#e-top', editTopView({ title: s.title, lang: s.lang, saving: ui.saving }));
   const drawHead = () => into('#e-head', editHeadView({
+    cleanup: s.cleanup ? { ...s.cleanup, busy: ui.cleanupBusy, unchanged: ui.unchanged } : null,
     summary: summaryText(summaryOf(doc), s.aiApplied),
-    ai: { applied: s.aiApplied && !ui.aiGone, gone: ui.aiGone, busy: ui.aiBusy, canRun: s.aiCanRun },
     play: { label: fmt(E.play, { length: clockText(clock.end) }), playing: ui.playing, off: !s.take?.url },
     next: { step: ui.nextStep, scheduled: s.scheduled, busy: ui.nextBusy },
     error: ui.headError,
@@ -164,7 +164,6 @@ export async function mount(view, route) {
     }
     drawEdit();
     loadWave(s.take.id, 0);
-    if (s.autoRun) runAiPass();
   }
   async function load() {
     const got = await loadEdit(api, id);
@@ -179,7 +178,8 @@ export async function mount(view, route) {
   }
 
   // ---- changes: one at a time, each with the newest rev ----
-  const applyDraft = (draft) => {
+  const applyDraft = (draft, unchanged = false) => {
+    set({ unchanged });
     s = withDraft(s, draft);
     rebuild();
   };
@@ -215,19 +215,16 @@ export async function mount(view, route) {
     if (r?.offer) set({ offer: r.offer });
     if (r?.error) set({ docError: r.error, offer: null });
   });
-  const runAiPass = () => {
-    if (blocked()) return Promise.resolve();
-    set({ aiBusy: true }); drawHead();
-    return run(async () => { applyDraft((await calls.aiPass(id, s.draft.rev)).draft); }, {
-      onError: (err) => { set({ headError: why(err) }); return true; },
-    }).finally(() => { if (here()) { set({ aiBusy: false }); drawHead(); } });
-  };
-  const undoAi = () => {
-    if (blocked()) return Promise.resolve();
-    set({ aiBusy: true }); drawHead();
-    return run(async () => { applyDraft((await calls.aiUndo(id, s.draft.rev)).draft); }, {
-      onError: (err) => { set({ headError: why(err), aiGone: err?.details?.mode === 'gone' }); return true; },
-    }).finally(() => { if (here()) { set({ aiBusy: false }); drawHead(); } });
+  const cleanup = () => {
+    if (blocked() || ui.cleanupBusy || !s.cleanup) return;
+    const undo = s.cleanup.applied;
+    if (undo ? !s.cleanup.canUndo : !s.cleanup.canRun) return;
+    set({ cleanupBusy: true }); drawHead();
+    return run(async () => {
+      const result = await (undo ? calls.undoCleanup : calls.cleanup)(id, s.draft.rev);
+      applyDraft(result.draft, result.unchanged === true);
+    }, { onError: (err) => { set({ headError: why(err) }); return true; } })
+      .finally(() => { if (here()) { set({ cleanupBusy: false }); drawHead(); } });
   };
   const travel = (step) => blocked() || run(async () => { if (step === 'undo' ? s.draft.canUndo : s.draft.canRedo) applyDraft(await calls[step](id, s.draft.rev)); });
   // resetBusy is cleared inside the task, so the redraw after it (done or failed) gives the button back.
@@ -320,8 +317,7 @@ export async function mount(view, route) {
     if ('seek' in d) { const box = t.getBoundingClientRect(); player?.seek(((ev.clientX - box.left) / box.width) * s.take.seconds); return; }
     if ('reset' in d) return reset();
     if (d.next) { if (d.next === 'confirm') next(true); else { set({ nextStep: 'edit' }); drawHead(); } return; }
-    if (t.id === 'e-undo-ai') return undoAi();
-    if (t.id === 'e-run-ai') return runAiPass();
+    if (t.id === 'e-cleanup') return cleanup();
     if (t.id === 'e-play' || t.id === 'e-vplay') return player?.toggle();
     if (t.id === 'e-next') return next(false);
     if (t.id === 'e-winbtn') return previewSection();

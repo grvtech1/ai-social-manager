@@ -5,6 +5,7 @@
 import { z } from 'zod';
 import { ok, readJson } from './http.js';
 import { runAiPass, undoAiPass } from '../content/editor-ai-pass.js';
+import { runCleanup, undoCleanup } from '../content/editor-cleanup.js';
 import { invalid } from '../core/errors.js';
 
 const BodySchema = z.object({ rev: z.number().int().min(0) }).strict();
@@ -16,6 +17,8 @@ async function revOf(req) {
 }
 
 export function registerEditorAiPass(router, { db, getSettings }) {
+  router.post('/api/content/:id/editor/cleanup', async (req, res, { id }) => ok(res, runCleanup(db, getSettings(), id, await revOf(req))));
+  router.post('/api/content/:id/editor/cleanup/undo', async (req, res, { id }) => ok(res, undoCleanup(db, id, await revOf(req))));
   router.post('/api/content/:id/editor/ai-pass', async (req, res, { id }) => ok(res, runAiPass(db, getSettings(), id, await revOf(req))));
   router.post('/api/content/:id/editor/ai-pass/undo', async (req, res, { id }) => ok(res, undoAiPass(db, id, await revOf(req))));
 }

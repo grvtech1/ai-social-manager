@@ -15,6 +15,7 @@ import { paths } from '../config.js';
 import { insideDir } from '../core/safe-paths.js';
 import { clipSource } from './edit-timeline.js';
 import { probe } from '../media/ffmpeg.js';
+import { recordCleanupApply, cleanupResetMarker } from './cleanup-results.js';
 import { conflict, invalid, notFound } from '../core/errors.js';
 import { BATCH_KINDS, MAX_DRAFT_BYTES, MAX_HISTORY, appendEntries, batchEntry, checkBatch, checkEntries, failedAt, fitBytes, historyItems, moveCursor, stepDetail } from './edit-history.js';
 import { historyContext } from './edit-history-context.js';
@@ -217,7 +218,7 @@ function applyBatch(db, id, project, commands, by) {
  * Same compare-and-swap, stale-version and size rules as one command. If any command fails nothing is written and the
  * error names it ("Command 3 of 4 failed"). Undo and redo move over the whole batch; the oldest entries make room.
  */
-export function commandsEditorDraft(db, id, input, { kind = null } = {}) {
+export function commandsEditorDraft(db, id, input, { kind = null, summary = null } = {}) {
   const { commands, by, why } = checkBatch(input);
   // `kind` marks the AI first pass and its inverse (editor-ai-pass.js); it is a server argument, never read from `input`.
   if (kind !== null && !BATCH_KINDS.includes(kind)) throw invalid('Unknown batch kind');
@@ -226,8 +227,10 @@ export function commandsEditorDraft(db, id, input, { kind = null } = {}) {
     const steps = applyBatch(db, id, JSON.parse(row.project_json), commands, by);
     if (!steps.length) return decode(row, requireVersion(db, id));
     const project = steps.at(-1).after;
-    const entry = batchEntry(steps, { by, why, at: nowIso(), batchId: newId('bat'), kind });
+    const batch = batchEntry(steps, { by, why, at: nowIso(), batchId: newId('bat'), kind });
+    const entry = kind === 'cleanup' ? { ...batch, summary } : batch;
     const history = fitBytes(appendEntries(JSON.parse(row.commands_json), row.cursor, [entry]), Buffer.byteLength(json(project)));
+    if (kind === 'cleanup' && history.length !== row.cursor + 1) throw conflict('Apply your changes first so you can undo the whole clean up.');
     const draft = persist(db, id, row, project, history, history.length);
     db.audit(by, 'editor.batch', id, { types: entry.batch.kinds, by, rev: draft.rev, ...(kind ? { kind } : {}) });
     return draft;
@@ -311,7 +314,9 @@ function travel(db, id, rev, direction) {
     const move = moveCursor(commands, row.cursor, direction);
     if (!move) return decode(row, version);
     const draft = persist(db, id, row, move.project, commands, move.cursor);
-    db.audit('owner', direction < 0 ? 'editor.undo' : 'editor.redo', id, { rev: draft.rev });
+    const cleanup = commands[Math.min(row.cursor, move.cursor)]?.kind === 'cleanup';
+    const marker = cleanup ? { kind: direction < 0 ? 'cleanup-undo' : 'cleanup' } : {};
+    db.audit('owner', direction < 0 ? 'editor.undo' : 'editor.redo', id, { rev: draft.rev, ...marker });
     return draft;
   });
 }
@@ -323,7 +328,7 @@ export function resetEditorDraft(db, id, rev) {
     const { row, version } = checkedRow(db, id, rev, { allowStale: true, allowDamaged: true });
     const project = createEditProject(version.package);
     const draft = persist(db,id,row,project,[],0,{ baseVersionId: version.id, baseJson: json(project) });
-    db.audit('owner','editor.reset',id,{ rev:draft.rev });
+    db.audit('owner','editor.reset',id,{ rev:draft.rev, ...cleanupResetMarker(db, id) });
     return draft;
   });
 }
@@ -359,6 +364,7 @@ export function applyEditorDraft(db,settings,id,rev) {
   return db.tx(() => {
     const { row, version:previous } = checkedRow(db,id,rev);
     const draft = decode(row,previous);
+    recordCleanupApply(db, id, draft);
     if (!draft.dirty) return { draft,version:previous,job:null,unchanged:true };
     assertEditableState(db,id);
     assertNoMutatingJob(db,id);

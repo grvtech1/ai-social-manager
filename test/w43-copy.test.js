@@ -1,0 +1,32 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { checkedSnapshot } from '../scripts/acceptance/w43-cleanup.mjs';
+
+test('accept only an independent snapshot outside protected directories', t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'cleanup-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const live = path.join(root, 'protected');
+  const scratch = path.join(root, 'scratch');
+  fs.mkdirSync(live);
+  fs.mkdirSync(scratch);
+  const original = path.join(live, 'source.db');
+  fs.writeFileSync(original, '');
+  const check = file => checkedSnapshot(file, scratch, live);
+  assert.throws(() => check(original));
+  const alias = path.join(root, 'alias.db');
+  fs.linkSync(original, alias);
+  assert.throws(() => check(alias));
+  const copy = path.join(root, 'copy.db');
+  fs.copyFileSync(original, copy);
+  assert.equal(check(copy), fs.realpathSync.native(copy));
+  assert.throws(() => checkedSnapshot(copy, live, live));
+  fs.writeFileSync(path.join(root, 'LIVE'), '');
+  assert.throws(() => check(copy), /Refused live/);
+  fs.unlinkSync(path.join(root, 'LIVE'));
+  const reserved = path.join(root, 'app.db');
+  fs.copyFileSync(copy, reserved);
+  assert.throws(() => check(reserved));
+});

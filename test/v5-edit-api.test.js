@@ -51,8 +51,8 @@ test('the actions call the existing endpoints with strict bodies; ids are encode
   await a.redo('cnt_1', 6);
   await a.reset('cnt_1', 7);
   await a.apply('cnt_1', 8);
-  await a.aiPass('cnt_1', 9);
-  await a.aiUndo('cnt_1', 10);
+  await a.cleanup('cnt_1', 11);
+  await a.undoCleanup('cnt_1', 12);
   await a.editor('cnt_1');
   await a.waveform('ast/1');
   assert.deepEqual(calls, [
@@ -61,8 +61,8 @@ test('the actions call the existing endpoints with strict bodies; ids are encode
     ['POST', '/api/content/cnt_1/editor/redo', { rev: 6 }],
     ['POST', '/api/content/cnt_1/editor/reset', { rev: 7 }],
     ['POST', '/api/content/cnt_1/editor/apply', { rev: 8 }],
-    ['POST', '/api/content/cnt_1/editor/ai-pass', { rev: 9 }],
-    ['POST', '/api/content/cnt_1/editor/ai-pass/undo', { rev: 10 }],
+    ['POST', '/api/content/cnt_1/editor/cleanup', { rev: 11 }],
+    ['POST', '/api/content/cnt_1/editor/cleanup/undo', { rev: 12 }],
     ['GET', '/api/content/cnt_1/editor', undefined],
     ['GET', '/api/assets/ast%2F1/waveform', undefined],
   ]);
