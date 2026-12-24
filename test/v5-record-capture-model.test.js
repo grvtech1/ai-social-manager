@@ -150,3 +150,27 @@ test('while recording the state carries the bytes so far, and a notice can be se
   assert.equal(C.recording(s).notice, '', 'a new recording clears it');
   assert.equal(C.counting(C.withNotice(C.initial(), 'limit'), 3).notice, '');
 });
+
+test('a saved take lets go of its picture or sound: the server has it, so the page does not hold it in memory', () => {
+  let s = C.addTake(C.withSource(C.initial(), 'camera'), 0, { id: 'a', url: 'blob:a', seconds: 5, bytes: 9e6, source: 'camera' });
+  s = C.saved(s, 0, 'a');
+  assert.deepEqual([s.takes[0][0].used, s.takes[0][0].url], [true, '']);
+});
+
+test('what waits unsaved in the page is capped in total, with its own reason', () => {
+  const big = (id) => ({ id, url: `blob:${id}`, seconds: 60, bytes: 200e6, source: 'camera' });
+  let s = C.withSource(C.initial(), 'camera');
+  s = C.addTake(s, 0, big('a'));
+  assert.equal(C.canAdd(s, 1), true);
+  assert.equal(C.keptBytes(s), 200e6);
+  s = C.addTake(s, 1, big('b'));
+  assert.equal(C.canAdd(s, 2), false, '400 MB waiting is the cap');
+  assert.equal(C.whyNoAdd(s, 2), 'memory');
+  assert.equal(C.whyNoAdd(s, 1), 'memory');
+  s = C.saved(s, 0, 'a');
+  assert.equal(C.keptBytes(s), 200e6, 'a saved take no longer counts');
+  assert.equal(C.canAdd(s, 2), true);
+  let many = C.withSource(C.initial(), 'voice');
+  for (let i = 0; i < C.MAX_TAKES; i += 1) many = C.addTake(many, C.WHOLE, { id: `t${i}`, url: 'u', seconds: 3, bytes: 10, source: 'voice' });
+  assert.equal(C.whyNoAdd(many, C.WHOLE), 'count');
+});

@@ -116,7 +116,12 @@ export function createSession({ devices, recorder, meter, timers, now, makeUrl, 
       set(next);
     },
     saving: (id) => set(C.saving(st, id)),
-    saved: (line, id) => set(C.saved(st, line, id)),
+    saved(line, id) {
+      const gone = C.takesOf(st, line).find((t) => t.id === id);
+      if (gone?.url) revokeUrl(gone.url);
+      blobs.delete(id);
+      set(C.saved(st, line, id));
+    },
     saveFailed: (key, why) => set(C.saveFailed(st, key, why)),
     /** Turns the camera and microphone off; the takes stay. */
     release() { closeDevices(); if (['ready', 'asking'].includes(st.phase)) set(C.withSource(st, st.source)); },

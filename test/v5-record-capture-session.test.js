@@ -307,3 +307,27 @@ test('an unplugged microphone or camera in the middle stops the take, keeps it, 
   assert.equal(r.s.state().takes[0].length, 1);
   assert.equal(r.tracks.stopped, 1);
 });
+
+test('saving a take frees its memory: the sound or picture and its address are let go', async () => {
+  const r = rig();
+  await r.s.open();
+  r.go(0);
+  r.advance(3000);
+  await r.s.stop();
+  const take = r.s.state().takes[0][0];
+  assert.ok(r.s.blobOf(take.id));
+  r.s.saved(0, take.id);
+  assert.equal(r.s.blobOf(take.id), null);
+  assert.ok(r.urls.revoked.includes(take.url));
+  assert.equal(r.s.state().takes[0][0].url, '');
+});
+
+test('with too much waiting in the page no new recording starts', async () => {
+  const r = rig();
+  r.handle.stop = async () => ({ blob: { size: 160e6 }, mime: 'video/webm' });
+  r.s.setSource('camera');
+  await r.s.open();
+  for (const line of [0, 1, 2]) { r.go(line); r.advance(3000); await r.s.stop(); }
+  assert.equal(r.s.state().takes[2]?.length ?? 0, 0, 'the third take of 160 MB would pass the cap');
+  assert.equal(r.s.canRecord(2), false);
+});

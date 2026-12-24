@@ -99,6 +99,7 @@ export const CAPTURE = Object.freeze({
   warnSize: 'This recording is at {pct}% of the largest size the app can save. Stop soon.',
   limitStop: 'The recording reached the largest size the app can save, so it stopped. Your take is kept below.',
   unsaved: 'You have a recording that is not saved yet. Press Use this take to keep it, or delete it.',
+  memoryFull: 'The takes waiting in this page use a lot of memory. Save or delete some before you record more.',
   tooMany: 'This line has {n} takes. Delete one before you record another.',
   keepCopy: 'Keep a copy on this laptop',
   closeCam: 'Stop the camera',

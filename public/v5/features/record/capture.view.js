@@ -4,7 +4,7 @@ import { html } from '../../core/html.js';
 import { icon } from '../../ui/icons.js';
 import { STRINGS, fmt } from '../../strings/en.js';
 import { CAPTURE as K, RECORD } from '../../strings/en.record.js';
-import { WHOLE, clock, sizeText, limitStatus, limitOf, takesOf, chosenOf, canAdd, MAX_TAKES } from './capture.model.js';
+import { WHOLE, clock, sizeText, limitStatus, limitOf, takesOf, chosenOf, canAdd, whyNoAdd, MAX_TAKES } from './capture.model.js';
 import { problemText } from './errors.model.js';
 import { truthOf, sendsLines } from './truth.model.js';
 import { linked } from '../../ui/text-links.js';
@@ -40,7 +40,7 @@ function review(st, line, ui) {
   if (!take) return '';
   const busy = st.savingId === take.id;
   const media = take.source === 'camera' ? html`<video class="rec-media" id="rec-media" src="${take.url}" controls playsinline aria-label="${K.watch}"></video>` : html`<audio class="rec-media" id="rec-media" src="${take.url}" controls aria-label="${K.listen}"></audio>`;
-  if (take.used) return html`<div class="rec-review">${media}<p class="say" role="status">${K.used} ${ui.notes?.[take.id] ?? ''}</p></div>`;
+  if (take.used) return html`<div class="rec-review">${take.url ? media : ''}<p class="say" role="status">${K.used} ${ui.notes?.[take.id] ?? ''}</p></div>`;
   const copy = st.saveProblem ? { url: take.url, name: `${line === WHOLE ? 'script' : `line-${line + 1}`}-take.webm` } : null;
   return html`<div class="rec-review">${media}
 <label class="consent"><input type="checkbox" id="rec-consent"${ui.consent ? html` checked` : ''}${busy ? html` disabled` : ''}>${STRINGS.edit.consent}</label>${ui.consentMsg ? html`<p class="say bad" role="alert">${K.needConsent}</p>` : ''}
@@ -54,10 +54,11 @@ function controls(st, line) {
   }
   if (st.phase === 'counting') return html`<p class="rec-count-big" role="status" aria-live="assertive">${fmt(K.counting, { n: st.count })}</p><button type="button" class="btn" data-act="cancel">${K.cancelCount}</button>`;
   if (st.phase === 'recording') return html`<p class="rec-live" role="status"><span class="rec-dot" aria-hidden="true"></span><span id="rec-clock">${clockText(st)}</span></p><p class="rec-hint" id="rec-warn" role="status">${warnText(st)}</p><button type="button" class="btn k" data-act="stop">${K.stop}</button>`;
-  const full = !canAdd(st, line);
+  const no = whyNoAdd(st, line);
+  const full = no !== null;
   const note = st.notice === 'limit' ? html`<p class="rec-problem" role="status">${K.limitStop}</p>` : '';
   return html`${note}${st.source === 'voice' ? html`<p class="rec-hint">${K.voiceWhole}</p>` : ''}${select('mic', K.mic, st.mics, st.micId)}${st.source === 'camera' ? select('cam', K.cam, st.cams, st.camId) : ''}${meter(st.level)}
-<div class="rec-row"><button type="button" class="btn k" data-act="record"${full ? html` disabled aria-describedby="rec-full"` : ''}><span class="rec-dot" aria-hidden="true"></span>${K.record}</button><button type="button" class="btn sm" data-act="release">${K.closeCam}</button></div>${full ? html`<p class="rec-hint" id="rec-full">${fmt(K.tooMany, { n: MAX_TAKES })}</p>` : ''}`;
+<div class="rec-row"><button type="button" class="btn k" data-act="record"${full ? html` disabled aria-describedby="rec-full"` : ''}><span class="rec-dot" aria-hidden="true"></span>${K.record}</button><button type="button" class="btn sm" data-act="release">${K.closeCam}</button></div>${full ? html`<p class="rec-hint" id="rec-full">${no === 'memory' ? K.memoryFull : fmt(K.tooMany, { n: MAX_TAKES })}</p>` : ''}`;
 }
 
 /** line = the 0-based line on screen; ui = { consent, consentMsg, id }. */

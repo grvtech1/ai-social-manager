@@ -35,7 +35,12 @@ export const withDevice = (s, kind, id) => next(s, kind === 'cam' ? { camId: id 
 
 export const takesOf = (s, line) => s.takes[line] ?? [];
 export const chosenOf = (s, line) => takesOf(s, line).find((t) => t.id === s.chosen[line]) ?? null;
-export const canAdd = (s, line) => takesOf(s, line).length < MAX_TAKES;
+/** Takes not saved yet are held in the page's memory: past this total no new recording starts until some are saved or deleted. */
+const KEPT_CAP = 300e6;
+export const keptBytes = (s) => Object.values(s.takes).flat().filter((t) => !t.used).reduce((sum, t) => sum + (t.bytes || 0), 0);
+/** Why a line takes no new recording: 'count' (it has MAX_TAKES), 'memory' (too much waits unsaved), or null. */
+export const whyNoAdd = (s, line) => (takesOf(s, line).length >= MAX_TAKES ? 'count' : keptBytes(s) >= KEPT_CAP ? 'memory' : null);
+export const canAdd = (s, line) => whyNoAdd(s, line) === null;
 export const lineSaved = (s, line) => takesOf(s, line).some((t) => t.used);
 
 const putTakes = (s, line, list, chosenId) => next(s, {
@@ -64,7 +69,7 @@ export function removeTake(s, line, id) {
 export const saving = (s, id) => next(s, { savingId: id, saveProblem: null });
 export const saveFailed = (s, key, why = '') => next(s, { savingId: '', saveProblem: Object.freeze({ key, why }) });
 export function saved(s, line, id) {
-  const list = takesOf(s, line).map((t) => (t.id === id ? Object.freeze({ ...t, used: true }) : t));
+  const list = takesOf(s, line).map((t) => (t.id === id ? Object.freeze({ ...t, used: true, url: '' }) : t)); // the server has it now: the page lets go of the sound or picture
   return next(putTakes(s, line, list, id), { savingId: '', saveProblem: null });
 }
 

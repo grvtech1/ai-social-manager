@@ -268,3 +268,15 @@ test('with cloud rendering on, the page says before Use this take that the video
   assert.match(none, /could not check where this take would go/);
   assert.doesNotMatch(none, /Nothing is sent anywhere|stays on this laptop/);
 });
+
+test('a saved take shows no player (the page let go of it); too much waiting says so in plain words', () => {
+  const saved = C.saved(C.addTake(camReady(), 0, take('a', { source: 'camera' })), 0, 'a');
+  const out = draw({ st: saved });
+  assert.doesNotMatch(out, /id="rec-media"/);
+  assert.match(out, /Saved with this video\./);
+  let st = camReady();
+  st = C.addTake(st, 0, take('a', { source: 'camera', bytes: 200e6 }));
+  st = C.addTake(st, 1, take('b', { source: 'camera', bytes: 200e6 }));
+  const full = draw({ st, pos: start(model.lines.length) });
+  assert.match(full, /The takes waiting in this page use a lot of memory\. Save or delete some before you record more\./);
+});
