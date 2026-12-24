@@ -89,21 +89,26 @@ const P = STRINGS.post;
 export const LOGO = Object.freeze({ instagram: 'ig', youtube: 'yt', facebook: 'fb' });
 
 /**
- * Where a finished step of the bar opens. Edit and Check (Review) open for any video; Script and Make only for a video made
- * from a script (a video from his recording has neither). No id: no links.
+ * Where a finished step of the bar opens. Check (Review) opens for any video. A video made from a script opens Script and Make, not
+ * Edit (Edit asks for his recording there); a video from his recording opens Edit only. No id: no links.
  */
 export function stageLinks({ id = null, make = false } = {}) {
   if (!id) return Object.freeze({});
   const to = (name) => `#/${name}/${encodeURIComponent(id)}`;
-  return Object.freeze({ ...(make ? { 0: to('script'), 1: to('make') } : {}), 2: to('edit'), 3: to('review') });
+  return Object.freeze({ ...(make ? { 0: to('script'), 1: to('make') } : {}), ...(make ? {} : { 2: to('edit') }), 3: to('review') });
 }
+
+/** The steps before Post that really happened: Script, Make and Edit once the video is made, Check only with a current approval. */
+export const doneSteps = ({ made = false, approved = false } = {}) => (made ? (approved ? [0, 1, 2, 3] : [0, 1, 2]) : []);
 
 /**
  * Script, Make or Record, Edit, Check and Post: the video's stages. `now` = the index of this screen (default Post); later ones are open.
  * links = { [index]: href } makes a done step a link back to its screen (P1D: Make links back to Script).
+ * done = the indexes that happened; an earlier step not in it shows its number, not a tick (still a link when it has one). Without it every earlier step is done.
  */
-export function stageTrackView(now = P.stageNames.length - 1, { links = {} } = {}) {
+export function stageTrackView(now = P.stageNames.length - 1, { links = {}, done = null } = {}) {
   const steps = P.stageNames.map((name, i) => {
+    if (i < now && done && !done.includes(i)) return links[i] ? html`<li class="st next"><a class="st-link" href="${links[i]}"><b>${i + 1}</b><span>${name}</span></a></li>` : html`<li class="st next"><b>${i + 1}</b><span>${name}</span></li>`;
     if (i < now && links[i]) return html`<li class="st done"><a class="st-link" href="${links[i]}">${icon('check', { small: true })}<span>${name}</span></a></li>`;
     if (i < now) return html`<li class="st done">${icon('check', { small: true })}<span>${name}</span></li>`;
     if (i === now) return html`<li class="st now" aria-current="step"><b>${i + 1}</b><span>${name}</span></li>`;
@@ -116,7 +121,7 @@ export function stageTrackView(now = P.stageNames.length - 1, { links = {} } = {
  * The screen's top row: back to My videos, the video title, the stage track, and (with an id) "Back to edit". `make` (a video made
  * from a script, not from his recording) adds "Back to Make" before it.
  */
-export const postTopView = ({ title, lang = '', id = null, make = false }) => html`<div class="ptop"><a class="back" href="#/videos">${icon('back', { small: true })}${P.back}</a><h1 class="vt"${lang ? html` lang="${lang}"` : ''}>${title}</h1>${stageTrackView(undefined, { links: stageLinks({ id, make }) })}${id ? html`<span class="plinks">${make ? html`<a class="back to-make" href="#/make/${encodeURIComponent(id)}">${icon('back', { small: true })}${P.backToMake}</a>` : ''}<a class="back to-edit" href="#/edit/${encodeURIComponent(id)}">${icon('pen', { small: true })}${P.backToEdit}</a></span>` : ''}</div>`;
+export const postTopView = ({ title, lang = '', id = null, make = false, done = null }) => html`<div class="ptop"><a class="back" href="#/videos">${icon('back', { small: true })}${P.back}</a><h1 class="vt"${lang ? html` lang="${lang}"` : ''}>${title}</h1>${stageTrackView(undefined, { links: stageLinks({ id, make }), done })}${id ? html`<span class="plinks">${make ? html`<a class="back to-make" href="#/make/${encodeURIComponent(id)}">${icon('back', { small: true })}${P.backToMake}</a>` : ''}<a class="back to-edit" href="#/edit/${encodeURIComponent(id)}">${icon('pen', { small: true })}${P.backToEdit}</a></span>` : ''}</div>`;
 
 /**
  * The head: "Ready to post", one line, the one main button (its label = what it does), why it is off, and the "what happened" chip.

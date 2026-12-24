@@ -15,7 +15,7 @@ import { coverChoices, coverLine, coverUndo } from './cover.model.js';
 import { createCoverMaker } from './cover-maker.js';
 import { trialView, trialPick } from './trial.view.js';
 import { coverRequest, coverOptionsView, newRunSince, formOf, MAKE_LABELS } from './cover-options.js';
-import { postTopView, headView, platformsView, whenView, previewView, captionView, coverView } from './post.view.js';
+import { postTopView, doneSteps, headView, platformsView, whenView, previewView, captionView, coverView } from './post.view.js';
 import { loadPost, loadCovers, loadCoverPicks, postApi } from './post.api.js';
 import { createAfterWire } from './after-post.wire.js';
 import { createDecideWire, stoppedLine, reasonNoOk } from './decide.wire.js';
@@ -132,7 +132,7 @@ export async function mount(view, route) {
   };
   const drawCaption = () => { $('#p-cap').innerHTML = String(captionView({ tab: st.tab, fields: st.typed, step: st.capStep, dirty: dirty(), changed: changed(), busy: st.capBusy, error: st.capError, lang: st.data.lang, notice: st.notice })); syncCapButtons(); };
   const drawAll = () => {
-    $('#p-top').innerHTML = String(postTopView({ title: st.data.title, lang: st.data.lang, id, make: st.data.madeFromScript }));
+    $('#p-top').innerHTML = String(postTopView({ title: st.data.title, lang: st.data.lang, id, make: st.data.madeFromScript, done: doneSteps({ made: Boolean(st.data.renderId), approved: Boolean(st.data.approvalId) }) }));
     $('#p-preview').innerHTML = String(previewView({ videoUrl: st.data.videoUrl, posterUrl: st.data.posterUrl }));
     wire.afterLoad();
     catchWire.afterLoad();

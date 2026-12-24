@@ -29,6 +29,7 @@
   .rv-head .btn { width: 100%; justify-content: center; }
 }
 .rv-page .ptop .back { min-height: 44px; display: inline-flex; align-items: center; }
+.rv-page .st-link { min-height: 44px; min-width: 44px; justify-content: center; }
 /* W3.2 S7: the Approve box (features/approve/). Each box is a 44 px row; the reason sits right above the button. */
 .ap .line { color: var(--ink2); font-size: 14px; margin: 2px 0 10px; }
 .ap-group { border: 0; padding: 0; margin: 0 0 12px; display: grid; gap: 4px; min-width: 0; }
