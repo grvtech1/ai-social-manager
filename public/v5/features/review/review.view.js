@@ -7,6 +7,7 @@ import { LOGO, stageTrackView, stageLinks, doneSteps } from '../post/post.view.j
 import { REMAKE } from '../../strings/en.remake.js';
 import { remakePanel } from './remake.view.js';
 import { sourcesPanel } from './sources.view.js';
+import { changePanel } from './change.view.js';
 
 const R = STRINGS.review;
 const CHECK_STAGE = 3; // Script, Make or Record, Edit, Check, Post
@@ -73,6 +74,6 @@ export function reviewView(m, { slots = [], changed = false } = {}) {
       ${inReview ? remakePanel() : ''}
     </div><div class="rv-right">${standsView(m)}${sourcesPanel(m.sources)}
       ${checksView(m, { inBox: inReview && slots.length > 0, done: m.kind === 'approved', summaryAbove: watch })}
-      ${places}${inReview ? '' : html`<p class="rv-acts">${postLink(m)}</p>`}
+      ${places}${changePanel()}${inReview ? '' : html`<p class="rv-acts">${postLink(m)}</p>`}
     </div></div></div>`;
 }

@@ -1,6 +1,7 @@
 // Review owns the player, approval slots and the lifetime of the work status reader.
 import { mountRemake } from './remake.panel.js';
 import { mountSources } from './sources.panel.js';
+import { mountChange } from './change.controller.js';
 import { api } from '../../../v2/core/dom.js';
 import { STRINGS } from '../../strings/en.js';
 import { REMAKE } from '../../strings/en.remake.js';
@@ -28,6 +29,7 @@ export function mount(view, route) {
   const host = slotHost(SLOTS);
   let remake;
   let sources;
+  let change;
   let confirmed = false; // he said a page still holds: said once after the redraw
   function cleanup() {
     host.cleanup();
@@ -35,6 +37,8 @@ export function mount(view, route) {
     remake = null;
     sources?.cleanup();
     sources = null;
+    change?.cleanup();
+    change = null;
   }
   const stop = new AbortController();
 
@@ -45,10 +49,12 @@ export function mount(view, route) {
     model = reviewModel(detail, { now: Date.now() });
     view.innerHTML = String(reviewView(model, { slots: SLOTS, changed }));
     const ctx = { detail, api, reload: load };
-    remake = mountRemake(view.querySelector('[data-remake-panel]'), { ...ctx, onFree: () => { host.unsay(REMAKE.blocked); sources?.unsay(); } });
+    remake = mountRemake(view.querySelector('[data-remake-panel]'), { ...ctx, onFree: () => { host.unsay(REMAKE.blocked); sources?.unsay(); change?.settled(); } });
     sources = mountSources(view.querySelector('[data-sources-body]'), { ...ctx, done: confirmed, followed: Boolean(remake), blocked: () => remake?.blocked() ?? '', onBusy: (v) => remake?.onBusy(v), onDone: () => { confirmed = true; } });
     confirmed = false;
-    host.mount((i) => view.querySelector(`#rv-slot-${i}`), { ...ctx, blocked: () => sources?.blocked() || remake?.blocked() || '', onBusy: (v) => { remake?.onBusy(v); sources?.onBusy(v); } });
+    host.mount((i) => view.querySelector(`#rv-slot-${i}`), { ...ctx, blocked: () => change?.blocked() || sources?.blocked() || remake?.blocked() || '', onBusy: (v) => { remake?.onBusy(v); sources?.onBusy(v); change?.onBusy(v); } });
+    // The panel's Reject holds the other boxes while it is on its way; the OK on its way holds the panel.
+    change = mountChange(view.querySelector('[data-change-panel]'), { ...ctx, model, blocked: () => sources?.blocked() || remake?.blocked() || '', onBusy: (v) => { remake?.onBusy(v); sources?.onBusy(v); } });
     showFirst();
     // Drawn again under his keyboard (after Approve, or a reload): the focus goes to the heading, not to the top of the page.
     if (hadFocus && !view.contains(doc.activeElement)) view.querySelector('.rv-head h2')?.focus();

@@ -1,2 +1,35 @@
-/* App v5 Review screen, UI3 step 4: the "Change something" panel (features/review/change.view.js). */
-.rv-change { margin: 0; }
+/* App v5 Review screen, UI3 step 4: the "Change something" panel (features/review/change.view.js).
+   EVERY selector starts with .rv-change or .rv-ch (names nothing else uses): the Post screen's question (.confirm, .pd-step, .pa-btn) is drawn
+   here too and keeps its own rules from post.css; only what post.css scopes to .post-page (the reason box, the red sentence) is set again below.
+   Sizes come from tokens.css: text 16 (--fs-body), helper 13 (--fs-help); rows and buttons 40 (44 on a phone), at least 56 for a row. */
+.rv-change-open { min-height: var(--ctl); }
+.rv-ch { margin-top: 12px; }
+.rv-ch > .sh { margin: 0 0 8px; }
+.rv-ch-list { display: grid; gap: 8px; }
+
+/* a row is a link or a button with a title and one line under it */
+.rv-ch-row { display: grid; gap: 2px; width: 100%; min-height: 56px; padding: 8px 14px; border: 1.5px solid var(--ctl-line); border-radius: 12px; background: var(--card); color: var(--ink); text-align: left; text-decoration: none; cursor: pointer; }
+.rv-ch-row b { font-size: var(--fs-body); font-weight: 800; }
+.rv-ch-row span { font-size: var(--fs-help); color: var(--muted); }
+.rv-ch-row:hover { background: var(--paper); }
+.rv-ch-row:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+.rv-ch-row[disabled], .rv-ch-row[aria-disabled="true"] { border: 1.5px dashed var(--dash); background: var(--well); color: var(--muted); cursor: not-allowed; }
+.rv-ch-row[disabled] b, .rv-ch-row[aria-disabled="true"] b { color: var(--muted); }
+
+.rv-ch-why { margin: 8px 0 0; font-size: var(--fs-help); color: var(--warn-ink); }
+.rv-ch-foot { margin: 12px 0 8px; font-size: var(--fs-help); color: var(--muted); }
+.rv-ch-acts { display: flex; gap: 8px; flex-wrap: wrap; }
+.rv-ch .say { margin: 8px 0 0; font-size: var(--fs-help); color: var(--muted); }
+.rv-ch .say.bad { color: var(--red); font-weight: 700; }
+
+/* the question before Reject: the reason box (post.css styles .in only inside .post-page) */
+.rv-ch .pd-step .in { display: block; width: 100%; min-width: 0; resize: vertical; padding: 8px 10px; border: 1.5px solid var(--ctl-line); border-radius: 12px; background: var(--card); font-size: var(--fs-body); line-height: 1.5; }
+.rv-ch .pd-step .in:focus-visible { border-color: var(--ink); outline: 3px solid var(--ink); outline-offset: 2px; }
+.rv-ch .pd-step .in[readonly] { background: var(--well); color: var(--muted); }
+
+@media (max-width: 760px) {
+  .rv-change-open { width: 100%; justify-content: center; }
+}
+@media (max-width: 640px) {
+  .rv-ch-acts .btn, .rv-ch .pd-step .acts .btn { flex: 1 1 auto; justify-content: center; }
+}
