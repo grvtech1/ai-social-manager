@@ -1,0 +1,196 @@
+// UI3 step 6: the Record screen's controller with fakes: place, keys, size, modes, Use this take, the leave question, level updates, full screen.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as C from '../public/v5/features/record/capture.model.js';
+import { lineCues } from '../public/v5/features/record/read.model.js';
+import { createRecordController } from '../public/v5/features/record/record.controller.js';
+
+const detail = { item: { title: 'T' }, version: { package: { scenes: [{ narration: 'One.' }, { narration: 'Two.' }, { narration: 'Three.' }] } } };
+const press = (key, extra = {}) => ({ key, target: { closest: () => null }, preventDefault() { this.prevented = true; }, ...extra });
+
+function rig({ storage = null, fullOk = true, uploadResult = { ok: true } } = {}) {
+  const calls = [];
+  let state = C.ready(C.asking(C.initial()), { mics: [], cams: [], micId: '', camId: '' });
+  const session = {
+    state: () => state, setState(s) { state = s; },
+    open: async () => { calls.push('open'); }, recover: () => calls.push('recover'), setSource: (s) => calls.push(`source:${s}`), release: () => calls.push('release'),
+    begin: (l) => calls.push(`begin:${l}`), cancelCount: () => calls.push('cancel'), stop: async () => { calls.push('stop'); }, pick: (l, id) => calls.push(`pick:${l}:${id}`), remove: (l, id) => calls.push(`remove:${l}:${id}`),
+    choose: async (k, id) => calls.push(`choose:${k}:${id}`), canRecord: () => true,
+  };
+  const prompter = { toggle: () => calls.push('p:toggle'), faster: () => calls.push('p:faster'), slower: () => calls.push('p:slower'), mirror: () => calls.push('p:mirror'), page: (d) => calls.push(`p:page:${d}`), top: () => calls.push('p:top'), stop: () => calls.push('p:stop'), state: () => ({ running: false, pos: 0, speed: 2, mirror: false, atEnd: false, reduced: false }) };
+  const painted = [];
+  const mem = new Map();
+  const store = storage ?? { getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, v) };
+  const uploads = [];
+  const ctl = createRecordController({
+    id: 'v1', model: lineCues(detail), storage: store, session, prompter, wake: { hold: () => calls.push('wake') },
+    upload: async (line, takeId) => { uploads.push([line, takeId]); return uploadResult; }, fullscreen: { supported: () => fullOk, active: () => false, toggle: async () => { calls.push('full'); } },
+    paint: (parts) => painted.push(parts), live: () => calls.push('live'), say: (t) => calls.push(`say:${t}`), box: () => ({}),
+  });
+  return { ctl, calls, painted, session, uploads, mem, setState: (s) => session.setState(s) };
+}
+
+test('it opens on the saved line and keeps the place on every move', () => {
+  const r = rig();
+  r.ctl.act('next');
+  r.ctl.act('next');
+  assert.equal(r.ctl.pos().index, 2);
+  const again = rig({ storage: { getItem: (k) => r.mem.get(k) ?? null, setItem: () => {} } });
+  assert.equal(again.ctl.pos().index, 2, 'a reload brings him back to this line');
+  r.ctl.act('next');
+  r.ctl.act('next');
+  assert.equal(r.ctl.pos().index, 3, 'past the last line is the finished state and stays');
+  r.ctl.act('back');
+  assert.equal(r.ctl.pos().index, 2);
+});
+
+test('Back stops at the first line', () => {
+  const r = rig();
+  r.ctl.act('back');
+  assert.equal(r.ctl.pos().index, 0);
+});
+
+test('a move of line redraws the script and the recorder (the recorder is for the line on screen)', () => {
+  const r = rig();
+  r.ctl.act('next');
+  assert.deepEqual(r.painted.at(-1), ['script', 'side']);
+});
+
+test('keys: Space and arrows move, plus and minus size, R records then stops, typing is left alone', async () => {
+  const r = rig();
+  r.ctl.key(press(' '));
+  assert.equal(r.ctl.pos().index, 1);
+  r.ctl.key(press('ArrowLeft'));
+  assert.equal(r.ctl.pos().index, 0);
+  r.ctl.key(press('+'));
+  assert.equal(r.ctl.ui().sizeStep, 3);
+  r.ctl.key(press('-'));
+  r.ctl.key(press('-'));
+  assert.equal(r.ctl.ui().sizeStep, 1);
+  r.ctl.key(press('r'));
+  assert.ok(r.calls.includes('begin:0'));
+  r.session.setState(C.recording(r.session.state()));
+  r.ctl.key(press('r'));
+  assert.ok(r.calls.includes('stop'));
+  const n = r.calls.length;
+  r.ctl.key(press(' ', { target: { closest: (s) => (s.includes('input') ? {} : null) } }));
+  assert.equal(r.calls.length, n);
+  assert.equal(r.ctl.pos().index, 0);
+});
+
+test('R before the devices are open opens them; Space while recording is not "next"', () => {
+  const r = rig();
+  r.session.setState(C.initial());
+  r.ctl.key(press('r'));
+  assert.ok(r.calls.includes('open'));
+  r.session.setState(C.recording(C.initial()));
+  r.ctl.key(press(' '));
+  assert.equal(r.ctl.pos().index, 0);
+});
+
+test('the prompter mode takes its own keys and stops when he goes back to lines', () => {
+  const r = rig();
+  r.ctl.act('mode', { mode: 'prompter' });
+  assert.equal(r.ctl.ui().mode, 'prompter');
+  r.ctl.key(press(' '));
+  r.ctl.key(press('ArrowUp'));
+  r.ctl.key(press('m'));
+  assert.deepEqual(r.calls.filter((c) => c.startsWith('p:')), ['p:toggle', 'p:faster', 'p:mirror']);
+  r.ctl.act('mode', { mode: 'lines' });
+  assert.ok(r.calls.includes('p:stop'));
+});
+
+test('Use this take needs his tick, then sends the take of the line and clears the tick', async () => {
+  const r = rig();
+  r.setState(C.addTake(r.session.state(), 0, { id: 't1', url: 'blob:1', seconds: 3, bytes: 9, source: 'voice' }));
+  await r.ctl.act('use');
+  assert.equal(r.uploads.length, 0);
+  assert.equal(r.ctl.ui().consentMsg, true);
+  r.ctl.setConsent(true);
+  assert.equal(r.ctl.ui().consentMsg, false);
+  await r.ctl.act('use');
+  assert.deepEqual(r.uploads, [[0, 't1']]);
+  assert.equal(r.ctl.ui().consent, false, 'a new tick for the next file');
+});
+
+test('a take of the whole script is sent under the whole-script key', async () => {
+  const r = rig();
+  r.ctl.act('mode', { mode: 'prompter' });
+  r.setState(C.addTake(r.session.state(), C.WHOLE, { id: 'w1', url: 'blob:w', seconds: 30, bytes: 9, source: 'camera' }));
+  r.ctl.setConsent(true);
+  await r.ctl.act('use');
+  assert.deepEqual(r.uploads, [[C.WHOLE, 'w1']]);
+});
+
+test('Delete this take and Pick act on the line on screen', () => {
+  const r = rig();
+  r.ctl.act('pick', { take: 'a' });
+  r.ctl.act('del', { take: 'a' });
+  assert.deepEqual(r.calls.filter((c) => /^(pick|remove)/.test(c)), ['pick:0:a', 'remove:0:a']);
+});
+
+test('the leave question: unsaved takes are counted, the answer comes from Stay or Leave, Escape means Stay', async () => {
+  const r = rig();
+  assert.equal(r.ctl.unsavedCount(), 0);
+  r.setState(C.addTake(C.addTake(r.session.state(), 0, { id: 'a', url: 'u', seconds: 3, bytes: 9, source: 'voice' }), 1, { id: 'b', url: 'u', seconds: 3, bytes: 9, source: 'voice' }));
+  assert.equal(r.ctl.unsavedCount(), 2);
+  const asked = r.ctl.askLeave(2);
+  assert.equal(r.ctl.ui().leave, 2);
+  assert.deepEqual(r.painted.at(-1), ['side']);
+  r.ctl.act('leaveGo');
+  assert.equal(await asked, true);
+  assert.equal(r.ctl.ui().leave, 0);
+  const second = r.ctl.askLeave(1);
+  r.ctl.key(press('Escape'));
+  assert.equal(await second, false);
+});
+
+test('a second question while one is open gets the same answer, not a second box', async () => {
+  const r = rig();
+  const a = r.ctl.askLeave(1);
+  const b = r.ctl.askLeave(1);
+  r.ctl.act('leaveStay');
+  assert.equal(await a, false);
+  assert.equal(await b, false);
+});
+
+test('level and clock changes patch the page; anything else redraws the recorder', () => {
+  const r = rig();
+  r.ctl.sessionChanged();
+  const base = r.painted.length;
+  r.setState(C.setLevel(r.session.state(), 0.5));
+  r.ctl.sessionChanged();
+  assert.equal(r.painted.length, base, 'no redraw for a level change');
+  assert.ok(r.calls.includes('live'));
+  r.setState(C.counting(r.session.state(), 3));
+  r.ctl.sessionChanged();
+  assert.deepEqual(r.painted.at(-1), ['side']);
+});
+
+test('source choice, device choice and the fix buttons call the session', async () => {
+  const r = rig();
+  r.ctl.act('source', { source: 'camera' });
+  await r.ctl.act('device', { device: 'mic', value: 'm2' });
+  r.ctl.act('fix');
+  r.ctl.act('voice');
+  r.ctl.act('release');
+  r.ctl.act('stop');
+  r.ctl.act('cancel');
+  assert.deepEqual(r.calls.filter((c) => !c.startsWith('wake')), ['source:camera', 'choose:mic:m2', 'recover', 'source:voice', 'open', 'release', 'stop', 'cancel']);
+});
+
+test('full screen: where the browser has none it says so; where it fails it says so', async () => {
+  const no = rig({ fullOk: false });
+  assert.equal(no.ctl.ui().fullOk, false);
+  await no.ctl.act('pfull');
+  assert.ok(!no.calls.includes('full'));
+  const ok = rig();
+  await ok.ctl.act('pfull');
+  assert.ok(ok.calls.includes('full'));
+});
+
+test('the screen-awake lock is asked again on his first press or key', () => {
+  const r = rig();
+  r.ctl.gesture();
+  assert.ok(r.calls.includes('wake'));
+});

@@ -1,0 +1,136 @@
+// UI3 step 6: the Record screen's controller. It holds what is on screen (the line, the size, the mode, the tick, the leave question) and turns
+// clicks and keys into calls on the session, the prompter and the upload. No DOM: the route gives it `paint(parts)` ('script', 'side') and `live()`,
+// and tests give it fakes.
+import * as R from './read.model.js';
+import * as C from './capture.model.js';
+import { RECORD, CAPTURE } from '../../strings/en.record.js';
+
+const MOVING = Object.freeze(['counting', 'recording']); // the line does not change under a take being made
+
+export function createRecordController({ id, model, storage, session, prompter, wake, upload, fullscreen, paint, live, say = () => {}, box = () => null }) {
+  const total = model.lines.length;
+  let pos = Object.freeze({ index: Math.min(R.readPlace(storage, id, model.lines), total), total });
+  let sizeStep = R.readSize(storage);
+  let mode = 'lines';
+  let consent = false;
+  let consentMsg = false;
+  let leave = 0;
+  let answer = null; // { promise, resolve } of the open leave question
+  let wakeState = null;
+  let fullMsg = '';
+  const structKey = () => JSON.stringify({ ...session.state(), level: 0, seconds: 0 });
+  let lastKey = structKey();
+
+  const lineKey = () => (mode === 'prompter' ? C.WHOLE : Math.min(pos.index, total - 1));
+  const phase = () => session.state().phase;
+  const moving = () => MOVING.includes(phase());
+  const ui = () => Object.freeze({ mode, sizeStep, sizeTop: R.SIZE_STEPS.length - 1, wake: wakeState, consent, consentMsg, leave, full: fullscreen.active(), fullOk: fullscreen.supported(), fullMsg });
+
+  function go(next) {
+    if (moving() || next === pos) return;
+    pos = next;
+    R.savePlace(storage, id, pos.index, model.lines);
+    paint(['script', 'side']);
+  }
+  function size(step) {
+    sizeStep = step;
+    R.saveSize(storage, step);
+    paint(['script']);
+  }
+  function closeAsk(yes) {
+    if (!answer) return;
+    const { resolve } = answer;
+    answer = null;
+    leave = 0;
+    paint(['side']);
+    resolve(yes);
+  }
+  function recordKey() {
+    const p = phase();
+    if (p === 'recording') return session.stop();
+    if (p === 'counting') return session.cancelCount();
+    if (p === 'ready') return session.begin(lineKey());
+    return p === 'problem' ? session.recover() : session.open();
+  }
+
+  async function use() {
+    const take = C.chosenOf(session.state(), lineKey());
+    if (!take || take.used || session.state().savingId) return;
+    if (!consent) { consentMsg = true; paint(['side']); return; }
+    const line = lineKey();
+    const result = await upload(line, take.id);
+    if (result?.ok) { consent = false; say(CAPTURE.used); }
+    paint(['side']);
+  }
+
+  async function prompterAct(name) {
+    const run = { ptoggle: () => prompter.toggle(), pfaster: () => prompter.faster(), pslower: () => prompter.slower(), pmirror: () => prompter.mirror(), pup: () => prompter.page(-1), pdown: () => prompter.page(1), ptop: () => prompter.top() }[name];
+    if (run) { run(); paint(['script']); return; }
+    if (name !== 'pfull' || !fullscreen.supported()) return;
+    try { await fullscreen.toggle(box()); fullMsg = ''; } catch { fullMsg = RECORD.prompter.fullNo; }
+    paint(['script']);
+  }
+
+  const acts = {
+    next: () => go(R.next(pos)),
+    back: () => go(R.back(pos)),
+    sizeUp: () => size(R.sizeUp(sizeStep)),
+    sizeDown: () => size(R.sizeDown(sizeStep)),
+    mode: ({ mode: m }) => {
+      if (!['lines', 'prompter'].includes(m) || m === mode || moving()) return;
+      if (mode === 'prompter') prompter.stop();
+      mode = m;
+      paint(['script', 'side']);
+    },
+    source: ({ source }) => session.setSource(source),
+    device: ({ device, value }) => session.choose(device, value),
+    open: () => session.open(),
+    fix: () => session.recover(),
+    voice: () => { session.setSource('voice'); return session.open(); },
+    release: () => session.release(),
+    record: () => recordKey(),
+    stop: () => session.stop(),
+    cancel: () => session.cancelCount(),
+    pick: ({ take }) => session.pick(lineKey(), take),
+    del: ({ take }) => session.remove(lineKey(), take),
+    use,
+    leaveStay: () => closeAsk(false),
+    leaveGo: () => closeAsk(true),
+  };
+
+  return Object.freeze({
+    pos: () => pos,
+    ui,
+    args: () => ({ id, model, st: session.state(), p: prompter.state(), pos, ui: ui() }),
+    act(name, data = {}) { return acts[name] ? acts[name](data) : prompterAct(name); },
+    key(ev) {
+      if (leave) { if (ev.key === 'Escape') { ev.preventDefault?.(); closeAsk(false); } return; }
+      const action = mode === 'prompter' ? R.prompterKey(ev) : R.keyAction(ev);
+      const map = { toggle: 'ptoggle', faster: 'pfaster', slower: 'pslower', mirror: 'pmirror', full: 'pfull' };
+      if (!action || action === 'escape') return;
+      if (action === 'next' && moving()) return;
+      ev.preventDefault?.();
+      this.act(map[action] ?? action);
+    },
+    setConsent(v) { consent = v === true; consentMsg = false; },
+    setWake(state) { wakeState = state; paint(['script']); },
+    gesture: () => { wake.hold(); },
+    prompterChanged: () => paint(['script']),
+    unsavedCount: () => C.unsaved(session.state()).length,
+    askLeave(n) {
+      if (answer) return answer.promise;
+      leave = n;
+      let resolve;
+      const promise = new Promise((res) => { resolve = res; });
+      answer = { promise, resolve };
+      paint(['side']);
+      return promise;
+    },
+    sessionChanged() {
+      const key = structKey();
+      if (key === lastKey) { live(session.state()); return; }
+      lastKey = key;
+      paint(['side']);
+    },
+  });
+}
