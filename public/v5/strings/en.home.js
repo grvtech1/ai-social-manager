@@ -18,6 +18,7 @@ export const home = Object.freeze({
     edit: item('Finish this video', 'It is waiting for you on the Edit screen.', 'Open Edit'),
     rejected: item('Change this script', 'You did not approve it. Change the script, then make it again.', 'Open the script'),
   }),
+  closeSetup: 'Close', // the head of the open setup list
   aPlatform: 'one platform',
   later: 'Later',
   nowIs: 'Now: {title}. {video}',
@@ -27,7 +28,7 @@ export const home = Object.freeze({
   open: Object.freeze({ one: '{n} thing to look at', many: '{n} things to look at' }),
   // What comes after the card. "Needs you" is the Videos tab of that name: the same videos, the same number.
   lists: Object.freeze({
-    needs: Object.freeze({ title: 'Needs you', count: '{n}', more: '{n} more', all: 'See all {n} in Videos' }),
+    needs: Object.freeze({ title: 'Needs you', count: '{n} waiting', more: '{n} more', all: 'See all {n} in Videos' }),
     ready: Object.freeze({ title: 'Ready to post', note: 'You approved these.', all: 'See all ready videos' }),
     ideas: Object.freeze({ title: 'Next ideas', note: 'Scripts to make when you have time.', all: 'See all your drafts' }),
   }),

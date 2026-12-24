@@ -8,6 +8,7 @@
 .band-chip::-webkit-details-marker { display: none; }
 .band-chip.warn { background: var(--warn-soft); border: 1px solid var(--warn-soft-line); }
 .band-chip.block { background: var(--warn-bg); border: 2px solid var(--warn-strong); color: var(--warn-strong); }
+.band-chip .shut { font-weight: 400; text-decoration: underline; text-underline-offset: 3px; }
 .band-list { display: grid; gap: 6px; margin-top: 8px; }
 .band-row { display: flex; align-items: center; gap: 10px; padding: 9px 14px; border-radius: 14px; font-size: 13.5px; }
 .band-row.block { background: var(--warn-bg); color: var(--warn-ink); }
@@ -103,9 +104,9 @@ h1.sec { font-size: 32px; }
 .tdy { flex: none; font-size: 12px; }
 .en { display: grid; gap: 8px; border-radius: 10px; }
 .en .hf { width: 64px; border-radius: 10px; }
-/* a small frame has no room for words of 12 px, and the title is beside it: a plain sheet with a play mark */
+/* a small frame has no room for words of 12 px, and the title is beside it: a plain sheet with three lines */
 .en .pt, .queue .pt { display: none; }
-.en .paper::before, .queue .paper:not(:has(.i))::before { content: ''; width: 14px; height: 16px; background: var(--muted); clip-path: polygon(0 0, 100% 50%, 0 100%); }
+.en .paper::before, .queue .paper:not(:has(.i))::before { content: ''; width: 24px; height: 18px; background: repeating-linear-gradient(var(--faint) 0 2px, transparent 2px 8px); }
 .en:hover .ti, .queue a:hover { text-decoration: underline; text-underline-offset: 3px; }
 .et { display: grid; gap: 3px; min-width: 0; font-size: 13px; color: var(--muted); }
 .hst { line-height: 1.3; }
@@ -144,7 +145,7 @@ a.slot:hover .fill, button.slot:hover .fill { color: var(--ink); text-decoration
 .bignum { font-size: 32px; font-weight: 900; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
 .hm .hero { padding: 20px 22px; border-radius: 20px; background: var(--card); border: 1px solid var(--line); }
 .hm .prompt { margin-top: 12px; padding: 0; border: 0; box-shadow: none; background: none; }
-.hm .prompt .in { min-height: 84px; padding: 12px 14px; border: 1.5px solid var(--dash); border-radius: 14px; background: var(--cream); font-size: 17px; }
+.hm .prompt .in { min-height: 104px; padding: 12px 14px; border: 1.5px solid var(--dash); border-radius: 14px; background: var(--cream); font-size: 17px; }
 .hm .prompt .in:focus { border-color: var(--ink); }
 .hm .prow { display: grid; }
 .hm .prow .say { font-size: 15px; }

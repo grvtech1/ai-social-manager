@@ -90,8 +90,13 @@ export async function mount(view, route) {
     shellState.patch({ needs: rows.length, needsBlock: rows.filter((r) => r.level === 'block').length });
     if (first && route?.params?.setup) openBand(); // he pressed "Setup: N to do" on another screen
   });
-  // The top bar's "Setup: N to do" link leads here: open the list and put focus on its head.
-  const openSetup = (ev) => { if (ev.target.closest?.('a[href="#preflight"]')) openBand(); };
+  // The top bar's "Setup: N to do" link leads here: open the list and put focus on its head (no jump: the focus brings it
+  // into view, and the address stays Home).
+  const openSetup = (ev) => {
+    if (!ev.target.closest?.('a[href="#preflight"]') || !$('preflight')) return;
+    ev.preventDefault();
+    openBand();
+  };
   document.addEventListener('click', openSetup);
   // Closed, the list is gone from the page: the focus goes back to the chip that opened it.
   const onToggle = (ev) => { if (ev.target.id === 'preflight' && !ev.target.open) document.querySelector('.top .needs')?.focus(); };

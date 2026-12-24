@@ -94,7 +94,7 @@ describe('v5 first screen in the browser', { skip }, () => {
   for (const [width, height] of [[390, 844], [1440, 900]]) {
     it(`at ${width}x${height} with 3 setup rows: said once, in the top bar, and the card with its main button is above the fold`, async (t) => {
       await open(width, height);
-      const button = await bottomOf('.hnow .btn.y');
+      const button = await bottomOf('.hnow .btn.y, #prompt .btn');
       t.diagnostic(`main button bottom y=${button} (screen ${height} px)`);
       assert.equal(await evalJs('(document.body.innerText.match(/Setup/g) ?? []).length'), 1, 'said once');
       assert.match(await evalJs('document.querySelector(".top .needs").textContent.trim()'), /^Setup: 3 to do, 1 blocks making videos$/);
@@ -102,7 +102,7 @@ describe('v5 first screen in the browser', { skip }, () => {
       assert.equal(await evalJs('document.querySelector(".top .needs .sr").getBoundingClientRect().width <= 1'), true, 'the spoken part takes no room');
       assert.equal(await evalJs('document.querySelectorAll(".band-row").length'), 3, 'the rows are in the page');
       assert.equal(await evalJs('[...document.querySelectorAll(".band-row")].some((e) => e.checkVisibility())'), false, 'but hidden until the chip is opened');
-      assert.ok(button <= height, `the main button ends at ${button}`);
+      assert.ok(button <= height, `the main button (an empty Home: the one of the new video box) ends at ${button}`);
       assert.equal(await evalJs('document.documentElement.scrollWidth <= innerWidth'), true, 'no sideways scroll');
     });
   }

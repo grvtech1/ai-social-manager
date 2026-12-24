@@ -3,6 +3,7 @@
 import { html } from '../../core/html.js';
 import { icon } from '../../ui/icons.js';
 import { STRINGS, fmt } from '../../strings/en.js';
+import { home as W } from '../../strings/en.home.js';
 
 const H = STRINGS.home;
 
@@ -17,7 +18,7 @@ export function bandView(rows) {
   const blocking = rows.filter((r) => r.level === 'block').length;
   const heard = blocking ? html`<span class="sr">${fmt(blocking === 1 ? H.setupBlockOne : H.setupBlockMany, { n: blocking })}</span>` : '';
   const list = rows.map((r) => html`<div class="band-row ${r.level}">${icon('warn', { small: true })}<span><b>${r.message}</b></span>${r.fix ? html`<span class="fix">${r.fix}</span>` : ''}</div>`);
-  return html`<details class="band" id="preflight"><summary class="band-chip ${level}">${icon('warn', { small: true })}<span>${label}</span>${heard}</summary><div class="band-list" role="group" aria-label="${H.preflightTitle}">${list}</div></details>`;
+  return html`<details class="band" id="preflight"><summary class="band-chip ${level}">${icon('warn', { small: true })}<span>${label}</span>${heard}<span class="shut">${W.closeSetup}</span></summary><div class="band-list" role="group" aria-label="${H.preflightTitle}">${list}</div></details>`;
 }
 
 /** The new video box: its heading labels the textarea; the main button starts the script. */

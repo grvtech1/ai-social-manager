@@ -21,6 +21,7 @@ import { getIdea } from '../src/research/ideas.js';
 import { saveAccount } from '../src/publishing/oauth.js';
 import { chooseCover } from '../src/media/cover-choice.js';
 import { WAIT_MS } from '../public/v5/core/press-guard.js';
+import { timeText } from '../public/v5/core/clock.js';
 import { svgToPng } from '../src/media/slides.js';
 
 const POST_TITLE = 'Gemini ab aapka kaam khud karega';
@@ -533,7 +534,7 @@ describe('v5 Home in the browser', { skip }, () => {
     }
     assert.deepEqual(body.platforms, ['instagram', 'youtube'], 'the platforms that are On');
     assert.match(body.date, /^\d{4}-\d{2}-\d{2}$/);
-    assert.equal(body.time, label.slice(-5), 'the time on the button');
+    assert.ok(label.endsWith(` ${timeText(body.time)}`), `the time on the button: ${label} / ${body.time}`);
     assert.ok(approvalId, 'the seeded video has an OK');
     assert.equal(body.expectedApprovalId, approvalId, 'the OK this screen saw');
     await wait('document.querySelector("#post-done.chip.ok")?.textContent.startsWith("Scheduled for Instagram and YouTube · ")');

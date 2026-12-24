@@ -71,7 +71,7 @@ test('Needs you: the rest of what needs him, its number, and a link to the same 
   const seven = String(afterView(planOf({ needs: { items: rows, count: 7 }, needsTotal: 8 })));
   assert.match(seven, /href="#\/videos\?tab=needs"[^>]*>See all 8 in Videos</);
   const all = afterView(planOf({ first: item({ kind: 'ready', to: 'post' }), needs: { items: [rows[0]], count: 1 }, needsTotal: 1 }));
-  assert.match(text(all), /^Needs you 1 Tom/, 'the card is an approved video: nothing is "more"');
+  assert.match(text(all), /^Needs you 1 waiting Tom/, 'the card is an approved video: nothing is "more"');
   assert.equal(String(afterView(planOf())), '');
   noStyle(two);
 });
