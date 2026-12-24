@@ -697,6 +697,7 @@ export const STRINGS = Object.freeze({
       repair: 'Repair',
       hint: 'Word: one big word from this line. Repair: a part slides into place and locks, with no word.',
       old: 'This shot still shows your old choice. Press "Make it again" to change it.',
+      object: 'This shot shows a checked gauge or comparison. Press Word or Repair, then "Make it again", to change it.',
     }),
     // The full-size 3D shot (P06 C1): drawn only while Settings, Reel engine, "Save finished 3D shots" is on. Every saved-shot reason ends with pickKept.
     full: Object.freeze({

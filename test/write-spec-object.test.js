@@ -7,7 +7,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { proveObject } from '../src/reels/object-input.js';
 import { specFromLine } from '../src/reels/spec-from-line.js';
-import { writeShotSpec } from '../src/reels/write-spec.js';
+import { objectTemplatesThere, writeShotSpec } from '../src/reels/write-spec.js';
 
 const NAME = 'a1b2c3d4e5f60718.compare-1a2b3c4d.spec.json';
 const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from('pretend picture')]);
@@ -27,7 +27,9 @@ function area(t) {
   fs.mkdirSync(root);
   fs.mkdirSync(templateDir);
   for (const n of ['gauge3d.js', 'compare3d.js']) fs.writeFileSync(path.join(templateDir, n), `// ${n}\n`);
-  return { root, templateDir };
+  fs.mkdirSync(path.join(base, 'lib'));
+  for (const n of ['object-stop.mjs', 'source-numbers.mjs']) fs.writeFileSync(path.join(base, 'lib', n), '');
+  return { root, templateDir, base };
 }
 const args = (root, over = {}) => ({ root, contentId: 'cnt_a', lineId: 's3', specName: NAME, ...compare(), ...over });
 const refuses = (fn, label) => assert.throws(fn, (e) => e.code === 'validation_failed' && e.status === 422 && !/[A-Za-z]:[\\/]/.test(e.message), label);
@@ -63,4 +65,16 @@ test('a crop given for a shot that names no crop file is not written', (t) => {
   const gauge = specFromLine({ line, timing: { seconds: 6 }, action: 'gauge', object: { type: 'gauge', unit: '°C', source: 'Example Labs', sourceId: 'src_1', stopT: 3, label: 'Freezer', value: -18, text: '-18 °C', range: [-30, 30] } });
   const out = writeShotSpec({ root, contentId: 'cnt_a', lineId: 's3', specName: 'a1b2c3d4e5f60718.spec.json', ...gauge, crop: PNG, templateDir });
   assert.equal(fs.existsSync(path.join(out.projectDir, 'crops')), false);
+});
+
+test('the engine copy is ready only with the templates AND the lint rules of the kit', (t) => {
+  const { root, templateDir, base } = area(t);
+  assert.equal(objectTemplatesThere(templateDir), true);
+  for (const file of ['object-stop.mjs', 'source-numbers.mjs']) {
+    fs.renameSync(path.join(base, 'lib', file), path.join(base, 'lib', `${file}.off`));
+    assert.equal(objectTemplatesThere(templateDir), false, file);
+    refuses(() => writeShotSpec(args(root, { crop: PNG, templateDir })), file);
+    fs.renameSync(path.join(base, 'lib', `${file}.off`), path.join(base, 'lib', file));
+  }
+  assert.deepEqual(fs.readdirSync(root), []);
 });

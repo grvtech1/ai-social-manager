@@ -71,7 +71,7 @@ function choiceView(state, line, { busy, draft }) {
   if (!c) return '';
   const one = (key, label) => html`<button type="button" data-act="three-${key}" aria-pressed="${c.on === key ? 'true' : 'false'}"${offAttr(c.off, c.wait || busy)}>${label}</button>`;
   return html`<div class="mk-three"><p class="mk-three-h" id="mk-three-h">${M.three.label}</p><div class="mk-mode" role="group" aria-labelledby="mk-three-h">${one('word', M.three.word)}${one('repair', M.three.repair)}</div>
-<p class="mk-why">${M.three.hint}</p>${c.changed ? html`<p class="mk-why mk-fresh" role="status">${M.three.old}</p>` : ''}</div>`;
+<p class="mk-why">${M.three.hint}</p>${c.on === 'gauge' || c.on === 'compare' ? html`<p class="mk-why">${M.three.object}</p>` : ''}${c.changed ? html`<p class="mk-why mk-fresh" role="status">${M.three.old}</p>` : ''}</div>`;
 }
 
 /** The full-size 3D shot of the line (P06 C1): its state sentence, why it waits or failed, and its one button; or the one off sentence. Nothing for any other line. */

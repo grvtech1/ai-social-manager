@@ -159,7 +159,7 @@ const shotOf = (s) => Object.freeze({
   needsShot: s.needsShot === true, // an AI clip line the script wrote no shot for: the screen asks him what the clip shows
   master: s.look === '3d' ? masterOf(s.master) : null,
   saved: s.look === '3d' || s.look === 'riso' ? savedOf(s.saved) : null,
-  action: s.look === '3d' ? (s.action === 'repair' ? 'repair' : 'word') : null, // what a 3D shot shows: his choice (Word is the default)
+  action: s.look === '3d' ? (['repair', 'gauge', 'compare'].includes(s.action) ? s.action : 'word') : null, // what a 3D shot shows: his choice (Word is the default)
   pick: s.look === '3d' || s.look === 'riso' ? pickOf(s.pick) : null, // a shot he chose for the line (switch on)
 });
 

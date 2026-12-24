@@ -44,12 +44,16 @@ function checkInput({ contentId, lineId, specName, files, crop, templateDir }) {
     if (f.crop === true) {
       const picture = Buffer.isBuffer(crop) && crop.length <= CROP_MAX_BYTES && crop.subarray(0, PNG_START.length).equals(PNG_START);
       if (f.template !== undefined || !CROP_NAME.test(f.to) || !picture) throw refuse();
-    } else if (typeof f.template !== 'string' || !TEMPLATES.includes(f.template) || !fs.existsSync(path.join(templateDir, f.template))) throw refuse();
+    } else if (typeof f.template !== 'string' || !TEMPLATES.includes(f.template) || !fs.existsSync(path.join(templateDir, f.template)) || (OBJECT_TEMPLATES.includes(f.template) && !objectTemplatesThere(templateDir))) throw refuse();
   }
 }
 
-/** True when the engine copy has the kit's gauge and comparison templates (it has not until the kit is merged and the copy is made again). */
-export const objectTemplatesThere = (templateDir = TEMPLATE_DIR) => ['gauge3d.js', 'compare3d.js'].every((name) => fs.existsSync(path.join(templateDir, name)));
+/** The files of the kit's gauge and comparison that the engine copy needs: the two templates and the rules (lib/) that lint them. */
+const OBJECT_FILES = Object.freeze(['gauge3d.js', 'compare3d.js', '../lib/object-stop.mjs', '../lib/source-numbers.mjs']);
+const OBJECT_TEMPLATES = Object.freeze(['gauge3d.js', 'compare3d.js']);
+
+/** True when the engine copy has all of them (it has not until the kit is merged and the copy is made again): a template alone would be linted by an engine that does not know it. */
+export const objectTemplatesThere = (templateDir = TEMPLATE_DIR) => OBJECT_FILES.every((name) => fs.existsSync(path.join(templateDir, name)));
 
 const lstatOrNull = (p) => {
   try {

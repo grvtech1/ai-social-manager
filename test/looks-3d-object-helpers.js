@@ -26,6 +26,8 @@ export function world(t, { ready = true } = {}) {
   const templates = path.join(w.base, 'templates');
   fs.mkdirSync(templates);
   for (const n of ['gauge3d.js', 'compare3d.js']) fs.writeFileSync(path.join(templates, n), `// ${n}\n`);
+  fs.mkdirSync(path.join(w.base, 'lib'));
+  for (const n of ['object-stop.mjs', 'source-numbers.mjs']) fs.writeFileSync(path.join(w.base, 'lib', n), '');
   const file = path.join(w.base, 'page.png');
   fs.writeFileSync(file, PNG);
   const words = SENTENCE.split(' ').map((x, i) => [x, i * 60, 100, 50, 20, 0]);
