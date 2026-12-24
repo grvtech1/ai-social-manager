@@ -398,6 +398,15 @@ test('the question before a cover change opens its row', async t => {
   assert.deepEqual(p.writes, []);
 });
 
+test('Make the Facebook version: its row stays open, so he reads what came of it', async t => {
+  const p = await open(t, 'approved', (d) => ({ ...d, render: { id: 'r1', duration_s: 120 } }));
+  assert.match(p.at('#ph-where').innerHTML, /Facebook needs one more step/);
+  await p.click(button({ fbfix: 'make' }));
+  await p.click(button({ tab: 'youtube' })); // the next redraw does not fold it away
+  assert.deepEqual(openRows(p), ['where']);
+  assert.match(p.at('#p-plats-say').textContent, /is being made/);
+});
+
 test('a video that could not be read: Try again reads it again', async t => {
   const p = await open(t, 'approved', (d) => d, { firstReadFails: true });
   assert.match(p.view.innerHTML, /Could not open this video[\s\S]*data-reload/);

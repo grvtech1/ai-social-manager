@@ -7,8 +7,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { skip, startKit, click, focused, intercept, okJson, errorJson, textOf, count, rectOf } from './v5-ui3-browser-kit.mjs';
 
-const voice = (id, ready, estimate = { minutes: [5, 10] }) => ({ id, label: id, ownVoice: id !== 'kokoro', ready, missing: [], estimate: { chars: 640, ...estimate } });
-const OPTIONS = { engines: [voice('elevenlabs', true, { credits: 1640, minutes: [1, 3] }), voice('indicf5', false), voice('kokoro', true), voice('voxcpm2', false), voice('zonos', true)],
+const voice = (id, ready, estimate = { minutes: 10 }) => ({ id, label: id, ownVoice: id !== 'kokoro', ready, missing: [], estimate: { chars: 640, ...estimate } });
+const OPTIONS = { engines: [voice('elevenlabs', true, { credits: 1640, minutes: 1 }), voice('indicf5', false), voice('kokoro', true), voice('voxcpm2', false), voice('zonos', true)],
   elevenlabsCredits: { left: 12000, limit: 30000 }, humanOnly: false, status: { started: false, steps: [] }, voiceRun: null };
 const BOX = 'document.querySelector(".mk-startbox") !== null';
 
