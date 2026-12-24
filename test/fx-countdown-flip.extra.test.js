@@ -6,8 +6,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
+import fs from 'node:fs';
+import os from 'node:os';
 import http from 'node:http';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { fileURLToPath } from 'node:url';
 import { Resvg } from '@resvg/resvg-js';
 
@@ -31,6 +34,12 @@ const PINK = styleTokens(cardStyle('pink'));
 const NEO = styleTokens(cardStyle('neo'));
 const STYLES = [['blue', BLUE], ['pink', PINK], ['neo', NEO]];
 const FPS = 30;
+// Layout (the card is drawn inset in the locked 324x410 box so the soft shadow has room and the pop overshoot stays inside).
+const INSET_X = 14;
+const INSET_TOP = 10;
+const INSET_BOTTOM = 26;
+const CARD_W = 324 - 2 * INSET_X;
+const CARD_H = 410 - INSET_TOP - INSET_BOTTOM;
 // Layout: the card is drawn inset in the locked 324x410 box, so the soft shadow has room and the pop overshoot
 // (scale peaks at 1.029) stays inside the box.
 const INSET_X = 14;
