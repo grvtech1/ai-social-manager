@@ -4,6 +4,7 @@ import { html } from '../../core/html.js';
 import { linked } from '../../ui/text-links.js';
 import { STRINGS } from '../../strings/en.js';
 import { START as S } from '../../strings/en.make-start.js';
+import { ENTRY } from '../../strings/en.record.js';
 import { askView } from '../post/ask.view.js';
 import { notReadyView } from './not-ready.view.js';
 import { offAttr } from './off.js';
@@ -62,6 +63,6 @@ function bodyView(ui, state) {
 export function startView(ui, state) {
   const way = (key, label) => html`<button type="button" class="btn sm" data-start="${key}" aria-expanded="${ui.open === key ? 'true' : 'false'}" aria-controls="ms-body"${offAttr(!state.canWrite)}>${label}</button>`;
   const { said, bad } = ui.ask;
-  return html`<section class="mk-startbox" aria-labelledby="ms-h"><div class="ms-head"><h3 id="ms-h">${S.title}</h3><div class="ms-ways">${way('voice', V.open)}${way('animated', A.open)}</div>${state.canWrite ? '' : html`<p class="mk-why">${STRINGS.make.laptop}</p>`}</div>
+  return html`<section class="mk-startbox" aria-labelledby="ms-h"><div class="ms-head"><h3 id="ms-h">${S.title}</h3><div class="ms-ways">${way('voice', V.open)}${way('animated', A.open)}<a class="btn sm" href="#/record/${encodeURIComponent(state.id)}">${ENTRY.make}</a></div>${state.canWrite ? '' : html`<p class="mk-why">${STRINGS.make.laptop}</p>`}</div>
 <div id="ms-body">${ui.open ? bodyView(ui, state) : ''}</div><p class="ms-line${bad ? ' bad' : ''}" id="ms-say" role="status" tabindex="-1">${said}</p></section>`;
 }

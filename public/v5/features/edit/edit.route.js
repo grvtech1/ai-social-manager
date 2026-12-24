@@ -139,7 +139,7 @@ export async function mount(view, route) {
   function showStatePage() {
     if (!$('#e-state')) { view.innerHTML = STATE_PAGE; root = view.firstElementChild; }
     drawTop();
-    into('#e-state', statePageView({ mode: s.mode, reason: s.reason, busy: ui.upBusy, say: ui.upSay, bad: ui.upBad, consent: ui.upConsent }));
+    into('#e-state', statePageView({ mode: s.mode, reason: s.reason, busy: ui.upBusy, say: ui.upSay, bad: ui.upBad, consent: ui.upConsent, id }));
     if (s.mode === 'waiting' && !poll) poll = setInterval(() => { if (here()) load().catch(() => {}); }, WAIT_POLL_MS);
   }
   function showEdit() {

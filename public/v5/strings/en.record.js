@@ -2,6 +2,7 @@
 // names. Data only, no imports.
 export const RECORD = Object.freeze({
   title: 'Record your video',
+  tab: 'Record', // the browser tab's word
   back: 'Back to the script',
   loading: 'Opening your script…',
   noId: 'This page needs a video. Open it from the Script screen.',
@@ -116,4 +117,20 @@ export const PROBLEMS = Object.freeze({
   offline: Object.freeze({ text: 'The app did not answer, so it is not clear whether the take was saved.', next: 'Check that the app is running and open Edit to see if the take is there. If it is not, try again. Your take is still here.', fix: 'Try saving again' }),
   phone: Object.freeze({ text: 'Saving a take only works on the laptop.', next: 'Open the app on the laptop to save this take.', fix: '' }),
   failed: Object.freeze({ text: 'The take could not be saved ({why}).', next: 'Your take is still here. Try again, or keep a copy on this laptop.', fix: 'Try saving again' }),
+});
+
+// The ways in to the Record screen, one line each.
+export const ENTRY = Object.freeze({
+  script: 'Record it yourself',
+  edit: 'Record it here instead',
+  make: 'With your own recording',
+  record: 'Record',
+  videos: 'Go to My videos',
+  untitled: 'Untitled video',
+  home: Object.freeze({
+    title: 'Or record a script you already have',
+    lead: 'Pick a script and read it line by line while you record.',
+    none: 'No script is waiting for your recording yet.',
+    more: 'Showing {n} of {total}. The rest are on My videos.',
+  }),
 });

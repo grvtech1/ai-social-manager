@@ -4,6 +4,7 @@
 import { html } from '../../core/html.js';
 import { icon } from '../../ui/icons.js';
 import { STRINGS } from '../../strings/en.js';
+import { ENTRY } from '../../strings/en.record.js';
 import { stageTrackView } from '../post/post.view.js';
 import { headline, lookNotes } from './lines.model.js';
 import { stateModel } from './states.model.js';
@@ -19,11 +20,11 @@ const S = STRINGS.script;
 export const scriptTopView = ({ title, lang }) => html`<div class="ptop"><a class="back" href="#/videos">${icon('back', { small: true })}${S.back}</a><h1 class="vt"${lang ? html` lang="${lang}"` : ''}>${title}</h1>${stageTrackView(0)}</div>`;
 
 /** "Your script", the headline, who makes the video (text only: nothing to switch yet) and Next: Make. */
-function headView(state) {
+function headView(state, id) {
   const made = state.madeAs === 'face' ? S.madeFace : S.madeAi;
   const off = !state.canWrite;
   return html`<section class="shead"><div><h2>${S.heading}</h2><p class="line">${headline(state)} · ${S.sub}</p></div>
-<div class="acts"><span class="made">${S.madeAs} <b>${made}</b></span><button type="button" class="btn k" data-act="next"${off ? html` disabled` : ''}>${S.next}${icon('arrow', { small: true })}</button>${off ? html`<p class="why laptop" role="status">${S.laptop}</p>` : ''}</div></section>`;
+<div class="acts"><a class="btn" href="#/record/${encodeURIComponent(id)}">${ENTRY.script}</a><span class="made">${S.madeAs} <b>${made}</b></span><button type="button" class="btn k" data-act="next"${off ? html` disabled` : ''}>${S.next}${icon('arrow', { small: true })}</button>${off ? html`<p class="why laptop" role="status">${S.laptop}</p>` : ''}</div></section>`;
 }
 
 export function scriptView(state, ui = {}, { id }) {
@@ -34,7 +35,7 @@ export function scriptView(state, ui = {}, { id }) {
     return html`<div class="script-page">${top}${stateView(model, { busy: ui.stateBusy === true, canWrite: state.canWrite, locked: ui.stillWriting === true, error: ui.stateError ?? '', strip })}</div>`;
   }
   const notes = lookNotes(state, { planning: ui.planning === true, undone: ui.undone === true });
-  return html`<div class="script-page">${top}${headView(state)}
+  return html`<div class="script-page">${top}${headView(state, id)}
 <div class="sgrid">${hooksView(state, ui)}<section class="lpanel" aria-labelledby="ln-title"><div class="lh"><h3 id="ln-title">${S.linesTitle}</h3><span class="muted">${S.linesNote} · ${S.timesNote}</span></div>
 ${lookNotesView(notes, { canWrite: state.canWrite })}${ui.noteMessage ? html`<p class="say" role="status" aria-live="polite">${ui.noteMessage}</p>` : ''}${ui.noteError ? html`<p class="say bad" role="alert">${ui.noteError}</p>` : ''}${ui.editMessage ? html`<p class="say" role="status" aria-live="polite">${ui.editMessage}</p>` : ''}${linesView(state, ui)}${askView(state, ui)}</section></div></div>`;
 }

@@ -27,6 +27,8 @@ import { afterView, calmView, failedView, heroView, loadingView, wordsOf } from 
 import { signInState } from './status.model.js';
 import { workingOn } from './side.model.js';
 import { lastDaysView, workingView } from './side.view.js';
+import { recordChoices } from '../record/chooser.model.js';
+import { chooserView } from '../record/chooser.view.js';
 import { buildStrip, dayLine } from './week.model.js';
 import { weekView } from './week.view.js';
 
@@ -41,12 +43,12 @@ const HAS_VIDEO = new Set(['review', 'post']); // the screens an item opens when
 
 const PAGE = html`<div class="wrap hm"><div class="day"><p class="date" id="day-slot"></p><div class="posting" id="posting-slot"></div></div><div id="band-slot"></div>
 <div class="hgrid"><div class="hmain"><div id="now-slot"></div><p class="sr" id="now-say" role="status"></p><div id="week-slot"></div><div id="after-slot"></div></div>
-<div class="rail" id="rail"><div id="prompt-slot"></div><div id="work-slot"></div><div id="days-slot"></div></div></div></div>`;
+<div class="rail" id="rail"><div id="prompt-slot"></div><div id="work-slot"></div><div id="record-slot"></div><div id="days-slot"></div></div></div></div>`;
 
 export async function mount(view, route) {
   view.innerHTML = String(PAGE);
   const $ = (id) => view.querySelector(`#${id}`);
-  const redraws = Object.freeze(Object.fromEntries(['now', 'week', 'after', 'work', 'days'].map((name) => [name, createRedraw($(`${name}-slot`), document)])));
+  const redraws = Object.freeze(Object.fromEntries(['now', 'week', 'after', 'work', 'record', 'days'].map((name) => [name, createRedraw($(`${name}-slot`), document)])));
   /** Draws a slot. When the control he was on is gone (its item changed), the focus goes to the heading: Enter must not act on another item. */
   const put = (name, markup) => {
     const slot = $(`${name}-slot`);
@@ -165,6 +167,7 @@ export async function mount(view, route) {
     const waits = ops && (ops.paused.worker || ops.worker.running === false);
     const { jobs, at } = getJobs().snapshot();
     put('work', workingView(workingOn(snapshot.videos, at === null ? undefined : jobs), waits ? workerLine(ops) : '', { offline }));
+    put('record', snapshot.videos.length ? chooserView(recordChoices(snapshot.videos)) : '');
     try {
       put('days', lastDaysView(numbers, numbersAt));
     } catch (err) {
