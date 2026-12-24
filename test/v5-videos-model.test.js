@@ -26,7 +26,7 @@ test('five tabs, in order; every video is under exactly one, a cancelled one und
 test('a video that could not be made needs him and says Stopped; it is never "Being made now"', () => {
   const data = { items: [item('a', 'failed')] };
   const row = only(data, 'needs');
-  assert.deepEqual([row.note, row.tone, row.to, row.action, row.workshop], ['Stopped', 'bad', 'review', 'See why', 'make']);
+  assert.deepEqual([row.note, row.tone, row.to, row.action], ['Stopped', 'bad', 'review', 'See why']);
   assert.equal(countsOf(page(data)).making, 0);
   const cancelled = { ...data, posts: [post('a', 'youtube', 'cancelled')] };
   assert.equal(only(cancelled, 'needs').note, 'Stopped');
@@ -132,7 +132,7 @@ test('the search counts matches in every tab and shows a tab that has one', () =
   assert.equal(page(data, { search: 'zzz' }).total, 0);
 });
 
-test('24 cards at first, newest first, and how many are left', () => {
+test('24 rows at first, newest first, and how many are left', () => {
   assert.equal(PAGE, 24);
   const data = { items: Array.from({ length: 30 }, (_, i) => item(`n${i}`, 'scripted', { updated_at: new Date(Date.UTC(2026, 10, 1 + i)).toISOString() })) };
   const first = page(data);

@@ -1,5 +1,5 @@
-/* App v5 My videos: the tabs, the cards, the months of Posted, and the closed looks. No inline styles: the CSP blocks them. */
-.videos-page { max-width: 1920px; padding: 0 40px 64px; }
+/* App v5 My videos: the tabs, the rows, the months of Posted, and the closed looks. No inline styles: the CSP blocks them. */
+.videos-page { padding-bottom: 64px; }
 
 .vtabs { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 20px; }
 .vtab { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 10px 0 16px; border: 1px solid var(--ctl-line); border-radius: 99px; background: var(--card); font-size: var(--fs-body); font-weight: 700; color: var(--ink2); }
@@ -11,28 +11,27 @@
 
 .vmonth { margin: 28px 0 12px; font-size: 17px; font-weight: 900; letter-spacing: -.01em; }
 .vtabs + .vmonth { margin-top: 0; }
-.vgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 16px; list-style: none; }
-.vc { position: relative; display: flex; flex-direction: column; min-width: 0; padding: 8px 8px 4px; border-radius: 18px; background: var(--card); box-shadow: var(--sh); }
-.vc:hover .vl { text-decoration: underline; text-underline-offset: 3px; }
-.vc .fr { aspect-ratio: 9 / 16; border-radius: 12px; }
+/* a queue: one row for each video, many on a screen; the picture is small and the one next action is on the right */
+.vgrid { display: grid; border-radius: 18px; background: var(--card); box-shadow: var(--sh); list-style: none; }
+.vc { position: relative; display: grid; grid-template-columns: 48px minmax(0, 1fr) auto; align-items: center; gap: 4px 14px; min-width: 0; padding: 8px 14px 8px 8px; }
+.vc + .vc { border-top: 1px solid var(--line); }
+.vc .fr { grid-row: 1 / span 2; aspect-ratio: 2 / 3; border-radius: 8px; }
 .vc .fr.sc { display: grid; place-items: center; background: var(--cream); border: 1px dashed var(--dash-soft); box-shadow: none; color: var(--muted); }
-/* drafts are scripts, most without a picture: a shorter frame, and an empty one looks like a page */
-.vgrid.drafts .fr { aspect-ratio: 4 / 5; }
-.vgrid.drafts .fr.sc { background: repeating-linear-gradient(var(--cream) 0 23px, #F0EDE4 23px 24px); }
-.vgrid.drafts .fr.sc .i { box-sizing: content-box; padding: 10px; border-radius: 50%; background: var(--cream); }
-.vname { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; min-height: 2.6em; margin: 10px 4px 0; font-size: var(--fs-body); font-weight: 700; line-height: 1.3; overflow-wrap: anywhere; }
-.vc .m { display: grid; justify-items: start; gap: 5px; margin: 8px 4px 0; font-size: var(--fs-help); color: var(--muted); }
+.vname { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; align-self: end; font-size: var(--fs-body); font-weight: 700; line-height: 1.3; overflow-wrap: anywhere; }
+.vc .m { grid-column: 2; align-self: start; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-width: 0; font-size: var(--fs-help); color: var(--muted); }
 .vc .chip { background: var(--well); color: var(--ink2); }
 .vc .chip.ok { background: var(--ok-bg); color: var(--green); }
 .vc .chip.warn { background: var(--warn-bg); color: var(--warn-ink); }
 .vc .chip.bad { background: var(--red-bg); color: var(--red); }
-.vc .chip.run { background: #E3ECFF; color: var(--link); }
-.va { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: auto 4px 0; }
-.vl, .vl2 { display: inline-flex; align-items: center; min-height: 44px; font-size: var(--fs-body); font-weight: 700; }
+.vc .chip.run { background: var(--run-bg); color: var(--link); }
+.vl { grid-column: 3; grid-row: 1 / span 2; display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 14px; border: 1.5px solid var(--ctl-line); border-radius: 12px; font-size: var(--fs-body); font-weight: 700; }
 .vl::after { content: ''; position: absolute; inset: 0; border-radius: 18px; }
+.vc:hover .vl { border-color: var(--ink); }
 .vl:focus-visible { outline: none; }
 .vl:focus-visible::after { outline: 3px solid var(--blue); outline-offset: 2px; }
-.vl2 { position: relative; z-index: 1; padding: 0 4px; font-weight: 400; color: var(--muted); text-decoration: underline; text-underline-offset: 3px; }
+.vclear { margin: 0 0 12px; }
+.board-state .vclear { margin: 0; }
+.vstale { margin: 0 0 16px; }
 .vmore .btn { min-height: 44px; color: var(--ink); }
 .vmore { display: grid; justify-items: center; gap: 8px; margin: 28px 0 0; font-size: 13px; color: var(--muted); }
 
@@ -42,7 +41,7 @@
 .looks-more summary::before { content: '+'; width: 1ch; font-size: 20px; }
 .looks-more[open] summary::before { content: '\2212'; }
 .looks-more summary span { font-size: 13px; font-weight: 400; color: var(--muted); }
-.looks { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; max-width: 1240px; list-style: none; }
+.looks { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; margin-bottom: 16px; list-style: none; }
 .lk { background: var(--card); border-radius: 18px; box-shadow: var(--sh); padding: 8px 8px 12px; }
 .lk .fr { aspect-ratio: 4 / 5; border-radius: 12px; }
 .lk b { display: block; font-size: var(--fs-body); margin: 9px 4px 0; }
@@ -57,12 +56,14 @@
   .looks { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 
-/* phones: 2 cards and 2 looks per row */
+/* phones: the title has the full width, the state and the action share the line under it; 2 looks per row */
 @media (max-width: 640px) {
-  .videos-page { padding: 0 16px 32px; }
+  .videos-page { padding-bottom: 32px; }
   .vtabs { gap: 6px; }
   .vtab { padding: 0 8px 0 12px; font-size: var(--fs-body); }
-  .vgrid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .vc { gap: 6px 10px; padding-right: 10px; }
+  .vname { grid-column: 2 / -1; }
+  .vl { grid-row: 2; padding: 0 10px; }
   .looks { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
   .txtcard { font-size: 18px; padding-bottom: 34px; }
 }

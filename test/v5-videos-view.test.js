@@ -1,4 +1,4 @@
-// App v5 My videos: the markup of the tabs, the cards, the search line, the states and the closed "Your looks".
+// App v5 My videos: the markup of the tabs, the rows, the search line, the states and the closed "Your looks".
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildVideos } from '../public/v2/shared/status-model.js';
@@ -10,7 +10,7 @@ const item = (id, state, extra = {}) => ({ id, title: `Video ${id}`, state, upda
 const view = (data, opts = {}) => String(pageView(videosPage(buildVideos(data), opts), opts));
 const noStyle = (out) => assert.doesNotMatch(out, /\sstyle=/);
 
-test('the tabs are buttons with counts; the one shown is pressed; only its cards are drawn', () => {
+test('the tabs are buttons with counts; the one shown is pressed; only its rows are drawn', () => {
   const out = view({ items: [item('a', 'rendered'), item('b', 'approved'), item('c', 'approved')] });
   assert.equal((out.match(/data-tab="/g) ?? []).length, 5);
   assert.match(out, /data-tab="needs"[^>]*aria-pressed="true"[^>]*>Needs you\s*<span class="n">1</);
@@ -21,7 +21,7 @@ test('the tabs are buttons with counts; the one shown is pressed; only its cards
   noStyle(out);
 });
 
-test('a card: escaped title with its lang, picture, chip, date and one action named after the video', () => {
+test('a row: escaped title with its lang, picture, chip, date and one action named after the video', () => {
   const out = view({ items: [item('a&1', 'approved', { title: '<script>x</script>', language: 'hinglish', coverUrl: '/files/media/a/cover.png' })] });
   assert.match(out, /<h3 class="vname" lang="hi-Latn">&lt;script&gt;x&lt;\/script&gt;<\/h3>/);
   assert.doesNotMatch(out, /<script>/);
@@ -38,10 +38,13 @@ test('a missing picture is a plain placeholder; a posted chip shows icons and sa
   assert.match(view({ items: [item('a', 'published')], posts }), /Posted[\s\S]*<span class="sr"> on Instagram and YouTube<\/span>/);
 });
 
-test('a video to check or a stopped one keeps its Make or Edit link beside the action', () => {
-  assert.match(view({ items: [item('a', 'rendered')] }), /<a class="vl2" href="#\/make\/a">Make</);
-  assert.match(view({ items: [item('a', 'failed', { fromRecording: true })] }), /<a class="vl2" href="#\/edit\/a">Edit</);
-  assert.doesNotMatch(view({ items: [item('a', 'approved')] }), /vl2/);
+test('one next action per row, in every tab', () => {
+  const states = ['rendered', 'failed', 'scripted', 'idea', 'approved', 'scheduled', 'published'];
+  for (const state of states) for (const extra of [{}, { fromRecording: true }]) assert.equal((view({ items: [item('a', state, extra)] }).match(/<a /g) ?? []).length, 1, state);
+});
+
+test('the list has a heading: the tab name (heard, not shown), or the month on Posted', () => {
+  assert.match(view({ items: [item('a', 'approved')] }), /<h2 class="sr">Ready<\/h2><ul class="vgrid ready">/);
 });
 
 test('Show more says how many it adds and how many are shown; Posted has month headings', () => {
@@ -62,8 +65,23 @@ test('the search line says where the matches are; tabs without one cannot be pre
   assert.doesNotMatch(out, /data-tab="posted"[^>]* disabled/);
   assert.match(view(data, { search: 'Gemini 1' }), /1 video matches &quot;Gemini 1&quot;: 1 in Drafts/);
   const none = view(data, { search: 'zzz' });
-  assert.match(none, /class="board-state"[^>]*>No video matches &quot;zzz&quot;/);
+  assert.match(none, /class="board-state"><span role="status">No video matches &quot;zzz&quot;/);
   assert.doesNotMatch(none, /data-tab/);
+});
+
+test('Clear search is there while he searches, with or without a match, and only then', () => {
+  const data = { items: [item('a', 'idea', { title: 'Gemini 1' })] };
+  for (const search of ['gemini', 'zzz']) assert.match(view(data, { search }), /<button type="button"[^>]*data-clear>Clear search</, search);
+  assert.doesNotMatch(view(data), /data-clear/);
+});
+
+test('when the app stops answering the last list stays, says it may be old and offers Try again', () => {
+  const data = { items: [item('a', 'approved')] };
+  const out = view(data, { stale: true });
+  assert.match(out, /role="status"><span>The app did not answer just now, so this list may be old\.<\/span>[\s\S]*data-retry/);
+  assert.match(out, /class="vl"/, 'the rows are still there');
+  assert.doesNotMatch(view(data), /may be old/);
+  assert.match(view(data, { stale: true, search: 'zzz' }), /may be old/);
 });
 
 test('empty tab, no videos at all, loading and a load error with Try again', () => {
@@ -81,5 +99,6 @@ test('"Your looks" is closed until he opens it: 6 looks, each frame by class', (
   assert.equal((out.match(/class="lk"/g) ?? []).length, 6);
   for (const k of ['face', '3d', 'screen', 'riso', 'clip']) assert.match(out, new RegExp(`fr look-${k}`));
   assert.match(out, /txtcard/);
+  assert.match(out, /pick one for each line on the Script screen[\s\S]*data-drafts>Open your drafts</, 'it leads to where a look is picked');
   noStyle(out);
 });

@@ -140,7 +140,7 @@ describe('v5 Home in the browser', { skip }, () => {
   });
 
   for (const [width, height] of [[1440, 900], [1280, 800]]) {
-    it(`Videos at ${width}: the v5 shell, no CSP violation or error, tabs, cards and looks in rows, no wrapped button`, async () => {
+    it(`Videos at ${width}: the v5 shell, no CSP violation or error, tabs, videos and looks in rows, no wrapped button`, async () => {
       await open(width, height, '#/videos');
       assert.equal(await evalJs('document.querySelector("link[href=\'/v5/css/home.css\']") !== null'), true, 'the v5 shell');
       assert.equal(await evalJs('document.querySelector("link[href*=\'/v2/css\']")'), null, 'no v2 CSS');
@@ -168,7 +168,7 @@ describe('v5 Home in the browser', { skip }, () => {
     });
   }
 
-  it('Videos at 390 (phone): no sideways scroll, nothing past the edge, no overlap, 2 videos and 2 looks per row', async () => {
+  it('Videos at 390 (phone): no sideways scroll, nothing past the edge, no overlap, one video and 2 looks per row', async () => {
     await open(390, 844, '#/videos');
     await evalJs('document.querySelector("[data-tab=drafts]").click()');
     await evalJs('document.querySelector(".looks-more summary").click()');
@@ -189,7 +189,7 @@ describe('v5 Home in the browser', { skip }, () => {
     await evalJs('(() => { const s = document.getElementById("search"); s.value = "a"; s.blur(); })()');
     assert.equal(await evalJs(free), true, 'nor when it holds text');
     await evalJs('document.getElementById("search").value = ""');
-    assert.equal(await evalJs('new Set([...document.querySelectorAll(".vc")].map((e) => Math.round(e.getBoundingClientRect().left))).size'), 2, '2 videos per row');
+    assert.equal(await evalJs('new Set([...document.querySelectorAll(".vc")].map((e) => Math.round(e.getBoundingClientRect().left))).size'), 1, 'one video per row');
     assert.equal(await evalJs('new Set([...document.querySelectorAll(".lk")].map((e) => Math.round(e.getBoundingClientRect().left))).size'), 2, '2 looks per row');
     assert.equal(await evalJs('(() => { const t = document.querySelector(".txtcard > span"); const g = document.querySelector(".txtcard .tag"); if (!t || !g) return true; const a = t.getBoundingClientRect(); const b = g.getBoundingClientRect(); return a.bottom <= b.top + 0.5; })()'), true, 'the sample text sits above its chip');
     assert.deepEqual(errors, []);

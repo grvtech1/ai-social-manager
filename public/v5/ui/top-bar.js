@@ -30,7 +30,7 @@ export const topBarView = ({ needs = 0, needsBlock = 0, search = '' } = {}) => h
 
 /**
  * Draws the bar into `el` and wires it: typing calls onSearch(text), Enter calls onSearch(text, { enter: true }); Ctrl K focuses the box.
- * Returns { setNeeds(n, blocks) } so a page can update the chip without redrawing the box.
+ * Returns { setNeeds(n, blocks), setSearch(text) } so a page can update the chip, or clear the search, without redrawing the box.
  */
 export function mountTopBar(el, { onSearch = () => {}, doc = globalThis.document, win = globalThis.window } = {}) {
   el.innerHTML = String(topBarView());
@@ -59,5 +59,6 @@ export function mountTopBar(el, { onSearch = () => {}, doc = globalThis.document
   const slot = el.querySelector('.setup-link');
   return Object.freeze({
     setNeeds(n, blocks = 0) { slot.innerHTML = String(needsChip(n, blocks)); },
+    setSearch(text) { if (box.value !== text) box.value = text; }, // the text he is typing now is never written over
   });
 }

@@ -19,6 +19,7 @@ const bar = mountTopBar(document.getElementById('top'), {
   },
 });
 shellState.subscribe((next, prev) => { if (next.needs !== prev.needs || next.needsBlock !== prev.needsBlock) bar.setNeeds(next.needs, next.needsBlock); });
+shellState.subscribe((next) => bar.setSearch(next.search)); // "Clear search" on Videos empties the box too
 // "Setup: N to do" opens the setup list, which is on Home: from any other screen it goes there first (Home itself opens the list).
 document.addEventListener('click', (ev) => {
   if (!ev.target.closest?.('a[href="#preflight"]') || document.getElementById('preflight')) return;

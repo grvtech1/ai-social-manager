@@ -28,42 +28,44 @@ const platformsView = (keys) => (keys.length
   ? html`${keys.map((k) => icon(PLATFORM_ICON[k], { small: true }))}<span class="sr"> ${fmt(V.onPlatforms, { platforms: LIST.format(keys.map((k) => STRINGS.post.platform[k])) })}</span>`
   : '');
 
-/** One card. The action link covers the whole card; a video in Review keeps a small link to its Make or Edit screen. */
-function cardView(row) {
-  const id = encodeURIComponent(row.id);
-  const named = html`<span class="sr">: ${row.title}</span>`;
-  const second = row.workshop ? html`<a class="vl2" href="#/${row.workshop}/${id}">${V.workshop[row.workshop]}${named}</a>` : '';
+/** One row with its one next action: the link covers the whole row. Make, Edit and the other steps are on the screen it opens. */
+function rowView(row) {
   return html`<li class="vc">${pictureView(row)}<h3 class="vname"${row.lang ? html` lang="${row.lang}"` : ''}>${row.title}</h3>
 <div class="m"><span class="chip ${row.tone}">${row.note}${platformsView(row.platforms)}</span>${row.date ? html`<time datetime="${row.at}">${row.date}</time>` : ''}</div>
-<div class="va"><a class="vl" href="#/${row.to}/${id}">${row.action}${named}</a>${second}</div></li>`;
+<a class="vl" href="#/${row.to}/${encodeURIComponent(row.id)}">${row.action}<span class="sr">: ${row.title}</span></a></li>`;
 }
 
-const groupView = (g, tab) => html`${g.label ? html`<h2 class="vmonth">${g.label}</h2>` : ''}<ul class="vgrid ${tab}">${g.rows.map(cardView)}</ul>`;
+const groupView = (g, page) => html`<h2 class="${g.label ? 'vmonth' : 'sr'}">${g.label || page.tabs.find((t) => t.key === page.tab).label}</h2><ul class="vgrid ${page.tab}">${g.rows.map(rowView)}</ul>`;
+
+const clearView = html`<button type="button" class="btn vclear" data-clear>${V.clear}</button>`;
+/** The last list stays on the page when the app stops answering, and says so. */
+const staleView = html`<p class="board-state vstale" role="status"><span>${V.stale}</span><button type="button" class="btn sm" data-retry>${STRINGS.home.retry}</button></p>`;
 
 const moreView = (page) => (page.hidden
   ? html`<div class="vmore"><button type="button" class="btn" data-more="videos">${fmt(V.showMore, { n: Math.min(PAGE, page.hidden) })}</button><span>${fmt(V.shownOf, { n: page.count - page.hidden, total: page.count })}</span></div>`
   : '');
 
-/** The screen for loaded data: the tabs with their counts, and the cards of the one that is open. */
-export function pageView(page, { search = '' } = {}) {
-  if (page.searching && !page.total) return html`${headView()}<div class="board-state" role="status">${fmt(V.noMatch, { q: search.trim() })}</div>`;
-  if (!page.total) return html`${headView()}<div class="board-state"><span>${V.none}</span><a class="btn" href="#/home">${V.start}</a></div>`;
-  const cards = page.count ? page.groups.map((g) => groupView(g, page.tab)) : html`<p class="board-state">${page.tab === 'needs' ? V.nothingNeeded : V.empty}</p>`;
-  return html`${headView(countWords(page, search))}<div class="vtabs" role="group" aria-label="${V.tabs}">${page.tabs.map((t) => tabView(t, page))}</div>${cards}${moreView(page)}`;
+/** The screen for loaded data: the tabs with their counts, and the rows of the one that is open. `stale` = the app's last answer failed. */
+export function pageView(page, { search = '', stale = false } = {}) {
+  const old = stale ? staleView : '';
+  if (page.searching && !page.total) return html`${headView()}${old}<div class="board-state"><span role="status">${fmt(V.noMatch, { q: search.trim() })}</span>${clearView}</div>`;
+  if (!page.total) return html`${headView()}${old}<div class="board-state"><span>${V.none}</span><a class="btn" href="#/home">${V.start}</a></div>`;
+  const rows = page.count ? page.groups.map((g) => groupView(g, page)) : html`<p class="board-state">${page.tab === 'needs' ? V.nothingNeeded : V.empty}</p>`;
+  return html`${headView(countWords(page, search))}${old}${page.searching ? clearView : ''}<div class="vtabs" role="group" aria-label="${V.tabs}">${page.tabs.map((t) => tabView(t, page))}</div>${rows}${moreView(page)}`;
 }
 
-/** The place of the cards while loading failed: the reason and Try again. */
+/** The place of the rows while loading failed: the reason and Try again. */
 export const errorView = (why) => html`${headView()}<div class="board-state" role="alert"><span>${fmt(STRINGS.home.loadFailed, { why })}</span><button type="button" class="btn sm" data-retry>${STRINGS.home.retry}</button></div>`;
 
-/** The place of the cards until the first answer. */
+/** The place of the rows until the first answer. */
 export const loadingView = () => html`${headView()}<p class="muted" role="status">${W.loading}</p>`;
 
 const lookFrame = (look) => (look.still
   ? html`<span class="fr look-${look.key}"><span class="tag ${look.tag}">${look.label}</span></span>`
   : html`<span class="fr txtcard"><span>${STRINGS.looks.text.sampleTop}<br><mark>${STRINGS.looks.text.sampleMark}</mark></span><span class="tag ${look.tag}">${look.label}</span></span>`);
 
-/** The 6 looks, with what each is best for: closed until he opens it. Display only. */
+/** The 6 looks, with what each is best for: closed until he opens it. A look is picked on Script, so the button leads to the drafts. */
 export function looksView(looks) {
   return html`<details class="looks-more"><summary>${V.looks} <span>${V.looksNote}</span></summary>
-<ul class="looks">${looks.map((l) => html`<li class="lk">${lookFrame(l)}<b>${l.label}</b><span class="d">${l.use}</span></li>`)}</ul></details>`;
+<ul class="looks">${looks.map((l) => html`<li class="lk">${lookFrame(l)}<b>${l.label}</b><span class="d">${l.use}</span></li>`)}</ul><button type="button" class="btn" data-drafts>${V.looksGo}</button></details>`;
 }

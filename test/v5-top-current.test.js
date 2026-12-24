@@ -34,3 +34,15 @@ test('the bar marks Videos on a one-video screen and follows the address', () =>
   assert.deepEqual(bar.marked(), ['results']);
   assert.deepEqual(fakeBar('').marked(), ['home']);
 });
+
+test('setSearch empties the box and never writes over the same text (his cursor stays)', () => {
+  let writes = 0;
+  let value = 'gemini';
+  const box = { addEventListener() {}, get value() { return value; }, set value(v) { writes += 1; value = v; } };
+  const el = { innerHTML: '', querySelector: (q) => (q === '#search' ? box : { innerHTML: '' }) };
+  const bar = mountTopBar(el, { doc: { addEventListener() {} }, win: null });
+  bar.setSearch('gemini');
+  assert.equal(writes, 0);
+  bar.setSearch('');
+  assert.equal(value, '');
+});

@@ -3,7 +3,7 @@ import { pacing } from './en.pacing.js';
 import { results } from './en.results.js';
 export const STRINGS = Object.freeze({
   app: Object.freeze({ name: 'AI PopUp', skip: 'Skip to the page' }), pacing, // P10 E2 (en.pacing.js)
-  shell: Object.freeze({ openFailed: 'This page could not open. Please reload and try again.', reload: 'Reload' }),
+  shell: Object.freeze({ openFailed: 'This page could not open. Please reload and try again.', reload: 'Reload', make: 'Make' }), // make: the browser tab's word for the Make screen
   top: Object.freeze({
     search: 'Search your videos',
     searchKey: 'Ctrl K',
@@ -45,6 +45,8 @@ export const STRINGS = Object.freeze({
     matchOne: '{n} video matches "{q}": {where}',
     matchIn: '{n} in {tab}',
     noMatch: 'No video matches "{q}"',
+    clear: 'Clear search',
+    stale: 'The app did not answer just now, so this list may be old.',
     showMore: 'Show {n} more',
     shownOf: '{n} of {total}',
     earlier: 'Earlier',
@@ -53,7 +55,8 @@ export const STRINGS = Object.freeze({
     none: 'No videos yet. Write a topic on Home to start one.',
     start: 'Go to Home',
     looks: 'Your looks',
-    looksNote: 'Real frames from your reels, and what each look is best for.',
+    looksNote: 'You pick one for each line on the Script screen. This is what each is best for.',
+    looksGo: 'Open your drafts',
     aPost: 'A post',
     onPlatforms: 'on {platforms}',
     note: Object.freeze({
@@ -90,7 +93,6 @@ export const STRINGS = Object.freeze({
       edit: 'Open the edit',
       post: 'See the post',
     }),
-    workshop: Object.freeze({ make: 'Make', edit: 'Edit' }),
   }),
   checks: Object.freeze({ one: '{n} of {total} check', many: '{n} of {total} checks' }),
   aiPick: Object.freeze({ tag: 'AI pick', undo: 'Undo' }),
