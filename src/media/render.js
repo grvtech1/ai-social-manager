@@ -79,7 +79,8 @@ import { joinedCuts } from './assemble.js';
 import { dropIntermediates } from './render-files.js';
 import { insertCardBox, insertCards, insertDrawState, skippedInserts, solidTestCard } from './insert-overlay.js';
 import { LOCKED_STATES } from './locked-states.js';
-import { heardCaptionWords } from '../edit/captions.js';
+import { joinedCaptionWords } from '../content/caption-words.js';
+import { beatsSaid } from '../edit/cut-captions.js';
 import { strayFramesIn } from '../qc/cut-frames.js';
 import { coldOpenDuration, resolveColdOpen } from '../content/cold-open.js';
 import { movingWindowsOf, plannedEvents, punchInTimes, sentenceStarts } from './static-stretch.js';
@@ -621,10 +622,12 @@ async function buildAudio({ db, secrets, settings, pkg, dir, contentId, jobId, n
     const timingAsHeard = timing;
     // A clip joined line by line knows where each line landed: its captions are the script's words (his spelling),
     // each timed by the word he was heard saying (src/edit/captions.js).
-    const heardLines = joinedFrom?.engine === 'lines' && Array.isArray(joinedFrom.lines) && saved ? heardCaptionWords({ scenes: pkg.scenes, lines: joinedFrom.lines, words: saved.words }) : null;
-    if (heardLines?.every(Boolean)) {
-      scriptWords = heardLines;
+    const joined = joinedFrom?.engine === 'lines' && Array.isArray(joinedFrom.lines) && saved ? joinedCaptionWords({ db, pkg, joinedFrom, words: saved.words }) : null;
+    let cutLines = null; // the clip's lines when he cut words in them: no pop-up shows one either
+    if (joined?.words.every(Boolean)) {
+      scriptWords = joined.words;
       sentenceTiming = 'heard';
+      cutLines = joined.cut ? joined.lines : null;
     } else if (timing.method !== 'whisper_aligned') {
       try {
         let sceneMarkers = origMarkers;
@@ -650,7 +653,7 @@ async function buildAudio({ db, secrets, settings, pkg, dir, contentId, jobId, n
     const provider = clipVoice ? mode : 'upload';
     const voiceLabel = clipVoice ? `Your voice (${mode === 'avatar' ? 'AI avatar clip' : 'camera recording'}: ${source.original_name})` : `Your recorded narration: ${source.original_name}`;
     log(`using ${clipVoice ? `the ${mode} clip's audio` : 'your narration'} (${total.toFixed(1)}s), timing: ${timing.method}${sentenceTiming ? ', sentence timing: pauses' : ''}`);
-    return { mode: 'upload', speech: timing.durations, durations: timing.durations, words: timing.words, timing: { ...timing, scriptWords, sentenceTiming, transcriptProvenance: saved?.provenance ?? null }, tightened, cutTimes, cleanup, recording, files: null, singleFile: wav, presenterFile, provider, voiceLabel, costUsd: 0 };
+    return { mode: 'upload', speech: timing.durations, durations: timing.durations, words: timing.words, timing: { ...timing, scriptWords, sentenceTiming, transcriptProvenance: saved?.provenance ?? null, ...(cutLines ? { cutLines } : {}) }, tightened, cutTimes, cleanup, recording, files: null, singleFile: wav, presenterFile, provider, voiceLabel, costUsd: 0 };
   }
   const tts = await synthesiseScenes({ scenes: pkg.scenes, dir, settings, db, secrets, jobId, contentId, pkg, isRange }); // [slice1-range]
   if(tts.continuousFile){
@@ -1535,7 +1538,7 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
           busy.push([t + times[0], t + duration]);
         }
         // Otherwise the key words, numbers and steps pop up as they are said, above your head.
-        const placed = placeBeats(sceneBeats(scene), { narration: scene.narration, start: t, end: t + duration, words: sceneWords, busy });
+        const placed = placeBeats(beatsSaid(sceneBeats(scene), audio.timing?.cutLines ?? [], scene.id), { narration: scene.narration, start: t, end: t + duration, words: sceneWords, busy });
         beatPlans.push(...placed.map((p) => ({ ...p, scene: i })));
         sceneBeatCount = placed.length;
       } else {
