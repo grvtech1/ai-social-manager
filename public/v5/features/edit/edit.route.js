@@ -46,6 +46,7 @@ import { focusKey, focusTarget, mixCommand, placeCommand } from './controls.mode
 import { focusInPlace } from '../../core/focus-in-place.js';
 import { createUploadPart } from './edit.upload.route.js';
 import { createEffects } from './fx.route.js';
+import { effectsLine } from './fx.tags.view.js';
 
 const E = STRINGS.edit;
 const ID = /^[\w-]{1,80}$/;
@@ -127,6 +128,7 @@ export async function mount(view, route) {
     canRedo: s.draft.canRedo && pending.length === 0, // a new change ends the redo
     cleanup: s.cleanup ? { ...s.cleanup, busy: ui.cleanupBusy, unchanged: ui.unchanged } : null,
     summary: summaryText(summaryOf(doc)),
+    effects: effectsLine(doc),
     next: { step: ui.nextStep, scheduled: s.scheduled, busy: ui.nextBusy, to: nextTarget({ dirty: s.draft.dirty || pending.length > 0, approved: s.approved }) },
     error: ui.headError,
     moreOpen: ui.moreOpen,

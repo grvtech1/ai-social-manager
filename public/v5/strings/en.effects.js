@@ -79,6 +79,7 @@ export const FX = freeze({
   removed: 'Removed. Undo brings it back.',
   moved: 'Moved.',
   onWords: '{name} on "{words}"',
+  listed: 'Effects in this edit: {list}.',
   tag: 'Change {label} on "{words}"',
   keysHint: 'Arrow keys move it one word. Delete removes it.',
   sameLabel: 'Same effect. Your captions and look are added in the video.',

@@ -16,6 +16,8 @@ button.fxtag:hover { background: var(--card); transform: rotate(-1deg); }
 .fxm rect { fill: var(--ink); stroke: transparent; stroke-width: 10px; pointer-events: all; }
 .fxm:focus-visible rect { fill: var(--blue); }
 
+.ehead .fx-listed { margin: 4px 0 0; font-size: var(--fs-help); color: var(--ink2); }
+
 /* ---- the live picture, exactly over the player ---- */
 .phone .fx-canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
 .phone .fx-aim { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 2; overflow: visible; pointer-events: none; }

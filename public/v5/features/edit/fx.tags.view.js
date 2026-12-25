@@ -2,7 +2,7 @@
 // the film strip. Pure views; a press on any of them opens the panel (fx.route.js).
 import { html } from '../../core/html.js';
 import { FX, fill } from '../../strings/en.effects.js';
-import { effectsOnLine, labelOf, noteFor, wordsText } from './fx.model.js';
+import { effectsOnLine, labelOf, nameOf, noteFor, wordsText } from './fx.model.js';
 
 /** The tag of one effect. A note from the server changes its ink and adds "Look here"; the screen reader hears the note. */
 export function fxTag(doc, effect, { fxNotes = [], locked = false } = {}) {
@@ -20,6 +20,11 @@ export function effectRow(doc, line, { fxNotes = [] } = {}) {
   const tags = effectsOnLine(doc, line).map((e) => fxTag(doc, e, { fxNotes }));
   return html`<div class="efx-row"><h3 class="sh">${FX.row}</h3><div class="efx-tags">${tags}<button type="button" class="btn sm" data-fxline="${line.k}">${FX.add}</button></div></div>`;
 }
+
+/** The line above Next that names what will be in the video: every effect and its words. */
+export const effectsLine = (doc) => (doc.effects.length
+  ? fill(FX.listed, { list: doc.effects.map((e) => fill(FX.onWords, { name: nameOf(e.effect), words: wordsText(doc, e.fromWord, e.toWord) })).join(', ') })
+  : '');
 
 const pct = (x) => `${Math.round(Math.min(100, Math.max(0, x)) * 100) / 100}%`;
 

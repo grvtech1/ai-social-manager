@@ -169,11 +169,11 @@ test('a preset never carries effects, and a packed project keeps the take an eff
   assert.ok(referencedAssets(bare).includes('tk_only_here'));
 });
 
-test('production.footageEffects: off by default, a boolean, loads as off from an older file, moves no preview key', () => {
-  assert.equal(defaultSettings().production.footageEffects, false);
+test('production.footageEffects: on by default, a boolean, loads as on from an older file, moves no preview key', () => {
+  assert.equal(defaultSettings().production.footageEffects, true);
   const old = structuredClone(defaultSettings());
   delete old.production.footageEffects;
-  assert.equal(settingsSchema.parse(old).production.footageEffects, false);
+  assert.equal(settingsSchema.parse(old).production.footageEffects, true);
   assert.equal(settingsSchema.safeParse({ ...old, production: { ...old.production, footageEffects: 'yes' } }).success, false);
   assert.deepEqual(keySettings({ production: { footageEffects: true, editorCards: true, motion: 'none' } }), { production: { motion: 'none' } });
 });
