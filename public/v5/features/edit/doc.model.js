@@ -3,6 +3,7 @@
 // The rules mirror the server's (src/content/edit-words.js, edit-inserts.js, src/edit/fillers.js findPauses); the server
 // checks every command again, so these only decide what to send and what to show.
 import { STRINGS } from '../../strings/en.js';
+import { effectsOfDoc, effectsOnLine } from './fx.model.js';
 
 const E = STRINGS.edit;
 const EPS = 0.001; // edit-words.js insideLine
@@ -88,6 +89,7 @@ export function buildDoc({ pkg, take, rules }) {
     lines: grouped.map((l) => ({ ...l, hasCut: false, inserts: [...new Set(l.words.map((i) => words[i].insert).filter(Boolean))] })),
     pauses: [], cutRanges: [], counts: { all: 0, cuts: 0, inserts: 0 },
     inserts: insertsRaw.map((x, k) => ({ n: k + 1, ...x, allCut: false })),
+    effects: effectsOfDoc(pkg, takeId, raw.length),
   };
   return withCuts(base, cutRanges);
 }
@@ -117,7 +119,7 @@ export function withCuts(doc, cutRanges) {
   return deepFreeze({
     ...doc, words, lines, pauses, inserts,
     cutRanges: cutRanges.map((r) => ({ firstWord: r.firstWord, lastWord: r.lastWord })),
-    counts: { all: cuts + inserts.length, cuts, inserts: inserts.length },
+    counts: { all: cuts + inserts.length + doc.effects.length, cuts, inserts: inserts.length, ...(doc.effects.length ? { effects: doc.effects.length } : {}) },
   });
 }
 
@@ -125,6 +127,7 @@ export function withCuts(doc, cutRanges) {
 export function visibleLines(doc, tab) {
   if (tab === 'cuts') return doc.lines.filter((l) => l.hasCut || l.kind !== 'kept');
   if (tab === 'inserts') return doc.lines.filter((l) => l.inserts.length > 0);
+  if (tab === 'effects') return doc.lines.filter((l) => effectsOnLine(doc, l).length > 0);
   return doc.lines;
 }
 

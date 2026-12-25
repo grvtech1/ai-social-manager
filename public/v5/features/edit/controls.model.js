@@ -60,7 +60,7 @@ export function placeOf(pkg) {
 /** A stable selector for the focused control, so a redraw can put the focus back on it (the Edit route's slots). */
 export const focusKey = (el) => {
   const d = el?.dataset ?? {};
-  for (const k of ['w', 'tab', 'look', 'speed', 'undo', 'goline', 'cap', 'offer', 'place', 'mix', 'pseek']) if (k in d) return `[data-${k}="${d[k]}"]`;
+  for (const k of ['w', 'tab', 'look', 'speed', 'undo', 'goline', 'cap', 'offer', 'place', 'mix', 'pseek', 'fx', 'fxline']) if (k in d) return `[data-${k}="${d[k]}"]`;
   if ('pdismiss' in d) return `[data-pdismiss="${d.pdismiss}"][data-reason="${d.reason}"]`;
   if ('ins' in d) return `${el.tagName === 'BUTTON' ? 'button' : ''}[data-ins="${d.ins}"]`;
   return el?.id ? `#${el.id}` : null;
