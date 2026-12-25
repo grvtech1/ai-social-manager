@@ -17,7 +17,7 @@ const ageText = hours => hours < 72 ? fmt(T.ageHours, { n: number(hours) }) : fm
 
 export function compareShell() {
   return html`<div class="res-compare"><div class="res-heading"><h3 id="res-compare-title" tabindex="-1">${R.all.compareTitle}</h3>
-      <button type="button" class="btn" data-unpick>${R.all.close}</button></div>
+      <button type="button" class="btn" data-compare-close>${R.all.close}</button></div>
     <div id="res-compare-body"></div></div>`;
 }
 
@@ -33,7 +33,7 @@ function cell(row, who) {
 
 function head(post, audience) {
   const { title } = post;
-  return html`<th scope="col"><span${lang(title)}>${title}</span>${audience ? html`<small>${T.audience[audience]}</small>` : ''}<small>${fmt(T.posted, { day: day(post.publishedAt) })}</small></th>`;
+  return html`<th scope="col"><span class="res-title" title="${title}"${lang(title)}>${title}</span>${audience ? html`<small>${T.audience[audience]}</small>` : ''}<small>${fmt(T.posted, { day: day(post.publishedAt) })}</small></th>`;
 }
 
 function tableView(table) {
@@ -41,20 +41,19 @@ function tableView(table) {
   const rows = table.rows.map(r => ({ ...r, hours: table.hours }));
   return html`<table class="res-table"><caption class="res-name res-${table.platform}">${fmt(T.caption, { platform: names[table.platform], age: T.ages[table.hours] })}</caption>
     <thead><tr><th scope="col">${R.all.number}</th>${head(a, table.audiences[0])}${head(b, table.audiences[1])}</tr></thead>
-    <tbody>${rows.map(r => html`<tr><th scope="row">${R.same.metrics[r.key]}${r.key === 'shownInFeed' ? html`<small>${T.shownHelp}</small>` : ''}</th>${cell(r, 'a')}${cell(r, 'b')}</tr>`)}</tbody></table>`;
+    <tbody>${rows.map(r => html`<tr><th scope="row">${R.same.metrics[r.key]}</th>${cell(r, 'a')}${cell(r, 'b')}</tr>`)}</tbody></table>`;
 }
 
 function notes(table) {
-  return html`${table.trialInPair ? html`<p class="res-note">${T.trialNote}</p>` : ''}
+  return html`${table.rows.some(r => r.key === 'shownInFeed') ? html`<p class="res-note">${T.shownHelp}</p>` : ''}
+    ${table.trialInPair ? html`<p class="res-note">${T.trialNote}</p>` : ''}
     ${table.tooFew ? html`<p class="res-note">${fmt(T.tooFew, { n: MIN_VIEWS })}</p>` : ''}
     ${table.mixedAge ? html`<p class="res-note">${T.mixedAge}</p>` : ''}`;
 }
 
 function folds(table, { drafts, now }) {
-  return table.posts.map((post, i) => {
-    const plan = entryPlan(post, table.hours, table.readings[i], now);
-    return plan ? addNumbersView(plan, { side: 'ab'[i], title: post.title, draft: drafts[draftKey(plan)] }) : '';
-  });
+  const plans = table.posts.map((post, i) => ({ post, side: 'ab'[i], plan: entryPlan(post, table.hours, table.readings[i], now) })).filter(p => p.plan);
+  return plans.length ? html`<div class="res-adds">${plans.map(({ post, side, plan }) => addNumbersView(plan, { side, title: post.title, draft: drafts[draftKey(plan)] }))}</div>` : '';
 }
 
 function platformView(table, state) {

@@ -18,6 +18,9 @@ const ONE = 'cmp-1';
 const TWO = 'cmp-2';
 const COMPARE_API = '*/api/analytics/compare?a=*';
 
+/** 60 characters, like a real title: the column names must hold it in two lines. */
+const longTitle = start => `${start} with a very long name that goes on and on and on`.slice(0, 60);
+
 function observe(db, post, platform, rows) {
   for (const [metric, value, age, label] of rows) {
     db.run('INSERT INTO metric_observations (post_id, platform, metric, value, collected_at, post_age_hours, snapshot_label, source) VALUES (?,?,?,?,?,?,?,?)',
@@ -37,8 +40,8 @@ function prepare(db) {
         `${id}-${short}`, id, platform, `${id}-v`, `remote-${id}-${short}`, at(age), at(age), at(age), options);
     }
   };
-  video(ONE, 'Invented clip one', 216);
-  video(TWO, 'Invented clip two', 28);
+  video(ONE, longTitle('Invented clip one'), 216);
+  video(TWO, longTitle('Invented clip two'), 28);
   observe(db, `${ONE}-yt`, 'youtube', [['views', 320, 24, '24h'], ['shownInFeed', 2400, 24, '24h'], ['views', 800, 72, '72h'], ['views', 1500, 170, '168h']]);
   observe(db, `${TWO}-yt`, 'youtube', [['views', 150, 25, '24h']]);
   observe(db, `${ONE}-ig`, 'instagram', [['reach', 900, 24, '24h'], ['views', 700, 24, '24h'], ['reels_skip_rate', 35, 24, '24h']]);
@@ -99,12 +102,12 @@ test('Results: two posts at the same age, in a real browser', { skip, timeout: 4
   });
 
   await t.test('an answer that comes after Close paints nothing', async () => {
-    await click(page, '[data-unpick]');
-    await pickTwo(page);
+    await click(page, '[data-compare-close]'); // the two picks stay and their bar comes back
+    await page.wait('document.querySelector("#res-pick-bar [data-compare]") !== null');
     const held = await intercept(page, COMPARE_API, () => 'hold');
     await click(page, '[data-compare]');
     await page.wait('document.querySelector("#res-compare-body [role=status]") !== null');
-    await click(page, '[data-unpick]');
+    await click(page, '[data-compare-close]');
     await held.release();
     await sleep(400);
     await held.off();
@@ -112,9 +115,9 @@ test('Results: two posts at the same age, in a real browser', { skip, timeout: 4
   });
 
   await t.test('the table at 24 hours: who is ahead in words, the real age of a reading, no reading, the audience', async () => {
-    await pickTwo(page);
     await click(page, '[data-compare]');
     await page.wait(`document.querySelector("${BODY} table") !== null`);
+    assert.equal(await page.evalJs('document.querySelector("#res-pick-bar").innerHTML'), '', 'the bar of the two picks is not over the numbers');
     assert.equal(await count(page, `${BODY} table`), 2);
     const text = await body(page);
     assert.ok(text.includes('YouTube: compare at 24 hours') && text.includes('Instagram: compare at 24 hours'));
@@ -128,6 +131,31 @@ test('Results: two posts at the same age, in a real browser', { skip, timeout: 4
     assert.ok(text.includes(fmt(S.sample, { n: 3 })));
     assert.equal(await page.evalJs('document.querySelector("[data-hours=\\"24\\"]").getAttribute("aria-pressed")'), 'true');
     await shot('results-compare-24h-1440');
+  });
+
+  await t.test('phone: long titles keep two lines, the two Add buttons stack (and sit in one row at 1440), the open box is not covered', async () => {
+    await pickAndCompare(page, 390);
+    const heads = await page.evalJs('[...document.querySelectorAll("#res-compare-body .res-title")].map(e => [e.textContent.length, e.clientHeight, e.scrollHeight, parseFloat(getComputedStyle(e).fontSize)])');
+    assert.ok(heads.length >= 4);
+    for (const [length, shown, whole, size] of heads) {
+      assert.equal(length, 60, 'the whole title is in the text, for a screen reader');
+      assert.ok(shown < 3 * size * 1.5, 'two lines at most: ' + shown);
+      assert.ok(whole >= shown);
+    }
+    assert.equal(await page.evalJs('document.querySelector("#res-pick-bar").innerHTML'), '');
+    const rows = await page.evalJs('[...document.querySelectorAll("#res-compare-body .res-add")].map(e => { const r = e.getBoundingClientRect(); return [r.top, r.bottom, r.left, r.width]; })');
+    assert.equal(rows.length, 2);
+    assert.ok(rows[1][0] >= rows[0][1] - 1 && Math.abs(rows[0][2] - rows[1][2]) < 2, 'stacked at 390');
+    await noScroll(page, 390);
+    await shot('results-compare-folds-390');
+    await click(page, fold(`${TWO}-yt`));
+    const hit = await page.evalJs('(() => { const e = document.querySelector(' + JSON.stringify(box(`${TWO}-yt`, "shownInFeed")) + '); e.scrollIntoView({ block: "center" }); const r = e.getBoundingClientRect(); return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) === e; })()');
+    assert.equal(hit, true, 'nothing lies over the number box');
+    await shot('results-compare-fold-open-390');
+    await pickAndCompare(page, 1440);
+    const wide = await page.evalJs('[...document.querySelectorAll("#res-compare-body .res-add")].map(e => { const r = e.getBoundingClientRect(); return [r.top, r.left]; })');
+    assert.ok(Math.abs(wide[0][0] - wide[1][0]) < 2 && wide[1][1] > wide[0][1], 'one row at 1440');
+    await shot('results-compare-folds-1440');
   });
 
   await t.test('72 hours and 7 days by keyboard: the focus stays on the button; a young post says so; an older reading says its age', async () => {

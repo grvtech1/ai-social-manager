@@ -20,7 +20,7 @@ export const windowOf = hours => [round2(hours * 0.65), round2(hours * 1.35)];
  */
 export function entryPlan(post, hours, metrics, now) {
   if (!post.availableHours.includes(hours)) return null;
-  const fields = (FIELDS[post.platform] ?? []).filter(f => !metrics[f.metric]).map(f => ({ ...f, label: T.fields[f.name] }));
+  const fields = (FIELDS[post.platform] ?? []).filter(f => !metrics[f.metric]).map(f => ({ ...f, label: T.fields[f.name], short: T.short[f.name] }));
   if (!fields.length) return null;
   return { postId: post.id, hours, fields, needsAge: hours !== post.currentHours, window: windowOf(hours), ageNow: (now - Date.parse(post.publishedAt)) / MS_PER_HOUR };
 }

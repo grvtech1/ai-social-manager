@@ -104,9 +104,16 @@ html:has(.res-pick-bar:not(:empty)) { scroll-padding-bottom: 8rem; }
 .res-notice { margin-top: 12px; padding: 10px 12px; border-radius: 10px; background: var(--ok-bg); color: var(--green); font-weight: 700; }
 .res-notice.res-err { background: var(--warn-bg); color: var(--warn-strong); }
 .res-err, .results small.res-err { color: var(--warn-strong); font-weight: 700; }
-.res-add { margin-top: 12px; border-top: 1px solid var(--line); }
-.res-add > summary { display: flex; flex-direction: column; justify-content: center; min-height: 44px; padding: 6px 0; cursor: pointer; }
-.res-add form { display: grid; gap: 12px; max-width: 440px; padding: 4px 0 14px; }
+.res-adds { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 10px; margin-top: 14px; }
+.res-add { min-width: 0; border: 1.5px solid var(--ctl-line); border-radius: 12px; background: var(--card); }
+.res-add[open] { border-color: var(--ink); }
+.res-add > summary { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 10px; align-items: center; min-height: 44px; padding: 6px 12px; cursor: pointer; list-style: none; }
+.res-add > summary::-webkit-details-marker { display: none; }
+.res-add > summary::before { content: "+"; grid-row: 1 / 3; font-size: 22px; font-weight: 700; line-height: 1; }
+.res-add[open] > summary::before { content: "\2212"; }
+.res-add > summary small { grid-column: 2; }
+.res-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.res-add form { display: grid; gap: 12px; padding: 4px 12px 14px; }
 .res-add label { display: grid; gap: 4px; font-weight: 700; }
 .res-add input { width: 100%; min-height: 44px; padding: 8px 12px; border-radius: 12px; border: 1.5px solid var(--ctl-line); background: var(--card); font-weight: 400; }
 .res-add input[aria-invalid="true"] { border: 2px solid var(--warn-strong); }
@@ -132,6 +139,7 @@ html:has(.res-pick-bar:not(:empty)) { scroll-padding-bottom: 8rem; }
   .res-table th, .res-table td { padding-right: 6px; }
   .res-table th:first-child { width: 34%; }
   .res-add .btn { width: 100%; justify-content: center; }
+  .res-adds { grid-template-columns: minmax(0, 1fr); }
   .res-switch button { flex: 1; min-width: 0; padding: 0 2px; font-size: var(--fs-help); }
   .res-platform dl > div { display: grid; gap: 3px; }
   .res-platform dd { display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px; text-align: left; }

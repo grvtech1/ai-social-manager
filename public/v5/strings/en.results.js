@@ -129,7 +129,7 @@ export const results = Object.freeze({
     ageDays: '{n} days',
     audience: Object.freeze({ normal: 'Normal reel', trial: 'Trial reel' }),
     facebook: 'Facebook does not give numbers at 24 hours, 72 hours or 7 days, so Facebook cannot be compared this way.',
-    shownHelp: 'How many times YouTube showed the video in the feed.',
+    shownHelp: 'Shown in feed is how many times YouTube showed the video in the feed.',
     metrics: Object.freeze({
       shownInFeed: 'Shown in feed',
       views: 'Views',
@@ -144,7 +144,9 @@ export const results = Object.freeze({
       saved: 'Saves',
     }),
     add: Object.freeze({
-      summary: 'Add the numbers',
+      summary: 'Add {what}',
+      and: ' and ',
+      short: Object.freeze({ shownInFeed: 'Shown in feed', stayedPct: 'Stayed to watch', skipRate: 'Skip rate' }),
       for: 'for {title}',
       help: 'Copy them from YouTube Studio or Instagram Insights for the age you chose.',
       ageHelp: 'Use the age of the post when you read these numbers, from {from} to {to} hours. Example: 24.',

@@ -19,7 +19,7 @@ const state = (results, extra = {}) => ({ phase: 'ready', titles: ['Clip a', 'Cl
 test('the shell has the title to focus and the Close button; the body has its own place', () => {
   const out = String(compareShell());
   assert.match(out, /id="res-compare-title" tabindex="-1"/);
-  assert.match(out, /data-unpick/);
+  assert.match(out, /data-compare-close/);
   assert.match(out, /id="res-compare-body"/);
 });
 
@@ -111,7 +111,9 @@ test('Add the numbers: a fold for each post that has an open check-in, named for
   const data = answer(at(24, { views: reading(500, 24) }, { views: reading(200, 24), shownInFeed: reading(7, 24) }), past, { ...past });
   const out = String(compareBody(state([data])));
   assert.equal(out.match(/<details class="res-add"/g).length, 2);
-  assert.ok(text(out).includes(S.add.summary + ' ' + fmt(S.add.for, { title: 'Clip a' })));
+  assert.ok(text(out).includes('Add Shown in feed and Stayed to watch for Clip a'), 'it says what is missing');
+  assert.ok(text(out).includes('Add Stayed to watch for Clip b'), 'and only what is missing');
+  assert.match(out, /<div class="res-adds">[\s\S]*<details[\s\S]*<details/, 'the folds sit in one row');
   const forms = [...out.matchAll(/<form[^>]*data-add="(\w)"[\s\S]*?<\/form>/g)];
   assert.deepEqual(forms.map(f => f[1]), ['a', 'b']);
   assert.match(forms[0][0], /name="shownInFeed"/);
@@ -143,4 +145,18 @@ test('the notice is a status that can take focus; a failed refresh offers Try ag
   assert.ok(text(ok).includes(S.add.saved));
   const stale = String(compareBody(state([answer(at(24, {}, {}))], { notice: { kind: 'retry', text: S.add.refreshFailed } })));
   assert.ok(stale.includes('data-compare-retry') && text(stale).includes(S.add.refreshFailed));
+});
+
+test('the note on Shown in feed is said once under the table, not inside a row name', () => {
+  const out = String(compareBody(state([answer(at(24, { shownInFeed: reading(900, 24) }, { shownInFeed: reading(400, 24) }))])));
+  assert.equal(out.split(S.shownHelp).length - 1, 1);
+  assert.doesNotMatch(out, /<th scope="row">[^<]*<small>/);
+  assert.ok(out.indexOf(S.shownHelp) > out.indexOf('</table>'));
+});
+
+test('a long real title: the column name holds it in two lines (a class), the whole title stays in the text and in the title tip', () => {
+  const long = 'Invented clip with a very long name that goes on and on and on'.slice(0, 60);
+  const data = { ...answer(at(24, { views: reading(500, 24) }, { views: reading(200, 24) })), a: post('a', { title: long }) };
+  const out = String(compareBody(state([data])));
+  assert.match(out, new RegExp('<span class="res-title" title="' + long + '"[^>]*>' + long + '</span>'));
 });

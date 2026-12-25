@@ -20,7 +20,7 @@ export function addNumbersView(plan, { side, title, draft }) {
   const errorOf = field => draft?.errors.find(e => e.field === field)?.message;
   const formError = errorOf('form');
   return html`<details class="res-add"${draft ? html` open` : ''}>
-    <summary><b>${T.summary}</b><small${lang(title)}>${fmt(T.for, { title })}</small></summary>
+    <summary><b>${fmt(T.summary, { what: plan.fields.map(f => f.short).join(T.and) })}</b><small${lang(title)}>${fmt(T.for, { title })}</small></summary>
     <form data-add="${side}" data-post="${plan.postId}" novalidate>
       <p class="res-note">${T.help}</p>
       ${draft?.message ? html`<p class="res-err" role="alert" tabindex="-1">${draft.message}</p>` : ''}
