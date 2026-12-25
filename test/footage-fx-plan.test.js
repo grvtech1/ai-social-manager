@@ -3,6 +3,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { planFootage } from '../src/footage-fx/index.js';
 import { frameAt, stressFrame, wordFrames } from '../src/footage-fx/core/frames.js';
+import { planFootage as planInPage } from '../src/footage-fx/core/plan.js';
+import { effectsFrom } from '../src/footage-fx/core/effects.js';
+import { RECIPES } from '../src/footage-fx/recipes/index.js';
 import { WORDS, clip, snap, push, whip, zoom } from './footage-fx-helpers.js';
 
 const plan = (effects, extra = {}, more = {}) => planFootage({ clip: clip(extra), words: WORDS, effects, ...more });
@@ -191,4 +194,9 @@ test('the limit is only mentioned when two zooms are really on top of each other
   const result = plan([zoom('fx1', 10, 10, 'big'), zoom('fx2', 15, 15, 'big')]);
   assert.equal(result.parts.length, 1, 'they share a part');
   assert.ok(!result.notes.some((n) => n.message.includes('more than the limit')), JSON.stringify(result.notes));
+});
+
+test('the Edit page plans with core/ and recipes/ alone and gets the same parts as the render', () => {
+  const input = { clip: clip(), words: WORDS, effects: [zoom('fx1', 10), whip('fx2', 33)] };
+  assert.deepEqual(planInPage(input, effectsFrom(RECIPES)), planFootage(input));
 });
