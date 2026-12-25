@@ -59,7 +59,8 @@
 .cut-why b { font-weight: 900; margin-right: 4px; }
 .why-but { color: var(--ink2); }
 .cut-mid .cut-why mark { background: none; padding: 0; } /* one marker line on the board: the big story's */
-.mast-more + .mast-age::before { content: '\00b7  '; }
+.mast-more:has(+ .mast-age)::after { content: ' \00b7'; }
+@media (max-width: 360px) { .cut-acts { column-gap: 8px; } }
 .cut-warn { margin-top: 12px; list-style: none; padding: 1px 0 1px 10px; border-left: 4px solid var(--yellow); font-size: var(--fs-help); font-weight: 700; color: var(--warn-strong); line-height: 1.5; }
 
 .cut-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 16px; }
