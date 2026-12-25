@@ -43,6 +43,7 @@ export function storyPlan({ scenes, takes, decisions = {}, choices = [] }) {
   const story = chooseStoryFromTranscripts(lines, takes.map((t) => ({ id: t.id, words: t.words, exclude: (t.exclude ?? []).map((x) => ({ from: x.from, to: x.to })) })), tokensOf, { drop, leave, choices });
   const planLines = story.lines.map((l) => ({
     ...asTake(l),
+    ...(l.check ? { check: { ...l.check, text: l.check.text.slice(0, 200), ...(l.check.other ? { other: asTake(l.check.other) } : {}) } } : {}),
     ...(l.coverage !== undefined ? { coverage: r3(l.coverage) } : {}),
     ...((l.status === 'missing' && isLeftOut(decisions[l.id])) || l.status === 'dropped' ? { decision: decisions[l.id] } : {}),
   }));

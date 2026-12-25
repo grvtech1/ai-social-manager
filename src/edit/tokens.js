@@ -15,6 +15,12 @@ const NUMBER_WORDS = Object.freeze({
   satrah: '17', atharah: '18', athaarah: '18', unnis: '19', bees: '20', bis: '20', pachchees: '25', atthais: '28', athais: '28', tees: '30',
 });
 
+/** The number a token is (a digit, or its Hindi word), or null. "ek" and "do" are left out: "a" and "give" far more often than 1 and 2. */
+export function numberOf(t) {
+  const digits = /^\d/.test(t) ? t : ['ek', 'do'].includes(t) || !Object.hasOwn(NUMBER_WORDS, t) ? null : NUMBER_WORDS[t]; // hinglish-ok: number words he says, not UI text
+  return digits === null || Number.isNaN(Number(digits)) ? null : Number(digits);
+}
+
 /** The words of a text, normalised for matching (numbers keep their digits and decimal point). */
 export function tokensOf(text) {
   return normalise(text).split(' ').filter(Boolean).map((t) => (Object.hasOwn(SAME, t) ? SAME[t] : t));
