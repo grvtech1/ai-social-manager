@@ -1,5 +1,5 @@
 // UI3 step 8 S3 in a real browser (src/media/cdp.js, headless Edge or Chrome) on a server with a throw-away data folder (the common test server helper).
-// A synthetic Hinglish talking video (no real person or name): a short one for the screenshots and a long one (60 sentences, about 700 words) for the speed cases.
+// A synthetic Hinglish talking video (no real person or name): a short one for the screenshots and a long one (60 short sentences, about 550 words: the most the recording package allows) for the speed cases.
 // Cases: a cut looks changed within 50 ms and the player skips it within 200 ms while the server is held or takes 300 ms; 20 fast cuts on the long video make no long
 // task and play at a steady frame time; the patch keeps the very same word nodes, the focus and the scroll, and what it draws equals a whole redraw; content-visibility
 // keeps Find, Tab, focus and the tap areas working; the page asks before it is left only while a change is on its way; a 500 on the 3rd of 5 clicks leaves the screen
@@ -61,11 +61,14 @@ describe('v5 Edit: instant and smooth, in the browser', { skip }, () => {
     const end = Date.now() + ms;
     for (;;) {
       if (await evalJs(expression).catch(() => false)) return;
-      if (Date.now() > end) throw new Error(`Timed out: ${expression}`);
+      if (Date.now() > end) throw new Error(`Timed out: ${expression}\nErrors: ${errors.join(' | ')}\nPage: ${await evalJs('location.hash + " " + (document.getElementById("view")?.innerText ?? document.body?.innerText ?? "").slice(0, 400)').catch(() => '')}`);
       await sleep(50);
     }
   };
+  /** A change that failed stays on the screen until he reads it, and the page then asks before it is left: the test reads it (Dismiss) before the next page. */
+  const readFailures = () => evalJs("document.querySelector(\"[data-dismiss]\")?.click()").catch(() => {});
   const openEdit = async (id, width = 1440, height = 900) => {
+    await readFailures();
     await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
     await send('Page.navigate', { url: `${base}/#/edit/${id}` });
     await wait('document.readyState === "complete" && !document.getElementById("view").hasAttribute("aria-busy") && document.querySelector(".tx .w") !== null');
@@ -220,7 +223,7 @@ describe('v5 Edit: instant and smooth, in the browser', { skip }, () => {
   // ---- smooth ----
   it('20 fast cuts on a 60-sentence video make no long task, and the same nodes stay: no focus, selection or scroll is lost', async () => {
     await openEdit(ids.long);
-    assert.ok((await evalJs('document.querySelectorAll(".tx .w").length')) >= 600, 'about 700 words');
+    assert.ok((await evalJs('document.querySelectorAll(".tx .w").length')) >= 500, 'about 550 words');
     assert.equal(await evalJs('document.querySelectorAll(".tx .ln").length >= 60'), true);
     await evalJs(`window.__long = []; new PerformanceObserver((l) => window.__long.push(...l.getEntries().map((e) => e.duration))).observe({ type: 'longtask', buffered: false });
       window.__keep = document.querySelector('.tx .ln:nth-child(40) button.w'); window.__keep.focus(); window.scrollTo(0, 600); window.__y = window.scrollY;`);
@@ -249,6 +252,8 @@ describe('v5 Edit: instant and smooth, in the browser', { skip }, () => {
   it('playback stays at a steady frame time on the long video (95 % of frames in 20 ms or less)', async () => {
     await openEdit(ids.long);
     await click('#e-play');
+    // Steady playback is measured once the video runs (the first frames after Play wait for the decoder: that is the browser starting, not this page).
+    await wait('(() => { const v = document.getElementById("e-video"); return !v.paused && v.currentTime > 0.6; })()');
     const frames = await evalJs(`new Promise((resolve) => { const t = []; let last = performance.now(); const tick = () => { const now = performance.now(); t.push(now - last); last = now; if (t.length < 120) requestAnimationFrame(tick); else resolve(t); }; requestAnimationFrame(tick); })`);
     await evalJs('document.getElementById("e-video").pause()');
     const sorted = [...frames].sort((a, b) => a - b);
@@ -348,6 +353,7 @@ describe('v5 Edit: instant and smooth, in the browser', { skip }, () => {
   it('pictures: the page of an AI voice video and of a finished reel', async () => {
     await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
     for (const [id, name, text] of [[ids.aiVoice, 'edit-ai-voice-1440', 'This voice is made from your text'], [ids.finished, 'edit-finished-reel-1440', 'This is a finished video']]) {
+      await readFailures();
       await send('Page.navigate', { url: `${base}/#/edit/${id}` });
       await wait(`document.body.innerText.includes(${JSON.stringify(text)})`);
       assert.equal(await evalJs('document.body.innerText.includes("Upload your recording")'), false);
