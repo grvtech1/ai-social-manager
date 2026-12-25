@@ -338,3 +338,11 @@ test('no class is styled bare (.name { }) by the files of two screens', () => {
   assert.ok(owners.size > 100, `read ${owners.size} classes`);
   assert.deepEqual([...owners].filter(([, files]) => files.size > 1).map(([name, files]) => `${name}: ${[...files].join(', ')}`), []);
 });
+
+// UI3 step 8 S4: the reset in base.css (`* { margin: 0 }`) removes a dialog's own auto margin, so a modal dialog sat in the top left corner. One shared rule centres every v5 dialog.
+test('every v5 dialog is centred by one shared rule in base.css (the reset must not leave it in a corner)', () => {
+  const base = read('base.css');
+  const rule = [...base.matchAll(/([^{}]+)\{([^{}]*)\}/g)].find(([, sel]) => sel.split(',').map((x) => x.trim()).includes('dialog'));
+  assert.ok(rule, 'a `dialog` rule in base.css');
+  assert.match(rule[2], /margin\s*:\s*auto/);
+});
