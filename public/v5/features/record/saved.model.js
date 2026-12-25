@@ -3,6 +3,7 @@
 // applied / notApplied = what happened to the video when a voice narration came in. Pure.
 import { fmt } from '../../strings/en.js';
 import { CAPTURE as K, OWN } from '../../strings/en.record.js';
+import { TRUTH } from '../../strings/en.record.truth.js';
 
 const MINUTE = 60_000;
 const sentence = (s) => (/[.!?]$/.test(String(s).trim()) ? String(s).trim() : `${String(s).trim()}.`);
@@ -15,6 +16,7 @@ function tiedToScript(r) {
 /** One or two plain sentences about what the server did with the take. */
 export function savedNote({ source, response, now = Date.now(), truth = null }) {
   const r = response ?? {};
+  if (r.promiseBroken) return TRUTH.held; // kept, but a setting changed while it was uploading: the server started nothing
   if (source === 'voice') {
     if (r.notApplied) return sentence(r.notApplied);
     const base = r.applied ? K.voiceAdded : K.voiceKept;

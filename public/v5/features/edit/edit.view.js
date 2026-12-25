@@ -6,6 +6,7 @@ import { html } from '../../core/html.js';
 import { icon } from '../../ui/icons.js';
 import { STRINGS, fmt } from '../../strings/en.js';
 import { ENTRY } from '../../strings/en.record.js';
+import { UP } from '../../strings/en.edit.upload.js';
 import { stageTrackView } from '../post/post.view.js';
 
 const E = STRINGS.edit;
@@ -73,16 +74,19 @@ export function bandsView({ staleWords = false, staleVersion = false, editExists
 }
 
 /** The page for a state with no edit yet: a plain message and one visible action. */
-export function statePageView({ mode, reason = '', busy = false, say = '', bad = false, consent = false, id = '' }) {
+export function statePageView({ mode, reason = '', busy = false, say = '', bad = false, consent = false, id = '', where = '', ready = true, held = '', recheck = false }) {
   const note = say ? html`<p class="say${bad ? ' bad' : ''}" role="status" aria-live="polite">${say}</p>` : '';
   if (mode === 'noTake') {
     // The upload stays off until he ticks that the face and voice are his (or that he has written consent).
-    const off = busy || !consent;
+    // `where`: where the recording goes, said before the button (core/send-truth.view.js); `held`: the name of a file kept after "a setting changed", offered again.
+    const off = busy || !consent || !ready;
     const tick = html`<label class="consent"><input type="checkbox" id="e-consent" required${consent ? html` checked` : ''}${busy ? html` disabled` : ''}>${E.consent}</label>`;
-    return html`<div class="board-state estate"><span>${E.noTake}</span>${tick}<label class="btn k up${off ? ' off' : ''}">${icon('upload', { small: true })}${busy ? E.uploading : E.upload}<input type="file" id="e-file" accept="${UPLOAD_TYPES}"${off ? html` disabled` : ''}></label>${id ? html`<a class="btn" href="#/record/${encodeURIComponent(id)}">${ENTRY.edit}</a>` : ''}${note}</div>`;
+    const send = held ? html`<button type="button" class="btn k" id="e-held"${off ? html` disabled` : ''}>${icon('upload', { small: true })}${busy ? E.uploading : fmt(UP.uploadAgain, { name: held })}</button>`
+      : html`<label class="btn k up${off ? ' off' : ''}">${icon('upload', { small: true })}${busy ? E.uploading : E.upload}<input type="file" id="e-file" accept="${UPLOAD_TYPES}"${off ? html` disabled` : ''}></label>`;
+    return html`<div class="board-state estate"><span>${E.noTake}</span>${where}${recheck ? html`<button type="button" class="btn sm" data-check-truth>${E.checkAgain}</button>` : ''}${tick}${send}${id ? html`<a class="btn" href="#/record/${encodeURIComponent(id)}">${ENTRY.edit}</a>` : ''}${note}</div>`;
   }
   if (mode === 'waiting') {
-    return html`<div class="board-state estate"><span>${reason || E.waiting}</span><button type="button" class="btn sm" data-check>${E.checkAgain}</button>${note}</div>`;
+    return html`<div class="board-state estate"><span>${reason || E.waiting}</span>${where}<button type="button" class="btn sm" data-check>${E.checkAgain}</button>${note}</div>`;
   }
   return html`<div class="board-state estate"><span>${E.notLines}</span><a class="btn sm" href="#/videos">${E.back}</a></div>`;
 }

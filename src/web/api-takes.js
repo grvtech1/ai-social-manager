@@ -118,7 +118,7 @@ export function aiEditOf(db, version) {
 
 export function registerTakes(router, ctx) {
   const { db, secrets, getSettings } = ctx;
-  const jobOf = (type, id) => db.get('SELECT id, status, last_error, result_json, finished_at, created_at, run_after, payload_json FROM jobs WHERE type = ? AND json_extract(payload_json, \'$.contentId\') = ? ORDER BY created_at DESC LIMIT 1', type, id);
+  const jobOf = (type, id) => db.get('SELECT id, status, last_error, result_json, finished_at, created_at, run_after, payload_json FROM jobs WHERE type = ? AND json_extract(payload_json, \'$.contentId\') = ? ORDER BY (status = \'running\') DESC, created_at DESC LIMIT 1', type, id);
 
   router.get('/api/content/:id/takes', (req, res, { id }) => {
     const version = currentVersion(db, id);
