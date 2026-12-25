@@ -81,6 +81,7 @@ export async function mount(view) {
     api, timers, say, focus, patch,
     now: () => Date.now(), alive: () => alive, data: () => data, videos, board, ui,
     hidden: () => shelf.state().hidden,
+    laterIds: () => shelf.state().laterIds,
     redraw: () => redraw(),
     reloadTopics: () => readTopics(),
     go: (href) => { window.location.hash = href; },

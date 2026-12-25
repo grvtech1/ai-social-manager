@@ -21,7 +21,10 @@ export function createTodayTab(ctx) {
 
   const set = (patch) => { paste = Object.freeze({ ...paste, ...patch }); ctx.redraw(); };
   const found = () => {
-    const topic = paste.foundId ? ctx.data().topics?.find((t) => t.id === paste.foundId) : null;
+    const id = paste.foundId;
+    // taken off the board (Later, "Not for me"): this card goes too, or its button would still make the video
+    const gone = !id || ctx.hidden().has(id) || ctx.laterIds().includes(id);
+    const topic = gone ? null : ctx.data().topics?.find((t) => t.id === id);
     return topic ? toStory(topic, { now: ctx.now(), videoId: ctx.videos().get(topic.id) ?? null }) : null;
   };
 
