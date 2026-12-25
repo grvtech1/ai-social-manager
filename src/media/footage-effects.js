@@ -1,5 +1,6 @@
 // What a render does with the effects on his footage (editSettings.effects): what counts for the fingerprint, what the
 // engine plans from this video's facts, the parts the host draws, the hard edges beside a whip, and why one is not drawn.
+import { jobSignal } from '../core/job-context.js';
 import { ENGINE_VERSION, planFootage } from '../footage-fx/index.js';
 import { SPRING_OVERSHOOT } from '../footage-fx/core/motions.js';
 import { effectsOf } from '../content/edit-effects.js';
@@ -269,7 +270,45 @@ const zoomsOf = ({ sceneStarts, cutTimes, total }) => punchRanges(punchBoundarie
  * soundsOf, shape, split }. Without `presenter` (the finished presenter.mp4) no part is planned, only the reasons.
  * Returns { parts, notes, changes, sounds: [], under: [], over: [], failed: false }.
  */
-export async function planRenderFootage({ db, contentId, pkg, asset, tightened = null, isRange = false, video }) {
+const NOT_PLANNED = 'The effects could not be prepared for this video, so it was made without them.';
+const NOT_COMPOSED = 'The video could not be put together with this effect, so it was left out.';
+
+/** `state` with nothing of its effects left in the video; `message` on each of them. */
+function withoutEffects(state, message) {
+  const notes = state.parts.flatMap((p) => p.id.split('+')).map((id) => ({ id, drawn: false, message }));
+  return { ...state, parts: [], under: [], over: [], cards: [], changes: [], sounds: [], failed: true, notes: [...state.notes.filter((n) => !notes.some((l) => l.id === n.id)), ...notes] };
+}
+
+/** planned() for this video, or the video without its effects: an effect never stops a video. */
+export async function planRenderFootage(job) {
+  try {
+    return await planned(job);
+  } catch (err) {
+    if (jobSignal()?.aborted) throw err; // a cancelled job ends here
+    job.log?.(`footage effects: ${String(err.message).slice(0, 200)}`, null, 'warn');
+    const all = effectsOf(job.pkg).map((e) => ({ id: e.id }));
+    return withoutEffects({ parts: all, notes: [], pageFiles: {} }, NOT_PLANNED);
+  }
+}
+
+/**
+ * compose(state) puts the picture together. When it fails with something of the effects in it, it is tried once more
+ * without them. Returns the state the picture was made with.
+ */
+export async function composeOrWithout(state, compose, log) {
+  try {
+    await compose(state);
+    return state;
+  } catch (err) {
+    if (jobSignal()?.aborted || !(state?.under.length || state?.over.length || state?.changes.length || state?.cards.length)) throw err;
+    log(`footage effects: the video is put together again without them (${String(err.message).slice(0, 200)})`, null, 'warn');
+    const plain = withoutEffects(state, NOT_COMPOSED);
+    await compose(plain);
+    return plain;
+  }
+}
+
+async function planned({ db, contentId, pkg, asset, tightened = null, isRange = false, video }) {
   const { total, presenter = null, overlays = [], windows = [], takeCuts = [], punch = null, busy = [], soundsOf, shape = null, split = false } = video;
   const all = Math.ceil(total * FPS - 1e-6);
   const encoded = presenter ? Number((await probe(presenter)).streams.find((s) => s.codec_type === 'video')?.nb_frames) : 0;

@@ -35,7 +35,7 @@ import { darkLevel } from './haze.js';
 import { applyScriptWords, hearRecording, markersFromPauses, timeFromHeard } from './timing.js';
 import { keytermsFrom } from './asr-deepgram.js';
 import { savedTranscript } from './transcript.js';
-import { busyOf, drawFootage, footageFingerprint, footageNotes, footageSoundTimes, footageState, hardEdges, planRenderFootage, shownOverlays, withoutCardSounds } from './footage-effects.js';
+import { busyOf, drawFootage, footageFingerprint, composeOrWithout, footageNotes, footageSoundTimes, footageState, hardEdges, planRenderFootage, shownOverlays, withoutCardSounds } from './footage-effects.js';
 import { measureHim } from './footage-face.js';
 import { effectsOf } from '../content/edit-effects.js';
 import { applyTranscriptAligned } from '../cloud/align-hindi.js';
@@ -1787,12 +1787,15 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
         const soundsOf = (shown) => (sfxOn ? [...entrancesOf(shown, splitWindows), ...shown.filter((o) => o.moveId).map((o) => o.start), ...(coldOpenTimings || hookPlan ? [0] : [])] : []);
         // without his cut-out in this render, his face is measured for the effects alone (captions stay as they are)
         const him = shape ?? await alone(() => measureHim(presenterFile, effectsOf(pkg), { dir, seconds: total, log }));
-        fx = await planRenderFootage({ db, contentId, pkg, asset: presenterAsset, tightened: audio.tightened, isRange, video: { total, presenter: presenterFile, overlays: faceOverlays, windows: splitWindows, takeCuts: audio.cutTimes ?? [], punch: settings.presenter.jumpZoom ? { sceneStarts: shot.sceneStarts, cutTimes, total } : null, busy: busyOf(faceOverlays, hookOverlays), soundsOf, shape: him } });
+        fx = await planRenderFootage({ db, contentId, pkg, log, asset: presenterAsset, tightened: audio.tightened, isRange, video: { total, presenter: presenterFile, overlays: faceOverlays, windows: splitWindows, takeCuts: audio.cutTimes ?? [], punch: settings.presenter.jumpZoom ? { sceneStarts: shot.sceneStarts, cutTimes, total } : null, busy: busyOf(faceOverlays, hookOverlays), soundsOf, shape: him } });
         fx = await alone(() => drawFootage(fx, 'under', { presenter: presenterFile }, { dir, log }));
-        seenOverlays = shownOverlays(faceOverlays, fx);
       }
-      const laidOverlays = fx?.changes.length ? hardEdges(seenOverlays, fx.changes) : seenOverlays; // no slide beside a whip
-      await alone(() => stage('compose', { dir, presenterFile, overlays: laidOverlays, total, matteFile: depthUsed ? matteFinal : null, splitFile, splitWindows, splitPresH: splitF?.presH, splitLift: lift, splitOrder: splitF?.order ?? 'faceTop', ...(fx?.under.length ? { footage: fx.under } : {}) }, composeFace, 'video.mp4'));
+      // with the effects under the cards; without them if the picture cannot be put together with them
+      fx = await composeOrWithout(fx, (state) => {
+        seenOverlays = shownOverlays(faceOverlays, state);
+        const laidOverlays = state?.changes.length ? hardEdges(seenOverlays, state.changes) : seenOverlays; // no slide beside a whip
+        return alone(() => stage('compose', { dir, presenterFile, overlays: laidOverlays, total, matteFile: depthUsed ? matteFinal : null, splitFile, splitWindows, splitPresH: splitF?.presH, splitLift: lift, splitOrder: splitF?.order ?? 'faceTop', ...(state?.under.length ? { footage: state.under } : {}) }, composeFace, 'video.mp4'));
+      }, log);
       if (fx) fx = await alone(() => drawFootage(fx, 'over', { joined: path.join(dir, 'video.mp4') }, { dir, log }));
       if (lifted) log(`your face sits high in the frame: you were placed ${lifted.lift}px lower in the studio so the cards stay above your eyes`);
       else if (facePlace.shift && measuredFaceY === null) log(`your face sits high in the frame: picture pushed down ${facePlace.shift}px so the cards stay above your eyes`);
@@ -1817,7 +1820,7 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
     }
 
     // A split or full-screen video has no place for an effect: each one says why.
-    if (footage && !face) fx = await planRenderFootage({ db, contentId, pkg, asset: presenterAsset, tightened: audio.tightened, isRange, video: { total, split } });
+    if (footage && !face) fx = await planRenderFootage({ db, contentId, pkg, log, asset: presenterAsset, tightened: audio.tightened, isRange, video: { total, split } });
 
     // Captions: one line on the seam for split screens; real word times for your recordings.
     // Face-first with your face measured: captions may sit lower than Setup's bottom safe area (face-caption-zone.js),

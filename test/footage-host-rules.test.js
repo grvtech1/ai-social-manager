@@ -3,7 +3,7 @@
 import './helpers.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { drawFootage, withoutCardSounds } from '../src/media/footage-effects.js';
+import { composeOrWithout, drawFootage, planRenderFootage, withoutCardSounds } from '../src/media/footage-effects.js';
 import { renderFootageParts } from '../src/media/footage-render.js';
 import { INTERMEDIATE } from '../src/media/render-files.js';
 
@@ -40,4 +40,37 @@ test('after low memory under his picture, the parts over the changes are not tri
   const last = await drawFootage(after, 'over', {}, { dir: '.', log: () => {}, draw });
   assert.equal(drawn, 1);
   assert.deepEqual(last.notes.map((n) => [n.id, n.drawn, n.message]), [['a', false, LOW], ['w', false, LOW]]);
+});
+
+const effects = [{ id: 'fx1', effect: 'page', anchor: { takeId: 't', sceneId: 's1', firstWord: 1, lastWord: 2 } }, { id: 'fx2', effect: 'zoom', anchor: { takeId: 't', sceneId: 's1', firstWord: 9, lastWord: 9 } }];
+const LOST = 'The effects could not be prepared for this video, so it was made without them.';
+
+test('a fault while the effects are planned leaves the video without them, and says so on each', async () => {
+  const pkg = { editSettings: { effects }, scenes: [{ id: 's1', broll: { kind: 'page', assetId: 'ast' } }] };
+  const db = { get: () => { throw new Error('the database is busy'); } };
+  const state = await planRenderFootage({ db, contentId: 'c', pkg, asset: null, video: { total: 5 } });
+  assert.deepEqual([state.parts, state.under, state.over, state.cards, state.changes], [[], [], [], [], []]);
+  assert.equal(state.failed, true);
+  assert.deepEqual(state.notes, [{ id: 'fx1', drawn: false, message: LOST }, { id: 'fx2', drawn: false, message: LOST }]);
+});
+
+const drawnState = () => ({ parts: [{ id: 'fx1+fx2' }], notes: [{ id: 'fx9', drawn: false, message: 'x' }], under: [{ file: 'a.mp4' }], over: [], cards: ['s1'], changes: [40], sounds: [{ cue: 'whoosh', frame: 1 }], failed: false });
+
+test('a picture that cannot be put together with the effects is put together without them', async () => {
+  const tried = [];
+  const state = await composeOrWithout(drawnState(), async (s) => {
+    tried.push([s.under.length, s.cards.length, s.changes.length, s.sounds.length]);
+    if (s.under.length) throw new Error('ffmpeg: invalid filter');
+  }, () => {});
+  assert.deepEqual(tried, [[1, 1, 1, 1], [0, 0, 0, 0]]);
+  assert.equal(state.failed, true);
+  assert.deepEqual(state.notes.map((n) => [n.id, n.drawn]), [['fx9', false], ['fx1', false], ['fx2', false]]);
+});
+
+test('a fault that is not the effects\' is not tried twice', async () => {
+  let tried = 0;
+  const broken = async () => { tried += 1; throw new Error('disk full'); };
+  await assert.rejects(composeOrWithout(null, broken, () => {}), /disk full/);
+  await assert.rejects(composeOrWithout({ ...drawnState(), under: [], changes: [], cards: [] }, broken, () => {}), /disk full/);
+  assert.equal(tried, 2);
 });
