@@ -5,8 +5,8 @@ import { STRINGS } from '../../strings/en.js';
 
 const E = STRINGS.edit;
 
-/** `items` = the markup of each entry (buttons), `note` = a reason shown with them. '' when there is nothing to show. */
-export function moreView({ items = [], note = '' } = {}) {
+/** `items` = the markup of each entry (buttons), `note` = a reason shown with them, `open` = he has it open (a redraw of the head keeps it so). '' when there is nothing to show. */
+export function moreView({ items = [], note = '', open = false } = {}) {
   if (!items.length) return '';
-  return html`<details class="emore"><summary class="btn">${E.more}</summary><div class="emenu">${items}${note}</div></details>`;
+  return html`<details class="emore"${open ? html` open` : ''}><summary class="btn" id="e-more">${E.more}</summary><div class="emenu">${items}${note}</div></details>`;
 }

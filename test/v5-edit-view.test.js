@@ -494,7 +494,7 @@ test('More: a closed menu in the head with Clean up my recording (and its reason
   const buttonsOutsideMore = [...out.replace(/<details[\s\S]*?<\/details>/, '').matchAll(/<button[^>]*id="(e-[a-z]+)"/g)].map((m) => m[1]);
   assert.deepEqual(buttonsOutsideMore, ['e-undo', 'e-redo', 'e-next']);
   assert.ok(out.indexOf('id="e-redo"') < out.indexOf('class="emore"') && out.indexOf('class="emore"') < out.indexOf('id="e-next"'), 'order: Undo, Redo, More, then the one main button');
-  assert.match(out, /<details class="emore">\s*<summary class="btn">More<\/summary>/);
+  assert.match(out, /<details class="emore">\s*<summary class="btn" id="e-more">More<\/summary>/);
   assert.doesNotMatch(out, /<details[^>]*\sopen/, 'closed');
   const menu = /<details[\s\S]*?<\/details>/.exec(out)[0];
   assert.match(menu, /id="e-cleanup"[^>]*>[\s\S]*Clean up my recording/);

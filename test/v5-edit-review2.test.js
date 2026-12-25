@@ -3,6 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { open } from './v5-edit-route-kit.js';
+import { baseProject } from './edit-diff-helpers.js';
 
 const word = (i) => ({ w: String(i) });
 const LOST = { message: 'oops' };
@@ -111,4 +112,25 @@ test('a refused caption place or sound level gets no Retry: sent again later it 
   await p.click({ mix: 'music-down' });
   assert.doesNotMatch(p.shown('#e-sacts'), /data-retry/);
   assert.match(p.text('#e-alert'), /Could not save/, 'he is still told');
+});
+
+test('the More menu stays open while the head is drawn again for something else, and Clean up closes it', async (t) => {
+  const pkg = baseProject().package;
+  const p = await open(t, { pkg: { ...pkg, generation: { ...pkg.generation, provider: 'recording' } } });
+  assert.match(p.shown('#e-head'), /class="emore"/, 'the recording has a More menu');
+  await p.toggleMore(true);
+  await p.click(word(3)); // a save redraws the head
+  assert.match(p.shown('#e-head'), /<details class="emore" open/, 'still open');
+  assert.match(p.shown('#e-head'), /id="e-more"/, 'its title can keep the focus');
+  await p.toggleMore(false);
+  await p.click(word(5));
+  assert.doesNotMatch(p.shown('#e-head'), /<details class="emore" open/, 'closed when he closed it');
+});
+
+test('pressing Clean up in the More menu puts the menu away', async (t) => {
+  const pkg = baseProject().package;
+  const p = await open(t, { pkg: { ...pkg, generation: { ...pkg.generation, provider: 'recording' } } });
+  await p.toggleMore(true);
+  await p.click({}, { id: 'e-cleanup' });
+  assert.doesNotMatch(p.shown('#e-head'), /<details class="emore" open/);
 });

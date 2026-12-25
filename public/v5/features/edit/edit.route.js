@@ -75,7 +75,7 @@ export async function mount(view, route) {
   let waiting = 0; // changes asked for and not settled: the page asks before it is left while there is one
   let ui = { tab: 'all', sel: null, focusLine: null, anchor: null, offer: null, docError: '', headError: '', saving: false, cleanupBusy: false, unchanged: false,
     nextStep: 'edit', nextBusy: false, resetBusy: false, staleWords: false, peaks: null, playing: false, upBusy: false, upSay: '', upBad: false, upConsent: false, win: IDLE,
-    fails: [], unsure: false, resetAsk: false, leaveAsk: false, damaged: null, damagedError: '', range: null, foldOpen: false, dockOpen: false };
+    fails: [], unsure: false, resetAsk: false, leaveAsk: false, damaged: null, damagedError: '', range: null, foldOpen: false, moreOpen: false, dockOpen: false };
   const set = (patch) => { ui = { ...ui, ...patch }; };
   // A step that throws (even while drawing) shows in the head and the steps after it still run.
   const queue = createQueue((err) => {
@@ -118,6 +118,7 @@ export async function mount(view, route) {
     summary: summaryText(summaryOf(doc)),
     next: { step: ui.nextStep, scheduled: s.scheduled, busy: ui.nextBusy, to: nextTarget({ dirty: s.draft.dirty || pending.length > 0, approved: s.approved }) },
     error: ui.headError,
+    moreOpen: ui.moreOpen,
     stale: s.draft.stale,
     finishedVideo: s.draft.finishedVideo,
   }));
@@ -632,9 +633,12 @@ export async function mount(view, route) {
     if ('retry' in d) return retryFailed(t);
     if ('dismiss' in d) return dismissFailed(t);
     if (d.next) { if (d.next === 'confirm') next(true); else keepEditing(); return; }
-    if (t.id === 'e-cleanup') return cleanup()?.finally(() => {
-      if (here() && document.activeElement === document.body) $('#e-cleanup')?.focus({ preventScroll: true });
-    });
+    if (t.id === 'e-cleanup') {
+      set({ moreOpen: false }); // pressing an entry puts the menu away; the focus goes to its title (the entry is hidden now)
+      return cleanup()?.finally(() => {
+        if (here() && document.activeElement === document.body) $('#e-more')?.focus({ preventScroll: true });
+      });
+    }
     if (t.id === 'e-vzoom') return zoomPlayer(t);
     if (t.id === 'e-play' || t.id === 'e-vplay') { lineActions.close(); return player?.toggle(); }
     if (t.id === 'e-next') return next(false);
@@ -663,7 +667,7 @@ export async function mount(view, route) {
   }, { signal: stop.signal });
 
   // `toggle` does not bubble: the fold-out is drawn again with every cut, so the page remembers whether it is open.
-  view.addEventListener('toggle', (ev) => { if (ev.target?.classList?.contains('efold')) set({ foldOpen: ev.target.open === true }); }, { signal: stop.signal, capture: true });
+  view.addEventListener('toggle', (ev) => { const c = ev.target?.classList; if (c?.contains('efold')) set({ foldOpen: ev.target.open === true }); else if (c?.contains('emore')) set({ moreOpen: ev.target.open === true }); }, { signal: stop.signal, capture: true });
 
   // Esc closes a modal dialog by itself; the question is answered "Cancel" instead, so the page and the dialog agree (as on the Record screen).
   view.addEventListener('cancel', (ev) => {
