@@ -168,7 +168,7 @@ describe('v5 Edit in the browser', { skip }, () => {
     await send('Fetch.enable', { patterns: [{ urlPattern }] });
     const off = browser.cdp.on('Fetch.requestPaused', (p) => { if (pass) send('Fetch.continueRequest', { requestId: p.requestId }).catch(() => {}); else held.push(p.requestId); });
     const release = async () => { pass = true; for (const id of held.splice(0)) await send('Fetch.continueRequest', { requestId: id }).catch(() => {}); };
-    const heldOne = async () => { const end = Date.now() + 10_000; while (!held.length) { assert.ok(Date.now() < end, 'no request was held'); await sleep(50); } };
+    const heldOne = async () => { const end = Date.now() + 10_000; while (!held.length) { assert.ok(Date.now() < end, `no request was held (page: ${await evalJs('JSON.stringify({ saved: document.querySelector(".saved")?.innerText, cuts: document.querySelectorAll(".tx .w.cut").length, dialog: !!document.querySelector("dialog[open]"), hash: location.hash })').catch((e) => String(e))})`); await sleep(50); } };
     try { await fn({ release, heldOne }); } finally { await release(); await sleep(400); off(); await send('Fetch.disable'); }
   };
   /** Words of a kept, not left-out line whose words are all still kept (at least n). */
@@ -290,7 +290,9 @@ describe('v5 Edit in the browser', { skip }, () => {
   const clean = async () => {
     await wait('document.querySelector("#e-cleanup") !== null'); // the button arrives after the words
     await click('#e-cleanup');
-    await wait(CLEAN + ' && !document.querySelector("#e-cleanup").disabled');
+    await wait(CLEAN + ' && !document.querySelector("#e-cleanup").disabled').catch(async (err) => {
+      throw new Error(`${err.message.split('\n')[0]} (cleanup state: ${await evalJs('JSON.stringify({ text: document.getElementById("e-cleanup")?.textContent.trim(), off: document.getElementById("e-cleanup")?.disabled, why: document.getElementById("e-cleanup-why")?.textContent, say: document.querySelector(".ehead .line")?.textContent, err: document.querySelector(".ehead .say")?.textContent })').catch(() => '?')})`);
+    });
   };
   for (const [width, height] of [[1440, 900], [390, 844]]) {
     it('explicit cleanup, exact undo and touch targets at ' + width, async () => {
@@ -599,7 +601,9 @@ describe('v5 Edit in the browser', { skip }, () => {
     await holding('*/editor/command*', async ({ release, heldOne }) => {
       await click(`[data-w="${ws[1]}"]`);
       await heldOne();
-      assert.equal(await evalJs(`document.querySelector('[data-w="${ws[1]}"]').disabled`), true);
+      // since step 8 S3 the word is cut on the screen at once and its button stays usable while the save is on its way (it used to be switched off)
+      assert.equal(await evalJs(isCut(ws[1])), true, 'the cut shows before the answer');
+      assert.equal(await evalJs(`document.querySelector('[data-w="${ws[1]}"]').disabled`), false, 'the word stays usable');
       await click(`[data-w="${ws[1]}"]`, 0, { allowDisabled: true });
       await click(`[data-w="${ws[3]}"]`, 8);
       await sleep(200);
