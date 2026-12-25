@@ -16,7 +16,7 @@
 .saved > :empty, .saved > [hidden] { display: none; }
 #e-sacts:not(:empty) { display: inline-flex; gap: 6px; }
 /* the question before Reset: a native dialog, the look of the Record screen's leave question */
-.e-reset { background: var(--warn-bg); color: var(--warn-ink); border: 2px solid var(--warn-strong); border-radius: 18px; padding: 14px 16px; max-width: min(92vw, 520px); }
+.e-reset { background: var(--warn-bg); color: var(--warn-ink); border: 2px solid var(--warn-strong); border-radius: var(--r); padding: 14px 16px; max-width: min(92vw, 520px); }
 .e-reset[open] { display: flex; flex-direction: column; gap: 8px; }
 .e-reset::backdrop { background: rgba(17, 17, 17, .35); }
 .e-reset h2, .e-reset p { margin: 0; }
@@ -32,7 +32,7 @@
 .emore > summary.btn { min-height: var(--ctl-main); }
 .emore > summary::-webkit-details-marker { display: none; }
 .emore[open] > summary { background: var(--well); }
-.emenu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 20; display: grid; gap: 8px; width: max-content; min-width: 220px; max-width: min(88vw, 320px); padding: 10px; background: var(--card); border: 1.5px solid var(--ink); border-radius: 14px; box-shadow: 0 6px 18px rgba(17, 17, 17, .14); }
+.emenu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 20; display: grid; gap: 8px; width: max-content; min-width: 220px; max-width: min(88vw, 320px); padding: 10px; background: var(--card); border: 1.5px solid var(--ink); border-radius: var(--r-ctl); box-shadow: 0 6px 18px rgba(17, 17, 17, .14); }
 .emenu .btn { white-space: normal; min-height: var(--ctl-main); }
 .emenu .why { font-size: var(--fs-help); color: var(--muted); }
 .eband { margin-bottom: 12px; }
@@ -49,7 +49,7 @@
 /* two columns: on the left the player with its side (chips, Preview this section, Captions and sound), which stays in view while the words scroll; on the right the words with
    their timeline, with all the width that is left. Under 1100px one column: the player stays in view (small), then the words, then the side. */
 .egrid { display: grid; grid-template-columns: 270px minmax(0, 1fr); gap: 16px; align-items: start; }
-.eleft { position: sticky; top: 12px; max-height: calc(100vh - 24px); overflow-y: auto; scrollbar-width: thin; display: grid; gap: 12px; min-width: 0; padding: 3px; margin: -3px; }
+.eleft { position: sticky; top: 12px; max-height: calc(100vh - 24px); overflow-y: auto; scrollbar-width: thin; display: grid; gap: 12px; min-width: 0; padding: 13px 3px 3px; margin: -13px -3px -3px; }
 .edoc { padding: 14px 18px 16px; min-width: 0; }
 .eside { display: grid; gap: 12px; min-width: 0; }
 .eside > * { margin: 0; }
@@ -57,6 +57,11 @@
 /* preview */
 /* the player is as tall as the window allows (so Captions and sound is reachable without much scrolling in the left column), never wider than the column */
 .epv .phone { position: relative; width: min(100%, calc((100vh - 400px) * 9 / 16)); min-width: 150px; margin-inline: auto; }
+/* the print of his video is taped to the desk (wide screens: on a phone it is a thumbnail) */
+@media (min-width: 1101px) {
+  .epv { position: relative; }
+  .epv::before { content: ''; position: absolute; z-index: 1; left: calc(50% - 42px); top: -11px; width: 84px; height: 24px; background: rgba(236,219,150,.82); box-shadow: 0 1px 2px rgba(60,42,14,.25); transform: rotate(-2.5deg); pointer-events: none; clip-path: polygon(0 0, 3% 18%, 0 34%, 3% 52%, 0 70%, 3% 86%, 0 100%, 100% 100%, 97% 84%, 100% 66%, 97% 48%, 100% 30%, 97% 14%, 100% 0); }
+}
 .pzoom { display: none; }
 .vbar { display: grid; grid-template-columns: var(--ctl) minmax(0, 1fr) auto; gap: 10px; align-items: center; margin-top: 10px; }
 .pb { width: var(--ctl); height: var(--ctl); border-radius: 99px; background: var(--card); border: 1.5px solid var(--ink); display: grid; place-items: center; }
@@ -70,8 +75,8 @@
 .chip.len { background: var(--card); color: var(--ink); border: 1px solid var(--line); }
 .caps { margin-top: 12px; }
 /* Captions and sound: one closed fold-out; its summary says what is set now in one line */
-.efold { border: 1.5px solid var(--line); border-radius: 12px; background: var(--card); }
-.efold > summary { list-style: none; cursor: pointer; display: grid; gap: 2px; min-height: var(--ctl); padding: 10px 36px 10px 12px; border-radius: 12px; position: relative; }
+.efold { border: 1.5px solid var(--line); border-radius: var(--r-ctl); background: var(--card); }
+.efold > summary { list-style: none; cursor: pointer; display: grid; gap: 2px; min-height: var(--ctl); padding: 10px 36px 10px 12px; border-radius: var(--r-ctl); position: relative; }
 /* the sign that it opens: a triangle that turns down when open */
 .efold > summary::after { content: ''; position: absolute; right: 14px; top: 50%; margin-top: -5px; border-style: solid; border-width: 5px 0 5px 8px; border-color: transparent transparent transparent var(--ink); }
 .efold[open] > summary::after { border-width: 8px 5px 0 5px; border-color: var(--ink) transparent transparent transparent; margin-top: -4px; }
@@ -79,7 +84,7 @@
 .efold > summary b { font-size: var(--fs-body); font-weight: 800; }
 .efold > summary .fl { font-size: var(--fs-help); color: var(--muted); }
 .efold > summary:focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }
-.efold[open] > summary { border-bottom: 1px solid var(--line); border-radius: 12px 12px 0 0; }
+.efold[open] > summary { border-bottom: 1px solid var(--line); border-radius: var(--r) var(--r) 0 0; }
 .efold > :not(summary) { margin: 0; padding: 0 8px 12px; }
 .efold > .caps { margin-top: 12px; }
 /* Preview this section (editor 2c): a text button under the video, its status line, notes and the section video */
@@ -88,7 +93,7 @@
 .ewin .btn[aria-busy="true"] { background: var(--yellow); border: 1.5px solid var(--ink); color: var(--ink); cursor: default; transform: none; }
 .ewin-say { font-size: 13px; color: var(--muted); }
 .ewin-say.bad { color: var(--red); font-weight: 700; }
-.ewin-note { font-size: var(--fs-help); color: var(--ink); background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; }
+.ewin-note { font-size: var(--fs-help); color: var(--ink); background: var(--card); border: 1px solid var(--line); border-radius: var(--r-ctl); padding: 6px 10px; }
 .eside .ewin-phone { width: 100%; }
 .ewin-at { font-family: Mono, monospace; font-size: var(--fs-help); color: var(--muted); }
 .caps p { font-size: var(--fs-help); color: var(--muted); margin-bottom: 6px; font-weight: 700; }
@@ -111,7 +116,7 @@
 .edoc .note { font-size: var(--fs-help); }
 .edoc .confirm { margin-bottom: 8px; }
 /* the dock of the chosen sentence: right under it in the transcript, opened only when he chooses a sentence. Three rows: speed, the looks (small pictures), the sentence tools. */
-.tx .edock { min-width: 0; line-height: 1.4; margin: 8px 0 12px; padding: 8px 10px; display: grid; gap: 8px; border: 1.5px solid var(--line); border-radius: 12px; background: var(--card); font-size: var(--fs-body); }
+.tx .edock { min-width: 0; line-height: 1.4; margin: 8px 0 12px; padding: 8px 10px; display: grid; gap: 8px; border: 1.5px solid var(--line); border-radius: var(--r-ctl); background: var(--card); font-size: var(--fs-body); }
 .edock .sh { font-size: var(--fs-help); font-weight: 800; margin: 0; color: var(--ink); flex: 0 0 132px; }
 .edock .spd, .edock .elooks { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .edock .spd .seg { flex: 1; max-width: 380px; width: auto; }
@@ -128,24 +133,24 @@
 .tx .w.sel { background: rgba(59, 99, 255, .2); outline: 2px solid var(--blue); outline-offset: 0; }
 .tx .w { user-select: none; -webkit-user-select: none; }
 .tx { font-size: 16.5px; line-height: 1.85; color: var(--ink2); }
-.tx .ln { border-radius: 8px; padding: 0 6px; margin: 0 -6px; }
+.tx .ln { border-radius: var(--r-ctl); padding: 0 6px; margin: 0 -6px; }
 /* a long transcript: rows outside the screen are not laid out or painted until they come near (still found by Find, focusable and reachable by Tab); 62px is about two lines, remembered per row once seen. The clip margin keeps the larger tap areas of the time and look buttons (.ts::after, .tag::after) inside the row. */
 .tx .ln { content-visibility: auto; contain-intrinsic-size: auto 62px; overflow-clip-margin: 10px; }
 .tx .ln + .ln, .tx .edock + .ln, .tx .esel + .ln { margin-top: 8px; }
 .tx .ln.focus { background: var(--warn-soft); }
 .tx .ts { position: relative; font-family: Mono, monospace; font-size: var(--fs-min); color: var(--faint); margin-right: 8px; vertical-align: 2px; min-width: 30px; display: inline-block; text-align: left; }
-.tx .w { padding: 0 1px; border-radius: 4px; line-height: 1.5; }
+.tx .w { padding: 0 1px; border-radius: var(--r); line-height: 1.5; }
 .tx .w:hover { background: var(--well); }
 .tx .w.est { text-decoration: underline dotted var(--faint); text-underline-offset: 3px; cursor: help; }
 .tx .w.est:hover { background: none; }
 .tx .w.cut { color: var(--red); background: var(--red-bg); text-decoration: line-through; text-decoration-thickness: 2px; text-decoration-color: var(--red); }
 .tx .ln.dropped .w { color: var(--muted); text-decoration: line-through; }
 .tx .ln.retake .rt { color: var(--muted); text-decoration: line-through; }
-.tx .pz { white-space: nowrap; font-size: var(--fs-min); font-weight: 700; color: var(--muted); background: var(--well); border-radius: 99px; padding: 1px 7px; vertical-align: 2px; }
+.tx .pz { white-space: nowrap; font-size: var(--fs-min); font-weight: 700; color: var(--muted); background: var(--well); border-radius: var(--r); padding: 1px 7px; vertical-align: 2px; }
 /* dense: the time and the look mark sit inside running text, so they cannot be 40 px tall; an invisible hit area stays inside the mark's own line (about 30 px tall: look mark 21 px + 2 above + 7 below; time 22 px + 8 above in the gap between sentences + 4 below), so it cannot take a click from a word on the next line, and moves nothing */
 .tx .ts::after { content: ''; position: absolute; inset: -8px 0 -4px -6px; }
 .tx .tag::after { content: ''; position: absolute; inset: -2px 0 -7px; }
-.tx .ins { border-radius: 5px; padding: 1px 2px; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+.tx .ins { border-radius: var(--r); padding: 1px 2px; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
 .tx .ins.on { outline: 2.5px solid var(--ink); outline-offset: 1px; }
 .tx .tag { position: relative; font-size: var(--fs-min); padding: 3px 5px; vertical-align: 3px; margin-left: 4px; box-shadow: 1.5px 1.5px 0 var(--ink); }
 
@@ -174,10 +179,11 @@
 .blk.lk-3d text { fill: #fff; }
 .blk.lk-paper .bg { fill: var(--pink); }
 .blk.on .bg { stroke-width: 3; }
-.lane { position: relative; height: 44px; border-radius: 8px; background: var(--well); overflow: hidden; cursor: pointer; }
-.strip { display: flex; height: 100%; }
+/* his video as a strip of film on paper: the pictures between two rows of punched holes (light: nothing on the desk is dark but the black buttons) */
+.lane { --hole: repeating-linear-gradient(90deg, var(--card) 0 5px, transparent 5px 12px); position: relative; height: 62px; padding: 9px 0; border-radius: var(--r); background: var(--hole) 3px 3px / 100% 3px no-repeat, var(--hole) 3px calc(100% - 3px) / 100% 3px no-repeat, var(--line); box-shadow: var(--sh-flat); overflow: hidden; cursor: pointer; }
+.strip { display: flex; height: 100%; background: var(--well); }
 .strip img { flex: 1 1 0; min-width: 0; height: 100%; object-fit: cover; display: block; }
-.lane .cuts { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.lane .cuts { position: absolute; inset: 9px 0; width: 100%; height: calc(100% - 18px); pointer-events: none; }
 .cz { fill: rgba(229,72,77,.6); }
 .cz.rt { fill: rgba(229,72,77,.32); }
 .tl .wave { display: block; width: 100%; height: 26px; margin-top: 4px; cursor: pointer; }
@@ -185,19 +191,19 @@
 .tl .head { position: absolute; inset: -2px 0; width: 100%; height: calc(100% + 4px); pointer-events: none; overflow: visible; }
 .ph { stroke: var(--ink); stroke-width: 2; }
 
-.spd .seg { display: flex; width: 100%; gap: 2px; padding: 3px; border-radius: 12px; background: var(--well); }
-.spd .seg button { flex: 1; padding: 8px 4px; border-radius: 9px; font-weight: 700; font-size: 13px; color: var(--muted); white-space: nowrap; }
+.spd .seg { display: flex; width: 100%; gap: 2px; padding: 3px; border-radius: var(--r-ctl); background: var(--well); }
+.spd .seg button { flex: 1; padding: 8px 4px; border-radius: var(--r-ctl); font-weight: 700; font-size: 13px; color: var(--muted); white-space: nowrap; }
 .spd .seg button[aria-pressed="true"] { background: var(--card); color: var(--ink); box-shadow: 0 1px 2px rgba(17,17,17,.12); }
 .spd .note { font-size: var(--fs-help); color: var(--muted); margin-top: 6px; }
 /* Show over these words: one row of small pictures (it scrolls sideways when it is wider than the screen); the look in use has a small tag, a look that waits says what for */
 .elooks .opts { display: flex; flex-wrap: nowrap; gap: 8px; overflow-x: auto; flex: 1 1 auto; min-width: 0; padding: 3px; margin: -3px; }
-.elooks .op { flex: 0 0 auto; display: grid; justify-items: center; align-content: start; gap: 2px; min-width: 104px; padding: 4px; border: 1.5px solid var(--ctl-line); border-radius: 10px; background: var(--card); font-size: var(--fs-help); font-weight: 700; text-align: center; line-height: 1.25; }
+.elooks .op { flex: 0 0 auto; display: grid; justify-items: center; align-content: start; gap: 2px; min-width: 104px; padding: 4px; border: 1.5px solid var(--ctl-line); border-radius: var(--r-ctl); background: var(--card); font-size: var(--fs-help); font-weight: 700; text-align: center; line-height: 1.25; }
 .elooks .op.on { border-color: var(--ink); box-shadow: 0 0 0 2px var(--ink); }
-.op .pic { position: relative; display: block; width: 100%; height: 32px; border-radius: 7px; background-color: var(--well); background-size: cover; }
+.op .pic { position: relative; display: block; width: 100%; height: 32px; border-radius: var(--r); background-color: var(--well); background-size: cover; }
 .op .pic.p-text { background-image: linear-gradient(var(--muted), var(--muted)), linear-gradient(var(--muted), var(--muted)); background-size: 62% 4px, 40% 4px; background-position: 50% 38%, 28% 64%; background-repeat: no-repeat; background-color: var(--yellow); }
 .op .pic.p-none { background-image: linear-gradient(135deg, transparent 46%, var(--muted) 47% 53%, transparent 54%); }
 .op:has(.why) .pic { opacity: .5; }
-.op .use { position: absolute; left: 3px; top: 3px; font-size: var(--fs-min); font-weight: 900; line-height: 1.4; background: var(--yellow); border: 1px solid var(--ink); padding: 0 5px; border-radius: 5px; white-space: nowrap; }
+.op .use { position: absolute; left: 3px; top: 3px; font-size: var(--fs-min); font-weight: 900; line-height: 1.4; background: var(--yellow); border: 1px solid var(--ink); padding: 0 5px; border-radius: var(--r); white-space: nowrap; }
 .op .why { font-size: var(--fs-help); font-weight: 600; color: var(--warn-ink); white-space: nowrap; }
 
 /* states before an edit exists */
@@ -209,7 +215,7 @@
 .estate .up.off input { opacity: 0; }
 .estate .consent { display: flex; align-items: center; gap: 8px; min-height: var(--ctl); font-size: var(--fs-body); color: var(--ink); cursor: pointer; }
 .estate .consent input { width: 18px; height: 18px; accent-color: var(--ink); cursor: pointer; }
-.estate .consent:focus-within { outline: 3px solid var(--blue); outline-offset: 2px; border-radius: 4px; }
+.estate .consent:focus-within { outline: 3px solid var(--blue); outline-offset: 2px; border-radius: var(--r); }
 
 /* one column (under 1100px): the player is small and stays in view, then the words, then the side (chips, Preview this section, Captions and sound). The order is drawn by CSS
    and, where the browser can tell, the route also moves the side after the words so the Tab order is the same. */
@@ -219,7 +225,7 @@
   .epv { order: 1; position: sticky; top: 0; z-index: 5; display: grid; grid-template-columns: 88px minmax(0, 1fr); gap: 4px 12px; align-items: center; padding: 6px 0; background: var(--paper); border-bottom: 1px solid var(--line); }
   .epv .phone { width: 88px; max-width: 88px; min-width: 0; margin: 0; grid-row: 1 / span 2; }
   .pzoom { display: block; position: absolute; inset: 0; width: 100%; height: 100%; padding: 0; border: 0; background: transparent; cursor: zoom-in; }
-  .pzoom::after { content: ''; position: absolute; right: 4px; bottom: 4px; width: 16px; height: 16px; border-radius: 5px; background: var(--card); border: 1.5px solid var(--ink); }
+  .pzoom::after { content: ''; position: absolute; right: 4px; bottom: 4px; width: 16px; height: 16px; border-radius: var(--r); background: var(--card); border: 1.5px solid var(--ink); }
   .pzoom:focus-visible { outline: 3px solid var(--blue); outline-offset: -3px; }
   .epv.big { position: static; grid-template-columns: minmax(0, 1fr); justify-items: center; }
   .epv.big .phone { width: min(72vw, 280px); max-width: none; grid-row: auto; }
