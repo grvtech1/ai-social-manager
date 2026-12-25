@@ -39,7 +39,6 @@ import { askWindow } from './edit.window.js';
 import { editTopView, editHeadView, bandsView, statePageView, unreadablePageView, summaryText, editSkeleton } from './edit.view.js';
 import { chipOf, failureOf } from './status.model.js';
 import { paintStatus } from './status.view.js';
-import { lossOf } from './reset.model.js';
 import { resetDialogView } from './reset-dialog.view.js';
 import { pacingView } from './pacing.view.js';
 import { keepFailure, seekTimeFor } from './pacing.model.js';
@@ -133,7 +132,7 @@ export async function mount(view, route) {
   const drawBands = () => into('#e-bands', bandsView({ staleWords: ui.staleWords || doc.stale, staleVersion: s.draft.stale, editExists: s.editExists, renderBlock: s.renderBlock, resetBusy: ui.resetBusy }));
   // The Reset question is a native <dialog> opened with showModal(); it is drawn only when it opens or closes (drawing the page again would close it).
   const drawDialog = () => {
-    into('#e-dialog', ui.leaveAsk ? leaveDialogView() : ui.resetAsk ? resetDialogView({ loss: ui.damaged ? null : lossOf(s?.draft?.history, doc) }) : html``);
+    into('#e-dialog', ui.leaveAsk ? leaveDialogView() : ui.resetAsk ? resetDialogView() : html``);
     const box = $('#e-leave-dialog') ?? $('#e-reset-dialog');
     if (box && !box.open) box.showModal?.();
   };

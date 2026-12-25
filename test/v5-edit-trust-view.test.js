@@ -69,9 +69,10 @@ test('the chip still follows \`saving\` when no status is given', () => {
 });
 
 test('the Reset question is a native dialog; Cancel comes first and has the focus; it names what is lost and that the undo history goes', () => {
-  const out = String(resetDialogView({ loss: { cuts: 3, other: true } }));
+  const out = String(resetDialogView());
   assert.match(out, /^<dialog class="e-reset" id="e-reset-dialog" role="alertdialog" aria-labelledby="e-rt" aria-describedby="e-rb">/);
-  assert.match(out, /3 cuts and other changes/);
+  assert.match(out, /removes the changes saved in this edit\./);
+  assert.doesNotMatch(out, /\d+ cuts?\b/, 'no number: a count could be wrong');
   assert.match(out, /clears your undo history/);
   assert.ok(out.indexOf('data-reset-do="cancel"') < out.indexOf('data-reset-do="go"'), 'Cancel first');
   assert.match(out, /<button type="button" class="btn k" data-reset-do="cancel" autofocus>Cancel<\/button>/);
@@ -79,17 +80,12 @@ test('the Reset question is a native dialog; Cancel comes first and has the focu
   noStyle(out);
 });
 
-test('the Reset question: singulars, only one kind of change, and an honest sentence when nothing can be counted', () => {
-  const body = (loss) => String(resetDialogView({ loss }));
-  assert.match(body({ cuts: 1, other: false }), /removes 1 cut\./);
-  assert.match(body({ cuts: 0, other: true }), /removes the changes you made\./);
-  assert.match(body({ cuts: 0, other: false }), /removes the changes saved in this edit\./);
-  assert.match(body(null), /removes the changes saved in this edit\./);
-  assert.match(body({ cuts: 2, other: false }), /Your recording and your saved video are not changed\./);
+test('the Reset question says the same true sentence in every state and keeps his recording and saved video', () => {
+  assert.match(String(resetDialogView()), /Your recording and your saved video are not changed\./);
 });
 
 test('while the Reset runs the question is not drawn again; its buttons are off', () => {
-  const busy = String(resetDialogView({ loss: null, busy: true }));
+  const busy = String(resetDialogView({ busy: true }));
   assert.equal(count(busy, /<button[^>]*disabled/g), 2);
 });
 
@@ -151,7 +147,7 @@ test('the waiting page and the not-in-sentences page keep their own words for ev
 });
 
 test('the new strings are simple English: no Hinglish word, no emoji, no placeholder left open', () => {
-  const keys = ['undo', 'redo', 'statusDraft', 'statusVideo', 'statusStale', 'statusFailed', 'retry', 'resetTitle', 'resetLoses', 'resetLosesNone', 'resetKeeps', 'resetCancel', 'unreadable', 'unreadableWhy', 'kindAiVoice', 'kindFinished', 'kindLines', 'kindUnknown', 'toScript', 'next', 'nextPost'];
+  const keys = ['undo', 'redo', 'statusDraft', 'statusVideo', 'statusStale', 'statusFailed', 'retry', 'resetTitle', 'resetLosesNone', 'resetKeeps', 'resetCancel', 'unreadable', 'unreadableWhy', 'kindAiVoice', 'kindFinished', 'kindLines', 'kindUnknown', 'toScript', 'next', 'nextPost'];
   for (const k of keys) {
     assert.equal(typeof E[k], 'string', k);
     assert.doesNotMatch(E[k], /\p{Extended_Pictographic}/u, k);

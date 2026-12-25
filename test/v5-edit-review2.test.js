@@ -142,13 +142,10 @@ test('a menu he just opened stays open when the page is drawn before its toggle 
   assert.match(p.shown('#e-fold'), /<details class="efold" open/);
 });
 
-test('the Reset question names one cut for one cut in the draft, and a cut put back is not counted', async (t) => {
+test('the Reset question names no number: cuts in his saved video stay after a Reset, so a count could be wrong', async (t) => {
   const p = await open(t);
   await p.click(word(3));
   await p.click({ reset: '' });
-  assert.match(p.shown('#e-dialog'), /removes 1 cut\./);
-  await p.click({ resetDo: 'cancel' });
-  await p.click(word(3)); // put back
-  await p.click({ reset: '' });
-  assert.doesNotMatch(p.shown('#e-dialog'), /removes \d+ cuts?\b/);
+  assert.match(p.shown('#e-dialog'), /removes the changes saved in this edit\./);
+  assert.doesNotMatch(p.shown('#e-dialog'), /\d+ cuts?\b|other changes/);
 });

@@ -157,11 +157,11 @@ test('Reset asks first: the question names the loss, Cancel sends nothing, only 
   assert.equal(p.shown('#e-dialog'), '');
 });
 
-test('the Reset question counts the cuts in the draft now (not the steps that made them) and says when other changes would go too', async (t) => {
+test('the Reset question names no number, whatever the history holds', async (t) => {
   const history = [step('words.cut'), step('words.cut'), step('insert.set'), step('words.cut', { applied: false })];
   const p = await open(t, { editor: { dirty: true, stale: false, history } });
   await p.click({ reset: '' });
-  assert.match(p.shown('#e-dialog'), /removes the changes you made\./, 'no cut is in the draft: no number is named');
+  assert.match(p.shown('#e-dialog'), /removes the changes saved in this edit\./);
 });
 
 test('a double press on the yes sends one reset', async (t) => {
