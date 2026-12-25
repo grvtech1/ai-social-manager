@@ -28,7 +28,7 @@ export function entryPlan(post, hours, metrics, now) {
 const bad = (field, message) => ({ field, message });
 
 // What Studio shows when a number is copied: plain digits, or thousands groups (2,400 and 1,20,000), then a % on the percent boxes. Nothing else.
-const PLAIN = /^(?:\d+|\d{1,3}(?:,\d{3})+|\d{1,2}(?:,\d{2})*,\d{3})(?:\.\d+)?$/;
+const PLAIN = /^(?:\d+|[1-9]\d{0,2}(?:,\d{3})+|[1-9]\d?(?:,\d{2})*,\d{3})(?:\.\d+)?$/;
 const numberOf = (f, text) => {
   const plain = f.percent ? text.replace(/\s*%$/, '') : text;
   return PLAIN.test(plain) ? Number(plain.replaceAll(',', '')) : null;

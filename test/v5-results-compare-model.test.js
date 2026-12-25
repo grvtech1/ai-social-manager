@@ -177,7 +177,7 @@ test('numbers copied from Studio: plain thousands groups and a % on the percent 
   assert.equal(sent('shownInFeed', '1,234,567').body.values.shownInFeed, 1234567);
   assert.equal(sent('stayedPct', '35%').body.values.stayedPct, 35);
   assert.equal(sent('stayedPct', '33.4 %').body.values.stayedPct, 33.4);
-  for (const text of ['35,5', '1.2K', '2,40', '12,34,5', '-1', '12 3', ',5', '5,']) {
+  for (const text of ['35,5', '1.2K', '2,40', '12,34,5', '-1', '12 3', ',5', '5,', '0,500', '00,500']) {
     const out = sent('shownInFeed', text);
     assert.equal(out.body, null, text);
     assert.ok(out.errors[0].message.includes('Digits only, for example 2400'), text);
