@@ -1,7 +1,7 @@
 // UI3 step 9 (S4): drawing the editing parts into a page that is already there (browser only). A key never redraws the page: the status line, the Undo
 // and Redo buttons, the counter and the bar are patched in their own slots, and only when their markup changed. A redraw of the whole page keeps the
 // caret and the scroll of the box he is typing in.
-import { countView, fieldsView, histView, noticeView, statusView, tagsBadView } from './picture.edit.view.js';
+import { countView, fieldsView, histView, noteView, noticeView, statusView } from './picture.edit.view.js';
 
 /** Writes `markup` into the slot when it changed, and puts the focus back on the button that had it. */
 export function patch(view, selector, markup) {
@@ -19,7 +19,7 @@ export function fillLight(view, editor, extra = () => {}) {
   const v = editor.view();
   patch(view, '#pic-status', statusView(editor.status()));
   patch(view, '#pic-notice', noticeView(v));
-  patch(view, '#pic-tags-bad', tagsBadView(v));
+  for (const slot of view.querySelectorAll('[data-note]')) patch(view, `[data-note="${slot.dataset.note}"]`, noteView(v.notes?.[slot.dataset.note]));
   patch(view, '#pic-hist', histView(v));
   patch(view, '#pic-count', countView(v));
   extra();
@@ -36,7 +36,7 @@ export function keepCaret(view, draw) {
   const name = a && view.contains(a) ? a.dataset?.field : null;
   const at = name ? { start: a.selectionStart, end: a.selectionEnd, top: a.scrollTop } : null;
   draw();
-  if (!at) return;
+  if (!at || document.activeElement === a) return; // the very same box is still in use (the page was patched around it): nothing to put back
   const box = view.querySelector(`[data-field="${name}"]`);
   if (!box) return;
   box.focus({ preventScroll: true });

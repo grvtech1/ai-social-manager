@@ -14,7 +14,8 @@ export function statusOf(state) {
     case 'saved': return { text: S.saved, kind: 'ok', action: null, alert: false };
     case 'drawing': return { text: S.drawing, kind: 'busy', action: null, alert: false };
     case 'conflict': return { text: S.conflict, kind: 'bad', action: null, alert: true };
-    case 'failed': return state.unknown
+    case 'failed': if (state.refused && state.refusal) return { text: fmt(S.refused, { why: state.refusal.text }), kind: 'bad', action: null, alert: true };
+      return state.unknown
       ? { text: S.failedUnknown, kind: 'bad', action: { key: 'retry', label: S.retryCheck }, alert: true }
       : { text: fmt(S.failed, { why: state.error }), kind: 'bad', action: { key: 'retry', label: S.retry }, alert: true };
     default: return QUIET;
@@ -22,8 +23,9 @@ export function statusOf(state) {
 }
 
 /** Why Approve must wait, or '' when it need not: text that is not saved, pictures being drawn, a conflict not answered. */
-export function approveBlock(state, unsaved) {
+export function approveBlock(state, unsaved, refusal = null) {
   if (state.phase === 'conflict') return PIC.edit.approveConflict;
   if (state.phase === 'drawing') return PIC.edit.approveDrawing;
+  if (state.phase === 'failed') return state.refused && refusal ? fmt(PIC.edit.approveRefused, { why: refusal.text }) : PIC.edit.approveFailed;
   return unsaved ? PIC.edit.approveUnsaved : '';
 }

@@ -169,3 +169,7 @@
 /* while the fields are open the bottom bar (status, Undo, Redo, Done) covers nothing he types in: a box that gets the focus stops above it */
 :root:has(.pic-edit-bar) { scroll-padding-bottom: 150px; }
 @media (max-width: 640px) { :root:has(.pic-edit-bar) { scroll-padding-bottom: 130px; } }
+/* what is said under a box: a count near the limit, or why the text is refused */
+.pic-field-note { margin: 4px 0 0; font-size: var(--fs-help); overflow-wrap: anywhere; }
+.pic-field-note:empty { display: none; }
+.pic-field-note .bad { color: var(--red); font-weight: 700; }

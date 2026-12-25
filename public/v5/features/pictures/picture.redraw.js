@@ -1,0 +1,76 @@
+// UI3 step 9 (S4): drawing the post page again without ever replacing the box he is typing in (browser only). While a text box has the focus the new markup is
+// MORPHED into the page: the focused box (and everything that holds it) stays the very same element, so a Hindi word being composed, the phone keyboard, the
+// caret and the browser's own Ctrl+Z are not cut; everything around it is changed to what the new markup says. With no text box in use the page is written
+// whole, as before (core/redraw.js does the same for the other pages).
+import { focusKeyOf } from '../../core/redraw.js';
+
+const keyOf = (n) => (n.nodeType === 1 && n.id ? n.id : null);
+const sameKind = (a, b) => a.nodeType === b.nodeType && a.nodeName === b.nodeName;
+
+function patchAttributes(from, to) {
+  for (const { name, value } of [...to.attributes]) if (from.getAttribute(name) !== value) from.setAttribute(name, value);
+  // a modal question is open because the page opened it, not because the markup says so: its `open` stays
+  for (const { name } of [...from.attributes]) if (!to.hasAttribute(name) && !(name === 'open' && from.nodeName === 'DIALOG')) from.removeAttribute(name);
+}
+
+/** Makes `from` (a live element) look like `to` (the same element in the new markup). The box in use keeps its text, caret and composition. */
+function patchElement(from, to, doc) {
+  patchAttributes(from, to);
+  const tag = from.nodeName;
+  if (tag === 'TEXTAREA' || tag === 'INPUT') {
+    if (from === doc.activeElement) return;
+    const next = tag === 'TEXTAREA' ? to.textContent : to.getAttribute('value') ?? '';
+    if (from.value !== next) from.value = next;
+    return;
+  }
+  patchChildren(from, to, doc);
+}
+
+function patchChildren(from, to, doc) {
+  const olds = [...from.childNodes];
+  const news = [...to.childNodes];
+  const used = new Set();
+  const matches = news.map((n) => {
+    const key = keyOf(n);
+    const found = olds.find((o) => !used.has(o) && sameKind(o, n) && (key ? keyOf(o) === key : !keyOf(o)));
+    if (found) used.add(found);
+    return found ?? null;
+  });
+  for (const o of olds) if (!used.has(o)) o.remove();
+  let ref = from.firstChild;
+  news.forEach((n, i) => {
+    const match = matches[i];
+    if (!match) { from.insertBefore(doc.importNode(n, true), ref); return; }
+    if (match !== ref) from.insertBefore(match, ref); else ref = ref.nextSibling;
+    if (match.nodeType === 1) patchElement(match, n, doc);
+    else if (match.data !== n.data) match.data = n.data;
+  });
+}
+
+/** Writes `markup` into `slot` by patching what differs (the element of the box in use is never replaced). */
+export function morphInto(slot, markup, doc = document) {
+  const template = doc.createElement('template');
+  template.innerHTML = markup;
+  patchChildren(slot, template.content, doc);
+}
+
+/** The text box he is typing in, when there is one in `slot`. */
+export const typingBox = (slot, doc = document) => {
+  const a = doc.activeElement;
+  return a && slot.contains(a) && a.dataset?.field ? a : null;
+};
+
+/** Returns draw(markup) -> boolean: false when nothing changed since the last draw. The button that had the focus gets it back after a whole write. */
+export function createPictureRedraw(slot, doc = document) {
+  let last = null;
+  return (markup) => {
+    if (markup === last) return false;
+    last = markup;
+    if (typingBox(slot, doc)) { morphInto(slot, markup, doc); return true; }
+    const active = doc.activeElement;
+    const key = active && slot.contains(active) ? focusKeyOf(active) : null;
+    slot.innerHTML = markup;
+    if (key) [...slot.querySelectorAll('[data-more],[data-retry],[data-focus]')].find((el) => focusKeyOf(el) === key)?.focus();
+    return true;
+  };
+}

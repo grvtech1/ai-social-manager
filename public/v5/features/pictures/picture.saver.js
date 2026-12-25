@@ -26,6 +26,7 @@ export function createSaver({ send, check, timers, approved = () => false, wait 
   let phase = 'idle';
   let error = '';
   let unknown = false;
+  let refused = false; // the app answered that this text cannot be taken (422): the words say which line
   let attempted = null; // the document of a request whose reply was lost
   let checking = false;
   let conflict = null;
@@ -33,7 +34,7 @@ export function createSaver({ send, check, timers, approved = () => false, wait 
   let due = false;
   let dead = false;
 
-  const snapshot = () => Object.freeze({ phase, error, unknown, conflict, inflight: inflight !== null });
+  const snapshot = () => Object.freeze({ phase, error, unknown, refused: refused && phase === 'failed', conflict, inflight: inflight !== null });
   const emit = () => onChange(snapshot());
   const set = (next) => { phase = next; emit(); };
   const disarm = () => { if (timer !== null) { timers.clear(timer); timer = null; } };
@@ -60,6 +61,7 @@ export function createSaver({ send, check, timers, approved = () => false, wait 
     }
     inflight = null;
     error = whyText(err);
+    refused = err?.status === 422;
     set('failed');
   }
 
@@ -70,7 +72,7 @@ export function createSaver({ send, check, timers, approved = () => false, wait 
     const server = await look();
     checking = false;
     inflight = null;
-    if (!server) { error = PIC.edit.status.failedUnknown; set('failed'); return; }
+    if (!server) { error = PIC.edit.status.failedUnknown; refused = false; set('failed'); return; }
     unknown = false;
     attempted = null;
     if (sameDoc(server.doc, sent)) {
@@ -90,6 +92,7 @@ export function createSaver({ send, check, timers, approved = () => false, wait 
       return;
     }
     error = PIC.edit.status.notSent;
+    refused = false;
     set('failed');
   }
 

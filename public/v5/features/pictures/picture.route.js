@@ -3,7 +3,7 @@
 // on screen (dimmed). Everything he sees comes through the escaping views; no inline style or script.
 import { api } from '../../../v2/core/dom.js';
 import { parseHash } from '../../../v2/core/route-parse.js';
-import { createRedraw } from '../../core/redraw.js';
+import { createPictureRedraw } from './picture.redraw.js';
 import { PIC } from '../../strings/en.pictures.js';
 import { isPostId, loadPost, picturesApi } from './pictures.api.js';
 import { pictureModel, pollMs } from './picture.model.js';
@@ -25,7 +25,7 @@ export async function mountPicture(view, id) {
     return () => {};
   }
   const stop = new AbortController();
-  const draw = createRedraw(view, document);
+  const draw = createPictureRedraw(view, document);
   let raw = null; // the last detail the server gave
   let model = null;
   let keep = []; // the last good slides: shown, dimmed, while the post is drawn again

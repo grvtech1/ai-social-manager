@@ -2,7 +2,7 @@
 // in words; the conflict and the two questions as they should read. Pure views: no style attribute, no script, nothing escapes.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { captionEditView, conflictView, editAskView, editBarView, editView, fieldsView, histView, noticeView, statusView, tagsBadView, countView } from '../public/v5/features/pictures/picture.edit.view.js';
+import { captionEditView, conflictView, editAskView, editBarView, editView, fieldsView, histView, noticeView, statusView, noteView, countView } from '../public/v5/features/pictures/picture.edit.view.js';
 import { pictureView } from '../public/v5/features/pictures/picture.view.js';
 import { pictureModel } from '../public/v5/features/pictures/picture.model.js';
 import { raw } from '../public/v5/core/html.js';
@@ -85,7 +85,7 @@ test('the status line: nothing while quiet; Saving as a status; Not saved as an 
   assert.match(bad, /&lt;b&gt;boom/);
   assert.match(bad, /<button[^>]*data-edit="retry"[^>]*>Try again</);
   assert.match(String(noticeView(view({ notice: 'Your unsaved text from earlier was brought back.' }))), /brought back/);
-  assert.match(String(tagsBadView(view({ caption: { ...view().caption, tagsError: 'A hashtag is letters, digits or _ , 2 to 40 characters.' } }))), /Hashtags: A hashtag is letters/);
+  assert.match(String(noteView({ text: 'Hashtags: A hashtag is letters, digits or _ , 2 to 40 characters.', bad: true })), /class=\"bad\">Hashtags: A hashtag is letters/);
   clean(bad);
 });
 
@@ -184,4 +184,17 @@ test('on the page, the editing bar takes the place of the usual bar (Approve and
   assert.match(closed, /data-pic="approve"/);
   assert.doesNotMatch(closed, /data-edit="done"/);
   assert.doesNotMatch(closed, /loading="lazy"/, 'the small pictures all load');
+});
+
+test('every box has its own note slot, tied to it for a screen reader; a count is quiet text, a refusal is red words; nothing for no note', () => {
+  const html = String(fieldsView(view({ open: true, slide: { index: 0, total: 2, missing: null, fields: [field()] } })));
+  assert.match(html, /aria-describedby="pic-note-slide-1-heading"/);
+  assert.match(html, /<p class="pic-field-note" id="pic-note-slide-1-heading" data-note="slide-1-heading"><\/p>/);
+  const cap = String(captionEditView(view()));
+  assert.match(cap, /data-note="caption"/);
+  assert.match(cap, /data-note="hashtags"/);
+  assert.equal(String(noteView(undefined)), '');
+  assert.match(String(noteView({ text: '72 of 80 characters', bad: false })), /class="muted">72 of 80 characters/);
+  assert.match(String(noteView({ text: 'Too long: 92 of 80 characters', bad: true })), /class="bad">Too long: 92 of 80 characters/);
+  assert.match(String(noteView({ text: '<b>x</b>', bad: true })), /&lt;b&gt;/);
 });

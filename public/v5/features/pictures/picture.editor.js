@@ -4,10 +4,12 @@
 //   'light'  the status line, the Undo and Redo buttons and the counter only (a key, a save) - never the fields, so typing is never disturbed;
 //   'fields' the fields of the slide on show;   'full' the whole post (a mode change, an undo, a conflict, a question).
 import { PIC } from '../../strings/en.pictures.js';
+import { fmt } from '../../strings/en.js';
 import { LIMIT, docOf, draftName, editRules, fieldNamesOf, fieldsOf, sameDoc, setCaption, setField, setTags, tagsText, valueOf } from './picture.doc.model.js';
 import { canRedo, canUndo, commit, redo, startHistory, undo } from './picture.history.model.js';
 import { createSaver } from './picture.saver.js';
 import { approveBlock, statusOf } from './picture.save.model.js';
+import { fieldNotes, refusalOf } from './picture.refusal.model.js';
 import { captionCounts, ownFile } from '../../../v2/features/posts/posts.api.js';
 import { langOf } from '../../../v2/features/posts/posts.api.js';
 
@@ -168,10 +170,13 @@ export function createEditor({ id, raw, put, check, timers, keeper, onChange = (
     const tags = work ? (typedRaw[draftName.tags] ?? tagsText(work)) : '';
     const conflict = saver.state().conflict;
     const total = work?.slides.length ?? 0;
+    const asked = saver.state();
+    const notes = { ...fieldNotes(work, asked.refused ? refusalOf(asked.error, work) : null), ...(tagsError ? { [draftName.tags]: { text: fmt(PIC.edit.tagsBad, { why: tagsError }), bad: true } } : {}) };
     return Object.freeze({
       can: rules.can, locked: rules.locked && !unlocked, why: rules.why, open: live, ask, notice,
       slide: Object.freeze({ index, total, missing: pictures > 0 && total > pictures ? Object.freeze({ from: pictures + 1, to: total }) : null, fields: Object.freeze(fields) }),
       caption: Object.freeze({ text, tags, tagsError, counts: captionCounts({ caption: work?.caption ?? '', hashtags: work?.hashtags ?? [] }), limit: LIMIT }),
+      notes: Object.freeze(notes),
       canUndo: Boolean(history) && editable() && canUndo(history), canRedo: Boolean(history) && editable() && canRedo(history),
       conflict: conflict ? Object.freeze({ changes: conflict.changes }) : null,
     });
@@ -198,8 +203,8 @@ export function createEditor({ id, raw, put, check, timers, keeper, onChange = (
 
   return Object.freeze({
     view, type, sync, undo: stepBack, redo: stepOn,
-    state: saver.state, status: () => statusOf(saver.state()), unsaved: saver.unsaved,
-    approveBlock: () => approveBlock(saver.state(), saver.unsaved()),
+    state: saver.state, status: () => { const s = saver.state(); return statusOf(s.refused ? { ...s, refusal: refusalOf(s.error, work) } : s); }, unsaved: saver.unsaved,
+    approveBlock: () => { const s = saver.state(); return approveBlock(s, saver.unsaved(), s.refused ? refusalOf(s.error, work) : null); },
     open() { if (editable() && !open) { open = true; say('full'); } },
     close() { if (open) { open = false; saver.blur(); say('full'); } },
     show(i) { const at = Math.max(0, Math.min(i, (work?.slides.length ?? 1) - 1)); if (at !== index) { index = at; say('fields'); } },

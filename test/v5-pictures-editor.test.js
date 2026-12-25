@@ -404,3 +404,32 @@ test('undo to a text the app holds (not the first one) also drops the draft of t
   assert.equal(back.editor.view().caption.text, 'Caption A');
   assert.equal(back.editor.view().notice, '');
 });
+
+test('a refused text: the status and Approve say it in simple English with the place, the field carries the note, and fixing the text saves it by itself', async () => {
+  const r = rig();
+  r.editor.open();
+  r.app.verdicts.push(Object.assign(new Error('The post is not valid: slides.0.hook: Too big: expected string to have <=80 characters'), { status: 422, code: 'invalid' }));
+  r.editor.type.field(0, 'hook', 'x'.repeat(92));
+  await settle(r.c);
+  assert.equal(r.editor.status().text, 'Not saved. Slide 1, Hook is too long: 92 of 80 characters. Fix it and it saves by itself.');
+  assert.equal(r.editor.status().action, null);
+  assert.equal(r.editor.approveBlock(), 'Fix the text first: Slide 1, Hook is too long: 92 of 80 characters.');
+  assert.deepEqual(r.editor.view().notes['slide-0-hook'], { text: 'Too long: 92 of 80 characters', bad: true });
+  assert.doesNotMatch(JSON.stringify([r.editor.status(), r.editor.approveBlock(), r.editor.view().notes]), /too big|expected string|slides\.0/i);
+  r.editor.type.field(0, 'hook', 'Short hook');
+  await settle(r.c);
+  assert.equal(r.app.puts.length, 2, 'the fixed text goes out by itself');
+  assert.equal(r.editor.status().text, 'Saved. Drawing the new pictures…');
+  assert.equal(r.editor.view().notes['slide-0-hook'], undefined);
+});
+
+test('any other failed save: Approve names what to do instead of waiting for a Saved that never comes', async () => {
+  const r = rig();
+  r.editor.open();
+  r.app.verdicts.push(Object.assign(new Error('The app is busy'), { status: 500 }));
+  r.editor.type.caption('Caption two words');
+  await settle(r.c);
+  assert.match(r.editor.status().text, /^Not saved\. /);
+  assert.deepEqual(r.editor.status().action, { key: 'retry', label: 'Try again' });
+  assert.equal(r.editor.approveBlock(), 'The last change could not be saved. Press Try again first.');
+});

@@ -38,7 +38,22 @@ test('Approve waits with a reason while text is not saved, while pictures are dr
   assert.equal(approveBlock(st({ phase: 'saved' }), false), '');
   assert.match(approveBlock(st({ phase: 'waiting' }), true), /not saved yet/i);
   assert.match(approveBlock(st({ phase: 'saving' }), true), /not saved yet/i);
-  assert.match(approveBlock(st({ phase: 'failed' }), true), /not saved yet/i);
+  assert.match(approveBlock(st({ phase: 'failed' }), true), /could not be saved/i); // a failed save is not a wait: it names what to do
   assert.match(approveBlock(st({ phase: 'drawing' }), false), /drawn/i);
   assert.match(approveBlock(st({ phase: 'conflict', conflict: {} }), true), /which version/i);
+});
+
+test('a refused text: the page\u2019s words with the place, no Try again (the same text would be refused again), and it saves by itself when fixed', () => {
+  const refusal = { text: 'Slide 1, Hook is too long: 92 of 80 characters.', lines: [] };
+  const s = statusOf(st({ phase: 'failed', refused: true, error: 'The post is not valid: slides.0.hook: Too big', refusal }));
+  assert.equal(s.text, 'Not saved. Slide 1, Hook is too long: 92 of 80 characters. Fix it and it saves by itself.');
+  assert.equal(s.action, null);
+  assert.equal(s.alert, true);
+});
+
+test('Approve after a failed save does not say "wait" for a Saved that never comes: a refused text says what to fix, any other failure says Try again', () => {
+  const refusal = { text: 'Slide 2, Text cannot be empty.', lines: [] };
+  assert.equal(approveBlock(st({ phase: 'failed', refused: true }), true, refusal), 'Fix the text first: Slide 2, Text cannot be empty.');
+  assert.equal(approveBlock(st({ phase: 'failed' }), true), 'The last change could not be saved. Press Try again first.');
+  assert.doesNotMatch(approveBlock(st({ phase: 'failed' }), true), /wait/i);
 });

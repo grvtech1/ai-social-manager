@@ -12,10 +12,10 @@ const num = (n) => Number(n).toLocaleString('en-US');
 
 /** One line is a box that grows with its text (the end is never cut off); Enter does not add a second line (picture.edit.wire.js). */
 const fieldView = (f, hint) => {
-  const common = html`class="pic-in pic-field" id="pic-f-${f.name}" data-field="${f.name}" autocomplete="off"${f.lang ? html` lang="${f.lang}"` : ''}`;
+  const common = html`class="pic-in pic-field" id="pic-f-${f.name}" data-field="${f.name}" autocomplete="off" aria-describedby="pic-note-${f.name}"${f.lang ? html` lang="${f.lang}"` : ''}`;
   const rows = f.multiline ? (f.list ? 4 : 3) : Math.min(6, Math.max(1, Math.ceil(String(f.value).length / 26)));
   const box = html`<textarea ${common} rows="${rows}"${f.multiline ? '' : html` data-one="1"`}>${f.value}</textarea>`;
-  return html`<label class="pic-lab" for="pic-f-${f.name}">${f.label}</label>${box}${hint ? html`<p class="muted pic-help">${E.starHint}</p>` : ''}`;
+  return html`<label class="pic-lab" for="pic-f-${f.name}">${f.label}</label>${box}<p class="pic-field-note" id="pic-note-${f.name}" data-note="${f.name}"></p>${hint ? html`<p class="muted pic-help">${E.starHint}</p>` : ''}`;
 };
 
 /** Slides the text has and the pictures do not (the picture is not drawn yet): said in words, never a second total. */
@@ -58,10 +58,10 @@ export function editBarView(v) {
 export function captionEditView(v) {
   const c = v.caption;
   return html`<section class="pic-caption" aria-labelledby="pic-cap-h"><h2 id="pic-cap-h" class="pic-h">${E.captionLabel}</h2>
-<textarea class="pic-in pic-field pic-caption-in" id="pic-f-caption" data-field="caption" rows="6" autocomplete="off" aria-describedby="pic-count">${c.text}</textarea>
-<p class="pic-count-line" id="pic-count"></p>
-<label class="pic-lab" for="pic-f-hashtags">${E.tagsLabel}</label><input class="pic-in pic-field" type="text" id="pic-f-hashtags" data-field="hashtags" autocomplete="off" value="${c.tags}">
-<p class="muted pic-help">${fmt(E.tagsHelp, { max: c.limit.tags })}</p><div id="pic-tags-bad"></div></section>`;
+<textarea class="pic-in pic-field pic-caption-in" id="pic-f-caption" data-field="caption" rows="6" autocomplete="off" aria-describedby="pic-count pic-note-caption">${c.text}</textarea>
+<p class="pic-field-note" id="pic-note-caption" data-note="caption"></p><p class="pic-count-line" id="pic-count"></p>
+<label class="pic-lab" for="pic-f-hashtags">${E.tagsLabel}</label><input class="pic-in pic-field" type="text" id="pic-f-hashtags" data-field="hashtags" autocomplete="off" aria-describedby="pic-note-hashtags" value="${c.tags}"><p class="pic-field-note" id="pic-note-hashtags" data-note="hashtags"></p>
+<p class="muted pic-help">${fmt(E.tagsHelp, { max: c.limit.tags })}</p></section>`;
 }
 
 /** How long the caption is, in one number (hashtags included, what Instagram counts). The caption's own limit only when it is close or broken. */
@@ -84,8 +84,8 @@ export function statusView(status) {
 /** The notice about text that was brought back. */
 export const noticeView = (v) => (v.notice ? html`<p class="muted pic-notice">${v.notice}</p>` : '');
 
-/** A hashtag problem, under the hashtag box. */
-export const tagsBadView = (v) => (v.caption.tagsError ? html`<p class="pic-note">${fmt(E.tagsBad, { why: v.caption.tagsError })}</p>` : '');
+/** What is said under a box: a count near the limit, or why the text is refused. `note` = { text, bad } or nothing. */
+export const noteView = (note) => (note ? html`<span class="${note.bad ? 'bad' : 'muted'}">${note.text}</span>` : '');
 
 /** Undo and Redo: two buttons with words. None while there is nothing to go back to or forward to, or the post is locked. */
 export function histView(v) {
