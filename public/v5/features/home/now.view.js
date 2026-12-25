@@ -32,6 +32,10 @@ function factsView(facts) {
   return html`<ul class="facts"><li class="ok">${icon('check')}<span>${passed}</span></li>${open}</ul>`;
 }
 
+/** His caption style: the first word in the serif italic, on a strip of paper. */
+const strip = (text) => { const [first, ...rest] = text.split(' '); return html`<span class="hw"><em>${first}</em> ${rest.join(' ')}</span>`; };
+const presenter = html`<img class="me" src="/v5/look/me.webp" alt="" width="460" height="338" decoding="async">`;
+
 // The frame repeats the main button for a mouse; the keyboard and a screen reader get the button only.
 const heroFrame = (item, facts) => html`<a class="${frameClass(item)}" href="${hrefOf(item)}" tabindex="-1" aria-hidden="true">${pictureView(item)}${item.kind === 'review' && item.coverUrl ? html`<span class="play">${icon('play')}</span>` : ''}${facts?.seconds ? html`<span class="len">${lengthText(facts.seconds)}</span>` : ''}</a>`;
 
@@ -40,16 +44,16 @@ export function heroView(item, { facts = null, canWait = false, manual = false }
   const words = wordsOf(item, manual);
   const stop = item.kind === 'stopped';
   const later = canWait ? html`<button type="button" class="btn big" data-later="${item.key}" data-focus="later:${item.key}">${W.later}</button>` : '';
-  return html`<section class="hnow${stop ? ' solo' : ''}" aria-labelledby="now-h">${stop ? '' : heroFrame(item, facts)}<div class="nb"><h1 id="now-h">${words.title}${stop ? '' : html` <q${langOf(item)}>${item.title}</q>`}</h1>
+  return html`<section class="hnow${stop ? ' solo' : ''}" aria-labelledby="now-h">${stop ? '' : heroFrame(item, facts)}<div class="nb"><h1 id="now-h">${strip(words.title)}${stop ? '' : html` <q${langOf(item)}>${item.title}</q>`}</h1>
 <p class="lead">${words.line}</p>${item.kind === 'review' ? factsView(facts) : ''}
-<div class="acts"><a class="btn y big" href="${hrefOf(item)}" data-focus="main:${item.key}">${words.button}${icon('arrow')}</a>${later}</div></div></section>`;
+<div class="acts"><a class="btn y big" href="${hrefOf(item)}" data-focus="main:${item.key}">${words.button}${icon('arrow')}</a>${later}</div></div>${presenter}</section>`;
 }
 
 /** Nothing needs him: the way to a new video. With no video yet the new video box itself is under these words (home.route.js), so no button. */
 export function calmView(hasVideos) {
   const words = hasVideos ? W.nothing : W.empty;
   const go = hasVideos ? html`<div class="acts"><button type="button" class="btn y big" data-new data-focus="main:new">${words.button}${icon('arrow')}</button></div>` : '';
-  return html`<section class="hnow solo" aria-labelledby="now-h"><div class="nb"><h1 id="now-h">${words.title}</h1><p class="lead">${words.line}</p>${go}</div></section>`;
+  return html`<section class="hnow solo" aria-labelledby="now-h"><div class="nb"><h1 id="now-h">${strip(words.title)}</h1><p class="lead">${words.line}</p>${go}</div>${hasVideos ? presenter : ''}</section>`;
 }
 
 export const loadingView = () => html`<section class="hnow solo"><p class="lead" role="status">${W.loading}</p></section>`;
@@ -62,7 +66,7 @@ function rowView(item, manual) {
 }
 
 const NEEDS_HIM = Object.freeze(['stopped', 'fix', 'check', 'failed', 'review']); // the kinds of the Videos tab "Needs you" (and the stop)
-const TAB = Object.freeze({ needs: 'needs', ready: 'ready', ideas: 'drafts' });
+const TAB = Object.freeze({ ready: 'ready', ideas: 'drafts' });
 
 function listView(name, { items, count }, { note, all, manual }) {
   if (!items.length) return '';
@@ -70,11 +74,22 @@ function listView(name, { items, count }, { note, all, manual }) {
   return html`<h2 class="sec">${W.lists[name].title}${note ? html` <span>${note}</span>` : ''}</h2><ul class="queue">${items.map((item) => rowView(item, manual))}</ul>${link}`;
 }
 
-/** What comes after the card, from homePlan(): what else needs him (with the number of the Videos tab), then what is ready to post, then next ideas. */
+/** Beside the card: what else needs him (with the number of the Videos tab), as a pile of prints and one line for each. The pile is a picture; the lines are the links. */
+export function pileView(plan, { manual = false } = {}) {
+  const { items, count } = plan.needs;
+  if (!items.length) return '';
+  const { needs } = W.lists;
+  const note = fmt(NEEDS_HIM.includes(plan.first?.kind) ? needs.more : needs.count, { n: count });
+  const prints = items.filter((item) => item.kind !== 'stopped');
+  const line = (item) => { const words = wordsOf(item, manual); const stop = item.kind === 'stopped';
+    return html`<li><a href="${hrefOf(item)}" data-focus="after:${item.key}"><b${langOf(item)}>${stop ? words.title : item.title}</b><span>${words.button}</span></a></li>`; };
+  return html`<h2 class="sec">${needs.title} <span>${note}</span></h2><div class="stack n${prints.length}" aria-hidden="true">${prints.map((item) => html`<span class="${frameClass(item)}">${pictureView(item)}</span>`)}</div><ul class="plines">${items.map(line)}</ul>${count > items.length ? html`<a class="tlink all" href="#/videos?tab=needs" data-focus="all:needs">${fmt(needs.all, { n: plan.needsTotal })}</a>` : ''}`;
+}
+
+/** What comes after the week, from homePlan(): what is ready to post, then next ideas. */
 export function afterView(plan, { manual = false } = {}) {
-  const more = NEEDS_HIM.includes(plan.first?.kind);
-  const { needs, ready, ideas } = W.lists;
-  return html`${listView('needs', plan.needs, { note: fmt(more ? needs.more : needs.count, { n: plan.needs.count }), all: fmt(needs.all, { n: plan.needsTotal }), manual })}${
+  const { ready, ideas } = W.lists;
+  return html`${
     listView('ready', plan.ready, { note: manual ? '' : ready.note, all: ready.all, manual })}${
     listView('ideas', plan.ideas, { note: ideas.note, all: ideas.all, manual })}`;
 }

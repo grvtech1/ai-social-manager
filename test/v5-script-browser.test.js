@@ -178,7 +178,7 @@ describe('v5 Script in the browser', { skip }, () => {
     assert.equal(await evalJs('document.querySelectorAll("#view [data-undo]").length'), 0, 'no Undo on the phone');
     assert.equal(await evalJs('[...document.querySelectorAll("#view [data-act=plan], #view [data-act=write]")].every((e) => e.disabled)'), true, 'Plan looks again is off');
     assert.equal(await evalJs('document.querySelector("[data-act=plan]") !== null'), true, 'the Plan looks again button is on this screen');
-    assert.deepEqual(await evalJs('[...document.querySelectorAll("#view button.btn[disabled]")].filter((e) => { const cs = getComputedStyle(e); return cs.backgroundColor !== "rgb(235, 232, 222)" || cs.borderTopStyle !== "dashed" || cs.cursor !== "not-allowed"; }).map((e) => e.textContent.trim() || e.className)'), [], 'every disabled button looks disabled (muted fill, dashed edge, not-allowed cursor), also the yellow Plan looks again');
+    assert.deepEqual(await evalJs('[...document.querySelectorAll("#view button.btn[disabled]")].filter((e) => { const cs = getComputedStyle(e); return cs.backgroundColor !== "rgb(234, 225, 205)" || cs.borderTopStyle !== "dashed" || cs.cursor !== "not-allowed"; }).map((e) => e.textContent.trim() || e.className)'), [], 'every disabled button looks disabled (muted fill, dashed edge, not-allowed cursor), also the yellow Plan looks again');
     assert.equal(fake.calls.filter((c) => c.method !== 'GET').length, 0, 'the phone changed nothing, planned nothing');
     assert.equal(await evalJs('new Set([".hpanel", ".lpanel"].map((s) => Math.round(document.querySelector(s).getBoundingClientRect().left))).size'), 1, 'one column');
     await shoot('script-390.png', 390, 844);
@@ -298,7 +298,7 @@ describe('v5 Script in the browser', { skip }, () => {
     await wait('document.querySelector("[data-tag=s3]")?.closest(".ln").querySelector(".say.bad") !== null');
     assert.match(await text('[data-line=s3] .say.bad'), /^This line was changed in another window\./);
     assert.equal(callsTo('PUT', '/looks/s3').length, 1, 'no blind retry');
-    assert.equal(await evalJs('document.querySelector("[data-tag=s3]").textContent.trim()'), 'AI clip', 'the line shows what the other window set');
+    await wait('document.querySelector("[data-tag=s3]")?.textContent.trim() === "AI clip"'); // the lines are read again after the message: the line shows what the other window set
     assert.deepEqual(errors, []);
   });
 

@@ -23,7 +23,7 @@ import { mountPrompt } from './home.prompt.js';
 import { factsOf } from './hero.model.js';
 import { readLater, saveLater } from './later.store.js';
 import { STOPPED_ID, homePlan, readyId, stillLater } from './next.model.js';
-import { afterView, calmView, failedView, heroView, loadingView, wordsOf } from './now.view.js';
+import { afterView, calmView, failedView, heroView, loadingView, pileView, wordsOf } from './now.view.js';
 import { signInState } from './status.model.js';
 import { workingOn } from './side.model.js';
 import { lastDaysView, workingView } from './side.view.js';
@@ -42,14 +42,15 @@ const putOff = (keys) => {
 
 const HAS_VIDEO = new Set(['review', 'post']); // the screens an item opens when it has a finished video: only then is its length asked for
 
-const PAGE = html`<div class="wrap hm"><div class="day"><p class="date" id="day-slot"></p><div class="posting" id="posting-slot"></div></div><div id="band-slot"></div>
-<div class="hgrid"><div class="hmain"><div id="now-slot"></div><p class="sr" id="now-say" role="status"></p><div id="week-slot"></div><div id="after-slot"></div></div>
-<div class="rail" id="rail"><div id="prompt-slot"></div><div id="work-slot"></div><div id="record-slot"></div><div id="pics-slot"></div><div id="days-slot"></div></div></div></div>`;
+const PAGE = html`<div class="wrap hm"><div class="day" id="day"><p class="date" id="day-slot"></p><div id="prompt-slot"></div><div class="posting" id="posting-slot"></div></div><div id="band-slot"></div>
+<div class="desk"><div id="now-slot"></div><p class="sr" id="now-say" role="status"></p><div id="pile-slot"></div></div><div class="wk" id="week-slot"></div>
+<div class="hgrid"><div class="hmain" id="after-slot"></div>
+<div class="rail"><div id="work-slot"></div><div id="record-slot"></div><div id="pics-slot"></div><div id="days-slot"></div></div></div></div>`;
 
 export async function mount(view, route) {
   view.innerHTML = String(PAGE);
   const $ = (id) => view.querySelector(`#${id}`);
-  const redraws = Object.freeze(Object.fromEntries(['now', 'week', 'after', 'work', 'record', 'days'].map((name) => [name, createRedraw($(`${name}-slot`), document)])));
+  const redraws = Object.freeze(Object.fromEntries(['now', 'pile', 'week', 'after', 'work', 'record', 'days'].map((name) => [name, createRedraw($(`${name}-slot`), document)])));
   /** Draws a slot. When the control he was on is gone (its item changed), the focus goes to the heading: Enter must not act on another item. */
   const put = (name, markup) => {
     const slot = $(`${name}-slot`);
@@ -139,10 +140,10 @@ export async function mount(view, route) {
   /** With no video yet the new video box is the one thing to do: it goes under the card's words. Moved, never drawn twice; his typing stays. */
   function placePrompt(isFirst) {
     const box = $('prompt-slot');
-    if ((box.parentElement === $('rail')) === !isFirst) return;
+    if ((box.parentElement === $('day')) === !isFirst) return;
     const typing = box.contains(document.activeElement) ? document.activeElement : null;
     if (isFirst) $('now-slot').after(box);
-    else $('rail').prepend(box);
+    else $('day-slot').after(box);
     view.querySelector('.hm').classList.toggle('first', isFirst);
     typing?.focus({ preventScroll: true });
   }
@@ -153,6 +154,7 @@ export async function mount(view, route) {
     const canWait = plan.needs.count + plan.ready.count + plan.ideas.count > 0;
     put('now', first ? heroView(first, { facts: hero.facts, canWait, manual: byHand() }) : calmView(snapshot.videos.length > 0));
     placePrompt(!first && !snapshot.videos.length);
+    put('pile', pileView(plan, { manual: byHand() }));
     put('after', afterView(plan, { manual: byHand() }));
   }
   function drawWeek(snapshot) {
