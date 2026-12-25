@@ -13,7 +13,7 @@ import { enqueue } from '../jobs/queue.js';
 import { holdIfWaiting, planHeldFor } from '../content/presenter-actions.js';
 import { currentVersion } from '../content/store.js';
 import { newId, nowIso, parseJson } from '../core/util.js';
-import { AppError, IntegrationError } from '../core/errors.js';
+import { AppError, IntegrationError, conflict } from '../core/errors.js';
 import { buildCloudBundle, BUNDLE_FILE } from './bundle.js';
 import { hearForCloud } from './prehear.js';
 import { KAGGLE_SLUG } from './kaggle.js';
@@ -377,7 +377,23 @@ export async function dispatchBatch({ db, secrets, settings, batchId, log = () =
     }
     update(db, batchId, { content_ids_json: JSON.stringify(ids) });
     const dir = path.join(paths.data, 'cloud', batchId);
-    const bundle = await buildCloudBundle({ db, settings, contentIds: ids, dir, batchId });
+    // Making the job file takes time too: a plan changed meanwhile is looked at again right before it is sent, and its video is left out of the file.
+    let bundle = null;
+    for (let tries = 0; ids.length && !bundle; tries += 1) {
+      if (tries === 3) throw conflict('A video changed again while the job file was made: send the batch again');
+      const made = await buildCloudBundle({ db, settings, contentIds: ids, dir, batchId });
+      const still = sendable(ids);
+      if (still.length === ids.length) bundle = made;
+      else {
+        fs.rmSync(made.file, { force: true });
+        ids = still;
+        update(db, batchId, { content_ids_json: JSON.stringify(ids) });
+      }
+    }
+    if (!bundle) {
+      update(db, batchId, { status: 'done', finished_at: nowIso(), result_json: JSON.stringify({ outcomes: [] }) });
+      return { empty: true };
+    }
     update(db, batchId, { sent_json: JSON.stringify(bundle.jobs), bytes: bundle.bytes, code_hash: bundle.codeHash });
     log(`job file ready: ${ids.length} video(s), ${(bundle.bytes / 1024 ** 2).toFixed(0)} MB — uploading to Kaggle as ${owner}`);
     const t0 = Date.now();

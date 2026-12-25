@@ -230,10 +230,16 @@ export function withAiVoiceKept(db, item, pkg) {
   return withDisclosures(kept, { syntheticVoice: true, ...(prev.fullAi.aiClipsEngine ? { aiGeneratedVisuals: true } : {}) });
 }
 
-/** A draft picked later (the AI compare) follows what the video is at the moment of the pick, not what it was when the draft was made. */
+/**
+ * A draft picked later (the AI compare) follows what the video is at the moment of the pick, not what it was when the draft was made:
+ * the presenter (and his camera or avatar clip), the voice (not the pin to the old sound) and the AI-voice flag are the video's now.
+ */
 export function followCurrentVoice(db, item, pkg) {
+  const prev = item.current_version_id ? getVersion(db, item.current_version_id).package : null;
   const { fullAi, ...bare } = pkg;
-  return withAiVoiceKept(db, item, bare);
+  if (!prev) return withAiVoiceKept(db, item, bare);
+  const { narrationAssetId, ...voice } = prev.voice ?? {};
+  return withAiVoiceKept(db, item, { ...bare, presenter: prev.presenter ?? bare.presenter, ...(prev.voice ? { voice } : {}) });
 }
 
 // A news story: time-sensitive, from research or a link he added (not an idea-bank outline, not a monthly recap).
