@@ -72,14 +72,14 @@ function inputsOf(hook, { startFrame, frames, change, sheet }) {
 }
 
 /** The printed things of a group, in frames of the part: { page?, marks?, stamps? } of the scene. */
-function printedOf(tracks, startFrame, colours) {
+function printedOf(tracks, startFrame, frames, colours) {
   const sheet = tracks.find((t) => t.place === 'page');
   const marks = tracks.filter((t) => t.place === 'front').map((t) => ({
     on: t.on,
     stroke: t.stroke,
     colour: colours[t.colour],
     seed: t.seed,
-    segments: markSegments({ boxes: t.boxes, words: t.words, startFrame, step: t.step, stroke: t.stroke }),
+    segments: markSegments({ boxes: t.boxes, words: t.words, startFrame, step: t.step, stroke: t.stroke, end: frames }),
   }));
   const stamps = tracks.filter((t) => t.place === 'stamp').map(({ place: _place, at, colour, ...rest }) => ({ ...rest, at: at - startFrame, colour: colours[colour] }));
   const { place: _place, ref: _ref, source: _source, words: _words, reflowed: _reflowed, at, ...shown } = sheet ?? {};
@@ -114,7 +114,7 @@ function partOf(group, { clip, sounds, colours }) {
     camera: layers,
     join: slide ? { at: slide.at - startFrame, frames: slide.frames, k: slide.k, axis: [...slide.axis] } : null,
   };
-  const { sheet, printed } = printedOf(tracks, startFrame, colours);
+  const { sheet, printed } = printedOf(tracks, startFrame, frames, colours);
   const ids = group.map((p) => p.id);
   return {
     part: {

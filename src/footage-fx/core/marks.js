@@ -1,6 +1,7 @@
 // Marker strokes that grow with his voice. Pure.
 // His words share the marked boxes between them, in reading order: when he starts a word, the stroke for its share starts
-// growing on that frame, or as soon as the hand is done with the stroke before. How long a stroke takes is its length. A stroke turns at the end of a line and reaches back to the box before it, so there is no hole.
+// growing on that frame, or as soon as the hand is done with the stroke before. How long a stroke takes is its length, but
+// every stroke is finished when the part ends (a long one on the last word is drawn quicker). A stroke turns at the end of a line and reaches back to the box before it, so there is no hole.
 
 const UNDER = { top: 0.84, height: 0.2 }; // shares of the box height
 const THROUGH = { top: 0.1, height: 0.86 };
@@ -26,8 +27,9 @@ function runsOf(boxes, from, to) {
 /**
  * boxes: the marked words as they lie (px), in reading order. words: his words { start, end } in video frames.
  * -> [{ x, y, w, h, at, frames }], `at` in frames of the part. `step`: the frames a stroke as long as a line takes.
+ * `end`: the part's length in frames.
  */
-export function markSegments({ boxes, words, startFrame, step, stroke }) {
+export function markSegments({ boxes, words, startFrame, step, stroke, end = Infinity }) {
   const shape = stroke === 'through' ? THROUGH : UNDER;
   const share = (i) => Math.round((i * boxes.length) / words.length);
   let free = 0; // the frame the hand is done with the strokes so far
@@ -35,8 +37,9 @@ export function markSegments({ boxes, words, startFrame, step, stroke }) {
     const runs = runsOf(boxes, share(i), share(i + 1));
     if (!runs.length) return [];
     const length = runs.reduce((sum, r) => sum + r.right - r.left, 0);
-    const time = Math.max(2 * runs.length, Math.round(step * LEAST_SHARE), Math.min(step, Math.round((step * length) / FULL_LINE)));
-    let at = Math.max(word.start - startFrame, free);
+    const paced = Math.max(2 * runs.length, Math.round(step * LEAST_SHARE), Math.min(step, Math.round((step * length) / FULL_LINE)));
+    let at = Math.min(Math.max(word.start - startFrame, free), Math.max(0, end - runs.length));
+    const time = Math.max(runs.length, Math.min(paced, end - at));
     free = at + time;
     return runs.map((r, n) => {
       const rest = free - at;
