@@ -3,7 +3,7 @@
 //   soundToolsFrom(pythonExe) -> { python, engineDir, packRoot } | null
 //     The ONLY interpreter is <work>/venv-mp/Scripts/python.exe (the `pythonExe` of data/local-tools.json), and the engine is <work>/reels/engine, the recordings <work>/assets-cc0/kenney.
 //     Any other name or folder, a relative path or a missing engine file is no tool: the shot is then saved without sound.
-//   produceShotSound({ spec, tools, outDir, tmpDir, signal?, timeoutMs? }) -> frozen { state, stemSha256, receiptSha256, events, files: { wav, receipt } }
+//   produceShotSound({ spec, tools, outDir, tmpDir, signal?, timeoutMs? }) -> frozen { state, stemSha256, receiptSha256, events, seatFrame, files: { wav, receipt } }
 //     `outDir` ends up with exactly sfx_dry.wav and sfx-receipt.json; on ANY failure it is removed. A cancel rejects with the cancel itself (signal.reason); every other failure is an Error
 //     whose message holds no path. The child runs `python -I -X utf8 shot-sound-bridge.py` with the input on stdin, a minimal environment, a time limit, capped output; its whole tree is
 //     killed on a limit or a cancel. Only the two approved recordings (PACK_FILES: size and sha256) are copied to a private pack, so no other file can be decoded.
@@ -166,7 +166,7 @@ export async function produceShotSound({
     const { wav, receipt } = readPair(outDir);
     const checked = checkSoundPair({ wav, receipt, asked });
     if (answerOf(line) !== checked.receiptSha256) throw failed('the receipt is not the one the engine named');
-    return Object.freeze({ ...checked, files: Object.freeze({ wav: path.join(outDir, KEEP[0]), receipt: path.join(outDir, KEEP[1]) }) });
+    return Object.freeze({ ...checked, seatFrame: asked.seatFrame, files: Object.freeze({ wav: path.join(outDir, KEEP[0]), receipt: path.join(outDir, KEEP[1]) }) });
   } catch (err) {
     fs.rmSync(outDir, { recursive: true, force: true });
     throw err;

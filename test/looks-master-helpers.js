@@ -16,6 +16,7 @@ import { ffmpeg, ffmpegVersion, probe } from '../src/media/ffmpeg.js';
 import { applyPlan, listRows } from '../src/looks/line-looks.js';
 import { opKeyOf, probeFacts } from '../src/looks/shot-manifest.js';
 import { lineHash, wordsOf } from '../src/looks/text-hash.js';
+import { specNameOf } from '../src/looks/three-d-jobs.js';
 import { specFromLine } from '../src/reels/spec-from-line.js';
 import { writeShotSpec } from '../src/reels/write-spec.js';
 import { newId, nowIso, sha256, sha256File } from '../src/core/util.js';
@@ -130,9 +131,9 @@ export async function callRoute(router, method, url, body, { phone = false } = {
  * (`record: false` = a master queued by an older build, with neither); a preview has the range of the whole shot and six attempts).
  * Returns { job, payload, projectDir, specFile, reelId, specName }.
  */
-export function queueShotJob(w, { lineId = 's1', mode = 'master', seconds = 1, contentId = w.item.id, status = 'queued', textHash = lineHash(w.narration(lineId)), record = true } = {}) {
-  const { spec, files } = specFromLine({ line: { lineId, narration: w.narration(lineId) }, timing: { seconds } });
-  const specName = `${textHash}.spec.json`;
+export function queueShotJob(w, { lineId = 's1', mode = 'master', seconds = 1, contentId = w.item.id, status = 'queued', textHash = lineHash(w.narration(lineId)), record = true, action } = {}) {
+  const { spec, files } = specFromLine({ line: { lineId, narration: w.narration(lineId) }, timing: { seconds }, ...(action ? { action } : {}) });
+  const specName = specNameOf(textHash, action);
   const { projectDir, specFile } = writeShotSpec({ root: w.root, contentId, lineId, specName, spec, files });
   const recorded = mode === 'master' && record ? { specSha256: sha256(fs.readFileSync(specFile)), specSeconds: spec.duration } : {};
   const payload = { projectDir, specFile, mode, contentId, disclosureProfile: DISCLOSURE, ...(mode === 'preview' ? { range: { start: 0, end: spec.duration } } : {}), ...recorded };

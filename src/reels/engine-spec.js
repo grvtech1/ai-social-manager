@@ -55,6 +55,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
 import { AppError } from '../core/errors.js';
+import { sha256 } from '../core/util.js';
 
 export const ENGINE_SPEC_LIMITS = Object.freeze({
   maxBytes: 1_048_576,
@@ -403,7 +404,7 @@ function readBounded(fileName, st) {
 
 /**
  * Load `specFile` (an absolute path of a *.spec.json that sits directly in the reel folder `projectDir`), parse it and
- * validate it. Returns what validateEngineSpec returns plus specName and specBytes.
+ * validate it. Returns what validateEngineSpec returns plus specName, specBytes and specSha256 (the sha256 of the bytes that were read and parsed: the one read the app judged).
  */
 export function loadEngineSpec({ projectDir, specFile, _lstat = fs.lstatSync } = {}) {
   if (typeof specFile !== 'string' || !path.isAbsolute(specFile)) throw fail('(spec file)', 'must be a full path');
@@ -438,5 +439,5 @@ export function loadEngineSpec({ projectDir, specFile, _lstat = fs.lstatSync } =
     const at = /position (\d+)/.exec(String(err.message));
     throw fail('(spec file)', `is not valid JSON${at ? ` (at character ${at[1]})` : ''}`);
   }
-  return Object.freeze({ ...validateEngineSpec(raw, { projectDir: realRoot, _lstat }), specName: name, specBytes: bytes });
+  return Object.freeze({ ...validateEngineSpec(raw, { projectDir: realRoot, _lstat }), specName: name, specBytes: bytes, specSha256: sha256(text) });
 }
