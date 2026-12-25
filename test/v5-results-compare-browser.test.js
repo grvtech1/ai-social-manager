@@ -6,6 +6,8 @@
 // Optional: ASM_SHOTS_DIR=<folder> saves results-compare-<state>-<width>.png.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import { skip, startKit, click, type, intercept, errorJson, textOf, count, sleep } from './v5-ui3-browser-kit.mjs';
 import { STRINGS, fmt } from '../public/v5/strings/en.js';
 
@@ -69,7 +71,16 @@ async function fill(page, post, name, text) {
 }
 
 test('Results: two posts at the same age, in a real browser', { skip, timeout: 420_000 }, async (t) => {
-  const { page, shot, db } = await startKit(t, { prepare });
+  const { page, db } = await startKit(t, { prepare });
+  // Only the comparison block, so the sticky bar of the list is not in the picture. Saved only when ASM_SHOTS_DIR is set.
+  const shot = async (name) => {
+    const dir = process.env.ASM_SHOTS_DIR;
+    if (!dir) return;
+    const r = await page.evalJs('(() => { const e = document.querySelector("#res-compare"); e.scrollIntoView(); const b = e.getBoundingClientRect(); return { x: b.x + scrollX, y: b.y + scrollY, width: b.width, height: b.height }; })()');
+    const image = await page.send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true, clip: { ...r, scale: 1 } });
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, name + '.png'), Buffer.from(image.data, 'base64'));
+  };
   const writes = () => page.writes().map(([method, url, post]) => [method, new URL(url).pathname, post && JSON.parse(post)]);
 
   await t.test('the first answer fails: it says so and Try again loads it; the title takes the focus', async () => {
@@ -153,7 +164,7 @@ test('Results: two posts at the same age, in a real browser', { skip, timeout: 4
     assert.equal(await active(page), 'res-compare-notice');
     assert.ok((await body(page)).includes(S.add.saved) && (await body(page)).includes('900') && (await body(page)).includes(S.typed));
     assert.deepEqual(writes(), [['POST', `/api/analytics/compare/${TWO}-yt/numbers`, { hours: 24, values: { shownInFeed: 900 } }]]);
-    assert.deepEqual(await db("SELECT value, source FROM metric_observations WHERE post_id = ? AND metric = 'shownInFeed' AND source = 'manual_form'", `${TWO}-yt`), [{ value: 900, source: 'manual_form' }]);
+    assert.deepEqual((await db("SELECT value, source FROM metric_observations WHERE post_id = ? AND metric = 'shownInFeed' AND source = 'manual_form'", `${TWO}-yt`)).map(r => ({ ...r })), [{ value: 900, source: 'manual_form' }]);
   });
 
   await t.test('a past check-in asks for the age of the post; a wrong age is told next to the box; then it saves', async () => {
@@ -170,11 +181,11 @@ test('Results: two posts at the same age, in a real browser', { skip, timeout: 4
     assert.equal(writes().length, 1, 'still only the first save');
     await fill(page, `${ONE}-yt`, 'readingAgeHours', '26');
     await page.key('Enter', 'Enter', 13);
-    await page.wait('document.querySelector("#res-compare-notice") !== null');
+    await page.wait('document.querySelector("#res-compare-body").innerText.includes("40%")');
     assert.equal(writes().length, 2);
     assert.deepEqual(writes()[1][2], { hours: 24, readingAgeHours: 26, values: { stayedPct: 40 } });
     const text = await body(page);
-    assert.ok(text.includes('40%') && text.includes(fmt(S.readAt, { age: fmt(S.ageHours, { n: 26 }) })));
+    assert.ok(text.includes('40%') && text.includes(fmt(S.readAt, { age: fmt(S.ageHours, { n: 26 }) })), text);
   });
 
   for (const width of [1440, 1280, 390]) {

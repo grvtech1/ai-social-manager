@@ -103,7 +103,7 @@ html:has(.res-pick-bar:not(:empty)) { scroll-padding-bottom: 8rem; }
 .res-compare .res-caution { margin-top: 18px; }
 .res-notice { margin-top: 12px; padding: 10px 12px; border-radius: 10px; background: var(--ok-bg); color: var(--green); font-weight: 700; }
 .res-notice.res-err { background: var(--warn-bg); color: var(--warn-strong); }
-.res-err { color: var(--warn-strong); font-weight: 700; }
+.res-err, .results small.res-err { color: var(--warn-strong); font-weight: 700; }
 .res-add { margin-top: 12px; border-top: 1px solid var(--line); }
 .res-add > summary { display: flex; flex-direction: column; justify-content: center; min-height: 44px; padding: 6px 0; cursor: pointer; }
 .res-add form { display: grid; gap: 12px; max-width: 440px; padding: 4px 0 14px; }

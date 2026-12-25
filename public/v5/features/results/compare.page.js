@@ -112,6 +112,7 @@ export function createCompare({ view, posts, api, put, draw, live }) {
     const plan = planFor(form);
     if (!plan || sending) return true;
     const raw = readForm(form);
+    set({ notice: null }); // the last answer is old now
     const { errors, body } = checkEntry(plan, raw);
     if (errors.length) {
       withDraft(plan, { ...raw, errors });
