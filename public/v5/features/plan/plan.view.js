@@ -7,6 +7,7 @@ import { icon } from '../../ui/icons.js';
 import { askView } from '../post/ask.view.js';
 import { stageTrackView } from '../post/post.view.js';
 import { sceneView, sheetView, scenePictureView, lengthStep } from './plan.scene.view.js';
+import { againView, toolsView } from './plan.tools.view.js';
 
 export { lengthStep, scenePictureView };
 
@@ -23,7 +24,7 @@ export const planErrorView = (problem) => html`<div class="board-state" role="al
 
 const stampView = (model) => (model.state === 'approved' ? html`<p class="pl-stamp"><b>${W.approved}</b>${model.approvedOn ? html` <span>${model.approvedOn}</span>` : null}</p>` : null);
 
-const headView = (model, said) => html`<section class="pl-head"><div class="pl-htext"><h2>${PLAN.title}</h2><p class="pl-note">${model.note}</p>${said?.text ? html`<p class="pl-said ${said.tone}">${said.text}</p>` : null}</div>${stampView(model)}</section>`;
+const headView = (model, ui) => html`<section class="pl-head"><div class="pl-htext"><h2>${PLAN.title}</h2><p class="pl-note">${model.note}</p>${ui.said?.text ? html`<p class="pl-said ${ui.said.tone}">${ui.said.text}</p>` : null}${againView(model, ui)}</div>${stampView(model)}</section>`;
 
 /** The three-second check of scene 1: a ruled slip, one line per check, what to change under a line that needs it. */
 export function checkView(first) {
@@ -32,10 +33,10 @@ export function checkView(first) {
 }
 
 function boardView(model, ui) {
+  const opts = (s) => ({ open: ui.open === s.id, lang: ui.lang, busy: ui.busy });
+  const sheet = (s) => (ui.open === s.id ? sheetView(s, { lang: ui.lang, tools: toolsView(s, model, ui) }) : null);
   const [first, ...rest] = model.scenes;
   if (!first) return null;
-  const opts = (s) => ({ open: ui.open === s.id, lang: ui.lang, busy: ui.busy });
-  const sheet = (s) => (ui.open === s.id ? sheetView(s, { lang: ui.lang, tools: ui.tools?.(s) ?? null }) : null);
   const firstSheet = sheet(first);
   return html`<div class="pl-open"><ol class="pl-one">${sceneView(first, { ...opts(first), first: true })}</ol>${checkView(model.first)}${firstSheet ? html`<ol class="pl-one wide">${firstSheet}</ol>` : null}</div>
 ${rest.length ? html`<section class="pl-rest" aria-labelledby="pl-rest-h"><h3 id="pl-rest-h">${W.others}</h3><ol class="pl-strip">${rest.map((s) => html`${sceneView(s, opts(s))}${sheet(s)}`)}</ol></section>` : null}`;
@@ -51,7 +52,7 @@ function buttonView(model, ui) {
 }
 
 function dockView(model, ui) {
-  if (ui.ask) return html`<section class="pl-dock asking">${askView({ name: 'pl-ask', attr: 'plan-ask', title: PLAN.ask.title, lines: model.ask?.lines ?? [], keep: PLAN.ask.no, confirm: PLAN.ask.yes, working: PLAN.ask.yes, busy: ui.ask.busy })}</section>`;
+  if (ui.ask?.kind === 'approve') return html`<section class="pl-dock asking">${askView({ name: 'pl-ask', attr: 'plan-ask', title: PLAN.ask.title, lines: model.ask?.lines ?? [], keep: PLAN.ask.no, confirm: PLAN.ask.yes, working: PLAN.ask.yes, busy: ui.ask.busy })}</section>`;
   const b = model.button;
   // Above the button: why it is off, else what it starts.
   const why = !b.on && b.why && b.why !== model.note ? b.why : '';
@@ -60,9 +61,9 @@ function dockView(model, ui) {
 }
 
 /**
- * The page under the top line. ui = { id, lang, open (scene id), ask ({ busy } while the question is open), busy, said
- * ({ tone, text } of the last answer), tools (scene -> markup for its sheet), extra (markup under the head) }.
+ * The page under the top line. ui = { id, lang, open (scene id), ask ({ kind: 'approve'|'again'|'out', busy }, the open
+ * question), busy, said ({ tone, text } of the last answer), drafts (scene id -> typed card words) }.
  */
 export function planBodyView(model, ui) {
-  return html`<div class="pl-body" data-state="${model.state}">${headView(model, ui.said)}${ui.extra ?? null}${boardView(model, ui)}${dockView(model, ui)}</div>`;
+  return html`<div class="pl-body" data-state="${model.state}">${headView(model, ui)}${boardView(model, ui)}${dockView(model, ui)}</div>`;
 }

@@ -86,6 +86,28 @@
 .pl-facts dd { min-width: 0; max-width: 80ch; overflow-wrap: anywhere; }
 .pl-by { font-size: var(--fs-help); color: var(--muted); }
 
+/* the tools of the chosen scene: a few ruled groups on the same sheet */
+.pl-tools { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 18px 28px; margin-top: 14px; padding-top: 14px; border-top: 2px dashed var(--dash); }
+.pl-tools fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
+.pl-tools legend { margin-bottom: 8px; padding: 0; font-weight: 900; }
+.pl-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.pl-tools [aria-pressed="true"] { background: var(--yellow); border-color: var(--ink); box-shadow: 2px 2px 0 var(--ink); }
+.pl-page .btn[aria-disabled="true"] { background: var(--well); border: 1.5px dashed var(--dash); box-shadow: none; color: var(--muted); cursor: not-allowed; transform: none; }
+.pl-tools .btn[aria-disabled="true"][aria-pressed="true"] { border: 1.5px solid var(--ink); background: var(--warn-bg); color: var(--ink); }
+.pl-why { margin-top: 6px; font-size: var(--fs-help); color: var(--muted); }
+.pl-toolsoff { margin-top: 12px; }
+.pl-choice { display: flex; flex-direction: column; gap: 6px; width: 116px; min-height: var(--ctl); padding: 6px; border: 1.5px solid var(--ctl-line); border-radius: var(--r-ctl); background: var(--card); text-align: left; font-size: var(--fs-help); font-weight: 700; overflow-wrap: anywhere; }
+.pl-choice img { display: block; width: 100%; height: 128px; object-fit: cover; object-position: top center; }
+.pl-choice[aria-pressed="true"] { border: 3px solid var(--ink); background: var(--warn-soft); }
+.pl-choice[aria-disabled="true"] { cursor: not-allowed; border-style: dashed; }
+.pl-words { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+.pl-word { display: flex; flex-direction: column; gap: 3px; width: 100%; max-width: 420px; font-size: var(--fs-help); font-weight: 700; }
+.pl-word input { min-height: var(--ctl); padding: 0 10px; border: 1.5px solid var(--ctl-line); border-radius: var(--r-ctl); background: var(--card); font-size: var(--fs-body); font-weight: 400; }
+.pl-order .pl-out { margin-left: 16px; color: var(--red); border-color: var(--red); }
+.pl-tools .confirm { align-self: start; }
+.pl-again { margin-top: 12px; }
+.pl-again .confirm { max-width: 520px; }
+
 /* what approving starts, directly above the one button: a slip that stays in view */
 .pl-dock { position: sticky; bottom: 12px; z-index: 6; display: flex; flex-direction: column; align-items: flex-end; gap: 12px; width: fit-content; max-width: min(640px, 100%); margin: 30px 0 0 auto; padding: 14px 18px 18px; background: var(--card); box-shadow: var(--sh), 0 -2px 14px rgba(60,42,14,.14); }
 .pl-start { align-self: stretch; text-align: right; font-size: var(--fs-body); color: var(--ink2); }

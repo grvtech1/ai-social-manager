@@ -1,0 +1,95 @@
+// UI3 step 11 (D, E): what can be changed on one scene, by the laptop's own rules (edit-chat.js, point-order.js): half or full
+// screen needs a real page or a card; a demo keeps a real screen; only pages and recordings already saved are offered (never an
+// AI clip); scene 1 stays first and a closing call to action stays last; a video keeps at least three scenes. Pure.
+import { fmt } from '../../strings/en.js';
+import { PLAN } from '../../strings/en.plan.js';
+
+const W = PLAN.tools;
+const MIN_SCENES = 3;
+const CARDS = new Set(['big', 'rules', 'timeline', 'access', 'end']);
+
+const field = (name, label, max, value, required = true) => Object.freeze({ name, label, max, value: String(value ?? ''), required });
+
+/** The words of a card as boxes: `name` is the path in the card ("items.1.text"). null = no words to type here. */
+function fieldsOf(motion) {
+  if (motion.type === 'big') return [field('kicker', W.kicker, 40, motion.kicker, false), field('value', W.big, 24, motion.value), field('sub', W.small, 80, motion.sub, false)];
+  if (motion.type === 'rules') return [field('title', W.heading, 40, motion.title), ...motion.items.map((it, i) => field(`items.${i}.text`, fmt(W.line, { n: i + 1 }), 40, it.text))];
+  if (motion.type === 'timeline') return motion.events.flatMap((ev, i) => [field(`events.${i}.date`, fmt(W.date, { n: i + 1 }), 16, ev.date), field(`events.${i}.what`, fmt(W.what, { n: i + 1 }), 40, ev.what)]);
+  if (motion.type === 'access') return [field('title', W.heading, 40, motion.title), ...motion.items.map((it, i) => field(`items.${i}.label`, fmt(W.label, { n: i + 1 }), 16, it.label))];
+  return [field('question', W.question, 90, motion.question), field('cta', W.cta, 40, motion.cta, false)];
+}
+
+/** The card's words: the boxes of the card on screen, else the two boxes of a new card. A demo keeps its real screen. */
+function wordsOf(scene) {
+  const own = scene.motion && CARDS.has(scene.motion.type) ? scene.motion : null;
+  if (own) return Object.freeze({ title: W.words, fields: Object.freeze(fieldsOf(own)), note: '' });
+  if (scene.role === 'demo') return null;
+  const note = scene.motion?.type === 'quote' ? W.quote : '';
+  return Object.freeze({ title: W.newCard, fields: Object.freeze([field('value', W.big, 24, ''), field('sub', W.small, 80, '', false)]), note });
+}
+
+const at = (value, keys) => keys.reduce((v, k) => v?.[k], value);
+/** A copy of `value` with `text` at the path; an emptied optional word is taken off the card. */
+function withWord(value, [key, ...rest], text) {
+  const copy = Array.isArray(value) ? [...value] : { ...value };
+  if (rest.length) copy[key] = withWord(at(value, [key]), rest, text);
+  else if (text) copy[key] = text;
+  else delete copy[key];
+  return copy;
+}
+
+/** { motion } the card to save from the typed boxes, or { missing } the label of the first required box that is empty. */
+export function cardFrom(scene, words, typed = {}) {
+  const values = words.fields.map((f) => ({ ...f, text: String(typed[f.name] ?? f.value).replace(/\s+/g, ' ').trim() }));
+  const missing = values.find((f) => f.required && !f.text);
+  if (missing) return Object.freeze({ missing: missing.label });
+  const start = scene.motion && CARDS.has(scene.motion.type) ? scene.motion : { type: 'big' };
+  return Object.freeze({ motion: values.reduce((card, f) => withWord(card, f.name.split('.'), f.text), start) });
+}
+
+/** The pages the plan already shows somewhere, each once, with the lines it lights up. */
+const savedPages = (model) => [...new Map(model.scenes.filter((s) => s.page && s.kind === 'page').map((s) => [s.page.assetId, s.page])).values()];
+
+/** What a captured page lights up, as the page route takes it (also used again on another scene). */
+export const pageShows = (page) => ({
+  marks: page.marks.map((text) => ({ text })),
+  stamps: page.stamps.map((text) => ({ text })),
+  ...(page.click ? { click: { text: page.click } } : {}),
+});
+
+function picturesOf(scene, model) {
+  const card = model.presenter === 'none' && scene.role !== 'demo'
+    ? [{ key: 'card', label: W.sceneCard, url: null, on: scene.kind === 'face' || scene.kind === 'visual' }] : [];
+  const pages = savedPages(model).map((p) => ({ key: `page:${p.assetId}`, label: `${W.realPage}: ${p.name}`, url: p.url, on: scene.page?.assetId === p.assetId }));
+  const recordings = model.recordings.map((r) => ({ key: `rec:${r.assetId}`, label: `${W.recording}: ${r.name}`, url: null, on: false }));
+  return Object.freeze([...card, ...pages, ...recordings].map((p) => Object.freeze(p)));
+}
+
+function placesOf(scene, model) {
+  if (model.presenter === 'none') return null;
+  const picture = scene.kind === 'page' || scene.kind === 'quote' || CARDS.has(scene.kind);
+  const demo = scene.role === 'demo';
+  const place = (id, off) => Object.freeze({ id, label: W[id], on: scene.show === id, off });
+  return Object.freeze({
+    options: Object.freeze([place('face', demo), place('half', !picture), place('full', !picture)]),
+    why: demo ? W.demo : picture ? '' : W.needPicture,
+  });
+}
+
+function orderOf(scene, model) {
+  const count = model.scenes.length;
+  const next = model.scenes[scene.n];
+  return Object.freeze({
+    earlier: scene.n > 2 && scene.role !== 'cta',
+    later: scene.n > 1 && scene.n < count && next?.role !== 'cta',
+    takeOut: scene.n > 1 && count > MIN_SCENES,
+  });
+}
+
+/** Everything the tools of one scene offer. */
+export const toolsOf = (scene, model) => Object.freeze({
+  places: placesOf(scene, model),
+  pictures: picturesOf(scene, model),
+  words: wordsOf(scene),
+  order: orderOf(scene, model),
+});

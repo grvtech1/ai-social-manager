@@ -8,7 +8,7 @@ import { planApi } from './plan.api.js';
 import { planOf, planError } from './plan.model.js';
 import { placeSheet } from './plan.place.js';
 import { planBodyView, planErrorView, planLoadingView, planTopView } from './plan.view.js';
-import { createPlanActions } from './plan.actions.js';
+import { createPlanActions, newPlanWords } from './plan.actions.js';
 
 const POLL_MS = 2500;
 const LANG = Object.freeze({ en: 'en', hi: 'hi', hinglish: 'hi-Latn' });
@@ -20,7 +20,7 @@ export async function mount(view, route) {
   const stop = new AbortController(); // the listeners go with the page: the router reuses this element for the next one
   let gone = false;
   let timer = null;
-  let state = Object.freeze({ answer: null, model: null, video: { title: '', lang: '' }, ui: Object.freeze({ open: null, ask: null, busy: false, said: null }) });
+  let state = Object.freeze({ answer: null, model: null, video: { title: '', lang: '' }, ui: Object.freeze({ open: null, ask: null, busy: false, said: null, drafts: Object.freeze({}) }) });
 
   view.innerHTML = String(html`<div class="wrap pl-page"><div data-slot="top"></div><p class="sr" role="status" aria-live="polite" data-slot="live"></p><div data-slot="body">${planLoadingView()}</div></div>`);
   const slot = (name) => view.querySelector(`[data-slot="${name}"]`);
@@ -33,7 +33,7 @@ export async function mount(view, route) {
   function draw() {
     if (gone || !state.model) return;
     const { model, ui, video } = state;
-    if (redraw(String(planBodyView(model, { ...ui, id, lang: video.lang, ...actions.views(model, ui) })))) placeSheet(body);
+    if (redraw(String(planBodyView(model, { ...ui, id, lang: video.lang })))) placeSheet(body);
     const said = ui.said?.text || model.note;
     if (live.textContent !== said) live.textContent = said;
     view.removeAttribute('aria-busy');
@@ -48,7 +48,10 @@ export async function mount(view, route) {
     try {
       const answer = await calls.read(id);
       if (gone) return false;
+      const before = state.model?.state;
       set({ answer, model: planOf(answer) });
+      // A plan that was being made has arrived: say so, and that his own picks stayed.
+      if (before === 'making' && state.model.state !== 'making' && state.model.ownPicks) set({ ui: Object.freeze({ ...state.ui, said: newPlanWords(state.model.ownPicks) }) });
       draw();
     } catch (err) {
       if (gone) return false;
@@ -88,7 +91,16 @@ export async function mount(view, route) {
       actions.click(ev);
     }
   }, { signal: stop.signal });
+  // His typing on a card is kept while the page redraws (a refused or lost save must not lose it).
+  view.addEventListener('input', (ev) => {
+    const box = ev.target.closest('input[data-word]');
+    if (!box) return;
+    const scene = box.dataset.word;
+    const drafts = Object.freeze({ ...state.ui.drafts, [scene]: Object.freeze({ ...state.ui.drafts[scene], [box.name]: box.value }) });
+    set({ ui: Object.freeze({ ...state.ui, drafts }) }); // no redraw: the box already shows it
+  }, { signal: stop.signal });
   view.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Enter' && ev.target.matches?.('input[data-word]')) { body.querySelector('[data-tool="save"]')?.click(); return; }
     if (ev.key !== 'Escape' || !state.model) return;
     if (state.ui.ask) { actions.cancel(); return; }
     if (state.ui.open) {

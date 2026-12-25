@@ -30,13 +30,13 @@ function kindWords(kind, presenter) {
 function sceneOf(point, presenter) {
   const approx = point.approx !== false;
   return Object.freeze({
-    n: point.n, id: point.sceneId, line: text(point.narration), kind: point.kind, kindText: kindWords(point.kind, presenter),
+    n: point.n, id: point.sceneId, role: point.role ?? null, motion: point.motion ?? null, line: text(point.narration), kind: point.kind, kindText: kindWords(point.kind, presenter),
     by: point.storyboard?.by ?? null, byText: PLAN.by[point.storyboard?.by] ?? null, why: text(point.storyboard?.why),
     words: Object.freeze((Array.isArray(point.onScreen) ? point.onScreen : []).map(text).filter(Boolean)),
     show: point.show, showText: PLAN.show[point.show] ?? PLAN.show.face,
     start: point.start, startText: clock(point.start), seconds: point.seconds, approx, secondsText: timeText(point.seconds, approx),
     flags: Object.freeze((point.flags ?? []).map((f) => Object.freeze({ id: f.id, text: PLAN.flag[f.id] ?? PLAN.flag.other }))),
-    page: point.page ? Object.freeze({ assetId: point.page.assetId, name: point.page.name, url: point.page.url, looked: Boolean(point.page.privacyChecked) }) : null,
+    page: point.page ? Object.freeze({ assetId: point.page.assetId, name: point.page.name, url: point.page.url, looked: Boolean(point.page.privacyChecked), marks: point.page.marks ?? [], stamps: point.page.stamps ?? [], typing: point.page.typing ?? null, click: point.page.click ?? null }) : null,
   });
 }
 
@@ -97,12 +97,24 @@ function buttonOf(state, readOnly, note, blocked) {
   }
 }
 
+/** "Scene 3 changed. Look again.": what is no longer as he approved it, as far as the laptop remembers. */
+export function changedWords(changed) {
+  const { scenes = [], removed = 0, moved = false } = changed ?? {};
+  const list = scenes.length > 1 ? `${scenes.slice(0, -1).join(', ')} and ${scenes.at(-1)}` : String(scenes[0] ?? '');
+  const parts = [
+    scenes.length ? fmt(scenes.length === 1 ? PLAN.changedScene : PLAN.changedScenes, { n: list }) : '',
+    removed ? PLAN.changedOut : '',
+    moved ? PLAN.changedOrder : '',
+  ].filter(Boolean);
+  return parts.length ? `${parts.join(' ')} ${PLAN.lookAgain}` : PLAN.note.changed;
+}
+
 /** What is said about the state, above the scenes. */
 function noteOf(state, answer, summary) {
   if (state === 'locked') return fmt(PLAN.note.locked, { state: answer.video.locked });
   if (state === 'failed') return text(answer.job?.error) || PLAN.note.failed;
   if (answer.plan?.failed && (state === 'ready' || state === 'changed')) return PLAN.note.runFailed[answer.plan.failed] ?? PLAN.note.changed;
-  if (state === 'changed') return PLAN.note.changed;
+  if (state === 'changed') return changedWords(answer.plan?.changed);
   return PLAN.note[state] ?? summary;
 }
 
@@ -121,13 +133,19 @@ export function planOf(answer) {
   const note = noteOf(state, answer, summary);
   const button = buttonOf(state, readOnly, note, text(answer.plan?.blocked));
   const start = startLine(answer.plan?.afterApprove);
-  const toolsOn = OPEN.has(state) && !readOnly;
+  // A scene can change while the plan waits and after his OK (that takes the OK back); never while the video is being made.
+  const video = answer.video ?? {};
+  const notAi = video.aiVoice === false;
+  const toolsOn = (OPEN.has(state) || state === 'approved') && !readOnly && !video.working && !video.locked && !notAi;
   return Object.freeze({
     approvedOn: state === 'approved' ? dayText(answer.storyboard?.approvedAt) : '',
     state, versionId: answer.versionId ?? null, readOnly, note, summary: state === 'none' ? '' : summary, scenes,
     first: state === 'none' ? null : firstOf(answer, scenes), button, start,
     ask: button.on && !button.go && OPEN.has(state) ? askOf(start) : null,
-    tools: Object.freeze({ on: toolsOn, why: toolsOn ? '' : PLAN.tools.off }),
+    tools: Object.freeze({ on: toolsOn, why: toolsOn ? '' : notAi ? PLAN.tools.notAi : readOnly ? PLAN.note.phone : PLAN.tools.off }),
+    presenter,
+    recordings: Object.freeze((answer.recordings ?? []).map((r) => Object.freeze({ assetId: r.assetId, name: text(r.name) }))),
+    ownPicks: scenes.filter((s) => s.by === 'owner').length,
     pagesToLook: Object.freeze(scenes.filter((s) => s.page && !s.page.looked).map((s) => Object.freeze({ n: s.n, ...s.page }))),
   });
 }
