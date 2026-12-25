@@ -30,7 +30,13 @@ export function createDetailsWire({ id, view, calls, $, here, state, set, load, 
   });
   const current = () => values(data().pkg, ui.draft);
   const dirty = () => Boolean(data()?.pkg) && !lock() && (changes(data().pkg, ui.draft).length > 0 || ui.tagText.trim() !== '');
-  const say = (words) => { const el = $('#p-bg-say'); if (el) el.textContent = words; };
+  /** The one live line. quiet = heard only: what is said already stands on the screen beside the field. */
+  const say = (words, { quiet = false } = {}) => {
+    const el = $('#p-bg-say');
+    if (!el) return;
+    el.className = quiet ? 'say sr' : 'say';
+    el.textContent = words;
+  };
   const focus = (selector) => { $(selector)?.focus?.(); };
 
   function draw() {
@@ -60,8 +66,17 @@ export function createDetailsWire({ id, view, calls, $, here, state, set, load, 
     changed();
   }
 
+  /** He goes on with the slip instead of answering "leave?": that is "stay". The router waits for one answer and asks nothing until it has it. */
+  function stay() {
+    if (!leaving) return;
+    const { answer } = leaving;
+    leaving = null;
+    answer(false);
+  }
+
   /** A change of one field: kept, and the old message about the last save goes. */
   function edit(patch, extra = {}) {
+    stay();
     put({ draft: Object.freeze({ ...ui.draft, ...patch }), open: true, step: 'edit', error: '', stale: false, ...extra });
     say('');
   }
@@ -83,7 +98,7 @@ export function createDetailsWire({ id, view, calls, $, here, state, set, load, 
     const got = addTags(current().tags, text);
     edit(got.added.length ? { tags: Object.freeze(got.tags) } : {}, { tagText: got.left, tagSay: got.problem });
     drawTags();
-    if (got.added.length) say(fmt(BG.tags.added, { tags: got.added.join(', ') }));
+    if (got.added.length || got.problem) say([got.added.length ? fmt(BG.tags.added, { tags: got.added.join(', ') }) : '', got.problem].filter(Boolean).join(' '), { quiet: true });
     sync();
     return got.problem === '' || got.left === '';
   }
@@ -93,12 +108,13 @@ export function createDetailsWire({ id, view, calls, $, here, state, set, load, 
     if (!(index >= 0 && index < tags.length)) return;
     edit({ tags: Object.freeze(tags.filter((_, i) => i !== index)) }, { tagSay: '' });
     drawTags();
-    say(fmt(BG.tags.removed, { tag: tags[index] }));
+    say(fmt(BG.tags.removed, { tag: tags[index] }), { quiet: true });
     sync();
   }
 
   async function save(confirmed) {
     if (ui.busy || !may('slip') || lock()) return;
+    stay();
     if (ui.tagText.trim() && !commitTags(ui.tagText)) { focus('#bg-tag'); return; }
     const { pkg, error } = buildPackage(data().pkg, ui.draft);
     const caption = pkg && changes(data().pkg, ui.draft).includes('partner') && captionDirty();
@@ -132,7 +148,7 @@ export function createDetailsWire({ id, view, calls, $, here, state, set, load, 
       set({ data: Object.freeze({ ...data(), pkg, versionId: saved?.versionId ?? null, approvalId: null }) });
     }
     if (!here()) return;
-    put({ busy: false });
+    put({ busy: false, open: false }); // folded again: the one sentence now says what will go out
     ended({});
     redraw('#p-before [data-bg="toggle"]');
     say(read ? BG.saved : BG.savedNoRefresh);
@@ -166,7 +182,7 @@ export function createDetailsWire({ id, view, calls, $, here, state, set, load, 
     paid: () => { const paid = !current().paid; edit({ paid }); redraw(paid ? '#bg-partner' : '#p-before [data-bg="paid"]'); },
     'write-line': () => { edit({ writeLine: true }); redraw('#p-before [data-bg="save"]'); },
     untag: (el) => { const i = Number(el.dataset.i); untag(i); focus(current().tags.length ? `#p-before [data-bg="untag"][data-i="${Math.min(i, current().tags.length - 1)}"]` : '#bg-tag'); },
-    undo: () => { put({ ...CLEAN, open: true }); say(''); redraw('#p-before [data-bg="toggle"]'); },
+    undo: () => { stay(); put({ ...CLEAN, open: true, step: 'edit' }); say(''); redraw('#p-before [data-bg="toggle"]'); },
     save: () => save(false),
     confirm: () => save(true),
     'save-cancel': () => { put({ step: 'edit' }); redraw('#p-before [data-bg="save"]'); },
@@ -189,7 +205,8 @@ export function createDetailsWire({ id, view, calls, $, here, state, set, load, 
     const { value } = ev.target;
     if (field === 'tagText') {
       if (/[,\n]/.test(value)) { commitTags(value); return; }
-      put({ tagText: value, tagSay: '', open: true });
+      stay();
+      put({ tagText: value, tagSay: '', open: true, step: 'edit' });
       const said = $('#bg-tag-say');
       if (said) said.textContent = '';
       sync();

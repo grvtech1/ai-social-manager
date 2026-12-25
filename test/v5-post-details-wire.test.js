@@ -273,3 +273,44 @@ test('leaving with changes asks first; clean leaves at once', async (t) => {
   assert.equal(await go, true);
   assert.equal(ask(), true, 'the changes were given up');
 });
+
+test('going on with the slip while it asks about leaving answers "stay": later moves are asked again', async (t) => {
+  const p = await open(t);
+  const ask = () => leaveGuard.get()({ from: '#/post/x', to: '#/videos' });
+  await p.bg('toggle');
+  await p.bg('yt');
+  const first = ask();
+  await settle();
+  await p.bg('meta');
+  assert.equal(await Promise.race([first, settle().then(() => 'never answered')]), false);
+  const second = ask();
+  await settle();
+  await p.type('cover', 'Typed instead of answering');
+  assert.equal(await Promise.race([second, settle().then(() => 'never answered')]), false);
+});
+
+test('the OK is held while changes wait: Approve sends nothing', async (t) => {
+  const approve = async (p) => {
+    for (const name of ['data-go', 'data-yes']) {
+      const target = { dataset: {}, id: '', classList: { contains: () => false }, hasAttribute: (a) => a === name, getAttribute: () => '', closest(sel) { return sel === 'button' || sel.startsWith(`[${name}`) ? this : null; } };
+      p.at('#p-approve').emit('click', { target });
+      await settle();
+    }
+  };
+  const clean = await open(t);
+  await approve(clean);
+  assert.deepEqual(clean.writes, [`POST /api/content/${ID}/approve`], 'the control: a clean slip approves');
+  const p = await open(t);
+  await p.bg('toggle');
+  await p.bg('yt');
+  await approve(p);
+  assert.deepEqual(p.writes, []);
+});
+
+test('after a save the slip folds back to its one sentence', async (t) => {
+  const p = await open(t);
+  await p.bg('toggle');
+  await p.bg('yt');
+  await p.bg('save');
+  assert.doesNotMatch(p.slip(), /id="bg-more"/);
+});
