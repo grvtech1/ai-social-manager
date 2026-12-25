@@ -135,7 +135,7 @@ export async function insertCards({ pkg, clip, box, dir, settings, solid = null,
       pictures.set(n, { file, pad: picture.pad });
     }
     const { file, pad } = pictures.get(n);
-    drawn.set(span.key, { takeId: insert.takeId, fromWord: insert.fromWord });
+    drawn.set(span.key, { takeId: insert.takeId, fromWord: insert.fromWord, at: Math.round((runs[0][0] / FPS) * 1000) / 1000 }); // at: the second it first shows (the repeat check on Check)
     for (const [from, to] of runs) {
       const start = Math.max(0, (from - 0.5) / FPS);
       overlays.push({ file, x: box.x - pad, y: box.y - pad, start, end: start + (to - from) / FPS, fadeIn: false });

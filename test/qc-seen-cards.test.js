@@ -64,14 +64,27 @@ test('one long recording used from two places, or a page with other lines marked
   assert.equal(found(video('me', [page('first line')]), [video('o1', [page('second line')])])[0].card, 'page');
 });
 
-test('a text card over his words is compared when the render drew it, at the second it shows', () => {
+test('a text card over his words is compared from the second the render drew it', () => {
   const insert = { takeId: 't1', fromWord: 3, toWord: 5, from: 12, to: 14, look: 'text', by: 'owner', text: 'Band karo' };
-  const takePlan = { engine: 'lines', lines: [{ id: 'l', sceneId: 's1', text: 'x', status: 'kept', takeId: 't1', start: 10, end: 16 }] };
-  const drawn = { insertCards: [{ takeId: 't1', fromWord: 3 }] };
-  const mine = video('me', [null, null], { inserts: [insert], takePlan, extra: drawn });
-  const [f] = found(mine, [video('o1', [null, null], { inserts: [{ ...insert, from: 1, to: 2 }], extra: drawn })]);
-  assert.deepEqual([f.card, f.here.at, f.there.at], ['insert', 10, null]);
-  assert.equal(video('me', [null, null], { inserts: [insert], takePlan }).cards.length, 0, 'not drawn, not compared');
+  const drawn = (at) => ({ insertCards: [{ takeId: 't1', fromWord: 3, ...(at === undefined ? {} : { at }) }] });
+  const mine = video('me', [null, null], { inserts: [insert], extra: drawn(13.5) });
+  const [f] = found(mine, [video('o1', [null, null], { inserts: [insert], extra: drawn() })]);
+  // an older render did not note the second: the finding stays, without a time
+  assert.deepEqual([f.card, f.here.at, f.here.shot, f.there.at, f.there.shot], ['insert', 13.5, 14.1, null, null]);
+  assert.equal(video('me', [null, null], { inserts: [insert] }).cards.length, 0, 'not drawn, not compared');
+});
+
+test('what the render did not put on screen is not compared: your face opens the video, and a point kept on your face shows no clip', () => {
+  const points = (...list) => ({ scenes: list.map((extra, i) => ({ sceneId: `s${i}`, start: i * 8, end: i * 8 + 8, ...extra })) });
+  const hook = { role: 'hook', layout: 'face' };
+  const cards = (broll, ...list) => video('me', broll, { timings: points(...list) }).cards.map((c) => c.sceneId);
+  assert.deepEqual(cards([big('18 July')], { ...hook, clip: 'motion' }), []);
+  assert.deepEqual(cards([clip('a1')], { role: 'hook', layout: 'split', clip: 'ai' }), [], 'an AI clip never opens a face video');
+  assert.deepEqual(cards([clip('a1')], { role: 'hook', layout: 'split', clip: 'stock' }), ['s0']);
+  assert.deepEqual(cards([null, clip('a1')], hook, { layout: 'face', clip: 'stock' }), []);
+  assert.deepEqual(cards([null, clip('a1')], hook, { layout: 'face', clip: 'stock', shot: 'cutaway' }), ['s1']);
+  assert.deepEqual(cards([null, clip('a1'), big('x y')], hook, { layout: 'face', clip: 'ai' }, { layout: 'face', clip: 'motion', shot: 'cutaway' }), ['s1', 's2']);
+  assert.deepEqual(cards([clip('a1')], { role: 'hook', clip: 'stock' }), ['s0'], 'without a presenter the opening point shows its clip');
 });
 
 test('the cards of an imported reel are not known: its package is not read for pictures', () => {

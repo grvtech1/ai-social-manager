@@ -1,6 +1,5 @@
 // "Have I shown this before?" on Check: asks, draws the slip, then asks once more for the pictures it has to make. The screen
 // never waits for it, and it changes nothing: no tick, no hold on the OK.
-import { focusInPlace } from '../../core/focus-in-place.js';
 import { loadSeen } from './seen.api.js';
 import { seenModel, picturesWanted, picturesFailed } from './seen.model.js';
 import { seenView, lookingView, failedView } from './seen.view.js';
@@ -24,7 +23,8 @@ export function mountSeen(box, { id, api, now = () => Date.now() }) {
     const model = seenModel(answer, { contentId: id, now: now() });
     body.innerHTML = String(seenView(model));
     body.querySelectorAll('details').forEach((d, i) => { d.open = Boolean(open[i]); });
-    if (at >= 0) focusInPlace(body.querySelectorAll('a, button, summary')[at] ?? box);
+    // The pictures arrive while he may have scrolled on: the focus comes back, the page does not move.
+    if (at >= 0) body.querySelectorAll('a, button, summary')[at]?.focus({ preventScroll: true });
     if (status.textContent !== model.summary) status.textContent = model.summary;
   };
 

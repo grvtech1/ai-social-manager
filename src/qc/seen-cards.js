@@ -46,19 +46,29 @@ const timed = (card, sceneId, start, end) => {
   return { ...card, sceneId, at: start, shot: Math.round(Math.max(start, Math.min(wanted, last)) * 1000) / 1000 };
 };
 
-/** The text cards over his words that this render drew, each in the point its words are kept in. */
-function insertsOf(pkg, timings, points) {
-  const drawn = new Set((timings.insertCards ?? []).map((c) => `${c.takeId}:${c.fromWord}`));
+/** The text cards over his words that this render drew, from the second it noted for each (older renders noted none). */
+function insertsOf(pkg, timings) {
+  const drawn = new Map((timings.insertCards ?? []).map((c) => [`${c.takeId}:${c.fromWord}`, c.at]));
   return (pkg.editSettings?.inserts ?? []).flatMap((insert) => {
+    const id = `${insert.takeId}:${insert.fromWord}`;
     const words = String(insert.text ?? '').trim();
-    if (!words || !tidy(words) || !drawn.has(`${insert.takeId}:${insert.fromWord}`)) return [];
+    if (!tidy(words) || !drawn.has(id)) return [];
+    const at = drawn.get(id);
     const key = `insert:${insert.look}:${tidy(words)}`;
-    const card = { key, inside: key, kind: 'insert', words };
-    const line = (pkg.takePlan?.lines ?? []).find((l) => l.status === 'kept' && l.takeId === insert.takeId && insert.from >= l.start && insert.from < l.end);
-    const point = line && points.get(line.sceneId);
-    if (!point) return [timed(card, `${insert.takeId}:${insert.fromWord}`, null, null)];
-    return [timed(card, line.sceneId, Math.min(point.start + (insert.from - line.start), point.end - 0.1), point.end)];
+    const point = (timings.scenes ?? []).find((s) => at >= s.start && at < s.end);
+    return [timed({ key, inside: key, kind: 'insert', words }, point?.sceneId ?? id, at, point?.end)];
   });
+}
+
+/**
+ * What the render kept off the screen (src/media/render.js): a face video opens on your face and the hook line, whatever the
+ * first point holds, and a point kept on your face shows a clip only as a full screen cutaway.
+ */
+function offScreen(point, index) {
+  if (!point?.layout) return false; // no presenter: every point shows what it has
+  const opening = index === 0 && point.role === 'hook';
+  if (opening && point.clip === 'ai') return true;
+  return point.layout === 'face' && point.shot !== 'cutaway' && (opening || point.clip === 'stock' || point.clip === 'recording' || point.clip === 'media');
 }
 
 /**
@@ -68,10 +78,10 @@ function insertsOf(pkg, timings, points) {
 export function cardsOf(pkg, timings, fileKey = (id) => id) {
   if (!timings || timings.imported) return [];
   const points = new Map((timings.scenes ?? []).map((s) => [s.sceneId, s]));
-  const fromPoints = (pkg.scenes ?? []).flatMap((scene) => {
+  const fromPoints = (pkg.scenes ?? []).flatMap((scene, index) => {
     const card = cardOfPoint(scene, fileKey);
     const point = points.get(scene?.id);
-    return card ? [timed(card, scene.id, point?.start, point?.end)] : [];
+    return card && !offScreen(point, index) ? [timed(card, scene.id, point?.start, point?.end)] : [];
   });
-  return [...fromPoints, ...insertsOf(pkg, timings, points)].sort((a, b) => (a.at ?? Infinity) - (b.at ?? Infinity));
+  return [...fromPoints, ...insertsOf(pkg, timings)].sort((a, b) => (a.at ?? Infinity) - (b.at ?? Infinity));
 }
