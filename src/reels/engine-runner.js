@@ -203,7 +203,7 @@ const stillRunning = (child) => child.exitCode === null && child.signalCode === 
  * cannot start, exits with an error (a non-zero code) or runs out of time, the child is killed directly, if it is still running.
  * Other systems have no process tree to ask for: only the child is killed there.
  */
-function killTree(child, _spawn, graceMs) {
+export function killTree(child, _spawn, graceMs) {
   return new Promise((resolve) => {
     const direct = () => {
       if (!stillRunning(child)) return;
