@@ -497,6 +497,7 @@ export const EDITOR_SUGGEST = Object.freeze({
     cut: 'Cut', order: 'Order', captions_text: 'Captions', captions_style: 'Captions', layout: 'Layout', audio: 'Sound', timing: 'Timing', length: 'Length', other: 'Other',
     'line.decision': 'Cut', 'take.exclude': 'Cut', 'trim.atWord': 'Cut', 'caption.override': 'Captions', 'scene.layout': 'Layout', 'pace.set': 'Timing', 'pauses.set': 'Timing', 'music.set': 'Sound', 'sfx.set': 'Sound', 'mix.set': 'Sound', 'caption.place': 'Captions', 'point.move': 'Order',
     'words.cut': 'Cut', 'insert.set': 'Insert', 'insert.clear': 'Insert', 'speed.range': 'Timing',
+    'effect.set': 'Effect', 'effect.move': 'Effect', 'effect.clear': 'Effect',
   }),
   layouts: Object.freeze({ face: 'Face', split: 'Half screen', cutaway: 'Cutaway' }),
   // titles of the typed diff items (the server sends a label key, never text)
@@ -504,6 +505,7 @@ export const EDITOR_SUGGEST = Object.freeze({
     'diff.cut.drop_line': 'Leave out a line', 'diff.cut.restore_line': 'Put a line back', 'diff.cut.leave_line': 'Go on without a line', 'diff.cut.wait_line': 'Wait for a take of a line',
     'diff.cut.cut_range': 'Cut part of a take', 'diff.cut.restore_range': 'Put part of a take back', 'diff.cut.remove_point': 'Remove a point',
     'diff.cut.cut_words': 'Cut words', 'diff.cut.restore_words': 'Put words back', 'diff.insert.add': 'Add an insert', 'diff.insert.change': 'Change an insert', 'diff.insert.remove': 'Remove an insert',
+    'diff.effect.add': 'Add an effect', 'diff.effect.change': 'Change an effect', 'diff.effect.remove': 'Remove an effect',
     'diff.captions.text': 'Change caption words', 'diff.captions.time': 'Move a caption', 'diff.captions.cues_set': 'Replace the caption list', 'diff.captions.style': 'Change caption style', 'diff.captions.position': 'Move the captions',
     'diff.layout.scene': 'Change point layout', 'diff.layout.clip': 'Change where a clip starts or ends', 'diff.layout.motion': 'Move or resize a card', 'diff.layout.card_style': 'Change card style',
     'diff.audio.music': 'Change the music', 'diff.audio.sfx': 'Change sound effects', 'diff.audio.mix': 'Change the sound levels', 'diff.timing.speed': 'Change the pace', 'diff.timing.pauses': 'Change the pauses', 'diff.timing.pause_scale': 'Change the pauses',
@@ -569,6 +571,7 @@ export const EDITOR_CHANGES = Object.freeze({
     'music.set': 'Change the music', 'sfx.set': 'Change sound effects', 'mix.set': 'Change the sound levels', 'pace.set': 'Change the pace', 'pauses.set': 'Change the pauses',
     'preset.apply': 'Use a preset', 'voice.pick': 'Choose a voice', 'asset.relink': 'Reconnect a missing file', 'motion.control': 'Move or resize a card',
     'words.cut': 'Cut or keep words', 'insert.set': 'Add or change an insert', 'insert.clear': 'Remove an insert', 'speed.range': 'Change the speed of a part',
+    'effect.set': 'Add or change an effect', 'effect.move': 'Move an effect', 'effect.clear': 'Remove an effect',
   }),
   time: Object.freeze({ now: 'just now', minutes: '{a} min ago', hours: '{a} h ago' }),
 });

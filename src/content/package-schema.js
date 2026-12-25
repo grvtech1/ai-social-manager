@@ -24,6 +24,24 @@ const endsAfterStart = [c => c.end > c.start, 'A caption must end after it start
 /** A caption as a client may send it (no anchor: the server writes that). */
 export const captionCueInput = z.object(cueShape).strict().refine(...endsAfterStart);
 const captionCue = z.object({ ...cueShape, anchor: captionAnchorSchema.optional() }).strict().refine(...endsAfterStart);
+
+// An effect on his footage over a run of his words (src/content/edit-effects.js). The data layer knows no effect: `params`
+// is the effect's own small plain object, read by the engine (src/footage-fx/registry.js), so an effect of a newer app, or one
+// this app does not know, still opens.
+export const MAX_EFFECTS = 12;
+const MAX_PARAM_BYTES = 4096;
+// a few levels and no deeper: the schema is built level by level, so a very deep input is refused and never recursed into
+const PARAM_LEVELS = 4;
+const paramScalar = z.union([z.number().finite(), z.string().max(200), z.boolean()]);
+const paramLevel = (inner) => z.union([paramScalar, z.array(inner).max(50), z.record(z.string().max(40), inner)]);
+const paramValue = Array.from({ length: PARAM_LEVELS }).reduce(paramLevel, paramScalar);
+export const effectParamsSchema = z.record(z.string().max(40), paramValue)
+  .refine((p) => Buffer.byteLength(JSON.stringify(p)) <= MAX_PARAM_BYTES, 'The settings of an effect are too big');
+export const effectNameSchema = z.string().regex(/^[a-z][a-z0-9-]{0,39}$/);
+const footageEffectSchema = z.object({
+  id: text(12), effect: effectNameSchema, v: z.number().int().min(1).max(999), anchor: captionAnchorSchema, params: effectParamsSchema,
+  by: z.enum(['owner', 'rules', 'ai']), why: opt(160),
+}).strict();
 const mixLevel = ({ min, max }) => z.number().finite().min(min).max(max).optional();
 
 export const visualSchema = z.discriminatedUnion('type', [
@@ -530,6 +548,8 @@ export const packageSchema = z.object({
     }).strict().refine(o => o.endMs > o.startMs, 'A caption override must end after it starts')).max(2000).optional(),
     // P1C: cards over a run of his words (src/content/edit-inserts.js), sorted by start; `by` is made by the server.
     inserts: z.array(insertSchema).min(1).max(20).optional(),
+    // Effects on his footage over runs of his words; absent when there is none, so an older video keeps its fingerprint.
+    effects: z.array(footageEffectSchema).min(1).max(MAX_EFFECTS).optional(),
   }).strict().optional(),
   // Per-video voice engine: overrides Setup's voice. engine selects the synthesiser; the ElevenLabs
   // fields override Setup's voice ID and model for this video only. (Contract 1, Wave H.)
@@ -589,6 +609,8 @@ export function validatePackage(pkg) {
   if (speedRanges.reduce((n, r) => n + r.lastWord - r.firstWord + 1, 0) > MAX_SPEED_WORDS) issues.push({path:'takePlan.speedRanges',message:`speed ranges may cover at most ${MAX_SPEED_WORDS} words in all`});
   const knownLines = new Set((p.takePlan?.lines ?? []).map(l => l.id));
   if ((p.takePlan?.lineChoices ?? []).some(c => !knownLines.has(c.lineId))) issues.push({path:'takePlan.lineChoices',message:'a line choice must belong to the current take plan'});
+  const effects = p.editSettings?.effects ?? [];
+  if (new Set(effects.map((e) => e.id)).size !== effects.length) issues.push({path:'editSettings.effects',message:'each effect needs its own id'});
   const transforms=p.editSettings?.transforms ?? [];
   if (new Set(transforms.map(t=>t.sceneId)).size !== transforms.length) issues.push({path:'editSettings.transforms',message:'duplicate scene transform'});
   for (const transform of transforms) {
@@ -598,8 +620,16 @@ export function validatePackage(pkg) {
   return issues.length ? { ok: false, issues } : { ok: true, value: p };
 }
 
+// Footage effects are not in the render key while nothing draws them; the render adds its own key when it does.
+function drawnSettings(settings) {
+  if (!settings?.effects) return settings;
+  const { effects: _notDrawn, ...rest } = settings;
+  return Object.keys(rest).length ? rest : undefined;
+}
+
 /** Fields that change pixels or audio. Edits elsewhere (titles, captions) can reuse a render. */
 export function renderFingerprintInput(pkg, renderSettings) {
+  const editSettings = drawnSettings(pkg.editSettings);
   return {
     language: pkg.language,
     // Presenter and clip choices only enter the fingerprint when used, so existing full-screen
@@ -614,7 +644,7 @@ export function renderFingerprintInput(pkg, renderSettings) {
     sourcesShown: pkg.sources.map((s) => s.publisher),
     // Per-video voice engine changes the audio entirely: different engine = different render.
     ...(pkg.voice ? { voice: { engine: pkg.voice.engine, ...(pkg.voice.narrationAssetId ? {narrationAssetId:pkg.voice.narrationAssetId} : {}), ...(pkg.voice.elevenlabsVoiceId ? { elevenlabsVoiceId: pkg.voice.elevenlabsVoiceId } : {}), ...(pkg.voice.elevenlabsModel ? { elevenlabsModel: pkg.voice.elevenlabsModel } : {}) } } : {}),
-    ...(pkg.editSettings ? { editSettings: pkg.editSettings } : {}),
+    ...(editSettings ? { editSettings } : {}),
     renderSettings,
   };
 }

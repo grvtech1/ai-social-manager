@@ -80,9 +80,23 @@ function diffInserts(before, after) {
   });
 }
 
+// Footage effects (editSettings.effects), by id: added, changed or removed, on the point its words belong to.
+const effectView = (e) => (e ? summary({ ...e.params, effect: e.effect, words: `${e.anchor.firstWord + 1}-${e.anchor.lastWord + 1}`, by: e.by }) : null);
+function diffFootageEffects(before, after) {
+  const was = new Map((before.editSettings?.effects ?? []).map((e) => [e.id, e]));
+  const now = new Map((after.editSettings?.effects ?? []).map((e) => [e.id, e]));
+  return [...new Set([...was.keys(), ...now.keys()])].flatMap((id) => {
+    const [old, next] = [was.get(id), now.get(id)];
+    if (sameValue(old, next)) return [];
+    const action = !old ? 'add' : !next ? 'remove' : 'change';
+    const sceneId = (next ?? old).anchor.sceneId;
+    return [otherItem(sceneId ? { id: sceneId } : null, 'footage_effect', id, effectView(old), effectView(next), { labelKey: `diff.effect.${action}`, command: next ? 'effect.set' : 'effect.clear' })];
+  });
+}
+
 export function diffOther(before, after, structure) {
   const skip = new Set([...structure.splits.map((s) => s.left.id), ...structure.merges.map((m) => m.keep.id)]);
   const lineItems = diffLineTakes(before, after, skip);
   const voice = sameValue(voiceOf(before), voiceOf(after)) ? [] : [otherItem(null, 'voice', 'voice', voiceOf(before), voiceOf(after))];
-  return [...diffScenes(before, after, skip), ...lineItems, ...diffPointTakes(before, after, skip, lineItems), ...voice, ...diffInserts(before, after)];
+  return [...diffScenes(before, after, skip), ...lineItems, ...diffPointTakes(before, after, skip, lineItems), ...voice, ...diffInserts(before, after), ...diffFootageEffects(before, after)];
 }
