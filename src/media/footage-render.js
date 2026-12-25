@@ -1,0 +1,169 @@
+// The effects render host: the parts of planFootage, drawn frame by frame in the app's private browser, each into a video
+// file with exactly part.frames frames. FFmpeg only reads and writes frames. One browser serves all the parts of one call
+// (closing it takes seconds). An effect never stops a video: what cannot be drawn comes back as a sentence; only a cancel
+// is thrown.
+import fs from 'node:fs';
+import path from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { probe } from './ffmpeg.js';
+import { freeCommitMb } from './memory.js';
+import { openDrawing, BROWSER_GONE } from './footage-render-browser.js';
+import { assertJobActive, jobSignal } from '../core/job-context.js';
+import { sourceFrame } from '../footage-fx/frames.js';
+import { frameReader, partWriter } from './footage-render-frames.js';
+
+const NEED_MB = 3000;
+const MEMORY_WAIT_MS = 3 * 60_000;
+const MEMORY_POLL_MS = 11_000; // freeCommitMb keeps its reading for 10 s
+const SOFTWARE_MOMENTS = 12;
+const ATTEMPTS = 2;
+const NOT_READY = 'A picture this effect needs is not ready.';
+
+const plain = (reason, detail = reason) => Object.assign(new Error(detail), { reason });
+
+/** The sentence for what went wrong, and whether one more try may help. */
+function judge(error) {
+  if (error.lost) return { retry: true, reason: 'The graphics chip stopped while it drew the effect.' };
+  if (BROWSER_GONE.includes(error.code)) return { retry: true, reason: 'The browser that draws the effects closed.' };
+  if (error.code === 'missing_requirement') return { retry: false, reason: 'There is no browser on this computer to draw the effects.' };
+  return { retry: false, reason: error.reason ?? 'The effect could not be drawn.' };
+}
+
+async function memoryFree({ freeMb, memoryWaitMs, memoryPollMs, signal }) {
+  const until = Date.now() + memoryWaitMs;
+  for (;;) {
+    if ((await freeMb()) >= NEED_MB) return true;
+    if (Date.now() >= until) return false;
+    await sleep(memoryPollMs, undefined, { signal }).catch(() => {});
+    signal?.throwIfAborted();
+  }
+}
+
+/** The inputs of a part with their files, and the size they share. `files` goes by role: { presenter, joined }. */
+async function inputsOf(part, files) {
+  const inputs = Object.entries(part.inputs).map(([key, { role, first, count }]) => ({ key, file: files[role], first, count }));
+  if (inputs.some((i) => !i.file)) throw plain(NOT_READY, `no file for ${inputs.filter((i) => !i.file).map((i) => i.key).join(' and ')}`);
+  const sizes = [];
+  for (const { key, file } of inputs) {
+    const stream = await probe(file).then((p) => p.streams.find((s) => s.codec_type === 'video'), () => null);
+    if (!stream) throw plain(NOT_READY, `input ${key} cannot be read`);
+    sizes.push({ width: stream.width, height: stream.height });
+  }
+  if (sizes.some((s) => s.width !== sizes[0].width || s.height !== sizes[0].height)) throw plain('The pictures of this effect are not the same size.');
+  return { inputs, size: sizes[0] };
+}
+
+/** Draws every frame of one part on the open browser. Its readers and writer are gone when it returns. */
+async function drawFrames({ bench, part, inputs, dir, attempt, signal, stopIfAsked, onProgress, beforeFrame }) {
+  const began = performance.now();
+  const { page, size } = bench;
+  const timing = { decodeMs: 0, inMs: 0, drawMs: 0, outMs: 0, moments: 0 };
+  const held = inputs.map((input) => ({ ...input, n: input.first - 1, frame: null, reader: null }));
+  const file = path.join(dir, `fx-${part.hook}-${part.startFrame}-${page.software ? 'sw' : 'gpu'}.mp4`);
+  const job = { awaited: 0, problem: null, writer: null };
+  let done = false;
+  const halt = () => { page.browser.close(); held.forEach((i) => i.reader?.stop()); job.writer?.stop(); };
+  signal?.addEventListener('abort', halt, { once: true });
+  try {
+    await page.js(`host.load(${JSON.stringify(part)})`);
+    for (const input of held) input.reader = frameReader(input.file, { first: input.first, count: input.count, ...size });
+    job.writer = partWriter(file, size);
+    bench.job = {
+      input: (key, n) => held.find((i) => i.key === key && i.n === n)?.frame ?? null,
+      output: (k, body) => job.writer.write(body).catch((error) => { job.problem = error; throw error; }),
+      expected: () => job.awaited,
+    };
+    const moments = page.software ? Math.min(part.moments, SOFTWARE_MOMENTS) : part.moments;
+
+    for (let k = 0; k < part.frames; k += 1) {
+      stopIfAsked();
+      const t = performance.now();
+      const wants = {};
+      for (const input of held) { // only forwards, one frame of each input in memory
+        for (wants[input.key] = sourceFrame(part, input.key, k); input.n < wants[input.key]; input.n += 1) {
+          input.frame = await input.reader.next();
+          if (!input.frame) throw plain('The video is shorter than this effect needs.');
+        }
+      }
+      timing.decodeMs += performance.now() - t;
+      await beforeFrame?.({ part, k, attempt, js: page.js, browser: page.browser });
+      stopIfAsked();
+      job.awaited = k;
+      const made = await page.js(`host.frame(${k}, ${JSON.stringify(wants)}, ${moments})`);
+      if (made.error) throw job.problem ?? Object.assign(new Error(made.error), { lost: made.lost });
+      for (const name of ['inMs', 'drawMs', 'outMs']) timing[name] += made[name];
+      timing.moments = Math.max(timing.moments, made.moments);
+      onProgress({ part, frame: k + 1, frames: part.frames });
+    }
+    await job.writer.end();
+    const written = Number((await probe(file)).streams[0].nb_frames);
+    if (written !== part.frames) throw new Error(`the part has ${written} frames, not ${part.frames}`);
+    done = true;
+    return { file, software: page.software, frames: written, timing: { ...timing, totalMs: performance.now() - began } };
+  } finally {
+    bench.job = null;
+    signal?.removeEventListener('abort', halt);
+    await Promise.all([...held.map((i) => i.reader?.stop()), job.writer?.stop()]);
+    if (!done) fs.rmSync(file, { force: true, maxRetries: 5, retryDelay: 200 });
+  }
+}
+
+async function renderNow({ parts, files, dir, signal = jobSignal(), onProgress = () => {}, log = () => {}, forceSoftware = false,
+  beforeFrame = null, launch, freeMb = freeCommitMb, memoryWaitMs = MEMORY_WAIT_MS, memoryPollMs = MEMORY_POLL_MS }) {
+  const stopIfAsked = () => { signal?.throwIfAborted(); assertJobActive(); };
+  let bench = null;
+  const drop = async () => { const open = bench; bench = null; await open?.close(); };
+
+  const renderOne = async (part) => {
+    const fail = (reason, detail, attempts) => {
+      log(`effect ${part.id} is not drawn: ${detail}`, null, 'warn');
+      return { failed: reason, attempts };
+    };
+    for (let attempt = 1; ; attempt += 1) {
+      stopIfAsked();
+      try {
+        const { inputs, size } = await inputsOf(part, files);
+        if (bench && (bench.size.width !== size.width || bench.size.height !== size.height)) await drop();
+        if (!bench) {
+          if (!(await memoryFree({ freeMb, memoryWaitMs, memoryPollMs, signal }))) return fail('Not enough free memory on this computer for the effects.', 'memory stayed low', attempt - 1);
+          bench = await openDrawing({ size, forceSoftware, launch });
+        }
+        return { ...(await drawFrames({ bench, part, inputs, dir, attempt, signal, stopIfAsked, onProgress, beforeFrame })), attempts: attempt };
+      } catch (error) {
+        await drop(); // whatever state the browser is in, the next try or part starts a new one
+        stopIfAsked();
+        const { retry, reason } = judge(error);
+        if (!retry || attempt >= ATTEMPTS) return fail(reason, error.message, attempt);
+        log(`effect ${part.id}: ${reason} Trying once more.`, null, 'warn');
+      }
+    }
+  };
+
+  const results = [];
+  try {
+    for (const part of parts) results.push(await renderOne(part));
+    return results;
+  } catch (error) {
+    for (const made of results) if (made.file) fs.rmSync(made.file, { force: true });
+    throw error;
+  } finally {
+    await drop();
+  }
+}
+
+let queue = Promise.resolve(); // one effects render at a time
+
+/**
+ * parts: parts of planFootage. files: the video of each role, { presenter, joined }, frame 0 of a file being frame 0 of
+ * the video. dir: where the part files go. onProgress({ part, frame, frames }). forceSoftware: no graphics chip.
+ * -> per part { file, software, frames, attempts, timing } | { failed: 'one sentence', attempts }. Throws only when
+ * cancelled. The rest of the options (beforeFrame, launch, freeMb, memoryWaitMs, memoryPollMs) are for tests.
+ */
+export function renderFootageParts(job) {
+  const run = queue.then(() => renderNow(job));
+  queue = run.catch(() => {});
+  return run;
+}
+
+/** One part: see renderFootageParts. */
+export const renderFootagePart = async ({ part, ...job }) => (await renderFootageParts({ parts: [part], ...job }))[0];
