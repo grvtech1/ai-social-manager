@@ -8,7 +8,7 @@
 .rv-ch-list { display: grid; gap: 8px; }
 
 /* a row is a link or a button with a title and one line under it */
-.rv-ch-row { display: grid; gap: 2px; width: 100%; min-height: 56px; padding: 8px 14px; border: 1.5px solid var(--ctl-line); border-radius: 12px; background: var(--card); color: var(--ink); text-align: left; text-decoration: none; cursor: pointer; }
+.rv-ch-row { display: grid; gap: 2px; width: 100%; min-height: 56px; padding: 8px 14px; border: 1.5px solid var(--ctl-line); border-radius: var(--r-ctl); background: var(--card); color: var(--ink); text-align: left; text-decoration: none; cursor: pointer; }
 .rv-ch-row b { font-size: var(--fs-body); font-weight: 800; }
 .rv-ch-row span { font-size: var(--fs-help); color: var(--muted); }
 .rv-ch-row:hover { background: var(--paper); }
@@ -24,7 +24,7 @@
 .rv-ch .say.bad { color: var(--red); font-weight: 700; }
 
 /* the question before Reject: the reason box (post.css styles .in only inside .post-page) */
-.rv-ch .pd-step .in { display: block; width: 100%; min-width: 0; resize: vertical; padding: 8px 10px; border: 1.5px solid var(--ctl-line); border-radius: 12px; background: var(--card); font-size: var(--fs-body); line-height: 1.5; }
+.rv-ch .pd-step .in { display: block; width: 100%; min-width: 0; resize: vertical; padding: 8px 10px; border: 1.5px solid var(--ctl-line); border-radius: var(--r-ctl); background: var(--card); font-size: var(--fs-body); line-height: 1.5; }
 .rv-ch .pd-step .in:focus-visible { border-color: var(--ink); outline: 3px solid var(--ink); outline-offset: 2px; }
 .rv-ch .pd-step .in[readonly] { background: var(--well); color: var(--muted); }
 

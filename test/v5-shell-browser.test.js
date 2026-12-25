@@ -205,15 +205,15 @@ describe('v5 Home in the browser', { skip }, () => {
     assert.deepEqual(errors, []);
   });
 
-  it('Tab order: skip link, the four places, (needs chip), search, (Safety), Stop, (setup chip), then the card', async () => {
+  it('Tab order: skip link, the four places, (needs chip), search, the topic box, (Safety), Stop, (setup chip), then the card', async () => {
     await open(1440, 900);
     const seen = [];
-    for (let i = 0; i < 12; i += 1) {
+    for (let i = 0; i < 14; i += 1) {
       await press('Tab', 'Tab', 9);
       seen.push(await evalJs('(() => { const e = document.activeElement; const r = e.getBoundingClientRect(); return (e.id || e.dataset.focus?.split(":")[0] || e.dataset.posting || e.className || e.tagName) + (r.width > 0 && r.height > 0 ? "" : " (hidden)"); })()'));
     }
     const order = seen.filter((s) => !['chip warn needs', 'safety'].includes(s) && !s.startsWith('band-chip'));
-    assert.deepEqual(order.slice(0, 9), ['skip', 'home-link', 'videos-link', 'results-link', 'settings-link', 'search', 'stop', 'main', 'later'], seen.join(' > '));
+    assert.deepEqual(order.slice(0, 11), ['skip', 'home-link', 'videos-link', 'results-link', 'settings-link', 'search', 'topic', 'btn k', 'stop', 'main', 'later'], seen.join(' > '));
     assert.ok(!seen.some((s) => s.endsWith('(hidden)')), seen.join(' > '));
   });
 
@@ -358,8 +358,8 @@ describe('v5 Home in the browser', { skip }, () => {
     assert.ok(on, 'an On switch is shown');
     assert.ok(on.content !== 'none' && on.content !== 'normal', `the On knob is drawn (content is ${on.content})`);
     assert.ok(on.w > 0 && on.h > 0, 'the On knob has a size');
-    assert.equal(on.bg, 'rgb(255, 225, 77)', 'the On knob is yellow');
-    assert.equal(on.track, 'rgb(17, 17, 17)', 'the On track is ink, not the knob colour');
+    assert.equal(on.bg, 'rgb(247, 223, 46)', 'the On knob is yellow');
+    assert.equal(on.track, 'rgb(22, 20, 15)', 'the On track is ink, not the knob colour');
     assert.ok(on.right === '3px' && on.left !== '3px', `the On knob sits on the right (left ${on.left}, right ${on.right})`);
     const off = await knob('.tg:not(.on)');
     assert.ok(off, 'an Off switch is shown');

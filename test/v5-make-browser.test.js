@@ -194,7 +194,7 @@ describe('v5 Make in the browser', { skip }, () => {
     assert.equal(await text('[data-shot="l7"] .mk-sc .mk-ot'), 'Making...', 'the server sends no percent, so none is shown');
     assert.equal(await text('[data-shot="l7"] .mk-sc .mk-od'), 'about 1 min');
     assert.equal(await evalJs('document.querySelector("[data-shot=\\"l7\\"] svg.mk-pb.busy[role=progressbar]:not([aria-valuenow])") !== null'), true, 'a moving bar, never a made-up percent');
-    assert.equal(await evalJs('getComputedStyle(document.querySelector("[data-shot=\\"l8\\"] .mk-sc")).backgroundColor'), 'rgb(255, 255, 255)', 'a solid paper chip');
+    assert.equal(await evalJs('getComputedStyle(document.querySelector("[data-shot=\\"l8\\"] .mk-sc")).backgroundColor'), 'rgb(255, 253, 246)', 'a solid paper chip (--card)');
     assert.ok(callsTo(`GET /api/content/${ID}/make`).length >= 1);
     await shoot('make-1440.png', 1440, 900);
   });

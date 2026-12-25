@@ -1,35 +1,52 @@
 /* App v5 components: top bar, buttons, chips, look tags, frames, the AI PICK note. */
 
 /* top bar: the brand, the four places, the setup chip and the search */
-.top { display: flex; align-items: center; gap: 20px; padding: 12px 40px; border-bottom: 1px solid var(--line); background: var(--bar); }
+.top { position: relative; display: flex; align-items: flex-end; gap: 20px; padding: 14px 40px 0; }
+/* the edge of the paper the tabs stand on */
+.top::after { content: ''; position: absolute; left: 40px; right: 40px; bottom: -5px; height: 5px; background: var(--card); box-shadow: var(--sh-flat); }
+.top > .brand, .top > .search, .top > .setup-link { margin-bottom: 8px; min-height: 44px; }
 .brand { display: flex; align-items: center; gap: 10px; font-weight: 900; font-size: 18px; letter-spacing: -.02em; white-space: nowrap; }
-.mark { width: 34px; height: 34px; border-radius: 9px; background: var(--ink); color: var(--yellow); display: grid; place-items: center; font-weight: 900; flex: none; }
-.nav { display: flex; gap: 4px; margin-left: 12px; }
-.nav a { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 16px; border-radius: 10px; color: var(--ink2); font-size: 17px; font-weight: 700; white-space: nowrap; }
-.nav a:hover { background: var(--well); }
-.nav a[aria-current="page"] { background: var(--ink); color: #fff; }
+.mark { width: 38px; height: 34px; border-radius: 7px; background: var(--yellow); color: var(--ink); box-shadow: 3px 3px 0 var(--teal); transform: rotate(-4deg); display: grid; place-items: center; font-weight: 900; flex: none; }
+.nav { display: flex; align-items: flex-end; gap: 6px; margin-left: 12px; }
+.nav a { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 20px; background: var(--well); clip-path: polygon(8px 0, calc(100% - 8px) 0, 100% 100%, 0 100%); color: var(--ink2); font-size: 17px; font-weight: 700; white-space: nowrap; }
+.nav a:focus-visible { outline-offset: -5px; } /* the cut of the tab would hide a ring outside it */
+.nav a:hover { background: var(--paper); }
+.nav a[aria-current="page"] { min-height: 50px; background: var(--card); color: var(--ink); }
 .setup-link { margin-left: auto; }
 .setup-link .needs { min-height: 44px; padding: 0 14px; }
-.search { display: flex; align-items: center; gap: 10px; flex: 0 1 280px; min-width: 0; height: 44px; padding: 0 10px 0 14px; border-radius: 12px; background: var(--card); box-shadow: inset 0 0 0 1.5px var(--ctl-line); color: var(--muted); } /* a shadow, not a border: the box he types in is the full 44 px */
+.search { display: flex; align-items: center; gap: 10px; flex: 0 1 280px; min-width: 0; height: 44px; padding: 0 10px 0 14px; border-radius: var(--r); background: var(--card); box-shadow: inset 0 0 0 1.5px var(--ctl-line); color: var(--muted); } /* a shadow, not a border: the box he types in is the full 44 px */
 .search:focus-within { box-shadow: inset 0 0 0 1.5px var(--ink); }
 .search input { flex: 1; min-width: 0; height: 100%; border: 0; background: transparent; outline: none; font-size: 16px; color: var(--ink); }
 .search input::placeholder { color: var(--faint); }
-.kbd { font-size: var(--fs-min); font-weight: 700; color: var(--muted); background: var(--well); border-radius: 6px; padding: 2px 6px; white-space: nowrap; }
+.kbd { font-size: var(--fs-min); font-weight: 700; color: var(--muted); background: var(--well); border-radius: var(--r); padding: 2px 6px; white-space: nowrap; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-@media (max-width: 1080px) { .top { gap: 12px; padding: 12px 28px; } .nav { margin-left: 0; } .nav a { padding: 0 12px; } .search { flex-basis: 220px; } .kbd { display: none; } }
+@media (max-width: 1080px) { .top { gap: 12px; padding: 12px 28px 0; } .top::after { left: 28px; right: 28px; } .nav { margin-left: 0; } .nav a { padding: 0 12px; } .search { flex-basis: 220px; } .kbd { display: none; } }
 
 /* buttons */
-.btn { display: inline-flex; align-items: center; gap: 7px; min-height: var(--ctl); padding: 0 16px; border-radius: 12px; background: var(--card); border: 1.5px solid var(--ink); font-weight: 700; font-size: var(--fs-body); white-space: nowrap; transition: transform .16s var(--ease); }
-.btn:hover { transform: translateY(-1px); }
+.btn { display: inline-flex; align-items: center; gap: 7px; min-height: var(--ctl); padding: 0 16px; border-radius: var(--r-ctl); background: var(--card); border: 1.5px solid var(--ink); font-weight: 700; font-size: var(--fs-body); white-space: nowrap; transition: transform .16s var(--ease), box-shadow .16s var(--ease); }
+.btn:hover { transform: translate(-1px, -1px); box-shadow: 2px 2px 0 var(--dash); }
+.btn:active { transform: none; box-shadow: none; }
 .btn.k { background: var(--ink); color: #fff; }
 .btn.k svg { color: var(--yellow); }
+/* the one thing to do on a screen: the black button on its misprinted pink */
+.btn.y { background: var(--ink); color: #fff; box-shadow: 5px 5px 0 var(--accent); }
+.btn.y svg { color: var(--yellow); }
+.btn.y:hover { transform: translate(-2px, -2px); box-shadow: 7px 7px 0 var(--accent); }
+.btn.y:active { transform: translate(4px, 4px); box-shadow: 1px 1px 0 var(--accent); }
 .btn.btn.k, .btn.btn.y { min-height: var(--ctl-main); } /* main buttons: the doubled class keeps a screen rule like `.x .btn { min-height }` from shrinking them */
-.btn.sm { padding: 0 11px; font-size: 13px; border-radius: 10px; }
-.btn[disabled], .btn.y[disabled], .btn[aria-disabled="true"]:not([aria-busy="true"]) { background: var(--well); border: 1.5px dashed var(--dash); color: var(--muted); cursor: not-allowed; transform: none; }
-.btn.y[disabled][aria-busy="true"] { background: var(--yellow); border: 1.5px solid var(--ink); color: var(--ink); cursor: default; transform: none; } /* at work, not unavailable */
+.btn.sm { padding: 0 11px; font-size: 13px; border-radius: var(--r-ctl); }
+.btn[disabled], .btn.y[disabled], .btn[aria-disabled="true"]:not([aria-busy="true"]) { background: var(--well); border: 1.5px dashed var(--dash); box-shadow: none; color: var(--muted); cursor: not-allowed; transform: none; }
+.btn.y[disabled][aria-busy="true"] { background: var(--ink); border: 1.5px solid var(--ink); box-shadow: 5px 5px 0 var(--accent); color: #fff; cursor: default; transform: none; } /* at work, not unavailable */
+
+/* page headings: a strip of paper, like the captions of his reels */
+main h1:where(:not(.vt)), .phead h2, .shead h2, .mk-head h2 { width: fit-content; max-width: 100%; padding: 3px 14px 6px; background: var(--card); box-shadow: var(--sh-flat); transform: rotate(-.5deg); transform-origin: 0 100%; }
+
+/* a strip of tape over the top edge of a note (what to do next, on Results) */
+.res-next { position: relative; }
+.res-next::before { content: ''; position: absolute; z-index: 1; left: calc(50% - 50px); top: -15px; width: 100px; height: 28px; background: rgba(236,219,150,.82); box-shadow: 0 1px 2px rgba(60,42,14,.25); transform: rotate(-2deg); pointer-events: none; clip-path: polygon(0 0, 3% 18%, 0 34%, 3% 52%, 0 70%, 3% 86%, 0 100%, 100% 100%, 97% 84%, 100% 66%, 97% 48%, 100% 30%, 97% 14%, 100% 0); }
 
 /* chips */
-.chip { display: inline-flex; gap: 5px; align-items: center; font-size: var(--fs-min); font-weight: 700; border-radius: 99px; padding: 3px 9px; white-space: nowrap; }
+.chip { display: inline-flex; gap: 5px; align-items: center; font-size: var(--fs-min); font-weight: 700; border-radius: var(--r); padding: 3px 9px; white-space: nowrap; }
 .chip.ok { background: var(--ok-bg); color: var(--green); }
 .chip.warn { background: var(--warn-bg); color: var(--warn-ink); }
 .chip.needs { font-size: var(--fs-help); }
@@ -38,7 +55,7 @@
 .link:hover { text-decoration: underline; text-underline-offset: 3px; }
 
 /* engine look tags (sticker style from the reels); Paper drawing uses ink text for contrast on pink */
-.tag { font-weight: 900; font-size: var(--fs-min); letter-spacing: .04em; text-transform: uppercase; padding: 4px 7px; border-radius: 6px; border: 1.5px solid var(--ink); background: var(--card); box-shadow: 2px 2px 0 var(--ink); white-space: nowrap; line-height: 1; }
+.tag { font-weight: 900; font-size: var(--fs-min); letter-spacing: .04em; text-transform: uppercase; padding: 4px 7px; border-radius: var(--r); border: 1.5px solid var(--ink); background: var(--card); box-shadow: 2px 2px 0 var(--ink); white-space: nowrap; line-height: 1; }
 .t-face { background: var(--yellow); }
 .t-3d { background: var(--blue); color: #fff; }
 .t-riso { background: var(--pink); color: var(--ink); }
@@ -47,21 +64,22 @@
 .t-text { background: var(--yellow); }
 
 /* frames */
-.fr { position: relative; display: block; border-radius: 14px; background-color: var(--well); background-position: center; background-size: cover; overflow: hidden; box-shadow: 0 0 0 1px rgba(17,17,17,.08); }
+.fr { position: relative; display: block; border-radius: var(--r-ctl); background-color: var(--well); background-position: center; background-size: cover; overflow: hidden; border: 4px solid var(--card); box-shadow: var(--sh-flat); } /* a photo print: white edge, lying on the paper */
 .fr .tag { position: absolute; left: 7px; bottom: 7px; max-width: calc(100% - 14px); overflow: hidden; text-overflow: ellipsis; }
 .fr img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .txtcard { background-color: var(--yellow); display: grid; place-items: center; padding: 10px; text-align: center; font-weight: 900; line-height: 1.15; letter-spacing: -.02em; font-size: 22px; }
 .txtcard mark { background: var(--card); }
 
 /* AI decision note: one style everywhere, always with Undo (ui/ai-pick.js) */
-.pick { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; border-radius: 12px; background: var(--paper); font-size: 13px; color: var(--ink2); }
-.pick .k { flex: none; font-size: var(--fs-min); font-weight: 900; text-transform: uppercase; letter-spacing: .04em; background: var(--ink); color: var(--yellow); padding: 2px 6px; border-radius: 5px; margin-top: 1px; }
+.pick { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; border-radius: var(--r-ctl); background: var(--paper); font-size: 13px; color: var(--ink2); }
+.pick .k { flex: none; font-size: var(--fs-min); font-weight: 900; text-transform: uppercase; letter-spacing: .04em; background: var(--ink); color: var(--yellow); padding: 2px 6px; border-radius: var(--r); margin-top: 1px; }
 .pick .u { margin-left: auto; flex: none; display: inline-flex; gap: 5px; align-items: center; font-weight: 700; color: var(--muted); font-size: var(--fs-help); min-height: var(--ctl); }
 .pick .u:hover { color: var(--ink); }
 
 /* narrow screens: the brand, the chip and the search on the first row, the four places on the second */
 @media (max-width: 860px) {
-  .top { flex-wrap: wrap; gap: 8px 10px; padding: 10px 16px; }
+  .top { flex-wrap: wrap; gap: 4px 10px; padding: 10px 16px 0; }
+  .top::after { left: 16px; right: 16px; }
   .nav { order: 1; flex: 1 0 100%; justify-content: space-between; gap: 2px; }
   .nav a { flex: 1 1 auto; padding: 0 6px; font-size: 16px; }
 }
