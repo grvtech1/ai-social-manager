@@ -9,6 +9,7 @@ import { chooseStoryFromTranscripts } from '../edit/choose.js';
 import { tokensOf } from '../edit/tokens.js';
 import { buildEdit } from '../edit/plan.js';
 import { withWordCuts } from '../edit/word-cuts.js';
+import { markUnsaid } from '../edit/cut-captions.js';
 import { fittingSpeedRanges } from '../edit/speed-ranges.js';
 import { takeLevels, transcriptShift } from '../edit/levels.js';
 import { sceneLayouts } from '../media/render.js';
@@ -191,7 +192,9 @@ export async function planStoryJoin({ db, settings, pkg, takeRows, transcriptOf,
   const edit = buildEdit({ plan: asCut, takes, modeOfScene: (id) => modes[id] ?? 'face', sceneOrder: pkg.scenes.map((s) => s.id), gap: settings.aiEdit?.gapSeconds, pointGap: settings.aiEdit?.pointGapSeconds, speed, pauseScale, speedRanges });
   const cores = keptCores(edit.segments, savedWords, shifts);
   const geometry = { segments: edit.segments.map((s, k) => ({ ...s, ...cores[k] })), speed: edit.speed, shifts };
-  return { story: { ...story, ...(pkg.takePlan?.speed ? { speed: pkg.takePlan.speed } : {}) }, edit, shifts, geometry };
+  // His cut words are marked on the lines they were cut from, so the captions leave them out too.
+  const lines = markUnsaid(edit.lines, { told: story.lines, wordCuts: pkg.takePlan?.wordCuts, wordsByTake: savedWords, segments: geometry.segments, shifts });
+  return { story: { ...story, ...(pkg.takePlan?.speed ? { speed: pkg.takePlan.speed } : {}) }, edit: { ...edit, lines }, shifts, geometry };
 }
 
 /**
