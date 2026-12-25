@@ -815,6 +815,7 @@ describe('v5 Edit in the browser', { skip }, () => {
     await readIt();
     await click('[data-retry]');
     await wait(isCut(ws[1]));
+    await chipIs(/^Saved in your draft\. Not in your video yet\.$/);
     assert.match(await evalJs(CHIP), /^Saved in your draft\. Not in your video yet\.$/);
     assert.equal(await evalJs('document.querySelector("[data-retry]")'), null);
     assert.equal((await draftOf(ids.fail)).rev, before.rev + 1, 'Retry saved the change once');
@@ -935,7 +936,7 @@ describe('v5 Edit in the browser', { skip }, () => {
   it('after his Reset the AI pass does not run again on open; "Clean up my recording" runs it when he clicks', async () => {
     await openEdit(ids.afterReset, 1440, 900, 'document.querySelector(".ehead .line") !== null');
     await sleep(1500);
-    assert.match(await evalJs('document.querySelector(".ehead .line").textContent'), /^Your edit:/);
+    assert.match(await evalJs('document.querySelector(".ehead .line").textContent'), /^\d+ cuts?, [\d.]+ s shorter\./); // the head line says what is cut, truly (step 8 S4); it used to say "Your edit: N pauses and fillers cut"
     assert.equal((await draftOf(ids.afterReset)).history.length, 0, 'his Reset stands');
     await clean();
     assert.deepEqual(errors, []);
