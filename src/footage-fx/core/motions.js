@@ -3,7 +3,7 @@
 
 export const MOTIONS = Object.freeze({
   glide: Object.freeze({ frames: 14, tail: 1 }),
-  snappy: Object.freeze({ frames: 7, tail: 1 }),
+  snappy: Object.freeze({ frames: 8, tail: 1 }),
   springy: Object.freeze({ frames: 7, tail: 3 }),
   steps: Object.freeze({ frames: 6, tail: 1 }),
   linear: Object.freeze({ frames: 10, tail: 1 }),
@@ -13,7 +13,7 @@ const clamp = (u) => Math.min(1, Math.max(0, u));
 const smoother = (u) => u * u * u * (u * (u * 6 - 15) + 10);
 
 // a critically damped spring: fast off the mark, no overshoot
-const SNAP = 8;
+const SNAP = 6.5; // larger jumps further in the first two frames
 const snap = (u) => (1 - (1 + SNAP * u) * Math.exp(-SNAP * u)) / (1 - (1 + SNAP) * Math.exp(-SNAP));
 
 // a spring that first reaches its target at u = 1, goes about 7 % past it and comes back; windowed to rest at u = 3

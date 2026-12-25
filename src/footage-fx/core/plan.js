@@ -1,5 +1,6 @@
 // Words, effects and the facts of the video -> parts, sounds and notes. Pure: it runs in Node (the render) and in the
 // browser (the live preview) alike. Effects of one hook that are on screen together become one part with one scene.
+import { zoomOf } from '../blocks/camera.js';
 import { compileEffect } from './compile.js';
 import { readEffect } from './controls.js';
 import { holds, stressFrame, wordFrames } from './frames.js';
@@ -66,7 +67,8 @@ function partOf(group, { clip, sounds }) {
     { ...rest, rise: shifted(rise, startFrame), drift: shifted(drift, startFrame), fall: shifted(fall, startFrame) }
   ));
   const slide = tracks.find((t) => t.place === 'join');
-  const over = layers.length > 1 && layers.reduce((z, l) => z * l.peak, 1) > room + 1e-9;
+  // whether the zooms, frame by frame, really multiply past the limit (sharing a part does not mean they are up together)
+  const over = layers.length > 1 && Array.from({ length: frames }, (_, k) => layers.reduce((z, l) => z * zoomOf(l, k), 1)).some((z) => z > room + 1e-9);
   const scene = {
     v: 1,
     shutter: Math.max(...group.map((p) => p.shutter)),

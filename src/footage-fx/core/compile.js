@@ -70,11 +70,14 @@ function join({ track, set, span, clip }) {
   const away = (cut) => Math.max(span.start - cut, cut - span.end, 0);
   const change = [...clip.cuts].sort((a, b) => away(a) - away(b) || a - b)[0] ?? null;
   if (change === null || away(change) > track.reach) return { refuse: 'No change of picture here', nearestCut: change };
-  const fits = (n) => change + n / 2 <= clip.frames && !clip.cuts.some((c) => c !== change && c > change - n / 2 && c < change + n / 2);
+  // the slide may not have another new picture inside it: a cut, or a full-screen page coming or going
+  const others = [...clip.cuts, ...clip.pages.flatMap((p) => [p.startFrame, p.startFrame + p.frames])].filter((c) => c !== change);
+  const fits = (n) => change - n / 2 >= 1 && change + n / 2 <= clip.frames && !others.some((c) => c > change - n / 2 && c < change + n / 2);
   const frames = track.length.find(fits);
   if (!frames) {
-    const atEnd = change + track.length.at(-1) / 2 > clip.frames;
-    return { refuse: atEnd ? 'This is too close to the end of the video for a whip.' : 'Two changes of picture are too close together for a whip.' };
+    const half = track.length.at(-1) / 2;
+    if (change - half < 1) return { refuse: 'This is too close to the start of the video for a whip.' };
+    return { refuse: change + half > clip.frames ? 'This is too close to the end of the video for a whip.' : 'Two changes of picture are too close together for a whip.' };
   }
   const startFrame = change - frames / 2;
   return {

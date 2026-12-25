@@ -14,7 +14,7 @@ export const RULES = Object.freeze({
 });
 
 /** The noise of his camera picture (standard deviation, 0..1), put back where a part enlarges or blurs it. */
-export const GRAIN = 1.2 / 255;
+export const GRAIN = 0.6 / 255; // measured 0.5 of 255 on his takes; the render passes clip.grain
 
 export const WORDS_CUT = 'Its words were cut';
 export const PICK_AGAIN = 'Pick the words again';
