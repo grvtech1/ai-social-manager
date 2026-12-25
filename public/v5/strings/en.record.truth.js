@@ -10,6 +10,7 @@ export const TRUTH = Object.freeze({
   why: Object.freeze({
     off: 'Join recordings by themselves is switched off.',
     phone: 'This page is on a phone, and takes from a phone are never sent.',
+    reel: 'This video is a finished video, so the take is only kept with it.',
     locked: 'This video is approved, so it is not cut again.',
     points: 'AI Edit is set to use points, which does not start by itself.',
     noSpeech: 'Finding the words is not set up (Kaggle, or speech heard on this laptop).',

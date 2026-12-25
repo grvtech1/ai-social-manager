@@ -90,6 +90,8 @@ export const CAPTURE = Object.freeze({
   needConsent: 'Tick the box above to say the voice and face are yours.',
   local: 'Nothing leaves this page until you press Use this take.',
   voiceWhole: 'A voice-only recording is one take of the whole script. Read the lines in order, then press Stop.',
+  startsInPc: 'The sound of this take is heard on this laptop in about {n} minutes to find the words.',
+  startsInUnknown: 'The words of this take are found in about {n} minutes.',
   startsIn: 'The sound of this take goes to Kaggle in about {n} minutes to find the words.',
   savedPlain: 'Nothing is sent anywhere until you start the next step in Edit.',
   voiceAdded: 'Your voice is added and the video is being made again.',

@@ -13,14 +13,18 @@ function tiedToScript(r) {
 }
 
 /** One or two plain sentences about what the server did with the take. */
-export function savedNote({ source, response, now = Date.now() }) {
+export function savedNote({ source, response, now = Date.now(), truth = null }) {
   const r = response ?? {};
   if (source === 'voice') {
     if (r.notApplied) return sentence(r.notApplied);
     const base = r.applied ? K.voiceAdded : K.voiceKept;
     return r.narrationNote ? `${base} ${sentence(r.narrationNote)}` : tiedToScript(r) ? `${base} ${OWN.match}.` : base;
   }
-  if (r.aiEditStarts) return fmt(K.startsIn, { n: Math.max(1, Math.round((Date.parse(r.aiEditStarts) - now) / MINUTE)) });
+  if (r.notApplied) return sentence(r.notApplied); // a finished reel: the take is only kept
+  if (r.aiEditStarts) {
+    const where = truth?.known ? { kaggle: K.startsIn, pc: K.startsInPc }[truth.soundGoes] : null;
+    return fmt(where ?? K.startsInUnknown, { n: Math.max(1, Math.round((Date.parse(r.aiEditStarts) - now) / MINUTE)) });
+  }
   return `${r.aiEditWaits ? `${sentence(r.aiEditWaits)} ` : ''}${K.savedPlain}`;
 }
 

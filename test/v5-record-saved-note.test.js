@@ -6,9 +6,24 @@ import * as C from '../public/v5/features/record/capture.model.js';
 
 const NOW = Date.parse('2026-12-25T10:00:00.000Z');
 
-test('a camera take whose transcription is queued says when the sound goes to Kaggle', () => {
-  assert.match(savedNote({ source: 'camera', response: { aiEditStarts: '2026-12-25T10:02:00.000Z' }, now: NOW }), /goes to Kaggle in about 2 minutes/);
-  assert.match(savedNote({ source: 'camera', response: { aiEditStarts: '2026-12-25T10:00:10.000Z' }, now: NOW }), /about 1 minutes|about 1 minute/);
+const TRUTH = (soundGoes) => ({ known: true, soundGoes, rendersInCloud: false, voiceHeard: 'pc', voiceMakes: true, keys: { camera: 'a', voice: 'b' }, why: null });
+
+test('a camera take whose transcription is queued says where its sound goes, as the truth he read said', () => {
+  const at = (when, truth) => savedNote({ source: 'camera', response: { aiEditStarts: when }, now: NOW, truth });
+  assert.match(at('2026-12-25T10:02:00.000Z', TRUTH('kaggle')), /goes to Kaggle in about 2 minutes/);
+  assert.match(at('2026-12-25T10:00:10.000Z', TRUTH('kaggle')), /about 1 minutes|about 1 minute/);
+  const pc = at('2026-12-25T10:02:00.000Z', TRUTH('pc'));
+  assert.match(pc, /heard on this laptop in about 2 minutes/);
+  assert.doesNotMatch(pc, /Kaggle/);
+  const unknown = at('2026-12-25T10:02:00.000Z', null);
+  assert.match(unknown, /found in about 2 minutes/);
+  assert.doesNotMatch(unknown, /Kaggle|laptop/);
+});
+
+test('a camera take on a finished reel is only kept, in the server\'s words', () => {
+  const out = savedNote({ source: 'camera', response: { notApplied: 'Saved, not applied. This is a finished video' }, now: NOW });
+  assert.equal(out, 'Saved, not applied. This is a finished video.');
+  assert.doesNotMatch(out, /Nothing is sent anywhere until|minutes/);
 });
 
 test('a camera take that does not start by itself says why, in the server\'s words, and that nothing is sent', () => {

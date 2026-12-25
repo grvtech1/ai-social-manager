@@ -1,6 +1,7 @@
 // UI3 step 6: the Record screen's controller. It holds what is on screen (the line, the size, the mode, the tick, the leave question) and turns
 // clicks and keys into calls on the session, the prompter and the upload. No DOM: the route gives it `paint(parts)` ('script', 'side') and `live()`,
 // and tests give it fakes.
+import { truthOf } from './truth.model.js';
 import * as R from './read.model.js';
 import * as C from './capture.model.js';
 import { RECORD, CAPTURE } from '../../strings/en.record.js';
@@ -66,7 +67,7 @@ export function createRecordController({ id, truth: firstTruth = null, model, st
     const result = await upload(line, take.id);
     if (result?.ok) {
       consent = false;
-      const note = savedNote({ source: result.source, response: result.response });
+      const note = savedNote({ truth: truthOf(truth), source: result.source, response: result.response });
       notes = Object.freeze({ ...notes, [take.id]: note });
       say(`${CAPTURE.used} ${note}`);
     }

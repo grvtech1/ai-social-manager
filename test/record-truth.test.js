@@ -81,3 +81,12 @@ test('record truth: the key of each kind changes only when something that kind d
   assert.equal(keyNameOf(TAKE_KIND), 'camera');
   assert.equal(keyNameOf('presenter_video'), null);
 });
+
+test('record truth: a video that is a finished reel only keeps a camera take and a voice: nothing is sent, nothing is made again', async () => {
+  const { finishedReel } = await import('./finished-reel-fixture.js');
+  const w = finishedReel('import');
+  const got = recordTruth(w.db, settingsFor(w.db, { cloud: { enabled: true } }), KAGGLE, { contentId: w.id }, { whisperReady: WHISPER });
+  assert.deepEqual([got.soundGoes, got.why, got.voiceMakes], ['nowhere', 'reel', false]);
+  const starts = takeUploadStartsChain(w.db, settingsFor(w.db, { cloud: { enabled: true } }), KAGGLE, { kind: TAKE_KIND, contentId: w.id }, WHISPER);
+  assert.equal(starts, true, 'the plain chain rule alone would say yes: the upload route stops it for a reel, and so does the truth');
+});

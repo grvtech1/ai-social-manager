@@ -246,8 +246,8 @@ test('a voice-only take is of the whole script: the keys move through the lines 
   assert.ok(r.calls.includes('pick:all:v1'));
 });
 
-test('after a save the screen keeps what the server did, for that take', async () => {
-  const r = rig();
+test('after a save the screen keeps what the server did, for that take, with the place the truth he read named', async () => {
+  const r = rig({ truth: { soundGoes: 'kaggle', rendersInCloud: false, voiceHeard: 'pc', voiceMakes: true, keys: { camera: 'a', voice: 'b' }, why: null } });
   r.setState(C.addTake(r.session.state(), 0, { id: 't1', url: 'u', seconds: 3, bytes: 9, source: 'camera' }));
   r.ctl.setConsent(true);
   await r.ctl.act('use');
