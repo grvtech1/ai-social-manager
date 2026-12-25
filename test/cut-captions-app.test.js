@@ -88,8 +88,9 @@ test('section preview: without word cuts no line is marked and the captions are 
   const f = fixture({ cut: false });
   const seen = await preview(f);
   assert.ok(seen.joinedFrom.lines.every((l) => !('unsaid' in l)));
-  const { words } = joinedCaptionWords({ db: f.db, pkg: seen.pkg, joinedFrom: seen.joinedFrom, words: seen.words });
+  const { words, everyWord, cut } = joinedCaptionWords({ db: f.db, pkg: seen.pkg, joinedFrom: seen.joinedFrom, words: seen.words });
   assert.ok(textOf(words.flat()).startsWith(`${LINES[0]} July 18 ko test mein ye hua.`));
+  assert.deepEqual([everyWord, cut], [null, false]);
 });
 
 /** The full join's plan of the cut video, and its clip as the meta keeps it. */
@@ -107,6 +108,8 @@ test('full join: every line of a cut video says what is not said, and the render
   assert.deepEqual(joinedFrom.lines.flatMap((l) => l.unsaid.map((u) => u.word)), CUT);
   const out = joinedCaptionWords({ db: f.db, pkg, joinedFrom, words });
   assert.ok(!textOf(out.words.flat()).split(' ').some((w) => CUT.includes(w)));
+  // Effects and the cold open count the narration's words: for them every script word keeps its place.
+  assert.deepEqual(textOf(out.everyWord.flat()), LINES.join(' '));
 });
 
 test('a clip joined before this works the cut words out from the version\'s take plan', async () => {

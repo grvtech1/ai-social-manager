@@ -7,8 +7,10 @@ import { savedTranscript } from '../media/transcript.js';
 const takeWords = (db, id) => savedTranscript(db.get('SELECT * FROM assets WHERE id = ?', id))?.words;
 
 /**
- * { words, lines, cut } — words: heardCaptionWords' answer; lines: the clip's lines as read; cut: whether any line
- * holds a word he never says. joinedFrom: the clip's meta; words: its own heard words.
+ * { words, lines, cut, everyWord } — words: heardCaptionWords' answer; lines: the clip's lines as read; cut: whether
+ * any line holds a word he never says; everyWord (null without one): the same answer with every script word in its
+ * place, for what counts the narration's words (effect anchors, the cold open). joinedFrom: the clip's meta; words:
+ * its own heard words.
  */
 export function joinedCaptionWords({ db, pkg, joinedFrom, words }) {
   const wordCuts = pkg.takePlan?.wordCuts;
@@ -18,5 +20,7 @@ export function joinedCaptionWords({ db, pkg, joinedFrom, words }) {
       wordsByTake: Object.fromEntries(wordCuts.map((x) => [x.takeId, takeWords(db, x.takeId)])),
     })
     : joinedFrom.lines;
-  return { words: heardCaptionWords({ scenes: pkg.scenes, lines, words }), lines, cut: lines.some((l) => l.unsaid?.length > 0) };
+  const cut = lines.some((l) => l.unsaid?.length > 0);
+  const everyWord = cut ? heardCaptionWords({ scenes: pkg.scenes, lines: lines.map(({ unsaid: _u, ...l }) => l), words }) : null;
+  return { words: heardCaptionWords({ scenes: pkg.scenes, lines, words }), lines, cut, everyWord };
 }

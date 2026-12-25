@@ -624,10 +624,12 @@ async function buildAudio({ db, secrets, settings, pkg, dir, contentId, jobId, n
     // each timed by the word he was heard saying (src/edit/captions.js).
     const joined = joinedFrom?.engine === 'lines' && Array.isArray(joinedFrom.lines) && saved ? joinedCaptionWords({ db, pkg, joinedFrom, words: saved.words }) : null;
     let cutLines = null; // the clip's lines when he cut words in them: no pop-up shows one either
+    let everyWord = null; // then also every script word in its place, for what counts the narration's words
     if (joined?.words.every(Boolean)) {
       scriptWords = joined.words;
       sentenceTiming = 'heard';
       cutLines = joined.cut ? joined.lines : null;
+      everyWord = joined.everyWord;
     } else if (timing.method !== 'whisper_aligned') {
       try {
         let sceneMarkers = origMarkers;
@@ -653,7 +655,7 @@ async function buildAudio({ db, secrets, settings, pkg, dir, contentId, jobId, n
     const provider = clipVoice ? mode : 'upload';
     const voiceLabel = clipVoice ? `Your voice (${mode === 'avatar' ? 'AI avatar clip' : 'camera recording'}: ${source.original_name})` : `Your recorded narration: ${source.original_name}`;
     log(`using ${clipVoice ? `the ${mode} clip's audio` : 'your narration'} (${total.toFixed(1)}s), timing: ${timing.method}${sentenceTiming ? ', sentence timing: pauses' : ''}`);
-    return { mode: 'upload', speech: timing.durations, durations: timing.durations, words: timing.words, timing: { ...timing, scriptWords, sentenceTiming, transcriptProvenance: saved?.provenance ?? null, ...(cutLines ? { cutLines } : {}) }, tightened, cutTimes, cleanup, recording, files: null, singleFile: wav, presenterFile, provider, voiceLabel, costUsd: 0 };
+    return { mode: 'upload', speech: timing.durations, durations: timing.durations, words: timing.words, timing: { ...timing, scriptWords, sentenceTiming, transcriptProvenance: saved?.provenance ?? null, ...(cutLines ? { cutLines, everyWord } : {}) }, tightened, cutTimes, cleanup, recording, files: null, singleFile: wav, presenterFile, provider, voiceLabel, costUsd: 0 };
   }
   const tts = await synthesiseScenes({ scenes: pkg.scenes, dir, settings, db, secrets, jobId, contentId, pkg, isRange }); // [slice1-range]
   if(tts.continuousFile){
@@ -1297,6 +1299,8 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
     const transcriptFits = pkg.language === 'en' && latinShare(audio.timing?.heardText) >= 0.8;
     // A point's words with their times in the video, as the pop-ups use them (where a sentence starts).
     const wordsOf = (i) => (audio.timing?.scriptWords?.[i] && !transcriptFits ? audio.timing.scriptWords[i] : audio.words?.[i]) ?? null;
+    // Effect anchors are word numbers of the narration: a cut word keeps its number.
+    const numberedWordsOf = (i) => (audio.timing?.everyWord?.[i] && !transcriptFits ? audio.timing.everyWord[i] : wordsOf(i));
     const faceOverlays = [];
     const sa = settings.production.safeArea;
     let aiTagFile = null;
@@ -1333,7 +1337,7 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
     // sounds agree. A hook under 1 s has none.
     if (coldOpenActive && pkg.scenes[0]?.role === 'hook') {
       // To the millisecond, like every other time the edit records.
-      coldOpenEnd = Math.round(coldOpenDuration(pkg.scenes[0].narration, audio.timing?.scriptWords?.[0] ?? audio.words?.[0] ?? null, audio.durations[0]) * 1000) / 1000;
+      coldOpenEnd = Math.round(coldOpenDuration(pkg.scenes[0].narration, audio.timing?.everyWord?.[0] ?? audio.timing?.scriptWords?.[0] ?? audio.words?.[0] ?? null, audio.durations[0]) * 1000) / 1000;
       if (coldOpenEnd > 0) {
         coldOpenTimings = { start: 0, end: coldOpenEnd, sceneId: coldOpenScene.id };
         splitWindows.push([0, coldOpenEnd]);
@@ -1632,7 +1636,7 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
     // M7: build the flat word list for all layouts — moveSpoken feeds timings_json.moveWords
     // (stored on every render) and renderMoveOverlays (run only for face layout below).
     // wordsOf and pkg.scenes are available here regardless of layout type.
-    const moveSpoken = buildMoveSpoken(pkg.scenes, wordsOf);
+    const moveSpoken = buildMoveSpoken(pkg.scenes, numberedWordsOf);
     let moveQcWarning = null;
     // M6 render-time: if layout changed to non-face after moves were approved, warn.
     // The fingerprint already uses null for non-face (so the render re-runs), and this
