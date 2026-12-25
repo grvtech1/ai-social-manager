@@ -13,7 +13,7 @@
 // hint at 320, 390 and 1440 px; no render of this version = the needsRender line and no chips; the phone answer (canWrite false, stubbed on the
 // real answer: no phone host here) = chips off and one laptop line; "Always hide" survives a reload; switch off = no panel and no request;
 // "Show me where" seeks the player. PNGs of the panel (e2-pacing-320.png, -390, -1440) only when REEL_SHOTS_DIR is set.
-import { after, afterEach, before, beforeEach, describe, it } from 'node:test';
+import { after, afterEach, before, beforeEach, describe, it as nodeIt } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -84,6 +84,12 @@ function readyVideo(db, settings, file, title, words = FILLED) {
   startRecordingEdit(db, contentId);
   return contentId;
 }
+
+// EDIT_FROM / EDIT_TO (case numbers, as the report lists them) run a piece of this long file; the other cases are skipped.
+const FROM = Number(process.env.EDIT_FROM ?? 1);
+const TO = Number(process.env.EDIT_TO ?? Number.MAX_SAFE_INTEGER);
+let caseNo = 0;
+const it = (name, fn) => { caseNo += 1; return caseNo >= FROM && caseNo <= TO ? nodeIt(name, fn) : nodeIt.skip(name, fn); };
 
 describe('v5 Edit in the browser', { skip }, () => {
   let child;
