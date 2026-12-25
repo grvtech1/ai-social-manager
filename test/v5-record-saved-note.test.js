@@ -62,3 +62,12 @@ test('a voice saved while reading the current script says so; one the server cou
   assert.doesNotMatch(kept, /Recorded while reading/);
   assert.doesNotMatch(savedNote({ source: 'voice', response: { applied: null, meta_json: 'not json' }, now: NOW }), /Recorded while reading/);
 });
+
+test('a take the server kept but did not send (a setting changed during the upload) says so, for a camera take and for a voice', () => {
+  for (const source of ['camera', 'voice']) {
+    const out = savedNote({ source, response: { promiseBroken: true, aiEditStarts: '2026-12-25T10:02:00.000Z' }, now: NOW, truth: TRUTH('kaggle') });
+    assert.match(out, /^Saved\. Not sent anywhere: a setting changed/);
+    assert.match(out, /choose again\.$/);
+    assert.doesNotMatch(out, /minutes|Kaggle|being made again/);
+  }
+});

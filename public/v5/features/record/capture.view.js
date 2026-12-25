@@ -6,9 +6,7 @@ import { STRINGS, fmt } from '../../strings/en.js';
 import { CAPTURE as K, RECORD } from '../../strings/en.record.js';
 import { WHOLE, clock, sizeText, limitStatus, limitOf, takesOf, chosenOf, canAdd, whyNoAdd, MAX_TAKES } from './capture.model.js';
 import { problemText } from './errors.model.js';
-import { truthOf, sendsLines } from './truth.model.js';
-import { linked } from '../../ui/text-links.js';
-import { makeReturn } from '../../core/return-target.js';
+import { sendsView } from '../../core/send-truth.view.js';
 
 const option = (d, id) => html`<option value="${d.id}"${d.id === id ? html` selected` : ''}>${d.label || d.id}</option>`;
 const select = (key, label, list, id) => html`<label class="rec-field"><span>${label}</span><select class="in" id="rec-${key}" data-device="${key}">${list.map((d) => option(d, id))}</select></label>`;
@@ -33,7 +31,7 @@ function takeRow(t, i, chosen) {
 }
 
 /** Where the take goes when he presses Use this take: said before he presses (what the server does is in src/content/takes-job.js and recording-route.js). */
-const sends = (source, id, truth) => html`<div class="rec-sends" id="rec-sends">${sendsLines(source, truthOf(truth)).map((line) => html`<p class="rec-hint">${linked(line, { back: makeReturn({ route: 'record', id }) })}</p>`)}</div>`;
+const sends = (source, id, truth) => sendsView({ source, truth, id });
 
 function review(st, line, ui) {
   const take = chosenOf(st, line);
