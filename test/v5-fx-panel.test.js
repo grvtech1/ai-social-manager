@@ -1,6 +1,7 @@
 // The effects panel, pure: the library with greyed reasons, controls built from a recipe alone, and a newer app's effect.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { RECIPES } from '../src/footage-fx/recipes/index.js';
 import { changedOf, controlsView } from '../public/v5/features/edit/fx.controls.view.js';
 import { adjustView, libraryView, panelView, wordPicker } from '../public/v5/features/edit/fx.panel.view.js';
@@ -81,5 +82,33 @@ test('the panel is a named region with a live line; the word picker offers only 
   assert.match(picker, /data-fx-word="5" aria-pressed="false"/);
   const out = String(panelView({ title: 'Add an effect', on: 'se PDF', say: 'Moved.' }));
   assert.match(out, /aria-label="Effects"/);
-  assert.match(out, /role="status">Moved\.</);
+  assert.match(out, /class="fxp-say">Moved\.</);
+});
+
+const zoomPanel = (extra) => String(adjustView({ e: { id: 'fx1', effect: 'zoom' }, recipe: RECIPES.zoom, values: {}, note: '', siblings: [], playing: false, ...extra }));
+
+test('Play it is off with its reason on an effect the video leaves out, and where there is no live picture', () => {
+  assert.doesNotMatch(zoomPanel({}), /data-fx-do="play" aria-disabled/);
+  const left = zoomPanel({ note: 'No room for it here', left: true });
+  assert.match(left, /<p class="fxp-note" id="fxp-why"><b>Not in video\.<\/b> No room for it here<\/p>/);
+  assert.match(left, /data-fx-do="play" aria-disabled="true" aria-describedby="fxp-why"/);
+  assert.match(zoomPanel({ noLive: true }), /data-fx-do="play" aria-disabled="true" aria-describedby="fxp-live"/);
+});
+
+test('one still on a phone and a stamp that can move a little are said under the buttons', () => {
+  assert.doesNotMatch(zoomPanel({}), /One still on a phone|The place can move/);
+  assert.match(zoomPanel({ oneStill: true }), /<p class="fxp-help">One still on a phone\.<\/p>/);
+  assert.match(zoomPanel({ moves: true }), /<p class="fxp-help">The place can move a little in the video\.<\/p>/);
+});
+
+test('the panel keeps saying why there is no live picture, and that effects are off in Settings', () => {
+  const out = String(panelView({ title: 'Add an effect', live: 'The live picture cannot run here.', off: true }));
+  assert.match(out, /<p class="fxp-note" id="fxp-live">The live picture cannot run here\.<\/p>/);
+  assert.match(out, /<p class="fxp-note">Effects are off in Settings, so the video has none of them\.<\/p>/);
+});
+
+test('with the panel open on a narrow screen Play and Pause stay: only the rest of the bar goes', () => {
+  const css = fs.readFileSync(new URL('../public/v5/css/effects.css', import.meta.url), 'utf8');
+  assert.doesNotMatch(css, /\.epv \.vbar[^>{]*\{ display: none/);
+  assert.match(css, /\.edit-page\.fxopen \.epv \.vbar > :not\(#e-vplay\) \{ display: none; \}/);
 });

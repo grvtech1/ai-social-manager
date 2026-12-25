@@ -111,6 +111,9 @@ export const FX = freeze({
   lookDelete: 'Remove',
   lookFailed: 'Could not save this look. Try again.',
   lookFull: 'You have 24 looks. Remove one first.',
+  lookTaken: 'You have a look named {name}. Press Save again to replace it.',
+  oneStill: 'One still on a phone.',
+  stampPlace: 'The place can move a little in the video.',
 });
 
 export const fill = (text, values) => text.replace(/\{(\w+)\}/g, (_m, k) => String(values[k] ?? ''));

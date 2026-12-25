@@ -25,7 +25,7 @@ export function createLive({ host, video, signal, win = globalThis, load = loadE
   /** Plays the part that holds `id` round and round; on a phone a join is shown as one still. */
   function start(id) {
     const part = plan.parts.find((p) => p.id.split('+').includes(id));
-    if (!part) return;
+    if (!part || stage.trouble()) return; // no live picture: his plain video is not played round for nothing
     if (part.hook === 'over' && win.matchMedia?.(PHONE).matches) stage.still(part, id); else stage.loop(id);
   }
 
@@ -36,6 +36,9 @@ export function createLive({ host, video, signal, win = globalThis, load = loadE
     retry: () => { failed = false; ensure(); },
     notes: () => notes,
     looping: () => stage?.looping() ?? null,
+    trouble: () => stage?.trouble() ?? '',
+    /** True when "Play it" shows one still instead: a join on a phone. */
+    oneStill: (id) => Boolean(win.matchMedia?.(PHONE).matches && plan?.parts.some((p) => p.hook === 'over' && p.id.split('+').includes(id))),
     stopLoop: (opts) => stage?.stopLoop(opts),
     aim: (point, onMove) => stage?.aim(point, onMove),
     /**

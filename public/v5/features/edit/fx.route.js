@@ -3,8 +3,8 @@
 //   createEffects({ root, api, state(), send(command, after), onNotes(), signal }) -> { draw, click, key, openRange,
 //     openLine, notes, flush, unsaved, playerPressed }
 import { html } from '../../core/html.js';
-import { FX } from '../../strings/en.effects.js';
-import { addCommand, changeCommand, resetCommand, moveCommand, removeCommand, lineTarget, targetOf, shifted, noteFor, mergeNotes, nameOf, stampWord } from './fx.model.js';
+import { FX, fill } from '../../strings/en.effects.js';
+import { addCommand, changeCommand, resetCommand, moveCommand, removeCommand, lineTarget, targetOf, shifted, noteFor, mergeNotes, nameOf, stampWord, sceneOfWord } from './fx.model.js';
 import { candidateOf, libraryItems, withLocal } from './fx.library.model.js';
 import { adjustView, copyView, libraryView, panelView, wordPicker, onWords } from './fx.panel.view.js';
 import { changedOf, amountText, secondsText, lettersText } from './fx.controls.view.js';
@@ -16,7 +16,7 @@ const ONE_COLUMN = '(max-width: 1100px)';
 const NUDGE = 0.05;
 const AIM_KEYS = Object.freeze({ ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down' });
 const STEPS = Object.freeze({ left: [-NUDGE, 0], right: [NUDGE, 0], up: [0, -NUDGE], down: [0, NUDGE] });
-const CLOSED = Object.freeze({ mode: null, id: null, target: null, line: null, run: null, say: '', naming: false, lookName: '', fine: false });
+const CLOSED = Object.freeze({ mode: null, id: null, target: null, line: null, run: null, say: '', naming: false, lookName: '', replace: null, fine: false });
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const clamp = (v) => Math.round(Math.min(1, Math.max(0, v)) * 100) / 100;
 
@@ -31,6 +31,7 @@ export function createEffects({ root, api, state, send, onNotes = () => {}, sign
   let wantLoop = null;
   let wantFocus = null;
   let held = false; // a slider is under the pointer
+  let adding = false; // an add is on its way
   let looks = [];
   let looksAsked = false;
   let drawn = { slot: null, markup: '' };
@@ -42,7 +43,7 @@ export function createEffects({ root, api, state, send, onNotes = () => {}, sign
   const live = createLive({
     host: () => $('#e-preview .phone'), video: () => $('#e-video'), signal, win, load,
     onReady: () => draw(), onFail: () => drawPanel(),
-    onTrouble: (kind) => { set({ say: kind === 'slow' ? FX.still : FX.noGraphics }); drawPanel(); },
+    onTrouble: (kind) => { if (kind === 'slow') set({ say: FX.still }); drawPanel(); }, // no graphics is a line that stays
   });
 
   const pkg = () => state().s.pkg;
@@ -91,6 +92,8 @@ export function createEffects({ root, api, state, send, onNotes = () => {}, sign
   }
 
   // ---- the panel ----
+  /** What the panel says for as long as it is so. */
+  const lasting = () => ({ off: state().s.raw?.settings?.production?.footageEffects === false, live: live.trouble() ? FX.noGraphics : '' });
   const waitingBody = () => (live.failed()
     ? html`<p class="fxp-help">${FX.loadFailed}</p><button type="button" class="btn sm" data-fx-do="retry">${FX.tryAgain}</button>`
     : html`<p class="fxp-help">${FX.loading}</p>`);
@@ -114,9 +117,11 @@ export function createEffects({ root, api, state, send, onNotes = () => {}, sign
         playing: live.looping() === item.id, fine: ui.fine,
         wordsSeconds: (doc.words[item.toWord].end - doc.words[item.fromWord].start) / clock.pace,
         naming: ui.naming, lookName: ui.lookName,
+        noLive: Boolean(live.trouble()), oneStill: live.oneStill(item.id), moves: item.effect === 'stamp',
         canEarlier: Boolean(shifted(doc, s.pkg, item, -1)), canLater: Boolean(shifted(doc, s.pkg, item, 1)),
       }) : waitingBody(),
       sameLabel: FX.sameLabel,
+      ...lasting(),
     });
   }
 
@@ -125,7 +130,7 @@ export function createEffects({ root, api, state, send, onNotes = () => {}, sign
     if (ui.mode === 'adjust') return adjusting(itemOf(ui.id));
     // the words may have been cut since the panel opened
     const target = ui.target && targetOfItem({ fromWord: ui.target.firstWord, toWord: ui.target.lastWord });
-    const head = { title: FX.addTitle, on: onWords(doc, target) };
+    const head = { title: FX.addTitle, on: onWords(doc, target), say: ui.say, ...lasting() };
     const engine = live.engine();
     if (!engine) return panelView({ ...head, body: waitingBody() });
     if (ui.mode === 'copy') return panelView({ ...head, title: FX.copy, body: copyView(doc, ui.run, Boolean(target)) });
@@ -134,11 +139,18 @@ export function createEffects({ root, api, state, send, onNotes = () => {}, sign
     return panelView({ ...head, picker, body: libraryView(libraryItems(engine, input(), stored(), target), looks), sameLabel: FX.sameLabel });
   }
 
+  function announce() {
+    const region = $('#e-fxsay');
+    const text = ui.mode ? ui.say : '';
+    // written a moment later, so a screen reader hears it
+    if (region && region.textContent !== text) win.setTimeout(() => { region.textContent = text; }, 30);
+  }
+
   function drawPanel() {
     const slot = $('#e-fx');
     if (!slot) return;
     $('.edit-page')?.classList?.toggle('fxopen', Boolean(ui.mode));
-    if (!ui.mode) { if (drawn.markup) slot.innerHTML = ''; drawn = { slot, markup: '' }; return; }
+    if (!ui.mode) { if (drawn.markup) slot.innerHTML = ''; drawn = { slot, markup: '' }; announce(); return; }
     if (held) return; // drawn again when he lets the slider go
     const markup = String(view());
     if (slot !== drawn.slot || markup !== drawn.markup) {
@@ -149,16 +161,15 @@ export function createEffects({ root, api, state, send, onNotes = () => {}, sign
       drawn = { slot, markup };
       slot.querySelector('.fxp').scrollTop = scrolled;
       const again = key ? slot.querySelector(key) : null;
-      again?.focus({ preventScroll: true });
+      // the control he pressed is gone (Save, Cancel, Copy, Reset all): the focus stays in the panel
+      (again ?? (active ? slot.querySelector('h2') : null))?.focus({ preventScroll: true });
       if (again && caret !== null) again.setSelectionRange(caret, caret);
     }
     if (wantFocus) {
       const to = slot.querySelector(wantFocus);
       if (to) { to.focus({ preventScroll: true }); wantFocus = null; }
     }
-    const say = slot.querySelector('.fxp-say');
-    // written a moment later, so a screen reader hears it
-    if (say && say.textContent !== ui.say) win.setTimeout(() => { say.textContent = ui.say; }, 30);
+    announce();
   }
 
   /** Called after every redraw of the screen: the panel follows the draft (Undo, Redo, a new version). */
@@ -241,8 +252,10 @@ export function createEffects({ root, api, state, send, onNotes = () => {}, sign
 
   function add(effect, target, params = null) {
     if (!target) { set({ say: FX.pick }); drawPanel(); return; }
+    if (adding) return; // a double press is one effect
+    adding = true;
     const before = new Set(state().doc.effects.map((e) => e.id));
-    send(addCommand(state().doc, effect, target, params), () => {
+    Promise.resolve(send(addCommand(state().doc, effect, target, params), () => {
       const made = state().doc.effects.find((e) => !before.has(e.id));
       if (!made) return;
       hover = null;
@@ -250,7 +263,7 @@ export function createEffects({ root, api, state, send, onNotes = () => {}, sign
       wantLoop = made.id;
       wantFocus = '[data-fx-do="play"]';
       win.setTimeout(() => reveal(target.firstWord), 0); // after the words are drawn again with the new tag
-    });
+    })).finally(() => { adding = false; });
   }
 
   function move(id, dir) {
@@ -311,7 +324,8 @@ export function createEffects({ root, api, state, send, onNotes = () => {}, sign
   function pickWord(i) {
     const { doc } = state();
     const { run } = ui;
-    const second = run && run.from === run.to && run.from !== i && doc.words[run.from]?.line === doc.words[i]?.line;
+    // the second press ends the run when both words are of one point (it may hold several sentences)
+    const second = run && run.from === run.to && run.from !== i && sceneOfWord(doc, pkg(), run.from) === sceneOfWord(doc, pkg(), i);
     const next = second ? { from: Math.min(run.from, i), to: Math.max(run.from, i) } : { from: i, to: i };
     const target = targetOf(doc, pkg(), next);
     set({ run: next, target: target.error ? null : target, say: target.error ?? '' });
@@ -320,9 +334,15 @@ export function createEffects({ root, api, state, send, onNotes = () => {}, sign
   function saveLook() {
     const item = itemOf(ui.id);
     if (!item) return;
-    savedLooks.save({ name: ui.lookName.trim() || nameOf(item.effect), effect: item.effect, params: valuesOf(item) })
-      .then((list) => { looks = list; set({ naming: false, lookName: '', say: FX.lookSaved }); draw(); })
-      .catch((err) => { set({ say: err?.status === 400 ? err.message : FX.lookFailed }); draw(); });
+    const taken = (name) => looks.some((l) => l.name === name);
+    const typed = ui.lookName.trim();
+    let name = typed || nameOf(item.effect);
+    // a name the app gives is numbered; one he typed replaces an older look only on a second Save
+    for (let n = 2; !typed && taken(name); n += 1) name = `${nameOf(item.effect)} ${n}`;
+    if (typed && taken(typed) && ui.replace !== typed) { set({ replace: typed, say: fill(FX.lookTaken, { name }) }); draw(); return; }
+    savedLooks.save({ name, effect: item.effect, params: valuesOf(item) })
+      .then((list) => { looks = list; set({ naming: false, lookName: '', replace: null, say: FX.lookSaved }); draw(); })
+      .catch((err) => { set({ say: err?.status === 422 ? err.message : FX.lookFailed }); draw(); });
   }
 
   const DOS = {
@@ -334,7 +354,7 @@ export function createEffects({ root, api, state, send, onNotes = () => {}, sign
     copy: () => { throttle.flush(); live.stopLoop(); set({ mode: 'copy', run: null, target: null, say: '' }); },
     back: () => { set({ mode: 'adjust', run: null, target: null, say: '' }); },
     copyhere: () => { const item = itemOf(ui.id); if (item && ui.target) add(item.effect, ui.target, item.params); },
-    name: () => { set({ naming: true, lookName: '' }); wantFocus = '[data-fx-lookname]'; },
+    name: () => { set({ naming: true, lookName: '', replace: null }); wantFocus = '[data-fx-lookname]'; },
     nosave: () => set({ naming: false }),
     save: () => saveLook(),
     remove: () => remove(ui.id),
