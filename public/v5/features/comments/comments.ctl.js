@@ -3,6 +3,7 @@
 import { buildBoard, splitLater, shownItems, chosen, nextAfter, neighbour, TRAY_STEP } from './comments.model.js';
 import { readLater, saveLater } from './later.store.js';
 import { actionsFor } from './comments.actions.js';
+import { compareFor } from './compare.flow.js';
 import { fmt } from '../../strings/en.js';
 import { COM } from '../../strings/en.comments.js';
 
@@ -19,8 +20,9 @@ export function createController({ api, session, clock, storage, videos = () => 
     status: 'loading', error: '', rows: [], posts: [], accounts: null, count: null, fetchOn: true,
     cat: view.cat ?? 'all', id: view.id ?? null, open: Boolean(view.id), limit: TRAY_STEP,
     later: readLater(storage), hidden: new Set(), drafting: new Set(), busy: new Set(), ready: new Map(),
-    strip: null, looking: false, lookNote: '', leaving: null,
+    strip: null, looking: false, lookNote: '', compare: null,
   };
+  if (session.cache.last) Object.assign(state, session.cache.last, { status: 'ready' });
 
   const paint = () => { if (alive) onChange(); };
 
@@ -63,6 +65,7 @@ export function createController({ api, session, clock, storage, videos = () => 
         status: 'ready', error: '', rows, posts: Array.isArray(posts) ? posts : [], accounts, count,
         fetchOn: settings?.settings?.community?.fetchComments !== false,
       });
+      session.cache.last = { rows: state.rows, posts: state.posts, accounts: state.accounts, count: state.count, fetchOn: state.fetchOn };
       // The server's own word settles a doubtful send: on its way, gone, or marked to be checked.
       for (const id of session.uncertain.keys()) {
         const row = rows.find((r) => r.id === id);
@@ -119,21 +122,24 @@ export function createController({ api, session, clock, storage, videos = () => 
   }
 
   const stopListening = session.listen(onSend);
-  const ctx = Object.freeze({ api, session, clock, state, look, note, paint, leavePile, comeBack, read, copy, say, alive: () => alive, saveLater: (ids) => { state.later = saveLater(storage, ids); } });
+  const patchRow = (id, fields) => { state.rows = state.rows.map((r) => (r.id === id ? { ...r, ...fields } : r)); };
+  const ctx = Object.freeze({ api, session, clock, state, look, note, paint, leavePile, comeBack, patchRow, read, copy, say, alive: () => alive, saveLater: (ids) => { state.later = saveLater(storage, ids); } });
 
   return Object.freeze({
     state,
     look,
-    load: () => { state.status = 'loading'; paint(); return read(); },
+    load: () => { if (!session.cache.last) state.status = 'loading'; paint(); return read(); },
     refresh: () => read({ quiet: true }),
     ...actionsFor(ctx),
-    select(id) { state.id = id; state.open = true; paint(); },
+    ...compareFor(ctx),
+    select(id) { Object.assign(state, { id, open: true, compare: state.compare?.id === id ? state.compare : null }); paint(); },
     closeSheet() { state.open = false; paint(); },
     move(step) {
       const { shown, item } = look();
       const id = neighbour(shown, item?.id ?? null, step);
       if (!id) return;
       state.id = id;
+      if (state.compare?.id !== id) state.compare = null;
       if (shown.findIndex((i) => i.id === id) >= state.limit) state.limit += TRAY_STEP;
       paint();
     },
@@ -142,25 +148,10 @@ export function createController({ api, session, clock, storage, videos = () => 
     /** A note's "show it": back to that comment, in whatever group. */
     show(id) { Object.assign(state, { cat: state.later.includes(id) ? 'later' : 'all', id, open: true, strip: null }); paint(); },
     closeNote() { state.strip = null; paint(); },
-    // ---- leaving with a reply still waiting: the seconds stand still while he is asked ----
-    mayLeave() {
-      if (!session.flow.waiting().length) return true;
-      session.flow.pause();
-      return new Promise((resolve) => {
-        state.leaving = (go) => {
-          state.leaving = null;
-          if (go) session.flow.cancelAll();
-          else session.flow.resume();
-          paint();
-          resolve(go);
-        };
-        paint();
-      });
-    },
-    answerLeave(go) { state.leaving?.(go); },
+    mayLeave: () => session.mayLeave(paint),
+    answerLeave: (go) => session.answerLeave(go),
     destroy() {
       alive = false;
-      state.leaving = null;
       stopListening();
     },
   });

@@ -8,13 +8,12 @@ import { WATCH_MS, WATCH_TRIES } from './send.flow.js';
 const why = (err) => `${String(err?.message ?? err).replace(/[.!?]+$/, '')}.`;
 
 export function actionsFor(ctx) {
-  const { api, session, clock, state, look, note, paint, leavePile, comeBack } = ctx;
+  const { api, session, clock, state, look, note, paint, leavePile, comeBack, patchRow } = ctx;
   let writes = Promise.resolve(); // one after the other, so an Undo never overtakes the change it undoes
   const serial = (fn) => { const run = writes.then(fn, fn); writes = run.catch(() => {}); return run; };
   const find = (id) => { const { parts } = look(); return parts.pile.concat(parts.later).find((i) => i.id === id) ?? null; };
   const textOf = (item) => session.drafts.get(item.id) ?? item.draft;
   const connected = (item) => (state.accounts?.[item.platform] ? state.accounts[item.platform].status === 'connected' : true);
-  const patchRow = (id, fields) => { state.rows = state.rows.map((r) => (r.id === id ? { ...r, ...fields } : r)); };
   const free = (item) => Boolean(item) && !state.busy.has(item.id) && !session.flow.state(item.id);
 
   function setText(id, text) {

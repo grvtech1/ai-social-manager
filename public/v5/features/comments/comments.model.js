@@ -1,7 +1,7 @@
 // App v5 Comments: the screen as data. Pure: no DOM, no network, no clock (now is handed in).
 // The rules of what waits, the flagged group, the link to the comment and the language tag are v2's inbox model (tested there);
 // here are only the things that differ: the order, the tabs, Later, the words and the one main button.
-import { toItem, isQueued, commentLang } from '../../../v2/features/inbox/inbox.model.js';
+import { toItem, isQueued, commentLang, ageText } from '../../../v2/features/inbox/inbox.model.js';
 import { formatHash } from '../../../v2/core/route-parse.js';
 import { fmt } from '../../strings/en.js';
 import { COM } from '../../strings/en.comments.js';
@@ -92,6 +92,9 @@ export function nextAfter(items, id) {
   if (at < 0) return items[0]?.id ?? null;
   return items[at + 1]?.id ?? items[at - 1]?.id ?? null;
 }
+
+/** "2 h ago" for the last time the app looked; '' when it never did. */
+export const ageOfLook = (iso, now = Date.now()) => ageText(iso, now);
 
 export function replyProblem(text, limit = REPLY_LIMIT) {
   const reply = String(text ?? '').trim();

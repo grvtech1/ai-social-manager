@@ -2,6 +2,30 @@
 // waiting its 8 seconds, his typing and an unanswered send must not be forgotten with it. Memory only: a reload starts clean.
 import { createSendFlow } from './send.flow.js';
 
+/** Leaving with a reply still waiting: the seconds stand still while he is asked. "Leave" stops it; nothing is sent. */
+function leaveQuestion(flow) {
+  let answer = null;
+  return {
+    asking: () => Boolean(answer),
+    /** true: go on. A promise: he is being asked (onAsk draws the question). */
+    mayLeave(onAsk) {
+      if (!flow.waiting().length) return true;
+      flow.pause();
+      return new Promise((resolve) => {
+        answer = (go) => {
+          answer = null;
+          if (go) flow.cancelAll();
+          else flow.resume();
+          onAsk();
+          resolve(go);
+        };
+        onAsk();
+      });
+    },
+    answerLeave(go) { answer?.(go); },
+  };
+}
+
 export function createSession({ api, clock }) {
   let listener = null; // the screen that is open now
   const early = []; // what the send flow said while no screen was open
@@ -13,6 +37,8 @@ export function createSession({ api, clock }) {
     uncertain: new Map(), // id -> { reason, lastJobId }: a send with no clear answer; he checks the platform first
     notes: new Map(), // id -> why the last try was not sent
     topics: new Set(), // ids already saved as a video idea
+    cache: { last: null }, // the last reading, so a screen drawn again does not start from nothing
+    ...leaveQuestion(flow),
     listen(fn) {
       listener = fn;
       while (listener && early.length) listener(early.shift());
