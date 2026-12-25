@@ -45,7 +45,13 @@ window.host = {
     return worst;
   },
 
-  load: (part) => compositor.load(part),
+  /** `page`: the size of the page picture the part names; `font`: the part prints a stamp. */
+  async load(part, { page, font } = {}) {
+    await compositor.load(part, {
+      ...(page ? { page: { data: await bytes('in/page/0'), ...page } } : {}),
+      ...(font ? { font: await bytes('in/font/0') } : {}),
+    });
+  },
 
   /** Part frame k. `wants`: the video frame of each input. Errors come back as { error, lost }. */
   async frame(k, wants, moments) {

@@ -5,12 +5,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { fileURLToPath } from 'node:url';
 import { probe } from './ffmpeg.js';
 import { freeCommitMb } from './memory.js';
 import { openDrawing, BROWSER_GONE } from './footage-render-browser.js';
 import { assertJobActive, jobSignal } from '../core/job-context.js';
 import { sourceFrame } from '../footage-fx/frames.js';
-import { frameReader, partWriter } from './footage-render-frames.js';
+import { frameReader, partWriter, stillPicture } from './footage-render-frames.js';
 
 const NEED_MB = 3000;
 const MEMORY_WAIT_MS = 3 * 60_000;
@@ -18,6 +19,7 @@ const MEMORY_POLL_MS = 11_000; // freeCommitMb keeps its reading for 10 s
 const SOFTWARE_MOMENTS = 12;
 const ATTEMPTS = 2;
 const NOT_READY = 'A picture this effect needs is not ready.';
+const STAMP_FONT = fileURLToPath(new URL('../../assets/fonts/Inter_800ExtraBold.ttf', import.meta.url));
 
 const plain = (reason, detail = reason) => Object.assign(new Error(detail), { reason });
 
@@ -39,9 +41,17 @@ async function memoryFree({ freeMb, memoryWaitMs, memoryPollMs, signal }) {
   }
 }
 
-/** The inputs of a part with their files, and the size they share. `files` goes by role: { presenter, joined }. */
+/** What a part needs beside video: the page picture it names and the stamp's lettering. */
+async function extrasOf(part, files) {
+  const file = part.inputs.page ? files.pages?.[part.inputs.page.ref] : null;
+  if (part.inputs.page && !file) throw plain(NOT_READY, 'no page picture');
+  const sheet = file ? await stillPicture(file).catch(() => { throw plain(NOT_READY, 'the page picture cannot be read'); }) : null;
+  return { sheet, font: part.scene.stamps ? fs.readFileSync(STAMP_FONT) : null };
+}
+
+/** The video inputs of a part with their files, and the size they share. `files` goes by role: { presenter, joined, pages }. */
 async function inputsOf(part, files) {
-  const inputs = Object.entries(part.inputs).map(([key, { role, first, count }]) => ({ key, file: files[role], first, count }));
+  const inputs = Object.entries(part.inputs).filter(([key]) => key !== 'page').map(([key, { role, first, count }]) => ({ key, file: files[role], first, count }));
   if (inputs.some((i) => !i.file)) throw plain(NOT_READY, `no file for ${inputs.filter((i) => !i.file).map((i) => i.key).join(' and ')}`);
   const sizes = [];
   for (const { key, file } of inputs) {
@@ -54,7 +64,7 @@ async function inputsOf(part, files) {
 }
 
 /** Draws every frame of one part on the open browser. Its readers and writer are gone when it returns. */
-async function drawFrames({ bench, part, inputs, dir, attempt, signal, stopIfAsked, onProgress, beforeFrame }) {
+async function drawFrames({ bench, part, inputs, sheet, font, dir, attempt, signal, stopIfAsked, onProgress, beforeFrame }) {
   const began = performance.now();
   const { page, size } = bench;
   const timing = { decodeMs: 0, inMs: 0, drawMs: 0, outMs: 0, moments: 0 };
@@ -65,14 +75,15 @@ async function drawFrames({ bench, part, inputs, dir, attempt, signal, stopIfAsk
   const halt = () => { page.browser.close(); held.forEach((i) => i.reader?.stop()); job.writer?.stop(); };
   signal?.addEventListener('abort', halt, { once: true });
   try {
-    await page.js(`host.load(${JSON.stringify(part)})`);
     for (const input of held) input.reader = frameReader(input.file, { first: input.first, count: input.count, ...size });
     job.writer = partWriter(file, size);
     bench.job = {
-      input: (key, n) => held.find((i) => i.key === key && i.n === n)?.frame ?? null,
+      input: (key, n) => ({ page: sheet?.data, font }[key] ?? held.find((i) => i.key === key && i.n === n)?.frame ?? null),
       output: (k, body) => job.writer.write(body).catch((error) => { job.problem = error; throw error; }),
       expected: () => job.awaited,
     };
+    const extras = { ...(sheet ? { page: { width: sheet.width, height: sheet.height } } : {}), ...(font ? { font: true } : {}) };
+    await page.js(`host.load(${JSON.stringify(part)}, ${JSON.stringify(extras)})`);
     const moments = page.software ? Math.min(part.moments, SOFTWARE_MOMENTS) : part.moments;
 
     for (let k = 0; k < part.frames; k += 1) {
@@ -123,12 +134,13 @@ async function renderNow({ parts, files, dir, signal = jobSignal(), onProgress =
       stopIfAsked();
       try {
         const { inputs, size } = await inputsOf(part, files);
+        const extras = await extrasOf(part, files);
         if (bench && (bench.size.width !== size.width || bench.size.height !== size.height)) await drop();
         if (!bench) {
           if (!(await memoryFree({ freeMb, memoryWaitMs, memoryPollMs, signal }))) return fail('Not enough free memory on this computer for the effects.', 'memory stayed low', attempt - 1);
           bench = await openDrawing({ size, forceSoftware, launch });
         }
-        return { ...(await drawFrames({ bench, part, inputs, dir, attempt, signal, stopIfAsked, onProgress, beforeFrame })), attempts: attempt };
+        return { ...(await drawFrames({ bench, part, inputs, ...extras, dir, attempt, signal, stopIfAsked, onProgress, beforeFrame })), attempts: attempt };
       } catch (error) {
         await drop(); // whatever state the browser is in, the next try or part starts a new one
         stopIfAsked();

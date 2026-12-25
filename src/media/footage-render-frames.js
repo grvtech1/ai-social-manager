@@ -1,7 +1,7 @@
 // Raw frames in and out of FFmpeg for the effects render, one at a time (the pipes hold FFmpeg back), with the colour
 // matrix said outright both ways, so a picture nothing touched comes back with the values it had.
 import { spawn } from 'node:child_process';
-import { locateFfmpeg } from './ffmpeg.js';
+import { locateFfmpeg, probe } from './ffmpeg.js';
 import { FPS } from '../footage-fx/frames.js';
 
 const EXACT = 'flags=lanczos+accurate_rnd+full_chroma_int';
@@ -54,6 +54,17 @@ export function frameReader(file, { first, count, width, height }) {
   }
   const each = frames();
   return { next: async () => (await each.next()).value ?? null, stop };
+}
+
+/** A still picture (a captured page) as RGBA, at its own size: { data, width, height }. */
+export async function stillPicture(file) {
+  const stream = (await probe(file)).streams.find((s) => s.codec_type === 'video');
+  const { child, closed } = start(['-i', file, '-map', '0:v:0', '-frames:v', '1', '-vf', 'format=rgba', '-f', 'rawvideo', '-'], ['ignore', 'pipe', 'pipe']);
+  const chunks = [];
+  for await (const chunk of child.stdout) chunks.push(chunk);
+  const problem = await closed;
+  if (problem) throw new Error(problem);
+  return { data: Buffer.concat(chunks), width: stream.width, height: stream.height };
 }
 
 /** The part's file, written frame by frame. write() waits while FFmpeg is busy; end() throws what FFmpeg said. */
