@@ -143,4 +143,5 @@ export const PIC = Object.freeze({
   }),
   videosLink: 'Picture posts',
   videosLinkWaiting: 'Picture posts ({n} wait for you)',
+  videosLinkWaitingOne: 'Picture posts (1 waits for you)',
 });

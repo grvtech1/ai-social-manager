@@ -1,0 +1,69 @@
+/* UI3 step 9: Picture posts. The post is the screen: the stored 4:5 picture large and still, the strip of slides, the caption as posted, one next step.
+   Light surfaces only; tokens from tokens.css; every class starts with pic- (all v5 stylesheets load together); no inline styles (the CSP blocks them). */
+.pic-page { padding-bottom: 24px; }
+.pic-page .btn { min-height: var(--ctl); }
+.pic-crumb { margin: 0 0 4px; }
+.pic-vwrap { display: flex; justify-content: flex-end; margin: 0 0 4px; }
+.pic-vlink { display: inline-flex; align-items: center; min-height: 44px; font-size: var(--fs-body); }
+
+/* the list: a queue, one row for each post, the one next step on the right */
+.pic-rows { display: grid; list-style: none; border-radius: 18px; background: var(--card); box-shadow: var(--sh); }
+.pic-row { position: relative; display: grid; grid-template-columns: 56px minmax(0, 1fr) auto; align-items: center; gap: 4px 14px; min-width: 0; padding: 8px 14px 8px 8px; }
+.pic-row + .pic-row { border-top: 1px solid var(--line); }
+.pic-thumb-box { grid-row: 1 / span 2; display: block; aspect-ratio: 4 / 5; border-radius: 8px; overflow: hidden; background: var(--well); box-shadow: 0 0 0 1px rgba(17,17,17,.08); }
+.pic-thumb-box img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.pic-thumb-none { display: block; width: 100%; height: 100%; background: var(--cream); border: 1px dashed var(--dash-soft); border-radius: 8px; }
+.pic-name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; align-self: end; font-size: var(--fs-body); font-weight: 700; line-height: 1.3; overflow-wrap: anywhere; }
+.pic-m { grid-column: 2; align-self: start; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-width: 0; font-size: var(--fs-help); color: var(--muted); }
+.pic-m .chip { background: var(--well); color: var(--ink2); }
+.pic-m .chip.ok { background: var(--ok-bg); color: var(--green); }
+.pic-m .chip.warn { background: var(--warn-bg); color: var(--warn-ink); }
+.pic-m .chip.bad { background: var(--red-bg); color: var(--red); }
+.pic-m .chip.run { background: var(--run-bg); color: var(--link); }
+.pic-line { color: var(--warn-ink); font-weight: 700; }
+.pic-go { grid-column: 3; grid-row: 1 / span 2; display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 14px; border: 1.5px solid var(--ctl-line); border-radius: 12px; font-size: var(--fs-body); font-weight: 700; }
+.pic-go::after { content: ''; position: absolute; inset: 0; border-radius: 18px; }
+.pic-row:hover .pic-go { border-color: var(--ink); }
+.pic-go:focus-visible { outline: none; }
+.pic-go:focus-visible::after { outline: 3px solid var(--blue); outline-offset: 2px; }
+.pic-cap { margin: 12px 0 0; font-size: var(--fs-help); text-align: center; }
+
+/* one post: the strip, the picture, the side. Wide: the strip stands left of the picture; narrow: one column, the strip below the picture */
+.pic-post { display: grid; grid-template-columns: 88px minmax(0, 540px) minmax(300px, 1fr); grid-template-areas: "strip stage side"; gap: 20px; align-items: start; margin-top: 8px; }
+.pic-stage { grid-area: stage; container: pic / inline-size; min-width: 0; display: grid; gap: 10px; }
+.pic-stage:focus-visible { outline: 3px solid var(--blue); outline-offset: 4px; border-radius: 14px; }
+.pic-frame { position: relative; width: 100%; aspect-ratio: 4 / 5; border-radius: 14px; overflow: hidden; background: var(--well); box-shadow: var(--sh); }
+.pic-img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.pic-frame.is-dimmed .pic-img { opacity: .4; }
+.pic-frame.is-empty { display: grid; place-items: center; padding: 20px; background: var(--cream); border: 1.5px dashed var(--dash); box-shadow: none; }
+.pic-none { margin: 0; text-align: center; font-weight: 700; color: var(--muted); }
+.pic-draw { position: absolute; left: 12px; right: 12px; bottom: 12px; margin: 0; padding: 10px 14px; border-radius: 12px; background: var(--yellow); color: var(--ink); font-weight: 700; text-align: center; box-shadow: 0 0 0 1.5px var(--ink); }
+.pic-nav { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 10px; }
+.pic-count { margin: 0; text-align: center; font-weight: 700; font-variant-numeric: tabular-nums; }
+.pic-arrow { min-width: 44px; justify-content: center; }
+@container pic (max-width: 340px) { .pic-navtxt { display: none; } }
+@container pic (min-width: 480px) { .pic-count { font-size: 17px; } }
+
+.pic-strip { grid-area: strip; display: grid; gap: 8px; list-style: none; max-height: 700px; overflow-y: auto; padding: 4px; }
+.pic-thumb { display: block; width: 72px; aspect-ratio: 4 / 5; padding: 0; border-radius: 10px; overflow: hidden; background: var(--well); border: 2px solid transparent; box-shadow: 0 0 0 1px rgba(17,17,17,.12); }
+.pic-thumb img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.pic-thumb:hover { border-color: var(--ctl-line); }
+.pic-thumb[aria-current="true"] { border-color: var(--ink); box-shadow: 0 0 0 3px var(--yellow); }
+.pic-thumb:focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }
+.pic-broken { visibility: hidden; }
+
+.pic-side { grid-area: side; min-width: 0; padding: 18px; border-radius: 22px; background: var(--card); box-shadow: var(--sh); display: grid; gap: 14px; align-content: start; }
+.pic-h { margin: 0 0 6px; font-size: var(--fs-help); font-weight: 900; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+.pic-cap-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--fs-body); line-height: 1.5; }
+.pic-note { margin: 0; padding: 10px 12px; border-radius: 12px; background: var(--warn-bg); color: var(--warn-ink); font-size: var(--fs-help); overflow-wrap: anywhere; }
+
+@media (max-width: 1100px) {
+  .pic-post { grid-template-columns: minmax(0, 540px); grid-template-areas: "stage" "strip" "side"; justify-content: center; gap: 14px; }
+  .pic-strip { display: flex; max-height: none; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x mandatory; padding: 4px 4px 8px; }
+  .pic-thumb { flex: none; width: 56px; scroll-snap-align: center; }
+}
+@media (max-width: 640px) {
+  .pic-page { padding-left: 16px; padding-right: 16px; }
+  .pic-side { padding: 16px; border-radius: 18px; }
+  .pic-frame { border-radius: 10px; }
+}

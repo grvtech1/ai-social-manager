@@ -1,0 +1,86 @@
+// UI3 step 9: one picture post (#/pictures/<id>). Browser only: it reads the post, draws the pure views and hands presses to the wires.
+// Opening reads with GET and sends nothing. While the app draws or posts it, the page asks again every few seconds and keeps the last good slides
+// on screen (dimmed). Everything he sees comes through the escaping views; no inline style or script.
+import { api } from '../../../v2/core/dom.js';
+import { parseHash } from '../../../v2/core/route-parse.js';
+import { createRedraw } from '../../core/redraw.js';
+import { PIC } from '../../strings/en.pictures.js';
+import { isPostId, loadPost } from './pictures.api.js';
+import { pictureModel } from './picture.model.js';
+import { pictureError, pictureLoading, picturePlain, pictureView } from './picture.view.js';
+import { wireSlides } from './picture.slides.wire.js';
+
+const POLL_MS = 3000;
+const why = (err) => [err?.message ?? String(err), err?.hint].filter(Boolean).join(' ');
+
+export async function mountPicture(view, id) {
+  if (!isPostId(id)) {
+    view.innerHTML = String(picturePlain(PIC.noId));
+    view.removeAttribute('aria-busy');
+    return () => {};
+  }
+  const stop = new AbortController();
+  const draw = createRedraw(view, document);
+  let raw = null; // the last detail the server gave
+  let model = null;
+  let keep = []; // the last good slides: shown, dimmed, while the post is drawn again
+  let active = 0;
+  let timer = null;
+  const still = () => !stop.signal.aborted && parseHash(window.location.hash)?.name === 'pictures' && parseHash(window.location.hash).rest[0] === id;
+
+  const slides = wireSlides({ view, at: () => active, slides: () => model?.slides ?? [], set: (i) => { active = i; }, signal: stop.signal });
+
+  function paint() {
+    if (!model) return;
+    active = Math.min(active, Math.max(0, model.total - 1));
+    draw(String(pictureView(model, { active })));
+    view.removeAttribute('aria-busy');
+  }
+
+  /** Reads the post again. Resolves true when it was read; the page then shows it. */
+  async function read() {
+    const next = await loadPost(api, id);
+    if (!still()) return false;
+    raw = next;
+    model = pictureModel(raw, { keep });
+    if (!model.dimmed && model.total) keep = model.slides;
+    paint();
+    return true;
+  }
+
+  function schedule() {
+    clearTimeout(timer);
+    if (!still() || !raw?.job) return;
+    timer = setTimeout(async () => {
+      try { await read(); } catch { /* the last page stays; it asks again */ }
+      schedule();
+    }, POLL_MS);
+  }
+
+  async function open() {
+    view.setAttribute('aria-busy', 'true');
+    draw(String(pictureLoading()));
+    try {
+      if (await read()) schedule();
+    } catch (err) {
+      if (!still()) return;
+      draw(String(pictureError(why(err))));
+      view.removeAttribute('aria-busy');
+    }
+  }
+
+  view.addEventListener('click', (ev) => { if (ev.target.closest('[data-act="retry"]')) open(); }, { signal: stop.signal });
+  // A picture whose file is gone says so instead of showing a broken image.
+  view.addEventListener('error', (ev) => {
+    if (ev.target.tagName !== 'IMG') return;
+    if (ev.target.classList.contains('pic-img')) {
+      const frame = ev.target.parentElement;
+      frame.classList.add('is-empty');
+      frame.innerHTML = `<p class="pic-none"></p>`;
+      frame.firstChild.textContent = PIC.slide.missing;
+    } else ev.target.classList.add('pic-broken');
+  }, { capture: true, signal: stop.signal });
+
+  await open();
+  return () => { stop.abort(); clearTimeout(timer); };
+}
