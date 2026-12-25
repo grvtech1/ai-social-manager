@@ -48,6 +48,8 @@ function notes(table) {
   return html`${table.rows.some(r => r.key === 'shownInFeed') ? html`<p class="res-note">${T.shownHelp}</p>` : ''}
     ${table.trialInPair ? html`<p class="res-note">${T.trialNote}</p>` : ''}
     ${table.tooFew ? html`<p class="res-note">${fmt(T.tooFew, { n: MIN_VIEWS })}</p>` : ''}
+    ${table.unknownSize ? html`<p class="res-note">${T.unknownSize}</p>` : ''}
+    ${table.lengthNote ? html`<p class="res-note">${T.lengthNote}</p>` : ''}
     ${table.mixedAge ? html`<p class="res-note">${T.mixedAge}</p>` : ''}`;
 }
 
@@ -58,7 +60,7 @@ function folds(table, { drafts, now }) {
 
 function platformView(table, state) {
   return html`<section class="res-same">${table.anyReading ? html`${tableView(table)}${notes(table)}`
-    : html`<h4 class="res-name res-${table.platform}">${names[table.platform]}</h4><p>${fmt(T.noneAtAge, { age: T.ages[table.hours] })}</p>`}
+    : html`<h4 class="res-name res-${table.platform}">${names[table.platform]}</h4><p>${table.posts.every(p => !p.availableHours.includes(table.hours)) ? fmt(T.bothYoung, { age: T.ages[table.hours] }) : fmt(T.noneAtAge, { age: T.ages[table.hours] })}</p>`}
     ${folds(table, state)}</section>`;
 }
 
@@ -67,8 +69,8 @@ function agePicker(hours) {
     html`<button type="button" aria-pressed="${String(h === hours)}" data-hours="${h}">${T.ages[h]}</button>`)}</div>`;
 }
 
-function reasons({ results, unsupported, titles }) {
-  return html`${results.length ? '' : html`<p>${titles.map((t, i) => html`${i ? ' · ' : ''}<b${lang(t)}>${t}</b>`)}</p>`}${unsupported.includes('facebook') ? html`<p class="res-note">${T.facebook}</p>` : ''}
+function reasons({ results, unsupported, titles, missing = [] }) {
+  return html`${missing.map(platform => html`<p class="res-note">${fmt(T.partial, { platform: names[platform] })}</p>`)}${missing.length ? html`<button type="button" class="btn" data-compare-retry>${T.retry}</button>` : ''}${results.length ? '' : html`<p>${titles.map((t, i) => html`${i ? ' · ' : ''}<b${lang(t)}>${t}</b>`)}</p>`}${unsupported.includes('facebook') ? html`<p class="res-note">${T.facebook}</p>` : ''}
     ${!results.length && !unsupported.length ? html`<p>${R.all.noShared}</p>` : ''}`;
 }
 
@@ -82,7 +84,7 @@ function noticeView(notice) {
 export function compareBody(state) {
   if (state.phase === 'loading') return html`<p class="res-note" role="status">${T.loading}</p>`;
   if (state.phase === 'failed') return html`<p role="status">${T.failed}</p><button type="button" class="btn" data-compare-retry>${T.retry}</button>`;
-  const tables = state.results.map(r => atAge(r.data, state.hours));
+  const tables = state.results.map(r => atAge(r.data, state.hours, state.lengths?.[r.platform] ?? r.lengths));
   return html`${state.results.length ? html`<p class="res-note">${T.intro}</p>${agePicker(state.hours)}` : ''}
     ${noticeView(state.notice)}${reasons(state)}${tables.map(t => platformView(t, state))}
     ${state.results.length ? html`<p class="res-caution">${fmt(T.sample, { n: MIN_SAMPLE })}</p>` : ''}`;

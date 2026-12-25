@@ -21,6 +21,22 @@ export function createCompare({ view, posts, api, put, draw, live }) {
   const paint = () => put('#res-compare-body', draw(() => compareBody(state)));
   const focus = selector => view.querySelector(selector)?.focus();
 
+  /** What a good answer changes: the readings, the platforms that did not come, and when it was drawn. */
+  const arrived = loaded => ({ results: loaded.results, missing: loaded.missing, now: Date.now() });
+
+  /** Text typed in an open fold is kept in the drafts before every repaint, so the fold stays open with it. `except`: the fold just sent. */
+  function keepTyped(except = null) {
+    const drafts = { ...state.drafts };
+    for (const form of view.querySelectorAll('form[data-add]')) {
+      const plan = form.closest('details')?.open ? planFor(form) : null;
+      if (plan && draftKey(plan) !== except) drafts[draftKey(plan)] = { errors: [], ...drafts[draftKey(plan)], ...readForm(form) };
+    }
+    set({ drafts });
+  }
+
+  /** Where the focus goes inside the fold he used. */
+  const inFold = (plan, what) => `form[data-post="${plan.postId.replaceAll('"', '\\"')}"] ${what}`;
+
   async function load(mine, plan) {
     const loaded = await loadComparisons(api, plan);
     if (stale(mine)) return null;
@@ -30,14 +46,14 @@ export function createCompare({ view, posts, api, put, draw, live }) {
   async function open(picked) {
     const mine = ++token;
     const plan = pairPlan(posts, picked);
-    state = { phase: plan.shared.length ? 'loading' : 'ready', plan, titles: plan.titles, results: [], unsupported: plan.unsupported, hours: 24, drafts: {}, notice: null, now: Date.now() };
+    state = { phase: plan.shared.length ? 'loading' : 'ready', plan, titles: plan.titles, results: [], unsupported: plan.unsupported, missing: [], lengths: Object.fromEntries(plan.shared.map(s => [s.platform, s.lengths])), hours: 24, drafts: {}, notice: null, now: Date.now() };
     if (put('#res-compare', draw(compareShell))) paint();
     focus('#res-compare-title');
     if (!plan.shared.length) return;
     const loaded = await load(mine, plan);
     if (!loaded) return;
     state = loaded.failed ? { ...state, phase: 'failed' }
-      : { ...state, phase: 'ready', results: loaded.results, hours: defaultHours(loaded.results.map(r => r.data)), now: Date.now() };
+      : { ...state, ...arrived(loaded), phase: 'ready', hours: defaultHours(loaded.results.map(r => r.data)) };
     paint();
   }
 
@@ -51,17 +67,19 @@ export function createCompare({ view, posts, api, put, draw, live }) {
   async function retry() {
     const mine = ++token;
     const fresh = state.results.length === 0;
+    keepTyped();
     set({ phase: fresh ? 'loading' : state.phase, notice: null });
     paint();
     const loaded = await load(mine, state.plan);
     if (!loaded) return;
     if (loaded.failed) set(fresh ? { phase: 'failed' } : { notice: { kind: 'retry', text: T.add.refreshFailed } });
-    else set({ phase: 'ready', results: loaded.results, hours: fresh ? defaultHours(loaded.results.map(r => r.data)) : state.hours, now: Date.now() });
+    else set({ ...arrived(loaded), phase: 'ready', hours: fresh ? defaultHours(loaded.results.map(r => r.data)) : state.hours });
     paint();
     focus('#res-compare-title');
   }
 
   function showAge(hours) {
+    keepTyped(); // before the age changes: the folds on show are still the old age's
     set({ hours });
     paint();
     focus(`[data-hours="${hours}"]`);
@@ -92,16 +110,23 @@ export function createCompare({ view, posts, api, put, draw, live }) {
     sending = false;
     if (stale(mine)) return;
     if (!saved.ok) {
+      keepTyped();
       withDraft(plan, { ...raw, errors: [], message: saved.message });
+      if (saved.uncertain) { // the line was lost: it may be saved, so look again
+        const loaded = await load(mine, state.plan);
+        if (!loaded) return;
+        if (!loaded.failed) set(arrived(loaded));
+      }
       paint();
-      focus('.res-add [role="alert"]');
+      focus(inFold(plan, '[role="alert"]'));
       return;
     }
     withoutDraft(plan);
     const loaded = await load(mine, state.plan);
     if (!loaded) return;
     if (loaded.failed) set({ notice: { kind: 'retry', text: T.add.refreshFailed } });
-    else set({ results: loaded.results, notice: { kind: 'ok', text: T.add.saved }, now: Date.now() });
+    else set({ ...arrived(loaded), notice: { kind: 'ok', text: T.add.saved } });
+    keepTyped(draftKey(plan)); // what he typed meanwhile in the other fold stays; the fold just saved starts empty
     paint();
     focus('#res-compare-notice');
   }
@@ -115,9 +140,10 @@ export function createCompare({ view, posts, api, put, draw, live }) {
     set({ notice: null }); // the last answer is old now
     const { errors, body } = checkEntry(plan, raw);
     if (errors.length) {
+      keepTyped();
       withDraft(plan, { ...raw, errors });
       paint();
-      focus(errors.some(e => e.field !== 'form') ? '[aria-invalid="true"]' : '.res-add [role="alert"]');
+      focus(inFold(plan, errors.some(e => e.field !== 'form') ? '[aria-invalid="true"]' : '[role="alert"]'));
       return true;
     }
     send(plan, raw, body, form);

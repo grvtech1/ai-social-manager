@@ -184,7 +184,7 @@ test('Results: two posts at the same age, in a real browser', { skip, timeout: 4
     assert.equal(await active(page), 'shownInFeed');
     assert.equal(await page.evalJs(`document.querySelector(${JSON.stringify(box(`${TWO}-yt`, 'shownInFeed'))}).value`), '12x');
     assert.deepEqual(writes(), []);
-    assert.ok((await body(page)).includes('enter a number, 0 or more'));
+    assert.ok((await body(page)).includes('Digits only, for example 2400'));
     await shot('results-compare-error-1440');
     await fill(page, `${TWO}-yt`, 'shownInFeed', '900');
     await page.evalJs(`(() => { const b = document.querySelector('form[data-post="${TWO}-yt"] [type=submit]'); b.click(); b.click(); })()`);
@@ -198,7 +198,7 @@ test('Results: two posts at the same age, in a real browser', { skip, timeout: 4
   await t.test('a past check-in asks for the age of the post; a wrong age is told next to the box; then it saves', async () => {
     await click(page, fold(`${ONE}-yt`));
     await click(page, box(`${ONE}-yt`, 'stayedPct'));
-    await type(page, '40');
+    await type(page, '40%');
     await page.key('Enter', 'Enter', 13);
     await page.wait('document.querySelector("[aria-invalid=true]") !== null');
     assert.equal(await active(page), 'readingAgeHours');

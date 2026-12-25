@@ -11,8 +11,9 @@ export function createAllVideos({ view, posts, draw, api, live }) {
   let picked = [];
   let comparing = false; // the bar of the two picks is hidden while their comparison is open: it would lie over the numbers
   const put = (id, markup) => {
-    if (markup === null) return false;
-    view.querySelector(id).innerHTML = markup;
+    const place = view.querySelector(id);
+    if (markup === null || !place) return false; // the page was drawn again meanwhile: nothing to draw into
+    place.innerHTML = markup;
     return true;
   };
   const comparison = createCompare({ view, posts, api, put, draw, live });

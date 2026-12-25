@@ -108,3 +108,20 @@ test('on the page: two picks close the other boxes, Compare fills its place and 
   assert.equal(part('#res-all-title').focused, 1);
   stop();
 });
+
+test('an answer that comes after the place for it is gone does not throw', async () => {
+  const { createAllVideos } = await import('../public/v5/features/results/all.page.js');
+  const posts = [post(1, 'youtube', 1), post(2, 'youtube', 2)];
+  const side = id => ({ id, title: 'Clip', platform: 'youtube', publishedAt: posts[0].publishedAt, trial: null, tracked: false, currentHours: null, availableHours: [24] });
+  const answer = { a: side('youtube1'), b: side('youtube2'), checkIns: [24, 72, 168].map(hours => ({ hours, a: {}, b: {} })) };
+  let gone = false;
+  const view = { querySelector: () => (gone ? null : { innerHTML: '', focus() {} }), querySelectorAll: () => [] };
+  const click = createAllVideos({ view, posts, draw: render => String(render()), api: async () => answer, live: () => true });
+  const press = (sel, el = {}) => click({ closest: s => (s === sel ? el : null) });
+  press('[data-pick]', { dataset: { pick: 'v1' } });
+  press('[data-pick]', { dataset: { pick: 'v2' } });
+  press('[data-compare]');
+  gone = true; // the page was drawn again before the answer came
+  await new Promise(r => setTimeout(r, 20));
+  assert.doesNotThrow(() => press('[data-compare-close]'));
+});

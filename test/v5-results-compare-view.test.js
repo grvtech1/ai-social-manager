@@ -160,3 +160,21 @@ test('a long real title: the column name holds it in two lines (a class), the wh
   const out = String(compareBody(state([data])));
   assert.match(out, new RegExp('<span class="res-title" title="' + long + '"[^>]*>' + long + '</span>'));
 });
+
+test('a post of unknown size and an average watch time between different lengths each say why nobody leads', () => {
+  const skip = value => ({ reels_skip_rate: reading(value, 24) });
+  const unknown = answer(at(24, skip(30), skip(60)), { platform: 'instagram' }, { platform: 'instagram' });
+  const out = text(compareBody(state([unknown])));
+  assert.ok(out.includes(S.unknownSize));
+  assert.ok(!out.includes(fmt(S.tooFew, { n: 100 })));
+  const length = (a, b) => text(compareBody({ ...state([answer(at(24, { averageViewDuration: reading(20, 24), views: reading(900, 24) }, { averageViewDuration: reading(10, 24), views: reading(900, 24) }))]), lengths: { youtube: [a, b] } }));
+  assert.ok(length(30, 45).includes(S.lengthNote));
+  assert.ok(!length(30, 30).includes(S.lengthNote));
+});
+
+test('two posts that are both too young say they are not that old yet; a platform that could not load says so with Try again', () => {
+  const young = text(compareBody(state([answer(at(24, {}, {}), { availableHours: [] }, { availableHours: [] })])));
+  assert.ok(young.includes(fmt(S.bothYoung, { age: S.ages[24] })));
+  const partial = String(compareBody(state([answer(at(24, { views: reading(500, 24) }, { views: reading(200, 24) }))], { missing: ['instagram'] })));
+  assert.ok(text(partial).includes(fmt(S.partial, { platform: 'Instagram' })) && partial.includes('data-compare-retry') && partial.includes('<table'));
+});

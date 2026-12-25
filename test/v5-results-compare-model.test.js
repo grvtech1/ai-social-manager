@@ -7,7 +7,7 @@ import { checkEntry, entryPlan } from '../public/v5/features/results/compare.ent
 
 const T0 = Date.parse('2026-12-20T00:00:00Z');
 const HOUR = 3_600_000;
-const row = (id, platform, contentId = 'v' + id) => ({ id: platform + id, contentId, title: 'Clip ' + id, platform, publishedAt: new Date(T0 - id * 86400000).toISOString(), sample: false });
+const row = (id, platform, contentId = 'v' + id) => ({ id: platform + id, contentId, title: 'Clip ' + id, platform, publishedAt: new Date(T0 - id * 86400000).toISOString(), sample: false, durationSeconds: 20 + id });
 const reading = (value, ageHours, source = 'api') => ({ value, ageHours, source });
 const side = (id, extra = {}) => ({ id, title: 'Clip ' + id, platform: 'youtube', publishedAt: new Date(T0 - 10 * 86400000).toISOString(), trial: null, tracked: false,
   currentHours: null, availableHours: [24, 72, 168], ...extra });
@@ -21,6 +21,8 @@ test('the pair: the newest post of each video on every platform both are on; onl
   assert.deepEqual(plan.titles, ['Clip 1', 'Clip 2']);
   assert.deepEqual(plan.shared.map(s => [s.platform, s.a, s.b]), [['youtube', 'youtube1', 'youtube2'], ['instagram', 'instagram1', 'instagram2']]);
   assert.deepEqual(plan.unsupported, ['facebook']);
+  assert.deepEqual(plan.shared.map(s => s.lengths), [[21, 22], [21, 22]], 'the length of each video comes with the pair');
+  assert.deepEqual(pairPlan([{ ...row(1, 'youtube'), durationSeconds: undefined }, row(2, 'youtube')], ['v1', 'v2']).shared[0].lengths, [null, 22]);
   const none = pairPlan([row(1, 'youtube'), row(2, 'instagram')], ['v1', 'v2']);
   assert.deepEqual([none.shared, none.unsupported], [[], []]);
 });
@@ -50,7 +52,7 @@ test('no reading is said as no reading, never zero; a post that is too young say
 test('rows: YouTube starts with Shown in feed; rows nobody has are left out; Instagram skip rate counts lower as better', () => {
   const yt = atAge(answer(check({ shownInFeed: reading(900, 24), shares: reading(3, 24) }, { shownInFeed: reading(400, 24) })), 24);
   assert.deepEqual(yt.rows.map(r => r.key), ['shownInFeed', 'shares']);
-  const ig = (key, a, b) => atAge({ a: side('a', { platform: 'instagram' }), b: side('b', { platform: 'instagram' }), checkIns: check({ [key]: reading(a, 24) }, { [key]: reading(b, 24) }) }, 24);
+  const ig = (key, a, b) => atAge({ a: side('a', { platform: 'instagram' }), b: side('b', { platform: 'instagram' }), checkIns: check({ [key]: reading(a, 24), views: reading(500, 24) }, { [key]: reading(b, 24), views: reading(500, 24) }) }, 24);
   assert.equal(cells(ig('reels_skip_rate', 30, 40), 'reels_skip_rate').ahead, 'a');
   assert.equal(cells(ig('reach', 300, 400), 'reach').ahead, 'b');
   assert.equal(cells(ig('ig_reels_avg_watch_time', 6400, 7000), 'ig_reels_avg_watch_time').a.value, 6400);
@@ -115,6 +117,7 @@ test('the numbers are checked before they are sent, and what is sent is exactly 
   assert.equal(checkEntry(p, { values: { shownInFeed: '', stayedPct: '  ' } }).errors[0].field, 'form');
   const bad = field => checkEntry(p, { values: { [field[0]]: field[1] } }).errors[0];
   assert.equal(bad(['shownInFeed', '-1']).field, 'shownInFeed');
+  assert.ok(bad(['shownInFeed', '1.2K']).message.includes('Digits only, for example 2400'));
   assert.equal(bad(['shownInFeed', '3.5']).field, 'shownInFeed');
   assert.equal(bad(['shownInFeed', 'abc']).field, 'shownInFeed');
   assert.equal(bad(['stayedPct', '101']).field, 'stayedPct');
@@ -132,4 +135,52 @@ test('a past check-in needs the age of the post when it was read: inside the win
   assert.deepEqual(send('26').body, { hours: 24, readingAgeHours: 26, values: { shownInFeed: 10 } });
   const young = entryPlan(side('a', { currentHours: 72, availableHours: [24, 72], publishedAt: new Date(T0 - 25 * HOUR).toISOString() }), 24, {}, T0);
   assert.equal(checkEntry(young, { values: { shownInFeed: '10' }, readingAgeHours: '30' }).errors[0].field, 'readingAgeHours', 'not in the future');
+});
+
+const ig = (a, b) => ({ a: side('a', { platform: 'instagram' }), b: side('b', { platform: 'instagram' }), checkIns: check(a, b) });
+test('a post whose size is not known: nobody is ahead, and it is not said as too few views', () => {
+  const skip = value => ({ reels_skip_rate: reading(value, 24) });
+  const none = atAge(ig(skip(30), skip(60)), 24);
+  assert.deepEqual([cells(none, 'reels_skip_rate').ahead, none.unknownSize, none.tooFew], [null, true, false]);
+  const one = atAge(ig({ ...skip(30), views: reading(900, 24) }, skip(60)), 24);
+  assert.deepEqual([cells(one, 'reels_skip_rate').ahead, one.unknownSize], [null, true]);
+  const known = atAge(ig({ ...skip(30), reach: reading(900, 24) }, { ...skip(60), views: reading(800, 24) }), 24);
+  assert.deepEqual([cells(known, 'reels_skip_rate').ahead, known.unknownSize], ['a', false]);
+});
+
+test('close numbers name nobody: the shown numbers are equal, or the gap is under 2% of the larger one', () => {
+  const at = (a, b, key = 'views') => cells(atAge(answer(check({ views: reading(900, 24), [key]: reading(a, 24) }, { views: reading(900, 24), [key]: reading(b, 24) })), 24), key).ahead;
+  assert.equal(at(1000, 1001), null);
+  assert.equal(at(1000, 1019), null);
+  assert.equal(at(1000, 1030), 'b');
+  assert.equal(at(30.04, 30.01, 'stayedToWatchPct'), null, 'both read 30');
+  assert.equal(at(30, 35, 'stayedToWatchPct'), 'b');
+  assert.equal(at(0, 5, 'shares'), 'b');
+});
+
+test('average watch time in seconds says nobody is ahead unless both videos are known to be the same length', () => {
+  const data = answer(check({ averageViewDuration: reading(20, 24), views: reading(900, 24) }, { averageViewDuration: reading(10, 24), views: reading(900, 24) }));
+  const lead = lengths => cells(atAge(data, 24, lengths), 'averageViewDuration').ahead;
+  assert.equal(lead([30, 30]), 'a');
+  assert.equal(lead([30, 45]), null, 'the lengths differ');
+  assert.equal(lead([30, null]), null, 'a length is not known');
+  assert.equal(lead(undefined), null);
+  assert.equal(atAge(data, 24, [30, 45]).lengthNote, true);
+  assert.equal(atAge(data, 24, [30, 30]).lengthNote, false);
+});
+
+test('numbers copied from Studio: plain thousands groups and a % on the percent boxes are read; anything unclear is refused', () => {
+  const p = plan({ currentHours: 24 });
+  const sent = (name, text) => checkEntry(p, { values: { [name]: text } });
+  assert.equal(sent('shownInFeed', '2,400').body.values.shownInFeed, 2400);
+  assert.equal(sent('shownInFeed', '1,20,000').body.values.shownInFeed, 120000);
+  assert.equal(sent('shownInFeed', '1,234,567').body.values.shownInFeed, 1234567);
+  assert.equal(sent('stayedPct', '35%').body.values.stayedPct, 35);
+  assert.equal(sent('stayedPct', '33.4 %').body.values.stayedPct, 33.4);
+  for (const text of ['35,5', '1.2K', '2,40', '12,34,5', '-1', '12 3', ',5', '5,']) {
+    const out = sent('shownInFeed', text);
+    assert.equal(out.body, null, text);
+    assert.ok(out.errors[0].message.includes('Digits only, for example 2400'), text);
+  }
+  assert.equal(sent('shownInFeed', '5%').body, null, 'a % belongs to the percent boxes only');
 });

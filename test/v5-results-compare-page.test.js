@@ -19,11 +19,11 @@ const wait = () => new Promise(r => setTimeout(r, 0));
 const later = () => { let done; const promise = new Promise(r => { done = r; }); return { promise, done }; };
 
 /** A page with only what the comparison touches: places by id, a log of focus, and form boxes. */
-function page({ api, live = () => true, list = posts } = {}) {
+function page({ api, live = () => true, list = posts, forms = () => [] } = {}) {
   const parts = new Map();
   const focusLog = [];
   const part = id => { if (!parts.has(id)) parts.set(id, { innerHTML: '', focused: 0, focus() { this.focused += 1; focusLog.push(id); } }); return parts.get(id); };
-  const view = { querySelector: sel => (sel.startsWith('#') ? part(sel) : { focus: () => focusLog.push(sel) }), querySelectorAll: () => [] };
+  const view = { querySelector: sel => (sel.startsWith('#') ? part(sel) : { focus: () => focusLog.push(sel) }), querySelectorAll: sel => (sel === 'form[data-add]' ? forms() : []) };
   const put = (id, markup) => { if (markup === null) return false; part(id).innerHTML = markup; return true; };
   const draw = render => String(render());
   const cmp = createCompare({ view, posts: list, api, draw, put, live: () => live() });
@@ -137,7 +137,7 @@ test('a wrong number is not sent: the text stays, the fold stays open, and the b
   p.cmp.submit(form({ shownInFeed: '12x', stayedPct: '', readingAgeHours: '26' }));
   assert.equal(calls.filter(c => c[0] === 'POST').length, 0);
   assert.ok(p.body().includes('value="12x"') && p.body().includes('aria-invalid="true"') && p.body().includes('res-add" open'));
-  assert.deepEqual(p.focusLog.at(-1), '[aria-invalid="true"]');
+  assert.deepEqual(p.focusLog.at(-1), 'form[data-post="youtube1"] [aria-invalid="true"]', 'the focus goes to the fold he used');
 });
 
 test('Save numbers sends exactly what the route reads, then draws the pair again from the server and says it was saved', async () => {
@@ -181,15 +181,17 @@ test('a refused save keeps what was typed, shows the server sentence, and takes 
   p.cmp.submit(form({ shownInFeed: '5', readingAgeHours: '26' }));
   await wait(); await wait();
   assert.ok(p.body().includes('The reading must be from 15.6 to 32.4 hours after posting.') && p.body().includes('value="5"'));
-  assert.deepEqual(p.focusLog.at(-1), '.res-add [role="alert"]');
+  assert.deepEqual(p.focusLog.at(-1), 'form[data-post="youtube1"] [role="alert"]');
 });
 
-test('a save that never reached the server says the numbers could not be saved, and keeps the text', async () => {
-  const { api } = numbersApi({ save: () => { throw new TypeError('Failed to fetch'); } });
+test('a save lost on the way may have been saved: the transport sentence is shown, what was typed stays, and the pair is read once more', async () => {
+  const sentence = 'Could not reach the app. The numbers may not have been saved.';
+  const { api, calls } = numbersApi({ save: () => { throw Object.assign(new Error(sentence), { code: 'offline' }); } });
   const p = await open(api);
   p.cmp.submit(form({ shownInFeed: '5', readingAgeHours: '26' }));
   await wait(); await wait();
-  assert.ok(p.body().includes(S.add.saveFailed) && p.body().includes('value="5"'));
+  assert.ok(p.body().includes(sentence) && !p.body().includes(S.add.saveFailed) && p.body().includes('value="5"'));
+  assert.equal(calls.filter(c => c[0] === 'GET').length, 2, 'the comparison is loaded once more, to see whether it is there');
 });
 
 test('saved, but the refresh fails: it says so and offers Try again; a save answered after the pair changed paints nothing', async () => {
@@ -217,4 +219,44 @@ test('the api helpers: a bad shape is a failure, a server sentence for a refused
   const refused = await saveNumbers(async () => { throw Object.assign(new Error('Enter at least one number.'), { status: 400 }); }, 'p', {});
   assert.deepEqual(refused, { ok: false, message: 'Enter at least one number.' });
   assert.deepEqual(await saveNumbers(async () => { throw Object.assign(new Error('boom'), { status: 500 }); }, 'p', {}), { ok: false, message: S.add.saveFailed });
+});
+
+const openForm = (values, side, post) => ({ ...form(values, side, post), closest: sel => (sel === 'details' ? { open: true } : null) });
+
+test('text typed in another fold is kept, and the fold stays open, when the other post is saved; the saved fold starts empty', async () => {
+  const formA = openForm({ shownInFeed: '5', readingAgeHours: '26' }, 'a', 'youtube1');
+  const formB = openForm({ shownInFeed: '7', readingAgeHours: '' }, 'b', 'youtube2');
+  const { api } = numbersApi({ save: () => ({ saved: 1 }) });
+  const p = page({ api, forms: () => [formA, formB] });
+  p.cmp.open(['v1', 'v2']);
+  await wait();
+  p.cmp.submit(formA);
+  await wait(); await wait();
+  assert.ok(p.body().includes('value="7"') && p.body().includes('res-add" open'), 'what he typed for the other post is still there');
+  assert.ok(!p.body().includes('value="5"'), 'what was saved is not put back');
+});
+
+test('the age buttons and Try again keep typed text too', async () => {
+  const formB = openForm({ shownInFeed: '7' }, 'b', 'youtube2');
+  const p = page({ api: ok(answer()), forms: () => [formB] });
+  p.cmp.open(['v1', 'v2']);
+  await wait();
+  p.cmp.click({ closest: s => (s === '[data-hours]' ? { dataset: { hours: '24' } } : null) });
+  assert.ok(p.body().includes('value="7"'));
+});
+
+test('a 404 on one platform does not hide the other; every platform failing is a failure', async () => {
+  const shared = [{ platform: 'youtube', a: 'y1', b: 'y2' }, { platform: 'instagram', a: 'i1', b: 'i2' }];
+  const half = await loadComparisons(async (m, path) => { if (path.includes('i1')) throw Object.assign(new Error('Published post not found'), { status: 404 }); return answer(); }, { shared });
+  assert.deepEqual([half.failed, half.results.map(r => r.platform), half.missing], [false, ['youtube'], ['instagram']]);
+  assert.equal((await loadComparisons(async () => { throw new Error('x'); }, { shared })).failed, true);
+  const lengths = await loadComparisons(async () => answer(), { shared: [{ platform: 'youtube', a: 'y1', b: 'y2', lengths: [20, 30] }] });
+  assert.deepEqual(lengths.results[0].lengths, [20, 30]);
+});
+
+test('a lost save is told with the transport sentence and flagged; a refused one with the server sentence', async () => {
+  const lost = await saveNumbers(async () => { throw Object.assign(new Error('Could not reach the app. The numbers may not have been saved.'), { code: 'offline' }); }, 'p', {});
+  assert.deepEqual(lost, { ok: false, uncertain: true, message: 'Could not reach the app. The numbers may not have been saved.' });
+  const timeout = await saveNumbers(async () => { throw Object.assign(new Error('The app took too long.'), { code: 'timeout' }); }, 'p', {});
+  assert.deepEqual([timeout.uncertain, timeout.message], [true, 'The app took too long.']);
 });

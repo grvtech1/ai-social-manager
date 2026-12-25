@@ -7,8 +7,8 @@ const MAX_COUNT = 10_000_000_000;
 
 /** The numbers the server accepts per platform (src/analytics/post-comparison.js EDITABLE): the form name, and the metric it becomes. */
 const FIELDS = Object.freeze({
-  youtube: [{ name: 'shownInFeed', metric: 'shownInFeed', max: MAX_COUNT, whole: true }, { name: 'stayedPct', metric: 'stayedToWatchPct', max: 100, whole: false }],
-  instagram: [{ name: 'skipRate', metric: 'reels_skip_rate', max: 100, whole: false }],
+  youtube: [{ name: 'shownInFeed', metric: 'shownInFeed', max: MAX_COUNT, whole: true }, { name: 'stayedPct', metric: 'stayedToWatchPct', max: 100, whole: false, percent: true }],
+  instagram: [{ name: 'skipRate', metric: 'reels_skip_rate', max: 100, whole: false, percent: true }],
 });
 const round2 = n => Math.round(n * 100) / 100;
 /** The reading must be from 65% to 135% of the check-in age (src/analytics/snapshots.js windowOf). */
@@ -27,9 +27,16 @@ export function entryPlan(post, hours, metrics, now) {
 
 const bad = (field, message) => ({ field, message });
 
+// What Studio shows when a number is copied: plain digits, or thousands groups (2,400 and 1,20,000), then a % on the percent boxes. Nothing else.
+const PLAIN = /^(?:\d+|\d{1,3}(?:,\d{3})+|\d{1,2}(?:,\d{2})*,\d{3})(?:\.\d+)?$/;
+const numberOf = (f, text) => {
+  const plain = f.percent ? text.replace(/\s*%$/, '') : text;
+  return PLAIN.test(plain) ? Number(plain.replaceAll(',', '')) : null;
+};
+
 function fieldError(f, text) {
-  const n = Number(text);
-  if (!Number.isFinite(n) || n < 0) return bad(f.name, fmt(T.number, { label: f.label }));
+  const n = numberOf(f, text);
+  if (n === null) return bad(f.name, T.unclear);
   if (f.whole && !Number.isInteger(n)) return bad(f.name, fmt(T.whole, { label: f.label }));
   if (n > f.max) return bad(f.name, fmt(T.max, { label: f.label, max: f.max }));
   return null;
@@ -53,6 +60,6 @@ export function checkEntry(plan, raw) {
   const age = plan.needsAge ? ageError(plan, String(raw.readingAgeHours ?? '').trim()) : null;
   if (age) errors.push(age);
   if (errors.length) return { errors, body: null };
-  const body = { hours: plan.hours, values: Object.fromEntries(typed.map(t => [t.f.name, Number(t.text)])) };
+  const body = { hours: plan.hours, values: Object.fromEntries(typed.map(t => [t.f.name, numberOf(t.f, t.text)])) };
   return { errors, body: plan.needsAge ? { ...body, readingAgeHours: Number(String(raw.readingAgeHours).trim()) } : body };
 }
