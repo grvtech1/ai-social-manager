@@ -8,5 +8,8 @@ export const anchor = (firstWord, lastWord = firstWord, extra = {}) => ({
   sceneId: 's1', takeId: 'tk_a', firstWord, lastWord, from: firstWord * 0.3, to: lastWord * 0.3 + 0.2, heard: 'word', lead: 0, lag: 0, ...extra,
 });
 
-export const zoom = (id, firstWord, lastWord = firstWord, size = 'medium') => ({ id, effect: 'zoom', v: 1, anchor: anchor(firstWord, lastWord), params: { size }, by: 'owner' });
-export const whip = (id, firstWord, lastWord = firstWord) => ({ id, effect: 'whip', v: 1, anchor: anchor(firstWord, lastWord), params: {}, by: 'owner' });
+const effect = (name) => (id, firstWord, lastWord = firstWord, size = 'medium', params = {}) => ({ id, effect: name, v: 1, anchor: anchor(firstWord, lastWord), params: { size, ...params }, by: 'owner' });
+export const zoom = effect('zoom');
+export const push = effect('push');
+export const snap = effect('snap');
+export const whip = (id, firstWord, lastWord = firstWord, params = {}) => ({ id, effect: 'whip', v: 1, anchor: anchor(firstWord, lastWord), params, by: 'owner' });

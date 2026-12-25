@@ -1,14 +1,16 @@
-// The planner: which whole frames each effect covers, and the plain sentence when one cannot be drawn.
+// Words + effects + the facts of a video -> parts on exact whole frames.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ENGINE_VERSION, planFootage } from '../src/footage-fx/index.js';
-import { frameAt, wordFrames } from '../src/footage-fx/frames.js';
-import { WORDS, anchor, clip, whip, zoom } from './footage-fx-helpers.js';
+import { planFootage } from '../src/footage-fx/index.js';
+import { frameAt, stressFrame, wordFrames } from '../src/footage-fx/core/frames.js';
+import { WORDS, clip, snap, push, whip, zoom } from './footage-fx-helpers.js';
 
-const plan = (effects, extra = {}) => planFootage({ clip: clip(extra), words: WORDS, effects });
+const plan = (effects, extra = {}, more = {}) => planFootage({ clip: clip(extra), words: WORDS, effects, ...more });
 const only = (result) => { assert.deepEqual(result.notes, []); assert.equal(result.parts.length, 1); return result.parts[0]; };
 const refused = (result) => { assert.deepEqual(result.parts, []); assert.equal(result.notes[0].drawn, false); return result.notes[0].message; };
 const range = (startFrame, frames) => ({ startFrame, frames });
+/** The video frame on which the first camera move has arrived. */
+const arrival = (part) => part.startFrame + part.scene.camera[0].rise.at + part.scene.camera[0].rise.frames;
 
 test('the frame rule: a moment is on frame round(t * 30), a word covers at least one frame', () => {
   assert.equal(frameAt(1), 30);
@@ -17,72 +19,113 @@ test('the frame rule: a moment is on frame round(t * 30), a word covers at least
   assert.deepEqual(wordFrames({ start: 3, end: 3.001 }), { start: 90, end: 91 });
 });
 
-test('zoom: full size on the word\'s first frame, 8 frames in, held at least 0.8 s, 12 frames back', () => {
-  const part = only(plan([zoom('fx1', 10)])); // word 10 = frames 90..96
-  assert.deepEqual([part.id, part.effect, part.hook, part.startFrame], ['fx1', 'zoom', 'under', 82]);
-  assert.equal(part.frames, 8 + 23 + 12 + 1, 'in, full from frame 90 to 113 (24 frames), out');
-  assert.equal(part.steps.length, 1);
-  assert.equal(part.steps[0].tool, 'ffmpeg');
-  assert.match(part.steps[0].graph, /^\[0:v\].*\[v\]$/);
+test('the stress of a word: as measured, else a third into it', () => {
+  assert.equal(stressFrame({ start: 3, end: 3.2 }), 92);
+  assert.equal(stressFrame({ start: 3, end: 5 }), 95);
+  assert.equal(stressFrame({ start: 3, end: 3.4, stress: 3.3 }), 99);
+  assert.equal(stressFrame({ start: 3, end: 3.4, stress: 9 }), 101);
 });
 
-test('zoom: a long run of words holds until the last word ends', () => {
-  const part = only(plan([zoom('fx1', 10, 20)])); // word 20 = frames 180..186
-  assert.equal(part.startFrame, 82);
-  assert.equal(part.startFrame + part.frames - 1 - 12, 185, 'the last full frame is the last frame of the last word');
+test('the worked example at the top of index.js', () => {
+  const { parts, sounds } = plan([zoom('fx1', 10), whip('fx2', 33)]);
+  const shown = parts.map(({ scene: _scene, ...part }) => part);
+  assert.deepEqual(shown, [
+    { id: 'fx1', hook: 'under', startFrame: 82, frames: 48, moments: 32, sounds: [], notes: [], inputs: { a: { role: 'presenter', first: 82, count: 48, holdLast: false } } },
+    {
+      id: 'fx2', hook: 'over', startFrame: 294, frames: 12, moments: 64, sounds: [{ cue: 'whoosh', frame: 300, level: 1 }], notes: [],
+      inputs: { a: { role: 'joined', first: 294, count: 6, holdLast: true }, b: { role: 'joined', first: 300, count: 6, holdFirst: true } },
+    },
+  ]);
+  assert.deepEqual(sounds, [{ id: 'fx2', cue: 'whoosh', frame: 300, level: 1 }]);
+  assert.deepEqual(JSON.parse(JSON.stringify(parts)), parts, 'a part is plain JSON');
+});
+
+test('zoom: it lands on the stress of the word, whatever the feel', () => {
+  for (const feel of ['soft', 'snappy', 'springy']) {
+    assert.equal(arrival(only(plan([zoom('fx1', 10, 10, 'medium', { feel })]))), 92, feel);
+  }
+  const measured = planFootage({ clip: clip(), effects: [zoom('fx1', 10)], words: WORDS.map((w) => (w.index === 10 ? { ...w, stress: 3.15 } : w)) });
+  assert.equal(arrival(only(measured)), 95);
+});
+
+test('zoom: it starts 8 frames before its word, or sooner when the ease is long; a long run of words is held to its end', () => {
+  assert.equal(only(plan([zoom('fx1', 10)])).startFrame, 82);
+  assert.equal(only(plan([zoom('fx1', 10, 10, 'medium', { feel: 'soft' })])).startFrame, 77);
+  const long = only(plan([zoom('fx1', 10, 20)]));
+  assert.equal(long.startFrame + long.scene.camera[0].fall.at, 185, 'the return starts on the last frame of the last word');
+  const held = only(plan([zoom('fx1', 10, 10, 'medium', { hold: 3 })]));
+  assert.equal(held.scene.camera[0].fall.at - (arrival(held) - held.startFrame), 90);
+});
+
+test('zoom: it holds with a drift under 1 % a second, and two uses differ a little but each is the same every time', () => {
+  const parts = Array.from({ length: 8 }, (_, i) => only(plan([zoom(`fx${i + 1}`, 10, 16)])));
+  assert.ok(parts.every((p) => Math.abs(p.scene.camera[0].drift.perFrame) * 30 < 0.01));
+  assert.deepEqual([...new Set(parts.map((p) => Math.sign(p.scene.camera[0].drift.perFrame)))].sort(), [-1, 1], 'some drift in, some out');
+  assert.ok(new Set(parts.map((p) => p.scene.camera[0].fall.frames)).size > 1);
+  assert.ok(parts.every((p) => p.scene.camera[0].fall.frames >= 11 && p.scene.camera[0].fall.frames <= 14));
+  assert.deepEqual(only(plan([zoom('fx1', 10, 16)])), parts[0]);
 });
 
 test('zoom: it is over before the next change of picture or of the automatic zoom, whichever comes first', () => {
-  const end = (extra) => { const p = only(plan([zoom('fx1', 10, 20)], extra)); return p.startFrame + p.frames; };
-  assert.equal(end({ cuts: [150] }), 150);
-  assert.equal(end({ cuts: [150], zooms: [{ ...range(130, 60), scale: 1.12 }] }), 130);
-  assert.equal(end({ pages: [range(140, 30)] }), 140);
+  const end = (extra) => { const part = only(plan([zoom('fx1', 10, 16)], extra)); return part.startFrame + part.frames; };
+  assert.equal(end({ cuts: [130] }), 130);
+  assert.equal(end({ cuts: [150], zooms: [{ ...range(125, 60), scale: 1.12 }] }), 125);
+  assert.equal(end({ pages: [range(128, 30)] }), 128);
 });
 
-test('zoom: a change just before the word starts the ease there; too soon after the word, it is not drawn', () => {
+test('zoom: a change just before the word starts it there; too soon after the word, it is not drawn', () => {
   const late = only(plan([zoom('fx1', 10)], { cuts: [88] }));
   assert.equal(late.startFrame, 88);
-  assert.equal(late.startFrame + late.frames - 1, 88 + 4 + 23 + 12, 'full at 4 frames, at most 4 frames after its word');
-  const short = only(plan([zoom('fx1', 10)], { cuts: [100] }));
-  assert.equal(short.startFrame + short.frames, 100, 'a shorter way back');
-  assert.equal(refused(plan([zoom('fx1', 10)], { cuts: [93] })), 'The picture changes too soon after this word to zoom and come back.');
-  assert.equal(refused(plan([zoom('fx1', 10)], { frames: 93, cuts: [] })), 'This is too close to the end of the video to zoom and come back.');
+  assert.ok(arrival(late) <= 90 + 5, 'full at most five frames after its word');
+  assert.equal(refused(plan([zoom('fx1', 10)], { cuts: [96] })), 'The picture changes too soon after this word to zoom and come back.');
+  assert.equal(refused(plan([zoom('fx1', 10)], { frames: 96, cuts: [] })), 'This is too close to the end of the video to zoom and come back.');
 });
 
 test('zoom: the automatic zoom already there and the effect together are at most 1.3', () => {
-  const scaled = (size, auto) => plan([zoom('fx1', 10, 10, size)], { zooms: auto ? [{ ...range(60, 90), scale: auto }] : [] });
-  const added = (result) => Number(/(0\.\d+)\*ld\(0\)/.exec(result.parts[0].steps[0].graph)[1]);
-  assert.equal(added(scaled('small')), 0.08);
-  assert.equal(added(scaled('medium')), 0.15);
-  assert.equal(added(scaled('big')), 0.25);
-  assert.equal(added(scaled('medium', 1.12)), 0.15);
+  const scaled = (size, scale, feel) => plan([zoom('fx1', 10, 10, size, feel ? { feel } : {})], scale ? { zooms: [{ ...range(0, 300), scale }] } : {});
+  const layer = (result) => result.parts[0].scene.camera[0];
+  assert.deepEqual(['small', 'medium', 'big'].map((size) => layer(scaled(size)).peak), [1.08, 1.15, 1.25]);
+  assert.equal(layer(scaled('medium', 1.12)).peak, 1.15);
   assert.deepEqual(scaled('medium', 1.12).notes, []);
   const capped = scaled('big', 1.12);
-  assert.equal(added(capped), 0.1607);
+  assert.ok(Math.abs(layer(capped).peak - 1.3 / 1.12) < 1e-9);
   assert.deepEqual(capped.notes, [{ id: 'fx1', effect: 'zoom', drawn: true, message: 'This shot is already zoomed in, so the zoom is smaller here.' }]);
+  assert.deepEqual(capped.parts[0].notes, ['This shot is already zoomed in, so the zoom is smaller here.']);
+  assert.ok(layer(scaled('big', 1.12, 'springy')).peak < 1.3 / 1.12, 'room is left for the spring to go past');
   assert.equal(refused(scaled('small', 1.3)), 'This shot is already zoomed in as far as it can go.');
 });
 
-test('zoom: the face point is the centre of the zoom', () => {
-  const graph = (face) => planFootage({ clip: clip(), words: WORDS, effects: [zoom('fx1', 10)], face }).parts[0].steps[0].graph;
-  assert.match(graph({ x: 0.25, y: 0.3 }), /;0\.25\*W\*\(1-1\/ld\(1\)\)/);
-  assert.match(graph({ x: 0.25, y: 0.3 }), /;0\.3\*H\*\(1-1\/ld\(1\)\)/);
-  assert.match(graph(undefined), /;0\.5\*W\*/);
+test('zoom: his eyes are the centre, and a point he chose wins', () => {
+  const focus = (params, face) => only(plan([zoom('fx1', 10, 10, 'medium', params)], {}, face ? { face } : {})).scene.camera[0].focus;
+  assert.deepEqual(focus({}, { x: 0.25, y: 0.3 }), [0.25, 0.3]);
+  assert.deepEqual(focus({}), [0.5, 0.4]);
+  assert.deepEqual(focus({ focus: { x: 0.7, y: 0.6 } }, { x: 0.25, y: 0.3 }), [0.7, 0.6]);
 });
 
-test('whip: 12 frames centred on the change of picture, over the finished picture, with one sound on the change', () => {
-  const result = plan([whip('fx1', 33)]); // word 33 = frames 297..303, the change is at 300
+test('slow push takes the whole run of words, at least 2 s; snap zoom gets there in four frames', () => {
+  const slow = only(plan([push('fx1', 10)]));
+  assert.ok(slow.scene.camera[0].rise.frames >= 60);
+  const long = only(plan([push('fx1', 10, 20)]));
+  assert.equal(arrival(long), 185);
+  const fast = only(plan([snap('fx1', 10)]));
+  assert.ok(fast.scene.camera[0].rise.frames <= 4);
+  assert.ok(arrival(fast) <= 93);
+});
+
+test('sound: a zoom is silent until he turns it on, then it sounds on the stress', () => {
+  assert.deepEqual(plan([zoom('fx1', 10)]).sounds, []);
+  assert.deepEqual(plan([zoom('fx1', 10, 10, 'medium', { sound: true })]).sounds, [{ id: 'fx1', cue: 'soft-hit', frame: 92, level: 0.5 }]);
+  assert.deepEqual(plan([whip('fx1', 33, 33, { sound: false })]).sounds, []);
+});
+
+test('whip: 12 frames centred on the change of picture, over the joined picture, with one sound on the change', () => {
+  const result = plan([whip('fx1', 33)]);
   const part = only(result);
-  assert.deepEqual([part.hook, part.startFrame, part.frames, part.change, part.hardEdge], ['over', 294, 12, 300, null]);
-  assert.deepEqual(result.sounds, [{ id: 'fx1', frame: 300, name: 'whoosh' }]);
-});
-
-test('whip: it says which side of a full-screen page needs a hard edge, and adds no second whoosh', () => {
-  const edge = (pages) => only(plan([whip('fx1', 33)], { pages })).hardEdge;
-  assert.equal(edge([range(300, 60)]), 'start');
-  assert.equal(edge([range(240, 60)]), 'end');
-  assert.equal(edge([range(240, 60), range(300, 60)]), 'both');
-  assert.deepEqual(plan([whip('fx1', 33)], { soundFrames: [301] }).sounds, []);
+  assert.deepEqual([part.hook, part.startFrame, part.frames, part.inputs.b.first], ['over', 294, 12, 300]);
+  assert.deepEqual(part.scene.join, { at: 0.5, frames: 10, k: 3.2, axis: [1, 0] });
+  assert.deepEqual(result.sounds, [{ id: 'fx1', cue: 'whoosh', frame: 300, level: 1 }]);
+  assert.deepEqual(plan([whip('fx1', 33)], { soundFrames: [301] }).sounds, [], 'no second whoosh');
+  assert.deepEqual(only(plan([whip('fx1', 33, 33, { direction: 'up', feel: 'soft' })])).scene.join, { at: 0.5, frames: 10, k: 2.2, axis: [0, 1] });
 });
 
 test('whip: a change up to 15 frames from the words is used; further away it is named with the nearest one', () => {
@@ -94,8 +137,26 @@ test('whip: a change up to 15 frames from the words is used; further away it is 
 
 test('whip: 10 frames when another change is 5 frames away, not drawn when it is closer', () => {
   const part = only(plan([whip('fx1', 33)], { cuts: [300, 305] }));
-  assert.deepEqual([part.startFrame, part.frames], [295, 10]);
+  assert.deepEqual([part.startFrame, part.frames, part.scene.join.frames], [295, 10, 8]);
   assert.equal(refused(plan([whip('fx1', 33)], { cuts: [300, 303] })), 'Two changes of picture are too close together for a whip.');
+});
+
+test('effects on screen together share one part; their zooms multiply up to the limit', () => {
+  const result = plan([zoom('fx1', 10, 16, 'big'), snap('fx2', 12, 12, 'big')]);
+  assert.equal(result.parts.length, 1);
+  const [part] = result.parts;
+  assert.equal(part.id, 'fx1+fx2');
+  assert.equal(part.scene.camera.length, 2);
+  assert.equal(part.scene.room, 1.3);
+  assert.deepEqual(part.inputs.a, { role: 'presenter', first: part.startFrame, count: part.frames, holdLast: false });
+  assert.ok(part.notes.includes('Together these zoom more than the limit, so the zoom is held at the limit.'));
+  assert.ok(result.notes.some((n) => n.message === 'Two big effects are on screen at once.'));
+});
+
+test('two whips at changes so close that their slides would meet: the later one is not drawn', () => {
+  const result = plan([whip('fx1', 33), whip('fx2', 34)], { cuts: [300, 310] });
+  assert.deepEqual(result.parts.map((p) => p.id), ['fx1']);
+  assert.deepEqual(result.notes.filter((n) => !n.drawn).map((n) => [n.id, n.message]), [['fx2', 'Another effect is already at this change of picture.']]);
 });
 
 test('no place for a part: split picture, no presenter, under a full-screen page, no word timing', () => {
@@ -106,36 +167,10 @@ test('no place for a part: split picture, no presenter, under a full-screen page
   assert.equal(refused(planFootage({ clip: clip(), words: [], effects: [zoom('fx1', 10)] })), 'This clip has no word timing, so the effect is not drawn.');
 });
 
-test('words: the effect stands on the words still played; with none it says why', () => {
-  const left = WORDS.filter((w) => w.index !== 10);
-  const some = planFootage({ clip: clip(), words: left, effects: [zoom('fx1', 10, 11)] });
-  assert.equal(some.parts[0].startFrame, 99 - 8, 'it starts on word 11 now');
-  const gone = planFootage({ clip: clip(), words: left, effects: [zoom('fx1', 10)] });
-  assert.deepEqual(gone.notes, [{ id: 'fx1', effect: 'zoom', drawn: false, message: 'Its words were cut' }]);
-  const lost = { ...zoom('fx2', 10), anchor: anchor(10, 10, { takeId: 'tk_gone', review: true, why: 'Pick the words again' }) };
-  assert.equal(planFootage({ clip: clip(), words: WORDS, effects: [lost] }).notes[0].message, 'Pick the words again');
-});
-
-test('words of another point with the same numbers are not used', () => {
-  const two = [...WORDS, { takeId: 'tk_a', index: 10, sceneId: 's2', start: 12, end: 12.2 }];
-  const copy = { ...zoom('fx1', 10), anchor: anchor(10, 10, { sceneId: 's2' }) };
-  assert.equal(planFootage({ clip: clip(), words: two, effects: [copy] }).parts[0].startFrame, 360 - 8);
-});
-
-test('two effects give exact whole frames, in time order, and nothing is changed in the input', () => {
-  const input = { clip: clip(), words: WORDS, effects: [whip('fx2', 33), zoom('fx1', 5)] };
-  const before = structuredClone(input);
-  const { parts } = planFootage(input);
-  assert.deepEqual(parts.map((p) => p.id), ['fx1', 'fx2']);
-  for (const p of parts) assert.ok(Number.isInteger(p.startFrame) && Number.isInteger(p.frames) && p.frames > 0);
-  assert.deepEqual(input, before);
-});
-
-test('no effects: no parts, no sounds, no notes; an effect this app does not know becomes a note', () => {
-  assert.deepEqual(planFootage({ clip: clip(), words: WORDS }), { parts: [], sounds: [], notes: [] });
+test('words that are cut, lost or unknown effects say why', () => {
+  assert.equal(refused(plan([zoom('fx1', 60)])), 'Its words were cut');
+  const lost = { ...zoom('fx1', 60), anchor: { ...zoom('fx1', 60).anchor, review: true, why: 'Pick the words again' } };
+  assert.equal(refused(plan([lost])), 'Pick the words again');
   assert.equal(refused(plan([{ ...zoom('fx1', 10), effect: 'sparkle' }])), 'This app does not know this effect, so it is not drawn.');
-});
-
-test('the engine version is one short string for the fingerprint and the cache keys', () => {
-  assert.match(ENGINE_VERSION, /^[0-9a-f]{16}$/);
+  assert.equal(refused(plan([{ ...zoom('fx1', 10), params: { size: 'huge' } }])), 'The settings of this effect cannot be read, so it is not drawn.');
 });

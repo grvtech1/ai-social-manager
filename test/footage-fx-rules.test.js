@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { planFootage } from '../src/footage-fx/index.js';
-import { RULES, coverProblem, oneSoundAtATime, warnings, zoomRoom } from '../src/footage-fx/rules.js';
+import { RULES, coverProblem, oneSoundAtATime, warnings, zoomRoom } from '../src/footage-fx/core/rules.js';
 import { WORDS, clip, whip, zoom } from './footage-fx-helpers.js';
 
 const plan = (effects, { busy, ...extra } = {}) => planFootage({ clip: clip(extra), words: WORDS, effects, busy });
@@ -60,12 +60,6 @@ test('two big things at once: refused, and it says which one is there', () => {
   const refused = plan([zoom('fx1', 10)], { busy: [{ what: 'A full-screen card', startFrame: 100, frames: 30 }] });
   assert.deepEqual(refused.parts, []);
   assert.deepEqual(messages(refused), ['fx1 refuse: A full-screen card is on screen here, so the effect is not drawn.']);
-});
-
-test('two effects on the same frames: the later one is refused', () => {
-  const result = plan([zoom('fx1', 10), zoom('fx2', 12)]);
-  assert.deepEqual(result.parts.map((p) => p.id), ['fx1']);
-  assert.deepEqual(messages(result), ['fx2 refuse: Another effect is already on screen here.']);
 });
 
 test('the first frame of the video is refused', () => {
