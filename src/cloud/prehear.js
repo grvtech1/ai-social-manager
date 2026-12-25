@@ -11,6 +11,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { currentVersion } from '../content/store.js';
+import { promisedLimits } from './render-promise.js';
 import { presenterMode } from '../content/presenter.js';
 import { keytermsFrom, transcribeDeepgram } from '../media/asr-deepgram.js';
 import { durationOf } from '../media/ffmpeg.js';
@@ -90,6 +91,7 @@ export async function hearForCloud({ db, secrets, settings, contentIds, log = ()
     const version = currentVersion(db, contentId);
     const rec = version ? recordingFor(db, contentId, version.package) : null;
     if (!rec?.path || !fs.existsSync(rec.path) || savedTranscript(rec)) continue;
+    if (!offline && promisedLimits(db, settings, contentId, version.package).noDeepgram) continue; // the page said his voice is not sent to Deepgram: the cloud times it itself
     try {
       const t0 = Date.now();
       const n = await hearOne({ db, secrets, rec, pkg: version.package, deepgram, offline, offlineAsr });

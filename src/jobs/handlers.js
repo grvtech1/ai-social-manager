@@ -7,6 +7,7 @@ import { canReuseRender, renderContent } from '../media/render.js';
 import { copyFinishedReel } from '../media/finished-render.js';
 import { reelForJob } from '../content/finished-reel.js';
 import { cloudConfigured, dispatchBatch, pollBatch, queueCloudRender } from '../cloud/batches.js';
+import { promisedLimits } from '../cloud/render-promise.js';
 import { dispatchClipRun, pollClipRun } from '../cloud/ai-clips.js';
 import { runQc } from '../qc/run.js';
 import { approve, currentVersion, getItem, latestQc, latestRender } from '../content/store.js';
@@ -451,13 +452,16 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null, v
     'editor.window-preview': ({ contentId, rev, from, length }, ctx) => renderEditorWindowPreview({ db, secrets, settings: getSettings(), contentId, rev, from, length, log: ctx.log }),
     'editor.delivery': (payload) => renderEditorDelivery({db,...payload}),
     'content.render': async ({ contentId, force = false, chain = true, local = false, versionId = null, keepRender = null, noCloud = false, noDeepgram = false }, ctx) => {
-      // noCloud / noDeepgram: what the takes or the voice were promised (promise-limits.js): a setting switched on since cannot send them there.
-      const settings = renderSettings(getSettings(), { noDeepgram });
       // Item 2(a): animated packages use the animated render pipeline (Studio → Animated video).
       // Skip silently so no Kaggle upload is triggered. The animated render job is enqueued
       // separately by POST /api/content/:id/animated-render.
       const version = currentVersion(db, contentId);
       const currentPkg = version?.package;
+      // What the takes or the voice were promised (promise-limits.js): a setting switched on since cannot send them there. The job may carry it
+      // (noCloud / noDeepgram); the video is asked as well, so a render queued by any other change keeps the promise too.
+      const promised = currentPkg ? promisedLimits(db, getSettings(), contentId, currentPkg) : {};
+      const staysHere = noCloud || promised.noCloud === true;
+      const settings = renderSettings(getSettings(), { noDeepgram: noDeepgram || promised.noDeepgram === true });
       // A finished reel keeps its own file, animated or not: never an app render, here or in the cloud (he can force one).
       const reel = version && !force ? reelForJob(db, version, { versionId, keepRender }) : null;
       // An AI-voice video is not made from a plan he has not approved, whichever path queued this (a job queued before, or one no check saw).
@@ -472,8 +476,8 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null, v
       // Cloud rendering (Setup): the render joins the next Kaggle batch; QC starts when it comes back.
       // A metadata-only edit still reuses the last render here at once.
       const wantsCloud = !reel && !local && cloudConfigured(settings, secrets) && (force || !canReuseRender(db, settings, contentId));
-      if (wantsCloud && noCloud) ctx.log('Cloud rendering is on, but this video is made on this PC: a recording in it was uploaded when the page said it stays here');
-      if (wantsCloud && !noCloud) {
+      if (wantsCloud && staysHere) ctx.log('Cloud rendering is on, but this video is made on this PC: a recording in it was uploaded when the page said it stays here');
+      if (wantsCloud && !staysHere) {
         const batchId = queueCloudRender(db, settings, contentId);
         ctx.log(`sent to cloud rendering (batch ${batchId}); the upload starts in ${settings.cloud.batchDelayMinutes} min so more videos can join`);
         return { cloud: true, batchId };
