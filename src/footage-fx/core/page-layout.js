@@ -11,9 +11,9 @@ export const PAGE_RULES = Object.freeze({
   wordsMost: 28, // "about 25"
   letterLeast: 44, // text size on a 1080 wide picture
   letterMost: 72,
-  textMost: Object.freeze({ w: 860, h: 860 }),
+  textMost: Object.freeze({ w: 860, h: 780 }),
   padding: 52, // paper around the text
-  sheetMost: Object.freeze({ w: 860 + 104, h: 860 + 104 }),
+  sheetMost: Object.freeze({ w: 860 + 104, h: 780 + 104 }),
 });
 
 const PICK = 'Pick a passage on the page.';

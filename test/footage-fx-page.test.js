@@ -124,18 +124,24 @@ test('a marker says what it misses', () => {
   assert.match(planFootage({ clip: video, words: WORDS_SAID, effects: [use('p', 'page', 10, 17)] }).notes[0].message, /Pick a page/);
 });
 
-test('the sheet stays inside the picture and clear of both caption places, at the largest passage and settings', () => {
-  const sheet = PAGE_RULES.sheetMost;
-  const corners = [[0, 0], [sheet.w, 0], [0, sheet.h], [sheet.w, sheet.h]];
-  for (let id = 0; id < 12; id += 1) {
-    const [part] = planFootage({ clip: video, words: WORDS_SAID, effects: [use(`p${id}`, 'page', 10, 17, ON_PAGE, { tilt: 1, push: 1 })] }).parts;
-    for (const k of [part.scene.page.at, part.scene.page.at + part.scene.page.frames - 1]) {
-      const { pose } = pageAt(part.scene.page, k);
-      for (const [x, y] of corners.map((c) => onScreen(sheet, pose, c))) {
-        assert.ok(x > 6 && x < 1074 && y > 200 && y < 1490, `corner at ${x.toFixed(0)}, ${y.toFixed(0)}`);
+// The app's lower captions end 470 px above the bottom and are at most two lines of 76 px: their top is near y 1235.
+test('the slip stays inside the picture and above the captions, small or tall, at every turn and the largest push', () => {
+  const tall = passageOf([[7, 200], [7, 200], [7, 200], [7, 200]]);
+  const heights = [];
+  for (const box of [ON_PAGE.box, tall]) {
+    for (let id = 0; id < 12; id += 1) {
+      const [part] = planFootage({ clip: video, words: WORDS_SAID, effects: [use(`p${id}`, 'page', 10, 17, { page: ON_PAGE.page, box }, { tilt: 1, push: 1 })] }).parts;
+      const { sheet, at, frames } = part.scene.page;
+      heights.push(sheet.h);
+      for (const k of [at, at + frames - 1]) {
+        const { pose } = pageAt(part.scene.page, k);
+        for (const [x, y] of [[0, 0], [sheet.w, 0], [0, sheet.h], [sheet.w, sheet.h]].map((c) => onScreen(sheet, pose, c))) {
+          assert.ok(x > 6 && x < 1074 && y > 200 && y < 1200, `corner at ${x.toFixed(0)}, ${y.toFixed(0)}`);
+        }
       }
     }
   }
+  assert.ok(Math.max(...heights) > 700, 'a tall slip was among them');
 });
 
 // found in review: each case failed before its fix

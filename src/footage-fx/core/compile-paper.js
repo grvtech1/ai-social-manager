@@ -14,7 +14,9 @@ const BRIEF = 'The picture changes too soon after this word to mark it.';
 const LEAST_MARK = 15; // frames a marker on the picture stays at least: less is a flash
 const CUT_NEAR = 12; // frames: a page begins or ends on a cut this close instead of just beside it
 const SHORTEST = 45; // frames: a passage cannot be read in less
-const CENTRE = Object.freeze({ x: 540, y: 860 }); // where the passage lies: clear of both caption places
+const CENTRE = Object.freeze({ x: 540, y: 860 }); // where the passage lies
+// The slip ends above this line: the app's lower captions (bottom 470 px up, two lines of 76 px) begin near y 1235.
+const SLIP_BOTTOM = 1190;
 
 export function page({ track, set, span, clip, seed, given }) {
   const source = given.page;
@@ -31,6 +33,9 @@ export function page({ track, set, span, clip, seed, given }) {
   if (frames < SHORTEST) return { refuse: SHORT };
 
   const side = seed & 1 ? 1 : -1;
+  const turn = side * track.turn * (0.75 + ((seed >>> 1) % 5) / 10);
+  // how far below its centre the slip reaches at most: pushed, its near edge a little larger, one corner turned down
+  const reach = (made.sheet.h / 2) * (1 + track.push) * 1.03 + (made.sheet.w / 2) * Math.abs(turn);
   return {
     startFrame,
     frames,
@@ -48,7 +53,7 @@ export function page({ track, set, span, clip, seed, given }) {
       words: made.words,
       source: given.box.words.map((box) => ({ ...box })),
       reflowed: made.reflowed,
-      pose: { ...CENTRE, turn: side * track.turn * (0.75 + ((seed >>> 1) % 5) / 10), tilt: track.lean * set.tilt, push: track.push * set.push },
+      pose: { x: CENTRE.x, y: Math.min(CENTRE.y, SLIP_BOTTOM - reach), turn, tilt: track.lean * set.tilt, push: track.push * set.push },
     }],
     moments: 1,
   };
