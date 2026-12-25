@@ -63,7 +63,7 @@
 .cm-s-dismissed { color: var(--muted); }
 
 /* the sheet: the print of the video, what was said, his answer */
-.cm-sheet { display: grid; grid-template-columns: 210px minmax(0, 1fr); gap: 28px; align-items: start; padding-top: 14px; animation: cm-in .18s var(--ease); }
+.cm-sheet { display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: 28px; align-items: start; padding-top: 14px; animation: cm-in .18s var(--ease); }
 @keyframes cm-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 .cm-back { display: none; }
 .cm-print { position: relative; margin-top: 10px; padding: 8px 8px 10px; background: var(--card); box-shadow: var(--sh); transform: rotate(-1.4deg); }
@@ -100,7 +100,7 @@
 
 .cm-go { display: flex; }
 .cm-page .btn.cm-main { min-height: var(--ctl-main); padding: 0 28px; font-size: 17px; }
-.cm-quiet { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 22px; }
+.cm-quiet { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 18px; }
 .cm-link { display: inline-flex; align-items: center; min-height: 32px; padding: 0; color: var(--link); font-size: 14px; font-weight: 700; text-align: left; }
 .cm-link:hover { text-decoration: underline; text-underline-offset: 3px; }
 .cm-link[disabled] { color: var(--muted); cursor: default; text-decoration: none; }
@@ -132,7 +132,9 @@
 .cm-x { min-width: var(--ctl); min-height: var(--ctl); font-size: 22px; line-height: 1; color: var(--muted); }
 .cm-ask { display: grid; gap: 8px; max-width: 520px; margin: 18px 0; padding: 18px; background: var(--card); border: 2px solid var(--ink); box-shadow: var(--sh); }
 .cm-ask-h { font-size: 19px; font-weight: 900; }
-#cm-ask-slot .cm-ask { position: fixed; left: 50%; top: 30%; z-index: 9; width: min(520px, calc(100vw - 32px)); margin: 0; transform: translateX(-50%); }
+/* The question stands in the middle over a light wash, so nothing behind it is pressed by mistake. No dark surface. */
+#cm-ask-slot:not(:empty) { position: fixed; inset: 0; z-index: 9; display: grid; place-items: center; padding: 16px; background: rgba(250, 245, 233, .76); }
+#cm-ask-slot .cm-ask { width: min(520px, 100%); margin: 0; }
 
 /* the three smaller tools, one quiet row */
 .cm-more { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 44px; padding-top: 16px; border-top: 1px dashed var(--dash); }
@@ -198,7 +200,7 @@
 
 @media (max-width: 1300px) {
   .cm-desk, .cm-loading { grid-template-columns: 330px minmax(0, 1fr); gap: 28px; }
-  .cm-sheet { grid-template-columns: 180px minmax(0, 1fr); gap: 22px; }
+  .cm-sheet { grid-template-columns: 160px minmax(0, 1fr); gap: 22px; }
 }
 
 /* one thing at a time: the pile, then the sheet as the next page */
