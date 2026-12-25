@@ -33,7 +33,7 @@ test('approve with an older version: 409 with the Make screen\'s words; nothing 
 
 test('approve with the shown version, or none (the older screen): it is approved for exactly the plan it showed', async () => {
   for (const send of [(v) => ({ versionId: v.version().id }), () => undefined]) {
-    const v = routed({ name: 'approve-ok' });
+    const v = routed({ name: 'approve-ok', fullAi: true });
     const shown = v.pkg();
     const r = await v.call('POST', '/approve', send(v));
     assert.equal(r.status, 200, JSON.stringify(r.error?.message));
@@ -50,8 +50,16 @@ test('approve: a version id that is not one of ours is refused too', async () =>
   assert.equal(v.pkg().storyboard.approvedAt, null);
 });
 
+test('a video from his own recording keeps its approval as it was: no hash, nothing taken back', async () => {
+  const v = routed({ name: 'approve-recorded' });
+  assert.equal((await v.call('POST', '/approve', {})).status, 200);
+  assert.equal(v.pkg().storyboard.approvedHash, undefined);
+  assert.equal((await v.call('PUT', '/s1/layout', { layout: 'face' })).status, 200);
+  assert.equal(planApproved(v.pkg()), true, 'as before this change');
+});
+
 test('approve again after the plan changed: the old approval no longer counts, so it is approved anew (not "already")', async () => {
-  const v = routed({ name: 'approve-again', approved: 'hash' });
+  const v = routed({ name: 'approve-again', fullAi: true, approved: 'hash' });
   assert.equal((await v.call('POST', '/approve', {})).data.already, true, 'the same plan: already approved');
   assert.equal((await v.call('PUT', '/s1/layout', { layout: 'face' })).status, 200);
   assert.equal(planApproved(v.pkg()), false, 'a scene changed after the approval');

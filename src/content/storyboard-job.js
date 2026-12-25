@@ -204,7 +204,8 @@ export async function makeStoryboard({ db, secrets, settings, contentId, jobId =
  * a new version; it renders now when his recording is there, else it waits for it.
  *
  * `versionId`: the version the screen showed (the older screen sends none); an older one is refused (409). An approval is
- * of the plan as it is now (`approvedHash`): when a scene or the words changed after an earlier approval, this approves anew.
+ * of the plan as it is now (`approvedHash`, AI-voice videos only: a video from his recording keeps its approval as before): when a
+ * scene or the words changed after an earlier approval, this approves anew.
  *
  * `skipRender: true` saves the approved version without queueing a render — used by the full-AI
  * flow, where `onStoryboardApproved` (full-ai.js) decides whether to queue AI clips or a plain
@@ -221,7 +222,7 @@ export function approveStoryboard(db, settings, contentId, { skipRender = false,
   const leaky = pkg.scenes.findIndex((s) => s.broll?.kind === 'motion' && privateDetail(JSON.stringify(s.broll.motion)));
   if (leaky >= 0) throw invalid(`Point ${leaky + 1}'s card shows a ${privateDetail(JSON.stringify(pkg.scenes[leaky].broll.motion))}: change it first`);
   recordDecision(db, contentId, 'storyboard.approve', { kinds: pkg.scenes.map(pointKind), changedByHim: pkg.storyboard.scenes.filter((s) => s.by === 'owner' || s.kind !== pointKind(pkg.scenes.find((x) => x.id === s.sceneId))).length });
-  const next = { ...pkg, storyboard: { ...pkg.storyboard, approvedAt: nowIso(), approvedHash: planHash(pkg) } };
+  const next = { ...pkg, storyboard: { ...pkg.storyboard, approvedAt: nowIso(), ...(pkg.fullAi ? { approvedHash: planHash(pkg) } : {}) } };
   if (skipRender) {
     const v = addVersion(db, contentId, next, { createdBy: 'owner', note: 'Storyboard approved', actor: 'owner' });
     return { versionNo: v.version_no };
