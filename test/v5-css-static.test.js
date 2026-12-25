@@ -1,5 +1,5 @@
 // App v5 P1A: the v5 styles keep the owner's rules (DESIGN.md 0b, 11): no violet, no dark surfaces (only small controls may be ink:
-// the logo mark, the black button, the AI PICK tag), and no text lighter than the faint grey #6F6D66 unless it sits on its own
+// the logo mark, the black button, the AI PICK tag), and no text lighter than the faint grey #615B4A unless it sits on its own
 // background with readable contrast (4.5:1). Fonts come from /v2/fonts; no v2 stylesheet is used.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -8,9 +8,9 @@ import path from 'node:path';
 
 const DIR = path.resolve('public/v5/css');
 const FILES = ['tokens.css', 'base.css', 'components.css', 'home.css', 'videos.css', 'post.css', 'edit.css', 'script.css', 'line-edit.css', 'make.css', 'results.css', 'review.css', 'review-change.css', 'record.css', 'calendar.css', 'picture.css', 'settings.css']; // UI3 Settings; P1C: the Edit screen; P1B: the Script screen; P1D: the Make screen
-const FAINT = '#6F6D66';
+const FAINT = '#615B4A';
 // The only selectors that may have a dark background: small controls, never a surface.
-const DARK_OK = ['.mark', '.nav a[aria-current="page"]', '.btn.k', '.pick .k', '.tg.on .trk'];
+const DARK_OK = ['.btn.k', '.btn.y', '.btn.y[disabled][aria-busy="true"]', '.pick .k', '.tg.on .trk'];
 
 const read = (f) => fs.readFileSync(path.join(DIR, f), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
 const all = () => FILES.map(read).join('\n');
@@ -96,20 +96,20 @@ test('the Text card sample on Home is yellow like the Edit screen, and its highl
   assert.ok(contrast(parseColour(tk.ink), bg) >= 4.5, 'ink text reads on it');
 });
 
-test('a disabled yellow button looks unavailable, but one that is busy (disabled + aria-busy) stays yellow, still, with the default cursor', () => {
+test('a disabled main button looks unavailable, but one that is busy (disabled + aria-busy) stays black, still, with the default cursor', () => {
   const css = read('components.css');
   const rule = (sel) => rules(css).find((r) => r.selector.split(',').map((s) => s.trim()).includes(sel));
   const off = rule('.btn.y[disabled]');
-  assert.ok(off, 'a disabled .btn.y is covered by the disabled look, or post.css .btn.y would keep it yellow');
+  assert.ok(off, 'a disabled .btn.y is covered by the disabled look, or its own rule would keep it black');
   assert.equal(off.decls.background, 'var(--well)');
   const busy = rule('.btn.y[disabled][aria-busy="true"]');
-  assert.ok(busy, 'a busy yellow button has its own rule');
-  assert.equal(busy.decls.background, 'var(--yellow)', 'busy stays yellow');
+  assert.ok(busy, 'a busy main button has its own rule');
+  assert.equal(busy.decls.background, 'var(--ink)', 'busy stays black');
   assert.equal(busy.decls.cursor, 'default');
   assert.equal(busy.decls.transform, 'none', 'no hover lift');
 });
 
-test('no dark backgrounds: only the logo mark, the place he is at in the top bar, the black button, the AI PICK tag and the On switch track may be ink', () => {
+test('no dark backgrounds: only the black buttons, the AI PICK tag and the On switch track may be ink', () => {
   const css = all();
   const tk = tokens(css);
   const hits = [];
@@ -189,7 +189,7 @@ test('a phone media query lays out Home for 390 px', () => {
   assert.equal(phone['.search']?.width, '44px', 'the search is a tap-sized button until it is used');
   const used = phone['.search:focus-within, .search:has(input:not(:placeholder-shown))'];
   assert.deepEqual([used?.position, used?.order, used?.flex], [undefined, '1', '1 0 100%'], 'then it takes a row of its own: it never lies over the setup chip');
-  assert.ok(phone['.queue li'] && phone['.week'] && phone['.hnow'], 'the card, the week and the list have a phone rule');
+  assert.ok(phone['.queue li'] && phone['.wk:not(:empty)'] && phone['.hnow:not(.solo)'], 'the card, the week and the list have a phone rule');
 });
 
 test('the On/Off switch follows the approved mock: On = ink track with a yellow knob on the right, Off = light grey track with a white knob on the left', () => {
@@ -200,8 +200,8 @@ test('the On/Off switch follows the approved mock: On = ink track with a yellow 
     const r = list.find((x) => x.selector === selector);
     return r ? resolve(r.decls[prop] ?? '', tk).toLowerCase() : '';
   };
-  assert.equal(decl('.tg.on .trk', 'background'), '#111', 'On: the track is ink');
-  assert.equal(decl('.tg.on .trk::after', 'background'), '#ffe14d', 'On: the knob is yellow');
+  assert.equal(decl('.tg.on .trk', 'background'), '#16140f', 'On: the track is ink');
+  assert.equal(decl('.tg.on .trk::after', 'background'), '#f7df2e', 'On: the knob is yellow');
   assert.ok(decl('.tg.on .trk::after', 'right'), 'On: the knob sits on the right');
   assert.ok(decl('.tg .trk', 'background'), 'Off: the track has its own light colour');
   assert.ok(lum(parseColour(decl('.tg .trk', 'background'))) > 0.5, 'Off: the track is light grey');

@@ -37,19 +37,19 @@ test('Home: one start when empty, the week on the first screen, a free day goes 
   await page.size(1440);
   await page.go('#/home', HOME);
   await page.wait('document.querySelector("#now-slot + #prompt-slot #topic") !== null');
-  assert.equal(await js('document.querySelectorAll(".hnow button, .rail #topic").length'), 0);
+  assert.equal(await js('document.querySelectorAll(".hnow button, .day #topic").length'), 0);
   assert.equal(await js('document.querySelectorAll("h1").length'), 1);
   await page.guards(1440);
   await js('document.getElementById("topic").focus(); document.getElementById("topic").value = "Half a topic"');
 
-  // 2. Videos appear: the box goes to the top of the side column with his words and his focus.
+  // 2. Videos appear: the box goes to the first row of the page with his words and his focus.
   for (const p of ['youtube', 'instagram']) saveAccount(db, p, { status: 'connected', scopes: [] });
   const ready = await video(db, 'Ready to post', true);
   for (const n of [1, 2, 3, 4]) await video(db, `To check ${n}`, false);
   for (const n of [1, 2, 3]) createContentItem(db, { title: `Script ${n}`, series: 'ai-in-30', pillar: 'tutorial', state: 'scripted' });
   db.close();
   await js('window.dispatchEvent(new Event("focus")); document.dispatchEvent(new Event("visibilitychange"))');
-  await page.wait('document.querySelector("#rail > #prompt-slot:first-child") !== null', 60_000);
+  await page.wait('document.querySelector("#day-slot + #prompt-slot") !== null', 60_000);
   assert.deepEqual(await js('[document.activeElement.id, document.getElementById("topic").value]'), ['topic', 'Half a topic']);
 
   // 3. The first screen: the main button, the new video box and the whole week.

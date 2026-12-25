@@ -8,6 +8,7 @@ import { home as W } from '../strings/en.home.js';
 import { needsText } from '../features/home/home.model.js';
 
 const T = STRINGS.top;
+const [AI, ...NAME] = STRINGS.app.name.split(' '); // his logo: "AI" on a yellow tile, then the name
 const PAGES = Object.freeze(['home', 'videos', 'results', 'settings']);
 const H = STRINGS.home;
 const OF_VIDEOS = Object.freeze(['script', 'make', 'edit', 'review', 'post', 'pictures']); // the screens that make one video, and Picture posts, belong to My videos
@@ -25,7 +26,7 @@ function needsChip(n, blocks) {
 }
 
 /** Pure: the bar's markup. */
-export const topBarView = ({ needs = 0, needsBlock = 0, search = '' } = {}) => html`<div class="brand"><span class="mark" aria-hidden="true">P</span><span class="bw">${STRINGS.app.name}</span></div>
+export const topBarView = ({ needs = 0, needsBlock = 0, search = '' } = {}) => html`<div class="brand"><span class="mark" aria-hidden="true">${AI}</span><span class="bw"><span class="sr">${AI} </span>${NAME.join(' ')}</span></div>
 <nav class="nav" aria-label="${W.nav.label}">${PAGES.map((p) => html`<a class="${p}-link" href="#/${p}">${W.nav[p]}</a>`)}</nav>
 <span class="setup-link">${needsChip(needs, needsBlock)}</span>
 <label class="search">${icon('search')}<input id="search" type="search" placeholder="${T.search}" aria-label="${T.search}" autocomplete="off" value="${search}"><span class="kbd" aria-hidden="true">${T.searchKey}</span></label>`;

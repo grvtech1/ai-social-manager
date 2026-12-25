@@ -11,9 +11,9 @@
 .cal-range { grid-column: 1 / -1; margin: 6px 0 12px; font-size: 17px; font-weight: 700; color: var(--ink2); }
 
 /* the week: the Home strip's own look, one button a day */
-.cal-week { padding: 8px; }
-.cal-week .dy { display: block; padding: 0; }
-.cal-day { display: flex; flex-direction: column; align-items: stretch; gap: 8px; width: 100%; height: 100%; min-height: 168px; padding: 8px 6px; border-radius: 14px; text-align: left; color: inherit; }
+.cal-week { padding: 18px 8px 8px; background: radial-gradient(circle at 9px 5px, var(--dash) 2.6px, transparent 3.1px) 0 0 / 18px 9px repeat-x var(--paper); box-shadow: var(--sh); }
+.cal-week .dy, .cal-week .dy:first-child, .cal-week .dy:last-child { display: block; min-height: 0; padding: 0 3px; }
+.cal-day { display: flex; flex-direction: column; align-items: stretch; gap: 8px; width: 100%; height: 100%; min-height: 168px; padding: 8px 6px; border-radius: var(--r-ctl); text-align: left; color: inherit; }
 .cal-day:hover { background: var(--cream); }
 .dy.today .cal-day:hover { background: var(--warn-bg); }
 .cal-day[aria-expanded="true"] { box-shadow: inset 0 0 0 2px var(--ink); background: var(--cream); }
@@ -24,17 +24,17 @@
 .cal-line .ti { font-size: 13px; }
 .cal-line.more, .cal-line.past { font-weight: 700; }
 .cal-day .hst.cal-k-plan, .cal-item .hst.cal-k-plan { color: var(--link); font-weight: 700; }
-.cal-day .hst.cal-k-free { color: var(--muted); }
+.cal-day .hst.cal-k-free { padding: 0; border: 0; background: none; color: var(--muted); text-transform: none; transform: none; -webkit-mask: none; mask: none; }
 .cal-keys { margin-top: 10px; font-size: 13px; color: var(--muted); }
 
 /* the open day */
-.cal-detail { margin-top: 20px; padding: 18px; border-radius: 20px; background: var(--card); border: 1px solid var(--line); }
+.cal-detail { margin-top: 20px; padding: 18px; border-radius: var(--r); background: var(--card); border: 1px solid var(--line); }
 .cal-dh { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; }
 .cal-dh h2 { font-size: 22px; font-weight: 900; letter-spacing: -.02em; }
 .cal-dh h2:focus { outline: none; }
 .cal-detail h3 { margin: 18px 0 8px; font-size: 15px; font-weight: 700; color: var(--muted); }
 .cal-list { display: grid; gap: 10px; list-style: none; }
-.cal-item { display: grid; gap: 10px; padding: 12px; border-radius: 14px; background: var(--paper); border: 1px solid var(--line); }
+.cal-item { display: grid; gap: 10px; padding: 12px; border-radius: var(--r-ctl); background: var(--paper); border: 1px solid var(--line); }
 .cal-item.closed { background: var(--well); }
 .cal-what { overflow-wrap: anywhere; display: grid; gap: 3px; min-width: 0; font-size: 14px; color: var(--muted); }
 .cal-what .ti { font-size: 16px; }
@@ -42,14 +42,14 @@
 .cal-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .cal-wait { font-size: 14px; color: var(--ink2); }
 .cal-help { font-size: 13px; color: var(--muted); }
-.cal-free-box { display: grid; gap: 8px; margin-top: 14px; padding: 12px; border-radius: 14px; background: var(--warn-soft); border: 1px solid var(--warn-soft-line); }
+.cal-free-box { display: grid; gap: 8px; margin-top: 14px; padding: 12px; border-radius: var(--r-ctl); background: var(--warn-soft); border: 1px solid var(--warn-soft-line); }
 .cal-free { font-size: 15px; }
 
 /* forms in a plan's row */
 .cal-form { display: grid; gap: 10px; }
 .cal-form h4 { font-size: 15px; font-weight: 900; }
 .cal-field label { display: block; margin-bottom: 4px; font-size: 13px; font-weight: 700; }
-.cal-in { display: block; width: 100%; min-height: 44px; padding: 8px 10px; border: 1.5px solid var(--ctl-line); border-radius: 12px; background: var(--card); font-size: var(--fs-body); line-height: 1.4; }
+.cal-in { display: block; width: 100%; min-height: 44px; padding: 8px 10px; border: 1.5px solid var(--ctl-line); border-radius: var(--r-ctl); background: var(--card); font-size: var(--fs-body); line-height: 1.4; }
 textarea.cal-in { resize: vertical; }
 .cal-in:focus { border-color: var(--ink); outline: none; box-shadow: 0 0 0 3px var(--blue); }
 .cal-in[aria-invalid="true"] { border-color: var(--red); }
@@ -61,7 +61,7 @@ textarea.cal-in { resize: vertical; }
 .cal-plan { margin-top: 28px; }
 .cal-plan h2 { margin-bottom: 4px; font-size: 20px; font-weight: 900; letter-spacing: -.02em; }
 .cal-plan .cal-acts { margin-top: 10px; }
-.cal-panel { display: grid; gap: 10px; margin-top: 14px; padding: 16px; border-radius: 16px; background: var(--card); border: 1.5px solid var(--ink); }
+.cal-panel { display: grid; gap: 10px; margin-top: 14px; padding: 16px; border-radius: var(--r); background: var(--card); border: 1.5px solid var(--ink); }
 .cal-panel h3 { font-size: 17px; font-weight: 900; }
 .cal-panel h3:focus { outline: none; }
 .cal-cost { font-size: 14px; font-weight: 700; color: var(--green); }
@@ -71,7 +71,7 @@ textarea.cal-in { resize: vertical; }
 
 .cal-state { margin: 24px 0; font-size: 16px; color: var(--ink2); }
 .cal-state.bad { display: grid; gap: 10px; justify-items: start; color: var(--red); }
-.cal-note { margin: 8px 0 12px; padding: 10px 12px; border-radius: 12px; background: var(--warn-soft); border: 1px solid var(--warn-soft-line); font-size: 14px; }
+.cal-note { margin: 8px 0 12px; padding: 10px 12px; border-radius: var(--r-ctl); background: var(--warn-soft); border: 1px solid var(--warn-soft-line); font-size: 14px; }
 
 /* Home: the link under the week */
 .cal-wk-more { margin-top: 8px; }
@@ -93,7 +93,7 @@ textarea.cal-in { resize: vertical; }
 }
 
 /* the question before an unsaved edit is thrown away */
-.cal-ask { display: grid; gap: 8px; margin-top: 10px; padding: 12px; border-radius: 12px; background: var(--warn-soft); border: 1.5px solid var(--ink); }
+.cal-ask { display: grid; gap: 8px; margin-top: 10px; padding: 12px; border-radius: var(--r-ctl); background: var(--warn-soft); border: 1.5px solid var(--ink); }
 .cal-ask h4 { font-size: 15px; font-weight: 900; }
 /* The keys are of no use without a keyboard. */
 @media (hover: none), (max-width: 640px) { .cal-keys { display: none; } }
