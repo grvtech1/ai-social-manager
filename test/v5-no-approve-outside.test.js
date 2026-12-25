@@ -17,7 +17,16 @@ const noStrings = (src) => src.replace(/'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|`(?:
 
 test('only features/approve/ names the approve endpoint or calls an approve function', () => {
   const calls = /\/api\/[^'"`\s]*approve|\.approve\s*\(|postApprove/;
-  const hits = files(V5).filter((f) => !rel(f).startsWith('features/approve/')).filter((f) => calls.test(noImports(noComments(fs.readFileSync(f, 'utf8')))));
+  // The picture plan has its own approval (it starts making the video, never posting). This one call in this one file is allowed, nothing else in it.
+  const PLAN = 'features/plan/plan.api.js';
+  const planCall = "api('POST', `/api/content/${enc(id)}/storyboard/approve`, { versionId })";
+  const source = (f) => {
+    const src = noImports(noComments(fs.readFileSync(f, 'utf8')));
+    if (rel(f) !== PLAN) return src;
+    assert.ok(src.includes(planCall), planCall);
+    return src.replace(planCall, '');
+  };
+  const hits = files(V5).filter((f) => !rel(f).startsWith('features/approve/')).filter((f) => calls.test(source(f)));
   assert.deepEqual(hits.map(rel), []);
 });
 
