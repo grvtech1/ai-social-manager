@@ -77,7 +77,7 @@ async function open(t, kind, change = (d) => d, { firstReadFails = false } = {})
   const detail = change(videoOf(kind));
   const saved = { document: globalThis.document, window: globalThis.window, fetch: globalThis.fetch };
   globalThis.document = { activeElement: null, querySelector: () => ({ content: 't', getAttribute: () => 't' }), addEventListener() {}, createElement: () => place() };
-  globalThis.window = { addEventListener() {}, location: { hash: '' } };
+  globalThis.window = { addEventListener() {}, removeEventListener() {}, location: { hash: '' } };
   globalThis.fetch = async (path, opts = {}) => {
     const method = opts.method ?? 'GET';
     if (delayRead && method === 'GET' && path === `/api/content/${ID}`) {
