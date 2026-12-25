@@ -1,10 +1,10 @@
 // Block: marker strokes. A chisel tip with a slightly uneven edge, a little transparent, drag streaks and paper tooth in
 // it, darker where two strokes lie on each other. The shader gets how far each stroke has grown, nothing about time.
 
+import { MOST_RINGS, rgb } from './circle.js';
+
 export const MOST_STROKES = 40; // 28 words at most, plus a piece for every line a stroke turns on
 const OPACITY = { under: 0.82, through: 0.4 };
-
-export const rgb = (hex) => [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16) / 255);
 
 /**
  * The strokes of these marks as they stand on part frame k: `rects` [x, y, grown width, height] and `tones`
@@ -13,7 +13,7 @@ export const rgb = (hex) => [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2)
 export function strokesAt(marks, k) {
   const rects = new Float32Array(MOST_STROKES * 4);
   const tones = new Float32Array(MOST_STROKES * 4);
-  const all = marks.flatMap((mark) => mark.segments.map((s) => ({ ...s, tone: [...rgb(mark.colour), OPACITY[mark.stroke]] })));
+  const all = marks.filter((mark) => !(k >= mark.until)).flatMap((mark) => (mark.segments ?? []).map((s) => ({ ...s, tone: [...rgb(mark.colour), OPACITY[mark.stroke]] })));
   all.slice(0, MOST_STROKES).forEach((s, i) => {
     const share = Math.min(1, Math.max(0, (k - s.at + 1) / s.frames));
     rects.set([s.x, s.y, s.w * share, s.h], i * 4);
@@ -52,12 +52,18 @@ vec3 inkThrough(vec2 p) {
     left = min(left, mix(vec3(1.), uTone[i].rgb, a)) * mix(vec3(1.), uTone[i].rgb, .22 * min(a, laid));
     laid = max(laid, a);
   }
+  for (int i = 0; i < ${MOST_RINGS}; i++) {
+    float a = ringCover(p, i, uInkSeed + uint(i) * 13u);
+    left = min(left, mix(vec3(1.), uRingTone[i].rgb, a)) * mix(vec3(1.), uRingTone[i].rgb, .22 * min(a, laid));
+    laid = max(laid, a);
+  }
   return left;
 }
 // the strokes laid over the picture: colour times cover, and cover
 vec4 inkOver(vec2 p) {
   vec4 sum = vec4(0.);
   for (int i = 0; i < ${MOST_STROKES}; i++) { float a = cover(p, i) * (1. - .75 * sum.a); sum = vec4(uTone[i].rgb * a, a) + sum * (1. - a); }
+  for (int i = 0; i < ${MOST_RINGS}; i++) { float a = ringCover(p, i, uInkSeed + uint(i) * 13u) * (1. - .75 * sum.a); sum = vec4(uRingTone[i].rgb * a, a) + sum * (1. - a); }
   return sum;
 }`,
 });

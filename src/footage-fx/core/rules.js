@@ -40,7 +40,7 @@ export function refusal(part, { clip, busy }) {
 }
 
 const touches = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
-const ZONE_SENTENCE = { captions: 'This would cover the captions.', buttons: 'This would sit under the app buttons.', words: 'This would cover the marked words.' };
+const ZONE_SENTENCE = { captions: 'This would cover the captions.', buttons: 'This would sit under the app buttons.', words: 'This would cover the marked words.', him: 'This would cover your face, hands or mic.' };
 
 /**
  * For an effect that lays a picture over the video: why its boxes may not be there, or null. `zones`:

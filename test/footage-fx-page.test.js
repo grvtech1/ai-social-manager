@@ -5,7 +5,7 @@ import { PAGE_RULES, pageLayout } from '../src/footage-fx/core/page-layout.js';
 import { markSegments } from '../src/footage-fx/core/marks.js';
 import { onScreen, pageAt } from '../src/footage-fx/blocks/page.js';
 import { planFootage } from '../src/footage-fx/index.js';
-import { ON_PAGE, ON_SCREEN, PAGE, passageOf } from './footage-fx-helpers.js';
+import { ON_PAGE, ON_SCREEN, PAGE, WORDS, anchor, clip, passageOf } from './footage-fx-helpers.js';
 
 const inside = (box, outer, give = 0.01) => box.x >= outer.x - give && box.y >= outer.y - give
   && box.x + box.w <= outer.x + outer.w + give && box.y + box.h <= outer.y + outer.h + give;
@@ -208,4 +208,11 @@ test('a passage at the very top of the page does not leave the upper desk bare',
   const [part] = planFootage({ clip: video, words: WORDS_SAID, effects: [use('p', 'page', 10, 17, { page: ON_PAGE.page, box })] }).parts;
   const { backSize, backPose } = pageAt(part.scene.page, 0);
   assert.ok(backPose.y - backSize.h / 2 <= 221 && backPose.y + backSize.h / 2 >= 1419, `${backPose.y} +/- ${backSize.h / 2}`);
+});
+
+test('a mark on the picture never starts before the shot it belongs to', () => {
+  for (const name of ['marker', 'circle']) {
+    const made = planFootage({ clip: clip({ cuts: [90] }), words: WORDS, effects: [{ id: 'fx1', effect: name, v: 1, anchor: anchor(10, 11), params: {}, ...ON_SCREEN }] });
+    assert.deepEqual([made.parts[0].startFrame, made.notes], [90, []], name);
+  }
 });

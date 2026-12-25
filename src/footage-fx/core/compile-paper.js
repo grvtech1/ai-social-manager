@@ -2,10 +2,13 @@
 //   effect.page = { ref, width, height }              the page picture, when the effect is on a page
 //   effect.box = { passage: box, words: [box] }       page px on a page, else px of the 1080 x 1920 picture
 import { cameraAt } from '../blocks/camera.js';
+import { ringBounds, ringOf } from '../blocks/circle.js';
+import { onCard } from '../blocks/tilt.js';
 import { FPS } from './frames.js';
 import { PAGE_RULES, isBox, pageLayout } from './page-layout.js';
 import { coverProblem } from './rules.js';
-import { placeStamp, stampSize } from './stamp.js';
+import { keptClear, placeStamp, stampSize } from './stamp.js';
+import { TAG, placeTag } from './tag.js';
 
 const PICK_PAGE = 'Pick a page for this close-up.';
 const PICK_WORDS = 'Pick the words to mark.';
@@ -17,6 +20,8 @@ const NO_WORD = 'Type the word for the stamp.';
 const LATIN = 'The stamp prints English letters and numbers only.';
 const NO_PLACE = 'There is no free place for a stamp here: it would cover your face, hands, mic or the captions.';
 const HASTY = 'The picture changes too soon after this word for a stamp.';
+const NO_TAG = 'There is no free place for a number tag here: it would cover you, the captions or what already hangs there.';
+const HASTY_TAG = 'The picture changes too soon after this word for a number tag.';
 const LEAST_MARK = 15; // frames a marker on the picture stays at least: less is a flash
 const CUT_NEAR = 12; // frames: a page begins or ends on a cut this close instead of just beside it
 const SHORTEST = 45; // frames: a passage cannot be read in less
@@ -81,19 +86,66 @@ export function front({ track, set, span, clip, seed, given }) {
   if (boxes.length > PAGE_RULES.wordsMost) return { refuse: MANY };
   const on = given.page?.ref ? 'page' : 'screen';
   if (on === 'screen') {
-    if (boxes.some((b) => b.x < 0 || b.y < 0 || b.x + b.w > 1080 || b.y + b.h > 1920)) return { refuse: OFF_PICTURE };
-    const covered = coverProblem(boxes, { zones: clip.zones, him: clip.him });
+    // what will be inked: the words themselves, or the whole loop round them
+    const inked = track.shape === 'circle' ? [ringBounds(ringOf(boxes, seed))] : boxes;
+    if (inked.some((b) => b.x < 0 || b.y < 0 || b.x + b.w > 1080 || b.y + b.h > 1920)) return { refuse: OFF_PICTURE };
+    const covered = coverProblem(inked, { zones: clip.zones, him: clip.him });
     if (covered) return { refuse: covered };
   }
-  const startFrame = Math.max(1, span.start - 1);
+  // on the picture it may not begin in the shot before
+  const startFrame = Math.max(1, span.start - 1, ...(on === 'screen' ? clip.cuts.filter((c) => c <= span.start) : []));
   // on a page the strokes last as long as the page (core/plan.js sets that); on the picture they end with the shot
-  const next = on === 'screen' ? clip.cuts.filter((c) => c > span.start) : [];
-  const end = Math.min(clip.frames, ...next, span.end + track.tail);
+  const next = on === 'screen' ? clip.cuts.filter((c) => c > startFrame) : [];
+  const end = Math.min(clip.frames, ...next, Math.max(span.end + track.tail, startFrame + (track.least ?? 0)));
   if (on === 'screen' && end - startFrame < LEAST_MARK) return { refuse: BRIEF };
   return {
     startFrame,
     frames: end - startFrame,
-    tracks: [{ place: 'front', on, ref: given.page?.ref, boxes: boxes.map((b) => ({ ...b })), words: span.words, step: set.step, stroke: set.stroke, colour: set.colour, seed: seed % 100000 }],
+    tracks: [{ place: 'front', shape: track.shape, until: end, on, ref: given.page?.ref, boxes: boxes.map((b) => ({ ...b })), words: span.words, step: set.step, stroke: set.stroke, colour: set.colour, seed: seed % 100000 }],
+    moments: 1,
+  };
+}
+
+/**
+ * What is on screen with something that lies on the picture from startFrame to end: how the camera shows him, frame by
+ * frame, and the places already taken by marked words, stamps and tags.
+ */
+function alongside(given, startFrame, end, { him, face }, hung = ['stamp', 'tag']) {
+  const up = (given.around ?? []).filter((other) => other.startFrame < end && startFrame < other.startFrame + other.frames).flatMap((other) => other.tracks);
+  const cameras = up.filter((t) => t.place === 'camera');
+  const views = Array.from({ length: end - startFrame }, (_, k) => cameraAt(cameras, startFrame + k, Infinity));
+  const marked = up.filter((t) => t.place === 'front' && t.on === 'screen').flatMap((t) => (t.shape === 'circle' ? [ringBounds(ringOf(t.boxes, t.seed))] : t.boxes));
+  const pinned = up.filter((t) => hung.includes(t.place)).map((t) => t.box);
+  const taken = [...marked, ...pinned].map(({ x, y, w, h }) => ({ name: 'words', x: x - 8, y: y - 8, w: w + 16, h: h + 16 }));
+  // a card on the desk carries him elsewhere
+  const carried = up.filter((t) => t.place === 'ground').flatMap((t) => keptClear({ face, him, views: [[1, 0, 0]] }).map((box) => ({ ...onCard(box, t.lean), name: 'him' })));
+  return { views, taken: [...taken, ...carried], last: up.findLast((t) => t.place === 'tag')?.box };
+}
+
+export function tag({ track, set, span, clip, face, seed, given }) {
+  const contact = span.stress;
+  const startFrame = Math.max(1, contact - track.lead, ...clip.cuts.filter((c) => c <= span.start));
+  const next = Math.min(clip.frames, ...clip.cuts.filter((c) => c > startFrame));
+  const end = Math.min(next, Math.max(span.end + track.tail, startFrame + track.least));
+  if (end - startFrame < LEAST_MARK) return { refuse: HASTY_TAG };
+  const { views, taken, last } = alongside(given, startFrame, end, { him: clip.him, face });
+  const turn = (seed & 1 ? 1 : -1) * track.lean * (0.4 + ((seed >>> 1) % 7) / 10);
+  const at = placeTag({ face, him: clip.him, zones: [...(clip.zones ?? []), ...taken], views, turn, seed: seed >>> 4, last });
+  if (!at) return { refuse: NO_TAG };
+  return {
+    startFrame,
+    frames: end - startFrame,
+    tracks: [{
+      place: 'tag',
+      at: contact - track.lead,
+      frames: end - (contact - track.lead),
+      number: set.number,
+      box: { x: at.x, y: at.y, ...TAG },
+      room: at.room,
+      turn,
+      colour: set.colour,
+      seed: seed % 4096,
+    }],
     moments: 1,
   };
 }
@@ -110,13 +162,9 @@ export function stamp({ track, set, span, clip, face, seed, given }) {
   if (end - startFrame < LEAST_MARK) return { refuse: HASTY };
 
   const turn = (seed & 1 ? 1 : -1) * track.lean * (0.7 + ((seed >>> 1) % 7) / 10);
-  // what is on screen with it: the camera moves him, and marked words stay readable
-  const up = (given.around ?? []).filter((other) => other.startFrame < end && startFrame < other.startFrame + other.frames).flatMap((other) => other.tracks);
-  const cameras = up.filter((t) => t.place === 'camera');
-  const views = Array.from({ length: end - startFrame }, (_, k) => cameraAt(cameras, startFrame + k, Infinity));
-  const marked = up.filter((t) => t.place === 'front' && t.on === 'screen').flatMap((t) => t.boxes)
-    .map(({ x, y, w, h }) => ({ name: 'words', x: x - 8, y: y - 8, w: w + 16, h: h + 16 }));
-  const free = { face, him: clip.him, zones: [...(clip.zones ?? []), ...marked], views, seed: seed >>> 4 };
+  // two stamps are never up together (core/places.js), so only tags count as taken here
+  const { views, taken } = alongside(given, startFrame, end, { him: clip.him, face }, ['tag']);
+  const free = { face, him: clip.him, zones: [...(clip.zones ?? []), ...taken], views, seed: seed >>> 4 };
   // a smaller slip when the full one finds no room
   const fitted = SHARES.reduce((found, share) => {
     if (found) return found;

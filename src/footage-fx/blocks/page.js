@@ -120,13 +120,6 @@ export const pageBlock = Object.freeze({
 uniform mat3 uSheet, uBack;
 uniform vec2 uSheetSize, uBackSize;
 uniform sampler2D uSheetTex, uBackTex;
-const vec3 DESK = vec3(.902, .867, .800), PAPER = vec3(.985, .966, .922);
-vec3 fibres(vec2 p, float amount) {
-  float n = (noise(p / 1.6, 3u) - .5) * .9 + (noise(vec2(p.x / 38., p.y / 2.7), 5u) - .5) * .7
-    + (noise(vec2(p.x / 2.7, p.y / 41.), 7u) - .5) * .5 + (noise(p / 190., 9u) - .5) * 1.4;
-  return vec3(1. + n * amount);
-}
-float outside(vec2 q, vec2 size) { vec2 d = abs(q - size * .5) - size * .5; return length(max(d, 0.)) + min(max(d.x, d.y), 0.); }
 /** A sheet on what lies below: its shadow, its slightly uneven edge, a light lip on top and a dark one underneath. */
 vec3 laid(vec3 below, vec3 face, vec2 q, vec2 size, float lift, uint seed) {
   float soft = outside(q - vec2(.6, 1.) * lift, size), near = outside(q - vec2(2., 5.), size);
