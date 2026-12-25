@@ -157,6 +157,7 @@ export function whenView({ choice = 'slot', slotLabel = '', planned = false, pic
 }
 
 /** His real video in a light frame, the cover as its poster; nothing is loaded until he presses play. */
-export const previewView = ({ videoUrl, posterUrl = null }) => (ownFile(videoUrl)
-  ? html`<div class="phone"><video class="screen" src="${videoUrl}"${ownFile(posterUrl) ? html` poster="${posterUrl}"` : ''} controls preload="none" playsinline></video></div>`
+// at: a second to open on (the link of a repeat finding on Check); the browser seeks there itself, nothing plays.
+export const previewView = ({ videoUrl, posterUrl = null, at = null }) => (ownFile(videoUrl)
+  ? html`<div class="phone"><video class="screen" src="${videoUrl}${at === null ? '' : `#t=${at}`}"${ownFile(posterUrl) && at === null ? html` poster="${posterUrl}"` : ''} controls preload="${at === null ? 'none' : 'metadata'}" playsinline></video></div>`
   : html`<div class="phone empty"><p>${P.noVideo}</p></div>`);

@@ -41,6 +41,7 @@ const why = (err) => [err?.message ?? String(err), err?.hint].filter(Boolean).jo
 
 export async function mount(view, route) {
   const id = route.rest[0];
+  const openAt = /^\d{1,5}$/.test(route.params?.at ?? '') ? Number(route.params.at) : null; // "Open that video" from Check
   if (!id || !ID.test(id)) {
     view.innerHTML = String(plainPage(P.noId));
     view.removeAttribute('aria-busy');
@@ -128,7 +129,7 @@ export async function mount(view, route) {
     root.className = PAGE_CLASS; // read: the loading sentence goes, the page is shown
     $('#p-load').innerHTML = '';
     $('#p-top').innerHTML = String(postTopView({ title: st.data.title, lang: st.data.lang, id, make: st.data.madeFromScript, done: doneSteps({ made: Boolean(st.data.renderId), approved: Boolean(st.data.approvalId) }) }));
-    $('#p-preview').innerHTML = String(previewView({ videoUrl: st.data.videoUrl, posterUrl: st.data.posterUrl }));
+    $('#p-preview').innerHTML = String(previewView({ videoUrl: st.data.videoUrl, posterUrl: st.data.posterUrl, at: openAt }));
     wire.afterLoad();
     catchWire.afterLoad();
     fbWire.afterLoad();

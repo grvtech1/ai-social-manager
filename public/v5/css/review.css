@@ -63,3 +63,35 @@
 .rv-ghost { display: block; border-radius: var(--r); background: var(--well); }
 .rv-ghost-video { height: min(45vh, 480px); aspect-ratio: 9 / 16; justify-self: center; }
 .rv-ghost-row { height: 44px; }
+/* "Have I shown this before?" (features/review/seen.*.js): two small prints of the same size, this video and the older one,
+   held together by one strip of tape, the words beside them. Nothing found: one closed line. */
+.rv-seen { position: relative; }
+.rv-page > .rv-seen { margin-top: 16px; }
+.seen-live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.seen-none summary { padding: 9px 0; cursor: pointer; color: var(--ink2); line-height: 1.5; }
+.seen-h { color: var(--ink); }
+.seen-sum { font-size: var(--fs-help); color: var(--ink2); margin: -4px 0 4px; }
+.seen-quiet { font-size: var(--fs-help); color: var(--muted); margin-top: 8px; }
+.seen-list { list-style: none; margin: 0; padding: 0; }
+.seen-item { display: grid; grid-template-columns: 248px minmax(0, 1fr); gap: 20px; align-items: start; padding: 18px 0 4px; }
+.seen-item + .seen-item { border-top: 1px dashed var(--dash); margin-top: 14px; }
+.seen-pair { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
+.seen-pair::before { content: ''; position: absolute; z-index: 1; left: calc(50% - 32px); top: -10px; width: 64px; height: 22px; background: rgba(236,219,150,.85); box-shadow: 0 1px 2px rgba(60,42,14,.25); transform: rotate(-3deg); pointer-events: none; }
+.print { display: flex; flex-direction: column; align-items: center; min-width: 0; min-height: 44px; margin: 0; padding: 5px 5px 4px; border: 0; border-radius: var(--r); background: #fff; box-shadow: var(--sh-flat); font: inherit; color: var(--ink); text-align: center; text-decoration: none; }
+button.print, a.print { cursor: pointer; }
+button.print:hover, a.print:hover { box-shadow: var(--sh); }
+.print img, .print-none { display: block; width: 100%; aspect-ratio: 9 / 16; height: auto; object-fit: cover; background: var(--well); }
+.print-none { display: flex; align-items: center; justify-content: center; padding: 8px; font-size: var(--fs-help); color: var(--ink2); }
+.print-when { font-family: Serif, Georgia, serif; font-style: italic; font-size: 17px; line-height: 1.25; padding-top: 3px; }
+.print-when b { font-family: Inter, sans-serif; font-style: normal; font-weight: 900; font-size: var(--fs-help); }
+.print-at { font-size: var(--fs-min); color: var(--muted); }
+.seen-words { display: grid; gap: 6px; min-width: 0; overflow-wrap: anywhere; }
+.seen-say { font-weight: 800; }
+.seen-line { font-size: var(--fs-help); color: var(--ink2); }
+.seen-older { display: flex; flex-wrap: wrap; align-items: center; gap: 0 14px; font-size: var(--fs-help); color: var(--muted); }
+.seen-older .tlink { display: inline-flex; align-items: center; min-height: 44px; font-weight: 700; color: var(--link); }
+.seen-fold summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font-weight: 700; margin-top: 10px; }
+@media (max-width: 760px) {
+  .seen-item { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .seen-pair { width: 100%; max-width: 340px; justify-self: center; }
+}
