@@ -71,9 +71,9 @@ export const parseFilter = (value) => (FILTERS.includes(value) ? value : 'all');
 
 // ---------- the list ----------
 const OWN_FILE = /^\/files\/[\w.%~/-]+$/;
-const ownFile = (src) => typeof src === 'string' && OWN_FILE.test(src) && !src.includes('..');
+export const ownFile = (src) => typeof src === 'string' && OWN_FILE.test(src) && !src.includes('..');
 const SAFE_LINK = /^https:\/\/[^\s"'<>]+$/;
-const safeLink = (url) => (typeof url === 'string' && SAFE_LINK.test(url) ? url : null);
+export const safeLink = (url) => (typeof url === 'string' && SAFE_LINK.test(url) ? url : null);
 const HINGLISH = new Set(['hai', 'hain', 'ye', 'yeh', 'jo', 'aap', 'nahi', 'kya', 'kaise', 'mein', 'aur', 'liye', 'karo', 'karna', 'sahi', 'galti', 'roz', 'apna', 'tum', 'bhi', 'toh', 'kaam', 'ke', 'ki']); // hinglish-ok: words used only to detect Hinglish text, for its lang attribute
 
 /** 'hi' for Devanagari, 'hi-Latn' for a title with two or more Hinglish words, else null (the lang attribute for screen readers). */

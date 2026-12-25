@@ -10,5 +10,6 @@ export const ROUTES = Object.freeze({
   make: () => import('../features/make/make.route.js'),
   record: () => import('../features/record/record.route.js'),
   calendar: () => import('../features/calendar/calendar.route.js'),
+  pictures: () => import('../features/pictures/pictures.route.js'),
   settings: () => import('../features/settings/settings.route.js'),
 });

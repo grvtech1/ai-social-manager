@@ -1,13 +1,14 @@
 // App v5 W1.4 "Never lose typing": unsaved typing kept in the browser (localStorage) until it is saved, one key per video + field:
 //   asm.v5.draft.<contentId>.<field>  ->  { text, base, at }   (base = hash of the saved text he typed over, at = ms)
-// Only script line text, caption text and the Make "What the clip shows" text (shot-<lineId>) can be kept: any other field name is refused, so no token, password or key can land here.
+// Only script line text, caption text, the Make "What the clip shows" text (shot-<lineId>), one picture-post slide's text (slide-<n>-<key>) and the picture post's undo history can be kept: any other field name is refused, so no token, password or key can land here.
 // A draft expires after 7 days (dropped when read, and by sweep). Every storage call is guarded: a full or switched-off storage never
 // breaks typing, it only means nothing is kept. Storage and clock are handed in, so this runs under node --test.
 export const DRAFT_PREFIX = 'asm.v5.draft.';
 export const DRAFT_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const MAX_TEXT = 6000; // the longest field is the YouTube description (4900)
+const MAX_HISTORY = 120_000; // a picture post's undo history (up to 20 whole documents), kept so a reload keeps it
 const ID = /^[\w-]{1,80}$/;
-const FIELD = /^(?:caption|hashtags|title|description|line-[\w-]{1,60}|shot-[\w-]{1,60})$/;
+const FIELD = /^(?:caption|hashtags|title|description|history|slide-\d-[A-Za-z]{1,24}|line-[\w-]{1,60}|shot-[\w-]{1,60})$/;
 
 /** A short fingerprint (FNV-1a) of the saved text: tells "the saved text changed" without keeping a second copy of it. */
 export function hashOf(text) {
@@ -46,7 +47,7 @@ export function createDrafts({ storage, now = Date.now, ttlMs = DRAFT_TTL_MS }) 
   /** Keeps `text` for this video + field. false = refused (unknown field, bad id, not text, too long) or not kept (storage trouble). */
   function save(contentId, field, text, baseline) {
     const key = draftKey(contentId, field);
-    if (!key || !storage || typeof text !== 'string' || text.length > MAX_TEXT) return false;
+    if (!key || !storage || typeof text !== 'string' || text.length > (field === 'history' ? MAX_HISTORY : MAX_TEXT)) return false;
     return guarded(() => { storage.setItem(key, JSON.stringify({ text, base: hashOf(baseline), at: now() })); return true; }, false);
   }
 

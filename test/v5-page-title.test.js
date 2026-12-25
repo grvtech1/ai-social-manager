@@ -10,7 +10,7 @@ const tick = () => new Promise((r) => setTimeout(r, 5));
 test('every screen has its own title; an unknown name gets the app name alone', () => {
   const titles = Object.keys(ROUTES).map(pageTitle);
   assert.equal(new Set(titles).size, titles.length, titles.join(' | '));
-  for (const title of titles) assert.match(title, /^\w+ · AI PopUp$/);
+  for (const title of titles) assert.match(title, /^[\w ]+ · AI PopUp$/); // one or two plain words (Picture posts)
   assert.equal(pageTitle('results'), 'Results · AI PopUp');
   assert.equal(pageTitle('review'), 'Check · AI PopUp', 'the same word as the step bar');
   for (const odd of [null, undefined, 'nowhere', 'constructor']) assert.equal(pageTitle(odd), 'AI PopUp');

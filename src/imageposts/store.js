@@ -7,7 +7,7 @@ import { conflict, invalid, notFound } from '../core/errors.js';
 import { canonicalJson, newId, nowIso, parseJson, sha256, sha256File } from '../core/util.js';
 import { answeredByApproval, PLATFORM_NAME, unreadableAdvice } from './publish-status.js';
 import { getSettings } from '../core/settings.js';
-import { TEMPLATE_IDS, slideText, validateImagePost } from './spec.js';
+import { TEMPLATE_IDS, captionWithTags, slideText, validateImagePost } from './spec.js';
 import { documentRevisions, ensureSlideIds, keepOwnKeys, MAX_UNDO, mergeGeneration } from './document.js';
 import { MIN_CONTRAST, PHONE_MIN_PX } from './phone-floor.js';
 import { slideRefsForPost } from './slides.js';
@@ -15,6 +15,7 @@ import { guideHardIssues } from './guide.js';
 import { flagSpec } from '../content/hook-answer.js';
 import { angleOf } from './hooks.js';
 import { insideDir } from '../core/safe-paths.js';
+import { assertSeenVersion } from './seen.js';
 
 const PUBLIC_LINK = /^https:\/\/[^\s"'<>]+$/i;
 
@@ -126,8 +127,17 @@ export function absInMedia(rel) {
   return abs;
 }
 
-/** The rendered slides of a valid spec: the post goes to review (any old approval is gone with the old pictures). */
-export async function setRender(db, id, { spec: written, files, issues = [], renderDir = null, generation = null, guide = false }) {
+/** The rendered slides of a valid spec: the post goes to review (any old approval is gone with the old pictures). Returns the post. */
+export async function setRender(db, id, args) {
+  return (await writeRender(db, id, args)).post;
+}
+
+/**
+ * setRender, saying whether it stored: { stored, post }. With `expectedSpecHash` (null while the post has no spec yet) the pictures
+ * are stored only if the post still holds the spec the draw started from: an edit made during the draw wins (stored: false, the
+ * post as it is now). Without it the write is as it always was.
+ */
+export async function writeRender(db, id, { spec: written, files, issues = [], renderDir = null, generation = null, guide = false, expectedSpecHash }) {
   const post = getImagePost(db, id);
   const drawn = written?.template ?? 'classic';
   if (drawn !== post.template) throw invalid(`The slides are in the ${drawn} template, but this post is made in ${post.template}`);
@@ -142,14 +152,16 @@ export async function setRender(db, id, { spec: written, files, issues = [], ren
   for (const [i, f] of files.entries()) {
     slides.push({ png: relInMedia(f.png), jpg: relInMedia(f.jpg), sha256: await sha256File(f.jpg), pngSha256: await sha256File(f.png), type: f.type ?? null, ...(refs[i] ? { id: refs[i] } : {}) });
   }
-  // Only a post still being made takes the new pictures: one he rejected meanwhile stays rejected.
-  db.run(
+  // Only a post still being made takes the new pictures: one he rejected meanwhile stays rejected, and one edited meanwhile keeps the newer words.
+  const guarded = expectedSpecHash !== undefined;
+  const r = db.run(
     `UPDATE image_posts SET spec_json = ?, spec_hash = ?, title = ?, slides_json = ?, render_issues_json = ?, render_dir = ?, generation_json = COALESCE(?, generation_json),
-       state = 'review', approved_hash = NULL, approved_at = NULL, last_error = NULL, updated_at = ? WHERE id = ? AND state = 'generating'`,
+       state = 'review', approved_hash = NULL, approved_at = NULL, last_error = NULL, updated_at = ? WHERE id = ? AND state = 'generating'${guarded ? ' AND spec_hash IS ?' : ''}`,
     JSON.stringify(value), sha256(canonicalJson(value)), value.title, JSON.stringify(slides), JSON.stringify(issues),
     renderDir ? relInMedia(renderDir) : null, generation ? JSON.stringify(mergeGeneration(post.generation, generation, { rewrite: true })) : null, nowIso(), id,
+    ...(guarded ? [expectedSpecHash] : []),
   );
-  return getImagePost(db, id);
+  return { stored: Number(r.changes ?? 0) > 0, post: getImagePost(db, id) };
 }
 
 /** An imported design is his finished artwork: its slides are never changed or drawn again here (copy it to a template). */
@@ -225,6 +237,14 @@ export function sendBackToReview(db, id, reason) {
 }
 
 /** A single picture goes out only with its short description (alt text); a post that is not a single needs none. */
+/** Instagram takes 2,200 characters with the hashtags; a caption over it is refused only when posting, so Approve refuses it first. */
+const INSTAGRAM_CAPTION_MAX = 2200;
+export function assertCaptionFits(post) {
+  if (!post.spec) return;
+  const n = captionWithTags(post.spec).length;
+  if (n > INSTAGRAM_CAPTION_MAX) throw conflict(`The caption with its hashtags is too long for Instagram: ${n.toLocaleString('en-US')} of 2,200 characters`, 'Shorten the caption or remove a hashtag, then approve.');
+}
+
 export function assertAltText(post) {
   if (post.spec?.format === 'single' && !post.spec.altText?.trim()) throw conflict('Add a short description first.', 'Say what the picture shows, in a few words.');
 }
@@ -233,6 +253,8 @@ export function assertAltText(post) {
 export function updateCaption(db, id, { caption, hashtags, altText }) {
   const post = getImagePost(db, id);
   assertEditable(post);
+  // Its pictures are cleared and a draw is on the way: a caption saved now would send it to review with no pictures.
+  if (post.state === 'generating') throw conflict('This post is still being drawn', 'Wait for it to finish, then save the caption.');
   if (!post.spec) throw conflict('This post has no slides yet');
   if (altText !== undefined && post.spec.format !== 'single') throw invalid('Only a single picture has a short description.');
   const checked = validateImagePost({ ...post.spec, caption, hashtags, ...(altText === undefined ? {} : { altText }) });
@@ -358,11 +380,13 @@ async function foundSmallText(db, post, check) {
 }
 
 /** He approves what he sees: the spec and every slide exactly as rendered. */
-export async function approveImagePost(db, id, { actor = 'owner', smallText = false, phoneCheck = null } = {}) {
+export async function approveImagePost(db, id, { actor = 'owner', smallText = false, phoneCheck = null, expectedHash } = {}) {
   const post = getImagePost(db, id);
+  assertSeenVersion(post, expectedHash);
   if (post.state !== 'review') throw conflict(`Only a post in review can be approved (this one is ${post.state})`);
   if (!post.slides.length) throw conflict('This post has no slides yet');
   assertAltText(post);
+  assertCaptionFits(post);
   assertGuideOutline(post);
   if (post.importStatus === 'saved_unchecked') throw conflict('The checks of this imported design are not finished or have failed.', 'Run the checks again.');
   // A real screenshot goes out only once he has looked for personal details in it (as for screenshots in videos);
@@ -379,6 +403,7 @@ export async function approveImagePost(db, id, { actor = 'owner', smallText = fa
   db.tx(() => {
     const again = getImagePost(db, id);
     const samePictures = sameList(again.slides.map((s) => s.sha256), post.slides.map((s) => s.sha256)); // a re-draw while the check ran
+    assertSeenVersion(again, expectedHash); // the same write that records the approval
     if (again.state !== 'review' || again.specHash !== post.specHash || !samePictures) throw conflict('The post changed while it was being approved', 'Look at it again.');
     // With the design tools on, what he approved is kept beside the post (the old snapshot stays until he approves again).
     const snapshot = designToolsOn(db) ? JSON.stringify(mergeGeneration(again.generation, { approval: approvalSnapshot(again, now, warn) }, { rewrite: false })) : null;

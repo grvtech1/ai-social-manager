@@ -1,0 +1,116 @@
+// UI3 step 9: one picture post (#/pictures/<id>). Browser only: it reads the post, draws the pure views and hands presses to the wires.
+// Opening reads with GET and sends nothing. While the app draws or posts it, the page asks again every few seconds and keeps the last good slides
+// on screen (dimmed). Everything he sees comes through the escaping views; no inline style or script.
+import { api } from '../../../v2/core/dom.js';
+import { parseHash } from '../../../v2/core/route-parse.js';
+import { createPictureRedraw } from './picture.redraw.js';
+import { PIC } from '../../strings/en.pictures.js';
+import { isPostId, loadPost, picturesApi } from './pictures.api.js';
+import { pictureModel, pollMs } from './picture.model.js';
+import { pictureError, pictureLoading, picturePlain, pictureView } from './picture.view.js';
+import { wireSlides } from './picture.slides.wire.js';
+import { askView, barView, nextView } from './picture.decide.view.js';
+import { createFlow } from './picture.flow.js';
+import { afterPaint, wireDecide } from './picture.decide.wire.js';
+import { whileAlive } from './picture.alive.js';
+import { mountEditing } from './picture.edit.mount.js';
+import { patch } from './picture.edit.paint.js';
+
+const why = (err) => [err?.message ?? String(err), err?.hint].filter(Boolean).join(' ');
+
+export async function mountPicture(view, id) {
+  if (!isPostId(id)) {
+    view.innerHTML = String(picturePlain(PIC.noId));
+    view.removeAttribute('aria-busy');
+    return () => {};
+  }
+  const stop = new AbortController();
+  const draw = createPictureRedraw(view, document);
+  let raw = null; // the last detail the server gave
+  let model = null;
+  let keep = []; // the last good slides: shown, dimmed, while the post is drawn again
+  let active = 0;
+  let timer = null;
+  let edit = null; // the editing parts (picture.edit.mount.js), made when the post is first read
+  const ui = { markOpen: false, markPlatform: '', markUrl: '' }; // what he did in the "I posted it myself" box: it survives a redraw
+  const still = () => !stop.signal.aborted && parseHash(window.location.hash)?.name === 'pictures' && parseHash(window.location.hash).rest[0] === id;
+
+  const slides = wireSlides({ view, at: () => active, slides: () => model?.slides ?? [], set: (i) => { active = i; edit?.show(i); }, signal: stop.signal });
+
+  const flow = createFlow({ calls: picturesApi(api, id, () => raw?.specHash), detail: () => raw, reload: async () => { await read(); schedule(); }, onChange: () => paint(), block: () => edit?.block() ?? '' });
+  const decideWire = wireDecide({ view, flow, ui, signal: stop.signal });
+
+  const paint = whileAlive(stop.signal, () => {
+    if (!model) return;
+    active = Math.min(active, Math.max(0, model.total - 1));
+    edit?.showing(model.total); // the text panel walks by itself when there are fewer pictures than slides
+    const c = flow.choices();
+    const st = flow.state();
+    const markup = String(pictureView(model, { active, next: nextView(c, st, ui), bar: barView(c, st), ask: askView(c, st), edit: edit?.parts() ?? null }));
+    if (edit) edit.around(() => draw(markup)); else draw(markup);
+    view.removeAttribute('aria-busy');
+    afterPaint(view, st, decideWire.opener());
+    edit?.after(patchBar);
+  });
+
+  /** The bar is drawn again on its own when only what Approve waits for changed (a key, a save): the page is not redrawn. */
+  const patchBar = () => { if (!edit?.barOpen()) patch(view, '#pic-bar', barView(flow.choices(), flow.state())); };
+
+  /** Reads the post again. Resolves true when it was read; the page then shows it. */
+  async function read() {
+    const next = await loadPost(api, id);
+    if (!still()) return false;
+    raw = next;
+    model = pictureModel(raw, { keep });
+    if (!model.dimmed && model.total) keep = model.slides;
+    if (edit) edit.sync(raw);
+    else { edit = mountEditing({ view, id, raw, read, getRaw: () => raw, repaint: paint, patchBar, onSaved: () => { read().then(() => schedule()).catch(() => {}); }, signal: stop.signal }); active = Math.min(edit.slideOn(), Math.max(0, model.total - 1)); } // text brought back from a later slide opens on that slide
+    edit.showing(model.total);
+    flow.refresh(); // a question the post no longer offers closes
+    paint();
+    return true;
+  }
+
+  function schedule() {
+    clearTimeout(timer);
+    const wait = pollMs(raw);
+    if (!still() || wait === null) return;
+    timer = setTimeout(async () => {
+      try { await read(); } catch { /* the last page stays; it asks again */ }
+      schedule();
+    }, wait);
+  }
+
+  async function open() {
+    view.setAttribute('aria-busy', 'true');
+    draw(String(pictureLoading()));
+    try {
+      if (await read()) schedule();
+    } catch (err) {
+      if (!still()) return;
+      draw(String(pictureError(why(err))));
+      view.removeAttribute('aria-busy');
+    }
+  }
+
+  view.addEventListener('click', (ev) => { if (ev.target.closest('[data-act="retry"]')) open(); }, { signal: stop.signal });
+  // A picture whose file is gone says so instead of showing a broken image.
+  view.addEventListener('error', (ev) => {
+    if (ev.target.tagName !== 'IMG') return;
+    if (ev.target.classList.contains('pic-img')) {
+      const frame = ev.target.parentElement;
+      frame.classList.add('is-empty');
+      frame.innerHTML = `<p class="pic-none"></p>`;
+      frame.firstChild.textContent = PIC.slide.missing;
+    } else ev.target.classList.add('pic-broken');
+  }, { capture: true, signal: stop.signal });
+
+  // Back on this tab after a while (another tab or tool may have changed the post): read it again, so what he presses on is what is there.
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible' || !still()) return;
+    read().then(() => schedule()).catch(() => {});
+  }, { signal: stop.signal });
+
+  await open();
+  return () => { stop.abort(); clearTimeout(timer); };
+}
