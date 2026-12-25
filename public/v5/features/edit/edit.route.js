@@ -343,7 +343,7 @@ export async function mount(view, route) {
   const wordStep = (pick) => {
     if (blocked()) return;
     const r = pick();
-    if (r?.command) return sendCut(r.command);
+    if (r?.command) return r.command.type === 'words.cut' ? sendCut(r.command) : send(r.command); // only a cut or a restore of words is shown at once and queued; a sentence left out or put back waits for the server
     if (r?.offer) set({ offer: r.offer, docError: '' });
     if (r?.error) set({ docError: r.error, offer: null });
     drawDoc();
