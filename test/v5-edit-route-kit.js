@@ -55,7 +55,7 @@ function server(over = {}) {
   const reads = {
     [`/api/content/${ID}`]: () => ({ item: { id: ID, title: 'My recording', language: 'hinglish', current_version_id: 'ver_2', targetPlatforms: ['instagram'] }, version: { id: 'ver_2', package: first }, versions: [], approvals: [], posts: [], render: null, urls: {} }),
     [`/api/content/${ID}/editor`]: editor,
-    [`/api/content/${ID}/takes`]: () => ({ takes: [{ id: TAKE_ID, url: '/files/uploads/tk_a.mp4', seconds: 24 }], pauses: { face: 1.4, broll: 1 }, speed: 1 }),
+    [`/api/content/${ID}/takes`]: () => ({ takes: [{ id: TAKE_ID, url: '/files/uploads/tk_a.mp4', ...(over.video ? { proxyUrl: '/files/uploads/tk_a-light.mp4' } : {}), seconds: 24 }], pauses: { face: 1.4, broll: 1 }, speed: 1 }),
     '/api/accounts': () => ({ instagram: { status: 'connected' } }),
     '/api/settings': () => ({ settings: { publishing: { platforms: ['instagram'] } } }),
     '/api/preflight': () => ({ checks: [] }),
@@ -106,6 +106,8 @@ function server(over = {}) {
     allowWrites: () => { always = null; refusals = new Map(); },
     breakLoad: (on = true) => { state.loadFails = on; },
     hold: () => { holding = true; },
+    /** Answers the oldest held request only. */
+    releaseOne: async () => { held.shift()?.(); await settle(); },
     release: async () => { holding = false; for (const go of held.splice(0)) go(); await settle(); },
     /** The server's own document of this take: what a fresh GET would show. */
     truth: () => structuredClone(state.pkg),
@@ -178,4 +180,18 @@ export async function open(t, over = {}) {
     },
     runFrames: () => { for (const fn of frames.splice(0)) fn(); },
   };
+}
+
+/** A stand-in for the <video> of the player: a clock the test moves, and the events the player listens for. */
+export function fakeVideo() {
+  const listeners = {};
+  const video = {
+    name: 'video', paused: true, currentTime: 0, playbackRate: 1, seeks: [],
+    addEventListener: (type, fn) => { listeners[type] = [...(listeners[type] ?? []), fn]; },
+    emit: (type) => { for (const fn of listeners[type] ?? []) fn(); },
+    pause() { video.paused = true; video.emit('pause'); },
+    play() { video.paused = false; video.emit('play'); return Promise.resolve(); },
+    setAttribute() {}, removeAttribute() {}, load() {}, getBoundingClientRect: () => ({ left: 0, width: 100 }),
+  };
+  return video;
 }

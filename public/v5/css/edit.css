@@ -85,6 +85,8 @@
 #e-line-actions select { flex: 1; min-width: 0; max-width: 100%; min-height: var(--ctl); padding: 0 10px; border: 1.5px solid var(--ctl-line); border-radius: 12px; background: var(--card); color: var(--ink); font: inherit; }
 .tx { font-size: 16.5px; line-height: 1.85; color: var(--ink2); }
 .tx .ln { border-radius: 8px; padding: 0 6px; margin: 0 -6px; }
+/* a long transcript: rows outside the screen are not laid out or painted until they come near (still found by Find, focusable and reachable by Tab); 62px is about two lines, remembered per row once seen. The clip margin keeps the larger tap areas of the time and look buttons (.ts::after, .tag::after) inside the row. */
+.tx .ln { content-visibility: auto; contain-intrinsic-size: auto 62px; overflow-clip-margin: 10px; }
 .tx .ln + .ln { margin-top: 8px; }
 .tx .ln.focus { background: var(--warn-soft); }
 /* the chosen sentence's speed row under it: only where the panel sits under the document (see the 1100px block) */

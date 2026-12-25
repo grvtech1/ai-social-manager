@@ -19,6 +19,8 @@ import { watchProxy, swapSource } from './edit.proxy.js';
 import { WRITE } from '../../strings/en.write.js';
 import { createWriteGuard, lostReply } from '../../core/write-guard.js';
 import { createQueue, editPresses } from './edit.queue.js';
+import { entryOf, addPending, dropPending, hasPending, replay } from './pending.model.js';
+import { diffDocView, applyOps } from './doc.patch.js';
 import { docView } from './doc.view.js';
 import { timelineView } from './timeline.view.js';
 import { insertPanelView } from './insert-panel.view.js';
@@ -57,8 +59,12 @@ export async function mount(view, route) {
   const here = () => alive && Boolean(root) && view.contains(root);
   const $ = (sel) => view.querySelector(sel);
   let s = null; // screenState
-  let doc = null;
+  let truth = null; // the document of the server's draft
+  let pending = []; // cuts clicked and not answered yet (pending.model.js); `doc` is `truth` with these predicted on top
+  let doc = null; // what the screen shows
   let clock = null;
+  let docDrawn = null; // what the transcript on the page was drawn from { slot, args }: the next draw changes only what differs (doc.patch.js)
+  let waiting = 0; // changes asked for and not settled: the page asks before it is left while there is one
   let ui = { tab: 'all', sel: null, focusLine: null, anchor: null, offer: null, docError: '', headError: '', saving: false, cleanupBusy: false, unchanged: false,
     nextStep: 'edit', nextBusy: false, resetBusy: false, staleWords: false, peaks: null, playing: false, upBusy: false, upSay: '', upBad: false, upConsent: false, win: IDLE,
     fails: [], unsure: false, resetAsk: false, damaged: null, damagedError: '' };
@@ -98,8 +104,8 @@ export async function mount(view, route) {
   const chip = () => chipOf({ saving: ui.saving, ...failureOf(ui.fails), unsure: ui.unsure, dirty: s.draft.dirty, stale: s.draft.stale });
   const drawTop = () => { if (!paintStatus(view, chip())) into('#e-top', editTopView({ title: s.title, lang: s.lang, status: chip() })); };
   const drawHead = () => into('#e-head', editHeadView({
-    canUndo: s.draft.canUndo,
-    canRedo: s.draft.canRedo,
+    canUndo: s.draft.canUndo || pending.length > 0, // a cut waiting to be saved can be undone once it is
+    canRedo: s.draft.canRedo && pending.length === 0, // a new change ends the redo
     cleanup: s.cleanup ? { ...s.cleanup, busy: ui.cleanupBusy, unchanged: ui.unchanged } : null,
     summary: summaryText(summaryOf(doc), s.aiApplied),
     play: { label: fmt(E.play, { length: clockText(clock.end) }), playing: ui.playing, off: !s.take?.url },
@@ -123,7 +129,15 @@ export async function mount(view, route) {
   const chips = () => readiness(platformRows({ ...s.rowsInput, media: { ...s.rowsInput.media, durationS: clock.end } }));
   const controls = () => ({ captions: s.captions, place: s.place, mix: s.mix, sound: s.sound }); // editor 3a + 3b
   const drawMeta = () => into('#e-pmeta', previewMetaView({ length: lengthText(s.take.seconds, clock.end), chips: chips(), ...controls() }));
-  const drawDoc = () => into('#e-doc', docView(doc, { tab: ui.tab, clock, selected: selected(), focusLine: ui.focusLine, offer: ui.offer, error: ui.docError, locked: s.draft.stale }));
+  // The transcript is drawn whole the first time and when more than cuts changed; a cut changes just its words, chips, times and counts (the focus, selection and scroll stay).
+  const drawDoc = () => {
+    const slot = $('#e-doc');
+    if (!slot) return;
+    const args = { doc, clock, tab: ui.tab, selected: selected(), focusLine: ui.focusLine, offer: ui.offer, error: ui.docError, locked: s.draft.stale };
+    const ops = docDrawn?.slot === slot ? diffDocView(docDrawn.args, args) : null;
+    if (!(ops && applyOps(slot, ops))) into('#e-doc', docView(doc, args));
+    docDrawn = { slot, args };
+  };
   const drawTimeline = () => into('#e-tline', timelineView({ doc, seconds: s.take.seconds, takeId: s.take.id, peaks: ui.peaks, selected: selected() }));
   const drawPanel = () => into('#e-ins', insertPanelView({ doc, clock, selected: selected(), notes: s.draft.insertNotes }));
   const drawPace = () => { if (pace) into('#e-pace', pacingView({ ...pace, ready: Boolean(player) && Boolean(s.take?.proxyUrl ?? s.take?.url), stale: s.draft.stale, ...paceState })); };
@@ -142,10 +156,17 @@ export async function mount(view, route) {
     box.innerHTML = String(part.section);
     winDrawn = { box, key: part.key };
   };
-  const rebuild = () => {
-    doc = buildDoc({ pkg: s.pkg, take: s.take, rules: s.rules });
+  // What the screen shows: the server's document with the cuts still waiting predicted on top, in the order they were clicked.
+  const showPending = () => {
+    doc = replay(truth, pending);
     clock = outputClock(doc, { rules: s.rules, speed: s.speed });
   };
+  const rebuild = () => {
+    truth = buildDoc({ pkg: s.pkg, take: s.take, rules: s.rules });
+    showPending();
+  };
+  // A cut, or a restore, shows at once; the page parts that depend on the cuts are drawn from the shown document.
+  const drawShown = () => { drawHead(); drawMeta(); drawDoc(); drawTimeline(); drawPanel(); };
   const playhead = (t) => {
     const pct = s.take.seconds > 0 ? `${Math.min(100, (t / s.take.seconds) * 100)}%` : '0%';
     $('#e-ph')?.setAttribute('x1', pct);
@@ -251,6 +272,7 @@ export async function mount(view, route) {
   const fail = (f) => set({ fails: [...ui.fails, f] });
   const readAgain = () => calls.editor(id).then(applyDraft).catch(() => {});
   function run(task, { onError, retry = true } = {}) {
+    waiting += 1;
     return queue.add(async () => {
       if (!here()) return;
       set({ saving: true, docError: '', headError: '' }); drawTop();
@@ -277,7 +299,7 @@ export async function mount(view, route) {
       } finally {
         if (here()) { set({ saving: false }); drawEdit(); }
       }
-    });
+    }).finally(() => { waiting -= 1; });
   }
   // The server refuses every change on a draft made on an older version, so none is sent: only Reset works (the buttons are off too).
   const presses = editPresses();
@@ -290,13 +312,32 @@ export async function mount(view, route) {
   const lineActions = createLineActions({getState:()=>s,select:$,request:(step,body)=>calls.lineAction(id,step,body),
     save:(draft)=>applyDraft(draft),queue:task=>run(task),stopMain:()=>player?.stop(),signal:stop.signal,root:view});
   const send = (command, after) => (blocked() ? undefined : run(async () => { applyDraft(await calls.command(id, s.draft.rev, command)); after?.(); }));
-  // A word click is worked out when its turn in the queue comes, on the draft after every earlier click was saved.
-  const wordStep = (pick) => blocked() || run(async () => {
+  // A word click is worked out at once on what the screen shows (the server's document and the cuts waiting). A cut or a restore shows at once and is sent in its
+  // turn on the newest rev; its answer replaces the prediction. Refused, or no reply: only its own prediction goes, and the screen is what the server holds.
+  function sendCut(command) {
+    const entry = entryOf(command);
+    set({ offer: null, docError: '' });
+    pending = addPending(pending, entry); showPending(); drawShown();
+    return run(async () => {
+      if (!hasPending(pending, entry)) { pending = addPending(pending, entry); showPending(); drawShown(); } // sent again by Retry: shown again
+      try {
+        const draft = await calls.command(id, s.draft.rev, command);
+        pending = dropPending(pending, entry);
+        applyDraft(draft);
+      } catch (err) {
+        pending = dropPending(pending, entry); showPending();
+        throw err;
+      }
+    });
+  }
+  const wordStep = (pick) => {
+    if (blocked()) return;
     const r = pick();
-    if (r?.command) { set({ offer: null }); applyDraft(await calls.command(id, s.draft.rev, r.command)); return; }
-    if (r?.offer) set({ offer: r.offer });
+    if (r?.command) return sendCut(r.command);
+    if (r?.offer) set({ offer: r.offer, docError: '' });
     if (r?.error) set({ docError: r.error, offer: null });
-  });
+    drawDoc();
+  };
   const cleanup = () => {
     if (blocked() || ui.cleanupBusy || !s.cleanup) return;
     const undo = s.cleanup.applied;
@@ -425,7 +466,7 @@ export async function mount(view, route) {
       const lock = key + target;
       if (!('w' in d) && !allow(lock)) return;
       const focused = document.activeElement === t;
-      return presses.run(lock, t, () => clickEdit(ev, t)).then(() => {
+      return presses.run(lock, 'w' in d ? null : t, () => clickEdit(ev, t)).then(() => { // a word's button is not switched off: it keeps the focus
         if (focused && here() && document.activeElement === document.body) focusTarget(view, key)?.focus({ preventScroll: true });
       });
     }
@@ -532,6 +573,9 @@ export async function mount(view, route) {
       $(`.ln[data-line="${nextLine.k}"]`)?.scrollIntoView({ block: 'nearest' });
     }
   }, { signal: stop.signal });
+
+  // The page asks before it is left only while a change has not reached the server.
+  window.addEventListener('beforeunload', (ev) => { if (waiting > 0) { ev.preventDefault(); ev.returnValue = ''; } }, { signal: stop.signal });
 
   // The cleanup goes back at once and the edit loads after: leaving mid-load must not draw into the next screen.
   view.innerHTML = STATE_PAGE;
