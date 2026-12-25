@@ -24,7 +24,7 @@ function camera({ recipe, track, set, span, clip, face, seed }) {
   const fromStart = track.from === 'start';
   const target = track.arrive === 'words.end' ? span.end - 1 : span.stress;
   const lead = fromStart ? span.start - track.lead : Math.min(span.start - track.lead, Math.floor(target - natural - 1));
-  const startFrame = Math.max(lead, ...marks.filter((f) => f <= span.start));
+  const startFrame = Math.max(1, lead, ...marks.filter((f) => f <= span.start)); // a word at the very start: a shorter rise
   const end = Math.min(clip.frames, ...marks.filter((f) => f > startFrame));
   const room = zoomRoom(clip.zooms.find((r) => holds(r, startFrame))?.scale ?? 1);
   if (room <= 1.001) return { refuse: 'This shot is already zoomed in as far as it can go.' };
