@@ -60,5 +60,16 @@ test('the note says which day, and goes when he takes another day or another cho
 
 test('the Post screen reads the day from its address on the first load only (a reload of the data keeps what he picked)', () => {
   const src = fs.readFileSync(new URL('../public/v5/features/post/post.route.js', import.meta.url), 'utf8');
-  assert.match(src, /st\.data \? null : pickedFromHome\(route\.params\?\.day, data\.usualTime, \{ tz: data\.tz, now: Date\.now\(\) \}\)/);
+  assert.match(src, /st\.data \? null : pickedFromHome\(route\.params\?\.day, data\.usualTime, \{ tz: data\.tz, now: Date\.now\(\), from: route\.params\?\.from \}\)/);
+});
+
+test('a day pressed on the Calendar may be any day of the next three months, and says so', () => {
+  const far = '2027-02-10'; // 49 days ahead
+  assert.equal(pickedFromHome(far, '18:30', at), null, 'Home offers the week only');
+  assert.deepEqual({ ...pickedFromHome(far, '18:30', { ...at, from: 'calendar' }) }, { date: far, time: '18:30' });
+  assert.equal(pickedFromHome('2027-06-01', '18:30', { ...at, from: 'calendar' }), null, 'not further than three months');
+  assert.equal(pickedFromHome('2026-12-22', '18:30', { ...at, from: 'calendar' }), null, 'never a day that has passed');
+  const picked = { date: far, time: '18:30' };
+  assert.match(homeDayNote({ day: far, choice: 'pick', picked, from: 'calendar' }), /Calendar/);
+  assert.match(homeDayNote({ day: far, choice: 'pick', picked }), /Home/);
 });

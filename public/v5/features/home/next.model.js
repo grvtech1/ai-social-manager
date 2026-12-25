@@ -28,7 +28,7 @@ function failedItem(video, tap) {
 const OFFERED = Object.freeze({ needs: 'needs', ready: 'ready', drafts: 'ideas' }); // the Videos tabs Home offers something from -> its own lists
 
 /** One video as an item, or null when it has nothing for him to do (one that is being made waits for the app, not for him). */
-function oneItem(video) {
+export function oneItem(video) {
   if (!OFFERED[tabOf(video)]) return null;
   const tap = tapOf(video);
   if (tap) return failedItem(video, tap);

@@ -58,7 +58,7 @@ export async function mount(view, route) {
   let root = null; // this screen's top element: gone from the view = another screen is shown, so nothing more is drawn
   const here = () => alive && Boolean(root) && view.contains(root);
   // open = the decision he pressed Change on (a row that needs him is open as well, plan.model.js)
-  let st = { raw: null, data: null, rows: [], choice: 'slot', picked: { date: '', time: '' }, homeDay: '', busy: false, done: '', error: '', fbBusy: false,
+  let st = { raw: null, data: null, rows: [], choice: 'slot', picked: { date: '', time: '' }, homeDay: '', homeFrom: '', busy: false, done: '', error: '', fbBusy: false,
     covers: null, coverPick: null, canWrite: null, coverStep: 'edit', coverPending: null, coverBusy: false, coverError: '', coverMaking: false,
     tab: 'instagram', trial: '', typed: null, capStep: 'edit', capBusy: false, capError: '', notice: null, open: '', off: [] }; // off = the platforms he turned off here
   const set = (patch) => { st = { ...st, ...patch }; };
@@ -81,7 +81,7 @@ export async function mount(view, route) {
   function drawHead() {
     const stopped = stoppedLine(st.raw?.detail); // rejected or cancelled: no post button, nothing to set up
     const over = done() || Boolean(stopped);
-    $('#p-head').innerHTML = String(headView({ line: headLine(st.rows), action: action(), done: done(), stopped, note: homeDayNote({ day: st.homeDay, choice: st.choice, picked: st.picked }) }));
+    $('#p-head').innerHTML = String(headView({ line: headLine(st.rows), action: action(), done: done(), stopped, note: homeDayNote({ day: st.homeDay, choice: st.choice, picked: st.picked, from: st.homeFrom }) }));
     const now = promise();
     promised = JSON.stringify(now);
     $('#p-go').innerHTML = over ? '' : String(goView({ ...now, action: action(), busy: st.busy, held: Boolean(postHold), id }));
@@ -174,9 +174,9 @@ export async function mount(view, route) {
     if (!here()) return;
     writer.flush(); // typing still waiting for its 500 ms is kept now, so the fresh read below does not show the old words
     const { typed, notice } = restoreDrafts(drafts, id, data.pkg);
-    const fromHome = st.data ? null : pickedFromHome(route.params?.day, data.usualTime, { tz: data.tz, now: Date.now() }); // the free day he pressed on Home: the first load only
+    const fromHome = st.data ? null : pickedFromHome(route.params?.day, data.usualTime, { tz: data.tz, now: Date.now(), from: route.params?.from }); // the free day he pressed on Home: the first load only
     set({ raw: got, data, rows: keepOff(platformRows(data.rowsInput), st.off), covers, ...picked, typed, notice, choice: data.slot.date ? st.choice : 'pick',
-      ...(fromHome ? { choice: 'pick', picked: fromHome, homeDay: fromHome.date } : {}) });
+      ...(fromHome ? { choice: 'pick', picked: fromHome, homeDay: fromHome.date, homeFrom: route.params?.from === 'calendar' ? 'calendar' : '' } : {}) });
     drawAll();
   }
 

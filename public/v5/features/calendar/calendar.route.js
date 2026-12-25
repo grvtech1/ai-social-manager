@@ -1,0 +1,225 @@
+// App v5: Calendar (#/calendar?week=YYYY-MM-DD&day=YYYY-MM-DD). One week at a time over the shared v2 app data (the same videos Home and Videos count)
+// and the plan slots of that week. A day opens below the week; a plan is edited, given a topic or made into a video in its own row; the plan
+// buttons show which days they would change first. Nothing here posts, approves or cancels a post: a ready video is scheduled on Post.
+// Browser only: the rules are in the *.model.js files.
+import { api } from '../../../v2/core/dom.js';
+import { getAppData } from '../../../v2/core/store.js';
+import { parseHash } from '../../../v2/core/route-parse.js';
+import { html } from '../../core/html.js';
+import { createRedraw } from '../../core/redraw.js';
+import { fmt } from '../../strings/en.js';
+import { CAL } from '../../strings/en.calendar.js';
+import { loadSettings } from '../settings/settings.api.js';
+import { readyId } from '../home/next.model.js';
+import { addDays, addressOf, buildWeek, moveDay, rangeLine, todayIn, viewOfAddress, weekStartOf } from './calendar.model.js';
+import { loadPlan, perDayOf } from './calendar.api.js';
+import { failedView, headView, loadingView, planUnreadView, weekView } from './calendar.view.js';
+import { dayView } from './day.view.js';
+import { changeButtons, changePanel } from './change.view.js';
+import { cancelForm, make, openEdit, openTopic, saveEdit, saveTopic } from './slot.actions.js';
+import { closeChange, confirmChange, openChange } from './change.actions.js';
+
+const PAGE = html`<div class="wrap cal-page"><div id="head-slot"></div><div id="state-slot"></div><div id="week-slot"></div><p class="sr" id="cal-say" role="status"></p><div id="cal-day-slot"></div><div id="plan-slot"></div></div>`;
+const FRESH = Object.freeze({ editing: '', picking: '', topics: null, values: null, problems: null, busy: '', formSay: '', slotSay: null });
+const KEYS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End']);
+
+export async function mount(view, route) {
+  view.innerHTML = String(PAGE);
+  const $ = (id) => view.querySelector(`#${id}`);
+  const draw = Object.fromEntries(['head', 'state', 'week'].map((name) => [name, createRedraw($(`${name}-slot`), document)]));
+  const drawDay = createRedraw($('cal-day-slot'), document);
+  const drawPanel = (markup) => { const box = $('cal-change'); if (box) createRedraw(box, document)(String(markup)); };
+  $('plan-slot').innerHTML = String(changeButtons(''));
+  const appData = getAppData();
+
+  let alive = true;
+  let settings; // undefined while it loads, null when it could not be read
+  let at = null; // { start, day }: the week on screen and the open day
+  let focus = ''; // the day the arrow keys are on
+  let plan = null; // the plan slots of the week, or null while they load
+  let planFailed = false;
+  let ui = Object.freeze({ ...FRESH, change: null });
+  let turn = 0; // the newest plan reading wins
+
+  const tz = () => settings?.publishing?.timezone;
+  const time = () => settings?.publishing?.postTimes?.youtube ?? '';
+  const manual = () => settings?.publishing?.mode === 'export_only';
+  const videos = () => appData.store.get().snapshot?.videos ?? [];
+  const today = () => todayIn(Date.now(), tz());
+  const week = () => buildWeek({ videos: videos(), plans: plan ?? [], now: Date.now(), tz: tz(), time: time(), start: at.start, readyId: readyId(videos()) });
+  const say = (text) => { $('cal-say').textContent = text; };
+  const focusKey = (key) => view.querySelector(`[data-focus="${key}"]`)?.focus();
+  const focusFirst = (...ids) => document.getElementById(ids.find((id) => document.getElementById(id)))?.focus();
+  const typing = () => $('cal-day-slot').contains(document.activeElement) && document.activeElement.matches('input, textarea, select');
+
+  // ---- drawing ----
+  function drawAll() {
+    if (!alive) return;
+    const { snapshot, status, error } = appData.store.get();
+    if (settings === undefined || (!snapshot && status !== 'error')) { draw.state(String(loadingView())); return; }
+    if (settings === null || !snapshot) { draw.state(String(failedView(settings === null ? CAL.settingsFailed : error ?? ''))); return; }
+    if (!at) return;
+    const w = week();
+    focus = focus && focus >= w.start && focus <= w.end ? focus : (w.isThisWeek ? today() : w.start);
+    draw.head(String(headView({ range: w.range, isThisWeek: w.isThisWeek })));
+    draw.state(String(planFailed ? planUnreadView() : ''));
+    draw.week(String(weekView(w, { focus, open: at.day })));
+    drawDetail(w, true);
+  }
+  function drawDetail(w = week(), fromState = false) {
+    if (!fromState && typing()) return; // a refresh of the videos never writes over what he is typing
+    const day = at.day ? w.days.find((d) => d.date === at.day) : null;
+    const had = $('cal-day-slot').contains(document.activeElement);
+    drawDay(day ? String(dayView(day, ui, { manual: manual() })) : '');
+    if (had && !$('cal-day-slot').contains(document.activeElement)) $('cal-day-h')?.focus();
+  }
+  function drawChange() {
+    const open = ui.change?.mode ?? '';
+    for (const btn of view.querySelectorAll('[data-act="fill"], [data-act="again"]')) btn.setAttribute('aria-expanded', btn.dataset.act === open ? 'true' : 'false');
+    drawPanel(ui.change ? changePanel(ui.change) : '');
+  }
+  function set(patch) {
+    ui = Object.freeze({ ...ui, ...patch });
+    if (!settings || !at || !appData.store.get().snapshot) return;
+    drawDetail(week(), true);
+    drawChange();
+  }
+
+  // ---- reading ----
+  async function readPlan() {
+    const mine = ++turn;
+    const w = at;
+    try {
+      const slots = await loadPlan(api, w.start, addDays(w.start, 6));
+      if (!alive || mine !== turn) return;
+      plan = slots;
+      planFailed = false;
+    } catch {
+      if (!alive || mine !== turn) return;
+      plan = [];
+      planFailed = true;
+    }
+    drawAll();
+  }
+  const reload = () => Promise.all([appData.load({ force: true }), readPlan()]);
+  async function begin() {
+    settings = undefined;
+    drawAll();
+    try {
+      settings = (await loadSettings(api)).settings;
+    } catch {
+      settings = null;
+    }
+    if (!alive) return;
+    if (settings) {
+      at = viewOfAddress(route?.params, today());
+      focus = at.day || (at.start === weekStartOf(today()) ? today() : at.start);
+      readPlan();
+    }
+    drawAll();
+  }
+
+  // ---- moving ----
+  const write = () => history.replaceState(history.state, '', addressOf(at, today()));
+  function goTo(start, day = '', onDay = '') {
+    at = Object.freeze({ start, day });
+    focus = onDay || (start === weekStartOf(today()) ? today() : start);
+    ui = Object.freeze({ ...ui, ...FRESH });
+    plan = null;
+    write();
+    drawAll();
+    if (onDay) view.querySelector(`[data-day="${onDay}"]`)?.focus();
+    readPlan().then(() => say(fmt(CAL.week.shown, { range: rangeLine(start) })));
+  }
+  function openDay(date) {
+    const same = at.day === date;
+    at = Object.freeze({ ...at, day: same ? '' : date });
+    focus = date;
+    ui = Object.freeze({ ...ui, ...FRESH });
+    write();
+    drawAll();
+    if (same) view.querySelector(`[data-day="${date}"]`)?.focus();
+    else $('cal-day-h')?.focus();
+  }
+  const closeDay = () => { const date = at.day; if (date) openDay(date); };
+
+  const ctx = Object.freeze({
+    api, ui: () => ui, set, reload, say, videos,
+    item: (id) => week().days.flatMap((d) => d.plans).find((p) => p.id === id),
+    facts: () => ({ now: Date.now(), tz: tz(), time: time(), perDay: perDayOf(settings) }),
+  });
+
+  // ---- presses ----
+  async function onAct(button) {
+    const id = button.dataset.slot;
+    switch (button.dataset.act) {
+      case 'make': await make(ctx, id); focusKey(`open:${id}`); break;
+      case 'topic': await openTopic(ctx, id); focusFirst('t-pick', 't-h', 'cal-day-h'); break;
+      case 'edit': openEdit(ctx, id); focusFirst('f-title'); break;
+      case 'cancel': cancelForm(ctx); focusKey(`edit:${id}`); break;
+      case 'fill': case 'again': {
+        const mode = button.dataset.act;
+        if (ui.change?.mode === mode) { closeChange(ctx); focusKey(`plan:${mode}`); break; }
+        await openChange(ctx, mode);
+        focusFirst('cal-change-h');
+        break;
+      }
+      case 'cancel-change': { const mode = ui.change?.mode; closeChange(ctx); focusKey(`plan:${mode}`); break; }
+      case 'confirm-change': await confirmChange(ctx); focusFirst('cal-change-h'); break;
+      default:
+    }
+  }
+  view.addEventListener('click', (ev) => {
+    if (!settings || !at) { if (ev.target.closest('[data-retry]')) begin(); return; }
+    const t = ev.target;
+    const day = t.closest('[data-day]');
+    const go = t.closest('[data-go]')?.dataset.go;
+    if (day) openDay(day.dataset.day);
+    else if (go) goTo(go === 'now' ? weekStartOf(today()) : addDays(at.start, go === 'prev' ? -7 : 7));
+    else if (t.closest('[data-close]')) closeDay();
+    else if (t.closest('[data-retry]')) { reload(); }
+    else if (t.closest('[data-act]')) onAct(t.closest('[data-act]'));
+  });
+  view.addEventListener('submit', async (ev) => {
+    const form = ev.target.closest('[data-form]');
+    if (!form) return;
+    ev.preventDefault();
+    const id = form.dataset.slot;
+    if (form.dataset.form === 'topic') { await saveTopic(ctx, id, form.elements.topic.value); focusKey(`topic:${id}`); return; }
+    const v = Object.fromEntries(['title', 'hook', 'date', 'status', 'notes'].map((n) => [n, form.elements[n].value]));
+    const saved = await saveEdit(ctx, id, v);
+    if (saved) focusKey(`edit:${id}`);
+    else document.querySelector('.cal-form [aria-invalid="true"]')?.focus();
+  });
+  view.addEventListener('keydown', (ev) => {
+    const button = ev.target.closest?.('.cal-day');
+    if (!button || !KEYS.has(ev.key) || ev.ctrlKey || ev.metaKey || ev.altKey || !at) return;
+    const date = moveDay(button.dataset.day, ev.key);
+    if (!date) return;
+    ev.preventDefault();
+    if (weekStartOf(date) !== at.start) { goTo(weekStartOf(date), '', date); return; }
+    focus = date;
+    for (const b of view.querySelectorAll('.cal-day')) b.setAttribute('tabindex', b.dataset.day === date ? '0' : '-1');
+    view.querySelector(`[data-day="${date}"]`)?.focus();
+  });
+  const followAddress = () => {
+    const to = parseHash(location.hash);
+    if (to?.name !== 'calendar' || !settings) return;
+    const next = viewOfAddress(to.params, today());
+    if (next.start === at.start && next.day === at.day) return;
+    goTo(next.start, next.day, next.day);
+  };
+  window.addEventListener('hashchange', followAddress);
+  const stopData = appData.store.subscribe(() => { if (alive) { drawAll(); } });
+  const stopJobs = appData.start();
+
+  view.removeAttribute('aria-busy');
+  begin();
+  return () => {
+    alive = false;
+    turn += 1;
+    stopData();
+    stopJobs();
+    window.removeEventListener('hashchange', followAddress);
+  };
+}

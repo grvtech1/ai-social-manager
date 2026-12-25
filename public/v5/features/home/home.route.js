@@ -30,7 +30,7 @@ import { lastDaysView, workingView } from './side.view.js';
 import { recordChoices } from '../record/chooser.model.js';
 import { chooserView } from '../record/chooser.view.js';
 import { buildStrip, dayLine } from './week.model.js';
-import { weekView } from './week.view.js';
+import { calendarLink, weekView } from './week.view.js';
 
 const storage = browserStorage();
 let later = readLater(storage); // the keys of the items he put off, oldest press first: a reload keeps them
@@ -160,7 +160,7 @@ export async function mount(view, route) {
     const now = Date.now();
     $('day-slot').textContent = dayLine(now, timezone);
     const days = buildStrip({ videos: snapshot.videos, now, tz: timezone, time: postTimes?.youtube ?? '' });
-    put('week', weekView(days, readyId(snapshot.videos), { manual: byHand(), first: !snapshot.videos.length }));
+    put('week', html`${weekView(days, readyId(snapshot.videos), { manual: byHand(), first: !snapshot.videos.length })}${calendarLink()}`);
   }
   function drawSide(snapshot) {
     const ops = posting.ops();

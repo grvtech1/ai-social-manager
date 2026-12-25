@@ -2,6 +2,7 @@
 // size limit). Same rules as en.js: simple English, no Hinglish, no emoji, no file paths. Pure: no imports. {name}, {why} are filled in by code.
 export const postExtra = Object.freeze({
   fromHome: '{day} is filled in: the free day you pressed on Home.',
+  fromCalendar: '{day} is filled in: the free day you pressed on the Calendar.',
   trialName: 'Instagram Trial Reel',
   catchUp: Object.freeze({
     line: '{name} missed its time. You can still post it now.',

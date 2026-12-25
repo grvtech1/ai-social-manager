@@ -1,0 +1,93 @@
+/* App v5 Calendar: the week of day buttons, the open day, the plan forms and the "which days change" list. No inline styles: the CSP blocks them. */
+.cal-page { padding-bottom: 64px; }
+.cal-page .btn { min-height: 44px; }
+.cal-page .btn.k { min-height: var(--ctl-main); }
+
+.cal-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0 16px; padding-top: 12px; }
+.cal-head .back { grid-column: 1 / -1; display: inline-flex; align-items: center; min-height: 44px; font-size: 15px; }
+.cal-head .sec { margin: 0; }
+.cal-nav { display: flex; flex-wrap: wrap; gap: 8px; }
+.cal-nav [aria-current="date"] { background: var(--yellow); }
+.cal-range { grid-column: 1 / -1; margin: 6px 0 12px; font-size: 17px; font-weight: 700; color: var(--ink2); }
+
+/* the week: the Home strip's own look, one button a day */
+.cal-week { padding: 8px; }
+.cal-week .dy { display: block; padding: 0; }
+.cal-day { display: flex; flex-direction: column; align-items: stretch; gap: 8px; width: 100%; height: 100%; min-height: 168px; padding: 8px 6px; border-radius: 14px; text-align: left; color: inherit; }
+.cal-day:hover { background: var(--cream); }
+.dy.today .cal-day:hover { background: var(--warn-bg); }
+.cal-day[aria-expanded="true"] { box-shadow: inset 0 0 0 2px var(--ink); background: var(--cream); }
+.cal-day .dh { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 5px; min-height: 28px; font-size: 14px; font-weight: 700; color: var(--muted); }
+.cal-day .dh b { font-size: 20px; font-weight: 900; color: var(--ink); }
+.dy.today .cal-day .dh { color: var(--ink); }
+.cl { display: grid; gap: 2px; min-width: 0; font-size: 13px; color: var(--muted); }
+.cl .ti { font-size: 13px; }
+.cl.more, .cl.past { font-weight: 700; }
+.hst.k-plan { color: var(--link); font-weight: 700; }
+.hst.k-free { color: var(--muted); }
+.cal-keys { margin-top: 10px; font-size: 13px; color: var(--muted); }
+
+/* the open day */
+.cal-detail { margin-top: 20px; padding: 18px; border-radius: 20px; background: var(--card); border: 1px solid var(--line); }
+.cal-dh { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; }
+.cal-dh h2 { font-size: 22px; font-weight: 900; letter-spacing: -.02em; }
+.cal-dh h2:focus { outline: none; }
+.cal-detail h3 { margin: 18px 0 8px; font-size: 15px; font-weight: 700; color: var(--muted); }
+.cal-list { display: grid; gap: 10px; list-style: none; }
+.cal-item { display: grid; gap: 10px; padding: 12px; border-radius: 14px; background: var(--paper); border: 1px solid var(--line); }
+.cal-item.closed { background: var(--well); }
+.cal-what { display: grid; gap: 3px; min-width: 0; font-size: 14px; color: var(--muted); }
+.cal-what .ti { font-size: 16px; }
+.cal-more { font-size: 13px; color: var(--muted); }
+.cal-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.cal-wait { font-size: 14px; color: var(--ink2); }
+.cal-help { font-size: 13px; color: var(--muted); }
+.cal-free-box { display: grid; gap: 8px; margin-top: 14px; padding: 12px; border-radius: 14px; background: var(--warn-soft); border: 1px solid var(--warn-soft-line); }
+.cal-free { font-size: 15px; }
+
+/* forms in a plan's row */
+.cal-form { display: grid; gap: 10px; }
+.cal-form h4 { font-size: 15px; font-weight: 900; }
+.cal-field label { display: block; margin-bottom: 4px; font-size: 13px; font-weight: 700; }
+.cin { display: block; width: 100%; min-height: 44px; padding: 8px 10px; border: 1.5px solid var(--ctl-line); border-radius: 12px; background: var(--card); font-size: var(--fs-body); line-height: 1.4; }
+textarea.cin { resize: vertical; }
+.cin:focus { border-color: var(--ink); outline: none; box-shadow: 0 0 0 3px var(--blue); }
+.cin[aria-invalid="true"] { border-color: var(--red); }
+.cal-page .say { font-size: 13px; color: var(--muted); }
+.cal-page .say.bad { color: var(--red); font-weight: 700; }
+.cal-page .say:empty { display: none; }
+
+/* Fill empty days / Plan again */
+.cal-plan { margin-top: 28px; }
+.cal-plan h2 { margin-bottom: 4px; font-size: 20px; font-weight: 900; letter-spacing: -.02em; }
+.cal-plan .cal-acts { margin-top: 10px; }
+.cal-panel { display: grid; gap: 10px; margin-top: 14px; padding: 16px; border-radius: 16px; background: var(--card); border: 1.5px solid var(--ink); }
+.cal-panel h3 { font-size: 17px; font-weight: 900; }
+.cal-panel h3:focus { outline: none; }
+.cal-cost { font-size: 14px; font-weight: 700; color: var(--green); }
+.cal-days { display: grid; gap: 0; list-style: none; }
+.cal-days li { min-height: 44px; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; padding: 6px 0; border-top: 1px solid var(--line); font-size: 15px; }
+.cal-was { font-size: 13px; color: var(--muted); }
+
+.cal-state { margin: 24px 0; font-size: 16px; color: var(--ink2); }
+.cal-state.bad { display: grid; gap: 10px; justify-items: start; color: var(--red); }
+.cal-note { margin: 8px 0 12px; padding: 10px 12px; border-radius: 12px; background: var(--warn-soft); border: 1px solid var(--warn-soft-line); font-size: 14px; }
+
+/* Home: the link under the week */
+.wk-more { margin-top: 8px; }
+.wk-more .link { display: inline-flex; align-items: center; min-height: 44px; font-size: 15px; }
+
+@media (max-width: 1180px) {
+  .cal-day { min-height: 148px; }
+}
+@media (max-width: 640px) {
+  .cal-head { grid-template-columns: minmax(0, 1fr); }
+  .cal-nav .btn { flex: 1 1 auto; justify-content: center; padding: 0 10px; }
+  .cal-week { gap: 2px; }
+  .cal-day { display: grid; grid-template-columns: 58px minmax(0, 1fr); align-items: start; gap: 6px 12px; min-height: 56px; padding: 6px 8px; }
+  .cal-day .dh { grid-column: 1; display: grid; line-height: 1.2; }
+  .cal-day .cl { grid-column: 2; font-size: 14px; }
+  .cal-day .cl .ti { font-size: 15px; }
+  .cal-detail { padding: 14px; }
+  .cal-acts .btn { flex: 1 1 auto; justify-content: center; }
+}

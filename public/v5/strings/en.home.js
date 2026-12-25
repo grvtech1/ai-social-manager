@@ -45,6 +45,7 @@ export const home = Object.freeze({
     withReady: 'with a video that is ready', // heard, not shown: where Add video goes
     withNew: 'with a new video',
     past: 'No post',
+    calendar: 'See other weeks and your plan',
   }),
   posting: Object.freeze({
     title: 'Posting',

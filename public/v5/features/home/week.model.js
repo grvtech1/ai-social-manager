@@ -46,20 +46,20 @@ function entryOf(video, placed, tz) {
 }
 
 /**
- * -> 7 days { date, day: '23', weekday: 'Wed', isToday, entries, free }. free = { time } on an empty day whose usual time is still ahead
- * (time '' when the settings could not be read), else null.
+ * -> days { date, day: '23', weekday: 'Wed', isToday, entries, free }: 7 from today, or `days` from the day `from` (the Calendar shows any week with
+ * this same model). free = { time } on an empty day whose usual time is still ahead (time '' when the settings could not be read), else null.
  */
-export function buildStrip({ videos = [], now, tz, time = '' }) {
+export function buildStrip({ videos = [], now, tz, time = '', from = '', days: count = DAYS }) {
   const today = localParts(now, tz).date;
   const placed = videos.flatMap((video) => video.posts.map((post) => ({ video, key: post.platform, ...placeOf(post, now) })))
     .filter((p) => Number.isFinite(p.at)).map((p) => ({ ...p, date: localParts(p.at, tz).date }));
-  return Object.freeze(Array.from({ length: DAYS }, (_, i) => {
-    const day = utc(today, i);
+  return Object.freeze(Array.from({ length: count }, (_, i) => {
+    const day = utc(from || today, i);
     const date = day.toISOString().slice(0, 10);
     const here = placed.filter((p) => p.date === date);
     const entries = [...new Set(here.map((p) => p.video))].map((video) => entryOf(video, here.filter((p) => p.video === video), tz)).sort((a, b) => a.at - b.at);
     const passed = time !== '' && zonedMs(date, time, tz) <= now;
     const free = entries.length || passed ? null : Object.freeze({ time: timeText(time) });
-    return Object.freeze({ date, day: String(day.getUTCDate()), weekday: WEEKDAYS[day.getUTCDay()], isToday: i === 0, entries: Object.freeze(entries), free });
+    return Object.freeze({ date, day: String(day.getUTCDate()), weekday: WEEKDAYS[day.getUTCDay()], isToday: date === today, entries: Object.freeze(entries), free });
   }));
 }

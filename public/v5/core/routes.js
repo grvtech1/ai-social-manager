@@ -9,5 +9,6 @@ export const ROUTES = Object.freeze({
   script: () => import('../features/script/script.route.js'),
   make: () => import('../features/make/make.route.js'),
   record: () => import('../features/record/record.route.js'),
+  calendar: () => import('../features/calendar/calendar.route.js'),
   settings: () => import('../features/settings/settings.route.js'),
 });
