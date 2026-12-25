@@ -3,6 +3,7 @@
 // is waiting for one of your recordings, in which case it waits instead of failing.
 import { addVersion, currentVersion, getItem } from './store.js';
 import { assertNotFinished, finishedReelOf } from './finished-reel.js';
+import { PLAN_WAIT, planHeld } from './plan-approval.js';
 import { applyPresenter, presenterMode, setBroll, withDisclosures } from './presenter.js';
 import { PRESENTER_MODES, BROLL_KINDS, LOOK_LABELS, LOOK_NAMES, SPLIT_ORDERS, STUDIO_GRADE_NAMES, motionSchema, pageBrollSchema, validatePackage } from './package-schema.js';
 import { voiceFor } from '../media/voice-engines.js';
@@ -19,7 +20,7 @@ import { parseJson } from '../core/util.js';
 
 export const CLIP_MODES = new Set(['camera', 'avatar']);
 export const PRESENTER_KIND = { photo: 'presenter_photo', camera: 'presenter_video', avatar: 'avatar_video' };
-const LOCKED = new Set(['approved', 'scheduled', 'uploading', 'published']);
+export const LOCKED = new Set(['approved', 'scheduled', 'uploading', 'published']);
 
 export const hasOwnNarration = (db, contentId) => Boolean(db.get("SELECT id FROM assets WHERE content_id = ? AND kind = 'audio_narration' LIMIT 1", contentId));
 
@@ -43,11 +44,19 @@ export function recordingNeededFor(db, settings, contentId, version) {
   return waitingFor(db, settings, contentId, version.package);
 }
 
-/** Hold a freshly scripted video until your recording arrives (no failed renders). */
+/** An AI-voice video whose picture plan is not approved is kept, not rendered: what it waits for, or null. */
+export function holdForPlan(db, contentId, pkg) {
+  if (!planHeld(pkg)) return null;
+  db.run('UPDATE content_items SET state_reason = ? WHERE id = ?', `Waiting for ${PLAN_WAIT}`, contentId);
+  return PLAN_WAIT;
+}
+
+/** Hold a freshly scripted video until your recording arrives (no failed renders), or until its picture plan is approved. */
 export function holdIfWaiting(db, settings, contentId) {
-  const wait = waitingFor(db, settings, contentId, currentVersion(db, contentId).package);
+  const pkg = currentVersion(db, contentId).package;
+  const wait = waitingFor(db, settings, contentId, pkg);
   if (wait) db.run('UPDATE content_items SET state_reason = ? WHERE id = ?', `Waiting for ${wait}`, contentId);
-  return wait;
+  return wait ?? holdForPlan(db, contentId, pkg);
 }
 
 /**
@@ -74,12 +83,12 @@ export function assertUnchanged(db, contentId, versionId, message) {
   if (item.current_version_id !== versionId) throw conflict(message);
 }
 
-/** Store `pkg` as a new version and render it, or hold it while his recording is missing. */
+/** Store `pkg` as a new version and render it, or hold it while his recording is missing or its picture plan is not approved. */
 export function saveAndRender(db, settings, contentId, pkg, note) {
   assertNotFinished(db, contentId);
   const v = addVersion(db, contentId, pkg, { createdBy: 'owner', note, actor: 'owner' });
   const wait = holdIfWaiting(db, settings, contentId);
-  if (wait) return { versionNo: v.version_no, waitingFor: wait };
+  if (wait) return { versionNo: v.version_no, waitingFor: wait, ...(wait === PLAN_WAIT ? { heldForPlan: true } : {}) };
   enqueue(db, { type: 'content.render', payload: { contentId, chain: true }, idempotencyKey: `render:${v.id}`, maxAttempts: 2 });
   return { versionNo: v.version_no, queued: true };
 }

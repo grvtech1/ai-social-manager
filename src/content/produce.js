@@ -1,6 +1,7 @@
 // Start production from a calendar slot or a topic: create the content item and queue the
 // script → render → QC chain.
-import { createContentItem, getItem } from './store.js';
+import { createContentItem, currentVersion, getItem } from './store.js';
+import { PLAN_WAIT, planHeld } from './plan-approval.js';
 import { retryKeptReel } from './finished-reel.js';
 import { enqueue } from '../jobs/queue.js';
 import { conflict, invalid, notFound } from '../core/errors.js';
@@ -54,6 +55,7 @@ export function regenerate(db, contentId, stage, { instructions = null } = {}) {
       return enqueue(db, { type: 'content.script', payload: { contentId, instructions, chain: true }, idempotencyKey: key, maxAttempts: 2 });
     });
   }
+  if (stage === 'render' && planHeld(currentVersion(db, contentId)?.package)) throw conflict(`This video waits for ${PLAN_WAIT}`, 'Approve the picture plan first: the video is made then.');
   if (stage === 'render') return retryKeptReel(db, contentId) ?? enqueue(db, { type: 'content.render', payload: { contentId, force: true, chain: true }, idempotencyKey: key, maxAttempts: 2 });
   if (stage === 'qc') return enqueue(db, { type: 'content.qc', payload: { contentId }, idempotencyKey: key, maxAttempts: 2 });
   throw invalid('Stage must be script, render or qc');

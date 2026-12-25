@@ -12,6 +12,7 @@
 // Immutable: every function returns new objects; nothing is mutated in place.
 import { addVersion, currentVersion, getItem, latestRender } from './store.js';
 import { editablePackage } from './presenter-actions.js';
+import { PLAN_WAIT, planApproved } from './plan-approval.js';
 import { withDisclosures } from './presenter.js';
 import { isWorking, WORKING_NOW } from './working.js';
 import { engineStatus } from '../media/voice-engines.js';
@@ -143,6 +144,8 @@ export async function onStoryboardApproved(db, settings, secrets, contentId, log
   const version = currentVersion(db, contentId);
   if (!version) return { queued: null };
   const pkg = version.package;
+  // An approval that no longer covers the plan starts nothing (the approve route saves the new one first).
+  if (pkg.fullAi && !planApproved(pkg)) return { queued: null, waitingFor: PLAN_WAIT };
 
   // Only applies to full-AI items.
   if (!pkg.fullAi) {
@@ -214,7 +217,7 @@ export function fullAiStatus(db, settings, contentId) {
   const scriptDone = Boolean(version);
   const storyboardJob = latestJobOf('content.storyboard');
   const storyboardMade = Boolean(pkg?.storyboard?.madeAt);
-  const storyboardApproved = Boolean(pkg?.storyboard?.approvedAt);
+  const storyboardApproved = planApproved(pkg);
   const clipRun = db.get(
     'SELECT * FROM ai_clip_runs WHERE content_id = ? AND created_at >= ? ORDER BY created_at DESC, rowid DESC LIMIT 1',
     contentId, fa?.startedAt ?? version?.created_at ?? '',

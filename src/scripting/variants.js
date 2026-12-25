@@ -9,6 +9,7 @@ import { aiConfigured, structuredCall, untrusted, UNTRUSTED_RULE } from '../ai/l
 import { visualSchema } from '../content/package-schema.js';
 import { addVersion, createContentItem, currentVersion, getItem } from '../content/store.js';
 import { enqueue } from '../jobs/queue.js';
+import { holdForPlan } from '../content/presenter-actions.js';
 import { assertNotFinished } from '../content/finished-reel.js';
 import { conflict, invalid, MissingRequirementError } from '../core/errors.js';
 import { truncate } from '../core/util.js';
@@ -107,7 +108,7 @@ export function withRewrittenScene(pkg, idx, data) {
 export function applySceneRewrite(db, contentId, next, { createdBy, note }) {
   assertNotFinished(db, contentId);
   const v = addVersion(db, contentId, next, { createdBy, note, actor: 'owner' });
-  enqueue(db, { type: 'content.render', payload: { contentId, chain: true }, idempotencyKey: `render:${v.id}`, maxAttempts: 2 });
+  if (!holdForPlan(db, contentId, next)) enqueue(db, { type: 'content.render', payload: { contentId, chain: true }, idempotencyKey: `render:${v.id}`, maxAttempts: 2 });
   return v;
 }
 

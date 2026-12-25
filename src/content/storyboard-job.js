@@ -7,6 +7,7 @@
 // the usual pickers, looks over the captured pages (privacy) and approves it; the approval renders
 // once his recording is there.
 import { addVersion, currentVersion } from './store.js';
+import { assertPlanSeen, planApproved, planHash } from './plan-approval.js';
 import { setBroll, withDisclosures } from './presenter.js';
 import { editablePackage, saveAndRender, usesAiClips } from './presenter-actions.js';
 import { validatePackage } from './package-schema.js';
@@ -202,21 +203,25 @@ export async function makeStoryboard({ db, secrets, settings, contentId, jobId =
  * He approves the storyboard: every captured page must have had his privacy look. The approval is
  * a new version; it renders now when his recording is there, else it waits for it.
  *
+ * `versionId`: the version the screen showed (the older screen sends none); an older one is refused (409). An approval is
+ * of the plan as it is now (`approvedHash`): when a scene or the words changed after an earlier approval, this approves anew.
+ *
  * `skipRender: true` saves the approved version without queueing a render — used by the full-AI
  * flow, where `onStoryboardApproved` (full-ai.js) decides whether to queue AI clips or a plain
  * render after this returns.
  */
-export function approveStoryboard(db, settings, contentId, { skipRender = false } = {}) {
+export function approveStoryboard(db, settings, contentId, { skipRender = false, versionId = null } = {}) {
   const pkg = editablePackage(db, contentId);
+  assertPlanSeen(currentVersion(db, contentId), versionId);
   if (!pkg.storyboard) throw invalid('There is no storyboard yet: make one first');
-  if (pkg.storyboard.approvedAt) return { already: true };
+  if (planApproved(pkg)) return { already: true };
   const pages = [...new Set(pkg.scenes.filter((s) => s.broll?.kind === 'page').map((s) => s.broll.assetId))];
   const unchecked = pages.map((id) => db.get('SELECT id, original_name, privacy_checked FROM assets WHERE id = ?', id)).filter((a) => a && !a.privacy_checked);
   if (unchecked.length) throw invalid(`Look over the captured page${unchecked.length > 1 ? 's' : ''} first (no private person's name, email, phone number or face readable): ${unchecked.map((a) => a.original_name).join(', ')}`);
   const leaky = pkg.scenes.findIndex((s) => s.broll?.kind === 'motion' && privateDetail(JSON.stringify(s.broll.motion)));
   if (leaky >= 0) throw invalid(`Point ${leaky + 1}'s card shows a ${privateDetail(JSON.stringify(pkg.scenes[leaky].broll.motion))}: change it first`);
   recordDecision(db, contentId, 'storyboard.approve', { kinds: pkg.scenes.map(pointKind), changedByHim: pkg.storyboard.scenes.filter((s) => s.by === 'owner' || s.kind !== pointKind(pkg.scenes.find((x) => x.id === s.sceneId))).length });
-  const next = { ...pkg, storyboard: { ...pkg.storyboard, approvedAt: nowIso() } };
+  const next = { ...pkg, storyboard: { ...pkg.storyboard, approvedAt: nowIso(), approvedHash: planHash(pkg) } };
   if (skipRender) {
     const v = addVersion(db, contentId, next, { createdBy: 'owner', note: 'Storyboard approved', actor: 'owner' });
     return { versionNo: v.version_no };

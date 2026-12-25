@@ -125,6 +125,8 @@ export const storyboardSchema = z.object({
   madeAt: z.string().max(40),
   by: z.string().max(120),
   approvedAt: z.string().max(40).nullable(),
+  // The plan the approval covered (src/content/plan-approval.js); absent on an approval from before it existed.
+  approvedHash: z.string().max(64).optional(),
   scenes: z.array(z.object({
     sceneId: z.string().max(40),
     kind: z.enum(STORY_KINDS),

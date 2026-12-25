@@ -13,6 +13,7 @@ import { stockCredit } from '../media/stock.js';
 import { currentVersion, getItem, getVersion } from '../content/store.js';
 import { setBroll, withDisclosures } from '../content/presenter.js';
 import { saveAndRender, usesAiClips } from '../content/presenter-actions.js';
+import { restampApproval } from '../content/plan-approval.js';
 import { AppError } from '../core/errors.js';
 import { NOTEBOOK_SAYS, blockedReason } from './ai-clips-rules.js';
 
@@ -237,7 +238,7 @@ export function attachClips({ db, settings, run, engine, kept: made, log = () =>
   next = withDisclosures(next, { stockFootage: stockCredit(db, next), syntheticVideo: usesAiClips(next) });
   const points = attached.map((id) => next.scenes.findIndex((s) => s.id === id) + 1);
   try {
-    const saved = saveAndRender(db, settings, run.content_id, next, `AI clip${points.length > 1 ? 's' : ''} for point${points.length > 1 ? 's' : ''} ${points.join(', ')} (${engine.label})`);
+    const saved = saveAndRender(db, settings, run.content_id, restampApproval(current.package, next), `AI clip${points.length > 1 ? 's' : ''} for point${points.length > 1 ? 's' : ''} ${points.join(', ')} (${engine.label})`);
     return { attached: [...already, ...attached], skipped, note: saved.waitingFor ? `The new version waits for ${saved.waitingFor} before it renders.` : null, versionNo: saved.versionNo };
   } catch (err) {
     // The app's own refusals (a post going out, the video locked) are said as they are; anything else only in the log.

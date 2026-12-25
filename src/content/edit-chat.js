@@ -6,6 +6,7 @@
 import { z } from 'zod';
 import { UNTRUSTED_RULE, untrusted } from '../ai/llm.js';
 import { STORY_KINDS } from './package-schema.js';
+import { assertPlanSeen } from './plan-approval.js';
 import { assertUnchanged, editablePackage, noteChange, saveAndRender } from './presenter-actions.js';
 import { applyChoice, resolvePage } from './storyboard-job.js';
 import { checkChoice, pointContexts, ruleChoice } from '../scripting/storyboard.js';
@@ -132,11 +133,12 @@ export async function applyOps({ db, settings, contentId, pkg, startVersion, ops
   return { changed, errors, saved };
 }
 
-/** Where one point plays, from the storyboard's buttons: 'face' (your face), 'half' or 'full'. Returns { changed: [n], errors, ...saved }. */
-export async function quickLayout({ db, settings, contentId, sceneId, layout }) {
+/** Where one point plays, from the storyboard's buttons: 'face' (your face), 'half' or 'full'. `versionId`: the version the screen showed (an older one: 409). Returns { changed: [n], errors, ...saved }. */
+export async function quickLayout({ db, settings, contentId, sceneId, layout, versionId = null }) {
   if (!['face', 'half', 'full'].includes(layout)) throw invalid('Show the point as your face, on half the screen or full screen');
   const pkg = editablePackage(db, contentId);
   const startVersion = currentVersion(db, contentId).id;
+  assertPlanSeen(currentVersion(db, contentId), versionId);
   const n = pkg.scenes.findIndex((s) => s.id === sceneId) + 1;
   if (!n) throw invalid('There is no such point');
   const ops = [layout === 'face' ? { op: 'face', sceneId } : { op: 'show', sceneId, show: layout }];

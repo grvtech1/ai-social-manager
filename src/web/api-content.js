@@ -33,6 +33,7 @@ import { finishedReelOf, hasFinishedVideo, notAppliedNote, saveOwnerEdit } from 
 import { keyNameOf, recordTruth } from '../content/record-truth.js';
 import { readStamp } from '../content/read-stamp.js';
 import { holdIfWaiting, onAssetUploaded, recordingNeededFor } from '../content/presenter-actions.js';
+import { planHeld } from '../content/plan-approval.js';
 import { noteRecordingNotStarted, queueUploadChain, routeRecording, routesThroughAiEdit, takeUploadStartsChain } from '../content/recording-route.js';
 import { STUDIO_GRADE_NAMES } from '../content/package-schema.js';
 import { transition } from '../content/states.js';
@@ -644,7 +645,7 @@ export function registerContent(router, ctx) {
     const item = a.content_id ? getItem(db, a.content_id) : null;
     const version = item?.current_version_id ? db.get('SELECT id, package_json FROM content_versions WHERE id = ?', item.current_version_id) : null;
     const newestNarration = a.content_id ? db.get("SELECT id FROM assets WHERE content_id = ? AND kind = 'audio_narration' ORDER BY created_at DESC LIMIT 1", a.content_id)?.id : null;
-    const uses = transcriptTriggersRender(a, version, newestNarration);
+    const uses = transcriptTriggersRender(a, version, newestNarration) && !planHeld(JSON.parse(version.package_json));
     const job = uses
       ? enqueue(db, { type: 'content.render', payload: { contentId: a.content_id, chain: true }, idempotencyKey: `render:${version.id}:transcript:${sha256(JSON.stringify(transcript.words)).slice(0, 16)}`, maxAttempts: 2 })
       : null;

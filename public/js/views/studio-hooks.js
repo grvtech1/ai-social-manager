@@ -80,6 +80,6 @@ export function wireHooksCard(container, item, refresh) {
       const r = await api('POST', `/api/content/${item.id}/hooks/choose`, { index });
       await refresh();
       return r;
-    }, (r) => (r?.unchanged ? 'This hook is in use already' : r?.waitingFor ? 'Hook changed: the video renders when your recording arrives' : 'Hook changed: the video is being made again'));
+    }, (r) => (r?.unchanged ? 'This hook is in use already' : r?.waitingFor ? `Hook changed: the video renders once ${r.waitingFor} is there` : 'Hook changed: the video is being made again'));
   };
 }
