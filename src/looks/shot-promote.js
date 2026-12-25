@@ -206,8 +206,8 @@ async function stagedSoundOf(ctx, { job, jobId, spec, names, capMs }) {
   if (!names.sound || job.result.soundState === 'silent') return null;
   try {
     return await stageSound({ scratch: scratchDirOf(ctx.settings), result: job.result, jobId, seconds: spec.seconds, names: names.sound, capMs });
-  } catch {
-    ctx.log?.warn?.('The sound of a repair shot could not be used; the shot is saved without sound.');
+  } catch (err) {
+    ctx.log?.warn?.(`The sound of a repair shot could not be used (${err.code ?? err.message}); the shot is saved without sound.`);
     return null;
   }
 }

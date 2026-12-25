@@ -15,7 +15,7 @@ const repair = (master) => make({ action: 'repair', master: { state: 'ready', jo
 test('a Repair shot whose full-size shot is ready says its sound state in plain words', () => {
   assert.equal(noteOf(repair({ sound: 'ready' })), 'Sound is ready.');
   assert.equal(noteOf(repair({ sound: 'fallback' })), 'Sound is ready. It uses a generated sound effect.');
-  assert.match(noteOf(repair({ sound: 'silent' })), /^The shot is ready without sound\. Save it as it is, or press "Make it again" to try the sound once more\.$/);
+  assert.match(noteOf(repair({ sound: 'silent' })), /^The shot is ready without sound\. Save it as it is, or press "Make it again" and make the full-size shot once more to try the sound again\.$/);
 });
 
 test('a saved Repair shot says whether its sound is saved and when it plays', () => {
