@@ -202,3 +202,10 @@ test('a very tall page: only the part of it around the passage lies behind', () 
   assert.ok(backSize.h <= 2600 && backSize.w <= 1240, `${backSize.w} x ${backSize.h}`);
   assert.ok(window.y <= 5000 && window.y + window.h >= 5050 && window.y + window.h <= 8000);
 });
+
+test('a passage at the very top of the page does not leave the upper desk bare', () => {
+  const box = passageOf([[9, 130], [8, 130]], { y: 56 });
+  const [part] = planFootage({ clip: video, words: WORDS_SAID, effects: [use('p', 'page', 10, 17, { page: ON_PAGE.page, box })] }).parts;
+  const { backSize, backPose } = pageAt(part.scene.page, 0);
+  assert.ok(backPose.y - backSize.h / 2 <= 221 && backPose.y + backSize.h / 2 >= 1419, `${backPose.y} +/- ${backSize.h / 2}`);
+});

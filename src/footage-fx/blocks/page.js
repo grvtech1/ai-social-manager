@@ -5,6 +5,7 @@
 const DEPTH = 2400; // the eye's distance from the desk
 const BACK_WIDTH = 1240;
 const BACK_HEIGHT_MOST = 2600; // more of a tall page than this is never seen, and would not fit a texture
+const COVER = Object.freeze({ top: 220, bottom: 1420 }); // a page tall enough lies from here to there at least
 
 /** 3x3 (rows) for a flat sheet: its own centred px -> screen, turned, tipped back and pushed. */
 function sheetToScreen({ x, y, turn, tilt, zoom }) {
@@ -59,11 +60,16 @@ export function pageAt(page, k) {
   const passageY = (page.passage.y + page.passage.h / 2 - top) * scale;
   const passageX = (page.passage.x + page.passage.w / 2) * scale;
   const slow = 1 + push * share * 0.45;
-  const backPose = { x: x + (back.w / 2 - passageX) * 0.4, y: y + (back.h / 2 - passageY) * slow, turn: -turn * 0.5, tilt, zoom: slow };
+  // the passage lies behind itself, but a passage at the top or bottom of a page does not leave half the desk bare
+  const half = back.h / 2;
+  const aligned = y + (half - passageY) * slow;
+  const centre = back.h < COVER.bottom - COVER.top ? aligned : Math.min(Math.max(aligned, COVER.bottom - half), COVER.top + half);
+  const backPose = { x: x + (back.w / 2 - passageX) * 0.4, y: centre, turn: -turn * 0.5, tilt, zoom: slow };
   return {
     sheet: screenToSheet(page.sheet, { x, y, turn, tilt, zoom }),
     back: screenToSheet(back, backPose),
     backSize: back,
+    backPose,
     window: { y: top, h },
     pose: { x, y, turn, tilt, zoom },
   };
