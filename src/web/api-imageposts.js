@@ -19,6 +19,7 @@ import { currentNote, publishAttention, publishStatus, unconfirmedFacebookSend }
 import { copyToTemplate } from '../imageposts/import-convert.js';
 import { addPhoto, checkAddPhoto, duplicateSlide, moveSlide, removeCopy, swapHook, undoLast } from '../imageposts/edits.js';
 import { assertDesignTools } from '../imageposts/document.js';
+import { saveDocument } from '../imageposts/save-document.js';
 import { createSingleFrom, exportSingle } from '../imageposts/single.js';
 import { addCommonsPhoto, removePhotoAsset, searchCommonsPhotos, withLocalThumbs } from '../imageposts/photos.js';
 import { TEMPLATE_RULES } from '../imageposts/templates/rules.js';
@@ -38,7 +39,16 @@ const captionBody = z.object({ caption: z.string().max(2200), hashtags: z.array(
 // Make one picture from a slide: the slide is named by its id (legacy-<n> for a slide saved before ids).
 const singleBody = z.object({ slideId: z.string().min(1).max(60) }).strict();
 const slidesBody = z.object({ slides: z.array(z.record(z.string(), z.unknown())).min(1).max(10) }).strict();
-const rejectBody = z.object({ reason: z.string().trim().max(300).nullish() }).strict();
+// One save for the whole post: the version he was looking at (specHash of the detail), the slides, the caption and the hashtags.
+// takeBackApproval: he agrees that saving a change to an approved post takes its approval back.
+const documentBody = z.object({
+  expectedHash: z.string().min(1).max(80),
+  slides: z.array(z.record(z.string(), z.unknown())).min(1).max(10),
+  caption: z.string().max(2200),
+  hashtags: z.array(z.string().max(60)).max(10),
+  takeBackApproval: z.boolean().optional(),
+}).strict();
+const rejectBody =z.object({ reason: z.string().trim().max(300).nullish() }).strict();
 const shotBody = z.object({
   assetId: z.string().regex(/^ast_[0-9a-z]{6,40}$/),
   heading: z.string().trim().max(60).nullish(),
@@ -199,6 +209,7 @@ export function registerImagePosts(router, ctx) {
       slideFiles: p.slides.map((s, i) => ({ n: i + 1, type: s.type, png: fileUrl(s.png), jpg: fileUrl(s.jpg) })),
       slideText: (p.spec?.slides ?? []).map(slideText),
       renderIssues: p.renderIssues,
+      specHash: p.specHash,
       caption: p.spec ? captionWithTags(p.spec) : null,
       evidence,
       generation: p.generation ? visible : null,
@@ -301,6 +312,13 @@ export function registerImagePosts(router, ctx) {
     const post = updateSpec(db, id, { ...current.spec, slides: body.slides });
     const job = enqueue(db, { type: 'imagepost.make', payload: { postId: id, rewrite: false }, idempotencyKey: `imagepost-make:${id}`, allowRepeat: true, maxAttempts: 1 });
     ok(res, { post: summary(post), job }, 202);
+  });
+
+  // The whole document in one save (S3): 409 when the version moved on or an approved post is not given up; one redraw only when slides changed.
+  router.put('/api/image-posts/:id/document', async (req, res, { id }) => {
+    const body = parse(documentBody, await readJson(req, 50_000));
+    const { post, job } = saveDocument(db, id, body);
+    ok(res, { post: summary(post), specHash: post.specHash, job }, job ? 202 : 200);
   });
 
   // His real screenshot as a slide (checked for personal details first), never before the cover or after the ending.

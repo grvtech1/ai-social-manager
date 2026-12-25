@@ -10,7 +10,7 @@ import { MAX_SLIDES, MIN_SLIDES, validateImagePost } from './spec.js';
 import { assertNotImported, getImagePost, restoreSpec, updateSpec } from './store.js';
 import { TEMPLATE_RULES } from './templates/rules.js';
 
-const redraw = (db, id) => enqueue(db, { type: 'imagepost.make', payload: { postId: id, rewrite: false }, idempotencyKey: `imagepost-make:${id}`, allowRepeat: true, maxAttempts: 1 });
+export const redraw = (db, id) => enqueue(db, { type: 'imagepost.make', payload: { postId: id, rewrite: false }, idempotencyKey: `imagepost-make:${id}`, allowRepeat: true, maxAttempts: 1 });
 
 // Only a post he is looking at changes here: one set aside (rejected, failed) never comes back from a stale tab.
 const EDIT_STATES = new Set(['review', 'approved']);
@@ -19,7 +19,7 @@ const STATE_NOTE = Object.freeze({
   rejected: 'This post was set aside', failed: 'This post did not finish',
 });
 
-function specOf(db, id) {
+export function specOf(db, id) {
   const post = getImagePost(db, id);
   if (!post.spec) throw conflict('This post has no slides yet');
   if (!EDIT_STATES.has(post.state)) throw conflict(`${STATE_NOTE[post.state] ?? `This post is ${post.state}`}: it cannot change here`, 'Open the post that is waiting for your review.');
