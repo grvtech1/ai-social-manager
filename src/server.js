@@ -75,6 +75,7 @@ import { registerFbVersion } from './web/api-fb-version.js';
 import { registerFacebookSwitch } from './web/api-fb-switch.js';
 import { registerMoves } from './web/api-moves.js';
 import { registerFootageFx } from './web/api-footage-fx.js';
+import { registerEffectLooks } from './web/api-effect-looks.js';
 import { registerAnimatedRender } from './web/api-animated.js';
 import { registerEngineReels } from './web/api-engine-reels.js'; // R3-PORT
 import { registerRiso } from './web/api-riso.js'; // Phase 1: AI-andar-se series
@@ -266,6 +267,7 @@ async function main() {
   registerFacebookSwitch(router, ctx); // W0.5: Post to Facebook on/off
   registerMoves(router, ctx); // Slice 8: /moves/* static + /api/content/:id/moves routes
   registerFootageFx(router); // /fx/*: the footage-effects engine for the Edit screen's live picture
+  registerEffectLooks(router, ctx); // /api/effect-looks: effect settings he saved under a name
   registerEngineReels(router, ctx); // R3-PORT
   registerRiso(router, ctx); // Phase 1: AI-andar-se series
   const sessionKey = newSessionKey(paths.data);
