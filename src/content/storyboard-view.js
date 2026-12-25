@@ -11,6 +11,15 @@ const PACE = 2.6; // words a second when the setting is missing (the same as pro
 const round2 = (n) => Math.round(n * 100) / 100;
 const wordCount = (text) => (String(text ?? '').toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).length;
 
+const NOT_WORDS = new Set(['type', 'assetId', 'marker', 'fit']);
+
+/** The words a card draws (its headline, items, labels, numbers, steps, lines), in the order the card has them: what the approval covers beside the narration. */
+export const visualWords = (visual) => Object.entries(visual ?? {})
+  .filter(([key]) => !NOT_WORDS.has(key))
+  .flatMap(([, value]) => (Array.isArray(value) ? value : [value]))
+  .filter((value) => typeof value === 'string' && value.trim())
+  .map((value) => value.trim());
+
 /** [{ start, seconds, approx }] per scene: from the voice when it is this script's (make-voice.js voiceOf `measured`), else from the words. */
 function timings(pkg, voice, pace) {
   let at = 0;

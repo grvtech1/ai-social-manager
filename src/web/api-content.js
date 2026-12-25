@@ -285,6 +285,7 @@ export function registerContent(router, ctx) {
     const jobs = db.all("SELECT type, status FROM jobs WHERE json_extract(payload_json, '$.contentId') = ? AND status IN ('queued', 'running')", id);
     const due = detail.posts.length ? numbersDue(db, settings, new Date(), { postIds: detail.posts.map((p) => p.id) }) : [];
     const recordingNeeded = recordingNeededFor(db, settings, id, detail.version);
+    const planWait = !recordingNeeded && detail.version && planHeldFor(db, settings, id, detail.version.package);
     // Lines the AI Edit plan found in no take and he has not decided on: the next step says so (story-plan.js undecided).
     const plan = detail.version?.package?.takePlan;
     const aiEditWaitingCount = plan?.engine === LINES_ENGINE ? undecided(plan).length : 0;
@@ -306,7 +307,7 @@ export function registerContent(router, ctx) {
         }
       }
     }
-    const context = { item: detail.item, version: detail.version, render: detail.render, qc: detail.qc, jobs, posts: detail.posts, due, estimate, mode: settings.publishing.mode, recordingNeeded, aiEditWaitingCount, accounts: Object.fromEntries(detail.item.targetPlatforms.map(p => [p, getAccount(db, p)])), ops: getOps(db), worker: ctx.worker?.status(), enabledPlatforms: settings.publishing.platforms, reviewRequired };
+    const context = { item: detail.item, version: detail.version, render: detail.render, qc: detail.qc, jobs, posts: detail.posts, due, estimate, mode: settings.publishing.mode, recordingNeeded, aiEditWaitingCount, planHeld: Boolean(planWait), accounts: Object.fromEntries(detail.item.targetPlatforms.map(p => [p, getAccount(db, p)])), ops: getOps(db), worker: ctx.worker?.status(), enabledPlatforms: settings.publishing.platforms, reviewRequired };
     const next = nextStep(context);
     const workflow = productionWorkflow(context);
     // Screens of the latest render still waiting for your privacy tick (ticked here, on the video).

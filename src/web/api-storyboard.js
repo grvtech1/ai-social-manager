@@ -4,7 +4,7 @@ import { mediaUrl, ok, readJson } from './http.js';
 import { paths } from '../config.js';
 import { currentVersion, getItem } from '../content/store.js';
 import { approveStoryboard } from '../content/storyboard-job.js';
-import { planView } from '../content/storyboard-view.js';
+import { planView, visualWords } from '../content/storyboard-view.js';
 import { assertPlanSeen } from '../content/plan-approval.js';
 import { finishedReelOf } from '../content/finished-reel.js';
 import { isWorking } from '../content/working.js';
@@ -44,6 +44,8 @@ function pointView(db, pkg, scene, index) {
     sceneId: scene.id,
     role: scene.role,
     narration: scene.narration,
+    // The words the card draws: the approval covers them too, so the screen shows them beside the narration.
+    onScreen: visualWords(scene.visual),
     kind,
     show: scene.shot === 'cutaway' ? 'full' : scene.layout === 'split' ? 'half' : 'face',
     storyboard: sb ? { kind: sb.kind, by: sb.by, why: sb.why, notes: sb.notes, changed: sb.kind !== kind } : null,

@@ -66,6 +66,7 @@ export const NEXT_BUTTON = Object.freeze({
   setup: 'See publishing settings',
   edit: 'Update script',
   aiedit_waiting: 'Decide on AI Edit lines',
+  plan: 'Look at the picture plan',
 });
 
 // ---------------------------------------------------------------------------

@@ -243,7 +243,7 @@ ${d.next ? html`<div class="next-step ${tone}"><div><span class="next-label">${l
       }
       if (action === 'fix') { box.querySelector('#detail-tabs [data-tab="qc"]')?.click(); box.querySelector('#detail-body')?.scrollIntoView({ behavior: scrollBehavior() }); return; }
       // Open the AI Edit tab — the waits banner there has a button to scroll to the story section.
-      if (action === 'aiedit_waiting') { box.querySelector('#detail-tabs [data-tab="aiedit"]')?.click(); return; }
+      if (action === 'aiedit_waiting' || action === 'plan') { box.querySelector('#detail-tabs [data-tab="aiedit"]')?.click(); return; }
       if (action === 'approve' && !canApprove) { toast('Run the latest quality checks first.', 'bad'); return; }
       actions[action]?.(b);
     }));

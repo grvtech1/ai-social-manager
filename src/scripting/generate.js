@@ -5,7 +5,7 @@ import { visualSchema, BEAT_KINDS, CLAIM_TYPES, cueWords } from '../content/pack
 import { measuredPace } from '../content/pace.js';
 import { addVersion, currentVersion, getItem, getVersion } from '../content/store.js';
 import { keepOwnerHook } from '../content/hook-choice.js';
-import { applyPresenter } from '../content/presenter.js';
+import { applyPresenter, presenterMode, withDisclosures } from '../content/presenter.js';
 import { getIdea } from '../research/ideas.js';
 import { bySourceValue, deepenEvidence, evidenceByIds, titleIsOwners } from '../research/evidence.js';
 import { packageFromIdea, packageFromNews, packageFromRecap, skeletonPackage } from './template.js';
@@ -215,6 +215,18 @@ function withPresenterChoice(db, settings, item, pkg) {
   return applyPresenter(pkg, { mode, assetId, focusY: prev?.focusY ?? settings.presenter.focusY, layout: prev?.layout, background, ...(look ? { look } : {}) }, { ownVoice });
 }
 
+/**
+ * A new script for an AI-voice video is still an AI-voice video (same voice, same clips engine): it has no picture plan yet,
+ * so nothing is made from it until he approves one. A video that went over to his own clip or recording is not kept so.
+ */
+function withAiVoiceKept(db, item, pkg) {
+  const prev = item.current_version_id ? getVersion(db, item.current_version_id).package : null;
+  if (!prev?.fullAi || !prev.voice || presenterMode(prev) !== 'none') return pkg;
+  if (db.get("SELECT id FROM assets WHERE content_id = ? AND kind = 'audio_narration' LIMIT 1", item.id)) return pkg;
+  const kept = { ...pkg, presenter: { ...(pkg.presenter ?? {}), mode: 'none', assetId: null }, voice: prev.voice, fullAi: prev.fullAi };
+  return withDisclosures(kept, { syntheticVoice: true, ...(prev.fullAi.aiClipsEngine ? { aiGeneratedVisuals: true } : {}) });
+}
+
 // A news story: time-sensitive, from research or a link he added (not an idea-bank outline, not a monthly recap).
 const isNewsStory = (topic) => topic?.kind === 'time_sensitive' && !topic.idea_id && topic.origin !== 'recap';
 const hostOf = (url) => {
@@ -309,7 +321,7 @@ export function packageFromAnswer(draft, settings, res) {
 /** What every new script gets just before it is stored: the recap mark, this video's presenter, the next-video teaser. */
 export function finishPackage(db, settings, { item, topic }, pkg) {
   const marked = topic?.origin === 'recap' ? { ...pkg, recap: true } : pkg;
-  return withNextTeaser(db, item, withPresenterChoice(db, settings, item, marked));
+  return withNextTeaser(db, item, withAiVoiceKept(db, item, withPresenterChoice(db, settings, item, marked)));
 }
 
 /** The advisory quality report of a script: his script checks; a news script's fact-pack check and script rules too. */

@@ -30,6 +30,7 @@ function sceneOf(point, presenter) {
   return Object.freeze({
     n: point.n, id: point.sceneId, line: text(point.narration), kind: point.kind, kindText: kindWords(point.kind, presenter),
     by: point.storyboard?.by ?? null, byText: PLAN.by[point.storyboard?.by] ?? null, why: text(point.storyboard?.why),
+    words: Object.freeze((Array.isArray(point.onScreen) ? point.onScreen : []).map(text).filter(Boolean)),
     show: point.show, showText: PLAN.show[point.show] ?? PLAN.show.face,
     start: point.start, startText: clock(point.start), seconds: point.seconds, approx, secondsText: timeText(point.seconds, approx),
     flags: Object.freeze((point.flags ?? []).map((f) => Object.freeze({ id: f.id, text: PLAN.flag[f.id] ?? PLAN.flag.other }))),
@@ -135,8 +136,10 @@ export function approveOutcome(answer) {
   const a = answer ?? {};
   const make = (tone, words, go = null) => Object.freeze({ tone, text: words, go });
   if (a.already) return make('ok', PLAN.done.already, 'make');
+  if (a.queued === 'content.render' && a.withoutClips > 0) return make('ok', fmt(PLAN.done.madeWithout, { missing: count(a.withoutClips, 'point', 'points') }), 'make');
   if (a.queued === 'content.render') return make('ok', PLAN.done.made, 'make');
   if (a.queued === 'aiclips.dispatch') return make('ok', PLAN.done.clips, 'make');
+  if (a.waitingFor === PLAN.clipsWait) return make('wait', PLAN.done.clipsBusy, 'make');
   if (a.waitingFor === 'visuals') return make('attention', PLAN.done.visuals);
   if (a.waitingFor) return make('wait', fmt(PLAN.done.waits, { what: a.waitingFor }), 'make');
   return make('ok', PLAN.done.plain, 'make');

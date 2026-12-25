@@ -7,7 +7,12 @@ import { canonicalJson, sha256 } from '../core/util.js';
 /** What an AI-voice video waits for while its plan is not approved (read after "waiting for" and "once ... is there"). */
 export const PLAN_WAIT = 'your OK on the picture plan';
 
-const sceneOf = (s) => ({ id: s.id, narration: s.narration ?? '', layout: s.layout ?? null, shot: s.shot ?? null, broll: s.broll ?? null });
+// Everything of a scene that is said or drawn: the words, the role (a hook opens with his face), the card's own words and
+// numbers (visual), the pop-ups (beats), the sources shown (claimIds), where it plays (layout, shot) and its picture (broll).
+const sceneOf = (s) => ({
+  id: s.id, role: s.role ?? null, narration: s.narration ?? '', visual: s.visual ?? null, beats: s.beats ?? null,
+  claimIds: s.claimIds ?? [], layout: s.layout ?? null, shot: s.shot ?? null, broll: s.broll ?? null,
+});
 
 export const planHash = (pkg) => sha256(canonicalJson((pkg.scenes ?? []).map(sceneOf)));
 

@@ -185,3 +185,20 @@ test('every word the screen can say is plain English: no tool, file, key or Hing
   const shownText = shown.join(' | ');
   assert.doesNotMatch(shownText, /storyboard|versionId|hash|render|hook\./i);
 });
+
+test('the words a card draws are on the scene, so he sees what the approval covers', () => {
+  const scenes = planOf(answer({ points: [{ ...point(1), onScreen: ['  Tokens  ', '', 'Small pieces of a word'] }, point(2)] })).scenes;
+  assert.deepEqual(scenes[0].words, ['Tokens', 'Small pieces of a word']);
+  assert.deepEqual(scenes[1].words, [], 'an answer with no card words (an older server) shows none');
+});
+
+test('approve answers for clips: made with what is there (and how many points have none), or waiting for clips still being made', () => {
+  const some = approveOutcome({ queued: 'content.render', withoutClips: 2 });
+  assert.deepEqual([some.tone, some.go], ['ok', 'make']);
+  assert.match(some.text, /with the AI clips it has/);
+  assert.match(some.text, /2 points without one/);
+  assert.match(approveOutcome({ queued: 'content.render', withoutClips: 1 }).text, /1 point without one/);
+  assert.equal(approveOutcome({ queued: 'content.render', withoutClips: 0 }).text, 'Plan approved. The video is being made on this PC.');
+  const busy = approveOutcome({ queued: null, waitingFor: 'the AI clips to come back' });
+  assert.deepEqual([busy.tone, busy.text], ['wait', PLAN.done.clipsBusy]);
+});
