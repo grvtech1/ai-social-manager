@@ -1,4 +1,4 @@
-// UI3 step 8 S3 in a real browser (src/media/cdp.js, headless Edge or Chrome) on a server with a throw-away data folder. WRITTEN, NOT RUN: the release gate holds the machine.
+// UI3 step 8 S3 in a real browser (src/media/cdp.js, headless Edge or Chrome) on a server with a throw-away data folder (the common test server helper).
 // A synthetic Hinglish talking video (no real person or name): a short one for the screenshots and a long one (60 sentences, about 700 words) for the speed cases.
 // Cases: a cut looks changed within 50 ms and the player skips it within 200 ms while the server is held or takes 300 ms; 20 fast cuts on the long video make no long
 // task and play at a steady frame time; the patch keeps the very same word nodes, the focus and the scroll, and what it draws equals a whole redraw; content-visibility
@@ -10,8 +10,6 @@ import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
 import { ensureDataDirs, paths } from '../src/config.js';
 import { openDatabase } from '../src/db/database.js';
 import { SESSION_COOKIE } from '../src/web/session.js';
@@ -24,19 +22,20 @@ import { newId, nowIso } from '../src/core/util.js';
 import { settingsFor } from './helpers.js';
 import { wordsOf } from './editor-ai-pass-helpers.js';
 
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const SHOTS = process.env.ASM_SHOTS_DIR ?? '';
 const skip = !locateBrowser() ? 'no browser installed' : !locateFfmpeg() ? 'no ffmpeg' : false;
 
 // ---- the synthetic Hinglish talk: sentences made from small lists, said one after the other with a pause between ----
-const START = ['Aaj main aapko', 'Is video mein hum', 'Sabse pehle aap', 'Phir dhyan rakhiye ki', 'Ab agla step ye hai ki', 'Yaad rakhna ki', 'Kaam shuru karne se pehle', 'Isse aapka kaafi time'];
-const MIDDLE = ['apni recording ko dekhkar', 'chhoti chhoti baatein likh lijiye', 'notes ko ek jagah rakhiye', 'ek simple plan bana lijiye', 'har sentence ko saaf bolkar', 'thoda ruk kar aur dhyan se'];
-const END = ['phir video aasaan ban jata hai.', 'aur sab kuch theek chalta hai.', 'taaki dekhne wala samajh sake.', 'jisse mehnat bach jati hai.', 'bas itna hi karna hai.'];
+const START = ['Aaj main', 'Is video mein', 'Sabse pehle', 'Phir dhyan rakho', 'Ab agla step', 'Yaad rakhna', 'Kaam shuru karo', 'Isse aapka time'];
+const MIDDLE = ['notes dekhkar', 'plan bana lo', 'saaf bolkar', 'thoda ruk kar', 'ek jagah rakho', 'baatein likho'];
+const END = ['phir sab aasaan hai.', 'sab theek chalta hai.', 'bas itna hi karna.', 'time bach jata hai.', 'dekhne wala samjhe.'];
 const sentence = (n) => `${START[n % START.length]} ${n % 5 === 2 ? 'umm ' : ''}${MIDDLE[(n * 3) % MIDDLE.length]} ${n % 7 === 3 ? 'matlab ' : ''}${END[(n * 7) % END.length]}`;
 const talk = (count) => wordsOf(Array.from({ length: count }, (_, n) => [sentence(n), 0.6]));
 const SHORT = talk(8);
 const LONG = talk(60);
+// The app turns a recording into at most 200 sentences in 10 parts of up to 400 characters (src/content/recording-package.js): 60 short sentences stay far inside that.
+assert.ok(Array.from({ length: 60 }, (_, n) => sentence(n)).join(' ').length <= 3200 && Array.from({ length: 60 }, (_, n) => sentence(n)).every((x) => x.length <= 64), 'the long talk fits the limit of the recording package');
 
 function addTake(db, contentId, { words, file, seconds }) {
   const id = newId('ast');
@@ -45,8 +44,8 @@ function addTake(db, contentId, { words, file, seconds }) {
   return id;
 }
 
-describe('v5 Edit: instant and smooth, in the browser (not run yet)', { skip }, () => {
-  let child;
+describe('v5 Edit: instant and smooth, in the browser', { skip }, () => {
+  const teardown = [];
   let browser;
   let send;
   let base;
@@ -158,17 +157,9 @@ describe('v5 Edit: instant and smooth, in the browser (not run yet)', { skip }, 
     ids.aiVoice = ofKind('AI awaaz wali video', (p) => ({ ...p, generation: { method: 'ai', provider: 'test', model: null }, disclosures: { ...p.disclosures, syntheticVoice: true } }));
     ids.finished = ofKind('Taiyaar reel', (p) => p, 'import');
     db.close();
-    const port = 24500 + Math.floor(Math.random() * 300) * 2;
-    base = `http://127.0.0.1:${port}`;
-    child = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', 'src/server.js'], {
-      cwd: root, stdio: 'ignore',
-      env: { ...process.env, ASM_PORT: String(port), ASM_SHARE_PORT: String(port + 1), ASM_DATA_DIR: paths.data, ASM_NO_WORKER: '1', ASM_OFFLINE: '1', ASM_DISABLE_WHISPER: '1', ASM_NO_MODEL_DOWNLOADS: '1' },
-    });
-    for (let i = 0; i < 80; i += 1) {
-      try { if ((await fetch(`${base}/api/health`)).ok) break; } catch { /* starting */ }
-      await sleep(300);
-    }
-    const key = fs.readFileSync(path.join(paths.data, 'session.key'), 'utf8').trim();
+    const { startW32Server } = await import('./v5-w32-server-helper.mjs');
+    const server = await startW32Server({ after: (fn) => teardown.push(fn) });
+    base = server.base;
     browser = await launchBrowser({ width: 1440, height: 900 });
     const { cdp } = browser;
     const { targetId } = await cdp.send('Target.createTarget', { url: 'about:blank' });
@@ -179,14 +170,13 @@ describe('v5 Edit: instant and smooth, in the browser (not run yet)', { skip }, 
     await send('Runtime.enable');
     await send('Page.addScriptToEvaluateOnNewDocument', { source: 'window.__csp = []; document.addEventListener("securitypolicyviolation", (e) => window.__csp.push(e.violatedDirective + " " + e.blockedURI));' });
     await send('Network.enable');
-    await send('Network.setCookie', { name: SESSION_COOKIE, value: key, url: base, httpOnly: true, sameSite: 'Strict' });
+    await send('Network.setCookie', { name: SESSION_COOKIE, value: server.key, url: base, httpOnly: true, sameSite: 'Strict' });
     await send('Network.setCookie', { name: 'ui', value: '3', url: base, httpOnly: true, sameSite: 'Strict' });
   });
 
   after(async () => {
     await browser?.close().catch(() => {});
-    child?.kill();
-    await sleep(800);
+    for (const end of teardown) await end();
   });
 
   // ---- instant ----
