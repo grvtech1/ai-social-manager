@@ -6,13 +6,14 @@
 //   stale       the draft is on an older version of the video (only Reset works)
 //   draft       changes are saved in the draft; they are not in his video until Next: Post
 //   video       the draft is the same as his video
+// The order of what shows: failed, saving, unsure, stepFailed, stale, then draft or video. Dismiss clears only the message that shows (afterDismiss).
 // A failure stays until it is dealt with (Retry, Dismiss, or a Reset): a later change that is saved never wipes it.
 export function chipOf({ saving = false, failed = 0, retryable = true, stepFailed = false, unsure = false, dirty = false, stale = false } = {}) {
   const n = failed === true ? 1 : Number(failed) || 0;
   if (n > 0) return { key: 'failed', retry: retryable, n };
-  if (stepFailed) return { key: 'stepFailed', retry: false };
-  if (unsure) return { key: 'unsure', retry: false };
   if (saving) return { key: 'saving', retry: false };
+  if (unsure) return { key: 'unsure', retry: false };
+  if (stepFailed) return { key: 'stepFailed', retry: false };
   if (stale) return { key: 'stale', retry: false };
   return { key: dirty ? 'draft' : 'video', retry: false };
 }
@@ -23,3 +24,11 @@ export const failureOf = (list) => ({
   retryable: list.some((f) => f.task),
   stepFailed: list.some((f) => f.step),
 });
+
+/** What is left after Dismiss on the message that is shown (`key`): only that message goes, the next one (if any) shows. */
+export function afterDismiss(key, { fails, unsure }) {
+  if (key === 'failed') return { fails: fails.filter((f) => f.step), unsure };
+  if (key === 'stepFailed') return { fails: fails.filter((f) => !f.step), unsure };
+  if (key === 'unsure') return { fails, unsure: false };
+  return { fails, unsure };
+}

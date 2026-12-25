@@ -149,3 +149,26 @@ test('the Reset question names no number: cuts in his saved video stay after a R
   assert.match(p.shown('#e-dialog'), /removes the changes saved in this edit\./);
   assert.doesNotMatch(p.shown('#e-dialog'), /\d+ cuts?\b|other changes/);
 });
+
+test('a refused Next then a lost cut: Dismiss lets go of the doubt first, then of the step, and the chip never says "Saved" while one is left', async (t) => {
+  const p = await open(t);
+  p.refuseWrite(1, 507, { code: 'disk_full', message: 'Not enough disk' });
+  await p.click({}, { id: 'e-next' });
+  p.refuseWrite(2, 500, LOST);
+  await p.click(word(3));
+  assert.match(p.text('#e-status'), /Not sure this was saved/, 'the doubt shows first');
+  await p.click({ dismiss: '' });
+  assert.match(p.text('#e-alert'), /did not work/i, 'now the failed step shows');
+  assert.doesNotMatch(p.text('#e-status'), /Saved in your draft/);
+  await p.click({ dismiss: '' });
+  assert.equal(p.text('#e-alert'), '');
+});
+
+test('with only a doubt showing, Next names Dismiss and not Retry', async (t) => {
+  const p = await open(t);
+  p.refuseWrite(1, 500, LOST);
+  await p.click(word(3));
+  await p.click({}, { id: 'e-next' });
+  assert.match(p.shown('#e-head'), /Use Dismiss above|use Dismiss above/);
+  assert.doesNotMatch(p.shown('#e-head'), /Retry/);
+});

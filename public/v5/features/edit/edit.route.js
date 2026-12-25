@@ -37,7 +37,7 @@ import { IDLE, startHint } from './window.model.js';
 import { windowParts } from './window.view.js';
 import { askWindow } from './edit.window.js';
 import { editTopView, editHeadView, bandsView, statePageView, unreadablePageView, summaryText, editSkeleton } from './edit.view.js';
-import { chipOf, failureOf } from './status.model.js';
+import { chipOf, failureOf, afterDismiss } from './status.model.js';
 import { paintStatus } from './status.view.js';
 import { resetDialogView } from './reset-dialog.view.js';
 import { pacingView } from './pacing.view.js';
@@ -484,7 +484,7 @@ export async function mount(view, route) {
   };
   const dismissFailed = (button) => {
     const had = button && document.activeElement === button;
-    set({ fails: [], unsure: false }); drawTop();
+    set(afterDismiss(chip().key, ui)); drawTop(); // only the message that shows goes; the next one (if there is one) shows now
     if (had) sensibleFocus();
   };
   // Preview this section: a few seconds of his edit from the focused sentence, asked in the queue's turn (after every
@@ -507,7 +507,7 @@ export async function mount(view, route) {
     player?.stop(); lineActions.close();
     run(async () => {
       // A change before this that failed, or whose answer never came, is not in the draft: nothing is applied over it. The chip keeps Retry and Dismiss.
-      if (lostChanges()) { set({ headError: E.nextBlocked }); return; }
+      if (lostChanges()) { set({ headError: chip().retry ? E.nextBlocked : E.nextBlockedDismiss }); return; }
       if (applyStep({ dirty: s.draft.dirty, approved: s.approved, scheduled: s.scheduled, confirmed }) === 'warn') { set({ nextStep: 'warn' }); return; }
       const to = nextTarget({ dirty: s.draft.dirty, approved: s.approved }); // before the apply: after it the draft is clean
       await calls.apply(id, s.draft.rev);

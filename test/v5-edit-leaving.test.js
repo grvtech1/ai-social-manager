@@ -37,7 +37,7 @@ test('Next: Post does not apply while the answer to a change is unknown; Dismiss
   assert.match(p.text('#e-status'), /Not sure this was saved/);
   await p.click({}, { id: 'e-next' });
   assert.deepEqual(kinds(p), ['command']);
-  assert.match(p.shown('#e-head'), /not saved yet/);
+  assert.match(p.shown('#e-head'), /may not be saved/, 'with only Dismiss on the screen, it names Dismiss and not Retry');
   assert.match(p.shown('#e-sacts'), /data-dismiss/);
   await p.click({ dismiss: '' });
   await readIt();

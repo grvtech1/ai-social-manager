@@ -27,3 +27,36 @@ test('a draft on an older version is neither: it says so', () => {
   assert.deepEqual(chipOf({ stale: true, dirty: false }), { key: 'stale', retry: false });
   assert.deepEqual(chipOf({ stale: true, saving: true }), { key: 'saving', retry: false });
 });
+
+// One table for every combination of the four things that can be wrong or going on. The order is: failed, saving, unsure, step failed.
+// Dismiss clears only the message that is shown; the next one then shows.
+import { statusParts, statusView } from '../public/v5/features/edit/status.view.js';
+import { afterDismiss } from '../public/v5/features/edit/status.model.js';
+
+const KEYS = (failed, saving, unsure, stepFailed) => (failed ? 'failed' : saving ? 'saving' : unsure ? 'unsure' : stepFailed ? 'stepFailed' : 'video');
+
+test('the chip for every combination of failed, saving, unsure and step failed: which message, which buttons, what Dismiss clears', () => {
+  for (const mask of Array.from({ length: 16 }, (_, i) => i)) {
+    const [failed, saving, unsure, stepFailed] = [mask & 1, mask & 2, mask & 4, mask & 8].map(Boolean);
+    const name = JSON.stringify({ failed, saving, unsure, stepFailed });
+    const chip = chipOf({ failed: failed ? 1 : 0, retryable: true, saving, unsure, stepFailed });
+    const key = KEYS(failed, saving, unsure, stepFailed);
+    assert.equal(chip.key, key, name);
+    const parts = statusParts(chip);
+    assert.equal(parts.retry, failed, `Retry only with failed changes: ${name}`);
+    assert.equal(parts.dismiss, key === 'failed' || key === 'unsure' || key === 'stepFailed', `Dismiss for what can be let go: ${name}`);
+    const fails = [...(failed ? [{ task: () => {}, step: false }] : []), ...(stepFailed ? [{ task: null, step: true }] : [])];
+    const after = afterDismiss(key, { fails, unsure });
+    const left = chipOf({ ...failureOf(after.fails), unsure: after.unsure });
+    if (key === 'failed') assert.deepEqual([after.fails.some((f) => !f.step), after.fails.some((f) => f.step), after.unsure], [false, stepFailed, unsure], `Dismiss clears only the failed changes: ${name}`);
+    if (key === 'unsure') assert.deepEqual([after.fails.length, after.unsure], [fails.length, false], `Dismiss clears only the doubt: ${name}`);
+    if (key === 'stepFailed') assert.deepEqual([after.fails.length, after.unsure], [0, unsure], `Dismiss clears only the failed step: ${name}`);
+    if (key === 'unsure' && stepFailed) assert.equal(left.key, 'stepFailed', 'the step message shows after the doubt is let go');
+  }
+});
+
+test('"Saving" is shown over a doubt, and a doubt over a failed step', () => {
+  assert.equal(chipOf({ saving: true, unsure: true }).key, 'saving');
+  assert.equal(chipOf({ unsure: true, stepFailed: true }).key, 'unsure');
+  assert.match(String(statusView({ key: 'unsure', retry: false })), /data-dismiss/);
+});

@@ -370,6 +370,7 @@ export const STRINGS = Object.freeze({
     retry: 'Retry',
     dismiss: 'Dismiss',
     nextBlocked: 'Some changes are not saved yet. Use Retry or Dismiss above, then press Next again.',
+    nextBlockedDismiss: 'Your last change may not be saved. Check the screen, use Dismiss above, then press Next again.',
     undoSkipped: 'Undo did nothing: your last change was not saved, or the answer did not come.',
     leaveTitle: 'Leave this edit?',
     leaveBody: 'Some changes are not saved yet. If you leave now they may be lost.',

@@ -313,6 +313,9 @@ describe('v5 Edit: instant and smooth, in the browser', { skip }, () => {
     const server = cutWords(await draftOf(ids.shots)).sort((a, b) => a - b);
     assert.deepEqual((await shownCuts()).sort((a, b) => a - b), server, 'the screen equals a fresh GET of the draft');
     assert.ok(server.length === 4 || server.length === 5, 'the lost one is either saved or not, and the screen says which');
+    // the page says it is not sure; let that go, so the next cases open a clean page
+    await click('[data-dismiss]');
+    await wait('!document.querySelector(".saved").innerText.includes("Not sure")');
   });
 
   it('the overshoot past a cut seam is measured (limit 40 ms; requestVideoFrameCallback only if this is over)', async (t) => {
