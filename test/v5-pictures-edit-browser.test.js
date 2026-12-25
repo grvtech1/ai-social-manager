@@ -312,7 +312,7 @@ test('Picture posts: changing the text, in a real browser', { skip, timeout: 900
     await replaceIn(firstField, 'Text the server will not take');
     await page.wait('/^Not saved\\./.test(document.querySelector("#pic-status")?.innerText ?? "")', 8000);
     assert.match(await status(), /Slide 1, Hook is too long/);
-    assert.equal(await count(page, '[data-edit="retry"]'), 1, 'Try again is there');
+    assert.equal(await count(page, '[data-edit="retry"]'), 0, 'no Try again: the same text would be refused again');
     await sleep(800);
     await page.evalJs('location.hash = "#/pictures"');
     await page.wait('document.querySelector("dialog#pic-edit-dialog[open]") !== null');
@@ -426,6 +426,7 @@ test('Picture posts: changing the text, in a real browser', { skip, timeout: 900
     await sleep(800);
     await page.send('Page.reload');
     await page.wait('document.querySelector(".pic-fields .pic-field") !== null');
+    await page.wait('document.querySelector(".pic-thumb[aria-current]") !== null');
     assert.equal(await page.evalJs('document.querySelector(".pic-thumb[aria-current]")?.dataset.slide'), '1', 'the page is on slide 2');
     assert.equal(await page.evalJs('document.querySelector(".pic-fields .pic-field").value'), 'Typed on the second slide');
     await sleep(1500); // the brought-back text goes out by itself and is refused again
