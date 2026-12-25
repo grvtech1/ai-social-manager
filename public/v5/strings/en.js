@@ -384,8 +384,8 @@ export const STRINGS = Object.freeze({
     resetCancel: 'Cancel',
     resetCutOne: '1 cut',
     resetCutMany: '{n} cuts',
-    resetOtherOne: '1 other change',
-    resetOtherMany: '{n} other changes',
+    resetOtherAlso: 'other changes',
+    resetOtherOnly: 'the changes you made',
     unreadable: 'This saved edit cannot be read.',
     unreadableWhy: 'Your recording and your saved videos are fine. Reset the edit to start it again from your saved video.',
     // UI3 step 8 S2: the page each kind of video gets when there is nothing to edit here.

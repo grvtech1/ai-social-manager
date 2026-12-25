@@ -125,7 +125,7 @@ export async function mount(view, route) {
   const drawBands = () => into('#e-bands', bandsView({ staleWords: ui.staleWords || doc.stale, staleVersion: s.draft.stale, editExists: s.editExists, renderBlock: s.renderBlock, resetBusy: ui.resetBusy }));
   // The Reset question is a native <dialog> opened with showModal(); it is drawn only when it opens or closes (drawing the page again would close it).
   const drawDialog = () => {
-    into('#e-dialog', ui.leaveAsk ? leaveDialogView() : ui.resetAsk ? resetDialogView({ loss: ui.damaged ? null : lossOf(s?.draft?.history) }) : html``);
+    into('#e-dialog', ui.leaveAsk ? leaveDialogView() : ui.resetAsk ? resetDialogView({ loss: ui.damaged ? null : lossOf(s?.draft?.history, doc) }) : html``);
     const box = $('#e-leave-dialog') ?? $('#e-reset-dialog');
     if (box && !box.open) box.showModal?.();
   };

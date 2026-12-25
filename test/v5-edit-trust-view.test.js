@@ -69,9 +69,9 @@ test('the chip still follows \`saving\` when no status is given', () => {
 });
 
 test('the Reset question is a native dialog; Cancel comes first and has the focus; it names what is lost and that the undo history goes', () => {
-  const out = String(resetDialogView({ loss: { cuts: 3, other: 2 } }));
+  const out = String(resetDialogView({ loss: { cuts: 3, other: true } }));
   assert.match(out, /^<dialog class="e-reset" id="e-reset-dialog" role="alertdialog" aria-labelledby="e-rt" aria-describedby="e-rb">/);
-  assert.match(out, /3 cuts and 2 other changes/);
+  assert.match(out, /3 cuts and other changes/);
   assert.match(out, /clears your undo history/);
   assert.ok(out.indexOf('data-reset-do="cancel"') < out.indexOf('data-reset-do="go"'), 'Cancel first');
   assert.match(out, /<button type="button" class="btn k" data-reset-do="cancel" autofocus>Cancel<\/button>/);
@@ -81,12 +81,11 @@ test('the Reset question is a native dialog; Cancel comes first and has the focu
 
 test('the Reset question: singulars, only one kind of change, and an honest sentence when nothing can be counted', () => {
   const body = (loss) => String(resetDialogView({ loss }));
-  assert.match(body({ cuts: 1, other: 0 }), /removes 1 cut\./);
-  assert.match(body({ cuts: 0, other: 1 }), /removes 1 other change\./);
-  assert.match(body({ cuts: 0, other: 4 }), /removes 4 other changes\./);
-  assert.match(body({ cuts: 0, other: 0 }), /removes the changes saved in this edit\./);
+  assert.match(body({ cuts: 1, other: false }), /removes 1 cut\./);
+  assert.match(body({ cuts: 0, other: true }), /removes the changes you made\./);
+  assert.match(body({ cuts: 0, other: false }), /removes the changes saved in this edit\./);
   assert.match(body(null), /removes the changes saved in this edit\./);
-  assert.match(body({ cuts: 2, other: 0 }), /Your recording and your saved video are not changed\./);
+  assert.match(body({ cuts: 2, other: false }), /Your recording and your saved video are not changed\./);
 });
 
 test('while the Reset runs the question is not drawn again; its buttons are off', () => {

@@ -6,11 +6,11 @@ import { STRINGS, fmt } from '../../strings/en.js';
 const E = STRINGS.edit;
 const LIST = new Intl.ListFormat('en', { style: 'long', type: 'conjunction' });
 
-/** "3 cuts and 2 other changes", or '' when nothing can be counted. */
+/** "3 cuts and other changes", "the changes you made", or '' when nothing can be named. */
 export function lossText(loss) {
   const parts = [
     loss?.cuts ? (loss.cuts === 1 ? E.resetCutOne : fmt(E.resetCutMany, { n: loss.cuts })) : '',
-    loss?.other ? (loss.other === 1 ? E.resetOtherOne : fmt(E.resetOtherMany, { n: loss.other })) : '',
+    loss?.other ? (loss.cuts ? E.resetOtherAlso : E.resetOtherOnly) : '',
   ].filter(Boolean);
   return parts.length ? LIST.format(parts) : '';
 }

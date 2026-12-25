@@ -3,7 +3,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chipOf, failureOf } from '../public/v5/features/edit/status.model.js';
 import { lossOf } from '../public/v5/features/edit/reset.model.js';
-import { deepFreeze } from './v5-edit-fixture.js';
+import { deepFreeze, PKG, TAKE, RULES, withPlan } from './v5-edit-fixture.js';
+import { buildDoc } from '../public/v5/features/edit/doc.model.js';
+
+const docOf = (pkg = PKG) => buildDoc({ pkg, take: TAKE, rules: RULES });
 
 test('saving wins over everything but a failure', () => {
   assert.deepEqual(chipOf({ saving: true, dirty: true }), { key: 'saving', retry: false });
@@ -31,15 +34,23 @@ test('a draft on an older version is neither: it says so', () => {
 
 const step = (type, extra = {}) => ({ type, applied: true, commandKinds: [type], ...extra });
 
-test('a reset takes away his own cuts and every other applied step; steps already undone count for nothing', () => {
-  const history = deepFreeze([step('words.cut'), step('words.cut'), step('insert.set'), step('words.cut', { applied: false }), step('words.cut', { kind: 'cleanup' }), step('words.cut', { kind: 'ai-pass' })]);
-  assert.deepEqual(lossOf(history), { cuts: 2, other: 3 });
+test('a reset names the cuts that are in the draft now (not the steps that made them), and says whether anything else would go', () => {
+  const history = deepFreeze([step('words.cut'), step('words.cut'), step('insert.set'), step('words.cut', { applied: false })]);
+  assert.deepEqual(lossOf(history, docOf()), { cuts: 2, other: true }, 'two cut ranges in the draft; an insert step is another change');
+  assert.deepEqual(lossOf(deepFreeze([step('words.cut')]), docOf()), { cuts: 2, other: false });
+});
+
+test('a cut put back leaves no cut to name, and a sentence left out counts', () => {
+  const none = docOf(withPlan((p) => ({ ...p, wordCuts: [] })));
+  assert.deepEqual(lossOf(deepFreeze([step('words.cut'), step('words.cut')]), none), { cuts: 0, other: false }, 'a cut and its restore: nothing to name');
+  const left = docOf(withPlan((p) => ({ ...p, wordCuts: [], lines: p.lines.map((l) => (l.id === 'l2' ? { ...l, status: 'dropped', decision: 'drop' } : l)) })));
+  assert.deepEqual(lossOf(deepFreeze([step('line.decision')]), left), { cuts: 1, other: true });
 });
 
 test('no history, or a history that is not a list, loses nothing it can count', () => {
-  assert.deepEqual(lossOf([]), { cuts: 0, other: 0 });
-  assert.deepEqual(lossOf(undefined), { cuts: 0, other: 0 });
-  assert.deepEqual(lossOf('x'), { cuts: 0, other: 0 });
+  assert.deepEqual(lossOf([], null), { cuts: 0, other: false });
+  assert.deepEqual(lossOf(undefined, null), { cuts: 0, other: false });
+  assert.deepEqual(lossOf('x', null), { cuts: 0, other: false });
 });
 
 test('a save whose answer never came is "unsure": not called failed (it may have gone through), no Retry, and it beats saving only until the next change starts', () => {
