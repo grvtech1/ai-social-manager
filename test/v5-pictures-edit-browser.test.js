@@ -87,7 +87,7 @@ test('Picture posts: changing the text, in a real browser', { skip, timeout: 900
       await openFields();
       assert.equal(await count(page, '.pic-main, [data-pic="reject"]'), 0, 'while editing, the bar holds no Approve and no Reject');
       assert.deepEqual(await page.evalJs('[...document.querySelectorAll(".pic-bar button")].map((b) => b.dataset.edit)'), ['done']);
-      assert.match(await textOf(page, '.pic-fields legend'), /^text on this slide$/i);
+      assert.match(await textOf(page, '.pic-fields legend'), /^text on slide 1 of 5$/i);
       assert.equal(await count(page, '.pic-count'), 1, 'one slide total, in one place');
       assert.doesNotMatch(await textOf(page, '.pic-edit'), /Slide \d of \d/);
       assert.match(await textOf(page, '#pic-count'), /^\d[\d,]* of 2,200 characters, hashtags included/);
@@ -308,10 +308,10 @@ test('Picture posts: changing the text, in a real browser', { skip, timeout: 900
     const id = ids.review;
     await open(id, 1440);
     await openFields();
-    fake.handle = (w) => (w.route.endsWith('/document') ? refuse(422, 'validation', 'The headline is too long') : standard(w));
+    fake.handle = (w) => (w.route.endsWith('/document') ? refuse(422, 'invalid', 'The post is not valid: slides.0.hook: Too big: expected string to have <=80 characters') : standard(w));
     await replaceIn(firstField, 'Text the server will not take');
     await page.wait('/^Not saved\\./.test(document.querySelector("#pic-status")?.innerText ?? "")', 8000);
-    assert.match(await status(), /The headline is too long/);
+    assert.match(await status(), /Slide 1, Hook is too long/);
     assert.equal(await count(page, '[data-edit="retry"]'), 1, 'Try again is there');
     await sleep(800);
     await page.evalJs('location.hash = "#/pictures"');
@@ -386,6 +386,7 @@ test('Picture posts: changing the text, in a real browser', { skip, timeout: 900
       await look(`editor-refused-${width}`, '#pic-f-slide-0-hook', 'center');
       await click(page, '[data-edit="done"]');
       await page.wait('document.querySelector(".pic-main") !== null');
+      await page.wait('/^Fix the text first/.test(document.querySelector(".pic-bar-why")?.innerText ?? "")', 8000);
       assert.equal(await textOf(page, '.pic-bar-why'), 'Fix the text first: Slide 1, Hook is too long: 92 of 80 characters.');
       await openFields();
       fake.handle = standard;

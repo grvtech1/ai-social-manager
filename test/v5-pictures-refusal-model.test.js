@@ -63,3 +63,11 @@ test('fieldNotes: a count near the limit, the over-the-limit count in words, and
   const other = refusalOf('The post is not valid: caption: contains a link (Instagram captions cannot link; name the source instead)', doc());
   assert.equal(fieldNotes(doc(), other).caption.bad, true);
 });
+
+test('refusalOf: a sentence that already ends with a full stop does not get a second one', () => {
+  for (const message of ['The post is not valid: caption: contains a link (Instagram captions cannot link)', 'The headline is too long', 'The post is not valid: hashtags.0: Invalid']) {
+    const r = refusalOf(message, doc());
+    assert.doesNotMatch(r.text, /\.\./, r.text);
+    assert.match(r.text, /\.$/);
+  }
+});

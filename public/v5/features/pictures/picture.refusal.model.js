@@ -62,7 +62,7 @@ export function refusalOf(message, doc) {
   const issues = String(message ?? '').replace(/^The (?:post|caption) is not valid:\s*/, '').split(/;\s+(?=[A-Za-z]+(?:\.[A-Za-z0-9]+)*:\s)/).filter(Boolean);
   const lines = (issues.length ? issues : ['']).map((issue) => lineOf(issue, doc));
   const unique = lines.filter((l, i) => lines.findIndex((x) => x.text === l.text) === i);
-  return Object.freeze({ lines: Object.freeze(unique), text: unique.map((l) => `${l.text}.`).join(' ') });
+  return Object.freeze({ lines: Object.freeze(unique), text: unique.map((l) => (/[.!?]$/.test(l.text) ? l.text : `${l.text}.`)).join(' ') });
 }
 
 /** What to say under each box: { [field]: { text, bad } }. A count from 85% of the limit, in words past it; a refusal at its own box. */
