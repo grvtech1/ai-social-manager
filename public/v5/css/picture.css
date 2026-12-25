@@ -166,3 +166,6 @@
 .pic-field[data-one] { field-sizing: content; min-height: 44px; resize: none; overflow-wrap: anywhere; }
 .pic-conflict { scroll-margin-top: 80px; }
 .pic-caption-in { field-sizing: content; }
+/* while the fields are open the bottom bar (status, Undo, Redo, Done) covers nothing he types in: a box that gets the focus stops above it */
+:root:has(.pic-edit-bar) { scroll-padding-bottom: 150px; }
+@media (max-width: 640px) { :root:has(.pic-edit-bar) { scroll-padding-bottom: 130px; } }
