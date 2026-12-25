@@ -334,7 +334,7 @@ export async function mount(view, route) {
     return queue.add(async () => {
       failedMarks.delete(mark); // sent again by Retry: it may be saved by now
       // The page may be gone (he chose Leave anyway): the change is still sent; only the drawing and the messages need the page.
-      if (here()) { set({ saving: true, docError: '', headError: '' }); drawTop(); }
+      if (here() && !readOnly) { set({ saving: true, docError: '', headError: '' }); drawTop(); } // a question saves nothing: no "Saving" over what the chip says
       try {
         await task();
       } catch (err) {

@@ -189,7 +189,7 @@ test('the sentence tools keep the focus on the same tool when they are drawn aga
   tools.querySelector = (sel) => ({ focus() { focused.push(sel); } });
   globalThis.document.activeElement = { dataset: { lineAction: 'compare' } };
   await p.click(word(3));
-  assert.ok(focused.includes('[data-line-action="compare"]'), `focus came back to Compare takes: ${focused}`);
+  assert.ok(focused.includes('[data-line-action="compare"]:not([disabled])'), `focus came back to Compare takes: ${focused}`);
 });
 
 test('a Suggest or Compare refused because the edit changed in another window reads the draft again', async (t) => {
@@ -206,5 +206,17 @@ test('a Suggest or Compare that is still running is not an unsaved change when h
   p.hold();
   await p.click({ lineAction: 'suggest' });
   assert.equal(p.leave(), false, 'only a change of his is worth the question');
+  await p.release();
+});
+
+test('a running Suggest or Compare does not say "Saving": nothing is saved, and it would cover a "Not sure"', async (t) => {
+  const p = await open(t);
+  p.refuseWrite(1, 500, LOST);
+  await p.click(word(3));
+  assert.match(p.text('#e-status'), /Not sure this was saved/);
+  p.hold();
+  await p.click({ lineAction: 'suggest' });
+  assert.equal(p.hiddenNode('#e-status'), false, 'the "Not sure" is still on the screen');
+  assert.match(p.text('#e-status'), /Not sure this was saved/);
   await p.release();
 });

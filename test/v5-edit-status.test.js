@@ -60,3 +60,22 @@ test('"Saving" is shown over a doubt, and a doubt over a failed step', () => {
   assert.equal(chipOf({ unsure: true, stepFailed: true }).key, 'unsure');
   assert.match(String(statusView({ key: 'unsure', retry: false })), /data-dismiss/);
 });
+
+test('a save whose answer never came is "unsure": not called failed (it may have gone through), no Retry; a failed change and a running save both show over it', () => {
+  assert.deepEqual(chipOf({ unsure: true, dirty: true }), { key: 'unsure', retry: false });
+  assert.deepEqual(chipOf({ unsure: true, failed: true }), { key: 'failed', retry: true, n: 1 });
+  assert.deepEqual(chipOf({ unsure: true, saving: true }), { key: 'saving', retry: false });
+});
+
+test('several failures are counted; a failure that cannot be sent again has no Retry; a failed step (Next, cleanup) is its own state', () => {
+  assert.deepEqual(chipOf({ failed: 3, retryable: false }), { key: 'failed', retry: false, n: 3 });
+  assert.deepEqual(chipOf({ stepFailed: true, dirty: true }), { key: 'stepFailed', retry: false });
+  assert.deepEqual(chipOf({ stepFailed: true, saving: true }), { key: 'saving', retry: false }, 'a save on its way is shown first; the failed step is still there after it');
+  assert.deepEqual(chipOf({ failed: 1, stepFailed: true }), { key: 'failed', retry: true, n: 1 });
+});
+
+test('failureOf reads the failed list: how many changes, whether any can be sent again, whether a step failed', () => {
+  assert.deepEqual(failureOf([]), { failed: 0, retryable: false, stepFailed: false });
+  assert.deepEqual(failureOf([{ task: () => {}, step: false }, { task: null, step: false }]), { failed: 2, retryable: true, stepFailed: false });
+  assert.deepEqual(failureOf([{ task: null, step: true }]), { failed: 0, retryable: false, stepFailed: true });
+});
