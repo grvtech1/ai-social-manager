@@ -294,7 +294,7 @@ export async function mount(view, route) {
 
   // ---- changes: one at a time, each with the newest rev ----
   const applyDraft = (draft, unchanged = false) => {
-    set({ unchanged, unsure: false }); // an answer from the server is the truth: he is no longer unsure
+    set({ unchanged });
     s = withDraft(s, draft);
     rebuild();
     if (s.take && playerTakeId && playerTakeId !== s.take.id) {
@@ -314,14 +314,20 @@ export async function mount(view, route) {
   // first; a refusal because his words changed; a step that is not a change); `step` marks what is not a change (Next: Post, cleanup).
   const fail = (f) => set({ fails: [...ui.fails, f] });
   const readAgain = () => calls.editor(id).then(applyDraft).catch(() => {});
-  function run(task, { onError, retry = true, words = null } = {}) {
+  // `mark` names the change for Undo: the last change queued in front of it (`lastMark`), and whether it failed (`failedMarks`). Retry sends the same mark again.
+  const failedMarks = new WeakSet();
+  let lastMark = null;
+  function run(task, { onError, retry = true, words = null, mark = {}, track = true } = {}) {
     waiting += 1;
+    if (track) lastMark = mark;
     return queue.add(async () => {
+      failedMarks.delete(mark); // sent again by Retry: it may be saved by now
       // The page may be gone (he chose Leave anyway): the change is still sent; only the drawing and the messages need the page.
       if (here()) { set({ saving: true, docError: '', headError: '' }); drawTop(); }
       try {
         await task();
       } catch (err) {
+        failedMarks.add(mark);
         if (!here()) return;
         // The server answered (an integer status) only when it really refused. Anything else (a lost reply, a throw while drawing after the save)
         // may have been saved: the draft is read again, and nothing is ever sent again by itself.
@@ -338,8 +344,9 @@ export async function mount(view, route) {
         }
         if (onError?.(err)) { fail({ task: null, step: true }); return; }
         set({ docError: fmt(E.failed, { why: why(err) }) });
-        fail({ task: retry && !wordsChanged ? task : null, step: wordsChanged, words });
+        fail({ task: retry && !wordsChanged ? task : null, step: wordsChanged, words, mark });
       } finally {
+        if (lastMark === mark) lastMark = null;
         if (here()) { set({ saving: false }); drawEdit(); }
       }
     }).finally(() => { waiting -= 1; });
@@ -358,7 +365,6 @@ export async function mount(view, route) {
   const send = (command, after) => (blocked() ? undefined : run(async () => { applyDraft(await calls.command(id, s.draft.rev, command)); after?.(); }, { retry: false }));
   // A word click is worked out at once on what the screen shows (the server's document and the cuts waiting). A cut or a restore shows at once and is sent in its
   // turn on the newest rev; its answer replaces the prediction. Refused, or no reply: only its own prediction goes, and the screen is what the server holds.
-  const failedCuts = new WeakSet(); // cuts whose answer was a refusal or never came: an Undo pressed right after one of them has nothing of its own to undo
   function sendCut(command) {
     const entry = entryOf(command);
     const words = new Set(command.ranges.flatMap((r) => Array.from({ length: r.lastWord - r.firstWord + 1 }, (_, k) => r.firstWord + k)));
@@ -373,11 +379,10 @@ export async function mount(view, route) {
         // saved: an older failure on the same words is out of date now, and Retry must never put it back over this one
         set({ fails: ui.fails.filter((f) => !f.words || ![...f.words].some((i) => words.has(i))) });
       } catch (err) {
-        failedCuts.add(entry);
         pending = dropPending(pending, entry); showPending();
         throw err;
       }
-    }, { words });
+    }, { words, mark: entry });
   }
   const wordStep = (pick) => {
     if (blocked()) return;
@@ -402,13 +407,13 @@ export async function mount(view, route) {
   // They are order dependent: they get no Retry, and once one is saved the older failures cannot be sent again either.
   const travel = (step) => {
     if (blocked()) return;
-    const after = pending.at(-1) ?? null;
+    const after = lastMark;
     return run(async () => {
-      if (after && failedCuts.has(after)) { set({ headError: E.undoSkipped }); return; }
+      if (after && failedMarks.has(after)) { set({ headError: E.undoSkipped }); return; }
       if (!(step === 'undo' ? s.draft.canUndo : s.draft.canRedo)) return;
       applyDraft(await calls[step](id, s.draft.rev));
       set({ fails: ui.fails.map((f) => ({ ...f, task: null })) });
-    }, { retry: false });
+    }, { retry: false, track: false });
   };
   // Reset takes away the draft's changes and its undo history, so it asks first (a native dialog that names the loss). Cancel is the default and sends nothing.
   const askReset = () => { if (ui.resetBusy) return; set({ resetAsk: true }); drawDialog(); };
@@ -420,7 +425,7 @@ export async function mount(view, route) {
     if (ui.damaged) return resetDamaged();
     drawBands();
     return run(async () => {
-      try { applyDraft(await calls.reset(id, s.draft.rev)); set({ staleWords: false, offer: null, fails: [] }); } finally { set({ resetBusy: false }); }
+      try { applyDraft(await calls.reset(id, s.draft.rev)); set({ staleWords: false, offer: null, fails: [], unsure: false }); } finally { set({ resetBusy: false }); }
     }, { retry: false }).finally(() => { if (here()) sensibleFocus(); }); // the yes button and the Reset band are gone
   };
   // The draft cannot be read, so there is no screen yet: reset it with the revision the server named, then open the edit. `damaged` is cleared only once
@@ -456,12 +461,12 @@ export async function mount(view, route) {
   // The real control the focus goes to when a button that had it goes away (Retry, Dismiss, the yes of the Reset question): the focused sentence's first word, else Play.
   const sensibleFocus = () => ($(`.ln[data-line="${ui.focusLine}"] [data-w]`) ?? $('#e-vplay'))?.focus({ preventScroll: true });
   const retryFailed = (button) => {
-    const tasks = ui.fails.filter((f) => f.task).map((f) => f.task);
-    if (!tasks.length) return;
+    const retried = ui.fails.filter((f) => f.task);
+    if (!retried.length) return;
     const had = button && document.activeElement === button;
     set({ fails: ui.fails.filter((f) => !f.task) }); drawTop(); // at once: a second press finds nothing to send again
     if (had) sensibleFocus();
-    return Promise.all(tasks.map((task) => run(task)));
+    return Promise.all(retried.map((f) => run(f.task, { words: f.words, mark: f.mark })));
   };
   const dismissFailed = (button) => {
     const had = button && document.activeElement === button;
