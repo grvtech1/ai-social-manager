@@ -9,7 +9,10 @@ import { fitText, measure } from './fonts.js';
 
 export const BEAT_FPS = 30;
 const POP_SCALES = [0.55, 0.78, 0.96, 1.07, 1.03, 1]; // ~0.2 s, settles with a small overshoot
-const COUNT_FRAMES = 14; // a number counts up over ~0.45 s
+const POP_PEAK = Math.max(...POP_SCALES);
+const POP_MARGIN = { x: 20, y: 10 }; // room for the outline and the soft shadow at the top of the bounce
+const COUNT_FRAMES = 14; // an amount counts up over ~0.45 s
+const COUNT_FROM = 10;
 export const BEAT_MIN_GAP = 1.2; // seconds between two pop-ups
 const CHECK_MIN_GAP = 0.45; // between two steps of one checklist
 export const BEAT_MAX_HOLD = 2.6; // a pop-up stays at most this long
@@ -159,6 +162,25 @@ export function parseFigure(text) {
   return { prefix: m[1], value, decimals: (m[2].split('.')[1] ?? '').length, grouped: m[2].includes(','), suffix: m[3] };
 }
 
+const MONEY_OR_SIGN = /^(?:rs\.?\s*|[₹$€£+~<>]\s*)?$/i;
+const UNIT = /^\s?(?:%|(?:x|k|m|b|l|cr|lakh|crore|million|billion)\b)/i;
+
+/**
+ * Only an amount counts up. On the way to a small number, a year, a version ("4.5"), a model name ("H100") or a range
+ * ("10-15") another fact would be on screen ("1 mahine" before "2 mahine"), so those only pop.
+ */
+function countsUp(f) {
+  if (!f || f.value < COUNT_FROM || !MONEY_OR_SIGN.test(f.prefix) || /[0-9]/.test(f.suffix)) return false;
+  const named = f.prefix !== '' || UNIT.test(f.suffix);
+  return named || (f.decimals === 0 && (f.grouped || f.value < 1900 || f.value >= 2100));
+}
+
+/** True when one of these pop-ups counted up before 26 Dec 2026 and no longer does: its video is made fresh once. */
+export const stoppedCounting = (beats) => beats.some((b) => {
+  const figure = b.kind === 'number' ? parseFigure(b.text) : null;
+  return Boolean(figure) && figure.value >= 2 && !countsUp(figure);
+});
+
 const formatFigure = (f, v) => {
   const n = f.decimals ? v.toFixed(f.decimals) : String(Math.round(v));
   const body = f.grouped ? Number(n).toLocaleString('en-IN', { minimumFractionDigits: f.decimals, maximumFractionDigits: f.decimals }) : n;
@@ -170,19 +192,22 @@ function textBlock({ lines, size, cx, y, fill, stroke = '#000', weight = 800 }) 
 }
 
 /**
- * The beat's content as SVG body, centred in a w×h zone. `shown` replaces the text (count-up);
- * `fresh` (0–1) is how far a checklist's newest item has come in.
+ * The beat's content as SVG body, centred in a w×h zone, and the size it takes. `shown` replaces the text
+ * (count-up); `fresh` (0–1) is how far a checklist's newest item has come in.
  */
 function beatBody(beat, { w, h, colors, shown = null, stack = [], fresh = 1 }) {
   const cx = w / 2;
   const maxWidth = w - 40;
   if (beat.kind === 'number') {
-    const fit = fitText(shown ?? beat.text, { maxSize: 230, minSize: 90, weight: 800, maxWidth, maxLines: 1 });
+    const fit = fitText(beat.text, { maxSize: 230, minSize: 90, weight: 800, maxWidth, maxLines: 1 }); // sized for the final number, so it does not jump as digits come
+    const line = shown ? shown.split(/\s+/).slice(0, fit.lines[0].split(' ').length).join(' ') : fit.lines[0];
     const label = beat.label ? fitText(upper(beat.label), { maxSize: 56, minSize: 34, weight: 700, maxWidth, maxLines: 2 }) : null;
     const blockH = fit.size + (label ? 24 + label.lines.length * label.size * 1.05 : 0);
     const top = (h - blockH) / 2 + fit.size * 0.82;
-    return textBlock({ lines: fit.lines, size: fit.size, cx, y: top, fill: colors.accent })
+    const width = Math.max(measure(fit.lines[0], fit.size, 800) + fit.size * 0.07, ...(label?.lines ?? []).map((l) => measure(l, label.size, 700)));
+    const svg = textBlock({ lines: [line], size: fit.size, cx, y: top, fill: colors.accent })
       + (label ? textBlock({ lines: label.lines, size: label.size, cx, y: top + 24 + label.size * 0.95, fill: '#ffffff', weight: 700 }) : '');
+    return { svg, width, height: blockH };
   }
   if (beat.kind === 'check') {
     // A checklist: earlier items of the scene stay, the newest is the one popping in.
@@ -196,7 +221,7 @@ function beatBody(beat, { w, h, colors, shown = null, stack = [], fresh = 1 }) {
     const widest = Math.max(...items.map((t) => measure(t, size, 800)));
     const x0 = Math.max(20, (w - (widest + size * 1.25)) / 2);
     const y0 = (h - items.length * rowH) / 2;
-    return items.map((t, i) => {
+    const svg = items.map((t, i) => {
       const y = y0 + i * rowH;
       const r = size * 0.42;
       const newest = i === items.length - 1;
@@ -206,6 +231,7 @@ function beatBody(beat, { w, h, colors, shown = null, stack = [], fresh = 1 }) {
       return `<g opacity="${newest ? fresh.toFixed(2) : 1}"><circle cx="${ccx}" cy="${ccy}" r="${r}" fill="${colors.success}"/><path d="${tick}" fill="none" stroke="#06281c" stroke-width="${Math.max(4, size * 0.09)}" stroke-linecap="round" stroke-linejoin="round"/>`
         + `<text x="${ccx - r + size * 1.05}" y="${ccy + size * 0.36}" font-family="Inter" font-weight="800" font-size="${size}" fill="#ffffff" stroke="#000" stroke-width="${Math.round(size * 0.07)}" stroke-linejoin="round" paint-order="stroke">${esc(t)}</text></g>`;
     }).join('');
+    return { svg, width: 0, height: 0 }; // sized to fit above, and it does not bounce
   }
   if (beat.kind === 'warn') {
     const fit = fitText(upper(beat.text), { maxSize: 96, minSize: 48, weight: 800, maxWidth: maxWidth - 80, maxLines: 2 });
@@ -214,8 +240,9 @@ function beatBody(beat, { w, h, colors, shown = null, stack = [], fresh = 1 }) {
     const bh = fit.lines.length * fit.size * 1.05 + 50;
     const bx = (w - bw) / 2;
     const by = (h - bh) / 2;
-    return `<rect x="${bx}" y="${by}" width="${bw}" height="${bh}" rx="${Math.min(40, bh / 2)}" fill="${colors.warning}"/>`
+    const svg = `<rect x="${bx}" y="${by}" width="${bw}" height="${bh}" rx="${Math.min(40, bh / 2)}" fill="${colors.warning}"/>`
       + fit.lines.map((l, i) => `<text x="${cx}" y="${by + 25 + fit.size * 0.86 + i * fit.size * 1.05}" font-family="Inter" font-weight="800" font-size="${fit.size}" text-anchor="middle" fill="#111111">${esc(l)}</text>`).join('');
+    return { svg, width: bw, height: bh };
   }
   // keyword: big white words with a short accent bar under them.
   const fit = fitText(upper(beat.text), { maxSize: 170, minSize: 70, weight: 800, maxWidth, maxLines: 2 });
@@ -224,15 +251,18 @@ function beatBody(beat, { w, h, colors, shown = null, stack = [], fresh = 1 }) {
   const lastW = measure(fit.lines.at(-1), fit.size, 800);
   const barW = Math.round(Math.min(lastW * 0.6, 360));
   const barY = Math.round(top + (fit.lines.length - 1) * fit.size * 1.02 + fit.size * 0.24);
-  return textBlock({ lines: fit.lines, size: fit.size, cx, y: top, fill: '#ffffff' })
+  const svg = textBlock({ lines: fit.lines, size: fit.size, cx, y: top, fill: '#ffffff' })
     + `<rect x="${Math.round(cx - barW / 2)}" y="${barY}" width="${barW}" height="14" rx="7" fill="${colors.accent}"/>`;
+  return { svg, width: Math.max(...fit.lines.map((l) => measure(l, fit.size, 800))) + fit.size * 0.07, height: blockH + 26 };
 }
 
-/** One frame of a beat as a w×h SVG: scaled around the centre for the pop-in. */
+/** One frame of a beat as a w×h SVG: scaled around the centre for the pop-in, and made smaller when the top of the bounce would not fit. */
 export function beatSvg(beat, { w, h, colors, scale = 1, shown = null, stack = [], fresh = 1 }) {
-  const s = scale.toFixed(3);
+  const { svg, width, height } = beatBody(beat, { w, h, colors, shown, stack, fresh });
+  const room = Math.min(1, (w - 2 * POP_MARGIN.x) / (width * POP_PEAK), (h - 2 * POP_MARGIN.y) / (height * POP_PEAK));
+  const s = (scale * room).toFixed(3);
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><defs>${SHADOW}</defs>`
-    + `<g filter="url(#ds)" transform="translate(${w / 2} ${h / 2}) scale(${s}) translate(${-w / 2} ${-h / 2})">${beatBody(beat, { w, h, colors, shown, stack, fresh })}</g></svg>`;
+    + `<g filter="url(#ds)" transform="translate(${w / 2} ${h / 2}) scale(${s}) translate(${-w / 2} ${-h / 2})">${svg}</g></svg>`;
 }
 
 /**
@@ -258,7 +288,7 @@ export function depthTitle(line, { w, colors, maxSize = 190, minSize = 96, maxHe
 
 /**
  * The frames of a beat's entrance (SVGs at BEAT_FPS), then the frame it holds on. Words pop in
- * with a small overshoot; numbers count up while they pop; a checklist slides its newest item in
+ * with a small overshoot; amounts count up while they pop; a checklist slides its newest item in
  * (the earlier items stay where they are).
  */
 export function beatFrames(beat, { w, h, colors, stack = [] }) {
@@ -267,7 +297,7 @@ export function beatFrames(beat, { w, h, colors, stack = [] }) {
     return { frames, hold: frames.at(-1) };
   }
   const figure = beat.kind === 'number' ? parseFigure(beat.text) : null;
-  const count = figure && figure.value >= 2 ? COUNT_FRAMES : 0;
+  const count = countsUp(figure) ? COUNT_FRAMES : 0;
   const n = Math.max(POP_SCALES.length, count);
   const frames = [];
   for (let k = 0; k < n; k += 1) {

@@ -2,7 +2,15 @@
 // (on the spoken word, never crowded, never under a card) and how it is drawn.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import './helpers.js';
+import { paths } from '../src/config.js';
+import { defaultSettings } from '../src/core/settings.js';
+import { ffmpegVersion } from '../src/media/ffmpeg.js';
+import { decodeRgba } from '../src/media/page-pixels.js';
+import { fingerprintFixes, renderSettings } from '../src/media/render.js';
+import { svgToPng } from '../src/media/slides.js';
 import { autoBeats, beatFrames, parseFigure, placeBeats, sceneBeats, stressedWords } from '../src/media/beats.js';
 import { sceneSchema } from '../src/content/package-schema.js';
 import { measure } from '../src/media/fonts.js';
@@ -73,6 +81,60 @@ test('numbers count up to their own value, keeping prefix and suffix', () => {
   assert.match(check.hold, />Settings</);
   assert.match(check.hold, />Memory</);
   assert.match(check.frames[0], /opacity="0\.15"/);
+});
+
+const shownIn = (frame) => [...frame.matchAll(/<text[^>]*>([^<]*)</g)].map((m) => m[1]);
+const number = (text, extra = {}) => ({ word: 'x', text, kind: 'number', ...extra });
+
+test('a number that is not an amount only pops: no other number is on screen on the way to it', () => {
+  for (const text of ['2 mahine', '3 checks', '4.5 ka', '4.5 Flash', '2026 mein', '24/7', '10-15 minute', 'H100 GPU', 'GPT-5.2']) {
+    const { frames } = beatFrames(number(text), { w: 936, h: 265, colors });
+    assert.equal(frames.length, 6, `${text}: the short pop`);
+    for (const f of frames) assert.deepEqual(shownIn(f), [text]);
+  }
+  for (const text of ['80+', '90%', '₹12.5L', '12.5%', '₹12,50,000', '15,000 log', '₹2000', '2500 log', 'Rs 500']) {
+    const { frames } = beatFrames(number(text), { w: 936, h: 265, colors });
+    assert.equal(frames.length, 14, `${text}: counts up`);
+    assert.notEqual(shownIn(frames[0])[0], text);
+    assert.equal(shownIn(frames.at(-1))[0], text);
+  }
+});
+
+test('while a number counts up, its size stays the same', () => {
+  const { frames, hold } = beatFrames(number('₹12,50,000 bache'), { w: 936, h: 400, colors });
+  const sizes = new Set([...frames, hold].map((f) => f.match(/font-size="([\d.]+)"/)[1]));
+  assert.equal(sizes.size, 1, [...sizes].join(', '));
+});
+
+test('nothing of a pop-up is cut at the edge of its picture, also at the top of its bounce', { skip: !ffmpegVersion() && 'FFmpeg not installed' }, async () => {
+  const [w, h] = [936, 265];
+  const cases = [number('2 mahine'), number('80+', { label: 'languages available abhi' }), number('₹12,50,000 bache'), { word: 'x', text: 'Custom Instructions', kind: 'keyword' }, { word: 'x', text: 'mat karna', kind: 'keyword' }, { word: 'x', text: 'Password kabhi share mat', kind: 'warn' }];
+  for (const [n, beat] of cases.entries()) {
+    const { frames } = beatFrames(beat, { w, h, colors });
+    const file = path.join(paths.data, `pop-${n}.png`);
+    fs.writeFileSync(file, svgToPng(frames[3])); // the largest of the bounce
+    const px = await decodeRgba(file, { w, h });
+    const alpha = (x, y) => px[(y * w + x) * 4 + 3];
+    const sides = Math.max(...Array.from({ length: h }, (_, y) => Math.max(alpha(0, y), alpha(w - 1, y))));
+    const ends = Math.max(...Array.from({ length: w }, (_, x) => Math.max(alpha(x, 0), alpha(x, h - 1))));
+    assert.ok(sides < 40 && ends < 60, `"${beat.text}": ${sides} of 255 at the sides, ${ends} at the top or bottom (only its soft shadow may reach them)`);
+  }
+});
+
+test('a video with a number that no longer counts up is made fresh once; every other video keeps its fingerprint', () => {
+  const settings = defaultSettings();
+  const db = { get: () => undefined };
+  const pkg = (narration, beats) => ({ presenter: { mode: 'camera', layout: 'face' }, scenes: [{ ...scene(narration, { type: 'title', headline: 'Ek lambi si heading jo pop nahi hoti' }), ...(beats ? { beats } : {}) }] });
+  const fixes = (p, layout = 'face') => fingerprintFixes(db, settings, p, layout);
+  assert.equal(fixes(pkg('Aur 2 mahine tak pata nahi chala.')).pops, true);
+  assert.equal(fixes(pkg('Aur 2 mahine tak pata nahi chala.'), 'mixed').pops, true);
+  assert.equal('pops' in fixes(pkg('Aur 2 mahine tak pata nahi chala.'), 'split'), false, 'a split video shows no pop-ups');
+  assert.equal('pops' in fixes(pkg('Ye 80 languages mein milta hai.')), false);
+  assert.equal('pops' in fixes(pkg('Koi number nahi hai yahan.')), false);
+  assert.equal('pops' in fixes(pkg('Aur 1 mahina laga.')), false, 'one never counted up');
+  const print = (fix) => renderSettings(settings, null, pkg('Aur 2 mahine.'), null, null, null, false, null, null, fix);
+  assert.equal('popUps' in print({}), false);
+  assert.equal(print({ pops: true }).popUps, 1);
 });
 
 test('a checklist with long items shrinks to fit the width, so no line runs off the right edge', () => {

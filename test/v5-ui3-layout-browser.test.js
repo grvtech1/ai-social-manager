@@ -239,6 +239,7 @@ test('UI3 layout and size in a real browser', { skip, timeout: 300_000 }, async 
       return lines.length ? lines[0].rows : 0;
     })()`);
     assert.ok(wrapped >= 3, `a sentence wraps over 3 lines at 320 px (the widest wraps over ${wrapped})`);
+    assert.equal(await page.evalJs('document.documentElement.scrollWidth'), 320, 'the page is no wider than the phone, with the film strip made too');
     const stolen = await page.evalJs(`(() => {
       const bad = [];
       for (const w of document.querySelectorAll('.tx button.w')) {

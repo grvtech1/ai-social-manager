@@ -20,7 +20,7 @@ import { cachedStage, makeRoomForRender } from './stage-cache.js';
 import { jobSignal } from '../core/job-context.js';
 import { studioClip, studioMatteOf, studioPlacement, studioStats, STUDIO_PIPELINE_VERSION } from './matte.js';
 import { activeArea, cropToArea } from './active-area.js';
-import { BEAT_FPS, beatFrames, depthTitle, placeBeats, sceneBeats } from './beats.js';
+import { BEAT_FPS, beatFrames, depthTitle, placeBeats, sceneBeats, stoppedCounting } from './beats.js';
 import { faceExtentForCue, silhouette } from './silhouette.js';
 import { withEditSettings, editedCaptionCues } from './edit-settings.js';
 import { projectedCaptionPackage } from '../content/caption-anchor-context.js';
@@ -164,6 +164,8 @@ export function renderSettings(settings, narrationAsset, pkg = null, transcript 
     ...(fixes.splitSeam ? { splitSeam: 1 } : {}),
     // The same for a video with a saved 3D shot in its joined pictures: earlier renders let its contacts drift from their sound (frame-cuts.js).
     ...(fixes.frameCuts ? { frameCuts: 1 } : {}),
+    // And for a video with a number that used to count up through wrong ones ("1 mahine" on the way to "2 mahine", beats.js).
+    ...(fixes.pops ? { popUps: 1 } : {}),
     ...(p.captions.faceTrack ? { captionFaceTrack: true } : {}),
     ...(p.captions.alignedTimes ? { captionAlignedTimes: true } : {}),
     // Only present when off, so existing renders keep their fingerprints.
@@ -233,6 +235,7 @@ export function fingerprintFixes(db, settings, pkg, layout) {
     music: Boolean(music.enabled && assetRow(db, music.assetId)),
     splitSeam: layout === 'split' && reachesYourHalf(settings, splitFrame(settings, splitOrderOf(settings, pkg))),
     ...(layout !== 'face' && pkg.scenes?.some((s) => s.broll?.kind === 'ai' && exactOf(assetRow(db, s.broll.assetId))) ? { frameCuts: true } : {}),
+    ...((layout === 'face' || layout === 'mixed') && pkg.scenes?.some((s) => stoppedCounting(sceneBeats(s))) ? { pops: true } : {}),
   };
 }
 

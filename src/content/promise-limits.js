@@ -5,12 +5,16 @@
 // Leaf module (it imports only core/util): the render path, the join path and the upload route all use it.
 import { parseJson } from '../core/util.js';
 
+/** True when the page said the video goes to Kaggle: cloud on, and not "Nothing is sent anywhere." (a take) or "the voice is only kept" (public/v5/core/send-truth.model.js). */
+const saidCloud = (voice) => ([first, cloud, makes]) => cloud === 'true' && (voice ? makes !== 'false' : first !== 'nowhere');
+
 /** { noCloud?, noDeepgram? } for the keys he was promised under. No promise: no limit. */
 export function limitsOf(kind, promises) {
-  const keys = Array.isArray(promises) ? promises : [];
+  const keys = (Array.isArray(promises) ? promises : []).map((k) => k.split('|'));
+  const voice = kind === 'audio_narration';
   const out = {};
-  if (keys.some((k) => k.split('|')[1] !== 'true')) out.noCloud = true; // any take promised "this laptop": the render stays here
-  if (kind === 'audio_narration' && keys.some((k) => k.split('|')[0] !== 'deepgram')) out.noDeepgram = true;
+  if (!keys.every(saidCloud(voice))) out.noCloud = true; // any one not told "Kaggle": the render stays here
+  if (voice && keys.some(([heard]) => heard !== 'deepgram')) out.noDeepgram = true;
   return Object.freeze(out);
 }
 
