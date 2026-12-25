@@ -4,6 +4,7 @@ import { ENGINE_VERSION, planFootage } from '../footage-fx/index.js';
 import { effectsOf } from '../content/edit-effects.js';
 import { captionClipOf } from '../content/caption-anchor-context.js';
 import { placeWords } from '../edit/caption-anchors.js';
+import { keptCores } from '../edit/insert-spans.js';
 import { savedTranscript } from './transcript.js';
 import { findPhrase } from './page-text.js';
 import { parseJson, sha256 } from '../core/util.js';
@@ -152,10 +153,14 @@ export function wordsOnVideo(db, contentId, asset, tightened) {
   const clip = !tightened && asset ? captionClipOf(asset) : null;
   if (!clip) return [];
   const takeIds = [...new Set(clip.segments.map((s) => s.takeId))];
-  return placeWords(clip, Object.fromEntries(takeIds.map((id) => {
+  const wordsByTake = Object.fromEntries(takeIds.map((id) => {
     const row = db.get("SELECT * FROM assets WHERE id = ? AND content_id = ? AND kind = 'take_video'", id, contentId);
     return [id, (row && savedTranscript(row)?.words) || []];
-  })));
+  }));
+  // a clip joined before keptCores counted a word whose middle was cut: the rule is asked again here
+  const cores = keptCores(clip.segments, wordsByTake, clip.shifts);
+  const segments = clip.segments.map((s, k) => (cores[k].wordsOut > cores[k].wordsIn ? { ...s, ...cores[k] } : s));
+  return placeWords({ ...clip, segments }, wordsByTake);
 }
 
 /** In a section preview an effect outside the section is simply not there: no "its words were cut". */

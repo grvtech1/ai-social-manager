@@ -2,8 +2,8 @@
 // The one rule for the master and the section (the section feeds it the window's trimmed parts, which start at frame 0):
 // - geometry = { segments, speed, shifts }: the parts of the clip in output order ([{ takeId, in, out, wordsIn, wordsOut,
 //   f0, f1, frames, speed? }], file clock; the plan's `edit` shape) and shifts[takeId] = seconds from the transcript clock
-//   to the file clock. wordsIn / wordsOut = the first kept word's start and the last kept word's end of the part: what
-//   lies outside them is the cut's own padding (lead, tail), never a kept word.
+//   to the file clock. wordsIn / wordsOut = the first kept word's start and the last kept word's end of the part
+//   (keptCores, below): what lies outside them is the cut's own padding (lead, tail), never a kept word.
 // - an insert's times (transcript clock) + the shift = file clock; the pieces come from timelineMap(...).spanToOutput,
 //   the one placement the join's captions and the player share (a range speed replaces the pace, never multiplies it).
 // - a piece with no kept word in it (padding only) is dropped before runs are formed; a piece with one keeps its padded extent.
@@ -21,6 +21,34 @@ const keyOf = (i) => `${i.takeId}:${i.fromWord}`;
 export const hasGeometry = (g) => Array.isArray(g?.segments) && g.segments.length > 0 && g.segments.every((s) => (
   Number.isFinite(s.f0) && Number.isFinite(s.f1) && Number.isFinite(s.frames) && Number.isFinite(s.wordsIn) && Number.isFinite(s.wordsOut)
   && s.in <= s.wordsIn && s.wordsIn <= s.wordsOut && s.wordsOut <= s.out));
+
+// s of a word's start a part must play to hold a word whose middle was cut: more than a word cut leaves of the word it takes
+const PLAYED_START = 0.12;
+
+/**
+ * Where the kept words of each part lie on the file clock: [{ wordsIn, wordsOut }] in the parts' order, the first kept
+ * word's start to the last one's end (words are on the transcript clock, `shifts` moves them onto the file's). A word is
+ * in the part that holds its middle. The recogniser can run a word's time on into a pause that the cut then takes out,
+ * middle and all: such a word is in the part that plays its start. What lies outside a part's core is the cut's own
+ * padding (lead, tail), never a word he kept. A part with no kept word has an empty core at its start (padding only),
+ * except a pause between two speed seams: that part is whole.
+ */
+export function keptCores(segments, wordsByTake, shifts) {
+  return segments.map((s, k) => {
+    const shift = shifts[s.takeId] ?? 0;
+    const holds = (part, t) => t + shift >= part.in - 1e-6 && t + shift < part.out - 1e-6;
+    const sameTake = segments.filter((p) => p.takeId === s.takeId);
+    const playsStart = (w) => holds(s, w.start) && Math.min(w.end + shift, s.out) - (w.start + shift) >= PLAYED_START;
+    const mine = (wordsByTake[s.takeId] ?? []).filter((w) => {
+      if (!String(w.text ?? '').trim()) return false;
+      const middle = (w.start + w.end) / 2;
+      return holds(s, middle) || (playsStart(w) && !sameTake.some((p) => holds(p, middle)));
+    });
+    const held = (t) => Math.min(s.out, Math.max(s.in, t));
+    if (mine.length) return { wordsIn: held(Math.min(...mine.map((w) => w.start)) + shift), wordsOut: held(Math.max(...mine.map((w) => w.end)) + shift) };
+    return s.speedSeam && segments[k + 1]?.speedSeam ? { wordsIn: s.in, wordsOut: s.out } : { wordsIn: s.in, wordsOut: s.in };
+  });
+}
 
 /** The pieces of one insert the clip keeps and that hold a kept word, in output order (start / end in frames, not rounded). */
 const piecesOf = (map, segments, insert, shift) => map.spanToOutput(insert.takeId, insert.from + shift, insert.to + shift)
