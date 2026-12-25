@@ -200,9 +200,9 @@ describe('v5 Edit in the browser', { skip }, () => {
       addVersion(db, contentId, change(currentVersion(db, contentId).package), { createdBy, note: title, actor: 'owner' });
       return contentId;
     };
-    ids.aiVoice = ofKind('A video with an AI voice', (p) => ({ ...p, generation: { method: 'ai', provider: 'test', model: null }, disclosures: { ...p.disclosures, syntheticVoice: true } }));
+    ids.aiVoice = ofKind('A video with an AI voice', (p) => ({ ...p, generation: { method: 'ai', provider: 'test', model: null, at: '2026-12-01T00:00:00.000Z' }, disclosures: { ...p.disclosures, syntheticVoice: true } }));
     ids.finished = ofKind('A finished reel', (p) => p, 'import');
-    ids.unknownKind = ofKind('A video of no known kind', (p) => ({ ...p, generation: { method: 'ai', provider: 'test', model: null }, disclosures: { ...p.disclosures, syntheticVoice: false } }));
+    ids.unknownKind = ofKind('A video of no known kind', (p) => ({ ...p, generation: { method: 'ai', provider: 'test', model: null, at: '2026-12-01T00:00:00.000Z' }, disclosures: { ...p.disclosures, syntheticVoice: false } }));
     ids.afterReset = readyVideo(db, settings, file, 'Reset by him');
     resetEditorDraft(db, ids.afterReset, getEditorDraft(db, ids.afterReset).rev);
     // An approved version of his own (no AI pass on open): a change then Next must ask for a new OK.

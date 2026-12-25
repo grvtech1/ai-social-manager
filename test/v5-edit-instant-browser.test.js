@@ -154,7 +154,7 @@ describe('v5 Edit: instant and smooth, in the browser', { skip }, () => {
       addVersion(db, contentId, change(currentVersion(db, contentId).package), { createdBy, note: title, actor: 'owner' });
       return contentId;
     };
-    ids.aiVoice = ofKind('AI awaaz wali video', (p) => ({ ...p, generation: { method: 'ai', provider: 'test', model: null }, disclosures: { ...p.disclosures, syntheticVoice: true } }));
+    ids.aiVoice = ofKind('AI awaaz wali video', (p) => ({ ...p, generation: { method: 'ai', provider: 'test', model: null, at: '2026-12-01T00:00:00.000Z' }, disclosures: { ...p.disclosures, syntheticVoice: true } }));
     ids.finished = ofKind('Taiyaar reel', (p) => p, 'import');
     db.close();
     const { startW32Server } = await import('./v5-w32-server-helper.mjs');
