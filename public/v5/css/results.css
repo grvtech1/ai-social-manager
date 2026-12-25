@@ -88,6 +88,8 @@ html:has(.res-pick-bar:not(:empty)) { scroll-padding-bottom: 8rem; }
 .res-compare { margin: 14px 0; padding: var(--inset); background: var(--card); border: 1px solid var(--line); border-radius: 20px; }
 .res-table { width: 100%; margin-top: 18px; border-collapse: collapse; table-layout: fixed; }
 .res-table caption { padding-bottom: 6px; font-weight: 700; text-align: left; }
+.res-table caption.res-name { display: table-caption; }
+.res-table caption.res-name::before { display: inline-block; margin-right: 8px; }
 .res-table th, .res-table td { padding: 9px 8px 9px 0; border-top: 1px solid var(--line); text-align: left; vertical-align: top; }
 .res-table tbody th { color: var(--muted); font-weight: 400; }
 .res-ahead { display: inline-block; padding: 1px 7px; border-radius: 6px; background: var(--ok-bg); font-size: var(--fs-help); font-weight: 700; }

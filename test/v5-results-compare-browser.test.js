@@ -29,9 +29,10 @@ function prepare(db) {
   const at = hours => new Date(now - hours * HOUR).toISOString();
   const video = (id, title, age) => {
     db.run("INSERT INTO content_items (id,title,state,created_at,updated_at) VALUES (?,?,'published',?,?)", id, title, at(age), at(age));
+    db.run("INSERT INTO content_versions (id,content_id,version_no,package_json,content_hash,created_by,created_at) VALUES (?,?,1,'{}','hash','test',?)", `${id}-v`, id, at(age));
     for (const [platform, short, options] of [['youtube', 'yt', null], ['instagram', 'ig', id === TWO ? '{"trial":"MANUAL"}' : null]]) {
       db.run("INSERT INTO posts (id,content_id,platform,version_id,approval_id,state,mode,remote_id,published_at,created_at,updated_at,options_json) VALUES (?,?,?,?,'approval','published','manual',?,?,?,?,?)",
-        `${id}-${short}`, id, platform, `${id}-${short}`, `remote-${id}-${short}`, at(age), at(age), at(age), options);
+        `${id}-${short}`, id, platform, `${id}-v`, `remote-${id}-${short}`, at(age), at(age), at(age), options);
     }
   };
   video(ONE, 'Invented clip one', 216);
@@ -48,10 +49,16 @@ const fold = post => `details:has(form[data-post="${post}"]) > summary`;
 const active = page => page.evalJs('document.activeElement.id || document.activeElement.name || document.activeElement.tagName');
 const noScroll = async (page, width) => assert.ok(await page.evalJs('document.documentElement.scrollWidth') <= width, 'no sideways scroll at ' + width);
 
+/** The seeded app has more than 20 videos: show them all, then tick the two invented ones. */
+async function pickTwo(page) {
+  if (await page.evalJs('document.querySelector("[data-more]") !== null')) await click(page, '[data-more]');
+  for (const id of [ONE, TWO]) await click(page, `[data-pick="${id}"]`);
+}
+
 async function pickAndCompare(page, width) {
   await page.size(width);
   await page.go('#/results', 'document.querySelector(".res-all [data-pick]") !== null');
-  for (const id of [ONE, TWO]) await click(page, `[data-pick="${id}"]`);
+  await pickTwo(page);
   await click(page, '[data-compare]');
   await page.wait(`document.querySelector("${BODY} table") !== null`);
 }
@@ -68,7 +75,7 @@ test('Results: two posts at the same age, in a real browser', { skip, timeout: 4
   await t.test('the first answer fails: it says so and Try again loads it; the title takes the focus', async () => {
     await page.size(1440);
     await page.go('#/results', 'document.querySelector(".res-all [data-pick]") !== null');
-    for (const id of [ONE, TWO]) await click(page, `[data-pick="${id}"]`);
+    await pickTwo(page);
     const stop = await intercept(page, COMPARE_API, () => errorJson(500, 'boom', 'Private detail'));
     await click(page, '[data-compare]');
     await page.wait('document.querySelector("[data-compare-retry]") !== null');
@@ -82,7 +89,7 @@ test('Results: two posts at the same age, in a real browser', { skip, timeout: 4
 
   await t.test('an answer that comes after Close paints nothing', async () => {
     await click(page, '[data-unpick]');
-    for (const id of [ONE, TWO]) await click(page, `[data-pick="${id}"]`);
+    await pickTwo(page);
     const held = await intercept(page, COMPARE_API, () => 'hold');
     await click(page, '[data-compare]');
     await page.wait('document.querySelector("#res-compare-body [role=status]") !== null');
@@ -94,7 +101,7 @@ test('Results: two posts at the same age, in a real browser', { skip, timeout: 4
   });
 
   await t.test('the table at 24 hours: who is ahead in words, the real age of a reading, no reading, the audience', async () => {
-    for (const id of [ONE, TWO]) await click(page, `[data-pick="${id}"]`);
+    await pickTwo(page);
     await click(page, '[data-compare]');
     await page.wait(`document.querySelector("${BODY} table") !== null`);
     assert.equal(await count(page, `${BODY} table`), 2);
@@ -138,7 +145,7 @@ test('Results: two posts at the same age, in a real browser', { skip, timeout: 4
     assert.equal(await active(page), 'shownInFeed');
     assert.equal(await page.evalJs(`document.querySelector(${JSON.stringify(box(`${TWO}-yt`, 'shownInFeed'))}).value`), '12x');
     assert.deepEqual(writes(), []);
-    assert.ok((await body(page)).includes('enter a whole number'));
+    assert.ok((await body(page)).includes('enter a number, 0 or more'));
     await shot('results-compare-error-1440');
     await fill(page, `${TWO}-yt`, 'shownInFeed', '900');
     await page.evalJs(`(() => { const b = document.querySelector('form[data-post="${TWO}-yt"] [type=submit]'); b.click(); b.click(); })()`);
