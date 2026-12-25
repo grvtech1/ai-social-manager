@@ -8,6 +8,7 @@ import { pasteView } from './paste.view.js';
 import { toStory } from './story.model.js';
 import { boardView, failedView, loadingView } from './today.view.js';
 
+const GOOGLE_NEWS = /^https?:\/\/news\.google\.com\//i;
 const BLANK = Object.freeze({ url: '', official: false, title: '', summary: '', needWords: false, busy: false, say: '', bad: false, foundId: '' });
 /** The server's own words for "I could not read that page". */
 const UNREADABLE = /could not be read automatically/i;
@@ -38,8 +39,10 @@ export function createTodayTab(ctx) {
       await ctx.reloadTopics();
       if (!ctx.alive()) return;
       const topic = ctx.data().topics?.find((t) => (t.evidenceIds ?? []).includes(evidence?.id));
-      set({ ...BLANK, foundId: topic?.id ?? '', say: topic ? '' : W.paste.foundNoTopic });
-      ctx.say(topic ? W.paste.found : W.paste.foundNoTopic);
+      const hidden = ctx.data().offTopics?.some((t) => (t.evidenceIds ?? []).includes(evidence?.id));
+      const note = topic ? '' : hidden ? W.paste.foundOff : W.paste.foundNoTopic;
+      set({ ...BLANK, foundId: topic?.id ?? '', say: note });
+      ctx.say(note || W.paste.found);
     } catch (err) {
       if (!ctx.alive()) return;
       const why = err?.message ?? String(err);
@@ -75,6 +78,10 @@ export function createTodayTab(ctx) {
       return true;
     },
     /** "Read its news first" on Trending: the link is filled in for him to check before he presses. */
-    fill(url) { paste = Object.freeze({ ...BLANK, url }); shown = FIRST; },
+    fill(url) {
+      // a Google News address is only a redirect: the app cannot read the story through it
+      paste = Object.freeze(GOOGLE_NEWS.test(url) ? { ...BLANK, say: W.paste.googleNews } : { ...BLANK, url });
+      shown = FIRST;
+    },
   });
 }

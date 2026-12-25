@@ -3,21 +3,24 @@ import { fmt } from '../../strings/en.js';
 import { IDEAS as W } from '../../strings/en.ideas.js';
 import { sourceRequest } from './forms.model.js';
 import { createSource, deleteSource, loadSources, setSource } from './ideas.api.js';
+import { unreadList } from './frame.view.js';
 import { sourcesView } from './sources.view.js';
 
 const S = W.sources;
 
 export function createSourcesTab(ctx) {
   let list = null;
+  let failed = null; // the list was never read
   let ui = { removing: '', busy: '', say: '', bad: false, laptopOnly: false, values: {}, formSay: '' };
 
   const set = (patch) => { ui = { ...ui, ...patch }; ctx.redraw(); };
   async function read() {
     try {
       const next = await loadSources(ctx.api);
-      if (ctx.alive()) { list = next; ctx.redraw(); }
+      if (ctx.alive()) { list = next; failed = null; ctx.redraw(); }
     } catch (err) {
-      if (ctx.alive()) { list = list ?? []; set({ say: fmt(S.failedSave, { why: err?.message ?? String(err) }), bad: true }); }
+      if (ctx.alive() && !list) { failed = err; ctx.redraw(); }
+      else if (ctx.alive()) set({ say: fmt(S.failedSave, { why: err?.message ?? String(err) }), bad: true });
     }
   }
   const refused = (err) => {
@@ -50,8 +53,9 @@ export function createSourcesTab(ctx) {
 
   return Object.freeze({
     open() { read(); },
-    body: () => sourcesView(list, { ...ui, now: ctx.now() }),
+    body: () => (failed ? unreadList(S.head, failed) : sourcesView(list, { ...ui, now: ctx.now() })),
     click(act, el) {
+      if (act === 'reread') { failed = null; ctx.redraw(); read(); return true; }
       const id = el.dataset.id;
       if (act === 'toggle') { const s = byId(id); if (s) write(id, () => setSource(ctx.api, id, !s.enabled), ''); return true; }
       if (act === 'remove') { set({ removing: id }); ctx.focus(`yes:${id}`); return true; }

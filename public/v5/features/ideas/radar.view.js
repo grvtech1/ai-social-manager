@@ -9,15 +9,21 @@ const C = W.channels;
 const n = (v) => Number(v).toLocaleString('en-IN');
 const out = (url, label, focus) => (url ? html`<a class="link" href="${url}" target="_blank" rel="noopener noreferrer" data-focus="${focus}">${label}</a>` : '');
 
+const useButton = (r, ui) => {
+  const title = r.title.slice(0, 120);
+  const done = ui.used?.has(title);
+  return html`<button type="button" class="btn sm" data-act="topic" data-title="${title}" data-focus="t-use:${r.key}"${done ? html` disabled` : ''}>${done ? T.usedMark : T.use}</button>`;
+};
+
 const rowActs = (r, ui) => {
   if (r.topicId) {
     const busy = ui.making === r.topicId;
     return html`<button type="button" class="btn sm" data-act="make" data-id="${r.topicId}" data-focus="t-make:${r.key}"${busy ? html` disabled aria-busy="true"` : ''}>${busy ? W.making : T.make}</button>
 <button type="button" class="btn sm quiet" data-act="picture" data-id="${r.topicId}" data-focus="t-pic:${r.key}"${ui.picture === r.topicId ? html` disabled aria-busy="true"` : ''}>${T.picture}</button>`;
   }
-  if (r.url && r.key.startsWith('y')) return html`<button type="button" class="btn sm" data-act="topic" data-title="${r.title.slice(0, 120)}" data-focus="t-use:${r.key}">${T.use}</button>`;
+  if (r.url && r.key.startsWith('y')) return useButton(r, ui);
   if (r.url) return html`<button type="button" class="btn sm" data-act="readnews" data-url="${r.url}" data-focus="t-read:${r.key}">${T.readFirst}</button>`;
-  return html`<button type="button" class="btn sm" data-act="topic" data-title="${r.title.slice(0, 120)}" data-focus="t-use:${r.key}">${T.use}</button>`;
+  return useButton(r, ui);
 };
 
 const trendRow = (r, ui) => html`<li class="slip"><h4 class="cut-h">${r.title}</h4>

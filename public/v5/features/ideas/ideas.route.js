@@ -1,6 +1,7 @@
 // App v5: Ideas (#/ideas?view=today|later|drafts|trending|channels|topics|sources&id=<topic>). The one or two stories worth a video today and why;
 // one press starts the video; the rest waits in Later and the other views. Nothing is posted or spent here: "Make this video" starts a script,
 // and reading pages or searching happens only on his press. Browser only: the rules are in the *.model.js files, the markup in the *.view.js files.
+import { lostReply } from '../../core/write-guard.js';
 import { api } from '../../../v2/core/dom.js';
 import { parseHash } from '../../../v2/core/route-parse.js';
 import { html } from '../../core/html.js';
@@ -11,9 +12,9 @@ import { IDEAS as W } from '../../strings/en.ideas.js';
 import { LATER_KEY } from '../../../v2/features/ideas/ideas.later.js';
 import { loadSettings } from '../settings/settings.api.js';
 import { boardKey, buildBoard, stepId, videosByTopic } from './board.model.js';
-import { headView, tabsView, viewOf } from './frame.view.js';
+import { unreadList, headView, tabsView, viewOf } from './frame.view.js';
 import { loadDrafts, loadRuns, loadTopics, loadVideos, runResearch } from './ideas.api.js';
-import { researchState } from './lists.model.js';
+import { splitByLane, researchState } from './lists.model.js';
 import { createMake } from './make.js';
 import { createShelf } from './shelf.js';
 import { laterView } from './later.view.js';
@@ -48,7 +49,7 @@ export async function mount(view) {
   const control = new AbortController();
 
   let alive = true;
-  let data = Object.freeze({ topics: null, error: null, runs: undefined, settings: null, drafts: null, videos: [] });
+  let data = Object.freeze({ topics: null, offTopics: [], error: null, runs: undefined, settings: null, drafts: null, videos: [] });
   let at = { view: 'today', id: '' };
   let asking = ''; // the story whose "Not for me" reasons are open
   let current = ''; // the story the keys point at
@@ -67,7 +68,7 @@ export async function mount(view) {
   const videos = () => videosByTopic(data.videos);
   const shelf = createShelf({
     api, storage: browserStorage(window), timers, onChange: () => redraw(),
-    onFail: (err, item) => say(fmt(W.dropFailed, { title: item.title, why: err?.message ?? String(err) })),
+    onFail: (err) => { if (lostReply(err)) readTopics(); }, // the toast says it; after a lost answer only the list knows
   });
   const make = createMake({ api, onChange: () => redraw(), open: (href) => { if (alive) window.location.hash = href; } });
   const board = () => {
@@ -90,7 +91,7 @@ export async function mount(view) {
   };
   const story = createStorySheet(ctx);
   const later = {
-    body: () => (data.topics ? laterView(board().later, ui()) : html`<p class="id-empty" role="status">${W.loading}</p>`),
+    body: () => (data.topics ? laterView(board().later, ui()) : data.error ? unreadList(W.laterView.head, data.error, 'retry') : html`<p class="id-empty" role="status">${W.loading}</p>`),
     click(act, el) {
       if (act !== 'putback') return false;
       const title = data.topics?.find((t) => t.id === el.dataset.id)?.title ?? '';
@@ -123,7 +124,7 @@ export async function mount(view) {
     tab.after?.($('id-body'));
     if (!laid && data.topics && at.view === 'today') { laid = true; $('id-body').classList.add('lay'); timers.setTimeout(() => $('id-body')?.classList.remove('lay'), LAY_MS); }
     draw['id-extra'](String(tab.extra?.() ?? ''));
-    draw['id-toast'](String(toastView(shelf.state().last)));
+    draw['id-toast'](String(toastView(shelf.state().last, shelf.state().failed)));
     drawStory();
   }
   /** "Paste a link" sits right after the first cuttings (seen without scrolling); on the other views it goes back under the body. */
@@ -151,7 +152,7 @@ export async function mount(view) {
       const [topics, made] = await Promise.all([loadTopics(api), loadVideos(api).catch(() => null)]);
       if (!alive) return;
       loadedAt = Date.now();
-      patch({ topics, error: null, ...(Array.isArray(made) ? { videos: made } : {}) });
+      patch({ ...splitByLane(topics), error: null, ...(Array.isArray(made) ? { videos: made } : {}) });
     } catch (error) {
       if (alive && !data.topics) patch({ error });
     }
@@ -260,7 +261,7 @@ export async function mount(view) {
       .finished.catch(() => {}).finally(() => ghost.remove());
   }
   const storyById = (id) => {
-    const topic = data.topics?.find((t) => t.id === id);
+    const topic = [...(data.topics ?? []), ...data.offTopics].find((t) => t.id === id);
     return topic ? { id, title: topic.title } : null;
   };
   function takeOff(id, how, reason) {
@@ -285,6 +286,7 @@ export async function mount(view) {
     else if (act === 'nfm') { asking = asking === id ? '' : id; redraw(); if (asking) view.querySelector(`${at.id ? 'dialog ' : ''}.nfm button`)?.focus(); }
     else if (act === 'nfm-cancel') { asking = ''; redraw(); view.querySelector(`[data-act="nfm"][data-id="${id}"]`)?.focus(); }
     else if (act === 'drop') takeOff(id, 'drop', el.dataset.reason);
+    else if (act === 'fail-close') shelf.closeFailed();
     else if (act === 'undo') { const done = shelf.undo(); if (done) { say(fmt(W.undone, { title: done.title })); current = done.id; focusStory(done.id); } }
     else if (act === 'retry') { patch({ error: null, topics: null }); begin(); }
     else if (act === 'research') lookForStories();

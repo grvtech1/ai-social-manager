@@ -30,7 +30,7 @@ const sheetWith = (routes, data = {}) => {
 test('2: a made story that cannot be read is asked for once, says so, and Try again asks again', async () => {
   let fail = true;
   const made = [topic('m1', { status: 'selected' })];
-  const { sheet, markup, calls, ctx } = sheetWith({ 'GET /api/topics?status=selected': () => { if (fail) throw new Error('The database is busy'); return made; } });
+  const { sheet, markup, calls, ctx } = sheetWith({ 'GET /api/topics?status=selected&all=1': () => { if (fail) throw new Error('The database is busy'); return made; } });
   ctx.redraw = () => sheet.markup(); // as the screen does: drawing asks the sheet for its inside again
   sheet.show('m1');
   sheet.markup();
@@ -60,7 +60,7 @@ test('13: the note he types on a flag stays in its box when the sheet is drawn a
 test('15: a source flagged on a story that already became a video shows the mark', async () => {
   let status = 'active';
   const made = () => [topic('m1', { status: 'selected', evidence: [evidence('e1', { status })] })];
-  const { sheet, markup } = sheetWith({ 'GET /api/topics?status=selected': made, 'POST /api/evidence/e1/status': () => { status = 'disputed'; return {}; } });
+  const { sheet, markup } = sheetWith({ 'GET /api/topics?status=selected&all=1': made, 'POST /api/evidence/e1/status': () => { status = 'disputed'; return {}; } });
   sheet.show('m1');
   sheet.markup();
   await settle();

@@ -21,6 +21,14 @@ const researchLine = (research, now) => {
   return bad ? `${line} ${bad}` : line;
 };
 
+/** A view whose list could not be read: its name stays, what happened, and Try again. `act`: 'reread' (the tab's own list) or 'retry' (the board's). */
+export function unreadList(head, err, act = 'reread') {
+  const offline = err?.code === 'offline' || err?.code === 'timeout';
+  return html`<section class="id-list" aria-labelledby="view-h"><h2 id="view-h">${head}</h2>
+<p class="cut-error" role="alert">${offline ? W.offline : fmt(W.listFailed, { why: `${err?.message ?? err}`.replace(/\.?$/, '.') })}</p>
+<p><button type="button" class="btn k" data-act="${act}" data-focus="${act}">${W.retry}</button></p></section>`;
+}
+
 /** `busy` = the press is on its way; `say` = a line that replaces the research line for a moment (a press that failed). */
 export function headView({ research = null, busy = false, say = '' } = {}, now = Date.now()) {
   const off = busy || research?.state === 'running';

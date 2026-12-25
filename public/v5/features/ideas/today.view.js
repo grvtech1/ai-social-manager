@@ -44,8 +44,10 @@ export function failedView(err) {
 <button type="button" class="btn k" data-act="retry" data-focus="retry">${W.retry}</button></section>`;
 }
 
-/** `last` = { kind: 'later' | 'drop', title }, or null. */
-export function toastView(last) {
-  if (!last) return '';
-  return html`<div class="id-toast"><span>${fmt(last.kind === 'drop' ? W.dropped : W.keptLater, { title: last.title })}</span> <button type="button" class="btn sm" data-act="undo" data-focus="undo">${W.undo}</button></div>`;
+/** `last` = { kind: 'later' | 'drop', title } while Undo is offered, or null; `failed` = { title, why, lost } for a removal that did not go. */
+export function toastView(last, failed = null) {
+  if (!last && !failed) return '';
+  const undo = last ? html`<span>${fmt(last.kind === 'drop' ? W.dropped : W.keptLater, { title: last.title })}</span> <button type="button" class="btn sm" data-act="undo" data-focus="undo">${W.undo}</button>` : '';
+  const bad = failed ? html`<span role="alert">${fmt(failed.lost ? W.dropLost : W.dropFailed, { title: failed.title, why: failed.why })}</span> <button type="button" class="btn sm quiet" data-act="fail-close" data-focus="fail-close">${W.failClose}</button>` : '';
+  return html`<div class="id-toast${failed ? ' bad' : ''}">${bad}${undo}</div>`;
 }

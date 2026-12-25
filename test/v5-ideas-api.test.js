@@ -58,5 +58,5 @@ test('reading only reads', async () => {
   await A.loadFactPack(api, 't1');
   await A.loadJob(api, 'j1');
   assert.deepEqual([...new Set(api.calls.map(([m]) => m))], ['GET']);
-  assert.equal(api.calls[0][1], '/api/topics?status=candidate');
+  assert.equal(api.calls[0][1], '/api/topics?status=candidate&all=1');
 });

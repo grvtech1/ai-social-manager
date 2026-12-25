@@ -4,6 +4,7 @@ import { IDEAS as W } from '../../strings/en.ideas.js';
 import { createRedraw } from '../../core/redraw.js';
 import { lostReply } from '../../core/write-guard.js';
 import { draftsView, ownFormView } from './drafts.view.js';
+import { unreadList } from './frame.view.js';
 import { ownIdea } from './forms.model.js';
 import { addIdea, approveDraft, askForDrafts, loadDrafts, rejectDraft } from './ideas.api.js';
 import { createJobWatch, jobError } from './job-watch.js';
@@ -16,6 +17,7 @@ const LOOKS = 100; // 5 minutes, then he is told to come back
 export function createDraftsTab(ctx) {
   let ui = { asking: false, busy: '', say: '', bad: false };
   let form = null; // { values, problem, say, busy } while his own idea is open
+  let failed = null; // the drafts were never read
   let lost = ''; // the title whose save got no answer
   let slot = null;
   let drawForm = null;
@@ -26,9 +28,11 @@ export function createDraftsTab(ctx) {
     try {
       const drafts = await loadDrafts(ctx.api);
       if (!ctx.alive()) return;
+      failed = null;
       ctx.patch({ drafts });
     } catch (err) {
-      if (ctx.alive()) set({ say: fmt(D.failed, { why: err?.message ?? String(err) }), bad: true });
+      if (ctx.alive() && !ctx.data().drafts) { failed = err; ctx.redraw(); }
+      else if (ctx.alive()) set({ say: fmt(D.failed, { why: err?.message ?? String(err) }), bad: true });
     }
   }
 
@@ -74,15 +78,17 @@ export function createDraftsTab(ctx) {
   /** Is an idea with this title among his topics now? */
   async function arrived(title) {
     try { await ctx.reloadTopics(); } catch { return false; }
-    return (ctx.data().topics ?? []).some((t) => t.title === title);
+    return [...(ctx.data().topics ?? []), ...(ctx.data().offTopics ?? [])].some((t) => t.title === title);
   }
   async function added() {
     await read();
     if (!ctx.alive()) return;
+    const hidden = ctx.data().offTopics?.some((t) => t.title === form.values.title?.trim());
+    const note = hidden ? D.ownSavedOff : D.ownSaved;
     form = null;
     lost = '';
-    set({ say: D.ownSaved, bad: false });
-    ctx.say(D.ownSaved);
+    set({ say: note, bad: false });
+    ctx.say(note);
     ctx.focus('own');
   }
   async function save() {
@@ -113,7 +119,7 @@ export function createDraftsTab(ctx) {
   return Object.freeze({
     open() { read(); watch.resume(); },
     close: watch.pause,
-    body: () => draftsView(ctx.data().drafts ?? null, ui),
+    body: () => (failed && !ctx.data().drafts ? unreadList(D.head, failed) : draftsView(ctx.data().drafts ?? null, ui)),
     /** The form has its own slot inside the view, so a list that changes under it never takes away what he is typing. */
     after(root) {
       const next = root.querySelector('#own-slot');
@@ -122,6 +128,7 @@ export function createDraftsTab(ctx) {
       drawForm(form ? String(ownFormView(form)) : '');
     },
     click(act, el) {
+      if (act === 'reread') { failed = null; ctx.redraw(); read(); return true; }
       if (act === 'ask') { ask(); return true; }
       if (act === 'approve') { decide(el.dataset.id, approveDraft, D.approved); return true; }
       if (act === 'reject') { decide(el.dataset.id, rejectDraft, D.rejected); return true; }

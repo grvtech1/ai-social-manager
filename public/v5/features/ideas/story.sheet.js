@@ -16,7 +16,8 @@ export function createStorySheet(ctx) {
   let unread = ''; // why that read failed: it is said, and asked again only when he presses
 
   const set = (patch) => { view = Object.freeze({ ...view, ...patch }); ctx.redraw(); };
-  const topicOf = () => ctx.data().topics?.find((t) => t.id === id) ?? made?.find((t) => t.id === id) ?? null;
+  const listed = () => [...(ctx.data().topics ?? []), ...(ctx.data().offTopics ?? [])].find((t) => t.id === id);
+  const topicOf = () => listed() ?? made?.find((t) => t.id === id) ?? null;
 
   async function lookAmongMade() {
     looked = true;
@@ -34,7 +35,7 @@ export function createStorySheet(ctx) {
       await flagSource(ctx.api, sourceId, status, note);
       await ctx.reloadTopics();
       // a story that already became a video is not in that list: read its own again, or it looks unflagged
-      if (!ctx.data().topics?.some((t) => t.id === id)) made = await loadTopics(ctx.api, 'selected').catch(() => made);
+      if (!listed()) made = await loadTopics(ctx.api, 'selected').catch(() => made);
       if (!ctx.alive()) return;
       set({ flagging: '', note: '', flagSay: status === 'active' ? W.story.unflagged : W.story.flagged, flagBad: false });
       ctx.say(view.flagSay);

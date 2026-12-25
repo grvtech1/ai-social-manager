@@ -4,24 +4,29 @@ import { IDEAS as W } from '../../strings/en.ideas.js';
 import { addTopic, loadChannels, loadTrending, makePicturePost, refreshChannels, refreshTrending, useChannelTopic } from './ideas.api.js';
 import { createJobWatch, jobError } from './job-watch.js';
 import { channelRows, trendingRows } from './lists.model.js';
+import { unreadList } from './frame.view.js';
 import { channelsView, trendingView } from './radar.view.js';
 
 const EVERY_MS = 4_000;
 const LOOKS = 15; // about a minute
 const why = (err) => `${err?.message ?? err}`.replace(/\.?$/, '.');
+/** Did the server keep this new topic off his board? */
+const keptOff = (ctx, made) => Boolean(ctx.data().offTopics?.some((t) => t.id === made?.id));
 
 export function createTrendingTab(ctx) {
   let raw = null;
-  let ui = { looking: false, say: '', bad: false, picture: '' };
+  let failed = null; // the list was never read
+  let ui = { looking: false, say: '', bad: false, picture: '', used: new Set() };
 
   const set = (patch) => { ui = { ...ui, ...patch }; ctx.redraw(); };
   const read = async () => {
     try {
       const next = await loadTrending(ctx.api);
-      if (ctx.alive()) { raw = next; ctx.redraw(); }
+      if (ctx.alive()) { raw = next; failed = null; ctx.redraw(); }
       return next;
     } catch (err) {
-      if (ctx.alive()) { raw = raw ?? {}; set({ say: fmt(W.trending.lookFailed, { why: why(err) }), bad: true }); }
+      if (ctx.alive() && !raw) { failed = err; ctx.redraw(); }
+      else if (ctx.alive()) set({ say: fmt(W.trending.lookFailed, { why: why(err) }), bad: true });
       return null;
     }
   };
@@ -55,21 +60,23 @@ export function createTrendingTab(ctx) {
     }
   }
   async function use(title) {
-    set({ say: '' });
+    if (ui.used.has(title)) return;
+    set({ used: new Set([...ui.used, title]), say: '' });
     try {
-      await addTopic(ctx.api, title);
+      const made = await addTopic(ctx.api, title);
       await ctx.reloadTopics();
-      if (ctx.alive()) { set({ say: fmt(W.trending.used, { title }), bad: false }); ctx.say(ui.say); }
+      if (ctx.alive()) { set({ say: keptOff(ctx, made) ? W.trending.savedOff : fmt(W.trending.used, { title }), bad: false }); ctx.say(ui.say); }
     } catch (err) {
-      if (ctx.alive()) set({ say: fmt(W.trending.useFailed, { why: why(err) }), bad: true });
+      if (ctx.alive()) set({ used: new Set([...ui.used].filter((x) => x !== title)), say: fmt(W.trending.useFailed, { why: why(err) }), bad: true });
     }
   }
 
   return Object.freeze({
     open() { read(); watch.resume(); },
     close: watch.pause,
-    body: () => trendingView(raw ? trendingRows(raw, ctx.now()) : null, { ...ctx.ui(), ...ui, now: ctx.now() }),
+    body: () => (failed ? unreadList(W.trending.head, failed) : trendingView(raw ? trendingRows(raw, ctx.now()) : null, { ...ctx.ui(), ...ui, now: ctx.now() })),
     click(act, el) {
+      if (act === 'reread') { failed = null; ctx.redraw(); read(); return true; }
       if (act === 'look') { look(); return true; }
       if (act === 'picture') { picture(el.dataset.id); return true; }
       if (act === 'topic') { use(el.dataset.title); return true; }
@@ -81,15 +88,17 @@ export function createTrendingTab(ctx) {
 
 export function createChannelsTab(ctx) {
   let raw = null;
+  let failed = null;
   let ui = { looking: false, say: '', bad: false, used: new Set() };
 
   const set = (patch) => { ui = { ...ui, ...patch }; ctx.redraw(); };
   async function read() {
     try {
       const next = await loadChannels(ctx.api);
-      if (ctx.alive()) { raw = next; ctx.redraw(); }
+      if (ctx.alive()) { raw = next; failed = null; ctx.redraw(); }
     } catch (err) {
-      if (ctx.alive()) { raw = raw ?? { videos: [], channels: [], keyConfigured: false }; set({ say: fmt(W.channels.lookFailed, { why: why(err) }), bad: true }); }
+      if (ctx.alive() && !raw) { failed = err; ctx.redraw(); }
+      else if (ctx.alive()) set({ say: fmt(W.channels.lookFailed, { why: why(err) }), bad: true });
     }
   }
   async function looked(end, job) {
@@ -114,9 +123,9 @@ export function createChannelsTab(ctx) {
     if (ui.used.has(videoId)) return;
     set({ used: new Set([...ui.used, videoId]), say: '' });
     try {
-      await useChannelTopic(ctx.api, videoId);
+      const made = await useChannelTopic(ctx.api, videoId);
       await ctx.reloadTopics();
-      if (ctx.alive()) { set({ say: W.channels.used, bad: false }); ctx.say(ui.say); }
+      if (ctx.alive()) { set({ say: keptOff(ctx, made) ? W.trending.savedOff : W.channels.used, bad: false }); ctx.say(ui.say); }
     } catch (err) {
       if (ctx.alive()) set({ used: new Set([...ui.used].filter((x) => x !== videoId)), say: fmt(W.channels.useFailed, { why: why(err) }), bad: true });
     }
@@ -125,8 +134,9 @@ export function createChannelsTab(ctx) {
   return Object.freeze({
     open() { read(); watch.resume(); },
     close: watch.pause,
-    body: () => channelsView(raw ? { rows: channelRows(raw.videos, ctx.now()), channels: raw.channels ?? [], keyConfigured: raw.keyConfigured } : null, ui),
+    body: () => (failed ? unreadList(W.channels.head, failed) : channelsView(raw ? { rows: channelRows(raw.videos, ctx.now()), channels: raw.channels ?? [], keyConfigured: raw.keyConfigured } : null, ui)),
     click(act, el) {
+      if (act === 'reread') { failed = null; ctx.redraw(); read(); return true; }
       if (act === 'look') { look(); return true; }
       if (act === 'use') { use(el.dataset.id); return true; }
       return false;

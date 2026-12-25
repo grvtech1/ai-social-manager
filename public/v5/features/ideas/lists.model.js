@@ -72,6 +72,12 @@ export function researchState(runs) {
   return Object.freeze({ state: 'done', at, found: Number(last.stats?.topicsCreated) || 0, failed: last.stats?.failedSources?.length ?? 0, why: '' });
 }
 
+/** The topics on his subjects, and the ones off them (the server marks the lane): { topics, offTopics }. */
+export function splitByLane(rows) {
+  const isOff = (t) => t.demand?.fit?.lane === 'off';
+  return { topics: rows.filter((t) => !isOff(t)), offTopics: rows.filter(isOff) };
+}
+
 /** What a finished "Write new ideas" job really did, in words: { say, bad }. */
 export function refillOutcome(result, now = Date.now()) {
   const D = W.drafts;

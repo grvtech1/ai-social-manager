@@ -2,7 +2,7 @@
 // v2's transport (CSRF, time limits, ApiError). Pure at import.
 const enc = encodeURIComponent;
 
-export const loadTopics = (api, status = 'candidate') => api('GET', `/api/topics?status=${status}`);
+export const loadTopics = (api, status = 'candidate') => api('GET', `/api/topics?status=${status}&all=1`);
 export const loadRuns = (api) => api('GET', '/api/research/runs');
 /** The videos, for their topic_id: a story that already became a video says so. */
 export const loadVideos = (api) => api('GET', '/api/content');

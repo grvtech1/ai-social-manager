@@ -141,6 +141,8 @@
 .id-toast { position: fixed; z-index: 20; left: 50%; bottom: 18px; translate: -50% 0; display: flex; align-items: center; gap: 14px; width: max-content; max-width: calc(100% - 24px); padding: 10px 12px 10px 18px; background: var(--warn-bg); color: var(--warn-strong); font-weight: 700; box-shadow: var(--sh); }
 .id-toast span { min-width: 0; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
 .id-toast .btn { flex: none; }
+.id-toast.bad { flex-wrap: wrap; justify-content: center; width: min(560px, calc(100% - 24px)); }
+.id-toast.bad span { -webkit-line-clamp: 6; line-clamp: 6; }
 .id-fly { transform-origin: 0 0; position: fixed; z-index: 30; margin: 0; pointer-events: none; overflow: hidden; }
 
 /* a cutting is laid down once when the board opens: 300 ms in all */

@@ -3,6 +3,7 @@
 // removes another, or he leaves the screen. One Undo at a time. Pure: the clock, the storage and the api are passed in.
 import { createCommitWindow, UNDO_WINDOW_MS } from '../../../v2/features/ideas/ideas.model.js';
 import { forgetLater, readLater, rememberLater, writeLater } from '../../../v2/features/ideas/ideas.later.js';
+import { lostReply } from '../../core/write-guard.js';
 import { dropTopic } from './ideas.api.js';
 
 export function createShelf({ api, storage, timers = globalThis, onChange = () => {}, onFail = () => {} }) {
@@ -11,11 +12,13 @@ export function createShelf({ api, storage, timers = globalThis, onChange = () =
   let last = null; // { kind: 'later' | 'drop', id, title } while Undo is offered
   let wasLater = false; // the removed story sat in Later: Undo puts it back there
   let timer = null;
+  let failed = null; // a removal that did not go through: { title, why, lost }, shown until he closes it
 
   const stopTimer = () => { if (timer !== null) timers.clearTimeout(timer); timer = null; };
   const offer = (next) => {
     stopTimer();
     last = next;
+    failed = null;
     timer = timers.setTimeout(() => { timer = null; last = null; onChange(); }, UNDO_WINDOW_MS);
     onChange();
   };
@@ -27,13 +30,15 @@ export function createShelf({ api, storage, timers = globalThis, onChange = () =
     onError: (err, item) => {
       hidden.delete(item.id);
       if (last?.id === item.id) { stopTimer(); last = null; }
+      failed = Object.freeze({ title: item.title, why: `${err?.message ?? err}`.replace(/\.?$/, '.'), lost: lostReply(err) });
       onFail(err, item);
       onChange();
     },
   });
 
   return Object.freeze({
-    state: () => Object.freeze({ laterIds: [...laterIds], hidden: new Set(hidden), last }),
+    state: () => Object.freeze({ laterIds: [...laterIds], hidden: new Set(hidden), last, failed }),
+    closeFailed() { failed = null; onChange(); },
     later(story) {
       held.flush(); // one Undo at a time: an earlier removal goes now
       save(rememberLater(readLater(storage), story.id));

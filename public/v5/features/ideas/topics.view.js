@@ -18,12 +18,13 @@ export function topicsView({ q = '', filter = 'all' } = {}) {
 
 /** `stories` = the filtered list; `ui` = { shown, searching, capped, making, asking, errors }. */
 export function topicListView(stories, ui = {}) {
-  if (!stories.length) return html`<p class="id-empty">${ui.searching ? T.none : T.empty}</p>`;
+  const offButton = ui.offCount ? html`<p><button type="button" class="btn sm quiet" data-act="off" data-focus="off" aria-pressed="${ui.off ? 'true' : 'false'}">${fmt(T.offShow, { n: ui.offCount })}</button></p>` : '';
+  if (!stories.length) return html`${offButton}<p class="id-empty">${ui.searching ? T.none : T.empty}</p>`;
   const shown = stories.slice(0, ui.shown ?? TOPIC_PART);
   const more = stories.length - shown.length;
-  return html`<p class="muted" role="status">${countText(stories.length, T.countOne, T.count)}${ui.capped ? ` ${T.cut}` : ''}</p>
+  return html`${offButton}<p class="muted" role="status">${countText(stories.length, T.countOne, T.count)}${ui.capped ? ` ${T.cut}` : ''}</p>
 <ul class="rows">${shown.map((s) => html`<li class="row-topic"><div><h3 class="cut-h"><a href="${storyHref(s.id)}" data-focus="title:${s.id}"${s.lang ? html` lang="${s.lang}"` : ''}>${s.title}</a></h3>
-<p class="thin-meta">${stampOf(s)} <span>${s.masthead}</span>${s.ageHours === null ? '' : html` <span>${ageText(s.ageHours)}</span>`}</p></div>
+<p class="thin-meta">${stampOf(s)} <span>${s.masthead}</span>${s.off ? html` <b>${T.offMark}</b>` : ''}${s.ageHours === null ? '' : html` <span>${ageText(s.ageHours)}</span>`}</p></div>
 ${actionsView(s, ui, { prefix: 'all', noLater: true, makeWord: T.make, dropWord: T.drop })}</li>`)}</ul>
 ${more > 0 ? html`<p class="id-more"><button type="button" class="btn sm" data-act="more-topics" data-focus="more">${fmt(W.showMore, { n: Math.min(TOPIC_PART, more) })}</button></p>` : ''}`;
 }
