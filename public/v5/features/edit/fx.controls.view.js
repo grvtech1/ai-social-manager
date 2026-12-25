@@ -19,12 +19,17 @@ const head = (name, changed, id) => html`<div class="fxp-lb"><label class="lb" f
 
 const press = (name, value, on, text, extra = '') => html`<button type="button" class="fxp-op${extra}" data-fx-set="${name}" data-v="${value}" aria-pressed="${on ? 'true' : 'false'}">${text}</button>`;
 
+const SWATCH = html`<svg class="fxp-sw" viewBox="0 0 14 14" aria-hidden="true" focusable="false"><rect width="14" height="14"></rect></svg>`;
+
 const KINDS = {
   choice(name, control, value, changed) {
     const chosen = value ?? control.start;
     const ink = name === 'colour';
     return html`${head(name, changed, `fxc-${name}`)}<div class="fxp-ops" role="group" aria-labelledby="fxc-${name}-l">${Object.keys(control.options)
-      .map((option) => press(name, option, option === chosen, words(name).options[option] ?? option, ink ? ` fxp-ink ${option}` : ''))}</div>`;
+      .map((option) => {
+        const text = words(name).options[option] ?? option;
+        return press(name, option, option === chosen, ink ? html`${text}${SWATCH}` : text, ink ? ` fxp-ink ${option}` : '');
+      })}</div>`;
   },
   amount(name, control, value, changed) {
     const v = value ?? control.start;

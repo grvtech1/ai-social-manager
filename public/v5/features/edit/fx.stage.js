@@ -13,7 +13,6 @@ const SLOW_FOR = 1000; // ... for this long: show a still instead
 const BEFORE = 1.0; // s of video shown before a part when it is played again and again
 const AFTER = 0.8;
 const NEAR = 0.05; // s: the second video stands where it was sent
-const SVG = 'http://www.w3.org/2000/svg';
 
 const canvasOf = (doc) => Object.assign(doc.createElement('canvas'), { width: WIDTH, height: HEIGHT });
 const holds = (range, frame) => frame >= range.startFrame && frame < range.startFrame + range.frames;
@@ -270,12 +269,8 @@ export function createStage({ host, video, engine, onTrouble = () => {}, signal,
       let ring = box?.querySelector('.fx-aim');
       if (!point || !box) { ring?.remove(); return; }
       if (!ring) {
-        ring = doc.createElementNS(SVG, 'svg');
-        ring.setAttribute('class', 'fx-aim');
-        const dot = doc.createElementNS(SVG, 'circle');
-        for (const [name, value] of [['r', '16'], ['tabindex', '0'], ['role', 'img']]) dot.setAttribute(name, value);
-        ring.append(dot);
-        box.append(ring);
+        box.insertAdjacentHTML('beforeend', '<svg class="fx-aim"><circle r="16" tabindex="0" role="img"></circle></svg>');
+        ring = box.querySelector('.fx-aim');
         let held = false;
         const at = (ev) => {
           const r = ring.getBoundingClientRect();

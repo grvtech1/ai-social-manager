@@ -53,11 +53,11 @@ test('remove takes one away', async () => {
 test('refused with a sentence: a bad name, an unknown effect, settings that do not fit, and a 25th look', async () => {
   const call = appFor(freshDb('looks-fx-4'));
   for (const body of [{ ...LOOK, name: '  ' }, { ...LOOK, name: 'x'.repeat(41) }, { ...LOOK, effect: 'sparkle' }, { ...LOOK, params: { size: 'huge' } }, { ...LOOK, extra: 1 }, {}]) {
-    assert.equal((await call('POST', '/api/effect-looks', body)).status, 400, JSON.stringify(body));
+    assert.equal((await call('POST', '/api/effect-looks', body)).status, 422, JSON.stringify(body));
   }
   for (let n = 1; n <= 24; n += 1) await call('POST', '/api/effect-looks', { ...LOOK, name: `Look ${n}` });
   const full = await call('POST', '/api/effect-looks', { ...LOOK, name: 'One more' });
-  assert.equal(full.status, 400);
+  assert.equal(full.status, 422);
   assert.equal(full.error.message, 'You have 24 saved looks. Remove one first.');
   assert.equal((await call('POST', '/api/effect-looks', { ...LOOK, name: 'Look 3', params: {} })).status, 200, 'a name it has can still be changed');
 });
