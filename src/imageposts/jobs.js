@@ -23,7 +23,7 @@ import { phoneCheck } from './phone-check.js';
 import { creatorFor, shotsFor } from './media.js';
 import { postAiSettings, prepareImagePost, writeImagePostSpec } from './generate.js';
 import { TEMPLATE_RULES } from './templates/rules.js';
-import { absInMedia, assertCarousel, assertGuideOutline, assertNotImported, assertStillApproved, beginPublishing, designToolsOn, endPublishing, failImagePost, getImagePost, markPosted, notACarousel, sendBackToReview, setFbState, savePhoneCheck, setIgState, setRender, specForWrite } from './store.js';
+import { absInMedia, assertCarousel, assertGuideOutline, assertNotImported, assertStillApproved, beginPublishing, designToolsOn, endPublishing, failImagePost, getImagePost, markPosted, notACarousel, sendBackToReview, setFbState, savePhoneCheck, setIgState, specForWrite, writeRender } from './store.js';
 import { recheckEvidence } from '../research/evidence.js';
 import { estimateCallUsd } from '../ai/llm.js';
 
@@ -48,8 +48,25 @@ export const specToDraw = (db, spec, stored) => specForWrite(db, spec, stored);
 /**
  * Write (unless only a re-draw is needed) and draw a post; it then waits for his review.
  * A budget pause leaves it "generating" so the job resumes; any other error marks it failed with the reason.
+ * Words saved while it draws win: a draw of older words is dropped and the newest are drawn (the queue keeps one job per post,
+ * so a save made meanwhile queues no job of its own).
  */
-export async function makeImagePost({ db, secrets, settings, postId, rewrite = true, instructions = null, shape = null, jobId = null, log = () => {}, callAi, aiReady, phoneDecode, render = renderImagePost }) {
+export async function makeImagePost(args) {
+  let rewrite = args.rewrite ?? true;
+  for (;;) {
+    const result = await drawPost({ ...args, rewrite });
+    if (!result.newerEdit) return result;
+    rewrite = false;                                     // the newest words are stored already: they only need drawing
+  }
+}
+
+/** The post is still being drawn but its words are no longer the ones `post` held: an edit was saved meanwhile. */
+const editedSince = (db, post) => {
+  const now = getImagePost(db, post.id);
+  return now.state === 'generating' && now.specHash !== post.specHash;
+};
+
+async function drawPost({ db, secrets, settings, postId, rewrite = true, instructions = null, shape = null, jobId = null, log = () => {}, callAi, aiReady, phoneDecode, render = renderImagePost }) {
   const post = getImagePost(db, postId);
   assertNotImported(post);                               // his finished artwork is never written or drawn again
   if (post.state !== 'generating') return { skipped: post.state };
@@ -60,10 +77,10 @@ export async function makeImagePost({ db, secrets, settings, postId, rewrite = t
     const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z');
     const dir = path.join(paths.media, 'image-posts', post.id, stamp);
     const { files, issues } = await render({ post: rewrite ? specToDraw(db, spec, post.spec) : spec, settings, dir, creator: creatorFor(db, settings), shots: shotsFor(db, spec) });
-    const stored = await setRender(db, post.id, { spec, files, issues, renderDir: dir, generation, guide: rewrite && spec.guide === true });
-    if (stored.state !== 'review') {                     // rejected while it was being drawn: these pictures belong to nothing
+    const { stored: wrote, post: stored } = await writeRender(db, post.id, { spec, files, issues, renderDir: dir, generation, guide: rewrite && spec.guide === true, expectedSpecHash: post.specHash });
+    if (!wrote) {                                        // rejected, or edited, while it was being drawn: these pictures belong to nothing
       fs.rmSync(dir, { recursive: true, force: true });
-      return { skipped: stored.state };
+      return editedSince(db, post) ? { newerEdit: true } : { skipped: stored.state };
     }
     pruneOldRenders(post.id, dir);
     // A guide drawn with the design tools on gets its phone check once, now, and it is kept (advice; approve and GET read it).
@@ -75,10 +92,14 @@ export async function makeImagePost({ db, secrets, settings, postId, rewrite = t
         log(`phone check skipped for "${stored.title}": ${err.message}`);
       }
     }
+    if (editedSince(db, stored)) return { newerEdit: true };   // saved while the check ran, after the queue had been asked for one job already
     log(`image post ready for review: "${stored.title}" (${files.length} slides)${issues.length ? `; check: ${issues.join('; ')}` : ''}`);
     return { postId: post.id, slides: files.length, issues };
   } catch (err) {
-    if (!err.paused && err.name !== 'BudgetExceededError') failImagePost(db, post.id, err.message);
+    if (!err.paused && err.name !== 'BudgetExceededError') {
+      if (editedSince(db, post)) return { newerEdit: true };   // the words this draw began with are not the newest: draw those, never fail them
+      failImagePost(db, post.id, err.message);
+    }
     throw err;
   }
 }
