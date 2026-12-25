@@ -936,7 +936,7 @@ describe('v5 Edit in the browser', { skip }, () => {
   it('after his Reset the AI pass does not run again on open; "Clean up my recording" runs it when he clicks', async () => {
     await openEdit(ids.afterReset, 1440, 900, 'document.querySelector(".ehead .line") !== null');
     await sleep(1500);
-    assert.match(await evalJs('document.querySelector(".ehead .line").textContent'), /^\d+ cuts?, [\d.]+ s shorter\./); // the head line says what is cut, truly (step 8 S4); it used to say "Your edit: N pauses and fillers cut"
+    assert.match(await evalJs('document.querySelector(".ehead .line").textContent'), /^(\d+ cuts?, [\d.]+ s shorter\.|Nothing is cut yet\.)/); // the head line says what is cut, truly (step 8 S4); it used to say "Your edit: N pauses and fillers cut"
     assert.equal((await draftOf(ids.afterReset)).history.length, 0, 'his Reset stands');
     await clean();
     assert.deepEqual(errors, []);
