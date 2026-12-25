@@ -138,3 +138,9 @@ test('the new strings are simple English: no Hinglish word, no emoji, no placeho
     assert.doesNotMatch(E[k], /\p{Extended_Pictographic}/u, k);
   }
 });
+
+test('the chip for a save with no answer says it is not sure, with no Retry', () => {
+  const out = String(editTopView({ title: 'x', status: { key: 'unsure', retry: false } }));
+  assert.match(out, /Not sure this was saved\. Reload to check\./);
+  assert.doesNotMatch(out, /data-retry/);
+});

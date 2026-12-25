@@ -361,6 +361,7 @@ export const STRINGS = Object.freeze({
     statusVideo: 'Saved in your video.',
     statusStale: 'This edit is on an older version of your video.',
     statusFailed: 'Could not save. Your last change is not kept.',
+    statusUnsure: 'Not sure this was saved. Reload to check.',
     retry: 'Retry',
     resetTitle: 'Reset this edit?',
     resetLoses: 'This removes {what}. It also clears your undo history.',

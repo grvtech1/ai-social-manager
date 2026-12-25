@@ -26,7 +26,10 @@ import { previewView, previewMetaView } from './preview.view.js';
 import { IDLE, startHint } from './window.model.js';
 import { windowParts } from './window.view.js';
 import { askWindow } from './edit.window.js';
-import { editTopView, editHeadView, bandsView, statePageView, summaryText, editSkeleton } from './edit.view.js';
+import { editTopView, editHeadView, bandsView, statePageView, unreadablePageView, summaryText, editSkeleton } from './edit.view.js';
+import { chipOf } from './status.model.js';
+import { lossOf } from './reset.model.js';
+import { resetDialogView } from './reset-dialog.view.js';
 import { pacingView } from './pacing.view.js';
 import { keepFailure, seekTimeFor } from './pacing.model.js';
 import { focusKey, focusTarget, mixCommand, placeCommand } from './controls.model.js';
@@ -56,7 +59,8 @@ export async function mount(view, route) {
   let doc = null;
   let clock = null;
   let ui = { tab: 'all', sel: null, focusLine: null, anchor: null, offer: null, docError: '', headError: '', saving: false, cleanupBusy: false, unchanged: false,
-    nextStep: 'edit', nextBusy: false, resetBusy: false, staleWords: false, peaks: null, playing: false, upBusy: false, upSay: '', upBad: false, upConsent: false, win: IDLE };
+    nextStep: 'edit', nextBusy: false, resetBusy: false, staleWords: false, peaks: null, playing: false, upBusy: false, upSay: '', upBad: false, upConsent: false, win: IDLE,
+    failed: null, unsure: false, resetAsk: false, damaged: null, damagedError: '' };
   const set = (patch) => { ui = { ...ui, ...patch }; };
   // A step that throws (even while drawing) shows in the head and the steps after it still run.
   const queue = createQueue((err) => {
@@ -89,8 +93,10 @@ export async function mount(view, route) {
     slot.innerHTML = String(markup);
     if (key) focusTarget(slot, key)?.focus({ preventScroll: true }); // a level button gone off at its limit: its row's other button
   };
-  const drawTop = () => into('#e-top', editTopView({ title: s.title, lang: s.lang, saving: ui.saving }));
+  const drawTop = () => into('#e-top', editTopView({ title: s.title, lang: s.lang, status: chipOf({ saving: ui.saving, failed: Boolean(ui.failed), unsure: ui.unsure, dirty: s.draft.dirty, stale: s.draft.stale }) }));
   const drawHead = () => into('#e-head', editHeadView({
+    canUndo: s.draft.canUndo,
+    canRedo: s.draft.canRedo,
     cleanup: s.cleanup ? { ...s.cleanup, busy: ui.cleanupBusy, unchanged: ui.unchanged } : null,
     summary: summaryText(summaryOf(doc), s.aiApplied),
     play: { label: fmt(E.play, { length: clockText(clock.end) }), playing: ui.playing, off: !s.take?.url },
@@ -100,6 +106,17 @@ export async function mount(view, route) {
     finishedVideo: s.draft.finishedVideo,
   }));
   const drawBands = () => into('#e-bands', bandsView({ staleWords: ui.staleWords || doc.stale, staleVersion: s.draft.stale, editExists: s.editExists, renderBlock: s.renderBlock, resetBusy: ui.resetBusy }));
+  // The Reset question is a native <dialog> opened with showModal(); it is drawn only when it opens or closes (drawing the page again would close it).
+  const drawDialog = () => {
+    into('#e-dialog', ui.resetAsk ? resetDialogView({ loss: ui.damaged ? null : lossOf(s?.draft?.history) }) : html``);
+    const box = $('#e-reset-dialog');
+    if (box && !box.open) box.showModal?.();
+  };
+  // A saved draft the server cannot read: the page offers Reset (behind the same question) instead of a dead end.
+  const drawDamaged = () => {
+    view.innerHTML = String(unreadablePageView({ busy: ui.resetBusy, error: ui.damagedError }));
+    root = view.firstElementChild;
+  };
   const chips = () => readiness(platformRows({ ...s.rowsInput, media: { ...s.rowsInput.media, durationS: clock.end } }));
   const controls = () => ({ captions: s.captions, place: s.place, mix: s.mix, sound: s.sound }); // editor 3a + 3b
   const drawMeta = () => into('#e-pmeta', previewMetaView({ length: lengthText(s.take.seconds, clock.end), chips: chips(), ...controls() }));
@@ -139,7 +156,7 @@ export async function mount(view, route) {
   function showStatePage() {
     if (!$('#e-state')) { view.innerHTML = STATE_PAGE; root = view.firstElementChild; }
     drawTop();
-    into('#e-state', statePageView({ mode: s.mode, reason: s.reason, busy: ui.upBusy, say: ui.upSay, bad: ui.upBad, consent: ui.upConsent, id }));
+    into('#e-state', statePageView({ mode: s.mode, kind: s.kind, reason: s.reason, busy: ui.upBusy, say: ui.upSay, bad: ui.upBad, consent: ui.upConsent, id }));
     if (s.mode === 'waiting' && !poll) poll = setInterval(() => { if (here()) load().catch(() => {}); }, WAIT_POLL_MS);
   }
   function showEdit() {
@@ -225,25 +242,29 @@ export async function mount(view, route) {
       }
     }
   };
-  function run(task, { onError } = {}) {
+  // A change the server refused stays in `ui.failed` (its task), so the chip's Retry sends it again on the newest rev. `retry: false` for a
+  // step that must never run again by itself (Reset asks first).
+  function run(task, { onError, retry = true } = {}) {
     return queue.add(async () => {
       if (!here()) return;
-      set({ saving: true, docError: '', headError: '' }); drawTop();
+      set({ saving: true, docError: '', headError: '', failed: null, unsure: false }); drawTop();
       try {
         await task();
       } catch (err) {
         if (!here()) return;
         // First the newest draft when another window changed it (every action, so his next click sends the new rev).
-        if (err?.message === E.staleWords) set({ staleWords: true });
+        const wordsChanged = err?.message === E.staleWords;
+        if (wordsChanged) set({ staleWords: true });
         else if (err?.status === 409 && /changed in another window|revision/i.test(err?.message ?? '')) await calls.editor(id).then(applyDraft).catch(() => {});
         if (!here()) return;
         if (lostReply(err)) {
+          set({ unsure: true });
           if (onError) set({ headError: WRITE.unknown });
           else set({ docError: WRITE.unknown });
           return;
         }
         if (onError?.(err)) return;
-        set({ docError: fmt(E.failed, { why: why(err) }) });
+        set({ docError: fmt(E.failed, { why: why(err) }), failed: retry && !wordsChanged ? task : null });
       } finally {
         if (here()) { set({ saving: false }); drawEdit(); }
       }
@@ -279,13 +300,44 @@ export async function mount(view, route) {
       .finally(() => { if (here()) { set({ cleanupBusy: false }); drawHead(); } });
   };
   const travel = (step) => blocked() || run(async () => { if (step === 'undo' ? s.draft.canUndo : s.draft.canRedo) applyDraft(await calls[step](id, s.draft.rev)); });
-  // resetBusy is cleared inside the task, so the redraw after it (done or failed) gives the button back.
+  // Reset takes away the draft's changes and its undo history, so it asks first (a native dialog that names the loss). Cancel is the default and sends nothing.
+  const askReset = () => { if (ui.resetBusy) return; set({ resetAsk: true }); drawDialog(); };
+  const stayReset = () => { set({ resetAsk: false }); drawDialog(); $('[data-reset]')?.focus(); };
+  // The answer is yes. resetBusy is cleared inside the task, so the redraw after it (done or failed) gives the button back.
   const reset = () => {
     if (ui.resetBusy) return;
-    set({ resetBusy: true }); drawBands();
+    set({ resetAsk: false, resetBusy: true }); drawDialog();
+    if (ui.damaged) return resetDamaged();
+    drawBands();
     return run(async () => {
       try { applyDraft(await calls.reset(id, s.draft.rev)); set({ staleWords: false, offer: null }); } finally { set({ resetBusy: false }); }
-    });
+    }, { retry: false });
+  };
+  // The draft cannot be read, so there is no screen yet: reset it with the revision the server named, then open the edit.
+  async function resetDamaged() {
+    set({ damagedError: '' }); drawDamaged();
+    try {
+      await calls.reset(id, ui.damaged.rev);
+      set({ damaged: null, resetBusy: false });
+      await load();
+    } catch (err) {
+      if (!here()) return;
+      set({ resetBusy: false, damagedError: lostReply(err) ? WRITE.unknown : fmt(E.failed, { why: why(err) }) });
+      drawDamaged();
+    }
+  }
+  const resetClick = (d) => {
+    if ('reset' in d) askReset();
+    else if (d.resetDo === 'cancel') stayReset();
+    else if (d.resetDo === 'go') { if (allow('reset')) reset(); }
+    else return false;
+    return true;
+  };
+  const retryFailed = () => {
+    const task = ui.failed;
+    if (!task) return;
+    set({ failed: null }); drawTop(); // at once: a second press finds nothing to send again
+    return run(task);
   };
   // Preview this section: a few seconds of his edit from the focused sentence, asked in the queue's turn (after every
   // earlier click is saved, so the newest rev). The last good section stays in view while the new one is made.
@@ -338,6 +390,8 @@ export async function mount(view, route) {
   };
   // Keep independent words and ranges usable while a change saves. Louder and Quieter are never locked: each press is one step.
   view.addEventListener('click', (ev) => {
+    const own = ev.target.closest('button');
+    if (own && !own.disabled && resetClick(own.dataset)) return;
     if (!s || s.mode !== 'ready' || !doc) return clickState(ev);
     const t = ev.target.closest('button, [data-ins], [data-seek]');
     if (!t || t.disabled) return;
@@ -352,8 +406,8 @@ export async function mount(view, route) {
         if (focused && here() && document.activeElement === document.body) focusTarget(view, key)?.focus({ preventScroll: true });
       });
     }
-    if ((t.id === 'e-cleanup' || t.id === 'e-next' || 'reset' in d || d.pdismiss)
-        && !allow(t.id || d.pdismiss || 'reset')) return;
+    if ((t.id === 'e-cleanup' || t.id === 'e-next' || d.pdismiss)
+        && !allow(t.id || d.pdismiss)) return;
     return clickEdit(ev, t);
   }, { signal: stop.signal });
 
@@ -397,7 +451,8 @@ export async function mount(view, route) {
     if (d.place) return blocked() || run(async () => { const c = placeCommand(d.place, s.place); if (c) applyDraft(await calls.command(id, s.draft.rev, c)); });
     if (d.mix) { const [ch, dir] = d.mix.split('-'); return blocked() || run(async () => { const c = mixCommand(s.mix, ch, dir); if (c) applyDraft(await calls.command(id, s.draft.rev, c)); }); }
     if ('seek' in d) { const box = t.getBoundingClientRect(); player?.seek(((ev.clientX - box.left) / box.width) * s.take.seconds); return; }
-    if ('reset' in d) return reset();
+    if (d.travel) return travel(d.travel);
+    if ('retry' in d) return retryFailed();
     if (d.next) { if (d.next === 'confirm') next(true); else keepEditing(); return; }
     if (t.id === 'e-cleanup') return cleanup()?.finally(() => {
       if (here() && document.activeElement === document.body) $('#e-cleanup')?.focus({ preventScroll: true });
@@ -428,6 +483,9 @@ export async function mount(view, route) {
     if (here() && s?.mode !== 'ready') showStatePage();
   }, { signal: stop.signal });
 
+  // Esc closes a modal dialog by itself; the question is answered "Cancel" instead, so the page and the dialog agree (as on the Record screen).
+  view.addEventListener('cancel', (ev) => { if (ev.target.id === 'e-reset-dialog') { ev.preventDefault(); stayReset(); } }, { signal: stop.signal, capture: true });
+
   // ---- keys: Up/Down move between sentences, Space plays (unless a word or button has focus), Ctrl+Z undo, Ctrl+Shift+Z redo ----
   document.addEventListener('keydown', (ev) => {
     if (!here() || !doc || ev.isComposing || ev.altKey) return;
@@ -455,7 +513,11 @@ export async function mount(view, route) {
   view.innerHTML = STATE_PAGE;
   root = view.firstElementChild;
   load().catch((err) => {
-    if (alive && view.contains(root)) view.innerHTML = plainPage(fmt(E.loadFailed, { why: why(err) }));
+    if (!alive || !view.contains(root)) return;
+    // A saved draft the server cannot read (409 with details { rev, resettable }): Reset is on offer, not a dead end.
+    const rev = err?.status === 409 && err.details?.resettable === true ? err.details.rev : null;
+    if (Number.isSafeInteger(rev)) { set({ damaged: { rev } }); drawDamaged(); return; }
+    view.innerHTML = plainPage(fmt(E.loadFailed, { why: why(err) }));
   }).finally(() => {
     if (alive) view.removeAttribute('aria-busy');
   });

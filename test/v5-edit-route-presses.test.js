@@ -23,9 +23,12 @@ function place() {
 
 const button = (dataset) => ({ dataset, id: '', disabled: false, closest() { return this; } });
 
-function server() {
+/** `over.editor` changes the draft answer; `over.unreadable` = the draft the server cannot read (409 with details) until a reset. */
+function server(over = {}) {
   const draft = { rev: 2, project: { package: pkg } };
-  const editor = () => ({ rev: draft.rev, baseVersionId: 'ver_2', project: draft.project, canUndo: true, canRedo: false, dirty: true, stale: false, history: [], takes: [{ id: TAKE_ID, name: 'rec.mp4', seconds: 12, clock: 'file', words: WORDS }] });
+  let unreadable = over.unreadable === true;
+  let refuse = null;
+  const editor = () => ({ rev: draft.rev, baseVersionId: 'ver_2', project: draft.project, canUndo: true, canRedo: false, dirty: true, stale: false, history: [], ...over.editor, takes: [{ id: TAKE_ID, name: 'rec.mp4', seconds: 12, clock: 'file', words: WORDS }] });
   const reads = {
     [`/api/content/${ID}`]: () => ({ item: { id: ID, title: 'My recording', language: 'hinglish', current_version_id: 'ver_2', targetPlatforms: ['instagram'] }, version: { id: 'ver_2', package: pkg }, versions: [], approvals: [], posts: [], render: null, urls: {} }),
     [`/api/content/${ID}/editor`]: editor,
@@ -38,11 +41,17 @@ function server() {
   let held = [];
   let holding = false;
   const reply = (data) => ({ ok: true, status: 200, json: async () => structuredClone({ ok: true, data }) });
+  const refused = (status, error) => ({ ok: false, status, json: async () => ({ ok: false, error }) });
   const fetch = async (path, opts = {}) => {
-    if ((opts.method ?? 'GET') === 'GET') return reply(reads[path]?.() ?? []);
+    if ((opts.method ?? 'GET') === 'GET') {
+      if (unreadable && path === `/api/content/${ID}/editor`) return refused(409, { code: 'conflict', message: 'This saved draft cannot be read', details: { rev: 7, resettable: true } });
+      return reply(reads[path]?.() ?? []);
+    }
     const body = JSON.parse(opts.body);
     writes.push({ path, body });
     if (holding) await new Promise((resolve) => { held = [...held, resolve]; });
+    if (refuse) return refused(refuse.status, refuse.error);
+    if (path.endsWith('/reset')) unreadable = false;
     draft.rev += 1;
     if (body.command?.type === 'mix.set') {
       const { type, ...levels } = body.command;
@@ -52,12 +61,14 @@ function server() {
   };
   return {
     writes, fetch,
+    refuseWrites: (status, error) => { refuse = { status, error }; },
+    allowWrites: () => { refuse = null; },
     hold: () => { holding = true; },
     release: async () => { holding = false; for (const go of held.splice(0)) go(); await settle(); },
   };
 }
 
-async function open(t) {
+async function open(t, over = {}) {
   const places = new Map();
   const view = place();
   view.contains = () => true;
@@ -67,7 +78,7 @@ async function open(t) {
     return places.get(sel);
   };
   const keys = place();
-  const app = server();
+  const app = server(over);
   const saved = { document: globalThis.document, window: globalThis.window, fetch: globalThis.fetch };
   globalThis.document = { activeElement: null, body: {}, querySelector: () => ({ content: 't' }), addEventListener: keys.addEventListener, createElement: () => place() };
   globalThis.window = { addEventListener() {}, location: { hash: '' } };
@@ -78,6 +89,8 @@ async function open(t) {
   t.after(async () => { await app.release(); stop(); Object.assign(globalThis, saved); });
   return {
     ...app,
+    /** What a slot of the page holds now (the markup the route drew into it), or the whole page when no slot is given. */
+    shown: (sel) => (sel ? places.get(sel)?.innerHTML ?? '' : view.innerHTML),
     click: async (dataset) => { view.emit('click', { target: button(dataset) }); await settle(); },
     ctrlZ: async ({ shift = false, repeat = false } = {}) => {
       keys.emit('keydown', { key: shift ? 'Z' : 'z', ctrlKey: true, shiftKey: shift, repeat, target: { closest: () => null }, preventDefault() {} });
@@ -108,4 +121,100 @@ test('every Louder and Quieter press counts, also while the step before is still
   for (const mix of ['voice-down', 'voice-down']) await p.click({ mix });
   await p.release();
   assert.deepEqual(levels().slice(3), [4, 2]);
+});
+
+const UNDO = `/api/content/${ID}/editor/undo`;
+const RESET = `/api/content/${ID}/editor/reset`;
+const step = (type, extra = {}) => ({ type, applied: true, commandKinds: [type], ...extra });
+
+test('the Undo and Redo buttons send one step for every press, each with the newest rev', async (t) => {
+  const p = await open(t, { editor: { canRedo: true } }); // the stand-in server's answers say there is something to redo
+  p.hold();
+  await p.click({ travel: 'undo' });
+  await p.click({ travel: 'undo' });
+  await p.release();
+  assert.deepEqual(p.writes.map((w) => [w.path, w.body.rev]), [[UNDO, 2], [UNDO, 3]]);
+  await p.click({ travel: 'redo' });
+  assert.equal(p.writes.at(-1).path, `/api/content/${ID}/editor/redo`, 'Redo is the same path as the key');
+  assert.match(p.shown('#e-head'), /id="e-undo" data-travel="undo"/);
+});
+
+test('Reset asks first: the question names the loss, Cancel sends nothing, only the yes sends one reset', async (t) => {
+  const history = [step('words.cut'), step('words.cut'), step('words.cut'), step('insert.set'), step('words.cut', { kind: 'ai-pass' })];
+  const p = await open(t, { editor: { stale: true, history } });
+  assert.equal(p.shown('#e-dialog'), '', 'nothing is asked until he presses Reset');
+  await p.click({ reset: '' });
+  assert.deepEqual(p.writes, [], 'pressing Reset sends nothing');
+  assert.match(p.shown('#e-dialog'), /Reset this edit\?/);
+  await p.click({ resetDo: 'cancel' });
+  assert.deepEqual(p.writes, [], 'Cancel sends nothing');
+  assert.equal(p.shown('#e-dialog'), '', 'and the question is put away');
+  await p.click({ reset: '' });
+  await p.click({ resetDo: 'go' });
+  assert.deepEqual(p.writes.map((w) => [w.path, w.body.rev]), [[RESET, 2]]);
+  assert.equal(p.shown('#e-dialog'), '');
+});
+
+test('the Reset question counts his own cuts and every other change of the draft', async (t) => {
+  const history = [step('words.cut'), step('words.cut'), step('words.cut'), step('insert.set'), step('words.cut', { kind: 'ai-pass' }), step('words.cut', { applied: false })];
+  const p = await open(t, { editor: { dirty: true, stale: false, history } });
+  await p.click({ reset: '' });
+  assert.match(p.shown('#e-dialog'), /removes 3 cuts and 2 other changes\./);
+});
+
+test('a double press on the yes sends one reset', async (t) => {
+  const p = await open(t, { editor: { stale: true } });
+  await p.click({ reset: '' });
+  await p.click({ resetDo: 'go' });
+  await p.click({ resetDo: 'go' });
+  assert.equal(p.writes.filter((w) => w.path === RESET).length, 1);
+});
+
+test('a change the server refuses shows "Could not save" with Retry; Retry sends the same change on the newest rev, and the chip then says where it is', async (t) => {
+  const p = await open(t);
+  p.refuseWrites(422, { code: 'validation_failed', message: 'The draft is full' });
+  await p.click({ mix: 'voice-up' });
+  assert.match(p.shown('#e-top'), /Could not save\. Your last change is not kept\./);
+  assert.match(p.shown('#e-top'), /data-retry/);
+  p.allowWrites();
+  await p.click({ retry: '' });
+  assert.deepEqual(p.writes.map((w) => w.body.command.voiceDb), [2, 2], 'the same change twice: the first refused, the second saved');
+  assert.doesNotMatch(p.shown('#e-top'), /data-retry|Could not save/);
+  assert.match(p.shown('#e-top'), /Saved in your draft\. Not in your video yet\./);
+});
+
+test('two presses of Retry send the change once', async (t) => {
+  const p = await open(t);
+  p.refuseWrites(422, { code: 'validation_failed', message: 'The draft is full' });
+  await p.click({ mix: 'voice-up' });
+  p.allowWrites();
+  p.hold();
+  await p.click({ retry: '' });
+  await p.click({ retry: '' });
+  await p.release();
+  assert.equal(p.writes.length, 2, 'one refused, one retry');
+});
+
+test('a reply that never came is not called "not kept": the chip says it is not sure, with no Retry', async (t) => {
+  const p = await open(t);
+  p.refuseWrites(500, { message: 'oops' });
+  await p.click({ mix: 'voice-up' });
+  assert.match(p.shown('#e-top'), /Not sure this was saved/);
+  assert.doesNotMatch(p.shown('#e-top'), /data-retry|not kept/);
+});
+
+test('a draft the server cannot read shows a page with Reset behind the same question, and resets with the revision the server named', async (t) => {
+  const p = await open(t, { unreadable: true });
+  assert.match(p.shown(), /This saved edit cannot be read\./);
+  assert.match(p.shown(), /data-reset/);
+  await p.click({ reset: '' });
+  assert.deepEqual(p.writes, [], 'asked first');
+  assert.match(p.shown('#e-dialog'), /Reset this edit\?/);
+  assert.match(p.shown('#e-dialog'), /removes the changes saved in this edit\./, 'nothing can be counted in a draft that cannot be read');
+  await p.click({ resetDo: 'cancel' });
+  assert.deepEqual(p.writes, []);
+  await p.click({ reset: '' });
+  await p.click({ resetDo: 'go' });
+  assert.deepEqual(p.writes.map((w) => [w.path, w.body.rev]), [[RESET, 7]]);
+  assert.doesNotMatch(p.shown(), /cannot be read/, 'the edit opens after the reset');
 });

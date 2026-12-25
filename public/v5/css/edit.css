@@ -7,6 +7,17 @@
 
 /* top row and head */
 .saved { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 700; color: var(--green); white-space: nowrap; }
+/* the status chip tells the truth: saving, saved in the draft only, in the video, not sure, could not save (with Retry) */
+.etop .saved { flex-wrap: wrap; white-space: normal; }
+.saved.saving, .saved.draft { color: var(--ink2); }
+.saved.stale, .saved.unsure { color: var(--warn-ink); }
+.saved.failed { color: var(--red); }
+/* the question before Reset: a native dialog, the look of the Record screen's leave question */
+.e-reset { background: var(--warn-bg); color: var(--warn-ink); border: 2px solid var(--warn-strong); border-radius: 18px; padding: 14px 16px; max-width: min(92vw, 520px); }
+.e-reset[open] { display: flex; flex-direction: column; gap: 8px; }
+.e-reset::backdrop { background: rgba(17, 17, 17, .35); }
+.e-reset h2, .e-reset p { margin: 0; }
+.e-row { display: flex; flex-wrap: wrap; gap: 8px; }
 .ehead h1 { font-size: 30px; font-weight: 900; letter-spacing: -.02em; line-height: 1.1; }
 .ehead .hl { min-width: 0; flex: 1 1 420px; }
 .ehead .row { display: flex; gap: 10px; flex-wrap: wrap; justify-content: flex-end; }

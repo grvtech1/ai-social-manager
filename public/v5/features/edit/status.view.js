@@ -5,6 +5,6 @@ import { icon } from '../../ui/icons.js';
 import { STRINGS } from '../../strings/en.js';
 
 const E = STRINGS.edit;
-const TEXT = Object.freeze({ saving: E.saving, draft: E.statusDraft, video: E.statusVideo, stale: E.statusStale, failed: E.statusFailed });
+const TEXT = Object.freeze({ saving: E.saving, draft: E.statusDraft, video: E.statusVideo, stale: E.statusStale, failed: E.statusFailed, unsure: E.statusUnsure });
 
 export const statusView = ({ key, retry }) => html`<span class="saved ${key}" role="status" aria-live="polite">${key === 'video' ? icon('check', { small: true }) : ''}${TEXT[key]}${retry ? html`<button type="button" class="btn sm" data-retry>${E.retry}</button>` : ''}</span>`;

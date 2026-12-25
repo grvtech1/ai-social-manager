@@ -41,3 +41,9 @@ test('no history, or a history that is not a list, loses nothing it can count', 
   assert.deepEqual(lossOf(undefined), { cuts: 0, other: 0 });
   assert.deepEqual(lossOf('x'), { cuts: 0, other: 0 });
 });
+
+test('a save whose answer never came is "unsure": not called failed (it may have gone through), no Retry, and it beats saving only until the next change starts', () => {
+  assert.deepEqual(chipOf({ unsure: true, dirty: true }), { key: 'unsure', retry: false });
+  assert.deepEqual(chipOf({ unsure: true, failed: true }), { key: 'failed', retry: true });
+  assert.deepEqual(chipOf({ unsure: true, saving: true }), { key: 'unsure', retry: false });
+});
