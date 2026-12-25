@@ -240,7 +240,7 @@ export const COM = Object.freeze({
     savedOn: 'Saved and on.',
     needWord: 'Write the word first, or tick every comment.',
     needMessage: 'Write the message first.',
-    badLink: 'The link must start with https:// or http://',
+    badLink: 'The link must be a full web address. It starts with https.',
     confirmHead: 'Turn it on?',
     confirmWord: 'From now on the app sends this message by itself to each person who comments {words} under this video on Instagram. Each person gets it once.',
     confirmEvery: 'From now on the app sends this message by itself to each person who comments under this video on Instagram. Each person gets it once.',
