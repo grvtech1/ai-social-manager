@@ -5,6 +5,7 @@ import path from 'node:path';
 import { motionTexts, validatePackage } from '../content/package-schema.js';
 import { hoursBetween, parseJson } from '../core/util.js';
 import { recordingCheck } from './recording.js';
+import { WHERE_VOICE_TIMING } from '../content/caption-reset-hint.js';
 import { factsToLookFor, proofChecks } from '../scripting/fact-proof.js';
 import { PRIVATE_DETAILS } from '../core/pii.js';
 import { FB_FILE } from '../media/fb-version.js';
@@ -281,7 +282,7 @@ export function captionFollowCheck(timings) {
   const lost = found.some((i) => i.kind === 'not_placed');
   return check('captions.followed', 'Captions', 'Hand-made captions are on their words', lost ? 'fail' : 'warn',
     found.slice(0, 4).map((i) => i.reason).join(' ') + (found.length > 4 ? ` (and ${found.length - 4} more)` : ''),
-    lost ? 'Apply your latest edit, wait until the video has been rebuilt, then make the video again. Or press "Use voice timing again" in the caption list.' : 'Open the caption list, check these captions and save them again.');
+    lost ? 'Apply your latest edit, wait until the video has been rebuilt, then make the video again. ' + WHERE_VOICE_TIMING : 'Open this video in the older layout (add ?ui=2 to the address), go to Edit, then Captions, check these captions and save them again.');
 }
 
 export function captionMatchCheck(timings) {

@@ -11,6 +11,7 @@ import { canPlace, projectCues } from '../edit/caption-anchors.js';
 import { editorSource } from './editor-source.js';
 import { currentVersion } from './store.js';
 import { anchorSaved, cuesOf, hasUnanchoredCues, reviewSentence } from './caption-follow.js';
+import { WHERE_VOICE_TIMING } from './caption-reset-hint.js';
 
 const LINES_ENGINE = 'lines';
 const MIN_SECONDS = 0.05;
@@ -130,7 +131,7 @@ export function projectedCaptionPackage(pkg, asset, total, { log = () => {}, pre
   const clip = captionClipOf(asset);
   const { cues: placed, hidden, notPlaced } = projectCues(cues, clip);
   if (notPlaced.length && !preview) {
-    throw invalid(`The caption "${short(notPlaced[0].text)}" cannot be placed on this video${notPlaced.length > 1 ? ` (and ${notPlaced.length - 1} more)` : ''}.`, 'Apply your latest edit and wait until the video has been rebuilt, then export again. Or press "Use voice timing again" in the caption list to use the voice timing.');
+    throw invalid(`The caption "${short(notPlaced[0].text)}" cannot be placed on this video${notPlaced.length > 1 ? ` (and ${notPlaced.length - 1} more)` : ''}.`, 'Apply your latest edit and wait until the video has been rebuilt, then export again. ' + WHERE_VOICE_TIMING);
   }
   const issues = [
     ...cues.filter((c) => c.anchor?.review).map((c) => ({ text: c.text, reason: c.anchor.why ?? reviewSentence(c), severity: 'warn', kind: 'review' })),
