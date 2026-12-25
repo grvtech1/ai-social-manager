@@ -35,7 +35,7 @@ import { darkLevel } from './haze.js';
 import { applyScriptWords, hearRecording, markersFromPauses, timeFromHeard } from './timing.js';
 import { keytermsFrom } from './asr-deepgram.js';
 import { savedTranscript } from './transcript.js';
-import { busyOf, drawFootage, footageFingerprint, footageNotes, footageSoundTimes, footageState, hardEdges, planRenderFootage } from './footage-effects.js';
+import { busyOf, drawFootage, footageFingerprint, footageNotes, footageSoundTimes, footageState, hardEdges, planRenderFootage, shownOverlays } from './footage-effects.js';
 import { applyTranscriptAligned } from '../cloud/align-hindi.js';
 import { alignScenes, mergePauses } from './sentence-timing.js';
 import { renderMoveOverlays, approvedTimelineKey, layoutAwareApprovedKey, nonFaceMoveWarning } from '../moves/index.js'; // moves hook
@@ -1307,6 +1307,7 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
     // A point's words with their times in the video, as the pop-ups use them (where a sentence starts).
     const wordsOf = (i) => (audio.timing?.scriptWords?.[i] && !transcriptFits ? audio.timing.scriptWords[i] : audio.words?.[i]) ?? null;
     const faceOverlays = [];
+    let seenOverlays = faceOverlays; // what is put on screen: a page close-up takes a page card's place
     const sa = settings.production.safeArea;
     let aiTagFile = null;
     const aiTag = () => (aiTagFile ??= labelTagPng(dir, settings, 'AI-generated', 'tag_ai.png'));
@@ -1471,7 +1472,7 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
         pagePops.push(...clip.sounds.filter((x) => x.kind === 'pop').map((x) => t + x.t));
         pageKeys.push(...clip.sounds.filter((x) => x.kind === 'key').map((x) => t + x.t));
         pageClicks.push(...clip.sounds.filter((x) => x.kind === 'click').map((x) => t + x.t));
-        if (face && !splitHere) faceOverlays.push({ file: clip.file, video: true, x: 0, y: 0, start: t, end: t + duration, fadeIn: true, slide: true });
+        if (face && !splitHere) faceOverlays.push({ file: clip.file, video: true, x: 0, y: 0, start: t, end: t + duration, fadeIn: true, slide: true, cardOf: scene.id });
         else encodes.push({ ready: clip.file, index: i });
         log(`point ${i + 1}: real web page (${meta.finalUrl ? new URL(meta.finalUrl).hostname : 'captured'}), ${clip.marks.length} highlight(s)${fullScreen ? ', full screen' : ''}`);
         // The camera's facts (did the view leave the page, when did it first move) go to the critic.
@@ -1772,11 +1773,12 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
       const lift = (mixed || coldOpenTimings) ? splitLift({ ...sourceSize, faceY: place.faceY ?? pkg.presenter.focusY ?? settings.presenter.focusY, presH: splitF.presH, shift: place.shift ?? 0, fullAt: FACE_FULL_AT, windowAt: splitF.faceAt, order: splitF.order }) : 0;
       if (footage) {
         // Effects on your picture are drawn now, to lie under every card; the whips need the joined video, after it.
-        const sounds = sfxOn ? [...entrancesOf(faceOverlays, splitWindows), ...faceOverlays.filter((o) => o.moveId).map((o) => o.start), ...(coldOpenTimings || hookPlan ? [0] : [])] : [];
-        fx = await planRenderFootage({ db, contentId, pkg, asset: presenterAsset, tightened: audio.tightened, isRange, video: { total, presenter: presenterFile, overlays: faceOverlays, windows: splitWindows, takeCuts: audio.cutTimes ?? [], punch: settings.presenter.jumpZoom ? { sceneStarts: shot.sceneStarts, cutTimes, total } : null, busy: busyOf(faceOverlays, hookOverlays), sounds, shape } });
+        const soundsOf = (shown) => (sfxOn ? [...entrancesOf(shown, splitWindows), ...shown.filter((o) => o.moveId).map((o) => o.start), ...(coldOpenTimings || hookPlan ? [0] : [])] : []);
+        fx = await planRenderFootage({ db, contentId, pkg, asset: presenterAsset, tightened: audio.tightened, isRange, video: { total, presenter: presenterFile, overlays: faceOverlays, windows: splitWindows, takeCuts: audio.cutTimes ?? [], punch: settings.presenter.jumpZoom ? { sceneStarts: shot.sceneStarts, cutTimes, total } : null, busy: busyOf(faceOverlays, hookOverlays), soundsOf, shape } });
         fx = await alone(() => drawFootage(fx, 'under', { presenter: presenterFile }, { dir, log }));
+        seenOverlays = shownOverlays(faceOverlays, fx);
       }
-      const laidOverlays = fx?.changes.length ? hardEdges(faceOverlays, fx.changes) : faceOverlays; // no slide beside a whip
+      const laidOverlays = fx?.changes.length ? hardEdges(seenOverlays, fx.changes) : seenOverlays; // no slide beside a whip
       await alone(() => stage('compose', { dir, presenterFile, overlays: laidOverlays, total, matteFile: depthUsed ? matteFinal : null, splitFile, splitWindows, splitPresH: splitF?.presH, splitLift: lift, splitOrder: splitF?.order ?? 'faceTop', ...(fx?.under.length ? { footage: fx.under } : {}) }, composeFace, 'video.mp4'));
       if (fx) fx = await alone(() => drawFootage(fx, 'over', { joined: path.join(dir, 'video.mp4') }, { dir, log }));
       if (lifted) log(`your face sits high in the frame: you were placed ${lifted.lift}px lower in the studio so the cards stay above your eyes`);
@@ -1920,7 +1922,7 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
     // cutaway or split point; a split or full-screen video, each point's cut to its new clip (18 Oct: the
     // effects were face-first only). A soft pop with each word that pops up; the page re-creation's ticks.
     const entrances = face
-      ? entrancesOf(faceOverlays, splitWindows)
+      ? entrancesOf(seenOverlays, splitWindows)
       : timings.slice(1).map((x) => x.start).filter((a) => a > 0.3);
     const sfxTimes = sfxOn ? [...new Set(entrances.map((s) => Math.round(s * 1000) / 1000))].sort((a, b) => a - b) : [];
     // moves hook

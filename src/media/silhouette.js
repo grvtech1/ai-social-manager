@@ -47,6 +47,20 @@ export function frameShape(rows) {
   return { headTop: top / n, neck: neckY / n, faceY: (top + (neckY - top) * FACE_FROM_TOP) / n };
 }
 
+/** The outermost solid columns (0–1 of the width) of rows from..to (not including to) of one matte frame, or null. */
+export function headSpan(data, offset, w, from, to) {
+  let left = w;
+  let right = 0;
+  for (let y = from; y < to; y += 1) {
+    for (let x = 0; x < w; x += 1) {
+      if (data[offset + y * w + x] < SOLID) continue;
+      left = Math.min(left, x);
+      right = Math.max(right, x + 1);
+    }
+  }
+  return right > left ? { left: left / w, right: right / w } : null;
+}
+
 const median = (xs) => {
   const s = [...xs].sort((a, b) => a - b);
   return s.length ? (s.length % 2 ? s[(s.length - 1) / 2] : (s[s.length / 2 - 1] + s[s.length / 2]) / 2) : null;
@@ -76,7 +90,8 @@ export function faceExtentForCue(samples, start, end, height, margin = 20) {
 /**
  * Your shape in a matte video, from frames sampled over its first `seconds`: { headTop, neck,
  * faceY } as fractions of the height (medians, so a hand or a turn does not move it), or null
- * when too few frames show a person. Also returns `samples`: all valid per-frame shapes with
+ * when too few frames show a person. `faceX` is the middle of your head and `head` the box it
+ * stayed in over those frames (fractions of the width and height). Also returns `samples`: all valid per-frame shapes with
  * their timestamp `t` (seconds), for per-cue face extent when faceTrack is on.
  */
 export async function silhouette(matteFile, { dir, seconds = 10 } = {}) {
@@ -101,13 +116,21 @@ export async function silhouette(matteFile, { dir, seconds = 10 } = {}) {
       });
       const shape = frameShape(rows);
       if (shape) {
-        shapes.push(shape);
+        const span = headSpan(data, f, GRID_W, Math.round(shape.headTop * h), Math.round(shape.neck * h));
+        shapes.push({ ...shape, ...span });
         samples.push({ t, headTop: shape.headTop, neck: shape.neck, faceY: shape.faceY });
       }
     }
     if (shapes.length < 2) return null;
     const round = (x) => Math.round(x * 1000) / 1000;
-    return { headTop: round(median(shapes.map((s) => s.headTop))), neck: round(median(shapes.map((s) => s.neck))), faceY: round(median(shapes.map((s) => s.faceY))), frames: shapes.length, samples };
+    const head = {
+      left: round(Math.min(...shapes.map((s) => s.left))),
+      right: round(Math.max(...shapes.map((s) => s.right))),
+      top: round(Math.min(...shapes.map((s) => s.headTop))),
+      bottom: round(Math.max(...shapes.map((s) => s.neck))),
+    };
+    const faceX = round(median(shapes.map((s) => (s.left + s.right) / 2)));
+    return { headTop: round(median(shapes.map((s) => s.headTop))), neck: round(median(shapes.map((s) => s.neck))), faceY: round(median(shapes.map((s) => s.faceY))), faceX, head, frames: shapes.length, samples };
   } finally {
     fs.rmSync(raw, { force: true });
   }

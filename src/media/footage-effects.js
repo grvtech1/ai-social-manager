@@ -1,17 +1,19 @@
 // What a render does with the effects on his footage (editSettings.effects): what counts for the fingerprint, what the
 // engine plans from this video's facts, the parts the host draws, the hard edges beside a whip, and why one is not drawn.
-import { sha256 } from '../core/util.js';
 import { ENGINE_VERSION, planFootage } from '../footage-fx/index.js';
 import { effectsOf } from '../content/edit-effects.js';
 import { captionClipOf } from '../content/caption-anchor-context.js';
 import { placeWords } from '../edit/caption-anchors.js';
 import { savedTranscript } from './transcript.js';
+import { findPhrase } from './page-text.js';
+import { parseJson, sha256 } from '../core/util.js';
 import { renderFootageParts } from './footage-render.js';
 import { JUMP_ZOOM, punchBoundaries, punchRanges } from './split.js';
 import { probe } from './ffmpeg.js';
 
 const FPS = 30;
 const EYES_BY_DEFAULT = 0.51; // a little above the face's middle (slides.js FACE_FULL_AT)
+const NO_CLOSE_UP = 'The page close-up could not be drawn, so there is no change of picture here.';
 
 /** null unless the switch is on and the video has effects: a video without them keeps the fingerprint it had. */
 export function footageState(settings, pkg) {
@@ -48,6 +50,70 @@ export function hardEdges(overlays, changes) {
 const fullScreen = (o) => o.x === 0 && o.y === 0 && !o.layer && !o.sequence && !o.moveId;
 const range = (first, end) => ({ startFrame: first, frames: end - first });
 
+/** From his measured outline (silhouette.js): where the camera effects aim, and what marks and stamps must not cover. */
+export function faceOf(shape) {
+  if (!shape) return null;
+  const { headTop, neck, faceX = 0.5 } = shape;
+  const head = shape.head ?? { left: 0, right: 1, top: headTop, bottom: neck };
+  const box = (left, top, right, bottom) => {
+    const [x, y] = [Math.round(left * 1080), Math.round(top * 1920)];
+    return { x, y, w: Math.round(right * 1080) - x, h: Math.round(bottom * 1920) - y };
+  };
+  return {
+    eyes: { x: faceX, y: headTop * 0.55 + neck * 0.45 },
+    crown: { x: faceX, y: headTop },
+    // his head as measured, and everything under his chin: shoulders, hands and the mic
+    him: { boxes: [box(head.left, head.top, head.right, head.bottom), box(0, head.bottom, 1, 1)] },
+  };
+}
+
+const around = (boxes) => {
+  const x = Math.min(...boxes.map((b) => b.x));
+  const y = Math.min(...boxes.map((b) => b.y));
+  return { x, y, w: Math.max(...boxes.map((b) => b.x + b.w)) - x, h: Math.max(...boxes.map((b) => b.y + b.h)) - y };
+};
+const meets = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+const BLURRED = 'That passage holds something that is blurred on this page, so the close-up is not drawn.';
+const PRINTED = new Set(['page', 'marker']);
+
+/** What the engine needs for one printed effect on a captured page: { page, box } in picture px, or { blocked }. */
+function printedPage(effect, spec, assetId, { width, height, meta }) {
+  const scale = width / (meta.css?.w ?? width);
+  const boxOf = ([x, y, w, h]) => ({ x: x * scale, y: y * scale, w: w * scale, h: h * scale });
+  const mark = spec?.marks?.[0]?.text;
+  const hit = mark ? findPhrase(meta.words, mark, { blocks: meta.blocks ?? null }) : null;
+  const page = { ref: assetId, width, height };
+  if (effect.effect === 'marker') return { page, box: { words: hit ? meta.words.slice(hit.start, hit.end).map((w) => boxOf(w.slice(1, 5))) : [] } };
+  const block = meta.words[hit?.start ?? 0][5];
+  const words = meta.words.filter((w) => w[5] === block).map((w) => boxOf(w.slice(1, 5)));
+  const passage = around(words);
+  const hidden = [
+    ...(meta.pii ?? []),
+    ...(spec?.coverFields === false ? [] : (meta.fields ?? []).filter((f) => f[5])),
+    ...(spec?.blur ?? []).flatMap((text) => findPhrase(meta.words, text)?.rects ?? []),
+  ];
+  return hidden.some((h) => meets(passage, boxOf(h))) ? { blocked: BLURRED } : { page, box: { passage, words } };
+}
+
+/**
+ * The page close-up and the marker line take their page from the point they are on. pageOf(assetId) -> { width, height,
+ * meta } of a captured page, or null. Returns { effects, blocked: Map(effect id -> why it gets no page) }.
+ */
+export function printedOn(effects, pkg, pageOf) {
+  const blocked = new Map();
+  const printed = effects.map((effect) => {
+    if (!PRINTED.has(effect.effect)) return effect;
+    const scene = pkg.scenes.find((s) => s.id === effect.anchor.sceneId);
+    const page = scene?.broll?.kind === 'page' ? pageOf(scene.broll.assetId) : null;
+    if (!page?.meta?.words?.length) return effect;
+    const made = printedPage(effect, scene.broll.page, scene.broll.assetId, page);
+    if (!made.blocked) return { ...effect, ...made };
+    blocked.set(effect.id, made.blocked);
+    return effect;
+  });
+  return { effects: printed, blocked };
+}
+
 /** The frames such pictures hold. A still that only carries on from the one before (a page drawn in steps) is the same picture. */
 function pagesOf(overlays) {
   return overlays.filter(fullScreen).sort((a, b) => a.start - b.start).reduce((out, o) => {
@@ -63,6 +129,11 @@ export function busyOf(overlays, hook) {
   const spans = (what, list) => list.map(overlayFrames).map(({ first, end }) => ({ what, ...range(first, end) }));
   return [...spans('The opening title', hook), ...spans('Something behind you', overlays.filter((o) => o.layer === 'behind' && !hook.includes(o)))];
 }
+
+/** Pop-ups, cards and name tags that start above the top of his head: a zoom from his eyes would push his head into them. */
+const aboveHead = (overlays, headTop) => overlays.filter((o) => !fullScreen(o) && o.layer !== 'behind' && o.y < headTop * 1920)
+  .map(overlayFrames);
+const during = (part, spans) => spans.some(({ first, end }) => part.startFrame < end && first < part.startFrame + part.frames);
 
 /**
  * The frames on which the picture changes: where a full-screen picture arrives or leaves, and the take cuts he can see (one
@@ -91,36 +162,88 @@ export function wordsOnVideo(db, contentId, asset, tightened) {
 const inSection = (effects, pkg, words) => effects.filter(({ anchor }) => pkg.scenes.some((s) => s.id === anchor.sceneId)
   && words.some((w) => w.takeId === anchor.takeId && w.sceneId === anchor.sceneId && w.index >= anchor.firstWord && w.index <= anchor.lastWord));
 
+const sceneOfPart = (part, effects) => effects.find((e) => part.id.split('+').includes(e.id) && e.effect === 'page')?.anchor.sceneId;
+
+/**
+ * planFootage on this video's overlays, takes and his measured outline. `clip` without pages, cuts, sounds and him; `overlays`
+ * as composeFace gets them, a page card marked `cardOf: sceneId`; soundsOf(overlays) -> the seconds their sounds start. A card that a close-up replaces is no page here.
+ * Returns { parts, notes, replaced: [sceneId] }.
+ */
+export function planOn({ words, effects, clip, busy = [], overlays = [], takeCuts = [], shape = null, soundsOf = () => [] }) {
+  const face = faceOf(shape);
+  const run = (replaced, aim) => {
+    const shown = overlays.filter((o) => !replaced.has(o.cardOf));
+    const pages = pagesOf(shown);
+    const soundFrames = soundsOf(shown).map((t) => Math.round(t * FPS));
+    const facts = { ...clip, pages, soundFrames, cuts: changesOfPicture(takeCuts, pages, clip.frames), ...(face ? { him: face.him } : {}) };
+    return planFootage({ clip: facts, words, effects, face: aim, busy });
+  };
+  const eyes = face?.eyes ?? { x: 0.5, y: EYES_BY_DEFAULT };
+  const scenesWithPage = (planned) => new Set(planned.parts.filter((p) => p.inputs.page).map((p) => sceneOfPart(p, effects)));
+  let replaced = new Set(effects.filter((e) => e.effect === 'page' && e.page).map((e) => e.anchor.sceneId));
+  let planned = run(replaced, eyes);
+  let why = [];
+  if (scenesWithPage(planned).size !== replaced.size) { // a close-up was refused: its card is a page like before
+    why = planned.notes.filter((n) => !n.drawn && n.effect === 'page'); // the reason before the card stood in its way
+    replaced = scenesWithPage(planned);
+    planned = run(replaced, eyes);
+  }
+  const popups = face ? aboveHead(overlays, shape.headTop) : [];
+  const fromCrown = popups.length ? run(replaced, face.crown) : null;
+  const parts = planned.parts.map((part) => {
+    const high = during(part, popups) ? fromCrown.parts.find((p) => p.id === part.id) : null;
+    const aimed = high ? { ...part, scene: { ...part.scene, camera: high.scene.camera } } : part;
+    return part.inputs.page ? { ...aimed, cardOf: sceneOfPart(part, effects) } : aimed;
+  });
+  const notes = planned.notes.map((n) => why.find((w) => w.id === n.id) ?? n);
+  return { parts, notes, replaced: [...replaced] };
+}
+
+/** The overlays without the page cards that a drawn close-up replaced; the same list when none was. */
+export const shownOverlays = (overlays, state) => (state?.cards?.length ? overlays.filter((o) => !state.cards.includes(o.cardOf)) : overlays);
+
+/** width, height and meta of the captured pages named by these effects' points, and their files. */
+async function pagesFor(db, pkg, effects) {
+  const ids = new Set(effects.filter((e) => PRINTED.has(e.effect)).map((e) => pkg.scenes.find((s) => s.id === e.anchor.sceneId)?.broll)
+    .filter((b) => b?.kind === 'page').map((b) => b.assetId));
+  const found = await Promise.all([...ids].map(async (id) => {
+    const row = db.get('SELECT path, meta_json FROM assets WHERE id = ?', id);
+    const stream = row ? await probe(row.path).then((p) => p.streams.find((s) => s.codec_type === 'video'), () => null) : null;
+    return stream ? [id, { file: row.path, width: stream.width, height: stream.height, meta: parseJson(row.meta_json, null) }] : null;
+  }));
+  return Object.fromEntries(found.filter(Boolean));
+}
+
 const zoomsOf = ({ sceneStarts, cutTimes, total }) => punchRanges(punchBoundaries(sceneStarts, cutTimes), total).map(([a, b]) => (
   { ...range(Math.ceil(Number(a.toFixed(3)) * FPS - 1e-9), Math.floor(Number(b.toFixed(3)) * FPS + 1e-9) + 1), scale: 1 + JUMP_ZOOM }
 ));
 
 /**
  * What the engine makes of this video's effects. `video`: { total, presenter?, overlays, windows, takeCuts, punch?, busy,
- * sounds, shape, split }. Without `presenter` (the finished presenter.mp4) no part is planned, only the reasons.
+ * soundsOf, shape, split }. Without `presenter` (the finished presenter.mp4) no part is planned, only the reasons.
  * Returns { parts, notes, changes, sounds: [], under: [], over: [], failed: false }.
  */
 export async function planRenderFootage({ db, contentId, pkg, asset, tightened = null, isRange = false, video }) {
-  const { total, presenter = null, overlays = [], windows = [], takeCuts = [], punch = null, busy = [], sounds = [], shape = null, split = false } = video;
+  const { total, presenter = null, overlays = [], windows = [], takeCuts = [], punch = null, busy = [], soundsOf, shape = null, split = false } = video;
   const all = Math.ceil(total * FPS - 1e-6);
   const encoded = presenter ? Number((await probe(presenter)).streams.find((s) => s.codec_type === 'video')?.nb_frames) : 0;
   const frames = encoded > 0 ? Math.min(all, encoded) : all;
   const words = wordsOnVideo(db, contentId, asset, tightened);
-  const effects = isRange ? inSection(effectsOf(pkg), pkg, words) : effectsOf(pkg);
-  const pages = pagesOf(overlays);
-  const eyes = shape ? shape.headTop * 0.55 + shape.neck * 0.45 : EYES_BY_DEFAULT;
+  const wanted = isRange ? inSection(effectsOf(pkg), pkg, words) : effectsOf(pkg);
+  const captured = await pagesFor(db, pkg, wanted);
+  const { effects, blocked } = printedOn(wanted, pkg, (id) => captured[id] ?? null);
   const clip = {
     frames,
     presenter: Boolean(presenter) || split,
-    cuts: changesOfPicture(takeCuts, pages, frames),
     zooms: punch ? zoomsOf(punch) : [],
-    pages,
-    splits: split ? [range(0, frames)] : windows.map(([a, b]) => range(Math.floor(a * FPS), Math.ceil(b * FPS))),
-    soundFrames: sounds.map((t) => Math.round(t * FPS)),
+    splits: split ? [range(0, frames)] : windows.map(([from, to]) => range(Math.floor(from * FPS), Math.ceil(to * FPS))),
   };
-  const planned = planFootage({ clip, words, effects, face: { x: 0.5, y: eyes }, busy });
+  const planned = planOn({ words, effects, clip, busy, overlays, takeCuts, shape, soundsOf });
   const parts = presenter ? planned.parts : [];
-  return { parts, notes: planned.notes, changes: parts.filter((p) => p.hook === 'over').map((p) => p.inputs.b.first), sounds: [], under: [], over: [], failed: false };
+  const notes = planned.notes.map((n) => (blocked.has(n.id) && !n.drawn ? { ...n, message: blocked.get(n.id) } : n));
+  const changes = parts.filter((p) => p.hook === 'over').map((p) => p.inputs.b.first);
+  const pageFiles = Object.fromEntries(Object.entries(captured).map(([id, page]) => [id, page.file]));
+  return { parts, notes, changes, pageFiles, cards: [], sounds: [], under: [], over: [], failed: false };
 }
 
 /**
@@ -131,14 +254,20 @@ export async function drawFootage(state, hook, files, { dir, log, draw = renderF
   const parts = state.parts.filter((p) => p.hook === hook);
   if (!parts.length) return state;
   const started = Date.now();
-  const results = await draw({ parts, files, dir, log });
+  const results = await draw({ parts, files: { ...files, pages: state.pageFiles ?? {} }, dir, log });
   const done = parts.map((part, i) => ({ part, result: results[i] }));
   const drawn = done.filter((d) => !d.result.failed);
   const lost = done.filter((d) => d.result.failed);
-  const ids = lost.flatMap(({ part, result }) => part.id.split('+').map((id) => ({ id, message: result.failed })));
+  const edges = lost.filter(({ part }) => part.cardOf).flatMap(({ part }) => [part.startFrame, part.startFrame + part.frames]);
+  const orphaned = state.parts.filter((p) => p.hook === 'over' && edges.includes(p.inputs?.b?.first));
+  const ids = [...lost, ...orphaned.map((part) => ({ part, result: { failed: NO_CLOSE_UP } }))]
+    .flatMap(({ part, result }) => part.id.split('+').map((id) => ({ id, message: result.failed })));
   log(`footage effects: ${drawn.length} of ${parts.length} part(s) ${hook === 'under' ? 'on your picture' : 'over the change of picture'} drawn in ${Math.round((Date.now() - started) / 1000)}s${drawn.some((d) => d.result.software) ? ' (without the graphics chip)' : ''}`);
   return {
     ...state,
+    parts: state.parts.filter((p) => !orphaned.includes(p)),
+    changes: (state.changes ?? []).filter((c) => !orphaned.some((p) => p.inputs.b.first === c)),
+    cards: [...(state.cards ?? []), ...drawn.filter((d) => d.part.cardOf).map((d) => d.part.cardOf)],
     [hook]: drawn.map(({ part, result }) => ({ file: result.file, startFrame: part.startFrame, frames: part.frames })),
     sounds: [...state.sounds, ...drawn.flatMap((d) => d.part.sounds)],
     notes: [...state.notes.filter((n) => !ids.some((l) => l.id === n.id)), ...ids.map((l) => ({ ...l, drawn: false }))],
