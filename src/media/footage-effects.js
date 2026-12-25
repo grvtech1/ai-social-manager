@@ -10,7 +10,7 @@ import { savedTranscript } from './transcript.js';
 import { findPhrase } from './page-text.js';
 import { passageWords } from './footage-passage.js';
 import { parseJson, sha256 } from '../core/util.js';
-import { renderFootageParts } from './footage-render.js';
+import { LOW_MEMORY, renderFootageParts } from './footage-render.js';
 import { JUMP_ZOOM, punchBoundaries, punchRanges } from './split.js';
 import { probe } from './ffmpeg.js';
 
@@ -300,7 +300,9 @@ export async function drawFootage(state, hook, files, { dir, log, draw = renderF
   const parts = state.parts.filter((p) => p.hook === hook);
   if (!parts.length) return state;
   const started = Date.now();
-  const results = await draw({ parts, files: { ...files, pages: state.pageFiles ?? {} }, dir, log });
+  // the memory was already waited for once in this render
+  const results = state.lowMemory ? parts.map(() => ({ failed: LOW_MEMORY, lowMemory: true }))
+    : await draw({ parts, files: { ...files, pages: state.pageFiles ?? {} }, dir, log });
   const done = parts.map((part, i) => ({ part, result: results[i] }));
   const drawn = done.filter((d) => !d.result.failed);
   const lost = done.filter((d) => d.result.failed);
@@ -318,6 +320,7 @@ export async function drawFootage(state, hook, files, { dir, log, draw = renderF
     sounds: [...state.sounds, ...drawn.flatMap((d) => d.part.sounds)],
     notes: [...state.notes.filter((n) => !ids.some((l) => l.id === n.id)), ...ids.map((l) => ({ ...l, drawn: false }))],
     failed: state.failed || lost.length > 0,
+    lowMemory: state.lowMemory || results.some((r) => r.lowMemory),
   };
 }
 
