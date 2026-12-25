@@ -86,8 +86,9 @@ function printedPage(effect, spec, assetId, { width, height, meta }, nth) {
   const scale = width / (meta.css?.w ?? width);
   const boxOf = ([x, y, w, h]) => ({ x: x * scale, y: y * scale, w: w * scale, h: h * scale });
   const marked = spec?.marks ?? [];
-  const mark = marked[effect.effect === 'marker' ? Math.min(nth, marked.length - 1) : 0]?.text;
-  const hit = mark ? findPhrase(meta.words, mark, { blocks: meta.blocks ?? null }) : null;
+  const mark = marked[effect.effect === 'marker' ? Math.min(nth, marked.length - 1) : 0];
+  // `near` is the word tapped on the still: a phrase that is on the page twice is taken there, as the page picture does
+  const hit = mark?.text ? findPhrase(meta.words, mark.text, { near: Number.isFinite(mark.near) ? mark.near : null, blocks: meta.blocks ?? null }) : null;
   const page = { ref: assetId, width, height };
   if (effect.effect === 'marker') return { page, box: { words: hit ? meta.words.slice(hit.start, hit.end).map((w) => boxOf(w.slice(1, 5))) : [] } };
   const block = meta.words[hit?.start ?? 0][5];
