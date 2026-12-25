@@ -101,3 +101,23 @@ test('editRules: review and a draw in progress can be edited; approved is locked
   assert.equal(editRules(raw({ state: 'mystery' })).can, false, 'an unknown state is read only');
   assert.equal(editRules(raw({ job: { type: 'imagepost.publish', status: 'running' } })).can, false, 'while it is being posted nothing changes');
 });
+
+test('restoreDoc brings back text kept in the browser over the saved document, field by field, and says whether the saved text moved on meanwhile', async () => {
+  const { restoreDoc, draftName } = await import('../public/v5/features/pictures/picture.doc.model.js');
+  assert.equal(draftName.slide(2, 'heading'), 'slide-2-heading');
+  assert.equal(draftName.caption, 'caption');
+  assert.equal(draftName.tags, 'hashtags');
+  const d = docOf(raw());
+  const kept = { 'slide-1-heading': { text: 'Kept heading', serverChanged: false }, caption: { text: 'Kept caption', serverChanged: false }, hashtags: { text: '#New #Ones', serverChanged: false } };
+  const seen = [];
+  const out = restoreDoc(d, (field, serverText) => { seen.push([field, serverText]); return kept[field] ?? null; });
+  assert.equal(out.doc.slides[1].heading, 'Kept heading');
+  assert.equal(out.doc.caption, 'Kept caption');
+  assert.deepEqual(out.doc.hashtags, ['#New', '#Ones']);
+  assert.deepEqual(out.fields.sort(), ['caption', 'hashtags', 'slide-1-heading']);
+  assert.equal(out.serverChanged, false);
+  assert.ok(seen.some(([f, t]) => f === 'slide-1-body' && t === 'Line one\nLine two'), 'each field is asked with the text the app holds now');
+  assert.equal(restoreDoc(d, () => null).doc, d, 'nothing kept: the same document');
+  assert.equal(restoreDoc(d, (f) => (f === 'caption' ? { text: 'Kept', serverChanged: true } : null)).serverChanged, true);
+  assert.equal(restoreDoc(d, (f) => (f === 'hashtags' ? { text: '#no-way', serverChanged: false } : null)).doc.hashtags.join(), '#AI,#Tools', 'tags that are not allowed are not brought back');
+});

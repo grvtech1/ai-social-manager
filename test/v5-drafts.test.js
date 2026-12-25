@@ -179,3 +179,18 @@ test('a draft stamped in the future is treated as unreadable: dropped on read an
   storage.map.set(key, JSON.stringify({ text: 'x', base: hashOf(''), at: 1e300 }));
   assert.equal(drafts.sweep(), 1);
 });
+
+test('picture post fields: one slide\u2019s text and the kept undo history can be kept; nothing else, and the history may be longer than one line of text', () => {
+  const { storage, drafts } = setup();
+  assert.equal(draftKey('ip_a1', 'slide-2-heading'), 'asm.v5.draft.ip_a1.slide-2-heading');
+  assert.equal(draftKey('ip_a1', 'slide-9-beforeLabel'), 'asm.v5.draft.ip_a1.slide-9-beforeLabel');
+  assert.equal(draftKey('ip_a1', 'history'), 'asm.v5.draft.ip_a1.history');
+  for (const bad of ['slide-x-heading', 'slide-10-heading', 'slide-2-', 'slide-2-a.b', 'slide--heading', 'token', 'password', 'slide-2-heading-extra']) assert.equal(draftKey('ip_a1', bad), null, bad);
+  assert.equal(drafts.save('ip_a1', 'slide-2-heading', 'Naya heading', 'Tool one'), true);
+  assert.deepEqual(drafts.read('ip_a1', 'slide-2-heading', 'Tool one').text, 'Naya heading');
+  assert.equal(drafts.save('ip_a1', 'slide-2-heading', 'x'.repeat(6001), ''), false, 'a line of text is still capped');
+  assert.equal(drafts.save('ip_a1', 'history', 'h'.repeat(30_000), ''), true, 'the history is longer than one line');
+  assert.equal(drafts.save('ip_a1', 'history', 'h'.repeat(120_001), ''), false);
+  assert.equal(drafts.save('ip_a1', 'token', 'secret', ''), false);
+  assert.equal(storage.getItem('asm.v5.draft.ip_a1.token'), null);
+});

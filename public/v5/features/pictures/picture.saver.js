@@ -31,12 +31,13 @@ export function createSaver({ send, check, timers, approved = () => false, wait 
   let conflict = null;
   let timer = null;
   let due = false;
+  let dead = false;
 
   const snapshot = () => Object.freeze({ phase, error, unknown, conflict, inflight: inflight !== null });
   const emit = () => onChange(snapshot());
   const set = (next) => { phase = next; emit(); };
   const disarm = () => { if (timer !== null) { timers.clear(timer); timer = null; } };
-  const arm = () => { disarm(); timer = timers.set(() => { timer = null; due = true; run(); }, wait); };
+  const arm = () => { if (dead) return; disarm(); timer = timers.set(() => { timer = null; due = true; run(); }, wait); };
   const newest = (sent) => pending ?? sent;
   const conflictOf = (theirs, theirsHash, mine) => Object.freeze({ theirs, theirsHash, mine, changes: Object.freeze(changesBetween(theirs, mine)) });
 
@@ -93,7 +94,7 @@ export function createSaver({ send, check, timers, approved = () => false, wait 
   }
 
   async function run() {
-    if (inflight || checking || conflict || !pending) return;
+    if (dead || inflight || checking || conflict || !pending) return;
     if (unknown) { await reconcile(attempted); if (inflight || checking || conflict || !pending || phase === 'failed') return; }
     const doc = pending;
     pending = null;
@@ -175,10 +176,23 @@ export function createSaver({ send, check, timers, approved = () => false, wait 
     acked = doc;
   }
 
+  /** Text he typed before a reload is back, and the app's text moved on meanwhile: the same choice as after a 409, made without sending anything. */
+  function conflictWith({ theirs, theirsHash, mine }) {
+    hash = theirsHash;
+    acked = theirs;
+    pending = mine;
+    conflict = conflictOf(theirs, theirsHash, mine);
+    disarm();
+    set('conflict');
+  }
+
   /** The pictures are drawn: "Drawing" is over. */
   function drawn() { if (phase === 'drawing') set('saved'); }
 
+  /** The page is gone: nothing more is waited for or sent. */
+  function stop() { dead = true; disarm(); }
+
   const unsaved = () => pending !== null || inflight !== null || conflict !== null || checking || phase === 'failed';
 
-  return Object.freeze({ state: snapshot, change, blur, retry, keepMine, useTheirs, base, drawn, unsaved, hash: () => hash });
+  return Object.freeze({ state: snapshot, change, blur, retry, keepMine, useTheirs, conflictWith, base, drawn, unsaved, stop, hash: () => hash });
 }

@@ -96,3 +96,37 @@ export function editRules(raw) {
 }
 
 export const LIMIT = Object.freeze({ caption: LIMITS.captionMax, withTags: LIMITS.captionWithTagsMax, tags: LIMITS.hashtagsMax });
+
+/** The name each field is kept under in the browser (core/drafts.js allows exactly these shapes). */
+export const draftName = Object.freeze({ slide: (index, key) => `slide-${index}-${key}`, caption: 'caption', tags: 'hashtags' });
+
+/**
+ * The saved document with the text kept in the browser put back over it. read(field, savedText) -> { text, serverChanged } | null.
+ * -> { doc, fields (the ones brought back), serverChanged (the app's text moved on since he typed) }. Hashtags that are not allowed are not brought back.
+ */
+export function restoreDoc(doc, read) {
+  let next = doc;
+  const fields = [];
+  let serverChanged = false;
+  const take = (name, savedText) => { const kept = read(name, savedText); if (kept) serverChanged = serverChanged || kept.serverChanged === true; return kept; };
+  doc.slides.forEach((slide, i) => {
+    for (const f of slideFields(slide)) {
+      const name = draftName.slide(i, f.key);
+      const kept = take(name, valueOf(slide, f));
+      if (!kept) continue;
+      next = setField(next, i, f.key, kept.text);
+      fields.push(name);
+    }
+  });
+  const caption = take(draftName.caption, doc.caption);
+  if (caption) { next = setCaption(next, caption.text); fields.push(draftName.caption); }
+  const tags = take(draftName.tags, tagsText(doc));
+  if (tags) {
+    const made = setTags(next, tags.text);
+    if (!made.error) { next = made.doc; fields.push(draftName.tags); }
+  }
+  return { doc: next, fields, serverChanged };
+}
+
+/** Every field name of a document a draft can be kept under. */
+export const fieldNamesOf = (doc) => [...doc.slides.flatMap((slide, i) => slideFields(slide).map((f) => draftName.slide(i, f.key))), draftName.caption, draftName.tags];
