@@ -118,7 +118,7 @@ function abortCheck(db) {
  * the step opens itself (`tunnel`, src/publishing/quick-tunnel.js). `via`: which of the two the pictures will use.
  */
 /** Why nothing can go out while the mode is Export only: one plain sentence, with the place named as the Settings page calls it. */
-export const POSTING_OFF = 'Posting from the app is off. Turn it on in Settings, Publishing, "How videos go out": choose "Post after I approve".';
+export const POSTING_OFF = 'Posting from the app is off. Turn it on in Settings, under Publishing rules, in the card called When and where: set "How videos go out" to "Post after I approve".';
 
 export function instagramReadiness(db, settings, { origin = tunnelOrigin(), tunnel = null } = {}) {
   const account = getAccount(db, 'instagram');

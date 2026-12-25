@@ -6,7 +6,7 @@ import { freshDb, settingsFor } from './helpers.js';
 import { facebookReadiness, instagramReadiness } from '../src/imageposts/jobs.js';
 
 const db = freshDb('imageposts-readiness-words');
-const OFF = 'Posting from the app is off. Turn it on in Settings, Publishing, "How videos go out": choose "Post after I approve".';
+const OFF = 'Posting from the app is off. Turn it on in Settings, under Publishing rules, in the card called When and where: set "How videos go out" to "Post after I approve".';
 const exportOnly = () => { const s = settingsFor(db); return { ...s, publishing: { ...s.publishing, mode: 'export_only' } }; };
 
 test('posting switched off: Instagram and Facebook both say the same plain sentence first, with the place as Settings calls it', () => {
