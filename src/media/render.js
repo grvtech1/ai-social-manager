@@ -23,6 +23,7 @@ import { activeArea, cropToArea } from './active-area.js';
 import { BEAT_FPS, beatFrames, depthTitle, placeBeats, sceneBeats } from './beats.js';
 import { faceExtentForCue, silhouette } from './silhouette.js';
 import { withEditSettings, editedCaptionCues } from './edit-settings.js';
+import { projectedCaptionPackage } from '../content/caption-anchor-context.js';
 import { audioMixGraph, bedGain, LIMITER, placeSounds, VOICE_STEREO, voiceLift } from './audio-mix.js';
 import { shotPlay, shotSoundKey, stemSounds, storedFingerprint } from './shot-stem.js';
 import { cutSlot, pictureSlots } from './frame-cuts.js';
@@ -1825,7 +1826,7 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
       return at(audio.words?.[i]?.length ? wordTimedCues(chunks, audio.words[i], sc.end) : timeChunks(chunks, sc.start, sc.speech));
     });
     const overrideIssues = [];
-    cues = editedCaptionCues(cues,pkg,total,overrideIssues).map((cue) => {
+    cues = editedCaptionCues(cues,projectedCaptionPackage(pkg,presenterAsset,total,log),total,overrideIssues).map((cue) => {
       const index = timings.findIndex((sc) => cue.start >= sc.start && cue.start < sc.end);
       const last = timings.findIndex((sc) => cue.end > sc.start && cue.end <= sc.end + 0.001);
       if(pkg.editSettings?.captions?.cues && mixed && index !== last)throw invalid('A custom caption crosses a layout change. Split it at the scene boundary.');

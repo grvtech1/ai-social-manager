@@ -95,3 +95,16 @@ export async function anchoredProject(pkg = makePackage()) {
   return { ...m, project };
 }
 export const cuesOf = (project) => project.package.editSettings?.captions?.cues ?? [];
+
+/** What a join keeps in the joined clip's meta (takes-job.js): the geometry, the shifts and the lines. */
+export function joinedMeta(plan, extra = {}) {
+  const { edit, geometry } = plan;
+  return {
+    ...extra,
+    joinedFrom: {
+      engine: 'lines', tight: true, speed: edit.speed,
+      segments: edit.segments.map((s, k) => ({ sceneId: s.sceneId, lineId: s.lineId, takeId: s.takeId, in: s.in, out: s.out, frames: s.frames, ...(s.speed ? { speed: s.speed } : {}), f0: geometry.segments[k].f0, f1: geometry.segments[k].f1, wordsIn: geometry.segments[k].wordsIn, wordsOut: geometry.segments[k].wordsOut })),
+      shifts: geometry.shifts, cuts: edit.cuts, lines: edit.lines,
+    },
+  };
+}
