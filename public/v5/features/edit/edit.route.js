@@ -152,13 +152,15 @@ export async function mount(view, route) {
     if (!slot) return;
     const args = { doc, clock, tab: ui.tab, selected: selected(), focusLine: ui.focusLine, offer: ui.offer, error: ui.docError, locked: s.draft.stale, after: afterOf(), marked: ui.range ? selectionOf(doc, ui.range).words : [] };
     const ops = docDrawn?.slot === slot ? diffDocView(docDrawn.args, args) : null;
-    if (!(ops && applyOps(slot, ops))) {
+    const patched = ops && applyOps(slot, ops);
+    if (patched) { if (docDrawn.rev !== s.draft.rev) lineActions.draw(); } // the sentence tools keep their own history and lock: the draft moved on
+    else {
       into('#e-doc', docView(doc, args));
       const k = ui.dockOpen ? dockLine(doc, args.selected) : null;
       if (k !== null) lineActions.focusLine(doc.lines[k].id); // the sentence tools are the chosen sentence's
       lineActions.draw(); // the slot is new
     }
-    docDrawn = { slot, args };
+    docDrawn = { slot, args, rev: s.draft.rev };
   };
   // What sits right under a sentence: the dock of the chosen sentence, and the selection bar under the last selected word.
   const afterOf = () => {
@@ -623,8 +625,8 @@ export async function mount(view, route) {
     if (d.undo === 'ins') { const sel = selected(); const ins = sel?.insert && doc.inserts[sel.insert - 1]; if (ins) return result(lookCommand(doc, sel, 'none')); return; }
     if (d.cap) return send({ type: 'captions.set', highlightStyle: d.cap === 'clean' ? 'none' : 'highlighter' });
     // Editor 3a + 3b: caption place and sound levels, each worked out in the queue's turn (on the newest draft).
-    if (d.place) return blocked() || run(async () => { const c = placeCommand(d.place, s.place); if (c) applyDraft(await calls.command(id, s.draft.rev, c)); });
-    if (d.mix) { const [ch, dir] = d.mix.split('-'); return blocked() || run(async () => { const c = mixCommand(s.mix, ch, dir); if (c) applyDraft(await calls.command(id, s.draft.rev, c)); }); }
+    if (d.place) return blocked() || run(async () => { const c = placeCommand(d.place, s.place); if (c) applyDraft(await calls.command(id, s.draft.rev, c)); }, { retry: false });
+    if (d.mix) { const [ch, dir] = d.mix.split('-'); return blocked() || run(async () => { const c = mixCommand(s.mix, ch, dir); if (c) applyDraft(await calls.command(id, s.draft.rev, c)); }, { retry: false }); }
     if ('seek' in d) { const box = t.getBoundingClientRect(); player?.seek(((ev.clientX - box.left) / box.width) * s.take.seconds); return; }
     if (d.travel) return travel(d.travel);
     if ('retry' in d) return retryFailed(t);

@@ -36,6 +36,7 @@ export const button = (dataset, extra = {}) => ({ dataset, id: '', disabled: fal
 
 /**
  * over.words: the take's words; over.pkg: the package; over.stale / over.unreadable / over.loadFails: the draft states;
+ * over.patchable: the transcript slot takes in-place patches (a route test of the patched redraw).
  * over.realCommands: false = every command is just counted (no package change).
  */
 function server(over = {}) {
@@ -115,6 +116,12 @@ function server(over = {}) {
   };
 }
 
+/** Any element a transcript patch looks for: it takes the change and keeps nothing. */
+const patchTarget = () => {
+  const el = { classList: { toggle() {} }, hasAttribute: () => false, setAttribute() {}, remove() {}, after() {}, textContent: '' };
+  return { ...el, ownerDocument: { createElement: () => el, createTextNode: () => ({}) } };
+};
+
 /** Opens the real route on the stand-in page. Returns helpers; everything is put back after the test. */
 export async function open(t, over = {}) {
   const places = new Map();
@@ -126,7 +133,11 @@ export async function open(t, over = {}) {
     if (sel === '.emore[open]') return null; // More is closed unless the test opens it
     // the chip's nodes exist only once the top row has been drawn with them (as in a real page)
     if (/^#e-(?:saved|status|saving|alert|sacts|sic)$/.test(sel) && !places.get('#e-top')?.innerHTML.includes('id="e-saved"')) return null;
-    if (!places.has(sel)) places.set(sel, place(sel));
+    if (!places.has(sel)) {
+      const node = place(sel);
+      if (over.patchable && sel === '#e-doc') node.querySelector = () => patchTarget(); // the transcript can be patched in place (the words are not redrawn)
+      places.set(sel, node);
+    }
     return places.get(sel);
   };
   const keys = place('keys');

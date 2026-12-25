@@ -92,3 +92,23 @@ test('a refused Next, Suggest or Compare is not an unsaved change: leaving does 
   await q.click({ lineAction: 'suggest' });
   assert.equal(q.leave(), false);
 });
+
+test('after a cut the sentence tools are drawn again even when the transcript is patched in place', async (t) => {
+  const p = await open(t, { patchable: true });
+  await p.click(word(3)); // first draw of the transcript was whole; this cut is a patch
+  const drawn = p.draws('#e-line-actions');
+  await p.click(word(5));
+  assert.ok(p.draws('#e-line-actions') > drawn, 'the tools were drawn again for the new draft');
+  assert.equal(p.draws('#e-doc'), 1, 'the transcript itself was patched, not drawn again');
+});
+
+test('a refused caption place or sound level gets no Retry: sent again later it could undo his newer choice', async (t) => {
+  const p = await open(t);
+  p.refuseWrite(1, 422, FULL);
+  p.refuseWrite(2, 422, FULL);
+  await p.click({ place: 'top' });
+  assert.doesNotMatch(p.shown('#e-sacts'), /data-retry/);
+  await p.click({ mix: 'music-down' });
+  assert.doesNotMatch(p.shown('#e-sacts'), /data-retry/);
+  assert.match(p.text('#e-alert'), /Could not save/, 'he is still told');
+});
