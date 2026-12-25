@@ -120,8 +120,8 @@ export async function startFullAi(db, settings, secrets, contentId, { voiceEngin
  * the approval on; any other run does nothing to an approved plan. A voice that came back for a video with no approval yet (the
  * first start) is followed by the storyboard.
  */
-export async function fullAiNext({ db, secrets, settings, contentId, step, runId = null, ok = true, log = () => {} }) {
-  if (step === 'restored') return takeBackRestored(db, contentId);
+export async function fullAiNext({ db, secrets, settings, contentId, step, runId = null, ok = true, versionId = null, log = () => {} }) {
+  if (step === 'restored') return takeBackRestored(db, contentId, { runId, versionId });
   const kind = step === 'voice_done' ? 'voice' : step === 'clips_back' ? 'clips' : null;
   if (!kind) {
     log(`fullai.next: unknown step "${step}" for ${contentId}, no-op`);

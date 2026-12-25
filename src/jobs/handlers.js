@@ -544,7 +544,7 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null, v
       ctx.log(`voice.candidates.join: done; assetId=${result.assetId}`);
       return result;
     },
-    'fullai.next': ({ contentId, step, runId, ok }, ctx) => fullAiNext({ db, secrets, settings: getSettings(), contentId, step, runId, ok, log: ctx.log }),
+    'fullai.next': ({ contentId, step, runId, ok, versionId }, ctx) => fullAiNext({ db, secrets, settings: getSettings(), contentId, step, runId, ok, versionId, log: ctx.log }),
 
     'content.qc': async ({ contentId }, ctx) => {
       const settings = getSettings();

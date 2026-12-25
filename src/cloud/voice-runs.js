@@ -87,6 +87,13 @@ export const activeVoiceRun = (db, contentId) => decode(
   db.get(`SELECT * FROM voice_runs WHERE content_id = ? AND status IN (${ACTIVE.map(() => '?').join(', ')}) ORDER BY created_at DESC LIMIT 1`, contentId, ...ACTIVE),
 );
 
+/** Is a voice run going (one of the ACTIVE statuses)? */
+export const voiceRunGoing = (db, runId) => ACTIVE.includes(db.get('SELECT status FROM voice_runs WHERE id = ?', runId)?.status);
+
+/** A run in downloading is only stopped when no poll job is left for it (one left over would never end): a download that is going stays protected. */
+const stoppable = (db, run) => CANCELLABLE.has(run.status) || (run.status === 'downloading'
+  && !db.get("SELECT 1 AS x FROM jobs WHERE type = 'voice.poll' AND status IN ('queued', 'running') AND json_extract(payload_json, '$.runId') = ?", run.id));
+
 /**
  * Cancel a CANCELLABLE run. Queues a voice.poll so settle() can clean up.
  * Throws conflict when the run is not cancellable (already done/failed/cancelled).
@@ -94,8 +101,8 @@ export const activeVoiceRun = (db, contentId) => decode(
 export function cancelVoiceRun(db, runId) {
   const run = getVoiceRun(db, runId);
   if (!run) throw notFound('Voice run');
-  if (!CANCELLABLE.has(run.status)) throw conflict('This voice run cannot be cancelled — use Studio → Poori AI video → Stop');
-  const moved = advance(db, runId, [...CANCELLABLE], { status: 'cancelled' });
+  if (!stoppable(db, run)) throw conflict('This voice run cannot be cancelled — use Studio → Poori AI video → Stop');
+  const moved = advance(db, runId, [...CANCELLABLE, 'downloading'], { status: 'cancelled' });
   if (!moved) throw conflict('This voice run is no longer active');
   schedulePoll(db, runId, 0);
   return getVoiceRun(db, runId);

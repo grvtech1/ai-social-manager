@@ -154,24 +154,19 @@ test('2. no code sets a voice or clips run to a final status without telling the
   }
 });
 
-// ---- a restore: every approval that waits for a run is taken back, by its `waiting` field, whatever happened to the run ----
+// ---- a restore: an approval whose run is still going is taken back, whatever the trust (the finished and queued cases are in plan-hold-fixes-f) ----
 for (const trust of ['local', 'stranger']) {
   for (const [kind, opts] of [['voice', { engine: 'indicf5' }], ['clips', { clips: true }]]) {
-    for (const runState of ['still going', 'finished']) {
-      test(`2. restore (${trust} trust), approval waiting for a ${kind} run that is ${runState}: the approval is taken back and nothing starts`, async () => {
-        const r = rig({ name: 'e2r', ...opts });
-        await press(r);
-        const waiting = r.pkg().storyboard.waiting;
-        assert.equal(waiting.kind, kind);
-        if (runState === 'finished') r.db.run(`UPDATE ${kind === 'voice' ? 'voice_runs' : 'ai_clip_runs'} SET status = 'done'`);
-        r.db.run("UPDATE jobs SET status = 'cancelled' WHERE type = 'fullai.next'"); // an unknown restore cancels what was queued
-        const before = totals(r);
-        await restoreEndsRunsForTest(r, trust);
-        await drain(r);
-        assert.deepEqual([(await get(r)).plan.approved, (await get(r)).plan.failed, (await get(r)).storyboard.approvedAt], [false, kind, null]);
-        assert.deepEqual(totals(r), before, 'nothing is started by a restore');
-      });
-    }
+    test(`2. restore (${trust} trust), approval waiting for a ${kind} run that is still going: the approval is taken back and nothing starts`, async () => {
+      const r = rig({ name: 'e2r', ...opts });
+      await press(r);
+      assert.equal(r.pkg().storyboard.waiting.kind, kind);
+      const before = totals(r);
+      await restoreEndsRunsForTest(r, trust);
+      await drain(r);
+      assert.deepEqual([(await get(r)).plan.approved, (await get(r)).plan.failed, (await get(r)).storyboard.approvedAt], [false, kind, null]);
+      assert.deepEqual(totals(r), before, 'nothing is started by a restore');
+    });
   }
 }
 

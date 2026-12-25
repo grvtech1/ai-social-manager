@@ -10,6 +10,7 @@ import { checkBaseUrlChange } from '../core/local-tools.js';
 import { OWNERS_KEY as KAGGLE_OWNERS_KEY } from '../cloud/accounts.js';
 import { isNetworkPath } from '../core/safe-paths.js';
 import { newId } from '../core/util.js';
+import { planApproved } from '../content/plan-approval.js';
 
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
@@ -47,27 +48,64 @@ function clearNetworkPaths(snapshot) {
   return cleared ? [`${cleared} file path${cleared === 1 ? '' : 's'} pointing to another computer cleared`] : [];
 }
 
+const ACTIVE_RUN = { voice: ['queued', 'transliterating', 'uploading', 'running', 'downloading'], clips: ['queued', 'uploading', 'processing', 'running', 'importing'] };
+const RUN_TABLE = { voice: 'voice_runs', clips: 'ai_clip_runs' };
+const LIVE = "('queued', 'paused', 'running')";
+
 /**
- * Every approval in the restored copy that waits for a run (`storyboard.waiting`, src/content/approval-step.js) is taken back: the
- * run it waited for belongs to the machine the backup came from. One message per video (step 'restored'), queued after the restore
- * cancels the other jobs, and it can only take the approval back.
+ * Which picture-plan approvals of the restored copy really lose something in this restore (decided BEFORE it ends the runs and
+ * cancels the jobs), so only those are taken back. A video that is finished, approved for publishing, scheduled or published
+ * comes out of a restore the way it went in. An approval loses something when
+ *   (a) the run it waits for (`storyboard.waiting`) is still going in the copy, or
+ *   (b) the message that would carry it on from that run is still queued, or
+ *   (c) the restore cancels the queued render of the current version.
+ * A video whose current version has a finished render has nothing to lose, whatever else is still queued for it.
  */
-function tellApprovals(snapshot, now) {
-  if (!snapshot.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'content_versions'").get()) return;
-  const waiting = snapshot.prepare(`SELECT ci.id AS id FROM content_items ci JOIN content_versions cv ON cv.id = ci.current_version_id
-    WHERE json_valid(cv.package_json) AND json_extract(cv.package_json, '$.storyboard.waiting.runId') IS NOT NULL
-      AND COALESCE(json_extract(cv.package_json, '$.storyboard.waiting.failed'), 0) = 0`).all();
-  for (const { id } of waiting) {
+function approvalsToTell(snapshot, trust) {
+  const has = (name) => Boolean(snapshot.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?").get(name));
+  if (!['content_versions', 'content_items', 'jobs'].every(has)) return [];
+  const unknown = trust !== 'local' && trust !== 'known';
+  const rows = snapshot.prepare(`SELECT ci.id AS id, cv.id AS vid, cv.package_json AS pkg FROM content_items ci JOIN content_versions cv ON cv.id = ci.current_version_id
+    WHERE CASE WHEN json_valid(cv.package_json) THEN json_extract(cv.package_json, '$.fullAi') IS NOT NULL AND json_extract(cv.package_json, '$.storyboard.approvedAt') IS NOT NULL ELSE 0 END`).all();
+  const one = (sql, ...args) => snapshot.prepare(sql).get(...args);
+  const told = [];
+  for (const row of rows) {
+    let pkg;
+    try { pkg = JSON.parse(row.pkg); if (!planApproved(pkg)) continue; } catch { continue; }
+    if (has('renders') && one("SELECT 1 AS x FROM renders WHERE version_id = ? AND status = 'succeeded'", row.vid)) continue; // made already: nothing to lose
+    const w = pkg.storyboard?.waiting;
+    const run = w?.runId && !w.failed && RUN_TABLE[w.kind] ? w : null;
+    const byRun = run && ((has(RUN_TABLE[run.kind]) && ACTIVE_RUN[run.kind].includes(one(`SELECT status FROM ${RUN_TABLE[run.kind]} WHERE id = ?`, run.runId)?.status))
+      || one(`SELECT 1 AS x FROM jobs WHERE type = 'fullai.next' AND status IN ${LIVE} AND idempotency_key IN (?, ?)`, ...[true, false].map((ok) => continuationKey(run, ok))));
+    const byRender = unknown && one(`SELECT 1 AS x FROM jobs WHERE type = 'content.render' AND status IN ${LIVE} AND idempotency_key = ?`, `render:${row.vid}`);
+    if (byRun || byRender) told.push({ id: row.id, ...(byRun ? { runId: run.runId, kind: run.kind } : {}), ...(byRender ? { versionId: row.vid } : {}) });
+  }
+  return told;
+}
+
+const continuationKey = (run, ok) => `fullai.next:${run.kind}:${run.runId}:${ok ? 'ok' : 'failed'}`;
+
+/**
+ * One message per approval that loses something (step 'restored'), queued after the restore cancels the other jobs. It names the run or
+ * the version it is about and can only take that approval back. The message that would have carried the approval on is replaced by it.
+ */
+function tellApprovals(snapshot, told, now) {
+  for (const t of told) {
+    if (t.runId) {
+      snapshot.prepare(`UPDATE jobs SET status = 'cancelled', last_error = 'Replaced by the restore', lease_owner = NULL, lease_expires_at = NULL, finished_at = ?, updated_at = ?
+        WHERE type = 'fullai.next' AND status IN ${LIVE} AND idempotency_key IN (?, ?)`).run(now, now, ...[true, false].map((ok) => continuationKey(t, ok)));
+    }
     snapshot.prepare(`INSERT OR IGNORE INTO jobs (id, type, payload_json, status, priority, attempts, max_attempts, run_after, idempotency_key, created_at, updated_at)
       VALUES (?, 'fullai.next', ?, 'queued', 0, 0, 3, ?, ?, ?, ?)`)
-      .run(newId('job'), JSON.stringify({ contentId: id, step: 'restored', restored: true }), now, `fullai.next:restored:${id}`, now, now);
+      .run(newId('job'), JSON.stringify({ contentId: t.id, step: 'restored', restored: true, runId: t.runId ?? null, versionId: t.versionId ?? null }), now, `fullai.next:restored:${t.id}:${t.runId ?? '-'}:${t.versionId ?? '-'}`, now, now);
   }
 }
 
 /** `snapshot` is the restored database (node:sqlite), inside the caller's transaction. Returns what it changed. */
 export function lockDownRestored(snapshot, trust) {
+  const told = approvalsToTell(snapshot, trust);
   const changed = lockDown(snapshot, trust);
-  tellApprovals(snapshot, new Date().toISOString());
+  tellApprovals(snapshot, told, new Date().toISOString());
   return changed;
 }
 

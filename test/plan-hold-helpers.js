@@ -13,8 +13,7 @@ const NOTE = (scene) => ({ sceneId: scene.id, kind: 'face', by: 'rules', why: 'Y
  * A scripted video whose storyboard is made. `fullAi`: an AI-voice video (no presenter, the voice made by the app).
  * `approved`: 'none' | 'hash' (approved now) | 'old' (approved before the hash existed). `aiClipsEngine`: for an AI-voice video.
  */
-export function planVideo({ name = 'plan', fullAi = false, aiClipsEngine = null, approved = 'none', settingsPatch = {}, voice = { engine: 'kokoro' }, noFacts = false } = {}) {
-  const db = freshDb(name);
+export function planVideo({ name = 'plan', fullAi = false, aiClipsEngine = null, approved = 'none', settingsPatch = {}, voice = { engine: 'kokoro' }, noFacts = false, db = freshDb(name) } = {}) {
   const settings = settingsFor(db, settingsPatch);
   const item = createContentItem(db, { title: 'Tokens', series: 'ai-in-30', pillar: 'tutorial' });
   const pkg = packageFromIdea(getIdea('token-basics'), settings);

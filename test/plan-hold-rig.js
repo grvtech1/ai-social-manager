@@ -24,8 +24,8 @@ export const addRun = (v, { status, preview = false, scenes }) => v.db.run(
 export const attach = (v, scenes, id = 'run_none') => attachClips({ db: v.db, settings: v.settings, run: { id, content_id: v.id, version_id: v.version().id }, engine: { label: 'LTX' }, kept: scenes.map((sceneId) => ({ sceneId, assetId: `ast_${sceneId}`, shot: 'A quiet wooden desk with a small lamp and an open notebook, seen from above.' })) });
 
 /** A video, its real routes and its real job handlers. `presenter`: none | photo | camera | own (his own narration). */
-export function rig({ name, presenter = 'none', engine = 'kokoro', clips = false, approved = 'none', handlerSecrets = kaggleSecrets }) {
-  const v = planVideo({ name, fullAi: true, aiClipsEngine: clips ? 'ltx' : null, approved, voice: { engine }, noFacts: true });
+export function rig({ name, presenter = 'none', engine = 'kokoro', clips = false, approved = 'none', handlerSecrets = kaggleSecrets, db }) {
+  const v = planVideo({ name, fullAi: true, aiClipsEngine: clips ? 'ltx' : null, approved, voice: { engine }, noFacts: true, ...(db ? { db } : {}) });
   if (presenter === 'photo' || presenter === 'camera') {
     addVersion(v.db, v.id, { ...v.pkg(), presenter: { mode: presenter, assetId: 'ast_presenter' } }, { createdBy: 'test' });
   }
@@ -101,4 +101,22 @@ export async function drain(r) {
     any = true;
   }
   return any;
+}
+
+/** What a finished video keeps through a restore: its version, his approval to publish, its scheduled posts. */
+export const publishState = (r) => ({
+  current: r.version().id,
+  approved: r.db.get('SELECT approved_version_id AS a FROM content_items WHERE id = ?', r.id).a,
+  posts: r.db.get("SELECT COUNT(*) AS n FROM posts WHERE content_id = ? AND state IN ('pending', 'scheduled', 'missed')", r.id).n,
+});
+
+/** The video is made, he approved it for publishing and a post is scheduled (what a finished video looks like in the database). */
+export function finishVideo(r) {
+  const vid = r.version().id;
+  r.db.run("INSERT INTO renders (id, content_id, version_id, status, created_at) VALUES (?, ?, ?, 'succeeded', ?)", `rnd_${vid}`, r.id, vid, nowIso());
+  r.db.run("UPDATE jobs SET status = 'succeeded' WHERE type = 'content.render' AND status = 'queued'");
+  r.db.run("INSERT INTO approvals (id, content_id, version_id, content_hash, decision, reviewer, created_at) VALUES (?, ?, ?, 'h', 'approved', 'owner', ?)", `apr_${vid}`, r.id, vid, nowIso());
+  r.db.run("UPDATE content_items SET approved_version_id = ?, state = 'scheduled' WHERE id = ?", vid, r.id);
+  r.db.run("INSERT INTO posts (id, content_id, platform, version_id, approval_id, state, mode, created_at, updated_at) VALUES (?, ?, 'youtube', ?, ?, 'scheduled', 'auto', ?, ?)", `post_${vid}`, r.id, vid, `apr_${vid}`, nowIso(), nowIso());
+  return publishState(r);
 }

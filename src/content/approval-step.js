@@ -11,8 +11,9 @@
 import { addVersion, currentVersion, getVersion } from './store.js';
 import { holdForPlan, usesAppVoice, waitingFor } from './presenter-actions.js';
 import { CLIPS_WAIT, PLAN_WAIT, planApproved } from './plan-approval.js';
-import { ACTIVE, aiClipChoices, clipRuns, queueAiClips } from '../cloud/ai-clips.js';
-import { VOICE_RUN_ENGINES, activeVoiceRun, queueVoiceRun } from '../cloud/voice-runs.js';
+import { ACTIVE, aiClipChoices, clipRuns, getClipRun, queueAiClips } from '../cloud/ai-clips.js';
+import { AppError } from '../core/errors.js';
+import { VOICE_RUN_ENGINES, activeVoiceRun, queueVoiceRun, voiceRunGoing } from '../cloud/voice-runs.js';
 import { voiceOf } from '../looks/make-voice.js';
 import { paths } from '../config.js';
 import { enqueue } from '../jobs/queue.js';
@@ -141,7 +142,7 @@ const FAILED_WORDS = { voice: 'The new voice could not be made', clips: 'The AI 
 /** The approval is taken back (a run it waited for failed, or the next run cannot start): nothing starts by itself and he approves again to try once more. */
 function takeBack(db, contentId, version, waiting, reason) {
   const { approvedHash, ...sb } = version.package.storyboard;
-  addVersion(db, contentId, { ...version.package, storyboard: { ...sb, approvedAt: null, waiting: { ...waiting, failed: true } } }, { createdBy: 'system', note: 'His approval was taken back', actor: 'system' });
+  addVersion(db, contentId, { ...version.package, storyboard: { ...sb, approvedAt: null, ...(waiting ? { waiting: { ...waiting, failed: true } } : {}) } }, { createdBy: 'system', note: 'His approval was taken back', actor: 'system' });
   db.run('UPDATE content_items SET state_reason = ? WHERE id = ?', reason, contentId);
 }
 
@@ -177,18 +178,43 @@ const RUN_GOING = {
  */
 export function runGoing(db, contentId, pkg) {
   const own = pkg.storyboard?.waiting;
-  const ownId = own && !own.failed ? own.runId : null;
+  // Its own only while the plan is still the approved one: after an edit the run belongs to nobody, and a new Approve would wait for it with nothing to remember it.
+  const ownId = planApproved(pkg) && own && !own.failed ? own.runId : null;
   const voice = activeVoiceRun(db, contentId);
   if (voice && voice.id !== ownId) return RUN_GOING.voice;
   const clip = clipRuns(db, contentId).find((r) => ACTIVE.includes(r.status) && r.id !== ownId);
   return clip ? RUN_GOING[isPreview(clip) ? 'preview' : 'clips'] : null;
 }
 
-/** A restored copy: the run this approval waited for is not in this copy. Only takes the approval back, whatever became of the run. */
-export function takeBackRestored(db, contentId) {
+/** While the run an approval waits for goes, no preview and no run by hand is started: the words, or null. */
+export const APPROVAL_RUNNING = 'The video you approved is being made. Try again when it is ready.';
+export function approvalRunning(db, contentId) {
   const version = currentVersion(db, contentId);
   const w = version?.package.storyboard?.waiting;
-  if (!w || w.failed) return { queued: null, step: null };
-  takeBack(db, contentId, version, w, `This copy was restored while ${w.kind === 'voice' ? 'the new voice' : 'the AI clips'} was being made. Approve the picture plan again.`);
+  if (!version?.package.fullAi || !w || w.failed || !planApproved(version.package)) return null;
+  const going = w.kind === 'voice' ? voiceRunGoing(db, w.runId) : ACTIVE.includes(getClipRun(db, w.runId)?.status);
+  return going ? APPROVAL_RUNNING : null;
+}
+/** Every route that starts a preview or a run by hand calls this first. */
+export function refuseWhileApproved(db, contentId) {
+  const words = approvalRunning(db, contentId);
+  if (words) throw new AppError('approval_running', words, { status: 409 });
+}
+
+const RESTORED_WORDS = { voice: 'the new voice was being made', clips: 'the AI clips were being made', render: 'the video was waiting to be made' };
+
+/**
+ * A restored copy lost what this approval waited for: the run it started (`runId`), or the render of this plan (`versionId`). Only
+ * takes the approval back, and only if it is still that approval: a newer one of his is left alone.
+ */
+export function takeBackRestored(db, contentId, { runId = null, versionId = null } = {}) {
+  const version = currentVersion(db, contentId);
+  if (!version?.package.fullAi || !planApproved(version.package)) return { queued: null, step: null };
+  if (db.get("SELECT 1 AS x FROM renders WHERE version_id = ? AND status = 'succeeded'", version.id)) return { queued: null, step: null }; // made already
+  const w = version.package.storyboard.waiting ?? null;
+  const sameRun = Boolean(runId) && w && !w.failed && w.runId === runId;
+  const sameRender = Boolean(versionId) && version.id === versionId;
+  if (!sameRun && !sameRender) return { queued: null, step: null };
+  takeBack(db, contentId, version, w, `This copy was restored while ${RESTORED_WORDS[sameRun ? w.kind : 'render']}. Approve the picture plan again.`);
   return { queued: null, step: 'failed' };
 }
