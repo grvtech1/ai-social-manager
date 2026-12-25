@@ -160,3 +160,8 @@ test('during the eight seconds nothing on the sheet offers another text', () => 
   const out = sheet(itemOf('question'), { ...more, wait: { phase: 'wait', seconds: 8, left: 8000 } });
   assert.doesNotMatch(out, /data-act="use-ready"|id="cmp"|two versions/);
 });
+
+test('a failed reading: a short heading, the reason as its own sentence', () => {
+  const out = String(failedView('The app is busy'));
+  assert.match(out, /<p class="cm-calm-h">Could not get your comments<\/p><p>The app is busy\.<\/p>/);
+});

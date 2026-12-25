@@ -1,11 +1,11 @@
 // App v5 Comments: what he can do with the comment on the desk. Each action asks the server at most once per press; a refusal is said in
 // the server's own words and the comment comes back. Takes the controller's context (comments.ctl.js).
-import { mainButton, nextAfter, replyProblem } from './comments.model.js';
+import { mainButton, nextAfter, replyProblem, plain } from './comments.model.js';
 import { fmt } from '../../strings/en.js';
 import { COM } from '../../strings/en.comments.js';
 import { WATCH_MS, WATCH_TRIES } from './send.flow.js';
 
-const why = (err) => `${String(err?.message ?? err).replace(/[.!?]+$/, '')}.`;
+const why = (err) => `${plain(err?.message ?? err).replace(/[.!?]+$/, '')}.`;
 
 export function actionsFor(ctx) {
   const { api, session, clock, state, look, note, paint, leavePile, comeBack, patchRow } = ctx;

@@ -278,3 +278,22 @@ test('while a reply waits its box takes no other text, and while he is asked abo
   t.ctl.answerLeave(false);
   await asked;
 });
+
+test('a plain note about one comment goes when he picks another; one with Undo stays', async () => {
+  const t = await open();
+  t.ctl.setText('a', 'Yes.');
+  t.ctl.main();
+  t.ctl.undo(); // "Nothing was sent"
+  assert.ok(t.ctl.state.strip);
+  t.ctl.select('b');
+  assert.equal(t.ctl.state.strip, null);
+  t.ctl.later('b');
+  t.ctl.select('c');
+  assert.equal(typeof t.ctl.state.strip.undo, 'function');
+});
+
+test('a reason from the server is shown without a dash', async () => {
+  const t = await open({ answers: { 'POST /api/comments/a/draft': httpError(400, 'No AI is set up \u2014 add a key in Settings') } });
+  await t.ctl.draft('a');
+  assert.match(t.ctl.state.strip.text, /No AI is set up\. add a key in Settings|No AI is set up\. Add a key in Settings/);
+});

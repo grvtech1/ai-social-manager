@@ -8,6 +8,9 @@ import { COM } from '../../strings/en.comments.js';
 
 export { commentLang };
 
+/** A server's sentence as he reads it: the screen uses no long dashes. */
+export const plain = (text) => String(text ?? '').replace(/\s+[\u2013\u2014]\s+(\p{Ll})/gu, (_, c) => `. ${c.toUpperCase()}`).replace(/\s+[\u2013\u2014]\s+/g, '. ');
+
 export const GROUP_ORDER = Object.freeze(['correction', 'question', 'praise', 'other', 'flagged']);
 export const CATS = Object.freeze(['all', ...GROUP_ORDER, 'later']);
 export const TOOLS = Object.freeze(['paste', 'corrections', 'dm']);

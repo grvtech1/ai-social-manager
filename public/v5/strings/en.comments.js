@@ -3,7 +3,7 @@
 export const COM = Object.freeze({
   title: 'Comments',
   loading: 'Getting your comments…',
-  failed: 'Could not get your comments: {why}',
+  failed: 'Could not get your comments',
   retry: 'Try again',
   platform: Object.freeze({ youtube: 'YouTube', instagram: 'Instagram', facebook: 'Facebook' }),
   head: Object.freeze({

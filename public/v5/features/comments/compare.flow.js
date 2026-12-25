@@ -3,13 +3,13 @@
 import { html } from '../../core/html.js';
 import { fmt } from '../../strings/en.js';
 import { COM } from '../../strings/en.comments.js';
-import { commentLang } from './comments.model.js';
+import { commentLang, plain } from './comments.model.js';
 
 const C = COM.compare;
 export const POLL_MS = 2_000;
 export const POLL_TRIES = 90;
 const WAITING = ['queued', 'running'];
-const why = (text) => `${String(text ?? '').replace(/[.!?]+$/, '')}.`;
+const why = (text) => `${plain(text).replace(/[.!?]+$/, '')}.`;
 
 /** ctx: api, clock, session, state (state.compare), paint, say, patchRow(id, fields), note(text), alive(). */
 export function compareFor(ctx) {

@@ -56,7 +56,7 @@ export function loadingView() {
   return html`<div class="cm-loading"><p class="sr">${COM.loading}</p><div class="cm-ghosts" aria-hidden="true">${slip}${slip}${slip}</div><div class="cm-ghost cm-ghost-sheet" aria-hidden="true"><i></i><i></i><i></i><i></i></div></div>`;
 }
 
-export const failedView = (why) => html`<section class="cm-calm cm-failed" role="alert"><p class="cm-calm-h">${fmt(COM.failed, { why })}</p><button type="button" class="btn y" data-act="retry" data-focus="retry">${COM.retry}</button></section>`;
+export const failedView = (why) => html`<section class="cm-calm cm-failed" role="alert"><p class="cm-calm-h">${COM.failed}</p><p>${why}.</p><button type="button" class="btn y" data-act="retry" data-focus="retry">${COM.retry}</button></section>`;
 
 /** Nothing waits: when the app last looked, "Look now", what is in Later, and why nothing may be arriving. */
 export function emptyView({ lookedText, looking, note, fetchOn, missing = [], later = 0 }) {

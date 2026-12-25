@@ -1,6 +1,6 @@
 // App v5 Comments: the screen's state, without a DOM. Reads the server, keeps the chosen comment, and follows what the send flow says.
 // What he can do is in comments.actions.js. Tests drive it with a stand-in server and a clock moved by hand.
-import { buildBoard, splitLater, shownItems, chosen, nextAfter, neighbour, TRAY_STEP } from './comments.model.js';
+import { buildBoard, splitLater, shownItems, chosen, nextAfter, neighbour, TRAY_STEP, plain } from './comments.model.js';
 import { readLater, saveLater } from './later.store.js';
 import { actionsFor } from './comments.actions.js';
 import { compareFor } from './compare.flow.js';
@@ -28,6 +28,8 @@ export function createController({ api, session, clock, storage, videos = () => 
 
   // Once a list has come from the server, the comment on the sheet is pinned: a later list never puts another one under him.
   let fresh = false;
+  /** He moved on: a note that only told him something goes; one that offers Undo, Show or a link stays. */
+  const forget = () => { const s = state.strip; if (s && !s.undo && !s.show && !s.link) state.strip = null; };
   const paint = () => {
     if (!alive) return;
     if (fresh) state.id = look().item?.id ?? state.id;
@@ -122,7 +124,7 @@ export function createController({ api, session, clock, storage, videos = () => 
       case 'slow': note(fmt(COM.said.slow, who)); read({ quiet: true }); break;
       case 'answered': session.drafts.delete(id); note(fmt(COM.said.answered, who)); read({ quiet: true }); break;
       case 'notSent': {
-        const why = reason ? `${reason.replace(/[.!?]+$/, '')}.` : '';
+        const why = reason ? `${plain(reason).replace(/[.!?]+$/, '')}.` : '';
         session.notes.set(id, why);
         problem(fmt(why ? COM.said.notSent : COM.said.nothing, { ...who, why }));
         read({ quiet: true });
@@ -150,12 +152,13 @@ export function createController({ api, session, clock, storage, videos = () => 
     refresh: () => read({ quiet: true }),
     ...actionsFor(ctx),
     ...compareFor(ctx),
-    select(id) { Object.assign(state, { id, open: true, compare: state.compare?.id === id ? state.compare : null }); paint(); },
+    select(id) { forget(); Object.assign(state, { id, open: true, compare: state.compare?.id === id ? state.compare : null }); paint(); },
     closeSheet() { state.open = false; paint(); },
     move(step) {
       const { shown, item } = look();
       const id = neighbour(shown, item?.id ?? null, step);
       if (!id) return;
+      forget();
       state.id = id;
       if (state.compare?.id !== id) state.compare = null;
       if (shown.findIndex((i) => i.id === id) >= state.limit) state.limit += TRAY_STEP;
