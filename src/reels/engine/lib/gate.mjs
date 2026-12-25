@@ -103,6 +103,9 @@ export function checkBoxes(rep, add) {
   }
 }
 
+/** the background luma range of a beat: its theme's, except a SHOT with params.bg "white" (a clip made to be multiplied over a desk's paper), which may be as bright as 1 */
+export const lumaRange = (b, shot) => (shot && b.theme === 'paper' && b.params?.bg === 'white' ? [BAR.luma.paper[0], 1] : BAR.luma[b.theme]);
+
 /**
  * file: segment mp4 (starts at reel time `from`). ps: pageSpec. reports: [{time, ...window.__report()}] sampled during render.
  * prev: the previous segment's series { motion, mz, last, stillIn } (rolling changes/min window; a shot's carried still run; a bare motion array still works). scale: 1 = full size,
@@ -161,7 +164,7 @@ export function gateSegment({ file, from, ps, reports = [], prev = null, fps = 3
     if (z - a < 0.3) continue;
     const times = z - a >= 1 ? [a + 0.35, (a + z) / 2, z - 0.15] : [(a + z) / 2];
     const vals = times.map((tt) => { const k = Math.min(n - 1, Math.max(0, Math.round((tt - from) * 10))); return bandLuma(buf, k * fs); });
-    const med = median(vals), [lo, hi] = BAR.luma[b.theme];
+    const med = median(vals), [lo, hi] = lumaRange(b, shot);
     metrics.beats.push({ id: b.id, theme: b.theme, luma: +med.toFixed(3) });
     if (med < lo || med > hi) add('luma', a, `beat ${b.id} (${b.theme}) background luma ${med.toFixed(3)} outside ${lo}-${hi}`);
   }

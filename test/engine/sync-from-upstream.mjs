@@ -26,7 +26,7 @@ const KEEP_OURS = new Set(['run.mjs', 'preload.mjs', 'sync-from-upstream.mjs', '
 // not copied: machine state, the runner's own test folder (handled separately), the authoring runbook, the
 // runner's own test launcher (the app has test/engine/run.mjs), and review tools nothing in the app or its tests uses
 const SKIP_TOP = new Set(['out', 'test', 'node_modules', 'RUNBOOK-4h.md', 'run-tests.mjs', 'sheet.mjs', 'regress.mjs', 'parity.mjs', 'still.mjs']);
-const SKIP_TESTS = new Set(['words.test.mjs']);   // "no project words in the runner": a rule for the upstream folder only
+const SKIP_TESTS = new Set(['words.test.mjs', 'models-cc0.test.mjs']);   // rules for the upstream folder only: "no project words in the runner", and the licence list of the CC0 models (the app does not carry them)
 
 const sha256 = (buf) => crypto.createHash('sha256').update(buf).digest('hex');
 const walk = (dir, base = dir) => fs.readdirSync(dir, { withFileTypes: true })
@@ -126,6 +126,7 @@ with \`node test/engine/sync-from-upstream.mjs\`. \`test/engine-vendor-drift.tes
 ## Not copied
 - \`out/\` (machine state: GPU verdict, mouth schedule), the runner's \`test/\` folder (it goes to \`test/engine/\`), \`RUNBOOK-4h.md\`, \`run-tests.mjs\` (the app has \`test/engine/run.mjs\`), and the review tools \`sheet.mjs\`, \`regress.mjs\`, \`parity.mjs\`, \`still.mjs\`.
 - \`test/words.test.mjs\`: its "no project words in the runner" rule applies to the outside folder only.
+- The CC0 models of the model3d shot (\`_kit3d/assets/models-cc0\`, 32 MB) and \`test/models-cc0.test.mjs\`: the app makes no model3d shot; \`REEL_MODELS\` names the folder for whoever does.
 - Not part of the runner at all: chrome-headless-shell, puppeteer-core, the Muse rig, Rhubarb, Python, fonts. The app names them per PC (R3-PORT plan section 1).
 - \`new-reel.mjs\`, \`merge.mjs\`, \`review.mjs\` and \`lib/scaffold.mjs\` ARE copied (the runner tests that cover the spec and the beat ids import them). The app does not call them; authoring stays outside in v1.
 

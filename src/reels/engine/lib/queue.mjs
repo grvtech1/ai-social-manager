@@ -170,7 +170,13 @@ function enqueue(owner, job) {
 /** REEL_LOCK_WAIT_MIN (default 40; 0 = try once; --lock-wait sets it) in ms */
 const defaultWaitMs = () => { const m = parseFloat(process.env.REEL_LOCK_WAIT_MIN); return (Number.isFinite(m) && m >= 0 ? m : 40) * 60000; };
 
-export async function acquire(owner, { job = 'render', maxWaitMs = defaultWaitMs(), pollMs = parseInt(process.env.REEL_LOCK_POLL_MS, 10) || 2000, ignoreFx = false, log = console.log } = {}) {
+let pending = null;
+/** one acquire per process at a time: a second call while the first still waits shares it (it used to drop a second ticket, and the orphan of the first sat at the head of the queue for ever: "held by nobody") */
+export function acquire(owner, opts) {
+  if (held) return Promise.resolve();
+  return (pending ??= acquireOnce(owner, opts).finally(() => { pending = null; }));
+}
+async function acquireOnce(owner, { job = 'render', maxWaitMs = defaultWaitMs(), pollMs = parseInt(process.env.REEL_LOCK_POLL_MS, 10) || 2000, ignoreFx = false, log = console.log } = {}) {
   if (held) return;
   hookExit();
   const skipFx = ignoreFx || process.env.REEL_IGNORE_FX_LOCK === '1';

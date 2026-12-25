@@ -155,6 +155,28 @@ The window cache of a reel is the folder `<scratch base>/<reel id>/` (windows in
 - **Always pass it for a reel whose folder may move or be opened from another path:** `--reel-id <reference>`.
 - **Sharing:** two reels given the same id share one folder. They reuse each other's windows, and `--prune` of one deletes the other's windows (the cache only; the windows can be rendered again). Give every spec file its own id, including chapter working copies (for example `<reference>-ch1`).
 
+## A machine without the pinned Chrome (the four settings)
+
+The runner finds Chrome and puppeteer-core only where the kit's own machine keeps them. On any other machine set these four (environment variable, or the key in `local.settings.json`; `node doctor.mjs` prints what is resolved):
+
+| environment variable | settings key | what to give it |
+|---|---|---|
+| `REEL_PUPPETEER` | `puppeteer` | the `node_modules` folder that holds `puppeteer-core` (pin 25.16.x) |
+| `REEL_CHROME` | `chrome` | the `chrome-headless-shell` executable |
+| `REEL_SCRATCH` | `scratch` | a folder with room for temporary frames (at least the free-space floor) |
+| `REEL_OUT_DIR` | `outDir` | where renders, stills and the cache index go |
+
+Without Chrome or puppeteer-core a render stops with one `tool_missing` error that names these four and what it looked at (`requireBrowserTools` in `lib/paths.mjs`, test `browser-tools-missing.test.mjs`). Example (Windows, a Playwright headless shell and a puppeteer-core install):
+
+```
+set REEL_PUPPETEER=C:/tools/render-deps/node_modules
+set REEL_CHROME=C:/Users/me/AppData/Local/ms-playwright/chromium_headless_shell-1243/chrome-headless-shell-win64/chrome-headless-shell.exe
+set REEL_SCRATCH=C:/tmp/reel-engine-scratch
+set REEL_OUT_DIR=C:/work/reel-out
+```
+
+**Insert on white.** A shot with `params.bg: "white"` (templates/model3d.js, made to be multiplied over a desk's paper) passes the luma gate with a background up to 1.0 (`lumaRange` in `lib/gate.mjs`, paper beats of a shot only); it no longer needs `--gate warn`.
+
 ## Configuration
 
 **Precedence:** CLI flag (only where a tool has one: `--scratch`, `--out-dir`, `--out`) > environment variable `REEL_*` > settings file > derived default. A relative `scratch` written in a spec (resolved against the spec folder) sits between `--scratch` and `REEL_SCRATCH`; an absolute spec `scratch` is an error (see "Spec paths").
@@ -173,6 +195,7 @@ The window cache of a reel is the folder `<scratch base>/<reel id>/` (windows in
 | `museRig` | `REEL_MUSE_RIG` | `<WORK>/presenter/rig/muse-rig.js` |
 | `fonts` | `REEL_FONTS` | `<WORK>/../ai-social-manager/assets/fonts` |
 | `vendor` | `REEL_VENDOR` | `<WORK>/reels/_kit3d/vendor-r186` |
+| `models` | `REEL_MODELS` | `<kit>/assets/models-cc0` (the CC0 models of the model3d shot) |
 | `museEval` | `REEL_MUSE_EVAL` | `<WORK>/tools/qc/muse-eval.py` |
 | `sysFont` | `REEL_SYSFONT` | `<WINDIR>/Fonts/arial.ttf` (none off Windows; contact-sheet labels are skipped) |
 | `py` | `REEL_PY` | `<WORK>/venv-mp/Scripts/python.exe` (`bin/python` off Windows) |
@@ -368,4 +391,4 @@ The scene code of a spec is trusted no further than a web page.
 - **Rollback:** with no render running and the lock free, rename `runner` -> `runner-p0-failed`, then `runner-v1.1` -> `runner`. v1.1 keeps its own cache (`C:/tmp/reel-engine-cache`) and its own `out/gpu-choice.json`, both untouched; v1.2-p0 state is per folder name (`STATE_DIR`) and the GPU verdict and windows sit in `SHARED_DIR` / the scratch base, which v1.1 ignores.
 
 ## Shot profile in one paragraph (21 Dec 2026)
-The app's one-beat 3D b-roll (hero3d / repair3d) is a **shot**: `lib/shot-profile.mjs` recognises it by structure and `render.mjs` / `lint-spec.mjs` print `profile: shot`. It gets its own lint (`lib/lint-shot.mjs`: SHOT-SIZE, SHOT-FPS, SHOT-DUR, SHOT-THEME, SHOT-SCENE, SHOT-PARAMS, SHOT-SEAT, SHOT-CONTACT) and a lighter gate (`bar-shot.mjs`, see BAR.md "Shot profile"), the page hides the presenter, headline, tracker and strip (`hide` option of `withSession`), and the page gets an empty chapter and headline from `pageSpec` (`page/` and `bar.mjs` are untouched, so no reel's cached window key or `barHash()` moves). A shot has no narration voice: it gets a closed-mouth placeholder in its own file, `mouth-shot.json` beside the default mouth file, instead of running Rhubarb on nothing (`lib/mouthfile.mjs`, `mouthPath` in `lib/spec.mjs`); a reel with no voice still fails with a clear message. Tests: `test/shot-guard.test.mjs` (a reel is never taken for a shot), `shot-profile.test.mjs`, `shot-gate.test.mjs`, and the heavy `browser.shot.test.mjs` (alone, one browser).
+The app's one-beat 3D b-roll (hero3d / repair3d / compare3d / gauge3d / model3d) is a **shot**: `lib/shot-profile.mjs` recognises it by structure and `render.mjs` / `lint-spec.mjs` print `profile: shot`. It gets its own lint (`lib/lint-shot.mjs`: SHOT-SIZE, SHOT-FPS, SHOT-DUR, SHOT-THEME, SHOT-SCENE, SHOT-PARAMS, SHOT-SEAT, SHOT-CONTACT, SHOT-OBJECT, SHOT-STOP) and a lighter gate (`bar-shot.mjs`, see BAR.md "Shot profile"), the page hides the presenter, headline, tracker and strip (`hide` option of `withSession`), and the page gets an empty chapter and headline from `pageSpec` (`page/` and `bar.mjs` are untouched, so no reel's cached window key or `barHash()` moves). A shot has no narration voice: it gets a closed-mouth placeholder in its own file, `mouth-shot.json` beside the default mouth file, instead of running Rhubarb on nothing (`lib/mouthfile.mjs`, `mouthPath` in `lib/spec.mjs`); a reel with no voice still fails with a clear message. Tests: `test/shot-guard.test.mjs` (a reel is never taken for a shot), `shot-profile.test.mjs`, `shot-gate.test.mjs`, and the heavy `browser.shot.test.mjs` (alone, one browser).

@@ -27,14 +27,14 @@ function child(env, body) {
   try { out = JSON.parse(r.stdout.trim().split('\n').pop()); } catch { /* the import failed */ }
   return { status: r.status, out, stderr: r.stderr };
 }
-const NAMES = ['OUT_DIR', 'RHUBARB', 'MUSE_DIR', 'MUSE_RIG_JS', 'FONTS_SRC', 'VENDOR_DIR', 'MUSE_EVAL', 'SYSFONT', 'STATE_DIR', 'SHARED_DIR', 'CACHE_DIR', 'SCRATCH', 'LOCK', 'QUEUE_DIR', 'SPEED_FILE',
+const NAMES = ['OUT_DIR', 'RHUBARB', 'MUSE_DIR', 'MUSE_RIG_JS', 'FONTS_SRC', 'VENDOR_DIR', 'MODELS_DIR', 'MUSE_EVAL', 'SYSFONT', 'STATE_DIR', 'SHARED_DIR', 'CACHE_DIR', 'SCRATCH', 'LOCK', 'QUEUE_DIR', 'SPEED_FILE',
   'FX_LOCK', 'CHROME', 'PUPPETEER_MODULES', 'PY', 'FFMPEG', 'FFPROBE'];
 const consts = (env) => { const r = child(env, `return Object.fromEntries(${JSON.stringify(NAMES)}.map((n) => [n, p[n]]));`); assert.equal(r.status, 0, r.stderr); return r.out; };
 const same = (a, b) => path.resolve(String(a).replace(/[\\/]+$/, '')) === path.resolve(String(b).replace(/[\\/]+$/, ''));
 
 // env name -> exported constant; 'cmd' values are command names (kept as given), the others are paths (made absolute)
 const OVERRIDES = [
-  ['REEL_OUT_DIR', 'OUT_DIR'], ['REEL_RHUBARB', 'RHUBARB'], ['REEL_MUSE_DIR', 'MUSE_DIR'], ['REEL_MUSE_RIG', 'MUSE_RIG_JS'], ['REEL_FONTS', 'FONTS_SRC'], ['REEL_VENDOR', 'VENDOR_DIR'],
+  ['REEL_OUT_DIR', 'OUT_DIR'], ['REEL_RHUBARB', 'RHUBARB'], ['REEL_MUSE_DIR', 'MUSE_DIR'], ['REEL_MUSE_RIG', 'MUSE_RIG_JS'], ['REEL_FONTS', 'FONTS_SRC'], ['REEL_VENDOR', 'VENDOR_DIR'], ['REEL_MODELS', 'MODELS_DIR'],
   ['REEL_MUSE_EVAL', 'MUSE_EVAL'], ['REEL_SYSFONT', 'SYSFONT'], ['REEL_STATE_DIR', 'STATE_DIR'], ['REEL_SHARED_DIR', 'SHARED_DIR'],
   ['REEL_PUPPETEER', 'PUPPETEER_MODULES'], ['REEL_CHROME', 'CHROME'], ['REEL_PY', 'PY'], ['REEL_CACHE', 'CACHE_DIR'], ['REEL_SCRATCH', 'SCRATCH'], ['REEL_LOCK', 'LOCK'],
   ['REEL_QUEUE', 'QUEUE_DIR'], ['REEL_SPEED_FILE', 'SPEED_FILE'], ['REEL_FX_LOCK', 'FX_LOCK'], ['REEL_FFMPEG', 'FFMPEG', 'cmd'], ['REEL_FFPROBE', 'FFPROBE', 'cmd'],

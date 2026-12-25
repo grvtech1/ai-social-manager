@@ -23,7 +23,7 @@ const pad = (s, n) => String(s).padEnd(n);
 const ROWS = [
   ['OUT_DIR', P.OUT_DIR, 'dir'], ['CHROME', P.CHROME, 'file'], ['PUPPETEER_MODULES', P.PUPPETEER_MODULES, 'dir'], ['FFMPEG', P.FFMPEG, 'cmd'], ['FFPROBE', P.FFPROBE, 'cmd'], ['PY', P.PY, 'file'],
   ['RHUBARB', P.RHUBARB, 'file'], ['MUSE_DIR', P.MUSE_DIR, 'dir'], ['MUSE_RIG_JS', P.MUSE_RIG_JS, 'file'], ['MUSE_EVAL', P.MUSE_EVAL, 'file'], ['FONTS_SRC', P.FONTS_SRC, 'dir'],
-  ['VENDOR_DIR', P.VENDOR_DIR, 'dir'], ['SYSFONT', P.SYSFONT, 'optional'],
+  ['VENDOR_DIR', P.VENDOR_DIR, 'dir'], ['MODELS_DIR', P.MODELS_DIR, 'optional'], ['SYSFONT', P.SYSFONT, 'optional'],
   ['SHARED_DIR', P.SHARED_DIR, 'make'], ['STATE_DIR', P.STATE_DIR, 'make'], ['CACHE_DIR', P.CACHE_DIR, 'make'], ['SCRATCH', P.SCRATCH, 'make'], ['LOCK', P.LOCK, 'make'],
   ['QUEUE_DIR', P.QUEUE_DIR, 'make'], ['SPEED_FILE', P.SPEED_FILE, 'make'], ['FX_LOCK', P.FX_LOCK, 'make'],
 ];

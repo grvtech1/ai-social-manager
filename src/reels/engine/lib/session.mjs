@@ -6,7 +6,7 @@
 // dead proxy (lib/browserflags.mjs: the bypass flag carries the engine port, added at launch), and a popup or a navigation of the engine page fails the render like a blocked request.
 import fs from 'node:fs';
 import path from 'node:path';
-import { CHROME, PROFILE_ROOT, puppeteer, requireFreeSpace } from './paths.mjs';
+import { CHROME, PROFILE_ROOT, puppeteer, requireBrowserTools, requireFreeSpace } from './paths.mjs';
 import { pageSpec } from './spec.mjs';
 import { ensureAssets } from './assets.mjs';
 import { startServer } from './server.mjs';
@@ -108,6 +108,7 @@ export async function withSession(S, opts, fn) {
     const cache = ensureAssets();
     srv = await startServer({ S, pageSpec: pageSpec(S), cache, mouthFile });
     profile = makeProfile();
+    requireBrowserTools();
     const info = resolveGpuInfo(gpu), pp = puppeteer();
     const launch = async (name) => {
       if (!CHROME || !fs.existsSync(CHROME)) throw new EngineError('tool_missing', `chrome-headless-shell not found (${CHROME || 'nothing under the home folder'}); set REEL_CHROME or "chrome" in the settings file (node doctor.mjs shows what is resolved)`);

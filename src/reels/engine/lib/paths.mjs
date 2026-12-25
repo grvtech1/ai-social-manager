@@ -17,7 +17,7 @@ export const PAGE_DIR = path.join(RUNNER, 'page');
 
 // ---- settings file and env
 export const SETTINGS_KEYS = {                                           // settings key -> env name
-  outDir: 'REEL_OUT_DIR', rhubarb: 'REEL_RHUBARB', museDir: 'REEL_MUSE_DIR', museRig: 'REEL_MUSE_RIG', fonts: 'REEL_FONTS', vendor: 'REEL_VENDOR', museEval: 'REEL_MUSE_EVAL',
+  outDir: 'REEL_OUT_DIR', rhubarb: 'REEL_RHUBARB', museDir: 'REEL_MUSE_DIR', museRig: 'REEL_MUSE_RIG', fonts: 'REEL_FONTS', vendor: 'REEL_VENDOR', models: 'REEL_MODELS', museEval: 'REEL_MUSE_EVAL',
   sysFont: 'REEL_SYSFONT', stateDir: 'REEL_STATE_DIR', sharedDir: 'REEL_SHARED_DIR', puppeteer: 'REEL_PUPPETEER', chrome: 'REEL_CHROME', ffmpeg: 'REEL_FFMPEG', ffprobe: 'REEL_FFPROBE',
   py: 'REEL_PY', cache: 'REEL_CACHE', scratch: 'REEL_SCRATCH', lock: 'REEL_LOCK', queue: 'REEL_QUEUE', speedFile: 'REEL_SPEED_FILE', fxLock: 'REEL_FX_LOCK',
 };
@@ -139,6 +139,7 @@ export const FONTS_SRC = pick('fonts', () => path.resolve(WORK, '..', 'ai-social
 export const MUSE_DIR = pick('museDir', () => path.join(WORK, 'presenter/rig/muse'));
 export const MUSE_RIG_JS = pick('museRig', () => path.join(WORK, 'presenter/rig/muse-rig.js'));
 export const VENDOR_DIR = pick('vendor', () => path.join(WORK, 'reels/_kit3d/vendor-r186'));
+export const MODELS_DIR = pick('models', () => path.join(RUNNER, '..', 'assets', 'models-cc0'));   // the CC0 glTF models of the model3d shot (assets/models-cc0/LICENCES.md)
 export const SYSFONT = pick('sysFont', () => (process.platform === 'win32' ? path.join(process.env.WINDIR || process.env.SystemRoot || path.join(SYSTEM_DRIVE + path.sep, 'Windows'), 'Fonts', 'arial.ttf') : null));   // review.mjs contact-sheet labels
 
 // the only fonts the engine may use (published name -> source file)
@@ -170,6 +171,17 @@ export function freeMB(dir = SYSTEM_DRIVE + path.sep) {
  * Refuse a heavy job when the system drive (the live app) or the drive of the scratch folder is nearly full: EngineError disk_low (exit 3, retryable).
  * `dirs` = the folders that will be written (default: the scratch folder). Returns the free MB of the system drive.
  */
+/** one clear error when the browser tools are missing (a new machine has no pinned Chrome): names what is missing, what was looked at, and the four settings to set. Returns nothing when both exist */
+export function requireBrowserTools() {
+  const missing = [];
+  if (!PUPPETEER_MODULES || !fs.existsSync(path.join(PUPPETEER_MODULES, 'puppeteer-core'))) missing.push(`puppeteer-core ${PUPPETEER_PIN} (looked at: ${PUPPETEER_MODULES || 'nothing found'})`);
+  if (!CHROME || !fs.existsSync(CHROME)) missing.push(`chrome-headless-shell (looked at: ${CHROME || 'nothing found'})`);
+  if (!missing.length) return;
+  throw new EngineError('tool_missing', `the browser tools are not installed here. missing: ${missing.join('; ')}. Set REEL_PUPPETEER (the node_modules folder that holds puppeteer-core), `
+    + `REEL_CHROME (the chrome-headless-shell executable), REEL_SCRATCH (a folder with room for temporary frames) and REEL_OUT_DIR (where renders and stills go), or the keys puppeteer, chrome, scratch, outDir in local.settings.json; `
+    + 'node doctor.mjs shows what is resolved');
+}
+
 export function requireFreeSpace(minMB = MIN_FREE_MB, dirs = [SCRATCH], { free = freeMB } = {}) {
   const roots = new Map([SYSTEM_DRIVE + path.sep, ...dirs].map((d) => [rootOf(d).toLowerCase(), rootOf(d)])), freeMBs = [];
   for (const root of roots.values()) {

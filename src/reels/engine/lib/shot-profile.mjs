@@ -1,4 +1,4 @@
-// shot-profile.mjs - what a SHOT is: the app's one-beat b-roll (the hero3d / repair3d template on paper). isShotSpec() recognises it by structure (no marker, no app change),
+// shot-profile.mjs - what a SHOT is: the app's one-beat b-roll (the hero3d / repair3d / compare3d / gauge3d / model3d template on paper). isShotSpec() recognises it by structure (no marker, no app change),
 // shotPageFields() gives the page the chapter and headline a reel would have supplied, matchesShotTemplate() is the scene rule (a quality rule of the shot lint, not a security control: scene code is untrusted for every reel, see README "Isolation"), renderProfile() is render.mjs' one decision.
 // page/ is not edited (any change under page/ moves every reel's window keys): the page needs one chapter and one headline per beat, so pageSpec adds empty ones for a shot,
 // and SHOT_HIDE hides the presenter, headline, tracker and strip. Pure: nothing here mutates its input. The rules are lib/lint-shot.mjs, the numbers ../bar-shot.mjs.
@@ -10,7 +10,7 @@ import { isObject } from './specpaths.mjs';
 
 export const SHOT_HIDE = SHOT_BAR.hide;                // what withSession hides on screen for a shot
 const REEL_BEAT_FIELDS = ['headline', 'pose', 'poseEvents', 'chips'];
-const SHOT_TEMPLATES = ['hero3d', 'repair3d'];
+const SHOT_TEMPLATES = ['hero3d', 'repair3d', 'compare3d', 'gauge3d', 'model3d'];
 const AS_REEL = ['v1', 'v2'];                           // lint.profile v1 / v2 = "judge this as a reel": the escape hatch
 const empty = (v) => v == null || (Array.isArray(v) && v.length === 0);
 
@@ -31,7 +31,7 @@ export const shotPageFields = (duration) => ({ chapters: [{ id: 'shot', a: 0, b:
 // line ends and the beat id are the only things that may differ from the template file: lib/templates.mjs writes the beat id into the first `id: '...'`
 const norm = (s) => s.replace(/\r\n/g, '\n').replace(/id: '[A-Za-z0-9_-]{1,64}'/, "id: ''");
 
-/** 'hero3d' | 'repair3d' when `text` IS that template (any line ends, any beat id), else null. The scene rule of a shot, checked in the lint only (a quality rule, not a security control: README "Isolation") */
+/** the name in SHOT_TEMPLATES when `text` IS that template (any line ends, any beat id), else null. The scene rule of a shot, checked in the lint only (a quality rule, not a security control: README "Isolation") */
 export function matchesShotTemplate(text) {
   if (typeof text !== 'string') return null;
   const want = norm(text);
