@@ -65,7 +65,9 @@ const TEMPLATES = {
   other: 'Thanks for watching!',
 };
 
-export const replySchema = z.object({ reply: z.string().min(2).max(500), needsHumanFacts: z.boolean() });
+/** A reply is cut at this length when it is saved (updateComment); the page refuses a longer one instead. */
+export const REPLY_MAX = 500;
+export const replySchema = z.object({ reply: z.string().min(2).max(REPLY_MAX), needsHumanFacts: z.boolean() });
 export const REPLY_SCHEMA_NAME = 'reply.v1';
 // The permission each platform needs to post a reply (reading YouTube comments needs none of these).
 const REPLY_SCOPE = Object.freeze({ youtube: YOUTUBE_SCOPES.comments, instagram: 'instagram_business_manage_comments' });
@@ -136,7 +138,7 @@ export function updateComment(db, id, { status, draft_reply: draft }, { actor = 
   if (markedSent && c.status === 'approved' && !needsCheck(c, sendAttempts(db, id).last)) throw conflict('This reply cannot be marked as sent: nothing shows that it went out. Send it first, or reply in the platform app.');
   if (status === 'approved' && !(draft ?? c.draft_reply)) throw invalid('Write a reply before approving it');
   return db.tx(() => {
-    db.run('UPDATE comments SET status = COALESCE(?, status), draft_reply = COALESCE(?, draft_reply) WHERE id = ?', status ?? null, draft === undefined ? null : truncate(String(draft), 500), id);
+    db.run('UPDATE comments SET status = COALESCE(?, status), draft_reply = COALESCE(?, draft_reply) WHERE id = ?', status ?? null, draft === undefined ? null : truncate(String(draft), REPLY_MAX), id);
     if (markedSent) db.audit(actor, 'comment.send_confirmed', id, { via: 'marked_sent', platform: c.platform });
     return db.get('SELECT * FROM comments WHERE id = ?', id);
   });
@@ -271,15 +273,35 @@ function needsCheck(c, last) {
 /**
  * GET /api/comments: the rows as stored, each with needsCheck (the inbox asks him to check the platform before sending again) and lastSendJobId, the try
  * that check is about (null when the row needs no check, or when no send job exists): the page sends it back to confirm that it is the try he checked.
+ * `waiting` (?waiting=1, the v5 Comments screen): only what is still open, so answered ones never push an old question out of the 200; each row also
+ * says whether its reply is queued (sendJob) and how long a reply may be (replyLimit).
  */
-export function listComments(db, status = null) {
-  const rows = status ? db.all('SELECT * FROM comments WHERE status = ? ORDER BY fetched_at DESC LIMIT 200', status) : db.all("SELECT * FROM comments WHERE status != 'ignored' ORDER BY fetched_at DESC LIMIT 200");
+export function listComments(db, status = null, { waiting = false } = {}) {
+  let rows;
+  if (waiting) rows = db.all(`SELECT * FROM comments WHERE ${OPEN_SQL} ORDER BY fetched_at DESC LIMIT 200`);
+  else rows = status ? db.all('SELECT * FROM comments WHERE status = ? ORDER BY fetched_at DESC LIMIT 200', status) : db.all("SELECT * FROM comments WHERE status != 'ignored' ORDER BY fetched_at DESC LIMIT 200");
   return rows.map((c) => {
     const checkable = ['approved', 'sending'].includes(c.status) && c.source === 'api' && Boolean(c.remote_comment_id);
     const { last } = checkable ? sendAttempts(db, c.id) : { last: null };
     const flagged = checkable && needsCheck(c, last);
-    return { ...c, needsCheck: flagged, lastSendJobId: flagged ? (last?.id ?? null) : null };
+    const row = { ...c, needsCheck: flagged, lastSendJobId: flagged ? (last?.id ?? null) : null };
+    return waiting ? { ...row, sendJob: last && ACTIVE_JOB.includes(last.status) ? last.status : null, replyLimit: REPLY_MAX } : row;
   });
+}
+
+// What is still his to answer: new, drafted, flagged, and a reply the app has not finished sending (only a fetched comment can be sent).
+const OPEN_SQL = "(status IN ('new', 'drafted', 'flagged') OR (status IN ('approved', 'sending') AND source = 'api' AND remote_comment_id IS NOT NULL))";
+
+/** GET /api/comments/waiting, the line on Home: how many wait for an answer (not the flagged, not the queued), how many say something is wrong, the last look. */
+export function countWaiting(db) {
+  const rows = db.all(`SELECT category, status, COUNT(*) AS n FROM comments WHERE ${OPEN_SQL} AND id NOT IN (
+      SELECT json_extract(payload_json, '$.commentId') FROM jobs WHERE type = 'community.send_reply' AND status IN ('queued', 'running', 'paused')
+      AND json_extract(payload_json, '$.commentId') IS NOT NULL) GROUP BY category, status`);
+  const asking = rows.filter((r) => r.status !== 'flagged' && !['spam', 'sensitive'].includes(r.category));
+  const total = (list) => list.reduce((sum, r) => sum + r.n, 0);
+  // ORDER BY updated_at keeps this on the (type, status, updated_at) index; MAX(finished_at) walked every finished job.
+  const looked = db.get("SELECT finished_at AS at FROM jobs WHERE type = 'community.fetch' AND status = 'succeeded' ORDER BY updated_at DESC LIMIT 1");
+  return { waiting: total(asking), wrong: total(asking.filter((r) => r.category === 'correction')), lastLookedAt: looked?.at ?? null };
 }
 
 export function topicFromComment(db, settings, commentId) {
