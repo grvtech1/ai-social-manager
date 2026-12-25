@@ -271,7 +271,7 @@ export async function maybeAutoApprove({ db, settings, contentId, log }) {
 }
 
 // quickTunnel: the temporary public link Instagram fetches carousel pictures and chosen covers through (src/publishing/quick-tunnel.js).
-export function createHandlers({ db, secrets, getSettings, quickTunnel = null, veoRuntime = null, _renderer = null, _transcribe = transcribeTakes, _join = joinPlannedTakes }) {
+export function createHandlers({ db, secrets, getSettings, quickTunnel = null, veoRuntime = null, _renderer = null, _transcribe = transcribeTakes, _join = joinPlannedTakes, _renderContent = renderContent }) {
   return {
     ...(veoRuntime?.handlers??{}),
     noop: (p) => p,
@@ -470,7 +470,7 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null, v
         ctx.log(`sent to cloud rendering (batch ${batchId}); the upload starts in ${settings.cloud.batchDelayMinutes} min so more videos can join`);
         return { cloud: true, batchId };
       }
-      const r = reel ? copyFinishedReel(db, { contentId, version, reel, log: ctx.log }) : await renderContent({ db, secrets, settings, contentId, jobId: ctx.job.id, log: ctx.log, force });
+      const r = reel ? copyFinishedReel(db, { contentId, version, reel, log: ctx.log }) : await _renderContent({ db, secrets, settings, contentId, jobId: ctx.job.id, log: ctx.log, force });
       // Shared post-render steps (FB version when > 90 s): identical to cloud import path.
       await afterRenderFiled(db, r.renderId, { settings, log: ctx.log });
       if (chain) enqueue(db, { type: 'content.qc', payload: { contentId }, idempotencyKey: `qc:${r.renderId}`, maxAttempts: 2 });
