@@ -1,9 +1,11 @@
-// The printed effects: page close-up and marker line. Their boxes come from the app with the effect ($box.* of the recipe):
+// The printed effects: page close-up, marker line and stamp. Boxes come from the app with the effect ($box.* of a recipe):
 //   effect.page = { ref, width, height }              the page picture, when the effect is on a page
 //   effect.box = { passage: box, words: [box] }       page px on a page, else px of the 1080 x 1920 picture
+import { cameraAt } from '../blocks/camera.js';
 import { FPS } from './frames.js';
 import { PAGE_RULES, isBox, pageLayout } from './page-layout.js';
 import { coverProblem } from './rules.js';
+import { placeStamp, stampSize } from './stamp.js';
 
 const PICK_PAGE = 'Pick a page for this close-up.';
 const PICK_WORDS = 'Pick the words to mark.';
@@ -11,6 +13,10 @@ const SHORT = 'This is too close to the end of the video for a page.';
 const OFF_PICTURE = 'A marked word is outside the picture.';
 const MANY = `Mark at most ${PAGE_RULES.wordsMost} words.`;
 const BRIEF = 'The picture changes too soon after this word to mark it.';
+const NO_WORD = 'Type the word for the stamp.';
+const LATIN = 'The stamp prints English letters and numbers only.';
+const NO_PLACE = 'There is no free place for a stamp here: it would cover your face, hands, mic or the captions.';
+const HASTY = 'The picture changes too soon after this word for a stamp.';
 const LEAST_MARK = 15; // frames a marker on the picture stays at least: less is a flash
 const CUT_NEAR = 12; // frames: a page begins or ends on a cut this close instead of just beside it
 const SHORTEST = 45; // frames: a passage cannot be read in less
@@ -88,6 +94,43 @@ export function front({ track, set, span, clip, seed, given }) {
     startFrame,
     frames: end - startFrame,
     tracks: [{ place: 'front', on, ref: given.page?.ref, boxes: boxes.map((b) => ({ ...b })), words: span.words, step: set.step, stroke: set.stroke, colour: set.colour, seed: seed % 100000 }],
+    moments: 1,
+  };
+}
+
+export function stamp({ track, set, span, clip, face, seed, given }) {
+  const text = set.word.trim().toUpperCase();
+  if (!text) return { refuse: NO_WORD };
+  if (!/^[\x20-\x7e₹]+$/.test(text)) return { refuse: LATIN };
+  const contact = span.stress;
+  const startFrame = Math.max(1, contact - track.lead, ...clip.cuts.filter((c) => c <= span.start));
+  const next = Math.min(clip.frames, ...clip.cuts.filter((c) => c > startFrame));
+  const end = Math.min(next, Math.max(span.end + track.tail, startFrame + track.least));
+  if (end - startFrame < LEAST_MARK) return { refuse: HASTY };
+
+  const size = stampSize(text, set.size);
+  const turn = (seed & 1 ? 1 : -1) * track.lean * (0.7 + ((seed >>> 1) % 7) / 10);
+  // what is on screen with it: the camera moves him, and marked words stay readable
+  const up = (given.around ?? []).filter((other) => other.startFrame < end && startFrame < other.startFrame + other.frames).flatMap((other) => other.tracks);
+  const cameras = up.filter((t) => t.place === 'camera');
+  const views = Array.from({ length: end - startFrame }, (_, k) => cameraAt(cameras, startFrame + k, Infinity));
+  const marked = up.filter((t) => t.place === 'front' && t.on === 'screen').flatMap((t) => t.boxes)
+    .map(({ x, y, w, h }) => ({ name: 'words', x: x - 8, y: y - 8, w: w + 16, h: h + 16 }));
+  const at = placeStamp(size, turn, { face, him: clip.him, zones: [...(clip.zones ?? []), ...marked], views, seed: seed >>> 4 });
+  if (!at) return { refuse: NO_PLACE };
+  return {
+    startFrame,
+    frames: end - startFrame,
+    tracks: [{
+      place: 'stamp',
+      at: contact - track.lead,
+      frames: end - (contact - track.lead),
+      text,
+      box: { x: at.x - size.w / 2, y: at.y - size.h / 2, w: size.w, h: size.h },
+      turn,
+      colour: set.colour,
+      seed: seed % 100000,
+    }],
     moments: 1,
   };
 }

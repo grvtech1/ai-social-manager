@@ -8,6 +8,7 @@ const CHECKS = {
   seconds: (c, v) => within(v, c.min, c.max),
   amount: (c, v) => within(v, c.min, c.max),
   toggle: (_c, v) => typeof v === 'boolean',
+  text: (c, v) => typeof v === 'string' && v.length <= c.max,
 };
 
 /** { success, data } for the settings a user chose; a setting left out is not an error (the control's `start` is used). */

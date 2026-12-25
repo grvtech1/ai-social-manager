@@ -19,6 +19,7 @@ function valuesOf(control) {
   if (control.kind === 'choice') return Object.keys(control.options);
   if (control.kind === 'point') return [{ x: 0, y: 0 }, { x: 1, y: 1 }];
   if (control.kind === 'toggle') return [false, true];
+  if (control.kind === 'text') return ['OK', 'FOURTEEN CHARS'];
   return [control.min, control.max];
 }
 /** The defaults, all smallest, all largest, and every single value of every control. */
@@ -73,12 +74,14 @@ function checkPart(part, facts, pages = []) {
   }
 }
 
-const effectOf = (id, name, first, last, params) => ({ id, effect: name, v: 1, anchor: anchor(first, last), params, by: 'owner', ...given(name) });
+// a stamp has no word until he types one
+const typed = (name, params) => (name === 'stamp' ? { word: 'NEVER', ...params } : params);
+const effectOf = (id, name, first, last, params) => ({ id, effect: name, v: 1, anchor: anchor(first, last), params: typed(name, params), by: 'owner', ...given(name) });
 // a zoom stands on word 10; a join beside the change of picture
 const wordFor = (def) => (def.recipe.hook === 'over' ? 33 : 10);
 
 test('the registry: every recipe under its own id, with a name, a version, settings and places that exist', () => {
-  assert.deepEqual(EFFECT_IDS, ['zoom', 'push', 'snap', 'whip', 'page', 'marker']);
+  assert.deepEqual(EFFECT_IDS, ['zoom', 'push', 'snap', 'whip', 'page', 'marker', 'stamp']);
   for (const [id, def] of Object.entries(EFFECTS)) {
     const { recipe } = def;
     assert.equal(def.id, id);
@@ -107,7 +110,7 @@ for (const def of Object.values(EFFECTS)) {
 
   test(`contract: ${def.name} is blurred whenever it moves fast, and drawn once when still`, () => {
     for (const params of settingsFor(def.recipe)) {
-      if (params.feel === 'steps') continue; // held poses jump on purpose
+      if (params.feel === 'steps' || def.id === 'stamp') continue; // held poses jump on purpose (the stamp's press: its own test)
       const [part] = planFootage({ clip: clip(), words: WORDS, effects: [effectOf('fx1', def.id, wordFor(def), wordFor(def), params)] }).parts;
       const size = { ...SIZE, axis: part.scene.join?.axis };
       for (let k = 0; k < part.frames; k += 1) {

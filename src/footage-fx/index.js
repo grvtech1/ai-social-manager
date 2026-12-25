@@ -13,7 +13,7 @@
 //     effect.page { ref, width, height }        the page picture it is on
 //     effect.box  { passage?, words: [box] }    px of that page; without a page, px of the 1080 x 1920 picture.
 //                                               A word box is as high as its text.
-//   and, for marks on the picture itself, clip.zones and clip.him (core/rules.js coverProblem).
+//   and, for marks and stamps on the picture itself, clip.zones and clip.him (core/rules.js coverProblem).
 //   sounds  [{ id, cue, frame, level }]   notes [{ id, effect, drawn, message, nearestCut? }]
 //
 // PART: one scene, drawn by runtime/ in the browser. All frames are whole frames of the video at 30 a second.
@@ -29,6 +29,7 @@
 //     notes }              sentences about this part
 //   A part with a page close-up also has inputs.page { role: 'page', ref, box } (the passage): not a video. The host
 //   loads that picture and hands it to load(part, { page }); frames the page covers need no other picture.
+//   A part with scene.stamps needs the bytes of assets/fonts/Inter_800ExtraBold.ttf: load(part, { font }).
 //
 // Worked example. clip { frames: 450, cuts: [300] }, one Zoom in on a word from 3.0 s to 3.2 s and one Whip on a word at
 // 9.9 s (test/footage-fx-plan.test.js holds it) gives these two parts (scenes left out):

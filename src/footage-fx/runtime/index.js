@@ -2,8 +2,9 @@
 //
 // createCompositor(canvas, { width, height }) -> {      the size every frame is drawn at; throws without WebGL2
 //   info,                                  { renderer, software }  software: the chip is emulated, keep moments low
-//   load(part, { page }) -> Promise,       a part of planFootage. page: the picture named by part.inputs.page, needed
-//                                          only when the part has one (a source like the others)
+//   load(part, { page, font }) -> Promise, a part of planFootage. page: the picture named by part.inputs.page, needed
+//                                          only when the part has one (a source like the others). font: the bytes of
+//                                          Inter_800ExtraBold.ttf, needed only when part.scene.stamps is there
 //   draw(k, sources, { moments }),         part frame k (0 .. frames-1) on the canvas -> { moments } it was drawn at
 //   read(into),                            the pixels just drawn, RGBA, top row first (into: width*height*4 bytes)
 //   isLost(),                              the graphics chip went away
@@ -20,6 +21,7 @@ import { frameState } from './state.js';
 const CONTEXT = { alpha: false, antialias: false, depth: false, stencil: false, preserveDrawingBuffer: true, powerPreference: 'high-performance' };
 const UNIFORMS = ['uA', 'uB', 'uSize', 'uN', 'uSharp', 'uFringed', 'uJitter', 'uView', 'uFringe', 'uAxis', 'uFinish'];
 const EMULATED = /swiftshader|llvmpipe|basic render|software/i;
+let faces = 0;
 
 function build(gl, vertex, fragment, uniforms) {
   const program = gl.createProgram();
@@ -70,15 +72,28 @@ export function createCompositor(canvas, { width, height }) {
   let part = null;
 
   const alive = () => { if (gl.isContextLost()) throw new Error('The graphics chip was lost.'); };
+  let face = null; // the stamp's lettering, handed to the page once
+  const lettering = async (bytes) => {
+    if (!bytes) throw new Error('No font for the stamp.');
+    if (!face) {
+      faces += 1;
+      const made = new FontFace(`fxStamp${faces}`, bytes, { weight: '800' }); // as asked for, never a faked bold
+      await made.load();
+      (globalThis.document ?? globalThis).fonts.add(made);
+      face = made;
+    }
+    return face.family;
+  };
 
   return {
     info: Object.freeze({ renderer, software: EMULATED.test(renderer) }),
 
-    async load(next, { page } = {}) {
+    async load(next, { page, font } = {}) {
       alive();
       if (next?.scene?.v !== 1) throw new Error('This part was planned by another version of the effects.');
       part = null;
-      paper.load(next.scene.page, page);
+      const family = next.scene.stamps ? await lettering(font) : null;
+      paper.load(next.scene, { source: page, family });
       part = next;
     },
 
@@ -111,6 +126,7 @@ export function createCompositor(canvas, { width, height }) {
       gl.uniform3f(at.uFinish, state.grain, state.dither ? 1 : 0, state.seed);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
       paper.drawMarks(part.scene, k);
+      paper.drawStamps(part.scene, k);
       return { moments: state.n };
     },
 
@@ -134,6 +150,7 @@ export function createCompositor(canvas, { width, height }) {
       Object.values(textures).forEach((texture) => gl.deleteTexture(texture));
       gl.deleteProgram(program);
       paper.close();
+      if (face) (globalThis.document ?? globalThis).fonts.delete(face);
     },
   };
 }

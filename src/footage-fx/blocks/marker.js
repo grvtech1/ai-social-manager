@@ -4,7 +4,7 @@
 export const MOST_STROKES = 40; // 28 words at most, plus a piece for every line a stroke turns on
 const OPACITY = { under: 0.82, through: 0.4 };
 
-const rgb = (hex) => [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16) / 255);
+export const rgb = (hex) => [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16) / 255);
 
 /**
  * The strokes of these marks as they stand on part frame k: `rects` [x, y, grown width, height] and `tones`

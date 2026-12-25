@@ -27,10 +27,10 @@ window.chart = (width, height) => window.picture(width, height, (u, v, x, y) => 
 });
 window.shot = (width, height, which) => window.picture(width, height, (u) => (which === 'old'
   ? [60 + Math.round(u * 180), 0, 0] : [0, 0, 60 + Math.round(u * 180)]));
-window.compositor = async (part, width, height, page) => {
+window.compositor = async (part, width, height, page, font) => {
   const { createCompositor } = await import('/fx/runtime/index.js');
   const rt = createCompositor(document.createElement('canvas'), { width, height });
-  await rt.load(part, { page });
+  await rt.load(part, { page, font: font && Uint8Array.from(atob(font), (c) => c.charCodeAt(0)) });
   return rt;
 };
 // a printed page without a font (the same everywhere): each word box is a row of dark letters on cream

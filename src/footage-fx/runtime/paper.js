@@ -1,7 +1,8 @@
-// The printed things: the page close-up (it covers the frame) and marker strokes on the picture (laid over it). Their
-// programs and pictures are made only when a part asks for them.
+// The printed things: the page close-up (it covers the frame), marker strokes and stamped words on the picture (laid
+// over it). Their programs and pictures are made only when a part asks for them.
 import { finish } from '../blocks/finish.js';
-import { marker, strokesAt } from '../blocks/marker.js';
+import { inkBlock, paintStamp, slipMatrix, stampPose } from '../blocks/ink.js';
+import { marker, rgb, strokesAt } from '../blocks/marker.js';
 import { noise } from '../blocks/noise.js';
 import { pageAt, pageBlock, paintPage } from '../blocks/page.js';
 import { VERTEX } from './shader.js';
@@ -23,8 +24,12 @@ void main() { o = vec4(finished(onDesk(point())), 1.); }`;
 const STROKES = `${HEAD}
 void main() { o = inkOver(point()); }`;
 
+const STAMP = `${HEAD}
+${inkBlock.glsl}
+void main() { o = stampOver(point()); }`;
+
 const MARKS = ['uSize', 'uFinish', 'uStroke', 'uTone', 'uInkSeed'];
-const UNIFORMS = [...MARKS, 'uSheet', 'uBack', 'uSheetSize', 'uBackSize', 'uSheetTex', 'uBackTex'];
+const UNIFORMS = [...MARKS, 'uSheet', 'uBack', 'uSheetSize', 'uBackSize', 'uSheetTex', 'uBackTex', 'uSlip', 'uSlipSize', 'uWord', 'uRed', 'uLift', 'uWordSeed'];
 const SHEET_DETAIL = 1.35; // canvas px of the passage per screen px, so the slow push never shows its pixels
 
 function canvas2d(width, height) {
@@ -61,6 +66,14 @@ export function createPaper(gl, { width, height, program }) {
   };
   const drop = () => { made.forEach((texture) => gl.deleteTexture(texture)); made.clear(); };
   let page = null;
+  let words = []; // each stamp of the part with the picture of its ink
+  const over = () => { gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.drawArrays(gl.TRIANGLES, 0, 3); gl.disable(gl.BLEND); };
+  /** Only the pixels the slip and its shadow can reach are worked on. */
+  const around = ({ box }, { scale, rise, lift }) => {
+    const reach = (Math.hypot(box.w, box.h) / 2) * scale + lift * 3.2 + 12;
+    const [x, y, f] = [box.x + box.w / 2, box.y + box.h / 2 - rise, width / 1080];
+    gl.scissor(Math.floor((x - reach) * f), Math.floor(height - (y + reach) * f), Math.ceil(2 * reach * f), Math.ceil(2 * reach * f));
+  };
 
   const lying = (scene, on) => (scene.marks ?? []).filter((mark) => mark.on === on);
   const inked = (at, marks, k) => {
@@ -77,10 +90,12 @@ export function createPaper(gl, { width, height, program }) {
   };
 
   return {
-    /** scene.page and its picture: the pictures of the close-up are painted here, once. */
-    load(scenePage, source) {
+    /** The pictures of the close-up (scene.page, from source) and of the stamps (in the font family) are painted here, once. */
+    load({ page: scenePage, stamps = [] }, { source, family }) {
       drop();
       page = null;
+      gl.activeTexture(gl.TEXTURE4);
+      words = stamps.map((stamp) => ({ stamp, ink: picture(paintStamp(stamp, { canvas: canvas2d, family })) }));
       if (!scenePage) return;
       if (!source) throw new Error('No page picture for this part.');
       const painted = paintPage(drawable(source), scenePage, { canvas: canvas2d, detail: (width / 1080) * SHEET_DETAIL });
@@ -117,10 +132,30 @@ export function createPaper(gl, { width, height, program }) {
       const used = get('strokes', STROKES);
       begin(used, scene.seed);
       inked(used.at, marks, k);
-      gl.enable(gl.BLEND);
-      gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-      gl.drawArrays(gl.TRIANGLES, 0, 3);
-      gl.disable(gl.BLEND);
+      over();
+    },
+
+    /** The stamped words, over everything else. */
+    drawStamps(scene, k) {
+      for (const { stamp, ink } of words) {
+        const pose = stampPose(stamp, k);
+        if (!pose) continue;
+        const used = get('stamp', STAMP);
+        const { at } = used;
+        begin(used, scene.seed);
+        gl.activeTexture(gl.TEXTURE4);
+        gl.bindTexture(gl.TEXTURE_2D, ink);
+        gl.uniform1i(at.uWord, 4);
+        gl.uniformMatrix3fv(at.uSlip, false, slipMatrix(stamp, pose));
+        gl.uniform2f(at.uSlipSize, stamp.box.w, stamp.box.h);
+        gl.uniform3fv(at.uRed, rgb(stamp.colour));
+        gl.uniform1f(at.uLift, pose.lift);
+        gl.uniform1ui(at.uWordSeed, stamp.seed);
+        gl.enable(gl.SCISSOR_TEST);
+        around(stamp, pose);
+        over();
+        gl.disable(gl.SCISSOR_TEST);
+      }
     },
 
     close() {

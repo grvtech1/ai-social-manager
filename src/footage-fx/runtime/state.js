@@ -2,6 +2,7 @@
 // shutter to draw, the view at each, the colour fringe and the finish. Pure, so it is tested without a browser.
 import { cameraAt } from '../blocks/camera.js';
 import { grainSigma } from '../blocks/finish.js';
+import { pressAt } from '../blocks/ink.js';
 import { slideAt } from '../blocks/join.js';
 
 export const MOST_MOMENTS = 64;
@@ -10,8 +11,16 @@ const SPACING = 1.5; // output pixels between two moments
 const FRINGE_FRAMES = 0.04; // red and blue see the picture this much apart in time (at fringe 1)
 const FRINGE_MOST = 3; // pixels at 1080 wide
 
-/** [s, tx, ty, slide] at moment t of a scene. */
-export const viewAt = (scene, t) => [...cameraAt(scene.camera, t, scene.room), scene.join ? slideAt(scene.join, t) : 0];
+/** [s, tx, ty, slide] at moment t of a scene. A stamp presses the picture a little, around where it lands. */
+export function viewAt(scene, t) {
+  const [s, tx, ty] = cameraAt(scene.camera, t, scene.room);
+  const slide = scene.join ? slideAt(scene.join, t) : 0;
+  const press = pressAt(scene.stamps, t);
+  if (press === 1) return [s, tx, ty, slide];
+  const { box } = scene.stamps.find((stamp) => pressAt([stamp], t) !== 1);
+  const [x, y] = [(box.x + box.w / 2) / 1080, (box.y + box.h / 2) / 1920];
+  return [s / press, tx + x * s * (1 - 1 / press), ty + y * s * (1 - 1 / press), slide];
+}
 
 const CORNERS = [[0, 0], [1, 0], [0, 1], [1, 1]];
 

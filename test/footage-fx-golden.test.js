@@ -27,22 +27,24 @@ const SHOTS = [
   { name: 'whip-arriving', part: part(whip('fx1', 33)), k: 8 },
   { name: 'page-marked', part: part(printed('fx1', 'page', 10, 17, ON_PAGE), printed('fx2', 'marker', 10, 14, marked)), k: 33, printed: ON_PAGE.box.words },
   { name: 'marker-on-picture', part: part(printed('fx1', 'marker', 10, 12, ON_SCREEN)), k: 30 },
+  { name: 'stamp-contact', part: part(printed('fx1', 'stamp', 10, 12, { params: { word: 'never' } })), k: 4, lettered: true },
 ];
 
+const FONT = fs.readFileSync(new URL('../assets/fonts/Inter_800ExtraBold.ttf', import.meta.url)).toString('base64');
 const farShare = (a, b) => a.reduce((n, v, i) => n + (i % 4 !== 3 && Math.abs(v - b[i]) > 8 ? 1 : 0), 0) / ((a.length / 4) * 3);
 
 test('golden pictures on the software path', { skip: noBrowser, timeout: 100_000 }, async (t) => {
   const page = await openPage(t);
   for (const shot of SHOTS) {
     await t.test(shot.name, async () => {
-      const png = await page(async ({ part, k, printed }) => {
-        const rt = await window.compositor(part, 270, 480, printed && window.printed(part.scene.page, printed));
+      const png = await page(async ({ part, k, printed, font }) => {
+        const rt = await window.compositor(part, 270, 480, printed && window.printed(part.scene.page, printed), font);
         const sources = part.hook === 'over' ? { a: window.chart(270, 480), b: window.shot(270, 480, 'new') } : { a: window.chart(270, 480) };
         rt.draw(k, sources);
         const out = await window.toPng(rt.read(), 270, 480);
         rt.close();
         return out;
-      }, shot);
+      }, { ...shot, font: shot.lettered ? FONT : null });
       const file = path.join(DIR, `${shot.name}.png`);
       if (process.env.UPDATE_GOLDEN) fs.writeFileSync(file, Buffer.from(png, 'base64'));
       const [now, kept] = await page(async (both) => Promise.all(both.map((text) => window.fromPng(text))), [png, fs.readFileSync(file).toString('base64')]);

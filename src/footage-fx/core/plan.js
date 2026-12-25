@@ -31,7 +31,7 @@ function spanOf(anchor, words) {
 const isBig = ({ big }, params) => (typeof big === 'boolean' ? big : !Object.entries(big.unless).every(([name, value]) => params[name] === value));
 
 /** One effect alone: { drawn } or { refuse, nearestCut? }. */
-function planOne(effect, { clip, words, face, effects }) {
+function planOne(effect, { clip, words, face, around, effects }) {
   const { def, params, refuse } = readEffect(effect, effects);
   if (refuse) return { refuse };
   const { recipe } = def;
@@ -44,7 +44,7 @@ function planOne(effect, { clip, words, face, effects }) {
   const blocked = noPlace(recipe.hook, span.start, clip);
   if (blocked) return { refuse: blocked };
   const key = `${effect.id}|${effect.anchor.takeId}|${effect.anchor.firstWord}`;
-  const made = compileEffect(recipe, params, { span, clip, face, key, given: { page: effect.page, box: effect.box } });
+  const made = compileEffect(recipe, params, { span, clip, face, key, given: { page: effect.page, box: effect.box, around } });
   if (made.refuse) return made;
   return { drawn: { ...made, id: effect.id, effect: effect.effect, hook: recipe.hook, big: isBig(recipe, params) } };
 }
@@ -71,7 +71,7 @@ function inputsOf(hook, { startFrame, frames, change, sheet }) {
   };
 }
 
-/** The printed things of a group, in frames of the part: { page?, marks? } of the scene. */
+/** The printed things of a group, in frames of the part: { page?, marks?, stamps? } of the scene. */
 function printedOf(tracks, startFrame, colours) {
   const sheet = tracks.find((t) => t.place === 'page');
   const marks = tracks.filter((t) => t.place === 'front').map((t) => ({
@@ -81,8 +81,10 @@ function printedOf(tracks, startFrame, colours) {
     seed: t.seed,
     segments: markSegments({ boxes: t.boxes, words: t.words, startFrame, step: t.step, stroke: t.stroke }),
   }));
+  const stamps = tracks.filter((t) => t.place === 'stamp').map(({ place: _place, at, colour, ...rest }) => ({ ...rest, at: at - startFrame, colour: colours[colour] }));
   const { place: _place, ref: _ref, source: _source, words: _words, reflowed: _reflowed, at, ...shown } = sheet ?? {};
-  return { sheet, printed: { ...(sheet ? { page: { ...shown, at: at - startFrame } } : {}), ...(marks.length ? { marks } : {}) } };
+  const printed = { ...(sheet ? { page: { ...shown, at: at - startFrame } } : {}), ...(marks.length ? { marks } : {}), ...(stamps.length ? { stamps } : {}) };
+  return { sheet, printed };
 }
 
 function partOf(group, { clip, sounds, colours }) {
@@ -132,7 +134,7 @@ function partOf(group, { clip, sounds, colours }) {
 
 const noteOf = ({ id, effect }, drawn, message, extra = {}) => ({ id, effect, drawn, message, ...extra });
 
-const isPage = (effect, registry) => Object.hasOwn(registry, effect.effect) && registry[effect.effect].recipe.tracks[0].place === 'page';
+const placeOf = (effect, registry) => (Object.hasOwn(registry, effect.effect) ? registry[effect.effect].recipe.tracks[0].place : null);
 
 /** A marker on a page follows the page that is up when it is drawn: its boxes move to where those words lie there. */
 function linked(item, pages) {
@@ -150,7 +152,7 @@ function linked(item, pages) {
 
 /** Plans these effects and adds them to the ones already drawn: { drawn, notes }. */
 function admit(effects, before, { clip, words, face, busy, registry }) {
-  const planned = effects.map((effect) => ({ effect, ...planOne(effect, { clip, words, face, effects: registry }) }));
+  const planned = effects.map((effect) => ({ effect, ...planOne(effect, { clip, words, face, around: before, effects: registry }) }));
   const notes = planned.filter((p) => p.refuse).map((p) => noteOf(p.effect, false, p.refuse, p.nearestCut === undefined ? {} : { nearestCut: p.nearestCut }));
   const drawn = [...before];
   for (const made of planned.flatMap((p) => (p.drawn ? [p.drawn] : [])).sort((a, b) => a.startFrame - b.startFrame)) {
@@ -166,17 +168,22 @@ export function planFootage({ clip, words, effects = [], face = FACE, busy = [],
   const facts = { presenter: true, cuts: [], zooms: [], pages: [], splits: [], soundFrames: [], ...clip };
   const given = { words, face, busy, registry };
   // pages first: where one begins and ends the picture changes, for every other effect
-  const first = admit(effects.filter((e) => isPage(e, registry)), [], { ...given, clip: facts });
+  const [pages, stamps, others] = [(p) => p === 'page', (p) => p === 'stamp', (p) => p !== 'page' && p !== 'stamp']
+    .map((is) => effects.filter((e) => is(placeOf(e, registry))));
+  const first = admit(pages, [], { ...given, clip: facts });
   const edges = first.drawn.flatMap((p) => [p.startFrame, p.startFrame + p.frames]).filter((f) => f < facts.frames);
   const cuts = [...new Set([...facts.cuts, ...edges])].sort((a, b) => a - b);
-  const then = admit(effects.filter((e) => !isPage(e, registry)), first.drawn, { ...given, clip: { ...facts, cuts } });
-  const drawn = [...then.drawn].sort((a, b) => a.startFrame - b.startFrame);
+  const then = admit(others, first.drawn, { ...given, clip: { ...facts, cuts } });
+  // stamps last: each one is placed around what is already on screen with it
+  const last = admit(stamps, then.drawn, { ...given, clip: { ...facts, cuts } });
+  const drawn = [...last.drawn].sort((a, b) => a.startFrame - b.startFrame);
 
   const sounds = oneSoundAtATime(drawn.flatMap((p) => p.sounds.map((s) => ({ id: p.id, ...s }))), facts.soundFrames);
   const built = grouped(drawn).map((group) => partOf(group, { clip: facts, sounds, colours: inks(colours) }));
   const notes = [
     ...first.notes,
     ...then.notes,
+    ...last.notes,
     ...drawn.filter((p) => p.note).map((p) => noteOf(p, true, p.note)),
     ...built.flatMap((b) => (b.together ? [b.together] : [])),
     ...warnings(drawn, busy).map((w) => noteOf(drawn.find((p) => p.id === w.id), true, w.message)),
