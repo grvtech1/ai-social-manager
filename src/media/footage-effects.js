@@ -39,7 +39,7 @@ export function hardEdges(overlays, changes) {
     const cutOut = changes.includes(end);
     if (!cutIn && !cutOut) return o;
     const start = cutIn ? Math.ceil((first * 1000) / FPS + 0.001) / 1000 : o.start;
-    const hard = { ...(cutIn ? { in: first } : {}), ...(cutOut ? { out: end } : {}) };
+    const hard = { ...(cutIn ? { in: first } : {}), ...(cutOut ? { out: end } : {}), span: [o.start, o.end] };
     return { ...o, start, end: start + (end - first - 0.25) / FPS, ...(cutIn ? { fadeIn: false } : {}), hard };
   });
 }

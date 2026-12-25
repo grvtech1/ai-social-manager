@@ -96,7 +96,7 @@ test('beside a whip a page has no slide: full on the frame it arrives, gone on t
   assert.deepEqual(overlayFrames(sliding), { first: 36, end: 60 });
   const hard = hardEdges(OVERLAYS, [36, 60]);
   assert.equal(hard[0], card0, 'an overlay away from the change is left as it was');
-  assert.deepEqual([hard[1].fadeIn, hard[1].hard], [false, { in: 36, out: 60 }]);
+  assert.deepEqual([hard[1].fadeIn, hard[1].hard], [false, { in: 36, out: 60, span: [1.2, 2] }]);
   assert.deepEqual(OVERLAYS[1], sliding, 'the list handed in is not changed');
   assert.equal(sliding.hard, undefined);
   const soft = await composed('soft');
@@ -106,6 +106,9 @@ test('beside a whip a page has no slide: full on the frame it arrives, gone on t
     if (changes.includes(36)) assert.deepEqual([bluish(frames[35]), bluish(frames[36])], [false, true]);
     if (changes.includes(60)) assert.deepEqual([bluish(frames[59]), bluish(frames[60])], [true, false]);
     assert.equal(bluish(frames[48]), true);
+    // the side with no whip slides as it did, frame for frame
+    const kept = changes.length === 2 ? [] : changes.includes(36) ? [50, 52, 54, 56, 58, 59, 60] : [36, 37, 39, 41, 43, 45];
+    for (const n of kept) assert.ok(mean(frames[n], soft.frames[n]) <= 1.5, `frame ${n}, changes ${changes}: ${mean(frames[n], soft.frames[n]).toFixed(1)}`);
   }
 });
 

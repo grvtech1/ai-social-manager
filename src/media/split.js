@@ -345,20 +345,26 @@ const ease = (p) => `if(lt(${p}\\,0.5)\\,4*pow(${p}\\,3)\\,1-pow(2-2*${p}\\,3)/2
  * An FFmpeg expression of t: 0 outside [a, b], else 1, eased up from 0 over its first SLIDE s (`rise`) and
  * back down over its last (`fall`). Without either it simply cuts in and out.
  */
-const slideOf = (a, b, { rise = true, fall = true } = {}) => {
+const slideOf = (a, b, { rise = true, fall = true, seconds = null } = {}) => {
   const on = `between(t\\,${a.toFixed(3)}\\,${b.toFixed(3)})`;
-  const d = slideFor(a, b, rise && fall).toFixed(3);
+  const d = (seconds ?? slideFor(a, b, rise && fall)).toFixed(3);
   const ends = [rise ? `(t-${a.toFixed(3)})/${d}` : null, fall ? `(${b.toFixed(3)}-t)/${d}` : null].filter(Boolean);
   if (!ends.length) return on;
   return `${on}*${ease(`clip(${ends.length === 2 ? `min(${ends[0]}\\,${ends[1]})` : ends[0]}\\,0\\,1)`)}`;
 };
 
-/** An overlay's own slide; a hard side has none, and is open half a frame before the frame it changes on. */
-const slideOfOverlay = ({ start, end, hard = {} }, ends) => slideOf(
-  hard.in === undefined ? start : (hard.in - 0.5) / FPS,
-  hard.out === undefined ? end : (hard.out - 0.5) / FPS,
-  { rise: ends.rise && hard.in === undefined, fall: ends.fall && hard.out === undefined },
-);
+/**
+ * An overlay's own slide. A hard side has none and is open half a frame before the frame it changes on; the other side
+ * slides exactly as it would have (`hard.span`: the overlay's times before it was made hard).
+ */
+function slideOfOverlay({ start, end, hard = {} }, ends) {
+  const [from, to] = hard.span ?? [start, end];
+  return slideOf(
+    hard.in === undefined ? from : (hard.in - 0.5) / FPS,
+    hard.out === undefined ? to : (hard.out - 0.5) / FPS,
+    { rise: ends.rise && hard.in === undefined, fall: ends.fall && hard.out === undefined, seconds: slideFor(from, to, ends.rise && ends.fall) },
+  );
+}
 
 /**
  * The colour tags of `file` as a filter. A drawn part holds the same numbers as the picture it was drawn from, so it is
