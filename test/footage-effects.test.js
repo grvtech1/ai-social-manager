@@ -6,6 +6,10 @@ import { settingsFor } from './helpers.js';
 import { scenario } from './insert-draw-scenarios.js';
 import { addVersion, currentVersion } from '../src/content/store.js';
 import { createHandlers } from '../src/jobs/handlers.js';
+import { windowFixture } from './editor-window-fixture.js';
+import { windowRequest } from '../src/content/editor-window-preview.js';
+import { getEditorDraft } from '../src/content/edit-drafts.js';
+import { nowIso } from '../src/core/util.js';
 import { renderFingerprints } from '../src/media/render.js';
 import { INTERMEDIATE } from '../src/media/render-files.js';
 import { busyOf, changesOfPicture, drawFootage, footageFingerprint, footageNotes, footageSoundTimes, footageState } from '../src/media/footage-effects.js';
@@ -106,4 +110,27 @@ test('the drawn parts are cleared with the other working files', () => {
   assert.ok(INTERMEDIATE.test('fx-under-57-gpu.mp4'));
   assert.ok(INTERMEDIATE.test('fx-over-147-sw.mp4'));
   assert.ok(!INTERMEDIATE.test('final.mp4'));
+});
+
+test('a section preview has its own key once its effects are drawn, and the same one without any', () => {
+  const f = windowFixture();
+  const key = (on, rev) => windowRequest(f.db, switched(f.settings, on), f.item.id, { rev, from: 3, length: 9 }).requestKey;
+  assert.equal(key(true, f.rev), key(false, f.rev), 'no effect: the switch moves no saved key');
+  const version = currentVersion(f.db, f.item.id);
+  addVersion(f.db, f.item.id, { ...version.package, editSettings: { ...version.package.editSettings, effects: [{ ...ZOOM, anchor: { ...ZOOM.anchor, sceneId: 'ctx' } }] } }, { createdBy: 'test' });
+  f.db.run('DELETE FROM edit_drafts WHERE content_id = ?', f.item.id); // a fresh draft on the version with the effect
+  const rev = getEditorDraft(f.db, f.item.id).rev;
+  assert.notEqual(key(true, rev), key(false, rev));
+});
+
+test('Edit is told what the last render left out, only for an effect still as it was rendered', () => {
+  const s = withEffect();
+  const version = currentVersion(s.db, s.item.id);
+  const notes = () => getEditorDraft(s.db, s.item.id).effectNotes;
+  assert.equal(notes(), undefined);
+  const left = { id: 'fx1', effect: 'zoom', drawn: false, message: 'A full-screen page covers this, so the effect is not drawn.' };
+  s.db.run("INSERT INTO renders (id, content_id, version_id, status, fingerprint, dir, created_at, timings_json) VALUES ('rnd_fx', ?, ?, 'succeeded', 'f', 'd', ?, ?)", s.item.id, version.id, nowIso(), JSON.stringify({ footageNotes: [left] }));
+  assert.deepEqual(notes(), [left]);
+  addVersion(s.db, s.item.id, { ...version.package, editSettings: { effects: [{ ...ZOOM, params: { size: 'soft' } }] } }, { createdBy: 'test' });
+  assert.equal(notes(), undefined, 'another version: its own render has not spoken yet');
 });
