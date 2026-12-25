@@ -3,7 +3,7 @@
 import { createRedraw } from '../../core/redraw.js';
 import { fmt } from '../../strings/en.js';
 import { COM } from '../../strings/en.comments.js';
-import { headline, mainButton, replyProblem, tabsOf, ageOfLook, hashOf } from './comments.model.js';
+import { headline, mainButton, replyProblem, tabsOf, ageOfLook } from './comments.model.js';
 import { PAGE, headView, tabsView, trayView, loadingView, failedView, emptyView, noteView, leaveView, moreView } from './comments.view.js';
 import { sheetView, countText } from './sheet.view.js';
 import { compareView } from './compare.flow.js';
@@ -80,7 +80,7 @@ export function mountDesk(view, { controller, session, win = window }) {
     if (!inside) return;
     const again = !moved && key ? sheetSlot.querySelector(`[data-focus="${key}"]`) : null;
     const target = again ?? sheetSlot.querySelector('[data-focus="main"]') ?? $('cm-sheet-h');
-    target?.focus({ preventScroll: !moved });
+    target?.focus({ preventScroll: true });
     if (caret && again) again.setSelectionRange(...caret);
   }
 
@@ -98,12 +98,6 @@ export function mountDesk(view, { controller, session, win = window }) {
     line.animation ??= line.animate([{ transform: `scaleX(${wait.left / SEND_DELAY_MS})` }, { transform: 'scaleX(0)' }], { duration: Math.max(1, wait.left), fill: 'forwards' });
     if (session.asking()) line.animation.pause();
     else if (line.animation.playState === 'paused') line.animation.play();
-  }
-
-  function address() {
-    const { state } = controller;
-    const hash = hashOf({ cat: state.cat, id: shownId() });
-    if (win.location.hash !== hash && win.location.hash.startsWith('#/comments')) win.history.replaceState(win.history.state, '', hash);
   }
 
   function paint() {
@@ -140,7 +134,6 @@ export function mountDesk(view, { controller, session, win = window }) {
     const asked = session.asking();
     if (draw.ask(asked ? String(leaveView()) : '') && asked) $('cm-ask-slot').querySelector('[data-focus="leave-no"]')?.focus();
     draw.more(state.status === 'loading' ? '' : String(moreView()));
-    address();
     tick();
   }
 

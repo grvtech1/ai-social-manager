@@ -1,7 +1,5 @@
 // App v5 Comments: the presses, the keys and the browser's own signals. One place, so every listener is taken off again with the screen.
-import { parseHash } from '../../../v2/core/route-parse.js';
 import { createWriteGuard } from '../../core/write-guard.js';
-import { viewOf, hashOf } from './comments.model.js';
 
 const GUARDED = new Set(['main', 'there', 'not-there', 'ignore', 'later']);
 const REFRESH_GAP_MS = 5_000;
@@ -17,8 +15,9 @@ export function listen({ view, win, controller: c, session, narrow, paint, typed
   const currentId = () => shownId() ?? c.look().item?.id ?? null;
 
   function open(id) {
-    // On a phone the sheet is the next page, so the browser's Back brings the pile again.
-    if (narrow.matches && !c.state.open) win.history.pushState({ cm: 'sheet' }, '', hashOf({ cat: c.state.cat, id }));
+    // On a phone the sheet is the next page, so the browser's Back brings the pile again. The address itself is not changed: the router
+    // walks back to the address it showed when it asks him something, and must find it as it was.
+    if (narrow.matches && !c.state.open) win.history.pushState({ cm: 'sheet', id }, '');
     c.select(id);
     if (!narrow.matches) return;
     win.scrollTo({ top: 0 });
@@ -72,6 +71,7 @@ export function listen({ view, win, controller: c, session, narrow, paint, typed
   on(view, 'compositionend', (ev) => { composing(false); if (ev.target.id === 'cm-text') typed(ev.target); });
 
   on(doc, 'keydown', (ev) => {
+    if (session.asking() && ev.key === 'Escape') { session.answerLeave(false); return; } // Escape = stay
     if (ev.ctrlKey || ev.metaKey || ev.altKey || ev.repeat || session.asking() || view.querySelector('#cm-desk').hidden) return;
     if (ev.target.closest?.(TYPING) || ev.target.closest?.('header')) return;
     const key = ev.key.length === 1 ? ev.key.toLowerCase() : ev.key;
@@ -100,12 +100,8 @@ export function listen({ view, win, controller: c, session, narrow, paint, typed
     if (!narrow.matches) focusSlip();
   });
 
-  on(win, 'popstate', () => {
-    const at = parseHash(win.location.hash);
-    if (at?.name !== 'comments') return;
-    const next = viewOf(at.params);
-    if (next.view) return;
-    Object.assign(c.state, { cat: next.cat, id: next.id ?? c.state.id, open: Boolean(next.id) });
+  on(win, 'popstate', (ev) => {
+    Object.assign(c.state, ev.state?.cm === 'sheet' ? { id: ev.state.id, open: true } : { open: false });
     paint();
   });
   const again = () => {

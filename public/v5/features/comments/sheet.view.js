@@ -48,7 +48,7 @@ function waitView(wait, id) {
   if (wait.phase !== 'wait') return html`<div class="cm-wait"><p class="cm-wait-n">${COM.wait.sending}</p></div>`;
   return html`<div class="cm-wait"><p class="cm-wait-n" data-count="${id}">${fmt(COM.wait.count, { n: wait.seconds })}</p>
     <div class="cm-track" aria-hidden="true"><i id="cm-shrink" data-left="${wait.left}"></i></div>
-    <button type="button" class="btn y cm-main" data-act="undo-send" data-focus="main">${COM.wait.undo}</button></div>`;
+    <button type="button" class="btn y cm-main" data-act="undo-send" data-id="${id}" data-focus="main">${COM.wait.undo}</button></div>`;
 }
 
 /** The last try may already be on the platform: he looks, then answers. No main button, so Enter cannot answer it. */
