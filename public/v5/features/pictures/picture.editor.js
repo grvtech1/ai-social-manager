@@ -146,7 +146,7 @@ export function createEditor({ id, raw, put, check, timers, keeper, onChange = (
     if (!next.job) saver.drawn();
     if (saver.unsaved()) return;
     saved = base;
-    if (work && sameDoc(work, base)) return;
+    if (work && sameDoc(work, base)) return; // the same text to the app (it trims, it gives ids): what he typed stays in the box as he typed it
     work = base;
     typedRaw = {};
     history = commit(history ?? startHistory(base), base);

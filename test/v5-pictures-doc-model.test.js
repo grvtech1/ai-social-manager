@@ -121,3 +121,13 @@ test('restoreDoc brings back text kept in the browser over the saved document, f
   assert.equal(restoreDoc(d, (f) => (f === 'caption' ? { text: 'Kept', serverChanged: true } : null)).serverChanged, true);
   assert.equal(restoreDoc(d, (f) => (f === 'hashtags' ? { text: '#no-way', serverChanged: false } : null)).doc.hashtags.join(), '#AI,#Tools', 'tags that are not allowed are not brought back');
 });
+
+test('sameDoc is "the same to the server": spaces around a line or the caption and a slide id the server gave do not make a different document', () => {
+  const a = docOf(raw());
+  assert.equal(sameDoc(a, setCaption(a, `${a.caption} \n`)), true, 'the server trims the caption');
+  assert.equal(sameDoc(a, setField(a, 0, 'hook', ` ${a.slides[0].hook}  `)), true, 'and every line');
+  const withIds = { ...a, slides: a.slides.map((s, i) => ({ id: `s${i + 1}`, ...s })) };
+  assert.equal(sameDoc(a, withIds), true, 'a slide that had no id gets one');
+  assert.equal(sameDoc(a, setCaption(a, `${a.caption} more`)), false, 'a real change is still a change');
+  assert.equal(sameDoc(a, setField(a, 0, 'hook', 'Not the same hook')), false);
+});

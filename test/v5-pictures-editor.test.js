@@ -16,6 +16,10 @@ const slides = () => [
 ];
 const rawOf = (over = {}, spec = {}) => ({ id: 'ip_e1', state: 'review', specHash: 'h0', importStatus: null, job: null, spec: { slides: slides(), caption: 'Caption', hashtags: ['#AI'], ...spec }, ...over });
 
+/** What the real server does to a saved document (src/imageposts/spec.js): every line and the caption trimmed, a slide without an id given one. */
+const trimmed = (v) => (typeof v === 'string' ? v.trim() : Array.isArray(v) ? v.map(trimmed) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, trimmed(x)])) : v);
+const serverDoc = (doc) => ({ slides: doc.slides.map((s, i) => ({ id: `s${i + 1}`, ...trimmed(s) })), caption: doc.caption.trim(), hashtags: doc.hashtags });
+
 function storage() {
   const map = new Map();
   return { map, get length() { return map.size; }, key: (i) => [...map.keys()][i] ?? null, getItem: (k) => (map.has(k) ? map.get(k) : null), setItem: (k, v) => map.set(k, String(v)), removeItem: (k) => map.delete(k) };
@@ -34,7 +38,7 @@ function rig({ raw = rawOf(), store = storage(), c = clock(), world = null } = {
     if (verdict instanceof Error) throw verdict;
     if (expectedHash !== app.raw.specHash) throw Object.assign(new Error('This post changed since you opened it'), { status: 409, code: 'conflict' });
     const specHash = `h${app.puts.length}`;
-    app.raw = { ...app.raw, specHash, state: app.raw.state === 'approved' ? 'generating' : app.raw.state, job: { type: 'imagepost.make', status: 'running' }, spec: { ...app.raw.spec, slides: doc.slides, caption: doc.caption, hashtags: doc.hashtags } };
+    app.raw = { ...app.raw, specHash, state: app.raw.state === 'approved' ? 'generating' : app.raw.state, job: { type: 'imagepost.make', status: 'running' }, spec: { ...app.raw.spec, ...serverDoc(doc) } };
     return { specHash, drawing: true };
   };
   const check = async () => ({ doc: { slides: app.raw.spec.slides, caption: app.raw.spec.caption, hashtags: app.raw.spec.hashtags }, hash: app.raw.specHash });
@@ -347,4 +351,23 @@ test('the view says which slides have text but no picture yet, only when the pic
   assert.equal(drawing.editor.view().slide.missing, null, 'drawn again: nothing is missing, it is on its way');
   const none = rig({ raw: rawOf({ slideFiles: [{ n: 1, jpg: 'https://elsewhere.example/1.jpg' }] }) });
   assert.equal(none.editor.view().slide.missing, null, 'a picture that is not the app\u2019s own does not count, and no pictures means no claim');
+});
+
+test('what he typed stays in the box after the save: the server trims it, the box keeps his trailing space and new line, and nothing is redrawn', async () => {
+  const r = rig();
+  r.editor.open();
+  r.editor.show(1);
+  r.editor.type.caption('Caption ek do teen \n');
+  r.editor.type.field(1, 'heading', 'Naya heading ');
+  await settle(r.c);
+  r.events.length = 0;
+  finishDraw(r); // the page reads the post again: the app holds the trimmed text
+  assert.equal(r.app.raw.spec.caption, 'Caption ek do teen', 'the app trimmed it');
+  assert.equal(r.editor.view().caption.text, 'Caption ek do teen \n', 'the box keeps what he typed');
+  assert.equal(r.editor.view().slide.fields.find((f) => f.key === 'heading').value, 'Naya heading ');
+  assert.equal(r.events.filter((k) => k === 'full').length, 0, 'the page is not redrawn over the box he is typing in');
+  r.editor.type.caption('Caption ek do teen \nchaar');
+  await settle(r.c);
+  assert.equal(r.app.puts.length, 2);
+  assert.equal(r.app.puts[1].doc.caption, 'Caption ek do teen \nchaar', 'the next word is not stuck to the last');
 });

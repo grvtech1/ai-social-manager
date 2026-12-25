@@ -25,7 +25,10 @@ export function docOf(raw) {
 // Same value whatever the order of the keys: the text is compared, not the object.
 const stable = (v) => (Array.isArray(v) ? `[${v.map(stable).join(',')}]` : v && typeof v === 'object'
   ? `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${stable(v[k])}`).join(',')}}` : JSON.stringify(v ?? null));
-export const sameDoc = (a, b) => stable(a) === stable(b);
+// What the server does to a saved document: every line and the caption trimmed, a slide that had no id given one. Two documents that differ only so are one.
+const trimmedDeep = (v) => (typeof v === 'string' ? v.trim() : Array.isArray(v) ? v.map(trimmedDeep) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, trimmedDeep(x)])) : v);
+const asServerHolds = (d) => (d && Array.isArray(d.slides) ? { ...d, slides: d.slides.map(({ id, ...rest }) => trimmedDeep(rest)), caption: String(d.caption ?? '').trim() } : d);
+export const sameDoc = (a, b) => stable(asServerHolds(a)) === stable(asServerHolds(b));
 
 /** What a field holds as one string (a list is one line each). */
 export const valueOf = (slide, field) => (field.list ? (Array.isArray(slide?.[field.key]) ? slide[field.key] : []).join('\n') : String(slide?.[field.key] ?? ''));
