@@ -2,8 +2,14 @@
 // the Facebook cut, the storyboard (made by a job, approved here) and the recording card.
 import { mediaUrl, ok, readJson } from './http.js';
 import { paths } from '../config.js';
-import { currentVersion } from '../content/store.js';
+import { currentVersion, getItem } from '../content/store.js';
 import { approveStoryboard } from '../content/storyboard-job.js';
+import { planView } from '../content/storyboard-view.js';
+import { finishedReelOf } from '../content/finished-reel.js';
+import { isWorking } from '../content/working.js';
+import { aiClipChoices } from '../cloud/ai-clips.js';
+import { engineOf } from '../cloud/ai-clips-rules.js';
+import { voiceOf } from '../looks/make-voice.js';
 import { onStoryboardApproved } from '../content/full-ai.js';
 import { evidenceByIds } from '../research/evidence.js';
 import { claimProof, dateConflicts, quoteCardProof } from '../scripting/fact-proof.js';
@@ -13,7 +19,7 @@ import { recordingCard, recordingCardMarkdown } from '../scripting/recording-car
 import { enqueue } from '../jobs/queue.js';
 import { CHAT_MAX, quickLayout } from '../content/edit-chat.js';
 import { movePoint, removePoint } from '../content/point-order.js';
-import { setCardStyle, setLook, setSplitOrder } from '../content/presenter-actions.js';
+import { LOCKED, setCardStyle, setLook, setSplitOrder, waitingFor } from '../content/presenter-actions.js';
 import { cardStyleId, CARD_STYLE_LABELS } from '../media/card-style.js';
 import { latestPreview, previewAllowed } from '../content/preview-job.js';
 import { conflict, invalid } from '../core/errors.js';
@@ -46,23 +52,44 @@ function pointView(db, pkg, scene, index) {
   };
 }
 
+/** The AI clips approving would ask for (the ones the approval starts on Kaggle), for a video that has an AI clips engine. */
+function clipsAsked(db, settings, id, pkg) {
+  if (!pkg.fullAi?.aiClipsEngine) return null;
+  const engine = engineOf(pkg.fullAi.aiClipsEngine);
+  return { engine: engine.key, label: engine.label, count: aiClipChoices(db, settings, id).points.filter((p) => p.suggested && !p.blocked).length };
+}
+
 export function registerStoryboard(router, ctx) {
   const { db, secrets, getSettings } = ctx;
-  const script = (id) => {
+  const versionOf = (id) => {
     const version = currentVersion(db, id);
     if (!version) throw conflict('There is no script yet');
-    return version.package;
+    return version;
   };
+  const script = (id) => versionOf(id).package;
 
   router.get('/api/content/:id/storyboard', (req, res, { id }) => {
     const settings = getSettings();
-    const pkg = script(id);
+    const version = versionOf(id);
+    const pkg = version.package;
+    const view = planView({
+      pkg, versionId: version.id, voice: voiceOf(db, paths.data, id, pkg), wordsPerSecond: settings.production.wordsPerSecond,
+      clips: clipsAsked(db, settings, id, pkg), waitsFor: waitingFor(db, settings, id, pkg),
+    });
+    const { scenes, versionId, ...plan } = view;
+    const state = getItem(db, id).state;
     const byId = Object.fromEntries(evidenceByIds(db, pkg.sources.map((s) => s.evidenceId).filter(Boolean)).map((e) => [e.id, e]));
     const job = db.get("SELECT id, status, last_error, result_json, created_at, finished_at FROM jobs WHERE type = 'content.storyboard' AND json_extract(payload_json, '$.contentId') = ? ORDER BY created_at DESC LIMIT 1", id);
     const chat = db.get("SELECT status, last_error, result_json, payload_json, finished_at, created_at FROM jobs WHERE type = 'content.edit_chat' AND json_extract(payload_json, '$.contentId') = ? ORDER BY created_at DESC LIMIT 1", id);
     ok(res, {
-      storyboard: pkg.storyboard ? { madeAt: pkg.storyboard.madeAt, by: pkg.storyboard.by, approvedAt: pkg.storyboard.approvedAt } : null,
-      points: pkg.scenes.map((s, i) => pointView(db, pkg, s, i)),
+      versionId,
+      // approvedAt is null once the plan changed after its approval (the older screen then offers Approve again); `outdated` says so.
+      storyboard: pkg.storyboard ? { madeAt: pkg.storyboard.madeAt, by: pkg.storyboard.by, approvedAt: plan.approved ? pkg.storyboard.approvedAt : null, outdated: plan.outdated } : null,
+      points: pkg.scenes.map((s, i) => ({ ...pointView(db, pkg, s, i), ...scenes[i] })),
+      // The plan as the picture-plan screen needs it: approval state, total seconds, the check of scene 1, what approving starts.
+      plan,
+      video: { locked: LOCKED.has(state) ? state : null, working: isWorking(db, id), finished: Boolean(finishedReelOf(db, version.id)) },
+      canWrite: !req.viaPhone,
       // Half-screen points: which half he takes (this video's choice, else Setup's), and whether it is this video's own.
       splitOrder: { now: pkg.presenter?.splitOrder ?? settings.presenter.splitOrder, own: Boolean(pkg.presenter?.splitOrder), presenter: pkg.presenter?.mode ?? 'none' },
       // His camera clip's look (Phase 3): polish or as recorded; only a camera clip in his own room has one.
@@ -96,11 +123,12 @@ export function registerStoryboard(router, ctx) {
   });
 
   router.post('/api/content/:id/storyboard/approve', async (req, res, { id }) => {
+    const { versionId } = await readJson(req);
     const pkg = currentVersion(db, id)?.package ?? null;
     // Full-AI items (mode=none + fullAi.aiClipsEngine set): save the approval without queueing a
     // plain render; onStoryboardApproved decides whether AI clips or a render follow.
     if (pkg?.fullAi?.aiClipsEngine) {
-      const result = approveStoryboard(db, getSettings(), id, { skipRender: true });
+      const result = approveStoryboard(db, getSettings(), id, { skipRender: true, versionId });
 
       // Phone: save the approval but do not dispatch AI clips — Kaggle GPU is laptop-only.
       if (req.viaPhone) {
@@ -125,13 +153,13 @@ export function registerStoryboard(router, ctx) {
         return ok(res, { ...result,queued:null,waitingFor:'visuals',message:`AI clips could not start: ${String(err?.message ?? 'unknown error').slice(0,150)}. Select replacement visuals or retry.` });
       }
     }
-    return ok(res, approveStoryboard(db, getSettings(), id));
+    return ok(res, approveStoryboard(db, getSettings(), id, { versionId }));
   });
 
   // The storyboard's buttons: where a point plays, a point moved earlier or later, a point taken out.
   router.put('/api/content/:id/storyboard/:sceneId/layout', async (req, res, { id, sceneId }) => {
     const b = await readJson(req);
-    ok(res, await quickLayout({ db, settings: getSettings(), contentId: id, sceneId, layout: String(b.layout ?? '') }));
+    ok(res, await quickLayout({ db, settings: getSettings(), contentId: id, sceneId, layout: String(b.layout ?? ''), versionId: b.versionId }));
   });
   // Which half he takes on the half-screen points of this video (18 Oct): you on top, or the clip on top.
   router.put('/api/content/:id/split-order', async (req, res, { id }) => {
