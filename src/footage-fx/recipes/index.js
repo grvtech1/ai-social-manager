@@ -2,6 +2,7 @@
 import push from './push.js';
 import snap from './snap.js';
 import stamp from './stamp.js';
+import tear from './tear.js';
 import marker from './marker.js';
 import page from './page.js';
 import whip from './whip.js';
@@ -12,4 +13,4 @@ const frozen = (value) => {
   return Object.freeze(value);
 };
 
-export const RECIPES = frozen({ zoom, push, snap, whip, page, marker, stamp });
+export const RECIPES = frozen({ zoom, push, snap, whip, tear, page, marker, stamp });
