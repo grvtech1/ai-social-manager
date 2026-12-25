@@ -6,7 +6,7 @@
 // equal to the server; the overshoot past a cut seam is measured (limit 40 ms; requestVideoFrameCallback only if this goes over).
 // Screenshots only when ASM_SHOTS_DIR is set: edit-cuts-1440, edit-cuts-390, edit-draft-undo-redo-1440, edit-draft-undo-redo-390, edit-reset-dialog-1440,
 // edit-save-failed-1440, edit-save-failed-390, edit-ai-voice-1440, edit-finished-reel-1440.
-import { after, before, describe, it } from 'node:test';
+import { after, afterEach, before, beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -179,6 +179,16 @@ describe('v5 Edit: instant and smooth, in the browser', { skip }, () => {
     await send('Network.enable');
     await send('Network.setCookie', { name: SESSION_COOKIE, value: server.key, url: base, httpOnly: true, sameSite: 'Strict' });
     await send('Network.setCookie', { name: 'ui', value: '3', url: base, httpOnly: true, sameSite: 'Strict' });
+  });
+
+  // One red test never colours the rest: after each test the page lets go of what a test may have left (held requests, an open dialog or menu), and three reds in a row
+  // stop the file (the cases after them are skipped with the reason), so a broken page state is not run into 40 more failures.
+  let redInARow = 0;
+  beforeEach((t) => { if (redInARow >= 3) t.skip('three tests in a row were red: the rest of the file is not run on a state that cannot be trusted'); });
+  afterEach(async (t) => {
+    redInARow = t.passed ? 0 : redInARow + 1;
+    await send('Fetch.disable').catch(() => {});
+    await evalJs('document.querySelectorAll("dialog[open]").forEach((d) => d.close()); document.querySelectorAll("details[open].emore").forEach((d) => d.removeAttribute("open"))').catch(() => {});
   });
 
   after(async () => {

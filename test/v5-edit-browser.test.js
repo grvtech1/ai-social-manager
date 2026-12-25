@@ -13,7 +13,7 @@
 // hint at 320, 390 and 1440 px; no render of this version = the needsRender line and no chips; the phone answer (canWrite false, stubbed on the
 // real answer: no phone host here) = chips off and one laptop line; "Always hide" survives a reload; switch off = no panel and no request;
 // "Show me where" seeks the player. PNGs of the panel (e2-pacing-320.png, -390, -1440) only when REEL_SHOTS_DIR is set.
-import { after, before, describe, it } from 'node:test';
+import { after, afterEach, before, beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -124,6 +124,9 @@ describe('v5 Edit in the browser', { skip }, () => {
   /** A real mouse click in the middle of the element (scrolled into view); modifiers 8 = Shift. */
   const click = async (selector, modifiers = 0, { allowDisabled = false } = {}) => {
     const target = `document.querySelector(${JSON.stringify(selector)})`;
+    // a control inside a closed fold-out (More, Captions and sound) is pressed the way he does: the fold-out is opened first (More is closed again after the press)
+    const inMore = await evalJs(`(() => { const d = ${target}?.closest('.emore:not([open])'); if (d) d.open = true; return !!d; })()`);
+    await evalJs(`(() => { const d = ${target}?.closest('.efold:not([open])'); if (d) d.open = true; })()`);
     const ready = `(() => { const e = ${target}; return !!e && (${allowDisabled} || !e.disabled) && e.getClientRects().length > 0; })()`;
     await wait(ready);
     await pace(evalJs, selector);
@@ -131,6 +134,7 @@ describe('v5 Edit in the browser', { skip }, () => {
     await wait(ready);
     const box = await evalJs(`(() => { const e = ${target}; e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
     for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x: box.x, y: box.y, button: 'left', clickCount: 1, modifiers });
+    if (inMore) await evalJs("document.querySelector('.emore')?.removeAttribute('open')");
   };
   /** A second press of one button within WAIT_MS is a double press and is dropped (core/write-guard.js): he needs longer to read what came back. */
   const readIt = () => sleep(WAIT_MS + 100);
@@ -247,6 +251,16 @@ describe('v5 Edit in the browser', { skip }, () => {
     await send('Network.setCookie', { name: 'ui', value: '3', url: base, httpOnly: true, sameSite: 'Strict' });
   });
 
+  // One red test never colours the rest: after each test the page lets go of what a test may have left (held requests, an open dialog or menu), and three reds in a row
+  // stop the file (the cases after them are skipped with the reason), so a broken page state is not run into 40 more failures.
+  let redInARow = 0;
+  beforeEach((t) => { if (redInARow >= 3) t.skip('three tests in a row were red: the rest of the file is not run on a state that cannot be trusted'); });
+  afterEach(async (t) => {
+    redInARow = t.passed ? 0 : redInARow + 1;
+    await send('Fetch.disable').catch(() => {});
+    await evalJs('document.querySelectorAll("dialog[open]").forEach((d) => d.close()); document.querySelectorAll("details[open].emore").forEach((d) => d.removeAttribute("open"))').catch(() => {});
+  });
+
   after(async () => {
     await browser?.close().catch(() => {});
     child?.kill();
@@ -278,12 +292,14 @@ describe('v5 Edit in the browser', { skip }, () => {
       assert.equal(before.dirty, false);
       const snap = async phase => {
         await evalJs('window.scrollTo(0,0)');
-        await wait('document.querySelector("#e-cleanup")?.getClientRects().length > 0');
+        await evalJs('document.querySelector(".emore").open = true'); // the cleanup button lives in More: measured with the menu open
+        await wait('document.querySelector("#e-cleanup")?.checkVisibility()');
         const box = await evalJs('document.querySelector("#e-cleanup").getBoundingClientRect().toJSON()');
         assert.ok(box.width >= 44 && box.height >= 44 && box.top >= 0 && box.bottom <= height, JSON.stringify(box));
         assert.ok(await evalJs('document.documentElement.scrollWidth <= innerWidth'));
         assert.deepEqual(errors, []);
         await shoot('cleanup-' + width + '-' + phase + '.png', width, height);
+        await evalJs('document.querySelector(".emore").open = false');
       };
       await snap('before');
       const startClock = await stopClock();
@@ -370,7 +386,7 @@ describe('v5 Edit in the browser', { skip }, () => {
 
   it('editor 3a + 3b: caption place and sound levels are inside Captions and sound (a closed fold-out); a click saves; the value shows and the fold stays open', async () => {
     await openEdit(ids.controls);
-    assert.equal(await evalJs('[...document.querySelectorAll(".efold [data-place], .efold [data-mix]")].filter((e) => e.getClientRects().length > 0).length'), 0, 'closed: nothing of it takes room');
+    assert.equal(await evalJs('[...document.querySelectorAll(".efold [data-place], .efold [data-mix]")].filter((e) => e.checkVisibility()).length'), 0, 'closed: nothing of it takes room');
     await click('.efold > summary');
     const shown = await evalJs('[...document.querySelectorAll(".efold [data-place], .efold [data-mix]")].filter((e) => e.getClientRects().length > 0).length');
     assert.equal(shown, 10, '4 caption place buttons and 3 x (Quieter, Louder), in the open fold-out');
