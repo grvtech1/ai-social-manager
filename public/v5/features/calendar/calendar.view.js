@@ -31,4 +31,4 @@ export const weekView = (week, { focus, open = '' }) => html`<ol class="week cal
 
 export const loadingView = () => html`<p class="cal-state" role="status">${CAL.loading}</p>`;
 export const failedView = (why) => html`<div class="cal-state bad" role="alert"><p>${fmt(CAL.failed, { why })}</p><button type="button" class="btn" data-retry>${CAL.retry}</button></div>`;
-export const planUnreadView = () => html`<p class="cal-note" role="status">${CAL.planUnread}</p>`;
+export const noteView = (text) => html`<p class="cal-note" role="status">${text}</p>`;

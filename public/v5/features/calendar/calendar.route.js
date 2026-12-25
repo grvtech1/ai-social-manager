@@ -13,14 +13,19 @@ import { loadSettings } from '../settings/settings.api.js';
 import { readyId } from '../home/next.model.js';
 import { addDays, addressOf, buildWeek, moveDay, rangeLine, todayIn, viewOfAddress, weekStartOf } from './calendar.model.js';
 import { loadPlan, perDayOf } from './calendar.api.js';
-import { failedView, headView, loadingView, planUnreadView, weekView } from './calendar.view.js';
+import { failedView, headView, loadingView, noteView, weekView } from './calendar.view.js';
 import { dayView } from './day.view.js';
 import { changeButtons, changePanel } from './change.view.js';
+import { leaveGuard } from '../../../v2/core/leave-guard.js';
+import { guardUnsaved } from '../record/leave.js';
+import { listen } from './calendar.events.js';
+import { askLeave, isDirty } from './draft.js';
 import { cancelForm, make, openEdit, openTopic, saveEdit, saveTopic } from './slot.actions.js';
 import { closeChange, confirmChange, openChange } from './change.actions.js';
 
 const PAGE = html`<div class="wrap cal-page"><div id="head-slot"></div><div id="state-slot"></div><div id="week-slot"></div><p class="sr" id="cal-say" role="status"></p><div id="cal-day-slot"></div><div id="plan-slot"></div></div>`;
-const FRESH = Object.freeze({ editing: '', picking: '', topics: null, values: null, problems: null, busy: '', formSay: '', slotSay: null });
+const FRESH = Object.freeze({ editing: '', picking: '', topics: null, values: null, problems: null, busy: '', formSay: '', slotSay: null, asking: false });
+const valuesOf = (form) => Object.fromEntries(['title', 'hook', 'date', 'status', 'notes'].map((name) => [name, form.elements[name].value]));
 const KEYS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End']);
 
 export async function mount(view, route) {
@@ -40,6 +45,7 @@ export async function mount(view, route) {
   let planFailed = false;
   let ui = Object.freeze({ ...FRESH, change: null });
   let turn = 0; // the newest plan reading wins
+  let lost = false; // the plan he was editing went away (moved, or changed elsewhere): its draft could not be kept
 
   const tz = () => settings?.publishing?.timezone;
   const time = () => settings?.publishing?.postTimes?.youtube ?? '';
@@ -59,10 +65,11 @@ export async function mount(view, route) {
     if (settings === undefined || (!snapshot && status !== 'error')) { draw.state(String(loadingView())); return; }
     if (settings === null || !snapshot) { draw.state(String(failedView(settings === null ? CAL.settingsFailed : error ?? ''))); return; }
     if (!at) return;
+    if (ui.editing && !ctx.item(ui.editing)) { ui = Object.freeze({ ...ui, ...FRESH }); lost = true; say(CAL.form.gone); } // not mine to keep: its row is gone
     const w = week();
     focus = focus && focus >= w.start && focus <= w.end ? focus : (w.isThisWeek ? today() : w.start);
     draw.head(String(headView({ range: w.range, isThisWeek: w.isThisWeek })));
-    draw.state(String(planFailed ? planUnreadView() : ''));
+    draw.state(String(planFailed ? noteView(CAL.planUnread) : lost ? noteView(CAL.form.gone) : ''));
     draw.week(String(weekView(w, { focus, open: at.day })));
     drawDetail(w, fromState);
   }
@@ -91,17 +98,30 @@ export async function mount(view, route) {
     const w = at;
     try {
       const slots = await loadPlan(api, w.start, addDays(w.start, 6));
-      if (!alive || mine !== turn) return;
+      if (!alive || mine !== turn) return true;
       plan = slots;
       planFailed = false;
     } catch {
-      if (!alive || mine !== turn) return;
+      if (!alive || mine !== turn) return true;
       plan = [];
       planFailed = true;
     }
     drawAll();
+    return !planFailed;
   }
-  const reload = () => Promise.all([appData.load({ force: true }), readPlan()]);
+  /** Reads the videos and the plan again; true when both could be read. It never throws: the caller already did what it came for. */
+  async function reload() {
+    try {
+      const [, planOk] = await Promise.all([appData.load({ force: true }), readPlan()]);
+      return planOk && appData.store.get().status !== 'error';
+    } catch {
+      return false;
+    }
+  }
+  async function freshVideos() {
+    await appData.load({ force: true });
+    return videos();
+  }
   async function begin() {
     settings = undefined;
     drawAll();
@@ -119,23 +139,39 @@ export async function mount(view, route) {
     drawAll();
   }
 
-  // ---- moving ----
+  // ---- moving: an edit he has typed but not saved is asked about first ----
+  const asker = askLeave();
+  const dirty = () => Boolean(ui.editing) && isDirty(ctx.item(ui.editing), ui.values);
+  /** true = go on (nothing typed, or he chose to lose it); false = stay and keep editing. */
+  async function mayLeave() {
+    if (!dirty()) return true;
+    set({ asking: true });
+    focusFirst('ask-keep');
+    const yes = await asker.ask();
+    set({ asking: false });
+    if (!yes) focusFirst('f-title');
+    return yes;
+  }
   const write = () => history.replaceState(history.state, '', addressOf(at, today()));
-  function goTo(start, day = '', onDay = '') {
+  async function goTo(start, day = '', onDay = '') {
+    if (!(await mayLeave()) || !alive) { write(); return; }
     at = Object.freeze({ start, day });
     focus = onDay || (start === weekStartOf(today()) ? today() : start);
     ui = Object.freeze({ ...ui, ...FRESH });
+    lost = false;
     plan = null;
     write();
     drawAll();
     if (onDay) view.querySelector(`[data-day="${onDay}"]`)?.focus();
     readPlan().then(() => say(fmt(CAL.week.shown, { range: rangeLine(start) })));
   }
-  function openDay(date) {
+  async function openDay(date) {
+    if (!(await mayLeave()) || !alive) return;
     const same = at.day === date;
     at = Object.freeze({ ...at, day: same ? '' : date });
     focus = date;
     ui = Object.freeze({ ...ui, ...FRESH });
+    lost = false;
     write();
     drawAll();
     if (same) view.querySelector(`[data-day="${date}"]`)?.focus();
@@ -144,7 +180,7 @@ export async function mount(view, route) {
   const closeDay = () => { const date = at.day; if (date) openDay(date); };
 
   const ctx = Object.freeze({
-    api, ui: () => ui, set, reload, say, videos,
+    api, ui: () => ui, set, reload, say, videos, freshVideos,
     item: (id) => week().days.flatMap((d) => d.plans).find((p) => p.id === id),
     facts: () => ({ now: Date.now(), tz: tz(), time: time(), perDay: perDayOf(settings) }),
   });
@@ -152,15 +188,19 @@ export async function mount(view, route) {
   // ---- presses ----
   async function onAct(button) {
     const id = button.dataset.slot;
-    switch (button.dataset.act) {
+    const act = button.dataset.act;
+    if (act === 'leave-keep') { asker.answer(false); return; }
+    if (act === 'leave-go') { asker.answer(true); return; }
+    if (['make', 'topic', 'edit'].includes(act) && ui.editing && ui.editing !== id && !(await mayLeave())) return; // another plan's button: his typing is not thrown away
+    switch (act) {
       case 'make': await make(ctx, id); focusKey(`open:${id}`); break;
       case 'topic': await openTopic(ctx, id); focusFirst('t-pick', 't-h', 'cal-day-h'); break;
       case 'edit': openEdit(ctx, id); focusFirst('f-title'); break;
       case 'cancel': { const from = ui.picking === id ? 'topic' : 'edit'; cancelForm(ctx); focusKey(`${from}:${id}`); break; }
       case 'fill': case 'again': {
-        const mode = button.dataset.act;
-        if (ui.change?.mode === mode) { closeChange(ctx); focusKey(`plan:${mode}`); break; }
-        await openChange(ctx, mode);
+        if (ui.change?.phase === 'sending') break; // the plan is on its way
+        if (ui.change?.mode === act) { closeChange(ctx); focusKey(`plan:${act}`); break; }
+        await openChange(ctx, act);
         focusFirst('cal-change-h');
         break;
       }
@@ -169,7 +209,7 @@ export async function mount(view, route) {
       default:
     }
   }
-  view.addEventListener('click', (ev) => {
+  const onClick = (ev) => {
     if (!settings || !at) { if (ev.target.closest('[data-retry]')) begin(); return; }
     const t = ev.target;
     const day = t.closest('[data-day]');
@@ -177,21 +217,24 @@ export async function mount(view, route) {
     if (day) openDay(day.dataset.day);
     else if (go) goTo(go === 'now' ? weekStartOf(today()) : addDays(at.start, go === 'prev' ? -7 : 7));
     else if (t.closest('[data-close]')) closeDay();
-    else if (t.closest('[data-retry]')) { reload(); }
+    else if (t.closest('[data-retry]')) reload();
     else if (t.closest('[data-act]')) onAct(t.closest('[data-act]'));
-  });
-  view.addEventListener('submit', async (ev) => {
+  };
+  const onSubmit = async (ev) => {
     const form = ev.target.closest('[data-form]');
     if (!form) return;
     ev.preventDefault();
     const id = form.dataset.slot;
     if (form.dataset.form === 'topic') { await saveTopic(ctx, id, form.elements.topic.value); focusKey(`topic:${id}`); return; }
-    const v = Object.fromEntries(['title', 'hook', 'date', 'status', 'notes'].map((n) => [n, form.elements[n].value]));
-    const saved = await saveEdit(ctx, id, v);
+    const saved = await saveEdit(ctx, id, valuesOf(form));
     if (saved) focusKey(`edit:${id}`);
     else document.querySelector('.cal-form [aria-invalid="true"]')?.focus();
-  });
-  view.addEventListener('keydown', (ev) => {
+  };
+  const onInput = (ev) => { // what he types is kept as a draft (not drawn: the box he is typing in stays as it is)
+    const form = ev.target.closest?.('[data-form="edit"]');
+    if (form) ui = Object.freeze({ ...ui, values: valuesOf(form) });
+  };
+  const onKeydown = (ev) => {
     const button = ev.target.closest?.('.cal-day');
     if (!button || !KEYS.has(ev.key) || ev.ctrlKey || ev.metaKey || ev.altKey || !at) return;
     const date = moveDay(button.dataset.day, ev.key);
@@ -201,25 +244,31 @@ export async function mount(view, route) {
     focus = date;
     for (const b of view.querySelectorAll('.cal-day')) b.setAttribute('tabindex', b.dataset.day === date ? '0' : '-1');
     view.querySelector(`[data-day="${date}"]`)?.focus();
-  });
+  };
   const followAddress = () => {
     const to = parseHash(location.hash);
-    if (to?.name !== 'calendar' || !settings) return;
+    if (to?.name !== 'calendar' || !settings || !at) return;
     const next = viewOfAddress(to.params, today());
     if (next.start === at.start && next.day === at.day) return;
     goTo(next.start, next.day, next.day);
   };
-  window.addEventListener('hashchange', followAddress);
-  const stopData = appData.store.subscribe(() => { if (alive) { drawAll(); } });
+  // The view outlives this page: every listener is tied to the page's own controller, so leaving takes them all away.
+  const control = new AbortController();
+  listen(view, { click: onClick, submit: onSubmit, keydown: onKeydown, input: onInput }, { signal: control.signal, alive: () => alive });
+  window.addEventListener('hashchange', followAddress, { signal: control.signal });
+  const unguard = guardUnsaved({ register: leaveGuard.set, count: () => (dirty() ? 1 : 0), ask: mayLeave, win: window });
+  const stopData = appData.store.subscribe(() => { if (alive) drawAll(); });
   const stopJobs = appData.start();
 
   view.removeAttribute('aria-busy');
   begin();
   return () => {
     alive = false;
+    control.abort();
+    asker.answer(false);
     turn += 1;
+    unguard();
     stopData();
     stopJobs();
-    window.removeEventListener('hashchange', followAddress);
   };
 }
