@@ -67,6 +67,7 @@ export function removeTake(s, line, id) {
 }
 
 export const saving = (s, id) => next(s, { savingId: id, saveProblem: null });
+export const clearSaveProblem = (s) => next(s, { saveProblem: null });
 export const saveFailed = (s, key, why = '') => next(s, { savingId: '', saveProblem: Object.freeze({ key, why }) });
 export function saved(s, line, id) {
   const list = takesOf(s, line).map((t) => (t.id === id ? Object.freeze({ ...t, used: true, url: '' }) : t)); // the server has it now: the page lets go of the sound or picture

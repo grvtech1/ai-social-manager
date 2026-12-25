@@ -9,7 +9,7 @@ import { savedNote, wayOn } from './saved.model.js';
 
 const MAKING = Object.freeze(['counting', 'recording']);
 
-export function createRecordController({ id, truth: firstTruth = null, model, storage, session, prompter, wake, upload, fullscreen, paint, live, say = () => {}, box = () => null }) {
+export function createRecordController({ id, truth: firstTruth = null, recheck = async () => {}, model, storage, session, prompter, wake, upload, fullscreen, paint, live, say = () => {}, box = () => null }) {
   const total = model.lines.length;
   let pos = Object.freeze({ index: Math.min(R.readPlace(storage, id, model.lines), total), total });
   let sizeStep = R.readSize(storage);
@@ -99,6 +99,7 @@ export function createRecordController({ id, truth: firstTruth = null, model, st
     fix: () => session.recover(),
     voice: () => { session.setSource('voice'); return session.open(); },
     release: () => session.release(),
+    recheck: async () => { await recheck(); session.clearSaveProblem(); paint(['side']); }, // Check again: read what leaves the laptop again; the take stays
     record: () => recordKey(),
     stop: () => session.stop(),
     cancel: () => session.cancelCount(),
@@ -146,6 +147,7 @@ export function createRecordController({ id, truth: firstTruth = null, model, st
     /** A newer answer: the sentences under the take change at once (not while recording: the recorder side is left alone until it stops). */
     setTruth(next) {
       const same = JSON.stringify(next) === JSON.stringify(truth);
+      if (JSON.stringify(next?.keys ?? null) !== JSON.stringify(truth?.keys ?? null)) { consent = false; consentMsg = false; } // what he ticked was for the old note
       truth = next;
       if (!same && !['recording', 'counting'].includes(session.state().phase)) paint(['side']);
     },

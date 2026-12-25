@@ -45,7 +45,7 @@ function review(st, line, ui) {
   return html`<div class="rec-review">${media}
 <label class="consent"><input type="checkbox" id="rec-consent"${ui.consent ? html` checked` : ''}${busy ? html` disabled` : ''}>${STRINGS.edit.consent}</label>${ui.consentMsg ? html`<p class="say bad" role="alert">${K.needConsent}</p>` : ''}
 ${sends(take.source, ui.id, ui.truth)}<div class="rec-row"><button type="button" class="btn k" data-act="use" aria-describedby="rec-sends"${busy ? html` disabled aria-busy="true"` : ''}>${busy ? K.using : K.use}</button><button type="button" class="btn" data-act="record"${busy || !canAdd(st, line) ? html` disabled` : ''}>${K.again}</button><button type="button" class="btn" data-act="del" data-take="${take.id}"${busy ? html` disabled` : ''}>${K.del}</button></div>
-${st.saveProblem ? problemView(st.saveProblem.key, st.saveProblem.why, { copy, fixAct: 'use' }) : ''}</div>`;
+${st.saveProblem ? problemView(st.saveProblem.key, st.saveProblem.why, { copy, fixAct: st.saveProblem.key === 'unchecked' ? 'recheck' : 'use' }) : ''}</div>`;
 }
 
 function controls(st, line) {

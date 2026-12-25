@@ -280,3 +280,9 @@ test('a saved take shows no player (the page let go of it); too much waiting say
   const full = draw({ st, pos: start(model.lines.length) });
   assert.match(full, /The takes waiting in this page use a lot of memory\. Save or delete some before you record more\./);
 });
+
+test('the problem "could not check" offers Check again, and "a setting changed" offers Use this take again', () => {
+  const st = C.addTake(camReady(), 0, take('a', { source: 'camera' }));
+  assert.match(draw({ st: C.saveFailed(st, 'unchecked', '') }), /data-act="recheck"[^>]*>Check again/);
+  assert.match(draw({ st: C.saveFailed(st, 'changed', '') }), /data-act="use"[^>]*>Use this take/);
+});

@@ -174,3 +174,11 @@ test('what waits unsaved in the page is capped in total, with its own reason', (
   for (let i = 0; i < C.MAX_TAKES; i += 1) many = C.addTake(many, C.WHOLE, { id: `t${i}`, url: 'u', seconds: 3, bytes: 10, source: 'voice' });
   assert.equal(C.whyNoAdd(many, C.WHOLE), 'count');
 });
+
+test('a save problem can be cleared without touching the take', () => {
+  let s = C.addTake(C.withSource(C.initial(), 'camera'), 0, { id: 'a', url: 'u', seconds: 5, bytes: 9, source: 'camera' });
+  s = C.saveFailed(C.saving(s, 'a'), 'unchecked', '');
+  const c = C.clearSaveProblem(s);
+  assert.equal(c.saveProblem, null);
+  assert.equal(c.takes[0].length, 1);
+});

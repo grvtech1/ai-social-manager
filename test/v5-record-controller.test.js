@@ -9,14 +9,14 @@ import { createRecordController } from '../public/v5/features/record/record.cont
 const detail = { item: { title: 'T' }, version: { package: { scenes: [{ narration: 'One.' }, { narration: 'Two.' }, { narration: 'Three.' }] } } };
 const press = (key, extra = {}) => ({ key, target: { closest: () => null }, preventDefault() { this.prevented = true; }, ...extra });
 
-function rig({ truth = null, storage = null, fullOk = true, uploadResult = { ok: true, source: 'camera', response: { aiEditStarts: '2099-01-01T00:02:00.000Z' } } } = {}) {
+function rig({ recheck, truth = null, storage = null, fullOk = true, uploadResult = { ok: true, source: 'camera', response: { aiEditStarts: '2099-01-01T00:02:00.000Z' } } } = {}) {
   const calls = [];
   let state = C.ready(C.asking(C.withSource(C.initial(), 'camera')), { mics: [], cams: [], micId: '', camId: '' }); // a camera take belongs to the line on screen
   const session = {
     state: () => state, setState(s) { state = s; },
     open: async () => { calls.push('open'); }, recover: () => calls.push('recover'), setSource: (s) => calls.push(`source:${s}`), release: () => calls.push('release'),
     begin: (l) => calls.push(`begin:${l}`), cancelCount: () => calls.push('cancel'), stop: async () => { calls.push('stop'); }, pick: (l, id) => calls.push(`pick:${l}:${id}`), remove: (l, id) => calls.push(`remove:${l}:${id}`),
-    choose: async (k, id) => calls.push(`choose:${k}:${id}`), canRecord: () => true,
+    choose: async (k, id) => calls.push(`choose:${k}:${id}`), clearSaveProblem: () => calls.push('clearSave'), canRecord: () => true,
   };
   const prompter = { toggle: () => calls.push('p:toggle'), faster: () => calls.push('p:faster'), slower: () => calls.push('p:slower'), mirror: () => calls.push('p:mirror'), page: (d) => calls.push(`p:page:${d}`), top: () => calls.push('p:top'), stop: () => calls.push('p:stop'), state: () => ({ running: false, pos: 0, speed: 2, mirror: false, atEnd: false, reduced: false }) };
   const painted = [];
@@ -24,7 +24,7 @@ function rig({ truth = null, storage = null, fullOk = true, uploadResult = { ok:
   const store = storage ?? { getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, v) };
   const uploads = [];
   const ctl = createRecordController({
-    id: 'v1', truth, model: lineCues(detail), storage: store, session, prompter, wake: { hold: () => calls.push('wake') },
+    id: 'v1', truth, recheck, model: lineCues(detail), storage: store, session, prompter, wake: { hold: () => calls.push('wake') },
     upload: async (line, takeId) => { uploads.push([line, takeId]); return uploadResult; }, fullscreen: { supported: () => fullOk, active: () => false, toggle: async () => { calls.push('full'); } },
     paint: (parts) => painted.push(parts), live: () => calls.push('live'), say: (t) => calls.push(`say:${t}`), box: () => ({}),
   });
@@ -298,4 +298,24 @@ test('a newer answer never redraws the recorder under a take being recorded', ()
   r.ctl.setTruth({ soundGoes: 'kaggle', rendersInCloud: false, voiceHeard: 'pc', voiceMakes: true, keys: { camera: 'x', voice: 'y' }, why: null });
   assert.equal(r.painted.length, base);
   assert.equal(r.ctl.truthNow().keys.camera, 'x', 'it is still remembered for the next press');
+});
+
+test('Check again reads the truth again and clears the problem, keeping the take', async () => {
+  let reads = 0;
+  const r = rig({ recheck: async () => { reads += 1; } });
+  r.setState(C.saveFailed(C.addTake(r.session.state(), 0, { id: 't1', url: 'u', seconds: 3, bytes: 9, source: 'camera' }), 'unchecked', ''));
+  await r.ctl.act('recheck');
+  assert.equal(reads, 1);
+  assert.ok(r.calls.includes('clearSave'));
+  assert.deepEqual(r.painted.at(-1), ['side']);
+});
+
+test('his tick is cleared when the key changes (it was for the old note), and kept when it does not', () => {
+  const t = (camera) => ({ soundGoes: 'kaggle', rendersInCloud: false, voiceHeard: 'pc', voiceMakes: true, keys: { camera, voice: 'v' }, why: null });
+  const r = rig({ truth: t('a') });
+  r.ctl.setConsent(true);
+  r.ctl.setTruth(t('a'));
+  assert.equal(r.ctl.ui().consent, true, 'same key: kept');
+  r.ctl.setTruth(t('b'));
+  assert.equal(r.ctl.ui().consent, false, 'new key: he ticks again after reading the new note');
 });

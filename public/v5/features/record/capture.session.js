@@ -125,6 +125,7 @@ export function createSession({ devices, recorder, meter, timers, now, makeUrl, 
       blobs.delete(id);
       set(C.saved(st, line, id));
     },
+    clearSaveProblem: () => set(C.clearSaveProblem(st)),
     saveFailed: (key, why) => set(C.saveFailed(st, key, why)),
     /** Turns the camera and microphone off; the takes stay. */
     release() {

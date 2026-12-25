@@ -120,10 +120,10 @@ export async function mount(view, route) {
     const refreshTruth = async () => { const next = await calls.truth(id); if (!stop.signal.aborted) ctl.setTruth(next); };
     const storage = (() => { try { return window.localStorage; } catch { return null; } })();
     ctl = createRecordController({
-      id, truth, model, storage, session, prompter, wake, fullscreen: real.fullscreen,
+      id, truth, recheck: refreshTruth, model, storage, session, prompter, wake, fullscreen: real.fullscreen,
       upload: async (line, takeId) => {
-        const out = await useTake({ session, calls, id, line, takeId, consent: true, readVersion: detail.version?.id ?? null, keys: ctl.truthNow()?.keys ?? null, makeFile: (blob, name, type) => new File([blob], name, { type }) });
-        if (out.key === 'changed') await refreshTruth(); // the server said a setting changed: read it again, so the new sentence is under the take
+        const out = await useTake({ session, calls, id, line, takeId, consent: true, readVersion: detail.version?.id ?? null, truth: { keys: () => ctl.truthNow()?.keys ?? null, refresh: async () => { await refreshTruth(); return ctl.truthNow()?.keys ?? null; } }, makeFile: (blob, name, type) => new File([blob], name, { type }) });
+        if (out.key === 'changed' && !out.refreshed) await refreshTruth(); // the server said a setting changed: read it again, so the new sentence is under the take
         return out;
       },
       paint: live((parts) => repaint(view, ctl, prompter, parts)),

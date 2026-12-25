@@ -120,21 +120,36 @@ test('a take that is somehow over the server limit is never sent: it says too bi
 
 test('each kind of take carries its own key from the truth the page showed; a changed answer keeps the take', async () => {
   const keys = { camera: 'kaggle|false', voice: 'pc|false|true' };
+  const truth = { keys: () => keys, refresh: async () => keys };
   const v = rig();
   const sv = await withTake('voice', WHOLE, 'audio/webm');
-  await useTake({ session: sv, calls: v.calls, id: 'v1', line: WHOLE, takeId: 't1', consent: true, keys, makeFile: v.makeFile });
+  await useTake({ session: sv, calls: v.calls, id: 'v1', line: WHOLE, takeId: 't1', consent: true, truth, makeFile: v.makeFile });
   assert.equal(v.calls.narrations[0].opts.truthKey, 'pc|false|true');
   const c = rig();
   const sc = await withTake('camera');
-  await useTake({ session: sc, calls: c.calls, id: 'v1', line: 2, takeId: 't1', consent: true, keys, makeFile: c.makeFile });
+  await useTake({ session: sc, calls: c.calls, id: 'v1', line: 2, takeId: 't1', consent: true, truth, makeFile: c.makeFile });
   assert.equal(c.calls.uploads[0].opts.truthKey, 'kaggle|false');
-  const none = rig();
-  const sn = await withTake('camera');
-  await useTake({ session: sn, calls: none.calls, id: 'v1', line: 2, takeId: 't1', consent: true, makeFile: none.makeFile });
-  assert.deepEqual(none.calls.uploads[0].opts, { consent: true }, 'no truth known: nothing extra is sent');
   const changed = rig({ uploadError: Object.assign(new Error('changed'), { status: 409, code: 'record_changed' }) });
   const sx = await withTake('camera');
-  const out = await useTake({ session: sx, calls: changed.calls, id: 'v1', line: 2, takeId: 't1', consent: true, keys, makeFile: changed.makeFile });
+  const out = await useTake({ session: sx, calls: changed.calls, id: 'v1', line: 2, takeId: 't1', consent: true, truth, makeFile: changed.makeFile });
   assert.deepEqual([out.ok, out.key], [false, 'changed']);
   assert.equal(sx.state().takes[2][0].used, false, 'the take is kept, not saved');
+});
+
+test('with no truth known the Record screen does not send: it reads it again; whatever it reads, he reads the new sentence before the take goes', async () => {
+  const noKeys = { keys: () => null, refresh: async () => null };
+  const a = rig();
+  const sa = await withTake('camera');
+  const lost = await useTake({ session: sa, calls: a.calls, id: 'v1', line: 2, takeId: 't1', consent: true, truth: noKeys, makeFile: a.makeFile });
+  assert.deepEqual([lost.ok, lost.key], [false, 'unchecked']);
+  assert.equal(a.calls.uploads.length, 0, 'nothing was sent');
+  assert.equal(sa.state().saveProblem.key, 'unchecked');
+  assert.equal(sa.state().takes[2][0].used, false);
+  let reads = 0;
+  const later = { keys: () => null, refresh: async () => { reads += 1; return { camera: 'k', voice: 'v' }; } };
+  const b = rig();
+  const sb = await withTake('camera');
+  const now = await useTake({ session: sb, calls: b.calls, id: 'v1', line: 2, takeId: 't1', consent: true, truth: later, makeFile: b.makeFile });
+  assert.deepEqual([now.ok, now.key, reads], [false, 'changed', 1]);
+  assert.equal(b.calls.uploads.length, 0, 'it was read only now, so he has not read it: nothing is sent yet');
 });

@@ -16,7 +16,7 @@ const typeOf = (mime, source) => String(mime || '').split(';')[0] || (source ===
  * key is a problem of strings/en.record.js PROBLEMS, or 'consent' (his tick is missing: nothing is sent). `response` is the server's answer.
  * calls = { upload, uploadNarration } (record.api.js).
  */
-export async function useTake({ session, calls, id, line, takeId, consent, readVersion = null, keys = null, makeFile }) {
+export async function useTake({ session, calls, id, line, takeId, consent, readVersion = null, truth = null, makeFile }) {
   const st = session.state();
   if (st.savingId) return { ok: false, busy: true };
   const take = (st.takes[line] ?? []).find((t) => t.id === takeId);
@@ -29,6 +29,17 @@ export async function useTake({ session, calls, id, line, takeId, consent, readV
   const file = makeFile(kept.blob, fileNameFor(line, kept.mime, n, take.source), typeOf(kept.mime, take.source));
   const send = take.source === 'voice' ? calls.uploadNarration : calls.upload;
   session.saving(takeId);
+  // The Record screen never sends without a key from a truth it read: with none, it reads again, and even then the take waits until he has read what it now says.
+  let keys = null;
+  if (truth) {
+    keys = truth.keys();
+    if (!keys) {
+      const fresh = await truth.refresh();
+      const key = fresh ? 'changed' : 'unchecked';
+      session.saveFailed(key, '');
+      return { ok: false, key, why: '' };
+    }
+  }
   let response;
   try {
     const truthKey = keys?.[take.source === 'voice' ? 'voice' : 'camera'];
