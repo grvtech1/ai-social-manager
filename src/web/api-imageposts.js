@@ -20,6 +20,7 @@ import { copyToTemplate } from '../imageposts/import-convert.js';
 import { addPhoto, checkAddPhoto, duplicateSlide, moveSlide, removeCopy, swapHook, undoLast } from '../imageposts/edits.js';
 import { assertDesignTools } from '../imageposts/document.js';
 import { saveDocument } from '../imageposts/save-document.js';
+import { assertSeenVersion } from '../imageposts/seen.js';
 import { createSingleFrom, exportSingle } from '../imageposts/single.js';
 import { addCommonsPhoto, removePhotoAsset, searchCommonsPhotos, withLocalThumbs } from '../imageposts/photos.js';
 import { TEMPLATE_RULES } from '../imageposts/templates/rules.js';
@@ -60,14 +61,16 @@ const shotBody = z.object({
 const postedBody = z.object({ platform: z.enum(['youtube', 'instagram', 'facebook']), url: z.string().trim().max(500).nullish() }).strict();
 const moveBody = z.object({ index: z.number().int().min(0).max(20), to: z.number().int().min(0).max(20) }).strict();
 // Publish everywhere takes no body: image posts cannot be scheduled, so a date or time is refused, never read as "now".
-const publishAllBody = z.object({}).strict();
+const seenHash = z.string().min(1).max(80).optional(); // the specHash of the detail he was looking at (src/imageposts/seen.js)
+const publishAllBody = z.object({ expectedHash: seenHash }).strict();
+const publishBody = z.object({ expectedHash: seenHash }).strict();
 // "Send to Facebook again" takes his explicit yes, and the send he looked at (publish-status.js unconfirmedFacebookSend).
-const sendAgainBody = z.object({ confirm: z.literal(true), sentAt: z.string().max(40).nullable() }).strict();
+const sendAgainBody = z.object({ confirm: z.literal(true), sentAt: z.string().max(40).nullable(), expectedHash: seenHash }).strict();
 const duplicateBody = z.object({ index: z.number().int().min(0).max(20) }).strict();
 const removeCopyBody = z.object({ index: z.number().int().min(1).max(20) }).strict();
 const hookBody = z.object({ hook: z.string().trim().min(3).max(80) }).strict();
 // Approving takes no body, or { smallText: true }: he approves although the phone check found text that is small there.
-const approveBody = z.object({ smallText: z.literal(true).optional() }).strict();
+const approveBody = z.object({ smallText: z.literal(true).optional(), expectedHash: seenHash }).strict();
 // Undo names the version he is looking at, so a post that changed since (or was already undone) is not undone again.
 const undoBody = z.object({ specHash: z.string().max(80) }).strict();
 const photoSearchBody = z.object({ q: z.string().trim().min(2).max(100) }).strict();
@@ -381,7 +384,7 @@ export function registerImagePosts(router, ctx) {
 
   router.post('/api/image-posts/:id/approve', async (req, res, { id }) => {
     const body = parse(approveBody, await readJson(req, 1_000));
-    ok(res, summary(await approveImagePost(db, id, { smallText: body.smallText === true })));
+    ok(res, summary(await approveImagePost(db, id, { smallText: body.smallText === true, expectedHash: body.expectedHash })));
   });
 
   // Take back the last change (design tools only). The post goes back to his review and is drawn again.
@@ -422,8 +425,10 @@ export function registerImagePosts(router, ctx) {
 
   // Instagram carousel through the API: only an approved post, only when mode/account/tunnel are ready.
   router.post('/api/image-posts/:id/publish', async (req, res, { id }) => {
+    const body = parse(publishBody, await readJson(req, 1_000));
     const settings = getSettings();
     const post = getImagePost(db, id);
+    assertSeenVersion(post, body.expectedHash);
     if (post.igPostedAt) throw conflict('This post is already on Instagram');
     // 'publishing' with no job left = an interrupted attempt: pressing Publish again resumes it.
     if (!['approved', 'published', 'publishing'].includes(post.state)) throw conflict('Approve the post first');
@@ -436,8 +441,10 @@ export function registerImagePosts(router, ctx) {
 
   // Facebook Page post through the API: the same approved pictures and caption; no public link is needed.
   router.post('/api/image-posts/:id/publish-facebook', async (req, res, { id }) => {
+    const body = parse(publishBody, await readJson(req, 1_000));
     const settings = getSettings();
     const post = getImagePost(db, id);
+    assertSeenVersion(post, body.expectedHash);
     if (post.fbPostedAt) throw conflict('This post is already on Facebook');
     if (!['approved', 'published', 'publishing'].includes(post.state)) throw conflict('Approve the post first');
     assertCarousel(post);
@@ -457,7 +464,7 @@ export function registerImagePosts(router, ctx) {
   // are included; already-posted platforms are silently skipped so a re-press is always safe.
   // YouTube has no API for image posts: its hand-steps stay in the UI alongside this action.
   router.post('/api/image-posts/:id/publish-all', async (req, res, { id }) => {
-    parse(publishAllBody, await readJson(req, 1_000));
-    ok(res, publishImagePostAll(db, getSettings(), id, { tunnel: ctx.quickTunnel }), 202);
+    const body = parse(publishAllBody, await readJson(req, 1_000));
+    ok(res, publishImagePostAll(db, getSettings(), id, { tunnel: ctx.quickTunnel, expectedHash: body.expectedHash }), 202);
   });
 }

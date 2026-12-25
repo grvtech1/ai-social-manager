@@ -15,6 +15,7 @@ import { guideHardIssues } from './guide.js';
 import { flagSpec } from '../content/hook-answer.js';
 import { angleOf } from './hooks.js';
 import { insideDir } from '../core/safe-paths.js';
+import { assertSeenVersion } from './seen.js';
 
 const PUBLIC_LINK = /^https:\/\/[^\s"'<>]+$/i;
 
@@ -371,8 +372,9 @@ async function foundSmallText(db, post, check) {
 }
 
 /** He approves what he sees: the spec and every slide exactly as rendered. */
-export async function approveImagePost(db, id, { actor = 'owner', smallText = false, phoneCheck = null } = {}) {
+export async function approveImagePost(db, id, { actor = 'owner', smallText = false, phoneCheck = null, expectedHash } = {}) {
   const post = getImagePost(db, id);
+  assertSeenVersion(post, expectedHash);
   if (post.state !== 'review') throw conflict(`Only a post in review can be approved (this one is ${post.state})`);
   if (!post.slides.length) throw conflict('This post has no slides yet');
   assertAltText(post);
@@ -392,6 +394,7 @@ export async function approveImagePost(db, id, { actor = 'owner', smallText = fa
   db.tx(() => {
     const again = getImagePost(db, id);
     const samePictures = sameList(again.slides.map((s) => s.sha256), post.slides.map((s) => s.sha256)); // a re-draw while the check ran
+    assertSeenVersion(again, expectedHash); // the same write that records the approval
     if (again.state !== 'review' || again.specHash !== post.specHash || !samePictures) throw conflict('The post changed while it was being approved', 'Look at it again.');
     // With the design tools on, what he approved is kept beside the post (the old snapshot stays until he approves again).
     const snapshot = designToolsOn(db) ? JSON.stringify(mergeGeneration(again.generation, { approval: approvalSnapshot(again, now, warn) }, { rewrite: false })) : null;

@@ -26,6 +26,7 @@ import { TEMPLATE_RULES } from './templates/rules.js';
 import { absInMedia, assertCarousel, assertGuideOutline, assertNotImported, assertStillApproved, beginPublishing, designToolsOn, endPublishing, failImagePost, getImagePost, markPosted, notACarousel, sendBackToReview, setFbState, savePhoneCheck, setIgState, specForWrite, writeRender } from './store.js';
 import { recheckEvidence } from '../research/evidence.js';
 import { estimateCallUsd } from '../ai/llm.js';
+import { assertSeenVersion } from './seen.js';
 
 const IG_PUBLISH_SCOPE = 'instagram_business_content_publish';
 const RECHECK_RETRY_WAITS_MS = [2000, 5000];   // before the 2nd and 3rd look at a source that could not be checked
@@ -280,9 +281,10 @@ const fbInFlight = new Set();
  * the send he looked at, so an old page cannot confirm a newer one. The permission rides on one new job: a waiting or
  * running job is refused out loud (enqueue would return it and drop the permission), a parked one is replaced.
  */
-export function requestFacebookSendAgain(db, settings, postId, { sentAt }) {
+export function requestFacebookSendAgain(db, settings, postId, { sentAt, expectedHash }) {
   return db.tx(() => {
     const post = getImagePost(db, postId);
+    assertSeenVersion(post, expectedHash);
     if (post.fbPostedAt) throw conflict('This post is already on Facebook');
     if (!['approved', 'publishing', 'published'].includes(post.state)) throw conflict('Approve the post first');
     assertCarousel(post);
@@ -389,8 +391,9 @@ async function publishFacebookOnce({ db, secrets, settings, postId, sendAgain = 
  * @param {{ origin?: string|null, tunnel?: object|null }} [opts]
  * @returns {{ platforms: string[], ig?: object, fb?: object }}
  */
-export function publishImagePostAll(db, settings, postId, { origin = tunnelOrigin(), tunnel = null } = {}) {
+export function publishImagePostAll(db, settings, postId, { origin = tunnelOrigin(), tunnel = null, expectedHash } = {}) {
   const post = getImagePost(db, postId);
+  assertSeenVersion(post, expectedHash);
   if (!['approved', 'published', 'publishing'].includes(post.state)) throw conflict('Approve the post first');
   assertCarousel(post);
   assertGuideOutline(post);
