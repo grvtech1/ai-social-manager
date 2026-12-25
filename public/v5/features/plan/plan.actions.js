@@ -6,7 +6,7 @@ import { fmt } from '../../strings/en.js';
 import { PLAN } from '../../strings/en.plan.js';
 import { lostReply } from '../../core/write-guard.js';
 import { approveError, approveOutcome } from './plan.model.js';
-import { cardFrom, pageShows, toolsOf } from './plan.tools.model.js';
+import { cardFrom, savedPages, toolsOf } from './plan.tools.model.js';
 
 const why = (err) => [err?.message ?? String(err), err?.hint].filter(Boolean).join(' ');
 const attention = (text) => Object.freeze({ tone: 'attention', text });
@@ -67,7 +67,7 @@ export function createPlanActions({ id, calls, load, setUi, focus, get, gone }) 
     }
     setUi({ ask: Object.freeze({ ...open, busy: true }) });
     if (open.kind === 'approve') await write(() => calls.approve(id, open.versionId), approved);
-    else if (open.kind === 'again') await write(() => calls.make(id), changed(''));
+    else if (open.kind === 'again') await write(() => calls.make(id, open.versionId), changed(''));
     else {
       const done = await write(() => calls.takeOut(id, open.sceneId, open.versionId), changed(PLAN.out.done));
       if (done && !done.error) setUi({ open: null });
@@ -77,12 +77,14 @@ export function createPlanActions({ id, calls, load, setUi, focus, get, gone }) 
 
   function picture(scene, key) {
     const [kind, assetId] = [key.split(':')[0], key.slice(key.indexOf(':') + 1)];
+    // The picture the scene shows now is not sent again: that would only take his OK back.
+    if (toolsOf(scene, model()).pictures.some((p) => p.key === key && p.on)) return null;
     const versionId = model().versionId;
     const show = scene.show === 'face' ? null : scene.show;
     if (kind === 'card') return () => calls.clip(id, { sceneId: scene.id, kind: 'visual', versionId });
     if (kind === 'rec') return () => calls.clip(id, { sceneId: scene.id, kind: 'recording', assetId, versionId });
-    const page = model().scenes.find((s) => s.page?.assetId === assetId)?.page;
-    return page ? () => calls.page(id, { sceneId: scene.id, assetId, page: pageShows(page), show, versionId }) : null;
+    const page = savedPages(model()).find((p) => p.assetId === assetId);
+    return page ? () => calls.page(id, { sceneId: scene.id, assetId, page: page.spec, show, versionId }) : null;
   }
 
   function save(scene) {
@@ -121,7 +123,7 @@ export function createPlanActions({ id, calls, load, setUi, focus, get, gone }) 
     const now = model()?.button;
     if (plan === 'approve') { if (now?.on && !get().ui.ask) ask('approve'); }
     else if (plan === 'ask-again') ask('again');
-    else if (plan === 'make') { if (now?.on) write(() => calls.make(id), changed('')); }
+    else if (plan === 'make') { if (now?.on) write(() => calls.make(id, model().versionId), changed('')); }
     else if (plan === 'looked') write(() => calls.looked(asset), changed('')).then((done) => { if (done) focus('main'); });
   }
 

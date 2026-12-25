@@ -2,7 +2,7 @@
 // words of a card, the questions before a scene is taken out or the plan is made again, and the line that names what changed.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { toolsOf, cardFrom, pageShows } from '../public/v5/features/plan/plan.tools.model.js';
+import { toolsOf, cardFrom } from '../public/v5/features/plan/plan.tools.model.js';
 import { planOf, changedWords } from '../public/v5/features/plan/plan.model.js';
 import { planBodyView } from '../public/v5/features/plan/plan.view.js';
 import { createPlanActions } from '../public/v5/features/plan/plan.actions.js';
@@ -10,7 +10,8 @@ import { PLAN } from '../public/v5/strings/en.plan.js';
 import { answer, point, page } from './v5-plan-fixture.mjs';
 
 const big = { type: 'big', value: '18 July', sub: 'The last day', word: 'July' };
-const shot = () => ({ ...page(true), marks: ['the proving line'], stamps: [], click: null });
+const SPEC = { sourceId: 's1', marks: [{ text: 'the proving line', word: 'line' }], stamps: [{ text: 'careful', kind: 'warn' }], type: { field: 0, text: 'hi' }, blurImages: false };
+const shot = () => ({ ...page(true), marks: ['the proving line'], stamps: ['careful'], click: null, spec: SPEC });
 const plan = (o = {}) => planOf(answer({
   splitOrder: { presenter: 'camera' },
   points: [
@@ -36,7 +37,6 @@ test('half and full screen need a page or a card; a demo keeps a real screen', (
 test('only pictures already saved are offered, never an AI clip', () => {
   assert.deepEqual(tools(1).pictures.map((p) => p.key), ['page:ast_1', 'rec:ast_rec']);
   assert.deepEqual(tools(1, plan({ splitOrder: { presenter: 'none' } })).pictures.map((p) => p.key), ['card', 'page:ast_1', 'rec:ast_rec']);
-  assert.deepEqual(pageShows(shot()), { marks: [{ text: 'the proving line' }], stamps: [] });
 });
 
 test('scene 1 stays first, the closing call stays last, and three scenes stay', () => {
@@ -76,12 +76,26 @@ test('every change names the version the screen showed', async () => {
     ['s2', { tool: 'place', value: 'full' }, ['place', 'c1', 's2', 'full', 'ver_1']],
     ['s2', { tool: 'down' }, ['move', 'c1', 's2', 'down', 'ver_1']],
     ['s1', { tool: 'picture', value: 'rec:ast_rec' }, ['clip', 'c1', { sceneId: 's1', kind: 'recording', assetId: 'ast_rec', versionId: 'ver_1' }]],
-    ['s1', { tool: 'picture', value: 'page:ast_1' }, ['page', 'c1', { sceneId: 's1', assetId: 'ast_1', page: { marks: [{ text: 'the proving line' }], stamps: [] }, show: null, versionId: 'ver_1' }]],
+    ['s1', { tool: 'picture', value: 'page:ast_1' }, ['page', 'c1', { sceneId: 's1', assetId: 'ast_1', page: SPEC, show: null, versionId: 'ver_1' }]],
   ]) {
     const s = screen(open);
     await s.press(dataset);
     assert.deepEqual(s.sent, [want], `${dataset.tool} ${dataset.value ?? ''}`);
     assert.equal(s.ui().said.text, PLAN.saved);
+  }
+});
+
+test('the picture already shown is not sent again; a saved page is used with all it was saved with', async () => {
+  const s = screen('s2');
+  await s.press({ tool: 'picture', value: 'page:ast_1' });
+  assert.deepEqual(s.sent, []);
+});
+
+test('the buttons of a question can take the focus', () => {
+  for (const ask of [{ kind: 'approve', busy: false }, { kind: 'again', busy: false }, { kind: 'out', sceneId: 's2', busy: false }]) {
+    const out = String(planBodyView(plan(), { id: 'c1', open: 's2', drafts: {}, ask }));
+    assert.match(out, /data-plan-ask="no" data-focus="ask-no"/, ask.kind);
+    assert.match(out, /data-plan-ask="go" data-focus="ask-go"/, ask.kind);
   }
 });
 
@@ -108,7 +122,7 @@ test('making the plan again asks and says how many of his own picks stay', async
   await s.press({ plan: 'ask-again' });
   assert.equal(s.sent.length, 0);
   await s.press({ planAsk: 'go' });
-  assert.deepEqual(s.sent, [['make', 'c1']]);
+  assert.deepEqual(s.sent, [['make', 'c1', 'ver_1']]);
 });
 
 test('the open sheet has the tools; a video that is not from an AI voice says why it has none', () => {

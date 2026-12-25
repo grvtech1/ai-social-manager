@@ -47,15 +47,8 @@ export function cardFrom(scene, words, typed = {}) {
   return Object.freeze({ motion: values.reduce((card, f) => withWord(card, f.name.split('.'), f.text), start) });
 }
 
-/** The pages the plan already shows somewhere, each once, with the lines it lights up. */
-const savedPages = (model) => [...new Map(model.scenes.filter((s) => s.page && s.kind === 'page').map((s) => [s.page.assetId, s.page])).values()];
-
-/** What a captured page lights up, as the page route takes it (also used again on another scene). */
-export const pageShows = (page) => ({
-  marks: page.marks.map((text) => ({ text })),
-  stamps: page.stamps.map((text) => ({ text })),
-  ...(page.click ? { click: { text: page.click } } : {}),
-});
+/** The pages the plan already shows somewhere, each once, with everything it was saved with (lines, stamps, typing). */
+export const savedPages = (model) => [...new Map(model.scenes.filter((s) => s.page?.spec && s.kind === 'page').map((s) => [s.page.assetId, s.page])).values()];
 
 function picturesOf(scene, model) {
   const card = model.presenter === 'none' && scene.role !== 'demo'

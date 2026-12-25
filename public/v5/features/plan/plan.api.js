@@ -10,7 +10,7 @@ export const planApi = (api) => Object.freeze({
   // His word that a captured page shows no private details. The plan cannot be approved before it.
   looked: (assetId) => api('POST', `/api/assets/${enc(assetId)}/privacy-checked`, {}),
   // Makes the plan (a job; one at a time per video: a second press returns the same job). Answer: the job { id, status }. Laptop only.
-  make: (id) => api('POST', `/api/content/${enc(id)}/storyboard`, {}),
+  make: (id, versionId) => api('POST', `/api/content/${enc(id)}/storyboard`, versionId ? { versionId } : {}),
   // Approves exactly the plan the screen showed: `versionId` is the answer's versionId, and the server refuses an older one (409).
   // Answer: { versionNo | already, queued?, waitingFor? }. Never sent again by itself after a lost reply: read the plan first.
   // The changes to one scene. Each names the version the screen showed, so a stale screen changes nothing (409).

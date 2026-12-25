@@ -49,7 +49,7 @@ function pointView(db, pkg, scene, index) {
     show: scene.shot === 'cutaway' ? 'full' : scene.layout === 'split' ? 'half' : 'face',
     storyboard: sb ? { kind: sb.kind, by: sb.by, why: sb.why, notes: sb.notes, changed: sb.kind !== kind } : null,
     // Every word the page clip draws, beside the lines it highlights.
-    page: asset ? { assetId: asset.id, url: mediaUrl(paths.data, asset.path), name: asset.original_name, privacyChecked: Boolean(asset.privacy_checked), capturedAt: parseJson(asset.meta_json, {}).capturedAt ?? asset.created_at, marks: b.page.marks.map((m) => m.text), stamps: (b.page.stamps ?? []).map((s) => s.text), typing: b.page.type?.text ?? null, click: b.page.click?.text ?? null } : null,
+    page: asset ? { assetId: asset.id, url: mediaUrl(paths.data, asset.path), name: asset.original_name, privacyChecked: Boolean(asset.privacy_checked), capturedAt: parseJson(asset.meta_json, {}).capturedAt ?? asset.created_at, marks: b.page.marks.map((m) => m.text), stamps: (b.page.stamps ?? []).map((s) => s.text), typing: b.page.type?.text ?? null, click: b.page.click?.text ?? null, spec: b.page } : null,
     motion: b?.kind === 'motion' ? b.motion : null,
   };
 }
@@ -123,8 +123,8 @@ export function registerStoryboard(router, ctx) {
   });
 
   // One storyboard job at a time per video: a second click while it runs returns the same job.
-  router.post('/api/content/:id/storyboard', (req, res, { id }) => {
-    script(id);
+  router.post('/api/content/:id/storyboard', async (req, res, { id }) => {
+    assertPlanSeen(versionOf(id), (await readJson(req)).versionId); // the older screen sends none
     // He is waiting for it: before the background housekeeping (publishing still goes first).
     ok(res, enqueue(db, { type: 'content.storyboard', payload: { contentId: id }, idempotencyKey: `storyboard:${id}`, allowRepeat: true, maxAttempts: 1, priority: 5 }), 202);
   });

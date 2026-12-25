@@ -3,7 +3,6 @@
 import { html } from '../../core/html.js';
 import { fmt } from '../../strings/en.js';
 import { PLAN } from '../../strings/en.plan.js';
-import { askView } from '../post/ask.view.js';
 import { toolsOf } from './plan.tools.model.js';
 
 const W = PLAN.tools;
@@ -31,7 +30,12 @@ function orderView(order, busy) {
   return html`<fieldset class="pl-order"><legend>${W.order}</legend><div class="pl-row">${tool({ act: 'up', label: W.earlier, id: 'tool-up', disabled: busy || !order.earlier })}${tool({ act: 'down', label: W.later, id: 'tool-down', disabled: busy || !order.later })}${tool({ act: 'out', label: W.takeOut, id: 'tool-out', disabled: busy || !order.takeOut, extra: 'pl-out' })}</div></fieldset>`;
 }
 
-const askBox = (ask, words) => askView({ name: 'pl-ask', attr: 'plan-ask', ...words, working: words.confirm, busy: ask.busy });
+/** A question: the safe answer first. Its buttons carry a focus name, so the focus lands on them and stays through a redraw. */
+export function askBox(ask, { title, lines, keep, confirm }) {
+  const wait = ask.busy ? html` aria-disabled="true"` : '';
+  const answer = (value, words, extra) => html`<button type="button" class="btn sm ${extra} pa-btn" data-plan-ask="${value}" data-focus="ask-${value}"${wait}>${words}</button>`;
+  return html`<section class="confirm pl-ask" role="group" aria-labelledby="pl-ask-h"><b id="pl-ask-h">${title}</b>${lines.filter(Boolean).map((line) => html`<span>${line}</span>`)}<div class="acts">${answer('no', keep, '')}${answer('go', confirm, 'k')}</div></section>`;
+}
 
 /** The question before a scene goes. */
 export const outAskView = (ask, n) => askBox(ask, { title: fmt(PLAN.out.title, { n }), lines: [PLAN.out.lines, PLAN.again.later], keep: PLAN.out.no, confirm: PLAN.out.yes });

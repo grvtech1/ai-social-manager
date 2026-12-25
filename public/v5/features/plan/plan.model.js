@@ -36,7 +36,7 @@ function sceneOf(point, presenter) {
     show: point.show, showText: PLAN.show[point.show] ?? PLAN.show.face,
     start: point.start, startText: clock(point.start), seconds: point.seconds, approx, secondsText: timeText(point.seconds, approx),
     flags: Object.freeze((point.flags ?? []).map((f) => Object.freeze({ id: f.id, text: PLAN.flag[f.id] ?? PLAN.flag.other }))),
-    page: point.page ? Object.freeze({ assetId: point.page.assetId, name: point.page.name, url: point.page.url, looked: Boolean(point.page.privacyChecked), marks: point.page.marks ?? [], stamps: point.page.stamps ?? [], typing: point.page.typing ?? null, click: point.page.click ?? null }) : null,
+    page: point.page ? Object.freeze({ assetId: point.page.assetId, name: point.page.name, url: point.page.url, looked: Boolean(point.page.privacyChecked), marks: point.page.marks ?? [], stamps: point.page.stamps ?? [], typing: point.page.typing ?? null, click: point.page.click ?? null, spec: point.page.spec ?? null }) : null,
   });
 }
 

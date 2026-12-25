@@ -4,10 +4,9 @@
 import { html } from '../../core/html.js';
 import { PLAN } from '../../strings/en.plan.js';
 import { icon } from '../../ui/icons.js';
-import { askView } from '../post/ask.view.js';
 import { stageTrackView } from '../post/post.view.js';
 import { sceneView, sheetView, scenePictureView, lengthStep } from './plan.scene.view.js';
-import { againView, toolsView } from './plan.tools.view.js';
+import { againView, askBox, toolsView } from './plan.tools.view.js';
 
 export { lengthStep, scenePictureView };
 
@@ -52,7 +51,7 @@ function buttonView(model, ui) {
 }
 
 function dockView(model, ui) {
-  if (ui.ask?.kind === 'approve') return html`<section class="pl-dock asking">${askView({ name: 'pl-ask', attr: 'plan-ask', title: PLAN.ask.title, lines: model.ask?.lines ?? [], keep: PLAN.ask.no, confirm: PLAN.ask.yes, working: PLAN.ask.yes, busy: ui.ask.busy })}</section>`;
+  if (ui.ask?.kind === 'approve') return html`<section class="pl-dock asking">${askBox(ui.ask, { title: PLAN.ask.title, lines: model.ask?.lines ?? [], keep: PLAN.ask.no, confirm: PLAN.ask.yes })}</section>`;
   const b = model.button;
   // Above the button: why it is off, else what it starts.
   const why = !b.on && b.why && b.why !== model.note ? b.why : '';

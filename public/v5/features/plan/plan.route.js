@@ -40,6 +40,8 @@ export async function mount(view, route) {
   }
   const set = (patch) => { state = Object.freeze({ ...state, ...patch }); };
   const setUi = (patch) => { set({ ui: Object.freeze({ ...state.ui, ...patch }) }); draw(); };
+  /** Opens one scene's sheet (null: none). A question about a scene that is no longer open is gone with it. */
+  const openScene = (open) => setUi({ open, ask: state.ui.ask?.kind === 'out' ? null : state.ui.ask });
   const focus = (name) => { const el = body.querySelector(`[data-focus="${name}"]`); if (el) focusInPlace(el); };
 
   /** Reads the plan and draws it. false = it could not be read (the page says why; the plan already on screen stays). */
@@ -51,7 +53,7 @@ export async function mount(view, route) {
       const before = state.model?.state;
       set({ answer, model: planOf(answer) });
       // A plan that was being made has arrived: say so, and that his own picks stayed.
-      if (before === 'making' && state.model.state !== 'making' && state.model.ownPicks) set({ ui: Object.freeze({ ...state.ui, said: newPlanWords(state.model.ownPicks) }) });
+      if (before === 'making' && !['making', 'failed'].includes(state.model.state) && state.model.ownPicks) set({ ui: Object.freeze({ ...state.ui, said: newPlanWords(state.model.ownPicks) }) });
       draw();
     } catch (err) {
       if (gone) return false;
@@ -67,7 +69,8 @@ export async function mount(view, route) {
   /** While the plan or a video is being made the page reads again by itself; a hidden tab waits. */
   function wait() {
     clearTimeout(timer);
-    if (gone || !['making', 'working'].includes(state.model?.state)) return;
+    // `video.working`: an approved plan whose voice, clips or render is still running reads again too.
+    if (gone || !(state.model?.state === 'making' || state.answer?.video?.working)) return;
     timer = setTimeout(() => { if (document.hidden) wait(); else load({ quiet: true }); }, POLL_MS);
   }
 
@@ -76,13 +79,13 @@ export async function mount(view, route) {
   view.addEventListener('click', (ev) => {
     const print = ev.target.closest('[data-scene]');
     if (print) {
-      setUi({ open: state.ui.open === print.dataset.scene ? null : print.dataset.scene });
+      openScene(state.ui.open === print.dataset.scene ? null : print.dataset.scene);
       return;
     }
     const act = ev.target.closest('[data-plan]')?.dataset.plan;
     if (act === 'close') {
       const was = state.ui.open;
-      setUi({ open: null });
+      openScene(null);
       focus(`scene-${was}`);
     } else if (act === 'again') {
       body.innerHTML = String(planLoadingView());
@@ -105,7 +108,7 @@ export async function mount(view, route) {
     if (state.ui.ask) { actions.cancel(); return; }
     if (state.ui.open) {
       const was = state.ui.open;
-      setUi({ open: null });
+      openScene(null);
       focus(`scene-${was}`);
     }
   }, { signal: stop.signal });
