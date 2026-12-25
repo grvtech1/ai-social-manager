@@ -269,7 +269,7 @@ export async function maybeAutoApprove({ db, settings, contentId, log }) {
 }
 
 // quickTunnel: the temporary public link Instagram fetches carousel pictures and chosen covers through (src/publishing/quick-tunnel.js).
-export function createHandlers({ db, secrets, getSettings, quickTunnel = null, veoRuntime = null, _renderer = null }) {
+export function createHandlers({ db, secrets, getSettings, quickTunnel = null, veoRuntime = null, _renderer = null, _transcribe = transcribeTakes }) {
   return {
     ...(veoRuntime?.handlers??{}),
     noop: (p) => p,
@@ -328,7 +328,7 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null, v
         noteChainStopped(db, contentId, SWITCHED_OFF, ctx.log);
         return { chainStopped: 'ai_edit_off' };
       }
-      const done = await asRecordedOnError(db, contentId, auto, 'the transcription failed', ctx.log, () => transcribeTakes({ db, secrets, settings: getSettings(), contentId, again, only, log: ctx.log, heartbeat: ctx.heartbeat }))
+      const done = await asRecordedOnError(db, contentId, auto, 'the transcription failed', ctx.log, () => _transcribe({ db, secrets, settings: getSettings(), contentId, again, only, log: ctx.log, heartbeat: ctx.heartbeat }))
         .catch((err) => {
           // A video started from his recording says so plainly (the job keeps the details).
           if (chain) noteTranscribeFailed(db, contentId, ctx.log);
