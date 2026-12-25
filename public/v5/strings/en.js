@@ -329,6 +329,8 @@ export const STRINGS = Object.freeze({
     summaryNone: 'Nothing is cut yet.',
     summaryNoneInserts: 'Nothing is cut yet, and {inserts} over your talk.',
     cutsOne: '1 cut',
+    leftOne: '1 sentence left out',
+    leftMany: '{n} sentences left out',
     cutsMany: '{n} cuts',
     insertsOne: '1 insert',
     insertsMany: '{n} inserts',

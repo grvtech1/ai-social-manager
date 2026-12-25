@@ -53,7 +53,15 @@ test('tabs: Cuts = cut ranges + pause chips, Inserts = inserts, All = both; the 
 });
 
 test('summaryOf: the same numbers as the AI pass summary (cut ranges + pauses, seconds saved, inserts)', () => {
-  assert.deepEqual(summaryOf(doc), { cuts: 3, seconds: 2.2, inserts: 2 });
+  assert.deepEqual(summaryOf(doc), { cuts: 3, left: 0, seconds: 2.2, inserts: 2 });
+});
+
+test('summaryOf counts a sentence he left out, and the seconds it takes out of the video', () => {
+  const dropped = buildDoc({ pkg: withPlan((p) => ({ ...p, lines: p.lines.map((l) => (l.id === 'l2' ? { ...l, status: 'dropped', decision: 'drop' } : l)) })), take: TAKE, rules: RULES });
+  const span = WORDS[12].end - WORDS[9].start;
+  const got = summaryOf(dropped); // 2.2 is already rounded, so the total may differ by one rounding step
+  assert.deepEqual({ ...got, seconds: 0 }, { cuts: 3, left: 1, seconds: 0, inserts: 2 });
+  assert.ok(Math.abs(got.seconds - (2.2 + span)) <= 0.1 + 1e-9 && got.seconds > 2.2, `${got.seconds} is about ${2.2 + span}`);
 });
 
 test('a left-out sentence (line.decision drop) is shown as dropped; its words are not kept', () => {

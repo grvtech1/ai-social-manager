@@ -128,10 +128,13 @@ export function visibleLines(doc, tab) {
   return doc.lines;
 }
 
-/** { cuts, seconds, inserts }: the AI pass summary's numbers (src/content/ai-edit-batch.js), read from the document. */
+/** { cuts, left, seconds, inserts }: the AI pass summary's numbers (src/content/ai-edit-batch.js), read from the document, and the sentences left out whole (with their seconds). */
 export function summaryOf(doc) {
-  const cutSeconds = doc.cutRanges.reduce((s, r) => s + doc.words[r.lastWord].end - doc.words[r.firstWord].start, 0);
-  return { cuts: doc.counts.cuts, seconds: r1(cutSeconds + doc.pauses.reduce((s, p) => s + p.saved, 0)), inserts: doc.counts.inserts };
+  const out = doc.lines.filter((l) => l.kind === 'dropped' && l.words.length);
+  const inOut = (i) => doc.lines[doc.words[i].line]?.kind === 'dropped'; // a cut inside a left-out sentence is already in its seconds
+  const cutSeconds = doc.cutRanges.filter((r) => !inOut(r.firstWord)).reduce((s, r) => s + doc.words[r.lastWord].end - doc.words[r.firstWord].start, 0);
+  const leftSeconds = out.reduce((s, l) => s + doc.words[l.words.at(-1)].end - doc.words[l.words[0]].start, 0);
+  return { cuts: doc.counts.cuts, left: out.length, seconds: r1(cutSeconds + leftSeconds + doc.pauses.reduce((s, p) => s + p.saved, 0)), inserts: doc.counts.inserts };
 }
 
 /** Whether a draft history step is the AI first pass, still applied (the server marks it kind 'ai-pass'; older steps have no kind). */

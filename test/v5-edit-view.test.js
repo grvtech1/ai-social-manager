@@ -187,6 +187,8 @@ test('summaryText says what is true, whoever made the cuts: the number of cuts a
   assert.equal(summaryText({ cuts: 1, seconds: 0.4, inserts: 1 }), `1 cut, 0.4 s shorter, and 1 insert over your talk. ${E.howTo}`);
   assert.equal(summaryText({ cuts: 0, seconds: 0, inserts: 0 }), `Nothing is cut yet. ${E.howTo}`);
   assert.equal(summaryText({ cuts: 0, seconds: 0, inserts: 2 }), `Nothing is cut yet, and 2 inserts over your talk. ${E.howTo}`);
+  assert.equal(summaryText({ cuts: 0, left: 1, seconds: 3.1, inserts: 0 }), `1 sentence left out, 3.1 s shorter. ${E.howTo}`, 'a sentence left out is not "nothing cut"');
+  assert.equal(summaryText({ cuts: 2, left: 3, seconds: 9, inserts: 0 }), `2 cuts, 3 sentences left out, 9 s shorter. ${E.howTo}`);
   assert.doesNotMatch(summaryText({ cuts: 5, seconds: 1.8, inserts: 0 }, true), /pauses and fillers|AI cut|Your edit:/, 'never claims who made the cuts or what kind they are');
 });
 

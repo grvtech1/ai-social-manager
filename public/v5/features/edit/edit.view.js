@@ -17,10 +17,12 @@ const EDIT_STAGE = 2; // Script, Make or Record, Edit, Check, Post
 const UPLOAD_TYPES = 'video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm'; // what the server takes for a take_video
 
 /** The head's sentence: what is true now, whoever made the cuts (the AI pass, or him): how many cuts, how much shorter, and the inserts. */
-export function summaryText({ cuts, seconds, inserts }) {
-  const c = cuts === 1 ? E.cutsOne : fmt(E.cutsMany, { n: cuts });
+export function summaryText({ cuts, left = 0, seconds, inserts }) {
+  const cutText = cuts === 1 ? E.cutsOne : fmt(E.cutsMany, { n: cuts });
+  const leftText = left === 1 ? E.leftOne : fmt(E.leftMany, { n: left });
+  const c = !left ? cutText : cuts ? `${cutText}, ${leftText}` : leftText;
   const n = inserts === 1 ? E.insertsOne : fmt(E.insertsMany, { n: inserts });
-  const none = cuts === 0 && !seconds;
+  const none = cuts === 0 && left === 0 && !seconds;
   const template = none ? (inserts ? E.summaryNoneInserts : E.summaryNone) : (inserts ? E.summaryCutsInserts : E.summaryCuts);
   return `${fmt(template, { cuts: c, seconds, inserts: n })} ${E.howTo}`;
 }
