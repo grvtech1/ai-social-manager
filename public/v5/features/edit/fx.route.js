@@ -93,7 +93,7 @@ export function createEffects({ root, api, state, send, onNotes = () => {}, sign
 
   // ---- the panel ----
   /** What the panel says for as long as it is so. */
-  const lasting = () => ({ off: state().s.raw?.settings?.production?.footageEffects === false, live: live.trouble() ? FX.noGraphics : '' });
+  const lasting = () => ({ say: ui.say, off: state().s.raw?.settings?.production?.footageEffects === false, live: live.trouble() ? FX.noGraphics : '' });
   const waitingBody = () => (live.failed()
     ? html`<p class="fxp-help">${FX.loadFailed}</p><button type="button" class="btn sm" data-fx-do="retry">${FX.tryAgain}</button>`
     : html`<p class="fxp-help">${FX.loading}</p>`);
@@ -130,7 +130,7 @@ export function createEffects({ root, api, state, send, onNotes = () => {}, sign
     if (ui.mode === 'adjust') return adjusting(itemOf(ui.id));
     // the words may have been cut since the panel opened
     const target = ui.target && targetOfItem({ fromWord: ui.target.firstWord, toWord: ui.target.lastWord });
-    const head = { title: FX.addTitle, on: onWords(doc, target), say: ui.say, ...lasting() };
+    const head = { title: FX.addTitle, on: onWords(doc, target), ...lasting() };
     const engine = live.engine();
     if (!engine) return panelView({ ...head, body: waitingBody() });
     if (ui.mode === 'copy') return panelView({ ...head, title: FX.copy, body: copyView(doc, ui.run, Boolean(target)) });

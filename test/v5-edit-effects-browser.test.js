@@ -143,7 +143,7 @@ test('effects on the Edit screen', { skip, timeout: 600_000 }, async (t) => {
     await wait(`document.querySelector('.fxp [data-fx-lib="whip"]') !== null`);
     assert.equal(await evalJs(`document.querySelector('.fxp [data-fx-lib="zoom"]').getAttribute('aria-disabled')`), 'true');
     assert.match(await textOf(page, '#fxr-zoom'), /These words already have Zoom in\./);
-    assert.match(await textOf(page, '#fxr-marker'), /This point has none\./);
+    assert.match(await textOf(page, '#fxr-marker'), /This point has no web page\./);
     assert.ok(await evalJs(`[...document.querySelectorAll('.fxp img')].every((i) => i.complete && i.naturalWidth > 0)`), 'every small picture is there');
     await calm(1440, word, 'library at 1440');
     await shot('library-1440');

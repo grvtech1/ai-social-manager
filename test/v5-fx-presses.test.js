@@ -147,6 +147,7 @@ test('the message is written to one live line outside the panel, which a redraw 
   await p.press({ fxDo: 'name' });
   await p.press({ fxDo: 'save' });
   assert.equal(p.say.textContent, FX.lookSaved);
+  assert.match(p.html(), /<p class="fxp-say">Saved in My looks\.<\/p>/, 'and it is seen in the panel');
   assert.doesNotMatch(p.html(), /role="status"/);
   assert.match(editSkeleton(), /<p class="sr" id="e-fxsay" role="status"><\/p>/);
 });
