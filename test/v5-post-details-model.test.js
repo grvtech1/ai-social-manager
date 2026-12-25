@@ -1,0 +1,213 @@
+// Post, "Before it goes out": the pure model. Every sentence comes from the package's real values, a change makes a new package without
+// touching the old one, and the result passes the app's own package check. Synthetic data only, no database, no network.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { packageFromIdea } from '../src/scripting/template.js';
+import { validatePackage } from '../src/content/package-schema.js';
+import { getIdea } from '../src/research/ideas.js';
+import { defaultSettings } from '../src/core/settings.js';
+import {
+  aiFacts, addTags, askLines, buildPackage, changes, holdFor, lockOf, paidMissing, partNote, platformsOf, savedDetails, spokenEnd, summary, tagSize, values,
+} from '../public/v5/features/post/details.model.js';
+
+const SETTINGS = defaultSettings();
+const REAL = () => packageFromIdea(getIdea('agents-explained'), SETTINGS);
+const BOTH = Object.freeze({ youtube: true, meta: ['instagram', 'facebook'] });
+const freeze = (o) => { Object.values(o ?? {}).forEach((v) => { if (v && typeof v === 'object') freeze(v); }); return Object.freeze(o); };
+const withAi = (pkg, patch) => ({ ...pkg, disclosures: { ...pkg.disclosures, ...patch } });
+const tagged = (n, extra = {}) => {
+  const pkg = REAL();
+  return { ...pkg, ...extra, platforms: { ...pkg.platforms, youtube: { ...pkg.platforms.youtube, tags: Array.from({ length: n }, (_, i) => `tag ${i}`), containsSyntheticMedia: false } } };
+};
+
+test('the closed sentence says what each platform is told, in one line each', () => {
+  const pkg = withAi(tagged(8), { syntheticVoice: true, syntheticPresenter: false, syntheticVideo: false, aiGeneratedVisuals: false, sponsorship: null });
+  const on = { ...pkg, platforms: { ...pkg.platforms, instagram: { ...pkg.platforms.instagram, isAiGenerated: true } } };
+  assert.deepEqual(summary(on, BOTH), {
+    lines: ['YouTube: 8 tags, not marked as altered.', 'Instagram and Facebook: marked as AI made.', 'No paid partnership.'],
+    warnings: [],
+  });
+});
+
+test('the words follow the values: one tag, no tags, altered, a partner, only the platforms this video goes to', () => {
+  const pkg = tagged(1);
+  const yes = { ...pkg, platforms: { ...pkg.platforms, youtube: { ...pkg.platforms.youtube, containsSyntheticMedia: true }, instagram: { ...pkg.platforms.instagram, isAiGenerated: false } } };
+  assert.equal(summary(yes, BOTH).lines[0], 'YouTube: 1 tag, marked as altered.');
+  assert.equal(summary(tagged(0), BOTH).lines[0], 'YouTube: no tags, not marked as altered.');
+  assert.deepEqual(summary(yes, { youtube: false, meta: ['instagram'] }).lines, ['Instagram: not marked as AI made.', 'No paid partnership.']);
+  assert.deepEqual(summary(yes, { youtube: true, meta: [] }).lines, ['YouTube: 1 tag, marked as altered.', 'No paid partnership.']);
+  assert.equal(summary(withAi(yes, { sponsorship: 'Acme' }), BOTH).lines.at(-1), 'Paid partnership with Acme.');
+});
+
+test('an AI voice that Instagram is not told about is said out loud', () => {
+  const pkg = withAi(tagged(2), { syntheticVoice: true, sponsorship: null });
+  const off = { ...pkg, platforms: { ...pkg.platforms, instagram: { ...pkg.platforms.instagram, isAiGenerated: false } } };
+  assert.deepEqual(summary(off, BOTH).warnings, ['This video has an AI voice, but Instagram and Facebook are not told.']);
+  assert.deepEqual(summary(off, { youtube: true, meta: [] }).warnings, []);
+});
+
+test('an AI presenter or AI clips force both labels: the check before the OK fails while one is off', () => {
+  const forced = withAi(tagged(2), { syntheticPresenter: true, syntheticVoice: false });
+  assert.deepEqual(aiFacts(forced), { parts: ['presenter'], forced: true });
+  assert.match(summary(forced, BOTH).warnings[0], /^This video has an AI presenter, so both labels must be on\./);
+  const clips = { ...tagged(2), scenes: REAL().scenes.map((s, i) => (i === 1 ? { ...s, broll: { kind: 'ai', assetId: 'a1' } } : s)) };
+  assert.deepEqual(aiFacts(clips), { parts: ['voice', 'clips'], forced: true });
+  assert.equal(aiFacts(withAi(tagged(2), { syntheticVoice: true })).forced, false);
+  assert.deepEqual(aiFacts(withAi(tagged(2), { aiTwin: true, syntheticPresenter: true, syntheticVoice: true })).parts, ['twin']);
+});
+
+test('an old package with missing fields still reads, with nothing invented', () => {
+  const old = { platforms: { instagram: { caption: 'x' }, youtube: { title: 't' } } };
+  assert.deepEqual(savedDetails(old), { yt: false, meta: false, tags: [], partner: '', cover: '', ctaText: '', ctaKind: '' });
+  assert.deepEqual(summary(old, BOTH), { lines: ['YouTube: no tags, not marked as altered.', 'Instagram and Facebook: not marked as AI made.', 'No paid partnership.'], warnings: [] });
+  assert.deepEqual(aiFacts(old), { parts: [], forced: false });
+  assert.equal(spokenEnd(old), '');
+  assert.deepEqual(changes(old, {}), []);
+});
+
+test('platforms: the ones this video goes to and Settings has on; Facebook comes with Instagram', () => {
+  assert.deepEqual(platformsOf({ targets: ['youtube', 'instagram'], enabled: ['youtube', 'instagram', 'facebook'] }), { youtube: true, meta: ['instagram', 'facebook'] });
+  assert.deepEqual(platformsOf({ targets: ['instagram'], enabled: ['youtube', 'instagram'] }), { youtube: false, meta: ['instagram'] });
+  assert.deepEqual(platformsOf({ targets: [], enabled: [] }), { youtube: true, meta: ['instagram', 'facebook'] }, 'nothing known: show all');
+});
+
+test('tags: Enter or comma adds, a pasted list works, spaces are tidied', () => {
+  assert.deepEqual(addTags([], '  ai   tools '), { tags: ['ai tools'], added: ['ai tools'], problem: '', left: '' });
+  assert.deepEqual(addTags(['a'], 'b, c,\nd').tags, ['a', 'b', 'c', 'd']);
+  assert.deepEqual(addTags(['a'], ' , '), { tags: ['a'], added: [], problem: '', left: '' });
+});
+
+test('tags: a double is refused with words and the rest still goes in', () => {
+  const got = addTags(['AI Tools'], 'ai tools, gemini');
+  assert.deepEqual(got.tags, ['AI Tools', 'gemini']);
+  assert.equal(got.problem, '"ai tools" is already there.');
+  assert.equal(got.left, '');
+});
+
+test('tags: the limits are said before they are hit, and what did not fit stays in the box', () => {
+  const full = Array.from({ length: 15 }, (_, i) => `t${i}`);
+  assert.deepEqual(addTags(full, 'one more'), { tags: full, added: [], problem: 'YouTube takes 15 tags here. Take one off first.', left: 'one more' });
+  assert.equal(addTags([], 'x'.repeat(61)).problem, 'A tag can be 60 letters at most.');
+  assert.equal(addTags([], 'a<b').problem, 'A tag cannot have < or >.');
+  const long = Array.from({ length: 8 }, (_, i) => `${i}`.padEnd(60, 'z'));
+  assert.equal(tagSize(long), 487);
+  assert.equal(addTags(long, 'thirteen letters').problem, 'All tags together can be 500 letters at most. Take one off or use a shorter one.');
+  assert.equal(tagSize(['ai tools']), 10, 'YouTube counts the quotes of a tag with a space');
+});
+
+test('a draft changes only what he touched, and the app accepts the result', () => {
+  const pkg = freeze(REAL());
+  const draft = { yt: true, meta: false, tags: ['one', 'two'], cover: 'New words', ctaText: 'Tell me in a comment', ctaKind: 'comment' };
+  assert.deepEqual(changes(pkg, draft), ['yt', 'meta', 'tags', 'cover', 'cta']);
+  const { pkg: next, error } = buildPackage(pkg, draft);
+  assert.equal(error, '');
+  assert.equal(next.platforms.youtube.containsSyntheticMedia, true);
+  assert.equal(next.platforms.instagram.isAiGenerated, false);
+  assert.deepEqual(next.platforms.youtube.tags, ['one', 'two']);
+  assert.equal(next.cover.text, 'New words');
+  assert.deepEqual(next.cta, { text: 'Tell me in a comment', action: 'comment' });
+  assert.equal(next.platforms.instagram.caption, pkg.platforms.instagram.caption);
+  assert.equal(next.platforms.youtube.description, pkg.platforms.youtube.description);
+  assert.deepEqual(next.disclosures, pkg.disclosures);
+  const checked = validatePackage(next);
+  assert.equal(checked.ok, true, JSON.stringify(checked.issues));
+});
+
+test('a draft equal to what is saved is no change, and nothing is built', () => {
+  const pkg = REAL();
+  const s = savedDetails(pkg);
+  const same = { yt: s.yt, meta: s.meta, tags: [...s.tags], paid: false, partner: '', cover: ` ${s.cover} `, ctaText: s.ctaText, ctaKind: s.ctaKind };
+  assert.deepEqual(changes(pkg, same), []);
+  assert.deepEqual(buildPackage(pkg, same), { pkg: null, error: '' });
+});
+
+test('a paid partnership writes the line the viewer sees into the description and the caption, before the hashtags', () => {
+  const pkg = freeze(REAL());
+  const { pkg: next, error } = buildPackage(pkg, { paid: true, partner: '  Acme ' });
+  assert.equal(error, '');
+  assert.equal(next.disclosures.sponsorship, 'Acme');
+  const caption = next.platforms.instagram.caption;
+  const tags = pkg.platforms.instagram.hashtags.join(' ');
+  assert.ok(caption.endsWith(`\n\nPaid partnership: Acme\n\n${tags}`), caption);
+  assert.match(next.platforms.youtube.description, /\n\nPaid partnership: Acme$/);
+  assert.equal(validatePackage(next).ok, true);
+  assert.equal(paidMissing(next), false);
+  // Turning it off takes the same lines out again, and nothing else.
+  const back = buildPackage(next, { paid: false }).pkg;
+  assert.equal(back.disclosures.sponsorship, null);
+  assert.equal(back.platforms.instagram.caption, pkg.platforms.instagram.caption);
+  assert.equal(back.platforms.youtube.description, pkg.platforms.youtube.description);
+  // A new name replaces the line where it stood.
+  const renamed = buildPackage(next, { partner: 'Bolt' }).pkg;
+  assert.equal(renamed.platforms.instagram.caption, caption.replace('Acme', 'Bolt'));
+});
+
+test('paid without a name, a bad name or a full caption is refused with words', () => {
+  const pkg = REAL();
+  assert.equal(buildPackage(pkg, { paid: true, partner: ' ' }).error, 'Write the partner name, or turn paid partnership off.');
+  assert.equal(buildPackage(pkg, { paid: true, partner: 'A<b>' }).error, 'The partner name cannot have < or >.');
+  const full = { ...pkg, platforms: { ...pkg.platforms, instagram: { ...pkg.platforms.instagram, caption: 'x'.repeat(2195) } } };
+  assert.equal(buildPackage(full, { paid: true, partner: 'Acme' }).error, 'The caption has no room for the paid line. Make it shorter first.');
+});
+
+test('a partner saved without the line (the old editor did that) can have the line written', () => {
+  const pkg = withAi(REAL(), { sponsorship: 'Acme' });
+  assert.equal(paidMissing(pkg), true);
+  assert.deepEqual(summary(pkg, BOTH).warnings.at(-1), 'The caption does not say it is a paid partnership yet.');
+  assert.deepEqual(changes(pkg, { writeLine: true }), ['partner']);
+  const next = buildPackage(pkg, { writeLine: true }).pkg;
+  assert.match(next.platforms.instagram.caption, /Paid partnership: Acme/);
+});
+
+test('cover and last-line words may not be emptied', () => {
+  assert.equal(buildPackage(REAL(), { cover: ' ' }).error, 'Write the words for the cover.');
+  assert.equal(buildPackage(REAL(), { ctaText: '' }).error, 'Write what you ask for.');
+});
+
+test('the values on screen are the draft over the saved ones; a forced label that is on cannot be turned off', () => {
+  const forced = withAi(tagged(1), { syntheticPresenter: true });
+  const on = { ...forced, platforms: { ...forced.platforms, youtube: { ...forced.platforms.youtube, containsSyntheticMedia: true }, instagram: { ...forced.platforms.instagram, isAiGenerated: true } } };
+  assert.equal(values(on, { yt: false, meta: false }).yt, true);
+  assert.deepEqual(changes(on, { yt: false, meta: false }), []);
+  assert.deepEqual(changes(forced, { yt: true }), savedDetails(forced).yt ? [] : ['yt']);
+  assert.equal(values(tagged(1), {}).paid, false);
+});
+
+test('read only, with one sentence why', () => {
+  const post = (platform, state) => ({ platform, state });
+  assert.equal(lockOf({ posts: [], settled: false, stopped: false, itemState: 'review_required' }), '');
+  assert.equal(lockOf({ posts: [post('youtube', 'published')], settled: true }), 'This video is already posted, so these can no longer change it.');
+  assert.equal(lockOf({ posts: [], itemState: 'published' }), 'This video is already posted, so these can no longer change it.');
+  assert.match(lockOf({ posts: [post('youtube', 'scheduled_remote')] }), /^YouTube already holds this video/);
+  assert.match(lockOf({ posts: [post('instagram', 'uploading')] }), /^This video is being sent to Instagram now/);
+  assert.match(lockOf({ posts: [post('instagram', 'needs_reconciliation')] }), /does not know yet if Instagram took this video/);
+  assert.equal(lockOf({ posts: [], stopped: true }), 'This video will not be posted, so these stay as they are.');
+  assert.equal(lockOf({ posts: [post('youtube', 'scheduled')] }), '', 'a waiting post is cancelled by a save, not locked');
+});
+
+test('posted on one platform only: a change does not reach that one', () => {
+  assert.equal(partNote([{ key: 'youtube', sent: true }, { key: 'instagram', sent: false }]), 'YouTube already has this video. A change here does not reach it there.');
+  assert.equal(partNote([{ key: 'instagram', sent: false }]), '');
+});
+
+test('the question before saving an approved video names what it costs', () => {
+  assert.deepEqual(askLines({ changed: ['tags'], posts: [] }), ['Your OK is taken back. Approve the video again before it posts.']);
+  assert.deepEqual(askLines({ changed: ['cover'], posts: [{ platform: 'youtube', state: 'scheduled' }, { platform: 'instagram', state: 'pending' }, { platform: 'youtube', state: 'failed' }] }), [
+    'Your OK is taken back. Approve the video again before it posts.',
+    'The waiting posts are cancelled: Instagram and YouTube. Choose their time again after your OK.',
+    'The video is made again.',
+  ]);
+});
+
+test('unsaved changes hold the post button, and only a button that was on', () => {
+  const on = Object.freeze({ label: 'Schedule', disabled: false, reason: '', body: {} });
+  assert.deepEqual(holdFor(on, true), { label: 'Schedule', disabled: true, reason: 'Save or undo your changes in "Before it goes out" first.', body: null });
+  assert.equal(holdFor(on, false), on);
+  const off = Object.freeze({ disabled: true, reason: 'x', body: null });
+  assert.equal(holdFor(off, true), off);
+});
+
+test('the last spoken line is the script line that asks for something', () => {
+  const pkg = REAL();
+  assert.equal(spokenEnd(pkg), pkg.scenes.find((s) => s.role === 'cta').narration);
+});
