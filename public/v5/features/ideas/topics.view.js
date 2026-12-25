@@ -23,7 +23,7 @@ export function topicListView(stories, ui = {}) {
   const shown = stories.slice(0, ui.shown ?? TOPIC_PART);
   const more = stories.length - shown.length;
   return html`${offButton}<p class="muted" role="status">${countText(stories.length, T.countOne, T.count)}${ui.capped ? ` ${T.cut}` : ''}</p>
-<ul class="rows">${shown.map((s) => html`<li class="row-topic"><div><h3 class="cut-h"><a href="${storyHref(s.id)}" data-focus="title:${s.id}"${s.lang ? html` lang="${s.lang}"` : ''}>${s.title}</a></h3>
+<ul class="rows">${shown.map((s) => html`<li class="row-topic" data-story="${s.id}" tabindex="-1"><div><h3 class="cut-h"><a href="${storyHref(s.id)}" data-focus="title:${s.id}"${s.lang ? html` lang="${s.lang}"` : ''}>${s.title}</a></h3>
 <p class="thin-meta">${stampOf(s)} <span>${s.masthead}</span>${s.off ? html` <b>${T.offMark}</b>` : ''}${s.ageHours === null ? '' : html` <span>${ageText(s.ageHours)}</span>`}</p></div>
 ${actionsView(s, ui, { prefix: 'all', noLater: true, makeWord: T.make, dropWord: T.drop })}</li>`)}</ul>
 ${more > 0 ? html`<p class="id-more"><button type="button" class="btn sm" data-act="more-topics" data-focus="more">${fmt(W.showMore, { n: Math.min(TOPIC_PART, more) })}</button></p>` : ''}`;

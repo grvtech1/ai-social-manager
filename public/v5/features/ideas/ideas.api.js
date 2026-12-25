@@ -26,7 +26,7 @@ export function createMaker(api) {
   };
 }
 
-export const dropTopic = (api, id, reason) => api('POST', `/api/topics/${enc(id)}/dismiss`, reason ? { reason } : {});
+export const dropTopic = (api, id, reason, opts) => api('POST', `/api/topics/${enc(id)}/dismiss`, reason ? { reason } : {}, opts);
 export const addLink = (api, body) => api('POST', '/api/evidence', body);
 export const flagSource = (api, id, status, note) => api('POST', `/api/evidence/${enc(id)}/status`, { status, note });
 export const loadFactPack = (api, id) => api('GET', `/api/topics/${enc(id)}/factpack`);

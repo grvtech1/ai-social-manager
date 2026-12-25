@@ -311,3 +311,6 @@ a.id-way { display: inline-flex; align-items: center; min-height: var(--ctl); te
   .row-topic, .row-src { padding: 14px 16px; }
 }
 @media (prefers-reduced-motion: reduce) { .lay .cut { animation: none; } }
+
+/* a button at work keeps the focus (aria-disabled): its words say it is busy, and it does not answer a press */
+.id-page .btn[aria-busy="true"][aria-disabled="true"] { cursor: progress; transform: none; }

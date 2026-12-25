@@ -21,7 +21,7 @@ export function pasteView(paste = {}, ui = {}) {
 ${needWords ? html`<label class="f wide"><span>${P.titleLabel}</span><input class="in" name="title" maxlength="300" value="${title}" data-focus="paste:title"></label>
 <label class="f wide"><span>${P.summaryLabel}</span><textarea class="in" name="summary" rows="2" maxlength="3000" data-focus="paste:summary">${summary}</textarea></label>` : ''}
 <label class="f tick"><input type="checkbox" name="official" data-focus="paste:official"${official ? html` checked` : ''}> <span>${P.official}</span></label>
-<button type="submit" class="btn k" data-focus="paste:go"${busy ? html` aria-busy="true" disabled` : ''}>${busy ? P.reading : P.read}</button>
+<button type="submit" class="btn k" data-focus="paste:go"${busy ? html` aria-busy="true" aria-disabled="true"` : ''}>${busy ? P.reading : P.read}</button>
 </form>
 ${say ? html`<p class="paste-say${bad ? ' bad' : ''}" role="${bad ? 'alert' : 'status'}">${say}</p>` : ''}
 ${found ? foundView(found, ui) : ''}</section>`;

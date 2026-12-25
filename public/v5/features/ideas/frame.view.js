@@ -33,7 +33,7 @@ export function unreadList(head, err, act = 'reread') {
 export function headView({ research = null, busy = false, say = '' } = {}, now = Date.now()) {
   const off = busy || research?.state === 'running';
   return html`<div class="id-head"><div class="id-title"><h1 class="id-h1">${W.title}</h1><p class="id-research${research?.state === 'failed' ? ' bad' : ''}" role="status">${say || researchLine(research, now)}</p></div>
-<button type="button" class="btn" data-act="research" data-focus="research"${off ? html` disabled aria-busy="true"` : ''}>${W.findStories}</button></div>`;
+<button type="button" class="btn" data-act="research" data-focus="research"${off ? html` aria-busy="true" aria-disabled="true"` : ''}>${W.findStories}</button></div>`;
 }
 
 /** `counts` = { later: n, drafts: n }: shown on a tab only when there is something in it. */

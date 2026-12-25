@@ -14,7 +14,7 @@ const AGAINST_AT = 0.4;
 const PENALTY_KEY = 'recency'; // a multiplier below 1: it counts against the story, by how much it took away
 
 const factors = (breakdown) => Object.entries(breakdown ?? {})
-  .filter(([, f]) => f && typeof f.value === 'number')
+  .filter(([, f]) => f && typeof f.value === 'number' && !/^no demand signal/i.test(f.reason ?? '')) // nobody looked: not a finding
   .map(([key, f]) => ({ key, value: f.value, weight: typeof f.weight === 'number' ? f.weight : 1 }));
 
 /** { pro: key[], con: key[] }: the factors that count for and against the story, the heaviest first. */

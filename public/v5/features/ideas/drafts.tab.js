@@ -2,7 +2,7 @@
 import { fmt } from '../../strings/en.js';
 import { IDEAS as W } from '../../strings/en.ideas.js';
 import { createRedraw } from '../../core/redraw.js';
-import { lostReply } from '../../core/write-guard.js';
+import { createWriteGuard, lostReply } from '../../core/write-guard.js';
 import { draftsView, ownFormView } from './drafts.view.js';
 import { unreadList } from './frame.view.js';
 import { ownIdea } from './forms.model.js';
@@ -19,6 +19,7 @@ export function createDraftsTab(ctx) {
   let form = null; // { values, problem, say, busy } while his own idea is open
   let failed = null; // the drafts were never read
   let lost = ''; // the title whose save got no answer
+  const once = createWriteGuard();
   let slot = null;
   let drawForm = null;
 
@@ -60,7 +61,10 @@ export function createDraftsTab(ctx) {
   }
 
   async function decide(id, call, done) {
-    if (ui.busy) return;
+    if (ui.busy || !once(done)) return;
+    const list = ctx.data().drafts?.drafts ?? [];
+    const at = list.findIndex((x) => x.id === id);
+    const near = list[at + 1] ?? list[at - 1]; // where the focus goes when this draft leaves the list
     set({ busy: id, say: '' });
     try {
       await call(ctx.api, id);
@@ -68,6 +72,7 @@ export function createDraftsTab(ctx) {
       if (!ctx.alive()) return;
       set({ busy: '', say: done, bad: false });
       ctx.say(done);
+      ctx.focus(!near ? 'ask' : `${near.status === 'pending' ? 'approve' : 'reject'}:${near.id}`);
       if (call === approveDraft) await ctx.reloadTopics();
     } catch (err) {
       await read(); // it may be gone or decided already, or the answer was lost: show what is there now

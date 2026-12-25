@@ -1,7 +1,7 @@
 // App v5: Ideas (#/ideas?view=today|later|drafts|trending|channels|topics|sources&id=<topic>). The one or two stories worth a video today and why;
 // one press starts the video; the rest waits in Later and the other views. Nothing is posted or spent here: "Make this video" starts a script,
 // and reading pages or searching happens only on his press. Browser only: the rules are in the *.model.js files, the markup in the *.view.js files.
-import { lostReply } from '../../core/write-guard.js';
+import { createWriteGuard, lostReply } from '../../core/write-guard.js';
 import { api } from '../../../v2/core/dom.js';
 import { parseHash } from '../../../v2/core/route-parse.js';
 import { html } from '../../core/html.js';
@@ -70,6 +70,7 @@ export async function mount(view) {
     api, storage: browserStorage(window), timers, onChange: () => redraw(),
     onFail: (err) => { if (lostReply(err)) readTopics(); }, // the toast says it; after a lost answer only the list knows
   });
+  const once = createWriteGuard(); // the second tap of a double click would act on the story that slid into place
   const make = createMake({ api, onChange: () => redraw(), open: (href) => { if (alive) window.location.hash = href; } });
   const board = () => {
     const { laterIds, hidden } = shelf.state();
@@ -231,8 +232,10 @@ export async function mount(view) {
   }
   function openStory(id) {
     current = id;
+    const href = `${storyHref(id)}${at.view === 'today' ? '' : `&view=${at.view}`}`;
+    if (at.id) { window.history.replaceState(window.history.state, '', href); apply(); return; }
     pushed = true;
-    move(`${storyHref(id)}${at.view === 'today' ? '' : `&view=${at.view}`}`);
+    move(href);
   }
   function closeStory() {
     const was = at.id;
@@ -282,6 +285,7 @@ export async function mount(view) {
   function press(act, el) {
     const id = el.dataset.id;
     if (act === 'make') make.press(id);
+    else if (['later', 'drop', 'putback'].includes(act) && !once(act)) return;
     else if (act === 'later') takeOff(id, 'later');
     else if (act === 'nfm') { asking = asking === id ? '' : id; redraw(); if (asking) view.querySelector(`${at.id ? 'dialog ' : ''}.nfm button`)?.focus(); }
     else if (act === 'nfm-cancel') { asking = ''; redraw(); view.querySelector(`[data-act="nfm"][data-id="${id}"]`)?.focus(); }
@@ -347,7 +351,7 @@ export async function mount(view) {
   listen(window, 'hashchange', apply);
   listen(window, 'storage', (ev) => { if (ev.key === LATER_KEY) shelf.reread(); });
   listen(window, 'online', () => { if (data.error) begin(); });
-  listen(window, 'pagehide', () => shelf.flush());
+  listen(window, 'pagehide', () => shelf.flush({ keepalive: true }));
   // he comes back to this tab: another tab may have made or removed something
   listen(document, 'visibilitychange', () => { if (document.visibilityState === 'visible' && data.topics && Date.now() - loadedAt > STALE_MS) readTopics(); });
   apply();

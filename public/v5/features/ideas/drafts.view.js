@@ -16,7 +16,7 @@ ${field('first', D.ownFirst, values.first, 120)}
 <label class="f"><span>${D.ownPoints}</span><textarea class="in" name="points" rows="4" data-focus="own:points">${values.points ?? ''}</textarea></label>
 <p class="muted">${fmt(D.ownEnd, { cta: D.cta })}</p>
 ${problem ? html`<p class="cut-error" role="alert">${D.problems[problem]}</p>` : ''}${say ? html`<p class="cut-error" role="alert">${say}</p>` : ''}
-<button type="submit" class="btn k" data-focus="own:save"${busy ? html` aria-busy="true" disabled` : ''}>${D.ownSave}</button> <button type="button" class="link" data-act="own-close" data-focus="own:close">${W.cancel}</button></form>`;
+<button type="submit" class="btn k" data-focus="own:save"${busy ? html` aria-busy="true" aria-disabled="true"` : ''}>${D.ownSave}</button> <button type="button" class="link" data-act="own-close" data-focus="own:close">${W.cancel}</button></form>`;
 }
 
 const draftView = (x, busy) => {
@@ -24,14 +24,14 @@ const draftView = (x, busy) => {
   const problems = x.verification?.problems ?? [];
   return html`<li class="slip"><h3 class="cut-h">${idea.title}</h3>${idea.question && idea.question !== idea.title ? html`<p>${idea.question}</p>` : ''}${idea.takeaway ? html`<p class="muted">${idea.takeaway}</p>` : ''}
 ${x.status === 'needs_fix' ? html`<p class="cut-error">${D.needsFix} ${problems.join('. ')}</p>` : ''}
-<div class="cut-acts">${x.status === 'pending' ? html`<button type="button" class="btn sm" data-act="approve" data-id="${x.id}" data-focus="approve:${x.id}"${busy === x.id ? html` disabled aria-busy="true"` : ''}>${D.approve}</button>` : ''}
-<button type="button" class="btn sm quiet" data-act="reject" data-id="${x.id}" data-focus="reject:${x.id}"${busy === x.id ? html` disabled` : ''}>${D.reject}</button></div></li>`;
+<div class="cut-acts">${x.status === 'pending' ? html`<button type="button" class="btn sm" data-act="approve" data-id="${x.id}" data-focus="approve:${x.id}"${busy === x.id ? html` aria-busy="true" aria-disabled="true"` : ''}>${D.approve}</button>` : ''}
+<button type="button" class="btn sm quiet" data-act="reject" data-id="${x.id}" data-focus="reject:${x.id}"${busy === x.id ? html` aria-disabled="true"` : ''}>${D.reject}</button></div></li>`;
 };
 
 /** `data` = GET /api/ideas/drafts (or null while it loads); `ui` = { asking, busy: draftId, say, bad }. The form of his own idea is drawn by the route. */
 export function draftsView(data, ui = {}) {
   return html`<section class="id-list" aria-labelledby="view-h"><div class="list-head"><h2 id="view-h">${D.head}</h2>
-<p class="list-acts"><button type="button" class="btn k" data-act="ask" data-focus="ask"${ui.asking ? html` disabled aria-busy="true"` : ''}>${D.ask}</button>
+<p class="list-acts"><button type="button" class="btn k" data-act="ask" data-focus="ask"${ui.asking ? html` aria-busy="true" aria-disabled="true"` : ''}>${D.ask}</button>
 <button type="button" class="btn" data-act="own" data-focus="own">${D.own}</button></p></div>
 ${data ? html`<p class="muted">${countText(data.pool ?? 0, D.poolOne, D.pool)}</p>` : ''}
 ${ui.asking ? html`<p class="paste-say" role="status">${D.asking}</p>` : ui.say ? html`<p class="paste-say${ui.bad ? ' bad' : ''}" role="${ui.bad ? 'alert' : 'status'}">${ui.say}</p>` : ''}

@@ -55,7 +55,7 @@ export function actionsView(s, ui = {}, { main = false, prefix = 'cut', noLater 
   const busy = ui.making === s.id;
   const make = s.videoId
     ? html`<p class="cut-made"><b>${W.made}</b></p><a class="btn${main ? ' y' : ' sm'}" href="${videoHref(s.videoId)}" data-focus="${prefix}-open:${s.id}">${W.openVideo}</a>`
-    : html`<button type="button" class="btn${main ? ' y' : ' sm'}${quiet ? ' quiet' : ''}" data-act="make" data-id="${s.id}" data-focus="${prefix}-make:${s.id}"${busy ? html` aria-busy="true" disabled` : ''}>${busy ? W.making : makeWord}</button>`;
+    : html`<button type="button" class="btn${main ? ' y' : ' sm'}${quiet ? ' quiet' : ''}" data-act="make" data-id="${s.id}" data-focus="${prefix}-make:${s.id}"${busy ? html` aria-busy="true" aria-disabled="true"` : ''}>${busy ? W.making : makeWord}</button>`;
   const ask = ui.asking === s.id;
   if (s.videoId) return html`<div class="cut-acts">${make}</div>`; // it is a video now: nothing to keep or remove
   return html`<div class="cut-acts">${make}

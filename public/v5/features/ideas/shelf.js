@@ -14,6 +14,8 @@ export function createShelf({ api, storage, timers = globalThis, onChange = () =
   let timer = null;
   let failed = null; // a removal that did not go through: { title, why, lost }, shown until he closes it
 
+  let leaving = false; // the page is closing
+
   const stopTimer = () => { if (timer !== null) timers.clearTimeout(timer); timer = null; };
   const offer = (next) => {
     stopTimer();
@@ -26,7 +28,7 @@ export function createShelf({ api, storage, timers = globalThis, onChange = () =
 
   const held = createCommitWindow({
     timers,
-    commit: (item) => dropTopic(api, item.id, item.reason),
+    commit: (item) => dropTopic(api, item.id, item.reason, leaving ? { keepalive: true } : undefined),
     onError: (err, item) => {
       hidden.delete(item.id);
       if (last?.id === item.id) { stopTimer(); last = null; }
@@ -71,6 +73,6 @@ export function createShelf({ api, storage, timers = globalThis, onChange = () =
     /** Another tab changed the list. */
     reread() { laterIds = readLater(storage); onChange(); },
     /** Sends a removal that is still waiting (the screen is closing). */
-    flush() { held.flush(); },
+    flush({ keepalive = false } = {}) { leaving = keepalive; held.flush(); },
   });
 }
