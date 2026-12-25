@@ -14,11 +14,10 @@ export const mastheadOf = (s) => {
 export const stampOf = (s) => html`<span class="stamp s-${s.word}"><span class="sr">${fmt(W.wordLine, { word: '' })}</span>${W.word[s.word]}</span>`;
 
 const lower = (t) => (/^[A-Z][a-z' ]/.test(t) ? `${t[0].toLowerCase()}${t.slice(1)}` : t); // "Fits your channel" runs on after the colon, "AI" stays
-/** The app's own words for this story, without the age (the masthead says it); "" when all it says is that this is news. */
-const ownWhy = (why) => {
-  const text = (why?.text ?? '').replace(/(^|\s·\s)\d+(h| days) old$/, '').trim();
-  return /^news$/i.test(text) ? '' : text;
-};
+/** Parts that are no reason: the age (the masthead says it), a bare score, or only that this is news. */
+const NOISE = /^(news|score [\d.]+|just published|\d+(h| hours| days) old)$/i;
+/** The app's own words for this story; "" when nothing but noise is left. */
+const ownWhy = (why) => (why?.text ?? '').split(' · ').map((part) => part.trim()).filter((part) => part && !NOISE.test(part)).join(' · ');
 
 /** One line of reasons, with the marker under its key words: the app's own reason, else the two that decided the strength word. */
 export const whyLineView = (s) => {

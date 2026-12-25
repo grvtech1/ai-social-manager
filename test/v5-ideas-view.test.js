@@ -55,6 +55,13 @@ test('one big cutting with the main button, three smaller, the rest thin, each w
   assert.ok(lead.indexOf('data-act="make"') < lead.indexOf('cut-facts') || !lead.includes('cut-facts'), 'the button comes before the facts');
 });
 
+test('a bare score or the age is never given as the reason', () => {
+  const page = draw([topic('a', { breakdown: {}, evidence: [], daily: null })]);
+  assert.doesNotMatch(page, /score \d/i);
+  const aged = draw([topic('b', { daily: { rank: 1, why: 'News · 12 hours old' } })]);
+  assert.doesNotMatch(aged.slice(aged.indexOf('cut-why'), aged.indexOf('cut-acts')), /hours old|>News</);
+});
+
 test('a score is never a bare number on the board', () => {
   assert.doesNotMatch(draw(board()).replace(/data-[a-z]+="[^"]*"/g, ''), /\b0\.\d+\b|Score \d/);
 });
