@@ -7,6 +7,12 @@ import { loadTopics, makeFromSlot, pickTopic, saveSlot } from './calendar.api.js
 
 const why = (err) => err?.message ?? String(err);
 const said = (id, text, bad = false) => Object.freeze({ id, text, bad });
+/** True while a plan is being made or saved: another plan's work is said in words, the same plan's second press is simply ignored. */
+function waits(ctx, slotId) {
+  const busy = ctx.ui().busy;
+  if (busy && busy !== slotId) ctx.set({ formSay: CAL.form.waiting });
+  return Boolean(busy);
+}
 
 /** "Make this video": starts the script from the slot's topic; the new video stays linked to the slot. Only ever on a press. */
 export async function make(ctx, slotId) {
@@ -35,7 +41,7 @@ export async function openTopic(ctx, slotId) {
 }
 
 export async function saveTopic(ctx, slotId, topicId) {
-  if (ctx.ui().busy) return;
+  if (waits(ctx, slotId)) return;
   if (!topicId) { ctx.set({ formSay: CAL.pick.title }); return; }
   ctx.set({ busy: slotId, formSay: '' });
   try {
@@ -53,7 +59,7 @@ export const cancelForm = (ctx) => ctx.set({ editing: '', picking: '', values: n
 
 /** `values` = { title, hook, date, status, notes } as typed. Wrong fields are marked and nothing is sent. Resolves to true when saved. */
 export async function saveEdit(ctx, slotId, values) {
-  if (ctx.ui().busy) return false;
+  if (waits(ctx, slotId)) return false;
   const problems = slotProblems(values);
   if (Object.keys(problems).length) { ctx.set({ values, problems, formSay: '' }); return false; }
   ctx.set({ values, problems: null, busy: slotId, formSay: '' });

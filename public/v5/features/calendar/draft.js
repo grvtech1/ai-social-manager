@@ -11,18 +11,32 @@ export function isDirty(item, values) {
   return JSON.stringify(own) !== JSON.stringify(norm(values));
 }
 
-/** One question at a time: ask() resolves true (leave and lose the draft) or false (keep editing) when answer() is called. */
+/**
+ * One question at a time: ask(key) resolves true (leave and lose the draft) or false (keep editing) when answer() is called.
+ * `key` is the plan whose form the question is about; settle(key) answers "stay" once that form is no longer the one open.
+ */
 export function askLeave() {
   let open = null;
   return {
-    ask() {
+    ask(key = '') {
       if (open) return open.promise;
       let resolve;
       const promise = new Promise((res) => { resolve = res; });
-      open = { promise, resolve };
+      open = { promise, resolve, key };
       return promise;
     },
     answer(yes) { const q = open; open = null; q?.resolve(yes === true); },
+    settle(openKey) { if (open && open.key !== openKey) this.answer(false); },
     pending: () => open !== null,
   };
+}
+
+/**
+ * The page's one way to change its state: the new state, and a question left open about a form that is now gone is answered "stay"
+ * (Cancel, a saved form, a plan that went away: none of them is a yes to leaving, and nothing is lost, so the move he asked for is dropped).
+ */
+export function mergeUi(ui, patch, asker) {
+  const next = Object.freeze({ ...ui, ...patch });
+  asker.settle(next.editing);
+  return next;
 }

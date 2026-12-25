@@ -82,6 +82,7 @@ export const CAL = Object.freeze({
     leaveKeep: 'Keep editing',
     leaveGo: 'Leave and lose my changes',
     gone: 'The plan you were editing is no longer here, so your changes were not kept.',
+    waiting: 'Another plan is being made right now. Try again in a moment.',
     statusHelp: 'Done and Skipped plans stay in the day, greyed out. Edit them to bring them back.',
   }),
   pick: Object.freeze({

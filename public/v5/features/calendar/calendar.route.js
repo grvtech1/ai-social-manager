@@ -19,7 +19,7 @@ import { changeButtons, changePanel } from './change.view.js';
 import { leaveGuard } from '../../../v2/core/leave-guard.js';
 import { guardUnsaved } from '../record/leave.js';
 import { listen } from './calendar.events.js';
-import { askLeave, isDirty } from './draft.js';
+import { askLeave, isDirty, mergeUi } from './draft.js';
 import { cancelForm, make, openEdit, openTopic, saveEdit, saveTopic } from './slot.actions.js';
 import { closeChange, confirmChange, openChange } from './change.actions.js';
 
@@ -44,6 +44,7 @@ export async function mount(view, route) {
   let plan = null; // the plan slots of the week, or null while they load
   let planFailed = false;
   let ui = Object.freeze({ ...FRESH, change: null });
+  const asker = askLeave(); // the one "Leave without saving?" question; every change of `ui` goes through mergeUi so it is never left hanging
   let turn = 0; // the newest plan reading wins
   let lost = false; // the plan he was editing went away (moved, or changed elsewhere): its draft could not be kept
 
@@ -65,7 +66,7 @@ export async function mount(view, route) {
     if (settings === undefined || (!snapshot && status !== 'error')) { draw.state(String(loadingView())); return; }
     if (settings === null || !snapshot) { draw.state(String(failedView(settings === null ? CAL.settingsFailed : error ?? ''))); return; }
     if (!at) return;
-    if (ui.editing && !ctx.item(ui.editing)) { ui = Object.freeze({ ...ui, ...FRESH }); lost = true; say(CAL.form.gone); } // not mine to keep: its row is gone
+    if (ui.editing && !ctx.item(ui.editing)) { ui = mergeUi(ui, FRESH, asker); lost = true; say(CAL.form.gone); } // not mine to keep: its row is gone
     const w = week();
     focus = focus && focus >= w.start && focus <= w.end ? focus : (w.isThisWeek ? today() : w.start);
     draw.head(String(headView({ range: w.range, isThisWeek: w.isThisWeek })));
@@ -86,7 +87,7 @@ export async function mount(view, route) {
     drawPanel(ui.change ? String(changePanel(ui.change)) : '');
   }
   function set(patch) {
-    ui = Object.freeze({ ...ui, ...patch });
+    ui = mergeUi(ui, patch, asker);
     if (!settings || !at || !appData.store.get().snapshot) return;
     drawDetail(week(), true);
     drawChange();
@@ -140,14 +141,13 @@ export async function mount(view, route) {
   }
 
   // ---- moving: an edit he has typed but not saved is asked about first ----
-  const asker = askLeave();
   const dirty = () => Boolean(ui.editing) && isDirty(ctx.item(ui.editing), ui.values);
   /** true = go on (nothing typed, or he chose to lose it); false = stay and keep editing. */
   async function mayLeave() {
     if (!dirty()) return true;
     set({ asking: true });
     focusFirst('ask-keep');
-    const yes = await asker.ask();
+    const yes = await asker.ask(ui.editing);
     set({ asking: false });
     if (!yes) focusFirst('f-title');
     return yes;
@@ -157,7 +157,7 @@ export async function mount(view, route) {
     if (!(await mayLeave()) || !alive) { write(); return; }
     at = Object.freeze({ start, day });
     focus = onDay || (start === weekStartOf(today()) ? today() : start);
-    ui = Object.freeze({ ...ui, ...FRESH });
+    ui = mergeUi(ui, FRESH, asker);
     lost = false;
     plan = null;
     write();
@@ -170,7 +170,7 @@ export async function mount(view, route) {
     const same = at.day === date;
     at = Object.freeze({ ...at, day: same ? '' : date });
     focus = date;
-    ui = Object.freeze({ ...ui, ...FRESH });
+    ui = mergeUi(ui, FRESH, asker);
     lost = false;
     write();
     drawAll();
@@ -232,7 +232,7 @@ export async function mount(view, route) {
   };
   const onInput = (ev) => { // what he types is kept as a draft (not drawn: the box he is typing in stays as it is)
     const form = ev.target.closest?.('[data-form="edit"]');
-    if (form) ui = Object.freeze({ ...ui, values: valuesOf(form) });
+    if (form) ui = mergeUi(ui, { values: valuesOf(form) }, asker);
   };
   const onKeydown = (ev) => {
     const button = ev.target.closest?.('.cal-day');
