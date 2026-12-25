@@ -27,14 +27,14 @@ const captionView = (m) => html`<section class="pic-caption" aria-labelledby="pi
 
 const notesView = (m) => html`${m.issues.map((x) => html`<p class="pic-note">${fmt(PIC.issues, { text: x })}</p>`)}${m.why ? html`<p class="pic-note pic-why">${m.why}</p>` : ''}`;
 
-/** The post. `active` = the slide on show (0-based). `next`, `bar` and `ask` = the decide view's parts (picture.decide.view.js), drawn into their slots. */
-export function pictureView(m, { active = 0, next = '', bar = '', ask = '' } = {}) {
+/** The post. `active` = the slide on show (0-based). `next`, `bar` and `ask` = the decide view's parts (picture.decide.view.js), drawn into their slots; `edit` = { section, caption, ask } of picture.edit.view.js. */
+export function pictureView(m, { active = 0, next = '', bar = '', ask = '', edit = null } = {}) {
   const at = Math.min(Math.max(0, active), Math.max(0, m.total - 1));
   const strip = m.total > 1 ? html`<ol class="pic-strip" aria-label="${S.strip}">${m.slides.map((s) => thumbView(s, at))}</ol>` : '';
   return html`<div class="wrap pic-page">${topView(m)}
 <div class="pic-post"${m.making ? html` aria-busy="true"` : ''}>${strip}<div class="pic-stage" role="group" aria-roledescription="carousel" aria-label="${S.stage}" tabindex="0">${frameView(m, at)}${navView(m, at)}</div>
-<div class="pic-side">${captionView(m)}${notesView(m)}<div class="pic-next" id="pic-next">${next}</div></div></div>
-<div class="pic-bar" id="pic-bar">${bar}</div><div id="pic-ask">${ask}</div></div>`;
+<div class="pic-side">${edit?.section ?? ''}${edit?.caption ?? captionView(m)}${notesView(m)}<div class="pic-next" id="pic-next">${next}</div></div></div>
+<div class="pic-bar" id="pic-bar">${bar}</div><div id="pic-ask">${ask}</div><div id="pic-edit-ask">${edit?.ask ?? ''}</div></div>`;
 }
 
 /** The place of the post until it is read: the 4:5 box is already there, so nothing jumps. */
