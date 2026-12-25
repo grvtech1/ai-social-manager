@@ -236,13 +236,14 @@ export function createEffects({ root, api, state, send, signal, win = globalThis
   function add(effect, target, params = null) {
     if (!target) { set({ say: FX.pick }); drawPanel(); return; }
     const before = new Set(state().doc.effects.map((e) => e.id));
-    hover = null;
     send(addCommand(state().doc, effect, target, params), () => {
       const made = state().doc.effects.find((e) => !before.has(e.id));
       if (!made) return;
+      hover = null;
       set({ mode: 'adjust', id: made.id, target, line: null, run: null, say: FX.added, naming: false });
       wantLoop = made.id;
       wantFocus = '[data-fx-do="play"]';
+      win.setTimeout(() => reveal(target.firstWord), 0); // after the words are drawn again with the new tag
     });
   }
 
@@ -342,6 +343,7 @@ export function createEffects({ root, api, state, send, signal, win = globalThis
     if ('fx' in d && !inPanel) { openEffect(d.fx, keyboard); return true; }
     if (!inPanel) return false;
     if (t.getAttribute('aria-disabled') === 'true' && !('fxLib' in d)) return true;
+    set({ say: '' }); // the last message is about the last press
     if ('fx' in d) openEffect(d.fx, keyboard);
     else if ('fxDo' in d) DOS[d.fxDo]?.();
     else if ('fxWord' in d) pickWord(Number(d.fxWord));

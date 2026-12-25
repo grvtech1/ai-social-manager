@@ -100,7 +100,7 @@ test('effects on the Edit screen', { skip, timeout: 600_000 }, async (t) => {
     await page.key('Enter', 'Enter', 13); // press 2
     await tagsAre(['Zoom in, medium']);
     await wait(`document.activeElement?.dataset?.fxDo === 'play'`);
-    assert.match(await textOf(page, '.fxp-say'), /Added\. It is in your draft, not in the video yet\./);
+    await wait(`document.querySelector('.fxp-say')?.textContent === 'Added. It is in your draft, not in the video yet.'`);
     await playing();
     t.diagnostic(`first picture after the press: ${await evalJs(`document.querySelector('.fx-canvas').dataset.firstMs`)} ms`);
     t.diagnostic(`graphics: ${await evalJs(`(() => { const g = document.createElement('canvas').getContext('webgl2'); const d = g.getExtension('WEBGL_debug_renderer_info'); return String(g.getParameter(d ? d.UNMASKED_RENDERER_WEBGL : g.RENDERER)); })()`)}`);

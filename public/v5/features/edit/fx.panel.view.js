@@ -15,7 +15,7 @@ export function wordPicker(doc, lines, chosen, how) {
     .map((i) => html`<button type="button" class="fxp-word" data-fx-word="${i}" aria-pressed="${inside(i) ? 'true' : 'false'}">${doc.words[i].text}</button> `)}</p>`)}</div>`;
 }
 
-const card = (item) => html`<li class="fxc${item.reason ? ' off' : ''}"><button type="button" data-fx-lib="${item.id}"${item.reason ? html` aria-disabled="true" aria-describedby="fxr-${item.id}"` : ''}><img src="${stripOf(item.id)}" alt="" width="162" height="93" loading="lazy" decoding="async"><span class="nm">${nameOf(item.id)}</span><span class="does">${FX.effects[item.id]?.does ?? ''}</span></button>
+const card = (item) => html`<li class="fxc${item.reason ? ' off' : ''}"><button type="button" data-fx-lib="${item.id}"${item.reason ? html` aria-disabled="true" aria-describedby="fxr-${item.id}"` : ''}><img src="${stripOf(item.id)}" alt="" width="162" height="93" decoding="async"><span class="nm">${nameOf(item.id)}</span><span class="does">${FX.effects[item.id]?.does ?? ''}</span></button>
 ${item.reason ? html`<p class="fxc-why" id="fxr-${item.id}">${item.reason}</p>` : ''}${Number.isInteger(item.place) ? html`<button type="button" class="btn sm" data-fx-place="${item.place}">${FX.usePlace}</button>` : ''}</li>`;
 
 const looksView = (looks) => (looks.length ? html`<h3 class="fxp-pack">${FX.looks}</h3><ul class="fxp-looks">${looks.map((look) => html`<li><button type="button" class="fxp-look" data-fx-look="${look.id}"><b>${look.name}</b> <span>${nameOf(look.effect)}</span></button><button type="button" class="link" data-fx-unlook="${look.id}" aria-label="${fill(FX.lookRemove, { name: look.name })}">${FX.lookDelete}</button></li>`)}</ul>` : '');
