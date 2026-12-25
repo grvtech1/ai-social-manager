@@ -94,6 +94,7 @@ export const FX = freeze({
   save: 'Save',
   lookSaved: 'Saved in My looks.',
   lookRemove: 'Remove look {name}',
+  lookDelete: 'Remove',
   lookFailed: 'Could not save this look. Try again.',
   lookFull: 'You have 24 looks. Remove one first.',
 });
