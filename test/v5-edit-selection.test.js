@@ -81,7 +81,7 @@ function fakeRoot() {
 }
 const at = (i) => ({ x: i * 10, y: 0 });
 function wordAt(x) { return x < 0 ? null : Math.round(x / 10); }
-const press = (target, i, extra = {}) => ({ target, pointerId: 1, button: 0, clientX: at(i).x, clientY: 0, shiftKey: false, preventDefault() {}, ...extra });
+const press = (target, i, extra = {}) => ({ target, pointerId: 1, button: 0, buttons: 1, clientX: at(i).x, clientY: 0, shiftKey: false, preventDefault() {}, ...extra });
 
 test('drag: pressing on a word and moving over others selects them (a range, shown while it moves); releasing keeps it; a press and release on one word is a plain click', () => {
   const root = fakeRoot();
@@ -130,4 +130,29 @@ test('drag: when no click follows the drag (the browser sends none), the NEXT pr
   root.emit('pointerup', press({}, 0));
   root.emit('click', { target: {}, preventDefault() { seen.push('swallowed'); }, stopPropagation() {} });
   assert.deepEqual(seen, [], 'a click of a new press reaches the button');
+});
+
+test('drag: released outside the page (no pointerup reaches it), the next move without the button ends the drag and keeps the range; it does not keep growing', () => {
+  const root = fakeRoot();
+  const seen = [];
+  const done = [];
+  createPointerSelect({ root, wordAt, wordOf: (t) => t.word ?? null, onMove: (r) => seen.push(r), onDone: (r) => done.push(r), signal: new AbortController().signal });
+  root.emit('pointerdown', press({ word: 3 }, 3));
+  root.emit('pointermove', press({ word: 5 }, 5));
+  root.emit('pointermove', press({ word: 8 }, 8, { buttons: 0 })); // the button was let go off the page
+  assert.deepEqual(done, [range(3, 5)], 'the range he had is kept');
+  root.emit('pointermove', press({ word: 9 }, 9, { buttons: 0 }));
+  assert.equal(seen.at(-1).to, 5, 'moving on without the button selects nothing more');
+  assert.equal(done.length, 1);
+});
+
+test('drag: a keyboard click (Enter or Space on a word, detail 0) right after a drag is not swallowed', () => {
+  const root = fakeRoot();
+  createPointerSelect({ root, wordAt, wordOf: (t) => t.word ?? null, onMove() {}, onDone() {}, signal: new AbortController().signal });
+  root.emit('pointerdown', press({ word: 3 }, 3));
+  root.emit('pointermove', press({ word: 6 }, 6));
+  root.emit('pointerup', press({ word: 6 }, 6)); // no mouse click came (it ended off the words)
+  const seen = [];
+  root.emit('click', { target: {}, detail: 0, preventDefault() { seen.push('swallowed'); }, stopPropagation() {} });
+  assert.deepEqual(seen, [], 'Enter on a word still cuts it');
 });

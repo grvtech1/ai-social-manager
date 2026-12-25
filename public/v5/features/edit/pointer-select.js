@@ -11,6 +11,10 @@ export function createPointerSelect({ root, wordAt = wordUnder, wordOf = inWord,
   let dragging = false;
   let swallow = false;
   const reset = () => { from = null; to = null; dragging = false; };
+  const finish = () => {
+    if (from !== null && dragging) { swallow = true; onDone({ from, to }); }
+    reset();
+  };
   root.addEventListener('pointerdown', (ev) => {
     reset();
     swallow = false; // a click that never came for the last drag must not eat the click of this new press
@@ -20,19 +24,18 @@ export function createPointerSelect({ root, wordAt = wordUnder, wordOf = inWord,
   }, { signal });
   root.addEventListener('pointermove', (ev) => {
     if (from === null) return;
+    if (!(ev.buttons & 1)) { finish(); return; } // the button was let go where this page could not hear it (outside the window)
     const now = wordAt(ev.clientX, ev.clientY);
     if (now === null || now === to) return;
     to = now;
     if (to !== from) { dragging = true; onMove({ from, to }); }
   }, { signal });
-  root.addEventListener('pointerup', () => {
-    if (from !== null && dragging) { swallow = true; onDone({ from, to }); }
-    reset();
-  }, { signal });
+  root.addEventListener('pointerup', finish, { signal });
   // The click that follows a drag must not toggle the word under the pointer.
   root.addEventListener('click', (ev) => {
     if (!swallow) return;
     swallow = false;
+    if (ev.detail === 0) return; // Enter or Space on a word is a click too, but not the end of the drag
     ev.preventDefault();
     ev.stopPropagation();
   }, { capture: true, signal });
