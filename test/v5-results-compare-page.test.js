@@ -151,6 +151,15 @@ test('Save numbers sends exactly what the route reads, then draws the pair again
   assert.deepEqual(p.focusLog.at(-1), '#res-compare-notice');
 });
 
+test('the Save button of a fold sends through the click, so one listener serves the page', async () => {
+  const { api, calls } = numbersApi({ save: () => ({ saved: 1 }) });
+  const p = await open(api);
+  const f = form({ shownInFeed: '5', readingAgeHours: '26' });
+  const button = { closest: s => (s === 'form' ? f : null) };
+  assert.equal(p.cmp.click({ closest: s => (s === 'form[data-add] [type="submit"]' ? button : null) }), true);
+  assert.equal(calls.filter(c => c[0] === 'POST').length, 1);
+});
+
 test('a second press while the first is being sent sends nothing more', async () => {
   const gate = later();
   const { api, calls } = numbersApi({ save: () => gate.promise });

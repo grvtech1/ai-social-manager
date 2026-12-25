@@ -91,6 +91,24 @@ html:has(.res-pick-bar:not(:empty)) { scroll-padding-bottom: 8rem; }
 .res-table th, .res-table td { padding: 9px 8px 9px 0; border-top: 1px solid var(--line); text-align: left; vertical-align: top; }
 .res-table tbody th { color: var(--muted); font-weight: 400; }
 .res-ahead { display: inline-block; padding: 1px 7px; border-radius: 6px; background: var(--ok-bg); font-size: var(--fs-help); font-weight: 700; }
+/* Two posts at the same age */
+.res-compare .res-switch { width: max-content; max-width: 100%; margin-top: 14px; }
+.res-same { margin-top: 18px; }
+.res-same > h4 { margin-bottom: 6px; }
+.res-table thead th { font-weight: 700; }
+.res-table small { margin-top: 2px; font-weight: 400; }
+.res-table .res-none { color: var(--muted); }
+.res-compare .res-caution { margin-top: 18px; }
+.res-notice { margin-top: 12px; padding: 10px 12px; border-radius: 10px; background: var(--ok-bg); color: var(--green); font-weight: 700; }
+.res-notice.res-err { background: var(--warn-bg); color: var(--warn-strong); }
+.res-err { color: var(--warn-strong); font-weight: 700; }
+.res-add { margin-top: 12px; border-top: 1px solid var(--line); }
+.res-add > summary { display: flex; flex-direction: column; justify-content: center; min-height: 44px; padding: 6px 0; cursor: pointer; }
+.res-add form { display: grid; gap: 12px; max-width: 440px; padding: 4px 0 14px; }
+.res-add label { display: grid; gap: 4px; font-weight: 700; }
+.res-add input { width: 100%; min-height: 44px; padding: 8px 12px; border-radius: 12px; border: 1.5px solid var(--ctl-line); background: var(--card); font-weight: 400; }
+.res-add input[aria-invalid="true"] { border: 2px solid var(--warn-strong); }
+.res-add .btn { justify-self: start; min-height: 44px; }
 .res-more { margin-top: 30px; border-top: 1px solid var(--line); }
 .res-more > summary { min-height: 44px; padding: 12px 0; font-size: 18px; cursor: pointer; }
 
@@ -108,6 +126,10 @@ html:has(.res-pick-bar:not(:empty)) { scroll-padding-bottom: 8rem; }
   .res-video { grid-template-columns: minmax(0, 1fr) auto; }
   .res-video dl { grid-column: 1 / -1; grid-row: 2; }
   .res-next .btn { width: 100%; justify-content: center; }
+  .res-compare .res-switch { width: 100%; }
+  .res-table th, .res-table td { padding-right: 6px; }
+  .res-table th:first-child { width: 34%; }
+  .res-add .btn { width: 100%; justify-content: center; }
   .res-switch button { flex: 1; min-width: 0; padding: 0 2px; font-size: var(--fs-help); }
   .res-platform dl > div { display: grid; gap: 3px; }
   .res-platform dd { display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px; text-align: left; }

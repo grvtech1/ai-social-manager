@@ -126,7 +126,9 @@ export function createCompare({ view, posts, api, put, draw, live }) {
   /** True when the click was for this block. */
   function click(target) {
     const hours = target.closest('[data-hours]');
+    const save = target.closest('form[data-add] [type="submit"]');
     if (hours) showAge(Number(hours.dataset.hours));
+    else if (save) submit(save.closest('form'));
     else if (target.closest('[data-compare-retry]')) retry();
     else return false;
     return true;
