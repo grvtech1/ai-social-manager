@@ -174,3 +174,16 @@ test('a finished video made outside the app is known as one, also after a draft 
   assert.equal(withDraft(s, { ...raw.editor, bakedWarning: true }).draft.finishedVideo, true);
   assert.equal(withDraft(s, raw.editor).draft.finishedVideo, false, 'saved: an app version now');
 });
+
+test('the kind of video: a recording, a script video in lines, an AI voice video, a finished reel (the draft answer says so), or unknown', () => {
+  assert.equal(screenState(answers()).kind, 'recording');
+  const scripted = deepFreeze({ ...freshPkg, generation: { method: 'ai', provider: 'x' }, disclosures: { syntheticVoice: false } });
+  assert.equal(screenState(answers({ pkg: scripted })).kind, 'lines');
+  const voice = deepFreeze({ generation: { method: 'ai', provider: 'x' }, disclosures: { syntheticVoice: true } });
+  const noTake = screenState(answers({ pkg: voice, takes: [] }));
+  assert.deepEqual([noTake.mode, noTake.kind], ['noTake', 'aiVoice']);
+  const plain = deepFreeze({ generation: { method: 'ai', provider: 'x' }, disclosures: { syntheticVoice: false } });
+  assert.equal(screenState(answers({ pkg: plain, takes: [] })).kind, 'unknown');
+  const raw = answers({ pkg: voice, takes: [] });
+  assert.equal(screenState({ ...raw, editor: { ...raw.editor, bakedWarning: true } }).kind, 'finishedReel');
+});
