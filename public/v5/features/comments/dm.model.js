@@ -27,9 +27,15 @@ export function formOf(rule) {
 
 const keywords = (words) => String(words ?? '').split(',').map((w) => w.trim()).filter(Boolean);
 
-/** The body of the PUT. */
-export const ruleOf = (form) => ({
-  keywords: keywords(form.words), message: joinMessage(form.message, form.link),
+/** His text and link as the saved message has them: then it goes back exactly as it was (a blank line before the link included). */
+function messageOf(form, rule) {
+  const saved = splitMessage(rule?.message);
+  return rule?.message && saved.text === form.message && saved.link === form.link ? rule.message : joinMessage(form.message, form.link);
+}
+
+/** The body of the PUT. `rule`: the saved one, when there is one. */
+export const ruleOf = (form, rule = null) => ({
+  keywords: keywords(form.words), message: messageOf(form, rule),
   publicReply: form.publicReply.trim() || null, enabled: form.enabled, everyComment: form.every,
 });
 
@@ -39,10 +45,14 @@ export function problemOf(form) {
   return form.link.trim() && !LINK.test(form.link.trim()) ? D.badLink : '';
 }
 
-/** Switching it on is his own act: a rule that was off asks first, in words. */
-export const asksFirst = (form, rule) => form.enabled && rule?.enabled !== 1;
-export const askText = (form) => (form.every ? D.confirmEvery : fmt(D.confirmWord, { words: keywords(form.words).join(', ') }));
-export const sameRule = (form, rule) => Boolean(rule) && JSON.stringify(ruleOf(form)) === JSON.stringify(ruleOf(formOf(rule)));
+/** Switching it on is his own act, and so is making it reach further: every comment, or a public reply under the comment. */
+export const asksFirst = (form, rule) => form.enabled && (rule?.enabled !== 1
+  || (form.every && rule.every_comment !== 1) || (Boolean(form.publicReply.trim()) && !rule.public_reply));
+export const askText = (form) => {
+  const who = form.every ? D.confirmEvery : fmt(D.confirmWord, { words: keywords(form.words).join(', ') });
+  return form.publicReply.trim() ? `${who} ${fmt(D.confirmPublic, { reply: form.publicReply.trim() })}` : who;
+};
+export const sameRule = (form, rule) => Boolean(rule) && JSON.stringify(ruleOf(form, rule)) === JSON.stringify(ruleOf(formOf(rule), rule));
 
 /** What is connected and what is not, in words. */
 export const readiness = (d) => [

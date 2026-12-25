@@ -35,14 +35,15 @@ export function ruleView(v) {
   </form>`;
 }
 
-export const askView = (form) => html`<div class="cm-ask confirm" role="alertdialog" aria-labelledby="cm-on-h" aria-describedby="cm-on-why">
-  <p class="cm-ask-h" id="cm-on-h">${D.confirmHead}</p><p id="cm-on-why">${askText(form)}</p>
-  <p class="cm-ask-acts"><button type="button" class="btn y" data-dm="yes">${D.confirmYes}</button><button type="button" class="btn" data-dm="no" data-cancel>${D.confirmNo}</button></p></div>`;
+export const askView = (form, { wasOn = false } = {}) => html`<div class="cm-ask confirm" role="alertdialog" aria-labelledby="cm-on-h" aria-describedby="cm-on-why">
+  <p class="cm-ask-h" id="cm-on-h">${wasOn ? D.changeHead : D.confirmHead}</p><p id="cm-on-why">${askText(form)}</p>
+  <p class="cm-ask-acts"><button type="button" class="btn y" data-dm="yes">${wasOn ? D.changeYes : D.confirmYes}</button><button type="button" class="btn" data-dm="no" data-cancel>${D.confirmNo}</button></p></div>`;
 
 /** What the dry run found, never "nobody" after a reading that failed. */
 export function checkView(r, why) {
   if (r.problems?.length) return html`<p class="cm-bad">${fmt(D.checkFailed, { why: why({ message: r.problems.map((p) => p.problem).join('. ') }) })}</p>`;
-  if (r.skipped) return html`<p class="cm-warn">${String(r.skipped)}</p>`;
+  // A sentence is the reason nothing was looked at; a number is how many comments were passed over, and the list still stands.
+  if (typeof r.skipped === 'string') return html`<p class="cm-warn">${r.skipped}</p>`;
   if (r.wouldSend?.length) {
     return html`<p>${r.wouldSend.length === 1 ? D.would.one : fmt(D.would.other, { n: r.wouldSend.length })}</p>
       <ul class="cm-would">${r.wouldSend.map((w) => html`<li><b>${w.username}</b> ${w.text}</li>`)}</ul>`;
@@ -104,7 +105,7 @@ export function mount(root, { api, params, say, why }) {
     button.disabled = true;
     button.textContent = D.saving;
     try {
-      const saved = await api.dmSave(id, ruleOf(form));
+      const saved = await api.dmSave(id, ruleOf(form, video.rule));
       if (!alive) return;
       await choose(id, html`<p class="cm-ok">${saved?.enabled === 1 ? D.savedOn : D.savedOff}</p>`);
     } catch (err) {
@@ -132,7 +133,7 @@ export function mount(root, { api, params, say, why }) {
     if (!asksFirst(form, video.rule)) { save(form); return; }
     const ask = root.querySelector('#cm-dm-ask');
     asked = form;
-    ask.innerHTML = String(askView(form));
+    ask.innerHTML = String(askView(form, { wasOn: video.rule?.enabled === 1 }));
     ask.querySelector('[data-dm="no"]').focus();
     say(askText(form));
   });
