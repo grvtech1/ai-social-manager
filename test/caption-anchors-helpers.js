@@ -144,7 +144,7 @@ export function oracle(plan, anchor, wordsOfTake) {
 export const wordsOfTake = (takeId) => (takeId === TAKE_B ? WORDS_B : WORDS);
 
 /** Every anchored cue of a package against the join of that package. Returns the number of cues checked on their word. */
-export async function assertCuesStandOnWords(pkg, label) {
+export async function assertCuesStandOnWords(pkg, label, exempt = new Set()) {
   const cues = pkg.editSettings?.captions?.cues ?? [];
   const plan = await planJoin(pkg);
   const { cues: placed, hidden } = projectCues(cues, plan.clip);
@@ -153,12 +153,19 @@ export async function assertCuesStandOnWords(pkg, label) {
     const named = cue.anchor.review === true && String(cue.anchor.why).includes(`"${cue.text}"`);
     if (cue.anchor.review) assert.ok(named, `${label}: a cue marked for review is named in a note (${cue.text})`);
     const want = oracle(plan, cue.anchor, wordsOfTake(cue.anchor.takeId));
-    if (want && !cue.anchor.review) assert.equal(want.count, cue.anchor.lastWord - cue.anchor.firstWord + 1, `${label}: ${cue.text} lost some of its words and is not marked`);
+    if (want && !cue.anchor.review && !exempt.has(cue.id)) assert.equal(want.count, cue.anchor.lastWord - cue.anchor.firstWord + 1, `${label}: ${cue.text} lost some of its words and is not marked`);
     const got = placed.find((c) => c.id === cue.id);
     if (!want) { assert.ok(named || hidden.some((h) => h.id === cue.id), `${label}: ${cue.text} lost its words`); assert.equal(got, undefined, `${label}: a cue with no words is not drawn`); continue; }
     assert.ok(got, `${label}: ${cue.text} is drawn`);
     if (named) continue; // marked and named: it may be on part of its words
     checked += 1;
+    if (!exempt.has(cue.id)) {
+      // a caption never stands on words other than its own without a mark: between its first and its last word (his own lead and
+      // lag are his, in seconds, and may reach a neighbour) the join plays no word that is not in its span
+      const [lo, hi] = [got.start - cue.anchor.lead, got.end - cue.anchor.lag];
+      const own = new Set(wordsOfTake(cue.anchor.takeId).slice(cue.anchor.firstWord, cue.anchor.lastWord + 1).map((w) => w.text));
+      for (const w of plan.edit.words.filter((x) => (x.start + x.end) / 2 > lo + 0.02 && (x.start + x.end) / 2 < hi - 0.02)) assert.ok(own.has(w.text), `${label}: ${cue.text} stands on "${w.text}", which is not its word, and is not marked`);
+    }
     assert.ok(Math.abs(got.start - want.start) <= FRAME, `${label}: ${cue.text} starts ${got.start}, its word is at ${want.start}`);
     assert.ok(Math.abs(got.end - want.end) <= FRAME, `${label}: ${cue.text} ends ${got.end}, its word ends at ${want.end}`);
   }

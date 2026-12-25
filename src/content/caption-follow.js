@@ -197,8 +197,10 @@ const merged = (ranges) => ranges.sort((a, b) => a[0] - b[0]).reduce((out, [x, y
 
 /**
  * 'whole' | 'partial' | 'gone': how much of the words under an anchor the take plan plays in its point. The words are lost by a
- * word cut (counted by word), a line left out, an excluded range, or a line that now comes from another take (the stretch
- * of this take that no kept line of the point covers). A package whose plan has no lines cannot tell: 'whole'.
+ * word cut (counted by word), a line left out, or a line that now comes from another take (the stretch
+ * of this take that no kept line of the point covers). An excluded range (take.exclude, a trim) is NOT counted: the join
+ * only uses it to choose another telling of a line, and a line with no other telling keeps playing where it is (story-plan.js),
+ * so what it does is not known before the join. A package whose plan has no lines cannot tell: 'whole'.
  */
 export function spanState(pkg, anchor) {
   const plan = pkg.takePlan;
@@ -214,10 +216,7 @@ export function spanState(pkg, anchor) {
   }, []);
   const overlap = ([x, y]) => Math.max(0, Math.min(to, y) - Math.max(from, x));
   if (!kept.some((l) => overlap([l.start, l.end]) > SLACK)) return 'gone';
-  const holes = [
-    ...plan.lines.filter((l) => l.status !== 'kept' && mine(l)).map((l) => [l.start, l.end]),
-    ...(plan.takeExcludes ?? []).filter((x) => x.takeId === anchor.takeId).flatMap((x) => x.ranges.map((r) => [r.from, r.to])),
-  ];
+  const holes = plan.lines.filter((l) => l.status !== 'kept' && mine(l)).map((l) => [l.start, l.end]);
   const outside = [];
   let at = from;
   for (const [x, y] of cover) {
