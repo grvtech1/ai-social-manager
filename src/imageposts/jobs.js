@@ -117,10 +117,13 @@ function abortCheck(db) {
  * the pictures from public links: through the tunnel named on this PC (`origin`), else through the temporary link
  * the step opens itself (`tunnel`, src/publishing/quick-tunnel.js). `via`: which of the two the pictures will use.
  */
+/** Why nothing can go out while the mode is Export only: one plain sentence, with the place named as the Settings page calls it. */
+export const POSTING_OFF = 'Posting from the app is off. Turn it on in Settings, Publishing, "How videos go out": choose "Post after I approve".';
+
 export function instagramReadiness(db, settings, { origin = tunnelOrigin(), tunnel = null } = {}) {
   const account = getAccount(db, 'instagram');
   const missing = [];
-  if (settings.publishing.mode === 'export_only') missing.push('Publishing mode is "Export only" (Setup → Publishing → Mode: publish_approved)');
+  if (settings.publishing.mode === 'export_only') missing.push(POSTING_OFF);
   if (account.status !== 'connected') missing.push('Instagram is not connected (Publishing → Connect Instagram)');
   else if (!account.scopes.includes(IG_PUBLISH_SCOPE)) missing.push('Instagram was connected without permission to post (Setup → Publishing → Mode: publish_approved, then paste the token again)');
   const via = origin ? 'named' : tunnel?.available() ? 'quick' : null;
@@ -267,7 +270,7 @@ async function holdIfSourcesChanged(db, post, platformName, recheck, { wait, log
 export function facebookReadiness(db, settings) {
   const account = getAccount(db, 'facebook');
   const missing = [];
-  if (settings.publishing.mode === 'export_only') missing.push('Publishing mode is "Export only" (Setup → Publishing → Mode: publish_approved)');
+  if (settings.publishing.mode === 'export_only') missing.push(POSTING_OFF);
   if (account.status !== 'connected') missing.push('Your Facebook Page is not connected (Publishing → Facebook → Paste a token)');
   else if (!account.scopes.includes(FACEBOOK_PUBLISH_SCOPE)) missing.push('The Facebook token has no permission to post (pages_manage_posts): paste a new one');
   if (!isFacebookOn(db)) missing.push('Post to Facebook is off (Settings > Accounts: turn it on)');

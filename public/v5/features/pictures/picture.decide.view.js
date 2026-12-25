@@ -34,9 +34,9 @@ export function barView(c, st) {
 
 const switchView = (r, locked) => html`<button type="button" class="tg${r.on ? ' on' : ''}" role="switch" aria-checked="${r.on ? 'true' : 'false'}" data-pic="toggle" data-place="${r.key}" data-focus="place:${r.key}" aria-label="${r.name}"${r.canPost && !locked ? '' : html` disabled`}><span class="trk" aria-hidden="true"></span>${r.on ? R.on : R.off}</button>`;
 
-function rowView(r, { switches, locked }) {
+function rowView(r, { switches, locked, shared }) {
   const link = r.posted && r.url ? html` <a class="link" href="${r.url}" rel="noopener noreferrer" target="_blank">${R.postedLink}</a>` : '';
-  const words = r.posted ? R.posted : r.canPost ? r.note : r.reason;
+  const words = r.posted ? R.posted : r.canPost ? r.note : shared && r.reason === shared ? R.cannotYet : r.reason; // a reason every place has is said once, in the bar
   const sw = switches && !r.posted ? switchView(r, locked) : '';
   return html`<div class="pl${r.posted || r.canPost ? '' : ' bad'}"><span class="lg lg-${r.key}">${icon(LOGO[r.key])}</span><div><b>${r.name}</b><span class="d">${words}${link}</span></div><div class="rt">${sw}</div></div>`;
 }
@@ -53,7 +53,7 @@ export function nextView(c, st, ui = {}) {
   if (!c.rows) return '';
   const switches = c.main?.key === 'post';
   const again = c.again ? html`<button type="button" class="btn sm" data-pic="again" data-focus="again">${A.sendAgain}</button>` : '';
-  return html`<section class="pic-where" aria-labelledby="pic-where-h"><h2 id="pic-where-h" class="pic-h">${R.heading}</h2><div class="plats">${c.rows.map((r) => rowView(r, { switches, locked: Boolean(st.hold || st.busy) }))}</div>${again}</section>${markView(c, ui)}`;
+  return html`<section class="pic-where" aria-labelledby="pic-where-h"><h2 id="pic-where-h" class="pic-h">${R.heading}</h2><div class="plats">${c.rows.map((r) => rowView(r, { switches, locked: Boolean(st.hold || st.busy), shared: c.shared }))}</div>${again}</section>${markView(c, ui)}`;
 }
 
 const LIST = new Intl.ListFormat('en', { style: 'long', type: 'conjunction' });

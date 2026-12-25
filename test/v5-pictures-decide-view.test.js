@@ -173,3 +173,24 @@ test('"I posted it myself" names the place when only one is left, so a post live
   assert.match(next, /value="youtube" checked/, 'the one place left is already chosen');
   assert.match(parts({ ...both, ytPostedAt: 'z', ytUrl: 'https://y.example/v' }).next, /^(?![\s\S]*pic-mark)/, 'nothing is left: no fold-out at all');
 });
+
+test('a reason every place has is said once in the bar; the places say Cannot post yet; places with different reasons each say their own', async () => {
+  const { decide } = await import('../public/v5/features/pictures/picture.decide.model.js');
+  const { pictureModel } = await import('../public/v5/features/pictures/picture.model.js');
+  const { nextView, barView } = await import('../public/v5/features/pictures/picture.decide.view.js');
+  const OFF = 'Posting from the app is off. Turn it on in Settings, Publishing, "How videos go out": choose "Post after I approve".';
+  const base = { id: 'ip_d', title: 'Post', state: 'approved', spec: { format: 'carousel', slides: [{}, {}, {}] }, slideFiles: [1, 2, 3].map((n) => ({ n, jpg: `/files/p/ip_d/${n}.jpg` })), slideText: [], caption: 'c', renderIssues: [], job: null, publishStatus: 'none', publishLive: [], publishMissing: [], publishUnconfirmed: [], publishNotes: {} };
+  const same = { ...base, instagram: { ready: false, missing: [OFF] }, facebook: { ready: false, missing: [OFF] } };
+  const c = decide(same, pictureModel(same));
+  const st = { busy: '', hold: '', error: null, focus: null };
+  const side = String(nextView(c, st, { markOpen: false, markPlatform: '', markUrl: '' }));
+  const bar = String(barView(c, st));
+  assert.equal(side.split(OFF).length - 1, 0, 'not repeated at the places');
+  assert.equal(bar.split(OFF.replace(/"/g, '&quot;')).length - 1, 1, 'once, in the bar');
+  assert.equal(side.split('Cannot post yet.').length - 1, 2);
+  assert.doesNotMatch(bar, /see the reason below/i);
+  const other = { ...base, instagram: { ready: false, missing: ['Instagram is not connected'] }, facebook: { ready: false, missing: [OFF] } };
+  const side2 = String(nextView(decide(other, pictureModel(other)), st, { markOpen: false, markPlatform: '', markUrl: '' }));
+  assert.match(side2, /Instagram is not connected/);
+  assert.match(side2, /Posting from the app is off/);
+});

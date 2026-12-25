@@ -33,9 +33,16 @@ function stepOf(d, m) {
   return known(d.publishMissing).filter((k) => PLACES.includes(k) && !isPosted(d, k)).length ? 'partly' : 'posted';
 }
 
-function sentenceOf(step, d, rows) {
+/** The one reason every place that cannot post has in common (said once, in the bar), or null: a place can post, or the reasons differ. */
+function sharedReason(rows) {
+  const open = rows.filter((r) => !r.posted);
+  const first = open[0]?.reason;
+  return first && open.every((r) => !r.canPost && r.reason === first) ? first : null;
+}
+
+function sentenceOf(step, d, rows, shared) {
   if (step === 'partly') return fmt(N.partly, { live: names(known(d.publishLive)), left: names(known(d.publishMissing).filter((k) => !isPosted(d, k))) });
-  if (step === 'approved') return rows.some((r) => r.canPost) ? N.approved : N.approvedNothing;
+  if (step === 'approved') return rows.some((r) => r.canPost) ? N.approved : shared ? N.approvedNothing : N.approvedNothingEach;
   if (step === 'other') return fmt(N.other, { state: d.state });
   if (d.job?.status === 'paused' && (step === 'making' || step === 'publishing')) return N.paused;
   return N[step] ?? '';
@@ -68,11 +75,12 @@ export function decide(d, m, { off = [], held = '', busy = '', blocked = '' } = 
   const step = stepOf(d, m);
   const rows = WITH_ROWS.has(step) ? rowsOf(d, { off }) : null;
   const main = mainOf(step, d, m, rows ?? [], { held, busy, blocked });
+  const shared = rows && ['approved', 'publishingStopped', 'partly'].includes(step) ? sharedReason(rows) : null;
   const live = !held && !busy;
   const markable = live && rows && step !== 'publishing' ? HAND.filter((k) => !isPosted(d, k)) : [];
   const fb = d.facebookSendAgain && typeof d.facebookSendAgain === 'object' ? d.facebookSendAgain : null;
   return Object.freeze({
-    step, sentence: sentenceOf(step, d, rows ?? []), main: main && Object.freeze(main), rows,
+    step, sentence: sentenceOf(step, d, rows ?? [], shared), shared, main: main && Object.freeze(main), rows,
     reject: live && (step === 'review' || step === 'approved'),
     again: live && fb && ['approved', 'publishingStopped', 'partly'].includes(step) ? Object.freeze({ sentAt: fb.sentAt ?? null }) : null,
     markable: Object.freeze(markable),

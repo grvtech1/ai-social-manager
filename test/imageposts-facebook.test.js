@@ -43,7 +43,7 @@ test('Facebook readiness names every missing piece; no public link is needed', (
   const off = facebookReadiness(db, settingsFor(db));
   assert.equal(off.ready, false);
   assert.equal(off.missing.length, 2);
-  assert.match(off.missing.join(' '), /Export only/);
+  assert.match(off.missing.join(' '), /Posting from the app is off/);
   assert.match(off.missing.join(' '), /not connected/);
   const settings = settingsFor(db, { publishing: { mode: 'publish_approved' } });
   connectFacebook(db, ['pages_show_list', 'pages_read_engagement']);

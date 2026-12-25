@@ -208,3 +208,25 @@ test('a paused draw or post says that it waits and why, not that the app is work
   assert.equal(post.step, 'publishing');
   assert.match(post.sentence, /paused/i);
 });
+
+const OFF = 'Posting from the app is off. Turn it on in Settings, Publishing, "How videos go out": choose "Post after I approve".';
+
+test('both places stuck for the same reason: the bar says it once (no "see below"), and the places do not repeat it', () => {
+  const c = choose({ state: 'approved', instagram: { ready: false, missing: [OFF, 'x'] }, facebook: { ready: false, missing: [OFF] } });
+  assert.equal(c.shared, OFF);
+  assert.equal(c.main.reason, OFF);
+  assert.equal(c.sentence, 'Approved. It cannot be posted from here yet.');
+  assert.doesNotMatch(c.sentence, /below/i);
+});
+
+test('the places stuck for different reasons: no shared reason, and the sentence points at the places, which do say why', () => {
+  const c = choose({ state: 'approved', instagram: { ready: false, missing: ['Instagram is not connected'] }, facebook: { ready: false, missing: [NOT_CONNECTED] } });
+  assert.equal(c.shared, null);
+  assert.equal(c.sentence, 'Approved. It cannot be posted from here yet. Each place below says why.');
+});
+
+test('one place ready: nothing is shared and the sentence is the usual one', () => {
+  const c = choose({ state: 'approved', instagram: { ready: true, missing: [] }, facebook: { ready: false, missing: [OFF] } });
+  assert.equal(c.shared, null);
+  assert.equal(c.sentence, 'Approved. Choose where it goes, then post it.');
+});

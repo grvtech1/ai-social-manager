@@ -3,6 +3,24 @@
 // caret and the scroll of the box he is typing in.
 import { countView, fieldsView, histView, noteView, noticeView, statusView } from './picture.edit.view.js';
 
+// Where the focus goes when the button that had it is gone or grey: the other button of the pair, or the first box after a choice. Never the page start.
+const FALLBACK = { undo: ['redo'], redo: ['undo'], 'cf-keep': ['first-box'], 'cf-use': ['first-box'], 'walk-prev': ['walk-next'], 'walk-next': ['walk-prev'] };
+
+/** The focus key of the button in `view` that has the focus now (or null). */
+export const focusKeyIn = (view) => { const a = document.activeElement; return a && view.contains(a) && a.dataset?.focus ? a.dataset.focus : null; };
+
+/** After a draw: the focus goes back to the button that had it, or to its fallback; nothing happens when the focus is somewhere sensible already. */
+export function restoreFocus(view, key) {
+  if (!key) return;
+  const a = document.activeElement;
+  if (a && a !== document.body && document.documentElement.contains(a)) return;
+  const find = (k) => (k === 'first-box' ? view.querySelector('.pic-fields .pic-field') : view.querySelector(`[data-focus="${k}"]`));
+  for (const k of [key, ...(FALLBACK[key] ?? [])]) {
+    const el = find(k);
+    if (el && !el.disabled) { el.focus({ preventScroll: true }); return; }
+  }
+}
+
 /** Writes `markup` into the slot when it changed, and puts the focus back on the button that had it. */
 export function patch(view, selector, markup) {
   const slot = view.querySelector(selector);
@@ -11,7 +29,7 @@ export function patch(view, selector, markup) {
   const active = document.activeElement;
   const key = active && slot.contains(active) ? active.dataset?.focus : null;
   slot.innerHTML = text;
-  if (key) slot.querySelector(`[data-focus="${key}"]`)?.focus({ preventScroll: true });
+  restoreFocus(view, key);
 }
 
 /** The slots a key or a save can change. */

@@ -126,7 +126,7 @@ test('make → review → caption edit → approve → posted by hand; publish i
   assert.equal((await json(approved)).state, 'approved');
   const blocked = await send('POST', `/api/image-posts/${post.id}/publish`);
   assert.equal(blocked.status, 409);
-  assert.match((await blocked.json()).error.message, /Export only/);
+  assert.match((await blocked.json()).error.message, /Posting from the app is off/);
   // Publish everywhere takes no schedule (image posts cannot be scheduled): any date, time or other field is refused, never read as "publish now".
   for (const bad of [{ date: '2099-01-01' }, { time: '08:30' }, { date: '2099-01-01', time: '08:30' }, { date: 5, time: 6 }, { when: 'now' }]) {
     assert.equal((await send('POST', `/api/image-posts/${post.id}/publish-all`, bad)).status, 422, `publish-all ${JSON.stringify(bad)}`);

@@ -173,3 +173,4 @@
 .pic-field-note { margin: 4px 0 0; font-size: var(--fs-help); overflow-wrap: anywhere; }
 .pic-field-note:empty { display: none; }
 .pic-field-note .bad { color: var(--red); font-weight: 700; }
+.pic-cf-help { font-size: var(--fs-help); }

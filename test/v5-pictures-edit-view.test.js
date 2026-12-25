@@ -210,3 +210,10 @@ test('when the page shows fewer pictures than there are slides, the text panel h
   const strip = String(fieldsView(view({ open: true, slide: { index: 1, total: 5, walk: false, missing: null, fields: [field()] } })));
   assert.doesNotMatch(strip, /text-prev|text-next|of 5/);
 });
+
+test('the conflict says what each choice does: Keep my text saves ALL his text, also where only the other change touched something', () => {
+  const html = String(conflictView(view({ conflict: { changes: [{ where: 'Caption', theirs: 'A', mine: 'B' }] } })));
+  assert.match(html, /Keep my text saves all the text you see on this page\. That also replaces anything the other change touched, even where you changed nothing\./);
+  assert.match(html, /Use the saved version drops your changes/);
+  assert.ok(html.indexOf('Keep my text saves all') < html.indexOf('data-edit="keep"'), 'said before the buttons');
+});

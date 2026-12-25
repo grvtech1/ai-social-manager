@@ -10,7 +10,7 @@ import { docOf } from './picture.doc.model.js';
 import { createEditor } from './picture.editor.js';
 import { createPictureDrafts } from './picture.drafts.js';
 import { captionEditView, editAskView, editBarView, editView } from './picture.edit.view.js';
-import { fillFields, fillLight, keepCaret, openEditDialog } from './picture.edit.paint.js';
+import { fillFields, fillLight, focusKeyIn, keepCaret, openEditDialog, restoreFocus } from './picture.edit.paint.js';
 import { wireEdit } from './picture.edit.wire.js';
 import { whileAlive } from './picture.alive.js';
 
@@ -25,6 +25,7 @@ export function mountEditing({ view, id, raw, read, getRaw, repaint, patchBar, o
   const keeper = createPictureDrafts({ id, drafts, writer: createDraftWriter({ drafts, timers }) });
   let editor = null;
   let showedConflict = false;
+  let heldFocus = null; // the focus key of the button that had the focus before the page was drawn again
   const onChange = whileAlive(signal, (kind) => {
     if (!editor) return;
     if (kind === 'full') { repaint(); return; }
@@ -55,7 +56,7 @@ export function mountEditing({ view, id, raw, read, getRaw, repaint, patchBar, o
       return { section: editView(v), caption: v.open ? captionEditView(v) : null, ask: editAskView(v), bar: editBarView(v) };
     },
     /** Draws the whole page without the fields that go counting as "he left the field", keeping the caret of the box he types in. */
-    around: (draw) => wire.quiet(() => keepCaret(view, draw)),
+    around: (draw) => { heldFocus = focusKeyIn(view); wire.quiet(() => keepCaret(view, draw)); },
     /** After a draw of the whole page: the question opens, the slots fill. */
     after(patchBarToo) {
       openEditDialog(view);
@@ -63,6 +64,8 @@ export function mountEditing({ view, id, raw, read, getRaw, repaint, patchBar, o
       const box = view.querySelector('#pic-conflict');
       if (box && !showedConflict) box.focus(); // a changed post is the first thing he sees: at the top, in view, with the focus
       showedConflict = Boolean(box);
+      restoreFocus(view, heldFocus); // the button he pressed (Undo, Redo, Keep my text) keeps the focus, or its pair, or the first box
+      heldFocus = null;
     },
   });
 }

@@ -93,7 +93,7 @@ export const noteView = (note) => (note ? html`<span class="${note.bad ? 'bad' :
 /** Undo and Redo: two buttons with words. None while there is nothing to go back to or forward to, or the post is locked. */
 export function histView(v) {
   if (!v.can || v.locked || !(v.canUndo || v.canRedo)) return '';
-  return html`<button type="button" class="btn sm" data-edit="undo" aria-label="${E.undoLabel}"${v.canUndo ? '' : html` disabled`}>${E.undo}</button><button type="button" class="btn sm" data-edit="redo" aria-label="${E.redoLabel}"${v.canRedo ? '' : html` disabled`}>${E.redo}</button>`;
+  return html`<button type="button" class="btn sm" data-edit="undo" data-focus="undo" aria-label="${E.undoLabel}"${v.canUndo ? '' : html` disabled`}>${E.undo}</button><button type="button" class="btn sm" data-edit="redo" data-focus="redo" aria-label="${E.redoLabel}"${v.canRedo ? '' : html` disabled`}>${E.redo}</button>`;
 }
 
 /** The post changed under him: what differs, the saved version beside his text, two choices. At the top of the panel. Nothing when there is no conflict. */
@@ -104,6 +104,7 @@ export function conflictView(v) {
     ? v.conflict.changes.map((c) => html`<div class="pic-cf-row"><b>${c.where}</b><p><span class="muted">${C.theirs}</span> ${c.theirs}</p><p><span class="muted">${C.mine}</span> ${c.mine}</p></div>`)
     : html`<p>${C.same}</p>`;
   return html`<div class="pic-conflict" id="pic-conflict" role="group" tabindex="-1" aria-labelledby="pic-cf-h"><h3 id="pic-cf-h" class="pic-cf-title">${C.title}</h3><p>${C.body}</p>${rows}
+<p class="muted pic-cf-help">${C.keepHelp}</p><p class="muted pic-cf-help">${C.useHelp}</p>
 <div class="pic-cf-acts"><button type="button" class="btn k" data-edit="keep" data-focus="cf-keep">${C.keep}</button><button type="button" class="btn" data-edit="use" data-focus="cf-use">${C.use}</button></div></div>`;
 }
 
