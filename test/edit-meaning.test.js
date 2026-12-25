@@ -211,11 +211,12 @@ test('words of a line itself are never taken for side talk or for counting', () 
     ['Aapko pata hai ye tool free hai.', 'aapko pata nahi hai ye tool free hai'], ['Ye baat kisi ko pata nahi hai.', 'ye baat kisi ko pata hai'],
     ['Aage kya hoga sabko pata hai.', 'aage kya hoga sabko pata nahi'], ['Dhyan rakho aapka data leak ho.', 'dhyan rakho aapka data leak na ho'],
     ['Dhyan rakho aapka data leak na ho.', 'dhyan rakho aapka data leak ho'], ['Password likhna mat bhoolna aaj.', 'password likhna bhoolna aaj'],
-    ['Pehle mahine sab kuch free hai.', 'pehle teen mahine sab kuch free hai'], ['Pehle din sab kuch free hai.', 'pehle 7 din sab kuch free hai'], ['Offer ke aakhri din yaad rakho.', 'offer ke aakhri 2 din yaad rakho'],
+    ['Pehle mahine sab kuch free hai.', 'pehle teen mahine sab kuch free hai'], ['Pehle din sab kuch free hai.', 'pehle 7 din sab kuch free hai'], ['Pehle 3 mahine sab free hai.', 'pehle छह mahine sab free hai'], ['Ye offer din ke liye hai.', 'ye offer 1 din ke liye hai'], ['Offer ke aakhri din yaad rakho.', 'offer ke aakhri 2 din yaad rakho'],
   ]) assert.equal(checksOf([script], [said]).length, 1, said);
   const both = plan(['Ye feature abhi free hai.', 'Nahi samjhe to comment karo.'], say('ye feature abhi free bilkul nahi hai samjhe to comment karo', 1));
   assert.equal(both.lines.filter((l) => l.check).length, 1);
   assert.deepEqual(checksOf(['Aapko kuch naya seekhna hai.'], ['aapko kuch naya seekhna chah hai']), []);
+  assert.deepEqual(checksOf(['Ye kaam ek din me hoga.'], ['ye kaam 1 din me hoga']), []);
 });
 
 test('two lines never play the same words, and the note says "added" for a word that stays in the video', () => {

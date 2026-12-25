@@ -9,12 +9,12 @@ const ENGLISH_TENS = 'twenty thirty forty fifty sixty seventy eighty ninety'.spl
 const spell = (t) => t.replace(/aa/g, 'a').replace(/ee/g, 'i').replace(/oo/g, 'u').replace(/([a-z])\1+/g, '$1').replace(/chh/g, 'ch').replace(/(?:ch)+/g, 'ch').replace(/w/g, 'v').replace(/z/g, 'j');
 
 const WORDS = new Map([
-  ...HINDI.map((w, i) => [w, i + 1]), ['chah', 6], ['das', 10], ['jero', 0], ['shunya', 0], ['dedh', 1.5], ['dhai', 2.5], // hinglish-ok: number words he says, not UI text
+  ...HINDI.map((w, i) => [w, i + 1]), ['chah', 6], ['cha', 6], ['das', 10], ['jero', 0], ['shunya', 0], ['dedh', 1.5], ['dhai', 2.5], // hinglish-ok: number words he says, not UI text
   ...ENGLISH.map((w, i) => [spell(w), i + 1]), ...ENGLISH_TENS.map((w, i) => [spell(w), (i + 2) * 10]),
 ]);
 const SCALES = new Map([['sau', 100], ['hundred', 100], ['hajar', 1e3], ['thousand', 1e3], ['lakh', 1e5], ['lac', 1e5], ['lakhs', 1e5], ['milion', 1e6], ['crore', 1e7], ['crores', 1e7], ['karod', 1e7], ['karor', 1e7], ['bilion', 1e9], ['arab', 1e9]]); // hinglish-ok: number words he says, not UI text
-// These are numbers only beside another one: "ek" (a), "do" (give), "one", "saath" (with), "chah" (want).
-const LONELY = new Set(['ek', 'do', 'one', 'sath', 'chah']); // hinglish-ok: number words he says, not UI text
+// These are numbers only beside another one: "ek" (a), "do" (give), "one", "saath" (with); and "chah" (want), never "chhah".
+const LONELY = new Set(['ek', 'do', 'one', 'sath']); // hinglish-ok: number words he says, not UI text
 const PARTS = new Map([['sadhe', 0.5], ['sava', 0.25], ['paune', -0.25]]); // hinglish-ok: a half or a quarter more, a quarter less, as he says them
 const SUFFIX = { k: 1e3, l: 1e5, m: 1e6, cr: 1e7, x: 1 };
 const BREATH = 0.8; // s: a number is said in one breath
@@ -27,7 +27,7 @@ function pieceOf(t) {
   const w = spell(t);
   if (PARTS.has(w)) return { part: PARTS.get(w) };
   if (SCALES.has(w)) return { scale: SCALES.get(w) };
-  return WORDS.has(w) ? { n: WORDS.get(w), text: String(WORDS.get(w)).replace('.', ''), lonely: LONELY.has(w) } : null;
+  return WORDS.has(w) ? { n: WORDS.get(w), text: String(WORDS.get(w)).replace('.', ''), lonely: LONELY.has(w) || t === 'chah' } : null;
 }
 
 /** Is this token a number by itself? */

@@ -95,7 +95,7 @@ function changesOf(t, line, words) {
   const numbers = numbersOf(t, script, words);
   const fixed = numbers.extra.filter((n) => putRight(n, numbers, words));
   // "pehli galti 1", "number 3": he counts his points. "1" is also how the recogniser writes "ek" (a).
-  const small = (n) => n.value === 1 || (n.value < 10 && Number.isInteger(n.value) && !UNIT_OF.has(words[n.i1 + 1]?.t) && words.slice(Math.max(0, n.i0 - 2), n.i0).some((w) => COUNTED.test(w.t)));
+  const small = (n) => (n.value === 1 && (!UNIT_OF.has(words[n.i1 + 1]?.t) || script.some((w) => w.t === 'ek' || w.t === 'one'))) || (n.value < 10 && Number.isInteger(n.value) && !UNIT_OF.has(words[n.i1 + 1]?.t) && words.slice(Math.max(0, n.i0 - 2), n.i0).some((w) => COUNTED.test(w.t)));
   const extra = numbers.extra.filter((n) => !fixed.includes(n) && !(small(n) && !numbers.lost.length));
 
   const inFix = (i) => fixed.some((n) => i > n.i1 && i <= n.i1 + 4 && numbers.said.some((x, k) => numbers.matched[k] && x.i0 > i && x.i0 - n.i1 <= 4));
