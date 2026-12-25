@@ -271,6 +271,19 @@ function markerCaptionCheck(timings) {
 }
 
 /** Do the captions agree with what was said? Decided from how the recording was timed. */
+/**
+ * The hand-made captions that need a look (the render's captionIssues with a `kind`: review, hidden, not_placed). No row when
+ * there are none. A caption a preview could not place is a fail: the video he approves must not be missing words he typed.
+ */
+export function captionFollowCheck(timings) {
+  const found = (timings.captionIssues ?? []).filter((i) => i.kind);
+  if (!found.length) return null;
+  const lost = found.some((i) => i.kind === 'not_placed');
+  return check('captions.followed', 'Captions', 'Hand-made captions are on their words', lost ? 'fail' : 'warn',
+    found.slice(0, 4).map((i) => i.reason).join(' ') + (found.length > 4 ? ` (and ${found.length - 4} more)` : ''),
+    lost ? 'Apply your latest edit, wait until the video has been rebuilt, then make the video again. Or press "Use voice timing again" in the caption list.' : 'Open the caption list, check these captions and save them again.');
+}
+
 export function captionMatchCheck(timings) {
   if (timings.timingMethod === 'external_edit_timeline') {
     return check(...CAPTION_MATCH, 'Narration and captions agree', 'manual',
@@ -429,12 +442,14 @@ export async function renderChecks(render, { settings, pkg = null }) {
   const chapters = checkYouTubeChapters(pkg?.platforms?.youtube?.description, dur);
   if (chapters.found) out.push(check('youtube.chapters', 'Platform', 'YouTube chapters', chapters.ok ? 'pass' : 'warn', chapters.ok ? chapters.detail : `Chapter timestamps: ${chapters.detail}. YouTube shows chapters only on regular (non-Shorts) videos, and these timestamps would not work as chapters.`, chapters.ok ? null : 'Fix the timestamp lines in the YouTube description (YouTube only shows chapters when they start at 0:00, run in order, are at least 10 s apart and there are at least 3)'));
 
-  const capFail = (timings.captionIssues ?? []).filter((i) => i.severity !== 'warn');
-  const capWarn = (timings.captionIssues ?? []).filter((i) => i.severity === 'warn');
+  const capFail = (timings.captionIssues ?? []).filter((i) => !i.kind && i.severity !== 'warn');
+  const capWarn = (timings.captionIssues ?? []).filter((i) => !i.kind && i.severity === 'warn');
   if (capFail.length) out.push(check('captions.fit', 'Captions', 'Captions readable and not clipped', 'fail', capFail.slice(0, 3).map((i) => `"${i.text}" ${i.reason}`).join('; '), 'Shorten the narration phrase or lower caption size.'));
   else if (capWarn.length) out.push(check('captions.fit', 'Captions', 'Captions readable and not clipped', 'warn', `${capWarn.length} caption(s) shown very briefly, e.g. "${capWarn[0].text}".`, 'Slow the voice rate or shorten sentences.'));
   else out.push(check('captions.fit', 'Captions', 'Captions readable and not clipped', 'pass', `${timings.captionCues} caption chunks, all inside the safe area.`));
 
+  const followed = captionFollowCheck(timings);
+  if (followed) out.push(followed);
   out.push(captionMatchCheck(timings));
   // A stray frame at a cut (another shot's, or black) looks broken: the render checked every cut
   // frame by frame on the finished video (src/qc/cut-frames.js); its result is read here.

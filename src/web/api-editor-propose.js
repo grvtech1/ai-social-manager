@@ -5,6 +5,7 @@
 import { ok, readJson } from './http.js';
 import { acceptBody, acceptProposal, proposalView, skipBody, skipProposal } from '../content/edit-propose/accept.js';
 import { assertEnabled, parseBody, proposeBody, requestProposal } from '../content/edit-propose/job.js';
+import { forScreen } from '../content/caption-anchor-context.js';
 
 const BODY_LIMIT = 8192;
 
@@ -29,7 +30,7 @@ export function registerEditorPropose(router, { db, getSettings }) {
     const settings = getSettings();
     assertEnabled(settings);
     const body = parseBody(acceptBody, await readJson(req, BODY_LIMIT));
-    ok(res, acceptProposal({ db, settings, contentId: id, ...body }));
+    ok(res, forScreen(db, id, acceptProposal({ db, settings, contentId: id, ...body })));
   });
 
   // Skip all: { proposalId }. Answers { proposal: { id, state: 'skipped' } }.

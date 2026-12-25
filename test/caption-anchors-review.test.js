@@ -85,3 +85,16 @@ test('a caption over two lines of one point is marked when only one of the lines
   assert.match(cue.anchor.why, /two lines/);
   assert.equal(cue.anchor.takeId, TAKE, 'it is not moved to words it may not be on');
 });
+
+test('a per-caption time edit (caption.override) is not tied to words: structure commands stay refused while one is stored over hand-made captions', async () => {
+  const { project } = await anchoredProject();
+  const pinned = structuredClone(project);
+  pinned.package.editSettings.captionOverride = [{ cueIndex: 1, startMs: 11000, endMs: 13000, text: 'OpenAI released another model' }];
+  for (const command of [{ type: 'point.move', sceneId: 's3', toIndex: 4 }, { type: 'point.remove', sceneId: 's5' }, { type: 'point.split', sceneId: 's3', wordIndex: 1 }, { type: 'point.duplicate', sceneId: 's3' }]) {
+    assert.throws(() => go(pinned, command), /Reset custom caption timings/, command.type);
+  }
+  assert.doesNotThrow(() => go(project, { type: 'point.move', sceneId: 's3', toIndex: 4 }), 'without it the same move is allowed');
+  const plain = structuredClone(pinned);
+  delete plain.package.editSettings.captions;
+  assert.doesNotThrow(() => go(plain, { type: 'point.move', sceneId: 's3', toIndex: 4 }), 'no hand-made captions: nothing to guard, as before');
+});

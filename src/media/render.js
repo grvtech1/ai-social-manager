@@ -1826,7 +1826,9 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
       return at(audio.words?.[i]?.length ? wordTimedCues(chunks, audio.words[i], sc.end) : timeChunks(chunks, sc.start, sc.speech));
     });
     const overrideIssues = [];
-    cues = editedCaptionCues(cues,projectedCaptionPackage(pkg,presenterAsset,total,log),total,overrideIssues).map((cue) => {
+    const projected = projectedCaptionPackage(pkg, presenterAsset, total, { log, preview: preview || isRange }); // hand-made captions on the clip rendered; a caption it cannot place stops an export
+    overrideIssues.push(...projected.issues);
+    cues = editedCaptionCues(cues,projected.pkg,total,overrideIssues).map((cue) => {
       const index = timings.findIndex((sc) => cue.start >= sc.start && cue.start < sc.end);
       const last = timings.findIndex((sc) => cue.end > sc.start && cue.end <= sc.end + 0.001);
       if(pkg.editSettings?.captions?.cues && mixed && index !== last)throw invalid('A custom caption crosses a layout change. Split it at the scene boundary.');

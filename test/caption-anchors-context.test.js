@@ -8,13 +8,16 @@ import { addVersion, createContentItem, currentVersion } from '../src/content/st
 import { applyEditorDraft, commandEditorDraft, getEditorDraft } from '../src/content/edit-drafts.js';
 import { editorCaptions } from '../src/content/editor-preview.js';
 import { captionClipOf, projectedCaptionPackage, withAnchoredLegacyCues } from '../src/content/caption-anchor-context.js';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { nowIso } from '../src/core/util.js';
 import { TAKE, SECONDS, WORDS, FRAME, joinedMeta, makePackage, openDb, planJoin, wordIndex, wordPlaces } from './caption-anchors-helpers.js';
 
 before(() => openDb('caption-anchors-context'));
 
-function asset(db, id, contentId, kind, meta) {
-  db.run('INSERT INTO assets (id,kind,path,original_name,sha256,origin,usage_rights,content_id,created_at,meta_json) VALUES (?,?,?,?,?,?,?,?,?,?)', id, kind, `${id}.mp4`, `${id}.mp4`, `hash-${id}`, 'user_upload', 'owned', contentId, nowIso(), JSON.stringify(meta));
+function asset(db, id, contentId, kind, meta, file = `${id}.mp4`) {
+  db.run('INSERT INTO assets (id,kind,path,original_name,sha256,origin,usage_rights,content_id,created_at,meta_json) VALUES (?,?,?,?,?,?,?,?,?,?)', id, kind, file, `${id}.mp4`, `hash-${id}`, 'user_upload', 'owned', contentId, nowIso(), JSON.stringify(meta));
 }
 
 /** A video whose current version is the synthetic recording joined into 'ast_joined', with the take's saved words. */
@@ -76,11 +79,20 @@ test('GET editor/captions: the cues are placed on the version\'s clip, and the o
   let draft = commandEditorDraft(db, item.id, getEditorDraft(db, item.id).rev, { type: 'captions.set', cues: handMade(plan) });
   draft = commandEditorDraft(db, item.id, draft.rev, { type: 'words.cut', takeId: TAKE, ranges: [{ firstWord: wordIndex('released'), lastWord: wordIndex('released') }], cut: true });
   applyEditorDraft(db, settingsFor(db), item.id, draft.rev);
+  const waiting = editorCaptions(db, item.id);
+  assert.match(waiting.waiting, /rebuilt/, 'the video is being made again: the old clip is not this version\'s picture');
+  assert.equal(waiting.cues.length, 0);
+  assert.equal(waiting.notPlaced.length, 2);
+  const file = path.join(os.tmpdir(), `ast_join_${item.id}.mp4`);
+  fs.writeFileSync(file, 'x');
+  const version = currentVersion(db, item.id);
+  asset(db, 'ast_join2', item.id, 'presenter_video', joinedMeta(await planJoin(version.package), { editorVersionId: version.id }), file);
   const result = editorCaptions(db, item.id);
+  fs.rmSync(file, { force: true });
   assert.equal(result.source, 'project');
   assert.equal(result.cues.length, 2);
   assert.deepEqual(result.needsReview.map((r) => r.text), ['OpenAI released another model']);
-  // the clip is the old one (no join ran): the times are the clip's own, so they are the ones he saw
+  assert.match(result.needsReview[0].why, /"OpenAI released another model"/);
   assert.ok(Math.abs(result.cues[1].start - handMade(plan)[1].start) <= FRAME);
   assert.deepEqual(Object.keys(result.cues[0]).sort(), ['end', 'id', 'start', 'text']);
 });
@@ -89,17 +101,20 @@ test('the render\'s caption package: the same package when nothing is anchored; 
   const { db, item, plan } = await fixture();
   const plain = { ...makePackage() };
   const asset = db.get("SELECT * FROM assets WHERE id = 'ast_joined'");
-  assert.strictEqual(projectedCaptionPackage(plain, asset, 100), plain);
+  assert.strictEqual(projectedCaptionPackage(plain, asset, 100).pkg, plain);
   const draft = commandEditorDraft(db, item.id, getEditorDraft(db, item.id).rev, { type: 'captions.set', cues: handMade(plan) });
   const pkg = draft.project.package;
   const lines = [];
-  const out = projectedCaptionPackage(pkg, asset, 100, (m, _a, level) => lines.push([level, m]));
+  const { pkg: out, issues } = projectedCaptionPackage(pkg, asset, 100, { log: (m, _a, level) => lines.push([level, m]) });
   assert.notStrictEqual(out, pkg);
+  assert.deepEqual(issues, []);
   assert.equal(pkg.editSettings.captions.cues[0].anchor !== undefined, true, 'the input keeps its anchors');
   assert.ok(out.editSettings.captions.cues.every((c) => !c.anchor));
   assert.ok(Math.abs(out.editSettings.captions.cues[1].start - handMade(plan)[1].start) <= 0.002);
   assert.deepEqual(lines, []);
-  const old = projectedCaptionPackage(pkg, { meta_json: '{}' }, 100, (m) => lines.push(m));
-  assert.equal(old.editSettings.captions.cues.length, 2, 'a clip without geometry keeps the saved times');
-  assert.match(lines[0], /no cut geometry/);
+  assert.throws(() => projectedCaptionPackage(pkg, { meta_json: '{}' }, 100), /The caption "Water reaches every hungry root" cannot be placed on this video \(and 1 more\)/, 'an export stops and names the caption');
+  const old = projectedCaptionPackage(pkg, { meta_json: '{}' }, 100, { log: (m) => lines.push(m), preview: true });
+  assert.equal(old.pkg.editSettings.captions.cues.length, 0, 'a preview leaves what it cannot place out, never at its saved time');
+  assert.deepEqual(old.issues.map((i) => i.kind), ['not_placed', 'not_placed']);
+  assert.match(lines[0], /could not be placed/);
 });

@@ -22,7 +22,7 @@ import { historyContext } from './edit-history-context.js';
 import { bakedNotice } from './baked.js';
 import { assertReelFile, finishedReelOf, keepReel } from './finished-reel.js';
 import { insertNotes } from './insert-notes.js';
-import { captionAnchoringFor, withAnchoredLegacyCues } from './caption-anchor-context.js';
+import { captionSaveContext, withAnchoredLegacyCues } from './caption-anchor-context.js';
 import { DRAFT_REFUSED_STATES } from '../media/locked-states.js';
 
 const MUTATING_JOBS = new Set(['content.render', 'content.preview', 'content.regenerate', 'takes.join', 'takes.plan', 'takes.from_recording', 'content.storyboard', 'voice.candidates.join']);
@@ -105,7 +105,7 @@ function ownedTake(db, contentId, takeId) {
 }
 function commandContext(db, id, command, prepared, project) {
   if(command.type==='captions.set' && command.cues) {
-    const anchoring=captionAnchoringFor(db,currentVersion(db,id),project.package);
+    const anchoring=captionSaveContext(db,currentVersion(db,id),project.package);
     return anchoring ? {captionAnchoring:anchoring} : {};
   }
   if(command.type==='point.split') {

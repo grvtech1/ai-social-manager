@@ -264,8 +264,8 @@ export function applyEditorCommand(project, input, context = {}) {
         if (new Set(cues.flatMap((c) => (c.id ? [c.id] : []))).size !== cues.filter((c) => c.id).length) throw invalid('Each caption needs its own id');
         value.cues = anchorSaved(previous.cues ?? [], cues, context.captionAnchoring);
       }
-      const ordered = value.cues ?? [];
-      if (ordered.some((c,i) => i > 0 && c.start < ordered[i - 1].end)) throw invalid('Caption cues must be ordered without overlap');
+      // the order of what was SENT (the shown list): the stored times of anchored captions are only a cache and may repeat
+      if ((cues ?? []).some((c,i) => i > 0 && c.start < cues[i - 1].end)) throw invalid('Caption cues must be ordered without overlap');
       pkg.editSettings.captions = value;
       break;
     }

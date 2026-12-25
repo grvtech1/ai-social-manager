@@ -94,8 +94,8 @@ const plain = ({ anchor: _a, ...cue }) => cue;
 
 /**
  * The cues as the joined clip plays them. A cue without an anchor passes through as it is. An anchored cue is placed on its
- * words: `hidden` = [{ id, text }] have no word left in their point (cut or left out), `notPlaced` = ids of anchored cues
- * that keep their saved times because the clip has no cut clip. The list is in time order, and where two overlap the
+ * words: `hidden` = [{ id, text }] have no word left in their point (cut or left out), `notPlaced` = [{ id, text }] of anchored
+ * cues the clip cannot place (it has no cut clip, or not their point): their saved times belong to another picture, so they are not drawn. The list is in time order, and where two overlap the
  * earlier one ends where the next begins (only his lead / lag can cause it).
  */
 export function projectCues(cues, clip) {
@@ -106,9 +106,9 @@ export function projectCues(cues, clip) {
   const notPlaced = [];
   const placed = cues.flatMap((cue, order) => {
     if (!cue.anchor) return [{ ...plain(cue), order }];
-    if (!usable) { notPlaced.push(cue.id); return [{ ...plain(cue), order }]; }
+    if (!usable) { notPlaced.push({ id: cue.id, text: cue.text }); return []; }
     const at = placeAnchor(cue.anchor, clip, map);
-    if (!at) { hidden.push({ id: cue.id, text: cue.text }); return []; }
+    if (!at) { (clip.lines.some((l) => l.sceneId === cue.anchor.sceneId) ? hidden : notPlaced).push({ id: cue.id, text: cue.text }); return []; }
     return [{ ...plain(cue), ...at, order }];
   });
   placed.sort((a, b) => a.start - b.start || a.order - b.order);

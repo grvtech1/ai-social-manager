@@ -9,7 +9,7 @@ import { insideLine, keptLinesOf, wordCutsOf, isCutIn, applyWordCut } from './ed
 import { savedTranscript } from '../media/transcript.js';
 import { canonicalJson, sha256, parseJson } from '../core/util.js';
 import { conflict } from '../core/errors.js';
-import { hasUnanchoredCues } from './caption-follow.js';
+import { cuesBlockEdits } from './caption-follow.js';
 
 const hash = value => sha256(canonicalJson(value));
 const MAX_COMPARE_TOKENS = 12000;
@@ -70,7 +70,7 @@ function candidateList(db,id,rev,pkg,line) {
       if (span.end<=span.start || span.start+take.shift<0 || span.end+take.shift>take.seconds || excluded(pkg,take,span)) continue;
       if (keptLinesOf(pkg.takePlan,take.id).some(l=>l.id!==line.id && intersects(span,l))) continue;
       const current=take.id===line.takeId && Math.abs(span.start-line.start)<.001 && Math.abs(span.end-line.end)<.001;
-      if (!current && (attached(pkg,line) || attached(pkg,{...span,takeId:take.id}) || hasUnanchoredCues(pkg))) continue;
+      if (!current && (attached(pkg,line) || attached(pkg,{...span,takeId:take.id}) || cuesBlockEdits(pkg))) continue;
       const occurrence=hash([line.id,line.text,take.id,take.revision,firstWord,lastWord]);
       candidates.push({id:hash([id,rev,occurrence]),occurrence,takeId:take.id,firstWord,lastWord,current,
         text:take.words.slice(firstWord,lastWord+1).map(w=>w.text).join(' '),
@@ -111,7 +111,7 @@ function acceptable(pkg,words,command) {
 const cutCommand=(takeId,c)=>({type:'words.cut',takeId,ranges:[{firstWord:c.firstWord,lastWord:c.lastWord}],cut:true});
 function cutsFor(db,id,rev,pkg,line) {
   const [take]=sources(db,id,line.takeId);
-  if (!take || excluded(pkg,take,line) || hasUnanchoredCues(pkg)) return [];
+  if (!take || excluded(pkg,take,line) || cuesBlockEdits(pkg)) return [];
   const {words}=take;
   const occurrence=occurrenceOf(line,take);
   const prior=isCutIn(wordCutsOf(pkg.takePlan,take.id));

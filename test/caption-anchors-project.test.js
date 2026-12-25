@@ -104,15 +104,17 @@ test('words that are cut out of the clip hide a cue that stood only on them, and
   near(result.cues[0].start, wordPlaces(cutPlan, wordIndex('another'))[0].start);
 });
 
-test('cues without an anchor pass through unchanged; no geometry marks anchored cues as not placed', async () => {
+test('cues without an anchor pass through unchanged; no geometry, or a point the clip does not have, is not placed and not drawn', async () => {
   const plan = await planJoin(makePackage());
   const old = { id: 'o', start: 3, end: 4, text: 'old cue' };
   assert.deepEqual(projectCues([old], plan.clip).cues, [old]);
   const cue = cueOn(plan, 0, 2);
   const anchored = { ...cue, anchor: anchorCue(cue, { clip: plan.clip, wordsByTake }) };
   const result = projectCues([anchored], null);
-  assert.deepEqual(result.cues, [{ id: 'c1', start: cue.start, end: cue.end, text: 'x' }]);
-  assert.deepEqual(result.notPlaced, ['c1']);
+  assert.deepEqual(result.cues, [], 'its saved times belong to another picture: never drawn there');
+  assert.deepEqual(result.notPlaced, [{ id: 'c1', text: 'x' }]);
+  const elsewhere = { ...anchored, anchor: { ...anchored.anchor, sceneId: 'gone' } };
+  assert.deepEqual(projectCues([elsewhere], plan.clip).notPlaced, [{ id: 'c1', text: 'x' }], 'a point the clip does not have: not placed (not "words cut")');
 });
 
 test('two cues never overlap after the projection: the earlier one ends where the next begins', async () => {

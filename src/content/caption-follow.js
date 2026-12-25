@@ -12,9 +12,14 @@ const SAME_TIME = 0.001;
 export const cuesOf = (pkg) => pkg.editSettings?.captions?.cues ?? [];
 /** True when a hand-made caption has no anchor: its absolute times would stop matching after a change (today's refusal). */
 export const hasUnanchoredCues = (pkg) => cuesOf(pkg).some((c) => !c.anchor);
-/** Throws today's refusal while any cue has no anchor. */
+/**
+ * True when a change of structure would leave a hand-made caption on the wrong time: a cue with no anchor, or a per-caption time
+ * edit (caption.override: absolute times of cue number N, not tied to words) over hand-made captions. Today's refusal stays for both.
+ */
+export const cuesBlockEdits = (pkg) => hasUnanchoredCues(pkg) || (cuesOf(pkg).length > 0 && (pkg.editSettings?.captionOverride?.length ?? 0) > 0);
+/** Throws today's refusal while a caption cannot follow (see cuesBlockEdits). */
 export function assertCuesFollow(pkg, message, hint) {
-  if (hasUnanchoredCues(pkg)) throw invalid(message, hint);
+  if (cuesBlockEdits(pkg)) throw invalid(message, hint);
 }
 function setCues(pkg, cues) {
   if (!cues.length && !cuesOf(pkg).length) return; // no hand-made captions: the package stays exactly as it was
@@ -26,27 +31,49 @@ const nextId = (taken) => {
 };
 
 /**
- * The cues of a captions.set as they are saved. A cue that arrives with the id of an anchored cue and the same times keeps that
- * anchor (only its text may have changed: his spelling); any other cue is tied to its words now when the clip says where
- * they are (`anchoring` = { clip, wordsByTake }, or none), else it is saved exactly as sent (no id, no anchor).
+ * The cues of a captions.set as they are saved. `anchoring` carries what the screen was given (`shown`: the projected list, ids
+ * and times) and the clip. A cue that is the cue he was given (the same id, or no id and the same times) keeps its anchor and
+ * its id, only its words may have changed (that clears its mark). A cue whose times he changed is tied to its words on the
+ * clip now, else it is saved exactly as sent (no id, no anchor). While the draft's structure is not the clip's (`changed`) a cue
+ * can only keep its words: a moved or new cue is refused, never guessed; with no time known (`waiting`) nothing is saved over
+ * the list. Anchored cues he was never shown (their words are cut, or they are new in this draft) are kept.
  */
 export function anchorSaved(previous, sent, anchoring) {
-  const before = new Map(previous.filter((c) => c.id && c.anchor).map((c) => [c.id, c]));
-  const taken = new Set([...before.keys(), ...sent.flatMap((c) => (c.id ? [c.id] : []))]);
+  const anchored = previous.filter((c) => c.anchor);
+  if (anchoring?.waiting && anchored.length) throw invalid(anchoring.waiting, 'Try again in a moment.');
+  const before = new Map(anchored.filter((c) => c.id).map((c) => [c.id, c]));
+  const shown = anchoring?.shown;
+  const shownOf = (id) => (shown ? shown.find((s) => s.id === id) : before.get(id));
+  const sentIds = new Set(sent.flatMap((c) => (c.id ? [c.id] : [])));
+  const taken = new Set([...before.keys(), ...sentIds]);
+  const used = new Set();
+  const same = (a, b) => Math.abs(a.start - b.start) <= SAME_TIME && Math.abs(a.end - b.end) <= SAME_TIME;
   let placed = null; // the words of the takes on the clip, worked out once for the whole list
-  return sent.map((cue) => {
-    const old = cue.id ? before.get(cue.id) : null;
-    if (old && Math.abs(old.start - cue.start) <= SAME_TIME && Math.abs(old.end - cue.end) <= SAME_TIME) {
-      // saved again with other words: he looked at it, so its mark goes (a list sent back as it was keeps every mark)
-      return { ...cue, anchor: cue.text !== old.text && old.anchor.review ? cleared(old).anchor : old.anchor };
+  const saved = sent.map((cue) => {
+    let old = cue.id ? before.get(cue.id) : null;
+    if (!old && shown) {
+      const hit = shown.find((s) => before.has(s.id) && !used.has(s.id) && !sentIds.has(s.id) && same(s, cue));
+      old = hit ? before.get(hit.id) : null;
     }
-    if (anchoring) placed ??= placeWords(anchoring.clip, anchoring.wordsByTake);
-    const anchor = anchoring ? anchorCue(cue, { ...anchoring, placed }) : null;
+    const at = old && shownOf(old.id);
+    if (old && at && !used.has(old.id) && same(at, cue)) {
+      used.add(old.id);
+      const anchor = cue.text !== old.text && old.anchor.review ? cleared(old).anchor : old.anchor;
+      return { ...cue, id: old.id, anchor };
+    }
+    if (anchoring?.changed && !previous.some((c) => !c.anchor && same(c, cue) && c.text === cue.text)) {
+      throw invalid('Apply your other edits first, then move or add a caption: its words cannot be found yet.', 'The times in this list are the ones of the video as it plays now.');
+    }
+    if (anchoring?.clip && !anchoring.changed) placed ??= placeWords(anchoring.clip, anchoring.wordsByTake);
+    const anchor = anchoring?.clip && !anchoring.changed ? anchorCue(cue, { ...anchoring, placed }) : null;
     if (!anchor) return cue;
-    const id = cue.id ?? nextId(taken);
+    const id = cue.id && !before.has(cue.id) ? cue.id : nextId(taken);
     taken.add(id);
     return { ...cue, id, anchor };
   });
+  if (!shown) return saved;
+  const seen = new Set(shown.map((s) => s.id));
+  return [...saved, ...anchored.filter((c) => !used.has(c.id) && !seen.has(c.id))];
 }
 
 // ---- the commands ----
@@ -59,10 +86,10 @@ const cleared = (cue) => {
   const { review: _r, why: _w, ...anchor } = cue.anchor;
   return { ...cue, anchor };
 };
-const notRight = (cue) => `Some words of the caption ${quote(cue.text)} are not in the video any more. Check its text.`;
+export const reviewSentence = (cue) => `Some words of the caption ${quote(cue.text)} are not in the video any more. Check its text.`;
 
 /** The sentences of the marked captions of a package (draft notices): one for each cue with a mark. */
-export const captionNotices = (pkg) => cuesOf(pkg).filter((c) => c.anchor?.review).map((c) => c.anchor.why ?? notRight(c));
+export const captionNotices = (pkg) => cuesOf(pkg).filter((c) => c.anchor?.review).map((c) => c.anchor.why ?? reviewSentence(c));
 
 /** Marks the cues chosen by `pick` as needing a check, with `messageOf(cue)` as the sentence he reads. Returns nothing: edits pkg. */
 function flag(pkg, pick, messageOf) {
@@ -223,7 +250,7 @@ export function settleCues(before, pkg) {
     const now = spanState(pkg, c.anchor);
     if (now === then) return c;
     if (now === 'whole') return c.anchor.review ? cleared(c) : c;
-    return now === 'partial' && !c.anchor.review ? marked(c, notRight(c)) : c;
+    return now === 'partial' && !c.anchor.review ? marked(c, reviewSentence(c)) : c;
   });
   if (next.some((c, i) => c !== cues[i])) setCues(pkg, next);
 }
