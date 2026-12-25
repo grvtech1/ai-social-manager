@@ -151,7 +151,7 @@ test('the open story: every fact with its source and state, the flag, both sides
     ],
   });
   const page = S(storyView(toStory(t, { now: NOW }), { others: [toStory(topic('b'), { now: NOW })] }));
-  assert.match(page, /<dialog[^>]*aria-labelledby="sheet-h"/);
+  assert.match(page, /<h2 id="sheet-h"/);
   assert.match(page, /data-act="close"/);
   assert.match(page, /One source[\s\S]*Disputed/);
   assert.match(page, /href="https:\/\/blog\.acme\.example\/e1"[^>]*target="_blank"[^>]*rel="noopener noreferrer"/);

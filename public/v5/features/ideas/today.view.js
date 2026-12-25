@@ -4,7 +4,7 @@ import { fmt } from '../../strings/en.js';
 import { IDEAS as W } from '../../strings/en.ideas.js';
 import { PART } from './board.model.js';
 import { cuttingView } from './cutting.view.js';
-import { countText, storyHref, viewHref } from './words.js';
+import { storyHref, viewHref } from './words.js';
 
 const nothing = (board, ui) => html`<section class="id-none paper"><h2>${W.none.head}</h2><p>${W.none.line}</p></section>
 ${board.later.length ? html`<section class="id-pile"><h2>${W.laterView.head}</h2><ul>${board.later.slice(0, 3).map((s) => html`<li><a href="${storyHref(s.id)}" data-focus="pile:${s.id}">${s.title}</a></li>`)}</ul>
@@ -44,5 +44,3 @@ export function toastView(last) {
   if (!last) return '';
   return html`<div class="id-toast"><span>${fmt(last.kind === 'drop' ? W.dropped : W.keptLater, { title: last.title })}</span> <button type="button" class="btn sm" data-act="undo" data-focus="undo">${W.undo}</button></div>`;
 }
-
-export { countText };

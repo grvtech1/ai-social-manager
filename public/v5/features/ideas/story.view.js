@@ -42,11 +42,9 @@ ${pack.numberDisagreements?.length ? html`<h4>${T.disputes}</h4><ul>${pack.numbe
 ${pack.doNotUse?.length ? html`<h4>${T.notLoaded}</h4><ul>${pack.doNotUse.map((d) => html`<li>${d.url}: ${d.reason}</li>`)}</ul>` : ''}`;
 };
 
-const shell = (inner) => html`<dialog class="id-sheet" aria-labelledby="sheet-h">${inner}</dialog>`;
-
-/** `view` = { making, asking, errors, flagging, flagSay, flagBad, pack, checking, checkError, others: story[], now }. */
+/** The inside of the sheet (the route keeps one <dialog> and writes this into it). `view` = { making, asking, errors, flagging, flagSay, flagBad, pack, checking, checkError, others: story[], now }. */
 export function storyView(s, view = {}) {
-  return shell(html`<div class="sheet-bar"><button type="button" class="btn sm" data-act="close" data-focus="close">${T.close}</button></div>
+  return html`<div class="sheet-bar"><button type="button" class="btn sm" data-act="close" data-focus="close">${T.close}</button></div>
 <div class="sheet-body"><div class="cut-top">${mastheadOf(s)}${stampOf(s)}</div>
 <h2 id="sheet-h" class="sheet-h" tabindex="-1"${s.lang ? html` lang="${s.lang}"` : ''}>${s.title}</h2>
 <p class="sheet-score muted">${fmt(W.scoreSmall, { n: s.score })}</p>
@@ -58,8 +56,8 @@ ${sidesView(s)}
 ${sourcesView(s, view)}
 ${s.sources.length ? html`<section class="sheet-check">${packView(view)}</section>` : ''}
 ${view.others?.length ? html`<section><h3>${T.others}</h3><ul>${view.others.map((o) => html`<li><a class="link" href="${storyHref(o.id)}" data-focus="other:${o.id}">${o.title}</a></li>`)}</ul></section>` : ''}
-</div>`);
+</div>`;
 }
 
-export const missingView = () => shell(html`<div class="sheet-bar"><button type="button" class="btn sm" data-act="close" data-focus="close">${T.close}</button></div>
-<div class="sheet-body"><h2 id="sheet-h" class="sheet-h" tabindex="-1">${T.missing}</h2><p><a class="btn k" href="${viewHref('today')}" data-focus="back">${T.back}</a></p></div>`);
+export const missingView = () => html`<div class="sheet-bar"><button type="button" class="btn sm" data-act="close" data-focus="close">${T.close}</button></div>
+<div class="sheet-body"><h2 id="sheet-h" class="sheet-h" tabindex="-1">${T.missing}</h2><p><a class="btn k" href="${viewHref('today')}" data-focus="back">${T.back}</a></p></div>`;

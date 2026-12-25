@@ -200,6 +200,7 @@ export const IDEAS = Object.freeze({
     head: 'New videos on channels you watch',
     empty: 'No videos yet. Press Look now.',
     noChannels: 'You watch no channel yet. Add channels in Settings.',
+    settings: 'Open Settings',
     noKey: 'This needs a free YouTube key. Add it in Settings at the laptop.',
     look: 'Look now',
     looking: 'Asked for new videos. They show here in a minute.',

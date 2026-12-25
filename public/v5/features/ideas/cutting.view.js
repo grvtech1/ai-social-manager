@@ -39,15 +39,15 @@ ${DROP_REASONS.map((r) => html`<button type="button" class="btn sm" data-act="dr
 <button type="button" class="link" data-act="nfm-cancel" data-id="${s.id}" data-focus="cancel:${s.id}">${W.cancel}</button></div>`;
 
 /** The buttons of a story. `ui` = { making: id, asking: id, errors: { id: text } }. `main` = the one main button of the screen. */
-export function actionsView(s, ui = {}, { main = false, prefix = 'cut' } = {}) {
+export function actionsView(s, ui = {}, { main = false, prefix = 'cut', noLater = false, makeWord = W.make, dropWord = W.notForMe } = {}) {
   const busy = ui.making === s.id;
   const make = s.videoId
     ? html`<p class="cut-made"><b>${W.made}</b></p><a class="btn${main ? ' y' : ' sm'}" href="${videoHref(s.videoId)}" data-focus="${prefix}-open:${s.id}">${W.openVideo}</a>`
-    : html`<button type="button" class="btn${main ? ' y' : ' sm'}" data-act="make" data-id="${s.id}" data-focus="${prefix}-make:${s.id}"${busy ? html` aria-busy="true" disabled` : ''}>${busy ? W.making : W.make}</button>`;
+    : html`<button type="button" class="btn${main ? ' y' : ' sm'}" data-act="make" data-id="${s.id}" data-focus="${prefix}-make:${s.id}"${busy ? html` aria-busy="true" disabled` : ''}>${busy ? W.making : makeWord}</button>`;
   const ask = ui.asking === s.id;
   return html`<div class="cut-acts">${make}
-<button type="button" class="btn sm quiet" data-act="later" data-id="${s.id}" data-focus="${prefix}-later:${s.id}">${W.later}</button>
-<button type="button" class="btn sm quiet" data-act="nfm" data-id="${s.id}" data-focus="${prefix}-nfm:${s.id}" aria-expanded="${ask ? 'true' : 'false'}">${W.notForMe}</button></div>
+${noLater ? '' : html`<button type="button" class="btn sm quiet" data-act="later" data-id="${s.id}" data-focus="${prefix}-later:${s.id}">${W.later}</button>`}
+<button type="button" class="btn sm quiet" data-act="nfm" data-id="${s.id}" data-focus="${prefix}-nfm:${s.id}" aria-expanded="${ask ? 'true' : 'false'}">${dropWord}</button></div>
 ${ask ? reasonsAsk(s) : ''}${ui.errors?.[s.id] ? html`<p class="cut-error" role="alert">${ui.errors[s.id]}</p>` : ''}`;
 }
 
