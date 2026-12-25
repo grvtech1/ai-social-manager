@@ -49,7 +49,7 @@ export const specToDraw = (db, spec, stored) => specForWrite(db, spec, stored);
  * Write (unless only a re-draw is needed) and draw a post; it then waits for his review.
  * A budget pause leaves it "generating" so the job resumes; any other error marks it failed with the reason.
  */
-export async function makeImagePost({ db, secrets, settings, postId, rewrite = true, instructions = null, shape = null, jobId = null, log = () => {}, callAi, aiReady, phoneDecode }) {
+export async function makeImagePost({ db, secrets, settings, postId, rewrite = true, instructions = null, shape = null, jobId = null, log = () => {}, callAi, aiReady, phoneDecode, render = renderImagePost }) {
   const post = getImagePost(db, postId);
   assertNotImported(post);                               // his finished artwork is never written or drawn again
   if (post.state !== 'generating') return { skipped: post.state };
@@ -59,7 +59,7 @@ export async function makeImagePost({ db, secrets, settings, postId, rewrite = t
     if (!spec || rewrite) ({ spec, generation } = await writeImagePostSpec({ db, secrets, settings, post, jobId, instructions, shape, ...(callAi ? { callAi } : {}), ...(aiReady !== undefined ? { aiReady } : {}) }));
     const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z');
     const dir = path.join(paths.media, 'image-posts', post.id, stamp);
-    const { files, issues } = await renderImagePost({ post: rewrite ? specToDraw(db, spec, post.spec) : spec, settings, dir, creator: creatorFor(db, settings), shots: shotsFor(db, spec) });
+    const { files, issues } = await render({ post: rewrite ? specToDraw(db, spec, post.spec) : spec, settings, dir, creator: creatorFor(db, settings), shots: shotsFor(db, spec) });
     const stored = await setRender(db, post.id, { spec, files, issues, renderDir: dir, generation, guide: rewrite && spec.guide === true });
     if (stored.state !== 'review') {                     // rejected while it was being drawn: these pictures belong to nothing
       fs.rmSync(dir, { recursive: true, force: true });
