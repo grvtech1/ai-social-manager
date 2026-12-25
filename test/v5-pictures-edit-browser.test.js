@@ -8,6 +8,8 @@
 // the box he types in is not covered at 390 with the keyboard open. Screenshots only with ASM_SHOTS_DIR.
 // Run one at a time when the machine is free:
 //   node --disable-warning=ExperimentalWarning --import ./test/env.mjs --test --test-concurrency=1 test/v5-pictures-edit-browser.test.js
+import fs from 'node:fs';
+import path from 'node:path';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { seedPosts, readJson, fakeServer, okJson, refuse } from './v5-pictures-browser-fake.mjs';
@@ -51,8 +53,7 @@ test('Picture posts: changing the text, in a real browser', { skip, timeout: 900
   const fake = await fakeServer(page, model, standard);
   t.after(() => fake.off());
   await page.send('Page.enable');
-  const dialogs = [];
-  page.on('Page.javascriptDialogOpening', (d) => { dialogs.push(d.type); page.send('Page.handleJavaScriptDialog', { accept: true }).catch(() => {}); });
+  page.on('Page.javascriptDialogOpening', () => { page.send('Page.handleJavaScriptDialog', { accept: true }).catch(() => {}); });
   const puts = () => fake.writes.filter((w) => w.route.endsWith('/document'));
   const status = () => textOf(page, '#pic-status');
   const open = async (id, width) => {
@@ -62,6 +63,16 @@ test('Picture posts: changing the text, in a real browser', { skip, timeout: 900
   };
   const openFields = async () => { await click(page, '[data-edit="open"]'); await page.wait('document.querySelector(".pic-fields .pic-field") !== null'); };
   const replaceIn = async (sel, text) => { await click(page, sel); await page.evalJs(`document.querySelector(${JSON.stringify(sel)}).select()`); await type(page, text); };
+  /** A picture of what he sees on the screen (not the whole page, where the sticky bar would sit in the middle): scrolls `selector` into view first. Saved only with ASM_SHOTS_DIR. */
+  const look = async (name, selector = null, block = 'start') => {
+    const dir = process.env.ASM_SHOTS_DIR;
+    if (!dir) return;
+    await page.evalJs(selector ? `document.querySelector(${JSON.stringify(selector)})?.scrollIntoView({ block: '${block}' })` : 'window.scrollTo(0, 0)');
+    await sleep(250);
+    const image = await page.send('Page.captureScreenshot', { format: 'png' });
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, `${name}.png`), Buffer.from(image.data, 'base64'));
+  };
   const firstField = '.pic-fields .pic-field';
   const ctrl = async (k, code, keyCode) => { for (const kind of ['rawKeyDown', 'keyUp']) await page.send('Input.dispatchKeyEvent', { type: kind, key: k, code, windowsVirtualKeyCode: keyCode, modifiers: 2 }); };
 
@@ -74,7 +85,7 @@ test('Picture posts: changing the text, in a real browser', { skip, timeout: 900
       await openFields();
       assert.equal(await count(page, '.pic-main, [data-pic="reject"]'), 0, 'while editing, the bar holds no Approve and no Reject');
       assert.deepEqual(await page.evalJs('[...document.querySelectorAll(".pic-bar button")].map((b) => b.dataset.edit)'), ['done']);
-      assert.equal(await textOf(page, '.pic-fields legend'), 'Text on this slide');
+      assert.match(await textOf(page, '.pic-fields legend'), /^text on this slide$/i);
       assert.equal(await count(page, '.pic-count'), 1, 'one slide total, in one place');
       assert.doesNotMatch(await textOf(page, '.pic-edit'), /Slide \d of \d/);
       assert.match(await textOf(page, '#pic-count'), /^\d[\d,]* of 2,200 characters, hashtags included/);
@@ -83,6 +94,7 @@ test('Picture posts: changing the text, in a real browser', { skip, timeout: 900
       assert.deepEqual(await page.evalJs('[...document.querySelectorAll(".pic-thumb img")].filter((i) => !(i.complete && i.naturalWidth > 0)).length'), 0, 'every small picture loads');
       for (const h of await page.evalJs('[...document.querySelectorAll(".pic-page button, .pic-page .pic-field")].map((e) => e.getBoundingClientRect().height)')) assert.ok(h >= (width === 390 ? 44 : 36), `target ${h}`);
       await shot(`pictures-edit-open-${width}`);
+      await look(`editor-open-${width}`, '.pic-edit');
       assert.equal(fake.writes.length, 0, 'opening the box sends nothing');
       let release; const held = new Promise((r) => { release = r; });
       fake.handle = (w) => (w.route.endsWith('/document') ? held.then(() => save(w)) : standard(w));
@@ -93,10 +105,14 @@ test('Picture posts: changing the text, in a real browser', { skip, timeout: 900
       assert.equal(puts().length, 0, 'typing sends nothing until he pauses');
       assert.match(await status(), /Not saved yet/);
       await page.wait('/^Saving/.test(document.querySelector("#pic-status")?.innerText ?? "")', 8000);
+      await sleep(300);
       assert.equal(puts().length, 1, 'one save for the whole burst, never one per key');
       assert.equal(puts()[0].body.expectedHash, seen);
       assert.ok(JSON.stringify(puts()[0].body.slides[0]).includes(LATIN), 'the newest text');
+      const bar = await page.evalJs('(() => { const r = document.querySelector(".pic-bar").getBoundingClientRect(); return { top: r.top, bottom: r.bottom, h: innerHeight }; })()');
+      assert.ok(bar.bottom <= bar.h + 1 && bar.top >= 0, `the editing bar is in view while it says Saving: ${JSON.stringify(bar)}`);
       await shot(`pictures-edit-saving-${width}`);
+      await look(`editor-typing-saving-${width}`, '.pic-edit');
       await click(page, '[data-edit="done"]');
       await page.wait('document.querySelector(".pic-main") !== null');
       assert.equal(await page.evalJs('document.querySelector(".pic-main").disabled'), true, 'Approve is off while text is not saved');
@@ -106,8 +122,10 @@ test('Picture posts: changing the text, in a real browser', { skip, timeout: 900
       await page.wait('/Drawing the new pictures/.test(document.querySelector("#pic-status")?.innerText ?? "")', 8000);
       assert.ok((await count(page, '.pic-frame.is-dimmed')) === 1 && (await count(page, '.pic-thumb')) >= 4, 'the old pictures stay, dimmed');
       await shot(`pictures-edit-drawing-${width}`);
+      await look(`editor-drawing-${width}`);
       finishDraw(id);
       await page.wait('/^Saved\\./.test(document.querySelector("#pic-status")?.innerText ?? "") && document.querySelector(".pic-frame.is-dimmed") === null', 15_000);
+      await look(`editor-saved-${width}`);
       await page.guards(width);
       assert.equal(puts().length, 1);
     });
@@ -192,6 +210,7 @@ test('Picture posts: changing the text, in a real browser', { skip, timeout: 900
       await sleep(2500);
       assert.equal(puts().length, before, 'no blind retry');
       await shot(`pictures-edit-conflict-${width}`);
+      await look(`editor-conflict-${width}`, '.pic-conflict');
       await click(page, '[data-edit="keep"]');
       await page.wait('document.querySelector(".pic-conflict") === null', 8000);
       await sleep(1500);
@@ -206,10 +225,12 @@ test('Picture posts: changing the text, in a real browser', { skip, timeout: 900
       await open(id, width);
       await page.wait('document.querySelector(".pic-lock") !== null');
       assert.equal(await count(page, '.pic-fields .pic-field'), 0, 'no box while it is locked');
+      await look(`editor-approved-locked-${width}`);
       await click(page, '[data-edit="unlock"]');
       await page.wait('document.querySelector("dialog#pic-edit-dialog[open]") !== null');
       assert.match(await textOf(page, '#pic-edit-dialog'), /takes your approval back/);
       await shot(`pictures-edit-approved-question-${width}`);
+      await look(`editor-approved-question-${width}`);
       assert.equal(fake.writes.length, 0, 'the question sends nothing');
       await answer(page, '[data-edit="unlock-stay"]');
       await page.wait('document.querySelector("#pic-edit-dialog") === null');
@@ -294,10 +315,19 @@ test('Picture posts: changing the text, in a real browser', { skip, timeout: 900
     await page.wait('document.querySelector("#pic-edit-dialog") === null');
     assert.equal(await page.evalJs('location.hash'), `#/pictures/${id}`, 'still on the post');
     assert.equal(await page.evalJs(`document.querySelector(${JSON.stringify(firstField)}).value`), 'Text the server will not take');
-    await page.go(`#/pictures/${id}`, 'document.querySelector(".pic-img")?.complete').catch(async (e) => { throw new Error(`${e.message.slice(0, 60)} dialogs=${dialogs} ${await page.evalJs('location.href + " | " + document.querySelector("#view")?.innerHTML.slice(0, 400)').catch((x) => String(x))}`); });
+    await page.send('Page.reload'); // a real reload: the browser's own leave prompt is accepted (a person pressing Reload)
+    await page.wait('document.querySelector(".pic-img")?.complete');
     await page.wait(`document.querySelector(${JSON.stringify(firstField)}) !== null`);
     assert.equal(await page.evalJs(`document.querySelector(${JSON.stringify(firstField)}).value`), 'Text the server will not take', 'typed text survives a reload');
     assert.match(await textOf(page, '.pic-page'), /unsaved text from earlier was brought back/);
+    await sleep(2200); // the brought-back text goes out by itself once, and the server refuses it again
+    const sent = puts().length;
+    await page.evalJs('location.hash = "#/pictures"');
+    await page.wait('document.querySelector("dialog#pic-edit-dialog[open]") !== null');
+    await answer(page, '[data-edit="leave-go"]');
+    await page.wait('document.querySelectorAll(".pic-row").length > 0');
+    await sleep(1500);
+    assert.equal(puts().length, sent, 'Leave and lose it sends nothing');
   });
 
   await t.test('390 with the keyboard open: the box he types in is in view and not under the bottom bar', async () => {
@@ -306,12 +336,12 @@ test('Picture posts: changing the text, in a real browser', { skip, timeout: 900
     await openFields();
     await page.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 420, deviceScaleFactor: 1, mobile: true });
     for (const sel of [firstField, '#pic-f-caption']) {
-      await click(page, sel);
-      await sleep(200);
+      await page.evalJs(`window.scrollTo(0, 0); document.querySelector(${JSON.stringify(sel)}).focus()`); // the browser brings a box that gets the focus into view
+      await sleep(300);
       const box = await rectOf(page, sel);
-      const bar = await page.evalJs('(() => { const b = document.querySelector(".pic-bar"); const r = b.getBoundingClientRect(); return { y: r.y, fixed: getComputedStyle(b).position === "fixed" }; })()');
+      const bar = await page.evalJs('(() => { const r = document.querySelector(".pic-bar").getBoundingClientRect(); return { y: r.y }; })()');
       assert.ok(box.y >= 0 && box.y + box.h <= 420, `${sel} is in view: ${JSON.stringify(box)}`);
-      assert.ok(!bar.fixed || box.y + box.h <= bar.y, `${sel} is not under the bar`);
+      assert.ok(box.y + box.h <= bar.y, `${sel} is not under the bar (${JSON.stringify({ box, bar })})`);
     }
     await page.size(390);
     await page.guards(390);
