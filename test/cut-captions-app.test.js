@@ -12,6 +12,7 @@ import { getEditorDraft } from '../src/content/edit-drafts.js';
 import { addVersion, currentVersion } from '../src/content/store.js';
 import { planStoryJoin } from '../src/content/story-plan.js';
 import { joinedCaptionWords } from '../src/content/caption-words.js';
+import { fingerprintFixes } from '../src/media/render.js';
 import { renderEditorWindowPreview } from '../src/content/editor-window-preview.js';
 import { windowFixture, LINES } from './editor-window-fixture.js';
 
@@ -91,6 +92,12 @@ test('section preview: without word cuts no line is marked and the captions are 
   const { words, everyWord, cut } = joinedCaptionWords({ db: f.db, pkg: seen.pkg, joinedFrom: seen.joinedFrom, words: seen.words });
   assert.ok(textOf(words.flat()).startsWith(`${LINES[0]} July 18 ko test mein ye hua.`));
   assert.deepEqual([everyWord, cut], [null, false]);
+});
+
+test('full render: a video with word cuts is never reused from before the captions left them out', () => {
+  const key = (f) => fingerprintFixes(f.db, f.settings, currentVersion(f.db, f.item.id).package, 'face');
+  assert.equal(key(fixture()).cutWords, true);
+  assert.ok(!('cutWords' in key(fixture({ cut: false }))));
 });
 
 /** The full join's plan of the cut video, and its clip as the meta keeps it. */

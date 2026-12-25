@@ -237,6 +237,8 @@ export function fingerprintFixes(db, settings, pkg, layout) {
     splitSeam: layout === 'split' && reachesYourHalf(settings, splitFrame(settings, splitOrderOf(settings, pkg))),
     ...(layout !== 'face' && pkg.scenes?.some((s) => s.broll?.kind === 'ai' && exactOf(assetRow(db, s.broll.assetId))) ? { frameCuts: true } : {}),
     ...((layout === 'face' || layout === 'mixed') && pkg.scenes?.some((s) => stoppedCounting(sceneBeats(s))) ? { pops: true } : {}),
+    // A render made before the captions left out his cut words still shows them.
+    ...(pkg.takePlan?.wordCuts?.length ? { cutWords: true } : {}),
   };
 }
 
