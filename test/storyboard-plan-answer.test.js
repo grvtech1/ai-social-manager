@@ -45,7 +45,7 @@ test('the answer carries the version, the plan, and seconds marked approx when n
   assert.equal(data.plan.opening.sceneId, 'hook');
   assert.ok(data.plan.opening.checks.length === 4);
   assert.deepEqual(data.plan.afterApprove, { renders: true, aiClips: null, waitsFor: null });
-  assert.deepEqual(data.video, { locked: null, working: false, finished: false });
+  assert.deepEqual(data.video, { locked: null, working: false, finished: false, aiVoice: true, reason: null });
   assert.equal(data.canWrite, true);
   assert.equal(data.points[0].kind, 'face', 'what the older tab shows is still there');
   assert.equal(data.storyboard.approvedAt, null);

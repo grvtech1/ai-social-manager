@@ -6,9 +6,9 @@ import { currentVersion, getItem } from '../content/store.js';
 import { approveStoryboard } from '../content/storyboard-job.js';
 import { nextStep, proceed, runGoing, stepFacts, waitWord } from '../content/approval-step.js';
 import { planView, visualWords } from '../content/storyboard-view.js';
-import { assertPlanSeen } from '../content/plan-approval.js';
+import { assertPlanSeen, PLAN_WAIT } from '../content/plan-approval.js';
 import { finishedReelOf } from '../content/finished-reel.js';
-import { isWorking } from '../content/working.js';
+import { isWorking, WORKING_NOW } from '../content/working.js';
 import { engineOf } from '../cloud/ai-clips-rules.js';
 import { voiceOf } from '../looks/make-voice.js';
 import { evidenceByIds } from '../research/evidence.js';
@@ -33,6 +33,29 @@ function cardStyleView(settings, pkg) {
 }
 
 /** A point as the AI Edit tab shows it: its scene now (it may have been changed by hand) and the storyboard's reason. */
+/** The words the picture on screen draws: a card's own, a page's lit lines and stamps; a clip or a recording draws none of ours. */
+function screenWords(scene) {
+  const b = scene.broll;
+  if (b?.kind === 'motion') {
+    const m = b.motion;
+    return [m.kicker, m.value, m.sub, m.title, ...(m.items ?? []).flatMap((i) => [i.text, i.label, i.tag]), ...(m.events ?? []).flatMap((e) => [e.date, e.what]), m.gap?.text, m.warn?.text, m.text, m.who, m.question, m.cta, m.chip].filter(Boolean);
+  }
+  if (b?.kind === 'page') return [...b.page.marks, ...(b.page.stamps ?? []), b.page.type, b.page.click].map((x) => x?.text).filter(Boolean);
+  return ['stock', 'ai', 'recording'].includes(b?.kind) ? [] : visualWords(scene.visual);
+}
+
+/** Why the video stopped or what it waits for, in the app's own words. Waiting for his OK is the plan itself, and the note a
+ * version was saved with is a record of the change, not a reason. */
+function reasonOf(db, item) {
+  const reason = item.state_reason;
+  if (!reason || reason === `Waiting for ${PLAN_WAIT}`) return null;
+  const note = db.get("SELECT reason FROM state_transitions WHERE content_id = ? AND to_state = 'scripted' ORDER BY rowid DESC LIMIT 1", item.id)?.reason;
+  return reason === note ? null : reason;
+}
+
+/** A new picture plan of this video waits or is being made. */
+const planningNow = (db, id) => Boolean(db.get("SELECT 1 AS x FROM jobs WHERE type = 'content.storyboard' AND status IN ('queued', 'running') AND json_extract(payload_json, '$.contentId') = ?", id));
+
 function pointView(db, pkg, scene, index) {
   const sb = pkg.storyboard?.scenes.find((x) => x.sceneId === scene.id) ?? null;
   const b = scene.broll;
@@ -44,7 +67,8 @@ function pointView(db, pkg, scene, index) {
     role: scene.role,
     narration: scene.narration,
     // The words the card draws: the approval covers them too, so the screen shows them beside the narration.
-    onScreen: visualWords(scene.visual),
+    onScreen: screenWords(scene),
+    recordingId: b?.kind === 'recording' ? b.assetId : null,
     kind,
     show: scene.shot === 'cutaway' ? 'full' : scene.layout === 'split' ? 'half' : 'face',
     storyboard: sb ? { kind: sb.kind, by: sb.by, why: sb.why, notes: sb.notes, changed: sb.kind !== kind } : null,
@@ -101,7 +125,7 @@ export function registerStoryboard(router, ctx) {
       points: pkg.scenes.map((s, i) => ({ ...pointView(db, pkg, s, i), ...scenes[i] })),
       // The plan as the picture-plan screen needs it: approval state, total seconds, the check of scene 1, what approving starts.
       plan,
-      video: { locked: LOCKED.has(state) ? state : null, working: isWorking(db, id), finished: Boolean(finishedReelOf(db, version.id)), aiVoice: Boolean(pkg.fullAi) },
+      video: { locked: LOCKED.has(state) ? state : null, working: isWorking(db, id), finished: Boolean(finishedReelOf(db, version.id)), aiVoice: Boolean(pkg.fullAi), reason: reasonOf(db, getItem(db, id)) },
       // His screen recordings of this video: a scene can show one of them.
       recordings: db.all("SELECT id AS assetId, original_name AS name FROM assets WHERE content_id = ? AND kind = 'screen_recording' ORDER BY created_at DESC LIMIT 20", id),
       canWrite: !req.viaPhone,
@@ -125,6 +149,7 @@ export function registerStoryboard(router, ctx) {
   // One storyboard job at a time per video: a second click while it runs returns the same job.
   router.post('/api/content/:id/storyboard', async (req, res, { id }) => {
     assertPlanSeen(versionOf(id), (await readJson(req)).versionId); // the older screen sends none
+    if (!planningNow(db, id) && isWorking(db, id)) throw conflict(WORKING_NOW);
     // He is waiting for it: before the background housekeeping (publishing still goes first).
     ok(res, enqueue(db, { type: 'content.storyboard', payload: { contentId: id }, idempotencyKey: `storyboard:${id}`, allowRepeat: true, maxAttempts: 1, priority: 5 }), 202);
   });
@@ -141,6 +166,8 @@ export function registerStoryboard(router, ctx) {
     const { versionId } = await readJson(req);
     const settings = getSettings();
     const pkg = currentVersion(db, id)?.package ?? null;
+    // The plan on screen is about to be replaced: an OK now would start work on a plan that is going away.
+    if (planningNow(db, id)) throw new AppError('plan_being_made', 'A new picture plan is being made. Approve it when it arrives.', { status: 409 });
     // A video that is not made from the app's own voice, and asks for no AI clips, is approved as before: it renders now or waits for his recording.
     if (!startsRuns(db, settings, id, pkg)) return ok(res, approveStoryboard(db, settings, id, { versionId }));
     // An approval only waits for a run its own press started: while another goes, Approve is refused (the plan says so beforehand).
