@@ -104,7 +104,7 @@ describe('v5 Record in the browser', { skip }, () => {
     });
     await send('Page.enable');
     await send('Runtime.enable');
-    await send('Page.addScriptToEvaluateOnNewDocument', { source: 'window.__streams = []; window.__sent = []; { const md = navigator.mediaDevices; const gum = md.getUserMedia.bind(md); md.getUserMedia = async (c) => { const st = await gum(c); window.__streams.push(st); return st; }; const f = window.fetch; window.fetch = (u, o) => { if (String(u).includes("/api/assets") && o?.body) window.__sent.push({ size: o.body.size ?? o.body.length ?? 0 }); return f(u, o); }; } window.__csp = []; document.addEventListener("securitypolicyviolation", (e) => window.__csp.push(e.violatedDirective + " " + e.blockedURI));' });
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: 'window.__streams = []; window.__sent = []; if (navigator.mediaDevices) { const md = navigator.mediaDevices; const gum = md.getUserMedia.bind(md); md.getUserMedia = async (c) => { const st = await gum(c); window.__streams.push(st); return st; }; const f = window.fetch; window.fetch = (u, o) => { if (String(u).includes("/api/assets") && o?.body) window.__sent.push({ size: o.body.size ?? o.body.length ?? 0 }); return f(u, o); }; } window.__csp = []; document.addEventListener("securitypolicyviolation", (e) => window.__csp.push(e.violatedDirective + " " + e.blockedURI));' });
     await send('Fetch.enable', { patterns: [`*/api/content/${ID}*`, '*/api/assets*'].map((urlPattern) => ({ urlPattern })) });
     await send('Network.setCookie', { name: SESSION_COOKIE, value: sessionKey, url: base, httpOnly: true, sameSite: 'Strict' });
     await send('Network.setCookie', { name: 'ui', value: '3', url: base, httpOnly: true, sameSite: 'Strict' });
@@ -156,6 +156,7 @@ describe('v5 Record in the browser', { skip }, () => {
     await open();
     await record();
     assert.equal(await evalJs('document.querySelector("#rec-media").tagName'), 'AUDIO');
+    assert.match(await text('.rec-sends'), /adds your voice to this video on this laptop/, 'said before he pressed');
     await press('[data-act="use"]');
     assert.match(await text('[role=alert]'), /Tick the box/, 'no tick, nothing sent');
     assert.equal(uploads.length, 0);
@@ -170,7 +171,6 @@ describe('v5 Record in the browser', { skip }, () => {
     assert.ok((await sentSize()) > 0, 'a real recording went up');
     assert.equal(uploads[0].query.truth_key, fake.truth.keys.voice, 'the key of what the page told him goes with the voice');
     assert.equal(await evalJs('document.querySelector("a[href=\\"#/make/' + ID + '\\"]") !== null'), true, 'the way on to Make');
-    assert.match(await text('.rec-sends'), /adds your voice to this video on this laptop/, 'said before he pressed');
   });
 
   it('camera and voice: the take is watched; two takes of the line can be picked between', async () => {

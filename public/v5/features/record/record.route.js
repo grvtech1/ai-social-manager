@@ -106,10 +106,10 @@ export async function mount(view, route) {
       view.innerHTML = plainPage({ text: R.empty, id });
       return () => {};
     }
-    return start(model);
+    return start(model, detail, truth);
   }
 
-  function start(model) {
+  function start(model, detail, truth) {
     const stop = new AbortController();
     const live = (fn) => (...args) => { if (!stop.signal.aborted) fn(...args); }; // nothing is drawn after the page is left
     let ctl;
