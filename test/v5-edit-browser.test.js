@@ -4,7 +4,7 @@
 // Checks: cleanup waits for a click; no CSP violation or script error; no style attribute, no violet, no wrapped
 // button at 1440 and 1280; one column and nothing past the edge at 390; click a word (cut, keep), Shift+click a range,
 // "Leave out this sentence"; Undo clean up; keys (Up/Down, Ctrl+Z, Ctrl+Shift+Z, Space); Play; Next: Check applies and opens
-// Post; the no-take, waiting and renders-paused states; Space on a focused word cuts it; a Shift+click while a save is on
+// Check; the no-take, waiting and renders-paused states; Space on a focused word cuts it; a Shift+click while a save is on
 // its way; a change from another window; a failed Reset; no AI pass after his Reset ("Clean up my recording"); Next on an approved
 // video waits for the queue and asks; the upload needs his "This is me" tick; Preview this section (answers stubbed, no
 // worker runs here). Screenshots only when V5_SHOTS_DIR is set:
