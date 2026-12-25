@@ -4,14 +4,13 @@ import { mediaUrl, ok, readJson } from './http.js';
 import { paths } from '../config.js';
 import { currentVersion, getItem } from '../content/store.js';
 import { approveStoryboard } from '../content/storyboard-job.js';
+import { nextStep, proceed, stepFacts, waitWord } from '../content/approval-step.js';
 import { planView, visualWords } from '../content/storyboard-view.js';
 import { assertPlanSeen } from '../content/plan-approval.js';
 import { finishedReelOf } from '../content/finished-reel.js';
 import { isWorking } from '../content/working.js';
 import { engineOf } from '../cloud/ai-clips-rules.js';
 import { voiceOf } from '../looks/make-voice.js';
-import { onStoryboardApproved, voiceNeeded } from '../content/full-ai.js';
-import { clipPlan } from '../content/clip-plan.js';
 import { evidenceByIds } from '../research/evidence.js';
 import { claimProof, dateConflicts, quoteCardProof } from '../scripting/fact-proof.js';
 import { planFbCut } from '../scripting/fb-cut.js';
@@ -20,7 +19,7 @@ import { recordingCard, recordingCardMarkdown } from '../scripting/recording-car
 import { enqueue } from '../jobs/queue.js';
 import { CHAT_MAX, quickLayout } from '../content/edit-chat.js';
 import { movePoint, removePoint } from '../content/point-order.js';
-import { LOCKED, setCardStyle, setLook, setSplitOrder, waitingFor } from '../content/presenter-actions.js';
+import { LOCKED, setCardStyle, setLook, setSplitOrder, usesAppVoice, waitingFor } from '../content/presenter-actions.js';
 import { cardStyleId, CARD_STYLE_LABELS } from '../media/card-style.js';
 import { latestPreview, previewAllowed } from '../content/preview-job.js';
 import { conflict, invalid } from '../core/errors.js';
@@ -55,18 +54,17 @@ function pointView(db, pkg, scene, index) {
   };
 }
 
-/** The voice approving makes first (a voice made in a separate run, for words that have none yet), or null. Zonos runs on this PC. */
-function newVoiceOf(db, id, pkg) {
-  const engine = pkg.fullAi ? voiceNeeded(db, id, pkg) : null;
-  return engine ? { engine, leavesPc: engine !== 'zonos' } : null;
-}
-
-/** The AI clips approving would ask for (the ones the approval starts on Kaggle), for a video that has an AI clips engine. */
-function clipsAsked(db, settings, id, pkg) {
-  if (!pkg.fullAi?.aiClipsEngine) return null;
-  const engine = engineOf(pkg.fullAi.aiClipsEngine);
-  const plan = clipPlan(db, settings, id, pkg);
-  return { engine: engine.key, label: engine.label, count: plan.points, mode: plan.mode, without: plan.without ?? 0, askedBefore: plan.askedBefore };
+/** What approving does for this video (approval-step.js's one rule) and the facts its words need: the step, the AI clips it would ask for, the voice it would make first. */
+function approvalView(db, settings, id, pkg) {
+  if (!pkg.fullAi) return { step: 'render', clips: null, newVoice: null, waits: null };
+  const facts = stepFacts(db, settings, id, pkg);
+  const engine = facts.clipsOn ? engineOf(pkg.fullAi.aiClipsEngine) : null;
+  return {
+    step: nextStep(facts),
+    clips: engine ? { engine: engine.key, label: engine.label, count: facts.wanted.length, without: facts.without, haveClips: facts.haveClips, askedBefore: facts.askedBefore, stuck: facts.stuck } : null,
+    newVoice: facts.voiceEngine ? { engine: facts.voiceEngine, leavesPc: facts.voiceEngine !== 'zonos' } : null,
+    waits: waitWord(facts),
+  };
 }
 
 export function registerStoryboard(router, ctx) {
@@ -84,7 +82,7 @@ export function registerStoryboard(router, ctx) {
     const pkg = version.package;
     const view = planView({
       pkg, versionId: version.id, voice: voiceOf(db, paths.data, id, pkg), wordsPerSecond: settings.production.wordsPerSecond,
-      clips: clipsAsked(db, settings, id, pkg), waitsFor: waitingFor(db, settings, id, pkg), newVoice: newVoiceOf(db, id, pkg),
+      ...approvalView(db, settings, id, pkg), waitsFor: waitingFor(db, settings, id, pkg),
     });
     const { scenes, versionId, ...plan } = view;
     const state = getItem(db, id).state;
@@ -134,36 +132,14 @@ export function registerStoryboard(router, ctx) {
 
   router.post('/api/content/:id/storyboard/approve', async (req, res, { id }) => {
     const { versionId } = await readJson(req);
+    const settings = getSettings();
     const pkg = currentVersion(db, id)?.package ?? null;
-    // Full-AI items (mode=none + fullAi.aiClipsEngine set): save the approval without queueing a
-    // plain render; onStoryboardApproved decides whether AI clips or a render follow.
-    if (pkg?.fullAi?.aiClipsEngine) {
-      const result = approveStoryboard(db, getSettings(), id, { skipRender: true, versionId });
-
-      // Phone: save the approval but do not dispatch AI clips — Kaggle GPU is laptop-only.
-      if (req.viaPhone) {
-        return ok(res, { ...result, message: 'Storyboard approved. Click "Start" on desktop.' });
-      }
-
-      if (result.already) {
-        // Retry of an already-approved item: re-run if nothing is currently queued so a previous
-        // partial failure (onStoryboardApproved threw after approveStoryboard saved) can recover.
-        const hasQueued = db.get(
-          "SELECT id FROM jobs WHERE type IN ('content.render','aiclips.dispatch','aiclips.poll') AND json_extract(payload_json, '$.contentId') = ? AND status IN ('queued','running')",
-          id,
-        );
-        const dispatched = !hasQueued ? await onStoryboardApproved(db, getSettings(), secrets, id) : {};
-        return ok(res, { ...result,...dispatched });
-      }
-
-      try {
-        const dispatched = await onStoryboardApproved(db, getSettings(), secrets, id);
-        return ok(res, { ...result,...dispatched });
-      } catch (err) {
-        return ok(res, { ...result,queued:null,waitingFor:'visuals',message:`AI clips could not start: ${String(err?.message ?? 'unknown error').slice(0,150)}. Select replacement visuals or retry.` });
-      }
-    }
-    return ok(res, approveStoryboard(db, getSettings(), id, { versionId }));
+    // A video that is not made from the app's own voice, and asks for no AI clips, is approved as before: it renders now or waits for his recording.
+    if (!pkg?.fullAi || !(pkg.fullAi.aiClipsEngine || usesAppVoice(db, settings, id, pkg))) return ok(res, approveStoryboard(db, settings, id, { versionId }));
+    const result = approveStoryboard(db, settings, id, { skipRender: true, versionId });
+    // One press, one next step (approval-step.js). The phone saves the approval; the voice and the clips are the laptop's.
+    const started = proceed(db, settings, secrets, id, { canStart: !req.viaPhone });
+    ok(res, { ...result, ...started, ...(req.viaPhone && started.waitingFor === 'the laptop' ? { message: 'Storyboard approved. Click "Start" on desktop.' } : {}) });
   });
 
   // The storyboard's buttons: where a point plays, a point moved earlier or later, a point taken out.

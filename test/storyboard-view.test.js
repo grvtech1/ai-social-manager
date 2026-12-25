@@ -121,6 +121,6 @@ test('planView: what approving starts', () => {
   assert.deepEqual(planView({ pkg, versionId: 'v' }).afterApprove, { renders: true, aiClips: null, waitsFor: null });
   assert.deepEqual(planView({ pkg, versionId: 'v', waitsFor: 'your voice recording' }).afterApprove, { renders: false, aiClips: null, waitsFor: 'your voice recording' });
   const clips = { engine: 'ltx', label: 'LTX-2.5', count: 3 };
-  assert.deepEqual(planView({ pkg: aiVoice(board(base()), 'ltx'), versionId: 'v', clips }).afterApprove, { renders: false, aiClips: { engine: 'ltx', label: 'LTX-2.5', count: 3, leavesPc: true }, waitsFor: null });
-  assert.deepEqual(planView({ pkg: aiVoice(board(base()), 'ltx'), versionId: 'v', clips: { ...clips, count: 0 } }).afterApprove, { renders: false, aiClips: { engine: 'ltx', label: 'LTX-2.5', count: 0, leavesPc: true }, waitsFor: 'visuals' });
+  assert.deepEqual(planView({ pkg: aiVoice(board(base()), 'ltx'), versionId: 'v', step: 'clips', clips }).afterApprove, { renders: false, aiClips: { engine: 'ltx', label: 'LTX-2.5', count: 3, leavesPc: true }, waitsFor: null });
+  assert.deepEqual(planView({ pkg: aiVoice(board(base()), 'ltx'), versionId: 'v', step: 'wait', waits: 'visuals', clips: { ...clips, count: 0, stuck: true } }).afterApprove, { renders: false, aiClips: { engine: 'ltx', label: 'LTX-2.5', count: 0, leavesPc: true }, waitsFor: 'visuals' });
 });

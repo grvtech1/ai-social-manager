@@ -221,3 +221,19 @@ test('approve answer when the new voice was started', () => {
   assert.match(r.text, /new voice/);
   assert.equal(approveOutcome({ queued: null, waitingFor: 'the new voice', error: 'x' }).tone, 'wait');
 });
+
+test('a run his approval waited for failed: the plan says which, Approve is on, and nothing is said to be approved', () => {
+  for (const kind of ['voice', 'clips']) {
+    const plan = planOf(answer({ plan: { ...answer().plan, failed: kind } }));
+    assert.equal(plan.note, PLAN.note.runFailed[kind]);
+    assert.deepEqual([plan.state, plan.button.on, plan.button.label], ['ready', true, PLAN.button.approve]);
+    assert.match(plan.note, /Approve again/);
+  }
+  assert.deepEqual(plainProblems(Object.values(PLAN.note.runFailed).join(' ')), []);
+});
+
+test('an answer that is also "already approved" still says what the press started', () => {
+  assert.match(approveOutcome({ already: true, queued: 'aiclips.dispatch' }).text, new RegExp(PLAN.done.clips.slice(0, 12)));
+  assert.equal(approveOutcome({ already: true }).text, PLAN.done.already);
+  assert.equal(approveOutcome({ already: true, queued: null, waitingFor: 'the new voice' }).tone, 'wait');
+});

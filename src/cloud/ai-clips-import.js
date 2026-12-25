@@ -10,7 +10,7 @@ import { paths } from '../config.js';
 import { newId, nowIso, parseJson, sha256File } from '../core/util.js';
 import { probeMp4 } from '../media/ffmpeg.js';
 import { stockCredit } from '../media/stock.js';
-import { currentVersion, getItem, getVersion } from '../content/store.js';
+import { addVersion, currentVersion, getItem, getVersion } from '../content/store.js';
 import { setBroll, withDisclosures } from '../content/presenter.js';
 import { saveAndRender, usesAiClips } from '../content/presenter-actions.js';
 import { restampApproval } from '../content/plan-approval.js';
@@ -238,7 +238,12 @@ export function attachClips({ db, settings, run, engine, kept: made, log = () =>
   next = withDisclosures(next, { stockFootage: stockCredit(db, next), syntheticVideo: usesAiClips(next) });
   const points = attached.map((id) => next.scenes.findIndex((s) => s.id === id) + 1);
   try {
-    const saved = saveAndRender(db, settings, run.content_id, restampApproval(current.package, next), `AI clip${points.length > 1 ? 's' : ''} for point${points.length > 1 ? 's' : ''} ${points.join(', ')} (${engine.label})`);
+    const note = `AI clip${points.length > 1 ? 's' : ''} for point${points.length > 1 ? 's' : ''} ${points.join(', ')} (${engine.label})`;
+    const done = restampApproval(current.package, next);
+    // The approval that asked for this run makes the video when the run is over (approval-step.js): no video from half the clips.
+    const saved = run.id && current.package.storyboard?.waiting?.runId === run.id
+      ? { versionNo: addVersion(db, run.content_id, done, { createdBy: 'owner', note, actor: 'owner' }).version_no }
+      : saveAndRender(db, settings, run.content_id, done, note);
     return { attached: [...already, ...attached], skipped, note: saved.waitingFor ? `The new version waits for ${saved.waitingFor} before it renders.` : null, versionNo: saved.versionNo };
   } catch (err) {
     // The app's own refusals (a post going out, the video locked) are said as they are; anything else only in the log.

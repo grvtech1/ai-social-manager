@@ -99,6 +99,7 @@ function buttonOf(state, readOnly, note) {
 function noteOf(state, answer, summary) {
   if (state === 'locked') return fmt(PLAN.note.locked, { state: answer.video.locked });
   if (state === 'failed') return text(answer.job?.error) || PLAN.note.failed;
+  if (answer.plan?.failed && (state === 'ready' || state === 'changed')) return PLAN.note.runFailed[answer.plan.failed] ?? PLAN.note.changed;
   if (state === 'changed') return PLAN.note.changed;
   return PLAN.note[state] ?? summary;
 }
@@ -142,7 +143,6 @@ export function planError(err) {
 export function approveOutcome(answer) {
   const a = answer ?? {};
   const make = (tone, words, go = null) => Object.freeze({ tone, text: words, go });
-  if (a.already) return make('ok', PLAN.done.already, 'make');
   if (a.queued === 'content.render' && a.withoutClips > 0) return make('ok', fmt(PLAN.done.madeWithout, { missing: count(a.withoutClips, 'point', 'points') }), 'make');
   if (a.queued === 'content.render') return make('ok', PLAN.done.made, 'make');
   if (a.queued === 'voice.run') return make('ok', PLAN.done.voice, 'make');
@@ -150,6 +150,7 @@ export function approveOutcome(answer) {
   if (a.waitingFor === PLAN.clipsWait) return make('wait', PLAN.done.clipsBusy, 'make');
   if (a.waitingFor === 'visuals') return make('attention', PLAN.done.visuals);
   if (a.waitingFor) return make('wait', fmt(PLAN.done.waits, { what: a.waitingFor }), 'make');
+  if (a.already) return make('ok', PLAN.done.already, 'make');
   return make('ok', PLAN.done.plain, 'make');
 }
 

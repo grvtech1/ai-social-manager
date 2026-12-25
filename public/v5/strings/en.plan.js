@@ -22,6 +22,10 @@ export const PLAN = Object.freeze({
     making: 'The plan is being made. This page updates by itself.',
     failed: 'The plan could not be made.',
     changed: 'The plan changed. Look again.',
+    runFailed: Object.freeze({
+      voice: 'The new voice could not be made. Approve again to try once more.',
+      clips: 'The AI clips could not be made. Approve again to try once more.',
+    }),
     look: 'Look at the page below, then say it shows no private details.',
     approved: 'You approved this plan.',
     working: 'The video is being made. Stop it in Make first.',

@@ -7,7 +7,8 @@ import crypto from 'node:crypto';
 import { createRouter } from '../src/web/http.js';
 import { registerStoryboard } from '../src/web/api-storyboard.js';
 import { attachClips } from '../src/cloud/ai-clips-import.js';
-import { aiClipChoices, cancelClipRun } from '../src/cloud/ai-clips.js';
+import { aiClipChoices } from '../src/cloud/ai-clips.js';
+import { runBack } from '../src/jobs/run-back.js';
 import { dispatchBatch, queueCloudRender } from '../src/cloud/batches.js';
 import { fullAiNext, onStoryboardApproved, startFullAi } from '../src/content/full-ai.js';
 import { PLAN_WAIT, planHeld } from '../src/content/plan-approval.js';
@@ -65,7 +66,7 @@ test('A. a finished real run whose clips are in this script: the plan says the v
   const v = ltx('fixA-done');
   const points = suggested(v);
   await attachClips({ db: v.db, settings: v.settings, run: { content_id: v.id, version_id: v.version().id }, engine: { label: 'LTX' }, kept: [{ sceneId: points[0], assetId: 'ast_a', shot: 'A quiet desk.' }] });
-  addRun(v, { status: 'done', scenes: [points[0]] });
+  addRun(v, { status: 'done', scenes: points }); // the run asked for every point; one clip came out
   saveAndRender(v.db, v.settings, v.id, words(v), 'words changed');
   const after = (await planGet(v)).plan.afterApprove;
   assert.deepEqual([after.renders, after.aiClips, after.withoutClips], [true, null, suggested(v).length], JSON.stringify(after));
@@ -139,7 +140,7 @@ test('C2. a voice made on Kaggle for the old words: the plan says approving make
   assert.equal(renderJobs(v.db, v.id).length, 0);
   // the voice comes back for these words: the approval goes on by itself
   asset(v, 'voice_narration', 'ast_new', JSON.stringify({ narrationFingerprint: fingerprint(v.pkg()) }));
-  const next = await fullAiNext({ db: v.db, secrets: kaggleSecrets, settings: v.settings, contentId: v.id, step: 'voice_done' });
+  const next = await fullAiNext({ db: v.db, secrets: kaggleSecrets, settings: v.settings, contentId: v.id, step: 'voice_done', runId: v.db.get('SELECT id FROM voice_runs').id, ok: true });
   assert.equal(next.queued, 'content.render', JSON.stringify(next));
   assert.equal(jobsOf(v, 'content.storyboard').length, 0, 'the approved plan is not made again');
 });
@@ -151,11 +152,12 @@ test('D. approving while a preview run goes waits; when the preview ends the app
   addRun(v, { status: 'running', preview: true, scenes: [points[0]] });
   const wait = await onStoryboardApproved(v.db, v.settings, kaggleSecrets, v.id);
   assert.deepEqual([wait.queued, typeof wait.waitingFor], [null, 'string']);
-  v.db.run("UPDATE ai_clip_runs SET status = 'queued'");
-  cancelClipRun(v.db, 'run_running_true_' + points[0]); // the preview ends
+  const runId = 'run_running_true_' + points[0];
+  v.db.run("UPDATE ai_clip_runs SET status = 'done'");
+  runBack(v.db, { contentId: v.id, kind: 'clips', runId, ok: true }); // the preview ends
   const back = jobsOf(v, 'fullai.next').filter((j) => JSON.parse(j.payload_json).step === 'clips_back');
   assert.equal(back.length, 1, 'one continuation for the run that returned');
-  const r = await fullAiNext({ db: v.db, secrets: kaggleSecrets, settings: v.settings, contentId: v.id, step: 'clips_back' });
+  const r = await fullAiNext({ db: v.db, secrets: kaggleSecrets, settings: v.settings, contentId: v.id, step: 'clips_back', runId, ok: true });
   assert.equal(r.queued, 'aiclips.dispatch', JSON.stringify(r));
 });
 

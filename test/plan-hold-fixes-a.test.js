@@ -75,12 +75,12 @@ test('2. every chosen clip is attached, a word changes, he approves again: the v
   assert.equal(jobsOf(v, 'aiclips.dispatch').length, 0, 'no new clips asked for');
 });
 
-test('2. only some points got clips: approving again renders what is there and does not ask for more', async () => {
+test('2. the run asked for every point but only some came out: approving again renders what is there and does not ask for more', async () => {
   const v = ltx('fix2-some');
   const points = suggested(v).map((p) => p.sceneId);
   assert.ok(points.length >= 2, 'the fixture has two points that may take a clip');
   await attach(v, [points[0]]);
-  runRow(v, 'done', [points[0]]);
+  runRow(v, 'done', points);
   saveAndRender(v.db, v.settings, v.id, words(v), 'words changed');
   const r = await reapprove(v);
   assert.equal(r.queued, 'content.render', JSON.stringify(r));

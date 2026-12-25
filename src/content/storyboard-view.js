@@ -3,7 +3,7 @@
 // starts. Pure: the caller reads the database (the voice, the AI clip choices, what the video waits for) and passes it in.
 import { hookChecksFor } from '../qc/hook.js';
 import { productionNotes } from '../scripting/production-notes.js';
-import { CLIPS_WAIT, planApproved } from './plan-approval.js';
+import { planApproved } from './plan-approval.js';
 
 export const SHORT_SCENE_SECONDS = 1.5;
 const PACE = 2.6; // words a second when the setting is missing (the same as production-notes.js)
@@ -51,25 +51,23 @@ function openingOf(pkg) {
 }
 
 /**
- * What approving starts: a render on this PC, AI clips on Kaggle (their shots go there; `again` when clips were asked for before and
- * none came out for this script), a new voice first (`voice`), or nothing until `waitsFor` is there. Says what onStoryboardApproved does
- * (clip-plan.js is the one rule for both).
+ * What approving starts, in the words of the step approval-step.js's nextStep picks (the approve route does exactly that step):
+ * a new voice first (`voice`), AI clips on Kaggle (their shots go there; `again` when clips were asked for before), a render on
+ * this PC (`withoutClips`: points that have no clip), or nothing until `waitsFor` is there.
  */
-function afterApprove(pkg, clips, waitsFor, newVoice) {
+function afterApprove({ step, clips, waitsFor, newVoice, waits }) {
   const voice = newVoice ? { voice: { engine: newVoice.engine, leavesPc: newVoice.leavesPc } } : {};
-  if (pkg.fullAi?.aiClipsEngine && clips) {
-    if (clips.mode === 'render') return { renders: true, aiClips: null, withoutClips: clips.without ?? 0, waitsFor: null, ...voice };
-    if (clips.mode === 'busy') return { renders: false, aiClips: null, waitsFor: CLIPS_WAIT, ...voice };
-    return { renders: false, aiClips: { engine: clips.engine, label: clips.label, count: clips.count, leavesPc: true, ...(clips.askedBefore ? { again: true } : {}) }, waitsFor: clips.count > 0 ? null : 'visuals', ...voice };
-  }
-  return { renders: !waitsFor, aiClips: null, waitsFor: waitsFor ?? null, ...voice };
+  const ask = clips ? { engine: clips.engine, label: clips.label, count: clips.count, leavesPc: true, ...(clips.askedBefore ? { again: true } : {}) } : null;
+  if (step === 'voice' || step === 'clips') return { renders: false, aiClips: clips?.count > 0 ? ask : null, waitsFor: null, ...voice };
+  if (step === 'wait') return { renders: false, aiClips: clips?.stuck ? ask : null, waitsFor: waits, ...voice };
+  return { renders: !waitsFor, aiClips: null, ...(clips?.haveClips ? { withoutClips: clips.without } : {}), waitsFor: waitsFor ?? null };
 }
 
 /**
  * { pkg, versionId, voice (make-voice.js voiceOf's answer, or null), wordsPerSecond, clips ({ engine, label, count } of the AI
  * clips approving would ask for, or null), waitsFor (what the video waits for from him, or null) }.
  */
-export function planView({ pkg, versionId, voice = null, wordsPerSecond = PACE, clips = null, waitsFor = null, newVoice = null }) {
+export function planView({ pkg, versionId, voice = null, wordsPerSecond = PACE, step = 'render', clips = null, waitsFor = null, newVoice = null, waits = null }) {
   const pace = Number.isFinite(wordsPerSecond) && wordsPerSecond > 0 ? wordsPerSecond : PACE;
   const times = timings(pkg, voice, pace);
   const flags = flagsOf(pkg, times, pace);
@@ -83,6 +81,8 @@ export function planView({ pkg, versionId, voice = null, wordsPerSecond = PACE, 
     approx: times.some((t) => t.approx),
     scenes: pkg.scenes.map((s, i) => ({ sceneId: s.id, ...times[i], flags: flags[i] })),
     opening: openingOf(pkg),
-    afterApprove: afterApprove(pkg, clips, waitsFor, newVoice),
+    // The run his approval waited for failed (voice or clips): the approval is taken back and he approves again to try once more.
+    failed: pkg.storyboard?.waiting?.failed ? pkg.storyboard.waiting.kind : null,
+    afterApprove: afterApprove({ step, clips, waitsFor, newVoice, waits }),
   };
 }

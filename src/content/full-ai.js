@@ -12,44 +12,18 @@
 // Immutable: every function returns new objects; nothing is mutated in place.
 import { addVersion, currentVersion, getItem, latestRender } from './store.js';
 import { editablePackage } from './presenter-actions.js';
-import { CLIPS_WAIT, PLAN_WAIT, planApproved } from './plan-approval.js';
-import { clipPlan } from './clip-plan.js';
-import { voiceOf } from '../looks/make-voice.js';
-import { paths } from '../config.js';
+import { continueApproval, proceed, voiceNeeded } from './approval-step.js';
+import { planApproved } from './plan-approval.js';
 import { withDisclosures } from './presenter.js';
 import { isWorking, WORKING_NOW } from './working.js';
 import { engineStatus } from '../media/voice-engines.js';
 import { activeVoiceRun, queueVoiceRun, VOICE_RUN_ENGINES } from '../cloud/voice-runs.js';
-import { queueAiClips } from '../cloud/ai-clips.js';
 import { enqueue } from '../jobs/queue.js';
 import { AppError, conflict, invalid, notFound } from '../core/errors.js';
 import { nowIso, parseJson } from '../core/util.js';
 
-const withoutApproval = ({ approvedAt, approvedHash, ...rest }) => ({ ...rest, approvedAt: null });
-/** The engine of a voice that is made in a separate run (Kaggle or here) when the voice for these words is not there yet, else null (the render makes the others itself). */
-export function voiceNeeded(db, contentId, pkg) {
-  const engine = pkg.voice?.engine ?? pkg.fullAi?.voiceEngine;
-  if (!VOICE_RUN_ENGINES.has(engine)) return null;
-  const voice = voiceOf(db, paths.data, contentId, pkg);
-  return voice.assetId && voice.matches ? null : engine;
-}
-
-/** After his OK on the plan: the voice for the new words, the same run the first start makes. The video follows when it is back (fullAiNext). */
-function startNewVoice(db, settings, secrets, contentId, version, engine) {
-  try {
-    queueVoiceRun(db, settings, secrets, { contentId, versionId: version.id, refAssetId: settings.production.voice.indicf5RefAssetId ?? null, engine });
-    return { queued: 'voice.run' };
-  } catch (err) {
-    const reason = (err?.message ?? String(err)).slice(0, 200);
-    db.run('UPDATE content_items SET state_reason = ? WHERE id = ?', `The new voice could not start: ${reason}`, contentId);
-    return { queued: null, waitingFor: 'the new voice', error: reason };
-  }
-}
-const queueRender = (db, contentId, version) => {
-  enqueue(db, { type: 'content.render', payload: { contentId, chain: true }, idempotencyKey: `render:${version.id}`, maxAttempts: 2 });
-  return { queued: 'content.render' };
-};
-
+export { voiceNeeded };
+const withoutApproval = ({ approvedAt, approvedHash, waiting, ...rest }) => ({ ...rest, approvedAt: null });
 /**
  * Start the "Poori AI video" pipeline for a scripted item.
  *
@@ -142,100 +116,27 @@ export async function startFullAi(db, settings, secrets, contentId, { voiceEngin
 }
 
 /**
- * Called by the fullai.next job handler when a pipeline step finishes.
- * Currently handles step='voice_done': enqueues the storyboard.
+ * Called by the fullai.next job handler when a run ends. A run the approval waited for (its id is in `storyboard.waiting`) takes
+ * the approval on; any other run does nothing to an approved plan. A voice that came back for a video with no approval yet (the
+ * first start) is followed by the storyboard.
  */
-export async function fullAiNext({ db, secrets, settings, contentId, step, log = () => {} }) {
-  const current = currentVersion(db, contentId);
-  // The plan was approved before the voice came back (a new script's voice is made after his OK): the approval goes on.
-  if (step === 'voice_done' && current?.package?.fullAi && planApproved(current.package)) return onStoryboardApproved(db, settings, secrets, contentId, log);
-  // A preview run that ended while the plan was approved and nothing was made: the approval goes on once more.
-  if (step === 'clips_back') return unrendered(db, contentId, current) ? onStoryboardApproved(db, settings, secrets, contentId, log) : { step, queued: null };
-  if (step === 'voice_done') {
-    log(`fullai.next voice_done for ${contentId}: queuing storyboard`);
-    const version = currentVersion(db, contentId);
-    enqueue(db, {
-      type: 'content.storyboard',
-      payload: { contentId },
-      idempotencyKey: `fullai-storyboard:${version?.id ?? contentId}`,
-      allowRepeat: true,
-      maxAttempts: 1,
-      priority: 5,
-    });
-    return { step, queued: 'content.storyboard' };
+export async function fullAiNext({ db, secrets, settings, contentId, step, runId = null, ok = true, log = () => {} }) {
+  const kind = step === 'voice_done' ? 'voice' : step === 'clips_back' ? 'clips' : null;
+  if (!kind) {
+    log(`fullai.next: unknown step "${step}" for ${contentId}, no-op`);
+    return { step, queued: null };
   }
-  log(`fullai.next: unknown step "${step}" for ${contentId}, no-op`);
-  return { step, queued: null };
-}
-
-/** An AI-voice video with an approved plan and nothing made or queued for its current version. */
-function unrendered(db, contentId, version) {
-  if (!version?.package?.fullAi || !planApproved(version.package)) return false;
-  return !db.get("SELECT id FROM renders WHERE version_id = ? AND status = 'succeeded'", version.id)
-    && !db.get("SELECT id FROM jobs WHERE type = 'content.render' AND idempotency_key = ?", `render:${version.id}`);
-}
-
-/**
- * Called when a storyboard is approved for a full-AI item.
- * If aiClipsEngine is set and there are points to clip, queues AI clips (which render on import).
- * Otherwise queues a plain render.
- *
- * `log` — optional logger function (msg, extra, level); default is a no-op.
- */
-export async function onStoryboardApproved(db, settings, secrets, contentId, log = () => {}) {
+  const sb = currentVersion(db, contentId)?.package.storyboard;
+  if (runId && sb?.waiting?.runId === runId) return continueApproval(db, settings, secrets, contentId, { kind, runId, ok }, log);
+  if (kind !== 'voice' || !ok || sb?.approvedAt || sb?.waiting) return { step, queued: null };
+  log(`fullai.next voice_done for ${contentId}: queuing storyboard`);
   const version = currentVersion(db, contentId);
-  if (!version) return { queued: null };
-  const pkg = version.package;
-  // An approval that no longer covers the plan starts nothing (the approve route saves the new one first).
-  if (pkg.fullAi && !planApproved(pkg)) return { queued: null, waitingFor: PLAN_WAIT };
-
-  // Only applies to full-AI items.
-  if (!pkg.fullAi) {
-    // Not a full-AI item — let the normal render flow handle it.
-    enqueue(db, {
-      type: 'content.render',
-      payload: { contentId, chain: true },
-      idempotencyKey: `render:${version.id}`,
-      maxAttempts: 2,
-    });
-    return { queued: 'content.render' };
-  }
-
-  // A voice made on Kaggle for the old words does not fit the new ones: it is made now, after his OK, and the approval goes on when it is back.
-  const voiceEngine = voiceNeeded(db, contentId, pkg);
-  if (voiceEngine) return startNewVoice(db, settings, secrets, contentId, version, voiceEngine);
-
-  const { aiClipsEngine } = pkg.fullAi;
-
-  if (aiClipsEngine) {
-    try {
-      const plan = clipPlan(db, settings, contentId, pkg);
-      if (plan.mode === 'busy') return { queued: null, waitingFor: CLIPS_WAIT };
-      if (plan.mode === 'render') return { ...queueRender(db, contentId, version), withoutClips: plan.without };
-      if (plan.mode === 'ask') {
-        queueAiClips(db, settings, secrets, contentId, plan.list.map((p) => ({ sceneId: p.sceneId, shot: p.shot ?? '' })), { engine: aiClipsEngine });
-        return { queued: 'aiclips.dispatch' };
-      }
-      const reason = 'AI clips selected, but the storyboard has no eligible illustrative shot. Choose a literal shot, import a clip, or explicitly choose no AI clips.';
-      db.run('UPDATE content_items SET state_reason = ? WHERE id = ?', reason, contentId);
-      return { queued: null, waitingFor: 'visuals', error: reason };
-    } catch (err) {
-      // Preserve the requested production route. A failed clip request is not permission to
-      // replace the promised visual with an ordinary card and claim the pipeline finished.
-      const reason = (err?.message ?? String(err)).slice(0, 200);
-      log(`AI clips need attention: ${reason}`, null, 'warn');
-      db.run(
-        'UPDATE content_items SET state_reason = ? WHERE id = ?',
-        `AI clips need attention: ${reason}. Choose how to continue in the storyboard.`,
-        contentId,
-      );
-      return { queued: null, waitingFor: 'visuals', error: reason };
-    }
-  }
-
-  // The creator explicitly chose no AI clips.
-  return queueRender(db, contentId, version);
+  enqueue(db, { type: 'content.storyboard', payload: { contentId }, idempotencyKey: `fullai-storyboard:${version?.id ?? contentId}`, allowRepeat: true, maxAttempts: 1, priority: 5 });
+  return { step, queued: 'content.storyboard' };
 }
+
+/** After his OK on the plan (the approve route; tests): the one next step, approval-step.js. */
+export const onStoryboardApproved = (db, settings, secrets, contentId, log = () => {}) => proceed(db, settings, secrets, contentId, { log });
 
 /**
  * The six pipeline steps for the "Poori AI video" UI.

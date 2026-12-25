@@ -11,6 +11,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { paths } from '../config.js';
 import { enqueue } from '../jobs/queue.js';
+import { runBack } from '../jobs/run-back.js';
 import { newId, nowIso, parseJson } from '../core/util.js';
 import { AppError, IntegrationError, conflict, invalid, notFound } from '../core/errors.js';
 import { insideDir } from '../core/safe-paths.js';
@@ -28,7 +29,7 @@ export { ENGINES, WANGP_COMMIT, framesFor };
 const here = path.dirname(fileURLToPath(import.meta.url));
 const SECOND = 1000;
 const MINUTE = 60 * SECOND;
-const ACTIVE = Object.freeze(['queued', 'uploading', 'processing', 'running', 'importing']);
+export const ACTIVE = Object.freeze(['queued', 'uploading', 'processing', 'running', 'importing']);
 const CANCELLABLE = new Set(['queued', 'uploading', 'processing', 'running']);
 const FINISHED = new Set(['done', 'failed', 'cancelled']);
 const LOCKED = new Set(['approved', 'scheduled', 'uploading', 'published']);
@@ -211,7 +212,7 @@ export function cancelClipRun(db, runId) {
   if (!CANCELLABLE.has(run.status)) throw conflict(run.status === 'importing' ? 'The clips are being filed now: nothing to cancel' : `This run is already ${run.status}`);
   if (run.status === 'queued' && advance(db, runId, ['queued'], { status: 'cancelled', finished_at: nowIso(), cleanup_json: JSON.stringify({ at: nowIso(), ...NOTHING_MADE }) })) {
     db.audit('owner', 'aiclips.cancel', run.content_id, { runId });
-    afterPreview(db, run);
+    afterRun(db, run, 'cancelled');
     return getClipRun(db, runId);
   }
   if (!advance(db, runId, ['uploading', 'processing', 'running'], { status: 'cancelled' })) throw conflict('This run just moved on: look again');
@@ -220,10 +221,9 @@ export function cancelClipRun(db, runId) {
   return getClipRun(db, runId);
 }
 
-/** A preview run that ended (made, failed or cancelled) while the video's plan was approved: the approval goes on once (full-ai.js 'clips_back'). */
-function afterPreview(db, run) {
-  if (!run.tasks?.some((task) => task?.preview === true)) return;
-  enqueue(db, { type: 'fullai.next', payload: { contentId: run.content_id, step: 'clips_back' }, idempotencyKey: `fullai.next:clips_back:${run.id}`, maxAttempts: 1 });
+/** A run ended (made, failed or cancelled): an approval that waited for it goes on, or says it failed (src/content/approval-step.js). */
+function afterRun(db, run, status) {
+  runBack(db, { contentId: run.content_id, kind: 'clips', runId: run.id, ok: status === 'done' });
 }
 
 /** End a run: its status, why, what it made, the clean-up receipt, and the GPU time of a notebook that ran. */
@@ -231,7 +231,7 @@ function finish(db, run, { status, error = null, result = null }, cleanup) {
   const at = nowIso();
   update(db, run.id, { status, error: error ? String(error).slice(0, 2000) : null, ...(result ? { result_json: JSON.stringify(result) } : {}), cleanup_json: JSON.stringify(cleanup), finished_at: at });
   if (run.started_at && run.owner) recordUsage(db, { owner: run.owner, kind: 'clips', ref: run.id, startedAt: run.started_at, finishedAt: at });
-  afterPreview(db, run);
+  afterRun(db, run, status);
   if (!cleanup.allVerified) schedulePoll(db, run.id, (cleanup.young ? 5 : 15) * MINUTE);
 }
 

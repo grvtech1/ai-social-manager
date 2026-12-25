@@ -11,6 +11,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { paths } from '../config.js';
 import { enqueue } from '../jobs/queue.js';
+import { runBack } from '../jobs/run-back.js';
 import { newId, nowIso, parseJson, sha256File } from '../core/util.js';
 import { AppError, IntegrationError, conflict, notFound } from '../core/errors.js';
 import { insideDir } from '../core/safe-paths.js';
@@ -194,6 +195,7 @@ function finish(db, run, { status, error = null, result = null }, cleanup) {
     finished_at: at,
   });
   if (run.started_at && run.owner) recordUsage(db, { owner: run.owner, kind: 'voice', ref: run.id, startedAt: run.started_at, finishedAt: at });
+  if (status !== 'done') runBack(db, { contentId: run.content_id, kind: 'voice', runId: run.id, ok: false });
   if (!cleanup.allVerified) schedulePoll(db, run.id, (cleanup.young ? 5 : 15) * MINUTE);
 }
 
@@ -558,7 +560,7 @@ async function storeNarration({ db, run, voPath, timeline, voiceCandidates = nul
   );
 
   // Enqueue fullai.next.
-  enqueue(db, { type: 'fullai.next', payload: { contentId: run.content_id, step: 'voice_done' }, idempotencyKey: `fullai.next:voice_done:${run.content_id}:${run.version_id}`, maxAttempts: 3 });
+  runBack(db, { contentId: run.content_id, kind: 'voice', runId: run.id, ok: true });
   return assetId;
 }
 
