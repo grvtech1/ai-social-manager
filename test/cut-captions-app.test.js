@@ -13,6 +13,7 @@ import { addVersion, currentVersion } from '../src/content/store.js';
 import { planStoryJoin } from '../src/content/story-plan.js';
 import { joinedCaptionWords } from '../src/content/caption-words.js';
 import { fingerprintFixes } from '../src/media/render.js';
+import { buildCloudBundle } from '../src/cloud/bundle.js';
 import { renderEditorWindowPreview } from '../src/content/editor-window-preview.js';
 import { windowFixture, LINES } from './editor-window-fixture.js';
 
@@ -94,12 +95,6 @@ test('section preview: without word cuts no line is marked and the captions are 
   assert.deepEqual([everyWord, cut], [null, false]);
 });
 
-test('full render: a video with word cuts is never reused from before the captions left them out', () => {
-  const key = (f) => fingerprintFixes(f.db, f.settings, currentVersion(f.db, f.item.id).package, 'face');
-  assert.equal(key(fixture()).cutWords, true);
-  assert.ok(!('cutWords' in key(fixture({ cut: false }))));
-});
-
 /** The full join's plan of the cut video, and its clip as the meta keeps it. */
 async function fullJoin(f) {
   const pkg = currentVersion(f.db, f.item.id).package;
@@ -128,4 +123,46 @@ test('a clip joined before this works the cut words out from the version\'s take
   const shown = textOf(out.words.flat()).split(' ');
   assert.ok(!shown.some((w) => CUT.includes(w)), shown.join(' '));
   assert.deepEqual(out.lines.flatMap((l) => l.unsaid.map((u) => u.word)), CUT);
+});
+
+/** A video whose presenter is a clip joined before the marks: its lines say nothing about cut words. */
+async function oldClip({ cut = true } = {}) {
+  const f = fixture({ cut });
+  const { story, joinedFrom, words } = await fullJoin(f);
+  const lines = joinedFrom.lines.map(({ unsaid: _u, ...l }) => l);
+  const assetId = currentVersion(f.db, f.item.id).package.presenter.assetId;
+  f.db.run('UPDATE assets SET meta_json = ? WHERE id = ?', JSON.stringify({ joinedFrom: { ...joinedFrom, lines } }), assetId);
+  const pkg = currentVersion(f.db, f.item.id).package;
+  addVersion(f.db, f.item.id, { ...pkg, takePlan: { ...pkg.takePlan, lines: story.lines } }, { createdBy: 'test' });
+  return { ...f, assetId, words };
+}
+const fixesOf = (f, pkg) => fingerprintFixes(f.db, f.settings, pkg, 'face');
+
+test('full render: a video with word cuts is never reused from before the captions left them out', async () => {
+  const cut = await oldClip();
+  assert.equal(fixesOf(cut, currentVersion(cut.db, cut.item.id).package).cutWords, true);
+  const whole = await oldClip({ cut: false });
+  assert.ok(!('cutWords' in fixesOf(whole, currentVersion(whole.db, whole.item.id).package)));
+});
+
+test('cloud render: the cut words are marked before the take plan stays behind, and the fingerprint is the same', async () => {
+  for (const cut of [true, false]) {
+    const f = await oldClip({ cut });
+    const local = fixesOf(f, currentVersion(f.db, f.item.id).package);
+    const dir = fs.mkdtempSync(path.join(paths.tmp, 'cut-cloud-'));
+    await buildCloudBundle({ db: f.db, settings: f.settings, contentIds: [f.item.id], dir });
+    const [job] = JSON.parse(fs.readFileSync(path.join(dir, 'job.json'), 'utf8')).jobs;
+    fs.rmSync(dir, { recursive: true, force: true });
+    const pkg = parseJson(job.version.package_json, {});
+    const asset = job.assets.find((a) => a.id === f.assetId);
+    const { joinedFrom } = parseJson(asset.meta_json, {});
+    assert.equal(pkg.takePlan, undefined);
+    // As the cloud machine reads it: the bundle's package and notes, no take plan.
+    f.db.run('UPDATE assets SET meta_json = ? WHERE id = ?', asset.meta_json, f.assetId);
+    const out = joinedCaptionWords({ db: f.db, pkg, joinedFrom, words: f.words });
+    const shownWords = textOf(out.words.flat()).split(' ');
+    assert.equal(CUT.some((w) => shownWords.includes(w)), !cut, shownWords.join(' '));
+    assert.deepEqual(fixesOf(f, pkg), local);
+    if (!cut) assert.ok(joinedFrom.lines.every((l) => Object.keys(l).join() === 'id,sceneId,start,end'), 'as before without cuts');
+  }
 });

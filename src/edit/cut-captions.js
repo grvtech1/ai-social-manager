@@ -6,7 +6,8 @@
 // around it, inside one and the same cut) were cut by him and their sound is in no part of the joined clip. In doubt it
 // is shown: a word that is said and not shown is the worse fault.
 import { lineUp, saidTexts, scriptWordsOf } from './captions.js';
-import { tokensOf } from './tokens.js';
+import { tokenSim, tokensOf } from './tokens.js';
+import { MIN_SIM } from './align.js';
 import { fitsWords } from './word-times.js';
 
 /** A heard word is this line's when it starts within the line, give or take this (the captions' own margin). */
@@ -38,7 +39,7 @@ function preferSaid({ flat, tokens, pairs }, heard) {
     if (said(at)) return [...done, [li, at]];
     const after = done.length ? done.at(-1)[1] : -1;
     const before = all[k + 1]?.[1] ?? tokens.length;
-    const other = tokens.findIndex((t, j) => j > after && j < before && !taken.has(j) && said(j) && (t.t === flat[li].t || t.t === tokens[at].t));
+    const other = tokens.findIndex((t, j) => j > after && j < before && !taken.has(j) && said(j) && tokenSim(flat[li].t, t.t) >= MIN_SIM);
     if (other < 0) return [...done, [li, at]];
     taken.add(other);
     return [...done, [li, other]];

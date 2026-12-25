@@ -77,6 +77,10 @@ test('said twice, one telling cut: the word stays, whichever telling he cut', ()
   assert.equal(shown(fixture('App bilkul free hai.', 'app bilkul bilkul free hai', [[2, 2]])), 'App bilkul free hai.');
 });
 
+test('said twice and spelled differently each time: the telling still in the clip keeps the word', () => {
+  assert.equal(shown(fixture('App bilkul free hai.', 'app bilkool bilkul free hai', [[2, 2]])), 'App bilkul free hai.');
+});
+
 test('a doubled word in the script, one of them cut: one stays', () => {
   assert.equal(shown(fixture('App bahut bahut accha hai.', 'app bahut bahut accha hai', [[1, 1]])), 'App bahut accha hai.');
   assert.equal(shown(fixture('App bahut bahut accha hai.', 'app bahut bahut accha hai', [[2, 2]])), 'App bahut accha hai.');

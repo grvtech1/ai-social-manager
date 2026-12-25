@@ -79,7 +79,7 @@ import { joinedCuts } from './assemble.js';
 import { dropIntermediates } from './render-files.js';
 import { insertCardBox, insertCards, insertDrawState, skippedInserts, solidTestCard } from './insert-overlay.js';
 import { LOCKED_STATES } from './locked-states.js';
-import { joinedCaptionWords } from '../content/caption-words.js';
+import { joinedCaptionWords, presenterHasCutWords } from '../content/caption-words.js';
 import { beatsSaid } from '../edit/cut-captions.js';
 import { strayFramesIn } from '../qc/cut-frames.js';
 import { coldOpenDuration, resolveColdOpen } from '../content/cold-open.js';
@@ -238,7 +238,7 @@ export function fingerprintFixes(db, settings, pkg, layout) {
     ...(layout !== 'face' && pkg.scenes?.some((s) => s.broll?.kind === 'ai' && exactOf(assetRow(db, s.broll.assetId))) ? { frameCuts: true } : {}),
     ...((layout === 'face' || layout === 'mixed') && pkg.scenes?.some((s) => stoppedCounting(sceneBeats(s))) ? { pops: true } : {}),
     // A render made before the captions left out his cut words still shows them.
-    ...(pkg.takePlan?.wordCuts?.length ? { cutWords: true } : {}),
+    ...(presenterHasCutWords(db, pkg) ? { cutWords: true } : {}),
   };
 }
 
