@@ -15,6 +15,7 @@ import { currentVersion } from '../content/store.js';
 import { newId, nowIso, parseJson } from '../core/util.js';
 import { AppError, IntegrationError, conflict } from '../core/errors.js';
 import { buildCloudBundle, BUNDLE_FILE } from './bundle.js';
+import { promisedLimits } from './render-promise.js';
 import { hearForCloud } from './prehear.js';
 import { KAGGLE_SLUG } from './kaggle.js';
 import { kaggleFor, kaggleForOwner, overBudget, slotFor } from './accounts.js';
@@ -158,6 +159,13 @@ function fallBackToLaptop(db, settings, batch, contentIds, log) {
   }
   if (queued.length) log(`rendering ${queued.length} video(s) on this PC instead`);
   return queued;
+}
+
+/** A recording in this video was promised "this laptop" (it arrived while the batch waited): the video is made here, whatever the fallback setting says. */
+function makeHere(db, settings, batchId, contentId, versionId, log) {
+  if (holdIfWaiting(db, settings, contentId)) return;
+  enqueue(db, { type: 'content.render', payload: { contentId, chain: true, local: true }, idempotencyKey: `render-local:${versionId}:${batchId}`, maxAttempts: 2 });
+  log('a video of this batch is made on this PC: the page said its recording stays on this laptop');
 }
 
 const runLogFile = (batchId) => path.join(paths.data, 'cloud', batchId, 'run.log');
@@ -358,7 +366,11 @@ export async function dispatchBatch({ db, secrets, settings, batchId, log = () =
       const item = db.get('SELECT state, current_version_id FROM content_items WHERE id = ?', id);
       if (!item?.current_version_id || LOCKED.has(item.state)) return false;
       // An AI-voice video whose plan changed while the batch waited stays out: his OK on the new plan queues its render again.
-      return !planHeldFor(db, settings, id, currentVersion(db, id).package);
+      const pkg = currentVersion(db, id).package;
+      if (planHeldFor(db, settings, id, pkg)) return false;
+      if (!promisedLimits(db, settings, id, pkg).noCloud) return true;
+      makeHere(db, settings, batchId, id, item.current_version_id, log);
+      return false;
     });
     let ids = sendable(batch.contentIds);
     // A video left out is not listed as being made.
