@@ -14,7 +14,7 @@ import { langOf } from '../../../v2/features/posts/posts.api.js';
 /**
  * put({ doc, expectedHash, takeBackApproval }) -> { specHash, drawing }; check() -> { doc, hash }; keeper = picture.drafts.js.
  */
-export function createEditor({ id, raw, put, check, timers, keeper, onChange = () => {} }) {
+export function createEditor({ id, raw, put, check, timers, keeper, onChange = () => {}, onSaved = () => {} }) {
   let rules = editRules(raw);
   let rawState = String(raw?.state ?? '');
   let work = docOf(raw);
@@ -44,7 +44,7 @@ export function createEditor({ id, raw, put, check, timers, keeper, onChange = (
       say(kind);
     },
     onTake: (doc) => { if (history) { history = commit(history, doc); keeper.saveHistory(history); } },
-    onSaved: ({ doc }) => { saved = doc; if (!saver.unsaved()) keeper.settle(doc); say('light'); },
+    onSaved: (info) => { saved = info.doc; if (!saver.unsaved()) keeper.settle(info.doc); say('light'); onSaved(info); },
     onAdopt: (doc) => { work = doc; saved = doc; typedRaw = {}; tagsError = ''; history = commit(history, doc); keeper.saveHistory(history); keeper.settle(doc); say('full'); },
   });
 
@@ -179,6 +179,7 @@ export function createEditor({ id, raw, put, check, timers, keeper, onChange = (
     const q = leave;
     leave = null;
     if (ask === 'leave') ask = null;
+    if (yes === true && work) { saver.stop(); keeper.settle(work); } // he chose to lose it: nothing is sent and nothing is kept
     q?.resolve(yes === true);
     say('full');
   }

@@ -134,3 +134,16 @@ test('Approve, Post and Send Facebook again carry the version on his screen; Rej
   await picturesApi(api, 'ip_a1', () => undefined).approve();
   assert.deepEqual(seen, [['approve', {}]]);
 });
+
+test('the save of the text is one PUT of the whole document, with the version he saw and the approval flag only when he agreed; the answer says if it is being drawn', async () => {
+  const { saveDocument } = await import('../public/v5/features/pictures/pictures.api.js');
+  const seen = [];
+  const reply = (job) => async (method, path, body) => { seen.push([method, path, body]); return { post: {}, specHash: 'h2', job }; };
+  const doc = { slides: [{ type: 'cover', hook: 'Hi' }], caption: 'c', hashtags: ['#AI'] };
+  assert.deepEqual(await saveDocument(reply({ id: 'job_1' }), 'ip_a1', { doc, expectedHash: 'h1', takeBackApproval: false }), { specHash: 'h2', drawing: true });
+  assert.deepEqual(await saveDocument(reply(null), 'ip_a1', { doc, expectedHash: 'h1', takeBackApproval: true }), { specHash: 'h2', drawing: false });
+  assert.deepEqual(seen, [
+    ['PUT', '/api/image-posts/ip_a1/document', { expectedHash: 'h1', slides: doc.slides, caption: 'c', hashtags: ['#AI'] }],
+    ['PUT', '/api/image-posts/ip_a1/document', { expectedHash: 'h1', slides: doc.slides, caption: 'c', hashtags: ['#AI'], takeBackApproval: true }],
+  ]);
+});

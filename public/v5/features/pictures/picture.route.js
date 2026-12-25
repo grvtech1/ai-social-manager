@@ -13,6 +13,8 @@ import { askView, barView, nextView } from './picture.decide.view.js';
 import { createFlow } from './picture.flow.js';
 import { afterPaint, wireDecide } from './picture.decide.wire.js';
 import { whileAlive } from './picture.alive.js';
+import { mountEditing } from './picture.edit.mount.js';
+import { patch } from './picture.edit.paint.js';
 
 const why = (err) => [err?.message ?? String(err), err?.hint].filter(Boolean).join(' ');
 
@@ -29,23 +31,30 @@ export async function mountPicture(view, id) {
   let keep = []; // the last good slides: shown, dimmed, while the post is drawn again
   let active = 0;
   let timer = null;
+  let edit = null; // the editing parts (picture.edit.mount.js), made when the post is first read
   const ui = { markOpen: false, markPlatform: '', markUrl: '' }; // what he did in the "I posted it myself" box: it survives a redraw
   const still = () => !stop.signal.aborted && parseHash(window.location.hash)?.name === 'pictures' && parseHash(window.location.hash).rest[0] === id;
 
-  const slides = wireSlides({ view, at: () => active, slides: () => model?.slides ?? [], set: (i) => { active = i; }, signal: stop.signal });
+  const slides = wireSlides({ view, at: () => active, slides: () => model?.slides ?? [], set: (i) => { active = i; edit?.show(i); }, signal: stop.signal });
 
-  const flow = createFlow({ calls: picturesApi(api, id, () => raw?.specHash), detail: () => raw, reload: async () => { await read(); schedule(); }, onChange: () => paint() });
+  const flow = createFlow({ calls: picturesApi(api, id, () => raw?.specHash), detail: () => raw, reload: async () => { await read(); schedule(); }, onChange: () => paint(), block: () => edit?.block() ?? '' });
   const decideWire = wireDecide({ view, flow, ui, signal: stop.signal });
 
   const paint = whileAlive(stop.signal, () => {
     if (!model) return;
     active = Math.min(active, Math.max(0, model.total - 1));
+    edit?.show(active);
     const c = flow.choices();
     const st = flow.state();
-    draw(String(pictureView(model, { active, next: nextView(c, st, ui), bar: barView(c, st), ask: askView(c, st) })));
+    const markup = String(pictureView(model, { active, next: nextView(c, st, ui), bar: barView(c, st), ask: askView(c, st), edit: edit?.parts() ?? null }));
+    if (edit) edit.around(() => draw(markup)); else draw(markup);
     view.removeAttribute('aria-busy');
     afterPaint(view, st, decideWire.opener());
+    edit?.after(patchBar);
   });
+
+  /** The bar is drawn again on its own when only what Approve waits for changed (a key, a save): the page is not redrawn. */
+  const patchBar = () => patch(view, '#pic-bar', barView(flow.choices(), flow.state()));
 
   /** Reads the post again. Resolves true when it was read; the page then shows it. */
   async function read() {
@@ -54,6 +63,8 @@ export async function mountPicture(view, id) {
     raw = next;
     model = pictureModel(raw, { keep });
     if (!model.dimmed && model.total) keep = model.slides;
+    if (edit) edit.sync(raw);
+    else edit = mountEditing({ view, id, raw, read, getRaw: () => raw, repaint: paint, patchBar, onSaved: () => { read().then(() => schedule()).catch(() => {}); }, signal: stop.signal });
     flow.refresh(); // a question the post no longer offers closes
     paint();
     return true;

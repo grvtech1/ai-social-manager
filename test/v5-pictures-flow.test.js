@@ -241,3 +241,17 @@ test('the server saying the post changed since he looked: the new version is rea
   assert.equal(a.flow.state().error, 'This post changed. Look at it again.');
   assert.equal(a.server.log.length, 0);
 });
+
+test('Approve waits while the page says text is not saved: the press does nothing and the reason is the page\u2019s own', async () => {
+  let why = 'Your last change is not saved yet. Wait for Saved.';
+  const log = [];
+  const flow = createFlow({ calls: { approve: async () => { log.push('approve'); return {}; } }, detail: () => base(), reload: async () => {}, onChange: () => {}, block: () => why });
+  assert.equal(flow.choices().main.disabled, true);
+  assert.equal(flow.choices().main.reason, why);
+  await flow.press('approve');
+  assert.deepEqual(log, []);
+  why = '';
+  assert.equal(flow.choices().main.disabled, false);
+  await flow.press('approve');
+  assert.deepEqual(log, ['approve']);
+});

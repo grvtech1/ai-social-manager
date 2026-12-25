@@ -303,3 +303,35 @@ test('the slide he is on decides which fields show', async () => {
   r.editor.show(2);
   assert.equal(r.editor.view().slide.fields.find((f) => f.key === 'body').value, 'Nayi line', 'his text is still there when he comes back');
 });
+
+test('"Leave and lose it" really loses it: nothing is sent afterwards and no draft is left to come back; "Stay" keeps everything', async () => {
+  const r = rig();
+  r.editor.open();
+  r.editor.type.caption('Typed and not saved');
+  await r.c.advance(600);
+  assert.ok(r.store.map.has('asm.v5.draft.ip_e1.caption'));
+  const stay = r.editor.askLeave();
+  r.editor.answerLeave(false);
+  assert.equal(await stay, false);
+  assert.ok(r.store.map.has('asm.v5.draft.ip_e1.caption'));
+  const go = r.editor.askLeave();
+  r.editor.answerLeave(true);
+  assert.equal(await go, true);
+  await settle(r.c, 5000);
+  assert.deepEqual(r.app.puts, []);
+  assert.equal(r.store.map.has('asm.v5.draft.ip_e1.caption'), false);
+});
+
+test('the page is told when a save is done, so it can read the post and show the pictures being drawn', async () => {
+  const seen = [];
+  const c = clock();
+  const storeB = storage();
+  const app = { raw: rawOf(), puts: [], verdicts: [] };
+  const drafts = createDrafts({ storage: storeB, now: () => c.now() + 1_000_000 });
+  const keeper = createPictureDrafts({ id: 'ip_e1', drafts, writer: createDraftWriter({ drafts, timers: c.timers }) });
+  const editor = createEditor({ id: 'ip_e1', raw: app.raw, put: async () => ({ specHash: 'h1', drawing: true }), check: async () => ({ doc: null, hash: 'h0' }), timers: c.timers, keeper, onSaved: (info) => seen.push(info.drawing) });
+  editor.open();
+  editor.type.caption('x');
+  await c.advance(1300);
+  assert.deepEqual(seen, [true]);
+});

@@ -1,0 +1,51 @@
+// UI3 step 9 (S4): drawing the editing parts into a page that is already there (browser only). A key never redraws the page: the status line, the Undo
+// and Redo buttons, the counter and the bar are patched in their own slots, and only when their markup changed. A redraw of the whole page keeps the
+// caret and the scroll of the box he is typing in.
+import { countView, fieldsView, histView, statusView } from './picture.edit.view.js';
+
+/** Writes `markup` into the slot when it changed, and puts the focus back on the button that had it. */
+export function patch(view, selector, markup) {
+  const slot = view.querySelector(selector);
+  const text = String(markup);
+  if (!slot || slot.innerHTML === text) return;
+  const active = document.activeElement;
+  const key = active && slot.contains(active) ? active.dataset?.focus : null;
+  slot.innerHTML = text;
+  if (key) slot.querySelector(`[data-focus="${key}"]`)?.focus({ preventScroll: true });
+}
+
+/** The slots a key or a save can change. */
+export function fillLight(view, editor, extra = () => {}) {
+  const v = editor.view();
+  patch(view, '#pic-status', statusView(editor.status(), v));
+  patch(view, '#pic-hist', histView(v));
+  patch(view, '#pic-count', countView(v));
+  extra();
+}
+
+/** The fields of the slide on show (the slide changed). */
+export function fillFields(view, editor) {
+  patch(view, '#pic-fields', fieldsView(editor.view()));
+}
+
+/** Runs `draw` (a redraw of the whole page) and puts the caret, selection and scroll of the box he was typing in back. */
+export function keepCaret(view, draw) {
+  const a = document.activeElement;
+  const name = a && view.contains(a) ? a.dataset?.field : null;
+  const at = name ? { start: a.selectionStart, end: a.selectionEnd, top: a.scrollTop } : null;
+  draw();
+  if (!at) return;
+  const box = view.querySelector(`[data-field="${name}"]`);
+  if (!box) return;
+  box.focus({ preventScroll: true });
+  try { box.setSelectionRange(at.start, at.end); } catch { /* a box with no selection */ }
+  box.scrollTop = at.top;
+}
+
+/** The question of editing is a native modal dialog: the browser keeps Tab inside it and makes the page behind it inert. */
+export function openEditDialog(view) {
+  const dialog = view.querySelector('#pic-edit-dialog');
+  if (!dialog || dialog.open) return;
+  dialog.showModal();
+  dialog.querySelector('[data-edit$="-stay"]')?.focus();
+}

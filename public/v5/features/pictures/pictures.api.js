@@ -32,3 +32,15 @@ export const picturesApi = (api, id, seen = () => undefined) => {
     markPosted: (platform, url = '') => send('posted', { platform, ...(url ? { url } : {}) }),
   });
 };
+
+/**
+ * The autosave of the text: the whole document in one PUT, against the version he saw. takeBackApproval only when he agreed to give up the approval.
+ * -> { specHash, drawing }: the new version, and whether the pictures are being drawn again (the server answers 202 with a job).
+ */
+export async function saveDocument(api, id, { doc, expectedHash, takeBackApproval = false }) {
+  // The one write the older Posts screen's table does not have yet (it saves slides and caption in two calls); the route is in src/web/api-imageposts.js.
+  const method = 'PUT', path = `/api/image-posts/${id}/document`;
+  const body = { expectedHash, slides: doc.slides, caption: doc.caption, hashtags: doc.hashtags, ...(takeBackApproval ? { takeBackApproval: true } : {}) };
+  const answer = await api(method, path, body);
+  return { specHash: answer?.specHash ?? null, drawing: Boolean(answer?.job) };
+}

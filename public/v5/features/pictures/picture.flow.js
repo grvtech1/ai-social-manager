@@ -20,12 +20,12 @@ const answered = (err) => err?.status >= 400;
 /** The server's 409 for a post that changed since the version on his screen (src/imageposts/seen.js). */
 export const seenConflict = (err) => err?.status === 409 && /changed since you looked/i.test(String(err.message ?? ''));
 
-export function createFlow({ calls, detail, reload, onChange = () => {} }) {
+export function createFlow({ calls, detail, reload, onChange = () => {}, block = () => '' }) {
   let st = IDLE;
   const assign = (patch) => { st = Object.freeze({ ...st, ...patch }); return st; };
   /** A new state and a redraw. The focus the state asks for is for this change only. */
   const set = (patch) => { assign({ focus: '', ...patch }); onChange(st); return st; };
-  const choices = () => decide(detail(), pictureModel(detail()), { off: st.off, held: st.hold, busy: st.busy });
+  const choices = () => decide(detail(), pictureModel(detail()), { off: st.off, held: st.hold, busy: st.busy, blocked: block() });
   const changed = () => set({ ask: null, error: PIC.error.changed, focus: 'error' });
   const same = (a, b) => a.length === b.length && a.every((k, i) => k === b[i]);
 

@@ -133,3 +133,28 @@
 .pic-summary { gap: 8px; }
 .pic-summary::before { content: '+'; font-weight: 900; }
 .pic-mark[open] .pic-summary::before { content: '\2212'; }
+
+/* changing the text: quiet until he asks; the fields of the slide on show; the caption as a box in its own place; the status in words */
+.pic-edit { display: grid; gap: 10px; }
+.pic-edit-top { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.pic-hist { display: flex; gap: 8px; margin-left: auto; }
+.pic-lock, .pic-ro, .pic-notice { margin: 0; font-size: var(--fs-help); }
+.pic-lock { flex: 1 1 100%; color: var(--muted); }
+.pic-status:empty { display: none; }
+.pic-say-line { margin: 0 0 6px; font-weight: 700; overflow-wrap: anywhere; }
+.pic-say-line.bad { color: var(--red); }
+.pic-say-line.ok { color: var(--green); }
+.pic-fields { display: grid; gap: 6px; border: 0; padding: 0; margin: 0; min-width: 0; }
+.pic-fields legend { padding: 0; margin-bottom: 4px; }
+.pic-field { scroll-margin-bottom: 140px; } /* a box that gets the focus stops above the bar */
+.pic-caption-in { min-height: 140px; resize: vertical; }
+.pic-count-line { margin: 4px 0 8px; font-size: var(--fs-help); color: var(--muted); }
+.pic-count-line .bad { color: var(--red); font-weight: 700; }
+.pic-help { margin: 4px 0 0; font-size: var(--fs-help); }
+.pic-conflict { display: grid; gap: 8px; padding: 12px; border: 2px solid var(--warn-ink); border-radius: 14px; background: var(--warn-bg); }
+.pic-conflict p { margin: 0; }
+.pic-cf-title { margin: 0; font-size: 17px; }
+.pic-cf-row { display: grid; gap: 4px; }
+.pic-cf-row p { white-space: pre-wrap; overflow-wrap: anywhere; }
+.pic-cf-acts { display: flex; flex-wrap: wrap; gap: 8px; }
+@media (max-width: 640px) { .pic-page:has(.pic-field:focus) .pic-bar { position: static; } } /* with the keyboard open the bar never covers the box he types in */
