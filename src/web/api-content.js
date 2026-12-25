@@ -249,7 +249,7 @@ export function registerContent(router, ctx) {
   });
   router.post('/api/calendar/generate', async (req, res) => {
     const b = await readJson(req);
-    ok(res, generateCalendar(db, getSettings(), { startDate: b.startDate ?? null, days: Number(b.days ?? 30), overwrite: Boolean(b.overwrite), skipDates: b.skipDates ?? [] }));
+    ok(res, generateCalendar(db, getSettings(), { startDate: b.startDate ?? null, days: Number(b.days ?? 30), overwrite: Boolean(b.overwrite), skipDates: b.skipDates ?? [], leaveDaysWithPosts: Boolean(b.leaveDaysWithPosts) }));
   });
   router.put('/api/calendar/:id', async (req, res, { id }) => ok(res, updateSlot(db, id, await readJson(req))));
   router.post('/api/calendar/:id/produce', (req, res, { id }) => ok(res, produceFromSlot(db, getSettings(), id), 201));

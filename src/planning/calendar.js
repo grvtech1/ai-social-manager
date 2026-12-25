@@ -44,11 +44,31 @@ function experimentFor(db, weekIndex, dayIndex, startDate) {
   return { id: exp.id, variable: spec.variable, variant: spec.variants[dayIndex % spec.variants.length] };
 }
 
-/** skipDates: days to leave exactly as they are (no slot made, no unstarted slot replaced). Returns { start, end, created, dates }: dates = the days that got a slot. */
-export function generateCalendar(db, settings, { startDate = null, days = 30, overwrite = false, skipDates = [] } = {}) {
+const MAX_SKIP_DATES = 400;
+const realDay = (d) => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d) && !Number.isNaN(Date.parse(`${d}T00:00:00Z`)) && new Date(`${d}T00:00:00Z`).toISOString().startsWith(d);
+// The posts that take a day on the calendar (the states the v5 week strip counts); a failed or cancelled post fills no day.
+const DAY_TAKING_POSTS = "('published', 'needs_reconciliation', 'uploading', 'processing_remote', 'scheduled_remote', 'uploaded_private', 'uploaded_unlisted', 'pending', 'scheduled')";
+
+/** The days (in time zone `tz`) that have a scheduled or published post. */
+function daysWithPosts(db, tz) {
+  const days = new Set();
+  for (const p of db.all(`SELECT state, scheduled_at, published_at, updated_at FROM posts WHERE state IN ${DAY_TAKING_POSTS}`)) {
+    const at = Date.parse((p.state === 'published' ? p.published_at : p.scheduled_at) ?? p.updated_at ?? '');
+    if (Number.isFinite(at)) days.add(localDate(new Date(at), tz));
+  }
+  return days;
+}
+
+/**
+ * skipDates: days to leave exactly as they are (no slot made, no unstarted slot replaced). leaveDaysWithPosts: the same for every day that has a
+ * scheduled or published post, so a caller's own list is not the only guard (off by default: older callers keep what they always got).
+ * Returns { start, end, created, dates }: dates = the days that got a slot.
+ */
+export function generateCalendar(db, settings, { startDate = null, days = 30, overwrite = false, skipDates = [], leaveDaysWithPosts = false } = {}) {
   if (days < 1 || days > 90) throw invalid('Plan between 1 and 90 days');
-  if (!Array.isArray(skipDates) || skipDates.some((d) => !/^\d{4}-\d{2}-\d{2}$/.test(String(d)))) throw invalid('skipDates must be a list of days written YYYY-MM-DD');
+  if (!Array.isArray(skipDates) || skipDates.length > MAX_SKIP_DATES || !skipDates.every(realDay)) throw invalid(`skipDates must be a list of at most ${MAX_SKIP_DATES} real days written YYYY-MM-DD`);
   const skip = new Set(skipDates);
+  if (leaveDaysWithPosts) for (const d of daysWithPosts(db, settings.publishing.timezone)) skip.add(d);
   const tz = settings.publishing.timezone;
   const start = startDate ?? addDaysToDateStr(localDate(new Date(), tz), 1);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(start)) throw invalid('Start date must be YYYY-MM-DD');
@@ -148,13 +168,27 @@ export function listCalendar(db, { from, to }) {
   return db.all('SELECT * FROM calendar_slots WHERE date BETWEEN ? AND ? ORDER BY date, slot_index', from, to).map((s) => ({ ...s, sources: parseJson(s.sources_json, []), experiment: parseJson(s.experiment_json, null) }));
 }
 
+const WORD_LIMITS = { title: 200, hook: 300, notes: 600 };
+/** Title, hook and notes: text of a sensible length (hook and notes may be cleared with null); the title may not be empty. */
+function checkSlotWords(fields) {
+  for (const [name, max] of Object.entries(WORD_LIMITS)) {
+    if (!(name in fields)) continue;
+    const v = fields[name];
+    if (v === null && name !== 'title') continue;
+    if (typeof v !== 'string') throw invalid(`The ${name} must be text`);
+    if (name === 'title' && v.trim() === '') throw invalid('The title cannot be empty');
+    if (v.length > max) throw invalid(`The ${name} can have at most ${max} characters`);
+  }
+}
+
 export function updateSlot(db, id, patch) {
   const slot = db.get('SELECT * FROM calendar_slots WHERE id = ?', id);
   if (!slot) throw invalid('Unknown calendar slot');
   const allowed = ['title', 'hook', 'notes', 'date', 'status', 'viewer_action', 'assets_needed', 'topic_id'];
-  const fields = Object.fromEntries(Object.entries(patch).filter(([k]) => allowed.includes(k)));
-  if (fields.date && !/^\d{4}-\d{2}-\d{2}$/.test(fields.date)) throw invalid('Date must be YYYY-MM-DD');
-  if (fields.status && !['planned', 'in_production', 'done', 'skipped'].includes(fields.status)) throw invalid('Unknown status');
+  const fields = Object.fromEntries(Object.entries(patch ?? {}).filter(([k]) => allowed.includes(k)));
+  checkSlotWords(fields);
+  if ('date' in fields && !realDay(fields.date)) throw invalid('Date must be a real day written YYYY-MM-DD');
+  if ('status' in fields && !['planned', 'in_production', 'done', 'skipped'].includes(fields.status)) throw invalid('Unknown status');
   if (fields.topic_id) {
     const topic = db.get('SELECT * FROM topics WHERE id = ?', fields.topic_id);
     if (!topic) throw invalid('Unknown topic');

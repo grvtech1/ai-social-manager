@@ -55,3 +55,34 @@ test('skipDates must be a list of real days', () => {
   assert.throws(() => generateCalendar(db, settings, { startDate: '2026-10-03', days: 2, skipDates: ['tomorrow'] }), /skip/i);
   assert.throws(() => generateCalendar(db, settings, { startDate: '2026-10-03', days: 2, skipDates: 'x' }), /skip/i);
 });
+
+test('skipDates: strings only, real days only, at most 400 of them', () => {
+  const { db, settings } = setup();
+  const bad = [[20261004], ['2026-02-31'], ['2026-13-01'], [null], [{}], ['2026-10-04 '], Array.from({ length: 401 }, () => '2026-10-04')];
+  for (const skipDates of bad) assert.throws(() => generateCalendar(db, settings, { startDate: '2026-10-03', days: 2, skipDates }), /skip/i, JSON.stringify(skipDates).slice(0, 40));
+  assert.equal(db.get('SELECT COUNT(*) AS n FROM calendar_slots').n, 0, 'a refused call plans nothing');
+  assert.equal(generateCalendar(db, settings, { startDate: '2026-10-03', days: 2, skipDates: Array.from({ length: 400 }, () => '2026-10-04') }).created, 1);
+});
+
+function post(db, state, at, tz = 'Asia/Kolkata') {
+  db.run("INSERT OR IGNORE INTO content_items (id, title, state, created_at, updated_at) VALUES ('cp', 'Posted', 'scheduled', ?, ?)", nowIso(), nowIso());
+  const n = db.get('SELECT COUNT(*) AS n FROM posts').n;
+  const published = state === 'published';
+  db.run('INSERT INTO posts (id, content_id, platform, version_id, approval_id, state, mode, scheduled_at, published_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    `po${n}`, 'cp', 'youtube', `ver${n}`, 'ap', state, 'scheduled', published ? null : at, published ? at : null, nowIso(), nowIso());
+  return tz;
+}
+
+test('leaveDaysWithPosts: a day that has a scheduled or published post is left alone, even if the caller did not name it; without the option nothing changes for old callers', () => {
+  const { db, settings } = setup();
+  generateCalendar(db, settings, { startDate: '2026-10-03', days: 4 });
+  db.run("UPDATE calendar_slots SET title = 'Mine' WHERE date = '2026-10-04'");
+  post(db, 'scheduled', '2026-10-04T13:00:00Z'); // 18:30 on the 4th in India
+  post(db, 'published', '2026-10-05T20:00:00Z'); // already the 6th in India
+  post(db, 'failed', '2026-10-03T13:00:00Z'); // a failed post fills no day
+  const guarded = generateCalendar(db, settings, { startDate: '2026-10-03', days: 4, overwrite: true, leaveDaysWithPosts: true });
+  assert.deepEqual(guarded.dates, ['2026-10-03', '2026-10-05'], 'the 4th (scheduled) and the 6th (published, in India) are left alone');
+  assert.equal(db.get("SELECT title FROM calendar_slots WHERE date = '2026-10-04'").title, 'Mine');
+  const old = generateCalendar(db, settings, { startDate: '2026-10-03', days: 4, overwrite: true });
+  assert.ok(old.dates.includes('2026-10-04'), 'an old caller still gets what it always got');
+});
