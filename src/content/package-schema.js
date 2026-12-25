@@ -13,11 +13,11 @@ const opt = (max) => z.string().trim().max(max).optional();
 
 // A hand-made caption tied to the source words it stands on (src/edit/caption-anchors.js): the point, the take, the first and
 // last saved word, the span's times (transcript clock), the words as heard (to find them in another take) and his lead / lag
-// in seconds. `review`: the app could not keep it on its words without doubt; it is listed for him to check.
+// in seconds. `review` + `why`: the app could not keep it on all its words without doubt; `why` is the sentence he reads, and the mark goes when the words are back.
 export const captionAnchorSchema = z.object({
   sceneId: text(12), takeId: text(60), firstWord: z.number().int().min(0).max(12000), lastWord: z.number().int().min(0).max(12000),
   from: z.number().min(0).max(36000), to: z.number().min(0).max(36000), heard: z.string().max(300),
-  lead: z.number().min(-5).max(5), lag: z.number().min(-5).max(5), review: z.literal(true).optional(),
+  lead: z.number().min(-5).max(5), lag: z.number().min(-5).max(5), review: z.literal(true).optional(), why: opt(300),
 }).strict().refine(a => a.lastWord >= a.firstWord && a.to > a.from, 'A caption anchor names a run of words');
 const cueShape = { id: opt(60), start: z.number().min(0).max(36000), end: z.number().min(0).max(36000), text: text(400) };
 const endsAfterStart = [c => c.end > c.start, 'A caption must end after it starts'];
@@ -488,7 +488,7 @@ export const packageSchema = z.object({
   }),
   // Per-video card style override: 'auto' defers to Setup's topic-based map, else the explicit choice.
   cardStyle: z.enum(['auto', 'blue', 'pink', 'neo']).optional(),
-  editNotes: z.array(z.object({code:z.enum(['split_sentence','reused_visual','split_source','caption_review']),sceneId:text(12),message:text(300)}).strict()).max(50).optional(),
+  editNotes: z.array(z.object({code:z.enum(['split_sentence','reused_visual','split_source']),sceneId:text(12),message:text(300)}).strict()).max(50).optional(),
   // Per-project controls used by the editor. Settings outside this allowlist never enter a draft.
   editSettings: z.object({
     captions: z.object({

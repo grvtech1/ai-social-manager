@@ -2,7 +2,7 @@
 import { z } from 'zod';
 import { decideLine } from './story-plan.js';
 import { INSERT_LOOKS, captionCueInput, packageSchema, validatePackage } from './package-schema.js';
-import { anchorSaved, assertCuesFollow, followDuplicate, followLeftOut, followLineTake, followRemoved, followSplit, followWordCut } from './caption-follow.js';
+import { anchorSaved, assertCuesFollow, captionNotices, followDuplicate, followLineTake, followRemoved, followSplit, settleCues } from './caption-follow.js';
 import { applyWordCut } from './edit-words.js';
 import { assertNoInsertOnLine, clearInsert, setInsert } from './edit-inserts.js';
 import { canonicalJson } from '../core/util.js';
@@ -76,7 +76,9 @@ export function checkedPackage(pkg) {
   if (!checked.ok) throw invalid('This edit would make the project invalid', checked.issues);
   return checked.value;
 }
-export function createEditProject(pkg) { const value=checkedPackage(structuredClone(pkg)); return {package:value,...(value.editNotes?.length?{notices:value.editNotes.map(n=>n.message)}:{})}; }
+/** What the draft tells him about the package: its edit notes and the sentences of the captions to check. */
+const noticesOf=(pkg)=>[...(pkg.editNotes??[]).map(n=>n.message),...captionNotices(pkg)];
+export function createEditProject(pkg) { const value=checkedPackage(structuredClone(pkg)); const notices=noticesOf(value); return {package:value,...(notices.length?{notices}:{})}; }
 export function parseEditorCommand(command) {
   const parsed = editorCommandSchema.safeParse(command);
   if (!parsed.success) throw invalid('The editor command is invalid', parsed.error.issues.map(i => ({ path: i.path.join('.'), message: i.message })));
@@ -120,7 +122,7 @@ export function applyEditorCommand(project, input, context = {}) {
   const next = structuredClone(project);
   let pkg = next.package;
   switch (command.type) {
-    case 'words.cut': pkg.takePlan = applyWordCut(plan(pkg), command, { ...context, inserts: pkg.editSettings?.inserts ?? [] }); followWordCut(pkg, command, context.takeWords); break;
+    case 'words.cut': pkg.takePlan = applyWordCut(plan(pkg), command, { ...context, inserts: pkg.editSettings?.inserts ?? [] }); break;
     case 'insert.set': pkg = setInsert(pkg, command, context); break;
     case 'insert.clear': pkg = clearInsert(pkg, command, context); break;
     case 'speed.range':
@@ -168,11 +170,7 @@ export function applyEditorCommand(project, input, context = {}) {
     }
     case 'line.decision':
       if (command.decision) assertNoInsertOnLine(pkg, command.lineId);
-      {
-        const was = plan(pkg).lines?.find((l) => l.id === command.lineId);
-        pkg.takePlan = decideLine(plan(pkg), command.lineId, command.decision);
-        if (command.decision && was?.status === 'kept' && was.takeId) followLeftOut(pkg, was.takeId, [{ from: was.start, to: was.end }]);
-      }
+      pkg.takePlan = decideLine(plan(pkg), command.lineId, command.decision);
       break;
     case 'take.switch': {
       const p = plan(pkg);
@@ -226,7 +224,6 @@ export function applyEditorCommand(project, input, context = {}) {
         else merged.push(r);
       }
       p.takeExcludes = [...(p.takeExcludes ?? []).filter(x => x.takeId !== command.takeId), { takeId: command.takeId, ranges: merged }];
-      followLeftOut(pkg, command.takeId, merged);
       break;
     }
     case 'pace.set': plan(pkg).speed = command.speed; break;
@@ -427,12 +424,13 @@ export function applyEditorCommand(project, input, context = {}) {
         }
       }
       p.takeExcludes = [...(p.takeExcludes ?? []).filter(x => x.takeId !== trimTakeId), { takeId: trimTakeId, ranges: merged }];
-      followLeftOut(pkg, trimTakeId, [{ from, to }]);
       break;
     }
   }
+  settleCues(project.package, pkg);
   next.package = checkedPackage(pkg);
-  if(next.package.editNotes?.length)next.notices=next.package.editNotes.map(n=>n.message);
+  const notices = noticesOf(next.package);
+  if(notices.length)next.notices=notices;
   else delete next.notices;
   return { project: next, command };
 }

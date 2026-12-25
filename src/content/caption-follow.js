@@ -36,7 +36,10 @@ export function anchorSaved(previous, sent, anchoring) {
   let placed = null; // the words of the takes on the clip, worked out once for the whole list
   return sent.map((cue) => {
     const old = cue.id ? before.get(cue.id) : null;
-    if (old && Math.abs(old.start - cue.start) <= SAME_TIME && Math.abs(old.end - cue.end) <= SAME_TIME) return { ...cue, anchor: old.anchor };
+    if (old && Math.abs(old.start - cue.start) <= SAME_TIME && Math.abs(old.end - cue.end) <= SAME_TIME) {
+      // saved again with other words: he looked at it, so its mark goes (a list sent back as it was keeps every mark)
+      return { ...cue, anchor: cue.text !== old.text && old.anchor.review ? cleared(old).anchor : old.anchor };
+    }
     if (anchoring) placed ??= placeWords(anchoring.clip, anchoring.wordsByTake);
     const anchor = anchoring ? anchorCue(cue, { ...anchoring, placed }) : null;
     if (!anchor) return cue;
@@ -49,25 +52,23 @@ export function anchorSaved(previous, sent, anchoring) {
 // ---- the commands ----
 
 const quote = (text) => `"${String(text).replace(/\s+/g, ' ').trim().slice(0, 50)}"`;
-const bare = (word) => String(word ?? '').replace(/[.,!?;:]+$/g, '');
-const MAX_NOTES = 50;
 
-/** The draft's notice list gets one plain sentence about a caption (the list keeps at most 50; the cue's own flag is the record). */
-function addNote(pkg, sceneId, message) {
-  const notes = pkg.editNotes ?? [];
-  if (notes.length >= MAX_NOTES || notes.some((n) => n.code === 'caption_review' && n.sceneId === sceneId && n.message === message)) return;
-  pkg.editNotes = [...notes, { code: 'caption_review', sceneId, message }];
-}
+/** The mark of a cue: `review` and the sentence he reads (`why`). It lives in the cue itself, so it can never fill a list of notes. */
+const marked = (cue, why) => ({ ...cue, anchor: { ...cue.anchor, review: true, why } });
+const cleared = (cue) => {
+  const { review: _r, why: _w, ...anchor } = cue.anchor;
+  return { ...cue, anchor };
+};
+const notRight = (cue) => `Some words of the caption ${quote(cue.text)} are not in the video any more. Check its text.`;
+
+/** The sentences of the marked captions of a package (draft notices): one for each cue with a mark. */
+export const captionNotices = (pkg) => cuesOf(pkg).filter((c) => c.anchor?.review).map((c) => c.anchor.why ?? notRight(c));
 
 /** Marks the cues chosen by `pick` as needing a check, with `messageOf(cue)` as the sentence he reads. Returns nothing: edits pkg. */
 function flag(pkg, pick, messageOf) {
   const cues = cuesOf(pkg);
   if (!cues.some(pick)) return;
-  setCues(pkg, cues.map((c) => {
-    if (!pick(c)) return c;
-    addNote(pkg, c.anchor.sceneId, messageOf(c));
-    return { ...c, anchor: { ...c.anchor, review: true } };
-  }));
+  setCues(pkg, cues.map((c) => (pick(c) ? marked(c, messageOf(c)) : c)));
 }
 
 /** A point is removed: its captions go with it. No cue left: no list (an empty list would hide every generated caption). */
@@ -107,31 +108,9 @@ export function followSplit(pkg, originalId, leftId, rightId) {
     if (c.anchor?.sceneId !== originalId) return c;
     const left = inside(linesOf(leftId, c.anchor.takeId), c.anchor);
     const right = inside(linesOf(rightId, c.anchor.takeId), c.anchor);
-    return left === right ? { ...c, anchor: { ...c.anchor, review: true, sceneId: leftId } } : right ? { ...c, anchor: { ...c.anchor, sceneId: rightId } } : c;
+    return left === right ? marked({ ...c, anchor: { ...c.anchor, sceneId: leftId } }, `The caption ${quote(c.text)} runs across the split. Check where it should be.`) : right ? { ...c, anchor: { ...c.anchor, sceneId: rightId } } : c;
   });
   setCues(pkg, cues);
-  for (const c of cues) {
-    if (c.anchor?.review && c.anchor.sceneId === leftId) addNote(pkg, leftId, `The caption ${quote(c.text)} runs across the split. Check where it should be.`);
-  }
-}
-
-/** Words of a take are cut: a caption with only some of its words cut is marked and names them; all cut, or none, changes nothing. */
-export function followWordCut(pkg, command, words = []) {
-  if (!command.cut) return;
-  const cut = (i) => command.ranges.some((r) => i >= r.firstWord && i <= r.lastWord);
-  const mine = (c) => c.anchor?.takeId === command.takeId;
-  const gone = (c) => {
-    const span = Array.from({ length: c.anchor.lastWord - c.anchor.firstWord + 1 }, (_, k) => c.anchor.firstWord + k);
-    return span.filter(cut);
-  };
-  flag(pkg, (c) => {
-    if (!mine(c)) return false;
-    const hit = gone(c);
-    return hit.length > 0 && hit.length < c.anchor.lastWord - c.anchor.firstWord + 1;
-  }, (c) => {
-    const names = gone(c).map((i) => bare(words[i]?.text)).filter(Boolean);
-    return `Some words of the caption ${quote(c.text)} were cut${names.length ? ` (${names.slice(0, 5).map((n) => `"${n}"`).join(', ')})` : ''}. Check its text.`;
-  });
 }
 
 /**
@@ -141,6 +120,8 @@ export function followWordCut(pkg, command, words = []) {
  */
 export function followLineTake(pkg, old, chosen) {
   const onLine = (c) => c.anchor?.sceneId === old.sceneId && c.anchor.takeId === old.takeId && c.anchor.from >= old.start - SAME_TIME && c.anchor.to <= old.end + SAME_TIME;
+  // a caption of this point over this line and the next one: it cannot move with the line, and half of its words changed take
+  const across = (c) => c.anchor?.sceneId === old.sceneId && c.anchor.takeId === old.takeId && !onLine(c) && c.anchor.to > old.start + SAME_TIME && c.anchor.from < old.end - SAME_TIME;
   const stream = chosen.words.flatMap((w, k) => tokensOf(w.text).map((t) => ({ t, k })));
   const found = (c) => {
     const want = c.anchor.heard.split(' ').filter(Boolean);
@@ -162,6 +143,7 @@ export function followLineTake(pkg, old, chosen) {
   }
   setCues(pkg, cues.map((c) => moved.get(c.id) ?? c));
   flag(pkg, (c) => onLine(c) && !moved.has(c.id), (c) => `The caption ${quote(c.text)} could not be found in the new take without doubt. Check where it should be.`);
+  flag(pkg, across, (c) => `The caption ${quote(c.text)} runs over two lines and one of them now comes from another take. Check where it should be.`);
 }
 
 /** The package after the words of a point were written again: its captions are marked (a new voice means new times). The input is not changed. */
@@ -171,13 +153,77 @@ export function followedLineWords(pkg, sceneId) {
   return copy;
 }
 
+
+// ---- how much of a caption's words the plan still plays ----
+
+/** A pause between two kept lines of one point shorter than this (s) does not break a caption that runs over both. */
+const BRIDGE = 1.5;
+/** Overlaps shorter than this (s) are rounding of the word times, not a lost word. */
+const SLACK = 0.02;
+
+const merged = (ranges) => ranges.sort((a, b) => a[0] - b[0]).reduce((out, [x, y]) => {
+  const last = out.at(-1);
+  if (last && x <= last[1]) last[1] = Math.max(last[1], y);
+  else out.push([x, y]);
+  return out;
+}, []);
+
 /**
- * Stretches of a take (transcript clock) are left out of the video (a line left out, an excluded range, a trim): a caption
- * that stood only on those words is hidden by the projection; one that loses only some of its words is marked and named.
+ * 'whole' | 'partial' | 'gone': how much of the words under an anchor the take plan plays in its point. The words are lost by a
+ * word cut (counted by word), a line left out, an excluded range, or a line that now comes from another take (the stretch
+ * of this take that no kept line of the point covers). A package whose plan has no lines cannot tell: 'whole'.
  */
-export function followLeftOut(pkg, takeId, ranges) {
-  const touched = (a) => ranges.some((r) => r.to > a.from + SAME_TIME && r.from < a.to - SAME_TIME);
-  const whole = (a) => ranges.some((r) => r.from <= a.from + SAME_TIME && r.to >= a.to - SAME_TIME);
-  flag(pkg, (c) => c.anchor?.takeId === takeId && touched(c.anchor) && !whole(c.anchor),
-    (c) => `Some words of the caption ${quote(c.text)} were left out of the video. Check its text.`);
+export function spanState(pkg, anchor) {
+  const plan = pkg.takePlan;
+  if (!plan?.lines) return 'whole';
+  const { from, to } = anchor;
+  const mine = (l) => l.sceneId === anchor.sceneId && l.takeId === anchor.takeId && l.end > l.start;
+  const kept = plan.lines.filter((l) => l.status === 'kept' && mine(l));
+  const cover = merged(kept.map((l) => [l.start, l.end])).reduce((out, r) => {
+    const last = out.at(-1);
+    if (last && r[0] - last[1] <= BRIDGE) last[1] = r[1];
+    else out.push([...r]);
+    return out;
+  }, []);
+  const overlap = ([x, y]) => Math.max(0, Math.min(to, y) - Math.max(from, x));
+  if (!kept.some((l) => overlap([l.start, l.end]) > SLACK)) return 'gone';
+  const holes = [
+    ...plan.lines.filter((l) => l.status !== 'kept' && mine(l)).map((l) => [l.start, l.end]),
+    ...(plan.takeExcludes ?? []).filter((x) => x.takeId === anchor.takeId).flatMap((x) => x.ranges.map((r) => [r.from, r.to])),
+  ];
+  const outside = [];
+  let at = from;
+  for (const [x, y] of cover) {
+    if (x > at) outside.push([at, Math.min(x, to)]);
+    at = Math.max(at, y);
+  }
+  if (at < to) outside.push([at, to]);
+  const lost = merged([...holes, ...outside].map(([x, y]) => [Math.max(x, from), Math.min(y, to)]).filter(([x, y]) => y > x)).reduce((sum, [x, y]) => sum + (y - x), 0);
+  const cutWords = new Set();
+  for (const r of (plan.wordCuts ?? []).filter((w) => w.takeId === anchor.takeId).flatMap((w) => w.ranges)) {
+    for (let i = Math.max(r.firstWord, anchor.firstWord); i <= Math.min(r.lastWord, anchor.lastWord); i += 1) cutWords.add(i);
+  }
+  if (cutWords.size === anchor.lastWord - anchor.firstWord + 1 || lost >= to - from - SLACK) return 'gone';
+  return cutWords.size || lost > SLACK ? 'partial' : 'whole';
+}
+
+/**
+ * After a command: a caption whose words went from all there to only some (a cut, a line or a range left out, a line from
+ * another take) is marked; one whose words are all there again (the cut taken off, the line put back) loses its mark.
+ * Only a change is acted on, so a caption the plan cannot judge is never marked by an unrelated command. Edits `pkg`.
+ */
+export function settleCues(before, pkg) {
+  const cues = cuesOf(pkg);
+  if (!cues.some((c) => c.anchor)) return;
+  const was = new Map(cuesOf(before).filter((c) => c.anchor && c.id).map((c) => [c.id, c]));
+  const next = cues.map((c) => {
+    const old = c.anchor && was.get(c.id);
+    if (!old) return c;
+    const then = spanState(before, old.anchor);
+    const now = spanState(pkg, c.anchor);
+    if (now === then) return c;
+    if (now === 'whole') return c.anchor.review ? cleared(c) : c;
+    return now === 'partial' && !c.anchor.review ? marked(c, notRight(c)) : c;
+  });
+  if (next.some((c, i) => c !== cues[i])) setCues(pkg, next);
 }

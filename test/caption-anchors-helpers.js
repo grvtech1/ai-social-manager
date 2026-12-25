@@ -148,10 +148,9 @@ export async function assertCuesStandOnWords(pkg, label) {
   const cues = pkg.editSettings?.captions?.cues ?? [];
   const plan = await planJoin(pkg);
   const { cues: placed, hidden } = projectCues(cues, plan.clip);
-  const reviewed = new Set((pkg.editNotes ?? []).filter((n) => n.code === 'caption_review').map((n) => n.message));
   let checked = 0;
   for (const cue of cues.filter((c) => c.anchor)) {
-    const named = cue.anchor.review === true && [...reviewed].some((m) => m.includes(`"${cue.text}"`));
+    const named = cue.anchor.review === true && String(cue.anchor.why).includes(`"${cue.text}"`);
     if (cue.anchor.review) assert.ok(named, `${label}: a cue marked for review is named in a note (${cue.text})`);
     const want = oracle(plan, cue.anchor, wordsOfTake(cue.anchor.takeId));
     if (want && !cue.anchor.review) assert.equal(want.count, cue.anchor.lastWord - cue.anchor.firstWord + 1, `${label}: ${cue.text} lost some of its words and is not marked`);

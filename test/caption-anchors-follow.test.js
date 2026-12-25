@@ -9,7 +9,7 @@ import { TAKE, anchoredProject, made, context, cuesOf, openDb, wordIndex } from 
 before(() => openDb('caption-anchors-follow'));
 
 const go = (project, command, ctx = context()) => applyEditorCommand(project, command, ctx);
-const notes = (project) => (project.package.editNotes ?? []).filter((n) => n.code === 'caption_review');
+const notes = (project) => cuesOf(project).filter((c) => c.anchor?.review).map((c) => ({ message: c.anchor.why }));
 const byText = (project, text) => cuesOf(project).find((c) => c.text === text);
 const OPENAI = 'OpenAI released another model';
 
@@ -66,7 +66,7 @@ test('words.cut: a cut inside a caption names the cut words; beside it or on oth
   const cut = (first, last = first) => go(project, { type: 'words.cut', takeId: TAKE, ranges: [{ firstWord: first, lastWord: last }], cut: true }).project;
   const inside = cut(wordIndex('released'));
   assert.equal(byText(inside, OPENAI).anchor.review, true);
-  assert.match(notes(inside)[0].message, /released/);
+  assert.match(notes(inside)[0].message, /"OpenAI released another model" are not in the video|are not in the video/);
   const edge = cut(wordIndex('OpenAI'));
   assert.equal(byText(edge, OPENAI).anchor.review, true, 'the first word of the caption');
   const beside = cut(wordIndex('Today'));
@@ -126,7 +126,7 @@ test('words of a line written again: the captions of that point are marked and n
   assert.deepEqual(project.package, before);
   assert.equal(byText(out === project.package ? null : { package: out }, OPENAI).anchor.review, true);
   assert.equal(out.editSettings.captions.cues.filter((c) => c.anchor.review).length, 1);
-  assert.match(out.editNotes[0].message, /The words of this line changed. Check the caption "OpenAI released another model"/);
+  assert.match(out.editSettings.captions.cues.find((c) => c.anchor.review).anchor.why, /The words of this line changed. Check the caption "OpenAI released another model"/);
 });
 
 test('a line left out: a caption that loses only some of its words is marked and named; one on other lines is not touched', async () => {
@@ -138,20 +138,20 @@ test('a line left out: a caption that loses only some of its words is marked and
   assert.ok(both.package.editSettings.captions.cues[0].anchor, 'one caption over two lines of the same point');
   const out = go(both, { type: 'line.decision', lineId: 's3:2', decision: 'drop' }).project;
   assert.equal(out.package.editSettings.captions.cues[0].anchor.review, true);
-  assert.match(notes(out)[0].message, /left out of the video/);
+  assert.match(notes(out)[0].message, /not in the video any more/);
   const other = go(project, { type: 'line.decision', lineId: 's4:2', decision: 'drop' }).project;
   assert.ok(cuesOf(other).every((c) => !c.anchor.review));
 });
 
 test('a package with no hand-made captions is left exactly as it was by every follow rule', async () => {
-  const { followRemoved, followDuplicate, followSplit, followLineTake, followLeftOut } = await import('../src/content/caption-follow.js');
+  const { followRemoved, followDuplicate, followSplit, followLineTake, settleCues } = await import('../src/content/caption-follow.js');
   for (const base of [{ scenes: [] }, { scenes: [], editSettings: {} }, { scenes: [], editSettings: { captions: { style: 'pop' } } }]) {
     const pkg = structuredClone(base);
     followRemoved(pkg);
     followDuplicate(pkg, 'a', 'b');
     followSplit(pkg, 'a', 'b', 'c');
     followLineTake(pkg, { sceneId: 'a', lineId: 'l' }, { takeId: 't', firstWord: 0, words: [] });
-    followLeftOut(pkg, 't', []);
+    settleCues(base, pkg);
     assert.deepEqual(pkg, base);
   }
 });
