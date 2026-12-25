@@ -30,6 +30,7 @@ test('Picture posts: changing the text, in a real browser', { skip, timeout: 900
   const reset = () => { model.list = structuredClone(initial.list); model.detail = structuredClone(initial.detail); hashes = 0; };
   const idOf = (w) => w.route.split('/')[3];
   const change = (id, patch) => { model.detail[id] = { ...model.detail[id], ...patch }; };
+  const trimmed = (v) => (typeof v === 'string' ? v.trim() : Array.isArray(v) ? v.map(trimmed) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, trimmed(x)])) : v);
   const finishDraw = (id) => change(id, { state: 'review', job: null, slideFiles: initial.detail[id].slideFiles, slideText: initial.detail[id].slideText });
   const drawJob = { id: 'job_synthetic', type: 'imagepost.make', status: 'running' };
   /** What the server does with a save of the whole text (src/web/api-imageposts.js PUT .../document). */
@@ -37,8 +38,9 @@ test('Picture posts: changing the text, in a real browser', { skip, timeout: 900
     const id = idOf(w), d = model.detail[id];
     if (w.body.expectedHash !== d.specHash) return refuse(409, 'conflict', CHANGED);
     if (d.state === 'approved' && !w.body.takeBackApproval) return refuse(409, 'conflict', 'This post is approved, saving takes the approval back');
-    const redraw = JSON.stringify(w.body.slides) !== JSON.stringify(d.spec.slides);
-    const spec = { ...d.spec, slides: w.body.slides, caption: w.body.caption, hashtags: w.body.hashtags };
+    const slides = trimmed(w.body.slides); // the server trims every line and the caption
+    const redraw = JSON.stringify(slides) !== JSON.stringify(d.spec.slides);
+    const spec = { ...d.spec, slides, caption: w.body.caption.trim(), hashtags: w.body.hashtags };
     const specHash = `h${++hashes}`;
     const text = { caption: `${spec.caption}\n\n${spec.hashtags.join(' ')}` };
     // like the server: new slides empty the stored pictures and the post is 'generating' until the redraw is done
@@ -169,6 +171,8 @@ test('Picture posts: changing the text, in a real browser', { skip, timeout: 900
     await openFields();
     assert.equal(await page.evalJs(`document.querySelector(${JSON.stringify(firstField)}).value`), LATIN + DEVA, 'after the reload the saved text shows');
     await click(page, '[data-edit="undo"]');
+    await sleep(300);
+    assert.match(await page.evalJs('document.activeElement?.dataset?.edit ?? "page start"'), /^(undo|redo)$/, 'the focus stays on Undo or Redo, never the page start');
     await page.wait('!/Saving|Not saved yet/.test(document.querySelector("#pic-status")?.innerText ?? "")', 8000);
     await sleep(700);
     assert.equal(puts().length, 3, 'the first undo is one normal save');
@@ -202,6 +206,7 @@ test('Picture posts: changing the text, in a real browser', { skip, timeout: 900
       assert.match(await textOf(page, '.pic-conflict'), /This post changed since you opened it/);
       assert.match(await textOf(page, '.pic-conflict'), /My own line/);
       assert.match(await textOf(page, '.pic-conflict'), /Changed in the other tab/);
+      assert.match(await textOf(page, '.pic-conflict'), /Keep my text saves all the text you see on this page\. That also replaces anything the other change touched/);
       assert.equal(await page.evalJs('document.activeElement.id'), 'pic-conflict', 'the changed post is brought into view with the focus');
       const cf = await rectOf(page, '.pic-conflict'), fl = await rectOf(page, firstField);
       assert.ok(cf.y < fl.y, 'the conflict box is above the fields');
@@ -214,6 +219,7 @@ test('Picture posts: changing the text, in a real browser', { skip, timeout: 900
       await click(page, '[data-edit="keep"]');
       await page.wait('document.querySelector(".pic-conflict") === null', 8000);
       await sleep(1500);
+      assert.equal(await page.evalJs('document.activeElement?.classList?.contains("pic-field")'), true, 'after the choice the focus is on the first box, not the page start');
       assert.equal(puts().length, before + 1, 'Keep my text is one new save');
       assert.equal(puts().at(-1).body.expectedHash, 'h-other-tab', 'against the version the server holds now');
       assert.ok(JSON.stringify(puts().at(-1).body.slides[0]).includes('My own line'), field);
@@ -328,6 +334,104 @@ test('Picture posts: changing the text, in a real browser', { skip, timeout: 900
     await page.wait('document.querySelectorAll(".pic-row").length > 0');
     await sleep(1500);
     assert.equal(puts().length, sent, 'Leave and lose it sends nothing');
+  });
+
+  await t.test('a save and the polls while the pictures are drawn never replace the box he types in; a Hindi word being composed is not cut; his trailing space stays', async () => {
+    const id = ids.review;
+    await open(id, 1440);
+    await openFields();
+    await click(page, '#pic-f-caption');
+    await page.evalJs('window.__box = document.querySelector("#pic-f-caption"); window.__box.select()');
+    await type(page, 'Caption that ends with a space ');
+    await page.evalJs('window.__ok = () => ({ same: document.querySelector("#pic-f-caption") === window.__box, focus: document.activeElement === window.__box })');
+    await page.wait('/Saved\\./.test(document.querySelector("#pic-status")?.innerText ?? "")', 8000);
+    await sleep(500);
+    assert.deepEqual(await page.evalJs('window.__ok()'), { same: true, focus: true }, 'after the save: the same box, still in use');
+    assert.equal(await page.evalJs('window.__box.value'), 'Caption that ends with a space ', 'the server trimmed it; the box keeps his space');
+    // a slide save starts a redraw: the page changes around the box (dimmed pictures, status), and the polls go on every 3 seconds
+    await click(page, firstField);
+    await page.evalJs('window.__line = document.querySelector(' + JSON.stringify(firstField) + '); window.__line.select()');
+    await type(page, 'AI se kaam');
+    await page.wait('document.querySelector(".pic-frame.is-dimmed") !== null', 10_000);
+    const typedSoFar = await page.evalJs('window.__line.value');
+    await page.send('Input.imeSetComposition', { text: '\u0928\u092e\u0938', selectionStart: 3, selectionEnd: 3 });
+    await sleep(4500); // a poll passes, and the save of what was typed
+    const during = await page.evalJs('({ same: document.querySelector(' + JSON.stringify(firstField) + ') === window.__line, focus: document.activeElement === window.__line, value: window.__line.value, caret: window.__line.selectionStart })');
+    assert.equal(during.same, true, 'the very same box after a save and a poll');
+    assert.equal(during.focus, true);
+    assert.ok(during.value.includes('\u0928\u092e\u0938'), 'the composition is still in the box: ' + during.value);
+    assert.equal(during.caret, during.value.length, 'caret unmoved');
+    assert.ok(typedSoFar.startsWith('AI se kaam'));
+    await page.send('Input.imeSetComposition', { text: '', selectionStart: 0, selectionEnd: 0 });
+    finishDraw(id);
+    await sleep(3800);
+    assert.equal(await page.evalJs('document.querySelector(' + JSON.stringify(firstField) + ') === window.__line'), true, 'and after the drawing is done');
+    await page.guards(1440);
+  });
+
+  for (const width of SIZES) {
+    await t.test(`${width}: a refused text is said in simple English with the place, at its own box, with the count; Approve says what to fix; fixing it saves by itself`, async () => {
+      const id = ids.review;
+      await open(id, width);
+      await openFields();
+      fake.handle = (w) => (w.route.endsWith('/document') ? refuse(422, 'invalid', 'The post is not valid: slides.0.hook: Too big: expected string to have <=80 characters') : standard(w));
+      const long = 'AI ne police ko jhoothi murder tip bheji, aur company ko do mahine baad pata chala, bahut der se';
+      await replaceIn('#pic-f-slide-0-hook', long.slice(0, 92));
+      await page.wait('/^Not saved\\./.test(document.querySelector("#pic-status")?.innerText ?? "")', 8000);
+      assert.equal(await status(), 'Not saved. Slide 1, Hook is too long: 92 of 80 characters. Fix it and it saves by itself.');
+      assert.equal(await textOf(page, '[data-note="slide-0-hook"]'), 'Too long: 92 of 80 characters');
+      assert.equal(await count(page, '[data-edit="retry"]'), 0, 'no Try again: the same text would be refused again');
+      const all = await textOf(page, '#view');
+      assert.doesNotMatch(all, /Too big|expected string|slides\.0|<=80/);
+      await look(`editor-refused-${width}`, '#pic-f-slide-0-hook', 'center');
+      await click(page, '[data-edit="done"]');
+      await page.wait('document.querySelector(".pic-main") !== null');
+      assert.equal(await textOf(page, '.pic-bar-why'), 'Fix the text first: Slide 1, Hook is too long: 92 of 80 characters.');
+      await openFields();
+      fake.handle = standard;
+      await replaceIn('#pic-f-slide-0-hook', 'AI ne police ko jhoothi tip bheji');
+      await page.wait('/Saved/.test(document.querySelector("#pic-status")?.innerText ?? "")', 8000);
+      assert.equal(await count(page, '[data-note="slide-0-hook"] .bad'), 0, 'the note is gone');
+      await page.guards(width);
+    });
+  }
+
+  await t.test('with no pictures yet the text panel walks over the slides by itself and the last slide can be changed', async () => {
+    const id = ids.review;
+    await open(id, 1440);
+    change(id, { slideFiles: [], slideText: [] });
+    await page.go(`#/pictures/${id}`, 'document.querySelector(".pic-frame.is-empty") !== null');
+    await openFields();
+    assert.match(await textOf(page, '.pic-fields legend'), /^text on slide 1 of 5$/i);
+    assert.equal(await page.evalJs('document.querySelector("[data-edit=text-prev]").disabled'), true);
+    for (let i = 0; i < 4; i += 1) { await click(page, '[data-edit="text-next"]'); await sleep(600); }
+    assert.match(await textOf(page, '.pic-fields legend'), /^text on slide 5 of 5$/i);
+    assert.equal(await page.evalJs('document.querySelector("[data-edit=text-next]").disabled'), true);
+    assert.equal(await page.evalJs('document.activeElement?.dataset?.edit ?? "page start"'), 'text-prev', 'the focus moved to the other button, not the page start');
+    await replaceIn('.pic-fields .pic-field', 'Last slide changed');
+    await page.wait('/Saved|Drawing/.test(document.querySelector("#pic-status")?.innerText ?? "")', 8000);
+    assert.ok(JSON.stringify(puts()[0].body.slides[4]).includes('Last slide changed'));
+    finishDraw(id);
+  });
+
+  await t.test('text brought back after a reload opens on the slide it was typed on', async () => {
+    const id = ids.review;
+    await open(id, 1440);
+    await click(page, '.pic-thumb[data-slide="1"]');
+    await openFields();
+    fake.handle = (w) => (w.route.endsWith('/document') ? refuse(422, 'invalid', 'The post is not valid: slides.1.quote: Too small: expected string to have >=1 characters') : standard(w));
+    await replaceIn('.pic-fields .pic-field', 'Typed on the second slide');
+    await page.wait('/^Not saved\\./.test(document.querySelector("#pic-status")?.innerText ?? "")', 8000);
+    await sleep(800);
+    await page.send('Page.reload');
+    await page.wait('document.querySelector(".pic-fields .pic-field") !== null');
+    assert.equal(await page.evalJs('document.querySelector(".pic-thumb[aria-current]")?.dataset.slide'), '1', 'the page is on slide 2');
+    assert.equal(await page.evalJs('document.querySelector(".pic-fields .pic-field").value'), 'Typed on the second slide');
+    await sleep(1500); // the brought-back text goes out by itself and is refused again
+    await page.evalJs('location.hash = "#/pictures"');
+    await page.wait('document.querySelector("dialog#pic-edit-dialog[open]") !== null');
+    await answer(page, '[data-edit="leave-go"]');
+    await page.wait('document.querySelectorAll(".pic-row").length > 0');
   });
 
   await t.test('390 with the keyboard open: the box he types in is in view and not under the bottom bar', async () => {

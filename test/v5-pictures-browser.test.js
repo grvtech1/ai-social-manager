@@ -171,6 +171,23 @@ test('Picture posts: list, post, approve, post with a question first, reject, dr
     });
   }
 
+  for (const width of SIZES) {
+    await t.test(`${width}: approved with posting switched off: the one plain reason is said once, in the bar, and the places do not repeat it`, async () => {
+      const OFF = 'Posting from the app is off. Turn it on in Settings, Publishing, "How videos go out": choose "Post after I approve".';
+      const id = ids.approved;
+      await page.size(width);
+      model.detail[id] = { ...model.detail[id], job: null, instagram: { ready: false, missing: [OFF, 'x'] }, facebook: { ready: false, missing: [OFF] } };
+      await page.go(`#/pictures/${id}`, 'document.querySelector(".pic-bar-why") !== null');
+      const text = await textOf(page, '.pic-page');
+      assert.equal(text.split(OFF).length - 1, 1, 'the reason appears once');
+      assert.equal(await textOf(page, '.pic-bar-why'), OFF);
+      assert.doesNotMatch(text, /see the reason below|Export only|Setup|publish_approved/i);
+      assert.equal(text.split('Cannot post yet.').length - 1, 2, 'each place says only that it cannot post yet');
+      await page.guards(width);
+      await shot(`pictures-approved-one-reason-${width}`);
+    });
+  }
+
   await t.test('a place that is not ready is off with the server\u2019s own first missing line, and the grey Post says the same', async () => {
     await page.size(1440);
     const id = ids.approved;
