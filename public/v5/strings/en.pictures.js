@@ -175,6 +175,7 @@ export const PIC = Object.freeze({
       failedUnknown: 'Not saved. We could not tell if the last change went through, so nothing was sent again.',
       conflict: 'Not saved. This post changed since you opened it.',
       checking: 'Checking what the app holds…',
+      notSent: 'The app did not answer and did not take the change.',
       retry: 'Try again',
       retryCheck: 'Check and try again',
     }),
