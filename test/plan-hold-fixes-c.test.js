@@ -8,7 +8,6 @@ import { createRouter } from '../src/web/http.js';
 import { registerStoryboard } from '../src/web/api-storyboard.js';
 import { attachClips } from '../src/cloud/ai-clips-import.js';
 import { aiClipChoices } from '../src/cloud/ai-clips.js';
-import { runBack } from '../src/jobs/run-back.js';
 import { dispatchBatch, queueCloudRender } from '../src/cloud/batches.js';
 import { fullAiNext, onStoryboardApproved, startFullAi } from '../src/content/full-ai.js';
 import { PLAN_WAIT, planHeld } from '../src/content/plan-approval.js';
@@ -146,21 +145,8 @@ test('C2. a voice made on Kaggle for the old words: the plan says approving make
   assert.equal(jobsOf(v, 'content.storyboard').length, 0, 'the approved plan is not made again');
 });
 
-// ---- D. a run that returns (preview, failed) while the plan is approved and unrendered ----
-test('D. approving while a preview run goes waits; when the preview ends the approval goes on once', async () => {
-  const v = ltx('fixD');
-  const points = suggested(v);
-  addRun(v, { status: 'running', preview: true, scenes: [points[0]] });
-  const wait = await onStoryboardApproved(v.db, v.settings, kaggleSecrets, v.id);
-  assert.deepEqual([wait.queued, typeof wait.waitingFor], [null, 'string']);
-  const runId = 'run_running_true_' + points[0];
-  v.db.run("UPDATE ai_clip_runs SET status = 'done'");
-  runBack(v.db, { contentId: v.id, kind: 'clips', runId, ok: true }); // the preview ends
-  const back = jobsOf(v, 'fullai.next').filter((j) => JSON.parse(j.payload_json).step === 'clips_back');
-  assert.equal(back.length, 1, 'one continuation for the run that returned');
-  const r = await fullAiNext({ db: v.db, secrets: kaggleSecrets, settings: v.settings, contentId: v.id, step: 'clips_back', runId, ok: true });
-  assert.equal(r.queued, 'aiclips.dispatch', JSON.stringify(r));
-});
+// ---- D. (round 6) removed: it pinned "approving while a preview runs waits for it". An approval only waits for a run its own press started;
+// a running preview now refuses Approve (plan-hold-fixes-d table rows previewRunning/handMadeRunning, plan-hold-fixes-e test 3). ----
 
 // ---- E. Home's "ready to record" ----
 test('E. a video held for its picture plan is not a video to record; one waiting for a recording still is', () => {

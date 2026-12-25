@@ -4,7 +4,7 @@ import { mediaUrl, ok, readJson } from './http.js';
 import { paths } from '../config.js';
 import { currentVersion, getItem } from '../content/store.js';
 import { approveStoryboard } from '../content/storyboard-job.js';
-import { nextStep, proceed, stepFacts, waitWord } from '../content/approval-step.js';
+import { nextStep, proceed, runGoing, stepFacts, waitWord } from '../content/approval-step.js';
 import { planView, visualWords } from '../content/storyboard-view.js';
 import { assertPlanSeen } from '../content/plan-approval.js';
 import { finishedReelOf } from '../content/finished-reel.js';
@@ -54,6 +54,9 @@ function pointView(db, pkg, scene, index) {
   };
 }
 
+/** Approving this video can start a voice or AI clips run (an AI-voice video, or one with a clips engine). */
+const startsRuns = (db, settings, id, pkg) => Boolean(pkg?.fullAi && (pkg.fullAi.aiClipsEngine || usesAppVoice(db, settings, id, pkg)));
+
 const PHONE_REFUSED = 'This video needs a new voice or AI clips. Approve it on the laptop.';
 
 /** What approving does for this video (approval-step.js's one rule) and the facts its words need: the step, the AI clips it would ask for, the voice it would make first. */
@@ -84,7 +87,7 @@ export function registerStoryboard(router, ctx) {
     const pkg = version.package;
     const view = planView({
       pkg, versionId: version.id, voice: voiceOf(db, paths.data, id, pkg), wordsPerSecond: settings.production.wordsPerSecond,
-      ...approvalView(db, settings, id, pkg), waitsFor: waitingFor(db, settings, id, pkg),
+      ...approvalView(db, settings, id, pkg), waitsFor: waitingFor(db, settings, id, pkg), blocked: startsRuns(db, settings, id, pkg) ? runGoing(db, id, pkg) : null,
     });
     const { scenes, versionId, ...plan } = view;
     const state = getItem(db, id).state;
@@ -137,7 +140,10 @@ export function registerStoryboard(router, ctx) {
     const settings = getSettings();
     const pkg = currentVersion(db, id)?.package ?? null;
     // A video that is not made from the app's own voice, and asks for no AI clips, is approved as before: it renders now or waits for his recording.
-    if (!pkg?.fullAi || !(pkg.fullAi.aiClipsEngine || usesAppVoice(db, settings, id, pkg))) return ok(res, approveStoryboard(db, settings, id, { versionId }));
+    if (!startsRuns(db, settings, id, pkg)) return ok(res, approveStoryboard(db, settings, id, { versionId }));
+    // An approval only waits for a run its own press started: while another goes, Approve is refused (the plan says so beforehand).
+    const going = runGoing(db, id, pkg);
+    if (going) throw new AppError('run_going', going, { status: 409 });
     // The voice and the clips are the laptop's: the phone saves no approval it cannot carry out.
     if (req.viaPhone && ['voice', 'clips'].includes(nextStep(stepFacts(db, settings, id, pkg)))) throw new AppError('laptop_only', PHONE_REFUSED, { status: 403 });
     const result = approveStoryboard(db, settings, id, { skipRender: true, versionId });

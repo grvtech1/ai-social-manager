@@ -48,26 +48,30 @@ function clearNetworkPaths(snapshot) {
 }
 
 /**
- * The runs a restore ends tell the approvals that waited for them (the same fullai.next job a run's end queues: src/jobs/run-back.js),
- * so such an approval is taken back and Approve is back. Queued after the restore cancels the other jobs.
+ * Every approval in the restored copy that waits for a run (`storyboard.waiting`, src/content/approval-step.js) is taken back: the
+ * run it waited for belongs to the machine the backup came from. One message per video (step 'restored'), queued after the restore
+ * cancels the other jobs, and it can only take the approval back.
  */
-function tellApprovals(snapshot, ended, now) {
-  for (const { kind, id, content_id: contentId } of ended) {
+function tellApprovals(snapshot, now) {
+  if (!snapshot.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'content_versions'").get()) return;
+  const waiting = snapshot.prepare(`SELECT ci.id AS id FROM content_items ci JOIN content_versions cv ON cv.id = ci.current_version_id
+    WHERE json_valid(cv.package_json) AND json_extract(cv.package_json, '$.storyboard.waiting.runId') IS NOT NULL
+      AND COALESCE(json_extract(cv.package_json, '$.storyboard.waiting.failed'), 0) = 0`).all();
+  for (const { id } of waiting) {
     snapshot.prepare(`INSERT OR IGNORE INTO jobs (id, type, payload_json, status, priority, attempts, max_attempts, run_after, idempotency_key, created_at, updated_at)
       VALUES (?, 'fullai.next', ?, 'queued', 0, 0, 3, ?, ?, ?, ?)`)
-      .run(newId('job'), JSON.stringify({ contentId, step: kind === 'voice' ? 'voice_done' : 'clips_back', runId: id, ok: false }), now, `fullai.next:${kind}:${id}:failed`, now, now);
+      .run(newId('job'), JSON.stringify({ contentId: id, step: 'restored', restored: true }), now, `fullai.next:restored:${id}`, now, now);
   }
 }
 
 /** `snapshot` is the restored database (node:sqlite), inside the caller's transaction. Returns what it changed. */
 export function lockDownRestored(snapshot, trust) {
-  const ended = [];
-  const changed = lockDown(snapshot, trust, ended);
-  tellApprovals(snapshot, ended, new Date().toISOString());
+  const changed = lockDown(snapshot, trust);
+  tellApprovals(snapshot, new Date().toISOString());
   return changed;
 }
 
-function lockDown(snapshot, trust, ended) {
+function lockDown(snapshot, trust) {
   const now = new Date().toISOString();
   const stored = (key) => {
     const row = snapshot.prepare('SELECT value_json FROM settings WHERE key = ?').get(key);
@@ -86,8 +90,8 @@ function lockDown(snapshot, trust, ended) {
   // Secrets never travel with a backup: the restored usernames of the Kaggle token slots may not be the tokens saved
   // here now, so they are asked again (Operations → Costs → Check accounts, or on the next Kaggle run).
   if (snapshot.prepare('DELETE FROM settings WHERE key = ?').run(KAGGLE_OWNERS_KEY).changes) changed.push('Kaggle account names to be checked again');
-  changed.push(...endAiClipRuns(snapshot, now, ended));
-  changed.push(...endVoiceRuns(snapshot, now, ended));
+  changed.push(...endAiClipRuns(snapshot, now));
+  changed.push(...endVoiceRuns(snapshot, now));
   changed.push(...clearNetworkPaths(snapshot));
   if (!unknown) return changed;
 
@@ -118,12 +122,10 @@ function lockDown(snapshot, trust, ended) {
  * its jobs cancelled, whoever made the backup. Nothing from the copy is sent to Kaggle again, polled or deleted there;
  * a run that may have left files on Kaggle says what to look for, by hand. (A backup from before AI clips has no table.)
  */
-function endAiClipRuns(snapshot, now, backs) {
+function endAiClipRuns(snapshot, now) {
   const jobs = snapshot.prepare("UPDATE jobs SET status = 'cancelled', last_error = ?, lease_owner = NULL, lease_expires_at = NULL, finished_at = ?, updated_at = ? WHERE type LIKE 'aiclips.%' AND status IN ('queued', 'paused', 'running')")
     .run('Cancelled by a restore', now, now).changes;
   if (!snapshot.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'ai_clip_runs'").get()) return [];
-  const ending = "status IN ('queued', 'uploading', 'processing', 'running', 'importing') OR (status = 'cancelled' AND cleanup_json IS NULL)";
-  backs.push(...snapshot.prepare(`SELECT id, content_id FROM ai_clip_runs WHERE ${ending}`).all().map((r) => ({ kind: 'clips', ...r })));
   const ended = snapshot.prepare(`UPDATE ai_clip_runs SET status = 'failed', error = ?, cleanup_json = NULL, finished_at = ?, updated_at = ?
     WHERE status IN ('queued', 'uploading', 'processing', 'running', 'importing') OR (status = 'cancelled' AND cleanup_json IS NULL)`)
     .run('Ended by a restore. If it had reached Kaggle, delete its job file (asm-clips-…) and notebook (asm-clips-run-…) in Kaggle → Your Work.', now, now).changes;
@@ -137,12 +139,10 @@ function endAiClipRuns(snapshot, now, backs) {
  * Voice runs (src/cloud/voice-runs.js) in a restored copy: whatever was active when the backup was
  * made is ended so nothing from the copy is sent to Kaggle again.
  */
-function endVoiceRuns(snapshot, now, backs) {
+function endVoiceRuns(snapshot, now) {
   const jobs = snapshot.prepare("UPDATE jobs SET status = 'cancelled', last_error = ?, lease_owner = NULL, lease_expires_at = NULL, finished_at = ?, updated_at = ? WHERE type LIKE 'voice.%' AND status IN ('queued', 'paused', 'running')")
     .run('Cancelled by a restore', now, now).changes;
   if (!snapshot.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'voice_runs'").get()) return [];
-  const ending = "status IN ('queued', 'transliterating', 'uploading', 'running', 'downloading') OR (status = 'cancelled' AND cleanup_json IS NULL)";
-  backs.push(...snapshot.prepare(`SELECT id, content_id FROM voice_runs WHERE ${ending}`).all().map((r) => ({ kind: 'voice', ...r })));
   const ended = snapshot.prepare(`UPDATE voice_runs SET status = 'failed', error = ?, cleanup_json = NULL, finished_at = ?, updated_at = ?
     WHERE status IN ('queued', 'transliterating', 'uploading', 'running', 'downloading') OR (status = 'cancelled' AND cleanup_json IS NULL)`)
     .run('Ended by a restore. If it had reached Kaggle, delete its job file (asm-voice-…) and notebook (asm-voice-run-…) in Kaggle → Your Work.', now, now).changes;

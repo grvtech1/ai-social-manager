@@ -80,7 +80,7 @@ function stateOf(answer, scenes) {
 }
 
 /** { label, on, why, go }: the one main button. `go: 'make'` = the button opens Make. Off buttons say why. */
-function buttonOf(state, readOnly, note) {
+function buttonOf(state, readOnly, note, blocked) {
   if (readOnly && WRITES.has(state)) return Object.freeze({ label: PLAN.button.phone, on: false, why: PLAN.note.phone, go: null });
   const off = (label, why) => Object.freeze({ label, on: false, why, go: null });
   switch (state) {
@@ -91,7 +91,7 @@ function buttonOf(state, readOnly, note) {
     case 'look': return off(PLAN.button.look, PLAN.note.look);
     case 'working': return off(PLAN.button.approve, PLAN.note.working);
     case 'locked': case 'finished': return off(PLAN.button.approve, note);
-    default: return Object.freeze({ label: PLAN.button.approve, on: true, why: '', go: null });
+    default: return blocked ? off(PLAN.button.approve, blocked) : Object.freeze({ label: PLAN.button.approve, on: true, why: '', go: null });
   }
 }
 
@@ -117,7 +117,7 @@ export function planOf(answer) {
   const look = toLook === 0 ? PLAN.summary.toLook.none : toLook === 1 ? PLAN.summary.toLook.one : fmt(PLAN.summary.toLook.many, { n: toLook });
   const summary = scenes.length ? fmt(PLAN.summary.ready, { count: count(scenes.length, PLAN.scene, PLAN.scenes), time: timeText(answer.plan?.totalSeconds, answer.plan?.approx !== false), look }) : '';
   const note = noteOf(state, answer, summary);
-  const button = buttonOf(state, readOnly, note);
+  const button = buttonOf(state, readOnly, note, text(answer.plan?.blocked));
   const start = startLine(answer.plan?.afterApprove);
   const toolsOn = OPEN.has(state) && !readOnly;
   return Object.freeze({
@@ -143,6 +143,7 @@ export function planError(err) {
 export function approveOutcome(answer) {
   const a = answer ?? {};
   const make = (tone, words, go = null) => Object.freeze({ tone, text: words, go });
+  if (a.error && a.tookBack) return make('attention', fmt(PLAN.done.notStarted, { why: text(a.error).replace(/\.$/, '') }));
   if (a.queued === 'content.render' && a.withoutClips > 0) return make('ok', fmt(PLAN.done.madeWithout, { missing: count(a.withoutClips, 'point', 'points') }), 'make');
   if (a.queued === 'content.render') return make('ok', PLAN.done.made, 'make');
   if (a.queued === 'voice.run') return make('ok', PLAN.done.voice, 'make');
@@ -156,6 +157,6 @@ export function approveOutcome(answer) {
 
 /** What a refused approve means: 409 = the plan changed while he looked (read it again, never send it again by itself); else the server's words. */
 export function approveError(err) {
-  const changed = err?.status === 409;
+  const changed = err?.status === 409 && err?.code !== 'run_going'; // a run that goes is told in its own words
   return Object.freeze({ tone: 'attention', text: changed ? PLAN.outdated : [text(err?.message) || PLAN.error.generic, text(err?.hint)].filter(Boolean).join(' '), reload: changed });
 }

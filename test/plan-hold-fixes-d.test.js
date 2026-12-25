@@ -21,10 +21,10 @@ import { speechText } from '../src/media/tts.js';
 import { nowIso } from '../src/core/util.js';
 import { callRoute, planVideo, renderJobs } from './plan-hold-helpers.js';
 
-import { addRun, asset, attach, count, fingerprint, get, kaggleSecrets, points, press, rig, settle, totals } from './plan-hold-rig.js';
+import { addRun, asset, attach, count, drain, fingerprint, get, kaggleSecrets, points, press, pressRaw, rig, settle, totals } from './plan-hold-rig.js';
 
 // ---- the decision table: presenter x voice engine x clips engine x clip state, through the real routes ----
-const STATES = ['none', 'previewAll', 'previewSome', 'realAll', 'failed', 'cancelled', 'running', 'earlierScript'];
+const STATES = ['none', 'previewAll', 'previewSome', 'realAll', 'failed', 'cancelled', 'handMadeRunning', 'previewRunning', 'earlierScript'];
 const SEED = {
   none: () => {},
   previewAll: async (r, pts) => { await attach(r, pts); addRun(r, { status: 'done', preview: true, scenes: pts }); },
@@ -32,7 +32,9 @@ const SEED = {
   realAll: async (r, pts) => { await attach(r, pts); addRun(r, { status: 'done', scenes: pts }); },
   failed: (r, pts) => addRun(r, { status: 'failed', scenes: [pts[0]] }),
   cancelled: (r, pts) => addRun(r, { status: 'cancelled', scenes: [pts[0]] }),
-  running: (r, pts) => addRun(r, { status: 'running', scenes: [pts[0]] }),
+  // a run he or the app started that this approval did not: Approve is refused while it goes
+  handMadeRunning: (r, pts) => addRun(r, { status: 'running', scenes: [pts[0]] }),
+  previewRunning: (r, pts) => addRun(r, { status: 'running', preview: true, scenes: [pts[0]] }),
   // a finished real run for an EARLIER script: the new draft reuses the scene ids s1, s2 ... with other words
   earlierScript: (r, pts) => {
     addRun(r, { status: 'done', scenes: pts });
@@ -48,7 +50,6 @@ const PLAIN = {
   realAll: { voice: 'voice', other: 'render', asked: 'none' },
   failed: { voice: 'voice', other: 'clips', asked: 'all' },
   cancelled: { voice: 'voice', other: 'clips', asked: 'all' },
-  running: { voice: 'wait', other: 'wait', asked: 'all' },
   earlierScript: { voice: 'voice', other: 'clips', asked: 'all' },
 };
 function decide({ presenter, engine, clips, state, n }) {
@@ -65,13 +66,31 @@ for (const presenter of ['none', 'photo', 'camera', 'own']) {
   }
 }
 
-for (const row of ROWS) {
-  test(`table: ${row.presenter} / voice ${row.engine} / clips ${row.clips ? row.state : 'off'}`, async () => {
+for (const base of ROWS) {
+  test(`table: ${base.presenter} / voice ${base.engine} / clips ${base.clips ? base.state : 'off'}`, async () => {
+    const row = { ...base };
     const r = rig({ name: 'tableD', ...row });
     const pts = row.clips ? points(r) : [];
     assert.ok(!row.clips || pts.length >= 3, 'the video has points to clip');
     await SEED[row.state](r, pts);
     r.db.run("DELETE FROM jobs WHERE type = 'content.render'");
+    if (['handMadeRunning', 'previewRunning'].includes(row.state)) {
+      // Approve is refused while a run it did not start goes: the words say which, nothing is saved or queued, before and after it ends
+      const words = row.state === 'previewRunning' ? 'A preview is being made. Approve the plan when it is back.' : 'AI clips are being made. Approve the plan when they are back.';
+      const before = totals(r);
+      assert.equal((await get(r)).plan.blocked, words);
+      for (let i = 0; i < 2; i += 1) {
+        const refused = await pressRaw(r);
+        assert.deepEqual([refused.status, refused.error?.message], [409, words]);
+      }
+      assert.deepEqual([totals(r), (await get(r)).storyboard.approvedAt], [before, null]);
+      const foreign = r.db.get("SELECT id FROM ai_clip_runs WHERE id LIKE 'seed_%'").id;
+      r.db.run("UPDATE ai_clip_runs SET status = 'cancelled' WHERE id = ?", foreign);
+      runBack(r.db, { contentId: r.id, kind: 'clips', runId: foreign, ok: false });
+      await drain(r);
+      assert.deepEqual([totals(r), (await get(r)).storyboard.approvedAt, (await get(r)).plan.blocked], [before, null, null]);
+      row.state = 'none'; // ended: the same video as one that never had a run
+    }
     const want = decide({ ...row, n: pts.length });
     const seeded = totals(r);
 

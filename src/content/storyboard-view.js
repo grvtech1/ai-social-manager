@@ -67,7 +67,7 @@ function afterApprove({ step, clips, waitsFor, newVoice, waits }) {
  * { pkg, versionId, voice (make-voice.js voiceOf's answer, or null), wordsPerSecond, clips ({ engine, label, count } of the AI
  * clips approving would ask for, or null), waitsFor (what the video waits for from him, or null) }.
  */
-export function planView({ pkg, versionId, voice = null, wordsPerSecond = PACE, step = 'render', clips = null, waitsFor = null, newVoice = null, waits = null }) {
+export function planView({ pkg, versionId, voice = null, wordsPerSecond = PACE, step = 'render', clips = null, waitsFor = null, newVoice = null, waits = null, blocked = null }) {
   const pace = Number.isFinite(wordsPerSecond) && wordsPerSecond > 0 ? wordsPerSecond : PACE;
   const times = timings(pkg, voice, pace);
   const flags = flagsOf(pkg, times, pace);
@@ -82,6 +82,7 @@ export function planView({ pkg, versionId, voice = null, wordsPerSecond = PACE, 
     scenes: pkg.scenes.map((s, i) => ({ sceneId: s.id, ...times[i], flags: flags[i] })),
     opening: openingOf(pkg),
     // The run his approval waited for failed (voice or clips): the approval is taken back and he approves again to try once more.
+    blocked,
     failed: pkg.storyboard?.waiting?.failed ? pkg.storyboard.waiting.kind : null,
     afterApprove: afterApprove({ step, clips, waitsFor, newVoice, waits }),
   };

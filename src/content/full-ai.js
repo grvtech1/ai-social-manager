@@ -12,7 +12,7 @@
 // Immutable: every function returns new objects; nothing is mutated in place.
 import { addVersion, currentVersion, getItem, latestRender } from './store.js';
 import { editablePackage } from './presenter-actions.js';
-import { continueApproval, proceed, voiceNeeded } from './approval-step.js';
+import { continueApproval, proceed, takeBackRestored, voiceNeeded } from './approval-step.js';
 import { planApproved } from './plan-approval.js';
 import { withDisclosures } from './presenter.js';
 import { isWorking, WORKING_NOW } from './working.js';
@@ -121,6 +121,7 @@ export async function startFullAi(db, settings, secrets, contentId, { voiceEngin
  * first start) is followed by the storyboard.
  */
 export async function fullAiNext({ db, secrets, settings, contentId, step, runId = null, ok = true, log = () => {} }) {
+  if (step === 'restored') return takeBackRestored(db, contentId);
   const kind = step === 'voice_done' ? 'voice' : step === 'clips_back' ? 'clips' : null;
   if (!kind) {
     log(`fullai.next: unknown step "${step}" for ${contentId}, no-op`);

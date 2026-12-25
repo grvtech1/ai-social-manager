@@ -36,6 +36,7 @@ export function rig({ name, presenter = 'none', engine = 'kokoro', clips = false
   return { ...v, router, handlers };
 }
 export const get = async (r) => (await callRoute(r.router, 'GET', `/api/content/${r.id}/storyboard`)).data;
+export const pressRaw = async (r) => callRoute(r.router, 'POST', `/api/content/${r.id}/storyboard/approve`, { versionId: (await get(r)).versionId });
 export const press = async (r) => (await callRoute(r.router, 'POST', `/api/content/${r.id}/storyboard/approve`, { versionId: (await get(r)).versionId })).data;
 export const totals = (r) => ({ voice: count(r, 'voice_runs'), clips: count(r, 'ai_clip_runs'), renders: renderJobs(r.db, r.id).length });
 export const points = (r) => aiClipChoices(r.db, r.settings, r.id).points.filter((p) => p.suggested && !p.blocked).map((p) => p.sceneId);
@@ -87,8 +88,8 @@ export async function endVoiceRunForTest(r, runId) {
 }
 
 /** A restore of this database: what it does to runs that were under way. */
-export function restoreEndsRunsForTest(r) {
-  return import('../src/ops/after-restore.js').then(({ lockDownRestored }) => lockDownRestored(r.db.raw, 'local'));
+export function restoreEndsRunsForTest(r, trust = 'local') {
+  return import('../src/ops/after-restore.js').then(({ lockDownRestored }) => lockDownRestored(r.db.raw, trust));
 }
 
 /** The fullai.next jobs the runs left are run by the real handler. True when there was one. */

@@ -13,7 +13,7 @@ import { cancelVoiceRun } from '../src/cloud/voice-runs.js';
 import { attachClips } from '../src/cloud/ai-clips-import.js';
 import { runBack } from '../src/jobs/run-back.js';
 import { planHeld } from '../src/content/plan-approval.js';
-import { drain, endVoiceRunForTest, restoreEndsRunsForTest, routerWith, attach, count, get, kaggleSecrets, points, press, rig, settle, totals } from './plan-hold-rig.js';
+import { drain, pressRaw, endVoiceRunForTest, restoreEndsRunsForTest, routerWith, attach, count, get, kaggleSecrets, points, press, rig, settle, totals } from './plan-hold-rig.js';
 
 const SHOT = 'A quiet wooden desk with a small lamp and an open notebook, seen from above.';
 const noSecrets = { has: () => false, get: async () => null };
@@ -23,18 +23,35 @@ const failedWith = async (r, kind) => {
   return [plan.approved, plan.failed, (await get(r)).storyboard.approvedAt];
 };
 
-test('3. he cancels a PREVIEW his approval met: that is not a failure; the approval goes on to the next step', async () => {
-  const r = rig({ name: 'e3', clips: true });
-  const pts = points(r);
-  const preview = queueAiClips(r.db, r.settings, kaggleSecrets, r.id, [{ sceneId: pts[0], shot: SHOT }], { engine: 'ltx', preview: true });
-  const first = await press(r);
-  assert.deepEqual([first.queued, first.waitingFor], [null, 'the AI clips to come back']);
+// Round 6 replaces the round-5 test 3 ("a cancelled preview goes on to the next step under the same press"): an approval only waits for a run
+// its own press started, so a preview that is going REFUSES the press (the table in plan-hold-fixes-d), and a preview started AFTER the press is none of its business.
+test('3. a preview he starts after approving, then cancels: the approval (waiting for its own voice run) is not touched', async () => {
+  const r = rig({ name: 'e3', engine: 'indicf5', clips: true });
+  assert.equal((await press(r)).queued, 'voice.run');
+  const preview = queueAiClips(r.db, r.settings, kaggleSecrets, r.id, [{ sceneId: points(r)[0], shot: SHOT }], { engine: 'ltx', preview: true });
   cancelClipRun(r.db, preview.id);
   await drain(r);
-  assert.deepEqual((await failedWith(r)).slice(0, 2), [true, null]);
-  assert.equal((await get(r)).plan.approved, true, 'the approval stands');
-  assert.equal(count(r, 'ai_clip_runs'), 2, 'one real run was asked for, by that one press');
-  assert.equal(totals(r).renders, 0, 'the clips are made first');
+  assert.deepEqual([(await get(r)).plan.approved, (await get(r)).plan.failed, count(r, 'ai_clip_runs'), totals(r).renders], [true, null, 1, 0]);
+});
+
+test('3b. the first start\'s voice run goes: Approve is refused with its words, on the laptop and on the phone, and nothing is saved', async () => {
+  const r = rig({ name: 'e3b', engine: 'indicf5' });
+  const { queueVoiceRun } = await import('../src/cloud/voice-runs.js');
+  queueVoiceRun(r.db, r.settings, kaggleSecrets, { contentId: r.id, versionId: r.version().id, refAssetId: null, engine: 'indicf5' });
+  const words = 'The voice is being made. Approve the plan when it is back.';
+  assert.equal((await get(r)).plan.blocked, words);
+  for (const viaPhone of [false, true]) {
+    const refused = await callRoute(r.router, 'POST', `/api/content/${r.id}/storyboard/approve`, { versionId: (await get(r)).versionId }, { viaPhone });
+    assert.deepEqual([refused.status, refused.error?.message], [409, words]);
+  }
+  assert.deepEqual([(await get(r)).storyboard.approvedAt, count(r, 'voice_runs')], [null, 1]);
+});
+
+test('3c. a second press while the approval\'s OWN run goes is not refused: nothing new starts, no error', async () => {
+  const r = rig({ name: 'e3c', engine: 'indicf5' });
+  await press(r);
+  const again = await pressRaw(r);
+  assert.deepEqual([again.status, again.data.error, (await get(r)).plan.blocked, count(r, 'voice_runs')], [200, undefined, null, 1]);
 });
 
 test('4. a hand-made clips run that returns while the voice is made does not render; the one video comes when the voice is back', async () => {
@@ -98,30 +115,68 @@ test('2. cancelling a voice run or a clips run tells the approval at once', asyn
   assert.ok(nextJobs(r).some((p) => p.step === 'voice_done' && p.runId === run.id && p.ok === false));
 });
 
+/** The SQL statements of a source text that update a run table, each read whole (they may run over several lines). */
+function runStatements(text) {
+  const out = [];
+  for (const m of text.matchAll(/UPDATE (voice_runs|ai_clip_runs)\b/g)) {
+    let start = m.index;
+    while (start > 0 && !'`\'"'.includes(text[start - 1])) start -= 1;
+    const quote = text[start - 1];
+    let depth = 0;
+    let end = m.index;
+    for (; end < text.length; end += 1) {
+      if (text[end] === '$' && text[end + 1] === '{') depth += 1;
+      else if (text[end] === '}' && depth) depth -= 1;
+      else if (text[end] === quote && !depth && text[end - 1] !== '\\') break;
+    }
+    out.push(text.slice(m.index, end));
+  }
+  return out;
+}
+
 test('2. no code sets a voice or clips run to a final status without telling the approval', () => {
   const src = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'src');
   const files = fs.readdirSync(src, { recursive: true }).filter((f) => f.endsWith('.js')).map((f) => f.replaceAll('\\', '/'));
-  const writes = [];
+  const raw = [];
   for (const f of files) {
-    const text = fs.readFileSync(path.join(src, f), 'utf8');
-    for (const m of text.matchAll(/UPDATE (voice_runs|ai_clip_runs) SET ([^\n]*)/g)) if (/status/.test(m[2]) && !/\$\{cols/.test(m[2])) writes.push(`${f}: ${m[0].slice(0, 70)}`);
+    for (const st of runStatements(fs.readFileSync(path.join(src, f), 'utf8'))) {
+      const set = st.split(/\bWHERE\b/)[0];
+      if (/\bstatus\s*=/.test(set)) raw.push(`${f}: ${st.replace(/\s+/g, ' ').slice(0, 60)}`);
+    }
   }
-  // the only raw status writes are the restore's, which queue the same message for every run it ends (tested below)
-  assert.deepEqual(writes.map((w) => w.split(':')[0]).sort(), ['ops/after-restore.js', 'ops/after-restore.js'], writes.join('\n'));
+  // the only raw status writes are the restore's two; its approvals are taken back by their `waiting` field (tested below)
+  assert.deepEqual(raw.map((w) => w.split(':')[0]), ['ops/after-restore.js', 'ops/after-restore.js'], raw.join('\n'));
   for (const f of ['cloud/voice-runs.js', 'cloud/ai-clips.js']) {
     const text = fs.readFileSync(path.join(src, f), 'utf8');
     assert.match(text, /endedRun\(/, `${f} tells the approval when a run ends`);
-    assert.equal((text.match(/UPDATE (voice_runs|ai_clip_runs) SET \$\{cols/g) ?? []).length, 2, `${f}: only the two helpers write a run's fields`);
+    const helpers = runStatements(text).filter((st) => /\$\{cols/.test(st));
+    assert.equal(helpers.length, 2, `${f}: only the two helpers write a run's fields`);
   }
 });
 
-test('2. a restore that ends the runs of a copy tells their approvals, so the approval is taken back', async () => {
-  const r = rig({ name: 'e2r', engine: 'indicf5' });
-  await press(r);
-  const run = r.db.get('SELECT id FROM voice_runs');
-  await restoreEndsRunsForTest(r);
-  assert.equal(r.db.get('SELECT status FROM voice_runs WHERE id = ?', run.id).status, 'failed');
-  assert.ok(nextJobs(r).some((p) => p.runId === run.id && p.ok === false && p.step === 'voice_done'), JSON.stringify(nextJobs(r)));
-  await settle(r, { ok: false });
-  assert.deepEqual((await failedWith(r)).slice(0, 2), [false, 'voice']);
+// ---- a restore: every approval that waits for a run is taken back, by its `waiting` field, whatever happened to the run ----
+for (const trust of ['local', 'stranger']) {
+  for (const [kind, opts] of [['voice', { engine: 'indicf5' }], ['clips', { clips: true }]]) {
+    for (const runState of ['still going', 'finished']) {
+      test(`2. restore (${trust} trust), approval waiting for a ${kind} run that is ${runState}: the approval is taken back and nothing starts`, async () => {
+        const r = rig({ name: 'e2r', ...opts });
+        await press(r);
+        const waiting = r.pkg().storyboard.waiting;
+        assert.equal(waiting.kind, kind);
+        if (runState === 'finished') r.db.run(`UPDATE ${kind === 'voice' ? 'voice_runs' : 'ai_clip_runs'} SET status = 'done'`);
+        r.db.run("UPDATE jobs SET status = 'cancelled' WHERE type = 'fullai.next'"); // an unknown restore cancels what was queued
+        const before = totals(r);
+        await restoreEndsRunsForTest(r, trust);
+        await drain(r);
+        assert.deepEqual([(await get(r)).plan.approved, (await get(r)).plan.failed, (await get(r)).storyboard.approvedAt], [false, kind, null]);
+        assert.deepEqual(totals(r), before, 'nothing is started by a restore');
+      });
+    }
+  }
+}
+
+test('the older AI Edit tab shows the reason on Approve and does not say "Approved" for an answer with an error', () => {
+  const text = fs.readFileSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'public/js/views/studio-aiedit.js'), 'utf8');
+  assert.match(text, /sb\.plan\?\.blocked/, 'the button is off with the reason');
+  assert.match(text, /storyboard\/approve`\);\s*\n\s*if \(r\.error\)/, 'an answer with an error is said as one');
 });

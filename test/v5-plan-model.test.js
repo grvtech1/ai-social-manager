@@ -219,7 +219,8 @@ test('approve answer when the new voice was started', () => {
   const r = approveOutcome({ queued: 'voice.run' });
   assert.deepEqual([r.tone, r.text], ['ok', PLAN.done.voice]);
   assert.match(r.text, /new voice/);
-  assert.equal(approveOutcome({ queued: null, waitingFor: 'the new voice', error: 'x' }).tone, 'wait');
+  assert.equal(approveOutcome({ queued: null, waitingFor: 'the new voice', error: 'x', tookBack: true }).tone, 'attention', 'the approval was taken back: not "waiting"');
+  assert.equal(approveOutcome({ queued: null, waitingFor: 'the new voice' }).tone, 'wait');
 });
 
 test('a run his approval waited for failed: the plan says which, Approve is on, and nothing is said to be approved', () => {
@@ -236,4 +237,23 @@ test('an answer that is also "already approved" still says what the press starte
   assert.match(approveOutcome({ already: true, queued: 'aiclips.dispatch' }).text, new RegExp(PLAN.done.clips.slice(0, 12)));
   assert.equal(approveOutcome({ already: true }).text, PLAN.done.already);
   assert.equal(approveOutcome({ already: true, queued: null, waitingFor: 'the new voice' }).tone, 'wait');
+});
+
+test('a run the approval did not start is going: the button is off and says which (not an error after the press)', () => {
+  const words = 'A preview is being made. Approve the plan when it is back.';
+  for (const edit of [{}, { outdated: true }]) {
+    const plan = planOf(answer({ plan: { ...answer().plan, ...edit, blocked: words } }));
+    assert.deepEqual([plan.button.on, plan.button.why, plan.ask], [false, words, null]);
+  }
+  const refused = approveError(Object.assign(new Error(words), { status: 409, code: 'run_going' }));
+  assert.deepEqual([refused.reload, refused.text], [false, words]);
+  assert.equal(approveError(Object.assign(new Error('x'), { status: 409 })).reload, true, 'any other 409 is still an older version');
+});
+
+test('an answer that says it could not start something is not "Approved"', () => {
+  const out = approveOutcome({ queued: null, waitingFor: 'visuals', error: 'No Kaggle token is saved for AI clips', tookBack: true, versionNo: 3 });
+  assert.equal(out.tone, 'attention');
+  assert.match(out.text, /No Kaggle token is saved for AI clips/);
+  assert.doesNotMatch(out.text, /approved/i);
+  assert.deepEqual(plainProblems(out.text), []);
 });

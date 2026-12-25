@@ -94,12 +94,13 @@ export const PLAN = Object.freeze({
   clipsWait: 'the AI clips to come back', // what the server names while a clip run is still going (full-ai.js)
   done: Object.freeze({
     already: 'Already approved.',
+    notStarted: 'Nothing was started: {why}. Approve again to try once more.',
     made: 'Plan approved. The video is being made on this PC.',
     clips: 'Plan approved. The AI clips are on their way.',
     madeWithout: 'Plan approved. The video is being made with the AI clips it has ({missing} without one). No new clips were asked for.',
     voice: 'Plan approved. The new voice is being made; the video follows when it is back.',
     clipsBusy: 'Plan approved. The AI clips are still being made; the video follows when they are back.',
-    visuals: 'Plan approved, but no AI clip could start. Choose the pictures yourself.',
+    visuals: 'No AI clip could start for this plan. Choose the pictures yourself.',
     waits: 'Plan approved. The video is made once {what} is there.',
     plain: 'Plan approved.',
   }),

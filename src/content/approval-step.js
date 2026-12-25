@@ -11,7 +11,7 @@
 import { addVersion, currentVersion, getVersion } from './store.js';
 import { holdForPlan, usesAppVoice, waitingFor } from './presenter-actions.js';
 import { CLIPS_WAIT, PLAN_WAIT, planApproved } from './plan-approval.js';
-import { ACTIVE, aiClipChoices, clipRuns, getClipRun, queueAiClips } from '../cloud/ai-clips.js';
+import { ACTIVE, aiClipChoices, clipRuns, queueAiClips } from '../cloud/ai-clips.js';
 import { VOICE_RUN_ENGINES, activeVoiceRun, queueVoiceRun } from '../cloud/voice-runs.js';
 import { voiceOf } from '../looks/make-voice.js';
 import { paths } from '../config.js';
@@ -38,17 +38,16 @@ export function voiceNeeded(db, contentId, pkg) {
 
 /**
  * What the database says about this video's script, voice and clip runs (the input of nextStep). `wanted`: points an approval would ask a clip for.
- * `ended`: the run that just came back (it may still be closing down: it is not a run to wait for).
  */
-export function stepFacts(db, settings, contentId, pkg, ended = null) {
+export function stepFacts(db, settings, contentId, pkg) {
   const clipsOn = Boolean(pkg.fullAi?.aiClipsEngine);
   const runs = clipRuns(db, contentId);
   const tried = new Set(runs.filter((r) => r.status === 'done' && !isPreview(r)).flatMap((r) => triedBy(db, r, pkg)));
   const points = clipsOn ? aiClipChoices(db, settings, contentId).points.filter((p) => p.suggested && !p.blocked) : [];
   const wanted = points.filter((p) => !tried.has(p.sceneId));
   const have = pkg.scenes.filter((s) => s.broll?.kind === 'ai').length;
-  const voiceRun = [activeVoiceRun(db, contentId)].find((r) => r && r.id !== ended);
-  const clipRun = runs.find((r) => ACTIVE.includes(r.status) && r.id !== ended);
+  const voiceRun = activeVoiceRun(db, contentId);
+  const clipRun = runs.find((r) => ACTIVE.includes(r.status));
   const appVoice = Boolean(pkg.fullAi) && usesAppVoice(db, settings, contentId, pkg);
   return {
     voiceEngine: appVoice ? voiceNeeded(db, contentId, pkg) : null,
@@ -90,7 +89,7 @@ function startVoice(db, settings, secrets, contentId, version, facts) {
   } catch (err) {
     const reason = (err?.message ?? String(err)).slice(0, 200);
     takeBack(db, contentId, version, { kind: 'voice', runId: 'none' }, `The new voice could not start: ${reason}. Approve the picture plan again to try once more.`);
-    return { queued: null, step: 'voice', waitingFor: WAIT_WORDS.voice, error: reason };
+    return { queued: null, step: 'voice', waitingFor: WAIT_WORDS.voice, error: reason, tookBack: true };
   }
 }
 
@@ -104,7 +103,7 @@ function startClips(db, settings, secrets, contentId, version, facts, log) {
     const reason = (err?.message ?? String(err)).slice(0, 200);
     log(`AI clips need attention: ${reason}`, null, 'warn');
     takeBack(db, contentId, version, { kind: 'clips', runId: 'none' }, `AI clips need attention: ${reason}. Approve the picture plan again to try once more.`);
-    return { queued: null, step: 'clips', waitingFor: WAIT_WORDS.visuals, error: reason };
+    return { queued: null, step: 'clips', waitingFor: WAIT_WORDS.visuals, error: reason, tookBack: true };
   }
 }
 
@@ -123,10 +122,7 @@ function carryOut(db, settings, secrets, contentId, version, facts, step, { log 
   if (step === 'voice') return startVoice(db, settings, secrets, contentId, version, facts);
   if (step === 'clips') return startClips(db, settings, secrets, contentId, version, facts, log);
   if (step === 'render') return startRender(db, settings, contentId, version, facts);
-  if (facts.active) {
-    remember(db, contentId, version, facts.active);
-    return { queued: null, step, waitingFor: waitWord(facts) };
-  }
+  if (facts.active) return { queued: null, step, waitingFor: waitWord(facts) }; // his second press: its own run is still going
   db.run('UPDATE content_items SET state_reason = ? WHERE id = ?', NO_SHOT, contentId);
   return { queued: null, step, waitingFor: WAIT_WORDS.visuals, error: NO_SHOT };
 }
@@ -154,10 +150,9 @@ export function continueApproval(db, settings, secrets, contentId, { kind, runId
   const version = currentVersion(db, contentId);
   const w = version?.package.storyboard?.waiting;
   if (!version?.package.fullAi || !w || w.failed || w.kind !== kind || w.runId !== runId) return { queued: null, step: null };
-  const facts = stepFacts(db, settings, contentId, version.package, runId);
-  // A preview he cancels was not asked for by this approval: it goes on to the next step.
-  const preview = kind === 'clips' && getClipRun(db, runId)?.tasks.some((t) => t?.preview === true);
-  const step = nextStep({ ...facts, changed: !planApproved(version.package), failed: !ok && !preview });
+  // The run that came back may still be closing down, and any other run is not this approval's: neither is waited for.
+  const facts = { ...stepFacts(db, settings, contentId, version.package), active: null };
+  const step = nextStep({ ...facts, changed: !planApproved(version.package), failed: !ok });
   if (step === 'changed') {
     holdForPlan(db, contentId, version.package, settings);
     return { queued: null, step, waitingFor: PLAN_WAIT };
@@ -167,4 +162,33 @@ export function continueApproval(db, settings, secrets, contentId, { kind, runId
     return { queued: null, step };
   }
   return carryOut(db, settings, secrets, contentId, version, facts, step, { log });
+}
+
+/** What Approve says while a run goes that its own press did not start. */
+const RUN_GOING = {
+  voice: 'The voice is being made. Approve the plan when it is back.',
+  preview: 'A preview is being made. Approve the plan when it is back.',
+  clips: 'AI clips are being made. Approve the plan when they are back.',
+};
+
+/**
+ * An approval only waits for a run its own press started. While any other voice or clips run of the video goes (a first start, a
+ * preview, one made by hand), Approve is refused with these words, or null. His second press, while the run it started goes, is fine.
+ */
+export function runGoing(db, contentId, pkg) {
+  const own = pkg.storyboard?.waiting;
+  const ownId = own && !own.failed ? own.runId : null;
+  const voice = activeVoiceRun(db, contentId);
+  if (voice && voice.id !== ownId) return RUN_GOING.voice;
+  const clip = clipRuns(db, contentId).find((r) => ACTIVE.includes(r.status) && r.id !== ownId);
+  return clip ? RUN_GOING[isPreview(clip) ? 'preview' : 'clips'] : null;
+}
+
+/** A restored copy: the run this approval waited for is not in this copy. Only takes the approval back, whatever became of the run. */
+export function takeBackRestored(db, contentId) {
+  const version = currentVersion(db, contentId);
+  const w = version?.package.storyboard?.waiting;
+  if (!w || w.failed) return { queued: null, step: null };
+  takeBack(db, contentId, version, w, `This copy was restored while ${w.kind === 'voice' ? 'the new voice' : 'the AI clips'} was being made. Approve the picture plan again.`);
+  return { queued: null, step: 'failed' };
 }
