@@ -10,8 +10,12 @@ import { freshDb, settingsFor } from './helpers.js';
 import { paths } from '../src/config.js';
 import { createRouter, fail } from '../src/web/http.js';
 import { registerContent } from '../src/web/api-content.js';
-import { addVersion, createContentItem, getItem } from '../src/content/store.js';
+import { addVersion, createContentItem, currentVersion, getItem } from '../src/content/store.js';
 import { afterPlanChain, afterTranscribeChain, queueUploadChain } from '../src/content/recording-route.js';
+import { PROMISE_BROKEN, PROMISE_BROKEN_VOICE } from '../src/content/record-promise.js';
+import { limitsOf, renderSettings } from '../src/content/promise-limits.js';
+import { saveAndRender } from '../src/content/presenter-actions.js';
+import { createRecording } from '../src/content/recording-start.js';
 import { packageFromIdea } from '../src/scripting/template.js';
 import { getIdea } from '../src/research/ideas.js';
 import { recordTruth } from '../src/content/record-truth.js';
@@ -66,12 +70,12 @@ async function runQueued(f) {
   return { calls, results };
 }
 
-test('no key (an older screen): the upload works as it always did and carries no promise', { skip: SKIP }, async () => {
+test('no key (an older screen): the upload works as it always did; the server own key is the promise', { skip: SKIP }, async () => {
   const f = setup();
   const up = await post(f.router, upUrl(f.id), body(await recordingFile()));
   assert.equal(up.status, 201, JSON.stringify(up.body.error));
   assert.ok(up.body.data.aiEditStarts);
-  assert.equal(jobsOf(f.db)[0].payload.promise, undefined);
+  assert.deepEqual(jobsOf(f.db)[0].payload.promises, [KEY_KAGGLE], 'no key sent: the server\'s own key at queue time is the promise, so a change during the settle time is caught');
   assert.equal((await runQueued(f)).calls.length, 1, 'one transcription would go');
 });
 
@@ -81,7 +85,7 @@ test('the right key: stored, queued with the promise, and the job sends once', {
   assert.equal(up.status, 201, JSON.stringify(up.body.error));
   assert.equal(up.body.data.promiseBroken, undefined);
   assert.ok(up.body.data.aiEditStarts);
-  assert.equal(jobsOf(f.db)[0].payload.promise, KEY_KAGGLE);
+  assert.deepEqual(jobsOf(f.db)[0].payload.promises, [KEY_KAGGLE]);
   assert.equal((await runQueued(f)).calls.length, 1);
 });
 
@@ -132,13 +136,25 @@ test('the same job with the promise still true sends once', async () => {
   assert.equal((await runQueued(f)).calls.length, 1);
 });
 
-test('the promise rides along: a later upload in the same batch keeps it, an older screen\'s upload does not remove it', () => {
+test('a batch keeps every promise: A under "heard on this laptop", Kaggle on, B under "Kaggle": the job stops, A is never sent', async () => {
+  const f = setup({ cloud: { enabled: false } });
+  queueUploadChain(f.db, f.id, { takeId: 'ast_a', promise: 'pc|false' });
+  f.change({ cloud: { enabled: true } }); // in another tab
+  queueUploadChain(f.db, f.id, { takeId: 'ast_b', promise: KEY_KAGGLE }); // B is uploaded within the settle time, under the new note
+  assert.equal(jobsOf(f.db).length, 1);
+  assert.deepEqual(jobsOf(f.db)[0].payload.only, ['ast_a', 'ast_b']);
+  assert.deepEqual(jobsOf(f.db)[0].payload.promises, ['pc|false', KEY_KAGGLE]);
+  const { calls, results } = await runQueued(f);
+  assert.equal(calls.length, 0, 'no take of the job is sent: A\'s own promise broke');
+  assert.equal(results[0].chainStopped, 'promise_changed');
+});
+
+test('a batch under one promise goes on; an older screen\'s file (no key) takes the server\'s key of its own time', async () => {
   const f = setup();
   queueUploadChain(f.db, f.id, { takeId: 'ast_a', promise: KEY_KAGGLE });
-  queueUploadChain(f.db, f.id, { takeId: 'ast_b' });
-  assert.equal(jobsOf(f.db).length, 1);
-  assert.equal(jobsOf(f.db)[0].payload.promise, KEY_KAGGLE);
-  assert.deepEqual(jobsOf(f.db)[0].payload.only, ['ast_a', 'ast_b']);
+  queueUploadChain(f.db, f.id, { takeId: 'ast_b', promise: KEY_KAGGLE });
+  assert.deepEqual(jobsOf(f.db)[0].payload.promises, [KEY_KAGGLE]);
+  assert.equal((await runQueued(f)).calls.length, 1);
 });
 
 test('an upload from the phone with its key: stored, nothing queued, the answer says what to do', { skip: SKIP }, async () => {
@@ -152,18 +168,103 @@ test('an upload from the phone with its key: stored, nothing queued, the answer 
   assert.equal(up.body.data.aiEditStarts, undefined);
 });
 
-test('the promise rides on to the plan and the join, and each asks again before it starts', async () => {
+test('the promises ride on to the plan and the join (they send nothing themselves; the render they queue is held)', () => {
   const f = setup();
-  afterTranscribeChain(f.db, f.id, { transcribed: 1, where: 'kaggle', notKept: [] }, () => {}, { promise: KEY_KAGGLE });
-  assert.equal(jobsOf(f.db, 'takes.plan')[0].payload.promise, KEY_KAGGLE);
-  afterPlanChain(f.db, f.id, { versionNo: 2, missing: [], undecided: 0 }, () => {}, { promise: KEY_KAGGLE });
-  assert.equal(jobsOf(f.db, 'takes.join')[0].payload.promise, KEY_KAGGLE);
-  // Kaggle off meanwhile, the promise says "pc": neither step does its work (a plan or join with no takes would throw if it ran).
-  f.change({ cloud: { enabled: false } });
-  const handlers = createHandlers({ db: f.db, secrets: KAGGLE, getSettings: () => f.live.settings, _transcribe: async () => { throw new Error('must not send'); } });
+  afterTranscribeChain(f.db, f.id, { transcribed: 1, where: 'kaggle', notKept: [] }, () => {}, { promises: ['pc|false'] });
+  assert.deepEqual(jobsOf(f.db, 'takes.plan')[0].payload.promises, ['pc|false']);
+  afterPlanChain(f.db, f.id, { versionNo: 2, missing: [], undecided: 0 }, () => {}, { promises: ['pc|false'] });
+  assert.deepEqual(jobsOf(f.db, 'takes.join')[0].payload.promises, ['pc|false']);
+});
+
+test('the join hands the promises to the render it queues: no cloud when any take was promised "this laptop"', async () => {
+  const f = setup();
+  const seen = [];
+  const handlers = createHandlers({ db: f.db, secrets: KAGGLE, getSettings: () => f.live.settings, _join: async (args) => { seen.push(args.renderLimits); return {}; } });
   const ctx = { log: () => {}, job: { id: 'job_x' }, heartbeat: () => {} };
-  assert.equal((await handlers['takes.plan']({ contentId: f.id, chain: true, promise: KEY_KAGGLE }, ctx)).chainStopped, 'ai_edit_off');
+  await handlers['takes.join']({ contentId: f.id, chain: true, promises: ['kaggle|true', 'pc|false'] }, ctx);
+  await handlers['takes.join']({ contentId: f.id, chain: true, promises: ['kaggle|true'] }, ctx);
+  await handlers['takes.join']({ contentId: f.id, chain: true }, ctx);
+  assert.deepEqual(seen, [{ noCloud: true }, {}, null]);
+});
+
+test('the render after a join or a voice: promised "this laptop" it never goes to the cloud, even when Kaggle was switched on since', async () => {
+  const f = setup({ cloud: { enabled: true } });
+  const handlers = createHandlers({ db: f.db, secrets: KAGGLE, getSettings: () => f.live.settings });
+  const ctx = { log: () => {}, job: { id: 'job_r' }, heartbeat: () => {} };
+  const batches = () => f.db.get('SELECT COUNT(*) AS n FROM cloud_batches').n;
+  const control = await handlers['content.render']({ contentId: f.id, chain: true }, ctx).catch(() => null);
+  assert.equal(control?.cloud, true, 'with no promise and the cloud on, it goes to the cloud as before');
+  assert.equal(batches(), 1);
+  const here = await handlers['content.render']({ contentId: f.id, chain: true, noCloud: true }, ctx).catch(() => null); // renders here (it may fail: no real media in this test)
+  assert.notEqual(here?.cloud, true, 'not sent to the cloud');
+  assert.equal(batches(), 1, 'no new cloud request');
+});
+
+test('saveAndRender and setPresenter put the limits on the render job', () => {
+  const f = setup();
+  const pkg = getItem(f.db, f.id) && currentVersion(f.db, f.id).package;
+  saveAndRender(f.db, f.live.settings, f.id, pkg, 'x', { limits: { noCloud: true, noDeepgram: true } });
+  const render = jobsOf(f.db, 'content.render')[0].payload;
+  assert.deepEqual([render.noCloud, render.noDeepgram, render.chain], [true, true, true]);
+});
+
+test('limitsOf reads the keys the server makes: camera "sound|cloud", voice "heard|cloud|makes"', () => {
+  assert.deepEqual(limitsOf('take_video', ['pc|false']), { noCloud: true });
+  assert.deepEqual(limitsOf('take_video', ['kaggle|true', 'pc|false']), { noCloud: true });
+  assert.deepEqual(limitsOf('take_video', ['kaggle|true']), {});
+  assert.deepEqual(limitsOf('audio_narration', ['pc|true|true']), { noDeepgram: true });
+  assert.deepEqual(limitsOf('audio_narration', ['deepgram|true|true']), {});
+  assert.deepEqual(limitsOf('audio_narration', ['pc|false|true']), { noCloud: true, noDeepgram: true });
+  assert.deepEqual(limitsOf('take_video', []), {});
+  const f = setup({ cloud: { enabled: true } });
+  const t = recordTruth(f.db, f.live.settings, KAGGLE, { contentId: f.id });
+  assert.equal(t.keys.camera.split('|')[1], String(t.rendersInCloud));
+  assert.equal(t.keys.voice.split('|')[1], String(t.rendersInCloud));
+  assert.equal(t.keys.voice.split('|')[0], t.voiceHeard);
+});
+
+test('a render promised "no Deepgram" is made with the timing that does not send his voice anywhere', () => {
+  const settings = { production: { timing: { method: 'deepgram', whisperModel: 'a/b' } } };
+  const out = renderSettings(settings, { noDeepgram: true });
+  assert.equal(out.production.timing.method, 'whisper');
+  assert.equal(settings.production.timing.method, 'deepgram', 'the settings are not changed');
+  assert.equal(renderSettings(settings, {}), settings);
+  assert.equal(renderSettings({ production: { timing: { method: 'estimate' } } }, { noDeepgram: true }).production.timing.method, 'estimate');
+});
+
+test('the stop is visible even when the video cannot take a note (his lines exist, or it is locked): the job fails with the reason', async () => {
+  const f = setup({ cloud: { enabled: false } });
+  const rec = createRecording(f.db, f.live.settings, { title: 'From a recording' }).contentId;
+  f.db.run("UPDATE content_items SET state = 'approved' WHERE id = ?", rec);
+  queueUploadChain(f.db, rec, { takeId: 'ast_a', promise: 'pc|false' });
   f.change({ cloud: { enabled: true } });
-  assert.equal((await handlers['takes.join']({ contentId: f.id, chain: true, promise: 'pc|false' }, ctx)).chainStopped, 'promise_changed');
-  assert.equal((await handlers['takes.plan']({ contentId: f.id, chain: true, promise: 'pc|false' }, ctx)).chainStopped, 'promise_changed');
+  const handlers = createHandlers({ db: f.db, secrets: KAGGLE, getSettings: () => f.live.settings, _transcribe: async () => { throw new Error('must not send'); } });
+  const job = jobsOf(f.db).find((j) => j.payload.contentId === rec);
+  await assert.rejects(handlers['takes.transcribe'](job.payload, { log: () => {}, job: { id: job.id }, heartbeat: () => {} }), /setting changed/i);
+});
+
+test('one true sentence for each case: camera not sent; a voice saved but not added', () => {
+  assert.match(PROMISE_BROKEN, /^A setting changed after you chose this recording, so it was not sent\. Check where it goes now in Settings, then press Transcribe\.$/);
+  assert.match(PROMISE_BROKEN_VOICE, /^A setting changed after you chose this voice recording, so it was saved but not added to the video, and nothing was sent\. Check where it goes now in Settings, then add it again\.$/);
+  assert.doesNotMatch(PROMISE_BROKEN_VOICE, /Transcribe/);
+});
+
+test('a voice upload whose promise broke during the upload: kept, not added, no render, and the video says the voice sentence', { skip: SKIP }, async () => {
+  const f = setup({ cloud: { enabled: false } });
+  const key = recordTruth(f.db, f.live.settings, KAGGLE, { contentId: f.id }).keys.voice;
+  const file = path.join(paths.uploads, `v-${newId('t')}.wav`);
+  fs.mkdirSync(paths.uploads, { recursive: true });
+  await ffmpeg(['-f', 'lavfi', '-i', 'sine=frequency=220:sample_rate=16000:d=1', file]);
+  const req = Object.assign(new PassThrough(), { viaPhone: false });
+  const pending = post(f.router, `/api/assets?kind=audio_narration&content_id=${f.id}&usage_rights=owned&voice_consent=1&filename=v.wav&truth_key=${encodeURIComponent(key)}`, req);
+  const bytes = fs.readFileSync(file);
+  req.write(bytes.subarray(0, 100));
+  await new Promise((r) => setTimeout(r, 30));
+  f.change({ cloud: { enabled: true } });
+  req.end(bytes.subarray(100));
+  const up = await pending;
+  assert.equal(up.status, 201, JSON.stringify(up.body.error));
+  assert.equal(up.body.data.promiseBroken, true);
+  assert.equal(jobsOf(f.db, 'content.render').length, 0, 'the video is not made again');
+  assert.equal(getItem(f.db, f.id).state_reason, PROMISE_BROKEN_VOICE);
 });

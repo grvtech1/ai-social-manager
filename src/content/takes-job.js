@@ -360,7 +360,7 @@ export function matchedTakes(matched = {}, takes = {}) {
  * Job 'takes.join': cut the planned parts and join them into one camera clip (with its transcript),
  * then make it the video's camera clip (renders, or waits). Returns { assetId, seconds, segments }.
  */
-export async function joinPlannedTakes({ db, settings, contentId, editorVersionId = null, log = () => {} }) {
+export async function joinPlannedTakes({ db, settings, contentId, editorVersionId = null, renderLimits = null, log = () => {} }) {
   if (editorVersionId) {
     if (currentVersion(db, contentId)?.id !== editorVersionId) throw conflict('The editor version changed before the join started');
     const cached = editorSource(db, contentId, editorVersionId);
@@ -370,7 +370,7 @@ export async function joinPlannedTakes({ db, settings, contentId, editorVersionI
   const plan = pkg.takePlan;
   if (!plan) throw invalid('Plan the takes first');
   assertDiskSpace(paths.data);
-  if (plan.engine === LINES_ENGINE) return joinLines({ db, settings, contentId, pkg, editorVersionId, log });
+  if (plan.engine === LINES_ENGINE) return joinLines({ db, settings, contentId, pkg, editorVersionId, renderLimits, log });
   // A point no take has would be missing from the video while the script still says it.
   const missing = plan.points.map((p, i) => (p.takeId ? null : i + 1)).filter(Boolean);
   if (missing.length === plan.points.length) throw invalid('No point has a take: record the video first');
@@ -401,7 +401,7 @@ export async function joinPlannedTakes({ db, settings, contentId, editorVersionI
   const transcript = parseTranscript({ source: joinedSource(takes, segments.map((s) => s.takeId), 'joined from the takes'), method: 'asr', clock: TRANSCRIPT_CLOCK, words: joinedWords(segments) }, { duration: joined.seconds + 0.5 });
   const meta = { transcript, ...(editorVersionId ? {editorVersionId} : {}), joinedFrom: { madeAt: nowIso(), segments: segments.map((s) => ({ sceneId: s.sceneId, takeId: s.takeId, in: s.in, out: s.out })), matched } };
   await saveJoined(db, { id, out, parts: segments.length, contentId, meta });
-  const applied = editorVersionId ? { job:editorJoinReady(db,contentId,editorVersionId,id) } : setPresenter(db, settings, contentId, { mode: 'camera', assetId: id });
+  const applied = editorVersionId ? { job:editorJoinReady(db,contentId,editorVersionId,id) } : setPresenter(db, settings, contentId, { mode: 'camera', assetId: id, renderLimits });
   return { assetId: id, seconds: joined.seconds, segments: segments.length, matched, ...applied };
 }
 
@@ -423,7 +423,7 @@ const MAX_MARKERS = 20;
  * transcript, each point's start and where the picture cuts. Its pauses are already his edit: the render does not
  * tighten them again. Returns { assetId, seconds, segments, matched, pieces, ... }.
  */
-async function joinLines({ db, settings, contentId, pkg, editorVersionId = null, log }) {
+async function joinLines({ db, settings, contentId, pkg, editorVersionId = null, renderLimits = null, log }) {
   const takeRows = Object.fromEntries(takesOf(db, contentId).map((t) => [t.id, t]));
   const { story, edit, shifts, geometry } = await planStoryJoin({ db, settings, pkg, takeRows, transcriptOf: savedTranscript, log });
   const id = newId('ast');
@@ -461,6 +461,6 @@ async function joinLines({ db, settings, contentId, pkg, editorVersionId = null,
     },
   };
   await saveJoined(db, { id, out, parts: edit.segments.length, contentId, meta });
-  const applied = editorVersionId ? { job:editorJoinReady(db,contentId,editorVersionId,id) } : setPresenter(db, settings, contentId, { mode: 'camera', assetId: id });
+  const applied = editorVersionId ? { job:editorJoinReady(db,contentId,editorVersionId,id) } : setPresenter(db, settings, contentId, { mode: 'camera', assetId: id, renderLimits });
   return { assetId: id, seconds: joined.seconds, segments: edit.segments.length, pieces: story.pieces.length, speed: edit.speed, matched, ...applied };
 }

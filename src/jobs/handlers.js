@@ -46,6 +46,7 @@ import { presenterMode } from '../content/presenter.js';
 import { makeStoryboard } from '../content/storyboard-job.js';
 import { canScanFaces, joinPlannedTakes, planJoins, scanTakeFaces, sweepAsrLeftovers, transcribeTakes } from '../content/takes-job.js';
 import { holdChainStep } from '../content/record-promise.js';
+import { limitsOf, renderSettings } from '../content/promise-limits.js';
 import { afterPlan, afterPlanChain, afterTranscribe, afterTranscribeChain, asRecordedOnError, clearAiEditWaitingReport, fileRecordingAsTake, insertAiEditWaitingReport, noteChainStopped, noteTranscribeFailed, renderAsRecorded, routesThroughAiEdit, SWITCHED_OFF } from '../content/recording-route.js';
 import { kaggleFor, kaggleForOwner } from '../cloud/accounts.js';
 import { fbVersionJob } from '../content/fb-version-job.js';
@@ -270,7 +271,7 @@ export async function maybeAutoApprove({ db, settings, contentId, log }) {
 }
 
 // quickTunnel: the temporary public link Instagram fetches carousel pictures and chosen covers through (src/publishing/quick-tunnel.js).
-export function createHandlers({ db, secrets, getSettings, quickTunnel = null, veoRuntime = null, _renderer = null, _transcribe = transcribeTakes }) {
+export function createHandlers({ db, secrets, getSettings, quickTunnel = null, veoRuntime = null, _renderer = null, _transcribe = transcribeTakes, _join = joinPlannedTakes }) {
   return {
     ...(veoRuntime?.handlers??{}),
     noop: (p) => p,
@@ -323,7 +324,7 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null, v
       enqueue(db, { type: 'takes.transcribe', payload: { contentId, auto: true, only: [filed.takeId] }, idempotencyKey: `takes.transcribe:auto:${assetId}`, maxAttempts: 1 });
       return filed;
     }),
-    'takes.transcribe': async ({ contentId, auto = false, chain = false, again = [], only = null, promise = null }, ctx) => {
+    'takes.transcribe': async ({ contentId, auto = false, chain = false, again = [], only = null, promises = null }, ctx) => {
       const settings = getSettings(); // one reading for the checks and for what is sent
       if (auto && !routesThroughAiEdit(settings, secrets)) return { renderedAsRecorded: Boolean(renderAsRecorded(db, contentId, SWITCHED_OFF, ctx.log)) };
       if (chain && !routesThroughAiEdit(settings, secrets)) {
@@ -331,7 +332,7 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null, v
         return { chainStopped: 'ai_edit_off' };
       }
       // What the page told him would be sent still holds? Else nothing goes and the video waits for him.
-      const held = chain ? holdChainStep(db, settings, secrets, { contentId, promise }, ctx.log) : null;
+      const held = chain ? holdChainStep(db, settings, secrets, { contentId, promises }, ctx.log) : null;
       if (held) return held;
       const done = await asRecordedOnError(db, contentId, auto, 'the transcription failed', ctx.log, () => _transcribe({ db, secrets, settings, contentId, again, only, log: ctx.log, heartbeat: ctx.heartbeat }))
         .catch((err) => {
@@ -349,7 +350,7 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null, v
       if (!auto && !chain) return done;
       if (auto) return { ...done, ...(await asRecordedOnError(db, contentId, true, 'the next step could not start', ctx.log, async () => afterTranscribe(db, contentId, done, ctx.log))) };
       // chain: no renderAsRecorded fallback — the job fails and the user retries manually
-      return { ...done, ...afterTranscribeChain(db, contentId, done, ctx.log, { promise }) };
+      return { ...done, ...afterTranscribeChain(db, contentId, done, ctx.log, { promises }) };
     },
     'takes.face': ({ contentId }, ctx) => scanTakeFaces({ db, contentId, log: ctx.log, heartbeat: ctx.heartbeat }),
     // Screen tutorial mode (docs/SCREEN-TUTORIAL.md): scan a screen recording on this PC (private details blurred, a
@@ -362,16 +363,15 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null, v
       if (rerender) queueScreenRerender(db, assetId);
       return { status: screen?.privacy?.status ?? null, items: screen?.privacy?.items?.length ?? 0, blurred: screen?.clean?.blurred ?? 0, stabilized: Boolean(screen?.clean?.stabilized) };
     },
-    'takes.plan': async ({ contentId, auto = false, chain = false, promise = null }, ctx) => {
+    'takes.plan': async ({ contentId, auto = false, chain = false, promises = null }, ctx) => {
+      const settings = getSettings();
       // Asked again before the plan: with the "points" engine it would send the transcripts to the AI.
-      if (auto && !routesThroughAiEdit(getSettings(), secrets)) return { renderedAsRecorded: Boolean(renderAsRecorded(db, contentId, SWITCHED_OFF, ctx.log)) };
-      if (chain && !routesThroughAiEdit(getSettings(), secrets)) {
+      if (auto && !routesThroughAiEdit(settings, secrets)) return { renderedAsRecorded: Boolean(renderAsRecorded(db, contentId, SWITCHED_OFF, ctx.log)) };
+      if (chain && !routesThroughAiEdit(settings, secrets)) {
         noteChainStopped(db, contentId, SWITCHED_OFF, ctx.log);
         return { chainStopped: 'ai_edit_off' };
       }
-      const held = chain ? holdChainStep(db, getSettings(), secrets, { contentId, promise }, ctx.log) : null;
-      if (held) return held;
-      const planned = await asRecordedOnError(db, contentId, auto, 'choosing the lines failed', ctx.log, () => planJoins({ db, secrets, settings: getSettings(), contentId, jobId: ctx.job.id, log: ctx.log }));
+      const planned = await asRecordedOnError(db, contentId, auto, 'choosing the lines failed', ctx.log, () => planJoins({ db, secrets, settings, contentId, jobId: ctx.job.id, log: ctx.log }));
       if (!auto && !chain) return planned;
       if (auto) {
         const afterResult = await asRecordedOnError(db, contentId, true, 'the join could not start', ctx.log, async () => afterPlan(db, contentId, planned, ctx.log));
@@ -379,23 +379,23 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null, v
         return { ...planned, ...afterResult };
       }
       // chain: no renderAsRecorded fallback
-      const afterResult = afterPlanChain(db, contentId, planned, ctx.log, { promise });
+      const afterResult = afterPlanChain(db, contentId, planned, ctx.log, { promises });
       if (afterResult.waitingForHim) insertAiEditWaitingReport(db, contentId, planned.undecided || planned.missing?.length || 0);
       return { ...planned, ...afterResult };
     },
-    'takes.join': ({ contentId, auto = false, chain = false, editorVersionId = null, promise = null }, ctx) => {
+    'takes.join': ({ contentId, auto = false, chain = false, editorVersionId = null, promises = null }, ctx) => {
       clearAiEditWaitingReport(db, contentId);
       if (auto && !routesThroughAiEdit(getSettings(), secrets)) return { renderedAsRecorded: Boolean(renderAsRecorded(db, contentId, SWITCHED_OFF, ctx.log)) };
       if (chain && !routesThroughAiEdit(getSettings(), secrets)) {
         noteChainStopped(db, contentId, SWITCHED_OFF, ctx.log);
         return { chainStopped: 'ai_edit_off' };
       }
-      const held = chain ? holdChainStep(db, getSettings(), secrets, { contentId, promise }, ctx.log) : null;
-      if (held) return held;
+      // The join sends nothing; the render it queues is limited by what the takes were promised (src/content/promise-limits.js).
+      const renderLimits = promises?.length ? limitsOf('take_video', promises) : null;
       // chain: no renderAsRecorded fallback on error; the video says why it stopped instead.
       return asRecordedOnError(db, contentId, auto, 'joining the lines failed', ctx.log, async () => {
         try {
-          return await joinPlannedTakes({ db, settings: getSettings(), contentId, editorVersionId, log: ctx.log });
+          return await _join({ db, settings: getSettings(), contentId, editorVersionId, renderLimits, log: ctx.log });
         } catch (err) {
           if (chain) db.run('UPDATE content_items SET state_reason = ? WHERE id = ?', `AI Edit could not join the takes: ${String(err?.message ?? err).slice(0, 200)} (Studio → AI Edit → Join to try again)`, contentId);
           throw err;
@@ -449,8 +449,9 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null, v
     // Editor 2c: a few seconds of a recording from his takes, by output time (src/content/editor-window-preview.js).
     'editor.window-preview': ({ contentId, rev, from, length }, ctx) => renderEditorWindowPreview({ db, secrets, settings: getSettings(), contentId, rev, from, length, log: ctx.log }),
     'editor.delivery': (payload) => renderEditorDelivery({db,...payload}),
-    'content.render': async ({ contentId, force = false, chain = true, local = false, versionId = null, keepRender = null }, ctx) => {
-      const settings = getSettings();
+    'content.render': async ({ contentId, force = false, chain = true, local = false, versionId = null, keepRender = null, noCloud = false, noDeepgram = false }, ctx) => {
+      // noCloud / noDeepgram: what the takes or the voice were promised (promise-limits.js): a setting switched on since cannot send them there.
+      const settings = renderSettings(getSettings(), { noDeepgram });
       // Item 2(a): animated packages use the animated render pipeline (Studio → Animated video).
       // Skip silently so no Kaggle upload is triggered. The animated render job is enqueued
       // separately by POST /api/content/:id/animated-render.
@@ -464,7 +465,7 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null, v
       }
       // Cloud rendering (Setup): the render joins the next Kaggle batch; QC starts when it comes back.
       // A metadata-only edit still reuses the last render here at once.
-      if (!reel && !local && cloudConfigured(settings, secrets) && (force || !canReuseRender(db, settings, contentId))) {
+      if (!reel && !local && !noCloud && cloudConfigured(settings, secrets) && (force || !canReuseRender(db, settings, contentId))) {
         const batchId = queueCloudRender(db, settings, contentId);
         ctx.log(`sent to cloud rendering (batch ${batchId}); the upload starts in ${settings.cloud.batchDelayMinutes} min so more videos can join`);
         return { cloud: true, batchId };

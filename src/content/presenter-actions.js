@@ -75,12 +75,12 @@ export function assertUnchanged(db, contentId, versionId, message) {
 }
 
 /** Store `pkg` as a new version and render it, or hold it while his recording is missing. */
-export function saveAndRender(db, settings, contentId, pkg, note) {
+export function saveAndRender(db, settings, contentId, pkg, note, { limits = null } = {}) {
   assertNotFinished(db, contentId);
   const v = addVersion(db, contentId, pkg, { createdBy: 'owner', note, actor: 'owner' });
   const wait = holdIfWaiting(db, settings, contentId);
   if (wait) return { versionNo: v.version_no, waitingFor: wait };
-  enqueue(db, { type: 'content.render', payload: { contentId, chain: true }, idempotencyKey: `render:${v.id}`, maxAttempts: 2 });
+  enqueue(db, { type: 'content.render', payload: { contentId, chain: true, ...(limits ?? {}) }, idempotencyKey: `render:${v.id}`, maxAttempts: 2 });
   return { versionNo: v.version_no, queued: true };
 }
 
@@ -91,7 +91,7 @@ function assetOfKind(db, id, kinds) {
   return a;
 }
 
-export function setPresenter(db, settings, contentId, { mode, assetId = null, focusY = null, background = null, studioGrade = null, backdropAssetId = null }) {
+export function setPresenter(db, settings, contentId, { mode, assetId = null, focusY = null, background = null, studioGrade = null, backdropAssetId = null, renderLimits = null }) {
   if (!PRESENTER_MODES.includes(mode)) throw invalid('Choose none, photo, camera or avatar');
   // 'animated' is in PRESENTER_MODES (package-schema.js) but is set by the animated-render pipeline,
   // not by this presenter-settings action.  PRESENTER_KIND['animated'] is undefined, so guard early.
@@ -110,7 +110,7 @@ export function setPresenter(db, settings, contentId, { mode, assetId = null, fo
   const clonedVoice = mode === 'avatar' && assetId ? parseJson(db.get('SELECT meta_json FROM assets WHERE id = ?', assetId)?.meta_json, {})?.voice === 'clone' : false;
   const look = newCameraLook(settings, pkg, mode);
   const next = applyPresenter(pkg, { mode, assetId, focusY: face, background: bg, studioGrade, clonedVoice, ...(look ? { look } : {}), ...(backdropAssetId ? { backdrop: { assetId: backdropAssetId } } : {}) }, { ownVoice: hasOwnNarration(db, contentId) });
-  return saveAndRender(db, settings, contentId, next, `Presenter: ${mode}`);
+  return saveAndRender(db, settings, contentId, next, `Presenter: ${mode}`, { limits: renderLimits });
 }
 
 /**
@@ -291,7 +291,7 @@ export function applyStockPicks(db, settings, contentId, picks) {
 }
 
 /** After you upload a recording for a video, use it straight away (new version + render). */
-export function onAssetUploaded(db, settings, asset, { focusY = null, background = null, studioGrade = null } = {}) {
+export function onAssetUploaded(db, settings, asset, { focusY = null, background = null, studioGrade = null, renderLimits = null } = {}) {
   if (!asset.content_id) return null;
   const item = getItem(db, asset.content_id);
   if (LOCKED.has(item.state) || !item.current_version_id) return null;
@@ -299,7 +299,7 @@ export function onAssetUploaded(db, settings, asset, { focusY = null, background
   if (asset.kind === 'avatar_video') return setPresenter(db, settings, asset.content_id, { mode: 'avatar', assetId: asset.id, focusY, background, studioGrade });
   if (asset.kind === 'audio_narration' && !CLIP_MODES.has(presenterMode(currentVersion(db, asset.content_id).package))) {
     const next = withDisclosures(currentVersion(db, asset.content_id).package, { syntheticVoice: false });
-    return saveAndRender(db, settings, asset.content_id, next, 'Your narration added');
+    return saveAndRender(db, settings, asset.content_id, next, 'Your narration added', { limits: renderLimits });
   }
   return null;
 }

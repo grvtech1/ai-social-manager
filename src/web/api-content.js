@@ -32,6 +32,7 @@ import { isWorking } from '../content/working.js';
 import { finishedReelOf, hasFinishedVideo, notAppliedNote, saveOwnerEdit } from '../content/finished-reel.js';
 import { recordTruth } from '../content/record-truth.js';
 import { keepWithoutSending, uploadPromise } from '../content/record-promise.js';
+import { limitsOf } from '../content/promise-limits.js';
 import { readStamp } from '../content/read-stamp.js';
 import { holdIfWaiting, onAssetUploaded, recordingNeededFor } from '../content/presenter-actions.js';
 import { noteRecordingNotStarted, queueUploadChain, routeRecording, routesThroughAiEdit, takeUploadStartsChain } from '../content/recording-route.js';
@@ -615,17 +616,17 @@ export function registerContent(router, ctx) {
     // A slow upload can outlive a setting: asked again now that the file is stored, with the same reading the work below uses. A broken promise keeps the take and starts nothing.
     const promised = uploadPromise(db, settings, secrets, { kind: q.kind, contentId: q.content_id, viaPhone: Boolean(req.viaPhone), truthKey: q.truth_key });
     if (promised.broken) {
-      keepWithoutSending(db, saved.content_id);
+      keepWithoutSending(db, saved.content_id, q.kind);
       return ok(res, { ...saved, promiseBroken: true }, 201);
     }
     const viaRecorder = q.kind === 'presenter_video' && q.via === 'recorder' && !req.viaPhone && routesThroughAiEdit(settings, secrets);
     // For a finished reel it is only kept: used, it would replace the video with an app render.
     const notApplied = notAppliedNote(db, saved);
-    const applied = notApplied ? null : (viaRecorder ? routeRecording(db, settings, saved, { focusY, background, studioGrade }) : null) ?? onAssetUploaded(db, settings, saved, { focusY, background, studioGrade });
+    const applied = notApplied ? null : (viaRecorder ? routeRecording(db, settings, saved, { focusY, background, studioGrade }) : null) ?? onAssetUploaded(db, settings, saved, { focusY, background, studioGrade, renderLimits: promised.promise ? limitsOf(q.kind, [promised.promise]) : null });
     // Takes he adds for a video on the laptop: AI Edit transcribes, chooses and joins them by itself (from the phone
     // they wait for the laptop, as a Studio recording does).
     const take = { kind: q.kind, contentId: saved.content_id, viaPhone: req.viaPhone };
-    const chain = !notApplied && takeUploadStartsChain(db, settings, secrets, take) ? queueUploadChain(db, saved.content_id, { takeId: saved.id, promise: promised.promise }) : null;
+    const chain = !notApplied && takeUploadStartsChain(db, settings, secrets, take) ? queueUploadChain(db, saved.content_id, { takeId: saved.id, promise: promised.promise ?? promised.now }) : null;
     // A video started from his recording (P1C) whose chain does not start says what to do, here and on the video.
     const waits = chain || notApplied ? null : noteRecordingNotStarted(db, settings, secrets, take);
     ok(res, { ...saved, applied, ...(notApplied ? { notApplied } : {}), ...(stamp.note ? { narrationNote: stamp.note } : {}), ...(chain ? { aiEditStarts: chain.run_after } : {}), ...(waits ? { aiEditWaits: waits } : {}) }, 201);
