@@ -21,6 +21,7 @@ export function createUploadPart({ calls, id, redraw, reload, now = () => Date.n
   let bad = false;
   let held = null; // a file kept after "a setting changed" (never sent)
   let reading = false;
+  let heldBack = false; // saved but not sent (a setting changed during the upload): the page that follows says where it would go now
 
   async function readTruth() {
     if (reading) return holder.keys();
@@ -36,6 +37,7 @@ export function createUploadPart({ calls, id, redraw, reload, now = () => Date.n
     if (busy || !file) return;
     busy = true; say = ''; bad = false; redraw();
     const out = await uploadRecording({ calls, id, file, consent, truth: holder, now: now() });
+    heldBack = out.state === 'held';
     busy = false; consent = false; say = out.text; bad = out.bad; held = out.held ?? null; // his tick is per file and per note: the next send needs a fresh one
     if (out.refresh) await readTruth();
     if (out.response || out.reload) {
@@ -49,7 +51,7 @@ export function createUploadPart({ calls, id, redraw, reload, now = () => Date.n
     page(s) {
       const noTake = s.mode === 'noTake';
       const known = truthOf(truth).known;
-      const where = !noTake ? '' : truth === undefined ? html`<p class="rec-hint" role="status">${UP.checking}</p>` : sendsView({ source: 'camera', truth, id, screen: 'edit', domId: 'e-sends' });
+      const where = !noTake && !heldBack ? '' : truth === undefined ? html`<p class="rec-hint" role="status">${UP.checking}</p>` : sendsView({ source: 'camera', truth, id, screen: 'edit', domId: 'e-sends' });
       return {
         busy, say, bad, consent, where, held: held?.name ?? '', ready: known,
         recheck: noTake && truth !== undefined && !known,

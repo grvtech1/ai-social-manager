@@ -86,7 +86,7 @@ export function statePageView({ mode, reason = '', busy = false, say = '', bad =
     return html`<div class="board-state estate"><span>${E.noTake}</span>${where}${recheck ? html`<button type="button" class="btn sm" data-check-truth>${E.checkAgain}</button>` : ''}${tick}${send}${id ? html`<a class="btn" href="#/record/${encodeURIComponent(id)}">${ENTRY.edit}</a>` : ''}${note}</div>`;
   }
   if (mode === 'waiting') {
-    return html`<div class="board-state estate"><span>${reason || E.waiting}</span><button type="button" class="btn sm" data-check>${E.checkAgain}</button>${note}</div>`;
+    return html`<div class="board-state estate"><span>${reason || E.waiting}</span>${where}<button type="button" class="btn sm" data-check>${E.checkAgain}</button>${note}</div>`;
   }
   return html`<div class="board-state estate"><span>${E.notLines}</span><a class="btn sm" href="#/videos">${E.back}</a></div>`;
 }

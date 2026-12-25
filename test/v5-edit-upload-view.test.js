@@ -44,3 +44,10 @@ test('after "a setting changed" the same file is offered again by its name; the 
 test('a file name is escaped', () => {
   assert.doesNotMatch(page({ where: where(), consent: true, held: '<img src=x>.mp4' }), /<img src=x>/);
 });
+
+test('the waiting page can carry the same sentence (after a take was kept but not sent)', () => {
+  const out = String(statePageView({ mode: 'waiting', reason: 'A setting changed.', where: where() }));
+  assert.match(out, /id="e-sends"/);
+  assert.ok(out.indexOf('A setting changed.') < out.indexOf('id="e-sends"'));
+  assert.match(out, /data-check/);
+});

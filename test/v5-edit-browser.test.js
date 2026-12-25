@@ -706,7 +706,7 @@ describe('v5 Edit in the browser', { skip }, () => {
     assert.deepEqual(errors, []);
   });
 
-  it('upload: off until he ticks "This is me"; then his file is sent and the page says it is being transcribed', async () => {
+  it('upload: off until he ticks "This is me"; then his file is sent with the key it showed and the page says what the server did (here: saved, not started, Kaggle is off)', async () => {
     await openEdit(ids.upload, 1440, 900, 'document.querySelector(".estate") !== null');
     assert.equal(await evalJs('document.getElementById("e-file").disabled'), true);
     await click('#e-consent');
@@ -714,8 +714,8 @@ describe('v5 Edit in the browser', { skip }, () => {
     const { root: docRoot } = await send('DOM.getDocument', {});
     const { nodeId } = await send('DOM.querySelector', { nodeId: docRoot.nodeId, selector: '#e-file' });
     await send('DOM.setFileInputFiles', { nodeId, files: [ids.takeFile] });
-    await wait('document.querySelector(".estate")?.textContent.includes("Uploaded. Your recording is being transcribed.")', 30_000);
-    assert.doesNotMatch(await evalJs('document.querySelector(".estate").textContent'), /Could not upload/);
+    await wait('document.querySelector(".estate")?.textContent.includes("Saved, but not started.")', 30_000);
+    assert.doesNotMatch(await evalJs('document.querySelector(".estate").textContent'), /Could not upload|is being transcribed/);
     assert.deepEqual(errors, []);
   });
 
