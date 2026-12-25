@@ -4,6 +4,8 @@ const enc = encodeURIComponent;
 
 export const loadTopics = (api, status = 'candidate') => api('GET', `/api/topics?status=${status}`);
 export const loadRuns = (api) => api('GET', '/api/research/runs');
+/** The videos, for their topic_id: a story that already became a video says so. */
+export const loadVideos = (api) => api('GET', '/api/content');
 export const runResearch = (api) => api('POST', '/api/research/run');
 
 /**
@@ -51,3 +53,4 @@ export const createSource = (api, body) => api('POST', '/api/sources', body);
 export const deleteSource = (api, id) => api('DELETE', `/api/sources/${enc(id)}`);
 
 export const loadStrong = (api) => api('GET', '/api/topics/strong');
+export const TOPICS_CAP = 200; // GET /api/topics returns at most this many (src/web/api-content.js)

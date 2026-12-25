@@ -1,0 +1,73 @@
+// App v5 Ideas, Today: the board and the "Paste a link" strip under it. Browser wiring only; the rules are in the *.model.js files.
+import { fmt } from '../../strings/en.js';
+import { IDEAS as W } from '../../strings/en.ideas.js';
+import { PART } from './board.model.js';
+import { linkRequest } from './forms.model.js';
+import { addLink } from './ideas.api.js';
+import { pasteView } from './paste.view.js';
+import { toStory } from './story.model.js';
+import { boardView, failedView, loadingView } from './today.view.js';
+
+const BLANK = Object.freeze({ url: '', official: false, title: '', summary: '', needWords: false, busy: false, say: '', bad: false, foundId: '' });
+/** The server's own words for "I could not read that page". */
+const UNREADABLE = /could not be read automatically/i;
+const SEEN = /already in the evidence list/i;
+
+export function createTodayTab(ctx) {
+  let shown = PART;
+  let paste = BLANK;
+
+  const set = (patch) => { paste = Object.freeze({ ...paste, ...patch }); ctx.redraw(); };
+  const found = () => {
+    const topic = paste.foundId ? ctx.data().topics?.find((t) => t.id === paste.foundId) : null;
+    return topic ? toStory(topic, { now: ctx.now(), videoId: ctx.videos().get(topic.id) ?? null }) : null;
+  };
+
+  async function read() {
+    if (paste.busy) return;
+    const request = linkRequest(paste);
+    if (!request.ok) { set({ say: request.problem === 'words' ? W.paste.wordsShort : W.paste.bad, bad: true, foundId: '' }); return; }
+    set({ busy: true, say: '', bad: false, foundId: '' });
+    try {
+      const evidence = await addLink(ctx.api, request.body);
+      await ctx.reloadTopics();
+      if (!ctx.alive()) return;
+      const topic = ctx.data().topics?.find((t) => (t.evidenceIds ?? []).includes(evidence?.id));
+      set({ ...BLANK, foundId: topic?.id ?? '', say: topic ? '' : W.paste.foundNoTopic });
+      ctx.say(topic ? W.paste.found : W.paste.foundNoTopic);
+    } catch (err) {
+      if (!ctx.alive()) return;
+      const why = err?.message ?? String(err);
+      if (UNREADABLE.test(why)) set({ busy: false, needWords: true, say: W.paste.needWords, bad: true });
+      else set({ busy: false, say: SEEN.test(why) ? W.paste.seen : fmt(W.paste.failed, { why }), bad: true });
+    }
+  }
+
+  return Object.freeze({
+    body() {
+      const { topics, error, drafts } = ctx.data();
+      if (error) return failedView(error);
+      if (!topics) return loadingView();
+      return boardView(ctx.board(), { ...ctx.ui(), shown, drafts: drafts?.drafts });
+    },
+    extra: () => (ctx.data().topics ? pasteView({ ...paste, found: found() }, ctx.ui()) : ''),
+    click(act, el) {
+      if (act === 'more') { shown += PART; ctx.redraw(); return true; }
+      return false;
+    },
+    input(el) {
+      const form = el.closest('[data-form="paste"]');
+      if (!form) return false;
+      // kept as he types, with no redraw: a redraw would move his cursor
+      paste = Object.freeze({ ...paste, [el.name]: el.type === 'checkbox' ? el.checked : el.value });
+      return true;
+    },
+    submit(name) {
+      if (name !== 'paste') return false;
+      read();
+      return true;
+    },
+    /** "Read its news first" on Trending: the link is filled in for him to check before he presses. */
+    fill(url) { paste = Object.freeze({ ...BLANK, url }); shown = PART; },
+  });
+}
