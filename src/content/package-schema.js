@@ -10,6 +10,20 @@ export const MEDIA_LABELS = ['Real screen recording', 'Real screenshot', 'Illust
 
 const text = (max) => z.string().trim().min(1).max(max);
 const opt = (max) => z.string().trim().max(max).optional();
+
+// A hand-made caption tied to the source words it stands on (src/edit/caption-anchors.js): the point, the take, the first and
+// last saved word, the span's times (transcript clock), the words as heard (to find them in another take) and his lead / lag
+// in seconds. `review`: the app could not keep it on its words without doubt; it is listed for him to check.
+export const captionAnchorSchema = z.object({
+  sceneId: text(12), takeId: text(60), firstWord: z.number().int().min(0).max(12000), lastWord: z.number().int().min(0).max(12000),
+  from: z.number().min(0).max(36000), to: z.number().min(0).max(36000), heard: z.string().max(300),
+  lead: z.number().min(-5).max(5), lag: z.number().min(-5).max(5), review: z.literal(true).optional(),
+}).strict().refine(a => a.lastWord >= a.firstWord && a.to > a.from, 'A caption anchor names a run of words');
+const cueShape = { id: opt(60), start: z.number().min(0).max(36000), end: z.number().min(0).max(36000), text: text(400) };
+const endsAfterStart = [c => c.end > c.start, 'A caption must end after it starts'];
+/** A caption as a client may send it (no anchor: the server writes that). */
+export const captionCueInput = z.object(cueShape).strict().refine(...endsAfterStart);
+const captionCue = z.object({ ...cueShape, anchor: captionAnchorSchema.optional() }).strict().refine(...endsAfterStart);
 const mixLevel = ({ min, max }) => z.number().finite().min(min).max(max).optional();
 
 export const visualSchema = z.discriminatedUnion('type', [
@@ -474,7 +488,7 @@ export const packageSchema = z.object({
   }),
   // Per-video card style override: 'auto' defers to Setup's topic-based map, else the explicit choice.
   cardStyle: z.enum(['auto', 'blue', 'pink', 'neo']).optional(),
-  editNotes: z.array(z.object({code:z.enum(['split_sentence','reused_visual','split_source']),sceneId:text(12),message:text(300)}).strict()).max(50).optional(),
+  editNotes: z.array(z.object({code:z.enum(['split_sentence','reused_visual','split_source','caption_review']),sceneId:text(12),message:text(300)}).strict()).max(50).optional(),
   // Per-project controls used by the editor. Settings outside this allowlist never enter a draft.
   editSettings: z.object({
     captions: z.object({
@@ -485,7 +499,7 @@ export const packageSchema = z.object({
       highlightStyle: z.enum(['colour', 'underline', 'highlighter', 'box', 'none']).optional(),
       kinetic: z.object({ variant: z.enum(['word', 'phrase']) }).strict().optional(),
       position: z.object({x:z.number().min(0).max(1),y:z.number().min(0).max(1),scale:z.number().min(0.5).max(1.5)}).strict().optional(),
-      cues: z.array(z.object({ id: opt(60), start: z.number().min(0).max(36000), end: z.number().min(0).max(36000), text: text(400) }).strict().refine(c => c.end > c.start, 'A caption must end after it starts')).max(2000).optional(),
+      cues: z.array(captionCue).max(2000).optional(),
     }).strict().optional(),
     music: z.object({ enabled: z.boolean().optional(), assetId: z.string().max(60).nullable().optional(), volumeDb: z.number().min(-60).max(0).optional(), fadeIn: z.number().min(0).max(10).optional(), fadeOut: z.number().min(0).max(10).optional(), mute: z.boolean().optional() }).strict().optional(),
     sfx: z.object({ enabled: z.boolean().optional(), volumeDb: z.number().min(-60).max(0).optional(), fadeIn: z.number().min(0).max(10).optional(), fadeOut: z.number().min(0).max(10).optional(), mute: z.boolean().optional() }).strict().optional(),
@@ -554,7 +568,8 @@ export function validatePackage(pkg) {
     for (const cid of s.claimIds) if (!claimIds.has(cid)) issues.push({ path: `scenes.${s.id}`, message: `references unknown claim ${cid}` });
   }
   if (p.scenes[0].role !== 'hook') issues.push({ path: 'scenes.0', message: 'the first scene must be the hook' });
-  const cues = p.editSettings?.captions?.cues ?? [];
+  // An anchored cue's start and end are its last known time, not a timeline (the projection puts it on its words): only plain cues are ordered.
+  const cues = (p.editSettings?.captions?.cues ?? []).filter(c => !c.anchor);
   if (cues.some((cue, i) => i && cue.start < cues[i - 1].end)) issues.push({path:'editSettings.captions.cues',message:'caption cues must be ordered without overlap'});
   for (const [key,idKey] of [['takeExcludes','takeId'],['lineChoices','lineId'],['wordCuts','takeId']]) {
     const ids = (p.takePlan?.[key] ?? []).map(x => x[idKey]);

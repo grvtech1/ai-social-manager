@@ -1,7 +1,8 @@
 // Pure, validated editor commands. A gesture changes a draft only: no queue, disk or network work.
 import { z } from 'zod';
 import { decideLine } from './story-plan.js';
-import { INSERT_LOOKS, packageSchema, validatePackage } from './package-schema.js';
+import { INSERT_LOOKS, captionCueInput, packageSchema, validatePackage } from './package-schema.js';
+import { anchorSaved, assertCuesFollow } from './caption-follow.js';
 import { applyWordCut } from './edit-words.js';
 import { assertNoInsertOnLine, clearInsert, setInsert } from './edit-inserts.js';
 import { canonicalJson } from '../core/util.js';
@@ -21,7 +22,7 @@ export const MAX_WORD_INDEX = 12000;
 const wordIndex = z.number().int().min(0).max(MAX_WORD_INDEX);
 const range = z.object({ from: number.min(0).max(36000), to: number.min(0).max(36000) }).strict().refine(r => r.to > r.from, 'An excluded range ends after it starts');
 const settings = packageSchema.shape.editSettings.unwrap().shape;
-const captions = settings.captions.unwrap().extend({ cues: settings.captions.unwrap().shape.cues.nullable() });
+const captions = settings.captions.unwrap().extend({ cues: z.array(captionCueInput).max(2000).nullable().optional() });
 const meaningful = (schema) => schema.refine(o => Object.keys(o).length > 1, 'Name a control to change');
 export const editorCommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('point.move'), sceneId: sid, toIndex: z.number().int().min(0).max(9) }).strict(),
@@ -123,13 +124,13 @@ export function applyEditorCommand(project, input, context = {}) {
     case 'insert.set': pkg = setInsert(pkg, command, context); break;
     case 'insert.clear': pkg = clearInsert(pkg, command, context); break;
     case 'speed.range':
-      if (pkg.editSettings?.captions?.cues?.length) throw invalid('Reset custom caption timings before changing the speed of a part');
+      assertCuesFollow(pkg, 'Reset custom caption timings before changing the speed of a part');
       pkg.takePlan = applySpeedRange(plan(pkg), command, context);
       break;
     case 'mix.set': pkg = setMix(pkg, command); break; // editor 3b
     case 'caption.place': pkg = placeCaptions(pkg, command); break; // editor 3a
     case 'point.move': {
-      if(pkg.editSettings?.captions?.cues?.length)throw invalid('Reset custom caption timings before changing the point order');
+      assertCuesFollow(pkg, 'Reset custom caption timings before changing the point order');
       const { index } = point(pkg, command.sceneId);
       if (command.toIndex >= pkg.scenes.length) throw invalid('Move the point inside this project');
       if (index === command.toIndex) break;
@@ -141,7 +142,7 @@ export function applyEditorCommand(project, input, context = {}) {
       break;
     }
     case 'point.remove': {
-      if(pkg.editSettings?.captions?.cues?.length)throw invalid('Reset custom caption timings before removing a point');
+      assertCuesFollow(pkg, 'Reset custom caption timings before removing a point');
       const { index } = point(pkg, command.sceneId);
       if (index === 0) throw invalid('The hook stays first');
       if (pkg.scenes.length <= 3) throw invalid('A project keeps at least three points');
@@ -255,7 +256,10 @@ export function applyEditorCommand(project, input, context = {}) {
       const previous = pkg.editSettings.captions ?? {};
       const value = { ...previous, ...patch };
       if (cues === null) delete value.cues;
-      else if (cues !== undefined) value.cues = cues;
+      else if (cues !== undefined) {
+        if (new Set(cues.flatMap((c) => (c.id ? [c.id] : []))).size !== cues.filter((c) => c.id).length) throw invalid('Each caption needs its own id');
+        value.cues = anchorSaved(previous.cues ?? [], cues, context.captionAnchoring);
+      }
       const ordered = value.cues ?? [];
       if (ordered.some((c,i) => i > 0 && c.start < ordered[i - 1].end)) throw invalid('Caption cues must be ordered without overlap');
       pkg.editSettings.captions = value;

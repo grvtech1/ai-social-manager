@@ -79,3 +79,19 @@ export function wordPlaces(plan, index) {
 /** A command on a project (the real pure command). */
 export const run = (project, command, context = {}) => applyEditorCommand(project, command, context).project;
 export const context = () => ({ takeWords: WORDS, takeLimit: SECONDS, takeSources: [{ id: TAKE, words: WORDS }] });
+
+/** Three hand-made cues on points s2, s3 and s4, the middle one corrected ("OpenAI") and retimed; and the clip they were read from. */
+export async function made(pkg = makePackage()) {
+  const plan = await planJoin(pkg);
+  const on = (a, b, text, lead = 0, lag = 0) => ({ start: wordPlaces(plan, wordIndex(a))[0].start + lead, end: wordPlaces(plan, wordIndex(b))[0].end + lag, text });
+  const cues = [on('Water', 'root', 'Water reaches every hungry root'), on('OpenAI', 'model', 'OpenAI released another model', -0.15, 0.25), on('Gardens', 'always', 'Gardens need patience always')];
+  return { plan, cues, anchoring: { clip: plan.clip, wordsByTake: { [TAKE]: WORDS } } };
+}
+
+/** The project after captions.set on those cues: every cue anchored. */
+export async function anchoredProject(pkg = makePackage()) {
+  const m = await made(pkg);
+  const project = applyEditorCommand({ package: structuredClone(pkg) }, { type: 'captions.set', cues: m.cues }, { captionAnchoring: m.anchoring }).project;
+  return { ...m, project };
+}
+export const cuesOf = (project) => project.package.editSettings?.captions?.cues ?? [];
