@@ -1,4 +1,6 @@
 // App v5 Ideas: the other views as pure data: trending, other channels, all topics, sources and research runs. Pure: no DOM, no network.
+import { fmt } from '../../strings/en.js';
+import { IDEAS as W } from '../../strings/en.ideas.js';
 import { toStory } from './story.model.js';
 
 const HOUR = 3_600_000;
@@ -68,4 +70,22 @@ export function researchState(runs) {
   if (last.status === 'running') return Object.freeze({ state: 'running', at: last.started_at, found: 0, failed: 0, why: '' });
   if (last.status === 'failed') return Object.freeze({ state: 'failed', at, found: 0, failed: 0, why: str(last.error).split('\n')[0].slice(0, 160) });
   return Object.freeze({ state: 'done', at, found: Number(last.stats?.topicsCreated) || 0, failed: last.stats?.failedSources?.length ?? 0, why: '' });
+}
+
+/** What a finished "Write new ideas" job really did, in words: { say, bad }. */
+export function refillOutcome(result, now = Date.now()) {
+  const D = W.drafts;
+  if (result?.skipped) {
+    const why = String(result.skipped);
+    if (/AI provider/i.test(why)) return { say: D.noAi, bad: true };
+    if (/stored evidence/i.test(why)) return { say: D.noNews, bad: true };
+    return { say: fmt(D.noneWritten, { why }), bad: true };
+  }
+  if (result?.quotaDeferred) {
+    const hours = Math.max(1, Math.ceil((Date.parse(result.retryAfter) - now) / HOUR));
+    if (!Number.isFinite(hours)) return { say: D.askLater, bad: false };
+    return { say: hours === 1 ? D.quotaHour : fmt(D.quotaHours, { n: hours }), bad: false };
+  }
+  if (result?.retryDeferred) return { say: D.retrySoon, bad: false };
+  return { say: D.askDone, bad: false };
 }

@@ -2,9 +2,12 @@
 import { fmt } from '../../strings/en.js';
 import { IDEAS as W } from '../../strings/en.ideas.js';
 import { createRedraw } from '../../core/redraw.js';
+import { lostReply } from '../../core/write-guard.js';
 import { draftsView, ownFormView } from './drafts.view.js';
 import { ownIdea } from './forms.model.js';
-import { addIdea, approveDraft, askForDrafts, loadDrafts, loadJob, rejectDraft } from './ideas.api.js';
+import { addIdea, approveDraft, askForDrafts, loadDrafts, rejectDraft } from './ideas.api.js';
+import { createJobWatch, jobError } from './job-watch.js';
+import { refillOutcome } from './lists.model.js';
 
 const D = W.drafts;
 const EVERY_MS = 3_000;
@@ -13,12 +16,11 @@ const LOOKS = 100; // 5 minutes, then he is told to come back
 export function createDraftsTab(ctx) {
   let ui = { asking: false, busy: '', say: '', bad: false };
   let form = null; // { values, problem, say, busy } while his own idea is open
-  let timer = null;
+  let lost = ''; // the title whose save got no answer
   let slot = null;
   let drawForm = null;
 
   const set = (patch) => { ui = { ...ui, ...patch }; ctx.redraw(); };
-  const stop = () => { if (timer !== null) ctx.timers.clearTimeout(timer); timer = null; };
 
   async function read() {
     try {
@@ -30,25 +32,24 @@ export function createDraftsTab(ctx) {
     }
   }
 
-  function follow(jobId, looks = 0) {
-    timer = ctx.timers.setTimeout(async () => {
-      timer = null;
-      let job = null;
-      try { job = (await loadJob(ctx.api, jobId))?.job ?? null; } catch { /* a lost look is not the end of the job: look again */ }
-      if (!ctx.alive()) return;
-      if (job?.status === 'done' || job?.status === 'succeeded') { await read(); set({ asking: false, say: D.askDone, bad: false }); ctx.say(D.askDone); return; }
-      if (job?.status === 'failed' || job?.status === 'cancelled') { set({ asking: false, say: fmt(D.askFailed, { why: `${job.last_error ?? ''}`.split('\n')[0].replace(/\.?$/, '.') }), bad: true }); return; }
-      if (job?.status === 'deferred' || looks >= LOOKS) { set({ asking: false, say: D.askLater, bad: false }); return; }
-      follow(jobId, looks + 1);
-    }, EVERY_MS);
+  /** The job ended: new ideas, or why none were written. */
+  async function asked(end, job) {
+    if (end === 'failed') { set({ asking: false, say: fmt(D.askFailed, { why: jobError(job) }), bad: true }); return; }
+    if (end !== 'done') { set({ asking: false, say: D.askLater, bad: false }); return; }
+    await read();
+    if (!ctx.alive()) return;
+    const { say, bad } = refillOutcome(job.result, ctx.now());
+    set({ asking: false, say, bad });
+    ctx.say(say);
   }
+  const watch = createJobWatch(ctx, { every: EVERY_MS, looks: LOOKS, onEnd: asked });
 
   async function ask() {
     if (ui.asking) return;
     set({ asking: true, say: '', bad: false });
     try {
       const job = await askForDrafts(ctx.api);
-      if (ctx.alive()) follow(job?.id);
+      if (ctx.alive()) watch.start(job?.id);
     } catch (err) {
       if (ctx.alive()) set({ asking: false, say: fmt(D.askFailed, { why: `${err?.message ?? err}`.replace(/\.?$/, '.') }), bad: true });
     }
@@ -65,36 +66,53 @@ export function createDraftsTab(ctx) {
       ctx.say(done);
       if (call === approveDraft) await ctx.reloadTopics();
     } catch (err) {
+      await read(); // it may be gone or decided already, or the answer was lost: show what is there now
       if (ctx.alive()) set({ busy: '', say: fmt(D.failed, { why: err?.message ?? String(err) }), bad: true });
     }
   }
 
+  /** Is an idea with this title among his topics now? */
+  async function arrived(title) {
+    try { await ctx.reloadTopics(); } catch { return false; }
+    return (ctx.data().topics ?? []).some((t) => t.title === title);
+  }
+  async function added() {
+    await read();
+    if (!ctx.alive()) return;
+    form = null;
+    lost = '';
+    set({ say: D.ownSaved, bad: false });
+    ctx.say(D.ownSaved);
+    ctx.focus('own');
+  }
   async function save() {
     if (form.busy) return;
     const made = ownIdea(form.values, ctx.data().settings ?? {});
     if (!made.ok) { form = { ...form, problem: made.field, say: '' }; ctx.redraw(); ctx.focus(`own:${made.field}`); return; }
     form = { ...form, problem: '', say: '', busy: true };
     ctx.redraw();
+    const { title } = made.idea;
     try {
-      await addIdea(ctx.api, made.idea);
-      await ctx.reloadTopics();
-      await read();
-      if (!ctx.alive()) return;
-      form = null;
-      set({ say: D.ownSaved, bad: false });
-      ctx.say(D.ownSaved);
-      ctx.focus('own');
+      // after a lost answer, look before sending: the laptop may have taken it
+      if (!(lost === title && await arrived(title))) {
+        await addIdea(ctx.api, made.idea);
+        await ctx.reloadTopics();
+      }
+      await added();
     } catch (err) {
+      const unsure = lostReply(err);
+      if (unsure && await arrived(title)) { await added(); return; }
       if (!ctx.alive()) return;
+      if (unsure) lost = title;
       const issues = Array.isArray(err?.details) ? ` ${err.details.filter((d) => typeof d === 'string').join('. ')}` : '';
-      form = { ...form, busy: false, say: fmt(D.ownRefused, { why: `${err?.message ?? err}${issues}` }) };
+      form = { ...form, busy: false, say: unsure ? D.ownLost : fmt(D.ownRefused, { why: `${err?.message ?? err}${issues}` }) };
       ctx.redraw();
     }
   }
 
   return Object.freeze({
-    open() { read(); },
-    close: stop,
+    open() { read(); watch.resume(); },
+    close: watch.pause,
     body: () => draftsView(ctx.data().drafts ?? null, ui),
     /** The form has its own slot inside the view, so a list that changes under it never takes away what he is typing. */
     after(root) {

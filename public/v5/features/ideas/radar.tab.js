@@ -2,6 +2,7 @@
 import { fmt } from '../../strings/en.js';
 import { IDEAS as W } from '../../strings/en.ideas.js';
 import { addTopic, loadChannels, loadTrending, makePicturePost, refreshChannels, refreshTrending, useChannelTopic } from './ideas.api.js';
+import { createJobWatch, jobError } from './job-watch.js';
 import { channelRows, trendingRows } from './lists.model.js';
 import { channelsView, trendingView } from './radar.view.js';
 
@@ -12,10 +13,8 @@ const why = (err) => `${err?.message ?? err}`.replace(/\.?$/, '.');
 export function createTrendingTab(ctx) {
   let raw = null;
   let ui = { looking: false, say: '', bad: false, picture: '' };
-  let timer = null;
 
   const set = (patch) => { ui = { ...ui, ...patch }; ctx.redraw(); };
-  const stop = () => { if (timer !== null) ctx.timers.clearTimeout(timer); timer = null; };
   const read = async () => {
     try {
       const next = await loadTrending(ctx.api);
@@ -26,23 +25,21 @@ export function createTrendingTab(ctx) {
       return null;
     }
   };
-  function follow(before, looks) {
-    timer = ctx.timers.setTimeout(async () => {
-      timer = null;
-      const next = await read();
-      if (!ctx.alive()) return;
-      if (next?.fetchedAt && next.fetchedAt !== before) { set({ looking: false }); ctx.reloadTopics(); return; }
-      if (looks >= LOOKS) { set({ looking: false, say: W.trending.slow, bad: false }); return; }
-      follow(before, looks + 1);
-    }, EVERY_MS);
+  async function looked(end, job) {
+    if (end === 'failed') { set({ looking: false, say: fmt(W.trending.lookFailed, { why: jobError(job) }), bad: true }); return; }
+    if (end !== 'done') { set({ looking: false, say: W.trending.slow, bad: false }); return; }
+    await read();
+    if (!ctx.alive()) return;
+    set({ looking: false });
+    ctx.reloadTopics();
   }
+  const watch = createJobWatch(ctx, { every: EVERY_MS, looks: LOOKS, onEnd: looked });
   async function look() {
     if (ui.looking) return;
-    const before = raw?.fetchedAt ?? null;
     set({ looking: true, say: '', bad: false });
     try {
-      await refreshTrending(ctx.api);
-      if (ctx.alive()) follow(before, 0);
+      const job = await refreshTrending(ctx.api);
+      if (ctx.alive()) watch.start(job?.id);
     } catch (err) {
       if (ctx.alive()) set({ looking: false, say: fmt(W.trending.lookFailed, { why: why(err) }), bad: true });
     }
@@ -69,8 +66,8 @@ export function createTrendingTab(ctx) {
   }
 
   return Object.freeze({
-    open() { read(); },
-    close: stop,
+    open() { read(); watch.resume(); },
+    close: watch.pause,
     body: () => trendingView(raw ? trendingRows(raw, ctx.now()) : null, { ...ctx.ui(), ...ui, now: ctx.now() }),
     click(act, el) {
       if (act === 'look') { look(); return true; }
@@ -85,10 +82,8 @@ export function createTrendingTab(ctx) {
 export function createChannelsTab(ctx) {
   let raw = null;
   let ui = { looking: false, say: '', bad: false, used: new Set() };
-  let timer = null;
 
   const set = (patch) => { ui = { ...ui, ...patch }; ctx.redraw(); };
-  const stop = () => { if (timer !== null) ctx.timers.clearTimeout(timer); timer = null; };
   async function read() {
     try {
       const next = await loadChannels(ctx.api);
@@ -97,14 +92,20 @@ export function createChannelsTab(ctx) {
       if (ctx.alive()) { raw = raw ?? { videos: [], channels: [], keyConfigured: false }; set({ say: fmt(W.channels.lookFailed, { why: why(err) }), bad: true }); }
     }
   }
+  async function looked(end, job) {
+    if (end === 'failed') { set({ looking: false, say: fmt(W.channels.lookFailed, { why: jobError(job) }), bad: true }); return; }
+    await read();
+    if (ctx.alive()) set({ looking: false, say: end === 'done' ? '' : W.channels.looking });
+  }
+  const watch = createJobWatch(ctx, { every: EVERY_MS, looks: LOOKS, onEnd: looked });
   async function look() {
     if (ui.looking) return;
     set({ looking: true, say: '', bad: false });
     try {
-      await refreshChannels(ctx.api);
+      const job = await refreshChannels(ctx.api);
       if (!ctx.alive()) return;
       set({ say: W.channels.looking });
-      timer = ctx.timers.setTimeout(async () => { timer = null; await read(); if (ctx.alive()) set({ looking: false, say: '' }); }, EVERY_MS * 4);
+      watch.start(job?.id);
     } catch (err) {
       if (ctx.alive()) set({ looking: false, say: fmt(W.channels.lookFailed, { why: why(err) }), bad: true });
     }
@@ -122,8 +123,8 @@ export function createChannelsTab(ctx) {
   }
 
   return Object.freeze({
-    open() { read(); },
-    close: stop,
+    open() { read(); watch.resume(); },
+    close: watch.pause,
     body: () => channelsView(raw ? { rows: channelRows(raw.videos, ctx.now()), channels: raw.channels ?? [], keyConfigured: raw.keyConfigured } : null, ui),
     click(act, el) {
       if (act === 'look') { look(); return true; }
