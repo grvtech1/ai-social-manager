@@ -29,7 +29,7 @@ ${field('f-notes', F.notes, html`<textarea class="cal-in" rows="3" maxlength="60
 }
 
 /** The question before an unsaved edit is thrown away: Keep editing is the first button and the one that has the focus. */
-export const leaveQuestion = () => html`<div class="cal-ask" role="alertdialog" aria-labelledby="ask-h" aria-describedby="ask-l"><h4 id="ask-h">${F.leaveTitle}</h4><p id="ask-l">${F.leaveLine}</p><div class="cal-acts"><button type="button" class="btn k" data-act="leave-keep" id="ask-keep">${F.leaveKeep}</button><button type="button" class="btn" data-act="leave-go">${F.leaveGo}</button></div></div>`;
+export const leaveQuestion = () => html`<div class="cal-ask" role="alertdialog" aria-labelledby="ask-h" aria-describedby="ask-l"><h4 id="ask-h">${F.leaveTitle}</h4><p id="ask-l">${F.leaveLine}</p><div class="cal-acts"><button type="button" class="btn k" data-act="leave-cancel" id="ask-keep">${F.leaveKeep}</button><button type="button" class="btn" data-act="leave-go">${F.leaveGo}</button></div></div>`;
 
 /** ui = { topics: { state: 'loading' | 'ready' | 'failed', list?, why? }, busy?, formSay? }. */
 export function topicForm(p, ui = {}) {

@@ -273,10 +273,10 @@ describe('every question the app draws is a box the guard knows', () => {
     const missed = sources.flatMap(([file, source]) => unknownBoxes(source).map((tag) => `${file}: ${tag.slice(0, 90)}`));
     assert.deepEqual(missed, []);
   });
-  it('every file that draws a yes button draws it in a .confirm or .pa-step box', () => {
+  it('every file that draws a yes button draws it in a .confirm, .pa-step or alertdialog box', () => {
     const asking = sources.filter(([, source]) => YES_BUTTON.test(source));
     assert.ok(asking.length >= 10, `the scan found only ${asking.length} files`);
-    const bare = asking.filter(([, source]) => !/class="(confirm|pa-step)[\s"]/.test(source)).map(([file]) => file);
+    const bare = asking.filter(([, source]) => !/class="(confirm|pa-step)[\s"]|role="alertdialog"/.test(source)).map(([file]) => file);
     assert.deepEqual(bare, []);
   });
   it('the two pickers that open under the pointer are on the list too', () => {

@@ -190,6 +190,6 @@ test('a day with an unsaved edit keeps the typed words in the form, and the ques
   assert.match(s(editForm(p, { values: { title: 'Typed', hook: '', date: '2026-12-25', status: 'planned', notes: '' } })), /value="Typed"/);
   const asking = s(dayView(day(build({ plans: [slot('s', '2026-12-25')] }), '2026-12-25'), { editing: 's', asking: true }, {}));
   assert.match(asking, /role="alertdialog"/);
-  assert.match(asking, /data-act="leave-keep"[^>]*>Keep editing</);
+  assert.match(asking, /data-act="leave-cancel"[^>]*>Keep editing</);
   assert.match(asking, /data-act="leave-go"[^>]*>Leave and lose my changes</);
 });

@@ -7,7 +7,8 @@ const root = path.resolve(import.meta.dirname, '../public');
 // W3.2 S7: Approve reuses the old app's pure approve body and tick rules (approve.model.js, qc-accept.model.js).
 // UI3 Settings C3 (Operations): the cards turn the app's own error and description texts into plain sentences with the older screens' rule (pure, no DOM; links and paths become [link] and [path]).
 // UI3 Settings: the Settings screen draws the older screens' field lists (voice, brand, rules and AI) and uses their edit store and save patch (pure, no DOM).
-const allowed = ['videos/review-counts.js', 'stats/best-of.js', 'videos/approve.model.js', 'videos/qc-accept.model.js', 'settings/settings-b.fields.js', 'settings/settings-b.logic.js', 'settings/ai.model.js', 'settings/settings-a.plain.js', 'settings/system.model.js'].map(f => 'v2/features/' + f);
+// UI3 Record: the reading lines and text sizes are the older Record screen's own rules (pure, no imports, no DOM).
+const allowed = ['videos/review-counts.js', 'stats/best-of.js', 'videos/approve.model.js', 'videos/qc-accept.model.js', 'settings/settings-b.fields.js', 'settings/settings-b.logic.js', 'settings/ai.model.js', 'settings/settings-a.plain.js', 'settings/system.model.js', 'record/record.model.js'].map(f => 'v2/features/' + f);
 // A quoted word ('import' is also a job type) is not a statement, so a quote right before it does not count.
 const imports = /(?<!['"])\b(?:import\s*(?:\(\s*)?|from\s*)['"]([^'"]+)['"]/g;
 
@@ -15,6 +16,7 @@ const imports = /(?<!['"])\b(?:import\s*(?:\(\s*)?|from\s*)['"]([^'"]+)['"]/g;
 const existing = new Map([
   ['v5/features/videos/videos.model.js', "import { failures, makingJobs, newestFirst, stage as stageOf } from '../../../v2/shared/status-model.js';"],
   ['v5/features/home/next.model.js', "import { failures, nextAction, newestFirst, stage as stageOf } from '../../../v2/shared/status-model.js';"], // what needs him: the shared order
+  ['v5/features/record/chooser.model.js', "import { stage, newestFirst } from '../../../v2/shared/status-model.js';"], // which scripts wait for his recording: the shared stage rule
   ['v5/features/post/post.data.js', "import { currentApproval } from '../../../v2/features/videos/publishing.model.js';"],
 ]);
 

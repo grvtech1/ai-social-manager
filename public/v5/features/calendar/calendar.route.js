@@ -186,7 +186,7 @@ export async function mount(view, route) {
   async function onAct(button) {
     const id = button.dataset.slot;
     const act = button.dataset.act;
-    if (act === 'leave-keep') { asker.answer(false); return; }
+    if (act === 'leave-cancel') { asker.answer(false); return; }
     if (act === 'leave-go') { asker.answer(true); return; }
     if (['make', 'topic', 'edit'].includes(act) && ui.editing && ui.editing !== id && !(await mayLeave())) return; // another plan's button: his typing is not thrown away
     switch (act) {
