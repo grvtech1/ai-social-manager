@@ -280,3 +280,15 @@ test('the hand starts slowly and ends quickly, and the stroke is on the paper on
   assert.ok(width(s.frames - 1) - width(s.frames - 2) > 3 * (width(1) - width(0)));
   assert.ok(Math.abs(width(s.frames - 1) - s.w) < 0.01);
 });
+
+test('a pop-up over the close-up keeps the words clear: the slip moves down, or the close-up says why not', () => {
+  const small = use('p', 'page', 10, 17, { page: ON_PAGE.page, box: passageOf([[5, 130]]) });
+  const free = planFootage({ clip: video, words: WORDS_SAID, effects: [small] }).parts[0].scene.page;
+  const top = free.pose.y - free.sheet.h / 2 + PAGE_RULES.padding;
+  const under = (bottom) => ({ ...video, zones: [{ name: 'popups', x: 0, y: 0, w: 1080, h: bottom, startFrame: 0, frames: 450 }] });
+  const moved = planFootage({ clip: under(top + 60), words: WORDS_SAID, effects: [small] }).parts[0].scene.page;
+  assert.ok(moved.pose.y - moved.sheet.h / 2 + PAGE_RULES.padding >= top + 60, `the words start at ${moved.pose.y - moved.sheet.h / 2}`);
+  const refused = planFootage({ clip: under(1100), words: WORDS_SAID, effects: [small] });
+  assert.equal(refused.parts.length, 0);
+  assert.match(refused.notes[0].message, /pop-up would cover the words/);
+});

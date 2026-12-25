@@ -40,11 +40,12 @@ export function refusal(part, { clip, busy }) {
 }
 
 const touches = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
-const ZONE_SENTENCE = { captions: 'This would cover the captions.', buttons: 'This would sit under the app buttons.', words: 'This would cover the marked words.' };
+const ZONE_SENTENCE = { captions: 'This would cover the captions.', buttons: 'This would sit under the app buttons.', words: 'This would cover the marked words.', popups: 'This would cover a pop-up or card on screen.' };
 
 /**
  * For an effect that lays a picture over the video: why its boxes may not be there, or null. `zones`:
- * [{ name: 'captions' | 'buttons', x, y, w, h }]; `him.boxes`: his face, hands and mic over the whole part.
+ * [{ name: 'captions' | 'buttons' | 'popups', x, y, w, h, startFrame?, frames? }]; `him.boxes`: his face, hands and mic
+ * over the whole part.
  */
 export function coverProblem(boxes, { zones = [], him = null } = {}) {
   const zone = zones.find((z) => boxes.some((box) => touches(box, z)));
@@ -53,6 +54,9 @@ export function coverProblem(boxes, { zones = [], him = null } = {}) {
 }
 
 const end = (part) => part.startFrame + part.frames;
+
+/** The zones that are there at some frame of [from, to): one without frames is there all the time. */
+export const zonesDuring = (zones, from, to) => (zones ?? []).filter((z) => z.startFrame === undefined || (z.startFrame < to && from < end(z)));
 
 /** [{ id, message }] for the drawn parts ({ id, effect, startFrame, frames, big }, in time order). */
 export function warnings(parts, busy = []) {

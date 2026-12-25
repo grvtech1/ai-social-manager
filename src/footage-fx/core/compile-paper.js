@@ -4,18 +4,20 @@
 import { cameraAt } from '../blocks/camera.js';
 import { FPS } from './frames.js';
 import { PAGE_RULES, isBox, pageLayout } from './page-layout.js';
-import { coverProblem } from './rules.js';
+import { coverProblem, zonesDuring } from './rules.js';
 import { placeStamp, stampSize } from './stamp.js';
 
 const PICK_PAGE = 'Pick a page for this close-up.';
 const PICK_WORDS = 'Pick the words to mark.';
 const SHORT = 'This is too close to the end of the video for a page.';
+const UNDER_POPUP = 'A pop-up would cover the words of this page here.';
+const UNDER_GAP = 16; // px between a pop-up and the first line of the close-up
 const OFF_PICTURE = 'A marked word is outside the picture.';
 const MANY = `Mark at most ${PAGE_RULES.wordsMost} words.`;
 const BRIEF = 'The picture changes too soon after this word to mark it.';
 const NO_WORD = 'Type the word for the stamp.';
 const LATIN = 'The stamp prints English letters and numbers only.';
-const NO_PLACE = 'There is no free place for a stamp here: it would cover your face, hands, mic or the captions.';
+const NO_PLACE = 'There is no free place for a stamp here: it would cover your face, hands, mic, a pop-up or the captions.';
 const HASTY = 'The picture changes too soon after this word for a stamp.';
 const LEAST_MARK = 15; // frames a marker on the picture stays at least: less is a flash
 const CUT_NEAR = 12; // frames: a page begins or ends on a cut this close instead of just beside it
@@ -23,6 +25,16 @@ const SHORTEST = 45; // frames: a passage cannot be read in less
 const CENTRE = Object.freeze({ x: 540, y: 860 }); // where the passage lies
 // The slip ends above this line: the app's lower captions (bottom 470 px up, two lines of 76 px) begin near y 1235.
 const SLIP_BOTTOM = 1190;
+
+/** Where the slip's centre goes so that no pop-up covers its words: moved down as far as `lowest`, else null. */
+function clearOfPopups(sheet, y, lowest, zones) {
+  const half = { w: sheet.w / 2 - PAGE_RULES.padding, h: sheet.h / 2 - PAGE_RULES.padding };
+  const over = zones.filter((z) => z.name === 'popups' && z.x < CENTRE.x + half.w && z.x + z.w > CENTRE.x - half.w
+    && z.y < y + half.h && z.y + z.h > y - half.h);
+  if (!over.length) return y;
+  const down = Math.max(...over.map((z) => z.y + z.h)) + UNDER_GAP + half.h;
+  return down <= lowest ? down : null;
+}
 
 export function page({ track, set, span, clip, seed, given }) {
   const source = given.page;
@@ -42,6 +54,9 @@ export function page({ track, set, span, clip, seed, given }) {
   const turn = side * track.turn * (0.75 + ((seed >>> 1) % 5) / 10);
   // how far below its centre the slip reaches at most: pushed, its near edge a little larger, one corner turned down
   const reach = (made.sheet.h / 2) * (1 + track.push) * 1.03 + (made.sheet.w / 2) * Math.abs(turn);
+  const lowest = SLIP_BOTTOM - reach;
+  const y = clearOfPopups(made.sheet, Math.min(CENTRE.y, lowest), lowest, zonesDuring(clip.zones, startFrame, end));
+  if (y === null) return { refuse: UNDER_POPUP };
   return {
     startFrame,
     frames,
@@ -59,7 +74,7 @@ export function page({ track, set, span, clip, seed, given }) {
       words: made.words,
       source: given.box.words.map((box) => ({ ...box })),
       reflowed: made.reflowed,
-      pose: { x: CENTRE.x, y: Math.min(CENTRE.y, SLIP_BOTTOM - reach), turn, tilt: track.lean * set.tilt, push: track.push * set.push },
+      pose: { x: CENTRE.x, y, turn, tilt: track.lean * set.tilt, push: track.push * set.push },
     }],
     moments: 1,
   };
@@ -80,16 +95,14 @@ export function front({ track, set, span, clip, seed, given }) {
   if (!Array.isArray(boxes) || !boxes.length || !boxes.every(isBox)) return { refuse: PICK_WORDS };
   if (boxes.length > PAGE_RULES.wordsMost) return { refuse: MANY };
   const on = given.page?.ref ? 'page' : 'screen';
-  if (on === 'screen') {
-    if (boxes.some((b) => b.x < 0 || b.y < 0 || b.x + b.w > 1080 || b.y + b.h > 1920)) return { refuse: OFF_PICTURE };
-    const covered = coverProblem(boxes, { zones: clip.zones, him: clip.him });
-    if (covered) return { refuse: covered };
-  }
+  if (on === 'screen' && boxes.some((b) => b.x < 0 || b.y < 0 || b.x + b.w > 1080 || b.y + b.h > 1920)) return { refuse: OFF_PICTURE };
   const startFrame = Math.max(1, span.start - 1);
   // on a page the strokes last as long as the page (core/plan.js sets that); on the picture they end with the shot
   const next = on === 'screen' ? clip.cuts.filter((c) => c > span.start) : [];
   const end = Math.min(clip.frames, ...next, span.end + track.tail);
   if (on === 'screen' && end - startFrame < LEAST_MARK) return { refuse: BRIEF };
+  const covered = on === 'screen' && coverProblem(boxes, { zones: zonesDuring(clip.zones, startFrame, end), him: clip.him });
+  if (covered) return { refuse: covered };
   return {
     startFrame,
     frames: end - startFrame,
@@ -116,7 +129,7 @@ export function stamp({ track, set, span, clip, face, seed, given }) {
   const views = Array.from({ length: end - startFrame }, (_, k) => cameraAt(cameras, startFrame + k, Infinity));
   const marked = up.filter((t) => t.place === 'front' && t.on === 'screen').flatMap((t) => t.boxes)
     .map(({ x, y, w, h }) => ({ name: 'words', x: x - 8, y: y - 8, w: w + 16, h: h + 16 }));
-  const free = { face, him: clip.him, zones: [...(clip.zones ?? []), ...marked], views, seed: seed >>> 4 };
+  const free = { face, him: clip.him, zones: [...zonesDuring(clip.zones, startFrame, end), ...marked], views, seed: seed >>> 4 };
   // a smaller slip when the full one finds no room
   const fitted = SHARES.reduce((found, share) => {
     if (found) return found;
