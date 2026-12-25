@@ -173,7 +173,7 @@ test('Ideas in a real browser: the board, the open story, the other views, keybo
     }
   });
 
-  await t.test('drafts and sources: write my own, approve one, add a source, ask before removing', async () => {
+  await t.test('drafts and sources: open the own-idea form, approve one, ask before removing', async () => {
     await open('drafts', `!!document.querySelector('[data-act="approve"]')`);
     await click(page, '[data-act="own"]');
     await page.wait(`!!document.querySelector('form[data-form="own"]')`);
