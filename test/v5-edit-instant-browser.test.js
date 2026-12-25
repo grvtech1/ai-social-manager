@@ -228,12 +228,13 @@ describe('v5 Edit: instant and smooth, in the browser', { skip }, () => {
     await evalJs(`window.__long = []; new PerformanceObserver((l) => window.__long.push(...l.getEntries().map((e) => e.duration))).observe({ type: 'longtask', buffered: false });
       window.__keep = document.querySelector('.tx .ln:nth-child(40) button.w'); window.__keep.focus(); window.scrollTo(0, 600); window.__y = window.scrollY;`);
     const targets = await evalJs('[...document.querySelectorAll(".ln:not(.retake):not(.dropped)")].slice(0, 20).map((l) => Number(l.querySelector("button.w:not(.cut)").dataset.w))');
-    for (const i of targets) await click(`[data-w="${i}"]`);
+    for (const i of targets) await click(`[data-w="${i}"]`); // a real click moves the focus to the word he clicked
+    await evalJs(`window.__last = document.querySelector('[data-w="${targets.at(-1)}"]')`);
     await wait(`${JSON.stringify(targets)}.every((i) => document.querySelector('[data-w="' + i + '"]').classList.contains('cut'))`);
     await wait('document.querySelector(".saved").innerText.includes("Saved in your draft")', 40_000);
     assert.deepEqual(await evalJs('window.__long'), [], 'no task over 50 ms');
     assert.equal(await evalJs('document.querySelector(\'.tx .ln:nth-child(40) button.w\') === window.__keep'), true, 'a word that did not change is the very same node');
-    assert.equal(await evalJs('document.activeElement === window.__keep'), true, 'the focus stayed');
+    assert.equal(await evalJs('document.activeElement === window.__last'), true, 'the focus is still on the word he clicked last: the same node, not dropped to the page');
     assert.deepEqual(cutWords(await draftOf(ids.long)).sort((a, b) => a - b), targets.sort((a, b) => a - b), 'all 20 saved, each once');
     assert.deepEqual(errors, []);
   });
