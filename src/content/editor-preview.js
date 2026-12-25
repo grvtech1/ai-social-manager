@@ -8,6 +8,7 @@ import { sha256, sha256File } from '../core/util.js';
 import { ffmpeg, probe } from '../media/ffmpeg.js';
 import { withX264Threads } from '../media/memory.js';
 import { mediaUrl } from '../web/http.js';
+import { projectedCaptionList } from './caption-anchor-context.js';
 
 export function ownedMediaFile(file) {
   // A network path is refused before existsSync would open it (6 Dec security review).
@@ -29,7 +30,7 @@ export function parseCaptionFile(text) {
 export function editorCaptions(db,contentId) {
   const version=currentVersion(db,contentId);
   if(!version)throw invalid('Apply a project first');
-  if(version.package.editSettings?.captions?.cues)return {versionId:version.id,cues:version.package.editSettings.captions.cues,source:'project'};
+  if(version.package.editSettings?.captions?.cues)return {versionId:version.id,...projectedCaptionList(db,version,version.package.editSettings.captions.cues),source:'project'};
   const render=latestRender(db,version.id);
   if(render && ownedMediaFile(render.srt_path) && fs.statSync(render.srt_path).size<=2e6) {
     return {versionId:version.id,cues:parseCaptionFile(fs.readFileSync(render.srt_path,'utf8')),source:'render'};

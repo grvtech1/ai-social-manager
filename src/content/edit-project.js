@@ -1,7 +1,8 @@
 // Pure, validated editor commands. A gesture changes a draft only: no queue, disk or network work.
 import { z } from 'zod';
 import { decideLine } from './story-plan.js';
-import { INSERT_LOOKS, packageSchema, validatePackage } from './package-schema.js';
+import { INSERT_LOOKS, captionCueInput, packageSchema, validatePackage } from './package-schema.js';
+import { anchorSaved, assertCuesFollow, captionNotices, followDuplicate, followLineTake, followRemoved, followSplit, settleCues } from './caption-follow.js';
 import { applyWordCut } from './edit-words.js';
 import { assertNoInsertOnLine, clearInsert, setInsert } from './edit-inserts.js';
 import { canonicalJson } from '../core/util.js';
@@ -21,7 +22,7 @@ export const MAX_WORD_INDEX = 12000;
 const wordIndex = z.number().int().min(0).max(MAX_WORD_INDEX);
 const range = z.object({ from: number.min(0).max(36000), to: number.min(0).max(36000) }).strict().refine(r => r.to > r.from, 'An excluded range ends after it starts');
 const settings = packageSchema.shape.editSettings.unwrap().shape;
-const captions = settings.captions.unwrap().extend({ cues: settings.captions.unwrap().shape.cues.nullable() });
+const captions = settings.captions.unwrap().extend({ cues: z.array(captionCueInput).max(2000).nullable().optional() });
 const meaningful = (schema) => schema.refine(o => Object.keys(o).length > 1, 'Name a control to change');
 export const editorCommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('point.move'), sceneId: sid, toIndex: z.number().int().min(0).max(9) }).strict(),
@@ -75,7 +76,9 @@ export function checkedPackage(pkg) {
   if (!checked.ok) throw invalid('This edit would make the project invalid', checked.issues);
   return checked.value;
 }
-export function createEditProject(pkg) { const value=checkedPackage(structuredClone(pkg)); return {package:value,...(value.editNotes?.length?{notices:value.editNotes.map(n=>n.message)}:{})}; }
+/** What the draft tells him about the package: its edit notes and the sentences of the captions to check. */
+const noticesOf=(pkg)=>[...(pkg.editNotes??[]).map(n=>n.message),...captionNotices(pkg)];
+export function createEditProject(pkg) { const value=checkedPackage(structuredClone(pkg)); const notices=noticesOf(value); return {package:value,...(notices.length?{notices}:{})}; }
 export function parseEditorCommand(command) {
   const parsed = editorCommandSchema.safeParse(command);
   if (!parsed.success) throw invalid('The editor command is invalid', parsed.error.issues.map(i => ({ path: i.path.join('.'), message: i.message })));
@@ -123,13 +126,13 @@ export function applyEditorCommand(project, input, context = {}) {
     case 'insert.set': pkg = setInsert(pkg, command, context); break;
     case 'insert.clear': pkg = clearInsert(pkg, command, context); break;
     case 'speed.range':
-      if (pkg.editSettings?.captions?.cues?.length) throw invalid('Reset custom caption timings before changing the speed of a part');
+      assertCuesFollow(pkg, 'Reset custom caption timings before changing the speed of a part');
       pkg.takePlan = applySpeedRange(plan(pkg), command, context);
       break;
     case 'mix.set': pkg = setMix(pkg, command); break; // editor 3b
     case 'caption.place': pkg = placeCaptions(pkg, command); break; // editor 3a
     case 'point.move': {
-      if(pkg.editSettings?.captions?.cues?.length)throw invalid('Reset custom caption timings before changing the point order');
+      assertCuesFollow(pkg, 'Reset custom caption timings before changing the point order');
       const { index } = point(pkg, command.sceneId);
       if (command.toIndex >= pkg.scenes.length) throw invalid('Move the point inside this project');
       if (index === command.toIndex) break;
@@ -141,7 +144,7 @@ export function applyEditorCommand(project, input, context = {}) {
       break;
     }
     case 'point.remove': {
-      if(pkg.editSettings?.captions?.cues?.length)throw invalid('Reset custom caption timings before removing a point');
+      assertCuesFollow(pkg, 'Reset custom caption timings before removing a point');
       const { index } = point(pkg, command.sceneId);
       if (index === 0) throw invalid('The hook stays first');
       if (pkg.scenes.length <= 3) throw invalid('A project keeps at least three points');
@@ -149,10 +152,11 @@ export function applyEditorCommand(project, input, context = {}) {
       const used = new Set(pkg.scenes.flatMap(s => s.claimIds));
       pkg.claims = pkg.claims.filter(c => used.has(c.id));
       followScenes(pkg);
+      followRemoved(pkg);
       break;
     }
-    case 'point.split': splitPoint(pkg,command.sceneId,command.wordIndex,context); break;
-    case 'point.duplicate': duplicatePoint(pkg,command.sceneId); break;
+    case 'point.split': { const { sceneIds: [left, right] } = splitPoint(pkg,command.sceneId,command.wordIndex,context); followSplit(pkg, command.sceneId, left, right); break; }
+    case 'point.duplicate': { const { sceneId: copy } = duplicatePoint(pkg,command.sceneId); followDuplicate(pkg, command.sceneId, copy); break; }
     case 'scene.clip': {
       const {assetId,target}=clipSource(pkg,command.sceneId);
       if(context.verifiedClip !== assetId || !(context.clipLimit>0))throw invalid('Measure this source clip before setting its in/out points');
@@ -195,6 +199,7 @@ export function applyEditorCommand(project, input, context = {}) {
       p.lineChoices = [...(p.lineChoices ?? []).filter(c => c.lineId !== target.id),{lineId:target.id,takeId:command.takeId,start:candidate.start,end:candidate.end}];
       p.lines = p.lines.map(l => l.id === target.id ? {...l,takeId:command.takeId,start:candidate.start,end:candidate.end,coverage:candidate.coverage,why:'Chosen in the editor',...(l.status === 'missing' ? {status:'kept'} : {})} : l);
       p.pieces = [];
+      followLineTake(pkg, target, { takeId: command.takeId, firstWord: command.firstWord, words: selected });
       const first = p.lines.find(l => l.sceneId === target.sceneId && l.status === 'kept');
       if (first) p.points = p.points.map(pt => pt.sceneId === target.sceneId ? {...pt,takeId:first.takeId,start:first.start,end:first.end} : pt);
       break;
@@ -255,9 +260,12 @@ export function applyEditorCommand(project, input, context = {}) {
       const previous = pkg.editSettings.captions ?? {};
       const value = { ...previous, ...patch };
       if (cues === null) delete value.cues;
-      else if (cues !== undefined) value.cues = cues;
-      const ordered = value.cues ?? [];
-      if (ordered.some((c,i) => i > 0 && c.start < ordered[i - 1].end)) throw invalid('Caption cues must be ordered without overlap');
+      else if (cues !== undefined) {
+        if (new Set(cues.flatMap((c) => (c.id ? [c.id] : []))).size !== cues.filter((c) => c.id).length) throw invalid('Each caption needs its own id');
+        value.cues = anchorSaved(previous.cues ?? [], cues, context.captionAnchoring);
+      }
+      // the order of what was SENT (the shown list): the stored times of anchored captions are only a cache and may repeat
+      if ((cues ?? []).some((c,i) => i > 0 && c.start < cues[i - 1].end)) throw invalid('Caption cues must be ordered without overlap');
       pkg.editSettings.captions = value;
       break;
     }
@@ -419,8 +427,10 @@ export function applyEditorCommand(project, input, context = {}) {
       break;
     }
   }
+  settleCues(project.package, pkg);
   next.package = checkedPackage(pkg);
-  if(next.package.editNotes?.length)next.notices=next.package.editNotes.map(n=>n.message);
+  const notices = noticesOf(next.package);
+  if(notices.length)next.notices=notices;
   else delete next.notices;
   return { project: next, command };
 }

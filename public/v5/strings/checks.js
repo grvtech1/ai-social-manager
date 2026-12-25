@@ -35,6 +35,7 @@ export const CHECK_NAMES = Object.freeze({
   'narration.matches_script': 'The voice says what the script says',
   // Picture and edit.
   'captions.fit': 'Captions are readable and not cut off',
+  'captions.followed': 'Hand-made captions are on their words',
   'captions.face_clearance': 'Captions stay clear of the face',
   'captions.match': 'Captions match the voice',
   'slides.fit': 'Words on screen fit the safe area',

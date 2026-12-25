@@ -8,6 +8,7 @@ import { compareLineTakes, lockLineTake, suggestLineCuts, applyLineCut, undoLine
 import { runAiPass, undoAiPass } from '../content/editor-ai-pass.js';
 import { runCleanup, undoCleanup } from '../content/editor-cleanup.js';
 import { invalid } from '../core/errors.js';
+import { forScreen } from '../content/caption-anchor-context.js';
 
 const BodySchema = z.object({ rev: z.number().int().min(0) }).strict();
 
@@ -34,10 +35,10 @@ export function registerEditorAiPass(router, { db, getSettings }) {
     ['undo',BodySchema.extend({actionId}),undoLineCut],
   ]) router.post('/api/content/:id/editor/line-actions/'+suffix,async(req,res,{id})=>{
     const b=await readAction(req,schema);
-    ok(res,suffix==='undo'?fn(db,id,b.rev,b.actionId):fn(db,id,b.rev,b.lineId,b.actionId));
+    ok(res,forScreen(db,id,suffix==='undo'?fn(db,id,b.rev,b.actionId):fn(db,id,b.rev,b.lineId,b.actionId)));
   });
-  router.post('/api/content/:id/editor/cleanup', async (req, res, { id }) => ok(res, runCleanup(db, getSettings(), id, await revOf(req))));
-  router.post('/api/content/:id/editor/cleanup/undo', async (req, res, { id }) => ok(res, undoCleanup(db, id, await revOf(req))));
-  router.post('/api/content/:id/editor/ai-pass', async (req, res, { id }) => ok(res, runAiPass(db, getSettings(), id, await revOf(req))));
-  router.post('/api/content/:id/editor/ai-pass/undo', async (req, res, { id }) => ok(res, undoAiPass(db, id, await revOf(req))));
+  router.post('/api/content/:id/editor/cleanup', async (req, res, { id }) => ok(res, forScreen(db, id, runCleanup(db, getSettings(), id, await revOf(req)))));
+  router.post('/api/content/:id/editor/cleanup/undo', async (req, res, { id }) => ok(res, forScreen(db, id, undoCleanup(db, id, await revOf(req)))));
+  router.post('/api/content/:id/editor/ai-pass', async (req, res, { id }) => ok(res, forScreen(db, id, runAiPass(db, getSettings(), id, await revOf(req)))));
+  router.post('/api/content/:id/editor/ai-pass/undo', async (req, res, { id }) => ok(res, forScreen(db, id, undoAiPass(db, id, await revOf(req)))));
 }

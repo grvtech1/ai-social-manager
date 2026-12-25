@@ -22,6 +22,7 @@ import { historyContext } from './edit-history-context.js';
 import { bakedNotice } from './baked.js';
 import { assertReelFile, finishedReelOf, keepReel } from './finished-reel.js';
 import { insertNotes } from './insert-notes.js';
+import { captionSaveContext, withAnchoredLegacyCues } from './caption-anchor-context.js';
 import { DRAFT_REFUSED_STATES } from '../media/locked-states.js';
 
 const MUTATING_JOBS = new Set(['content.render', 'content.preview', 'content.regenerate', 'takes.join', 'takes.plan', 'takes.from_recording', 'content.storyboard', 'voice.candidates.join']);
@@ -103,6 +104,10 @@ function ownedTake(db, contentId, takeId) {
   return { ...row, meta: parseJson(row.meta_json, {}) };
 }
 function commandContext(db, id, command, prepared, project) {
+  if(command.type==='captions.set' && command.cues) {
+    const anchoring=captionSaveContext(db,currentVersion(db,id),project.package);
+    return anchoring ? {captionAnchoring:anchoring} : {};
+  }
   if(command.type==='point.split') {
     return {takeSources:db.all("SELECT * FROM assets WHERE content_id = ? AND kind = 'take_video' LIMIT 30",id).map(row=>({id:row.id,words:savedTranscript(row)?.words ?? []}))};
   }
@@ -128,8 +133,10 @@ function commandContext(db, id, command, prepared, project) {
     // neighbour-cue overlaps and out-of-video times at command time rather than at render time.
     // Gracefully degrades when no render exists yet — those checks are still enforced at render
     // time (as a safety net that skips rather than fails the render).
+    let cueResult = null;
+    try { cueResult = editorCaptions(db, id); } catch { /* no cues available: command-time spatial checks are skipped */ }
+    if (cueResult?.waiting) throw invalid(cueResult.waiting, 'Try again in a moment.'); // the caption numbers are the shown list: none is known now
     try {
-      const cueResult = editorCaptions(db, id);
       const render = latestRender(db, cueResult.versionId);
       return { cues: cueResult.cues, duration: render?.duration_s ?? null, captionSource: cueResult.source };
     } catch {
@@ -380,7 +387,7 @@ export function applyEditorDraft(db,settings,id,rev) {
     assertEditableState(db,id);
     assertNoMutatingJob(db,id);
     assertMusic(db,id,draft.project.package.editSettings?.music);
-    const nextPackage = draft.project.package;
+    const nextPackage = withAnchoredLegacyCues(db, previous, draft.project.package); // old captions that map exactly get their anchor now
     // A previous editor join is derived media for its immutable version. Carry it into the next
     // package when the owner changed only visual/audio controls, never their selected take plan.
     const previousNeedsJoin=Boolean(db.get("SELECT id FROM jobs WHERE type='takes.join' AND json_extract(payload_json,'$.editorVersionId')=? LIMIT 1",previous.id));

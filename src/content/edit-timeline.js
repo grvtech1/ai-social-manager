@@ -5,6 +5,7 @@ import { scriptLines } from '../edit/lines.js';
 import { chooseStoryFromTranscripts } from '../edit/choose.js';
 import { tokensOf } from '../edit/tokens.js';
 import { invalid, notFound } from '../core/errors.js';
+import { assertCuesFollow } from './caption-follow.js';
 
 const normalize = text => String(text).trim().replace(/\s+/g,' ');
 const hasWords = (text,phrase) => {
@@ -34,7 +35,7 @@ function note(pkg,code,sceneId,message) {
 }
 function beforeStructureChange(pkg) {
   if(pkg.scenes.length>=10)throw invalid('This format supports at most ten points');
-  if(pkg.editSettings?.captions?.cues?.length)throw invalid('Reset custom caption timings before changing the scene structure; their absolute times would no longer match');
+  assertCuesFollow(pkg,'Reset custom caption timings before changing the scene structure; their absolute times would no longer match');
 }
 function spans(scene,offset=0) {
   let cursor=0;

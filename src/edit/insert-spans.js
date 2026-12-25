@@ -18,7 +18,7 @@ import { timelineMap } from './timeline-map.js';
 const EPS = 1e-6;
 
 const keyOf = (i) => `${i.takeId}:${i.fromWord}`;
-const hasGeometry = (g) => Array.isArray(g?.segments) && g.segments.length > 0 && g.segments.every((s) => (
+export const hasGeometry = (g) => Array.isArray(g?.segments) && g.segments.length > 0 && g.segments.every((s) => (
   Number.isFinite(s.f0) && Number.isFinite(s.f1) && Number.isFinite(s.frames) && Number.isFinite(s.wordsIn) && Number.isFinite(s.wordsOut)
   && s.in <= s.wordsIn && s.wordsIn <= s.wordsOut && s.wordsOut <= s.out));
 

@@ -43,6 +43,7 @@ export const CHECK_CLASSES = Object.freeze({
   // ---- taste: can fail today, and only his eyes and ears can say whether it matters ----
   'audio.clipping': taste(LOOK),
   'captions.fit': taste(LOOK),
+  'captions.followed': hard('A hand-made caption was left out or may stand on other words: it has to be looked at and saved again.'),
   'captions.face_clearance': taste(LOOK),
   'slides.fit': taste(LOOK),
   'critic.loudness': taste(LOOK),
