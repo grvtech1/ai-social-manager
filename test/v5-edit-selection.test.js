@@ -66,7 +66,7 @@ test('stepRange: Shift+Arrow moves the far end by one selectable word, skipping 
 test('selectionBarView: "Cut 5 words" (or "Keep 3 words", "Cut 1 word") and a way to clear it; a group the screen reader names; no style', () => {
   const cut = String(selectionBarView(selectionOf(doc, range(3, 5))));
   assert.match(cut, /^<div class="esel" role="group"/);
-  assert.match(cut, /data-sel="go"[^>]*>[\s\S]*Cut 3 words/);
+  assert.match(cut, /data-sel="apply"[^>]*>[\s\S]*Cut 3 words/);
   assert.match(cut, /data-sel="clear"/);
   assert.match(String(selectionBarView(selectionOf(doc, range(0, 2)))), /Keep 3 words/);
   assert.match(String(selectionBarView(selectionOf(doc, range(4, 4)))), /Cut 1 word</);

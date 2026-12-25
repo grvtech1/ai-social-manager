@@ -26,6 +26,14 @@
 .ehead .row { display: flex; gap: 10px; flex-wrap: wrap; justify-content: flex-end; }
 .ehead .row .btn:hover { transform: none; box-shadow: 0 2px 0 var(--ink); }
 .ehead .confirm { max-width: 460px; }
+/* More: a native fold-out menu in the head; the menu opens under its button, never wider than the screen */
+.emore { position: relative; }
+.emore > summary { list-style: none; cursor: pointer; }
+.emore > summary::-webkit-details-marker { display: none; }
+.emore[open] > summary { background: var(--well); }
+.emenu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 20; display: grid; gap: 8px; width: max-content; min-width: 220px; max-width: min(88vw, 320px); padding: 10px; background: var(--card); border: 1.5px solid var(--ink); border-radius: 14px; box-shadow: 0 6px 18px rgba(17, 17, 17, .14); }
+.emenu .btn { white-space: normal; }
+.emenu .why { font-size: var(--fs-help); color: var(--muted); }
 .eband { margin-bottom: 12px; }
 .eband .btn { margin-left: auto; }
 .epace { margin-bottom: 12px; padding: 14px 16px; }
@@ -37,10 +45,13 @@
 .epace .acts { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .epace .btn { min-height: 44px; }
 
-/* three columns: preview, document + timeline, insert panel */
-.egrid { display: grid; grid-template-columns: 270px minmax(0, 1fr) 300px; gap: 16px; align-items: start; }
-.edoc { padding: 14px 18px 16px; }
-.eins { padding: 16px 16px 18px; }
+/* two columns: the player with its side (chips, Preview this section, Captions and sound) on the left, the words with their timeline on the right. Under 1100px one column:
+   the player stays in view (small), then the words, then the side. */
+.egrid { display: grid; grid-template-columns: 270px minmax(0, 1fr); grid-template-areas: "pv doc" "side doc"; grid-template-rows: auto 1fr; gap: 16px; align-items: start; }
+.epv { grid-area: pv; }
+.edoc { grid-area: doc; padding: 14px 18px 16px; min-width: 0; }
+.eside { grid-area: side; display: grid; gap: 12px; min-width: 0; }
+.eside > * { margin: 0; }
 
 /* preview */
 .epv .phone { width: 100%; }
@@ -50,17 +61,27 @@
 .pg .bg { fill: var(--line); }
 .pg .fg { fill: var(--ink); }
 .vbar .tm { font-family: Mono, monospace; font-size: var(--fs-help); color: var(--muted); }
-.epv .meta { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; }
+.eside .meta { display: flex; gap: 6px; flex-wrap: wrap; }
 .chip.len { background: var(--card); color: var(--ink); border: 1px solid var(--line); }
 .caps { margin-top: 12px; }
+/* Captions and sound: one closed fold-out; its summary says what is set now in one line */
+.efold { border: 1.5px solid var(--line); border-radius: 12px; background: var(--card); }
+.efold > summary { list-style: none; cursor: pointer; display: grid; gap: 2px; min-height: var(--ctl); padding: 10px 12px; border-radius: 12px; }
+.efold > summary::-webkit-details-marker { display: none; }
+.efold > summary b { font-size: var(--fs-body); font-weight: 800; }
+.efold > summary .fl { font-size: var(--fs-help); color: var(--muted); }
+.efold > summary:focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }
+.efold[open] > summary { border-bottom: 1px solid var(--line); border-radius: 12px 12px 0 0; }
+.efold > :not(summary) { margin: 0; padding: 0 12px 12px; }
+.efold > .caps { margin-top: 12px; }
 /* Preview this section (editor 2c): a text button under the video, its status line, notes and the section video */
-.ewin { margin-top: 12px; display: grid; gap: 8px; justify-items: start; }
+.ewin { display: grid; gap: 8px; justify-items: start; }
 /* while a section is made the button is busy (aria-disabled, it keeps the focus): yellow "at work", as .btn.y[aria-busy] in components.css */
 .ewin .btn[aria-busy="true"] { background: var(--yellow); border: 1.5px solid var(--ink); color: var(--ink); cursor: default; transform: none; }
 .ewin-say { font-size: 13px; color: var(--muted); }
 .ewin-say.bad { color: var(--red); font-weight: 700; }
 .ewin-note { font-size: var(--fs-help); color: var(--ink); background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; }
-.epv .ewin-phone { width: 100%; }
+.eside .ewin-phone { width: 100%; }
 .ewin-at { font-family: Mono, monospace; font-size: var(--fs-help); color: var(--muted); }
 .caps p { font-size: var(--fs-help); color: var(--muted); margin-bottom: 6px; font-weight: 700; }
 .caps .seg { display: flex; width: 100%; }
@@ -80,19 +101,25 @@
 .edoc .seg .ct { font-weight: 400; margin-left: 3px; }
 .edoc .note { font-size: var(--fs-help); }
 .edoc .confirm { margin-bottom: 8px; }
-/* Sentence tools: the picker lists whole sentences, so it takes the rest of its row and shrinks, never the width of its longest sentence (469 px on a 390 px phone) */
-#e-line-actions label { display: flex; align-items: center; gap: 8px; }
-#e-line-actions select { flex: 1; min-width: 0; max-width: 100%; min-height: var(--ctl); padding: 0 10px; border: 1.5px solid var(--ctl-line); border-radius: 12px; background: var(--card); color: var(--ink); font: inherit; }
+/* the dock of the chosen sentence: right under it in the transcript. Its rows wrap, so it is never wider than the box. */
+.tx .edock { min-width: 0; line-height: 1.4; margin: 8px 0 12px; padding: 10px 12px; display: grid; gap: 12px; border: 1.5px solid var(--line); border-radius: 12px; background: var(--card); font-size: var(--fs-body); }
+.edock .sh { font-size: var(--fs-help); font-weight: 800; margin: 0 0 6px; color: var(--ink); }
+.edock .pickline { font-size: 13px; }
+.edock .spd .note { display: none; }
+.edock .eacts > div { display: flex; flex-wrap: wrap; gap: 8px; }
+.edock .eacts p, .edock .eacts [role="status"] { font-size: var(--fs-help); color: var(--muted); }
+.edock .eacts [role="status"]:empty { display: none; }
+.edock .eacts audio, .edock .eacts video { max-width: 100%; }
+/* the bar over a drag's words */
+.tx .esel { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0 10px; line-height: 1.4; }
+.tx .w.sel { background: rgba(59, 99, 255, .2); outline: 2px solid var(--blue); outline-offset: 0; }
+.tx .w { user-select: none; -webkit-user-select: none; }
 .tx { font-size: 16.5px; line-height: 1.85; color: var(--ink2); }
 .tx .ln { border-radius: 8px; padding: 0 6px; margin: 0 -6px; }
 /* a long transcript: rows outside the screen are not laid out or painted until they come near (still found by Find, focusable and reachable by Tab); 62px is about two lines, remembered per row once seen. The clip margin keeps the larger tap areas of the time and look buttons (.ts::after, .tag::after) inside the row. */
 .tx .ln { content-visibility: auto; contain-intrinsic-size: auto 62px; overflow-clip-margin: 10px; }
-.tx .ln + .ln { margin-top: 8px; }
+.tx .ln + .ln, .tx .edock + .ln, .tx .esel + .ln { margin-top: 8px; }
 .tx .ln.focus { background: var(--warn-soft); }
-/* the chosen sentence's speed row under it: only where the panel sits under the document (see the 1100px block) */
-.tx .spd-inline { display: none; line-height: 1.4; margin: 8px 0 12px; }
-.tx .spd-inline + .ln { margin-top: 8px; }
-.tx .spd-inline .sh { font-size: var(--fs-body); font-weight: 900; margin: 0 0 6px; color: var(--ink); }
 .tx .ts { position: relative; font-family: Mono, monospace; font-size: var(--fs-min); color: var(--faint); margin-right: 8px; vertical-align: 2px; min-width: 30px; display: inline-block; text-align: left; }
 .tx .w { padding: 0 1px; border-radius: 4px; line-height: 1.5; }
 .tx .w:hover { background: var(--well); }
@@ -145,26 +172,16 @@
 .tl .head { position: absolute; inset: -2px 0; width: 100%; height: calc(100% + 4px); pointer-events: none; overflow: visible; }
 .ph { stroke: var(--ink); stroke-width: 2; }
 
-/* insert panel */
-.eins .ih { display: flex; align-items: baseline; gap: 8px; }
-.eins .ih b { font-size: 16px; font-weight: 900; }
-.eins .ih .tm { font-family: Mono, monospace; font-size: var(--fs-help); color: var(--faint); }
-.eins .quote { font-weight: 700; margin: 6px 0 12px; overflow-wrap: anywhere; }
-.eins .sh { font-size: var(--fs-body); font-weight: 900; margin: 16px 0 10px; }
-.eins .pickline { font-size: 13px; }
 .spd .seg { display: flex; width: 100%; gap: 2px; padding: 3px; border-radius: 12px; background: var(--well); }
 .spd .seg button { flex: 1; padding: 8px 4px; border-radius: 9px; font-weight: 700; font-size: 13px; color: var(--muted); white-space: nowrap; }
 .spd .seg button[aria-pressed="true"] { background: var(--card); color: var(--ink); box-shadow: 0 1px 2px rgba(17,17,17,.12); }
 .spd .note { font-size: var(--fs-help); color: var(--muted); margin-top: 6px; }
-.opts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-.op { text-align: left; display: grid; gap: 4px; min-width: 0; align-content: start; }
-.op .fr { aspect-ratio: 4 / 5; border-radius: 12px; }
-.op.on .fr { box-shadow: 0 0 0 3px var(--ink); }
-.op .nm { display: flex; justify-content: space-between; align-items: center; gap: 6px; font-size: 13px; }
+/* Show over these words: one compact row, the look in use marked */
+.elooks .opts { display: flex; flex-wrap: wrap; gap: 6px; }
+.elooks .op { display: inline-flex; align-items: center; gap: 6px; min-height: var(--ctl); padding: 0 12px; border: 1.5px solid var(--ctl-line); border-radius: 12px; background: var(--card); font-weight: 700; font-size: 13px; }
+.elooks .op.on { border-color: var(--ink); box-shadow: 0 0 0 2px var(--ink); }
 .op .use { font-size: var(--fs-min); font-weight: 900; background: var(--yellow); padding: 2px 6px; border-radius: 5px; white-space: nowrap; }
-.op .wt { font-size: var(--fs-help); color: var(--muted); line-height: 1.3; }
-.op .fr.none { background: var(--paper); border: 1.5px dashed var(--dash); box-shadow: none; }
-.op .fr.ecard { background: var(--yellow); display: grid; place-items: center; padding: 10px; text-align: center; font-weight: 900; font-size: 17px; line-height: 1.15; }
+.elooks .enote { margin-top: 6px; }
 
 /* states before an edit exists */
 .estate { margin-top: 16px; flex-wrap: wrap; }
@@ -177,26 +194,25 @@
 .estate .consent input { width: 18px; height: 18px; accent-color: var(--ink); cursor: pointer; }
 .estate .consent:focus-within { outline: 3px solid var(--blue); outline-offset: 2px; border-radius: 4px; }
 
-/* small laptop: the insert panel goes under the document */
+/* one column (under 1100px): the player is small and stays in view, then the words, then the side (chips, Preview this section, Captions and sound) */
 @media (max-width: 1100px) {
-  .egrid { grid-template-columns: 240px minmax(0, 1fr); }
-  .eins { grid-column: 2; }
-  /* the panel sits under the whole document here: the speed row shows under the chosen sentence instead; the panel's
-     copy hides only when that row is on the page (a tab that hides the chosen sentence keeps the panel's copy) */
-  .tx .spd-inline { display: block; }
-  .egrid:has(.tx .spd-inline) .eins .spd { display: none; }
+  .egrid { display: block; }
+  .epv { position: sticky; top: 0; z-index: 5; display: grid; grid-template-columns: 88px minmax(0, 1fr); gap: 4px 12px; align-items: center; padding: 6px 0; margin-bottom: 8px; background: var(--paper); border-bottom: 1px solid var(--line); }
+  .epv .phone { width: 88px; max-width: 88px; margin: 0; grid-row: 1 / span 2; }
+  .epv .phone.empty { width: auto; max-width: none; grid-column: 1 / -1; }
+  .epv .vbar { margin-top: 0; }
+  .eside { margin-top: 16px; }
+  .tx .ln { scroll-margin-top: 190px; }
 }
-/* phone: one column, nothing wider than the screen */
+/* phone: nothing wider than the screen */
 @media (max-width: 640px) {
   .edit-page { padding: 0 14px 32px; }
   .ehead h1 { font-size: 24px; }
   .ehead .hl { flex-basis: 100%; }
   .ehead .row { justify-content: flex-start; }
-  .egrid { grid-template-columns: minmax(0, 1fr); }
-  .eins { grid-column: auto; }
-  .epv .phone { max-width: 200px; margin: 0 auto; }
   .tx { font-size: var(--fs-body); }
   .eband .btn { margin-left: 0; }
   /* the band's button goes under the text, not into the icon column (which widened it and pushed the text right) */
   .eband .band-row .btn { grid-column: 2; justify-self: start; }
+  .emenu { right: auto; left: 0; }
 }

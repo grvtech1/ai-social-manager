@@ -534,7 +534,7 @@ export async function mount(view, route) {
   function selectionPress(what) {
     const range = ui.range;
     set({ range: null });
-    if (what === 'go' && range) wordStep(() => selectionCommand(doc, range)); else drawDoc();
+    if (what === 'apply' && range) wordStep(() => selectionCommand(doc, range)); else drawDoc();
     if (range) $(`[data-w="${range.to}"]`)?.focus({ preventScroll: true });
   }
   const select = (range) => { set({ range, anchor: range?.from ?? ui.anchor }); drawDoc(); if (range) $(`[data-w="${range.to}"]`)?.focus({ preventScroll: true }); };

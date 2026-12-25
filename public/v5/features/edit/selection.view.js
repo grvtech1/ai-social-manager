@@ -8,5 +8,5 @@ const E = STRINGS.edit;
 export function selectionBarView({ mode, count }) {
   if (!mode) return '';
   const words = count === 1 ? E.oneWord : fmt(E.wordCount, { n: count });
-  return html`<div class="esel" role="group" aria-label="${E.selected}"><button type="button" class="btn sm k" data-sel="go">${fmt(mode === 'cut' ? E.selCut : E.selKeep, { words })}</button><button type="button" class="btn sm" data-sel="clear">${E.selClear}</button></div>`;
+  return html`<div class="esel" role="group" aria-label="${E.selected}"><button type="button" class="btn sm k" data-sel="apply">${fmt(mode === 'cut' ? E.selCut : E.selKeep, { words })}</button><button type="button" class="btn sm" data-sel="clear">${E.selClear}</button></div>`;
 }

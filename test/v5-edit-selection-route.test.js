@@ -16,7 +16,7 @@ test('Shift+Arrow selects words one by one; the bar says "Cut 3 words"; the pres
   assert.match(p.shown('#e-doc'), /class="w sel"[^>]*data-w="3"/);
   await p.key('ArrowRight', { shift: true, word: 3 });
   assert.match(p.shown('#e-doc'), /Cut 3 words/);
-  await p.click({ sel: 'go' });
+  await p.click({ sel: 'apply' });
   assert.deepEqual(kinds(p), ['command'], 'one command for the whole selection');
   assert.deepEqual(p.writes[0].body.command.ranges, [{ firstWord: 3, lastWord: 5 }]);
   assert.equal(p.writes[0].body.command.cut, true);

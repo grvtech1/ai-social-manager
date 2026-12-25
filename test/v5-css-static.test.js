@@ -237,16 +237,17 @@ test('Settings: the line that says a switch changes every video is quiet', () =>
   assert.match(css, /\.set-all\s*\{/);
 });
 
-// The Sentence tools picker (Compare takes, P05 B2/B3) lists whole sentences and had no width rule: it was as wide as its longest sentence (469 px on a 390 px phone)
-// and the whole Edit page scrolled sideways at every width below about 640 px. Only the browser can measure it (test/v5-edit-browser.test.js); this holds the rule.
-test('Edit: the Sentence tools picker takes the width of its panel and can shrink below its longest sentence', () => {
+// The dock of the chosen sentence (speed, looks, Compare takes) sits inside the transcript box: its rows wrap and it may shrink, so it can never make the Edit page scroll
+// sideways (a long sentence used to make the old picker 469 px wide on a 390 px phone). Only the browser can measure it (test/v5-edit-browser.test.js); this holds the rules.
+test('Edit: the dock and the rest of the transcript box can shrink, and the dock rows wrap', () => {
   const list = rules(read('edit.css'));
-  const row = list.find((r) => r.selector === '#e-line-actions label');
-  const pick = list.find((r) => r.selector === '#e-line-actions select');
-  assert.equal(row?.decls.display, 'flex', 'the word and the picker share one row');
-  assert.equal(pick?.decls.flex, '1', 'the picker takes the rest of the row');
-  assert.equal(pick?.decls['min-width'], '0', 'a flex item may shrink below its content');
-  assert.equal(pick?.decls['max-width'], '100%');
+  const dock = list.find((r) => r.selector === '.tx .edock');
+  const opts = list.find((r) => r.selector === '.elooks .opts');
+  const grid = list.find((r) => r.selector === '.egrid');
+  assert.equal(dock?.decls['min-width'], '0');
+  assert.equal(opts?.decls['flex-wrap'], 'wrap', 'the five looks wrap onto a second row on a phone');
+  assert.match(grid?.decls['grid-template-columns'] ?? '', /minmax\(0, 1fr\)/, 'the transcript column may shrink');
+  assert.ok(list.some((r) => r.selector === '.edoc' && r.decls['min-width'] === '0'));
 });
 
 // The top bar had three rows on a phone and its links sat on the brand words below about 430 px. The four places now have a row of their own that they share

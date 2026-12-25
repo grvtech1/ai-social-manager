@@ -18,7 +18,7 @@ export const dockLine = (doc, selected) => speedLine(doc, selected)?.k ?? null;
 
 const lookButton = (look, current) => {
   const on = look === current;
-  return html`<button type="button" class="op${on ? ' on' : ''}" data-look="${look}" aria-pressed="${on ? 'true' : 'false'}">${E.looks[look]}${on ? html`<span class="use">${E.inUse}</span>` : ''}</button>`;
+  return html`<button type="button" class="op${on ? ' on' : ''}" data-look="${look}" aria-pressed="${on ? 'true' : 'false'}"${WAITS[look] ? html` title="${WAITS[look]}"` : ''}>${E.looks[look]}${on ? html`<span class="use">${E.inUse}</span>` : ''}</button>`;
 };
 
 const looksView = (current) => html`<div class="elooks"><h3 class="sh">${E.showOver}</h3><div class="opts" role="group" aria-label="${E.showOver}">${LOOKS.map((l) => lookButton(l, current))}</div>${WAITS[current] ? html`<p class="enote">${WAITS[current]}</p>` : ''}</div>`;

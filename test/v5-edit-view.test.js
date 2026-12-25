@@ -10,8 +10,8 @@ import { buildDoc } from '../public/v5/features/edit/doc.model.js';
 import { outputClock } from '../public/v5/features/edit/clock.model.js';
 import { docView } from '../public/v5/features/edit/doc.view.js';
 import { timelineView } from '../public/v5/features/edit/timeline.view.js';
-import { insertPanelView } from '../public/v5/features/edit/insert-panel.view.js';
-import { previewView, vplayParts } from '../public/v5/features/edit/preview.view.js';
+import { dockView } from '../public/v5/features/edit/dock.view.js';
+import { previewView, sideView, vplayParts } from '../public/v5/features/edit/preview.view.js';
 import { editTopView, editHeadView, bandsView, statePageView, summaryText, editSkeleton } from '../public/v5/features/edit/edit.view.js';
 import { pacingView } from '../public/v5/features/edit/pacing.view.js';
 import { takeTimeAt, keepFailure, seekTimeFor } from '../public/v5/features/edit/pacing.model.js';
@@ -105,11 +105,9 @@ test('docView: a pause chip always shows one decimal ("pause 1.0 s")', () => {
   assert.match(out, /pause 1\.0 s/);
 });
 
-test('insertPanelView: the chosen insert with its time, words, AI PICK + reason + Undo; looks in order, Paper drawing last, then No insert', () => {
-  const out = String(insertPanelView({ doc, clock, selected: { insert: 1 } }));
-  assert.match(out, /Insert 1/);
-  assert.match(out, /0:01 - 0:03/);
-  assert.match(out, /Ye galti aapki hai\./);
+test('dockView: the chosen insert with its AI PICK + reason + Undo; looks in order, Paper drawing last, then No insert, as one compact row; no time, no copy of the words', () => {
+  const out = String(dockView({ doc, selected: { insert: 1 } }));
+  assert.doesNotMatch(out, /0:01 - 0:03|Ye galti aapki hai\./, 'the insert is marked in the transcript just above: no second copy of its words and times');
   assert.match(out, /AI pick/);
   assert.match(out, /You name a tool here, so a card names it\./);
   assert.match(out, /data-undo="ins"/);
@@ -117,39 +115,37 @@ test('insertPanelView: the chosen insert with its time, words, AI PICK + reason 
   assert.deepEqual(looks, ['text', '3d', 'screen', 'paper', 'none']);
   assert.match(out, /data-look="text" aria-pressed="true"/);
   assert.match(out, /In use/);
-  assert.match(out, /Waits for the 3D engine/);
-  assert.match(out, /Waits for screen capture/);
+  assert.match(out, /title="Waits for the 3D engine"/, 'what a look waits for is said before he picks it');
+  assert.match(out, /title="Waits for screen capture"/);
   assert.doesNotMatch(out, /Only your face/);
   noStyle(out);
   noViolet(out);
 });
 
-test('insertPanelView: his own insert has no AI note; a sentence without an insert; nothing chosen', () => {
-  const his = String(insertPanelView({ doc, clock, selected: { insert: 2 } }));
+test('dockView: his own insert has no AI note; a sentence without an insert; nothing chosen', () => {
+  const his = String(dockView({ doc, selected: { insert: 2 } }));
   assert.doesNotMatch(his, /AI pick/);
   assert.match(his, /data-look="3d" aria-pressed="true"/);
-  const line = String(insertPanelView({ doc, clock, selected: { line: 0 } }));
-  assert.match(line, /Sentence at 0:00/);
+  const line = String(dockView({ doc, selected: { line: 0 } }));
   assert.match(line, /data-look="none" aria-pressed="true"/);
-  const none = String(insertPanelView({ doc, clock, selected: null }));
-  assert.match(none, new RegExp(E.pickLine));
-  assert.doesNotMatch(none, /data-look=/);
+  assert.equal(String(dockView({ doc, selected: null })), '', 'nothing chosen: no dock (the transcript says how to choose)');
 });
 
-test('previewView: his take (own files only), the length before and after cuts, platform chips, captions Clean / Bold yellow (no None)', () => {
-  const out = String(previewView({ url: '/files/uploads/a.mp4', length: '1:12 → 0:54', chips: { ready: 'Instagram and YouTube ready', fixes: [{ text: 'Facebook needs a fix', why: 'Not <connected>' }] }, captions: 'bold' }));
+test('previewView is the player: his take (own files only) and its play bar; sideView has the length before and after cuts, platform chips, captions Clean / Bold yellow (no None)', () => {
+  const out = String(previewView({ url: '/files/uploads/a.mp4' }));
   assert.match(out, /<video[^>]*src="\/files\/uploads\/a\.mp4"/);
-  assert.match(out, /1:12 → 0:54/);
-  assert.match(out, /chip ok[^>]*>Instagram and YouTube ready/);
-  assert.match(out, /chip warn[^>]*title="Not &lt;connected&gt;"[^>]*>Facebook needs a fix/);
-  assert.match(out, /data-cap="clean" aria-pressed="false"/);
-  assert.match(out, /data-cap="bold" aria-pressed="true"/);
-  assert.doesNotMatch(out, />None</);
-  noStyle(out);
-  assert.doesNotMatch(String(previewView({ url: 'https://evil.example/x.mp4', length: '', chips: { ready: '', fixes: [] }, captions: '' })), /<video/);
-  const still = String(previewView({ url: '/files/uploads/a.mp4', poster: '/api/takes/ast_1/frame?t=0.5', chips: { ready: '', fixes: [] } }));
+  const side = String(sideView({ length: '1:12 → 0:54', chips: { ready: 'Instagram and YouTube ready', fixes: [{ text: 'Facebook needs a fix', why: 'Not <connected>' }] }, captions: 'bold', place: 'auto', mix: { voice: 0, music: 0, sfx: 0 }, sound: { music: false, sfx: true } }));
+  assert.match(side, /1:12 → 0:54/);
+  assert.match(side, /chip ok[^>]*>Instagram and YouTube ready/);
+  assert.match(side, /chip warn[^>]*title="Not &lt;connected&gt;"[^>]*>Facebook needs a fix/);
+  assert.match(side, /data-cap="clean" aria-pressed="false"/);
+  assert.match(side, /data-cap="bold" aria-pressed="true"/);
+  assert.doesNotMatch(side, />None</);
+  noStyle(out + side);
+  assert.doesNotMatch(String(previewView({ url: 'https://evil.example/x.mp4' })), /<video/);
+  const still = String(previewView({ url: '/files/uploads/a.mp4', poster: '/api/takes/ast_1/frame?t=0.5' }));
   assert.match(still, /poster="\/api\/takes\/ast_1\/frame\?t=0\.5"/, 'a still of his take until he plays');
-  assert.doesNotMatch(String(previewView({ url: '/files/uploads/a.mp4', poster: 'https://evil.example/p.jpg', chips: { ready: '', fixes: [] } })), /poster=/);
+  assert.doesNotMatch(String(previewView({ url: '/files/uploads/a.mp4', poster: 'https://evil.example/p.jpg' })), /poster=/);
 });
 
 test('the head holds Undo, Redo, one main button and More, nothing else: Next leads to Check, or straight to Post for an unchanged video that was approved', () => {

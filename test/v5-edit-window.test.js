@@ -9,7 +9,7 @@ import { buildDoc } from '../public/v5/features/edit/doc.model.js';
 import { outputClock } from '../public/v5/features/edit/clock.model.js';
 import { startHint, fromAnswer, fromJob, statusText, notesOf, IDLE } from '../public/v5/features/edit/window.model.js';
 import { windowShell, windowParts } from '../public/v5/features/edit/window.view.js';
-import { previewView } from '../public/v5/features/edit/preview.view.js';
+import { sideView } from '../public/v5/features/edit/preview.view.js';
 import { askWindow } from '../public/v5/features/edit/edit.window.js';
 import { PKG, TAKE, RULES } from './v5-edit-fixture.js';
 
@@ -103,14 +103,13 @@ test('windowParts: busy while making (the button stays focusable: aria-disabled,
   }
 });
 
-test('previewView: the section preview sits right under the video, never behind a menu; its status line is in it once', () => {
-  const out = String(previewView({ url: '/files/uploads/ast_take1.mp4' }));
-  const video = out.indexOf('id="e-video"');
+test('sideView: the section preview sits right under the platform chips and before the fold-out, never behind a menu; its status line is in it once', () => {
+  const out = String(sideView({ chips: { ready: '', fixes: [] }, mix: { voice: 0, music: 0, sfx: 0 }, sound: { music: false, sfx: true } }));
   const slot = out.indexOf('id="e-win"');
-  assert.ok(video >= 0 && slot > video && slot < out.indexOf('id="e-pmeta"'), 'between the video and its details');
+  assert.ok(out.indexOf('id="e-pmeta"') >= 0 && slot > out.indexOf('id="e-pmeta"') && slot < out.indexOf('id="e-fold"'), 'between the chips and the fold-out');
   assert.ok(out.indexOf('id="e-winbtn"') > slot && out.indexOf('id="e-winsay"') > slot, 'button and status line drawn with the column');
   assert.equal(out.match(/role="status"/g)?.length, 1);
-  assert.doesNotMatch(out, /<details|<menu|role="menu"/);
+  assert.doesNotMatch(out.slice(0, out.indexOf('id="e-fold"')), /<details|<menu|role="menu"/);
 });
 
 function fakeTimers() {

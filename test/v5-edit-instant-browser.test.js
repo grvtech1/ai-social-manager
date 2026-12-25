@@ -196,7 +196,7 @@ describe('v5 Edit: instant and smooth, in the browser', { skip }, () => {
       assert.ok(heldCount() >= 1, 'the server has not answered');
       assert.equal((await draftOf(ids.talk)).dirty, false, 'the server holds nothing yet');
       await evalJs(`(() => { const v = document.getElementById("e-video"); v.currentTime = ${word.start + 0.05}; })()`);
-      await click('#e-play');
+      await click('#e-vplay');
       const t0 = Date.now();
       await wait(`document.getElementById("e-video").currentTime >= ${word.end - 0.02}`, 200);
       assert.ok(Date.now() - t0 <= 200, 'the player jumped over the cut word');
@@ -252,7 +252,7 @@ describe('v5 Edit: instant and smooth, in the browser', { skip }, () => {
 
   it('playback stays at a steady frame time on the long video (95 % of frames in 20 ms or less)', async () => {
     await openEdit(ids.long);
-    await click('#e-play');
+    await click('#e-vplay');
     // Steady playback is measured once the video runs (the first frames after Play wait for the decoder: that is the browser starting, not this page).
     await wait('(() => { const v = document.getElementById("e-video"); return !v.paused && v.currentTime > 0.6; })()');
     const frames = await evalJs(`new Promise((resolve) => { const t = []; let last = performance.now(); const tick = () => { const now = performance.now(); t.push(now - last); last = now; if (t.length < 120) requestAnimationFrame(tick); else resolve(t); }; requestAnimationFrame(tick); })`);
@@ -309,14 +309,96 @@ describe('v5 Edit: instant and smooth, in the browser', { skip }, () => {
     const from = LONG[i + 2].start;
     const to = LONG[i + 2].end;
     await evalJs(`document.getElementById("e-video").currentTime = ${Math.max(0, from - 0.6)}`);
-    await click('#e-play');
+    await click('#e-vplay');
     const over = await evalJs(`new Promise((resolve) => { const v = document.getElementById("e-video"); let max = 0; const tick = () => { if (v.currentTime >= ${from} && v.currentTime < ${to}) max = Math.max(max, v.currentTime - ${from}); if (v.currentTime > ${to} + 0.3) { v.pause(); resolve(max); } else requestAnimationFrame(tick); }; requestAnimationFrame(tick); })`);
     t.diagnostic(`overshoot past the cut seam: ${Math.round(over * 1000)} ms`);
     assert.ok(over <= 0.04, `${Math.round(over * 1000)} ms past the seam`);
   });
 
+  // ---- the calm layout (UI3 step 8 S4) ----
+  const box = (sel) => evalJs(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); if (!e) return null; const r = e.getBoundingClientRect(); return { top: r.top + scrollY, bottom: r.bottom + scrollY, left: r.left, right: r.right, height: r.height }; })()`);
+  it('the head has Undo, Redo, Next and More and nothing else visible; More holds Clean up my recording; the player has the one Play button', async () => {
+    for (const [width, height] of [[1440, 900], [390, 844]]) {
+      await openEdit(ids.talk, width, height);
+      const labels = await evalJs('[...document.querySelectorAll(".ehead .row > .btn, .ehead .row > details > summary")].map((b) => b.textContent.trim())');
+      assert.deepEqual(labels, ['Undo', 'Redo', 'Next: Check', 'More'], `${width}: the visible buttons of the head`);
+      assert.equal(await evalJs('document.getElementById("e-play") === null'), true);
+      assert.equal(await evalJs('document.querySelector(".emore").open'), false);
+      assert.equal(await evalJs('getComputedStyle(document.getElementById("e-cleanup")).display !== "none" && document.getElementById("e-cleanup").getClientRects().length'), 0, `${width}: the cleanup button is hidden until More is opened`);
+      await click('.emore > summary');
+      assert.ok((await box('#e-cleanup')).height >= 40, `${width}: Clean up my recording is in the open menu`);
+      const menu = await box('.emenu');
+      assert.ok(menu.left >= 0 && menu.right <= width, `${width}: the menu is inside the screen`);
+      await click('.emore > summary');
+      assert.equal(await evalJs('document.documentElement.scrollWidth <= innerWidth'), true, `${width}: no sideways scroll`);
+    }
+  });
+
+  it('the transcript comes right after the player; the timeline and then "Captions and sound" (closed, with its values in one line) come after it; at 1440 the fold-out is under the player', async () => {
+    await openEdit(ids.talk, 390, 844);
+    const [pv, tx, tl, fold] = [await box('#e-preview'), await box('.tx'), await box('#e-tline'), await box('.efold')];
+    assert.ok(tx.top >= pv.bottom && tx.top - pv.bottom < 140, `390: the words follow the player (gap ${tx.top - pv.bottom} px)`);
+    assert.ok(fold.top >= tl.bottom, '390: the fold-out is below the timeline');
+    assert.equal(await evalJs('document.querySelector(".efold").open'), false);
+    assert.match(await evalJs('document.querySelector(".efold .fl").textContent'), /^Captions: .*Sound: .*\.$/);
+    assert.ok(pv.height <= 230, `390: the player is small (${pv.height} px)`);
+    await evalJs('window.scrollTo(0, 400)');
+    assert.ok(Math.abs((await evalJs('document.getElementById("e-preview").getBoundingClientRect().top'))) <= 1, '390: the player stays in view while the words scroll');
+    await openEdit(ids.talk, 1440, 900);
+    const [p2, f2, t2] = [await box('#e-preview'), await box('.efold'), await box('.tx')];
+    assert.ok(f2.top >= p2.bottom && f2.left < t2.left && Math.abs(f2.left - p2.left) < 2, '1440: the fold-out is under the player, in its column');
+    await click('.efold > summary');
+    assert.equal(await evalJs('document.querySelector(".efold").open'), true);
+    await click('[data-w="0"]'); // a cut redraws the side: the fold-out stays open
+    await wait('document.querySelector(".saved").innerText.includes("Saved in your draft")');
+    assert.equal(await evalJs('document.querySelector(".efold").open'), true);
+  });
+
+  it('the tools of the chosen sentence sit under that sentence (speed, a compact row of looks, the sentence tools); no right column, no picker above the words, Close preview only when a preview is open', async () => {
+    for (const [width, height] of [[1440, 900], [390, 844]]) {
+      await openEdit(ids.talk, width, height);
+      assert.equal(await evalJs('document.getElementById("e-ins") === null && document.getElementById("e-action-line") === null'), true);
+      const line = await evalJs('Number(document.querySelector(".ln.focus").dataset.line)');
+      const [ln, dock] = [await box(`.ln[data-line="${line}"]`), await box('.tx .edock')];
+      assert.ok(dock && dock.top >= ln.bottom - 1 && dock.top - ln.bottom < 24, `${width}: the dock is right under the chosen sentence`);
+      assert.equal(await evalJs('document.querySelectorAll(".tx .edock [data-look]").length'), 5);
+      assert.equal(await evalJs('document.querySelectorAll(".tx .edock [data-speed]").length'), 4);
+      assert.equal(await evalJs('!!document.querySelector("[data-line-action=cancel]")'), false);
+      assert.equal(await evalJs('document.documentElement.scrollWidth <= innerWidth'), true, `${width}: no sideways scroll`);
+      for (const b of await evalJs('[...document.querySelectorAll(".tx .edock button")].map((b) => b.getBoundingClientRect().height)')) assert.ok(b >= (width <= 640 ? 44 : 40) - 1, `${width}: tap target ${b}`);
+    }
+  });
+
+  it('a drag over words selects them; the bar says "Cut N words"; one press is one command; one Undo takes all back', async () => {
+    await openEdit(ids.talk2);
+    const cutBefore = await evalJs('document.querySelectorAll(".tx .w.cut").length');
+    const keptBefore = cutWords(await draftOf(ids.talk2));
+    const [a, b] = await evalJs('(() => { const ws = [...document.querySelectorAll(".ln:not(.retake):not(.dropped) button.w:not(.cut)")]; return [Number(ws[1].dataset.w), Number(ws[5].dataset.w)]; })()');
+    const centre = (i) => evalJs(`(() => { const e = document.querySelector('[data-w="${i}"]'); e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+    const from = await centre(a);
+    await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: from.x, y: from.y, button: 'left', clickCount: 1 });
+    const to = await centre(b);
+    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: to.x, y: to.y, button: 'left' });
+    await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: to.x, y: to.y, button: 'left', clickCount: 1 });
+    await wait('document.querySelector(".esel") !== null');
+    const said = await evalJs('document.querySelector(".esel [data-sel=apply]").textContent.trim()');
+    assert.match(said, /^Cut \d+ words$/);
+    const n = Number(/\d+/.exec(said)[0]);
+    assert.equal(await evalJs('document.querySelectorAll(".tx .w.sel").length') >= n, true, 'the selected words are marked');
+    assert.equal(await evalJs('document.querySelectorAll(".tx .w.cut").length'), cutBefore, 'the drag itself cut nothing');
+    const before = (await draftOf(ids.talk2)).history.length;
+    await click('.esel [data-sel="apply"]');
+    await wait('document.querySelector(".saved").innerText.includes("Saved in your draft")');
+    assert.equal(await evalJs('document.querySelectorAll(".tx .w.cut").length'), cutBefore + n);
+    assert.equal((await draftOf(ids.talk2)).history.length, before + 1, 'one command for all the words');
+    await click('#e-undo');
+    await wait(`document.querySelectorAll(".tx .w.cut").length === ${cutBefore}`);
+    assert.deepEqual(cutWords(await draftOf(ids.talk2)), keptBefore);
+    assert.deepEqual(errors, []);
+  });
+
   // ---- pictures for the eye check (only with ASM_SHOTS_DIR) ----
-  for (const [width, height] of [[1440, 900], [390, 844]]) {
+  for (const [width, height] of [[1440, 900], [1280, 800], [390, 844]]) {
     it(`pictures at ${width}: some cut words, then the draft chip with Undo and Redo`, async () => {
       await openEdit(ids.talk, width, height);
       const pick = await evalJs('[...document.querySelectorAll(".ln:not(.retake):not(.dropped)")].slice(0, 4).map((l) => Number(l.querySelector("button.w:not(.cut)").dataset.w))');
@@ -335,6 +417,9 @@ describe('v5 Edit: instant and smooth, in the browser', { skip }, () => {
     await openEdit(ids.stale, 1440, 900);
     await click('[data-reset]');
     await wait('document.getElementById("e-reset-dialog")?.open === true');
+    // a modal dialog is centred (the page reset once removed its auto margin and left it in the top left corner)
+    const off = await evalJs('(() => { const r = document.getElementById("e-reset-dialog").getBoundingClientRect(); return [Math.abs((r.left + r.right) / 2 - innerWidth / 2), Math.abs((r.top + r.bottom) / 2 - innerHeight / 2)]; })()');
+    assert.ok(off[0] <= 2 && off[1] <= 2, `the Reset question is off centre by ${off.join(', ')} px`);
     await shoot('edit-reset-dialog-1440', 1440, 900);
     await click('[data-reset-do="cancel"]');
   });
