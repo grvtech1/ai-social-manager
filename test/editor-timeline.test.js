@@ -32,12 +32,13 @@ function withPlan(pkg,{engine='lines',sourceWords=true}={}) {
   const points=pkg.scenes.map(s=>{const own=lines.filter(l=>l.sceneId===s.id);return {sceneId:s.id,takeId:'ast_take',start:own[0].start,end:own.at(-1).end,score:1,why:'fixture',added:[],drop:[],alternatives:[]};});
   return {pkg:{...pkg,takePlan:{madeAt:nowIso(),by:'fixture',engine,points,lines,pieces:[],lineChoices:lines.map(l=>({lineId:l.id,takeId:l.takeId,start:l.start,end:l.end})),leftOut:[{lineId:'p2:2',takeId:'ast_alt',start:40,end:43,why:'retake'}]}},words:sourceWords?words:[]};
 }
-function fixture({plan=false,engine='lines',sourceWords=true,fixed=false}={}) {
+function fixture({plan=false,engine='lines',sourceWords=true,fixed=false,notes={}}={}) {
   const db=freshDb('timeline');
   const settings=settingsFor(db,{production:{voice:{provider:'sapi'}}});
   const item=createContentItem(db,{title:'Timeline fixture',series:'ai-in-30',pillar:'tutorial'});
   let pkg=basePackage(settings),words=[];
   if(plan)({pkg,words}=withPlan(pkg,{engine,sourceWords}));
+  for(const [id,check] of Object.entries(notes))pkg.takePlan.lines.find(l=>l.id===id).check=check;
   if(plan)db.run("INSERT INTO assets (id,kind,path,original_name,sha256,origin,usage_rights,content_id,created_at,meta_json) VALUES ('ast_take','take_video','take.mp4','take.mp4','source-hash','user_upload','owned',?,?,?)",item.id,nowIso(),JSON.stringify({takeLook:{seconds:100},...(words.length?{transcript:{source:'fixture',method:'manual',clock:'file',words}}:{})}));
   if(fixed) {
     pkg.presenter={mode:'camera',assetId:'ast_fixed',focusY:0.4};
@@ -93,6 +94,14 @@ test('measured word split remaps selected take ranges and IDs without silently c
   const rebuilt=storyPlan({scenes:d.project.package.scenes,takes:[{id:'ast_take',words:f.words}],decisions:decisionsOf(p),choices:p.lineChoices});
   assert.equal(rebuilt.lines.every(l=>l.status==='kept'),true);
   assert.equal(rebuilt.lines.find(l=>l.id===right.id).start,right.start);
+});
+
+test('a split line does not carry the "listen to this" note of the whole line; a line that only moved keeps its own',()=>{
+  const note={kind:'missing',text:'evidence'},other={kind:'cut',text:'not'};
+  const f=fixture({plan:true,notes:{'p2:1':note,'p2:2':other}});
+  const d=command(f,getEditorDraft(f.db,f.item.id),{type:'point.split',sceneId:'p2',wordIndex:3});
+  const checks=Object.fromEntries(d.project.package.takePlan.lines.filter(l=>l.sceneId.startsWith('p2')).map(l=>[l.id,l.check]));
+  assert.deepEqual(checks,{'p2:1':undefined,'p2-2:1':undefined,'p2-2:2':other});
 });
 
 test('sentence split keeps dropped decisions and chosen source attached to the same text',()=>{
