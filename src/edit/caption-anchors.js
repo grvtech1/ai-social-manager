@@ -38,30 +38,34 @@ const withinPoint = (clip, sceneId, pieces) => pieces.flatMap((p) => clip.lines.
 /** Whether the clip can place a cue: cut clip and the lines of the join. */
 export const canPlace = (clip) => hasGeometry(clip) && Array.isArray(clip.lines) && clip.lines.every((l) => typeof l.sceneId === 'string' && Number.isFinite(l.start) && Number.isFinite(l.end));
 
-/** Every time the clip plays a measured word whose middle is inside [start, end): { takeId, index, sceneId, start, end, est }. */
-function wordsUnder(cue, clip, wordsByTake, map) {
+/** Every time the clip plays a measured word of its takes, on the output clock: { takeId, index, sceneId, start, end, est, text }, in time order. */
+export function placeWords(clip, wordsByTake) {
+  if (!canPlace(clip)) return [];
+  const map = timelineMap(clip);
   const found = [];
   for (const takeId of new Set(clip.segments.map((s) => s.takeId))) {
     (wordsByTake[takeId] ?? []).forEach((w, index) => {
       if (!Number.isFinite(w.start) || !Number.isFinite(w.end) || !String(w.text ?? '').trim()) return;
       for (const p of keptPieces(map, clip, takeId, w.start, w.end)) {
-        const middle = (p.start + p.end) / 2;
-        const sceneId = sceneAt(clip, middle);
-        if (sceneId !== null && middle >= cue.start - EPS && middle < cue.end - EPS) found.push({ takeId, index, sceneId, start: p.start, end: p.end, est: Boolean(w.est), text: w.text });
+        const sceneId = sceneAt(clip, (p.start + p.end) / 2);
+        if (sceneId !== null) found.push({ takeId, index, sceneId, start: p.start, end: p.end, est: Boolean(w.est), text: w.text });
       }
     });
   }
-  return found;
+  return found.sort((x, y) => x.start - y.start);
 }
 
 /**
- * The anchor of a cue standing at its output times, or null when it cannot be told without doubt: no cut clip, no
+ * The anchor of a cue standing at its output times, or null when it cannot be told without doubt: no cut geometry, no
  * word under it, a word of estimated time, words of two points or two takes, or a lead / lag that is no retime of its words.
+ * `placed` (placeWords) may be given when many cues are anchored on one clip.
  */
-export function anchorCue(cue, { clip, wordsByTake = {} } = {}) {
+export function anchorCue(cue, { clip, wordsByTake = {}, placed = null } = {}) {
   if (!canPlace(clip)) return null;
-  const map = timelineMap(clip);
-  const found = wordsUnder(cue, clip, wordsByTake, map);
+  const found = (placed ?? placeWords(clip, wordsByTake)).filter((f) => {
+    const middle = (f.start + f.end) / 2;
+    return middle >= cue.start - EPS && middle < cue.end - EPS;
+  });
   if (!found.length || found.some((f) => f.est)) return null;
   if (new Set(found.map((f) => f.takeId)).size !== 1 || new Set(found.map((f) => f.sceneId)).size !== 1) return null;
   const { takeId, sceneId } = found[0];
@@ -72,7 +76,7 @@ export function anchorCue(cue, { clip, wordsByTake = {} } = {}) {
   const lead = cue.start - Math.min(...found.filter((f) => f.index === firstWord).map((f) => f.start));
   const lag = cue.end - Math.max(...found.filter((f) => f.index === lastWord).map((f) => f.end));
   if (Math.abs(lead) > MAX_OFFSET || Math.abs(lag) > MAX_OFFSET) return null;
-  const heard = [...new Set(indices)].sort((a, b) => a - b).map((i) => tokensOf(words[i].text).join(' ')).filter(Boolean).join(' ').slice(0, 300);
+  const heard = [...new Set(indices)].sort((x, y) => x - y).map((i) => tokensOf(words[i].text).join(' ')).filter(Boolean).join(' ').slice(0, 300);
   return { sceneId, takeId, firstWord, lastWord, from: words[firstWord].start, to: words[lastWord].end, heard, lead: ms(lead), lag: ms(lag) };
 }
 

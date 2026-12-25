@@ -3,7 +3,7 @@
 // src/edit/caption-anchors.js puts them on the timeline where the clip is known (render, GET editor/captions).
 // Every function returns new objects; nothing is changed in place except where the name says `pkg` is edited (as the
 // other editor commands edit their draft copy).
-import { anchorCue } from '../edit/caption-anchors.js';
+import { anchorCue, placeWords } from '../edit/caption-anchors.js';
 import { tokensOf } from '../edit/tokens.js';
 import { invalid } from '../core/errors.js';
 
@@ -32,10 +32,12 @@ const nextId = (taken) => {
 export function anchorSaved(previous, sent, anchoring) {
   const before = new Map(previous.filter((c) => c.id && c.anchor).map((c) => [c.id, c]));
   const taken = new Set([...before.keys(), ...sent.flatMap((c) => (c.id ? [c.id] : []))]);
+  let placed = null; // the words of the takes on the clip, worked out once for the whole list
   return sent.map((cue) => {
     const old = cue.id ? before.get(cue.id) : null;
     if (old && Math.abs(old.start - cue.start) <= SAME_TIME && Math.abs(old.end - cue.end) <= SAME_TIME) return { ...cue, anchor: old.anchor };
-    const anchor = anchoring ? anchorCue(cue, anchoring) : null;
+    if (anchoring) placed ??= placeWords(anchoring.clip, anchoring.wordsByTake);
+    const anchor = anchoring ? anchorCue(cue, { ...anchoring, placed }) : null;
     if (!anchor) return cue;
     const id = cue.id ?? nextId(taken);
     taken.add(id);
