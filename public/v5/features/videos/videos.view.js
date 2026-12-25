@@ -1,5 +1,6 @@
 // App v5 My videos: the renderers. Pure: model in, markup out (core/html.js escapes every value). No style attributes: classes are in css/videos.css.
 import { html } from '../../core/html.js';
+import { findStoryLink } from '../ideas/ways-in.js';
 import { icon } from '../../ui/icons.js';
 import { STRINGS, fmt } from '../../strings/en.js';
 import { home as W } from '../../strings/en.home.js';
@@ -49,7 +50,7 @@ const moreView = (page) => (page.hidden
 export function pageView(page, { search = '', stale = false } = {}) {
   const old = stale ? staleView : '';
   if (page.searching && !page.total) return html`${headView()}${old}<div class="board-state"><span role="status">${fmt(V.noMatch, { q: search.trim() })}</span>${clearView}</div>`;
-  if (!page.total) return html`${headView()}${old}<div class="board-state"><span>${V.none}</span><a class="btn" href="#/home">${V.start}</a></div>`;
+  if (!page.total) return html`${headView()}${old}<div class="board-state"><span>${V.none}</span><a class="btn" href="#/home">${V.start}</a>${findStoryLink()}</div>`;
   const rows = page.count ? page.groups.map((g) => groupView(g, page)) : html`<p class="board-state">${page.tab === 'needs' ? V.nothingNeeded : V.empty}</p>`;
   return html`${headView(countWords(page, search))}${old}${page.searching ? clearView : ''}<div class="vtabs" role="group" aria-label="${V.tabs}">${page.tabs.map((t) => tabView(t, page))}</div>${rows}${moreView(page)}`;
 }

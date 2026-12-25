@@ -10,6 +10,7 @@ import { icon } from '../../ui/icons.js';
 import { LOOKS } from '../home/home.model.js';
 import { PAGE, videosPage } from './videos.model.js';
 import { errorView, loadingView, looksView, pageView } from './videos.view.js';
+import { findStoryLink } from '../ideas/ways-in.js';
 import { videosLink } from '../pictures/pictures.link.view.js';
 import { mountVideosLink } from '../pictures/pictures.waiting.js';
 
@@ -25,7 +26,7 @@ function startAt(tab) {
 const isPaused = (snapshot) => snapshot.problems.some((p) => p.id === 'worker-paused');
 
 export async function mount(view, route) {
-  view.innerHTML = String(html`<div class="wrap videos-page"><div class="pic-vwrap" id="pics-link">${videosLink(0)}</div><div id="videos-slot"></div>${looksView(LOOKS)}</div>`);
+  view.innerHTML = String(html`<div class="wrap videos-page"><div class="pic-vwrap">${findStoryLink()}<div id="pics-link">${videosLink(0)}</div></div><div id="videos-slot"></div>${looksView(LOOKS)}</div>`);
   const slot = view.querySelector('#videos-slot');
   const appData = getAppData();
   let { tab, shown } = startAt(route?.params?.tab);

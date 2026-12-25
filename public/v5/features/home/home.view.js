@@ -2,6 +2,7 @@
 // (css/home.css).
 import { html } from '../../core/html.js';
 import { icon } from '../../ui/icons.js';
+import { storiesLink } from '../ideas/ways-in.js';
 import { STRINGS, fmt } from '../../strings/en.js';
 import { home as W } from '../../strings/en.home.js';
 
@@ -26,5 +27,5 @@ export function promptView({ busy = false, say = '', bad = false, text = '' } = 
   return html`<section class="hero"><h2 id="prompt-title">${H.title}</h2>
 <form class="prompt" id="prompt" novalidate><textarea class="in" id="topic" rows="2" maxlength="120" aria-labelledby="prompt-title" placeholder="${H.placeholder}">${text}</textarea>
 <div class="prow"><span class="say${bad ? ' bad' : ''}" role="status" aria-live="polite">${say}</span>
-<button class="btn k" type="submit"${busy ? html` disabled aria-busy="true"` : ''}>${busy ? H.writing : H.write}${icon('arrow', { small: true })}</button></div></form></section>`;
+<button class="btn k" type="submit"${busy ? html` disabled aria-busy="true"` : ''}>${busy ? H.writing : H.write}${icon('arrow', { small: true })}</button></div></form><p class="id-ways">${storiesLink(null)}</p></section>`;
 }

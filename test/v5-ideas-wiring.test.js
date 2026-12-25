@@ -1,6 +1,7 @@
 // App v5 Ideas: Later, Not for me and Undo with a fake clock, two tabs, pressing twice, and how the screen is reached (route, title, top bar, Home
 // and Videos).
 import test from 'node:test';
+import fs from 'node:fs';
 import assert from 'node:assert/strict';
 import { createShelf } from '../public/v5/features/ideas/shelf.js';
 import { createMake, makeSentence } from '../public/v5/features/ideas/make.js';
@@ -10,6 +11,8 @@ import { resolveRoute } from '../public/v5/core/router.js';
 import { pageTitle } from '../public/v5/core/page-title.js';
 import { currentPage, topBarView } from '../public/v5/ui/top-bar.js';
 import { storiesLink } from '../public/v5/features/ideas/ways-in.js';
+import { promptView } from '../public/v5/features/home/home.view.js';
+import { pageView } from '../public/v5/features/videos/videos.view.js';
 
 /** A clock that only moves when the test says so. */
 function fakeClock() {
@@ -162,4 +165,12 @@ test("Home's way in says how many strong stories wait, and works without the num
   assert.match(String(storiesLink(0)), />See today&#39;s stories</);
   assert.match(String(storiesLink(1)), /1 strong one/);
   assert.match(String(storiesLink(7)), /7 strong/);
+});
+
+test('Home has the link under the topic box, and Videos has one in its list and in its empty state', () => {
+  assert.match(String(promptView()), /<\/form><p class="id-ways"><a class="link id-way" href="#\/ideas"/);
+  const empty = String(pageView({ total: 0, searching: false }));
+  assert.match(empty, /href="#\/ideas"[^>]*>Find a story/);
+  const route = fs.readFileSync(new URL('../public/v5/features/videos/videos.route.js', import.meta.url), 'utf8');
+  assert.match(route, /\$\{findStoryLink\(\)\}<div id="pics-link">/, 'beside the picture posts link, above the list');
 });

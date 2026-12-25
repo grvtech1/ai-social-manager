@@ -7,7 +7,7 @@ import { loadStrong } from './ideas.api.js';
 
 export const storiesLink = (strong) => html`<a class="link id-way" href="#/ideas" data-focus="stories">${strong > 1 ? fmt(W.home.many, { n: strong }) : strong === 1 ? W.home.one : W.home.link}</a>`;
 
-export const findStoryLink = () => html`<a class="btn" href="#/ideas" data-focus="find-story">${W.videosLink}</a>`;
+export const findStoryLink = () => html`<a class="link id-way" href="#/ideas" data-focus="find-story">${W.videosLink}</a>`;
 
 /** The number of strong stories, or null when it cannot be read (the link then has no number). */
 export async function readStrong(api) {
