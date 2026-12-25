@@ -10,9 +10,10 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { paths } from '../config.js';
 import { enqueue } from '../jobs/queue.js';
-import { holdIfWaiting } from '../content/presenter-actions.js';
+import { holdIfWaiting, planHeldFor } from '../content/presenter-actions.js';
+import { currentVersion } from '../content/store.js';
 import { newId, nowIso, parseJson } from '../core/util.js';
-import { AppError, IntegrationError } from '../core/errors.js';
+import { AppError, IntegrationError, conflict } from '../core/errors.js';
 import { buildCloudBundle, BUNDLE_FILE } from './bundle.js';
 import { hearForCloud } from './prehear.js';
 import { KAGGLE_SLUG } from './kaggle.js';
@@ -353,18 +354,46 @@ export async function dispatchBatch({ db, secrets, settings, batchId, log = () =
     // A cut-off attempt may have left this batch's job file half made on Kaggle.
     if (resumed) await kaggle.deleteDataset({ owner, slug: datasetSlug(batchId) }).catch(() => {});
     update(db, batchId, { owner });
-    const ids = batch.contentIds.filter((id) => {
+    const sendable = (list) => list.filter((id) => {
       const item = db.get('SELECT state, current_version_id FROM content_items WHERE id = ?', id);
-      return item?.current_version_id && !LOCKED.has(item.state);
+      if (!item?.current_version_id || LOCKED.has(item.state)) return false;
+      // An AI-voice video whose plan changed while the batch waited stays out: his OK on the new plan queues its render again.
+      return !planHeldFor(db, settings, id, currentVersion(db, id).package);
     });
+    let ids = sendable(batch.contentIds);
+    // A video left out is not listed as being made.
+    if (ids.length !== batch.contentIds.length) update(db, batchId, { content_ids_json: JSON.stringify(ids) });
     if (!ids.length) {
       update(db, batchId, { status: 'done', finished_at: nowIso(), result_json: JSON.stringify({ outcomes: [] }) });
       return { empty: true };
     }
     // His recordings heard here first (Deepgram, when Setup times captions with it): the cloud gets no keys.
     await hearForCloud({ db, secrets, settings, contentIds: ids, log }).catch((err) => log(`recordings not heard on this PC first (${String(err?.message ?? err).slice(0, 160)}): the cloud times them itself`, null, 'warn'));
+    // The awaits above took time: a change made meanwhile is looked at again right before the job file is made.
+    ids = sendable(ids);
+    if (!ids.length) {
+      update(db, batchId, { status: 'done', finished_at: nowIso(), content_ids_json: '[]', result_json: JSON.stringify({ outcomes: [] }) });
+      return { empty: true };
+    }
+    update(db, batchId, { content_ids_json: JSON.stringify(ids) });
     const dir = path.join(paths.data, 'cloud', batchId);
-    const bundle = await buildCloudBundle({ db, settings, contentIds: ids, dir, batchId });
+    // Making the job file takes time too: a plan changed meanwhile is looked at again right before it is sent, and its video is left out of the file.
+    let bundle = null;
+    for (let tries = 0; ids.length && !bundle; tries += 1) {
+      if (tries === 3) throw conflict('A video changed again while the job file was made: send the batch again');
+      const made = await buildCloudBundle({ db, settings, contentIds: ids, dir, batchId });
+      const still = sendable(ids);
+      if (still.length === ids.length) bundle = made;
+      else {
+        fs.rmSync(made.file, { force: true });
+        ids = still;
+        update(db, batchId, { content_ids_json: JSON.stringify(ids) });
+      }
+    }
+    if (!bundle) {
+      update(db, batchId, { status: 'done', finished_at: nowIso(), result_json: JSON.stringify({ outcomes: [] }) });
+      return { empty: true };
+    }
     update(db, batchId, { sent_json: JSON.stringify(bundle.jobs), bytes: bundle.bytes, code_hash: bundle.codeHash });
     log(`job file ready: ${ids.length} video(s), ${(bundle.bytes / 1024 ** 2).toFixed(0)} MB — uploading to Kaggle as ${owner}`);
     const t0 = Date.now();

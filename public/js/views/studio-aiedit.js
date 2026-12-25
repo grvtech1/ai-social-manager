@@ -257,7 +257,7 @@ export async function mountAiEdit(body, d, refresh, stillShown = () => true, pre
       ${sb.production?.notes?.length ? html`<details class="ae-help" data-open="production-notes" open><summary>Visual plan: ${sb.production.notes.length} things to review</summary><p class="small muted">Planning notes, using estimated timing. These do not approve the video or predict views.</p><ul>${sb.production.notes.map((n) => html`<li>${n.message}</li>`)}</ul></details>` : ''}
       <div class="row">
         <button class="btn ${sb.storyboard ? '' : 'primary'}" data-make type="button" ${running ? 'disabled' : ''}>${running ? html`<span class="spin" aria-hidden="true"></span> Making the storyboard… (pages are captured one by one)` : sb.storyboard ? 'Make it again' : 'Make the storyboard'}</button>
-        ${sb.storyboard && !sb.storyboard.approvedAt ? html`<button class="btn primary" data-approve type="button" ${unchecked.length || running ? 'disabled' : ''}>Approve storyboard</button>` : ''}
+        ${sb.storyboard && !sb.storyboard.approvedAt ? html`<button class="btn primary" data-approve type="button" ${unchecked.length || running || sb.plan?.blocked ? 'disabled' : ''}>Approve storyboard</button>${sb.plan?.blocked ? html`<span class="small muted">${sb.plan.blocked}</span>` : ''}` : ''}
         ${sb.storyboard?.approvedAt ? html`<span class="badge good">approved ${fmtDate(sb.storyboard.approvedAt)}</span>` : ''}
       </div>
       ${sb.storyboard ? html`<p class="small muted">Made ${fmtDate(sb.storyboard.madeAt)} by ${sb.storyboard.by === 'rules' ? 'the rules (the AI was not available)' : sb.storyboard.by.replace(/^ai:/, '')}. Making it again replans every point — the ones you changed yourself stay as they are.</p>` : ''}
@@ -325,6 +325,7 @@ export async function mountAiEdit(body, d, refresh, stillShown = () => true, pre
   };
   $('[data-approve]')?.addEventListener('click', (e) => act(e.currentTarget, async () => {
     const r = await api('POST', `/api/content/${id}/storyboard/approve`);
+    if (r.error) { toast(r.tookBack ? `Nothing was started: ${r.error}. Approve again to try once more.` : r.error); await refresh(); return; }
     toast(r.waitingFor ? `Approved — it renders once ${r.waitingFor} is there` : 'Approved — rendering with it now');
     await refresh();
   }));

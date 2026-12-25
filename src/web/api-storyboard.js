@@ -2,9 +2,15 @@
 // the Facebook cut, the storyboard (made by a job, approved here) and the recording card.
 import { mediaUrl, ok, readJson } from './http.js';
 import { paths } from '../config.js';
-import { currentVersion } from '../content/store.js';
+import { currentVersion, getItem } from '../content/store.js';
 import { approveStoryboard } from '../content/storyboard-job.js';
-import { onStoryboardApproved } from '../content/full-ai.js';
+import { nextStep, proceed, runGoing, stepFacts, waitWord } from '../content/approval-step.js';
+import { planView, visualWords } from '../content/storyboard-view.js';
+import { assertPlanSeen } from '../content/plan-approval.js';
+import { finishedReelOf } from '../content/finished-reel.js';
+import { isWorking } from '../content/working.js';
+import { engineOf } from '../cloud/ai-clips-rules.js';
+import { voiceOf } from '../looks/make-voice.js';
 import { evidenceByIds } from '../research/evidence.js';
 import { claimProof, dateConflicts, quoteCardProof } from '../scripting/fact-proof.js';
 import { planFbCut } from '../scripting/fb-cut.js';
@@ -13,10 +19,10 @@ import { recordingCard, recordingCardMarkdown } from '../scripting/recording-car
 import { enqueue } from '../jobs/queue.js';
 import { CHAT_MAX, quickLayout } from '../content/edit-chat.js';
 import { movePoint, removePoint } from '../content/point-order.js';
-import { setCardStyle, setLook, setSplitOrder } from '../content/presenter-actions.js';
+import { LOCKED, setCardStyle, setLook, setSplitOrder, usesAppVoice, waitingFor } from '../content/presenter-actions.js';
 import { cardStyleId, CARD_STYLE_LABELS } from '../media/card-style.js';
 import { latestPreview, previewAllowed } from '../content/preview-job.js';
-import { conflict, invalid } from '../core/errors.js';
+import { AppError, conflict, invalid } from '../core/errors.js';
 import { parseJson } from '../core/util.js';
 
 /** The video's card style as AI Edit shows it: his choice ('auto' = by the topic's kind), what it draws in, what auto picks. */
@@ -37,6 +43,8 @@ function pointView(db, pkg, scene, index) {
     sceneId: scene.id,
     role: scene.role,
     narration: scene.narration,
+    // The words the card draws: the approval covers them too, so the screen shows them beside the narration.
+    onScreen: visualWords(scene.visual),
     kind,
     show: scene.shot === 'cutaway' ? 'full' : scene.layout === 'split' ? 'half' : 'face',
     storyboard: sb ? { kind: sb.kind, by: sb.by, why: sb.why, notes: sb.notes, changed: sb.kind !== kind } : null,
@@ -46,23 +54,55 @@ function pointView(db, pkg, scene, index) {
   };
 }
 
+/** Approving this video can start a voice or AI clips run (an AI-voice video, or one with a clips engine). */
+const startsRuns = (db, settings, id, pkg) => Boolean(pkg?.fullAi && (pkg.fullAi.aiClipsEngine || usesAppVoice(db, settings, id, pkg)));
+
+const PHONE_REFUSED = 'This video needs a new voice or AI clips. Approve it on the laptop.';
+
+/** What approving does for this video (approval-step.js's one rule) and the facts its words need: the step, the AI clips it would ask for, the voice it would make first. */
+function approvalView(db, settings, id, pkg) {
+  if (!pkg.fullAi) return { step: 'render', clips: null, newVoice: null, waits: null };
+  const facts = stepFacts(db, settings, id, pkg);
+  const engine = facts.clipsOn ? engineOf(pkg.fullAi.aiClipsEngine) : null;
+  return {
+    step: nextStep(facts),
+    clips: engine ? { engine: engine.key, label: engine.label, count: facts.wanted.length, without: facts.without, haveClips: facts.haveClips, askedBefore: facts.askedBefore, stuck: facts.stuck } : null,
+    newVoice: facts.voiceEngine ? { engine: facts.voiceEngine, leavesPc: facts.voiceEngine !== 'zonos' } : null,
+    waits: waitWord(facts),
+  };
+}
+
 export function registerStoryboard(router, ctx) {
   const { db, secrets, getSettings } = ctx;
-  const script = (id) => {
+  const versionOf = (id) => {
     const version = currentVersion(db, id);
     if (!version) throw conflict('There is no script yet');
-    return version.package;
+    return version;
   };
+  const script = (id) => versionOf(id).package;
 
   router.get('/api/content/:id/storyboard', (req, res, { id }) => {
     const settings = getSettings();
-    const pkg = script(id);
+    const version = versionOf(id);
+    const pkg = version.package;
+    const view = planView({
+      pkg, versionId: version.id, voice: voiceOf(db, paths.data, id, pkg), wordsPerSecond: settings.production.wordsPerSecond,
+      ...approvalView(db, settings, id, pkg), waitsFor: waitingFor(db, settings, id, pkg), blocked: startsRuns(db, settings, id, pkg) ? runGoing(db, id, pkg) : null,
+    });
+    const { scenes, versionId, ...plan } = view;
+    const state = getItem(db, id).state;
     const byId = Object.fromEntries(evidenceByIds(db, pkg.sources.map((s) => s.evidenceId).filter(Boolean)).map((e) => [e.id, e]));
     const job = db.get("SELECT id, status, last_error, result_json, created_at, finished_at FROM jobs WHERE type = 'content.storyboard' AND json_extract(payload_json, '$.contentId') = ? ORDER BY created_at DESC LIMIT 1", id);
     const chat = db.get("SELECT status, last_error, result_json, payload_json, finished_at, created_at FROM jobs WHERE type = 'content.edit_chat' AND json_extract(payload_json, '$.contentId') = ? ORDER BY created_at DESC LIMIT 1", id);
     ok(res, {
-      storyboard: pkg.storyboard ? { madeAt: pkg.storyboard.madeAt, by: pkg.storyboard.by, approvedAt: pkg.storyboard.approvedAt } : null,
-      points: pkg.scenes.map((s, i) => pointView(db, pkg, s, i)),
+      versionId,
+      // approvedAt is null once the plan changed after its approval (the older screen then offers Approve again); `outdated` says so.
+      storyboard: pkg.storyboard ? { madeAt: pkg.storyboard.madeAt, by: pkg.storyboard.by, approvedAt: plan.approved ? pkg.storyboard.approvedAt : null, outdated: plan.outdated } : null,
+      points: pkg.scenes.map((s, i) => ({ ...pointView(db, pkg, s, i), ...scenes[i] })),
+      // The plan as the picture-plan screen needs it: approval state, total seconds, the check of scene 1, what approving starts.
+      plan,
+      video: { locked: LOCKED.has(state) ? state : null, working: isWorking(db, id), finished: Boolean(finishedReelOf(db, version.id)) },
+      canWrite: !req.viaPhone,
       // Half-screen points: which half he takes (this video's choice, else Setup's), and whether it is this video's own.
       splitOrder: { now: pkg.presenter?.splitOrder ?? settings.presenter.splitOrder, own: Boolean(pkg.presenter?.splitOrder), presenter: pkg.presenter?.mode ?? 'none' },
       // His camera clip's look (Phase 3): polish or as recorded; only a camera clip in his own room has one.
@@ -96,41 +136,25 @@ export function registerStoryboard(router, ctx) {
   });
 
   router.post('/api/content/:id/storyboard/approve', async (req, res, { id }) => {
+    const { versionId } = await readJson(req);
+    const settings = getSettings();
     const pkg = currentVersion(db, id)?.package ?? null;
-    // Full-AI items (mode=none + fullAi.aiClipsEngine set): save the approval without queueing a
-    // plain render; onStoryboardApproved decides whether AI clips or a render follow.
-    if (pkg?.fullAi?.aiClipsEngine) {
-      const result = approveStoryboard(db, getSettings(), id, { skipRender: true });
-
-      // Phone: save the approval but do not dispatch AI clips — Kaggle GPU is laptop-only.
-      if (req.viaPhone) {
-        return ok(res, { ...result, message: 'Storyboard approved. Click "Start" on desktop.' });
-      }
-
-      if (result.already) {
-        // Retry of an already-approved item: re-run if nothing is currently queued so a previous
-        // partial failure (onStoryboardApproved threw after approveStoryboard saved) can recover.
-        const hasQueued = db.get(
-          "SELECT id FROM jobs WHERE type IN ('content.render','aiclips.dispatch','aiclips.poll') AND json_extract(payload_json, '$.contentId') = ? AND status IN ('queued','running')",
-          id,
-        );
-        const dispatched = !hasQueued ? await onStoryboardApproved(db, getSettings(), secrets, id) : {};
-        return ok(res, { ...result,...dispatched });
-      }
-
-      try {
-        const dispatched = await onStoryboardApproved(db, getSettings(), secrets, id);
-        return ok(res, { ...result,...dispatched });
-      } catch (err) {
-        return ok(res, { ...result,queued:null,waitingFor:'visuals',message:`AI clips could not start: ${String(err?.message ?? 'unknown error').slice(0,150)}. Select replacement visuals or retry.` });
-      }
-    }
-    return ok(res, approveStoryboard(db, getSettings(), id));
+    // A video that is not made from the app's own voice, and asks for no AI clips, is approved as before: it renders now or waits for his recording.
+    if (!startsRuns(db, settings, id, pkg)) return ok(res, approveStoryboard(db, settings, id, { versionId }));
+    // An approval only waits for a run its own press started: while another goes, Approve is refused (the plan says so beforehand).
+    const going = runGoing(db, id, pkg);
+    if (going) throw new AppError('run_going', going, { status: 409 });
+    // The voice and the clips are the laptop's: the phone saves no approval it cannot carry out.
+    if (req.viaPhone && ['voice', 'clips'].includes(nextStep(stepFacts(db, settings, id, pkg)))) throw new AppError('laptop_only', PHONE_REFUSED, { status: 403 });
+    const result = approveStoryboard(db, settings, id, { skipRender: true, versionId });
+    // One press, one next step (approval-step.js).
+    ok(res, { ...result, ...proceed(db, settings, secrets, id) });
   });
 
   // The storyboard's buttons: where a point plays, a point moved earlier or later, a point taken out.
   router.put('/api/content/:id/storyboard/:sceneId/layout', async (req, res, { id, sceneId }) => {
     const b = await readJson(req);
+    assertPlanSeen(versionOf(id), b.versionId);
     ok(res, await quickLayout({ db, settings: getSettings(), contentId: id, sceneId, layout: String(b.layout ?? '') }));
   });
   // Which half he takes on the half-screen points of this video (18 Oct): you on top, or the clip on top.

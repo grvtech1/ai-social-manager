@@ -1,0 +1,15 @@
+// UI3 step 11 (B1): the picture plan screen's calls. `api(method, path, body)` is v2's transport (CSRF, timeouts, ApiError): it
+// returns the answer's `data` and throws an ApiError with the server's plain message and hint. Nothing here costs money.
+const enc = encodeURIComponent;
+
+export const planApi = (api) => Object.freeze({
+  // The storyboard answer: versionId, points (seconds, flags, page), plan (approval, check of scene 1, what approving starts), video, canWrite, job.
+  read: (id) => api('GET', `/api/content/${enc(id)}/storyboard`),
+  // Makes the plan (a job; one at a time per video: a second press returns the same job). Answer: the job { id, status }. Laptop only.
+  make: (id) => api('POST', `/api/content/${enc(id)}/storyboard`, {}),
+  // Approves exactly the plan the screen showed: `versionId` is the answer's versionId, and the server refuses an older one (409).
+  // Answer: { versionNo | already, queued?, waitingFor? }. Never sent again by itself after a lost reply: read the plan first.
+  approve: (id, versionId) => (typeof versionId === 'string' && versionId
+    ? api('POST', `/api/content/${enc(id)}/storyboard/approve`, { versionId })
+    : Promise.reject(new TypeError('Approve needs the version the screen showed'))),
+});

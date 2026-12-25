@@ -205,10 +205,11 @@ function write(ctx, contentId, plan) {
     const { version, settings } = assertUnmoved(ctx, contentId, plan);
     const next = applyLooks({ pkg: version.package, looks: plan.looks, pages: plan.pages, clips: plan.clips, masters: plan.masters, settings });
     const done = withLookDisclosures(next, { stockFootage: stockCredit(db, next) });
-    saveAndRender(db, ctx.settings, contentId, done, NOTE);
+    const saved = saveAndRender(db, ctx.settings, contentId, done, NOTE);
     const made = currentVersion(db, contentId);
     const job = db.get('SELECT id, status FROM jobs WHERE idempotency_key = ?', `render:${made.id}`);
-    return Object.freeze({ versionId: made.id, job: job ? Object.freeze({ id: job.id, status: job.status }) : null });
+    // A video kept for his recording or his OK on the picture plan has no job: the answer says what it waits for (the screen must not show "making").
+    return Object.freeze({ versionId: made.id, job: job ? Object.freeze({ id: job.id, status: job.status }) : null, ...(saved?.waitingFor ? { waitingFor: saved.waitingFor } : {}) });
   });
 }
 

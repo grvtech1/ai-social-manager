@@ -11,6 +11,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { paths } from '../config.js';
 import { enqueue } from '../jobs/queue.js';
+import { endedRun, runBack } from '../jobs/run-back.js';
 import { newId, nowIso, parseJson, sha256File } from '../core/util.js';
 import { AppError, IntegrationError, conflict, notFound } from '../core/errors.js';
 import { insideDir } from '../core/safe-paths.js';
@@ -86,6 +87,13 @@ export const activeVoiceRun = (db, contentId) => decode(
   db.get(`SELECT * FROM voice_runs WHERE content_id = ? AND status IN (${ACTIVE.map(() => '?').join(', ')}) ORDER BY created_at DESC LIMIT 1`, contentId, ...ACTIVE),
 );
 
+/** Is a voice run going (one of the ACTIVE statuses)? */
+export const voiceRunGoing = (db, runId) => ACTIVE.includes(db.get('SELECT status FROM voice_runs WHERE id = ?', runId)?.status);
+
+/** A run in downloading is only stopped when no poll job is left for it (one left over would never end): a download that is going stays protected. */
+const stoppable = (db, run) => CANCELLABLE.has(run.status) || (run.status === 'downloading'
+  && !db.get("SELECT 1 AS x FROM jobs WHERE type = 'voice.poll' AND status IN ('queued', 'running') AND json_extract(payload_json, '$.runId') = ?", run.id));
+
 /**
  * Cancel a CANCELLABLE run. Queues a voice.poll so settle() can clean up.
  * Throws conflict when the run is not cancellable (already done/failed/cancelled).
@@ -93,8 +101,8 @@ export const activeVoiceRun = (db, contentId) => decode(
 export function cancelVoiceRun(db, runId) {
   const run = getVoiceRun(db, runId);
   if (!run) throw notFound('Voice run');
-  if (!CANCELLABLE.has(run.status)) throw conflict('This voice run cannot be cancelled — use Studio → Poori AI video → Stop');
-  const moved = advance(db, runId, [...CANCELLABLE], { status: 'cancelled' });
+  if (!stoppable(db, run)) throw conflict('This voice run cannot be cancelled — use Studio → Poori AI video → Stop');
+  const moved = advance(db, runId, [...CANCELLABLE, 'downloading'], { status: 'cancelled' });
   if (!moved) throw conflict('This voice run is no longer active');
   schedulePoll(db, runId, 0);
   return getVoiceRun(db, runId);
@@ -104,15 +112,18 @@ function updateRun(db, id, fields) {
   const cols = Object.keys(fields);
   db.run(`UPDATE voice_runs SET ${cols.map((c) => `${c} = ?`).join(', ')}, updated_at = ? WHERE id = ?`,
     ...cols.map((c) => fields[c]), nowIso(), id);
+  endedRun(db, 'voice_runs', 'voice', id, fields.status);
 }
 
 /** Move the run on only from one of `from` statuses. True when it moved. */
 function advance(db, id, from, fields) {
   const cols = Object.keys(fields);
-  return db.run(
+  const moved = db.run(
     `UPDATE voice_runs SET ${cols.map((c) => `${c} = ?`).join(', ')}, updated_at = ? WHERE id = ? AND status IN (${from.map(() => '?').join(', ')})`,
     ...cols.map((c) => fields[c]), nowIso(), id, ...from,
   ).changes > 0;
+  if (moved) endedRun(db, 'voice_runs', 'voice', id, fields.status);
+  return moved;
 }
 
 // Kaggle names derived from the run id.
@@ -558,7 +569,7 @@ async function storeNarration({ db, run, voPath, timeline, voiceCandidates = nul
   );
 
   // Enqueue fullai.next.
-  enqueue(db, { type: 'fullai.next', payload: { contentId: run.content_id, step: 'voice_done' }, idempotencyKey: `fullai.next:voice_done:${run.content_id}:${run.version_id}`, maxAttempts: 3 });
+  runBack(db, { contentId: run.content_id, kind: 'voice', runId: run.id, ok: true });
   return assetId;
 }
 

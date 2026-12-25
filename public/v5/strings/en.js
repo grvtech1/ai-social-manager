@@ -864,6 +864,8 @@ export const STRINGS = Object.freeze({
     playResume: 'Play',
     playNow: 'Shot {n} of {total}',
     failedGeneric: 'Something went wrong.',
+    heldMsg: 'Saved. The video is not being made yet: it waits for {what}.',
+    heldFix: 'It is made as soon as that is done.',
     fixGeneric: 'Try again. If it keeps failing, reload the page.',
     failed: 'Could not do that: {why}',
     pollFailed: 'Could not refresh the shots, so these may be old. {why}',

@@ -7,6 +7,7 @@ import { updateSettings } from '../core/settings.js';
 import { accountsSummary } from '../cloud/accounts.js';
 import { aiClipChoices, cancelClipRun, publicRun, queueAiClips } from '../cloud/ai-clips.js';
 import { SHOT_MAX } from '../cloud/ai-clips-rules.js';
+import { refuseWhileApproved } from '../content/approval-step.js';
 
 const MAX_POINTS = 12;
 
@@ -35,6 +36,7 @@ export function registerAiClips(router, ctx) {
     const points = b.points.map((p) => ({ sceneId: String(p?.sceneId ?? '').slice(0, 40), ...(p?.shot == null ? {} : { shot: String(p.shot).slice(0, SHOT_MAX + 50) }) }));
     const engine = b.engine == null ? null : String(b.engine);
     const settings = getSettings();
+    refuseWhileApproved(db, id);
     const run = queueAiClips(db, settings, secrets, id, points, { engine });
     if (engine && engine !== settings.aiClips.engine) updateSettings(db, { aiClips: { engine } }, 'owner');
     ok(res, publicRun(run));

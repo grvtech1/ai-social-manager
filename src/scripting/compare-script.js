@@ -3,7 +3,7 @@
 // that is checked with the app's own script checks, and his pick becomes the video's new version through addVersion
 // (then the usual render), as a new script would.
 import { aiConfigured } from '../ai/llm.js';
-import { aiScriptSchema, draftContext, finishPackage, packageFromAnswer, prepareAiDraft, scriptQualityReport, SCRIPT_SCHEMA_NAME } from './generate.js';
+import { aiScriptSchema, draftContext, finishPackage, followCurrentVoice, packageFromAnswer, prepareAiDraft, scriptQualityReport, SCRIPT_SCHEMA_NAME } from './generate.js';
 import { validatePackage } from '../content/package-schema.js';
 import { withDelivery } from '../content/delivery.js';
 import { addVersion, getItem } from '../content/store.js';
@@ -71,7 +71,8 @@ export function applyScriptPick({ db, settings, run, entry }) {
   assertNotFinished(db, run.content_id);
   const ctx = draftContext(db, settings, run.content_id);
   const others = run.entries.filter((e) => e.label !== entry.label && e.outcome === 'ok').map((e) => e.label);
-  const version = addVersion(db, run.content_id, entry.output.payload, {
+  // The draft was made earlier: the flag of an AI-voice video is read again from the video as it is now.
+  const version = addVersion(db, run.content_id, followCurrentVoice(db, getItem(db, run.content_id), entry.output.payload), {
     createdBy: `ai:${entry.provider}/${entry.model}`,
     note: `AI muqabla: ${entry.label} chuna (bina naam dekhe${others.length ? `; ${others.join(', ')} bhi the` : ''})`,
     actor: 'owner',

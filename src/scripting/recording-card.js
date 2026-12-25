@@ -5,6 +5,7 @@
 // before saying it), and what the screen shows meanwhile. Each shot is recorded on its own, twice. The Facebook
 // cut (Reels ≤ 90 s) is marked, so the points it keeps are said so that they stand on their own.
 import { cueWords } from '../content/package-schema.js';
+import { planApproved } from '../content/plan-approval.js';
 import { autoCue, ROLE_DELIVERY } from '../content/delivery.js';
 import { truncate } from '../core/util.js';
 import { datesIn, numbersIn } from './fact-proof.js';
@@ -93,7 +94,7 @@ export function recordingCard(pkg, { durations = null, proof = null } = {}) {
     checklist: CHECKLIST,
     shots,
     fbCut: { needed: fb.needed, seconds: fb.seconds, dropped: fb.dropped.map((id) => pkg.scenes.findIndex((s) => s.id === id) + 1) },
-    storyboardApproved: Boolean(pkg.storyboard?.approvedAt),
+    storyboardApproved: planApproved(pkg),
   };
 }
 

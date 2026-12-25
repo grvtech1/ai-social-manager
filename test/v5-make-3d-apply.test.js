@@ -440,3 +440,16 @@ test('reuse opens one chooser and submits one file while the chooser is pending'
   assert.equal(opens, 1);
   assert.equal(writes, 1);
 });
+
+// ---- picture plan hold: saved, but no video is being made ----
+
+test('a video kept for his OK on the picture plan does not go to Check: the strip says what it waits for', async () => {
+  const went = [];
+  const s = screenWith({ apply: async () => ({ versionId: 'ver_2', job: null, waitingFor: 'your OK on the picture plan' }) }, onlyFace, {}, { go: (to) => went.push(to) });
+  await s.actions.next();
+  assert.deepEqual(went, [], 'Check would find no finished video');
+  assert.equal(s.box.ui.error?.message, 'Saved. The video is not being made yet: it waits for your OK on the picture plan.');
+  const done = screenWith({ apply: async () => ({ versionId: 'ver_2', job: { id: 'job_1', status: 'queued' } }) }, onlyFace, {}, { go: (to) => went.push(to) });
+  await done.actions.next();
+  assert.equal(went.length, 1, 'a video that is being made still goes to Check');
+});

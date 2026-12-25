@@ -139,6 +139,10 @@ export const storyboardSchema = z.object({
   madeAt: z.string().max(40),
   by: z.string().max(120),
   approvedAt: z.string().max(40).nullable(),
+  // The plan the approval covered (src/content/plan-approval.js); absent on an approval from before it existed.
+  approvedHash: z.string().max(64).optional(),
+  // The run his approval waits for (a voice or AI clips run) and whether it failed: src/content/approval-step.js. Not part of what he approved.
+  waiting: z.object({ kind: z.enum(['voice', 'clips']), runId: z.string().max(60), failed: z.boolean().optional() }).optional(),
   scenes: z.array(z.object({
     sceneId: z.string().max(40),
     kind: z.enum(STORY_KINDS),

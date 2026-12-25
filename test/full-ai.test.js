@@ -439,9 +439,8 @@ test('POST storyboard/approve route: full-AI item + aiClipsEngine=ltx — no ren
 
     if (!result.already) await onStoryboardApproved(db, settings, noSecrets, contentId);
 
-    // storyboard approved
-    assert.ok(currentVersion(db, contentId).package.storyboard?.approvedAt, 'storyboard.approvedAt must be set');
-    // No eligible shots: keep the requested visual route visible for his decision.
+    // The clips could not be asked for (no Kaggle token here): the approval is taken back so he can approve again, and no plain video is made.
+    assert.deepEqual([currentVersion(db, contentId).package.storyboard?.approvedAt, currentVersion(db, contentId).package.storyboard?.waiting?.failed], [null, true]);
     const renderJob = lastJob(db, 'content.render');
     assert.equal(renderJob, null);
     assert.equal(db.all("SELECT * FROM jobs WHERE type = 'content.render'").length, 0);

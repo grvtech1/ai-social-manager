@@ -239,7 +239,9 @@ function nextActions(ctx, run) {
   };
   const send = async (confirm, confirmThreeD) => {
     try {
-      await ctx.calls.apply(ctx.id, { lines: ctx.state.lines, confirm, confirmThreeD, versionId: ctx.state.versionId });
+      const answer = await ctx.calls.apply(ctx.id, { lines: ctx.state.lines, confirm, confirmThreeD, versionId: ctx.state.versionId });
+      // Saved, but no video is being made (it waits for his recording or his OK on the picture plan): Check would find nothing to look at.
+      if (typeof answer?.waitingFor === 'string' && answer.waitingFor) throw Object.assign(new Error(fmt(M.heldMsg, { what: answer.waitingFor })), { hint: M.heldFix });
     } catch (err) {
       if (err?.code === 'no_page_for_line') markNoPage(err);
       // A Confirm to the looks-only question can meet the 3D one (a shot was saved meanwhile): that is asked as a question too. The 3D Confirm itself never loops.

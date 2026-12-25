@@ -5,6 +5,7 @@ import { holdKindOf } from './hold-reasons.js';
 const STATE_LABELS = Object.freeze({ idea: 'idea', researched: 'idea researched', scripted: 'script ready', rendered: 'rendered', review_required: 'ready for your review', approved: 'approved', scheduled: 'scheduled', uploading: 'uploading', published: 'published', rejected: 'rejected', failed: 'failed', cancelled: 'cancelled', expired: 'expired' });
 export const stateLabel = state => STATE_LABELS[state] ?? String(state ?? '').replace(/_/g, ' ');
 const PLATFORMS = { youtube: 'YouTube', instagram: 'Instagram', facebook: 'Facebook' };
+const PLAN_REASON = 'your OK on the picture plan';
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 // An item that never chose: YouTube and Instagram (a Facebook Page is opt-in, see publishablePlatforms).
 const DEFAULT_TARGETS = Object.freeze(['youtube', 'instagram']);
@@ -24,11 +25,13 @@ export function currentPosts(item, posts) {
 }
 const confirmed = p => p.state === 'published';
 
-export function nextStep({ item, render = null, qc = null, jobs = [], posts = [], due = [], estimate = null, mode = 'export_only', recordingNeeded, accounts = null, ops = null, worker = null, enabledPlatforms = null, reviewRequired = false, aiEditWaitingCount = 0 }) {
+export function nextStep({ item, render = null, qc = null, jobs = [], posts = [], due = [], estimate = null, mode = 'export_only', recordingNeeded, accounts = null, ops = null, worker = null, enabledPlatforms = null, reviewRequired = false, aiEditWaitingCount = 0, planHeld = false }) {
   const working = jobs.find(j => ['queued', 'running'].includes(j.status));
   // Held after a hand edit of a line until a new voice is made (src/content/line-edit-save.js): not a video waiting for his recording.
   const held = item.state === 'scripted' ? holdKindOf(item.state_reason) : null;
-  const waiting = held ? null : recordingNeeded === undefined ? /^Waiting for (.+)$/.exec(item.state_reason ?? '')?.[1] : recordingNeeded;
+  // Waiting for his OK on the picture plan is not a recording to make (plan-approval.js PLAN_WAIT; this file also runs in the browser, so no import).
+  const reasonWait = /^Waiting for (.+)$/.exec(item.state_reason ?? '')?.[1];
+  const waiting = held ? null : recordingNeeded === undefined ? (reasonWait === PLAN_REASON ? null : reasonWait) : recordingNeeded;
   if (waiting && !['approved', 'scheduled', 'uploading', 'published', 'cancelled', 'rejected'].includes(item.state) && working?.type !== 'content.script') {
     const bare = waiting.replace(/^your /, '');
     const what = bare.charAt(0).toUpperCase() + bare.slice(1);
@@ -41,6 +44,8 @@ export function nextStep({ item, render = null, qc = null, jobs = [], posts = []
     const what = working.type === 'content.render' ? 'Video rendering' : working.type === 'content.qc' ? 'Running QC on the new render' : working.type === 'content.script' ? 'Script being generated' : 'Working on this video';
     return { who: 'app', text: `${what}${working.status === 'queued' ? ' (queued)' : ''}. App will update the page.` };
   }
+  // An AI-voice video is not made until its picture plan is approved: the next step is to look at it, there, where he can approve today.
+  if (planHeld && item.state === 'scripted') return { who: 'you', text: 'Look at the picture plan, then approve it. The video is made after your OK.', action: 'plan' };
   if (held === 'stored') return { who: 'you', text: 'The words changed, so the saved voice no longer matches. Make a new AI voice.', action: 'aivoice' };
   if (held === 'animated') return { who: 'you', text: 'The words changed, so make a new voice first, then the animated video.', action: 'aivoice' };
   const selected = currentPosts(item, posts);
