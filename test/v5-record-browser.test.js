@@ -8,13 +8,11 @@ import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
 import { ensureDataDirs, paths } from '../src/config.js';
 import { SESSION_COOKIE } from '../src/web/session.js';
+import { openDatabase } from '../src/db/database.js';
 import { launchBrowser, locateBrowser } from '../src/media/cdp.js';
 
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const skip = !locateBrowser() ? 'no browser installed' : false;
 const ID = 'cnt_record_test_01';
@@ -24,7 +22,7 @@ const TRUTH = { soundGoes: 'kaggle', rendersInCloud: false, voiceHeard: 'pc', vo
 const DETAIL = { item: { id: ID, title: 'Record test video', language: 'hinglish' }, version: { package: { language: 'hinglish', scenes: SCENES.map((narration, i) => ({ narration, ...(i === 0 ? { delivery: { cue: 'Stop *doing* this / now', energy: 'high', pace: 'slow' } } : {}) })) } } };
 
 describe('v5 Record in the browser', { skip }, () => {
-  let child; let browser; let send; let base;
+  const teardown = []; let browser; let send; let base;
   let opened = 0;
   const errors = [];
   const uploads = [];
@@ -85,11 +83,10 @@ describe('v5 Record in the browser', { skip }, () => {
     // Without test/env.mjs this would use the real data folder: never.
     assert.ok(process.env.ASM_TEST_RUN_DIR && process.env.ASM_DATA_DIR?.startsWith(process.env.ASM_TEST_RUN_DIR) && paths.data.startsWith(process.env.ASM_TEST_RUN_DIR), 'run this file with --import ./test/env.mjs (a throw-away data folder)');
     ensureDataDirs();
-    const port = 24900 + Math.floor(Math.random() * 300) * 2;
-    base = `http://127.0.0.1:${port}`;
-    child = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', 'src/server.js'], { cwd: root, stdio: 'ignore', env: { ...process.env, ASM_PORT: String(port), ASM_SHARE_PORT: String(port + 1), ASM_DATA_DIR: paths.data, ASM_NO_WORKER: '1', ASM_OFFLINE: '1', ASM_DISABLE_WHISPER: '1', ASM_NO_MODEL_DOWNLOADS: '1' } });
-    for (let i = 0; i < 80; i += 1) { try { if ((await fetch(`${base}/api/health`)).ok) break; } catch { /* starting */ } await sleep(300); }
-    const sessionKey = fs.readFileSync(path.join(paths.data, 'session.key'), 'utf8').trim();
+    openDatabase(path.join(paths.data, 'app.db')).close();
+    const { startW32Server } = await import('./v5-w32-server-helper.mjs');
+    const server = await startW32Server({ after: (fn) => teardown.push(fn) });
+    base = server.base;
     browser = await launchBrowser({ width: 1440, height: 900, extraArgs: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] });
     const { cdp } = browser;
     const { targetId } = await cdp.send('Target.createTarget', { url: 'about:blank' });
@@ -113,10 +110,10 @@ describe('v5 Record in the browser', { skip }, () => {
     await send('Runtime.enable');
     await send('Page.addScriptToEvaluateOnNewDocument', { source: 'window.__streams = []; window.__sent = []; if (navigator.mediaDevices) { const md = navigator.mediaDevices; const gum = md.getUserMedia.bind(md); md.getUserMedia = async (c) => { const st = await gum(c); window.__streams.push(st); return st; }; const f = window.fetch; window.fetch = (u, o) => { if (String(u).includes("/api/assets") && o?.body) window.__sent.push({ size: o.body.size ?? o.body.length ?? 0 }); return f(u, o); }; } window.__csp = []; document.addEventListener("securitypolicyviolation", (e) => window.__csp.push(e.violatedDirective + " " + e.blockedURI));' });
     await send('Fetch.enable', { patterns: [`*/api/content/${ID}*`, '*/api/assets*'].map((urlPattern) => ({ urlPattern })) });
-    await send('Network.setCookie', { name: SESSION_COOKIE, value: sessionKey, url: base, httpOnly: true, sameSite: 'Strict' });
+    await send('Network.setCookie', { name: SESSION_COOKIE, value: server.key, url: base, httpOnly: true, sameSite: 'Strict' });
     await send('Network.setCookie', { name: 'ui', value: '3', url: base, httpOnly: true, sameSite: 'Strict' });
   });
-  after(async () => { await browser?.close().catch(() => {}); child?.kill(); await sleep(800); });
+  after(async () => { await browser?.close().catch(() => {}); for (const end of teardown) await end(); });
 
   it('one line at a time: counter, marks, keys, text size, and the place survives a reload', async () => {
     await open();
