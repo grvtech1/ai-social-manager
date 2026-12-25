@@ -12,7 +12,7 @@ import { referencedAssets, saveEditorPreset } from '../src/content/editor-librar
 import { keySettings } from '../src/content/editor-window-preview.js';
 import { readEffect } from '../src/footage-fx/registry.js';
 import { getSettings, settingsSchema } from '../src/core/settings.js';
-import { canonicalJson, sha256 } from '../src/core/util.js';
+import { canonicalJson, newId, nowIso, sha256 } from '../src/core/util.js';
 import { defaultSettings } from './helpers.js';
 import { TAKE, WORDS, context, makePackage, openDb, seedVideo, wordIndex } from './caption-anchors-helpers.js';
 
@@ -201,6 +201,22 @@ test('the draft path: set, undo, redo, a batch by the rules, apply, reset', asyn
   assert.equal(applied.version.package.editSettings.effects.length, 2);
   d.send(size('big', 'fx2'));
   assert.equal(effects(resetEditorDraft(d.db, d.item.id, d.read().rev).project)[1].params.size, 'medium');
+});
+
+test('a reason the last render filed stays only while the effects, the points and the words are as they were', async () => {
+  const d = await draft('fx-draft-rendered');
+  d.send(on('released'));
+  const applied = applyEditorDraft(d.db, getSettings(d.db), d.item.id, d.read().rev);
+  const note = { id: 'fx1', effect: 'zoom', drawn: false, message: 'No room for it here' };
+  d.db.run("INSERT INTO renders (id, content_id, version_id, status, duration_s, timings_json, created_at) VALUES (?, ?, ?, 'succeeded', 30, ?, ?)",
+    newId('rnd'), d.item.id, applied.version.id, JSON.stringify({ footageNotes: [note] }), nowIso());
+  assert.deepEqual(d.read().effectNotes, [note]);
+  d.send(on('Water'));
+  assert.equal(d.read().effectNotes, undefined, 'another effect changes what fits');
+  undoEditorDraft(d.db, d.item.id, d.read().rev);
+  assert.deepEqual(d.read().effectNotes, [note], 'and back');
+  d.send({ type: 'words.cut', takeId: TAKE, ranges: [{ firstWord: wordIndex('Water'), lastWord: wordIndex('Water') }], cut: true });
+  assert.equal(d.read().effectNotes, undefined, 'a cut moves every time after it');
 });
 
 test('slider steps on one setting are one Undo step', async () => {
