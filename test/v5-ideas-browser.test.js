@@ -234,6 +234,29 @@ test('Ideas in a real browser: the board, the open story, the other views, keybo
     }
   });
 
+  await t.test('the states of the board: loading, nothing today, one story, could not load, the last look failed', async () => {
+    const states = [
+      ['loading', '*/api/topics?*', () => 'hold', `!!document.querySelector('.cut-ghost')`],
+      ['nothing', '*/api/topics?*', () => okJson([]), `!!document.querySelector('.id-none h2')`],
+      ['failed', '*/api/topics?*', () => errorJson(500, 'internal', 'The database is busy'), `!!document.querySelector('.id-none[role="alert"]')`],
+      ['research-failed', '*/api/research/runs', () => okJson([{ id: 'r', status: 'failed', started_at: ago(1), finished_at: ago(1), error: 'No source could be reached' }]), `!!document.querySelector('.id-research.bad') && !!document.querySelector('.cut-lead')`],
+    ];
+    for (const width of [1440, 390]) {
+      await page.size(width);
+      for (const [name, pattern, decide, ready] of states) {
+        const answer = await intercept(page, pattern, decide);
+        await open('today', ready);
+        assert.ok(await page.evalJs('document.documentElement.scrollWidth') <= width, `${name}: no sideways scroll`);
+        await shot(`state-${name}-${width}`);
+        await answer.off();
+      }
+      const one = await intercept(page, '*/api/topics?*', () => okJson([{ id: 'one', title: STORIES[0].title, status: 'candidate', score: 0.8, pillar: 'news', kind: 'time_sensitive', origin: 'research', breakdown: {}, demand: {}, evidence: [], evidenceIds: [], created_at: ago(2), updated_at: ago(2) }]));
+      await open('today', READY);
+      await shot(`state-one-story-${width}`);
+      await one.off();
+    }
+  });
+
   await t.test('Make this video: pressed twice, one request, then the new video’s Script screen', async () => {
     await page.size(1440);
     await open('today', READY);
