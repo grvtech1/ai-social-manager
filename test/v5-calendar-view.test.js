@@ -95,6 +95,12 @@ test('a day that has passed says there is no post', () => {
   assert.match(s(dayView(day(build(), '2026-12-21'), {}, {})), /No post on this day\./);
 });
 
+test("the planner's own score is not shown as a note; his own note is", () => {
+  const shown = (notes) => s(dayView(day(build({ plans: [slot('s', '2026-12-25', { notes })] }), '2026-12-25'), {}, {}));
+  assert.doesNotMatch(shown('Score 0.494 · series weight 1.2× from results'), /Score 0/);
+  assert.match(shown('Score a goal clip first'), /Score a goal clip first/);
+});
+
 test('nothing in the day can publish, approve or cancel: no such address or action is in the markup', () => {
   const w = build({ videos: buildVideos({ items: [item('a', 'Clip a')], posts: [post('a', '2026-12-25T13:00:00Z')] }), plans: [slot('s', '2026-12-25')] });
   const out = s(dayView(day(w, '2026-12-25'), {}, {})) + s(weekView(w, { focus: '2026-12-25' })) + s(changeButtons(''));

@@ -48,7 +48,7 @@
 .rec-radio { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; }
 .rec-radio input { width: 24px; height: 24px; }
 .rec-field { display: flex; flex-direction: column; gap: 4px; }
-.rec-field select { min-height: 44px; max-width: 100%; }
+.rec-field select { min-height: 44px; max-width: 100%; padding: 8px 10px; border: 1.5px solid var(--ctl-line); border-radius: 12px; background: var(--card); color: inherit; font: inherit; font-size: var(--fs-body); }
 .rec-level { display: flex; flex-direction: column; gap: 4px; }
 .rec-level meter { width: 100%; height: 20px; }
 .rec-count-big { margin: 0; font-size: 2rem; font-weight: 900; }
@@ -73,3 +73,7 @@
 .rec-choose .btn { min-height: 44px; min-width: 44px; }
 .rec-sends { display: flex; flex-direction: column; gap: 4px; }
 .rec-sends .rec-hint { color: var(--ink2); }
+/* The keys are of no use without a keyboard. */
+@media (hover: none), (max-width: 640px) { .rec-keys { display: none; } }
+/* In the prompter the hint how to say a line must not look like words to read out. */
+.rec-ptext .rec-pline .rec-cue { font-size: 20px; line-height: 1.4; }

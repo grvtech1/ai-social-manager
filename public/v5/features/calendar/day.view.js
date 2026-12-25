@@ -34,10 +34,13 @@ const smaller = (p) => (p.open
 
 const makeNote = (p) => (p.next.kind === 'make' ? html`<p class="cal-help">${S.makeNote} <a class="link" href="#/settings/ai">${S.makeAi}</a></p>` : p.next.kind === 'topic' ? html`<p class="cal-help">${S.needsTopic}</p>` : '');
 
+/** The planner's own note ("Score 0.494 ..."): a number for the app, nothing for him. */
+const PLANNER_SCORE = /^Score [\d.]+/;
+
 function planView(p, all) {
   const ui = { ...all, busy: all.busy === p.id };
   const here = ui.editing === p.id ? editForm(p, ui) : ui.picking === p.id ? topicForm(p, ui) : null;
-  return html`<li class="cal-item plan${p.open ? '' : ' closed'}" data-slot-item="${p.id}"><div class="cal-what"><span class="hst cal-k-plan">${CAL.plan.in}: ${CAL.plan.status[p.status]}</span><b class="ti">${p.title}</b>${p.hook ? html`<span class="cal-more">${fmt(S.hook, { hook: p.hook })}</span>` : ''}${p.notes ? html`<span class="cal-more">${fmt(S.notes, { notes: p.notes })}</span>` : ''}</div>
+  return html`<li class="cal-item plan${p.open ? '' : ' closed'}" data-slot-item="${p.id}"><div class="cal-what"><span class="hst cal-k-plan">${CAL.plan.in}: ${CAL.plan.status[p.status]}</span><b class="ti">${p.title}</b>${p.hook ? html`<span class="cal-more">${fmt(S.hook, { hook: p.hook })}</span>` : ''}${p.notes && !PLANNER_SCORE.test(p.notes) ? html`<span class="cal-more">${fmt(S.notes, { notes: p.notes })}</span>` : ''}</div>
 ${here ? html`${here}${ui.asking && ui.editing === p.id ? leaveQuestion() : ''}` : html`<div class="cal-acts">${mainAction(p, ui.busy)}${smaller(p)}</div>${p.open ? makeNote(p) : ''}`}${ui.slotSay?.id === p.id ? html`<p class="say${ui.slotSay.bad ? ' bad' : ''}" role="status">${ui.slotSay.text}</p>` : ''}</li>`;
 }
 

@@ -25,7 +25,7 @@ export function prompterControls(p, ui) {
 <button type="button" class="btn" data-act="pfull" aria-pressed="${ui.full ? 'true' : 'false'}"${ui.fullOk ? '' : html` aria-disabled="true" aria-describedby="rec-fullno"`}>${ui.full ? P.fullOff : P.full}</button>
 <button type="button" class="btn" data-act="ptop">${P.top}</button></div>
 ${p.reduced ? html`<p class="rec-hint" id="rec-reduced">${P.reduced}</p>` : ''}${ui.fullOk ? '' : html`<p class="rec-hint" id="rec-fullno">${P.fullNo}</p>`}${ui.fullMsg ? html`<p class="rec-hint" role="status">${ui.fullMsg}</p>` : ''}
-<p class="rec-hint">${P.keys}</p>`;
+<p class="rec-hint rec-keys">${P.keys}</p>`;
 }
 
 export const prompterView = (model, p, ui) => html`<div class="rec-prompter" id="rec-stage">${prompterText(model, { mirror: p.mirror, sizeStep: ui.sizeStep })}${prompterControls(p, ui)}</div>`;

@@ -39,5 +39,5 @@ export function readView({ id, model, pos, ui }) {
 ${after ? html`<p class="rec-next" aria-hidden="true"><span>${R.nextUp}</span> ${after}</p>` : ''}
 ${model.hasMarks ? html`<p class="rec-legend">${R.legend}</p>` : ''}${sizeGroup(ui.sizeStep, ui.sizeTop)}
 <div class="rec-nav">${i > 0 ? html`<button type="button" class="btn" data-act="back" aria-keyshortcuts="ArrowLeft">${icon('back', { small: true })}${R.back1}</button>` : ''}<button type="button" class="btn k" data-act="next" aria-keyshortcuts="ArrowRight">${R.next1}${icon('arrow', { small: true })}</button></div>
-<p class="rec-hint">${ui.wake === 'on' ? R.wakeOn : ui.wake === 'off' ? R.wakeOff : ''} ${R.placeKept}</p><p class="rec-hint">${R.keys}</p></div>`;
+<p class="rec-hint">${ui.wake === 'on' ? R.wakeOn : ui.wake === 'off' ? R.wakeOff : ''} ${R.placeKept}</p><p class="rec-hint rec-keys">${R.keys}</p></div>`;
 }
