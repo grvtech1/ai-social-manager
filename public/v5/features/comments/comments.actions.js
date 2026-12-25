@@ -45,7 +45,7 @@ export function actionsFor(ctx) {
 
   function useReady(id) {
     const text = state.ready.get(id);
-    if (text === undefined) return;
+    if (text === undefined || session.flow.state(id)) return;
     state.ready.delete(id);
     session.drafts.set(id, text);
     paint();
@@ -54,7 +54,7 @@ export function actionsFor(ctx) {
   /** `confirm`: he looked on the platform and the reply is not there. The 8 seconds run before anything is asked. */
   function send(id, { confirm = false } = {}) {
     const item = find(id);
-    if (!free(item)) return false;
+    if (!free(item) || session.asking()) return false;
     if ((item.sendState === 'check') !== confirm) return false; // a check is answered only by its own button
     const text = textOf(item).trim();
     if (!text) { note(COM.said.writeFirst); paint(); return false; }
@@ -167,9 +167,10 @@ export function actionsFor(ctx) {
   }
 
   /** The one main button. */
-  function main() {
+  /** `id`: the comment whose button was pressed; a press on a sheet that has since changed does nothing. */
+  function main(id) {
     const { item } = look();
-    if (!item || session.flow.state(item.id)) return;
+    if (!item || (id && item.id !== id) || clock.now() < state.settleUntil || session.flow.state(item.id)) return;
     const button = mainButton(item, { text: textOf(item), connected: connected(item), drafting: state.drafting.has(item.id) });
     if (!button || button.disabled) return;
     if (button.kind === 'draft') draft(item.id);

@@ -96,12 +96,12 @@ export function sheetView(m) {
         <p class="cm-counter${problem?.kind === 'over' ? ' cm-bad' : ''}" id="cm-counter">${countText(text, item.replyLimit)}</p>
         ${m.failedWhy ? html`<p class="cm-bad">${m.failedWhy}</p>` : ''}
         ${m.standard ? html`<p class="cm-warn">${S.standard}</p>` : ''}
-        ${m.ready !== undefined && m.ready !== null ? html`<p class="cm-warn">${S.ready} <button type="button" class="cm-link" data-act="use-ready" data-id="${item.id}">${S.use}</button></p>` : ''}
+        ${!locked && m.ready !== undefined && m.ready !== null ? html`<p class="cm-warn">${S.ready} <button type="button" class="cm-link" data-act="use-ready" data-id="${item.id}">${S.use}</button></p>` : ''}
         <div id="cm-help">${wait || item.sendState === 'check' ? '' : helpLine(item, { connected, problem, text })}</div>
       </div>`}
       ${wait ? waitView(wait, item.id) : item.sendState === 'check' ? checkView(item) : button ? html`<div class="cm-go"><button type="button" class="btn y cm-main" data-act="main" data-id="${item.id}" data-focus="main"${button.disabled ? html` disabled` : ''}${drafting ? html` aria-busy="true"` : ''}>${button.label}</button></div>` : ''}
       ${wait ? '' : quietView(item, m)}
-      ${m.compare ?? ''}
+      ${wait ? '' : m.compare ?? ''}
     </div>
   </article>`;
 }

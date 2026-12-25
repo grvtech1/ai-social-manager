@@ -78,8 +78,9 @@ export function mountDesk(view, { controller, session, win = window }) {
       picture.replaceWith(blank);
     }, { once: true });
     if (!inside) return;
+    // Another comment: its name takes the focus, never its button, so a key he is still pressing sends nothing.
     const again = !moved && key ? sheetSlot.querySelector(`[data-focus="${key}"]`) : null;
-    const target = again ?? sheetSlot.querySelector('[data-focus="main"]') ?? $('cm-sheet-h');
+    const target = again ?? (moved ? null : sheetSlot.querySelector('[data-focus="main"]')) ?? $('cm-sheet-h');
     target?.focus({ preventScroll: true });
     if (caret && again) again.setSelectionRange(...caret);
   }

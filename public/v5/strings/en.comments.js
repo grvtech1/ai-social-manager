@@ -126,7 +126,6 @@ export const COM = Object.freeze({
     why: 'If you leave now, it is not sent.',
     stay: 'Stay and send it',
     go: 'Leave, do not send',
-    dropped: 'Nothing was sent.',
   }),
   empty: Object.freeze({
     heading: 'No comments wait for an answer',

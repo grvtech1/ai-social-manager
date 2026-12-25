@@ -234,3 +234,47 @@ test('Look now asks once, waits for the job and says what it found', async () =>
   assert.equal(t.server.calls.filter((c) => c.path === '/api/comments/fetch').length, 1);
   assert.equal(t.ctl.state.lookNote, 'Found 2 new comments.');
 });
+
+test('the desk moves on by itself after the 8 seconds, and a press already on its way does not send the next reply', async () => {
+  const t = await open();
+  t.ctl.setText('a', 'Yes.');
+  t.ctl.setText('b', 'No.');
+  t.ctl.main();
+  await t.clock.tick(SEND_DELAY_MS);
+  assert.equal(t.chosen(), 'b');
+  t.ctl.main(); // the key he was about to press on Undo
+  assert.equal(t.session.flow.state('b'), null);
+  await t.clock.tick(1_000);
+  t.ctl.main();
+  assert.equal(t.session.flow.state('b').phase, 'wait');
+});
+
+test('a fresh list never puts another comment under him, and a press meant for one comment does nothing to another', async () => {
+  const t = await open();
+  assert.equal(t.chosen(), 'a');
+  t.list.rows = [row('z', 'correction'), ...t.list.rows];
+  await t.ctl.refresh();
+  assert.equal(t.chosen(), 'a', 'he stays where he was, though the new one stands first in the pile');
+  t.ctl.setText('a', 'Yes.');
+  t.ctl.main('z');
+  assert.equal(t.session.flow.state('a'), null);
+  assert.equal(t.session.flow.state('z'), null);
+  t.ctl.main('a');
+  assert.equal(t.session.flow.state('a').phase, 'wait');
+});
+
+test('while a reply waits its box takes no other text, and while he is asked about leaving nothing new is sent', async () => {
+  const t = await open();
+  t.ctl.setText('a', 'Yes.');
+  t.ctl.main();
+  t.ctl.state.ready.set('a', 'Something else.');
+  t.ctl.useReady('a');
+  assert.equal(t.session.drafts.get('a'), 'Yes.');
+  const asked = t.ctl.mayLeave();
+  t.ctl.setText('b', 'No.');
+  t.ctl.select('b');
+  t.ctl.main('b');
+  assert.equal(t.session.flow.state('b'), null);
+  t.ctl.answerLeave(false);
+  await asked;
+});

@@ -38,7 +38,7 @@ export function listen({ view, win, controller: c, session, narrow, paint, typed
     retry: () => c.load(),
     look: () => c.lookNow(),
     back,
-    main: () => c.main(),
+    main: (b) => c.main(b.dataset.id),
     'undo-send': (b) => c.undoSend(b.dataset.id ?? currentId()),
     undo: () => c.state.strip?.undo?.(),
     show: (b) => c.show(b.dataset.id),

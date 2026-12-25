@@ -60,6 +60,7 @@ export function mount(root, { api, params, say, why }) {
   let list = null;
   let video = null;
   let busy = false;
+  let asked = null; // the rule the question on screen describes; "Yes" saves exactly that
   root.innerHTML = String(html`<p class="cm-hint">${D.loading}</p>`);
   const bad = (words) => html`<p class="cm-bad" role="alert">${words}</p>`;
   const out = (markup) => {
@@ -117,6 +118,12 @@ export function mount(root, { api, params, say, why }) {
   }
 
   root.addEventListener('change', (ev) => { if (ev.target.id === 'cm-dm-video') choose(ev.target.value); });
+  // He changed the form while asked: the question no longer describes it, so it goes.
+  root.addEventListener('input', (ev) => {
+    if (!asked || !ev.target.closest('#cm-dm') || ev.target.closest('#cm-dm-ask')) return;
+    asked = null;
+    root.querySelector('#cm-dm-ask').innerHTML = '';
+  });
   root.addEventListener('submit', (ev) => {
     ev.preventDefault();
     const form = readForm(ev.target);
@@ -124,6 +131,7 @@ export function mount(root, { api, params, say, why }) {
     if (problem) { out(bad(problem)); return; }
     if (!asksFirst(form, video.rule)) { save(form); return; }
     const ask = root.querySelector('#cm-dm-ask');
+    asked = form;
     ask.innerHTML = String(askView(form));
     ask.querySelector('[data-dm="no"]').focus();
     say(askText(form));
@@ -133,15 +141,18 @@ export function mount(root, { api, params, say, why }) {
     if (answer) {
       const form = root.querySelector('#cm-dm');
       root.querySelector('#cm-dm-ask').innerHTML = '';
-      if (answer === 'yes') save(readForm(form));
+      if (answer === 'yes' && asked) save(asked);
       else form.elements.enabled.focus();
+      asked = null;
       return;
     }
     const check = ev.target.closest('#cm-dm-check');
     if (!check || busy) return;
     if (!sameRule(readForm(root.querySelector('#cm-dm')), video.rule)) { out(html`<p class="cm-warn">${D.checkSaved}</p>`); return; }
+    const saveButton = root.querySelector('#cm-dm button[type="submit"]');
     busy = true;
     check.disabled = true;
+    saveButton.disabled = true; // a Save pressed now would be dropped without a word
     check.textContent = D.checking;
     try {
       const found = await api.dmCheck(video.id);
@@ -151,6 +162,7 @@ export function mount(root, { api, params, say, why }) {
     }
     busy = false;
     check.disabled = false;
+    saveButton.disabled = false;
     check.textContent = D.check;
   });
 

@@ -153,3 +153,10 @@ test('the line on Home only when somebody waits; the tab is Results', () => {
   assert.equal(currentPage('comments'), 'results');
   assert.equal(pageTitle('comments'), 'Comments · AI PopUp');
 });
+
+test('during the eight seconds nothing on the sheet offers another text', () => {
+  const more = { text: 'Yes', ready: 'Another text', compare: '<div id="cmp">two versions</div>' };
+  assert.match(sheet(itemOf('question'), more), /data-act="use-ready"/);
+  const out = sheet(itemOf('question'), { ...more, wait: { phase: 'wait', seconds: 8, left: 8000 } });
+  assert.doesNotMatch(out, /data-act="use-ready"|id="cmp"|two versions/);
+});

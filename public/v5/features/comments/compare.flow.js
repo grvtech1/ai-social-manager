@@ -62,7 +62,7 @@ export function compareFor(ctx) {
   /** label: 'A' | 'B', or 'none' for neither. */
   async function pick(label) {
     const now = state.compare;
-    if (now?.phase !== 'results' || now.picking) return;
+    if (now?.phase !== 'results' || now.picking || ctx.session.flow.state(now.id)) return; // a waiting reply keeps its own words
     const mine = turn;
     set(mine, { picking: true });
     try {

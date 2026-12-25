@@ -13,18 +13,28 @@ const soft = (promise, fallback) => promise.then((v) => v ?? fallback, () => fal
  * deps: api (createCommentsApi), session (createSession), clock, storage (for Later), videos() (the shared app data, for covers),
  * copy(text) -> Promise<boolean>, onChange(), say(sentence).
  */
+const SETTLE_MS = 1_000;
+
 export function createController({ api, session, clock, storage, videos = () => [], copy = async () => false, onChange = () => {}, say = () => {}, view = {} }) {
   let alive = true;
   let turn = 0; // the newest reading wins
   const state = {
     status: 'loading', error: '', rows: [], posts: [], accounts: null, count: null, fetchOn: true,
-    cat: view.cat ?? 'all', id: view.id ?? null, open: Boolean(view.id), limit: TRAY_STEP,
+    cat: view.cat ?? 'all', id: view.id ?? null, open: Boolean(view.id), limit: TRAY_STEP, settleUntil: 0,
     later: readLater(storage), hidden: new Set(), drafting: new Set(), busy: new Set(), ready: new Map(),
     strip: null, looking: false, lookNote: '', compare: null,
   };
   if (session.cache.last) Object.assign(state, session.cache.last, { status: 'ready' });
 
-  const paint = () => { if (alive) onChange(); };
+  // Once a list has come from the server, the comment on the sheet is pinned: a later list never puts another one under him.
+  let fresh = false;
+  const paint = () => {
+    if (!alive) return;
+    if (fresh) state.id = look().item?.id ?? state.id;
+    onChange();
+  };
+  /** The desk moved on by itself: a press that was meant for the comment before must not act on the next one. */
+  const settle = () => { state.settleUntil = clock.now() + SETTLE_MS; };
 
   function overlay(item) {
     const lost = session.uncertain.get(item.id);
@@ -61,6 +71,8 @@ export function createController({ api, session, clock, storage, videos = () => 
       ]);
       if (!alive || mine !== turn) return;
       if (!Array.isArray(rows)) throw new Error('The answer was not understood.');
+      if (before) state.id ??= before.id;
+      fresh = true;
       Object.assign(state, {
         status: 'ready', error: '', rows, posts: Array.isArray(posts) ? posts : [], accounts, count,
         fetchOn: settings?.settings?.community?.fetchComments !== false,
@@ -73,6 +85,7 @@ export function createController({ api, session, clock, storage, videos = () => 
       }
       // A hidden one the server no longer lists is done with.
       for (const id of state.hidden) if (!rows.some((r) => r.id === id)) state.hidden.delete(id);
+      if (before && look().item?.id !== before.id) settle();
       if (quiet && before && !state.busy.has(before.id) && !session.flow.state(before.id) && !look().parts.pile.concat(look().parts.later).some((i) => i.id === before.id)) {
         note(COM.said.gone);
       }
@@ -97,7 +110,12 @@ export function createController({ api, session, clock, storage, videos = () => 
     switch (type) {
       case 'waiting': state.strip = null; say(fmt(COM.wait.said, { n: 8 })); break;
       case 'undone': note(fmt(COM.said.undone, who)); break;
-      case 'sending': session.notes.delete(id); leavePile(id); note(fmt(COM.said.sendStarted, who)); break;
+      case 'sending':
+        session.notes.delete(id);
+        if (look().item?.id === id) settle();
+        leavePile(id);
+        note(fmt(COM.said.sendStarted, who));
+        break;
       case 'queued': read({ quiet: true }); return;
       case 'sent': session.drafts.delete(id); session.uncertain.delete(id); note(fmt(COM.said.sent, who)); read({ quiet: true }); break;
       case 'held': note(fmt(COM.said.held, who)); read({ quiet: true }); break;
