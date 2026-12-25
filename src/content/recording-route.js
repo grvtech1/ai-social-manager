@@ -272,16 +272,18 @@ function chainTranscriptionQueued(db, contentId) {
  * plan and the join (chain: true, so a failed step stops and says why; it never renders "as recorded"). A take added
  * while that transcription runs gets a run of its own next (the running one did not see it). Returns the job.
  */
-export function queueUploadChain(db, contentId, { takeId, now = Date.now() }) {
+export function queueUploadChain(db, contentId, { takeId, now = Date.now(), promise = null }) {
   const runAfter = new Date(now + UPLOAD_SETTLE_MS).toISOString();
   const running = db.get("SELECT 1 FROM jobs WHERE idempotency_key = ? AND status = 'running'", chainKey(contentId));
+  // `promise`: the key of what the page told him would be sent (src/content/record-promise.js); the run asks again right before it sends.
   // Only the takes added on this laptop go up: one the phone added waits for his own Transcribe press, as before.
-  const job = enqueue(db, { type: 'takes.transcribe', payload: { contentId, chain: true, only: [takeId] }, runAfter, idempotencyKey: running ? `${chainKey(contentId)}:next` : chainKey(contentId), allowRepeat: true, maxAttempts: 1 });
-  // Another file of the same batch: the waiting run takes it too, and starts after it.
+  const job = enqueue(db, { type: 'takes.transcribe', payload: { contentId, chain: true, only: [takeId], ...(promise ? { promise } : {}) }, runAfter, idempotencyKey: running ? `${chainKey(contentId)}:next` : chainKey(contentId), allowRepeat: true, maxAttempts: 1 });
+  // Another file of the same batch: the waiting run takes it too, and starts after it (the newest promise he read; an older screen's file keeps the one there is).
   if (job.status === 'queued') {
     const payload = parseJson(db.get('SELECT payload_json FROM jobs WHERE id = ?', job.id).payload_json, {});
     const only = [...new Set([...(payload.only ?? []), takeId])];
-    db.run("UPDATE jobs SET run_after = ?, payload_json = ?, updated_at = ? WHERE id = ? AND status = 'queued'", runAfter, JSON.stringify({ ...payload, only }), nowIso(), job.id);
+    const kept = promise ?? payload.promise ?? null;
+    db.run("UPDATE jobs SET run_after = ?, payload_json = ?, updated_at = ? WHERE id = ? AND status = 'queued'", runAfter, JSON.stringify({ ...payload, only, ...(kept ? { promise: kept } : {}) }), nowIso(), job.id);
   }
   return db.get('SELECT * FROM jobs WHERE id = ?', job.id);
 }
@@ -373,14 +375,14 @@ function stopChain(db, contentId, done, log) {
  * else stop with a state_reason but do NOT render as recorded (the user can retry manually).
  * Returns { next: 'takes.plan' } or { chainStopped: 'kaggle_failed' }.
  */
-export function afterTranscribeChain(db, contentId, done, log = () => {}) {
+export function afterTranscribeChain(db, contentId, done, log = () => {}, { promise = null } = {}) {
   // A take that came while this run worked has its own run queued: the plan waits for it, or it would find "missing"
   // lines that are only in that take (and tell him so on Telegram).
   if (chainTranscriptionQueued(db, contentId)) return { next: 'takes.transcribe' };
   // A video started from his recording: his lines, then his edit; nothing joins before he edits.
   if (isRecordingItem(db, contentId)) return recordingNext(db, contentId, done, log);
   if (notHeardWell(done)) return stopChain(db, contentId, done, log);
-  enqueue(db, { type: 'takes.plan', payload: { contentId, chain: true }, idempotencyKey: `takes.plan:chain:${contentId}`, allowRepeat: true, maxAttempts: 1 });
+  enqueue(db, { type: 'takes.plan', payload: { contentId, chain: true, ...(promise ? { promise } : {}) }, idempotencyKey: `takes.plan:chain:${contentId}`, allowRepeat: true, maxAttempts: 1 });
   return { next: 'takes.plan' };
 }
 
@@ -390,14 +392,14 @@ export function afterTranscribeChain(db, contentId, done, log = () => {}) {
  * Clears any existing aiedit_waiting report when the join is successfully queued.
  * Returns { next: 'takes.join' } or { waitingForHim: true }.
  */
-export function afterPlanChain(db, contentId, planned, log = () => {}) {
+export function afterPlanChain(db, contentId, planned, log = () => {}, { promise = null } = {}) {
   if (planned.missing?.length || planned.undecided) {
     const lines = planned.undecided ? `${planned.undecided} line(s)` : `point(s) ${planned.missing.join(', ')}`;
     db.run('UPDATE content_items SET state_reason = ? WHERE id = ?', truncate(`AI Edit waits for you: ${lines} of the script are not in your recording (Studio → AI Edit: keep them out, or record them)`, 300), contentId);
     log(`upload chain stopped: ${lines} not in any take`);
     return { waitingForHim: true };
   }
-  enqueue(db, { type: 'takes.join', payload: { contentId, chain: true }, idempotencyKey: `takes.join:chain:${contentId}`, allowRepeat: true, maxAttempts: 1 });
+  enqueue(db, { type: 'takes.join', payload: { contentId, chain: true, ...(promise ? { promise } : {}) }, idempotencyKey: `takes.join:chain:${contentId}`, allowRepeat: true, maxAttempts: 1 });
   clearAiEditWaitingReport(db, contentId);
   return { next: 'takes.join' };
 }
