@@ -40,10 +40,10 @@ function screenLineOf(pkg) {
 }
 
 /** One video's mark: its first words, its first line on screen and the pictures and cards it shows. null: no package to read. */
-export function markOf({ contentId, title, date, pkg, timings }) {
+export function markOf({ contentId, title, date, pkg, timings, fileKey }) {
   if (!pkg || typeof pkg !== 'object') return null;
   const words = rawWords(withoutGreeting(saidText(pkg))).slice(0, SEEN.words);
-  return { contentId, title, date, words, screen: screenLineOf(pkg), rendered: Boolean(timings), cards: cardsOf(pkg, timings) };
+  return { contentId, title, date, words, screen: screenLineOf(pkg), rendered: Boolean(timings), cards: cardsOf(pkg, timings, fileKey) };
 }
 
 function sameStart(a, b) {
