@@ -13,6 +13,7 @@ test('one number, however it is said', () => {
     [150000, '1,50,000', '1.5 lakh', 'dedh lakh', 'डेढ़ लाख'], [2500, 'dhai hazaar', '2,500', 'do hazaar paanch sau'], [2026, '2026', 'do hazaar chhabbis', 'दो हज़ार छब्बीस'],
     [1999, 'unnis sau ninyanve', '1999', '1,999', 'nineteen hundred ninety nine'], [5.6, '5.6', '5 point 6', 'paanch point chhe', 'five point six'], [26, 'chhabbis', 'twenty six', 'छब्बीस'],
     [320000, 'teen lakh bees hazaar', '3,20,000'], [10000000, 'ek crore', '1 करोड़'], [100, 'sau', '100%'], [24, 'chaubees', 'चौबीस'],
+    [550, 'saadhe paanch sau', 'साढ़े पांच सौ'], [125000, 'sawa lakh', '1.25 lakh'], [175, 'paune do sau'], [75, 'paune sau'], [3, 'teen point zero', '3.0'], [10, '10x', '10'],
   ]) for (const way of ways) assert.deepEqual(values(way), [value], way);
 });
 
@@ -20,7 +21,7 @@ test('two numbers stay two; words that only sometimes are numbers are not read a
   assert.deepEqual(values('500 900 rupaye'), [500, 900]);
   assert.deepEqual(values('5 se 10 minute'), [5, 10]);
   assert.deepEqual(values('5-10 minute'), [5, 10]);
-  assert.deepEqual(values('ek baat batao, usko do, mere saath, one more'), []);
+  assert.deepEqual(values('ek baat batao, usko do, mere saath, one more, sadhe'), []);
   assert.deepEqual(values('24x7 on rehta hai'), []);
   assert.deepEqual(numbersIn(heard('twenty 26 mein'))[0].run.digits, '2026');
   assert.deepEqual(numbersIn(heard('98765 43210'))[0].run.digits, '9876543210');

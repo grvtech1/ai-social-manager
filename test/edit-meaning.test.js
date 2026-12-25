@@ -157,6 +157,17 @@ test('what turns a line is named wherever he said it: inside it, right beside it
     [[PRICE], ['iska daam sirf 500 dollar hai']],
     [['Isme 5 se 10 minute lagte hain.'], ['isme 10 minute lagte hain']],
     [['Pehle 500 tha ab 100 rupaye hai.'], ['pehle 100 tha ab 500 rupaye hai']],
+    [['Ye button dabana hai aapko.'], ['kabhi mat ye button dabana hai aapko']],
+    [['Ye button dabana hai aapko.'], ['bilkul mat ye button dabana hai aapko']],
+    [[FREE], ['ye mat socho ye naya feature sabke liye free hai']],
+    [['Aapko sirf button dabana hai bas.'], ['aapko sirf teen baar button dabana hai bas']],
+    [['Aap isko free mein use karo.'], ['aap isko 3 baar free mein use karo']],
+    [['Aapko free account milega abhi.'], ['aapko 5 free account milega abhi']],
+    [['Ye tool 10x tez hai pehle se.'], ['ye tool 2x tez hai pehle se']],
+    [[PRICE], ['iska daam sirf saadhe 500 rupaye hai']],
+    [['2 lakh log ise use karte hain.'], ['sawa 2 lakh log ise use karte hain']],
+    [['Isme 10 GB storage milta hai aapko.'], ['isme 10 MB storage milta hai aapko']],
+    [[FREE, 'Aaj hi try karo aap sab log.'], ['ye naya feature sabke liye free hai nahi aaj hi try karo aap sab log']],
   ]) assert.equal(checksOf(script, said).length, 1, said.join(' / '));
 });
 
@@ -179,11 +190,33 @@ test('no line is named for the same number said another way, a retake, the next 
     [[PRICE], ['iska daam sirf 500 rupaye hai aur 2 minute me ho jata hai']],
     [[FREE], ['nahi nahi ruko', 'ye naya feature sabke liye free hai']],
     [[FREE], ['ye naya feature sabke liye free hai na']],
+    [['Ye 2.5 lakh ka plan hai aapke liye.'], ['ye do lakh pachas hazaar ka plan hai aapke liye']],
+    [['Iska daam 1.5 hazaar rupaye hai abhi.'], ['iska daam ek hazaar paanch sau rupaye hai abhi']],
+    [['Ye tool abhi bilkul free hai.', 'Ads nahi hai.'], ['ye tool abhi bilkul free ads nahi hai']],
+    [['Ye tool 10x tez hai pehle se.'], ['ye tool 10x tez hai pehle se']],
+    [['Iska daam sirf 550 rupaye hai.'], ['iska daam sirf saadhe paanch sau rupaye hai']],
+    [['1.25 lakh log ise use karte hain.'], ['sawa lakh log ise use karte hain']],
+    [['Gemini 3.0 sabse tez model hai abhi.'], ['gemini teen point zero sabse tez model hai abhi']],
+    [['Ek baar try karo to pata chalega.'], ['ek baar try karo na to pata chalega']],
+    [[FREE], ['ye naya feature sabke liye free hai pata nahi record hua']],
+    [[FREE], ['ye naya feature sabke liye free hai follow karna mat bhoolna']],
+    [['Aap ek baar try karke dekho.'], ['aap 1 baar try karke dekho']],
+    [['Google ne tool nikala hai aaj.'], ['google ne 1 naya tool nikala hai aaj']],
+    [[FREE], ['tension mat lo yaar ye naya feature sabke liye free hai']],
   ]) assert.deepEqual(checksOf(script, said), [], said.join(' / '));
 });
 
-test('a number is kept whole at the start of a line', () => {
-  for (const [script, said] of [['5000 log aaye the wahan.', 'paanch hazaar log aaye the wahan'], ['GPT 5.6 aa gaya hai aaj.', 'gpt 5 point 6 aa gaya hai aaj'], ['2026 me ye sab badal jayega.', 'do hazaar chhabbis me ye sab badal jayega'], ['2026 me ye sab badal jayega.', 'twenty 26 me ye sab badal jayega']]) { // hinglish-ok: words he says
+test('two lines never play the same words, and the note says "added" for a word that stays in the video', () => {
+  const words = say('ye tool abhi bilkul free ads nahi hai', 1);
+  const p = plan(['Ye tool abhi bilkul free hai.', 'Ads nahi hai.'], words);
+  assert.deepEqual([heardIn(p, words), heardIn(p, words, 1)], ['ye tool abhi bilkul free', 'ads nahi hai']);
+  const stays = plan([FREE, 'Aaj hi try karo aap sab log.'], say('ye naya feature sabke liye free hai nahi aaj hi try karo aap sab log', 1));
+  assert.deepEqual(stays.lines[0].check, { kind: 'added', text: 'nahi' });
+});
+
+test('a number is kept whole, at the start of a line and inside it', () => {
+  for (const [script, said] of [['5000 log aaye the wahan.', 'paanch hazaar log aaye the wahan'], ['GPT 5.6 aa gaya hai aaj.', 'gpt 5 point 6 aa gaya hai aaj'], ['2026 me ye sab badal jayega.', 'do hazaar chhabbis me ye sab badal jayega'], ['2026 me ye sab badal jayega.', 'twenty 26 me ye sab badal jayega'],
+    ['Ye 2.5 lakh ka plan hai aapke liye.', 'ye do lakh pachas hazaar ka plan hai aapke liye'], ['Iska daam 1.5 hazaar rupaye hai abhi.', 'iska daam ek hazaar paanch sau rupaye hai abhi'], ['Gemini 3.0 sabse tez model hai abhi.', 'gemini teen point zero sabse tez model hai abhi']]) { // hinglish-ok: words he says
     const words = say(said, 1);
     assert.equal(heardIn(plan(script, words), words), said);
   }

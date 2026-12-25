@@ -27,6 +27,8 @@ export const isLeftOut = (decision) => LINE_DECISIONS.includes(decision);
 
 const r3 = (x) => Math.round(x * 1000) / 1000;
 const asTake = ({ take, ...rest }) => (take ? { takeId: take, ...rest } : rest);
+/** The chooser's note on a line ("listen to this"), as the plan saves it: { check } or {}. */
+export const savedCheck = (check) => (check ? { check: { ...check, text: check.text.slice(0, 200), ...(check.other ? { other: asTake(check.other) } : {}) } } : {});
 const sameWords = (a, b) => tokensOf(a).join(' ') === tokensOf(b).join(' ');
 
 /**
@@ -43,7 +45,7 @@ export function storyPlan({ scenes, takes, decisions = {}, choices = [] }) {
   const story = chooseStoryFromTranscripts(lines, takes.map((t) => ({ id: t.id, words: t.words, exclude: (t.exclude ?? []).map((x) => ({ from: x.from, to: x.to })) })), tokensOf, { drop, leave, choices });
   const planLines = story.lines.map((l) => ({
     ...asTake(l),
-    ...(l.check ? { check: { ...l.check, text: l.check.text.slice(0, 200), ...(l.check.other ? { other: asTake(l.check.other) } : {}) } } : {}),
+    ...savedCheck(l.check),
     ...(l.coverage !== undefined ? { coverage: r3(l.coverage) } : {}),
     ...((l.status === 'missing' && isLeftOut(decisions[l.id])) || l.status === 'dropped' ? { decision: decisions[l.id] } : {}),
   }));

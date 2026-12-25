@@ -234,6 +234,15 @@ export function chooseStory(lines, takes, { drop = new Set(), leave = new Set(),
     if (chosen[i] || selected.has(line.id) || drop.has(line.id) || leave.has(line.id) || i === 0 || i === lines.length - 1) return;
     chosen[i] = byItsPlace(line, chosen[i - 1], chosen[i + 1], wordsOf.get(chosen[i - 1]?.take) ?? []);
   });
+  // "... free | ads nahi hai": the first line never borrows the next one's "hai", or both lines play the same words.
+  chosen.forEach((t, i) => {
+    const next = chosen.slice(i + 1).find(Boolean);
+    if (!t || !next || next.take !== t.take || next.i0 <= t.i0 || next.i0 > t.i1 || selected.has(lines[i].id)) return;
+    const own = t.pairs.filter(([, w]) => w < next.i0);
+    const i1 = own.at(-1)?.[1];
+    if (!own.length || t.pairs.length - own.length > 1 || t.pairs.at(-1)[1] === i1 + 1) return; // said right on: its own word
+    chosen[i] = { ...t, pairs: own, i1, end: wordsOf.get(t.take)[i1].e, coverage: own.length / lines[i].tokens.length, inserted: t.inserted.filter((w) => w < i1) };
+  });
   const taken = new Map(takes.map((tk) => [tk.id, new Set()]));
   chosen.forEach((t) => { if (t) for (let w = t.i0; w <= t.i1; w += 1) taken.get(t.take).add(w); });
   chosen.forEach((t, i) => {
@@ -311,7 +320,16 @@ export function chooseStory(lines, takes, { drop = new Set(), leave = new Set(),
       pieces.push({ take: t.take, start: t.start, end: t.end, lineIds: [lines[i].id], cutouts });
     }
   });
-  return { lines: planLines, leftOut, pieces };
+  // One word between two lines stays in the video ("free hai | nahi | aaj hi try karo"): then it was added, not cut.
+  const plays = (take, { start, end }) => pieces.some((p) => p.take === take && p.start <= start && p.end >= end && !p.cutouts.some((c) => c.start <= start && c.end >= end));
+  const noted = planLines.map((l, i) => {
+    if (l.check?.start === undefined) return l;
+    const { start, end, ...check } = l.check;
+    const before = planLines[i - 1]; // words between two lines are named once, on the line they follow
+    if (before?.take === l.take && before.check?.start === start) return Object.fromEntries(Object.entries(l).filter(([k]) => k !== 'check'));
+    return { ...l, check: plays(l.take, { start, end }) ? { ...check, kind: 'added' } : check };
+  });
+  return { lines: noted, leftOut, pieces };
 }
 
 /** chooseStory for takes given as transcripts: [{ id, words: [{ text, start, end }], exclude? }] (the app's saved words). */

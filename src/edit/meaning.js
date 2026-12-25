@@ -10,16 +10,21 @@ import { tokenSim, tokensOf } from './tokens.js';
 // Heard as tokens (no apostrophes), and Hindi words the claim reader has no use for.
 const NEGATIONS = new Set(['mat', 'bina', 'dont', 'doesnt', 'didnt', 'isnt', 'arent', 'wasnt', 'werent', 'wont', 'cant', 'couldnt', 'shouldnt', 'hasnt', 'havent']); // hinglish-ok: negation words he says, not UI text
 const SHARES = new Set(['aadha', 'adha', 'aadhe', 'half', 'dugna', 'duguna', 'dugne', 'doguna', 'tiguna']); // hinglish-ok: half, twice, three times, as he says them
-const UNITS = Object.entries({ rupee: 'rupye rupaye rupay rupee rupees rupaiya rs inr', dollar: 'dollar dollars dolar usd', euro: 'euro euros', percent: 'percent pratishat', day: 'din day days', week: 'hafte hafta week weeks', month: 'mahine maheene mahina month months', year: 'saal year years varsh', hour: 'ghante ghanta hour hours', minute: 'minute minutes minat', second: 'second seconds sekand' }); // hinglish-ok: units he says, not UI text
+const UNITS = Object.entries({ rupee: 'rupye rupaye rupay rupee rupees rupaiya rs inr', dollar: 'dollar dollars dolar usd', euro: 'euro euros', percent: 'percent pratishat', day: 'din day days', week: 'hafte hafta week weeks', month: 'mahine maheene mahina month months', year: 'saal year years varsh', hour: 'ghante ghanta hour hours', minute: 'minute minutes minat', second: 'second seconds sekand', times: 'baar bar times dafa', kb: 'kb', mb: 'mb', gb: 'gb', tb: 'tb' }); // hinglish-ok: units he says, not UI text
 const UNIT_OF = new Map(UNITS.flatMap(([unit, words]) => words.split(' ').map((w) => [w, unit])));
 const PUT_RIGHT = new Set(['sorry', 'matlab', 'actually', 'balki']); // hinglish-ok: words he puts a slip right with
 const NOISE = new Set(['yaar', 'phir', 'fir', 'se', 'again', 'galat', 'ho', 'gaya', 'gayi', 'ruko', 'arre', 'are', 'bhai', 'theek', 'thik', 'cut', 'take', 'once', 'more', 'ek', 'baar', 'bar']); // hinglish-ok: what he says between two takes
 const THAT = new Set(['ki', 'that']);
 const VERB = /(?:na|ne|re|ren|rein|o)$/; // how the thing to do, or not to do, ends
+const COUNTED = /^(?:number|no|point|step|tip|part|rule|reason|galti|tarika|baat|cheez|pehl[aie]|dusr[aie]|doosr[aie]|teesr[aie]|tisr[aie]|aakhri|first|second|third|last)$/; // hinglish-ok: what he counts his points with
+const THINK = /^(?:soch|samajh|samjh|bol|keh|kah|maan|man)/; // hinglish-ok: "do not think", "do not say"
+const STRONG = new Set(['kabhi', 'bilkul', 'never']); // hinglish-ok: "never", "not at all"
+const PROHIBITS = new Set(['mat', 'dont']); // hinglish-ok: "do not"
 const NOT_MISHEARD = /^n[aei]/; // how the recogniser also writes it (nai, nehi)
 const EDGE_WORDS = 3; // heard words looked at outside a telling for a script word missing at its edge
 const TAIL_WORDS = 5; // the matcher stops before this many added words in a row...
 const BREATH = 0.8; // s: words closer than this are said in one breath
+const PAUSE = 2; // s: he may stop this long between a denial and its "ki"
 const LONE = 0.5; // s: a negation alone this soon after the line belongs to it
 const BESIDE_WORDS = 8;
 const NEAR_WORDS = 4;
@@ -29,8 +34,9 @@ const SAME_WORD = 0.85;
 /** Is words[i] a negation here? "na" only before the thing not to do ("na batana", "na kare"), never as the tag in "hai na". */
 function isNot(words, i) {
   const t = words[i].t;
+  if (words[i - 1]?.t === 'pata' || /^bh(?:oo|u)l/.test(words[i + 1]?.t ?? '')) return false; // hinglish-ok: "who knows", "do not forget"
   if (t !== 'na') return NEGATIONS.has(t) || negatedIn(t); // hinglish-ok: negation word he says
-  return VERB.test(words[i + 1]?.t ?? '') && !/^(?:hai|ho|tha|thi|the)$/.test(words[i - 1]?.t ?? ''); // hinglish-ok: words the tag follows
+  return VERB.test(words[i + 1]?.t ?? '') && !/^(?:toh?|ko|jo|ho|so|no)$/.test(words[i + 1].t) && !/^(?:hai|ho|tha|thi|the)$/.test(words[i - 1]?.t ?? ''); // hinglish-ok: words the tag follows
 }
 const range = (from, to) => Array.from({ length: Math.max(0, to - from + 1) }, (_, k) => from + k);
 const spoken = (words, i0, i1) => words.slice(i0, i1 + 1).map((w) => w.t).join(' ');
@@ -89,7 +95,8 @@ function changesOf(t, line, words) {
   const saidLine = new Set(pairs.map(([l]) => l));
   const numbers = numbersOf(t, script, words);
   const fixed = numbers.extra.filter((n) => putRight(n, numbers, words));
-  const small = (n) => n.value < 10 && Number.isInteger(n.value) && !UNIT_OF.has(words[n.i1 + 1]?.t); // "pehli galti 1": a count, not a price
+  // "pehli galti 1", "number 3": he counts his points. "1" is also how the recogniser writes "ek" (a).
+  const small = (n) => n.value === 1 || (n.value < 10 && Number.isInteger(n.value) && words.slice(Math.max(0, n.i0 - 2), n.i0).some((w) => COUNTED.test(w.t)));
   const extra = numbers.extra.filter((n) => !fixed.includes(n) && !(small(n) && !numbers.lost.length));
 
   const inFix = (i) => fixed.some((n) => i > n.i1 && i <= n.i1 + 4 && numbers.said.some((x, k) => numbers.matched[k] && x.i0 > i && x.i0 - n.i1 <= 4));
@@ -130,8 +137,12 @@ function lonelyChange(script, pairs, t, words) {
   return null;
 }
 
-/** The indices of his words inside a telling that turn the line's meaning: never a slip to cut. */
-export const turningWords = (t, line, words) => new Set(changesOf(t, line, words).spans.flatMap(([a, b]) => range(a, b)));
+/** The indices of his words inside a telling that turn the line's meaning, and every word of a number he said for the script's: never a slip to cut. */
+export function turningWords(t, line, words) {
+  const paired = new Set(t.pairs.map(([, w]) => w));
+  const numbers = numbersIn(words, t.i0, t.i1).map((n) => [n.i0, n.i1]).filter(([a, b]) => range(a, b).some((i) => paired.has(i)));
+  return new Set([...changesOf(t, line, words).spans, ...numbers].flatMap(([a, b]) => range(a, b)));
+}
 
 /** What a telling changes in the line's meaning: { kind: 'added' | 'missing', text }, or null. */
 export function changeIn(t, line, words) {
@@ -142,7 +153,7 @@ export function changeIn(t, line, words) {
 
 /**
  * Words he said in one breath right before or after a kept line that turn it ("aisa bilkul nahi hai ki ...", "... free hai
- * bilkul nahi", "... 500 rupaye hai, sorry, 900 rupaye"): the cut leaves them out. { kind: 'cut', text }, or null.
+ * bilkul nahi", "... 500 rupaye hai, sorry, 900 rupaye"): the cut leaves them out. { kind: 'cut', text, start, end }, or null.
  * `held`: word indices that belong to a telling of some line.
  */
 export function cutBeside(t, line, words, held, fillers) {
@@ -153,7 +164,7 @@ export function cutBeside(t, line, words, held, fillers) {
     const out = [];
     for (let i = from; words[i] && out.length < BESIDE_WORDS && !held.has(i); i += step) {
       const gap = step > 0 ? words[i].s - words[i - 1].e : words[i + 1].s - words[i].e;
-      if (gap > BREATH) break;
+      if (gap > (step < 0 && out.length === 1 && THAT.has(words[out[0]].t) ? PAUSE : BREATH)) break;
       out.push(i);
     }
     return step > 0 ? out : out.reverse();
@@ -172,11 +183,18 @@ export function cutBeside(t, line, words, held, fillers) {
     const sameUnit = (n) => own.some((o) => unitAfter(words, n) && unitAfter(words, n) === unitAfter(script, o));
     return own.length > 0 && others.length > 0 && (about || others.some(sameUnit) || run.some((i) => isNot(words, i) || PUT_RIGHT.has(words[i].t)));
   };
-  // Before the line a "nahi" speaks of it only through "ki" ("aisa nahi hai ki ..."), or right at its verb ("nahi | karna hai").
-  const turnsBefore = (run) => run.some((i) => isNot(words, i)) && (THAT.has(words[run.at(-1)].t) || (isNot(words, run.at(-1)) && run.length === 1 && VERB.test(line.tokens[0])));
+  // Before the line a "nahi" speaks of it only through "ki" or a word of thinking ("aisa nahi hai ki ...", "mat socho ..."), as
+  // "kabhi mat", or right at its verb ("nahi | karna hai").
+  const turnsBefore = (run) => {
+    const [last, before] = [run.at(-1), run.at(-2)];
+    if (!run.some((i) => isNot(words, i))) return false;
+    if (THAT.has(words[last].t)) return true;
+    if (before !== undefined && isNot(words, before) && THINK.test(words[last].t)) return true;
+    return isNot(words, last) && (PROHIBITS.has(words[last].t) || STRONG.has(words[before]?.t) || (run.length === 1 && VERB.test(line.tokens[0])));
+  };
   const [after, before] = [walk(t.i1 + 1, 1), walk(t.i0 - 1, -1)];
   const run = after.length && turnsAfter(after) ? after : before.length && turnsBefore(before) ? before : null;
-  return run ? { kind: 'cut', text: spoken(words, run[0], run.at(-1)) } : null;
+  return run ? { kind: 'cut', text: spoken(words, run[0], run.at(-1)), start: words[run[0]].s, end: words[run.at(-1)].e } : null;
 }
 
 /**

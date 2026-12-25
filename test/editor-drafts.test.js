@@ -268,12 +268,14 @@ test('pure editor commands reject invalid caption/control schemas and unsafe spl
 
 test('a chosen telling brings its own note about changed words, and the old note goes with the old telling',()=>{
   const {db,item}=fixture();
-  const words=['Point','2','never','begins','here.','Point','2','begins','here.'].map((text,i)=>({text,start:i*0.4,end:i*0.4+0.3}));
+  const words=['Point','2','never','begins','here.','Point','2','begins','here.','Point','3','begins','here.'].map((text,i)=>({text,start:i*0.4,end:i*0.4+0.3}));
   asset(db,'ast_chosen',item.id,'take_video',{takeLook:{seconds:4},transcript:{source:'fixture',method:'manual',clock:'file',words}});
   const checkAfter=(d,firstWord,lastWord)=>{const next=commandEditorDraft(db,item.id,d.rev,{type:'line.take',lineId:'p2:1',takeId:'ast_chosen',firstWord,lastWord});return [next,next.project.package.takePlan.lines.find(l=>l.id==='p2:1').check];};
   const [d,named]=checkAfter(getEditorDraft(db,item.id),0,4);
   assert.deepEqual(named,{kind:'added',text:'never'});
-  assert.equal(checkAfter(d,5,8)[1],undefined);
+  const [both,later]=checkAfter(d,5,12);
+  assert.deepEqual([later.kind,later.text,later.other.takeId],['added','3','ast_chosen']);
+  assert.equal(checkAfter(both,5,8)[1],undefined);
 });
 
 test('line take selection uses the measured source telling, keeps an explicit choice and rejects unrelated/estimated words',()=>{

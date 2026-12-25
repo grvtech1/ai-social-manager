@@ -9,27 +9,29 @@ const ENGLISH_TENS = 'twenty thirty forty fifty sixty seventy eighty ninety'.spl
 const spell = (t) => t.replace(/aa/g, 'a').replace(/ee/g, 'i').replace(/oo/g, 'u').replace(/([a-z])\1+/g, '$1').replace(/chh/g, 'ch').replace(/(?:ch)+/g, 'ch').replace(/w/g, 'v').replace(/z/g, 'j');
 
 const WORDS = new Map([
-  ...HINDI.map((w, i) => [w, i + 1]), ['chah', 6], ['das', 10], ['dedh', 1.5], ['dhai', 2.5], // hinglish-ok: number words he says, not UI text
+  ...HINDI.map((w, i) => [w, i + 1]), ['chah', 6], ['das', 10], ['jero', 0], ['shunya', 0], ['dedh', 1.5], ['dhai', 2.5], // hinglish-ok: number words he says, not UI text
   ...ENGLISH.map((w, i) => [spell(w), i + 1]), ...ENGLISH_TENS.map((w, i) => [spell(w), (i + 2) * 10]),
 ]);
 const SCALES = new Map([['sau', 100], ['hundred', 100], ['hajar', 1e3], ['thousand', 1e3], ['lakh', 1e5], ['lac', 1e5], ['lakhs', 1e5], ['milion', 1e6], ['crore', 1e7], ['crores', 1e7], ['karod', 1e7], ['karor', 1e7], ['bilion', 1e9], ['arab', 1e9]]); // hinglish-ok: number words he says, not UI text
 // These are numbers only beside another one: "ek" (a), "do" (give), "one", "saath" (with).
 const LONELY = new Set(['ek', 'do', 'one', 'sath']); // hinglish-ok: number words he says, not UI text
-const SUFFIX = { k: 1e3, l: 1e5, m: 1e6, cr: 1e7 };
+const PARTS = new Map([['sadhe', 0.5], ['sava', 0.25], ['paune', -0.25]]); // hinglish-ok: a half or a quarter more, a quarter less, as he says them
+const SUFFIX = { k: 1e3, l: 1e5, m: 1e6, cr: 1e7, x: 1 };
 const BREATH = 0.8; // s: a number is said in one breath
 
-/** What one token is in a number: { n, text } | { scale } | { point: true }, or null. */
+/** What one token is in a number: { n, text } | { scale } | { part } | { point: true }, or null. */
 function pieceOf(t) {
-  const digits = /^(\d+(?:\.\d+)?)(k|l|m|cr)?$/.exec(t);
+  const digits = /^(\d+(?:\.\d+)?)(k|l|m|cr|x)?$/.exec(t);
   if (digits) return { n: Number(digits[1]) * (SUFFIX[digits[2]] ?? 1), text: digits[1].replace('.', ''), digit: true };
   if (t === 'point') return { point: true };
   const w = spell(t);
+  if (PARTS.has(w)) return { part: PARTS.get(w) };
   if (SCALES.has(w)) return { scale: SCALES.get(w) };
   return WORDS.has(w) ? { n: WORDS.get(w), text: String(WORDS.get(w)).replace('.', ''), lonely: LONELY.has(w) } : null;
 }
 
 /** Is this token a number by itself? */
-export const isNumberWord = (t) => { const p = pieceOf(t); return p !== null && !p.point && !p.lonely; };
+export const isNumberWord = (t) => { const p = pieceOf(t); return p !== null && !p.point && !p.lonely && !p.part; };
 
 /** Digits a transcript wrote as one word come as several tokens with one time: "5,000" is "5" "000". */
 function groupedPieces(words, from, to) {
@@ -52,7 +54,7 @@ function runsOf(pieces, words) {
   let open = [];
   const close = () => {
     while (open.length && (open[0].piece.point || (open[0].piece.lonely && !open[1]?.piece.scale && !open[1]?.piece.point))) open = open.slice(1);
-    while (open.length && (open.at(-1).piece.point || (open.length > 1 && open.at(-1).piece.lonely && !open.at(-2).piece.point))) open = open.slice(0, -1);
+    while (open.length && (open.at(-1).piece.point || open.at(-1).piece.part || (open.length > 1 && open.at(-1).piece.lonely && !open.at(-2).piece.point))) open = open.slice(0, -1);
     if (open.length) runs.push(open);
     open = [];
   };
@@ -69,18 +71,21 @@ function runsOf(pieces, words) {
 function valuesOf(run) {
   const out = [];
   let cur = null;
+  let more = null; // "saadhe", "sawa", "paune": waits for its number
   const close = () => { if (cur) out.push({ value: cur.total + (cur.part ?? 0), digits: cur.scale ? null : cur.digits, i0: cur.i0, i1: cur.i1 }); cur = null; };
   for (const { piece, i0, i1 } of run) {
+    if (piece.part) { close(); more = { part: piece.part, i0 }; continue; }
     if (piece.point) { if (cur) cur = { ...cur, i1, point: '' }; continue; }
     if (piece.scale) {
-      const base = cur ?? { total: 0, part: null, i0, digits: '' };
+      const base = cur ?? { total: 0, part: more ? 1 + more.part : null, i0: more?.i0 ?? i0, digits: '' };
+      more = null;
       if (piece.scale === 100) cur = { ...base, i1, part: (base.part ?? 1) * 100, scale: 100, point: undefined, tens: false };
       else cur = { ...base, i1, total: base.total + (base.part ?? 1) * piece.scale, part: null, scale: piece.scale, point: undefined, tens: false };
       continue;
     }
     const joins = cur && (cur.point !== undefined || (cur.scale && piece.n < cur.scale && (cur.part === null || cur.scale === 100)) || (cur.tens && piece.n < 10 && !piece.digit));
     const tens = !piece.digit && piece.n >= 20 && piece.n % 10 === 0; // "ninety" may go on with "nine"
-    if (!joins) { close(); cur = { total: 0, part: piece.n, i0, i1, digits: piece.text, tens }; continue; }
+    if (!joins) { close(); cur = more ? { total: 0, part: piece.n + more.part, i0: more.i0, i1, digits: null, tens: false } : { total: 0, part: piece.n, i0, i1, digits: piece.text, tens }; more = null; continue; }
     if (cur.point !== undefined) { const point = cur.point + piece.text; cur = { ...cur, i1, point, part: Number(`${Math.trunc(cur.part)}.${point}`), digits: cur.digits + piece.text }; }
     else cur = { ...cur, i1, part: (cur.part ?? 0) + piece.n, digits: cur.digits + piece.text, tens, scale: cur.scale === 100 ? 1 : cur.scale };
   }
