@@ -62,11 +62,9 @@ test('two big things at once: refused, and it says which one is there', () => {
   assert.deepEqual(messages(refused), ['fx1 refuse: A full-screen card is on screen here, so the effect is not drawn.']);
 });
 
-test('the first frame of the video is refused', () => {
+test('nothing starts on the first frame of the video: a zoom on the first word starts on the second', () => {
   assert.equal(plan([zoom('fx1', 1)]).parts.length, 1); // word 1 = frame 9, the zoom starts on frame 1
-  const early = plan([zoom('fx1', 0)]);
-  assert.deepEqual(early.parts, []);
-  assert.deepEqual(messages(early), ['fx1 refuse: An effect cannot start on the first frame of the video.']);
+  assert.equal(plan([zoom('fx1', 0)]).parts[0].startFrame, 1);
 });
 
 test('nothing is laid on the captions, under the app buttons, or on his face, hands or mic', () => {
