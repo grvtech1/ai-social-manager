@@ -117,7 +117,7 @@ describe('v5 Edit in the browser', { skip }, () => {
   const openEdit = async (id, width = 1440, height = 900, ready = WORDS_IN) => {
     await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
     // the same address again would keep the page (and an open dock or fold) as it was: leave it first, so every open is a fresh one
-    if ((await evalJs('location.hash').catch(() => '')) === `#/edit/${id}`) { await send('Page.navigate', { url: `${base}/#/videos` }); await wait('document.querySelector(".edit-page") === null && location.hash === "#/videos"'); await sleep(250); }
+    if ((await evalJs('location.hash').catch(() => '')) === `#/edit/${id}`) { await send('Page.navigate', { url: `${base}/#/videos` }); await wait('(() => { document.querySelector("[data-leave-do=go]")?.click(); return document.querySelector(".edit-page") === null && location.hash === "#/videos"; })()'); await sleep(250); } // (a question about a save still on its way is answered with Leave anyway)
     await send('Page.navigate', { url: `${base}/#/edit/${id}` });
     await wait(`document.readyState === "complete" && !document.getElementById("view").hasAttribute("aria-busy") && (${ready})`);
     await sleep(300);
