@@ -17,7 +17,7 @@ const WORD_SECONDS = 0.3;
 const WORD_GAP = 0.1;
 const LINE_GAP = 0.6;
 
-const SENTENCES = [
+export const SENTENCES = [
   ['Seeds', 'sleep', 'inside', 'tiny', 'brown', 'shells.', 'Roots', 'wake', 'first', 'underground', 'quietly.'],
   ['Water', 'reaches', 'every', 'hungry', 'root.', 'Leaves', 'follow', 'later', 'toward', 'bright', 'sunlight.'],
   ['Today', 'OpenAI', 'released', 'another', 'model', 'for', 'everyone.', 'Developers', 'tried', 'it', 'immediately.'],
