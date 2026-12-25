@@ -149,7 +149,7 @@ function boardOf(ctx, contentId, view, pkg, deps) {
     return each && lineCount ? each * lineCount : null;
   };
   const minutesFor = (look, lineId) => (look === 'riso' ? paperRun(lineId) : perLine(look, lineId));
-  const shotLines = lines.map((l, i) => freeze({ lineId: l.lineId, look: l.look, frame: l.frame, textHash: lineHash(view.lines[i].narration), seconds: l.timing.seconds, block: l.block ?? null }));
+  const shotLines = lines.map((l, i) => freeze({ lineId: l.lineId, look: l.look, frame: l.frame, textHash: lineHash(view.lines[i].narration), seconds: l.timing.seconds, spoken: l.timing.spoken, block: l.block ?? null }));
   const versionId = currentVersion(db, contentId)?.id ?? null;
   const made = shotsOf(db, { contentId, versionId, lines: shotLines, queue, minutesFor, hasPicture: pictureCheck({ root: previewsRoot(dataDir), contentId, versionId }) });
   const with3d = withThreeDStates(db, made, { contentId, versionId, lines: shotLines, minutesFor, settings: ctx.settings }); // a 3D shot is an engine.reels preview job
