@@ -4,6 +4,8 @@
 // render draws it from a mini package (the points in the window, said only as far as its lines) with the window clip
 // handed in directly (renderContent's presenterOverride; no asset row). One preview is kept per video
 // (editor-window-store.js): the same window again is answered from it, and a failed one leaves the last good one.
+import { footageState } from '../media/footage-effects.js';
+import { ENGINE_VERSION } from '../footage-fx/index.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { currentVersion } from './store.js';
@@ -35,12 +37,15 @@ export const WINDOW_CARDS_VERSION = 1;
 const WINDOW_ASSET_ID = 'ast_window_preview';
 const r3 = (x) => Math.round(x * 1000) / 1000;
 
-/** The settings a section key hashes: never the switches `editorCards` (told by `cardsV` alone) and `footageEffects` (nothing draws them yet), so their defaults move no saved key. */
+/** The settings a section key hashes: never the switches `editorCards` (told by `cardsV` alone) and `footageEffects` (told by `footageV` alone), so their defaults move no saved key. */
 export function keySettings(settings) {
   if (!settings?.production || !['editorCards', 'footageEffects'].some((k) => Object.hasOwn(settings.production, k))) return settings;
   const { editorCards: _cards, footageEffects: _effects, ...production } = settings.production;
   return { ...settings, production };
 }
+
+/** In a section key only when the section has effects to draw: the engine that draws them. */
+const footageKey = (settings, pkg) => (footageState(settings, pkg) ? { footageV: ENGINE_VERSION } : {});
 
 /** The draft package he has open (`rev`), when it is a recording made from takes; else a 409. */
 function recordingDraft(db, contentId, rev) {
@@ -72,7 +77,7 @@ export function windowRequest(db, settings, contentId, { rev, from: hint, length
   const takes = rows.map((t) => ({ id: t.id, path: t.path, sha256: t.sha256, meta: t.meta_json }));
   const from = roundFrom(hint);
   const cards = insertDrawState({ db, settings, version: currentVersion(db, contentId), pkg, clip: null }) !== null;
-  const requestKey = sha256(canonicalJson({ v: WINDOW_PREVIEW_VERSION, from, length, pkg, takes, settings: keySettings(settings), ...(cards ? { cardsV: WINDOW_CARDS_VERSION } : {}) }));
+  const requestKey = sha256(canonicalJson({ v: WINDOW_PREVIEW_VERSION, from, length, pkg, takes, settings: keySettings(settings), ...(cards ? { cardsV: WINDOW_CARDS_VERSION } : {}), ...footageKey(settings, pkg) }));
   return { pkg, takeRows, from, requestKey, cards };
 }
 
@@ -173,7 +178,7 @@ function windowKey({ win, part, mini, edit, takeRows, settings, cards }) {
   const take = (id) => ({ path: takeRows[id]?.path, sha256: takeRows[id]?.sha256, lufs: takeRows[id]?.meta?.takeLook?.lufs ?? null });
   const segments = part.segments.map((s) => ({ ...s, take: take(s.takeId) }));
   const whole = edit.segments.map((s) => ({ takeId: s.takeId, in: s.in, out: s.out, frames: s.frames, take: take(s.takeId) }));
-  return sha256(canonicalJson({ v: WINDOW_PREVIEW_VERSION, frames: [win.f0, win.f1], segments, whole, speed: part.speed, words: part.words, lines: mini.lines, markers: mini.markers, pkg: mini.pkg, settings: keySettings(settings), preview: PREVIEW, ...(cards ? { cardsV: WINDOW_CARDS_VERSION } : {}) }));
+  return sha256(canonicalJson({ v: WINDOW_PREVIEW_VERSION, frames: [win.f0, win.f1], segments, whole, speed: part.speed, words: part.words, lines: mini.lines, markers: mini.markers, pkg: mini.pkg, settings: keySettings(settings), preview: PREVIEW, ...(cards ? { cardsV: WINDOW_CARDS_VERSION } : {}), ...footageKey(settings, mini.pkg) }));
 }
 
 /** A render row of this content made by this preview: its folder (only when it is ours) and the row go. */

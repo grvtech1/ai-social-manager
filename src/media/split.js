@@ -188,6 +188,13 @@ export function punchBoundaries(sceneStarts, cutTimes = []) {
 // reviews); 12 % reads as a deliberate reframe.
 export const JUMP_ZOOM = 0.12;
 
+/** The stretches [from, to] the punch-in zooms: every other shot. */
+export function punchRanges(boundaries, total) {
+  const ranges = [];
+  for (let i = 1; i < boundaries.length; i += 2) ranges.push([boundaries[i], boundaries[i + 1] ?? total]);
+  return ranges;
+}
+
 /**
  * Punch in JUMP_ZOOM during every other shot (time-based), around the face: centred across and
  * at `cy` (the face's height in the picture) down, so your face grows in place instead of sliding
@@ -196,8 +203,7 @@ export const JUMP_ZOOM = 0.12;
  * grew from the top-left corner.
  */
 export function jumpZoom(w, h, sceneStarts, total, cy = h / 2) {
-  const ranges = [];
-  for (let i = 1; i < sceneStarts.length; i += 2) ranges.push([sceneStarts[i], sceneStarts[i + 1] ?? total]);
+  const ranges = punchRanges(sceneStarts, total);
   if (!ranges.length) return '';
   const on = ranges.map(([a, b]) => `between(t,${a.toFixed(3)},${b.toFixed(3)})`).join('+');
   const zw = Math.round((w * (1 + JUMP_ZOOM)) / 2) * 2;
@@ -347,6 +353,35 @@ const slideOf = (a, b, { rise = true, fall = true } = {}) => {
   return `${on}*${ease(`clip(${ends.length === 2 ? `min(${ends[0]}\\,${ends[1]})` : ends[0]}\\,0\\,1)`)}`;
 };
 
+/** An overlay's own slide; a hard side has none, and is open half a frame before the frame it changes on. */
+const slideOfOverlay = ({ start, end, hard = {} }, ends) => slideOf(
+  hard.in === undefined ? start : (hard.in - 0.5) / FPS,
+  hard.out === undefined ? end : (hard.out - 0.5) / FPS,
+  { rise: ends.rise && hard.in === undefined, fall: ends.fall && hard.out === undefined },
+);
+
+/**
+ * The colour tags of `file` as a filter. A drawn part holds the same numbers as the picture it was drawn from, so it is
+ * laid wearing that picture's tags: with tags of its own the overlay would convert it, and the part would show.
+ */
+export async function colourTags(file) {
+  const v = (await probe(file)).streams.find((s) => s.codec_type === 'video') ?? {};
+  return `setparams=range=${v.color_range ?? 'unknown'}:colorspace=${v.color_space ?? 'unknown'}:color_primaries=${v.color_primaries ?? 'unknown'}:color_trc=${v.color_transfer ?? 'unknown'}`;
+}
+
+/**
+ * Drawn effect parts over the stream `from`: frame k of a part on frame startFrame + k, and only there.
+ * `tags`: colourTags of the picture under them. Returns { files (inputs from number `firstInput` on, in this order), chain,
+ * label (the stream that comes out) }.
+ */
+export function layParts(footage, from, firstInput, tags) {
+  const chain = footage.flatMap(({ startFrame, frames }, n) => [
+    `[${firstInput + n}:v]${tags},settb=1/${FPS},setpts=N+${startFrame}[fx${n}]`,
+    `[${n ? `laid${n - 1}` : from}][fx${n}]overlay=0:0:eof_action=pass:repeatlast=0:enable='between(n,${startFrame},${startFrame + frames - 1})'[laid${n}]`,
+  ]);
+  return { files: footage.map((f) => f.file), chain, label: footage.length ? `laid${footage.length - 1}` : from };
+}
+
 /**
  * How long a slide takes in a window [a, b]: SLIDE, or less in a short window so it still arrives and holds (a third of
  * the window when it both rises and falls, half when only one). A split point of 0.6 s never showed his window (18 Oct).
@@ -406,9 +441,11 @@ export function splitLift({ iw, ih, faceY, presH, shift = 0, fullAt = FACE_AT, w
  * in one cut once the slide is done (fading it in over your moving frame showed two faces at once).
  * An overlay with `slide` rises from the bottom over its first SLIDE s and slides down over its last;
  * back-to-back sliding overlays are one window (slideEnds).
- * @param overlays [{ file, x, y, start, end, fadeIn, slide?, layer?, video?, sequence?: { pattern } }]
+ * @param overlays [{ file, x, y, start, end, fadeIn, slide?, layer?, video?, sequence?: { pattern }, hard?: { in?, out? } }]
+ *   hard: the frame this overlay arrives or leaves on with no slide (a whip crosses that change, footage-effects.js).
+ * @param footage [{ file, startFrame, frames }] drawn effect parts, laid on your picture under every card (never behind you).
  */
-export async function composeFace({ dir, presenterFile, overlays, total, matteFile = null, splitFile = null, splitWindows = [], splitPresH = 960, splitLift: lift = 0, splitOrder = 'faceTop' }) {
+export async function composeFace({ dir, presenterFile, overlays, total, matteFile = null, splitFile = null, splitWindows = [], splitPresH = 960, splitLift: lift = 0, splitOrder = 'faceTop', footage = [] }) {
   const inputs = ['-i', path.basename(presenterFile)];
   const depth = Boolean(matteFile) && overlays.some((o) => o.layer === 'behind');
   if (depth) inputs.push('-i', path.basename(matteFile));
@@ -427,13 +464,23 @@ export async function composeFace({ dir, presenterFile, overlays, total, matteFi
   }
   const splitInput = splitFile ? first + overlays.length : -1;
   if (splitFile) inputs.push('-i', path.basename(splitFile));
+  const footageInput = inputs.filter((x) => x === '-i').length;
+  const tags = footage.length ? await colourTags(presenterFile) : null;
   const behind = depth ? overlays.filter((o) => o.layer === 'behind') : [];
   const ordered = depth ? [...behind, ...overlays.filter((o) => o.layer !== 'behind')] : overlays;
   const parts = [depth ? '[0:v]setpts=PTS-STARTPTS,split=2[b0][you0]' : '[0:v]setpts=PTS-STARTPTS[b0]'];
   if (depth) parts.push('[1:v]setpts=PTS-STARTPTS,format=gray[mat]', '[you0][mat]alphamerge[you]');
   const ends = slideEnds(overlays);
   let label = 'b0';
+  // The parts go on after the text behind you and you, before the first card (on your cut-out they would show you twice).
+  const layFootage = () => {
+    const laid = layParts(footage, label, footageInput, tags);
+    inputs.push(...laid.files.flatMap((file) => ['-i', path.basename(file)]));
+    parts.push(...laid.chain);
+    label = laid.label;
+  };
   ordered.forEach((o, k) => {
+    if (k === behind.length) layFootage();
     const i = overlays.indexOf(o);
     const n = Math.max(1, Math.round((o.end - o.start) * FPS));
     const fade = o.fadeIn && !o.slide ? `,fade=in:st=${o.start.toFixed(3)}:d=0.18:alpha=1` : '';
@@ -448,7 +495,7 @@ export async function composeFace({ dir, presenterFile, overlays, total, matteFi
         ? sequenceFilterStr(o, first + i, FPS)
         : `[${first + i}:v]format=rgba,loop=loop=${n - 1}:size=1:start=0,setpts=N/${FPS}/TB+${o.start.toFixed(3)}/TB`;
     parts.push(`${source}${fade}[o${i}]`);
-    const y = o.slide ? `'${Math.round(o.y)}+1920*(1-${slideOf(o.start, o.end, ends[i])})'` : Math.round(o.y);
+    const y = o.slide ? `'${Math.round(o.y)}+1920*(1-${slideOfOverlay(o, ends[i])})'` : Math.round(o.y);
     parts.push(`[${label}][o${i}]overlay=x=${Math.round(o.x)}:y=${y}:eof_action=pass:repeatlast=0[b${k + 1}]`);
     label = `b${k + 1}`;
     // Once the text behind you is laid, you go back on top of it (through your matte).
@@ -457,6 +504,7 @@ export async function composeFace({ dir, presenterFile, overlays, total, matteFi
       label = 'bp';
     }
   });
+  if (behind.length === ordered.length) layFootage();
   if (splitFile && splitWindows.length) {
     // Each window reads only its own part of the split picture: your window (on in one cut between the slides) and
     // the clip half. "faceTop": the clip half rises from the bottom and your frame moves up into the top window;

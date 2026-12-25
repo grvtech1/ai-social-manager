@@ -22,7 +22,7 @@ import { historyContext } from './edit-history-context.js';
 import { bakedNotice } from './baked.js';
 import { assertReelFile, finishedReelOf, keepReel } from './finished-reel.js';
 import { insertNotes } from './insert-notes.js';
-import { effectNotes } from './edit-effects.js';
+import { effectNotes, effectsOf } from './edit-effects.js';
 import { captionSaveContext, withAnchoredLegacyCues } from './caption-anchor-context.js';
 import { DRAFT_REFUSED_STATES } from '../media/locked-states.js';
 
@@ -37,9 +37,22 @@ function cardNotes(db, row, project, version) {
   return notes.length ? { insertNotes: notes } : {};
 }
 
-/** `effectNotes` (effects of the draft that need a look, edit-effects.js): computed on every read, absent when there is nothing to say. */
-function effectCardNotes(project) {
-  const notes = effectNotes(project.package);
+/** The reasons the last finished render of this version filed, for the effects the draft still holds as they were. */
+function renderedEffectNotes(db, pkg, version) {
+  if (!db || !version || !effectsOf(pkg).length) return [];
+  const row = db.get("SELECT timings_json FROM renders WHERE version_id = ? AND status = 'succeeded' ORDER BY created_at DESC, rowid DESC LIMIT 1", version.id);
+  const was = new Map(effectsOf(version.package).map((e) => [e.id, canonicalJson(e)]));
+  const same = new Set(effectsOf(pkg).filter((e) => was.get(e.id) === canonicalJson(e)).map((e) => e.id));
+  return (parseJson(row?.timings_json, {}).footageNotes ?? []).filter((n) => same.has(n.id));
+}
+
+/**
+ * `effectNotes` (effects of the draft that need a look): computed on every read, absent when there is nothing to say. What
+ * the words tell comes from edit-effects.js; what only a render can tell (no place, a part not drawn) from the last render.
+ */
+function effectCardNotes(db, project, version) {
+  const known = effectNotes(project.package);
+  const notes = [...known, ...renderedEffectNotes(db, project.package, version).filter((n) => !known.some((k) => k.id === n.id))];
   return notes.length ? { effectNotes: notes } : {};
 }
 
@@ -79,7 +92,7 @@ function decode(row, version, db = null) {
     history: historyItems(commands, row.cursor),
     ...bakedNotice(version, Boolean(db && version && finishedReelOf(db, version.id))),
     ...cardNotes(db, row, project, version),
-    ...effectCardNotes(project),
+    ...effectCardNotes(db, project, version),
   };
 }
 
