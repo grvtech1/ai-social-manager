@@ -19,7 +19,7 @@
 .cal-day[aria-expanded="true"] { box-shadow: inset 0 0 0 2px var(--ink); background: var(--cream); }
 .cal-day .dh { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 5px; min-height: 28px; font-size: 14px; font-weight: 700; color: var(--muted); }
 .cal-day .dh b { font-size: 20px; font-weight: 900; color: var(--ink); }
-.dy.today .cal-day .dh { color: var(--ink); }
+.dy.today .cal-day .dh { width: fit-content; margin-left: -6px; padding: 0 6px; background: linear-gradient(transparent 12%, var(--yellow) 12% 90%, transparent 90%); color: var(--ink); }
 .cal-line { display: grid; gap: 2px; min-width: 0; font-size: 13px; color: var(--muted); }
 .cal-line .ti { font-size: 13px; }
 .cal-line.more, .cal-line.past { font-weight: 700; }

@@ -74,7 +74,7 @@
 /* All your videos, and two of them side by side */
 /* The bar sticks to the bottom: a box that takes focus scrolls to above it. */
 html:has(.res-pick-bar:not(:empty)) { scroll-padding-bottom: 8rem; }
-.res-all { margin-top: 30px; }
+.res-all { margin-top: 30px; padding: var(--inset); background: var(--card); box-shadow: var(--sh); } /* one ruled sheet */
 .res-videos { margin: 12px 0; border-top: 1px solid var(--line); }
 .res-video { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 330px) auto; gap: 6px 18px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line); }
 .res-video dl { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
@@ -85,7 +85,7 @@ html:has(.res-pick-bar:not(:empty)) { scroll-padding-bottom: 8rem; }
 .res-pick:has(input:disabled) { color: var(--muted); cursor: default; }
 .res-pick-bar:not(:empty) { position: sticky; bottom: 12px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin-top: 12px; padding: 10px 16px; background: var(--card); border: 2px solid var(--ink); border-radius: var(--r-ctl); box-shadow: var(--sh); }
 .res-pick-bar div { display: flex; flex-wrap: wrap; gap: 8px; }
-.res-compare { margin: 14px 0; padding: var(--inset); background: var(--card); border: 1px solid var(--line); border-radius: var(--r); }
+.res-compare { margin: 14px 0; padding: var(--inset); background: var(--cream); border: 1px solid var(--line); border-radius: var(--r); }
 .res-table { width: 100%; margin-top: 18px; border-collapse: collapse; table-layout: fixed; }
 .res-table caption { padding-bottom: 6px; font-weight: 700; text-align: left; }
 .res-table caption.res-name { display: table-caption; }

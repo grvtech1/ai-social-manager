@@ -83,7 +83,7 @@
 
 /* Cover */
 .covers { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; margin-bottom: 10px; }
-.cv { aspect-ratio: 9 / 16; border-radius: var(--r-ctl); overflow: hidden; background: var(--well); box-shadow: 0 0 0 1px rgba(17,17,17,.08); }
+.cv { aspect-ratio: 9 / 16; overflow: hidden; border: 4px solid var(--card); background: var(--well); box-shadow: var(--sh-flat); }
 .cv img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .cv.on { box-shadow: 0 0 0 3px var(--ink); }
 .crop-notes { display: grid; gap: 4px; margin: 0 0 10px; padding: 0; list-style: none; font-size: 13px; overflow-wrap: anywhere; }
