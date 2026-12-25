@@ -118,3 +118,18 @@ test('Escape on a question is "no": the page and the editor agree', () => {
   view.fire('cancel', { target: { id: 'some-other-dialog' }, preventDefault() {} });
   assert.deepEqual(log, []);
 });
+
+test('a one-line box does not take Enter, and a paste with a line break stays one line; a box of several lines keeps both', () => {
+  const { view, log } = rig();
+  let stopped = 0;
+  view.fire('keydown', { key: 'Enter', target: { dataset: { one: '1' } }, preventDefault: () => { stopped += 1; } });
+  view.fire('keydown', { key: 'Enter', target: { dataset: {} }, preventDefault: () => { stopped += 1; } });
+  assert.equal(stopped, 1, 'only the one-line box');
+  const one = { dataset: { field: 'slide-0-hook', one: '1' }, value: 'First\nsecond\r\n third' };
+  view.fire('input', { target: one });
+  assert.equal(one.value, 'First second third');
+  assert.deepEqual(log.at(-1), ['field', 0, 'hook', 'First second third']);
+  const many = { dataset: { field: 'slide-1-body' }, value: 'Line one\nLine two' };
+  view.fire('input', { target: many });
+  assert.equal(many.value, 'Line one\nLine two');
+});

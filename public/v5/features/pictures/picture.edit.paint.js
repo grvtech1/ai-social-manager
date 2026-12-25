@@ -1,7 +1,7 @@
 // UI3 step 9 (S4): drawing the editing parts into a page that is already there (browser only). A key never redraws the page: the status line, the Undo
 // and Redo buttons, the counter and the bar are patched in their own slots, and only when their markup changed. A redraw of the whole page keeps the
 // caret and the scroll of the box he is typing in.
-import { countView, fieldsView, histView, statusView } from './picture.edit.view.js';
+import { countView, fieldsView, histView, noticeView, statusView, tagsBadView } from './picture.edit.view.js';
 
 /** Writes `markup` into the slot when it changed, and puts the focus back on the button that had it. */
 export function patch(view, selector, markup) {
@@ -17,7 +17,9 @@ export function patch(view, selector, markup) {
 /** The slots a key or a save can change. */
 export function fillLight(view, editor, extra = () => {}) {
   const v = editor.view();
-  patch(view, '#pic-status', statusView(editor.status(), v));
+  patch(view, '#pic-status', statusView(editor.status()));
+  patch(view, '#pic-notice', noticeView(v));
+  patch(view, '#pic-tags-bad', tagsBadView(v));
   patch(view, '#pic-hist', histView(v));
   patch(view, '#pic-count', countView(v));
   extra();

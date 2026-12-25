@@ -54,7 +54,7 @@ export async function mountPicture(view, id) {
   });
 
   /** The bar is drawn again on its own when only what Approve waits for changed (a key, a save): the page is not redrawn. */
-  const patchBar = () => patch(view, '#pic-bar', barView(flow.choices(), flow.state()));
+  const patchBar = () => { if (!edit?.barOpen()) patch(view, '#pic-bar', barView(flow.choices(), flow.state())); };
 
   /** Reads the post again. Resolves true when it was read; the page then shows it. */
   async function read() {

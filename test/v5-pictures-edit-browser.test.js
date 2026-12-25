@@ -51,7 +51,8 @@ test('Picture posts: changing the text, in a real browser', { skip, timeout: 900
   const fake = await fakeServer(page, model, standard);
   t.after(() => fake.off());
   await page.send('Page.enable');
-  page.on('Page.javascriptDialogOpening', () => { page.send('Page.handleJavaScriptDialog', { accept: true }).catch(() => {}); });
+  const dialogs = [];
+  page.on('Page.javascriptDialogOpening', (d) => { dialogs.push(d.type); page.send('Page.handleJavaScriptDialog', { accept: true }).catch(() => {}); });
   const puts = () => fake.writes.filter((w) => w.route.endsWith('/document'));
   const status = () => textOf(page, '#pic-status');
   const open = async (id, width) => {
@@ -71,8 +72,15 @@ test('Picture posts: changing the text, in a real browser', { skip, timeout: 900
       assert.equal(await count(page, '.pic-field'), 0, 'no box until he asks');
       assert.equal(await textOf(page, '[data-edit="open"]'), 'Change the text');
       await openFields();
-      assert.equal(await count(page, '.pic-main'), 1, 'one main button stays the main button');
-      assert.equal(await textOf(page, '.pic-main'), 'Approve this version');
+      assert.equal(await count(page, '.pic-main, [data-pic="reject"]'), 0, 'while editing, the bar holds no Approve and no Reject');
+      assert.deepEqual(await page.evalJs('[...document.querySelectorAll(".pic-bar button")].map((b) => b.dataset.edit)'), ['done']);
+      assert.equal(await textOf(page, '.pic-fields legend'), 'Text on this slide');
+      assert.equal(await count(page, '.pic-count'), 1, 'one slide total, in one place');
+      assert.doesNotMatch(await textOf(page, '.pic-edit'), /Slide \d of \d/);
+      assert.match(await textOf(page, '#pic-count'), /^\d[\d,]* of 2,200 characters, hashtags included/);
+      assert.match(await textOf(page, '.pic-fields'), /Put \*stars\* round a word to mark it yellow\./);
+      assert.deepEqual(await page.evalJs('[...document.querySelectorAll(".pic-fields .pic-field")].filter((e) => e.scrollHeight > e.clientHeight + 1).length'), 0, 'no line is cut off');
+      assert.deepEqual(await page.evalJs('[...document.querySelectorAll(".pic-thumb img")].filter((i) => !(i.complete && i.naturalWidth > 0)).length'), 0, 'every small picture loads');
       for (const h of await page.evalJs('[...document.querySelectorAll(".pic-page button, .pic-page .pic-field")].map((e) => e.getBoundingClientRect().height)')) assert.ok(h >= (width === 390 ? 44 : 36), `target ${h}`);
       await shot(`pictures-edit-open-${width}`);
       assert.equal(fake.writes.length, 0, 'opening the box sends nothing');
@@ -88,12 +96,15 @@ test('Picture posts: changing the text, in a real browser', { skip, timeout: 900
       assert.equal(puts().length, 1, 'one save for the whole burst, never one per key');
       assert.equal(puts()[0].body.expectedHash, seen);
       assert.ok(JSON.stringify(puts()[0].body.slides[0]).includes(LATIN), 'the newest text');
-      assert.equal(await page.evalJs('document.querySelector(".pic-main").disabled'), true, 'Approve is off while text is not saved');
       await shot(`pictures-edit-saving-${width}`);
+      await click(page, '[data-edit="done"]');
+      await page.wait('document.querySelector(".pic-main") !== null');
+      assert.equal(await page.evalJs('document.querySelector(".pic-main").disabled'), true, 'Approve is off while text is not saved');
+      assert.equal(await textOf(page, '.pic-bar-why'), 'Your last change is not saved yet. Wait for Saved.');
+      assert.equal(await count(page, '[data-edit="done"]'), 0, 'Approve and Reject are back after Done');
       release();
       await page.wait('/Drawing the new pictures/.test(document.querySelector("#pic-status")?.innerText ?? "")', 8000);
       assert.ok((await count(page, '.pic-frame.is-dimmed')) === 1 && (await count(page, '.pic-thumb')) >= 4, 'the old pictures stay, dimmed');
-      assert.equal(await page.evalJs(`document.querySelector(${JSON.stringify(firstField)}).value`), LATIN, 'his text is still in the box');
       await shot(`pictures-edit-drawing-${width}`);
       finishDraw(id);
       await page.wait('/^Saved\\./.test(document.querySelector("#pic-status")?.innerText ?? "") && document.querySelector(".pic-frame.is-dimmed") === null', 15_000);
@@ -134,7 +145,7 @@ test('Picture posts: changing the text, in a real browser', { skip, timeout: 900
     await page.wait('(document.querySelector("#pic-status")?.innerText ?? "").length > 0 && !/Not saved yet|Saving/.test(document.querySelector("#pic-status").innerText)', 8000);
     assert.equal(puts().length, 2);
     assert.ok(JSON.stringify(puts()[1].body.slides[0]).includes(DEVA.trim()), 'the Devanagari words reach the server');
-    change(id, { job: null });
+    finishDraw(id);
     await sleep(800);
     await page.go(`#/pictures/${id}`, 'document.querySelector(".pic-img")?.complete');
     await openFields();
@@ -173,7 +184,10 @@ test('Picture posts: changing the text, in a real browser', { skip, timeout: 900
       assert.match(await textOf(page, '.pic-conflict'), /This post changed since you opened it/);
       assert.match(await textOf(page, '.pic-conflict'), /My own line/);
       assert.match(await textOf(page, '.pic-conflict'), /Changed in the other tab/);
-      assert.equal(await page.evalJs('document.querySelector(".pic-main").disabled'), true, 'Approve waits for his choice');
+      assert.equal(await page.evalJs('document.activeElement.id'), 'pic-conflict', 'the changed post is brought into view with the focus');
+      const cf = await rectOf(page, '.pic-conflict'), fl = await rectOf(page, firstField);
+      assert.ok(cf.y < fl.y, 'the conflict box is above the fields');
+      assert.equal(await count(page, '.pic-main'), 0, 'no Approve over his choice');
       const before = puts().length;
       await sleep(2500);
       assert.equal(puts().length, before, 'no blind retry');
@@ -280,7 +294,7 @@ test('Picture posts: changing the text, in a real browser', { skip, timeout: 900
     await page.wait('document.querySelector("#pic-edit-dialog") === null');
     assert.equal(await page.evalJs('location.hash'), `#/pictures/${id}`, 'still on the post');
     assert.equal(await page.evalJs(`document.querySelector(${JSON.stringify(firstField)}).value`), 'Text the server will not take');
-    await page.go(`#/pictures/${id}`, 'document.querySelector(".pic-img")?.complete');
+    await page.go(`#/pictures/${id}`, 'document.querySelector(".pic-img")?.complete').catch(async (e) => { throw new Error(`${e.message.slice(0, 60)} dialogs=${dialogs} ${await page.evalJs('location.href + " | " + document.querySelector("#view")?.innerHTML.slice(0, 400)').catch((x) => String(x))}`); });
     await page.wait(`document.querySelector(${JSON.stringify(firstField)}) !== null`);
     assert.equal(await page.evalJs(`document.querySelector(${JSON.stringify(firstField)}).value`), 'Text the server will not take', 'typed text survives a reload');
     assert.match(await textOf(page, '.pic-page'), /unsaved text from earlier was brought back/);

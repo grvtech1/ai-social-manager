@@ -9,7 +9,7 @@ import { saveDocument } from './pictures.api.js';
 import { docOf } from './picture.doc.model.js';
 import { createEditor } from './picture.editor.js';
 import { createPictureDrafts } from './picture.drafts.js';
-import { captionEditView, editAskView, editView } from './picture.edit.view.js';
+import { captionEditView, editAskView, editBarView, editView } from './picture.edit.view.js';
 import { fillFields, fillLight, keepCaret, openEditDialog } from './picture.edit.paint.js';
 import { wireEdit } from './picture.edit.wire.js';
 import { whileAlive } from './picture.alive.js';
@@ -24,6 +24,7 @@ export function mountEditing({ view, id, raw, read, getRaw, repaint, patchBar, o
   const drafts = createDrafts({ storage: browserStorage() });
   const keeper = createPictureDrafts({ id, drafts, writer: createDraftWriter({ drafts, timers }) });
   let editor = null;
+  let showedConflict = false;
   const onChange = whileAlive(signal, (kind) => {
     if (!editor) return;
     if (kind === 'full') { repaint(); return; }
@@ -42,16 +43,24 @@ export function mountEditing({ view, id, raw, read, getRaw, repaint, patchBar, o
   return Object.freeze({
     editor,
     block: () => editor.approveBlock(),
+    /** Is the bar the editing bar (status, Undo, Redo, Done)? Then the usual bar is not drawn over it. */
+    barOpen: () => editBarView(editor.view()) !== null,
     sync: (next) => editor.sync(next),
     show: (i) => editor.show(i),
     /** The editing parts for pictureView, in the post's own slots. */
     parts() {
       const v = editor.view();
-      return { section: editView(v), caption: v.open ? captionEditView(v) : null, ask: editAskView(v) };
+      return { section: editView(v), caption: v.open ? captionEditView(v) : null, ask: editAskView(v), bar: editBarView(v) };
     },
     /** Draws the whole page without the fields that go counting as "he left the field", keeping the caret of the box he types in. */
     around: (draw) => wire.quiet(() => keepCaret(view, draw)),
     /** After a draw of the whole page: the question opens, the slots fill. */
-    after(patchBarToo) { openEditDialog(view); fillLight(view, editor, patchBarToo); },
+    after(patchBarToo) {
+      openEditDialog(view);
+      fillLight(view, editor, patchBarToo);
+      const box = view.querySelector('#pic-conflict');
+      if (box && !showedConflict) box.focus(); // a changed post is the first thing he sees: at the top, in view, with the focus
+      showedConflict = Boolean(box);
+    },
   });
 }

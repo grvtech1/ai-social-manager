@@ -29,11 +29,14 @@ export function wireEdit({ view, doc, win, editor, signal }) {
   view.addEventListener('input', (ev) => {
     const name = ev.target.dataset?.field;
     if (!name) return;
+    if (ev.target.dataset.one && /[\r\n]/.test(ev.target.value)) ev.target.value = ev.target.value.replace(/\s*[\r\n]+\s*/g, ' '); // a line stays one line (a paste with a line break)
     const slide = SLIDE_FIELD.exec(name);
     if (slide) editor.type.field(Number(slide[1]), slide[2], ev.target.value);
     else if (name === 'caption') editor.type.caption(ev.target.value);
     else if (name === 'hashtags') editor.type.tags(ev.target.value);
   }, { signal });
+
+  view.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' && ev.target.dataset?.one) ev.preventDefault(); }, { signal });
 
   view.addEventListener('focusout', (ev) => {
     if (redrawing || !ev.target.dataset?.field) return;

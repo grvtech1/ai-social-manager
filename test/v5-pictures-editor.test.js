@@ -121,7 +121,8 @@ test('after a reload the text he typed is back and goes out by itself', async ()
   await r.c.advance(700);
   const back = r.again();
   assert.equal(back.editor.view().notice, 'Your unsaved text from earlier was brought back.');
-  assert.equal(back.editor.view().slide.fields.length, 0, 'the fields stay closed: he sees the post');
+  assert.equal(back.editor.view().open, true, 'the fields are open, so what he typed is on screen');
+  assert.equal(back.editor.view().slide.fields.find((f) => f.key === 'heading')?.value, 'Typed before reload', 'and it is in its box');
   assert.equal(back.editor.unsaved(), true);
   await settle(back.c);
   assert.equal(back.app.puts.length, 1);
@@ -334,4 +335,16 @@ test('the page is told when a save is done, so it can read the post and show the
   editor.type.caption('x');
   await c.advance(1300);
   assert.deepEqual(seen, [true]);
+});
+
+test('the view says which slides have text but no picture yet, only when the pictures are there and not being drawn', () => {
+  const file = (n) => ({ n, jpg: `/files/p/ip_e1/${n}.jpg` });
+  const four = rig({ raw: rawOf({ slideFiles: [file(1), file(2), file(3)] }) });
+  assert.deepEqual(four.editor.view().slide.missing, { from: 4, to: 4 }, 'four text slides, three pictures');
+  const same = rig({ raw: rawOf({ slideFiles: [file(1), file(2), file(3), file(4)] }) });
+  assert.equal(same.editor.view().slide.missing, null);
+  const drawing = rig({ raw: rawOf({ slideFiles: [], job: { type: 'imagepost.make', status: 'running' } }) });
+  assert.equal(drawing.editor.view().slide.missing, null, 'drawn again: nothing is missing, it is on its way');
+  const none = rig({ raw: rawOf({ slideFiles: [{ n: 1, jpg: 'https://elsewhere.example/1.jpg' }] }) });
+  assert.equal(none.editor.view().slide.missing, null, 'a picture that is not the app\u2019s own does not count, and no pictures means no claim');
 });

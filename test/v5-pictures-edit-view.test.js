@@ -2,7 +2,7 @@
 // in words; the conflict and the two questions as they should read. Pure views: no style attribute, no script, nothing escapes.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { captionEditView, conflictView, editAskView, editView, fieldsView, histView, statusView, countView } from '../public/v5/features/pictures/picture.edit.view.js';
+import { captionEditView, conflictView, editAskView, editBarView, editView, fieldsView, histView, noticeView, statusView, tagsBadView, countView } from '../public/v5/features/pictures/picture.edit.view.js';
 import { pictureView } from '../public/v5/features/pictures/picture.view.js';
 import { pictureModel } from '../public/v5/features/pictures/picture.model.js';
 import { raw } from '../public/v5/core/html.js';
@@ -10,7 +10,7 @@ import { raw } from '../public/v5/core/html.js';
 const field = (over = {}) => ({ key: 'heading', name: 'slide-1-heading', label: 'Headline', multiline: false, list: false, max: 60, value: 'Tool one', lang: '', ...over });
 const view = (over = {}) => ({
   can: true, locked: false, why: null, open: false, ask: null, notice: '',
-  slide: { index: 1, total: 5, fields: [] },
+  slide: { index: 1, total: 5, missing: null, fields: [] },
   caption: { text: 'Caption', tags: '#AI #Tools', tagsError: '', counts: { chars: 7, tags: 2, withTags: 19, overCaption: false, overInstagram: false, tagsFull: false }, limit: { caption: 2100, withTags: 2200, tags: 5 } },
   canUndo: false, canRedo: false, conflict: null, ...over,
 });
@@ -27,14 +27,15 @@ test('quiet by default: one clear button "Change the text" and nothing else; the
   clean(html);
 });
 
-test('open: the button says Done and the fields of the slide on show are there, each with its label, its own text and the slide it belongs to', () => {
+test('open: the fields of the slide on show are there, each with its label and its own text, under one heading with no slide total; Done is in the bar', () => {
   const v = view({ open: true, slide: { index: 1, total: 5, fields: [field(), field({ key: 'body', name: 'slide-1-body', label: 'Body', multiline: true, max: 240, value: 'Line one\nLine two' })] } });
   const html = String(editView(v));
-  assert.match(html, /<button[^>]*data-edit="done"[^>]*>Done</);
-  assert.match(html, /The text of slide 2/);
-  assert.match(html, /Slide 2 of 5/);
+  assert.doesNotMatch(html, /data-edit="(done|open)"/, 'the open section has no button of its own; Done is in the bar');
+  assert.match(html, /<legend[^>]*>Text on this slide<\/legend>/);
+  assert.doesNotMatch(html, /Slide 2 of 5|of 5/, 'one total, in one place: under the picture');
+  assert.match(String(editBarView(v)), /<button[^>]*data-edit="done"[^>]*>Done</);
   assert.match(html, /<label[^>]*for="pic-f-slide-1-heading"[^>]*>Headline<\/label>/);
-  assert.match(html, /<input[^>]*type="text"[^>]*id="pic-f-slide-1-heading"[^>]*data-field="slide-1-heading"[^>]*value="Tool one"/);
+  assert.match(html, /<textarea[^>]*id="pic-f-slide-1-heading"[^>]*data-field="slide-1-heading"[^>]*rows="1"[^>]*data-one="1">Tool one<\/textarea>/, 'a one-line box is a box that grows with its text');
   assert.match(html, /<textarea[^>]*id="pic-f-slide-1-body"[^>]*data-field="slide-1-body"[^>]*>Line one\nLine two<\/textarea>/);
   assert.doesNotMatch(html, /<form/);
   clean(html);
@@ -68,22 +69,23 @@ test('the caption stands where it is and becomes a box in place when he opens th
 });
 
 test('the counter says how long the caption is, and warns in words when Instagram would refuse it', () => {
-  assert.match(String(countView(view())), /7 of 2100 characters/);
-  assert.match(String(countView(view())), /19 of 2200 with the hashtags/);
+  assert.equal(String(countView(view())).replace(/<[^>]+>/g, ''), '19 of 2,200 characters, hashtags included', 'one number; the other limit only when it is close or broken');
   const over = String(countView(view({ caption: { ...view().caption, counts: { chars: 2300, tags: 0, withTags: 2300, overCaption: true, overInstagram: true, tagsFull: false } } })));
   assert.match(over, /class="[^"]*bad/);
-  assert.match(over, /2300 of 2100 characters/);
+  assert.match(over, /The caption alone: 2,300 of 2,100 characters/);
+  const close = String(countView(view({ caption: { ...view().caption, counts: { chars: 1950, tags: 0, withTags: 1950, overCaption: false, overInstagram: false, tagsFull: false } } })));
+  assert.match(close, /The caption alone: 1,950 of 2,100/, 'close to the limit: said');
 });
 
 test('the status line: nothing while quiet; Saving as a status; Not saved as an alert with the reason and Try again; the reason is text, never markup', () => {
-  assert.equal(String(statusView(status(), view())), '');
-  assert.match(String(statusView(status({ text: 'Saving…', kind: 'busy' }), view())), /<p[^>]*role="status"[^>]*>Saving…<\/p>/);
-  const bad = String(statusView(status({ text: 'Not saved. <b>boom</b>', kind: 'bad', alert: true, action: { key: 'retry', label: 'Try again' } }), view()));
+  assert.equal(String(statusView(status())), '');
+  assert.match(String(statusView(status({ text: 'Saving…', kind: 'busy' }))), /<p[^>]*role="status"[^>]*>Saving…<\/p>/);
+  const bad = String(statusView(status({ text: 'Not saved. <b>boom</b>', kind: 'bad', alert: true, action: { key: 'retry', label: 'Try again' } })));
   assert.match(bad, /role="alert"/);
   assert.match(bad, /&lt;b&gt;boom/);
   assert.match(bad, /<button[^>]*data-edit="retry"[^>]*>Try again</);
-  assert.match(String(statusView(status(), view({ notice: 'Your unsaved text from earlier was brought back.' }))), /brought back/);
-  assert.match(String(statusView(status(), view({ caption: { ...view().caption, tagsError: 'A hashtag is letters, digits or _ , 2 to 40 characters.' } }))), /Hashtags: A hashtag is letters/);
+  assert.match(String(noticeView(view({ notice: 'Your unsaved text from earlier was brought back.' }))), /brought back/);
+  assert.match(String(tagsBadView(view({ caption: { ...view().caption, tagsError: 'A hashtag is letters, digits or _ , 2 to 40 characters.' } }))), /Hashtags: A hashtag is letters/);
   clean(bad);
 });
 
@@ -137,4 +139,49 @@ test('the two questions are native dialogs with a safe button first; neither is 
   assert.match(leave, /data-edit="leave-stay"[^>]*>Stay and keep it</);
   assert.match(leave, /data-edit="leave-go"[^>]*>Leave and lose it</);
   clean(unlock + leave);
+});
+
+test('while the fields are open the bar holds only the status, Undo, Redo and Done; closed, there is no editing bar', () => {
+  assert.equal(editBarView(view()), null);
+  const bar = String(editBarView(view({ open: true })));
+  assert.match(bar, /id="pic-status"/);
+  assert.match(bar, /id="pic-hist"/);
+  assert.deepEqual([...bar.matchAll(/data-edit="([a-z-]+)"/g)].map((m) => m[1]), ['done']);
+  assert.doesNotMatch(bar, /approve|reject/i);
+  assert.doesNotMatch(String(editView(view({ open: true }))), /id="pic-status"/, 'the status lives in the bar while open');
+  assert.match(String(editView(view())), /id="pic-status"/, 'closed: the status stays by the button, so a failure is never hidden');
+  clean(bar);
+});
+
+test('the conflict box is the first thing in the open panel, above the fields', () => {
+  const html = String(editView(view({ open: true, conflict: { changes: [{ where: 'Caption', theirs: 'A', mine: 'B' }] }, slide: { index: 0, total: 2, missing: null, fields: [field()] } })));
+  assert.ok(html.indexOf('pic-conflict') > -1 && html.indexOf('pic-conflict') < html.indexOf('pic-fields'));
+  assert.match(html, /id="pic-conflict"[^>]*tabindex="-1"/);
+});
+
+test('a line with *stars* gets the hint once, under the first field that uses them; a slide with none has no hint', () => {
+  const some = String(fieldsView(view({ open: true, slide: { index: 0, total: 2, missing: null, fields: [field({ value: 'Tool one' }), field({ key: 'hook', name: 'slide-0-hook', label: 'Hook', value: 'AI ne *jhoothi* tip' }), field({ key: 'sub', name: 'slide-0-sub', label: 'Sub', value: 'Aur *ek*' })] } })));
+  assert.equal(some.split("Put *stars* round a word to mark it yellow.").length - 1, 1);
+  assert.ok(some.indexOf('Put *stars*') > some.indexOf('AI ne *jhoothi*') && some.indexOf('Put *stars*') < some.indexOf('Aur *ek*'));
+  assert.doesNotMatch(String(fieldsView(view({ open: true, slide: { index: 0, total: 2, missing: null, fields: [field()] } }))), /stars/);
+});
+
+test('when the text has slides the pictures do not have, it says which, in words, and shows no second total', () => {
+  const one = String(fieldsView(view({ open: true, slide: { index: 0, total: 5, missing: { from: 5, to: 5 }, fields: [field()] } })));
+  assert.match(one, /Slide 5 has no picture yet./);
+  const more = String(fieldsView(view({ open: true, slide: { index: 0, total: 7, missing: { from: 5, to: 7 }, fields: [field()] } })));
+  assert.match(more, /Slides 5 to 7 have no picture yet./);
+  assert.doesNotMatch(more, /of 7/);
+});
+
+test('on the page, the editing bar takes the place of the usual bar (Approve and Reject) while the fields are open, and gives it back when they close', () => {
+  const m = pictureModel({ id: 'ip_v', title: 'T', state: 'review', slideFiles: [{ n: 1, jpg: '/files/p/ip_v/1.jpg' }], slideText: [], caption: 'A caption', renderIssues: [] });
+  const usual = raw('<button data-pic="approve">Approve this version</button>');
+  const open = String(pictureView(m, { bar: usual, edit: { section: '', caption: null, ask: '', bar: editBarView(view({ open: true })) } }));
+  assert.match(open, /id="pic-bar">[^]*data-edit="done"/);
+  assert.doesNotMatch(open, /data-pic="approve"/);
+  const closed = String(pictureView(m, { bar: usual, edit: { section: '', caption: null, ask: '', bar: null } }));
+  assert.match(closed, /data-pic="approve"/);
+  assert.doesNotMatch(closed, /data-edit="done"/);
+  assert.doesNotMatch(closed, /loading="lazy"/, 'the small pictures all load');
 });

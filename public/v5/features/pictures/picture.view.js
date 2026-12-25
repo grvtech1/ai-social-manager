@@ -10,7 +10,7 @@ const label = (n, total) => fmt(S.label, { n, total });
 
 const topView = (m) => html`<div class="ptop pic-top"><a class="back" href="#/pictures">${icon('back', { small: true })}${PIC.backToList}</a><h1 class="vt pic-title"${m.lang ? html` lang="${m.lang}"` : ''}>${m.title}</h1><span class="chip ${m.tone}">${m.word}</span></div>`;
 
-const thumbView = (s, at) => html`<li><button type="button" class="pic-thumb" tabindex="${s.n - 1 === at ? 0 : -1}" data-slide="${s.n - 1}" aria-label="${fmt(S.thumb, { n: s.n })}"${s.n - 1 === at ? html` aria-current="true"` : ''}><img src="${s.src}" alt="" loading="lazy" decoding="async"></button></li>`;
+const thumbView = (s, at) => html`<li><button type="button" class="pic-thumb" tabindex="${s.n - 1 === at ? 0 : -1}" data-slide="${s.n - 1}" aria-label="${fmt(S.thumb, { n: s.n })}"${s.n - 1 === at ? html` aria-current="true"` : ''}><img src="${s.src}" alt="" decoding="async"></button></li>`; // never lazy: the strip is small and every picture shows at once
 
 const navView = (m, at) => (m.total > 1
   ? html`<div class="pic-nav"><button type="button" class="btn sm pic-arrow" data-nav="prev" aria-label="${S.previous}"${at === 0 ? html` disabled` : ''}>${icon('back', { small: true })}<span class="pic-navtxt">${S.previous}</span></button><p class="pic-count" aria-live="polite">${label(at + 1, m.total)}</p><button type="button" class="btn sm pic-arrow" data-nav="next" aria-label="${S.next}"${at === m.total - 1 ? html` disabled` : ''}><span class="pic-navtxt">${S.next}</span>${icon('arrow', { small: true })}</button></div>`
@@ -34,7 +34,7 @@ export function pictureView(m, { active = 0, next = '', bar = '', ask = '', edit
   return html`<div class="wrap pic-page">${topView(m)}
 <div class="pic-post"${m.making ? html` aria-busy="true"` : ''}>${strip}<div class="pic-stage" role="group" aria-roledescription="carousel" aria-label="${S.stage}" tabindex="0">${frameView(m, at)}${navView(m, at)}</div>
 <div class="pic-side">${edit?.section ?? ''}${edit?.caption ?? captionView(m)}${notesView(m)}<div class="pic-next" id="pic-next">${next}</div></div></div>
-<div class="pic-bar" id="pic-bar">${bar}</div><div id="pic-ask">${ask}</div><div id="pic-edit-ask">${edit?.ask ?? ''}</div></div>`;
+<div class="pic-bar" id="pic-bar">${edit?.bar ?? bar}</div><div id="pic-ask">${ask}</div><div id="pic-edit-ask">${edit?.ask ?? ''}</div></div>`;
 }
 
 /** The place of the post until it is read: the 4:5 box is already there, so nothing jumps. */

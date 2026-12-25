@@ -8,8 +8,11 @@ import { LIMIT, docOf, draftName, editRules, fieldsOf, sameDoc, setCaption, setF
 import { canRedo, canUndo, commit, redo, startHistory, undo } from './picture.history.model.js';
 import { createSaver } from './picture.saver.js';
 import { approveBlock, statusOf } from './picture.save.model.js';
-import { captionCounts } from '../../../v2/features/posts/posts.api.js';
+import { captionCounts, ownFile } from '../../../v2/features/posts/posts.api.js';
 import { langOf } from '../../../v2/features/posts/posts.api.js';
+
+/** The pictures the page can show (the same rule as the page's own strip); none while the post is drawn again. */
+const pictureCount = (post) => (post?.job ? 0 : (Array.isArray(post?.slideFiles) ? post.slideFiles : []).filter((f) => [f?.jpg, f?.png].some(ownFile)).length);
 
 /**
  * put({ doc, expectedHash, takeBackApproval }) -> { specHash, drawing }; check() -> { doc, hash }; keeper = picture.drafts.js.
@@ -18,6 +21,7 @@ export function createEditor({ id, raw, put, check, timers, keeper, onChange = (
   let rules = editRules(raw);
   let rawState = String(raw?.state ?? '');
   let work = docOf(raw);
+  let pictures = pictureCount(raw); // how many pictures the post shows (0 while it is drawn again: then no slide is missing, it is on its way)
   let saved = work; // the document the app holds, as far as this page knows
   let typedRaw = {}; // field name -> exactly what is in the field (the document holds it cleaned)
   let tagsError = '';
@@ -55,6 +59,9 @@ export function createEditor({ id, raw, put, check, timers, keeper, onChange = (
       const back = keeper.restore(work);
       if (back.fields.length) {
         notice = PIC.edit.restored;
+        open = true; // his text is on screen, not behind the Change the text button
+        const firstSlide = back.fields.map((n) => /^slide-(\d)-/.exec(n)).find(Boolean);
+        if (firstSlide) index = Number(firstSlide[1]); // the slide whose text came back
         work = back.doc;
         if (back.serverChanged) saver.conflictWith({ theirs: saved, theirsHash: raw.specHash, mine: work });
         else saver.change(work);
@@ -131,6 +138,7 @@ export function createEditor({ id, raw, put, check, timers, keeper, onChange = (
   function sync(next) {
     rules = editRules(next);
     rawState = String(next?.state ?? '');
+    pictures = pictureCount(next);
     if (rawState !== 'approved') unlocked = false;
     const base = docOf(next);
     if (!base) return;
@@ -156,9 +164,10 @@ export function createEditor({ id, raw, put, check, timers, keeper, onChange = (
     const text = work ? (typedRaw[draftName.caption] ?? work.caption) : '';
     const tags = work ? (typedRaw[draftName.tags] ?? tagsText(work)) : '';
     const conflict = saver.state().conflict;
+    const total = work?.slides.length ?? 0;
     return Object.freeze({
       can: rules.can, locked: rules.locked && !unlocked, why: rules.why, open: live, ask, notice,
-      slide: Object.freeze({ index, total: work?.slides.length ?? 0, fields: Object.freeze(fields) }),
+      slide: Object.freeze({ index, total, missing: pictures > 0 && total > pictures ? Object.freeze({ from: pictures + 1, to: total }) : null, fields: Object.freeze(fields) }),
       caption: Object.freeze({ text, tags, tagsError, counts: captionCounts({ caption: work?.caption ?? '', hashtags: work?.hashtags ?? [] }), limit: LIMIT }),
       canUndo: Boolean(history) && editable() && canUndo(history), canRedo: Boolean(history) && editable() && canRedo(history),
       conflict: conflict ? Object.freeze({ changes: conflict.changes }) : null,

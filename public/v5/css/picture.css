@@ -158,3 +158,11 @@
 .pic-cf-row p { white-space: pre-wrap; overflow-wrap: anywhere; }
 .pic-cf-acts { display: flex; flex-wrap: wrap; gap: 8px; }
 @media (max-width: 640px) { .pic-page:has(.pic-field:focus) .pic-bar { position: static; } } /* with the keyboard open the bar never covers the box he types in */
+/* the editing bar: status on the left, Undo, Redo and Done on the right */
+.pic-edit-bar .pic-status { flex: 1 1 220px; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.pic-edit-bar .pic-say-line { margin: 0; }
+.pic-edit-bar .pic-bar-acts { align-items: center; margin-left: auto; }
+.pic-edit-bar .pic-hist { margin-left: 0; }
+/* a one-line box grows with its text, so the end is never cut off */
+.pic-field[data-one] { field-sizing: content; min-height: 44px; resize: none; overflow-wrap: anywhere; }
+.pic-conflict { scroll-margin-top: 80px; }
