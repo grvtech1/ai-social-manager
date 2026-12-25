@@ -80,6 +80,7 @@ const around = (boxes) => {
 };
 const meets = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 const BLURRED = 'That passage holds something that is blurred on this page, so the close-up is not drawn.';
+const UNMARKED = 'Mark the words on the page first.';
 const PRINTED = new Set(['page', 'marker']);
 
 /** What the engine needs for one printed effect on a captured page: { page, box } in picture px, or { blocked }. */
@@ -92,7 +93,9 @@ function printedPage(effect, spec, assetId, { width, height, meta }, nth) {
   const hit = find(marked[effect.effect === 'marker' ? Math.min(nth, marked.length - 1) : 0]);
   const page = { ref: assetId, width, height };
   if (effect.effect === 'marker') return { page, box: { words: hit ? meta.words.slice(hit.start, hit.end).map((w) => boxOf(w.slice(1, 5))) : [] } };
-  const block = meta.words[hit?.start ?? 0][5];
+  // without his mark there is no telling which paragraph to show: the card stays
+  if (!hit) return { blocked: UNMARKED };
+  const block = meta.words[hit.start][5];
   const hits = marked.map(find).filter((h) => h && meta.words[h.start][5] === block);
   const words = passageWords(meta.words, block, hits).map((w) => boxOf(w.slice(1, 5)));
   const passage = around(words);

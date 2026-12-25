@@ -63,3 +63,13 @@ test('a paragraph short enough to read is taken whole', () => {
   const [page] = closeUp(meta, [{ text: 'sent the form' }]);
   assert.equal(textsIn(meta, page.box.words).join(' '), short);
 });
+
+test('a page with nothing marked on it, or a phrase it no longer has, keeps its card and says what to do', () => {
+  const meta = paragraph(`Menu Home Research. ${MARKED}`);
+  for (const marks of [[], [{ text: 'words that are not on the page' }]]) {
+    const scene = { id: 's1', broll: { kind: 'page', assetId: 'ast', page: { marks } } };
+    const out = printedOn([effect('p', 'page', 1)], { scenes: [scene] }, () => ({ width: 900, height: 900, meta }));
+    assert.equal(out.effects[0].page, undefined);
+    assert.equal(out.blocked.get('p'), 'Mark the words on the page first.');
+  }
+});
