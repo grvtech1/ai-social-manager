@@ -379,10 +379,10 @@ describe('v5 Edit: instant and smooth, in the browser', { skip }, () => {
     assert.ok(left.top >= 0 && left.top <= 16 && left.bottom <= 900, `1440: the left column stays in view while the words scroll (top ${left.top}, bottom ${left.bottom})`);
     await openEdit(ids.talk, 1440, 900);
     await click('.efold > summary');
-    assert.equal(await evalJs('document.querySelector(".efold").open'), true);
+    await wait('document.querySelector(".efold").open === true'); // the toggle event arrives a moment after the press
     await click('[data-w="0"]'); // a cut redraws the side: the fold-out stays open
     await wait('document.querySelector(".saved").innerText.includes("Saved in your draft")');
-    assert.equal(await evalJs('document.querySelector(".efold").open'), true);
+    await wait('document.querySelector(".efold").open === true'); // the toggle event arrives a moment after the press
   });
 
   it('Captions and sound has a sign that it opens; with it open, every control of the left column is reachable at 1280 x 800 and at 1440 x 900 (the column scrolls by itself; focus brings a control into view)', async () => {
