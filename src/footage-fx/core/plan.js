@@ -17,7 +17,7 @@ const COVERED = 'The page close-up covers the picture here.';
 const COLOURS = Object.freeze({ red: '#C0342B', navy: '#1F2A5C', yellow: '#FFD23F' });
 
 /** His brand's ink colours over the defaults; anything that is not #RRGGBB keeps the default. */
-const inks = (given = {}) => Object.fromEntries(Object.entries(COLOURS).map(([name, hex]) => [name, /^#[0-9a-f]{6}$/i.test(given[name] ?? '') ? given[name] : hex]));
+const inks = (given) => Object.fromEntries(Object.entries(COLOURS).map(([name, hex]) => [name, /^#[0-9a-f]{6}$/i.test(given?.[name] ?? '') ? given[name] : hex]));
 
 /** The frames the effect's words cover in this video, or null when none of them is played in its point. */
 function spanOf(anchor, words) {
@@ -138,10 +138,10 @@ const isPage = (effect, registry) => Object.hasOwn(registry, effect.effect) && r
 function linked(item, pages) {
   const [track] = item.tracks;
   if (track.place !== 'front') return { item };
-  const up = pages.find((p) => overlaps(p, item));
-  if (track.on === 'screen') return up ? { why: COVERED } : { item };
+  if (track.on === 'screen') return pages.some((p) => overlaps(p, item)) ? { why: COVERED } : { item };
+  const up = pages.find((p) => overlaps(p, item) && p.tracks[0].ref === track.ref);
   const sheet = up?.tracks[0];
-  if (!sheet || sheet.ref !== track.ref) return { why: NO_PAGE };
+  if (!sheet) return { why: NO_PAGE };
   const boxes = onSheet(sheet, track.boxes);
   if (!boxes) return { why: NOT_THERE };
   const startFrame = Math.max(item.startFrame, up.startFrame); // the strokes then stay as long as the page

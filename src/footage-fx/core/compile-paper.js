@@ -2,13 +2,16 @@
 //   effect.page = { ref, width, height }              the page picture, when the effect is on a page
 //   effect.box = { passage: box, words: [box] }       page px on a page, else px of the 1080 x 1920 picture
 import { FPS } from './frames.js';
-import { pageLayout } from './page-layout.js';
+import { PAGE_RULES, isBox, pageLayout } from './page-layout.js';
 import { coverProblem } from './rules.js';
 
 const PICK_PAGE = 'Pick a page for this close-up.';
 const PICK_WORDS = 'Pick the words to mark.';
 const SHORT = 'This is too close to the end of the video for a page.';
 const OFF_PICTURE = 'A marked word is outside the picture.';
+const MANY = `Mark at most ${PAGE_RULES.wordsMost} words.`;
+const BRIEF = 'The picture changes too soon after this word to mark it.';
+const LEAST_MARK = 15; // frames a marker on the picture stays at least: less is a flash
 const CUT_NEAR = 12; // frames: a page begins or ends on a cut this close instead of just beside it
 const SHORTEST = 45; // frames: a passage cannot be read in less
 const CENTRE = Object.freeze({ x: 540, y: 860 }); // where the passage lies: clear of both caption places
@@ -40,6 +43,7 @@ export function page({ track, set, span, clip, seed, given }) {
       height: source.height,
       passage: { ...given.box.passage },
       sheet: made.sheet,
+      scale: made.scale,
       tiles: made.tiles,
       words: made.words,
       source: given.box.words.map((box) => ({ ...box })),
@@ -61,8 +65,9 @@ export function onSheet(sheet, boxes) {
 }
 
 export function front({ track, set, span, clip, seed, given }) {
-  const boxes = given.box?.words ?? [];
-  if (!boxes.length) return { refuse: PICK_WORDS };
+  const boxes = given.box?.words;
+  if (!Array.isArray(boxes) || !boxes.length || !boxes.every(isBox)) return { refuse: PICK_WORDS };
+  if (boxes.length > PAGE_RULES.wordsMost) return { refuse: MANY };
   const on = given.page?.ref ? 'page' : 'screen';
   if (on === 'screen') {
     if (boxes.some((b) => b.x < 0 || b.y < 0 || b.x + b.w > 1080 || b.y + b.h > 1920)) return { refuse: OFF_PICTURE };
@@ -70,8 +75,10 @@ export function front({ track, set, span, clip, seed, given }) {
     if (covered) return { refuse: covered };
   }
   const startFrame = Math.max(1, span.start - 1);
-  const next = Math.min(clip.frames, ...clip.cuts.filter((c) => c > span.start));
-  const end = Math.min(next, span.end + track.tail);
+  // on a page the strokes last as long as the page (core/plan.js sets that); on the picture they end with the shot
+  const next = on === 'screen' ? clip.cuts.filter((c) => c > span.start) : [];
+  const end = Math.min(clip.frames, ...next, span.end + track.tail);
+  if (on === 'screen' && end - startFrame < LEAST_MARK) return { refuse: BRIEF };
   return {
     startFrame,
     frames: end - startFrame,

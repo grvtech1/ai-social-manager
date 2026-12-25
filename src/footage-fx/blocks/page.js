@@ -4,6 +4,7 @@
 
 const DEPTH = 2400; // the eye's distance from the desk
 const BACK_WIDTH = 1240;
+const BACK_HEIGHT_MOST = 2600; // more of a tall page than this is never seen, and would not fit a texture
 
 /** 3x3 (rows) for a flat sheet: its own centred px -> screen, turned, tipped back and pushed. */
 function sheetToScreen({ x, y, turn, tilt, zoom }) {
@@ -38,6 +39,14 @@ export function onScreen(sheet, pose, [u, v]) {
   return [x / w, y / w];
 }
 
+/** The part of the whole page that lies behind: its scale, and the stretch of a tall page around the passage. */
+function behind(page) {
+  const scale = Math.min(BACK_WIDTH / page.width, 0.9 * page.scale); // never larger than the passage in front
+  const h = Math.min(page.height, BACK_HEIGHT_MOST / scale);
+  const y = Math.min(Math.max(0, page.passage.y + page.passage.h / 2 - h / 2), page.height - h);
+  return { scale, y, h, size: { w: page.width * scale, h: h * scale } };
+}
+
 /**
  * Both sheets on frame k of the part. page: scene.page. The push runs over the whole time on screen; the page behind moves
  * less than the passage, which gives the depth.
@@ -46,9 +55,8 @@ export function pageAt(page, k) {
   const share = Math.min(1, Math.max(0, (k - page.at) / Math.max(1, page.frames - 1)));
   const { x, y, turn, tilt, push } = page.pose;
   const zoom = 1 + push * share;
-  const scale = BACK_WIDTH / page.width;
-  const back = { w: BACK_WIDTH, h: page.height * scale };
-  const passageY = (page.passage.y + page.passage.h / 2) * scale;
+  const { scale, y: top, h, size: back } = behind(page);
+  const passageY = (page.passage.y + page.passage.h / 2 - top) * scale;
   const passageX = (page.passage.x + page.passage.w / 2) * scale;
   const slow = 1 + push * share * 0.45;
   const backPose = { x: x + (back.w / 2 - passageX) * 0.4, y: y + (back.h / 2 - passageY) * slow, turn: -turn * 0.5, tilt, zoom: slow };
@@ -56,6 +64,7 @@ export function pageAt(page, k) {
     sheet: screenToSheet(page.sheet, { x, y, turn, tilt, zoom }),
     back: screenToSheet(back, backPose),
     backSize: back,
+    window: { y: top, h },
     pose: { x, y, turn, tilt, zoom },
   };
 }
@@ -91,9 +100,10 @@ export function paintPage(source, page, { canvas, detail }) {
   const sheet = cutOut(`blur(${(2.2 * detail).toFixed(1)}px) ${whiten === 'none' ? '' : whiten}`);
   Object.assign(sheet, { filter: 'none', globalCompositeOperation: 'luminosity' });
   sheet.drawImage(cutOut(whiten).canvas, 0, 0);
-  const back = canvas(Math.round(BACK_WIDTH / 2), Math.round((BACK_WIDTH / 2) * (page.height / page.width)));
+  const { y, h, size } = behind(page);
+  const back = canvas(Math.round(size.w / 2), Math.round(size.h / 2));
   Object.assign(back, { imageSmoothingEnabled: true, imageSmoothingQuality: 'high', filter: `blur(1.7px) ${whiten === 'none' ? '' : whiten}` });
-  back.drawImage(source, 0, 0, back.canvas.width, back.canvas.height);
+  back.drawImage(source, 0, y, page.width, h, 0, 0, back.canvas.width, back.canvas.height);
   return { sheet: sheet.canvas, back: back.canvas };
 }
 

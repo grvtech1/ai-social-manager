@@ -137,3 +137,62 @@ test('the sheet stays inside the picture and clear of both caption places, at th
     }
   }
 });
+
+// found in review: each case failed before its fix
+const box = (x, y, w, h) => ({ x, y, w, h });
+const covers = (made, words) => words.every((w, i) => made.tiles.some((t) => inside(w, t.from)) || assert.fail(`word ${i} is not cut out whole`));
+
+test('lines kept as printed are cut out where they stand, with a paragraph gap inside the passage', () => {
+  const words = [box(100, 100, 60, 20), box(100, 130, 60, 20), box(100, 200, 60, 20), box(100, 230, 60, 20)];
+  const made = pageLayout({ page: PAGE, passage: box(100, 100, 140, 150), words });
+  assert.equal(made.reflowed, false);
+  covers(made, words);
+});
+
+test('a heading taller than the text under it is cut out whole', () => {
+  const heading = [box(260, 900, 300, 56), box(580, 900, 300, 56)];
+  const text = [0, 1, 2].flatMap((row) => Array.from({ length: 8 }, (_, i) => box(260 + i * 140, 990 + row * 40, 128, 26)));
+  const words = [...heading, ...text];
+  const made = pageLayout({ page: PAGE, passage: box(260, 900, 1108, 196), words });
+  covers(made, words);
+  const laid = made.words;
+  assert.ok(laid.every((a, i) => laid.every((b, j) => i === j || a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y)), 'no word lies on another');
+});
+
+test('bad boxes and missing colours give a sentence or a default, never a crash', () => {
+  const say = (name, extra) => planFootage({ clip: video, words: WORDS_SAID, effects: [use('x', name, 10, 17, extra)], colours: null });
+  for (const words of [null, [null], [{}], [box(1, 1, 0, 5)], 'all']) {
+    assert.match(say('page', { page: ON_PAGE.page, box: { passage: ON_PAGE.box.passage, words } }).notes[0].message, /Pick a passage/);
+    assert.match(say('marker', { box: { words } }).notes[0].message, /Pick the words/);
+  }
+  assert.equal(say('marker', ON_SCREEN).parts[0].scene.marks[0].colour, '#C0342B');
+  assert.match(say('marker', { box: { words: Array.from({ length: 29 }, () => box(200, 500, 20, 40)) } }).notes[0].message, /at most 28/);
+});
+
+test('every stroke has at least a frame, also a tiny piece on the next line', () => {
+  const boxes = [box(0, 0, 300, 60), box(310, 0, 300, 60), box(0, 80, 30, 60)];
+  const made = markSegments({ boxes, words: said(1), startFrame: 290, step: 7, stroke: 'under' });
+  assert.ok(made.every((s) => s.frames >= 1), JSON.stringify(made.map((s) => s.frames)));
+});
+
+test('a marker that starts before its page is drawn on it', () => {
+  const marked = use('m', 'marker', 6, 14, { page: ON_PAGE.page, box: { words: ON_PAGE.box.words.slice(9, 15) } });
+  const { parts, notes } = planFootage({ clip: video, words: WORDS_SAID, effects: [onPage, marked] });
+  assert.deepEqual(notes.filter((n) => !n.drawn), []);
+  assert.ok(parts[0].scene.marks);
+});
+
+test('a marker on the picture is not a flash of a few frames', () => {
+  const cut = Math.round(WORDS_SAID[11].start * 30) + 3;
+  const { notes } = planFootage({ clip: { ...video, cuts: [cut] }, words: WORDS_SAID, effects: [use('m', 'marker', 11, 12, ON_SCREEN)] });
+  assert.match(notes[0].message, /changes too soon/);
+});
+
+test('a very tall page: only the part of it around the passage lies behind', () => {
+  const page = { width: 390, height: 8000 };
+  const tall = passageOf([[3, 90], [3, 90]], { x: 30, y: 5000, h: 18, pitch: 27, gap: 6 });
+  const [part] = planFootage({ clip: video, words: WORDS_SAID, effects: [use('p', 'page', 10, 17, { page: { ref: 'long', ...page }, box: tall })] }).parts;
+  const { backSize, window } = pageAt(part.scene.page, 0);
+  assert.ok(backSize.h <= 2600 && backSize.w <= 1240, `${backSize.w} x ${backSize.h}`);
+  assert.ok(window.y <= 5000 && window.y + window.h >= 5050 && window.y + window.h <= 8000);
+});

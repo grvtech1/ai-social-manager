@@ -36,7 +36,8 @@ export function markSegments({ boxes, words, startFrame, step, stroke }) {
     let at = word.start - startFrame;
     return runs.map((r, n) => {
       const rest = word.start - startFrame + time - at;
-      const frames = n === runs.length - 1 ? rest : Math.max(1, Math.round((time * (r.right - r.left)) / length));
+      const after = runs.length - 1 - n; // each later piece keeps at least a frame
+      const frames = after ? Math.min(rest - after, Math.max(1, Math.round((time * (r.right - r.left)) / length))) : rest;
       const made = { x: r.left, y: r.box.y + r.box.h * shape.top, w: r.right - r.left, h: r.box.h * shape.height, at, frames };
       at += frames;
       return made;

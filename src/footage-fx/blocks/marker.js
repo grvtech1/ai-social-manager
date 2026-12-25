@@ -1,7 +1,7 @@
 // Block: marker strokes. A chisel tip with a slightly uneven edge, a little transparent, drag streaks and paper tooth in
 // it, darker where two strokes lie on each other. The shader gets how far each stroke has grown, nothing about time.
 
-export const MOST_STROKES = 24;
+export const MOST_STROKES = 40; // 28 words at most, plus a piece for every line a stroke turns on
 const OPACITY = { under: 0.82, through: 0.4 };
 
 const rgb = (hex) => [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16) / 255);
