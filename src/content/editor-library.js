@@ -30,6 +30,7 @@ export function saveEditorPreset(db,{name,settings}) {
   const safe = structuredClone(parsed.data ?? {});
   delete safe.transforms;
   delete safe.inserts; // this video's cards over its own words, never a reusable look
+  delete safe.effects; // and its effects, which stand on its own words too
   if (safe.captions) delete safe.captions.cues;
   if (safe.music) { delete safe.music.assetId; delete safe.music.enabled; }
   const id = newId('pre');
@@ -52,6 +53,7 @@ export function referencedAssets(pkg) {
   for (const l of pkg.takePlan?.lines ?? []) if(l.takeId) ids.add(l.takeId);
   for (const x of pkg.takePlan?.takeExcludes ?? []) ids.add(x.takeId);
   for (const x of [...(pkg.takePlan?.wordCuts ?? []), ...(pkg.takePlan?.speedRanges ?? []), ...(pkg.editSettings?.inserts ?? [])]) ids.add(x.takeId);
+  for (const x of pkg.editSettings?.effects ?? []) ids.add(x.anchor.takeId);
   return [...ids];
 }
 

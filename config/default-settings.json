@@ -136,7 +136,8 @@
     "autoZoom": true,
     "coldOpen": "auto",
     "autoPunchIn": false,
-    "editorCards": false
+    "editorCards": false,
+    "footageEffects": false
   },
   "contentMix": {
     "tutorial": 60,

@@ -35,10 +35,10 @@ export const WINDOW_CARDS_VERSION = 1;
 const WINDOW_ASSET_ID = 'ast_window_preview';
 const r3 = (x) => Math.round(x * 1000) / 1000;
 
-/** The settings a section key hashes: never `production.editorCards` (whether cards matter is told by `cardsV` alone), so the switch's default moves no saved key. */
+/** The settings a section key hashes: never the switches `editorCards` (told by `cardsV` alone) and `footageEffects` (nothing draws them yet), so their defaults move no saved key. */
 export function keySettings(settings) {
-  if (!settings?.production || !Object.hasOwn(settings.production, 'editorCards')) return settings;
-  const { editorCards: _switch, ...production } = settings.production;
+  if (!settings?.production || !['editorCards', 'footageEffects'].some((k) => Object.hasOwn(settings.production, k))) return settings;
+  const { editorCards: _cards, footageEffects: _effects, ...production } = settings.production;
   return { ...settings, production };
 }
 
