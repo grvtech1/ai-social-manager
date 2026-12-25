@@ -5,7 +5,7 @@ import { createSession } from '../public/v5/features/record/capture.session.js';
 
 const err = (name) => Object.assign(new Error(name), { name });
 
-function rig({ openError = null, openErrors = [], stopResult = null, recorderError = false } = {}) {
+function rig({ openError = null, openErrors = [], stopResult = null, recorderError = false, meterError = false, startError = false } = {}) {
   const log = [];
   let clock = 1000;
   const intervals = new Map();
@@ -22,9 +22,9 @@ function rig({ openError = null, openErrors = [], stopResult = null, recorderErr
     close(stream) { log.push(['close']); stream.stop(); },
   };
   const handle = { errorCb: null, stop: async () => stopResult ?? { blob: { size: 5000 }, mime: 'video/webm' }, onError(fn) { handle.errorCb = fn; } };
-  const recorder = { start(stream, o) { log.push(['rec', o.source]); return handle; } };
+  const recorder = { start(stream, o) { if (startError) throw new Error('no recorder'); log.push(['rec', o.source]); return handle; } };
   const levels = { cb: null, detached: 0 };
-  const meter = { attach(stream, cb) { levels.cb = cb; return () => { levels.detached += 1; }; } };
+  const meter = { attach(stream, cb) { if (meterError) throw new Error('no audio context'); levels.cb = cb; return () => { levels.detached += 1; }; } };
   const timers = {
     setInterval: (fn, ms) => { const id = nextTimer++; intervals.set(id, { fn, ms }); return id; },
     clearInterval: (id) => intervals.delete(id),
@@ -251,4 +251,83 @@ test('a camera take has a bigger limit than a voice take', async () => {
   r.advance(2000);
   r.tickAll(250);
   assert.equal(r.s.state().phase, 'recording');
+});
+
+test('a take stopped at the limit always fits the server limit, even with one more tick and one more chunk', async () => {
+  for (const [source, limit, perTick, lastChunk] of [['voice', 60e6, 4e6, 3e6], ['camera', 600e6, 40e6, 30e6]]) {
+    const r = rig();
+    let bytes = 0;
+    r.handle.bytes = () => bytes;
+    r.handle.stop = async () => ({ blob: { size: bytes + lastChunk }, mime: 'x/y' });
+    r.s.setSource(source);
+    await r.s.open();
+    r.go(0);
+    for (let i = 0; i < 400 && r.s.state().phase === 'recording'; i += 1) { bytes += perTick; r.tickAll(1000); }
+    await new Promise((res) => setImmediate(res));
+    const st = r.s.state();
+    assert.equal(st.notice, 'limit');
+    assert.ok(st.takes[0][0].bytes <= limit, `${source}: ${st.takes[0][0].bytes} must fit ${limit}`);
+  }
+});
+
+test('the camera and microphone go off on every failure path', async () => {
+  const meterFails = rig({ meterError: true });
+  await meterFails.s.open();
+  assert.equal(meterFails.s.state().phase, 'problem');
+  assert.equal(meterFails.tracks.stopped, 1, 'a meter that cannot start does not leave the stream on');
+
+  const startFails = rig({ startError: true });
+  await startFails.s.open();
+  startFails.go(0);
+  startFails.tickAll(1000);
+  assert.equal(startFails.s.state().problem.key, 'recorder');
+  assert.equal(startFails.tracks.stopped, 1, 'a recorder that cannot start leaves nothing on');
+  startFails.s.recover();
+  await new Promise((res) => setImmediate(res));
+  assert.equal(startFails.log.filter((l) => l[0] === 'open').length, 2, 'Record again asks for the devices again');
+
+  const midway = rig();
+  await midway.s.open();
+  midway.go(0);
+  midway.advance(3000);
+  midway.handle.errorCb(new Error('x'));
+  await new Promise((res) => setImmediate(res));
+  assert.equal(midway.tracks.stopped, 1, 'a recorder error mid-take turns them off too, and the take is kept');
+  assert.equal(midway.s.state().takes[0].length, 1);
+});
+
+test('an unplugged microphone or camera in the middle stops the take, keeps it, and says what happened', async () => {
+  const r = rig();
+  await r.s.open();
+  r.go(0);
+  r.advance(3000);
+  r.handle.errorCb('unplugged');
+  await new Promise((res) => setImmediate(res));
+  assert.equal(r.s.state().problem.key, 'unplugged');
+  assert.equal(r.s.state().takes[0].length, 1);
+  assert.equal(r.tracks.stopped, 1);
+});
+
+test('saving a take frees its memory: the sound or picture and its address are let go', async () => {
+  const r = rig();
+  await r.s.open();
+  r.go(0);
+  r.advance(3000);
+  await r.s.stop();
+  const take = r.s.state().takes[0][0];
+  assert.ok(r.s.blobOf(take.id));
+  r.s.saved(0, take.id);
+  assert.equal(r.s.blobOf(take.id), null);
+  assert.ok(r.urls.revoked.includes(take.url));
+  assert.equal(r.s.state().takes[0][0].url, '');
+});
+
+test('with too much waiting in the page no new recording starts', async () => {
+  const r = rig();
+  r.handle.stop = async () => ({ blob: { size: 160e6 }, mime: 'video/webm' });
+  r.s.setSource('camera');
+  await r.s.open();
+  for (const line of [0, 1, 2]) { r.go(line); r.advance(3000); await r.s.stop(); }
+  assert.equal(r.s.state().takes[2]?.length ?? 0, 0, 'the third take of 160 MB would pass the cap');
+  assert.equal(r.s.canRecord(2), false);
 });

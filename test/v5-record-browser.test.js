@@ -159,7 +159,7 @@ describe('v5 Record in the browser', { skip }, () => {
     assert.equal(uploads[0].query.voice_consent, '1');
     assert.ok(uploads[0].bytes > 0);
     assert.equal(await evalJs('document.querySelector("a[href=\\"#/make/' + ID + '\\"]") !== null'), true, 'the way on to Make');
-    assert.match(await text('.rec-sends'), /Deepgram/, 'said before he pressed');
+    assert.match(await text('.rec-sends'), /adds your voice to this video on this laptop/, 'said before he pressed');
   });
 
   it('camera and voice: the take is watched; two takes of the line can be picked between', async () => {
@@ -167,7 +167,7 @@ describe('v5 Record in the browser', { skip }, () => {
     await press('input[data-source="camera"]');
     await record();
     assert.equal(await evalJs('document.querySelector("#rec-media").tagName'), 'VIDEO');
-    assert.match(await text('.rec-sends'), /only the sound of the take to Kaggle/);
+    assert.match(await text('.rec-sends'), /saves the take with this video on this laptop/);
     await press('[data-act="record"]');
     await wait('document.querySelector("[data-act=stop]") !== null', 10_000);
     await sleep(1200);

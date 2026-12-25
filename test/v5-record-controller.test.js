@@ -9,7 +9,7 @@ import { createRecordController } from '../public/v5/features/record/record.cont
 const detail = { item: { title: 'T' }, version: { package: { scenes: [{ narration: 'One.' }, { narration: 'Two.' }, { narration: 'Three.' }] } } };
 const press = (key, extra = {}) => ({ key, target: { closest: () => null }, preventDefault() { this.prevented = true; }, ...extra });
 
-function rig({ storage = null, fullOk = true, uploadResult = { ok: true, source: 'camera', response: { aiEditStarts: '2099-01-01T00:02:00.000Z' } } } = {}) {
+function rig({ truth = null, storage = null, fullOk = true, uploadResult = { ok: true, source: 'camera', response: { aiEditStarts: '2099-01-01T00:02:00.000Z' } } } = {}) {
   const calls = [];
   let state = C.ready(C.asking(C.withSource(C.initial(), 'camera')), { mics: [], cams: [], micId: '', camId: '' }); // a camera take belongs to the line on screen
   const session = {
@@ -24,7 +24,7 @@ function rig({ storage = null, fullOk = true, uploadResult = { ok: true, source:
   const store = storage ?? { getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, v) };
   const uploads = [];
   const ctl = createRecordController({
-    id: 'v1', model: lineCues(detail), storage: store, session, prompter, wake: { hold: () => calls.push('wake') },
+    id: 'v1', truth, model: lineCues(detail), storage: store, session, prompter, wake: { hold: () => calls.push('wake') },
     upload: async (line, takeId) => { uploads.push([line, takeId]); return uploadResult; }, fullscreen: { supported: () => fullOk, active: () => false, toggle: async () => { calls.push('full'); } },
     paint: (parts) => painted.push(parts), live: () => calls.push('live'), say: (t) => calls.push(`say:${t}`), box: () => ({}),
   });
@@ -168,6 +168,31 @@ test('level and clock changes patch the page; anything else redraws the recorder
   assert.deepEqual(r.painted.at(-1), ['side']);
 });
 
+test('the size growing every second only patches the clock text: the Stop button is never rebuilt under a press', () => {
+  const r = rig();
+  r.setState(C.recording(C.ready(C.asking(C.initial()), { mics: [], cams: [], micId: '', camId: '' })));
+  r.ctl.sessionChanged();
+  const base = r.painted.length;
+  for (const bytes of [1e6, 2e6, 55e6]) { r.setState(C.progress(r.session.state(), 3, bytes)); r.ctl.sessionChanged(); }
+  assert.equal(r.painted.length, base);
+});
+
+test('a hidden page lets the camera and microphone go unless it is recording; leaving the page always does', () => {
+  const r = rig();
+  r.ctl.hidden(false);
+  assert.ok(!r.calls.includes('release'), 'visible: nothing');
+  r.ctl.hidden(true);
+  assert.equal(r.calls.filter((c) => c === 'release').length, 1, 'hidden and idle: off');
+  r.setState(C.recording(C.ready(C.asking(C.initial()), { mics: [], cams: [], micId: '', camId: '' })));
+  r.ctl.hidden(true);
+  assert.equal(r.calls.filter((c) => c === 'release').length, 1, 'hidden while recording: kept on');
+  r.setState(C.counting(r.session.state(), 3));
+  r.ctl.hidden(true);
+  assert.equal(r.calls.filter((c) => c === 'release').length, 1, 'hidden during the count: kept on');
+  r.ctl.pageHide();
+  assert.equal(r.calls.filter((c) => c === 'release').length, 2, 'pagehide: always off');
+});
+
 test('source choice, device choice and the fix buttons call the session', async () => {
   const r = rig();
   r.ctl.act('source', { source: 'camera' });
@@ -242,4 +267,35 @@ test('the way on follows what was saved', () => {
   const s = r.session.state();
   r.setState(C.saved(C.addTake(s, 0, { id: 'x', url: 'u', seconds: 3, bytes: 9, source: 'camera' }), 0, 'x'));
   assert.deepEqual(r.ctl.ui().wayOn, { make: false, edit: true });
+});
+
+test('what the server says leaves the laptop is passed to the views as it is', () => {
+  const said = { soundGoes: 'pc', rendersInCloud: false, voiceHeard: 'pc', why: null };
+  assert.equal(rig({ truth: said }).ctl.args().ui.truth, said);
+  assert.equal(rig().ctl.args().ui.truth, null, 'no answer stays no answer');
+});
+
+test('a newer answer about what leaves the laptop replaces the old one and redraws the recorder side only when it differs', () => {
+  const first = { soundGoes: 'nowhere', rendersInCloud: false, voiceHeard: 'pc', voiceMakes: true, keys: { camera: 'a', voice: 'b' }, why: 'off' };
+  const r = rig({ truth: first });
+  assert.equal(r.ctl.truthNow(), first);
+  const base = r.painted.length;
+  r.ctl.setTruth({ ...first });
+  assert.equal(r.painted.length, base, 'the same keys: no redraw');
+  const second = { ...first, soundGoes: 'kaggle', keys: { camera: 'c', voice: 'b' }, why: null };
+  r.ctl.setTruth(second);
+  assert.equal(r.ctl.truthNow(), second);
+  assert.deepEqual(r.painted.at(-1), ['side']);
+  r.ctl.setTruth(null);
+  assert.deepEqual(r.painted.at(-1), ['side'], 'an answer that cannot be read is shown as unknown');
+  assert.equal(r.ctl.args().ui.truth, null);
+});
+
+test('a newer answer never redraws the recorder under a take being recorded', () => {
+  const r = rig({ truth: null });
+  r.setState(C.recording(C.ready(C.asking(C.initial()), { mics: [], cams: [], micId: '', camId: '' })));
+  const base = r.painted.length;
+  r.ctl.setTruth({ soundGoes: 'kaggle', rendersInCloud: false, voiceHeard: 'pc', voiceMakes: true, keys: { camera: 'x', voice: 'y' }, why: null });
+  assert.equal(r.painted.length, base);
+  assert.equal(r.ctl.truthNow().keys.camera, 'x', 'it is still remembered for the next press');
 });

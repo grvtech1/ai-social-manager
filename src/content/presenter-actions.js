@@ -17,7 +17,7 @@ import { stockCredit } from '../media/stock.js';
 import { conflict, invalid, notFound } from '../core/errors.js';
 import { parseJson } from '../core/util.js';
 
-const CLIP_MODES = new Set(['camera', 'avatar']);
+export const CLIP_MODES = new Set(['camera', 'avatar']);
 export const PRESENTER_KIND = { photo: 'presenter_photo', camera: 'presenter_video', avatar: 'avatar_video' };
 const LOCKED = new Set(['approved', 'scheduled', 'uploading', 'published']);
 

@@ -107,3 +107,34 @@ test('when the upload fails the take stays, unsaved, with the reason and the nex
   assert.equal(s.state().takes[2][0].used, false);
   assert.ok(s.blobOf('t1'), 'the recording is still in this page');
 });
+
+test('a take that is somehow over the server limit is never sent: it says too big', async () => {
+  const r = rig();
+  const s = await withTake('voice', WHOLE, 'audio/webm');
+  const kept = s.blobOf('t1');
+  Object.defineProperty(kept.blob, 'size', { value: 61e6 });
+  const out = await useTake({ session: s, calls: r.calls, id: 'v1', line: WHOLE, takeId: 't1', consent: true, makeFile: r.makeFile });
+  assert.deepEqual([out.ok, out.key], [false, 'tooBig']);
+  assert.equal(r.calls.narrations.length, 0);
+});
+
+test('each kind of take carries its own key from the truth the page showed; a changed answer keeps the take', async () => {
+  const keys = { camera: 'kaggle|false', voice: 'pc|false|true' };
+  const v = rig();
+  const sv = await withTake('voice', WHOLE, 'audio/webm');
+  await useTake({ session: sv, calls: v.calls, id: 'v1', line: WHOLE, takeId: 't1', consent: true, keys, makeFile: v.makeFile });
+  assert.equal(v.calls.narrations[0].opts.truthKey, 'pc|false|true');
+  const c = rig();
+  const sc = await withTake('camera');
+  await useTake({ session: sc, calls: c.calls, id: 'v1', line: 2, takeId: 't1', consent: true, keys, makeFile: c.makeFile });
+  assert.equal(c.calls.uploads[0].opts.truthKey, 'kaggle|false');
+  const none = rig();
+  const sn = await withTake('camera');
+  await useTake({ session: sn, calls: none.calls, id: 'v1', line: 2, takeId: 't1', consent: true, makeFile: none.makeFile });
+  assert.deepEqual(none.calls.uploads[0].opts, { consent: true }, 'no truth known: nothing extra is sent');
+  const changed = rig({ uploadError: Object.assign(new Error('changed'), { status: 409, code: 'record_changed' }) });
+  const sx = await withTake('camera');
+  const out = await useTake({ session: sx, calls: changed.calls, id: 'v1', line: 2, takeId: 't1', consent: true, keys, makeFile: changed.makeFile });
+  assert.deepEqual([out.ok, out.key], [false, 'changed']);
+  assert.equal(sx.state().takes[2][0].used, false, 'the take is kept, not saved');
+});

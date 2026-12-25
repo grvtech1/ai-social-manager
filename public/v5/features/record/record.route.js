@@ -88,6 +88,7 @@ export async function mount(view, route) {
   async function run() {
     view.innerHTML = loadingPage();
     let detail;
+    let truth = null;
     try {
       detail = await api('GET', `/api/content/${encodeURIComponent(id)}`);
     } catch (err) {
@@ -97,6 +98,7 @@ export async function mount(view, route) {
       view.querySelector('[data-act="reload"]')?.addEventListener('click', reload);
       return () => {};
     }
+    truth = await recordApi(api).truth(id); // null when it cannot be read: the page then says so
     if (!still()) return () => {}; // he went somewhere else while it loaded: the page is not drawn over his new one
     view.removeAttribute('aria-busy');
     const model = lineCues(detail);
@@ -115,10 +117,15 @@ export async function mount(view, route) {
     const prompter = createPrompterRun({ box: () => view.querySelector('#rec-ptext'), raf: (fn) => requestAnimationFrame(fn), caf: (n) => cancelAnimationFrame(n), now: () => performance.now(), reduced: real.prefersLessMotion(), onChange: live(() => ctl.prompterChanged()) });
     const wake = createWake({ request: real.wakeRequest, doc: document, onChange: live((s) => ctl.setWake(s)) });
     const calls = recordApi(api);
+    const refreshTruth = async () => { const next = await calls.truth(id); if (!stop.signal.aborted) ctl.setTruth(next); };
     const storage = (() => { try { return window.localStorage; } catch { return null; } })();
     ctl = createRecordController({
-      id, model, storage, session, prompter, wake, fullscreen: real.fullscreen,
-      upload: (line, takeId) => useTake({ session, calls, id, line, takeId, consent: true, readVersion: detail.version?.id ?? null, makeFile: (blob, name, type) => new File([blob], name, { type }) }),
+      id, truth, model, storage, session, prompter, wake, fullscreen: real.fullscreen,
+      upload: async (line, takeId) => {
+        const out = await useTake({ session, calls, id, line, takeId, consent: true, readVersion: detail.version?.id ?? null, keys: ctl.truthNow()?.keys ?? null, makeFile: (blob, name, type) => new File([blob], name, { type }) });
+        if (out.key === 'changed') await refreshTruth(); // the server said a setting changed: read it again, so the new sentence is under the take
+        return out;
+      },
       paint: live((parts) => repaint(view, ctl, prompter, parts)),
       live: live((st) => patchLive(view, st)),
       say: live((text) => { const el = view.querySelector('#rec-say'); if (el) el.textContent = text; }),
@@ -129,6 +136,8 @@ export async function mount(view, route) {
     const unguard = guardUnsaved({ register: leaveGuard.set, count: ctl.unsavedCount, ask: ctl.askLeave, win: window });
     if (MODES.includes(route.params?.mode)) ctl.act('mode', { mode: route.params.mode });
     wake.hold();
+    document.addEventListener('visibilitychange', () => { ctl.hidden(document.hidden); if (!document.hidden) refreshTruth(); }, { signal: stop.signal }); // back from another tab: a setting may have changed there
+    window.addEventListener('pagehide', () => ctl.pageHide(), { signal: stop.signal });
     return () => {
       stop.abort();
       unguard();

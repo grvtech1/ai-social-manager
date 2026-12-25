@@ -30,6 +30,7 @@ import { qcAfterPrivacyTick } from '../qc/run.js';
 import { numbersDue } from '../analytics/manual-numbers.js';
 import { isWorking } from '../content/working.js';
 import { finishedReelOf, hasFinishedVideo, notAppliedNote, saveOwnerEdit } from '../content/finished-reel.js';
+import { keyNameOf, recordTruth } from '../content/record-truth.js';
 import { readStamp } from '../content/read-stamp.js';
 import { holdIfWaiting, onAssetUploaded, recordingNeededFor } from '../content/presenter-actions.js';
 import { noteRecordingNotStarted, queueUploadChain, routeRecording, routesThroughAiEdit, takeUploadStartsChain } from '../content/recording-route.js';
@@ -266,6 +267,11 @@ export function registerContent(router, ctx) {
     }
     ok(res, items.map((c) => (steps.has(c.id) ? { ...c, aie_step: steps.get(c.id) } : c)));
   });
+  // What leaves this laptop when a take is saved for this video (the Record screen says it before he presses Use this take). Read only.
+  router.get('/api/content/:id/record-truth', (req, res, { id }) => {
+    getItem(db, id);
+    ok(res, recordTruth(db, getSettings(), secrets, { contentId: id, viaPhone: Boolean(req.viaPhone) }));
+  });
   router.get('/api/content/:id', (req, res, { id }) => {
     const found = contentDetail(db, id);
     const detail = { ...withUrls(found), finishedVideo: Boolean(found.version && hasFinishedVideo(db, found.version.id)),
@@ -478,6 +484,11 @@ export function registerContent(router, ctx) {
     if (q.kind === 'audio_narration' && q.voice_consent !== '1') throw invalid('Confirm that the narration is your own voice or that you have the speaker\'s consent');
     if (LIKENESS.has(q.kind) && q.voice_consent !== '1') throw invalid('Confirm that this is you (or that the person shown has given written consent)');
     if (q.kind === 'ai_video' && q.rules_ok !== '1') throw invalid('Confirm the AI clip shows no real or famous people, no logos or brands, and no real app screens');
+    // The Record page sends the key of what it told him leaves the laptop. If a setting changed since (another tab), nothing is stored: he reads the new note and presses again.
+    if (q.truth_key !== undefined && q.content_id && keyNameOf(q.kind)
+      && String(q.truth_key) !== recordTruth(db, getSettings(), secrets, { contentId: q.content_id, viaPhone: Boolean(req.viaPhone) }).keys[keyNameOf(q.kind)]) {
+      throw new AppError('record_changed', 'What happens to this take has changed since the page was opened.', { status: 409, hint: 'Read the new note under the take, then press Use this take again.' });
+    }
     // Scene markers (seconds from the start): set while recording, or where each point starts in an avatar clip.
     const markers = ['audio_narration', 'presenter_video', 'avatar_video'].includes(q.kind) && q.markers ? String(q.markers).split(',').map(Number) : null;
     if (markers && (markers.length > 20 || markers.some((m, i) => !Number.isFinite(m) || m <= 0 || m > 3600 || (i && m <= markers[i - 1])))) throw invalid('Scene markers must be increasing seconds');

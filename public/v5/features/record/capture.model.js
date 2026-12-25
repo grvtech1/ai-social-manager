@@ -10,6 +10,7 @@ const MIN_SECONDS = 0.5;
 // The most the server keeps (src/web/api-content.js: audio_narration 60 MB, take_video 600 MB). A warning comes at 80%.
 const LIMITS = Object.freeze({ voice: 60e6, camera: 600e6 });
 const WARN_AT = 0.8;
+const STOP_AT = 0.9; // stop early: the next tick and the last chunk still fit under the server limit
 
 const make = (s) => Object.freeze(s);
 const START = Object.freeze({
@@ -34,7 +35,12 @@ export const withDevice = (s, kind, id) => next(s, kind === 'cam' ? { camId: id 
 
 export const takesOf = (s, line) => s.takes[line] ?? [];
 export const chosenOf = (s, line) => takesOf(s, line).find((t) => t.id === s.chosen[line]) ?? null;
-export const canAdd = (s, line) => takesOf(s, line).length < MAX_TAKES;
+/** Takes not saved yet are held in the page's memory: past this total no new recording starts until some are saved or deleted. */
+const KEPT_CAP = 300e6;
+export const keptBytes = (s) => Object.values(s.takes).flat().filter((t) => !t.used).reduce((sum, t) => sum + (t.bytes || 0), 0);
+/** Why a line takes no new recording: 'count' (it has MAX_TAKES), 'memory' (too much waits unsaved), or null. */
+export const whyNoAdd = (s, line) => (takesOf(s, line).length >= MAX_TAKES ? 'count' : keptBytes(s) >= KEPT_CAP ? 'memory' : null);
+export const canAdd = (s, line) => whyNoAdd(s, line) === null;
 export const lineSaved = (s, line) => takesOf(s, line).some((t) => t.used);
 
 const putTakes = (s, line, list, chosenId) => next(s, {
@@ -63,7 +69,7 @@ export function removeTake(s, line, id) {
 export const saving = (s, id) => next(s, { savingId: id, saveProblem: null });
 export const saveFailed = (s, key, why = '') => next(s, { savingId: '', saveProblem: Object.freeze({ key, why }) });
 export function saved(s, line, id) {
-  const list = takesOf(s, line).map((t) => (t.id === id ? Object.freeze({ ...t, used: true }) : t));
+  const list = takesOf(s, line).map((t) => (t.id === id ? Object.freeze({ ...t, used: true, url: '' }) : t)); // the server has it now: the page lets go of the sound or picture
   return next(putTakes(s, line, list, id), { savingId: '', saveProblem: null });
 }
 
@@ -84,8 +90,8 @@ export const isEmptyTake = ({ bytes, seconds }) => !(bytes > 0) || !(seconds >= 
 export const clock = (seconds) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
 
 export const limitOf = (source) => LIMITS[source] ?? LIMITS.voice;
-/** 'ok' | 'warn' (80% of the server's limit) | 'full' (at the limit: the recording stops and the take is kept). */
-export const limitStatus = (source, bytes) => (bytes >= limitOf(source) ? 'full' : bytes >= limitOf(source) * WARN_AT ? 'warn' : 'ok');
+/** 'ok' | 'warn' (80% of the server's limit) | 'full' (90%: the recording stops and the take is kept, and it still fits). */
+export const limitStatus = (source, bytes) => (bytes >= limitOf(source) * STOP_AT ? 'full' : bytes >= limitOf(source) * WARN_AT ? 'warn' : 'ok');
 
 /** 3200000 -> "3.1 MB". */
 export const sizeText = (bytes) => (bytes >= 1_048_576 ? `${(bytes / 1_048_576).toFixed(1)} MB` : `${Math.round(bytes / 1024)} KB`);

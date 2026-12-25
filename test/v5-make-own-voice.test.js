@@ -42,3 +42,8 @@ test('a recording kept without being tied to a script says what to do', () => {
   const out = plain(voiceView(own(false, null), {}));
   assert.ok(out.includes(OWN.again));
 });
+
+test('the video id in the Record link is encoded', () => {
+  const state = make((m) => { m.item = { ...m.item, id: 'a b/c?d' }; m.voice = { ...m.voice, matches: false, own: true, readFrom: 'record-screen' }; return m; });
+  assert.match(String(voiceView(state, {})), /href="#\/record\/a%20b%2Fc%3Fd"/);
+});

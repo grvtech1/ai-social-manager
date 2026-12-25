@@ -36,7 +36,9 @@ export function createSession({ devices, recorder, meter, timers, now, makeUrl, 
     try {
       const got = await devices.open({ source: st.source, micId: st.micId, camId: st.camId });
       if (closed) { devices.close(got.stream); return; } // he left while the browser was asking: the camera goes off again
-      open = { stream: got.stream, detach: meter.attach(got.stream, (level) => set(C.setLevel(st, level))) };
+      let detach;
+      try { detach = meter.attach(got.stream, (level) => set(C.setLevel(st, level))); } catch (err) { try { devices.close(got.stream); } catch { /* already off */ } throw err; } // never leave the stream on
+      open = { stream: got.stream, detach };
       set(C.ready(st, got));
     } catch (err) {
       set(C.failed(st, deviceProblem(err, { source: st.source }), ''));
@@ -66,6 +68,7 @@ export function createSession({ devices, recorder, meter, timers, now, makeUrl, 
     timers.clearInterval(clockTimer);
     let result = null;
     try { result = await handle.stop(); } catch { result = null; }
+    if (problem) closeDevices(); // it stopped by itself: the camera and microphone go off; Record again asks for them again
     const made = result?.blob ? makeTake(line, result, startedAt) : null;
     if (made && !C.isEmptyTake(made.take)) {
       blobs.set(made.id, { blob: result.blob, mime: result.mime });
@@ -95,11 +98,11 @@ export function createSession({ devices, recorder, meter, timers, now, makeUrl, 
         if (left > 0) { set(C.counting(st, left)); return; }
         stopCount();
         let handle;
-        try { handle = recorder.start(open.stream, { source: st.source }); } catch { set(C.failed(st, 'recorder')); return; }
+        try { handle = recorder.start(open.stream, { source: st.source }); } catch { closeDevices(); set(C.failed(st, 'recorder')); return; }
         const startedAt = now();
         const clockTimer = timers.setInterval(() => watch(handle, startedAt), CLOCK_MS);
         rec = { handle, line, startedAt, clockTimer };
-        handle.onError?.(() => { finish('recorder'); });
+        handle.onError?.((why) => { finish(why === 'unplugged' ? 'unplugged' : 'recorder'); });
         set(C.recording(st));
       }, 1000);
     },
@@ -113,7 +116,12 @@ export function createSession({ devices, recorder, meter, timers, now, makeUrl, 
       set(next);
     },
     saving: (id) => set(C.saving(st, id)),
-    saved: (line, id) => set(C.saved(st, line, id)),
+    saved(line, id) {
+      const gone = C.takesOf(st, line).find((t) => t.id === id);
+      if (gone?.url) revokeUrl(gone.url);
+      blobs.delete(id);
+      set(C.saved(st, line, id));
+    },
     saveFailed: (key, why) => set(C.saveFailed(st, key, why)),
     /** Turns the camera and microphone off; the takes stay. */
     release() { closeDevices(); if (['ready', 'asking'].includes(st.phase)) set(C.withSource(st, st.source)); },

@@ -16,6 +16,7 @@ const detail = { item: { title: 'My <b>video</b>', language: 'hinglish' }, versi
 const model = lineCues(detail);
 const ui = { mode: 'lines', sizeStep: 2, sizeTop: 4, wake: 'on', consent: false, consentMsg: false, full: false, fullOk: true, fullMsg: '', leave: 0 };
 const draw = (over = {}) => recordView({ id: 'vid-1', model, st: over.st ?? C.initial(), p: prompterStart({ reduced: false }), pos: over.pos ?? start(model.lines.length), ui: { ...ui, ...(over.ui ?? {}) } });
+const TRUTH = { soundGoes: 'kaggle', rendersInCloud: false, voiceHeard: 'pc', voiceMakes: true, keys: { camera: 'a', voice: 'b' }, why: null };
 const take = (id, extra = {}) => ({ id, url: `blob:${id}`, seconds: 5, bytes: 100, source: 'voice', ...extra });
 
 test('one line in large type with its counter, marks, energy and pace', () => {
@@ -179,21 +180,21 @@ const camReady = () => C.ready(C.asking(C.withSource(C.initial(), 'camera')), { 
 const voiceReady = () => C.ready(C.asking(C.initial()), { mics: [], cams: [], micId: '', camId: '' });
 
 test('before he presses Use this take, a camera take says where its sound goes and that the picture stays here', () => {
-  const out = draw({ st: C.addTake(camReady(), 0, take('a', { source: 'camera' })) });
-  const say = out.indexOf('sends only the sound of the take to Kaggle');
+  const out = draw({ st: C.addTake(camReady(), 0, take('a', { source: 'camera' })), ui: { truth: TRUTH } });
+  const say = out.indexOf('sends only the sound to Kaggle');
   assert.ok(say > 0 && say < out.indexOf('data-act="use"'), 'said before the button');
-  assert.match(out, /If the app is set to join recordings by itself and Kaggle is set up/);
   assert.match(out, /deletes it there afterwards\. The picture stays on this laptop\./);
   assert.match(out, /switch off <a class="tlink" href="#\/settings\/voice\?field=aiEdit\.fromRecorder&amp;back=%23%2Frecord%2Fvid-1">Join recordings by themselves<\/a> in Settings\./);
   assert.doesNotMatch(out, /older app/);
+  assert.doesNotMatch(out, /Kaggle switch/, 'cloud work is off here: not mentioned');
   assert.match(out, /data-act="use" aria-describedby="rec-sends"/);
 });
 
 test('a voice-only take says it becomes the video\'s voice and how its words are found', () => {
-  const out = draw({ st: C.addTake(voiceReady(), C.WHOLE, take('v')) });
-  assert.match(out, /your voice is added to this video and the video is made again/);
-  assert.match(out, /on this laptop, or with Deepgram if you chose that in Settings/);
-  assert.doesNotMatch(out, /Kaggle/);
+  const out = draw({ st: C.addTake(voiceReady(), C.WHOLE, take('v')), ui: { truth: TRUTH } });
+  assert.match(out, /adds your voice to this video on this laptop, and the video is made again/);
+  assert.match(out, /finds the words for the captions on this laptop/);
+  assert.doesNotMatch(out, /Kaggle|Deepgram/);
   assert.match(out, /one take of the whole script/);
 });
 
@@ -256,4 +257,26 @@ test('a voice-only recording has no made-up picture: no canvas or still image is
   const src = fs.readFileSync('public/v5/features/record/adapters.browser.js', 'utf8');
   assert.doesNotMatch(src, /canvas|captureStream|addTrack/);
   assert.match(src, /video: camera \? \{/);
+});
+
+test('with cloud rendering on, the page says before Use this take that the video with his face goes to Kaggle, with a link; with no answer it says so', () => {
+  const st = C.addTake(camReady(), 0, take('a', { source: 'camera' }));
+  const on = draw({ st, ui: { truth: { ...TRUTH, rendersInCloud: true } } });
+  assert.ok(on.indexOf('video with your face goes to Kaggle') > 0 && on.indexOf('video with your face goes to Kaggle') < on.indexOf('data-act="use"'));
+  assert.match(on, /<a class="tlink" href="#\/settings\/system\?field=cloud\.enabled&amp;back=%23%2Frecord%2Fvid-1">the Kaggle switch in Settings<\/a>/);
+  const none = draw({ st, ui: { truth: null } });
+  assert.match(none, /could not check where this take would go/);
+  assert.doesNotMatch(none, /Nothing is sent anywhere|stays on this laptop/);
+});
+
+test('a saved take shows no player (the page let go of it); too much waiting says so in plain words', () => {
+  const saved = C.saved(C.addTake(camReady(), 0, take('a', { source: 'camera' })), 0, 'a');
+  const out = draw({ st: saved });
+  assert.doesNotMatch(out, /id="rec-media"/);
+  assert.match(out, /Saved with this video\./);
+  let st = camReady();
+  st = C.addTake(st, 0, take('a', { source: 'camera', bytes: 200e6 }));
+  st = C.addTake(st, 1, take('b', { source: 'camera', bytes: 200e6 }));
+  const full = draw({ st, pos: start(model.lines.length) });
+  assert.match(full, /The takes waiting in this page use a lot of memory\. Save or delete some before you record more\./);
 });

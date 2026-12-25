@@ -34,6 +34,7 @@ export const LINKS = Object.freeze({
   'Settings, under Accounts': olderSettingsHref('accounts'),
   'the older app': uiHref(2), // where the voice and the older video page still live
   'Join recordings by themselves': fieldHref('aiEdit.fromRecorder'), // the switch that sends a take's sound to Kaggle (the Record screen says so)
+  'the Kaggle switch in Settings': fieldHref('cloud.enabled'), // the cloud switch (the Record screen says a video made in the cloud goes there)
   'Publishing tools': olderSettingsHref('accounts', { tab: 'tools' }),
   'Settings, under Publishing rules': fieldHref('publishing.platforms'),
   'Settings, turn on: Show editor cards in the video': fieldHref('production.editorCards'),

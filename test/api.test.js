@@ -383,6 +383,10 @@ test('a voice recorded in the app is tied to the script version he read, only wh
   const slot = (await open()) ?? (await post('/api/calendar/generate', { days: 7 }), await open());
   const item = (await (await post(`/api/calendar/${slot.id}/produce`)).json()).data.item;
   const detail = await waitFor(async () => (await (await get(`/api/content/${item.id}`)).json()).data.version && (await (await get(`/api/content/${item.id}`)).json()).data, 90000);
+  const truth = (await (await get(`/api/content/${item.id}/record-truth`)).json()).data;
+  assert.deepEqual(Object.keys(truth).sort(), ['keys', 'rendersInCloud', 'soundGoes', 'voiceHeard', 'voiceMakes', 'why']);
+  assert.equal(truth.soundGoes, 'nowhere', 'a fresh test app has no Kaggle: nothing is sent');
+  assert.equal((await get('/api/content/ctn_missing/record-truth')).status, 404);
   const wav = silentWav(2);
   const up = (extra) => fetch(`${base}/api/assets?${new URLSearchParams({ kind: 'audio_narration', usage_rights: 'owned', voice_consent: '1', filename: 'narration.wav', content_id: item.id, ...extra })}`, {
     method: 'POST', headers: { 'Content-Type': 'audio/wav', 'X-CSRF-Token': token, Cookie: cookie }, body: wav,
@@ -392,6 +396,14 @@ test('a voice recorded in the app is tied to the script version he read, only wh
   assert.match(tiedMeta.narrationFingerprint, /^[a-f0-9]{64}$/);
   assert.deepEqual([tiedMeta.readFrom, tiedMeta.readVersionId], ['record-screen', detail.version.id]);
   assert.equal(tied.narrationNote, undefined);
+  // The Record page sends the key of what it told him; a setting changed meanwhile refuses the upload before anything is stored.
+  const countBefore = (await (await get('/api/assets')).json()).data.length;
+  const wrong = await up({ truth_key: 'deepgram|true|true' });
+  assert.equal(wrong.status, 409);
+  assert.equal((await wrong.json()).error.code, 'record_changed');
+  assert.equal((await (await get('/api/assets')).json()).data.length, countBefore, 'nothing was stored');
+  assert.equal((await up({ truth_key: truth.keys.voice })).status, 201, 'the key the page was shown is accepted');
+  assert.equal((await up({})).status, 201, 'no key: as before (Edit, classic, phone)');
   const stale = (await (await up({ read_version: 'ver_not_here' })).json()).data;
   assert.equal(JSON.parse(stale.meta_json).narrationFingerprint, undefined, 'a version the server does not know gives no fingerprint');
   assert.match(stale.narrationNote, /not tied to the script/);
