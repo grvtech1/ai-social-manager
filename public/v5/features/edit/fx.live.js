@@ -13,6 +13,7 @@ export function createLive({ host, video, signal, win = globalThis, load = loadE
   let failed = false;
   let stage = null;
   let plan = null;
+  let notes = []; // the planner's, about the draft itself (never about a library effect being tried)
 
   function ensure() {
     if (engine || loading || failed) return;
@@ -33,7 +34,7 @@ export function createLive({ host, video, signal, win = globalThis, load = loadE
     engine: () => engine,
     failed: () => failed,
     retry: () => { failed = false; ensure(); },
-    notes: () => plan?.notes ?? [],
+    notes: () => notes,
     looping: () => stage?.looping() ?? null,
     stopLoop: (opts) => stage?.stopLoop(opts),
     aim: (point, onMove) => stage?.aim(point, onMove),
@@ -44,6 +45,7 @@ export function createLive({ host, video, signal, win = globalThis, load = loadE
     show(input, effects, { tried = null, loopId = null, pages }) {
       stage ??= createStage({ host, video, engine, signal, win, onTrouble });
       plan = previewPlan(engine, input, tried ? [...effects, tried] : effects);
+      if (!tried) notes = plan.notes;
       stage.show(plan, pages);
       const id = tried ? CANDIDATE : loopId;
       if (id && stage.looping() !== id) start(id);

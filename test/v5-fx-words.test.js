@@ -26,7 +26,7 @@ test('words of an effect carry the ink line; after them one tag for each effect,
   for (const i of [4, 5, 14]) assert.match(out, new RegExp(`class="w[^"]* fxw"[^>]*data-w="${i}"`));
   assert.doesNotMatch(out, /class="w[^"]* fxw"[^>]*data-w="6"/);
   assert.match(out, /data-w="5"[^>]*>PDF<\/button>[\s\S]{0,200}?data-fx="fx1"[^>]*>Zoom in, medium<\/button>\s*<button[^>]*data-fx="fx2"[^>]*>Whip</);
-  assert.match(out, /class="fxtag look" data-fx="fx3"[^>]*does not know this effect[^>]*>Newer effect <b>Look here<\/b>/);
+  assert.match(out, /class="fxtag look" data-fx="fx3"[^>]*does not know this effect[^>]*>Newer effect <b>Not in video<\/b>/);
   assert.match(out, /aria-label="Change Zoom in, medium on &quot;se PDF&quot;. Arrow keys move it one word. Delete removes it."/);
   assert.match(out, /data-tab="effects"[^>]*>Effects <span class="ct">3</);
   assert.doesNotMatch(out, / style=/);

@@ -63,7 +63,7 @@ export function editHeadView({ summary, cleanup, next = {}, error = '', stale = 
   const action = cleanup ? cleanupButton(cleanup, stale, reason) : '';
   const result = cleanup?.unchanged ? {} : cleanup?.canUndo ? cleanup.summary : null;
   const nextBtn = html`<button type="button" class="btn k" id="e-next"${finishedVideo ? html` aria-describedby="e-finished"` : ''}${next.busy || next.off || stale ? html` disabled` : ''}>${next.busy ? E.saving : next.to === 'post' ? E.nextPost : E.next}${icon('arrow', { small: true })}</button>`;
-  return html`<section class="phead ehead"><div class="hl"><h1>${E.heading}</h1><p class="line" role="status">${result ? cleanupText(result) : summary}</p>${effects ? html`<p class="fx-listed">${effects}</p>` : ''}</div>
+  return html`<section class="phead ehead"><div class="hl"><h1>${E.heading}</h1><p class="line" role="status">${result ? cleanupText(result) : summary}</p>${effects ? html`<div class="fx-listed">${effects}</div>` : ''}</div>
 <div class="acts"><div class="row">${travelButton('undo', E.undo, 'undo', stale || !canUndo)}${travelButton('redo', E.redo, 'redo', stale || !canRedo)}${moreView({ open: moreOpen, items: action ? [action] : [], note: reason ? html`<p class="why" id="e-cleanup-why">${reason}</p>` : '' })}${nextBtn}</div>${finishedVideo ? html`<p class="why" id="e-finished">${E.finishedVideo}</p>` : ''}${next.step === 'warn' ? confirmView(next.scheduled) : ''}${error ? html`<p class="say bad" role="alert">${error}</p>` : ''}</div></section>`;
 }
 

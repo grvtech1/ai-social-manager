@@ -46,7 +46,7 @@ import { focusKey, focusTarget, mixCommand, placeCommand } from './controls.mode
 import { focusInPlace } from '../../core/focus-in-place.js';
 import { createUploadPart } from './edit.upload.route.js';
 import { createEffects } from './fx.route.js';
-import { effectsLine } from './fx.tags.view.js';
+import { effectsHead } from './fx.tags.view.js';
 
 const E = STRINGS.edit;
 const ID = /^[\w-]{1,80}$/;
@@ -128,7 +128,7 @@ export async function mount(view, route) {
     canRedo: s.draft.canRedo && pending.length === 0, // a new change ends the redo
     cleanup: s.cleanup ? { ...s.cleanup, busy: ui.cleanupBusy, unchanged: ui.unchanged } : null,
     summary: summaryText(summaryOf(doc)),
-    effects: effectsLine(doc),
+    effects: effectsHead(doc, fx.notes(), { off: s.raw.settings?.production?.footageEffects === false }),
     next: { step: ui.nextStep, scheduled: s.scheduled, busy: ui.nextBusy, to: nextTarget({ dirty: s.draft.dirty || pending.length > 0, approved: s.approved }) },
     error: ui.headError,
     moreOpen: ui.moreOpen,
@@ -164,7 +164,7 @@ export async function mount(view, route) {
   const drawDoc = () => {
     const slot = $('#e-doc');
     if (!slot) return;
-    const args = { doc, clock, tab: ui.tab, selected: selected(), focusLine: ui.focusLine, offer: ui.offer, error: ui.docError, locked: s.draft.stale, after: afterOf(), marked: ui.range ? selectionOf(doc, ui.range).words : [], fxNotes: s.draft.effectNotes };
+    const args = { doc, clock, tab: ui.tab, selected: selected(), focusLine: ui.focusLine, offer: ui.offer, error: ui.docError, locked: s.draft.stale, after: afterOf(), marked: ui.range ? selectionOf(doc, ui.range).words : [], fxNotes: fx.notes() };
     const ops = docDrawn?.slot === slot ? diffDocView(docDrawn.args, args) : null;
     const patched = ops && applyOps(slot, ops);
     if (patched) { if (docDrawn.rev !== s.draft.rev) lineActions.draw(); } // the sentence tools keep their own history and lock: the draft moved on
@@ -180,7 +180,7 @@ export async function mount(view, route) {
   const afterOf = () => {
     const sel = selected();
     const k = ui.dockOpen ? dockLine(doc, sel) : null;
-    const out = k === null ? {} : { [k]: String(dockView({ doc, selected: sel, notes: s.draft.insertNotes, fxNotes: s.draft.effectNotes })) };
+    const out = k === null ? {} : { [k]: String(dockView({ doc, selected: sel, notes: s.draft.insertNotes, fxNotes: fx.notes() })) };
     const bar = ui.range ? selectionOf(doc, ui.range) : null;
     return bar?.mode ? { ...out, [bar.line]: `${selectionBarView(bar)}${out[bar.line] ?? ''}` } : out;
   };
@@ -383,7 +383,7 @@ export async function mount(view, route) {
   // A fixed command (a look, a speed, a caption style) sent again later could undo a newer choice: no Retry for it.
   const send = (command, after) => (blocked() ? undefined : run(async () => { applyDraft(await calls.command(id, s.draft.rev, command)); after?.(); }, { retry: false }));
   // Effects on his footage (words -> effect -> adjust, seen live in the player): fx.route.js, saved through `send`.
-  const fx = createEffects({ root: view, api, signal: stop.signal, state: () => ({ s, doc, clock }), send });
+  const fx = createEffects({ root: view, api, signal: stop.signal, state: () => ({ s, doc, clock }), send, onNotes: () => { drawHead(); drawDoc(); } });
   // A word click is worked out at once on what the screen shows (the server's document and the cuts waiting). A cut or a restore shows at once and is sent in its
   // turn on the newest rev; its answer replaces the prediction. Refused, or no reply: only its own prediction goes, and the screen is what the server holds.
   function sendCut(command) {

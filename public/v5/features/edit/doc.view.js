@@ -6,7 +6,7 @@ import { STRINGS, fmt } from '../../strings/en.js';
 import { visibleLines } from './doc.model.js';
 import { lineTime, clockText } from './clock.model.js';
 import { FX } from '../../strings/en.effects.js';
-import { fxTag } from './fx.tags.view.js';
+import { effectsElsewhere, fxTag } from './fx.tags.view.js';
 
 const E = STRINGS.edit;
 export const LOOK_CLASS = Object.freeze({ text: 'lk-text', '3d': 'lk-3d', screen: 'lk-screen', paper: 'lk-paper' });
@@ -67,5 +67,5 @@ export function docView(doc, { tab = 'all', clock, selected = null, focusLine = 
   const under = (l) => html`${offerAt === l ? offerView() : ''}${after[l.k] ? raw(after[l.k]) : ''}`;
   return html`<div class="tools"><div class="seg" role="tablist" aria-label="${E.tabs}">${tabs}</div><span class="muted note">${E.timesNote}</span></div>
 ${offer && !offerAt ? offerView() : ''}${error ? html`<p class="say bad" role="alert">${error}</p>` : ''}
-<div class="tx" role="tabpanel">${lines.length ? lines.map((l) => html`${lineView(doc, l, { clock, selected, focusLine, locked, marked: mark, fxNotes })}${under(l)}`) : html`<p class="muted">${E.noLines}</p>`}</div>`;
+<div class="tx" role="tabpanel">${tab === 'effects' ? effectsElsewhere(doc, fxNotes) : ''}${lines.length ? lines.map((l) => html`${lineView(doc, l, { clock, selected, focusLine, locked, marked: mark, fxNotes })}${under(l)}`) : tab === 'effects' && doc.elsewhere.length ? '' : html`<p class="muted">${E.noLines}</p>`}</div>`;
 }

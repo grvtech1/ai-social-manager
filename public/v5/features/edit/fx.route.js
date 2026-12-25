@@ -1,10 +1,10 @@
 // The effects panel of Edit: choose an effect for the chosen words, adjust it, copy it, and see it live in the player.
 // Every change is an editor command sent through edit.route.js's own queue (`send`). Browser only.
-//   createEffects({ root, api, state(), send(command, after), signal }) -> { draw, click, key, openRange, openLine,
-//     flush, unsaved, playerPressed }
+//   createEffects({ root, api, state(), send(command, after), onNotes(), signal }) -> { draw, click, key, openRange,
+//     openLine, notes, flush, unsaved, playerPressed }
 import { html } from '../../core/html.js';
 import { FX } from '../../strings/en.effects.js';
-import { addCommand, changeCommand, resetCommand, moveCommand, removeCommand, lineTarget, targetOf, shifted, noteFor, nameOf, stampWord } from './fx.model.js';
+import { addCommand, changeCommand, resetCommand, moveCommand, removeCommand, lineTarget, targetOf, shifted, noteFor, mergeNotes, nameOf, stampWord } from './fx.model.js';
 import { candidateOf, libraryItems, withLocal } from './fx.library.model.js';
 import { adjustView, copyView, libraryView, panelView, wordPicker, onWords } from './fx.panel.view.js';
 import { changedOf, amountText, secondsText, lettersText } from './fx.controls.view.js';
@@ -23,7 +23,7 @@ const clamp = (v) => Math.round(Math.min(1, Math.max(0, v)) * 100) / 100;
 /** A selector that finds the same control again after the panel is drawn anew. */
 const keyOf = (el) => (el.tagName === 'SUMMARY' || el.tagName === 'H2' ? el.tagName.toLowerCase() : [...el.attributes].filter((a) => a.name.startsWith('data-')).map((a) => `[${a.name}="${a.value}"]`).join(''));
 
-export function createEffects({ root, api, state, send, signal, win = globalThis, load }) {
+export function createEffects({ root, api, state, send, onNotes = () => {}, signal, win = globalThis, load }) {
   const $ = (sel) => root.querySelector(sel);
   let ui = CLOSED;
   let local = {}; // values he is moving, not yet answered by the server
@@ -34,6 +34,7 @@ export function createEffects({ root, api, state, send, signal, win = globalThis
   let looks = [];
   let looksAsked = false;
   let drawn = { slot: null, markup: '' };
+  let leftOut = ''; // which effects the planner leaves out, as the screen last showed it
   const set = (patch) => { ui = { ...ui, ...patch }; };
   const gone = () => signal.aborted;
   const pages = createPages({ api, win, onLoaded: () => { if (!gone()) draw(); } });
@@ -59,8 +60,9 @@ export function createEffects({ root, api, state, send, signal, win = globalThis
   const lineOf = (target) => (target ? state().doc.words[target.firstWord].line : null);
   const input = () => {
     const { s, doc, clock } = state();
-    return { doc, clock, pkg: s.pkg, settings: s.raw?.settings, headTopY: s.raw?.detail?.render?.timings?.presenter?.headTopY ?? 0, pageData: pages.get() };
+    return { doc, clock, pkg: s.pkg, settings: s.raw?.settings, headTopY: s.raw?.detail?.render?.timings?.presenter?.headTopY ?? 0, pageData: pages.get(), pageFailed: pages.failed() };
   };
+  const notes = () => mergeNotes(state().s.draft.effectNotes, live.notes());
 
   // ---- the live picture ----
   function aim() {
@@ -83,6 +85,9 @@ export function createEffects({ root, api, state, send, signal, win = globalThis
     wantLoop = null;
     live.show(input(), effects, { tried, loopId, pages: pages.get() });
     aim();
+    // the tags and the head say what the video leaves out; they are drawn by edit.route.js
+    const left = JSON.stringify(live.notes().filter((n) => !n.drawn));
+    if (left !== leftOut) { leftOut = left; onNotes(); }
   }
 
   // ---- the panel ----
@@ -96,14 +101,14 @@ export function createEffects({ root, api, state, send, signal, win = globalThis
     // a new stamp starts with the word he said, so that is what "Reset" brings back
     const auto = recipe?.controls.word ? stampWord(doc, { firstWord: item.fromWord, lastWord: item.toWord }) : null;
     const shown = auto === null ? recipe : { ...recipe, controls: { ...recipe.controls, word: { ...recipe.controls.word, start: auto } } };
-    const note = noteFor(s.draft.effectNotes, item.id) ?? noteFor(live.notes(), item.id);
+    const note = noteFor(notes(), item.id);
     const scene = (s.pkg.scenes ?? []).find((x) => x.id === stored().find((e) => e.id === item.id)?.anchor.sceneId);
     const needsPage = item.effect === 'page' || item.effect === 'marker';
     return panelView({
       title: nameOf(item.effect),
       on: onWords(doc, { firstWord: item.fromWord, lastWord: item.toWord }),
       body: live.engine() ? adjustView({
-        e: item, recipe: shown, values: valuesOf(item), note: note ? FX.reasons[note.message] ?? note.message : '',
+        e: item, recipe: shown, values: valuesOf(item), note: note?.message ?? '', left: note?.drawn === false,
         section: needsPage && scene?.broll?.kind === 'page' && !pages.get()[scene.broll.assetId],
         siblings: doc.effects.filter((e) => e.fromWord <= item.toWord && e.toWord >= item.fromWord),
         playing: live.looping() === item.id, fine: ui.fine,
@@ -179,6 +184,7 @@ export function createEffects({ root, api, state, send, signal, win = globalThis
     ui = { ...CLOSED, takeId: state().doc.takeId, ...patch };
     hover = null;
     if (live.failed()) live.retry();
+    pages.retry();
     wantFocus = keyboard ? (ui.mode === 'adjust' ? '[data-fx-do="play"]' : '[data-fx-lib]:not([aria-disabled])') : 'h2';
     if (!looksAsked) {
       looksAsked = true;
@@ -337,8 +343,11 @@ export function createEffects({ root, api, state, send, signal, win = globalThis
   /** True when the press was one of the effects'. */
   function click(ev, t) {
     const d = t.dataset;
+    // every control of the effects carries a data-fx... name; the rest of the screen is edit.route.js's
+    if (!Object.keys(d).some((name) => name.startsWith('fx'))) return false;
     const keyboard = ev.detail === 0;
     if ('fxline' in d) { openLine(Number(d.fxline), keyboard); return true; }
+    if ('fxremove' in d) { throttle.flush(); send(removeCommand(d.fxremove)); return true; }
     const inPanel = Boolean(t.closest?.('#e-fx'));
     if ('fx' in d && !inPanel) { openEffect(d.fx, keyboard); return true; }
     if (!inPanel) return false;
@@ -431,7 +440,7 @@ export function createEffects({ root, api, state, send, signal, win = globalThis
   signal.addEventListener('abort', () => throttle.flush(), { once: true });
 
   return Object.freeze({
-    draw, click, key, openRange, openLine,
+    draw, click, key, openRange, openLine, notes,
     flush: () => throttle.flush(),
     unsaved: () => throttle.pending(),
     /** He pressed Play, or sought: the player is his again. */

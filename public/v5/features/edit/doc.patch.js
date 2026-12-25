@@ -20,7 +20,7 @@ const sameInsert = (a, b) => a === b || (a.allCut === b.allCut && same({ ...a, a
 
 function sameStructure(p, n) {
   return p.words.length === n.words.length && p.lines.length === n.lines.length && p.inserts.length === n.inserts.length
-    && same(p.effects, n.effects)
+    && same(p.effects, n.effects) && same(p.elsewhere, n.elsewhere)
     && p.words.every((w, i) => sameWord(w, n.words[i])) && p.lines.every((l, i) => sameLine(l, n.lines[i])) && p.inserts.every((x, i) => sameInsert(x, n.inserts[i]));
 }
 

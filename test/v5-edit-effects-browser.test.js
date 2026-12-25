@@ -179,7 +179,7 @@ test('effects on the Edit screen', { skip, timeout: 600_000 }, async (t) => {
     }));
     await open(1440);
     await wait(`document.querySelector('.tx .fxtag.look') !== null`);
-    assert.match(await textOf(page, '.tx .fxtag.look'), /Newer effect\s+Look here/);
+    assert.match(await textOf(page, '.tx .fxtag.look'), /Newer effect\s+Not in video/);
     await click(page, '.tx .fxtag.look');
     await wait(`document.querySelector('.fxp [data-fx-do="remove"]') !== null`);
     assert.match(await textOf(page, '.fxp'), /so it is not drawn/);

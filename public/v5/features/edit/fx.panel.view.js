@@ -35,10 +35,10 @@ const saveView = (naming, name) => (naming
   : html`<button type="button" class="link" data-fx-do="name">${FX.saveLook}</button>`);
 
 /** e: the effect; recipe: null for an effect of a newer app (then it can only be moved and removed). */
-export function adjustView({ e, recipe, values, note, section = false, siblings, playing, fine, wordsSeconds, naming, lookName, canEarlier, canLater }) {
+export function adjustView({ e, recipe, values, note, left = false, section = false, siblings, playing, fine, wordsSeconds, naming, lookName, canEarlier, canLater }) {
   const move = (way, can, text) => html`<button type="button" class="btn sm" data-fx-move="${way}"${can ? '' : html` aria-disabled="true"`}>${text}</button>`;
   return html`${siblingsView(siblings, e.id)}
-${note ? html`<p class="fxp-note"><b>${FX.lookHere}.</b> ${note}</p>` : ''}
+${note ? html`<p class="fxp-note"><b>${left ? FX.leftTag : FX.lookHere}.</b> ${note}</p>` : ''}
 ${section ? html`<p class="fxp-note">${FX.onlySection} <button type="button" class="btn sm" data-fx-do="section">${FX.showSection}</button></p>` : ''}
 ${recipe ? html`<div class="fxp-controls">${controlsView(recipe, values, { fine, wordsSeconds })}</div>
 <div class="fxp-acts"><button type="button" class="btn k" data-fx-do="play">${playing ? FX.stop : FX.playIt}</button><button type="button" class="btn sm" data-fx-do="copy">${FX.copy}</button></div>` : ''}

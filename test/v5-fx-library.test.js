@@ -46,13 +46,22 @@ test('every recipe is listed with its pack, and one that fits has no reason', ()
 });
 
 test('one that cannot be here says why, and the whip names the place where it can', () => {
-  const items = byId(libraryItems(engine, input, [], target('garden.')));
+  // no opening title here: the change of picture between the two points is free
+  const plain = { ...input, pkg: { ...pkg, scenes: [{ ...SCENES[0], role: 'context' }, SCENES[1]] } };
+  const items = byId(libraryItems(engine, plain, [], target('garden.')));
   assert.equal(items.whip.reason, 'No change of picture here');
   assert.ok(Number.isInteger(items.whip.place), 'a word at the nearest change of picture');
-  assert.equal(items.marker.reason, 'The marker goes on a web page. This point has none.');
+  assert.equal(items.marker.reason, 'This point has no web page. Add one on Make.');
   assert.equal(items.marker.place, null);
-  const there = byId(libraryItems(engine, input, [], targetOf(doc, pkg, { from: items.whip.place, to: items.whip.place })));
+  const there = byId(libraryItems(engine, plain, [], targetOf(doc, pkg, { from: items.whip.place, to: items.whip.place })));
   assert.equal(there.whip.reason, '', 'and at that place it fits');
+});
+
+test('no place is offered where the effect would be refused too', () => {
+  // the only change of picture has the opening title on it
+  const items = byId(libraryItems(engine, input, [], target('garden.')));
+  assert.equal(items.whip.reason, 'No change of picture here');
+  assert.equal(items.whip.place, null);
 });
 
 test('words that already have the effect, and no words at all', () => {

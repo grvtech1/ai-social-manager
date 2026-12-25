@@ -9,7 +9,7 @@ export function fxTag(doc, effect, { fxNotes = [], locked = false } = {}) {
   const label = labelOf(effect);
   const note = noteFor(fxNotes, effect.id);
   const say = [fill(FX.tag, { label, words: wordsText(doc, effect.fromWord, effect.toWord) }), note?.message, FX.keysHint].filter(Boolean).join('. ').replace(/\.\./g, '.');
-  const inner = html`${label}${note ? html` <b>${FX.lookHere}</b>` : ''}`;
+  const inner = html`${label}${note ? html` <b>${note.drawn === false ? FX.leftTag : FX.lookHere}</b>` : ''}`;
   return locked
     ? html`<span class="fxtag${note ? ' look' : ''}">${inner}</span> `
     : html`<button type="button" class="fxtag${note ? ' look' : ''}" data-fx="${effect.id}" aria-label="${say}">${inner}</button> `;
@@ -21,10 +21,30 @@ export function effectRow(doc, line, { fxNotes = [] } = {}) {
   return html`<div class="efx-row"><h3 class="sh">${FX.row}</h3><div class="efx-tags">${tags}<button type="button" class="btn sm" data-fxline="${line.k}">${FX.add}</button></div></div>`;
 }
 
-/** The line above Next that names what will be in the video: every effect and its words. */
-export const effectsLine = (doc) => (doc.effects.length
-  ? fill(FX.listed, { list: doc.effects.map((e) => fill(FX.onWords, { name: nameOf(e.effect), words: wordsText(doc, e.fromWord, e.toWord) })).join(', ') })
-  : '');
+const onWords = (e, words) => fill(FX.onWords, { name: nameOf(e.effect), words });
+const leftNote = (notes, id) => notes.find((n) => n.id === id && !n.drawn);
+
+/** The line above Next: what will be in the video (every effect and its words), then each one the video leaves out, with why. */
+export function effectsLine(doc, notes = []) {
+  const said = (e) => onWords(e, wordsText(doc, e.fromWord, e.toWord));
+  const inside = doc.effects.filter((e) => !leftNote(notes, e.id));
+  const left = doc.effects.filter((e) => leftNote(notes, e.id))
+    .map((e) => fill(FX.leftOut, { what: said(e), why: leftNote(notes, e.id).message }));
+  return [...(inside.length ? [fill(FX.listed, { list: inside.map(said).join(', ') })] : []), ...left].join(' ');
+}
+
+/** Effects whose words are on another recording: their words cannot be shown here, but they can be removed. */
+export const effectsElsewhere = (doc, notes = []) => (doc.elsewhere.length ? html`<ul class="fx-else">${doc.elsewhere.map((e) => {
+  const note = leftNote(notes, e.id);
+  return html`<li><span>${fill(FX.elsewhere, { what: onWords(e, e.heard) })}${note ? `. ${fill(FX.leftElse, { why: note.message })}` : ''}</span> <button type="button" class="link" data-fxremove="${e.id}">${FX.remove}</button></li>`;
+})}</ul>` : '');
+
+/** All that stands under the head's sentence about effects, or ''. */
+export function effectsHead(doc, notes = [], { off = false } = {}) {
+  const line = effectsLine(doc, notes);
+  if (!line && !doc.elsewhere.length) return '';
+  return html`${off ? html`<p><b>${FX.off}</b></p>` : ''}${line ? html`<p>${line}</p>` : ''}${effectsElsewhere(doc, notes)}`;
+}
 
 const pct = (x) => `${Math.round(Math.min(100, Math.max(0, x)) * 100) / 100}%`;
 

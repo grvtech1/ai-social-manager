@@ -1,6 +1,8 @@
 // The page close-up and the marker line take their page from the point they are on, as the video does
 // (src/media/footage-effects.js printedOn, src/media/page-text.js findPhrase). Pure. A page comes from
 // GET /api/assets/:id/page plus the size of its picture: { width, height, words: [[text, x, y, w, h, block]], css, fields, blurred }.
+import { FX } from '../../strings/en.effects.js';
+
 const PRINTED = new Set(['page', 'marker']);
 export const BLURRED = 'That passage holds something that is blurred on this page, so the close-up is not drawn.';
 
@@ -46,13 +48,26 @@ function printed(effect, spec, assetId, page) {
   return hidden.some((h) => meets(passage, boxOf(h))) ? { blocked: BLURRED } : { page: sheet, box: { passage, words } };
 }
 
-/** { effects (printed ones with their page and boxes), blocked: Map(effect id -> why it gets no page) }. */
-export function printedOn(effects, pkg, pageData = {}) {
+/** Why the web page of the point cannot serve this effect, or ''. `failed`: the pages that could not be loaded. */
+function whyNot(effect, broll, page, failed) {
+  if (broll?.kind !== 'page' || !broll.assetId) return FX.pageNone;
+  if (!page) return failed.has(broll.assetId) ? FX.pageFailed : FX.pageLoading;
+  if (!page.words?.length) return FX.pageNoWords;
+  if (effect.effect !== 'marker') return '';
+  const mark = broll.page?.marks?.[0]?.text;
+  if (!mark) return FX.markNone;
+  return findWords(page.words, mark) ? '' : FX.markLost;
+}
+
+/** { effects (printed ones with their page and boxes), blocked: Map(effect id -> why, said when it is not drawn) }. */
+export function printedOn(effects, pkg, pageData = {}, failed = new Set()) {
   const blocked = new Map();
   const out = effects.map((effect) => {
     if (!PRINTED.has(effect.effect)) return effect;
     const scene = (pkg?.scenes ?? []).find((s) => s.id === effect.anchor.sceneId);
     const page = scene?.broll?.kind === 'page' ? pageData[scene.broll.assetId] : null;
+    const why = whyNot(effect, scene?.broll, page, failed);
+    if (why) blocked.set(effect.id, why);
     if (!page?.words?.length) return effect;
     const made = printed(effect, scene.broll.page, scene.broll.assetId, page);
     if (!made.blocked) return { ...effect, ...made };

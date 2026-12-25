@@ -12,6 +12,17 @@ export function effectsOfDoc(pkg, takeId, wordCount) {
     .map((e) => ({ id: e.id, effect: e.effect, v: e.v, params: e.params ?? {}, fromWord: inside(e.anchor.firstWord), toWord: inside(e.anchor.lastWord) }));
 }
 
+/** The draft's effects whose words are on another recording: this screen has no words for them. */
+export const elsewhereOfDoc = (pkg, takeId) => (pkg?.editSettings?.effects ?? []).filter((e) => e.anchor?.takeId !== takeId)
+  .map((e) => ({ id: e.id, effect: e.effect, v: e.v, params: e.params ?? {}, heard: e.anchor?.heard ?? '' }));
+
+/** The notes Edit shows: the planner's "left out" for the draft as it is now wins over an older note of the server. */
+export function mergeNotes(server, planned) {
+  const said = (n) => ({ ...n, message: FX.reasons[n.message] ?? n.message });
+  const left = planned.filter((n) => !n.drawn);
+  return [...server.filter((n) => !left.some((l) => l.id === n.id)), ...left].map(said);
+}
+
 export const nameOf = (effect) => FX.effects[effect]?.name ?? FX.newer;
 
 /** "Zoom in, medium": the name, and the size when it has one. */

@@ -120,7 +120,7 @@ const overlaps = (a, b) => a.startFrame < b.startFrame + b.frames && b.startFram
  * candidate added). input = { doc, clock, pkg, settings, headTopY, pageData (by asset id, fx.page.model.js) }.
  * engine = { planFootage(input, registry), effects } from core/plan.js and core/effects.js.
  */
-export function previewPlan(engine, { doc, clock, pkg, settings, headTopY = 0, pageData = {} }, effects) {
+export function previewPlan(engine, { doc, clock, pkg, settings, headTopY = 0, pageData = {}, pageFailed }, effects) {
   const kept = keptWords(doc, clock);
   const words = planWords(doc, kept, pkg);
   const total = clock.end;
@@ -129,7 +129,7 @@ export function previewPlan(engine, { doc, clock, pkg, settings, headTopY = 0, p
   const layout = layoutOf(pkg, settings, words, total);
   const zooms = settings?.presenter?.jumpZoom ? punchZooms(layout.sceneStarts, cuts, total) : [];
   const face = faceFrom(headTopY);
-  const printed = printedOn(effects, pkg, pageData);
+  const printed = printedOn(effects, pkg, pageData, pageFailed);
   const run = (replaced, aim) => {
     const pages = layout.covers.filter((c) => !replaced.has(c.cardOf)).map(({ startFrame, frames: long }) => ({ startFrame, frames: long }));
     const clip = { frames, presenter: true, cuts: changesOfPicture(cuts, pages, frames), zooms, pages, splits: layout.splits, soundFrames: [], ...(face ? { him: face.him } : {}) };
@@ -155,7 +155,7 @@ export function previewPlan(engine, { doc, clock, pkg, settings, headTopY = 0, p
     return part.inputs.page ? { ...aimed, cardOf: sceneOf(part) } : aimed;
   });
   const notes = planned.notes.map((n) => why.find((w) => w.id === n.id) ?? n)
-    .map((n) => (printed.blocked.has(n.id) ? { ...n, message: printed.blocked.get(n.id) } : n));
+    .map((n) => (!n.drawn && printed.blocked.has(n.id) ? { ...n, message: printed.blocked.get(n.id) } : n));
   return { parts, notes, clip: planned.clip, words, map: timeMap(doc, clock) };
 }
 
