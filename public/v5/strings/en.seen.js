@@ -7,7 +7,7 @@ export const SEEN = Object.freeze({
   retry: 'Try again',
   none: Object.freeze({ one: 'Nothing like this in your last video posted from this app.', many: 'Nothing like this in your last {n} videos posted from this app.' }),
   nothingYet: 'Nothing to compare with yet. No video has been posted from this app.',
-  found: Object.freeze({ one: '1 thing here you have shown before', many: '{n} things here you have shown before' }),
+  found: Object.freeze({ one: '1 repeat found', many: '{n} repeats found' }),
   onlyApp: 'Only videos posted from this app are compared.',
   drawings: 'Drawings inside imported videos are not compared yet.',
   makeFirst: 'Make the video first. Until then only the words and the first line on screen are compared.',
