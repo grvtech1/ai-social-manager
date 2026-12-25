@@ -14,9 +14,10 @@ export function stampSize(text, size) {
   return { w: (text.length * ADVANCE + 0.9) * at, h: 1.55 * at, size: at };
 }
 
+const CROWN = 330; // from his eyes up to the top of his hair, with room for his head to move during a take
 // without the app's measurement of him: his head, and everything below it (beard, mic, hands)
 const guessed = (face) => [
-  { x: face.x * 1080 - 250, y: face.y * 1920 - 270, w: 500, h: 620 },
+  { x: face.x * 1080 - 250, y: face.y * 1920 - CROWN, w: 500, h: CROWN + 350 },
   { x: face.x * 1080 - 330, y: face.y * 1920 + 350, w: 660, h: 1920 },
 ];
 
@@ -36,7 +37,7 @@ export function placeStamp({ w, h }, turn, { face, him, zones = [], seed, views 
   const sides = seed & 1 ? [right, left] : [left, right];
   const own = him?.boxes?.length ? him.boxes : guessed(face);
   const seen = views.flatMap(([s, tx, ty]) => own.map((b) => ({ x: (b.x - tx * 1080) / s, y: (b.y - ty * 1920) / s, w: b.w / s, h: b.h / s })));
-  const crown = Math.min(...views.map(([s, , ty]) => (face.y * 1920 - 270 - ty * 1920) / s));
+  const crown = Math.min(...views.map(([s, , ty]) => (face.y * 1920 - CROWN - ty * 1920) / s));
   const head = crown - high / 2 - 8; // just over his head
   const spots = [
     [face.x * 1080, head], ...sides.map((x) => [x, head]), [face.x * 1080, top], ...sides.map((x) => [x, top]),

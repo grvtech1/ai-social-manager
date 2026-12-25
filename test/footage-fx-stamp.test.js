@@ -61,7 +61,7 @@ test('it never lands on the face, the body below it, the captions or the buttons
         placed += 1;
         const [made] = result.parts[0].scene.stamps;
         const box = reach(made);
-        const face = { x: x * 1080 - 250, y: y * 1920 - 270, w: 500, h: 620 };
+        const face = { x: x * 1080 - 250, y: y * 1920 - 330, w: 500, h: 680 }; // hair, with room for his head to move
         const body = { x: x * 1080 - 330, y: y * 1920 + 350, w: 660, h: 1920 };
         for (const keep of [face, body, ...zones]) assert.ok(apart(box, keep), `${word} at ${x},${y} covers ${JSON.stringify(keep)}`);
         assert.ok(box.x >= 0 && box.y >= 0 && box.x + box.w <= 1080 && box.y + box.h <= 1230);
@@ -114,7 +114,7 @@ test('a zoom or snap on the same words never brings his head under the slip', ()
       placed += 1;
       const [made] = part.scene.stamps;
       const slip = reach(made);
-      const head = { x: 540 - 250, y: y * 1920 - 270, w: 500, h: 620 };
+      const head = { x: 540 - 250, y: y * 1920 - 330, w: 500, h: 680 };
       for (let k = made.at; k < part.frames; k += 1) {
         const [s, tx, ty] = cameraAt(part.scene.camera, k, part.scene.room);
         const shown = { x: (head.x - tx * 1080) / s, y: (head.y - ty * 1920) / s, w: head.w / s, h: head.h / s };
@@ -141,4 +141,12 @@ test('the press is around the stamp that is pressing', () => {
   const [s, tx, ty] = viewAt(scene, 44);
   assert.ok(s < 1);
   assert.ok(Math.abs((800 / 1080) * s + tx - 800 / 1080) < 1e-9 && Math.abs((350 / 1920) * s + ty - 350 / 1920) < 1e-9);
+});
+
+test('with little room over his head the slip is smaller, never on his hair and never unreadable', () => {
+  const full = only(plan({ word: 'NEVER' }, {}, { face: { x: 0.5, y: 0.5 } })).scene.stamps[0];
+  const tight = only(plan({ word: 'NEVER' }, {}, { face: { x: 0.5, y: 0.4 } })).scene.stamps[0];
+  assert.ok(tight.box.h < full.box.h);
+  assert.ok(tight.box.h / 1.55 >= 60, `text of ${Math.round(tight.box.h / 1.55)} px`);
+  assert.ok(reach(tight).y + reach(tight).h <= 0.4 * 1920 - 330);
 });

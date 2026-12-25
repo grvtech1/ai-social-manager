@@ -98,6 +98,7 @@ export function front({ track, set, span, clip, seed, given }) {
   };
 }
 
+const SHARES = [1, 0.85, 0.72]; // of the asked text size
 export function stamp({ track, set, span, clip, face, seed, given }) {
   const text = set.word.trim().toUpperCase();
   if (!text) return { refuse: NO_WORD };
@@ -108,7 +109,6 @@ export function stamp({ track, set, span, clip, face, seed, given }) {
   const end = Math.min(next, Math.max(span.end + track.tail, startFrame + track.least));
   if (end - startFrame < LEAST_MARK) return { refuse: HASTY };
 
-  const size = stampSize(text, set.size);
   const turn = (seed & 1 ? 1 : -1) * track.lean * (0.7 + ((seed >>> 1) % 7) / 10);
   // what is on screen with it: the camera moves him, and marked words stay readable
   const up = (given.around ?? []).filter((other) => other.startFrame < end && startFrame < other.startFrame + other.frames).flatMap((other) => other.tracks);
@@ -116,8 +116,16 @@ export function stamp({ track, set, span, clip, face, seed, given }) {
   const views = Array.from({ length: end - startFrame }, (_, k) => cameraAt(cameras, startFrame + k, Infinity));
   const marked = up.filter((t) => t.place === 'front' && t.on === 'screen').flatMap((t) => t.boxes)
     .map(({ x, y, w, h }) => ({ name: 'words', x: x - 8, y: y - 8, w: w + 16, h: h + 16 }));
-  const at = placeStamp(size, turn, { face, him: clip.him, zones: [...(clip.zones ?? []), ...marked], views, seed: seed >>> 4 });
-  if (!at) return { refuse: NO_PLACE };
+  const free = { face, him: clip.him, zones: [...(clip.zones ?? []), ...marked], views, seed: seed >>> 4 };
+  // a smaller slip when the full one finds no room
+  const fitted = SHARES.reduce((found, share) => {
+    if (found) return found;
+    const size = stampSize(text, set.size * share);
+    const at = placeStamp(size, turn, free);
+    return at && { size, at };
+  }, null);
+  if (!fitted) return { refuse: NO_PLACE };
+  const { size, at } = fitted;
   return {
     startFrame,
     frames: end - startFrame,
