@@ -151,7 +151,7 @@ test('after the yes of the Reset question the focus is on a real control', async
   await p.click(word(3));
   await p.click({ reset: '' });
   await p.click({ resetDo: 'go' }, { focused: true });
-  assert.match(p.active(), /^(?:#e-play|\.ln\[data-line="\d+"\] \[data-w\])$/, 'a word of the focused sentence, or Play: never the removed button, never the page');
+  assert.match(p.active(), /^(?:#e-vplay|\.ln\[data-line="\d+"\] \[data-w\])$/, 'a word of the focused sentence, or Play: never the removed button, never the page');
 });
 
 test('Undo and Redo that are off keep the focus (aria-disabled) and a press on them sends nothing', async (t) => {

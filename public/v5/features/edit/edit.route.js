@@ -27,8 +27,12 @@ import { askLeave } from '../calendar/draft.js';
 import { leaveGuard } from '../../../v2/core/leave-guard.js';
 import { docView } from './doc.view.js';
 import { timelineView } from './timeline.view.js';
-import { insertPanelView } from './insert-panel.view.js';
-import { previewView, previewMetaView } from './preview.view.js';
+import { dockView, dockLine } from './dock.view.js';
+import { selectionOf, selectionCommand, stepRange } from './selection.model.js';
+import { selectionBarView } from './selection.view.js';
+import { createPointerSelect } from './pointer-select.js';
+import { foldView } from './fold.view.js';
+import { previewView, previewMetaView, sideView, vplayParts } from './preview.view.js';
 import { IDLE, startHint } from './window.model.js';
 import { windowParts } from './window.view.js';
 import { askWindow } from './edit.window.js';
@@ -71,7 +75,7 @@ export async function mount(view, route) {
   let waiting = 0; // changes asked for and not settled: the page asks before it is left while there is one
   let ui = { tab: 'all', sel: null, focusLine: null, anchor: null, offer: null, docError: '', headError: '', saving: false, cleanupBusy: false, unchanged: false,
     nextStep: 'edit', nextBusy: false, resetBusy: false, staleWords: false, peaks: null, playing: false, upBusy: false, upSay: '', upBad: false, upConsent: false, win: IDLE,
-    fails: [], unsure: false, resetAsk: false, leaveAsk: false, damaged: null, damagedError: '' };
+    fails: [], unsure: false, resetAsk: false, leaveAsk: false, damaged: null, damagedError: '', range: null, foldOpen: false };
   const set = (patch) => { ui = { ...ui, ...patch }; };
   // A step that throws (even while drawing) shows in the head and the steps after it still run.
   const queue = createQueue((err) => {
@@ -111,8 +115,7 @@ export async function mount(view, route) {
     canUndo: s.draft.canUndo || pending.length > 0, // a cut waiting to be saved can be undone once it is
     canRedo: s.draft.canRedo && pending.length === 0, // a new change ends the redo
     cleanup: s.cleanup ? { ...s.cleanup, busy: ui.cleanupBusy, unchanged: ui.unchanged } : null,
-    summary: summaryText(summaryOf(doc), s.aiApplied),
-    play: { label: fmt(E.play, { length: clockText(clock.end) }), playing: ui.playing, off: !s.take?.url },
+    summary: summaryText(summaryOf(doc)),
     next: { step: ui.nextStep, scheduled: s.scheduled, busy: ui.nextBusy, to: nextTarget({ dirty: s.draft.dirty || pending.length > 0, approved: s.approved }) },
     error: ui.headError,
     stale: s.draft.stale,
@@ -132,20 +135,41 @@ export async function mount(view, route) {
   };
   const chips = () => readiness(platformRows({ ...s.rowsInput, media: { ...s.rowsInput.media, durationS: clock.end } }));
   const controls = () => ({ captions: s.captions, place: s.place, mix: s.mix, sound: s.sound }); // editor 3a + 3b
-  const drawMeta = () => into('#e-pmeta', previewMetaView({ length: lengthText(s.take.seconds, clock.end), chips: chips(), ...controls() }));
+  // The side of the player: the length and platform chips, and the "Captions and sound" fold-out (it stays open while he works: the route remembers it).
+  const drawMeta = () => { into('#e-pmeta', previewMetaView({ length: lengthText(s.take.seconds, clock.end), chips: chips() })); into('#e-fold', foldView({ ...controls(), open: ui.foldOpen })); };
+  // The player's one Play button follows the state of the player.
+  const drawPlay = () => {
+    const b = $('#e-vplay');
+    if (!b) return;
+    const p = vplayParts(ui.playing);
+    b.setAttribute('aria-label', p.label);
+    b.innerHTML = String(p.icon);
+  };
   // The transcript is drawn whole the first time and when more than cuts changed; a cut changes just its words, chips, times and counts (the focus, selection and scroll stay).
   const drawDoc = () => {
     const slot = $('#e-doc');
     if (!slot) return;
-    const args = { doc, clock, tab: ui.tab, selected: selected(), focusLine: ui.focusLine, offer: ui.offer, error: ui.docError, locked: s.draft.stale };
+    const args = { doc, clock, tab: ui.tab, selected: selected(), focusLine: ui.focusLine, offer: ui.offer, error: ui.docError, locked: s.draft.stale, after: afterOf(), marked: ui.range ? selectionOf(doc, ui.range).words : [] };
     const ops = docDrawn?.slot === slot ? diffDocView(docDrawn.args, args) : null;
-    if (!(ops && applyOps(slot, ops))) into('#e-doc', docView(doc, args));
+    if (!(ops && applyOps(slot, ops))) {
+      into('#e-doc', docView(doc, args));
+      const k = dockLine(doc, args.selected);
+      if (k !== null) lineActions.focusLine(doc.lines[k].id); // the sentence tools are the chosen sentence's
+      lineActions.draw(); // the slot is new
+    }
     docDrawn = { slot, args };
   };
+  // What sits right under a sentence: the dock of the chosen sentence, and the selection bar under the last selected word.
+  const afterOf = () => {
+    const sel = selected();
+    const k = dockLine(doc, sel);
+    const out = k === null ? {} : { [k]: String(dockView({ doc, selected: sel, notes: s.draft.insertNotes })) };
+    const bar = ui.range ? selectionOf(doc, ui.range) : null;
+    return bar?.mode ? { ...out, [bar.line]: `${selectionBarView(bar)}${out[bar.line] ?? ''}` } : out;
+  };
   const drawTimeline = () => into('#e-tline', timelineView({ doc, seconds: s.take.seconds, takeId: s.take.id, peaks: ui.peaks, selected: selected() }));
-  const drawPanel = () => into('#e-ins', insertPanelView({ doc, clock, selected: selected(), notes: s.draft.insertNotes }));
   const drawPace = () => { if (pace) into('#e-pace', pacingView({ ...pace, ready: Boolean(player) && Boolean(s.take?.proxyUrl ?? s.take?.url), stale: s.draft.stale, ...paceState })); };
-  const drawEdit = () => { drawTop(); drawHead(); drawBands(); drawPace(); drawMeta(); drawDoc(); drawTimeline(); drawPanel(); lineActions.draw(); };
+  const drawEdit = () => { drawTop(); drawHead(); drawBands(); drawPace(); drawMeta(); drawDoc(); drawTimeline(); };
   // Preview this section changes in parts: the same button (busy = aria-disabled, so it keeps the focus), the same status
   // line (only its words, so a screen reader reads each one) and the section, redrawn only when the section changes.
   let winDrawn = { box: null, key: '' };
@@ -170,7 +194,7 @@ export async function mount(view, route) {
     showPending();
   };
   // A cut, or a restore, shows at once; the page parts that depend on the cuts are drawn from the shown document.
-  const drawShown = () => { drawHead(); drawMeta(); drawDoc(); drawTimeline(); drawPanel(); };
+  const drawShown = () => { drawHead(); drawMeta(); drawDoc(); drawTimeline(); };
   const playhead = (t) => {
     const pct = s.take.seconds > 0 ? `${Math.min(100, (t / s.take.seconds) * 100)}%` : '0%';
     $('#e-ph')?.setAttribute('x1', pct);
@@ -194,7 +218,8 @@ export async function mount(view, route) {
     rebuild();
     const first = doc.words.find((w) => w.kept);
     const poster = s.take.seconds > 0 ? `/api/takes/${encodeURIComponent(s.take.id)}/frame?t=${Math.round((first?.start ?? 0) * 10) / 10}` : null;
-    into('#e-preview', previewView({ url: s.take.proxyUrl ?? s.take.url, poster, length: lengthText(s.take.seconds, clock.end), chips: chips(), ...controls(), playing: false }));
+    into('#e-preview', previewView({ url: s.take.proxyUrl ?? s.take.url, poster, playing: false }));
+    into('#e-side', sideView({ length: lengthText(s.take.seconds, clock.end), chips: chips(), ...controls(), open: ui.foldOpen }));
     drawWin();
     if (!ui.sel) {
       // The panel opens on the first insert, else the first sentence, so its look buttons are in view at once.
@@ -214,7 +239,7 @@ export async function mount(view, route) {
     playerStop = new AbortController();
     const bindingSignal = playerStop.signal;
     if (video) {
-      player = createPlayer({ video, spans: () => playSpans(doc, clock.pace), onTime: playhead, onState: (playing) => { set({ playing }); if (playing) lineActions.close(); if (here()) drawHead(); }, signal: playerStop.signal });
+      player = createPlayer({ video, spans: () => playSpans(doc, clock.pace), onTime: playhead, onState: (playing) => { set({ playing }); if (playing) lineActions.close(); if (here()) drawPlay(); }, signal: playerStop.signal });
       // Seeking his phone's originals is slow: the light copy takes over once the server has made it.
       if (!s.take.proxyUrl) watchProxy({ takeId: s.take.id, ask: calls.proxy, use: (url) => swapSource(video, url, bindingSignal), signal: bindingSignal });
     }
@@ -415,7 +440,7 @@ export async function mount(view, route) {
     return true;
   };
   // The real control the focus goes to when a button that had it goes away (Retry, Dismiss, the yes of the Reset question): the focused sentence's first word, else Play.
-  const sensibleFocus = () => ($(`.ln[data-line="${ui.focusLine}"] [data-w]`) ?? $('#e-play'))?.focus({ preventScroll: true });
+  const sensibleFocus = () => ($(`.ln[data-line="${ui.focusLine}"] [data-w]`) ?? $('#e-vplay'))?.focus({ preventScroll: true });
   const retryFailed = (button) => {
     const tasks = ui.fails.filter((f) => f.task).map((f) => f.task);
     if (!tasks.length) return;
@@ -479,7 +504,7 @@ export async function mount(view, route) {
     const ins = line.inserts[0] ? doc.inserts[line.inserts[0] - 1] : null;
     set({ focusLine: k, sel: ins ? { insertFrom: ins.fromWord } : { line: k } });
     lineActions.focusLine(line.id);
-    drawDoc(); drawTimeline(); drawPanel();
+    drawDoc(); drawTimeline();
   };
   // Keep independent words and ranges usable while a change saves. Louder and Quieter are never locked: each press is one step.
   view.addEventListener('click', (ev) => {
@@ -505,6 +530,21 @@ export async function mount(view, route) {
     return clickEdit(ev, t);
   }, { signal: stop.signal });
 
+  // The bar over a drag's words: Cut / Keep sends ONE command for all of them (so one Undo takes it back); Clear puts the selection away.
+  function selectionPress(what) {
+    const range = ui.range;
+    set({ range: null });
+    if (what === 'go' && range) wordStep(() => selectionCommand(doc, range)); else drawDoc();
+    if (range) $(`[data-w="${range.to}"]`)?.focus({ preventScroll: true });
+  }
+  const select = (range) => { set({ range, anchor: range?.from ?? ui.anchor }); drawDoc(); if (range) $(`[data-w="${range.to}"]`)?.focus({ preventScroll: true }); };
+  const dragging = createPointerSelect({
+    root: view,
+    onMove: (range) => { for (const w of view.querySelectorAll?.('.tx .w.sel') ?? []) w.classList.remove('sel'); for (const i of selectionOf(doc, range).words) $(`.tx [data-w="${i}"]`)?.classList.add('sel'); },
+    onDone: (range) => select(selectionOf(doc, range).mode ? range : null),
+    signal: stop.signal,
+  });
+
   function clickEdit(ev, t) {
     const d = t.dataset;
     if (lineActions.click(d)) return;
@@ -515,15 +555,17 @@ export async function mount(view, route) {
       return;
     }
     if ('pdismiss' in d) return keepHint(d.pdismiss, d.reason);
+    if (d.sel) return selectionPress(d.sel);
     if ('w' in d) {
       const i = Number(d.w);
+      if (ui.range) set({ range: null });
       const anchor = ui.anchor;
       const range = ev.shiftKey && anchor !== null;
       set({ focusLine: doc.words[i]?.line ?? ui.focusLine, anchor: range ? anchor : i });
       return wordStep(() => (range ? rangeCommand(doc, anchor, i) : toggleWord(doc, i)));
     }
     if (d.offer) { const offer = ui.offer; set({ offer: null }); if (d.offer === 'drop' && offer) return send(offer.command); else drawDoc(); return; }
-    if ('ins' in d) { const ins = doc.inserts[Number(d.ins) - 1]; if (ins) { set({ sel: { insertFrom: ins.fromWord }, focusLine: doc.words[ins.fromWord]?.line ?? null }); drawDoc(); drawTimeline(); drawPanel(); } return; }
+    if ('ins' in d) { const ins = doc.inserts[Number(d.ins) - 1]; if (ins) { set({ sel: { insertFrom: ins.fromWord }, focusLine: doc.words[ins.fromWord]?.line ?? null }); drawDoc(); drawTimeline(); } return; }
     if ('goline' in d) return chooseLine(Number(d.goline));
     if (d.tab) { set({ tab: d.tab }); drawDoc(); $(`[data-tab="${d.tab}"]`)?.focus(); return; }
     if (d.look) {
@@ -578,6 +620,9 @@ export async function mount(view, route) {
     if (here() && s?.mode !== 'ready') showStatePage();
   }, { signal: stop.signal });
 
+  // `toggle` does not bubble: the fold-out is drawn again with every cut, so the page remembers whether it is open.
+  view.addEventListener('toggle', (ev) => { if (ev.target?.classList?.contains('efold')) set({ foldOpen: ev.target.open === true }); }, { signal: stop.signal, capture: true });
+
   // Esc closes a modal dialog by itself; the question is answered "Cancel" instead, so the page and the dialog agree (as on the Record screen).
   view.addEventListener('cancel', (ev) => {
     if (ev.target.id === 'e-reset-dialog') { ev.preventDefault(); stayReset(); }
@@ -588,6 +633,8 @@ export async function mount(view, route) {
   document.addEventListener('keydown', (ev) => {
     if (!here() || !doc || ev.isComposing || ev.altKey || ui.resetAsk || ui.leaveAsk) return; // behind the open Reset question no key acts
     if (ev.key === 'Escape' && ui.nextStep === 'warn') { ev.preventDefault(); keepEditing(); return; }
+    if (ev.key === 'Escape' && ui.range) { ev.preventDefault(); dragging.cancel(); select(null); return; }
+    if (ev.key === 'Escape') { const open = $('.emore[open]'); if (open) { ev.preventDefault(); open.removeAttribute('open'); open.querySelector('summary')?.focus(); return; } }
     if (ev.target.closest?.('input, textarea, select, [contenteditable="true"]')) return;
     const ctrl = ev.ctrlKey || ev.metaKey;
     if (ctrl && (ev.key === 'z' || ev.key === 'Z')) { ev.preventDefault(); if (!ev.repeat) travel(ev.shiftKey ? 'redo' : 'undo'); return; }
@@ -595,6 +642,15 @@ export async function mount(view, route) {
     if (ev.key === ' ') {
       if (ev.target.closest?.(OWN_SPACE)) return; // a focused word or button: Space presses it (Tab + Space cuts a word)
       ev.preventDefault(); lineActions.close(); player?.toggle(); return;
+    }
+    if (ev.shiftKey && (ev.key === 'ArrowRight' || ev.key === 'ArrowLeft')) {
+      const here0 = ev.target.closest?.('[data-w]');
+      const start = ui.range ?? (here0 ? { from: Number(here0.dataset.w), to: Number(here0.dataset.w) } : null);
+      if (!start) return;
+      ev.preventDefault();
+      const moved = stepRange(doc, start, ev.key === 'ArrowRight' ? 1 : -1);
+      select(selectionOf(doc, moved).mode ? moved : null);
+      return;
     }
     if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
       const lines = visibleLines(doc, ui.tab).filter((l) => l.kind !== 'retake');

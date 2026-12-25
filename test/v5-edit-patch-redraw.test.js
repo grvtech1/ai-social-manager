@@ -101,7 +101,7 @@ const drawOf = (a) => makePage(String(docView(a.doc, a)));
 
 function chain(seed, step) {
   const rnd = seeded(seed);
-  const view = { tab: pick(rnd, ['all', 'all', 'cuts', 'inserts']), selected: pick(rnd, [null, { line: 0 }, { line: 1 }, { insert: 1 }, { insert: 2 }]), offer: null, error: '', locked: false };
+  const view = { tab: pick(rnd, ['all', 'all', 'cuts', 'inserts']), selected: pick(rnd, [null, { line: 0 }, { line: 1 }, { insert: 1 }, { insert: 2 }]), offer: null, error: '', locked: false, after: pick(rnd, [{}, {}, { 0: '<div class="edock">dock</div>' }]), marked: pick(rnd, [[], [], [3, 4]]) };
   const mk = (doc, focusLine) => ({ ...view, doc, clock: outputClock(doc, { rules: RULES, speed: 1 }), focusLine });
   let shown = mk(step.first(rnd), 0);
   const page = drawOf(shown);

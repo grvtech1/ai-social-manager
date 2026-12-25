@@ -9,7 +9,7 @@ import { resetDialogView } from '../public/v5/features/edit/reset-dialog.view.js
 const E = STRINGS.edit;
 const noStyle = (s) => assert.doesNotMatch(String(s), /\sstyle\s*=/i, 'no style attribute');
 const count = (s, re) => (String(s).match(re) ?? []).length;
-const head = (over = {}) => String(editHeadView({ summary: 'Ready', play: { label: 'Play' }, ...over }));
+const head = (over = {}) => String(editHeadView({ summary: 'Ready', ...over }));
 
 test('the head has Undo and Redo as real buttons, aria-disabled (so they keep the focus) when there is nothing to undo or redo, and still one main button', () => {
   const off = head();

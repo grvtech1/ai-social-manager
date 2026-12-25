@@ -20,7 +20,7 @@ export function createLineActions({getState,select,request,save,queue,stopMain,s
     if(offeredRev!==null&&offeredRev!==state.draft.rev){candidates=[];suggestions=[];offeredRev=null;close();}
     const entries=state.draft.history.filter(h=>h.applied);
     const history=entries.filter(h=>h.kind==='line-cut'&&h.summary?.id&&!entries.some(l=>l.kind==='line-cut-undo'&&l.summary?.id===h.summary.id)).map(h=>h.summary);
-    slot.innerHTML=state.recording&&lineId?String(lineActionsView({lines:lines(),lineId,candidates,suggestions,history,busy,locked:state.draft.stale,message})):'';
+    slot.innerHTML=state.recording&&lineId?String(lineActionsView({lines:lines(),lineId,candidates,suggestions,history,busy,locked:state.draft.stale,message,open:select('#e-audition')?.hidden===false})):'';
   }
   function cancelOffers(){close();candidates=[];suggestions=[];offeredRev=null;message='';draw();}
   function focusLine(id){

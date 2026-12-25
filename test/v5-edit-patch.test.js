@@ -160,3 +160,18 @@ test('a word that is plain text (an older version: locked) has no aria-pressed t
   assert.equal('aria-pressed' in w.attrs, false);
   assert.equal(w.classList.has('cut'), true);
 });
+
+test('the dock, the selection bar and the marked words are part of what is drawn: when one changes the transcript is drawn whole, not patched (S4)', () => {
+  const next = args(predict(FIX, cut([one(4)])));
+  assert.ok(Array.isArray(diffDocView({ ...A, after: { 0: 'x' }, marked: [] }, { ...next, after: { 0: 'x' }, marked: [] })), 'the same dock and marks: patched');
+  assert.equal(diffDocView({ ...A, after: { 0: 'x' } }, { ...next, after: { 0: 'y' } }), null, 'a dock that differs');
+  assert.equal(diffDocView({ ...A, after: {} }, { ...next, after: { 2: 'bar' } }), null, 'a bar that appears');
+  assert.equal(diffDocView({ ...A, marked: [3] }, { ...next, marked: [3, 4] }), null, 'more words marked');
+});
+
+test('marked words are drawn with the sel class; a dock under the chosen sentence goes in the same markup (S4)', () => {
+  const out = String(docView(FIX, { tab: 'all', clock: A.clock, selected: null, focusLine: 0, marked: [3, 4] }));
+  assert.match(out, /class="w sel" data-w="3"/);
+  assert.match(out, /class="w sel" data-w="4"/);
+  assert.doesNotMatch(out, /class="w sel" data-w="5"/);
+});

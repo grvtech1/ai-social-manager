@@ -3,7 +3,7 @@
 // selection and the scroll stay where they are, and a 700-word transcript does not become 700 new buttons for one click.
 //   diffDocView(prev, next) -> [ops] | null     pure; null = something else changed too (or nothing was drawn before): draw it whole, as docView does
 //   applyOps(slot, ops) -> boolean              touches the page only when every element the ops need is there; false = nothing was changed, draw it whole
-// `prev` and `next` are what docView gets: { doc, clock, tab, selected, focusLine, offer, error, locked }.
+// `prev` and `next` are what docView gets: { doc, clock, tab, selected, focusLine, offer, error, locked, after, marked }.
 import { STRINGS, fmt } from '../../strings/en.js';
 import { visibleLines } from './doc.model.js';
 import { lineTime, clockText } from './clock.model.js';
@@ -40,6 +40,7 @@ const timeOf = (a, line) => clockText(lineTime(a.doc, a.clock, line));
 export function diffDocView(prev, next) {
   if (!prev || !next) return null;
   if (prev.tab !== next.tab || prev.offer !== next.offer || prev.error !== next.error || prev.locked !== next.locked || !same(prev.selected, next.selected)) return null;
+  if (!same(prev.after ?? {}, next.after ?? {}) || !same(prev.marked ?? [], next.marked ?? [])) return null; // the dock, the selection bar and the marked words are drawn with the sentences
   const p = prev.doc;
   const n = next.doc;
   if (!sameStructure(p, n)) return null;

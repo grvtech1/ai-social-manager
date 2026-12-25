@@ -10,16 +10,18 @@ import { stageTrackView } from '../post/post.view.js';
 import { chipOf } from './status.model.js';
 import { statusView } from './status.view.js';
 import { pageOf } from './kind.model.js';
+import { moreView } from './more.view.js';
 
 const E = STRINGS.edit;
 const EDIT_STAGE = 2; // Script, Make or Record, Edit, Check, Post
 const UPLOAD_TYPES = 'video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm'; // what the server takes for a take_video
 
-/** The head's sentence: the AI's when its first pass is in the edit, his own otherwise. */
-export function summaryText({ cuts, seconds, inserts }, ai) {
+/** The head's sentence: what is true now, whoever made the cuts (the AI pass, or him): how many cuts, how much shorter, and the inserts. */
+export function summaryText({ cuts, seconds, inserts }) {
   const c = cuts === 1 ? E.cutsOne : fmt(E.cutsMany, { n: cuts });
   const n = inserts === 1 ? E.insertsOne : fmt(E.insertsMany, { n: inserts });
-  const template = ai ? (inserts ? E.aiSummary : E.aiSummaryCuts) : (inserts ? E.ownSummary : E.ownSummaryCuts);
+  const none = cuts === 0 && !seconds;
+  const template = none ? (inserts ? E.summaryNoneInserts : E.summaryNone) : (inserts ? E.summaryCutsInserts : E.summaryCuts);
   return `${fmt(template, { cuts: c, seconds, inserts: n })} ${E.howTo}`;
 }
 
@@ -51,16 +53,15 @@ function cleanupButton(step, stale, reason) {
 const travelButton = (step, label, name, off) => html`<button type="button" class="btn" id="e-${step}" data-travel="${step}"${off ? html` aria-disabled="true"` : ''}>${icon(name, { small: true })}${label}</button>`;
 
 /**
- * Show only a recording's cleanup action. No-op feedback is local to the current revision.
+ * Undo, Redo, the one main button (Next) and More (a recording's cleanup action, with its reason). No-op feedback is local to the current revision.
  */
-export function editHeadView({ summary, cleanup, play = {}, next = {}, error = '', stale = false, finishedVideo = false, canUndo = false, canRedo = false }) {
+export function editHeadView({ summary, cleanup, next = {}, error = '', stale = false, finishedVideo = false, canUndo = false, canRedo = false }) {
   const reason = stale ? E.resetFirst : cleanup ? cleanupWhy(cleanup) : '';
   const action = cleanup ? cleanupButton(cleanup, stale, reason) : '';
   const result = cleanup?.unchanged ? {} : cleanup?.canUndo ? cleanup.summary : null;
-  const playBtn = html`<button type="button" class="btn" id="e-play"${play.off ? html` disabled` : ''}>${icon(play.playing ? 'pause' : 'play', { small: true })}${play.playing ? E.pause : play.label}</button>`;
   const nextBtn = html`<button type="button" class="btn k" id="e-next"${finishedVideo ? html` aria-describedby="e-finished"` : ''}${next.busy || next.off || stale ? html` disabled` : ''}>${next.busy ? E.saving : next.to === 'post' ? E.nextPost : E.next}${icon('arrow', { small: true })}</button>`;
   return html`<section class="phead ehead"><div class="hl"><h1>${E.heading}</h1><p class="line" role="status">${result ? cleanupText(result) : summary}</p></div>
-<div class="acts"><div class="row">${travelButton('undo', E.undo, 'undo', stale || !canUndo)}${travelButton('redo', E.redo, 'redo', stale || !canRedo)}${action}${playBtn}${nextBtn}</div>${reason ? html`<p class="why" id="e-cleanup-why">${reason}</p>` : ''}${finishedVideo ? html`<p class="why" id="e-finished">${E.finishedVideo}</p>` : ''}${next.step === 'warn' ? confirmView(next.scheduled) : ''}${error ? html`<p class="say bad" role="alert">${error}</p>` : ''}</div></section>`;
+<div class="acts"><div class="row">${travelButton('undo', E.undo, 'undo', stale || !canUndo)}${travelButton('redo', E.redo, 'redo', stale || !canRedo)}${nextBtn}${moreView({ items: action ? [action] : [], note: reason ? html`<p class="why" id="e-cleanup-why">${reason}</p>` : '' })}</div>${finishedVideo ? html`<p class="why" id="e-finished">${E.finishedVideo}</p>` : ''}${next.step === 'warn' ? confirmView(next.scheduled) : ''}${error ? html`<p class="say bad" role="alert">${error}</p>` : ''}</div></section>`;
 }
 
 /** A reason from the server ends with a full stop before the next sentence ("…3.0 GB free" has none). */
@@ -107,8 +108,8 @@ export function statePageView({ mode, kind = 'recording', reason = '', busy = fa
 /** The Edit screen's frame (the route fills each slot). With `pace` (the pacing switch is on) one more slot, #e-pace, sits right under the notice bands. */
 export const editSkeleton = ({ pace = false } = {}) => String(html`<div class="wrap edit-page"><div id="e-top"></div><div id="e-head"></div><div id="e-bands"></div>${pace ? html`<div id="e-pace"></div>` : ''}
 <div class="egrid"><aside class="epv" id="e-preview" aria-label="${E.preview}"></aside>
-<section class="box edoc"><div id="e-line-actions"></div><div id="e-audition" hidden><video id="e-audition-video" class="screen" playsinline preload="none"></video></div><div id="e-doc"></div><div id="e-tline"></div></section>
-<aside class="box eins" id="e-ins" aria-label="${E.showOver}"></aside></div><div id="e-dialog"></div></div>`);
+<section class="box edoc"><div id="e-audition" hidden><video id="e-audition-video" class="screen" playsinline preload="none"></video></div><div id="e-doc"></div><div id="e-tline"></div></section>
+<aside class="eside" id="e-side"></aside></div><div id="e-dialog"></div></div>`);
 
 /** A saved draft the server cannot read (409 with details { rev, resettable }): Reset is offered, behind the same question, never a dead end. */
 export const unreadablePageView = ({ busy = false, error = '', reloadOnly = false } = {}) => html`<div class="wrap edit-page"><div class="board-state estate">${reloadOnly ? html`<span><b>${E.resetOpenFailed}</b></span><button type="button" class="btn k" data-reload${busy ? html` disabled` : ''}>${busy ? E.opening : E.reload}</button>` : html`<span><b>${E.unreadable}</b> ${E.unreadableWhy}</span><button type="button" class="btn k" data-reset${busy ? html` disabled` : ''}>${busy ? E.resetting : E.reset}</button>`}<a class="btn" href="#/videos">${E.back}</a>${error ? html`<p class="say bad" role="alert">${error}</p>` : ''}</div><div id="e-dialog"></div></div>`;

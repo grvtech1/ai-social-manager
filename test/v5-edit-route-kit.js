@@ -167,10 +167,14 @@ export async function open(t, over = {}) {
       await settle();
       return target;
     },
-    key: async (key, { ctrl = false, shift = false, repeat = false } = {}) => {
-      keys.emit('keydown', { key, ctrlKey: ctrl, shiftKey: shift, repeat, target: { closest: () => null }, preventDefault() {} });
+    /** `word`: the key goes to the button of that word (the focus is on it). */
+    key: async (key, { ctrl = false, shift = false, repeat = false, word = null } = {}) => {
+      const target = { closest: (sel) => (word !== null && String(sel).includes('data-w') ? { dataset: { w: String(word) } } : null) };
+      keys.emit('keydown', { key, ctrlKey: ctrl, shiftKey: shift, repeat, target, preventDefault() {} });
       await settle();
     },
+    /** The "Captions and sound" fold-out is opened or closed by him (the `toggle` event does not bubble: the route listens in the capture phase). */
+    toggleFold: async (open) => { view.emit('toggle', { target: { classList: { contains: (c) => c === 'efold' }, open } }); await settle(); },
     ctrlZ: async ({ shift = false, repeat = false } = {}) => {
       keys.emit('keydown', { key: shift ? 'Z' : 'z', ctrlKey: true, shiftKey: shift, repeat, target: { closest: () => null }, preventDefault() {} });
       await settle();

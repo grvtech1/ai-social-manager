@@ -11,7 +11,7 @@ import { outputClock } from '../public/v5/features/edit/clock.model.js';
 import { docView } from '../public/v5/features/edit/doc.view.js';
 import { timelineView } from '../public/v5/features/edit/timeline.view.js';
 import { insertPanelView } from '../public/v5/features/edit/insert-panel.view.js';
-import { previewView } from '../public/v5/features/edit/preview.view.js';
+import { previewView, vplayParts } from '../public/v5/features/edit/preview.view.js';
 import { editTopView, editHeadView, bandsView, statePageView, summaryText, editSkeleton } from '../public/v5/features/edit/edit.view.js';
 import { pacingView } from '../public/v5/features/edit/pacing.view.js';
 import { takeTimeAt, keepFailure, seekTimeFor } from '../public/v5/features/edit/pacing.model.js';
@@ -152,14 +152,15 @@ test('previewView: his take (own files only), the length before and after cuts, 
   assert.doesNotMatch(String(previewView({ url: '/files/uploads/a.mp4', poster: 'https://evil.example/p.jpg', chips: { ready: '', fixes: [] } })), /poster=/);
 });
 
-test('only Play and Next are available outside a recording: Next leads to Check, or straight to Post for an unchanged video that was approved', () => {
-  const out = String(editHeadView({ summary: 'Ready', play: { label: 'Play' } }));
+test('the head holds Undo, Redo, one main button and More, nothing else: Next leads to Check, or straight to Post for an unchanged video that was approved', () => {
+  const out = String(editHeadView({ summary: 'Ready' }));
   assert.match(out, /<h1[^>]*>Your edit is ready<\/h1>/);
-  assert.match(out, /id="e-play"[^>]*>.*Play/s);
+  assert.doesNotMatch(out, /id="e-play"/, 'the player has the one Play button');
+  assert.doesNotMatch(out, /e-cleanup|<details/, 'no More menu when there is nothing in it');
   assert.match(out, /id="e-next"[^>]*>.*Next: Check/s);
   assert.match(String(editHeadView({ summary: 'Ready', play: { label: 'Play' }, next: { to: 'post' } })), /id="e-next"[^>]*>.*Next: Post/s);
   assert.doesNotMatch(out, /Next: Post/);
-  assert.doesNotMatch(out, /e-run-ai|e-undo-ai|e-cleanup/);
+  assert.doesNotMatch(out, /e-run-ai|e-undo-ai/);
   noStyle(out);
 });
 
@@ -183,11 +184,14 @@ test('editHeadView: the "needs a new OK" step before saving an approved or sched
   assert.doesNotMatch(approvedOnly, /scheduled post/);
 });
 
-test('summaryText: the AI sentence when the AI pass is in the edit, his own otherwise; singulars; no "0 inserts"', () => {
-  assert.equal(summaryText({ cuts: 3, seconds: 2.2, inserts: 2 }, true), `AI cut 3 pauses and fillers (2.2 s) and added 2 inserts over your talk. ${E.howTo}`);
-  assert.equal(summaryText({ cuts: 1, seconds: 0.3, inserts: 0 }, true), `AI cut 1 pause or filler (0.3 s). ${E.howTo}`);
-  assert.equal(summaryText({ cuts: 1, seconds: 0.4, inserts: 1 }, false), `Your edit: 1 pause or filler cut (0.4 s) and 1 insert over your talk. ${E.howTo}`);
-  assert.equal(summaryText({ cuts: 0, seconds: 0, inserts: 0 }, false), `Your edit: 0 pauses and fillers cut (0 s). ${E.howTo}`);
+test('summaryText says what is true, whoever made the cuts: the number of cuts and how much shorter; singulars; nothing cut; inserts only when there are some', () => {
+  assert.equal(summaryText({ cuts: 5, seconds: 1.8, inserts: 0 }), `5 cuts, 1.8 s shorter. ${E.howTo}`);
+  assert.equal(summaryText({ cuts: 1, seconds: 0.3, inserts: 0 }), `1 cut, 0.3 s shorter. ${E.howTo}`);
+  assert.equal(summaryText({ cuts: 3, seconds: 2.2, inserts: 2 }), `3 cuts, 2.2 s shorter, and 2 inserts over your talk. ${E.howTo}`);
+  assert.equal(summaryText({ cuts: 1, seconds: 0.4, inserts: 1 }), `1 cut, 0.4 s shorter, and 1 insert over your talk. ${E.howTo}`);
+  assert.equal(summaryText({ cuts: 0, seconds: 0, inserts: 0 }), `Nothing is cut yet. ${E.howTo}`);
+  assert.equal(summaryText({ cuts: 0, seconds: 0, inserts: 2 }), `Nothing is cut yet, and 2 inserts over your talk. ${E.howTo}`);
+  assert.doesNotMatch(summaryText({ cuts: 5, seconds: 1.8, inserts: 0 }, true), /pauses and fillers|AI cut|Your edit:/, 'never claims who made the cuts or what kind they are');
 });
 
 test('bandsView and statePageView: each state in plain words with a visible action', () => {
@@ -222,7 +226,6 @@ test('a stale draft (older version): words are plain text, Clean up and Next: Po
   const head = String(editHeadView({ summary: '', cleanup: { canRun: true }, play: { label: 'Play' }, next: { step: 'edit' }, stale: true }));
   assert.match(head, /id="e-cleanup"[^>]*disabled/);
   assert.match(head, /id="e-next"[^>]*disabled/);
-  assert.doesNotMatch(head, /id="e-play"[^>]*disabled/);
   assert.match(head, /Reset the edit first: it was made on an older version\./);
   assert.doesNotMatch(String(editHeadView({ summary: '', cleanup: { canRun: true }, play: { label: 'Play' }, next: { step: 'edit' } })), /id="e-next"[^>]*disabled/);
   noStyle(words);
@@ -485,4 +488,29 @@ test('editHeadView: a finished video says next to the save button that an edit r
   assert.match(out, /<p class="why" id="e-finished">This is a finished video\. Saving an edit replaces it with a new video made by the app\.<\/p>/);
   assert.match(out, /id="e-next" aria-describedby="e-finished"/);
   assert.doesNotMatch(head({}), /e-finished/);
+});
+
+test('More: a closed menu in the head with Clean up my recording (and its reason) inside; the visible buttons of the head are Undo, Redo, Next and More', () => {
+  const out = String(editHeadView({ summary: 'Ready', cleanup: { canRun: true }, canUndo: true }));
+  const row = /<div class="row">([\s\S]*?)<\/div>\s*(?:<p|<\/div>)/.exec(out)?.[1] ?? out;
+  const buttonsOutsideMore = [...out.replace(/<details[\s\S]*?<\/details>/, '').matchAll(/<button[^>]*id="(e-[a-z]+)"/g)].map((m) => m[1]);
+  assert.deepEqual(buttonsOutsideMore, ['e-undo', 'e-redo', 'e-next']);
+  assert.match(out, /<details class="emore">\s*<summary class="btn">More<\/summary>/);
+  assert.doesNotMatch(out, /<details[^>]*\sopen/, 'closed');
+  const menu = /<details[\s\S]*?<\/details>/.exec(out)[0];
+  assert.match(menu, /id="e-cleanup"[^>]*>[\s\S]*Clean up my recording/);
+  assert.ok(row.length > 0);
+  noStyle(out);
+  const why = String(editHeadView({ summary: 'Ready', cleanup: { canRun: false } }));
+  assert.match(/<details[\s\S]*?<\/details>/.exec(why)[0], /id="e-cleanup-why"/, 'the reason a button is off sits in the menu with it');
+  assert.match(String(editHeadView({ summary: 'Ready', cleanup: { applied: true, canUndo: true, summary: { wordsCut: 2 } } })), /<details[\s\S]*Undo clean up[\s\S]*<\/details>/);
+});
+
+test('the one Play button of the player says Play or Pause by the state of the player (the head no longer has one)', () => {
+  assert.deepEqual(Object.keys(vplayParts(false)), ['label', 'icon']);
+  assert.equal(vplayParts(false).label, E.playVideo);
+  assert.equal(vplayParts(true).label, E.pause);
+  assert.notEqual(String(vplayParts(true).icon), String(vplayParts(false).icon));
+  const drawn = String(previewView({ url: '/files/uploads/a.mp4', chips: { ready: '', fixes: [] }, playing: true }));
+  assert.match(drawn, new RegExp(`id="e-vplay" aria-label="${E.pause}"`));
 });
