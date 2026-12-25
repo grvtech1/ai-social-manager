@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { startKit, skip, click, intercept, okJson, errorJson, textOf, count, rectOf, sleep } from './v5-ui3-browser-kit.mjs';
+import { startKit, skip, click, intercept, okJson, errorJson, textOf, count, rectOf, sleep, type } from './v5-ui3-browser-kit.mjs';
 import { ownIdea } from '../public/v5/features/ideas/forms.model.js';
 import { defaultSettings } from '../src/core/settings.js';
 
@@ -173,12 +173,10 @@ test('Ideas in a real browser: the board, the open story, the other views, keybo
     }
   });
 
-  await t.test('drafts and sources: open the own-idea form, approve one, ask before removing', async () => {
+  await t.test('drafts and sources: his own card beside the drafts, approve one, ask before removing', async () => {
     await open('drafts', `!!document.querySelector('[data-act="approve"]')`);
-    await click(page, '[data-act="own"]');
-    await page.wait(`!!document.querySelector('form[data-form="own"]')`);
-    await shot('drafts-own-1440');
-    await click(page, '[data-act="own-close"]');
+    const [mine, list] = [await rectOf(page, '.id-drafts .own'), await rectOf(page, '.id-drafts .slips')];
+    assert.ok(mine.x >= list.x + list.w, 'the blank card stands to the right of the drafts');
     await click(page, '[data-act="approve"][data-id="d1"]');
     await page.wait(`!document.querySelector('[data-act="approve"][data-id="d1"]')`);
     await open('sources', `!!document.querySelector('[data-act="remove"]')`);
@@ -187,6 +185,82 @@ test('Ideas in a real browser: the board, the open story, the other views, keybo
     await shot('sources-remove-1440');
     await click(page, '[data-act="remove-no"]');
     assert.equal(page.writes().filter(([m]) => m === 'DELETE').length, 0);
+  });
+
+  const tabLink = (view) => (view === 'today' ? '.id-tabs a[href="#/ideas"]' : `.id-tabs a[href="#/ideas?view=${view}"]`);
+  const search = 'input[name="q"]';
+
+  await t.test('by real clicks: the four other tabs, and Back keeps the typed search and the Undo', async () => {
+    await open('today', READY);
+    await click(page, `${CUT('i4')} [data-act="nfm"]`);
+    await page.wait(`!!document.querySelector('[data-act="drop"]')`);
+    await click(page, '[data-act="drop"][data-reason="Old news"]');
+    await page.wait(`!!document.querySelector('[data-act="undo"]')`);
+    await click(page, tabLink('topics'));
+    await page.wait(`!!document.querySelector('.row-topic')`);
+    const all = await count(page, '.row-topic');
+    await click(page, search);
+    await type(page, 'Kettle');
+    await page.wait(`document.querySelectorAll('.row-topic').length < ${all}`);
+    await click(page, tabLink('trending'));
+    await page.wait(`!!document.querySelector('[data-act="look"]') && !!document.querySelector('[data-act="topic"]')`);
+    await page.evalJs('history.back()');
+    await page.wait(`!!document.querySelector('.row-topic')`);
+    assert.equal(await page.evalJs(`document.querySelector('${search}').value`), 'Kettle', 'the search is still typed');
+    assert.equal(await count(page, '.row-topic'), 1, 'and still applied');
+    await click(page, '[data-act="undo"]');
+    await page.wait(`!document.querySelector('[data-act="undo"]')`);
+    assert.equal(posts('/dismiss').length, 0, 'undone: never sent');
+    await click(page, tabLink('sources'));
+    await page.wait(`!!document.querySelector('.row-src')`);
+    await click(page, tabLink('channels'));
+    await page.wait(`!!document.querySelector('[data-act="use"]')`);
+  });
+
+  await t.test('All topics: after a row is removed the focus is on the next row', async () => {
+    await open('topics', `!!document.querySelector('.row-topic')`);
+    await click(page, '.row-topic[data-story="i7"] [data-act="nfm"]');
+    await page.wait(`!!document.querySelector('[data-act="drop"]')`);
+    await click(page, '[data-act="drop"][data-reason="Old news"]');
+    await page.wait(`!document.querySelector('.row-topic[data-story="i7"]')`);
+    assert.ok(await page.evalJs(`Boolean(document.activeElement?.closest('[data-story]'))`), 'the focus stays in the list');
+    await click(page, '[data-act="undo"]');
+    await page.wait(`!!document.querySelector('.row-topic[data-story="i7"]')`);
+  });
+
+  await t.test('a double click acts once, and from story to story Close goes back to the list', async () => {
+    await open('today', READY);
+    const kept = () => page.evalJs(`JSON.parse(localStorage.getItem(Object.keys(localStorage).find((k) => /later/i.test(k))) ?? '[]').length`);
+    const before = await kept().catch(() => 0);
+    const selector = `${CUT('i3')} [data-act="later"]`;
+    await page.evalJs(`document.querySelector(${q(selector)}).scrollIntoView({ block: 'center' })`);
+    await settle();
+    const box = await rectOf(page, selector);
+    const at = { x: box.x + box.w / 2, y: box.y + box.h / 2, button: 'left', clickCount: 1 };
+    for (const type of ['mousePressed', 'mouseReleased', 'mousePressed', 'mouseReleased']) await page.send('Input.dispatchMouseEvent', { type, ...at });
+    await settle();
+    assert.equal(await kept(), before + 1);
+    await open('today', READY);
+    await click(page, '.cut-lead h2 a');
+    await page.wait(`!!document.querySelector('dialog.id-sheet[open] #sheet-h')`);
+    // a link to another story, as "Other stories" has
+    await page.evalJs(`document.querySelector('.id-sheet .sheet-body').insertAdjacentHTML('afterbegin', '<a class="link" id="to-other" href="#/ideas?id=i2">other</a>')`);
+    await click(page, '#to-other');
+    await page.wait(`location.hash.includes('id=i2')`);
+    await settle();
+    await click(page, '.id-sheet [data-act="close"]');
+    await page.wait(`!document.querySelector('dialog.id-sheet[open]') && !location.hash.includes('id=')`);
+  });
+
+  await t.test('while the app is looking for stories, a press on the button asks for nothing', async () => {
+    const runs = await intercept(page, '*/api/research/runs', () => okJson([{ id: 'r9', status: 'running', started_at: new Date().toISOString() }]));
+    await page.go('#/videos');
+    await open('today', `!!document.querySelector('[data-act="research"][aria-disabled="true"]')`);
+    await click(page, '[data-act="research"]');
+    await settle();
+    assert.equal(posts('/research/run').length, 0);
+    await runs.off();
+    await page.go('#/videos');
   });
 
   await t.test('the weak stories open from their one line', async () => {
@@ -215,7 +289,9 @@ test('Ideas in a real browser: the board, the open story, the other views, keybo
       await open('today', READY);
       await page.guards(width);
       assert.deepEqual(await page.evalJs(`[...document.querySelectorAll('.id-page button, .id-tabs a, .id-page input:not([type="checkbox"]), .id-page select')].filter((e) => { const r = e.getBoundingClientRect(); return r.height > 0 && r.height < 43.5; }).map((e) => e.tagName + '.' + e.className + ' ' + Math.round(e.getBoundingClientRect().height) + ' ' + e.textContent.trim().slice(0, 30))`), [], 'targets');
-      assert.ok(await page.evalJs(`[...document.querySelectorAll('.cut [data-act="later"]')].every((e) => e.getClientRects().length && getComputedStyle(e).visibility !== 'hidden' && getComputedStyle(e.closest('.cut-actions') ?? e).opacity !== '0')`), 'actions shown on a phone');
+      assert.ok(await page.evalJs(`[...document.querySelectorAll('.cut:not(.cut-thin) [data-act="later"]')].every((e) => e.getClientRects().length > 0)`), 'the big and middle cuttings show Later');
+      assert.equal(await page.evalJs(`[...document.querySelectorAll('.cut-thin [data-act="later"], .cut-thin [data-act="nfm"]')].filter((e) => e.getClientRects().length).length`), 0, 'a thin row has one button on a phone');
+      assert.ok(await page.evalJs(`[...document.querySelectorAll('.cut-thin [data-act="make"]')].every((e) => e.getClientRects().length > 0)`), 'and that button is Make');
       const [mids, paste, rest] = [await rectOf(page, '.id-side'), await rectOf(page, '.id-paste'), await rectOf(page, '.id-rest')];
       assert.ok(mids.y < paste.y && paste.y < rest.y, '"Paste a link" comes after the first four stories');
       await shot(`today-${width}`);
@@ -226,6 +302,7 @@ test('Ideas in a real browser: the board, the open story, the other views, keybo
     await page.wait(`!!document.querySelector('dialog.id-sheet[open] #sheet-h')`);
     await settle();
     await page.guards(390);
+    assert.ok(await page.evalJs(`['later', 'nfm'].every((act) => document.querySelector(\`.id-sheet [data-act="\${act}"]\`)?.getClientRects().length > 0)`), 'Later and Not for me are inside the open story');
     await glance('story-390');
     for (const [view, ready] of [['later', `!!document.querySelector('#view-h')`], ['drafts', `!!document.querySelector('[data-act="approve"]')`], ['trending', `!!document.querySelector('[data-act="topic"]')`], ['channels', `!!document.querySelector('[data-act="use"]')`], ['topics', `!!document.querySelector('[data-act="filter"]')`], ['sources', `!!document.querySelector('[data-act="toggle"]')`]]) {
       await open(view, ready);
@@ -269,6 +346,19 @@ test('Ideas in a real browser: the board, the open story, the other views, keybo
     await hold.release(okJson({ item: { id: 'cnt-made' }, existing: false }));
     await page.wait(`location.hash.startsWith('#/script/cnt-made')`);
     await hold.off();
+  });
+
+  await t.test('a title and one line make an idea of his own', async () => {
+    await open('drafts', `!!document.querySelector('form[data-form="own"]')`);
+    await click(page, '[name="title"]');
+    await type(page, 'Ask your phone to read a menu');
+    await click(page, '[name="first"]');
+    await type(page, 'Can your phone read this menu to you?');
+    await shot('drafts-own-1440');
+    await click(page, 'form[data-form="own"] button[type="submit"]');
+    await page.wait(`/Added/.test(document.querySelector('.id-drafts')?.innerText ?? '')`);
+    assert.equal(await page.evalJs(`document.querySelector('[name="title"]').value`), '', 'the card is blank again');
+    assert.equal(posts('/api/ideas').filter(([, url]) => url.endsWith('/api/ideas')).length, 1);
   });
 
   const outside = page.calls.filter(([, url]) => !url.startsWith(server.base) && !/^(about|data|blob):/.test(url));
