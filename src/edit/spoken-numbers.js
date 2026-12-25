@@ -13,8 +13,8 @@ const WORDS = new Map([
   ...ENGLISH.map((w, i) => [spell(w), i + 1]), ...ENGLISH_TENS.map((w, i) => [spell(w), (i + 2) * 10]),
 ]);
 const SCALES = new Map([['sau', 100], ['hundred', 100], ['hajar', 1e3], ['thousand', 1e3], ['lakh', 1e5], ['lac', 1e5], ['lakhs', 1e5], ['milion', 1e6], ['crore', 1e7], ['crores', 1e7], ['karod', 1e7], ['karor', 1e7], ['bilion', 1e9], ['arab', 1e9]]); // hinglish-ok: number words he says, not UI text
-// These are numbers only beside another one: "ek" (a), "do" (give), "one", "saath" (with).
-const LONELY = new Set(['ek', 'do', 'one', 'sath']); // hinglish-ok: number words he says, not UI text
+// These are numbers only beside another one: "ek" (a), "do" (give), "one", "saath" (with), "chah" (want).
+const LONELY = new Set(['ek', 'do', 'one', 'sath', 'chah']); // hinglish-ok: number words he says, not UI text
 const PARTS = new Map([['sadhe', 0.5], ['sava', 0.25], ['paune', -0.25]]); // hinglish-ok: a half or a quarter more, a quarter less, as he says them
 const SUFFIX = { k: 1e3, l: 1e5, m: 1e6, cr: 1e7, x: 1 };
 const BREATH = 0.8; // s: a number is said in one breath

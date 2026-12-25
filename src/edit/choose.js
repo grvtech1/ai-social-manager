@@ -241,7 +241,8 @@ export function chooseStory(lines, takes, { drop = new Set(), leave = new Set(),
     const own = t.pairs.filter(([, w]) => w < next.i0);
     const i1 = own.at(-1)?.[1];
     if (!own.length || t.pairs.length - own.length > 1 || t.pairs.at(-1)[1] === i1 + 1) return; // said right on: its own word
-    chosen[i] = { ...t, pairs: own, i1, end: wordsOf.get(t.take)[i1].e, coverage: own.length / lines[i].tokens.length, inserted: t.inserted.filter((w) => w < i1) };
+    const lent = next.pairs.some(([, w]) => w === t.pairs.at(-1)[1]); // else the word was this line's own, with what it says
+    chosen[i] = { ...t, ...(lent ? {} : { said: t.change }), pairs: own, i1, end: wordsOf.get(t.take)[i1].e, coverage: own.length / lines[i].tokens.length, inserted: t.inserted.filter((w) => w < i1) };
   });
   const taken = new Map(takes.map((tk) => [tk.id, new Set()]));
   chosen.forEach((t) => { if (t) for (let w = t.i0; w <= t.i1; w += 1) taken.get(t.take).add(w); });
@@ -257,7 +258,7 @@ export function chooseStory(lines, takes, { drop = new Set(), leave = new Set(),
   const isLater = (a, b) => (a.take === b.take ? a.start >= b.end - 0.05 : takeAt.get(a.take) > takeAt.get(b.take));
   const checkOf = (t, i) => {
     // Read again: the words taken in at its edges (withEdges) are in the video too.
-    const here = changeIn(t, lines[i], wordsOf.get(t.take));
+    const here = changeIn(t, lines[i], wordsOf.get(t.take)) ?? t.said;
     if (here) return here;
     const held = { has: (w) => taken.get(t.take).has(w) || holders.get(t.take).has(w) };
     const cut = t.pairs.length ? cutBeside(t, lines[i], wordsOf.get(t.take), held, FILLERS) : null;

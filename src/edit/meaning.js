@@ -34,9 +34,8 @@ const SAME_WORD = 0.85;
 /** Is words[i] a negation here? "na" only before the thing not to do ("na batana", "na kare"), never as the tag in "hai na". */
 function isNot(words, i) {
   const t = words[i].t;
-  if (words[i - 1]?.t === 'pata' || /^bh(?:oo|u)l/.test(words[i + 1]?.t ?? '')) return false; // hinglish-ok: "who knows", "do not forget"
   if (t !== 'na') return NEGATIONS.has(t) || negatedIn(t); // hinglish-ok: negation word he says
-  return VERB.test(words[i + 1]?.t ?? '') && !/^(?:toh?|ko|jo|ho|so|no)$/.test(words[i + 1].t) && !/^(?:hai|ho|tha|thi|the)$/.test(words[i - 1]?.t ?? ''); // hinglish-ok: words the tag follows
+  return VERB.test(words[i + 1]?.t ?? '') && !/^(?:toh?|ko|jo|so|no)$/.test(words[i + 1].t) && !/^(?:hai|ho|tha|thi|the)$/.test(words[i - 1]?.t ?? ''); // hinglish-ok: words the tag follows
 }
 const range = (from, to) => Array.from({ length: Math.max(0, to - from + 1) }, (_, k) => from + k);
 const spoken = (words, i0, i1) => words.slice(i0, i1 + 1).map((w) => w.t).join(' ');
@@ -96,7 +95,7 @@ function changesOf(t, line, words) {
   const numbers = numbersOf(t, script, words);
   const fixed = numbers.extra.filter((n) => putRight(n, numbers, words));
   // "pehli galti 1", "number 3": he counts his points. "1" is also how the recogniser writes "ek" (a).
-  const small = (n) => n.value === 1 || (n.value < 10 && Number.isInteger(n.value) && words.slice(Math.max(0, n.i0 - 2), n.i0).some((w) => COUNTED.test(w.t)));
+  const small = (n) => n.value === 1 || (n.value < 10 && Number.isInteger(n.value) && !UNIT_OF.has(words[n.i1 + 1]?.t) && words.slice(Math.max(0, n.i0 - 2), n.i0).some((w) => COUNTED.test(w.t)));
   const extra = numbers.extra.filter((n) => !fixed.includes(n) && !(small(n) && !numbers.lost.length));
 
   const inFix = (i) => fixed.some((n) => i > n.i1 && i <= n.i1 + 4 && numbers.said.some((x, k) => numbers.matched[k] && x.i0 > i && x.i0 - n.i1 <= 4));
@@ -174,7 +173,8 @@ export function cutBeside(t, line, words, held, fillers) {
   // After the line: "bilkul nahi" at once, or later in a clause about the line's own words. A sentence of his own with a
   // "nahi" somewhere in it is not about the line.
   const turnsAfter = (run) => {
-    const nots = run.filter((i) => isNot(words, i));
+    const aside = (i) => (words[i - 1].t === 'pata' && i - 1 === run[0]) || /^bh(?:oo|u)l/.test(words[i + 1]?.t ?? ''); // hinglish-ok: "who knows", "do not forget"
+    const nots = run.filter((i) => isNot(words, i) && !aside(i));
     const about = run.some((i) => lineWord(words[i], 4));
     const repeat = script.some((_, l) => isNot(script, l)) && run.filter(saysMore).every((i) => lineWord(words[i], 1)); // the line's own negation again
     if (nots.length && !repeat && run.some(saysMore) && (nots[0] - run[0] < NEAR_WORDS || about)) return true;
