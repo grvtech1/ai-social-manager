@@ -30,3 +30,17 @@ test('wrong types, empty or too long words and days that do not exist are refuse
   for (const [patch, words] of cases) assert.throws(() => updateSlot(db, id, patch), (err) => err.status === 422 && words.test(err.message), JSON.stringify(patch).slice(0, 40));
   assert.deepEqual(db.get('SELECT * FROM calendar_slots WHERE id = ?', id), before);
 });
+
+test('topic_id, viewer_action and assets_needed are checked too: an object or number is a 422 sentence, not a 500', () => {
+  const { db, id } = slot();
+  const before = db.get('SELECT * FROM calendar_slots WHERE id = ?', id);
+  const cases = [
+    [{ topic_id: {} }, /topic/i], [{ topic_id: 5 }, /topic/i], [{ topic_id: ['a'] }, /topic/i], [{ topic_id: 'x'.repeat(101) }, /topic/i],
+    [{ viewer_action: {} }, /viewer_action|viewer action/i], [{ viewer_action: 'x'.repeat(61) }, /viewer_action|viewer action/i],
+    [{ assets_needed: {} }, /assets/i], [{ assets_needed: 4 }, /assets/i], [{ assets_needed: 'x'.repeat(1001) }, /assets/i],
+  ];
+  for (const [patch, words] of cases) assert.throws(() => updateSlot(db, id, patch), (err) => err.status === 422 && words.test(err.message), JSON.stringify(patch).slice(0, 40));
+  assert.deepEqual(db.get('SELECT * FROM calendar_slots WHERE id = ?', id), before);
+  assert.equal(updateSlot(db, id, { viewer_action: 'save', assets_needed: 'Diagrams' }).viewer_action, 'save');
+  assert.equal(updateSlot(db, id, { topic_id: null }).topic_id, null, 'a plan can still be left without a topic');
+});

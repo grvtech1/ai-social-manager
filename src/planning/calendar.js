@@ -168,16 +168,18 @@ export function listCalendar(db, { from, to }) {
   return db.all('SELECT * FROM calendar_slots WHERE date BETWEEN ? AND ? ORDER BY date, slot_index', from, to).map((s) => ({ ...s, sources: parseJson(s.sources_json, []), experiment: parseJson(s.experiment_json, null) }));
 }
 
-const WORD_LIMITS = { title: 200, hook: 300, notes: 600 };
-/** Title, hook and notes: text of a sensible length (hook and notes may be cleared with null); the title may not be empty. */
+const WORD_LIMITS = { title: 200, hook: 300, notes: 600, topic_id: 100, viewer_action: 60, assets_needed: 1000 };
+const WORD_NAMES = { topic_id: 'topic', viewer_action: 'viewer action', assets_needed: 'assets' };
+/** Title, hook, notes, topic, viewer action and assets: text of a sensible length (hook and notes may be cleared with null); the title may not be empty. */
 function checkSlotWords(fields) {
   for (const [name, max] of Object.entries(WORD_LIMITS)) {
     if (!(name in fields)) continue;
     const v = fields[name];
     if (v === null && name !== 'title') continue;
-    if (typeof v !== 'string') throw invalid(`The ${name} must be text`);
+    const label = WORD_NAMES[name] ?? name;
+    if (typeof v !== 'string') throw invalid(`The ${label} must be text`);
     if (name === 'title' && v.trim() === '') throw invalid('The title cannot be empty');
-    if (v.length > max) throw invalid(`The ${name} can have at most ${max} characters`);
+    if (v.length > max) throw invalid(`The ${label} can have at most ${max} characters`);
   }
 }
 
