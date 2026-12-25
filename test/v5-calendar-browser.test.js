@@ -5,6 +5,8 @@
 // adds up over the whole file, so every check counts from a "before" value. "Make this video" is NOT pressed: it would start a script (an AI call).
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { locateBrowser } from '../src/media/cdp.js';
 import { ensureDataDirs, paths } from '../src/config.js';
@@ -32,6 +34,14 @@ async function readyVideo(db, title) {
   return item.id;
 }
 
+/** A picture for the eye check, only when ASM_SHOTS_DIR is set. */
+const shot = async (page, name) => {
+  if (!process.env.ASM_SHOTS_DIR) return;
+  fs.mkdirSync(process.env.ASM_SHOTS_DIR, { recursive: true });
+  const image = await page.send('Page.captureScreenshot', { format: 'png' });
+  fs.writeFileSync(path.join(process.env.ASM_SHOTS_DIR, `${name}.png`), Buffer.from(image.data, 'base64'));
+};
+
 test('Calendar: weeks, days, plans, scheduling from a day, and plan changes that show their days first', { skip, timeout: 420_000 }, async (t) => {
   ensureDataDirs();
   const db = openDatabase(`${paths.data}/app.db`);
@@ -53,6 +63,7 @@ test('Calendar: weeks, days, plans, scheduling from a day, and plan changes that
     await page.size(width);
     await page.go('#/calendar', READY);
     await page.guards(width);
+    await shot(page, `calendar-${width}`);
     assert.equal(await js('document.querySelectorAll(".cal-day[tabindex=\\"0\\"]").length'), 1);
     assert.equal(await js('[...document.querySelectorAll(".cal-day")].every((b) => b.getAttribute("aria-label").length > 12)'), true, 'each day has a name');
     assert.equal(await js('document.querySelector(".cal-day[aria-current=date]") !== null'), true, 'today is marked');
@@ -98,6 +109,7 @@ test('Calendar: weeks, days, plans, scheduling from a day, and plan changes that
   assert.equal(await js('document.querySelectorAll(".cal-item .btn.k").length'), 1);
   assert.match(await js('document.querySelector(".cal-item").textContent'), /Settings shows which one is on/);
   await page.guards(1280);
+  await shot(page, 'calendar-day-edit-1280');
 
   // 5. Edit: an empty title is refused in words and nothing is sent; a good title is saved with one write; the form closes.
   const before = page.writes().length;
@@ -148,8 +160,10 @@ test('Calendar: weeks, days, plans, scheduling from a day, and plan changes that
   await press('[data-act="cancel-change"]');
   await press('[data-act="fill"]');
   await page.wait('document.querySelector("[data-act=confirm-change]") !== null');
+  await shot(page, 'calendar-plan-list-1280');
   await press('[data-act="confirm-change"]');
   await page.wait('document.querySelector(".cal-panel .say")?.textContent.startsWith("Planned")');
+  await shot(page, 'calendar-planned-1280');
   const sent = page.writes().slice(w0);
   assert.equal(sent.length, 1);
   assert.match(sent[0][1], /\/api\/calendar\/generate$/);

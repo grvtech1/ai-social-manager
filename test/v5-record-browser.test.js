@@ -59,6 +59,13 @@ describe('v5 Record in the browser', { skip }, () => {
     await send('Page.navigate', { url: `${base}/?n=${opened}${hash}` });
     await wait('document.readyState === "complete" && document.querySelector("#rec-side") !== null');
   };
+  /** A picture for the eye check, only when ASM_SHOTS_DIR is set. */
+  const shot = async (name) => {
+    if (!process.env.ASM_SHOTS_DIR) return;
+    fs.mkdirSync(process.env.ASM_SHOTS_DIR, { recursive: true });
+    const image = await send('Page.captureScreenshot', { format: 'png' });
+    fs.writeFileSync(path.join(process.env.ASM_SHOTS_DIR, `${name}.png`), Buffer.from(image.data, 'base64'));
+  };
   const record = async () => {
     await press('[data-act="open"]');
     await wait('document.querySelector("[data-act=record]") !== null');
@@ -113,6 +120,7 @@ describe('v5 Record in the browser', { skip }, () => {
 
   it('one line at a time: counter, marks, keys, text size, and the place survives a reload', async () => {
     await open();
+    await shot('record-lines-1440');
     assert.equal(await text('#rec-count'), 'Line 1 of 4');
     assert.equal(await text('.rec-stress'), 'doing');
     assert.match(await text('.rec-cue'), /strong, slow/);
@@ -133,6 +141,7 @@ describe('v5 Record in the browser', { skip }, () => {
   it('the prompter scrolls by itself, pauses, mirrors; with less motion it does not scroll by itself', async () => {
     await open();
     await press('[data-act="mode"][data-mode="prompter"]');
+    await shot('record-prompter-1440');
     await wait('document.querySelector("#rec-ptext") !== null');
     await press('[data-act="ptoggle"]');
     await sleep(1800);
@@ -156,6 +165,7 @@ describe('v5 Record in the browser', { skip }, () => {
     await open();
     await record();
     assert.equal(await evalJs('document.querySelector("#rec-media").tagName'), 'AUDIO');
+    await shot('record-voice-take-1440');
     assert.match(await text('.rec-sends'), /adds your voice to this video on this laptop/, 'said before he pressed');
     await press('[data-act="use"]');
     assert.match(await text('[role=alert]'), /Tick the box/, 'no tick, nothing sent');
@@ -178,6 +188,7 @@ describe('v5 Record in the browser', { skip }, () => {
     await press('input[data-source="camera"]');
     await record();
     assert.equal(await evalJs('document.querySelector("#rec-media").tagName'), 'VIDEO');
+    await shot('record-camera-take-1440');
     assert.match(await text('.rec-sends'), /saves the take with this video on this laptop/);
     await press('[data-act="record"]');
     await wait('document.querySelector("[data-act=stop]") !== null', 10_000);
@@ -206,6 +217,7 @@ describe('v5 Record in the browser', { skip }, () => {
     await wait('document.querySelector(".rec-problem") !== null');
     assert.match(await text('.rec-problem'), /no room left/);
     assert.equal(await evalJs('document.querySelector("#rec-media") !== null && document.querySelector(".rec-problem a[download]") !== null'), true);
+    await shot('record-upload-failed-1440');
   });
 
   it('leaving with a take that is not saved asks first; Stay keeps it', async () => {
@@ -324,5 +336,6 @@ describe('v5 Record in the browser', { skip }, () => {
     const small = await evalJs('[...document.querySelectorAll("#view button, #view .btn")].filter((e) => e.offsetParent && (e.offsetHeight < 44 || e.offsetWidth < 44)).map((e) => e.textContent.trim())');
     assert.deepEqual(small, []);
     await cleanPage();
+    await shot('record-lines-390');
   });
 });
