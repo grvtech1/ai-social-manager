@@ -39,6 +39,7 @@ import { noteRecordingNotStarted, queueUploadChain, routeRecording, routesThroug
 import { STUDIO_GRADE_NAMES } from '../content/package-schema.js';
 import { transition } from '../content/states.js';
 import { exportPackage } from '../publishing/export.js';
+import { STRONG } from '../../public/v5/features/ideas/score.model.js';
 import { reschedule } from '../publishing/publisher.js';
 import { enqueue } from '../jobs/queue.js';
 import { probe } from '../media/ffmpeg.js';
@@ -119,6 +120,15 @@ function checkCutout(file, face) {
 
 const decodeTopic = (t) => ({ ...t, breakdown: parseJson(t.score_breakdown_json, {}), demand: parseJson(t.demand_json, {}), evidenceIds: parseJson(t.evidence_ids_json, []) });
 
+/** How many stories are Strong and still open: one query, for the link to the Ideas screen on Home. */
+export function strongCount(db, now = new Date()) {
+  return db.get(
+    `SELECT COUNT(*) AS n FROM topics WHERE status = 'candidate' AND score >= ? AND (expires_at IS NULL OR expires_at > ?)
+       AND COALESCE(json_extract(demand_json, '$.fit.lane'), '') <> 'off'`,
+    STRONG, now.toISOString()
+  ).n;
+}
+
 function withUrls(detail) {
   const r = detail.render;
   const dataDir = paths.data;
@@ -187,6 +197,7 @@ export function registerContent(router, ctx) {
   });
 
   // ---- topics ----
+  router.get('/api/topics/strong', (req, res) => ok(res, { strong: strongCount(db) }));
   router.get('/api/topics', (req, res, p, url) => {
     const status = url.searchParams.get('status') || 'candidate';
     const showAll = url.searchParams.get('all') === '1';
