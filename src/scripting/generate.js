@@ -216,15 +216,24 @@ function withPresenterChoice(db, settings, item, pkg) {
 }
 
 /**
- * A new script for an AI-voice video is still an AI-voice video (same voice, same clips engine): it has no picture plan yet,
- * so nothing is made from it until he approves one. A video that went over to his own clip or recording is not kept so.
+ * A new script for an AI-voice video is still an AI-voice video (same voice engine and settings, same clips engine, photo or no
+ * presenter): it has no picture plan yet, so nothing is made from it until he approves one. The pin to the old sound file is not
+ * carried (that sound says the old words). A video that went over to his own camera, avatar clip or narration is not kept so.
  */
-function withAiVoiceKept(db, item, pkg) {
+export function withAiVoiceKept(db, item, pkg) {
   const prev = item.current_version_id ? getVersion(db, item.current_version_id).package : null;
-  if (!prev?.fullAi || !prev.voice || presenterMode(prev) !== 'none') return pkg;
+  const mode = prev ? presenterMode(prev) : null;
+  if (!prev?.fullAi || !prev.voice || !['none', 'photo'].includes(mode)) return pkg;
   if (db.get("SELECT id FROM assets WHERE content_id = ? AND kind = 'audio_narration' LIMIT 1", item.id)) return pkg;
-  const kept = { ...pkg, presenter: { ...(pkg.presenter ?? {}), mode: 'none', assetId: null }, voice: prev.voice, fullAi: prev.fullAi };
+  const { narrationAssetId, ...voice } = prev.voice;
+  const kept = { ...pkg, ...(mode === 'none' ? { presenter: { ...(pkg.presenter ?? {}), mode: 'none', assetId: null } } : {}), voice, fullAi: prev.fullAi };
   return withDisclosures(kept, { syntheticVoice: true, ...(prev.fullAi.aiClipsEngine ? { aiGeneratedVisuals: true } : {}) });
+}
+
+/** A draft picked later (the AI compare) follows what the video is at the moment of the pick, not what it was when the draft was made. */
+export function followCurrentVoice(db, item, pkg) {
+  const { fullAi, ...bare } = pkg;
+  return withAiVoiceKept(db, item, bare);
 }
 
 // A news story: time-sensitive, from research or a link he added (not an idea-bank outline, not a monthly recap).

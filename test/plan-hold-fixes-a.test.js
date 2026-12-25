@@ -53,7 +53,7 @@ test('1. a batch keeps an AI-voice video whose approved plan is unchanged (it go
 const ltx = (name, approved = 'hash') => planVideo({ name, fullAi: true, aiClipsEngine: 'ltx', approved, noFacts: true });
 const suggested = (v) => aiClipChoices(v.db, v.settings, v.id).points.filter((p) => p.suggested && !p.blocked);
 const attach = (v, sceneIds) => attachClips({ db: v.db, settings: v.settings, run: { content_id: v.id, version_id: v.version().id }, engine: { label: 'LTX' }, kept: sceneIds.map((sceneId) => ({ sceneId, assetId: `ast_${sceneId}`, shot: 'A quiet desk with a lamp.' })) });
-const runRow = (v, status) => v.db.run("INSERT INTO ai_clip_runs (id, content_id, version_id, engine, model, status, created_at, updated_at) VALUES (?, ?, ?, 'ltx', 'm', ?, ?, ?)", `run_${status}`, v.id, v.version().id, status, nowIso(), nowIso());
+const runRow = (v, status, sceneIds = []) => v.db.run("INSERT INTO ai_clip_runs (id, content_id, version_id, engine, model, status, tasks_json, created_at, updated_at) VALUES (?, ?, ?, 'ltx', 'm', ?, ?, ?, ?)", `run_${status}`, v.id, v.version().id, status, JSON.stringify(sceneIds.map((sceneId, i) => ({ sceneId, n: i + 1 }))), nowIso(), nowIso());
 const reapprove = async (v) => {
   approveStoryboard(v.db, v.settings, v.id, { skipRender: true });
   return onStoryboardApproved(v.db, v.settings, noSecrets, v.id);
@@ -66,7 +66,7 @@ test('2. every chosen clip is attached, a word changes, he approves again: the v
   assert.ok(first.length > 0);
   await attach(v, first);
   assert.equal(suggested(v).length, 0, 'every suggested point has its clip');
-  runRow(v, 'done');
+  runRow(v, 'done', first);
   saveAndRender(v.db, v.settings, v.id, words(v), 'words changed');
   assert.equal(planHeld(v.pkg()), true);
   const r = await reapprove(v);
@@ -80,7 +80,7 @@ test('2. only some points got clips: approving again renders what is there and d
   const points = suggested(v).map((p) => p.sceneId);
   assert.ok(points.length >= 2, 'the fixture has two points that may take a clip');
   await attach(v, [points[0]]);
-  runRow(v, 'done');
+  runRow(v, 'done', [points[0]]);
   saveAndRender(v.db, v.settings, v.id, words(v), 'words changed');
   const r = await reapprove(v);
   assert.equal(r.queued, 'content.render', JSON.stringify(r));

@@ -51,6 +51,8 @@ const asArray = (v) => (Array.isArray(v) ? v : []);
 const asObject = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : null);
 const decode = (row) => (row ? { ...row, tasks: asArray(parseJson(row.tasks_json, [])), result: asObject(parseJson(row.result_json, null)), cleanup: asObject(parseJson(row.cleanup_json, null)) } : null);
 export const getClipRun = (db, id) => decode(db.get('SELECT * FROM ai_clip_runs WHERE id = ?', id));
+/** Every run of a video, newest first (the approval step reads which one counts). */
+export const clipRuns = (db, contentId, limit = 30) => runsOf(db, contentId, limit);
 const runsOf = (db, contentId, limit = 5) => db.all('SELECT * FROM ai_clip_runs WHERE content_id = ? ORDER BY created_at DESC LIMIT ?', contentId, limit).map(decode);
 
 function update(db, id, fields) {
@@ -209,6 +211,7 @@ export function cancelClipRun(db, runId) {
   if (!CANCELLABLE.has(run.status)) throw conflict(run.status === 'importing' ? 'The clips are being filed now: nothing to cancel' : `This run is already ${run.status}`);
   if (run.status === 'queued' && advance(db, runId, ['queued'], { status: 'cancelled', finished_at: nowIso(), cleanup_json: JSON.stringify({ at: nowIso(), ...NOTHING_MADE }) })) {
     db.audit('owner', 'aiclips.cancel', run.content_id, { runId });
+    afterPreview(db, run);
     return getClipRun(db, runId);
   }
   if (!advance(db, runId, ['uploading', 'processing', 'running'], { status: 'cancelled' })) throw conflict('This run just moved on: look again');
@@ -217,11 +220,18 @@ export function cancelClipRun(db, runId) {
   return getClipRun(db, runId);
 }
 
+/** A preview run that ended (made, failed or cancelled) while the video's plan was approved: the approval goes on once (full-ai.js 'clips_back'). */
+function afterPreview(db, run) {
+  if (!run.tasks?.some((task) => task?.preview === true)) return;
+  enqueue(db, { type: 'fullai.next', payload: { contentId: run.content_id, step: 'clips_back' }, idempotencyKey: `fullai.next:clips_back:${run.id}`, maxAttempts: 1 });
+}
+
 /** End a run: its status, why, what it made, the clean-up receipt, and the GPU time of a notebook that ran. */
 function finish(db, run, { status, error = null, result = null }, cleanup) {
   const at = nowIso();
   update(db, run.id, { status, error: error ? String(error).slice(0, 2000) : null, ...(result ? { result_json: JSON.stringify(result) } : {}), cleanup_json: JSON.stringify(cleanup), finished_at: at });
   if (run.started_at && run.owner) recordUsage(db, { owner: run.owner, kind: 'clips', ref: run.id, startedAt: run.started_at, finishedAt: at });
+  afterPreview(db, run);
   if (!cleanup.allVerified) schedulePoll(db, run.id, (cleanup.young ? 5 : 15) * MINUTE);
 }
 

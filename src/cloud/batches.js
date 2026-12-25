@@ -354,18 +354,28 @@ export async function dispatchBatch({ db, secrets, settings, batchId, log = () =
     // A cut-off attempt may have left this batch's job file half made on Kaggle.
     if (resumed) await kaggle.deleteDataset({ owner, slug: datasetSlug(batchId) }).catch(() => {});
     update(db, batchId, { owner });
-    const ids = batch.contentIds.filter((id) => {
+    const sendable = (list) => list.filter((id) => {
       const item = db.get('SELECT state, current_version_id FROM content_items WHERE id = ?', id);
       if (!item?.current_version_id || LOCKED.has(item.state)) return false;
       // An AI-voice video whose plan changed while the batch waited stays out: his OK on the new plan queues its render again.
       return !planHeldFor(db, settings, id, currentVersion(db, id).package);
     });
+    let ids = sendable(batch.contentIds);
+    // A video left out is not listed as being made.
+    if (ids.length !== batch.contentIds.length) update(db, batchId, { content_ids_json: JSON.stringify(ids) });
     if (!ids.length) {
       update(db, batchId, { status: 'done', finished_at: nowIso(), result_json: JSON.stringify({ outcomes: [] }) });
       return { empty: true };
     }
     // His recordings heard here first (Deepgram, when Setup times captions with it): the cloud gets no keys.
     await hearForCloud({ db, secrets, settings, contentIds: ids, log }).catch((err) => log(`recordings not heard on this PC first (${String(err?.message ?? err).slice(0, 160)}): the cloud times them itself`, null, 'warn'));
+    // The awaits above took time: a change made meanwhile is looked at again right before the job file is made.
+    ids = sendable(ids);
+    if (!ids.length) {
+      update(db, batchId, { status: 'done', finished_at: nowIso(), content_ids_json: '[]', result_json: JSON.stringify({ outcomes: [] }) });
+      return { empty: true };
+    }
+    update(db, batchId, { content_ids_json: JSON.stringify(ids) });
     const dir = path.join(paths.data, 'cloud', batchId);
     const bundle = await buildCloudBundle({ db, settings, contentIds: ids, dir, batchId });
     update(db, batchId, { sent_json: JSON.stringify(bundle.jobs), bytes: bundle.bytes, code_hash: bundle.codeHash });

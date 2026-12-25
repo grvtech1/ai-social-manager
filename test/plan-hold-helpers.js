@@ -21,8 +21,8 @@ export function planVideo({ name = 'plan', fullAi = false, aiClipsEngine = null,
   const storyboard = { madeAt: nowIso(), by: 'rules', approvedAt: null, scenes: pkg.scenes.map(NOTE) };
   const made = {
     ...pkg,
-    ...(noFacts ? { scenes: pkg.scenes.map((s) => ({ ...s, claimIds: [] })) } : {}),
-    ...(fullAi ? { presenter: { mode: 'none', assetId: null }, voice, fullAi: { voiceEngine: 'kokoro', aiClipsEngine, startedAt: nowIso() } } : {}),
+    ...(noFacts ? { scenes: pkg.scenes.map((s) => ({ ...s, claimIds: [], aiPrompt: 'A quiet wooden desk with a small lamp and an open notebook.' })) } : {}),
+    ...(fullAi ? { presenter: { mode: 'none', assetId: null }, voice, fullAi: { voiceEngine: voice.engine, aiClipsEngine, startedAt: nowIso() } } : {}),
     storyboard,
   };
   addVersion(db, item.id, made, { createdBy: 'test' });

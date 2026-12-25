@@ -8,10 +8,10 @@ import { planView, visualWords } from '../content/storyboard-view.js';
 import { assertPlanSeen } from '../content/plan-approval.js';
 import { finishedReelOf } from '../content/finished-reel.js';
 import { isWorking } from '../content/working.js';
-import { aiClipChoices } from '../cloud/ai-clips.js';
 import { engineOf } from '../cloud/ai-clips-rules.js';
 import { voiceOf } from '../looks/make-voice.js';
-import { onStoryboardApproved } from '../content/full-ai.js';
+import { onStoryboardApproved, voiceNeeded } from '../content/full-ai.js';
+import { clipPlan } from '../content/clip-plan.js';
 import { evidenceByIds } from '../research/evidence.js';
 import { claimProof, dateConflicts, quoteCardProof } from '../scripting/fact-proof.js';
 import { planFbCut } from '../scripting/fb-cut.js';
@@ -55,11 +55,18 @@ function pointView(db, pkg, scene, index) {
   };
 }
 
+/** The voice approving makes first (a voice made in a separate run, for words that have none yet), or null. Zonos runs on this PC. */
+function newVoiceOf(db, id, pkg) {
+  const engine = pkg.fullAi ? voiceNeeded(db, id, pkg) : null;
+  return engine ? { engine, leavesPc: engine !== 'zonos' } : null;
+}
+
 /** The AI clips approving would ask for (the ones the approval starts on Kaggle), for a video that has an AI clips engine. */
 function clipsAsked(db, settings, id, pkg) {
   if (!pkg.fullAi?.aiClipsEngine) return null;
   const engine = engineOf(pkg.fullAi.aiClipsEngine);
-  return { engine: engine.key, label: engine.label, count: aiClipChoices(db, settings, id).points.filter((p) => p.suggested && !p.blocked).length };
+  const plan = clipPlan(db, settings, id, pkg);
+  return { engine: engine.key, label: engine.label, count: plan.points, mode: plan.mode, without: plan.without ?? 0, askedBefore: plan.askedBefore };
 }
 
 export function registerStoryboard(router, ctx) {
@@ -77,7 +84,7 @@ export function registerStoryboard(router, ctx) {
     const pkg = version.package;
     const view = planView({
       pkg, versionId: version.id, voice: voiceOf(db, paths.data, id, pkg), wordsPerSecond: settings.production.wordsPerSecond,
-      clips: clipsAsked(db, settings, id, pkg), waitsFor: waitingFor(db, settings, id, pkg),
+      clips: clipsAsked(db, settings, id, pkg), waitsFor: waitingFor(db, settings, id, pkg), newVoice: newVoiceOf(db, id, pkg),
     });
     const { scenes, versionId, ...plan } = view;
     const state = getItem(db, id).state;

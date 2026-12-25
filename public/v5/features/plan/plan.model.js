@@ -54,9 +54,16 @@ function firstOf(answer, scenes) {
 /** The line above the button: what approving starts (it always names Kaggle when something goes there). */
 export function startLine(after) {
   if (!after) return '';
-  if (after.aiClips) return after.aiClips.count === 0 ? PLAN.start.noClips : after.aiClips.count === 1 ? PLAN.start.aiClip : fmt(PLAN.start.aiClips, { n: after.aiClips.count });
+  const voice = after.voice ? (after.voice.leavesPc ? PLAN.start.voiceKaggle : PLAN.start.voiceHere) : '';
+  return [voice, clipsLine(after)].filter(Boolean).join(' ');
+}
+
+function clipsLine(after) {
+  const again = after.aiClips?.again ? PLAN.start.again : '';
+  if (after.aiClips) return after.aiClips.count === 0 ? PLAN.start.noClips : `${after.aiClips.count === 1 ? PLAN.start.aiClip : fmt(PLAN.start.aiClips, { n: after.aiClips.count })}${again}`;
   if (after.waitsFor) return fmt(PLAN.start.waits, { what: after.waitsFor });
-  return PLAN.start.renders;
+  if (after.withoutClips > 0) return fmt(PLAN.start.withoutClips, { missing: count(after.withoutClips, 'point', 'points') });
+  return after.voice ? '' : PLAN.start.renders;
 }
 
 function stateOf(answer, scenes) {
@@ -138,6 +145,7 @@ export function approveOutcome(answer) {
   if (a.already) return make('ok', PLAN.done.already, 'make');
   if (a.queued === 'content.render' && a.withoutClips > 0) return make('ok', fmt(PLAN.done.madeWithout, { missing: count(a.withoutClips, 'point', 'points') }), 'make');
   if (a.queued === 'content.render') return make('ok', PLAN.done.made, 'make');
+  if (a.queued === 'voice.run') return make('ok', PLAN.done.voice, 'make');
   if (a.queued === 'aiclips.dispatch') return make('ok', PLAN.done.clips, 'make');
   if (a.waitingFor === PLAN.clipsWait) return make('wait', PLAN.done.clipsBusy, 'make');
   if (a.waitingFor === 'visuals') return make('attention', PLAN.done.visuals);

@@ -202,3 +202,22 @@ test('approve answers for clips: made with what is there (and how many points ha
   const busy = approveOutcome({ queued: null, waitingFor: 'the AI clips to come back' });
   assert.deepEqual([busy.tone, busy.text], ['wait', PLAN.done.clipsBusy]);
 });
+
+test('the line above the button says before he presses: a new voice first, clips asked again, or the video made with the clips it has', () => {
+  assert.match(startLine({ renders: false, aiClips: { count: 2, again: true }, waitsFor: null }), /again/);
+  assert.match(startLine({ renders: false, aiClips: { count: 1, again: true }, waitsFor: null }), /again/);
+  assert.match(startLine({ renders: true, aiClips: null, withoutClips: 2, waitsFor: null }), /with the AI clips it has.*2 points without one/);
+  const voice = startLine({ renders: true, aiClips: null, waitsFor: null, voice: { engine: 'indicf5', leavesPc: true } });
+  assert.match(voice, /new voice.*Kaggle/);
+  assert.match(voice, /Kaggle time/);
+  assert.doesNotMatch(startLine({ renders: true, aiClips: null, waitsFor: null, voice: { engine: 'zonos', leavesPc: false } }), /Kaggle/);
+  assert.match(startLine({ renders: false, aiClips: { count: 2 }, waitsFor: null, voice: { engine: 'voxcpm2', leavesPc: true } }), /new voice.*\n?.*2 AI clips/s);
+  assert.equal(startLine({ renders: true, aiClips: null, waitsFor: null, voice: null }), PLAN.start.renders);
+});
+
+test('approve answer when the new voice was started', () => {
+  const r = approveOutcome({ queued: 'voice.run' });
+  assert.deepEqual([r.tone, r.text], ['ok', PLAN.done.voice]);
+  assert.match(r.text, /new voice/);
+  assert.equal(approveOutcome({ queued: null, waitingFor: 'the new voice', error: 'x' }).tone, 'wait');
+});

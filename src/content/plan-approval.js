@@ -9,6 +9,9 @@ export const PLAN_WAIT = 'your OK on the picture plan';
 
 // Everything of a scene that is said or drawn: the words, the role (a hook opens with his face), the card's own words and
 // numbers (visual), the pop-ups (beats), the sources shown (claimIds), where it plays (layout, shot) and its picture (broll).
+/** What approving waits for while a clip run (preview or real) is still going (clip-plan.js; the answers say "waiting for ..."). */
+export const CLIPS_WAIT = 'the AI clips to come back';
+
 const sceneOf = (s) => ({
   id: s.id, role: s.role ?? null, narration: s.narration ?? '', visual: s.visual ?? null, beats: s.beats ?? null,
   claimIds: s.claimIds ?? [], layout: s.layout ?? null, shot: s.shot ?? null, broll: s.broll ?? null,

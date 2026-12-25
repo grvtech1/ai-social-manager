@@ -45,7 +45,7 @@ export function nextStep({ item, render = null, qc = null, jobs = [], posts = []
     return { who: 'app', text: `${what}${working.status === 'queued' ? ' (queued)' : ''}. App will update the page.` };
   }
   // An AI-voice video is not made until its picture plan is approved: the next step is to look at it, there, where he can approve today.
-  if (planHeld && !['approved', 'scheduled', 'uploading', 'published', 'cancelled', 'rejected'].includes(item.state)) return { who: 'you', text: 'Look at the picture plan, then approve it. The video is made after your OK.', action: 'plan' };
+  if (planHeld && item.state === 'scripted') return { who: 'you', text: 'Look at the picture plan, then approve it. The video is made after your OK.', action: 'plan' };
   if (held === 'stored') return { who: 'you', text: 'The words changed, so the saved voice no longer matches. Make a new AI voice.', action: 'aivoice' };
   if (held === 'animated') return { who: 'you', text: 'The words changed, so make a new voice first, then the animated video.', action: 'aivoice' };
   const selected = currentPosts(item, posts);

@@ -76,6 +76,10 @@ export const PLAN = Object.freeze({
     aiClip: 'Approving starts 1 AI clip on Kaggle. It uses your Kaggle time and sends the shot description there.',
     noClips: 'Approving saves your OK. No scene is ready for an AI clip, so nothing starts yet.',
     waits: 'Approving saves your OK. The video is made once {what} is there.',
+    again: ' The AI clips were asked for before and none came out for this script, so they are asked for again.',
+    withoutClips: 'Approving makes the video on this PC with the AI clips it has ({missing} without one). No new clips are asked for.',
+    voiceKaggle: 'Approving first makes a new voice for the new words on Kaggle. It uses your Kaggle time. Nothing starts before your OK.',
+    voiceHere: 'Approving first makes a new voice for the new words on this PC. Nothing starts before your OK.',
   }),
   ask: Object.freeze({
     title: 'Approve this plan?',
@@ -89,6 +93,7 @@ export const PLAN = Object.freeze({
     made: 'Plan approved. The video is being made on this PC.',
     clips: 'Plan approved. The AI clips are on their way.',
     madeWithout: 'Plan approved. The video is being made with the AI clips it has ({missing} without one). No new clips were asked for.',
+    voice: 'Plan approved. The new voice is being made; the video follows when it is back.',
     clipsBusy: 'Plan approved. The AI clips are still being made; the video follows when they are back.',
     visuals: 'Plan approved, but no AI clip could start. Choose the pictures yourself.',
     waits: 'Plan approved. The video is made once {what} is there.',

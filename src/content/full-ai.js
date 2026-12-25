@@ -12,18 +12,39 @@
 // Immutable: every function returns new objects; nothing is mutated in place.
 import { addVersion, currentVersion, getItem, latestRender } from './store.js';
 import { editablePackage } from './presenter-actions.js';
-import { PLAN_WAIT, planApproved } from './plan-approval.js';
+import { CLIPS_WAIT, PLAN_WAIT, planApproved } from './plan-approval.js';
+import { clipPlan } from './clip-plan.js';
+import { voiceOf } from '../looks/make-voice.js';
+import { paths } from '../config.js';
 import { withDisclosures } from './presenter.js';
 import { isWorking, WORKING_NOW } from './working.js';
 import { engineStatus } from '../media/voice-engines.js';
 import { activeVoiceRun, queueVoiceRun, VOICE_RUN_ENGINES } from '../cloud/voice-runs.js';
-import { queueAiClips, aiClipChoices } from '../cloud/ai-clips.js';
+import { queueAiClips } from '../cloud/ai-clips.js';
 import { enqueue } from '../jobs/queue.js';
 import { AppError, conflict, invalid, notFound } from '../core/errors.js';
 import { nowIso, parseJson } from '../core/util.js';
 
 const withoutApproval = ({ approvedAt, approvedHash, ...rest }) => ({ ...rest, approvedAt: null });
-const ACTIVE_CLIP_RUN = new Set(['queued', 'uploading', 'processing', 'running', 'importing']);
+/** The engine of a voice that is made in a separate run (Kaggle or here) when the voice for these words is not there yet, else null (the render makes the others itself). */
+export function voiceNeeded(db, contentId, pkg) {
+  const engine = pkg.voice?.engine ?? pkg.fullAi?.voiceEngine;
+  if (!VOICE_RUN_ENGINES.has(engine)) return null;
+  const voice = voiceOf(db, paths.data, contentId, pkg);
+  return voice.assetId && voice.matches ? null : engine;
+}
+
+/** After his OK on the plan: the voice for the new words, the same run the first start makes. The video follows when it is back (fullAiNext). */
+function startNewVoice(db, settings, secrets, contentId, version, engine) {
+  try {
+    queueVoiceRun(db, settings, secrets, { contentId, versionId: version.id, refAssetId: settings.production.voice.indicf5RefAssetId ?? null, engine });
+    return { queued: 'voice.run' };
+  } catch (err) {
+    const reason = (err?.message ?? String(err)).slice(0, 200);
+    db.run('UPDATE content_items SET state_reason = ? WHERE id = ?', `The new voice could not start: ${reason}`, contentId);
+    return { queued: null, waitingFor: 'the new voice', error: reason };
+  }
+}
 const queueRender = (db, contentId, version) => {
   enqueue(db, { type: 'content.render', payload: { contentId, chain: true }, idempotencyKey: `render:${version.id}`, maxAttempts: 2 });
   return { queued: 'content.render' };
@@ -125,6 +146,11 @@ export async function startFullAi(db, settings, secrets, contentId, { voiceEngin
  * Currently handles step='voice_done': enqueues the storyboard.
  */
 export async function fullAiNext({ db, secrets, settings, contentId, step, log = () => {} }) {
+  const current = currentVersion(db, contentId);
+  // The plan was approved before the voice came back (a new script's voice is made after his OK): the approval goes on.
+  if (step === 'voice_done' && current?.package?.fullAi && planApproved(current.package)) return onStoryboardApproved(db, settings, secrets, contentId, log);
+  // A preview run that ended while the plan was approved and nothing was made: the approval goes on once more.
+  if (step === 'clips_back') return unrendered(db, contentId, current) ? onStoryboardApproved(db, settings, secrets, contentId, log) : { step, queued: null };
   if (step === 'voice_done') {
     log(`fullai.next voice_done for ${contentId}: queuing storyboard`);
     const version = currentVersion(db, contentId);
@@ -140,6 +166,13 @@ export async function fullAiNext({ db, secrets, settings, contentId, step, log =
   }
   log(`fullai.next: unknown step "${step}" for ${contentId}, no-op`);
   return { step, queued: null };
+}
+
+/** An AI-voice video with an approved plan and nothing made or queued for its current version. */
+function unrendered(db, contentId, version) {
+  if (!version?.package?.fullAi || !planApproved(version.package)) return false;
+  return !db.get("SELECT id FROM renders WHERE version_id = ? AND status = 'succeeded'", version.id)
+    && !db.get("SELECT id FROM jobs WHERE type = 'content.render' AND idempotency_key = ?", `render:${version.id}`);
 }
 
 /**
@@ -168,21 +201,21 @@ export async function onStoryboardApproved(db, settings, secrets, contentId, log
     return { queued: 'content.render' };
   }
 
+  // A voice made on Kaggle for the old words does not fit the new ones: it is made now, after his OK, and the approval goes on when it is back.
+  const voiceEngine = voiceNeeded(db, contentId, pkg);
+  if (voiceEngine) return startNewVoice(db, settings, secrets, contentId, version, voiceEngine);
+
   const { aiClipsEngine } = pkg.fullAi;
 
   if (aiClipsEngine) {
-    // Try to queue AI clips. queueAiClips picks all suggestable points (the storyboard put them in).
     try {
-      const choices = aiClipChoices(db, settings, contentId);
-      const points = (choices.points ?? []).filter((p) => p.suggested && !p.blocked);
-      const runs = choices.runs ?? [];
-      // Clips already asked for (a run came back, or is on its way): approving again never asks Kaggle for more by itself.
-      if (runs.some((r) => ACTIVE_CLIP_RUN.has(r.status))) return { queued: null, waitingFor: 'the AI clips to come back' };
-      if (runs.length === 0 && points.length > 0) {
-        queueAiClips(db, settings, secrets, contentId, points.map((p) => ({ sceneId: p.sceneId, shot: p.shot ?? '' })), { engine: aiClipsEngine });
+      const plan = clipPlan(db, settings, contentId, pkg);
+      if (plan.mode === 'busy') return { queued: null, waitingFor: CLIPS_WAIT };
+      if (plan.mode === 'render') return { ...queueRender(db, contentId, version), withoutClips: plan.without };
+      if (plan.mode === 'ask') {
+        queueAiClips(db, settings, secrets, contentId, plan.list.map((p) => ({ sceneId: p.sceneId, shot: p.shot ?? '' })), { engine: aiClipsEngine });
         return { queued: 'aiclips.dispatch' };
       }
-      if (runs.length > 0) return { ...queueRender(db, contentId, version), withoutClips: points.length };
       const reason = 'AI clips selected, but the storyboard has no eligible illustrative shot. Choose a literal shot, import a clip, or explicitly choose no AI clips.';
       db.run('UPDATE content_items SET state_reason = ? WHERE id = ?', reason, contentId);
       return { queued: null, waitingFor: 'visuals', error: reason };
