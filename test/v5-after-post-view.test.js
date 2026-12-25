@@ -179,11 +179,21 @@ test('with its question or form open the openers are aria-disabled, not disabled
 test('before any post the panel is about uploading by hand: Export and one link button for each platform without a post', () => {
   const offers = ['instagram', 'facebook'].map((key) => ({ kind: 'postedMyself', postId: null, key, at: null }));
   const markup = String(statesView([], after({}, { canExport: true, manual: offers })));
-  assert.match(markup, /<h3 class="sh">Upload it yourself<\/h3>/);
+  assert.match(markup, /<details class="box pstates by-hand"><summary class="sh">Upload it yourself<\/summary>/, 'one folded line');
   assert.deepEqual(buttons(markup).map(([, label]) => label), ['I posted it on Instagram myself', 'I posted it on Facebook myself', 'Export for a manual upload']);
   assert.match(markup, /data-after="postedMyself" data-key="facebook"/);
   assert.equal(String(statesView([], after())), '', 'nothing to offer: nothing drawn');
   assert.equal(String(statesView([], null)), '');
+});
+
+test('the folded upload panel stands open while a question, an error or a request is in it, and stays open when it is drawn again', () => {
+  const offer = { kind: 'postedMyself', postId: null, key: 'youtube', at: null };
+  const isOpen = (state, extra = {}) => /<details class="box pstates by-hand" open>/.test(String(statesView([], { ...after(state, { manual: [offer] }), ...extra })));
+  assert.equal(isOpen({}), false);
+  assert.equal(isOpen({ step: 'confirm', action: offer }), true);
+  assert.equal(isOpen({ error: 'It did not work.' }), true);
+  assert.equal(isOpen({ busy: true, action: offer }), true);
+  assert.equal(isOpen({}, { unfolded: true }), true);
 });
 
 test('the link question for a platform with no post names that platform and asks for the link', () => {

@@ -77,12 +77,12 @@
 .script-page .lo[aria-selected="true"] { box-shadow: inset 0 0 0 1.5px var(--ink); }
 .script-page .lo .tag { box-shadow: 1.5px 1.5px 0 var(--ink); justify-self: start; }
 .script-page .lo .use { font-size: var(--fs-help); color: var(--ink2); }
-.script-page .lo .note { grid-column: 2; font-size: var(--fs-help); color: var(--muted); }
+.script-page .lo .note { grid-column: 1 / -1; font-size: var(--fs-help); color: var(--muted); }
 
 /* the ask box under the lines */
 .script-page .ask { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 14px; border: 1.5px solid var(--ctl-line); border-radius: 14px; padding: 6px 6px 6px 14px; background: var(--card); }
 .script-page .ask:focus-within { border-color: var(--ink); }
-.script-page .ask .in { flex: 1 1 200px; min-width: 0; border: 0; background: none; font-size: var(--fs-body); padding: 6px 0; }
+.script-page .ask .in { flex: 1 1 200px; min-width: 0; min-height: var(--ctl); border: 0; background: none; font-size: var(--fs-body); padding: 6px 0; }
 .script-page .ask .in:focus, .script-page .ask .in:focus-visible { outline: none; }
 .script-page .ask .in::placeholder { color: var(--faint); }
 .script-page .ask .in[disabled] { cursor: not-allowed; }
