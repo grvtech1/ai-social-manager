@@ -36,7 +36,7 @@ const makeNote = (p) => (p.next.kind === 'make' ? html`<p class="cal-help">${S.m
 function planView(p, all) {
   const ui = { ...all, busy: all.busy === p.id };
   const here = ui.editing === p.id ? editForm(p, ui) : ui.picking === p.id ? topicForm(p, ui) : null;
-  return html`<li class="cal-item plan${p.open ? '' : ' closed'}" data-slot-item="${p.id}"><div class="cal-what"><span class="hst k-plan">${CAL.plan.in}: ${CAL.plan.status[p.status]}</span><b class="ti">${p.title}</b>${p.hook ? html`<span class="cal-more">${fmt(S.hook, { hook: p.hook })}</span>` : ''}${p.notes ? html`<span class="cal-more">${fmt(S.notes, { notes: p.notes })}</span>` : ''}</div>
+  return html`<li class="cal-item plan${p.open ? '' : ' closed'}" data-slot-item="${p.id}"><div class="cal-what"><span class="hst cal-k-plan">${CAL.plan.in}: ${CAL.plan.status[p.status]}</span><b class="ti">${p.title}</b>${p.hook ? html`<span class="cal-more">${fmt(S.hook, { hook: p.hook })}</span>` : ''}${p.notes ? html`<span class="cal-more">${fmt(S.notes, { notes: p.notes })}</span>` : ''}</div>
 ${here ?? html`<div class="cal-acts">${mainAction(p, ui.busy)}${smaller(p)}</div>${p.open ? makeNote(p) : ''}`}${ui.slotSay?.id === p.id ? html`<p class="say${ui.slotSay.bad ? ' bad' : ''}" role="status">${ui.slotSay.text}</p>` : ''}</li>`;
 }
 

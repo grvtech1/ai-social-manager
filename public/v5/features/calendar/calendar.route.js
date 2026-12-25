@@ -28,8 +28,8 @@ export async function mount(view, route) {
   const $ = (id) => view.querySelector(`#${id}`);
   const draw = Object.fromEntries(['head', 'state', 'week'].map((name) => [name, createRedraw($(`${name}-slot`), document)]));
   const drawDay = createRedraw($('cal-day-slot'), document);
-  const drawPanel = (markup) => { const box = $('cal-change'); if (box) createRedraw(box, document)(String(markup)); };
   $('plan-slot').innerHTML = String(changeButtons(''));
+  const drawPanel = createRedraw($('cal-change'), document);
   const appData = getAppData();
 
   let alive = true;
@@ -53,7 +53,7 @@ export async function mount(view, route) {
   const typing = () => $('cal-day-slot').contains(document.activeElement) && document.activeElement.matches('input, textarea, select');
 
   // ---- drawing ----
-  function drawAll() {
+  function drawAll(fromState = false) {
     if (!alive) return;
     const { snapshot, status, error } = appData.store.get();
     if (settings === undefined || (!snapshot && status !== 'error')) { draw.state(String(loadingView())); return; }
@@ -64,7 +64,7 @@ export async function mount(view, route) {
     draw.head(String(headView({ range: w.range, isThisWeek: w.isThisWeek })));
     draw.state(String(planFailed ? planUnreadView() : ''));
     draw.week(String(weekView(w, { focus, open: at.day })));
-    drawDetail(w, true);
+    drawDetail(w, fromState);
   }
   function drawDetail(w = week(), fromState = false) {
     if (!fromState && typing()) return; // a refresh of the videos never writes over what he is typing
@@ -76,7 +76,7 @@ export async function mount(view, route) {
   function drawChange() {
     const open = ui.change?.mode ?? '';
     for (const btn of view.querySelectorAll('[data-act="fill"], [data-act="again"]')) btn.setAttribute('aria-expanded', btn.dataset.act === open ? 'true' : 'false');
-    drawPanel(ui.change ? changePanel(ui.change) : '');
+    drawPanel(ui.change ? String(changePanel(ui.change)) : '');
   }
   function set(patch) {
     ui = Object.freeze({ ...ui, ...patch });
@@ -156,7 +156,7 @@ export async function mount(view, route) {
       case 'make': await make(ctx, id); focusKey(`open:${id}`); break;
       case 'topic': await openTopic(ctx, id); focusFirst('t-pick', 't-h', 'cal-day-h'); break;
       case 'edit': openEdit(ctx, id); focusFirst('f-title'); break;
-      case 'cancel': cancelForm(ctx); focusKey(`edit:${id}`); break;
+      case 'cancel': { const from = ui.picking === id ? 'topic' : 'edit'; cancelForm(ctx); focusKey(`${from}:${id}`); break; }
       case 'fill': case 'again': {
         const mode = button.dataset.act;
         if (ui.change?.mode === mode) { closeChange(ctx); focusKey(`plan:${mode}`); break; }

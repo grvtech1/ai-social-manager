@@ -19,11 +19,11 @@ export function editForm(p, ui = {}) {
   const text = (name, problem) => html` id="f-${name}" name="${name}"${bad(problem)}${described(`f-${name}`, problem)}`;
   return html`<form class="cal-form" data-form="edit" data-slot="${p.id}" novalidate aria-labelledby="f-h">
 <h4 id="f-h">${F.title}</h4>
-${field('f-title', F.name, html`<input class="cin" type="text" maxlength="200" value="${v.title}"${text('title', pr.title)}>`, pr.title && F.problems.title)}
-${field('f-hook', F.hook, html`<textarea class="cin" rows="2" maxlength="300"${text('hook')}>${v.hook}</textarea>`)}
-${field('f-date', F.day, html`<input class="cin" type="date" value="${v.date}"${text('date', pr.date)}>`, pr.date && F.problems.date)}
-${field('f-status', F.status, html`<select class="cin"${text('status', pr.status)}>${STATUSES.map((s) => html`<option value="${s}"${s === v.status ? ' selected' : ''}>${CAL.plan.statusPick[s]}</option>`)}</select><p class="cal-help">${F.statusHelp}</p>`, pr.status && F.problems.status)}
-${field('f-notes', F.notes, html`<textarea class="cin" rows="3" maxlength="600"${text('notes')}>${v.notes}</textarea>`)}
+${field('f-title', F.name, html`<input class="cal-in" type="text" maxlength="200" value="${v.title}"${text('title', pr.title)}>`, pr.title && F.problems.title)}
+${field('f-hook', F.hook, html`<textarea class="cal-in" rows="2" maxlength="300"${text('hook')}>${v.hook}</textarea>`)}
+${field('f-date', F.day, html`<input class="cal-in" type="date" value="${v.date}"${text('date', pr.date)}>`, pr.date && F.problems.date)}
+${field('f-status', F.status, html`<select class="cal-in"${text('status', pr.status)}>${STATUSES.map((s) => html`<option value="${s}"${s === v.status ? ' selected' : ''}>${CAL.plan.statusPick[s]}</option>`)}</select><p class="cal-help">${F.statusHelp}</p>`, pr.status && F.problems.status)}
+${field('f-notes', F.notes, html`<textarea class="cal-in" rows="3" maxlength="600"${text('notes')}>${v.notes}</textarea>`)}
 <div class="cal-acts"><button type="submit" class="btn k"${ui.busy ? html` aria-busy="true"` : ''}>${ui.busy ? F.saving : F.save}</button><button type="button" class="btn" data-act="cancel" data-slot="${p.id}">${F.cancel}</button></div>
 <p class="say bad" role="alert">${ui.formSay ?? ''}</p></form>`;
 }
@@ -38,7 +38,7 @@ export function topicForm(p, ui = {}) {
   const options = topicOptions(t.list);
   if (!options.length) return html`<div class="cal-form">${head}<p>${P.empty}</p><div class="cal-acts">${cancel}</div></div>`;
   return html`<form class="cal-form" data-form="topic" data-slot="${p.id}" novalidate aria-labelledby="t-h">${head}
-<div class="cal-field"><label for="t-pick">${P.label}</label><select class="cin" id="t-pick" name="topic"><option value="">${P.title}</option>${options.map((o) => html`<option value="${o.value}"${o.lang ? html` lang="${o.lang}"` : ''}${o.value === p.topicId ? ' selected' : ''}>${o.label}</option>`)}</select><p class="cal-help">${P.help}</p></div>
+<div class="cal-field"><label for="t-pick">${P.label}</label><select class="cal-in" id="t-pick" name="topic"><option value="">${P.title}</option>${options.map((o) => html`<option value="${o.value}"${o.lang ? html` lang="${o.lang}"` : ''}${o.value === p.topicId ? ' selected' : ''}>${o.label}</option>`)}</select><p class="cal-help">${P.help}</p></div>
 <div class="cal-acts"><button type="submit" class="btn k"${ui.busy ? html` aria-busy="true"` : ''}>${P.use}</button>${cancel}</div>
 <p class="say bad" role="alert">${ui.formSay ?? ''}</p></form>`;
 }

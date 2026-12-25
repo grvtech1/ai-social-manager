@@ -32,3 +32,13 @@ test('the Calendar page stylesheet is linked once and the page has a way back to
   const page = fs.readFileSync(new URL('../public/v5/index.html', import.meta.url), 'utf8');
   assert.equal((page.match(/\/v5\/css\/calendar\.css/g) ?? []).length, 1);
 });
+
+test('every class calendar.css styles on its own starts with cal-: all v5 stylesheets load together, so a bare name could clash with another screen', () => {
+  const css = fs.readFileSync(new URL('../public/v5/css/calendar.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  const bare = [...css.matchAll(/([^{}]+)\{/g)].flatMap(([, list]) => list.split(',').map((s) => s.trim())).filter((one) => /^\.[\w-]+$/.test(one));
+  assert.ok(bare.length > 20);
+  assert.deepEqual(bare.filter((one) => !one.startsWith('.cal-')), []);
+  const home = fs.readFileSync(new URL('../public/v5/css/home.css', import.meta.url), 'utf8');
+  assert.doesNotMatch(css, /^\.(prow|week|dy|slot|en|hst|ti|sec)\s*\{/m, 'Home\'s own classes are not restyled here');
+  assert.ok(home.includes('.week'));
+});

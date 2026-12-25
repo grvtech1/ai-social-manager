@@ -35,4 +35,4 @@ export function weekView(days, readyId, { manual = false, first = false } = {}) 
 }
 
 /** The way in to the Calendar, under the strip. It is not part of the strip, which stays only days. */
-export const calendarLink = () => html`<p class="wk-more"><a class="link" href="#/calendar" data-focus="week:calendar">${W.calendar}</a></p>`;
+export const calendarLink = () => html`<p class="cal-wk-more"><a class="link" href="#/calendar" data-focus="week:calendar">${W.calendar}</a></p>`;

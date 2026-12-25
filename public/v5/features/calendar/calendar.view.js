@@ -16,12 +16,12 @@ export const headView = ({ range = '', isThisWeek = true, busy = false } = {}) =
 
 /** The lines a day shows: its videos (Home's words), its open plans, and whether it is free. */
 function linesOf(day) {
-  const videos = day.entries.map((e) => html`<span class="cl"><span class="hst k-${e.kind}"><b>${e.time}</b> ${W.kind[e.kind]}</span><span class="ti"${langOf(e)}>${e.title}</span></span>`);
-  const plans = day.plans.filter((p) => p.open).map((p) => html`<span class="cl plan"><span class="hst k-plan">${CAL.plan.in}</span><span class="ti">${p.title}</span></span>`);
-  const free = day.free && !plans.length ? [html`<span class="cl free"><span class="hst k-free"><b>${W.free}</b> ${day.free.time}</span></span>`] : [];
+  const videos = day.entries.map((e) => html`<span class="cal-line"><span class="hst k-${e.kind}"><b>${e.time}</b> ${W.kind[e.kind]}</span><span class="ti"${langOf(e)}>${e.title}</span></span>`);
+  const plans = day.plans.filter((p) => p.open).map((p) => html`<span class="cal-line plan"><span class="hst cal-k-plan">${CAL.plan.in}</span><span class="ti">${p.title}</span></span>`);
+  const free = day.free && !plans.length ? [html`<span class="cal-line free"><span class="hst cal-k-free"><b>${W.free}</b> ${day.free.time}</span></span>`] : [];
   const all = [...videos, ...plans, ...free];
-  if (!all.length) return [html`<span class="cl past">${W.past}</span>`];
-  return all.length > SHOWN ? [...all.slice(0, SHOWN - 1), html`<span class="cl more">${fmt(CAL.more, { n: all.length - SHOWN + 1 })}</span>`] : all;
+  if (!all.length) return [html`<span class="cal-line past">${W.past}</span>`];
+  return all.length > SHOWN ? [...all.slice(0, SHOWN - 1), html`<span class="cal-line more">${fmt(CAL.more, { n: all.length - SHOWN + 1 })}</span>`] : all;
 }
 
 const dayView = (day, { focus, open }) => html`<li class="dy${day.isToday ? ' today' : ''}${open ? ' open' : ''}"><button type="button" class="cal-day" data-day="${day.date}" data-focus="day:${day.date}" tabindex="${day.date === focus ? '0' : '-1'}" aria-label="${day.name}" aria-expanded="${open ? 'true' : 'false'}" aria-controls="cal-day-slot"${day.isToday ? html` aria-current="date"` : ''}><span class="dh"><b>${day.day}</b> ${day.weekday}${day.isToday ? html` <span class="tdy">${W.today}</span>` : ''}</span>${linesOf(day)}</button></li>`;
