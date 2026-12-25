@@ -173,7 +173,7 @@ test('Picture posts: list, post, approve, post with a question first, reject, dr
 
   for (const width of SIZES) {
     await t.test(`${width}: approved with posting switched off: the one plain reason is said once, in the bar, and the places do not repeat it`, async () => {
-      const OFF = 'Posting from the app is off. Turn it on in Settings, Publishing, "How videos go out": choose "Post after I approve".';
+      const OFF = 'Posting from the app is off. Turn it on in Settings, under Publishing rules, in the card called When and where: set "How videos go out" to "Post after I approve".';
       const id = ids.approved;
       await page.size(width);
       model.detail[id] = { ...model.detail[id], job: null, instagram: { ready: false, missing: [OFF, 'x'] }, facebook: { ready: false, missing: [OFF] } };

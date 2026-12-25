@@ -178,7 +178,7 @@ test('a reason every place has is said once in the bar; the places say Cannot po
   const { decide } = await import('../public/v5/features/pictures/picture.decide.model.js');
   const { pictureModel } = await import('../public/v5/features/pictures/picture.model.js');
   const { nextView, barView } = await import('../public/v5/features/pictures/picture.decide.view.js');
-  const OFF = 'Posting from the app is off. Turn it on in Settings, Publishing, "How videos go out": choose "Post after I approve".';
+  const OFF = 'Posting from the app is off. Turn it on in Settings, under Publishing rules, in the card called When and where: set "How videos go out" to "Post after I approve".';
   const base = { id: 'ip_d', title: 'Post', state: 'approved', spec: { format: 'carousel', slides: [{}, {}, {}] }, slideFiles: [1, 2, 3].map((n) => ({ n, jpg: `/files/p/ip_d/${n}.jpg` })), slideText: [], caption: 'c', renderIssues: [], job: null, publishStatus: 'none', publishLive: [], publishMissing: [], publishUnconfirmed: [], publishNotes: {} };
   const same = { ...base, instagram: { ready: false, missing: [OFF] }, facebook: { ready: false, missing: [OFF] } };
   const c = decide(same, pictureModel(same));

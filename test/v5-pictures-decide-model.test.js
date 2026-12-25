@@ -209,7 +209,7 @@ test('a paused draw or post says that it waits and why, not that the app is work
   assert.match(post.sentence, /paused/i);
 });
 
-const OFF = 'Posting from the app is off. Turn it on in Settings, Publishing, "How videos go out": choose "Post after I approve".';
+const OFF = 'Posting from the app is off. Turn it on in Settings, under Publishing rules, in the card called When and where: set "How videos go out" to "Post after I approve".';
 
 test('both places stuck for the same reason: the bar says it once (no "see below"), and the places do not repeat it', () => {
   const c = choose({ state: 'approved', instagram: { ready: false, missing: [OFF, 'x'] }, facebook: { ready: false, missing: [OFF] } });
