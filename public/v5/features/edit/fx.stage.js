@@ -1,8 +1,9 @@
 // The live picture: a canvas exactly over the player, drawn by the render's compositor from his take. Browser only.
 // The canvas shows only while a part of the plan is on screen; outside it the plain video is seen.
 //   createStage({ host(), video(), engine, onTrouble(kind), signal }) -> { show(plan, pages), loop(part), stopLoop(),
-//     still(part), looping(), aim(point | null, onMove), close() }
-// kind: 'graphics' (no usable chip, or it was lost), 'slow' (a still is shown instead).
+//     still(part), looping(), trouble(), aim(point | null, onMove), close() }
+// kind: 'graphics' (no usable chip, or it was lost), 'slow' (an effect playing round and round gives way to a still; while
+// he plays normally the plain video is left alone until he pauses). trouble() is 'graphics' for as long as that is so.
 import { FPS } from './fx.plan.model.js';
 
 const WIDTH = 540;
@@ -23,7 +24,9 @@ export function createStage({ host, video, engine, onTrouble = () => {}, signal,
   let pages = {};
   let canvas = null;
   let compositor = null;
-  let dead = false;
+  let dead = false; // this computer cannot draw it at all
+  let lost = false; // the graphics context went: the next show() makes a new one
+  let skipping = false; // too slow for his normal playing: nothing is drawn until he pauses
   let loaded = null; // the key of the part the compositor holds
   let loadingKey = null;
   let failedKey = null; // a part that did not load is not asked for again until the next show()
@@ -41,10 +44,22 @@ export function createStage({ host, video, engine, onTrouble = () => {}, signal,
 
   const listening = new AbortController();
   const stop = () => { if (raf) win.cancelAnimationFrame(raf); raf = 0; };
+  const closed = () => listening.signal.aborted;
+
+  function drop() {
+    canvas?.remove();
+    try { compositor?.close(); } catch { /* its context is gone already */ }
+    canvas = null;
+    compositor = null;
+    loaded = null;
+    lost = true;
+    api.stopLoop(); // nothing to see: his plain video is not played round
+    onTrouble('graphics');
+  }
 
   function mount() {
     const box = host();
-    if (!box) return false;
+    if (!box || lost) return false;
     if (canvas?.parentNode !== box) {
       canvas?.remove();
       compositor?.close();
@@ -59,12 +74,12 @@ export function createStage({ host, video, engine, onTrouble = () => {}, signal,
     if (compositor || dead) return Boolean(compositor);
     try {
       compositor = engine.createCompositor(canvas, { width: WIDTH, height: HEIGHT });
-      canvas.addEventListener('webglcontextlost', () => { dead = true; canvas.hidden = true; onTrouble('graphics'); }, { signal: listening.signal });
+      canvas.addEventListener('webglcontextlost', drop, { signal: listening.signal });
     } catch {
       dead = true;
       onTrouble('graphics');
     }
-    return Boolean(compositor) && !dead;
+    return Boolean(compositor);
   }
 
   const frameNow = () => Math.floor(plan.map.outputAt(video().currentTime) * FPS + 0.01);
@@ -114,7 +129,7 @@ export function createStage({ host, video, engine, onTrouble = () => {}, signal,
     } catch {
       loaded = null;
       failedKey = key;
-      canvas.hidden = true;
+      if (canvas) canvas.hidden = true;
     } finally {
       loadingKey = null;
     }
@@ -155,7 +170,13 @@ export function createStage({ host, video, engine, onTrouble = () => {}, signal,
 
   /** Draws the frame he stands on; hides the canvas outside every part. */
   function paint() {
-    if (!plan || !video()) return;
+    if (closed() || !plan || !video()) return;
+    // the app's own zoom on every other shot: the plain player has it too, or the picture jumps where a part begins and ends
+    video().classList.toggle('fx-zoom', plan.parts.length > 0 && plan.clip.zooms.some((z) => holds(z, frameNow())));
+    if (skipping) {
+      if (!video().paused) return;
+      skipping = false;
+    }
     if (stilled) {
       if (video().paused && video().currentTime === stilled.time) return;
       stilled = null;
@@ -174,7 +195,13 @@ export function createStage({ host, video, engine, onTrouble = () => {}, signal,
     try { took = show1(part, frame, sources); } catch { canvas.hidden = true; return; }
     if (video().paused || took <= SLOW_MS) { slowSince = 0; return; }
     slowSince ||= win.performance.now();
-    if (win.performance.now() - slowSince > SLOW_FOR) { slowSince = 0; api.stopLoop(); video().pause(); api.still(part); onTrouble('slow'); }
+    if (win.performance.now() - slowSince <= SLOW_FOR) return;
+    slowSince = 0;
+    if (!looped) { skipping = true; canvas.hidden = true; return; } // his own playing is never stopped
+    api.stopLoop();
+    video().pause();
+    api.still(part);
+    onTrouble('slow');
   }
 
   function tick() {
@@ -204,6 +231,7 @@ export function createStage({ host, video, engine, onTrouble = () => {}, signal,
       plan = next;
       pages = nextPages;
       failedKey = null;
+      lost = false;
       wire();
       if (stilled) { // his change is drawn on the still too
         const part = plan.parts.find((p) => p.id.split('+').includes(stilled.id));
@@ -223,6 +251,7 @@ export function createStage({ host, video, engine, onTrouble = () => {}, signal,
       if (!part || !v) return false;
       wire();
       stilled = null;
+      skipping = false;
       looped = { id, ...spanOf(part) };
       askedAt = win.performance.now();
       v.currentTime = looped.from;
@@ -237,19 +266,21 @@ export function createStage({ host, video, engine, onTrouble = () => {}, signal,
       if (pause) video()?.pause();
     },
     looping: () => looped?.id ?? null,
+    trouble: () => (dead || lost ? 'graphics' : ''),
     /** One frame of the part's main moment, without moving the player. */
     async still(part, id = part.id.split('+')[0]) {
       if (!mount()) return;
       const key = keyOf(part);
       await pending;
+      if (closed() || !compositor) return;
       if (loaded !== key) await (pending = load(part, key));
-      if (loaded !== key) return;
+      if (closed() || loaded !== key) return;
       const change = part.inputs.b?.first;
       const frame = change ?? part.startFrame + Math.floor(part.frames / 2);
       const seeked = async (at) => {
-        const v = other();
-        for (let n = 0; n < 40; n += 1) {
-          if (standingAt(at)) return v;
+        for (let n = 0; n < 40 && !closed(); n += 1) {
+          const v = standingAt(at);
+          if (v) return v;
           await new Promise((done) => win.setTimeout(done, 100));
         }
         return null;
@@ -258,7 +289,7 @@ export function createStage({ host, video, engine, onTrouble = () => {}, signal,
       if (!before) return;
       const a = picture('a', before, change ? change - 1 : frame);
       const after = change ? await seeked(change) : null;
-      if (change && !after) return;
+      if ((change && !after) || closed() || !compositor) return;
       show1(part, frame, change ? { a, b: picture('b', after, change) } : { a });
       stilled = { id, key, time: video().currentTime };
     },
@@ -289,6 +320,7 @@ export function createStage({ host, video, engine, onTrouble = () => {}, signal,
     close() {
       stop();
       listening.abort();
+      wired?.classList.remove('fx-zoom');
       looped = null;
       compositor?.close();
       compositor = null;
