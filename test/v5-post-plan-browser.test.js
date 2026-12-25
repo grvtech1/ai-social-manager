@@ -6,6 +6,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { skip, startKit, click, focused, intercept, errorJson, textOf, count, rectOf } from './v5-ui3-browser-kit.mjs';
+import { seedPostVideo } from './v5-post-seed.mjs';
 import { LOADING } from '../public/v5/strings/en.loading.js';
 
 const DRAWN = 'document.querySelector("#post-go") !== null';
@@ -13,8 +14,9 @@ const OPEN_ROWS = '[...document.querySelectorAll(".pr-body:not([hidden])")].map(
 const inView = (page, selector) => page.evalJs(`(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return r.top >= -1 && r.bottom <= innerHeight + 1; })()`);
 
 test('Post: folded decisions in a real browser', { skip, timeout: 240_000 }, async (t) => {
-  const { seed, page, shot } = await startKit(t);
-  const id = seed.review.camera.open;
+  // a video that is ready: nothing needs him, so all four rows can be folded (a row that needs him stays open, plan.model.js)
+  const { seed, page, shot } = await startKit(t, { prepare: async (db) => ({ postId: await seedPostVideo(db) }) });
+  const id = seed.postId;
   const open = async (width) => { await page.size(width); await page.go(`#/post/${id}`, DRAWN); };
 
   for (const width of [1280, 390]) {
@@ -22,8 +24,8 @@ test('Post: folded decisions in a real browser', { skip, timeout: 240_000 }, asy
       await open(width);
       await page.guards(width);
       assert.deepEqual(await page.evalJs(OPEN_ROWS), [], 'all folded');
-      assert.equal(await count(page, '.prow [data-plan]'), 4);
-      for (const h of await page.evalJs('[...document.querySelectorAll(".prow [data-plan]")].map((e) => e.getBoundingClientRect().height)')) assert.ok(h >= (width < 600 ? 44 : 40), `Change is ${h} px`);
+      assert.equal(await count(page, '.pr-row [data-plan]'), 4);
+      for (const h of await page.evalJs('[...document.querySelectorAll(".pr-row [data-plan]")].map((e) => e.getBoundingClientRect().height)')) assert.ok(h >= (width < 600 ? 44 : 40), `Change is ${h} px`);
       assert.equal(await inView(page, '#p-go'), true, 'the bar is in view before any scrolling');
       assert.match(await textOf(page, '#post-line'), /^(Goes to |Choose where)/);
       await shot(`post-plan-folded-${width}`);

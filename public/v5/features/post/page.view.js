@@ -10,7 +10,7 @@ import { PLAN_ROWS } from './plan.model.js';
 const P = STRINGS.post;
 const say = (id) => html`<p class="say" id="${id}" role="status" aria-live="polite" tabindex="-1"></p>`;
 // `said`: what came of a press. It stands outside the folded part, so that it is read out also when the row was closed.
-const row = (key, id, fields, said = '') => html`<section class="box prow" id="${id}" aria-labelledby="pr-${key}"><div class="pr-head" id="ph-${key}"></div><div class="pr-body" id="pb-${key}" hidden>${fields}</div>${said}</section>`;
+const row = (key, id, fields, said = '') => html`<section class="box pr-row" id="${id}" aria-labelledby="pr-${key}"><div class="pr-head" id="ph-${key}"></div><div class="pr-body" id="pb-${key}" hidden>${fields}</div>${said}</section>`;
 const ghosts = PLAN_ROWS.map(() => html`<span class="p-ghost p-ghost-row"></span>`);
 
 /** The class of the page once it is drawn; before that it also has is-loading (post.css shows only #p-load then). */

@@ -14,37 +14,10 @@ import { openDatabase } from '../src/db/database.js';
 import { createContentItem } from '../src/content/store.js';
 import { SESSION_COOKIE } from '../src/web/session.js';
 import { launchBrowser, locateBrowser } from '../src/media/cdp.js';
-import { fakeRenderAndQc, settingsFor } from './helpers.js';
-import { addVersion, approve } from '../src/content/store.js';
-import { packageFromIdea } from '../src/scripting/template.js';
-import { getIdea } from '../src/research/ideas.js';
-import { saveAccount } from '../src/publishing/oauth.js';
-import { chooseCover } from '../src/media/cover-choice.js';
 import { WAIT_MS } from '../public/v5/core/press-guard.js';
 import { timeText } from '../public/v5/core/clock.js';
-import { svgToPng } from '../src/media/slides.js';
+import { seedPostVideo } from './v5-post-seed.mjs';
 
-const POST_TITLE = 'Gemini ab aapka kaam khud karega';
-const COVER_RUN = '20261209T100000Z';
-
-/** v5 Post (PR 2): one approved video with a render, two covers (the AI chose one), Instagram + YouTube connected, Facebook not. */
-async function seedPostVideo(db) {
-  const settings = settingsFor(db, { publishing: { mode: 'publish_approved', platforms: ['youtube', 'instagram', 'facebook'] } });
-  for (const p of ['youtube', 'instagram']) saveAccount(db, p, { status: 'connected', scopes: [] });
-  const item = createContentItem(db, { title: POST_TITLE, series: 'ai-in-30', pillar: 'tutorial', language: 'hinglish' });
-  const v = addVersion(db, item.id, packageFromIdea(getIdea('agents-explained'), settings), { createdBy: 'test' });
-  const { renderId } = await fakeRenderAndQc(db, item.id, v.id);
-  const dir = path.join(db.get('SELECT dir FROM renders WHERE id = ?', renderId).dir, 'covers', COVER_RUN);
-  fs.mkdirSync(dir, { recursive: true });
-  const candidates = [['1A', 'pro', '#e8b04a'], ['1B', 'blast', '#4a8fe8']].map(([id, look, fill]) => {
-    fs.writeFileSync(path.join(dir, `cover-${id}-${look}.png`), svgToPng(`<svg xmlns="http://www.w3.org/2000/svg" width="108" height="192"><rect width="108" height="192" fill="${fill}"/></svg>`));
-    return { id, look, file: `cover-${id}-${look}.png`, t: 5, issues: [] };
-  });
-  fs.writeFileSync(path.join(dir, 'covers.json'), JSON.stringify({ line: 'AI *fix*', take: 'take.mp4', candidates }));
-  chooseCover(db, renderId, { run: COVER_RUN, id: '1A' }, 'claude-code');
-  await approve(db, item.id, { reviewer: 'owner', versionId: v.id, acknowledged: ['disclosure.ai'] });
-  return item.id;
-}
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -359,7 +332,7 @@ describe('v5 Home in the browser', { skip }, () => {
     assert.equal(await evalJs('document.querySelector(".back").getAttribute("href")'), '#/videos');
     assert.deepEqual(await evalJs('[...document.querySelectorAll(".steps .st")].map((e) => e.textContent.trim())'), ['Script', 'Make or Record', 'Edit', 'Check', '5Post']);
     assert.equal(await evalJs('new Set([...document.querySelectorAll(".pgrid > *")].map((e) => Math.round(e.getBoundingClientRect().top))).size'), 1, 'the preview beside the decisions');
-    assert.deepEqual(await evalJs('[...document.querySelectorAll(".prow [data-plan]")].map((b) => b.dataset.plan + ":" + b.getAttribute("aria-expanded"))'), ['where:false', 'when:false', 'cover:false', 'caption:false'], 'nothing needs him: all folded');
+    assert.deepEqual(await evalJs('[...document.querySelectorAll(".pr-row [data-plan]")].map((b) => b.dataset.plan + ":" + b.getAttribute("aria-expanded"))'), ['where:false', 'when:false', 'cover:false', 'caption:false'], 'nothing needs him: all folded');
     assert.equal(await evalJs('document.querySelectorAll(".btn.k").length'), 1, 'one main button');
     assert.equal(await evalJs('document.documentElement.scrollWidth <= innerWidth'), true, 'no sideways scroll');
     const overflow = await evalJs('[...document.querySelectorAll(".post-page button, .post-page .chip")].filter((e) => e.offsetParent && (e.scrollWidth > e.clientWidth + 1 || e.getClientRects().length > 1)).map((e) => e.textContent.trim())');

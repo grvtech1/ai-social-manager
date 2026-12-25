@@ -44,7 +44,7 @@ function audit(width) {
   const EXCEPT = ['.tx .w', '.tx .ts', '.tx .tag', '.sr', '.mk-seg'];
   const name = (e) => `${e.tagName.toLowerCase()}.${String(e.className?.baseVal ?? e.className).trim().replace(/\s+/g, '.')}:${(e.textContent ?? '').trim().slice(0, 24)}`;
   const shown = (e) => {
-    if (e.closest('[hidden]')) return false;
+    if (e.closest('[hidden]') || !e.checkVisibility()) return false; // checkVisibility: a field inside a closed <details> still has a size
     const cs = getComputedStyle(e);
     const r = e.getBoundingClientRect();
     return cs.display !== 'none' && cs.visibility !== 'hidden' && r.width > 0 && r.height > 0;
@@ -198,9 +198,9 @@ test('UI3 layout and size in a real browser', { skip, timeout: 300_000 }, async 
       await page.wait('document.querySelector(".lmenu .lo") !== null');
       const rows = await page.evalJs('[...document.querySelectorAll(".lmenu .lo")].map((e) => Math.round(e.getBoundingClientRect().height))');
       assert.ok(rows.length >= 5, `${rows.length} look options`);
+      await shot(`layout-script-menu-${width}`);
       const want = width <= 640 ? 44 : 40;
       for (const h of rows) assert.ok(h >= want && h <= want + 32, `a look option is ${h} px (about ${want}; ${rows})`);
-      await shot(`layout-script-menu-${width}`);
       await page.key('Escape', 'Escape', 27);
     }
   });
@@ -230,7 +230,7 @@ test('UI3 layout and size in a real browser', { skip, timeout: 300_000 }, async 
   });
 
   await t.test('Edit: on a sentence that wraps over three lines, a word just below the time and just above a look mark is still the word that is hit', async () => {
-    await open(page, `#/edit/${seed.editId}`, 390, READY.edit);
+    await open(page, `#/edit/${seed.editId}`, 320, READY.edit); // the narrowest phone: the sentences of this take need three lines only here
     const wrapped = await page.evalJs(`(() => {
       const lines = [...document.querySelectorAll('.tx .ln:not(.retake):not(.dropped)')].map((l) => {
         const words = [...l.querySelectorAll('button.w')].filter((w) => w.getClientRects().length);
@@ -238,10 +238,11 @@ test('UI3 layout and size in a real browser', { skip, timeout: 300_000 }, async 
       }).sort((a, b) => b.rows - a.rows);
       return lines.length ? lines[0].rows : 0;
     })()`);
-    assert.ok(wrapped >= 3, `a sentence wraps over 3 lines at 390 px (the widest wraps over ${wrapped})`);
+    assert.ok(wrapped >= 3, `a sentence wraps over 3 lines at 320 px (the widest wraps over ${wrapped})`);
     const stolen = await page.evalJs(`(() => {
       const bad = [];
       for (const w of document.querySelectorAll('.tx button.w')) {
+        w.scrollIntoView({ block: 'center', behavior: 'instant' }); // elementFromPoint sees only what is in the window
         const r = w.getBoundingClientRect();
         if (!r.width || !r.height) continue;
         for (const fy of [0.2, 0.8]) {
@@ -264,7 +265,7 @@ test('UI3 layout and size in a real browser', { skip, timeout: 300_000 }, async 
     if (target !== null) {
       await click(page, '.tx button.w[data-probe="1"]');
       await page.wait(`document.querySelector('[data-w="${target}"]')?.classList.contains('cut')`);
-      await shot('layout-edit-click-390');
+      await shot('layout-edit-click-320');
     }
   });
 

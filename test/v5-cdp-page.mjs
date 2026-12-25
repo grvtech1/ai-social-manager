@@ -53,7 +53,9 @@ export async function openBrowser(t, server) {
   const guards = async (width) => {
     assert.deepEqual(await evalJs('window.__csp'), [], 'no CSP violation');
     assert.deepEqual(errors, [], 'no console error');
-    assert.equal(await evalJs('document.querySelectorAll("#view [style]").length'), 0, 'no style attribute');
+    // the one exception: Review's box keeps its height while its video is the strip at the top (features/review/dock.js, set by script);
+    // the empty attribute the browser leaves behind when that height is taken away again says nothing
+    assert.deepEqual(await evalJs(`[...document.querySelectorAll('#view [style]:not([style=""]):not(.rv-watch.is-docked)')].map((e) => e.cloneNode().outerHTML)`), [], 'no style attribute');
     assert.ok(await evalJs('document.documentElement.scrollWidth') <= width, 'no sideways scroll');
   };
   const writes = () => calls.filter(([m]) => m !== 'GET' && m !== 'HEAD');

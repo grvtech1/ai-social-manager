@@ -119,7 +119,8 @@ test('Review: Change something in a real browser', { skip, timeout: 240_000 }, a
     await click(page, '[data-pd="go"]');
     for (let i = 0; i < 50 && !hold.held.length; i += 1) await new Promise((r) => { setTimeout(r, 100); });
     assert.equal(hold.held.length, 1, 'one reject request is on its way');
-    await page.evalJs('document.querySelectorAll("#rv-slot-0 input[type=checkbox]").forEach((b) => b.click())');
+    // one at a time: the box is drawn again after every tick
+    for (let n = await count(page, '#rv-slot-0 input[type=checkbox]'); n > 0; n -= 1) await page.evalJs('document.querySelector("#rv-slot-0 input[type=checkbox]:not(:checked)")?.click()');
     await click(page, '#rv-slot-0 [data-go]');
     assert.match(await textOf(page, '#rv-slot-0'), new RegExp(D.busyElsewhere.slice(0, 30)), 'the OK waits while Reject is on its way');
     await shot('review-change-busy-1280');
@@ -136,9 +137,9 @@ test('Review: Change something in a real browser', { skip, timeout: 240_000 }, a
 
   await t.test('Reject is off while a job of this video runs', async () => {
     await review(page, k.script, 390);
-    const jobs = await intercept(page, '*/api/jobs?status=running*', () => okJson([{ id: 'job_fake', type: 'content.render', status: 'running', payload: { contentId: k.script } }]));
+    const jobs = await intercept(page, '*/api/jobs*', () => okJson([{ id: 'job_fake', type: 'content.render', status: 'running', payload: { contentId: k.script } }]));
     await open(page);
-    await page.wait('document.querySelector("[data-pd=reject][disabled]") !== null');
+    await page.wait(`document.querySelector("#rv-change-body").innerText.includes(${JSON.stringify(D.jobs.busy.slice(0, 30))})`);
     assert.match(await textOf(page, '#rv-change-body'), new RegExp(D.jobs.busy.slice(0, 30)));
     await shot('review-change-jobs-390');
     assert.equal(await page.evalJs('document.querySelector("[data-pd=reject]").disabled'), true);
@@ -146,6 +147,8 @@ test('Review: Change something in a real browser', { skip, timeout: 240_000 }, a
   });
 
   await t.test('Reject with a reason: the video stops, the status line is focused, the panel is gone', async () => {
+    const rejects = () => page.writes().filter(([m, u]) => m === 'POST' && u.endsWith('/reject')).length;
+    const before = rejects(); // the refused one above
     for (const width of [390]) {
       await review(page, k.rejectMe, width);
       await open(page);
@@ -162,7 +165,7 @@ test('Review: Change something in a real browser', { skip, timeout: 240_000 }, a
       assert.equal(await count(page, OPEN), 0, 'a stopped video has no panel');
       await shot(`review-change-rejected-${width}`);
     }
-    assert.equal(page.writes().filter(([m, u]) => m === 'POST' && u.endsWith('/reject')).length, 1, 'one reject was sent');
+    assert.equal(rejects() - before, 1, 'one reject was sent');
   });
 
   await t.test('an approved video: two rows and no Reject; a recording goes to Edit; brought in and animated videos have no rows but the Remake sentence', async () => {

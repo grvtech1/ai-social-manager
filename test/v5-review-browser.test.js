@@ -70,9 +70,9 @@ test('Review: the exact video first, plain checks, keyboard only, and nothing bu
   await page.go(`#/review/${seed.deleted}`, `(document.querySelector(".rv-missing:not([hidden])") && document.querySelector(".review-video").hidden)
     || (!document.querySelector(".review-video") && /missing/.test(document.querySelector(".rv-page .say.bad")?.innerText ?? ""))`);
   await page.guards(1440);
-  // No usable id: one sentence and a way back, both 44 px.
+  // No usable id: one sentence and a way back at the control height (40 px on a wide screen, tokens.css --ctl).
   await page.go('#/review/not%20an%20id', 'document.querySelector(".rv-page .board-state") !== null');
-  assert.deepEqual(await page.evalJs('[...document.querySelectorAll(".rv-page .board-state .btn")].filter((e) => e.getBoundingClientRect().height < 44).length'), 0, 'way back under 44 px');
+  assert.deepEqual(await page.evalJs('[...document.querySelectorAll(".rv-page .board-state .btn")].filter((e) => e.getBoundingClientRect().height < 40).length'), 0, 'way back under 40 px');
   // Videos opens on Needs you: a video in review there opens Review.
   await page.go('#/videos', 'document.querySelector(".vgrid a.vl[href^=\'#/review/\']") !== null');
   await page.evalJs('document.querySelector(".vgrid a.vl[href^=\'#/review/\']").click()');

@@ -8,3 +8,6 @@ export const imported = {
   approveBlocked: 'The checks of this imported design are not finished or have failed. Run the checks again.', more: 'and {n} more',
   runChecks: 'Run checks again', checking: 'Checking now', checksQueued: 'The checks are running.',
 };
+
+// Asked before an app render takes the place of a finished video that was brought in.
+export const replacesFinished = { title: 'Replace the finished video?', body: 'This replaces your finished video with a new one made by the app. Continue?', confirmLabel: 'Make a new one', cancelLabel: 'Keep it' };

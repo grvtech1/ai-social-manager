@@ -120,8 +120,9 @@ export function renderAsRecorded(db, contentId, reason, log = () => {}) {
   let pkg;
   try {
     pkg = editablePackage(db, contentId);
-  } catch {
-    return null;
+  } catch (err) {
+    if (err?.status) return null; // a refusal in plain words (approved, finished); anything else is a real fault, for the log
+    throw err;
   }
   // A video started from his recording (P1C) is never rendered as recorded: it waits for his edit, with the reason.
   if (isRecordingOrigin(pkg)) {

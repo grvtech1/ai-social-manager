@@ -320,3 +320,21 @@ test('a button that is off with aria-disabled looks like a disabled one; one tha
   const sels = rules(read('components.css')).find((r) => r.selector.split(',').map((s) => s.trim()).includes('.btn[disabled]'))?.selector;
   assert.ok(sels?.split(',').map((s) => s.trim()).includes('.btn[aria-disabled="true"]:not([aria-busy="true"])'), sels);
 });
+
+// All style files are on the page together, so a bare class of one screen reaches every screen: the folded rows of Post once took the layout of
+// Home's button row, because both were called .prow (25 Dec).
+test('no class is styled bare (.name { }) by the files of two screens', () => {
+  const dir = new URL('../public/v5/css/', import.meta.url);
+  const shared = ['tokens.css', 'base.css', 'components.css'];
+  const owners = new Map();
+  for (const file of fs.readdirSync(dir).filter((f) => f.endsWith('.css') && !shared.includes(f))) {
+    const css = fs.readFileSync(new URL(file, dir), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    for (const [, list] of css.matchAll(/([^{}]+)\{/g)) {
+      for (const one of list.split(',').map((s) => s.trim())) {
+        if (/^\.[\w-]+$/.test(one)) owners.set(one, new Set([...(owners.get(one) ?? []), file]));
+      }
+    }
+  }
+  assert.ok(owners.size > 100, `read ${owners.size} classes`);
+  assert.deepEqual([...owners].filter(([, files]) => files.size > 1).map(([name, files]) => `${name}: ${[...files].join(', ')}`), []);
+});

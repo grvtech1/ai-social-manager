@@ -25,6 +25,8 @@ import { faceExtentForCue, silhouette } from './silhouette.js';
 import { withEditSettings, editedCaptionCues } from './edit-settings.js';
 import { audioMixGraph, bedGain, LIMITER, placeSounds, VOICE_STEREO, voiceLift } from './audio-mix.js';
 import { shotPlay, shotSoundKey, stemSounds, storedFingerprint } from './shot-stem.js';
+import { cutSlot, pictureSlots } from './frame-cuts.js';
+import { exactOf } from '../looks/shot-manifest.js';
 import { editorSourcePackage } from '../content/editor-source.js';
 import { boundedClipAsset } from './editor-clips.js';
 import { changeBoxes, isFramedFor, KEYBOARD_TOP, zoomFilter, zoomPlan } from './autozoom.js';
@@ -158,6 +160,8 @@ export function renderSettings(settings, narrationAsset, pkg = null, transcript 
     // under the voice), and so does a split video whose chosen caption place reaches your half. No key otherwise.
     ...(fixes.music ? { musicLevels: 1 } : {}),
     ...(fixes.splitSeam ? { splitSeam: 1 } : {}),
+    // The same for a video with a saved 3D shot in its joined pictures: earlier renders let its contacts drift from their sound (frame-cuts.js).
+    ...(fixes.frameCuts ? { frameCuts: 1 } : {}),
     ...(p.captions.faceTrack ? { captionFaceTrack: true } : {}),
     ...(p.captions.alignedTimes ? { captionAlignedTimes: true } : {}),
     // Only present when off, so existing renders keep their fingerprints.
@@ -226,6 +230,7 @@ export function fingerprintFixes(db, settings, pkg, layout) {
   return {
     music: Boolean(music.enabled && assetRow(db, music.assetId)),
     splitSeam: layout === 'split' && reachesYourHalf(settings, splitFrame(settings, splitOrderOf(settings, pkg))),
+    ...(layout !== 'face' && pkg.scenes?.some((s) => s.broll?.kind === 'ai' && exactOf(assetRow(db, s.broll.assetId))) ? { frameCuts: true } : {}),
   };
 }
 
@@ -1352,6 +1357,7 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
     let t = 0;
     const timings = [];
     const tScenes = Date.now();
+    const pictures = pictureSlots(audio.durations); // the whole frames of each point's picture, for the pictures joined end to end
     for (const [i, scene] of pkg.scenes.entries()) {
       const src = sourceOf(scene);
       if(['stock','ai'].includes(src.kind) && src.asset)src.asset=await boundedClipAsset(src.asset,scene.broll,{dir,index:i,log});
@@ -1361,21 +1367,25 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
       // the split picture plays over your full-frame clip for its time.
       const splitHere = mixed && perScene[i] === 'split';
       const sceneSplit = split || splitHere;
+      // `encodes` are joined end to end, so each fills its slot of whole frames; a picture laid over your clip at its own time keeps the point's length.
+      const joined = !face || splitHere;
+      const slot = pictures[i];
+      const shown = joined ? slot.seconds : duration;
       if (splitHere) splitWindows.push([t, t + duration]);
       // Your face full frame in a face-first video with split points: the clip track gets a blank; the hook's
       // first seconds hold the cold open's clip instead (and the blank the rest), so every later clip keeps its time.
       if (mixed && !splitHere) {
         if (coldOpenTimings && i === 0) {
-          const tail = duration - coldOpenEnd;
-          encodes.push({ coldOpen: true, index: 'co', src: coldOpenSrc, duration: tail > 0.04 ? coldOpenEnd : duration });
-          if (tail > 0.04) encodes.push({ gap: true, index: 'co_tail', duration: tail });
+          const parts = cutSlot(slot, coldOpenEnd);
+          encodes.push({ coldOpen: true, index: 'co', src: coldOpenSrc, duration: parts[0].seconds });
+          if (parts[1]) encodes.push({ gap: true, index: 'co_tail', duration: parts[1].seconds });
         } else {
-          encodes.push({ gap: true, index: i, duration });
+          encodes.push({ gap: true, index: i, duration: slot.seconds });
         }
       }
       if (sceneSplit && src.kind === 'stock') {
         if (!src.asset || !fs.existsSync(src.asset.path)) throw conflict(`The stock clip for scene ${i + 1} is missing`, 'Relink it in Edit room → Media (upload a replacement of the same kind).'); // [slice3-relink]
-        encodes.push({ stock: true, index: i, asset: src.asset, duration });
+        encodes.push({ stock: true, index: i, asset: src.asset, duration: shown });
         timings.push({ sceneId: scene.id, role: scene.role, start: t, end: t + duration, speech: audio.speech[i], narration: scene.narration, reveals: [0], clip: 'stock', ...(face ? { layout: perScene[i] } : {}) });
         t += duration;
         continue;
@@ -1393,7 +1403,7 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
           // this scene, cut to its length. Any other length plays as an ordinary clip (shot-stem.js shotPlay). The stem is copied into the render
           // folder and the copy is what is checked and mixed (a swapped or deleted original cannot reach the mix, nor fail the render).
           const { exact, stem, stemFailed: failed } = await shotPlay(src.asset, { duration, sfxOn, log, dir, name: `shot_stem_${shotStems.length}.wav` });
-          if (stem) shotStems.push({ file: stem, start: t, dur: duration });
+          if (stem) shotStems.push(joined ? { file: stem, start: slot.start, dur: shown } : { file: stem, start: t, dur: duration }); // from the first frame of its picture
           if (failed) stemFailed = true;
           if (face && !splitHere) {
             const tag = aiTag();
@@ -1421,7 +1431,7 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
             faceOverlays.push({ file: overlayFile, video: true, fit: true, x: 0, y: 0, start: t, end: t + duration, fadeIn: true, slide: true, ...(overlaySlow != null ? { slow: overlaySlow } : {}), ...(exact ? { exact } : {}) });
             faceOverlays.push({ file: tag.file, x: sa.left, y: sa.top + 24, start: t, end: t + duration, fadeIn: false, slide: true });
           } else {
-            encodes.push({ stock: true, ai: true, index: i, asset: src.asset, duration, ...(exact ? { exact } : {}) });
+            encodes.push({ stock: true, ai: true, index: i, asset: src.asset, duration: shown, ...(exact ? { exact } : {}) });
           }
           timings.push({ sceneId: scene.id, role: scene.role, start: t, end: t + duration, speech: audio.speech[i], narration: scene.narration, reveals: [0], clip: 'ai' });
           t += duration;
@@ -1442,9 +1452,9 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
         const words = spoken ? relWords(spoken, t) : null;
         // Made once for these inputs: a re-render after a change elsewhere copies it (src/media/clip-cache.js).
         const clip = await cachedClip({
-          inputs: { kind: 'page', v: PAGE_MOTION_VERSION, still: [src.asset.sha256 ?? null, src.asset.path], spec, words, duration, frame: geometry, style: cardStyleObj.id },
+          inputs: { kind: 'page', v: PAGE_MOTION_VERSION, still: [src.asset.sha256 ?? null, src.asset.path], spec, words, duration: shown, frame: geometry, style: cardStyleObj.id },
           file: path.join(dir, `page_${i}.mp4`),
-          make: () => renderPageClip({ dir, index: i, still: { file: src.asset.path, meta }, spec, sceneWords: words, duration, frame: geometry, style: cardStyleObj }),
+          make: () => renderPageClip({ dir, index: i, still: { file: src.asset.path, meta }, spec, sceneWords: words, duration: shown, frame: geometry, style: cardStyleObj }),
         });
         if (clip.missing.length) pageNotes.push({ sceneId: scene.id, missing: clip.missing });
         pagePops.push(...clip.sounds.filter((x) => x.kind === 'pop').map((x) => t + x.t));
@@ -1467,9 +1477,9 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
         const { spec, sources } = motionSpecFor(scene, pkg);
         const words = spoken ? relWords(spoken, t) : null;
         const clip = await cachedClip({
-          inputs: { kind: 'motion', v: MOTION_VERSION, spec, sources, words, duration, frame: geometry, style: cardStyleObj.id,control:pkg.editSettings?.transforms?.find((c)=>c.sceneId===scene.id) },
+          inputs: { kind: 'motion', v: MOTION_VERSION, spec, sources, words, duration: shown, frame: geometry, style: cardStyleObj.id,control:pkg.editSettings?.transforms?.find((c)=>c.sceneId===scene.id) },
           file: path.join(dir, `motion_${i}.mp4`),
-          make: () => renderMotionClip({ dir, index: i, spec, sceneWords: words, duration, frame: geometry, style: cardStyleObj, sources, control:pkg.editSettings?.transforms?.find((c)=>c.sceneId===scene.id) }),
+          make: () => renderMotionClip({ dir, index: i, spec, sceneWords: words, duration: shown, frame: geometry, style: cardStyleObj, sources, control:pkg.editSettings?.transforms?.find((c)=>c.sceneId===scene.id) }),
         });
         if (clip.notes.length) motionNotes.push({ sceneId: scene.id, notes: clip.notes });
         pagePops.push(...clip.sounds.filter((x) => x.kind === 'pop').map((x) => t + x.t));
@@ -1541,7 +1551,7 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
         const zoomed = asset?.kind === 'screen_recording' && full.videoRect && recordingPlans[i] && settings.production.autoZoom !== false
           ? { ...recordingPlans[i], ...(await zoomForRecording(asset, recordingPlans[i], full.videoRect, { cursor })) } : recordingPlans[i];
         if (zoomed?.zoom?.length > 1 || zoomed?.zoom?.[0]?.z > 1) log(`point ${i + 1}: your screen recording zooms in on ${zoomed.zoom.filter((v) => v.z > 1).length} moment(s) of action`);
-        encodes.push({ dir, index: i, steps, duration, settings, asset, videoRect: full.videoRect, recording: zoomed, canvas: splitHere ? splitF.canvas : canvas, prefix: sceneSplit ? 'clip' : 'seg' });
+        encodes.push({ dir, index: i, steps, duration: shown, settings, asset, videoRect: full.videoRect, recording: zoomed, canvas: splitHere ? splitF.canvas : canvas, prefix: sceneSplit ? 'clip' : 'seg' });
       }
       timings.push({ sceneId: scene.id, role: scene.role, start: t, end: t + duration, speech: audio.speech[i], narration: scene.narration, reveals: times.map((x) => Math.round(x * 100) / 100), clip: src.kind, ...(cutaway ? { shot: 'cutaway' } : {}), ...(face ? { layout: perScene[i] } : {}), ...(sceneBeatCount ? { popups: sceneBeatCount } : {}) });
       t += duration;

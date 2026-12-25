@@ -6,7 +6,7 @@
 // Optional: ASM_SHOTS_DIR=<folder> saves script-line-edit-<state>-<width>.png. Expected time: about 60 s.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { skip, startKit, click, type, focused, intercept, rewrite, textOf, count, rectOf, sleep } from './v5-ui3-browser-kit.mjs';
+import { skip, startKit, click, answer, type, focused, intercept, rewrite, textOf, count, rectOf, sleep } from './v5-ui3-browser-kit.mjs';
 import { LINE_EDIT as L } from '../public/v5/strings/en.line-edit.js';
 
 const PLANNED = 'document.querySelectorAll(".ln").length > 1 && [...document.querySelectorAll(".ln [data-tag]")].every((b) => b.dataset.look || b.disabled) && !document.querySelector(".pick-note[role=status]")?.textContent.includes("Picking")';
@@ -116,6 +116,7 @@ test('Script: change the words of one line by hand, in a real browser', { skip, 
 
   await t.test('Yes sends one PUT (also on a double press), then the page shows the new words; stored and animated videos wait', async () => {
     for (const kind of ['free', 'stored']) {
+      const before = lineWrites(page).length;
       await openScript(page, v[kind], 1280);
       const line = await secondLine(page);
       await click(page, `[data-edit="${line.id}"]`);
@@ -124,14 +125,14 @@ test('Script: change the words of one line by hand, in a real browser', { skip, 
       await click(page, '[data-le="save"]');
       await page.wait('document.querySelector(".confirm[data-hold=le]") !== null');
       const hold = await intercept(page, '*/lines/*', () => 'hold');
-      await click(page, '.confirm [data-le="confirm"]');
+      await answer(page, '.confirm [data-le="confirm"]');
       for (let i = 0; i < 50 && !hold.held.length; i += 1) await sleep(100);
       assert.equal(hold.held.length, 1, 'one request is on its way');
       assert.equal(await page.evalJs('[...document.querySelectorAll(".confirm button")].every((b) => b.disabled)'), true, 'both buttons are off while it saves');
       await page.evalJs('document.querySelector("[data-le=confirm]")?.click()'); // a second press
       await sleep(300);
-      assert.equal(lineWrites(page).length, 1, `${kind}: a double press sends once`);
-      const body = JSON.parse(lineWrites(page)[0][2]);
+      assert.equal(lineWrites(page).length - before, 1, `${kind}: a double press sends once`);
+      const body = JSON.parse(lineWrites(page).at(-1)[2]);
       assert.equal(body.words, NEW_WORDS);
       assert.equal(typeof body.versionId, 'string');
       assert.equal(body.confirm, false);
@@ -157,7 +158,7 @@ test('Script: change the words of one line by hand, in a real browser', { skip, 
     assert.ok(said.includes(L.confirm.approved.trim()) && said.includes(L.confirm.scheduled.trim()), said);
     await shot('script-line-edit-approved-1280');
     const before = lineWrites(page).length;
-    await click(page, '.confirm [data-le="confirm"]');
+    await answer(page, '.confirm [data-le="confirm"]');
     await page.wait('document.querySelector(".confirm[data-hold=le]") === null');
     assert.equal(lineWrites(page).length, before + 1);
     const body = JSON.parse(lineWrites(page).at(-1)[2]);

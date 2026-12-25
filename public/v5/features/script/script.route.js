@@ -21,11 +21,12 @@ const plainPage = (text, { retry = false } = {}) => String(html`<div class="wrap
 // The boxes he types in: a redraw keeps the caret where it was.
 const TEXT_BOXES = Object.freeze(['ask-text', 'le-text']);
 
-/** Focus and caret of the control in use, read before a redraw: { sel, caret } or null. */
+/** The focused control and the caret of every text box, read before a redraw: { sel, carets } or null. A press on Save has the focus, not the box. */
 const focusOf = (view) => {
   const active = document.activeElement;
   if (!view.contains(active)) return null;
-  return { sel: focusSelector(active), caret: TEXT_BOXES.includes(active.id) ? [active.selectionStart, active.selectionEnd] : null };
+  const boxes = TEXT_BOXES.map((id) => view.querySelector(`#${id}`)).filter(Boolean);
+  return { sel: focusSelector(active), carets: Object.fromEntries(boxes.map((e) => [e.id, [e.selectionStart, e.selectionEnd]])) };
 };
 
 /** Puts the focus back: the controller's hint when its control can take it now, else the control he was using. */
@@ -34,7 +35,8 @@ function restoreFocus(view, ctl, kept) {
   const el = sel ? view.querySelector(sel) : null;
   if (!el || el.disabled) return;
   focusInPlace(el);
-  if (kept?.caret && TEXT_BOXES.includes(el.id) && kept.caret[0] !== null) el.setSelectionRange(kept.caret[0], kept.caret[1]);
+  const caret = kept?.carets[el.id];
+  if (caret) el.setSelectionRange(...caret);
 }
 
 /** Clicks, keys and typing on the screen become controller calls. All listeners go when `signal` aborts. */
