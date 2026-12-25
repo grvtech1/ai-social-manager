@@ -36,7 +36,11 @@ function sourceOf(file, root, cap) {
 }
 
 export function removeSound(names) {
-  for (const file of [...names.parts, names.stem, names.receipt]) fs.rmSync(file, { force: true });
+  for (const file of [...names.parts, names.stem, names.receipt]) {
+    try {
+      fs.rmSync(file, { force: true, maxRetries: 3, retryDelay: 50 });
+    } catch { /* a locked file is left; it is this attempt's own and has no row */ }
+  }
 }
 
 export async function stageSound({ scratch, result, jobId, seconds, names, capMs = HASH_CAP_MS }) {

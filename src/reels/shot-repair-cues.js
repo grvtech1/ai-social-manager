@@ -34,7 +34,7 @@ function seatOf(spec) {
   if (frame < 1 || frame >= frames) throw refuse('the contact frame is not in the shot');
   if (frame + latchFrames(FPS) > frames - 1) throw refuse(`the latch cannot close (the latest contact is ${latestSeat(duration, FPS)} s)`);
   if (seat < GUIDE_FIRST_S + 0.05) throw refuse('the contact comes too early for the slide');
-  return { duration, seat, frame };
+  return { duration, seat: Math.round(at) / FPS, frame }; // the contact on its frame exactly (a time up to 1e-6 off the grid is the same frame)
 }
 
 export function repairCues({ spec, names }) {

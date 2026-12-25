@@ -13,9 +13,11 @@ import { sha256, sha256File } from '../src/core/util.js';
 import { promoteShot } from '../src/looks/shot-promote.js';
 import { stemShaOf } from '../src/looks/shot-manifest.js';
 import { stemPathOf, verifiedStem } from '../src/media/shot-stem.js';
+import { registerContent } from '../src/web/api-content.js';
+import { createRouter } from '../src/web/http.js';
 import { approvalState } from './looks-make-helpers.js';
 import {
-  addedUploads, finishMaster, finishPreview, queueShotJob, real, setLook, spyTx, uploadNames, world3d,
+  addedUploads, callRoute, finishMaster, finishPreview, queueShotJob, real, setLook, spyTx, uploadNames, world3d,
 } from './looks-master-helpers.js';
 
 const rowsOf = (db, contentId) => db.all("SELECT * FROM assets WHERE content_id = ? AND kind = 'ai_video' AND json_extract(meta_json, '$.shot') IS NOT NULL ORDER BY created_at, rowid", contentId);
@@ -163,4 +165,15 @@ test('the sound files are recognised by their hash, not by their name (sha256 of
   await f.promote();
   const [row] = rowsOf(f.db, f.item.id);
   assert.equal(sha256(fs.readFileSync(companionsOf(row).stem)), manifestOf(row).sound.stemSha256);
+});
+
+test('deleting the saved shot removes its sound pair with it (no orphan files)', real, async (t) => {
+  const f = await ready(t);
+  const { assetId } = await f.promote();
+  assert.equal(addedUploads(f.before).length, 3);
+  const router = createRouter();
+  registerContent(router, { db: f.db, getSettings: () => f.settings, secrets: { has: () => false } });
+  const reply = await callRoute(router, 'DELETE', `/api/assets/${assetId}`);
+  assert.equal(reply.status, 200, JSON.stringify(reply.body));
+  assert.deepEqual(addedUploads(f.before), []);
 });

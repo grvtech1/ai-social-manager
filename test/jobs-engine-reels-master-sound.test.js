@@ -168,3 +168,14 @@ test('a newer master of the reel removes the pairs of older jobs (their pictures
   assert.equal(fs.existsSync(older), false);
   assert.ok(fs.existsSync(path.join(r.soundDir, 'sfx_dry.wav')));
 });
+
+test('a sound folder that is a junction to somewhere else is never followed: nothing in its target is removed or written', real, async (t) => {
+  const r = await runner(t, { action: 'repair' });
+  const away = path.join(r.base, 'elsewhere');
+  fs.mkdirSync(path.join(away, 'job-other'), { recursive: true });
+  fs.writeFileSync(path.join(away, 'job-other', 'keep.txt'), 'mine');
+  fs.mkdirSync(r.folder, { recursive: true });
+  fs.symlinkSync(away, path.join(r.folder, 'sound'), 'junction');
+  await r.job(); // the job may keep the picture silent or not; it must not touch the target
+  assert.equal(fs.readFileSync(path.join(away, 'job-other', 'keep.txt'), 'utf8'), 'mine');
+});

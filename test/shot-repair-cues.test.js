@@ -96,3 +96,12 @@ test('the cues of the two numbers a finished job records (length, contact frame)
   assert.throws(() => repairCuesAt({ durationS: 3, seatFrame: 89 }), /latch|rendered/i);
   assert.throws(() => repairCuesAt({ durationS: 3, seatFrame: 1.5 }), /frame/i);
 });
+
+test('a contact time up to a millionth of a second off its frame is the frame\'s own time in the cues (so the save-time check gives the same cues)', () => {
+  const spec = clone(repairSpec(3));
+  spec.beats[0].params.seatT = 1.80000003;
+  spec.beats[0].events = [1.80000003];
+  const r = repairCues({ spec, names: NAMES });
+  assert.equal(r.cues[1].t, 1.8);
+  assert.deepEqual(r, repairCuesAt({ durationS: 3, seatFrame: 54 }));
+});

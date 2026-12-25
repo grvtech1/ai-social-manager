@@ -34,6 +34,12 @@ const isFile = (p) => {
     return false;
   }
 };
+/** Removes a folder or file; a lock (a virus scanner, a child still closing) is retried and never thrown: a clean-up must not change the answer. */
+export const rmQuiet = (target) => {
+  try {
+    fs.rmSync(target, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  } catch { /* left for the next sweep of the scratch folder */ }
+};
 const failed = (why) => new Error(`The sound could not be made (${why}).`);
 
 export function soundToolsFrom(pythonExe) {
@@ -103,14 +109,19 @@ function runChild({ child, input, signal, timeoutMs, kill, graceMs }) {
       try {
         await kill(child);
       } catch { /* the child may already be gone */ }
-      setTimeout(() => finish(reject, error), 0);
+      // wait (not longer than the grace) until the child has really closed, so its folder can be removed
+      if (child.exitCode === null && child.signalCode === null) await new Promise((done) => { child.once('close', done); setTimeout(done, graceMs); });
+      finish(reject, error);
     };
     const onAbort = () => stop(signal.reason ?? new Error('stopped'));
     const timer = setTimeout(() => stop(failed('it took too long')), timeoutMs);
     signal?.addEventListener('abort', onAbort, { once: true });
+    let seen = 0;
     child.stdout.on('data', (d) => {
+      if (stopped) return; // a child being stopped is not listened to any more
+      seen += d.length;
+      if (seen > OUTPUT_CAP) return stop(failed('it printed too much'));
       out += d;
-      if (out.length > OUTPUT_CAP) stop(failed('it printed too much'));
     });
     child.stderr.on('data', () => {}); // captured nowhere: a message of the engine is never shown
     child.once('error', () => stop(failed('the program did not start')));
@@ -137,7 +148,7 @@ const answerOf = (line) => {
 
 /** The two kept files, read with their size caps; any other file the engine wrote is removed. */
 function readPair(outDir) {
-  for (const name of fs.readdirSync(outDir)) if (!KEEP.includes(name)) fs.rmSync(path.join(outDir, name), { recursive: true, force: true });
+  for (const name of fs.readdirSync(outDir)) if (!KEEP.includes(name)) rmQuiet(path.join(outDir, name));
   const read = (name, cap) => {
     const file = path.join(outDir, name);
     if (!isFile(file) || fs.statSync(file).size > cap) throw failed('a sound file is missing or too big');
@@ -153,7 +164,7 @@ export async function produceShotSound({
   const asked = repairCues({ spec, names: _names ?? fxNames(path.join(tools.engineDir, 'audio_reel.py')) });
   signal?.throwIfAborted();
   const work = path.join(tmpDir, `sound-${crypto.randomBytes(6).toString('hex')}`);
-  fs.rmSync(outDir, { recursive: true, force: true });
+  rmQuiet(outDir);
   fs.mkdirSync(outDir, { recursive: true });
   fs.mkdirSync(work, { recursive: true });
   try {
@@ -168,9 +179,9 @@ export async function produceShotSound({
     if (answerOf(line) !== checked.receiptSha256) throw failed('the receipt is not the one the engine named');
     return Object.freeze({ ...checked, seatFrame: asked.seatFrame, files: Object.freeze({ wav: path.join(outDir, KEEP[0]), receipt: path.join(outDir, KEEP[1]) }) });
   } catch (err) {
-    fs.rmSync(outDir, { recursive: true, force: true });
+    rmQuiet(outDir);
     throw err;
   } finally {
-    fs.rmSync(work, { recursive: true, force: true });
+    rmQuiet(work);
   }
 }

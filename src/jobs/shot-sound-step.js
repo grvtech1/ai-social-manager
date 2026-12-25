@@ -8,7 +8,7 @@ import path from 'node:path';
 import { AppError } from '../core/errors.js';
 import { contactFrame } from '../reels/engine/lib/repair-seat.mjs';
 import { isShotSpec, matchesShotTemplate } from '../reels/engine/lib/shot-profile.mjs';
-import { produceShotSound, soundToolsFrom } from '../reels/shot-sound-producer.js';
+import { rmQuiet, soundToolsFrom } from '../reels/shot-sound-producer.js';
 
 export const SOUND_FOLDER = 'sound';
 export const SILENT_LINE = 'The shot is ready without sound. You can make it again to try the sound once more.';
@@ -27,10 +27,12 @@ export function isRepairShot(spec, snapDir) {
   }
 }
 
-/** The picture has the frames of the shot: a master of another length would put the contact sound on the wrong frame. A probe that does not count frames proves nothing and does not refuse. */
+/** The picture has the frames of the shot: a master of another length would put the contact sound on the wrong frame (refused). A probe that fails or does not count frames proves nothing and does not refuse. */
 async function checkFrames(spec, picture, probeFile) {
-  const video = (await probeFile(picture))?.streams?.find((s) => s?.codec_type === 'video');
-  const counted = Number(video?.nb_frames);
+  let counted = NaN;
+  try {
+    counted = Number((await probeFile(picture))?.streams?.find((s) => s?.codec_type === 'video')?.nb_frames);
+  } catch { /* the picture was probed by the master check just before: a second failure says nothing */ }
   if (Number.isInteger(counted) && counted > 0 && counted !== Math.round(spec.duration * FPS)) throw bad('The picture of the repair shot does not have the frames it should have.');
 }
 
@@ -41,9 +43,18 @@ export const soundDirOf = (job, jobId) => path.join(job.config.scratchDir, job.r
 /** After a new master is in place: the pairs of earlier jobs of this reel go (their pictures are replaced, so they can no longer be saved). Only folders, only inside make/sound. */
 export function pruneSounds(job, jobId) {
   const root = path.dirname(soundDirOf(job, jobId));
-  if (!fs.existsSync(root)) return;
-  for (const e of fs.readdirSync(root, { withFileTypes: true })) {
-    if (e.name !== (jobId ?? 'no-job')) fs.rmSync(path.join(root, e.name), { recursive: true, force: true });
+  let entries;
+  try {
+    const real = fs.realpathSync.native(root);
+    const scratch = fs.realpathSync.native(job.config.scratchDir);
+    const rel = path.relative(scratch, real);
+    if (rel === '' || rel.startsWith('..') || path.isAbsolute(rel) || !fs.lstatSync(root).isDirectory()) return; // a link or junction that leads away is not followed
+    entries = fs.readdirSync(root, { withFileTypes: true });
+  } catch {
+    return; // no sound folder yet
+  }
+  for (const e of entries) {
+    if (e.isDirectory() && !e.isSymbolicLink() && e.name !== (jobId ?? 'no-job')) rmQuiet(path.join(root, e.name));
   }
 }
 
@@ -63,7 +74,7 @@ export async function shotSoundStep(job, snap, ctx, { picture, jobId }) {
     ctx.signal?.throwIfAborted();
     return result(made.state, seat, { stemSha256: made.stemSha256, receiptSha256: made.receiptSha256 });
   } catch (err) {
-    fs.rmSync(outDir, { recursive: true, force: true });
+    rmQuiet(outDir);
     if (ctx.signal?.aborted) throw err;
     ctx.log(SILENT_LINE, null, 'warn'); // one line, no path, no text of the engine
     return result('silent', seat, SILENT);
