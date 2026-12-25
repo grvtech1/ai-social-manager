@@ -170,7 +170,7 @@
 .sheet-facts li { overflow-wrap: anywhere; }
 .f-state { display: inline-block; font-size: var(--fs-min); font-weight: 900; letter-spacing: .06em; text-transform: uppercase; padding: 1px 6px; margin-bottom: 3px; border: 1.5px solid currentColor; color: var(--muted); }
 .f-confirmed .f-state { color: var(--green); }
-.f-disputed .f-state { color: var(--red); }
+.f-disputed .f-state, .sheet-sure .f-state { color: var(--red); }
 .f-old .f-state { color: var(--warn-ink); }
 .f-note { font-size: var(--fs-help); color: var(--warn-strong); }
 .sheet-facts .f-from { font-size: var(--fs-help); font-family: inherit; }

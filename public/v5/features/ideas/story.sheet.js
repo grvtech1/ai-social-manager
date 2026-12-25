@@ -4,27 +4,27 @@ import { fmt } from '../../strings/en.js';
 import { IDEAS as W } from '../../strings/en.ideas.js';
 import { flagSource, loadFactPack, loadTopics } from './ideas.api.js';
 import { sameStories, toStory } from './story.model.js';
-import { missingView, storyView } from './story.view.js';
+import { missingView, storyView, unreadView } from './story.view.js';
 
-const BLANK = Object.freeze({ flagging: '', flagSay: '', flagBad: false, pack: null, checking: false, checkError: '' });
+const BLANK = Object.freeze({ flagging: '', note: '', flagSay: '', flagBad: false, pack: null, checking: false, checkError: '' });
 
 export function createStorySheet(ctx) {
   let id = '';
   let view = BLANK;
   let made = null; // stories that already became a video: read once, only when the open one is not on the board
   let looked = false;
+  let unread = ''; // why that read failed: it is said, and asked again only when he presses
 
   const set = (patch) => { view = Object.freeze({ ...view, ...patch }); ctx.redraw(); };
   const topicOf = () => ctx.data().topics?.find((t) => t.id === id) ?? made?.find((t) => t.id === id) ?? null;
 
   async function lookAmongMade() {
-    if (looked) return;
     looked = true;
     try {
       made = await loadTopics(ctx.api, 'selected');
-    } catch {
-      made = [];
-      looked = false;
+      unread = '';
+    } catch (err) {
+      unread = err?.message ?? String(err);
     }
     if (ctx.alive()) ctx.redraw();
   }
@@ -33,8 +33,10 @@ export function createStorySheet(ctx) {
     try {
       await flagSource(ctx.api, sourceId, status, note);
       await ctx.reloadTopics();
+      // a story that already became a video is not in that list: read its own again, or it looks unflagged
+      if (!ctx.data().topics?.some((t) => t.id === id)) made = await loadTopics(ctx.api, 'selected').catch(() => made);
       if (!ctx.alive()) return;
-      set({ flagging: '', flagSay: status === 'active' ? W.story.unflagged : W.story.flagged, flagBad: false });
+      set({ flagging: '', note: '', flagSay: status === 'active' ? W.story.unflagged : W.story.flagged, flagBad: false });
       ctx.say(view.flagSay);
       ctx.focus(status === 'active' ? `flag:${sourceId}` : `unflag:${sourceId}`);
     } catch (err) {
@@ -66,6 +68,7 @@ export function createStorySheet(ctx) {
       const topic = topicOf();
       if (!topic) {
         if (!looked) { lookAmongMade(); return null; }
+        if (unread) return unreadView(unread);
         return made === null ? null : missingView();
       }
       const videos = ctx.videos();
@@ -75,11 +78,18 @@ export function createStorySheet(ctx) {
     },
     title: () => topicOf()?.title ?? '',
     click(act, el) {
-      if (act === 'flag') { set({ flagging: el.dataset.source, flagSay: '' }); ctx.focus(`note:${el.dataset.source}`); return true; }
-      if (act === 'flag-cancel') { const was = view.flagging; set({ flagging: '', flagSay: '' }); ctx.focus(`flag:${was}`); return true; }
+      if (act === 'made-retry') { lookAmongMade(); return true; }
+      if (act === 'flag') { set({ flagging: el.dataset.source, note: '', flagSay: '' }); ctx.focus(`note:${el.dataset.source}`); return true; }
+      if (act === 'flag-cancel') { const was = view.flagging; set({ flagging: '', note: '', flagSay: '' }); ctx.focus(`flag:${was}`); return true; }
       if (act === 'unflag') { mark(el.dataset.source, 'active', ''); return true; }
       if (act === 'check') { check(); return true; }
       return false;
+    },
+    /** Kept as he types, with no redraw. */
+    input(el) {
+      if (!el.closest('[data-form="flag"]')) return false;
+      view = Object.freeze({ ...view, note: el.value });
+      return true;
     },
     submit(name, form) {
       if (name !== 'flag') return false;

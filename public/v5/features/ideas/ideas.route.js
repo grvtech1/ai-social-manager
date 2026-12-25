@@ -24,6 +24,7 @@ import { createDraftsTab } from './drafts.tab.js';
 import { createChannelsTab, createTrendingTab } from './radar.tab.js';
 import { createTopicsTab } from './topics.tab.js';
 import { createSourcesTab } from './sources.tab.js';
+import { keepCaret } from './typing.js';
 import { storyHref, viewHref } from './words.js';
 
 const PAGE = html`<div class="wrap id-page"><div id="id-head"></div><div id="id-tabs"></div><div id="id-body"></div><div id="id-extra"></div>
@@ -111,14 +112,14 @@ export async function mount(view) {
     return researching ? { ...state, state: 'running' } : state;
   }
   function redraw() {
-    if (!alive || !tab) return;
+    if (alive && tab) keepCaret(document, paint);
+  }
+  function paint() {
     const laterCount = data.topics ? board().later.length : 0;
     draw['id-head'](String(headView({ research: research(), say: headSay })));
     draw['id-tabs'](String(tabsView(at.view, { later: laterCount, drafts: data.drafts?.drafts?.length ?? 0 })));
-    const typing = extra.contains(document.activeElement) ? document.activeElement : null;
     draw['id-body'](String(tab.body()));
     placeExtra();
-    if (typing && document.activeElement !== typing) typing.focus(); // the same box, so his cursor stays where it was
     tab.after?.($('id-body'));
     if (!laid && data.topics && at.view === 'today') { laid = true; $('id-body').classList.add('lay'); timers.setTimeout(() => $('id-body')?.classList.remove('lay'), LAY_MS); }
     draw['id-extra'](String(tab.extra?.() ?? ''));
@@ -311,7 +312,7 @@ export async function mount(view) {
     const name = form.dataset.form;
     if (!(at.id && story.submit(name, form))) tab.submit?.(name, form);
   };
-  const onInput = (ev) => { tab.input?.(ev.target); };
+  const onInput = (ev) => { if (!(at.id && story.input(ev.target))) tab.input?.(ev.target); };
   const onFocus = (ev) => { const card = ev.target.closest?.('[data-story]'); if (card) current = card.dataset.story; };
   const onKey = (ev) => {
     if (at.view !== 'today' || !data.topics || ev.defaultPrevented) return;
