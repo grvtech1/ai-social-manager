@@ -285,6 +285,8 @@ export function createEffects({ root, api, state, send, signal, win = globalThis
     const control = recipeOf(item)?.controls[name];
     if (!control) return;
     if (control.kind === 'point' && value === 'face') { reset(name); return; }
+    const spot = valuesOf(item)[name];
+    if (control.kind === 'point' && spot && spot !== 'face') return; // his dragged spot stays
     change(item.id, { [name]: control.kind === 'point' ? { x: 0.5, y: 0.4 } : value });
     throttle.flush();
     wantLoop = item.id;

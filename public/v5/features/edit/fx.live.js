@@ -25,7 +25,7 @@ export function createLive({ host, video, signal, win = globalThis, load = loadE
   function start(id) {
     const part = plan.parts.find((p) => p.id.split('+').includes(id));
     if (!part) return;
-    if (part.hook === 'over' && win.matchMedia?.(PHONE).matches) stage.still(part); else stage.loop(id);
+    if (part.hook === 'over' && win.matchMedia?.(PHONE).matches) stage.still(part, id); else stage.loop(id);
   }
 
   return Object.freeze({

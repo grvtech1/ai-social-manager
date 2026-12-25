@@ -27,6 +27,9 @@ export function createStage({ host, video, engine, onTrouble = () => {}, signal,
   let dead = false;
   let loaded = null; // the key of the part the compositor holds
   let loadingKey = null;
+  let failedKey = null; // a part that did not load is not asked for again until the next show()
+  let pending = Promise.resolve();
+  let stilled = null; // { id, key, time }: a still is up, and stays until he plays or seeks
   let raf = 0;
   let looped = null; // { part, from, to } in take seconds
   let drawn = 0;
@@ -62,7 +65,7 @@ export function createStage({ host, video, engine, onTrouble = () => {}, signal,
       dead = true;
       onTrouble('graphics');
     }
-    return Boolean(compositor);
+    return Boolean(compositor) && !dead;
   }
 
   const frameNow = () => Math.floor(plan.map.outputAt(video().currentTime) * FPS + 0.01);
@@ -106,11 +109,12 @@ export function createStage({ host, video, engine, onTrouble = () => {}, signal,
     loadingKey = key;
     try {
       const page = part.inputs.page ? pages[part.inputs.page.ref]?.image : undefined;
-      if (part.scene.stamps) font ??= await win.fetch('/fonts/Inter_800ExtraBold.ttf').then((r) => r.arrayBuffer());
+      if (part.scene.stamps) font ??= await win.fetch('/fonts/Inter_800ExtraBold.ttf').then((r) => { if (!r.ok) throw new Error('font'); return r.arrayBuffer(); });
       await compositor.load(part, { page, font: part.scene.stamps ? font : undefined });
       loaded = key;
     } catch {
       loaded = null;
+      failedKey = key;
       canvas.hidden = true;
     } finally {
       loadingKey = null;
@@ -153,13 +157,18 @@ export function createStage({ host, video, engine, onTrouble = () => {}, signal,
   /** Draws the frame he stands on; hides the canvas outside every part. */
   function paint() {
     if (!plan || !video()) return;
+    if (stilled) {
+      if (video().paused && video().currentTime === stilled.time) return;
+      stilled = null;
+    }
     if (!plan.parts.length) { if (canvas) canvas.hidden = true; return; }
     if (!mount()) return;
     const frame = frameNow();
     const part = partAt(frame);
     if (!part) { canvas.hidden = true; return; }
     const key = keyOf(part);
-    if (loaded !== key) { if (loadingKey !== key) { canvas.hidden = true; load(part, key); } return; }
+    // one load at a time: when it is done, paint() takes the part that is on screen then
+    if (loaded !== key) { canvas.hidden = true; if (!loadingKey && failedKey !== key) pending = load(part, key); return; }
     const sources = sourcesFor(part, frame);
     if (!sources) { if (part.hook === 'over' || !video().seeking) canvas.hidden = true; return; }
     let took = 0;
@@ -195,7 +204,12 @@ export function createStage({ host, video, engine, onTrouble = () => {}, signal,
     show(next, nextPages = {}) {
       plan = next;
       pages = nextPages;
+      failedKey = null;
       wire();
+      if (stilled) { // his change is drawn on the still too
+        const part = plan.parts.find((p) => p.id.split('+').includes(stilled.id));
+        if (!part) stilled = null; else if (keyOf(part) !== stilled.key) api.still(part, stilled.id);
+      }
       if (looped) {
         const part = plan?.parts.find((p) => p.id.split('+').includes(looped.id));
         if (part) Object.assign(looped, spanOf(part)); else api.stopLoop();
@@ -209,6 +223,7 @@ export function createStage({ host, video, engine, onTrouble = () => {}, signal,
       const v = video();
       if (!part || !v) return false;
       wire();
+      stilled = null;
       looped = { id, ...spanOf(part) };
       askedAt = win.performance.now();
       v.currentTime = looped.from;
@@ -217,16 +232,18 @@ export function createStage({ host, video, engine, onTrouble = () => {}, signal,
       return true;
     },
     stopLoop({ pause = true } = {}) {
+      if (stilled) { stilled = null; paint(); }
       if (!looped) return;
       looped = null;
       if (pause) video()?.pause();
     },
     looping: () => looped?.id ?? null,
     /** One frame of the part's main moment, without moving the player. */
-    async still(part) {
+    async still(part, id = part.id.split('+')[0]) {
       if (!mount()) return;
       const key = keyOf(part);
-      if (loaded !== key) await load(part, key);
+      await pending;
+      if (loaded !== key) await (pending = load(part, key));
       if (loaded !== key) return;
       const change = part.inputs.b?.first;
       const frame = change ?? part.startFrame + Math.floor(part.frames / 2);
@@ -244,6 +261,7 @@ export function createStage({ host, video, engine, onTrouble = () => {}, signal,
       const after = change ? await seeked(change) : null;
       if (change && !after) return;
       show1(part, frame, change ? { a, b: picture('b', after, change) } : { a });
+      stilled = { id, key, time: video().currentTime };
     },
     /** The ring he drags to aim a zoom: point { x, y } as fractions, or null to take it away. */
     aim(point, onMove) {
@@ -284,7 +302,11 @@ export function createStage({ host, video, engine, onTrouble = () => {}, signal,
       if (second) { second.removeAttribute('src'); second.load(); second = null; }
     },
   };
-  const spanOf = (part) => ({ from: plan.map.takeAt(Math.max(0, part.startFrame / FPS - BEFORE)), to: plan.map.takeAt((part.startFrame + part.frames) / FPS + AFTER) });
+  // the player stops at his last kept word, so a loop must turn back before it
+  const spanOf = (part) => ({
+    from: plan.map.takeAt(Math.max(0, part.startFrame / FPS - BEFORE)),
+    to: plan.map.takeAt(Math.min((part.startFrame + part.frames) / FPS + AFTER, plan.words.at(-1)?.end ?? Infinity)),
+  });
   signal?.addEventListener('abort', () => api.close(), { once: true });
   return Object.freeze(api);
 }

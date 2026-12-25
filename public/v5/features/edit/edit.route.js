@@ -509,6 +509,7 @@ export async function mount(view, route) {
   // earlier click is saved, so the newest rev). The last good section stays in view while the new one is made.
   const previewSection = () => {
     if (ui.win.phase === 'making' || blocked()) return;
+    fx.playerPressed(); player?.stop(); // an effect playing round and round would talk over the section
     const from = startHint(doc, clock, ui.focusLine);
     const kept = ui.win.preview;
     set({ win: { ...ui.win, phase: 'making', from, why: '' } }); drawWin();
@@ -522,7 +523,7 @@ export async function mount(view, route) {
   function next(confirmed) {
     if (ui.nextBusy || blocked()) return;
     set({ nextStep: 'edit', nextBusy: true }); drawHead();
-    fx.flush(); player?.stop(); lineActions.close();
+    fx.flush(); fx.playerPressed(); player?.stop(); lineActions.close();
     run(async () => {
       // A change before this that failed, or whose answer never came, is not in the draft: nothing is applied over it. The chip keeps Retry and Dismiss.
       if (lostChanges()) { set({ headError: chip().retry ? E.nextBlocked : E.nextBlockedDismiss }); return; }
@@ -615,6 +616,7 @@ export async function mount(view, route) {
     const d = t.dataset;
     if (fx.click(ev, t) || lineActions.click(d)) return;
     if ('pseek' in d) {
+      fx.playerPressed();
       const hint = pace?.hints.find((h) => h.key === d.pseek);
       const at = hint ? seekTimeFor(doc, clock, hint) : null;
       if (at === null) { paceState = { busyKey: null, error: STRINGS.pacing.notInVideo }; drawPace(); } else player?.seek(at);
