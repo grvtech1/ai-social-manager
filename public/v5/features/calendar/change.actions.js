@@ -10,6 +10,8 @@ import { fillPlan, loadPlan } from './calendar.api.js';
 
 const C = CAL.change;
 const why = (err) => err?.message ?? String(err);
+const turns = new WeakMap(); // per page: the number of the newest press; an older press that comes back late is over
+const nextTurn = (ctx) => { const n = (turns.get(ctx) ?? 0) + 1; turns.set(ctx, n); return n; };
 const key = (preview) => JSON.stringify([preview.start, preview.days, preview.skipDates]);
 
 /** The preview from what the server and the page know right now; `fresh` reads the videos from the server first (a post made in another tab). */
@@ -21,34 +23,37 @@ async function previewNow(ctx, mode, fresh = false) {
 }
 
 export async function openChange(ctx, mode) {
+  const mine = nextTurn(ctx);
   ctx.set({ change: { mode, phase: 'loading' } });
   try {
     const preview = await previewNow(ctx, mode);
-    if (ctx.ui().change?.mode === mode) ctx.set({ change: { mode, phase: 'ready', preview } });
+    if (turns.get(ctx) === mine && ctx.ui().change?.mode === mode) ctx.set({ change: { mode, phase: 'ready', preview } });
   } catch (err) {
-    if (ctx.ui().change?.mode === mode) ctx.set({ change: { mode, phase: 'failed', why: why(err) } });
+    if (turns.get(ctx) === mine && ctx.ui().change?.mode === mode) ctx.set({ change: { mode, phase: 'failed', why: why(err) } });
   }
 }
 
 /** Closes the list. Once the plan is on its way it cannot be taken back, so the list stays. */
 export function closeChange(ctx) {
   if (ctx.ui().change?.phase === 'sending') return;
+  nextTurn(ctx);
   ctx.set({ change: null });
 }
 
 /** True while this very question is still on screen, at work, for the same button: what he did meanwhile (Cancel, the other button) decides. */
-const stillMine = (ctx, mode, phases) => { const c = ctx.ui().change; return Boolean(c) && c.mode === mode && phases.includes(c.phase); };
+const stillMine = (ctx, mine, mode, phases) => { const c = ctx.ui().change; return turns.get(ctx) === mine && Boolean(c) && c.mode === mode && phases.includes(c.phase); };
 
 /** Sends the plan he confirmed. If the days are not the days he was shown any more, the new list is shown instead and nothing is sent. */
 export async function confirmChange(ctx) {
   const shown = ctx.ui().change;
   if (shown?.phase !== 'ready' || !shown.preview.count) return;
   const { mode, preview } = shown;
+  const mine = nextTurn(ctx);
   ctx.set({ change: { ...shown, phase: 'working', say: '', bad: false } });
   let sent = false;
   try {
     const again = await previewNow(ctx, mode, true);
-    if (!stillMine(ctx, mode, ['working'])) return; // he cancelled, or pressed the other button, while the days were checked
+    if (!stillMine(ctx, mine, mode, ['working'])) return; // he cancelled, or pressed the other button, while the days were checked
     if (key(again) !== key(preview)) { ctx.set({ change: { mode, phase: 'ready', preview: again, say: C.stale, bad: true } }); return; }
     ctx.set({ change: { ...shown, phase: 'sending', say: '', bad: false } });
     sent = true;
@@ -60,7 +65,7 @@ export async function confirmChange(ctx) {
     ctx.set({ change: { mode, phase: 'done', say: line } });
     ctx.say(line);
   } catch (err) {
-    if (!stillMine(ctx, mode, ['working', 'sending'])) return;
+    if (!stillMine(ctx, mine, mode, ['working', 'sending'])) return;
     ctx.set({ change: { ...shown, phase: 'ready', say: fmt(sent ? C.runFailed : C.failed, { why: why(err) }), bad: true } });
   }
 }
