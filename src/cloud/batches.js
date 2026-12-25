@@ -12,6 +12,7 @@ import { paths } from '../config.js';
 import { enqueue } from '../jobs/queue.js';
 import { holdIfWaiting, planHeldFor } from '../content/presenter-actions.js';
 import { currentVersion } from '../content/store.js';
+import { canReuseRender } from '../media/render.js';
 import { newId, nowIso, parseJson } from '../core/util.js';
 import { AppError, IntegrationError, conflict } from '../core/errors.js';
 import { buildCloudBundle, BUNDLE_FILE } from './bundle.js';
@@ -163,9 +164,21 @@ function fallBackToLaptop(db, settings, batch, contentIds, log) {
 
 /** A recording in this video was promised "this laptop" (it arrived while the batch waited): the video is made here, whatever the fallback setting says. */
 function makeHere(db, settings, batchId, contentId, versionId, log) {
-  if (holdIfWaiting(db, settings, contentId)) return;
-  enqueue(db, { type: 'content.render', payload: { contentId, chain: true, local: true }, idempotencyKey: `render-local:${versionId}:${batchId}`, maxAttempts: 2 });
   log('a video of this batch is made on this PC: the page said its recording stays on this laptop');
+  if (holdIfWaiting(db, settings, contentId)) return;
+  // The change that brought the recording may have asked for this render already, or made it.
+  if (db.get("SELECT id FROM jobs WHERE type = 'content.render' AND status IN ('queued', 'running', 'paused') AND json_extract(payload_json, '$.contentId') = ?", contentId)) return;
+  if (canReuseRender(db, settings, contentId)) return;
+  enqueue(db, { type: 'content.render', payload: { contentId, chain: true, local: true }, idempotencyKey: `render-local:${versionId}:${batchId}`, maxAttempts: 2 });
+}
+
+/** The batch ends with nothing to send. The job file a cut-off attempt left on Kaggle (his recordings) is checked like any other batch's, until it is gone. */
+async function endEmpty({ db, settings, batchId, kaggle, log }) {
+  const batch = getBatch(db, batchId);
+  const { allVerified } = batch.dataset_ref ? await verifiedCleanUp(kaggle, db, batch, settings, log) : { allVerified: true };
+  update(db, batchId, { status: 'done', finished_at: nowIso(), content_ids_json: '[]', result_json: JSON.stringify({ outcomes: [] }) });
+  if (!allVerified) schedulePoll(db, batchId, 5 * 60 * SECOND);
+  return { empty: true };
 }
 
 const runLogFile = (batchId) => path.join(paths.data, 'cloud', batchId, 'run.log');
@@ -375,18 +388,12 @@ export async function dispatchBatch({ db, secrets, settings, batchId, log = () =
     let ids = sendable(batch.contentIds);
     // A video left out is not listed as being made.
     if (ids.length !== batch.contentIds.length) update(db, batchId, { content_ids_json: JSON.stringify(ids) });
-    if (!ids.length) {
-      update(db, batchId, { status: 'done', finished_at: nowIso(), result_json: JSON.stringify({ outcomes: [] }) });
-      return { empty: true };
-    }
+    if (!ids.length) return await endEmpty({ db, settings, batchId, kaggle, log });
     // His recordings heard here first (Deepgram, when Setup times captions with it): the cloud gets no keys.
     await hearForCloud({ db, secrets, settings, contentIds: ids, log }).catch((err) => log(`recordings not heard on this PC first (${String(err?.message ?? err).slice(0, 160)}): the cloud times them itself`, null, 'warn'));
     // The awaits above took time: a change made meanwhile is looked at again right before the job file is made.
     ids = sendable(ids);
-    if (!ids.length) {
-      update(db, batchId, { status: 'done', finished_at: nowIso(), content_ids_json: '[]', result_json: JSON.stringify({ outcomes: [] }) });
-      return { empty: true };
-    }
+    if (!ids.length) return await endEmpty({ db, settings, batchId, kaggle, log });
     update(db, batchId, { content_ids_json: JSON.stringify(ids) });
     const dir = path.join(paths.data, 'cloud', batchId);
     // Making the job file takes time too: a plan changed meanwhile is looked at again right before it is sent, and its video is left out of the file.
@@ -402,10 +409,7 @@ export async function dispatchBatch({ db, secrets, settings, batchId, log = () =
         update(db, batchId, { content_ids_json: JSON.stringify(ids) });
       }
     }
-    if (!bundle) {
-      update(db, batchId, { status: 'done', finished_at: nowIso(), result_json: JSON.stringify({ outcomes: [] }) });
-      return { empty: true };
-    }
+    if (!bundle) return await endEmpty({ db, settings, batchId, kaggle, log });
     update(db, batchId, { sent_json: JSON.stringify(bundle.jobs), bytes: bundle.bytes, code_hash: bundle.codeHash });
     log(`job file ready: ${ids.length} video(s), ${(bundle.bytes / 1024 ** 2).toFixed(0)} MB — uploading to Kaggle as ${owner}`);
     const t0 = Date.now();
