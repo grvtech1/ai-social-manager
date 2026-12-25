@@ -219,6 +219,9 @@ test('limitsOf reads the keys the server makes: camera "sound|cloud", voice "hea
   assert.deepEqual(limitsOf('audio_narration', ['pc|true|true']), { noDeepgram: true });
   assert.deepEqual(limitsOf('audio_narration', ['deepgram|true|true']), {});
   assert.deepEqual(limitsOf('audio_narration', ['pc|false|true']), { noCloud: true, noDeepgram: true });
+  assert.deepEqual(limitsOf('take_video', ['nowhere|true']), { noCloud: true }, 'the page said "Nothing is sent anywhere."');
+  assert.deepEqual(limitsOf('audio_narration', ['deepgram|true|false']), { noCloud: true }, 'a voice that is only kept: the page named no cloud');
+  assert.deepEqual(limitsOf('audio_narration', ['nowhere|true|true']), { noDeepgram: true }, 'no words looked for, but the page said the video goes to Kaggle');
   assert.deepEqual(limitsOf('take_video', []), {});
   const f = setup({ cloud: { enabled: true } });
   const t = recordTruth(f.db, f.live.settings, KAGGLE, { contentId: f.id });
