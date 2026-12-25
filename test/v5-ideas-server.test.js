@@ -26,25 +26,28 @@ async function serve(t, db) {
   return async () => (await (await fetch(`http://127.0.0.1:${server.address().port}/api/topics/strong`)).json()).data;
 }
 
-function insert(db, id, { score = 0.9, status = 'candidate', lane = 'ai_use', expires = null } = {}) {
+function insert(db, id, { score = 0.9, status = 'candidate', lane = 'ai_use', expires = null, title = `Story ${id}` } = {}) {
   db.run(
     `INSERT INTO topics (id, title, pillar, kind, status, score, demand_json, origin, expires_at, created_at, updated_at)
      VALUES (?, ?, 'news', 'time_sensitive', ?, ?, ?, 'research', ?, ?, ?)`,
-    id, `Story ${id}`, status, score, lane ? JSON.stringify({ fit: { lane } }) : '{}', expires, new Date().toISOString(), new Date().toISOString()
+    id, title, status, score, lane ? JSON.stringify({ fit: { lane } }) : '{}', expires, new Date().toISOString(), new Date().toISOString()
   );
 }
 
 test('counts only the strong candidate stories on his subjects that are still in date', async (t) => {
   const db = freshDb('strong');
   insert(db, 'a');
-  insert(db, 'b', { score: STRONG, lane: null }); // a topic from before the lane was stored still counts
+  insert(db, 'b', { score: STRONG, lane: null, title: 'Parrot AI app reads menus' }); // from before the lane was stored: worked out on read
+  insert(db, 'h', { lane: null, title: 'Garden hose sale this week' }); // the same way, and this one is off his subjects
   insert(db, 'c', { score: STRONG - 0.01 });
   insert(db, 'd', { status: 'dismissed' });
   insert(db, 'e', { lane: 'off' });
   insert(db, 'f', { expires: '2001-01-01T00:00:00.000Z' });
   insert(db, 'g', { expires: '2101-01-01T00:00:00.000Z' });
   const ask = await serve(t, db);
-  assert.deepEqual(await ask(), { strong: 3 });
+  const { strong, ids } = await ask();
+  assert.equal(strong, 3);
+  assert.deepEqual([...ids].sort(), ['a', 'b', 'g']);
 });
 
 test('the count stays under 5 ms with 3000 topics', async () => {

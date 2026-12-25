@@ -1,5 +1,6 @@
 // "Not for me" only removes a story that is still waiting: one that already became a video stays chosen, so no second video can be made of it.
 // The older screens only offer it on waiting (candidate) stories.
+import { readStrong } from '../public/v5/features/ideas/ways-in.js';
 import './helpers.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -35,4 +36,11 @@ test('"Not for me" first, made after (a second screen): one video, and the next 
   produceFromTopic(db, defaultSettings(), 't2');
   assert.equal(produceFromTopic(db, defaultSettings(), 't2').existing, true);
   assert.equal(videos(db, 't2'), 1);
+});
+
+test('16: the number on Home leaves out what he kept for Later, as the board does', async () => {
+  const api = async () => ({ strong: 3, ids: ['a', 'b', 'c'] });
+  const kept = { getItem: () => JSON.stringify(['b', 'zz']), setItem: () => {}, removeItem: () => {} };
+  assert.equal(await readStrong(api, kept), 2);
+  assert.equal(await readStrong(api, null), 3);
 });
