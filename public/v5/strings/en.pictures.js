@@ -110,6 +110,7 @@ export const PIC = Object.freeze({
     againYes: 'Send again',
     againNo: 'Not now',
     rejectTitle: 'Reject this post?',
+    rejectBody: 'The post will not be posted. Say why in a few words.',
     rejectLabel: 'Why? (the app keeps this note)',
     rejectNeed: 'Write a short reason first.',
     rejectYes: 'Reject post',

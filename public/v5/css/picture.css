@@ -67,3 +67,49 @@
   .pic-side { padding: 16px; border-radius: 18px; }
   .pic-frame { border-radius: 10px; }
 }
+
+/* the decision: the bar (what to do next, the ONE main button), where it goes, "I posted it myself", and the questions */
+.pic-bar { position: sticky; bottom: 8px; z-index: 5; margin-top: 20px; }
+.pic-bar:empty { display: none; }
+.pic-bar-in { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 20px; padding: 12px 16px; border-radius: 18px; background: var(--bar); box-shadow: var(--sh), 0 0 0 1px var(--line); }
+.pic-bar-text { flex: 1 1 280px; min-width: 0; display: grid; gap: 4px; }
+.pic-bar-line { margin: 0; font-weight: 700; overflow-wrap: anywhere; }
+.pic-bar-why { margin: 0; font-size: var(--fs-help); color: var(--warn-ink); overflow-wrap: anywhere; }
+.pic-say { margin: 0; font-weight: 700; overflow-wrap: anywhere; }
+.pic-say[role="alert"] { color: var(--red); }
+.pic-say:focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }
+.pic-bar-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-left: auto; }
+.pic-main { justify-content: center; white-space: normal; text-align: center; }
+.pic-reject { justify-content: center; }
+
+.pic-where { display: grid; gap: 10px; }
+.pic-where .plats { gap: 8px; }
+.pic-where .btn { justify-self: start; }
+.pic-mark { border-top: 1px solid var(--line); padding-top: 4px; }
+.pic-summary { display: flex; align-items: center; min-height: 44px; font-weight: 700; cursor: pointer; }
+.pic-mark-body { display: grid; gap: 10px; padding: 4px 0 8px; }
+.pic-mark-body .btn { justify-self: start; }
+.pic-radios { border: 0; display: grid; gap: 2px; }
+.pic-radios legend { font-weight: 700; margin-bottom: 4px; padding: 0; }
+.pic-radio { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; }
+.pic-radio input { width: 22px; height: 22px; }
+.pic-lab { font-weight: 700; }
+.pic-in { width: 100%; min-height: 44px; padding: 8px 10px; border: 1.5px solid var(--ctl-line); border-radius: 12px; background: var(--card); font-size: var(--fs-body); }
+.pic-reason { min-height: 88px; resize: vertical; }
+
+.pic-dlg { max-width: min(92vw, 520px); padding: 18px 20px; border: 2px solid var(--ink); border-radius: 18px; background: var(--cream); color: var(--ink); }
+.pic-dlg:not([open]) { display: none; }
+.pic-dlg[open] { display: grid; gap: 10px; }
+.pic-dlg::backdrop { background: rgba(17, 17, 17, .35); }
+.pic-dlg h2 { margin: 0; font-size: 20px; line-height: 1.25; }
+.pic-dlg p { margin: 0; }
+.pic-dlg-err { color: var(--red); font-weight: 700; }
+.pic-dlg-acts { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; margin-top: 6px; }
+
+@media (max-width: 640px) {
+  .pic-bar { bottom: 0; margin-left: -16px; margin-right: -16px; }
+  .pic-bar-in { border-radius: 18px 18px 0 0; padding: 10px 16px 12px; }
+  .pic-bar-acts { flex: 1 1 100%; margin-left: 0; }
+  .pic-main { flex: 1 1 auto; }
+  .pic-dlg-acts .btn { flex: 1 1 auto; justify-content: center; }
+}

@@ -5,10 +5,13 @@ import { api } from '../../../v2/core/dom.js';
 import { parseHash } from '../../../v2/core/route-parse.js';
 import { createRedraw } from '../../core/redraw.js';
 import { PIC } from '../../strings/en.pictures.js';
-import { isPostId, loadPost } from './pictures.api.js';
+import { isPostId, loadPost, picturesApi } from './pictures.api.js';
 import { pictureModel } from './picture.model.js';
 import { pictureError, pictureLoading, picturePlain, pictureView } from './picture.view.js';
 import { wireSlides } from './picture.slides.wire.js';
+import { askView, barView, nextView } from './picture.decide.view.js';
+import { createFlow } from './picture.flow.js';
+import { afterPaint, wireDecide } from './picture.decide.wire.js';
 
 const POLL_MS = 3000;
 const why = (err) => [err?.message ?? String(err), err?.hint].filter(Boolean).join(' ');
@@ -26,15 +29,22 @@ export async function mountPicture(view, id) {
   let keep = []; // the last good slides: shown, dimmed, while the post is drawn again
   let active = 0;
   let timer = null;
+  const ui = { markOpen: false, markPlatform: '', markUrl: '' }; // what he did in the "I posted it myself" box: it survives a redraw
   const still = () => !stop.signal.aborted && parseHash(window.location.hash)?.name === 'pictures' && parseHash(window.location.hash).rest[0] === id;
 
   const slides = wireSlides({ view, at: () => active, slides: () => model?.slides ?? [], set: (i) => { active = i; }, signal: stop.signal });
 
+  const flow = createFlow({ calls: picturesApi(api, id), detail: () => raw, reload: async () => { await read(); schedule(); }, onChange: () => paint() });
+  const decideWire = wireDecide({ view, flow, ui, signal: stop.signal });
+
   function paint() {
     if (!model) return;
     active = Math.min(active, Math.max(0, model.total - 1));
-    draw(String(pictureView(model, { active })));
+    const c = flow.choices();
+    const st = flow.state();
+    draw(String(pictureView(model, { active, next: nextView(c, st, ui), bar: barView(c, st), ask: askView(c, st) })));
     view.removeAttribute('aria-busy');
+    afterPaint(view, st, decideWire.opener());
   }
 
   /** Reads the post again. Resolves true when it was read; the page then shows it. */
@@ -44,6 +54,7 @@ export async function mountPicture(view, id) {
     raw = next;
     model = pictureModel(raw, { keep });
     if (!model.dimmed && model.total) keep = model.slides;
+    flow.refresh(); // a question the post no longer offers closes
     paint();
     return true;
   }
