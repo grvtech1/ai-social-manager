@@ -1,0 +1,275 @@
+// Post, "Before it goes out": the real post.route.js on a stand-in page with a stand-in fetch. One save for the slip with its version,
+// the question before an approved video loses its OK, one request at a time, the post button and leaving held while changes wait.
+// Synthetic data only, no network, no browser.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { packageFromIdea } from '../src/scripting/template.js';
+import { getIdea } from '../src/research/ideas.js';
+import { defaultSettings } from '../src/core/settings.js';
+import { leaveGuard } from '../public/v2/core/leave-guard.js';
+import { WAIT_MS } from '../public/v5/core/press-guard.js';
+import { BG } from '../public/v5/strings/en.post-details.js';
+
+const ID = 'cnt_slip1';
+const settle = async () => { for (let i = 0; i < 20; i += 1) await new Promise((resolve) => { setImmediate(resolve); }); };
+
+function place(extra = {}) {
+  let markup = '';
+  let listeners = [];
+  return {
+    textContent: '', className: '', hidden: false, disabled: false, value: '', dataset: {}, firstElementChild: {},
+    get innerHTML() { return markup; },
+    set innerHTML(v) { markup = String(v); },
+    addEventListener: (type, fn, { signal } = {}) => {
+      listeners = [...listeners, { type, fn }];
+      signal?.addEventListener('abort', () => { listeners = listeners.filter((l) => l.fn !== fn); });
+    },
+    emit: (type, ev) => { for (const l of listeners.filter((x) => x.type === type)) l.fn(ev); },
+    contains: () => false, focus: () => {}, removeAttribute: () => {}, scrollIntoView: () => {}, querySelector: () => null, ...extra,
+  };
+}
+
+function page() {
+  const places = new Map();
+  const at = (sel) => { if (!places.has(sel)) places.set(sel, place()); return places.get(sel); };
+  const view = place();
+  view.contains = () => true;
+  view.querySelector = (sel) => at(sel);
+  return { view, at };
+}
+
+const button = (dataset, more = {}) => ({ dataset, id: '', classList: { contains: () => false }, closest() { return this; }, ...more });
+
+const pkgOf = () => {
+  const pkg = packageFromIdea(getIdea('agents-explained'), defaultSettings());
+  return { ...pkg, platforms: { ...pkg.platforms, youtube: { ...pkg.platforms.youtube, tags: ['one', 'two'] } } };
+};
+const detailOf = ({ approved, posts = [], finished = false }) => ({
+  item: { id: ID, state: approved ? 'approved' : 'review_required', title: 'Synthetic video', language: 'english', current_version_id: 'v2', targetPlatforms: ['instagram', 'youtube'] },
+  version: { id: 'v2', version_no: 2, package: pkgOf() },
+  render: { id: 'r1', status: 'succeeded', duration_s: 40 },
+  qc: { id: 'qc1', render_id: 'r1', result: 'pass', checks: [] }, qcOverridable: [], qcAccept: { renderId: 'r1', acceptable: [], hard: [] },
+  urls: { video: null, cover: null, fb: null }, posts, keepsFinishedReel: finished,
+  approvals: approved ? [{ id: 'a1', version_id: 'v2', render_id: 'r1', decision: 'approved', revoked_at: null }] : [],
+});
+
+let mountNo = 0;
+async function open(t, { approved = false, posts = [], finished = false, itemState = '' } = {}) {
+  const { view, at } = page();
+  const writes = [];
+  const bodies = [];
+  const held = [];
+  let holdNext = false;
+  let refuse = null;
+  const first = detailOf({ approved, posts, finished });
+  let detail = itemState ? { ...first, item: { ...first.item, state: itemState } } : first;
+  const saved = { document: globalThis.document, window: globalThis.window, fetch: globalThis.fetch };
+  globalThis.document = { activeElement: null, querySelector: () => ({ content: 't', getAttribute: () => 't' }), addEventListener() {}, createElement: () => place() };
+  globalThis.window = { addEventListener() {}, removeEventListener() {}, location: { hash: '' } };
+  globalThis.fetch = async (path, opts = {}) => {
+    const method = opts.method ?? 'GET';
+    const answer = (status, payload) => ({ ok: status < 400, status, headers: { get: () => 'application/json' }, json: async () => payload, text: async () => JSON.stringify(payload) });
+    if (method !== 'GET') {
+      writes.push(`${method} ${path}`);
+      const body = JSON.parse(opts.body ?? 'null');
+      bodies.push(body);
+      if (holdNext) { holdNext = false; await new Promise((resolve) => held.push(resolve)); }
+      if (refuse) return answer(refuse.status, { ok: false, error: { code: refuse.code, message: refuse.message } });
+      if (path.endsWith('/package')) detail = { ...detail, item: { ...detail.item, current_version_id: 'v3', state: 'scripted' }, version: { id: 'v3', version_no: 3, package: body.package }, approvals: [] };
+      return answer(200, { ok: true, data: { versionId: 'v3' } });
+    }
+    const data = path === `/api/content/${ID}` ? detail
+      : path === '/api/settings' ? { settings: { publishing: { timezone: 'Asia/Kolkata', platforms: ['youtube', 'instagram', 'facebook'] } } }
+        : path === '/api/accounts' ? { youtube: { status: 'connected' }, instagram: { status: 'connected' }, facebook: { status: 'connected' } }
+          : path.includes('ai-picks') ? { picks: [], canWrite: true }
+            : path.includes('/covers') ? { renderId: 'r1', chosen: null, runs: [] } : [];
+    return answer(200, { ok: true, data });
+  };
+  const { mount } = await import('../public/v5/features/post/post.route.js');
+  mountNo += 1;
+  const stop = await mount(view, { rest: [ID] });
+  await settle();
+  const release = async () => { for (const go of held.splice(0)) go(); await settle(); };
+  t.after(async () => { await release(); stop(); Object.assign(globalThis, saved); });
+  const click = async (target) => { view.emit('click', { target }); await settle(); };
+  const bg = (name, more = {}) => click(button({ bg: name, ...more }));
+  const type = async (field, value) => { view.emit('input', { target: { id: `bg-${field}`, value, dataset: { field } } }); await settle(); };
+  const key = async (name, value, field = 'tagText') => {
+    const ev = { key: name, target: { id: `bg-${field === 'tagText' ? 'tag' : field}`, value, dataset: { field }, closest: () => ({}) }, preventDefault() { ev.prevented = true; } };
+    view.emit('keydown', ev);
+    await settle();
+    return ev;
+  };
+  const slip = () => at('#p-bg-body').innerHTML;
+  const said = () => at('#p-bg-say').textContent;
+  return { view, at, writes, bodies, click, bg, type, key, slip, said, release, hold: () => { holdNext = true; }, refuse: (r) => { refuse = r; }, detail: () => detail };
+}
+
+const PUT = `PUT /api/content/${ID}/package`;
+const later = () => new Promise((resolve) => { setTimeout(resolve, WAIT_MS + 30); });
+
+test('the slip is drawn closed with the true sentence', async (t) => {
+  const p = await open(t);
+  assert.match(p.slip(), /YouTube: 2 tags, not marked as altered\./);
+  assert.doesNotMatch(p.slip(), /id="bg-more"/);
+  await p.bg('toggle');
+  assert.match(p.slip(), /id="bg-more"/);
+});
+
+test('one save for the whole slip, with the version he read, and only his changes', async (t) => {
+  const p = await open(t);
+  await p.bg('toggle');
+  await p.bg('yt');
+  await p.type('cover', 'New cover words');
+  await p.key('Enter', 'gemini');
+  await p.bg('untag', { i: '0' });
+  assert.equal(p.writes.length, 0, 'nothing goes until he saves');
+  await p.bg('save');
+  assert.deepEqual(p.writes, [PUT]);
+  const [body] = p.bodies;
+  assert.equal(body.expectedVersionId, 'v2');
+  assert.equal(body.note, 'Before it goes out, edited on the Post screen');
+  assert.equal(body.package.platforms.youtube.containsSyntheticMedia, true);
+  assert.deepEqual(body.package.platforms.youtube.tags, ['two', 'gemini']);
+  assert.equal(body.package.cover.text, 'New cover words');
+  assert.equal(body.package.platforms.instagram.caption, pkgOf().platforms.instagram.caption);
+  assert.equal(p.said(), BG.saved);
+  assert.match(p.slip(), /YouTube: 2 tags, marked as altered\./, 'the sentence now tells the saved values');
+});
+
+test('a tag still in the box goes with the save', async (t) => {
+  const p = await open(t);
+  await p.bg('toggle');
+  await p.type('tagText', 'three');
+  await p.bg('save');
+  assert.deepEqual(p.bodies[0].package.platforms.youtube.tags, ['one', 'two', 'three']);
+});
+
+test('Backspace on an empty box takes the last tag back; a comma adds', async (t) => {
+  const p = await open(t);
+  await p.bg('toggle');
+  const ev = await p.key('Backspace', '');
+  assert.equal(ev.prevented, true);
+  await p.type('tagText', 'alpha,');
+  await p.bg('save');
+  assert.deepEqual(p.bodies[0].package.platforms.youtube.tags, ['one', 'alpha']);
+});
+
+test('an approved video: the cost is asked first; keep editing sends nothing; yes sends once, also on a double press', async (t) => {
+  const p = await open(t, { approved: true, posts: [{ id: 'p1', platform: 'youtube', state: 'scheduled', approval_id: 'a1', version_id: 'v2', scheduled_at: '2027-01-01T11:00:00Z' }] });
+  await p.bg('toggle');
+  await p.bg('yt');
+  await p.bg('save');
+  assert.deepEqual(p.writes, []);
+  assert.match(p.slip(), /Saving this needs a new OK/);
+  assert.match(p.slip(), /The waiting posts are cancelled: YouTube\./);
+  await p.bg('save-cancel');
+  assert.deepEqual(p.writes, []);
+  assert.match(p.slip(), /data-bg="save">/, 'his change is still there');
+  await later();
+  await p.bg('save');
+  p.hold();
+  await p.bg('confirm');
+  await p.bg('confirm');
+  await p.bg('save');
+  assert.deepEqual(p.writes, [PUT]);
+  await p.release();
+  assert.deepEqual(p.writes, [PUT]);
+});
+
+test('while changes wait, the post button is off and says why; Undo gives it back', async (t) => {
+  const p = await open(t, { approved: true });
+  const bar = () => p.at('#p-go').innerHTML;
+  assert.doesNotMatch(bar(), /Save or undo your changes/);
+  await p.bg('toggle');
+  await p.bg('meta');
+  assert.match(bar(), /id="post-go" disabled/);
+  assert.match(bar(), /Save or undo your changes in &quot;Before it goes out&quot; first\./);
+  await p.click(button({ when: 'now' }));
+  await p.click(button({}, { id: 'post-go' }));
+  assert.deepEqual(p.writes, []);
+  await p.bg('undo');
+  assert.doesNotMatch(bar(), /Save or undo your changes/);
+});
+
+test('while the slip is saving, no post and no caption save goes out', async (t) => {
+  const p = await open(t);
+  await p.bg('toggle');
+  await p.bg('yt');
+  p.hold();
+  await p.bg('save');
+  p.view.emit('input', { target: { id: 'cap-text', value: 'Words typed now' } });
+  await p.click(button({ cap: 'save' }));
+  assert.deepEqual(p.writes, [PUT]);
+  await p.release();
+});
+
+test('a stale tab: the same plain message, a Reload button, and his change kept', async (t) => {
+  const p = await open(t);
+  await p.bg('toggle');
+  await p.bg('yt');
+  p.refuse({ status: 409, code: 'version_stale', message: 'This video changed since you opened it.' });
+  await p.bg('save');
+  assert.match(p.slip(), /This video changed since you opened it\. Reload to see the latest version\./);
+  assert.match(p.slip(), /data-reload/);
+  assert.match(p.slip(), /aria-checked="true"[^>]*data-bg="yt"|data-bg="yt"[^>]*/);
+  assert.match(p.slip(), /data-bg="undo">/);
+});
+
+test('a refusal is shown with its reason and nothing is lost', async (t) => {
+  const p = await open(t);
+  await p.bg('toggle');
+  await p.type('cover', 'Other words');
+  p.refuse({ status: 409, code: 'conflict', message: 'The finished video stays as it is' });
+  await p.bg('save');
+  assert.match(p.slip(), /Could not save: The finished video stays as it is/);
+  assert.match(p.slip(), /value="Other words"/);
+});
+
+test('a paid line waits while caption typing is not saved', async (t) => {
+  const p = await open(t);
+  await p.bg('toggle');
+  p.view.emit('input', { target: { id: 'cap-text', value: 'Words typed now' } });
+  await p.bg('paid');
+  await p.type('partner', 'Acme');
+  await p.bg('save');
+  assert.deepEqual(p.writes, []);
+  assert.match(p.slip(), /Save or cancel your caption changes first\./);
+});
+
+const published = () => ['youtube', 'instagram'].map((platform, i) => ({ id: `p${i}`, platform, state: 'published', approval_id: 'a1', version_id: 'v2' }));
+
+test('a posted video is read only and says why', async (t) => {
+  // a save here would take the OK away for good: a published video is never approved again (content/store.js addVersion)
+  const p = await open(t, { approved: true, posts: published(), itemState: 'published' });
+  await p.bg('toggle');
+  assert.match(p.slip(), /already posted/);
+  assert.doesNotMatch(p.slip(), /role="switch"|data-bg="save"/);
+  await p.bg('yt');
+  assert.deepEqual(p.writes, []);
+});
+
+test('posted on two platforms while Facebook still waits: it can change, and the note says what a change does not reach', async (t) => {
+  const p = await open(t, { approved: true, posts: published() });
+  assert.match(p.slip(), /Instagram and YouTube already have this video\./);
+  await p.bg('toggle');
+  assert.match(p.slip(), /data-bg="meta"/);
+});
+
+test('leaving with changes asks first; clean leaves at once', async (t) => {
+  const p = await open(t);
+  const ask = () => leaveGuard.get()({ from: '#/post/x', to: '#/videos' });
+  assert.equal(ask(), true);
+  await p.bg('toggle');
+  await p.bg('yt');
+  const stay = ask();
+  await settle();
+  assert.match(p.slip(), /Leave without saving\?/);
+  await p.bg('leave-cancel');
+  assert.equal(await stay, false);
+  const go = ask();
+  await settle();
+  await p.bg('leave-go');
+  assert.equal(await go, true);
+  assert.equal(ask(), true, 'the changes were given up');
+});

@@ -1,7 +1,6 @@
 // Post, "Before it goes out": what each platform is told, and what a change to it does. Pure and immutable: no DOM, no network.
 // The limits are the package schema's (src/content/package-schema.js); the 500 letters of all tags together are YouTube's own.
-import { fmt } from '../../strings/en.js';
-import { STRINGS } from '../../strings/en.js';
+import { STRINGS, fmt } from '../../strings/en.js';
 import { BG } from '../../strings/en.post-details.js';
 import { PLATFORM_ORDER, offeredOf } from './post.model.js';
 
@@ -229,7 +228,7 @@ export function lockOf({ posts = [], settled = false, stopped = false, itemState
 /** A platform that already has the video, while another still waits. */
 export function partNote(states = []) {
   const sent = states.filter((s) => s.sent).map((s) => s.key);
-  return sent.length ? fmt(BG.part, { names: listNames(sent) }) : '';
+  return sent.length ? fmt(sent.length > 1 ? BG.partMany : BG.partOne, { names: listNames(sent) }) : '';
 }
 
 /** What saving an approved video costs, line by line (a new version: the OK goes, waiting posts are cancelled). */

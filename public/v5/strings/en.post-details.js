@@ -111,6 +111,7 @@ export const BG = Object.freeze({
     unsure: 'The app does not know yet if {names} took this video. Check that post above first.',
     stopped: 'This video will not be posted, so these stay as they are.',
   }),
-  part: '{names} already has this video. A change here does not reach it there.',
+  partOne: '{names} already has this video. A change here does not reach it there.',
+  partMany: '{names} already have this video. A change here does not reach them there.',
   holdPost: 'Save or undo your changes in "Before it goes out" first.',
 });

@@ -28,6 +28,10 @@ import { anyInFlight, mayPress } from './post.gate.js';
 import { createCatchUpWire } from './catch-up.wire.js';
 import { createFbCutWire } from './fb-cut.wire.js';
 import { createCoverWire } from './cover.wire.js';
+import { createDetailsWire } from './details.wire.js';
+import { holdFor } from './details.model.js';
+import { BG } from '../../strings/en.post-details.js';
+import { leaveGuard } from '../../../v2/core/leave-guard.js';
 import { createWriteGuard, lostReply } from '../../core/write-guard.js';
 import { WRITE } from '../../strings/en.write.js';
 import { focusInPlace } from '../../core/focus-in-place.js';
@@ -70,7 +74,7 @@ export async function mount(view, route) {
 
   // ---- drawing ----
   const changed = () => EDITABLE.some((k) => captionChanged(st.data.pkg, k, st.typed[k])); // any tab typed but not saved
-  const action = () => mainAction({ rows: st.rows, choice: st.choice, slot: st.data.slot, picked: st.picked, tz: st.data.tz, now: Date.now(), approvalId: st.data.approvalId, captionDirty: changed(), noOk: reasonNoOk(st.raw?.detail), trial: trialPick(st.raw?.accounts ?? null, st.trial) });
+  const action = () => holdFor(mainAction({ rows: st.rows, choice: st.choice, slot: st.data.slot, picked: st.picked, tz: st.data.tz, now: Date.now(), approvalId: st.data.approvalId, captionDirty: changed(), noOk: reasonNoOk(st.raw?.detail), trial: trialPick(st.raw?.accounts ?? null, st.trial) }), slip.dirty());
   const done = () => postingDone(st.rows, st.data.states, st.data.closed);
   const chosen = () => ({ rows: st.rows, choice: st.choice, slot: st.data.slot, picked: st.picked, tz: st.data.tz, now: Date.now(), trial: trialPick(st.raw?.accounts ?? null, st.trial), rules: st.data.rules, localTz: Intl.DateTimeFormat().resolvedOptions().timeZone });
   const promise = () => ({ line: goLine(chosen()), notes: goNotes(chosen()) }); // the sentence and its notes, as true at this moment
@@ -133,14 +137,15 @@ export async function mount(view, route) {
     catchWire.afterLoad();
     fbWire.afterLoad();
     decideWire.afterLoad();
+    slip.afterLoad(); // before the head: its post button is off while the slip has changes
     drawHead(); drawPlats(); drawWhen(); drawCover(); drawCaption();
   };
 
   // ---- After Post: Change time, Try again, I posted it myself, Not on my account, Cancel this post, Export (after-post.flow.js) ----
   const wire = createAfterWire({ id, api, $, here, state: () => st, load: () => load(), ended: () => settle(), offered: () => catchWire.offered() }); // after-post.wire.js: the flow, its drawing and its focus
   // ---- This video: Approve, Reject, Cancel video (decide.wire.js). One request at a time on the whole screen (post.gate.js) ----
-  const others = () => ({ publish: st.busy, caption: st.capBusy, cover: st.coverBusy, afterPost: wire.flow.state().busy, catchUp: catchWire.busy(), fbCut: fbWire.busy() });
-  const decideWire = createDecideWire({ id, api, $, here, state: () => st, load: () => load(), blocked: () => anyInFlight(others()), captionDirty: () => changed() });
+  const others = () => ({ publish: st.busy, caption: st.capBusy, cover: st.coverBusy, afterPost: wire.flow.state().busy, catchUp: catchWire.busy(), fbCut: fbWire.busy(), slip: slip.busy() });
+  const decideWire = createDecideWire({ id, api, $, here, state: () => st, load: () => load(), blocked: () => anyInFlight(others()), captionDirty: () => changed(), unsaved: () => (slip.dirty() ? BG.holdPost : '') });
   // ---- Post it now (a missed post) and the Facebook cut's OK: a question first, one request at a time with the rest ----
   const asks = { id, api, $, here, state: () => st, load: () => load(), blocked: () => anyInFlight({ ...others(), ...decideWire.flags() }), ended: () => settle() };
   const catchWire = createCatchUpWire({ ...asks, onOffers: () => wire.offersChanged() });
@@ -159,6 +164,12 @@ export async function mount(view, route) {
     video.focus();
     video.play()?.catch?.(() => {}); // a refused play leaves it paused at that moment
   }
+
+  // ---- Before it goes out: the slip under the caption (details.wire.js) ----
+  const slip = createDetailsWire({
+    id, view, calls, $, here, state: () => st, set, load: () => load(), may, allow, ended, why, register: leaveGuard.set, signal: stop.signal,
+    captionDirty: () => changed(), changed: () => drawHead(),
+  });
 
   // ---- data ----
   /** { coverPick, canWrite } from the one ai-picks request: the phone (false) gets no Undo; unknown (null) keeps the cover's own clear Undo. */
@@ -384,5 +395,5 @@ export async function mount(view, route) {
     });
   }
   start();
-  return () => { alive = false; writer.flush(); coverMaker.stop(); decideWire.stop(); stop.abort(); };
+  return () => { alive = false; writer.flush(); coverMaker.stop(); decideWire.stop(); slip.stop(); stop.abort(); };
 }

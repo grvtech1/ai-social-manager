@@ -187,6 +187,7 @@ test('read only, with one sentence why', () => {
 
 test('posted on one platform only: a change does not reach that one', () => {
   assert.equal(partNote([{ key: 'youtube', sent: true }, { key: 'instagram', sent: false }]), 'YouTube already has this video. A change here does not reach it there.');
+  assert.equal(partNote([{ key: 'youtube', sent: true }, { key: 'instagram', sent: true }]), 'Instagram and YouTube already have this video. A change here does not reach them there.');
   assert.equal(partNote([{ key: 'instagram', sent: false }]), '');
 });
 

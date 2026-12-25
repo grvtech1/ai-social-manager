@@ -1,0 +1,57 @@
+/* Post, "Before it goes out": one slip of paper taped on under the decisions. It reads as sentences; YouTube tags are small paper tags with
+   a punched hole; the pink ink stamp means "not saved". */
+.bg { position: relative; margin-top: 8px; padding: 22px 18px 16px; background: var(--card); border-radius: var(--r); box-shadow: var(--sh); min-width: 0; }
+.bg::before { content: ''; position: absolute; left: 26px; top: -12px; width: 92px; height: 24px; background: rgba(236,219,150,.82); box-shadow: 0 1px 2px rgba(60,42,14,.25); transform: rotate(-3deg); pointer-events: none; clip-path: polygon(0 0, 3% 18%, 0 34%, 3% 52%, 0 70%, 3% 86%, 0 100%, 100% 100%, 97% 84%, 100% 66%, 97% 48%, 100% 30%, 97% 14%, 100% 0); }
+.bg[hidden], .bg [hidden] { display: none; }
+.bg-head { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px 14px; margin-bottom: 6px; }
+.bg-head h3 { font-size: 20px; font-weight: 900; letter-spacing: -.01em; }
+.bg-sum p { font-size: var(--fs-body); line-height: 1.5; overflow-wrap: anywhere; }
+.bg-warn { margin-top: 8px; padding: 8px 10px; border-radius: var(--r-ctl); background: var(--warn-bg); color: var(--warn-strong); font-size: var(--fs-help); font-weight: 700; }
+.bg-note { margin-top: 8px; font-size: var(--fs-help); color: var(--ink2); }
+.bg-unsaved { display: inline-block; margin-top: 10px; padding: 2px 9px; border: 2px solid var(--accent-ink); border-radius: var(--r); color: var(--accent-ink); font-size: var(--fs-help); font-weight: 900; transform: rotate(-1.2deg); }
+
+/* open: the parts are torn-line sections, not boxes */
+#bg-more { margin-top: 14px; }
+.bg-part { padding: 14px 0 16px; border-top: 1.5px dashed var(--dash-soft); }
+.bg-part h4 { margin: 0 0 8px; font-size: var(--fs-body); font-weight: 900; }
+.bg-fact { margin-bottom: 8px; font-size: var(--fs-body); }
+.bg-answer { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.bg-answer .tg { flex: none; min-width: 84px; justify-content: flex-end; }
+.bg-line { font-size: var(--fs-body); font-weight: 700; overflow-wrap: anywhere; }
+.bg-fixed { flex: none; max-width: 55%; padding: 3px 9px; border: 2px solid var(--green); border-radius: var(--r); color: var(--green); font-size: var(--fs-help); font-weight: 700; }
+.bg-help { max-width: 64ch; margin-top: 4px; font-size: var(--fs-help); color: var(--muted); overflow-wrap: anywhere; }
+.bg-help.bad { color: var(--red); font-weight: 700; }
+.bg-help.bad:empty { display: none; }
+.bg-help + .bg-answer, .bg-help + .bg-line { margin-top: 14px; }
+.bg .fl { display: block; margin: 10px 0 4px; }
+.bg .btn[data-bg="write-line"] { margin-top: 8px; white-space: normal; text-align: left; }
+
+/* a YouTube tag is a paper tag */
+.bg-tags { display: flex; flex-wrap: wrap; gap: 10px 8px; margin: 12px 0 2px; padding: 0; list-style: none; }
+.bg-tag { position: relative; display: inline-flex; align-items: center; max-width: 100%; min-height: var(--ctl); padding-left: 24px; background: var(--cream); border: 1px solid var(--dash-soft); border-radius: var(--r); box-shadow: var(--sh-flat); transform: rotate(-.6deg); }
+.bg-tag:nth-child(even) { transform: rotate(.7deg); }
+.bg-tag::before { content: ''; position: absolute; left: 8px; top: 50%; width: 8px; height: 8px; margin-top: -4px; border-radius: 99px; background: var(--well); box-shadow: inset 0 1px 2px rgba(60,42,14,.6); }
+.bg-tag span { min-width: 0; font-size: var(--fs-body); overflow-wrap: anywhere; }
+.bg-tag.still { padding-right: 12px; }
+.bg-untag { flex: none; min-width: var(--ctl); min-height: var(--ctl); font-size: 20px; line-height: 1; color: var(--muted); }
+.bg-untag:hover { color: var(--red); }
+.bg-untag[disabled] { cursor: default; opacity: .5; }
+.bg-none { margin-top: 10px; font-size: var(--fs-help); color: var(--muted); }
+.bg .in.bg-add { max-width: 360px; }
+.bg-cta { display: grid; grid-template-columns: minmax(0, 1fr) 160px; gap: 0 10px; }
+.bg q { quotes: '"' '"'; }
+
+.bg-foot { padding-top: 14px; border-top: 1.5px solid var(--line); }
+.bg-foot .say { margin-bottom: 8px; }
+.bg-foot > .btn { margin-bottom: 8px; }
+.bg-acts { display: flex; flex-wrap: wrap; gap: 8px; }
+.bg .confirm .btn { white-space: normal; }
+.post-page .bg > .say { margin-top: 10px; color: var(--green); font-weight: 700; }
+.post-page .bg > .say:empty { display: none; }
+
+@media (max-width: 640px) {
+  .bg { padding: 20px 14px 14px; }
+  .bg-cta { grid-template-columns: minmax(0, 1fr); }
+  .bg .in.bg-add { max-width: none; }
+  .bg-fixed { max-width: 50%; }
+}

@@ -1,0 +1,245 @@
+// Post, "Before it goes out": the presses and typing of the slip, one save through the package call with its version check, the question
+// before an approved video loses its OK, and the question before unsaved changes are left. It draws into #p-bg-body and speaks in
+// #p-bg-say. state() = the screen's data, load() = read the video again, may() = the screen's one-request rule, captionDirty() = caption
+// typed and not saved, changed() = draw the post bar again.
+import { STRINGS, fmt } from '../../strings/en.js';
+import { BG } from '../../strings/en.post-details.js';
+import { WRITE } from '../../strings/en.write.js';
+import { focusInPlace } from '../../core/focus-in-place.js';
+import { lostReply } from '../../core/write-guard.js';
+import { guardUnsaved } from '../record/leave.js';
+import { changeStep } from './caption.model.js';
+import { stoppedLine } from './decide.wire.js';
+import { settled } from './states.model.js';
+import { addTags, askLines, buildPackage, changes, lockOf, partNote, platformsOf, values } from './details.model.js';
+import { paidLine, slipView, tagCount, tagListView } from './details.view.js';
+
+export const NOTE = 'Before it goes out, edited on the Post screen';
+const CLEAN = Object.freeze({ draft: Object.freeze({}), tagText: '', tagSay: '', error: '', stale: false });
+
+export function createDetailsWire({ id, view, calls, $, here, state, set, load, may, allow, ended, why, captionDirty, changed, register, signal }) {
+  let ui = Object.freeze({ ...CLEAN, open: false, step: 'edit', busy: false });
+  let version = null; // the version on the screen: another one ends an old message
+  let leaving = null; // { promise, answer } while he is asked whether to leave
+  const put = (patch) => { ui = Object.freeze({ ...ui, ...patch }); };
+  const data = () => state().data;
+  const detail = () => state().raw?.detail;
+  const lock = () => lockOf({
+    posts: detail()?.posts ?? [], itemState: detail()?.item?.state ?? '', stopped: Boolean(stoppedLine(detail())),
+    settled: settled(state().rows, data().states, data().closed),
+  });
+  const current = () => values(data().pkg, ui.draft);
+  const dirty = () => Boolean(data()?.pkg) && !lock() && (changes(data().pkg, ui.draft).length > 0 || ui.tagText.trim() !== '');
+  const say = (words) => { const el = $('#p-bg-say'); if (el) el.textContent = words; };
+  const focus = (selector) => { $(selector)?.focus?.(); };
+
+  function draw() {
+    const box = $('#p-before');
+    if (box) box.hidden = !data()?.pkg;
+    if (!data()?.pkg) return;
+    const locked = lock();
+    $('#p-bg-body').innerHTML = String(slipView({
+      ...ui, pkg: data().pkg, on: platformsOf(data().rowsInput), lock: locked, partly: partNote(data().states),
+      finished: Boolean(detail()?.keepsFinishedReel),
+      ask: ui.step === 'warn' ? askLines({ changed: changes(data().pkg, ui.draft), posts: detail()?.posts ?? [] }) : [],
+    }));
+  }
+
+  /** After a press that changes what is shown: the slip, then the post bar, which is off while changes wait. */
+  const redraw = (selector) => { draw(); changed(); if (selector) focus(selector); };
+
+  /** While he types nothing is drawn again (the caret and a half-typed letter stay): only what depends on "changed or not". */
+  function sync() {
+    const is = dirty();
+    const show = (selector, on) => { const el = $(selector); if (el) el.hidden = !on; };
+    const save = $('#p-before [data-bg="save"]');
+    if (save) save.disabled = !is || ui.busy;
+    show('#p-before [data-bg="undo"]', is);
+    show('#p-before .bg-unsaved', is);
+    show('#p-before [data-bg="toggle"]', !is);
+    changed();
+  }
+
+  /** A change of one field: kept, and the old message about the last save goes. */
+  function edit(patch, extra = {}) {
+    put({ draft: Object.freeze({ ...ui.draft, ...patch }), open: true, step: 'edit', error: '', stale: false, ...extra });
+    say('');
+  }
+
+  /** The tag list and its count are drawn alone: the box he types in stays where it is. */
+  function drawTags() {
+    const tags = current().tags;
+    const list = $('#bg-tag-list');
+    if (list) list.innerHTML = String(tagListView(tags, { busy: ui.busy }));
+    const count = $('#bg-tag-count');
+    if (count) count.textContent = tagCount(tags);
+    const box = $('#bg-tag');
+    if (box) box.value = ui.tagText;
+    const said = $('#bg-tag-say');
+    if (said) said.textContent = ui.tagSay;
+  }
+
+  function commitTags(text) {
+    const got = addTags(current().tags, text);
+    edit(got.added.length ? { tags: Object.freeze(got.tags) } : {}, { tagText: got.left, tagSay: got.problem });
+    drawTags();
+    if (got.added.length) say(fmt(BG.tags.added, { tags: got.added.join(', ') }));
+    sync();
+    return got.problem === '' || got.left === '';
+  }
+
+  function untag(index) {
+    const tags = current().tags;
+    if (!(index >= 0 && index < tags.length)) return;
+    edit({ tags: Object.freeze(tags.filter((_, i) => i !== index)) }, { tagSay: '' });
+    drawTags();
+    say(fmt(BG.tags.removed, { tag: tags[index] }));
+    sync();
+  }
+
+  async function save(confirmed) {
+    if (ui.busy || !may('slip') || lock()) return;
+    if (ui.tagText.trim() && !commitTags(ui.tagText)) { focus('#bg-tag'); return; }
+    const { pkg, error } = buildPackage(data().pkg, ui.draft);
+    const caption = pkg && changes(data().pkg, ui.draft).includes('partner') && captionDirty();
+    if (error || caption) { put({ error: error || BG.paid.captionFirst, step: 'edit' }); redraw('#p-before [data-bg="save"]'); return; }
+    if (!pkg) return;
+    if (changeStep({ approved: Boolean(data().approvalId), confirmed }) === 'warn') {
+      put({ step: 'warn' }); draw(); focusInPlace($('#p-before [data-hold="bg"]')); return; // the question, not a button: a second Enter does nothing
+    }
+    if (!allow('slip')) return;
+    put({ busy: true, step: 'edit', error: '', stale: false });
+    redraw();
+    let saved;
+    try {
+      saved = await calls.savePackage(id, pkg, data().versionId, NOTE);
+    } catch (err) {
+      if (!here()) return;
+      const stale = err?.code === 'version_stale';
+      put({ busy: false, stale, error: stale ? BG.stale : lostReply(err) ? WRITE.unknown : fmt(BG.failed, { why: why(err) }) });
+      ended({});
+      redraw('#p-before [data-bg="save"]');
+      return;
+    }
+    put({ ...CLEAN });
+    let read = true;
+    try {
+      await load();
+    } catch {
+      // Saved, but the fresh copy did not come: show what was saved (no second version by accident) and no OK (a new version has none).
+      read = false;
+      if (!here()) return;
+      set({ data: Object.freeze({ ...data(), pkg, versionId: saved?.versionId ?? null, approvalId: null }) });
+    }
+    if (!here()) return;
+    put({ busy: false });
+    ended({});
+    redraw('#p-before [data-bg="toggle"]');
+    say(read ? BG.saved : BG.savedNoRefresh);
+  }
+
+  /** The leave guard's question: in the slip, keep first. true = leave and lose the changes. */
+  function askLeave() {
+    if (leaving) return leaving.promise;
+    let answer;
+    const promise = new Promise((resolve) => { answer = resolve; });
+    leaving = { promise, answer };
+    put({ step: 'leave', open: true });
+    draw();
+    focusInPlace($('#p-before [data-hold="bg"]'));
+    return promise;
+  }
+
+  function answerLeave(yes) {
+    if (!leaving) return;
+    const { answer } = leaving;
+    leaving = null;
+    put(yes ? { ...CLEAN, step: 'edit' } : { step: 'edit' });
+    redraw(yes ? '' : '#p-before [data-bg="save"]');
+    answer(yes);
+  }
+
+  const PRESS = {
+    toggle: () => { put({ open: !ui.open }); draw(); focus('#p-before [data-bg="toggle"]'); },
+    yt: () => { edit({ yt: !current().yt }); redraw('#p-before [data-bg="yt"]'); },
+    meta: () => { edit({ meta: !current().meta }); redraw('#p-before [data-bg="meta"]'); },
+    paid: () => { const paid = !current().paid; edit({ paid }); redraw(paid ? '#bg-partner' : '#p-before [data-bg="paid"]'); },
+    'write-line': () => { edit({ writeLine: true }); redraw('#p-before [data-bg="save"]'); },
+    untag: (el) => { const i = Number(el.dataset.i); untag(i); focus(current().tags.length ? `#p-before [data-bg="untag"][data-i="${Math.min(i, current().tags.length - 1)}"]` : '#bg-tag'); },
+    undo: () => { put({ ...CLEAN, open: true }); say(''); redraw('#p-before [data-bg="toggle"]'); },
+    save: () => save(false),
+    confirm: () => save(true),
+    'save-cancel': () => { put({ step: 'edit' }); redraw('#p-before [data-bg="save"]'); },
+    'leave-cancel': () => answerLeave(false),
+    'leave-go': () => answerLeave(true),
+  };
+  const LOCAL = new Set(['toggle', 'save-cancel', 'leave-cancel', 'leave-go']); // these change nothing that is saved
+
+  view.addEventListener('click', (ev) => {
+    const el = ev.target.closest?.('button');
+    const name = el?.dataset?.bg;
+    if (!name || el.disabled || !data()?.pkg || !PRESS[name]) return;
+    if (!LOCAL.has(name) && (ui.busy || lock())) return;
+    PRESS[name](el);
+  }, { signal });
+
+  view.addEventListener('input', (ev) => {
+    const { field } = ev.target.dataset ?? {};
+    if (!field || !String(ev.target.id).startsWith('bg-') || !data()?.pkg || ui.busy || lock()) return;
+    const { value } = ev.target;
+    if (field === 'tagText') {
+      if (/[,\n]/.test(value)) { commitTags(value); return; }
+      put({ tagText: value, tagSay: '', open: true });
+      const said = $('#bg-tag-say');
+      if (said) said.textContent = '';
+      sync();
+      return;
+    }
+    edit({ [field]: value });
+    const see = field === 'partner' ? $('#bg-paid-see') : null;
+    if (see) see.textContent = paidLine(current());
+    sync();
+  }, { signal });
+
+  view.addEventListener('paste', (ev) => {
+    const el = ev.target;
+    if (el.dataset?.field !== 'tagText' || ui.busy || lock()) return;
+    const text = ev.clipboardData?.getData('text') ?? '';
+    if (!/[,\n]/.test(text)) return; // one tag: it lands in the box like any paste
+    ev.preventDefault();
+    const at = el.selectionStart ?? el.value.length;
+    commitTags(`${el.value.slice(0, at)}${text}${el.value.slice(el.selectionEnd ?? at)}`);
+  }, { signal });
+
+  view.addEventListener('keydown', (ev) => {
+    if (ev.isComposing || !ev.target.closest?.('#p-before')) return;
+    if (ev.key === 'Escape' && ui.step !== 'edit') {
+      ev.preventDefault();
+      PRESS[ui.step === 'leave' ? 'leave-cancel' : 'save-cancel']();
+      return;
+    }
+    if (ev.target.dataset?.field !== 'tagText' || ui.busy || lock()) return;
+    if (ev.key === 'Enter' || ev.key === ',') {
+      ev.preventDefault();
+      put({ tagText: ev.target.value });
+      commitTags(ev.target.value);
+    } else if (ev.key === 'Backspace' && ev.target.value === '' && current().tags.length) {
+      ev.preventDefault();
+      untag(current().tags.length - 1);
+    }
+  }, { signal });
+
+  const unguard = guardUnsaved({ register, count: () => (dirty() ? 1 : 0), ask: askLeave, win: window });
+
+  return Object.freeze({
+    /** The video was read (again): another version ends the old message and question; what he changed stays. */
+    afterLoad() {
+      if (version !== data().versionId) put({ error: '', stale: false, step: leaving ? 'leave' : 'edit' });
+      version = data().versionId;
+      draw();
+    },
+    dirty,
+    busy: () => ui.busy,
+    stop: () => { unguard(); leaving?.answer(false); leaving = null; },
+  });
+}

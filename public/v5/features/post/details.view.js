@@ -1,0 +1,108 @@
+// Post, "Before it goes out": one paper slip. Closed it reads as sentences; open, each control stands where its sentence is; read only it
+// stays sentences. Pure: model in, markup out.
+import { html } from '../../core/html.js';
+import { fmt } from '../../strings/en.js';
+import { BG } from '../../strings/en.post-details.js';
+import { CTA_KINDS, LIMITS, aiFacts, changes, listNames, paidMissing, spokenEnd, summary, tagSize, values, whatOf } from './details.model.js';
+
+const off = (on) => (on ? '' : html` disabled`);
+const gone = (yes) => (yes ? html` hidden` : ''); // drawn always, so typing can show and hide it without drawing the slip again
+const held = (busy) => (busy ? html` readonly` : '');
+
+const part = (title, body) => html`<section class="bg-part"><h4>${title}</h4>${body}</section>`;
+
+/** A yes or no on one line: the switch with its words, or (forced and on, or read only) the sentence alone. */
+function answer({ name, label, value, locked, help, busy, lock }) {
+  const L = BG.labels;
+  const says = html`<p class="bg-help">${help}</p>`;
+  if (lock) return html`<p class="bg-line">${label}: <b>${value ? L.yes : L.no}</b></p>`;
+  if (locked) return html`<div class="bg-answer"><p class="bg-line">${label}</p><p class="bg-fixed">${locked}</p></div>${says}`;
+  return html`<div class="bg-answer"><p class="bg-line" id="bg-l-${name}">${label}</p><button type="button" class="tg${value ? ' on' : ''}" role="switch" aria-checked="${value ? 'true' : 'false'}" data-bg="${name}" aria-labelledby="bg-l-${name}"${off(!busy)}><span class="trk" aria-hidden="true"></span>${value ? L.yes : L.no}</button></div>${says}`;
+}
+
+function labels({ pkg, on, v, saved, busy, lock }) {
+  const L = BG.labels;
+  const facts = aiFacts(pkg);
+  const what = whatOf(facts);
+  const fixed = (name) => (facts.forced && saved[name] ? fmt(L.locked, { what }) : '');
+  const meta = listNames(on.meta);
+  return part(L.title, html`<p class="bg-fact">${what ? fmt(L.facts, { what }) : L.noFacts}</p>
+${on.youtube ? answer({ name: 'yt', label: L.yt, value: v.yt, locked: fixed('yt'), help: L.ytHelp, busy, lock }) : ''}
+${on.meta.length ? answer({ name: 'meta', label: fmt(L.meta, { names: meta }), value: v.meta, locked: fixed('meta'), help: on.meta.length > 1 ? `${L.metaHelp} ${L.metaBoth}` : L.metaHelp, busy, lock }) : ''}`);
+}
+
+/** The paper labels, one per tag. Drawn again alone when a tag goes on or off, so the box he types in stays. */
+export function tagListView(tags, { lock = false, busy = false } = {}) {
+  if (!tags.length) return html`<p class="bg-none">${BG.tags.none}</p>`;
+  const cut = (t, i) => (lock ? '' : html`<button type="button" class="bg-untag" data-bg="untag" data-i="${i}" aria-label="${fmt(BG.tags.remove, { tag: t })}"${off(!busy)}><span aria-hidden="true">&#215;</span></button>`);
+  return html`<ul class="bg-tags">${tags.map((t, i) => html`<li class="bg-tag${lock ? ' still' : ''}"><span>${t}</span>${cut(t, i)}</li>`)}</ul>`;
+}
+
+export const tagCount = (tags) => fmt(BG.tags.count, { n: tags.length, size: tagSize(tags) });
+
+function tagsPart({ v, tagText, tagSay, busy, lock }) {
+  const T = BG.tags;
+  if (lock) return part(T.title, tagListView(v.tags, { lock: true }));
+  const full = v.tags.length >= LIMITS.tags;
+  return part(T.title, html`<p class="bg-help" id="bg-tag-help">${T.help} <span id="bg-tag-count">${tagCount(v.tags)}</span></p>
+<div id="bg-tag-list">${tagListView(v.tags, { busy })}</div>
+<label class="fl" for="bg-tag">${T.add}</label><input class="in bg-add" id="bg-tag" data-field="tagText" value="${tagText}" autocomplete="off" aria-describedby="bg-tag-help bg-tag-say"${held(busy)}>
+<p class="bg-help bad" id="bg-tag-say">${tagSay || (full ? T.full : '')}</p>`);
+}
+
+/** The line the viewer reads, with the name as it stands now. */
+export const paidLine = (v) => (v.paid ? fmt(BG.paid.see, { name: v.partner.trim() || BG.paid.seeBlank }) : BG.paid.seeNone);
+
+function paidPart({ pkg, v, draft, busy, lock }) {
+  const P = BG.paid;
+  if (lock) return part(P.title, html`<p class="bg-line">${paidLine(v)}</p>`);
+  const write = v.paid && paidMissing(pkg)
+    ? (draft.writeLine ? html`<p class="bg-help">${P.written}</p>` : html`<button type="button" class="btn sm" data-bg="write-line"${off(!busy)}>${P.write}</button>`)
+    : '';
+  return part(P.title, html`<div class="bg-answer"><p class="bg-line" id="bg-l-paid">${P.ask}</p><button type="button" class="tg${v.paid ? ' on' : ''}" role="switch" aria-checked="${v.paid ? 'true' : 'false'}" data-bg="paid" aria-labelledby="bg-l-paid"${off(!busy)}><span class="trk" aria-hidden="true"></span>${v.paid ? BG.labels.yes : BG.labels.no}</button></div>
+${v.paid ? html`<label class="fl" for="bg-partner">${P.name}</label><input class="in" id="bg-partner" data-field="partner" value="${v.partner}" maxlength="${LIMITS.partner}" autocomplete="off"${held(busy)}>` : ''}
+<p class="bg-help" id="bg-paid-see">${paidLine(v)}</p>${v.paid ? html`<p class="bg-help">${P.byHand}</p>` : ''}${write}`);
+}
+
+function coverPart({ v, finished, busy, lock }) {
+  const C = BG.cover;
+  const said = html`<p class="bg-line">${v.cover ? html`<q>${v.cover}</q>` : C.none}</p>`;
+  if (lock) return part(C.title, said);
+  if (finished) return part(C.title, html`${said}<p class="bg-help">${C.finished}</p>`);
+  return part(C.title, html`<label class="fl" for="bg-cover">${C.label}</label><input class="in" id="bg-cover" data-field="cover" value="${v.cover}" maxlength="${LIMITS.cover}" autocomplete="off" aria-describedby="bg-cover-help"${held(busy)}><p class="bg-help" id="bg-cover-help">${C.help}</p>`);
+}
+
+function ctaPart({ pkg, v, busy, lock }) {
+  const C = BG.cta;
+  const spoken = spokenEnd(pkg);
+  const said = spoken ? html`<p class="bg-help">${fmt(C.spoken, { line: spoken })}</p>` : '';
+  if (lock) return part(C.title, html`<p class="bg-line">${v.ctaText ? html`<q>${v.ctaText}</q> (${C.kinds[v.ctaKind] ?? v.ctaKind})` : C.none}</p>${said}`);
+  const kinds = CTA_KINDS.map((k) => html`<option value="${k}"${k === v.ctaKind ? html` selected` : ''}>${C.kinds[k]}</option>`);
+  return part(C.title, html`${said}<div class="bg-cta"><div><label class="fl" for="bg-ctaText">${C.text}</label><input class="in" id="bg-ctaText" data-field="ctaText" value="${v.ctaText}" maxlength="${LIMITS.cta}" autocomplete="off" aria-describedby="bg-cta-help"${held(busy)}></div><div><label class="fl" for="bg-ctaKind">${C.kind}</label><select class="in" id="bg-ctaKind" data-field="ctaKind"${off(!busy)}>${kinds}</select></div></div><p class="bg-help" id="bg-cta-help">${C.help}</p>`);
+}
+
+const box = (title, lines, buttons) => html`<div class="confirm" role="alert" tabindex="-1" data-hold="bg"><b>${title}</b>${lines.map((l) => html`<span>${l}</span>`)}<div class="acts">${buttons}</div></div>`;
+
+function question(step, ask) {
+  if (step === 'warn') return box(BG.ask.title, ask, html`<button type="button" class="btn sm k" data-bg="confirm">${BG.ask.yes}</button><button type="button" class="btn sm" data-bg="save-cancel">${BG.ask.no}</button>`);
+  if (step === 'leave') return box(BG.leave.title, [BG.leave.why], html`<button type="button" class="btn sm k" data-bg="leave-cancel">${BG.leave.no}</button><button type="button" class="btn sm" data-bg="leave-go">${BG.leave.yes}</button>`);
+  return '';
+}
+
+/**
+ * on = platformsOf(); draft = the fields he touched; open = he opened it; lock = why nothing can change ('' = it can); part = a note about a
+ * platform that already has the video; finished = the video is a finished reel; step = 'edit' | 'warn' | 'leave'; ask = the warn lines.
+ */
+export function slipView({ pkg, on, draft = {}, open = false, lock = '', partly = '', finished = false, step = 'edit', ask = [], busy = false, error = '', stale = false, tagText = '', tagSay = '' }) {
+  const dirty = !lock && (changes(pkg, draft).length > 0 || tagText.trim() !== '');
+  const shown = open || dirty || step !== 'edit';
+  const { lines, warnings } = summary(pkg, on);
+  const toggle = html`<button type="button" class="btn sm" data-bg="toggle"${gone(dirty || step !== 'edit')} aria-expanded="${shown ? 'true' : 'false'}" aria-controls="bg-more">${shown ? BG.close : BG.open}<span class="sr"> ${BG.about}</span></button>`;
+  const v = values(pkg, lock ? {} : draft);
+  const all = { pkg, on, v, draft, busy, lock, finished, tagText, tagSay, saved: values(pkg) };
+  const save = html`<button type="button" class="btn sm k" data-bg="save"${off(dirty && !busy)}>${busy ? BG.saving : BG.save}</button>`;
+  const foot = lock ? '' : html`<div class="bg-foot">${error ? html`<p class="say bad">${error}</p>` : ''}${stale ? html`<button type="button" class="btn sm" data-reload>${BG.reload}</button>` : ''}${question(step, ask)}${step === 'edit' ? html`<div class="bg-acts">${save}<button type="button" class="btn sm" data-bg="undo"${gone(!dirty)}${off(!busy)}>${BG.undo}</button></div>` : ''}</div>`;
+  return html`<div class="bg-head"><h3 id="bg-h">${BG.title}</h3>${toggle}</div>
+<div class="bg-sum">${lines.map((l) => html`<p>${l}</p>`)}</div>${warnings.map((w) => html`<p class="bg-warn">${w}</p>`)}${lock ? html`<p class="bg-note">${lock}</p>` : ''}${!lock && partly ? html`<p class="bg-note">${partly}</p>` : ''}${lock ? '' : html`<p class="bg-unsaved"${gone(!dirty)}>${BG.unsaved}</p>`}
+${shown ? html`<div id="bg-more">${labels(all)}${on.youtube ? tagsPart(all) : ''}${paidPart(all)}${coverPart(all)}${ctaPart(all)}${foot}</div>` : ''}`;
+}
