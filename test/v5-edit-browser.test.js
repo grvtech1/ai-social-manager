@@ -150,6 +150,7 @@ describe('v5 Edit in the browser', { skip }, () => {
     await evalJs('(() => { const at = performance.now(); performance.now = () => at; })()');
     return () => evalJs('delete performance.now');
   };
+  const IDLE = 'document.getElementById("e-saving")?.hidden !== false';
   const isCut = (i) => `document.querySelector('[data-w="${i}"]')?.classList.contains('cut')`;
   const draftOf = (id) => evalJs(`fetch("/api/content/${id}/editor").then((r) => r.json()).then((j) => j.data)`);
   const shoot = async (name, width, height) => {
@@ -386,6 +387,7 @@ describe('v5 Edit in the browser', { skip }, () => {
     assert.ok(draft.project.package.takePlan.wordCuts[0].ranges.some((r) => word >= r.firstWord && word <= r.lastWord), 'saved in the draft');
     await click(`[data-w="${word}"]`);
     await wait(`!${isCut(word)}`);
+    await wait(IDLE); // a press on the same word while its last one is still being saved is the same press: the next one comes when it is saved
     await click(`[data-w="${word}"]`);
     await wait(isCut(word));
     await click(`[data-w="${word + 2}"]`, 8);
