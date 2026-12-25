@@ -40,10 +40,22 @@ function fakeRoot() {
     },
     dispatch(type,target){for(const e of [...on])if(e.type===type)e.fn({type,target});}};
 }
+// The row of tools: `focused` is the tool that has the keyboard, `off` says the tools are switched off.
+function fakeSlot() {
+  const slot={innerHTML:'',focused:null,off:false,asked:[],
+    contains:node=>node!=null&&(node===slot||node===slot.focused),
+    setAttribute(){},
+    querySelector(q){slot.asked.push(q);return slot.off?null:{focus(){page.activeElement=slot.focused;}};},
+    focus(){page.activeElement=slot;},
+  };
+  return slot;
+}
+const page={activeElement:null}; // the part of `document` that the tools read
+globalThis.document=page;
 const flush=async()=>{for(let i=0;i<6;i+=1)await new Promise(r=>setImmediate(r));};
 function harness({compare}={}) {
   const audio=fakeVideo(),win=fakeVideo(),main=fakeVideo();
-  const els={'#e-audition-video':audio,'#e-winvideo':win,'#e-audition':{hidden:true},'#e-line-actions':{innerHTML:''}};
+  const els={'#e-audition-video':audio,'#e-winvideo':win,'#e-audition':{hidden:true},'#e-line-actions':fakeSlot()};page.activeElement=null;
   const state={recording:true,pkg:{takePlan:{lines:[{id:'l1',text:'Hello there',status:'kept'}]}},
     raw:{takes:{takes:[{id:'t1',url:'/files/one.mp4'},{id:'t2',url:'/files/two.mp4'}]}},draft:{rev:3,stale:false,history:[]}};
   const pair=[{id:'c1',takeId:'t1',start:1,end:3,gain:1,rate:1,text:'Hello there',current:true},
@@ -54,6 +66,20 @@ function harness({compare}={}) {
   return {la,audio,win,main,pane:els['#e-audition'],slot:els['#e-line-actions'],ac,root,stops,
     async compare(){la.draw();la.click({lineAction:'compare'});await Promise.all(tasks.splice(0));}};
 }
+test('the tool that has the keyboard keeps it when the row is drawn again, also after the tools were off', () => {
+  const h=harness(),{slot}=h;
+  h.la.draw();
+  assert.deepEqual(slot.asked,[],'nobody was in the row: the focus is not touched');
+  slot.focused={dataset:{lineAction:'compare'}};page.activeElement=slot.focused;
+  h.la.draw();
+  assert.match(slot.asked[0],/data-line-action="compare"/);
+  assert.equal(page.activeElement,slot.focused);
+  slot.off=true;h.la.draw();
+  assert.equal(page.activeElement,slot,'the tools are off: the row itself holds the focus, never the page');
+  slot.off=false;slot.asked.length=0;h.la.draw();
+  assert.match(slot.asked[0],/data-line-action="compare"/,'the same tool gets it back');
+  assert.equal(page.activeElement,slot.focused);
+});
 const BOTH={lineAction:'playBoth'};
 const ONE='/files/one.mp4',TWO='/files/two.mp4';
 
