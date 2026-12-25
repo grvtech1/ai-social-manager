@@ -1,0 +1,121 @@
+/* The picture plan (#/plan/<id>): storyboard prints pinned to the paper desk. Scene 1 is taped, the rest are pinned; a longer
+   scene is a wider print. Sketches are pencil on paper and say "Sketch". The approval is an ink stamp. No style attributes. */
+.pl-page { max-width: 1440px; margin: 0 auto; padding: 0 28px 24px; }
+.pl-page ol, .pl-page ul { list-style: none; }
+
+.pl-head { display: flex; flex-wrap: wrap; gap: 14px 28px; align-items: flex-start; justify-content: space-between; padding: 2px 0 18px; }
+.pl-head h2 { width: fit-content; max-width: 100%; padding: 3px 14px 6px; background: var(--card); box-shadow: var(--sh-flat); transform: rotate(-.5deg); transform-origin: 0 100%; font-size: 30px; font-weight: 900; letter-spacing: -.03em; line-height: 1.05; }
+.pl-note { margin-top: 10px; max-width: 70ch; color: var(--ink2); }
+.pl-said { width: fit-content; max-width: 70ch; margin-top: 10px; padding: 8px 12px; background: var(--card); box-shadow: var(--sh-flat); border-left: 4px solid var(--green); font-weight: 700; }
+.pl-said.wait { border-left-color: var(--teal); }
+.pl-said.attention { border-left-color: var(--red); }
+
+/* the approval: an ink stamp on its own slip */
+.pl-stamp { margin-right: 12px; padding: 14px 18px; background: var(--card); box-shadow: var(--sh-flat); transform: rotate(3deg); }
+.pl-stamp b { display: block; padding: 4px 14px 2px; border: 4px double currentColor; color: color-mix(in srgb, var(--green) 85%, var(--ink)); font-size: 28px; font-weight: 900; letter-spacing: .1em; text-transform: uppercase; transform: rotate(-9deg); -webkit-mask: url('/v5/look/ink.webp') 0 0 / 180px; mask: url('/v5/look/ink.webp') 0 0 / 180px; }
+.pl-stamp span { display: block; margin-top: 6px; text-align: center; font-size: var(--fs-help); font-weight: 700; color: var(--ink2); }
+
+/* scene 1 and its check */
+.pl-open { display: flex; flex-wrap: wrap; gap: 26px 36px; align-items: flex-start; padding-top: 14px; }
+.pl-one.wide { flex-basis: 100%; }
+.pl-shot { position: relative; display: flex; flex-direction: column; gap: 8px; }
+.pl-shot.first { width: 290px; }
+.pl-shot.first .pl-print::before { content: ''; position: absolute; z-index: 2; left: calc(50% - 52px); top: -13px; width: 104px; height: 28px; background: rgba(236,219,150,.82); box-shadow: 0 1px 2px rgba(60,42,14,.25); transform: rotate(-2.5deg); }
+
+/* a print: the picture with a white edge, its caption written under it */
+.pl-print { position: relative; display: flex; flex-direction: column; width: 100%; padding: 8px 8px 10px; border-radius: var(--r); background: var(--card); box-shadow: var(--sh); text-align: left; transition: transform .15s var(--ease); }
+.pl-print:hover { transform: translateY(-2px); }
+.pl-shot.on .pl-print { box-shadow: 0 0 0 3px var(--ink), var(--sh); }
+.pl-pic { position: relative; display: block; width: 100%; height: 188px; overflow: hidden; background: var(--paper); }
+.pl-shot.first .pl-pic { height: 344px; }
+.pl-pic.real img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: top center; }
+.pl-sketch { border: 1.5px solid var(--dash); }
+.pl-sketch svg { position: absolute; inset: 12px 12px 22px; width: calc(100% - 24px); height: calc(100% - 34px); fill: none; stroke: #57534A; stroke-width: 1.25; stroke-linecap: round; stroke-linejoin: round; }
+.pl-mark { position: absolute; right: 8px; bottom: 4px; font-family: Serif, Georgia, serif; font-style: italic; font-size: 17px; color: var(--muted); }
+.pl-num { position: absolute; left: -7px; top: -7px; z-index: 3; min-width: 28px; height: 28px; padding: 0 6px; display: grid; place-items: center; border: 1.5px solid var(--ink); border-radius: var(--r); background: var(--card); box-shadow: 2px 2px 0 var(--ink); font-size: 13px; font-weight: 900; }
+.pl-num .sr { top: 0; left: 0; }
+.pl-cap { display: flex; flex-direction: column; gap: 5px; padding-top: 9px; }
+.pl-say { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; font-size: 14px; font-weight: 700; line-height: 1.35; color: var(--ink2); overflow-wrap: anywhere; }
+.pl-shot.first .pl-say { font-size: var(--fs-body); }
+.pl-meta { font-size: var(--fs-help); color: var(--muted); }
+.pl-secs { font-family: Mono, ui-monospace, monospace; font-size: 12px; white-space: nowrap; }
+.pl-meta .pl-secs::before { content: '\00B7'; margin: 0 6px; }
+
+/* a scene to look at: one red pencil ring and the reason in words */
+.pl-flags { display: flex; flex-direction: column; gap: 4px; }
+.pl-flag { position: relative; padding-left: 24px; font-size: var(--fs-help); line-height: 1.35; color: var(--red); }
+.pl-flag::before { content: '!'; position: absolute; left: 0; top: 0; width: 17px; height: 17px; display: grid; place-items: center; border: 2px solid currentColor; border-radius: 52% 46% 55% 45% / 48% 55% 45% 52%; font-size: 12px; font-weight: 900; line-height: 1; transform: rotate(-9deg); }
+
+/* a captured page waits for his look: a yellow slip under its print */
+.pl-privacy { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 10px; background: var(--warn-bg); box-shadow: var(--sh-flat); font-size: var(--fs-help); color: var(--warn-ink); }
+.pl-privacy .btn { white-space: normal; text-align: left; }
+
+/* the check of scene 1: a ruled notebook slip */
+.pl-check { position: relative; flex: 0 1 430px; min-width: 260px; padding: 16px 20px 16px 36px; background: var(--card); box-shadow: var(--sh); transform: rotate(.4deg); }
+.pl-check::before { content: ''; position: absolute; top: 0; bottom: 0; left: 24px; width: 2px; background: #E5A9A4; }
+.pl-check h3 { padding-bottom: 8px; border-bottom: 2px solid #AFC3DD; font-size: var(--fs-body); font-weight: 900; }
+.pl-check li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; align-items: baseline; padding: 9px 0 7px; border-bottom: 1px solid #C3D3E8; }
+.pl-mk { font-family: Serif, Georgia, serif; font-style: italic; font-size: 21px; line-height: 1; color: var(--green); }
+.pl-check li.look .pl-mk { color: var(--red); }
+.pl-fix { grid-column: 1 / -1; font-size: var(--fs-help); color: var(--ink2); }
+.pl-check li.look .pl-fix { font-weight: 700; }
+.pl-check p.pl-fix { padding: 9px 0 7px; border-bottom: 1px solid #C3D3E8; }
+.pl-advice { padding-top: 10px; font-size: var(--fs-help); color: var(--muted); }
+
+/* the other scenes, in reading order */
+.pl-rest { padding-top: 30px; }
+.pl-rest > h3 { width: fit-content; padding: 2px 12px 4px; background: var(--card); box-shadow: var(--sh-flat); font-size: var(--fs-body); font-weight: 900; transform: rotate(-.4deg); }
+.pl-strip { display: flex; flex-wrap: wrap; gap: 28px 18px; align-items: flex-start; padding-top: 22px; }
+.pl-shot.len-1 { width: 132px; }
+.pl-shot.len-2 { width: 150px; }
+.pl-shot.len-3 { width: 170px; }
+.pl-shot.len-4 { width: 196px; }
+.pl-shot.len-5 { width: 226px; }
+.pl-strip .pl-shot:nth-child(odd) .pl-print { rotate: -.7deg; }
+.pl-strip .pl-shot:nth-child(even) .pl-print { rotate: .6deg; }
+.pl-strip .pl-print::before { content: ''; position: absolute; z-index: 2; left: calc(50% - 7px); top: -7px; width: 14px; height: 14px; border-radius: 50%; background: var(--pink); box-shadow: inset -2px -2px 0 rgba(0,0,0,.28), 2px 4px 3px rgba(60,42,14,.4); }
+.pl-strip .pl-shot.flagged .pl-print::before { background: #F0776C; }
+
+/* the chosen scene's sheet: its own row under the row of its print (plan.place.js marks the prints that come after it) */
+.pl-sheet { flex-basis: 100%; order: 1; min-width: 0; padding: 16px 20px 18px; background: var(--card); box-shadow: var(--sh); }
+.pl-strip .pl-shot.after { order: 2; }
+.pl-sheet-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
+.pl-sheet-head h3 { font-size: 18px; font-weight: 900; }
+.pl-facts { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 8px 16px; padding-top: 12px; }
+.pl-facts dt { font-size: var(--fs-help); font-weight: 700; color: var(--muted); }
+.pl-facts dd { min-width: 0; max-width: 80ch; overflow-wrap: anywhere; }
+.pl-by { font-size: var(--fs-help); color: var(--muted); }
+
+/* what approving starts, directly above the one button: a slip that stays in view */
+.pl-dock { position: sticky; bottom: 12px; z-index: 6; display: flex; flex-direction: column; align-items: flex-end; gap: 12px; width: fit-content; max-width: min(640px, 100%); margin: 30px 0 0 auto; padding: 14px 18px 18px; background: var(--card); box-shadow: var(--sh), 0 -2px 14px rgba(60,42,14,.14); }
+.pl-start { align-self: stretch; text-align: right; font-size: var(--fs-body); color: var(--ink2); }
+.pl-dock .btn.y { white-space: normal; justify-content: center; }
+.pl-dock.asking { align-items: stretch; }
+.pl-dock .confirm { margin: 0; }
+
+@media (max-width: 640px) {
+  .pl-page { padding: 0 14px 230px; }
+  .pl-head h2 { font-size: 24px; }
+  .pl-stamp { padding: 10px 14px; }
+  .pl-stamp b { font-size: 22px; }
+  .pl-shot.first { width: 100%; }
+  .pl-shot.first .pl-pic { height: 300px; }
+  .pl-check { flex-basis: 100%; }
+  /* one column: each print beside its caption, the picture still wider for a longer scene */
+  .pl-strip { flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: 20px; }
+  .pl-strip .pl-shot { width: auto; }
+  .pl-strip .pl-print { flex-direction: row; gap: 12px; align-items: flex-start; }
+  .pl-strip .pl-pic { flex: none; height: 132px; }
+  .pl-strip .len-1 .pl-pic { width: 74px; }
+  .pl-strip .len-2 .pl-pic { width: 86px; }
+  .pl-strip .len-3 .pl-pic { width: 98px; }
+  .pl-strip .len-4 .pl-pic { width: 112px; }
+  .pl-strip .len-5 .pl-pic { width: 126px; }
+  .pl-strip .pl-cap { flex: 1; min-width: 0; padding-top: 0; }
+  .pl-strip .pl-say { -webkit-line-clamp: 4; }
+  .pl-strip .pl-mark { font-size: 14px; right: 5px; }
+  .pl-facts { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+  .pl-facts dd { margin-bottom: 8px; }
+  .pl-dock { position: fixed; left: 0; right: 0; bottom: 0; width: auto; max-width: none; max-height: 70vh; overflow-y: auto; margin: 0; padding: 12px 14px 16px; gap: 10px; align-items: stretch; }
+  .pl-start { text-align: left; font-size: 14px; }
+}

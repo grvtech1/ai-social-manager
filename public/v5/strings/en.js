@@ -70,6 +70,7 @@ export const STRINGS = Object.freeze({
       paused: 'Paused',
       stopped: 'Stopped',
       review: 'Needs your check',
+      planWaits: 'Picture plan waits for your OK',
       postFailed: '{platform} not posted',
       postHeld: '{platform} is on hold',
       postCheck: 'Check {platform}',
@@ -83,6 +84,7 @@ export const STRINGS = Object.freeze({
     action: Object.freeze({
       stopped: 'See why',
       review: 'Check it',
+      planWaits: 'See the plan',
       postFix: 'Fix the post',
       postCheck: 'Check the post',
       idea: 'Open the idea',

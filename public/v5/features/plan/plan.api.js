@@ -5,6 +5,10 @@ const enc = encodeURIComponent;
 export const planApi = (api) => Object.freeze({
   // The storyboard answer: versionId, points (seconds, flags, page), plan (approval, check of scene 1, what approving starts), video, canWrite, job.
   read: (id) => api('GET', `/api/content/${enc(id)}/storyboard`),
+  // The video itself, for its name and language (the storyboard answer has neither).
+  video: (id) => api('GET', `/api/content/${enc(id)}`),
+  // His word that a captured page shows no private details. The plan cannot be approved before it.
+  looked: (assetId) => api('POST', `/api/assets/${enc(assetId)}/privacy-checked`, {}),
   // Makes the plan (a job; one at a time per video: a second press returns the same job). Answer: the job { id, status }. Laptop only.
   make: (id) => api('POST', `/api/content/${enc(id)}/storyboard`, {}),
   // Approves exactly the plan the screen showed: `versionId` is the answer's versionId, and the server refuses an older one (409).

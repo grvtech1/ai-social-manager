@@ -11,6 +11,8 @@ const WRITES = new Set(['none', 'failed', 'ready', 'changed', 'look', 'working']
 
 const count = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 const text = (value) => (typeof value === 'string' ? value.trim() : '');
+const DAY = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short' });
+const dayText = (at) => (Number.isNaN(Date.parse(at)) ? '' : DAY.format(new Date(at)));
 
 /** m:ss of a number of seconds. */
 export function clock(seconds) {
@@ -121,6 +123,7 @@ export function planOf(answer) {
   const start = startLine(answer.plan?.afterApprove);
   const toolsOn = OPEN.has(state) && !readOnly;
   return Object.freeze({
+    approvedOn: state === 'approved' ? dayText(answer.storyboard?.approvedAt) : '',
     state, versionId: answer.versionId ?? null, readOnly, note, summary: state === 'none' ? '' : summary, scenes,
     first: state === 'none' ? null : firstOf(answer, scenes), button, start,
     ask: button.on && !button.go && OPEN.has(state) ? askOf(start) : null,
