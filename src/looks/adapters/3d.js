@@ -71,7 +71,7 @@ function readyOrGone(db, row, previewThere) {
 function masterReadyOrGone(db, row, masterThere) {
   const result = jobDetail(db, row).result;
   if (!result?.masterReady || !masterThere(row)) return { state: 'gone', error: GONE };
-  return { state: 'ready', bytes: result.bytes };
+  return { state: 'ready', bytes: result.bytes, ...(result.sound ? { sound: result.sound } : {}) };
 }
 
 /**

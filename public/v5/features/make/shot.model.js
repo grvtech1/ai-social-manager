@@ -150,6 +150,9 @@ function masterDetail(master) {
   return ahead === 0 ? M.state.nextInLine : ahead === 1 ? M.state.jobOne : fmt(M.state.jobsMany, { n: ahead });
 }
 
+/** What a Repair shot says about its sound (the job's state while it is ready, the saved shot's after it is saved); '' for any other shot or a state it does not know. */
+const soundNote = (shot) => (shot.action === 'repair' ? F.sound[shot.master?.sound] ?? '' : '');
+
 /** The reason sentence of a saved shot the reader does not accept ('' when it does, or when there is none). Ends with "Your pick is kept." */
 const savedWhy = (saved) => (saved && saved.verdict !== 'verified' ? `${F.why[saved.reason] ?? F.why.digest_mismatch} ${F.pickKept}` : '');
 
@@ -187,10 +190,10 @@ export function fullShot(state, line, { savedNow = [], draft } = {}) {
   const make = (label) => Object.freeze({ act: 'master', label, off: phone || shut, why: PREVIEW_ACTIVE.has(shot.state) ? F.previewWait : old, see: shut && !phone ? 'mk-reuse-why' : '' });
   switch (master.state) {
     case 'queued': case 'making': case 'paused': return say({ say: F.making, detail: masterDetail(master) });
-    case 'ready': return say({ say: F.ready, button: Object.freeze({ act: 'promote', label: F.save, off: phone, why: old }) });
+    case 'ready': return say({ say: F.ready, note: soundNote(shot), button: Object.freeze({ act: 'promote', label: F.save, off: phone, why: old }) });
     case 'failed': return say({ say: F.failed, reason: F.failWhy[master.error?.why] ?? '', button: make(M.state.tryAgain) });
     case 'saved': {
-      if (shot.saved?.verdict === 'verified') return say({ say: savedNow.includes(line.lineId) ? F.savedChecks : F.saved });
+      if (shot.saved?.verdict === 'verified') return say({ say: savedNow.includes(line.lineId) ? F.savedChecks : F.saved, note: soundNote(shot) });
       return say({ say: savedWhy(shot.saved || { verdict: 'unverified', reason: null }), button: make(F.make) });
     }
     default: return say({ say: F.notSaved, reason: savedWhy(shot.saved), button: make(F.make) }); // none, gone: a saved shot of older words says why it no longer fits

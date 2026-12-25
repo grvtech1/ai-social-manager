@@ -129,12 +129,14 @@ const aheadOf = (a) => Object.freeze({ type: text(a?.type), contentId: text(a?.c
  */
 const MASTER_STATES = new Set([...SHOT_STATES, 'saved']);
 const VERDICTS = new Set(['verified', 'unverified', 'stale', 'gone']);
+const SOUNDS = new Set(['ready', 'fallback', 'silent', 'saved', 'none']); // the sound of a Repair shot: the job's (ready, fallback, silent) or the saved shot's (saved, none)
 const masterOf = (m) => (m && typeof m === 'object' && !Array.isArray(m) ? Object.freeze({
   state: MASTER_STATES.has(m.state) ? m.state : 'none',
   position: int(m.position, null),
   progress: num(m.progress) !== null && m.progress <= 100 ? Math.round(m.progress) : null,
   bytes: num(m.bytes),
   error: m.error && typeof m.error === 'object' ? Object.freeze({ why: failureOf(m.error) }) : null,
+  ...(SOUNDS.has(m.sound) ? { sound: m.sound } : {}), // only a Repair shot has one
   jobId: idOk(m.jobId) ? m.jobId : null, // the job to save; the answer that queued the shot also carries it (make.actions.js)
 }) : null);
 /** P08 C5: a shot he chose for the line (a clip from his reels, his own Paper drawing): { route, url, from? } with the address of the saved clip (and, for a clip from his reels, the second it starts at), else null. */
