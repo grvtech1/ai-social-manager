@@ -85,6 +85,7 @@ export const FX = freeze({
   still: 'This computer draws it too slowly here. You see one still of it. Preview this section shows it moving.',
   noGraphics: 'The live picture cannot run here. Preview this section shows it.',
   onlySection: 'Preview this section shows this one.',
+  showSection: 'Preview this section',
   loading: 'Loading the effects.',
   loadFailed: 'Could not load the effects. Check that the app is running, then try again.',
   tryAgain: 'Try again',

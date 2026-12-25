@@ -1,0 +1,435 @@
+// The effects panel of Edit: choose an effect for the chosen words, adjust it, copy it, and see it live in the player.
+// Every change is an editor command sent through edit.route.js's own queue (`send`). Browser only.
+//   createEffects({ root, api, state(), send(command, after), signal }) -> { draw, click, key, openRange, openLine,
+//     flush, unsaved, playerPressed }
+import { html } from '../../core/html.js';
+import { FX } from '../../strings/en.effects.js';
+import { addCommand, changeCommand, resetCommand, moveCommand, removeCommand, lineTarget, targetOf, shifted, noteFor, nameOf, stampWord } from './fx.model.js';
+import { candidateOf, libraryItems, withLocal } from './fx.library.model.js';
+import { adjustView, copyView, libraryView, panelView, wordPicker, onWords } from './fx.panel.view.js';
+import { changedOf, amountText, secondsText, lettersText } from './fx.controls.view.js';
+import { createLive } from './fx.live.js';
+import { createPages, looksApi } from './fx.data.js';
+import { createThrottle } from './fx.send.js';
+
+const ONE_COLUMN = '(max-width: 1100px)';
+const NUDGE = 0.05;
+const AIM_KEYS = Object.freeze({ ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down' });
+const STEPS = Object.freeze({ left: [-NUDGE, 0], right: [NUDGE, 0], up: [0, -NUDGE], down: [0, NUDGE] });
+const CLOSED = Object.freeze({ mode: null, id: null, target: null, line: null, run: null, say: '', naming: false, lookName: '', fine: false });
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const clamp = (v) => Math.round(Math.min(1, Math.max(0, v)) * 100) / 100;
+
+/** A selector that finds the same control again after the panel is drawn anew. */
+const keyOf = (el) => (el.tagName === 'SUMMARY' || el.tagName === 'H2' ? el.tagName.toLowerCase() : [...el.attributes].filter((a) => a.name.startsWith('data-')).map((a) => `[${a.name}="${a.value}"]`).join(''));
+
+export function createEffects({ root, api, state, send, signal, win = globalThis, load }) {
+  const $ = (sel) => root.querySelector(sel);
+  let ui = CLOSED;
+  let local = {}; // values he is moving, not yet answered by the server
+  let hover = null; // the library effect being tried
+  let wantLoop = null;
+  let wantFocus = null;
+  let held = false; // a slider is under the pointer
+  let looks = [];
+  let looksAsked = false;
+  let drawn = { slot: null, markup: '' };
+  const set = (patch) => { ui = { ...ui, ...patch }; };
+  const gone = () => signal.aborted;
+  const pages = createPages({ api, win, onLoaded: () => { if (!gone()) draw(); } });
+  const savedLooks = looksApi(api);
+  const live = createLive({
+    host: () => $('#e-preview .phone'), video: () => $('#e-video'), signal, win, load,
+    onReady: () => draw(), onFail: () => drawPanel(),
+    onTrouble: (kind) => { set({ say: kind === 'slow' ? FX.still : FX.noGraphics }); drawPanel(); },
+  });
+
+  const pkg = () => state().s.pkg;
+  const stored = () => (pkg()?.editSettings?.effects ?? []).filter((e) => e.anchor?.takeId === state().doc.takeId);
+  const itemOf = (id) => state().doc.effects.find((e) => e.id === id) ?? null;
+  const recipeOf = (item) => {
+    const recipe = item && live.engine()?.recipes[item.effect];
+    return recipe && !(item.v > recipe.v) ? recipe : null;
+  };
+  const valuesOf = (item) => ({ ...item.params, ...local[item.id] });
+  const targetOfItem = (item) => {
+    const target = targetOf(state().doc, pkg(), { from: item.fromWord, to: item.toWord });
+    return target.error ? null : target;
+  };
+  const lineOf = (target) => (target ? state().doc.words[target.firstWord].line : null);
+  const input = () => {
+    const { s, doc, clock } = state();
+    return { doc, clock, pkg: s.pkg, settings: s.raw?.settings, headTopY: s.raw?.detail?.render?.timings?.presenter?.headTopY ?? 0, pageData: pages.get() };
+  };
+
+  // ---- the live picture ----
+  function aim() {
+    const item = ui.mode === 'adjust' ? itemOf(ui.id) : null;
+    const recipe = recipeOf(item);
+    const name = recipe && Object.keys(recipe.controls).find((n) => recipe.controls[n].kind === 'point');
+    const value = name ? valuesOf(item)[name] : null;
+    if (!value || value === 'face') { live.aim(null); return; }
+    live.aim({ ...value, label: FX.spot }, (point, done) => { change(item.id, { [name]: point }); if (done) throttle.flush(); });
+  }
+
+  function drawLive() {
+    pages.want(pkg());
+    const effects = withLocal(stored(), local);
+    const engine = live.engine();
+    if (!engine) { if (effects.length || ui.mode) live.ensure(); return; }
+    const tried = hover && ui.mode === 'choose' && ui.target ? candidateOf(engine, state().doc, hover, ui.target) : null;
+    const loopId = wantLoop;
+    wantLoop = null;
+    live.show(input(), effects, { tried, loopId, pages: pages.get() });
+    aim();
+  }
+
+  // ---- the panel ----
+  const waitingBody = () => (live.failed()
+    ? html`<p class="fxp-help">${FX.loadFailed}</p><button type="button" class="btn sm" data-fx-do="retry">${FX.tryAgain}</button>`
+    : html`<p class="fxp-help">${FX.loading}</p>`);
+
+  function adjusting(item) {
+    const { s, doc, clock } = state();
+    const recipe = recipeOf(item);
+    // a new stamp starts with the word he said, so that is what "Reset" brings back
+    const auto = recipe?.controls.word ? stampWord(doc, { firstWord: item.fromWord, lastWord: item.toWord }) : null;
+    const shown = auto === null ? recipe : { ...recipe, controls: { ...recipe.controls, word: { ...recipe.controls.word, start: auto } } };
+    const note = noteFor(s.draft.effectNotes, item.id) ?? noteFor(live.notes(), item.id);
+    const scene = (s.pkg.scenes ?? []).find((x) => x.id === stored().find((e) => e.id === item.id)?.anchor.sceneId);
+    const needsPage = item.effect === 'page' || item.effect === 'marker';
+    return panelView({
+      title: nameOf(item.effect),
+      on: onWords(doc, { firstWord: item.fromWord, lastWord: item.toWord }),
+      body: live.engine() ? adjustView({
+        e: item, recipe: shown, values: valuesOf(item), note: note ? FX.reasons[note.message] ?? note.message : '',
+        section: needsPage && scene?.broll?.kind === 'page' && !pages.get()[scene.broll.assetId],
+        siblings: doc.effects.filter((e) => e.fromWord <= item.toWord && e.toWord >= item.fromWord),
+        playing: live.looping() === item.id, fine: ui.fine,
+        wordsSeconds: (doc.words[item.toWord].end - doc.words[item.fromWord].start) / clock.pace,
+        naming: ui.naming, lookName: ui.lookName,
+        canEarlier: Boolean(shifted(doc, s.pkg, item, -1)), canLater: Boolean(shifted(doc, s.pkg, item, 1)),
+      }) : waitingBody(),
+      sameLabel: FX.sameLabel,
+    });
+  }
+
+  function view() {
+    const { doc } = state();
+    if (ui.mode === 'adjust') return adjusting(itemOf(ui.id));
+    // the words may have been cut since the panel opened
+    const target = ui.target && targetOfItem({ fromWord: ui.target.firstWord, toWord: ui.target.lastWord });
+    const head = { title: FX.addTitle, on: onWords(doc, target) };
+    const engine = live.engine();
+    if (!engine) return panelView({ ...head, body: waitingBody() });
+    if (ui.mode === 'copy') return panelView({ ...head, title: FX.copy, body: copyView(doc, ui.run, Boolean(target)) });
+    const picker = ui.line === null || !doc.lines[ui.line] ? ''
+      : wordPicker(doc, [doc.lines[ui.line]], target && { from: target.firstWord, to: target.lastWord }, FX.chooseWords);
+    return panelView({ ...head, picker, body: libraryView(libraryItems(engine, input(), stored(), target), looks), sameLabel: FX.sameLabel });
+  }
+
+  function drawPanel() {
+    const slot = $('#e-fx');
+    if (!slot) return;
+    $('.edit-page')?.classList.toggle('fxopen', Boolean(ui.mode));
+    if (!ui.mode) { if (drawn.markup) slot.innerHTML = ''; drawn = { slot, markup: '' }; return; }
+    if (held) return; // drawn again when he lets the slider go
+    const markup = String(view());
+    if (slot !== drawn.slot || markup !== drawn.markup) {
+      const at = root.ownerDocument.activeElement;
+      const active = slot.contains(at) ? at : null;
+      const [key, caret, scrolled] = [active && keyOf(active), active?.type === 'text' ? active.selectionStart : null, slot.querySelector('.fxp')?.scrollTop ?? 0];
+      slot.innerHTML = markup;
+      drawn = { slot, markup };
+      slot.querySelector('.fxp').scrollTop = scrolled;
+      const again = key ? slot.querySelector(key) : null;
+      again?.focus({ preventScroll: true });
+      if (again && caret !== null) again.setSelectionRange(caret, caret);
+    }
+    if (wantFocus) {
+      const to = slot.querySelector(wantFocus);
+      if (to) { to.focus({ preventScroll: true }); wantFocus = null; }
+    }
+    const say = slot.querySelector('.fxp-say');
+    // written a moment later, so a screen reader hears it
+    if (say && say.textContent !== ui.say) win.setTimeout(() => { say.textContent = ui.say; }, 30);
+  }
+
+  /** Called after every redraw of the screen: the panel follows the draft (Undo, Redo, a new version). */
+  function draw() {
+    if (gone() || !state().doc) return;
+    // undone, reset or removed; or a new recording, whose word numbers name other words
+    if (ui.mode === 'adjust' ? !itemOf(ui.id) : ui.mode && ui.takeId !== state().doc.takeId) ui = CLOSED;
+    drawLive();
+    drawPanel();
+  }
+
+  /** One column: the word he works on is brought between the player and the sheet. */
+  function reveal(word) {
+    if (!win.matchMedia?.(ONE_COLUMN).matches) return;
+    const at = $(`.tx [data-w="${word}"]`);
+    const player = $('#e-preview');
+    if (at && player) win.scrollBy(0, at.getBoundingClientRect().top - player.getBoundingClientRect().bottom - 10);
+  }
+
+  function open(patch, keyboard) {
+    throttle.flush();
+    live.stopLoop();
+    ui = { ...CLOSED, takeId: state().doc.takeId, ...patch };
+    hover = null;
+    if (live.failed()) live.retry();
+    wantFocus = keyboard ? (ui.mode === 'adjust' ? '[data-fx-do="play"]' : '[data-fx-lib]:not([aria-disabled])') : 'h2';
+    if (!looksAsked) {
+      looksAsked = true;
+      savedLooks.list().then((list) => { looks = list; draw(); }).catch(() => { looksAsked = false; });
+    }
+    draw();
+    if (ui.target) reveal(ui.target.firstWord);
+  }
+
+  function close({ focus = true } = {}) {
+    throttle.flush();
+    const { id, target } = ui;
+    ui = CLOSED;
+    hover = null;
+    held = false;
+    live.stopLoop();
+    draw();
+    if (focus) ($(`#e-doc [data-fx="${id}"]`) ?? (target && $(`#e-doc [data-w="${target.lastWord}"]`)))?.focus({ preventScroll: true });
+  }
+
+  const openRange = (range, keyboard) => {
+    const { doc } = state();
+    const target = range ? targetOf(doc, pkg(), range) : { error: FX.pick };
+    const line = doc.words[range?.from]?.line ?? null;
+    open(target.error ? { mode: 'choose', line, say: target.error } : { mode: 'choose', target }, keyboard);
+  };
+  const openLine = (k, keyboard) => {
+    const target = lineTarget(state().doc, pkg(), k);
+    open({ mode: 'choose', line: k, target: target.error ? null : target, say: target.error ?? '' }, keyboard);
+  };
+  const openEffect = (id, keyboard) => {
+    const item = itemOf(id);
+    if (!item) return;
+    wantLoop = id;
+    open({ mode: 'adjust', id, target: targetOfItem(item) }, keyboard);
+  };
+
+  // ---- changes ----
+  const throttle = createThrottle(({ id, params }) => {
+    Promise.resolve(send(changeCommand(id, params))).finally(() => {
+      // answered (or refused): what the server holds now counts, unless he has moved on
+      const left = Object.fromEntries(Object.entries(local[id] ?? {}).filter(([name, v]) => !same(v, params[name])));
+      const { [id]: _old, ...others } = local;
+      local = Object.keys(left).length ? { ...others, [id]: left } : others;
+      draw();
+    });
+  }, { timers: win });
+
+  function change(id, params) {
+    local = { ...local, [id]: { ...local[id], ...params } };
+    throttle.push({ id, params });
+    drawLive();
+  }
+
+  function add(effect, target, params = null) {
+    if (!target) { set({ say: FX.pick }); drawPanel(); return; }
+    const before = new Set(state().doc.effects.map((e) => e.id));
+    hover = null;
+    send(addCommand(state().doc, effect, target, params), () => {
+      const made = state().doc.effects.find((e) => !before.has(e.id));
+      if (!made) return;
+      set({ mode: 'adjust', id: made.id, target, line: null, run: null, say: FX.added, naming: false });
+      wantLoop = made.id;
+      wantFocus = '[data-fx-do="play"]';
+    });
+  }
+
+  function move(id, dir) {
+    const item = itemOf(id);
+    const target = item && shifted(state().doc, pkg(), item, dir);
+    if (!target) return;
+    throttle.flush();
+    send(moveCommand(id, target), () => { if (ui.id === id) set({ target, say: FX.moved }); });
+  }
+
+  function remove(id) {
+    const item = itemOf(id);
+    if (!item) return;
+    const target = targetOfItem(item);
+    const fromPanel = ui.id === id && Boolean($('#e-fx')?.contains(root.ownerDocument?.activeElement));
+    throttle.flush();
+    send(removeCommand(id), () => {
+      if (ui.id === id) set({ mode: 'choose', id: null, target, line: lineOf(target), say: FX.removed });
+      if (fromPanel) wantFocus = 'h2';
+      else win.setTimeout(() => $(`#e-doc [data-w="${item.toWord}"]`)?.focus({ preventScroll: true }), 0);
+    });
+  }
+
+  function reset(name) {
+    const item = itemOf(ui.id);
+    const recipe = recipeOf(item);
+    if (!recipe) return;
+    throttle.flush();
+    const names = name === '*' ? changedOf(recipe, valuesOf(item)) : [name];
+    const texts = names.filter((n) => recipe.controls[n].kind === 'text');
+    const rest = names.filter((n) => !texts.includes(n));
+    const word = stampWord(state().doc, { firstWord: item.fromWord, lastWord: item.toWord });
+    if (rest.length) send(resetCommand(item.id, rest));
+    if (texts.length) send(changeCommand(item.id, Object.fromEntries(texts.map((n) => [n, word]))));
+  }
+
+  function press(name, value) {
+    const item = itemOf(ui.id);
+    const control = recipeOf(item)?.controls[name];
+    if (!control) return;
+    if (control.kind === 'point' && value === 'face') { reset(name); return; }
+    change(item.id, { [name]: control.kind === 'point' ? { x: 0.5, y: 0.4 } : value });
+    throttle.flush();
+    wantLoop = item.id;
+  }
+
+  function nudge(way) {
+    const item = itemOf(ui.id);
+    const recipe = recipeOf(item);
+    const name = recipe && Object.keys(recipe.controls).find((n) => recipe.controls[n].kind === 'point');
+    const at = name && valuesOf(item)[name];
+    if (!at || at === 'face') return;
+    change(item.id, { [name]: { x: clamp(at.x + STEPS[way][0]), y: clamp(at.y + STEPS[way][1]) } });
+  }
+
+  function pickWord(i) {
+    const { doc } = state();
+    const { run } = ui;
+    const second = run && run.from === run.to && run.from !== i && doc.words[run.from]?.line === doc.words[i]?.line;
+    const next = second ? { from: Math.min(run.from, i), to: Math.max(run.from, i) } : { from: i, to: i };
+    const target = targetOf(doc, pkg(), next);
+    set({ run: next, target: target.error ? null : target, say: target.error ?? '' });
+  }
+
+  function saveLook() {
+    const item = itemOf(ui.id);
+    if (!item) return;
+    savedLooks.save({ name: ui.lookName.trim() || nameOf(item.effect), effect: item.effect, params: valuesOf(item) })
+      .then((list) => { looks = list; set({ naming: false, lookName: '', say: FX.lookSaved }); draw(); })
+      .catch((err) => { set({ say: err?.status === 400 ? err.message : FX.lookFailed }); draw(); });
+  }
+
+  const DOS = {
+    close: () => close(),
+    retry: () => live.retry(),
+    section: () => { live.stopLoop(); $('#e-winbtn')?.click(); },
+    another: () => { const target = targetOfItem(itemOf(ui.id)); open({ mode: 'choose', target, line: lineOf(target) }, false); },
+    play: () => { if (live.looping() === ui.id) live.stopLoop(); else wantLoop = ui.id; },
+    copy: () => { throttle.flush(); live.stopLoop(); set({ mode: 'copy', run: null, target: null, say: '' }); },
+    back: () => { set({ mode: 'adjust', run: null, target: null, say: '' }); },
+    copyhere: () => { const item = itemOf(ui.id); if (item && ui.target) add(item.effect, ui.target, item.params); },
+    name: () => { set({ naming: true, lookName: '' }); wantFocus = '[data-fx-lookname]'; },
+    nosave: () => set({ naming: false }),
+    save: () => saveLook(),
+    remove: () => remove(ui.id),
+  };
+
+  /** True when the press was one of the effects'. */
+  function click(ev, t) {
+    const d = t.dataset;
+    const keyboard = ev.detail === 0;
+    if ('fxline' in d) { openLine(Number(d.fxline), keyboard); return true; }
+    const inPanel = Boolean(t.closest?.('#e-fx'));
+    if ('fx' in d && !inPanel) { openEffect(d.fx, keyboard); return true; }
+    if (!inPanel) return false;
+    if (t.getAttribute('aria-disabled') === 'true' && !('fxLib' in d)) return true;
+    if ('fx' in d) openEffect(d.fx, keyboard);
+    else if ('fxDo' in d) DOS[d.fxDo]?.();
+    else if ('fxWord' in d) pickWord(Number(d.fxWord));
+    else if ('fxLib' in d) {
+      if (t.getAttribute('aria-disabled') === 'true') set({ say: t.closest('li')?.querySelector('.fxc-why')?.textContent ?? '' });
+      else add(d.fxLib, ui.target);
+    } else if ('fxPlace' in d) {
+      const target = targetOf(state().doc, pkg(), { from: Number(d.fxPlace), to: Number(d.fxPlace) });
+      add(t.closest('li').querySelector('[data-fx-lib]').dataset.fxLib, target.error ? null : target);
+    } else if ('fxLook' in d) {
+      const look = looks.find((l) => l.id === d.fxLook);
+      if (look) add(look.effect, ui.target, look.params);
+    } else if ('fxUnlook' in d) {
+      savedLooks.remove(d.fxUnlook).then((list) => { looks = list; draw(); }).catch(() => { set({ say: FX.lookFailed }); draw(); });
+    } else if ('fxSet' in d) press(d.fxSet, d.v);
+    else if ('fxReset' in d) reset(d.fxReset);
+    else if ('fxNudge' in d) nudge(d.fxNudge);
+    else if ('fxMove' in d) move(ui.id, Number(d.fxMove));
+    else return true;
+    draw();
+    return true;
+  }
+
+  /** True when the key was one of the effects'. */
+  function key(ev) {
+    if (ev.key === 'Escape') {
+      if (!ui.mode) return false;
+      ev.preventDefault();
+      if (ui.naming) set({ naming: false }); else if (ui.mode === 'copy') DOS.back(); else { close(); return true; }
+      draw();
+      return true;
+    }
+    if (ev.target.closest?.('.fx-aim') && AIM_KEYS[ev.key]) { ev.preventDefault(); nudge(AIM_KEYS[ev.key]); return true; }
+    if (ev.key === 'Enter' && ev.target.matches?.('[data-fx-lookname]')) { ev.preventDefault(); saveLook(); return true; }
+    const tag = ev.target.closest?.('[data-fx]');
+    if (!tag || tag.closest('#e-fx') || ev.shiftKey || ev.ctrlKey || ev.metaKey) return false;
+    if (ev.key === 'Delete' || ev.key === 'Backspace') remove(tag.dataset.fx);
+    else if (ev.key === 'ArrowLeft' || ev.key === 'ArrowRight') move(tag.dataset.fx, ev.key === 'ArrowRight' ? 1 : -1);
+    else if ((ev.key === 'Enter' || ev.key === ' ') && tag.tagName.toLowerCase() !== 'button') openEffect(tag.dataset.fx, true);
+    else return false;
+    ev.preventDefault();
+    return true;
+  }
+
+  // ---- what only the panel listens for ----
+  const on = (type, handler, extra) => root.addEventListener(type, handler, { signal, ...extra });
+  on('input', (ev) => {
+    const d = ev.target.dataset ?? {};
+    if ('fxLookname' in d) { set({ lookName: ev.target.value }); return; }
+    const name = d.fxRange ?? d.fxText;
+    const item = name && itemOf(ui.id);
+    const control = recipeOf(item)?.controls[name];
+    if (!control) return;
+    const value = 'fxRange' in d ? Number(ev.target.value) : ev.target.value;
+    const out = $(`#e-fx [data-fx-out="${name}"]`);
+    if (out) out.textContent = control.kind === 'text' ? lettersText(control, value) : control.kind === 'seconds' ? secondsText(value) : amountText(value);
+    change(item.id, { [name]: value });
+  });
+  on('change', (ev) => {
+    const name = ev.target.dataset?.fxCheck;
+    if (!name || !itemOf(ui.id)) return;
+    change(ui.id, { [name]: ev.target.checked });
+    throttle.flush();
+    wantLoop = ui.id;
+    draw();
+  });
+  on('pointerdown', (ev) => { if (ev.target.dataset?.fxRange) held = true; });
+  const letGo = () => { if (!held) return; held = false; throttle.flush(); drawPanel(); };
+  win.addEventListener?.('pointerup', letGo, { signal });
+  win.addEventListener?.('pointercancel', letGo, { signal });
+  on('toggle', (ev) => { if (ev.target.classList?.contains('fxp-fine')) set({ fine: ev.target.open === true }); }, { capture: true });
+
+  // pointing at an effect (or focusing it) plays it on his words; nothing is saved
+  const cardOf = (el) => el?.closest?.('#e-fx [data-fx-lib]') ?? null;
+  const tryOn = (card) => {
+    const id = card && card.getAttribute('aria-disabled') !== 'true' ? card.dataset.fxLib : null;
+    if (id === hover) return;
+    hover = id;
+    if (ui.mode === 'choose') drawLive();
+  };
+  on('pointerover', (ev) => { if (ev.pointerType === 'mouse' && cardOf(ev.target)) tryOn(cardOf(ev.target)); });
+  on('pointerout', (ev) => { const from = cardOf(ev.target); if (ev.pointerType === 'mouse' && from && !from.contains(ev.relatedTarget)) tryOn(null); });
+  on('focusin', (ev) => { if (cardOf(ev.target)) tryOn(cardOf(ev.target)); });
+  on('focusout', (ev) => { if (cardOf(ev.target) && !cardOf(ev.relatedTarget)) tryOn(null); });
+  signal.addEventListener('abort', () => throttle.flush(), { once: true });
+
+  return Object.freeze({
+    draw, click, key, openRange, openLine,
+    flush: () => throttle.flush(),
+    unsaved: () => throttle.pending(),
+    /** He pressed Play, or sought: the player is his again. */
+    playerPressed: () => { if (!live.looping()) return; live.stopLoop({ pause: false }); drawPanel(); },
+  });
+}

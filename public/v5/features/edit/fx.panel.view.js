@@ -35,21 +35,25 @@ const saveView = (naming, name) => (naming
   : html`<button type="button" class="link" data-fx-do="name">${FX.saveLook}</button>`);
 
 /** e: the effect; recipe: null for an effect of a newer app (then it can only be moved and removed). */
-export function adjustView({ e, recipe, values, note, siblings, playing, fine, wordsSeconds, naming, lookName, canEarlier, canLater }) {
+export function adjustView({ e, recipe, values, note, section = false, siblings, playing, fine, wordsSeconds, naming, lookName, canEarlier, canLater }) {
   const move = (way, can, text) => html`<button type="button" class="btn sm" data-fx-move="${way}"${can ? '' : html` aria-disabled="true"`}>${text}</button>`;
   return html`${siblingsView(siblings, e.id)}
 ${note ? html`<p class="fxp-note"><b>${FX.lookHere}.</b> ${note}</p>` : ''}
+${section ? html`<p class="fxp-note">${FX.onlySection} <button type="button" class="btn sm" data-fx-do="section">${FX.showSection}</button></p>` : ''}
 ${recipe ? html`<div class="fxp-controls">${controlsView(recipe, values, { fine, wordsSeconds })}</div>
 <div class="fxp-acts"><button type="button" class="btn k" data-fx-do="play">${playing ? FX.stop : FX.playIt}</button><button type="button" class="btn sm" data-fx-do="copy">${FX.copy}</button></div>` : ''}
 <div class="fxp-acts">${move('-1', canEarlier, FX.moveEarlier)}${move('1', canLater, FX.moveLater)}</div>
 <div class="fxp-acts fxp-end">${recipe ? saveView(naming, lookName) : ''}<button type="button" class="link fxp-remove" data-fx-do="remove">${FX.remove}</button></div>`;
 }
 
+/** Copy to other words: the words of the video, and the button that puts the same effect there. */
+export const copyView = (doc, chosen, ready) => html`${wordPicker(doc, doc.lines.filter((l) => l.kind === 'kept'), chosen, FX.copyHow)}<div class="fxp-acts"><button type="button" class="btn k" data-fx-do="copyhere"${ready ? '' : html` aria-disabled="true"`}>${FX.copyHere}</button><button type="button" class="btn sm" data-fx-do="back">${FX.cancel}</button></div>`;
+
 /**
  * The whole panel. p = { title, words (what it is on), picker (markup or ''), body (markup), say }.
  */
 export function panelView({ title, on, picker = '', body = '', say = '', sameLabel = '' }) {
-  return html`<section class="fxp" aria-label="${FX.tab}"><div class="fxp-head"><h2>${title}</h2><button type="button" class="btn sm" data-fx-do="close">${FX.close}</button></div>
+  return html`<section class="fxp" aria-label="${FX.tab}"><div class="fxp-head"><h2 tabindex="-1">${title}</h2><button type="button" class="btn sm" data-fx-do="close">${FX.close}</button></div>
 ${on ? html`<p class="fxp-on">${FX.on} <q>${on}</q></p>` : ''}<p class="fxp-say" role="status">${say}</p>${picker}${body}${sameLabel ? html`<p class="fxp-same">${sameLabel}</p>` : ''}</section>`;
 }
 
