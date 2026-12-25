@@ -96,6 +96,7 @@ export function sheetView(m) {
         <p class="cm-counter${problem?.kind === 'over' ? ' cm-bad' : ''}" id="cm-counter">${countText(text, item.replyLimit)}</p>
         ${m.failedWhy ? html`<p class="cm-bad">${m.failedWhy}</p>` : ''}
         ${m.standard ? html`<p class="cm-warn">${S.standard}</p>` : ''}
+        ${m.unsure && !locked ? html`<p class="cm-warn">${S.unsure}</p>` : ''}
         ${!locked && m.ready !== undefined && m.ready !== null ? html`<p class="cm-warn">${S.ready} <button type="button" class="cm-link" data-act="use-ready" data-id="${item.id}">${S.use}</button></p>` : ''}
         <div id="cm-help">${wait || item.sendState === 'check' ? '' : helpLine(item, { connected, problem, text })}</div>
       </div>`}

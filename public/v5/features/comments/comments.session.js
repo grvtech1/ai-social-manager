@@ -34,6 +34,9 @@ export function createSession({ api, clock }) {
     flow,
     drafts: new Map(), // comment id -> what is in his answer box
     standard: new Set(), // ids whose text is the app's standard one, not written by AI
+    unsure: new Set(), // ids whose draft the AI was not sure of
+    drafting: new Set(), // ids a draft is being written for; kept here so that coming back never asks (or pays) twice
+    draftRuns: new Map(), // id -> the request still out
     uncertain: new Map(), // id -> { reason, lastJobId }: a send with no clear answer; he checks the platform first
     notes: new Map(), // id -> why the last try was not sent
     topics: new Set(), // ids already saved as a video idea

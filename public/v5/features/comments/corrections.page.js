@@ -9,9 +9,13 @@ const F = COM.fix;
 export const title = F.title;
 export const lead = F.lead;
 
-export const formView = ({ truth = '' } = {}) => html`<form class="cm-form cm-slip-form" id="cm-fix">
+/** The viewer's own words, shown as theirs. What is true is his to write. */
+export const quoteView = (text) => html`<figure class="cm-fix-quote"><figcaption>${F.theySaid}</figcaption><blockquote>${text}</blockquote></figure>`;
+
+export const formView = () => html`<form class="cm-form cm-slip-form" id="cm-fix">
+  <div id="cm-fix-quote-slot"></div>
   <label class="cm-field">${F.wrong}<textarea name="claimText" rows="2" maxlength="300"></textarea></label>
-  <label class="cm-field">${F.truth}<textarea name="reason" rows="3" maxlength="600">${truth}</textarea></label>
+  <label class="cm-field">${F.truth}<textarea name="reason" rows="3" maxlength="600"></textarea></label>
   <button type="submit" class="btn y cm-main">${F.add}</button><div id="cm-fix-out"></div></form><div id="cm-fix-list"><p class="cm-hint">${F.loading}</p></div>`;
 
 const copyRow = (c, t) => html`<li><h4>${t.label}</h4><p class="cm-copytext">${t.text}</p>${t.note ? html`<p class="cm-hint">${t.note}</p>` : ''}
@@ -51,11 +55,11 @@ export function mount(root, { api, params, say, why }) {
       if (alive) list.innerHTML = String(html`<p class="cm-bad" role="alert">${fmt(F.loadFailed, { why: why(err) })}</p>`);
     }
   }
-  // Opened from a comment that says something is wrong: its words start the second box, for him to change.
+  // Opened from a comment that says something is wrong: its words stand above the form, as a quote.
   if (params?.id) {
     api.list().then((rows) => {
       const found = Array.isArray(rows) ? rows.find((r) => r.id === params.id) : null;
-      if (alive && found && !form.elements.reason.value) form.elements.reason.value = String(found.text).slice(0, 600);
+      if (alive && found) root.querySelector('#cm-fix-quote-slot').innerHTML = String(quoteView(String(found.text).slice(0, 600)));
     }, () => {});
   }
   read();

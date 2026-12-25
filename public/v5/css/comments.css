@@ -126,6 +126,18 @@
 /* the last step, and the question before leaving */
 #cm-note-slot { position: sticky; bottom: 10px; z-index: 6; }
 .cm-note-row > span:first-child { flex: 1 1 180px; }
+
+/* Replies waiting to go, and what was ignored: plain slips, one under the other. */
+.cm-held, .cm-aside { margin: 0 0 18px; }
+.cm-aside { margin: 18px 0 0; }
+.cm-held h2 { margin: 0 0 8px; font-size: 16px; font-weight: 900; }
+.cm-held ul, .cm-aside ul { display: grid; gap: 10px; margin: 8px 0 0; padding: 0; list-style: none; }
+.cm-held-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; max-width: 760px; padding: 12px 14px; background: var(--card); box-shadow: var(--sh-flat); }
+.cm-held-row > div { display: grid; gap: 3px; flex: 1 1 240px; min-width: 0; overflow-wrap: anywhere; }
+.cm-held-who { font-weight: 800; }
+.cm-fix-quote { margin: 0; padding: 10px 14px; background: var(--cream); border-left: 4px solid var(--red); }
+.cm-fix-quote figcaption { font-size: 13px; font-weight: 700; }
+.cm-fix-quote blockquote { margin: 4px 0 0; overflow-wrap: anywhere; }
 .cm-note { display: grid; gap: 8px; margin-top: 18px; }
 .cm-note-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 10px 14px; background: var(--card); border-left: 6px solid var(--ink); box-shadow: var(--sh); font-weight: 700; }
 .cm-note-row > span:first-child { min-width: 0; overflow-wrap: anywhere; }

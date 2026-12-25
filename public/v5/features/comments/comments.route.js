@@ -19,7 +19,7 @@ function theSession(calls) {
   if (session) return session;
   session = createSession({ api: calls, clock });
   // Closing or reloading the tab stops a waiting reply: the browser asks him first.
-  window.addEventListener('beforeunload', (ev) => { if (session.flow.waiting().length) ev.preventDefault(); });
+  window.addEventListener('beforeunload', (ev) => { if (session.flow.unfinished().length) ev.preventDefault(); });
   return session;
 }
 

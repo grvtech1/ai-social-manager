@@ -20,6 +20,8 @@ export function createCommentsApi(api) {
     setStatus: (id, status) => api('PUT', comment(id), { status }),
     topic: (id) => api('POST', `${comment(id)}/topic`),
     fetchNow: () => api('POST', '/api/comments/fetch'),
+    listStatus: (status) => api('GET', `/api/comments?status=${enc(status)}`),
+    cancelJob: (id) => api('POST', `/api/jobs/${enc(id)}/cancel`),
     importLines: (body) => api('POST', '/api/comments/import', body),
     corrections: () => api('GET', '/api/corrections'),
     addCorrection: (claimText, reason) => api('POST', '/api/corrections', { claimText, reason }),

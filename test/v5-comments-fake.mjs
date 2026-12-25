@@ -1,5 +1,7 @@
 // A clock moved by hand and a stand-in server for the v5 Comments tests. Not a test file itself.
 import { createCommentsApi } from '../public/v5/features/comments/comments.api.js';
+import { createController } from '../public/v5/features/comments/comments.ctl.js';
+import { createSession } from '../public/v5/features/comments/comments.session.js';
 
 export function fakeClock(start = Date.parse('2026-12-20T12:00:00Z')) {
   let at = start;
@@ -11,6 +13,8 @@ export function fakeClock(start = Date.parse('2026-12-20T12:00:00Z')) {
     setTimeout(fn, ms) { seq += 1; timers.set(seq, { at: at + ms, fn }); return seq; },
     clearTimeout(id) { timers.delete(id); },
     pending: () => timers.size,
+    /** The page was asleep: the time passed, no timer ran yet. */
+    sleepFor(ms) { at += ms; },
     flush,
     /** Moves the time on, running every timer that falls due, in order. */
     async tick(ms) {
@@ -20,7 +24,7 @@ export function fakeClock(start = Date.parse('2026-12-20T12:00:00Z')) {
         const due = [...timers.entries()].filter(([, t]) => t.at <= until).sort((a, b) => a[1].at - b[1].at)[0];
         if (!due) break;
         timers.delete(due[0]);
-        at = due[1].at;
+        at = Math.max(at, due[1].at);
         due[1].fn();
         await flush();
       }
@@ -55,4 +59,23 @@ export function fakeServer(answers = {}) {
     return answer;
   };
   return { api, calls, table, comments: createCommentsApi(api), writes: () => calls.filter((c) => c.method !== 'GET') };
+}
+
+export const WAITING = 'GET /api/comments?waiting=1';
+export const memory = (first = {}) => {
+  const kept = new Map(Object.entries(first));
+  return { getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => kept.set(k, v), removeItem: (k) => kept.delete(k) };
+};
+
+/** A screen over a stand-in server. The server's list is `list`: a test changes it as the real one would. */
+export async function openScreen({ rows = [row('a', 'question'), row('b', 'question'), row('c', 'praise')], answers = {}, storage = memory(), copy = async () => true, session = null, clock = fakeClock(), view = {} } = {}) {
+  const list = { rows };
+  const server = fakeServer({ [WAITING]: () => list.rows, 'POST /api/comments/a/send': { id: 'job_12345678', status: 'queued' }, 'GET /api/jobs/job_12345678': { job: { id: 'job_12345678', status: 'succeeded' } }, ...answers });
+  const own = session ?? createSession({ api: server.comments, clock });
+  const said = [];
+  const ctl = createController({ api: server.comments, session: own, clock, storage, copy, say: (t) => said.push(t), view });
+  await ctl.load();
+  const chosen = () => ctl.look().item?.id ?? null;
+  const ids = () => ctl.look().shown.map((i) => i.id);
+  return { ctl, server, clock, session: own, list, said, chosen, ids, storage };
 }

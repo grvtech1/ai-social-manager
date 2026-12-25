@@ -4,7 +4,7 @@ import { createRedraw } from '../../core/redraw.js';
 import { fmt } from '../../strings/en.js';
 import { COM } from '../../strings/en.comments.js';
 import { headline, mainButton, replyProblem, tabsOf, ageOfLook } from './comments.model.js';
-import { PAGE, headView, tabsView, trayView, loadingView, failedView, emptyView, noteView, leaveView, moreView } from './comments.view.js';
+import { PAGE, headView, tabsView, trayView, loadingView, failedView, emptyView, noteView, heldView, asideView, leaveView, moreView } from './comments.view.js';
 import { sheetView, countText } from './sheet.view.js';
 import { compareView } from './compare.flow.js';
 import { SEND_DELAY_MS } from './send.flow.js';
@@ -19,7 +19,7 @@ export function mountDesk(view, { controller, session, win = window }) {
   const doc = view.ownerDocument;
   const $ = (id) => view.querySelector(`#${id}`);
   const slot = (name) => createRedraw($(`cm-${name}-slot`), doc);
-  const draw = Object.fromEntries(['head', 'state', 'tabs', 'tray', 'ask', 'note', 'more'].map((name) => [name, slot(name)]));
+  const draw = Object.fromEntries(['head', 'held', 'state', 'tabs', 'tray', 'aside', 'ask', 'note', 'more'].map((name) => [name, slot(name)]));
   const narrow = win.matchMedia(NARROW);
   const stillness = win.matchMedia('(prefers-reduced-motion: reduce)');
   const sheetSlot = $('cm-sheet-slot');
@@ -40,7 +40,8 @@ export function mountDesk(view, { controller, session, win = window }) {
       connected: controller.connected(item),
       drafting: state.drafting.has(item.id),
       wait: wait ? { phase: wait.phase, seconds: SEND_DELAY_MS / 1000, left: SEND_DELAY_MS } : null,
-      standard: session.standard.has(item.id),
+      standard: controller.isStandard(item),
+      unsure: session.unsure.has(item.id),
       ready: state.ready.get(item.id),
       failedWhy: session.notes.has(item.id) && !wait ? session.notes.get(item.id) : '',
       topicDone: session.topics.has(item.id),
@@ -131,7 +132,10 @@ export function mountDesk(view, { controller, session, win = window }) {
       else drawSheet('', null);
     } else drawSheet('', null);
     const here = desk.hidden || (narrow.matches && !state.open) ? null : sheetId;
-    draw.note(String(noteView(state.strip, session.flow.waiting().filter((id) => id !== here).map((id) => ({ id, ...session.flow.state(id), seconds: SEND_DELAY_MS / 1000 })))));
+    const all = ready ? seen : null;
+    draw.held(all ? String(heldView(all.held)) : '');
+    draw.aside(ready ? String(asideView(state.ignored, state.asideOpen)) : '');
+    draw.note(String(noteView(state.strip, session.flow.waiting().filter((id) => id !== here).map((id) => ({ id, ...session.flow.state(id), seconds: SEND_DELAY_MS / 1000 })), state.aside)));
     const asked = session.asking();
     if (draw.ask(asked ? String(leaveView()) : '') && asked) $('cm-ask-slot').querySelector('[data-focus="leave-no"]')?.focus();
     draw.more(state.status === 'loading' ? '' : String(moreView()));
@@ -161,7 +165,7 @@ export function mountDesk(view, { controller, session, win = window }) {
       fresh.innerHTML = sheetOf(item, controller.look().parts);
       help.innerHTML = fresh.querySelector('#cm-help')?.innerHTML ?? '';
     }
-    sheetMarkup = ''; // the next redraw writes the sheet from what he typed
+    sheetMarkup = null; // the next redraw writes the sheet from what he typed, the empty one too
   }
 
   const stop = listen({ view, win, controller, session, narrow, paint, typed, shownId, composing: (on) => { composing = on; if (!on) paint(); } });

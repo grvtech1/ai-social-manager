@@ -25,10 +25,13 @@ export const formView = () => html`<form class="cm-form cm-slip-form" id="cm-pas
 
 export const optionsView = (choices) => html`<option value="">${P.noVideo}</option>${choices.map((c) => html`<option value="${c.id}">${c.title}</option>`)}`;
 
-export const resultView = ({ added = null, problem = '' }) => {
+/** The app takes 500 lines at a time: the last `left` of them stay in the box. */
+export const leftOver = (text, left) => (left ? String(text).split(/\r?\n/).map((l) => l.trim()).filter(Boolean).slice(-left).join('\n') : '');
+
+export const resultView = ({ added = null, left = 0, problem = '' }) => {
   if (problem) return html`<p class="cm-bad" role="alert">${problem}</p>`;
   if (added === 0) return html`<p class="cm-warn">${P.none}</p>`;
-  return html`<p class="cm-ok">${added === 1 ? P.added.one : fmt(P.added.other, { n: added })} <a class="cm-link" href="#/comments">${P.see}</a></p>`;
+  return html`${left ? html`<p class="cm-warn">${fmt(P.left, { n: left })}</p>` : ''}<p class="cm-ok">${added === 1 ? P.added.one : fmt(P.added.other, { n: added })} <a class="cm-link" href="#/comments">${P.see}</a></p>`;
 };
 
 export function mount(root, { api, say, why }) {
@@ -53,10 +56,10 @@ export function mount(root, { api, say, why }) {
     button.disabled = true;
     button.textContent = P.adding;
     try {
-      const { added } = await api.importLines({ platform: form.elements.platform.value, postId: video.value || null, text });
+      const { added, left = 0 } = await api.importLines({ platform: form.elements.platform.value, postId: video.value || null, text });
       if (!alive) return;
-      if (added) form.elements.text.value = '';
-      show({ added });
+      if (added) form.elements.text.value = leftOver(text, left);
+      show({ added, left });
     } catch (err) {
       if (alive) show({ problem: fmt(P.failed, { why: why(err) }) });
     }

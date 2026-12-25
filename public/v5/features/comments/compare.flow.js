@@ -66,7 +66,7 @@ export function compareFor(ctx) {
     const mine = turn;
     set(mine, { picking: true });
     try {
-      await api.comparePick(now.runId, label === 'none' ? null : label);
+      await api.comparePick(now.runId, label);
       const reply = now.entries.find((e) => e.label === label)?.preview?.reply;
       if (reply) {
         session.drafts.set(now.id, reply);

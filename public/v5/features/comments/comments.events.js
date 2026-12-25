@@ -1,7 +1,7 @@
 // App v5 Comments: the presses, the keys and the browser's own signals. One place, so every listener is taken off again with the screen.
 import { createWriteGuard } from '../../core/write-guard.js';
 
-const GUARDED = new Set(['main', 'there', 'not-there', 'ignore', 'later']);
+const GUARDED = new Set(['main', 'undo-send', 'there', 'not-there', 'ignore', 'later']);
 const REFRESH_GAP_MS = 5_000;
 const TYPING = 'input, textarea, select, [contenteditable="true"]';
 
@@ -40,9 +40,12 @@ export function listen({ view, win, controller: c, session, narrow, paint, typed
     back,
     main: (b) => c.main(b.dataset.id),
     'undo-send': (b) => c.undoSend(b.dataset.id ?? currentId()),
-    undo: () => c.state.strip?.undo?.(),
+    undo: () => c.state.aside?.undo?.(),
+    'do-not-send': (b) => c.doNotSend(b.dataset.id),
+    aside: () => c.toggleAside(),
+    'put-back': (b) => c.putBack(b.dataset.id),
     show: (b) => c.show(b.dataset.id),
-    'close-note': () => c.closeNote(),
+    'close-note': (b) => c.closeNote(b.dataset.which),
     'leave-no': () => session.answerLeave(false),
     'leave-go': () => session.answerLeave(true),
     compare: (b) => c.openCompare(b.dataset.id),
@@ -72,6 +75,8 @@ export function listen({ view, win, controller: c, session, narrow, paint, typed
 
   on(doc, 'keydown', (ev) => {
     if (session.asking() && ev.key === 'Escape') { session.answerLeave(false); return; } // Escape = stay
+    // A held Enter would press the focused button again and again, and the focus moves between Send and Undo: one hold is one press.
+    if (ev.key === 'Enter' && ev.repeat && !ev.target.closest?.(TYPING)) { ev.preventDefault(); return; }
     if (ev.ctrlKey || ev.metaKey || ev.altKey || ev.repeat || session.asking() || view.querySelector('#cm-desk').hidden) return;
     if (ev.target.closest?.(TYPING) || ev.target.closest?.('header')) return;
     const key = ev.key.length === 1 ? ev.key.toLowerCase() : ev.key;

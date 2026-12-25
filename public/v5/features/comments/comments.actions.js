@@ -12,13 +12,15 @@ export function actionsFor(ctx) {
   let writes = Promise.resolve(); // one after the other, so an Undo never overtakes the change it undoes
   const serial = (fn) => { const run = writes.then(fn, fn); writes = run.catch(() => {}); return run; };
   const find = (id) => { const { parts } = look(); return parts.pile.concat(parts.later).find((i) => i.id === id) ?? null; };
-  const textOf = (item) => session.drafts.get(item.id) ?? item.draft;
+  // A reply the server holds as "sending" is already stored there and takes no change: what is shown is what will be posted.
+  const textOf = (item) => (item.status === 'sending' ? item.draft : session.drafts.get(item.id) ?? item.draft);
   const connected = (item) => (state.accounts?.[item.platform] ? state.accounts[item.platform].status === 'connected' : true);
   const free = (item) => Boolean(item) && !state.busy.has(item.id) && !session.flow.state(item.id);
 
   function setText(id, text) {
     session.drafts.set(id, text);
     session.standard.delete(id);
+    session.unsure.delete(id);
   }
 
   async function draft(id) {
@@ -27,18 +29,22 @@ export function actionsFor(ctx) {
     state.drafting.add(id);
     paint();
     try {
-      const made = await api.draft(id);
+      const run = api.draft(id);
+      session.draftRuns.set(id, run.catch(() => {}));
+      const made = await run;
       patchRow(id, { draft_reply: made.reply, status: 'drafted' });
       if ((session.drafts.get(id) ?? '').trim()) state.ready.set(id, made.reply); // he typed meanwhile: his words stay
       else {
         session.drafts.set(id, made.reply);
         if (made.method === 'template') session.standard.add(id);
+        else if (made.needsHumanFacts) session.unsure.add(id);
       }
       ctx.say(COM.said.written);
     } catch (err) {
       note(fmt(COM.said.draftFailed, { why: why(err) }), { show: id });
     } finally {
       state.drafting.delete(id);
+      session.draftRuns.delete(id);
       paint();
     }
   }
@@ -87,7 +93,7 @@ export function actionsFor(ctx) {
     }).finally(() => { state.busy.delete(id); paint(); });
     const undo = async () => {
       if (!(await done)) return;
-      state.strip = null;
+      state.aside = null;
       try {
         await serial(() => api.setStatus(id, before));
         patchRow(id, { status: before });
@@ -144,7 +150,7 @@ export function actionsFor(ctx) {
     const undo = () => {
       ctx.saveLater(was ? [...state.later, id] : state.later.filter((x) => x !== id));
       state.id = id;
-      state.strip = null;
+      state.aside = null;
       paint();
     };
     note(fmt(was ? COM.said.laterBack : COM.said.later, { name: item.author }), { undo });
@@ -182,7 +188,7 @@ export function actionsFor(ctx) {
   function undo() {
     const waiting = session.flow.waiting().at(-1);
     if (waiting) { undoSend(waiting); return; }
-    state.strip?.undo?.();
+    state.aside?.undo?.();
   }
 
   async function lookNow() {
@@ -200,7 +206,10 @@ export function actionsFor(ctx) {
       else if (job?.status === 'paused') state.lookNote = COM.empty.held;
       else if (job?.status === 'succeeded') {
         const added = Number(job.result?.added) || 0;
-        state.lookNote = job.result?.skipped ? COM.empty.off : added === 0 ? COM.empty.foundNone : fmt(added === 1 ? COM.empty.found.one : COM.empty.found.other, { n: added });
+        const failed = Number(job.result?.failed) || 0;
+        const found = added === 0 ? COM.empty.foundNone : fmt(added === 1 ? COM.empty.found.one : COM.empty.found.other, { n: added });
+        state.lookNote = job.result?.skipped ? COM.empty.off : failed === 0 ? found
+          : `${added ? `${found} ` : ''}${fmt(failed === 1 ? COM.empty.partial.one : COM.empty.partial.other, { n: failed })}`;
       } else state.lookNote = COM.empty.slow;
     } catch (err) {
       state.lookNote = fmt(COM.empty.failed, { why: why(err) });
@@ -211,5 +220,56 @@ export function actionsFor(ctx) {
     paint();
   }
 
-  return { setText, textOf, connected, draft, useReady, send, undoSend, ignore, markSent, copyReply, later, topic, main, undo, lookNow };
+  /** A queued reply he does not want out: its send job is cancelled and the comment waits again. */
+  async function doNotSend(id) {
+    const held = look().held.find((h) => h.id === id);
+    if (!held?.jobId || held.running || state.busy.has(id)) return;
+    state.busy.add(id);
+    paint();
+    try {
+      await api.cancelJob(held.jobId);
+      comeBack(id);
+      note(fmt(COM.said.stopped, { name: held.name }));
+    } catch (err) {
+      note(fmt(COM.said.stopFailed, { why: why(err) }));
+    }
+    state.busy.delete(id);
+    await ctx.read({ quiet: true });
+  }
+
+  /** What left the pile and can still be brought back: ignored ones, and pasted ones he copied a reply for. */
+  async function loadAside() {
+    try {
+      const [ignored, approved] = await Promise.all([api.listStatus('ignored'), api.listStatus('approved')]);
+      const copied = approved.filter((r) => r.source !== 'api' || !r.remote_comment_id);
+      state.ignored = [...ignored, ...copied];
+    } catch (err) {
+      state.ignored = null;
+      state.asideOpen = false;
+      note(fmt(COM.aside.failed, { why: why(err) }));
+    }
+    paint();
+  }
+  async function toggleAside() {
+    state.asideOpen = !state.asideOpen;
+    paint();
+    if (state.asideOpen) await loadAside();
+  }
+  async function putBack(id) {
+    const row = state.ignored?.find((r) => r.id === id);
+    if (!row || state.busy.has(id)) return;
+    state.busy.add(id);
+    try {
+      await serial(() => api.setStatus(id, row.status === 'approved' || row.draft_reply ? 'drafted' : 'new'));
+      state.ignored = state.ignored.filter((r) => r.id !== id);
+      comeBack(id);
+      note(fmt(COM.said.restored, { name: String(row.author ?? '').trim() || COM.viewer }));
+    } catch (err) {
+      note(fmt(COM.said.undoFailed, { why: why(err) }));
+    }
+    state.busy.delete(id);
+    await ctx.read({ quiet: true });
+  }
+
+  return { doNotSend, loadAside, toggleAside, putBack, setText, textOf, connected, draft, useReady, send, undoSend, ignore, markSent, copyReply, later, topic, main, undo, lookNow };
 }

@@ -5,13 +5,14 @@ import { lostReply } from '../../core/write-guard.js';
 export const SEND_DELAY_MS = 8_000;
 export const WATCH_MS = 2_000;
 export const WATCH_TRIES = 30;
+const LATE_MS = 5_000; // a timer this late means the page was asleep (a locked phone): nothing is sent on waking
 
 const ALREADY_SENT = /already sent/i;
 const browserClock = () => ({ now: () => Date.now(), setTimeout: (fn, ms) => globalThis.setTimeout(fn, ms), clearTimeout: (t) => globalThis.clearTimeout(t) });
 
 /**
  * api: createCommentsApi(); emit(event): { type, id, item, text, reason?, lastJobId? } with type one of
- * waiting, undone, sending, queued, sent, held, slow, notSent, uncertain, check, lostSave, answered.
+ * waiting, undone, asleep, sending, queued, sent, held, slow, notSent, uncertain, check, lostSave, answered.
  */
 export function createSendFlow({ api, clock = browserClock(), emit = () => {} }) {
   const entries = new Map(); // id -> { item, text, confirm, phase: 'wait' | 'sending' | 'watching', endsAt, left, timer, paused }
@@ -71,6 +72,7 @@ export function createSendFlow({ api, clock = browserClock(), emit = () => {} })
 
   async function commit(entry) {
     if (entries.get(entry.item.id) !== entry || entry.phase !== 'wait') return undefined;
+    if (clock.now() - entry.endsAt > LATE_MS) return end('asleep', entry);
     entry.phase = 'sending';
     tell('sending', entry);
     try {
@@ -102,6 +104,8 @@ export function createSendFlow({ api, clock = browserClock(), emit = () => {} })
     },
     /** The ids whose 8 seconds are running, oldest first. */
     waiting: () => [...entries.values()].filter((e) => e.phase === 'wait').map((e) => e.item.id),
+    /** The ids whose reply has not reached the server yet: still counting, or the request is out. */
+    unfinished: () => [...entries.values()].filter((e) => e.phase !== 'watching').map((e) => e.item.id),
     /** While he is asked whether to leave, the seconds stand still. */
     pause() {
       for (const e of entries.values()) {

@@ -1,30 +1,10 @@
 // v5 Comments: the screen's state with a clock moved by hand: the 8 seconds, leaving, Undo, two tabs, lost answers. Nothing is ever sent.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createController } from '../public/v5/features/comments/comments.ctl.js';
-import { createSession } from '../public/v5/features/comments/comments.session.js';
 import { SEND_DELAY_MS } from '../public/v5/features/comments/send.flow.js';
 import { LATER_KEY } from '../public/v5/features/comments/later.store.js';
-import { fakeClock, fakeServer, httpError, row } from './v5-comments-fake.mjs';
+import { fakeClock, httpError, row, openScreen as open, memory, WAITING } from './v5-comments-fake.mjs';
 
-const WAITING = 'GET /api/comments?waiting=1';
-const memory = (first = {}) => {
-  const kept = new Map(Object.entries(first));
-  return { getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => kept.set(k, v), removeItem: (k) => kept.delete(k) };
-};
-
-/** A screen over a stand-in server. The server's list is `list`: a test changes it as the real one would. */
-async function open({ rows = [row('a', 'question'), row('b', 'question'), row('c', 'praise')], answers = {}, storage = memory(), copy = async () => true, session = null, clock = fakeClock(), view = {} } = {}) {
-  const list = { rows };
-  const server = fakeServer({ [WAITING]: () => list.rows, 'POST /api/comments/a/send': { id: 'job_12345678', status: 'queued' }, 'GET /api/jobs/job_12345678': { job: { id: 'job_12345678', status: 'succeeded' } }, ...answers });
-  const own = session ?? createSession({ api: server.comments, clock });
-  const said = [];
-  const ctl = createController({ api: server.comments, session: own, clock, storage, copy, say: (t) => said.push(t), view });
-  await ctl.load();
-  const chosen = () => ctl.look().item?.id ?? null;
-  const ids = () => ctl.look().shown.map((i) => i.id);
-  return { ctl, server, clock, session: own, list, said, chosen, ids, storage };
-}
 const sends = (server) => server.calls.filter((c) => c.path.endsWith('/send'));
 
 test('press Send: 8 seconds pass, then it goes once, the next comment comes up and the strip says so', async () => {
@@ -101,7 +81,7 @@ test('ignore: the next one comes up, the server hears it once, Undo puts the old
   assert.equal(t.chosen(), 'b');
   await t.clock.tick(0);
   assert.deepEqual(t.server.writes().map((c) => [c.path, c.body]), [['/api/comments/a', { status: 'ignored' }]]);
-  await t.ctl.state.strip.undo();
+  await t.ctl.state.aside.undo(); // the Undo has its own place, so a later note cannot take it away
   await t.clock.tick(0);
   assert.deepEqual(t.server.writes().at(-1).body, { status: 'new' });
   assert.deepEqual(t.ids(), ['a', 'b', 'c']);
@@ -289,7 +269,7 @@ test('a plain note about one comment goes when he picks another; one with Undo s
   assert.equal(t.ctl.state.strip, null);
   t.ctl.later('b');
   t.ctl.select('c');
-  assert.equal(typeof t.ctl.state.strip.undo, 'function');
+  assert.equal(typeof t.ctl.state.aside.undo, 'function');
 });
 
 test('a reason from the server is shown without a dash', async () => {

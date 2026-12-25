@@ -21,7 +21,8 @@ export function createController({ api, session, clock, storage, videos = () => 
   const state = {
     status: 'loading', error: '', rows: [], posts: [], accounts: null, count: null, fetchOn: true,
     cat: view.cat ?? 'all', id: view.id ?? null, open: Boolean(view.id), limit: TRAY_STEP, settleUntil: 0,
-    later: readLater(storage), hidden: new Set(), drafting: new Set(), busy: new Set(), ready: new Map(),
+    later: readLater(storage), hidden: new Set(), drafting: session.drafting, busy: new Set(), ready: new Map(),
+    aside: null, asideOpen: false, ignored: null,
     strip: null, looking: false, lookNote: '', compare: null,
   };
   if (session.cache.last) Object.assign(state, session.cache.last, { status: 'ready' });
@@ -50,10 +51,16 @@ export function createController({ api, session, clock, storage, videos = () => 
     const items = board.items.filter((i) => !state.hidden.has(i.id)).map(overlay);
     const parts = splitLater(items, state.later);
     const shown = shownItems(parts, state.cat);
-    return { parts, shown, onWay: board.onWay, item: chosen(shown, state.id) };
+    return { parts, shown, onWay: board.onWay, held: board.held, item: chosen(shown, state.id) };
   }
 
-  const note = (text, more = {}) => { state.strip = text ? Object.freeze({ text, undo: null, show: null, link: null, ...more }) : null; if (text) say(text); };
+  // A step that can be undone has its own place: what a later send has to say never takes its Undo away.
+  const note = (text, more = {}) => {
+    const made = text ? Object.freeze({ text, undo: null, show: null, link: null, ...more }) : null;
+    if (made?.undo) state.aside = made;
+    state.strip = made?.undo ? null : made;
+    if (text) say(text);
+  };
 
   /** `id` leaves the pile: the next one comes up by itself. */
   function leavePile(id) {
@@ -112,6 +119,7 @@ export function createController({ api, session, clock, storage, videos = () => 
     switch (type) {
       case 'waiting': state.strip = null; say(fmt(COM.wait.said, { n: 8 })); break;
       case 'undone': note(fmt(COM.said.undone, who)); break;
+      case 'asleep': problem(fmt(COM.said.asleep, who)); break;
       case 'sending':
         session.notes.delete(id);
         if (look().item?.id === id) settle();
@@ -120,8 +128,9 @@ export function createController({ api, session, clock, storage, videos = () => 
         break;
       case 'queued': read({ quiet: true }); return;
       case 'sent': session.drafts.delete(id); session.uncertain.delete(id); note(fmt(COM.said.sent, who)); read({ quiet: true }); break;
-      case 'held': note(fmt(COM.said.held, who)); read({ quiet: true }); break;
-      case 'slow': note(fmt(COM.said.slow, who)); read({ quiet: true }); break;
+      // Neither is over: whatever the server lists next for it (held, or back in the pile after a failure) must be seen.
+      case 'held': comeBack(id); note(fmt(COM.said.held, who)); read({ quiet: true }); break;
+      case 'slow': comeBack(id); note(fmt(COM.said.slow, who)); read({ quiet: true }); break;
       case 'answered': session.drafts.delete(id); note(fmt(COM.said.answered, who)); read({ quiet: true }); break;
       case 'notSent': {
         const why = reason ? `${plain(reason).replace(/[.!?]+$/, '')}.` : '';
@@ -142,6 +151,8 @@ export function createController({ api, session, clock, storage, videos = () => 
   }
 
   const stopListening = session.listen(onSend);
+  // A reply still being written from before he went away: read again when it lands.
+  for (const run of session.draftRuns.values()) run.then(() => { if (alive) read({ quiet: true }); });
   const patchRow = (id, fields) => { state.rows = state.rows.map((r) => (r.id === id ? { ...r, ...fields } : r)); };
   const ctx = Object.freeze({ api, session, clock, state, look, note, paint, leavePile, comeBack, patchRow, read, copy, say, alive: () => alive, saveLater: (ids) => { state.later = saveLater(storage, ids); } });
 
@@ -168,7 +179,8 @@ export function createController({ api, session, clock, storage, videos = () => 
     showMore() { state.limit += TRAY_STEP; paint(); },
     /** A note's "show it": back to that comment, in whatever group. */
     show(id) { Object.assign(state, { cat: state.later.includes(id) ? 'later' : 'all', id, open: true, strip: null }); paint(); },
-    closeNote() { state.strip = null; paint(); },
+    closeNote(which) { if (which === 'aside') state.aside = null; else state.strip = null; paint(); },
+    isStandard: (item) => session.standard.has(item.id) || (item.standardDraft && (session.drafts.get(item.id) ?? item.draft) === item.draft),
     mayLeave: () => session.mayLeave(paint),
     answerLeave: (go) => session.answerLeave(go),
     destroy() {

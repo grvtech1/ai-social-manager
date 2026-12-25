@@ -6,9 +6,9 @@ import { COM } from '../../strings/en.comments.js';
 import { plural, hashOf, commentLang } from './comments.model.js';
 
 export const PAGE = html`<div class="wrap cm-page"><header class="cm-head"><h1>${COM.title}</h1><div id="cm-head-slot"></div></header>
-<div id="cm-state-slot"></div>
+<div id="cm-held-slot"></div><div id="cm-state-slot"></div>
 <div class="cm-desk" id="cm-desk" hidden><section class="cm-left" aria-label="${COM.tray.label}"><div id="cm-tabs-slot"></div><div id="cm-tray-slot"></div></section><div class="cm-right" id="cm-sheet-slot"></div></div>
-<div id="cm-ask-slot"></div><div id="cm-note-slot"></div><div id="cm-more-slot"></div>
+<div id="cm-aside-slot"></div><div id="cm-ask-slot"></div><div id="cm-note-slot"></div><div id="cm-more-slot"></div>
 <p class="sr" id="cm-say" role="status"></p></div>`;
 
 const lang = (code) => (code ? html` lang="${code}"` : '');
@@ -72,15 +72,29 @@ export function emptyView({ lookedText, looking, note, fetchOn, missing = [], la
 }
 
 /** The last step, and replies still waiting that are not the one on the desk. */
-export function noteView(strip, waiting = []) {
-  if (!strip && !waiting.length) return '';
+/** Replies queued to go: the words, and the way to stop one. */
+export const heldView = (held) => (held.length ? html`<section class="cm-held" aria-labelledby="cm-held-h"><h2 id="cm-held-h">${COM.held.heading}</h2>
+  <ul>${held.map((h) => html`<li class="cm-held-row"><div><p class="cm-held-who">${h.name}</p><p class="cm-held-text"${lang(commentLang(h.text))}>${h.text}</p>
+    <p class="cm-hint">${h.running ? COM.held.running : h.paused ? COM.held.paused : COM.held.queued}</p></div>
+    ${h.running || !h.jobId ? '' : html`<button type="button" class="btn" data-act="do-not-send" data-id="${h.id}" data-focus="stop-${h.id}">${COM.held.stop}<span class="sr"> ${fmt(COM.sheet.answerFor, { name: h.name })}</span></button>`}</li>`)}</ul></section>` : '');
+
+/** What he ignored, or copied by hand: folded away, never lost. rows: null while it is being read. */
+export const asideView = (rows, open) => html`<section class="cm-aside"><button type="button" class="cm-link" data-act="aside" data-focus="aside" aria-expanded="${open ? 'true' : 'false'}">${COM.aside.open}</button>
+  ${open ? (rows === null ? html`<p class="cm-hint">${COM.aside.loading}</p>` : ignoredView(rows)) : ''}</section>`;
+export const ignoredView = (rows) => (rows.length ? html`<ul>${rows.map((r) => html`<li class="cm-held-row"><div><p class="cm-held-who">${String(r.author ?? '').trim() || COM.viewer} <span class="cm-hint">${r.status === 'ignored' ? COM.aside.ignored : COM.aside.copied}</span></p>
+  <p class="cm-held-text"${lang(commentLang(r.text))}>${r.text}</p></div><button type="button" class="btn" data-act="put-back" data-id="${r.id}" data-focus="back-${r.id}">${COM.aside.back}</button></li>`)}</ul>` : html`<p class="cm-hint">${COM.aside.none}</p>`);
+
+export function noteView(strip, waiting = [], aside = null) {
+  if (!strip && !aside && !waiting.length) return '';
   return html`<div class="cm-note">
     ${waiting.map((w) => html`<p class="cm-note-row"><span data-count="${w.id}" data-name="${w.name}">${fmt(COM.wait.other, { name: w.name, n: w.seconds })}</span><button type="button" class="btn" data-act="undo-send" data-id="${w.id}" data-focus="undo-${w.id}">${COM.wait.undo}</button></p>`)}
     ${strip ? html`<p class="cm-note-row"><span>${strip.text}</span><span class="cm-note-acts">
-      ${strip.undo ? html`<button type="button" class="btn" data-act="undo" data-focus="undo">${COM.strip.undo}</button>` : ''}
       ${strip.show ? html`<button type="button" class="btn" data-act="show" data-id="${strip.show}" data-focus="show">${COM.tray.showAll}</button>` : ''}
       ${strip.link ? html`<a class="btn" href="${strip.link}">${COM.strip.calendar}</a>` : ''}
       <button type="button" class="cm-x" data-act="close-note" aria-label="${COM.strip.close}">×</button></span></p>` : ''}
+    ${aside ? html`<p class="cm-note-row"><span>${aside.text}</span><span class="cm-note-acts">
+      <button type="button" class="btn" data-act="undo" data-focus="undo">${COM.strip.undo}</button>
+      <button type="button" class="cm-x" data-act="close-note" data-which="aside" aria-label="${COM.strip.close}">×</button></span></p>` : ''}
   </div>`;
 }
 

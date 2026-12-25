@@ -16,8 +16,8 @@ export const CATS = Object.freeze(['all', ...GROUP_ORDER, 'later']);
 export const TOOLS = Object.freeze(['paste', 'corrections', 'dm']);
 export const TRAY_STEP = 30;
 export const REPLY_LIMIT = 500; // the server sends its own with every row; this is only for a row that has none
-/** A part the writer of a standard or AI reply could not know: "[your answer]", "[check the price]". */
-const PLACEHOLDER = /\[\s*(?:your\b|check\b|add\b|fill\b|insert\b)[^\]]*\]/i;
+/** Anything left in square brackets is a gap the writer could not fill: "[your answer]", "[price]", "[link]". */
+const PLACEHOLDER = /\[[^\]\n]{1,80}\]/;
 
 export const plural = (n, forms, vars = {}) => fmt(forms[n === 1 ? 'one' : 'other'], { n, ...vars });
 
@@ -30,23 +30,31 @@ function itemOf(row, { posts, videos, now }) {
     named: Boolean(String(row.author ?? '').trim()),
     hasPost: Boolean(row.post_id),
     cover: video?.coverUrl ?? null,
+    standardDraft: row.standardDraft === true,
     replyLimit: Number.isInteger(row.replyLimit) ? row.replyLimit : REPLY_LIMIT,
   });
 }
 
 /**
  * rows: GET /api/comments?waiting=1, posts: GET /api/posts, videos: the shared app data (for the cover).
- * -> { items: what waits, in the order that matters, onWay: replies already queued to go }.
+ * -> { items: what waits, in the order that matters, held: replies queued to go (with their words, so he can stop one), onWay: how many }.
  */
 export function buildBoard({ rows = [], posts = [], videos = [], now }) {
   const onWay = { queued: 0, paused: 0 };
   const waiting = [];
+  const held = [];
   for (const row of rows) {
-    if (row.sendJob) onWay[row.sendJob === 'paused' ? 'paused' : 'queued'] += 1;
+    if (row.sendJob) {
+      onWay[row.sendJob === 'paused' ? 'paused' : 'queued'] += 1;
+      held.push(Object.freeze({
+        id: row.id, name: String(row.author ?? '').trim() || COM.viewer, text: String(row.draft_reply ?? ''), jobId: row.sendJobId ?? null,
+        paused: row.sendJob === 'paused', running: row.sendJob === 'running',
+      }));
+    }
     else if (isQueued(row)) waiting.push(itemOf(row, { posts, videos, now }));
   }
   const rank = (item) => GROUP_ORDER.indexOf(item.cat);
-  return Object.freeze({ items: Object.freeze([...waiting].sort((a, b) => rank(a) - rank(b))), onWay: Object.freeze(onWay) });
+  return Object.freeze({ items: Object.freeze([...waiting].sort((a, b) => rank(a) - rank(b))), held: Object.freeze(held), onWay: Object.freeze(onWay) });
 }
 
 export function splitLater(items, laterIds) {
