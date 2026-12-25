@@ -305,7 +305,7 @@ test('Picture posts: list, post, approve, post with a question first, reject, dr
     assert.equal(writes(), before, 'typing and Enter send nothing');
     await click(page, '[data-pic="mark"]');
     await page.wait('document.querySelector(".pic-say[role=alert]") !== null');
-    assert.equal(await textOf(page, '.pic-say'), 'The link must start with https://');
+    assert.equal(await textOf(page, '.pic-say'), 'The link must be a web address that starts with https.');
     assert.equal(writes(), before, 'a bad link sends nothing');
   });
 });

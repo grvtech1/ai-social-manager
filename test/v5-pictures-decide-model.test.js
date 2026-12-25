@@ -167,7 +167,7 @@ test('marking as posted: a place from the list, and a link that is https or noth
   const ok = markChoice({ platform: 'instagram', url: ' https://www.instagram.com/p/x/ ' }, ['instagram', 'youtube']);
   assert.deepEqual(ok, { ok: true, platform: 'instagram', url: 'https://www.instagram.com/p/x/' });
   assert.deepEqual(markChoice({ platform: 'youtube', url: '' }, ['youtube']), { ok: true, platform: 'youtube', url: '' });
-  assert.equal(markChoice({ platform: 'youtube', url: 'http://x.example' }, ['youtube']).error, 'The link must start with https://');
+  assert.equal(markChoice({ platform: 'youtube', url: 'http://x.example' }, ['youtube']).error, 'The link must be a web address that starts with https.');
   assert.equal(markChoice({ platform: 'youtube', url: 'javascript:alert(1)' }, ['youtube']).ok, false);
   assert.equal(markChoice({ platform: '', url: '' }, ['youtube']).error, 'Pick a place first.');
   assert.equal(markChoice({ platform: 'facebook', url: '' }, ['youtube']).ok, false, 'a place that is not on offer is refused');

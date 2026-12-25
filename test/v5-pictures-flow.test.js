@@ -196,7 +196,7 @@ test('Send to Facebook again: a question that warns, then one request that carri
 test('marking as posted: a bad link or no place sends nothing; a good one is one request', async () => {
   const r = rig({ state: 'approved' });
   await r.flow.mark({ platform: 'youtube', url: 'http://nope.example' });
-  assert.equal(r.flow.state().error, 'The link must start with https://');
+  assert.equal(r.flow.state().error, 'The link must be a web address that starts with https.');
   await r.flow.mark({ platform: '', url: '' });
   assert.equal(r.flow.state().error, 'Pick a place first.');
   assert.deepEqual(r.server.log, []);

@@ -126,7 +126,7 @@ export const PIC = Object.freeze({
   mark: Object.freeze({
     which: 'Where did you post it?',
     link: 'Link to the post (optional)',
-    linkBad: 'The link must start with https://',
+    linkBad: 'The link must be a web address that starts with https.',
     pick: 'Pick a place first.',
     youtube: 'YouTube',
   }),
