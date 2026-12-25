@@ -16,6 +16,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { addVersion, currentVersion } from './store.js';
 import { assertUnchanged, editablePackage, setPresenter } from './presenter-actions.js';
+import { renderLimitsFor } from './promise-limits.js';
 import { planTakes } from './take-plan.js';
 import { MAX_TRANSCRIPT_WORDS, parseTranscript, savedTranscript } from '../media/transcript.js';
 import { measureTakeLook } from '../media/take-measure.js';
@@ -401,7 +402,7 @@ export async function joinPlannedTakes({ db, settings, contentId, editorVersionI
   const transcript = parseTranscript({ source: joinedSource(takes, segments.map((s) => s.takeId), 'joined from the takes'), method: 'asr', clock: TRANSCRIPT_CLOCK, words: joinedWords(segments) }, { duration: joined.seconds + 0.5 });
   const meta = { transcript, ...(editorVersionId ? {editorVersionId} : {}), joinedFrom: { madeAt: nowIso(), segments: segments.map((s) => ({ sceneId: s.sceneId, takeId: s.takeId, in: s.in, out: s.out })), matched } };
   await saveJoined(db, { id, out, parts: segments.length, contentId, meta });
-  const applied = editorVersionId ? { job:editorJoinReady(db,contentId,editorVersionId,id) } : setPresenter(db, settings, contentId, { mode: 'camera', assetId: id, renderLimits });
+  const applied = editorVersionId ? { job:editorJoinReady(db,contentId,editorVersionId,id) } : setPresenter(db, settings, contentId, { mode: 'camera', assetId: id, renderLimits: renderLimitsFor(db, contentId, segments.map((s) => s.takeId), renderLimits) });
   return { assetId: id, seconds: joined.seconds, segments: segments.length, matched, ...applied };
 }
 
@@ -461,6 +462,6 @@ async function joinLines({ db, settings, contentId, pkg, editorVersionId = null,
     },
   };
   await saveJoined(db, { id, out, parts: edit.segments.length, contentId, meta });
-  const applied = editorVersionId ? { job:editorJoinReady(db,contentId,editorVersionId,id) } : setPresenter(db, settings, contentId, { mode: 'camera', assetId: id, renderLimits });
+  const applied = editorVersionId ? { job:editorJoinReady(db,contentId,editorVersionId,id) } : setPresenter(db, settings, contentId, { mode: 'camera', assetId: id, renderLimits: renderLimitsFor(db, contentId, edit.segments.map((s) => s.takeId), renderLimits) });
   return { assetId: id, seconds: joined.seconds, segments: edit.segments.length, pieces: story.pieces.length, speed: edit.speed, matched, ...applied };
 }

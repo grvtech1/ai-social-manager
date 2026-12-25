@@ -11,7 +11,7 @@ import { paths } from '../src/config.js';
 import { createRouter, fail } from '../src/web/http.js';
 import { registerContent } from '../src/web/api-content.js';
 import { addVersion, createContentItem, currentVersion, getItem } from '../src/content/store.js';
-import { afterPlanChain, afterTranscribeChain, queueUploadChain } from '../src/content/recording-route.js';
+import { queueUploadChain } from '../src/content/recording-route.js';
 import { PROMISE_BROKEN, PROMISE_BROKEN_VOICE } from '../src/content/record-promise.js';
 import { limitsOf, renderSettings } from '../src/content/promise-limits.js';
 import { saveAndRender } from '../src/content/presenter-actions.js';
@@ -58,7 +58,14 @@ async function post(router, url, req) {
 }
 const body = (bytes, { viaPhone = false } = {}) => Object.assign(Readable.from([bytes]), { viaPhone });
 const upUrl = (id, key) => `/api/assets?kind=take_video&content_id=${id}&usage_rights=owned&voice_consent=1&filename=rec.mp4${key === undefined ? '' : `&truth_key=${encodeURIComponent(key)}`}`;
+const storedPromise = (db, id) => parseJson(db.get('SELECT meta_json FROM assets WHERE id = ?', id).meta_json, {}).promise;
 const jobsOf = (db, type = 'takes.transcribe') => db.all('SELECT * FROM jobs WHERE type = ?', type).map((j) => ({ ...j, payload: parseJson(j.payload_json, {}) }));
+/** A take of the video whose stored promise is `promise` (as the upload route stores it), queued as the upload route queues it. */
+function queued(f, contentId, promise) {
+  const id = newId('ast');
+  f.db.run("INSERT INTO assets (id, kind, path, original_name, sha256, origin, usage_rights, platforms_allowed_json, voice_consent, content_id, created_at, meta_json) VALUES (?, 'take_video', 'x.mp4', 'x.mp4', 'x', 'user_upload', 'owned', '[]', 1, ?, ?, ?)", id, contentId, new Date().toISOString(), JSON.stringify({ promise }));
+  return { id, job: queueUploadChain(f.db, contentId, { takeId: id }) };
+}
 const takesOf = (db, id) => db.all("SELECT id FROM assets WHERE kind = 'take_video' AND content_id = ?", id);
 
 /** What a worker would do with the queued transcriptions: the calls that would leave the PC are the spy's calls. */
@@ -75,7 +82,7 @@ test('no key (an older screen): the upload works as it always did; the server ow
   const up = await post(f.router, upUrl(f.id), body(await recordingFile()));
   assert.equal(up.status, 201, JSON.stringify(up.body.error));
   assert.ok(up.body.data.aiEditStarts);
-  assert.deepEqual(jobsOf(f.db)[0].payload.promises, [KEY_KAGGLE], 'no key sent: the server\'s own key at queue time is the promise, so a change during the settle time is caught');
+  assert.equal(storedPromise(f.db, up.body.data.id), KEY_KAGGLE, 'no key sent: the server own key of that moment is stored with the take, so a change during the settle time is caught');
   assert.equal((await runQueued(f)).calls.length, 1, 'one transcription would go');
 });
 
@@ -85,7 +92,7 @@ test('the right key: stored, queued with the promise, and the job sends once', {
   assert.equal(up.status, 201, JSON.stringify(up.body.error));
   assert.equal(up.body.data.promiseBroken, undefined);
   assert.ok(up.body.data.aiEditStarts);
-  assert.deepEqual(jobsOf(f.db)[0].payload.promises, [KEY_KAGGLE]);
+  assert.equal(storedPromise(f.db, up.body.data.id), KEY_KAGGLE);
   assert.equal((await runQueued(f)).calls.length, 1);
 });
 
@@ -121,7 +128,7 @@ test('a setting changed DURING a slow upload: the take is kept, nothing leaves t
 test('a setting changed after queueing but before the job runs: the job sends nothing and waits for him', { skip: SKIP }, async () => {
   const f = setup({ cloud: { enabled: false } });
   // The page promised "heard on this laptop" (pc|false); the job was queued; then Kaggle was turned on.
-  queueUploadChain(f.db, f.id, { takeId: 'ast_a', promise: 'pc|false' });
+  queued(f, f.id, 'pc|false');
   f.change({ cloud: { enabled: true } });
   const { calls, results } = await runQueued(f);
   assert.equal(calls.length, 0, 'the sound is not sent');
@@ -132,28 +139,26 @@ test('a setting changed after queueing but before the job runs: the job sends no
 
 test('the same job with the promise still true sends once', async () => {
   const f = setup();
-  queueUploadChain(f.db, f.id, { takeId: 'ast_a', promise: KEY_KAGGLE });
+  queued(f, f.id, KEY_KAGGLE);
   assert.equal((await runQueued(f)).calls.length, 1);
 });
 
 test('a batch keeps every promise: A under "heard on this laptop", Kaggle on, B under "Kaggle": the job stops, A is never sent', async () => {
   const f = setup({ cloud: { enabled: false } });
-  queueUploadChain(f.db, f.id, { takeId: 'ast_a', promise: 'pc|false' });
+  const a = queued(f, f.id, 'pc|false');
   f.change({ cloud: { enabled: true } }); // in another tab
-  queueUploadChain(f.db, f.id, { takeId: 'ast_b', promise: KEY_KAGGLE }); // B is uploaded within the settle time, under the new note
+  const b = queued(f, f.id, KEY_KAGGLE); // B is uploaded within the settle time, under the new note
   assert.equal(jobsOf(f.db).length, 1);
-  assert.deepEqual(jobsOf(f.db)[0].payload.only, ['ast_a', 'ast_b']);
-  assert.deepEqual(jobsOf(f.db)[0].payload.promises, ['pc|false', KEY_KAGGLE]);
+  assert.deepEqual(jobsOf(f.db)[0].payload.only, [a.id, b.id]);
   const { calls, results } = await runQueued(f);
   assert.equal(calls.length, 0, 'no take of the job is sent: A\'s own promise broke');
   assert.equal(results[0].chainStopped, 'promise_changed');
 });
 
-test('a batch under one promise goes on; an older screen\'s file (no key) takes the server\'s key of its own time', async () => {
+test('a batch under one promise goes on', async () => {
   const f = setup();
-  queueUploadChain(f.db, f.id, { takeId: 'ast_a', promise: KEY_KAGGLE });
-  queueUploadChain(f.db, f.id, { takeId: 'ast_b', promise: KEY_KAGGLE });
-  assert.deepEqual(jobsOf(f.db)[0].payload.promises, [KEY_KAGGLE]);
+  queued(f, f.id, KEY_KAGGLE);
+  queued(f, f.id, KEY_KAGGLE);
   assert.equal((await runQueued(f)).calls.length, 1);
 });
 
@@ -168,15 +173,14 @@ test('an upload from the phone with its key: stored, nothing queued, the answer 
   assert.equal(up.body.data.aiEditStarts, undefined);
 });
 
-test('the promises ride on to the plan and the join (they send nothing themselves; the render they queue is held)', () => {
+test('a job queued before promises lived with the takes keeps its payload promises: they are read as well', async () => {
   const f = setup();
-  afterTranscribeChain(f.db, f.id, { transcribed: 1, where: 'kaggle', notKept: [] }, () => {}, { promises: ['pc|false'] });
-  assert.deepEqual(jobsOf(f.db, 'takes.plan')[0].payload.promises, ['pc|false']);
-  afterPlanChain(f.db, f.id, { versionNo: 2, missing: [], undecided: 0 }, () => {}, { promises: ['pc|false'] });
-  assert.deepEqual(jobsOf(f.db, 'takes.join')[0].payload.promises, ['pc|false']);
+  const handlers = createHandlers({ db: f.db, secrets: KAGGLE, getSettings: () => f.live.settings, _transcribe: async () => { throw new Error('must not send'); } });
+  const out = await handlers['takes.transcribe']({ contentId: f.id, chain: true, only: ['ast_a'], promises: ['pc|false'] }, { log: () => {}, job: { id: 'job_old' }, heartbeat: () => {} });
+  assert.equal(out.chainStopped, 'promise_changed');
 });
 
-test('the join hands the promises to the render it queues: no cloud when any take was promised "this laptop"', async () => {
+test('an older join job\'s payload promises still limit the render it queues: no cloud when any take was promised "this laptop"', async () => {
   const f = setup();
   const seen = [];
   const handlers = createHandlers({ db: f.db, secrets: KAGGLE, getSettings: () => f.live.settings, _join: async (args) => { seen.push(args.renderLimits); return {}; } });
@@ -236,7 +240,7 @@ test('the stop is visible even when the video cannot take a note (his lines exis
   const f = setup({ cloud: { enabled: false } });
   const rec = createRecording(f.db, f.live.settings, { title: 'From a recording' }).contentId;
   f.db.run("UPDATE content_items SET state = 'approved' WHERE id = ?", rec);
-  queueUploadChain(f.db, rec, { takeId: 'ast_a', promise: 'pc|false' });
+  queued(f, rec, 'pc|false');
   f.change({ cloud: { enabled: true } });
   const handlers = createHandlers({ db: f.db, secrets: KAGGLE, getSettings: () => f.live.settings, _transcribe: async () => { throw new Error('must not send'); } });
   const job = jobsOf(f.db).find((j) => j.payload.contentId === rec);

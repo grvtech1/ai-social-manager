@@ -46,7 +46,7 @@ import { presenterMode } from '../content/presenter.js';
 import { makeStoryboard } from '../content/storyboard-job.js';
 import { canScanFaces, joinPlannedTakes, planJoins, scanTakeFaces, sweepAsrLeftovers, transcribeTakes } from '../content/takes-job.js';
 import { holdChainStep } from '../content/record-promise.js';
-import { limitsOf, renderSettings } from '../content/promise-limits.js';
+import { limitsOf, renderSettings, takePromises } from '../content/promise-limits.js';
 import { afterPlan, afterPlanChain, afterTranscribe, afterTranscribeChain, asRecordedOnError, clearAiEditWaitingReport, fileRecordingAsTake, insertAiEditWaitingReport, noteChainStopped, noteTranscribeFailed, renderAsRecorded, routesThroughAiEdit, SWITCHED_OFF } from '../content/recording-route.js';
 import { kaggleFor, kaggleForOwner } from '../cloud/accounts.js';
 import { fbVersionJob } from '../content/fb-version-job.js';
@@ -331,8 +331,8 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null, v
         noteChainStopped(db, contentId, SWITCHED_OFF, ctx.log);
         return { chainStopped: 'ai_edit_off' };
       }
-      // What the page told him would be sent still holds? Else nothing goes and the video waits for him.
-      const held = chain ? holdChainStep(db, settings, secrets, { contentId, promises }, ctx.log) : null;
+      // What the page told him about each take it is about to send (stored with the take; a payload's older list too) still holds? Else nothing goes and the video waits for him.
+      const held = chain ? holdChainStep(db, settings, secrets, { contentId, promises: [...new Set([...(promises ?? []), ...takePromises(db, contentId, only)])] }, ctx.log) : null;
       if (held) return held;
       const done = await asRecordedOnError(db, contentId, auto, 'the transcription failed', ctx.log, () => _transcribe({ db, secrets, settings, contentId, again, only, log: ctx.log, heartbeat: ctx.heartbeat }))
         .catch((err) => {
@@ -350,7 +350,7 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null, v
       if (!auto && !chain) return done;
       if (auto) return { ...done, ...(await asRecordedOnError(db, contentId, true, 'the next step could not start', ctx.log, async () => afterTranscribe(db, contentId, done, ctx.log))) };
       // chain: no renderAsRecorded fallback — the job fails and the user retries manually
-      return { ...done, ...afterTranscribeChain(db, contentId, done, ctx.log, { promises }) };
+      return { ...done, ...afterTranscribeChain(db, contentId, done, ctx.log) };
     },
     'takes.face': ({ contentId }, ctx) => scanTakeFaces({ db, contentId, log: ctx.log, heartbeat: ctx.heartbeat }),
     // Screen tutorial mode (docs/SCREEN-TUTORIAL.md): scan a screen recording on this PC (private details blurred, a
@@ -363,7 +363,7 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null, v
       if (rerender) queueScreenRerender(db, assetId);
       return { status: screen?.privacy?.status ?? null, items: screen?.privacy?.items?.length ?? 0, blurred: screen?.clean?.blurred ?? 0, stabilized: Boolean(screen?.clean?.stabilized) };
     },
-    'takes.plan': async ({ contentId, auto = false, chain = false, promises = null }, ctx) => {
+    'takes.plan': async ({ contentId, auto = false, chain = false }, ctx) => {
       const settings = getSettings();
       // Asked again before the plan: with the "points" engine it would send the transcripts to the AI.
       if (auto && !routesThroughAiEdit(settings, secrets)) return { renderedAsRecorded: Boolean(renderAsRecorded(db, contentId, SWITCHED_OFF, ctx.log)) };
@@ -379,7 +379,7 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null, v
         return { ...planned, ...afterResult };
       }
       // chain: no renderAsRecorded fallback
-      const afterResult = afterPlanChain(db, contentId, planned, ctx.log, { promises });
+      const afterResult = afterPlanChain(db, contentId, planned, ctx.log);
       if (afterResult.waitingForHim) insertAiEditWaitingReport(db, contentId, planned.undecided || planned.missing?.length || 0);
       return { ...planned, ...afterResult };
     },
@@ -390,7 +390,7 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null, v
         noteChainStopped(db, contentId, SWITCHED_OFF, ctx.log);
         return { chainStopped: 'ai_edit_off' };
       }
-      // The join sends nothing; the render it queues is limited by what the takes were promised (src/content/promise-limits.js).
+      // The join sends nothing; the render it queues is limited by what the takes it uses were promised (stored with them; a payload's older list too).
       const renderLimits = promises?.length ? limitsOf('take_video', promises) : null;
       // chain: no renderAsRecorded fallback on error; the video says why it stopped instead.
       return asRecordedOnError(db, contentId, auto, 'joining the lines failed', ctx.log, async () => {

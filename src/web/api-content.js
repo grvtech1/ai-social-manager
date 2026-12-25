@@ -32,7 +32,7 @@ import { isWorking } from '../content/working.js';
 import { finishedReelOf, hasFinishedVideo, notAppliedNote, saveOwnerEdit } from '../content/finished-reel.js';
 import { recordTruth } from '../content/record-truth.js';
 import { keepWithoutSending, uploadPromise } from '../content/record-promise.js';
-import { limitsOf } from '../content/promise-limits.js';
+import { limitsOf, storePromise } from '../content/promise-limits.js';
 import { readStamp } from '../content/read-stamp.js';
 import { holdIfWaiting, onAssetUploaded, recordingNeededFor } from '../content/presenter-actions.js';
 import { noteRecordingNotStarted, queueUploadChain, routeRecording, routesThroughAiEdit, takeUploadStartsChain } from '../content/recording-route.js';
@@ -609,12 +609,15 @@ export function registerContent(router, ctx) {
     // Scanned in the background right away (private details, loading, a filmed screen): the render that uses it later
     // finds the work done (docs/SCREEN-TUTORIAL.md).
     if (q.kind === 'screen_recording') enqueue(db, { type: 'screen.analyze', payload: { assetId: id }, idempotencyKey: `screen:${id}`, allowRepeat: true, maxAttempts: 2 });
-    const saved = db.get('SELECT * FROM assets WHERE id = ?', id);
     // A camera clip from the Studio's recorder goes through AI Edit by itself when it can (never from the phone: that
     // sends his recording to Kaggle); any other recording uploaded for a video is used straight away (new version + render).
     const settings = getSettings();
     // A slow upload can outlive a setting: asked again now that the file is stored, with the same reading the work below uses. A broken promise keeps the take and starts nothing.
     const promised = uploadPromise(db, settings, secrets, { kind: q.kind, contentId: q.content_id, viaPhone: Boolean(req.viaPhone), truthKey: q.truth_key });
+    // The promise lives with the take (the key he was shown, else the server's own of this moment): every later step that sends or renders reads it from here.
+    const promise = promised.promise ?? promised.now;
+    if (promise !== null) storePromise(db, id, promise);
+    const saved = db.get('SELECT * FROM assets WHERE id = ?', id);
     if (promised.broken) {
       keepWithoutSending(db, saved.content_id, q.kind);
       return ok(res, { ...saved, promiseBroken: true }, 201);
@@ -622,11 +625,11 @@ export function registerContent(router, ctx) {
     const viaRecorder = q.kind === 'presenter_video' && q.via === 'recorder' && !req.viaPhone && routesThroughAiEdit(settings, secrets);
     // For a finished reel it is only kept: used, it would replace the video with an app render.
     const notApplied = notAppliedNote(db, saved);
-    const applied = notApplied ? null : (viaRecorder ? routeRecording(db, settings, saved, { focusY, background, studioGrade }) : null) ?? onAssetUploaded(db, settings, saved, { focusY, background, studioGrade, renderLimits: promised.promise ? limitsOf(q.kind, [promised.promise]) : null });
+    const applied = notApplied ? null : (viaRecorder ? routeRecording(db, settings, saved, { focusY, background, studioGrade }) : null) ?? onAssetUploaded(db, settings, saved, { focusY, background, studioGrade, renderLimits: promise !== null ? limitsOf(q.kind, [promise]) : null });
     // Takes he adds for a video on the laptop: AI Edit transcribes, chooses and joins them by itself (from the phone
     // they wait for the laptop, as a Studio recording does).
     const take = { kind: q.kind, contentId: saved.content_id, viaPhone: req.viaPhone };
-    const chain = !notApplied && takeUploadStartsChain(db, settings, secrets, take) ? queueUploadChain(db, saved.content_id, { takeId: saved.id, promise: promised.promise ?? promised.now }) : null;
+    const chain = !notApplied && takeUploadStartsChain(db, settings, secrets, take) ? queueUploadChain(db, saved.content_id, { takeId: saved.id }) : null;
     // A video started from his recording (P1C) whose chain does not start says what to do, here and on the video.
     const waits = chain || notApplied ? null : noteRecordingNotStarted(db, settings, secrets, take);
     ok(res, { ...saved, applied, ...(notApplied ? { notApplied } : {}), ...(stamp.note ? { narrationNote: stamp.note } : {}), ...(chain ? { aiEditStarts: chain.run_after } : {}), ...(waits ? { aiEditWaits: waits } : {}) }, 201);
