@@ -91,3 +91,7 @@ textarea.cal-in { resize: vertical; }
   .cal-detail { padding: 14px; }
   .cal-acts .btn { flex: 1 1 auto; justify-content: center; }
 }
+
+/* the question before an unsaved edit is thrown away */
+.cal-ask { display: grid; gap: 8px; margin-top: 10px; padding: 12px; border-radius: 12px; background: var(--warn-soft); border: 1.5px solid var(--ink); }
+.cal-ask h4 { font-size: 15px; font-weight: 900; }

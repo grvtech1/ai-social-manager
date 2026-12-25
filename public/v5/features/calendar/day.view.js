@@ -4,7 +4,8 @@ import { STRINGS, fmt } from '../../strings/en.js';
 import { home } from '../../strings/en.home.js';
 import { CAL } from '../../strings/en.calendar.js';
 import { longDay } from './calendar.model.js';
-import { editForm, topicForm } from './slot.view.js';
+import { DAYS_ON_CALENDAR } from '../post/from-home.model.js';
+import { editForm, leaveQuestion, topicForm } from './slot.view.js';
 
 const W = home.week;
 const D = CAL.day;
@@ -37,13 +38,14 @@ function planView(p, all) {
   const ui = { ...all, busy: all.busy === p.id };
   const here = ui.editing === p.id ? editForm(p, ui) : ui.picking === p.id ? topicForm(p, ui) : null;
   return html`<li class="cal-item plan${p.open ? '' : ' closed'}" data-slot-item="${p.id}"><div class="cal-what"><span class="hst cal-k-plan">${CAL.plan.in}: ${CAL.plan.status[p.status]}</span><b class="ti">${p.title}</b>${p.hook ? html`<span class="cal-more">${fmt(S.hook, { hook: p.hook })}</span>` : ''}${p.notes ? html`<span class="cal-more">${fmt(S.notes, { notes: p.notes })}</span>` : ''}</div>
-${here ?? html`<div class="cal-acts">${mainAction(p, ui.busy)}${smaller(p)}</div>${p.open ? makeNote(p) : ''}`}${ui.slotSay?.id === p.id ? html`<p class="say${ui.slotSay.bad ? ' bad' : ''}" role="status">${ui.slotSay.text}</p>` : ''}</li>`;
+${here ? html`${here}${ui.asking && ui.editing === p.id ? leaveQuestion() : ''}` : html`<div class="cal-acts">${mainAction(p, ui.busy)}${smaller(p)}</div>${p.open ? makeNote(p) : ''}`}${ui.slotSay?.id === p.id ? html`<p class="say${ui.slotSay.bad ? ' bad' : ''}" role="status">${ui.slotSay.text}</p>` : ''}</li>`;
 }
 
 function freeView(day, manual) {
   if (!day.free) return '';
   const line = html`<p class="cal-free"><b>${W.free}</b> ${fmt(D.free, { time: day.free.time })}</p>`;
   if (manual) return html`<div class="cal-free-box">${line}<p class="cal-help">${D.manual}</p></div>`;
+  if (day.tooFar) return html`<div class="cal-free-box">${line}<p class="cal-help">${fmt(D.tooFar, { n: DAYS_ON_CALENDAR - 1 })}</p></div>`;
   return day.scheduleId
     ? html`<div class="cal-free-box">${line}<div class="cal-acts"><a class="btn k" href="#/post/${encodeURIComponent(day.scheduleId)}?day=${day.date}&amp;from=calendar" data-focus="schedule:${day.date}">${D.schedule}</a></div><p class="cal-help">${D.scheduleNote}</p></div>`
     : html`<div class="cal-free-box">${line}<p class="cal-help">${D.noReady}</p></div>`;

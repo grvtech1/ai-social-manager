@@ -13,7 +13,8 @@ function dayOf(text) {
 }
 
 const DAYS_ON_HOME = 7; // the week strip: today and the six days after it
-const DAYS_ON_CALENDAR = 90; // a day pressed on the Calendar (?from=calendar) may be any day of the next three months
+/** A day pressed on the Calendar (?from=calendar) may be today or any of the 89 days after it: Post takes no day beyond that. */
+export const DAYS_ON_CALENDAR = 90;
 
 const todayIn = (tz, now) => new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
 

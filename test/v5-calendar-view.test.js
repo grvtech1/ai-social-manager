@@ -158,7 +158,7 @@ test('the panel in its other states: loading, failed, nothing to change, at work
   const none = s(changePanel({ mode: 'fill', phase: 'ready', preview: full }));
   assert.match(none, /Nothing to change/);
   assert.doesNotMatch(none, /confirm-change/);
-  assert.match(s(changePanel({ mode: 'fill', phase: 'working', preview: prev('fill') })), /aria-busy="true">Planning…</);
+  assert.match(s(changePanel({ mode: 'fill', phase: 'working', preview: prev('fill') })), /aria-busy="true"[^>]*>Planning…</);
   assert.match(s(changePanel({ mode: 'fill', phase: 'done', say: 'Planned 3 days.' })), /role="status">Planned 3 days\./);
   assert.match(s(changePanel({ mode: 'fill', phase: 'ready', preview: prev('fill'), say: 'Your days changed while this was open. Check the list again.', bad: true })), /say bad"[^>]*>Your days changed/);
 });
@@ -166,4 +166,30 @@ test('the panel in its other states: loading, failed, nothing to change, at work
 test('the two plan buttons say whether their list is open', () => {
   assert.match(s(changeButtons('')), /data-act="fill" aria-expanded="false"[\s\S]*data-act="again" aria-expanded="false"/);
   assert.match(s(changeButtons('again')), /data-act="again" aria-expanded="true"/);
+});
+
+test('a day Post cannot take says so in one line and offers no link; the list of untouched days counts only days with a script, a video or a post', () => {
+  const far = day(build({ start: '2027-03-22', readyId: 'r1' }), '2027-03-24');
+  const out = s(dayView(far, {}, {}));
+  assert.doesNotMatch(out, /Schedule a video</);
+  assert.match(out, /scheduled up to 89 days ahead/);
+  const panel = s(changePanel({ mode: 'fill', phase: 'ready', preview: { ...prev('fill'), untouched: 3 } }));
+  assert.match(panel, /3 days with a script, a video or a post are not touched/);
+});
+
+test('while the plan is on its way the question cannot be cancelled, and says so', () => {
+  const sending = s(changePanel({ mode: 'fill', phase: 'sending', preview: prev('fill') }));
+  assert.doesNotMatch(sending, /cancel-change/);
+  assert.match(sending, /confirm-change[^>]*aria-busy="true"/);
+  assert.match(sending, /cannot be cancelled/);
+  assert.match(s(changePanel({ mode: 'fill', phase: 'working', preview: prev('fill') })), /cancel-change/, 'while the days are checked again he can still cancel');
+});
+
+test('a day with an unsaved edit keeps the typed words in the form, and the question before leaving is a real question', () => {
+  const p = day(build({ plans: [slot('s', '2026-12-25')] }), '2026-12-25').plans[0];
+  assert.match(s(editForm(p, { values: { title: 'Typed', hook: '', date: '2026-12-25', status: 'planned', notes: '' } })), /value="Typed"/);
+  const asking = s(dayView(day(build({ plans: [slot('s', '2026-12-25')] }), '2026-12-25'), { editing: 's', asking: true }, {}));
+  assert.match(asking, /role="alertdialog"/);
+  assert.match(asking, /data-act="leave-keep"[^>]*>Keep editing</);
+  assert.match(asking, /data-act="leave-go"[^>]*>Leave and lose my changes</);
 });

@@ -24,8 +24,8 @@ export const saveSlot = (api, slotId, patch) => api('PUT', `/api/calendar/${enc(
 /** POST /api/calendar/:id/produce: starts the script of the slot's topic and links the new video to the slot. Resolves to { item }. */
 export const makeFromSlot = (api, slotId) => api('POST', `/api/calendar/${enc(slotId)}/produce`);
 
-/** POST /api/calendar/generate for the days `start`.. (`days` of them), leaving `skipDates` alone. Resolves to { start, end, created, dates }. */
-export const fillPlan = (api, { start, days, overwrite, skipDates }) => api('POST', '/api/calendar/generate', { startDate: start, days, overwrite, skipDates });
+/** POST /api/calendar/generate for the days `start`.. (`days` of them), leaving `skipDates` and every day that has a post alone. Resolves to { start, end, created, dates }. */
+export const fillPlan = (api, { start, days, overwrite, skipDates }) => api('POST', '/api/calendar/generate', { startDate: start, days, overwrite, skipDates, leaveDaysWithPosts: true });
 
 /** The number of plans a day gets (settings.production.ideasPerDay), at least 1. */
 export const perDayOf = (settings) => Math.max(1, Math.floor(Number(settings?.production?.ideasPerDay)) || 1);

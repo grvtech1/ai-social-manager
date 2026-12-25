@@ -126,3 +126,20 @@ test('the model never changes what it is given', () => {
   const w = week({ plans, videos });
   assert.ok(Object.isFrozen(w) && Object.isFrozen(w.days) && Object.isFrozen(w.days[0]) && Object.isFrozen(w.days[3].plans[0]));
 });
+
+test('Schedule a video is offered only where Post can take the day: today to 89 days ahead, never a day that has passed', () => {
+  const w = week({ readyId: 'r1', start: '2026-12-21' });
+  assert.deepEqual(w.days.map((d) => d.scheduleId), ['', '', 'r1', 'r1', 'r1', 'r1', 'r1']);
+  const edge = week({ readyId: 'r1', start: '2027-03-22' }); // 2026-12-23 + 89 days is 2027-03-22: the last day Post takes
+  assert.deepEqual(edge.days.map((d) => [d.scheduleId, d.tooFar]), [['r1', false], ...Array.from({ length: 6 }, () => ['', true])]);
+  assert.deepEqual(week({ readyId: 'r1', start: '2027-03-15' }).days.map((d) => d.scheduleId), Array(7).fill('r1'));
+  const beyond = week({ readyId: 'r1', start: '2027-03-29' });
+  assert.ok(beyond.days.every((d) => d.scheduleId === '' && d.tooFar === true));
+});
+
+test('with no usual time known, a day that has passed is still not free and offers nothing', () => {
+  const w = week({ time: '', readyId: 'r1' });
+  assert.equal(w.days[0].free, null);
+  assert.equal(w.days[0].scheduleId, '');
+  assert.deepEqual(w.days[3].free, { time: '' });
+});

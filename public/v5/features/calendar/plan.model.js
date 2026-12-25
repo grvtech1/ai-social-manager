@@ -39,7 +39,8 @@ export const notStarted = (slot) => slot.status === 'planned' && !slot.content_i
  * The days a Fill or a Plan again would change.
  * mode 'fill': empty days get new slots; nothing that exists is touched. mode 'again': the slots nobody has started are replaced too.
  * A day with a post, a video or a started slot is never touched: it goes in `skipDates`, which the server is told to leave alone.
- * -> { mode, start, end, days: [{ date, adds, replaces: [title] }], skipDates, count }. count = days that change.
+ * -> { mode, start, end, days: [{ date, adds, replaces: [title] }], skipDates, untouched, count }. count = days that change; untouched = days left alone
+ * for a script, a video or a post (skipDates also holds the days that already have their plans, which Fill never calls empty).
  */
 export function previewChange({ mode, start, days = PLAN_DAYS, slots = [], videos = [], now, tz, time = '', perDay = 1 }) {
   const strip = buildStrip({ videos, now, tz, time, from: start, days });
@@ -48,11 +49,13 @@ export function previewChange({ mode, start, days = PLAN_DAYS, slots = [], video
     const here = byDate.get(date) ?? [];
     const busy = entries.length > 0 || here.some((s) => s.content_id || s.status === 'in_production' || s.status === 'done');
     const used = new Set(here.filter((s) => mode !== 'again' || !notStarted(s)).map((s) => Number(s.slot_index) || 0));
+    const full = mode === 'fill' && here.length >= Math.max(1, perDay); // it has its plans already, wherever they sit in the day: not an empty day
     const adds = Array.from({ length: Math.max(1, perDay) }, (_, k) => k).filter((k) => !used.has(k)).length;
     const replaces = mode === 'again' ? here.filter(notStarted).map((s) => s.title ?? '') : [];
-    return { date, busy, adds, replaces };
+    return { date, busy, full, adds, replaces };
   });
-  const skipDates = rows.filter((r) => r.busy).map((r) => r.date);
-  const changed = rows.filter((r) => !r.busy && (r.adds > 0 || r.replaces.length > 0)).map(({ date, adds, replaces }) => Object.freeze({ date, adds, replaces: Object.freeze(replaces) }));
-  return Object.freeze({ mode, start, end: strip.at(-1).date, days: Object.freeze(changed), skipDates: Object.freeze(skipDates), count: changed.length });
+  const skipDates = rows.filter((r) => r.busy || r.full).map((r) => r.date);
+  const untouched = rows.filter((r) => r.busy).length; // days with a script, a video or a post
+  const changed = rows.filter((r) => !r.busy && !r.full && (r.adds > 0 || r.replaces.length > 0)).map(({ date, adds, replaces }) => Object.freeze({ date, adds, replaces: Object.freeze(replaces) }));
+  return Object.freeze({ mode, start, end: strip.at(-1).date, days: Object.freeze(changed), skipDates: Object.freeze(skipDates), untouched, count: changed.length });
 }

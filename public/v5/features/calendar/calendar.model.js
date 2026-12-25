@@ -6,6 +6,7 @@ import { home } from '../../strings/en.home.js';
 import { CAL } from '../../strings/en.calendar.js';
 import { fmt } from '../../strings/en.js';
 import { planItems } from './plan.model.js';
+import { DAYS_ON_CALENDAR } from '../post/from-home.model.js';
 
 const DAYS = 7;
 const MONTHS = Object.freeze(['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']);
@@ -72,8 +73,12 @@ export function buildWeek({ videos = [], plans = [], now, tz, time = '', start, 
   const strip = buildStrip({ videos, now, tz, time, from: start, days: DAYS });
   const shown = new Set(strip.flatMap((d) => d.entries.map((e) => e.id)));
   const items = planItems(plans, videos, shown);
+  const today = todayIn(now, tz);
+  const lastDay = addDays(today, DAYS_ON_CALENDAR - 1); // the last day Post takes
   const days = strip.map((d) => {
-    const day = { ...d, plans: Object.freeze(items.filter((p) => p.date === d.date)), scheduleId: d.free ? readyId : '' };
+    const free = d.date < today ? null : d.free; // a day that has passed is never free, even when his usual time is not known
+    const reach = free && d.date <= lastDay;
+    const day = { ...d, free, plans: Object.freeze(items.filter((p) => p.date === d.date)), scheduleId: reach ? readyId : '', tooFar: Boolean(free) && !reach };
     return Object.freeze({ ...day, name: dayName(day) });
   });
   return Object.freeze({ start, end: addDays(start, DAYS - 1), range: rangeLine(start), isThisWeek: start === weekStartOf(todayIn(now, tz)), days: Object.freeze(days) });

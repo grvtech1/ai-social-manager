@@ -26,11 +26,11 @@ function server(answers = {}) {
 }
 /** A page stand-in: its own state, the same set()/ui() contract as the route. */
 function page(api, extra = {}) {
-  let ui = Object.freeze({ editing: '', picking: '', topics: null, values: null, problems: null, busy: '', formSay: '', slotSay: null, change: null });
+  let ui = Object.freeze({ editing: '', picking: '', topics: null, values: null, problems: null, busy: '', formSay: '', slotSay: null, asking: false, change: null });
   const said = [];
   const ctx = {
-    api, ui: () => ui, set: (patch) => { ui = Object.freeze({ ...ui, ...patch }); }, say: (t) => said.push(t), reload: async () => { ctx.reloads += 1; }, reloads: 0,
-    item: (id) => planItem(slotRow(id, '2026-12-25'), []), videos: () => [], facts: () => ({ now, tz: 'Asia/Kolkata', time: '18:30', perDay: 1 }), ...extra,
+    api, ui: () => ui, set: (patch) => { ui = Object.freeze({ ...ui, ...patch }); }, say: (t) => said.push(t), reload: async () => { ctx.reloads += 1; return true; }, reloads: 0,
+    item: (id) => planItem(slotRow(id, '2026-12-25'), []), videos: () => [], facts: () => ({ now, tz: 'Asia/Kolkata', time: '18:30', perDay: 1 }), freshVideos: async () => ctx.videos(), ...extra,
   };
   return { ctx, said };
 }
@@ -46,7 +46,7 @@ test('the calls: the existing routes, the plan with skipDates, nothing else', as
     'GET /api/calendar?from=2026-12-21&to=2026-12-27', 'PUT /api/calendar/s%201', 'PUT /api/calendar/s%201', 'POST /api/calendar/s%201/produce', 'POST /api/calendar/generate',
   ]);
   assert.deepEqual(s.calls[1].body, { topic_id: 't9' });
-  assert.deepEqual(s.calls[4].body, { startDate: '2026-12-24', days: 30, overwrite: true, skipDates: ['2026-12-26'] });
+  assert.deepEqual(s.calls[4].body, { startDate: '2026-12-24', days: 30, overwrite: true, skipDates: ['2026-12-26'], leaveDaysWithPosts: true });
   await assert.rejects(loadPlan(server({ 'GET /api/calendar': { no: 'list' } }).api, 'a', 'b'), /form the app does not know/);
   assert.equal(perDayOf({ production: { ideasPerDay: 3 } }), 3);
 });
@@ -130,7 +130,7 @@ test('Fill empty days: pressing shows the days and sends nothing; confirming sen
   assert.equal(s.calls.some((c) => c.method === 'POST'), false, 'a press only shows the days');
   await confirmChange(a.ctx);
   const post = s.calls.find((c) => c.method === 'POST');
-  assert.deepEqual(post.body, { startDate: '2026-12-24', days: 30, overwrite: false, skipDates: ['2026-12-26'] });
+  assert.deepEqual(post.body, { startDate: '2026-12-24', days: 30, overwrite: false, skipDates: ['2026-12-25', '2026-12-26'], leaveDaysWithPosts: true });
   assert.equal(a.ctx.ui().change.phase, 'done');
   assert.equal(a.ctx.ui().change.say, 'Planned 28 days.');
   assert.equal(a.ctx.reloads, 1);
@@ -188,4 +188,119 @@ test('the Calendar never calls anything that publishes, approves or cancels, and
   }
   const css = fs.readFileSync(new URL('../public/v5/css/calendar.css', import.meta.url), 'utf8');
   assert.ok(css.split('\n').length <= 400);
+});
+
+/** A server whose answer to the first GET of the plan can be held back, to act while a press is still waiting. */
+function held() {
+  let release; const gate = new Promise((r) => { release = r; });
+  let gets = 0;
+  const s = server({ 'GET /api/calendar': async () => { gets += 1; if (gets === 2) await gate; return []; }, 'POST /api/calendar/generate': { dates: Array.from({ length: 30 }, (_, i) => `d${i}`) } });
+  return { ...s, release: () => release() };
+}
+
+test('Cancel (or the same button again) while the days are checked again stops the plan: nothing is sent', async () => {
+  const s = held();
+  const a = page(s.api);
+  await openChange(a.ctx, 'fill');
+  const pending = confirmChange(a.ctx);
+  assert.equal(a.ctx.ui().change.phase, 'working');
+  closeChange(a.ctx);
+  s.release();
+  await pending;
+  assert.equal(s.calls.some((c) => c.method === 'POST'), false);
+  assert.equal(a.ctx.ui().change, null, 'the panel stays closed');
+  const b = held();
+  const second = page(b.api);
+  await openChange(second.ctx, 'fill');
+  const again = confirmChange(second.ctx);
+  second.ctx.set({ change: { mode: 'again', phase: 'ready', preview: second.ctx.ui().change.preview } }); // he switched to the other button
+  b.release();
+  await again;
+  assert.equal(b.calls.some((c) => c.method === 'POST'), false);
+  assert.equal(second.ctx.ui().change.mode, 'again');
+});
+
+test('once the request is on its way the panel says so and Cancel does nothing', async () => {
+  let release; const gate = new Promise((r) => { release = r; });
+  const s = server({ 'GET /api/calendar': [], 'POST /api/calendar/generate': async () => { await gate; return { dates: Array.from({ length: 30 }, (_, i) => `d${i}`) }; } });
+  const a = page(s.api);
+  await openChange(a.ctx, 'fill');
+  const pending = confirmChange(a.ctx);
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(a.ctx.ui().change.phase, 'sending');
+  closeChange(a.ctx);
+  assert.equal(a.ctx.ui().change.phase, 'sending', 'it cannot be taken back');
+  release();
+  await pending;
+  assert.equal(a.ctx.ui().change.phase, 'done');
+});
+
+test('a post scheduled in another tab is seen: the videos are read fresh just before the last check', async () => {
+  const later = buildVideos({ items: [{ id: 'v', title: 'V', state: 'scheduled', updated_at: '2026-12-20', current_version_id: 'ver', coverUrl: '/x.png' }], posts: [{ id: 'p', content_id: 'v', platform: 'youtube', state: 'scheduled', version_id: 'ver', scheduled_at: '2026-12-27T13:00:00Z' }] });
+  const s = server({ 'GET /api/calendar': [], 'POST /api/calendar/generate': { dates: [] } });
+  let fresh = 0;
+  const a = page(s.api, { videos: () => [], freshVideos: async () => { fresh += 1; return later; } });
+  await openChange(a.ctx, 'fill');
+  assert.equal(a.ctx.ui().change.preview.count, 30);
+  await confirmChange(a.ctx);
+  assert.equal(fresh, 1);
+  assert.equal(s.calls.some((c) => c.method === 'POST'), false);
+  assert.equal(a.ctx.ui().change.preview.count, 29);
+  assert.match(a.ctx.ui().change.say, /Your days changed/);
+});
+
+test('the plan asks the server to leave days that have a post alone as well, whatever the list says', async () => {
+  const s = server({ 'GET /api/calendar': [], 'POST /api/calendar/generate': { dates: Array.from({ length: 30 }, (_, i) => `d${i}`) } });
+  const a = page(s.api);
+  await openChange(a.ctx, 'fill');
+  await confirmChange(a.ctx);
+  assert.equal(s.calls.find((c) => c.method === 'POST').body.leaveDaysWithPosts, true);
+});
+
+test('a refresh that fails after the plan was made does not say the plan failed', async () => {
+  const s = server({ 'GET /api/calendar': [], 'POST /api/calendar/generate': { dates: Array.from({ length: 30 }, (_, i) => `d${i}`) } });
+  const a = page(s.api, { reload: async () => false });
+  await openChange(a.ctx, 'fill');
+  await confirmChange(a.ctx);
+  assert.equal(a.ctx.ui().change.phase, 'done');
+  assert.match(a.ctx.ui().change.say, /^Planned 30 days\./);
+  assert.match(a.ctx.ui().change.say, /could not refresh/);
+  assert.doesNotMatch(a.ctx.ui().change.say, /Could not plan/);
+  const thrown = page(s.api, { reload: async () => { throw new Error('x'); } });
+  await openChange(thrown.ctx, 'fill');
+  await confirmChange(thrown.ctx);
+  assert.equal(thrown.ctx.ui().change.phase, 'done');
+  assert.doesNotMatch(thrown.ctx.ui().change.say, /Could not plan/);
+});
+
+test('a second press on Make this video while the first is at work sends nothing', async () => {
+  let release; const gate = new Promise((r) => { release = r; });
+  const s = server({ 'POST /api/calendar/s1/produce': async () => { await gate; return {}; } });
+  const a = page(s.api);
+  const first = make(a.ctx, 's1');
+  await make(a.ctx, 's1');
+  release();
+  await first;
+  assert.equal(s.calls.length, 1);
+});
+
+test('typed words in a plan form are kept as a draft, and a draft is known when it differs from the plan', async () => {
+  const { isDirty, askLeave } = await import('../public/v5/features/calendar/draft.js');
+  const p = planItem(slotRow('s1', '2026-12-25', { hook: 'h', notes: '' }), []);
+  const same = { title: p.title, hook: 'h', date: '2026-12-25', status: 'planned', notes: '' };
+  assert.equal(isDirty(p, same), false);
+  assert.equal(isDirty(p, null), false);
+  assert.equal(isDirty(p, { ...same, title: p.title + '!' }), true);
+  assert.equal(isDirty(p, { ...same, notes: ' ' }), false, 'spaces alone are not a change');
+  assert.equal(isDirty(null, { ...same, title: 'x' }), false, 'no row, no draft to keep');
+  const q = askLeave();
+  const again = q.ask();
+  assert.equal(q.pending(), true);
+  assert.equal(q.ask(), again, 'one question at a time');
+  q.answer(true);
+  assert.equal(await again, true);
+  assert.equal(q.pending(), false);
+  const no = q.ask();
+  q.answer(false);
+  assert.equal(await no, false);
 });

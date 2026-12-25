@@ -82,3 +82,12 @@ test('perDayOf: at least one plan a day, whatever the settings say', () => {
   assert.equal(perDayOf({ production: { ideasPerDay: 2 } }), 2);
   for (const bad of [undefined, {}, { production: {} }, { production: { ideasPerDay: 0 } }, { production: { ideasPerDay: 'x' } }]) assert.equal(perDayOf(bad), 1);
 });
+
+test('Fill: a day that already has a plan is not "empty", whichever place the plan has in the day; it is left alone, and it is not counted as busy', () => {
+  const p = preview({ slots: [slot('a', '2026-12-25', { slot_index: 1 })] }); // only plan of the day sits at index 1, e.g. after a move
+  assert.equal(dates(p).includes('2026-12-25'), false);
+  assert.ok(p.skipDates.includes('2026-12-25'), 'the server is told to leave it alone, so the list and the planner agree');
+  assert.equal(p.untouched, 0, 'it is not a day with a script, a video or a post');
+  const busy = preview({ slots: [slot('a', '2026-12-25', { content_id: 'c', status: 'in_production' })] });
+  assert.equal(busy.untouched, 1);
+});

@@ -27,12 +27,13 @@ export function changePanel(state) {
   if (state.phase === 'done') return html`<div class="cal-panel">${head}<p class="say" role="status">${state.say}</p><div class="cal-acts"><button type="button" class="btn" data-act="cancel-change">${C.close}</button></div></div>`;
   const p = state.preview;
   const line = fmt(again ? C.againLine : C.fillLine, { from: short(p.start), to: short(p.end) });
-  const left = p.skipDates.length ? html`<p class="cal-help">${p.skipDates.length === 1 ? C.untouchedOne : fmt(C.untouched, { n: p.skipDates.length })}</p>` : '';
+  const left = p.untouched ? html`<p class="cal-help">${p.untouched === 1 ? C.untouchedOne : fmt(C.untouched, { n: p.untouched })}</p>` : '';
   if (!p.count) return html`<div class="cal-panel">${head}<p>${line}</p><p>${C.nothing}</p>${left}<div class="cal-acts"><button type="button" class="btn" data-act="cancel-change">${C.cancel}</button></div></div>`;
   const confirm = p.count === 1 ? C.confirmOne : fmt(again ? C.confirmAgain : C.confirmFill, { n: p.count });
-  const working = state.phase === 'working';
+  const working = state.phase === 'working' || state.phase === 'sending';
+  const sending = state.phase === 'sending';
   return html`<div class="cal-panel" aria-labelledby="cal-change-h">${head}<p>${line}</p><p class="cal-cost">${C.cost}</p>
 <p id="cal-change-list-h">${C.list}</p><ul class="cal-days" aria-labelledby="cal-change-list-h">${p.days.map(rowView)}</ul>${left}
-<div class="cal-acts"><button type="button" class="btn k" data-act="confirm-change"${working ? html` aria-busy="true"` : ''}>${working ? C.working : confirm}</button><button type="button" class="btn" data-act="cancel-change">${C.cancel}</button></div>
-<p class="say${state.bad ? ' bad' : ''}" role="status">${state.say ?? ''}</p></div>`;
+<div class="cal-acts"><button type="button" class="btn k" data-act="confirm-change"${working ? html` aria-busy="true" aria-disabled="true"` : ''}>${working ? C.working : confirm}</button>${sending ? '' : html`<button type="button" class="btn" data-act="cancel-change">${C.cancel}</button>`}</div>
+<p class="say${state.bad ? ' bad' : ''}" role="status">${sending ? C.sending : state.say ?? ''}</p></div>`;
 }

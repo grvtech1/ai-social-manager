@@ -11,7 +11,7 @@ const said = (id, text, bad = false) => Object.freeze({ id, text, bad });
 /** "Make this video": starts the script from the slot's topic; the new video stays linked to the slot. Only ever on a press. */
 export async function make(ctx, slotId) {
   const p = ctx.item(slotId);
-  if (!p || p.next.kind !== 'make') return;
+  if (!p || p.next.kind !== 'make' || ctx.ui().busy) return; // a second press while the first is at work sends nothing
   ctx.set({ slotSay: said(slotId, CAL.slot.making1), busy: slotId });
   try {
     await makeFromSlot(ctx.api, slotId);
@@ -35,6 +35,7 @@ export async function openTopic(ctx, slotId) {
 }
 
 export async function saveTopic(ctx, slotId, topicId) {
+  if (ctx.ui().busy) return;
   if (!topicId) { ctx.set({ formSay: CAL.pick.title }); return; }
   ctx.set({ busy: slotId, formSay: '' });
   try {
@@ -52,6 +53,7 @@ export const cancelForm = (ctx) => ctx.set({ editing: '', picking: '', values: n
 
 /** `values` = { title, hook, date, status, notes } as typed. Wrong fields are marked and nothing is sent. Resolves to true when saved. */
 export async function saveEdit(ctx, slotId, values) {
+  if (ctx.ui().busy) return false;
   const problems = slotProblems(values);
   if (Object.keys(problems).length) { ctx.set({ values, problems, formSay: '' }); return false; }
   ctx.set({ values, problems: null, busy: slotId, formSay: '' });
