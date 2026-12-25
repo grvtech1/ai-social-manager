@@ -47,7 +47,8 @@ test('a caption refusal from the caption route is read the same way; a link, a h
 });
 
 test('one line of a list that is too long names the list, not a count it cannot know', () => {
-  const r = refusalOf('The post is not valid: slides.1.items.2: Too big: expected string to have <=60 characters', doc());
+  const withList = docOf({ spec: { slides: [{ type: 'cover', hook: 'Hello', sub: 'There', badge: 'NEW' }, { type: 'list', heading: 'Three', items: ['a', 'b', 'c'] }, { type: 'cta', headline: 'Follow', sub: 'Now' }], caption: 'A caption that is long enough to pass', hashtags: [] } });
+  const r = refusalOf('The post is not valid: slides.1.items.2: Too big: expected string to have <=60 characters', withList);
   assert.doesNotMatch(r.lines[0].text, WORDS);
   assert.match(r.lines[0].text, /one line is too long \(up to 60 characters\)/);
 });

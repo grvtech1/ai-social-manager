@@ -11,26 +11,39 @@ const SLIDE = /^slides\.(\d+)\.([A-Za-z]+)(\.\d+)?$/;
 const BIG = /^Too big: expected (?:string|array) to have <=(\d+) /;
 const SMALL = /^Too small: expected (?:string|array) to have >=(\d+) /;
 
+// the app names a list "Items, one per line"; a sentence says "Items"
+const plainLabel = (label) => String(label ?? "").replace(/,.*$/, "");
 const length = (text) => String(text ?? '').trim().length;
 
 function slideLine(match, message, doc) {
   const index = Number(match[1]);
   const key = match[2];
   const field = fieldsOf(doc, index).find((f) => f.key === key);
-  const where = fmt(R.slideWhere, { n: index + 1, label: field?.label ?? key });
-  const name = draftName.slide(index, key);
+  const where = field ? fmt(R.slideWhere, { n: index + 1, label: plainLabel(field.label) }) : fmt(R.slideOnly, { n: index + 1 });
+  const shortWhere = field ? plainLabel(field.label) : key;
+  const name = field ? draftName.slide(index, key) : null;
   const big = BIG.exec(message);
   const small = SMALL.exec(message);
+  const items = Array.isArray(doc?.slides?.[index]?.[key]) ? doc.slides[index][key].length : 0;
   const len = field ? length(valueOf(doc.slides[index], field)) : 0;
-  if (match[3]) return { field: name, text: fmt(big ? R.lineLong : R.lineEmpty, { where, max: big?.[1] ?? '' }), short: fmt(big ? R.lineLong : R.lineEmpty, { where: field?.label ?? key, max: big?.[1] ?? '' }) };
-  if (big) return { field: name, text: fmt(R.tooLong, { where, len, max: big[1] }), short: fmt(R.tooLongShort, { len, max: big[1] }) };
+  const say = (text, short) => ({ field: name, text, short });
+  if (!field) return say(fmt(R.slideOther, { where }), R.other);
+  if (/expected array/.test(message) && (big || small)) {
+    return small ? say(fmt(R.tooFew, { where, min: small[1], len: items }), fmt(R.tooFewShort, { min: small[1] }))
+      : say(fmt(R.tooMany, { where, max: big[1], len: items }), fmt(R.tooManyShort, { max: big[1] }));
+  }
+  if (match[3] && big) return say(fmt(R.lineLong, { where, max: big[1] }), fmt(R.lineLong, { where: shortWhere, max: big[1] }));
+  if (/contains an emoji/.test(message)) return say(fmt(R.emoji, { where }), R.emojiShort);
+  if (/contains a link/.test(message)) return say(fmt(R.slideLink, { where }), R.slideLinkShort);
+  if (/control character|invisible or broken/.test(message)) return say(fmt(R.slideChar, { where }), R.slideCharShort);
+  if (match[3]) return say(fmt(R.lineEmpty, { where }), fmt(R.lineEmpty, { where: shortWhere }));
+  if (big) return say(fmt(R.tooLong, { where, len, max: big[1] }), fmt(R.tooLongShort, { len, max: big[1] }));
   if (small) {
     const min = Number(small[1]);
-    return min <= 1
-      ? { field: name, text: fmt(R.empty, { where }), short: R.emptyShort }
-      : { field: name, text: fmt(R.tooShort, { where, len, min }), short: fmt(R.tooShortShort, { len, min }) };
+    return min <= 1 ? say(fmt(R.empty, { where }), R.emptyShort) : say(fmt(R.tooShort, { where, len, min }), fmt(R.tooShortShort, { len, min }));
   }
-  return null;
+  if (/received (null|undefined)/.test(message)) return say(fmt(R.empty, { where }), R.emptyShort);
+  return say(fmt(R.slideOther, { where }), R.other);
 }
 
 function captionLine(message, doc) {
