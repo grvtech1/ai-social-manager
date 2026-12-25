@@ -14,13 +14,16 @@ export function zoomOf({ peak, rise, drift, fall }, t) {
 
 export function cameraAt(layers, t, room) {
   let [s, tx, ty] = [1, 0, 0];
+  let cap = room;
   for (const layer of layers) {
-    const k = 1 / zoomOf(layer, t);
+    const zoom = zoomOf(layer, t);
+    if (zoom > 1 && layer.room < cap) cap = layer.room; // a layer under the automatic zoom has less room than the part
+    const k = 1 / zoom;
     [s, tx, ty] = [s * k, tx * k + layer.focus[0] * (1 - k), ty * k + layer.focus[1] * (1 - k)];
   }
-  if (s >= 1 / room) return [s, tx, ty];
-  const held = (1 - 1 / room) / (1 - s); // back towards the whole picture, around the same point
-  return [1 / room, tx * held, ty * held];
+  if (s >= 1 / cap) return [s, tx, ty];
+  const held = (1 - 1 / cap) / (1 - s); // back towards the whole picture, around the same point
+  return [1 / cap, tx * held, ty * held];
 }
 
 export const camera = Object.freeze({

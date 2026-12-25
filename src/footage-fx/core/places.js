@@ -9,16 +9,25 @@ export const PLACES = Object.freeze({
   wall: Object.freeze({ meet: 'stack' }),
   him: Object.freeze({ meet: 'shared' }),
   front: Object.freeze({ meet: 'stack' }),
+  stamp: Object.freeze({ meet: 'one', taken: 'Another stamp is on screen here.' }),
   camera: Object.freeze({ meet: 'multiply' }),
+  page: Object.freeze({ meet: 'one', taken: 'A page is already on screen here.' }),
   join: Object.freeze({ meet: 'one', taken: 'Another effect is already changing the picture here.' }),
   finish: Object.freeze({ meet: 'shared' }),
 });
 
 const together = (a, b) => a.hook === b.hook && a.startFrame < b.startFrame + b.frames && b.startFrame < a.startFrame + a.frames;
 
+// a page fills the frame: nothing that changes the picture under it can be seen
+const HIDDEN_BY_A_PAGE = ['ground', 'footage', 'wall', 'him', 'camera', 'stamp'];
+const HIDDEN = 'The page close-up covers the picture here.';
+
 /** Why `effect` ({ hook, startFrame, frames, tracks }) cannot share a scene with the ones already drawn, or null. */
 export function cannotShare(effect, drawn) {
   const others = drawn.filter((other) => together(effect, other)).flatMap((other) => other.tracks.map((t) => t.place));
+  const mine = effect.tracks.map((t) => t.place);
+  if (others.includes('page') && mine.some((place) => HIDDEN_BY_A_PAGE.includes(place))) return HIDDEN;
+  if (mine.includes('page') && others.some((place) => HIDDEN_BY_A_PAGE.includes(place))) return HIDDEN;
   const clash = effect.tracks.find((t) => PLACES[t.place].meet === 'one' && others.includes(t.place));
   return clash ? PLACES[clash.place].taken : null;
 }

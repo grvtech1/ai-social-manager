@@ -37,7 +37,7 @@ const CURVES = {
 
 export function progress(name, t, at, frames) {
   // held poses are taken at the frame itself, so no moment of the shutter ever lands on another pose
-  const u = ((name === 'steps' ? Math.round(t) : t) - at) / frames;
+  const u = ((name === 'steps' ? Math.ceil(t - 0.5) : t) - at) / frames; // half a frame counts as the earlier one
   return u <= 0 ? 0 : CURVES[name](u);
 }
 

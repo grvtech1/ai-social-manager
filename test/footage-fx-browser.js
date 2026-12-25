@@ -27,12 +27,17 @@ window.chart = (width, height) => window.picture(width, height, (u, v, x, y) => 
 });
 window.shot = (width, height, which) => window.picture(width, height, (u) => (which === 'old'
   ? [60 + Math.round(u * 180), 0, 0] : [0, 0, 60 + Math.round(u * 180)]));
-window.compositor = async (part, width, height) => {
+window.compositor = async (part, width, height, page, font) => {
   const { createCompositor } = await import('/fx/runtime/index.js');
   const rt = createCompositor(document.createElement('canvas'), { width, height });
-  await rt.load(part);
+  await rt.load(part, { page, font: font && Uint8Array.from(atob(font), (c) => c.charCodeAt(0)) });
   return rt;
 };
+// a printed page without a font (the same everywhere): each word box is a row of dark letters on cream
+window.printed = (page, words) => window.picture(page.width, page.height, (u, v, x, y) => {
+  const inWord = words.some((w) => x >= w.x && x < w.x + w.w && y >= w.y + 8 && y < w.y + w.h - 7 && (x - w.x) % 20 < 12);
+  return inWord ? [24, 22, 20] : [250, 247, 240];
+});
 window.base64 = (bytes) => { let s = ''; for (let i = 0; i < bytes.length; i += 32768) s += String.fromCharCode(...bytes.subarray(i, i + 32768)); return btoa(s); };
 window.toPng = async (bytes, width, height) => {
   const canvas = new OffscreenCanvas(width, height);
