@@ -371,3 +371,36 @@ test('what he typed stays in the box after the save: the server trims it, the bo
   assert.equal(r.app.puts.length, 2);
   assert.equal(r.app.puts[1].doc.caption, 'Caption ek do teen \nchaar', 'the next word is not stuck to the last');
 });
+
+test('undo back to the saved text leaves no draft behind: a reload does not bring the undone text back or save it', async () => {
+  const r = rig();
+  r.editor.open();
+  r.editor.type.caption('Caption more words');
+  r.editor.type.field(1, 'heading', 'Heading changed');
+  await r.c.advance(600); // the browser keeps what he typed after a short quiet; the save has not gone out yet
+  r.editor.undo();
+  r.editor.undo();
+  await r.c.advance(2000);
+  assert.equal(r.editor.view().caption.text, 'Caption');
+  const back = r.again();
+  assert.equal(back.editor.view().caption.text, 'Caption', 'the undone caption is not back');
+  assert.equal(back.editor.view().notice, '', 'nothing was brought back');
+  assert.equal(back.editor.unsaved(), false);
+  await back.c.advance(2000);
+  assert.deepEqual(back.app.puts.map((p) => p.doc.caption), [], 'and nothing is saved by itself after the reload');
+});
+
+test('undo to a text the app holds (not the first one) also drops the draft of the text that was undone', async () => {
+  const r = rig();
+  r.editor.open();
+  r.editor.type.caption('Caption A');
+  await settle(r.c);
+  finishDraw(r);
+  r.editor.type.caption('Caption B');
+  await r.c.advance(600);
+  r.editor.undo(); // back to A, which the app holds: the draft of B must go
+  r.editor.flush(); // the page is closing (pagehide)
+  const back = r.again();
+  assert.equal(back.editor.view().caption.text, 'Caption A');
+  assert.equal(back.editor.view().notice, '');
+});

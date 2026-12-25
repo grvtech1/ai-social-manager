@@ -4,7 +4,7 @@
 //   'light'  the status line, the Undo and Redo buttons and the counter only (a key, a save) - never the fields, so typing is never disturbed;
 //   'fields' the fields of the slide on show;   'full' the whole post (a mode change, an undo, a conflict, a question).
 import { PIC } from '../../strings/en.pictures.js';
-import { LIMIT, docOf, draftName, editRules, fieldsOf, sameDoc, setCaption, setField, setTags, tagsText, valueOf } from './picture.doc.model.js';
+import { LIMIT, docOf, draftName, editRules, fieldNamesOf, fieldsOf, sameDoc, setCaption, setField, setTags, tagsText, valueOf } from './picture.doc.model.js';
 import { canRedo, canUndo, commit, redo, startHistory, undo } from './picture.history.model.js';
 import { createSaver } from './picture.saver.js';
 import { approveBlock, statusOf } from './picture.save.model.js';
@@ -70,11 +70,13 @@ export function createEditor({ id, raw, put, check, timers, keeper, onChange = (
   }
 
   const editable = () => Boolean(work) && rules.can && (!rules.locked || unlocked);
-  const savedText = (name) => {
+  /** The text of a field (a draft name) in a document. */
+  const textIn = (doc, name) => {
     const slide = /^slide-(\d)-(.+)$/.exec(name);
-    if (slide) { const s = saved.slides[Number(slide[1])]; const f = s && fieldsOf(saved, Number(slide[1])).find((x) => x.key === slide[2]); return f && s ? valueOf(s, f) : ''; }
-    return name === draftName.caption ? saved.caption : tagsText(saved);
+    if (slide) { const s = doc.slides[Number(slide[1])]; const f = s && fieldsOf(doc, Number(slide[1])).find((x) => x.key === slide[2]); return f && s ? valueOf(s, f) : ''; }
+    return name === draftName.caption ? doc.caption : tagsText(doc);
   };
+  const savedText = (name) => textIn(saved, name);
   const keep = (name, text) => keeper.keep(name, text, savedText(name));
 
   const type = Object.freeze({
@@ -113,6 +115,7 @@ export function createEditor({ id, raw, put, check, timers, keeper, onChange = (
     tagsError = '';
     notice = '';
     keeper.saveHistory(history);
+    for (const name of fieldNamesOf(doc)) keep(name, textIn(doc, name)); // a field that is the saved text again keeps no draft; one that is not keeps the undone-to text
     saver.change(doc);
     saver.blur(); // an undo or a redo is one normal save, now
     say('full');
