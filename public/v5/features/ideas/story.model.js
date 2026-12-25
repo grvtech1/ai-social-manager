@@ -15,9 +15,14 @@ const MAX_TICKS = 3;
 const str = (v) => String(v ?? '').trim();
 const webUrl = (v) => (HTTP.test(str(v)) ? str(v) : '');
 const time = (v) => { const t = Date.parse(v ?? ''); return Number.isFinite(t) ? t : null; };
+// A claim with another number, or with a "not" the other one lacks, says something else however many words they share.
+const NUMBER = /[0-9०-९]+(?:[.,][0-9०-९]+)*|\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|twenty|hundred|thousand|lakh|crore|million|billion)\b/g;
+const NEGATION = /\b(?:not|no|never|without|nahi|nahin|bina)\b|n['’]t\b|नहीं|नही|बिना/;
+const numbersOf = (text) => (text.match(NUMBER) ?? []).map((n) => n.replace(/,/g, '')).sort().join(' ');
 const same = (a, b) => {
   const x = str(a).toLowerCase();
   const y = str(b).toLowerCase();
+  if (numbersOf(x) !== numbersOf(y) || NEGATION.test(x) !== NEGATION.test(y)) return false;
   return x === y || x.startsWith(y) || y.startsWith(x) || sameStory(words(x), words(y));
 };
 
