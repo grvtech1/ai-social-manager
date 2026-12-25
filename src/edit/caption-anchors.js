@@ -23,14 +23,18 @@ const LINE_SLACK = 0.02;
 /** The point whose kept line holds this moment of the clip, or null (a pause between lines belongs to none). */
 const sceneAt = (clip, t) => clip.lines.find((l) => t >= l.start - LINE_SLACK && t <= l.end + LINE_SLACK)?.sceneId ?? null;
 
-/** The pieces of [from, to) of a take (transcript clock) the clip keeps and that hold a kept word, each with its point. */
+/** The pieces of [from, to) of a take (transcript clock) the clip keeps and that hold a kept word, on the output clock. */
 function keptPieces(map, clip, takeId, from, to) {
   const shift = clip.shifts?.[takeId] ?? 0;
   return map.spanToOutput(takeId, from + shift, to + shift)
-    .filter((p) => p.to > clip.segments[p.part].wordsIn + EPS && p.from < clip.segments[p.part].wordsOut - EPS)
-    .map((p) => ({ ...p, sceneId: sceneAt(clip, (p.start + p.end) / 2) }))
-    .filter((p) => p.sceneId !== null);
+    .filter((p) => p.to > clip.segments[p.part].wordsIn + EPS && p.from < clip.segments[p.part].wordsOut - EPS);
 }
+/** What of those pieces plays in the lines of one point: a part of the clip can run on from one point into the next. */
+const withinPoint = (clip, sceneId, pieces) => pieces.flatMap((p) => clip.lines.filter((l) => l.sceneId === sceneId).flatMap((l) => {
+  const start = p.start >= l.start - LINE_SLACK ? p.start : l.start;
+  const end = p.end <= l.end + LINE_SLACK ? p.end : l.end;
+  return end > start + EPS ? [{ start, end }] : [];
+})).sort((a, b) => a.start - b.start);
 /** Whether the clip can place a cue: cut clip and the lines of the join. */
 export const canPlace = (clip) => hasGeometry(clip) && Array.isArray(clip.lines) && clip.lines.every((l) => typeof l.sceneId === 'string' && Number.isFinite(l.start) && Number.isFinite(l.end));
 
@@ -42,7 +46,8 @@ function wordsUnder(cue, clip, wordsByTake, map) {
       if (!Number.isFinite(w.start) || !Number.isFinite(w.end) || !String(w.text ?? '').trim()) return;
       for (const p of keptPieces(map, clip, takeId, w.start, w.end)) {
         const middle = (p.start + p.end) / 2;
-        if (middle >= cue.start - EPS && middle < cue.end - EPS) found.push({ takeId, index, sceneId: p.sceneId, start: p.start, end: p.end, est: Boolean(w.est), text: w.text });
+        const sceneId = sceneAt(clip, middle);
+        if (sceneId !== null && middle >= cue.start - EPS && middle < cue.end - EPS) found.push({ takeId, index, sceneId, start: p.start, end: p.end, est: Boolean(w.est), text: w.text });
       }
     });
   }
@@ -73,7 +78,7 @@ export function anchorCue(cue, { clip, wordsByTake = {} } = {}) {
 
 /** The output times of one anchor on this clip: { start, end } or null when none of its words is in that point any more. */
 export function placeAnchor(anchor, clip, map = timelineMap(clip)) {
-  const pieces = keptPieces(map, clip, anchor.takeId, anchor.from, anchor.to).filter((p) => p.sceneId === anchor.sceneId);
+  const pieces = withinPoint(clip, anchor.sceneId, keptPieces(map, clip, anchor.takeId, anchor.from, anchor.to));
   if (!pieces.length) return null;
   const total = clip.segments.reduce((t, s) => t + s.frames, 0) / FPS;
   const start = Math.max(0, pieces[0].start + anchor.lead);

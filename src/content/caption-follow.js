@@ -167,3 +167,14 @@ export function followedLineWords(pkg, sceneId) {
   flag(copy, (c) => c.anchor?.sceneId === sceneId, (c) => `The words of this line changed. Check the caption ${quote(c.text)}.`);
   return copy;
 }
+
+/**
+ * Stretches of a take (transcript clock) are left out of the video (a line left out, an excluded range, a trim): a caption
+ * that stood only on those words is hidden by the projection; one that loses only some of its words is marked and named.
+ */
+export function followLeftOut(pkg, takeId, ranges) {
+  const touched = (a) => ranges.some((r) => r.to > a.from + SAME_TIME && r.from < a.to - SAME_TIME);
+  const whole = (a) => ranges.some((r) => r.from <= a.from + SAME_TIME && r.to >= a.to - SAME_TIME);
+  flag(pkg, (c) => c.anchor?.takeId === takeId && touched(c.anchor) && !whole(c.anchor),
+    (c) => `Some words of the caption ${quote(c.text)} were left out of the video. Check its text.`);
+}

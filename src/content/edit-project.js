@@ -2,7 +2,7 @@
 import { z } from 'zod';
 import { decideLine } from './story-plan.js';
 import { INSERT_LOOKS, captionCueInput, packageSchema, validatePackage } from './package-schema.js';
-import { anchorSaved, assertCuesFollow, followDuplicate, followLineTake, followRemoved, followSplit, followWordCut } from './caption-follow.js';
+import { anchorSaved, assertCuesFollow, followDuplicate, followLeftOut, followLineTake, followRemoved, followSplit, followWordCut } from './caption-follow.js';
 import { applyWordCut } from './edit-words.js';
 import { assertNoInsertOnLine, clearInsert, setInsert } from './edit-inserts.js';
 import { canonicalJson } from '../core/util.js';
@@ -168,7 +168,11 @@ export function applyEditorCommand(project, input, context = {}) {
     }
     case 'line.decision':
       if (command.decision) assertNoInsertOnLine(pkg, command.lineId);
-      pkg.takePlan = decideLine(plan(pkg), command.lineId, command.decision);
+      {
+        const was = plan(pkg).lines?.find((l) => l.id === command.lineId);
+        pkg.takePlan = decideLine(plan(pkg), command.lineId, command.decision);
+        if (command.decision && was?.status === 'kept' && was.takeId) followLeftOut(pkg, was.takeId, [{ from: was.start, to: was.end }]);
+      }
       break;
     case 'take.switch': {
       const p = plan(pkg);
@@ -222,6 +226,7 @@ export function applyEditorCommand(project, input, context = {}) {
         else merged.push(r);
       }
       p.takeExcludes = [...(p.takeExcludes ?? []).filter(x => x.takeId !== command.takeId), { takeId: command.takeId, ranges: merged }];
+      followLeftOut(pkg, command.takeId, merged);
       break;
     }
     case 'pace.set': plan(pkg).speed = command.speed; break;
@@ -422,6 +427,7 @@ export function applyEditorCommand(project, input, context = {}) {
         }
       }
       p.takeExcludes = [...(p.takeExcludes ?? []).filter(x => x.takeId !== trimTakeId), { takeId: trimTakeId, ranges: merged }];
+      followLeftOut(pkg, trimTakeId, [{ from, to }]);
       break;
     }
   }

@@ -5,6 +5,10 @@ import { freshDb, settingsFor } from './helpers.js';
 import { planStoryJoin, storyPlan } from '../src/content/story-plan.js';
 import { applyEditorCommand } from '../src/content/edit-project.js';
 import { timelineMap } from '../src/edit/timeline-map.js';
+import { projectCues } from '../src/edit/caption-anchors.js';
+import assert from 'node:assert/strict';
+import { addVersion, createContentItem, currentVersion } from '../src/content/store.js';
+import { nowIso } from '../src/core/util.js';
 
 export const TAKE = 'tk_rec';
 export const FPS = 30;
@@ -61,12 +65,17 @@ export function openDb(name = 'caption-anchors') { shared = freshDb(name); retur
 export function closeDb() { shared = null; } // helpers.js closes every fixture database after the file
 
 /** The join of a package as the app plans it: { edit, geometry, clip, map } (clip = geometry + the lines: what the joined clip keeps). */
+/** A second take that says only the line "Today OpenAI released another model for everyone." (for take changes), 10 s on. */
+export const TAKE_B = 'tk_b';
+export const WORDS_B = ['Today', 'OpenAI', 'released', 'another', 'model', 'for', 'everyone.'].map((text, i) => ({ text, start: 1 + i * 0.4, end: 1.3 + i * 0.4 }));
+export const SECONDS_B = 6;
+const usesB = (pkg) => (pkg.takePlan?.lineChoices ?? []).some((c) => c.takeId === TAKE_B);
 export async function planJoin(pkg) {
   const db = shared ?? openDb();
   const settings = settingsFor(db);
-  const takeRows = { [TAKE]: { id: TAKE, path: `${TAKE}.mp4`, original_name: 'rec.mp4', meta: { takeLook: { seconds: SECONDS } } } };
-  const lv = levels();
-  const result = await planStoryJoin({ db, settings, pkg, takeRows, transcriptOf: () => ({ words: WORDS }), levelsOf: async () => lv, shiftOf: async () => 0 });
+  const takeRows = { [TAKE]: { id: TAKE, path: `${TAKE}.mp4`, original_name: 'rec.mp4', meta: { takeLook: { seconds: SECONDS } } }, ...(usesB(pkg) ? { [TAKE_B]: { id: TAKE_B, path: `${TAKE_B}.mp4`, original_name: 'b.mp4', meta: { takeLook: { seconds: SECONDS_B } } } } : {}) };
+  const wordsOf = (t) => (t.id === TAKE_B ? WORDS_B : WORDS);
+  const result = await planStoryJoin({ db, settings, pkg, takeRows, transcriptOf: (t) => ({ words: wordsOf(t) }), levelsOf: async (file) => (file.startsWith(TAKE_B) ? levels(WORDS_B, SECONDS_B) : levels()), shiftOf: async () => 0 });
   return { ...result, clip: { ...result.geometry, lines: result.edit.lines }, map: timelineMap(result.geometry) };
 }
 
@@ -108,3 +117,53 @@ export function joinedMeta(plan, extra = {}) {
     },
   };
 }
+
+/** A video in a fresh database: the synthetic recording joined into 'ast_joined', both takes with their saved words. */
+export async function seedVideo(name = 'caption-anchors-video') {
+  const db = freshDb(name);
+  settingsFor(db);
+  const item = createContentItem(db, { title: 'Anchors', series: 'ai-in-30', pillar: 'tutorial' });
+  const pkg = { ...makePackage(), presenter: { mode: 'camera', assetId: 'ast_joined', focusY: 0.4 } };
+  const plan = await planJoin(pkg);
+  const put = (id, kind, meta) => db.run('INSERT INTO assets (id,kind,path,original_name,sha256,origin,usage_rights,content_id,created_at,meta_json) VALUES (?,?,?,?,?,?,?,?,?,?)', id, kind, `${id}.mp4`, `${id}.mp4`, `hash-${id}`, 'user_upload', 'owned', item.id, nowIso(), JSON.stringify(meta));
+  put('ast_joined', 'presenter_video', joinedMeta(plan));
+  put(TAKE, 'take_video', { takeLook: { seconds: SECONDS }, transcript: { source: 'fixture', method: 'manual', clock: 'file', words: WORDS } });
+  put(TAKE_B, 'take_video', { takeLook: { seconds: SECONDS_B }, transcript: { source: 'fixture', method: 'manual', clock: 'file', words: WORDS_B } });
+  addVersion(db, item.id, pkg, { createdBy: 'test' });
+  return { db, item, plan, version: currentVersion(db, item.id) };
+}
+
+/** The joined clip's own account of where it plays a word (edit.words: placed by the join, not by the timeline map). */
+export function oracle(plan, anchor, wordsOfTake) {
+  const lines = plan.edit.lines.filter((l) => l.sceneId === anchor.sceneId);
+  const inScene = (w) => lines.some((l) => (w.start + w.end) / 2 >= l.start - 0.02 && (w.start + w.end) / 2 <= l.end + 0.02);
+  const span = wordsOfTake.slice(anchor.firstWord, anchor.lastWord + 1).map((w) => w.text);
+  const found = plan.edit.words.filter((w) => inScene(w) && span.includes(w.text)).sort((a, b) => a.start - b.start);
+  return found.length ? { start: found[0].start + anchor.lead, end: found.at(-1).end + anchor.lag, count: found.length } : null;
+}
+export const wordsOfTake = (takeId) => (takeId === TAKE_B ? WORDS_B : WORDS);
+
+/** Every anchored cue of a package against the join of that package. Returns the number of cues checked on their word. */
+export async function assertCuesStandOnWords(pkg, label) {
+  const cues = pkg.editSettings?.captions?.cues ?? [];
+  const plan = await planJoin(pkg);
+  const { cues: placed, hidden } = projectCues(cues, plan.clip);
+  const reviewed = new Set((pkg.editNotes ?? []).filter((n) => n.code === 'caption_review').map((n) => n.message));
+  let checked = 0;
+  for (const cue of cues.filter((c) => c.anchor)) {
+    const named = cue.anchor.review === true && [...reviewed].some((m) => m.includes(`"${cue.text}"`));
+    if (cue.anchor.review) assert.ok(named, `${label}: a cue marked for review is named in a note (${cue.text})`);
+    const want = oracle(plan, cue.anchor, wordsOfTake(cue.anchor.takeId));
+    if (want && !cue.anchor.review) assert.equal(want.count, cue.anchor.lastWord - cue.anchor.firstWord + 1, `${label}: ${cue.text} lost some of its words and is not marked`);
+    const got = placed.find((c) => c.id === cue.id);
+    if (!want) { assert.ok(named || hidden.some((h) => h.id === cue.id), `${label}: ${cue.text} lost its words`); assert.equal(got, undefined, `${label}: a cue with no words is not drawn`); continue; }
+    assert.ok(got, `${label}: ${cue.text} is drawn`);
+    if (named) continue; // marked and named: it may be on part of its words
+    checked += 1;
+    assert.ok(Math.abs(got.start - want.start) <= FRAME, `${label}: ${cue.text} starts ${got.start}, its word is at ${want.start}`);
+    assert.ok(Math.abs(got.end - want.end) <= FRAME, `${label}: ${cue.text} ends ${got.end}, its word ends at ${want.end}`);
+  }
+  assert.equal(placed.every((c, i) => i === 0 || c.start >= placed[i - 1].end - 1e-9), true, `${label}: no two cues overlap`);
+  return checked;
+}
+
