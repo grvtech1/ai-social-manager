@@ -98,6 +98,7 @@ export const PIC = Object.freeze({
     notReady: 'Not ready.',
     single: 'A single picture is not a carousel. Post it yourself, or make a carousel of 2 or more pictures.',
     byHand: 'You post this one yourself.',
+    pickOne: 'Turn on a place to post to.',
   }),
   ask: Object.freeze({
     postTitle: 'Post to {names} now?',
