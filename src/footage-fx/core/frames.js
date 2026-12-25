@@ -12,3 +12,16 @@ export function wordFrames({ start, end }) {
 /** Whether two ranges { startFrame, frames } share a frame. */
 export const overlaps = (a, b) => a.startFrame < b.startFrame + b.frames && b.startFrame < a.startFrame + a.frames;
 export const holds = (range, frame) => frame >= range.startFrame && frame < range.startFrame + range.frames;
+
+/** The frame of the video that input `role` of a part shows on part frame k: its real frames, then the last (or first) held. */
+export function sourceFrame(part, role, k) {
+  const { first, count } = part.inputs[role];
+  return Math.min(first + count - 1, Math.max(first, part.startFrame + k));
+}
+
+/** The frame on which a word is stressed: as measured (`word.stress`, seconds), else a third into the word, at most 5 frames. */
+export function stressFrame(word) {
+  const { start, end } = wordFrames(word);
+  if (word.stress === undefined) return start + Math.min(5, Math.round((end - start) * 0.35));
+  return Math.min(end - 1, Math.max(start, frameAt(word.stress)));
+}

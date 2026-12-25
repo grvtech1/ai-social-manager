@@ -1,60 +1,38 @@
-// The one entry of the footage-effects engine. It plans, it runs nothing, and it imports nothing of the app.
+// The entry of the footage-effects engine for Node. It plans, it runs nothing, and it imports nothing of the app.
 //
 // planFootage({ clip, words, effects, face, busy }) -> { parts, sounds, notes }
 //   clip    { frames, presenter = true, cuts: [frame], zooms: [{ startFrame, frames, scale }], pages: [{ startFrame, frames }],
-//             splits: [{ startFrame, frames }], soundFrames: [frame] } of the finished video. cuts = first frame of a new
-//             picture; zooms = the automatic zoom already in the presenter picture; pages = full-screen pages.
-//   words   [{ takeId, index, sceneId, start, end }] as the video plays them, in seconds (placeWords' result).
-//   effects editSettings.effects.   face { x, y } fractions of the picture.   busy [{ what, startFrame, frames }].
-//   parts   [{ id, effect, hook, startFrame, frames, steps: [{ tool: 'ffmpeg', graph }], change?, hardEdge? }]
-//   sounds  [{ id, frame, name }]   notes [{ id, effect, drawn, message, nearestCut? }]
-import { wordFrames } from './frames.js';
+//             splits: [{ startFrame, frames }], soundFrames: [frame], grain? } of the finished video. cuts = first frame of a
+//             new picture; zooms = the automatic zoom already in the presenter picture; pages = full-screen pages;
+//             grain = noise of the camera picture (standard deviation, 0..1).
+//   words   [{ takeId, index, sceneId, start, end, stress? }] as the video plays them, in seconds (placeWords' result).
+//   effects editSettings.effects.   face { x, y } where his eyes are, fractions of the picture.
+//   busy    [{ what, startFrame, frames }] things on screen that no effect may cover.
+//   sounds  [{ id, cue, frame, level }]   notes [{ id, effect, drawn, message, nearestCut? }]
+//
+// PART: one scene, drawn by runtime/ in the browser. All frames are whole frames of the video at 30 a second.
+//   { id,                  the effects in it, joined with '+'
+//     hook,                'under': laid on the presenter picture, under the cards. 'over': laid on the joined picture.
+//     startFrame, frames,  part frame k (0..frames-1) is laid on video frame startFrame + k
+//     inputs,              pictures by role, never a path: { a, b? } each { role, first, count, holdLast | holdFirst }.
+//                          On part frame k an input shows video frame sourceFrame(part, 'a' | 'b', k) of its role's
+//                          picture: startFrame + k, kept inside first .. first + count - 1.
+//     scene,               plain JSON, read only by the runtime
+//     moments,             the most moments one frame may be drawn at (fewer when it moves slowly, 1 when still)
+//     sounds,              [{ cue, frame, level }] frame = frame of the video
+//     notes }              sentences about this part
+//
+// Worked example. clip { frames: 450, cuts: [300] }, one Zoom in on a word from 3.0 s to 3.2 s and one Whip on a word at
+// 9.9 s (test/footage-fx-plan.test.js holds it) gives these two parts (scenes left out):
+//   { id: 'fx1', hook: 'under', startFrame: 82, frames: 48, moments: 32, sounds: [], notes: [],
+//     inputs: { a: { role: 'presenter', first: 82, count: 48, holdLast: false } } }
+//   { id: 'fx2', hook: 'over', startFrame: 294, frames: 12, moments: 64, sounds: [{ cue: 'whoosh', frame: 300, level: 1 }],
+//     notes: [], inputs: { a: { role: 'joined', first: 294, count: 6, holdLast: true },
+//                          b: { role: 'joined', first: 300, count: 6, holdFirst: true } } }
+import { planFootage as plan } from './core/plan.js';
 import { EFFECTS } from './registry.js';
-import { PICK_AGAIN, WORDS_CUT, noPlace, oneSoundAtATime, refusal, warnings } from './rules.js';
 
+export { sourceFrame } from './core/frames.js';
 export { ENGINE_VERSION } from './version.js';
 
-const FACE = Object.freeze({ x: 0.5, y: 0.4 });
-
-/** The frames the effect's words cover in this video, or null when none of them is played in its point. */
-function spanOf(anchor, words) {
-  const mine = words.filter((w) => w.takeId === anchor.takeId && w.sceneId === anchor.sceneId && w.index >= anchor.firstWord && w.index <= anchor.lastWord).map(wordFrames);
-  return mine.length ? { start: Math.min(...mine.map((f) => f.start)), end: Math.max(...mine.map((f) => f.end)) } : null;
-}
-
-/** One effect alone: { part } or { refuse, nearestCut? }. */
-function planOne(effect, { clip, words, face }) {
-  const def = EFFECTS[effect.effect];
-  if (!def) return { refuse: 'This app does not know this effect, so it is not drawn.' };
-  if (!clip.presenter) return { refuse: 'This video has no presenter picture, so the effect is not drawn.' };
-  if (!words.length) return { refuse: 'This clip has no word timing, so the effect is not drawn.' };
-  const span = spanOf(effect.anchor, words);
-  if (!span) return { refuse: effect.anchor.review && effect.anchor.why === PICK_AGAIN ? PICK_AGAIN : WORDS_CUT };
-  const blocked = noPlace(def.hook, span.start, clip);
-  if (blocked) return { refuse: blocked };
-  const params = { ...def.defaults, ...effect.params };
-  const planned = def.plan({ params, span, clip, face });
-  if (planned.refuse) return planned;
-  return { part: { ...planned, id: effect.id, effect: effect.effect, hook: def.hook, big: def.big(params), sounds: def.sounds(planned) } };
-}
-
-const asPart = ({ id, effect, hook, startFrame, frames, graph, change, hardEdge }) => ({
-  id, effect, hook, startFrame, frames, steps: [{ tool: 'ffmpeg', graph }], ...(change === undefined ? {} : { change, hardEdge }),
-});
-const noteOf = ({ id, effect }, drawn, message, extra = {}) => ({ id, effect, drawn, message, ...extra });
-
-export function planFootage({ clip, words, effects = [], face = FACE, busy = [] }) {
-  const facts = { presenter: true, cuts: [], zooms: [], pages: [], splits: [], soundFrames: [], ...clip };
-  const planned = effects.map((effect) => ({ effect, ...planOne(effect, { clip: facts, words, face }) }));
-  const notes = planned.filter((p) => p.refuse).map((p) => noteOf(p.effect, false, p.refuse, p.nearestCut === undefined ? {} : { nearestCut: p.nearestCut }));
-  const drawn = [];
-  for (const part of planned.flatMap((p) => (p.part ? [p.part] : [])).sort((a, b) => a.startFrame - b.startFrame)) {
-    const why = refusal(part, { drawn, clip: facts, busy });
-    if (why) notes.push(noteOf(part, false, why));
-    else drawn.push(part);
-  }
-  notes.push(...drawn.filter((p) => p.note).map((p) => noteOf(p, true, p.note)));
-  notes.push(...warnings(drawn, busy).map((w) => noteOf(drawn.find((p) => p.id === w.id), true, w.message)));
-  const sounds = oneSoundAtATime(drawn.flatMap((p) => p.sounds.map((s) => ({ id: p.id, ...s }))), facts.soundFrames);
-  return { parts: drawn.map(asPart), sounds, notes };
-}
+export const planFootage = (input) => plan(input, EFFECTS);
