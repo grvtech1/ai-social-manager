@@ -31,6 +31,7 @@ import { pacingView } from './pacing.view.js';
 import { keepFailure, seekTimeFor } from './pacing.model.js';
 import { focusKey, focusTarget, mixCommand, placeCommand } from './controls.model.js';
 import { focusInPlace } from '../../core/focus-in-place.js';
+import { createUploadPart } from './edit.upload.route.js';
 
 const E = STRINGS.edit;
 const ID = /^[\w-]{1,80}$/;
@@ -47,6 +48,8 @@ export async function mount(view, route) {
     return () => {};
   }
   const calls = editApi(api);
+  // The upload before an edit exists (where the recording goes, the key, "a setting changed", what the server did): edit.upload.route.js.
+  const upload = createUploadPart({ calls, id, redraw: () => { if (here() && s?.mode !== 'ready') showStatePage(); }, reload: () => load() });
   const stop = new AbortController();
   let alive = true;
   let root = null;
@@ -139,7 +142,8 @@ export async function mount(view, route) {
   function showStatePage() {
     if (!$('#e-state')) { view.innerHTML = STATE_PAGE; root = view.firstElementChild; }
     drawTop();
-    into('#e-state', statePageView({ mode: s.mode, reason: s.reason, busy: ui.upBusy, say: ui.upSay, bad: ui.upBad, consent: ui.upConsent, id }));
+    into('#e-state', statePageView({ mode: s.mode, id, ...upload.page(s) }));
+    upload.ensure(s);
     if (s.mode === 'waiting' && !poll) poll = setInterval(() => { if (here()) load().catch(() => {}); }, WAIT_POLL_MS);
   }
   function showEdit() {
@@ -408,24 +412,13 @@ export async function mount(view, route) {
   }
 
   function clickState(ev) {
-    if (ev.target.closest('[data-check]')) load().catch((err) => { if (here()) { set({ upSay: fmt(E.loadFailed, { why: why(err) }), upBad: true }); showStatePage(); } });
+    if (upload.click(ev)) return;
+    if (ev.target.closest('[data-check]')) load().catch((err) => { if (here()) upload.fail(fmt(E.loadFailed, { why: why(err) })); });
   }
   view.addEventListener('change', async (ev) => {
     // His tick ("This is me, or I have the person's written consent") is the only source of voice_consent.
     if (ev.target.id === 'e-action-line') { lineActions.focusLine(ev.target.value); return; }
-    if (ev.target.id === 'e-consent') { set({ upConsent: ev.target.checked === true }); showStatePage(); return; }
-    if (ev.target.id !== 'e-file' || !ev.target.files?.[0] || ui.upBusy || !ui.upConsent) return;
-    set({ upBusy: true, upSay: '', upBad: false }); showStatePage();
-    try {
-      await calls.upload(id, ev.target.files[0], { consent: ui.upConsent });
-      set({ upSay: E.uploaded });
-      await load();
-    } catch (err) {
-      set({ upSay: lostReply(err) ? WRITE.unknown : fmt(E.uploadFailed, { why: why(err) }), upBad: true });
-    } finally {
-      set({ upBusy: false, upConsent: false }); // consent is per file: the next file needs a fresh tick
-    }
-    if (here() && s?.mode !== 'ready') showStatePage();
+    upload.change(ev);
   }, { signal: stop.signal });
 
   // ---- keys: Up/Down move between sentences, Space plays (unless a word or button has focus), Ctrl+Z undo, Ctrl+Shift+Z redo ----
