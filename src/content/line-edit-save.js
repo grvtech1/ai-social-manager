@@ -13,6 +13,7 @@ import { saveAndRender } from './presenter-actions.js';
 import { lineVoiceKind, storedVoiceMatches } from './line-edit-voice.js';
 import { HOLD } from './hold-reasons.js';
 import { WORDS_MAX, cleanWords, lineEdited, wordsProblem } from './line-edit.js';
+import { cuesOf, followedLineWords, hasUnanchoredCues } from './caption-follow.js';
 
 const LINE_ID = /^[a-z0-9-]{1,12}$/;
 const NOTE = 'One line changed by hand';
@@ -50,7 +51,7 @@ function assertEditable(db, settings, contentId, version) {
   const kind = lineVoiceKind(db, settings, contentId, pkg, version);
   if (kind === 'baked') throw conflict(FINISHED); // an app render would replace the finished picture and sound
   if (kind === 'own') throw conflict(RECORDING);
-  if (pkg.editSettings?.captions?.cues?.length) throw conflict('Reset custom caption timings before changing the words of a line', 'Do this in Edit.');
+  if (hasUnanchoredCues(pkg)) throw conflict('Reset custom caption timings before changing the words of a line', 'Do this in Edit.');
   return kind;
 }
 
@@ -79,7 +80,8 @@ export function saveLineEdit({ db, settings }, contentId, lineId, body) {
     }
     assertOpen(db, contentId);
     const { approved, posts } = assertConfirmed(db, contentId, b);
-    const { pkg, dropped } = lineEdited(version.package, lineId, words);
+    const { pkg: edited, dropped } = lineEdited(version.package, lineId, words);
+    const pkg = cuesOf(edited).length ? followedLineWords(edited, lineId) : edited; // captions of this line wait for a check: its new voice has new times
     // A stored voice that already says the new words (the old words put back) is found by the render: no need to wait for a new one.
     const waits = kind === 'stored' ? !storedVoiceMatches(db, contentId, pkg, pkg.scenes) : kind === 'animated';
     const saved = waits ? saveAndHold(db, contentId, pkg, HOLD[kind]) : saveAndRender(db, settings, contentId, pkg, NOTE);

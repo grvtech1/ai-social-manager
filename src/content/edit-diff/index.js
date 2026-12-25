@@ -10,6 +10,7 @@ import { invalid } from '../../core/errors.js';
 import { checkContextFits, parseContext } from './context.js';
 import { collectEdits, createNewClock, createOldClock, placeItem } from './clock.js';
 import { round3 } from './shared.js';
+import { hasUnanchoredCues } from '../caption-follow.js';
 import { analyzeScenes, diffOrder } from './order.js';
 import { diffCuts } from './cut.js';
 import { diffCaptionsStyle, diffCaptionsText } from './captions.js';
@@ -40,7 +41,7 @@ export function diffProjects(beforeProject, afterProject, contextInput) {
   const newClock = createNewClock(oldClock, after.scenes.map((s) => s.id), edits);
   const shift = speedLengthShift(before, after, { ratio: oldSpeed / newPace, newPace, takeWords: ctx.takeWords });
   const lengths = { before: oldClock.duration, after: newClock.total == null ? null : round3(newClock.total + shift), complete: structure.adds.length === 0 };
-  const captionsLocked = Boolean(before.editSettings?.captions?.cues?.length || after.editSettings?.captions?.cues?.length);
+  const captionsLocked = [before, after].some((pkg) => hasUnanchoredCues(pkg));
   return [
     ...cuts,
     ...diffOrder(structure, before.scenes, after.scenes, captionsLocked),

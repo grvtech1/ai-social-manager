@@ -2,7 +2,7 @@
 import { z } from 'zod';
 import { decideLine } from './story-plan.js';
 import { INSERT_LOOKS, captionCueInput, packageSchema, validatePackage } from './package-schema.js';
-import { anchorSaved, assertCuesFollow } from './caption-follow.js';
+import { anchorSaved, assertCuesFollow, followDuplicate, followLineTake, followRemoved, followSplit, followWordCut } from './caption-follow.js';
 import { applyWordCut } from './edit-words.js';
 import { assertNoInsertOnLine, clearInsert, setInsert } from './edit-inserts.js';
 import { canonicalJson } from '../core/util.js';
@@ -120,7 +120,7 @@ export function applyEditorCommand(project, input, context = {}) {
   const next = structuredClone(project);
   let pkg = next.package;
   switch (command.type) {
-    case 'words.cut': pkg.takePlan = applyWordCut(plan(pkg), command, { ...context, inserts: pkg.editSettings?.inserts ?? [] }); break;
+    case 'words.cut': pkg.takePlan = applyWordCut(plan(pkg), command, { ...context, inserts: pkg.editSettings?.inserts ?? [] }); followWordCut(pkg, command, context.takeWords); break;
     case 'insert.set': pkg = setInsert(pkg, command, context); break;
     case 'insert.clear': pkg = clearInsert(pkg, command, context); break;
     case 'speed.range':
@@ -150,10 +150,11 @@ export function applyEditorCommand(project, input, context = {}) {
       const used = new Set(pkg.scenes.flatMap(s => s.claimIds));
       pkg.claims = pkg.claims.filter(c => used.has(c.id));
       followScenes(pkg);
+      followRemoved(pkg);
       break;
     }
-    case 'point.split': splitPoint(pkg,command.sceneId,command.wordIndex,context); break;
-    case 'point.duplicate': duplicatePoint(pkg,command.sceneId); break;
+    case 'point.split': { const { sceneIds: [left, right] } = splitPoint(pkg,command.sceneId,command.wordIndex,context); followSplit(pkg, command.sceneId, left, right); break; }
+    case 'point.duplicate': { const { sceneId: copy } = duplicatePoint(pkg,command.sceneId); followDuplicate(pkg, command.sceneId, copy); break; }
     case 'scene.clip': {
       const {assetId,target}=clipSource(pkg,command.sceneId);
       if(context.verifiedClip !== assetId || !(context.clipLimit>0))throw invalid('Measure this source clip before setting its in/out points');
@@ -196,6 +197,7 @@ export function applyEditorCommand(project, input, context = {}) {
       p.lineChoices = [...(p.lineChoices ?? []).filter(c => c.lineId !== target.id),{lineId:target.id,takeId:command.takeId,start:candidate.start,end:candidate.end}];
       p.lines = p.lines.map(l => l.id === target.id ? {...l,takeId:command.takeId,start:candidate.start,end:candidate.end,coverage:candidate.coverage,why:'Chosen in the editor',...(l.status === 'missing' ? {status:'kept'} : {})} : l);
       p.pieces = [];
+      followLineTake(pkg, target, { takeId: command.takeId, firstWord: command.firstWord, words: selected });
       const first = p.lines.find(l => l.sceneId === target.sceneId && l.status === 'kept');
       if (first) p.points = p.points.map(pt => pt.sceneId === target.sceneId ? {...pt,takeId:first.takeId,start:first.start,end:first.end} : pt);
       break;
