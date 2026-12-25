@@ -12,12 +12,12 @@ export default {
   controls: {
     stroke: { kind: 'choice', simple: true, options: { under: 'under', through: 'through' }, start: 'under' },
     colour: { kind: 'choice', simple: true, options: { red: 'red', navy: 'navy', yellow: 'yellow' }, start: 'red' },
-    speed: { kind: 'choice', options: { quick: 4, steady: 7 }, start: 'steady' },
+    speed: { kind: 'choice', options: { quick: 9, steady: 18 }, start: 'steady' },
     sound: { kind: 'toggle', start: false },
   },
   saved: ['stroke'],
   shutter: [0.3, 0.3],
-  // step: frames a word's stroke takes at most; tail: frames it stays after the last word (on a page: as long as the page)
+  // step: frames a stroke as long as a line takes; tail: frames it stays after the last word (on a page: as long as the page)
   tracks: [{ place: 'front', words: '$box.words', each: 'word', step: '$speed', stroke: '$stroke', colour: '$colour', tail: 20 }],
   sound: [{ cue: 'soft-hit', at: 'words.start', level: 0.25 }],
 };

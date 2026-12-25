@@ -5,7 +5,10 @@
 const DEPTH = 2400; // the eye's distance from the desk
 const BACK_WIDTH = 1240;
 const BACK_HEIGHT_MOST = 2600; // more of a tall page than this is never seen, and would not fit a texture
-const COVER = Object.freeze({ top: 220, bottom: 1420 }); // a page tall enough lies from here to there at least
+const COVER = Object.freeze({ top: 220, bottom: 1420 }); // a page shorter than the picture lies from here to there at least
+// A page with rows enough reaches `spare` px past the picture, so its torn edge never shows; `scaled` is the height a whole
+// page is enlarged to for that (more than the picture: a sheet tipped back looks shorter).
+const FILL = Object.freeze({ h: 1920, spare: 30, scaled: 2100 });
 
 /** 3x3 (rows) for a flat sheet: its own centred px -> screen, turned, tipped back and pushed. */
 function sheetToScreen({ x, y, turn, tilt, zoom }) {
@@ -42,7 +45,10 @@ export function onScreen(sheet, pose, [u, v]) {
 
 /** The part of the whole page that lies behind: its scale, and the stretch of a tall page around the passage. */
 function behind(page) {
-  const scale = Math.min(BACK_WIDTH / page.width, 0.9 * page.scale); // never larger than the passage in front
+  const most = 0.9 * page.scale; // never larger than the passage in front
+  const wide = Math.min(BACK_WIDTH / page.width, most);
+  const filling = FILL.scaled / page.height; // the scale at which the whole page just fills the picture
+  const scale = filling > wide && filling <= most ? filling : wide;
   const h = Math.min(page.height, BACK_HEIGHT_MOST / scale);
   const y = Math.min(Math.max(0, page.passage.y + page.passage.h / 2 - h / 2), page.height - h);
   return { scale, y, h, size: { w: page.width * scale, h: h * scale } };
@@ -60,10 +66,18 @@ export function pageAt(page, k) {
   const passageY = (page.passage.y + page.passage.h / 2 - top) * scale;
   const passageX = (page.passage.x + page.passage.w / 2) * scale;
   const slow = 1 + push * share * 0.45;
-  // the passage lies behind itself, but a passage at the top or bottom of a page does not leave half the desk bare
+  // The passage lies behind itself, but no desk shows where the page has rows to cover it: a page with rows enough runs
+  // past the top and the bottom of the picture, a shorter one at least does not leave half the desk bare.
   const half = back.h / 2;
   const aligned = y + (half - passageY) * slow;
-  const centre = back.h < COVER.bottom - COVER.top ? aligned : Math.min(Math.max(aligned, COVER.bottom - half), COVER.top + half);
+  const within = (low, high) => Math.min(Math.max(aligned, low), high);
+  // where the tipped, turned sheet's inner corners lie from its centre
+  const at = (u, v) => onScreen(back, { x: 0, y: 0, turn: -turn * 0.5, tilt, zoom: slow }, [u, v])[1];
+  const low = FILL.h + FILL.spare - Math.min(at(0, back.h), at(back.w, back.h));
+  const high = -FILL.spare - Math.max(at(0, 0), at(back.w, 0));
+  let centre = aligned;
+  if (low <= high) centre = within(low, high);
+  else if (back.h >= COVER.bottom - COVER.top) centre = within(COVER.bottom - half, COVER.top + half);
   const backPose = { x: x + (back.w / 2 - passageX) * 0.4, y: centre, turn: -turn * 0.5, tilt, zoom: slow };
   return {
     sheet: screenToSheet(page.sheet, { x, y, turn, tilt, zoom }),
@@ -142,6 +156,8 @@ vec3 onDesk(vec2 p) {
   vec3 h = uBack * vec3(p, 1.);
   vec2 b = h.xy / h.z;
   vec3 page = mix(texture(uBackTex, b / uBackSize).rgb, vec3(1.), .16) * PAPER * .955 * fibres(b + 900., .03);
+  // where the captions stand (from about 1240 down) a soft veil of paper calms the text behind: a band with no edge
+  page = mix(page, PAPER * .955, .55 * smoothstep(1180., 1300., p.y) * (1. - smoothstep(1540., 1680., p.y)));
   colour = laid(colour, page, b, uBackSize, 9., 21u);
   h = uSheet * vec3(p, 1.);
   vec2 s = h.xy / h.z;

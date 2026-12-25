@@ -3,20 +3,21 @@
 
 export const MOST_STROKES = 40; // 28 words at most, plus a piece for every line a stroke turns on
 const OPACITY = { under: 0.82, through: 0.4 };
+const HAND = 1.7; // how the grown length rises over a stroke's frames (1 = evenly)
 
 export const rgb = (hex) => [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16) / 255);
 
 /**
  * The strokes of these marks as they stand on part frame k: `rects` [x, y, grown width, height] and `tones`
- * [colour, opacity] each. A stroke is already on the paper on its first frame.
+ * [colour, opacity] each. A stroke is already on the paper on its first frame; the hand starts slowly and ends quickly.
  */
 export function strokesAt(marks, k) {
+  const grown = (s) => Math.min(1, Math.max(0, (k - s.at + 1) / s.frames)) ** HAND;
   const rects = new Float32Array(MOST_STROKES * 4);
   const tones = new Float32Array(MOST_STROKES * 4);
   const all = marks.flatMap((mark) => mark.segments.map((s) => ({ ...s, tone: [...rgb(mark.colour), OPACITY[mark.stroke]] })));
   all.slice(0, MOST_STROKES).forEach((s, i) => {
-    const share = Math.min(1, Math.max(0, (k - s.at + 1) / s.frames));
-    rects.set([s.x, s.y, s.w * share, s.h], i * 4);
+    rects.set([s.x, s.y, s.w * grown(s), s.h], i * 4);
     tones.set(s.tone, i * 4);
   });
   return { rects, tones };
