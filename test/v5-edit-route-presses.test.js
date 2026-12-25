@@ -157,11 +157,11 @@ test('Reset asks first: the question names the loss, Cancel sends nothing, only 
   assert.equal(p.shown('#e-dialog'), '');
 });
 
-test('the Reset question counts his own cuts and every other change of the draft', async (t) => {
-  const history = [step('words.cut'), step('words.cut'), step('words.cut'), step('insert.set'), step('words.cut', { kind: 'ai-pass' }), step('words.cut', { applied: false })];
+test('the Reset question counts the cuts in the draft now (not the steps that made them) and says when other changes would go too', async (t) => {
+  const history = [step('words.cut'), step('words.cut'), step('insert.set'), step('words.cut', { applied: false })];
   const p = await open(t, { editor: { dirty: true, stale: false, history } });
   await p.click({ reset: '' });
-  assert.match(p.shown('#e-dialog'), /removes 3 cuts and 2 other changes\./);
+  assert.match(p.shown('#e-dialog'), /removes the changes you made\./, 'no cut is in the draft: no number is named');
 });
 
 test('a double press on the yes sends one reset', async (t) => {
@@ -175,12 +175,12 @@ test('a double press on the yes sends one reset', async (t) => {
 test('a change the server refuses shows "Could not save" with Retry; Retry sends the same change on the newest rev, and the chip then says where it is', async (t) => {
   const p = await open(t);
   p.refuseWrites(422, { code: 'validation_failed', message: 'The draft is full' });
-  await p.click({ mix: 'voice-up' });
+  await p.click({ w: '3' });
   assert.match(p.text('#e-alert'), /Could not save\. Your last change is not kept\./);
   assert.match(p.shown('#e-sacts'), /data-retry/);
   p.allowWrites();
   await p.click({ retry: '' });
-  assert.deepEqual(p.writes.map((w) => w.body.command.voiceDb), [2, 2], 'the same change twice: the first refused, the second saved');
+  assert.deepEqual(p.writes.map((w) => w.body.command.ranges[0].firstWord), [3, 3], 'the same change twice: the first refused, the second saved');
   assert.doesNotMatch(p.shown('#e-sacts'), /data-retry/);
   assert.equal(p.text('#e-alert'), '');
   assert.match(p.text('#e-status'), /Saved in your draft\. Not in your video yet\./);
@@ -189,7 +189,7 @@ test('a change the server refuses shows "Could not save" with Retry; Retry sends
 test('two presses of Retry send the change once', async (t) => {
   const p = await open(t);
   p.refuseWrites(422, { code: 'validation_failed', message: 'The draft is full' });
-  await p.click({ mix: 'voice-up' });
+  await p.click({ w: '3' });
   p.allowWrites();
   p.hold();
   await p.click({ retry: '' });

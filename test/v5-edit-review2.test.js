@@ -134,3 +134,21 @@ test('pressing Clean up in the More menu puts the menu away', async (t) => {
   await p.click({}, { id: 'e-cleanup' });
   assert.doesNotMatch(p.shown('#e-head'), /<details class="emore" open/);
 });
+
+test('a menu he just opened stays open when the page is drawn before its toggle event has arrived', async (t) => {
+  const p = await open(t);
+  p.node('.efold').open = true; // opened on the page; the `toggle` event comes a moment later
+  await p.click(word(3)); // a cut draws the side again
+  assert.match(p.shown('#e-fold'), /<details class="efold" open/);
+});
+
+test('the Reset question names one cut for one cut in the draft, and a cut put back is not counted', async (t) => {
+  const p = await open(t);
+  await p.click(word(3));
+  await p.click({ reset: '' });
+  assert.match(p.shown('#e-dialog'), /removes 1 cut\./);
+  await p.click({ resetDo: 'cancel' });
+  await p.click(word(3)); // put back
+  await p.click({ reset: '' });
+  assert.doesNotMatch(p.shown('#e-dialog'), /removes \d+ cuts?\b/);
+});

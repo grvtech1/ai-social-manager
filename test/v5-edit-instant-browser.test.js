@@ -446,6 +446,23 @@ describe('v5 Edit: instant and smooth, in the browser', { skip }, () => {
     }
   });
 
+  it('a drag let go off the page ends at the next move without the button: the range stays and does not grow', async () => {
+    await openEdit(ids.talk2);
+    const [a, b, c] = await evalJs('(() => { const ws = [...document.querySelectorAll(".ln:not(.retake):not(.dropped) button.w:not(.cut)")]; return [Number(ws[1].dataset.w), Number(ws[4].dataset.w), Number(ws[9].dataset.w)]; })()');
+    const centre = (i) => evalJs(`(() => { const e = document.querySelector('[data-w="${i}"]'); e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+    const from = await centre(a);
+    await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: from.x, y: from.y, button: 'left', buttons: 1, clickCount: 1 });
+    const mid = await centre(b);
+    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: mid.x, y: mid.y, button: 'left', buttons: 1 });
+    await wait('document.querySelectorAll(".tx .w.sel").length > 0');
+    const marked = await evalJs('document.querySelectorAll(".tx .w.sel").length');
+    const far = await centre(c);
+    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: far.x, y: far.y, button: 'none', buttons: 0 }); // the release happened outside the window
+    assert.equal(await evalJs('document.querySelectorAll(".tx .w.sel").length'), marked, 'it did not grow');
+    await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: far.x, y: far.y, button: 'left', buttons: 0, clickCount: 1 });
+    assert.equal(await evalJs('document.querySelectorAll(".tx .w.sel").length'), marked, 'and the release changed nothing');
+  });
+
   it('a drag over words selects them; the bar says "Cut N words"; one press is one command; one Undo takes all back', async () => {
     await openEdit(ids.talk2);
     const cutBefore = await evalJs('document.querySelectorAll(".tx .w.cut").length');
@@ -453,9 +470,9 @@ describe('v5 Edit: instant and smooth, in the browser', { skip }, () => {
     const [a, b] = await evalJs('(() => { const ws = [...document.querySelectorAll(".ln:not(.retake):not(.dropped) button.w:not(.cut)")]; return [Number(ws[1].dataset.w), Number(ws[5].dataset.w)]; })()');
     const centre = (i) => evalJs(`(() => { const e = document.querySelector('[data-w="${i}"]'); e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
     const from = await centre(a);
-    await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: from.x, y: from.y, button: 'left', clickCount: 1 });
+    await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: from.x, y: from.y, button: 'left', buttons: 1, clickCount: 1 });
     const to = await centre(b);
-    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: to.x, y: to.y, button: 'left' });
+    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: to.x, y: to.y, button: 'left', buttons: 1 });
     await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: to.x, y: to.y, button: 'left', clickCount: 1 });
     await wait('document.querySelector(".esel") !== null');
     const said = await evalJs('document.querySelector(".esel [data-sel=apply]").textContent.trim()');

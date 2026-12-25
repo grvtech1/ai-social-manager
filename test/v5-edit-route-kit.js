@@ -188,6 +188,8 @@ export async function open(t, over = {}) {
       return taken;
     },
     /** The "Captions and sound" fold-out is opened or closed by him (the `toggle` event does not bubble: the route listens in the capture phase). */
+    /** The element the route finds for a selector (the stand-in keeps one per selector). */
+    node: (sel) => view.querySelector(sel),
     toggleMore: async (open) => { view.emit('toggle', { target: { classList: { contains: (c) => c === 'emore' }, open } }); await settle(); },
     toggleFold: async (open) => { view.emit('toggle', { target: { classList: { contains: (c) => c === 'efold' }, open } }); await settle(); },
     ctrlZ: async ({ shift = false, repeat = false } = {}) => {

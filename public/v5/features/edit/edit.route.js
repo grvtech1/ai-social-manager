@@ -110,8 +110,16 @@ export async function mount(view, route) {
   };
   // The top row (with the status chip's persistent nodes) is drawn once; after that only the chip's nodes that differ are written.
   const chip = () => chipOf({ saving: ui.saving, ...failureOf(ui.fails), unsure: ui.unsure, dirty: s.draft.dirty, stale: s.draft.stale });
+  // The fold-out and More are native <details>: when one is drawn again its open state is read from the page first. The `toggle` event of a press arrives a moment
+  // after it, and a redraw in between (a cut that saves at once) would shut what he just opened.
+  const syncOpen = () => {
+    const fold = $('.efold');
+    const more = $('.emore');
+    const seen = { ...(typeof fold?.open === 'boolean' ? { foldOpen: fold.open } : {}), ...(typeof more?.open === 'boolean' ? { moreOpen: more.open } : {}) };
+    if (Object.entries(seen).some(([k, v]) => ui[k] !== v)) set(seen);
+  };
   const drawTop = () => { if (!paintStatus(view, chip())) into('#e-top', editTopView({ title: s.title, lang: s.lang, status: chip() })); };
-  const drawHead = () => into('#e-head', editHeadView({
+  const drawHead = () => { syncOpen(); into('#e-head', editHeadView({
     canUndo: s.draft.canUndo || pending.length > 0, // a cut waiting to be saved can be undone once it is
     canRedo: s.draft.canRedo && pending.length === 0, // a new change ends the redo
     cleanup: s.cleanup ? { ...s.cleanup, busy: ui.cleanupBusy, unchanged: ui.unchanged } : null,
@@ -121,7 +129,7 @@ export async function mount(view, route) {
     moreOpen: ui.moreOpen,
     stale: s.draft.stale,
     finishedVideo: s.draft.finishedVideo,
-  }));
+  })); };
   const drawBands = () => into('#e-bands', bandsView({ staleWords: ui.staleWords || doc.stale, staleVersion: s.draft.stale, editExists: s.editExists, renderBlock: s.renderBlock, resetBusy: ui.resetBusy }));
   // The Reset question is a native <dialog> opened with showModal(); it is drawn only when it opens or closes (drawing the page again would close it).
   const drawDialog = () => {
@@ -138,7 +146,7 @@ export async function mount(view, route) {
   const chips = () => readiness(platformRows({ ...s.rowsInput, media: { ...s.rowsInput.media, durationS: clock.end } }));
   const controls = () => ({ captions: s.captions, place: s.place, mix: s.mix, sound: s.sound }); // editor 3a + 3b
   // The side of the player: the length and platform chips, and the "Captions and sound" fold-out (it stays open while he works: the route remembers it).
-  const drawMeta = () => { into('#e-pmeta', previewMetaView({ length: lengthText(s.take.seconds, clock.end), chips: chips(), postHref })); into('#e-fold', foldView({ ...controls(), open: ui.foldOpen })); };
+  const drawMeta = () => { syncOpen(); into('#e-pmeta', previewMetaView({ length: lengthText(s.take.seconds, clock.end), chips: chips(), postHref })); into('#e-fold', foldView({ ...controls(), open: ui.foldOpen })); };
   // The player's one Play button follows the state of the player.
   const drawPlay = () => {
     const b = $('#e-vplay');
@@ -635,6 +643,7 @@ export async function mount(view, route) {
     if (d.next) { if (d.next === 'confirm') next(true); else keepEditing(); return; }
     if (t.id === 'e-cleanup') {
       set({ moreOpen: false }); // pressing an entry puts the menu away; the focus goes to its title (the entry is hidden now)
+      $('.emore')?.removeAttribute('open');
       return cleanup()?.finally(() => {
         if (here() && document.activeElement === document.body) $('#e-more')?.focus({ preventScroll: true });
       });
