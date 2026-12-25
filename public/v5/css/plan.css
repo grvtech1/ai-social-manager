@@ -92,7 +92,6 @@
 .pl-tools legend { margin-bottom: 8px; padding: 0; font-weight: 900; }
 .pl-row { display: flex; flex-wrap: wrap; gap: 8px; }
 .pl-tools [aria-pressed="true"] { background: var(--yellow); border-color: var(--ink); box-shadow: 2px 2px 0 var(--ink); }
-.pl-page .btn[aria-disabled="true"] { background: var(--well); border: 1.5px dashed var(--dash); box-shadow: none; color: var(--muted); cursor: not-allowed; transform: none; }
 .pl-tools .btn[aria-disabled="true"][aria-pressed="true"] { border: 1.5px solid var(--ink); background: var(--warn-bg); color: var(--ink); }
 .pl-why { margin-top: 6px; font-size: var(--fs-help); color: var(--muted); }
 .pl-toolsoff { margin-top: 12px; }
