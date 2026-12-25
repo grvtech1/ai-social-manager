@@ -113,3 +113,12 @@
   .pic-main { flex: 1 1 auto; }
   .pic-dlg-acts .btn { flex: 1 1 auto; justify-content: center; }
 }
+
+/* the head, and the rows of where it goes without boxes inside the card */
+.pic-title { font-size: 20px; font-weight: 900; letter-spacing: -.01em; line-height: 1.25; white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
+.pic-top .chip { justify-self: start; }
+.pic-where .pl { padding: 10px 0; border-width: 0 0 1px; border-radius: 0; }
+.pic-where .pl.bad { background: transparent; border-color: var(--line); }
+.pic-where .pl.bad .d { color: var(--warn-ink); font-weight: 700; }
+.pic-post:not(:has(.pic-strip)) { grid-template-columns: minmax(0, 540px) minmax(300px, 1fr); grid-template-areas: "stage side"; }
+@media (max-width: 1100px) { .pic-post:not(:has(.pic-strip)) { grid-template-columns: minmax(0, 540px); grid-template-areas: "stage" "side"; } }
