@@ -13,15 +13,16 @@ const NOTE = (scene) => ({ sceneId: scene.id, kind: 'face', by: 'rules', why: 'Y
  * A scripted video whose storyboard is made. `fullAi`: an AI-voice video (no presenter, the voice made by the app).
  * `approved`: 'none' | 'hash' (approved now) | 'old' (approved before the hash existed). `aiClipsEngine`: for an AI-voice video.
  */
-export function planVideo({ name = 'plan', fullAi = false, aiClipsEngine = null, approved = 'none' } = {}) {
+export function planVideo({ name = 'plan', fullAi = false, aiClipsEngine = null, approved = 'none', settingsPatch = {}, voice = { engine: 'kokoro' }, noFacts = false } = {}) {
   const db = freshDb(name);
-  const settings = settingsFor(db);
+  const settings = settingsFor(db, settingsPatch);
   const item = createContentItem(db, { title: 'Tokens', series: 'ai-in-30', pillar: 'tutorial' });
   const pkg = packageFromIdea(getIdea('token-basics'), settings);
   const storyboard = { madeAt: nowIso(), by: 'rules', approvedAt: null, scenes: pkg.scenes.map(NOTE) };
   const made = {
     ...pkg,
-    ...(fullAi ? { presenter: { mode: 'none', assetId: null }, voice: { engine: 'kokoro' }, fullAi: { voiceEngine: 'kokoro', aiClipsEngine, startedAt: nowIso() } } : {}),
+    ...(noFacts ? { scenes: pkg.scenes.map((s) => ({ ...s, claimIds: [] })) } : {}),
+    ...(fullAi ? { presenter: { mode: 'none', assetId: null }, voice, fullAi: { voiceEngine: 'kokoro', aiClipsEngine, startedAt: nowIso() } } : {}),
     storyboard,
   };
   addVersion(db, item.id, made, { createdBy: 'test' });

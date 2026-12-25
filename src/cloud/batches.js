@@ -10,7 +10,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { paths } from '../config.js';
 import { enqueue } from '../jobs/queue.js';
-import { holdIfWaiting } from '../content/presenter-actions.js';
+import { holdIfWaiting, planHeldFor } from '../content/presenter-actions.js';
+import { currentVersion } from '../content/store.js';
 import { newId, nowIso, parseJson } from '../core/util.js';
 import { AppError, IntegrationError } from '../core/errors.js';
 import { buildCloudBundle, BUNDLE_FILE } from './bundle.js';
@@ -355,7 +356,9 @@ export async function dispatchBatch({ db, secrets, settings, batchId, log = () =
     update(db, batchId, { owner });
     const ids = batch.contentIds.filter((id) => {
       const item = db.get('SELECT state, current_version_id FROM content_items WHERE id = ?', id);
-      return item?.current_version_id && !LOCKED.has(item.state);
+      if (!item?.current_version_id || LOCKED.has(item.state)) return false;
+      // An AI-voice video whose plan changed while the batch waited stays out: his OK on the new plan queues its render again.
+      return !planHeldFor(db, settings, id, currentVersion(db, id).package);
     });
     if (!ids.length) {
       update(db, batchId, { status: 'done', finished_at: nowIso(), result_json: JSON.stringify({ outcomes: [] }) });

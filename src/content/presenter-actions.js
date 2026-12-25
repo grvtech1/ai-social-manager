@@ -17,6 +17,7 @@ import { enqueue } from '../jobs/queue.js';
 import { stockCredit } from '../media/stock.js';
 import { conflict, invalid, notFound } from '../core/errors.js';
 import { parseJson } from '../core/util.js';
+import { getSettings } from '../core/settings.js';
 
 export const CLIP_MODES = new Set(['camera', 'avatar']);
 export const PRESENTER_KIND = { photo: 'presenter_photo', camera: 'presenter_video', avatar: 'avatar_video' };
@@ -45,18 +46,25 @@ export function recordingNeededFor(db, settings, contentId, version) {
 }
 
 /** An AI-voice video whose picture plan is not approved is kept, not rendered: what it waits for, or null. */
-export function holdForPlan(db, contentId, pkg) {
-  if (!planHeld(pkg)) return null;
+export function holdForPlan(db, contentId, pkg, settings = getSettings(db)) {
+  if (!planHeldFor(db, settings, contentId, pkg)) return null;
   db.run('UPDATE content_items SET state_reason = ? WHERE id = ?', `Waiting for ${PLAN_WAIT}`, contentId);
   return PLAN_WAIT;
 }
+
+/** True when the app's own AI voice is what the render uses for this video: not the sound of his clip, not his recording (as render.js reads them). */
+export const usesAppVoice = (db, settings, contentId, pkg) =>
+  !CLIP_MODES.has(presenterMode(pkg)) && voiceFor(settings, pkg).provider !== 'upload' && !hasOwnNarration(db, contentId);
+
+/** An AI-voice video (the app makes its voice) whose picture plan is not approved: it is kept, not made. */
+export const planHeldFor = (db, settings, contentId, pkg) => planHeld(pkg) && usesAppVoice(db, settings, contentId, pkg);
 
 /** Hold a freshly scripted video until your recording arrives (no failed renders), or until its picture plan is approved. */
 export function holdIfWaiting(db, settings, contentId) {
   const pkg = currentVersion(db, contentId).package;
   const wait = waitingFor(db, settings, contentId, pkg);
   if (wait) db.run('UPDATE content_items SET state_reason = ? WHERE id = ?', `Waiting for ${wait}`, contentId);
-  return wait ?? holdForPlan(db, contentId, pkg);
+  return wait ?? holdForPlan(db, contentId, pkg, settings);
 }
 
 /**

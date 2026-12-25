@@ -22,6 +22,13 @@ import { enqueue } from '../jobs/queue.js';
 import { AppError, conflict, invalid, notFound } from '../core/errors.js';
 import { nowIso, parseJson } from '../core/util.js';
 
+const withoutApproval = ({ approvedAt, approvedHash, ...rest }) => ({ ...rest, approvedAt: null });
+const ACTIVE_CLIP_RUN = new Set(['queued', 'uploading', 'processing', 'running', 'importing']);
+const queueRender = (db, contentId, version) => {
+  enqueue(db, { type: 'content.render', payload: { contentId, chain: true }, idempotencyKey: `render:${version.id}`, maxAttempts: 2 });
+  return { queued: 'content.render' };
+};
+
 /**
  * Start the "Poori AI video" pipeline for a scripted item.
  *
@@ -76,6 +83,8 @@ export async function startFullAi(db, settings, secrets, contentId, { voiceEngin
     presenter: { ...(pkg.presenter ?? {}), mode: 'none', assetId: null },
     voice: { engine: voiceEngine },
     fullAi: { voiceEngine, aiClipsEngine: aiClipsEngine ?? null, startedAt: nowIso() },
+    // An older approval was of a video with another voice: the plan is looked at again for this one.
+    ...(pkg.storyboard ? { storyboard: withoutApproval(pkg.storyboard) } : {}),
   };
 
   const nextPkg = withDisclosures(basePkg, disclosurePatch);
@@ -166,10 +175,14 @@ export async function onStoryboardApproved(db, settings, secrets, contentId, log
     try {
       const choices = aiClipChoices(db, settings, contentId);
       const points = (choices.points ?? []).filter((p) => p.suggested && !p.blocked);
-      if (points.length > 0) {
+      const runs = choices.runs ?? [];
+      // Clips already asked for (a run came back, or is on its way): approving again never asks Kaggle for more by itself.
+      if (runs.some((r) => ACTIVE_CLIP_RUN.has(r.status))) return { queued: null, waitingFor: 'the AI clips to come back' };
+      if (runs.length === 0 && points.length > 0) {
         queueAiClips(db, settings, secrets, contentId, points.map((p) => ({ sceneId: p.sceneId, shot: p.shot ?? '' })), { engine: aiClipsEngine });
         return { queued: 'aiclips.dispatch' };
       }
+      if (runs.length > 0) return { ...queueRender(db, contentId, version), withoutClips: points.length };
       const reason = 'AI clips selected, but the storyboard has no eligible illustrative shot. Choose a literal shot, import a clip, or explicitly choose no AI clips.';
       db.run('UPDATE content_items SET state_reason = ? WHERE id = ?', reason, contentId);
       return { queued: null, waitingFor: 'visuals', error: reason };
@@ -188,13 +201,7 @@ export async function onStoryboardApproved(db, settings, secrets, contentId, log
   }
 
   // The creator explicitly chose no AI clips.
-  enqueue(db, {
-    type: 'content.render',
-    payload: { contentId, chain: true },
-    idempotencyKey: `render:${version.id}`,
-    maxAttempts: 2,
-  });
-  return { queued: 'content.render' };
+  return queueRender(db, contentId, version);
 }
 
 /**
