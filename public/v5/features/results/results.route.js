@@ -9,7 +9,8 @@ export function mount(view) {
   let active = true;
   let summary;
   let now;
-  let allClick = () => false; // the clicks of the list of all videos
+  let allClick = () => false; // the clicks of the list of all videos and its comparison
+  let loads = 0; // a number per drawing of the page: an answer meant for an earlier one is dropped
   let pick; // the Hook results choices; undefined until the first click
 
   // A reply that passes the shape check can still hold a value the page cannot draw: then the whole
@@ -28,12 +29,13 @@ export function mount(view) {
   async function load(retry = false) {
     view.setAttribute('aria-busy', 'true');
     view.innerHTML = String(resultsView({}));
+    const stamp = ++loads;
     const state = await loadResults(api);
-    if (!active) return;
+    if (!active || stamp !== loads) return;
     now = Date.now();
     summary = state.summary;
     pick = undefined;
-    allClick = summary ? createAllVideos({ view, posts: summary.posts, draw }) : () => false;
+    allClick = summary ? createAllVideos({ view, posts: summary.posts, draw, api, live: () => active && stamp === loads }) : () => false;
     const markup = draw(() => resultsView(state, now));
     if (markup !== null) view.innerHTML = markup;
     view.removeAttribute('aria-busy');
@@ -60,6 +62,7 @@ export function mount(view) {
 
   function click(event) {
     if (event.target.closest('[data-retry]')) return load(true);
+    if (event.target.closest('form[data-add] [type="submit"]')) event.preventDefault(); // Save runs in the page: the form never submits itself
     if (allClick(event.target)) return;
     const hookChip = event.target.closest('[data-hook]');
     if (hookChip) return hookClick(hookChip);

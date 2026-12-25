@@ -1,4 +1,4 @@
-// Results: every video in one list, and two of them side by side.
+// Results: every video in one list; two of them are compared at the same age (compare.view.js).
 import { html } from '../../core/html.js';
 import { STRINGS, fmt } from '../../strings/en.js';
 import { isHinglish, PLATFORMS } from '../../../v2/features/stats/best-of.js';
@@ -33,26 +33,6 @@ export function pickBarView(picked) {
   return html`<p>${full ? T.two : T.one}</p>
     <div>${full ? html`<button type="button" class="btn k" data-compare>${T.compare}</button>` : ''}
     <button type="button" class="btn" data-unpick>${T.clear}</button></div>`;
-}
-
-function cell(row, side) {
-  const value = row[side];
-  if (value === null) return html`<td>${R.reasons.no_number}</td>`;
-  const shown = row.unit === 'count' ? number(value) : fmt(R[row.unit], { n: number(value) });
-  return html`<td><strong>${shown}</strong>${row.ahead === side ? html` <span class="res-ahead">${T.ahead}</span>` : ''}</td>`;
-}
-
-function platformTable({ platform, trials, rows }, titles) {
-  return html`<table class="res-table"><caption class="res-name res-${platform}">${names[platform]}</caption>
-    <thead><tr><th scope="col">${T.number}</th>${titles.map((t, i) => html`<th scope="col"><span${lang(t)}>${t}</span>${trials[i] ? html` <small>${T.trial}</small>` : ''}</th>`)}</tr></thead>
-    <tbody>${rows.map(row => html`<tr><th scope="row">${T.metrics[row.key]}</th>${cell(row, 'a')}${cell(row, 'b')}</tr>`)}</tbody></table>${trials.includes(true) ? html`<p class="res-note">${T.trialNote}</p>` : ''}`;
-}
-
-export function compareView({ titles, platforms }) {
-  return html`<div class="res-compare"><div class="res-heading"><h3 id="res-compare-title" tabindex="-1">${T.compareTitle}</h3>
-      <button type="button" class="btn" data-unpick>${T.close}</button></div>
-    ${platforms.length ? html`<p class="res-note">${T.sameAge}</p>${platforms.map(p => platformTable(p, titles))}`
-      : html`<p>${titles.map((t, i) => html`${i ? ' · ' : ''}<b${lang(t)}>${t}</b>`)}</p><p class="res-note">${T.noShared}</p>`}</div>`;
 }
 
 /** The whole block. The list, the bar and the comparison are redrawn on their own (all.page.js). */
