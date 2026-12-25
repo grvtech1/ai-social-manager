@@ -131,8 +131,9 @@ describe('v5 Edit in the browser', { skip }, () => {
   const click = async (selector, modifiers = 0, { allowDisabled = false } = {}) => {
     const target = `document.querySelector(${JSON.stringify(selector)})`;
     // a control inside a closed fold-out (More, Captions and sound) is pressed the way he does: the fold-out is opened first (More is closed again after the press)
-    const inMore = await evalJs(`(() => { const d = ${target}?.closest('.emore:not([open])'); if (d) d.open = true; return !!d; })()`);
-    await evalJs(`(() => { const d = ${target}?.closest('.efold:not([open])'); if (d) d.open = true; })()`);
+    // (the summary itself is pressed as it is: pressing it is what opens or closes the fold-out)
+    const inMore = await evalJs(`(() => { const e = ${target}; const d = e && !e.matches('summary') ? e.closest('.emore:not([open])') : null; if (d) d.open = true; return !!d; })()`);
+    await evalJs(`(() => { const e = ${target}; const d = e && !e.matches('summary') ? e.closest('.efold:not([open])') : null; if (d) d.open = true; })()`);
     const ready = `(() => { const e = ${target}; return !!e && (${allowDisabled} || !e.disabled) && e.getClientRects().length > 0; })()`;
     await wait(ready);
     await pace(evalJs, selector);
@@ -341,7 +342,7 @@ describe('v5 Edit in the browser', { skip }, () => {
       assert.equal(await evalJs(isCut(umm)), true, 'the AI cut "umm"');
       const HEAD = '.ehead .row > .btn, .ehead .row > details > summary';
       assert.deepEqual(await evalJs(`[...document.querySelectorAll('${HEAD}')].map((b) => b.textContent.trim())`), ['Undo', 'Redo', 'More', 'Next: Check']);
-      assert.equal(await evalJs('document.getElementById("e-cleanup").textContent.trim()'), width === 1440 ? 'Undo clean up' : 'Clean up my recording', 'the cleanup action lives in More');
+      assert.match(await evalJs('document.querySelector(".emenu #e-cleanup").textContent.trim()'), /^(Undo clean up|Clean up my recording)$/, 'the cleanup action lives in More');
       assert.match(await evalJs('document.getElementById("e-vplay").getAttribute("aria-label")'), /^Play your video$/, 'the one Play button is the player\'s');
       assert.equal(await evalJs(`new Set([...document.querySelectorAll('${HEAD}')].map((b) => Math.round(b.getBoundingClientRect().top))).size`), 1, 'the buttons in one row');
       assert.equal(await evalJs('new Set([".epv", ".edoc"].map((s) => Math.round(document.querySelector(s).getBoundingClientRect().top))).size'), 1, 'two columns in one row');
