@@ -5,7 +5,7 @@ import { html } from '../../core/html.js';
 import { createRedraw } from '../../core/redraw.js';
 import { focusInPlace } from '../../core/focus-in-place.js';
 import { planApi } from './plan.api.js';
-import { planOf, planError } from './plan.model.js';
+import { keptSaid, liveDrafts, planOf, planError } from './plan.model.js';
 import { placeSheet } from './plan.place.js';
 import { planBodyView, planErrorView, planLoadingView, planTopView } from './plan.view.js';
 import { createPlanActions, newPlanWords } from './plan.actions.js';
@@ -34,7 +34,7 @@ export async function mount(view, route) {
     if (gone || !state.model) return;
     const { model, ui, video } = state;
     if (redraw(String(planBodyView(model, { ...ui, id, lang: video.lang })))) placeSheet(body);
-    const said = ui.said?.text || model.note;
+    const said = ui.said?.text || model.warn || model.note;
     if (live.textContent !== said) live.textContent = said;
     view.removeAttribute('aria-busy');
   }
@@ -50,10 +50,12 @@ export async function mount(view, route) {
     try {
       const answer = await calls.read(id);
       if (gone) return false;
-      const before = state.model?.state;
-      set({ answer, model: planOf(answer) });
+      const before = state.model;
+      const model = planOf(answer);
+      // An old line never stays over a new state, and typed words never come back over another card.
+      set({ answer, model, ui: Object.freeze({ ...state.ui, said: keptSaid(state.ui.said, before, model), drafts: Object.freeze(liveDrafts(state.ui.drafts, model)) }) });
       // A plan that was being made has arrived: say so, and that his own picks stayed.
-      if (before === 'making' && !['making', 'failed'].includes(state.model.state) && state.model.ownPicks) set({ ui: Object.freeze({ ...state.ui, said: newPlanWords(state.model.ownPicks) }) });
+      if (before?.state === 'making' && !['making', 'failed'].includes(state.model.state) && state.model.ownPicks) set({ ui: Object.freeze({ ...state.ui, said: newPlanWords(state.model.ownPicks) }) });
       draw();
     } catch (err) {
       if (gone) return false;
@@ -99,7 +101,8 @@ export async function mount(view, route) {
     const box = ev.target.closest('input[data-word]');
     if (!box) return;
     const scene = box.dataset.word;
-    const drafts = Object.freeze({ ...state.ui.drafts, [scene]: Object.freeze({ ...state.ui.drafts[scene], [box.name]: box.value }) });
+    const card = JSON.stringify(state.model?.scenes.find((s) => s.id === scene)?.motion ?? null);
+    const drafts = Object.freeze({ ...state.ui.drafts, [scene]: Object.freeze({ ...state.ui.drafts[scene], '#card': card, [box.name]: box.value }) });
     set({ ui: Object.freeze({ ...state.ui, drafts }) }); // no redraw: the box already shows it
   }, { signal: stop.signal });
   view.addEventListener('keydown', (ev) => {

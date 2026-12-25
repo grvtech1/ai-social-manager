@@ -11,6 +11,8 @@ import { answer, point, page } from './v5-plan-fixture.mjs';
 
 const big = { type: 'big', value: '18 July', sub: 'The last day', word: 'July' };
 const SPEC = { sourceId: 's1', marks: [{ text: 'the proving line', word: 'line' }], stamps: [{ text: 'careful', kind: 'warn' }], type: { field: 0, text: 'hi' }, blurImages: false };
+// SPEC without the spoken words: they belong to the scene the page was timed to.
+const UNTIMED = { ...SPEC, marks: [{ text: 'the proving line' }], stamps: [{ text: 'careful', kind: 'warn' }] };
 const shot = () => ({ ...page(true), marks: ['the proving line'], stamps: ['careful'], click: null, spec: SPEC });
 const plan = (o = {}) => planOf(answer({
   splitOrder: { presenter: 'camera' },
@@ -76,7 +78,7 @@ test('every change names the version the screen showed', async () => {
     ['s2', { tool: 'place', value: 'full' }, ['place', 'c1', 's2', 'full', 'ver_1']],
     ['s2', { tool: 'down' }, ['move', 'c1', 's2', 'down', 'ver_1']],
     ['s1', { tool: 'picture', value: 'rec:ast_rec' }, ['clip', 'c1', { sceneId: 's1', kind: 'recording', assetId: 'ast_rec', versionId: 'ver_1' }]],
-    ['s1', { tool: 'picture', value: 'page:ast_1' }, ['page', 'c1', { sceneId: 's1', assetId: 'ast_1', page: SPEC, show: null, versionId: 'ver_1' }]],
+    ['s1', { tool: 'picture', value: 'page:ast_1' }, ['page', 'c1', { sceneId: 's1', assetId: 'ast_1', page: UNTIMED, show: null, versionId: 'ver_1' }]],
   ]) {
     const s = screen(open);
     await s.press(dataset);
@@ -117,7 +119,7 @@ test('making the plan again asks and says how many of his own picks stay', async
   const model = planOf(answer({ points }));
   assert.equal(model.ownPicks, 2);
   const out = String(planBodyView(model, { id: 'c1', open: null, ask: { kind: 'again', busy: false } }));
-  assert.match(out, /Your own picks for 2 scenes stay\./);
+  assert.match(out, /Your own picks for scenes 1 and 2 stay\./);
   const s = screen(null);
   await s.press({ plan: 'ask-again' });
   assert.equal(s.sent.length, 0);

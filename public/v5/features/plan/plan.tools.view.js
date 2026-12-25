@@ -3,6 +3,7 @@
 import { html } from '../../core/html.js';
 import { fmt } from '../../strings/en.js';
 import { PLAN } from '../../strings/en.plan.js';
+import { listOf } from './plan.model.js';
 import { toolsOf } from './plan.tools.model.js';
 
 const W = PLAN.tools;
@@ -33,19 +34,21 @@ function orderView(order, busy) {
 /** A question: the safe answer first. Its buttons carry a focus name, so the focus lands on them and stays through a redraw. */
 export function askBox(ask, { title, lines, keep, confirm }) {
   const wait = ask.busy ? html` aria-disabled="true"` : '';
-  const answer = (value, words, extra) => html`<button type="button" class="btn sm ${extra} pa-btn" data-plan-ask="${value}" data-focus="ask-${value}"${wait}>${words}</button>`;
-  return html`<section class="confirm pl-ask" role="group" aria-labelledby="pl-ask-h"><b id="pl-ask-h">${title}</b>${lines.filter(Boolean).map((line) => html`<span>${line}</span>`)}<div class="acts">${answer('no', keep, '')}${answer('go', confirm, 'k')}</div></section>`;
+  const shown = lines.filter(Boolean);
+  const about = shown.map((_line, i) => `pl-ask-${i}`).join(' '); // a screen reader hears what a yes starts
+  const answer = (value, words, extra) => html`<button type="button" class="btn sm ${extra} pa-btn" data-plan-ask="${value}" data-focus="ask-${value}" aria-describedby="${about}"${wait}>${words}</button>`;
+  return html`<section class="confirm pl-ask" role="group" aria-labelledby="pl-ask-h" aria-describedby="${about}"><b id="pl-ask-h">${title}</b>${shown.map((line, i) => html`<span id="pl-ask-${i}">${line}</span>`)}<div class="acts">${answer('no', keep, '')}${answer('go', confirm, 'y')}</div></section>`;
 }
 
 /** The question before a scene goes. */
 export const outAskView = (ask, n) => askBox(ask, { title: fmt(PLAN.out.title, { n }), lines: [PLAN.out.lines, PLAN.again.later], keep: PLAN.out.no, confirm: PLAN.out.yes });
 
-const picksLine = (n) => (n === 0 ? PLAN.again.none : n === 1 ? PLAN.again.one : fmt(PLAN.again.many, { n }));
+const picksLine = (scenes) => (scenes.length === 0 ? PLAN.again.none : fmt(scenes.length === 1 ? PLAN.again.one : PLAN.again.many, { n: listOf(scenes) }));
 
 /** "Make the plan again": a small button that asks first, saying how many of his own picks stay. */
 export function againView(model, ui) {
   const offered = model.tools.on && model.state !== 'none';
-  if (ui.ask?.kind === 'again') return html`<div class="pl-again">${askBox(ui.ask, { title: PLAN.again.title, lines: [picksLine(model.ownPicks), PLAN.again.later], keep: PLAN.again.no, confirm: PLAN.again.yes })}</div>`;
+  if (ui.ask?.kind === 'again') return html`<div class="pl-again">${askBox(ui.ask, { title: PLAN.again.title, lines: [picksLine(model.ownScenes), PLAN.again.later], keep: PLAN.again.no, confirm: PLAN.again.yes })}</div>`;
   return offered ? html`<div class="pl-again"><button type="button" class="btn sm" data-plan="ask-again" data-focus="ask-again"${off(ui.busy)}>${PLAN.again.button}</button></div>` : null;
 }
 

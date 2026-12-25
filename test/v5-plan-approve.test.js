@@ -70,7 +70,7 @@ test('a lost reply reads the plan again before a button comes back, and nothing 
 });
 
 test('a plan that changed while he looked says look again', async () => {
-  const stale = Object.assign(new Error('This page shows an older version of the script. Reload.'), { status: 409 });
+  const stale = Object.assign(new Error('This page shows an older version of the script. Reload.'), { status: 409, code: 'plan_outdated' });
   const s = screen({ replies: { approve: stale } });
   await s.press({ plan: 'approve' });
   await s.press({ planAsk: 'go' });

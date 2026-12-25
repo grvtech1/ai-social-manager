@@ -6,12 +6,22 @@ import { fmt } from '../../strings/en.js';
 import { PLAN } from '../../strings/en.plan.js';
 import { lostReply } from '../../core/write-guard.js';
 import { approveError, approveOutcome } from './plan.model.js';
-import { cardFrom, savedPages, toolsOf } from './plan.tools.model.js';
+import { cardFrom, savedPages, toolsOf, unsavedScene } from './plan.tools.model.js';
 
 const why = (err) => [err?.message ?? String(err), err?.hint].filter(Boolean).join(' ');
 const attention = (text) => Object.freeze({ tone: 'attention', text });
 const ok = (text) => Object.freeze({ tone: 'ok', text });
 const OPENER = Object.freeze({ approve: 'main', again: 'ask-again', out: 'tool-out' });
+
+/** A page put on another scene keeps its lines and stamps, not the spoken words of the first scene they were timed to. */
+const untimed = ({ word, ...rest }) => rest;
+const forAnotherScene = (spec) => ({
+  ...spec,
+  ...(spec.marks && { marks: spec.marks.map(untimed) }),
+  ...(spec.stamps && { stamps: spec.stamps.map(untimed) }),
+  ...(spec.type && { type: untimed(spec.type) }),
+  ...(spec.click && { click: untimed(spec.click) }),
+});
 
 export function createPlanActions({ id, calls, load, setUi, focus, get, gone }) {
   const busy = () => get().ui.busy;
@@ -37,14 +47,25 @@ export function createPlanActions({ id, calls, load, setUi, focus, get, gone }) 
     return { error, read };
   }
 
-  const changed = (words = PLAN.saved) => (error) => {
-    if (!error) return ok(words);
+  const changed = (words = PLAN.saved) => (error, answer) => {
+    if (!error) return ok(answer?.unchanged ? PLAN.nothing : words);
+    if (error.code === 'plan_outdated') return attention(PLAN.outdated);
     return attention(lostReply(error) ? PLAN.lost : why(error));
   };
   const approved = (error, answer) => {
     if (!error) return approveOutcome(answer);
     return lostReply(error) ? attention(PLAN.lost) : approveError(error);
   };
+
+  const nothing = () => setUi({ said: ok(PLAN.nothing) });
+  /** Typed words that were not saved: open their scene and say so, instead of approving without them. */
+  function unsaved() {
+    const typed = unsavedScene(model(), get().ui.drafts);
+    if (!typed) return false;
+    setUi({ ask: null, open: typed.id, said: attention(fmt(PLAN.tools.unsaved, { n: typed.n })) });
+    focus('tool-save');
+    return true;
+  }
 
   function ask(kind, extra = {}) {
     if (busy()) return;
@@ -65,6 +86,7 @@ export function createPlanActions({ id, calls, load, setUi, focus, get, gone }) 
       setUi({ ask: null, said: attention(PLAN.outdated) });
       return;
     }
+    if (open.kind === 'approve' && unsaved()) return;
     setUi({ ask: Object.freeze({ ...open, busy: true }) });
     if (open.kind === 'approve') await write(() => calls.approve(id, open.versionId), approved);
     else if (open.kind === 'again') await write(() => calls.make(id, open.versionId), changed(''));
@@ -84,7 +106,7 @@ export function createPlanActions({ id, calls, load, setUi, focus, get, gone }) 
     if (kind === 'card') return () => calls.clip(id, { sceneId: scene.id, kind: 'visual', versionId });
     if (kind === 'rec') return () => calls.clip(id, { sceneId: scene.id, kind: 'recording', assetId, versionId });
     const page = savedPages(model()).find((p) => p.assetId === assetId);
-    return page ? () => calls.page(id, { sceneId: scene.id, assetId, page: page.spec, show, versionId }) : null;
+    return page ? () => calls.page(id, { sceneId: scene.id, assetId, page: forAnotherScene(page.spec), show, versionId }) : null;
   }
 
   function save(scene) {
@@ -92,6 +114,7 @@ export function createPlanActions({ id, calls, load, setUi, focus, get, gone }) 
     if (!tools.words) return;
     const card = cardFrom(scene, tools.words, get().ui.drafts?.[scene.id]);
     if (card.missing) { setUi({ said: attention(PLAN.tools.needWords) }); return; }
+    if (scene.motion && JSON.stringify(card.motion) === JSON.stringify(scene.motion)) { nothing(); return; }
     const show = scene.show === 'face' ? null : scene.show;
     write(() => calls.card(id, { sceneId: scene.id, motion: card.motion, show, versionId: model().versionId }), changed()).then((done) => {
       if (done && !done.error) setUi({ drafts: Object.freeze({ ...get().ui.drafts, [scene.id]: undefined }) });
@@ -106,10 +129,13 @@ export function createPlanActions({ id, calls, load, setUi, focus, get, gone }) 
     if (act === 'save') { save(scene); return; }
     const versionId = model().versionId;
     if (act === 'up' || act === 'down') write(() => calls.move(id, scene.id, act, versionId), changed());
-    else if (act === 'place' && value !== scene.show) write(() => calls.place(id, scene.id, value, versionId), changed());
-    else if (act === 'picture') {
+    else if (act === 'place') {
+      if (value === scene.show) nothing();
+      else write(() => calls.place(id, scene.id, value, versionId), changed());
+    } else if (act === 'picture') {
       const send = picture(scene, value);
       if (send) write(send, changed());
+      else nothing();
     }
   }
 
@@ -121,7 +147,7 @@ export function createPlanActions({ id, calls, load, setUi, focus, get, gone }) 
     if (planAsk) { if (planAsk === 'no') cancel(); else yes(); return; }
     if (act) { tool(act, value); return; }
     const now = model()?.button;
-    if (plan === 'approve') { if (now?.on && !get().ui.ask) ask('approve'); }
+    if (plan === 'approve') { if (now?.on && !now.go && get().ui.ask?.kind !== 'approve' && !unsaved()) ask('approve'); }
     else if (plan === 'ask-again') ask('again');
     else if (plan === 'make') { if (now?.on) write(() => calls.make(id, model().versionId), changed('')); }
     else if (plan === 'looked') write(() => calls.looked(asset), changed('')).then((done) => { if (done) focus('main'); });

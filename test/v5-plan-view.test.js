@@ -60,7 +60,7 @@ test('what approving starts stands directly above the one main button', () => {
 });
 
 test('the question before approving has the safe answer first and takes the button\'s place', () => {
-  const out = draw({}, { ask: { busy: false } });
+  const out = draw({}, { ask: { kind: 'approve', busy: false } });
   assert.ok(out.indexOf('data-plan-ask="no"') < out.indexOf('data-plan-ask="go"'));
   assert.doesNotMatch(out, /data-plan="approve"/);
 });

@@ -54,7 +54,7 @@ function picturesOf(scene, model) {
   const card = model.presenter === 'none' && scene.role !== 'demo'
     ? [{ key: 'card', label: W.sceneCard, url: null, on: scene.kind === 'face' || scene.kind === 'visual' }] : [];
   const pages = savedPages(model).map((p) => ({ key: `page:${p.assetId}`, label: `${W.realPage}: ${p.name}`, url: p.url, on: scene.page?.assetId === p.assetId }));
-  const recordings = model.recordings.map((r) => ({ key: `rec:${r.assetId}`, label: `${W.recording}: ${r.name}`, url: null, on: false }));
+  const recordings = model.recordings.map((r) => ({ key: `rec:${r.assetId}`, label: `${W.recording}: ${r.name}`, url: null, on: scene.recordingId === r.assetId }));
   return Object.freeze([...card, ...pages, ...recordings].map((p) => Object.freeze(p)));
 }
 
@@ -86,3 +86,8 @@ export const toolsOf = (scene, model) => Object.freeze({
   words: wordsOf(scene),
   order: orderOf(scene, model),
 });
+
+const clean = (value) => String(value).replace(/\s+/g, ' ').trim();
+/** The first scene with words typed on its card but not saved, or null. An OK never leaves typed words behind. */
+export const unsavedScene = (model, drafts = {}) => model.scenes.find((s) => toolsOf(s, model).words?.fields
+  .some((f) => drafts[s.id]?.[f.name] !== undefined && clean(drafts[s.id][f.name]) !== clean(f.value))) ?? null;

@@ -23,7 +23,7 @@ export const planErrorView = (problem) => html`<div class="board-state" role="al
 
 const stampView = (model) => (model.state === 'approved' ? html`<p class="pl-stamp"><b>${W.approved}</b>${model.approvedOn ? html` <span>${model.approvedOn}</span>` : null}</p>` : null);
 
-const headView = (model, ui) => html`<section class="pl-head"><div class="pl-htext"><h2>${PLAN.title}</h2><p class="pl-note">${model.note}</p>${ui.said?.text ? html`<p class="pl-said ${ui.said.tone}">${ui.said.text}</p>` : null}${againView(model, ui)}</div>${stampView(model)}</section>`;
+const headView = (model, ui) => html`<section class="pl-head"><div class="pl-htext"><h2>${PLAN.title}</h2><p class="pl-note">${model.note}</p>${model.warn ? html`<p class="pl-said attention">${model.warn}</p>` : null}${ui.said?.text ? html`<p class="pl-said ${ui.said.tone}">${ui.said.text}</p>` : null}${againView(model, ui)}</div>${stampView(model)}</section>`;
 
 /** The three-second check of scene 1: a ruled slip, one line per check, what to change under a line that needs it. */
 export function checkView(first) {
@@ -41,13 +41,17 @@ function boardView(model, ui) {
 ${rest.length ? html`<section class="pl-rest" aria-labelledby="pl-rest-h"><h3 id="pl-rest-h">${W.others}</h3><ol class="pl-strip">${rest.map((s) => html`${sceneView(s, opts(s))}${sheet(s)}`)}</ol></section>` : null}`;
 }
 
+/** True when a yes on the main button starts something, so the line above it says what. */
+const startsSomething = (model) => !model.button.go && ['ready', 'changed'].includes(model.state) && Boolean(model.start);
+
 /** The main button by itself: a link when its step is another screen, off with its reason, or the one press. */
 function buttonView(model, ui) {
   const b = model.button;
   if (b.go === 'make') return html`<a class="btn y" data-focus="main" href="${makeHref(ui.id)}">${b.label}</a>`;
   const act = ['none', 'failed'].includes(model.state) ? 'make' : 'approve';
   const off = !b.on || ui.busy;
-  return html`<button type="button" class="btn y" data-plan="${act}" data-focus="main"${off ? html` aria-disabled="true"` : ''}${ui.busy ? html` aria-busy="true"` : ''}${!b.on && b.why ? html` aria-describedby="pl-why"` : ''}>${b.label}</button>`;
+  const about = !b.on && b.why ? 'pl-why' : b.on && startsSomething(model) ? 'pl-start' : '';
+  return html`<button type="button" class="btn y" data-plan="${act}" data-focus="main"${off ? html` aria-disabled="true"` : ''}${ui.busy ? html` aria-busy="true"` : ''}${about ? html` aria-describedby="${about}"` : ''}>${b.label}</button>`;
 }
 
 function dockView(model, ui) {
@@ -55,8 +59,8 @@ function dockView(model, ui) {
   const b = model.button;
   // Above the button: why it is off, else what it starts.
   const why = !b.on && b.why && b.why !== model.note ? b.why : '';
-  const line = why || (b.on && !b.go && ['ready', 'changed'].includes(model.state) ? model.start : '');
-  return html`<section class="pl-dock">${line ? html`<p class="pl-start"${why ? html` id="pl-why"` : ''}>${line}</p>` : html`<span class="sr" id="pl-why">${b.why}</span>`}${buttonView(model, ui)}</section>`;
+  const line = why || (b.on && startsSomething(model) ? model.start : '');
+  return html`<section class="pl-dock">${line ? html`<p class="pl-start" id="${why ? 'pl-why' : 'pl-start'}">${line}</p>` : html`<span class="sr" id="pl-why">${b.why}</span>`}${buttonView(model, ui)}</section>`;
 }
 
 /**
