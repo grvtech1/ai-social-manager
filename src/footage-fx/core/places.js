@@ -10,7 +10,7 @@ export const PLACES = Object.freeze({
   him: Object.freeze({ meet: 'shared' }),
   front: Object.freeze({ meet: 'stack' }),
   camera: Object.freeze({ meet: 'multiply' }),
-  join: Object.freeze({ meet: 'one', taken: 'Another effect is already at this change of picture.' }),
+  join: Object.freeze({ meet: 'one', taken: 'Another effect is already changing the picture here.' }),
   finish: Object.freeze({ meet: 'shared' }),
 });
 

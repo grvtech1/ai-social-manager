@@ -105,6 +105,7 @@ export function createCompositor(canvas, { width, height }) {
 
     read(into = new Uint8Array(width * height * 4)) {
       alive();
+      if (into.length !== width * height * 4) throw new Error(`read() needs ${width * height * 4} bytes, not ${into.length}.`);
       gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, into); // bottom row first: turned over in place
       const row = width * 4;
       const spare = new Uint8Array(row);
