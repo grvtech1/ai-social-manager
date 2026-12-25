@@ -119,3 +119,10 @@ test('loading keeps the 4:5 box so nothing jumps; errors and bad addresses say o
   assert.match(String(pictureError('the app did not answer')), /data-act="retry"/);
   assert.match(String(picturePlain('This address is not a picture post.')), /role="alert"/);
 });
+
+test('a posted post says "Caption, as posted"; one still to be posted says "as it will be posted"', () => {
+  const html = (state) => String(pictureView(pictureModel({ ...detail(), state })));
+  assert.match(html('published'), /Caption, as posted</);
+  assert.doesNotMatch(html('published'), /as it will be posted/);
+  assert.match(html('approved'), /Caption, as it will be posted</);
+});

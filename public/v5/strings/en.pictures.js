@@ -57,6 +57,7 @@ export const PIC = Object.freeze({
   }),
   caption: Object.freeze({
     heading: 'Caption, as it will be posted',
+    headingPosted: 'Caption, as posted',
     none: 'No caption is saved for this post.',
   }),
   issues: 'The app noticed: {text}',
@@ -86,6 +87,7 @@ export const PIC = Object.freeze({
     reject: 'Reject…',
     sendAgain: 'Send to Facebook again…',
     markOpen: 'I posted it myself',
+    markOpenOne: 'I posted it on {place} myself',
     markDo: 'Mark as posted',
   }),
   rows: Object.freeze({

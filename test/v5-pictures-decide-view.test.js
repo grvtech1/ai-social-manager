@@ -163,3 +163,13 @@ test('the post page takes the three parts into its slots and still draws no edit
   assert.match(html, /id="pic-bar">[\s\S]*pic-main/);
   assert.doesNotMatch(html, /\b(Undo|Redo|Remove|Duplicate|Rewrite|Make a picture)\b/);
 });
+
+test('"I posted it myself" names the place when only one is left, so a post live on Instagram and Facebook offers YouTube by name', () => {
+  const both = { state: 'published', igPostedAt: 'x', fbPostedAt: 'y', igUrl: 'https://i.example/p', fbUrl: 'https://f.example/p', publishStatus: 'live', publishLive: ['instagram', 'facebook'] };
+  const { next } = parts(both);
+  assert.equal(count(next, /type="radio"/g), 1);
+  assert.match(next, /<summary[^>]*>I posted it on YouTube myself</);
+  assert.doesNotMatch(next, /<summary[^>]*>I posted it myself</);
+  assert.match(next, /value="youtube" checked/, 'the one place left is already chosen');
+  assert.match(parts({ ...both, ytPostedAt: 'z', ytUrl: 'https://y.example/v' }).next, /^(?![\s\S]*pic-mark)/, 'nothing is left: no fold-out at all');
+});

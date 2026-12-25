@@ -4,6 +4,7 @@
 import { html } from '../../core/html.js';
 import { icon } from '../../ui/icons.js';
 import { PIC } from '../../strings/en.pictures.js';
+import { fmt } from '../../strings/en.js';
 import { LOGO } from '../post/post.view.js';
 import { NAME } from '../../../v2/features/posts/publish-words.js';
 
@@ -42,8 +43,8 @@ function rowView(r, { switches, locked }) {
 
 function markView(c, ui) {
   if (!c.markable.length) return '';
-  const radios = c.markable.map((k) => html`<label class="pic-radio"><input type="radio" name="pic-place" value="${k}"${ui.markPlatform === k ? html` checked` : ''}><span>${NAME[k]}</span></label>`);
-  return html`<details class="pic-mark"${ui.markOpen ? html` open` : ''}><summary class="pic-summary" data-focus="mark">${A.markOpen}</summary>
+  const radios = c.markable.map((k) => html`<label class="pic-radio"><input type="radio" name="pic-place" value="${k}"${ui.markPlatform === k || c.markable.length === 1 ? html` checked` : ''}><span>${NAME[k]}</span></label>`);
+  return html`<details class="pic-mark"${ui.markOpen ? html` open` : ''}><summary class="pic-summary" data-focus="mark">${c.markable.length === 1 ? fmt(A.markOpenOne, { place: NAME[c.markable[0]] }) : A.markOpen}</summary>
 <div class="pic-mark-body"><fieldset class="pic-radios"><legend>${PIC.mark.which}</legend>${radios}</fieldset><label class="pic-lab" for="pic-link">${PIC.mark.link}</label><input class="pic-in" type="text" id="pic-link" inputmode="url" autocomplete="off" value="${ui.markUrl ?? ''}"><button type="button" class="btn sm" data-pic="mark" data-focus="mark-go">${A.markDo}</button></div></details>`;
 }
 

@@ -23,7 +23,7 @@ function frameView(m, at) {
   return html`<div class="pic-frame${state}">${picture}${m.making ? html`<p class="pic-draw" role="status">${S.drawing}</p>` : ''}</div>`;
 }
 
-const captionView = (m) => html`<section class="pic-caption" aria-labelledby="pic-cap-h"><h2 id="pic-cap-h" class="pic-h">${PIC.caption.heading}</h2>${m.caption === null ? html`<p class="muted">${PIC.caption.none}</p>` : html`<p class="pic-cap-text">${m.caption}</p>`}</section>`;
+const captionView = (m) => html`<section class="pic-caption" aria-labelledby="pic-cap-h"><h2 id="pic-cap-h" class="pic-h">${m.key === 'posted' ? PIC.caption.headingPosted : PIC.caption.heading}</h2>${m.caption === null ? html`<p class="muted">${PIC.caption.none}</p>` : html`<p class="pic-cap-text">${m.caption}</p>`}</section>`;
 
 const notesView = (m) => html`${m.issues.map((x) => html`<p class="pic-note">${fmt(PIC.issues, { text: x })}</p>`)}${m.why ? html`<p class="pic-note pic-why">${m.why}</p>` : ''}`;
 
