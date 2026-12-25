@@ -5,7 +5,7 @@ import { createSession } from '../public/v5/features/record/capture.session.js';
 
 const err = (name) => Object.assign(new Error(name), { name });
 
-function rig({ openError = null, openErrors = [], stopResult = null, recorderError = false, meterError = false, startError = false } = {}) {
+function rig({ openError = null, openErrors = [], stopResult = null, recorderError = false, meterError = false, startError = false, openGate = null } = {}) {
   const log = [];
   let clock = 1000;
   const intervals = new Map();
@@ -15,6 +15,7 @@ function rig({ openError = null, openErrors = [], stopResult = null, recorderErr
   const devices = {
     async open(req) {
       log.push(['open', req]);
+      if (openGate) await openGate;
       const e = queue.length ? queue.shift() : openError;
       if (e) throw e;
       return { stream: { id: 's', stop: () => { tracks.stopped += 1; } }, mics: [{ id: 'm1', label: 'Mic 1' }, { id: 'm2', label: 'Mic 2' }], cams: req.source === 'camera' ? [{ id: 'c1', label: 'Cam' }] : [], micId: req.micId || 'm1', camId: req.source === 'camera' ? (req.camId || 'c1') : '' };
@@ -330,4 +331,45 @@ test('with too much waiting in the page no new recording starts', async () => {
   for (const line of [0, 1, 2]) { r.go(line); r.advance(3000); await r.s.stop(); }
   assert.equal(r.s.state().takes[2]?.length ?? 0, 0, 'the third take of 160 MB would pass the cap');
   assert.equal(r.s.canRecord(2), false);
+});
+
+test('a stream that arrives after the page let go (the tab was hidden while the permission prompt was open) is closed at once', async () => {
+  let allow;
+  const r = rig({ openGate: new Promise((res) => { allow = res; }) });
+  const opening = r.s.open();
+  r.s.release(); // the tab went to the background while the browser was asking
+  allow();
+  await opening;
+  assert.equal(r.tracks.stopped, 1, 'the late camera and microphone are turned off again');
+  assert.notEqual(r.s.state().phase, 'ready', 'and the page does not claim to be ready');
+  assert.equal(r.s.canRecord(0), false);
+  await r.s.open();
+  assert.equal(r.s.state().phase, 'ready', 'he can turn them on again with one press');
+});
+
+test('leaving while the recorder finishes leaves no picture address behind', async () => {
+  let done;
+  const r = rig();
+  r.handle.stop = () => new Promise((res) => { done = res; });
+  await r.s.open();
+  r.go(0);
+  r.advance(3000);
+  const finishing = r.s.stop();
+  r.s.close();
+  done({ blob: { size: 5000 }, mime: 'video/webm' });
+  await finishing;
+  assert.equal(r.urls.made - r.urls.revoked.length, 0, 'every address made was let go');
+});
+
+test('the page being put away while recording finishes the take first, then the devices go off and the screen is back to ask again', async () => {
+  const r = rig();
+  await r.s.open();
+  r.go(0);
+  r.advance(3000);
+  r.s.release();
+  await new Promise((res) => setImmediate(res));
+  assert.equal(r.tracks.stopped, 1, 'devices off');
+  assert.equal(r.s.state().takes[0].length, 1, 'the take was finished and kept');
+  assert.notEqual(r.s.state().phase, 'recording', 'the phase does not stay on recording');
+  assert.equal(r.s.canRecord(1), false);
 });

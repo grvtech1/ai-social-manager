@@ -17,6 +17,7 @@ export function createSession({ devices, recorder, meter, timers, now, makeUrl, 
   let countTimer = null;
   let asking = false;
   let closed = false;
+  let epoch = 0; // bumped when the page lets go of the devices: a stream that arrives from an older ask is closed at once
   const blobs = new Map(); // take id -> { blob, mime }
   const set = (next) => { if (closed) return; st = next; onChange(); };
 
@@ -33,9 +34,10 @@ export function createSession({ devices, recorder, meter, timers, now, makeUrl, 
     asking = true;
     closeDevices();
     set(C.asking(st));
+    const asked = epoch;
     try {
       const got = await devices.open({ source: st.source, micId: st.micId, camId: st.camId });
-      if (closed) { devices.close(got.stream); return; } // he left while the browser was asking: the camera goes off again
+      if (closed || asked !== epoch) { devices.close(got.stream); return; } // he left, or the tab went away, while the browser was asking: the camera goes off again
       let detach;
       try { detach = meter.attach(got.stream, (level) => set(C.setLevel(st, level))); } catch (err) { try { devices.close(got.stream); } catch { /* already off */ } throw err; } // never leave the stream on
       open = { stream: got.stream, detach };
@@ -68,6 +70,7 @@ export function createSession({ devices, recorder, meter, timers, now, makeUrl, 
     timers.clearInterval(clockTimer);
     let result = null;
     try { result = await handle.stop(); } catch { result = null; }
+    if (closed) return; // he left while it finished: no picture address is made that nobody would let go
     if (problem) closeDevices(); // it stopped by itself: the camera and microphone go off; Record again asks for them again
     const made = result?.blob ? makeTake(line, result, startedAt) : null;
     if (made && !C.isEmptyTake(made.take)) {
@@ -85,7 +88,7 @@ export function createSession({ devices, recorder, meter, timers, now, makeUrl, 
     blobOf: (id) => blobs.get(id) ?? null,
     canRecord: (line) => st.phase === 'ready' && Boolean(open) && C.canAdd(st, line),
     open: openDevices,
-    setSource(source) { closeDevices(); set(C.withSource(st, source)); },
+    setSource(source) { epoch += 1; closeDevices(); set(C.withSource(st, source)); },
     async choose(kind, id) { set(C.withDevice(st, kind, id)); await openDevices(); },
     /** After a problem: Record again goes back to ready when the devices are still on, else asks again. */
     recover() { if (open && st.phase === 'problem') set(C.toReady(st)); else openDevices(); },
@@ -124,7 +127,18 @@ export function createSession({ devices, recorder, meter, timers, now, makeUrl, 
     },
     saveFailed: (key, why) => set(C.saveFailed(st, key, why)),
     /** Turns the camera and microphone off; the takes stay. */
-    release() { closeDevices(); if (['ready', 'asking'].includes(st.phase)) set(C.withSource(st, st.source)); },
+    release() {
+      epoch += 1;
+      stopCount();
+      if (rec) { // being put away while recording: the take is finished first, then the devices go off and the screen asks again
+        const done = finish(null);
+        closeDevices();
+        done.then(() => { if (!closed && st.phase === 'ready') set(C.withSource(st, st.source)); });
+        return;
+      }
+      closeDevices();
+      if (['ready', 'asking', 'counting'].includes(st.phase)) set(C.withSource(st, st.source));
+    },
     close() {
       closed = true;
       stopCount();
