@@ -25,14 +25,17 @@ export const noPictureLine = (v) => {
   return from === to ? fmt(E.noPicture, { n: from }) : fmt(E.noPictures, { from, to });
 };
 
+/** The page shows fewer pictures than there are slides: the text panel walks over the slides itself. */
+const walkView = (index, total) => html`<div class="pic-walk"><button type="button" class="btn sm" data-edit="text-prev" data-focus="walk-prev"${index === 0 ? html` disabled` : ''}>${E.walkPrev}</button><button type="button" class="btn sm" data-edit="text-next" data-focus="walk-next"${index >= total - 1 ? html` disabled` : ''}>${E.walkNext}</button></div>`;
+
 /** The text of the slide on show. Nothing at all while the editor is closed. */
 export function fieldsView(v) {
   if (!v.open) return '';
-  const { fields } = v.slide;
+  const { fields, index, total, walk } = v.slide;
   const starAt = fields.findIndex((f) => STARS.test(String(f.value)));
   const body = fields.length ? fields.map((f, i) => fieldView(f, i === starAt)) : html`<p class="muted">${E.noFields}</p>`;
   const gap = noPictureLine(v);
-  return html`<fieldset class="pic-fields"><legend class="pic-h">${E.fieldsLabel}</legend>${gap ? html`<p class="muted pic-help">${gap}</p>` : ''}${body}</fieldset>`;
+  return html`<fieldset class="pic-fields"><legend class="pic-h">${walk ? fmt(E.walkLegend, { n: index + 1, total }) : E.fieldsLabel}</legend>${walk ? walkView(index, total) : ''}${gap ? html`<p class="muted pic-help">${gap}</p>` : ''}${body}</fieldset>`;
 }
 
 /** The button that opens the fields (or asks to take the approval back). While the fields are open, Done sits in the bar instead (editBarView). */

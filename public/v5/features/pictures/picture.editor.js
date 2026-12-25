@@ -174,7 +174,7 @@ export function createEditor({ id, raw, put, check, timers, keeper, onChange = (
     const notes = { ...fieldNotes(work, asked.refused ? refusalOf(asked.error, work) : null), ...(tagsError ? { [draftName.tags]: { text: fmt(PIC.edit.tagsBad, { why: tagsError }), bad: true } } : {}) };
     return Object.freeze({
       can: rules.can, locked: rules.locked && !unlocked, why: rules.why, open: live, ask, notice,
-      slide: Object.freeze({ index, total, missing: pictures > 0 && total > pictures ? Object.freeze({ from: pictures + 1, to: total }) : null, fields: Object.freeze(fields) }),
+      slide: Object.freeze({ index, total, walk: total > pictures, missing: pictures > 0 && total > pictures ? Object.freeze({ from: pictures + 1, to: total }) : null, fields: Object.freeze(fields) }),
       caption: Object.freeze({ text, tags, tagsError, counts: captionCounts({ caption: work?.caption ?? '', hashtags: work?.hashtags ?? [] }), limit: LIMIT }),
       notes: Object.freeze(notes),
       canUndo: Boolean(history) && editable() && canUndo(history), canRedo: Boolean(history) && editable() && canRedo(history),
@@ -207,6 +207,10 @@ export function createEditor({ id, raw, put, check, timers, keeper, onChange = (
     approveBlock: () => { const s = saver.state(); return approveBlock(s, saver.unsaved(), s.refused ? refusalOf(s.error, work) : null); },
     open() { if (editable() && !open) { open = true; say('full'); } },
     close() { if (open) { open = false; saver.blur(); say('full'); } },
+    /** The slide the text panel is on (0-based). */
+    slideOn: () => index,
+    /** How many pictures the page shows right now (it keeps the last ones while the post is drawn again). */
+    showing(n) { pictures = Math.max(0, Number(n) || 0); },
     show(i) { const at = Math.max(0, Math.min(i, (work?.slides.length ?? 1) - 1)); if (at !== index) { index = at; say('fields'); } },
     askUnlock() { if (rules.locked && !unlocked && !ask) { ask = 'unlock'; say('full'); } },
     answerUnlock(yes) { if (ask !== 'unlock') return; ask = null; if (yes === true) { unlocked = true; open = true; } say('full'); },

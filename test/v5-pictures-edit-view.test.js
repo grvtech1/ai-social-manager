@@ -198,3 +198,15 @@ test('every box has its own note slot, tied to it for a screen reader; a count i
   assert.match(String(noteView({ text: 'Too long: 92 of 80 characters', bad: true })), /class="bad">Too long: 92 of 80 characters/);
   assert.match(String(noteView({ text: '<b>x</b>', bad: true })), /&lt;b&gt;/);
 });
+
+test('when the page shows fewer pictures than there are slides, the text panel has its own Previous and Next and says which slide it is on; otherwise it has none', () => {
+  const walking = String(fieldsView(view({ open: true, slide: { index: 0, total: 5, walk: true, missing: null, fields: [field()] } })));
+  assert.match(walking, /<legend[^>]*>Text on slide 1 of 5<\/legend>/);
+  assert.match(walking, /data-edit="text-prev"[^>]*disabled/, 'no slide before the first');
+  assert.doesNotMatch(walking, /data-edit="text-next"[^>]*disabled/);
+  const last = String(fieldsView(view({ open: true, slide: { index: 4, total: 5, walk: true, missing: null, fields: [field()] } })));
+  assert.match(last, /data-edit="text-next"[^>]*disabled/, 'no slide after the last');
+  assert.doesNotMatch(last, /data-edit="text-prev"[^>]*disabled/);
+  const strip = String(fieldsView(view({ open: true, slide: { index: 1, total: 5, walk: false, missing: null, fields: [field()] } })));
+  assert.doesNotMatch(strip, /text-prev|text-next|of 5/);
+});

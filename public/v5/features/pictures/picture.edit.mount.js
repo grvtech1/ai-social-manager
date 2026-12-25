@@ -47,6 +47,8 @@ export function mountEditing({ view, id, raw, read, getRaw, repaint, patchBar, o
     barOpen: () => editBarView(editor.view()) !== null,
     sync: (next) => editor.sync(next),
     show: (i) => editor.show(i),
+    slideOn: () => editor.slideOn(),
+    showing: (n) => editor.showing(n),
     /** The editing parts for pictureView, in the post's own slots. */
     parts() {
       const v = editor.view();

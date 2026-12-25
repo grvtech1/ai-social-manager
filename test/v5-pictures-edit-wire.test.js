@@ -18,6 +18,8 @@ function rig({ ask = null, dialogOpen = false } = {}) {
   editor.answerLeave = (yes) => log.push(['answerLeave', yes]);
   editor.type = { field: (...a) => log.push(['field', ...a]), caption: (...a) => log.push(['caption', ...a]), tags: (...a) => log.push(['tags', ...a]) };
   editor.view = () => ({ ask });
+  editor.slideOn = () => 2;
+  editor.show = (i) => log.push(['show', i]);
   const view = target();
   const doc = { ...target(), querySelector: (sel) => (sel === 'dialog[open]' && dialogOpen ? {} : null) };
   const win = target();
@@ -132,4 +134,11 @@ test('a one-line box does not take Enter, and a paste with a line break stays on
   const many = { dataset: { field: 'slide-1-body' }, value: 'Line one\nLine two' };
   view.fire('input', { target: many });
   assert.equal(many.value, 'Line one\nLine two');
+});
+
+test('the text panel\u2019s own Previous and Next move the slide the text is on, by one', () => {
+  const { view, log } = rig();
+  view.fire('click', press('text-prev'));
+  view.fire('click', press('text-next'));
+  assert.deepEqual(log, [['show', 1], ['show', 3]]);
 });

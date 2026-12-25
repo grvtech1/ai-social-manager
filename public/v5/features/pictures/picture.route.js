@@ -43,7 +43,7 @@ export async function mountPicture(view, id) {
   const paint = whileAlive(stop.signal, () => {
     if (!model) return;
     active = Math.min(active, Math.max(0, model.total - 1));
-    edit?.show(active);
+    edit?.showing(model.total); // the text panel walks by itself when there are fewer pictures than slides
     const c = flow.choices();
     const st = flow.state();
     const markup = String(pictureView(model, { active, next: nextView(c, st, ui), bar: barView(c, st), ask: askView(c, st), edit: edit?.parts() ?? null }));
@@ -64,7 +64,8 @@ export async function mountPicture(view, id) {
     model = pictureModel(raw, { keep });
     if (!model.dimmed && model.total) keep = model.slides;
     if (edit) edit.sync(raw);
-    else edit = mountEditing({ view, id, raw, read, getRaw: () => raw, repaint: paint, patchBar, onSaved: () => { read().then(() => schedule()).catch(() => {}); }, signal: stop.signal });
+    else { edit = mountEditing({ view, id, raw, read, getRaw: () => raw, repaint: paint, patchBar, onSaved: () => { read().then(() => schedule()).catch(() => {}); }, signal: stop.signal }); active = Math.min(edit.slideOn(), Math.max(0, model.total - 1)); } // text brought back from a later slide opens on that slide
+    edit.showing(model.total);
     flow.refresh(); // a question the post no longer offers closes
     paint();
     return true;

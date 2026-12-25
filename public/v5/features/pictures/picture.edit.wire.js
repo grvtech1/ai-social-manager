@@ -21,6 +21,7 @@ export function wireEdit({ view, doc, win, editor, signal }) {
       open: () => editor.open(), done: () => editor.close(), unlock: () => editor.askUnlock(),
       'unlock-go': () => editor.answerUnlock(true), 'unlock-stay': () => editor.answerUnlock(false),
       'leave-go': () => editor.answerLeave(true), 'leave-stay': () => editor.answerLeave(false),
+      'text-prev': () => editor.show(editor.slideOn() - 1), 'text-next': () => editor.show(editor.slideOn() + 1),
       undo: () => editor.undo(), redo: () => editor.redo(), retry: () => editor.retry(), keep: () => editor.keepMine(), use: () => editor.useTheirs(),
     };
     calls[act]?.();

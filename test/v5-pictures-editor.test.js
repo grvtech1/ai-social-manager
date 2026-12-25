@@ -433,3 +433,32 @@ test('any other failed save: Approve names what to do instead of waiting for a S
   assert.deepEqual(r.editor.status().action, { key: 'retry', label: 'Try again' });
   assert.equal(r.editor.approveBlock(), 'The last change could not be saved. Press Try again first.');
 });
+
+test('text brought back from slide 2 opens on slide 2, so he sees what came back', async () => {
+  const r = rig();
+  r.editor.open();
+  r.editor.show(2);
+  r.editor.type.field(2, 'heading', 'Typed on the third slide');
+  await r.c.advance(600);
+  const back = r.again();
+  assert.equal(back.editor.slideOn(), 2);
+  assert.equal(back.editor.view().slide.index, 2);
+});
+
+test('the text panel walks over the slides itself when the page shows fewer pictures than there are slides (none yet, or one slide has none)', async () => {
+  const r = rig();
+  r.editor.open();
+  r.editor.showing(4);
+  assert.equal(r.editor.view().slide.walk, false, 'the pictures cover every slide: the strip does the walking');
+  r.editor.showing(0); // the page shows no picture (the post is drawn again after a reload)
+  assert.equal(r.editor.view().slide.walk, true);
+  assert.equal(r.editor.view().slide.missing, null, 'no picture at all is not "slide 5 has none"');
+  r.editor.show(3);
+  assert.equal(r.editor.view().slide.index, 3, 'he can reach the last slide\u2019s text');
+  assert.equal(r.editor.view().slide.fields.find((f) => f.key === 'heading').value, 'Follow');
+  r.editor.showing(3);
+  assert.equal(r.editor.view().slide.walk, true);
+  assert.deepEqual(r.editor.view().slide.missing, { from: 4, to: 4 });
+  r.editor.showing(4);
+  assert.equal(r.editor.view().slide.walk, false);
+});
