@@ -62,7 +62,7 @@ const speedRangesOf = (plan, takeId) => (plan?.speedRanges ?? []).filter((r) => 
 /**
  * { pkg, take: { id, words: [{ text, start, end }] } | null, rules: { long, keep } } -> the frozen document:
  * { takeId, words: [{ i, text, start, end, cut, kept, line, insert, speed (its part's own speed, or null), part (which speed range it is in, or null) }], lines: [{ k, id, kind: 'kept'|'dropped'|'retake', words }],
- *   pauses: [{ afterWord, seconds, saved }], inserts: [{ n, ...insert, allCut }], cutRanges, counts: { all, cuts, inserts }, stale }.
+ *   pauses: [{ afterWord, seconds, saved }], inserts: [{ n, ...insert, allCut }], cutRanges, counts: { all, cuts, inserts }, stale, rules }.
  */
 export function buildDoc({ pkg, take, rules }) {
   const plan = pkg?.takePlan ?? null;
@@ -72,32 +72,50 @@ export function buildDoc({ pkg, take, rules }) {
   const cutRanges = cutRangesOf(plan, takeId);
   const insertsRaw = (pkg?.editSettings?.inserts ?? []).filter((x) => x.takeId === takeId);
   const speedRanges = speedRangesOf(plan, takeId);
-  const isCut = (i) => cutRanges.some((r) => i >= r.firstWord && i <= r.lastWord);
   const partOf = (i) => speedRanges.findIndex((r) => i >= r.firstWord && i <= r.lastWord);
   const insertOf = (i) => insertsRaw.findIndex((x) => i >= x.fromWord && i <= x.toWord) + 1;
   const grouped = groupLines(raw, lines);
   const lineOf = new Map(grouped.flatMap((l) => l.words.map((i) => [i, l])));
+  // Everything that depends on the cuts (cut, kept, pause chips, all-cut inserts, the counts) is set by withCuts, here and for a predicted cut alike.
   const words = raw.map((w, i) => {
     const l = lineOf.get(i);
-    const cut = isCut(i);
-    const est = w.est === true; // time not measured: the server refuses to cut it
-    return { i, text: String(w.text ?? ''), start: Number(w.start), end: Number(w.end), cut, est, kept: l?.kind === 'kept' && !cut && !est, line: l?.k ?? -1, insert: insertOf(i), speed: speedRanges[partOf(i)]?.speed ?? null, part: partOf(i) < 0 ? null : partOf(i) };
-  });
-  const pauses = pausesOf(words, rules);
-  const inserts = insertsRaw.map((x, k) => {
-    const span = words.slice(x.fromWord, x.toWord + 1);
-    return { n: k + 1, ...x, allCut: span.length > 0 && span.every((w) => w.cut) };
+    return { i, text: String(w.text ?? ''), start: Number(w.start), end: Number(w.end), cut: false, est: w.est === true /* time not measured: the server refuses to cut it */, kept: false, line: l?.k ?? -1, insert: insertOf(i), speed: speedRanges[partOf(i)]?.speed ?? null, part: partOf(i) < 0 ? null : partOf(i) };
   });
   const stale = [...cutRanges, ...speedRanges].map((r) => [r.firstWord, r.lastWord, r.from, r.to]).concat(insertsRaw.map((x) => [x.fromWord, x.toWord, x.from, x.to]))
     .some(([a, b, f, t]) => !fits(raw, a, b, f, t));
-  const docLines = grouped.map((l) => ({
-    ...l,
-    hasCut: l.words.some((i) => words[i].cut) || l.words.some((i) => pauses.some((p) => p.afterWord === i)),
-    inserts: [...new Set(l.words.map((i) => words[i].insert).filter(Boolean))],
-  }));
+  const base = {
+    takeId, words, stale, rules,
+    lines: grouped.map((l) => ({ ...l, hasCut: false, inserts: [...new Set(l.words.map((i) => words[i].insert).filter(Boolean))] })),
+    pauses: [], cutRanges: [], counts: { all: 0, cuts: 0, inserts: 0 },
+    inserts: insertsRaw.map((x, k) => ({ n: k + 1, ...x, allCut: false })),
+  };
+  return withCuts(base, cutRanges);
+}
+
+/**
+ * The document with these cut ranges ([{ firstWord, lastWord }], sorted, not touching): its words' cut and kept, the pause chips, the all-cut inserts, each
+ * line's hasCut and the counts are worked out again, the rest is kept. A word or line that did not change is the same object. The one place these are decided.
+ */
+export function withCuts(doc, cutRanges) {
+  const isCut = (i) => cutRanges.some((r) => i >= r.firstWord && i <= r.lastWord);
+  const words = doc.words.map((w) => {
+    const cut = isCut(w.i);
+    const kept = doc.lines[w.line]?.kind === 'kept' && !cut && !w.est;
+    return cut === w.cut && kept === w.kept ? w : { ...w, cut, kept };
+  });
+  const pauses = pausesOf(words, doc.rules);
+  const inserts = doc.inserts.map((x) => {
+    const span = words.slice(x.fromWord, x.toWord + 1);
+    const allCut = span.length > 0 && span.every((w) => w.cut);
+    return allCut === x.allCut ? x : { ...x, allCut };
+  });
+  const lines = doc.lines.map((l) => {
+    const hasCut = l.words.some((i) => words[i].cut) || l.words.some((i) => pauses.some((p) => p.afterWord === i));
+    return hasCut === l.hasCut ? l : { ...l, hasCut };
+  });
   const cuts = cutRanges.length + pauses.length;
   return deepFreeze({
-    takeId, words, lines: docLines, pauses, inserts, stale,
+    ...doc, words, lines, pauses, inserts,
     cutRanges: cutRanges.map((r) => ({ firstWord: r.firstWord, lastWord: r.lastWord })),
     counts: { all: cuts + inserts.length, cuts, inserts: inserts.length },
   });
@@ -110,10 +128,13 @@ export function visibleLines(doc, tab) {
   return doc.lines;
 }
 
-/** { cuts, seconds, inserts }: the AI pass summary's numbers (src/content/ai-edit-batch.js), read from the document. */
+/** { cuts, left, seconds, inserts }: the AI pass summary's numbers (src/content/ai-edit-batch.js), read from the document, and the sentences left out whole (with their seconds). */
 export function summaryOf(doc) {
-  const cutSeconds = doc.cutRanges.reduce((s, r) => s + doc.words[r.lastWord].end - doc.words[r.firstWord].start, 0);
-  return { cuts: doc.counts.cuts, seconds: r1(cutSeconds + doc.pauses.reduce((s, p) => s + p.saved, 0)), inserts: doc.counts.inserts };
+  const out = doc.lines.filter((l) => l.kind === 'dropped' && l.words.length);
+  const inOut = (i) => doc.lines[doc.words[i].line]?.kind === 'dropped'; // a cut inside a left-out sentence is already in its seconds
+  const cutSeconds = doc.cutRanges.filter((r) => !inOut(r.firstWord)).reduce((s, r) => s + doc.words[r.lastWord].end - doc.words[r.firstWord].start, 0);
+  const leftSeconds = out.reduce((s, l) => s + doc.words[l.words.at(-1)].end - doc.words[l.words[0]].start, 0);
+  return { cuts: doc.counts.cuts, left: out.length, seconds: r1(cutSeconds + leftSeconds + doc.pauses.reduce((s, p) => s + p.saved, 0)), inserts: doc.counts.inserts };
 }
 
 /** Whether a draft history step is the AI first pass, still applied (the server marks it kind 'ai-pass'; older steps have no kind). */
@@ -121,12 +142,12 @@ export const isAiPassEntry = (h) => Boolean(h?.applied) && h.kind === 'ai-pass';
 
 const wordsCut = (doc, ranges, cut) => ({ command: { type: 'words.cut', takeId: doc.takeId, ranges, cut } });
 const dropOffer = (lineId) => ({ offer: { lineId, command: { type: 'line.decision', lineId, decision: 'drop' } } });
-const toRanges = (indices) => indices.reduce((out, i) => {
+export const toRanges = (indices) => indices.reduce((out, i) => {
   const last = out.at(-1);
   return last && i === last.lastWord + 1 ? [...out.slice(0, -1), { firstWord: last.firstWord, lastWord: i }] : [...out, { firstWord: i, lastWord: i }];
 }, []);
 /** The kept lines whose every word would be cut if `extra` were cut too. */
-const wholeLinesCut = (doc, extra) => doc.lines.filter((l) => l.kind === 'kept' && l.words.some((i) => extra.has(i)) && l.words.every((i) => doc.words[i].cut || extra.has(i)));
+export const wholeLinesCut = (doc, extra) => doc.lines.filter((l) => l.kind === 'kept' && l.words.some((i) => extra.has(i)) && l.words.every((i) => doc.words[i].cut || extra.has(i)));
 
 /** A click on word i: { command } | { offer: { lineId, command } } (cutting it would cut its whole sentence) | null. */
 export function toggleWord(doc, i) {

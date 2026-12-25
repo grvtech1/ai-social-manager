@@ -5,7 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mixOf, mixCommand, levelText, focusTarget, placeOf, placeCommand, soundOn, MIX_STEPS } from '../public/v5/features/edit/controls.model.js';
 import { soundView, placeView } from '../public/v5/features/edit/controls.view.js';
-import { previewMetaView } from '../public/v5/features/edit/preview.view.js';
+import { foldView } from '../public/v5/features/edit/fold.view.js';
 import { screenState } from '../public/v5/features/edit/edit.data.js';
 import { MIX_RANGE } from '../src/media/mix-range.js';
 import { CAPTION_PLACES } from '../src/content/edit-controls.js';
@@ -91,11 +91,12 @@ test('placeView: Auto / Top / Middle / Bottom as pressed buttons, with the alway
   assert.doesNotMatch(html, /style=/);
 });
 
-test('previewMetaView shows the captions look, the caption place and the sound controls (all visible, under the video)', () => {
-  const html = String(previewMetaView({ length: '1:00 → 0:50', captions: 'clean', place: 'top', mix: { voice: 2, music: 0, sfx: 0 }, sound: { music: true, sfx: true } }));
+test('the Captions and sound fold-out holds the captions look, the caption place and the sound controls, in that order (one fold-out, closed until he opens it)', () => {
+  const html = String(foldView({ captions: 'clean', place: 'top', mix: { voice: 2, music: 0, sfx: 0 }, sound: { music: true, sfx: true } }));
   assert.ok(html.indexOf('data-cap="clean"') < html.indexOf('data-place="auto"'));
   assert.ok(html.indexOf('data-place="auto"') < html.indexOf('data-mix="voice-down"'));
-  assert.doesNotMatch(html, /<details|hidden/);
+  assert.match(html, /^<details class="efold"(?![^>]*\sopen)/);
+  assert.doesNotMatch(html, /hidden/);
 });
 
 test('screenState carries the mix, the caption place and which sounds this video has', () => {

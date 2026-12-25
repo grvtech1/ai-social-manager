@@ -30,14 +30,14 @@ export function createAudition(video) {
   };
 }
 
-export function lineActionsView({lines=[],lineId='',candidates=[],suggestions=[],history=[],busy=false,locked=false,message=''}) {
+// The tools of the chosen sentence (the dock draws them under it): no picker, no heading. Close preview shows only while there is something to close.
+export function lineActionsView({lines=[],lineId='',candidates=[],suggestions=[],history=[],busy=false,locked=false,message='',open=false}) {
   const off=busy||locked;
-  return html`<section aria-label="Sentence tools">
-    <h3>Sentence tools</h3>
-    <label>Sentence <select id="e-action-line"${off?' disabled':''}>${lines.map(l=>html`<option value="${l.id}"${lineId===l.id?' selected':''}>${l.text}</option>`)}</select></label>
+  const showing=open||candidates.length>0||suggestions.length>0;
+  return html`<section class="eacts" aria-label="Sentence tools">
     <div><button class="btn sm" type="button" data-line-action="compare"${off?' disabled':''}>Compare takes</button>
-    <button class="btn sm" type="button" data-line-action="suggest"${off?' disabled':''}>Suggest cuts</button>
-    <button class="btn sm" type="button" data-line-action="cancel">Close preview</button></div>
+    <button class="btn sm" type="button" data-line-action="suggest"${off?' disabled':''}>Suggest cuts</button>${showing?html`
+    <button class="btn sm" type="button" data-line-action="cancel">Close preview</button>`:''}</div>
     ${candidates.length===2?html`<div><button type="button" class="btn sm" data-line-action="playBoth"${off?' disabled':''}>Listen to both</button></div>`:''}
     ${candidates.map((c,i)=>html`<div><p>Take ${i+1}${c.current?' (current)':''} · ${c.start.toFixed(2)}–${c.end.toFixed(2)} s</p><p>${c.text}</p>
       <button type="button" class="btn sm" data-line-action="play" data-choice="${c.id}"${off?' disabled':''}>Listen</button>

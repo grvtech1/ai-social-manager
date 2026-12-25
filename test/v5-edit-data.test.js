@@ -3,7 +3,7 @@
 // approval and scheduled posts, the render block, explicit recording cleanup, the captions choice and the chips.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { screenState, withDraft, applyStep, readiness, captionChoice } from '../public/v5/features/edit/edit.data.js';
+import { screenState, withDraft, applyStep, nextTarget, readiness, captionChoice } from '../public/v5/features/edit/edit.data.js';
 import { platformRows } from '../public/v5/features/post/post.model.js';
 import { PKG, TAKE, TAKE_ID, WORDS, deepFreeze } from './v5-edit-fixture.js';
 
@@ -118,6 +118,13 @@ test('approved and scheduled; the render block from the preflight disk check', (
   assert.equal(screenState(answers({ preflight: null })).renderBlock, '');
 });
 
+test('nextTarget: a changed video goes to Check; an unchanged one that was already approved goes straight to Post; an unchanged one that was not approved goes to Check', () => {
+  assert.equal(nextTarget({ dirty: true, approved: false }), 'check');
+  assert.equal(nextTarget({ dirty: true, approved: true }), 'check');
+  assert.equal(nextTarget({ dirty: false, approved: false }), 'check');
+  assert.equal(nextTarget({ dirty: false, approved: true }), 'post');
+});
+
 test('applyStep: a changed draft on an approved or scheduled video asks first; otherwise it goes', () => {
   assert.equal(applyStep({ dirty: true, approved: true, scheduled: false, confirmed: false }), 'warn');
   assert.equal(applyStep({ dirty: true, approved: false, scheduled: true, confirmed: false }), 'warn');
@@ -173,4 +180,17 @@ test('a finished video made outside the app is known as one, also after a draft 
   assert.equal(s.draft.finishedVideo, true);
   assert.equal(withDraft(s, { ...raw.editor, bakedWarning: true }).draft.finishedVideo, true);
   assert.equal(withDraft(s, raw.editor).draft.finishedVideo, false, 'saved: an app version now');
+});
+
+test('the kind of video: a recording, a script video in lines, an AI voice video, a finished reel (the draft answer says so), or unknown', () => {
+  assert.equal(screenState(answers()).kind, 'recording');
+  const scripted = deepFreeze({ ...freshPkg, generation: { method: 'ai', provider: 'x' }, disclosures: { syntheticVoice: false } });
+  assert.equal(screenState(answers({ pkg: scripted })).kind, 'lines');
+  const voice = deepFreeze({ generation: { method: 'ai', provider: 'x' }, disclosures: { syntheticVoice: true } });
+  const noTake = screenState(answers({ pkg: voice, takes: [] }));
+  assert.deepEqual([noTake.mode, noTake.kind], ['noTake', 'aiVoice']);
+  const plain = deepFreeze({ generation: { method: 'ai', provider: 'x' }, disclosures: { syntheticVoice: false } });
+  assert.equal(screenState(answers({ pkg: plain, takes: [] })).kind, 'unknown');
+  const raw = answers({ pkg: voice, takes: [] });
+  assert.equal(screenState({ ...raw, editor: { ...raw.editor, bakedWarning: true } }).kind, 'finishedReel');
 });

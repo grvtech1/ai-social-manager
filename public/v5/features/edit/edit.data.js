@@ -6,6 +6,7 @@ import { STRINGS, fmt } from '../../strings/en.js';
 import { mainTakeId, isAiPassEntry } from './doc.model.js';
 import { pauseRules } from './clock.model.js';
 import { mixOf, placeOf, soundOn } from './controls.model.js';
+import { kindOf } from './kind.model.js';
 
 const E = STRINGS.edit;
 const NAMES = STRINGS.post.platform;
@@ -77,6 +78,7 @@ export function screenState(raw) {
     lang: item.language === 'hinglish' ? 'hi-Latn' : '',
     reason: String(item.state_reason ?? ''),
     mode,
+    kind: kindOf({ pkg, hasTake: (editor?.takes ?? []).length > 0, finished: editor?.bakedWarning === true }),
     recording,
     pkg,
     take,
@@ -103,6 +105,9 @@ export function screenState(raw) {
 export const withDraft = (state, draft) => screenState({ ...state.raw, editor: { ...state.raw.editor, insertNotes: [], bakedWarning: false, ...draft } });
 
 /** 'warn' when saving a changed draft would take back an OK or stop a scheduled post and he has not confirmed; else 'go'. */
+/** Where Next leads: a changed video always needs a new look (Check); an unchanged one that was already approved goes straight on to Post. */
+export const nextTarget = ({ dirty, approved }) => (!dirty && approved ? 'post' : 'check');
+
 export const applyStep = ({ dirty, approved, scheduled, confirmed }) => (dirty && (approved || scheduled) && !confirmed ? 'warn' : 'go');
 
 /** The platform chips: { ready: 'Instagram and YouTube ready' | '', fixes: [{ text, why }] }; switched-off platforms are left out. */

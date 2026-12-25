@@ -3,8 +3,8 @@
 // over a real small take file, one with no take, one waiting for its transcription.
 // Checks: cleanup waits for a click; no CSP violation or script error; no style attribute, no violet, no wrapped
 // button at 1440 and 1280; one column and nothing past the edge at 390; click a word (cut, keep), Shift+click a range,
-// "Leave out this sentence"; Undo clean up; keys (Up/Down, Ctrl+Z, Ctrl+Shift+Z, Space); Play; Next: Post applies and opens
-// Post; the no-take, waiting and renders-paused states; Space on a focused word cuts it; a Shift+click while a save is on
+// "Leave out this sentence"; Undo clean up; keys (Up/Down, Ctrl+Z, Ctrl+Shift+Z, Space); Play; Next: Check applies and opens
+// Check; the no-take, waiting and renders-paused states; Space on a focused word cuts it; a Shift+click while a save is on
 // its way; a change from another window; a failed Reset; no AI pass after his Reset ("Clean up my recording"); Next on an approved
 // video waits for the queue and asks; the upload needs his "This is me" tick; Preview this section (answers stubbed, no
 // worker runs here). Screenshots only when V5_SHOTS_DIR is set:
@@ -13,7 +13,7 @@
 // hint at 320, 390 and 1440 px; no render of this version = the needsRender line and no chips; the phone answer (canWrite false, stubbed on the
 // real answer: no phone host here) = chips off and one laptop line; "Always hide" survives a reload; switch off = no panel and no request;
 // "Show me where" seeks the player. PNGs of the panel (e2-pacing-320.png, -390, -1440) only when REEL_SHOTS_DIR is set.
-import { after, before, describe, it } from 'node:test';
+import { after, afterEach, before, beforeEach, describe, it as nodeIt } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -85,6 +85,12 @@ function readyVideo(db, settings, file, title, words = FILLED) {
   return contentId;
 }
 
+// EDIT_FROM / EDIT_TO (case numbers, as the report lists them) run a piece of this long file; the other cases are skipped.
+const FROM = Number(process.env.EDIT_FROM ?? 1);
+const TO = Number(process.env.EDIT_TO ?? Number.MAX_SAFE_INTEGER);
+let caseNo = 0;
+const it = (name, fn) => { caseNo += 1; return caseNo >= FROM && caseNo <= TO ? nodeIt(name, fn) : nodeIt.skip(name, fn); };
+
 describe('v5 Edit in the browser', { skip }, () => {
   let child;
   let browser;
@@ -110,6 +116,8 @@ describe('v5 Edit in the browser', { skip }, () => {
   const WORDS_IN = 'document.querySelector(".tx .w") !== null';
   const openEdit = async (id, width = 1440, height = 900, ready = WORDS_IN) => {
     await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+    // the same address again would keep the page (and an open dock or fold) as it was: leave it first, so every open is a fresh one
+    if ((await evalJs('location.hash').catch(() => '')) === `#/edit/${id}`) { await send('Page.navigate', { url: `${base}/#/videos` }); await wait('(() => { document.querySelector("[data-leave-do=go]")?.click(); return document.querySelector(".edit-page") === null && location.hash === "#/videos"; })()'); await sleep(250); } // (a question about a save still on its way is answered with Leave anyway)
     await send('Page.navigate', { url: `${base}/#/edit/${id}` });
     await wait(`document.readyState === "complete" && !document.getElementById("view").hasAttribute("aria-busy") && (${ready})`);
     await sleep(300);
@@ -122,6 +130,10 @@ describe('v5 Edit in the browser', { skip }, () => {
   /** A real mouse click in the middle of the element (scrolled into view); modifiers 8 = Shift. */
   const click = async (selector, modifiers = 0, { allowDisabled = false } = {}) => {
     const target = `document.querySelector(${JSON.stringify(selector)})`;
+    // a control inside a closed fold-out (More, Captions and sound) is pressed the way he does: the fold-out is opened first (More is closed again after the press)
+    // (the summary itself is pressed as it is: pressing it is what opens or closes the fold-out)
+    const inMore = await evalJs(`(() => { const e = ${target}; const d = e && !e.matches('summary') ? e.closest('.emore:not([open])') : null; if (d) d.open = true; return !!d; })()`);
+    await evalJs(`(() => { const e = ${target}; const d = e && !e.matches('summary') ? e.closest('.efold:not([open])') : null; if (d) d.open = true; })()`);
     const ready = `(() => { const e = ${target}; return !!e && (${allowDisabled} || !e.disabled) && e.getClientRects().length > 0; })()`;
     await wait(ready);
     await pace(evalJs, selector);
@@ -129,6 +141,7 @@ describe('v5 Edit in the browser', { skip }, () => {
     await wait(ready);
     const box = await evalJs(`(() => { const e = ${target}; e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
     for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x: box.x, y: box.y, button: 'left', clickCount: 1, modifiers });
+    if (inMore) await evalJs("document.querySelector('.emore')?.removeAttribute('open')");
   };
   /** A second press of one button within WAIT_MS is a double press and is dropped (core/write-guard.js): he needs longer to read what came back. */
   const readIt = () => sleep(WAIT_MS + 100);
@@ -137,6 +150,7 @@ describe('v5 Edit in the browser', { skip }, () => {
     await evalJs('(() => { const at = performance.now(); performance.now = () => at; })()');
     return () => evalJs('delete performance.now');
   };
+  const IDLE = 'document.getElementById("e-saving")?.hidden !== false';
   const isCut = (i) => `document.querySelector('[data-w="${i}"]')?.classList.contains('cut')`;
   const draftOf = (id) => evalJs(`fetch("/api/content/${id}/editor").then((r) => r.json()).then((j) => j.data)`);
   const shoot = async (name, width, height) => {
@@ -155,7 +169,7 @@ describe('v5 Edit in the browser', { skip }, () => {
     await send('Fetch.enable', { patterns: [{ urlPattern }] });
     const off = browser.cdp.on('Fetch.requestPaused', (p) => { if (pass) send('Fetch.continueRequest', { requestId: p.requestId }).catch(() => {}); else held.push(p.requestId); });
     const release = async () => { pass = true; for (const id of held.splice(0)) await send('Fetch.continueRequest', { requestId: id }).catch(() => {}); };
-    const heldOne = async () => { const end = Date.now() + 10_000; while (!held.length) { assert.ok(Date.now() < end, 'no request was held'); await sleep(50); } };
+    const heldOne = async () => { const end = Date.now() + 10_000; while (!held.length) { assert.ok(Date.now() < end, `no request was held (page: ${await evalJs('JSON.stringify({ saved: document.querySelector(".saved")?.innerText, cuts: document.querySelectorAll(".tx .w.cut").length, dialog: !!document.querySelector("dialog[open]"), hash: location.hash })').catch((e) => String(e))})`); await sleep(50); } };
     try { await fn({ release, heldOne }); } finally { await release(); await sleep(400); off(); await send('Fetch.disable'); }
   };
   /** Words of a kept, not left-out line whose words are all still kept (at least n). */
@@ -183,6 +197,26 @@ describe('v5 Edit in the browser', { skip }, () => {
     ids.stale = readyVideo(db, settings, file, 'Older version draft');
     getEditorDraft(db, ids.stale);
     addVersion(db, ids.stale, currentVersion(db, ids.stale).package, { createdBy: 'owner', note: 'Another version', actor: 'owner' });
+    // UI3 step 8: a second older-version draft (the Reset question), a draft the server cannot read, and videos of the other kinds (no take).
+    ids.stale2 = readyVideo(db, settings, file, 'Older version draft two');
+    getEditorDraft(db, ids.stale2);
+    addVersion(db, ids.stale2, currentVersion(db, ids.stale2).package, { createdBy: 'owner', note: 'Another version', actor: 'owner' });
+    ids.stale3 = readyVideo(db, settings, file, 'Older version draft three');
+    getEditorDraft(db, ids.stale3);
+    addVersion(db, ids.stale3, currentVersion(db, ids.stale3).package, { createdBy: 'owner', note: 'Another version', actor: 'owner' });
+    ids.unreadable = readyVideo(db, settings, file, 'Unreadable draft');
+    getEditorDraft(db, ids.unreadable);
+    db.run("UPDATE edit_drafts SET project_json = '{broken' WHERE content_id = ?", ids.unreadable);
+    ids.undo = readyVideo(db, settings, file, 'Undo and redo buttons');
+    ids.fail = readyVideo(db, settings, file, 'A save that fails');
+    const ofKind = (title, change, createdBy = 'owner') => {
+      const { contentId } = createRecording(db, settings, { title });
+      addVersion(db, contentId, change(currentVersion(db, contentId).package), { createdBy, note: title, actor: 'owner' });
+      return contentId;
+    };
+    ids.aiVoice = ofKind('A video with an AI voice', (p) => ({ ...p, generation: { method: 'ai', provider: 'test', model: null, at: '2026-12-01T00:00:00.000Z' }, disclosures: { ...p.disclosures, syntheticVoice: true } }));
+    ids.finished = ofKind('A finished reel', (p) => p, 'import');
+    ids.unknownKind = ofKind('A video of no known kind', (p) => ({ ...p, generation: { method: 'ai', provider: 'test', model: null, at: '2026-12-01T00:00:00.000Z' }, disclosures: { ...p.disclosures, syntheticVoice: false } }));
     ids.afterReset = readyVideo(db, settings, file, 'Reset by him');
     resetEditorDraft(db, ids.afterReset, getEditorDraft(db, ids.afterReset).rev);
     // An approved version of his own (no AI pass on open): a change then Next must ask for a new OK.
@@ -225,6 +259,16 @@ describe('v5 Edit in the browser', { skip }, () => {
     await send('Network.setCookie', { name: 'ui', value: '3', url: base, httpOnly: true, sameSite: 'Strict' });
   });
 
+  // One red test never colours the rest: after each test the page lets go of what a test may have left (held requests, an open dialog or menu), and three reds in a row
+  // stop the file (the cases after them are skipped with the reason), so a broken page state is not run into 40 more failures.
+  let redInARow = 0;
+  beforeEach((t) => { if (redInARow >= 3) t.skip('three tests in a row were red: the rest of the file is not run on a state that cannot be trusted'); });
+  afterEach(async (t) => {
+    redInARow = t.passed ? 0 : redInARow + 1;
+    await send('Fetch.disable').catch(() => {});
+    await evalJs('document.querySelectorAll("dialog[open]").forEach((d) => d.close()); document.querySelectorAll("details[open].emore").forEach((d) => d.removeAttribute("open"))').catch(() => {});
+  });
+
   after(async () => {
     await browser?.close().catch(() => {});
     child?.kill();
@@ -247,7 +291,9 @@ describe('v5 Edit in the browser', { skip }, () => {
   const clean = async () => {
     await wait('document.querySelector("#e-cleanup") !== null'); // the button arrives after the words
     await click('#e-cleanup');
-    await wait(CLEAN + ' && !document.querySelector("#e-cleanup").disabled');
+    await wait(CLEAN + ' && !document.querySelector("#e-cleanup").disabled').catch(async (err) => {
+      throw new Error(`${err.message.split('\n')[0]} (cleanup state: ${await evalJs('JSON.stringify({ text: document.getElementById("e-cleanup")?.textContent.trim(), off: document.getElementById("e-cleanup")?.disabled, why: document.getElementById("e-cleanup-why")?.textContent, say: document.querySelector(".ehead .line")?.textContent, err: document.querySelector(".ehead .say")?.textContent })').catch(() => '?')})`);
+    });
   };
   for (const [width, height] of [[1440, 900], [390, 844]]) {
     it('explicit cleanup, exact undo and touch targets at ' + width, async () => {
@@ -256,12 +302,14 @@ describe('v5 Edit in the browser', { skip }, () => {
       assert.equal(before.dirty, false);
       const snap = async phase => {
         await evalJs('window.scrollTo(0,0)');
-        await wait('document.querySelector("#e-cleanup")?.getClientRects().length > 0');
+        await evalJs('document.querySelector(".emore").open = true'); // the cleanup button lives in More: measured with the menu open
+        await wait('document.querySelector("#e-cleanup")?.checkVisibility()');
         const box = await evalJs('document.querySelector("#e-cleanup").getBoundingClientRect().toJSON()');
         assert.ok(box.width >= 44 && box.height >= 44 && box.top >= 0 && box.bottom <= height, JSON.stringify(box));
         assert.ok(await evalJs('document.documentElement.scrollWidth <= innerWidth'));
         assert.deepEqual(errors, []);
         await shoot('cleanup-' + width + '-' + phase + '.png', width, height);
+        await evalJs('document.querySelector(".emore").open = false');
       };
       await snap('before');
       const startClock = await stopClock();
@@ -287,7 +335,7 @@ describe('v5 Edit in the browser', { skip }, () => {
   }
 
   for (const [width, height] of [[1440, 900], [1280, 800]]) {
-    it(`at ${width}: cleanup is applied, three columns, the visible buttons, no CSP violation, no style attribute, no violet, no wrapped button`, async () => {
+    it(`at ${width}: cleanup is applied, two columns, the visible buttons, no CSP violation, no style attribute, no violet, no wrapped button`, async () => {
       await openEdit(ids.main, width, height);
       if (width === 1440) await clean();
       assert.deepEqual(await evalJs('window.__csp'), []);
@@ -295,21 +343,24 @@ describe('v5 Edit in the browser', { skip }, () => {
       assert.equal(await evalJs('document.querySelector("h1").textContent'), 'Your edit is ready');
       assert.match(await evalJs('document.querySelector(".ehead .line").textContent'), /^Cut 2 words\. Pauses, sound and captions are already handled when the video is made\./);
       assert.equal(await evalJs(isCut(umm)), true, 'the AI cut "umm"');
-      assert.deepEqual(await evalJs('[...document.querySelectorAll(".ehead .row .btn")].map((b) => b.textContent.trim())'), ['Undo clean up', `Play · ${await evalJs('document.querySelector("#e-play").textContent.trim().split("· ")[1]')}`, 'Next: Post']);
-      assert.equal(await evalJs('new Set([...document.querySelectorAll(".ehead .row .btn")].map((b) => Math.round(b.getBoundingClientRect().top))).size'), 1, 'the buttons in one row');
-      assert.equal(await evalJs('new Set([".epv", ".edoc", ".eins"].map((s) => Math.round(document.querySelector(s).getBoundingClientRect().top))).size'), 1, 'three columns in one row');
+      const HEAD = '.ehead .row > .btn, .ehead .row > details > summary';
+      assert.deepEqual(await evalJs(`[...document.querySelectorAll('${HEAD}')].map((b) => b.textContent.trim())`), ['Undo', 'Redo', 'More', 'Next: Check']);
+      assert.match(await evalJs('document.querySelector(".emenu #e-cleanup").textContent.trim()'), /^(Undo clean up|Clean up my recording)$/, 'the cleanup action lives in More');
+      assert.match(await evalJs('document.getElementById("e-vplay").getAttribute("aria-label")'), /^Play your video$/, 'the one Play button is the player\'s');
+      assert.equal(await evalJs(`new Set([...document.querySelectorAll('${HEAD}')].map((b) => Math.round(b.getBoundingClientRect().top))).size`), 1, 'the buttons in one row');
+      assert.equal(await evalJs('new Set([".epv", ".edoc"].map((s) => Math.round(document.querySelector(s).getBoundingClientRect().top))).size'), 1, 'two columns in one row');
       assert.equal(await evalJs('document.querySelectorAll("[style]").length'), 0, 'no style attribute anywhere');
       assert.deepEqual(await evalJs(VIOLET), [], 'no violet');
       assert.equal(await evalJs('document.documentElement.scrollWidth <= innerWidth'), true, 'no sideways scroll');
       const wrapped = await evalJs('[...document.querySelectorAll("#view button, #view .btn, #view .chip, #view .tag, #view .seg button")].filter((e) => e.offsetParent && (e.scrollWidth > e.clientWidth + 1 || e.getClientRects().length > 1)).map((e) => e.textContent.trim())');
       assert.deepEqual(wrapped, [], 'no wrapped or cut button, chip or tag');
-      assert.equal(await evalJs('document.querySelectorAll(".eins [data-look]").length'), 5, 'the panel opens on the first insert or sentence');
+      assert.equal(await evalJs('document.querySelector(".edock")'), null, 'no dock until he chooses a sentence');
       assert.match(await evalJs('document.getElementById("e-video").getAttribute("poster")'), /^\/api\/takes\/[\w-]+\/frame\?t=/, 'a still of his take');
       assert.equal(await evalJs('document.querySelectorAll(".strip img").length'), 12, 'film strip: 12 stills');
       assert.equal(await evalJs('document.querySelector(".strip img").getAttribute("loading")'), 'lazy');
       assert.match(await evalJs('document.querySelector(".tx").textContent'), /retake, not used/, 'the false start');
       assert.match(await evalJs('document.querySelector(".edoc .note").textContent'), /Times are after cuts \(about\)/);
-      assert.match(await evalJs('document.querySelector(".epv .chip.len").textContent'), /^1:0\d → 0:\d\d$/);
+      assert.match(await evalJs('document.querySelector("#e-pmeta .chip.len").textContent'), /^1:0\d → 0:\d\d$/);
       await wait('document.querySelectorAll(".wave .bar").length > 50', 15_000);
       await shoot(`edit-${width}.png`, width, height);
     });
@@ -320,7 +371,7 @@ describe('v5 Edit in the browser', { skip }, () => {
     assert.equal(await evalJs('document.documentElement.scrollWidth <= 390'), true, `page is ${await evalJs('document.documentElement.scrollWidth')} px wide`);
     const past = await evalJs('[...document.querySelectorAll("#view *, #top *")].filter((e) => !e.closest("svg") && e.getClientRects().length && (e.getBoundingClientRect().right > 390.5 || e.getBoundingClientRect().left < -0.5)).map((e) => e.tagName + "." + e.className + ":" + e.textContent.trim().slice(0, 20))');
     assert.deepEqual(past, [], 'nothing sticks out of the screen');
-    assert.equal(await evalJs('new Set([".epv", ".edoc", ".eins"].map((s) => Math.round(document.querySelector(s).getBoundingClientRect().left))).size'), 1, 'one column');
+    assert.equal(await evalJs('new Set([".epv", ".edoc", ".eside"].map((s) => Math.round(document.querySelector(s).getBoundingClientRect().left))).size'), 1, 'one column');
     const wrapped = await evalJs('[...document.querySelectorAll("#view .btn, #view .chip, #view .tag")].filter((e) => e.offsetParent && e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent.trim())');
     assert.deepEqual(wrapped, [], 'no cut button or chip');
     assert.deepEqual(errors, []);
@@ -336,6 +387,7 @@ describe('v5 Edit in the browser', { skip }, () => {
     assert.ok(draft.project.package.takePlan.wordCuts[0].ranges.some((r) => word >= r.firstWord && word <= r.lastWord), 'saved in the draft');
     await click(`[data-w="${word}"]`);
     await wait(`!${isCut(word)}`);
+    await wait(IDLE); // a press on the same word while its last one is still being saved is the same press: the next one comes when it is saved
     await click(`[data-w="${word}"]`);
     await wait(isCut(word));
     await click(`[data-w="${word + 2}"]`, 8);
@@ -343,11 +395,13 @@ describe('v5 Edit in the browser', { skip }, () => {
     assert.deepEqual(errors, []);
   });
 
-  it('editor 3a + 3b: caption place and sound levels are visible under the video; a click saves; the value shows', async () => {
+  it('editor 3a + 3b: caption place and sound levels are inside Captions and sound (a closed fold-out); a click saves; the value shows and the fold stays open', async () => {
     await openEdit(ids.controls);
-    const shown = await evalJs('[...document.querySelectorAll(".epv [data-place], .epv [data-mix]")].filter((e) => e.offsetParent && !e.closest("details")).length');
-    assert.equal(shown, 10, '4 caption place buttons and 3 x (Quieter, Louder), none behind a menu');
-    assert.deepEqual(await evalJs('[...document.querySelectorAll(".epv [data-place]")].map((b) => b.textContent.trim())'), ['Auto', 'Top', 'Middle', 'Bottom']);
+    assert.equal(await evalJs('[...document.querySelectorAll(".efold [data-place], .efold [data-mix]")].filter((e) => e.checkVisibility()).length'), 0, 'closed: nothing of it takes room');
+    await click('.efold > summary');
+    const shown = await evalJs('[...document.querySelectorAll(".efold [data-place], .efold [data-mix]")].filter((e) => e.getClientRects().length > 0).length');
+    assert.equal(shown, 10, '4 caption place buttons and 3 x (Quieter, Louder), in the open fold-out');
+    assert.deepEqual(await evalJs('[...document.querySelectorAll(".efold [data-place]")].map((b) => b.textContent.trim())'), ['Auto', 'Top', 'Middle', 'Bottom']);
     assert.equal(await evalJs('document.querySelector("[data-place=auto]").getAttribute("aria-pressed")'), 'true', 'Auto by default');
     assert.equal(await evalJs('document.getElementById("e-mix-voice").textContent'), 'As made');
     assert.equal(await evalJs('document.querySelector("[data-mix=music-up]").disabled'), true, 'this video has no music');
@@ -417,16 +471,16 @@ describe('v5 Edit in the browser', { skip }, () => {
     assert.deepEqual(errors, []);
   });
 
-  it('an insert: choosing it shows the panel; a look changes it; No insert clears it', async () => {
+  it('an insert: choosing it opens the dock; a look changes it; No insert clears it', async () => {
     await openEdit(ids.main);
     const line = await evalJs('Number([...document.querySelectorAll(".ln:not(.retake):not(.dropped)")].find((l) => !l.querySelector(".ins") && l.querySelectorAll(".w:not(.cut)").length >= 4)?.dataset.line)');
     await click(`[data-goline="${line}"]`);
-    await wait('document.querySelector(".eins [data-look=\\"text\\"]") !== null');
-    await click('.eins [data-look="screen"]');
+    await wait('document.querySelector(".tx .edock [data-look=\\"text\\"]") !== null');
+    await click('.tx .edock [data-look="screen"]');
     await wait(`document.querySelector('.ln[data-line="${line}"] .ins.lk-screen') !== null`);
-    assert.match(await evalJs('document.querySelector(".eins").textContent'), /Waits for screen capture/);
-    assert.match(await evalJs('document.querySelector(".eins").textContent'), /Insert \d+/);
-    await click('.eins [data-look="none"]');
+    assert.match(await evalJs('document.querySelector(".tx .edock").textContent'), /Waits for screen capture/);
+    assert.equal(await evalJs('document.querySelector(".tx .edock [data-look=\\"screen\\"] .use")?.textContent'), 'In use', 'the look in use has its small tag');
+    await click('.tx .edock [data-look="none"]');
     await wait(`document.querySelector('.ln[data-line="${line}"] .ins') === null`);
     assert.deepEqual(errors, []);
   });
@@ -435,12 +489,12 @@ describe('v5 Edit in the browser', { skip }, () => {
     await openEdit(ids.main);
     const line = await evalJs('Number([...document.querySelectorAll(".ln:not(.retake):not(.dropped)")].find((l) => l.querySelectorAll(".w:not(.cut)").length >= 4)?.dataset.line)');
     await click(`[data-goline="${line}"]`);
-    await wait('document.querySelector(".eins [data-speed=\\"1.2\\"]") !== null');
-    assert.deepEqual(await evalJs('[...document.querySelectorAll(".eins [data-speed]")].map((b) => b.textContent.trim())'), ['1.15x', '1.2x', '1.25x', 'Normal']);
-    assert.equal(await evalJs('[...document.querySelectorAll(".eins [data-speed]")].every((b) => b.getClientRects().length > 0 && b.getBoundingClientRect().width > 20)'), true, 'visible buttons, never behind a menu');
-    assert.match(await evalJs('document.querySelector(".eins").textContent'), /Speed of this part/);
-    await click('.eins [data-speed="1.2"]');
-    await wait('document.querySelector(".eins [data-speed=\\"1.2\\"]")?.getAttribute("aria-pressed") === "true"');
+    await wait('document.querySelector(".tx .edock [data-speed=\\"1.2\\"]") !== null');
+    assert.deepEqual(await evalJs('[...document.querySelectorAll(".tx .edock [data-speed]")].map((b) => b.textContent.trim())'), ['1.15x', '1.2x', '1.25x', 'Normal']);
+    assert.equal(await evalJs('[...document.querySelectorAll(".tx .edock [data-speed]")].every((b) => b.getClientRects().length > 0 && b.getBoundingClientRect().width > 20)'), true, 'visible buttons, never behind a menu');
+    assert.match(await evalJs('document.querySelector(".tx .edock").textContent'), /Speed of this part/);
+    await click('.tx .edock [data-speed="1.2"]');
+    await wait('document.querySelector(".tx .edock [data-speed=\\"1.2\\"]")?.getAttribute("aria-pressed") === "true"');
     const saved = (await draftOf(ids.main)).project.package.takePlan.speedRanges;
     assert.equal(saved?.length, 1);
     assert.equal(saved[0].speed, 1.2, 'saved in the draft');
@@ -453,22 +507,22 @@ describe('v5 Edit in the browser', { skip }, () => {
     await wait(`(() => { const v = document.getElementById("e-video"); return !v.paused && v.playbackRate === 1.2 && v.preservesPitch === true; })()`, 12_000);
     await press(' ', 'Space', 32);
     await wait('document.getElementById("e-video").paused', 5_000);
-    await click(`[data-goline="${line}"]`);
-    await wait('document.querySelector(".eins [data-speed=\\"normal\\"]") !== null');
-    await click('.eins [data-speed="normal"]');
-    await wait('document.querySelector(".eins [data-speed=\\"normal\\"]")?.getAttribute("aria-pressed") === "true"');
+    // the dock is still open on that sentence (a second press on the time would close it)
+    await wait('document.querySelector(".tx .edock [data-speed=\\"normal\\"]") !== null');
+    await click('.tx .edock [data-speed="normal"]');
+    await wait('document.querySelector(".tx .edock [data-speed=\\"normal\\"]")?.getAttribute("aria-pressed") === "true"');
     assert.equal((await draftOf(ids.main)).project.package.takePlan.speedRanges, undefined);
     assert.deepEqual(errors, []);
   });
 
-  it('on a phone the speed row sits right under the chosen sentence (the panel copy is hidden) and saves', async () => {
+  it('on a phone the speed row sits right under the chosen sentence (in its dock, the only copy) and saves', async () => {
     await openEdit(ids.main, 390, 844);
     const line = await evalJs('Number([...document.querySelectorAll(".ln:not(.retake):not(.dropped)")].find((l) => l.querySelectorAll(".w:not(.cut)").length >= 4)?.dataset.line)');
     await click(`[data-goline="${line}"]`);
-    const row = `.ln[data-line="${line}"] + .spd-inline`;
+    const row = `.ln[data-line="${line}"] + .edock`;
     await wait(`document.querySelector('${row} [data-speed="1.2"]') !== null`);
-    assert.equal(await evalJs('document.querySelectorAll(".tx .spd-inline").length'), 1);
-    assert.equal(await evalJs('getComputedStyle(document.querySelector(".eins .spd")).display'), 'none', 'no second copy far below');
+    assert.equal(await evalJs('document.querySelectorAll(".tx .edock").length'), 1);
+    assert.equal(await evalJs('document.querySelectorAll("[data-speed=\\"1.2\\"]").length'), 1, 'no second copy anywhere');
     assert.equal(await evalJs(`[...document.querySelectorAll('${row} [data-speed]')].every((b) => b.getBoundingClientRect().width > 20)`), true, 'four visible buttons');
     const gap = await evalJs(`document.querySelector('${row}').getBoundingClientRect().top - document.querySelector('.ln[data-line="${line}"]').getBoundingClientRect().bottom`);
     assert.ok(gap >= 0 && gap < 40, `right under the sentence (gap ${gap}px)`);
@@ -482,21 +536,21 @@ describe('v5 Edit in the browser', { skip }, () => {
     assert.deepEqual(errors, []);
   });
 
-  it('exactly one speed row is visible at every width and on every tab (a tab that hides the sentence keeps the panel row)', async () => {
+  it('exactly one speed row at every width (in the dock of the chosen sentence); a tab that hides that sentence hides its dock with it', async () => {
     const visible = 'Array.from(document.querySelectorAll("[data-speed=\\"1.2\\"]")).filter((b) => b.getClientRects().length > 0).length';
-    for (const [width, inline] of [[1440, false], [900, true], [390, true]]) {
+    for (const width of [1440, 900, 390]) {
       await openEdit(ids.main, width, 900);
       const line = await evalJs('Number([...document.querySelectorAll(".ln:not(.retake):not(.dropped)")].find((l) => !l.querySelector(".ins") && l.querySelectorAll(".w:not(.cut)").length >= 4)?.dataset.line)');
       assert.ok(Number.isInteger(line), 'a kept sentence with no insert');
       await click(`[data-goline="${line}"]`);
       await wait(`document.querySelector('.ln[data-line="${line}"].focus') !== null`);
       assert.equal(await evalJs(visible), 1, `${width}: all`);
-      assert.equal(await evalJs(`document.querySelector('.ln[data-line="${line}"] + .spd-inline')?.getClientRects().length > 0`), inline, `${width}: under the sentence`);
+      assert.equal(await evalJs(`document.querySelector('.ln[data-line="${line}"] + .edock')?.getClientRects().length > 0`), true, `${width}: under the sentence`);
       for (const tab of ['cuts', 'inserts']) {
         await click(`[data-tab="${tab}"]`);
         await wait(`document.querySelector('[data-tab="${tab}"]').getAttribute("aria-selected") === "true"`);
         if (tab === 'inserts') assert.equal(await evalJs(`document.querySelector('.ln[data-line="${line}"]') === null`), true, 'Inserts hides a sentence with no insert');
-        assert.equal(await evalJs(visible), 1, `${width}: ${tab}`);
+        assert.equal(await evalJs(visible), await evalJs(`document.querySelector('.ln[data-line="${line}"]') === null`) ? 0 : 1, `${width}: ${tab}`);
       }
       await click('[data-tab="all"]');
     }
@@ -507,10 +561,10 @@ describe('v5 Edit in the browser', { skip }, () => {
     await openEdit(ids.main);
     await evalJs('document.activeElement?.blur()');
     await press(' ', 'Space', 32);
-    await wait('document.querySelector("#e-play").textContent.trim() === "Pause"', 5_000);
+    await wait('document.getElementById("e-vplay").getAttribute("aria-label") === "Pause"', 5_000);
     await wait('document.getElementById("e-video").currentTime >= 0.45', 8_000);
     await press(' ', 'Space', 32);
-    await wait('document.getElementById("e-video").paused && document.querySelector("#e-play").textContent.includes("Play")', 5_000);
+    await wait('document.getElementById("e-video").paused && document.getElementById("e-vplay").getAttribute("aria-label").startsWith("Play")', 5_000);
     assert.deepEqual(errors, []);
   });
 
@@ -521,17 +575,15 @@ describe('v5 Edit in the browser', { skip }, () => {
     assert.deepEqual(errors, []);
   });
 
-  it('Next: Post saves the edit as a new version and opens the Post screen', async () => {
+  it('Next: Check saves the edit as a new version and opens the Check screen (a changed video always needs a new look)', async () => {
     await openEdit(ids.apply);
     await clean();
     const before = await evalJs(`fetch("/api/content/${ids.apply}").then((r) => r.json()).then((j) => j.data.versions.length)`);
     await click('#e-next');
-    await wait(`location.hash === "#/post/${ids.apply}"`);
+    await wait(`location.hash === "#/review/${ids.apply}"`);
     const versions = await evalJs(`fetch("/api/content/${ids.apply}").then((r) => r.json()).then((j) => j.data.versions)`);
     assert.equal(versions.length, before + 1);
     assert.equal(versions[0].change_note, 'Editor draft applied');
-    await wait('document.querySelector(".to-edit") !== null');
-    assert.equal(await evalJs('document.querySelector(".to-edit").getAttribute("href")'), `#/edit/${ids.apply}`);
   });
 
   it('Tab to a word and Space cuts it: Space plays only when no button or link has focus', async () => {
@@ -551,7 +603,9 @@ describe('v5 Edit in the browser', { skip }, () => {
     await holding('*/editor/command*', async ({ release, heldOne }) => {
       await click(`[data-w="${ws[1]}"]`);
       await heldOne();
-      assert.equal(await evalJs(`document.querySelector('[data-w="${ws[1]}"]').disabled`), true);
+      // since step 8 S3 the word is cut on the screen at once and its button stays usable while the save is on its way (it used to be switched off)
+      assert.equal(await evalJs(isCut(ws[1])), true, 'the cut shows before the answer');
+      assert.equal(await evalJs(`document.querySelector('[data-w="${ws[1]}"]').disabled`), false, 'the word stays usable');
       await click(`[data-w="${ws[1]}"]`, 0, { allowDisabled: true });
       await click(`[data-w="${ws[3]}"]`, 8);
       await sleep(200);
@@ -574,7 +628,7 @@ describe('v5 Edit in the browser', { skip }, () => {
     assert.deepEqual(errors, []);
   });
 
-  it('an edit made on an older version: words are plain text, Undo clean up and Next: Post are off with the reason, Reset stays on', async () => {
+  it('an edit made on an older version: words are plain text, Undo clean up and Next are off with the reason, Reset stays on', async () => {
     await openEdit(ids.stale, 1440, 900, 'document.querySelector("[data-reset]") !== null');
     assert.deepEqual(await evalJs('[document.querySelectorAll(".tx .w").length > 0, document.querySelectorAll(".tx button.w").length]'), [true, 0]);
     assert.deepEqual(await evalJs('[document.getElementById("e-next").disabled, document.getElementById("e-cleanup").disabled, document.querySelector("[data-reset]").disabled]'), [true, true, false]);
@@ -661,10 +715,12 @@ describe('v5 Edit in the browser', { skip }, () => {
     const startClock = await stopClock();
     try {
       await click('[data-reset]');
+      await wait('document.getElementById("e-reset-dialog")?.open === true'); // Reset asks first: nothing is sent yet
+      assert.equal(asked, 0, 'the question comes before the request');
+      await click('[data-reset-do="go"]');
       await wait('/The draft is busy/.test(document.querySelector(".edit-page").textContent)');
-      await click('[data-reset]'); // the second tap of a double press, on the button given back: one Reset only
       await sleep(200);
-      assert.equal(asked, 1, 'a double press asks once');
+      assert.equal(asked, 1, 'one Reset was asked');
       assert.deepEqual(await evalJs('[document.querySelector("[data-reset]").textContent, document.querySelector("[data-reset]").disabled]'), ['Reset the edit', false]);
     } finally {
       await startClock();
@@ -673,14 +729,216 @@ describe('v5 Edit in the browser', { skip }, () => {
     }
     await readIt(); // he reads why it failed, then tries again
     await click('[data-reset]');
+    await wait('document.getElementById("e-reset-dialog")?.open === true');
+    await readIt();
+    await click('[data-reset-do="go"]');
     await wait('document.querySelector("[data-reset]") === null');
+    assert.deepEqual(errors, []);
+  });
+
+  // ---- UI3 step 8 S1: the trust bar (Undo and Redo, the status chip, the Reset question) ----
+  const CHIP = 'document.querySelector(".etop .saved")?.innerText.trim() ?? ""'; // innerText: the hidden "Saving..." is not what he reads
+  // since step 8 S3 a click shows its result at once and the chip reads "Saving..." until the answer comes: the chip is waited for, then read
+  const chipIs = (re) => wait(`${re.toString()}.test(${CHIP})`);
+  const DIALOG_OPEN = 'document.getElementById("e-reset-dialog")?.open === true';
+  const DIALOG_GONE = 'document.getElementById("e-reset-dialog") === null';
+  /** A finger on the middle of an element (touch emulation on for the tap). */
+  const tap = async (selector) => {
+    await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 });
+    try {
+      const box = await evalJs(`(() => { const e = document.querySelector(${JSON.stringify(selector)}); e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+      await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: box.x, y: box.y }] });
+      await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    } finally {
+      await send('Emulation.setTouchEmulationEnabled', { enabled: false });
+    }
+  };
+
+  for (const [width, height] of [[1440, 900], [390, 844]]) {
+    it(`Undo and Redo are buttons at ${width} (44 px or more), they take a cut back and put it again, and the chip says where the change is`, async () => {
+      await openEdit(ids.undo, width, height);
+      assert.equal(await evalJs('document.getElementById("e-undo").getAttribute("aria-disabled")'), 'true', 'nothing to undo yet (aria-disabled: the button keeps the focus)');
+      assert.match(await evalJs(CHIP), /^Saved in your video\.$/);
+      const ws = await freshLine(5);
+      await click(`[data-w="${ws[1]}"]`);
+      await wait(`${isCut(ws[1])} && document.getElementById("e-undo").getAttribute("aria-disabled") !== "true"`);
+      await chipIs(/^Saved in your draft\. Not in your video yet\.$/);
+      await chipIs(/^Saved in your draft\. Not in your video yet\.$/);
+    assert.match(await evalJs(CHIP), /^Saved in your draft\. Not in your video yet\.$/);
+      for (const selector of ['#e-undo', '#e-redo']) {
+        const box = await evalJs(`document.querySelector("${selector}").getBoundingClientRect().toJSON()`);
+        assert.ok(box.width >= 44 && box.height >= 44, `${selector} ${JSON.stringify(box)}`);
+      }
+      assert.equal(await evalJs('document.documentElement.scrollWidth <= innerWidth'), true, 'no sideways scroll');
+      await readIt();
+      await click('#e-undo');
+      await wait(`!(${isCut(ws[1])}) && document.getElementById("e-redo").getAttribute("aria-disabled") !== "true"`);
+      await chipIs(/^Saved in your video\.$/);
+      assert.match(await evalJs(CHIP), /^Saved in your video\.$/, 'the draft is the video again');
+      await readIt();
+      await click('#e-redo');
+      await wait(isCut(ws[1]));
+      if (width === 390) {
+        await readIt();
+        await tap('#e-undo'); // a finger, not a mouse
+        await wait(`!(${isCut(ws[1])})`);
+      } else {
+        await readIt();
+        await click('#e-undo');
+        await wait(`!(${isCut(ws[1])})`);
+        assert.equal(await evalJs('document.activeElement?.id'), 'e-undo', 'after the last Undo the focus stays on Undo, not on the page');
+      }
+      assert.equal((await draftOf(ids.undo)).dirty, false, 'the draft ends as it began');
+      assert.deepEqual(await evalJs('window.__csp'), []);
+      assert.equal(await evalJs('document.querySelectorAll("[style]").length'), 0);
+      assert.deepEqual(errors, []);
+    });
+  }
+
+  it('a change the server refuses: "Could not save. Your last change is not kept." with Retry; the screen equals the server; Retry saves it', async () => {
+    await openEdit(ids.fail);
+    const before = await draftOf(ids.fail);
+    const ws = await freshLine(5);
+    await send('Fetch.enable', { patterns: [{ urlPattern: '*/editor/command*' }] });
+    const refuse = (p) => send('Fetch.fulfillRequest', { requestId: p.requestId, responseCode: 422, responseHeaders: [{ name: 'Content-Type', value: 'application/json' }], body: Buffer.from(JSON.stringify({ ok: false, data: null, error: { code: 'validation_failed', message: 'This draft history is full' } })).toString('base64') }).catch(() => {});
+    const stopRefusing = browser.cdp.on('Fetch.requestPaused', refuse);
+    try {
+      await click(`[data-w="${ws[1]}"]`);
+      await wait('/Could not save\\. Your last change is not kept\\./.test(document.querySelector(".etop .saved")?.innerText ?? "")');
+      assert.equal(await evalJs(isCut(ws[1])), false, 'the word is not shown as cut: the screen equals the server');
+      assert.equal((await draftOf(ids.fail)).rev, before.rev, 'nothing was saved');
+      assert.equal(await evalJs('document.querySelector("[data-retry]")?.textContent.trim()'), 'Retry');
+      const box = await evalJs('document.querySelector("[data-retry]").getBoundingClientRect().toJSON()');
+      assert.ok(box.height >= 40, JSON.stringify(box));
+    } finally {
+      stopRefusing();
+      await send('Fetch.disable');
+    }
+    await readIt();
+    await click('[data-retry]');
+    await wait(isCut(ws[1]));
+    await chipIs(/^Saved in your draft\. Not in your video yet\.$/);
+    assert.match(await evalJs(CHIP), /^Saved in your draft\. Not in your video yet\.$/);
+    assert.equal(await evalJs('document.querySelector("[data-retry]")'), null);
+    assert.equal((await draftOf(ids.fail)).rev, before.rev + 1, 'Retry saved the change once');
+    assert.deepEqual(errors, []);
+  });
+
+  it('Reset asks first in a native dialog: Cancel has the focus; Esc and Cancel send nothing and give the focus back; the yes resets once', async () => {
+    await openEdit(ids.stale2, 1440, 900, 'document.querySelector("[data-reset]") !== null');
+    await send('Fetch.enable', { patterns: [{ urlPattern: '*/editor/reset*' }] });
+    let asked = 0;
+    const counting = browser.cdp.on('Fetch.requestPaused', (p) => { asked += 1; send('Fetch.continueRequest', { requestId: p.requestId }).catch(() => {}); });
+    try {
+      await click('[data-reset]');
+      await wait(DIALOG_OPEN);
+      assert.equal(await evalJs('document.activeElement?.dataset.resetDo'), 'cancel', 'Cancel is the default');
+      assert.match(await evalJs('document.getElementById("e-reset-dialog").textContent'), /Reset this edit\?.*clears your undo history\..*Your recording and your saved video are not changed\./);
+      assert.equal(await evalJs('document.getElementById("e-reset-dialog").matches(":modal")'), true, 'a modal dialog: the page behind it is inert');
+      await press('Escape', 'Escape', 27);
+      await wait(DIALOG_GONE);
+      assert.equal(asked, 0, 'Esc sends nothing');
+      assert.equal(await evalJs('document.activeElement?.hasAttribute("data-reset")'), true, 'the focus is back on Reset');
+      await readIt();
+      await click('[data-reset]');
+      await wait(DIALOG_OPEN);
+      await readIt();
+      await click('[data-reset-do="cancel"]');
+      await wait(DIALOG_GONE);
+      assert.equal(asked, 0, 'Cancel sends nothing');
+      await readIt();
+      await click('[data-reset]');
+      await wait(DIALOG_OPEN);
+      await readIt();
+      await click('[data-reset-do="go"]');
+      await wait('document.querySelector("[data-reset]") === null');
+      assert.equal(asked, 1, 'the yes resets once');
+    } finally {
+      counting();
+      await send('Fetch.disable');
+    }
+    assert.deepEqual(await evalJs('window.__csp'), []);
+    assert.deepEqual(errors, []);
+  });
+
+  it('the Reset question fits a phone: inside the screen, both buttons 44 px or more, no style attribute', async () => {
+    await openEdit(ids.stale3, 390, 844, 'document.querySelector("[data-reset]") !== null');
+    await click('[data-reset]');
+    await wait(DIALOG_OPEN);
+    const box = await evalJs('document.getElementById("e-reset-dialog").getBoundingClientRect().toJSON()');
+    assert.ok(box.left >= 0 && box.right <= 390, JSON.stringify(box));
+    for (const answer of ['cancel', 'go']) {
+      const b = await evalJs(`document.querySelector('[data-reset-do="${answer}"]').getBoundingClientRect().toJSON()`);
+      assert.ok(b.height >= 44 && b.width >= 44, `${answer} ${JSON.stringify(b)}`);
+    }
+    assert.equal(await evalJs('document.querySelectorAll("[style]").length'), 0);
+    await shoot('edit-reset-390.png', 390, 844);
+    await readIt();
+    await click('[data-reset-do="cancel"]');
+    await wait(DIALOG_GONE);
+    assert.deepEqual(errors, []);
+  });
+
+  it('a draft the server cannot read shows a page with Reset behind the same question, never a dead end; the reset opens the edit', async () => {
+    await openEdit(ids.unreadable, 1440, 900, 'document.querySelector("[data-reset]") !== null');
+    assert.match(await evalJs('document.querySelector(".estate").textContent'), /This saved edit cannot be read\./);
+    assert.equal(await evalJs('document.querySelector(".estate a[href=\\"#/videos\\"]") !== null'), true, 'the way back');
+    await shoot('edit-unreadable-1440.png', 1440, 900);
+    await click('[data-reset]');
+    await wait(DIALOG_OPEN);
+    assert.match(await evalJs('document.getElementById("e-reset-dialog").textContent'), /removes the changes saved in this edit\./);
+    await readIt();
+    await click('[data-reset-do="cancel"]');
+    await wait(DIALOG_GONE);
+    assert.equal(await evalJs('document.querySelector("[data-reset]") !== null'), true, 'Cancel changes nothing');
+    await readIt();
+    await click('[data-reset]');
+    await wait(DIALOG_OPEN);
+    await readIt();
+    await click('[data-reset-do="go"]');
+    await wait('document.querySelector(".tx .w") !== null');
+    assert.equal((await draftOf(ids.unreadable)).history.length, 0, 'the draft is readable again');
+    assert.deepEqual(await evalJs('window.__csp'), []);
+    assert.deepEqual(errors, []);
+  });
+
+  // ---- UI3 step 8 S2: the right page for each kind of video ----
+  const ESTATE = 'document.querySelector(".estate") !== null';
+  const NOT_UPLOAD = 'document.getElementById("e-file") === null && document.getElementById("e-consent") === null && !document.body.innerText.includes("Upload your recording")';
+  for (const [name, key, said, button, link] of [
+    ['an AI voice video', 'aiVoice', /This voice is made from your text, so there are no recorded words to cut here\./, 'Open Script', '#/script/'],
+    ['a finished reel', 'finished', /This is a finished video from Stage or 3D\./, 'Next: Check', '#/review/'],
+  ]) {
+    it(`${name}: its own reason and a button to the right place, never "Upload your recording"`, async () => {
+      for (const [width, height] of [[1440, 900], [390, 844]]) {
+        await openEdit(ids[key], width, height, ESTATE);
+        assert.match(await evalJs('document.querySelector(".estate").textContent'), said);
+        assert.equal(await evalJs(NOT_UPLOAD), true, `${width}: no upload box`);
+        assert.equal(await evalJs('document.querySelector(".estate a.btn")?.textContent.trim()'), button);
+        assert.equal(await evalJs('document.querySelector(".estate a.btn")?.getAttribute("href")'), `${link}${ids[key]}`);
+        assert.equal(await evalJs('document.documentElement.scrollWidth <= innerWidth'), true, `${width}: no sideways scroll`);
+        assert.equal(await evalJs('document.querySelectorAll("[style]").length'), 0);
+      }
+      await shoot(`edit-kind-${key}-390.png`, 390, 844);
+      await click('.estate a.btn');
+      await wait(`location.hash.startsWith(${JSON.stringify(link)})`);
+      assert.deepEqual(await evalJs('window.__csp'), []);
+      assert.deepEqual(errors, []);
+    });
+  }
+
+  it('a video that cannot be told apart gets a plain page that says so, with the way back, and no upload box', async () => {
+    await openEdit(ids.unknownKind, 1440, 900, ESTATE);
+    assert.match(await evalJs('document.querySelector(".estate").textContent'), /We cannot tell what kind of video this is/);
+    assert.equal(await evalJs(NOT_UPLOAD), true);
+    assert.equal(await evalJs('document.querySelector(".estate a.btn")?.getAttribute("href")'), '#/videos');
     assert.deepEqual(errors, []);
   });
 
   it('after his Reset the AI pass does not run again on open; "Clean up my recording" runs it when he clicks', async () => {
     await openEdit(ids.afterReset, 1440, 900, 'document.querySelector(".ehead .line") !== null');
     await sleep(1500);
-    assert.match(await evalJs('document.querySelector(".ehead .line").textContent'), /^Your edit:/);
+    assert.match(await evalJs('document.querySelector(".ehead .line").textContent'), /^(\d+ cuts?, [\d.]+ s shorter\.|Nothing is cut yet\.)/); // the head line says what is cut, truly (step 8 S4); it used to say "Your edit: N pauses and fillers cut"
     assert.equal((await draftOf(ids.afterReset)).history.length, 0, 'his Reset stands');
     await clean();
     assert.deepEqual(errors, []);
@@ -911,7 +1169,7 @@ describe('v5 Edit in the browser', { skip }, () => {
     await sleep(500);
     assert.equal(await evalJs('document.getElementById("e-pace")'), null);
     assert.equal(await evalJs('document.querySelectorAll(".epace").length'), 0);
-    assert.deepEqual(await evalJs('[...document.querySelector(".edit-page").children].map((e) => e.id || e.className)'), ['e-top', 'e-head', 'e-bands', 'egrid']);
+    assert.deepEqual(await evalJs('[...document.querySelector(".edit-page").children].map((e) => e.id || e.className)'), ['e-top', 'e-head', 'e-bands', 'egrid', 'e-dialog']);
     assert.equal(await evalJs('document.body.innerText.includes("Pacing hints")'), false);
     assert.equal(await evalJs('performance.getEntriesByType("resource").some((e) => e.name.includes("/editor/pacing"))'), false, 'the page never asked');
     const answer = await evalJs(`fetch("/api/content/${ids.pace}/editor/pacing").then(async (r) => [r.status, (await r.json()).error])`);

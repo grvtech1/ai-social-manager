@@ -3,7 +3,7 @@ import { createAudition, loadAudition, lineActionsView } from './line-actions.js
 
 export function createLineActions({getState,select,request,save,queue,stopMain,signal,root}) {
   let lineId='', candidates=[], suggestions=[], offeredRev=null, message='', busy=false;
-  let audition=null, pending=null, element=null;
+  let audition=null, pending=null, element=null, wanted=null; // wanted: the tool that had the focus when a press switched the tools off
   const lines=()=> (getState()?.pkg?.takePlan?.lines ?? []).filter(l=>l.status==='kept');
   const close=()=>{
     pending?.abort();pending=null;audition?.cancel();
@@ -20,7 +20,17 @@ export function createLineActions({getState,select,request,save,queue,stopMain,s
     if(offeredRev!==null&&offeredRev!==state.draft.rev){candidates=[];suggestions=[];offeredRev=null;close();}
     const entries=state.draft.history.filter(h=>h.applied);
     const history=entries.filter(h=>h.kind==='line-cut'&&h.summary?.id&&!entries.some(l=>l.kind==='line-cut-undo'&&l.summary?.id===h.summary.id)).map(h=>h.summary);
-    slot.innerHTML=state.recording&&lineId?String(lineActionsView({lines:lines(),lineId,candidates,suggestions,history,busy,locked:state.draft.stale,message})):'';
+    const active=document.activeElement, had=slot.contains(active)?active?.dataset:null; // the tool that has the focus keeps it when the row is drawn again
+    const hadKey=had?.lineAction?`[data-line-action="${had.lineAction}"]${had.choice?`[data-choice="${had.choice}"]`:''}`:null;
+    if(hadKey)wanted=hadKey;
+    const keep=hadKey??(active===slot?wanted:null); // the container holds the focus while the tools are off: the tool gets it back when they are on
+    if(!keep)wanted=null;
+    slot.innerHTML=state.recording&&lineId?String(lineActionsView({lines:lines(),lineId,candidates,suggestions,history,busy,locked:state.draft.stale,message,open:select('#e-audition')?.hidden===false})):'';
+    if(keep){
+      // a switched-off tool cannot take focus: the first tool that is on, else the container itself (never the page)
+      slot.setAttribute('tabindex','-1');
+      (slot.querySelector(`${keep}:not([disabled])`)??slot.querySelector('[data-line-action]:not([disabled])')??slot).focus({preventScroll:true});
+    }
   }
   function cancelOffers(){close();candidates=[];suggestions=[];offeredRev=null;message='';draw();}
   function focusLine(id){
@@ -93,9 +103,17 @@ export function createLineActions({getState,select,request,save,queue,stopMain,s
           close();candidates=[];suggestions=[];offeredRev=null;save(result);
           message='Saved in your draft.';
         }
-      }catch(error){message=error.message;candidates=[];suggestions=[];close();throw error;}
+      }catch(error){
+        message=error.message;
+        const refused=['apply','lock'].includes(action)&&error?.status!==409; // his Accept or Use this take was refused: the offers stay, so he can press the same one again
+        if(!refused){
+          candidates=[];suggestions=[];offeredRev=null;close();
+          if(error?.status===409)message='The offers are out of date. Press Suggest cuts or Compare takes again.';
+        }
+        throw error;
+      }
       finally{busy=false;draw();}
-    });
+    },{readOnly:['compare','suggest'].includes(action),retry:false}); // a change made for one revision: sent again later it would say saved and send nothing
     return true;
   }
   return {draw,click,focusLine,close};

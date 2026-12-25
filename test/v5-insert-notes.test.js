@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { STRINGS } from '../public/v5/strings/en.js';
 import { buildDoc } from '../public/v5/features/edit/doc.model.js';
 import { outputClock } from '../public/v5/features/edit/clock.model.js';
-import { insertPanelView } from '../public/v5/features/edit/insert-panel.view.js';
+import { dockView } from '../public/v5/features/edit/dock.view.js';
 import { noteLine } from '../public/v5/features/edit/insert-note.model.js';
 import { screenState, withDraft } from '../public/v5/features/edit/edit.data.js';
 import { PKG, TAKE, RULES, TAKE_ID, WORDS, deepFreeze } from './v5-edit-fixture.js';
@@ -19,7 +19,7 @@ const doc = buildDoc({ pkg: PKG, take: TAKE, rules: RULES });
 const clock = outputClock(doc, { rules: RULES, speed: 1 });
 const [first, second] = doc.inserts;
 const noteFor = (insert, code, extra = {}) => ({ takeId: insert.takeId, fromWord: insert.fromWord, code, ...extra });
-const panel = (notes, selected = { insert: first.n }) => String(insertPanelView({ doc, clock, selected, notes }));
+const panel = (notes, selected = { insert: first.n }) => String(dockView({ doc, clock, selected, notes }));
 const SIX = 'Making a new version needs a new OK. A scheduled post will stop.';
 
 const SENTENCES = [
@@ -64,7 +64,7 @@ test('only the chosen card shows its own line; a sentence, or nothing chosen, sh
 });
 
 test('no note, no line: the panel is exactly what it was', () => {
-  const plain = String(insertPanelView({ doc, clock, selected: { insert: first.n } }));
+  const plain = String(dockView({ doc, clock, selected: { insert: first.n } }));
   assert.equal(panel([]), plain);
   assert.equal(panel(undefined), plain);
   assert.equal(panel([noteFor(second, 'split')]), plain, 'a note for another card');

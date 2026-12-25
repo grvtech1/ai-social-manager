@@ -10,8 +10,8 @@ import { buildDoc } from '../public/v5/features/edit/doc.model.js';
 import { outputClock } from '../public/v5/features/edit/clock.model.js';
 import { docView } from '../public/v5/features/edit/doc.view.js';
 import { timelineView } from '../public/v5/features/edit/timeline.view.js';
-import { insertPanelView } from '../public/v5/features/edit/insert-panel.view.js';
-import { previewView } from '../public/v5/features/edit/preview.view.js';
+import { dockView } from '../public/v5/features/edit/dock.view.js';
+import { previewView, sideView, vplayParts } from '../public/v5/features/edit/preview.view.js';
 import { editTopView, editHeadView, bandsView, statePageView, summaryText, editSkeleton } from '../public/v5/features/edit/edit.view.js';
 import { pacingView } from '../public/v5/features/edit/pacing.view.js';
 import { takeTimeAt, keepFailure, seekTimeFor } from '../public/v5/features/edit/pacing.model.js';
@@ -105,11 +105,9 @@ test('docView: a pause chip always shows one decimal ("pause 1.0 s")', () => {
   assert.match(out, /pause 1\.0 s/);
 });
 
-test('insertPanelView: the chosen insert with its time, words, AI PICK + reason + Undo; looks in order, Paper drawing last, then No insert', () => {
-  const out = String(insertPanelView({ doc, clock, selected: { insert: 1 } }));
-  assert.match(out, /Insert 1/);
-  assert.match(out, /0:01 - 0:03/);
-  assert.match(out, /Ye galti aapki hai\./);
+test('dockView: the chosen insert with its AI PICK + reason + Undo; looks in order, Paper drawing last, then No insert, as one compact row; no time, no copy of the words', () => {
+  const out = String(dockView({ doc, selected: { insert: 1 } }));
+  assert.doesNotMatch(out, /0:01 - 0:03|Ye galti aapki hai\./, 'the insert is marked in the transcript just above: no second copy of its words and times');
   assert.match(out, /AI pick/);
   assert.match(out, /You name a tool here, so a card names it\./);
   assert.match(out, /data-undo="ins"/);
@@ -117,47 +115,48 @@ test('insertPanelView: the chosen insert with its time, words, AI PICK + reason 
   assert.deepEqual(looks, ['text', '3d', 'screen', 'paper', 'none']);
   assert.match(out, /data-look="text" aria-pressed="true"/);
   assert.match(out, /In use/);
-  assert.match(out, /Waits for the 3D engine/);
-  assert.match(out, /Waits for screen capture/);
+  assert.match(out, /class="why">Waits for the 3D engine</, 'what a look waits for is said before he picks it');
+  assert.match(out, /class="why">Waits for screen capture</);
   assert.doesNotMatch(out, /Only your face/);
   noStyle(out);
   noViolet(out);
 });
 
-test('insertPanelView: his own insert has no AI note; a sentence without an insert; nothing chosen', () => {
-  const his = String(insertPanelView({ doc, clock, selected: { insert: 2 } }));
+test('dockView: his own insert has no AI note; a sentence without an insert; nothing chosen', () => {
+  const his = String(dockView({ doc, selected: { insert: 2 } }));
   assert.doesNotMatch(his, /AI pick/);
   assert.match(his, /data-look="3d" aria-pressed="true"/);
-  const line = String(insertPanelView({ doc, clock, selected: { line: 0 } }));
-  assert.match(line, /Sentence at 0:00/);
+  const line = String(dockView({ doc, selected: { line: 0 } }));
   assert.match(line, /data-look="none" aria-pressed="true"/);
-  const none = String(insertPanelView({ doc, clock, selected: null }));
-  assert.match(none, new RegExp(E.pickLine));
-  assert.doesNotMatch(none, /data-look=/);
+  assert.equal(String(dockView({ doc, selected: null })), '', 'nothing chosen: no dock (the transcript says how to choose)');
 });
 
-test('previewView: his take (own files only), the length before and after cuts, platform chips, captions Clean / Bold yellow (no None)', () => {
-  const out = String(previewView({ url: '/files/uploads/a.mp4', length: '1:12 → 0:54', chips: { ready: 'Instagram and YouTube ready', fixes: [{ text: 'Facebook needs a fix', why: 'Not <connected>' }] }, captions: 'bold' }));
+test('previewView is the player: his take (own files only) and its play bar; sideView has the length before and after cuts, platform chips, captions Clean / Bold yellow (no None)', () => {
+  const out = String(previewView({ url: '/files/uploads/a.mp4' }));
   assert.match(out, /<video[^>]*src="\/files\/uploads\/a\.mp4"/);
-  assert.match(out, /1:12 → 0:54/);
-  assert.match(out, /chip ok[^>]*>Instagram and YouTube ready/);
-  assert.match(out, /chip warn[^>]*title="Not &lt;connected&gt;"[^>]*>Facebook needs a fix/);
-  assert.match(out, /data-cap="clean" aria-pressed="false"/);
-  assert.match(out, /data-cap="bold" aria-pressed="true"/);
-  assert.doesNotMatch(out, />None</);
-  noStyle(out);
-  assert.doesNotMatch(String(previewView({ url: 'https://evil.example/x.mp4', length: '', chips: { ready: '', fixes: [] }, captions: '' })), /<video/);
-  const still = String(previewView({ url: '/files/uploads/a.mp4', poster: '/api/takes/ast_1/frame?t=0.5', chips: { ready: '', fixes: [] } }));
+  const side = String(sideView({ length: '1:12 → 0:54', chips: { ready: 'Instagram and YouTube ready', fixes: [{ text: 'Facebook needs a fix', why: 'Not <connected>' }] }, captions: 'bold', place: 'auto', mix: { voice: 0, music: 0, sfx: 0 }, sound: { music: false, sfx: true } }));
+  assert.match(side, /1:12 → 0:54/);
+  assert.match(side, /chip ok[^>]*>Instagram and YouTube ready/);
+  assert.match(side, /chip warn[^>]*title="Not &lt;connected&gt;"[^>]*>Facebook needs a fix/);
+  assert.match(side, /data-cap="clean" aria-pressed="false"/);
+  assert.match(side, /data-cap="bold" aria-pressed="true"/);
+  assert.doesNotMatch(side, />None</);
+  noStyle(out + side);
+  assert.doesNotMatch(String(previewView({ url: 'https://evil.example/x.mp4' })), /<video/);
+  const still = String(previewView({ url: '/files/uploads/a.mp4', poster: '/api/takes/ast_1/frame?t=0.5' }));
   assert.match(still, /poster="\/api\/takes\/ast_1\/frame\?t=0\.5"/, 'a still of his take until he plays');
-  assert.doesNotMatch(String(previewView({ url: '/files/uploads/a.mp4', poster: 'https://evil.example/p.jpg', chips: { ready: '', fixes: [] } })), /poster=/);
+  assert.doesNotMatch(String(previewView({ url: '/files/uploads/a.mp4', poster: 'https://evil.example/p.jpg' })), /poster=/);
 });
 
-test('only Play and Post are available outside a recording', () => {
-  const out = String(editHeadView({ summary: 'Ready', play: { label: 'Play' } }));
+test('the head holds Undo, Redo, one main button and More, nothing else: Next leads to Check, or straight to Post for an unchanged video that was approved', () => {
+  const out = String(editHeadView({ summary: 'Ready' }));
   assert.match(out, /<h1[^>]*>Your edit is ready<\/h1>/);
-  assert.match(out, /id="e-play"[^>]*>.*Play/s);
-  assert.match(out, /id="e-next"[^>]*>.*Next: Post/s);
-  assert.doesNotMatch(out, /e-run-ai|e-undo-ai|e-cleanup/);
+  assert.doesNotMatch(out, /id="e-play"/, 'the player has the one Play button');
+  assert.doesNotMatch(out, /e-cleanup|<details/, 'no More menu when there is nothing in it');
+  assert.match(out, /id="e-next"[^>]*>.*Next: Check/s);
+  assert.match(String(editHeadView({ summary: 'Ready', play: { label: 'Play' }, next: { to: 'post' } })), /id="e-next"[^>]*>.*Next: Post/s);
+  assert.doesNotMatch(out, /Next: Post/);
+  assert.doesNotMatch(out, /e-run-ai|e-undo-ai/);
   noStyle(out);
 });
 
@@ -181,11 +180,16 @@ test('editHeadView: the "needs a new OK" step before saving an approved or sched
   assert.doesNotMatch(approvedOnly, /scheduled post/);
 });
 
-test('summaryText: the AI sentence when the AI pass is in the edit, his own otherwise; singulars; no "0 inserts"', () => {
-  assert.equal(summaryText({ cuts: 3, seconds: 2.2, inserts: 2 }, true), `AI cut 3 pauses and fillers (2.2 s) and added 2 inserts over your talk. ${E.howTo}`);
-  assert.equal(summaryText({ cuts: 1, seconds: 0.3, inserts: 0 }, true), `AI cut 1 pause or filler (0.3 s). ${E.howTo}`);
-  assert.equal(summaryText({ cuts: 1, seconds: 0.4, inserts: 1 }, false), `Your edit: 1 pause or filler cut (0.4 s) and 1 insert over your talk. ${E.howTo}`);
-  assert.equal(summaryText({ cuts: 0, seconds: 0, inserts: 0 }, false), `Your edit: 0 pauses and fillers cut (0 s). ${E.howTo}`);
+test('summaryText says what is true, whoever made the cuts: the number of cuts and how much shorter; singulars; nothing cut; inserts only when there are some', () => {
+  assert.equal(summaryText({ cuts: 5, seconds: 1.8, inserts: 0 }), `5 cuts, 1.8 s shorter. ${E.howTo}`);
+  assert.equal(summaryText({ cuts: 1, seconds: 0.3, inserts: 0 }), `1 cut, 0.3 s shorter. ${E.howTo}`);
+  assert.equal(summaryText({ cuts: 3, seconds: 2.2, inserts: 2 }), `3 cuts, 2.2 s shorter, and 2 inserts over your talk. ${E.howTo}`);
+  assert.equal(summaryText({ cuts: 1, seconds: 0.4, inserts: 1 }), `1 cut, 0.4 s shorter, and 1 insert over your talk. ${E.howTo}`);
+  assert.equal(summaryText({ cuts: 0, seconds: 0, inserts: 0 }), `Nothing is cut yet. ${E.howTo}`);
+  assert.equal(summaryText({ cuts: 0, seconds: 0, inserts: 2 }), `Nothing is cut yet, and 2 inserts over your talk. ${E.howTo}`);
+  assert.equal(summaryText({ cuts: 0, left: 1, seconds: 3.1, inserts: 0 }), `1 sentence left out, 3.1 s shorter. ${E.howTo}`, 'a sentence left out is not "nothing cut"');
+  assert.equal(summaryText({ cuts: 2, left: 3, seconds: 9, inserts: 0 }), `2 cuts, 3 sentences left out, 9 s shorter. ${E.howTo}`);
+  assert.doesNotMatch(summaryText({ cuts: 5, seconds: 1.8, inserts: 0 }, true), /pauses and fillers|AI cut|Your edit:/, 'never claims who made the cuts or what kind they are');
 });
 
 test('bandsView and statePageView: each state in plain words with a visible action', () => {
@@ -220,7 +224,6 @@ test('a stale draft (older version): words are plain text, Clean up and Next: Po
   const head = String(editHeadView({ summary: '', cleanup: { canRun: true }, play: { label: 'Play' }, next: { step: 'edit' }, stale: true }));
   assert.match(head, /id="e-cleanup"[^>]*disabled/);
   assert.match(head, /id="e-next"[^>]*disabled/);
-  assert.doesNotMatch(head, /id="e-play"[^>]*disabled/);
   assert.match(head, /Reset the edit first: it was made on an older version\./);
   assert.doesNotMatch(String(editHeadView({ summary: '', cleanup: { canRun: true }, play: { label: 'Play' }, next: { step: 'edit' } })), /id="e-next"[^>]*disabled/);
   noStyle(words);
@@ -483,4 +486,43 @@ test('editHeadView: a finished video says next to the save button that an edit r
   assert.match(out, /<p class="why" id="e-finished">This is a finished video\. Saving an edit replaces it with a new video made by the app\.<\/p>/);
   assert.match(out, /id="e-next" aria-describedby="e-finished"/);
   assert.doesNotMatch(head({}), /e-finished/);
+});
+
+test('More: a closed menu in the head with Clean up my recording (and its reason) inside; the visible buttons of the head are Undo, Redo, Next and More', () => {
+  const out = String(editHeadView({ summary: 'Ready', cleanup: { canRun: true }, canUndo: true }));
+  const row = /<div class="row">([\s\S]*?)<\/div>\s*(?:<p|<\/div>)/.exec(out)?.[1] ?? out;
+  const buttonsOutsideMore = [...out.replace(/<details[\s\S]*?<\/details>/, '').matchAll(/<button[^>]*id="(e-[a-z]+)"/g)].map((m) => m[1]);
+  assert.deepEqual(buttonsOutsideMore, ['e-undo', 'e-redo', 'e-next']);
+  assert.ok(out.indexOf('id="e-redo"') < out.indexOf('class="emore"') && out.indexOf('class="emore"') < out.indexOf('id="e-next"'), 'order: Undo, Redo, More, then the one main button');
+  assert.match(out, /<details class="emore">\s*<summary class="btn" id="e-more">More<\/summary>/);
+  assert.doesNotMatch(out, /<details[^>]*\sopen/, 'closed');
+  const menu = /<details[\s\S]*?<\/details>/.exec(out)[0];
+  assert.match(menu, /id="e-cleanup"[^>]*>[\s\S]*Clean up my recording/);
+  assert.ok(row.length > 0);
+  noStyle(out);
+  const why = String(editHeadView({ summary: 'Ready', cleanup: { canRun: false } }));
+  assert.match(/<details[\s\S]*?<\/details>/.exec(why)[0], /id="e-cleanup-why"/, 'the reason a button is off sits in the menu with it');
+  assert.match(String(editHeadView({ summary: 'Ready', cleanup: { applied: true, canUndo: true, summary: { wordsCut: 2 } } })), /<details[\s\S]*Undo clean up[\s\S]*<\/details>/);
+});
+
+test('the one Play button of the player says Play or Pause by the state of the player (the head no longer has one)', () => {
+  assert.deepEqual(Object.keys(vplayParts(false)), ['label', 'icon']);
+  assert.equal(vplayParts(false).label, E.playVideo);
+  assert.equal(vplayParts(true).label, E.pause);
+  assert.notEqual(String(vplayParts(true).icon), String(vplayParts(false).icon));
+  const drawn = String(previewView({ url: '/files/uploads/a.mp4', chips: { ready: '', fixes: [] }, playing: true }));
+  assert.match(drawn, new RegExp(`id="e-vplay" aria-label="${E.pause}"`));
+});
+
+test('docView: the question "Leave out this sentence" stands right under the sentence it is about (before the next one), not at the top of the card; with no such sentence on screen it falls back to the top', () => {
+  const lines = doc.lines.filter((l) => l.kind !== 'retake');
+  const [first, second] = lines;
+  const out = String(docView(doc, { tab: 'all', clock, offer: { lineId: second.id } }));
+  const at = (re) => out.search(re);
+  assert.ok(at(/data-offer="drop"/) > at(new RegExp(`data-line="${second.k}"`)), 'after its own sentence');
+  assert.ok(at(/data-offer="drop"/) < at(new RegExp(`data-line="${lines[2].k}"`)), 'before the next one');
+  assert.ok(at(/data-offer="drop"/) > at(/class="tx"/), 'inside the transcript');
+  assert.equal(String(docView(doc, { tab: 'all', clock, offer: { lineId: first.id } })).match(/data-offer="drop"/g).length, 1);
+  const lost = String(docView(doc, { tab: 'all', clock, offer: { lineId: 'nope' } }));
+  assert.ok(lost.search(/data-offer="drop"/) < lost.search(/class="tx"/), 'no such sentence: at the top');
 });
