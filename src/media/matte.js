@@ -247,9 +247,10 @@ function runWorker(input, { timeoutMs, log, engine = 'modnet', label = 'studio b
  * Your matte of `video`, written to `out`, from the cut-out this machine uses: full resolution and steady from frame
  * to frame on a GPU in the cloud render, falling back to the standard one; else MODNet on this PC. Returns
  * { r (what the worker measured: youLuma, roomLuma, youTones, frames), engine (the cut-out that made it) }, or null
- * when the model is missing and may not be downloaded here (tests, offline).
+ * when the model is missing and may not be downloaded here (tests, offline). `rate`: fewer frames a second, for a cut-out
+ * that is only measured.
  */
-export async function cutOut({ video, out, prefilter = null, label = 'studio background', log = () => {} }) {
+export async function cutOut({ video, out, prefilter = null, rate = null, label = 'studio background', log = () => {} }) {
   const modnetMissing = process.env.ASM_NO_MODEL_DOWNLOADS === '1' && !matteModelReady();
   const skipped = () => {
     log(`${label} skipped: the cut-out model is not downloaded`);
@@ -260,7 +261,7 @@ export async function cutOut({ video, out, prefilter = null, label = 'studio bac
     // If it cannot run, the standard cut-out below still makes the matte.
     try {
       const { W, H } = await shownSize(video);
-      const r = await runWorker({ ...common, width: W, height: H, fps: FPS }, { timeoutMs: 60 * 60_000, log, engine: 'rvm', label });
+      const r = await runWorker({ ...common, width: W, height: H, fps: rate ?? FPS }, { timeoutMs: 60 * 60_000, log, engine: 'rvm', label });
       log(`${label}: full-resolution cut-out (${r.engine ?? 'rvm'})`);
       return { r, engine: 'rvm' };
     } catch (err) {
@@ -270,7 +271,7 @@ export async function cutOut({ video, out, prefilter = null, label = 'studio bac
     }
   }
   if (modnetMissing) return skipped();
-  const r = await runWorker({ ...common, cacheDir: paths.models, model: MATTE_MODEL, ...MATTE }, { timeoutMs: 60 * 60_000, log, label });
+  const r = await runWorker({ ...common, cacheDir: paths.models, model: MATTE_MODEL, ...MATTE, ...(rate ? { fps: rate } : {}) }, { timeoutMs: 60 * 60_000, log, label });
   return { r, engine: 'modnet' };
 }
 

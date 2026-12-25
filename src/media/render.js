@@ -36,6 +36,8 @@ import { applyScriptWords, hearRecording, markersFromPauses, timeFromHeard } fro
 import { keytermsFrom } from './asr-deepgram.js';
 import { savedTranscript } from './transcript.js';
 import { busyOf, drawFootage, footageFingerprint, footageNotes, footageSoundTimes, footageState, hardEdges, planRenderFootage, shownOverlays } from './footage-effects.js';
+import { measureHim } from './footage-face.js';
+import { effectsOf } from '../content/edit-effects.js';
 import { applyTranscriptAligned } from '../cloud/align-hindi.js';
 import { alignScenes, mergePauses } from './sentence-timing.js';
 import { renderMoveOverlays, approvedTimelineKey, layoutAwareApprovedKey, nonFaceMoveWarning } from '../moves/index.js'; // moves hook
@@ -1777,7 +1779,9 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
       if (footage) {
         // Effects on your picture are drawn now, to lie under every card; the whips need the joined video, after it.
         const soundsOf = (shown) => (sfxOn ? [...entrancesOf(shown, splitWindows), ...shown.filter((o) => o.moveId).map((o) => o.start), ...(coldOpenTimings || hookPlan ? [0] : [])] : []);
-        fx = await planRenderFootage({ db, contentId, pkg, asset: presenterAsset, tightened: audio.tightened, isRange, video: { total, presenter: presenterFile, overlays: faceOverlays, windows: splitWindows, takeCuts: audio.cutTimes ?? [], punch: settings.presenter.jumpZoom ? { sceneStarts: shot.sceneStarts, cutTimes, total } : null, busy: busyOf(faceOverlays, hookOverlays), soundsOf, shape } });
+        // without his cut-out in this render, his face is measured for the effects alone (captions stay as they are)
+        const him = shape ?? await alone(() => measureHim(presenterFile, effectsOf(pkg), { dir, seconds: total, log }));
+        fx = await planRenderFootage({ db, contentId, pkg, asset: presenterAsset, tightened: audio.tightened, isRange, video: { total, presenter: presenterFile, overlays: faceOverlays, windows: splitWindows, takeCuts: audio.cutTimes ?? [], punch: settings.presenter.jumpZoom ? { sceneStarts: shot.sceneStarts, cutTimes, total } : null, busy: busyOf(faceOverlays, hookOverlays), soundsOf, shape: him } });
         fx = await alone(() => drawFootage(fx, 'under', { presenter: presenterFile }, { dir, log }));
         seenOverlays = shownOverlays(faceOverlays, fx);
       }
