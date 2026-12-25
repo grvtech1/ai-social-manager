@@ -22,6 +22,7 @@ import { historyContext } from './edit-history-context.js';
 import { bakedNotice } from './baked.js';
 import { assertReelFile, finishedReelOf, keepReel } from './finished-reel.js';
 import { insertNotes } from './insert-notes.js';
+import { effectNotes } from './edit-effects.js';
 import { captionSaveContext, withAnchoredLegacyCues } from './caption-anchor-context.js';
 import { DRAFT_REFUSED_STATES } from '../media/locked-states.js';
 
@@ -34,6 +35,27 @@ function cardNotes(db, row, project, version) {
   if (!db || row.base_version_id !== version?.id || !project.package.editSettings?.inserts?.length) return {};
   const notes = insertNotes({ db, settings: getSettings(db), version, pkg: project.package, contentId: row.content_id });
   return notes.length ? { insertNotes: notes } : {};
+}
+
+/** `effectNotes` (effects of the draft that need a look, edit-effects.js): computed on every read, absent when there is nothing to say. */
+function effectCardNotes(project) {
+  const notes = effectNotes(project.package);
+  return notes.length ? { effectNotes: notes } : {};
+}
+
+// A slider sends one setting of one effect many times: those steps are one Undo step while each follows the last this soon.
+const SLIDE_MS = 3000;
+const settingOf = (c) => (c.type === 'effect.set' && c.id && c.params && !c.takeId ? `${c.id} ${c.effect ?? ''} ${Object.keys(c.params).sort().join()}` : null);
+const slides = (entry, command) => Boolean(entry) && !entry.batch && !entry.sealed && settingOf(command) !== null && settingOf(command) === settingOf(entry.command)
+  && Date.now() - Date.parse(entry.at) <= SLIDE_MS;
+
+/** The log after one command: a slider step takes the place of the one before it, and leaves no step when it ends where it began. */
+function logged(entries, cursor, command, before, after) {
+  const last = cursor === entries.length ? entries.at(-1) : null; // after an Undo, the next step stands on its own
+  const at = nowIso();
+  if (!slides(last, command)) return appendEntries(entries, cursor, [{ command, before, after, at }]);
+  const earlier = entries.slice(0, -1);
+  return sameProject(last.before, after) ? earlier : appendEntries(earlier, earlier.length, [{ command, before: last.before, after, at }]);
 }
 
 function decode(row, version, db = null) {
@@ -57,6 +79,7 @@ function decode(row, version, db = null) {
     history: historyItems(commands, row.cursor),
     ...bakedNotice(version, Boolean(db && version && finishedReelOf(db, version.id))),
     ...cardNotes(db, row, project, version),
+    ...effectCardNotes(project),
   };
 }
 
@@ -123,7 +146,7 @@ function commandContext(db, id, command, prepared, project) {
     if (prepared?.verifiedReplacement !== replacement.id || prepared.size !== stat.size || prepared.mtimeMs !== stat.mtimeMs) throw invalid('Verify the unchanged replacement file before relinking it');
     return prepared;
   }
-  if (command.type.startsWith('take.') || ['line.take', 'words.cut', 'insert.set', 'speed.range'].includes(command.type)) {
+  if (command.type.startsWith('take.') || ['line.take', 'words.cut', 'insert.set', 'speed.range'].includes(command.type) || (command.type.startsWith('effect.') && command.takeId)) {
     const take = ownedTake(db, id, command.takeId);
     const transcript = savedTranscript(take);
     return { takeWords: transcript?.words ?? [], takeLimit: take.meta.takeLook?.seconds ?? transcript?.words.at(-1)?.end ?? 0 };
@@ -195,7 +218,7 @@ export function commandEditorDraft(db, id, rev, input, prepared = {}) {
     const project = JSON.parse(row.project_json);
     const result = applyChecked(db, id, project, command, prepared);
     if (sameProject(project, result.project)) return decode(row, requireVersion(db, id), db);
-    const commands = appendEntries(JSON.parse(row.commands_json), row.cursor, [{ command: result.command, before: project, after: result.project, at: nowIso() }]);
+    const commands = logged(JSON.parse(row.commands_json), row.cursor, result.command, project, result.project);
     const draft = persist(db, id, row, result.project, commands, commands.length);
     // [slice3-relink] For asset.relink: include both asset ids and sha256 hashes in the audit
     // log so every replacement is traceable without inspecting raw package JSON.
@@ -331,7 +354,9 @@ function travel(db, id, rev, direction) {
     const commands = JSON.parse(row.commands_json);
     const move = moveCursor(commands, row.cursor, direction);
     if (!move) return decode(row, version, db);
-    const draft = persist(db, id, row, move.project, commands, move.cursor);
+    // the step he stands on after Undo or Redo is closed: a slider move after it is its own step
+    const log = commands.map((entry, i) => (i === move.cursor - 1 ? { ...entry, sealed: true } : entry));
+    const draft = persist(db, id, row, move.project, log, move.cursor);
     const cleanup = commands[Math.min(row.cursor, move.cursor)]?.kind === 'cleanup';
     const marker = cleanup ? { kind: direction < 0 ? 'cleanup-undo' : 'cleanup' } : {};
     db.audit('owner', direction < 0 ? 'editor.undo' : 'editor.redo', id, { rev: draft.rev, ...marker });
