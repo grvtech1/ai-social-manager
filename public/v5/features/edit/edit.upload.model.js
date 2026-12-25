@@ -8,6 +8,8 @@ import { UP } from '../../strings/en.edit.upload.js';
 import { truthOf } from '../../core/send-truth.model.js';
 
 const MINUTE = 60_000;
+const SOON_MS = 30_000; // closer than this, or already past: "soon", never "about 1 minute"
+const HELD = /^A setting changed after you chose this/; // the server's own words (src/content/record-promise.js)
 const sentence = (s) => (/[.!?]$/.test(String(s).trim()) ? String(s).trim() : `${String(s).trim()}.`);
 const minutesTo = (when, now) => Math.max(1, Math.round((Date.parse(when) - now) / MINUTE));
 
@@ -29,7 +31,10 @@ export function outcomeOf({ response, now = Date.now(), truth = null }) {
 export function waitingText({ jobs, reason = '', now = Date.now() }) {
   const job = jobs?.transcribe ?? null;
   if (job?.status === 'running') return UP.running;
-  if (job?.status === 'queued') return job.startsAt ? fmt(UP.queued, { n: minutesTo(job.startsAt, now) }) : UP.queuedSoon;
+  if (job?.status === 'queued') return job.startsAt && Date.parse(job.startsAt) - now > SOON_MS ? fmt(UP.queued, { n: minutesTo(job.startsAt, now) }) : UP.queuedSoon;
   if (job?.status === 'failed') return fmt(UP.failed, { why: sentence(String(job.error ?? 'no reason was given').slice(0, 200)) });
   return reason || UP.notStarted;
 }
+
+/** The video's reason (or its transcription job) says a setting changed after he chose the recording: the page then says where it would go now. */
+export const isHeldReason = ({ reason = '', job = null }) => HELD.test(reason) || HELD.test(job?.error ?? '') || job?.result?.chainStopped === 'promise_changed';

@@ -7,7 +7,7 @@ import { UP } from '../../strings/en.edit.upload.js';
 import { truthOf } from '../../core/send-truth.model.js';
 import { sendsView } from '../../core/send-truth.view.js';
 import { uploadRecording } from './edit.upload.js';
-import { waitingText } from './edit.upload.model.js';
+import { isHeldReason, waitingText } from './edit.upload.model.js';
 
 const E = STRINGS.edit;
 const why = (err) => [err?.message ?? String(err), err?.hint].filter(Boolean).join(' ');
@@ -23,6 +23,8 @@ export function createUploadPart({ calls, id, redraw, reload, now = () => Date.n
   let reading = false;
   let heldBack = false; // saved but not sent (a setting changed during the upload): the page that follows says where it would go now
 
+  // The waiting page of a recording kept but not sent (also after a reload) says where it would go now.
+  const wantsWhere = (s) => s.mode === 'waiting' && isHeldReason({ reason: s.reason, job: s.raw?.takes?.jobs?.transcribe });
   async function readTruth() {
     if (reading) return holder.keys();
     reading = true;
@@ -50,8 +52,9 @@ export function createUploadPart({ calls, id, redraw, reload, now = () => Date.n
     /** What the route adds to the state page's arguments. */
     page(s) {
       const noTake = s.mode === 'noTake';
+      const showWhere = noTake || heldBack || wantsWhere(s);
       const known = truthOf(truth).known;
-      const where = !noTake && !heldBack ? '' : truth === undefined ? html`<p class="rec-hint" role="status">${UP.checking}</p>` : sendsView({ source: 'camera', truth, id, screen: 'edit', domId: 'e-sends' });
+      const where = !showWhere ? '' : truth === undefined ? html`<p class="rec-hint" role="status">${UP.checking}</p>` : sendsView({ source: 'camera', truth, id, screen: 'edit', domId: 'e-sends' });
       return {
         busy, say, bad, consent, where, held: held?.name ?? '', ready: known,
         recheck: noTake && truth !== undefined && !known,
@@ -61,7 +64,7 @@ export function createUploadPart({ calls, id, redraw, reload, now = () => Date.n
     /** A problem to say on the page (the screen could not be read again). */
     fail(text) { say = text; bad = true; redraw(); },
     /** Read the answer about where a recording goes, once, when the page for "no recording yet" is first drawn. */
-    ensure(s) { if (s.mode === 'noTake' && truth === undefined && !reading) readTruth(); },
+    ensure(s) { if ((s.mode === 'noTake' || wantsWhere(s)) && truth === undefined && !reading) readTruth(); },
     /** His tick and his file. True when the event was this part's. */
     change(ev) {
       if (ev.target.id === 'e-consent') { consent = ev.target.checked === true; redraw(); return true; }

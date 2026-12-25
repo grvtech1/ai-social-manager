@@ -3,7 +3,7 @@
 // Pure and fake calls: nothing is sent anywhere.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { outcomeOf, waitingText } from '../public/v5/features/edit/edit.upload.model.js';
+import { isHeldReason, outcomeOf, waitingText } from '../public/v5/features/edit/edit.upload.model.js';
 import { uploadRecording } from '../public/v5/features/edit/edit.upload.js';
 import { editApi } from '../public/v5/features/edit/edit.api.js';
 import { WRITE } from '../public/v5/strings/en.write.js';
@@ -128,6 +128,8 @@ test('after a reload the page agrees with the server: running, queued, failed, w
   assert.match(take({ status: 'running' }), /^Your recording is being transcribed/);
   assert.match(take({ status: 'queued', startsAt: AT(2) }), /^Your recording is saved\. Transcribing starts in about 2 minutes\.$/);
   assert.match(take({ status: 'queued' }), /starts soon/);
+  assert.match(take({ status: 'queued', startsAt: AT(-1) }), /starts soon/, 'a start time already past is never "about 1 minute"');
+  assert.match(take({ status: 'queued', startsAt: AT(0.2) }), /starts soon/);
   assert.match(take({ status: 'failed', error: 'Kaggle said no' }), /^Transcribing did not finish: Kaggle said no\./);
   const held = 'A setting changed after you chose this recording, so nothing was sent. Check where it goes now in Settings, then press Transcribe.';
   assert.equal(take({ status: 'succeeded', result: { chainStopped: 'promise_changed' } }, held), held);
@@ -146,4 +148,35 @@ test('the edit api sends the key the page showed, and reads the truth (a failure
   assert.equal(new URL(seen[1][1], 'http://x').searchParams.get('truth_key'), null);
   assert.equal(await editApi(api).truth('cnt_1'), null);
   assert.deepEqual(seen.at(-1).slice(0, 2), ['GET', '/api/content/cnt_1/record-truth']);
+});
+
+test('the held reason (a setting changed) says where the recording would go: after a reload too', () => {
+  const reason = 'A setting changed after you chose this recording, so it was not sent. Check where it goes now in Settings, then press Transcribe.';
+  assert.equal(isHeldReason({ reason, job: null }), true);
+  assert.equal(isHeldReason({ reason: 'Turn on Kaggle in Setup to transcribe your recording.', job: null }), false);
+  assert.equal(isHeldReason({ reason: '', job: { status: 'succeeded', result: { chainStopped: 'promise_changed' } } }), true);
+  assert.equal(isHeldReason({ reason: '', job: { status: 'failed', error: reason } }), true);
+});
+
+test('the server\'s two held sentences are both recognised', async () => {
+  const { PROMISE_BROKEN, PROMISE_BROKEN_VOICE } = await import('../src/content/record-promise.js');
+  assert.equal(isHeldReason({ reason: PROMISE_BROKEN }), true);
+  assert.equal(isHeldReason({ reason: PROMISE_BROKEN_VOICE }), true);
+});
+
+test('after a reload, the waiting page of a kept-not-sent recording reads the answer and says where it would go; another waiting page does not', async () => {
+  const { createUploadPart } = await import('../public/v5/features/edit/edit.upload.route.js');
+  const reads = [];
+  const calls = { truth: async () => { reads.push(1); return truthAnswer('kaggle'); } };
+  const part = createUploadPart({ calls, id: 'cnt_1', redraw: () => {}, reload: async () => {}, now: () => NOW });
+  const held = { mode: 'waiting', reason: 'A setting changed after you chose this recording, so it was not sent. Check where it goes now in Settings, then press Transcribe.', raw: { takes: { jobs: {} } } };
+  part.ensure(held);
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(reads.length, 1);
+  assert.match(String(part.page(held).where), /Uploading saves your recording/);
+  const other = createUploadPart({ calls, id: 'cnt_1', redraw: () => {}, reload: async () => {}, now: () => NOW });
+  const plain = { mode: 'waiting', reason: 'Turn on Kaggle in Setup to transcribe your recording.', raw: { takes: { jobs: {} } } };
+  other.ensure(plain);
+  assert.equal(reads.length, 1, 'nothing is read for it');
+  assert.equal(String(other.page(plain).where), '');
 });
