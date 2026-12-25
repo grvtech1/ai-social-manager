@@ -10,6 +10,7 @@ import { locateBrowser } from '../src/media/cdp.js';
 import { openDatabase } from '../src/db/database.js';
 import { paths } from '../src/config.js';
 import { openBrowser } from './v5-cdp-page.mjs';
+import { WAIT_MS } from '../public/v5/core/press-guard.js';
 
 export { sleep };
 export const skip = !locateBrowser() ? 'no browser installed' : false;
@@ -58,6 +59,12 @@ export async function click(page, selector, { modifiers = 0 } = {}) {
   const hit = await page.evalJs(`(() => { const t = document.elementFromPoint(${at.x}, ${at.y}); const e = document.querySelector(${q(selector)}); return t && (e === t || e.contains(t)) ? 'ok' : (t ? t.tagName + '.' + t.className : 'nothing') + ' covers it'; })()`);
   assert.equal(hit, 'ok', `${selector} is not what the mouse hits`);
   for (const type of ['mousePressed', 'mouseReleased']) await page.send('Input.dispatchMouseEvent', { type, x: at.x, y: at.y, button: 'left', clickCount: 1, modifiers });
+}
+
+/** Answers a question that has just opened: a person reads it first, and the app drops a press that comes right after the one before (press-guard.js). */
+export async function answer(page, selector) {
+  await sleep(WAIT_MS + 100);
+  await click(page, selector);
 }
 
 /** Types text into the focused box the way the keyboard does (one insertText, so the input event fires). */
