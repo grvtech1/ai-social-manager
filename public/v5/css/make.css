@@ -13,7 +13,7 @@
 .mk-keys { margin-top: 10px; font-size: var(--fs-help); color: var(--muted); }
 
 /* head: heading and hint | readout, Play all, Next: Check */
-.mk-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 20px; flex-wrap: wrap; padding: 6px 0 14px; }
+.mk-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 14px 20px; flex-wrap: wrap; padding: 6px 0 16px; }
 .mk-head h2 { font-size: 30px; font-weight: 900; letter-spacing: -.03em; line-height: 1.05; }
 .mk-hint { color: var(--muted); margin-top: 6px; font-size: var(--fs-body); }
 .mk-hint b { color: var(--ink); }
@@ -23,7 +23,7 @@
 .mk-rt { min-width: 0; font-family: Mono, monospace; font-size: var(--fs-help); font-variant-numeric: tabular-nums; }
 .mk-rt b { color: var(--ink); font-weight: 400; }
 .mk-next { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
-.mk-next .mk-why { max-width: 240px; text-align: right; }
+.mk-next .mk-why:not(:empty) { max-width: 300px; margin-top: 4px; padding: 6px 10px; background: var(--card); box-shadow: var(--sh-flat); color: var(--ink2); } /* the reason lies on a slip of paper under the button */
 
 /* progress bars (SVG: the width is an attribute) */
 .mk-pb { display: block; overflow: hidden; border-radius: 99px; }
@@ -40,7 +40,7 @@
 .mk-band span { color: var(--ink2); }
 
 /* another way to make the whole video (features/make/start.view.js): one quiet row; open, one column of plain choices */
-.mk-startbox { margin-bottom: 14px; padding: 10px 14px; border-radius: var(--r); border: 1px solid var(--line); background: var(--bar); }
+.mk-startbox { margin-bottom: 14px; padding: 10px 14px; border-radius: var(--r); background: var(--card); box-shadow: var(--sh-flat); }
 .ms-head { display: flex; align-items: center; gap: 8px 14px; flex-wrap: wrap; }
 .ms-ways { display: flex; gap: 8px; flex-wrap: wrap; }
 .ms-ways .btn { border-color: var(--ctl-line); }
@@ -207,11 +207,15 @@
 .vw-readings { margin-top: 8px; }
 
 /* the selected shot: preview + line | Show this line as | side buttons */
-.mk-sel { display: grid; grid-template-columns: minmax(0, 400px) minmax(0, 1fr) 270px; gap: 16px; align-items: stretch; margin-top: 14px; }
-/* the shot card fills its height: a larger preview, and the preview + words centred in the card (never an empty bottom) */
+.mk-sel { display: grid; grid-template-columns: minmax(0, 400px) minmax(0, 1fr) 270px; gap: 16px; align-items: start; margin-top: 14px; } /* each card is a sheet as long as what is on it (never an empty bottom) */
 .mk-shotbox { display: grid; grid-template-columns: 172px minmax(0, 1fr); gap: 16px; align-items: start; align-content: center; }
 .mk-bfr { aspect-ratio: 9 / 16; border-radius: var(--r-ctl); box-shadow: 0 0 0 1px rgba(17,17,17,.1), 0 14px 26px -16px rgba(17,17,17,.45); }
 .mk-bfr .mk-txt { font-size: 18px; }
+/* the print of the shot he is changing is taped down, like the video on Edit (wide screens: on a phone it is a thumbnail) */
+@media (min-width: 1101px) {
+  .mk-shotbox { position: relative; }
+  .mk-shotbox::before { content: ''; position: absolute; z-index: 3; left: 62px; top: 6px; width: 84px; height: 24px; background: rgba(236,219,150,.82); box-shadow: 0 1px 2px rgba(60,42,14,.25); transform: rotate(-2.5deg); pointer-events: none; clip-path: polygon(0 0, 3% 18%, 0 34%, 3% 52%, 0 70%, 3% 86%, 0 100%, 100% 100%, 97% 84%, 100% 66%, 97% 48%, 100% 30%, 97% 14%, 100% 0); }
+}
 .mk-info h3 { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
 .mk-span-t { font-family: Mono, monospace; font-size: var(--fs-help); font-weight: 400; color: var(--muted); }
 .mk-line { margin: 8px 0 12px; font-size: 17px; font-weight: 700; line-height: 1.4; letter-spacing: -.01em; overflow-wrap: anywhere; }
