@@ -22,7 +22,7 @@ import { movePoint, removePoint } from '../content/point-order.js';
 import { LOCKED, setCardStyle, setLook, setSplitOrder, usesAppVoice, waitingFor } from '../content/presenter-actions.js';
 import { cardStyleId, CARD_STYLE_LABELS } from '../media/card-style.js';
 import { latestPreview, previewAllowed } from '../content/preview-job.js';
-import { conflict, invalid } from '../core/errors.js';
+import { AppError, conflict, invalid } from '../core/errors.js';
 import { parseJson } from '../core/util.js';
 
 /** The video's card style as AI Edit shows it: his choice ('auto' = by the topic's kind), what it draws in, what auto picks. */
@@ -53,6 +53,8 @@ function pointView(db, pkg, scene, index) {
     motion: b?.kind === 'motion' ? b.motion : null,
   };
 }
+
+const PHONE_REFUSED = 'This video needs a new voice or AI clips. Approve it on the laptop.';
 
 /** What approving does for this video (approval-step.js's one rule) and the facts its words need: the step, the AI clips it would ask for, the voice it would make first. */
 function approvalView(db, settings, id, pkg) {
@@ -136,10 +138,11 @@ export function registerStoryboard(router, ctx) {
     const pkg = currentVersion(db, id)?.package ?? null;
     // A video that is not made from the app's own voice, and asks for no AI clips, is approved as before: it renders now or waits for his recording.
     if (!pkg?.fullAi || !(pkg.fullAi.aiClipsEngine || usesAppVoice(db, settings, id, pkg))) return ok(res, approveStoryboard(db, settings, id, { versionId }));
+    // The voice and the clips are the laptop's: the phone saves no approval it cannot carry out.
+    if (req.viaPhone && ['voice', 'clips'].includes(nextStep(stepFacts(db, settings, id, pkg)))) throw new AppError('laptop_only', PHONE_REFUSED, { status: 403 });
     const result = approveStoryboard(db, settings, id, { skipRender: true, versionId });
-    // One press, one next step (approval-step.js). The phone saves the approval; the voice and the clips are the laptop's.
-    const started = proceed(db, settings, secrets, id, { canStart: !req.viaPhone });
-    ok(res, { ...result, ...started, ...(req.viaPhone && started.waitingFor === 'the laptop' ? { message: 'Storyboard approved. Click "Start" on desktop.' } : {}) });
+    // One press, one next step (approval-step.js).
+    ok(res, { ...result, ...proceed(db, settings, secrets, id) });
   });
 
   // The storyboard's buttons: where a point plays, a point moved earlier or later, a point taken out.

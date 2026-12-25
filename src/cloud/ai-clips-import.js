@@ -16,6 +16,7 @@ import { saveAndRender, usesAiClips } from '../content/presenter-actions.js';
 import { restampApproval } from '../content/plan-approval.js';
 import { AppError } from '../core/errors.js';
 import { NOTEBOOK_SAYS, blockedReason } from './ai-clips-rules.js';
+import { approvalWaits } from '../jobs/run-back.js';
 
 // An 8-second 720p clip is about 5-15 MB: far more than that is not a clip of ours (and the laptop's disk is small).
 const CLIP_MAX_BYTES = 60 * 1024 ** 2;
@@ -240,8 +241,8 @@ export function attachClips({ db, settings, run, engine, kept: made, log = () =>
   try {
     const note = `AI clip${points.length > 1 ? 's' : ''} for point${points.length > 1 ? 's' : ''} ${points.join(', ')} (${engine.label})`;
     const done = restampApproval(current.package, next);
-    // The approval that asked for this run makes the video when the run is over (approval-step.js): no video from half the clips.
-    const saved = run.id && current.package.storyboard?.waiting?.runId === run.id
+    // His approval waits for a voice or another clips run that is still going: it makes the video when that one is back (approval-step.js), not this one.
+    const saved = run.id && approvalWaits(db, current.package, run.id)
       ? { versionNo: addVersion(db, run.content_id, done, { createdBy: 'owner', note, actor: 'owner' }).version_no }
       : saveAndRender(db, settings, run.content_id, done, note);
     return { attached: [...already, ...attached], skipped, note: saved.waitingFor ? `The new version waits for ${saved.waitingFor} before it renders.` : null, versionNo: saved.versionNo };

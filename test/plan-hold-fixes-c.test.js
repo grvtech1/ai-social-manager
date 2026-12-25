@@ -24,6 +24,7 @@ import { callRoute, planVideo, renderJobs } from './plan-hold-helpers.js';
 
 const noSecrets = { has: () => false, get: async () => null };
 const kaggleSecrets = { has: (k) => k === 'kaggle_api_token', get: async () => 'x' };
+const layoutChange = (v) => ({ ...v.pkg(), scenes: v.pkg().scenes.map((s) => (s.id === 's2' ? { ...s, layout: s.layout === 'split' ? 'face' : 'split' } : s)) });
 const words = (v) => ({ ...v.pkg(), scenes: v.pkg().scenes.map((s) => (s.id === 's2' ? { ...s, narration: `${s.narration} Once more.` } : s)) });
 const asset = (v, kind, id, meta = '{}') => v.db.run(
   `INSERT INTO assets (id, content_id, kind, path, original_name, sha256, origin, usage_rights, platforms_allowed_json, voice_consent, illustrative, privacy_checked, created_at, meta_json)
@@ -67,7 +68,7 @@ test('A. a finished real run whose clips are in this script: the plan says the v
   const points = suggested(v);
   await attachClips({ db: v.db, settings: v.settings, run: { content_id: v.id, version_id: v.version().id }, engine: { label: 'LTX' }, kept: [{ sceneId: points[0], assetId: 'ast_a', shot: 'A quiet desk.' }] });
   addRun(v, { status: 'done', scenes: points }); // the run asked for every point; one clip came out
-  saveAndRender(v.db, v.settings, v.id, words(v), 'words changed');
+  saveAndRender(v.db, v.settings, v.id, layoutChange(v), 'a point moved');
   const after = (await planGet(v)).plan.afterApprove;
   assert.deepEqual([after.renders, after.aiClips, after.withoutClips], [true, null, suggested(v).length], JSON.stringify(after));
   assert.ok(after.withoutClips > 0);

@@ -8,10 +8,10 @@
 //   clips    points that may take an AI clip and have none, and no finished run tried them: asked for on Kaggle
 //   render   the video is made with what is there
 // One press starts one run; the approval remembers which (`storyboard.waiting`), and only that run's return goes on.
-import { addVersion, currentVersion } from './store.js';
+import { addVersion, currentVersion, getVersion } from './store.js';
 import { holdForPlan, usesAppVoice, waitingFor } from './presenter-actions.js';
 import { CLIPS_WAIT, PLAN_WAIT, planApproved } from './plan-approval.js';
-import { ACTIVE, aiClipChoices, clipRuns, queueAiClips } from '../cloud/ai-clips.js';
+import { ACTIVE, aiClipChoices, clipRuns, getClipRun, queueAiClips } from '../cloud/ai-clips.js';
 import { VOICE_RUN_ENGINES, activeVoiceRun, queueVoiceRun } from '../cloud/voice-runs.js';
 import { voiceOf } from '../looks/make-voice.js';
 import { paths } from '../config.js';
@@ -20,6 +20,13 @@ import { enqueue } from '../jobs/queue.js';
 const isPreview = (run) => run.tasks.some((t) => t?.preview === true);
 const WAIT_WORDS = { voice: 'the new voice', clips: CLIPS_WAIT, visuals: 'visuals' };
 const NO_SHOT = 'AI clips selected, but the storyboard has no eligible illustrative shot. Choose a literal shot, import a clip, or explicitly choose no AI clips.';
+
+/** The points a finished run tried, for the words that are in the script now: a new script reuses the ids s1, s2 ... with other words, and nothing was tried for those. */
+function triedBy(db, run, pkg) {
+  const then = getVersion(db, run.version_id)?.package;
+  const words = (p, id) => p?.scenes.find((s) => s.id === id)?.narration;
+  return run.tasks.map((t) => t?.sceneId).filter((id) => then && words(then, id) !== undefined && words(then, id) === words(pkg, id));
+}
 
 /** The engine of a voice that is made in a separate run when the voice for these words is not there yet, else null (the render makes the others itself). */
 export function voiceNeeded(db, contentId, pkg) {
@@ -36,7 +43,7 @@ export function voiceNeeded(db, contentId, pkg) {
 export function stepFacts(db, settings, contentId, pkg, ended = null) {
   const clipsOn = Boolean(pkg.fullAi?.aiClipsEngine);
   const runs = clipRuns(db, contentId);
-  const tried = new Set(runs.filter((r) => r.status === 'done' && !isPreview(r)).flatMap((r) => r.tasks.map((t) => t?.sceneId)));
+  const tried = new Set(runs.filter((r) => r.status === 'done' && !isPreview(r)).flatMap((r) => triedBy(db, r, pkg)));
   const points = clipsOn ? aiClipChoices(db, settings, contentId).points.filter((p) => p.suggested && !p.blocked) : [];
   const wanted = points.filter((p) => !tried.has(p.sceneId));
   const have = pkg.scenes.filter((s) => s.broll?.kind === 'ai').length;
@@ -82,7 +89,7 @@ function startVoice(db, settings, secrets, contentId, version, facts) {
     return { queued: 'voice.run', step: 'voice' };
   } catch (err) {
     const reason = (err?.message ?? String(err)).slice(0, 200);
-    db.run('UPDATE content_items SET state_reason = ? WHERE id = ?', `The new voice could not start: ${reason}`, contentId);
+    takeBack(db, contentId, version, { kind: 'voice', runId: 'none' }, `The new voice could not start: ${reason}. Approve the picture plan again to try once more.`);
     return { queued: null, step: 'voice', waitingFor: WAIT_WORDS.voice, error: reason };
   }
 }
@@ -96,7 +103,7 @@ function startClips(db, settings, secrets, contentId, version, facts, log) {
     // A failed clip request is not permission to replace the promised visual with an ordinary card.
     const reason = (err?.message ?? String(err)).slice(0, 200);
     log(`AI clips need attention: ${reason}`, null, 'warn');
-    db.run('UPDATE content_items SET state_reason = ? WHERE id = ?', `AI clips need attention: ${reason}. Choose how to continue in the storyboard.`, contentId);
+    takeBack(db, contentId, version, { kind: 'clips', runId: 'none' }, `AI clips need attention: ${reason}. Approve the picture plan again to try once more.`);
     return { queued: null, step: 'clips', waitingFor: WAIT_WORDS.visuals, error: reason };
   }
 }
@@ -111,9 +118,8 @@ function startRender(db, settings, contentId, version, facts) {
   return { queued: 'content.render', step: 'render', ...(facts.clipsOn && facts.haveClips ? { withoutClips: facts.without } : {}) };
 }
 
-/** Do what nextStep says. `canStart: false` (the phone): Kaggle and the voice are the laptop's, so a step that needs them waits for it. */
-function carryOut(db, settings, secrets, contentId, version, facts, step, { canStart = true, log = () => {} } = {}) {
-  if ((step === 'voice' || step === 'clips') && !canStart) return { queued: null, step, waitingFor: 'the laptop' };
+/** Do what nextStep says. */
+function carryOut(db, settings, secrets, contentId, version, facts, step, { log = () => {} } = {}) {
   if (step === 'voice') return startVoice(db, settings, secrets, contentId, version, facts);
   if (step === 'clips') return startClips(db, settings, secrets, contentId, version, facts, log);
   if (step === 'render') return startRender(db, settings, contentId, version, facts);
@@ -136,11 +142,11 @@ export function proceed(db, settings, secrets, contentId, options = {}) {
 
 const FAILED_WORDS = { voice: 'The new voice could not be made', clips: 'The AI clips could not be made' };
 
-/** The approval is taken back: its run failed, so nothing starts by itself and he approves again to try once more. */
-function takeBack(db, contentId, version) {
+/** The approval is taken back (a run it waited for failed, or the next run cannot start): nothing starts by itself and he approves again to try once more. */
+function takeBack(db, contentId, version, waiting, reason) {
   const { approvedHash, ...sb } = version.package.storyboard;
-  addVersion(db, contentId, { ...version.package, storyboard: { ...sb, approvedAt: null, waiting: { ...sb.waiting, failed: true } } }, { createdBy: 'system', note: 'The run his approval waited for failed', actor: 'system' });
-  db.run('UPDATE content_items SET state_reason = ? WHERE id = ?', `${FAILED_WORDS[sb.waiting.kind]}. Approve the picture plan again to try once more.`, contentId);
+  addVersion(db, contentId, { ...version.package, storyboard: { ...sb, approvedAt: null, waiting: { ...waiting, failed: true } } }, { createdBy: 'system', note: 'His approval was taken back', actor: 'system' });
+  db.run('UPDATE content_items SET state_reason = ? WHERE id = ?', reason, contentId);
 }
 
 /** A run came back: the approval that waited for exactly this run goes on, if the plan is still the one he approved. Any other run does nothing. */
@@ -149,13 +155,15 @@ export function continueApproval(db, settings, secrets, contentId, { kind, runId
   const w = version?.package.storyboard?.waiting;
   if (!version?.package.fullAi || !w || w.failed || w.kind !== kind || w.runId !== runId) return { queued: null, step: null };
   const facts = stepFacts(db, settings, contentId, version.package, runId);
-  const step = nextStep({ ...facts, changed: !planApproved(version.package), failed: !ok });
+  // A preview he cancels was not asked for by this approval: it goes on to the next step.
+  const preview = kind === 'clips' && getClipRun(db, runId)?.tasks.some((t) => t?.preview === true);
+  const step = nextStep({ ...facts, changed: !planApproved(version.package), failed: !ok && !preview });
   if (step === 'changed') {
     holdForPlan(db, contentId, version.package, settings);
     return { queued: null, step, waitingFor: PLAN_WAIT };
   }
   if (step === 'failed') {
-    takeBack(db, contentId, version);
+    takeBack(db, contentId, version, w, `${FAILED_WORDS[kind]}. Approve the picture plan again to try once more.`);
     return { queued: null, step };
   }
   return carryOut(db, settings, secrets, contentId, version, facts, step, { log });

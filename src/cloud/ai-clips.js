@@ -11,7 +11,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { paths } from '../config.js';
 import { enqueue } from '../jobs/queue.js';
-import { runBack } from '../jobs/run-back.js';
+import { endedRun } from '../jobs/run-back.js';
 import { newId, nowIso, parseJson } from '../core/util.js';
 import { AppError, IntegrationError, conflict, invalid, notFound } from '../core/errors.js';
 import { insideDir } from '../core/safe-paths.js';
@@ -59,13 +59,16 @@ const runsOf = (db, contentId, limit = 5) => db.all('SELECT * FROM ai_clip_runs 
 function update(db, id, fields) {
   const cols = Object.keys(fields);
   db.run(`UPDATE ai_clip_runs SET ${cols.map((c) => `${c} = ?`).join(', ')}, updated_at = ? WHERE id = ?`, ...cols.map((c) => fields[c]), nowIso(), id);
+  endedRun(db, 'ai_clip_runs', 'clips', id, fields.status);
 }
 
 /** Move a run on only from the statuses given (a cancel may have come in meanwhile). True when it moved. */
 function advance(db, id, from, fields) {
   const cols = Object.keys(fields);
-  return db.run(`UPDATE ai_clip_runs SET ${cols.map((c) => `${c} = ?`).join(', ')}, updated_at = ? WHERE id = ? AND status IN (${from.map(() => '?').join(', ')})`,
+  const moved = db.run(`UPDATE ai_clip_runs SET ${cols.map((c) => `${c} = ?`).join(', ')}, updated_at = ? WHERE id = ? AND status IN (${from.map(() => '?').join(', ')})`,
     ...cols.map((c) => fields[c]), nowIso(), id, ...from).changes > 0;
+  if (moved) endedRun(db, 'ai_clip_runs', 'clips', id, fields.status);
+  return moved;
 }
 
 // This run's own Kaggle names (the run id is made here; Kaggle derives a notebook's name from its title).
@@ -212,7 +215,6 @@ export function cancelClipRun(db, runId) {
   if (!CANCELLABLE.has(run.status)) throw conflict(run.status === 'importing' ? 'The clips are being filed now: nothing to cancel' : `This run is already ${run.status}`);
   if (run.status === 'queued' && advance(db, runId, ['queued'], { status: 'cancelled', finished_at: nowIso(), cleanup_json: JSON.stringify({ at: nowIso(), ...NOTHING_MADE }) })) {
     db.audit('owner', 'aiclips.cancel', run.content_id, { runId });
-    afterRun(db, run, 'cancelled');
     return getClipRun(db, runId);
   }
   if (!advance(db, runId, ['uploading', 'processing', 'running'], { status: 'cancelled' })) throw conflict('This run just moved on: look again');
@@ -221,17 +223,11 @@ export function cancelClipRun(db, runId) {
   return getClipRun(db, runId);
 }
 
-/** A run ended (made, failed or cancelled): an approval that waited for it goes on, or says it failed (src/content/approval-step.js). */
-function afterRun(db, run, status) {
-  runBack(db, { contentId: run.content_id, kind: 'clips', runId: run.id, ok: status === 'done' });
-}
-
 /** End a run: its status, why, what it made, the clean-up receipt, and the GPU time of a notebook that ran. */
 function finish(db, run, { status, error = null, result = null }, cleanup) {
   const at = nowIso();
   update(db, run.id, { status, error: error ? String(error).slice(0, 2000) : null, ...(result ? { result_json: JSON.stringify(result) } : {}), cleanup_json: JSON.stringify(cleanup), finished_at: at });
   if (run.started_at && run.owner) recordUsage(db, { owner: run.owner, kind: 'clips', ref: run.id, startedAt: run.started_at, finishedAt: at });
-  afterRun(db, run, status);
   if (!cleanup.allVerified) schedulePoll(db, run.id, (cleanup.young ? 5 : 15) * MINUTE);
 }
 

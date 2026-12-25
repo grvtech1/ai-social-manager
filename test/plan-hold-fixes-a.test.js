@@ -17,6 +17,7 @@ import { planVideo, renderJobs } from './plan-hold-helpers.js';
 
 const noSecrets = { has: () => false, get: async () => null };
 const CLOUD = { cloud: { enabled: true, batchDelayMinutes: 0, maxWaitMinutes: 30, fallbackToLaptop: false } };
+const layoutChange = (v) => ({ ...v.pkg(), scenes: v.pkg().scenes.map((s) => (s.id === 's2' ? { ...s, layout: s.layout === 'split' ? 'face' : 'split' } : s)) });
 const words = (v) => ({ ...v.pkg(), scenes: v.pkg().scenes.map((s) => (s.id === 's2' ? { ...s, narration: `${s.narration} Once more.` } : s)) });
 
 const kaggle = () => {
@@ -81,7 +82,7 @@ test('2. the run asked for every point but only some came out: approving again r
   assert.ok(points.length >= 2, 'the fixture has two points that may take a clip');
   await attach(v, [points[0]]);
   runRow(v, 'done', points);
-  saveAndRender(v.db, v.settings, v.id, words(v), 'words changed');
+  saveAndRender(v.db, v.settings, v.id, layoutChange(v), 'a point moved');
   const r = await reapprove(v);
   assert.equal(r.queued, 'content.render', JSON.stringify(r));
   assert.equal(r.withoutClips, suggested(v).length, 'the answer says how many points have no clip');

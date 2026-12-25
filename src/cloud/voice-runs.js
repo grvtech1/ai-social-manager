@@ -11,7 +11,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { paths } from '../config.js';
 import { enqueue } from '../jobs/queue.js';
-import { runBack } from '../jobs/run-back.js';
+import { endedRun, runBack } from '../jobs/run-back.js';
 import { newId, nowIso, parseJson, sha256File } from '../core/util.js';
 import { AppError, IntegrationError, conflict, notFound } from '../core/errors.js';
 import { insideDir } from '../core/safe-paths.js';
@@ -105,15 +105,18 @@ function updateRun(db, id, fields) {
   const cols = Object.keys(fields);
   db.run(`UPDATE voice_runs SET ${cols.map((c) => `${c} = ?`).join(', ')}, updated_at = ? WHERE id = ?`,
     ...cols.map((c) => fields[c]), nowIso(), id);
+  endedRun(db, 'voice_runs', 'voice', id, fields.status);
 }
 
 /** Move the run on only from one of `from` statuses. True when it moved. */
 function advance(db, id, from, fields) {
   const cols = Object.keys(fields);
-  return db.run(
+  const moved = db.run(
     `UPDATE voice_runs SET ${cols.map((c) => `${c} = ?`).join(', ')}, updated_at = ? WHERE id = ? AND status IN (${from.map(() => '?').join(', ')})`,
     ...cols.map((c) => fields[c]), nowIso(), id, ...from,
   ).changes > 0;
+  if (moved) endedRun(db, 'voice_runs', 'voice', id, fields.status);
+  return moved;
 }
 
 // Kaggle names derived from the run id.
@@ -195,7 +198,6 @@ function finish(db, run, { status, error = null, result = null }, cleanup) {
     finished_at: at,
   });
   if (run.started_at && run.owner) recordUsage(db, { owner: run.owner, kind: 'voice', ref: run.id, startedAt: run.started_at, finishedAt: at });
-  if (status !== 'done') runBack(db, { contentId: run.content_id, kind: 'voice', runId: run.id, ok: false });
   if (!cleanup.allVerified) schedulePoll(db, run.id, (cleanup.young ? 5 : 15) * MINUTE);
 }
 
