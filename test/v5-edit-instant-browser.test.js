@@ -513,6 +513,21 @@ describe('v5 Edit: instant and smooth, in the browser', { skip }, () => {
     });
   }
 
+  for (const [width, height] of [[1440, 900], [1280, 800], [390, 844]]) {
+    it(`picture at ${width}: words chosen by a drag, with the "Cut N words" bar`, async () => {
+      await openEdit(ids.talk2, width, height);
+      const [a, b] = await evalJs('(() => { const ws = [...document.querySelectorAll(".ln:not(.retake):not(.dropped) button.w:not(.cut)")]; return [Number(ws[1].dataset.w), Number(ws[5].dataset.w)]; })()');
+      const centre = (i) => evalJs(`(() => { const e = document.querySelector('[data-w="${i}"]'); e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+      const from = await centre(a);
+      await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: from.x, y: from.y, button: 'left', buttons: 1, clickCount: 1 });
+      const to = await centre(b);
+      await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: to.x, y: to.y, button: 'left', buttons: 1 });
+      await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: to.x, y: to.y, button: 'left', clickCount: 1 });
+      await wait('document.querySelector(".esel") !== null');
+      await shoot(`edit-selection-${width}`, width, height);
+    });
+  }
+
   it('picture: the Reset question on a draft made on an older version', async () => {
     await openEdit(ids.stale, 1440, 900);
     await click('[data-reset]');
@@ -524,7 +539,7 @@ describe('v5 Edit: instant and smooth, in the browser', { skip }, () => {
     await click('[data-reset-do="cancel"]');
   });
 
-  for (const [width, height] of [[1440, 900], [390, 844]]) {
+  for (const [width, height] of [[1440, 900], [1280, 800], [390, 844]]) {
     it(`picture at ${width}: a save that failed shows the chip with Retry, and the screen equals the server`, async () => {
       await openEdit(ids.shots, width, height);
       await refuse('*/editor/command*', [1, 2, 3, 4, 5, 6], 422, async () => {
