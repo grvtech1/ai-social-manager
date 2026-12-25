@@ -108,8 +108,10 @@ export function toStory(topic, { now = Date.now(), maxAgeDays = 7, videoId = nul
 
   const warnings = [];
   if (!evergreen && !sources.length) warnings.push('no-source');
-  if (publishers.length === 1) warnings.push('one-source');
-  if (!evergreen && sources.length && !official) warnings.push('not-official');
+  // one line, not two that say nearly the same: "no official source" already asks him to check the facts
+  const unofficial = !evergreen && sources.length > 0 && !official;
+  if (unofficial) warnings.push('not-official');
+  else if (publishers.length === 1) warnings.push('one-source');
   if (disputed) warnings.push('disputed');
   if (old) warnings.push('old');
   if (expired) warnings.push('expired');

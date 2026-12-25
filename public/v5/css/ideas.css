@@ -321,3 +321,6 @@ a.id-way { display: inline-flex; align-items: center; min-height: var(--ctl); te
 
 /* a button at work keeps the focus (aria-disabled): its words say it is busy, and it does not answer a press */
 .id-page .btn[aria-busy="true"][aria-disabled="true"] { cursor: progress; transform: none; }
+
+/* on a phone a thin row has one button; Later and "Not for me" are inside the open story */
+@media (max-width: 640px) { .cut-thin [data-act="later"], .cut-thin [data-act="nfm"] { display: none; } }

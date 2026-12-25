@@ -63,7 +63,8 @@ test('a flagged source makes its facts disputed; a source past the news age make
 
 test('a story says when only one source says it, when no source is official and when it is older than two days', () => {
   const s = toStory(topic('a', { evidence: [evidence('e1', { trust_tier: 'community', published_at: ago(60) })] }), { now: NOW });
-  assert.deepEqual(s.warnings, ['one-source', 'not-official', 'old']);
+  assert.deepEqual(s.warnings, ['not-official', 'old'], 'one line, not two that say nearly the same');
+  assert.deepEqual(toStory(topic('o', { evidence: [evidence('e1', { trust_tier: 'primary' })] }), { now: NOW }).warnings, ['one-source']);
   assert.equal(s.ageHours, 60);
   const two = toStory(topic('b', { evidence: [evidence('e1'), evidence('e2', { publisher: 'Other Site' })] }), { now: NOW });
   assert.deepEqual(two.warnings, []);
