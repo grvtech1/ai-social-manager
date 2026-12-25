@@ -5,6 +5,8 @@
 // Optional: ASM_SHOTS_DIR=<folder> saves slip-<state>-<width>.png.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import { skip, startKit, click, answer, focused, intercept, errorJson, textOf, type } from './v5-ui3-browser-kit.mjs';
 import { seedPostVideo } from './v5-post-seed.mjs';
 import { addVersion, currentVersion } from '../src/content/store.js';
@@ -35,6 +37,15 @@ async function prepare(db) {
   return { wide, phone, posted, presenter };
 }
 
+/** Only what the window shows (the shooter of the kit takes the whole page): what he sees before any scrolling. */
+async function firstScreen(page, name) {
+  const dir = process.env.ASM_SHOTS_DIR;
+  if (!dir) return;
+  fs.mkdirSync(dir, { recursive: true });
+  const image = await page.send('Page.captureScreenshot', { format: 'png' });
+  fs.writeFileSync(path.join(dir, `${name}.png`), Buffer.from(image.data, 'base64'));
+}
+
 /** Every button, switch and field of the slip is at least the app's control size, and no text is under 12 px. */
 async function sizes(page, width) {
   const small = await page.evalJs(`[...document.querySelectorAll('#p-before :is(button, input, select)')].filter((e) => e.getClientRects().length && e.getBoundingClientRect().height < ${width < 600 ? 44 : 40} - 0.5).map((e) => e.outerHTML.slice(0, 90) + ' ' + e.getBoundingClientRect().height)`);
@@ -56,6 +67,7 @@ test('Post: the Before it goes out slip in a real browser', { skip, timeout: 420
       await page.guards(width);
       assert.match(await slip(), /Before it goes out[\s\S]*YouTube: \d+ tags?, not marked as altered\.[\s\S]*Instagram and Facebook: [\s\S]*No paid partnership\./);
       assert.equal(await page.evalJs('document.querySelector("#bg-more") === null'), true);
+      await firstScreen(page, `slip-first-screen-${width}`);
       await show();
       await shot(`slip-closed-${width}`);
 
