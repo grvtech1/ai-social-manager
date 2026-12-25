@@ -107,6 +107,7 @@ export const CAL = Object.freeze({
     againLine: 'Gives new topics to plans that are not started, from {from} to {to}, and fills empty days. A plan you edited by hand is replaced too.',
     loading: 'Checking your days…',
     failed: 'Could not check your days: {why}',
+    videosUnread: 'your videos could not be read',
     list: 'These days will change:',
     row: '{day}: a new plan',
     rowMany: '{day}: {n} new plans',

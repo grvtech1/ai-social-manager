@@ -20,6 +20,7 @@ import { leaveGuard } from '../../../v2/core/leave-guard.js';
 import { guardUnsaved } from '../record/leave.js';
 import { listen } from './calendar.events.js';
 import { askLeave, isDirty, mergeUi } from './draft.js';
+import { freshVideosOf } from './fresh.js';
 import { cancelForm, make, openEdit, openTopic, saveEdit, saveTopic } from './slot.actions.js';
 import { closeChange, confirmChange, openChange } from './change.actions.js';
 
@@ -119,10 +120,6 @@ export async function mount(view, route) {
       return false;
     }
   }
-  async function freshVideos() {
-    await appData.load({ force: true });
-    return videos();
-  }
   async function begin() {
     settings = undefined;
     drawAll();
@@ -180,7 +177,7 @@ export async function mount(view, route) {
   const closeDay = () => { const date = at.day; if (date) openDay(date); };
 
   const ctx = Object.freeze({
-    api, ui: () => ui, set, reload, say, videos, freshVideos,
+    api, ui: () => ui, set, reload, say, videos, freshVideos: () => freshVideosOf(appData),
     item: (id) => week().days.flatMap((d) => d.plans).find((p) => p.id === id),
     facts: () => ({ now: Date.now(), tz: tz(), time: time(), perDay: perDayOf(settings) }),
   });
