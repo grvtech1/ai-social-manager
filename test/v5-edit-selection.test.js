@@ -117,3 +117,17 @@ test('drag: a press that does not start on a word, a second button, or Shift (Sh
   root.emit('pointerup', press({}, 6));
   assert.deepEqual(done, []);
 });
+
+test('drag: when no click follows the drag (the browser sends none), the NEXT press (the bar button) is not swallowed', () => {
+  const root = fakeRoot();
+  createPointerSelect({ root, wordAt, wordOf: (t) => t.word ?? null, onMove() {}, onDone() {}, signal: new AbortController().signal });
+  root.emit('pointerdown', press({ word: 3 }, 3));
+  root.emit('pointermove', press({ word: 6 }, 6));
+  root.emit('pointerup', press({ word: 6 }, 6));
+  // no click for the drag; then he presses the bar button
+  const seen = [];
+  root.emit('pointerdown', press({}, 0));
+  root.emit('pointerup', press({}, 0));
+  root.emit('click', { target: {}, preventDefault() { seen.push('swallowed'); }, stopPropagation() {} });
+  assert.deepEqual(seen, [], 'a click of a new press reaches the button');
+});

@@ -70,6 +70,8 @@ describe('v5 Edit: instant and smooth, in the browser', { skip }, () => {
   const openEdit = async (id, width = 1440, height = 900) => {
     await readFailures();
     await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+    // the same address again would keep the page (and its open dock and fold) as it was: leave it first, so every open is a fresh one
+    if ((await evalJs('location.hash').catch(() => '')) === `#/edit/${id}`) { await send('Page.navigate', { url: `${base}/#/videos` }); await sleep(250); }
     await send('Page.navigate', { url: `${base}/#/edit/${id}` });
     await wait('document.readyState === "complete" && !document.getElementById("view").hasAttribute("aria-busy") && document.querySelector(".tx .w") !== null');
     await sleep(300);
@@ -352,8 +354,8 @@ describe('v5 Edit: instant and smooth, in the browser', { skip }, () => {
     assert.equal(await evalJs('document.querySelector(".efold").open'), false);
     assert.match(await evalJs('document.querySelector(".efold .fl").textContent'), /^Captions: .*Sound: .*\.$/);
     assert.ok(pv.height <= 230, `390: the player is small (${pv.height} px)`);
-    await evalJs('window.scrollTo(0, 400)');
-    await wait('Math.abs(scrollY - 400) < 2');
+    await evalJs('window.scrollTo(0, 800)');
+    await wait('Math.abs(scrollY - 800) < 2');
     assert.ok(Math.abs((await evalJs('document.getElementById("e-preview").getBoundingClientRect().top'))) <= 1, `390: the player stays in view while the words scroll ${JSON.stringify(await evalJs('(() => { const e = document.getElementById("e-preview"); const c = getComputedStyle(e); return { top: e.getBoundingClientRect().top, y: scrollY, h: document.documentElement.scrollHeight, pos: c.position, stick: c.top }; })()'))}`);
     await openEdit(ids.talk, 1440, 900);
     const [p2, f2, t2] = [await box('#e-preview'), await box('.efold'), await box('.tx')];
@@ -373,7 +375,6 @@ describe('v5 Edit: instant and smooth, in the browser', { skip }, () => {
   it('Captions and sound has a sign that it opens; with it open, every control of the left column is reachable at 1280 x 800 and at 1440 x 900 (the column scrolls by itself; focus brings a control into view)', async () => {
     for (const [width, height] of [[1280, 800], [1440, 900]]) {
       await openEdit(ids.talk, width, height);
-      await evalJs('document.querySelector(".efold").open = false'); // the page may still show the fold open from the round before
       assert.equal(await evalJs('getComputedStyle(document.querySelector(".efold > summary"), "::after").borderLeftWidth'), '8px', `${width}: a closed fold shows the pointing triangle`);
       await click('.efold > summary');
       assert.equal(await evalJs('getComputedStyle(document.querySelector(".efold > summary"), "::after").borderLeftWidth'), '5px', `${width}: an open one shows it turned down`);

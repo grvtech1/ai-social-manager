@@ -13,6 +13,7 @@ export function createPointerSelect({ root, wordAt = wordUnder, wordOf = inWord,
   const reset = () => { from = null; to = null; dragging = false; };
   root.addEventListener('pointerdown', (ev) => {
     reset();
+    swallow = false; // a click that never came for the last drag must not eat the click of this new press
     if (ev.button !== 0 || ev.shiftKey || ev.pointerType === 'touch') return;
     from = wordOf(ev.target);
     to = from;
