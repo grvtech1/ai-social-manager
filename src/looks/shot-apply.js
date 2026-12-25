@@ -10,7 +10,8 @@
 //   assertMastersHold(db, contentId, version, masters)   INSIDE the transaction: database statements, the path of the row resolved as verifyMaster resolved it
 //     (clip-files.js clipPath) and one statSync per master, no file is read or hashed; the asset row is still there and still names the file that was hashed,
 //     the line has the words it had, and the file still has its stamp (else 409 file_changed, nothing is written)
-// `lines` = [{ lineId, look, textHash, seconds, block? }] (seconds = the line's length now, as make-state's shotLines; block = shot-blocks.js: no saved shot is read for it).
+// `lines` = [{ lineId, look, textHash, seconds, spoken?, block? }] (seconds, spoken = line-seconds.js lineTiming, as make-state's shotLines; block = shot-blocks.js: no saved shot is read for it).
+// A shot saved at the length of the words alone (`spoken`) goes in as before and plays as an ordinary clip; the screen says it is not the length of the line.
 // Only the newest saved shot of a line's words counts; on a 3D line, one that shows the choice the line has now (Word or Repair: three-d-rows.js savedFor).
 import { AppError, conflict } from '../core/errors.js';
 import { clipPath } from './clip-files.js';
@@ -49,7 +50,8 @@ function candidates(db, contentId, lines) {
   });
 }
 
-const judge = (contentId, { line, found }, file) => readShot(found.shot, { contentId, textHash: line.textHash, secondsWanted: shotSeconds(line.seconds), file }).verdict === 'verified';
+const judge = (contentId, { line, found }, file) => [line.seconds, line.spoken].some((s) => s !== undefined
+  && readShot(found.shot, { contentId, textHash: line.textHash, secondsWanted: shotSeconds(s), file }).verdict === 'verified');
 
 export function masterReady(db, contentId, lines, settings) {
   if (!shotSwitchOn(settings)) return EMPTY;

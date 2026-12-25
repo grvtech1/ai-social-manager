@@ -69,6 +69,7 @@ export function ttsWordsForRender(ttsWords, sceneIds, durations) {
 import { FONT_ASSETS } from './fonts.js';
 import { hookLineOf } from '../qc/hook.js';
 import { laneForRender } from '../qc/media-metrics.js'; // V-P1
+import { beatLengths } from './beat-lengths.js';
 import { PAGE_MOTION_VERSION, pageFrameFor, renderPageClip } from './page-motion.js';
 import { VOICE_FILE } from '../critic/index.js';
 import { MOTION_VERSION, renderMotionClip } from './motion-cards.js';
@@ -654,14 +655,8 @@ async function buildAudio({ db, secrets, settings, pkg, dir, contentId, jobId, n
   const tts = await synthesiseScenes({ scenes: pkg.scenes, dir, settings, db, secrets, jobId, contentId, pkg, isRange }); // [slice1-range]
   if(tts.continuousFile){
     const actual=await durationOf(tts.continuousFile);
-    let previous=0;
-    const durations=pkg.scenes.map((scene,i)=>{
-      const entry=tts.sceneTiming.find((s)=>s.id===scene.id);
-      const next=tts.sceneTiming.find((s)=>s.id===pkg.scenes[i+1]?.id);
-      const end=next?.start??actual;
-      if(!entry||entry.start<previous-0.001||!Number.isFinite(end)||end<=previous||end>actual+0.05)throw invalid('The stored continuous narration has invalid scene timing');
-      const duration=end-previous;previous=end;return duration;
-    });
+    const durations=beatLengths(pkg.scenes.map((scene)=>scene.id),tts.sceneTiming,actual); // the board sizes a line's shot by the same rule (looks/line-seconds.js)
+    if(!durations)throw invalid('The stored continuous narration has invalid scene timing');
     const words=pkg.scenes.map((scene)=>tts.continuousWords?.[scene.id]??[]);
     return {mode:'tts',speech:durations,durations,files:null,singleFile:tts.continuousFile,provider:tts.provider,voiceLabel:tts.voiceLabel,costUsd:0,words,timing:{method:'indicf5_proportional',heardText:null,scriptWords:null}};
   }
