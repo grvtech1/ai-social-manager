@@ -36,3 +36,6 @@ export function editPresses() {
   }
   return { run };
 }
+
+// Leaving waits this long for a save on its way before it asks: most saves are done well within it.
+export const LEAVE_WAIT_MS = 1000;

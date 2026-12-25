@@ -5,6 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { leaveGuard } from '../public/v2/core/leave-guard.js';
+import { LEAVE_WAIT_MS } from '../public/v5/features/edit/edit.queue.js';
 import { open, settle } from './v5-edit-route-kit.js';
 
 const word = (i) => ({ w: String(i) });
@@ -68,7 +69,7 @@ async function run(seed, t) {
       const answer = leaveGuard.get()?.({ from: 'a', to: 'b' });
       if (answer instanceof Promise) {
         asked += 1;
-        await settleMore();
+        for (let i = 0; i < 200 && !/e-leave-dialog/.test(p.shown('#e-dialog')); i += 1) await settleMore(); // answered once it is on the screen
         const go = rnd() < 0.5;
         await p.click({ leaveDo: go ? 'go' : 'stay' });
         assert.equal(await answer, go, note('the answer to the leave question'));
@@ -93,6 +94,10 @@ async function run(seed, t) {
 }
 
 test('seeded: the screen equals the server after every settled step, and he is told what is not saved (150 runs of 14 random steps)', async (t) => {
+  // the page's short wait for a save before it asks (v5-edit-leaving.test.js checks it) is over at once here: hundreds of leaves would take minutes
+  const realTimeout = globalThis.setTimeout;
+  globalThis.setTimeout = (fn, ms, ...rest) => realTimeout(fn, ms === LEAVE_WAIT_MS ? 0 : ms, ...rest);
+  t.after(() => { globalThis.setTimeout = realTimeout; });
   let askedTotal = 0;
   let leftTotal = 0;
   for (let seed = 1; seed <= 150; seed += 1) {

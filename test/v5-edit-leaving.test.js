@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { leaveGuard } from '../public/v2/core/leave-guard.js';
 import { open } from './v5-edit-route-kit.js';
 import { WAIT_MS } from '../public/v5/core/press-guard.js';
+import { LEAVE_WAIT_MS } from '../public/v5/features/edit/edit.queue.js';
 
 const readIt = () => new Promise((r) => { setTimeout(r, WAIT_MS + 100); }); // a second press of one button within WAIT_MS is a double press
 
@@ -14,6 +15,7 @@ const FULL = { code: 'validation_failed', message: 'The draft is full' };
 const cutsHeld = (p) => p.truth().takePlan.wordCuts?.flatMap((x) => x.ranges.flatMap((r) => Array.from({ length: r.lastWord - r.firstWord + 1 }, (_, k) => r.firstWord + k))) ?? [];
 const kinds = (p) => p.writes.map((w) => w.path.split('/').pop());
 const settleMore = () => new Promise((r) => { setTimeout(r, 5); });
+const slowSave = () => new Promise((r) => { setTimeout(r, LEAVE_WAIT_MS + 50); }); // longer than the page waits for a save before it asks
 
 test('Next: Post does not apply while a change before it failed; it says why and keeps Retry and Dismiss; after Retry it applies', async (t) => {
   const p = await open(t);
@@ -45,14 +47,40 @@ test('Next: Post does not apply while the answer to a change is unknown; Dismiss
   assert.deepEqual(kinds(p), ['command', 'apply']);
 });
 
-test('leaving while a change waits asks first; Stay keeps the page, nothing is lost', async (t) => {
+test('leaving while a save is a moment from done asks nothing: the page waits for it, then goes', async (t) => {
+  const p = await open(t);
+  p.hold();
+  await p.click(word(3));
+  const answer = leaveGuard.get()({ from: 'a', to: 'b' });
+  await settleMore();
+  assert.doesNotMatch(p.shown('#e-dialog'), /e-leave-dialog/, 'no question yet');
+  await p.release();
+  assert.equal(await answer, true);
+  assert.doesNotMatch(p.shown('#e-dialog'), /e-leave-dialog/);
+  assert.deepEqual(cutsHeld(p), [3]);
+});
+
+test('leaving while a save is on its way that is then refused asks: the change would be lost', async (t) => {
+  const p = await open(t);
+  p.hold();
+  p.refuseWrite(1, 422, FULL);
+  await p.click(word(3));
+  const answer = leaveGuard.get()({ from: 'a', to: 'b' });
+  await p.release();
+  await settleMore();
+  assert.match(p.shown('#e-dialog'), /id="e-leave-dialog"/);
+  await p.click({ leaveDo: 'stay' });
+  assert.equal(await answer, false);
+});
+
+test('leaving while a save takes long asks first; Stay keeps the page, nothing is lost', async (t) => {
   const p = await open(t);
   assert.equal(leaveGuard.get()({ from: 'a', to: 'b' }), true, 'nothing waiting: no question');
   p.hold();
   await p.click(word(3));
   const answer = leaveGuard.get()({ from: 'a', to: 'b' });
   assert.ok(answer instanceof Promise, 'a question');
-  await settleMore();
+  await slowSave();
   assert.match(p.shown('#e-dialog'), /id="e-leave-dialog"/);
   await p.click({ leaveDo: 'stay' });
   assert.equal(await answer, false);
@@ -67,7 +95,7 @@ test('leaving anyway: what was queued is still sent after the page is gone', asy
   await p.click(word(3));
   await p.click(word(5));
   const answer = leaveGuard.get()({ from: 'a', to: 'b' });
-  await settleMore();
+  await slowSave();
   await p.click({ leaveDo: 'go' });
   assert.equal(await answer, true);
   p.unmount();

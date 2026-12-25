@@ -18,7 +18,7 @@ import { createLineActions } from './edit.line-actions.js';
 import { watchProxy, swapSource } from './edit.proxy.js';
 import { WRITE } from '../../strings/en.write.js';
 import { createWriteGuard, lostReply } from '../../core/write-guard.js';
-import { createQueue, editPresses } from './edit.queue.js';
+import { LEAVE_WAIT_MS, createQueue, editPresses } from './edit.queue.js';
 import { entryOf, addPending, dropPending, hasPending, replay } from './pending.model.js';
 import { diffDocView, applyOps } from './doc.patch.js';
 import { leaveDialogView } from './leave-dialog.view.js';
@@ -465,7 +465,14 @@ export async function mount(view, route) {
   // Only a change of his counts: a refused Next or Clean up changed nothing in the draft (`notChange`).
   const lostChanges = () => ui.fails.filter((f) => !f.notChange).length + (ui.unsure ? 1 : 0);
   const unsaved = () => waiting + lostChanges();
-  const mayLeave = () => { set({ leaveAsk: true, resetAsk: false }); drawDialog(); return asker.ask('leave'); };
+  // A save that is only on its way is waited for first: when it lands within LEAVE_WAIT_MS there is nothing to ask.
+  const mayLeave = async () => {
+    if (lostChanges() === 0) await Promise.race([queue.add(async () => {}), new Promise((done) => { setTimeout(done, LEAVE_WAIT_MS); })]);
+    if (!here() || unsaved() === 0) return true;
+    set({ leaveAsk: true, resetAsk: false });
+    drawDialog();
+    return asker.ask('leave');
+  };
   const answerLeave = (yes) => { asker.answer(yes); set({ leaveAsk: false }); if (here()) drawDialog(); };
   const resetClick = (d) => {
     if ('reset' in d) askReset();
