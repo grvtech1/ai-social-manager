@@ -17,6 +17,9 @@ export const IDLE = Object.freeze({ ask: null, busy: '', error: '', done: '', ho
 const answered = (err) => err?.status >= 400;
 
 /** calls = picturesApi(...); detail() = the last reading; reload() = read again (throws when it cannot); onChange(state) = draw. */
+/** The server's 409 for a post that changed since the version on his screen (src/imageposts/seen.js). */
+export const seenConflict = (err) => err?.status === 409 && /changed since you looked/i.test(String(err.message ?? ''));
+
 export function createFlow({ calls, detail, reload, onChange = () => {} }) {
   let st = IDLE;
   const assign = (patch) => { st = Object.freeze({ ...st, ...patch }); return st; };
@@ -47,7 +50,7 @@ export function createFlow({ calls, detail, reload, onChange = () => {} }) {
     let read = true;
     try { await reload(); } catch { read = false; }
     if (failure) {
-      set({ busy: '', error: fmt(PIC.error.failed, { why: whyText(failure) }), focus: 'error' });
+      set({ busy: '', error: seenConflict(failure) ? PIC.error.changed : fmt(PIC.error.failed, { why: whyText(failure) }), focus: 'error' });
       return;
     }
     if (!read) { set({ busy: '', hold: PUBLIC.has(kind) ? WRITE.postSaved : PIC.error.unread, focus: 'status' }); return; }

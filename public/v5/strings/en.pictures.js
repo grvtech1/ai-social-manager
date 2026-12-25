@@ -54,6 +54,7 @@ export const PIC = Object.freeze({
     missing: 'This picture file is missing.',
     none: 'This post has no pictures yet.',
     drawing: 'Drawing your post…',
+    drawingPaused: 'Waiting: the drawing is paused.',
   }),
   caption: Object.freeze({
     heading: 'Caption, as it will be posted',
@@ -69,6 +70,7 @@ export const PIC = Object.freeze({
     approved: 'Approved. Choose where it goes, then post it.',
     approvedNothing: 'Approved. It cannot be posted from here yet. See the reason below.',
     publishing: 'Posting now. This page updates by itself.',
+    paused: 'The app paused this on purpose, for example because a limit was reached or the emergency stop is on. It carries on by itself when that is lifted. This page looks again every minute.',
     publishingStopped: 'The last post attempt did not finish. Look at your profile before you try again.',
     partly: '{live} is posted. {left} is left.',
     posted: 'Posted. There is nothing more to do here.',
@@ -92,6 +94,7 @@ export const PIC = Object.freeze({
   }),
   rows: Object.freeze({
     heading: 'Where it goes',
+    noSpec: 'This post has no saved text, so it cannot be approved or posted from here.',
     ready: 'Ready to post.',
     posted: 'Posted.',
     postedLink: 'Open the post',
@@ -137,7 +140,7 @@ export const PIC = Object.freeze({
   error: Object.freeze({
     failed: 'Not done: {why}',
     unread: 'The change was sent, but this page could not read the post again. Reload to see what happened.',
-    changed: 'This post changed since you looked. Look at it again.',
+    changed: 'This post changed. Look at it again.',
   }),
   waiting: Object.freeze({
     heading: 'Picture posts',

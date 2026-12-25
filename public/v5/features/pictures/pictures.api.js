@@ -14,17 +14,21 @@ export const loadList = (api) => { const { method, path } = endpoint('list'); re
 /** GET /api/image-posts/:id: the post, with its pictures, caption and what each platform lacks. */
 export const loadPost = (api, id) => { const { method, path } = endpoint('get', id); return api(method, path); };
 
-/** The seven writes of the decision. Nothing is sent when this object is made. */
-export const picturesApi = (api, id) => {
+/**
+ * The seven writes of the decision. Nothing is sent when this object is made. `seen()` = the specHash of the version on his screen: Approve, Post and Send
+ * Facebook again carry it, so the server refuses them when the post changed since he looked (409). None known: the body is as it was.
+ */
+export const picturesApi = (api, id, seen = () => undefined) => {
   const send = (name, body) => { const { method, path } = endpoint(name, id); return api(method, path, body); };
+  const versioned = (body = {}) => { const expectedHash = seen(); return typeof expectedHash === 'string' && expectedHash ? { ...body, expectedHash } : body; };
   return Object.freeze({
-    approve: () => send('approve', {}),
+    approve: () => send('approve', versioned()),
     reject: (reason) => send('reject', { reason }),
-    postBoth: () => send('publishAll', {}),
-    postInstagram: () => send('publish', {}),
-    postFacebook: () => send('publishFacebook', {}),
+    postBoth: () => send('publishAll', versioned()),
+    postInstagram: () => send('publish', versioned()),
+    postFacebook: () => send('publishFacebook', versioned()),
     /** Only after his confirm: `sentAt` names the send he looked at, so an old page cannot confirm a newer one. */
-    sendFacebookAgain: (sentAt) => send('sendFacebookAgain', { confirm: true, sentAt: sentAt ?? null }),
+    sendFacebookAgain: (sentAt) => send('sendFacebookAgain', versioned({ confirm: true, sentAt: sentAt ?? null })),
     markPosted: (platform, url = '') => send('posted', { platform, ...(url ? { url } : {}) }),
   });
 };

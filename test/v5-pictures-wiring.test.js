@@ -113,3 +113,24 @@ test('the count is read once with a GET, is 0 when the read fails, and never dra
   assert.equal(gone.innerHTML, '');
   stop();
 });
+
+test('Approve, Post and Send Facebook again carry the version on his screen; Reject and Mark do not need it; with none known the body is as before', async () => {
+  const seen = [];
+  const api = async (method, path, body) => { seen.push([path.split('/').at(-1), body]); return {}; };
+  const calls = picturesApi(api, 'ip_a1', () => 'hash-he-sees');
+  await calls.approve();
+  await calls.postBoth();
+  await calls.postInstagram();
+  await calls.postFacebook();
+  await calls.sendFacebookAgain('t');
+  await calls.reject('x');
+  await calls.markPosted('youtube');
+  assert.deepEqual(seen, [
+    ['approve', { expectedHash: 'hash-he-sees' }], ['publish-all', { expectedHash: 'hash-he-sees' }], ['publish', { expectedHash: 'hash-he-sees' }],
+    ['publish-facebook', { expectedHash: 'hash-he-sees' }], ['send-facebook-again', { confirm: true, sentAt: 't', expectedHash: 'hash-he-sees' }],
+    ['reject', { reason: 'x' }], ['posted', { platform: 'youtube' }],
+  ]);
+  seen.length = 0;
+  await picturesApi(api, 'ip_a1', () => undefined).approve();
+  assert.deepEqual(seen, [['approve', {}]]);
+});

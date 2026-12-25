@@ -6,14 +6,14 @@ import { parseHash } from '../../../v2/core/route-parse.js';
 import { createRedraw } from '../../core/redraw.js';
 import { PIC } from '../../strings/en.pictures.js';
 import { isPostId, loadPost, picturesApi } from './pictures.api.js';
-import { pictureModel } from './picture.model.js';
+import { pictureModel, pollMs } from './picture.model.js';
 import { pictureError, pictureLoading, picturePlain, pictureView } from './picture.view.js';
 import { wireSlides } from './picture.slides.wire.js';
 import { askView, barView, nextView } from './picture.decide.view.js';
 import { createFlow } from './picture.flow.js';
 import { afterPaint, wireDecide } from './picture.decide.wire.js';
+import { whileAlive } from './picture.alive.js';
 
-const POLL_MS = 3000;
 const why = (err) => [err?.message ?? String(err), err?.hint].filter(Boolean).join(' ');
 
 export async function mountPicture(view, id) {
@@ -34,10 +34,10 @@ export async function mountPicture(view, id) {
 
   const slides = wireSlides({ view, at: () => active, slides: () => model?.slides ?? [], set: (i) => { active = i; }, signal: stop.signal });
 
-  const flow = createFlow({ calls: picturesApi(api, id), detail: () => raw, reload: async () => { await read(); schedule(); }, onChange: () => paint() });
+  const flow = createFlow({ calls: picturesApi(api, id, () => raw?.specHash), detail: () => raw, reload: async () => { await read(); schedule(); }, onChange: () => paint() });
   const decideWire = wireDecide({ view, flow, ui, signal: stop.signal });
 
-  function paint() {
+  const paint = whileAlive(stop.signal, () => {
     if (!model) return;
     active = Math.min(active, Math.max(0, model.total - 1));
     const c = flow.choices();
@@ -45,7 +45,7 @@ export async function mountPicture(view, id) {
     draw(String(pictureView(model, { active, next: nextView(c, st, ui), bar: barView(c, st), ask: askView(c, st) })));
     view.removeAttribute('aria-busy');
     afterPaint(view, st, decideWire.opener());
-  }
+  });
 
   /** Reads the post again. Resolves true when it was read; the page then shows it. */
   async function read() {
@@ -61,11 +61,12 @@ export async function mountPicture(view, id) {
 
   function schedule() {
     clearTimeout(timer);
-    if (!still() || !raw?.job) return;
+    const wait = pollMs(raw);
+    if (!still() || wait === null) return;
     timer = setTimeout(async () => {
       try { await read(); } catch { /* the last page stays; it asks again */ }
       schedule();
-    }, POLL_MS);
+    }, wait);
   }
 
   async function open() {
@@ -91,6 +92,12 @@ export async function mountPicture(view, id) {
       frame.firstChild.textContent = PIC.slide.missing;
     } else ev.target.classList.add('pic-broken');
   }, { capture: true, signal: stop.signal });
+
+  // Back on this tab after a while (another tab or tool may have changed the post): read it again, so what he presses on is what is there.
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible' || !still()) return;
+    read().then(() => schedule()).catch(() => {});
+  }, { signal: stop.signal });
 
   await open();
   return () => { stop.abort(); clearTimeout(timer); };

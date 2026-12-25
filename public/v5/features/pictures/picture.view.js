@@ -20,7 +20,7 @@ function frameView(m, at) {
   const s = m.slides[at];
   const state = `${m.dimmed ? ' is-dimmed' : ''}${m.noSlides ? ' is-empty' : ''}`;
   const picture = s ? html`<img class="pic-img" src="${s.src}" alt="${s.alt}" decoding="async">` : (m.making ? '' : html`<p class="pic-none">${S.none}</p>`);
-  return html`<div class="pic-frame${state}">${picture}${m.making ? html`<p class="pic-draw" role="status">${S.drawing}</p>` : ''}</div>`;
+  return html`<div class="pic-frame${state}">${picture}${m.making ? html`<p class="pic-draw" role="status">${m.paused ? S.drawingPaused : S.drawing}</p>` : ''}</div>`;
 }
 
 const captionView = (m) => html`<section class="pic-caption" aria-labelledby="pic-cap-h"><h2 id="pic-cap-h" class="pic-h">${m.key === 'posted' ? PIC.caption.headingPosted : PIC.caption.heading}</h2>${m.caption === null ? html`<p class="muted">${PIC.caption.none}</p>` : html`<p class="pic-cap-text">${m.caption}</p>`}</section>`;

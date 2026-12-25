@@ -29,13 +29,13 @@ test('Your turn with no pictures: Approve is grey and says why; with a job runni
   assert.equal(none.main.reason, 'This post has no pictures yet.');
   const busy = choose({ job: { type: 'imagepost.make', status: 'running' } });
   assert.equal(busy.step, 'making');
-  assert.equal(busy.main, null);
+  assert.deepEqual([busy.main.key, busy.main.disabled], ['approve', true], 'Approve waits, grey, while the pictures are drawn');
   assert.equal(busy.reject, false);
 });
 
-test('being drawn: nothing to press, and the sentence says the page updates by itself', () => {
+test('being drawn: nothing to press but a grey Approve that says wait, and the sentence says the page updates by itself', () => {
   const c = choose({ state: 'generating', slideFiles: [], job: { type: 'imagepost.make', status: 'queued' } });
-  assert.deepEqual([c.step, c.main, c.reject], ['making', null, false]);
+  assert.deepEqual([c.step, c.main.disabled, c.reject], ['making', true, false]);
   assert.match(c.sentence, /updates by itself/);
   const stopped = choose({ state: 'generating', slideFiles: [], job: null });
   assert.equal(stopped.step, 'drawingStopped');
@@ -171,4 +171,40 @@ test('marking as posted: a place from the list, and a link that is https or noth
   assert.equal(markChoice({ platform: 'youtube', url: 'javascript:alert(1)' }, ['youtube']).ok, false);
   assert.equal(markChoice({ platform: '', url: '' }, ['youtube']).error, 'Pick a place first.');
   assert.equal(markChoice({ platform: 'facebook', url: '' }, ['youtube']).ok, false, 'a place that is not on offer is refused');
+});
+
+test('a post with pictures but no saved text (no spec): Approve and every place are grey with one plain reason, never offered', () => {
+  const approve = choose({ spec: null });
+  assert.equal(approve.main.key, 'approve');
+  assert.equal(approve.main.disabled, true);
+  assert.match(approve.main.reason, /no saved text/i);
+  const rows = rowsOf(detail({ state: 'approved', spec: null }));
+  assert.deepEqual(rows.map((r) => r.canPost), [false, false]);
+  assert.match(rows[0].reason, /no saved text/i);
+  const post = choose({ state: 'approved', spec: null });
+  assert.equal(post.main.disabled, true);
+  assert.match(post.main.reason, /no saved text/i);
+  assert.deepEqual(post.main.platforms, []);
+});
+
+test('Approve is off with the reason while text is not saved yet, while a conflict is open, and a draw running is its own waiting step', () => {
+  assert.equal(choose({}, { blocked: 'Wait for Saved.' }).main.disabled, true);
+  assert.equal(choose({}, { blocked: 'Wait for Saved.' }).main.reason, 'Wait for Saved.');
+  assert.equal(choose({}, { blocked: '' }).main.disabled, false);
+  const drawing = choose({ state: 'generating', job: { type: 'imagepost.make', status: 'running' } }, { blocked: '' });
+  assert.equal(drawing.step, 'making');
+  assert.equal(drawing.main.key, 'approve');
+  assert.equal(drawing.main.disabled, true);
+  assert.match(drawing.main.reason, /drawn/i);
+  assert.equal(drawing.reject, false);
+});
+
+test('a paused draw or post says that it waits and why, not that the app is working', () => {
+  const draw = choose({ state: 'generating', slideFiles: [], job: { type: 'imagepost.make', status: 'paused' } });
+  assert.match(draw.sentence, /paused/i);
+  assert.match(draw.sentence, /limit|emergency stop/i);
+  assert.doesNotMatch(draw.sentence, /is drawing the pictures/i);
+  const post = choose({ state: 'approved', job: { type: 'imagepost.publish', status: 'paused' } });
+  assert.equal(post.step, 'publishing');
+  assert.match(post.sentence, /paused/i);
 });

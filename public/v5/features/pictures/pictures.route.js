@@ -10,6 +10,7 @@ const why = (err) => [err?.message ?? String(err), err?.hint].filter(Boolean).jo
 
 async function mountList(view) {
   let gone = false;
+  const stop = new AbortController(); // the listeners go with the page: the router reuses this element for the next one
   const still = () => !gone && parseHash(window.location.hash)?.name === 'pictures' && parseHash(window.location.hash).rest.length === 0;
   async function run() {
     view.setAttribute('aria-busy', 'true');
@@ -24,15 +25,15 @@ async function mountList(view) {
     }
     view.removeAttribute('aria-busy');
   }
-  view.addEventListener('click', (ev) => { if (ev.target.closest('[data-act="retry"]')) run(); });
+  view.addEventListener('click', (ev) => { if (ev.target.closest('[data-act="retry"]')) run(); }, { signal: stop.signal });
   // A picture whose file is gone shows the plain tile instead of a broken image.
   view.addEventListener('error', (ev) => {
     if (ev.target.tagName !== 'IMG') return;
     const box = ev.target.closest('.pic-thumb-box');
     if (box) box.innerHTML = String(html`<span class="pic-thumb-none"></span>`);
-  }, true);
+  }, { capture: true, signal: stop.signal });
   await run();
-  return () => { gone = true; };
+  return () => { gone = true; stop.abort(); };
 }
 
 export async function mount(view, route) {

@@ -102,3 +102,15 @@ test('arrow keys: left and right move one slide, Home and End jump, and nothing 
   assert.equal(slideKey(2, 'a', 5), 2, 'any other key keeps the slide');
   assert.equal(slideKey(0, 'ArrowRight', 0), 0);
 });
+
+test('a paused job (a limit or the emergency stop) is said to wait, and the page asks again slowly; no job means no asking', async () => {
+  const { pollMs, pictureModel } = await import('../public/v5/features/pictures/picture.model.js');
+  const d = (job) => ({ id: 'ip_p', title: 'T', state: 'generating', slideFiles: [], slideText: [], job });
+  assert.equal(pollMs(d(null)), null);
+  assert.equal(pollMs({ id: 'x' }), null);
+  assert.equal(pollMs(d({ type: 'imagepost.make', status: 'running' })), 3000);
+  assert.equal(pollMs(d({ type: 'imagepost.make', status: 'queued' })), 3000);
+  assert.equal(pollMs(d({ type: 'imagepost.make', status: 'paused' })), 60_000);
+  assert.equal(pictureModel(d({ type: 'imagepost.make', status: 'paused' })).paused, true);
+  assert.equal(pictureModel(d({ type: 'imagepost.make', status: 'running' })).paused, false);
+});

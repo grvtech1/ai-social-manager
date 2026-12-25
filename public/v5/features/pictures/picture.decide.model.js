@@ -37,13 +37,15 @@ function sentenceOf(step, d, rows) {
   if (step === 'partly') return fmt(N.partly, { live: names(known(d.publishLive)), left: names(known(d.publishMissing).filter((k) => !isPosted(d, k))) });
   if (step === 'approved') return rows.some((r) => r.canPost) ? N.approved : N.approvedNothing;
   if (step === 'other') return fmt(N.other, { state: d.state });
+  if (d.job?.status === 'paused' && (step === 'making' || step === 'publishing')) return N.paused;
   return N[step] ?? '';
 }
 
 /** The one main button, or null when no button belongs to the step. */
-function mainOf(step, d, m, rows, { held, busy }) {
+function mainOf(step, d, m, rows, { held, busy, blocked }) {
+  if (step === 'making' && d.spec) return { key: 'approve', label: A.approve, disabled: true, reason: PIC.edit.approveDrawing, platforms: [] };
   if (step === 'review') {
-    const reason = m.noSlides ? PIC.slide.none : null;
+    const reason = blocked || (!d.spec ? PIC.rows.noSpec : m.noSlides ? PIC.slide.none : null);
     return { key: 'approve', label: busy === 'approve' ? A.approving : A.approve, disabled: Boolean(reason) || Boolean(busy) || Boolean(held), reason: held || reason, platforms: [] };
   }
   if (!['approved', 'publishingStopped', 'partly'].includes(step)) return null;
@@ -59,13 +61,13 @@ function mainOf(step, d, m, rows, { held, busy }) {
 /**
  * @param {object} d the detail  @param {object} m pictureModel(d)
  * @param {{ off?: string[], held?: string, busy?: string }} [state] off = places he switched off; held = a lost reply (nothing more is sent until the page is
- * opened again); busy = the press on its way ('approve', 'post', ...)
+ * opened again); busy = the press on its way ('approve', 'post', ...); blocked = why Approve must wait (text not saved yet, a conflict open)
  * @returns {{ step, sentence, main, reject, again, markable, rows }}
  */
-export function decide(d, m, { off = [], held = '', busy = '' } = {}) {
+export function decide(d, m, { off = [], held = '', busy = '', blocked = '' } = {}) {
   const step = stepOf(d, m);
   const rows = WITH_ROWS.has(step) ? rowsOf(d, { off }) : null;
-  const main = mainOf(step, d, m, rows ?? [], { held, busy });
+  const main = mainOf(step, d, m, rows ?? [], { held, busy, blocked });
   const live = !held && !busy;
   const markable = live && rows && step !== 'publishing' ? HAND.filter((k) => !isPosted(d, k)) : [];
   const fb = d.facebookSendAgain && typeof d.facebookSendAgain === 'object' ? d.facebookSendAgain : null;

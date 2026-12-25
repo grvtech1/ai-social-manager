@@ -98,7 +98,7 @@ test('if the post changed while the question was open, the old answer is not sen
   r.flow.refresh();
   await r.flow.confirm();
   assert.deepEqual(r.server.log, []);
-  assert.match(r.flow.state().error, /changed since you looked/);
+  assert.match(r.flow.state().error, /This post changed. Look at it again./);
 });
 
 test('Post cannot be pressed when the button is grey (nothing ready, nothing on, held)', async () => {
@@ -212,7 +212,7 @@ test('a refresh that finds the open question no longer offered closes it and say
   r.set(base({ state: 'rejected' }));
   r.flow.refresh();
   assert.equal(r.flow.state().ask, null);
-  assert.match(r.flow.state().error, /changed since you looked/);
+  assert.match(r.flow.state().error, /This post changed. Look at it again./);
 });
 
 test('a refresh while a press is on its way changes nothing', async () => {
@@ -224,4 +224,20 @@ test('a refresh while a press is on its way changes nothing', async () => {
   assert.equal(r.flow.state(), before);
   release({});
   await press;
+});
+
+test('the server saying the post changed since he looked: the new version is read, one plain sentence, nothing is sent again and nothing is held', async () => {
+  const conflict = apiError(409, 'This post changed since you looked at it', 'conflict');
+  const r = rig({ state: 'approved' }, { calls: { postBoth: async () => { throw conflict; } } });
+  await r.flow.press('post');
+  await r.flow.confirm();
+  assert.equal(r.server.reads, 1, 'the new version is read');
+  assert.equal(r.flow.state().error, 'This post changed. Look at it again.');
+  assert.equal(r.flow.state().hold, '', 'a named refusal is not a lost reply');
+  assert.equal(r.flow.state().busy, '');
+  assert.equal(r.flow.state().done, '');
+  const a = rig({}, { calls: { approve: async () => { throw conflict; } } });
+  await a.flow.press('approve');
+  assert.equal(a.flow.state().error, 'This post changed. Look at it again.');
+  assert.equal(a.server.log.length, 0);
 });

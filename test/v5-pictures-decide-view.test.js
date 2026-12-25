@@ -147,10 +147,10 @@ test('done and error lines are live regions in the bar; a press in work shows it
   assert.match(parts({}, { busy: 'approve' }).bar, /aria-busy="true"[^>]*>Approving…|>Approving…/);
 });
 
-test('while it is drawn, failed, rejected or unknown the bar only talks', () => {
+test('while it is drawn the bar has only a grey Approve that says wait; failed, rejected or unknown it only talks', () => {
   for (const over of [{ state: 'generating', slideFiles: [], job: { type: 'imagepost.make', status: 'running' } }, { state: 'failed' }, { state: 'rejected' }, { state: 'parked_for_legal' }]) {
     const { bar } = parts(over);
-    assert.doesNotMatch(bar, /<button/, over.state);
+    if (over.job) { assert.equal(count(bar, /<button/g), 1, 'only a grey Approve that says to wait'); assert.match(bar, /<button[^>]*disabled/); assert.match(bar, /Wait until the new pictures are drawn/); } else assert.doesNotMatch(bar, /<button/, over.state);
     assert.match(bar, /pic-bar-line/);
   }
 });

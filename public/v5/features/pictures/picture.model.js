@@ -40,7 +40,7 @@ export function pictureModel(d, { keep = [] } = {}) {
   const slides = reused ? keep : own;
   return Object.freeze({
     id: String(d.id), title: String(d.title || '') || PIC.untitled, lang: langOf(d.title), key: word.key, word: word.text, tone: word.tone, state: d.state,
-    making: drawing && Boolean(job), jobKind, job,
+    making: drawing && Boolean(job), jobKind, job, paused: job?.status === 'paused',
     slides: Object.freeze(slides), total: slides.length, dimmed: reused, noSlides: slides.length === 0,
     caption: typeof d.caption === 'string' ? d.caption : null,
     issues: Object.freeze((Array.isArray(d.renderIssues) ? d.renderIssues : []).filter((x) => typeof x === 'string' && x.trim())),
@@ -48,6 +48,9 @@ export function pictureModel(d, { keep = [] } = {}) {
     links: Object.freeze({ instagram: safeLink(d.igUrl), facebook: safeLink(d.fbUrl), youtube: safeLink(d.ytUrl) }),
   });
 }
+
+/** How long the page waits before it reads the post again: null when nothing is running (it does not ask), a minute when the job is paused, a few seconds otherwise. */
+export const pollMs = (d) => (!d?.job ? null : d.job.status === 'paused' ? 60_000 : 3000);
 
 /** The slide an arrow key (or Home or End) moves to: one step at a time, never past the ends; any other key keeps the slide. */
 export function slideKey(index, key, count) {

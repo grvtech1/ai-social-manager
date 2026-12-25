@@ -17,6 +17,7 @@ export const isPosted = (d, key) => (key === 'youtube' ? Boolean(d.ytPostedAt ||
 
 function blockOf(d, key, unconfirmed) {
   if (unconfirmed.includes(key)) return notConfirmedLine([key]);
+  if (!d.spec) return R.noSpec; // no saved text: the caption and the approval snapshot would be read from nothing
   if (!isCarousel(d)) return R.single;
   const place = d[key] ?? {};
   if (place.ready === true) return '';
