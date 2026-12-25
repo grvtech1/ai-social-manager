@@ -8,6 +8,7 @@ import { placeWords } from '../edit/caption-anchors.js';
 import { keptCores } from '../edit/insert-spans.js';
 import { savedTranscript } from './transcript.js';
 import { findPhrase } from './page-text.js';
+import { passageWords } from './footage-passage.js';
 import { parseJson, sha256 } from '../core/util.js';
 import { renderFootageParts } from './footage-render.js';
 import { JUMP_ZOOM, punchBoundaries, punchRanges } from './split.js';
@@ -86,13 +87,14 @@ function printedPage(effect, spec, assetId, { width, height, meta }, nth) {
   const scale = width / (meta.css?.w ?? width);
   const boxOf = ([x, y, w, h]) => ({ x: x * scale, y: y * scale, w: w * scale, h: h * scale });
   const marked = spec?.marks ?? [];
-  const mark = marked[effect.effect === 'marker' ? Math.min(nth, marked.length - 1) : 0];
   // `near` is the word tapped on the still: a phrase that is on the page twice is taken there, as the page picture does
-  const hit = mark?.text ? findPhrase(meta.words, mark.text, { near: Number.isFinite(mark.near) ? mark.near : null, blocks: meta.blocks ?? null }) : null;
+  const find = (m) => (m?.text ? findPhrase(meta.words, m.text, { near: Number.isFinite(m.near) ? m.near : null, blocks: meta.blocks ?? null }) : null);
+  const hit = find(marked[effect.effect === 'marker' ? Math.min(nth, marked.length - 1) : 0]);
   const page = { ref: assetId, width, height };
   if (effect.effect === 'marker') return { page, box: { words: hit ? meta.words.slice(hit.start, hit.end).map((w) => boxOf(w.slice(1, 5))) : [] } };
   const block = meta.words[hit?.start ?? 0][5];
-  const words = meta.words.filter((w) => w[5] === block).map((w) => boxOf(w.slice(1, 5)));
+  const hits = marked.map(find).filter((h) => h && meta.words[h.start][5] === block);
+  const words = passageWords(meta.words, block, hits).map((w) => boxOf(w.slice(1, 5)));
   const passage = around(words);
   const hidden = [
     ...(meta.pii ?? []),
