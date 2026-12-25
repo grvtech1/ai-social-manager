@@ -95,7 +95,8 @@ test('the reply limit and a placeholder that was left in', () => {
   assert.deepEqual(replyProblem('a'.repeat(503), 500), { kind: 'over', by: 3 });
   assert.deepEqual(replyProblem('Yes [your answer]', 500), { kind: 'placeholder' });
   assert.deepEqual(replyProblem('Price is [check the price]', 500), { kind: 'placeholder' });
-  assert.equal(replyProblem('Use [Ctrl] and C', 500), null);
+  assert.deepEqual(replyProblem('Use [Ctrl] and C', 500), { kind: 'placeholder' }, 'anything left in square brackets stops it: a public reply is not the place to guess');
+  assert.equal(replyProblem('Use Ctrl and C (twice)', 500), null);
 });
 
 test('the address holds the group, the comment and the tool; anything else is ignored', () => {

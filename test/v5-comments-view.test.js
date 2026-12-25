@@ -125,7 +125,7 @@ test('nothing waits, loading and failed', () => {
 });
 
 test('the note strip, the question before leaving, the held line and the row of smaller tools', () => {
-  const out = String(noteView({ text: 'Ignored the comment from Asha.', undo() {}, show: null, link: null }, [{ id: 'b', name: 'Ravi', seconds: 5 }]));
+  const out = String(noteView(null, [{ id: 'b', name: 'Ravi', seconds: 5 }], { text: 'Ignored the comment from Asha.', undo() {} }));
   assert.match(out, /Reply to Ravi: sending in 5 s/);
   assert.match(out, /data-act="undo"/);
   assert.equal(noteView(null, []), '');
