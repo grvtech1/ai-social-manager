@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { paths, ROOT } from '../src/config.js';
 import { openDatabase } from '../src/db/database.js';
+import { enqueue } from '../src/jobs/queue.js';
 import { startKit, click, type, intercept, okJson, textOf, count, sleep, skip } from './v5-ui3-browser-kit.mjs';
 
 const HOUR = 3_600_000;
@@ -60,6 +61,7 @@ async function fresh(kit) {
   const db = openDatabase(paths.db);
   try {
     db.run('DELETE FROM comments');
+    db.run("DELETE FROM jobs WHERE type = 'community.send_reply'");
     addPeople(db);
   } finally { db.close(); }
   await kit.page.evalJs('localStorage.clear()');
@@ -78,7 +80,7 @@ function fakes(state) {
     if (at === 'POST /api/comments/fetch') return okJson({ id: 'job_look0001', status: 'queued' });
     if (at === 'GET /api/jobs/job_look0001') return okJson({ job: { id: 'job_look0001', status: 'succeeded', result: { added: 0 } } });
     if (/^POST \/api\/comments\/[^/]+\/draft$/.test(at)) return okJson({ reply: 'No, it needs the internet the first time. After that the small model works offline.', method: 'ai:gemini' });
-    if (/keyword-dm\/check$/.test(at)) return okJson({ wouldSend: [{ username: 'demo_viewer', text: 'guide please' }], checkedPosts: 1, problems: [] });
+    if (/keyword-dm\/check$/.test(at)) return okJson({ wouldSend: [{ username: 'demo_viewer', text: 'guide please' }, { username: 'second_viewer', text: 'guide' }], skipped: 3, checkedPosts: 1, problems: [] });
     if (at === 'GET /api/comments' && url.search === '?waiting=1' && state.list) return state.list;
     return null;
   };
@@ -365,6 +367,8 @@ async function tools({ page, shot, db, seed }) {
   assert.equal(db('SELECT enabled FROM keyword_dm_rules')[0].enabled, 0);
   await press(page, '#cm-dm-check');
   await page.wait('document.getElementById("cm-dm-out").innerText.includes("would get the message")');
+  assert.match(await textOf(page, '#cm-dm-out'), /demo_viewer[\s\S]*second_viewer/, 'who would get it, though three others are passed over');
+  await both('21-dm-check');
   assert.equal(state.sends.length, 0);
   await net.off();
 }
@@ -407,6 +411,40 @@ async function many({ page, shot }) {
   await net.off();
 }
 
+/** A reply held because publishing is paused, and what he ignored: both stay in reach. */
+async function reach({ page, shot, db }) {
+  const write = openDatabase(paths.db);
+  let jobId;
+  try {
+    write.run("UPDATE comments SET status = 'approved', draft_reply = 'Yes, it works on 3 GB phones.' WHERE id = 'cm_how'");
+    jobId = enqueue(write, { type: 'community.send_reply', payload: { commentId: 'cm_how' }, idempotencyKey: 'comment-reply:cm_how:1', maxAttempts: 1 }).id;
+    write.run("UPDATE jobs SET status = 'paused' WHERE id = ?", jobId);
+    write.run("UPDATE comments SET status = 'ignored' WHERE id = 'cm_fire'");
+  } finally { write.close(); }
+  const state = { sends: [], accounts: { youtube: { status: 'connected' }, instagram: { status: 'connected' } } };
+  const net = await intercept(page, '*/api/*', fakes(state));
+  await page.size(1440);
+  await page.go('#/comments', '!!document.querySelector(".cm-held")');
+  assert.match(await textOf(page, '.cm-held'), /Ravi Teja[\s\S]*Yes, it works on 3 GB phones\.[\s\S]*Publishing is paused/);
+  await shot('22-held-1440');
+  await page.guards(1440);
+  await press(page, '[data-act="aside"]');
+  await page.wait('!!document.querySelector(".cm-aside [data-act=put-back]")');
+  await shot('23-ignored-1440');
+  await page.size(390);
+  await sleep(300);
+  await shot('22-held-390');
+  await page.guards(390);
+  await press(page, '[data-act="do-not-send"]');
+  await page.wait('!document.querySelector(".cm-held")');
+  assert.equal(db(`SELECT status FROM jobs WHERE id = '${jobId}'`)[0].status, 'cancelled');
+  await press(page, '.cm-aside [data-act="put-back"]');
+  await page.wait('document.querySelector(".cm-aside")?.innerText.includes("Nothing here.")');
+  assert.equal(db("SELECT status FROM comments WHERE id = 'cm_fire'")[0].status, 'new');
+  assert.equal(state.sends.length, 0);
+  await net.off();
+}
+
 test('the Comments screen in a real browser, on a throw-away server with made-up people', { skip, timeout: 800_000 }, async (t) => {
   const kit = await startKit(t, { prepare });
   await t.test('the desk: order, keys, the eight seconds, Undo, one send, check, ignore, Later; 1440 and 1280', () => desk(kit));
@@ -416,4 +454,6 @@ test('the Comments screen in a real browser, on a throw-away server with made-up
   await t.test('the three smaller tools, the line on Home and the link on Results', () => tools(kit));
   await fresh(kit);
   await t.test('two hundred comments, and a refused reply', () => many(kit));
+  await fresh(kit);
+  await t.test('a held reply and the ignored ones stay in reach', () => reach(kit));
 });
