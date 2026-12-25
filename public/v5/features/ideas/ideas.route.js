@@ -31,6 +31,7 @@ const PAGE = html`<div class="wrap id-page"><div id="id-head"></div><div id="id-
 const POLL_MS = 5_000;
 const POLLS = 120; // 10 minutes
 const STALE_MS = 30_000;
+const LAY_MS = 350;
 const CONTROL = 'a, button, input, textarea, select, summary';
 const TYPING = 'input, textarea, select, [contenteditable="true"]';
 
@@ -57,6 +58,7 @@ export async function mount(view) {
   let pushed = false; // the open sheet was pushed on the history by this screen, so Close can step back
   let storyOpen = ''; // the story whose sheet is on screen
   let tab = null;
+  let laid = false; // the cuttings are laid down once, when the board first opens
 
   const patch = (next) => { data = Object.freeze({ ...data, ...next }); redraw(); };
   const say = (text) => { if (alive) $('id-say').textContent = text; };
@@ -113,6 +115,7 @@ export async function mount(view) {
     draw['id-tabs'](String(tabsView(at.view, { later: laterCount, drafts: data.drafts?.drafts?.length ?? 0 })));
     draw['id-body'](String(tab.body()));
     tab.after?.($('id-body'));
+    if (!laid && data.topics && at.view === 'today') { laid = true; $('id-body').classList.add('lay'); timers.setTimeout(() => $('id-body')?.classList.remove('lay'), LAY_MS); }
     draw['id-extra'](String(tab.extra?.() ?? ''));
     draw['id-toast'](String(toastView(shelf.state().last)));
     drawStory();
@@ -228,6 +231,23 @@ export async function mount(view) {
   }
 
   // ---- his presses ----
+  /** "Later" slides the cutting up into its tab. The board has already moved on: this is a copy that fades away. */
+  function flyToTab(id) {
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+    const card = view.querySelector(`#id-body [data-story="${id}"]`);
+    const to = view.querySelector('#id-tabs a[href="#/ideas?view=later"]')?.getBoundingClientRect();
+    if (!card || !to) return;
+    const from = card.getBoundingClientRect();
+    const ghost = card.cloneNode(true);
+    ghost.removeAttribute('data-story');
+    ghost.setAttribute('aria-hidden', 'true');
+    ghost.inert = true;
+    ghost.classList.add('id-fly');
+    Object.assign(ghost.style, { left: `${from.left}px`, top: `${from.top}px`, width: `${from.width}px`, height: `${from.height}px` });
+    document.body.append(ghost);
+    ghost.animate([{ transform: 'none', opacity: 1 }, { transform: `translate(${to.left - from.left}px, ${to.top - from.top}px) scale(.12)`, opacity: 0.2 }], { duration: 260, easing: 'ease-in' })
+      .finished.catch(() => {}).finally(() => ghost.remove());
+  }
   const storyById = (id) => {
     const topic = data.topics?.find((t) => t.id === id);
     return topic ? { id, title: topic.title } : null;
@@ -239,7 +259,7 @@ export async function mount(view) {
     const order = board().order;
     const next = order[order.indexOf(id) + 1] ?? order[order.indexOf(id) - 1] ?? '';
     asking = '';
-    if (how === 'later') shelf.later(found);
+    if (how === 'later') { flyToTab(id); shelf.later(found); }
     else shelf.drop(found, reason);
     say(fmt(how === 'later' ? W.keptLater : W.dropped, { title: found.title }));
     if (fromSheet) closeStory();
