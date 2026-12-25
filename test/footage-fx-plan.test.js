@@ -50,6 +50,7 @@ test('zoom: it lands on the stress of the word, whatever the feel', () => {
 
 test('zoom: it starts 8 frames before its word, or sooner when the ease is long; a long run of words is held to its end', () => {
   assert.equal(only(plan([zoom('fx1', 10)])).startFrame, 82);
+  assert.equal(only(plan([zoom('fx1', 10, 10, 'medium', { feel: 'springy' })])).startFrame, 82);
   assert.equal(only(plan([zoom('fx1', 10, 10, 'medium', { feel: 'soft' })])).startFrame, 77);
   const long = only(plan([zoom('fx1', 10, 20)]));
   assert.equal(long.startFrame + long.scene.camera[0].fall.at, 185, 'the return starts on the last frame of the last word');
@@ -156,7 +157,7 @@ test('effects on screen together share one part; their zooms multiply up to the 
 test('two whips at changes so close that their slides would meet: the later one is not drawn', () => {
   const result = plan([whip('fx1', 33), whip('fx2', 34)], { cuts: [300, 310] });
   assert.deepEqual(result.parts.map((p) => p.id), ['fx1']);
-  assert.deepEqual(result.notes.filter((n) => !n.drawn).map((n) => [n.id, n.message]), [['fx2', 'Another effect is already at this change of picture.']]);
+  assert.deepEqual(result.notes.filter((n) => !n.drawn).map((n) => [n.id, n.message]), [['fx2', 'Another effect is already changing the picture here.']]);
 });
 
 test('no place for a part: split picture, no presenter, under a full-screen page, no word timing', () => {

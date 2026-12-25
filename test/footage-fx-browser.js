@@ -34,10 +34,22 @@ window.compositor = async (part, width, height) => {
   return rt;
 };
 window.base64 = (bytes) => { let s = ''; for (let i = 0; i < bytes.length; i += 32768) s += String.fromCharCode(...bytes.subarray(i, i + 32768)); return btoa(s); };
+window.toPng = async (bytes, width, height) => {
+  const canvas = new OffscreenCanvas(width, height);
+  canvas.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(bytes), width, height), 0, 0);
+  return window.base64(new Uint8Array(await (await canvas.convertToBlob({ type: 'image/png' })).arrayBuffer()));
+};
+window.fromPng = async (text) => {
+  const bytes = Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
+  const bitmap = await createImageBitmap(new Blob([bytes], { type: 'image/png' }), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
+  const context = new OffscreenCanvas(bitmap.width, bitmap.height).getContext('2d');
+  context.drawImage(bitmap, 0, 0);
+  return window.base64(new Uint8Array(context.getImageData(0, 0, bitmap.width, bitmap.height).data));
+};
 window.ready = true;
 `;
 
-export async function openPage(t) {
+export async function openPage(t, { flags = SOFTWARE } = {}) {
   const server = http.createServer((req, res) => {
     res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self'");
     const file = req.url.startsWith('/fx/') ? path.join(ROOT, path.normalize(req.url.slice(4))) : null;
@@ -53,7 +65,7 @@ export async function openPage(t) {
     }
   });
   await new Promise((resolve) => { server.listen(0, '127.0.0.1', resolve); });
-  const browser = await launchBrowser({ width: 600, height: 600, extraArgs: SOFTWARE });
+  const browser = await launchBrowser({ width: 600, height: 600, extraArgs: flags });
   t.after(async () => { await browser.close(); server.closeAllConnections(); server.close(); });
   const { targetId } = await browser.cdp.send('Target.createTarget', { url: `http://127.0.0.1:${server.address().port}/` });
   const { sessionId } = await browser.cdp.send('Target.attachToTarget', { targetId, flatten: true });
