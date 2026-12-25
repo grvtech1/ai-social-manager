@@ -95,7 +95,7 @@ export function createLineActions({getState,select,request,save,queue,stopMain,s
         }
       }catch(error){message=error.message;candidates=[];suggestions=[];close();throw error;}
       finally{busy=false;draw();}
-    });
+    },{readOnly:['compare','suggest'].includes(action)});
     return true;
   }
   return {draw,click,focusLine,close};

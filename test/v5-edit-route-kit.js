@@ -168,11 +168,13 @@ export async function open(t, over = {}) {
       await settle();
       return target;
     },
-    /** `word`: the key goes to the button of that word (the focus is on it). */
-    key: async (key, { ctrl = false, shift = false, repeat = false, word = null } = {}) => {
-      const target = { closest: (sel) => (word !== null && String(sel).includes('data-w') ? { dataset: { w: String(word) } } : null) };
-      keys.emit('keydown', { key, ctrlKey: ctrl, shiftKey: shift, repeat, target, preventDefault() {} });
+    /** `word`: the key goes to the button of that word (the focus is on it). `on`: a tag name (like 'summary') the focus is on. Returns whether the page took the key (preventDefault). */
+    key: async (key, { ctrl = false, shift = false, repeat = false, word = null, on = null } = {}) => {
+      let taken = false;
+      const target = { closest: (sel) => (word !== null && String(sel).includes('data-w') ? { dataset: { w: String(word) } } : on && new RegExp(`(^|[ ,])${on}([ ,]|$)`).test(String(sel)) ? {} : null) };
+      keys.emit('keydown', { key, ctrlKey: ctrl, shiftKey: shift, repeat, target, preventDefault() { taken = true; } });
       await settle();
+      return taken;
     },
     /** The "Captions and sound" fold-out is opened or closed by him (the `toggle` event does not bubble: the route listens in the capture phase). */
     toggleFold: async (open) => { view.emit('toggle', { target: { classList: { contains: (c) => c === 'efold' }, open } }); await settle(); },

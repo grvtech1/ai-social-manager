@@ -72,3 +72,23 @@ test('Undo while a Retry is sending does not say the change was not saved when i
   assert.ok(sentPaths(p).includes('undo'), `the Undo was sent after the Retry saved: ${sentPaths(p)}`);
   assert.doesNotMatch(p.shown('#e-head'), /not saved/i);
 });
+
+test('Space on a menu title (More, Captions and sound) is for that title, not for the player', async (t) => {
+  const p = await open(t);
+  assert.equal(await p.key(' ', { on: 'summary' }), false, 'the page left Space to the focused title');
+  assert.equal(await p.key(' ', { on: 'button' }), false);
+  assert.equal(await p.key(' '), true, 'with nothing focused Space still plays');
+});
+
+test('a refused Next, Suggest or Compare is not an unsaved change: leaving does not ask, and Next is not blocked by it', async (t) => {
+  const p = await open(t);
+  p.refuseWrite(1, 507, { code: 'disk_full', message: 'Not enough disk' });
+  await p.click({}, { id: 'e-next' });
+  assert.equal(p.leave(), false, 'nothing of his was lost, so leaving does not ask');
+  await p.click({}, { id: 'e-next' });
+  assert.doesNotMatch(p.shown('#e-head'), /Retry|not saved|before you continue/i);
+  const q = await open(t);
+  q.refuseWrite(1, 503, { code: 'unavailable', message: 'AI is busy' });
+  await q.click({ lineAction: 'suggest' });
+  assert.equal(q.leave(), false);
+});

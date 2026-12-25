@@ -49,7 +49,7 @@ import { focusInPlace } from '../../core/focus-in-place.js';
 const E = STRINGS.edit;
 const ID = /^[\w-]{1,80}$/;
 const WAIT_POLL_MS = 15_000;
-const OWN_SPACE = 'button, a, input, textarea, select, [role="button"], [contenteditable="true"]'; // Space belongs to these
+const OWN_SPACE = 'button, summary, a, input, textarea, select, [role="button"], [contenteditable="true"]'; // Space belongs to these
 const why = (err) => [err?.message ?? String(err), err?.hint].filter(Boolean).join(' ');
 const plainPage = (text) => String(html`<div class="wrap edit-page"><div class="board-state" role="alert"><span>${text}</span><a class="btn sm" href="#/videos">${E.back}</a></div></div>`);
 const STATE_PAGE = String(html`<div class="wrap edit-page"><div id="e-top"></div><div id="e-state"></div></div>`);
@@ -317,9 +317,10 @@ export async function mount(view, route) {
   // `mark` names the change for Undo: the last change queued in front of it (`lastMark`), and whether it failed (`failedMarks`). Retry sends the same mark again.
   const failedMarks = new WeakSet();
   let lastMark = null;
-  function run(task, { onError, retry = true, words = null, mark = {}, track = true } = {}) {
+  // `readOnly`: it asks and changes nothing (Compare, Suggest): its failure is told where it was asked, never counted as a lost change, and Undo ignores it.
+  function run(task, { onError, retry = true, words = null, mark = {}, track = true, readOnly = false } = {}) {
     waiting += 1;
-    if (track) lastMark = mark;
+    if (track && !readOnly) lastMark = mark;
     return queue.add(async () => {
       failedMarks.delete(mark); // sent again by Retry: it may be saved by now
       // The page may be gone (he chose Leave anyway): the change is still sent; only the drawing and the messages need the page.
@@ -327,6 +328,7 @@ export async function mount(view, route) {
       try {
         await task();
       } catch (err) {
+        if (readOnly) return;
         failedMarks.add(mark);
         if (!here()) return;
         // The server answered (an integer status) only when it really refused. Anything else (a lost reply, a throw while drawing after the save)
@@ -342,7 +344,7 @@ export async function mount(view, route) {
           else set({ docError: WRITE.unknown });
           return;
         }
-        if (onError?.(err)) { fail({ task: null, step: true }); return; }
+        if (onError?.(err)) { fail({ task: null, step: true, notChange: true }); return; }
         set({ docError: fmt(E.failed, { why: why(err) }) });
         fail({ task: retry && !wordsChanged ? task : null, step: wordsChanged, words, mark });
       } finally {
@@ -360,7 +362,7 @@ export async function mount(view, route) {
     return true;
   };
   const lineActions = createLineActions({getState:()=>s,select:$,request:(step,body)=>calls.lineAction(id,step,body),
-    save:(draft)=>applyDraft(draft),queue:task=>run(task),stopMain:()=>player?.stop(),signal:stop.signal,root:view});
+    save:(draft)=>applyDraft(draft),queue:(task,opts)=>run(task,opts),stopMain:()=>player?.stop(),signal:stop.signal,root:view});
   // A fixed command (a look, a speed, a caption style) sent again later could undo a newer choice: no Retry for it.
   const send = (command, after) => (blocked() ? undefined : run(async () => { applyDraft(await calls.command(id, s.draft.rev, command)); after?.(); }, { retry: false }));
   // A word click is worked out at once on what the screen shows (the server's document and the cuts waiting). A cut or a restore shows at once and is sent in its
@@ -446,7 +448,9 @@ export async function mount(view, route) {
   const reloadDamaged = () => { if (ui.resetBusy || !ui.damaged) return; set({ resetBusy: true }); return resetDamaged(); };
   // The question when he leaves with a change not saved (the router's leave guard asks it). Stay keeps the page; Leave anyway goes, and what was queued is still sent.
   const asker = askLeave();
-  const unsaved = () => waiting + ui.fails.length + (ui.unsure ? 1 : 0);
+  // Only a change of his counts: a refused Next or Clean up changed nothing in the draft (`notChange`).
+  const lostChanges = () => ui.fails.filter((f) => !f.notChange).length + (ui.unsure ? 1 : 0);
+  const unsaved = () => waiting + lostChanges();
   const mayLeave = () => { set({ leaveAsk: true, resetAsk: false }); drawDialog(); return asker.ask('leave'); };
   const answerLeave = (yes) => { asker.answer(yes); set({ leaveAsk: false }); if (here()) drawDialog(); };
   const resetClick = (d) => {
@@ -493,7 +497,7 @@ export async function mount(view, route) {
     player?.stop(); lineActions.close();
     run(async () => {
       // A change before this that failed, or whose answer never came, is not in the draft: nothing is applied over it. The chip keeps Retry and Dismiss.
-      if (ui.fails.length || ui.unsure) { set({ headError: E.nextBlocked }); return; }
+      if (lostChanges()) { set({ headError: E.nextBlocked }); return; }
       if (applyStep({ dirty: s.draft.dirty, approved: s.approved, scheduled: s.scheduled, confirmed }) === 'warn') { set({ nextStep: 'warn' }); return; }
       const to = nextTarget({ dirty: s.draft.dirty, approved: s.approved }); // before the apply: after it the draft is clean
       await calls.apply(id, s.draft.rev);
