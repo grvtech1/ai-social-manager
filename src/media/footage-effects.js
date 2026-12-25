@@ -1,6 +1,7 @@
 // What a render does with the effects on his footage (editSettings.effects): what counts for the fingerprint, what the
 // engine plans from this video's facts, the parts the host draws, the hard edges beside a whip, and why one is not drawn.
 import { ENGINE_VERSION, planFootage } from '../footage-fx/index.js';
+import { SPRING_OVERSHOOT } from '../footage-fx/core/motions.js';
 import { effectsOf } from '../content/edit-effects.js';
 import { captionClipOf } from '../content/caption-anchor-context.js';
 import { placeWords } from '../edit/caption-anchors.js';
@@ -15,6 +16,9 @@ import { probe } from './ffmpeg.js';
 const FPS = 30;
 const EYES_BY_DEFAULT = 0.51; // a little above the face's middle (slides.js FACE_FULL_AT)
 const NO_CLOSE_UP = 'The page close-up could not be drawn, so there is no change of picture here.';
+const HAIR_GAP = 24; // px at 1080 wide between the top of his hair and a pop-up's text, when a zoom is at its closest
+const TOO_LOW = 'A pop-up above your head is too low for this zoom to keep clear of your hair.';
+const ZOOMS = new Set(['zoom', 'snap', 'push']);
 
 /** null unless the switch is on and the video has effects: a video without them keeps the fingerprint it had. */
 export function footageState(settings, pkg) {
@@ -78,10 +82,11 @@ const BLURRED = 'That passage holds something that is blurred on this page, so t
 const PRINTED = new Set(['page', 'marker']);
 
 /** What the engine needs for one printed effect on a captured page: { page, box } in picture px, or { blocked }. */
-function printedPage(effect, spec, assetId, { width, height, meta }) {
+function printedPage(effect, spec, assetId, { width, height, meta }, nth) {
   const scale = width / (meta.css?.w ?? width);
   const boxOf = ([x, y, w, h]) => ({ x: x * scale, y: y * scale, w: w * scale, h: h * scale });
-  const mark = spec?.marks?.[0]?.text;
+  const marked = spec?.marks ?? [];
+  const mark = marked[effect.effect === 'marker' ? Math.min(nth, marked.length - 1) : 0]?.text;
   const hit = mark ? findPhrase(meta.words, mark, { blocks: meta.blocks ?? null }) : null;
   const page = { ref: assetId, width, height };
   if (effect.effect === 'marker') return { page, box: { words: hit ? meta.words.slice(hit.start, hit.end).map((w) => boxOf(w.slice(1, 5))) : [] } };
@@ -102,12 +107,15 @@ function printedPage(effect, spec, assetId, { width, height, meta }) {
  */
 export function printedOn(effects, pkg, pageOf) {
   const blocked = new Map();
+  // the marker lines of a point take its marked phrases in the order he says them
+  const nthLine = (effect) => effects.filter((e) => e.effect === 'marker' && e.anchor.sceneId === effect.anchor.sceneId)
+    .sort((a, b) => a.anchor.firstWord - b.anchor.firstWord).indexOf(effect);
   const printed = effects.map((effect) => {
     if (!PRINTED.has(effect.effect)) return effect;
     const scene = pkg.scenes.find((s) => s.id === effect.anchor.sceneId);
     const page = scene?.broll?.kind === 'page' ? pageOf(scene.broll.assetId) : null;
     if (!page?.meta?.words?.length) return effect;
-    const made = printedPage(effect, scene.broll.page, scene.broll.assetId, page);
+    const made = printedPage(effect, scene.broll.page, scene.broll.assetId, page, nthLine(effect));
     if (!made.blocked) return { ...effect, ...made };
     blocked.set(effect.id, made.blocked);
     return effect;
@@ -132,9 +140,35 @@ export function busyOf(overlays, hook) {
 }
 
 /** Pop-ups, cards and name tags that start above the top of his head: a zoom from his eyes would push his head into them. */
-const aboveHead = (overlays, headTop) => overlays.filter((o) => !fullScreen(o) && o.layer !== 'behind' && o.y < headTop * 1920)
-  .map(overlayFrames);
+const aboveHead = (overlays, headTop) => overlays.filter((o) => !fullScreen(o) && o.layer !== 'behind' && o.y < headTop * 1920);
 const during = (part, spans) => spans.some(({ first, end }) => part.startFrame < end && first < part.startFrame + part.frames);
+
+/**
+ * A zoom's camera layer, its focus moved so that at its closest the top of his hair (`top`, px) stays HAIR_GAP under
+ * `bottom` (px), where the text above him ends. { layer, short }: short = even the best focus does not clear it.
+ */
+function clearOfHair(layer, top, bottom) {
+  const spring = layer.rise.motion === 'springy' ? SPRING_OVERSHOOT * (layer.peak - 1) : 0;
+  const scale = layer.peak + spring + Math.max(0, layer.drift.perFrame) * (layer.fall.at - layer.drift.at);
+  if (scale <= 1.0001) return { layer, short: false };
+  // his hair lands at focus + scale * (top - focus): solved for the lowest focus that leaves the gap
+  const most = (scale * top - bottom - HAIR_GAP) / (scale - 1) / 1920;
+  if (layer.focus[1] <= most) return { layer, short: false };
+  return { layer: { ...layer, focus: [layer.focus[0], Math.max(0, most)] }, short: most < 0 };
+}
+
+/** The parts with every zoom kept clear of the pop-up text above him, and a note for one that cannot be. */
+function keptClear(parts, popups, top, effects) {
+  const low = [];
+  const cleared = parts.map((part) => {
+    const bottoms = popups.filter((o) => Number.isFinite(o.bottom) && during(part, [overlayFrames(o)])).map((o) => o.bottom);
+    if (!bottoms.length || !part.scene?.camera?.length) return part;
+    const made = part.scene.camera.map((layer) => clearOfHair(layer, top, Math.max(...bottoms)));
+    if (made.some((m) => m.short)) low.push(effects.find((e) => ZOOMS.has(e.effect) && part.id.split('+').includes(e.id)));
+    return { ...part, scene: { ...part.scene, camera: made.map((m) => m.layer) } };
+  });
+  return { parts: cleared, notes: low.filter(Boolean).map((e) => ({ id: e.id, effect: e.effect, drawn: true, message: TOO_LOW })) };
+}
 
 /**
  * The frames on which the picture changes: where a full-screen picture arrives or leaves, and the take cuts he can see (one
@@ -196,12 +230,13 @@ export function planOn({ words, effects, clip, busy = [], overlays = [], takeCut
   const popups = face ? aboveHead(overlays, shape.headTop) : [];
   const fromCrown = popups.length ? run(replaced, face.crown) : null;
   const parts = planned.parts.map((part) => {
-    const high = during(part, popups) ? fromCrown.parts.find((p) => p.id === part.id) : null;
+    const high = during(part, popups.map(overlayFrames)) ? fromCrown.parts.find((p) => p.id === part.id) : null;
     const aimed = high ? { ...part, scene: { ...part.scene, camera: high.scene.camera } } : part;
     return part.inputs.page ? { ...aimed, cardOf: sceneOfPart(part, effects) } : aimed;
   });
-  const notes = planned.notes.map((n) => why.find((w) => w.id === n.id) ?? n);
-  return { parts, notes, replaced: [...replaced] };
+  const clear = face ? keptClear(parts, popups, face.him.boxes[0].y, effects) : { parts, notes: [] };
+  const notes = [...planned.notes.map((n) => why.find((w) => w.id === n.id) ?? n), ...clear.notes];
+  return { parts: clear.parts, notes, replaced: [...replaced] };
 }
 
 /** The overlays without the page cards that a drawn close-up replaced; the same list when none was. */
@@ -288,8 +323,11 @@ export function footageNotes(state, pkg, log) {
   return notes;
 }
 
-/** When the sounds of the drawn effects start, in seconds: { whooshes, hits }. */
+/** When the sounds of the drawn effects start, in seconds: { whooshes, softHits: [{ level, times }] }, a hit at each loudness. */
 export function footageSoundTimes(state) {
-  const times = (cue) => state.sounds.filter((s) => s.cue === cue).map((s) => s.frame / FPS);
-  return { whooshes: times('whoosh'), hits: times('soft-hit') };
+  const of = (cue) => state.sounds.filter((s) => s.cue === cue);
+  const seconds = (list) => list.map((s) => s.frame / FPS);
+  const hits = of('soft-hit');
+  const softHits = [...new Set(hits.map((s) => s.level ?? 1))].map((level) => ({ level, times: seconds(hits.filter((s) => (s.level ?? 1) === level)) }));
+  return { whooshes: seconds(of('whoosh')), softHits };
 }

@@ -20,11 +20,11 @@ import { cachedStage, makeRoomForRender } from './stage-cache.js';
 import { jobSignal } from '../core/job-context.js';
 import { studioClip, studioMatteOf, studioPlacement, studioStats, STUDIO_PIPELINE_VERSION } from './matte.js';
 import { activeArea, cropToArea } from './active-area.js';
-import { BEAT_FPS, beatFrames, depthTitle, placeBeats, sceneBeats, stoppedCounting } from './beats.js';
+import { BEAT_FPS, beatBottom, beatFrames, depthTitle, placeBeats, sceneBeats, stoppedCounting } from './beats.js';
 import { faceExtentForCue, silhouette } from './silhouette.js';
 import { withEditSettings, editedCaptionCues } from './edit-settings.js';
 import { projectedCaptionPackage } from '../content/caption-anchor-context.js';
-import { audioMixGraph, bedGain, LIMITER, placeSounds, VOICE_STEREO, voiceLift } from './audio-mix.js';
+import { hitSound, audioMixGraph, bedGain, LIMITER, placeSounds, VOICE_STEREO, voiceLift } from './audio-mix.js';
 import { shotPlay, shotSoundKey, stemSounds, storedFingerprint } from './shot-stem.js';
 import { cutSlot, pictureSlots } from './frame-cuts.js';
 import { exactOf } from '../looks/shot-manifest.js';
@@ -797,9 +797,10 @@ async function makePop(dir) {
  * 260 Hz knock on top, because a phone speaker plays almost nothing under ~200 Hz (an 80 Hz thump alone was
  * silent there). Made here like the whoosh.
  */
-async function makeHit(dir) {
-  const file = path.join(dir, 'hit.wav');
-  await ffmpeg(['-f', 'lavfi', '-i', "aevalsrc='0.55*sin(2*PI*(110-120*t)*t)*exp(-22*t)+0.3*sin(2*PI*260*t)*exp(-45*t)':s=48000:d=0.18", '-af', 'afade=t=in:d=0.002,lowpass=f=4000,volume=-11dB', '-ac', '1', '-c:a', 'pcm_s16le', file], { cwd: dir });
+async function makeHit(dir, level = 1) {
+  const { name, filter } = hitSound(level);
+  const file = path.join(dir, name);
+  await ffmpeg(['-f', 'lavfi', '-i', "aevalsrc='0.55*sin(2*PI*(110-120*t)*t)*exp(-22*t)+0.3*sin(2*PI*260*t)*exp(-45*t)':s=48000:d=0.18", '-af', filter, '-ac', '1', '-c:a', 'pcm_s16le', file], { cwd: dir });
   return file;
 }
 
@@ -817,7 +818,7 @@ export function captionHeaderFilter(headerHeight = 0) {
   return `scale=w=1080:h=${1920-headerHeight}:force_original_aspect_ratio=decrease:force_divisible_by=2,pad=w=1080:h=1920:x=(ow-iw)/2:y=${headerHeight}:color=0xF4F1EB,setsar=1`;
 }
 
-async function finalMux({ dir, settings, total, musicAsset, frame = null, sfxTimes = [], popTimes = [], keyTimes = [], clickTimes = [], buzzTimes = [], hitTimes = [], stems = [], log = () => {}, preview = false, captionHeaderHeight = 0, over = [] }) {
+async function finalMux({ dir, settings, total, musicAsset, frame = null, sfxTimes = [], popTimes = [], keyTimes = [], clickTimes = [], buzzTimes = [], hitTimes = [], softHits = [], stems = [], log = () => {}, preview = false, captionHeaderHeight = 0, over = [] }) {
   const out = path.join(dir, 'final.mp4');
   const fontsDir = fontsDirFor(dir);
   const voice = await loudnessGain(path.join(dir, 'narration.wav'));
@@ -858,6 +859,8 @@ async function finalMux({ dir, settings, total, musicAsset, frame = null, sfxTim
     ...(buzzTimes.length ? [{ file: await makeBuzz(dir), lead: 0, times: buzzTimes, tag: 'b' }] : []),
     // A soft hit at t=0 when the cold open lands (the clip appears before a word is spoken).
     ...(hitTimes.length ? [{ file: await makeHit(dir), lead: 0, times: hitTimes, tag: 'h' }] : []),
+    // The hits of effects on his picture, each as loud as its effect says.
+    ...(await Promise.all(softHits.map(async ({ level, times }, i) => ({ file: await makeHit(dir, level), lead: 0, times, tag: `q${i}` })))),
     // The sound of each saved 3D shot (its stem, checked by the caller), from the start of its scene.
     ...stemSounds(stems),
   ];
@@ -1722,7 +1725,7 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
           if (hook.overflow) slideIssues.push({ sceneId: hookPlan.sceneId, issue: 'hook line longer than two lines' });
           const file = path.join(dir, 'hook.png');
           fs.writeFileSync(file, await svgToPngAsync(hook.svg));
-          faceOverlays.push({ file, x: (1080 - hook.w) / 2, y: frame.hookY, start: titleStart, end: hookPlan.end, fadeIn: false });
+          faceOverlays.push({ file, x: (1080 - hook.w) / 2, y: frame.hookY, bottom: frame.hookY + hook.h, start: titleStart, end: hookPlan.end, fadeIn: false });
         }
       }
       const hookOverlays = faceOverlays.slice(beforeHook);
@@ -1738,8 +1741,9 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
         await writeFrames(`beat_${n}`, frames);
         fs.writeFileSync(path.join(dir, `beat_${n}.png`), await svgToPngAsync(hold));
         const popEnd = Math.min(end, p.start + frames.length / BEAT_FPS);
-        faceOverlays.push({ sequence: { pattern: `beat_${n}_%02d.png` }, x: zone.x, y: zone.y, start: p.start, end: popEnd, fadeIn: false });
-        if (end > popEnd) faceOverlays.push({ file: path.join(dir, `beat_${n}.png`), x: zone.x, y: zone.y, start: popEnd, end, fadeIn: false });
+        const bottom = zone.y + beatBottom(p.beat, { w: zone.w, h: zone.h, colors, stack }); // a zoom keeps his hair clear of it
+        faceOverlays.push({ sequence: { pattern: `beat_${n}_%02d.png` }, x: zone.x, y: zone.y, bottom, start: p.start, end: popEnd, fadeIn: false });
+        if (end > popEnd) faceOverlays.push({ file: path.join(dir, `beat_${n}.png`), x: zone.x, y: zone.y, bottom, start: popEnd, end, fadeIn: false });
         if (p.beat.kind === 'check') stacks.set(p.scene, [...stack, p.beat.text]);
         popTimes.push(p.start);
       }
@@ -1936,8 +1940,8 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
     if (sfxOn) for (const t of faceOverlays.filter((o) => o.moveId).map((o) => Math.round(o.start * 1000) / 1000)) sfxTimes.push(t);
     // A soft hit at t = 0 as the opening lands: the cold open's clip, or the hook title over your face.
     const hitTimes = sfxOn && (coldOpenTimings || hookPlan) ? [0] : [];
-    const fxSounds = fx && sfxOn ? footageSoundTimes(fx) : { whooshes: [], hits: [] };
-    const finalPath = await alone(() => finalMux({ dir, settings, total, musicAsset, frame: capFrame, sfxTimes: [...sfxTimes, ...fxSounds.whooshes], popTimes: sfxOn ? popTimes : [], keyTimes: sfxOn ? pageKeys : [], clickTimes: sfxOn ? pageClicks : [], buzzTimes: sfxOn ? pageBuzz : [], hitTimes: [...hitTimes, ...fxSounds.hits], stems: shotStems, log, preview, captionHeaderHeight, over: fx?.over ?? [] }));
+    const fxSounds = fx && sfxOn ? footageSoundTimes(fx) : { whooshes: [], softHits: [] };
+    const finalPath = await alone(() => finalMux({ dir, settings, total, musicAsset, frame: capFrame, sfxTimes: [...sfxTimes, ...fxSounds.whooshes], popTimes: sfxOn ? popTimes : [], keyTimes: sfxOn ? pageKeys : [], clickTimes: sfxOn ? pageClicks : [], buzzTimes: sfxOn ? pageBuzz : [], hitTimes, softHits: fxSounds.softHits, stems: shotStems, log, preview, captionHeaderHeight, over: fx?.over ?? [] }));
     // The voice alone, kept for the critic (src/critic): the finished sound has whooshes and pops in it.
     if (!preview) {
       await ffmpeg(['-y', '-v', 'error', '-i', 'narration.wav', '-ac', '1', '-ar', '16000', '-c:a', 'flac', VOICE_FILE], { cwd: dir })
