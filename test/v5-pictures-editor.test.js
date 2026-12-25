@@ -462,3 +462,11 @@ test('the text panel walks over the slides itself when the page shows fewer pict
   r.editor.showing(4);
   assert.equal(r.editor.view().slide.walk, false);
 });
+
+test('Approve waits with a plain reason while the caption with its hashtags is over 2,200 characters, even when it is saved', async () => {
+  const tags = ['#abcdefghijklmnopqrstuvwxyzabcdefghijklmn', '#bbcdefghijklmnopqrstuvwxyzabcdefghijklmn', '#cbcdefghijklmnopqrstuvwxyzabcdefghijklmn', '#dbcdefghijklmnopqrstuvwxyzabcdefghijklmn', '#ebcdefghijklmnopqrstuvwxyzabcdefghijklmn'];
+  const over = rig({ raw: rawOf({}, { caption: 'a'.repeat(2100), hashtags: tags }) });
+  assert.equal(over.editor.approveBlock(), 'The caption with its hashtags is too long for Instagram: 2,311 of 2,200 characters. Shorten it first.');
+  const fits = rig({ raw: rawOf({}, { caption: 'a'.repeat(2100), hashtags: ['#abcdefgh'] }) });
+  assert.equal(fits.editor.approveBlock(), '');
+});

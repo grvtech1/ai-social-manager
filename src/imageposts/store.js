@@ -7,7 +7,7 @@ import { conflict, invalid, notFound } from '../core/errors.js';
 import { canonicalJson, newId, nowIso, parseJson, sha256, sha256File } from '../core/util.js';
 import { answeredByApproval, PLATFORM_NAME, unreadableAdvice } from './publish-status.js';
 import { getSettings } from '../core/settings.js';
-import { TEMPLATE_IDS, slideText, validateImagePost } from './spec.js';
+import { TEMPLATE_IDS, captionWithTags, slideText, validateImagePost } from './spec.js';
 import { documentRevisions, ensureSlideIds, keepOwnKeys, MAX_UNDO, mergeGeneration } from './document.js';
 import { MIN_CONTRAST, PHONE_MIN_PX } from './phone-floor.js';
 import { slideRefsForPost } from './slides.js';
@@ -237,6 +237,14 @@ export function sendBackToReview(db, id, reason) {
 }
 
 /** A single picture goes out only with its short description (alt text); a post that is not a single needs none. */
+/** Instagram takes 2,200 characters with the hashtags; a caption over it is refused only when posting, so Approve refuses it first. */
+const INSTAGRAM_CAPTION_MAX = 2200;
+export function assertCaptionFits(post) {
+  if (!post.spec) return;
+  const n = captionWithTags(post.spec).length;
+  if (n > INSTAGRAM_CAPTION_MAX) throw conflict(`The caption with its hashtags is too long for Instagram: ${n.toLocaleString('en-US')} of 2,200 characters`, 'Shorten the caption or remove a hashtag, then approve.');
+}
+
 export function assertAltText(post) {
   if (post.spec?.format === 'single' && !post.spec.altText?.trim()) throw conflict('Add a short description first.', 'Say what the picture shows, in a few words.');
 }
@@ -378,6 +386,7 @@ export async function approveImagePost(db, id, { actor = 'owner', smallText = fa
   if (post.state !== 'review') throw conflict(`Only a post in review can be approved (this one is ${post.state})`);
   if (!post.slides.length) throw conflict('This post has no slides yet');
   assertAltText(post);
+  assertCaptionFits(post);
   assertGuideOutline(post);
   if (post.importStatus === 'saved_unchecked') throw conflict('The checks of this imported design are not finished or have failed.', 'Run the checks again.');
   // A real screenshot goes out only once he has looked for personal details in it (as for screenshots in videos);

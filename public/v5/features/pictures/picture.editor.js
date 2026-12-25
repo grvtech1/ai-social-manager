@@ -204,7 +204,12 @@ export function createEditor({ id, raw, put, check, timers, keeper, onChange = (
   return Object.freeze({
     view, type, sync, undo: stepBack, redo: stepOn,
     state: saver.state, status: () => { const s = saver.state(); return statusOf(s.refused ? { ...s, refusal: refusalOf(s.error, work) } : s); }, unsaved: saver.unsaved,
-    approveBlock: () => { const s = saver.state(); return approveBlock(s, saver.unsaved(), s.refused ? refusalOf(s.error, work) : null); },
+    approveBlock: () => {
+      const s = saver.state();
+      const block = approveBlock(s, saver.unsaved(), s.refused ? refusalOf(s.error, work) : null);
+      const counts = work ? captionCounts({ caption: work.caption, hashtags: work.hashtags }) : null;
+      return block || (counts?.overInstagram ? fmt(PIC.edit.approveLong, { n: counts.withTags.toLocaleString('en-US') }) : '');
+    },
     open() { if (editable() && !open) { open = true; say('full'); } },
     close() { if (open) { open = false; saver.blur(); say('full'); } },
     /** The slide the text panel is on (0-based). */

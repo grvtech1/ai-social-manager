@@ -235,6 +235,7 @@ export const PIC = Object.freeze({
       near: '{len} of {max} characters',
     }),
     approveRefused: 'Fix the text first: {why}',
+    approveLong: 'The caption with its hashtags is too long for Instagram: {n} of 2,200 characters. Shorten it first.',
     approveFailed: 'The last change could not be saved. Press Try again first.',
     approveUnsaved: 'Your last change is not saved yet. Wait for Saved.',
     approveDrawing: 'Wait until the new pictures are drawn.',
