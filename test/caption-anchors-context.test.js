@@ -118,3 +118,25 @@ test('the render\'s caption package: the same package when nothing is anchored; 
   assert.deepEqual(old.issues.map((i) => i.kind), ['not_placed', 'not_placed']);
   assert.match(lines[0], /could not be placed/);
 });
+
+test('the render\'s caption issues name a caption to check, one whose words are gone, and one a preview could not place', async () => {
+  const { db, item, plan } = await fixture();
+  const asset = db.get("SELECT * FROM assets WHERE id = 'ast_joined'");
+  const draft = commandEditorDraft(db, item.id, getEditorDraft(db, item.id).rev, { type: 'captions.set', cues: handMade(plan) });
+  const pkg = structuredClone(draft.project.package);
+  const [water, openai] = pkg.editSettings.captions.cues;
+  openai.anchor.review = true;
+  openai.anchor.why = 'The caption "OpenAI released another model" runs across the split. Check where it should be.';
+  water.anchor.sceneId = 'gone';
+  const preview = projectedCaptionPackage(pkg, asset, 100, { preview: true });
+  assert.deepEqual(preview.issues.map((i) => [i.kind, i.severity]), [['review', 'warn'], ['not_placed', 'warn']]);
+  assert.match(preview.issues[0].reason, /runs across the split/);
+  assert.match(preview.issues[1].reason, /"Water reaches every hungry root" is not shown/);
+  assert.equal(preview.pkg.editSettings.captions.cues.length, 1);
+  water.anchor.sceneId = 's2';
+  water.anchor.from = 0.1;
+  water.anchor.to = 0.2; // words that are not in this point
+  const hidden = projectedCaptionPackage(pkg, asset, 100);
+  assert.deepEqual(hidden.issues.map((i) => i.kind), ['review', 'hidden']);
+  assert.match(hidden.issues[1].reason, /"Water reaches every hungry root" is not shown: its words are not in the video any more/);
+});

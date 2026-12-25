@@ -103,7 +103,9 @@ test('render: after a reorder and a speed change the caption appears on the fram
     const made = await renderContent({ db, secrets: null, settings: getSettings(db), contentId: item.id, force: true, log: (m, _d, level) => logs.push(`${level ?? 'info'}: ${m}`) });
     const master = db.get('SELECT video_path FROM renders WHERE id = ?', made.renderId).video_path;
     const tail = `\nrender log (last 30 lines):\n${logs.slice(-30).join('\n')}`;
-    assert.ok(!logs.some((l) => /caption left out|needs a check/.test(l)), `no caption was left out or marked${tail}`);
+    assert.ok(!logs.some((l) => /^warn: caption:/.test(l)), `no caption was left out or marked${tail}`);
+    const issues = JSON.parse(db.get('SELECT timings_json FROM renders WHERE id = ?', made.renderId).timings_json).captionIssues ?? [];
+    assert.deepEqual(issues.filter((i) => i.kind), [], 'the render has nothing to tell about hand-made captions');
 
     // 5. read the picture back: the red strip (the words), the caption (bright pixels in the lower half)
     const strip = await decodeCrop(master, dir, 'strip', { crop: 'iw*0.04:ih*0.3:iw*0.005:ih*0.35', size: [4, 4], pix: 'rgb24' });

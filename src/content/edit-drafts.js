@@ -133,8 +133,10 @@ function commandContext(db, id, command, prepared, project) {
     // neighbour-cue overlaps and out-of-video times at command time rather than at render time.
     // Gracefully degrades when no render exists yet — those checks are still enforced at render
     // time (as a safety net that skips rather than fails the render).
+    let cueResult = null;
+    try { cueResult = editorCaptions(db, id); } catch { /* no cues available: command-time spatial checks are skipped */ }
+    if (cueResult?.waiting) throw invalid(cueResult.waiting, 'Try again in a moment.'); // the caption numbers are the shown list: none is known now
     try {
-      const cueResult = editorCaptions(db, id);
       const render = latestRender(db, cueResult.versionId);
       return { cues: cueResult.cues, duration: render?.duration_s ?? null, captionSource: cueResult.source };
     } catch {

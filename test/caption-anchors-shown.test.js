@@ -102,6 +102,7 @@ test('while the rebuild of the video runs the times are not given, nor a list sa
   assert.equal(listed.cues.length, 0);
   assert.match(listed.waiting, /rebuilt|worked out/);
   assert.throws(() => commandEditorDraft(db, item.id, draft.rev, { type: 'captions.set', cues: [{ start: 1, end: 2, text: 'x' }] }), /rebuilt|worked out/);
+  assert.throws(() => commandEditorDraft(db, item.id, draft.rev, { type: 'caption.override', cueIndex: 0, startMs: 1000, endMs: 2500, text: 'x' }), /rebuilt|worked out/, 'a per-caption time edit counts cues of the shown list: none is known now');
   // the join finishes: its clip is the one the caption times are read on
   const version = currentVersion(db, item.id);
   const plan = await planJoin(version.package);
