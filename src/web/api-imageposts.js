@@ -48,7 +48,7 @@ const documentBody = z.object({
   hashtags: z.array(z.string().max(60)).max(10),
   takeBackApproval: z.boolean().optional(),
 }).strict();
-const rejectBody =z.object({ reason: z.string().trim().max(300).nullish() }).strict();
+const rejectBody = z.object({ reason: z.string().trim().max(300).nullish() }).strict();
 const shotBody = z.object({
   assetId: z.string().regex(/^ast_[0-9a-z]{6,40}$/),
   heading: z.string().trim().max(60).nullish(),
