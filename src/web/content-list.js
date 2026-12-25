@@ -6,7 +6,8 @@
 import fs from 'node:fs';
 import { mediaUrl } from './http.js';
 import { RECORDING_PROVIDER } from '../content/recording-origin.js';
-import { planApproved } from '../content/plan-approval.js';
+import { planHeldFor } from '../content/presenter-actions.js';
+import { getSettings } from '../core/settings.js';
 import { parseJson } from '../core/util.js';
 
 const marks = (n) => Array.from({ length: n }, () => '?').join(',');
@@ -56,9 +57,10 @@ function cloudRenders(db) {
 // The versions whose picture plan is made and waits for his OK (an AI-voice video is not made before it). -> Set of version ids.
 function plansWaiting(db, versionIds) {
   if (!versionIds.length) return new Set();
-  const rows = db.all(`SELECT id, package_json FROM content_versions WHERE id IN (${marks(versionIds.length)})
+  const rows = db.all(`SELECT id, content_id, package_json FROM content_versions WHERE id IN (${marks(versionIds.length)})
     AND CASE WHEN json_valid(package_json) THEN json_type(package_json, '$.fullAi') = 'object' AND json_type(package_json, '$.storyboard') = 'object' ELSE 0 END`, ...versionIds);
-  return new Set(rows.filter((r) => !planApproved(parseJson(r.package_json, {}))).map((r) => r.id));
+  const settings = rows.length ? getSettings(db) : null;
+  return new Set(rows.filter((r) => planHeldFor(db, settings, r.content_id, parseJson(r.package_json, {}))).map((r) => r.id));
 }
 
 const coverOf = (render, dataDir) => (render?.cover_path && fs.existsSync(render.cover_path) ? mediaUrl(dataDir, render.cover_path) : null);

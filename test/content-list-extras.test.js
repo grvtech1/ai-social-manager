@@ -171,6 +171,8 @@ test('listExtras: planWaits is true only for a scripted AI-voice video whose mad
   item('nofullai', 'scripted', { scenes: [], storyboard: { approvedAt: null } });
   item('noplan', 'scripted', { fullAi: { voice: 'x' }, scenes: [] });
   item('later', 'approved', plan(null));
+  item('ownvoice', 'scripted', plan(null));
+  db.run("INSERT INTO assets (id, kind, path, original_name, origin, usage_rights, content_id, created_at) VALUES ('ast_n', 'audio_narration', 'n.wav', 'n.wav', 'own', 'own', 'ownvoice', ?)", at(0));
   const out = Object.fromEntries(listExtras(db, listContent(db), paths.data).map((r) => [r.id, r.planWaits]));
-  assert.deepEqual(out, { waits: true, approved: false, nofullai: false, noplan: false, later: false });
+  assert.deepEqual(out, { waits: true, approved: false, nofullai: false, noplan: false, later: false, ownvoice: false });
 });
