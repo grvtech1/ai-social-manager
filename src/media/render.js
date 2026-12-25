@@ -35,7 +35,7 @@ import { darkLevel } from './haze.js';
 import { applyScriptWords, hearRecording, markersFromPauses, timeFromHeard } from './timing.js';
 import { keytermsFrom } from './asr-deepgram.js';
 import { savedTranscript } from './transcript.js';
-import { busyOf, drawFootage, footageFingerprint, footageNotes, footageSoundTimes, footageState, hardEdges, planRenderFootage, shownOverlays } from './footage-effects.js';
+import { busyOf, drawFootage, footageFingerprint, footageNotes, footageSoundTimes, footageState, hardEdges, planRenderFootage, shownOverlays, withoutCardSounds } from './footage-effects.js';
 import { measureHim } from './footage-face.js';
 import { effectsOf } from '../content/edit-effects.js';
 import { applyTranscriptAligned } from '../cloud/align-hindi.js';
@@ -1366,6 +1366,7 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
     // A re-creation on a page: the key ticks of its typing and the clicks of its cursor.
     const pageKeys = [];
     const pageClicks = [];
+    const cardSounds = []; // of the page cards over his picture: a close-up that replaces one silences it
     // Motion cards: a buzz for what was missing or risky, and what did not fit (QC shows it).
     const pageBuzz = [];
     const motionNotes = [];
@@ -1480,6 +1481,7 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
         pagePops.push(...clip.sounds.filter((x) => x.kind === 'pop').map((x) => t + x.t));
         pageKeys.push(...clip.sounds.filter((x) => x.kind === 'key').map((x) => t + x.t));
         pageClicks.push(...clip.sounds.filter((x) => x.kind === 'click').map((x) => t + x.t));
+        cardSounds.push({ sceneId: scene.id, times: face && !splitHere ? clip.sounds.map((x) => t + x.t) : [] });
         if (face && !splitHere) faceOverlays.push({ file: clip.file, video: true, x: 0, y: 0, start: t, end: t + duration, fadeIn: true, slide: true, cardOf: scene.id });
         else encodes.push({ ready: clip.file, index: i });
         log(`point ${i + 1}: real web page (${meta.finalUrl ? new URL(meta.finalUrl).hostname : 'captured'}), ${clip.marks.length} highlight(s)${fullScreen ? ', full screen' : ''}`);
@@ -1941,7 +1943,8 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
     // A soft hit at t = 0 as the opening lands: the cold open's clip, or the hook title over your face.
     const hitTimes = sfxOn && (coldOpenTimings || hookPlan) ? [0] : [];
     const fxSounds = fx && sfxOn ? footageSoundTimes(fx) : { whooshes: [], softHits: [] };
-    const finalPath = await alone(() => finalMux({ dir, settings, total, musicAsset, frame: capFrame, sfxTimes: [...sfxTimes, ...fxSounds.whooshes], popTimes: sfxOn ? popTimes : [], keyTimes: sfxOn ? pageKeys : [], clickTimes: sfxOn ? pageClicks : [], buzzTimes: sfxOn ? pageBuzz : [], hitTimes, softHits: fxSounds.softHits, stems: shotStems, log, preview, captionHeaderHeight, over: fx?.over ?? [] }));
+    const heard = (times) => (sfxOn ? withoutCardSounds(times, cardSounds, fx?.cards) : []);
+    const finalPath = await alone(() => finalMux({ dir, settings, total, musicAsset, frame: capFrame, sfxTimes: [...sfxTimes, ...fxSounds.whooshes], popTimes: heard(popTimes), keyTimes: heard(pageKeys), clickTimes: heard(pageClicks), buzzTimes: sfxOn ? pageBuzz : [], hitTimes, softHits: fxSounds.softHits, stems: shotStems, log, preview, captionHeaderHeight, over: fx?.over ?? [] }));
     // The voice alone, kept for the critic (src/critic): the finished sound has whooshes and pops in it.
     if (!preview) {
       await ffmpeg(['-y', '-v', 'error', '-i', 'narration.wav', '-ac', '1', '-ar', '16000', '-c:a', 'flac', VOICE_FILE], { cwd: dir })

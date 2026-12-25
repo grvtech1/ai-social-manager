@@ -326,6 +326,12 @@ export function footageNotes(state, pkg, log) {
   return notes;
 }
 
+/** `times` without the sounds of the page cards a close-up replaced. cardSounds: [{ sceneId, times }], replaced: scene ids. */
+export function withoutCardSounds(times, cardSounds, replaced) {
+  const gone = new Set(cardSounds.filter((c) => replaced?.includes(c.sceneId)).flatMap((c) => c.times));
+  return times.filter((t) => !gone.has(t));
+}
+
 /** When the sounds of the drawn effects start, in seconds: { whooshes, softHits: [{ level, times }] }, a hit at each loudness. */
 export function footageSoundTimes(state) {
   const of = (cue) => state.sounds.filter((s) => s.cue === cue);
