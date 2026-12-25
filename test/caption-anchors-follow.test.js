@@ -142,3 +142,16 @@ test('a line left out: a caption that loses only some of its words is marked and
   const other = go(project, { type: 'line.decision', lineId: 's4:2', decision: 'drop' }).project;
   assert.ok(cuesOf(other).every((c) => !c.anchor.review));
 });
+
+test('a package with no hand-made captions is left exactly as it was by every follow rule', async () => {
+  const { followRemoved, followDuplicate, followSplit, followLineTake, followLeftOut } = await import('../src/content/caption-follow.js');
+  for (const base of [{ scenes: [] }, { scenes: [], editSettings: {} }, { scenes: [], editSettings: { captions: { style: 'pop' } } }]) {
+    const pkg = structuredClone(base);
+    followRemoved(pkg);
+    followDuplicate(pkg, 'a', 'b');
+    followSplit(pkg, 'a', 'b', 'c');
+    followLineTake(pkg, { sceneId: 'a', lineId: 'l' }, { takeId: 't', firstWord: 0, words: [] });
+    followLeftOut(pkg, 't', []);
+    assert.deepEqual(pkg, base);
+  }
+});

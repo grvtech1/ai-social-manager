@@ -17,6 +17,7 @@ export function assertCuesFollow(pkg, message, hint) {
   if (hasUnanchoredCues(pkg)) throw invalid(message, hint);
 }
 function setCues(pkg, cues) {
+  if (!cues.length && !cuesOf(pkg).length) return; // no hand-made captions: the package stays exactly as it was
   pkg.editSettings.captions = { ...pkg.editSettings.captions, cues };
 }
 
