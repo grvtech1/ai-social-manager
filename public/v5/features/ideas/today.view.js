@@ -2,7 +2,7 @@
 import { html } from '../../core/html.js';
 import { fmt } from '../../strings/en.js';
 import { IDEAS as W } from '../../strings/en.ideas.js';
-import { PART } from './board.model.js';
+import { FIRST, PART } from './board.model.js';
 import { cuttingView } from './cutting.view.js';
 import { storyHref, viewHref } from './words.js';
 
@@ -13,19 +13,24 @@ ${ui.drafts?.length ? html`<section class="id-pile"><h2>${W.drafts.head}</h2><ul
 <a class="link" href="${viewHref('drafts')}" data-focus="all:drafts">${W.tabs.drafts}: ${ui.drafts.length}</a></section>` : ''}`;
 
 /**
- * The board. `ui` = { making, asking, errors, shown (thin cuttings on screen), drafts }. The "Paste a link" strip is drawn by the route under it
- * (paste.view.js), so a redraw of the board never takes away what he is typing.
+ * The board. `ui` = { making, asking, errors, shown (thin cuttings on screen), weakOpen, weakShown, drafts }. The "Paste a link" strip is drawn by the route and set
+ * after the first cuttings (paste.view.js), so a redraw of the board never takes away what he is typing. Weak stories start folded.
  */
 export function boardView(board, ui = {}) {
   if (board.empty) return html`<div class="id-board">${nothing(board, ui)}</div>`;
-  const shown = ui.shown ?? PART;
-  const thin = board.rest.slice(0, shown);
-  const more = board.rest.length - thin.length;
+  const good = board.rest.filter((s) => s.word !== 'weak');
+  const weak = board.rest.filter((s) => s.word === 'weak');
+  const thin = good.slice(0, ui.shown ?? FIRST);
+  const weakThin = ui.weakOpen ? weak.slice(0, ui.weakShown ?? PART) : [];
+  const moreButton = (act, left) => (left > 0 ? html`<button type="button" class="btn sm" data-act="${act}" data-focus="${act}">${fmt(W.showMore, { n: Math.min(PART, left) })}</button> ` : '');
+  const strips = (list) => (list.length ? html`<ol>${list.map((s, i) => cuttingView(s, ui, 'thin', i))}</ol>` : '');
   return html`<div class="id-board">${board.weakOnly ? html`<p class="id-note">${W.weakOnly} <a class="link" href="${viewHref('drafts')}">${W.tabs.drafts}</a></p>` : ''}
 <div class="id-top${board.second.length ? '' : ' alone'}">${cuttingView(board.lead, ui, 'lead', 0)}
 ${board.second.length ? html`<div class="id-side">${board.second.map((s, i) => cuttingView(s, ui, 'mid', i + 1))}</div>` : ''}</div>
-${thin.length ? html`<section class="id-rest" aria-labelledby="rest-h"><h2 id="rest-h">${W.rest}</h2><ol>${thin.map((s, i) => cuttingView(s, ui, 'thin', i))}</ol>
-<p class="id-more">${more > 0 ? html`<button type="button" class="btn sm" data-act="more" data-focus="more">${fmt(W.showMore, { n: Math.min(PART, more) })}</button> ` : ''}<a class="link" href="${viewHref('topics')}" data-focus="all:topics">${fmt(W.allTopics, { n: board.total })}</a></p></section>` : ''}
+${board.rest.length ? html`<section class="id-rest" aria-labelledby="rest-h"><h2 id="rest-h">${W.rest}</h2>${strips(thin)}
+<p class="id-more">${moreButton('more', good.length - thin.length)}<a class="link" href="${viewHref('topics')}" data-focus="all:topics">${fmt(W.allTopics, { n: board.total })}</a></p>
+${weak.length ? html`<button type="button" class="id-fold" data-act="weak" data-focus="weak" aria-expanded="${ui.weakOpen ? 'true' : 'false'}">${weak.length === 1 ? W.weakOne : fmt(W.weakMany, { n: weak.length })}</button>` : ''}
+${strips(weakThin)}${ui.weakOpen ? html`<p class="id-more">${moreButton('more-weak', weak.length - weakThin.length)}</p>` : ''}</section>` : ''}
 <p class="id-keys">${W.keys}</p></div>`;
 }
 

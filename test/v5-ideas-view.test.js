@@ -46,11 +46,11 @@ test('one big cutting with the main button, three smaller, the rest thin, each w
   const lead = page.slice(page.indexOf('cut-lead'), page.indexOf('cut-mid'));
   assert.match(lead, /Acme Blog/);
   assert.match(lead, /5 hours ago/);
-  assert.match(lead, /Why you/);
+  assert.match(lead, /Good for you because:/);
+  assert.equal(count(lead, /class="cut-why"/g), 1, 'one line of reasons');
   assert.match(lead, /<mark>AI trick viewers can use today<\/mark>/);
   assert.match(lead, /Strong/);
   assert.match(lead, /href="#\/ideas\?id=t1"/);
-  assert.match(lead, /Fits your channel/);
   assert.match(lead, /Only one source says this\./);
   assert.ok(lead.indexOf('data-act="make"') < lead.indexOf('cut-facts') || !lead.includes('cut-facts'), 'the button comes before the facts');
 });
@@ -78,10 +78,20 @@ test('starting a video, a video already made, and a start that failed are said o
 test('300 topics are drawn in parts', () => {
   const many = Array.from({ length: 300 }, (_, i) => topic(`m${i}`, { title: `Story ${i} about item${i} thing${i}` }));
   const page = draw(many);
-  assert.equal(count(page, /class="cut cut-thin/g), 12);
+  assert.equal(count(page, /class="cut cut-thin/g), 6, 'six strips at first');
   assert.match(page, /data-act="more"[^>]*>Show 12 more/);
   assert.match(page, /See all 300 topics/);
-  assert.equal(count(draw(many, { shown: 24 }), /class="cut cut-thin/g), 24);
+  assert.equal(count(draw(many, { shown: 18 }), /class="cut cut-thin/g), 18);
+});
+
+test('weak stories start folded behind one line, and open in parts', () => {
+  const list = Array.from({ length: 24 }, (_, i) => topic(`w${i}`, { title: `Story ${i} about item${i} thing${i}`, score: i < 6 ? 0.8 - i * 0.01 : 0.3 }));
+  const closed = draw(list);
+  assert.match(closed, /data-act="weak"[^>]*aria-expanded="false">18 weak stories</);
+  assert.equal(count(closed, /class="cut cut-thin/g), 2, 'only the two that are not weak');
+  const open = draw(list, { weakOpen: true });
+  assert.equal(count(open, /class="cut cut-thin/g), 14);
+  assert.match(open, /data-act="more-weak"[^>]*>Show 6 more/);
 });
 
 test('one story alone, weak stories only, nothing at all', () => {
@@ -162,7 +172,8 @@ test('the open story: every fact with its source and state, the flag, both sides
   assert.match(page, /href="#\/ideas\?id=b"/);
   assert.match(page, /data-act="check"/);
   assert.match(page, /data-act="make"/);
-  assert.match(page, /Score 70 out of 100/);
+  assert.doesNotMatch(page, /out of 100/);
+  assert.ok(page.indexOf('class="sheet-foot"') > page.indexOf('class="sheet-body"'), 'the buttons stay under the scrolling part');
 });
 
 test('flagging asks for one line and says it marks the whole page', () => {

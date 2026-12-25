@@ -47,16 +47,15 @@ export function storyView(s, view = {}) {
   return html`<div class="sheet-bar"><button type="button" class="btn sm" data-act="close" data-focus="close">${T.close}</button></div>
 <div class="sheet-body"><div class="cut-top">${mastheadOf(s)}${stampOf(s)}</div>
 <h2 id="sheet-h" class="sheet-h" tabindex="-1"${s.lang ? html` lang="${s.lang}"` : ''}>${s.title}</h2>
-<p class="sheet-score muted">${fmt(W.scoreSmall, { n: s.score })}</p>
 ${s.what.map((line) => html`<p class="cut-what">${line}</p>`)}
-${whyLineView(s.why)}${warningsView(s)}
-${actionsView(s, view, { main: true, prefix: 'sheet' })}
+${whyLineView(s)}${warningsView(s)}
 ${factsView(s)}
 ${sidesView(s)}
 ${sourcesView(s, view)}
 ${s.sources.length ? html`<section class="sheet-check">${packView(view)}</section>` : ''}
 ${view.others?.length ? html`<section><h3>${T.others}</h3><ul>${view.others.map((o) => html`<li><a class="link" href="${storyHref(o.id)}" data-focus="other:${o.id}">${o.title}</a></li>`)}</ul></section>` : ''}
-</div>`;
+</div>
+<div class="sheet-foot">${actionsView(s, view, { main: true, prefix: 'sheet' })}</div>`;
 }
 
 export const missingView = () => html`<div class="sheet-bar"><button type="button" class="btn sm" data-act="close" data-focus="close">${T.close}</button></div>

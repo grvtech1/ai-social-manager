@@ -4,6 +4,7 @@ import { buildIdeas } from '../../../v2/features/ideas/ideas.model.js';
 import { toStory } from './story.model.js';
 
 export const SECOND = 3; // smaller cuttings beside the big one
+export const FIRST = 6; // thin strips at first
 export const PART = 12; // thin cuttings drawn at a time
 
 const byId = (topics) => new Map((Array.isArray(topics) ? topics : []).map((t) => [t?.id, t]));

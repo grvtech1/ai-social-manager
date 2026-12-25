@@ -44,7 +44,7 @@ export function channelsView(data, ui = {}) {
   const empty = !data?.channels?.length ? C.noChannels : C.empty;
   return html`<section class="id-list" aria-labelledby="view-h"><div class="list-head"><h2 id="view-h">${C.head}</h2>
 <p class="list-acts"><button type="button" class="btn k" data-act="look" data-focus="look"${!can || ui.looking ? html` disabled` : ''}>${C.look}</button></p></div>
-${data && !can ? html`<p class="paste-say bad">${C.noKey}</p>` : ''}${ui.say ? html`<p class="paste-say${ui.bad ? ' bad' : ''}" role="${ui.bad ? 'alert' : 'status'}">${ui.say}</p>` : ''}
+${data && !can ? html`<p class="id-note">${C.noKey}</p>` : ''}${ui.say ? html`<p class="paste-say${ui.bad ? ' bad' : ''}" role="${ui.bad ? 'alert' : 'status'}">${ui.say}</p>` : ''}
 <p class="muted">${C.note}</p>
 ${!data ? html`<p class="id-empty" role="status">${W.loading}</p>` : data.rows.length ? html`<ul class="slips">${data.rows.map((v) => html`<li class="slip"><h3 class="cut-h">${v.title}</h3>
 <p class="thin-meta"><span>${v.channel}</span> ${v.ageHours === null ? '' : html`<span>${ageText(v.ageHours)}</span>`} <span>${v.perHour >= 1 ? fmt(C.perHour, { n: n(v.perHour) }) : C.perHourSlow}</span>${v.above ? html` <span class="above">${C.above}</span>` : ''}</p>

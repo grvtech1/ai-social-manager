@@ -22,7 +22,7 @@ ${problem ? html`<p class="cut-error" role="alert">${D.problems[problem]}</p>` :
 const draftView = (x, busy) => {
   const idea = x.idea ?? {};
   const problems = x.verification?.problems ?? [];
-  return html`<li class="slip"><h3 class="cut-h">${idea.title}</h3>${idea.question ? html`<p>${idea.question}</p>` : ''}${idea.takeaway ? html`<p class="muted">${idea.takeaway}</p>` : ''}
+  return html`<li class="slip"><h3 class="cut-h">${idea.title}</h3>${idea.question && idea.question !== idea.title ? html`<p>${idea.question}</p>` : ''}${idea.takeaway ? html`<p class="muted">${idea.takeaway}</p>` : ''}
 ${x.status === 'needs_fix' ? html`<p class="cut-error">${D.needsFix} ${problems.join('. ')}</p>` : ''}
 <div class="cut-acts">${x.status === 'pending' ? html`<button type="button" class="btn sm" data-act="approve" data-id="${x.id}" data-focus="approve:${x.id}"${busy === x.id ? html` disabled aria-busy="true"` : ''}>${D.approve}</button>` : ''}
 <button type="button" class="btn sm quiet" data-act="reject" data-id="${x.id}" data-focus="reject:${x.id}"${busy === x.id ? html` disabled` : ''}>${D.reject}</button></div></li>`;

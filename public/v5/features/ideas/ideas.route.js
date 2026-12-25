@@ -40,6 +40,7 @@ export async function mount(view) {
   view.removeAttribute('aria-busy');
   const $ = (id) => view.querySelector(`#${id}`);
   const sheet = view.querySelector('dialog');
+  const extra = $('id-extra'); // held: it moves between the board and its own place under the body
   const draw = Object.fromEntries(['id-head', 'id-tabs', 'id-body', 'id-extra', 'id-toast'].map((id) => [id, createRedraw($(id), document)]));
   const drawSheet = createRedraw(sheet, document);
   const timers = window;
@@ -113,12 +114,20 @@ export async function mount(view) {
     const laterCount = data.topics ? board().later.length : 0;
     draw['id-head'](String(headView({ research: research(), say: headSay })));
     draw['id-tabs'](String(tabsView(at.view, { later: laterCount, drafts: data.drafts?.drafts?.length ?? 0 })));
+    const typing = extra.contains(document.activeElement) ? document.activeElement : null;
     draw['id-body'](String(tab.body()));
+    placeExtra();
+    if (typing && document.activeElement !== typing) typing.focus(); // the same box, so his cursor stays where it was
     tab.after?.($('id-body'));
     if (!laid && data.topics && at.view === 'today') { laid = true; $('id-body').classList.add('lay'); timers.setTimeout(() => $('id-body')?.classList.remove('lay'), LAY_MS); }
     draw['id-extra'](String(tab.extra?.() ?? ''));
     draw['id-toast'](String(toastView(shelf.state().last)));
     drawStory();
+  }
+  /** "Paste a link" sits right after the first cuttings (seen without scrolling); on the other views it goes back under the body. */
+  function placeExtra() {
+    const anchor = $('id-body').querySelector('.id-board > .id-top');
+    if (anchor) { if (anchor.nextSibling !== extra) anchor.after(extra); } else if ($('id-body').nextSibling !== extra) $('id-body').after(extra);
   }
   function drawStory() {
     const inner = at.id ? story.markup() : null;
@@ -256,7 +265,8 @@ export async function mount(view) {
     const found = storyById(id);
     if (!found) return;
     const fromSheet = at.id === id;
-    const order = board().order;
+    const shownNow = [...view.querySelectorAll('#id-body [data-story]')].map((el) => el.dataset.story);
+    const order = shownNow.includes(id) ? shownNow : board().order;
     const next = order[order.indexOf(id) + 1] ?? order[order.indexOf(id) - 1] ?? '';
     asking = '';
     if (how === 'later') { flyToTab(id); shelf.later(found); }

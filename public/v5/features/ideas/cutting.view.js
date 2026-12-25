@@ -8,23 +8,36 @@ import { ageText, langAttr, reasonText, storyHref, videoHref } from './words.js'
 /** "Acme Blog · 5 hours ago" set like a newspaper's masthead. */
 export const mastheadOf = (s) => {
   const from = s.masthead || (s.kind === 'evergreen' && s.origin === 'idea_bank' ? W.ideaBank : s.origin === 'manual' ? W.ownTopic : W.noPublisher);
-  return html`<p class="mast"><span class="mast-name">${from}</span>${s.publishers.length > 1 ? html` <span class="mast-more">+${s.publishers.length - 1}</span>` : ''}${s.ageHours === null ? '' : html` <span class="mast-age">${ageText(s.ageHours)}</span>`}</p>`;
+  return html`<p class="mast"><span class="mast-name">${from}</span>${s.publishers.length > 1 ? html` <span class="mast-more">${fmt(W.morePublishers, { n: s.publishers.length - 1 })}</span>` : ''}${s.ageHours === null ? '' : html` <span class="mast-age">${ageText(s.ageHours)}</span>`}</p>`;
 };
 
 export const stampOf = (s) => html`<span class="stamp s-${s.word}"><span class="sr">${fmt(W.wordLine, { word: '' })}</span>${W.word[s.word]}</span>`;
 
-/** The app's reason, with the marker under its key words. */
-export const whyLineView = (why) => {
-  if (!why?.text) return '';
-  const at = why.mark ? why.text.indexOf(why.mark) : -1;
-  const body = at < 0 ? why.text : html`${why.text.slice(0, at)}<mark>${why.mark}</mark>${why.text.slice(at + why.mark.length)}`;
-  return html`<p class="cut-why"><b>${W.whyYou}</b> ${body}</p>`;
+const lower = (t) => (/^[A-Z][a-z' ]/.test(t) ? `${t[0].toLowerCase()}${t.slice(1)}` : t); // "Fits your channel" runs on after the colon, "AI" stays
+/** The app's own words for this story, without the age (the masthead says it); "" when all it says is that this is news. */
+const ownWhy = (why) => {
+  const text = (why?.text ?? '').replace(/(^|\s·\s)\d+(h| days) old$/, '').trim();
+  return /^news$/i.test(text) ? '' : text;
+};
+
+/** One line of reasons, with the marker under its key words: the app's own reason, else the two that decided the strength word. */
+export const whyLineView = (s) => {
+  const own = ownWhy(s.why);
+  const say = (list) => list.map((r) => lower(reasonText(r.key, r.good)));
+  const good = say(s.reasons.filter((r) => r.good));
+  const bad = say(s.reasons.filter((r) => !r.good));
+  const words = own ? [own] : good.length ? good : bad;
+  if (!words.length) return '';
+  const head = own || good.length ? W.goodBecause : W.weakBecause;
+  const mark = own && own.startsWith(s.why.mark) ? s.why.mark : words[0];
+  const [first, ...rest] = words;
+  const lead = first.startsWith(mark) ? html`<mark>${mark}</mark>${first.slice(mark.length)}` : first;
+  return html`<p class="cut-why"><b>${head}</b> ${lead}${rest.length ? `, ${rest.join(', ')}` : ''}${head === W.goodBecause && bad.length ? html` <span class="why-but">${W.but} ${bad.join(', ')}</span>` : ''}</p>`;
 };
 
 export const warnText = (key, s) => (key === 'old' ? fmt(W.warn.old, { age: ageText(s.ageHours).replace(/ ago$/, ' old') }) : W.warn[key]);
 export const warningsView = (s, max = 9) => (s.warnings.length ? html`<ul class="cut-warn">${s.warnings.slice(0, max).map((k) => html`<li>${warnText(k, s)}</li>`)}</ul>` : '');
 
-export const reasonsView = (s) => (s.reasons.length ? html`<ul class="cut-reasons">${s.reasons.map((r) => html`<li class="${r.good ? 'good' : 'bad'}">${reasonText(r.key, r.good)}</li>`)}</ul>` : '');
 
 /** The facts as short ticks, each with where it comes from and how sure it is; without single facts, who reported it. */
 const factTicks = (s) => {
@@ -39,11 +52,11 @@ ${DROP_REASONS.map((r) => html`<button type="button" class="btn sm" data-act="dr
 <button type="button" class="link" data-act="nfm-cancel" data-id="${s.id}" data-focus="cancel:${s.id}">${W.cancel}</button></div>`;
 
 /** The buttons of a story. `ui` = { making: id, asking: id, errors: { id: text } }. `main` = the one main button of the screen. */
-export function actionsView(s, ui = {}, { main = false, prefix = 'cut', noLater = false, makeWord = W.make, dropWord = W.notForMe } = {}) {
+export function actionsView(s, ui = {}, { main = false, prefix = 'cut', noLater = false, makeWord = W.make, dropWord = W.notForMe, quiet = false } = {}) {
   const busy = ui.making === s.id;
   const make = s.videoId
     ? html`<p class="cut-made"><b>${W.made}</b></p><a class="btn${main ? ' y' : ' sm'}" href="${videoHref(s.videoId)}" data-focus="${prefix}-open:${s.id}">${W.openVideo}</a>`
-    : html`<button type="button" class="btn${main ? ' y' : ' sm'}" data-act="make" data-id="${s.id}" data-focus="${prefix}-make:${s.id}"${busy ? html` aria-busy="true" disabled` : ''}>${busy ? W.making : makeWord}</button>`;
+    : html`<button type="button" class="btn${main ? ' y' : ' sm'}${quiet ? ' quiet' : ''}" data-act="make" data-id="${s.id}" data-focus="${prefix}-make:${s.id}"${busy ? html` aria-busy="true" disabled` : ''}>${busy ? W.making : makeWord}</button>`;
   const ask = ui.asking === s.id;
   return html`<div class="cut-acts">${make}
 ${noLater ? '' : html`<button type="button" class="btn sm quiet" data-act="later" data-id="${s.id}" data-focus="${prefix}-later:${s.id}">${W.later}</button>`}
@@ -62,16 +75,16 @@ export function cuttingView(s, ui = {}, size = 'mid', at = 0) {
   if (size === 'thin') {
     return html`<li ${open(s, size, at)}><div class="thin-text">${headline(s, 3)}
 <p class="thin-meta">${stampOf(s)} <span>${s.masthead}</span> ${s.ageHours === null ? '' : html`<span>${ageText(s.ageHours)}</span>`} ${s.reasons[0] ? html`<span class="thin-why">${reasonText(s.reasons[0].key, s.reasons[0].good)}</span>` : ''}</p></div>
-${actionsView(s, ui)}</li>`;
+${actionsView(s, ui, { quiet: true })}</li>`;
   }
   const lead = size === 'lead';
   return html`<article ${open(s, size, at)}>
 <div class="cut-top">${mastheadOf(s)}${stampOf(s)}</div>
 ${headline(s, lead ? 2 : 3)}
 ${s.what.map((line) => html`<p class="cut-what">${line}</p>`)}
-${whyLineView(s.why)}
+${whyLineView(s)}
 ${warningsView(s, lead ? 9 : 2)}
 ${actionsView(s, ui, { main: lead })}
-${lead ? html`${factTicks(s)}${reasonsView(s)}` : reasonsView(s)}
+${lead ? factTicks(s) : ''}
 </article>`;
 }

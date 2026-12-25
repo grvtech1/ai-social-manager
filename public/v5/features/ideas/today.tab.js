@@ -1,7 +1,7 @@
-// App v5 Ideas, Today: the board and the "Paste a link" strip under it. Browser wiring only; the rules are in the *.model.js files.
+// App v5 Ideas, Today: the board and the "Paste a link" strip (under the big story). Browser wiring only; the rules are in the *.model.js files.
 import { fmt } from '../../strings/en.js';
 import { IDEAS as W } from '../../strings/en.ideas.js';
-import { PART } from './board.model.js';
+import { FIRST, PART } from './board.model.js';
 import { linkRequest } from './forms.model.js';
 import { addLink } from './ideas.api.js';
 import { pasteView } from './paste.view.js';
@@ -14,7 +14,9 @@ const UNREADABLE = /could not be read automatically/i;
 const SEEN = /already in the evidence list/i;
 
 export function createTodayTab(ctx) {
-  let shown = PART;
+  let shown = FIRST;
+  let weakOpen = false;
+  let weakShown = PART;
   let paste = BLANK;
 
   const set = (patch) => { paste = Object.freeze({ ...paste, ...patch }); ctx.redraw(); };
@@ -48,11 +50,13 @@ export function createTodayTab(ctx) {
       const { topics, error, drafts } = ctx.data();
       if (error) return failedView(error);
       if (!topics) return loadingView();
-      return boardView(ctx.board(), { ...ctx.ui(), shown, drafts: drafts?.drafts });
+      return boardView(ctx.board(), { ...ctx.ui(), shown, weakOpen, weakShown, drafts: drafts?.drafts });
     },
     extra: () => (ctx.data().topics ? pasteView({ ...paste, found: found() }, ctx.ui()) : ''),
     click(act, el) {
       if (act === 'more') { shown += PART; ctx.redraw(); return true; }
+      if (act === 'weak') { weakOpen = !weakOpen; ctx.redraw(); return true; }
+      if (act === 'more-weak') { weakShown += PART; ctx.redraw(); return true; }
       return false;
     },
     input(el) {
@@ -68,6 +72,6 @@ export function createTodayTab(ctx) {
       return true;
     },
     /** "Read its news first" on Trending: the link is filled in for him to check before he presses. */
-    fill(url) { paste = Object.freeze({ ...BLANK, url }); shown = PART; },
+    fill(url) { paste = Object.freeze({ ...BLANK, url }); shown = FIRST; },
   });
 }
