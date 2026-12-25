@@ -1,0 +1,126 @@
+// The compositor: WebGL2, no library. The same file runs in the render's private browser and in the Edit page.
+//
+// createCompositor(canvas, { width, height }) -> {      the size every frame is drawn at; throws without WebGL2
+//   info,                                  { renderer, software }  software: the chip is emulated, keep moments low
+//   load(part) -> Promise,                 a part of planFootage
+//   draw(k, sources, { moments }),         part frame k (0 .. frames-1) on the canvas -> { moments } it was drawn at
+//   read(into),                            the pixels just drawn, RGBA, top row first (into: width*height*4 bytes)
+//   isLost(),                              the graphics chip went away
+//   close() }
+//
+// sources = { a, b? } for the roles in part.inputs. A source is { data, width, height } (raw RGBA, top row first) or a
+// video element or an ImageBitmap (live preview). The source frame for part frame k is sourceFrame(part, role, k) in
+// core/frames.js: held frames are the caller's job, it hands in the same picture again.
+import { FRAGMENT, VERTEX } from './shader.js';
+import { frameState } from './state.js';
+
+const CONTEXT = { alpha: false, antialias: false, depth: false, stencil: false, preserveDrawingBuffer: true, powerPreference: 'high-performance' };
+const UNIFORMS = ['uA', 'uB', 'uSize', 'uN', 'uSharp', 'uFringed', 'uJitter', 'uView', 'uFringe', 'uAxis', 'uFinish'];
+const EMULATED = /swiftshader|llvmpipe|basic render|software/i;
+
+function build(gl) {
+  const program = gl.createProgram();
+  const shaders = [[gl.VERTEX_SHADER, VERTEX], [gl.FRAGMENT_SHADER, FRAGMENT]].map(([type, source]) => {
+    const shader = gl.createShader(type);
+    gl.shaderSource(shader, source);
+    gl.compileShader(shader);
+    gl.attachShader(program, shader);
+    return shader;
+  });
+  gl.linkProgram(program);
+  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+    throw new Error(`The effects shader did not build: ${[...shaders.map((s) => gl.getShaderInfoLog(s)), gl.getProgramInfoLog(program)].join(' ')}`);
+  }
+  return { program, at: Object.fromEntries(UNIFORMS.map((name) => [name, gl.getUniformLocation(program, name)])) };
+}
+
+function emptyTexture(gl) {
+  const texture = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, texture);
+  for (const [name, value] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) {
+    gl.texParameteri(gl.TEXTURE_2D, name, value);
+  }
+  return texture;
+}
+
+function upload(gl, texture, source) {
+  gl.bindTexture(gl.TEXTURE_2D, texture);
+  if (!source.data) {
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
+    return;
+  }
+  const { data, width, height } = source;
+  if (data.length !== width * height * 4) throw new Error(`A picture has ${data.length} bytes, not ${width * height * 4}.`);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, data);
+}
+
+export function createCompositor(canvas, { width, height }) {
+  const gl = canvas.getContext('webgl2', CONTEXT);
+  if (!gl) throw new Error('This computer has no usable graphics for the effects.');
+  Object.assign(canvas, { width, height });
+  gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE); // the bytes as they are
+  const { program, at } = build(gl);
+  const textures = { a: emptyTexture(gl), b: emptyTexture(gl) };
+  const debug = gl.getExtension('WEBGL_debug_renderer_info');
+  const renderer = String(gl.getParameter(debug ? debug.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
+  let part = null;
+
+  const alive = () => { if (gl.isContextLost()) throw new Error('The graphics chip was lost.'); };
+
+  return {
+    info: Object.freeze({ renderer, software: EMULATED.test(renderer) }),
+
+    async load(next) {
+      alive();
+      if (next?.scene?.v !== 1) throw new Error('This part was planned by another version of the effects.');
+      part = next;
+    },
+
+    draw(k, sources, { moments = part.moments } = {}) {
+      alive();
+      const roles = Object.keys(part.inputs);
+      const missing = roles.filter((role) => !sources[role]);
+      if (missing.length) throw new Error(`No picture for ${missing.join(' and ')}.`);
+      roles.forEach((role, unit) => {
+        gl.activeTexture(gl.TEXTURE0 + unit);
+        upload(gl, textures[role], sources[role]);
+      });
+      const state = frameState(part.scene, k, { width, height, max: moments });
+      gl.viewport(0, 0, width, height);
+      gl.useProgram(program);
+      gl.uniform1i(at.uA, 0);
+      gl.uniform1i(at.uB, roles.length > 1 ? 1 : 0);
+      gl.uniform2f(at.uSize, width, height);
+      gl.uniform1i(at.uN, state.n);
+      gl.uniform1i(at.uSharp, state.sharp);
+      gl.uniform1i(at.uFringed, state.fringe.some((v) => v !== 0));
+      gl.uniform1i(at.uJitter, state.jitter);
+      gl.uniform4fv(at.uView, state.views);
+      gl.uniform4fv(at.uFringe, state.fringe);
+      gl.uniform2fv(at.uAxis, part.scene.join?.axis ?? [0, 0]);
+      gl.uniform3f(at.uFinish, state.grain, state.dither ? 1 : 0, state.seed);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      return { moments: state.n };
+    },
+
+    read(into = new Uint8Array(width * height * 4)) {
+      alive();
+      gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, into); // bottom row first: turned over in place
+      const row = width * 4;
+      const spare = new Uint8Array(row);
+      for (let top = 0, low = (height - 1) * row; top < low; top += row, low -= row) {
+        spare.set(into.subarray(top, top + row));
+        into.copyWithin(top, low, low + row);
+        into.set(spare, low);
+      }
+      return into;
+    },
+
+    isLost: () => gl.isContextLost(),
+
+    close() {
+      Object.values(textures).forEach((texture) => gl.deleteTexture(texture));
+      gl.deleteProgram(program);
+    },
+  };
+}
