@@ -6,7 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const TEMPLATE_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'templates');
-export const TEMPLATES = Object.freeze(['scene', 'hero3d', 'savecard', 'cursordemo', 'loopend', 'repair3d']);
+export const TEMPLATES = Object.freeze(['scene', 'hero3d', 'savecard', 'cursordemo', 'loopend', 'repair3d', 'compare3d', 'gauge3d', 'model3d']);
 const ID = /^[A-Za-z0-9_-]{1,64}$/;
 
 /** the text of template `name` for beat `beatId`; loopTo = the scene id (file name without .js, inside scenes/) that loopend replays */

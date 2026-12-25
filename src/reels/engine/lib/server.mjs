@@ -1,5 +1,5 @@
 // server.mjs - tiny static server on 127.0.0.1 that maps virtual paths to the engine page, vendor three, fonts, cached assets and the reel folder.
-//   /engine/*  runner/page     /vendor/*  three r186     /assets/fonts/*  bundled OFL fonts     /assets/muse/*  cleaned presenter rig
+//   /engine/*  runner/page     /models/*  CC0 glTF models (assets/models-cc0)     /vendor/*  three r186     /assets/fonts/*  bundled OFL fonts     /assets/muse/*  cleaned presenter rig
 //   /reel/*    the spec's folder (scene modules)         /assets/<key>    spec.assets[key]      /spec.json  /mouth.json  generated
 // Containment (F3): GET/HEAD only, Host must be 127.0.0.1:<port>, one percent-decode (bad escape / NUL = 400, any backslash = 403), every served file must be inside its
 // root by path AND by real path (junctions), assets and the mouth file are checked once at start, any handler throw = 500 (never a crash).
@@ -7,13 +7,13 @@
 import fs from 'node:fs/promises';
 import http from 'node:http';
 import path from 'node:path';
-import { PAGE_DIR, VENDOR_DIR, FONTS_SRC, FONT_MAP, MUSE_RIG_JS, OUT_DIR } from './paths.mjs';
+import { PAGE_DIR, VENDOR_DIR, MODELS_DIR, FONTS_SRC, FONT_MAP, MUSE_RIG_JS, OUT_DIR } from './paths.mjs';
 import { patchRig } from './rigpatch.mjs';
 import { checkSpecPaths, formatIssue, isInside, isObject, outsideReason } from './specpaths.mjs';
 import { EngineError } from './result.mjs';
 
 const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.png': 'image/png',
-  '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.ttf': 'font/ttf', '.hdr': 'application/octet-stream', '.svg': 'image/svg+xml', '.wasm': 'application/wasm' };
+  '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.ttf': 'font/ttf', '.hdr': 'application/octet-stream', '.svg': 'image/svg+xml', '.wasm': 'application/wasm', '.gltf': 'model/gltf+json', '.bin': 'application/octet-stream' };
 
 // 'unsafe-inline' is needed by the page itself (inline import map, style= attributes). Scene code already runs as same-origin script, so the CSP is about egress, not XSS:
 // 'self' = this server only (127.0.0.1:<this port>), so fetch / WebSocket / img / beacon to any other host or port (also the app's API on another port) is refused.
@@ -74,6 +74,7 @@ export async function startServer({ S, pageSpec, cache, mouthFile, rigFile = MUS
     let rel;
     if ((rel = m('/engine/')) !== null) return under(PAGE_DIR, rel);
     if ((rel = m('/vendor/')) !== null) return under(VENDOR_DIR, rel);
+    if ((rel = m('/models/')) !== null) return under(MODELS_DIR, rel);                 // the CC0 models of the model3d shot: data, read-only, contained like /vendor/
     if ((rel = m('/reel/')) !== null) return under(S.dir, rel);
     if ((rel = m('/assets/fonts/')) !== null) return Object.hasOwn(FONT_MAP, rel) ? file(send, path.join(FONTS_SRC, FONT_MAP[rel])) : send(404, 'font not bundled');
     if ((rel = m('/assets/muse/')) !== null) return under(cache.muse, rel);

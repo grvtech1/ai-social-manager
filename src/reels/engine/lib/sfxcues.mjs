@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import { BAR_V2 } from '../bar-v2.mjs';
 import { resolveSlots } from './spec.mjs';
 import { isRepairBeat, contactIndex } from './repair-seat.mjs';
+import { objectOf, stopIndex } from './object-stop.mjs';
 
 const X = BAR_V2.sfx;
 export const BEDS = new Set(['typing', 'riser', 'riser_short', 'swell', 'scan', 'engine', 'sting']);
@@ -28,8 +29,8 @@ export function specEvents(S) {
   const ev = [], beats = S.raw.beats || [];
   beats.forEach((b) => {
     if (b.a > 1e-6) ev.push({ t: b.a, kind: 'beat', sfx: DEFAULT_SFX.beat, lvl: -14 });
-    const pinAt = b.events?.length && isRepairBeat(S, b) ? contactIndex(S, b) : -1;                  // a repair3d beat: its contact sound is pinned and named, so no neighbour can collapse it
-    (b.events || []).forEach((t, i) => ev.push({ t, kind: 'event', sfx: DEFAULT_SFX.event, lvl: X.defaultLvl, ...(i === pinAt ? { id: `${b.id}-contact`, pin: true } : {}) }));
+    const [pinAt, pinId] = !b.events?.length ? [-1] : isRepairBeat(S, b) ? [contactIndex(S, b), 'contact'] : objectOf(S, b) ? [stopIndex(S, b), 'stop'] : [-1];      // a repair3d contact, a compare3d / gauge3d stop: pinned and named, so no neighbour can collapse it
+    (b.events || []).forEach((t, i) => ev.push({ t, kind: 'event', sfx: DEFAULT_SFX.event, lvl: X.defaultLvl, ...(i === pinAt ? { id: `${b.id}-${pinId}`, pin: true } : {}) }));
     (b.chips || []).forEach((c) => { if (typeof c.at === 'number') ev.push({ t: c.at, kind: 'chip', sfx: DEFAULT_SFX.chip, lvl: X.defaultLvl }); });
   });
   resolveSlots(S).forEach((s) => { if (typeof s.t === 'number') ev.push({ t: s.t, kind: 'slot', sfx: DEFAULT_SFX.slot, lvl: X.defaultLvl }); });

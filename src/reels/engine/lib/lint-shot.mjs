@@ -1,6 +1,6 @@
 // lint-shot.mjs - the lint of a SHOT (isShotSpec in lib/shot-profile.mjs): a small rule set in place of the reel's chapter / pose / headline / pacing rules, which would all fail a
 // one-beat camera shot. lintSpec calls it after the shared prelude (spec shapes, v1.3 enums, fps / duration, has beats) and passes the prelude's findings in; the result is those
-// plus its own. Codes: SHOT-SIZE | SHOT-FPS | SHOT-DUR | SHOT-THEME | SHOT-SCENE | SHOT-PARAMS | SHOT-SEAT | SHOT-CONTACT, and the reel codes SPEC / ORDER / GAP / PLACEHOLDER / SCENE / EVENT for the rules
+// plus its own. Codes: SHOT-SIZE | SHOT-FPS | SHOT-DUR | SHOT-THEME | SHOT-SCENE | SHOT-PARAMS | SHOT-SEAT | SHOT-CONTACT | SHOT-OBJECT | SHOT-STOP, and the reel codes SPEC / ORDER / GAP / PLACEHOLDER / SCENE / EVENT for the rules
 // a shot shares with a reel. Numbers: ../bar-shot.mjs. Pure apart from reading the scene file.
 import fs from 'node:fs';
 import { BAR, BUILTIN_SCENES } from '../bar.mjs';
@@ -9,6 +9,8 @@ import { specFps, specDuration } from './spec.mjs';
 import { matchesShotTemplate } from './shot-profile.mjs';
 import { isObject } from './specpaths.mjs';
 import { seatOf, lintContact } from './repair-seat.mjs';
+import { lintObject } from './object-stop.mjs';
+import { OBJECT_IDS } from './object-pick.mjs';
 
 const BEAT_ID = /^[A-Za-z0-9_-]{1,64}$/;                 // the name rule of lib/lint.mjs: beat ids end up in file names
 const COLOR = /^#[0-9a-fA-F]{6}$/;                        // templates/repair3d.js:83
@@ -35,7 +37,7 @@ function lintTiming(S, b, E) {
   else events.forEach((t) => { if (!(t > b.a && t < b.b)) E('EVENT', `beat ${id}: event time ${t} is outside (${b.a}, ${b.b})`, id); });
 }
 
-/** the template name of the beat's scene ('hero3d' | 'repair3d'), or null after reporting why not */
+/** the template name of the beat's scene, or null after reporting why not */
 function lintScene(S, b, E) {
   const id = b.id, scenes = S.raw.scenes || {}, file = scenes[b.scene];
   const fail = (code, msg) => { E(code, `beat ${id}: ${msg}`, id); return null; };
@@ -43,7 +45,7 @@ function lintScene(S, b, E) {
   if (!file) return fail('SCENE', `unknown scene "${b.scene}" (spec.scenes has ${Object.keys(scenes).join(', ') || 'none'})`);
   if (typeof file !== 'string') return fail('SCENE', `scene "${b.scene}" must be a file path (a string), got ${JSON.stringify(file)}`);
   if (!fs.existsSync(S.rel(file))) return fail('SCENE', `scene "${b.scene}" file missing: ${file}`);
-  return matchesShotTemplate(read(S.rel(file))) ?? fail('SHOT-SCENE', `scene ${file} is not the hero3d or repair3d template as it ships: a shot runs a template unchanged (scene code runs in the browser)`);
+  return matchesShotTemplate(read(S.rel(file))) ?? fail('SHOT-SCENE', `scene ${file} is not the hero3d, repair3d, compare3d, gauge3d or model3d template as it ships: a shot runs a template unchanged (scene code runs in the browser)`);
 }
 
 function lintParams(S, b, tpl, E) {
@@ -54,6 +56,9 @@ function lintParams(S, b, tpl, E) {
   const seat = seatOf(b);
   if (tpl === 'repair3d' && !(typeof seat === 'number' && seat > b.a && seat < b.b)) bad(`repair3d needs params.seatT (or one event) strictly inside the beat (${b.a}, ${b.b}), got ${JSON.stringify(seat ?? null)}`);
   if (tpl === 'repair3d') lintContact(S, b, E);             // the contact rules (SHOT-SEAT, SHOT-CONTACT) are shared with the reel lint and the cue bridge: lib/repair-seat.mjs
+  if (tpl === 'model3d' && !(typeof p.object === 'string' && OBJECT_IDS.includes(p.object))) bad(`model3d needs params.object = one of the models of assets/models-cc0 (${OBJECT_IDS.join(', ')}), got ${JSON.stringify(p.object ?? null)}`);
+  if (tpl === 'model3d' && p.bg !== undefined && p.bg !== 'paper' && p.bg !== 'white') bad(`params.bg must be "paper" or "white", got ${JSON.stringify(p.bg)}`);
+  if (tpl === 'compare3d' || tpl === 'gauge3d') lintObject(S, b, tpl, E);          // value + unit + source, and the stop (SHOT-OBJECT, SHOT-STOP): lib/object-stop.mjs
 }
 
 /** S is a shot; prelude = { errors, warnings, stats } found so far. -> { errors, warnings, stats } with the shot findings added and stats.profile 'shot' (new objects) */
