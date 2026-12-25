@@ -57,7 +57,13 @@ test('Picture posts: list, post, approve, post with a question first, reject, dr
       assert.equal(await page.evalJs('document.querySelector(".videos-link")?.getAttribute("aria-current")'), 'page', 'Videos is marked: Pictures belongs under it');
       assert.equal(await page.evalJs('document.querySelectorAll(".nav a").length'), 4);
       for (const h of await page.evalJs('[...document.querySelectorAll(".pic-page a, .pic-page button")].map((e) => e.getBoundingClientRect().height)')) assert.ok(h >= (width === 390 ? 44 : 40), `target ${h}`);
-      await page.guards(width);
+      // the name keeps its room: on a phone the button stands under the words, not beside them
+      for (const w of width === 390 ? [320, 390] : [width]) {
+        await page.size(w);
+        const rows = await page.evalJs('[...document.querySelectorAll(".pic-row")].map((r) => { const n = r.querySelector(".pic-name").getBoundingClientRect(); const g = r.querySelector(".pic-go")?.getBoundingClientRect(); return [Math.round(n.width), Boolean(g) && g.left < n.right && g.right > n.left && g.top < n.bottom && g.bottom > n.top]; })');
+        for (const [wide, covered] of rows) assert.ok(wide >= 150 && !covered, `the name is ${wide} px wide at ${w} px${covered ? ', under the button' : ''}`);
+        await page.guards(w);
+      }
       await shot(`pictures-list-${width}`);
       assert.equal(writes(), 0);
     });

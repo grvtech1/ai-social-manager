@@ -23,7 +23,7 @@
 .vc .chip { background: var(--well); color: var(--ink2); }
 .vc .chip.ok { background: var(--ok-bg); color: var(--green); }
 /* posted is stamped in ink, as on the planner */
-.posted .chip.ok { border: 2px solid currentColor; background: var(--card); text-transform: uppercase; transform: rotate(-2deg); -webkit-mask: url('/v5/look/ink.webp') 0 0 / 180px; mask: url('/v5/look/ink.webp') 0 0 / 180px; }
+.posted .chip.ok { border: 2px solid currentColor; background: var(--card); color: color-mix(in srgb, var(--green) 80%, var(--ink)); text-transform: uppercase; transform: rotate(-2deg); -webkit-mask: url('/v5/look/ink.webp') 0 0 / 180px; mask: url('/v5/look/ink.webp') 0 0 / 180px; }
 .vc .chip.warn { background: var(--warn-bg); color: var(--warn-ink); }
 .vc .chip.bad { background: var(--red-bg); color: var(--red); }
 .vc .chip.run { background: var(--run-bg); color: var(--link); }
