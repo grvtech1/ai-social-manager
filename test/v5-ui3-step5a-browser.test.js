@@ -76,9 +76,10 @@ test('UI3 step 5a: Videos, Home "Later", Results and Settings', { skip, timeout:
         await click(page, '[data-compare]');
         assert.equal(await focused(page), 'h3#res-compare-title');
         assert.ok(await inView(page, '#res-compare-title'));
-        assert.ok(await count(page, '.res-table') >= 1);
+        await page.wait('document.querySelector("#res-compare .res-table") !== null'); // the numbers at the same age come from the server
         await shot(`step5a-results-compare-${width}`);
-        await click(page, '#res-compare [data-unpick]');
+        await click(page, '#res-compare [data-compare-close]'); // the two picks stay; Clear on their bar takes them away
+        await click(page, '#res-pick-bar [data-unpick]');
         assert.equal(await focused(page), 'h2#res-all-title');
         assert.equal(await count(page, '.res-table'), 0);
         assert.equal(await count(page, '[data-pick]:disabled'), 0);

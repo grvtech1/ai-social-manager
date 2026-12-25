@@ -91,7 +91,10 @@ test('a phone follows the same rule as the other publish routes', () => {
 });
 
 test('ordinary Publish routes never carry the permission, whatever the request says', async () => {
-  for (const [route, body] of [['publish-facebook', { confirm: true, sendAgain: { sentAt: FIRST } }], ['publish-all', {}]]) {
+  clearJobs();
+  assert.equal((await call('POST', `/api/image-posts/${post.id}/publish-facebook`, { confirm: true, sendAgain: { sentAt: FIRST } })).status, 422, 'a field the route does not know is refused');
+  assert.equal(jobs().filter((j) => j.status === 'queued').length, 0, 'and nothing is queued');
+  for (const [route, body] of [['publish-facebook', {}], ['publish-all', {}]]) {
     clearJobs();
     assert.equal((await call('POST', `/api/image-posts/${post.id}/${route}`, body)).status, 202, route);
     const queued = jobs().filter((j) => j.status === 'queued');
