@@ -44,7 +44,9 @@ test('the chip tells the truth in each state; a failure has Retry only when it c
   assert.match(chip({ key: 'failed', retry: true, n: 3 }), /Could not save 3 changes\. They are not kept\./);
   assert.doesNotMatch(chip({ key: 'failed', retry: false, n: 2 }), /data-retry/);
   assert.match(chip({ key: 'stepFailed', retry: false }), /That step did not work\. Your draft is as it was\./);
-  for (const key of ['saving', 'draft', 'video', 'stale', 'unsure']) assert.doesNotMatch(chip({ key, retry: false }), /data-retry|data-dismiss/, key);
+  for (const key of ['saving', 'draft', 'video', 'stale']) assert.doesNotMatch(chip({ key, retry: false }), /data-retry|data-dismiss/, key);
+  assert.doesNotMatch(chip({ key: 'unsure', retry: false }), /data-retry/, 'unsure: nothing to resend');
+  assert.match(chip({ key: 'unsure', retry: false }), /data-dismiss/, 'unsure can be dismissed once he has read it');
   noStyle(failed);
 });
 

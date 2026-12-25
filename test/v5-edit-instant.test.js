@@ -150,7 +150,7 @@ test('Next: Post pressed while cuts are pending applies after they are saved, on
   assert.deepEqual(p.writes.map((w) => w.body.rev), [2, 3]);
 });
 
-test('the page asks before it is left only while a change has not reached the server', async (t) => {
+test('the page asks before it is left while a change is on its way, failed or not confirmed', async (t) => {
   const p = await open(t);
   assert.equal(p.leave(), false, 'nothing waiting');
   p.hold();
@@ -160,7 +160,9 @@ test('the page asks before it is left only while a change has not reached the se
   assert.equal(p.leave(), false, 'saved');
   p.refuseWrites(422, { code: 'validation_failed', message: 'x' });
   await p.click(word(5));
-  assert.equal(p.leave(), false, 'refused: the server has answered');
+  assert.equal(p.leave(), true, 'refused: the change is not saved and is still on the screen, so the page still asks');
+  await p.click({ dismiss: '' });
+  assert.equal(p.leave(), false, 'dismissed: he has read it');
 });
 
 test('the status chip shows Saving while a cut waits, and the live region does not say it', async (t) => {

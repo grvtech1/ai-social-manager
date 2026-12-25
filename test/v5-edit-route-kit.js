@@ -25,6 +25,7 @@ export function place(name = '') {
     addEventListener: (type, fn) => { listeners = [...listeners, { type, fn }]; },
     emit: (type, ev) => { for (const l of listeners.filter((x) => x.type === type)) l.fn(ev); },
     contains: () => false, focus() { node.focusCount += 1; globalThis.document.activeElement = node; }, setAttribute(k, v) { node.attrs[k] = String(v); }, removeAttribute(k) { delete node.attrs[k]; },
+    removeEventListener: (type, fn) => { listeners = listeners.filter((l) => l.type !== type || l.fn !== fn); },
     getAttribute: (k) => node.attrs[k] ?? null, scrollIntoView() {}, querySelector: () => null, closest: () => null,
   };
   return node;
@@ -145,6 +146,8 @@ export async function open(t, over = {}) {
   return {
     ...app,
     video,
+    /** The page goes away (the route's cleanup): what was queued is still sent, nothing is drawn. */
+    unmount: stop,
     places,
     /** What a slot of the page holds now (the markup the route drew into it), or the whole page when no slot is given. */
     shown: (sel) => (sel ? places.get(sel)?.innerHTML ?? '' : view.innerHTML),

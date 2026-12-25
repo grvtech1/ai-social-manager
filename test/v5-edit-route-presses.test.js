@@ -81,7 +81,7 @@ async function open(t, over = {}) {
   const app = server(over);
   const saved = { document: globalThis.document, window: globalThis.window, fetch: globalThis.fetch };
   globalThis.document = { activeElement: null, body: {}, querySelector: () => ({ content: 't' }), addEventListener: keys.addEventListener, createElement: () => place() };
-  globalThis.window = { addEventListener() {}, location: { hash: '' } };
+  globalThis.window = { addEventListener() {}, removeEventListener() {}, location: { hash: '' } };
   globalThis.fetch = app.fetch;
   const { mount } = await import('../public/v5/features/edit/edit.route.js');
   const stop = await mount(view, { rest: [ID] });

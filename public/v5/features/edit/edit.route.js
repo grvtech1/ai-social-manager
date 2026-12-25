@@ -21,6 +21,10 @@ import { createWriteGuard, lostReply } from '../../core/write-guard.js';
 import { createQueue, editPresses } from './edit.queue.js';
 import { entryOf, addPending, dropPending, hasPending, replay } from './pending.model.js';
 import { diffDocView, applyOps } from './doc.patch.js';
+import { leaveDialogView } from './leave-dialog.view.js';
+import { guardUnsaved } from '../record/leave.js';
+import { askLeave } from '../calendar/draft.js';
+import { leaveGuard } from '../../../v2/core/leave-guard.js';
 import { docView } from './doc.view.js';
 import { timelineView } from './timeline.view.js';
 import { insertPanelView } from './insert-panel.view.js';
@@ -67,7 +71,7 @@ export async function mount(view, route) {
   let waiting = 0; // changes asked for and not settled: the page asks before it is left while there is one
   let ui = { tab: 'all', sel: null, focusLine: null, anchor: null, offer: null, docError: '', headError: '', saving: false, cleanupBusy: false, unchanged: false,
     nextStep: 'edit', nextBusy: false, resetBusy: false, staleWords: false, peaks: null, playing: false, upBusy: false, upSay: '', upBad: false, upConsent: false, win: IDLE,
-    fails: [], unsure: false, resetAsk: false, damaged: null, damagedError: '' };
+    fails: [], unsure: false, resetAsk: false, leaveAsk: false, damaged: null, damagedError: '' };
   const set = (patch) => { ui = { ...ui, ...patch }; };
   // A step that throws (even while drawing) shows in the head and the steps after it still run.
   const queue = createQueue((err) => {
@@ -117,8 +121,8 @@ export async function mount(view, route) {
   const drawBands = () => into('#e-bands', bandsView({ staleWords: ui.staleWords || doc.stale, staleVersion: s.draft.stale, editExists: s.editExists, renderBlock: s.renderBlock, resetBusy: ui.resetBusy }));
   // The Reset question is a native <dialog> opened with showModal(); it is drawn only when it opens or closes (drawing the page again would close it).
   const drawDialog = () => {
-    into('#e-dialog', ui.resetAsk ? resetDialogView({ loss: ui.damaged ? null : lossOf(s?.draft?.history) }) : html``);
-    const box = $('#e-reset-dialog');
+    into('#e-dialog', ui.leaveAsk ? leaveDialogView() : ui.resetAsk ? resetDialogView({ loss: ui.damaged ? null : lossOf(s?.draft?.history) }) : html``);
+    const box = $('#e-leave-dialog') ?? $('#e-reset-dialog');
     if (box && !box.open) box.showModal?.();
   };
   // A saved draft the server cannot read: the page offers Reset (behind the same question) instead of a dead end.
@@ -271,11 +275,11 @@ export async function mount(view, route) {
   // first; a refusal because his words changed; a step that is not a change); `step` marks what is not a change (Next: Post, cleanup).
   const fail = (f) => set({ fails: [...ui.fails, f] });
   const readAgain = () => calls.editor(id).then(applyDraft).catch(() => {});
-  function run(task, { onError, retry = true } = {}) {
+  function run(task, { onError, retry = true, words = null } = {}) {
     waiting += 1;
     return queue.add(async () => {
-      if (!here()) return;
-      set({ saving: true, docError: '', headError: '' }); drawTop();
+      // The page may be gone (he chose Leave anyway): the change is still sent; only the drawing and the messages need the page.
+      if (here()) { set({ saving: true, docError: '', headError: '' }); drawTop(); }
       try {
         await task();
       } catch (err) {
@@ -295,7 +299,7 @@ export async function mount(view, route) {
         }
         if (onError?.(err)) { fail({ task: null, step: true }); return; }
         set({ docError: fmt(E.failed, { why: why(err) }) });
-        fail({ task: retry && !wordsChanged ? task : null, step: wordsChanged });
+        fail({ task: retry && !wordsChanged ? task : null, step: wordsChanged, words });
       } finally {
         if (here()) { set({ saving: false }); drawEdit(); }
       }
@@ -311,11 +315,14 @@ export async function mount(view, route) {
   };
   const lineActions = createLineActions({getState:()=>s,select:$,request:(step,body)=>calls.lineAction(id,step,body),
     save:(draft)=>applyDraft(draft),queue:task=>run(task),stopMain:()=>player?.stop(),signal:stop.signal,root:view});
-  const send = (command, after) => (blocked() ? undefined : run(async () => { applyDraft(await calls.command(id, s.draft.rev, command)); after?.(); }));
+  // A fixed command (a look, a speed, a caption style) sent again later could undo a newer choice: no Retry for it.
+  const send = (command, after) => (blocked() ? undefined : run(async () => { applyDraft(await calls.command(id, s.draft.rev, command)); after?.(); }, { retry: false }));
   // A word click is worked out at once on what the screen shows (the server's document and the cuts waiting). A cut or a restore shows at once and is sent in its
   // turn on the newest rev; its answer replaces the prediction. Refused, or no reply: only its own prediction goes, and the screen is what the server holds.
+  const failedCuts = new WeakSet(); // cuts whose answer was a refusal or never came: an Undo pressed right after one of them has nothing of its own to undo
   function sendCut(command) {
     const entry = entryOf(command);
+    const words = new Set(command.ranges.flatMap((r) => Array.from({ length: r.lastWord - r.firstWord + 1 }, (_, k) => r.firstWord + k)));
     set({ offer: null, docError: '' });
     pending = addPending(pending, entry); showPending(); drawShown();
     return run(async () => {
@@ -324,11 +331,14 @@ export async function mount(view, route) {
         const draft = await calls.command(id, s.draft.rev, command);
         pending = dropPending(pending, entry);
         applyDraft(draft);
+        // saved: an older failure on the same words is out of date now, and Retry must never put it back over this one
+        set({ fails: ui.fails.filter((f) => !f.words || ![...f.words].some((i) => words.has(i))) });
       } catch (err) {
+        failedCuts.add(entry);
         pending = dropPending(pending, entry); showPending();
         throw err;
       }
-    });
+    }, { words });
   }
   const wordStep = (pick) => {
     if (blocked()) return;
@@ -349,7 +359,18 @@ export async function mount(view, route) {
     }, { onError: (err) => { set({ headError: why(err) }); return true; } })
       .finally(() => { if (here()) { set({ cleanupBusy: false }); drawHead(); } });
   };
-  const travel = (step) => blocked() || run(async () => { if (step === 'undo' ? s.draft.canUndo : s.draft.canRedo) applyDraft(await calls[step](id, s.draft.rev)); });
+  // Undo and Redo follow the cut that waits in front of them: if that cut is refused or its answer never comes, they do nothing (they would undo something older).
+  // They are order dependent: they get no Retry, and once one is saved the older failures cannot be sent again either.
+  const travel = (step) => {
+    if (blocked()) return;
+    const after = pending.at(-1) ?? null;
+    return run(async () => {
+      if (after && failedCuts.has(after)) { set({ headError: E.undoSkipped }); return; }
+      if (!(step === 'undo' ? s.draft.canUndo : s.draft.canRedo)) return;
+      applyDraft(await calls[step](id, s.draft.rev));
+      set({ fails: ui.fails.map((f) => ({ ...f, task: null })) });
+    }, { retry: false });
+  };
   // Reset takes away the draft's changes and its undo history, so it asks first (a native dialog that names the loss). Cancel is the default and sends nothing.
   const askReset = () => { if (ui.resetBusy) return; set({ resetAsk: true }); drawDialog(); };
   const stayReset = () => { set({ resetAsk: false }); drawDialog(); $('[data-reset]')?.focus(); };
@@ -379,11 +400,17 @@ export async function mount(view, route) {
     }
   }
   const reloadDamaged = () => { if (ui.resetBusy || !ui.damaged) return; set({ resetBusy: true }); return resetDamaged(); };
+  // The question when he leaves with a change not saved (the router's leave guard asks it). Stay keeps the page; Leave anyway goes, and what was queued is still sent.
+  const asker = askLeave();
+  const unsaved = () => waiting + ui.fails.length + (ui.unsure ? 1 : 0);
+  const mayLeave = () => { set({ leaveAsk: true, resetAsk: false }); drawDialog(); return asker.ask('leave'); };
+  const answerLeave = (yes) => { asker.answer(yes); set({ leaveAsk: false }); if (here()) drawDialog(); };
   const resetClick = (d) => {
     if ('reset' in d) askReset();
     else if (d.resetDo === 'cancel') stayReset();
     else if (d.resetDo === 'go') { if (allow('reset')) reset(); }
     else if ('reload' in d) { if (allow('reload')) reloadDamaged(); }
+    else if ('leaveDo' in d) answerLeave(d.leaveDo === 'go');
     else return false;
     return true;
   };
@@ -399,7 +426,7 @@ export async function mount(view, route) {
   };
   const dismissFailed = (button) => {
     const had = button && document.activeElement === button;
-    set({ fails: [] }); drawTop();
+    set({ fails: [], unsure: false }); drawTop();
     if (had) sensibleFocus();
   };
   // Preview this section: a few seconds of his edit from the focused sentence, asked in the queue's turn (after every
@@ -421,6 +448,8 @@ export async function mount(view, route) {
     set({ nextStep: 'edit', nextBusy: true }); drawHead();
     player?.stop(); lineActions.close();
     run(async () => {
+      // A change before this that failed, or whose answer never came, is not in the draft: nothing is applied over it. The chip keeps Retry and Dismiss.
+      if (ui.fails.length || ui.unsure) { set({ headError: E.nextBlocked }); return; }
       if (applyStep({ dirty: s.draft.dirty, approved: s.approved, scheduled: s.scheduled, confirmed }) === 'warn') { set({ nextStep: 'warn' }); return; }
       await calls.apply(id, s.draft.rev);
       if (here()) window.location.hash = `#/post/${encodeURIComponent(id)}`;
@@ -549,11 +578,14 @@ export async function mount(view, route) {
   }, { signal: stop.signal });
 
   // Esc closes a modal dialog by itself; the question is answered "Cancel" instead, so the page and the dialog agree (as on the Record screen).
-  view.addEventListener('cancel', (ev) => { if (ev.target.id === 'e-reset-dialog') { ev.preventDefault(); stayReset(); } }, { signal: stop.signal, capture: true });
+  view.addEventListener('cancel', (ev) => {
+    if (ev.target.id === 'e-reset-dialog') { ev.preventDefault(); stayReset(); }
+    if (ev.target.id === 'e-leave-dialog') { ev.preventDefault(); answerLeave(false); }
+  }, { signal: stop.signal, capture: true });
 
   // ---- keys: Up/Down move between sentences, Space plays (unless a word or button has focus), Ctrl+Z undo, Ctrl+Shift+Z redo ----
   document.addEventListener('keydown', (ev) => {
-    if (!here() || !doc || ev.isComposing || ev.altKey || ui.resetAsk) return; // behind the open Reset question no key acts
+    if (!here() || !doc || ev.isComposing || ev.altKey || ui.resetAsk || ui.leaveAsk) return; // behind the open Reset question no key acts
     if (ev.key === 'Escape' && ui.nextStep === 'warn') { ev.preventDefault(); keepEditing(); return; }
     if (ev.target.closest?.('input, textarea, select, [contenteditable="true"]')) return;
     const ctrl = ev.ctrlKey || ev.metaKey;
@@ -574,8 +606,8 @@ export async function mount(view, route) {
     }
   }, { signal: stop.signal });
 
-  // The page asks before it is left only while a change has not reached the server.
-  window.addEventListener('beforeunload', (ev) => { if (waiting > 0) { ev.preventDefault(); ev.returnValue = ''; } }, { signal: stop.signal });
+  // The page asks before it is left (in the app: the router's leave question; closing the tab: the browser's) while a change is on its way, failed, or not confirmed.
+  const unguard = guardUnsaved({ register: leaveGuard.set, count: unsaved, ask: mayLeave, win: window });
 
   // The cleanup goes back at once and the edit loads after: leaving mid-load must not draw into the next screen.
   view.innerHTML = STATE_PAGE;
@@ -589,5 +621,5 @@ export async function mount(view, route) {
   }).finally(() => {
     if (alive) view.removeAttribute('aria-busy');
   });
-  return () => { alive = false; player?.stop(); playerStop?.abort(); if (poll) clearInterval(poll); stop.abort(); };
+  return () => { alive = false; asker.answer(false); unguard(); player?.stop(); playerStop?.abort(); if (poll) clearInterval(poll); stop.abort(); };
 }
