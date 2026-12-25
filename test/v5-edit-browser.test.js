@@ -3,7 +3,7 @@
 // over a real small take file, one with no take, one waiting for its transcription.
 // Checks: cleanup waits for a click; no CSP violation or script error; no style attribute, no violet, no wrapped
 // button at 1440 and 1280; one column and nothing past the edge at 390; click a word (cut, keep), Shift+click a range,
-// "Leave out this sentence"; Undo clean up; keys (Up/Down, Ctrl+Z, Ctrl+Shift+Z, Space); Play; Next: Post applies and opens
+// "Leave out this sentence"; Undo clean up; keys (Up/Down, Ctrl+Z, Ctrl+Shift+Z, Space); Play; Next: Check applies and opens
 // Post; the no-take, waiting and renders-paused states; Space on a focused word cuts it; a Shift+click while a save is on
 // its way; a change from another window; a failed Reset; no AI pass after his Reset ("Clean up my recording"); Next on an approved
 // video waits for the queue and asks; the upload needs his "This is me" tick; Preview this section (answers stubbed, no
@@ -315,7 +315,7 @@ describe('v5 Edit in the browser', { skip }, () => {
       assert.equal(await evalJs('document.querySelector("h1").textContent'), 'Your edit is ready');
       assert.match(await evalJs('document.querySelector(".ehead .line").textContent'), /^Cut 2 words\. Pauses, sound and captions are already handled when the video is made\./);
       assert.equal(await evalJs(isCut(umm)), true, 'the AI cut "umm"');
-      assert.deepEqual(await evalJs('[...document.querySelectorAll(".ehead .row .btn")].map((b) => b.textContent.trim())'), ['Undo', 'Redo', 'Undo clean up', `Play · ${await evalJs('document.querySelector("#e-play").textContent.trim().split("· ")[1]')}`, 'Next: Post']);
+      assert.deepEqual(await evalJs('[...document.querySelectorAll(".ehead .row .btn")].map((b) => b.textContent.trim())'), ['Undo', 'Redo', 'Undo clean up', `Play · ${await evalJs('document.querySelector("#e-play").textContent.trim().split("· ")[1]')}`, 'Next: Check']);
       assert.equal(await evalJs('new Set([...document.querySelectorAll(".ehead .row .btn")].map((b) => Math.round(b.getBoundingClientRect().top))).size'), 1, 'the buttons in one row');
       assert.equal(await evalJs('new Set([".epv", ".edoc", ".eins"].map((s) => Math.round(document.querySelector(s).getBoundingClientRect().top))).size'), 1, 'three columns in one row');
       assert.equal(await evalJs('document.querySelectorAll("[style]").length'), 0, 'no style attribute anywhere');
@@ -541,17 +541,15 @@ describe('v5 Edit in the browser', { skip }, () => {
     assert.deepEqual(errors, []);
   });
 
-  it('Next: Post saves the edit as a new version and opens the Post screen', async () => {
+  it('Next: Check saves the edit as a new version and opens the Check screen (a changed video always needs a new look)', async () => {
     await openEdit(ids.apply);
     await clean();
     const before = await evalJs(`fetch("/api/content/${ids.apply}").then((r) => r.json()).then((j) => j.data.versions.length)`);
     await click('#e-next');
-    await wait(`location.hash === "#/post/${ids.apply}"`);
+    await wait(`location.hash === "#/review/${ids.apply}"`);
     const versions = await evalJs(`fetch("/api/content/${ids.apply}").then((r) => r.json()).then((j) => j.data.versions)`);
     assert.equal(versions.length, before + 1);
     assert.equal(versions[0].change_note, 'Editor draft applied');
-    await wait('document.querySelector(".to-edit") !== null');
-    assert.equal(await evalJs('document.querySelector(".to-edit").getAttribute("href")'), `#/edit/${ids.apply}`);
   });
 
   it('Tab to a word and Space cuts it: Space plays only when no button or link has focus', async () => {
@@ -594,7 +592,7 @@ describe('v5 Edit in the browser', { skip }, () => {
     assert.deepEqual(errors, []);
   });
 
-  it('an edit made on an older version: words are plain text, Undo clean up and Next: Post are off with the reason, Reset stays on', async () => {
+  it('an edit made on an older version: words are plain text, Undo clean up and Next are off with the reason, Reset stays on', async () => {
     await openEdit(ids.stale, 1440, 900, 'document.querySelector("[data-reset]") !== null');
     assert.deepEqual(await evalJs('[document.querySelectorAll(".tx .w").length > 0, document.querySelectorAll(".tx button.w").length]'), [true, 0]);
     assert.deepEqual(await evalJs('[document.getElementById("e-next").disabled, document.getElementById("e-cleanup").disabled, document.querySelector("[data-reset]").disabled]'), [true, true, false]);
@@ -867,7 +865,7 @@ describe('v5 Edit in the browser', { skip }, () => {
   const NOT_UPLOAD = 'document.getElementById("e-file") === null && document.getElementById("e-consent") === null && !document.body.innerText.includes("Upload your recording")';
   for (const [name, key, said, button, link] of [
     ['an AI voice video', 'aiVoice', /This voice is made from your text, so there are no recorded words to cut here\./, 'Open Script', '#/script/'],
-    ['a finished reel', 'finished', /This is a finished video from Stage or 3D\./, 'Open Post', '#/post/'],
+    ['a finished reel', 'finished', /This is a finished video from Stage or 3D\./, 'Next: Check', '#/review/'],
   ]) {
     it(`${name}: its own reason and a button to the right place, never "Upload your recording"`, async () => {
       for (const [width, height] of [[1440, 900], [390, 844]]) {

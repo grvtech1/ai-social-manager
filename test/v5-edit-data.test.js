@@ -3,7 +3,7 @@
 // approval and scheduled posts, the render block, explicit recording cleanup, the captions choice and the chips.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { screenState, withDraft, applyStep, readiness, captionChoice } from '../public/v5/features/edit/edit.data.js';
+import { screenState, withDraft, applyStep, nextTarget, readiness, captionChoice } from '../public/v5/features/edit/edit.data.js';
 import { platformRows } from '../public/v5/features/post/post.model.js';
 import { PKG, TAKE, TAKE_ID, WORDS, deepFreeze } from './v5-edit-fixture.js';
 
@@ -116,6 +116,13 @@ test('approved and scheduled; the render block from the preflight disk check', (
   const blocked = screenState(answers({ preflight: { checks: [{ id: 'disk', level: 'block', message: 'Only 1.9 GB free on C:.' }] } }));
   assert.equal(blocked.renderBlock, 'Only 1.9 GB free on C:.');
   assert.equal(screenState(answers({ preflight: null })).renderBlock, '');
+});
+
+test('nextTarget: a changed video goes to Check; an unchanged one that was already approved goes straight to Post; an unchanged one that was not approved goes to Check', () => {
+  assert.equal(nextTarget({ dirty: true, approved: false }), 'check');
+  assert.equal(nextTarget({ dirty: true, approved: true }), 'check');
+  assert.equal(nextTarget({ dirty: false, approved: false }), 'check');
+  assert.equal(nextTarget({ dirty: false, approved: true }), 'post');
 });
 
 test('applyStep: a changed draft on an approved or scheduled video asks first; otherwise it goes', () => {

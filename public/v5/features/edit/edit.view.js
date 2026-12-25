@@ -58,7 +58,7 @@ export function editHeadView({ summary, cleanup, play = {}, next = {}, error = '
   const action = cleanup ? cleanupButton(cleanup, stale, reason) : '';
   const result = cleanup?.unchanged ? {} : cleanup?.canUndo ? cleanup.summary : null;
   const playBtn = html`<button type="button" class="btn" id="e-play"${play.off ? html` disabled` : ''}>${icon(play.playing ? 'pause' : 'play', { small: true })}${play.playing ? E.pause : play.label}</button>`;
-  const nextBtn = html`<button type="button" class="btn k" id="e-next"${finishedVideo ? html` aria-describedby="e-finished"` : ''}${next.busy || next.off || stale ? html` disabled` : ''}>${next.busy ? E.saving : E.next}${icon('arrow', { small: true })}</button>`;
+  const nextBtn = html`<button type="button" class="btn k" id="e-next"${finishedVideo ? html` aria-describedby="e-finished"` : ''}${next.busy || next.off || stale ? html` disabled` : ''}>${next.busy ? E.saving : next.to === 'post' ? E.nextPost : E.next}${icon('arrow', { small: true })}</button>`;
   return html`<section class="phead ehead"><div class="hl"><h1>${E.heading}</h1><p class="line" role="status">${result ? cleanupText(result) : summary}</p></div>
 <div class="acts"><div class="row">${travelButton('undo', E.undo, 'undo', stale || !canUndo)}${travelButton('redo', E.redo, 'redo', stale || !canRedo)}${action}${playBtn}${nextBtn}</div>${reason ? html`<p class="why" id="e-cleanup-why">${reason}</p>` : ''}${finishedVideo ? html`<p class="why" id="e-finished">${E.finishedVideo}</p>` : ''}${next.step === 'warn' ? confirmView(next.scheduled) : ''}${error ? html`<p class="say bad" role="alert">${error}</p>` : ''}</div></section>`;
 }
@@ -80,18 +80,18 @@ export function bandsView({ staleWords = false, staleVersion = false, editExists
 
 /** The pages of the kinds that have nothing to edit here (kind.model.js pageOf): the reason and a button to the place that does the job. */
 const KIND_PAGES = Object.freeze({
-  aiVoice: { text: E.kindAiVoice, to: (id) => `#/script/${encodeURIComponent(id)}`, label: E.toScript },
-  finishedReel: { text: E.kindFinished, to: (id) => `#/post/${encodeURIComponent(id)}`, label: E.toPost },
-  record: { text: E.kindLines, to: (id) => `#/record/${encodeURIComponent(id)}`, label: ENTRY.record },
-  unknown: { text: E.kindUnknown, to: () => '#/videos', label: E.back },
+  aiVoice: { text: E.kindAiVoice, to: (id) => `#/script/${encodeURIComponent(id)}`, label: () => E.toScript },
+  finishedReel: { text: E.kindFinished, to: (id, approved) => `#/${approved ? 'post' : 'review'}/${encodeURIComponent(id)}`, label: (approved) => (approved ? E.nextPost : E.next) },
+  record: { text: E.kindLines, to: (id) => `#/record/${encodeURIComponent(id)}`, label: () => ENTRY.record },
+  unknown: { text: E.kindUnknown, to: () => '#/videos', label: () => E.back },
 });
 
 /** The page for a state with no edit yet: a plain message and one visible action. `kind` = kind.model.js kindOf (a recording when not given). */
-export function statePageView({ mode, kind = 'recording', reason = '', busy = false, say = '', bad = false, consent = false, id = '' }) {
+export function statePageView({ mode, kind = 'recording', reason = '', busy = false, say = '', bad = false, consent = false, id = '', approved = false }) {
   const note = say ? html`<p class="say${bad ? ' bad' : ''}" role="status" aria-live="polite">${say}</p>` : '';
   const page = pageOf(kind, mode);
   const own = KIND_PAGES[page];
-  if (own) return html`<div class="board-state estate"><span>${own.text}</span>${id || page === 'unknown' ? html`<a class="btn k" href="${own.to(id)}">${own.label}</a>` : ''}</div>`;
+  if (own) return html`<div class="board-state estate"><span>${own.text}</span>${id || page === 'unknown' ? html`<a class="btn k" href="${own.to(id, approved)}">${own.label(approved)}</a>` : ''}</div>`;
   if (page === 'upload') {
     // The upload stays off until he ticks that the face and voice are his (or that he has written consent).
     const off = busy || !consent;

@@ -54,7 +54,7 @@ function server(over = {}) {
     dirty: state.undo.length > 0, stale: over.stale === true, history: [], takes: [{ id: TAKE_ID, name: 'rec.mp4', seconds: 24, clock: 'file', words }],
   });
   const reads = {
-    [`/api/content/${ID}`]: () => ({ item: { id: ID, title: 'My recording', language: 'hinglish', current_version_id: 'ver_2', targetPlatforms: ['instagram'] }, version: { id: 'ver_2', package: first }, versions: [], approvals: [], posts: [], render: null, urls: {} }),
+    [`/api/content/${ID}`]: () => ({ item: { id: ID, title: 'My recording', language: 'hinglish', current_version_id: 'ver_2', targetPlatforms: ['instagram'] }, version: { id: 'ver_2', package: first }, versions: [], approvals: over.approved ? [{ decision: 'approved', version_id: 'ver_2' }] : [], posts: [], render: null, urls: {} }),
     [`/api/content/${ID}/editor`]: editor,
     [`/api/content/${ID}/takes`]: () => ({ takes: [{ id: TAKE_ID, url: '/files/uploads/tk_a.mp4', ...(over.video ? { proxyUrl: '/files/uploads/tk_a-light.mp4' } : {}), seconds: 24 }], pauses: { face: 1.4, broll: 1 }, speed: 1 }),
     '/api/accounts': () => ({ instagram: { status: 'connected' } }),

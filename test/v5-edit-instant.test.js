@@ -195,3 +195,26 @@ test('the player skips a word at once when it is cut: its span list comes from t
   video.pause();
   await p.release();
 });
+
+test('Next leads to Check when the video was changed here, and straight to Post when nothing changed and it was approved already', async (t) => {
+  const changed = await open(t);
+  await changed.click(word(3));
+  await changed.click({}, { id: 'e-next' });
+  assert.deepEqual(kinds(changed), ['command', 'apply']);
+  assert.equal(globalThis.window.location.hash, '#/review/cnt_1');
+  assert.match(changed.shown('#e-head'), /Next: Check/);
+});
+
+test('Next goes straight to Post for an unchanged video that was approved; the head says so', async (t) => {
+  const p = await open(t, { approved: true });
+  assert.match(p.shown('#e-head'), /Next: Post/);
+  await p.click({}, { id: 'e-next' });
+  assert.equal(globalThis.window.location.hash, '#/post/cnt_1');
+});
+
+test('Next on an unchanged video that was not approved goes to Check', async (t) => {
+  const p = await open(t);
+  assert.match(p.shown('#e-head'), /Next: Check/);
+  await p.click({}, { id: 'e-next' });
+  assert.equal(globalThis.window.location.hash, '#/review/cnt_1');
+});

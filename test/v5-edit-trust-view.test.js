@@ -124,11 +124,12 @@ test('an AI voice video says why there is nothing to cut and sends him to Script
   noStyle(out);
 });
 
-test('a finished reel says it is finished and sends him to Post, with no or with other states', () => {
+test('a finished reel says it is finished and sends him to Check (to Post when it was approved already), with no or with other states', () => {
   for (const mode of ['noTake', 'notLines']) {
     const out = String(statePageView({ mode, kind: 'finishedReel', id: 'cnt_1' }));
     assert.match(out, /This is a finished video from Stage or 3D\./, mode);
-    assert.match(out, /<a class="btn k" href="#\/post\/cnt_1">Open Post<\/a>/, mode);
+    assert.match(out, /<a class="btn k" href="#\/review\/cnt_1">Next: Check<\/a>/, mode);
+    assert.match(String(statePageView({ mode, kind: 'finishedReel', id: 'cnt_1', approved: true })), /<a class="btn k" href="#\/post\/cnt_1">Next: Post<\/a>/, mode);
   }
 });
 
@@ -151,7 +152,7 @@ test('the waiting page and the not-in-sentences page keep their own words for ev
 });
 
 test('the new strings are simple English: no Hinglish word, no emoji, no placeholder left open', () => {
-  const keys = ['undo', 'redo', 'statusDraft', 'statusVideo', 'statusStale', 'statusFailed', 'retry', 'resetTitle', 'resetLoses', 'resetLosesNone', 'resetKeeps', 'resetCancel', 'unreadable', 'unreadableWhy', 'kindAiVoice', 'kindFinished', 'kindLines', 'kindUnknown', 'toScript', 'toPost'];
+  const keys = ['undo', 'redo', 'statusDraft', 'statusVideo', 'statusStale', 'statusFailed', 'retry', 'resetTitle', 'resetLoses', 'resetLosesNone', 'resetKeeps', 'resetCancel', 'unreadable', 'unreadableWhy', 'kindAiVoice', 'kindFinished', 'kindLines', 'kindUnknown', 'toScript', 'next', 'nextPost'];
   for (const k of keys) {
     assert.equal(typeof E[k], 'string', k);
     assert.doesNotMatch(E[k], /\p{Extended_Pictographic}/u, k);

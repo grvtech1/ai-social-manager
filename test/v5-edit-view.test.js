@@ -152,11 +152,13 @@ test('previewView: his take (own files only), the length before and after cuts, 
   assert.doesNotMatch(String(previewView({ url: '/files/uploads/a.mp4', poster: 'https://evil.example/p.jpg', chips: { ready: '', fixes: [] } })), /poster=/);
 });
 
-test('only Play and Post are available outside a recording', () => {
+test('only Play and Next are available outside a recording: Next leads to Check, or straight to Post for an unchanged video that was approved', () => {
   const out = String(editHeadView({ summary: 'Ready', play: { label: 'Play' } }));
   assert.match(out, /<h1[^>]*>Your edit is ready<\/h1>/);
   assert.match(out, /id="e-play"[^>]*>.*Play/s);
-  assert.match(out, /id="e-next"[^>]*>.*Next: Post/s);
+  assert.match(out, /id="e-next"[^>]*>.*Next: Check/s);
+  assert.match(String(editHeadView({ summary: 'Ready', play: { label: 'Play' }, next: { to: 'post' } })), /id="e-next"[^>]*>.*Next: Post/s);
+  assert.doesNotMatch(out, /Next: Post/);
   assert.doesNotMatch(out, /e-run-ai|e-undo-ai|e-cleanup/);
   noStyle(out);
 });

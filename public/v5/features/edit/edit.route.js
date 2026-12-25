@@ -1,6 +1,6 @@
 // App v5 P1C (PR C4): the Edit screen (#/edit/<contentId>). Browser only: loads the existing API answers, draws the pure
 // views and wires clicks and keys. Every change goes to the server's editor draft one at a time (in order, each with the
-// newest rev); Next: Post applies the draft as a new version and opens the Post screen. No style attribute is ever
+// newest rev); Next applies the draft as a new version and opens Check (Post, when nothing changed and it was approved already). No style attribute is ever
 // written: timeline positions are SVG attributes made by the views.
 import { api } from '../../../v2/core/dom.js';
 import { html } from '../../core/html.js';
@@ -8,7 +8,7 @@ import { ownFile } from '../../core/own-path.js';
 import { STRINGS, fmt } from '../../strings/en.js';
 import { platformRows } from '../post/post.model.js';
 import { loadEdit, editApi } from './edit.api.js';
-import { screenState, withDraft, applyStep, readiness } from './edit.data.js';
+import { screenState, withDraft, applyStep, nextTarget, readiness } from './edit.data.js';
 import { buildDoc, toggleWord, rangeCommand, lookCommand, summaryOf, visibleLines } from './doc.model.js';
 import { outputClock, clockText, lengthText } from './clock.model.js';
 import { playSpans } from './play.model.js';
@@ -113,7 +113,7 @@ export async function mount(view, route) {
     cleanup: s.cleanup ? { ...s.cleanup, busy: ui.cleanupBusy, unchanged: ui.unchanged } : null,
     summary: summaryText(summaryOf(doc), s.aiApplied),
     play: { label: fmt(E.play, { length: clockText(clock.end) }), playing: ui.playing, off: !s.take?.url },
-    next: { step: ui.nextStep, scheduled: s.scheduled, busy: ui.nextBusy },
+    next: { step: ui.nextStep, scheduled: s.scheduled, busy: ui.nextBusy, to: nextTarget({ dirty: s.draft.dirty || pending.length > 0, approved: s.approved }) },
     error: ui.headError,
     stale: s.draft.stale,
     finishedVideo: s.draft.finishedVideo,
@@ -184,7 +184,7 @@ export async function mount(view, route) {
   function showStatePage() {
     if (!$('#e-state')) { view.innerHTML = STATE_PAGE; root = view.firstElementChild; }
     drawTop();
-    into('#e-state', statePageView({ mode: s.mode, kind: s.kind, reason: s.reason, busy: ui.upBusy, say: ui.upSay, bad: ui.upBad, consent: ui.upConsent, id }));
+    into('#e-state', statePageView({ mode: s.mode, kind: s.kind, reason: s.reason, busy: ui.upBusy, say: ui.upSay, bad: ui.upBad, consent: ui.upConsent, id, approved: s.approved }));
     if (s.mode === 'waiting' && !poll) poll = setInterval(() => { if (here()) load().catch(() => {}); }, WAIT_POLL_MS);
   }
   function showEdit() {
@@ -441,7 +441,7 @@ export async function mount(view, route) {
       onState: (win) => { set({ win }); if (here()) drawWin(); },
     }) : undefined));
   };
-  // Next: Post decides when its turn in the queue comes, after every click and a running AI pass are saved, so a change
+  // Next decides when its turn in the queue comes, after every click and a running AI pass are saved, so a change
   // made just before never skips the "needs a new OK" step on an approved or scheduled video.
   function next(confirmed) {
     if (ui.nextBusy || blocked()) return;
@@ -451,8 +451,9 @@ export async function mount(view, route) {
       // A change before this that failed, or whose answer never came, is not in the draft: nothing is applied over it. The chip keeps Retry and Dismiss.
       if (ui.fails.length || ui.unsure) { set({ headError: E.nextBlocked }); return; }
       if (applyStep({ dirty: s.draft.dirty, approved: s.approved, scheduled: s.scheduled, confirmed }) === 'warn') { set({ nextStep: 'warn' }); return; }
+      const to = nextTarget({ dirty: s.draft.dirty, approved: s.approved }); // before the apply: after it the draft is clean
       await calls.apply(id, s.draft.rev);
-      if (here()) window.location.hash = `#/post/${encodeURIComponent(id)}`;
+      if (here()) window.location.hash = `#/${to === 'post' ? 'post' : 'review'}/${encodeURIComponent(id)}`;
     }, { onError: (err) => { set({ headError: why(err) }); return true; } }).finally(() => {
       set({ nextBusy: false });
       if (!here()) return;
