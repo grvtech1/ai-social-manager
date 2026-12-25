@@ -255,3 +255,18 @@ test('very deep settings are refused, never an exception of the reader', () => {
   assert.equal(withEffects([{ ...stored(), params: { k: deep } }]).ok, false);
   assert.equal(withEffects([{ ...stored(), params: { k: { a: [{ b: 1 }] } } }]).ok, true, 'small lists and objects are fine');
 });
+
+test('a stamp\'s own word is accepted, kept and moved with it; a longer one is refused where the command comes in', () => {
+  const stamp = go(base(), on('released', { effect: 'stamp', params: { word: 'FOURTEEN LTRS.' } }));
+  assert.equal(effects(stamp)[0].params.word, 'FOURTEEN LTRS.');
+  assert.doesNotThrow(() => validatePackage(stamp.package));
+  const moved = go(stamp, { type: 'effect.move', id: 'fx1', takeId: TAKE, firstWord: wordIndex('Water'), lastWord: wordIndex('reaches') });
+  assert.equal(effects(moved)[0].params.word, 'FOURTEEN LTRS.');
+  const recoloured = go(moved, { type: 'effect.set', id: 'fx1', params: { colour: 'navy' } });
+  assert.deepEqual([effects(recoloured)[0].params.word, effects(recoloured)[0].params.colour], ['FOURTEEN LTRS.', 'navy']);
+  const tooLong = 'FIFTEEN LETTERS';
+  assert.equal(tooLong.length, 15);
+  assert.throws(() => go(base(), on('released', { effect: 'stamp', params: { word: tooLong } })), /do not fit Stamp/);
+  assert.throws(() => go(stamp, { type: 'effect.set', id: 'fx1', params: { word: tooLong } }), /do not fit Stamp/);
+  assert.throws(() => go(base(), on('released', { effect: 'stamp', params: { word: 7 } })), /do not fit Stamp/);
+});
