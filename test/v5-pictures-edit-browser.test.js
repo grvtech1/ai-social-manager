@@ -436,6 +436,31 @@ test('Picture posts: changing the text, in a real browser', { skip, timeout: 900
     await page.wait('document.querySelectorAll(".pic-row").length > 0');
   });
 
+  await t.test('a change from another tab, with nothing of his own unsaved, shows in the box he has the focus in (same box, caret kept); his next key saves on top of it', async () => {
+    const id = ids.review;
+    await open(id, 1440);
+    await openFields();
+    const sel = JSON.stringify(firstField);
+    await click(page, firstField);
+    await page.evalJs(`window.__b = document.querySelector(${sel}); window.__b.setSelectionRange(2, 2)`);
+    const name = await page.evalJs('window.__b.dataset.field');
+    const key = name.replace(/^slide-0-/, '');
+    const before = await page.evalJs('window.__b.value');
+    const slides = structuredClone(model.detail[id].spec.slides);
+    slides[0][key] = `${before} (tab 2)`;
+    change(id, { specHash: 'h-other-tab', spec: { ...model.detail[id].spec, slides } });
+    await page.evalJs('document.dispatchEvent(new Event("visibilitychange"))'); // back on this tab: the page reads the post again
+    await page.wait('window.__b.value.endsWith("(tab 2)")', 10_000);
+    const now = await page.evalJs(`({ same: document.querySelector(${sel}) === window.__b, focus: document.activeElement === window.__b, caret: window.__b.selectionStart })`);
+    assert.deepEqual(now, { same: true, focus: true, caret: 2 }, 'the same box, still in use, the caret where it was');
+    assert.equal(await count(page, '.pic-conflict'), 0, 'nothing of his was unsaved: no question');
+    await type(page, 'X');
+    await page.wait('/Saved|Drawing/.test(document.querySelector("#pic-status")?.innerText ?? "")', 8000);
+    const sent = puts().at(-1).body;
+    assert.equal(sent.expectedHash, 'h-other-tab');
+    assert.equal(sent.slides[0][key], `${before.slice(0, 2)}X${before.slice(2)} (tab 2)`, 'the other tab\'s change is kept');
+  });
+
   await t.test('390 with the keyboard open: the box he types in is in view and not under the bottom bar', async () => {
     const id = ids.review;
     await open(id, 390);

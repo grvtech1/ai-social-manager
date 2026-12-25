@@ -13,20 +13,43 @@ function patchAttributes(from, to) {
   for (const { name } of [...from.attributes]) if (!to.hasAttribute(name) && !(name === 'open' && from.nodeName === 'DIALOG')) from.removeAttribute(name);
 }
 
+/** Where the caret goes when the text of the box changes from `before` to `after` (the same words keep it; inside a replaced part it goes to where that part starts). */
+export function caretAfter(before, after, caret) {
+  const at = Math.max(0, Math.min(caret, before.length));
+  const room = Math.min(before.length, after.length);
+  let head = 0;
+  while (head < room && before[head] === after[head]) head += 1;
+  if (at <= head) return Math.min(at, after.length);
+  let tail = 0;
+  while (tail < room - head && before[before.length - 1 - tail] === after[after.length - 1 - tail]) tail += 1;
+  return at >= before.length - tail ? after.length - (before.length - at) : head;
+}
+
+// The text the box in use shows is its owner's: it is changed only when the new markup says other words (the other tab's change, with nothing of his
+// own unsaved) and no composition is open; the caret stays with the words.
+function settleBox(box, next, composing) {
+  if (composing.now || box.value === next || box.value.replace(/^\n/, '') === next) return; // (the page parser drops a first line break of a text box)
+  const at = box.selectionStart ?? box.value.length;
+  const end = box.selectionEnd ?? at;
+  const old = box.value;
+  box.value = next;
+  if (box.setSelectionRange) box.setSelectionRange(caretAfter(old, next, at), caretAfter(old, next, end));
+}
+
 /** Makes `from` (a live element) look like `to` (the same element in the new markup). The box in use keeps its text, caret and composition. */
-function patchElement(from, to, doc) {
+function patchElement(from, to, doc, composing) {
   patchAttributes(from, to);
   const tag = from.nodeName;
   if (tag === 'TEXTAREA' || tag === 'INPUT') {
-    if (from === doc.activeElement) return;
     const next = tag === 'TEXTAREA' ? to.textContent : to.getAttribute('value') ?? '';
-    if (from.value !== next) from.value = next;
+    if (from === doc.activeElement) settleBox(from, next, composing);
+    else if (from.value !== next) from.value = next;
     return;
   }
-  patchChildren(from, to, doc);
+  patchChildren(from, to, doc, composing);
 }
 
-function patchChildren(from, to, doc) {
+function patchChildren(from, to, doc, composing) {
   const olds = [...from.childNodes];
   const news = [...to.childNodes];
   const used = new Set();
@@ -42,16 +65,16 @@ function patchChildren(from, to, doc) {
     const match = matches[i];
     if (!match) { from.insertBefore(doc.importNode(n, true), ref); return; }
     if (match !== ref) from.insertBefore(match, ref); else ref = ref.nextSibling;
-    if (match.nodeType === 1) patchElement(match, n, doc);
+    if (match.nodeType === 1) patchElement(match, n, doc, composing);
     else if (match.data !== n.data) match.data = n.data;
   });
 }
 
 /** Writes `markup` into `slot` by patching what differs (the element of the box in use is never replaced). */
-export function morphInto(slot, markup, doc = document) {
+export function morphInto(slot, markup, doc = document, composing = { now: false }) {
   const template = doc.createElement('template');
   template.innerHTML = markup;
-  patchChildren(slot, template.content, doc);
+  patchChildren(slot, template.content, doc, composing);
 }
 
 /** The text box he is typing in, when there is one in `slot`. */
@@ -63,10 +86,13 @@ export const typingBox = (slot, doc = document) => {
 /** Returns draw(markup) -> boolean: false when nothing changed since the last draw. The button that had the focus gets it back after a whole write. */
 export function createPictureRedraw(slot, doc = document) {
   let last = null;
+  const composing = { now: false }; // a Hindi or other word still being composed is never touched
+  slot.addEventListener('compositionstart', () => { composing.now = true; });
+  slot.addEventListener('compositionend', () => { composing.now = false; });
   return (markup) => {
     if (markup === last) return false;
     last = markup;
-    if (typingBox(slot, doc)) { morphInto(slot, markup, doc); return true; }
+    if (typingBox(slot, doc)) { morphInto(slot, markup, doc, composing); return true; }
     const active = doc.activeElement;
     const key = active && slot.contains(active) ? focusKeyOf(active) : null;
     slot.innerHTML = markup;
