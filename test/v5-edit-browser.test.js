@@ -183,6 +183,26 @@ describe('v5 Edit in the browser', { skip }, () => {
     ids.stale = readyVideo(db, settings, file, 'Older version draft');
     getEditorDraft(db, ids.stale);
     addVersion(db, ids.stale, currentVersion(db, ids.stale).package, { createdBy: 'owner', note: 'Another version', actor: 'owner' });
+    // UI3 step 8: a second older-version draft (the Reset question), a draft the server cannot read, and videos of the other kinds (no take).
+    ids.stale2 = readyVideo(db, settings, file, 'Older version draft two');
+    getEditorDraft(db, ids.stale2);
+    addVersion(db, ids.stale2, currentVersion(db, ids.stale2).package, { createdBy: 'owner', note: 'Another version', actor: 'owner' });
+    ids.stale3 = readyVideo(db, settings, file, 'Older version draft three');
+    getEditorDraft(db, ids.stale3);
+    addVersion(db, ids.stale3, currentVersion(db, ids.stale3).package, { createdBy: 'owner', note: 'Another version', actor: 'owner' });
+    ids.unreadable = readyVideo(db, settings, file, 'Unreadable draft');
+    getEditorDraft(db, ids.unreadable);
+    db.run("UPDATE edit_drafts SET project_json = '{broken' WHERE content_id = ?", ids.unreadable);
+    ids.undo = readyVideo(db, settings, file, 'Undo and redo buttons');
+    ids.fail = readyVideo(db, settings, file, 'A save that fails');
+    const ofKind = (title, change, createdBy = 'owner') => {
+      const { contentId } = createRecording(db, settings, { title });
+      addVersion(db, contentId, change(currentVersion(db, contentId).package), { createdBy, note: title, actor: 'owner' });
+      return contentId;
+    };
+    ids.aiVoice = ofKind('A video with an AI voice', (p) => ({ ...p, generation: { method: 'ai', provider: 'test', model: null }, disclosures: { ...p.disclosures, syntheticVoice: true } }));
+    ids.finished = ofKind('A finished reel', (p) => p, 'import');
+    ids.unknownKind = ofKind('A video of no known kind', (p) => ({ ...p, generation: { method: 'ai', provider: 'test', model: null }, disclosures: { ...p.disclosures, syntheticVoice: false } }));
     ids.afterReset = readyVideo(db, settings, file, 'Reset by him');
     resetEditorDraft(db, ids.afterReset, getEditorDraft(db, ids.afterReset).rev);
     // An approved version of his own (no AI pass on open): a change then Next must ask for a new OK.
@@ -295,7 +315,7 @@ describe('v5 Edit in the browser', { skip }, () => {
       assert.equal(await evalJs('document.querySelector("h1").textContent'), 'Your edit is ready');
       assert.match(await evalJs('document.querySelector(".ehead .line").textContent'), /^Cut 2 words\. Pauses, sound and captions are already handled when the video is made\./);
       assert.equal(await evalJs(isCut(umm)), true, 'the AI cut "umm"');
-      assert.deepEqual(await evalJs('[...document.querySelectorAll(".ehead .row .btn")].map((b) => b.textContent.trim())'), ['Undo clean up', `Play · ${await evalJs('document.querySelector("#e-play").textContent.trim().split("· ")[1]')}`, 'Next: Post']);
+      assert.deepEqual(await evalJs('[...document.querySelectorAll(".ehead .row .btn")].map((b) => b.textContent.trim())'), ['Undo', 'Redo', 'Undo clean up', `Play · ${await evalJs('document.querySelector("#e-play").textContent.trim().split("· ")[1]')}`, 'Next: Post']);
       assert.equal(await evalJs('new Set([...document.querySelectorAll(".ehead .row .btn")].map((b) => Math.round(b.getBoundingClientRect().top))).size'), 1, 'the buttons in one row');
       assert.equal(await evalJs('new Set([".epv", ".edoc", ".eins"].map((s) => Math.round(document.querySelector(s).getBoundingClientRect().top))).size'), 1, 'three columns in one row');
       assert.equal(await evalJs('document.querySelectorAll("[style]").length'), 0, 'no style attribute anywhere');
@@ -661,10 +681,12 @@ describe('v5 Edit in the browser', { skip }, () => {
     const startClock = await stopClock();
     try {
       await click('[data-reset]');
+      await wait('document.getElementById("e-reset-dialog")?.open === true'); // Reset asks first: nothing is sent yet
+      assert.equal(asked, 0, 'the question comes before the request');
+      await click('[data-reset-do="go"]');
       await wait('/The draft is busy/.test(document.querySelector(".edit-page").textContent)');
-      await click('[data-reset]'); // the second tap of a double press, on the button given back: one Reset only
       await sleep(200);
-      assert.equal(asked, 1, 'a double press asks once');
+      assert.equal(asked, 1, 'one Reset was asked');
       assert.deepEqual(await evalJs('[document.querySelector("[data-reset]").textContent, document.querySelector("[data-reset]").disabled]'), ['Reset the edit', false]);
     } finally {
       await startClock();
@@ -673,7 +695,202 @@ describe('v5 Edit in the browser', { skip }, () => {
     }
     await readIt(); // he reads why it failed, then tries again
     await click('[data-reset]');
+    await wait('document.getElementById("e-reset-dialog")?.open === true');
+    await readIt();
+    await click('[data-reset-do="go"]');
     await wait('document.querySelector("[data-reset]") === null');
+    assert.deepEqual(errors, []);
+  });
+
+  // ---- UI3 step 8 S1: the trust bar (Undo and Redo, the status chip, the Reset question) ----
+  const CHIP = 'document.querySelector(".etop .saved")?.textContent.trim() ?? ""';
+  const DIALOG_OPEN = 'document.getElementById("e-reset-dialog")?.open === true';
+  const DIALOG_GONE = 'document.getElementById("e-reset-dialog") === null';
+  /** A finger on the middle of an element (touch emulation on for the tap). */
+  const tap = async (selector) => {
+    await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 });
+    try {
+      const box = await evalJs(`(() => { const e = document.querySelector(${JSON.stringify(selector)}); e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+      await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: box.x, y: box.y }] });
+      await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    } finally {
+      await send('Emulation.setTouchEmulationEnabled', { enabled: false });
+    }
+  };
+
+  for (const [width, height] of [[1440, 900], [390, 844]]) {
+    it(`Undo and Redo are buttons at ${width} (44 px or more), they take a cut back and put it again, and the chip says where the change is`, async () => {
+      await openEdit(ids.undo, width, height);
+      assert.equal(await evalJs('document.getElementById("e-undo").disabled'), true, 'nothing to undo yet');
+      assert.match(await evalJs(CHIP), /^Saved in your video\.$/);
+      const ws = await freshLine(5);
+      await click(`[data-w="${ws[1]}"]`);
+      await wait(`${isCut(ws[1])} && !document.getElementById("e-undo").disabled`);
+      assert.match(await evalJs(CHIP), /^Saved in your draft\. Not in your video yet\.$/);
+      for (const selector of ['#e-undo', '#e-redo']) {
+        const box = await evalJs(`document.querySelector("${selector}").getBoundingClientRect().toJSON()`);
+        assert.ok(box.width >= 44 && box.height >= 44, `${selector} ${JSON.stringify(box)}`);
+      }
+      assert.equal(await evalJs('document.documentElement.scrollWidth <= innerWidth'), true, 'no sideways scroll');
+      await readIt();
+      await click('#e-undo');
+      await wait(`!(${isCut(ws[1])}) && !document.getElementById("e-redo").disabled`);
+      assert.match(await evalJs(CHIP), /^Saved in your video\.$/, 'the draft is the video again');
+      await readIt();
+      await click('#e-redo');
+      await wait(isCut(ws[1]));
+      if (width === 390) {
+        await readIt();
+        await tap('#e-undo'); // a finger, not a mouse
+        await wait(`!(${isCut(ws[1])})`);
+      } else {
+        await readIt();
+        await click('#e-undo');
+        await wait(`!(${isCut(ws[1])})`);
+      }
+      assert.equal((await draftOf(ids.undo)).dirty, false, 'the draft ends as it began');
+      assert.deepEqual(await evalJs('window.__csp'), []);
+      assert.equal(await evalJs('document.querySelectorAll("[style]").length'), 0);
+      assert.deepEqual(errors, []);
+    });
+  }
+
+  it('a change the server refuses: "Could not save. Your last change is not kept." with Retry; the screen equals the server; Retry saves it', async () => {
+    await openEdit(ids.fail);
+    const before = await draftOf(ids.fail);
+    const ws = await freshLine(5);
+    await send('Fetch.enable', { patterns: [{ urlPattern: '*/editor/command*' }] });
+    const refuse = (p) => send('Fetch.fulfillRequest', { requestId: p.requestId, responseCode: 422, responseHeaders: [{ name: 'Content-Type', value: 'application/json' }], body: Buffer.from(JSON.stringify({ ok: false, data: null, error: { code: 'validation_failed', message: 'This draft history is full' } })).toString('base64') }).catch(() => {});
+    const stopRefusing = browser.cdp.on('Fetch.requestPaused', refuse);
+    try {
+      await click(`[data-w="${ws[1]}"]`);
+      await wait('/Could not save\\. Your last change is not kept\\./.test(document.querySelector(".etop .saved")?.textContent ?? "")');
+      assert.equal(await evalJs(isCut(ws[1])), false, 'the word is not shown as cut: the screen equals the server');
+      assert.equal((await draftOf(ids.fail)).rev, before.rev, 'nothing was saved');
+      assert.equal(await evalJs('document.querySelector("[data-retry]")?.textContent.trim()'), 'Retry');
+      const box = await evalJs('document.querySelector("[data-retry]").getBoundingClientRect().toJSON()');
+      assert.ok(box.height >= 40, JSON.stringify(box));
+    } finally {
+      stopRefusing();
+      await send('Fetch.disable');
+    }
+    await readIt();
+    await click('[data-retry]');
+    await wait(isCut(ws[1]));
+    assert.match(await evalJs(CHIP), /^Saved in your draft\. Not in your video yet\.$/);
+    assert.equal(await evalJs('document.querySelector("[data-retry]")'), null);
+    assert.equal((await draftOf(ids.fail)).rev, before.rev + 1, 'Retry saved the change once');
+    assert.deepEqual(errors, []);
+  });
+
+  it('Reset asks first in a native dialog: Cancel has the focus; Esc and Cancel send nothing and give the focus back; the yes resets once', async () => {
+    await openEdit(ids.stale2, 1440, 900, 'document.querySelector("[data-reset]") !== null');
+    await send('Fetch.enable', { patterns: [{ urlPattern: '*/editor/reset*' }] });
+    let asked = 0;
+    const counting = browser.cdp.on('Fetch.requestPaused', (p) => { asked += 1; send('Fetch.continueRequest', { requestId: p.requestId }).catch(() => {}); });
+    try {
+      await click('[data-reset]');
+      await wait(DIALOG_OPEN);
+      assert.equal(await evalJs('document.activeElement?.dataset.resetDo'), 'cancel', 'Cancel is the default');
+      assert.match(await evalJs('document.getElementById("e-reset-dialog").textContent'), /Reset this edit\?.*clears your undo history\..*Your recording and your saved video are not changed\./);
+      assert.equal(await evalJs('document.getElementById("e-reset-dialog").matches(":modal")'), true, 'a modal dialog: the page behind it is inert');
+      await press('Escape', 'Escape', 27);
+      await wait(DIALOG_GONE);
+      assert.equal(asked, 0, 'Esc sends nothing');
+      assert.equal(await evalJs('document.activeElement?.hasAttribute("data-reset")'), true, 'the focus is back on Reset');
+      await readIt();
+      await click('[data-reset]');
+      await wait(DIALOG_OPEN);
+      await readIt();
+      await click('[data-reset-do="cancel"]');
+      await wait(DIALOG_GONE);
+      assert.equal(asked, 0, 'Cancel sends nothing');
+      await readIt();
+      await click('[data-reset]');
+      await wait(DIALOG_OPEN);
+      await readIt();
+      await click('[data-reset-do="go"]');
+      await wait('document.querySelector("[data-reset]") === null');
+      assert.equal(asked, 1, 'the yes resets once');
+    } finally {
+      counting();
+      await send('Fetch.disable');
+    }
+    assert.deepEqual(await evalJs('window.__csp'), []);
+    assert.deepEqual(errors, []);
+  });
+
+  it('the Reset question fits a phone: inside the screen, both buttons 44 px or more, no style attribute', async () => {
+    await openEdit(ids.stale3, 390, 844, 'document.querySelector("[data-reset]") !== null');
+    await click('[data-reset]');
+    await wait(DIALOG_OPEN);
+    const box = await evalJs('document.getElementById("e-reset-dialog").getBoundingClientRect().toJSON()');
+    assert.ok(box.left >= 0 && box.right <= 390, JSON.stringify(box));
+    for (const answer of ['cancel', 'go']) {
+      const b = await evalJs(`document.querySelector('[data-reset-do="${answer}"]').getBoundingClientRect().toJSON()`);
+      assert.ok(b.height >= 44 && b.width >= 44, `${answer} ${JSON.stringify(b)}`);
+    }
+    assert.equal(await evalJs('document.querySelectorAll("[style]").length'), 0);
+    await shoot('edit-reset-390.png', 390, 844);
+    await readIt();
+    await click('[data-reset-do="cancel"]');
+    await wait(DIALOG_GONE);
+    assert.deepEqual(errors, []);
+  });
+
+  it('a draft the server cannot read shows a page with Reset behind the same question, never a dead end; the reset opens the edit', async () => {
+    await openEdit(ids.unreadable, 1440, 900, 'document.querySelector("[data-reset]") !== null');
+    assert.match(await evalJs('document.querySelector(".estate").textContent'), /This saved edit cannot be read\./);
+    assert.equal(await evalJs('document.querySelector(".estate a[href=\\"#/videos\\"]") !== null'), true, 'the way back');
+    await shoot('edit-unreadable-1440.png', 1440, 900);
+    await click('[data-reset]');
+    await wait(DIALOG_OPEN);
+    assert.match(await evalJs('document.getElementById("e-reset-dialog").textContent'), /removes the changes saved in this edit\./);
+    await readIt();
+    await click('[data-reset-do="cancel"]');
+    await wait(DIALOG_GONE);
+    assert.equal(await evalJs('document.querySelector("[data-reset]") !== null'), true, 'Cancel changes nothing');
+    await readIt();
+    await click('[data-reset]');
+    await wait(DIALOG_OPEN);
+    await readIt();
+    await click('[data-reset-do="go"]');
+    await wait('document.querySelector(".tx .w") !== null');
+    assert.equal((await draftOf(ids.unreadable)).history.length, 0, 'the draft is readable again');
+    assert.deepEqual(await evalJs('window.__csp'), []);
+    assert.deepEqual(errors, []);
+  });
+
+  // ---- UI3 step 8 S2: the right page for each kind of video ----
+  const ESTATE = 'document.querySelector(".estate") !== null';
+  const NOT_UPLOAD = 'document.getElementById("e-file") === null && document.getElementById("e-consent") === null && !document.body.innerText.includes("Upload your recording")';
+  for (const [name, key, said, button, link] of [
+    ['an AI voice video', 'aiVoice', /This voice is made from your text, so there are no recorded words to cut here\./, 'Open Script', '#/script/'],
+    ['a finished reel', 'finished', /This is a finished video from Stage or 3D\./, 'Open Post', '#/post/'],
+  ]) {
+    it(`${name}: its own reason and a button to the right place, never "Upload your recording"`, async () => {
+      for (const [width, height] of [[1440, 900], [390, 844]]) {
+        await openEdit(ids[key], width, height, ESTATE);
+        assert.match(await evalJs('document.querySelector(".estate").textContent'), said);
+        assert.equal(await evalJs(NOT_UPLOAD), true, `${width}: no upload box`);
+        assert.equal(await evalJs('document.querySelector(".estate a.btn")?.textContent.trim()'), button);
+        assert.equal(await evalJs('document.querySelector(".estate a.btn")?.getAttribute("href")'), `${link}${ids[key]}`);
+        assert.equal(await evalJs('document.documentElement.scrollWidth <= innerWidth'), true, `${width}: no sideways scroll`);
+        assert.equal(await evalJs('document.querySelectorAll("[style]").length'), 0);
+      }
+      await shoot(`edit-kind-${key}-390.png`, 390, 844);
+      await click('.estate a.btn');
+      await wait(`location.hash.startsWith(${JSON.stringify(link)})`);
+      assert.deepEqual(await evalJs('window.__csp'), []);
+      assert.deepEqual(errors, []);
+    });
+  }
+
+  it('a video that cannot be told apart gets a plain page that says so, with the way back, and no upload box', async () => {
+    await openEdit(ids.unknownKind, 1440, 900, ESTATE);
+    assert.match(await evalJs('document.querySelector(".estate").textContent'), /We cannot tell what kind of video this is/);
+    assert.equal(await evalJs(NOT_UPLOAD), true);
+    assert.equal(await evalJs('document.querySelector(".estate a.btn")?.getAttribute("href")'), '#/videos');
     assert.deepEqual(errors, []);
   });
 
@@ -911,7 +1128,7 @@ describe('v5 Edit in the browser', { skip }, () => {
     await sleep(500);
     assert.equal(await evalJs('document.getElementById("e-pace")'), null);
     assert.equal(await evalJs('document.querySelectorAll(".epace").length'), 0);
-    assert.deepEqual(await evalJs('[...document.querySelector(".edit-page").children].map((e) => e.id || e.className)'), ['e-top', 'e-head', 'e-bands', 'egrid']);
+    assert.deepEqual(await evalJs('[...document.querySelector(".edit-page").children].map((e) => e.id || e.className)'), ['e-top', 'e-head', 'e-bands', 'egrid', 'e-dialog']);
     assert.equal(await evalJs('document.body.innerText.includes("Pacing hints")'), false);
     assert.equal(await evalJs('performance.getEntriesByType("resource").some((e) => e.name.includes("/editor/pacing"))'), false, 'the page never asked');
     const answer = await evalJs(`fetch("/api/content/${ids.pace}/editor/pacing").then(async (r) => [r.status, (await r.json()).error])`);
