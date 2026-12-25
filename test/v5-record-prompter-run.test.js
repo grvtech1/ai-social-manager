@@ -86,3 +86,15 @@ test('stop() cancels the frame when the screen is left', () => {
   r.run.stop();
   assert.equal(r.frames.length, 0);
 });
+
+test('stop() also pauses: back in the prompter it does not look running while standing still', () => {
+  const r = rig();
+  r.run.toggle();
+  assert.equal(r.run.state().running, true);
+  r.run.stop();
+  assert.equal(r.run.state().running, false);
+  assert.equal(r.changes.at(-1).running, false, 'the screen is told');
+  r.run.toggle();
+  assert.equal(r.run.state().running, true, 'one press starts it again');
+  assert.equal(r.frames.length, 1);
+});

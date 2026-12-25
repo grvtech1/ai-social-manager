@@ -37,6 +37,7 @@ export function createPrompterRun({ box, raf, caf, now, reduced = false, onChang
     top() { cancel(); set(P.restart(p)); put(); },
     /** He scrolled by hand (or the page moved the box): follow it, but ignore the echo of our own move. */
     onScroll() { if (Math.abs(box().scrollTop - p.pos) > 1.5) set(P.scrollTo(p, box().scrollTop, max())); },
-    stop: cancel,
+    /** Leaving the prompter (lines mode, or the page): the frame stops AND the state says paused, so it never looks running while it stands still. */
+    stop() { cancel(); if (p.running) set(P.toggle(p)); },
   });
 }
