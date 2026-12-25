@@ -101,7 +101,9 @@ export function registerStoryboard(router, ctx) {
       points: pkg.scenes.map((s, i) => ({ ...pointView(db, pkg, s, i), ...scenes[i] })),
       // The plan as the picture-plan screen needs it: approval state, total seconds, the check of scene 1, what approving starts.
       plan,
-      video: { locked: LOCKED.has(state) ? state : null, working: isWorking(db, id), finished: Boolean(finishedReelOf(db, version.id)) },
+      video: { locked: LOCKED.has(state) ? state : null, working: isWorking(db, id), finished: Boolean(finishedReelOf(db, version.id)), aiVoice: Boolean(pkg.fullAi) },
+      // His screen recordings of this video: a scene can show one of them.
+      recordings: db.all("SELECT id AS assetId, original_name AS name FROM assets WHERE content_id = ? AND kind = 'screen_recording' ORDER BY created_at DESC LIMIT 20", id),
       canWrite: !req.viaPhone,
       // Half-screen points: which half he takes (this video's choice, else Setup's), and whether it is this video's own.
       splitOrder: { now: pkg.presenter?.splitOrder ?? settings.presenter.splitOrder, own: Boolean(pkg.presenter?.splitOrder), presenter: pkg.presenter?.mode ?? 'none' },
@@ -174,9 +176,14 @@ export function registerStoryboard(router, ctx) {
   });
   router.post('/api/content/:id/points/:sceneId/move', async (req, res, { id, sceneId }) => {
     const b = await readJson(req);
+    assertPlanSeen(versionOf(id), b.versionId);
     ok(res, movePoint(db, getSettings(), id, sceneId, String(b.dir ?? '')));
   });
-  router.del('/api/content/:id/points/:sceneId', (req, res, { id, sceneId }) => ok(res, removePoint(db, getSettings(), id, sceneId)));
+  router.del('/api/content/:id/points/:sceneId', async (req, res, { id, sceneId }) => {
+    const b = await readJson(req);
+    assertPlanSeen(versionOf(id), b.versionId);
+    ok(res, removePoint(db, getSettings(), id, sceneId));
+  });
 
   // The quick look: a fast 540×960 preview of the current version, made on this PC.
   router.post('/api/content/:id/preview', (req, res, { id }) => {

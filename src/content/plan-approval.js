@@ -19,6 +19,26 @@ const sceneOf = (s) => ({
 
 export const planHash = (pkg) => sha256(canonicalJson((pkg.scenes ?? []).map(sceneOf)));
 
+const sceneHash = (scene) => sha256(canonicalJson(sceneOf(scene)));
+
+/** What an approval remembers of each scene, in order, so that a later change can be named. */
+export const sceneMarks = (pkg) => (pkg.scenes ?? []).map((s) => ({ id: s.id, hash: sceneHash(s) }));
+
+/** What is no longer as he approved it: { scenes: [numbers], removed: how many, moved }, or null (nothing changed, or not remembered). */
+export function changedSince(pkg) {
+  const marks = pkg?.storyboard?.approvedScenes;
+  if (!marks || planApproved(pkg)) return null;
+  const was = new Map(marks.map((m) => [m.id, m.hash]));
+  const now = pkg.scenes ?? [];
+  const ids = new Set(now.map((s) => s.id));
+  const stayed = (list) => list.filter((x) => ids.has(x.id) && was.has(x.id)).map((x) => x.id).join();
+  return {
+    scenes: now.flatMap((s, i) => (was.get(s.id) === sceneHash(s) ? [] : [i + 1])),
+    removed: marks.filter((m) => !ids.has(m.id)).length,
+    moved: stayed(now) !== stayed(marks),
+  };
+}
+
 /** True when he approved the plan and it is still the plan he approved. */
 export function planApproved(pkg) {
   const sb = pkg?.storyboard;
@@ -34,7 +54,7 @@ export const planHeld = (pkg) => Boolean(pkg?.fullAi) && !planApproved(pkg);
  */
 export function restampApproval(before, after) {
   return planApproved(before) && before.storyboard.approvedHash
-    ? { ...after, storyboard: { ...after.storyboard, approvedHash: planHash(after) } }
+    ? { ...after, storyboard: { ...after.storyboard, approvedHash: planHash(after), approvedScenes: sceneMarks(after) } }
     : after;
 }
 
