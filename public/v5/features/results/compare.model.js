@@ -1,0 +1,79 @@
+// Results: two posts compared at the same age (24 hours, 72 hours, 7 days). Pure: the server's answer goes in, rows for the page come out.
+import { PLATFORMS } from '../../../v2/features/stats/best-of.js';
+import { MIN_VIEWS } from './results.model.js';
+
+export const CHECK_INS = Object.freeze([24, 72, 168]);
+/** The server (src/analytics/post-comparison.js) compares only these two. */
+const COMPARABLE = Object.freeze(['youtube', 'instagram']);
+const MAX_AGE_GAP_HOURS = 1; // a reading this close to the age asked for is shown without its own age (same as Hook results)
+const SAME_AGE = 0.1; // two readings count as the same age when they are within a tenth of the check-in age of each other
+
+const line = (key, unit = 'count', { divisor = 1, lower = false } = {}) => Object.freeze({ key, unit, divisor, lower });
+const ROWS = Object.freeze({
+  youtube: [line('shownInFeed'), line('views'), line('stayedToWatchPct', 'percent'), line('averageViewPercentage', 'percent'),
+    line('averageViewDuration', 'seconds'), line('engagedViews'), line('shares')],
+  instagram: [line('reach'), line('views'), line('reels_skip_rate', 'percent', { lower: true }),
+    line('ig_reels_avg_watch_time', 'seconds', { divisor: 1000 }), line('shares'), line('saved')],
+});
+
+const newest = (posts, contentId, platform) => posts.filter(p => p.contentId === contentId && p.platform === platform && !p.sample)
+  .toSorted((a, b) => Date.parse(b.publishedAt) - Date.parse(a.publishedAt))[0];
+
+/**
+ * { titles, shared: [{ platform, a, b }] post ids to ask the server about, unsupported: platforms both videos are on that cannot be compared at an age }.
+ */
+export function pairPlan(posts, [idA, idB]) {
+  const on = PLATFORMS.map(platform => ({ platform, a: newest(posts, idA, platform), b: newest(posts, idB, platform) })).filter(p => p.a && p.b);
+  return {
+    titles: [idA, idB].map(id => posts.find(p => p.contentId === id)?.title ?? ''),
+    shared: on.filter(p => COMPARABLE.includes(p.platform)).map(({ platform, a, b }) => ({ platform, a: a.id, b: b.id })),
+    unsupported: on.filter(p => !COMPARABLE.includes(p.platform)).map(p => p.platform),
+  };
+}
+
+function cellOf(post, reading, hours) {
+  if (reading) return { kind: 'read', value: reading.value, ageHours: reading.ageHours, typed: reading.source === 'manual_form', off: Math.abs(reading.ageHours - hours) > MAX_AGE_GAP_HOURS };
+  return { kind: post.availableHours.includes(hours) ? 'none' : 'young' };
+}
+
+/** What the post is shown to: only when the app knows (a post followed from outside, and any YouTube post, has no trial setting). */
+function audienceOf(post) {
+  if (post.trial) return 'trial';
+  return post.platform === 'instagram' && !post.tracked ? 'normal' : null;
+}
+
+const size = metrics => metrics.views?.value ?? metrics.reach?.value ?? metrics.shownInFeed?.value ?? null;
+const sameAge = (a, b, hours) => Math.abs(a.ageHours - b.ageHours) <= hours * SAME_AGE;
+
+function aheadOf(line, a, b, { hours, blocked }) {
+  if (blocked || a.kind !== 'read' || b.kind !== 'read' || a.value === b.value || !sameAge(a, b, hours)) return null;
+  return (a.value > b.value) !== line.lower ? 'a' : 'b';
+}
+
+/**
+ * The server's answer for one platform at one check-in: { platform, hours, posts: [a, b], audiences, trialInPair, tooFew, mixedAge, anyReading,
+ * rows: [{ key, unit, divisor, a, b, ahead }] }. A cell is { kind: 'read' | 'none' | 'young', ... }; 'none' is never shown as 0.
+ */
+export function atAge({ a: postA, b: postB, checkIns }, hours) {
+  const at = checkIns.find(c => c.hours === hours) ?? { a: {}, b: {} };
+  const trialInPair = Boolean(postA.trial || postB.trial);
+  const sizes = [size(at.a), size(at.b)];
+  const tooFew = sizes.some(n => n !== null && n < MIN_VIEWS);
+  const blocked = trialInPair || tooFew;
+  const all = ROWS[postA.platform].map(l => {
+    const a = cellOf(postA, at.a[l.key], hours);
+    const b = cellOf(postB, at.b[l.key], hours);
+    return { ...l, a, b, ahead: aheadOf(l, a, b, { hours, blocked }) };
+  });
+  const rows = all.filter(r => r.a.kind === 'read' || r.b.kind === 'read');
+  const mixedAge = !blocked && rows.some(r => r.a.kind === 'read' && r.b.kind === 'read' && r.a.value !== r.b.value && !sameAge(r.a, r.b, hours));
+  return { platform: postA.platform, hours, posts: [postA, postB], audiences: [audienceOf(postA), audienceOf(postB)], trialInPair, tooFew, mixedAge,
+    anyReading: rows.length > 0, rows, readings: [at.a, at.b] };
+}
+
+/** The age to open at: the oldest one where a platform has a reading for both posts, else the oldest both posts are old enough for, else 24. */
+export function defaultHours(answers) {
+  const both = hours => answers.some(answer => { const t = atAge(answer, hours); return t.rows.some(r => r.a.kind === 'read' && r.b.kind === 'read'); });
+  const old = hours => answers.some(({ a, b }) => a.availableHours.includes(hours) && b.availableHours.includes(hours));
+  return CHECK_INS.toReversed().find(both) ?? CHECK_INS.toReversed().find(old) ?? CHECK_INS[0];
+}
