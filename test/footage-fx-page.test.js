@@ -260,6 +260,16 @@ test('a word said before the stroke under the last one is done waits for the han
   assert.equal(second.at, first.at + first.frames);
 });
 
+test('a stroke on the last word of the page is finished before the page goes', () => {
+  const marked = use('m', 'marker', 17, 17, { page: ON_PAGE.page, box: { words: ON_PAGE.box.words.slice(0, 9) } });
+  const { parts } = planFootage({ clip: video, words: WORDS_SAID, effects: [onPage, marked] });
+  const [part] = parts;
+  const segments = part.scene.marks[0].segments;
+  const last = segments.at(-1);
+  assert.ok(last.at + last.frames <= part.frames, `drawn until ${last.at + last.frames}, the page goes at ${part.frames}`);
+  assert.ok(segments.every((s) => s.frames >= 1));
+});
+
 test('the hand starts slowly and ends quickly, and the stroke is on the paper on its first frame', () => {
   const segments = markSegments({ boxes: long, words: [{ start: 300, end: 303 }], startFrame: 290, step: 18, stroke: 'under' });
   const [s] = segments;
