@@ -99,8 +99,9 @@ test('Calendar: weeks, days, plans, scheduling from a day, and plan changes that
 
   // 4. A day with a plan (the plan starts tomorrow and runs ten days): Enter opens it; the heading takes the focus; the plan has ONE main button and says what Make costs.
   await page.go('#/calendar?week=' + iso(3), READY);
-  const planned = await js('[...document.querySelectorAll(".cal-day")].find((b) => b.textContent.includes("In the plan"))?.dataset.day ?? ""');
-  assert.ok(planned, 'a day with a plan is in this week');
+  // A news slot gets its topic a day before, so it has no Make button yet: on some weekdays it is the first planned day of the week.
+  const planned = await js('[...document.querySelectorAll(".cal-day")].find((b) => b.textContent.includes("In the plan") && !b.textContent.includes("news slot"))?.dataset.day ?? ""');
+  assert.ok(planned, 'a day with a plan and its topic is in this week');
   await js(`document.querySelector('[data-day="${planned}"]').focus()`);
   await page.key('Enter', 'Enter', 13);
   await page.wait('document.getElementById("cal-day-h") !== null');
