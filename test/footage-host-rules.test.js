@@ -3,7 +3,8 @@
 import './helpers.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { composeOrWithout, drawFootage, planRenderFootage, withoutCardSounds } from '../src/media/footage-effects.js';
+import { composeOrWithout, drawFootage, planOn, planRenderFootage, stampSpans, withoutCardSounds, zonesOf } from '../src/media/footage-effects.js';
+import { WORDS, anchor } from './footage-fx-helpers.js';
 import { renderFootageParts } from '../src/media/footage-render.js';
 import { INTERMEDIATE } from '../src/media/render-files.js';
 
@@ -73,4 +74,27 @@ test('a fault that is not the effects\' is not tried twice', async () => {
   await assert.rejects(composeOrWithout(null, broken, () => {}), /disk full/);
   await assert.rejects(composeOrWithout({ ...drawnState(), under: [], changes: [], cards: [] }, broken, () => {}), /disk full/);
   assert.equal(tried, 2);
+});
+
+test('the engine is told what is on screen: pop-ups and cards with their frames, the captions and the button column', () => {
+  const popup = { x: 40, y: 260, covers: { x: 40, y: 260, w: 1000, h: 200 }, start: 2, end: 4 };
+  const behind = { ...popup, layer: 'behind' };
+  const zones = zonesOf([popup, behind, { x: 0, y: 0, start: 0, end: 9, file: 'card.png' }]);
+  assert.deepEqual(zones.filter((z) => z.name === 'popups'), [{ name: 'popups', x: 40, y: 260, w: 1000, h: 200, startFrame: 60, frames: 60 }]);
+  assert.deepEqual(zones.map((z) => z.name), ['captions', 'buttons', 'popups']);
+});
+
+test('a stamp moves away from a pop-up over the place it would take', () => {
+  const stamp = { id: 'fx1', effect: 'stamp', v: 1, anchor: anchor(10, 11), params: { word: 'NEVER' } };
+  const slip = (overlays) => planOn({ words: WORDS, effects: [stamp], clip: { frames: 450, presenter: true, zooms: [], splits: [] }, overlays }).parts[0]?.scene.stamps[0].box;
+  const alone = slip([]);
+  const covers = { x: 0, y: alone.y - 20, w: alone.x + 40, h: alone.h + 40 };
+  const moved = slip([{ x: covers.x, y: covers.y, covers, start: 0, end: 12 }]);
+  assert.ok(moved.x >= covers.x + covers.w || moved.y >= covers.y + covers.h || moved.y + moved.h <= covers.y, JSON.stringify(moved));
+});
+
+test('the captions know where a stamp is up', () => {
+  const state = { parts: [{ id: 'fx1', startFrame: 60, frames: 30, scene: { stamps: [{}] } }, { id: 'fx2', startFrame: 200, frames: 30, scene: { camera: [] } }, { id: 'fx3', startFrame: 300, frames: 30, scene: { stamps: [{}] } }], notes: [{ id: 'fx3', drawn: false, message: 'x' }] };
+  assert.deepEqual(stampSpans(state), [{ start: 2, end: 3 }]);
+  assert.deepEqual(stampSpans(null), []);
 });

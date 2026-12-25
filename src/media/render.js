@@ -35,7 +35,7 @@ import { darkLevel } from './haze.js';
 import { applyScriptWords, hearRecording, markersFromPauses, timeFromHeard } from './timing.js';
 import { keytermsFrom } from './asr-deepgram.js';
 import { savedTranscript } from './transcript.js';
-import { busyOf, drawFootage, footageFingerprint, composeOrWithout, footageNotes, footageSoundTimes, footageState, hardEdges, planRenderFootage, shownOverlays, withoutCardSounds } from './footage-effects.js';
+import { busyOf, drawFootage, footageFingerprint, composeOrWithout, footageNotes, footageSoundTimes, footageState, hardEdges, planRenderFootage, shownOverlays, stampSpans, withoutCardSounds } from './footage-effects.js';
 import { measureHim } from './footage-face.js';
 import { effectsOf } from '../content/edit-effects.js';
 import { applyTranscriptAligned } from '../cloud/align-hindi.js';
@@ -1553,7 +1553,8 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
             const file = path.join(dir, `card_${i}_s${k}.png`);
             fs.writeFileSync(file, await svgToPngAsync(card.svg));
             const end = k + 1 < times.length ? times[k + 1] : duration;
-            faceOverlays.push({ file, x: frame.card.x - card.pad, y: frame.card.y - card.pad, start: t + start, end: t + end, fadeIn: k === 0 });
+            const { x, y, w, h } = frame.card; // where the card itself is, without its shadow
+            faceOverlays.push({ file, x: x - card.pad, y: y - card.pad, covers: { x, y, w, h }, start: t + start, end: t + end, fadeIn: k === 0 });
           }
           busy.push([t + times[0], t + duration]);
         }
@@ -1727,7 +1728,7 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
           if (hook.overflow) slideIssues.push({ sceneId: hookPlan.sceneId, issue: 'hook line longer than two lines' });
           const file = path.join(dir, 'hook.png');
           fs.writeFileSync(file, await svgToPngAsync(hook.svg));
-          faceOverlays.push({ file, x: (1080 - hook.w) / 2, y: frame.hookY, bottom: frame.hookY + hook.h, start: titleStart, end: hookPlan.end, fadeIn: false });
+          faceOverlays.push({ file, x: (1080 - hook.w) / 2, y: frame.hookY, bottom: frame.hookY + hook.h, covers: { x: (1080 - hook.w) / 2, y: frame.hookY, w: hook.w, h: hook.h }, start: titleStart, end: hookPlan.end, fadeIn: false });
         }
       }
       const hookOverlays = faceOverlays.slice(beforeHook);
@@ -1744,8 +1745,9 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
         fs.writeFileSync(path.join(dir, `beat_${n}.png`), await svgToPngAsync(hold));
         const popEnd = Math.min(end, p.start + frames.length / BEAT_FPS);
         const bottom = zone.y + beatBottom(p.beat, { w: zone.w, h: zone.h, colors, stack }); // a zoom keeps his hair clear of it
-        faceOverlays.push({ sequence: { pattern: `beat_${n}_%02d.png` }, x: zone.x, y: zone.y, bottom, start: p.start, end: popEnd, fadeIn: false });
-        if (end > popEnd) faceOverlays.push({ file: path.join(dir, `beat_${n}.png`), x: zone.x, y: zone.y, bottom, start: popEnd, end, fadeIn: false });
+        const covers = { x: zone.x, y: zone.y, w: zone.w, h: bottom - zone.y };
+        faceOverlays.push({ sequence: { pattern: `beat_${n}_%02d.png` }, x: zone.x, y: zone.y, bottom, covers, start: p.start, end: popEnd, fadeIn: false });
+        if (end > popEnd) faceOverlays.push({ file: path.join(dir, `beat_${n}.png`), x: zone.x, y: zone.y, bottom, covers, start: popEnd, end, fadeIn: false });
         if (p.beat.kind === 'check') stacks.set(p.scene, [...stack, p.beat.text]);
         popTimes.push(p.start);
       }
@@ -1884,7 +1886,7 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
       return { ...cue,
         faceTop: cueExtent?.faceTop ?? Math.round(shape.headTop * 1920),
         faceBottom: cueExtent?.faceBottom ?? Math.round(shape.neck * 1920),
-        upperBandOccupied: captionUpperBandOccupied(cue, faceOverlays),
+        upperBandOccupied: captionUpperBandOccupied(cue, [...faceOverlays, ...stampSpans(fx)]),
       };
     });
     // Speaking freely is fine — but numbers from a source must be said as the source says them.

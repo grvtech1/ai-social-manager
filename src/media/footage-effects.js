@@ -146,6 +146,25 @@ export function busyOf(overlays, hook) {
   return [...spans('The opening title', hook), ...spans('Something behind you', overlays.filter((o) => o.layer === 'behind' && !hook.includes(o)))];
 }
 
+// the app's lower captions and the platform's own button column: always there, for a stamp or a mark
+const STATIC_ZONES = [{ name: 'captions', x: 0, y: 1230, w: 1080, h: 490 }, { name: 'buttons', x: 930, y: 700, w: 150, h: 1000 }];
+
+/** What is on screen, for the engine to keep off: an overlay that says what it `covers` counts while it is up. */
+export function zonesOf(overlays) {
+  const up = overlays.filter((o) => o.covers && o.layer !== 'behind').map((o) => {
+    const { first, end } = overlayFrames(o);
+    return { name: 'popups', ...o.covers, ...range(first, end) };
+  });
+  return [...STATIC_ZONES, ...up];
+}
+
+/** The seconds during which a drawn stamp is up: a caption does not take the upper band then. */
+export function stampSpans(state) {
+  const lost = new Set((state?.notes ?? []).filter((n) => n.drawn === false).map((n) => n.id));
+  return (state?.parts ?? []).filter((p) => p.scene?.stamps && !p.id.split('+').every((id) => lost.has(id)))
+    .map((p) => ({ start: p.startFrame / FPS, end: (p.startFrame + p.frames) / FPS }));
+}
+
 /** Pop-ups, cards and name tags that start above the top of his head: a zoom from his eyes would push his head into them. */
 const aboveHead = (overlays, headTop) => overlays.filter((o) => !fullScreen(o) && o.layer !== 'behind' && o.y < headTop * 1920);
 const during = (part, spans) => spans.some(({ first, end }) => part.startFrame < end && first < part.startFrame + part.frames);
@@ -221,7 +240,7 @@ export function planOn({ words, effects, clip, busy = [], overlays = [], takeCut
     const shown = overlays.filter((o) => !replaced.has(o.cardOf));
     const pages = pagesOf(shown);
     const soundFrames = soundsOf(shown).map((t) => Math.round(t * FPS));
-    const facts = { ...clip, pages, soundFrames, cuts: changesOfPicture(takeCuts, pages, clip.frames), ...(face ? { him: face.him } : {}) };
+    const facts = { ...clip, pages, soundFrames, zones: zonesOf(shown), cuts: changesOfPicture(takeCuts, pages, clip.frames), ...(face ? { him: face.him } : {}) };
     return planFootage({ clip: facts, words, effects, face: aim, busy });
   };
   const eyes = face?.eyes ?? { x: 0.5, y: EYES_BY_DEFAULT };
