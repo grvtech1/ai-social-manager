@@ -11,6 +11,7 @@ import { addVersion, currentVersion } from '../src/content/store.js';
 import { planHash, sceneMarks } from '../src/content/plan-approval.js';
 import { enqueue } from '../src/jobs/queue.js';
 import { nowIso } from '../src/core/util.js';
+import { fmt } from '../public/v5/strings/en.js';
 import { PLAN } from '../public/v5/strings/en.plan.js';
 import { startKit, skip, click, answer, intercept, sleep } from './v5-ui3-browser-kit.mjs';
 import { planVideo } from './plan-hold-helpers.js';
@@ -182,10 +183,20 @@ test('the picture plan: every state, approving once, changing a scene', { skip, 
   await page.evalJs("(() => { const i = document.querySelector('input[name=\"value\"]'); i.focus(); i.select(); })()");
   await page.send('Input.insertText', { text: 'Four letters' });
   await sleep(500);
+  // Typed, not saved, then Approve: no question, the words are asked for first.
+  await click(page, '.pl-dock [data-plan="approve"]');
+  await page.wait(`document.querySelector('.pl-said')?.textContent === ${q(fmt(PLAN.tools.unsaved, { n: 2 }))}`);
+  assert.equal(await page.evalJs("!!document.querySelector('[data-plan-ask]')"), false);
+  await shot('unsaved-words-1440');
+  await sleep(500);
   await click(page, '[data-tool="save"]');
   await page.wait(`document.querySelector('.pl-said')?.textContent === ${q(PLAN.saved)}`);
   assert.equal(await page.evalJs("document.querySelector('input[name=\"value\"]').value"), 'Four letters');
   assert.equal(runs(), nothingStarted, 'a change starts nothing before his OK');
+  // The same words again: nothing is saved, and the page says so.
+  await sleep(500);
+  await click(page, '[data-tool="save"]');
+  await page.wait(`document.querySelector('.pl-said')?.textContent === ${q(PLAN.nothing)}`);
 
   // A change on an approved plan: a new version, the stamp is gone, the line names the scene, nothing is made.
   await open(ids.approved);
