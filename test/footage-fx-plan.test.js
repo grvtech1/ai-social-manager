@@ -175,3 +175,20 @@ test('words that are cut, lost or unknown effects say why', () => {
   assert.equal(refused(plan([{ ...zoom('fx1', 10), effect: 'sparkle' }])), 'This app does not know this effect, so it is not drawn.');
   assert.equal(refused(plan([{ ...zoom('fx1', 10), params: { size: 'huge' } }])), 'The settings of this effect cannot be read, so it is not drawn.');
 });
+
+test('whip near the start of the video: the shorter length is used so that it does not start on the first frame', () => {
+  const part = only(plan([whip('fx1', 1)], { cuts: [6] }));
+  assert.deepEqual([part.startFrame, part.frames], [1, 10]);
+});
+
+test('whip: a full-screen page that comes or goes inside the slide counts as a change of picture', () => {
+  assert.equal(only(plan([whip('fx1', 33)], { pages: [range(305, 60)] })).frames, 10);
+  assert.equal(refused(plan([whip('fx1', 33)], { pages: [range(303, 60)] })), 'Two changes of picture are too close together for a whip.');
+  assert.equal(only(plan([whip('fx1', 33)], { pages: [range(300, 60)] })).frames, 12, 'a page that starts on the change is the new picture');
+});
+
+test('the limit is only mentioned when two zooms are really on top of each other', () => {
+  const result = plan([zoom('fx1', 10, 10, 'big'), zoom('fx2', 15, 15, 'big')]);
+  assert.equal(result.parts.length, 1, 'they share a part');
+  assert.ok(!result.notes.some((n) => n.message.includes('more than the limit')), JSON.stringify(result.notes));
+});

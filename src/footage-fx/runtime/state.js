@@ -30,7 +30,7 @@ export function frameState(scene, k, { width, height, max }) {
   const at = (share) => viewAt(scene, k + (share - 0.5) * scene.shutter);
   const along = [0, 0.25, 0.5, 0.75, 1].map(at);
   const smear = along.slice(1).reduce((sum, view, i) => sum + travel(along[i], view, size), 0);
-  const most = Math.min(max, MOST_MOMENTS);
+  const most = Math.max(1, Math.min(max, MOST_MOMENTS));
   const n = smear < STILL ? 1 : Math.min(most, Math.max(2, Math.ceil(smear / SPACING)));
   const views = new Float32Array((n + 1) * 4);
   for (let i = 0; i <= n; i += 1) views.set(at(i / n), i * 4);
