@@ -73,10 +73,11 @@ export function createEffects({ root, api, state, send, signal, win = globalThis
   }
 
   function drawLive() {
-    pages.want(pkg());
     const effects = withLocal(stored(), local);
     const engine = live.engine();
-    if (!engine) { if (effects.length || ui.mode) live.ensure(); return; }
+    if (!effects.length && !ui.mode && !engine) return; // nothing is loaded for a video without effects
+    pages.want(pkg());
+    if (!engine) { live.ensure(); return; }
     const tried = hover && ui.mode === 'choose' && ui.target ? candidateOf(engine, state().doc, hover, ui.target) : null;
     const loopId = wantLoop;
     wantLoop = null;
@@ -131,7 +132,7 @@ export function createEffects({ root, api, state, send, signal, win = globalThis
   function drawPanel() {
     const slot = $('#e-fx');
     if (!slot) return;
-    $('.edit-page')?.classList.toggle('fxopen', Boolean(ui.mode));
+    $('.edit-page')?.classList?.toggle('fxopen', Boolean(ui.mode));
     if (!ui.mode) { if (drawn.markup) slot.innerHTML = ''; drawn = { slot, markup: '' }; return; }
     if (held) return; // drawn again when he lets the slider go
     const markup = String(view());

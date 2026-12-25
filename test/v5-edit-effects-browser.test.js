@@ -1,0 +1,234 @@
+// Effects on the Edit screen in a real browser on a throw-away server, with a made-up recording (the cartoon presenter of
+// the app on a drawn wall) and made-up words. Real keys and a real mouse: two presses from chosen words to an effect that
+// plays, by keyboard and by mouse (phone); adjust, undo, a second effect, an effect of a newer app, remove; five widths
+// with no sideways scroll, targets of 40 px (44 on a phone) and nothing of the panel over the player or the word; no style
+// attribute, no script error. Measures the frames drawn a second and the time from the press to the first drawn picture.
+// Screenshots only with ASM_SHOTS_DIR.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import { locateFfmpeg, ffmpeg } from '../src/media/ffmpeg.js';
+import { paths } from '../src/config.js';
+import { getSettings } from '../src/core/settings.js';
+import { createRecording, startRecordingEdit } from '../src/content/recording-start.js';
+import { newId, nowIso } from '../src/core/util.js';
+import { FILLED } from './editor-ai-pass-helpers.js';
+import { click, count, rectOf, rewrite, skip as noBrowser, sleep, startKit, textOf } from './v5-ui3-browser-kit.mjs';
+
+const SECONDS = Math.ceil(FILLED.at(-1).end + 1);
+const skip = noBrowser || (locateFfmpeg() ? false : 'no ffmpeg');
+
+/** The take: a drawn wall with a shelf and the app's own cartoon presenter. No person. */
+async function drawnTake() {
+  const file = path.join(paths.media, 'fx-take.mp4');
+  const wall = 'drawbox=x=0:y=300:w=540:h=10:color=0x8A7A58:t=fill,drawbox=x=40:y=180:w=46:h=120:color=0xC0342B:t=fill,drawbox=x=96:y=205:w=34:h=95:color=0x1F2A5C:t=fill,drawbox=x=140:y=170:w=54:h=130:color=0xFFD23F:t=fill,drawbox=x=380:y=220:w=100:h=80:color=0x12688F:t=fill';
+  await ffmpeg(['-f', 'lavfi', '-i', `color=c=0xEFE6D0:s=540x960:r=30:d=${SECONDS}`, '-i', path.resolve('public/v5/look/me.webp'),
+    '-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=mono', '-filter_complex', `[0:v]${wall}[w];[1:v]scale=580:-2[me];[w][me]overlay=-20:H-h+14,format=yuv420p[v]`,
+    '-map', '[v]', '-map', '2:a', '-t', String(SECONDS), '-c:v', 'libx264', '-preset', 'ultrafast', '-g', '15', '-c:a', 'aac', file]);
+  return file;
+}
+
+async function prepare(db) {
+  const file = await drawnTake();
+  const { contentId } = createRecording(db, getSettings(db), { title: 'Seeds in the soil', language: 'hinglish' });
+  const meta = { takeLook: { seconds: SECONDS }, transcript: { source: 'made up', method: 'asr', clock: 'file', words: FILLED.map((w) => ({ ...w })) } };
+  db.run("INSERT INTO assets (id, kind, path, original_name, sha256, origin, usage_rights, platforms_allowed_json, voice_consent, content_id, created_at, meta_json) VALUES (?, 'take_video', ?, 'recording.mp4', 'x', 'user_upload', 'owned', '[]', 1, ?, ?, ?)",
+    newId('ast'), file, contentId, nowIso(), JSON.stringify(meta));
+  startRecordingEdit(db, contentId);
+  return { contentId };
+}
+
+const TARGETS = `[...document.querySelectorAll('.fxp button, .fxp summary, .fxp input:not([type=checkbox]), .fxp .fxp-tg')]
+  .filter((e) => e.getClientRects().length).map((e) => ({ h: e.getBoundingClientRect().height, what: (e.textContent || e.type || '').slice(0, 30) }))`;
+
+const COVERED = (word) => `(() => {
+  const r = (s) => document.querySelector(s)?.getBoundingClientRect();
+  const meet = (a, b) => Boolean(a && b) && a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1;
+  const sheet = r('.fxp'), picture = r('#e-preview .phone'), w = r('.tx [data-w="${word}"]');
+  return { sheetOverPicture: meet(sheet, picture), sheetOverWord: meet(sheet, w), playerOverWord: matchMedia('(max-width: 1100px)').matches && meet(r('#e-preview'), w), wordOnScreen: Boolean(w) && w.top >= 0 && w.bottom <= innerHeight };
+})()`;
+
+/** Frames drawn while the canvas is on screen, a second, over `ms` of the loop. */
+const FPS = (ms) => `new Promise((done) => {
+  const c = document.querySelector('.fx-canvas'); let shown = 0, frames = 0, last = performance.now(), drawn = Number(c.dataset.drawn); const end = last + ${ms};
+  const step = (now) => {
+    const n = Number(c.dataset.drawn);
+    if (!c.hidden) { shown += now - last; frames += n - drawn; }
+    drawn = n; last = now;
+    if (now < end) requestAnimationFrame(step); else done({ fps: shown ? frames / (shown / 1000) : 0, shownMs: Math.round(shown), frames });
+  };
+  requestAnimationFrame(step);
+})`;
+
+test('effects on the Edit screen', { skip, timeout: 600_000 }, async (t) => {
+  const { page, seed, shot } = await startKit(t, { prepare });
+  const { evalJs, wait } = page;
+  const tags = () => evalJs(`[...document.querySelectorAll('.tx .fxtag')].map((e) => e.textContent.trim())`);
+  const tagsAre = (list) => wait(`JSON.stringify([...document.querySelectorAll('.tx .fxtag')].map((e) => e.textContent.trim())) === ${JSON.stringify(JSON.stringify(list))}`);
+  const playing = () => wait(`(() => { const c = document.querySelector('.fx-canvas'); return Boolean(c && c.dataset.firstMs !== undefined); })()`, 60_000);
+  const open = async (width) => {
+    await page.size(width);
+    await page.go(`#/edit/${seed.contentId}`, `document.querySelector('.tx .w') !== null`);
+    await wait(`(() => { const v = document.querySelector('#e-video'); return v && v.readyState >= 1; })()`);
+  };
+  const wordOf = (line, n) => evalJs(`Number([...document.querySelectorAll('.ln[data-line="${line}"] [data-w]')].filter((e) => !e.classList.contains('cut'))[${n}].dataset.w)`);
+  const calm = async (width, word, label) => {
+    await page.guards(width);
+    const small = (await evalJs(TARGETS)).filter((x) => x.h < (width <= 640 ? 43.5 : 39.5));
+    assert.deepEqual(small, [], `${label}: controls of ${width <= 640 ? 44 : 40} px`);
+    const over = await evalJs(COVERED(word));
+    assert.deepEqual(over, { sheetOverPicture: false, sheetOverWord: false, playerOverWord: false, wordOnScreen: true }, `${label}: nothing covers the picture or the word`);
+  };
+  let word = 0;
+
+  await t.test('nothing of the effects is loaded before the first press', async () => {
+    await open(1440);
+    assert.deepEqual(page.calls.filter(([, url]) => url.includes('/fx/')), []);
+    assert.equal(await count(page, '.fx-canvas'), 0);
+  });
+
+  await t.test('keyboard: Add effect, then the effect, and it plays', async () => {
+    word = await wordOf(1, 2);
+    await evalJs(`document.querySelector('.tx [data-w="${word}"]').focus()`);
+    await page.key('ArrowRight', 'ArrowRight', 39, true);
+    await wait(`document.querySelector('[data-sel="fx"]') !== null`);
+    await evalJs(`document.querySelector('[data-sel="fx"]').focus()`);
+    await page.key('Enter', 'Enter', 13); // press 1
+    await wait(`document.activeElement?.dataset?.fxLib === 'zoom'`, 60_000);
+    await playing(); // focus alone tries it on his words
+    assert.deepEqual(await tags(), [], 'trying it saves nothing');
+    await page.key('Enter', 'Enter', 13); // press 2
+    await tagsAre(['Zoom in, medium']);
+    await wait(`document.activeElement?.dataset?.fxDo === 'play'`);
+    assert.match(await textOf(page, '.fxp-say'), /Added\. It is in your draft, not in the video yet\./);
+    await playing();
+    t.diagnostic(`first picture after the press: ${await evalJs(`document.querySelector('.fx-canvas').dataset.firstMs`)} ms`);
+    t.diagnostic(`graphics: ${await evalJs(`(() => { const g = document.createElement('canvas').getContext('webgl2'); const d = g.getExtension('WEBGL_debug_renderer_info'); return String(g.getParameter(d ? d.UNMASKED_RENDERER_WEBGL : g.RENDERER)); })()`)}`);
+    assert.match(await textOf(page, '.fx-listed'), /^Effects in this edit: Zoom in on "/);
+    await calm(1440, word, 'adjust at 1440');
+    await shot('tags-and-adjust-1440');
+  });
+
+  await t.test('frames drawn a second while it plays, panel open', async () => {
+    const got = await evalJs(FPS(9000));
+    t.diagnostic(`1440: ${got.fps.toFixed(1)} frames a second (${got.frames} frames in ${got.shownMs} ms on screen)`);
+    assert.ok(got.shownMs > 1000, 'the effect was on screen');
+    assert.ok(got.fps >= 24, `${got.fps.toFixed(1)} frames a second`);
+  });
+
+  await t.test('adjust: a simple choice, Fine tune with a slider, Reset, Undo and Redo', async () => {
+    await click(page, '.fxp [data-fx-set="size"][data-v="big"]');
+    await tagsAre(['Zoom in, big']);
+    await click(page, '.fxp-fine summary');
+    await evalJs(`document.querySelector('.fxp [data-fx-range="blur"]').focus()`);
+    await page.key('ArrowLeft', 'ArrowLeft', 37);
+    await wait(`document.querySelector('.fxp [data-fx-reset="blur"]') !== null`);
+    assert.equal(await textOf(page, '.fxp [data-fx-out="blur"]'), '65 percent');
+    assert.equal(await evalJs('document.activeElement?.dataset?.fxRange'), 'blur', 'the slider keeps the focus');
+    await shot('adjust-fine-1440');
+    await click(page, '.fxp [data-fx-reset="blur"]');
+    await wait(`document.querySelector('.fxp [data-fx-reset="blur"]') === null`);
+    await click(page, '#e-undo');
+    await wait(`document.querySelector('.fxp [data-fx-out="blur"]')?.textContent === '65 percent'`);
+    await click(page, '#e-undo');
+    await click(page, '#e-undo');
+    await tagsAre(['Zoom in, medium']);
+    assert.equal(await evalJs(`document.querySelector('.fxp [data-fx-set="size"][aria-pressed="true"]').dataset.v`), 'medium', 'the panel follows');
+    await click(page, '#e-redo');
+    await tagsAre(['Zoom in, big']);
+  });
+
+  await t.test('a second effect on the same words: the library says why one cannot be here', async () => {
+    await click(page, '.fxp [data-fx-do="another"]');
+    await wait(`document.querySelector('.fxp [data-fx-lib="whip"]') !== null`);
+    assert.equal(await evalJs(`document.querySelector('.fxp [data-fx-lib="zoom"]').getAttribute('aria-disabled')`), 'true');
+    assert.match(await textOf(page, '#fxr-zoom'), /These words already have Zoom in\./);
+    assert.match(await textOf(page, '#fxr-marker'), /This point has none\./);
+    assert.ok(await evalJs(`[...document.querySelectorAll('.fxp img')].every((i) => i.complete && i.naturalWidth > 0)`), 'every small picture is there');
+    await calm(1440, word, 'library at 1440');
+    await shot('library-1440');
+    await click(page, '.fxp [data-fx-lib="stamp"]');
+    await wait(`document.querySelectorAll('.tx .fxtag').length === 2`);
+    await wait(`document.querySelector('.fxp [data-fx-text="word"]') !== null`);
+    await shot('two-effects-1440');
+    await click(page, '.fxp [data-fx-do="close"]');
+    await wait(`document.querySelector('.fxp') === null`);
+    await click(page, '[data-tab="effects"]');
+    await shot('effects-tab-1440');
+    await click(page, '[data-tab="all"]');
+  });
+
+  await t.test('keys on a tag: arrows move it, Delete removes it, Undo brings it back', async () => {
+    const id = await evalJs(`document.querySelector('.tx .fxtag').dataset.fx`);
+    const before = await textOf(page, '.fx-listed');
+    await evalJs(`document.querySelector('.tx [data-fx="${id}"]').focus()`);
+    await page.key('ArrowRight', 'ArrowRight', 39);
+    await wait(`document.querySelector('.fx-listed').textContent !== ${JSON.stringify(before)}`);
+    assert.equal(await evalJs('document.activeElement?.dataset?.fx'), id, 'the focus stays on the tag');
+    await page.key('Delete', 'Delete', 46);
+    await wait(`document.querySelectorAll('.tx .fxtag').length === 1`);
+    await click(page, '#e-undo');
+    await wait(`document.querySelectorAll('.tx .fxtag').length === 2`);
+  });
+
+  await t.test('an effect of a newer app: shown with its reason, can be moved and removed, breaks nothing', async () => {
+    const off = await rewrite(page, '*/api/content/*/editor', (data) => ({
+      ...data,
+      project: { ...data.project, package: { ...data.project.package, editSettings: { ...data.project.package.editSettings, effects: data.project.package.editSettings.effects.map((e, i) => (i ? e : { ...e, effect: 'sparkle', v: 9 })) } } },
+      effectNotes: [{ id: data.project.package.editSettings.effects[0].id, effect: 'sparkle', drawn: false, message: 'This app does not know this effect, so it is not drawn.' }],
+    }));
+    await open(1440);
+    await wait(`document.querySelector('.tx .fxtag.look') !== null`);
+    assert.match(await textOf(page, '.tx .fxtag.look'), /Newer effect\s+Look here/);
+    await click(page, '.tx .fxtag.look');
+    await wait(`document.querySelector('.fxp [data-fx-do="remove"]') !== null`);
+    assert.match(await textOf(page, '.fxp'), /so it is not drawn/);
+    assert.equal(await count(page, '.fxp [data-fx-set], .fxp [data-fx-do="play"]'), 0);
+    assert.equal(await count(page, '.fxp [data-fx-move]'), 2);
+    await page.guards(1440);
+    await off.off();
+  });
+
+  for (const width of [390, 320]) {
+    await t.test(`phone ${width}: the dock's Add effect, then the effect`, async () => {
+      await open(width);
+      await click(page, '.ln[data-line="2"] [data-goline]');
+      await wait(`document.querySelector('[data-fxline="2"]') !== null`);
+      await click(page, '[data-fxline="2"]'); // press 1
+      await wait(`document.querySelector('.fxp [data-fx-lib="push"]') !== null`, 60_000);
+      const first = await wordOf(2, 0);
+      assert.ok(await count(page, '.fxp [data-fx-word][aria-pressed="true"]') > 1, 'the whole sentence is chosen at first');
+      await sleep(300);
+      await calm(width, first, `library at ${width}`);
+      await shot(`library-${width}`);
+      const had = (await tags()).length;
+      await click(page, `.fxp [data-fx-lib="${width === 390 ? 'push' : 'snap'}"]`); // press 2
+      await wait(`document.querySelectorAll('.tx .fxtag').length === ${had + 1}`);
+      await playing();
+      await sleep(300);
+      await calm(width, first, `adjust at ${width}`);
+      const picture = await rectOf(page, '#e-preview .phone');
+      assert.ok(picture.h >= 200, `the picture is shown larger (${Math.round(picture.h)} px)`);
+      await shot(`adjust-${width}`);
+      if (width === 390) {
+        const got = await evalJs(FPS(8000));
+        t.diagnostic(`390: ${got.fps.toFixed(1)} frames a second (${got.frames} frames in ${got.shownMs} ms on screen)`);
+      }
+      await page.key('Escape', 'Escape', 27);
+      await wait(`document.querySelector('.fxp') === null`);
+    });
+  }
+
+  for (const width of [1100, 760]) {
+    await t.test(`${width}: the sheet stands below and covers neither the picture nor the word`, async () => {
+      await open(width);
+      await click(page, '.tx .fxtag');
+      await wait(`document.querySelector('.fxp [data-fx-do="remove"]') !== null`);
+      await playing();
+      const at = await evalJs(`Number(document.querySelector('.tx .w.fxw').dataset.w)`);
+      await sleep(300);
+      await calm(width, at, `adjust at ${width}`);
+      await shot(`adjust-${width}`);
+    });
+  }
+});
