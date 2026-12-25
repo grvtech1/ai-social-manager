@@ -6,7 +6,8 @@ import { frameAt, stressFrame, wordFrames } from '../src/footage-fx/core/frames.
 import { planFootage as planInPage } from '../src/footage-fx/core/plan.js';
 import { effectsFrom } from '../src/footage-fx/core/effects.js';
 import { RECIPES } from '../src/footage-fx/recipes/index.js';
-import { WORDS, clip, snap, push, whip, zoom } from './footage-fx-helpers.js';
+import { PICK_AGAIN } from '../src/footage-fx/core/rules.js';
+import { WORDS, anchor, clip, snap, push, whip, zoom } from './footage-fx-helpers.js';
 
 const plan = (effects, extra = {}, more = {}) => planFootage({ clip: clip(extra), words: WORDS, effects, ...more });
 const only = (result) => { assert.deepEqual(result.notes, []); assert.equal(result.parts.length, 1); return result.parts[0]; };
@@ -199,4 +200,11 @@ test('the limit is only mentioned when two zooms are really on top of each other
 test('the Edit page plans with core/ and recipes/ alone and gets the same parts as the render', () => {
   const input = { clip: clip(), words: WORDS, effects: [zoom('fx1', 10), whip('fx2', 33)] };
   assert.deepEqual(planInPage(input, effectsFrom(RECIPES)), planFootage(input));
+});
+
+test('after a retake the old word numbers are not trusted: refused although they exist in the new take', () => {
+  const stale = { ...zoom('fx1', 10, 10), anchor: { ...anchor(10, 10), review: true, why: PICK_AGAIN } };
+  const { parts, notes } = planFootage({ clip: clip(), words: WORDS, effects: [stale] });
+  assert.deepEqual(parts, []);
+  assert.deepEqual(notes.map((n) => [n.id, n.drawn, n.message]), [['fx1', false, PICK_AGAIN]]);
 });

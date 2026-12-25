@@ -1,0 +1,139 @@
+// Page close-up layout and marker strokes: pure, so every rule of "readable and nothing cut" is checked without a browser.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { PAGE_RULES, pageLayout } from '../src/footage-fx/core/page-layout.js';
+import { markSegments } from '../src/footage-fx/core/marks.js';
+import { onScreen, pageAt } from '../src/footage-fx/blocks/page.js';
+import { planFootage } from '../src/footage-fx/index.js';
+import { ON_PAGE, ON_SCREEN, PAGE, passageOf } from './footage-fx-helpers.js';
+
+const inside = (box, outer, give = 0.01) => box.x >= outer.x - give && box.y >= outer.y - give
+  && box.x + box.w <= outer.x + outer.w + give && box.y + box.h <= outer.y + outer.h + give;
+const readingOrder = (boxes) => boxes.every((b, i) => i === 0 || b.y > boxes[i - 1].y + boxes[i - 1].h / 2 || (Math.abs(b.y - boxes[i - 1].y) < 1 && b.x > boxes[i - 1].x));
+const linesOf = (boxes) => [...new Set(boxes.map((b) => Math.round(b.y)))];
+
+test('short lines stay as they are on the page', () => {
+  const given = passageOf([[4, 130], [3, 110]]);
+  const made = pageLayout({ page: PAGE, ...given });
+  assert.equal(made.reflowed, false);
+  assert.equal(linesOf(made.words).length, 2);
+  assert.ok(made.letter >= PAGE_RULES.letterLeast);
+  const sheet = { x: 0, y: 0, ...made.sheet };
+  assert.ok(made.words.every((w) => inside(w, sheet)) && made.tiles.every((t) => inside(t.to, sheet)));
+});
+
+test('long lines are set again from the same words: nothing cut, in order, readable', () => {
+  const given = passageOf([[9, 130], [8, 130], [3, 130]]);
+  const made = pageLayout({ page: PAGE, ...given });
+  assert.equal(made.reflowed, true);
+  assert.equal(made.words.length, 20);
+  assert.ok(readingOrder(made.words), 'reading order');
+  assert.ok(made.letter >= PAGE_RULES.letterLeast);
+  assert.ok(made.sheet.w <= PAGE_RULES.sheetMost.w && made.sheet.h <= PAGE_RULES.sheetMost.h);
+  const sheet = { x: 0, y: 0, ...made.sheet };
+  assert.ok(made.words.every((w) => inside(w, sheet)), 'no word leaves the paper');
+  // every tile holds its whole word, and no tile takes a piece of the next one
+  given.words.forEach((word, i) => assert.ok(inside(word, { ...made.tiles[i].from, y: word.y, h: word.h }), `word ${i} is whole`));
+  given.words.forEach((word, i) => assert.ok(given.words.every((other, j) => j === i || other.y !== word.y
+    || made.tiles[i].from.x + made.tiles[i].from.w <= other.x || made.tiles[i].from.x >= other.x + other.w), `tile ${i} takes a neighbour`));
+});
+
+test('a heading that ends early stays on its own lines', () => {
+  const given = passageOf([[5, 130], [9, 130], [8, 130]], { lengths: [0.6, 1, 0.9] });
+  const made = pageLayout({ page: PAGE, ...given });
+  assert.ok(made.words[5].y > made.words[4].y + made.words[4].h / 2, 'the sentence starts on a new line');
+  assert.ok(made.words[5].x === made.words[0].x, 'at the left edge');
+});
+
+test('it says why a passage cannot be shown', () => {
+  const long = passageOf([[10, 130], [10, 130], [10, 130]]);
+  assert.match(pageLayout({ page: PAGE, ...long }).refuse, /at most 25 words/);
+  const short = passageOf([[5, 130]]);
+  assert.match(pageLayout({ page: PAGE, passage: { ...short.passage, w: short.passage.w - 60 }, words: short.words }).refuse, /cuts a word/);
+  assert.match(pageLayout({ page: PAGE, passage: short.passage, words: [] }).refuse, /Pick a passage/);
+  const giant = { passage: { x: 0, y: 0, w: 1700, h: 40 }, words: [{ x: 0, y: 0, w: 1700, h: 36 }] };
+  assert.match(pageLayout({ page: PAGE, ...giant }).refuse, /too small to read/);
+});
+
+const row = (n, y = 100) => Array.from({ length: n }, (_, i) => ({ x: 40 + i * 120, y, w: 100, h: 60 }));
+const said = (n, first = 300, gap = 9) => Array.from({ length: n }, (_, i) => ({ start: first + i * gap, end: first + i * gap + 6 }));
+
+test('the marker grows word by word, each stroke starting on its word', () => {
+  const boxes = row(6);
+  const segments = markSegments({ boxes, words: said(3), startFrame: 290, step: 5, stroke: 'under' });
+  assert.deepEqual(segments.map((s) => s.at), [10, 19, 28]);
+  assert.ok(segments.every((s) => s.frames >= 2 && s.frames <= 5));
+  // three of his words over six printed words: two each, without a hole between the strokes
+  assert.ok(Math.abs(segments[0].x - 40) < 12 && Math.abs(segments[2].x + segments[2].w - 740) < 12);
+  assert.ok(segments[1].x <= segments[0].x + segments[0].w, 'strokes touch or overlap');
+});
+
+test('a marker stroke turns at the end of a line, and more words than boxes add nothing twice', () => {
+  const two = [...row(3, 100), ...row(2, 200)];
+  const one = markSegments({ boxes: two, words: said(1), startFrame: 290, step: 6, stroke: 'through' });
+  assert.equal(one.length, 2);
+  assert.equal(one[1].at, one[0].at + one[0].frames);
+  assert.ok(one[0].y < one[1].y);
+  const many = markSegments({ boxes: row(2), words: said(5), startFrame: 290, step: 5, stroke: 'under' });
+  assert.equal(many.length, 2);
+});
+
+const word = (i, start) => ({ takeId: 't1', sceneId: 's1', index: i, start, end: start + 0.2 });
+const WORDS_SAID = Array.from({ length: 40 }, (_, i) => word(i, 1 + i * 0.3));
+const video = { frames: 450, cuts: [], zooms: [] };
+const use = (id, effect, first, last, extra = {}, params = {}) => ({ id, effect, v: 1, anchor: { takeId: 't1', sceneId: 's1', firstWord: first, lastWord: last }, params, ...extra });
+const onPage = use('p', 'page', 10, 17, ON_PAGE);
+
+test('a page close-up with a marker is one part: the page picture by name, the strokes on the words where they now lie', () => {
+  const marked = use('m', 'marker', 11, 14, { page: ON_PAGE.page, box: { words: ON_PAGE.box.words.slice(9, 15) } });
+  const { parts, notes } = planFootage({ clip: video, words: WORDS_SAID, effects: [marked, onPage], colours: { red: '#AA0000', navy: 'blue' } });
+  assert.deepEqual(notes, []);
+  const [part] = parts;
+  assert.equal(parts.length, 1);
+  assert.deepEqual(part.inputs.page, { role: 'page', ref: 'report', box: ON_PAGE.box.passage });
+  assert.equal(part.scene.page.frames, part.frames);
+  const [mark] = part.scene.marks;
+  assert.deepEqual([mark.on, mark.colour], ['page', '#AA0000']);
+  assert.equal(mark.segments[0].at, WORDS_SAID[11].start * 30 - part.startFrame, 'on the frame of his word');
+  const { sheet } = part.scene.page;
+  assert.ok(mark.segments.every((s) => s.x >= 0 && s.x + s.w <= sheet.w && s.y + s.h <= sheet.h), 'on the paper');
+});
+
+test('a page is a change of picture: a zoom stops at it and a whip can land on it', () => {
+  const zoom = use('z', 'zoom', 4, 4);
+  const whip = use('w', 'whip', 10, 10);
+  const { parts, notes } = planFootage({ clip: video, words: WORDS_SAID, effects: [zoom, whip, onPage] });
+  assert.deepEqual(notes.filter((n) => !n.drawn), []);
+  const page = parts.find((p) => p.scene.page);
+  const [zoomed, joined] = [parts.find((p) => p.scene.camera.length), parts.find((p) => p.hook === 'over')];
+  assert.ok(zoomed.startFrame + zoomed.frames <= page.startFrame, 'the zoom is back before the page');
+  assert.equal(joined.inputs.b.first, page.startFrame, 'the whip lands on the page');
+  const covered = planFootage({ clip: video, words: WORDS_SAID, effects: [onPage, use('z', 'zoom', 12, 12)] });
+  assert.equal(covered.notes.find((n) => n.id === 'z').message, 'The page close-up covers the picture here.');
+});
+
+test('a marker says what it misses', () => {
+  const lone = use('m', 'marker', 11, 14, { page: ON_PAGE.page, box: ON_PAGE.box });
+  const say = (effects, clip = video) => planFootage({ clip, words: WORDS_SAID, effects }).notes.find((n) => n.id === 'm')?.message;
+  assert.match(say([lone]), /add the Page close-up/);
+  assert.match(say([onPage, { ...lone, box: { words: [{ x: 10, y: 10, w: 50, h: 36 }] } }]), /not in the passage/);
+  const onFace = { ...video, him: { boxes: [{ x: 200, y: 500, w: 600, h: 500 }] } };
+  assert.match(say([use('m', 'marker', 11, 14, ON_SCREEN)], onFace), /face, hands or mic/);
+  assert.match(say([use('m', 'marker', 11, 14, ON_SCREEN)], { ...video, zones: [{ name: 'captions', x: 0, y: 450, w: 1080, h: 200 }] }), /caption/i);
+  assert.match(say([use('m', 'marker', 11, 14)]), /Pick the words/);
+  assert.match(planFootage({ clip: video, words: WORDS_SAID, effects: [use('p', 'page', 10, 17)] }).notes[0].message, /Pick a page/);
+});
+
+test('the sheet stays inside the picture and clear of both caption places, at the largest passage and settings', () => {
+  const sheet = PAGE_RULES.sheetMost;
+  const corners = [[0, 0], [sheet.w, 0], [0, sheet.h], [sheet.w, sheet.h]];
+  for (let id = 0; id < 12; id += 1) {
+    const [part] = planFootage({ clip: video, words: WORDS_SAID, effects: [use(`p${id}`, 'page', 10, 17, ON_PAGE, { tilt: 1, push: 1 })] }).parts;
+    for (const k of [part.scene.page.at, part.scene.page.at + part.scene.page.frames - 1]) {
+      const { pose } = pageAt(part.scene.page, k);
+      for (const [x, y] of corners.map((c) => onScreen(sheet, pose, c))) {
+        assert.ok(x > 6 && x < 1074 && y > 200 && y < 1490, `corner at ${x.toFixed(0)}, ${y.toFixed(0)}`);
+      }
+    }
+  }
+});

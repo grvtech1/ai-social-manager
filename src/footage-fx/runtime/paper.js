@@ -1,0 +1,131 @@
+// The printed things: the page close-up (it covers the frame) and marker strokes on the picture (laid over it). Their
+// programs and pictures are made only when a part asks for them.
+import { finish } from '../blocks/finish.js';
+import { marker, strokesAt } from '../blocks/marker.js';
+import { noise } from '../blocks/noise.js';
+import { pageAt, pageBlock, paintPage } from '../blocks/page.js';
+import { VERTEX } from './shader.js';
+
+const HEAD = `#version 300 es
+precision highp float;
+precision highp int;
+uniform vec2 uSize;
+out vec4 o;
+${finish.glsl}
+${noise.glsl}
+${marker.glsl}
+// the point of a 1080 wide picture under this pixel, (0, 0) at the top left
+vec2 point() { return vec2(gl_FragCoord.x, uSize.y - gl_FragCoord.y) * (1080. / uSize.x); }
+`;
+const PAGE = `${HEAD}
+${pageBlock.glsl}
+void main() { o = vec4(finished(onDesk(point())), 1.); }`;
+const STROKES = `${HEAD}
+void main() { o = inkOver(point()); }`;
+
+const MARKS = ['uSize', 'uFinish', 'uStroke', 'uTone', 'uInkSeed'];
+const UNIFORMS = [...MARKS, 'uSheet', 'uBack', 'uSheetSize', 'uBackSize', 'uSheetTex', 'uBackTex'];
+const SHEET_DETAIL = 1.35; // canvas px of the passage per screen px, so the slow push never shows its pixels
+
+function canvas2d(width, height) {
+  return new OffscreenCanvas(width, height).getContext('2d', { willReadFrequently: width * height <= 4096 });
+}
+
+/** A page picture as something a 2D canvas can draw. */
+function drawable(source) {
+  if (!source.data) return source;
+  const { data, width, height } = source;
+  if (data.length !== width * height * 4) throw new Error(`The page picture has ${data.length} bytes, not ${width * height * 4}.`);
+  const context = canvas2d(width, height);
+  context.putImageData(new ImageData(new Uint8ClampedArray(data.buffer, data.byteOffset, data.length), width, height), 0, 0);
+  return context.canvas;
+}
+
+export function createPaper(gl, { width, height, program }) {
+  const programs = {};
+  const made = new Set();
+  const get = (name, source) => {
+    programs[name] ??= program(VERTEX, source, UNIFORMS);
+    return programs[name];
+  };
+  const picture = (source) => {
+    const texture = gl.createTexture();
+    made.add(texture);
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
+    gl.generateMipmap(gl.TEXTURE_2D);
+    for (const [name, value] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) {
+      gl.texParameteri(gl.TEXTURE_2D, name, value);
+    }
+    return texture;
+  };
+  const drop = () => { made.forEach((texture) => gl.deleteTexture(texture)); made.clear(); };
+  let page = null;
+
+  const lying = (scene, on) => (scene.marks ?? []).filter((mark) => mark.on === on);
+  const inked = (at, marks, k) => {
+    const { rects, tones } = strokesAt(marks, k);
+    gl.uniform4fv(at.uStroke, rects);
+    gl.uniform4fv(at.uTone, tones);
+    gl.uniform1ui(at.uInkSeed, marks[0]?.seed ?? 0);
+  };
+  const begin = ({ program: built, at }, seed) => {
+    gl.viewport(0, 0, width, height);
+    gl.useProgram(built);
+    gl.uniform2f(at.uSize, width, height);
+    gl.uniform3f(at.uFinish, 0, 1, seed);
+  };
+
+  return {
+    /** scene.page and its picture: the pictures of the close-up are painted here, once. */
+    load(scenePage, source) {
+      drop();
+      page = null;
+      if (!scenePage) return;
+      if (!source) throw new Error('No page picture for this part.');
+      const painted = paintPage(drawable(source), scenePage, { canvas: canvas2d, detail: (width / 1080) * SHEET_DETAIL });
+      gl.activeTexture(gl.TEXTURE2);
+      page = { sheet: picture(painted.sheet), back: picture(painted.back) };
+    },
+
+    covers: (scene, k) => Boolean(scene.page) && k >= scene.page.at && k < scene.page.at + scene.page.frames,
+
+    /** Frame k of the close-up, with the marker strokes that lie on the page. */
+    drawPage(scene, k) {
+      const used = get('page', PAGE);
+      const { at } = used;
+      const lay = pageAt(scene.page, k);
+      begin(used, scene.seed);
+      gl.activeTexture(gl.TEXTURE2);
+      gl.bindTexture(gl.TEXTURE_2D, page.sheet);
+      gl.activeTexture(gl.TEXTURE3);
+      gl.bindTexture(gl.TEXTURE_2D, page.back);
+      gl.uniform1i(at.uSheetTex, 2);
+      gl.uniform1i(at.uBackTex, 3);
+      gl.uniformMatrix3fv(at.uSheet, false, lay.sheet);
+      gl.uniformMatrix3fv(at.uBack, false, lay.back);
+      gl.uniform2f(at.uSheetSize, scene.page.sheet.w, scene.page.sheet.h);
+      gl.uniform2f(at.uBackSize, lay.backSize.w, lay.backSize.h);
+      inked(at, lying(scene, 'page'), k);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+    },
+
+    /** The strokes that lie on the picture itself, over what is already drawn. */
+    drawMarks(scene, k) {
+      const marks = lying(scene, 'screen');
+      if (!marks.length) return;
+      const used = get('strokes', STROKES);
+      begin(used, scene.seed);
+      inked(used.at, marks, k);
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      gl.disable(gl.BLEND);
+    },
+
+    close() {
+      drop();
+      Object.values(programs).forEach((p) => gl.deleteProgram(p.program));
+    },
+  };
+}

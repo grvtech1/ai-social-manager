@@ -1,14 +1,23 @@
 // Words, effects and the facts of the video -> parts, sounds and notes. Pure: it runs in Node (the render) and in the
 // browser (the live preview) alike. Effects of one hook that are on screen together become one part with one scene.
 import { zoomOf } from '../blocks/camera.js';
+import { onSheet } from './compile-paper.js';
 import { compileEffect } from './compile.js';
 import { readEffect } from './controls.js';
-import { holds, stressFrame, wordFrames } from './frames.js';
+import { holds, overlaps, stressFrame, wordFrames } from './frames.js';
+import { markSegments } from './marks.js';
 import { cannotShare } from './places.js';
 import { GRAIN, PICK_AGAIN, WORDS_CUT, noPlace, oneSoundAtATime, refusal, warnings, zoomRoom } from './rules.js';
 
 const FACE = Object.freeze({ x: 0.5, y: 0.4 }); // where his eyes are, as fractions of the picture
 const TOO_MUCH = 'Together these zoom more than the limit, so the zoom is held at the limit.';
+const NO_PAGE = 'The marker is on a page: add the Page close-up on these words.';
+const NOT_THERE = 'A marked word is not in the passage on the page.';
+const COVERED = 'The page close-up covers the picture here.';
+const COLOURS = Object.freeze({ red: '#C0342B', navy: '#1F2A5C', yellow: '#FFD23F' });
+
+/** His brand's ink colours over the defaults; anything that is not #RRGGBB keeps the default. */
+const inks = (given = {}) => Object.fromEntries(Object.entries(COLOURS).map(([name, hex]) => [name, /^#[0-9a-f]{6}$/i.test(given[name] ?? '') ? given[name] : hex]));
 
 /** The frames the effect's words cover in this video, or null when none of them is played in its point. */
 function spanOf(anchor, words) {
@@ -16,10 +25,10 @@ function spanOf(anchor, words) {
     .sort((a, b) => a.start - b.start);
   if (!mine.length) return null;
   const frames = mine.map(wordFrames);
-  return { start: frames[0].start, end: Math.max(...frames.map((f) => f.end)), stress: stressFrame(mine[0]) };
+  return { start: frames[0].start, end: Math.max(...frames.map((f) => f.end)), stress: stressFrame(mine[0]), words: frames };
 }
 
-const isBig = ({ big }, params) => big === true || !Object.entries(big.unless).every(([name, value]) => params[name] === value);
+const isBig = ({ big }, params) => (typeof big === 'boolean' ? big : !Object.entries(big.unless).every(([name, value]) => params[name] === value));
 
 /** One effect alone: { drawn } or { refuse, nearestCut? }. */
 function planOne(effect, { clip, words, face, effects }) {
@@ -28,12 +37,14 @@ function planOne(effect, { clip, words, face, effects }) {
   const { recipe } = def;
   if (!clip.presenter) return { refuse: 'This video has no presenter picture, so the effect is not drawn.' };
   if (!words.length) return { refuse: 'This clip has no word timing, so the effect is not drawn.' };
+  // after a retake the stored word numbers can name other words of the new take: they are not looked up at all
+  if (effect.anchor.why === PICK_AGAIN) return { refuse: PICK_AGAIN };
   const span = spanOf(effect.anchor, words);
-  if (!span) return { refuse: effect.anchor.review && effect.anchor.why === PICK_AGAIN ? PICK_AGAIN : WORDS_CUT };
+  if (!span) return { refuse: WORDS_CUT };
   const blocked = noPlace(recipe.hook, span.start, clip);
   if (blocked) return { refuse: blocked };
   const key = `${effect.id}|${effect.anchor.takeId}|${effect.anchor.firstWord}`;
-  const made = compileEffect(recipe, params, { span, clip, face, key });
+  const made = compileEffect(recipe, params, { span, clip, face, key, given: { page: effect.page, box: effect.box } });
   if (made.refuse) return made;
   return { drawn: { ...made, id: effect.id, effect: effect.effect, hook: recipe.hook, big: isBig(recipe, params) } };
 }
@@ -49,26 +60,48 @@ const grouped = (drawn) => drawn.reduce((groups, item) => {
 
 const shifted = (move, by) => ({ ...move, at: move.at - by });
 
-function inputsOf(hook, startFrame, frames, change) {
-  if (hook === 'under') return { a: { role: 'presenter', first: startFrame, count: frames, holdLast: false } };
+function inputsOf(hook, { startFrame, frames, change, sheet }) {
+  if (hook === 'under') {
+    const a = { role: 'presenter', first: startFrame, count: frames, holdLast: false };
+    return sheet ? { a, page: { role: 'page', ref: sheet.ref, box: sheet.passage } } : { a };
+  }
   return {
     a: { role: 'joined', first: startFrame, count: change - startFrame, holdLast: true },
     b: { role: 'joined', first: change, count: startFrame + frames - change, holdFirst: true },
   };
 }
 
-function partOf(group, { clip, sounds }) {
+/** The printed things of a group, in frames of the part: { page?, marks? } of the scene. */
+function printedOf(tracks, startFrame, colours) {
+  const sheet = tracks.find((t) => t.place === 'page');
+  const marks = tracks.filter((t) => t.place === 'front').map((t) => ({
+    on: t.on,
+    stroke: t.stroke,
+    colour: colours[t.colour],
+    seed: t.seed,
+    segments: markSegments({ boxes: t.boxes, words: t.words, startFrame, step: t.step, stroke: t.stroke }),
+  }));
+  const { place: _place, ref: _ref, source: _source, words: _words, reflowed: _reflowed, at, ...shown } = sheet ?? {};
+  return { sheet, printed: { ...(sheet ? { page: { ...shown, at: at - startFrame } } : {}), ...(marks.length ? { marks } : {}) } };
+}
+
+function partOf(group, { clip, sounds, colours }) {
   const { hook, change } = group[0];
   const startFrame = Math.min(...group.map((p) => p.startFrame));
   const frames = Math.max(...group.map(end)) - startFrame;
-  const room = hook === 'under' ? zoomRoom(clip.zooms.find((r) => holds(r, startFrame))?.scale ?? 1) : 1;
+  // the automatic zoom leaves less room: each camera layer keeps the room of its own frames
+  const roomAt = (frame) => (hook === 'under' ? zoomRoom(clip.zooms.find((r) => holds(r, frame))?.scale ?? 1) : 1);
   const tracks = group.flatMap((p) => p.tracks);
-  const layers = tracks.filter((t) => t.place === 'camera').map(({ place: _place, rise, drift, fall, ...rest }) => (
-    { ...rest, rise: shifted(rise, startFrame), drift: shifted(drift, startFrame), fall: shifted(fall, startFrame) }
-  ));
+  const layers = group.flatMap((p) => p.tracks.filter((t) => t.place === 'camera').map(({ place: _place, rise, drift, fall, ...rest }) => (
+    { ...rest, room: roomAt(p.startFrame), rise: shifted(rise, startFrame), drift: shifted(drift, startFrame), fall: shifted(fall, startFrame) }
+  )));
+  const room = layers.length ? Math.max(...layers.map((l) => l.room)) : roomAt(startFrame);
   const slide = tracks.find((t) => t.place === 'join');
   // whether the zooms, frame by frame, really multiply past the limit (sharing a part does not mean they are up together)
-  const over = layers.length > 1 && Array.from({ length: frames }, (_, k) => layers.reduce((z, l) => z * zoomOf(l, k), 1)).some((z) => z > room + 1e-9);
+  const over = layers.length > 1 && Array.from({ length: frames }, (_, k) => {
+    const up = layers.map((l) => [zoomOf(l, k), l.room]).filter(([z]) => z > 1);
+    return up.reduce((product, [z]) => product * z, 1) > Math.min(room, ...up.map(([, r]) => r)) + 1e-9;
+  }).some(Boolean);
   const scene = {
     v: 1,
     shutter: Math.max(...group.map((p) => p.shutter)),
@@ -79,6 +112,7 @@ function partOf(group, { clip, sounds }) {
     camera: layers,
     join: slide ? { at: slide.at - startFrame, frames: slide.frames, k: slide.k, axis: [...slide.axis] } : null,
   };
+  const { sheet, printed } = printedOf(tracks, startFrame, colours);
   const ids = group.map((p) => p.id);
   return {
     part: {
@@ -86,8 +120,8 @@ function partOf(group, { clip, sounds }) {
       hook,
       startFrame,
       frames,
-      inputs: inputsOf(hook, startFrame, frames, change),
-      scene,
+      inputs: inputsOf(hook, { startFrame, frames, change, sheet }),
+      scene: { ...scene, ...printed },
       moments: Math.max(...group.map((p) => p.moments)),
       sounds: sounds.filter((s) => ids.includes(s.id)).map(({ cue, frame, level }) => ({ cue, frame, level })),
       notes: [...group.flatMap((p) => (p.note ? [p.note] : [])), ...(over ? [TOO_MUCH] : [])],
@@ -98,20 +132,54 @@ function partOf(group, { clip, sounds }) {
 
 const noteOf = ({ id, effect }, drawn, message, extra = {}) => ({ id, effect, drawn, message, ...extra });
 
-export function planFootage({ clip, words, effects = [], face = FACE, busy = [] }, registry) {
-  const facts = { presenter: true, cuts: [], zooms: [], pages: [], splits: [], soundFrames: [], ...clip };
-  const planned = effects.map((effect) => ({ effect, ...planOne(effect, { clip: facts, words, face, effects: registry }) }));
+const isPage = (effect, registry) => Object.hasOwn(registry, effect.effect) && registry[effect.effect].recipe.tracks[0].place === 'page';
+
+/** A marker on a page follows the page that is up when it is drawn: its boxes move to where those words lie there. */
+function linked(item, pages) {
+  const [track] = item.tracks;
+  if (track.place !== 'front') return { item };
+  const up = pages.find((p) => overlaps(p, item));
+  if (track.on === 'screen') return up ? { why: COVERED } : { item };
+  const sheet = up?.tracks[0];
+  if (!sheet || sheet.ref !== track.ref) return { why: NO_PAGE };
+  const boxes = onSheet(sheet, track.boxes);
+  if (!boxes) return { why: NOT_THERE };
+  const startFrame = Math.max(item.startFrame, up.startFrame); // the strokes then stay as long as the page
+  return { item: { ...item, startFrame, frames: up.startFrame + up.frames - startFrame, tracks: [{ ...track, boxes }] } };
+}
+
+/** Plans these effects and adds them to the ones already drawn: { drawn, notes }. */
+function admit(effects, before, { clip, words, face, busy, registry }) {
+  const planned = effects.map((effect) => ({ effect, ...planOne(effect, { clip, words, face, effects: registry }) }));
   const notes = planned.filter((p) => p.refuse).map((p) => noteOf(p.effect, false, p.refuse, p.nearestCut === undefined ? {} : { nearestCut: p.nearestCut }));
-  const drawn = [];
-  for (const item of planned.flatMap((p) => (p.drawn ? [p.drawn] : [])).sort((a, b) => a.startFrame - b.startFrame)) {
-    const why = refusal(item, { clip: facts, busy }) ?? cannotShare(item, drawn);
+  const drawn = [...before];
+  for (const made of planned.flatMap((p) => (p.drawn ? [p.drawn] : [])).sort((a, b) => a.startFrame - b.startFrame)) {
+    const { item = made, why: unlinked } = linked(made, before);
+    const why = unlinked ?? refusal(item, { clip, busy }) ?? cannotShare(item, drawn);
     if (why) notes.push(noteOf(item, false, why));
     else drawn.push(item);
   }
+  return { drawn, notes };
+}
+
+export function planFootage({ clip, words, effects = [], face = FACE, busy = [], colours }, registry) {
+  const facts = { presenter: true, cuts: [], zooms: [], pages: [], splits: [], soundFrames: [], ...clip };
+  const given = { words, face, busy, registry };
+  // pages first: where one begins and ends the picture changes, for every other effect
+  const first = admit(effects.filter((e) => isPage(e, registry)), [], { ...given, clip: facts });
+  const edges = first.drawn.flatMap((p) => [p.startFrame, p.startFrame + p.frames]).filter((f) => f < facts.frames);
+  const cuts = [...new Set([...facts.cuts, ...edges])].sort((a, b) => a - b);
+  const then = admit(effects.filter((e) => !isPage(e, registry)), first.drawn, { ...given, clip: { ...facts, cuts } });
+  const drawn = [...then.drawn].sort((a, b) => a.startFrame - b.startFrame);
+
   const sounds = oneSoundAtATime(drawn.flatMap((p) => p.sounds.map((s) => ({ id: p.id, ...s }))), facts.soundFrames);
-  const built = grouped(drawn).map((group) => partOf(group, { clip: facts, sounds }));
-  notes.push(...drawn.filter((p) => p.note).map((p) => noteOf(p, true, p.note)));
-  notes.push(...built.flatMap((b) => (b.together ? [b.together] : [])));
-  notes.push(...warnings(drawn, busy).map((w) => noteOf(drawn.find((p) => p.id === w.id), true, w.message)));
+  const built = grouped(drawn).map((group) => partOf(group, { clip: facts, sounds, colours: inks(colours) }));
+  const notes = [
+    ...first.notes,
+    ...then.notes,
+    ...drawn.filter((p) => p.note).map((p) => noteOf(p, true, p.note)),
+    ...built.flatMap((b) => (b.together ? [b.together] : [])),
+    ...warnings(drawn, busy).map((w) => noteOf(drawn.find((p) => p.id === w.id), true, w.message)),
+  ];
   return { parts: built.map((b) => b.part).sort((a, b) => a.startFrame - b.startFrame), sounds, notes };
 }

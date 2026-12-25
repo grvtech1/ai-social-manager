@@ -10,7 +10,7 @@ import { sourceFrame } from '../src/footage-fx/core/frames.js';
 import { cameraAt } from '../src/footage-fx/blocks/camera.js';
 import { slideAt } from '../src/footage-fx/blocks/join.js';
 import { frameState, travel, viewAt } from '../src/footage-fx/runtime/state.js';
-import { WORDS, clip, anchor } from './footage-fx-helpers.js';
+import { ON_PAGE, ON_SCREEN, WORDS, clip, anchor, given } from './footage-fx-helpers.js';
 
 const SIZE = { width: 1080, height: 1920 };
 
@@ -31,7 +31,7 @@ const same = (a, b) => a.every((v, i) => Math.abs(v - b[i]) < 1e-9);
 const REST = [1, 0, 0, 0];
 
 /** What must hold for any part of any video. */
-function checkPart(part, facts) {
+function checkPart(part, facts, pages = []) {
   assert.ok(Number.isInteger(part.startFrame) && Number.isInteger(part.frames) && part.frames >= 1, 'whole frames');
   assert.ok(part.startFrame >= 1 && part.startFrame + part.frames <= facts.frames, 'inside the video, never on its first frame');
   const view = (t) => [...cameraAt(part.scene.camera, t, part.scene.room), part.scene.join ? slideAt(part.scene.join, t) : 0];
@@ -48,28 +48,37 @@ function checkPart(part, facts) {
   }
   for (const role of Object.keys(part.inputs)) {
     const input = part.inputs[role];
+    if (role === 'page') { assert.ok(input.ref === part.inputs.page.ref && part.scene.page, 'a page part names its page'); continue; }
     assert.ok(input.count >= 1 && input.first >= 0 && input.first + input.count <= facts.frames, `${role} stays inside the video`);
     for (let k = 0; k < part.frames; k += 1) assert.ok(sourceFrame(part, role, k) >= input.first && sourceFrame(part, role, k) < input.first + input.count);
   }
   if (part.hook === 'under') {
     assert.equal(part.scene.join, null);
+    // a page fills the frame for the whole part, so what changes under it is not seen
+    if (part.scene.page) { assert.deepEqual([part.scene.page.at, part.scene.page.frames, part.scene.camera.length], [0, part.frames, 0]); return; }
     assert.ok(!facts.cuts.some((c) => c > part.startFrame && c < part.startFrame + part.frames), `${part.id} runs across a change of picture`);
-    for (const z of facts.zooms) {
-      for (const edge of [z.startFrame, z.startFrame + z.frames]) assert.ok(!(edge > part.startFrame && edge < part.startFrame + part.frames), 'across the automatic zoom');
+    // a zoom is back before the automatic zoom changes, and keeps to the room left under it (marker lines may stay)
+    for (const layer of part.scene.camera) {
+      const [from, to] = [part.startFrame + layer.rise.at, part.startFrame + layer.fall.at + layer.fall.frames];
+      for (const z of facts.zooms) {
+        for (const edge of [z.startFrame, z.startFrame + z.frames]) assert.ok(!(edge > from && edge < to), 'across the automatic zoom');
+        if (from >= z.startFrame && to <= z.startFrame + z.frames) assert.ok(layer.room * z.scale <= 1.3 + 1e-9);
+      }
     }
   } else {
     assert.equal(part.scene.camera.length, 0);
     assert.equal(part.inputs.b.first, part.inputs.a.first + part.inputs.a.count, 'b starts where a ends');
-    assert.ok(facts.cuts.includes(part.inputs.b.first), 'a join is at a change of picture');
+    const edges = pages.flatMap((p) => [p.startFrame, p.startFrame + p.frames]); // a page close-up is a change of picture too
+    assert.ok(facts.cuts.includes(part.inputs.b.first) || edges.includes(part.inputs.b.first), 'a join is at a change of picture');
   }
 }
 
-const effectOf = (id, name, first, last, params) => ({ id, effect: name, v: 1, anchor: anchor(first, last), params, by: 'owner' });
+const effectOf = (id, name, first, last, params) => ({ id, effect: name, v: 1, anchor: anchor(first, last), params, by: 'owner', ...given(name) });
 // a zoom stands on word 10; a join beside the change of picture
 const wordFor = (def) => (def.recipe.hook === 'over' ? 33 : 10);
 
 test('the registry: every recipe under its own id, with a name, a version, settings and places that exist', () => {
-  assert.deepEqual(EFFECT_IDS, ['zoom', 'push', 'snap', 'whip']);
+  assert.deepEqual(EFFECT_IDS, ['zoom', 'push', 'snap', 'whip', 'page', 'marker']);
   for (const [id, def] of Object.entries(EFFECTS)) {
     const { recipe } = def;
     assert.equal(def.id, id);
@@ -122,7 +131,7 @@ function random(seed) {
 }
 
 test('200 random stacks of recipes, settings, changes and overlaps: every part holds the rules, none is lost silently', () => {
-  const tally = { parts: 0, merged: 0, joins: 0 };
+  const tally = { parts: 0, merged: 0, joins: 0, pages: 0, marked: 0, strokes: 0 };
   for (let seed = 1; seed <= 200; seed += 1) {
     const rnd = random(seed);
     const pick = (list) => list[Math.floor(rnd() * list.length)];
@@ -139,8 +148,13 @@ test('200 random stacks of recipes, settings, changes and overlaps: every part h
       const near = def.recipe.hook === 'over' && cuts.length ? Math.round(pick(cuts) / 9) : upTo(49);
       const first = Math.min(48, Math.max(0, near));
       const params = Object.fromEntries(Object.entries(def.recipe.controls).filter(() => rnd() < 0.4).map(([name, c]) => [name, pick(valuesOf(c))]));
-      return effectOf(`fx${i + 1}`, def.id, first, Math.min(49, first + upTo(6)), params);
+      const made = effectOf(`fx${i + 1}`, def.id, first, Math.min(49, first + upTo(6)), params);
+      // half the markers lie on the page, on some of its words
+      return def.id === 'marker' && rnd() < 0.5 ? { ...made, page: ON_PAGE.page, box: { words: ON_PAGE.box.words.slice(upTo(8), 9 + upTo(11)) } } : made;
     });
+    // and often the page that such a marker needs is there, on the same words
+    const onPage = effects.find((e) => e.effect === 'marker' && e.page);
+    if (onPage && rnd() < 0.7) effects.push({ ...effectOf('fx99', 'page', 0, 0, {}), anchor: onPage.anchor });
     const result = planFootage({ clip: facts, words: WORDS, effects });
     const where = `seed ${seed}`;
     for (const effect of effects) {
@@ -149,14 +163,17 @@ test('200 random stacks of recipes, settings, changes and overlaps: every part h
       assert.equal(drawnIn + told, 1, `${where}: ${effect.id} is in one part or says why not`);
     }
     for (const part of result.parts) {
-      try { checkPart(part, facts); } catch (err) { throw new Error(`${where}: ${err.message}`); }
+      try { checkPart(part, facts, result.parts.filter((p) => p.scene.page)); } catch (err) { throw new Error(`${where}: ${err.message}`); }
       const clash = result.parts.find((o) => o !== part && o.hook === part.hook && o.startFrame < part.startFrame + part.frames && part.startFrame < o.startFrame + o.frames);
       assert.equal(clash, undefined, `${where}: two parts of one hook on the same frames`);
     }
     tally.parts += result.parts.length;
     tally.merged += result.parts.filter((p) => p.id.includes('+')).length;
     tally.joins += result.parts.filter((p) => p.hook === 'over').length;
+    tally.pages += result.parts.filter((p) => p.scene.page).length;
+    tally.marked += result.parts.filter((p) => p.scene.page && p.scene.marks).length;
+    tally.strokes += result.parts.filter((p) => !p.scene.page && p.scene.marks).length;
     assert.deepEqual(planFootage({ clip: facts, words: WORDS, effects }), result, `${where}: the same every time`);
   }
-  assert.ok(tally.parts > 300 && tally.merged > 20 && tally.joins > 40, `the stacks reach every case: ${JSON.stringify(tally)}`);
+  assert.ok(tally.parts > 300 && tally.merged > 20 && tally.joins > 40 && tally.pages > 60 && tally.marked > 20 && tally.strokes > 30, `the stacks reach every case: ${JSON.stringify(tally)}`);
 });

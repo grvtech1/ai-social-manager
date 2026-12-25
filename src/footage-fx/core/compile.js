@@ -1,6 +1,8 @@
 // One recipe + its settings + its words + the changes of picture -> the moves of one effect, on exact whole frames of the
-// video. Frames of moves may be fractions (a move begins between two frames); a part is always whole frames.
+// video. Frames of moves may be fractions (a move begins between two frames); a part is always whole frames. The printed
+// effects (page, marker) are built in compile-paper.js.
 // Rest rule: nothing moves within half a frame of a part's first and last frame, so no moment of their shutter can differ.
+import { front, page } from './compile-paper.js';
 import { settingsOf } from './controls.js';
 import { FPS, holds } from './frames.js';
 import { MOTIONS, SPRING_OVERSHOOT } from './motions.js';
@@ -90,21 +92,25 @@ function join({ track, set, span, clip }) {
   };
 }
 
-const PLACES_BUILT = { camera, join };
+const PLACES_BUILT = { camera, join, page, front };
 
-/** A track's '$name' stands for that control's value. */
-const filled = (track, settings) => Object.fromEntries(Object.entries(track).map(([key, value]) => [key, typeof value === 'string' && value.startsWith('$') ? settings[value.slice(1)] : value]));
+/** A track's '$name' stands for that control's value; '$box.name' for a box the app gives with the effect. */
+const filled = (track, settings, box = {}) => Object.fromEntries(Object.entries(track).map(([key, value]) => {
+  if (typeof value !== 'string' || !value.startsWith('$')) return [key, value];
+  return [key, value.startsWith('$box.') ? box[value.slice(5)] : settings[value.slice(1)]];
+}));
 
 /**
  * { refuse, nearestCut? } or { startFrame, frames, tracks, moments, shutter, fringe, sounds, change?, note? }.
- * span { start, end, stress } in frames of the video; key names this use of the effect (for its small differences).
+ * span { start, end, stress, words: [{ start, end }] } in frames of the video; key names this use of the effect (for its
+ * small differences); given { page, box }: what the app knows about the things the effect is on.
  */
-export function compileEffect(recipe, params, { span, clip, face, key }) {
+export function compileEffect(recipe, params, { span, clip, face, key, given = {} }) {
   const chosen = settingsOf(recipe, params);
   const track = recipe.tracks[0];
-  const values = filled(track, chosen);
-  const set = { ...chosen, feel: values.motion, curve: values.curve, axis: values.axis, size: values.to };
-  const made = PLACES_BUILT[track.place]({ recipe, track, set, span, clip, face, seed: hashOf(key) });
+  const values = filled(track, chosen, given.box);
+  const set = { ...chosen, feel: values.motion, curve: values.curve, axis: values.axis, size: values.to ?? chosen.size, step: values.step, colour: values.colour };
+  const made = PLACES_BUILT[track.place]({ recipe, track, set, span, clip, face, seed: hashOf(key), given });
   if (made.refuse) return made;
   const at = { 'word.stress': span.stress, 'words.start': span.start, change: made.change };
   const [least, most] = recipe.shutter;
