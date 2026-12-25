@@ -329,7 +329,7 @@ export async function mount(view, route) {
   let lastMark = null;
   // `readOnly`: it asks and changes nothing (Compare, Suggest): its failure is told where it was asked, never counted as a lost change, and Undo ignores it.
   function run(task, { onError, retry = true, words = null, mark = {}, track = true, readOnly = false } = {}) {
-    waiting += 1;
+    if (!readOnly) waiting += 1; // a question is not a change of his: leaving does not wait for it
     if (track && !readOnly) lastMark = mark;
     return queue.add(async () => {
       failedMarks.delete(mark); // sent again by Retry: it may be saved by now
@@ -338,7 +338,7 @@ export async function mount(view, route) {
       try {
         await task();
       } catch (err) {
-        if (readOnly) return;
+        if (readOnly) { if (here() && err?.status === 409) await readAgain(); return; } // the edit moved on: the screen shows what the server holds
         failedMarks.add(mark);
         if (!here()) return;
         // The server answered (an integer status) only when it really refused. Anything else (a lost reply, a throw while drawing after the save)
@@ -361,7 +361,7 @@ export async function mount(view, route) {
         if (lastMark === mark) lastMark = null;
         if (here()) { set({ saving: false }); drawEdit(); }
       }
-    }).finally(() => { waiting -= 1; });
+    }).finally(() => { if (!readOnly) waiting -= 1; });
   }
   // The server refuses every change on a draft made on an older version, so none is sent: only Reset works (the buttons are off too).
   const presses = editPresses();

@@ -172,3 +172,39 @@ test('with only a doubt showing, Next names Dismiss and not Retry', async (t) =>
   assert.match(p.shown('#e-head'), /Use Dismiss above|use Dismiss above/);
   assert.doesNotMatch(p.shown('#e-head'), /Retry/);
 });
+
+test('a refused sentence-tool change (apply, lock, undo) gets no Retry: it was made for one revision and would send nothing, then say saved', async (t) => {
+  const p = await open(t);
+  p.refuseWrites(422, FULL);
+  await p.click({ lineAction: 'lock', choice: 'a1' });
+  assert.doesNotMatch(p.shown('#e-sacts'), /data-retry/);
+  assert.match(p.text('#e-alert'), /Could not save/, 'he is still told');
+});
+
+test('the sentence tools keep the focus on the same tool when they are drawn again after a cut', async (t) => {
+  const p = await open(t, { patchable: true });
+  const tools = p.node('#e-line-actions');
+  const focused = [];
+  tools.contains = () => true;
+  tools.querySelector = (sel) => ({ focus() { focused.push(sel); } });
+  globalThis.document.activeElement = { dataset: { lineAction: 'compare' } };
+  await p.click(word(3));
+  assert.ok(focused.includes('[data-line-action="compare"]'), `focus came back to Compare takes: ${focused}`);
+});
+
+test('a Suggest or Compare refused because the edit changed in another window reads the draft again', async (t) => {
+  const p = await open(t);
+  const reads = () => p.gets.filter((g) => g.endsWith('/editor')).length;
+  const before = reads();
+  p.refuseWrite(1, 409, { code: 'conflict', message: 'This edit changed in another window. Reload to see it.' });
+  await p.click({ lineAction: 'suggest' });
+  assert.equal(reads(), before + 1, 'the draft was read again');
+});
+
+test('a Suggest or Compare that is still running is not an unsaved change when he leaves', async (t) => {
+  const p = await open(t);
+  p.hold();
+  await p.click({ lineAction: 'suggest' });
+  assert.equal(p.leave(), false, 'only a change of his is worth the question');
+  await p.release();
+});

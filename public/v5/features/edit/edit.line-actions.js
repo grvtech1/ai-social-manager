@@ -20,7 +20,10 @@ export function createLineActions({getState,select,request,save,queue,stopMain,s
     if(offeredRev!==null&&offeredRev!==state.draft.rev){candidates=[];suggestions=[];offeredRev=null;close();}
     const entries=state.draft.history.filter(h=>h.applied);
     const history=entries.filter(h=>h.kind==='line-cut'&&h.summary?.id&&!entries.some(l=>l.kind==='line-cut-undo'&&l.summary?.id===h.summary.id)).map(h=>h.summary);
+    const had=slot.contains(document.activeElement)?document.activeElement?.dataset:null; // the tool that has the focus keeps it when the row is drawn again
+    const keep=had?.lineAction?`[data-line-action="${had.lineAction}"]${had.choice?`[data-choice="${had.choice}"]`:''}`:null;
     slot.innerHTML=state.recording&&lineId?String(lineActionsView({lines:lines(),lineId,candidates,suggestions,history,busy,locked:state.draft.stale,message,open:select('#e-audition')?.hidden===false})):'';
+    if(keep)(slot.querySelector(keep)??slot.querySelector('[data-line-action]:not([disabled])'))?.focus({preventScroll:true});
   }
   function cancelOffers(){close();candidates=[];suggestions=[];offeredRev=null;message='';draw();}
   function focusLine(id){
@@ -95,7 +98,7 @@ export function createLineActions({getState,select,request,save,queue,stopMain,s
         }
       }catch(error){message=error.message;candidates=[];suggestions=[];close();throw error;}
       finally{busy=false;draw();}
-    },{readOnly:['compare','suggest'].includes(action)});
+    },{readOnly:['compare','suggest'].includes(action),retry:false}); // a change made for one revision: sent again later it would say saved and send nothing
     return true;
   }
   return {draw,click,focusLine,close};
