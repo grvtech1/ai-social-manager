@@ -5,6 +5,7 @@ import { paths } from '../config.js';
 import { currentVersion, getItem } from '../content/store.js';
 import { approveStoryboard } from '../content/storyboard-job.js';
 import { planView } from '../content/storyboard-view.js';
+import { assertPlanSeen } from '../content/plan-approval.js';
 import { finishedReelOf } from '../content/finished-reel.js';
 import { isWorking } from '../content/working.js';
 import { aiClipChoices } from '../cloud/ai-clips.js';
@@ -159,7 +160,8 @@ export function registerStoryboard(router, ctx) {
   // The storyboard's buttons: where a point plays, a point moved earlier or later, a point taken out.
   router.put('/api/content/:id/storyboard/:sceneId/layout', async (req, res, { id, sceneId }) => {
     const b = await readJson(req);
-    ok(res, await quickLayout({ db, settings: getSettings(), contentId: id, sceneId, layout: String(b.layout ?? ''), versionId: b.versionId }));
+    assertPlanSeen(versionOf(id), b.versionId);
+    ok(res, await quickLayout({ db, settings: getSettings(), contentId: id, sceneId, layout: String(b.layout ?? '') }));
   });
   // Which half he takes on the half-screen points of this video (18 Oct): you on top, or the clip on top.
   router.put('/api/content/:id/split-order', async (req, res, { id }) => {
