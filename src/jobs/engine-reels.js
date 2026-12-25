@@ -46,9 +46,11 @@ import { runEngine, verifyVideoOutput } from '../reels/engine-runner.js';
 import { snapshotSpecClosure } from '../reels/engine-snapshot.js';
 import { MOUTH_SCHEDULE_TARGET, loadEngineSpec, specPathProblem } from '../reels/engine-spec.js';
 import { engineTimeline } from '../reels/engine-timeline.js';
+import { produceShotSound } from '../reels/shot-sound-producer.js';
 import { resolveRange, snapDur } from '../reels/engine/lib/range.mjs';
 import { reelsProjectsRoot, validateReelsPaths } from '../web/reels-paths.js';
 import { reelsRenderJob } from './reels-render.js';
+import { pruneSounds, shotSoundStep, soundDirOf } from './shot-sound-step.js';
 import { maxRunFor } from './worker.js';
 
 export const SNAPSHOT_FOLDER = '_snap';
@@ -360,16 +362,21 @@ async function renderMaster(job, snap, ctx) {
   const part = path.join(path.dirname(out), MASTER_TEMP);
   fs.mkdirSync(path.dirname(out), { recursive: true });
   fs.rmSync(part, { force: true }); // a part an earlier run left is not this run's
+  let done = false;
   try {
     const { result, video } = await renderReel(job, snap, part, ctx);
     await checkMasterFile(part, ctx.probeFile);
     const sha256 = await sha256File(part);
     if (video.sha256 && video.sha256 !== sha256) throw bad('The video file does not match what the reel engine reported.');
+    const sound = await shotSoundStep(job, snap, ctx, { picture: part, jobId: ctx.jobId }); // a repair shot gets its own sound; any other master: null
     ctx.signal?.throwIfAborted();
     fs.renameSync(part, out);
-    return Object.freeze({ mode: 'master', reelId: job.reelId, masterFile: MASTER_PARTS.join('/'), bytes: video.bytes, sha256, ...summary(result) });
+    done = true;
+    quietly(ctx.log, 'Could not remove the sound of an older shot', () => pruneSounds(job, ctx.jobId));
+    return Object.freeze({ mode: 'master', reelId: job.reelId, masterFile: MASTER_PARTS.join('/'), bytes: video.bytes, sha256, ...(sound ?? {}), ...summary(result) });
   } finally {
     quietly(ctx.log, 'Could not remove the temporary full-size file', () => fs.rmSync(part, { force: true }));
+    if (!done) quietly(ctx.log, 'Could not remove the sound of the stopped job', () => fs.rmSync(soundDirOf(job, ctx.jobId), { recursive: true, force: true }));
   }
 }
 
@@ -536,7 +543,7 @@ export async function engineReelsJob(opts) {
 
 async function runJob(opts) {
   const { db, settings, log = () => {}, signal = jobSignal(), reelsRoot = reelsProjectsRoot(), jobId = null } = opts;
-  const ctx = { db, settings, log, signal, jobId, run: opts._run ?? runEngine, importer: opts._import ?? reelsRenderJob, prepareAudio: opts._prepareAudio ?? prepareEngineAudio, muxPreview: opts._muxPreview ?? muxPreview, rmRun: opts._rmRun ?? fs.rmSync, probeFile: opts._probe ?? probe };
+  const ctx = { db, settings, log, signal, jobId, run: opts._run ?? runEngine, importer: opts._import ?? reelsRenderJob, prepareAudio: opts._prepareAudio ?? prepareEngineAudio, muxPreview: opts._muxPreview ?? muxPreview, rmRun: opts._rmRun ?? fs.rmSync, probeFile: opts._probe ?? probe, soundTools: opts._soundTools, makeSound: opts._makeSound ?? produceShotSound };
   signal?.throwIfAborted();
   const job = prepare({ ...opts, reelsRoot });
   for (const reason of Object.values(job.config.reasons)) log(stripAbsPaths(reason), null, 'warn'); // a value that fell back to its default, and why

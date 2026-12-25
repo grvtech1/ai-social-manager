@@ -715,6 +715,14 @@ export const STRINGS = Object.freeze({
         timeout: 'It took too long and was stopped.',
       }),
       ready: 'Full-size shot is ready.',
+      // The sound of a Repair shot (P07). It is made even when sound effects are off, and plays when they are on.
+      sound: Object.freeze({
+        ready: 'Sound is ready.',
+        fallback: 'Sound is ready. It uses a generated sound effect.',
+        silent: 'The shot is ready without sound. Save it as it is, or press "Make it again" and make the full-size shot once more to try the sound again.',
+        saved: 'The sound is saved with the shot. It plays when sound effects are on.',
+        none: 'This shot is saved without sound.',
+      }),
       save: 'Save this shot for this line',
       saved: 'Saved. It matches your voice.',
       savedChecks: 'Saved. Run checks again.',

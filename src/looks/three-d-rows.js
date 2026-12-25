@@ -63,11 +63,13 @@ function savedOf(saved, { contentId, lineId, textHash, seconds, action, objectKe
   if (ofWords.length && !fits) return { verdict: OTHER_CHOICE, current: false };
   const found = fits ?? mine[0];
   if (!found) return { verdict: null, current: false };
+  const sound = found.shot.origin?.template === 'repair3d' ? (found.shot.sound?.stemSha256 ? 'saved' : 'none') : null;
   const verdict = readShot(found.shot, { contentId, textHash, secondsWanted: shotSeconds(seconds), file: recordedFacts(found.row.path, found.shot.master, found.row.sha256) });
-  return { verdict, current: found.shot.line.textHash === textHash };
+  return { verdict, current: found.shot.line.textHash === textHash, sound };
 }
 
-const masterOf = (found, { current }) => Object.freeze({
+const masterOf = (found, { current, sound = null }) => Object.freeze({
+  ...(current ? (sound ? { sound } : {}) : found.sound ? { sound: found.sound } : {}), // a Repair shot's sound: the saved shot's (saved, none) or the job's (ready, fallback, silent)
   state: current ? 'saved' : found.state, // a saved shot of the words now wins over the job state; its verdict says whether it still fits. A shot of other words does not
   position: found.position ?? null, progress: found.progress ?? null, bytes: found.bytes ?? null, error: found.error ?? null, jobId: found.jobId ?? null, // the master job the state comes from (null: none)
 });

@@ -205,6 +205,7 @@ export const previewResultOk = (r) => Boolean(r) && r.mode === 'preview' && isRe
  * P06 C1: true when a stored master result is exactly what the master job writes: the file name is fixed (make/master.mp4), the reel id is a safe
  * name, and the size is a real one (more than 0). No preview address is made for it: a master is saved to a line, never played from here.
  */
+const SOUND_STATES = ['ready', 'fallback', 'silent']; // the sound of a repair master (src/jobs/shot-sound-step.js)
 export const masterResultOk = (r) => Boolean(r) && r.mode === 'master' && isReelId(r.reelId) && r.masterFile === MASTER_PARTS.join('/')
   && Number.isSafeInteger(r.bytes) && r.bytes > 0 && (r.sha256 === null || (typeof r.sha256 === 'string' && SHA256.test(r.sha256)));
 
@@ -225,7 +226,7 @@ function rangeFileOk(r) {
 function resultView(db, row, mode, r) {
   if (!r || typeof r !== 'object') return null;
   const out = { windows: windowsOf(r.windows), minutes: numberOr(r.minutes, 100_000), gpu: typeof r.gpu === 'string' ? cleanText(r.gpu, 40) : null };
-  if (mode === 'master') return masterResultOk(r) ? { ...out, bytes: r.bytes, masterReady: true } : out;
+  if (mode === 'master') return masterResultOk(r) ? { ...out, bytes: r.bytes, masterReady: true, ...(r.template === 'repair3d' && SOUND_STATES.includes(r.soundState) ? { sound: r.soundState } : {}) } : out;
   if (mode === 'preview') return previewResultOk(r) ? {
     ...out, previewUrl: `${API_BASE}/preview/${row.id}`,
     ...(['mix', 'voice', 'none', 'failed'].includes(r.previewAudio) && { previewAudio: r.previewAudio }),

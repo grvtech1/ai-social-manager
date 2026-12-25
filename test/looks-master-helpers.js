@@ -16,6 +16,7 @@ import { ffmpeg, ffmpegVersion, probe } from '../src/media/ffmpeg.js';
 import { applyPlan, listRows } from '../src/looks/line-looks.js';
 import { opKeyOf, probeFacts } from '../src/looks/shot-manifest.js';
 import { lineHash, wordsOf } from '../src/looks/text-hash.js';
+import { specNameOf } from '../src/looks/three-d-jobs.js';
 import { specFromLine } from '../src/reels/spec-from-line.js';
 import { writeShotSpec } from '../src/reels/write-spec.js';
 import { newId, nowIso, sha256, sha256File } from '../src/core/util.js';
@@ -27,6 +28,7 @@ import { registerShotsMake } from '../src/web/api-shots-make.js';
 import { DISCLOSURE } from '../src/web/engine-reels-support.js';
 import { quiet } from './p1b-fixtures.js';
 import { OK_CHECKS, SIGNAL_DEPS, setupScript } from './looks-make-helpers.js';
+import { pair } from './shot-sound-helpers.js';
 
 export const real = { skip: !ffmpegVersion() && 'FFmpeg not installed' };
 export const MASTER_FILE = 'make/master.mp4';
@@ -130,9 +132,9 @@ export async function callRoute(router, method, url, body, { phone = false } = {
  * (`record: false` = a master queued by an older build, with neither); a preview has the range of the whole shot and six attempts).
  * Returns { job, payload, projectDir, specFile, reelId, specName }.
  */
-export function queueShotJob(w, { lineId = 's1', mode = 'master', seconds = 1, contentId = w.item.id, status = 'queued', textHash = lineHash(w.narration(lineId)), record = true } = {}) {
-  const { spec, files } = specFromLine({ line: { lineId, narration: w.narration(lineId) }, timing: { seconds } });
-  const specName = `${textHash}.spec.json`;
+export function queueShotJob(w, { lineId = 's1', mode = 'master', seconds = 1, contentId = w.item.id, status = 'queued', textHash = lineHash(w.narration(lineId)), record = true, action } = {}) {
+  const { spec, files } = specFromLine({ line: { lineId, narration: w.narration(lineId) }, timing: { seconds }, ...(action ? { action } : {}) });
+  const specName = specNameOf(textHash, action);
   const { projectDir, specFile } = writeShotSpec({ root: w.root, contentId, lineId, specName, spec, files });
   const recorded = mode === 'master' && record ? { specSha256: sha256(fs.readFileSync(specFile)), specSeconds: spec.duration } : {};
   const payload = { projectDir, specFile, mode, contentId, disclosureProfile: DISCLOSURE, ...(mode === 'preview' ? { range: { start: 0, end: spec.duration } } : {}), ...recorded };
@@ -152,7 +154,7 @@ export function setStatus(w, jobId, status) {
  * The job ends well the way the engine job writes it: the master file in <scratch>/<reel id>/make/ (`file`: 'good' = the tiny real master, 'part' =
  * only a half-written master.part.mp4, 'none' = nothing) and the result in the row.
  */
-export async function finishMaster(w, entry, { file = 'good', kind = 'master' } = {}) {
+export async function finishMaster(w, entry, { file = 'good', kind = 'master', sound = null } = {}) {
   const folder = path.join(w.scratch, entry.reelId, 'make');
   let bytes = 0;
   let sha = null;
@@ -166,9 +168,25 @@ export async function finishMaster(w, entry, { file = 'good', kind = 'master' } 
     fs.mkdirSync(folder, { recursive: true });
     fs.writeFileSync(path.join(folder, 'master.part.mp4'), Buffer.alloc(100, 3));
   }
-  const result = { mode: 'master', reelId: entry.reelId, masterFile: MASTER_FILE, bytes, sha256: sha, windows: { total: 1, cached: 0, rendered: 1 }, minutes: 1, gpu: null };
+  const result = { mode: 'master', reelId: entry.reelId, masterFile: MASTER_FILE, bytes, sha256: sha, windows: { total: 1, cached: 0, rendered: 1 }, minutes: 1, gpu: null, ...soundResult(folder, entry, sound) };
   w.db.run("UPDATE jobs SET status = 'succeeded', result_json = ?, finished_at = ? WHERE id = ?", JSON.stringify(result), new Date().toISOString(), entry.job.id);
   return { ...result, file: path.join(folder, 'master.mp4') };
+}
+
+/**
+ * The sound part of a repair master's result, as the worker writes it (src/jobs/shot-sound-step.js), and the pair of a 1 s repair shot in <make>/sound/<job id>/:
+ * `sound` = 'ready' | 'fallback' (a good pair) | 'silent' (the sound failed: both hashes null) | null (a title master: no sound field at all).
+ */
+function soundResult(folder, entry, sound) {
+  if (!sound) return {};
+  const seatFrame = 18;
+  if (sound === 'silent') return { template: 'repair3d', seatFrame, soundState: 'silent', sound: { stemSha256: null, receiptSha256: null } };
+  const made = pair({ seconds: 1, fallback: sound === 'fallback' });
+  const dir = path.join(folder, 'sound', entry.job.id);
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'sfx_dry.wav'), made.wav);
+  fs.writeFileSync(path.join(dir, 'sfx-receipt.json'), made.bytes);
+  return { template: 'repair3d', seatFrame, soundState: sound, sound: { stemSha256: sha256(made.wav), receiptSha256: sha256(made.bytes) } };
 }
 
 /** A succeeded preview, as the engine job writes it (the file is not made: a test that needs it makes it). */
