@@ -83,11 +83,11 @@ test('the exact sequence: A (promised: not rendered in the cloud) is running, Ka
     if (args.only[0] === A) { // A is on its way: meanwhile the render is switched on in another tab, and B is uploaded under the new note
       tokens.add('kaggle_api_token');
       B = addTake(db, id, fileB, wordsB, 8, 'kaggle|true');
-      queueUploadChain(db, id, { takeId: B, promise: 'kaggle|true' });
+      queueUploadChain(db, id, { takeId: B });
     }
     return { transcribed: 1, where: 'kaggle', notKept: [], unheard: [] };
   }, _renderContent: async () => { throw new Error('rendered on this PC'); } });
-  const first = queueUploadChain(db, id, { takeId: A, promise: 'kaggle|false' });
+  const first = queueUploadChain(db, id, { takeId: A });
   db.run("UPDATE jobs SET status = 'running' WHERE id = ?", first.id);
   assert.equal((await handlers['takes.transcribe'](first.payload ?? parseJson(first.payload_json, {}), { ...CTX, job: { id: first.id } })).next, 'takes.transcribe', 'the plan waits for the next run');
   db.run("UPDATE jobs SET status = 'succeeded' WHERE id = ?", first.id);
@@ -101,8 +101,10 @@ test('the exact sequence: A (promised: not rendered in the cloud) is running, Ka
   await handlers['takes.join'](join.payload, { ...CTX, job: { id: join.id } });
   const render = jobsOf(db, 'content.render')[0];
   assert.equal(render.payload.noCloud, true, 'A\'s face is in the clip: it was promised "not in the cloud"');
-  const r = await handlers['content.render'](render.payload, { ...CTX, job: { id: render.id } }).catch((e) => ({ error: e.message }));
+  const logged = [];
+  const r = await handlers['content.render'](render.payload, { ...CTX, log: (line) => logged.push(line), job: { id: render.id } }).catch((e) => ({ error: e.message }));
   assert.equal(r.error, 'rendered on this PC', 'rendered here, never sent as a cloud request');
+  assert.ok(logged.some((line) => /^Cloud rendering is on, but this video is made on this PC/.test(line)), 'the job says why it did not use the cloud');
   assert.equal(db.get('SELECT COUNT(*) AS n FROM cloud_batches').n, 0);
 });
 

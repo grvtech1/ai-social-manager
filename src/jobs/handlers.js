@@ -465,7 +465,9 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null, v
       }
       // Cloud rendering (Setup): the render joins the next Kaggle batch; QC starts when it comes back.
       // A metadata-only edit still reuses the last render here at once.
-      if (!reel && !local && !noCloud && cloudConfigured(settings, secrets) && (force || !canReuseRender(db, settings, contentId))) {
+      const wantsCloud = !reel && !local && cloudConfigured(settings, secrets) && (force || !canReuseRender(db, settings, contentId));
+      if (wantsCloud && noCloud) ctx.log('Cloud rendering is on, but this video is made on this PC: a recording in it was uploaded when the page said it stays here');
+      if (wantsCloud && !noCloud) {
         const batchId = queueCloudRender(db, settings, contentId);
         ctx.log(`sent to cloud rendering (batch ${batchId}); the upload starts in ${settings.cloud.batchDelayMinutes} min so more videos can join`);
         return { cloud: true, batchId };
