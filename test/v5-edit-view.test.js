@@ -511,3 +511,16 @@ test('the one Play button of the player says Play or Pause by the state of the p
   const drawn = String(previewView({ url: '/files/uploads/a.mp4', chips: { ready: '', fixes: [] }, playing: true }));
   assert.match(drawn, new RegExp(`id="e-vplay" aria-label="${E.pause}"`));
 });
+
+test('docView: the question "Leave out this sentence" stands right under the sentence it is about (before the next one), not at the top of the card; with no such sentence on screen it falls back to the top', () => {
+  const lines = doc.lines.filter((l) => l.kind !== 'retake');
+  const [first, second] = lines;
+  const out = String(docView(doc, { tab: 'all', clock, offer: { lineId: second.id } }));
+  const at = (re) => out.search(re);
+  assert.ok(at(/data-offer="drop"/) > at(new RegExp(`data-line="${second.k}"`)), 'after its own sentence');
+  assert.ok(at(/data-offer="drop"/) < at(new RegExp(`data-line="${lines[2].k}"`)), 'before the next one');
+  assert.ok(at(/data-offer="drop"/) > at(/class="tx"/), 'inside the transcript');
+  assert.equal(String(docView(doc, { tab: 'all', clock, offer: { lineId: first.id } })).match(/data-offer="drop"/g).length, 1);
+  const lost = String(docView(doc, { tab: 'all', clock, offer: { lineId: 'nope' } }));
+  assert.ok(lost.search(/data-offer="drop"/) < lost.search(/class="tx"/), 'no such sentence: at the top');
+});

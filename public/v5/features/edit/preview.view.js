@@ -18,7 +18,7 @@ export const vplayParts = (playing) => ({ label: playing ? E.pause : E.playVideo
 export function previewView({ url, poster = null, playing = false }) {
   const play = vplayParts(playing);
   return ownFile(url)
-    ? html`<div class="phone"><video class="screen" id="e-video" src="${url}"${ownStill(poster) ? html` poster="${poster}"` : ''} preload="metadata" playsinline></video></div>
+    ? html`<div class="phone"><video class="screen" id="e-video" src="${url}"${ownStill(poster) ? html` poster="${poster}"` : ''} preload="metadata" playsinline></video><button type="button" class="pzoom" id="e-vzoom" aria-pressed="false" aria-label="${E.zoomIn}"></button></div>
 <div class="vbar"><button type="button" class="pb" id="e-vplay" aria-label="${play.label}">${play.icon}</button><svg class="pg" aria-hidden="true"><rect class="bg" x="0" y="0" width="100%" height="100%" rx="2"/><rect class="fg" id="e-pg" x="0" y="0" width="0%" height="100%" rx="2"/></svg><span class="tm" id="e-vt">0:00</span></div>`
     : html`<div class="phone empty"><p>${E.noVideo}</p></div>`;
 }

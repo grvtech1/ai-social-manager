@@ -448,6 +448,8 @@ export const STRINGS = Object.freeze({
     cardAllCut: 'Insert {n} is not shown: every word under it was cut.',
     preview: 'Your video',
     playVideo: 'Play your video',
+    zoomIn: 'Show the video larger',
+    zoomOut: 'Show the video smaller',
     noVideo: 'No video file yet.',
     length: 'Length before and after cuts',
     readyOne: '{names} ready',

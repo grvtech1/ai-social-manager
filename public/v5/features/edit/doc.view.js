@@ -57,8 +57,10 @@ export function docView(doc, { tab = 'all', clock, selected = null, focusLine = 
   const mark = new Set(marked);
   const tabs = TABS.map(([key, name, countKey]) => html`<button type="button" role="tab" aria-selected="${key === tab ? 'true' : 'false'}" data-tab="${key}"${key === tab ? '' : html` tabindex="-1"`}>${name} <span class="ct">${doc.counts[countKey]}</span></button>`);
   const lines = visibleLines(doc, tab);
-  const under = (l) => (after[l.k] ? raw(after[l.k]) : '');
+  // The question about a sentence stands under that sentence (so it is in view when a lower one is meant); with no such sentence on screen it stays at the top.
+  const offerAt = offer && lines.find((l) => l.id === offer.lineId);
+  const under = (l) => html`${offerAt === l ? offerView() : ''}${after[l.k] ? raw(after[l.k]) : ''}`;
   return html`<div class="tools"><div class="seg" role="tablist" aria-label="${E.tabs}">${tabs}</div><span class="muted note">${E.timesNote}</span></div>
-${offer ? offerView() : ''}${error ? html`<p class="say bad" role="alert">${error}</p>` : ''}
+${offer && !offerAt ? offerView() : ''}${error ? html`<p class="say bad" role="alert">${error}</p>` : ''}
 <div class="tx" role="tabpanel">${lines.length ? lines.map((l) => html`${lineView(doc, l, { clock, selected, focusLine, locked, marked: mark })}${under(l)}`) : html`<p class="muted">${E.noLines}</p>`}</div>`;
 }

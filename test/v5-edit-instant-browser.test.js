@@ -324,13 +324,21 @@ describe('v5 Edit: instant and smooth, in the browser', { skip }, () => {
       assert.deepEqual(labels, ['Undo', 'Redo', 'More', 'Next: Check'], `${width}: the visible buttons of the head`);
       assert.equal(await evalJs('document.getElementById("e-play") === null'), true);
       assert.equal(await evalJs('document.querySelector(".emore").open'), false);
-      assert.equal(await evalJs('getComputedStyle(document.getElementById("e-cleanup")).display !== "none" && document.getElementById("e-cleanup").getClientRects().length'), 0, `${width}: the cleanup button is hidden until More is opened`);
+      assert.equal(await evalJs('getComputedStyle(document.getElementById("e-cleanup")).display !== "none" && document.getElementById("e-cleanup").checkVisibility()'), false, `${width}: the cleanup button is hidden until More is opened`);
       await click('.emore > summary');
       assert.ok((await box('#e-cleanup')).height >= 40, `${width}: Clean up my recording is in the open menu`);
       const menu = await box('.emenu');
       assert.ok(menu.left >= 0 && menu.right <= width, `${width}: the menu is inside the screen`);
       await click('.emore > summary');
       assert.equal(await evalJs('document.documentElement.scrollWidth <= innerWidth'), true, `${width}: no sideways scroll`);
+      const [undo, more, next, row] = [await box('#e-undo'), await box('.emore > summary'), await box('#e-next'), await box('.ehead .row')];
+      assert.ok(Math.abs(more.height - undo.height) <= 1 && Math.abs(more.height - next.height) <= 1, `${width}: More is as tall as its neighbours (${more.height} / ${undo.height} / ${next.height})`);
+      if (width <= 640) {
+        assert.ok(next.right - next.left >= row.right - row.left - 1, `${width}: Next: Check has the full width (${next.right - next.left} of ${row.right - row.left})`);
+        assert.ok(next.top > more.bottom, `${width}: Next is alone on its row`);
+        assert.ok(undo.top === more.top && Math.abs(undo.top - (await box('#e-redo')).top) <= 1, `${width}: Undo, Redo and More are in one row`);
+        assert.equal(await evalJs('getComputedStyle(document.querySelector(".tlh .keys")).display'), 'none', `${width}: no key hint`);
+      }
     }
   });
 
@@ -343,12 +351,14 @@ describe('v5 Edit: instant and smooth, in the browser', { skip }, () => {
     assert.match(await evalJs('document.querySelector(".efold .fl").textContent'), /^Captions: .*Sound: .*\.$/);
     assert.ok(pv.height <= 230, `390: the player is small (${pv.height} px)`);
     await evalJs('window.scrollTo(0, 400)');
+    await wait('Math.abs(scrollY - 400) < 2');
     assert.ok(Math.abs((await evalJs('document.getElementById("e-preview").getBoundingClientRect().top'))) <= 1, '390: the player stays in view while the words scroll');
     await openEdit(ids.talk, 1440, 900);
     const [p2, f2, t2] = [await box('#e-preview'), await box('.efold'), await box('.tx')];
     assert.ok(f2.top >= p2.bottom && f2.left < t2.left && Math.abs(f2.left - p2.left) < 2, '1440: the fold-out is under the player, in its column');
     assert.ok(t2.right - t2.left > 800, `1440: the words have the width that is left (${t2.right - t2.left} px)`);
     await evalJs('window.scrollTo(0, 600)');
+    await wait('Math.abs(scrollY - 600) < 2');
     assert.ok((await box('#e-preview')).top - 600 < 40 + 0 && await evalJs('document.getElementById("e-preview").getBoundingClientRect().top >= 0'), '1440: the left column stays in view while the words scroll');
     await evalJs('window.scrollTo(0, 0)');
     await click('.efold > summary');
@@ -356,6 +366,47 @@ describe('v5 Edit: instant and smooth, in the browser', { skip }, () => {
     await click('[data-w="0"]'); // a cut redraws the side: the fold-out stays open
     await wait('document.querySelector(".saved").innerText.includes("Saved in your draft")');
     assert.equal(await evalJs('document.querySelector(".efold").open'), true);
+  });
+
+  it('Captions and sound has a sign that it opens; with it open, every control of the left column is reachable at 1280 x 800 and at 1440 x 900 (the column scrolls by itself; focus brings a control into view)', async () => {
+    for (const [width, height] of [[1280, 800], [1440, 900]]) {
+      await openEdit(ids.talk, width, height);
+      assert.equal(await evalJs('getComputedStyle(document.querySelector(".efold > summary"), "::after").borderLeftWidth'), '8px', `${width}: a closed fold shows the pointing triangle`);
+      await click('.efold > summary');
+      assert.equal(await evalJs('getComputedStyle(document.querySelector(".efold > summary"), "::after").borderLeftWidth'), '5px', `${width}: an open one shows it turned down`);
+      const last = '.efold [data-mix]:not([disabled]):not([aria-disabled="true"])';
+      const lastEl = `[...document.querySelectorAll('${last}')].at(-1)`;
+      const inView = `(() => { const e = ${lastEl}; const r = e.getBoundingClientRect(); const c = document.getElementById('e-left').getBoundingClientRect(); return r.top >= c.top - 1 && r.bottom <= c.bottom + 1 && r.bottom <= innerHeight && r.top >= 0; })()`;
+      // keyboard focus on the last control brings it into view
+      await evalJs(`${lastEl}.focus()`);
+      await wait(inView);
+      await evalJs("document.getElementById('e-left').scrollTop = 0");
+      // the wheel over the column scrolls it, and the last control can then be pressed where it stands
+      await send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: 100, y: 300, deltaX: 0, deltaY: 3000 });
+      await wait(inView);
+      const [x, y] = await evalJs(`(() => { const r = ${lastEl}.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
+      const name = await evalJs(`${lastEl}.dataset.mix`);
+      const shown = () => evalJs(`${lastEl}.closest('.emix, .mixrow, div').textContent`);
+      const before = await shown();
+      for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 });
+      await wait(`document.querySelector(".saved").innerText.includes("Saved in your draft")`);
+      assert.notEqual(await shown(), before, `${width}: the press on ${name}, the last control of the column, took effect`);
+    }
+  });
+
+  it('on a phone the small player opens large with a tap and closes again; a screen reader hears what it does', async () => {
+    await openEdit(ids.talk, 390, 844);
+    assert.equal(await evalJs('document.getElementById("e-vzoom").getAttribute("aria-label")'), 'Show the video larger');
+    const small = await box('#e-preview .phone');
+    await click('#e-vzoom');
+    const big = await box('#e-preview .phone');
+    assert.ok(big.right - big.left > (small.right - small.left) * 2, `the picture is large (${big.right - big.left} px, was ${small.right - small.left})`);
+    assert.equal(await evalJs('document.getElementById("e-vzoom").getAttribute("aria-pressed")'), 'true');
+    assert.equal(await evalJs('document.getElementById("e-vzoom").getAttribute("aria-label")'), 'Show the video smaller');
+    await click('#e-vzoom');
+    const back = await box('#e-preview .phone');
+    assert.ok(Math.abs((back.right - back.left) - (small.right - small.left)) <= 1, 'and small again');
+    assert.equal(await evalJs('document.documentElement.scrollWidth <= innerWidth'), true);
   });
 
   it('the tools of the chosen sentence sit under that sentence (speed, a compact row of looks, the sentence tools); no right column, no picker above the words, Close preview only when a preview is open', async () => {
@@ -367,7 +418,7 @@ describe('v5 Edit: instant and smooth, in the browser', { skip }, () => {
       await click(`.ln[data-line="${line}"] [data-goline]`);
       await wait('document.querySelector(".tx .edock") !== null');
       const dh = (await box('.tx .edock')).height;
-      assert.ok(dh <= (width <= 640 ? 260 : 190), `${width}: the dock is compact (${Math.round(dh)} px)`);
+      assert.ok(dh <= (width <= 640 ? 230 : 200), `${width}: the dock is compact (${Math.round(dh)} px)`);
       const [ln, dock] = [await box(`.ln[data-line="${line}"]`), await box('.tx .edock')];
       assert.ok(dock && dock.top >= ln.bottom - 1 && dock.top - ln.bottom < 24, `${width}: the dock is right under the chosen sentence`);
       assert.equal(await evalJs('document.querySelectorAll(".tx .edock [data-look]").length'), 5);
@@ -398,7 +449,7 @@ describe('v5 Edit: instant and smooth, in the browser', { skip }, () => {
     const before = (await draftOf(ids.talk2)).history.length;
     await click('.esel [data-sel="apply"]');
     await wait('document.querySelector(".saved").innerText.includes("Saved in your draft")');
-    assert.equal(await evalJs('document.querySelectorAll(".tx .w.cut").length'), cutBefore + n);
+    assert.equal(await evalJs('document.querySelectorAll(".tx .w.cut").length'), cutBefore + n, `the bar said "${said}"; cut now: ${JSON.stringify(await shownCuts())}; sent: ${JSON.stringify(cutWords(await draftOf(ids.talk2)))}`);
     assert.equal((await draftOf(ids.talk2)).history.length, before + 1, 'one command for all the words');
     await click('#e-undo');
     await wait(`document.querySelectorAll(".tx .w.cut").length === ${cutBefore}`);

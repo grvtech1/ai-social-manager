@@ -521,6 +521,13 @@ export async function mount(view, route) {
     lineActions.focusLine(line.id);
     drawDoc(); drawTimeline();
   };
+  // On a small screen the player is a thumbnail that stays in view; a press on it makes it large (to judge a cut) and a second press puts it back. The page keeps the state in the DOM only.
+  const zoomPlayer = (btn) => {
+    const big = btn.getAttribute('aria-pressed') !== 'true';
+    btn.setAttribute('aria-pressed', String(big));
+    btn.setAttribute('aria-label', big ? E.zoomOut : E.zoomIn);
+    $('#e-preview')?.classList?.toggle('big', big);
+  };
   const closeDock = () => {
     const k = ui.focusLine;
     set({ dockOpen: false });
@@ -617,6 +624,7 @@ export async function mount(view, route) {
     if (t.id === 'e-cleanup') return cleanup()?.finally(() => {
       if (here() && document.activeElement === document.body) $('#e-cleanup')?.focus({ preventScroll: true });
     });
+    if (t.id === 'e-vzoom') return zoomPlayer(t);
     if (t.id === 'e-play' || t.id === 'e-vplay') { lineActions.close(); return player?.toggle(); }
     if (t.id === 'e-next') return next(false);
     if (t.id === 'e-winbtn') return previewSection();

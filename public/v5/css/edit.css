@@ -29,6 +29,7 @@
 /* More: a native fold-out menu in the head; the menu opens under its button, never wider than the screen */
 .emore { position: relative; }
 .emore > summary { list-style: none; cursor: pointer; }
+.emore > summary.btn { min-height: var(--ctl-main); }
 .emore > summary::-webkit-details-marker { display: none; }
 .emore[open] > summary { background: var(--well); }
 .emenu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 20; display: grid; gap: 8px; width: max-content; min-width: 220px; max-width: min(88vw, 320px); padding: 10px; background: var(--card); border: 1.5px solid var(--ink); border-radius: 14px; box-shadow: 0 6px 18px rgba(17, 17, 17, .14); }
@@ -48,13 +49,15 @@
 /* two columns: on the left the player with its side (chips, Preview this section, Captions and sound), which stays in view while the words scroll; on the right the words with
    their timeline, with all the width that is left. Under 1100px one column: the player stays in view (small), then the words, then the side. */
 .egrid { display: grid; grid-template-columns: 270px minmax(0, 1fr); gap: 16px; align-items: start; }
-.eleft { position: sticky; top: 12px; max-height: calc(100vh - 24px); overflow-y: auto; display: grid; gap: 12px; min-width: 0; padding: 3px; margin: -3px; }
+.eleft { position: sticky; top: 12px; max-height: calc(100vh - 24px); overflow-y: auto; scrollbar-width: thin; display: grid; gap: 12px; min-width: 0; padding: 3px; margin: -3px; }
 .edoc { padding: 14px 18px 16px; min-width: 0; }
 .eside { display: grid; gap: 12px; min-width: 0; }
 .eside > * { margin: 0; }
 
 /* preview */
-.epv .phone { width: 100%; }
+/* the player is as tall as the window allows (so Captions and sound is reachable without much scrolling in the left column), never wider than the column */
+.epv .phone { position: relative; width: min(100%, calc((100vh - 400px) * 9 / 16)); min-width: 150px; margin-inline: auto; }
+.pzoom { display: none; }
 .vbar { display: grid; grid-template-columns: var(--ctl) minmax(0, 1fr) auto; gap: 10px; align-items: center; margin-top: 10px; }
 .pb { width: var(--ctl); height: var(--ctl); border-radius: 99px; background: var(--card); border: 1.5px solid var(--ink); display: grid; place-items: center; }
 .pg { width: 100%; height: 4px; display: block; }
@@ -68,7 +71,10 @@
 .caps { margin-top: 12px; }
 /* Captions and sound: one closed fold-out; its summary says what is set now in one line */
 .efold { border: 1.5px solid var(--line); border-radius: 12px; background: var(--card); }
-.efold > summary { list-style: none; cursor: pointer; display: grid; gap: 2px; min-height: var(--ctl); padding: 10px 12px; border-radius: 12px; }
+.efold > summary { list-style: none; cursor: pointer; display: grid; gap: 2px; min-height: var(--ctl); padding: 10px 36px 10px 12px; border-radius: 12px; position: relative; }
+/* the sign that it opens: a triangle that turns down when open */
+.efold > summary::after { content: ''; position: absolute; right: 14px; top: 50%; margin-top: -5px; border-style: solid; border-width: 5px 0 5px 8px; border-color: transparent transparent transparent var(--ink); }
+.efold[open] > summary::after { border-width: 8px 5px 0 5px; border-color: var(--ink) transparent transparent transparent; margin-top: -4px; }
 .efold > summary::-webkit-details-marker { display: none; }
 .efold > summary b { font-size: var(--fs-body); font-weight: 800; }
 .efold > summary .fl { font-size: var(--fs-help); color: var(--muted); }
@@ -184,9 +190,9 @@
 .spd .note { font-size: var(--fs-help); color: var(--muted); margin-top: 6px; }
 /* Show over these words: one row of small pictures (it scrolls sideways when it is wider than the screen); the look in use has a small tag, a look that waits says what for */
 .elooks .opts { display: flex; flex-wrap: nowrap; gap: 8px; overflow-x: auto; flex: 1 1 auto; min-width: 0; padding: 3px; margin: -3px; }
-.elooks .op { flex: 0 0 auto; display: grid; justify-items: center; align-content: start; gap: 2px; width: 112px; padding: 4px; border: 1.5px solid var(--ctl-line); border-radius: 10px; background: var(--card); font-size: var(--fs-help); font-weight: 700; text-align: center; line-height: 1.25; }
+.elooks .op { flex: 0 0 auto; display: grid; justify-items: center; align-content: start; gap: 2px; width: 120px; padding: 4px; border: 1.5px solid var(--ctl-line); border-radius: 10px; background: var(--card); font-size: var(--fs-help); font-weight: 700; text-align: center; line-height: 1.25; }
 .elooks .op.on { border-color: var(--ink); box-shadow: 0 0 0 2px var(--ink); }
-.op .pic { position: relative; display: block; width: 100%; height: 40px; border-radius: 7px; background-color: var(--well); background-size: cover; }
+.op .pic { position: relative; display: block; width: 100%; height: 34px; border-radius: 7px; background-color: var(--well); background-size: cover; }
 .op .pic.p-text { background-image: linear-gradient(var(--muted), var(--muted)), linear-gradient(var(--muted), var(--muted)); background-size: 62% 4px, 40% 4px; background-position: 50% 38%, 28% 64%; background-repeat: no-repeat; background-color: var(--yellow); }
 .op .pic.p-none { background-image: linear-gradient(135deg, transparent 46%, var(--muted) 47% 53%, transparent 54%); }
 .op:has(.why) .pic { opacity: .5; }
@@ -210,7 +216,14 @@
   .egrid { display: flex; flex-direction: column; gap: 12px; }
   .eleft { display: contents; }
   .epv { order: 1; position: sticky; top: 0; z-index: 5; display: grid; grid-template-columns: 88px minmax(0, 1fr); gap: 4px 12px; align-items: center; padding: 6px 0; background: var(--paper); border-bottom: 1px solid var(--line); }
-  .epv .phone { width: 88px; max-width: 88px; margin: 0; grid-row: 1 / span 2; }
+  .epv .phone { width: 88px; max-width: 88px; min-width: 0; margin: 0; grid-row: 1 / span 2; }
+  .pzoom { display: block; position: absolute; inset: 0; width: 100%; height: 100%; padding: 0; border: 0; background: transparent; cursor: zoom-in; }
+  .pzoom::after { content: ''; position: absolute; right: 4px; bottom: 4px; width: 16px; height: 16px; border-radius: 5px; background: var(--card); border: 1.5px solid var(--ink); }
+  .pzoom:focus-visible { outline: 3px solid var(--blue); outline-offset: -3px; }
+  .epv.big { position: static; grid-template-columns: minmax(0, 1fr); justify-items: center; }
+  .epv.big .phone { width: min(72vw, 280px); max-width: none; grid-row: auto; }
+  .epv.big .pzoom { cursor: zoom-out; }
+  .epv.big .vbar { width: 100%; }
   .epv .phone.empty { width: auto; max-width: none; grid-column: 1 / -1; }
   .epv .vbar { margin-top: 0; }
   .edoc { order: 2; }
@@ -223,6 +236,8 @@
   .ehead h1 { font-size: 24px; }
   .ehead .hl { flex-basis: 100%; }
   .ehead .row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .ehead .acts { flex: 1 1 100%; min-width: 0; }
+  .ehead .row > .btn, .ehead .row .emore > summary { width: 100%; justify-content: center; }
   .ehead .row #e-next { grid-column: 1 / -1; }
   .tlh .keys { display: none; }
   .edock .spd, .edock .elooks { display: grid; gap: 4px; }

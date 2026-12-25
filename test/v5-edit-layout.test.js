@@ -62,3 +62,12 @@ test('a platform chip that asks for a fix is a link to the Post page, where the 
   assert.match(plain, /<span class="chip warn"/);
   assert.doesNotMatch(plain, /<a /);
 });
+
+test('the player has a button that makes it larger on a small screen and back (named for a screen reader, pressed state shown); the one Play button stays', () => {
+  const out = String(previewView({ url: '/files/a.mp4', playing: false }));
+  assert.match(out, /<button type="button" class="pzoom" id="e-vzoom" aria-pressed="false" aria-label="Show the video larger"><\/button>/);
+  assert.match(out, /id="e-vplay"/);
+  assert.equal(E.zoomOut, 'Show the video smaller');
+  assert.doesNotMatch(String(previewView({ url: '', playing: false })), /e-vzoom/, 'no video, nothing to enlarge');
+  noStyle(out);
+});
