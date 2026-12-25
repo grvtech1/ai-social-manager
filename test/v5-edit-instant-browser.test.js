@@ -361,10 +361,13 @@ describe('v5 Edit: instant and smooth, in the browser', { skip }, () => {
     const [p2, f2, t2] = [await box('#e-preview'), await box('.efold'), await box('.tx')];
     assert.ok(f2.top >= p2.bottom && f2.left < t2.left && Math.abs(f2.left - p2.left) < 2, '1440: the fold-out is under the player, in its column');
     assert.ok(t2.right - t2.left > 800, `1440: the words have the width that is left (${t2.right - t2.left} px)`);
-    await evalJs('window.scrollTo(0, 600)');
-    await wait('Math.abs(scrollY - 600) < 2');
-    assert.ok((await box('#e-preview')).top - 600 < 40 + 0 && await evalJs('document.getElementById("e-preview").getBoundingClientRect().top >= 0'), '1440: the left column stays in view while the words scroll');
-    await evalJs('window.scrollTo(0, 0)');
+    // a long transcript scrolls far: the left column (player, its side) stays in view beside it
+    await openEdit(ids.long, 1440, 900);
+    await evalJs('window.scrollTo(0, 1500)');
+    await wait('Math.abs(scrollY - 1500) < 2');
+    const left = await evalJs('(() => { const r = document.getElementById("e-left").getBoundingClientRect(); return { top: r.top, bottom: r.bottom }; })()');
+    assert.ok(left.top >= 0 && left.top <= 16 && left.bottom <= 900, `1440: the left column stays in view while the words scroll (top ${left.top}, bottom ${left.bottom})`);
+    await openEdit(ids.talk, 1440, 900);
     await click('.efold > summary');
     assert.equal(await evalJs('document.querySelector(".efold").open'), true);
     await click('[data-w="0"]'); // a cut redraws the side: the fold-out stays open

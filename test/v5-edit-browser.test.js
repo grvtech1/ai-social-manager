@@ -110,6 +110,8 @@ describe('v5 Edit in the browser', { skip }, () => {
   const WORDS_IN = 'document.querySelector(".tx .w") !== null';
   const openEdit = async (id, width = 1440, height = 900, ready = WORDS_IN) => {
     await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+    // the same address again would keep the page (and an open dock or fold) as it was: leave it first, so every open is a fresh one
+    if ((await evalJs('location.hash').catch(() => '')) === `#/edit/${id}`) { await send('Page.navigate', { url: `${base}/#/videos` }); await sleep(250); }
     await send('Page.navigate', { url: `${base}/#/edit/${id}` });
     await wait(`document.readyState === "complete" && !document.getElementById("view").hasAttribute("aria-busy") && (${ready})`);
     await sleep(300);
