@@ -9,6 +9,7 @@ import { createCompare } from './compare.page.js';
  */
 export function createAllVideos({ view, posts, draw, api, live }) {
   let picked = [];
+  let comparing = false; // the bar of the two picks is hidden while their comparison is open: it would lie over the numbers
   const put = (id, markup) => {
     if (markup === null) return false;
     view.querySelector(id).innerHTML = markup;
@@ -22,20 +23,36 @@ export function createAllVideos({ view, posts, draw, api, live }) {
       box.checked = on;
       box.disabled = !on && picksFull(picked);
     }
-    put('#res-pick-bar', draw(() => pickBarView(picked)));
+    put('#res-pick-bar', comparing ? '' : draw(() => pickBarView(picked)));
   }
 
   function pick(box) {
     picked = togglePick(picked, box.dataset.pick);
+    comparing = false;
     comparison.close(); // the numbers on show were for the old pair, and an answer still on its way is for it too
     showPicks();
   }
 
   function clear() {
     picked = [];
+    comparing = false;
     comparison.close();
     showPicks();
     view.querySelector('#res-all-title')?.focus();
+  }
+
+  function compare() {
+    comparing = true;
+    comparison.open(picked);
+    showPicks();
+  }
+
+  /** Close: the comparison goes, the two picks stay and their bar comes back. */
+  function closeCompare() {
+    comparing = false;
+    comparison.close();
+    showPicks();
+    view.querySelector('[data-compare]')?.focus();
   }
 
   function showAll() {
@@ -50,7 +67,8 @@ export function createAllVideos({ view, posts, draw, api, live }) {
   function click(target) {
     const box = target.closest('[data-pick]');
     if (box) pick(box);
-    else if (target.closest('[data-compare]')) comparison.open(picked);
+    else if (target.closest('[data-compare]')) compare();
+    else if (target.closest('[data-compare-close]')) closeCompare();
     else if (target.closest('[data-unpick]')) clear();
     else if (target.closest('[data-more]')) showAll();
     else return comparison.click(target);

@@ -93,6 +93,13 @@ test('on the page: two picks close the other boxes, Compare fills its place and 
   await new Promise(r => setTimeout(r, 20));
   assert.ok(asked.some(url => url.includes('/api/analytics/compare?a=youtube1&b=youtube2')));
   assert.ok(part('#res-compare-body').innerHTML.includes('<table') && part('#res-compare-body').innerHTML.includes('300'));
+  assert.equal(part('#res-pick-bar').innerHTML, '', 'the bar of the two picks is hidden while their comparison is open');
+  press('[data-compare-close]');
+  assert.ok(part('#res-pick-bar').innerHTML.includes('data-compare') && boxes[0].checked && boxes[1].checked, 'Close brings the bar back and keeps the picks');
+  press('[data-compare]');
+  assert.equal(part('#res-pick-bar').innerHTML, '');
+  press('[data-pick]', boxes[1]);
+  assert.ok(part('#res-pick-bar').innerHTML.includes(T.one), 'picking another video brings it back');
   press('[data-unpick]');
   assert.ok(boxes.every(b => !b.checked && !b.disabled));
   press('[data-more]');
