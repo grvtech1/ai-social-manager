@@ -736,6 +736,8 @@ describe('v5 Edit in the browser', { skip }, () => {
 
   // ---- UI3 step 8 S1: the trust bar (Undo and Redo, the status chip, the Reset question) ----
   const CHIP = 'document.querySelector(".etop .saved")?.innerText.trim() ?? ""'; // innerText: the hidden "Saving..." is not what he reads
+  // since step 8 S3 a click shows its result at once and the chip reads "Saving..." until the answer comes: the chip is waited for, then read
+  const chipIs = (re) => wait(`${re.toString()}.test(${CHIP})`);
   const DIALOG_OPEN = 'document.getElementById("e-reset-dialog")?.open === true';
   const DIALOG_GONE = 'document.getElementById("e-reset-dialog") === null';
   /** A finger on the middle of an element (touch emulation on for the tap). */
@@ -758,7 +760,9 @@ describe('v5 Edit in the browser', { skip }, () => {
       const ws = await freshLine(5);
       await click(`[data-w="${ws[1]}"]`);
       await wait(`${isCut(ws[1])} && document.getElementById("e-undo").getAttribute("aria-disabled") !== "true"`);
-      assert.match(await evalJs(CHIP), /^Saved in your draft\. Not in your video yet\.$/);
+      await chipIs(/^Saved in your draft\. Not in your video yet\.$/);
+      await chipIs(/^Saved in your draft\. Not in your video yet\.$/);
+    assert.match(await evalJs(CHIP), /^Saved in your draft\. Not in your video yet\.$/);
       for (const selector of ['#e-undo', '#e-redo']) {
         const box = await evalJs(`document.querySelector("${selector}").getBoundingClientRect().toJSON()`);
         assert.ok(box.width >= 44 && box.height >= 44, `${selector} ${JSON.stringify(box)}`);
@@ -767,6 +771,7 @@ describe('v5 Edit in the browser', { skip }, () => {
       await readIt();
       await click('#e-undo');
       await wait(`!(${isCut(ws[1])}) && document.getElementById("e-redo").getAttribute("aria-disabled") !== "true"`);
+      await chipIs(/^Saved in your video\.$/);
       assert.match(await evalJs(CHIP), /^Saved in your video\.$/, 'the draft is the video again');
       await readIt();
       await click('#e-redo');

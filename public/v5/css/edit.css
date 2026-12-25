@@ -80,7 +80,7 @@
 .efold > summary .fl { font-size: var(--fs-help); color: var(--muted); }
 .efold > summary:focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }
 .efold[open] > summary { border-bottom: 1px solid var(--line); border-radius: 12px 12px 0 0; }
-.efold > :not(summary) { margin: 0; padding: 0 12px 12px; }
+.efold > :not(summary) { margin: 0; padding: 0 8px 12px; }
 .efold > .caps { margin-top: 12px; }
 /* Preview this section (editor 2c): a text button under the video, its status line, notes and the section video */
 .ewin { display: grid; gap: 8px; justify-items: start; }
@@ -99,7 +99,8 @@
 .enote { font-size: var(--fs-help); color: var(--muted); margin-top: 6px; }
 .emix { margin-top: 12px; display: grid; gap: 6px; }
 .emix > p:first-child { font-size: var(--fs-help); color: var(--muted); font-weight: 700; }
-.mixrow { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 6px; }
+.mixrow { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 4px; }
+.efold .mixrow .btn { padding: 0 10px; }
 .mixname { grid-column: 1 / -1; font-size: 13px; font-weight: 700; color: var(--ink); }
 .mixval { font-family: Mono, monospace; font-size: var(--fs-help); color: var(--ink); text-align: center; white-space: nowrap; }
 .mixrow .btn[disabled] { opacity: .45; cursor: default; }
