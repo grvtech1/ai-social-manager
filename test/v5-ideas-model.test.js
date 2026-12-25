@@ -155,7 +155,21 @@ test('his own idea (title, first line, points) passes the app\'s own package che
   assert.deepEqual(contentChecks(pkg, { settings }).filter((c) => c.status === 'fail'), []);
   assert.equal(ownIdea({ title: 'Hi', first: 'A first line', points: 'x' }, settings).field, 'title');
   assert.equal(ownIdea({ title: 'A long title', first: '', points: 'x' }, settings).field, 'first');
-  assert.equal(ownIdea({ title: 'A long title', first: 'A first line', points: '  \n' }, settings).field, 'points');
+  assert.equal(ownIdea({ title: 'A long title', first: 'A first line', points: 'x\n'.repeat(7) }, settings).field, 'points');
+});
+
+test('a title and one line are enough: the app\'s own checks pass, and only his words are spoken', () => {
+  const settings = defaultSettings();
+  for (const [title, first] of [['Ask your phone to read a menu', 'Can your phone read this menu to you?'], ['Phone menu reader', 'Your phone reads the menu out loud.']]) {
+    const made = ownIdea({ title, first, points: '  \n' }, settings);
+    assert.equal(made.ok, true);
+    assert.deepEqual(made.idea.claims, []);
+    const pkg = packageFromIdea({ ...made.idea, id: 'x' }, settings);
+    assert.deepEqual(validatePackage(pkg).issues ?? [], []);
+    assert.deepEqual(contentChecks(pkg, { settings }).filter((c) => c.status === 'fail'), []);
+    assert.equal(new Set(made.idea.hooks.map((h) => h.text)).size, made.idea.hooks.length, 'no hook twice');
+    for (const scene of made.idea.scenes) assert.ok([title, first].includes(scene.narration), scene.narration);
+  }
 });
 
 test('all topics: search and the chosen part', () => {

@@ -23,7 +23,7 @@ test('Later: put back, make, drop; empty says so', () => {
   assert.match(S(laterView(stories('a'), { asking: 'a' })), /data-reason="Wrong facts"/);
 });
 
-test('Drafts: approve, reject, ask for new ones, write my own; a draft that failed checks cannot be approved', () => {
+test('Drafts: approve, reject, ask for new ones; a draft that failed checks cannot be approved', () => {
   const data = { pool: 2, drafts: [
     { id: 'd1', status: 'pending', idea: { title: 'Kettle idea', question: 'Why boil?', takeaway: 'Less power' }, verification: { problems: [] } },
     { id: 'd2', status: 'needs_fix', idea: { title: 'Lamp idea', question: 'q', takeaway: 't' }, verification: { problems: ['A claim has no source'] } },
@@ -33,18 +33,22 @@ test('Drafts: approve, reject, ask for new ones, write my own; a draft that fail
   assert.equal(count(page, /data-act="reject"/g), 2);
   assert.match(page, /did not pass the checks[\s\S]*A claim has no source/);
   assert.match(page, /data-act="ask"/);
-  assert.match(page, /data-act="own"/);
+  assert.match(page, /class="list-side"[\s\S]*id="own-slot"/, 'his own idea has its own side');
+  assert.doesNotMatch(page, /data-act="own"/, 'the card is already there');
   assert.match(page, /2 ideas are ready to use/);
   assert.match(S(draftsView({ drafts: [], pool: 1 }, {})), /No drafts are waiting[\s\S]*|1 idea is ready/);
   assert.match(S(draftsView(data, { asking: true })), /data-act="ask"[^>]*disabled/);
   assert.match(S(draftsView(data, { say: 'New ideas could not be written: no key. Check the AI settings, then try again.', bad: true })), /role="alert"/);
 });
 
-test('Write my own: title, first line, points, and the closing line shown before he presses', () => {
+test('Your own idea: a blank card with a title and one line, more points if he likes, the closing line shown before he presses', () => {
   const form = S(ownFormView({ values: { title: 'T1' } }));
   assert.match(form, /data-form="own"[\s\S]*name="title"[^>]*value="T1"[\s\S]*name="first"[\s\S]*name="points"/);
   assert.match(form, /The video ends with: Save this for later\./);
-  assert.match(S(ownFormView({ problem: 'points' })), /role="alert"[\s\S]*Write 1 to 6 points/);
+  assert.match(form, /<details>[\s\S]*<summary[\s\S]*name="points"[\s\S]*<\/details>/, 'points are folded away');
+  assert.doesNotMatch(form, /data-act="own-close"/);
+  assert.match(S(ownFormView({ values: { points: 'a' } })), /<details open>/);
+  assert.match(S(ownFormView({ problem: 'points' })), /<details open>[\s\S]*role="alert"[\s\S]*up to 6 points/);
 });
 
 test('Trending: three lists with their actions, when it was read, a missing key and a failed part', () => {

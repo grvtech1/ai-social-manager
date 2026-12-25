@@ -50,8 +50,8 @@ export function sourceRequest({ name, url, kind = 'rss', official = false }) {
 const lines = (text) => str(text).split(/\r?\n/).map((l) => l.replace(/^\s*(?:[-*•]|\d+[.)])\s*/, '').trim()).filter(Boolean);
 
 /**
- * His own idea (title, first line, points) in the idea bank's shape, so the server's own checks judge it (POST /api/ideas). Every spoken word is
- * his, except the closing line, which the form shows before he presses. No claim and no source is made up.
+ * His own idea (title, first line, and points if he has them) in the idea bank's shape, so the server's own checks judge it (POST /api/ideas).
+ * Every spoken word is his, except the closing line, which the form shows before he presses. No claim and no source is made up.
  */
 export function ownIdea({ title, first, points }, settings = {}) {
   const t = str(title);
@@ -59,24 +59,26 @@ export function ownIdea({ title, first, points }, settings = {}) {
   const list = lines(points);
   if (t.length < 5 || t.length > 100) return { ok: false, field: 'title' };
   if (f.length < 5 || f.length > 120) return { ok: false, field: 'first' };
-  if (list.length < 1 || list.length > 6 || list.some((p) => p.length > 120)) return { ok: false, field: 'points' };
+  if (list.length > 6 || list.some((p) => p.length > 120)) return { ok: false, field: 'points' };
   const series = settings.series?.find((s) => s.pillar === 'tutorial') ?? settings.series?.[0] ?? { id: 'ai-in-30', pillar: 'tutorial' };
   const audience = str(settings.audience?.segments?.join(', ')).slice(0, 120) || 'your viewers';
+  const said = list.length ? list : [t]; // only a title and a line: the title is said after the line
   const hook = (text, angle, rationale) => ({ text: text.slice(0, 120), angle, rationale });
   const scene = (text, role) => ({ role, narration: text, visual: { type: 'title', headline: text }, claims: [] });
   return {
     ok: true,
     idea: {
       title: t, series: series.id, pillar: series.pillar, kind: 'evergreen', audience,
-      problem: f, question: t, takeaway: list.at(-1), durationSeconds: 35, viewerAction: 'save', demoRequired: false,
+      problem: f, question: t, takeaway: said.at(-1), durationSeconds: 35, viewerAction: 'save', demoRequired: false,
       cover: t.slice(0, 60),
       hooks: [
         hook(f, f.endsWith('?') ? 'question' : 'outcome', 'Your own first line.'),
         hook(t, 'contrast', 'Your title as the first line.'),
-        hook(list[0], 'mistake', 'Your first point as the first line.'),
+        // the app asks for exactly three first lines to choose from
+        list.length ? hook(list[0], 'mistake', 'Your first point as the first line.') : hook(`${t.replace(/[.?!]*$/, '.')} ${f}`, 'contrast', 'Your title and first line together.'),
       ],
       recommendedHook: 0,
-      scenes: list.map((p, i) => scene(p, i === list.length - 1 ? 'takeaway' : 'explanation')),
+      scenes: said.map((p, i) => scene(p, i === said.length - 1 ? 'takeaway' : 'explanation')),
       claims: [], sources: [], cta: { text: W.drafts.cta, action: 'save' }, hashtags: [], tags: [],
     },
   };

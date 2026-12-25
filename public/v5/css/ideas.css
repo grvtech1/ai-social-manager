@@ -207,7 +207,14 @@
 .own { display: grid; gap: 12px; margin-top: 16px; max-width: 640px; justify-items: start; }
 .own .f { justify-self: stretch; }
 .own h3 { font-size: 18px; font-weight: 900; }
-#own-slot .own { margin-bottom: 4px; }
+/* Drafts: what the app wrote on the left, a blank index card for his own idea on the right */
+.id-list.id-drafts { max-width: 1180px; display: grid; gap: 28px; align-items: start; }
+.id-drafts > div { min-width: 0; }
+@media (min-width: 1000px) { .id-list.id-drafts { grid-template-columns: minmax(0, 1fr) minmax(300px, 400px); } }
+.id-drafts .own { margin-top: 0; max-width: 560px; border-top: 3px double var(--red); rotate: .35deg;
+  background: var(--card) repeating-linear-gradient(to bottom, transparent 0 31px, var(--line) 31px 32px); }
+.own summary { min-height: var(--ctl); display: flex; align-items: center; font-weight: 700; cursor: pointer; }
+.own details, .own details .f { justify-self: stretch; }
 
 .trend { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; margin-top: 14px; }
 .id-list:has(.trend) { max-width: none; }

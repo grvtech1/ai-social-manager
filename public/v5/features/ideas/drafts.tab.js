@@ -16,7 +16,8 @@ const LOOKS = 100; // 5 minutes, then he is told to come back
 
 export function createDraftsTab(ctx) {
   let ui = { asking: false, busy: '', say: '', bad: false };
-  let form = null; // { values, problem, say, busy } while his own idea is open
+  const BLANK = Object.freeze({ values: Object.freeze({}), problem: '', say: '', busy: false });
+  let form = BLANK; // the card of his own idea: { values, problem, say, busy }
   let failed = null; // the drafts were never read
   let lost = ''; // the title whose save got no answer
   const once = createWriteGuard();
@@ -90,11 +91,11 @@ export function createDraftsTab(ctx) {
     if (!ctx.alive()) return;
     const hidden = ctx.data().offTopics?.some((t) => t.title === form.values.title?.trim());
     const note = hidden ? D.ownSavedOff : D.ownSaved;
-    form = null;
+    form = BLANK;
     lost = '';
     set({ say: note, bad: false });
     ctx.say(note);
-    ctx.focus('own');
+    ctx.focus('own:title');
   }
   async function save() {
     if (form.busy) return;
@@ -130,19 +131,17 @@ export function createDraftsTab(ctx) {
       const next = root.querySelector('#own-slot');
       if (!next) return;
       if (next !== slot) { slot = next; drawForm = createRedraw(slot, slot.ownerDocument); }
-      drawForm(form ? String(ownFormView(form)) : '');
+      drawForm(String(ownFormView(form)));
     },
     click(act, el) {
       if (act === 'reread') { failed = null; ctx.redraw(); read(); return true; }
       if (act === 'ask') { ask(); return true; }
       if (act === 'approve') { decide(el.dataset.id, approveDraft, D.approved); return true; }
       if (act === 'reject') { decide(el.dataset.id, rejectDraft, D.rejected); return true; }
-      if (act === 'own') { form = form ?? { values: {}, problem: '', say: '', busy: false }; ctx.redraw(); ctx.focus('own:title'); return true; }
-      if (act === 'own-close') { form = null; ctx.redraw(); ctx.focus('own'); return true; }
       return false;
     },
     input(el) {
-      if (!form || !el.closest('[data-form="own"]')) return false;
+      if (!el.closest('[data-form="own"]')) return false;
       form = { ...form, values: { ...form.values, [el.name]: el.value } };
       return true;
     },
