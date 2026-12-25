@@ -11,40 +11,57 @@ const noStyle = (s) => assert.doesNotMatch(String(s), /\sstyle\s*=/i, 'no style 
 const count = (s, re) => (String(s).match(re) ?? []).length;
 const head = (over = {}) => String(editHeadView({ summary: 'Ready', play: { label: 'Play' }, ...over }));
 
-test('the head has Undo and Redo as real buttons, off when there is nothing to undo or redo, and still one main button', () => {
+test('the head has Undo and Redo as real buttons, aria-disabled (so they keep the focus) when there is nothing to undo or redo, and still one main button', () => {
   const off = head();
-  assert.match(off, /<button type="button" class="btn" id="e-undo" data-travel="undo" disabled>/);
-  assert.match(off, /<button type="button" class="btn" id="e-redo" data-travel="redo" disabled>/);
+  assert.match(off, /<button type="button" class="btn" id="e-undo" data-travel="undo" aria-disabled="true">/);
+  assert.match(off, /<button type="button" class="btn" id="e-redo" data-travel="redo" aria-disabled="true">/);
+  assert.doesNotMatch(off, /id="e-(?:undo|redo)"[^>]* disabled/, 'never the disabled attribute: a disabled button drops the focus');
   assert.match(off, />\s*Undo<\/button>/);
   assert.match(off, />\s*Redo<\/button>/);
   const on = head({ canUndo: true, canRedo: true });
-  assert.doesNotMatch(on, /id="e-undo"[^>]*disabled/);
-  assert.doesNotMatch(on, /id="e-redo"[^>]*disabled/);
+  assert.doesNotMatch(on, /id="e-undo"[^>]*aria-disabled/);
+  assert.doesNotMatch(on, /id="e-redo"[^>]*aria-disabled/);
   assert.equal(count(on, /class="btn k"/g), 1, 'Next: Post is the one main button');
   noStyle(on);
 });
 
 test('an edit on an older version turns Undo and Redo off, whatever the draft says', () => {
   const stale = head({ canUndo: true, canRedo: true, stale: true });
-  assert.match(stale, /id="e-undo"[^>]*disabled/);
-  assert.match(stale, /id="e-redo"[^>]*disabled/);
+  assert.match(stale, /id="e-undo"[^>]*aria-disabled="true"/);
+  assert.match(stale, /id="e-redo"[^>]*aria-disabled="true"/);
 });
 
-test('the chip tells the truth in each state, and only a failure has Retry', () => {
+test('the chip tells the truth in each state; a failure has Retry only when it can be sent again, and Dismiss', () => {
   const chip = (status) => String(editTopView({ title: 'x', status }));
   assert.match(chip({ key: 'saving', retry: false }), /Saving\.\.\./);
   assert.match(chip({ key: 'draft', retry: false }), /Saved in your draft\. Not in your video yet\./);
   assert.match(chip({ key: 'video', retry: false }), /Saved in your video\./);
   assert.match(chip({ key: 'stale', retry: false }), /older version/);
-  const failed = chip({ key: 'failed', retry: true });
+  const failed = chip({ key: 'failed', retry: true, n: 1 });
   assert.match(failed, /Could not save\. Your last change is not kept\./);
   assert.match(failed, /<button type="button" class="btn sm" data-retry>Retry<\/button>/);
-  for (const key of ['saving', 'draft', 'video', 'stale']) assert.doesNotMatch(chip({ key, retry: false }), /data-retry/, key);
-  assert.match(chip({ key: 'failed', retry: true }), /role="status"/);
+  assert.match(failed, /data-dismiss/);
+  assert.match(chip({ key: 'failed', retry: true, n: 3 }), /Could not save 3 changes\. They are not kept\./);
+  assert.doesNotMatch(chip({ key: 'failed', retry: false, n: 2 }), /data-retry/);
+  assert.match(chip({ key: 'stepFailed', retry: false }), /That step did not work\. Your draft is as it was\./);
+  for (const key of ['saving', 'draft', 'video', 'stale', 'unsure']) assert.doesNotMatch(chip({ key, retry: false }), /data-retry|data-dismiss/, key);
   noStyle(failed);
 });
 
-test('the chip still follows `saving` when no status is given', () => {
+test('the chip is persistent nodes: a polite live region for the saved states, an alert for a failure, and Saving that is never announced', () => {
+  const chip = String(editTopView({ title: 'x', status: { key: 'draft', retry: false } }));
+  assert.match(chip, /id="e-status" role="status" aria-live="polite">Saved in your draft/);
+  assert.match(chip, /id="e-alert" role="alert"><\/span>/);
+  assert.match(chip, /id="e-saving" aria-hidden="true" hidden>Saving\.\.\.<\/span>/);
+  const saving = String(editTopView({ title: 'x', status: { key: 'saving', retry: false } }));
+  assert.match(saving, /id="e-saving" aria-hidden="true">Saving/, 'shown, but not a live region');
+  assert.doesNotMatch(saving, /role="status"[^>]*>[^<]*Saving/);
+  const failed = String(editTopView({ title: 'x', status: { key: 'failed', retry: true, n: 1 } }));
+  assert.match(failed, /id="e-alert" role="alert">Could not save/);
+  assert.match(failed, /id="e-status" role="status" aria-live="polite"><\/span>/);
+});
+
+test('the chip still follows \`saving\` when no status is given', () => {
   assert.match(String(editTopView({ title: 'x', saving: true })), /Saving\.\.\./);
   assert.match(String(editTopView({ title: 'x' })), /Saved in your video\./);
 });
@@ -143,4 +160,13 @@ test('the chip for a save with no answer says it is not sure, with no Retry', ()
   const out = String(editTopView({ title: 'x', status: { key: 'unsure', retry: false } }));
   assert.match(out, /Not sure this was saved\. Reload to check\./);
   assert.doesNotMatch(out, /data-retry/);
+});
+
+test('after a Reset that worked, the unreadable page offers Reload and never Reset again', () => {
+  const page = String(unreadablePageView({ reloadOnly: true }));
+  assert.match(page, /The edit was reset, but it could not be opened\./);
+  assert.match(page, /<button type="button" class="btn k" data-reload>Reload<\/button>/);
+  assert.doesNotMatch(page, /data-reset/);
+  assert.match(String(unreadablePageView({ reloadOnly: true, busy: true })), /data-reload disabled>Opening\.\.\./);
+  noStyle(page);
 });

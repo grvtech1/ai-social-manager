@@ -1,14 +1,25 @@
-// UI3 step 8 S1: what the status chip says, from what is true now. Pure. -> { key, retry }; the words live in strings/en.js (edit.status*).
-//   failed   his last change was not saved and is not kept (Retry sends it again)
-//   unsure   the answer to his last change never came: it may have been saved, so it is not called failed and has no Retry
-//   saving   a change is on its way
-//   stale   the draft is on an older version of the video (only Reset works)
-//   draft    changes are saved in the draft; they are not in his video until Next: Post
-//   video    the draft is the same as his video
-export function chipOf({ saving = false, failed = false, unsure = false, dirty = false, stale = false } = {}) {
-  if (failed) return { key: 'failed', retry: true };
+// UI3 step 8 S1: what the status chip says, from what is true now. Pure. -> { key, retry } (failed also has n); the words live in strings/en.js (edit.status*).
+//   failed      changes were not saved and are not kept (n of them); Retry sends them again when the server really refused them
+//   stepFailed  a step that is not a change (Next: Post, cleanup, a change refused because his words changed) did not work; the draft is as it was; no Retry
+//   unsure      the answer to his last change never came: it may have been saved, so it is not called failed and has no Retry
+//   saving      a change is on its way
+//   stale       the draft is on an older version of the video (only Reset works)
+//   draft       changes are saved in the draft; they are not in his video until Next: Post
+//   video       the draft is the same as his video
+// A failure stays until it is dealt with (Retry, Dismiss, or a Reset): a later change that is saved never wipes it.
+export function chipOf({ saving = false, failed = 0, retryable = true, stepFailed = false, unsure = false, dirty = false, stale = false } = {}) {
+  const n = failed === true ? 1 : Number(failed) || 0;
+  if (n > 0) return { key: 'failed', retry: retryable, n };
+  if (stepFailed) return { key: 'stepFailed', retry: false };
   if (unsure) return { key: 'unsure', retry: false };
   if (saving) return { key: 'saving', retry: false };
   if (stale) return { key: 'stale', retry: false };
   return { key: dirty ? 'draft' : 'video', retry: false };
 }
+
+/** The chip's facts from the list of failures [{ task | null, step }]: how many changes, whether any can be sent again, whether a step failed. */
+export const failureOf = (list) => ({
+  failed: list.filter((f) => !f.step).length,
+  retryable: list.some((f) => f.task),
+  stepFailed: list.some((f) => f.step),
+});

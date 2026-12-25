@@ -47,7 +47,8 @@ function cleanupButton(step, stale, reason) {
   return html`<button type="button" class="btn" id="e-cleanup"${stale || reason || step.busy ? html` disabled` : ''}${reason ? html` aria-describedby="e-cleanup-why"` : ''}>${step.applied ? icon('undo', { small: true }) : ''}${label}</button>`;
 }
 
-const travelButton = (step, label, name, off) => html`<button type="button" class="btn" id="e-${step}" data-travel="${step}"${off ? html` disabled` : ''}>${icon(name, { small: true })}${label}</button>`;
+// aria-disabled, never disabled: a button that turns off under the focus (the last Undo) would drop the focus to the page.
+const travelButton = (step, label, name, off) => html`<button type="button" class="btn" id="e-${step}" data-travel="${step}"${off ? html` aria-disabled="true"` : ''}>${icon(name, { small: true })}${label}</button>`;
 
 /**
  * Show only a recording's cleanup action. No-op feedback is local to the current revision.
@@ -110,4 +111,4 @@ export const editSkeleton = ({ pace = false } = {}) => String(html`<div class="w
 <aside class="box eins" id="e-ins" aria-label="${E.showOver}"></aside></div><div id="e-dialog"></div></div>`);
 
 /** A saved draft the server cannot read (409 with details { rev, resettable }): Reset is offered, behind the same question, never a dead end. */
-export const unreadablePageView = ({ busy = false, error = '' } = {}) => html`<div class="wrap edit-page"><div class="board-state estate"><span><b>${E.unreadable}</b> ${E.unreadableWhy}</span><button type="button" class="btn k" data-reset${busy ? html` disabled` : ''}>${busy ? E.resetting : E.reset}</button><a class="btn" href="#/videos">${E.back}</a>${error ? html`<p class="say bad" role="alert">${error}</p>` : ''}</div><div id="e-dialog"></div></div>`;
+export const unreadablePageView = ({ busy = false, error = '', reloadOnly = false } = {}) => html`<div class="wrap edit-page"><div class="board-state estate">${reloadOnly ? html`<span><b>${E.resetOpenFailed}</b></span><button type="button" class="btn k" data-reload${busy ? html` disabled` : ''}>${busy ? E.opening : E.reload}</button>` : html`<span><b>${E.unreadable}</b> ${E.unreadableWhy}</span><button type="button" class="btn k" data-reset${busy ? html` disabled` : ''}>${busy ? E.resetting : E.reset}</button>`}<a class="btn" href="#/videos">${E.back}</a>${error ? html`<p class="say bad" role="alert">${error}</p>` : ''}</div><div id="e-dialog"></div></div>`;

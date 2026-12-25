@@ -1,0 +1,181 @@
+// UI3 step 8 (S1 fixes + S3): a stand-in page and a stand-in server for the real Edit route (public/v5/features/edit/edit.route.js), so route
+// behaviour is tested in plain node, with no browser. The server runs the REAL command function (src/content/edit-project.js applyEditorCommand)
+// on a schema-valid package, checks the rev like the real one (409 on an old rev), and keeps an undo stack. Requests can be held, refused, or
+// answered with a lost reply, by the number of the write.
+import { applyEditorCommand } from '../src/content/edit-project.js';
+import { baseProject, takeWords } from './edit-diff-helpers.js';
+
+export const ID = 'cnt_1';
+export const TAKE_ID = 'tk_a';
+export const WORDS = takeWords(48);
+export const settle = async () => { for (let i = 0; i < 25; i += 1) await new Promise((resolve) => { setImmediate(resolve); }); };
+
+/** A place on the page: keeps its listeners and what was written to it; any other call a drawing step makes does nothing. */
+export function place(name = '') {
+  let listeners = [];
+  let markup = '';
+  let text = '';
+  const node = {
+    name, className: '', hidden: false, disabled: false, value: '', dataset: {}, firstElementChild: {}, focusCount: 0, attrs: {}, sets: 0, texts: [],
+    get innerHTML() { return markup; },
+    set innerHTML(v) { markup = String(v); node.sets += 1; },
+    get textContent() { return text; },
+    set textContent(v) { text = String(v); node.texts = [...node.texts, text]; },
+    classList: { toggle() {}, add() {}, remove() {}, contains: () => false },
+    addEventListener: (type, fn) => { listeners = [...listeners, { type, fn }]; },
+    emit: (type, ev) => { for (const l of listeners.filter((x) => x.type === type)) l.fn(ev); },
+    contains: () => false, focus() { node.focusCount += 1; globalThis.document.activeElement = node; }, setAttribute(k, v) { node.attrs[k] = String(v); }, removeAttribute(k) { delete node.attrs[k]; },
+    getAttribute: (k) => node.attrs[k] ?? null, scrollIntoView() {}, querySelector: () => null, closest: () => null,
+  };
+  return node;
+}
+
+/** A press on a button with these data attributes. */
+export const button = (dataset, extra = {}) => ({ dataset, id: '', disabled: false, attrs: {}, getAttribute() { return null; }, closest() { return this; }, ...extra });
+
+/**
+ * over.words: the take's words; over.pkg: the package; over.stale / over.unreadable / over.loadFails: the draft states;
+ * over.realCommands: false = every command is just counted (no package change).
+ */
+function server(over = {}) {
+  const words = over.words ?? WORDS;
+  const first = over.pkg ?? baseProject().package;
+  const state = { rev: 2, pkg: first, undo: [], redo: [], unreadable: over.unreadable === true, loadFails: false };
+  const writes = [];
+  const gets = [];
+  let poison = false; // the next write's answer is one the screen cannot use (a throw after the server wrote)
+  let holding = false;
+  let held = [];
+  let refusals = new Map(); // write number (from 1) -> { status, error, after } ; after = true: the server saved it, then the reply is lost
+  let always = null;
+  const editor = () => ({
+    rev: state.rev, baseVersionId: 'ver_2', project: { package: state.pkg }, canUndo: state.undo.length > 0, canRedo: state.redo.length > 0,
+    dirty: state.undo.length > 0, stale: over.stale === true, history: [], takes: [{ id: TAKE_ID, name: 'rec.mp4', seconds: 24, clock: 'file', words }],
+  });
+  const reads = {
+    [`/api/content/${ID}`]: () => ({ item: { id: ID, title: 'My recording', language: 'hinglish', current_version_id: 'ver_2', targetPlatforms: ['instagram'] }, version: { id: 'ver_2', package: first }, versions: [], approvals: [], posts: [], render: null, urls: {} }),
+    [`/api/content/${ID}/editor`]: editor,
+    [`/api/content/${ID}/takes`]: () => ({ takes: [{ id: TAKE_ID, url: '/files/uploads/tk_a.mp4', seconds: 24 }], pauses: { face: 1.4, broll: 1 }, speed: 1 }),
+    '/api/accounts': () => ({ instagram: { status: 'connected' } }),
+    '/api/settings': () => ({ settings: { publishing: { platforms: ['instagram'] } } }),
+    '/api/preflight': () => ({ checks: [] }),
+  };
+  const reply = (data) => ({ ok: true, status: 200, json: async () => structuredClone({ ok: true, data }) });
+  const refused = (status, error) => ({ ok: false, status, json: async () => ({ ok: false, error }) });
+  const keep = (next) => { state.undo = [...state.undo, state.pkg]; state.redo = []; state.pkg = next; state.rev += 1; };
+  const doWrite = (path, body) => {
+    if (path.endsWith('/reset')) { state.pkg = first; state.undo = []; state.redo = []; state.rev += 1; state.unreadable = false; return reply(editor()); }
+    if (body.rev !== state.rev) return refused(409, { code: 'conflict', message: 'This edit changed in another window' });
+    if (path.endsWith('/undo')) { state.redo = [...state.redo, state.pkg]; state.pkg = state.undo.at(-1); state.undo = state.undo.slice(0, -1); state.rev += 1; return reply(editor()); }
+    if (path.endsWith('/redo')) { state.undo = [...state.undo, state.pkg]; state.pkg = state.redo.at(-1); state.redo = state.redo.slice(0, -1); state.rev += 1; return reply(editor()); }
+    if (path.endsWith('/command') && over.realCommands !== false) {
+      try {
+        keep(applyEditorCommand({ package: state.pkg }, body.command, { takeWords: words, takeLimit: 30 }).project.package);
+      } catch (err) {
+        return refused(422, { code: 'validation_failed', message: err.message });
+      }
+    } else { state.rev += 1; }
+    return reply(editor());
+  };
+  const fetch = async (path, opts = {}) => {
+    if ((opts.method ?? 'GET') === 'GET') {
+      gets.push(path);
+      if (state.unreadable && path === `/api/content/${ID}/editor`) return refused(409, { code: 'conflict', message: 'This saved draft cannot be read', details: { rev: 7, resettable: true } });
+      if (state.loadFails && path === `/api/content/${ID}/editor`) return refused(503, { code: 'unavailable', message: 'The app is busy' });
+      return reply(reads[path]?.() ?? []);
+    }
+    const body = JSON.parse(opts.body);
+    writes.push({ path, body });
+    const n = writes.length;
+    if (holding) await new Promise((resolve) => { held = [...held, resolve]; });
+    const bad = refusals.get(n) ?? always;
+    if (bad && !bad.after) return refused(bad.status, bad.error);
+    const done = doWrite(path, body);
+    if (poison && !bad) {
+      poison = false;
+      const broken = await done.json();
+      return { ok: true, status: 200, json: async () => ({ ok: true, data: { ...broken.data, project: { package: { ...broken.data.project.package, takePlan: { engine: 'lines', lines: [null] } } } } }) };
+    }
+    return bad ? refused(bad.status, bad.error) : done;
+  };
+  return {
+    writes, gets, fetch, state,
+    poisonNext: () => { poison = true; },
+    refuseWrite: (n, status, error, { after = false } = {}) => { refusals = new Map([...refusals, [n, { status, error, after }]]); },
+    refuseWrites: (status, error) => { always = { status, error }; },
+    allowWrites: () => { always = null; refusals = new Map(); },
+    breakLoad: (on = true) => { state.loadFails = on; },
+    hold: () => { holding = true; },
+    release: async () => { holding = false; for (const go of held.splice(0)) go(); await settle(); },
+    /** The server's own document of this take: what a fresh GET would show. */
+    truth: () => structuredClone(state.pkg),
+  };
+}
+
+/** Opens the real route on the stand-in page. Returns helpers; everything is put back after the test. */
+export async function open(t, over = {}) {
+  const places = new Map();
+  const view = place('view');
+  view.contains = () => true;
+  const video = over.video ?? null;
+  view.querySelector = (sel) => {
+    if (sel === '#e-video') return video;
+    // the chip's nodes exist only once the top row has been drawn with them (as in a real page)
+    if (/^#e-(?:saved|status|saving|alert|sacts|sic)$/.test(sel) && !places.get('#e-top')?.innerHTML.includes('id="e-saved"')) return null;
+    if (!places.has(sel)) places.set(sel, place(sel));
+    return places.get(sel);
+  };
+  const keys = place('keys');
+  const win = place('window');
+  win.location = { hash: '' };
+  const app = server(over);
+  const saved = { document: globalThis.document, window: globalThis.window, fetch: globalThis.fetch, requestAnimationFrame: globalThis.requestAnimationFrame, cancelAnimationFrame: globalThis.cancelAnimationFrame };
+  const frames = [];
+  globalThis.document = { activeElement: null, body: { name: 'body' }, querySelector: () => ({ content: 't' }), addEventListener: keys.addEventListener, createElement: () => place() };
+  globalThis.window = win;
+  globalThis.fetch = app.fetch;
+  globalThis.requestAnimationFrame = (fn) => { frames.push(fn); return frames.length; };
+  globalThis.cancelAnimationFrame = () => {};
+  const { mount } = await import('../public/v5/features/edit/edit.route.js');
+  const stop = await mount(view, { rest: [ID] });
+  await settle();
+  t.after(async () => { await app.release(); stop(); Object.assign(globalThis, saved); });
+  return {
+    ...app,
+    video,
+    places,
+    /** What a slot of the page holds now (the markup the route drew into it), or the whole page when no slot is given. */
+    shown: (sel) => (sel ? places.get(sel)?.innerHTML ?? '' : view.innerHTML),
+    /** The text of a persistent node (the status chip's live region and alert), and whether it is hidden. */
+    text: (sel) => places.get(sel)?.textContent ?? '',
+    hiddenNode: (sel) => places.get(sel)?.hidden === true,
+    focusCount: (sel) => places.get(sel)?.focusCount ?? 0,
+    /** The name of the node that has the focus now ('body' = the focus fell to the page). */
+    active: () => globalThis.document.activeElement?.name ?? (globalThis.document.activeElement ? 'a button' : 'nothing'),
+    /** Every text a persistent node was given, and how often a slot was drawn. */
+    texts: (sel) => places.get(sel)?.texts ?? [],
+    draws: (sel) => places.get(sel)?.sets ?? 0,
+    click: async (dataset, extra = {}) => {
+      const target = button(dataset, extra);
+      if (extra.focused) globalThis.document.activeElement = target;
+      view.emit('click', { target, shiftKey: extra.shiftKey === true });
+      await settle();
+      return target;
+    },
+    key: async (key, { ctrl = false, shift = false, repeat = false } = {}) => {
+      keys.emit('keydown', { key, ctrlKey: ctrl, shiftKey: shift, repeat, target: { closest: () => null }, preventDefault() {} });
+      await settle();
+    },
+    ctrlZ: async ({ shift = false, repeat = false } = {}) => {
+      keys.emit('keydown', { key: shift ? 'Z' : 'z', ctrlKey: true, shiftKey: shift, repeat, target: { closest: () => null }, preventDefault() {} });
+      await settle();
+    },
+    /** Fires beforeunload; returns whether the page asked the question. */
+    leave: () => {
+      let asked = false;
+      win.emit('beforeunload', { preventDefault() { asked = true; }, set returnValue(v) { asked = asked || v !== undefined; } });
+      return asked;
+    },
+    runFrames: () => { for (const fn of frames.splice(0)) fn(); },
+  };
+}

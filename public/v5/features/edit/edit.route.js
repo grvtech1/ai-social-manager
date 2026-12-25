@@ -27,7 +27,8 @@ import { IDLE, startHint } from './window.model.js';
 import { windowParts } from './window.view.js';
 import { askWindow } from './edit.window.js';
 import { editTopView, editHeadView, bandsView, statePageView, unreadablePageView, summaryText, editSkeleton } from './edit.view.js';
-import { chipOf } from './status.model.js';
+import { chipOf, failureOf } from './status.model.js';
+import { paintStatus } from './status.view.js';
 import { lossOf } from './reset.model.js';
 import { resetDialogView } from './reset-dialog.view.js';
 import { pacingView } from './pacing.view.js';
@@ -60,7 +61,7 @@ export async function mount(view, route) {
   let clock = null;
   let ui = { tab: 'all', sel: null, focusLine: null, anchor: null, offer: null, docError: '', headError: '', saving: false, cleanupBusy: false, unchanged: false,
     nextStep: 'edit', nextBusy: false, resetBusy: false, staleWords: false, peaks: null, playing: false, upBusy: false, upSay: '', upBad: false, upConsent: false, win: IDLE,
-    failed: null, unsure: false, resetAsk: false, damaged: null, damagedError: '' };
+    fails: [], unsure: false, resetAsk: false, damaged: null, damagedError: '' };
   const set = (patch) => { ui = { ...ui, ...patch }; };
   // A step that throws (even while drawing) shows in the head and the steps after it still run.
   const queue = createQueue((err) => {
@@ -93,7 +94,9 @@ export async function mount(view, route) {
     slot.innerHTML = String(markup);
     if (key) focusTarget(slot, key)?.focus({ preventScroll: true }); // a level button gone off at its limit: its row's other button
   };
-  const drawTop = () => into('#e-top', editTopView({ title: s.title, lang: s.lang, status: chipOf({ saving: ui.saving, failed: Boolean(ui.failed), unsure: ui.unsure, dirty: s.draft.dirty, stale: s.draft.stale }) }));
+  // The top row (with the status chip's persistent nodes) is drawn once; after that only the chip's nodes that differ are written.
+  const chip = () => chipOf({ saving: ui.saving, ...failureOf(ui.fails), unsure: ui.unsure, dirty: s.draft.dirty, stale: s.draft.stale });
+  const drawTop = () => { if (!paintStatus(view, chip())) into('#e-top', editTopView({ title: s.title, lang: s.lang, status: chip() })); };
   const drawHead = () => into('#e-head', editHeadView({
     canUndo: s.draft.canUndo,
     canRedo: s.draft.canRedo,
@@ -114,7 +117,7 @@ export async function mount(view, route) {
   };
   // A saved draft the server cannot read: the page offers Reset (behind the same question) instead of a dead end.
   const drawDamaged = () => {
-    view.innerHTML = String(unreadablePageView({ busy: ui.resetBusy, error: ui.damagedError }));
+    view.innerHTML = String(unreadablePageView({ busy: ui.resetBusy, error: ui.damagedError, reloadOnly: Boolean(ui.damaged?.reset) }));
     root = view.firstElementChild;
   };
   const chips = () => readiness(platformRows({ ...s.rowsInput, media: { ...s.rowsInput.media, durationS: clock.end } }));
@@ -227,7 +230,7 @@ export async function mount(view, route) {
 
   // ---- changes: one at a time, each with the newest rev ----
   const applyDraft = (draft, unchanged = false) => {
-    set({ unchanged });
+    set({ unchanged, unsure: false }); // an answer from the server is the truth: he is no longer unsure
     s = withDraft(s, draft);
     rebuild();
     if (s.take && playerTakeId && playerTakeId !== s.take.id) {
@@ -242,29 +245,35 @@ export async function mount(view, route) {
       }
     }
   };
-  // A change the server refused stays in `ui.failed` (its task), so the chip's Retry sends it again on the newest rev. `retry: false` for a
-  // step that must never run again by itself (Reset asks first).
+  // A failure stays in `ui.fails` ({ task, step }) until it is dealt with: Retry sends the tasks again on the newest rev, Dismiss puts it away, a Reset or a
+  // reload brings the server's truth. A later change that is saved never wipes it. `task` is null when sending again would be wrong (`retry: false`: Reset asks
+  // first; a refusal because his words changed; a step that is not a change); `step` marks what is not a change (Next: Post, cleanup).
+  const fail = (f) => set({ fails: [...ui.fails, f] });
+  const readAgain = () => calls.editor(id).then(applyDraft).catch(() => {});
   function run(task, { onError, retry = true } = {}) {
     return queue.add(async () => {
       if (!here()) return;
-      set({ saving: true, docError: '', headError: '', failed: null, unsure: false }); drawTop();
+      set({ saving: true, docError: '', headError: '' }); drawTop();
       try {
         await task();
       } catch (err) {
         if (!here()) return;
-        // First the newest draft when another window changed it (every action, so his next click sends the new rev).
+        // The server answered (an integer status) only when it really refused. Anything else (a lost reply, a throw while drawing after the save)
+        // may have been saved: the draft is read again, and nothing is ever sent again by itself.
+        const answered = Number.isInteger(err?.status);
         const wordsChanged = err?.message === E.staleWords;
         if (wordsChanged) set({ staleWords: true });
-        else if (err?.status === 409 && /changed in another window|revision/i.test(err?.message ?? '')) await calls.editor(id).then(applyDraft).catch(() => {});
+        if (!answered || lostReply(err) || (err?.status === 409 && /changed in another window|revision/i.test(err?.message ?? ''))) await readAgain();
         if (!here()) return;
-        if (lostReply(err)) {
+        if (!answered || lostReply(err)) {
           set({ unsure: true });
           if (onError) set({ headError: WRITE.unknown });
           else set({ docError: WRITE.unknown });
           return;
         }
-        if (onError?.(err)) return;
-        set({ docError: fmt(E.failed, { why: why(err) }), failed: retry && !wordsChanged ? task : null });
+        if (onError?.(err)) { fail({ task: null, step: true }); return; }
+        set({ docError: fmt(E.failed, { why: why(err) }) });
+        fail({ task: retry && !wordsChanged ? task : null, step: wordsChanged });
       } finally {
         if (here()) { set({ saving: false }); drawEdit(); }
       }
@@ -310,34 +319,47 @@ export async function mount(view, route) {
     if (ui.damaged) return resetDamaged();
     drawBands();
     return run(async () => {
-      try { applyDraft(await calls.reset(id, s.draft.rev)); set({ staleWords: false, offer: null }); } finally { set({ resetBusy: false }); }
-    }, { retry: false });
+      try { applyDraft(await calls.reset(id, s.draft.rev)); set({ staleWords: false, offer: null, fails: [] }); } finally { set({ resetBusy: false }); }
+    }, { retry: false }).finally(() => { if (here()) sensibleFocus(); }); // the yes button and the Reset band are gone
   };
-  // The draft cannot be read, so there is no screen yet: reset it with the revision the server named, then open the edit.
+  // The draft cannot be read, so there is no screen yet: reset it with the revision the server named, then open the edit. `damaged` is cleared only once
+  // the edit has opened. When the reset worked but the opening failed, the page offers Reload (never a second Reset: the old rev is gone).
   async function resetDamaged() {
     set({ damagedError: '' }); drawDamaged();
     try {
-      await calls.reset(id, ui.damaged.rev);
-      set({ damaged: null, resetBusy: false });
+      if (!ui.damaged.reset) { await calls.reset(id, ui.damaged.rev); set({ damaged: { ...ui.damaged, reset: true } }); }
       await load();
+      set({ damaged: null, resetBusy: false });
+      if (here()) sensibleFocus();
     } catch (err) {
       if (!here()) return;
       set({ resetBusy: false, damagedError: lostReply(err) ? WRITE.unknown : fmt(E.failed, { why: why(err) }) });
       drawDamaged();
     }
   }
+  const reloadDamaged = () => { if (ui.resetBusy || !ui.damaged) return; set({ resetBusy: true }); return resetDamaged(); };
   const resetClick = (d) => {
     if ('reset' in d) askReset();
     else if (d.resetDo === 'cancel') stayReset();
     else if (d.resetDo === 'go') { if (allow('reset')) reset(); }
+    else if ('reload' in d) { if (allow('reload')) reloadDamaged(); }
     else return false;
     return true;
   };
-  const retryFailed = () => {
-    const task = ui.failed;
-    if (!task) return;
-    set({ failed: null }); drawTop(); // at once: a second press finds nothing to send again
-    return run(task);
+  // The real control the focus goes to when a button that had it goes away (Retry, Dismiss, the yes of the Reset question): the focused sentence's first word, else Play.
+  const sensibleFocus = () => ($(`.ln[data-line="${ui.focusLine}"] [data-w]`) ?? $('#e-play'))?.focus({ preventScroll: true });
+  const retryFailed = (button) => {
+    const tasks = ui.fails.filter((f) => f.task).map((f) => f.task);
+    if (!tasks.length) return;
+    const had = button && document.activeElement === button;
+    set({ fails: ui.fails.filter((f) => !f.task) }); drawTop(); // at once: a second press finds nothing to send again
+    if (had) sensibleFocus();
+    return Promise.all(tasks.map((task) => run(task)));
+  };
+  const dismissFailed = (button) => {
+    const had = button && document.activeElement === button;
+    set({ fails: [] }); drawTop();
+    if (had) sensibleFocus();
   };
   // Preview this section: a few seconds of his edit from the focused sentence, asked in the queue's turn (after every
   // earlier click is saved, so the newest rev). The last good section stays in view while the new one is made.
@@ -395,6 +417,7 @@ export async function mount(view, route) {
     if (!s || s.mode !== 'ready' || !doc) return clickState(ev);
     const t = ev.target.closest('button, [data-ins], [data-seek]');
     if (!t || t.disabled) return;
+    if ('travel' in t.dataset && t.getAttribute('aria-disabled') === 'true') return; // Undo or Redo that is off (aria-disabled keeps the focus)
     const d = t.dataset;
     const key = focusKey(t);
     if (key && ('w' in d || d.place || d.look || d.speed || d.cap || d.undo === 'ins' || d.offer === 'drop')) {
@@ -452,7 +475,8 @@ export async function mount(view, route) {
     if (d.mix) { const [ch, dir] = d.mix.split('-'); return blocked() || run(async () => { const c = mixCommand(s.mix, ch, dir); if (c) applyDraft(await calls.command(id, s.draft.rev, c)); }); }
     if ('seek' in d) { const box = t.getBoundingClientRect(); player?.seek(((ev.clientX - box.left) / box.width) * s.take.seconds); return; }
     if (d.travel) return travel(d.travel);
-    if ('retry' in d) return retryFailed();
+    if ('retry' in d) return retryFailed(t);
+    if ('dismiss' in d) return dismissFailed(t);
     if (d.next) { if (d.next === 'confirm') next(true); else keepEditing(); return; }
     if (t.id === 'e-cleanup') return cleanup()?.finally(() => {
       if (here() && document.activeElement === document.body) $('#e-cleanup')?.focus({ preventScroll: true });
@@ -488,7 +512,7 @@ export async function mount(view, route) {
 
   // ---- keys: Up/Down move between sentences, Space plays (unless a word or button has focus), Ctrl+Z undo, Ctrl+Shift+Z redo ----
   document.addEventListener('keydown', (ev) => {
-    if (!here() || !doc || ev.isComposing || ev.altKey) return;
+    if (!here() || !doc || ev.isComposing || ev.altKey || ui.resetAsk) return; // behind the open Reset question no key acts
     if (ev.key === 'Escape' && ui.nextStep === 'warn') { ev.preventDefault(); keepEditing(); return; }
     if (ev.target.closest?.('input, textarea, select, [contenteditable="true"]')) return;
     const ctrl = ev.ctrlKey || ev.metaKey;

@@ -11,7 +11,10 @@
 .etop .saved { flex-wrap: wrap; white-space: normal; }
 .saved.saving, .saved.draft { color: var(--ink2); }
 .saved.stale, .saved.unsure { color: var(--warn-ink); }
-.saved.failed { color: var(--red); }
+.saved.failed, .saved.stepFailed { color: var(--red); }
+/* the chip is persistent nodes: an empty one takes no room (and no gap) */
+.saved > :empty, .saved > [hidden] { display: none; }
+#e-sacts:not(:empty) { display: inline-flex; gap: 6px; }
 /* the question before Reset: a native dialog, the look of the Record screen's leave question */
 .e-reset { background: var(--warn-bg); color: var(--warn-ink); border: 2px solid var(--warn-strong); border-radius: 18px; padding: 14px 16px; max-width: min(92vw, 520px); }
 .e-reset[open] { display: flex; flex-direction: column; gap: 8px; }

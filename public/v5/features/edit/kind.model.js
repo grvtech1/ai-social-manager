@@ -9,8 +9,9 @@
 export function kindOf({ pkg = null, hasTake = false, finished = false } = {}) {
   if (finished === true) return 'finishedReel';
   if (pkg?.generation?.method === 'manual' && pkg.generation.provider === 'recording') return 'recording';
-  if (pkg?.takePlan?.engine === 'lines') return 'lines';
+  // A synthetic voice and no take is an AI voice video even with a lines plan (nothing in src stops that mix): he has nothing to record for it.
   if (pkg?.disclosures?.syntheticVoice === true && !hasTake) return 'aiVoice';
+  if (pkg?.takePlan?.engine === 'lines') return 'lines';
   return 'unknown';
 }
 

@@ -21,7 +21,7 @@ function place() {
   };
 }
 
-const button = (dataset) => ({ dataset, id: '', disabled: false, closest() { return this; } });
+const button = (dataset) => ({ dataset, id: '', disabled: false, getAttribute: () => null, closest() { return this; } });
 
 /** `over.editor` changes the draft answer; `over.unreadable` = the draft the server cannot read (409 with details) until a reset. */
 function server(over = {}) {
@@ -91,6 +91,8 @@ async function open(t, over = {}) {
     ...app,
     /** What a slot of the page holds now (the markup the route drew into it), or the whole page when no slot is given. */
     shown: (sel) => (sel ? places.get(sel)?.innerHTML ?? '' : view.innerHTML),
+    /** The text of one of the status chip's persistent nodes. */
+    text: (sel) => places.get(sel)?.textContent ?? '',
     click: async (dataset) => { view.emit('click', { target: button(dataset) }); await settle(); },
     ctrlZ: async ({ shift = false, repeat = false } = {}) => {
       keys.emit('keydown', { key: shift ? 'Z' : 'z', ctrlKey: true, shiftKey: shift, repeat, target: { closest: () => null }, preventDefault() {} });
@@ -174,13 +176,14 @@ test('a change the server refuses shows "Could not save" with Retry; Retry sends
   const p = await open(t);
   p.refuseWrites(422, { code: 'validation_failed', message: 'The draft is full' });
   await p.click({ mix: 'voice-up' });
-  assert.match(p.shown('#e-top'), /Could not save\. Your last change is not kept\./);
-  assert.match(p.shown('#e-top'), /data-retry/);
+  assert.match(p.text('#e-alert'), /Could not save\. Your last change is not kept\./);
+  assert.match(p.shown('#e-sacts'), /data-retry/);
   p.allowWrites();
   await p.click({ retry: '' });
   assert.deepEqual(p.writes.map((w) => w.body.command.voiceDb), [2, 2], 'the same change twice: the first refused, the second saved');
-  assert.doesNotMatch(p.shown('#e-top'), /data-retry|Could not save/);
-  assert.match(p.shown('#e-top'), /Saved in your draft\. Not in your video yet\./);
+  assert.doesNotMatch(p.shown('#e-sacts'), /data-retry/);
+  assert.equal(p.text('#e-alert'), '');
+  assert.match(p.text('#e-status'), /Saved in your draft\. Not in your video yet\./);
 });
 
 test('two presses of Retry send the change once', async (t) => {
@@ -199,8 +202,9 @@ test('a reply that never came is not called "not kept": the chip says it is not 
   const p = await open(t);
   p.refuseWrites(500, { message: 'oops' });
   await p.click({ mix: 'voice-up' });
-  assert.match(p.shown('#e-top'), /Not sure this was saved/);
-  assert.doesNotMatch(p.shown('#e-top'), /data-retry|not kept/);
+  assert.match(p.text('#e-status'), /Not sure this was saved/);
+  assert.doesNotMatch(p.shown('#e-sacts'), /data-retry/);
+  assert.equal(p.text('#e-alert'), '');
 });
 
 test('a draft the server cannot read shows a page with Reset behind the same question, and resets with the revision the server named', async (t) => {

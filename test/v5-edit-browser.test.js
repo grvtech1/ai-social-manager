@@ -703,7 +703,7 @@ describe('v5 Edit in the browser', { skip }, () => {
   });
 
   // ---- UI3 step 8 S1: the trust bar (Undo and Redo, the status chip, the Reset question) ----
-  const CHIP = 'document.querySelector(".etop .saved")?.textContent.trim() ?? ""';
+  const CHIP = 'document.querySelector(".etop .saved")?.innerText.trim() ?? ""'; // innerText: the hidden "Saving..." is not what he reads
   const DIALOG_OPEN = 'document.getElementById("e-reset-dialog")?.open === true';
   const DIALOG_GONE = 'document.getElementById("e-reset-dialog") === null';
   /** A finger on the middle of an element (touch emulation on for the tap). */
@@ -721,11 +721,11 @@ describe('v5 Edit in the browser', { skip }, () => {
   for (const [width, height] of [[1440, 900], [390, 844]]) {
     it(`Undo and Redo are buttons at ${width} (44 px or more), they take a cut back and put it again, and the chip says where the change is`, async () => {
       await openEdit(ids.undo, width, height);
-      assert.equal(await evalJs('document.getElementById("e-undo").disabled'), true, 'nothing to undo yet');
+      assert.equal(await evalJs('document.getElementById("e-undo").getAttribute("aria-disabled")'), 'true', 'nothing to undo yet (aria-disabled: the button keeps the focus)');
       assert.match(await evalJs(CHIP), /^Saved in your video\.$/);
       const ws = await freshLine(5);
       await click(`[data-w="${ws[1]}"]`);
-      await wait(`${isCut(ws[1])} && !document.getElementById("e-undo").disabled`);
+      await wait(`${isCut(ws[1])} && document.getElementById("e-undo").getAttribute("aria-disabled") !== "true"`);
       assert.match(await evalJs(CHIP), /^Saved in your draft\. Not in your video yet\.$/);
       for (const selector of ['#e-undo', '#e-redo']) {
         const box = await evalJs(`document.querySelector("${selector}").getBoundingClientRect().toJSON()`);
@@ -734,7 +734,7 @@ describe('v5 Edit in the browser', { skip }, () => {
       assert.equal(await evalJs('document.documentElement.scrollWidth <= innerWidth'), true, 'no sideways scroll');
       await readIt();
       await click('#e-undo');
-      await wait(`!(${isCut(ws[1])}) && !document.getElementById("e-redo").disabled`);
+      await wait(`!(${isCut(ws[1])}) && document.getElementById("e-redo").getAttribute("aria-disabled") !== "true"`);
       assert.match(await evalJs(CHIP), /^Saved in your video\.$/, 'the draft is the video again');
       await readIt();
       await click('#e-redo');
@@ -747,6 +747,7 @@ describe('v5 Edit in the browser', { skip }, () => {
         await readIt();
         await click('#e-undo');
         await wait(`!(${isCut(ws[1])})`);
+        assert.equal(await evalJs('document.activeElement?.id'), 'e-undo', 'after the last Undo the focus stays on Undo, not on the page');
       }
       assert.equal((await draftOf(ids.undo)).dirty, false, 'the draft ends as it began');
       assert.deepEqual(await evalJs('window.__csp'), []);
@@ -764,7 +765,7 @@ describe('v5 Edit in the browser', { skip }, () => {
     const stopRefusing = browser.cdp.on('Fetch.requestPaused', refuse);
     try {
       await click(`[data-w="${ws[1]}"]`);
-      await wait('/Could not save\\. Your last change is not kept\\./.test(document.querySelector(".etop .saved")?.textContent ?? "")');
+      await wait('/Could not save\\. Your last change is not kept\\./.test(document.querySelector(".etop .saved")?.innerText ?? "")');
       assert.equal(await evalJs(isCut(ws[1])), false, 'the word is not shown as cut: the screen equals the server');
       assert.equal((await draftOf(ids.fail)).rev, before.rev, 'nothing was saved');
       assert.equal(await evalJs('document.querySelector("[data-retry]")?.textContent.trim()'), 'Retry');

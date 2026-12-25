@@ -56,3 +56,11 @@ test('a finished reel has its page when there is no take or no lines; the waitin
   assert.equal(pageOf('lines', 'notLines'), null);
   assert.equal(pageOf('aiVoice', 'ready'), null);
 });
+
+test('a lines plan with a synthetic voice and no take is an AI voice video: nothing in src stops that combination, and there is nothing for him to record', () => {
+  const both = pkg({ takePlan: { engine: 'lines', lines: [] }, disclosures: { syntheticVoice: true } });
+  assert.equal(kindOf({ pkg: both, hasTake: false }), 'aiVoice');
+  assert.equal(pageOf(kindOf({ pkg: both, hasTake: false }), 'noTake'), 'aiVoice');
+  assert.equal(kindOf({ pkg: both, hasTake: true }), 'lines', 'with a take it is still the lines video');
+  assert.equal(pageOf(kindOf({ pkg: LINES, hasTake: false }), 'noTake'), 'record', 'a plain lines video with no take still goes to Record');
+});
