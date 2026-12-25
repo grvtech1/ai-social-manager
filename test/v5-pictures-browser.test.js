@@ -6,82 +6,18 @@
 // button, Approve sends one request even on a double press); an approved post (Post asks first, names the places, Not now and Escape send nothing, confirm sends one
 // request); a grey Post shows the server's own missing[0]; a lost reply holds everything; Reject needs a reason; being drawn keeps the last slides, dimmed; posted
 // is read only with links; no write on load, typing or Enter; 1440 and 390: no sideways scroll, targets 44 px or more, no style attribute, no CSP break.
-// NOT RUN by the author (the release gate held the machine): run it when the machine is free:
+// Run one at a time when the machine is free:
 //   node --disable-warning=ExperimentalWarning --import ./test/env.mjs --test --test-concurrency=1 test/v5-pictures-browser.test.js
 // Optional: ASM_SHOTS_DIR=<folder> saves pictures-<state>-<width>.png (1440 and 390).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import path from 'node:path';
-import { paths } from '../src/config.js';
-import { SESSION_COOKIE } from '../src/web/session.js';
 import { newId } from '../src/core/util.js';
-import { validateImagePost } from '../src/imageposts/spec.js';
-import { TEMPLATE_SAMPLES } from '../src/imageposts/templates/samples.js';
-import { renderImagePost } from '../src/imageposts/render.js';
-import { createImagePost, setRender } from '../src/imageposts/store.js';
-import { settingsFor } from './helpers.js';
+import { seedPosts, readJson, READY, fakeServer, okJson, refuse } from './v5-pictures-browser-fake.mjs';
 import { skip, startKit, click, answer, type, textOf, count, rectOf, sleep } from './v5-ui3-browser-kit.mjs';
 
 const SIZES = [1440, 390];
-const PLAN = Object.freeze([['review', 'breaking'], ['approved', 'chat'], ['drawing', 'quiz'], ['posted', 'mistake'], ['failed', 'top3'], ['rejected', 'newsroom']]);
 const NOT_CONNECTED = 'Your Facebook Page is not connected (Publishing → Facebook → Paste a token)';
-const iso = () => new Date().toISOString();
 
-/** One sample post drawn by the app's own renderer, stored as a post in review. */
-async function drawn(db, settings, template) {
-  const checked = validateImagePost(structuredClone(TEMPLATE_SAMPLES[template]));
-  assert.ok(checked.ok, checked.issues?.join('; '));
-  const post = createImagePost(db, { kind: checked.value.kind, title: checked.value.title, template });
-  const dir = path.join(paths.media, 'image-posts', post.id, 'r1');
-  const { files, issues } = await renderImagePost({ post: checked.value, settings, dir });
-  await setRender(db, post.id, { spec: checked.value, files, issues, renderDir: dir });
-  return post.id;
-}
-
-/** The states, set in the scratch database the way the app leaves them. */
-async function seedPosts(db) {
-  const settings = settingsFor(db);
-  const ids = {};
-  for (const [name, template] of PLAN) ids[name] = await drawn(db, settings, template);
-  const now = iso();
-  db.run("UPDATE image_posts SET state = 'generating' WHERE id = ?", ids.drawing);
-  db.run("UPDATE image_posts SET state = 'approved', approved_hash = 'synthetic', approved_at = ? WHERE id = ?", now, ids.approved);
-  db.run("UPDATE image_posts SET state = 'published', approved_hash = 'synthetic', ig_posted_at = ?, ig_url = 'https://www.instagram.com/p/synthetic1/', fb_posted_at = ?, fb_url = 'https://www.facebook.com/synthetic/posts/1' WHERE id = ?", now, now, ids.posted);
-  db.run("UPDATE image_posts SET state = 'failed', last_error = 'The AI did not answer in time' WHERE id = ?", ids.failed);
-  db.run("UPDATE image_posts SET state = 'rejected', last_error = 'Too many words on slide 3' WHERE id = ?", ids.rejected);
-  return { posts: ids };
-}
-
-const readJson = async (server, p) => (await (await fetch(server.base + p, { headers: { cookie: `${SESSION_COOKIE}=${server.key}` } })).json()).data;
-const READY = { ready: true, missing: [], mode: 'publish_approved', via: 'synthetic' };
-
-/** Answers every /api/image-posts request at the network layer. GET: the copies in `model`. Anything else: recorded, then answered by `fake.handle` ('lost' drops the reply); never sent on. */
-async function fakeServer(page, model, first) {
-  const writes = [];
-  const fake = { writes, handle: first, async off() { await page.send('Fetch.disable').catch(() => {}); } };
-  await page.send('Fetch.enable', { patterns: [{ urlPattern: '*/api/image-posts*', requestStage: 'Request' }] });
-  page.on('Fetch.requestPaused', async (p) => {
-    const { method, url, postData } = p.request;
-    const route = new URL(url).pathname;
-    const say = (verdict) => page.send('Fetch.fulfillRequest', { requestId: p.requestId, responseCode: verdict.status, responseHeaders: [{ name: 'Content-Type', value: 'application/json' }], body: Buffer.from(JSON.stringify(verdict.json)).toString('base64') }).catch(() => {});
-    if (method === 'GET') {
-      const id = route.split('/')[3];
-      if (!id) { await say({ status: 200, json: { ok: true, data: structuredClone(model.list), error: null } }); return; }
-      const detail = model.detail[id];
-      await say(detail ? { status: 200, json: { ok: true, data: structuredClone(detail), error: null } } : { status: 404, json: { ok: false, data: null, error: { code: 'not_found', message: 'No such post' } } });
-      return;
-    }
-    const write = { method, route, body: postData ? JSON.parse(postData) : null };
-    writes.push(write);
-    const verdict = fake.handle(write);
-    if (verdict === 'lost') await page.send('Fetch.failRequest', { requestId: p.requestId, errorReason: 'ConnectionRefused' }).catch(() => {});
-    else await say(verdict);
-  });
-  return fake;
-}
-
-const okJson = (data) => ({ status: 200, json: { ok: true, data, error: null } });
-const refuse = (status, code, message, hint = '') => ({ status, json: { ok: false, data: null, error: { code, message, hint } } });
 
 test('Picture posts: list, post, approve, post with a question first, reject, drawing, posted: in a real browser', { skip, timeout: 600_000 }, async (t) => {
   const { seed, server, page, shot } = await startKit(t, { prepare: seedPosts });
@@ -173,7 +109,7 @@ test('Picture posts: list, post, approve, post with a question first, reject, dr
       await page.evalJs('(() => { const b = document.querySelector("[data-pic=\\"approve\\"]"); b.click(); b.click(); })()');
       await page.wait('document.querySelector("[data-pic=\\"post\\"]") !== null');
       assert.equal(writes() - before, 1, 'one request');
-      assert.deepEqual(fake.writes.at(-1), { method: 'POST', route: `/api/image-posts/${ids.review}/approve`, body: {} });
+      assert.deepEqual(fake.writes.at(-1), { method: 'POST', route: `/api/image-posts/${ids.review}/approve`, body: { expectedHash: model.detail[ids.review].specHash } });
       assert.match(await textOf(page, '.pic-say'), /Approved\./);
       assert.match(await textOf(page, '.pic-main'), /Post to Instagram and Facebook/);
       assert.equal(await count(page, '.pic-main'), 1);
@@ -210,7 +146,7 @@ test('Picture posts: list, post, approve, post with a question first, reject, dr
       await answer(page, '[data-pic="confirm"]');
       await page.wait('document.querySelector(".pic-say") !== null');
       assert.equal(writes() - before, 1);
-      assert.deepEqual(fake.writes.at(-1), { method: 'POST', route: `/api/image-posts/${ids.approved}/publish-all`, body: {} });
+      assert.deepEqual(fake.writes.at(-1), { method: 'POST', route: `/api/image-posts/${ids.approved}/publish-all`, body: { expectedHash: model.detail[ids.approved].specHash } });
       assert.match(await textOf(page, '.pic-say'), /Sent\. The app is posting now/);
       await page.guards(width);
     });
@@ -293,7 +229,8 @@ test('Picture posts: list, post, approve, post with a question first, reject, dr
       await page.wait('document.querySelector(".pic-frame.is-dimmed") !== null', 15_000);
       assert.match(await textOf(page, '.pic-draw'), /Drawing your post/);
       assert.ok((await count(page, '.pic-thumb')) >= 4, 'the last good slides stay');
-      assert.equal(await count(page, '.pic-bar button'), 0);
+      assert.equal(await count(page, '.pic-bar button:not([disabled])'), 0, 'nothing to press');
+      assert.equal(await textOf(page, '.pic-bar-why'), 'Wait until the new pictures are drawn.', 'Approve is off and says why');
       await page.guards(width);
       await shot(`pictures-drawing-${width}`);
       model.detail[id] = { ...good, state: 'review', job: null };
@@ -326,7 +263,7 @@ test('Picture posts: list, post, approve, post with a question first, reject, dr
     await page.go(`#/pictures/${id}`, 'document.querySelector(".pic-frame.is-empty") !== null');
     assert.match(await textOf(page, '.pic-side'), /No caption is saved for this post\./);
     assert.equal(await page.evalJs('document.querySelector(".pic-main").disabled'), true);
-    assert.match(await textOf(page, '.pic-bar-why'), /no pictures yet/);
+    assert.match(await textOf(page, '.pic-bar-why'), /no saved text, so it cannot be approved or posted/);
     await page.guards(1440);
     await page.go('#/pictures/not-an-id', 'document.querySelector("[role=alert]") !== null');
     assert.match(await textOf(page, '[role=alert]'), /not a picture post/);

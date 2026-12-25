@@ -1,0 +1,305 @@
+// UI3 step 9 (S4): changing the text of a picture post, in a real browser, on the seeded throw-away server (test/v5-ui3-browser-kit.mjs).
+// Reads come from copies of the server's own answers; every write is answered at the browser's network layer by this file (test/v5-pictures-browser-fake.mjs),
+// so nothing reaches the publish routes or a real platform. The fake mirrors the server's save rules: the version he saw (expectedHash), the approval lock,
+// 202 when the slides changed (a redraw is queued) and 200 when only the caption changed. No live database, no port 8787. Synthetic text only.
+// Checks: quiet by default; one save per pause with the version he saw; Saving, Drawing the new pictures, Saved in words; the old pictures stay dimmed;
+// a caption-only change does not redraw; a Hinglish line in Devanagari and Latin survives a reload, undo twice and redo once; an approved post is locked until
+// he agrees; a second tab's change keeps his text and lets him choose; the two-tab Approve; a held answer after leaving paints nothing; the leave question;
+// the box he types in is not covered at 390 with the keyboard open. Screenshots only with ASM_SHOTS_DIR.
+// Run one at a time when the machine is free:
+//   node --disable-warning=ExperimentalWarning --import ./test/env.mjs --test --test-concurrency=1 test/v5-pictures-edit-browser.test.js
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { seedPosts, readJson, fakeServer, okJson, refuse } from './v5-pictures-browser-fake.mjs';
+import { skip, startKit, click, answer, type, textOf, count, rectOf, sleep } from './v5-ui3-browser-kit.mjs';
+
+const SIZES = [1440, 390];
+const LATIN = 'AI se kaam karo, time bachao';
+const DEVA = ' \u0906\u091c \u0915\u093e \u0938\u092c\u0915';
+const CHANGED = 'This post changed since you opened it';
+
+test('Picture posts: changing the text, in a real browser', { skip, timeout: 900_000 }, async (t) => {
+  const { seed, server, page, shot } = await startKit(t, { prepare: seedPosts });
+  const ids = seed.posts;
+  const model = { list: await readJson(server, '/api/image-posts'), detail: {} };
+  for (const id of Object.values(ids)) model.detail[id] = await readJson(server, `/api/image-posts/${id}`);
+  const initial = structuredClone(model);
+  let hashes = 0;
+  const reset = () => { model.list = structuredClone(initial.list); model.detail = structuredClone(initial.detail); hashes = 0; };
+  const idOf = (w) => w.route.split('/')[3];
+  const change = (id, patch) => { model.detail[id] = { ...model.detail[id], ...patch }; };
+  const finishDraw = (id) => change(id, { state: 'review', job: null, slideFiles: initial.detail[id].slideFiles, slideText: initial.detail[id].slideText });
+  const drawJob = { id: 'job_synthetic', type: 'imagepost.make', status: 'running' };
+  /** What the server does with a save of the whole text (src/web/api-imageposts.js PUT .../document). */
+  const save = (w) => {
+    const id = idOf(w), d = model.detail[id];
+    if (w.body.expectedHash !== d.specHash) return refuse(409, 'conflict', CHANGED);
+    if (d.state === 'approved' && !w.body.takeBackApproval) return refuse(409, 'conflict', 'This post is approved, saving takes the approval back');
+    const redraw = JSON.stringify(w.body.slides) !== JSON.stringify(d.spec.slides);
+    const spec = { ...d.spec, slides: w.body.slides, caption: w.body.caption, hashtags: w.body.hashtags };
+    const specHash = `h${++hashes}`;
+    const text = { caption: `${spec.caption}\n\n${spec.hashtags.join(' ')}` };
+    // like the server: new slides empty the stored pictures and the post is 'generating' until the redraw is done
+    change(id, { spec, specHash, ...text, ...(redraw ? { state: 'generating', slideFiles: [], slideText: [], job: drawJob } : { state: d.state === 'approved' ? 'review' : d.state, job: null }) });
+    return { status: redraw ? 202 : 200, json: { ok: true, data: { post: { id }, specHash, job: redraw ? drawJob : null }, error: null } };
+  };
+  const standard = (w) => {
+    if (w.route.endsWith('/document')) return save(w);
+    if (w.route.endsWith('/approve')) { change(idOf(w), { state: 'approved' }); return okJson({}); }
+    return refuse(404, 'not_found', 'Not in this test');
+  };
+  const fake = await fakeServer(page, model, standard);
+  t.after(() => fake.off());
+  await page.send('Page.enable');
+  page.on('Page.javascriptDialogOpening', () => { page.send('Page.handleJavaScriptDialog', { accept: true }).catch(() => {}); });
+  const puts = () => fake.writes.filter((w) => w.route.endsWith('/document'));
+  const status = () => textOf(page, '#pic-status');
+  const open = async (id, width) => {
+    reset(); fake.handle = standard; fake.writes.length = 0;
+    await page.size(width);
+    await page.go(`#/pictures/${id}`, 'document.querySelector(".pic-img")?.complete && document.querySelector(".pic-img").naturalWidth > 0');
+  };
+  const openFields = async () => { await click(page, '[data-edit="open"]'); await page.wait('document.querySelector(".pic-fields .pic-field") !== null'); };
+  const replaceIn = async (sel, text) => { await click(page, sel); await page.evalJs(`document.querySelector(${JSON.stringify(sel)}).select()`); await type(page, text); };
+  const firstField = '.pic-fields .pic-field';
+  const ctrl = async (k, code, keyCode) => { for (const kind of ['rawKeyDown', 'keyUp']) await page.send('Input.dispatchKeyEvent', { type: kind, key: k, code, windowsVirtualKeyCode: keyCode, modifiers: 2 }); };
+
+  for (const width of SIZES) {
+    await t.test(`${width}: the text is quiet until he asks; one save after a pause carries the version he saw; Saving, Drawing the new pictures and Saved are said in words; the old pictures stay dimmed`, async () => {
+      const id = ids.review;
+      await open(id, width);
+      assert.equal(await count(page, '.pic-field'), 0, 'no box until he asks');
+      assert.equal(await textOf(page, '[data-edit="open"]'), 'Change the text');
+      await openFields();
+      assert.equal(await count(page, '.pic-main'), 1, 'one main button stays the main button');
+      assert.equal(await textOf(page, '.pic-main'), 'Approve this version');
+      for (const h of await page.evalJs('[...document.querySelectorAll(".pic-page button, .pic-page .pic-field")].map((e) => e.getBoundingClientRect().height)')) assert.ok(h >= (width === 390 ? 44 : 36), `target ${h}`);
+      await shot(`pictures-edit-open-${width}`);
+      assert.equal(fake.writes.length, 0, 'opening the box sends nothing');
+      let release; const held = new Promise((r) => { release = r; });
+      fake.handle = (w) => (w.route.endsWith('/document') ? held.then(() => save(w)) : standard(w));
+      const seen = model.detail[id].specHash;
+      await click(page, firstField);
+      await page.evalJs(`document.querySelector(${JSON.stringify(firstField)}).select()`);
+      for (const part of [LATIN.slice(0, 8), LATIN.slice(8, 16), LATIN.slice(16)]) { await type(page, part); await sleep(150); }
+      assert.equal(puts().length, 0, 'typing sends nothing until he pauses');
+      assert.match(await status(), /Not saved yet/);
+      await page.wait('/^Saving/.test(document.querySelector("#pic-status")?.innerText ?? "")', 8000);
+      assert.equal(puts().length, 1, 'one save for the whole burst, never one per key');
+      assert.equal(puts()[0].body.expectedHash, seen);
+      assert.ok(JSON.stringify(puts()[0].body.slides[0]).includes(LATIN), 'the newest text');
+      assert.equal(await page.evalJs('document.querySelector(".pic-main").disabled'), true, 'Approve is off while text is not saved');
+      await shot(`pictures-edit-saving-${width}`);
+      release();
+      await page.wait('/Drawing the new pictures/.test(document.querySelector("#pic-status")?.innerText ?? "")', 8000);
+      assert.ok((await count(page, '.pic-frame.is-dimmed')) === 1 && (await count(page, '.pic-thumb')) >= 4, 'the old pictures stay, dimmed');
+      assert.equal(await page.evalJs(`document.querySelector(${JSON.stringify(firstField)}).value`), LATIN, 'his text is still in the box');
+      await shot(`pictures-edit-drawing-${width}`);
+      finishDraw(id);
+      await page.wait('/^Saved\\./.test(document.querySelector("#pic-status")?.innerText ?? "") && document.querySelector(".pic-frame.is-dimmed") === null', 15_000);
+      await page.guards(width);
+      assert.equal(puts().length, 1);
+    });
+  }
+
+  await t.test('a caption-only change is saved without drawing again: the same pictures stay on the page', async () => {
+    const id = ids.review;
+    await open(id, 1440);
+    await openFields();
+    const picture = await page.evalJs('document.querySelector(".pic-img").getAttribute("src")');
+    await replaceIn('#pic-f-caption', 'Caption only, no new pictures');
+    await page.wait('/Saved\\./.test(document.querySelector("#pic-status")?.innerText ?? "")', 8000);
+    assert.equal(puts().length, 1);
+    assert.equal(puts()[0].body.caption, 'Caption only, no new pictures');
+    assert.deepEqual(puts()[0].body.slides, initial.detail[id].spec.slides, 'the slides are sent as they were');
+    assert.equal(await page.evalJs('document.querySelector(".pic-img").getAttribute("src")'), picture, 'the same picture');
+    assert.equal(await count(page, '.pic-frame.is-dimmed'), 0, 'never dimmed: nothing was drawn again');
+    assert.equal(model.detail[id].state, 'review');
+    assert.doesNotMatch(await status(), /Drawing/);
+    await page.guards(1440);
+  });
+
+  await t.test('a Hinglish line in Latin and Devanagari: pause, reload, undo twice, redo once; every undo is one normal save; the server ends with the right text', async () => {
+    const id = ids.review;
+    await open(id, 1440);
+    await openFields();
+    const original = JSON.stringify(model.detail[id].spec.slides[0]);
+    await replaceIn(firstField, LATIN);
+    await page.wait('/Saved\\.|Drawing/.test(document.querySelector("#pic-status")?.innerText ?? "")', 8000);
+    finishDraw(id);
+    await sleep(1500); // a pause: it is one step of history
+    await click(page, firstField);
+    await page.key('End', 'End', 35);
+    await type(page, DEVA);
+    await page.wait('(document.querySelector("#pic-status")?.innerText ?? "").length > 0 && !/Not saved yet|Saving/.test(document.querySelector("#pic-status").innerText)', 8000);
+    assert.equal(puts().length, 2);
+    assert.ok(JSON.stringify(puts()[1].body.slides[0]).includes(DEVA.trim()), 'the Devanagari words reach the server');
+    change(id, { job: null });
+    await sleep(800);
+    await page.go(`#/pictures/${id}`, 'document.querySelector(".pic-img")?.complete');
+    await openFields();
+    assert.equal(await page.evalJs(`document.querySelector(${JSON.stringify(firstField)}).value`), LATIN + DEVA, 'after the reload the saved text shows');
+    await click(page, '[data-edit="undo"]');
+    await page.wait('!/Saving|Not saved yet/.test(document.querySelector("#pic-status")?.innerText ?? "")', 8000);
+    await sleep(700);
+    assert.equal(puts().length, 3, 'the first undo is one normal save');
+    finishDraw(id);
+    await page.wait('!document.querySelector("[data-edit=undo]").disabled', 8000);
+    await click(page, '[data-edit="undo"]');
+    await sleep(2500);
+    assert.equal(puts().length, 4, 'the second undo is one normal save');
+    assert.equal(JSON.stringify(model.detail[id].spec.slides[0]), original, 'two undos bring the first version back');
+    finishDraw(id);
+    await page.evalJs('document.activeElement && document.activeElement.blur()');
+    await ctrl('y', 'KeyY', 89);
+    await sleep(2500);
+    assert.equal(puts().length, 5, 'Ctrl+Y outside a box is one redo, one save');
+    assert.ok(JSON.stringify(model.detail[id].spec.slides[0]).includes(LATIN), 'the redone text is on the server');
+    assert.ok(!JSON.stringify(model.detail[id].spec.slides[0]).includes(DEVA.trim()), 'and not the text that was undone twice');
+    await page.guards(1440);
+  });
+
+  for (const width of SIZES) {
+    await t.test(`${width}: a change from another tab keeps his text on screen, shows what changed, lets him choose, and never retries by itself`, async () => {
+      const id = ids.review;
+      await open(id, width);
+      await openFields();
+      const theirs = structuredClone(model.detail[id].spec);
+      const field = await page.evalJs(`document.querySelector(${JSON.stringify(firstField)}).dataset.field`);
+      change(id, { specHash: 'h-other-tab', spec: { ...theirs, caption: 'Changed in the other tab' } });
+      await replaceIn(firstField, 'My own line');
+      await page.wait('document.querySelector(".pic-conflict") !== null', 10_000);
+      assert.equal(await page.evalJs(`document.querySelector(${JSON.stringify(firstField)}).value`), 'My own line', 'his text stays');
+      assert.match(await textOf(page, '.pic-conflict'), /This post changed since you opened it/);
+      assert.match(await textOf(page, '.pic-conflict'), /My own line/);
+      assert.match(await textOf(page, '.pic-conflict'), /Changed in the other tab/);
+      assert.equal(await page.evalJs('document.querySelector(".pic-main").disabled'), true, 'Approve waits for his choice');
+      const before = puts().length;
+      await sleep(2500);
+      assert.equal(puts().length, before, 'no blind retry');
+      await shot(`pictures-edit-conflict-${width}`);
+      await click(page, '[data-edit="keep"]');
+      await page.wait('document.querySelector(".pic-conflict") === null', 8000);
+      await sleep(1500);
+      assert.equal(puts().length, before + 1, 'Keep my text is one new save');
+      assert.equal(puts().at(-1).body.expectedHash, 'h-other-tab', 'against the version the server holds now');
+      assert.ok(JSON.stringify(puts().at(-1).body.slides[0]).includes('My own line'), field);
+      await page.guards(width);
+    });
+
+    await t.test(`${width}: an approved post is locked; Change it asks first and sends nothing; only then the save carries takeBackApproval`, async () => {
+      const id = ids.approved;
+      await open(id, width);
+      await page.wait('document.querySelector(".pic-lock") !== null');
+      assert.equal(await count(page, '.pic-fields .pic-field'), 0, 'no box while it is locked');
+      await click(page, '[data-edit="unlock"]');
+      await page.wait('document.querySelector("dialog#pic-edit-dialog[open]") !== null');
+      assert.match(await textOf(page, '#pic-edit-dialog'), /takes your approval back/);
+      await shot(`pictures-edit-approved-question-${width}`);
+      assert.equal(fake.writes.length, 0, 'the question sends nothing');
+      await answer(page, '[data-edit="unlock-stay"]');
+      await page.wait('document.querySelector("#pic-edit-dialog") === null');
+      assert.equal(fake.writes.length, 0, 'Leave it approved sends nothing');
+      await sleep(700);
+      await click(page, '[data-edit="unlock"]');
+      await page.wait('document.querySelector("dialog#pic-edit-dialog[open]") !== null');
+      await answer(page, '[data-edit="unlock-go"]');
+      await page.wait('document.querySelector(".pic-fields .pic-field") !== null');
+      assert.equal(fake.writes.length, 0, 'agreeing alone sends nothing');
+      await replaceIn(firstField, 'Changed after taking approval back');
+      await page.wait('/Saved\\.|Drawing/.test(document.querySelector("#pic-status")?.innerText ?? "")', 8000);
+      assert.equal(puts().length, 1);
+      assert.equal(puts()[0].body.takeBackApproval, true);
+      await page.guards(width);
+    });
+  }
+
+  await t.test('a posted post and a post with no text saved are read only, with the reason in words', async () => {
+    await open(ids.posted, 1440);
+    assert.equal(await count(page, '[data-edit="open"]'), 0);
+    assert.match(await textOf(page, '.pic-page'), /so its text cannot change/);
+    model.detail[ids.failed] = { ...initial.detail[ids.failed], state: 'review', spec: null };
+    await page.go(`#/pictures/${ids.failed}`, 'document.querySelector(".pic-frame") !== null');
+    assert.equal(await count(page, '[data-edit="open"]'), 0);
+    assert.equal(fake.writes.length, 0);
+  });
+
+  await t.test('the two-tab Approve: the page loads the new version, says so, sends nothing more; coming back to the tab refreshes the page', async () => {
+    const id = ids.review;
+    await open(id, 1440);
+    fake.handle = (w) => {
+      if (!w.route.endsWith('/approve')) return standard(w);
+      change(id, { specHash: 'h-other-tab', caption: 'Changed in the other tab' });
+      return refuse(409, 'conflict', 'This post changed since you looked at it');
+    };
+    await click(page, '[data-pic="approve"]');
+    await page.wait('/This post changed\\. Look at it again\\./.test(document.querySelector(".pic-say")?.innerText ?? "")', 8000);
+    assert.equal(fake.writes.length, 1);
+    assert.equal(fake.writes[0].body.expectedHash, initial.detail[id].specHash, 'the version he had looked at');
+    await sleep(1500);
+    assert.equal(fake.writes.length, 1, 'no retry by itself');
+    assert.match(await textOf(page, '.pic-page'), /Changed in the other tab/, 'the new version is on the page');
+    change(id, { caption: 'Changed once more' });
+    await page.evalJs('document.dispatchEvent(new Event("visibilitychange"))');
+    await page.wait('/Changed once more/.test(document.querySelector(".pic-page")?.innerText ?? "")', 8000);
+    assert.equal(fake.writes.length, 1, 'refreshing reads only');
+  });
+
+  await t.test('an answer that arrives after he left the page paints nothing over the next page', async () => {
+    const id = ids.review;
+    await open(id, 1440);
+    let release; const held = new Promise((r) => { release = r; });
+    fake.handle = (w) => (w.route.endsWith('/approve') ? held.then(() => standard(w)) : standard(w));
+    await click(page, '[data-pic="approve"]');
+    await sleep(300);
+    assert.equal(fake.writes.length, 1, 'the request is out and its answer is held');
+    await page.evalJs('location.hash = "#/pictures"');
+    await page.wait('document.querySelectorAll(".pic-row").length > 0');
+    release();
+    await sleep(1000);
+    assert.ok((await count(page, '.pic-row')) > 0, 'the list is still the page');
+    assert.equal(await count(page, '.pic-frame'), 0, 'the picture page did not paint over it');
+    assert.equal(await count(page, 'dialog[open]'), 0);
+    assert.doesNotMatch(await textOf(page, '#view'), /Approved\./);
+  });
+
+  await t.test('leaving with text that is not saved asks first; staying keeps it; a reload brings the typed text back', async () => {
+    const id = ids.review;
+    await open(id, 1440);
+    await openFields();
+    fake.handle = (w) => (w.route.endsWith('/document') ? refuse(422, 'validation', 'The headline is too long') : standard(w));
+    await replaceIn(firstField, 'Text the server will not take');
+    await page.wait('/^Not saved\\./.test(document.querySelector("#pic-status")?.innerText ?? "")', 8000);
+    assert.match(await status(), /The headline is too long/);
+    assert.equal(await count(page, '[data-edit="retry"]'), 1, 'Try again is there');
+    await sleep(800);
+    await page.evalJs('location.hash = "#/pictures"');
+    await page.wait('document.querySelector("dialog#pic-edit-dialog[open]") !== null');
+    assert.match(await textOf(page, '#pic-edit-dialog'), /Leave without saving/);
+    await answer(page, '[data-edit="leave-stay"]');
+    await page.wait('document.querySelector("#pic-edit-dialog") === null');
+    assert.equal(await page.evalJs('location.hash'), `#/pictures/${id}`, 'still on the post');
+    assert.equal(await page.evalJs(`document.querySelector(${JSON.stringify(firstField)}).value`), 'Text the server will not take');
+    await page.go(`#/pictures/${id}`, 'document.querySelector(".pic-img")?.complete');
+    await page.wait(`document.querySelector(${JSON.stringify(firstField)}) !== null`);
+    assert.equal(await page.evalJs(`document.querySelector(${JSON.stringify(firstField)}).value`), 'Text the server will not take', 'typed text survives a reload');
+    assert.match(await textOf(page, '.pic-page'), /unsaved text from earlier was brought back/);
+  });
+
+  await t.test('390 with the keyboard open: the box he types in is in view and not under the bottom bar', async () => {
+    const id = ids.review;
+    await open(id, 390);
+    await openFields();
+    await page.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 420, deviceScaleFactor: 1, mobile: true });
+    for (const sel of [firstField, '#pic-f-caption']) {
+      await click(page, sel);
+      await sleep(200);
+      const box = await rectOf(page, sel);
+      const bar = await page.evalJs('(() => { const b = document.querySelector(".pic-bar"); const r = b.getBoundingClientRect(); return { y: r.y, fixed: getComputedStyle(b).position === "fixed" }; })()');
+      assert.ok(box.y >= 0 && box.y + box.h <= 420, `${sel} is in view: ${JSON.stringify(box)}`);
+      assert.ok(!bar.fixed || box.y + box.h <= bar.y, `${sel} is not under the bar`);
+    }
+    await page.size(390);
+    await page.guards(390);
+  });
+});
