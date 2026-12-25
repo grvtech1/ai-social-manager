@@ -249,6 +249,17 @@ test('two marker lines on one point take the page\'s two marked phrases, in the 
   assert.deepEqual(lefts([marker('fx1', 12), marker('fx2', 20), marker('fx3', 30)]), [10, 160, 160], 'one more line than marks: the last mark again');
 });
 
+test('a phrase that is on the page twice is taken where it was tapped on the still', () => {
+  const word = (text, y, block) => [text, 10, y, 40, 20, block];
+  // the same name stands in two paragraphs; the one that was tapped is the second
+  const meta = { css: { w: 900, h: 900 }, words: [word('Claude', 100, 0), word('Haiku', 130, 0), word('Claude', 300, 1), word('Haiku', 330, 1)], blocks: [[10, 100, 40, 50], [10, 300, 40, 50]] };
+  const scene = { id: 's1', broll: { kind: 'page', assetId: 'ast_page', page: { marks: [{ text: 'Claude Haiku', near: 2 }] } } };
+  const out = printedOn([pageEffect('fx1', { page: undefined, box: undefined }), { id: 'fx2', effect: 'marker', anchor: anchor(14) }], { scenes: [scene] }, () => ({ width: 900, height: 900, meta }));
+  const [page, marker] = out.effects;
+  assert.equal(page.box.passage.y, 300, 'the close-up shows the tapped paragraph');
+  assert.deepEqual(marker.box.words.map((b) => b.y), [300, 330]);
+});
+
 test('the sound of an effect is as loud as the effect says, and the app\'s own hit is unchanged', () => {
   const state = { sounds: [{ cue: 'soft-hit', frame: 30, level: 0.5 }, { cue: 'soft-hit', frame: 90, level: 0.25 }, { cue: 'soft-hit', frame: 150, level: 0.5 }, { cue: 'whoosh', frame: 60, level: 1 }] };
   assert.deepEqual(footageSoundTimes(state), { whooshes: [2], softHits: [{ level: 0.5, times: [1, 5] }, { level: 0.25, times: [3] }] });
