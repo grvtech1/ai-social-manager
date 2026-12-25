@@ -4,7 +4,7 @@ import './helpers.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { specFromLine } from '../src/reels/spec-from-line.js';
-import { repairCues } from '../src/reels/shot-repair-cues.js';
+import { repairCues, repairCuesAt } from '../src/reels/shot-repair-cues.js';
 
 const NAMES = new Set(['whoosh', 'thud', 'click', 'pop']);
 const repairSpec = (seconds, seatT) => specFromLine({ line: { lineId: 's1', narration: 'Fix it' }, timing: { seconds }, action: 'repair', ...(seatT === undefined ? {} : { seatT }) }).spec;
@@ -87,4 +87,12 @@ test('the same spec gives the same cues, and the result is frozen', () => {
   const b = repairCues({ spec: repairSpec(3), names: NAMES });
   assert.deepEqual(a, b);
   assert.ok(Object.isFrozen(a) && Object.isFrozen(a.cues));
+});
+
+test('the cues of the two numbers a finished job records (length, contact frame) are the cues of its spec', () => {
+  const spec = repairSpec(3);
+  const frame = Math.round(spec.beats[0].params.seatT * 30);
+  assert.deepEqual(repairCuesAt({ durationS: 3, seatFrame: frame }), repairCues({ spec, names: NAMES }));
+  assert.throws(() => repairCuesAt({ durationS: 3, seatFrame: 89 }), /latch|rendered/i);
+  assert.throws(() => repairCuesAt({ durationS: 3, seatFrame: 1.5 }), /frame/i);
 });

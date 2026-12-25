@@ -56,3 +56,15 @@ export function repairCues({ spec, names }) {
     droppedAnon: Object.freeze([...droppedAnon]),
   });
 }
+
+/** The effects the recipe uses: the check at save time needs no audio engine to know them. */
+export const RECIPE_NAMES = Object.freeze(new Set(['whoosh', 'thud', 'click']));
+
+/**
+ * The same cues from the two numbers a finished job records (the length of the shot and its contact frame), for the save step, which does not hold the spec:
+ * the spec of the shot is rewritten by the next start of the line, the job's result is not.
+ */
+export function repairCuesAt({ durationS, seatFrame, names = RECIPE_NAMES }) {
+  const seat = seatFrame / FPS;
+  return repairCues({ spec: { fps: FPS, duration: durationS, beats: [{ params: { seatT: seat }, events: [seat] }] }, names });
+}

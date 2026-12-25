@@ -29,6 +29,7 @@ import { GONE } from './shot-rows.js';
 import { HASH_CAP_MS, hashFile, sameStamp, sizeOf, verifyMaster } from './shot-master.js';
 import { SHOT_SCHEMA, opKeyOf, readShot, shotDigest } from './shot-manifest.js';
 import { lineHash } from './text-hash.js';
+import { removeSound, soundNamesOf, stageSound } from './shot-sound-files.js';
 import { scratchDirOf } from './three-d-preview.js';
 import { TEMPLATES, choiceNow, specNameOf, threeDJobs } from './three-d-jobs.js';
 
@@ -39,6 +40,11 @@ const refuse = (code, message, hint) => new AppError(code, message, { status: 40
 const notReady = (why = 'This shot is not ready to save.') => refuse('shot_not_ready', why, 'Make the full-size shot first, then save it.');
 const obsolete = () => refuse('shot_obsolete', 'The script changed, so this shot cannot be saved.', 'Open Make again.');
 const fileChanged = () => refuse('file_changed', 'The file changed.', 'Try again.');
+const soundChanged = () => refuse('sound_changed', 'The sound file changed.', 'Try again.');
+/** The same words are saved already with another job: when this one carries sound, say that the old save keeps its picture and its (missing) sound. */
+const conflict = (manifest) => (manifest.sound.stemSha256
+  ? refuse('promotion_conflict', 'This picture is already saved. Start a new version to change its sound.', 'Make a new version of the script, then make this shot again.')
+  : refuse('promotion_conflict', 'A different shot was saved for these words already.', 'Make this shot again, then save it.'));
 
 export function assertPromotionOn(settings) {
   if (settings?.engineReels?.shotPromotion !== true) throw refuse('promotion_off', 'Saving 3D shots is switched off.', 'Turn it on in Settings, Reel engine.');
@@ -121,7 +127,7 @@ async function stageCopy(source, expectSha, capMs, names) {
   return copy;
 }
 
-function manifestOf({ ids, line, job, spec, master, copy, stream }) {
+function manifestOf({ ids, line, job, spec, master, copy, stream, staged = null }) {
   const { contentId, versionId, lineId, jobId } = ids;
   const opKey = opKeyOf({ contentId, versionId, lineId, textHash: line.textHash, masterSha256: copy.sha256 });
   return {
@@ -131,8 +137,8 @@ function manifestOf({ ids, line, job, spec, master, copy, stream }) {
     line: { contentId, versionId, lineId, textHash: line.textHash, occurrence: line.occurrence, secondsWanted: spec.seconds },
     master: { sha256: copy.sha256, bytes: copy.bytes, frames: stream.frames, fps: 30, durationS: master.durationS, width: master.width, height: master.height, vcodec: stream.vcodec, firstPts: 0, hasAudio: master.hasAudio },
     origin: { route: '3d-kit', mode: 'master', specSha256: spec.sha256, kitCommit: kitCommitOf(), template: job.template, ...(job.objectKey ? { objectKey: job.objectKey } : {}), reelId: job.result.reelId, sourceJobId: jobId },
-    events: [],
-    sound: { stemSha256: null, receiptSha256: null },
+    events: staged ? staged.events.map((e) => ({ ...e })) : [],
+    sound: staged ? { ...staged.sound } : { stemSha256: null, receiptSha256: null },
     rights: { origin: 'generated', license: 'CC0-1.0', usageRights: 'owned', illustrative: true },
   };
 }
@@ -153,7 +159,7 @@ const MADE_HERE = Object.freeze({ credit: 'Made by this app', note: 'A full-size
  * it already has: same asset, same file. A shot made by the app (`replace` off, or an existing row of the route 3d-kit: never rewritten as a pick) keeps its conflict:
  * a different payload for the same words is 409 promotion_conflict.
  */
-export function commit(ctx, { ids, line, manifest, names, copy, rights = MADE_HERE, replace = false }) {
+export function commit(ctx, { ids, line, manifest, names, copy, rights = MADE_HERE, replace = false, staged = null }) {
   const { db } = ctx;
   return db.tx(() => {
     lineOf(scriptVersion(db, ids.contentId), ids.versionId, ids.lineId); // the script is still the one this was made for
@@ -164,32 +170,45 @@ export function commit(ctx, { ids, line, manifest, names, copy, rights = MADE_HE
     if (same) {
       const meta = parseJson(same.meta_json, {});
       if (meta?.shot?.payloadDigest !== manifest.payloadDigest) {
-        if (!replace || meta?.shot?.origin?.route === '3d-kit') throw refuse('promotion_conflict', 'A different shot was saved for these words already.', 'Make this shot again, then save it.');
+        if (!replace || meta?.shot?.origin?.route === '3d-kit') throw conflict(manifest);
         db.run('UPDATE assets SET meta_json = ?, attribution = ?, rights_note = ? WHERE id = ?', JSON.stringify({ ...meta, shot: manifest }), rights.credit, rights.note, same.id);
       }
-      if (sizeOf(same.path) === manifest.master.bytes) return { assetId: same.id, existing: true }; // its file is there: this copy is not needed
+      const soundSaved = Boolean(meta?.shot?.sound?.stemSha256);
+      if (sizeOf(same.path) === manifest.master.bytes) return { assetId: same.id, existing: true, soundSaved }; // its file is there: this copy is not needed
       // Its file is gone or is not the size it was saved with (a stat only, no read): the row takes this copy, which is the same master.
       if (!sameStamp(names.final, copy.stamp)) throw fileChanged();
       db.run('UPDATE assets SET path = ? WHERE id = ?', names.final, same.id);
-      return { assetId: same.id, existing: false };
+      return { assetId: same.id, existing: false, soundSaved }; // its own pair (named by its row id) is kept as it is; this attempt's pair is not used
     }
     if (!sameStamp(names.final, copy.stamp)) throw fileChanged();
+    if (staged && !(sameStamp(names.sound.stem, staged.stamps.stem) && sameStamp(names.sound.receipt, staged.stamps.receipt))) throw soundChanged();
     db.run(
       `INSERT INTO assets (id, kind, path, original_name, sha256, origin, license, attribution, usage_rights, rights_note, platforms_allowed_json, voice_consent, illustrative, privacy_checked, content_id, created_at, meta_json)
        VALUES (?, 'ai_video', ?, ?, ?, 'generated', 'CC0-1.0', ?, 'owned', ?, ?, 0, 1, 0, ?, ?, ?)`,
       names.id, names.final, `shot-${ids.lineId}.mp4`, copy.sha256, rights.credit, rights.note, JSON.stringify(['youtube', 'instagram']), ids.contentId, nowIso(), JSON.stringify({ shot: manifest }),
     );
-    return { assetId: names.id, existing: false };
+    return { assetId: names.id, existing: false, soundSaved: Boolean(manifest.sound.stemSha256) };
   });
 }
 
 export function removeStaged(ctx, names) {
-  for (const file of [names.part, names.final]) {
+  for (const file of [names.part, names.final, ...(names.sound ? [...names.sound.parts, names.sound.stem, names.sound.receipt] : [])]) {
     try {
       fs.rmSync(file, { force: true });
     } catch (err) {
       ctx.log?.warn?.(`A staged shot file could not be removed: ${err.code ?? 'error'}`);
     }
+  }
+}
+
+/** The pair of a repair shot copied and checked, or null (one line in the log, the shot is saved without sound). A title shot has none. */
+async function stagedSoundOf(ctx, { job, jobId, spec, names, capMs }) {
+  if (!names.sound || job.result.soundState === 'silent') return null;
+  try {
+    return await stageSound({ scratch: scratchDirOf(ctx.settings), result: job.result, jobId, seconds: spec.seconds, names: names.sound, capMs });
+  } catch {
+    ctx.log?.warn?.('The sound of a repair shot could not be used; the shot is saved without sound.');
+    return null;
   }
 }
 
@@ -201,15 +220,30 @@ export async function promoteShot(ctx, contentId, lineId, { versionId, jobId }, 
   const { file, facts } = await masterOf(ctx, job, capMs);
   const stream = await streamOf(file, facts.durationS);
   const id = newId('ast');
-  const names = { id, part: path.join(paths.uploads, `${id}.mp4.part`), final: path.join(paths.uploads, `${id}.mp4`) };
+  const names = { id, part: path.join(paths.uploads, `${id}.mp4.part`), final: path.join(paths.uploads, `${id}.mp4`), sound: job.template === 'repair3d' ? soundNamesOf(paths.uploads, id) : null };
   const ids = { contentId, versionId, lineId, jobId };
   try {
     const copy = await stageCopy(file, facts.sha256, capMs, names);
-    const manifest = manifestOf({ ids, line, job, spec, master: facts, copy, stream });
-    assertReadable(manifest, { contentId, textHash: line.textHash, spec, copy, master: facts });
-    const done = commit(ctx, { ids, line, manifest, names, copy });
+    let staged = await stagedSoundOf(ctx, { job, jobId, spec, names, capMs });
+    const make = () => {
+      const manifest = manifestOf({ ids, line, job, spec, master: facts, copy, stream, staged });
+      assertReadable(manifest, { contentId, textHash: line.textHash, spec, copy, master: facts });
+      return commit(ctx, { ids, line, manifest, names, copy, staged });
+    };
+    let done;
+    try {
+      done = make();
+    } catch (err) {
+      if (err?.code !== 'sound_changed' || !staged) throw err;
+      // A file of the pair changed after it was checked: the pair of this attempt goes and the picture is saved once more, without sound (a conflict is never retried this way).
+      removeSound(names.sound);
+      ctx.log?.warn?.('The sound of a repair shot changed while it was saved; the shot is saved without sound.');
+      staged = null;
+      done = make();
+    }
     if (done.existing) removeStaged(ctx, names); // the same save was made already: this copy is not needed
-    return Object.freeze({ assetId: done.assetId, state: 'saved', next: NEXT });
+    else if (staged && done.assetId !== names.id) removeSound(names.sound); // a row that took this picture keeps its own pair, not this attempt's
+    return Object.freeze({ assetId: done.assetId, state: 'saved', next: NEXT, ...(job.template === 'repair3d' ? { sound: done.soundSaved ? 'saved' : 'none' } : {}) });
   } catch (err) {
     // After the commit the row stands and its file stays (promoting again gives the same asset); before it, nothing of this call stays.
     // The row is this call's own (a new row) or the older one that now points to this copy (a repair).
