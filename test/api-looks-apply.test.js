@@ -61,7 +61,7 @@ async function call(router, method, url, body, { phone = false } = {}) {
   return reply;
 }
 
-function setup({ presenter = FACE, points = POINTS } = {}) {
+function setup({ presenter = FACE, points = POINTS, extra = {} } = {}) {
   const db = freshDb('looks-apply');
   const settings = settingsFor(db);
   for (const e of EVIDENCE) db.run('INSERT INTO evidence (id, url, publisher, title, summary, excerpt, retrieved_at) VALUES (?, ?, ?, ?, NULL, ?, ?)', e.id, e.url, e.publisher, e.title, e.excerpt, nowIso());
@@ -69,7 +69,7 @@ function setup({ presenter = FACE, points = POINTS } = {}) {
   const base = packageFromIdea(getIdea('token-basics'), settings);
   const visuals = base.scenes.map((s) => s.visual).filter((v) => v.type !== 'media');
   const pkg = {
-    ...base, presenter,
+    ...base, presenter, ...extra,
     scenes: points.map(([id, role, narration, claimIds], i) => ({ id, role, narration, claimIds, visual: visuals[i % visuals.length] })),
     sources: EVIDENCE.map((e, i) => ({ id: `s${i + 1}`, url: e.url, publisher: e.publisher, title: e.title, publishedAt: null, retrievedAt: nowIso(), evidenceId: e.id, verifiedAt: null })),
     claims: [{ id: 'c1', text: 'On July 18 Claude submitted a tip to a police website', type: 'confirmed_fact', sourceIds: ['s1'] }],
@@ -158,6 +158,16 @@ test('a video with every shot ready: 202 { versionId, job }, exactly one new ver
   assert.equal(job.idempotency_key, `render:${now.id}`);
   assert.equal(JSON.parse(job.payload_json).contentId, f.id);
   assert.equal(f.renders().length, 1);
+});
+
+test('an AI-voice video whose plan is not approved: the answer has no job and says what it waits for (the screen must not say it is being made)', async () => {
+  const f = setup({ presenter: { mode: 'none', assetId: null }, extra: { voice: { engine: 'kokoro' }, fullAi: { voiceEngine: 'kokoro', aiClipsEngine: null, startedAt: nowIso() } } });
+  for (const id of ['hook', 'ctx', 'opinion']) f.setLook(id, 'text');
+  const reply = await f.apply();
+  assert.equal(reply.status, 202, JSON.stringify(reply.body));
+  assert.equal(reply.body.data.job, null);
+  assert.equal(reply.body.data.waitingFor, 'your OK on the picture plan');
+  assert.equal(f.renders().length, 0);
 });
 
 test('the new version holds the looks: face has no b-roll, Real screen points at the CAPTURED page, Text card is a big card', async () => {

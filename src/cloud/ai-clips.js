@@ -11,6 +11,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { paths } from '../config.js';
 import { enqueue } from '../jobs/queue.js';
+import { endedRun } from '../jobs/run-back.js';
 import { newId, nowIso, parseJson } from '../core/util.js';
 import { AppError, IntegrationError, conflict, invalid, notFound } from '../core/errors.js';
 import { insideDir } from '../core/safe-paths.js';
@@ -28,7 +29,7 @@ export { ENGINES, WANGP_COMMIT, framesFor };
 const here = path.dirname(fileURLToPath(import.meta.url));
 const SECOND = 1000;
 const MINUTE = 60 * SECOND;
-const ACTIVE = Object.freeze(['queued', 'uploading', 'processing', 'running', 'importing']);
+export const ACTIVE = Object.freeze(['queued', 'uploading', 'processing', 'running', 'importing']);
 const CANCELLABLE = new Set(['queued', 'uploading', 'processing', 'running']);
 const FINISHED = new Set(['done', 'failed', 'cancelled']);
 const LOCKED = new Set(['approved', 'scheduled', 'uploading', 'published']);
@@ -51,18 +52,23 @@ const asArray = (v) => (Array.isArray(v) ? v : []);
 const asObject = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : null);
 const decode = (row) => (row ? { ...row, tasks: asArray(parseJson(row.tasks_json, [])), result: asObject(parseJson(row.result_json, null)), cleanup: asObject(parseJson(row.cleanup_json, null)) } : null);
 export const getClipRun = (db, id) => decode(db.get('SELECT * FROM ai_clip_runs WHERE id = ?', id));
+/** Every run of a video, newest first (the approval step reads which one counts). */
+export const clipRuns = (db, contentId, limit = 30) => runsOf(db, contentId, limit);
 const runsOf = (db, contentId, limit = 5) => db.all('SELECT * FROM ai_clip_runs WHERE content_id = ? ORDER BY created_at DESC LIMIT ?', contentId, limit).map(decode);
 
 function update(db, id, fields) {
   const cols = Object.keys(fields);
   db.run(`UPDATE ai_clip_runs SET ${cols.map((c) => `${c} = ?`).join(', ')}, updated_at = ? WHERE id = ?`, ...cols.map((c) => fields[c]), nowIso(), id);
+  endedRun(db, 'ai_clip_runs', 'clips', id, fields.status);
 }
 
 /** Move a run on only from the statuses given (a cancel may have come in meanwhile). True when it moved. */
 function advance(db, id, from, fields) {
   const cols = Object.keys(fields);
-  return db.run(`UPDATE ai_clip_runs SET ${cols.map((c) => `${c} = ?`).join(', ')}, updated_at = ? WHERE id = ? AND status IN (${from.map(() => '?').join(', ')})`,
+  const moved = db.run(`UPDATE ai_clip_runs SET ${cols.map((c) => `${c} = ?`).join(', ')}, updated_at = ? WHERE id = ? AND status IN (${from.map(() => '?').join(', ')})`,
     ...cols.map((c) => fields[c]), nowIso(), id, ...from).changes > 0;
+  if (moved) endedRun(db, 'ai_clip_runs', 'clips', id, fields.status);
+  return moved;
 }
 
 // This run's own Kaggle names (the run id is made here; Kaggle derives a notebook's name from its title).

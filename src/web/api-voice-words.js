@@ -9,6 +9,7 @@ import { currentVersion } from '../content/store.js';
 import { latestVoiceRun, queueVoiceRun } from '../cloud/voice-runs.js';
 import { saveWords } from '../voice/dictionary.js';
 import { pendingWords } from '../voice/word-step.js';
+import { refuseWhileApproved } from '../content/approval-step.js';
 
 export const MAX_BATCH = 300;
 const MAX_BODY = 100_000;
@@ -62,6 +63,7 @@ export function registerVoiceWords(router, ctx) {
     if (contentId && req.viaPhone) throw new AppError('laptop_only', 'Make the voice again from the laptop, not from the phone', { status: 403 });
     const stopped = contentId ? stoppedRun(db, contentId) : null;
     if (contentId && !stopped) throw conflict('No voice run is waiting for words on this video', 'Make the voice from the video page.');
+    if (contentId) refuseWhileApproved(db, contentId);
     const saved = saveWords(db, rows, 'owner');
     db.audit(req.viaPhone ? 'phone' : 'owner', 'voice.words', contentId, { saved });
     const version = stopped ? currentVersion(db, contentId) : null;

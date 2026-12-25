@@ -190,6 +190,12 @@ test('ENGINE_FILES contains the card build (episode-from-card.mjs and what it im
   }
 });
 
+test('ENGINE_FILES contains the page looks (engine 864ddca), so the app can take that engine in', () => {
+  for (const name of ['page-bake.js', 'page-beats.js', 'page-kit.js', 'page-paper.js', 'page-photos.js', 'page-props.js', 'objects-page-doc.js', 'objects-page-listing.js', 'objects-page-proof.js', 'objects-page-screen.js', 'card-camera-art.js', 'card-cta-word.js', 'card-holds.js', 'export-insert.mjs', 'examples']) {
+    assert.ok(ENGINE_FILES.includes(name), `${name} is in ENGINE_FILES`);
+  }
+});
+
 test('@laptop drift: every _riso root entry is in ENGINE_FILES or EXCLUDED', { skip: !fs.existsSync('C:\\Users\\Gaurav\\Documents\\AI-PopUp-work\\reels\\_riso') }, () => {
   const risoDir = 'C:\\Users\\Gaurav\\Documents\\AI-PopUp-work\\reels\\_riso';
   const entries = fs.readdirSync(risoDir);

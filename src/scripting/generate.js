@@ -5,7 +5,7 @@ import { visualSchema, BEAT_KINDS, CLAIM_TYPES, cueWords } from '../content/pack
 import { measuredPace } from '../content/pace.js';
 import { addVersion, currentVersion, getItem, getVersion } from '../content/store.js';
 import { keepOwnerHook } from '../content/hook-choice.js';
-import { applyPresenter } from '../content/presenter.js';
+import { applyPresenter, presenterMode, withDisclosures } from '../content/presenter.js';
 import { getIdea } from '../research/ideas.js';
 import { bySourceValue, deepenEvidence, evidenceByIds, titleIsOwners } from '../research/evidence.js';
 import { packageFromIdea, packageFromNews, packageFromRecap, skeletonPackage } from './template.js';
@@ -215,6 +215,33 @@ function withPresenterChoice(db, settings, item, pkg) {
   return applyPresenter(pkg, { mode, assetId, focusY: prev?.focusY ?? settings.presenter.focusY, layout: prev?.layout, background, ...(look ? { look } : {}) }, { ownVoice });
 }
 
+/**
+ * A new script for an AI-voice video is still an AI-voice video (same voice engine and settings, same clips engine, photo or no
+ * presenter): it has no picture plan yet, so nothing is made from it until he approves one. The pin to the old sound file is not
+ * carried (that sound says the old words). A video that went over to his own camera, avatar clip or narration is not kept so.
+ */
+export function withAiVoiceKept(db, item, pkg) {
+  const prev = item.current_version_id ? getVersion(db, item.current_version_id).package : null;
+  const mode = prev ? presenterMode(prev) : null;
+  if (!prev?.fullAi || !prev.voice || !['none', 'photo'].includes(mode)) return pkg;
+  if (db.get("SELECT id FROM assets WHERE content_id = ? AND kind = 'audio_narration' LIMIT 1", item.id)) return pkg;
+  const { narrationAssetId, ...voice } = prev.voice;
+  const kept = { ...pkg, ...(mode === 'none' ? { presenter: { ...(pkg.presenter ?? {}), mode: 'none', assetId: null } } : {}), voice, fullAi: prev.fullAi };
+  return withDisclosures(kept, { syntheticVoice: true, ...(prev.fullAi.aiClipsEngine ? { aiGeneratedVisuals: true } : {}) });
+}
+
+/**
+ * A draft picked later (the AI compare) follows what the video is at the moment of the pick, not what it was when the draft was made:
+ * the presenter (and his camera or avatar clip), the voice (not the pin to the old sound) and the AI-voice flag are the video's now.
+ */
+export function followCurrentVoice(db, item, pkg) {
+  const prev = item.current_version_id ? getVersion(db, item.current_version_id).package : null;
+  const { fullAi, ...bare } = pkg;
+  if (!prev) return withAiVoiceKept(db, item, bare);
+  const { narrationAssetId, ...voice } = prev.voice ?? {};
+  return withAiVoiceKept(db, item, { ...bare, presenter: prev.presenter ?? bare.presenter, ...(prev.voice ? { voice } : {}) });
+}
+
 // A news story: time-sensitive, from research or a link he added (not an idea-bank outline, not a monthly recap).
 const isNewsStory = (topic) => topic?.kind === 'time_sensitive' && !topic.idea_id && topic.origin !== 'recap';
 const hostOf = (url) => {
@@ -309,7 +336,7 @@ export function packageFromAnswer(draft, settings, res) {
 /** What every new script gets just before it is stored: the recap mark, this video's presenter, the next-video teaser. */
 export function finishPackage(db, settings, { item, topic }, pkg) {
   const marked = topic?.origin === 'recap' ? { ...pkg, recap: true } : pkg;
-  return withNextTeaser(db, item, withPresenterChoice(db, settings, item, marked));
+  return withNextTeaser(db, item, withAiVoiceKept(db, item, withPresenterChoice(db, settings, item, marked)));
 }
 
 /** The advisory quality report of a script: his script checks; a news script's fact-pack check and script rules too. */

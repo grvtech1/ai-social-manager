@@ -41,7 +41,8 @@ import { updateLearning } from '../analytics/learning-loop.js';
 import { findRevisits } from '../research/revisit.js';
 import { regenerateScene } from '../scripting/variants.js';
 import { createMonthlyRecap } from '../research/recap.js';
-import { applyStockPicks, holdIfWaiting } from '../content/presenter-actions.js';
+import { applyStockPicks, holdIfWaiting, planHeldFor } from '../content/presenter-actions.js';
+import { PLAN_WAIT } from '../content/plan-approval.js';
 import { presenterMode } from '../content/presenter.js';
 import { makeStoryboard } from '../content/storyboard-job.js';
 import { canScanFaces, joinPlannedTakes, planJoins, scanTakeFaces, sweepAsrLeftovers, transcribeTakes } from '../content/takes-job.js';
@@ -459,6 +460,11 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null, v
       const currentPkg = version?.package;
       // A finished reel keeps its own file, animated or not: never an app render, here or in the cloud (he can force one).
       const reel = version && !force ? reelForJob(db, version, { versionId, keepRender }) : null;
+      // An AI-voice video is not made from a plan he has not approved, whichever path queued this (a job queued before, or one no check saw).
+      if (!reel && planHeldFor(db, settings, contentId, currentPkg)) {
+        ctx.log(`not made: the video waits for ${PLAN_WAIT}`, null, 'warn');
+        return { held: 'plan' };
+      }
       if (!reel && presenterMode(currentPkg) === 'animated') {
         ctx.log('Animated presenter — skipping standard render; use Studio → Animated video instead');
         return { skipped: 'animated' };
@@ -550,7 +556,7 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null, v
       ctx.log(`voice.candidates.join: done; assetId=${result.assetId}`);
       return result;
     },
-    'fullai.next': ({ contentId, step }, ctx) => fullAiNext({ db, secrets, settings: getSettings(), contentId, step, log: ctx.log }),
+    'fullai.next': ({ contentId, step, runId, ok, versionId }, ctx) => fullAiNext({ db, secrets, settings: getSettings(), contentId, step, runId, ok, versionId, log: ctx.log }),
 
     'content.qc': async ({ contentId }, ctx) => {
       const settings = getSettings();

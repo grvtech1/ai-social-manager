@@ -139,6 +139,10 @@ export const storyboardSchema = z.object({
   madeAt: z.string().max(40),
   by: z.string().max(120),
   approvedAt: z.string().max(40).nullable(),
+  // The plan the approval covered (src/content/plan-approval.js); absent on an approval from before it existed.
+  approvedHash: z.string().max(64).optional(),
+  // The run his approval waits for (a voice or AI clips run) and whether it failed: src/content/approval-step.js. Not part of what he approved.
+  waiting: z.object({ kind: z.enum(['voice', 'clips']), runId: z.string().max(60), failed: z.boolean().optional() }).optional(),
   scenes: z.array(z.object({
     sceneId: z.string().max(40),
     kind: z.enum(STORY_KINDS),
@@ -179,6 +183,11 @@ const storyLineSchema = z.object({
   coverage: z.number().min(0).max(1).optional(),
   why: z.string().max(200),
   decision: z.enum(['leave', 'drop']).optional(),
+  // Words that change what the line says (src/edit/meaning.js), for him to hear: added, missing, or said right beside it and cut.
+  check: z.object({
+    kind: z.enum(['added', 'missing', 'cut']), text: z.string().max(200),
+    other: z.object({ takeId: z.string().max(60), start: z.number().min(0), end: z.number().min(0) }).optional(), // in this later telling, not the one used
+  }).optional(),
 });
 const cutoutSchema = z.object({
   start: z.number().min(0), end: z.number().min(0), text: z.string().max(200), why: z.string().max(60),

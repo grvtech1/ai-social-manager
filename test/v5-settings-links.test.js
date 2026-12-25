@@ -18,7 +18,7 @@ import { optionsView } from '../public/v5/features/make/options.view.js';
 import { detailView } from '../public/v5/features/make/detail.view.js';
 import { fromMake } from '../public/v5/features/make/make.data.js';
 import { optionTiles, selectedLine } from '../public/v5/features/make/shot.model.js';
-import { insertPanelView } from '../public/v5/features/edit/insert-panel.view.js';
+import { dockView } from '../public/v5/features/edit/dock.view.js';
 import { buildDoc } from '../public/v5/features/edit/doc.model.js';
 import { outputClock } from '../public/v5/features/edit/clock.model.js';
 import { PKG, TAKE, RULES } from './v5-edit-fixture.js';
@@ -180,7 +180,7 @@ test('Edit: the line that says the cards are off links to the switch', () => {
   const doc = buildDoc({ pkg: PKG, take: TAKE, rules: RULES });
   const clock = outputClock(doc, { rules: RULES, speed: 1 });
   const [first] = doc.inserts;
-  const out = String(insertPanelView({ doc, clock, selected: { insert: first.n }, notes: [{ takeId: first.takeId, fromWord: first.fromWord, code: 'off' }] }));
+  const out = String(dockView({ doc, clock, selected: { insert: first.n }, notes: [{ takeId: first.takeId, fromWord: first.fromWord, code: 'off' }] }));
   assert.match(out, /<a class="tlink" href="#\/settings\/voice\?field=production\.editorCards">Settings, turn on: Show editor cards in the video<\/a>\./);
 });
 

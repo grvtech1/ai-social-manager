@@ -133,7 +133,7 @@ export async function openEditor(d, refresh) {
           const next = buildPackage(form, pkg, rawOriginal);
           const r = await api('PUT', `/api/content/${d.item.id}/package`, { package: next, note: form.querySelector('[name=note]').value });
           close();
-          toast(`Saved v${r.versionNo}. Re-rendering and re-checking…`);
+          toast(r.waitingFor ? `Saved v${r.versionNo} — waiting for ${r.waitingFor}` : `Saved v${r.versionNo}. Re-rendering and re-checking…`);
           await refresh();
         });
       };

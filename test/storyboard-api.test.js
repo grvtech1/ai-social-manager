@@ -117,3 +117,19 @@ test('recording card and the AI choice: the card as data and Markdown; main AI o
   assert.equal((await json(await get(`/api/content/${item.id}/storyboard`))).body.data.ai.mode, 'main');
   assert.equal((await put('/api/settings', { aiEdit: { ai: 'paid' } })).status, 422, 'only free or main');
 });
+
+test('GET storyboard names the version and the plan; approve and layout refuse an older version, the older screen (none sent) still works', async () => {
+  const d = (await json(await get(`/api/content/${item.id}/storyboard`))).body.data;
+  assert.match(d.versionId, /^ver_/);
+  assert.equal(d.plan.approved, true, 'approved a moment ago for exactly this plan');
+  assert.ok(d.points.every((p) => p.seconds > 0 && p.approx === true), 'no voice here: about');
+  assert.deepEqual(d.plan.afterApprove, { renders: false, aiClips: null, waitsFor: 'your voice recording' });
+  const stale = await json(await post(`/api/content/${item.id}/storyboard/approve`, { versionId: 'ver_old' }));
+  assert.equal(stale.status, 409);
+  assert.match(stale.body.error.message, /older version/);
+  assert.equal((await put(`/api/content/${item.id}/storyboard/${d.points[1].sceneId}/layout`, { layout: 'face', versionId: 'ver_old' })).status, 409);
+  const again = await json(await post(`/api/content/${item.id}/storyboard/approve`, { versionId: d.versionId }));
+  assert.deepEqual([again.status, again.body.data.already], [200, true]);
+  const laterScreen = await json(await put(`/api/content/${item.id}/storyboard/${d.points[1].sceneId}/layout`, { layout: 'face' }));
+  assert.equal(laterScreen.status, 200, JSON.stringify(laterScreen.body.error));
+});

@@ -307,6 +307,9 @@ test('transliterateVoice: sets status to failed and state_reason on LLM error', 
     const run = getVoiceRun(db, runId);
     assert.equal(run.status, 'failed');
     assert.match(run.error, /AI service|transliterate/i);
+    // a run that failed tells the approval that waited for it (src/content/approval-step.js)
+    const back = db.all("SELECT payload_json FROM jobs WHERE type = 'fullai.next'").map((j) => JSON.parse(j.payload_json));
+    assert.deepEqual(back.map((p) => [p.step, p.runId, p.ok]), [['voice_done', runId, false]]);
 
     // content item should have state_reason set
     const item = db.get('SELECT state_reason FROM content_items WHERE id = ?', contentId);
@@ -420,6 +423,7 @@ test('pollVoiceRun: when notebook COMPLETE and outputs present → done + voice_
     const payload = JSON.parse(nextJob.payload_json);
     assert.equal(payload.contentId, contentId);
     assert.equal(payload.step, 'voice_done');
+    assert.deepEqual([payload.runId, payload.ok], [runId, true], 'the job says which run came back, and that it was made');
   } finally {
     db.close();
   }

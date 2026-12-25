@@ -1,5 +1,7 @@
 /* App v5 base: reset, page, focus, icons. */
 * { box-sizing: border-box; margin: 0; padding: 0; }
+/* a modal <dialog> centres itself with margin auto: the reset above removed that margin, which left every dialog in the top left corner */
+dialog { margin: auto; }
 html { background: var(--desk); }
 body {
   font-family: Inter, 'Segoe UI', sans-serif; color: var(--ink); font-size: var(--fs-body); line-height: 1.45; -webkit-font-smoothing: antialiased; min-height: 100vh; caret-color: var(--accent);

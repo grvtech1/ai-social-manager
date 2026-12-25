@@ -129,8 +129,24 @@ export const ENGINE_FILES = [
   'layout-canvas.mjs',
   'font-measure.js', // real Inter advances for the card build
   'font-advances.json',
+  // page looks (engine 864ddca: sync.mjs ships the page-*.js and objects-page-*.js files; scene.js, card-v2.js and card-camera.js import them)
+  'page-bake.js',
+  'page-beats.js',
+  'page-kit.js',
+  'page-paper.js',
+  'page-photos.js',
+  'page-props.js',
+  'objects-page-doc.js',
+  'objects-page-listing.js',
+  'objects-page-proof.js',
+  'objects-page-screen.js',
+  'card-camera-art.js',
+  'card-cta-word.js',
+  'card-holds.js',
+  'export-insert.mjs', // pack-only tool: one Riso shot as an insert for a Stage reel; the packed test/ runs it
   // subdirectories (copied recursively)
   'assets',
+  'examples', // the page looks the packed test/ builds
   'fonts',
   'format-cards',
   'pick',

@@ -34,7 +34,7 @@ import { recordTruth } from '../content/record-truth.js';
 import { keepWithoutSending, uploadPromise } from '../content/record-promise.js';
 import { limitsOf, storePromise } from '../content/promise-limits.js';
 import { readStamp } from '../content/read-stamp.js';
-import { holdIfWaiting, onAssetUploaded, recordingNeededFor } from '../content/presenter-actions.js';
+import { holdIfWaiting, onAssetUploaded, planHeldFor, recordingNeededFor } from '../content/presenter-actions.js';
 import { noteRecordingNotStarted, queueUploadChain, routeRecording, routesThroughAiEdit, takeUploadStartsChain } from '../content/recording-route.js';
 import { STUDIO_GRADE_NAMES } from '../content/package-schema.js';
 import { transition } from '../content/states.js';
@@ -287,6 +287,7 @@ export function registerContent(router, ctx) {
     const jobs = db.all("SELECT type, status FROM jobs WHERE json_extract(payload_json, '$.contentId') = ? AND status IN ('queued', 'running')", id);
     const due = detail.posts.length ? numbersDue(db, settings, new Date(), { postIds: detail.posts.map((p) => p.id) }) : [];
     const recordingNeeded = recordingNeededFor(db, settings, id, detail.version);
+    const planWait = !recordingNeeded && detail.version && planHeldFor(db, settings, id, detail.version.package);
     // Lines the AI Edit plan found in no take and he has not decided on: the next step says so (story-plan.js undecided).
     const plan = detail.version?.package?.takePlan;
     const aiEditWaitingCount = plan?.engine === LINES_ENGINE ? undecided(plan).length : 0;
@@ -308,7 +309,7 @@ export function registerContent(router, ctx) {
         }
       }
     }
-    const context = { item: detail.item, version: detail.version, render: detail.render, qc: detail.qc, jobs, posts: detail.posts, due, estimate, mode: settings.publishing.mode, recordingNeeded, aiEditWaitingCount, accounts: Object.fromEntries(detail.item.targetPlatforms.map(p => [p, getAccount(db, p)])), ops: getOps(db), worker: ctx.worker?.status(), enabledPlatforms: settings.publishing.platforms, reviewRequired };
+    const context = { item: detail.item, version: detail.version, render: detail.render, qc: detail.qc, jobs, posts: detail.posts, due, estimate, mode: settings.publishing.mode, recordingNeeded, aiEditWaitingCount, planHeld: Boolean(planWait), accounts: Object.fromEntries(detail.item.targetPlatforms.map(p => [p, getAccount(db, p)])), ops: getOps(db), worker: ctx.worker?.status(), enabledPlatforms: settings.publishing.platforms, reviewRequired };
     const next = nextStep(context);
     const workflow = productionWorkflow(context);
     // Screens of the latest render still waiting for your privacy tick (ticked here, on the video).
@@ -654,7 +655,7 @@ export function registerContent(router, ctx) {
     const item = a.content_id ? getItem(db, a.content_id) : null;
     const version = item?.current_version_id ? db.get('SELECT id, package_json FROM content_versions WHERE id = ?', item.current_version_id) : null;
     const newestNarration = a.content_id ? db.get("SELECT id FROM assets WHERE content_id = ? AND kind = 'audio_narration' ORDER BY created_at DESC LIMIT 1", a.content_id)?.id : null;
-    const uses = transcriptTriggersRender(a, version, newestNarration);
+    const uses = transcriptTriggersRender(a, version, newestNarration) && !planHeldFor(db, getSettings(), a.content_id, JSON.parse(version.package_json));
     const job = uses
       ? enqueue(db, { type: 'content.render', payload: { contentId: a.content_id, chain: true }, idempotencyKey: `render:${version.id}:transcript:${sha256(JSON.stringify(transcript.words)).slice(0, 16)}`, maxAttempts: 2 })
       : null;
