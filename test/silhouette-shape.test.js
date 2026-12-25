@@ -1,7 +1,7 @@
 import './env.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { frameShape } from '../src/media/silhouette.js';
+import { frameShape, headSpan } from '../src/media/silhouette.js';
 import { captionClearanceCheck } from '../src/qc/caption-clearance.js';
 
 test('a measured silhouette needs a head narrowing to a neck and then widening at shoulders', () => {
@@ -37,4 +37,12 @@ test('measured fallback bands and reserved headers still need exact-render creat
   const unknown = captionClearanceCheck({ captionClearance: { status: 'unknown', fallbacks: ['header'], headerHeight: 320 } });
   assert.match(unknown.detail, /unmeasured/);
   assert.match(unknown.detail, /contained beneath/);
+});
+
+test('the width of a head: the outermost solid columns of its rows', () => {
+  const w = 10;
+  const matte = Buffer.alloc(w * 6); // one made-up frame: a head in columns 3..5, shoulders below
+  for (const [row, from, to] of [[1, 4, 5], [2, 3, 6], [3, 4, 5], [4, 0, 10]]) matte.fill(255, row * w + from, row * w + to);
+  assert.deepEqual(headSpan(matte, 0, w, 1, 4), { left: 0.3, right: 0.6 });
+  assert.equal(headSpan(matte, 0, w, 0, 1), null);
 });

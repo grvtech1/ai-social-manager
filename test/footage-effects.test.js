@@ -12,7 +12,8 @@ import { getEditorDraft } from '../src/content/edit-drafts.js';
 import { nowIso } from '../src/core/util.js';
 import { renderFingerprints } from '../src/media/render.js';
 import { INTERMEDIATE } from '../src/media/render-files.js';
-import { busyOf, changesOfPicture, drawFootage, footageFingerprint, footageNotes, footageSoundTimes, footageState } from '../src/media/footage-effects.js';
+import { busyOf, changesOfPicture, drawFootage, faceOf, footageFingerprint, footageNotes, footageSoundTimes, footageState, planOn, printedOn, shownOverlays } from '../src/media/footage-effects.js';
+import { ON_PAGE, WORDS, anchor, whip, zoom } from './footage-fx-helpers.js';
 
 const ZOOM = { id: 'fx1', effect: 'zoom', v: 1, anchor: { sceneId: 's1', takeId: 'ast_take_a', firstWord: 1, lastWord: 1, from: 0.5, to: 0.9, heard: 'word', lead: 0, lag: 0 }, params: { size: 'medium' }, by: 'owner' };
 const switched = (settings, on) => ({ ...settings, production: { ...settings.production, footageEffects: on } });
@@ -133,4 +134,102 @@ test('Edit is told what the last render left out, only for an effect still as it
   assert.deepEqual(notes(), [left]);
   addVersion(s.db, s.item.id, { ...version.package, editSettings: { effects: [{ ...ZOOM, params: { size: 'soft' } }] } }, { createdBy: 'test' });
   assert.equal(notes(), undefined, 'another version: its own render has not spoken yet');
+});
+
+// Made-up measurements of him and made-up pages: no person, no real page.
+const SHAPE = { headTop: 0.28, neck: 0.55, faceX: 0.39, head: { left: 0.24, right: 0.54, top: 0.27, bottom: 0.56 } };
+const near = (got, want) => got.forEach((v, i) => assert.ok(Math.abs(v - want[i]) < 1e-9, `${got} is not ${want}`));
+const CLIP = { frames: 450, presenter: true, zooms: [], splits: [], soundFrames: [] };
+const plan = (effects, extra = {}) => planOn({ words: WORDS, effects, clip: CLIP, ...extra });
+const aim = (out) => out.parts[0].scene.camera[0].focus;
+const popUp = { file: 'beat.png', x: 90, y: 150, start: 3.2, end: 4 };
+
+test('his measured outline says where the camera aims and what marks must not cover', () => {
+  const face = faceOf(SHAPE);
+  near([face.eyes.x, face.eyes.y], [0.39, 0.28 * 0.55 + 0.55 * 0.45]);
+  assert.deepEqual(face.crown, { x: 0.39, y: 0.28 });
+  assert.deepEqual(face.him.boxes, [{ x: 259, y: 518, w: 324, h: 557 }, { x: 0, y: 1075, w: 1080, h: 845 }]);
+  assert.equal(faceOf(null), null);
+  // only the top of his head and his neck: a band of the whole width, and the middle of the picture
+  const bare = faceOf({ headTop: 0.25, neck: 0.5 });
+  assert.deepEqual([bare.crown.x, bare.him.boxes[0]], [0.5, { x: 0, y: 480, w: 1080, h: 480 }]);
+});
+
+test('a zoom starts from his eyes, and from the top of his head when a pop-up stands above it', () => {
+  near(aim(plan([zoom('fx1', 10)])), [0.5, 0.51]);
+  near(aim(plan([zoom('fx1', 10)], { shape: SHAPE })), [0.39, 0.28 * 0.55 + 0.55 * 0.45]);
+  near(aim(plan([zoom('fx1', 10)], { shape: SHAPE, overlays: [popUp] })), [0.39, 0.28]);
+  for (const other of [{ ...popUp, y: 1200 }, { ...popUp, start: 8, end: 9 }, { ...popUp, layer: 'behind' }]) {
+    near(aim(plan([zoom('fx1', 10)], { shape: SHAPE, overlays: [other] })), [0.39, 0.28 * 0.55 + 0.55 * 0.45]);
+  }
+  near(aim(plan([zoom('fx1', 10)], { overlays: [popUp] })), [0.5, 0.51]); // no measured face: the default stays
+  near(aim(plan([zoom('fx1', 10, 10, 'medium', { focus: { x: 0.2, y: 0.2 } })], { shape: SHAPE, overlays: [popUp] })), [0.2, 0.2]);
+});
+
+test('a stamp keeps off the measured boxes of him', () => {
+  const stamp = { id: 'fx1', effect: 'stamp', v: 1, anchor: anchor(10), params: { size: 'medium', word: 'NO' }, by: 'owner' };
+  assert.equal(plan([stamp]).parts.length, 1);
+  const everywhere = plan([stamp], { shape: { headTop: 0.02, neck: 0.7, faceX: 0.5, head: { left: 0, right: 1, top: 0.02, bottom: 0.7 } } });
+  assert.equal(everywhere.parts.length, 0);
+  assert.match(everywhere.notes[0].message, /no free place/);
+});
+
+const pageEffect = (id, extra = {}) => ({ id, effect: 'page', v: 1, anchor: anchor(10, 20), params: {}, by: 'owner', ...ON_PAGE, ...extra });
+const CARD = { file: 'page_2.mp4', video: true, x: 0, y: 0, start: 2.5, end: 6.5, fadeIn: true, slide: true, cardOf: 's1' };
+
+test('a page close-up takes the place of the page card on its point, and a whip lands on it', () => {
+  const out = plan([pageEffect('fx1'), whip('fx2', 10)], { overlays: [CARD] });
+  const page = out.parts.find((p) => p.inputs.page);
+  const join = out.parts.find((p) => p.hook === 'over');
+  assert.deepEqual([page.cardOf, out.replaced], ['s1', ['s1']]);
+  assert.equal(join.inputs.b.first, page.startFrame, 'the change of picture is the close-up arriving');
+  assert.deepEqual(plan([whip('fx2', 10)], { overlays: [CARD] }).replaced, [], 'without a close-up the card stays');
+  const entrances = (overlays) => overlays.filter((o) => o.fadeIn).map((o) => o.start);
+  const sounding = plan([pageEffect('fx1'), whip('fx2', 10)], { overlays: [{ ...CARD, start: 2.9 }], soundsOf: entrances });
+  assert.equal(sounding.parts.find((p) => p.hook === 'over').sounds.length, 1, 'the card that is gone makes no sound that could silence the whip');
+  const refused = plan([pageEffect('fx1', { box: {} })], { overlays: [CARD] });
+  assert.deepEqual([refused.parts.length, refused.replaced], [0, []]);
+  assert.match(refused.notes[0].message, /Pick a passage/);
+});
+
+test('the marker is drawn on the page that is up', () => {
+  const marker = { id: 'fx2', effect: 'marker', v: 1, anchor: anchor(14, 15), params: {}, by: 'owner', page: ON_PAGE.page, box: { words: ON_PAGE.box.words.slice(3, 5) } };
+  const out = plan([pageEffect('fx1'), marker], { overlays: [CARD] });
+  assert.deepEqual(out.parts.map((p) => p.id), ['fx1+fx2']);
+  assert.equal(out.parts[0].scene.marks.length, 1);
+});
+
+test('the page of the point, its passage and the marked words are read from the captured page, in picture pixels', () => {
+  const word = (text, x, y, block) => [text, x, y, 40, 20, block];
+  const meta = { css: { w: 900, h: 900 }, words: [word('A', 10, 10, 0), word('heading', 60, 10, 0), word('do', 10, 100, 1), word('tasks', 60, 100, 1), word('on', 110, 100, 1), word('webpages.', 160, 100, 1)], blocks: [[10, 10, 90, 20], [10, 100, 190, 20]] };
+  const scene = { id: 's1', broll: { kind: 'page', assetId: 'ast_page', page: { marks: [{ text: 'tasks on webpages' }] } } };
+  const pageOf = (id) => (id === 'ast_page' ? { width: 1800, height: 1800, meta } : null);
+  const effects = [pageEffect('fx1', { page: undefined, box: undefined }), { id: 'fx2', effect: 'marker', anchor: anchor(14, 15) }, zoom('fx3', 30)];
+  const out = printedOn(effects, { scenes: [scene] }, pageOf);
+  const [page, marker, other] = out.effects;
+  assert.deepEqual(page.page, { ref: 'ast_page', width: 1800, height: 1800 });
+  assert.deepEqual(page.box.passage, { x: 20, y: 200, w: 380, h: 40 });
+  assert.equal(page.box.words.length, 4);
+  assert.deepEqual(page.box.words[0], { x: 20, y: 200, w: 80, h: 40 });
+  assert.deepEqual(marker.box.words.map((b) => b.x), [120, 220, 320]);
+  assert.equal(other, effects[2], 'another effect is handed on as it is');
+  assert.equal(out.blocked.size, 0);
+
+  const private_ = printedOn(effects, { scenes: [scene] }, () => ({ width: 1800, height: 1800, meta: { ...meta, pii: [[55, 95, 30, 30, 'email']] } }));
+  assert.equal(private_.effects[0].page, undefined, 'a passage with something blurred on it is never shown bare');
+  assert.match(private_.blocked.get('fx1'), /blurred/);
+  assert.equal(printedOn(effects, { scenes: [{ id: 's1' }] }, pageOf).effects[0], effects[0], 'no page on this point');
+});
+
+test('a close-up that could not be drawn leaves the card, and the whip onto it goes too', async () => {
+  const state = { parts: [{ id: 'fx1', hook: 'under', startFrame: 86, frames: 60, sounds: [], cardOf: 's1', inputs: { page: { ref: 'ast_page' } } }, { id: 'fx2', hook: 'over', startFrame: 80, frames: 12, sounds: [], inputs: { b: { first: 86 } } }], notes: [], changes: [86], sounds: [], under: [], over: [], failed: false, cards: [] };
+  const overlays = [{ file: 'a.png' }, CARD];
+  const lost = await drawFootage(state, 'under', {}, { dir: '.', log: () => {}, draw: async () => [{ failed: 'The effect could not be drawn.' }] });
+  assert.deepEqual([lost.cards, lost.changes, lost.parts.map((p) => p.id)], [[], [], ['fx1']]);
+  assert.deepEqual(lost.notes.map((n) => [n.id, n.drawn]), [['fx1', false], ['fx2', false]]);
+  assert.equal(shownOverlays(overlays, lost), overlays);
+  const fine = await drawFootage(state, 'under', {}, { dir: '.', log: () => {}, draw: async () => [{ file: 'fx.mp4' }] });
+  assert.deepEqual([fine.cards, fine.changes], [['s1'], [86]]);
+  assert.deepEqual(shownOverlays(overlays, fine), [overlays[0]]);
+  assert.equal(shownOverlays(overlays, null), overlays);
 });
