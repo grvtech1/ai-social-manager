@@ -321,7 +321,7 @@ describe('v5 Edit: instant and smooth, in the browser', { skip }, () => {
     for (const [width, height] of [[1440, 900], [390, 844]]) {
       await openEdit(ids.talk, width, height);
       const labels = await evalJs('[...document.querySelectorAll(".ehead .row > .btn, .ehead .row > details > summary")].map((b) => b.textContent.trim())');
-      assert.deepEqual(labels, ['Undo', 'Redo', 'Next: Check', 'More'], `${width}: the visible buttons of the head`);
+      assert.deepEqual(labels, ['Undo', 'Redo', 'More', 'Next: Check'], `${width}: the visible buttons of the head`);
       assert.equal(await evalJs('document.getElementById("e-play") === null'), true);
       assert.equal(await evalJs('document.querySelector(".emore").open'), false);
       assert.equal(await evalJs('getComputedStyle(document.getElementById("e-cleanup")).display !== "none" && document.getElementById("e-cleanup").getClientRects().length'), 0, `${width}: the cleanup button is hidden until More is opened`);
@@ -347,6 +347,10 @@ describe('v5 Edit: instant and smooth, in the browser', { skip }, () => {
     await openEdit(ids.talk, 1440, 900);
     const [p2, f2, t2] = [await box('#e-preview'), await box('.efold'), await box('.tx')];
     assert.ok(f2.top >= p2.bottom && f2.left < t2.left && Math.abs(f2.left - p2.left) < 2, '1440: the fold-out is under the player, in its column');
+    assert.ok(t2.right - t2.left > 800, `1440: the words have the width that is left (${t2.right - t2.left} px)`);
+    await evalJs('window.scrollTo(0, 600)');
+    assert.ok((await box('#e-preview')).top - 600 < 40 + 0 && await evalJs('document.getElementById("e-preview").getBoundingClientRect().top >= 0'), '1440: the left column stays in view while the words scroll');
+    await evalJs('window.scrollTo(0, 0)');
     await click('.efold > summary');
     assert.equal(await evalJs('document.querySelector(".efold").open'), true);
     await click('[data-w="0"]'); // a cut redraws the side: the fold-out stays open
@@ -358,7 +362,12 @@ describe('v5 Edit: instant and smooth, in the browser', { skip }, () => {
     for (const [width, height] of [[1440, 900], [390, 844]]) {
       await openEdit(ids.talk, width, height);
       assert.equal(await evalJs('document.getElementById("e-ins") === null && document.getElementById("e-action-line") === null'), true);
-      const line = await evalJs('Number(document.querySelector(".ln.focus").dataset.line)');
+      assert.equal(await evalJs('document.querySelector(".tx .edock") === null'), true, `${width}: no dock until he chooses a sentence`);
+      const line = await evalJs('Number(document.querySelector(".ln:not(.retake):not(.dropped)").dataset.line)');
+      await click(`.ln[data-line="${line}"] [data-goline]`);
+      await wait('document.querySelector(".tx .edock") !== null');
+      const dh = (await box('.tx .edock')).height;
+      assert.ok(dh <= (width <= 640 ? 260 : 190), `${width}: the dock is compact (${Math.round(dh)} px)`);
       const [ln, dock] = [await box(`.ln[data-line="${line}"]`), await box('.tx .edock')];
       assert.ok(dock && dock.top >= ln.bottom - 1 && dock.top - ln.bottom < 24, `${width}: the dock is right under the chosen sentence`);
       assert.equal(await evalJs('document.querySelectorAll(".tx .edock [data-look]").length'), 5);
@@ -410,6 +419,9 @@ describe('v5 Edit: instant and smooth, in the browser', { skip }, () => {
       await click('#e-undo');
       await wait('document.getElementById("e-redo").getAttribute("aria-disabled") !== "true"');
       await shoot(`edit-draft-undo-redo-${width}`, width, height);
+      await click(`.ln[data-line="${await evalJs('Number(document.querySelector(".ln:not(.retake):not(.dropped)").dataset.line)')}"] [data-goline]`);
+      await wait('document.querySelector(".tx .edock") !== null');
+      await shoot(`edit-dock-open-${width}`, width, height);
     });
   }
 

@@ -239,13 +239,30 @@ test('Settings: the line that says a switch changes every video is quiet', () =>
 
 // The dock of the chosen sentence (speed, looks, Compare takes) sits inside the transcript box: its rows wrap and it may shrink, so it can never make the Edit page scroll
 // sideways (a long sentence used to make the old picker 469 px wide on a 390 px phone). Only the browser can measure it (test/v5-edit-browser.test.js); this holds the rules.
-test('Edit: the dock and the rest of the transcript box can shrink, and the dock rows wrap', () => {
+test('Edit: two columns above 1100px with the left one (player, its side) staying in view while the words scroll; one column under it, in the order player, words, side', () => {
+  const css = read('edit.css');
+  const top = rules(css);
+  const grid = top.find((r) => r.selector === '.egrid');
+  assert.match(grid?.decls['grid-template-columns'] ?? '', /^270px minmax\(0, 1fr\)$/, 'two columns, not three');
+  const left = top.find((r) => r.selector === '.eleft')?.decls ?? {};
+  assert.equal(left.position, 'sticky');
+  assert.match(left['max-height'] ?? '', /100vh/, 'a tall left column scrolls inside itself');
+  assert.equal(left['overflow-y'], 'auto');
+  const small = rules(mediaBlock(css, '@media (max-width: 1100px)'));
+  const one = (sel) => small.find((r) => r.selector === sel)?.decls ?? {};
+  assert.equal(one('.eleft').display, 'contents');
+  assert.equal(one('.egrid').display, 'flex');
+  assert.ok(Number(one('.epv').order) < Number(one('.edoc').order) && Number(one('.edoc').order) < Number(one('.eside').order), 'visual order: player, words, side');
+});
+
+test('Edit: the dock and the rest of the transcript box can shrink, and the looks scroll sideways on a phone instead of wrapping', () => {
   const list = rules(read('edit.css'));
   const dock = list.find((r) => r.selector === '.tx .edock');
   const opts = list.find((r) => r.selector === '.elooks .opts');
   const grid = list.find((r) => r.selector === '.egrid');
   assert.equal(dock?.decls['min-width'], '0');
-  assert.equal(opts?.decls['flex-wrap'], 'wrap', 'the five looks wrap onto a second row on a phone');
+  assert.equal(opts?.decls['overflow-x'], 'auto', 'the five looks are one row that scrolls sideways');
+  assert.equal(opts?.decls['flex-wrap'], 'nowrap');
   assert.match(grid?.decls['grid-template-columns'] ?? '', /minmax\(0, 1fr\)/, 'the transcript column may shrink');
   assert.ok(list.some((r) => r.selector === '.edoc' && r.decls['min-width'] === '0'));
 });

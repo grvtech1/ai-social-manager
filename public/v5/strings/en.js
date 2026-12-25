@@ -423,6 +423,7 @@ export const STRINGS = Object.freeze({
     pickLine: 'Click a sentence time or an insert to choose it.',
     showOver: 'Show over these words',
     dock: 'Tools for this sentence',
+    dockClose: 'Close',
     selected: 'Selected words',
     selCut: 'Cut {words}',
     selKeep: 'Keep {words}',

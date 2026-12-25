@@ -106,7 +106,7 @@ test('a draft the server cannot read has a page with Reset, not a dead end', () 
 });
 
 test('the edit page has a slot for the Reset question, after the grid', () => {
-  assert.match(String(editSkeleton()), /<\/aside><\/div><div id="e-dialog"><\/div><\/div>$/);
+  assert.match(String(editSkeleton()), /<\/section><\/div><div id="e-dialog"><\/div><\/div>$/);
 });
 
 const UPLOAD = /id="e-file"|Upload your recording/;

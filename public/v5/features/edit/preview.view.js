@@ -24,13 +24,14 @@ export function previewView({ url, poster = null, playing = false }) {
 }
 
 /** The part that changes with each edit: the length and the platform chips. */
-export function previewMetaView({ length = '', chips = { ready: '', fixes: [] } }) {
+export function previewMetaView({ length = '', chips = { ready: '', fixes: [] }, postHref = '' }) {
   const ready = chips.ready ? html`<span class="chip ok">${chips.ready}</span>` : '';
-  const fixes = chips.fixes.map((f) => html`<span class="chip warn" title="${f.why}">${f.text}</span>`);
+  // A chip that asks for a fix leads to the Post page, where each platform's reason and fix are.
+  const fixes = chips.fixes.map((f) => (postHref ? html`<a class="chip warn" href="${postHref}" title="${f.why}">${f.text}</a>` : html`<span class="chip warn" title="${f.why}">${f.text}</span>`));
   return html`<div class="meta">${length ? html`<span class="chip len" title="${E.length}">${length}</span>` : ''}${ready}${fixes}</div>`;
 }
 
 /** The side: chips, then "Preview this section" (drawn once; the screen changes only its parts), then the fold-out. place/mix/sound: edit.data.js screenState. */
-export function sideView({ length = '', chips, captions = '', place = 'auto', mix, sound, open = false }) {
-  return html`<div id="e-pmeta">${previewMetaView({ length, chips })}</div>${windowShell()}<div id="e-fold">${foldView({ captions, place, mix, sound, open })}</div>`;
+export function sideView({ length = '', chips, postHref = '', captions = '', place = 'auto', mix, sound, open = false }) {
+  return html`<div id="e-pmeta">${previewMetaView({ length, chips, postHref })}</div>${windowShell()}<div id="e-fold">${foldView({ captions, place, mix, sound, open })}</div>`;
 }

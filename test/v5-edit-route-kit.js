@@ -123,6 +123,7 @@ export async function open(t, over = {}) {
   const video = over.video ?? null;
   view.querySelector = (sel) => {
     if (sel === '#e-video') return video;
+    if (sel === '.emore[open]') return null; // More is closed unless the test opens it
     // the chip's nodes exist only once the top row has been drawn with them (as in a real page)
     if (/^#e-(?:saved|status|saving|alert|sacts|sic)$/.test(sel) && !places.get('#e-top')?.innerHTML.includes('id="e-saved"')) return null;
     if (!places.has(sel)) places.set(sel, place(sel));

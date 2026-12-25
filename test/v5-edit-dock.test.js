@@ -66,3 +66,23 @@ test('the sentence tools have no sentence picker and no heading of their own: th
   assert.match(String(lineActionsView({ ...base, open: true })), /Close preview/, 'a take that is playing for him');
   noStyle(closed + withOffer);
 });
+
+test('each look is a small picture with its name; a look that waits says why on itself; "In use" is a small tag on the one in use, not a bar', () => {
+  const out = String(dockView({ doc, selected: { insert: 1 } }));
+  const btn = (look) => out.match(new RegExp(`<button[^>]*data-look="${look}"[^>]*>.*?</button>`))?.[0] ?? '';
+  for (const look of ['text', '3d', 'screen', 'paper', 'none']) assert.match(btn(look), /<span class="pic[ "]/, `${look} has its picture`);
+  assert.match(btn('3d'), /look-3d/);
+  assert.match(btn('screen'), /look-screen/);
+  assert.match(btn('3d'), /<span class="why">Waits for the 3D engine<\/span>/, 'the reason shows even when this look is not the one in use');
+  assert.match(btn('screen'), /<span class="why">Waits for screen capture<\/span>/);
+  assert.doesNotMatch(btn('text'), /class="why"/, 'a look that works has no reason');
+  assert.match(btn('text'), /<span class="use">In use<\/span>/);
+  assert.equal((out.match(/class="use"/g) ?? []).length, 1, 'one tag only');
+  assert.doesNotMatch(out, /class="enote"/, 'no full-width note under the row');
+});
+
+test('the dock has a Close button, and the sentence tools row comes after the speed and the looks', () => {
+  const out = String(dockView({ doc, selected: { line: 0 } }));
+  assert.match(out, /<button[^>]*data-dock="close"[^>]*>Close<\/button>/);
+  assert.ok(out.indexOf('data-speed') < out.indexOf('data-look') && out.indexOf('data-look') < out.indexOf('id="e-line-actions"'));
+});

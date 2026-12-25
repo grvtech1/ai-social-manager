@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { STRINGS } from '../public/v5/strings/en.js';
 import { foldLine } from '../public/v5/features/edit/controls.model.js';
 import { foldView } from '../public/v5/features/edit/fold.view.js';
-import { previewView, sideView } from '../public/v5/features/edit/preview.view.js';
+import { previewView, sideView, previewMetaView } from '../public/v5/features/edit/preview.view.js';
 import { editSkeleton } from '../public/v5/features/edit/edit.view.js';
 
 const E = STRINGS.edit;
@@ -43,11 +43,22 @@ test('previewView is the player only (the video and its play bar); the chips, Pr
 
 test('the frame: top, head, bands, then the player, the transcript box and the side, in that order; no insert panel and no separate sentence tools above the words', () => {
   const out = editSkeleton();
-  const order = ['id="e-top"', 'id="e-head"', 'id="e-bands"', 'id="e-preview"', 'id="e-doc"', 'id="e-tline"', 'id="e-side"'].map((s) => out.indexOf(s));
+  const order = ['id="e-top"', 'id="e-head"', 'id="e-bands"', 'id="e-left"', 'id="e-preview"', 'id="e-side"', 'id="e-doc"', 'id="e-tline"'].map((s) => out.indexOf(s));
   assert.ok(order.every((n) => n >= 0), 'every slot is there');
   assert.deepEqual([...order].sort((a, b) => a - b), order, 'in this order');
   assert.ok(!out.includes('id="e-ins"') && !out.includes('id="e-line-actions"'));
   assert.ok(out.indexOf('id="e-audition"') > out.indexOf('id="e-preview"'));
+  assert.match(out, /id="e-left"[^>]*>\s*<aside[^>]*id="e-preview"[^>]*><\/aside>\s*<aside[^>]*id="e-side"[^>]*><\/aside>\s*<\/div>/, 'the left column holds the player and its side, and nothing else');
   assert.match(editSkeleton({ pace: true }), /id="e-pace"/);
   assert.ok(E.foldTitle);
+});
+
+test('a platform chip that asks for a fix is a link to the Post page, where the fix is; with no place to go it stays plain text; the reason is on the chip', () => {
+  const chips = { ready: 'Instagram ready', fixes: [{ text: 'Facebook needs a fix', why: 'Not <connected>' }] };
+  const link = String(previewMetaView({ length: '0:32 → 0:25', chips, postHref: '#/post/v9' }));
+  assert.match(link, /<a class="chip warn" href="#\/post\/v9" title="Not &lt;connected&gt;">Facebook needs a fix<\/a>/);
+  assert.doesNotMatch(link, /<a class="chip ok|<a class="chip len/, 'only a chip with a fix is pressable');
+  const plain = String(previewMetaView({ length: '', chips }));
+  assert.match(plain, /<span class="chip warn"/);
+  assert.doesNotMatch(plain, /<a /);
 });

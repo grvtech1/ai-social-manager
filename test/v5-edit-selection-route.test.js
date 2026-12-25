@@ -48,8 +48,10 @@ test('a plain click on a word still toggles it, and puts a selection away', asyn
   assert.deepEqual(kinds(p), ['command']);
 });
 
-test('the tools of the chosen sentence are in the transcript, under that sentence: speed, the looks as one compact row, the sentence tools; none on the right', async (t) => {
+test('no dock on arrival: the tools of a sentence open only when he chooses that sentence, under it: speed, the looks, the sentence tools; none on the right', async (t) => {
   const p = await open(t);
+  assert.doesNotMatch(p.shown('#e-doc'), /class="edock"/, 'nothing chosen by him yet');
+  await p.click({ goline: '0' });
   const doc = p.shown('#e-doc');
   assert.match(doc, /class="edock"/);
   assert.match(doc, /data-speed="1.2"/);
@@ -57,6 +59,26 @@ test('the tools of the chosen sentence are in the transcript, under that sentenc
   assert.match(doc, /id="e-line-actions"/, 'the slot of the sentence tools');
   assert.equal(p.shown('#e-ins'), '', 'no insert panel');
   assert.doesNotMatch(doc, /Close preview/, 'nothing to close');
+});
+
+test('the dock closes with its Close button, with Escape, and with a second press on the same sentence; the arrow keys do not open it', async (t) => {
+  const p = await open(t);
+  await p.key('ArrowDown');
+  assert.doesNotMatch(p.shown('#e-doc'), /class="edock"/, 'moving between sentences opens nothing');
+  await p.click({ goline: '1' });
+  assert.match(p.shown('#e-doc'), /class="edock"/);
+  await p.click({ dock: 'close' });
+  assert.doesNotMatch(p.shown('#e-doc'), /class="edock"/);
+  await p.click({ goline: '1' });
+  await p.key('Escape');
+  assert.doesNotMatch(p.shown('#e-doc'), /class="edock"/);
+  await p.click({ goline: '1' });
+  await p.click({ goline: '1' });
+  assert.doesNotMatch(p.shown('#e-doc'), /class="edock"/, 'the same sentence again');
+  await p.click({ goline: '1' });
+  await p.key('ArrowDown');
+  assert.match(p.shown('#e-doc'), /class="edock"/, 'open stays open when he moves to the next sentence');
+  assert.deepEqual(kinds(p), [], 'nothing was sent');
 });
 
 test('the head has Undo, Redo and Next; no second Play button', async (t) => {

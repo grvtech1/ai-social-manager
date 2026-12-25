@@ -115,8 +115,8 @@ test('dockView: the chosen insert with its AI PICK + reason + Undo; looks in ord
   assert.deepEqual(looks, ['text', '3d', 'screen', 'paper', 'none']);
   assert.match(out, /data-look="text" aria-pressed="true"/);
   assert.match(out, /In use/);
-  assert.match(out, /title="Waits for the 3D engine"/, 'what a look waits for is said before he picks it');
-  assert.match(out, /title="Waits for screen capture"/);
+  assert.match(out, /class="why">Waits for the 3D engine</, 'what a look waits for is said before he picks it');
+  assert.match(out, /class="why">Waits for screen capture</);
   assert.doesNotMatch(out, /Only your face/);
   noStyle(out);
   noViolet(out);
@@ -491,6 +491,7 @@ test('More: a closed menu in the head with Clean up my recording (and its reason
   const row = /<div class="row">([\s\S]*?)<\/div>\s*(?:<p|<\/div>)/.exec(out)?.[1] ?? out;
   const buttonsOutsideMore = [...out.replace(/<details[\s\S]*?<\/details>/, '').matchAll(/<button[^>]*id="(e-[a-z]+)"/g)].map((m) => m[1]);
   assert.deepEqual(buttonsOutsideMore, ['e-undo', 'e-redo', 'e-next']);
+  assert.ok(out.indexOf('id="e-redo"') < out.indexOf('class="emore"') && out.indexOf('class="emore"') < out.indexOf('id="e-next"'), 'order: Undo, Redo, More, then the one main button');
   assert.match(out, /<details class="emore">\s*<summary class="btn">More<\/summary>/);
   assert.doesNotMatch(out, /<details[^>]*\sopen/, 'closed');
   const menu = /<details[\s\S]*?<\/details>/.exec(out)[0];
