@@ -224,6 +224,28 @@ export function importMetricsCsv(db, csvText) {
 /** Value of each metric closest to (and not before) the target age, within ±35%. */
 export function snapshotAt(db, postId, targetHours) {
   const rows = db.all('SELECT metric, value, post_age_hours, source FROM metric_observations WHERE post_id = ? AND metric != ? ORDER BY post_age_hours', postId, 'retention_curve');
+  return pickSnapshot(rows, targetHours);
+}
+
+/** snapshotAt for every published post in one statement: Map of post id → snapshot (a post with no reading near the age is not in it). */
+export function snapshotsAt(db, targetHours) {
+  // The window is cut in SQL too (pickSnapshot still checks it); the order is the one snapshotAt gets: age, then metric, then id.
+  const rows = db.all(
+    `SELECT post_id, metric, value, post_age_hours, source FROM metric_observations
+     WHERE post_id IN (SELECT id FROM posts WHERE state = 'published') AND metric != ? AND (post_age_hours IS NULL OR post_age_hours BETWEEN ? AND ?)
+     ORDER BY post_age_hours, metric, id`,
+    'retention_curve', targetHours * 0.65, targetHours * 1.35
+  );
+  const byPost = new Map();
+  for (const r of rows) {
+    const list = byPost.get(r.post_id);
+    if (list) list.push(r);
+    else byPost.set(r.post_id, [r]);
+  }
+  return new Map([...byPost].map(([postId, list]) => [postId, pickSnapshot(list, targetHours)]));
+}
+
+function pickSnapshot(rows, targetHours) {
   const out = {};
   const meta = {};
   for (const r of rows) {
@@ -239,6 +261,20 @@ export function snapshotAt(db, postId, targetHours) {
 
 export function unavailableFor(db, postId) {
   return db.all('SELECT metric, reason, checked_at FROM metric_unavailable WHERE post_id = ?', postId);
+}
+
+/** unavailableFor for every published post in one statement: Map of post id → rows (a post with none is not in it). */
+export function unavailableForPublished(db) {
+  const rows = db.all("SELECT post_id, metric, reason, checked_at FROM metric_unavailable WHERE post_id IN (SELECT id FROM posts WHERE state = 'published') ORDER BY platform, metric");
+  const byPost = new Map();
+  for (const row of rows) {
+    const postId = row.post_id;
+    delete row.post_id; // the rows are this query's own, and now look as unavailableFor's do
+    const list = byPost.get(postId);
+    if (list) list.push(row);
+    else byPost.set(postId, [row]);
+  }
+  return byPost;
 }
 
 export function retentionCurve(db, postId) {

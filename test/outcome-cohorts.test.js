@@ -597,10 +597,11 @@ function bulkFixture(db, n, { plays = false } = {}) {
     }
   });
 }
-// dashboardSummary asks 2 statements per published post today (publishedPosts: snapshotAt + unavailableFor) and BASE more
-// besides (measured on the unchanged code at f789c1fc, 5 and 500 posts alike).
-const PER_POST_STATEMENTS = 2;
-const BASE_STATEMENTS = 10;
+// dashboardSummary asks BASE statements however many posts there are: 10 measured on the unchanged code at f789c1fc (5 and
+// 500 posts alike) plus the 2 that publishedPosts now needs for all posts together (readings, unavailable rows; test/summary-batch.test.js).
+// It was 2 statements per post (snapshotAt + unavailableFor each).
+const PER_POST_STATEMENTS = 0;
+const BASE_STATEMENTS = 12;
 
 // The plan's "two added queries" are the readings and the refusals. The count of left-out tracked posts (outcomes.leftOut)
 // needs a tracked_links read the plan did not budget: this test allows ONE statement on tracked_links, constant in the

@@ -2,7 +2,7 @@
 // platform, at the same post age, with explicit sample sizes and uncertainty.
 import { calculated, CALCULATED_LABELS } from './metrics.js';
 import { lowerIsBetter, pBetter, videoValues } from './bayes.js';
-import { snapshotAt, unavailableFor } from './collect.js';
+import { snapshotsAt, unavailableForPublished } from './collect.js';
 import { buildOutcomes } from './outcome-cohorts.js';
 import { trialType } from './post-comparison.js';
 import { spendSummary } from '../core/costs.js';
@@ -49,18 +49,30 @@ export function bootstrapMedianDiff(a, b, iterations = 2000, seed = 42) {
 /** The hook angle a video chose, or null for a recording-first video (its hook angles are made up, not chosen). */
 export const hookAngleOf = (pkg) => (isRecordingOrigin(pkg) ? null : pkg?.hooks?.[pkg.recommendedHook]?.angle ?? null);
 
+// The package fields the post list reads, in the order of the array the query returns (broken JSON gives none, as {} did).
+const USED_PACKAGE_PATHS = ['$.topic.series', '$.generation.method', '$.generation.provider', '$.recommendedHook', '$.hooks', '$.scenes[0].narration', '$.experiment', '$.hookChoice', '$.presenter.mode'];
+const usedPackage = (text) => {
+  if (!text) return {};
+  const [series, method, provider, recommendedHook, hooks, narration, experiment, hookChoice, presenterMode] = JSON.parse(text);
+  return { topic: { series }, generation: { method, provider }, recommendedHook, hooks, scenes: [{ narration }], experiment, hookChoice, presenter: { mode: presenterMode } };
+};
+
 /** Published posts with their package facts and a snapshot at `ageHours`. */
 export function publishedPosts(db, ageHours = 72) {
+  // The readings and the unavailable rows of every post come in one statement each, and only the used parts of each package.
+  const snapshots = snapshotsAt(db, ageHours);
+  const unavailable = unavailableForPublished(db);
   return db
     .all(
-      `SELECT p.*, c.series, c.pillar, c.title, c.sample, r.duration_s, r.tts_provider, v.package_json
+      `SELECT p.*, c.series, c.pillar, c.title, c.sample, r.duration_s, r.tts_provider,
+         CASE WHEN json_valid(v.package_json) THEN json_extract(v.package_json, ${USED_PACKAGE_PATHS.map((x) => `'${x}'`).join(', ')}) END AS package_used
        FROM posts p JOIN content_items c ON c.id = p.content_id JOIN content_versions v ON v.id = p.version_id
        LEFT JOIN approvals a ON a.id = p.approval_id LEFT JOIN renders r ON r.id = a.render_id
        WHERE p.state = 'published' ORDER BY p.published_at DESC`
     )
     .map((p) => {
-      const pkg = parseJson(p.package_json, {});
-      const snap = snapshotAt(db, p.id, ageHours);
+      const pkg = usedPackage(p.package_used);
+      const snap = snapshots.get(p.id) ?? { values: {}, meta: {} };
       return {
         id: p.id, contentId: p.content_id, platform: p.platform, title: p.title, series: pkg.topic?.series ?? p.series, pillar: p.pillar,
         durationSeconds: p.duration_s, durationBucket: p.duration_s ? (p.duration_s < 30 ? '<30s' : p.duration_s < 45 ? '30–45s' : '45s+') : 'unknown',
@@ -70,7 +82,7 @@ export function publishedPosts(db, ageHours = 72) {
         // Who spoke (why-views.js speakerOf), for the experiments that read it from the video itself.
         presenterMode: pkg.presenter?.mode ?? null, ttsProvider: p.tts_provider ?? null,
         publishedAt: p.published_at, raw: snap.values, rawMeta: snap.meta, calc: calculated(p.platform, snap.values, p.duration_s), sample: Boolean(p.sample),
-        unavailable: unavailableFor(db, p.id),
+        unavailable: unavailable.get(p.id) ?? [],
       };
     });
 }
