@@ -13,7 +13,7 @@ const topView = (m) => html`<div class="ptop pic-top"><a class="back" href="#/pi
 const thumbView = (s, at) => html`<li><button type="button" class="pic-thumb" tabindex="${s.n - 1 === at ? 0 : -1}" data-slide="${s.n - 1}" aria-label="${fmt(S.thumb, { n: s.n })}"${s.n - 1 === at ? html` aria-current="true"` : ''}><img src="${s.src}" alt="" loading="lazy" decoding="async"></button></li>`;
 
 const navView = (m, at) => (m.total > 1
-  ? html`<div class="pic-nav"><button type="button" class="btn sm pic-arrow" data-nav="prev" aria-label="${S.earlier}"${at === 0 ? html` disabled` : ''}>${icon('back', { small: true })}<span class="pic-navtxt">${S.earlier}</span></button><p class="pic-count" aria-live="polite">${label(at + 1, m.total)}</p><button type="button" class="btn sm pic-arrow" data-nav="next" aria-label="${S.later}"${at === m.total - 1 ? html` disabled` : ''}><span class="pic-navtxt">${S.later}</span>${icon('arrow', { small: true })}</button></div>`
+  ? html`<div class="pic-nav"><button type="button" class="btn sm pic-arrow" data-nav="prev" aria-label="${S.previous}"${at === 0 ? html` disabled` : ''}>${icon('back', { small: true })}<span class="pic-navtxt">${S.previous}</span></button><p class="pic-count" aria-live="polite">${label(at + 1, m.total)}</p><button type="button" class="btn sm pic-arrow" data-nav="next" aria-label="${S.next}"${at === m.total - 1 ? html` disabled` : ''}><span class="pic-navtxt">${S.next}</span>${icon('arrow', { small: true })}</button></div>`
   : '');
 
 function frameView(m, at) {

@@ -122,3 +122,14 @@
 .pic-where .pl.bad .d { color: var(--warn-ink); font-weight: 700; }
 .pic-post:not(:has(.pic-strip)) { grid-template-columns: minmax(0, 540px) minmax(300px, 1fr); grid-template-areas: "stage side"; }
 @media (max-width: 1100px) { .pic-post:not(:has(.pic-strip)) { grid-template-columns: minmax(0, 540px); grid-template-areas: "stage" "side"; } }
+
+/* the question sits in the middle of the screen (the global reset takes the dialog's automatic margin away); the backdrop is the top layer, over the top bar too */
+.pic-dlg[open] { margin: auto; inset: 0; width: fit-content; height: fit-content; max-height: calc(100dvh - 32px); overflow: auto; }
+
+/* the slide fits the screen: its height is what is left under the top bar and above the buttons and the bar, so slide, Previous/Next and the bar show without scrolling */
+.pic-stage { width: min(100%, max(260px, calc((100dvh - 330px) * .8))); justify-self: center; }
+
+/* "I posted it myself" opens like the other fold-outs: a + that turns into a minus */
+.pic-summary { gap: 8px; }
+.pic-summary::before { content: '+'; font-weight: 900; }
+.pic-mark[open] .pic-summary::before { content: '\2212'; }

@@ -96,7 +96,7 @@ function slidesRig() {
   return { view, img, count, thumbs, prev, next, at: () => at };
 }
 
-test('a thumb, Later and the arrow keys change the slide in place: picture, alt text, count, strip and arrows', () => {
+test('a thumb, Next and the arrow keys change the slide in place: picture, alt text, count, strip and arrows', () => {
   const r = slidesRig();
   r.view.fire('click', { target: hit(['[data-slide]'], { dataset: { slide: '2' } }) });
   assert.equal(r.at(), 2);
@@ -126,7 +126,7 @@ test('arrow keys: Right on the picture moves; Up and Down on the picture scroll 
   assert.equal(r.at(), 2);
 });
 
-test('Later is off on the last slide and Earlier on the first; a press on a grey arrow does nothing', () => {
+test('Next is off on the last slide and Previous on the first; a press on a grey arrow does nothing', () => {
   const r = slidesRig();
   r.view.fire('click', { target: hit(['[data-nav]'], { dataset: { nav: 'prev' }, disabled: true }) });
   assert.equal(r.at(), 0);

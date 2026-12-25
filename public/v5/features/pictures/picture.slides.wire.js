@@ -1,4 +1,4 @@
-// UI3 step 9: the slides on the page (browser only). A press on a slide in the strip, the Earlier and Later buttons and the arrow keys change the
+// UI3 step 9: the slides on the page (browser only). A press on a slide in the strip, the Previous and Next buttons and the arrow keys change the
 // slide on show in place: the picture, its alt text, the count and the strip are patched, nothing is drawn again and nothing is sent.
 // Left, Right, Home and End work on the strip and on the picture; Up and Down only on the strip (on the picture they scroll the page).
 import { PIC } from '../../strings/en.pictures.js';

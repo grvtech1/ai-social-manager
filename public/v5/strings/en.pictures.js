@@ -44,8 +44,8 @@ export const PIC = Object.freeze({
   }),
   slide: Object.freeze({
     label: 'Slide {n} of {total}',
-    earlier: 'Earlier',
-    later: 'Later',
+    previous: 'Previous',
+    next: 'Next',
     strip: 'Slides of this post',
     stage: 'The pictures of this post. Use the left and right arrow keys to move between slides.',
     thumb: 'Show slide {n}',

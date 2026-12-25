@@ -112,6 +112,8 @@ test('Picture posts: list, post, approve, post with a question first, reject, dr
       fake.writes.length = 0;
       await page.size(width);
       await page.go('#/pictures', `document.querySelectorAll(".pic-row").length === ${model.list.length}`);
+      await page.wait('[...document.querySelectorAll(".pic-thumb-box img")].every((i) => i.complete && i.naturalWidth > 0)', 15_000);
+      assert.equal(await count(page, '.pic-thumb-box img'), model.list.length, 'every post of this test has a stored picture, and it shows');
       assert.equal(await count(page, '.pic-row'), model.list.length, 'the same count as GET /api/image-posts');
       const words = await page.evalJs('[...document.querySelectorAll(".pic-row .chip")].map((e) => e.textContent)');
       for (const w of ['Your turn', 'Approved', 'Posted', 'Did not work', 'Rejected']) assert.ok(words.includes(w), w);
@@ -125,7 +127,7 @@ test('Picture posts: list, post, approve, post with a question first, reject, dr
     });
 
     await t.test(`${width}: My videos links here and Home says how many wait`, async () => {
-      await page.go('#/videos', 'document.querySelector(".pic-vlink") !== null');
+      await page.go('#/videos', '/wait for you/.test(document.querySelector(".pic-vlink")?.textContent ?? "")');
       assert.match(await textOf(page, '.pic-vlink'), /Picture posts \(2 wait for you\)/);
       await click(page, '.pic-vlink');
       await page.wait('location.hash === "#/pictures"');
@@ -156,6 +158,9 @@ test('Picture posts: list, post, approve, post with a question first, reject, dr
         for (const h of await page.evalJs('[...document.querySelectorAll(".pic-thumb, .pic-main, .pic-reject, .pic-arrow")].map((e) => e.getBoundingClientRect().height)')) assert.ok(h >= 44, `target ${h}`);
         assert.ok((await rectOf(page, '.pic-bar')) !== null);
       }
+      const hit = (sel) => page.evalJs(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect(); const t = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return t === e || e.contains(t); })()`);
+      for (const sel of ['.pic-thumb', '.pic-arrow[data-nav="next"]', '.pic-arrow[data-nav="prev"]']) assert.equal(await hit(sel), true, `${sel} is never under the bar`);
+      await page.evalJs('window.scrollTo(0, 0)');
       await page.guards(width);
       await shot(`pictures-review-${width}`);
       assert.equal(writes(), 0, 'no write on load, on the arrow keys or on a typed key');
@@ -185,6 +190,10 @@ test('Picture posts: list, post, approve, post with a question first, reject, dr
       await page.wait('document.querySelector("dialog#pic-dialog[open]") !== null');
       assert.match(await textOf(page, '#pic-dialog'), /Post to Instagram and Facebook now\?/);
       assert.equal(await page.evalJs('document.activeElement.dataset.pic'), 'cancel', 'the safe button has the focus');
+      const box = await rectOf(page, '#pic-dialog');
+      const size = await page.evalJs('({ w: innerWidth, h: innerHeight })');
+      assert.ok(Math.abs(box.x + box.w / 2 - size.w / 2) <= 4 && Math.abs(box.y + box.h / 2 - size.h / 2) <= 4, `the question is in the middle of the screen: ${JSON.stringify(box)} in ${JSON.stringify(size)}`);
+      assert.ok(box.x >= 8 && box.x + box.w <= size.w - 8, 'and well inside it');
       await shot(`pictures-confirm-${width}`);
       assert.equal(writes(), before, 'the question sends nothing');
       await answer(page, '[data-pic="cancel"]');
@@ -195,6 +204,7 @@ test('Picture posts: list, post, approve, post with a question first, reject, dr
       await page.key('Escape', 'Escape', 27);
       await page.wait('document.querySelector("#pic-dialog") === null');
       assert.equal(writes(), before, 'Escape sends nothing');
+      await sleep(700); // the press guard ignores a second press of the same button within half a second (a double click); a person pressing again after that is served
       await click(page, '[data-pic="post"]');
       await page.wait('document.querySelector("dialog#pic-dialog[open]") !== null');
       await answer(page, '[data-pic="confirm"]');
@@ -203,6 +213,25 @@ test('Picture posts: list, post, approve, post with a question first, reject, dr
       assert.deepEqual(fake.writes.at(-1), { method: 'POST', route: `/api/image-posts/${ids.approved}/publish-all`, body: {} });
       assert.match(await textOf(page, '.pic-say'), /Sent\. The app is posting now/);
       await page.guards(width);
+    });
+  }
+
+  for (const [w, h] of [[1440, 900], [1280, 720]]) {
+    await t.test(`${w}x${h}: the slide, its Previous and Next buttons and the bar are all in view at the top of the page, and the bar covers none of them`, async () => {
+      reset();
+      await page.send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: false });
+      await page.go(`#/pictures/${ids.review}`, 'document.querySelector(".pic-img")?.complete && document.querySelector(".pic-img").naturalWidth > 0');
+      await page.evalJs('window.scrollTo(0, 0)');
+      const frame = await rectOf(page, '.pic-frame');
+      const bar = await rectOf(page, '.pic-bar-in');
+      const arrows = await page.evalJs('[...document.querySelectorAll(".pic-arrow")].map((e) => { const r = e.getBoundingClientRect(); return { y: r.y, h: r.height }; })');
+      assert.ok(frame.y >= 0 && frame.y + frame.h <= h, `the whole slide shows: ${JSON.stringify(frame)}`);
+      assert.ok(Math.abs(frame.w / frame.h - 0.8) < 0.01, 'still 4:5');
+      assert.ok(frame.w >= 260, `a slide you can read: ${frame.w}`);
+      for (const a of arrows) assert.ok(a.y + a.h <= bar.y, `the arrows end above the bar (${a.y + a.h} <= ${bar.y})`);
+      assert.ok(bar.y + bar.h <= h, 'the bar is in view');
+      assert.equal(await page.evalJs('document.documentElement.scrollHeight <= innerHeight + 1'), true, 'nothing to scroll for');
+      await page.size(1440);
     });
   }
 
@@ -272,6 +301,7 @@ test('Picture posts: list, post, approve, post with a question first, reject, dr
     });
 
     await t.test(`${width}: posted is read only with its links; failed and rejected say why; an unknown state is shown as written`, async () => {
+      reset(); // the first size leaves the rejected post as an unknown state; this one starts from the stored posts again
       await page.go(`#/pictures/${ids.posted}`, 'document.querySelector(".pic-img") !== null');
       assert.equal(await count(page, '.pic-main, [data-pic="reject"]'), 0);
       assert.equal(await count(page, '.pic-where a[href^="https://"]'), 2);
