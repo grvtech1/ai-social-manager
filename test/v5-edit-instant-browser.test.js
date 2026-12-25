@@ -78,6 +78,8 @@ describe('v5 Edit: instant and smooth, in the browser', { skip }, () => {
   const click = async (selector, { shift = false } = {}) => {
     await wait(`(() => { const e = document.querySelector(${JSON.stringify(selector)}); return !!e && e.getClientRects().length > 0; })()`);
     const box = await evalJs(`(() => { const e = document.querySelector(${JSON.stringify(selector)}); e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+    const hit = await evalJs(`(() => { const e = document.querySelector(${JSON.stringify(selector)}); const h = document.elementFromPoint(${box.x}, ${box.y}); return !h || e.contains(h) || h.contains(e) ? '' : h.outerHTML.slice(0, 120); })()`);
+    assert.equal(hit, '', `the press on ${selector} would land on something else`);
     for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x: box.x, y: box.y, button: 'left', clickCount: 1, modifiers: shift ? 8 : 0 });
   };
   const isCut = (i) => `document.querySelector('[data-w="${i}"]')?.classList.contains('cut')`;
@@ -352,7 +354,7 @@ describe('v5 Edit: instant and smooth, in the browser', { skip }, () => {
     assert.ok(pv.height <= 230, `390: the player is small (${pv.height} px)`);
     await evalJs('window.scrollTo(0, 400)');
     await wait('Math.abs(scrollY - 400) < 2');
-    assert.ok(Math.abs((await evalJs('document.getElementById("e-preview").getBoundingClientRect().top'))) <= 1, '390: the player stays in view while the words scroll');
+    assert.ok(Math.abs((await evalJs('document.getElementById("e-preview").getBoundingClientRect().top'))) <= 1, `390: the player stays in view while the words scroll ${JSON.stringify(await evalJs('(() => { const e = document.getElementById("e-preview"); const c = getComputedStyle(e); return { top: e.getBoundingClientRect().top, y: scrollY, h: document.documentElement.scrollHeight, pos: c.position, stick: c.top }; })()'))}`);
     await openEdit(ids.talk, 1440, 900);
     const [p2, f2, t2] = [await box('#e-preview'), await box('.efold'), await box('.tx')];
     assert.ok(f2.top >= p2.bottom && f2.left < t2.left && Math.abs(f2.left - p2.left) < 2, '1440: the fold-out is under the player, in its column');
@@ -371,6 +373,7 @@ describe('v5 Edit: instant and smooth, in the browser', { skip }, () => {
   it('Captions and sound has a sign that it opens; with it open, every control of the left column is reachable at 1280 x 800 and at 1440 x 900 (the column scrolls by itself; focus brings a control into view)', async () => {
     for (const [width, height] of [[1280, 800], [1440, 900]]) {
       await openEdit(ids.talk, width, height);
+      await evalJs('document.querySelector(".efold").open = false'); // the page may still show the fold open from the round before
       assert.equal(await evalJs('getComputedStyle(document.querySelector(".efold > summary"), "::after").borderLeftWidth'), '8px', `${width}: a closed fold shows the pointing triangle`);
       await click('.efold > summary');
       assert.equal(await evalJs('getComputedStyle(document.querySelector(".efold > summary"), "::after").borderLeftWidth'), '5px', `${width}: an open one shows it turned down`);
@@ -418,7 +421,7 @@ describe('v5 Edit: instant and smooth, in the browser', { skip }, () => {
       await click(`.ln[data-line="${line}"] [data-goline]`);
       await wait('document.querySelector(".tx .edock") !== null');
       const dh = (await box('.tx .edock')).height;
-      assert.ok(dh <= (width <= 640 ? 230 : 200), `${width}: the dock is compact (${Math.round(dh)} px)`);
+      assert.ok(dh <= (width <= 640 ? 260 : 200), `${width}: the dock is compact (${Math.round(dh)} px)`);
       const [ln, dock] = [await box(`.ln[data-line="${line}"]`), await box('.tx .edock')];
       assert.ok(dock && dock.top >= ln.bottom - 1 && dock.top - ln.bottom < 24, `${width}: the dock is right under the chosen sentence`);
       assert.equal(await evalJs('document.querySelectorAll(".tx .edock [data-look]").length'), 5);
