@@ -79,6 +79,7 @@ export function createTodayTab(ctx) {
     },
     /** "Read its news first" on Trending: the link is filled in for him to check before he presses. */
     fill(url) {
+      if (paste.busy) return; // a link is being read: leave it, and what comes back for it
       // a Google News address is only a redirect: the app cannot read the story through it
       paste = Object.freeze(GOOGLE_NEWS.test(url) ? { ...BLANK, say: W.paste.googleNews } : { ...BLANK, url });
       shown = FIRST;

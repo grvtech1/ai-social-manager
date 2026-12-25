@@ -19,7 +19,7 @@ export function createDraftsTab(ctx) {
   const BLANK = Object.freeze({ values: Object.freeze({}), problem: '', say: '', busy: false });
   let form = BLANK; // the card of his own idea: { values, problem, say, busy }
   let failed = null; // the drafts were never read
-  let lost = ''; // the title whose save got no answer
+  let lost = null; // a save that got no answer: { title, had: the topics of that title there before it }
   const once = createWriteGuard();
   let slot = null;
   let drawForm = null;
@@ -81,10 +81,11 @@ export function createDraftsTab(ctx) {
     }
   }
 
-  /** Is an idea with this title among his topics now? */
-  async function arrived(title) {
+  const titled = (title) => [...(ctx.data().topics ?? []), ...(ctx.data().offTopics ?? [])].filter((t) => t.title === title).map((t) => t.id);
+  /** Is there a topic of this title now that was not there before the save? */
+  async function arrived({ title, had }) {
     try { await ctx.reloadTopics(); } catch { return false; }
-    return [...(ctx.data().topics ?? []), ...(ctx.data().offTopics ?? [])].some((t) => t.title === title);
+    return titled(title).some((id) => !had.includes(id));
   }
   async function added() {
     await read();
@@ -92,7 +93,7 @@ export function createDraftsTab(ctx) {
     const hidden = ctx.data().offTopics?.some((t) => t.title === form.values.title?.trim());
     const note = hidden ? D.ownSavedOff : D.ownSaved;
     form = BLANK;
-    lost = '';
+    lost = null;
     set({ say: note, bad: false });
     ctx.say(note);
     ctx.focus('own:title');
@@ -104,18 +105,19 @@ export function createDraftsTab(ctx) {
     form = { ...form, problem: '', say: '', busy: true };
     ctx.redraw();
     const { title } = made.idea;
+    const sending = lost?.title === title ? lost : { title, had: titled(title) };
     try {
       // after a lost answer, look before sending: the laptop may have taken it
-      if (!(lost === title && await arrived(title))) {
+      if (!(lost === sending && await arrived(sending))) {
         await addIdea(ctx.api, made.idea);
         await ctx.reloadTopics();
       }
       await added();
     } catch (err) {
       const unsure = lostReply(err);
-      if (unsure && await arrived(title)) { await added(); return; }
+      if (unsure && await arrived(sending)) { await added(); return; }
       if (!ctx.alive()) return;
-      if (unsure) lost = title;
+      if (unsure) lost = sending;
       const issues = Array.isArray(err?.details) ? ` ${err.details.filter((d) => typeof d === 'string').join('. ')}` : '';
       form = { ...form, busy: false, say: unsure ? D.ownLost : fmt(D.ownRefused, { why: `${err?.message ?? err}${issues}` }) };
       ctx.redraw();

@@ -31,17 +31,20 @@ export function createStorySheet(ctx) {
   }
 
   async function mark(sourceId, status, note) {
+    const asked = id;
     try {
       await flagSource(ctx.api, sourceId, status, note);
       await ctx.reloadTopics();
       // a story that already became a video is not in that list: read its own again, or it looks unflagged
       if (!listed()) made = await loadTopics(ctx.api, 'selected').catch(() => made);
       if (!ctx.alive()) return;
-      set({ flagging: '', note: '', flagSay: status === 'active' ? W.story.unflagged : W.story.flagged, flagBad: false });
-      ctx.say(view.flagSay);
+      const done = status === 'active' ? W.story.unflagged : W.story.flagged;
+      ctx.say(done);
+      if (asked !== id) { ctx.redraw(); return; } // he is on another story now: what he types there stays
+      set({ flagging: '', note: '', flagSay: done, flagBad: false });
       ctx.focus(status === 'active' ? `flag:${sourceId}` : `unflag:${sourceId}`);
     } catch (err) {
-      if (ctx.alive()) set({ flagSay: fmt(W.story.flagFailed, { why: err?.message ?? String(err) }), flagBad: true });
+      if (ctx.alive() && asked === id) set({ flagSay: fmt(W.story.flagFailed, { why: err?.message ?? String(err) }), flagBad: true });
     }
   }
 

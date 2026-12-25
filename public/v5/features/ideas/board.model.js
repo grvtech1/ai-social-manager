@@ -14,15 +14,19 @@ export const videosByTopic = (videos) => new Map((Array.isArray(videos) ? videos
   .filter((v) => v?.topic_id && v.state !== 'cancelled')
   .map((v) => [v.topic_id, v.id]));
 
-/** { lead, second, rest, later, total, weakOnly, empty }. `hidden` = ids waiting to be removed; `laterIds` = ids kept for later, oldest first. */
-export function buildBoard(topics, { now = Date.now(), laterIds = [], hidden = new Set(), videos = new Map(), maxAgeDays = 7 } = {}) {
-  const raw = byId(topics);
-  const ordered = buildIdeas(topics, now)
-    .map((idea) => toStory(raw.get(idea.id), { now, maxAgeDays, videoId: videos.get(idea.id) ?? null }))
-    .filter((s) => !hidden.has(s.id));
+/** { lead, second, rest, later, total, weakOnly, empty }. `hidden` = ids waiting to be removed; `laterIds` = ids kept for later, oldest first;
+ *  `offTopics` = the ones off his subjects: never on the board, but kept in Later when he keeps one. */
+export function buildBoard(topics, { now = Date.now(), laterIds = [], hidden = new Set(), videos = new Map(), maxAgeDays = 7, offTopics = [] } = {}) {
+  const stored = (list) => {
+    const raw = byId(list);
+    return buildIdeas(list, now)
+      .map((idea) => toStory(raw.get(idea.id), { now, maxAgeDays, videoId: videos.get(idea.id) ?? null }))
+      .filter((s) => !hidden.has(s.id));
+  };
+  const ordered = stored(topics);
   const kept = new Set(laterIds);
   const open = ordered.filter((s) => !kept.has(s.id));
-  const stories = new Map(ordered.map((s) => [s.id, s]));
+  const stories = new Map([...ordered, ...stored(offTopics)].map((s) => [s.id, s]));
   const later = laterIds.map((id) => stories.get(id)).filter(Boolean);
   return Object.freeze({
     lead: open[0] ?? null,

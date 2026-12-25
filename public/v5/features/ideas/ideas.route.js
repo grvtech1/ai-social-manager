@@ -74,7 +74,7 @@ export async function mount(view) {
   const make = createMake({ api, onChange: () => redraw(), open: (href) => { if (alive) window.location.hash = href; } });
   const board = () => {
     const { laterIds, hidden } = shelf.state();
-    return buildBoard(data.topics, { now: Date.now(), laterIds, hidden, videos: videos(), maxAgeDays: data.settings?.research?.newsMaxAgeDays ?? 7 });
+    return buildBoard(data.topics, { now: Date.now(), laterIds, hidden, videos: videos(), offTopics: data.offTopics, maxAgeDays: data.settings?.research?.newsMaxAgeDays ?? 7 });
   };
   const ui = () => ({ ...make.state(), asking });
   const focus = (key) => view.querySelector(`[data-focus="${key}"]`)?.focus();
@@ -309,7 +309,8 @@ export async function mount(view) {
     }
     if (ev.target === sheet) { closeStory(); return; } // a press beside the sheet
     const el = ev.target.closest('[data-act]');
-    if (el && !el.disabled) press(el.dataset.act, el);
+    // a waiting button keeps the focus (aria-disabled) and does not answer a press
+    if (el && !el.disabled && el.getAttribute('aria-disabled') !== 'true') press(el.dataset.act, el);
   };
   const onSubmit = (ev) => {
     const form = ev.target.closest('form[data-form]');
