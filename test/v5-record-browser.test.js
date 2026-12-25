@@ -19,6 +19,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const skip = !locateBrowser() ? 'no browser installed' : false;
 const ID = 'cnt_record_test_01';
 const SCENES = ['Stop doing this now', 'Here is the second line.', 'Third line is short.', 'And the last one.'];
+// What the server answers for GET /api/content/:id/record-truth (src/content/record-truth.js): the real shape, keys per kind.
+const TRUTH = { soundGoes: 'kaggle', rendersInCloud: false, voiceHeard: 'pc', voiceMakes: true, keys: { camera: 'kaggle|false', voice: 'pc|false|true' }, why: null };
 const DETAIL = { item: { id: ID, title: 'Record test video', language: 'hinglish' }, version: { package: { language: 'hinglish', scenes: SCENES.map((narration, i) => ({ narration, ...(i === 0 ? { delivery: { cue: 'Stop *doing* this / now', energy: 'high', pace: 'slow' } } : {}) })) } } };
 
 describe('v5 Record in the browser', { skip }, () => {
@@ -26,7 +28,9 @@ describe('v5 Record in the browser', { skip }, () => {
   let opened = 0;
   const errors = [];
   const uploads = [];
-  const fake = { uploadStatus: 200 };
+  const fake = { uploadStatus: 200, truth: structuredClone(TRUTH), truthReads: 0 };
+  const sentSize = () => evalJs('window.__sent.at(-1)?.size ?? 0'); // a File body gives CDP no postData: the page says how big it was
+  const allEnded = () => evalJs('window.__streams.length > 0 && window.__streams.every((s) => s.getTracks().every((t) => t.readyState === "ended"))');
 
   const evalJs = async (expression) => {
     const r = await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
@@ -46,6 +50,8 @@ describe('v5 Record in the browser', { skip }, () => {
   const text = (selector) => evalJs(`document.querySelector(${JSON.stringify(selector)})?.textContent.trim() ?? null`);
   const open = async (width = 1440, height = 900, hash = `#/record/${ID}`) => {
     fake.uploadStatus = 200;
+    fake.truth = structuredClone(TRUTH);
+    fake.truthReads = 0;
     uploads.length = 0;
     await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
     await send('Page.navigate', { url: 'about:blank' });
@@ -69,6 +75,8 @@ describe('v5 Record in the browser', { skip }, () => {
   };
 
   before(async () => {
+    // Without test/env.mjs this would use the real data folder: never.
+    assert.ok(process.env.ASM_TEST_RUN_DIR && process.env.ASM_DATA_DIR?.startsWith(process.env.ASM_TEST_RUN_DIR) && paths.data.startsWith(process.env.ASM_TEST_RUN_DIR), 'run this file with --import ./test/env.mjs (a throw-away data folder)');
     ensureDataDirs();
     const port = 24900 + Math.floor(Math.random() * 300) * 2;
     base = `http://127.0.0.1:${port}`;
@@ -85,16 +93,18 @@ describe('v5 Record in the browser', { skip }, () => {
       const u = new URL(p.request.url);
       const reply = (status, body) => send('Fetch.fulfillRequest', { requestId: p.requestId, responseCode: status, responseHeaders: [{ name: 'Content-Type', value: 'application/json' }, { name: 'Cache-Control', value: 'no-store' }], body: Buffer.from(JSON.stringify(body)).toString('base64') }).catch(() => {});
       if (p.request.method === 'GET' && u.pathname === `/api/content/${ID}`) { await reply(200, { ok: true, data: DETAIL }); return; }
+      if (p.request.method === 'GET' && u.pathname === `/api/content/${ID}/record-truth`) { fake.truthReads += 1; await reply(200, { ok: true, data: fake.truth }); return; }
       if (p.request.method === 'POST' && u.pathname === '/api/assets') {
-        uploads.push({ query: Object.fromEntries(u.searchParams), bytes: (p.request.postData ?? '').length, type: p.request.headers['Content-Type'] });
-        await reply(fake.uploadStatus, fake.uploadStatus === 200 ? { ok: true, data: { id: 'ast_fake' } } : { ok: false, error: { code: 'missing_requirement', message: 'The disk is nearly full (0.1 GB free)' } });
+        uploads.push({ query: Object.fromEntries(u.searchParams), type: p.request.headers['Content-Type'] });
+        const refused = fake.uploadStatus === 409 ? { ok: false, error: { code: 'record_changed', message: 'What happens to this take has changed since the page was opened.' } } : { ok: false, error: { code: 'missing_requirement', message: 'The disk is nearly full (0.1 GB free)' } };
+        await reply(fake.uploadStatus, fake.uploadStatus === 200 ? { ok: true, data: { id: 'ast_fake' } } : refused);
         return;
       }
       await send('Fetch.continueRequest', { requestId: p.requestId }).catch(() => {});
     });
     await send('Page.enable');
     await send('Runtime.enable');
-    await send('Page.addScriptToEvaluateOnNewDocument', { source: 'window.__csp = []; document.addEventListener("securitypolicyviolation", (e) => window.__csp.push(e.violatedDirective + " " + e.blockedURI));' });
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: 'window.__streams = []; window.__sent = []; { const md = navigator.mediaDevices; const gum = md.getUserMedia.bind(md); md.getUserMedia = async (c) => { const st = await gum(c); window.__streams.push(st); return st; }; const f = window.fetch; window.fetch = (u, o) => { if (String(u).includes("/api/assets") && o?.body) window.__sent.push({ size: o.body.size ?? o.body.length ?? 0 }); return f(u, o); }; } window.__csp = []; document.addEventListener("securitypolicyviolation", (e) => window.__csp.push(e.violatedDirective + " " + e.blockedURI));' });
     await send('Fetch.enable', { patterns: [`*/api/content/${ID}*`, '*/api/assets*'].map((urlPattern) => ({ urlPattern })) });
     await send('Network.setCookie', { name: SESSION_COOKIE, value: sessionKey, url: base, httpOnly: true, sameSite: 'Strict' });
     await send('Network.setCookie', { name: 'ui', value: '3', url: base, httpOnly: true, sameSite: 'Strict' });
@@ -157,7 +167,8 @@ describe('v5 Record in the browser', { skip }, () => {
     assert.equal(uploads[0].query.usage_rights, 'owned');
     assert.equal(uploads[0].query.content_id, ID);
     assert.equal(uploads[0].query.voice_consent, '1');
-    assert.ok(uploads[0].bytes > 0);
+    assert.ok((await sentSize()) > 0, 'a real recording went up');
+    assert.equal(uploads[0].query.truth_key, fake.truth.keys.voice, 'the key of what the page told him goes with the voice');
     assert.equal(await evalJs('document.querySelector("a[href=\\"#/make/' + ID + '\\"]") !== null'), true, 'the way on to Make');
     assert.match(await text('.rec-sends'), /adds your voice to this video on this laptop/, 'said before he pressed');
   });
@@ -207,6 +218,104 @@ describe('v5 Record in the browser', { skip }, () => {
     await sleep(300);
     assert.match(await evalJs('location.hash'), /^#\/record\//);
     assert.equal(await evalJs('document.querySelector("#rec-media") !== null'), true);
+  });
+
+  it('a camera take is said and sent with the key of what the page told him', async () => {
+    await open();
+    await press('input[data-source="camera"]');
+    await record();
+    assert.match(await text('.rec-sends'), /sends only the sound to Kaggle/, 'the truth sentence is on screen before he presses');
+    await press('#rec-consent');
+    await press('[data-act="use"]');
+    await wait('document.body.innerText.includes("Saved with this video")');
+    assert.equal(uploads[0].query.kind, 'take_video');
+    assert.equal(uploads[0].query.truth_key, fake.truth.keys.camera);
+    assert.ok((await sentSize()) > 0);
+  });
+
+  it('a setting changed meanwhile: the server refuses with 409, the take is kept, the new sentence shows, his tick is cleared, and the next press sends the new key', async () => {
+    await open();
+    await record();
+    await press('#rec-consent');
+    const readsBefore = fake.truthReads;
+    fake.truth = { ...structuredClone(TRUTH), voiceMakes: false, keys: { camera: 'x', voice: 'pc|false|false' } }; // changed in another tab
+    fake.uploadStatus = 409;
+    await press('[data-act="use"]');
+    await wait('document.querySelector(".rec-problem") !== null');
+    assert.match(await text('.rec-problem'), /setting changed while this page was open/);
+    await wait('document.querySelector(".rec-sends")?.textContent.includes("not made again")');
+    assert.ok(fake.truthReads > readsBefore, 'the page read the truth again');
+    assert.equal(await evalJs('document.querySelector("#rec-media") !== null'), true, 'the take is kept');
+    assert.equal(await evalJs('document.querySelector("#rec-consent").checked'), false, 'his tick was for the old note');
+    assert.equal(uploads.length, 1);
+    fake.uploadStatus = 200;
+    await press('#rec-consent');
+    await press('[data-act="use"]');
+    await wait('document.body.innerText.includes("Saved with this video")');
+    assert.equal(uploads.length, 2);
+    assert.equal(uploads[1].query.truth_key, 'pc|false|false');
+  });
+
+  it('when the truth cannot be read nothing is sent: the take is kept, it says why, and Check again reads it', async () => {
+    await open();
+    await record();
+    fake.truth = null; // the answer is not a whole answer
+    await evalJs('document.dispatchEvent(new Event("visibilitychange"))');
+    await sleep(300);
+    await press('#rec-consent');
+    await press('[data-act="use"]');
+    await wait('document.querySelector(".rec-problem") !== null');
+    assert.match(await text('.rec-problem'), /could not check what happens to this take/);
+    assert.equal(uploads.length, 0, 'nothing was sent');
+    assert.equal(await evalJs('document.querySelector("#rec-media") !== null'), true);
+    fake.truth = structuredClone(TRUTH);
+    await press('[data-act="recheck"]');
+    await wait('document.querySelector(".rec-problem") === null');
+    await press('#rec-consent');
+    await press('[data-act="use"]');
+    await wait('document.body.innerText.includes("Saved with this video")');
+    assert.equal(uploads[0].query.truth_key, TRUTH.keys.voice);
+  });
+
+  it('the camera and microphone are off after Stop the camera, after leaving, after a failure and when the tab is hidden', async () => {
+    await open();
+    await press('input[data-source="camera"]');
+    await press('[data-act="open"]');
+    await wait('document.querySelector("[data-act=record]") !== null');
+    await press('[data-act="release"]');
+    await wait('document.querySelector("[data-act=open]") !== null');
+    assert.equal(await allEnded(), true, 'Stop the camera');
+
+    await open();
+    await press('[data-act="open"]');
+    await wait('document.querySelector("[data-act=record]") !== null');
+    await evalJs('location.hash = "#/videos"');
+    await wait('document.querySelector("#rec-side") === null');
+    assert.equal(await allEnded(), true, 'leaving');
+
+    await open();
+    await record();
+    await evalJs('location.hash = "#/videos"');
+    await wait('document.querySelector(".rec-leave") !== null');
+    await press('[data-act="leaveGo"]');
+    await wait('document.querySelector("#rec-side") === null');
+    assert.equal(await allEnded(), true, 'leaving with a take, after Leave');
+
+    await open();
+    await evalJs('MediaRecorder.prototype.start = () => { throw new Error("synthetic failure"); }');
+    await press('[data-act="open"]');
+    await wait('document.querySelector("[data-act=record]") !== null');
+    await press('[data-act="record"]');
+    await wait('document.querySelector(".rec-problem") !== null', 10_000);
+    assert.equal(await allEnded(), true, 'a recorder that cannot start');
+
+    await open();
+    await press('[data-act="open"]');
+    await wait('document.querySelector("[data-act=record]") !== null');
+    await evalJs('Object.defineProperty(document, "hidden", { value: true, configurable: true }); document.dispatchEvent(new Event("visibilitychange"))');
+    await wait('document.querySelector("[data-act=open]") !== null');
+    assert.equal(await allEnded(), true, 'a hidden tab');
+    await evalJs('delete document.hidden');
   });
 
   it('at 390 px: no sideways scroll and every button is 44 px or more', async () => {
