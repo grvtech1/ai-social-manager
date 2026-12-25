@@ -359,7 +359,7 @@ describe('v5 Home in the browser', { skip }, () => {
     assert.ok(on.content !== 'none' && on.content !== 'normal', `the On knob is drawn (content is ${on.content})`);
     assert.ok(on.w > 0 && on.h > 0, 'the On knob has a size');
     assert.equal(on.bg, 'rgb(247, 223, 46)', 'the On knob is yellow');
-    assert.equal(on.track, 'rgb(17, 17, 17)', 'the On track is ink, not the knob colour');
+    assert.equal(on.track, 'rgb(22, 20, 15)', 'the On track is ink, not the knob colour');
     assert.ok(on.right === '3px' && on.left !== '3px', `the On knob sits on the right (left ${on.left}, right ${on.right})`);
     const off = await knob('.tg:not(.on)');
     assert.ok(off, 'an Off switch is shown');
