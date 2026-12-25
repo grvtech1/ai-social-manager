@@ -5,7 +5,8 @@
 // out of the pieces. Pure: words in, a plan out. The sound decides the exact cut points later (cut.js).
 import { findTellings } from './align.js';
 import { tokenSim } from './tokens.js';
-import { changeAfter, changeIn, toLastWord, turningRuns } from './meaning.js';
+import { changeIn, cutBeside, toLastWord, turningWords, wholeNumbers } from './meaning.js';
+import { isNumberWord } from './spoken-numbers.js';
 
 // Fillers and restarts he says (Hinglish and English), as normalised tokens.
 export const FILLERS = new Set(['um', 'umm', 'uh', 'uhh', 'hmm', 'aa', 'aaa', 'ah', 'eh', 'matlab', 'basically', 'sorry', 'wait', 'dobara', 'retake', 'phirse', 'chalo', 'haan', 'acha', 'achha', 'ok', 'okay']); // hinglish-ok: filler-word detection list for transcript analysis — these are words the speaker says, not UI strings
@@ -83,7 +84,7 @@ function scoreOf(t, line, words) {
  * row. Never words that change what the line says ("bilkul nahi", "nahi 900": meaning.js): those stay as he said them.
  */
 function slipsOf(t, line, words) {
-  const turning = new Set(turningRuns(t, line, words).flat());
+  const turning = turningWords(t, line, words);
   const runs = [];
   const misheard = new Set(t.misheard ?? []);
   for (const i of t.inserted.filter((w) => !misheard.has(w))) {
@@ -171,9 +172,15 @@ export function chooseStory(lines, takes, { drop = new Set(), leave = new Set(),
   const wordsOf = new Map(takes.map((t) => [t.id, t.words]));
   const excluded = (take, s, e) => (take.exclude ?? []).some((x) => s < x.to && e > x.from);
   // Every telling of every line, with its score; a later telling of a line in the same take ranks as a retake.
-  const candidates = lines.map((line) => {
-    // Down to 30 % of the line: such a part is never used (ELIGIBLE), but it shows a false start for what it is.
-    const all = takes.flatMap((take) => findTellings(line.tokens, take.words, { minCoverage: 0.3 }).map((t) => toLastWord(t, line, take.words)).filter((t) => !excluded(take, t.start, t.end)).map((t) => ({ ...t, take: take.id })));
+  // Down to 30 % of the line: such a part is never used (ELIGIBLE), but it shows a false start for what it is.
+  const found = lines.map((line) => takes.flatMap((take) => findTellings(line.tokens, take.words, { minCoverage: 0.3 }).map((t) => ({ ...t, take: take.id }))));
+  // Whose words are whose: a telling is never run on into the words of another one.
+  const holders = new Map(takes.map((take) => [take.id, new Map()]));
+  for (const t of found.flat()) if (t.coverage >= ELIGIBLE) for (let w = t.i0; w <= t.i1; w += 1) holders.get(t.take).set(w, [...(holders.get(t.take).get(w) ?? []), t]);
+  const heldBeside = (t) => ({ has: (w) => (holders.get(t.take).get(w) ?? []).some((o) => o !== t) });
+  const candidates = lines.map((line, i) => {
+    const all = found[i].map((t) => wholeNumbers(toLastWord(t, line, wordsOf.get(t.take), heldBeside(t)), line, wordsOf.get(t.take), heldBeside(t)))
+      .filter((t) => !excluded(takes.find((take) => take.id === t.take), t.start, t.end));
     for (const take of takes) {
       const own = all.filter((t) => t.take === take.id).sort((a, b) => a.start - b.start);
       own.forEach((t, k) => { t.retakeRank = own.length > 1 ? k / (own.length - 1) : 0; });
@@ -189,8 +196,8 @@ export function chooseStory(lines, takes, { drop = new Set(), leave = new Set(),
     const choice = selected.get(lines[i].id);
     if (choice) return c.filter((t) => t.take === choice.takeId && t.start >= choice.start - 0.001 && t.end <= choice.end + 0.001);
     // A telling that changes what the line says ("free nahi hai" for "free hai") is not used while a full one says the script.
-    const full = c.some((t) => !t.change && t.coverage >= FULL && t.pairs.some(([l]) => l === lines[i].tokens.length - 1));
-    return full ? c.filter((t) => !t.change) : c;
+    const full = c.some((t) => t.change) ? c.filter((t) => !t.change && t.coverage >= FULL && t.pairs.some(([l]) => l === lines[i].tokens.length - 1)) : [];
+    return full.length ? full : c;
   });
   // Best path over the lines: each line's telling score, plus a bonus for staying in one take in order.
   const link = (a, b) => {
@@ -231,21 +238,24 @@ export function chooseStory(lines, takes, { drop = new Set(), leave = new Set(),
   chosen.forEach((t) => { if (t) for (let w = t.i0; w <= t.i1; w += 1) taken.get(t.take).add(w); });
   chosen.forEach((t, i) => {
     if (!t) return;
-    const edged = withEdges(t, lines[i], wordsOf.get(t.take), taken.get(t.take));
+    const edged = wholeNumbers(withEdges(t, lines[i], wordsOf.get(t.take), taken.get(t.take)), lines[i], wordsOf.get(t.take), { has: (w) => (w < t.i0 || w > t.i1) && taken.get(t.take).has(w) });
     for (let w = edged.i0; w <= edged.i1; w += 1) taken.get(t.take).add(w);
     chosen[i] = edged;
   });
-  // What he should hear before he approves: the kept telling changes what the line says, he put it right just after it, or a
-  // later telling of it says something else. { kind: 'added' | 'missing' | 'after', text, other?: { take, start, end } }.
+  // What he should hear before he approves: the kept telling changes what the line says, words right beside it that turn it
+  // are cut, or a later telling of it says something else. { kind: 'added' | 'missing' | 'cut', text, other?: { take, start, end } }.
   const takeAt = new Map(takes.map((tk, n) => [tk.id, n]));
   const isLater = (a, b) => (a.take === b.take ? a.start >= b.end - 0.05 : takeAt.get(a.take) > takeAt.get(b.take));
   const checkOf = (t, i) => {
     // Read again: the words taken in at its edges (withEdges) are in the video too.
     const here = changeIn(t, lines[i], wordsOf.get(t.take));
     if (here) return here;
-    const after = changeAfter(t, lines[i], wordsOf.get(t.take), taken.get(t.take), FILLERS);
-    if (after) return after;
-    const other = usable[i].filter((o) => o.change && isLater(o, t)).reduce((last, o) => (last && isLater(last, o) ? last : o), null);
+    const held = { has: (w) => taken.get(t.take).has(w) || holders.get(t.take).has(w) };
+    const cut = t.pairs.length ? cutBeside(t, lines[i], wordsOf.get(t.take), held, FILLERS) : null;
+    if (cut) return cut;
+    // A later telling with its number not heard is only a worse one; with another number or a "no" it may be his second thought.
+    const says = (o) => o.change && !(o.change.kind === 'missing' && isNumberWord(o.change.text.split(' ')[0]));
+    const other = usable[i].filter((o) => says(o) && isLater(o, t)).reduce((last, o) => (last && isLater(last, o) ? last : o), null);
     return other ? { ...other.change, other: { take: other.take, start: other.start, end: other.end } } : null;
   };
   const planLines = lines.map((line, i) => {

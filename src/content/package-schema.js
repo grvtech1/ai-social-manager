@@ -165,9 +165,9 @@ const storyLineSchema = z.object({
   coverage: z.number().min(0).max(1).optional(),
   why: z.string().max(200),
   decision: z.enum(['leave', 'drop']).optional(),
-  // Words that change what the line says (src/edit/meaning.js), for him to hear: added, missing, or said just after it.
+  // Words that change what the line says (src/edit/meaning.js), for him to hear: added, missing, or said right beside it and cut.
   check: z.object({
-    kind: z.enum(['added', 'missing', 'after']), text: z.string().max(200),
+    kind: z.enum(['added', 'missing', 'cut']), text: z.string().max(200),
     other: z.object({ takeId: z.string().max(60), start: z.number().min(0), end: z.number().min(0) }).optional(), // in this later telling, not the one used
   }).optional(),
 });

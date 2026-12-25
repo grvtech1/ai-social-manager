@@ -51,7 +51,7 @@ test('another number at the script\'s place is named; the same number said anoth
 
 test('a number changed inside a longer one is named: "tees hazaar" for 20 hazaar; one the recogniser wrote in letters is not', () => {
   const SCRIPT = 'Teen din mein 20 hazaar log aaye.';
-  assert.deepEqual(plan(SCRIPT, say('teen din mein tees hazaar log aaye', 1)).lines[0].check, { kind: 'added', text: 'tees' });
+  assert.deepEqual(plan(SCRIPT, say('teen din mein tees hazaar log aaye', 1)).lines[0].check, { kind: 'added', text: 'tees hazaar' });
   assert.equal(plan(SCRIPT, say('teen din mein bees hazaar log aaye', 1)).lines[0].check, undefined);
   assert.equal(plan('24 December ko launch hua tha.', say('chaubees December ko launch hua tha', 1)).lines[0].check, undefined);
 });
@@ -97,6 +97,10 @@ test('the script\'s own "nahi" not said is named, and a telling that says it is 
   assert.equal(plan(NOT_FREE, say('ye naya feature sabke liye free nai hai', 1)).lines[0].check, undefined);
 });
 
+test('a later telling with its number not heard is only a worse one: not named', () => {
+  assert.equal(plan(PRICE, [...say('iska daam sirf 500 rupaye hai', 1), ...say('iska daam sirf rupaye hai', 9)]).lines[0].check, undefined);
+});
+
 test('"yahi" is not "nahi": two words that sound alike but turn the meaning are not one word', () => {
   assert.equal(plan('Yahi naya feature sabke liye free hai.', say('nahi naya feature sabke liye free hai', 1)).lines[0].check.kind, 'added');
 });
@@ -104,9 +108,9 @@ test('"yahi" is not "nahi": two words that sound alike but turn the meaning are 
 test('a correction he said right after the line is named: the cut takes it out of the video', () => {
   const words = [...say('iska daam sirf 500 rupaye hai nahi 900 rupaye hai', 1), ...say('ye offer aaj raat tak hi chalega', 5.2)];
   const p = plan([PRICE, 'Ye offer aaj raat tak hi chalega.'], words);
-  assert.deepEqual([p.lines[0].check.kind, p.lines[0].check.text], ['after', 'nahi 900 rupaye hai']);
+  assert.deepEqual([p.lines[0].check.kind, p.lines[0].check.text], ['cut', 'nahi 900 rupaye hai']);
   // The same at the end of a take, and never for the noise of a retake.
-  assert.equal(plan(PRICE, say('iska daam sirf 500 rupaye hai nahi 900 rupaye hai', 1)).lines[0].check.kind, 'after');
+  assert.equal(plan(PRICE, say('iska daam sirf 500 rupaye hai nahi 900 rupaye hai', 1)).lines[0].check.kind, 'cut');
   assert.equal(plan(PRICE, say('iska daam sirf 500 rupaye hai nahi nahi dobara', 1)).lines[0].check, undefined);
   assert.equal(p.lines[1].check, undefined);
 });
@@ -129,4 +133,63 @@ test('the saved plan carries it, and its schema keeps it', () => {
   const p = storyPlan({ scenes: [{ id: 's1', narration: FREE }], takes: [{ id: 'A', words: [...say('ye naya feature sabke liye free hai', 1), ...say('ye naya feature sabke liye free nahi hai', 9)] }] });
   assert.deepEqual([p.lines[0].check.kind, p.lines[0].check.other.takeId, p.lines[0].check.other.take], ['added', 'A', undefined]);
   assert.deepEqual(takePlanSchema.parse(p).lines[0].check, p.lines[0].check);
+});
+
+/** Chunks said one after the other, a short breath between them. */
+const chunks = (list) => list.reduce((out, c) => [...out, ...say(c, out.length ? out.at(-1).end + 0.3 : 1)], []);
+const checksOf = (script, said) => plan(script, chunks(said)).lines.map((l) => l.check).filter(Boolean);
+
+test('what turns a line is named wherever he said it: inside it, right beside it, in another unit or order', () => {
+  for (const [script, said] of [
+    [[FREE], ['aisa bilkul nahi hai ki ye naya feature sabke liye free hai']],
+    [[FREE], ['ye naya feature sabke liye free hai bilkul nahi']],
+    [[FREE, 'Aaj hi try karo aap sab log.'], ['ye naya feature sabke liye free hai nahi free nahi', 'aaj hi try karo aap sab log']],
+    [[PRICE], ['iska daam sirf 500 rupaye hai sorry 900 rupaye']],
+    [['OTP kisi ko batana hai aapko.'], ['otp kisi ko bilkul na batana hai aapko']],
+    [[FREE], ['ये नया feature सबके लिए free है ही नहीं']],
+    [['Ye app sabke liye free hai.', 'Isme ads hain kaafi saare.'], ['ye app sabke liye free hai bilkul nahi', 'isme ads hain kaafi saare']],
+    [['10 lakh log ise use karte hain.'], ['10 crore log ise use karte hain']],
+    [['1 lakh log ise use karte hain.'], ['do lakh log ise use karte hain']],
+    [['Isme sirf do minute lagte hain.'], ['isme sirf ek minute lagte hain']],
+    [['It takes only five days to finish.'], ['it takes only ten days to finish']],
+    [['Iska daam ab ho gaya hai.'], ['iska daam ab aadha ho gaya hai']],
+    [['Iska kharcha ab lagega aapko.'], ['iska kharcha ab dugna lagega aapko']],
+    [[PRICE], ['iska daam sirf 500 dollar hai']],
+    [['Isme 5 se 10 minute lagte hain.'], ['isme 10 minute lagte hain']],
+    [['Pehle 500 tha ab 100 rupaye hai.'], ['pehle 100 tha ab 500 rupaye hai']],
+  ]) assert.equal(checksOf(script, said).length, 1, said.join(' / '));
+});
+
+test('no line is named for the same number said another way, a retake, the next line, or a sentence of his own', () => {
+  for (const [script, said] of [
+    [['Ye tool abhi bilkul free hai.', '2 minute ka kaam hai.'], ['ye tool abhi bilkul free hai', '2 minute ka kaam hai', '2 minute ka kaam hai']],
+    [['Ye app sabse aage hai.', 'Iska naya plan ab sasta sirf 99 rupaye hai.'], ['ye app sabse aage hai', 'iska naya plan ab', 'iska naya plan ab sasta sirf 99 rupaye hai']],
+    [['5000 log aaye the wahan.'], ['paanch hazaar log aaye the wahan']],
+    [['2026 me ye sab badal jayega.'], ['do hazaar chhabbis me ye sab badal jayega']],
+    [['GPT 5.6 aa gaya hai aaj.'], ['gpt 5 point 6 aa gaya hai aaj']],
+    [['GPT 5.6 aa gaya hai aaj.'], ['gpt paanch point chhe aa gaya hai aaj']],
+    [['GPT 5.6 aa gaya hai aaj.'], ['gpt 5 6 aa gaya hai aaj']],
+    [['2026 me ye sab badal jayega.'], ['twenty 26 me ye sab badal jayega']],
+    [['Ye sab 2026 me badal jayega.'], ['ye sab 20 26 me badal jayega']],
+    [['Call karo 9876543210 par abhi.'], ['call karo 98765 43210 par abhi']],
+    [['Iska daam 1,999 rupaye hai abhi.'], ['iska daam unnis sau ninyanve rupaye hai abhi']],
+    [['Pehli galti ye hai dosto.'], ['pehli galti 1 ye hai dosto']],
+    [['Aakhri tarika sabse aasan hai.'], ['aakhri tarika number 3 sabse aasan hai']],
+    [[FREE], ['ye naya feature sabke liye free hai aur mere dost ko ab tak pata nahi tha']],
+    [[PRICE], ['iska daam sirf 500 rupaye hai aur 2 minute me ho jata hai']],
+    [[FREE], ['nahi nahi ruko', 'ye naya feature sabke liye free hai']],
+    [[FREE], ['ye naya feature sabke liye free hai na']],
+  ]) assert.deepEqual(checksOf(script, said), [], said.join(' / '));
+});
+
+test('a number is kept whole at the start of a line', () => {
+  for (const [script, said] of [['5000 log aaye the wahan.', 'paanch hazaar log aaye the wahan'], ['GPT 5.6 aa gaya hai aaj.', 'gpt 5 point 6 aa gaya hai aaj'], ['2026 me ye sab badal jayega.', 'do hazaar chhabbis me ye sab badal jayega'], ['2026 me ye sab badal jayega.', 'twenty 26 me ye sab badal jayega']]) { // hinglish-ok: words he says
+    const words = say(said, 1);
+    assert.equal(heardIn(plan(script, words), words), said);
+  }
+});
+
+test('a telling he broke off at its "nahi" is not used while another take has the whole line', () => {
+  const p = plan(FREE, [say('ye naya feature sabke liye free nahi', 1), say('ye naya feature sabke liye free hai', 1)]);
+  assert.deepEqual([p.lines[0].take, p.lines[0].check], ['T2', undefined]);
 });

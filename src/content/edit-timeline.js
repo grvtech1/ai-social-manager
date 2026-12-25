@@ -78,17 +78,18 @@ function mapPlan(pkg,original,left,right,boundary,context) {
     const range=explicit ?? old;
     let source=null;
     if(range.takeId && Number.isFinite(range.start) && Number.isFinite(range.end)) {
-      if(cueWords(target.text)===cueWords(old.text))source={takeId:range.takeId,start:range.start,end:range.end,coverage:old.coverage};
+      if(cueWords(target.text)===cueWords(old.text))source={takeId:range.takeId,start:range.start,end:range.end,coverage:old.coverage,...(old.check ? {check:old.check} : {})};
       else {
         const take=context.takeSources?.find(t=>t.id===range.takeId);
         const selected=(take?.words ?? []).filter(w=>w.start>=range.start-0.001 && w.end<=range.end+0.001);
         if(!selected.length || selected.some(w=>w.est))throw invalid('A split inside a spoken line needs its measured source words');
         const candidate=chooseStoryFromTranscripts([{...target,tokens:tokensOf(target.text)}],[{id:range.takeId,words:selected}],tokensOf).lines[0];
         if(candidate?.status!=='kept' || !(candidate.end>candidate.start) || candidate.coverage<0.85)throw invalid('The selected take cannot locate both parts of this split precisely; choose another word boundary');
-        source={takeId:range.takeId,start:candidate.start,end:candidate.end,coverage:candidate.coverage};
+        source={takeId:range.takeId,start:candidate.start,end:candidate.end,coverage:candidate.coverage,...(candidate.check ? {check:candidate.check} : {})};
       }
     } else if(old.status==='kept')throw invalid('The chosen source range is missing; choose the takes again before splitting');
-    mapped.push({...old,...(source ?? {}),id:target.id,sceneId:target.sceneId,text:target.text});
+    const {check,...kept}=old; // the note belongs to the words of this part, not to the whole line it came from
+    mapped.push({...kept,...(source ?? {}),id:target.id,sceneId:target.sceneId,text:target.text});
     if(source)choices.push({lineId:target.id,takeId:source.takeId,start:source.start,end:source.end});
   }
   for(let i=1;i<mapped.length;i++) {

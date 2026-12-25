@@ -193,7 +193,7 @@ export function applyEditorCommand(project, input, context = {}) {
       const candidate = chooseStoryFromTranscripts([{...target,tokens:tokensOf(target.text)}],[{id:command.takeId,words:selected}],tokensOf).lines[0];
       if (candidate?.status !== 'kept' || !(candidate.end > candidate.start)) throw invalid('These source words do not contain this line; choose its complete telling');
       p.lineChoices = [...(p.lineChoices ?? []).filter(c => c.lineId !== target.id),{lineId:target.id,takeId:command.takeId,start:candidate.start,end:candidate.end}];
-      p.lines = p.lines.map(l => l.id === target.id ? {...l,takeId:command.takeId,start:candidate.start,end:candidate.end,coverage:candidate.coverage,why:'Chosen in the editor',...(l.status === 'missing' ? {status:'kept'} : {})} : l);
+      p.lines = p.lines.map(({check,...l}) => l.id !== target.id ? {...l,...(check ? {check} : {})} : {...l,...(candidate.check ? {check:candidate.check} : {}),takeId:command.takeId,start:candidate.start,end:candidate.end,coverage:candidate.coverage,why:'Chosen in the editor',...(l.status === 'missing' ? {status:'kept'} : {})});
       p.pieces = [];
       const first = p.lines.find(l => l.sceneId === target.sceneId && l.status === 'kept');
       if (first) p.points = p.points.map(pt => pt.sceneId === target.sceneId ? {...pt,takeId:first.takeId,start:first.start,end:first.end} : pt);
