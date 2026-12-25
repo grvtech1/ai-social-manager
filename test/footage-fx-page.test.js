@@ -2,6 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { PAGE_RULES, pageLayout } from '../src/footage-fx/core/page-layout.js';
+import { strokesAt } from '../src/footage-fx/blocks/marker.js';
 import { markSegments } from '../src/footage-fx/core/marks.js';
 import { onScreen, pageAt } from '../src/footage-fx/blocks/page.js';
 import { planFootage } from '../src/footage-fx/index.js';
@@ -208,4 +209,64 @@ test('a passage at the very top of the page does not leave the upper desk bare',
   const [part] = planFootage({ clip: video, words: WORDS_SAID, effects: [use('p', 'page', 10, 17, { page: ON_PAGE.page, box })] }).parts;
   const { backSize, backPose } = pageAt(part.scene.page, 0);
   assert.ok(backPose.y - backSize.h / 2 <= 221 && backPose.y + backSize.h / 2 >= 1419, `${backPose.y} +/- ${backSize.h / 2}`);
+});
+
+/** Where the four corners of the page behind are on screen, on frame k of the part. */
+const behindCorners = (page, k) => {
+  const { backSize, backPose } = pageAt(page, k);
+  return [[0, 0], [backSize.w, 0], [0, backSize.h], [backSize.w, backSize.h]].map((c) => onScreen(backSize, backPose, c)[1]);
+};
+
+test('a page with rows enough runs past the top and the bottom of the frame on every frame, wherever the passage is', () => {
+  const size = { width: 390, height: 2400 };
+  for (const y of [56, 1100, 2250]) {
+    const tall = passageOf([[3, 90], [3, 90]], { x: 30, y, h: 18, pitch: 27, gap: 6 });
+    const [part] = planFootage({ clip: video, words: WORDS_SAID, effects: [use('p', 'page', 10, 17, { page: { ref: 'long', ...size }, box: tall }, { tilt: 1, push: 1 })] }).parts;
+    for (const k of [0, Math.floor(part.scene.page.frames / 2), part.scene.page.frames - 1]) {
+      const [a, b, c, d] = behindCorners(part.scene.page, k);
+      assert.ok(a < 0 && b < 0 && c > 1920 && d > 1920, `passage at ${y}, frame ${k}: ${[a, b, c, d].map(Math.round)}`);
+    }
+  }
+});
+
+test('the close-up comes closer by three to four percent over its whole hold, evenly', () => {
+  const [part] = planFootage({ clip: video, words: WORDS_SAID, effects: [onPage] }).parts;
+  const { page } = part.scene;
+  const zoom = (k) => pageAt(page, page.at + k).pose.zoom;
+  const total = zoom(page.frames - 1) - 1;
+  assert.ok(total >= 0.03 && total <= 0.042, `${total}`);
+  const steps = Array.from({ length: page.frames - 1 }, (_, k) => zoom(k + 1) - zoom(k));
+  assert.ok(Math.max(...steps) - Math.min(...steps) < 1e-9, 'the same step on every frame, none bigger at the end');
+});
+
+const long = [{ x: 60, y: 500, w: 260, h: 50 }, { x: 332, y: 500, w: 250, h: 50 }, { x: 594, y: 500, w: 260, h: 50 }];
+const strokeFrames = (segments) => segments.reduce((sum, s) => sum + s.frames, 0);
+
+test('a stroke takes as long as a hand needs for its length, not as long as the word is said', () => {
+  const quickWord = [{ start: 300, end: 303 }];
+  const steady = markSegments({ boxes: long, words: quickWord, startFrame: 290, step: 18, stroke: 'under' });
+  assert.ok(strokeFrames(steady) >= 14 && strokeFrames(steady) <= 18, `${strokeFrames(steady)}`);
+  const short = markSegments({ boxes: long.slice(0, 1), words: quickWord, startFrame: 290, step: 18, stroke: 'under' });
+  assert.ok(strokeFrames(short) >= 6 && strokeFrames(short) <= 10, `${strokeFrames(short)}`);
+  const quick = markSegments({ boxes: long, words: quickWord, startFrame: 290, step: 9, stroke: 'under' });
+  assert.ok(strokeFrames(quick) <= 9 && strokeFrames(quick) >= 6, `${strokeFrames(quick)}`);
+});
+
+test('a word said before the stroke under the last one is done waits for the hand', () => {
+  const words = [{ start: 300, end: 304 }, { start: 305, end: 309 }];
+  const [first, second] = markSegments({ boxes: long.slice(0, 2), words, startFrame: 290, step: 18, stroke: 'under' });
+  assert.equal(first.at, 10);
+  assert.ok(first.at + first.frames > 15, 'the case: still drawing when the second word starts');
+  assert.equal(second.at, first.at + first.frames);
+});
+
+test('the hand starts slowly and ends quickly, and the stroke is on the paper on its first frame', () => {
+  const segments = markSegments({ boxes: long, words: [{ start: 300, end: 303 }], startFrame: 290, step: 18, stroke: 'under' });
+  const [s] = segments;
+  const marks = [{ colour: '#C0342B', stroke: 'under', segments }];
+  const width = (i) => strokesAt(marks, s.at + i).rects[2];
+  assert.ok(width(0) > 0);
+  assert.ok(width(Math.floor(s.frames / 2) - 1) < s.w * 0.42, 'under half way at half time');
+  assert.ok(width(s.frames - 1) - width(s.frames - 2) > 3 * (width(1) - width(0)));
+  assert.ok(Math.abs(width(s.frames - 1) - s.w) < 0.01);
 });
