@@ -68,7 +68,7 @@
 .rv-seen { position: relative; }
 .rv-page > .rv-seen { margin-top: 16px; }
 .seen-live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.seen-none summary { padding: 9px 0; cursor: pointer; color: var(--ink2); line-height: 1.5; }
+.seen-none summary { min-height: 44px; padding: 10px 0; cursor: pointer; color: var(--ink2); line-height: 1.5; }
 .seen-h { color: var(--ink); }
 .seen-sum { font-size: var(--fs-help); color: var(--ink2); margin: -4px 0 4px; }
 .seen-quiet { font-size: var(--fs-help); color: var(--muted); margin-top: 8px; }
