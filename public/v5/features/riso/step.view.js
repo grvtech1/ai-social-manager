@@ -12,7 +12,7 @@ const off = (busy) => (busy ? html` disabled aria-busy="true"` : '');
 const fold = (key, label, body) => html`<details class="rd-fold" data-fold="${key}"><summary>${label}</summary>${body}</details>`;
 
 /** The sheet of one drawing a line. */
-export const drawings = (stepId, alt) => html`<a class="rd-proof" href="${sheetUrl(stepId)}" target="_blank" rel="noopener"><img src="${sheetUrl(stepId)}" alt="${alt}" loading="lazy" decoding="async"></a>`;
+export const drawings = (stepId, alt) => html`<a class="rd-proof" href="${sheetUrl(stepId)}" target="_blank" rel="noopener"><img src="${sheetUrl(stepId)}" alt="${alt}" decoding="async"></a>`;
 
 const main = (act, label, busy) => html`<button type="button" class="btn y" data-act="${act}" data-focus="main"${off(busy)}>${label}</button>`;
 
@@ -49,6 +49,17 @@ const localView = (ctx) => (ctx.laptop ? fold('local', R.local.summary, html`<di
 <input id="rd-local" data-local data-focus="local" autocomplete="off" spellcheck="false" maxlength="64"><p class="rd-small">${R.local.help}</p>
 <button type="button" class="btn" data-act="local" data-focus="local-go"${off(ctx.ui.busy)}>${R.local.button}</button></div>`) : '');
 
+/** The finished video, or on a phone the word that it plays on the laptop. */
+function playerOf(ctx) {
+  const render = ctx.facts.renderNow;
+  if (render?.status !== 'done') return '';
+  return ctx.laptop
+    ? html`<div class="rd-screen"><video controls preload="metadata" playsinline src="${videoUrl(render.id)}" aria-label="${R.videoLabel}"></video></div>`
+    : html`<p class="rd-small">${R.videoPhone}</p>`;
+}
+
+// What he has to look at sits with the step it belongs to, and a newer picture takes the older one's place: so the next button stays
+// on the first screen however far the reel has grown.
 const BODY = Object.freeze({
   script(row, ctx) {
     const scenes = ctx.video?.version?.package?.scenes ?? [];
@@ -59,7 +70,7 @@ const BODY = Object.freeze({
     const step = ctx.facts.guess;
     const picture = step?.status === 'done' ? drawings(step.id, R.guessAlt) : '';
     if (row.state === 'now') return nowView(ctx.next, ctx, picture);
-    return picture;
+    return ctx.facts.pictures ? '' : picture;
   },
   voice(row, ctx) {
     const ask = ctx.ui.ask && ctx.laptop ? askView(ctx.ui.ask, ctx.ui.busy) : '';
@@ -90,24 +101,20 @@ ${shown ? html`${changed ? html`<p class="rd-say">${R.useChanged}</p><div class=
     const step = ctx.facts.pictures;
     const picture = step && ['done', 'accepted'].includes(step.status) ? drawings(step.id, R.picturesAlt) : '';
     if (row.state === 'now') return nowView(ctx.next, ctx, picture);
-    return row.state === 'done' ? picture : '';
+    return row.state === 'done' && !ctx.facts.passed ? picture : '';
   },
   video(row, ctx) {
-    const render = ctx.facts.renderNow;
-    const shown = render?.status === 'done' && (ctx.facts.passed || row.state === 'now');
-    const player = !shown ? '' : ctx.laptop
-      ? html`<div class="rd-screen"><video controls preload="metadata" playsinline src="${videoUrl(render.id)}" aria-label="${R.videoLabel}"></video></div>`
-      : html`<p class="rd-small">${R.videoPhone}</p>`;
-    if (row.state === 'now') return nowView(ctx.next, ctx, player);
+    if (row.state === 'now') return nowView(ctx.next, ctx, playerOf(ctx));
     const again = ctx.laptop && ctx.facts.passed && !ctx.facts.sent && !ctx.next.kind.startsWith('work')
       ? html`<button type="button" class="link" data-act="render" data-focus="render-again"${off(ctx.ui.busy)}>${R.videoAgain}</button>` : '';
-    return row.state === 'done' ? html`${player}${again}` : '';
+    return row.state === 'done' ? again : '';
   },
   send(row, ctx) {
     if (row.state === 'later') return '';
     const { next } = ctx;
     const stamp = next.kind === 'done' ? html`<span class="rd-stamp">${R.listSent}</span>` : '';
-    return html`${stamp}${nowView(next, ctx, guardsView(next.guards))}`;
+    // A video that passed its check is watched here, under the button that sends it.
+    return html`${stamp}${nowView(next, ctx, html`${guardsView(next.guards)}${ctx.facts.passed ? playerOf(ctx) : ''}`)}`;
   },
 });
 

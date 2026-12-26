@@ -73,8 +73,10 @@
 .rd-row.is-now .rd-proof { width: 100%; margin-top: 18px; padding: 10px; transform: rotate(-.2deg); }
 .rd-screen { width: 260px; max-width: 100%; margin: 8px 0; padding: 8px; background: #fff; box-shadow: var(--sh); }
 .rd-screen video { display: block; width: 100%; aspect-ratio: 9 / 16; background: var(--well); }
+.rd-row.is-done .rd-proof { width: 104px; padding: 4px; }
 .rd-row.is-done .rd-screen { width: 190px; }
-.rd-row.is-done .rd-body > .rd-screen + .link { align-self: end; }
+/* A picture's baseline is its foot: without this the words of a finished row sink to the bottom of its drawing. */
+.rd-row.is-done .rd-proof, .rd-row.is-done .rd-screen { align-self: flex-start; }
 
 /* at work: two inks running, pink and blue */
 .rd-crank { display: block; width: 260px; max-width: 100%; height: 12px; margin-top: 16px; background: repeating-linear-gradient(115deg, var(--pink) 0 10px, var(--card) 10px 14px, var(--blue) 14px 24px, var(--card) 24px 28px); animation: rd-run 1.1s linear infinite; }
@@ -134,9 +136,11 @@
   .rd-sheet-wrap::before { left: -20px; }
   .rd-sheet-wrap::after { right: -20px; }
   .rd-row { grid-template-columns: minmax(0, 1fr); gap: 4px; }
-  .rd-row.is-done .rd-body { padding-left: 22px; }
+  .rd-row.is-done { grid-template-columns: auto minmax(0, 1fr); gap: 2px 12px; padding: 1px 0; }
+  .rd-row.is-done .rd-done { display: none; } /* the tick says it: on a narrow window the next button must stay on the first screen */
   .rd-row.is-later { grid-template-columns: auto minmax(0, 1fr); gap: 14px; }
-  .rd-row.is-now { padding: 20px 0 22px; }
+  .rd-row.is-now { padding: 12px 0 22px; }
+  .rd-row.is-now .rd-say { font-size: 16px; }
   .rd-row.is-now .rd-name { font-size: 25px; }
   .rd-say { font-size: 17px; }
   .rd-tks.others { padding-left: 0; }
