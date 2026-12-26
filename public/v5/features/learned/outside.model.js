@@ -18,7 +18,7 @@ function entry(link, now) {
     id: link.id,
     platform: own(L.platform, link.platform) ?? link.platform,
     title: link.title || link.url,
-    url: String(link.url ?? '').startsWith('https://') ? link.url : null,
+    url: /^https:\/\//.test(String(link.url ?? '')) ? link.url : null,
     posted: dayText(link.publishedAt),
     numbers: numbers(link, now),
     unavailable: [...new Set((link.unavailable ?? []).map((u) => u.reason).filter(Boolean))].slice(0, 3),
