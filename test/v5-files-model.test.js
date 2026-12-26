@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { addressOf, canSayLooked, dayText, elsewhereLink, lengthText, previewOf, usedRows, usedText, viewOfAddress, withItem, withMore } from '../public/v5/features/files/files.model.js';
-import { MAX_BYTES, fileProblem, kindsOf, paramsOf, pastedName, problemsOf } from '../public/v5/features/files/add.model.js';
+import { MAX_BYTES, fileProblem, kindsOf, paramsOf, pastedName, problemsOf, sizeText } from '../public/v5/features/files/add.model.js';
 import { filesApi } from '../public/v5/features/files/files.api.js';
 
 const file = (name, size = 1000) => ({ name, size, type: '' });
@@ -99,6 +99,7 @@ test('an AI clip needs its tool and the rules tick; music needs a place', () => 
 });
 
 test('a pasted picture gets a name that says when', () => {
+  assert.deepEqual([sizeText(40), sizeText(52_300), sizeText(2_400_000), sizeText(25e6)], ['1 KB', '52 KB', '2.4 MB', '25 MB']);
   assert.equal(pastedName('image/png', new Date(2026, 11, 27, 9, 5, 7)), 'pasted picture 2026-12-27 09.05.07.png');
   assert.match(pastedName('image/jpeg', new Date(2026, 0, 1)), /\.jpg$/);
 });

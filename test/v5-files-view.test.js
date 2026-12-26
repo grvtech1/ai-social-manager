@@ -17,7 +17,7 @@ test('each kind is drawn as its own shape', () => {
   const shapes = { takes: 'tape', screens: 'screen', pictures: 'photo', pages: 'page', clips: 'film', music: 'cassette' };
   for (const group of GROUP_ORDER) {
     const out = str(drawerView(one(group, [item()]), { kind: group, q: '' }));
-    assert.match(out, new RegExp(`class="fl-item ${shapes[group]}"`), group);
+    assert.match(out, new RegExp(`class="fl-item ${shapes[group]} is-image"`), group);
     assert.match(out, /Blue kettle\.png/);
     assert.match(out, /not used yet/);
     assert.doesNotMatch(out, /style=/);
@@ -26,7 +26,7 @@ test('each kind is drawn as its own shape', () => {
 
 test('a missing file and a file not looked at are stamped', () => {
   const gone = str(drawerView(one('pictures', [item({ missing: true, url: null })]), { kind: '', q: '' }));
-  assert.match(gone, /fl-item photo gone/);
+  assert.match(gone, /fl-item photo is-image gone/);
   assert.match(gone, /Missing/);
   assert.doesNotMatch(gone, /<img/);
   assert.match(str(drawerView(one('music', [item({ kind: 'music', missing: true, url: null })]), { kind: '', q: '' })), /fl-stamp bad">Missing/);

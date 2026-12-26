@@ -110,7 +110,7 @@ export const FILES = Object.freeze({
     goOn: 'Go on with the others',
     takes: 'Your takes and your voice are added on the Record screen of a video.',
     dropHere: 'Let go to add it',
-    size: '{name}, {size} MB',
+    size: '{name}, {size}',
     queue: 'File {i} of {n}',
     pasted: 'pasted picture {when}.png',
     kind: 'What is it?',

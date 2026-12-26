@@ -50,7 +50,7 @@ export function thingView(item, group, now) {
   const shape = SHAPE[group];
   const titled = shape !== 'tape' && shape !== 'cassette';
   const meta = [dayText(item.addedAt, now), lengthText(item.seconds), usedText(item.usedIn)].filter(Boolean).join(' · ');
-  return html`<li class="fl-item ${shape}${item.missing ? ' gone' : ''}"><button type="button" class="fl-thing" data-open="${item.id}" data-focus="file:${item.id}" aria-haspopup="dialog">
+  return html`<li class="fl-item ${shape} is-${item.kind}${item.missing ? ' gone' : ''}"><button type="button" class="fl-thing" data-open="${item.id}" data-focus="file:${item.id}" aria-haspopup="dialog">
 <span class="sr">${kindName(item)}: </span><span class="fl-shape">${SHAPES[shape](item)}</span>${titled ? html`<span class="fl-name">${nameOf(item)}</span>` : ''}<span class="fl-meta">${meta}</span>${stamps(item, shape)}</button></li>`;
 }
 

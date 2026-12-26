@@ -16,6 +16,7 @@ export const RIGHTS = Object.freeze(['owned', 'cc', 'licensed']);
 export const extensionOf = (name) => String(name ?? '').toLowerCase().split('.').pop();
 export const kindsOf = (name) => KINDS_OF[extensionOf(name)] ?? [];
 export const megabytes = (bytes) => (bytes / 1e6).toFixed(bytes < 1e7 ? 1 : 0);
+export const sizeText = (bytes) => (bytes < 1e6 ? `${Math.max(1, Math.round(bytes / 1e3))} KB` : `${megabytes(bytes)} MB`);
 export const previewKind = (name) => ({ screenshot: 'image', screen_recording: 'video', music: 'audio' })[kindsOf(name)[0]] ?? '';
 
 /** Why a chosen file cannot be added at all, or '' when it can. */

@@ -3,7 +3,7 @@
 import { html } from '../../core/html.js';
 import { fmt } from '../../strings/en.js';
 import { FILES as F } from '../../strings/en.files.js';
-import { kindsOf, megabytes, previewKind } from './add.model.js';
+import { kindsOf, previewKind, sizeText } from './add.model.js';
 
 const A = F.adding;
 
@@ -26,7 +26,7 @@ export function addFormView({ file, pasted = false }, src, { i = 1, n = 1 } = {}
   return html`<form class="fl-form" novalidate>
 <div class="fl-dhead"><h2 id="fl-ah">${A.title}</h2>${n > 1 ? html`<span class="fl-queue">${fmt(A.queue, { i, n })}</span>` : ''}</div>
 <p class="fl-stays">${A.stays}</p>
-<div class="fl-dmain"><div class="fl-preview">${preview(file, src)}<p class="fl-help">${fmt(A.size, { name: file.name, size: megabytes(file.size) })}</p></div>
+<div class="fl-dmain"><div class="fl-preview">${preview(file, src)}<p class="fl-help">${fmt(A.size, { name: file.name, size: sizeText(file.size) })}</p></div>
 <div>
 <fieldset data-group="kind"><legend>${A.kind}</legend>${kinds.map((kind) => radio('kind', kind, A.kinds[kind], kind === chosen))}${problem('kind')}</fieldset>
 <fieldset data-group="rights"><legend>${A.whose}</legend>${radio('rights', 'owned', A.whoseOwn)}${radio('rights', 'cc', A.whoseFree)}${radio('rights', 'licensed', A.whoseMay)}${problem('rights')}

@@ -57,6 +57,13 @@ export function createAdder({ page, dialog, calls, say, added, doc = document, w
     for (const name of ['license', 'credit', 'generator']) form.querySelector(`input[name="${name}"]`).setAttribute('aria-invalid', String(Boolean(problems[name])));
   }
 
+  /** A warning goes as soon as what it asked for is there. New ones wait for the next press on "Add". */
+  function settle(form) {
+    const now = problemsOf(valuesOf(form), queue[0].file);
+    const shown = [...form.querySelectorAll('[data-problem]')].filter((line) => !line.hidden).map((line) => line.dataset.problem);
+    showProblems(form, Object.fromEntries(shown.filter((name) => now[name]).map((name) => [name, now[name]])));
+  }
+
   function next() {
     release();
     if (!queue.length) { close(); return; }
@@ -146,7 +153,8 @@ export function createAdder({ page, dialog, calls, say, added, doc = document, w
   }
 
   dialog.addEventListener('submit', (ev) => { ev.preventDefault(); send(ev.target); });
-  dialog.addEventListener('change', (ev) => { const form = ev.target.closest('form'); if (form) showFields(form); });
+  dialog.addEventListener('change', (ev) => { const form = ev.target.closest('form'); if (form) { showFields(form); settle(form); } });
+  dialog.addEventListener('input', (ev) => { const form = ev.target.closest('form'); if (form) settle(form); });
   dialog.addEventListener('click', (ev) => {
     if (sending) return;
     if (ev.target.closest('[data-again]')) { close(); choose(); } else if (ev.target.closest('[data-skip]')) { queue = queue.slice(1); next(); }
