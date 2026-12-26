@@ -96,23 +96,28 @@ export const paidWrong = (pkg, on = EVERY) => {
 const tagWords = (n) => (n === 0 ? BG.sum.noTags : n === 1 ? BG.sum.oneTag : fmt(BG.sum.manyTags, { n }));
 
 /** { lines, warnings }: the closed slip, made from the saved values alone. on = platformsOf(). */
-export function summary(pkg, on) {
+export function summary(pkg, on, sent = []) {
   const s = savedDetails(pkg);
   const facts = aiFacts(pkg);
-  const meta = listNames(on.meta);
+  // a platform that already has the video was told what it was told: its saved values are not said as if it had them
+  const there = [on.youtube && 'youtube', ...on.meta].filter((k) => k && sent.includes(k));
+  const youtube = on.youtube && !there.includes('youtube');
+  const metaKeys = on.meta.filter((k) => !there.includes(k));
+  const meta = listNames(metaKeys);
   const { stray } = paidState(pkg, on);
   const lines = [
-    on.youtube && fmt(BG.sum.yt, { tags: tagWords(s.tags.length), flag: s.yt ? BG.sum.ytOn : BG.sum.ytOff }),
-    on.meta.length > 0 && fmt(s.meta ? BG.sum.metaOn : BG.sum.metaOff, { names: meta }),
+    there.length > 0 && fmt(there.length > 1 ? BG.sum.hasMany : BG.sum.hasOne, { names: listNames(there) }),
+    youtube && fmt(BG.sum.yt, { tags: tagWords(s.tags.length), flag: s.yt ? BG.sum.ytOn : BG.sum.ytOff }),
+    metaKeys.length > 0 && fmt(s.meta ? BG.sum.metaOn : BG.sum.metaOff, { names: meta }),
     s.partner ? fmt(BG.sum.partner, { name: s.partner }) : stray === null && BG.sum.noPartner,
     stray !== null && fmt(s.partner ? BG.sum.strayToo : BG.sum.stray, { line: `${PAID}${stray}` }),
   ].filter(Boolean);
-  const missing = (on.youtube && !s.yt) || (on.meta.length > 0 && !s.meta);
-  const notTold = on.meta.length > 0 && !s.meta && facts.parts.length > 0;
+  const missing = (youtube && !s.yt) || (metaKeys.length > 0 && !s.meta);
+  const notTold = metaKeys.length > 0 && !s.meta && facts.parts.length > 0;
   const warnings = [
     facts.forced && missing && fmt(BG.warn.forced, { what: whatOf(facts) }),
-    !facts.forced && notTold && fmt(on.meta.length > 1 ? BG.warn.metaMissingMany : BG.warn.metaMissingOne, { what: whatOf(facts), names: meta }),
-    paidMissing(pkg, on) && BG.warn.noLine,
+    !facts.forced && notTold && fmt(metaKeys.length > 1 ? BG.warn.metaMissingMany : BG.warn.metaMissingOne, { what: whatOf(facts), names: meta }),
+    paidMissing(pkg, { youtube, meta: metaKeys }) && BG.warn.noLine,
   ].filter(Boolean);
   return Object.freeze({ lines: Object.freeze(lines), warnings: Object.freeze(warnings) });
 }
@@ -316,10 +321,13 @@ export function lockOf({ posts = [], settled = false, stopped = false, itemState
   return settled || itemState === 'published' ? L.posted : '';
 }
 
+/** The platforms that already have the video. */
+export const sentKeys = (states = []) => states.filter((s) => s.sent).map((s) => s.key);
+
 /** A platform that already has the video, while another still waits. */
 export function partNote(states = []) {
-  const sent = states.filter((s) => s.sent).map((s) => s.key);
-  return sent.length ? fmt(sent.length > 1 ? BG.partMany : BG.partOne, { names: listNames(sent) }) : '';
+  const sent = sentKeys(states);
+  return sent.length ? fmt(BG.partly, { names: listNames(sent) }) : '';
 }
 
 /** 'The waiting posts are cancelled: YouTube. ...', or '' when no post waits. */

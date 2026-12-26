@@ -260,7 +260,9 @@ test('a posted video is read only and says why', async (t) => {
 
 test('posted on two platforms while Facebook still waits: it can change, and the note says what a change does not reach', async (t) => {
   const p = await open(t, { approved: true, posts: published() });
-  assert.match(p.slip(), /Instagram and YouTube already have this video\./);
+  assert.match(p.slip(), /<p>Instagram and YouTube already have this video\.<\/p>/);
+  assert.match(p.slip(), /A change here does not reach Instagram and YouTube\./);
+  assert.doesNotMatch(p.slip(), /YouTube: 2 tags/);
   await p.bg('toggle');
   assert.match(p.slip(), /data-bg="meta"/);
 });

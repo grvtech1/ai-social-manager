@@ -7,6 +7,7 @@ export const BG = Object.freeze({
   unsaved: 'Changes are not saved yet.',
   sum: Object.freeze({
     yt: 'YouTube: {tags}, {flag}.', noTags: 'no tags', oneTag: '1 tag', manyTags: '{n} tags', ytOn: 'marked as altered', ytOff: 'not marked as altered',
+    hasOne: '{names} already has this video.', hasMany: '{names} already have this video.',
     metaOn: '{names}: marked as AI made.', metaOff: '{names}: not marked as AI made.',
     noPartner: 'No paid partnership.', partner: 'Paid partnership with {name}.',
     stray: 'The words still say "{line}", but no partner is saved here.', strayToo: 'The words also say "{line}".',
@@ -128,7 +129,6 @@ export const BG = Object.freeze({
     unsure: 'The app does not know yet if {names} took this video. Check that post above first.',
     stopped: 'This video will not be posted, so these stay as they are.',
   }),
-  partOne: '{names} already has this video. A change here does not reach it there.',
-  partMany: '{names} already have this video. A change here does not reach them there.',
+  partly: 'A change here does not reach {names}.',
   holdPost: 'Save or undo your changes in "Before it goes out" first.',
 });

@@ -186,8 +186,8 @@ test('read only, with one sentence why', () => {
 });
 
 test('posted on one platform only: a change does not reach that one', () => {
-  assert.equal(partNote([{ key: 'youtube', sent: true }, { key: 'instagram', sent: false }]), 'YouTube already has this video. A change here does not reach it there.');
-  assert.equal(partNote([{ key: 'youtube', sent: true }, { key: 'instagram', sent: true }]), 'Instagram and YouTube already have this video. A change here does not reach them there.');
+  assert.equal(partNote([{ key: 'youtube', sent: true }, { key: 'instagram', sent: false }]), 'A change here does not reach YouTube.');
+  assert.equal(partNote([{ key: 'youtube', sent: true }, { key: 'instagram', sent: true }]), 'A change here does not reach Instagram and YouTube.');
   assert.equal(partNote([{ key: 'instagram', sent: false }]), '');
 });
 
@@ -296,4 +296,15 @@ test('paid partnership is one choice: the switch and the name together', () => {
   assert.deepEqual(conflicts(theirs, mine), ['partner']);
   assert.deepEqual(useSaved(mine, 'partner'), EMPTY);
   assert.deepEqual(conflicts(theirs, keepMine(theirs, mine, 'partner')), []);
+});
+
+test('the closed sentence says "already has this video" in place of the values of a platform that has it', () => {
+  const pkg = withAi(tagged(2), { syntheticVoice: true, syntheticPresenter: false, syntheticVideo: false, sponsorship: null });
+  const bare = { ...pkg, platforms: { ...pkg.platforms, instagram: { ...pkg.platforms.instagram, isAiGenerated: false } } };
+  assert.deepEqual(summary(bare, BOTH, ['youtube']).lines.slice(0, 2), ['YouTube already has this video.', 'Instagram and Facebook: not marked as AI made.']);
+  const two = summary(bare, BOTH, ['instagram', 'youtube']);
+  assert.deepEqual(two.lines.slice(0, 2), ['Instagram and YouTube already have this video.', 'Facebook: not marked as AI made.']);
+  assert.match(two.warnings[0], /but Facebook is not told/);
+  assert.deepEqual(summary(bare, BOTH, ['instagram', 'youtube', 'facebook']).lines, ['Instagram, YouTube, and Facebook already have this video.', 'No paid partnership.']);
+  assert.deepEqual(summary(bare, BOTH, ['instagram', 'youtube', 'facebook']).warnings, []);
 });

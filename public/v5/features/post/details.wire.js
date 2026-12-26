@@ -11,7 +11,7 @@ import { guardUnsaved } from '../record/leave.js';
 import { changeStep } from './caption.model.js';
 import { stoppedLine } from './decide.wire.js';
 import { settled } from './states.model.js';
-import { addTags, askLines, buildPackage, changes, conflicts, drafted, keepMine, lockOf, partNote, platformsOf, savedDetails, tagDraft, useSaved, values } from './details.model.js';
+import { addTags, askLines, buildPackage, changes, conflicts, drafted, keepMine, lockOf, partNote, platformsOf, savedDetails, sentKeys, tagDraft, useSaved, values } from './details.model.js';
 import { paidLine, slipView, tagCount, tagListView } from './details.view.js';
 
 export const NOTE = 'Before it goes out, edited on the Post screen';
@@ -46,7 +46,7 @@ export function createDetailsWire({ id, view, calls, $, here, state, set, load, 
     if (!data()?.pkg) return;
     const locked = lock();
     $('#p-bg-body').innerHTML = String(slipView({
-      ...ui, pkg: data().pkg, on: platformsOf(data().rowsInput), lock: locked, partly: partNote(data().states),
+      ...ui, pkg: data().pkg, on: platformsOf(data().rowsInput), lock: locked, partly: partNote(data().states), sent: sentKeys(data().states),
       finished: Boolean(detail()?.keepsFinishedReel),
       ask: ui.step === 'warn' ? askLines({ changed: changes(data().pkg, ui.draft), posts: detail()?.posts ?? [] }) : [],
     }));

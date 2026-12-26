@@ -130,10 +130,10 @@ function question(step, ask) {
  * on = platformsOf(); draft = the fields he touched; open = he opened it; lock = why nothing can change ('' = it can); part = a note about a
  * platform that already has the video; finished = the video is a finished reel; step = 'edit' | 'warn' | 'leave'; ask = the warn lines.
  */
-export function slipView({ pkg, on, draft = {}, base = {}, open = false, lock = '', partly = '', finished = false, step = 'edit', ask = [], busy = false, error = '', stale = false, tagText = '', tagSay = '' }) {
+export function slipView({ pkg, on, sent = [], draft = {}, base = {}, open = false, lock = '', partly = '', finished = false, step = 'edit', ask = [], busy = false, error = '', stale = false, tagText = '', tagSay = '' }) {
   const dirty = !lock && (changes(pkg, draft).length > 0 || tagText.trim() !== '');
   const shown = open || dirty || step !== 'edit';
-  const { lines, warnings } = summary(pkg, on);
+  const { lines, warnings } = summary(pkg, on, sent);
   const toggle = html`<button type="button" class="btn sm" data-bg="toggle"${gone(dirty || step !== 'edit')} aria-expanded="${shown ? 'true' : 'false'}" aria-controls="bg-more">${shown ? BG.close : BG.open}<span class="sr"> ${BG.about}</span></button>`;
   const v = values(pkg, lock ? {} : draft);
   const other = lock ? [] : conflicts(pkg, { draft, base });
