@@ -114,6 +114,7 @@ export const BG = Object.freeze({
   savedNoRefresh: 'Saved, but the page could not refresh. Reload to see it.',
   failed: 'Could not save: {why}',
   changed: 'The OK or the waiting posts of this video changed while this page was open. Nothing was saved.',
+  reloadFailed: 'Could not read the video again. Try once more.',
   stale: 'This video changed since you opened it. Reload to see the latest version.',
   reload: 'Reload',
   leave: Object.freeze({

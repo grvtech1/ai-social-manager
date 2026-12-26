@@ -30,7 +30,7 @@ export function createDetailsWire({ id, view, calls, $, here, state, set, load, 
   });
   const current = () => values(data().pkg, ui.draft);
   const torn = () => conflicts(data().pkg, ui).length > 0; // a saved value moved under his: he chooses before anything is saved
-  // A slip that is not on the page (a Reload that failed) holds nothing: there is nothing to see, to save or to lose there.
+  // A slip that is not on the page holds nothing: there is nothing to see, to save or to lose there.
   const dirty = () => here() && Boolean(data()?.pkg) && !lock() && (changes(data().pkg, ui.draft).length > 0 || ui.tagText.trim() !== '');
   /** The one live line. quiet = heard only: what is said already stands on the screen beside the field. */
   const say = (words, { quiet = false } = {}) => {
@@ -210,7 +210,24 @@ export function createDetailsWire({ id, view, calls, $, here, state, set, load, 
     redraw(torn() ? '#p-before [data-bg="keep-mine"]' : dirty() ? '#p-before [data-bg="save"]' : '#p-before [data-bg="toggle"]');
   }
 
+  /**
+   * His Reload: the video is read again on the same page. A whole new page would leave the parts around the slip empty (they draw
+   * only what changed), and a failed read would take his changes off the screen.
+   */
+  async function reload() {
+    if (ui.busy) return;
+    put({ busy: true });
+    draw();
+    let read = true;
+    try { await load(); } catch { read = false; }
+    if (!here()) return;
+    put(read ? { busy: false, stale: false, error: '' } : { busy: false, stale: true, error: BG.reloadFailed });
+    ended({});
+    redraw(!read ? '#p-before [data-bg="reload"]' : dirty() ? '#p-before [data-bg="save"]' : '#p-before [data-bg="toggle"]');
+  }
+
   const PRESS = {
+    reload,
     'keep-mine': (el) => choose(el.dataset.f, true),
     'use-saved': (el) => choose(el.dataset.f, false),
     toggle: () => { put({ open: !ui.open }); draw(); focus('#p-before [data-bg="toggle"]'); },
@@ -226,7 +243,7 @@ export function createDetailsWire({ id, view, calls, $, here, state, set, load, 
     'leave-cancel': () => answerLeave(false),
     'leave-go': () => answerLeave(true),
   };
-  const LOCAL = new Set(['toggle', 'save-cancel', 'leave-cancel', 'leave-go']); // these change nothing that is saved
+  const LOCAL = new Set(['toggle', 'reload', 'save-cancel', 'leave-cancel', 'leave-go']); // these change nothing that is saved
   const ANSWERS = new Set(['confirm', 'save-cancel', 'leave-cancel', 'leave-go']); // the only presses while a question is open
 
   view.addEventListener('click', (ev) => {
@@ -295,8 +312,6 @@ export function createDetailsWire({ id, view, calls, $, here, state, set, load, 
     },
     dirty,
     busy: () => ui.busy,
-    /** The page was taken off before an answer: a question that can no longer be seen is answered "stay". */
-    lost: () => { stay(); put({ step: 'edit' }); },
     stop: () => { unguard(); leaving?.answer(false); leaving = null; },
   });
 }

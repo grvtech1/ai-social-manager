@@ -185,7 +185,7 @@ test('Post: the Before it goes out slip in a real browser', { skip, timeout: 420
     const net = await intercept(page, '*/package', () => errorJson(409, 'version_stale', 'This video changed since you opened it.'));
     await rest();
     await click(page, SAVE);
-    await page.wait('document.querySelector("#p-before [data-reload]") !== null');
+    await page.wait('document.querySelector("#p-before [data-bg=reload]") !== null');
     assert.match(await slip(), /This video changed since you opened it\. Reload to see the latest version\./);
     await page.evalJs('document.querySelector("#p-before .bg-foot").scrollIntoView({ block: "center" })');
     await shot('slip-stale-1440');
@@ -196,7 +196,7 @@ test('Post: the Before it goes out slip in a real browser', { skip, timeout: 420
       addVersion(other, seed.wide, { ...pkg, cta: { ...pkg.cta, text: 'Follow for the next one' } }, { createdBy: 'test' });
     } finally { other.close(); }
     await rest();
-    await click(page, '#p-before [data-reload]');
+    await click(page, '#p-before [data-bg="reload"]');
     await page.wait(`document.querySelector("#p-before .bg-other") !== null && document.querySelector("#bg-ctaText")?.value.endsWith(" today")`);
     assert.match(await slip(), /Last line: saved now "Follow for the next one", yours ".* today"\./);
     assert.equal(await page.evalJs(`document.querySelector(${q(SAVE)}).disabled`), true);

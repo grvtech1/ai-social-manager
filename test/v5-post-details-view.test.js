@@ -121,7 +121,7 @@ test('leaving with changes: the question, with keep first', () => {
 
 test('a stale tab gets a Reload button', () => {
   const m = view({ draft: { yt: true }, error: 'This video changed since you opened it. Reload to see the latest version.', stale: true });
-  assert.match(m, /data-reload/);
+  assert.match(m, /data-bg="reload"/);
 });
 
 // A saved partner, with or without the line in the words.

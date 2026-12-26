@@ -228,7 +228,7 @@ test('a stale tab: the same plain message, a Reload button, and his change kept'
   p.refuse({ status: 409, code: 'version_stale', message: 'This video changed since you opened it.' });
   await p.bg('save');
   assert.match(p.slip(), /This video changed since you opened it\. Reload to see the latest version\./);
-  assert.match(p.slip(), /data-reload/);
+  assert.match(p.slip(), /data-bg="reload"/);
   assert.match(p.slip(), /aria-checked="true"[^>]*data-bg="yt"|data-bg="yt"[^>]*aria-checked="true"/, 'his change is still on the switch');
   assert.match(p.slip(), /data-bg="undo">/);
 });
@@ -413,7 +413,7 @@ test('the OK taken back elsewhere: nothing saved, and the next press saves what 
 test('an OK that no longer matches the render is still an OK the save takes back: he is asked', async (t) => {
   const p = await open(t, { approved: true });
   p.elsewhere((d) => ({ ...d, render: { ...d.render, id: 'r2' } }));
-  await p.click(button({ reload: '' }));
+  await p.bg('reload');
   await p.bg('toggle');
   await p.bg('yt');
   await p.bg('save');
@@ -460,7 +460,7 @@ test('"Add them" puts stored tags that were never posted into the box, and the s
     const bare = { ...ig, caption: 'Only words', hashtags: ['#a', '#b'] };
     return { ...d, version: { ...d.version, package: { ...d.version.package, platforms: { ...d.version.package.platforms, instagram: bare } } } };
   });
-  await p.click(button({ reload: '' }));
+  await p.bg('reload');
   assert.match(p.at('#p-cap').innerHTML, /#a #b were saved here before/);
   await p.cap('add-tags');
   assert.equal(p.writes.length, 0, 'the press only fills the box');
@@ -483,7 +483,7 @@ test('after Reload, a newer value is never overwritten silently: both are shown,
     const next = { ...pkg, cover: { ...pkg.cover, text: 'Their cover words' }, platforms: { ...pkg.platforms, youtube: { ...pkg.platforms.youtube, tags: ['one', 'two', 'theirs'] } } };
     return { ...d, item: { ...d.item, current_version_id: 'v9' }, version: { id: 'v9', version_no: 9, package: next } };
   });
-  await p.click(button({ reload: '' }));
+  await p.bg('reload');
   assert.match(p.slip(), /Words on the cover: saved now &quot;Their cover words&quot;, yours &quot;My cover words&quot;\./);
   assert.match(p.slip(), /data-bg="save" disabled/);
   await later();
@@ -504,33 +504,38 @@ test('"Use the saved one" drops his change of that field', async (t) => {
   await p.bg('toggle');
   await p.type('cover', 'My cover words');
   p.elsewhere((d) => ({ ...d, version: { ...d.version, package: { ...d.version.package, cover: { ...d.version.package.cover, text: 'Their cover words' } } } }));
-  await p.click(button({ reload: '' }));
+  await p.bg('reload');
   await p.bg('use-saved', { f: 'cover' });
   assert.match(p.slip(), /value="Their cover words"/);
   assert.doesNotMatch(p.slip(), /saved now/);
   assert.match(p.slip(), /data-bg="save" disabled/);
 });
 
-test('a Reload that fails leaves no slip on the page: nothing to lose there, so he can go anywhere', async (t) => {
+test('Reload reads the video again on the same page: what stands around the slip is not torn down and drawn anew', async (t) => {
   const p = await open(t);
   await p.bg('toggle');
   await p.bg('yt');
-  p.readDown();
-  await p.click(button({ reload: '' }));
-  assert.match(p.view.innerHTML, /data-reload/);
-  assert.equal(leaveGuard.get()({ from: '#/post/x', to: '#/videos' }), true);
+  p.refuse({ status: 409, code: 'version_stale', message: 'changed' });
+  await p.bg('save');
+  p.refuse(null);
+  const page = p.view.firstElementChild;
+  await p.bg('reload');
+  assert.equal(p.view.firstElementChild, page);
+  assert.doesNotMatch(p.slip(), /data-bg="reload"|This video changed since/);
+  assert.match(p.slip(), /data-bg="save">/, 'his change is still there');
 });
 
-test('a leave question that a failed Reload takes off the page is answered "stay", so the next move is not held', async (t) => {
+test('a Reload that fails keeps the page and his change, and says so', async (t) => {
   const p = await open(t);
   await p.bg('toggle');
   await p.bg('yt');
-  const first = leaveGuard.get()({ from: '#/post/x', to: '#/videos' });
-  await settle();
+  p.refuse({ status: 409, code: 'version_stale', message: 'changed' });
+  await p.bg('save');
   p.readDown();
-  await p.click(button({ reload: '' }));
-  assert.equal(await answered(first), false);
-  assert.equal(leaveGuard.get()({ from: '#/post/x', to: '#/videos' }), true);
+  await p.bg('reload');
+  assert.match(p.slip(), /Could not read the video again\. Try once more\./);
+  assert.match(p.slip(), /data-bg="reload"/);
+  assert.match(p.slip(), /data-bg="save">/);
 });
 
 test('saved but not read again: the caption box takes the saved words, so its save cannot write the old ones back', async (t) => {
@@ -554,7 +559,7 @@ test('a lost answer: the app cannot know whether it was saved, says so, and offe
   p.drop();
   await p.bg('save');
   assert.match(p.slip(), /role="alert">[^<]*(Reload|reload)/);
-  assert.match(p.slip(), /data-reload/);
+  assert.match(p.slip(), /data-bg="reload"/);
   assert.match(p.slip(), /data-bg="save">/, 'his change is still there');
 });
 
