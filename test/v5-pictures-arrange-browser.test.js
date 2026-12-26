@@ -11,7 +11,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { validateImagePost } from '../src/imageposts/spec.js';
 import { slidesForPost } from '../src/imageposts/slides.js';
-import { seedPosts, readJson, fakeServer, okJson, refuse } from './v5-pictures-browser-fake.mjs';
+import { seedPosts, readJson, fakeServer, okJson, refuse, windowShot } from './v5-pictures-browser-fake.mjs';
 import { skip, startKit, click, answer, type, textOf, count, rectOf, focused, sleep } from './v5-ui3-browser-kit.mjs';
 
 const SIZES = [1440, 390];
@@ -21,8 +21,9 @@ const words = ({ id, ...slide }) => JSON.stringify(slide);
 test('Picture posts, change the slides: move, drag, copy, take out, undo, another line for the cover: in a real browser', { skip, timeout: 800_000 }, async (t) => {
   const { seed, server, page, shot: snap } = await startKit(t, { prepare: seedPosts });
   const ids = seed.posts;
-  /** A screenshot waits for the pictures that are in view. */
-  const shot = async (name) => { await page.wait('[...document.images].every((i) => { const r = i.getBoundingClientRect(); return r.bottom < 0 || r.top > innerHeight || i.complete; })', 10_000); await snap(name); };
+  const seen = windowShot(page);
+  /** A screenshot waits for the pictures that are in view. `save` = seen: only the window, as he sees it. */
+  const shot = async (name, save = snap) => { await page.wait('[...document.images].every((i) => { const r = i.getBoundingClientRect(); return r.bottom < 0 || r.top > innerHeight || i.complete; })', 10_000); await save(name); };
   const first = { list: await readJson(server, '/api/image-posts'), detail: {} };
   for (const id of Object.values(ids)) first.detail[id] = await readJson(server, `/api/image-posts/${id}`);
   first.detail[ids.review].spec.hookOptions = LINES;
@@ -143,19 +144,21 @@ test('Picture posts, change the slides: move, drag, copy, take out, undo, anothe
     await t.test(`${width}: a slide is dragged to another place (${phone ? 'a finger that holds first' : 'the mouse'}); a taped one says the app's rule and nothing is sent`, async () => {
       reset();
       await openDesk(width);
+      const lay = await page.evalJs('scrollY');
       await drag(2, 1, { finger: phone, end: false });
       assert.equal(await count(page, '.pic-pr.is-up'), 1);
       assert.equal(await said(), 'Let go of slide 3 where it should lie.');
       assert.match(await page.evalJs('document.querySelector("[data-pr=\'1\']").style.translate'), /^[1-9]/, 'the slide that lay there makes room');
       assert.equal(await page.evalJs('document.querySelector("[data-pr=\'3\']").style.translate'), '');
       await sleep(260);
-      await shot(`arrange-drag-${width}`);
+      await shot(`arrange-drag-${width}`, seen);
       if (phone) await touch('touchEnd', []); else { const m = await middle(1); await mouse('mouseReleased', m.x - m.w * 0.2, m.y + 3); }
       await page.wait('document.querySelector("#pic-arr-say").innerText === "Slide 3 is now slide 2."');
       assert.equal(await count(page, '.pic-pr.is-up, .is-dragging, #view [style]'), 0, 'nothing of the drag is left');
       assert.equal((await prints()).findIndex((p) => p.picked), 1, 'the dragged one is picked');
       await saved(1);
       assert.deepEqual(order(saves()[0].body.slides).slice(0, 3), [1, 3, 2]);
+      assert.equal(await page.evalJs('scrollY'), lay, 'the page stays where it was: only the row moved');
 
       const at = (await prints()).map((p) => p.src);
       await drag(0, 2, { finger: phone });

@@ -1,6 +1,7 @@
 // Shared by the Picture posts browser tests (test/v5-pictures-browser.test.js, v5-pictures-edit-browser.test.js): the seeded posts drawn by the app's own renderer,
 // and the network layer that answers every /api/image-posts request. Not a test file. Synthetic samples only; nothing reaches a real platform.
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import path from 'node:path';
 import { paths } from '../src/config.js';
 import { SESSION_COOKIE } from '../src/web/session.js';
@@ -66,6 +67,15 @@ export async function fakeServer(page, model, first) {
   });
   return fake;
 }
+
+/** windowShot(page)('arrange-drag-390') saves the window as he sees it. A picture of the whole page moves a phone's page to its end, and what stays in the window (a question, a bar) then lies at the wrong place. */
+export const windowShot = (page) => async (name) => {
+  const dir = process.env.ASM_SHOTS_DIR;
+  if (!dir) return;
+  const image = await page.send('Page.captureScreenshot', { format: 'png' });
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, `${name}.png`), Buffer.from(image.data, 'base64'));
+};
 
 export const okJson = (data) => ({ status: 200, json: { ok: true, data, error: null } });
 export const refuse = (status, code, message, hint = '') => ({ status, json: { ok: false, data: null, error: { code, message, hint } } });

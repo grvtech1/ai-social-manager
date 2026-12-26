@@ -12,7 +12,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { enqueue } from '../src/jobs/queue.js';
 import { createImagePost } from '../src/imageposts/store.js';
-import { seedPosts, readJson, fakeServer, okJson, refuse } from './v5-pictures-browser-fake.mjs';
+import { seedPosts, readJson, fakeServer, okJson, refuse, windowShot } from './v5-pictures-browser-fake.mjs';
 import { skip, startKit, click, answer, type, textOf, count, focused, sleep } from './v5-ui3-browser-kit.mjs';
 
 const SIZES = [1440, 390];
@@ -39,8 +39,9 @@ async function prepare(db) {
 
 test('Picture posts: start one, a look, own words, lost reply, write it again, draw it again: in a real browser', { skip, timeout: 800_000 }, async (t) => {
   const { seed, server, page, shot: snap } = await startKit(t, { prepare });
-  /** A screenshot waits for the pictures that are in view. */
-  const shot = async (name) => { await page.wait('[...document.images].every((i) => { const r = i.getBoundingClientRect(); return r.bottom < 0 || r.top > innerHeight || i.complete; })', 10_000); await snap(name); };
+  const seen = windowShot(page);
+  /** A screenshot waits for the pictures that are in view. `save` = seen: only the window, as he sees it. */
+  const shot = async (name, save = snap) => { await page.wait('[...document.images].every((i) => { const r = i.getBoundingClientRect(); return r.bottom < 0 || r.top > innerHeight || i.complete; })', 10_000); await save(name); };
   const ids = seed.posts;
   const options = { ...(await readJson(server, '/api/image-posts/options')), news: NEWS };
   const model = { list: await readJson(server, '/api/image-posts'), detail: { options } };
@@ -177,7 +178,7 @@ test('Picture posts: start one, a look, own words, lost reply, write it again, d
       await page.size(width);
       await page.go(`#/pictures/${failed}`, '!!document.querySelector(".pic-main")');
       assert.equal(await textOf(page, '.pic-main'), 'Draw it again');
-      await shot(`make-failed-${width}`);
+      await shot(`make-failed-${width}`, seen);
       fake.handle = () => { model.detail[failed] = { ...model.detail[failed], state: 'generating', lastError: null, job: { id: 'job_made', type: 'imagepost.make', status: 'queued' } }; return okJson({ post: model.detail[failed], job: { id: 'job_made' } }); };
       await click(page, '.pic-main');
       await page.wait('!!document.querySelector(".pic-draw")');
@@ -190,14 +191,14 @@ test('Picture posts: start one, a look, own words, lost reply, write it again, d
       assert.match(await textOf(page, '#pic-db'), /set aside/i, 'what happens to this post is said before the press');
       await click(page, '#pic-again');
       await type(page, 'Shorter slides, please.');
-      await shot(`make-again-${width}`);
+      await shot(`make-again-${width}`, seen);
       await click(page, '#pic-dialog [data-pic="looks"]');
       await drawn('#pic-dialog .pic-lk-print img');
       assert.equal(await page.evalJs('document.querySelector("#pic-again").value'), 'Shorter slides, please.', 'the box he types in is not touched');
       await click(page, '#pic-dialog .pic-lk:has(input[value="chat"])');
       const yes = await page.evalJs('(() => { const e = document.querySelector(\'#pic-dialog [data-pic="confirm"]\'); const r = e.getBoundingClientRect(); return { seen: r.top >= 0 && r.bottom <= innerHeight, onTop: document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === e }; })()');
       assert.deepEqual(yes, { seen: true, onTop: true }, 'the two buttons stay in view while the looks scroll');
-      await shot(`make-again-looks-${width}`);
+      await shot(`make-again-looks-${width}`, seen);
       await page.guards(width);
       fake.handle = () => { model.detail[failed] = { ...model.detail[failed], state: 'rejected', lastError: 'replaced by a new attempt' }; return okJson({ post: { id: ids.fresh }, job: { id: 'job_made' } }); };
       await answer(page, '#pic-dialog [data-pic="confirm"]');
