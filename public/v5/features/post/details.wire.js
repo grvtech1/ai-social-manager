@@ -120,7 +120,7 @@ export function createDetailsWire({ id, view, calls, $, here, state, set, load, 
     const caption = pkg && changes(data().pkg, ui.draft).includes('partner') && captionDirty();
     if (error || caption) { put({ error: error || BG.paid.captionFirst, step: 'edit' }); redraw('#p-before [data-bg="save"]'); return; }
     if (!pkg) return;
-    if (changeStep({ approved: Boolean(data().approvalId), confirmed }) === 'warn') {
+    if (changeStep({ approved: Boolean(data().believes.approvalId), confirmed }) === 'warn') {
       put({ step: 'warn' }); draw(); focusInPlace($('#p-before [data-hold="bg"]')); return; // the question, not a button: a second Enter does nothing
     }
     if (!allow('slip')) return;
@@ -128,9 +128,10 @@ export function createDetailsWire({ id, view, calls, $, here, state, set, load, 
     redraw();
     let saved;
     try {
-      saved = await calls.savePackage(id, pkg, data().versionId, NOTE);
+      saved = await calls.savePackage(id, pkg, data().versionId, NOTE, data().believes);
     } catch (err) {
       if (!here()) return;
+      if (err?.code === 'approval_changed') { await askAgain(); return; }
       const stale = err?.code === 'version_stale';
       put({ busy: false, stale, error: stale ? BG.stale : lostReply(err) ? WRITE.unknown : fmt(BG.failed, { why: why(err) }) });
       ended({});
@@ -145,13 +146,25 @@ export function createDetailsWire({ id, view, calls, $, here, state, set, load, 
       // Saved, but the fresh copy did not come: show what was saved (no second version by accident) and no OK (a new version has none).
       read = false;
       if (!here()) return;
-      set({ data: Object.freeze({ ...data(), pkg, versionId: saved?.versionId ?? null, approvalId: null }) });
+      set({ data: Object.freeze({ ...data(), pkg, versionId: saved?.versionId ?? null, approvalId: null, believes: Object.freeze({ approvalId: null, waitingPostIds: [] }) }) });
     }
     if (!here()) return;
     put({ busy: false, open: false }); // folded again: the one sentence now says what will go out
     ended({});
     redraw('#p-before [data-bg="toggle"]');
     say(read ? BG.saved : BG.savedNoRefresh);
+  }
+
+  /** The OK or the waiting posts changed elsewhere: nothing was saved. The video is read again (his changes stay) and he is asked with what is true now. */
+  async function askAgain() {
+    let read = true;
+    try { await load(); } catch { read = false; }
+    if (!here()) return;
+    const warn = read && Boolean(data().believes.approvalId);
+    put({ busy: false, open: true, step: warn ? 'warn' : 'edit', stale: !read, error: BG.changed });
+    ended({});
+    redraw(warn ? '' : '#p-before [data-bg="save"]');
+    if (warn) focusInPlace($('#p-before [data-hold="bg"]'));
   }
 
   /** The leave guard's question: in the slip, keep first. true = leave and lose the changes. */

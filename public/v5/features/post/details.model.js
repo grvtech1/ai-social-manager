@@ -231,12 +231,17 @@ export function partNote(states = []) {
   return sent.length ? fmt(sent.length > 1 ? BG.partMany : BG.partOne, { names: listNames(sent) }) : '';
 }
 
+/** 'The waiting posts are cancelled: YouTube. ...', or '' when no post waits. */
+export function cancelLine(posts = []) {
+  const waiting = [...new Set(postsIn(posts, ['pending', 'scheduled', 'missed']))];
+  return waiting.length > 0 ? fmt(BG.ask.cancels, { names: listNames(waiting) }) : '';
+}
+
 /** What saving an approved video costs, line by line (a new version: the OK goes, waiting posts are cancelled). */
 export function askLines({ changed = [], posts = [] }) {
-  const waiting = [...new Set(postsIn(posts, ['pending', 'scheduled', 'missed']))];
   return Object.freeze([
     BG.ask.revoke,
-    waiting.length > 0 && fmt(BG.ask.cancels, { names: listNames(waiting) }),
+    cancelLine(posts),
     changed.includes('cover') && BG.ask.remake,
   ].filter(Boolean));
 }

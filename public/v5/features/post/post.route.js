@@ -29,7 +29,7 @@ import { createCatchUpWire } from './catch-up.wire.js';
 import { createFbCutWire } from './fb-cut.wire.js';
 import { createCoverWire } from './cover.wire.js';
 import { createDetailsWire } from './details.wire.js';
-import { holdFor } from './details.model.js';
+import { cancelLine, holdFor } from './details.model.js';
 import { BG } from '../../strings/en.post-details.js';
 import { leaveGuard } from '../../../v2/core/leave-guard.js';
 import { createWriteGuard, lostReply } from '../../core/write-guard.js';
@@ -127,7 +127,7 @@ export async function mount(view, route) {
     const undo = $('#p-cap .ft [data-cap="cancel"]');
     if (undo) undo.disabled = !changed() || capLocked();
   };
-  const drawCaption = () => { $('#p-cap').innerHTML = String(captionView({ tab: st.tab, fields: st.typed, step: st.capStep, dirty: dirty(), changed: changed(), busy: st.capBusy, error: st.capError, lang: st.data.lang, notice: st.notice })); syncCapButtons(); drawPlan(); };
+  const drawCaption = () => { $('#p-cap').innerHTML = String(captionView({ tab: st.tab, fields: st.typed, step: st.capStep, dirty: dirty(), changed: changed(), busy: st.capBusy, error: st.capError, lang: st.data.lang, notice: st.notice, waiting: cancelLine(st.raw?.detail?.posts) })); syncCapButtons(); drawPlan(); };
   const drawAll = () => {
     root.className = PAGE_CLASS; // read: the loading sentence goes, the page is shown
     $('#p-load').innerHTML = '';
@@ -338,7 +338,7 @@ export async function mount(view, route) {
     if (kind === 'cancel') { forgetAll(drafts, writer, id); set({ capStep: 'edit', capError: '', typed: captionsOf(st.data.pkg), notice: null }); drawCaption(); drawHead(); $(`[data-tab="${st.tab}"]`)?.focus(); return; }
     const checked = withCaption(st.data.pkg, st.tab, st.typed[st.tab]);
     if (checked.error) { set({ capError: checked.error }); drawCaption(); return; }
-    if (changeStep({ approved: Boolean(st.data.approvalId), confirmed: kind === 'confirm' }) === 'warn') {
+    if (changeStep({ approved: Boolean(st.data.believes.approvalId), confirmed: kind === 'confirm' }) === 'warn') {
       set({ capStep: 'warn' }); drawCaption(); focusInPlace($('#p-cap [data-hold="cap"]')); return; // the question, not a button: a second Enter does nothing
     }
     if (!allow('caption:' + st.tab)) return;
@@ -347,9 +347,10 @@ export async function mount(view, route) {
     set({ capStep: 'edit', capBusy: true }); drawCaption();
     let saved;
     try {
-      saved = await calls.savePackage(id, checked.pkg, st.data.versionId);
+      saved = await calls.savePackage(id, checked.pkg, st.data.versionId, undefined, st.data.believes);
     } catch (err) {
       if (!here()) return;
+      if (err?.code === 'approval_changed') { await askCaptionAgain(); return; }
       ended({ capBusy: false, capError: err?.code === 'version_stale' ? C.changedElsewhere : lostReply(err) ? WRITE.unknown : fmt(C.failed, { why: why(err) }) }); drawCaption();
       restore('[data-cap="save"]');
       return;
@@ -360,7 +361,7 @@ export async function mount(view, route) {
     } catch {
       // Saved, but the fresh copy did not come: show the saved words as saved (no second version by accident) and no OK (a new version has none).
       if (!here()) return;
-      set({ data: Object.freeze({ ...st.data, pkg: checked.pkg, versionId: saved?.versionId ?? null, approvalId: null }), capError: C.savedNoRefresh });
+      set({ data: Object.freeze({ ...st.data, pkg: checked.pkg, versionId: saved?.versionId ?? null, approvalId: null, believes: Object.freeze({ approvalId: null, waitingPostIds: [] }) }), capError: C.savedNoRefresh });
       drawHead();
       return;
     } finally {
@@ -370,6 +371,19 @@ export async function mount(view, route) {
       }
     }
     if (here()) $('#p-cap .say').textContent = C.saved;
+  }
+
+  /** The OK or the waiting posts changed elsewhere: nothing was saved. The video is read again, his words stay and he is asked with what is true now. */
+  async function askCaptionAgain() {
+    const { typed, data } = st;
+    let read = true;
+    try { await load(); } catch { read = false; }
+    if (!here()) return;
+    const warn = read && Boolean(st.data.believes.approvalId);
+    ended({ capBusy: false, capStep: warn ? 'warn' : 'edit', capError: BG.changed, ...(st.data.versionId === data.versionId ? { typed } : {}) });
+    drawCaption(); drawHead();
+    if (warn) focusInPlace($('#p-cap [data-hold="cap"]'));
+    else restore('[data-cap="save"]');
   }
 
   /** The notice's two buttons: put the saved words back for good, or bring back the typing that waited because the saved words changed. */

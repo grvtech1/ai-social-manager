@@ -96,6 +96,7 @@ export const BG = Object.freeze({
   saved: 'Saved. The app checks the video again, then it needs your OK.',
   savedNoRefresh: 'Saved, but the page could not refresh. Reload to see it.',
   failed: 'Could not save: {why}',
+  changed: 'The OK or the waiting posts of this video changed while this page was open. Nothing was saved.',
   stale: 'This video changed since you opened it. Reload to see the latest version.',
   reload: 'Reload',
   leave: Object.freeze({

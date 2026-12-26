@@ -35,8 +35,11 @@ export const postApi = (api) => Object.freeze({
   // A new version of the package (captions per platform): this takes the approval away (src/content/store.js addVersion).
   // expectedVersionId = the version the edit was made on: the server answers 409 when another version came meanwhile.
   // note = what the version list says was edited (the caption, or the "Before it goes out" slip).
-  savePackage: (id, pkg, expectedVersionId = null, note = 'Caption edited on the Post screen') => api('PUT', `/api/content/${enc(id)}/package`,
-    { package: pkg, note, ...(expectedVersionId ? { expectedVersionId } : {}) }),
+  // believes = { approvalId, waitingPostIds } as the page read them: 409 approval_changed when the OK or a waiting post changed since.
+  savePackage: (id, pkg, expectedVersionId = null, note = 'Caption edited on the Post screen', believes = null) => api('PUT', `/api/content/${enc(id)}/package`, {
+    package: pkg, note, ...(expectedVersionId ? { expectedVersionId } : {}),
+    ...(believes ? { expectedApprovalId: believes.approvalId, expectedWaitingPostIds: believes.waitingPostIds } : {}),
+  }),
   // Starts the covers job (202); the covers appear in GET .../covers when it is done. `options` = badge, prop, frames, looks, from (cover-options.js).
   makeCovers: (renderId, line, options = {}) => api('POST', `/api/renders/${enc(renderId)}/covers`, { line, ...options }),
   chooseCover: (renderId, { run, id }) => api('PUT', `/api/renders/${enc(renderId)}/cover`, { run, id }),

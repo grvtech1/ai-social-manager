@@ -53,6 +53,12 @@ const detailOf = ({ approved, posts = [], finished = false }) => ({
   approvals: approved ? [{ id: 'a1', version_id: 'v2', render_id: 'r1', decision: 'approved', revoked_at: null }] : [],
 });
 
+const believedRight = (detail, body) => body.expectedApprovalId === (detail.approvals.find((a) => !a.revoked_at)?.id ?? null)
+  && String(body.expectedWaitingPostIds) === String(detail.posts.filter((x) => ['pending', 'scheduled', 'missed'].includes(x.state)).map((x) => x.id));
+// The same video, approved and set up for YouTube on the phone while this page stands open.
+const okOnPhone = (d) => ({ ...d, item: { ...d.item, state: 'scheduled' }, approvals: detailOf({ approved: true }).approvals, posts: [SCHEDULED] });
+const SCHEDULED = { id: 'p1', platform: 'youtube', state: 'scheduled', approval_id: 'a1', version_id: 'v2', scheduled_at: '2027-01-01T11:00:00Z' };
+
 let mountNo = 0;
 async function open(t, { approved = false, posts = [], finished = false, itemState = '' } = {}) {
   const { view, at } = page();
@@ -75,6 +81,7 @@ async function open(t, { approved = false, posts = [], finished = false, itemSta
       bodies.push(body);
       if (holdNext) { holdNext = false; await new Promise((resolve) => held.push(resolve)); }
       if (refuse) return answer(refuse.status, { ok: false, error: { code: refuse.code, message: refuse.message } });
+      if (path.endsWith('/package') && !believedRight(detail, body)) return answer(409, { ok: false, error: { code: 'approval_changed', message: 'changed' } });
       if (path.endsWith('/package')) detail = { ...detail, item: { ...detail.item, current_version_id: 'v3', state: 'scripted' }, version: { id: 'v3', version_no: 3, package: body.package }, approvals: [] };
       return answer(200, { ok: true, data: { versionId: 'v3' } });
     }
@@ -102,7 +109,9 @@ async function open(t, { approved = false, posts = [], finished = false, itemSta
   };
   const slip = () => at('#p-bg-body').innerHTML;
   const said = () => at('#p-bg-say').textContent;
-  return { view, at, writes, bodies, click, bg, type, key, slip, said, release, hold: () => { holdNext = true; }, refuse: (r) => { refuse = r; }, detail: () => detail };
+  const cap = (kind) => click(button({ cap: kind }));
+  const words = async (value) => { view.emit('input', { target: { id: 'cap-text', value, dataset: {} } }); await settle(); };
+  return { view, at, writes, bodies, click, bg, type, key, slip, said, release, cap, words, hold: () => { holdNext = true; }, refuse: (r) => { refuse = r; }, detail: () => detail, elsewhere: (fn) => { detail = fn(detail); } };
 }
 
 const PUT = `PUT /api/content/${ID}/package`;
@@ -313,4 +322,81 @@ test('after a save the slip folds back to its one sentence', async (t) => {
   await p.bg('yt');
   await p.bg('save');
   assert.doesNotMatch(p.slip(), /id="bg-more"/);
+});
+
+test('a save says what the page believes about the OK and the waiting posts', async (t) => {
+  const p = await open(t);
+  await p.bg('toggle');
+  await p.bg('yt');
+  await p.bg('save');
+  assert.equal(p.bodies[0].expectedApprovalId, null);
+  assert.deepEqual(p.bodies[0].expectedWaitingPostIds, []);
+});
+
+test('approved on the phone while the page stood open: nothing saved, the video is read again, his change stays and he is asked with the names', async (t) => {
+  const p = await open(t);
+  await p.bg('toggle');
+  await p.bg('yt');
+  p.elsewhere(okOnPhone);
+  await p.bg('save');
+  assert.equal(p.detail().approvals.length, 1, 'the OK stands');
+  assert.match(p.slip(), /The OK or the waiting posts of this video changed while this page was open\. Nothing was saved\./);
+  assert.match(p.slip(), /Saving this needs a new OK/);
+  assert.match(p.slip(), /The waiting posts are cancelled: YouTube\./);
+  assert.match(p.slip(), /data-bg="yt"[^>]*aria-checked="true"|aria-checked="true"[^>]*data-bg="yt"/, 'his change is still there');
+  await later();
+  await p.bg('confirm');
+  assert.equal(p.writes.length, 2);
+  assert.equal(p.bodies[1].expectedApprovalId, 'a1');
+  assert.deepEqual(p.bodies[1].expectedWaitingPostIds, ['p1']);
+  assert.equal(p.bodies[1].package.platforms.youtube.containsSyntheticMedia, true);
+  assert.equal(p.said(), BG.saved);
+});
+
+test('the OK taken back elsewhere: nothing saved, and the next press saves what he typed', async (t) => {
+  const p = await open(t, { approved: true });
+  await p.bg('toggle');
+  await p.bg('yt');
+  await p.bg('save');
+  p.elsewhere((d) => ({ ...d, item: { ...d.item, state: 'review_required' }, approvals: [] }));
+  await later();
+  await p.bg('confirm');
+  assert.match(p.slip(), /Nothing was saved\./);
+  assert.doesNotMatch(p.slip(), /Saving this needs a new OK/);
+  await later();
+  await p.bg('save');
+  assert.equal(p.writes.length, 2);
+  assert.equal(p.bodies[1].expectedApprovalId, null);
+  assert.equal(p.said(), BG.saved);
+});
+
+test('an OK that no longer matches the render is still an OK the save takes back: he is asked', async (t) => {
+  const p = await open(t, { approved: true });
+  p.elsewhere((d) => ({ ...d, render: { ...d.render, id: 'r2' } }));
+  await p.click(button({ reload: '' }));
+  await p.bg('toggle');
+  await p.bg('yt');
+  await p.bg('save');
+  assert.deepEqual(p.writes, []);
+  assert.match(p.slip(), /Saving this needs a new OK/);
+});
+
+test('the caption save believes the same things: approved on the phone, nothing saved, his words stay and the question names the posts', async (t) => {
+  const p = await open(t);
+  await p.words('Naya caption');
+  p.elsewhere(okOnPhone);
+  await p.cap('save');
+  const box = () => p.at('#p-cap').innerHTML;
+  assert.equal(p.bodies[0].expectedApprovalId, null);
+  assert.deepEqual(p.bodies[0].expectedWaitingPostIds, []);
+  assert.match(box(), /The OK or the waiting posts of this video changed while this page was open\. Nothing was saved\./);
+  assert.match(box(), />Naya caption<\/textarea>/);
+  assert.match(box(), /Changing the caption needs a new OK/);
+  assert.match(box(), /The waiting posts are cancelled: YouTube\./);
+  await later();
+  await p.cap('confirm');
+  assert.equal(p.writes.length, 2);
+  assert.equal(p.bodies[1].expectedApprovalId, 'a1');
+  assert.deepEqual(p.bodies[1].expectedWaitingPostIds, ['p1']);
+  assert.equal(p.bodies[1].package.platforms.instagram.caption, 'Naya caption');
 });
