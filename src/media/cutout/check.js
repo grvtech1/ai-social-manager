@@ -9,12 +9,12 @@ const MARGIN = 70; // rows below the zone that are looked at too, so that its la
  * The most a picture may show. rim, eaten, seeThrough, halo: pixels of fault per pixel of his outline, in the worst
  * 97 x 97 window. softWidth: how wide the soft edge is, in pixels. ghost, lost, left, loose, pop: pixels. flicker: how
  * much the edge trembles where the picture stood still, of 255. wallOff: percent of the open wall that looks different.
- * Each lies between the worst good picture and the mildest planted fault of the trial (25 Dec 2026).
+ * Each lies between the worst good picture and the mildest planted fault of the trial (25 and 26 Dec 2026, 90 pictures).
  */
 export const LIMITS = Object.freeze({
   rim: 0.4, // wall kept as a rim around him
   eaten: 1, // a strip of him cut away
-  seeThrough: 2.8, // clearly him, but what is behind would shine through
+  seeThrough: 4, // clearly him, but what is behind would shine through (worst good picture 2.9, an edge blurred by 4 px 6.8)
   halo: 0.3, // a veil of wall around him
   ghost: 120, // a see-through patch where nobody is
   lost: 200, // a bigger piece of him gone
@@ -27,6 +27,9 @@ export const LIMITS = Object.freeze({
 });
 const ONE_IS_ENOUGH = new Set(['lost', 'left', 'loose', 'pop', 'wallOff']); // these are seen at once
 const SELDOM = 30; // of the others, one picture in this many may be over
+/** The most the middle picture of a run may show. A rim of 3 px stays under the limit of each picture but is in all of them:
+ * 0.17 to 0.28 in the middle picture, where a true cut-out has 0 and only a fast hand has more now and then. */
+const MIDDLE = Object.freeze({ halo: 0.1 });
 export const LEAST_KNOWN = 90; // percent of the wall right beside him that must really have been seen
 
 export const NOT_CLEAN = 'The cut-out of you is not clean enough here, so this effect is left out. Try it on a moment where you move less.';
@@ -188,11 +191,13 @@ export function trembleOf([before, now, after], [first, middle, last], { size, z
 export function judge(rows, limits = LIMITS) {
   const over = {};
   const bad = Object.keys(limits).filter((name) => {
-    const hits = rows.map((row) => (row[name] ?? 0) > limits[name]);
+    const values = rows.map((row) => row[name] ?? 0);
+    const everywhere = [...values].sort((a, b) => a - b)[rows.length >> 1] > (MIDDLE[name] ?? Infinity);
+    const hits = values.map((value) => value > (everywhere ? MIDDLE[name] : limits[name]));
     const count = hits.filter(Boolean).length;
     if (!count) return false;
     over[name] = count;
-    if (ONE_IS_ENOUGH.has(name) || rows.length < 3) return true;
+    if (everywhere || ONE_IS_ENOUGH.has(name) || rows.length < 3) return true;
     return hits.some((hit, i) => hit && hits[i + 1]) || count > Math.max(1, rows.length / SELDOM);
   });
   const unknown = rows.filter((row) => row.known < LEAST_KNOWN).length;

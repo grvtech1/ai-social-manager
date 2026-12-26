@@ -46,6 +46,7 @@ test('cut-out check: the true cut-out of a drawn figure passes with room to spar
 const FAULTS = {
   'moved 3 px to the side': (a) => aside(a, 3),
   'a rim of 4 px of wall': (a) => resized(a, grown, 4),
+  'a rim of 3 px of wall': (a) => resized(a, grown, 3),
   'eaten by 2 px': (a) => resized(a, shrunk, 2),
   'a hole in him': (a) => boxed(a, [165, 180, 26, 26], 0),
   'a patch of wall kept beside his head': (a) => boxed(a, [232, 215, 30, 30], 255),
@@ -84,4 +85,12 @@ test('cut-out check: one picture in thirty may miss a small limit, two in a row 
   assert.equal(judge(run(90, { 4: { lost: 900 } })).ok, false);
   assert.equal(judge(run(1, { 0: { halo: 0.4 } })).ok, false, 'the one picture of a print must be clean');
   assert.deepEqual(judge(run(30, { 4: { rim: 9 } })).over, { rim: 1 });
+});
+
+test('cut-out check: a thin rim, small in each picture but there in all of them, is refused', () => {
+  const run = (halo) => halo.map((value) => ({ known: 100, halo: value }));
+  // measured on the trial: a rim of 3 px is 0.17 in the middle picture, a true cut-out 0
+  assert.deepEqual(judge(run(Array(30).fill(0.17))), { ok: false, over: { halo: 30 }, reason: NOT_CLEAN });
+  assert.equal(judge(run(Array.from({ length: 30 }, (_, i) => (i < 12 ? 0.25 : 0)))).ok, true, 'some of them, as a moving hand has');
+  assert.equal(judge(run([0.17])).ok, false);
 });
