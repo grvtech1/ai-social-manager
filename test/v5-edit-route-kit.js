@@ -38,6 +38,7 @@ export const button = (dataset, extra = {}) => ({ dataset, id: '', disabled: fal
 /**
  * over.words: the take's words; over.pkg: the package; over.stale / over.unreadable / over.loadFails: the draft states;
  * over.patchable: the transcript slot takes in-place patches (a route test of the patched redraw).
+ * over.reads: more answers, by address (one that throws is a read that failed).
  * over.realCommands: false = every command is just counted (no package change).
  */
 function server(over = {}) {
@@ -62,6 +63,7 @@ function server(over = {}) {
     '/api/accounts': () => ({ instagram: { status: 'connected' } }),
     '/api/settings': () => ({ settings: { publishing: { platforms: ['instagram'] } } }),
     '/api/preflight': () => ({ checks: [] }),
+    ...over.reads,
   };
   const reply = (data) => ({ ok: true, status: 200, json: async () => structuredClone({ ok: true, data }) });
   const refused = (status, error) => ({ ok: false, status, json: async () => ({ ok: false, error }) });

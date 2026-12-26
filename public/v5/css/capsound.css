@@ -61,3 +61,20 @@
   .capline .cap-help { grid-column: auto; }
 }
 @media (prefers-reduced-motion: reduce) { .cap-print { transition: none; } .cap-look:hover .cap-print { transform: none; } }
+
+/* ---- the Sound panel: his tunes are lines on one sheet of paper ---- */
+.snd-list { display: grid; margin: 0; padding: 0; list-style: none; }
+.snd { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: var(--ctl-main); border-bottom: 1px solid var(--line); }
+.snd .btn { flex: none; }
+.snd-hear { display: flex; flex: 1; align-items: center; gap: 10px; min-width: 0; min-height: var(--ctl); padding: 4px 6px; text-align: left; border-radius: var(--r); }
+.snd-hear:hover:not([disabled]) { background: var(--cream); }
+.snd-hear[aria-pressed="true"] { background: var(--yellow); }
+.snd-hear[disabled] { cursor: not-allowed; }
+.snd-hear .i { flex: none; }
+.snd-hear span { display: grid; min-width: 0; }
+.snd-hear b { overflow-wrap: anywhere; line-height: 1.3; }
+.snd-hear small { font-size: var(--fs-help); color: var(--muted); }
+.snd-hear[aria-pressed="true"] small { color: var(--ink2); }
+.snd-none { padding: 4px 6px 4px 30px; }
+.snd-now { flex: none; padding: 1px 7px; border: 1.5px solid var(--red); border-radius: var(--r); color: var(--red); font-size: var(--fs-help); font-weight: 700; transform: rotate(-1.5deg); }
+.cs-more > * + * { margin-top: 10px; }

@@ -260,6 +260,7 @@ export async function mount(view, route) {
     bindPlayer();
     drawEdit();
     loadWave(s.take.id, 0);
+    cs.start();
     if (s.pacingOn) loadPace();
   }
   function bindPlayer() {
@@ -269,7 +270,7 @@ export async function mount(view, route) {
     playerStop = new AbortController();
     const bindingSignal = playerStop.signal;
     if (video) {
-      player = createPlayer({ video, spans: () => playSpans(doc, clock.pace), onTime: playhead, onState: (playing) => { set({ playing }); if (playing) lineActions.close(); if (here()) drawPlay(); }, signal: playerStop.signal });
+      player = createPlayer({ video, spans: () => playSpans(doc, clock.pace), onTime: playhead, onState: (playing) => { set({ playing }); if (playing) lineActions.close(); cs.playing(playing); if (here()) drawPlay(); }, signal: playerStop.signal });
       // Seeking his phone's originals is slow: the light copy takes over once the server has made it.
       if (!s.take.proxyUrl) watchProxy({ takeId: s.take.id, ask: calls.proxy, use: (url) => swapSource(video, url, bindingSignal), signal: bindingSignal });
     }
@@ -386,7 +387,8 @@ export async function mount(view, route) {
   // Captions and sound: the two slips under the player, their panel, the "On screen" row and the caption on the player (capsound.route.js). `make` works the
   // command out in the queue's turn, on the newest draft.
   const change = (make, after) => blocked() || run(async () => { const c = make(); if (!c) return; applyDraft(await calls.command(id, s.draft.rev, c)); after?.(); }, { retry: false });
-  const cs = createCapSound({ root: view, signal: stop.signal, state: () => ({ s, doc, clock, dock: doc && dockAt() }), change, stopMain: () => { fx.playerPressed(); player?.stop(); },
+  const cs = createCapSound({ root: view, api, id, signal: stop.signal, state: () => ({ s, doc, clock, dock: doc && dockAt() }), change,
+    player: { now: () => $('#e-video')?.currentTime ?? 0, play: () => { if (!ui.playing) player?.toggle(); }, stop: () => { fx.playerPressed(); player?.stop(); }, seek: (t) => player?.seek(t) },
     openSentence: (k) => { if (!ui.dockOpen || ui.focusLine !== k) { set({ dockOpen: false }); chooseLine(k, { open: true }); } $(`.ln[data-line="${k}"]`)?.scrollIntoView({ block: 'nearest' }); }, onOpen: () => fx.close() });
   // A word click is worked out at once on what the screen shows (the server's document and the cuts waiting). A cut or a restore shows at once and is sent in its
   // turn on the newest rev; its answer replaces the prediction. Refused, or no reply: only its own prediction goes, and the screen is what the server holds.

@@ -1,6 +1,7 @@
 // Captions and sound on the Edit screen: the wiring. Browser only. The two slips under the player, the one panel that stands beside his words (a sheet at the
 // bottom of a phone), the "On screen" row of a sentence, and the caption over the player. Every change is an editor command in the page's own queue.
-//   createCapSound({ root, state(), change(make, after), openSentence(k), stopMain(), onOpen(), signal }) -> { draw, dock, slips, typing, at, click, key, close, flush }
+//   createCapSound({ root, api, id, state(), change(make, after), openSentence(k), player, onOpen(), signal }) -> { start, draw, dock, slips, typing, at, playing, click, key, close, flush }
+// player: the page's player { now(), play(), stop(), seek(t) }.
 // change(make, after): make() works the command out in the queue's turn, on the newest draft (null = nothing to send); after() runs once it is saved.
 import { CS } from '../../strings/en.capsound.js';
 import { html } from '../../core/html.js';
@@ -9,8 +10,7 @@ import { captionCues, captionRows, captionStyle, hideCommand, lineCommand, sizeC
 import { captionsLine, captionsPanel, onScreenView } from './cap.view.js';
 import { captionSpot } from './cap.sample.js';
 import { createCaptionStage, createMeasure } from './cap.stage.js';
-import { soundLine } from './sound.model.js';
-import { soundPanel } from './sound.view.js';
+import { createSound } from './sound.route.js';
 
 const ONE_COLUMN = '(max-width: 1100px)';
 const FONT = '800 60px Caption';
@@ -19,7 +19,7 @@ const keyOf = (el) => (el?.dataset?.cs ? `[data-cs="${el.dataset.cs}"]` : focusK
 /** The two paper slips under the player, each with what is set now. A press opens its panel. */
 export const slipsView = ({ open = null, captions = '', sound = '' }) => html`<div class="cs-slips">${[['captions', CS.captions, captions], ['sound', CS.sound, sound]].map(([key, name, line]) => html`<button type="button" class="cs-slip" data-cs="open:${key}" aria-expanded="${open === key ? 'true' : 'false'}"><b>${name}</b><span>${line}</span></button>`)}</div>`;
 
-export function createCapSound({ root, state, change, openSentence, stopMain, onOpen = () => {}, signal, win = globalThis }) {
+export function createCapSound({ root, api, id, state, change, openSentence, player, onOpen = () => {}, signal, win = globalThis, hearing }) {
   const $ = (sel) => root.querySelector(sel);
   const page = globalThis.document;
   let mode = null; // the open panel: 'captions', 'sound'
@@ -28,6 +28,7 @@ export function createCapSound({ root, state, change, openSentence, stopMain, on
   let wantFocus = null; // the control he pressed goes away with its answer: where the focus goes instead
   let drawing = false; // the words are being drawn again: the field that goes away is not a change of his
   let drawn = { slot: null, markup: '', mode: null };
+  let more = false; // "More" in the Sound panel is open
   let known = { doc: null, editor: null }; // what the last draw worked out
   const measure = createMeasure(page);
   const stage = createCaptionStage({ slot: () => $('#e-cap'), say: () => $('#e-capsay'), measure });
@@ -116,14 +117,16 @@ export function createCapSound({ root, state, change, openSentence, stopMain, on
     const first = row && doc.lines[row.k].words.map((i) => doc.words[i]).find((w) => w.kept);
     return { words, measure, still: first ? `/api/takes/${encodeURIComponent(s.take.id)}/frame?t=${Math.round(first.start * 10) / 10}` : null };
   }
+  const sound = createSound({ api, id, state, press, player, redraw: () => draw(), tell, signal, win, hearing });
   const NAMES = Object.freeze({ captions: CS.captions, sound: CS.sound });
-  const BODY = Object.freeze({ captions: () => captionsPanel({ look: now().look, place: state().s.place, rows: now().rows, unused: now().unused, sample: sample() }), sound: () => soundPanel({ mix: state().s.mix, on: state().s.sound }) });
+  const BODY = Object.freeze({ captions: () => captionsPanel({ look: now().look, place: state().s.place, rows: now().rows, unused: now().unused, sample: sample() }), sound: () => sound.panel({ more }) });
   const panel = () => html`<section class="fxp cs-panel" aria-labelledby="e-cs-title"><div class="fxp-head"><h2 tabindex="-1" id="e-cs-title">${NAMES[mode]}</h2><button type="button" class="btn sm" data-cs="close">${CS.closePanel}</button></div>${BODY[mode]()}</section>`;
 
   function drawPanel() {
     const slot = $('#e-cs');
     if (!slot) return;
     $('.edit-page')?.classList?.toggle('csopen', Boolean(mode));
+    more = slot.querySelector('.cs-more')?.open ?? more;
     const markup = mode ? String(panel()) : '';
     if (slot === drawn.slot && markup === drawn.markup) return;
     const active = slot.contains(page.activeElement) ? page.activeElement : null;
@@ -141,7 +144,7 @@ export function createCapSound({ root, state, change, openSentence, stopMain, on
     const slot = $('#e-fold');
     if (!slot) return;
     const key = slot.contains(page.activeElement) ? keyOf(page.activeElement) : null;
-    slot.innerHTML = String(slipsView({ open: mode, captions: captionsLine(now().look, state().s.place), sound: soundLine({ on: state().s.sound, mix: state().s.mix }) }));
+    slot.innerHTML = String(slipsView({ open: mode, captions: captionsLine(now().look, state().s.place), sound: sound.line() }));
     if (key) slot.querySelector(key)?.focus({ preventScroll: true });
   };
 
@@ -152,18 +155,22 @@ export function createCapSound({ root, state, change, openSentence, stopMain, on
     bar();
     stage.show({ cues, look, spot, near: mode === 'captions' });
     drawPanel();
+    sound.drawn();
   }
 
   function open(next) {
     if (mode === next) return close();
     onOpen(); // one panel at a time
+    if (mode) sound.closed();
     mode = next;
+    if (mode === 'sound') sound.opened();
     draw();
     $('#e-cs-title')?.focus({ preventScroll: true });
   }
   function close({ focus = true } = {}) {
     if (!mode) return;
     const was = mode;
+    sound.closed();
     mode = null;
     draw();
     if (focus) $(`[data-cs="open:${was}"]`)?.focus({ preventScroll: true });
@@ -171,6 +178,7 @@ export function createCapSound({ root, state, change, openSentence, stopMain, on
 
   // ---- presses and keys ----
   const DO = Object.freeze({
+    ...sound.DO,
     open: (what) => open(what),
     close: () => close(),
     save: () => save($('#e-cap-text')?.dataset.capRow),
@@ -183,7 +191,7 @@ export function createCapSound({ root, state, change, openSentence, stopMain, on
   function click(ev, t) {
     const d = t.dataset;
     if ('capline' in d) {
-      stopMain();
+      player.stop();
       if (mode && win.matchMedia?.(ONE_COLUMN).matches) close({ focus: false }); // the sheet stands over his words there
       openSentence(Number(d.capline));
       ($('#e-cap-text') ?? $('#e-cap-hide'))?.focus({ preventScroll: true });
@@ -223,5 +231,5 @@ export function createCapSound({ root, state, change, openSentence, stopMain, on
   root.addEventListener('change', (ev) => { if (ev.target?.dataset?.capRow && !drawing) save(ev.target.dataset.capRow); }, { signal });
 
   page.fonts?.load?.(FONT).then(() => { if (!signal.aborted && state().doc) { drawn = { ...drawn, markup: null }; draw(); } }).catch(() => {}); // without it: the same letters, a little bolder
-  return Object.freeze({ draw, dock, slips, typing, at: stage.at, click, key, close, flush });
+  return Object.freeze({ draw, dock, slips, typing, start: () => sound.start(), at: (t) => { stage.at(t); sound.at(t); }, playing: sound.playing, click, key, close, flush });
 }
