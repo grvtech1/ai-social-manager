@@ -6,14 +6,14 @@
 // POST /api/content/:id/animated-render, GET /api/content/:id.
 import { START as S } from '../../strings/en.make-start.js';
 import { createAsk } from '../post/ask.flow.js';
-import { chosenVoice, startSteps, startStop, voiceChoices, voiceStop } from './start.model.js';
+import { chosenClips, chosenVoice, clipChoices, startSteps, startStop, voiceChoices, voiceStop } from './start.model.js';
 
 export const POLL_MS = 15_000; // the older look's own pace
 const EMPTY = Object.freeze({ options: null, detail: null, animated: null });
 const enc = encodeURIComponent;
 
 export function createStart({ id, call, reload, showWords = () => {}, alive = () => true, blocked = () => false, onChange, timers = globalThis, hidden = () => false }) {
-  let ui = Object.freeze({ open: '', loading: false, error: false, data: EMPTY, picked: '', stopping: false, stopError: false });
+  let ui = Object.freeze({ open: '', loading: false, error: false, data: EMPTY, picked: '', clips: '', stopping: false, stopError: false });
   let turn = 0; // the newest read wins
   let timer = null;
   const at = `/api/content/${enc(id)}`;
@@ -47,7 +47,7 @@ export function createStart({ id, call, reload, showWords = () => {}, alive = ()
   }
 
   const ask = createAsk({
-    send: (item) => (item.way === 'voice' ? call('POST', `${at}/full-ai`, { voice: { engine: item.voice.id }, aiClips: { engine: null } }) : call('POST', `${at}/animated-render`, {})),
+    send: (item) => (item.way === 'voice' ? call('POST', `${at}/full-ai`, { voice: { engine: item.voice.id }, aiClips: { engine: item.clips?.id ?? null } }) : call('POST', `${at}/animated-render`, {})),
     reload: async () => { await reload(); if (!(await load({ quiet: true }))) throw new Error('not read'); }, // the answer must not point at steps that are not there
     words: (item) => ({ done: S[item.way].done, refused: S.refused, lost: S.lost, noRefresh: S.noRefresh }),
     blocked,
@@ -73,7 +73,7 @@ export function createStart({ id, call, reload, showWords = () => {}, alive = ()
     if (steps?.moving || startStop({ detail: ui.data.detail, steps }).code) return undefined;
     if (ui.open === 'animated') return ask.press({ way: 'animated' });
     const voice = chosenVoice(voiceChoices(ui.data.options), ui.picked);
-    return voice && !voiceStop(voice, ui.data.options) ? ask.press({ way: 'voice', voice }) : undefined; // the voice he was asked about is the one that is sent
+    return voice && !voiceStop(voice, ui.data.options) ? ask.press({ way: 'voice', voice, clips: chosenClips(clipChoices(ui.data.options), ui.clips) }) : undefined; // what he was asked about is what is sent
   }
   async function stop() {
     const run = startSteps(ui.data.options)?.run;
@@ -90,6 +90,8 @@ export function createStart({ id, call, reload, showWords = () => {}, alive = ()
     act: (name) => ACTS[name]?.(),
     answer: (name) => (name === 'go' ? ask.confirm() : ask.cancel()),
     pick: (voiceId) => { if (!ask.state().asking) set({ picked: voiceId }); },
+    /** 'none' or a model of the list: AI clips are asked for only by this press, never by themselves. */
+    pickClips: (model) => { if (!ask.state().asking) set({ clips: model === 'none' ? '' : model }); },
     /** Escape inside the open question closes it, as Not now does. true = handled. */
     escape: () => { if (!ask.state().asking || ask.state().busy) return false; ask.cancel(); return true; },
     /** Something else started the voice again (the words he spelled): an open panel looks again. */

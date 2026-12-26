@@ -213,7 +213,7 @@ export async function mount(view, route, deps = {}) {
     const word = ev.target.closest?.('[data-vw]'); // the spelling of a word the voice stopped on
     if (word && ctx.state) ctx.voiceWords.type(word.dataset.vw, word.value);
   }, { signal: ctx.signal });
-  view.addEventListener('change', (ev) => { const voice = ev.target.dataset?.startvoice; if (voice && ctx.state) ctx.start.pick(voice); }, { signal: ctx.signal });
+  view.addEventListener('change', (ev) => { const { startvoice: voice, startclips: clips } = ev.target.dataset ?? {}; if (voice && ctx.state) ctx.start.pick(voice); if (clips && ctx.state) ctx.start.pickClips(clips); }, { signal: ctx.signal });
   document.addEventListener('visibilitychange', () => { if (!document.hidden) ctx.poller.kick(); }, { signal: ctx.signal });
   window.addEventListener('pagehide', () => ctx.flushDrafts(), { signal: ctx.signal }); // the page is closing: keep the last words now
   loader.start();

@@ -2,6 +2,7 @@
 // the state, the button, what is allowed, the scenes (with seconds and flags in words), the check of scene 1 and the ask before
 // approving; `planError` and `approveOutcome` say what a failed read and an approve answer mean. The words are en.plan.js.
 import { fmt } from '../../strings/en.js';
+import { costWords } from '../../core/kaggle-words.js';
 import { PLAN } from '../../strings/en.plan.js';
 
 // ready: the plan waits for his OK; changed: it was approved, then a scene or the words changed; look: a page not looked at yet.
@@ -66,7 +67,8 @@ export function startLine(after) {
 
 function clipsLine(after) {
   const again = after.aiClips?.again ? PLAN.start.again : '';
-  if (after.aiClips) return after.aiClips.count === 0 ? PLAN.start.noClips : `${after.aiClips.count === 1 ? PLAN.start.aiClip : fmt(PLAN.start.aiClips, { n: after.aiClips.count })}${again}`;
+  const cost = Number.isFinite(after.aiClips?.minutes) ? ` ${costWords(after.aiClips)}` : '';
+  if (after.aiClips) return after.aiClips.count === 0 ? PLAN.start.noClips : `${after.aiClips.count === 1 ? PLAN.start.aiClip : fmt(PLAN.start.aiClips, { n: after.aiClips.count })}${again}${cost}`;
   if (after.waitsFor) return fmt(PLAN.start.waits, { what: after.waitsFor });
   if (after.withoutClips > 0) return fmt(PLAN.start.withoutClips, { missing: count(after.withoutClips, 'point', 'points') });
   return after.voice ? '' : PLAN.start.renders;

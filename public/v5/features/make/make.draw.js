@@ -15,7 +15,7 @@ import { startView } from './start.view.js';
 
 const M = STRINGS.make;
 const SHELL = String(html`<div class="wrap make-page"><div id="mk-top"></div><div id="mk-head"></div><div id="mk-bands"></div><div id="mk-start"></div><div id="mk-looks"></div><div id="mk-board"></div><div id="mk-words"></div><div id="mk-sel"></div><p class="mk-keys">${M.keys}</p><div id="mk-play"></div></div>`);
-const FOCUS_KEYS = ['shot', 'look', 'mode', 'one', 'act', 'undo', 'retry', 'seg', 'shottext', 'vw', 'start', 'startvoice', 'startask'];
+const FOCUS_KEYS = ['shot', 'look', 'mode', 'one', 'act', 'undo', 'retry', 'seg', 'shottext', 'vw', 'start', 'startvoice', 'startclips', 'startask'];
 const KEEP_SCROLL = ['.mk-scroll', '.mk-lookrow'];
 // When the focused control is gone after a redraw (the note's Undo after it ran), the focus goes to the slot's main control.
 const FALLBACK = Object.freeze({ '#mk-start': '#ms-body', '#mk-looks': '[data-mode="mix"]', '#mk-sel': '[data-act="remake"]', '#mk-head': '[data-act="play"]', '#mk-board': '.mk-shot[tabindex="0"]' });

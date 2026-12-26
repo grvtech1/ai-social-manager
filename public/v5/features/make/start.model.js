@@ -6,6 +6,7 @@
 //   animated = GET /api/presenter/animated/status { configured }
 import { START as S } from '../../strings/en.make-start.js';
 import { STRINGS, fmt } from '../../strings/en.js';
+import { kaggleTime, leftWords } from '../../core/kaggle-words.js';
 
 export const FREE_FIRST = 'kokoro'; // free, needs nothing: he must choose a paid one himself
 const PAID = 'elevenlabs';
@@ -15,6 +16,7 @@ const POSTED = new Set(['uploading', 'published']);
 const ANIMATED_STATES = new Set(['scripted', 'review_required']); // src/web/api-animated.js RENDERABLE_STATES
 const MOVING = new Set(['running', 'queued']);
 const V = S.voice;
+const C = S.clips;
 const whole = (n) => (Number.isFinite(n) ? Math.round(n) : 0);
 const count = (n) => new Intl.NumberFormat('en-IN').format(whole(n));
 
@@ -64,15 +66,36 @@ export function voiceStop(voice, options) {
   return voice?.paid && left !== null && voice.credits > left ? fmt(V.tooFew, { n: count(voice.credits), left: count(left) }) : '';
 }
 
-/** The question before the start: { title, lines, yes }. A paid voice names its credits in the title and on the button, a Kaggle one what goes there. */
-export function voiceQuestion(voice, options, detail = null) {
+/**
+ * AI clips too, or none: { list: [{ id ('' = none, the first and the one chosen at first), name, note, minutes }], why (no choice, and the reason), lines, left },
+ * or null for an answer without them. The minutes are the most this script can take: the picture plan decides which lines get a clip.
+ */
+export function clipChoices(options) {
+  const c = options?.aiClips;
+  if (!c) return null;
+  const why = c.ready !== true ? C.noSignIn : !(c.lines > 0) ? C.noLine : c.left === 0 ? C.used : '';
+  const clips = `${c.lines} ${c.lines === 1 ? 'clip' : 'clips'}`;
+  const one = ([id, words]) => Object.freeze({ id, name: words.name, minutes: c.minutes[id], note: `${words.note} ${fmt(C.most, { clips, m: kaggleTime(c.minutes[id]) })}` });
+  const models = Object.entries(C.names).filter(([id]) => Number.isFinite(c.minutes?.[id])).map(one);
+  return Object.freeze({ list: Object.freeze(why ? [] : [Object.freeze({ id: '', ...C.none, minutes: 0 }), ...models]), why, lines: whole(c.lines), left: c.left ?? null });
+}
+
+/** The clips that are asked for with a start: { id, minutes, lines, left }, or null = none (nothing chosen, or a choice that is not there any more). */
+export function chosenClips(choices, picked = '') {
+  const found = picked ? choices?.list.find((c) => c.id === picked) : null;
+  return found ? Object.freeze({ id: found.id, minutes: found.minutes, lines: choices.lines, left: choices.left }) : null;
+}
+
+/** The question before the start: { title, lines, yes }. A paid voice names its credits in the title and on the button, a Kaggle one what goes there, AI clips their minutes. */
+export function voiceQuestion(voice, options, detail = null, clips = null) {
   const left = creditsLeft(options);
   const sent = ON_KAGGLE.has(voice.id) ? [voice.note] : [];
   const lost = detail?.item?.approved_version_id ? [V.okLost] : []; // a post failed: his OK still stands, and a new version takes it back
+  const withClips = clips ? [fmt(C.ask, { n: clips.lines, m: kaggleTime(clips.minutes), left: leftWords(clips.left) }), C.askStart] : [];
   const money = voice.paid ? [left === null ? V.leftUnknown : fmt(V.left, { n: count(left) })] : [];
   return Object.freeze({
     title: voice.paid ? fmt(V.askPaid, { n: count(voice.credits) }) : V.ask,
-    lines: Object.freeze([...money, ...sent, ...lost, fmt(V.effect, { voice: `${voice.name[0].toLowerCase()}${voice.name.slice(1)}` }), V.plan]),
+    lines: Object.freeze([...money, ...sent, ...lost, fmt(V.effect, { voice: `${voice.name[0].toLowerCase()}${voice.name.slice(1)}` }), V.plan, ...withClips]),
     yes: voice.paid ? V.yesPaid : V.yes,
   });
 }

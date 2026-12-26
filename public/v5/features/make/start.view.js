@@ -7,8 +7,9 @@ import { START as S } from '../../strings/en.make-start.js';
 import { ENTRY } from '../../strings/en.record.js';
 import { askView } from '../post/ask.view.js';
 import { notReadyView } from './not-ready.view.js';
+import { leftWords } from '../../core/kaggle-words.js';
 import { offAttr } from './off.js';
-import { animatedStop, chosenVoice, startSteps, startStop, stopOf, voiceChoices, voiceQuestion, voiceStop } from './start.model.js';
+import { animatedStop, chosenClips, chosenVoice, clipChoices, startSteps, startStop, stopOf, voiceChoices, voiceQuestion, voiceStop } from './start.model.js';
 
 const V = S.voice;
 const A = S.animated;
@@ -18,6 +19,14 @@ const scriptLink = (id) => html`<a class="btn sm" href="#/script/${encodeURIComp
 const lineOf = (text) => html`<p class="ms-line">${linked(text)}</p>`;
 
 const voiceOption = (v, { on, off }) => html`<label class="ms-voice${on ? ' on' : ''}"><input type="radio" name="ms-voice" value="${v.id}" data-startvoice="${v.id}"${on ? html` checked` : ''}${off ? html` disabled` : ''}><span><b>${v.name}</b><small>${v.note}</small></span></label>`;
+
+/** AI clips too, or none: the same kind of list, with the Kaggle minutes on every choice. Nothing to choose = one line that says why. */
+function clipsView(choices, picked, off) {
+  if (!choices) return '';
+  if (choices.why) return lineOf(choices.why);
+  const option = (c) => html`<label class="ms-voice${c.id === picked ? ' on' : ''}"><input type="radio" name="ms-clips" value="${c.id || 'none'}" data-startclips="${c.id || 'none'}"${c.id === picked ? html` checked` : ''}${off ? html` disabled` : ''}><span><b>${c.name}</b><small>${c.note}</small></span></label>`;
+  return html`<fieldset class="ms-voices"><legend>${S.clips.pick}</legend>${choices.list.map(option)}</fieldset><p class="ms-line ms-week">${leftWords(choices.left)} ${S.clips.lead}</p>`;
+}
 
 const question = (q, busy) => askView({ name: 'ms-ask', attr: 'startask', title: q.title, lines: q.lines, keep: S.keep, confirm: q.yes, working: S.working, busy });
 
@@ -43,11 +52,12 @@ function voiceView(ui, state) {
   const stop = stopOf(ui.data.options, ui.data.detail);
   const held = ui.ask.busy || steps?.moving === true;
   const ready = voices.filter((v) => v.ready).map((v) => voiceOption(v, { on: v.id === voice?.id, off: held || Boolean(ui.ask.asking) }));
-  const go = ui.ask.asking ? question(voiceQuestion(ui.ask.asking.voice, ui.data.options, ui.data.detail), ui.ask.busy)
+  const clips = clipChoices(ui.data.options);
+  const go = ui.ask.asking ? question(voiceQuestion(ui.ask.asking.voice, ui.data.options, ui.data.detail, ui.ask.asking.clips), ui.ask.busy)
     : html`<button type="button" class="btn${stop && stop.go !== 'again' ? '' : ' y'}" data-start="ask"${offAttr(false, held || !voice || shut !== '')}${shut ? html` aria-describedby="ms-shut"` : ''}>${steps ? V.again : V.go}</button>${shut ? html`<p class="ms-line warn" id="ms-shut">${shut}</p>` : ''}`;
   return html`${stoppedView(stop, state.id)}<p class="ms-line">${V.lead}</p>${ui.data.options?.humanOnly === true ? html`<p class="ms-line warn">${linked(V.humanOnly)}</p>` : ''}
 <fieldset class="ms-voices"><legend>${V.pick}</legend>${ready}</fieldset>${notReadyView(voices.filter((v) => !v.ready), (v) => html`<b class="mk-nrn">${v.name}</b>`)}
-${go}${steps ? stepsView(steps, { id: state.id, stopping: ui.stopping, stopError: ui.stopError }) : ''}`;
+${clipsView(clips, chosenClips(clips, ui.clips)?.id ?? '', held || Boolean(ui.ask.asking))}${go}${steps ? stepsView(steps, { id: state.id, stopping: ui.stopping, stopError: ui.stopError }) : ''}`;
 }
 
 function animatedView(ui, state) {
@@ -68,7 +78,7 @@ function bodyView(ui, state) {
   return ui.open === 'voice' ? voiceView(ui, state) : animatedView(ui, state);
 }
 
-/** ui = createStart().state(): { open: '' | 'voice' | 'animated', loading, error, data, picked, ask, stopping, stopError }. state = the Make state. */
+/** ui = createStart().state(): { open: '' | 'voice' | 'animated', loading, error, data, picked, clips, ask, stopping, stopError }. state = the Make state. */
 export function startView(ui, state) {
   const way = (key, label) => html`<button type="button" class="btn sm" data-start="${key}" aria-expanded="${ui.open === key ? 'true' : 'false'}" aria-controls="ms-body"${offAttr(!state.canWrite)}>${label}</button>`;
   const { said, bad } = ui.ask;

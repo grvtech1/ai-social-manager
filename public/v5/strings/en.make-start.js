@@ -37,6 +37,23 @@ export const START = Object.freeze({
     make: 'Make the voice', // the voice row's button (voice.view.js): it opens this panel
     makeAgain: 'Make the voice again',
   }),
+  // AI clips in the AI voice video (the time of Kaggle is said by core/kaggle-words.js); a model with no words here is not offered
+  clips: Object.freeze({
+    pick: 'AI clips in the video',
+    none: Object.freeze({ name: 'No AI clips', note: 'Cards, real pages and your pictures only.' }),
+    names: Object.freeze({
+      ltx: Object.freeze({ name: 'AI clips by LTX', note: 'The sharper picture.' }),
+      h3fast: Object.freeze({ name: 'AI clips by MiniMax H3 Flash', note: 'A softer picture, twice as fast as H3.' }),
+      h3: Object.freeze({ name: 'AI clips by MiniMax H3', note: 'For one special shot: the slowest.' }),
+    }),
+    most: 'At most {clips}, about {m} of your Kaggle hours.',
+    lead: 'The picture plan shows which scenes get one. They start only with your OK there.',
+    ask: 'AI clips: at most {n}, about {m} of your Kaggle hours. {left}',
+    askStart: 'They start only with your OK on the picture plan. The shot descriptions go to Kaggle then.',
+    noSignIn: 'AI clips need a Kaggle sign-in. Add the Kaggle sign-in in Settings.',
+    noLine: 'No line of this script can be an AI clip, so the video is made without them.',
+    used: 'Your Kaggle hours of this week are used, so there are no AI clips for now. A new week starts on Saturday.',
+  }),
   animated: Object.freeze({
     open: 'With the animated presenter',
     lead: 'The drawn presenter speaks with the voice this video already has.',
