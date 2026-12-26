@@ -83,7 +83,7 @@ test('the report the app writes is read into its own headings and lines, with no
   assert.deepEqual(read.main.map((s) => s.title), ['What appears to be working', 'What needs improvement', 'Three recommended actions']);
   assert.deepEqual(read.rest.map((s) => s.title), ['Next week\'s plan', 'Costs, errors and integrations']);
   assert.equal(read.intro[0], 'How sure this is: not enough yet. Do not change your plan because of this week alone.');
-  assert.equal(read.main[0].items[0], 'No video posted this week has numbers yet, so this report cannot say what worked. It only covers what was made and what went wrong.');
+  assert.equal(read.main[0].items[0], 'No video posted this week has numbers from after 3 days yet, so this report cannot say what worked. It only covers what was made and what went wrong.');
   assert.doesNotMatch(JSON.stringify(read), /[—–]|\*\*/);
 });
 
