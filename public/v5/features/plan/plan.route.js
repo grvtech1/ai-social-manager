@@ -37,7 +37,7 @@ export async function mount(view, route) {
   const drawTop = () => { top.innerHTML = String(planTopView({ id, ...state.video })); };
 
   const film = () => filmOf(state.model, state.answer?.voice);
-  const extras = () => ({ film: film(), chat: state.answer?.chat, voice: state.answer?.voice, quickVideo: state.quickVideo });
+  const extras = () => ({ film: film(), chat: state.answer?.chat, ai: state.answer?.ai, voice: state.answer?.voice, quickVideo: state.quickVideo });
   /** Watch the plan: its stage takes the place of the plan, and gives it back (`scene`: he wants to change the scene that was on). */
   const watch = createWatch({ slot: slot('watch'), hide: body, say: (text) => { live.textContent = text; }, onClose: (scene, quick) => {
     placeSheet(body);

@@ -8,7 +8,7 @@ import { stageTrackView } from '../post/post.view.js';
 import { sceneView, sheetView, scenePictureView, lengthStep } from './plan.scene.view.js';
 import { againView, askBox, toolsView } from './plan.tools.view.js';
 import { quickOf, quickView } from './quick.view.js';
-import { sayOf } from './say.model.js';
+import { readerOf, sayOf } from './say.model.js';
 import { sayView } from './say.view.js';
 import { watchButtonView } from './watch.view.js';
 
@@ -39,7 +39,7 @@ const printOpts = (ui, s) => ({ open: ui.open === s.id, lang: ui.lang, busy: ui.
 const openSheet = (model, ui, s) => (s && ui.open === s.id ? sheetView(s, { lang: ui.lang, tools: toolsView(s, model, ui) }) : null);
 const restView = (rest, ui, sheet) => (rest.length ? html`<section class="pl-rest" aria-labelledby="pl-rest-h"><h3 id="pl-rest-h">${W.others}</h3><ol class="pl-strip">${rest.map((s) => html`${sceneView(s, printOpts(ui, s))}${sheet(s)}`)}</ol></section>` : null);
 
-const boxView = (model, ui) => (ui.say ? sayView(model, ui, sayOf(ui.chat)) : null);
+const boxView = (model, ui) => (ui.say ? sayView(model, ui, sayOf(ui.chat), readerOf(ui.ai)) : null);
 const quickSlip = (model, ui) => quickView(quickOf(ui.voice, ui.quickVideo), { canMake: model.tools.on, busy: ui.busy, error: ui.quick?.error });
 
 /** One column (narrow): the check under scene 1, and the open scene's sheet right after its own print. */
@@ -84,7 +84,7 @@ function dockView(model, ui) {
 /**
  * The page under the top line. ui = { id, lang, wide (two columns), open (scene id), ask ({ kind: 'approve'|'again'|'out', busy }, the open
  * question), busy, said ({ tone, text } of the last answer), drafts (scene id -> typed card words), film (watch.model.js filmOf, or null),
- * say ({ text, sent, error } of the box), chat (his last order), voice, quickVideo (GET preview), quick ({ error }) }.
+ * say ({ text, sent, error } of the box), chat (his last order), ai, voice, quickVideo (GET preview), quick ({ error }) }.
  */
 export function planBodyView(model, ui) {
   if (ui.wide && model.scenes.length) return html`<div class="pl-body pl-two" data-state="${model.state}">${deskView(model, ui)}</div>`;

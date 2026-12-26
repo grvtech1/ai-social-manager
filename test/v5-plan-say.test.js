@@ -3,7 +3,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { sayOf } from '../public/v5/features/plan/say.model.js';
+import { readerOf, sayOf } from '../public/v5/features/plan/say.model.js';
+import { editAiSettings } from '../src/ai/edit-ai.js';
 import { sayView } from '../public/v5/features/plan/say.view.js';
 import { createSay, NO_SAY } from '../public/v5/features/plan/say.actions.js';
 import { quickOf, quickView } from '../public/v5/features/plan/quick.view.js';
@@ -63,6 +64,18 @@ test('an answer from another day is not shown; the one he waited for is, and its
   assert.match(String(sayView(model(), ui({ say: { sent: true } }), sayOf(chat({ result: { draftRev: 3 } })))), /href="#\/edit\/cnt_say1"/);
   const both = text(sayView(model(), ui({ say: { sent: true, error: SAY.lost } }), sayOf(chat())));
   assert.ok(both.includes(SAY.lost) && !both.includes('is changed'), 'a press that did not work stands alone');
+});
+
+test('before he sends, the box says who reads an order the app cannot read by itself: the same rule as the app\'s own', async () => {
+  const ai = { local: { model: 'x' }, gemini: {}, provider: 'gemini' };
+  const cases = [['free', true, undefined, 'google', 'free Gemini'], ['free', true, false, 'none', 'rules only'], ['free', false, undefined, 'none', 'rules only'], ['local', true, undefined, 'local', 'local AI'], ['main', true, undefined, 'main', 'main AI']];
+  for (const [mode, gemini, freeTier, reader, source] of cases) {
+    const real = await editAiSettings({ settings: { aiEdit: { ai: mode }, ai: { ...ai, gemini: { freeTier } } }, secrets: { has: () => gemini } });
+    assert.ok(real.source.startsWith(source), `${mode}: ${real.source}`);
+    assert.equal(readerOf({ mode, gemini, billed: freeTier === false }), reader, mode);
+    assert.ok(text(sayView(model(), ui(), null, reader)).includes(SAY.reads[reader].split('"')[0].replaceAll("'", '&#39;')), reader);
+  }
+  assert.equal(readerOf(undefined), 'none');
 });
 
 // ---------- sending ----------

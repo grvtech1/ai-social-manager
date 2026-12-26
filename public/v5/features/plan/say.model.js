@@ -5,6 +5,12 @@
 import { fmt } from '../../strings/en.js';
 import { SAY } from '../../strings/en.plan-watch.js';
 
+/** Who reads an order that the app cannot read by itself (the rule of src/ai/edit-ai.js): 'google' | 'local' | 'main' (it can cost) | 'none'. */
+export function readerOf(ai) {
+  if (ai?.mode === 'local' || ai?.mode === 'main') return ai.mode;
+  return ai?.gemini === true && ai.billed !== true ? 'google' : 'none';
+}
+
 const AT_WORK = new Set(['queued', 'running']);
 // src/content/edit-chat.js: what it says when no AI is set up, and when the script moved under the change
 const NO_AI = /^Say it simply/;

@@ -1,5 +1,5 @@
 // UI3 "Before the voice is made", point 3: one box for what he wants changed, in his own words, and what became of it under the box. Pure.
-// ui = { say: { text, sent, error }, busy, id }; answer = say.model.js sayOf, or null.
+// ui = { say: { text, sent, error }, busy, id }; answer = say.model.js sayOf, or null; reader = readerOf.
 import { html } from '../../core/html.js';
 import { SAY } from '../../strings/en.plan-watch.js';
 
@@ -13,11 +13,11 @@ function answerView(answer, ui) {
 }
 
 /** The box; nothing where the plan cannot be changed, except while his order is being carried out. */
-export function sayView(model, ui, answer) {
+export function sayView(model, ui, answer, reader = 'none') {
   const atWork = answer?.state === 'busy';
   if (!model.tools.on && !atWork) return null;
   const off = ui.busy || atWork;
   return html`<section class="pw-say" aria-labelledby="pw-say-h"><h3 id="pw-say-h"><label for="pw-say-t">${SAY.title}</label></h3>
 <div class="pw-line"><textarea id="pw-say-t" rows="2" maxlength="${LETTERS}" data-say data-focus="say" placeholder="${SAY.example}" aria-describedby="pw-say-w"${off ? html` readonly` : ''}>${ui.say.text}</textarea><button type="button" class="btn sm" data-saysend data-focus="saysend"${off ? html` aria-disabled="true"` : ''}>${SAY.send}</button></div>
-${answerView(answer, ui)}<p class="pw-help" id="pw-say-w">${model.state === 'approved' ? html`<b>${SAY.okEnds}</b> ` : ''}${SAY.what}</p></section>`;
+${answerView(answer, ui)}<p class="pw-help" id="pw-say-w">${model.state === 'approved' ? html`<b>${SAY.okEnds}</b> ` : ''}${SAY.what} ${SAY.reads[reader]}</p></section>`;
 }

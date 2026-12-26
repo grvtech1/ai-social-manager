@@ -14,7 +14,14 @@ export const SAY = Object.freeze({
   example: 'For example: scene 3 full screen',
   send: 'Change the plan',
   okEnds: 'A change ends your OK on this plan.',
-  what: 'It changes pictures, never your words. What the app cannot read by itself goes, with your script, to the AI that edits for you.',
+  what: 'It changes pictures, never your words.',
+  // who reads an order that the app cannot read by itself
+  reads: Object.freeze({
+    google: 'Simple orders stay on this laptop. Others go to Google\'s free AI with your script.',
+    local: 'Everything stays on this laptop.',
+    main: 'Simple orders stay on this laptop. Others go with your script to the main AI of your Settings, which can cost money.',
+    none: 'No AI is set up for this, so say it simply: the scene, then "full screen", "half screen", "only my face" or "again".',
+  }),
   empty: 'Write what to change first.',
   busy: 'Working on it: "{text}"',
   doneOne: 'Scene {n} is changed. Look at it, then give your OK.',

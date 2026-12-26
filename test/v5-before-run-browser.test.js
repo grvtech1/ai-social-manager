@@ -83,7 +83,7 @@ function makeVideo(db, title, { voice = false, clips = null } = {}) {
     { kind: 'motion', motion: { type: 'rules', title: 'Why it forgets', items: [{ text: 'The chat gets long', missing: false }, { text: 'Old words drop out', missing: false }] } },
     { kind: 'motion', motion: { type: 'end', question: 'How long is *your* chat?', cta: 'Tell me below' } }];
   const base = stored.scenes.slice(0, 6);
-  const scenes = LINES.map((line, i) => ({ ...(base[i] ?? { ...base.at(-1), id: `extra${i}` }), narration: line, broll: undefined, ...(pictures[i] ? { broll: pictures[i], shot: 'cutaway' } : {}) }));
+  const scenes = LINES.map((line, i) => ({ ...(base[i] ?? { ...base.at(-1), id: `extra${i}` }), narration: line, broll: undefined, ...(clips && i === 3 ? { role: 'explanation' } : {}), ...(pictures[i] ? { broll: pictures[i], shot: 'cutaway' } : {}) }));
   const chosen = scenes.map((s, i) => ({ sceneId: s.id, kind: pictures[i]?.kind === 'motion' ? pictures[i].motion.type : pictures[i]?.kind ?? 'face', by: 'rules', why: 'It shows what the line says.', notes: [] }));
   const voiceId = `ast_voice_${v.id}`;
   if (voice) {
