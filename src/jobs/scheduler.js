@@ -12,6 +12,7 @@ import { catchUpSnapshots } from '../analytics/snapshots.js';
 import { ensureLiveExperiments } from '../learning/experiments-live.js';
 import { reviveOrphanBatches } from '../cloud/batches.js';
 import { reviveClipRuns } from '../cloud/ai-clips.js';
+import { askAgainAboutYouTube } from '../publishing/youtube-recheck.js';
 import { addDaysToDateStr, localDate, localTime, localWeekday, nowIso } from '../core/util.js';
 
 const TICK_MS = 30_000;
@@ -81,6 +82,10 @@ export function createScheduler({ db, getSettings, log, liveJobs = () => [],onRe
       }
       lastOpsState = opsKey;
       if (ops.paused.scheduler) return;
+
+      // A YouTube post whose check gave up is asked about again (a read only).
+      const asked = askAgainAboutYouTube(db, now);
+      if (asked) log.info(`YouTube: ${asked} post(s) asked about again`);
 
       const s = getSettings();
       const tz = s.publishing.timezone;

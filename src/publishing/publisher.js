@@ -846,7 +846,7 @@ export function applyOutcome(db, settings, post, pkg, state, { note = null, publ
   } else if (state === 'scheduled_remote' || state === 'processing_remote') {
     setPost(db, post.id, { state, published_at: null, recovery_hint: note, ...(url ? { remote_url: url } : {}) });
     moveContent(db, post.content_id, 'scheduled', note);
-    enqueue(db, { type: 'publish.verify', payload: { postId: post.id }, runAfter: new Date(new Date(publishAt ?? now).getTime() + (publishAt ? 10 : 2) * 60_000).toISOString(), idempotencyKey: `verify:${post.id}:${publishAt ?? now}` });
+    enqueue(db, { type: 'publish.verify', payload: { postId: post.id }, runAfter: new Date(new Date(publishAt ?? now).getTime() + (publishAt ? 10 : 2) * 60_000).toISOString(), maxAttempts: RECONCILE_MAX_ATTEMPTS, idempotencyKey: `verify:${post.id}:${publishAt ?? now}` });
   } else {
     setPost(db, post.id, { state, published_at: null, recovery_hint: note, ...(url ? { remote_url: url } : {}) });
     moveContent(db, post.content_id, state === 'failed' ? 'failed' : 'approved', note);
