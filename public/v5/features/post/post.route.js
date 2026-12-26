@@ -6,7 +6,7 @@ import { platformRows, togglePlatform, keepOff, offKeys, mainAction, doneText, w
 import { fromDetail, headLine } from './post.data.js';
 import { homeDayNote, pickedFromHome } from './from-home.model.js';
 import { postingDone, settled } from './states.model.js';
-import { captionsOf, withCaption, captionChanged, changeStep } from './caption.model.js';
+import { captionsOf, withCaption, captionChanged, changeStep, joinCaption, orphanTags } from './caption.model.js';
 import { restoreDrafts, bringBack, forgetPlatform, forgetAll, heldFields } from './caption-drafts.js';
 import { createDrafts, browserStorage } from '../../core/drafts.js';
 import { createDraftWriter } from '../../core/draft-writer.js';
@@ -127,7 +127,7 @@ export async function mount(view, route) {
     const undo = $('#p-cap .ft [data-cap="cancel"]');
     if (undo) undo.disabled = !changed() || capLocked();
   };
-  const drawCaption = () => { $('#p-cap').innerHTML = String(captionView({ tab: st.tab, fields: st.typed, step: st.capStep, dirty: dirty(), changed: changed(), busy: st.capBusy, error: st.capError, lang: st.data.lang, notice: st.notice, waiting: cancelLine(st.raw?.detail?.posts) })); syncCapButtons(); drawPlan(); };
+  const drawCaption = () => { $('#p-cap').innerHTML = String(captionView({ tab: st.tab, fields: st.typed, step: st.capStep, dirty: dirty(), changed: changed(), busy: st.capBusy, error: st.capError, lang: st.data.lang, notice: st.notice, waiting: cancelLine(st.raw?.detail?.posts), orphans: orphanTags(st.data.pkg, st.typed.instagram) })); syncCapButtons(); drawPlan(); };
   const drawAll = () => {
     root.className = PAGE_CLASS; // read: the loading sentence goes, the page is shown
     $('#p-load').innerHTML = '';
@@ -326,7 +326,7 @@ export async function mount(view, route) {
     set({ typed: { ...st.typed, [key]: { ...st.typed[key], [name]: el.value } }, capStep: 'edit', capError: '', open: 'caption' });
     const fields = st.typed[key];
     writer.write(id, name, el.value, captionsOf(st.data.pkg)[key][name]); // kept after 500 ms of no typing
-    $('#cap-count').textContent = fmt(C.count, { n: [...(key === 'instagram' ? fields.caption : fields.title)].length, max: key === 'instagram' ? 2200 : 100 });
+    $('#cap-count').textContent = fmt(C.count, { n: [...(key === 'instagram' ? joinCaption(fields.caption, fields.hashtags) : fields.title)].length, max: key === 'instagram' ? 2200 : 100 });
     syncCapButtons();
     drawHead(); // an unsaved caption holds the main button (the head is outside the caption: the focus stays in the field)
   }, { signal: stop.signal });
@@ -335,6 +335,7 @@ export async function mount(view, route) {
   async function captionAction(kind) {
     if (capLocked() || !may(kind === 'cancel' ? 'captionCancel' : 'captionSave')) return; // no save while anything is on its way
     set({ open: 'caption' }); // the row stays open: he reads here what came of it
+    if (kind === 'add-tags') return addStoredTags();
     if (kind === 'cancel') { forgetAll(drafts, writer, id); set({ capStep: 'edit', capError: '', typed: captionsOf(st.data.pkg), notice: null }); drawCaption(); drawHead(); $(`[data-tab="${st.tab}"]`)?.focus(); return; }
     const checked = withCaption(st.data.pkg, st.tab, st.typed[st.tab]);
     if (checked.error) { set({ capError: checked.error }); drawCaption(); return; }
@@ -384,6 +385,16 @@ export async function mount(view, route) {
     drawCaption(); drawHead();
     if (warn) focusInPlace($('#p-cap [data-hold="cap"]'));
     else restore('[data-cap="save"]');
+  }
+
+  /** "Add them": the stored tags that are not in the caption go into the Hashtags box. Only the box: Save caption posts them. */
+  function addStoredTags() {
+    const ig = st.typed.instagram;
+    const hashtags = [ig.hashtags, ...orphanTags(st.data.pkg, ig)].filter(Boolean).join(' ');
+    set({ typed: { ...st.typed, instagram: { ...ig, hashtags } }, capStep: 'edit', capError: '' });
+    writer.write(id, 'hashtags', hashtags, captionsOf(st.data.pkg).instagram.hashtags);
+    drawCaption(); drawHead();
+    $('#cap-tags')?.focus();
   }
 
   /** The notice's two buttons: put the saved words back for good, or bring back the typing that waited because the saved words changed. */

@@ -398,5 +398,34 @@ test('the caption save believes the same things: approved on the phone, nothing 
   assert.equal(p.writes.length, 2);
   assert.equal(p.bodies[1].expectedApprovalId, 'a1');
   assert.deepEqual(p.bodies[1].expectedWaitingPostIds, ['p1']);
-  assert.equal(p.bodies[1].package.platforms.instagram.caption, 'Naya caption');
+  assert.equal(p.bodies[1].package.platforms.instagram.caption, `Naya caption\n\n${pkgOf().platforms.instagram.hashtags.join(' ')}`);
+});
+
+test('what the caption boxes show is what is posted: a save writes the text and the tags box into the caption together', async (t) => {
+  const p = await open(t);
+  const tags = pkgOf().platforms.instagram.hashtags.join(' ');
+  const box = () => p.at('#p-cap').innerHTML;
+  assert.ok(box().includes(`value="${tags}"`), 'the tags box holds the last line of the caption');
+  assert.doesNotMatch(box(), new RegExp(`${tags}</textarea>`));
+  await p.words('Naya caption');
+  assert.equal(p.at('#cap-count').textContent, `${[...`Naya caption\n\n${tags}`].length} of 2200`);
+  await p.cap('save');
+  assert.equal(p.bodies[0].package.platforms.instagram.caption, `Naya caption\n\n${tags}`);
+});
+
+test('"Add them" puts stored tags that were never posted into the box, and the save posts them', async (t) => {
+  const p = await open(t);
+  p.elsewhere((d) => {
+    const ig = d.version.package.platforms.instagram;
+    const bare = { ...ig, caption: 'Only words', hashtags: ['#a', '#b'] };
+    return { ...d, version: { ...d.version, package: { ...d.version.package, platforms: { ...d.version.package.platforms, instagram: bare } } } };
+  });
+  await p.click(button({ reload: '' }));
+  assert.match(p.at('#p-cap').innerHTML, /#a #b were saved here before/);
+  await p.cap('add-tags');
+  assert.equal(p.writes.length, 0, 'the press only fills the box');
+  assert.match(p.at('#p-cap').innerHTML, /value="#a #b"/);
+  assert.doesNotMatch(p.at('#p-cap').innerHTML, /saved here before/);
+  await p.cap('save');
+  assert.equal(p.bodies[0].package.platforms.instagram.caption, 'Only words\n\n#a #b');
 });

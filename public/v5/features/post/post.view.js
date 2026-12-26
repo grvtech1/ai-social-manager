@@ -7,7 +7,7 @@ import { STRINGS, fmt } from '../../strings/en.js';
 import { CROP_WORDS } from '../../strings/cover-crops.js';
 import { decide } from '../../strings/en.decide.js';
 import { PLAN } from '../../strings/en.post-plan.js';
-import { LIMITS } from './caption.model.js';
+import { LIMITS, joinCaption } from './caption.model.js';
 import { ownFile } from '../../core/own-path.js'; // only this app's own files (/files/...) are loaded as media; any other address shows none
 
 const C = STRINGS.caption;
@@ -19,13 +19,20 @@ const count = (s) => [...String(s ?? '')].length;
 /** The "needs a new OK" strip: a title, why, and two buttons (`attr` = the data attribute the page listens on). */
 const confirmView = ({ title, why, yes, no, attr }) => html`<div class="confirm" role="alert" tabindex="-1" data-hold="${attr}"><b>${title}</b><span>${why}</span><div class="acts"><button type="button" class="btn sm k" data-${attr}="confirm">${yes}</button><button type="button" class="btn sm" data-${attr}="cancel">${no}</button></div></div>`;
 
-function captionBody(tab, fields, lang, busy) {
+/** One quiet line under the Hashtags box: tags stored before that are not in the caption, with the press that puts them in the box. */
+function orphanLine(orphans, busy) {
+  if (!orphans.length) return '';
+  const one = orphans.length === 1;
+  return html`<p class="muted">${fmt(one ? C.orphanOne : C.orphanMany, { tags: orphans.join(' ') })} <button type="button" class="btn sm" data-cap="add-tags"${busy ? html` disabled` : ''}>${one ? C.addOne : C.addMany}</button></p>`;
+}
+
+function captionBody(tab, fields, lang, busy, orphans) {
   // While saving, the fields are read-only: words typed now would be replaced by the saved copy on the reload.
   const l = html`${lang ? html` lang="${lang}"` : ''}${busy ? html` readonly` : ''}`;
   if (tab === 'instagram') {
     const f = fields.instagram;
     return html`<label class="fl" for="cap-text">${C.caption}</label><textarea class="in" id="cap-text" rows="5" maxlength="${LIMITS.caption}"${l}>${f.caption}</textarea>
-<label class="fl" for="cap-tags">${C.hashtags}</label><input class="in" id="cap-tags" type="text" autocomplete="off"${l} value="${f.hashtags}">`;
+<label class="fl" for="cap-tags">${C.hashtags}</label><input class="in" id="cap-tags" type="text" autocomplete="off"${l} value="${f.hashtags}">${orphanLine(orphans, busy)}`;
   }
   if (tab === 'youtube') {
     const f = fields.youtube;
@@ -35,7 +42,7 @@ function captionBody(tab, fields, lang, busy) {
   return html`<p class="muted">${C.facebook}</p>`;
 }
 
-const countText = (tab, fields) => (tab === 'instagram' ? fmt(C.count, { n: count(fields.instagram.caption), max: LIMITS.caption })
+const countText = (tab, fields) => (tab === 'instagram' ? fmt(C.count, { n: count(joinCaption(fields.instagram.caption, fields.instagram.hashtags)), max: LIMITS.caption })
   : tab === 'youtube' ? fmt(C.count, { n: count(fields.youtube.title), max: LIMITS.title }) : '');
 
 const D = STRINGS.draft;
@@ -53,13 +60,13 @@ function draftNote(notice) {
  * fields = captionsOf() (or what he typed); lang = the lang attribute of his words (Hinglish captions); error = a refusal to show.
  * dirty = this tab's words differ from the saved ones (Save); changed = any tab's do (Cancel puts the saved words back).
  */
-export function captionView({ tab = 'instagram', fields, step = 'edit', dirty = false, changed = false, busy = false, error = '', lang = '', notice = null, waiting = '' }) {
+export function captionView({ tab = 'instagram', fields, step = 'edit', dirty = false, changed = false, busy = false, error = '', lang = '', notice = null, waiting = '', orphans = [] }) {
   const tabs = TABS.map((k) => html`<button type="button" role="tab" aria-selected="${k === tab ? 'true' : 'false'}" data-tab="${k}"${k === tab ? '' : html` tabindex="-1"`}>${NAMES[k]}</button>`);
   const editable = tab !== 'facebook';
   const undo = html`<button type="button" class="btn sm" data-cap="cancel"${!changed || busy ? html` disabled` : ''}>${C.undo}</button>`;
   const save = editable ? html`<button type="button" class="btn sm" data-cap="save"${!dirty || busy ? html` disabled` : ''}>${busy ? C.saving : C.save}</button>` : '';
   return html`<div class="cap"><div class="hd"><div class="seg" role="tablist" aria-label="${C.tabs}">${tabs}</div><span class="muted cnt" id="cap-count">${countText(tab, fields)}</span></div>
-${draftNote(notice)}<div class="bd" role="tabpanel">${captionBody(tab, fields, lang, busy)}</div>
+${draftNote(notice)}<div class="bd" role="tabpanel">${captionBody(tab, fields, lang, busy, orphans)}</div>
 <div class="ft"><span class="say${error ? ' bad' : ''}" role="status" aria-live="polite">${error}</span>${undo}${save}</div>
 ${step === 'warn' ? confirmView({ title: C.warn, why: [C.warnWhy, waiting].filter(Boolean).join(' '), yes: C.confirm, no: C.cancel, attr: 'cap' }) : ''}</div>`;
 }
