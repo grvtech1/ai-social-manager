@@ -72,7 +72,7 @@ test('loading, failed and phone', () => {
   assert.match(failed, /data-reel="check"/);
   const phone = view({ status: 'phone', data: null });
   assert.match(phone, /Only the laptop can check this\./);
-  assert.doesNotMatch(phone, /data-reel/);
+  assert.doesNotMatch(phone, /data-reel="check"/);
 });
 
 // ---------- the wiring ----------
@@ -115,4 +115,22 @@ test('a phone asks nothing; a failed read says so', async () => {
   broken.page.show();
   await settle();
   assert.match(broken.slot.innerHTML, /did not answer/);
+});
+
+test('while it reads again the button stays, marked busy, over the list that was there: focus has a place and the press shows', () => {
+  const again = view({ status: 'loading', data: readReel(status()) });
+  assert.match(again, /data-reel-said[^>]*>Checking…</);
+  assert.match(again, /data-check="python"/);
+  assert.match(again, /data-reel="check" aria-disabled="true" aria-busy="true">Check again<\/button>/);
+  assert.match(view({ status: 'loading', data: null }), /data-reel="check" aria-disabled="true"/);
+});
+
+test('a second reading is painted as checking first', async () => {
+  const r = rig();
+  r.page.show();
+  await settle();
+  r.press();
+  assert.match(r.slot.innerHTML, /Checking…/);
+  await settle();
+  assert.match(r.slot.innerHTML, /Ready\./);
 });

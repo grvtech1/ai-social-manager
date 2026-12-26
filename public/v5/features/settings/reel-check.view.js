@@ -27,9 +27,16 @@ function repair(rows) {
   return html`${folder}${programs}`;
 }
 
-export function reelCheckView({ status = 'idle', data = null } = {}) {
+/** The parts of the card that change: the words of the state, the list under them, and whether a reading is on its way. */
+export function reelCheckParts({ status = 'idle', data = null } = {}) {
   const said = status === 'phone' ? W.phone : status === 'failed' ? W.failed : status === 'ready' && data ? headline(data) : W.checking;
-  const list = status === 'ready' && data?.rows.length ? html`<ul class="acc-rows">${data.rows.map(line)}</ul>${repair(data.rows)}` : '';
-  const again = status === 'ready' || status === 'failed' ? html`<div class="acc-act"><button type="button" class="btn sm" data-reel="check">${W.again}</button></div>` : '';
-  return html`<section class="set-card acc-card" id="reel-check" aria-labelledby="reel-check-h"><div class="acc-head"><h3 id="reel-check-h">${W.title}</h3></div><p class="per-text" role="status" aria-live="polite">${said}</p>${list}${again}</section>`;
+  const list = status !== 'phone' && data?.rows.length ? html`<ul class="acc-rows">${data.rows.map(line)}</ul>${repair(data.rows)}` : '';
+  return Object.freeze({ said, list, busy: status === 'idle' || status === 'loading' });
+}
+
+export function reelCheckView(state = {}) {
+  const { said, list, busy } = reelCheckParts(state);
+  const off = busy ? html` aria-disabled="true" aria-busy="true"` : '';
+  const again = state.status === 'phone' ? '' : html`<div class="acc-act"><button type="button" class="btn sm" data-reel="check"${off}>${W.again}</button></div>`;
+  return html`<section class="set-card acc-card" id="reel-check" aria-labelledby="reel-check-h"><div class="acc-head"><h3 id="reel-check-h">${W.title}</h3></div><p class="per-text" role="status" aria-live="polite" data-reel-said>${said}</p><div data-reel-list>${list}</div>${again}</section>`;
 }

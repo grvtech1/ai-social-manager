@@ -168,7 +168,7 @@ test("Home's way in says how many strong stories wait, and works without the num
 });
 
 test('Home has the link under the topic box, and Videos has one in its list and in its empty state', () => {
-  assert.match(String(promptView()), /<\/form><p class="id-ways"><a class="link id-way" href="#\/ideas"/);
+  assert.match(String(promptView()), /<\/form><p class="muted choose-make">[^<]*<\/p><p class="id-ways"><a class="link id-way" href="#\/ideas"/); // under the box: where the way of making is chosen, then the stories
   const empty = String(pageView({ total: 0, searching: false }));
   assert.match(empty, /href="#\/ideas"[^>]*>Find a story/);
   const route = fs.readFileSync(new URL('../public/v5/features/videos/videos.route.js', import.meta.url), 'utf8');
