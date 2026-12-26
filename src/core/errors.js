@@ -46,6 +46,9 @@ export class PausedError extends AppError {
   }
 }
 
+/** A full disk: the file system's ENOSPC, or SQLite's "database or disk is full" (13). */
+export const isDiskFull = (err) => err?.code === 'ENOSPC' || err?.errcode === 13;
+
 export function toErrorPayload(err) {
   if (err instanceof AppError) {
     return { code: err.code, message: err.message, hint: err.hint, details: err.details };
