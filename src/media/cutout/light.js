@@ -15,6 +15,8 @@ const ENOUGH = 0.15; // this much wall near a place is enough to go by the near 
 const LIGHT = [0.7, 1.3]; // one place does not change more than this against the whole wall
 const EXPOSURE = [0.35, 2.8]; // and the whole wall not more than this: the camera makes the picture darker or brighter
 const TOP = 0.25; // the part of the picture the camera's movement is read from: wall, seldom him
+/** Below this the two pictures have too little in common to say how the camera moved (0.8 to 1 in the pictures of the trial). */
+export const LEAST_SURE = 0.12;
 
 const within = ([least, most], v) => Math.min(most, Math.max(least, v));
 const total = (plane) => plane.reduce((a, v) => a + v, 0);
@@ -32,16 +34,17 @@ export function greyOf(picture, { width, height }) {
 
 /**
  * What the camera's movement is read from, in one picture (camera.js compares two of these). `him`: a mask of smallSize;
- * what may be him is taken out, or a head high in the picture would be followed instead of the wall.
+ * what may be him is taken out, or a head high in the picture would be followed instead of the wall. `from`: the first row.
  */
-export function cameraOf(picture, size, him = null) {
+export function cameraOf(picture, size, him = null, from = 0) {
   const top = topOf(size);
   const small = smallSize(size);
-  const grey = greyOf(picture, top);
+  const first = Math.min(from, size.height - top.height);
+  const grey = greyOf(picture.subarray(first * size.width * 4), top);
   const hidden = new Uint8Array(grey.length);
   if (him) {
     for (let y = 0; y < top.height; y += 1) {
-      const row = Math.min(small.height - 1, Math.floor(y / SMALL)) * small.width;
+      const row = Math.min(small.height - 1, Math.floor((first + y) / SMALL)) * small.width;
       for (let x = 0; x < top.width; x += 1) hidden[y * top.width + x] = him[row + Math.min(small.width - 1, Math.floor(x / SMALL))];
     }
   }
@@ -53,12 +56,16 @@ export function cameraOf(picture, size, him = null) {
 
 const greenOf = (planes) => planes.subarray(planes.length / 3, (planes.length / 3) * 2); // green has the least grain
 
-/** The empty wall made ready, once per run: `picture` its RGBA rows, `known` a mask of what was really seen (null: all). */
-export function openWall(picture, size, known = null) {
+/**
+ * The empty wall made ready, once per run: `picture` its RGBA rows, `known` a mask of what was really seen (null: all).
+ * `copied`, `mixed`: where his picture was pushed down, the rows above it are a soft copy of the whole picture, and down to
+ * `mixed` it shines through: no wall, so the light and the camera are not read from it.
+ */
+export function openWall(picture, size, known = null, { copied = 0, mixed = 0 } = {}) {
   const at = smallSize(size);
   const small = shrink(picture, { ...size, step: 4, planes: 3, table: LINEAR }, at);
   const seen = known ? shrink(known, size, at) : new Float32Array(at.width * at.height).fill(1);
-  return { picture, size, known, small, contrast: contrast(greenOf(small), at, seen), camera: cameraOf(picture, size, known && Uint8Array.from(seen, (v) => (v < 0.99 ? 1 : 0))) };
+  return { picture, size, known, small, copied, mixed, contrast: contrast(greenOf(small), at, seen), camera: cameraOf(picture, size, known && Uint8Array.from(seen, (v) => (v < 0.99 ? 1 : 0)), mixed) };
 }
 
 /**
@@ -69,11 +76,12 @@ export function matchLight(wall, picture, him) {
   const { size } = wall;
   const small = smallSize(size);
   const coarse = less(small, COARSE);
-  const first = cameraShift(wall.camera, cameraOf(picture, size, him));
-  const start = { dx: first.dx / SMALL, dy: first.dy / SMALL };
+  const first = cameraShift(wall.camera, cameraOf(picture, size, him, wall.mixed));
+  const start = first.response < LEAST_SURE ? { dx: 0, dy: 0 } : { dx: first.dx / SMALL, dy: first.dy / SMALL }; // a plain wall: as if on a tripod
   const count = small.width * small.height;
   const seen = shrink(picture, { ...size, step: 4, planes: 3 }, small);
-  const free = Float32Array.from(him, (v) => 1 - v);
+  const above = Math.ceil(wall.mixed / SMALL) * small.width;
+  const free = Float32Array.from(him, (v, i) => (i < above ? 0 : 1 - v));
   const [ax, ay] = [coarse.width / small.width, coarse.height / small.height];
   const soft = (plane, reach) => blur(plane, coarse, reach * ax, reach * ay);
   const wallNear = shrink(free, small, coarse);

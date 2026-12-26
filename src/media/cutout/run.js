@@ -27,19 +27,20 @@ function bytes(plane) { // a loop: Uint8Array.from takes half a second for a pic
 /** The check of the middle one of up to three pictures in a row, once the picture after it is there. */
 function checkOf([before, now, after], area) {
   const others = [before, after].filter(Boolean).map((p) => p.grey);
-  const row = faultsOf({ alpha: now.alpha, off: now.off, known: now.known, fast: fastParts(now.grey, others, area.size) }, area);
+  const row = faultsOf({ alpha: now.alpha, off: now.off, known: now.known, fast: fastParts(now.grey, others, area.size), mixed: now.mixed, picture: now.picture }, area);
   const all = before?.alpha && after?.alpha;
-  return { ...row, ...(all ? trembleOf([before.alpha, now.alpha, after.alpha], [before.grey, now.grey, after.grey], area) : { flicker: null, pop: 0 }) };
+  return { ...row, ...(all ? trembleOf([before.alpha, now.alpha, after.alpha], [before.grey, now.grey, after.grey], area, now.mixed) : { flicker: null, pop: 0 }) };
 }
 
 /**
  * `pictures`: RGBA pictures in order (an async iterator): `lead` that are only looked at for movement, the `count` to cut
  * out, then one more when the video has it. wallOf(i): the empty wall (openWall) picture i stands before. nets: { find(input)
  * -> where he is (a FINDER plane), cut(picture, wall) -> his cut-out, 0 to 1 }. keep(i, alpha) gets each cut-out, 0 to 255.
+ * `place`: where the effect is (placeOf in check.js), null: the check looks at the whole picture.
  * Returns { rows: the check's numbers per picture, wall: the wall as the first picture sees it (RGBA) }.
  */
-export async function cutRun({ pictures, lead = 0, count, size, wallOf, nets, keep, progress = () => {} }) {
-  const area = measured(size);
+export async function cutRun({ pictures, lead = 0, count, size, place = null, wallOf, nets, keep, progress = () => {} }) {
+  const area = measured(size, place);
   const [src, bgr] = [new Float32Array(size.width * size.height * 3), new Float32Array(size.width * size.height * 3)];
   const rows = [];
   let held = []; // three pictures at most, the last one the newest
@@ -56,7 +57,9 @@ export async function cutRun({ pictures, lead = 0, count, size, wallOf, nets, ke
       wall ??= pictureOf(bgr, size);
       now.off = offWall(picture, bgr, size, area.size);
       now.known = knownAt(empty, light.shift);
-      const alpha = bytes(await nets.cut(layPicture(src, picture, size), bgr));
+      now.mixed = empty.mixed;
+      if (!place) now.picture = picture;
+      const alpha = bytes(await nets.cut(layPicture(src, picture, size), bgr)).fill(0, 0, empty.copied * size.width); // a soft copy of him is not him
       keep(i, alpha);
       now.alpha = alpha.subarray(0, area.size.width * area.size.height);
       progress(i + 1);

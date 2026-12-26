@@ -46,7 +46,7 @@ test('the wall is that of the recording of the effect behind him, not of another
   const on = (id, takeId) => ({ id, anchor: { takeId } });
   const here = fileURLToPath(import.meta.url); // any file that is there
   const db = { get: (_sql, id) => ({ id, path: here, sha256: id }) };
-  const him = himFor({ db, contentId: 'vid', effects: [on('fx1', 'take_a'), on('fx2', 'take_b')], ownRoom: true, find: async ({ hash }) => ({ failed: hash }) });
+  const him = himFor({ db, contentId: 'vid', effects: [on('fx1', 'take_a'), on('fx2', 'take_b')], ownRoom: true, models: async () => ({}), find: async ({ hash }) => ({ failed: hash }) });
   assert.deepEqual(await him({ part: { id: 'fx1+fx2', behindId: 'fx2', inputs: { him: {} } }, first: 0, count: 1 }), { failed: 'take_b' });
 });
 

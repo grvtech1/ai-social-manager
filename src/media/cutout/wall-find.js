@@ -2,8 +2,7 @@
 // middle value of a few such pictures. Without it, the middle value of many pictures in which he sits here and there:
 // that shows only what he uncovers by moving. Nothing is made up: what was never seen is marked as not known.
 import { cameraShift } from './camera.js';
-import { ZONE } from './check.js';
-import { cameraOf, layWall, pictureOf, smallSize } from './light.js';
+import { cameraOf, layWall, LEAST_SURE, pictureOf, smallSize } from './light.js';
 import { blur, enlarge, grown, shrink } from './pixels.js';
 import { finderInput, whereHeIs } from './run.js';
 
@@ -14,8 +13,9 @@ const KEEP = 8;
 const START = { from: 0, seconds: 12, perSecond: 3, patience: 12 };
 const END = { seconds: 6, perSecond: 3 };
 const SPREAD = 40; // pictures over the whole take when he is in all of them
+const ZONE = 0.6; // how much of the wall beside him is known is told for this part of the picture: below it he sits on his chair
 const AROUND_HIM = 7; // pixels of the small copy (28 of the picture) that are not taken for wall
-const STEADY = { response: 0.12, pixels: 14 }; // a picture the camera moved further in, or that does not match, is not used
+const STEADY = { response: LEAST_SURE, pixels: 14 }; // a picture the camera moved further in, or that does not match, is not used
 
 const AS_IT_IS = { gain: [0, 1, 2].map(() => Float32Array.of(1)), coarse: { width: 1, height: 1 } };
 

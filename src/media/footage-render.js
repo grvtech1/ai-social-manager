@@ -50,17 +50,21 @@ export function withoutHim(part) {
 /**
  * Cuts him out for every part that puts something behind him, before a browser is open: the two never need their memory
  * at the same time. `files.him({ part, first, count, signal })` -> { at(n): his cut-out in frame n, 0 to 255 a pixel, wall:
- * the empty wall as RGBA, width, height } or { failed: a sentence }.
+ * the empty wall as RGBA, width, height } or { failed: a sentence, lowMemory? }. Too little memory is waited for once: the
+ * other parts that need him get the same answer, the parts without him are drawn.
  */
 async function cutOuts(parts, files, { signal, stopIfAsked, log }) {
   const made = new Map();
+  let low = null;
   for (const part of parts.filter((p) => p.inputs.him)) {
     stopIfAsked();
-    made.set(part, await Promise.resolve(files.him?.({ part, ...himFrames(part), signal }) ?? { failed: NOT_READY }).catch((error) => {
+    const him = low ?? await Promise.resolve(files.him?.({ part, ...himFrames(part), signal }) ?? { failed: NOT_READY }).catch((error) => {
       stopIfAsked();
       log(`cut-out for effect ${part.id}: ${error.message}`, null, 'warn');
       return { failed: NO_CUT_OUT };
-    }));
+    });
+    if (him.lowMemory) low = him;
+    made.set(part, him);
   }
   return made;
 }
@@ -160,13 +164,12 @@ async function renderNow({ parts, files, dir, signal = jobSignal(), onProgress =
     if (lowMemory) return { failed: LOW_MEMORY, attempts: 0, lowMemory };
     const him = hims.get(part) ?? null;
     if (him?.failed) {
-      const low = him.lowMemory ? { lowMemory: true } : {};
       const of = part.behindId;
-      if (!of || part.id === of) return { ...fail(him.failed, 'he is not cut out', 0), ...low }; // there is nothing else to draw
+      if (!of || part.id === of) return fail(him.failed, 'he is not cut out', 0); // there is nothing else to draw
       log(`effect ${of} is not drawn: he is not cut out`, null, 'warn');
       const bare = withoutHim(part);
       const made = await renderOne(bare);
-      return made.failed ? made : { ...made, ...low, without: { id: of, message: him.failed }, sounds: bare.sounds };
+      return made.failed ? made : { ...made, without: { id: of, message: him.failed }, sounds: bare.sounds };
     }
     for (let attempt = 1; ; attempt += 1) {
       stopIfAsked();

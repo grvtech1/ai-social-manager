@@ -17,7 +17,7 @@ import { getIdea } from '../src/research/ideas.js';
 import { applyPresenter } from '../src/content/presenter.js';
 import { nowIso, sha256File } from '../src/core/util.js';
 import { keptFor } from '../src/media/cutout/keep.js';
-import { NOT_HERE } from '../src/media/cutout/model.js';
+import { FINDING } from '../src/media/cutout/model.js';
 import { WALL_VERSION } from '../src/media/cutout/wall.js';
 import { frameReader } from '../src/media/footage-render-frames.js';
 
@@ -86,7 +86,7 @@ async function render({ db, settings, item }, seams = {}) {
   const passes = [];
   const lines = [];
   let cues = [];
-  const footageSeams = { matte: seams.matte, draw: seams.draw ?? pictures(seams.broken), onCues: (made) => { cues = made; }, onMux: (args) => { passes.push(args); seams.onMux?.(args); } };
+  const footageSeams = { matte: seams.matte, him: seams.him, draw: seams.draw ?? pictures(seams.broken), onCues: (made) => { cues = made; }, onMux: (args) => { passes.push(args); seams.onMux?.(args); } };
   const { renderId } = await renderContent({ db, secrets: null, settings, contentId: item.id, footageSeams, log: (m) => lines.push(String(m)) });
   const row = db.get('SELECT * FROM renders WHERE id = ?', renderId);
   return { passes, cues, lines, notes: JSON.parse(row.timings_json).footageNotes ?? [], file: row.video_path };
@@ -121,31 +121,41 @@ test('an effect behind him gets the empty wall through the same encode as his ow
   const made = await video('behind', [{ effect: 'zoom', scene: 3, first: 2 }]);
   const { path: take, sha256: hash } = made.db.get("SELECT path, sha256 FROM assets WHERE id = 'ast_take_w' AND content_id = ?", made.item.id);
   // the wall of this recording, as if it had been found before: no model runs here
-  await keptFor({ what: WALL_VERSION, take: hash }, async (dir) => { fs.copyFileSync(take, path.join(dir, 'wall.mp4')); return { from: 'the empty room', wallKnown: 100, known: false }; });
-  process.env.ASM_NO_MODEL_DOWNLOADS = '1';
+  await keptFor({ what: WALL_VERSION, model: FINDING.sha256, take: hash }, async (dir) => { fs.copyFileSync(take, path.join(dir, 'wall.mp4')); return { from: 'the empty room', wallKnown: 100, known: false }; });
   let asked = null;
   let colours = null;
   const colourOf = async (file) => { const reader = frameReader(file, { first: 0, count: 1, width: 1080, height: 1920 }); const frame = await reader.next(); await reader.stop(); return [...frame.subarray(4 * 1080 * 900, 4 * 1080 * 900 + 3)]; };
-  await render(made, { draw: async (job) => {
+  const him = { models: async () => ({ finding: 'not used', matting: 'not used' }), cut: async (job) => { asked = job; colours = await Promise.all([job.source, job.wall.file].map(colourOf)); return { failed: 'Seen.' }; } };
+  await render(made, { him, draw: async (job) => {
     const [part] = job.parts;
-    asked = await job.files.him({ part, first: part.inputs.a.first, count: 1 });
-    colours = await Promise.all([job.files.presenter, path.join(job.dir, 'presenter_wall_ast_take_w.mp4')].map(colourOf));
+    assert.deepEqual(await job.files.him({ part, first: part.inputs.a.first, count: 1 }), { failed: 'Seen.' });
     return pictures()(job);
   } });
-  assert.deepEqual(asked, { failed: NOT_HERE }, 'the wall is there, only the model is not');
+  assert.deepEqual([path.basename(asked.wall.file), asked.wall.wallKnown], ['presenter_wall_ast_take_w.mp4', 100]);
   colours[0].forEach((value, p) => assert.ok(Math.abs(value - colours[1][p]) <= 2, JSON.stringify(colours)));
 });
 
-test('a word on the wall of his own recording is planned: the render measures him for it', { skip: noFfmpeg, timeout: 380_000 }, async () => {
+test('a word on the wall of his own recording is planned: the render measures him for it, and the check is told where it is', { skip: noFfmpeg, timeout: 380_000 }, async () => {
   const made = await video('word', [{ effect: 'wallword', scene: 3, first: 2, params: { word: 'GO' } }], 'original', { footageHim: true });
   const measured = [];
   // the model stands in: a matte was asked for, and this is what is read from it
   const matte = { cut: async ({ out }) => { measured.push(out); fs.writeFileSync(out, 'matte'); return { r: {} }; }, read: async () => ({ headTop: 0.3, neck: 0.55, faceY: 0.45, faceX: 0.5, head: { left: 0.3, right: 0.7, top: 0.3, bottom: 0.55 } }) };
-  let parts = [];
-  const { notes } = await render(made, { matte, draw: (job) => { parts = job.parts; return pictures()(job); } });
+  let [parts, asked] = [[], null];
+  const him = {
+    models: async () => ({ finding: 'not used', matting: 'not used' }),
+    find: async ({ file }) => ({ file, known: null, wallKnown: 100 }), // his take stands in for its empty wall
+    cut: async (job) => { asked = job; return { failed: 'Seen.' }; },
+  };
+  const { notes } = await render(made, { matte, him, draw: async (job) => {
+    parts = job.parts;
+    await job.files.him({ part: parts[0], first: parts[0].inputs.a.first, count: 1 });
+    return pictures()(job);
+  } });
   assert.equal(measured.length, 1);
   assert.equal(parts[0]?.scene.behind?.kind, 'word', JSON.stringify(notes));
   assert.equal(parts[0].inputs.him.frames, 'part');
+  const { x, y, width, height } = asked.box;
+  assert.ok(x >= 0 && y >= 0 && width > 40 && height > 40 && x + width <= 1080 && y + height <= 1920, JSON.stringify(asked.box));
 });
 
 test('a video is still made, without its effects, when the picture cannot be put together with them', { skip: noFfmpeg, timeout: 380_000 }, async () => {
