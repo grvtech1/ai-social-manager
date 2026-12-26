@@ -12,7 +12,8 @@
 .script-page .oldv-top { display: flex; justify-content: space-between; align-items: center; gap: 10px 16px; flex-wrap: wrap; }
 .script-page .oldv-top h3 { font-size: var(--fs-body); font-weight: 900; }
 .script-page .oldv-top p { font-size: var(--fs-help); color: var(--muted); }
-.script-page .oldv-page > .say { margin-top: 12px; font-size: var(--fs-body); font-weight: 700; color: var(--green); }
+.script-page .oldv-page > .say, .script-page .two-page > .say { margin-top: 12px; font-size: var(--fs-body); color: var(--ink2); }
+.script-page .oldv-page > .say b, .script-page .two-page > .say b, .script-page .ways-done b { font-weight: 700; color: var(--green); }
 
 /* the list: when, who, what changed */
 .script-page .oldv-list { margin-top: 12px; list-style: none; }
@@ -74,7 +75,7 @@
 .script-page .ways-fact { padding: 8px 10px; background: var(--red-bg); font-size: var(--fs-help); color: var(--red); }
 .script-page .ways-strip .confirm { width: 100%; }
 .script-page .ways .acts { display: flex; gap: 10px; flex-wrap: wrap; }
-.script-page .ways-done { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 8px; font-size: var(--fs-help); font-weight: 700; color: var(--green); }
+.script-page .ways-done { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 8px; font-size: var(--fs-help); color: var(--ink2); }
 
 /* "What was wrong?": a note he writes to the app, taped down where he changed something */
 .script-page .tell { position: relative; display: grid; gap: 10px; max-width: 640px; margin: 22px 0 8px; padding: 20px 16px 14px; background: var(--cream); box-shadow: var(--sh-flat); color: var(--ink2); }
@@ -93,7 +94,6 @@
 .script-page .two-top { display: flex; justify-content: space-between; align-items: center; gap: 10px 16px; flex-wrap: wrap; }
 .script-page .two-top h3 { font-size: var(--fs-body); font-weight: 900; }
 .script-page .two-top p { font-size: var(--fs-help); color: var(--muted); }
-.script-page .two-page > .say { margin-top: 12px; font-size: var(--fs-body); font-weight: 700; color: var(--green); }
 .script-page .two-in { display: grid; gap: 10px; margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); font-size: var(--fs-body); color: var(--ink2); }
 .script-page .two-in .acts, .script-page .two-acts { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .script-page .two-acts { margin-top: 18px; }

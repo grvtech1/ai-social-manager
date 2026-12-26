@@ -7,7 +7,7 @@ import { AIS as A, TWO as T } from '../../strings/en.script-tries.js';
 import { planWords, whyNot } from './compare.model.js';
 import { keyOf, mayCompare, sheetsOf, twoQuestion, TWO_QUIET } from './two.model.js';
 import { whenText } from './versions.model.js';
-import { partsView } from './versions.view.js';
+import { doneView, partsView } from './versions.view.js';
 import { toEditView } from './ways.view.js';
 import { confirmView } from './confirm.view.js';
 
@@ -64,5 +64,5 @@ export function twoView(state, two = TWO_QUIET, { under = '' } = {}) {
   const open = two.phase !== '';
   const spread = two.phase === 'results';
   return html`<section class="two${spread ? ' spread' : ''}" aria-labelledby="two-title"><div class="two-page"><div class="two-top"><div><h3 id="two-title">${T.title}</h3><p>${T.why}</p></div>${open ? button('close', T.close, { busy: two.busy }) : button('open', T.open)}</div>
-${two.message ? html`<p class="say" role="status" aria-live="polite">${two.message}</p>` : ''}${under}${open ? html`<div class="two-in" role="group" aria-labelledby="two-title" tabindex="-1" data-hold="twop">${two.error && !spread ? errorView(two) : ''}${PHASES[two.phase]?.(state, two) ?? ''}</div>` : ''}</div>${spread ? sheetsView(state, two) : ''}</section>`;
+${two.message ? html`<p class="say" role="status" aria-live="polite">${doneView(two.message)}</p>` : ''}${under}${open ? html`<div class="two-in" role="group" aria-labelledby="two-title" tabindex="-1" data-hold="twop">${two.error && !spread ? errorView(two) : ''}${PHASES[two.phase]?.(state, two) ?? ''}</div>` : ''}</div>${spread ? sheetsView(state, two) : ''}</section>`;
 }

@@ -20,6 +20,7 @@ export const OLD = Object.freeze({
 
   // what changed, by the note the app kept with a version (versions.model.js); any other note is shown as it was written
   what: Object.freeze({
+    start: 'The first script.',
     first: 'The script was written.',
     asked: 'A new script was written. You asked: "{ask}"',
     line: 'You changed the words of one line.',

@@ -7,7 +7,7 @@ import { AIS as A, OLD as O, WAYS as W } from '../../strings/en.script-tries.js'
 import { planWords, whyNot } from './compare.model.js';
 import { ASK_MAX, fitsLine, mayAsk, takeQuestion, waysOf, WAYS_QUIET } from './ways.model.js';
 import { confirmView } from './confirm.view.js';
-import { partsView } from './versions.view.js';
+import { doneView, partsView } from './versions.view.js';
 
 const off = (on) => (on ? html` disabled` : '');
 const button = (act, label, { main = false, busy = false } = {}) => html`<button type="button" class="btn sm${main ? ' k' : ''}" data-ways="${act}"${off(busy)}>${label}</button>`;
@@ -51,12 +51,12 @@ const PHASES = Object.freeze({
 
 const panelView = (state, line, ways) => html`<div class="ways" role="group" aria-labelledby="ways-title" tabindex="-1" data-hold="waysp"><div class="ways-top"><h4 id="ways-title">${fmt(W.title, { n: line.n })}</h4><button type="button" class="btn sm" data-ways="close"${off(ways.busy)}>${W.close}</button></div>${PHASES[ways.phase]?.(state, line, ways) ?? ''}</div>`;
 
-const doneView = (state, ways) => html`<p class="ways-done" role="status" aria-live="polite"><span>${ways.done.message}</span>${ways.done.undo ? html`<button type="button" class="btn sm" data-ways="undo"${off(ways.busy || !state.canWrite)}>${W.undo}</button>` : ''}</p>`;
+const takenView = (state, ways) => html`<p class="ways-done" role="status" aria-live="polite"><span>${doneView(ways.done.message)}</span>${ways.done.undo ? html`<button type="button" class="btn sm" data-ways="undo"${off(ways.busy || !state.canWrite)}>${W.undo}</button>` : ''}</p>`;
 
 /** The button beside "Edit words", the open panel, and what the last take did. Nothing on a line that no AI may write again. */
 export function waysView(state, line, ways = WAYS_QUIET, { editing = false } = {}) {
   const may = mayAsk(state, line);
-  const done = ways.done?.line === line.lineId && ways.done.versionId === state.versionId ? doneView(state, ways) : '';
+  const done = ways.done?.line === line.lineId && ways.done.versionId === state.versionId ? takenView(state, ways) : '';
   if (may === 'clip') return html`<small class="le-note">${W.ownClip}</small>`;
   if (may === 'no') return done;
   const open = ways.line === line.lineId && ways.phase !== '';

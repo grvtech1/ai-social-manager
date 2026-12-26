@@ -13,6 +13,12 @@ const off = (on) => (on ? html` disabled` : '');
 /** The words of a line; what the other text does not have is marked. */
 export const partsView = (parts) => html`${parts.map((p, i) => html`${i ? ' ' : ''}${p.same ? p.text : html`<mark>${p.text}</mark>`}`)}`;
 
+/** What was done stands out; what comes next is plain text after it. */
+export function doneView(message) {
+  const end = message.indexOf('. ') + 1 || message.length;
+  return html`<b>${message.slice(0, end)}</b>${message.slice(end)}`;
+}
+
 function backView(state, row, old) {
   if (old.step === 'warn') return confirmView({ ...backQuestion(state, row), attr: 'old', hold: true, off: old.busy !== '' });
   const shut = shutReason(state) || (state.canWrite ? '' : STRINGS.script.laptop);
@@ -49,5 +55,5 @@ export function versionsView(state, old, { id, under = '' }) {
   const shown = old.all || older.length <= SHOWN + 1 ? older : older.slice(0, SHOWN);
   const count = older.length === 1 ? O.countOne : fmt(O.countMany, { n: older.length });
   return html`<section class="oldv${old.open ? ' open' : ''}" aria-labelledby="oldv-title"><div class="oldv-page"><div class="oldv-top"><div><h3 id="oldv-title">${O.title}</h3><p>${count} ${fmt(O.last, { who: O.who[now.by], when: whenText(now.at) })}</p></div><button type="button" class="btn" data-old="toggle" aria-expanded="${old.open ? 'true' : 'false'}"${off(old.busy !== '')}>${old.open ? O.hide : O.show}</button></div>
-${old.message ? html`<p class="say" role="status" aria-live="polite">${old.message}</p>` : ''}${under}${old.open ? html`<ol class="oldv-list">${[now, ...shown].map((row) => rowView(state, row, old, id))}</ol>${shown.length < older.length ? html`<button type="button" class="btn" data-old="all">${fmt(O.all, { n: older.length })}</button>` : ''}` : ''}</div></section>`;
+${old.message ? html`<p class="say" role="status" aria-live="polite">${doneView(old.message)}</p>` : ''}${under}${old.open ? html`<ol class="oldv-list">${[now, ...shown].map((row) => rowView(state, row, old, id))}</ol>${shown.length < older.length ? html`<button type="button" class="btn" data-old="all">${fmt(O.all, { n: older.length })}</button>` : ''}` : ''}</div></section>`;
 }

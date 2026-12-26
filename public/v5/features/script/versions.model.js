@@ -53,11 +53,17 @@ export function whenText(iso, { timeZone, now = new Date() } = {}) {
   return `${part({ day: 'numeric', month: 'short' })}${year}, ${part({ hour: 'numeric', minute: '2-digit', hour12: true }).toLowerCase()}`;
 }
 
+/** The first script of a video changed nothing: without a note of its own it is just that. */
+const whatOf = (v) => {
+  const what = whatChanged(v.change_note);
+  return v.version_no === 1 && what === O.what.other ? O.what.start : what;
+};
+
 const rowOf = (v, decisions) => Object.freeze({
   id: v.id,
   no: v.version_no,
   by: whoMade(v.created_by),
-  what: whatChanged(v.change_note),
+  what: whatOf(v),
   at: text(v.created_at),
   hadOk: decisions.some((a) => a.version_id === v.id && a.decision === 'approved'),
   refused: decisions.some((a) => a.version_id === v.id && a.decision === 'rejected'),

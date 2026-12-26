@@ -52,6 +52,20 @@ test('two scripts: a line is found again by its words, wherever it stands; anoth
   assert.deepEqual(againstLines(['x'], []).map((l) => l.kind), ['new']);
 });
 
+test('the first script of a video is called that, not "something was changed"; a note of its own still wins', () => {
+  const first = (change_note) => pileOf(stateOf({ approvals: [], versions: [ROWS[0], { id: 'ver_1', version_no: 1, created_by: 'system', change_note, created_at: AT }] })).older[0].what;
+  assert.equal(first(null), 'The first script.');
+  assert.equal(first('Cut from take-12.mp4'), 'The first script.');
+  assert.equal(first('Script drafted'), O.what.first);
+});
+
+test('what was done stands out, what comes next is plain text after it; one sentence alone stands out whole', () => {
+  const said = (message) => String(versionsView(stateOf(), { ...OLD_QUIET, message }, { id: 'cnt_1' })).match(/<p class="say" role="status"[^>]*>(.*?)<\/p>/s)[1];
+  assert.equal(said('Version 1 is back in use. The app is making a quick preview.'), '<b>Version 1 is back in use.</b> The app is making a quick preview.');
+  assert.equal(said('Version 1 is back in use.'), '<b>Version 1 is back in use.</b>');
+  assert.equal(said('Version 2 <x>. Next'), '<b>Version 2 &lt;x&gt;.</b> Next');
+});
+
 test('who made a version: his own hand, an AI model, or a step of the app', () => {
   for (const by of ['owner', 'user', 'manual']) assert.equal(whoMade(by), 'you', by);
   for (const by of ['ai:gemini/flash', 'ai-scene:openrouter/x']) assert.equal(whoMade(by), 'ai', by);

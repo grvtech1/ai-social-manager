@@ -116,7 +116,7 @@ test('the answers on the page: strips under the line, no AI named, the question 
 test('Undo stands on the line while the script is still the one it made; while the line is edited by hand there is no second button', () => {
   const state = stateOf();
   const done = { line: 's4', old: 'x', versionId: state.versionId, dropped: false, message: 'Words saved.', undo: true };
-  assert.match(page(state, { done }), /Words saved\.<\/span><button[^>]*data-ways="undo"/);
+  assert.match(page(state, { done }), /<b>Words saved\.<\/b><\/span><button[^>]*data-ways="undo"/);
   assert.doesNotMatch(page(state, { done: { ...done, versionId: 'ver_other' } }), /data-ways="undo"/);
   const editing = String(scriptView(state, { editLine: 's4', editText: 'x' }, { id: 'cnt_1' }));
   assert.equal(editing.match(/data-ways-open/g).length, 5);
