@@ -1,9 +1,9 @@
 // App v5 P1C (PR C4): the Edit screen's state from the API answers (public/v5/features/edit/edit.data.js). Pure and
 // immutable: which state the screen is in (no take, waiting, not lines, ready), the draft, the take, the pause rules,
-// approval and scheduled posts, the render block, explicit recording cleanup, the captions choice and the chips.
+// approval and scheduled posts, the render block, explicit recording cleanup and the chips.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { screenState, withDraft, applyStep, nextTarget, readiness, captionChoice } from '../public/v5/features/edit/edit.data.js';
+import { screenState, withDraft, applyStep, nextTarget, readiness } from '../public/v5/features/edit/edit.data.js';
 import { platformRows } from '../public/v5/features/post/post.model.js';
 import { PKG, TAKE, TAKE_ID, WORDS, deepFreeze } from './v5-edit-fixture.js';
 
@@ -142,11 +142,6 @@ test('withDraft: a new state with the draft and package of a command answer (the
   assert.equal(s.draft.rev, 2, 'the old state is unchanged');
 });
 
-test('captionChoice: Clean = no highlight, Bold yellow = the highlighter; any other style is neither', () => {
-  assert.equal(captionChoice({ editSettings: { captions: { highlightStyle: 'none' } } }), 'clean');
-  assert.equal(captionChoice({ editSettings: { captions: { highlightStyle: 'highlighter' } } }), 'bold');
-  assert.equal(captionChoice({}), '');
-});
 
 test('readiness: the ready platforms in one chip, each blocked one as "needs a fix"; switched-off ones are left out', () => {
   const rows = platformRows({ targets: ['instagram', 'youtube'], enabled: ['instagram', 'youtube', 'facebook'], accounts: { instagram: { status: 'connected' }, youtube: { status: 'connected' } }, media: { durationS: 54 } });
