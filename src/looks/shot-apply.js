@@ -43,11 +43,16 @@ function candidates(db, contentId, lines) {
   const saved = savedShots(db, contentId); // the newest first
   const jobs = saved.length ? threeDJobs(db, contentId) : [];
   return mine.flatMap((line) => {
-    const list = saved.filter((s) => s.shot.line?.contentId === contentId && s.shot.line?.lineId === line.lineId && s.shot.line?.textHash === line.textHash && fitsLook(line.look, s.shot));
-    const choice = choiceNow(jobs, line);
-    const found = savedFor(list, choice?.action ?? null, choice?.key ?? null);
+    const found = savedShotFor(saved, jobs, contentId, line);
     return found ? [{ line, found }] : [];
   });
+}
+
+/** The saved shot of the words the line has now that goes into the video, or undefined. `saved` = savedShots, `jobs` = threeDJobs. */
+export function savedShotFor(saved, jobs, contentId, line) {
+  const list = saved.filter((s) => s.shot.line?.contentId === contentId && s.shot.line?.lineId === line.lineId && s.shot.line?.textHash === line.textHash && fitsLook(line.look, s.shot));
+  const choice = choiceNow(jobs, line);
+  return savedFor(list, choice?.action ?? null, choice?.key ?? null);
 }
 
 const judge = (contentId, { line, found }, file) => [line.seconds, line.spoken].some((s) => s !== undefined

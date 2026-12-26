@@ -8,13 +8,15 @@ import { STRINGS } from '../../strings/en.js';
 import { offAttr } from './off.js';
 import { previewTag } from './preview.view.js';
 import { notReadyView } from './not-ready.view.js';
+import { stillOfClip } from './board.view.js';
 
 const M = STRINGS.make;
 
 function tileFrame(t, lang) {
   const inner = t.card
     ? html`<span class="mk-txt sm"><span${lang ? html` lang="${lang}"` : ''}>${t.cardText}</span></span>`
-    : t.img ? html`<img src="${t.img}" alt="" loading="lazy" decoding="async">` : html`<span class="mk-noimg"></span>`;
+    : t.video ? stillOfClip(t.video)
+      : t.img ? html`<img src="${t.img}" alt="" loading="lazy" decoding="async">` : html`<span class="mk-noimg"></span>`;
   const use = t.inUse ? html`<span class="mk-use">${M.inUse}</span>` : ''; // on the frame, so a long name never squeezes it
   const est = t.dim ? '' : html`<span class="mk-est${t.available === null ? ' unk' : ''}">${t.est}</span>`; // a look that cannot be made has no time to show
   return html`<span class="fr mk-tfr lk-${t.key}">${inner}${est}${use}</span>`;
@@ -28,8 +30,11 @@ function tileView(t, { lang, busy, back }) {
 
 /** A look in the "Not ready yet" list: its off button with a small picture, or (not checked: it is among the tiles above) its name. */
 const waitingLook = (t) => (t.dim
-  ? html`<button type="button" class="mk-nrb" data-look="${t.key}" aria-pressed="false"${offAttr(true)}><span class="mk-th lk-${t.key}">${t.img ? html`<img src="${t.img}" alt="" loading="lazy" decoding="async">` : html`<span class="mk-mini">${STRINGS.looks.text.sampleMark}</span>`}</span><span>${t.label}</span>${previewTag(t.previewOnly)}</button>`
+  ? html`<button type="button" class="mk-nrb" data-look="${t.key}" aria-pressed="false"${offAttr(true)}><span class="mk-th lk-${t.key}">${thumb(t)}</span><span>${t.label}</span>${previewTag(t.previewOnly)}</button>`
   : html`<b class="mk-nrn">${t.label}</b>`);
+
+/** A tile's small picture: the clip itself where the line has one. */
+const thumb = (t) => (t.video ? stillOfClip(t.video) : t.img ? html`<img src="${t.img}" alt="" loading="lazy" decoding="async">` : html`<span class="mk-mini">${STRINGS.looks.text.sampleMark}</span>`);
 
 /** tiles = optionTiles(); ui = { lang, busy (a change is on its way), back (core/return-target.js: where a Settings link brings him back to) }. */
 export function optionsView(tiles, { lang = '', busy = false, back = null } = {}) {

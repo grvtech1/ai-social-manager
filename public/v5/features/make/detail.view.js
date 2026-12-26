@@ -7,7 +7,7 @@ import { icon } from '../../ui/icons.js';
 import { aiPick } from '../../ui/ai-pick.js';
 import { STRINGS, fmt } from '../../strings/en.js';
 import { shotCards, shotOf, timeText } from './board.model.js';
-import { fullShot, panelTiles, reuseButton, reuseNote, sideButtons, threeChoice } from './shot.model.js';
+import { fullShot, madeLine, panelTiles, reuseButton, reuseNote, sideButtons, threeChoice } from './shot.model.js';
 import { frameView, watchView } from './board.view.js';
 import { freshView, previewTag, sourceView } from './preview.view.js';
 import { optionsView } from './options.view.js';
@@ -39,8 +39,9 @@ function whyView(line) {
 
 function shotBox(state, line) {
   const card = shotCards(state).find((c) => c.lineId === line.lineId);
+  const made = madeLine(state, line);
   return html`<div class="box mk-shotbox"><div class="mk-big">${frameView(card, { lang: state.lang, cls: 'mk-bfr' })}</div>
-<div class="mk-info"><h3 id="mk-sel-h">${fmt(M.shotTitle, { n: line.n })} <span class="mk-span-t">${spanText(line)}</span></h3><p class="mk-line"${langOf(state.lang)}>“${line.text}”</p>${whyView(line)}${card.previewOnly ? html`<p class="mk-why">${previewTag(true)}</p>` : ''}${watchView(card, state.canWrite)}${freshView(card)}${sourceView(card)}</div></div>`;
+<div class="mk-info"><h3 id="mk-sel-h">${fmt(M.shotTitle, { n: line.n })} <span class="mk-span-t">${spanText(line)}</span></h3><p class="mk-line"${langOf(state.lang)}>“${line.text}”</p>${whyView(line)}${made ? html`<p class="mk-why mk-made">${made}</p>` : ''}${card.previewOnly ? html`<p class="mk-why">${previewTag(true)}</p>` : ''}${watchView(card, state.canWrite)}${freshView(card)}${sourceView(card)}</div></div>`;
 }
 
 /** An AI clip line the script wrote no shot for: the box he writes what the clip shows in (above the Make button). */

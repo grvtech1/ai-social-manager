@@ -11,6 +11,7 @@ import { lookOfPoint } from './from-storyboard.js';
 import { lineEvidence } from './line-evidence.js';
 import { lineTiming, tooLongFor3d } from './line-seconds.js';
 import { LOOK_KEYS } from './catalog.js';
+import { withEngineRecords } from './engine-record.js';
 import { estimateLook } from './estimate.js';
 import { allSamples } from './history.js';
 import { makeSignals } from './make-signals.js';
@@ -155,7 +156,8 @@ function boardOf(ctx, contentId, view, pkg, deps) {
   const with3d = withThreeDStates(db, made, { contentId, versionId, lines: shotLines, minutesFor, settings: ctx.settings }); // a 3D shot is an engine.reels preview job
   const withClips = withClipStates(db, { contentId, versionId, shots: with3d, pkg }); // an AI clip is a run of ai-clips.js, not a shot.render job
   const withPaper = withRisoStates(db, { contentId, versionId, shots: withClips, minutesFor }); // Paper drawing is the video's one riso run
-  const shots = withPickStates(db, withPaper, { contentId, lines: shotLines, settings: ctx.settings }); // a shot he chose (a clip from his reels, his own drawing): the last word on its line
+  const withPicks = withPickStates(db, withPaper, { contentId, lines: shotLines, settings: ctx.settings }); // a shot he chose (a clip from his reels, his own drawing): the last word on its line
+  const shots = withEngineRecords(db, withPicks, { contentId, versionId, pkg, lines: shotLines }); // what made each shot (shown in its panel)
   return freeze({ voice, lines: withApplyReady(lines, masterReady(db, contentId, shotLines, ctx.settings)), seconds, queue, shots, estimates: freeze({ lines: rows, totals: totalsOf(rows, shots, paperRun(lines[0]?.lineId)) }) });
 }
 

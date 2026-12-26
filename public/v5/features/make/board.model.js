@@ -78,11 +78,27 @@ function statusOf(state, kind, line, shot) {
   }
 }
 
+const CLIP_FILE = /^\/api\/content\/[\w-]+\/clips\/[\w-]+$/; // the address of a saved clip: a video
+
+/** The file he chose for this shot, while it is its shot: not after a shot was made for words the file was not chosen for. */
+export const pickOfShot = (shot) => (shot?.pick && !(shot.saved?.verdict === 'stale' && shot.state === 'ready' && (shot.previewUrl || shot.movieUrl)) ? shot.pick : null);
+
+/**
+ * The clip that is this shot's picture, where a still would be a sample: a file he chose (his drawing, his clip; not one that is gone),
+ * or a made AI clip. null = the shot has a still picture, or none.
+ */
+export function videoOf(shot) {
+  const pick = pickOfShot(shot);
+  if (pick) return shot.saved?.verdict === 'gone' ? null : pick.url;
+  return shot?.look === 'clip' && CLIP_FILE.test(shot.previewUrl ?? '') ? shot.previewUrl : null;
+}
+
 function cardOf(state, line) {
   const shot = line.look ? shotOf(state, line.lineId, line.look) : null;
   const kind = kindOf(state, line, shot);
   const look = lookOf(state, line.look);
   const isCard = line.look === 'text' && !shot?.previewUrl;
+  const video = videoOf(shot);
   return Object.freeze({
     lineId: line.lineId,
     n: line.n,
@@ -95,12 +111,13 @@ function cardOf(state, line) {
     tag: look?.tag ?? '',
     lookCls: line.look ? `lk-${line.look}` : 'lk-none',
     kind,
-    img: isCard ? null : (kind === 'ready' && line.look !== 'clip' && shot?.previewUrl) || line.frame.url || look?.img || null, // a clip's address is a video, not a picture
+    video,
+    img: isCard || video ? null : (kind === 'ready' && line.look !== 'clip' && shot?.previewUrl) || line.frame.url || look?.img || null, // a clip's address is a video, not a picture
     card: isCard,
     watch: shot?.pick?.url ?? (kind === 'ready' && line.look === '3d' ? shot?.movieUrl ?? null : null), // the 3D preview, or the clip he chose for the line (kept even when the reader does not accept it): a video to open, never a picture
     watchPick: Boolean(shot?.pick),
-    // A drawing he chose with no still of its own shows the style's sample picture: it says so.
-    sample: Boolean(shot?.pick) && line.frame.kind === 'sample' && !(kind === 'ready' && shot?.previewUrl),
+    // A file he chose that is gone, with no still of its own, shows the style's sample picture: it says so.
+    sample: Boolean(shot?.pick) && !video && line.frame.kind === 'sample' && !(kind === 'ready' && shot?.previewUrl),
     cardText: line.frame.text || line.text,
     progress: kind === 'making' ? shot?.progress ?? null : null,
     atText: timeText(line.start, line.timeApprox),

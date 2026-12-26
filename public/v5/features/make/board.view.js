@@ -32,11 +32,15 @@ function overlayView(card) {
   return html`<span class="mk-ov bad k-${card.kind}">${icon('warn', { small: true })}<span class="mk-ot">${s.title}</span>${s.detail ? html`<span class="mk-od">${s.detail}</span>` : ''}${fixLine(s.fix)}</span>`;
 }
 
+/** A clip as a still picture: its first moment. It never plays by itself; "Watch" opens it. */
+export const stillOfClip = (url) => html`<video class="mk-vt" src="${url}#t=0.1" muted playsinline preload="metadata" tabindex="-1" aria-hidden="true"></video>`;
+
 /** The 9:16 frame of a shot: the made preview or the real/sample frame (the Text card is drawn), badge, tag, state. */
 export function frameView(card, { lang = '', cls = 'mk-fr' } = {}) {
   const inner = card.card
     ? html`<span class="mk-txt"><span${langOf(lang)}>${card.cardText}</span></span>`
-    : card.img ? html`<img src="${card.img}" alt="" loading="lazy" decoding="async">` : html`<span class="mk-noimg"></span>`;
+    : card.video ? stillOfClip(card.video)
+      : card.img ? html`<img src="${card.img}" alt="" loading="lazy" decoding="async">` : html`<span class="mk-noimg"></span>`;
   const rib = card.kind === 'notMade' ? html`<span class="mk-rib">${M.state.notMade}</span>` : '';
   return html`<span class="fr ${cls} ${card.lookCls} k-${card.kind}">${inner}${rib}<span class="mk-num">${card.n}</span>${card.tag ? html`<span class="tag ${card.tag}">${card.lookLabel}</span>` : ''}${overlayView(card)}</span>`;
 }

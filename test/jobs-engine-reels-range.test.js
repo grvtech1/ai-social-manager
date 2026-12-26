@@ -9,6 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { AppError } from '../src/core/errors.js';
 import { engineReelsJob, stableReelId } from '../src/jobs/engine-reels.js';
+import { kitId } from '../src/reels/kit-id.js';
 
 const SPEC = {
   version: 1, title: 'T', fps: 30, duration: 24, size: [1080, 1920],
@@ -86,7 +87,7 @@ test('range preview: preview.mjs makes frames 615..698 into its own run folder; 
   assert.deepEqual(run.options, { range: '20.5:23.3', runDir, preview: true, gate: 'warn', lockWaitMin: 5 });
   assert.deepEqual(out, {
     mode: 'preview', reelId: w.reelId, previewFile: 'runs/range-615-699/preview.mp4', runFolder: 'runs/range-615-699',
-    range: { f0: 615, f1: 699, frames: 84, start: 20.5, end: 23.3, fps: 30 }, previewAudio: 'mix', audioMode: 'full',
+    range: { f0: 615, f1: 699, frames: 84, start: 20.5, end: 23.3, fps: 30 }, previewAudio: 'mix', audioMode: 'full', kit: kitId(),
     bytes: 1000, sha256: 'c'.repeat(64), windows: { total: 2, cached: 1, rendered: 1 }, minutes: 0, gpu: null,
   });
   assert.ok(fs.existsSync(path.join(runDir, 'preview.mp4')));

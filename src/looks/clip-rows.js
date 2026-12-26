@@ -30,6 +30,8 @@ function newestRun(db, { contentId, versionId, lineId }) {
   return null;
 }
 
+const clipUrl = (contentId, assetId) => `/api/content/${encodeURIComponent(contentId)}/clips/${encodeURIComponent(assetId)}`;
+
 /** The clip's asset is still a clip of this video and its file can be opened. */
 function assetThere(db, contentId, assetId) {
   const row = typeof assetId === 'string' ? db.get("SELECT path FROM assets WHERE id = ? AND kind = 'ai_video' AND content_id = ?", assetId, contentId) : null;
@@ -48,7 +50,7 @@ function doneState({ run, task }, { contentId, lineId }, db) {
   if (!assetThere(db, contentId, made.assetId)) return result('gone', { error: GONE });
   return result('ready', {
     seconds: task.seconds,
-    previewUrl: `/api/content/${encodeURIComponent(contentId)}/clips/${encodeURIComponent(made.assetId)}`,
+    previewUrl: clipUrl(contentId, made.assetId),
     clip: Object.freeze({ assetId: made.assetId, prompt: String(task.shot ?? ''), show: task.shape === 'portrait' ? 'full' : 'half' }),
   });
 }
@@ -62,6 +64,9 @@ export function clipRowState(db, shot) {
   return status === 'failed' ? failed(found.run.error) : result('none'); // a cancelled run made nothing
 }
 
+/** The clip the script shows on the line (after Next: Check), or null: a picture of the line when no run of this version made one. */
+const shownClip = (db, contentId, scene) => (scene?.broll?.kind === 'ai' && assetThere(db, contentId, scene.broll.assetId) ? clipUrl(contentId, scene.broll.assetId) : null);
+
 /** `pkg` = the script now: a clip line whose scene has no shot written (starterShot) says `needsShot`, so the screen asks him for it. */
 export function withClipStates(db, { contentId, versionId, shots, pkg = null }) {
   if (typeof versionId !== 'string') return shots;
@@ -69,7 +74,7 @@ export function withClipStates(db, { contentId, versionId, shots, pkg = null }) 
     if (s.look !== 'clip') return s;
     const { state, seconds, error, previewUrl } = clipRowState(db, { contentId, versionId, lineId: s.lineId });
     const scene = pkg?.scenes?.find((x) => x.id === s.lineId);
-    return Object.freeze({ ...s, state, seconds, error, previewUrl, needsShot: !scene || !starterShot(scene), progress: null, position: null, ahead: Object.freeze([]) });
+    return Object.freeze({ ...s, state, seconds, error, previewUrl: previewUrl ?? (state === 'none' ? shownClip(db, contentId, scene) : null), needsShot: !scene || !starterShot(scene), progress: null, position: null, ahead: Object.freeze([]) });
   }));
 }
 
