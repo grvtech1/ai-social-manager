@@ -88,6 +88,7 @@ export const CHECK_NAMES = Object.freeze({
   'claims.attribution': 'Company claims say who made them',
   'claims.prediction': 'Predictions are marked as predictions',
   'claims.numbers': 'Numbers are backed by a source',
+  'post.facts': 'Numbers in the title and caption are in the video',
   'claims.quoted': 'Quotes are accurate',
   'claims.dates': 'Sources agree on the dates',
   'sources.fresh': 'Sources are recent',
