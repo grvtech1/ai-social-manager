@@ -1,5 +1,6 @@
 // App v5 Ideas: watch one background job until it ends. `pause()` when the tab is left, `resume()` when it is opened again.
 import { loadJob } from './ideas.api.js';
+import { placeNames } from '../../core/place-names.js';
 
 /** 'done' | 'failed' | 'later' (the app put it off) | 'slow' (we stop looking) | null (still going). */
 export function endOf(job, tooLong) {
@@ -10,7 +11,7 @@ export function endOf(job, tooLong) {
 }
 
 /** The first line of a job's error, ending in a full stop. */
-export const jobError = (job) => `${job?.last_error ?? ''}`.split('\n')[0].replace(/\.?$/, '.');
+export const jobError = (job) => placeNames(`${job?.last_error ?? ''}`.split('\n')[0]).replace(/\.?$/, '.');
 
 export function createJobWatch(ctx, { every, looks, onEnd }) {
   let watched = null; // { id, n }

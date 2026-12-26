@@ -11,6 +11,10 @@ import { INDEX } from '../public/v5/features/settings/find.index.js';
 import { ROUTES } from '../public/v5/core/routes.js';
 import { settings as SETTINGS } from '../public/v5/strings/en.settings.js';
 import { createTransport } from '../public/v2/core/request.js';
+import { plainProblem } from '../public/v5/features/settings/ops.text.model.js';
+import { afterWhy } from '../public/v5/features/post/after-post.model.js';
+import { jobError } from '../public/v5/features/ideas/job-watch.js';
+import * as CAPSOUND from '../public/v5/strings/en.capsound.js';
 
 const SRC = fileURLToPath(new URL('../src/', import.meta.url));
 const files = (dir) => readdirSync(dir, { withFileTypes: true })
@@ -161,4 +165,17 @@ test('the transport passes the sentence and the hint through the words it was gi
   const bare = await refused({ message: 'Setup → AI' });
   assert.deepEqual([bare.message, bare.hint], ['Setup → AI', undefined]);
   assert.equal((await refused({ message: 'No.' }, placeNames)).hint, undefined);
+});
+
+test('a stored reason (a failed post, job or video) names the place too', () => {
+  const stored = 'Connect YouTube in Publishing → Accounts.';
+  const said = 'Connect YouTube in Settings, under Accounts.';
+  assert.equal(plainProblem(stored), said);
+  assert.equal(afterWhy({ message: stored }), said);
+  assert.equal(afterWhy({ message: 'No.', hint: stored }), `No. ${said}`);
+  assert.equal(jobError({ last_error: stored }), said);
+});
+
+test('the one word of this look that still said Setup', () => {
+  assert.doesNotMatch(JSON.stringify(CAPSOUND), /\bSetup\b/);
 });

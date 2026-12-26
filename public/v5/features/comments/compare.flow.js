@@ -1,6 +1,7 @@
 // App v5 Comments: "Two versions": two AIs each write one reply, he picks one, and it only fills his answer box. Nothing is sent from here.
 // The run is the app's own AI compare (POST /api/ai/compare, laptop only). State, actions and markup of the small panel.
 import { html } from '../../core/html.js';
+import { placeNames } from '../../core/place-names.js';
 import { fmt } from '../../strings/en.js';
 import { COM } from '../../strings/en.comments.js';
 import { commentLang, plain } from './comments.model.js';
@@ -31,7 +32,7 @@ export function compareFor(ctx) {
     ctx.paint();
     try {
       const plan = await api.comparePlan(id);
-      set(mine, plan?.canRun ? { phase: 'ready', summary: plan.summary ?? '', notice: plan.notice ?? '' } : { phase: 'cannot', why: why(plan?.why) });
+      set(mine, plan?.canRun ? { phase: 'ready', summary: plan.summary ?? '', notice: plan.notice ?? '' } : { phase: 'cannot', why: why(placeNames(plan?.why)) });
     } catch (err) {
       failed(mine, err);
     }

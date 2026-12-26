@@ -110,7 +110,7 @@ test('Two versions: ask, wait for the run, pick one; it only fills his box', asy
 test('Two versions: AI not set up says why, and he can still write himself; a phone is told where', async () => {
   const none = await desk({ [PLAN]: { canRun: false, why: 'Free AI is off (Setup → AI)' } });
   await none.ctl.openCompare('a');
-  assert.deepEqual([none.ctl.state.compare.phase, none.ctl.state.compare.why], ['cannot', 'Free AI is off (Setup → AI).']);
+  assert.deepEqual([none.ctl.state.compare.phase, none.ctl.state.compare.why], ['cannot', 'Free AI is off (Settings, under AI).']);
   assert.equal(none.server.writes().length, 0);
   none.ctl.setText('a', 'My own words');
   assert.equal(none.ctl.textOf(none.ctl.look().item), 'My own words');
