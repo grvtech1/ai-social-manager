@@ -128,11 +128,14 @@ export async function risoRenderJob(payload, ctx, opts = {}) {
   fs.mkdirSync(outDir, { recursive: true });
 
   // 7. Insert step (running) — H2d: record ctx.job?.id
+  // An earlier finished video of the same voice and engine steps aside: without this a video whose check did not pass could never be made again.
+  const inputKey = `${activeSha}:${voiceDir}:${episodeId}`;
+  db.run("UPDATE riso_steps SET status = 'superseded' WHERE episode_id = ? AND kind = 'render' AND input_key = ? AND status = 'done'", episodeId, inputKey);
   const step = insertStep(db, {
     episodeId,
     kind: 'render',
     status: 'running',
-    inputKey: `${activeSha}:${voiceDir}:${episodeId}`,
+    inputKey,
     engineSha: activeSha,
     jobId: ctx.job?.id ?? null,
   });

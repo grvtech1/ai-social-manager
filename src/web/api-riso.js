@@ -32,7 +32,7 @@ import { paths } from '../config.js';
 import { nowIso } from '../core/util.js';
 import { localTools } from '../core/local-tools.js';
 import { risoScratchBase, fromScratchRel } from '../riso/render/scratch-paths.js';
-import { ok, readJson } from './http.js';
+import { ok, readJson, serveFile } from './http.js';
 import { reelsProjectsRoot } from './reels-paths.js';
 import { registerRisoContent } from './api-riso-content.js';
 import { closeIfDead, hasGuessedTiming } from '../riso/from-content/start.js';
@@ -829,21 +829,13 @@ export function registerRiso(router, ctx, opts = {}) {
     }
     const result = step.result_json ? JSON.parse(step.result_json) : {};
     // L4: resolve the stored outRel inside the riso scratch folder (never a stored absolute path)
+    const base = risoScratchBase(localTools());
     let mp4;
-    try { mp4 = path.join(fromScratchRel(risoScratchBase(localTools()), result.outRel), 'final.mp4'); } catch {
+    try { mp4 = path.join(fromScratchRel(base, result.outRel), 'final.mp4'); } catch {
       throw new AppError('riso_not_ready', 'Video file not found', { status: 404 });
     }
     if (!fs.existsSync(mp4)) throw new AppError('riso_not_ready', 'Video file not found', { status: 404 });
-    const stat = fs.statSync(mp4);
-    res.writeHead(200, {
-      'Content-Type': 'video/mp4',
-      'Content-Length': String(stat.size),
-      'Content-Disposition': `inline; filename="riso-${params.id}.mp4"`,
-    });
-    // L5: handle stream errors after headers are sent
-    const stream = fs.createReadStream(mp4);
-    stream.on('error', () => { try { res.end(); } catch {} });
-    stream.pipe(res);
+    serveFile(req, res, mp4, base); // with parts of the file, so the player can be jumped in
   });
 
   // ---- POST /api/riso/steps/:id/cancel ----

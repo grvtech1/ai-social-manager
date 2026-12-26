@@ -26,6 +26,7 @@ const { startFromContent } = await import('../src/riso/from-content/start.js');
 const { writeDraft, publishDraft, slugFor } = await import('../src/riso/from-content/folder.js');
 const { insertEpisode, insertStep, updateStep, getEpisodeById } = await import('../src/riso/steps-store.js');
 const { risoFileJob } = await import('../src/riso/file/riso-file-job.js');
+const { risoRenderJob } = await import('../src/riso/riso-render-job.js');
 
 function tmpDir(t) {
   const dir = fs.mkdtempSync(path.join(process.env.ASM_TEST_RUN_DIR || paths.data, 'riso-send-'));
@@ -227,4 +228,45 @@ test('after the send, the video opens the same reel again, not a new one', async
   const again = startFromContent(r.db, r.item.id, 'abcdef012345');
   assert.equal(again.episodeId, r.episode.id);
   assert.equal(r.db.get('SELECT COUNT(*) AS n FROM riso_episodes').n, 1);
+});
+
+test('the video of a reel can be jumped in: a part of the file is answered as asked', async (t) => {
+  const r = reel(t);
+  on(r);
+  const scratch = tmpDir(t);
+  fs.writeFileSync(path.join(paths.data, 'local-tools.json'), JSON.stringify({ risoScratchDir: scratch }));
+  t.after(() => fs.rmSync(path.join(paths.data, 'local-tools.json'), { force: true }));
+  fs.mkdirSync(path.join(scratch, 'jobs', 'x', 'out'), { recursive: true });
+  fs.writeFileSync(path.join(scratch, 'jobs', 'x', 'out', 'final.mp4'), '0123456789');
+  const router = createRouter();
+  registerRiso(router, { db: r.db, getSettings: () => getSettings(r.db) }, { _reelsRoot: r.reelsRoot });
+  const url = `/api/riso/steps/${r.render.id}/video`;
+  const req = Object.assign(Readable.from([]), { method: 'GET', url, headers: { range: 'bytes=2-5' } });
+  const res = new MockRes();
+  const finished = new Promise((done) => res.on('finish', done));
+  const match = router.match('GET', url);
+  await match.handler(req, res, match.params);
+  await finished;
+  assert.equal(res.status, 206);
+  assert.equal(Buffer.concat(res.chunks).toString(), '2345');
+});
+
+test('a video whose check did not pass can be made again with the same voice', async (t) => {
+  const r = reel(t, { allOk: false });
+  on(r);
+  updateSettings(r.db, { risoReels: { minFreeDiskMB: 500 } });
+  const dir = tmpDir(t);
+  const sha = 'abcdef012345';
+  r.db.run('UPDATE riso_steps SET input_key = ? WHERE id = ?', `${sha}:vo_v1:${r.episode.id}`, r.render.id);
+  fs.writeFileSync(path.join(paths.data, 'local-tools.json'), JSON.stringify({ risoWorkDir: dir, risoLibDir: dir, risoPythonExe: 'no-python', risoScratchDir: path.join(dir, 'scratch') }));
+  fs.mkdirSync(path.join(paths.data, 'riso-engine', sha), { recursive: true });
+  t.after(() => {
+    fs.rmSync(path.join(paths.data, 'local-tools.json'), { force: true });
+    fs.rmSync(path.join(paths.data, 'riso-engine'), { recursive: true, force: true });
+  });
+  // The pack is empty, so the job stops right after it wrote down its own step: no engine runs.
+  await assert.rejects(risoRenderJob({ episodeId: r.episode.id, voiceDir: 'vo_v1', engineSha: sha }, { db: r.db, getSettings: () => getSettings(r.db) }, { _reelsRoot: r.reelsRoot }),
+    (err) => !/UNIQUE/i.test(err.message));
+  const renderSteps = r.db.all("SELECT status FROM riso_steps WHERE episode_id = ? AND kind = 'render' ORDER BY created_at, id", r.episode.id);
+  assert.deepEqual(renderSteps.map((s) => s.status).sort(), ['failed', 'superseded']);
 });
