@@ -75,7 +75,8 @@ test('paid partnership: the name field and the line the viewer will see', () => 
   assert.match(on, /<input[^>]*id="bg-partner"[^>]*value="Acme"[^>]*maxlength="120"/);
   assert.match(text(on), /The line is not in the captions yet\. Saving adds it\./);
   assert.doesNotMatch(text(on), /Viewers see the line/);
-  assert.match(text(on), /The app cannot switch on the paid label/);
+  assert.match(text(on), /The app cannot switch on the paid label on Instagram, YouTube, and Facebook\. Do that yourself there\./);
+  assert.match(text(view({ open: true, draft: { paid: true, partner: 'Acme' }, on: { youtube: false, meta: ['instagram'] } })), /paid label on Instagram\. Do that yourself there\./);
 });
 
 test('only the platforms of this video get controls', () => {

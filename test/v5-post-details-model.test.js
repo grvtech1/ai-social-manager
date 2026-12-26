@@ -36,7 +36,7 @@ test('the words follow the values: one tag, no tags, altered, a partner, only th
   assert.equal(summary(tagged(0), BOTH).lines[0], 'YouTube: no tags, not marked as altered.');
   assert.deepEqual(summary(yes, { youtube: false, meta: ['instagram'] }).lines, ['Instagram: not marked as AI made.', 'No paid partnership.']);
   assert.deepEqual(summary(yes, { youtube: true, meta: [] }).lines, ['YouTube: 1 tag, marked as altered.', 'No paid partnership.']);
-  assert.equal(summary(withAi(yes, { sponsorship: 'Acme' }), BOTH).lines.at(-1), 'Paid partnership with Acme.');
+  assert.equal(summary(withAi(yes, { sponsorship: 'Acme' }), BOTH).lines.at(-1), 'Paid partnership with Acme: switch on the paid label yourself.');
 });
 
 test('an AI voice that Instagram is not told about is said out loud', () => {
@@ -227,8 +227,8 @@ test('a paid line that is not the saved partner is said in the closed sentence, 
   assert.equal(cleared.at(-1), 'The words still say "Paid partnership: Oldco", but no partner is saved here.');
   assert.ok(!cleared.includes('No paid partnership.'));
   const renamed = summary(worded('Acme', 'paid Partnership: Oldco'), BOTH).lines;
-  assert.deepEqual(renamed.slice(-2), ['Paid partnership with Acme.', 'The words also say "Paid partnership: Oldco".']);
-  assert.equal(summary(worded('Acme', 'PAID PARTNERSHIP: acme'), BOTH).lines.at(-1), 'Paid partnership with Acme.', 'the same partner in other capitals is that partner');
+  assert.deepEqual(renamed.slice(-2), ['Paid partnership with Acme: switch on the paid label yourself.', 'The words also say "Paid partnership: Oldco".']);
+  assert.equal(summary(worded('Acme', 'PAID PARTNERSHIP: acme'), BOTH).lines.at(-1), 'Paid partnership with Acme: switch on the paid label yourself.', 'the same partner in other capitals is that partner');
 });
 
 test('writing the paid line leaves exactly one, whatever stood there, in the caption and the description', () => {

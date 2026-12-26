@@ -82,7 +82,7 @@ function paidPart({ pkg, on, v, saved, draft, busy, lock }) {
   if (lock) return part(P.title, html`<p class="bg-line">${says}</p>`);
   return part(P.title, html`<div class="bg-answer"><p class="bg-line" id="bg-l-paid">${P.ask}</p><button type="button" class="tg${v.paid ? ' on' : ''}" role="switch" aria-checked="${v.paid ? 'true' : 'false'}" data-bg="paid" aria-labelledby="bg-l-paid"${off(!busy)}><span class="trk" aria-hidden="true"></span>${v.paid ? BG.labels.yes : BG.labels.no}</button></div>
 ${v.paid ? html`<label class="fl" for="bg-partner">${P.name}</label><input class="in" id="bg-partner" data-field="partner" value="${v.partner}" maxlength="${LIMITS.partner}" autocomplete="off"${held(busy)}>` : ''}
-<p class="bg-help" id="bg-paid-see">${says}</p>${v.paid ? html`<p class="bg-help">${P.byHand}</p>` : ''}${paidFix({ pkg, v, saved, draft, busy })}`);
+<p class="bg-help" id="bg-paid-see">${says}</p>${v.paid ? html`<p class="bg-help">${fmt(P.byHand, { names: listNames([...(on.youtube ? ['youtube'] : []), ...on.meta]) })}</p>` : ''}${paidFix({ pkg, v, saved, draft, busy })}`);
 }
 
 function coverPart({ v, finished, busy, lock }) {
