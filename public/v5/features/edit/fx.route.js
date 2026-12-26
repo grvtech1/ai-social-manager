@@ -118,7 +118,7 @@ export function createEffects({ root, api, state, send, onNotes = () => {}, sign
     const shown = auto === null ? recipe : { ...recipe, controls: { ...recipe.controls, word: { ...recipe.controls.word, start: auto } } };
     const note = noteFor(notes(), item.id);
     const scene = (s.pkg.scenes ?? []).find((x) => x.id === stored().find((e) => e.id === item.id)?.anchor.sceneId);
-    const needsPage = item.effect === 'page' || item.effect === 'marker';
+    const needsPage = ['page', 'marker', 'circle'].includes(item.effect);
     return panelView({
       title: nameOf(item.effect),
       on: onWords(doc, { firstWord: item.fromWord, lastWord: item.toWord }),
@@ -129,7 +129,7 @@ export function createEffects({ root, api, state, send, onNotes = () => {}, sign
         playing: live.looping() === item.id, fine: ui.fine,
         wordsSeconds: (doc.words[item.toWord].end - doc.words[item.fromWord].start) / clock.pace,
         naming: ui.naming, lookName: ui.lookName,
-        noLive: Boolean(live.trouble()), oneStill: live.oneStill(item.id), moves: item.effect === 'stamp',
+        noLive: Boolean(live.trouble()), oneStill: live.oneStill(item.id), moves: item.effect === 'stamp' || item.effect === 'tag',
         canEarlier: Boolean(shifted(doc, s.pkg, item, -1)), canLater: Boolean(shifted(doc, s.pkg, item, 1)),
       }) : waitingBody(),
       sameLabel: FX.sameLabel,

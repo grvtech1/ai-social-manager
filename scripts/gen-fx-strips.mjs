@@ -16,6 +16,7 @@ const read64 = (file) => fs.readFileSync(path.join(ROOT, file)).toString('base64
 const HIM = [{ x: 260, y: 700, w: 560, h: 520 }, { x: 0, y: 1220, w: 1080, h: 700 }]; // where the drawn presenter stands
 const effect = (name, first, params = {}, extra = {}) => ({ id: name, effect: name, v: RECIPES[name].v, anchor: anchor(first, first + 2), params, by: 'owner', ...extra });
 const MARKED = { page: ON_PAGE.page, box: { words: ON_PAGE.box.words.slice(7, 13) } };
+const LOOPED = { page: ON_PAGE.page, box: { words: ON_PAGE.box.words.slice(9, 11) } }; // a loop goes round a word or two
 
 /** For each recipe: the effects that make its part, and the three part frames that show it. */
 const SHOTS = {
@@ -26,6 +27,11 @@ const SHOTS = {
   page: { effects: [effect('page', 10, {}, ON_PAGE)], at: [1, 7, 36] },
   marker: { effects: [effect('page', 10, {}, ON_PAGE), effect('marker', 10, {}, MARKED)], at: [12, 24, 48] },
   stamp: { effects: [effect('stamp', 10, { word: 'NEW', size: 'big' }, { box: passageOf([[1, 300]], { x: 240, y: 420, h: 90 }) })], at: [0, 4, 16] },
+  circle: { effects: [effect('page', 10, {}, ON_PAGE), effect('circle', 10, {}, LOOPED)], at: [12, 24, 48] },
+  tag: { effects: [effect('tag', 10, { number: '2' })], at: [0, 4, 20] },
+  tear: { effects: [effect('tear', 33)], at: [0, 5, 99] },
+  roll: { effects: [effect('roll', 33)], at: [0, 7, 99] },
+  tilt: { effects: [effect('tilt', 10)], at: [0, 6, 20] },
 };
 
 /** Runs in the page: draws the two made-up shots, then the three frames of one part, side by side. */
@@ -77,7 +83,7 @@ try {
     const planned = planFootage({ clip: clip({ him: { boxes: HIM } }), words: WORDS, effects: shot.effects });
     const part = planned.parts[0];
     if (!part) throw new Error(`${id} was not planned: ${planned.notes.map((n) => n.message).join(' ')}`);
-    const webp = Buffer.from(await page(strip, { part, at: shot.at, me, font: part.scene.stamps ? font : null, words: ON_PAGE.box.words }), 'base64');
+    const webp = Buffer.from(await page(strip, { part, at: shot.at, me, font: part.scene.stamps || part.scene.tags ? font : null, words: ON_PAGE.box.words }), 'base64');
     fs.writeFileSync(path.join(OUT, `${id}.webp`), webp);
     console.log(id, part.frames, 'frames,', webp.length, 'bytes');
   }

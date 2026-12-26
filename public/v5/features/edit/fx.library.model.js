@@ -2,7 +2,7 @@
 // is asked with the effect added) and the place it names instead. Also the draft's effects with a candidate or with
 // values he is still moving, as the live picture draws them. Pure: the engine is handed in.
 import { FX, fill } from '../../strings/en.effects.js';
-import { addCommand, limitReason, nameOf, targetOf, wordsText } from './fx.model.js';
+import { addCommand, limitReason, nameOf, saidOf, targetOf, wordsText } from './fx.model.js';
 import { previewPlan, wordAtFrame } from './fx.plan.model.js';
 
 export const CANDIDATE = 'fxnew';
@@ -17,8 +17,6 @@ export function candidateOf(engine, doc, effect, target, params = null) {
 
 /** The draft's effects, with his unsent values ({ id: { name: value } }) on top. */
 export const withLocal = (effects, local) => effects.map((e) => (local[e.id] ? { ...e, params: { ...e.params, ...local[e.id] } } : e));
-
-const said = (message) => FX.reasons[message] ?? message;
 
 /**
  * The word at the nearest change of picture where the effect really is drawn, or null. The planner names the nearest one,
@@ -54,6 +52,6 @@ export function libraryItems(engine, input, effects, target) {
       return other ? { ...item, reason: fill(FX.knocks, { name: nameOf(other.effect), words: wordsText(doc, other.anchor.firstWord, other.anchor.lastWord) }) } : item;
     }
     const place = Number.isInteger(note.nearestCut) ? placeFor(engine, input, effects, id, plan, note.nearestCut) : null;
-    return { ...item, reason: said(note.message), place };
+    return { ...item, reason: saidOf(id, note.message), place };
   });
 }

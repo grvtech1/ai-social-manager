@@ -123,8 +123,9 @@ export function createStage({ host, video, engine, onTrouble = () => {}, signal,
     loadingKey = key;
     try {
       const page = part.inputs.page ? pages[part.inputs.page.ref]?.image : undefined;
-      if (part.scene.stamps) font ??= await win.fetch('/fonts/Inter_800ExtraBold.ttf').then((r) => { if (!r.ok) throw new Error('font'); return r.arrayBuffer(); });
-      await compositor.load(part, { page, font: part.scene.stamps ? font : undefined });
+      const lettered = Boolean(part.scene.stamps || part.scene.tags); // a stamp and a number tag are printed
+      if (lettered) font ??= await win.fetch('/fonts/Inter_800ExtraBold.ttf').then((r) => { if (!r.ok) throw new Error('font'); return r.arrayBuffer(); });
+      await compositor.load(part, { page, font: lettered ? font : undefined });
       loaded = key;
     } catch {
       loaded = null;

@@ -7,7 +7,7 @@ import { FX, fill } from '../../strings/en.effects.js';
 import { limitReason, MOST as MOST_EFFECTS, stampWord, targetOf, wordsText } from './fx.model.js';
 import { candidateOf } from './fx.library.model.js';
 import { previewPlan } from './fx.plan.model.js';
-import { findWords } from './fx.page.model.js';
+import { findWords, passageWords } from './fx.page.model.js';
 
 export const MOST = 3;
 /** Provisional. Higher first; see the two takings-away in `scoreOf`. */
@@ -92,11 +92,14 @@ function pageCandidates({ doc, pkg, pageData = {} }, sentences, scenes) {
     const page = broll?.kind === 'page' ? pageData[broll.assetId] : null;
     const run = page?.words?.length ? pageRun(doc, ids, page.words) : null;
     if (!run) return [];
-    const mark = broll.page?.marks?.[0]?.text;
-    const marked = mark ? findWords(page.words, mark) : null;
-    // the line is drawn under the marked words, the close-up shows their passage: offer only what shows the words he says
-    const underLine = marked && run.hit.start < marked.end && marked.start < run.hit.end;
-    const inPassage = page.words[run.hit.start][5] === page.words[marked?.start ?? 0][5];
+    // the video draws neither without his marked words
+    const mark = broll.page?.marks?.[0];
+    const marked = mark?.text ? findWords(page.words, mark.text, mark.near) : null;
+    if (!marked) return [];
+    // the line is drawn under the marked words, the close-up shows a passage round them: offer only what shows the words he says
+    const underLine = run.hit.start < marked.end && marked.start < run.hit.end;
+    const shown = new Set(passageWords(page.words, page.words[marked.start][5], [marked]));
+    const inPassage = page.words.slice(run.hit.start, run.hit.end).every((w) => shown.has(w));
     const tries = [
       ...(underLine ? [{ effect: 'marker', params: null, reason: FX.suggestMarker }] : []),
       ...(inPassage ? [{ effect: 'page', params: null, reason: FX.suggestPage }] : []),

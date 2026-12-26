@@ -125,11 +125,12 @@ test('a number too long for the stamp gets a small zoom instead', () => {
 });
 
 test('page words: the same words in the same order, two of them or one long one', () => {
-  const page = (sentence, mark) => suggest(video([{ sentences: ['Seeds sleep inside tiny brown shells all winter long.'] }, { sentences: [`${FILLER}.`] }, { sentences: [sentence, `${FILLER}.`], page: true }], { pageWords: PAGE, mark })).filter((s) => s.kind === 'page');
+  const page = (sentence, mark) => suggest(video([{ sentences: ['Seeds sleep inside tiny brown shells all winter long.'] }, { sentences: [`${FILLER}.`] }, { sentences: [sentence, `${FILLER}.`], page: true }], { pageWords: PAGE, mark: mark === undefined ? 'soil stays warm' : mark })).filter((s) => s.kind === 'page');
   assert.deepEqual(page('warm night soil is what they like.'), []);
   assert.deepEqual(page('the cold is bad for them all.'), []);
   assert.equal(page('the soil stays warm for them today.').length, 1);
   assert.deepEqual(page('the soil stays warm for them today.')[0].words, 'the soil stays warm');
+  assert.deepEqual(page('the soil stays warm for them today.', null), [], 'the video draws nothing on a page without marked words');
 });
 
 test('a turn is the first or second word of a sentence, or follows a pause; one a video', () => {

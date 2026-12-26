@@ -86,9 +86,10 @@ test('a close-up and a marker say the true reason', () => {
   assert.equal(why(PAGE, {}), 'The web page of this point is still loading.');
   assert.equal(why(PAGE, { pageFailed: new Set(['ast_page']) }), 'The web page of this point could not be loaded. Close this and open it again to try again.');
   assert.equal(why(PAGE, { pageData: { ast_page: { ...loaded.ast_page, words: [] } } }), 'The web page of this point has no words that can be shown.');
-  assert.equal(why({ ...PAGE, page: {} }, { pageData: loaded }, 'marker'), 'No line is marked on this web page. Mark one on Make.');
-  assert.equal(why({ ...PAGE, page: { marks: [{ text: 'not on it' }] } }, { pageData: loaded }, 'marker'), 'The marked line is not found on this web page. Mark it again on Make.');
-  assert.equal(why({ ...PAGE, page: {} }, { pageData: loaded }), '', 'a close-up needs no marked line');
+  assert.equal(why({ ...PAGE, page: {} }, { pageData: loaded }, 'marker'), 'Nothing is marked on this web page. Mark the words on Make.');
+  assert.equal(why({ ...PAGE, page: { marks: [{ text: 'not on it' }] } }, { pageData: loaded }, 'marker'), 'The marked words are not found on this web page. Mark them again on Make.');
+  assert.equal(why({ ...PAGE, page: {} }, { pageData: loaded }), 'Nothing is marked on this web page. Mark the words on Make.', 'the video leaves an unmarked close-up out');
+  assert.equal(why({ ...PAGE, page: {} }, { pageData: loaded }, 'circle'), 'Nothing is marked on this web page. Mark the words on Make.');
 });
 
 test('an effect on another recording is in the draft’s list, with its own Remove', () => {

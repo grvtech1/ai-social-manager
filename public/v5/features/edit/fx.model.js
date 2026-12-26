@@ -16,9 +16,12 @@ export function effectsOfDoc(pkg, takeId, wordCount) {
 export const elsewhereOfDoc = (pkg, takeId) => (pkg?.editSettings?.effects ?? []).filter((e) => e.anchor?.takeId !== takeId)
   .map((e) => ({ id: e.id, effect: e.effect, v: e.v, params: e.params ?? {}, heard: e.anchor?.heard ?? '' }));
 
+/** A planner's sentence as this screen says it; some name another effect, so each effect may have its own words. */
+export const saidOf = (effect, message) => FX.reasonsFor[effect]?.[message] ?? FX.reasons[message] ?? message;
+
 /** The notes Edit shows: the planner's "left out" for the draft as it is now wins over an older note of the server. */
 export function mergeNotes(server, planned) {
-  const said = (n) => ({ ...n, message: FX.reasons[n.message] ?? n.message });
+  const said = (n) => ({ ...n, message: saidOf(n.effect, n.message) });
   const left = planned.filter((n) => !n.drawn);
   return [...server.filter((n) => !left.some((l) => l.id === n.id)), ...left].map(said);
 }

@@ -168,3 +168,24 @@ test('a shot the video zooms is zoomed on the plain player too, so the picture d
   stage.close();
   assert.equal(page.video.classList.contains('fx-zoom'), false);
 });
+
+test('the lettering of a stamp and of a number tag is fetched and handed to the compositor', async () => {
+  for (const scene of [{ stamps: [{}] }, { tags: [{}] }]) {
+    const { stage, page, engine } = setup({}, [{ ...PART, scene }]);
+    const asked = [];
+    page.win.fetch = async (url) => { asked.push(url); return { ok: true, arrayBuffer: async () => new ArrayBuffer(8) }; };
+    let given;
+    const make = engine.createCompositor;
+    engine.createCompositor = () => ({ ...make(), load: async (_part, extras) => { given = extras; } });
+    page.video.currentTime = 1.5;
+    stage.show(planOf([{ ...PART, scene }]));
+    page.video.currentTime = 1.5;
+    page.video.paused = false;
+    page.video.emit('play');
+    page.frame();
+    await settle();
+    await settle();
+    assert.deepEqual(asked, ['/fonts/Inter_800ExtraBold.ttf'], Object.keys(scene)[0]);
+    assert.equal(given?.font?.byteLength, 8, Object.keys(scene)[0]);
+  }
+});
