@@ -82,8 +82,8 @@ test('the report the app writes is read into its own headings and lines, with no
   const read = parseReport(made.body);
   assert.deepEqual(read.main.map((s) => s.title), ['What appears to be working', 'What needs improvement', 'Three recommended actions']);
   assert.deepEqual(read.rest.map((s) => s.title), ['Next week\'s plan', 'Costs, errors and integrations']);
-  assert.equal(read.intro[0], 'Evidence strength: insufficient. Do not change strategy based on this week alone.');
-  assert.equal(read.main[0].items[0], 'No published posts with metrics this week, so there is no performance evidence yet: this report only covers production and operations.');
+  assert.equal(read.intro[0], 'How sure this is: not enough yet. Do not change your plan because of this week alone.');
+  assert.equal(read.main[0].items[0], 'No video posted this week has numbers yet, so this report cannot say what worked. It only covers what was made and what went wrong.');
   assert.doesNotMatch(JSON.stringify(read), /[—–]|\*\*/);
 });
 
