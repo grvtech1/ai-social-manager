@@ -124,6 +124,12 @@ test('make → review → caption edit → approve → posted by hand; publish i
   const approved = await send('POST', `/api/image-posts/${post.id}/approve`);
   assert.equal(approved.status, 200);
   assert.equal((await json(approved)).state, 'approved');
+  // the "AI info" tick: off for a post with no AI picture, his to set, and not part of the approval
+  assert.equal((await json(await get(`/api/image-posts/${post.id}`))).aiLabel, false);
+  assert.equal((await send('PUT', `/api/image-posts/${post.id}/ai-label`, { on: 'yes' })).status, 422);
+  assert.equal((await json(await send('PUT', `/api/image-posts/${post.id}/ai-label`, { on: true }))).aiLabel, true);
+  const ticked = await json(await get(`/api/image-posts/${post.id}`));
+  assert.deepEqual([ticked.aiLabel, ticked.state], [true, 'approved']);
   const blocked = await send('POST', `/api/image-posts/${post.id}/publish`);
   assert.equal(blocked.status, 409);
   assert.match((await blocked.json()).error.message, /Posting from the app is off/);

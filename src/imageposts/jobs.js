@@ -21,6 +21,7 @@ import { unconfirmedFacebookSend, unreadableNote } from './publish-status.js';
 import { renderImagePost } from './render.js';
 import { phoneCheck } from './phone-check.js';
 import { creatorFor, shotsFor } from './media.js';
+import { aiLabelFor, hasAiPicture, noteAiPicture } from './ai-label.js';
 import { postAiSettings, prepareImagePost, writeImagePostSpec } from './generate.js';
 import { TEMPLATE_RULES } from './templates/rules.js';
 import { absInMedia, assertCarousel, assertGuideOutline, assertNotImported, assertStillApproved, beginPublishing, designToolsOn, endPublishing, failImagePost, getImagePost, markPosted, notACarousel, sendBackToReview, setFbState, savePhoneCheck, setIgState, specForWrite, writeRender } from './store.js';
@@ -77,12 +78,15 @@ async function drawPost({ db, secrets, settings, postId, rewrite = true, instruc
     if (!spec || rewrite) ({ spec, generation } = await writeImagePostSpec({ db, secrets, settings, post, jobId, instructions, shape, ...(callAi ? { callAi } : {}), ...(aiReady !== undefined ? { aiReady } : {}) }));
     const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z');
     const dir = path.join(paths.media, 'image-posts', post.id, stamp);
-    const { files, issues } = await render({ post: rewrite ? specToDraw(db, spec, post.spec) : spec, settings, dir, creator: creatorFor(db, settings), shots: shotsFor(db, spec) });
+    const creator = creatorFor(db, settings);
+    const shots = shotsFor(db, spec);
+    const { files, issues } = await render({ post: rewrite ? specToDraw(db, spec, post.spec) : spec, settings, dir, creator, shots });
     const { stored: wrote, post: stored } = await writeRender(db, post.id, { spec, files, issues, renderDir: dir, generation, guide: rewrite && spec.guide === true, expectedSpecHash: post.specHash });
     if (!wrote) {                                        // rejected, or edited, while it was being drawn: these pictures belong to nothing
       fs.rmSync(dir, { recursive: true, force: true });
       return editedSince(db, post) ? { newerEdit: true } : { skipped: stored.state };
     }
+    noteAiPicture(db, post.id, hasAiPicture(creator, shots));
     pruneOldRenders(post.id, dir);
     // A guide drawn with the design tools on gets its phone check once, now, and it is kept (advice; approve and GET read it).
     // It is advice: if it breaks, the drawn post stays in review and approve makes the check itself.
@@ -199,7 +203,7 @@ async function publishOnce({ db, secrets, settings, postId, origin = tunnelOrigi
     });
     const res = await publish({
       token: token.access_token, userId: token.user_id, version: settings.publishing.instagram.graphVersion, imageUrls, caption: captionWithTags(post.spec),
-      state: resumeState(post.igState), onState: async (s) => { setIgState(db, postId, s); log(`Instagram: ${s.mediaId ? 'published' : s.carouselId ? 'carousel made' : `${s.items.length}/${imageUrls.length} pictures sent`}`); },
+      aiLabel: aiLabelFor(db, settings, post), state: resumeState(post.igState), onState: async (s) => { setIgState(db, postId, s); log(`Instagram: ${s.mediaId ? 'published' : s.carouselId ? 'carousel made' : `${s.items.length}/${imageUrls.length} pictures sent`}`); },
       shouldAbort: abortCheck(db),
     });
     markPosted(db, postId, { platform: 'instagram', url: res.permalink ?? null, actor: 'publisher' });

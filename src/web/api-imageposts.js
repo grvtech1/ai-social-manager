@@ -24,6 +24,7 @@ import { assertSeenVersion } from '../imageposts/seen.js';
 import { createSingleFrom, exportSingle } from '../imageposts/single.js';
 import { addCommonsPhoto, removePhotoAsset, searchCommonsPhotos, withLocalThumbs } from '../imageposts/photos.js';
 import { TEMPLATE_RULES } from '../imageposts/templates/rules.js';
+import { aiLabelFor, setAiLabel } from '../imageposts/ai-label.js';
 
 const templateField = z.enum(['auto', ...TEMPLATE_IDS]).nullish();
 const createBody = z.object({
@@ -64,6 +65,7 @@ const moveBody = z.object({ index: z.number().int().min(0).max(20), to: z.number
 const seenHash = z.string().min(1).max(80).optional(); // the specHash of the detail he was looking at (src/imageposts/seen.js)
 const publishAllBody = z.object({ expectedHash: seenHash }).strict();
 const publishBody = z.object({ expectedHash: seenHash }).strict();
+const aiLabelBody = z.object({ on: z.boolean() }).strict();
 // "Send to Facebook again" takes his explicit yes, and the send he looked at (publish-status.js unconfirmedFacebookSend).
 const sendAgainBody = z.object({ confirm: z.literal(true), sentAt: z.string().max(40).nullable(), expectedHash: seenHash }).strict();
 const duplicateBody = z.object({ index: z.number().int().min(0).max(20) }).strict();
@@ -215,6 +217,7 @@ export function registerImagePosts(router, ctx) {
       specHash: p.specHash,
       caption: p.spec ? captionWithTags(p.spec) : null,
       evidence,
+      aiLabel: aiLabelFor(db, settings, p),                // Instagram's "AI info" tick
       generation: p.generation ? visible : null,
       ...(settings.imagePosts.designTools === true ? { specHash: p.specHash, undoSteps: Array.isArray(history) ? history.length : 0, ...(p.spec?.guide === true ? { phoneCheck: keptPhoneCheck(p) } : {}) } : {}),
       igUrl: p.igUrl,
@@ -380,6 +383,12 @@ export function registerImagePosts(router, ctx) {
     if (activeCheck(db, id)) throw conflict('The checks are already running', 'Wait for them to finish.');
     const job = enqueue(db, { type: 'imagepost.import_check', payload: { postId: id }, idempotencyKey: `imagepost-import-check:${post.generation.import.opId}:run-${newId('c')}`, maxAttempts: 1 });
     ok(res, { post: summary(post), job }, 202);
+  });
+
+  // His tick for Instagram's "AI info" label. It is not part of what he approved.
+  router.put('/api/image-posts/:id/ai-label', async (req, res, { id }) => {
+    const body = parse(aiLabelBody, await readJson(req, 1_000));
+    ok(res, { aiLabel: setAiLabel(db, id, body.on).generation.aiLabel });
   });
 
   router.post('/api/image-posts/:id/approve', async (req, res, { id }) => {

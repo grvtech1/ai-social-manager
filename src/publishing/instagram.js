@@ -359,9 +359,10 @@ async function createCarouselItem({ url, body, n, shouldAbort, wait }) {
  * Publish an image carousel step by step: one container per picture (image_url, is_carousel_item), one CAROUSEL
  * container with the children and caption, then media_publish. `state` ({ items, carouselId, mediaId }) is saved by
  * the caller after each step, so a crash resumes without a second carousel or a second publish. Instagram fetches each
- * picture from its public link (JPEG) when the item container is made.
+ * picture from its public link (JPEG) when the item container is made. `aiLabel` asks for the "AI info" label: Meta takes
+ * it on the carousel container only (changelog, 16 Dec 2026).
  */
-export async function instagramPublishCarousel({ token, userId, version, imageUrls, caption, state = {}, onState, shouldAbort, wait = sleep }) {
+export async function instagramPublishCarousel({ token, userId, version, imageUrls, caption, aiLabel = false, state = {}, onState, shouldAbort, wait = sleep }) {
   if (!Array.isArray(imageUrls) || imageUrls.length < 2 || imageUrls.length > 10) throw new AppError('invalid', 'An Instagram carousel needs 2 to 10 pictures');
   const qs = (p) => form({ ...p, access_token: token });
   let s = { items: [], ...state };
@@ -375,7 +376,7 @@ export async function instagramPublishCarousel({ token, userId, version, imageUr
     }
     for (const [i, id] of s.items.entries()) await waitContainer({ token, version, containerId: id, what: `picture ${i + 1}`, shouldAbort });
     if (shouldAbort?.()) throw new AppError('publishing_stopped', 'Publishing was stopped before the carousel was made; it can resume later');
-    const r = await request(`${GRAPH}/${version}/${userId}/media`, { method: 'POST', body: qs({ media_type: 'CAROUSEL', children: s.items.join(','), caption }) });
+    const r = await request(`${GRAPH}/${version}/${userId}/media`, { method: 'POST', body: qs({ media_type: 'CAROUSEL', children: s.items.join(','), caption, is_ai_generated: aiLabel ? 'true' : undefined }) });
     if (!r.ok || !r.json?.id) throw graphError(r, 'carousel creation');
     s = { ...s, carouselId: r.json.id, createdAt: new Date().toISOString() };
     await onState(s);
