@@ -18,7 +18,7 @@ import { FX } from '../public/v5/strings/en.effects.js';
 
 const HIM = ['wallword', 'wallpage', 'freeze'];
 const engine = { planFootage, effects: effectsFrom(RECIPES), recipes: RECIPES };
-const SCENES = [{ id: 's1', role: 'hook', narration: 'Seeds sleep inside tiny brown shells all winter long.' }];
+const SCENES = [{ id: 's1', role: 'context', narration: 'Seeds sleep inside tiny brown shells all winter long.' }];
 const WORDS = SCENES[0].narration.split(' ').map((text, i) => ({ text, start: Math.round((0.6 + i * 0.4) * 1000) / 1000, end: Math.round((0.9 + i * 0.4) * 1000) / 1000 }));
 const pkg = {
   takePlan: { engine: 'lines', lines: [{ id: 'l1', sceneId: 's1', takeId: 'take1', status: 'kept', text: SCENES[0].narration, start: WORDS[0].start, end: WORDS.at(-1).end }] },
@@ -37,6 +37,12 @@ test('the library offers the effects that need him only while the app puts thing
     assert.ok(ids.includes('zoom') && ids.includes('stamp'), 'the others stay');
   }
   assert.deepEqual(idsOf(libraryItems(engine, input(true), [], target)).filter((id) => HIM.includes(id)), HIM);
+});
+
+test('before the first video his outline is not measured yet: a usual one stands in', () => {
+  const reasons = Object.fromEntries(libraryItems(engine, input(true), [], target).map((item) => [item.id, item.reason]));
+  assert.equal(reasons.wallword, '');
+  assert.equal(reasons.freeze, '');
 });
 
 test('the kept cards follow the switch, and the cards worked out ahead do too', () => {

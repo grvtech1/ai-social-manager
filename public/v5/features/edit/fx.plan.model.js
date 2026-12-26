@@ -12,6 +12,7 @@ const JUMP_ZOOM = 0.12;
 const EYES_BY_DEFAULT = 0.51; // src/media/footage-effects.js
 const HEAD_DOWN = 560 / 1920; // render.js: the neck when only the head top was kept
 const HEAD_SIDES = Object.freeze({ left: 0.25, right: 0.75 }); // the head's width is not kept with a video: the middle half
+const USUAL_HEAD_TOP = Math.round(0.56 * 1920 - 330); // render.js: the head top it takes when it cannot measure one
 const HOOK_SECONDS = 5; // the opening title stays this long at most
 const MOVING = new Set(['stock', 'recording', 'ai']);
 const PAGES = new Set(['page', 'wallpage']); // they stand in for the page card of their point
@@ -130,10 +131,13 @@ export function previewPlan(engine, { doc, clock, pkg, settings, headTopY = 0, p
   const layout = layoutOf(pkg, settings, words, total);
   const zooms = settings?.presenter?.jumpZoom ? punchZooms(layout.sceneStarts, cuts, total) : [];
   const face = faceFrom(headTopY);
+  const cutOut = Boolean(settings?.production?.footageHim);
+  // where to lay what goes behind him: before the first video nothing is measured, and the video measures him itself
+  const outline = face ?? (cutOut ? faceFrom(USUAL_HEAD_TOP) : null);
   const printed = printedOn(effects, pkg, pageData, pageFailed);
   const run = (replaced, aim) => {
     const pages = layout.covers.filter((c) => !replaced.has(c.cardOf)).map(({ startFrame, frames: long }) => ({ startFrame, frames: long }));
-    const clip = { frames, presenter: true, cuts: changesOfPicture(cuts, pages, frames), zooms, pages, splits: layout.splits, soundFrames: [], cutOut: Boolean(settings?.production?.footageHim), ...(face ? { him: face.him } : {}) };
+    const clip = { frames, presenter: true, cuts: changesOfPicture(cuts, pages, frames), zooms, pages, splits: layout.splits, soundFrames: [], cutOut, ...(outline ? { him: outline.him } : {}) };
     return { ...engine.planFootage({ clip, words, effects: printed.effects, face: aim, busy: layout.busy }, engine.effects), clip };
   };
   const eyes = face?.eyes ?? { x: 0.5, y: EYES_BY_DEFAULT };
