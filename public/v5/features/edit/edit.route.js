@@ -429,7 +429,7 @@ export async function mount(view, route) {
     return list ? run(async () => { applyDraft(await calls.commands(id, s.draft.rev, list)); after?.(); }, { retry: false }) : undefined;
   };
   // Effects on his footage (words -> effect -> adjust, seen live in the player): fx.route.js, saved through `send`.
-  const fx = createEffects({ root: view, api: door, video: rolls.video, contentId: id, signal: stop.signal, state: () => ({ s, doc, clock }), send, onNotes: () => { drawHead(); drawDoc(); }, onOpen: () => cs.close({ focus: false }) });
+  const fx = createEffects({ root: view, api: door, video: rolls.video, place: rolls.place, contentId: id, signal: stop.signal, state: () => ({ s, doc, clock }), send, onNotes: () => { drawHead(); drawDoc(); }, onOpen: () => cs.close({ focus: false }) });
   // Captions and sound: the two slips under the player, their panel, the "On screen" row and the caption on the player (capsound.route.js). `make` works the
   // command out in the queue's turn, on the newest draft.
   const change = (make, after) => blocked() || run(async () => { const c = make(); if (!c) return; applyDraft(await calls.command(id, s.draft.rev, c)); after?.(); }, { retry: false });

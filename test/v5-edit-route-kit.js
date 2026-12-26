@@ -41,7 +41,7 @@ export const button = (dataset, extra = {}) => ({ dataset, id: '', disabled: fal
  * over.reads: more answers, by address (one that throws is a read that failed).
  * over.realCommands: false = every command is just counted (no package change).
  */
-function server(over = {}) {
+export function server(over = {}) {
   const words = over.words ?? WORDS;
   const takes = over.editorTakes ?? [{ id: TAKE_ID, name: 'rec.mp4', seconds: 24, clock: 'file', words }]; // several for a video of several takes
   const wordsBy = Object.fromEntries(takes.map((t) => [t.id, t.words]));

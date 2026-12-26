@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { GAP, createRoll, takesUsed } from '../public/v5/features/edit/roll.model.js';
-import { readable, sendable, TWO_TAKES } from '../public/v5/features/edit/roll.plan.model.js';
+import { readable, readableEditor, sendable, TWO_TAKES } from '../public/v5/features/edit/roll.plan.model.js';
 import { buildDoc } from '../public/v5/features/edit/doc.model.js';
 import { selectionCommand } from '../public/v5/features/edit/selection.model.js';
 import { A, B, C, TAKES, PKG, ROLL, madeUp, said } from './v5-edit-roll-fixture.js';
@@ -182,6 +182,17 @@ test('500 made-up videos: every word comes back, sendable(readable(x)) changes n
   }
   // the made-up videos really hold what is checked above
   assert.ok(tried.videos > 450 && tried.cuts > 500 && tried.inserts > 300 && tried.effects > 300, JSON.stringify(tried));
+});
+
+test('caption times move with their own sentence, also where two sentences of a take touch and swap places', () => {
+  const takes = [{ id: 'x', words: said([['one', 0], ['two', 0]]) }, { id: 'y', words: said([['three', 0]]) }];
+  const line = (id, takeId, start, end) => ({ id, takeId, status: 'kept', start, end });
+  const plan = { takePlan: { lines: [line('s:0', 'x', 0.8, 1.1), line('s:1', 'x', 0.5, 0.8), line('s:2', 'y', 0.5, 0.8)] } };
+  const r = createRoll({ pkg: plan, takes, roll: { state: 'ready', url: '/files/uploads/r.mp4', takes: [{ id: 'x', from: 0, seconds: 2 }, { id: 'y', from: 2, seconds: 1 }] } });
+  const { captionLines } = readableEditor({ captionLines: { lines: [{ id: 's:1', text: 'ONE', at: [[0.5, 0.8]] }] } }, r, plan);
+  const own = r.take.words[r.toWords('x', 0, 0)[0]];
+  const [[from, to]] = captionLines.lines[0].at;
+  assert.ok(close(from, own.start) && close(to, own.end), `${from}-${to} for ${own.start}-${own.end}`);
 });
 
 test('the given answers are not changed', () => {

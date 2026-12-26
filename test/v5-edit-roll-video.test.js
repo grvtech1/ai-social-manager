@@ -8,7 +8,7 @@ import { createPlayer } from '../public/v5/features/edit/edit.player.js';
 import { playSpans } from '../public/v5/features/edit/play.model.js';
 import { buildDoc } from '../public/v5/features/edit/doc.model.js';
 import { readable } from '../public/v5/features/edit/roll.plan.model.js';
-import { TAKES, PKG, ROLL } from './v5-edit-roll-fixture.js';
+import { TAKES, PKG, ROLL, said } from './v5-edit-roll-fixture.js';
 
 const roll = createRoll({ pkg: PKG, takes: TAKES, roll: ROLL });
 
@@ -134,6 +134,24 @@ test('a new order of the video keeps the same moment of the same take; loading t
   video.readyState = 4;
   video.emit('loadedmetadata');
   assert.ok(Math.abs(v.currentTime - wanted) < 0.01, `${v.currentTime} ${wanted}`);
+});
+
+test('a time between two pieces stands at the next one: the clock does not go back, and reads what was asked', () => {
+  // words that touch, and the second piece of the video stands first in the file
+  const takes = [{ id: 'x', words: said([['one', 0], ['two', 0]]) }, { id: 'y', words: said([['three', 0]]) }];
+  const line = (id, takeId, start, end) => ({ id, takeId, status: 'kept', start, end });
+  const r = createRoll({ pkg: { takePlan: { lines: [line('s:0', 'y', 0.5, 0.8), line('s:1', 'x', 0.8, 1.1), line('s:2', 'x', 0.5, 0.8)] } }, takes, roll: { state: 'ready', url: '/files/uploads/r.mp4', takes: [{ id: 'x', from: 0, seconds: 2 }, { id: 'y', from: 2, seconds: 1 }] } });
+  const { video, clock, v } = made(pretend(3), frames(), () => r);
+  const [first, second] = r.pieces;
+  const gap = second.at - 0.05;
+  assert.ok(gap > first.at + first.b - first.a, 'it is between the two');
+  v.currentTime = gap;
+  assert.ok(Math.abs(video.currentTime - r.rollStart(1)) < 1e-9);
+  assert.equal(v.currentTime, gap);
+  v.play();
+  let last = gap;
+  for (let n = 0; n < 20; n += 1) { video.run(1 / 60); clock.step(); assert.ok(v.currentTime >= last - 1e-9, `${last} -> ${v.currentTime}`); last = v.currentTime; }
+  assert.equal(r.pieceAt(last), 1);
 });
 
 test('the rest is the element\'s own, and a twin element gets the same face', () => {

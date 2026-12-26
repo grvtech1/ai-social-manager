@@ -15,6 +15,7 @@ export function createRollVideo({ video, roll, signal, frames = globalThis }) {
   let seen = roll();
   let k = 0; // the piece it is in
   let wanted = 0; // the screen time he is at, kept while a file loads
+  let parked = null; // { screen, roll }: the time last asked for, while the element still stands where that put it
   let raf = 0;
   const ends = new Set(); // 'ended' listeners: told when the video ends, not when the roll's file does
 
@@ -29,17 +30,22 @@ export function createRollVideo({ video, roll, signal, frames = globalThis }) {
       k = r.pieceAt(wanted);
     }
     seen = r;
+    parked = null;
     return r;
   }
   const seek = (t) => {
     const r = now();
     wanted = t;
     k = r.pieceAt(t);
-    video.currentTime = r.toRoll(t);
+    const p = r.pieces[k];
+    if (t - p.at > p.b - p.a && r.pieces[k + 1]) k += 1; // between two pieces: the next one is what plays
+    parked = { screen: t, roll: r.toRoll(t) };
+    video.currentTime = parked.roll;
   };
   const time = () => {
     const r = now();
-    const t = r.toScreen(video.currentTime, k);
+    if (parked && Math.abs(video.currentTime - parked.roll) > 0.001) parked = null;
+    const t = parked ? parked.screen : r.toScreen(video.currentTime, k);
     if (video.readyState !== 0) wanted = t;
     return t;
   };
@@ -69,9 +75,7 @@ export function createRollVideo({ video, roll, signal, frames = globalThis }) {
   listen('pause', halt);
   listen('timeupdate', watch); // a tab in the back draws no frames
   listen('loadedmetadata', () => {
-    const at = now().toRoll(wanted);
-    k = now().pieceAt(wanted);
-    if (Math.abs(video.currentTime - at) > 0.01) video.currentTime = at;
+    if (Math.abs(video.currentTime - now().toRoll(wanted)) > 0.01) seek(wanted);
   });
   listen('ended', (event) => {
     const r = now();

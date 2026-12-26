@@ -4,6 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRoll } from '../public/v5/features/edit/roll.model.js';
 import { rollApi } from '../public/v5/features/edit/roll.door.js';
+import { createRollPart } from '../public/v5/features/edit/roll.route.js';
 import { TAKES, PKG, ROLL, A, B } from './v5-edit-roll-fixture.js';
 
 const roll = createRoll({ pkg: PKG, takes: TAKES, roll: ROLL });
@@ -37,6 +38,19 @@ test('the sound curve is asked for each real take once and put together in the o
   assert.deepEqual([at(0), at(10), at(14), at(22)], [0.2, 0.5, 0.2, 0.9]);
 });
 
+test('the takes\' curves are asked one after the other: the server reads one clip at a time', async () => {
+  let reading = 0;
+  const one = async () => {
+    assert.equal(reading, 0, 'a second one was asked while the first was read');
+    reading += 1;
+    await new Promise((done) => setImmediate(done));
+    reading -= 1;
+    return { peaks: [0.5] };
+  };
+  const { api } = server({ '/api/assets/ta/waveform': one, '/api/assets/tb/waveform': one, '/api/assets/tc/waveform': one });
+  assert.ok((await rollApi(api, () => roll)('GET', '/api/assets/roll/waveform')).peaks);
+});
+
 test('a take with no curve yet: none is drawn, and it is asked again next time', async () => {
   let ready = false;
   const { api } = server({ '/api/assets/tb/waveform': () => ({ peaks: ready ? [1] : null }), '/api/assets/ta/waveform': { peaks: [1] }, '/api/assets/tc/waveform': { peaks: [1] } });
@@ -46,14 +60,13 @@ test('a take with no curve yet: none is drawn, and it is asked again next time',
   assert.ok((await door('GET', '/api/assets/roll/waveform')).peaks);
 });
 
-test('his outline is asked for in the take and at the second of that take', async () => {
-  const { api, asked } = server();
-  const door = rollApi(api, () => roll);
-  await door('POST', '/api/fx-outline', { contentId: 'c1', takeId: 'roll', time: roll.take.words[14].start });
-  const body = asked[0][2];
-  assert.equal(body.takeId, 'ta');
-  assert.equal(body.contentId, 'c1');
-  assert.ok(Math.abs(body.time - A[10].start) < 0.002);
+test('his outline is asked for, and remembered, by the take and the second of that take', () => {
+  const part = createRollPart({ calls: {}, id: 'c1', state: () => ({ take: { roll } }), select: () => null, apply() {}, fail() {}, signal: new AbortController().signal });
+  const [takeId, time] = part.place('roll', roll.take.words[14].start);
+  assert.equal(takeId, 'ta');
+  assert.ok(Math.abs(time - A[10].start) < 0.002);
+  const one = createRollPart({ calls: {}, id: 'c1', state: () => ({ take: {} }), select: () => null, apply() {}, fail() {}, signal: new AbortController().signal });
+  assert.deepEqual(one.place('ast_1', 2.5), ['ast_1', 2.5]);
 });
 
 test('the music level is measured against a real take', async () => {

@@ -44,14 +44,18 @@ export function rollApi(api, current) {
     if (peaks) curves.set(id, peaks);
     return peaks;
   };
+  const curvesOf = async (ids) => {
+    const all = [];
+    for (const id of ids) all.push([id, await curveOf(id)]); // one at a time: the server answers 429 to a second one
+    return new Map(all);
+  };
   return (...args) => {
     const roll = current();
     if (!roll) return api(...args);
     const [method, path, body, ...rest] = args;
     if (path === `/api/assets/${ROLL_ID}/waveform`) {
-      return Promise.all(roll.takeIds.map(async (id) => [id, await curveOf(id)])).then((all) => ({ peaks: joinedPeaks(roll, new Map(all)) }));
+      return curvesOf(roll.takeIds).then((all) => ({ peaks: joinedPeaks(roll, all) }));
     }
-    if (path === '/api/fx-outline' && body?.takeId === ROLL_ID) return api(method, path, { ...body, ...roll.at(body.time) }, ...rest);
     if (path.includes('/editor/music-level?')) return api(method, path.replace(`takeId=${ROLL_ID}`, `takeId=${encodeURIComponent(roll.main)}`), ...args.slice(2));
     if (path.endsWith('/editor/effects/dismiss')) return api(method, path, { ...body, key: takeKey(roll, body.key) }, ...rest);
     if (path.endsWith('/editor/effects/suggest')) return api(...args).then((r) => ({ ...r, dismissed: (r.dismissed ?? []).map((key) => screenKey(roll, key)) }));

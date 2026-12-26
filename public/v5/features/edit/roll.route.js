@@ -20,7 +20,7 @@ export function rollWait(take) {
 
 /**
  * calls: editApi; state(): the screen state; select(selector); apply(takes): the screen takes a new takes answer in;
- * fail(err): says it; signal: ends the looks. -> { bind(element, signal), video(), wire(command), check(), retry() }.
+ * fail(err): says it; signal: ends the looks. -> { bind(element, signal), video(), place(), wire(command), check(), retry() }.
  */
 export function createRollPart({ calls, id, state, select, apply, fail, signal, timers = globalThis }) {
   let face = null; // { element, video }
@@ -62,6 +62,11 @@ export function createRollPart({ calls, id, state, select, apply, fail, signal, 
     video: () => {
       const element = select('#e-video');
       return face && face.element === element ? face.video : element;
+    },
+    /** A moment of the video as the take and the second the server knows: [takeId, seconds]. */
+    place(takeId, time) {
+      const at = state().take?.roll?.at(time);
+      return at ? [at.takeId, at.time] : [takeId, time];
     },
     /** The command for the server, as a list; throws what cannot be done on a video of several takes. */
     wire(command) {

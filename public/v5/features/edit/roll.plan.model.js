@@ -140,8 +140,8 @@ export function readableEditor(editor, roll, pkg) {
     ? { ...n, takeId: ROLL_ID, fromWord: roll.toWords(n.takeId, n.fromWord, n.fromWord)[0] ?? n.fromWord } : n));
   const takeOfLine = new Map((pkg?.takePlan?.lines ?? []).map((l) => [l.id, l.takeId]));
   const caption = (row) => {
-    const takeId = takeOfLine.get(row.id);
-    return row.at && has(roll, takeId) ? { ...row, at: row.at.map((pair) => pair.map((t) => roll.fromTake(takeId, t))) } : row;
+    const span = has(roll, takeOfLine.get(row.id)) ? roll.lineSpan(row.id) : null;
+    return row.at && span ? { ...row, at: row.at.map((pair) => pair.map((t) => t + span.shift)) } : row;
   };
   const captions = editor?.captionLines?.lines ? { captionLines: { ...editor.captionLines, lines: editor.captionLines.lines.map(caption) } } : {};
   return { ...editor, ...(editor?.insertNotes ? { insertNotes } : {}), ...captions };

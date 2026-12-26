@@ -135,7 +135,12 @@ export function createRoll({ pkg, takes = [], roll }) {
   const where = new Map(order.map((ref, i) => [`${ref.takeId}:${ref.word}`, i]));
   const state = stateOf(roll, used.filter((id) => byId.has(id)), froms);
   const count = (id) => byId.get(id).words.length;
-  const spans = new Map(blocks.map((b) => [b.id, Object.freeze({ start: words[where.get(`${b.takeId}:${b.words[0]}`)].start, end: words[where.get(`${b.takeId}:${b.words.at(-1)}`)].end })]));
+  // a sentence's place on the screen; `shift`: what is added to a second of its take to get the screen's
+  const spans = new Map(blocks.map((b) => {
+    const first = words[where.get(`${b.takeId}:${b.words[0]}`)];
+    const end = words[where.get(`${b.takeId}:${b.words.at(-1)}`)].end;
+    return [b.id, Object.freeze({ start: first.start, end, shift: first.start - byId.get(b.takeId).words[b.words[0]].start })];
+  }));
   const last = pieces.at(-1);
   return Object.freeze({
     ...times,
