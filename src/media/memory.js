@@ -5,6 +5,7 @@
 // free commit memory allows (1-3), x264 threads shared between them, and an encode that still runs out of memory is
 // tried once more on its own.
 import os from 'node:os';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { runPowerShell } from '../core/powershell.js';
 
@@ -27,6 +28,17 @@ export async function freeCommitMb({ now = Date.now(), run = runPowerShell, plat
   }
   cached = { at: now, mb };
   return mb;
+}
+
+/** Waits until `needMb` of memory can be given out: true then, false when `waitMs` were not enough. Throws on a cancel. */
+export async function memoryFree(needMb, { freeMb = freeCommitMb, waitMs = 3 * 60_000, pollMs = CACHE_MS + 1000, signal } = {}) {
+  const until = Date.now() + waitMs;
+  for (;;) {
+    if ((await freeMb()) >= needMb) return true;
+    if (Date.now() >= until) return false;
+    await sleep(pollMs, undefined, { signal }).catch(() => {});
+    signal?.throwIfAborted();
+  }
 }
 
 /** How many encodes may run side by side now: between 1 and `max`. */

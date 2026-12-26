@@ -29,12 +29,9 @@ function start(args, stdio) {
   return { child, closed, stop };
 }
 
-/** Frames `first` .. `first + count - 1` of a 30 fps video as RGBA. next() -> one frame, or null when there is no more. */
-export function frameReader(file, { first, count, width, height }) {
-  const seek = first > 0 ? ['-ss', ((first - 0.5) / FPS).toFixed(5)] : [];
-  const { child, closed, stop } = start([...seek, '-i', file, '-map', '0:v:0', '-frames:v', String(count), '-fps_mode', 'passthrough',
-    '-vf', TO_RGB, '-f', 'rawvideo', '-'], ['ignore', 'pipe', 'pipe']);
-  const size = width * height * 4;
+/** Raw RGBA frames as FFmpeg makes them from `args`. next() -> one frame, or null when there is no more. */
+function framesOf(args, size) {
+  const { child, closed, stop } = start([...args, '-f', 'rawvideo', '-'], ['ignore', 'pipe', 'pipe']);
   async function* frames() {
     let frame = Buffer.allocUnsafe(size);
     let filled = 0;
@@ -54,6 +51,17 @@ export function frameReader(file, { first, count, width, height }) {
   }
   const each = frames();
   return { next: async () => (await each.next()).value ?? null, stop };
+}
+
+/** Frames `first` .. `first + count - 1` of a 30 fps video as RGBA. */
+export function frameReader(file, { first, count, width, height }) {
+  const seek = first > 0 ? ['-ss', ((first - 0.5) / FPS).toFixed(5)] : [];
+  return framesOf([...seek, '-i', file, '-map', '0:v:0', '-frames:v', String(count), '-fps_mode', 'passthrough', '-vf', TO_RGB], width * height * 4);
+}
+
+/** Frames of a recording spread over `seconds` from second `from`, as RGBA. `chain`: the filters that bring it to width x height. */
+export function sampleReader(file, { from, seconds, perSecond, chain, width, height }) {
+  return framesOf(['-ss', from.toFixed(3), '-t', seconds.toFixed(3), '-i', file, '-map', '0:v:0', '-vf', `fps=${perSecond.toFixed(5)},${chain},${TO_RGB}`], width * height * 4);
 }
 
 /** A still picture (a captured page) as RGBA, at its own size: { data, width, height }. */

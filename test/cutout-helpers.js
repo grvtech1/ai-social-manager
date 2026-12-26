@@ -43,10 +43,10 @@ function himAt(x, y, { width, height }) {
 
 /**
  * One picture. `him`: false = the empty wall. `side`: how far he moved to the right. `camera`: [dx, dy] of the picture.
- * `light`: one number per colour; `tilt`: how much brighter the right side is than the left. `noise`: grain, 0 = none.
+ * `zoom`: a punch-in on the middle. `light`: one number per colour; `tilt`: how much brighter the right side is than the left. `noise`: grain, 0 = none.
  * Returns { picture: RGBA, truth: his real cut-out, 0 to 255 }.
  */
-export function draw({ size = SIZE, him = true, side = 0, camera = [0, 0], light = [1, 1, 1], tilt = 0, noise = 2, seed = 1 } = {}) {
+export function draw({ size = SIZE, him = true, side = 0, camera = [0, 0], zoom = 1, light = [1, 1, 1], tilt = 0, noise = 2, seed = 1 } = {}) {
   const { width, height } = size;
   const next = random(seed);
   const picture = Buffer.alloc(width * height * 4, 255);
@@ -54,7 +54,7 @@ export function draw({ size = SIZE, him = true, side = 0, camera = [0, 0], light
   for (let y = 0; y < height; y += 1) {
     for (let x = 0; x < width; x += 1) {
       const i = y * width + x;
-      const [u, v] = [x - camera[0], y - camera[1]];
+      const [u, v] = [(x - width / 2) / zoom + width / 2 - camera[0], (y - height / 2) / zoom + height / 2 - camera[1]];
       const wall = wallAt(u, v, size);
       const { share, colour } = him ? himAt(u - side, v, size) : { share: 0, colour: wall };
       truth[i] = Math.round(share * 255);
