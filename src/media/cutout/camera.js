@@ -15,8 +15,11 @@ function transform(re, im, { n, order, cos, sin }) {
   for (let i = 0; i < n; i += 1) {
     const j = order[i];
     if (j <= i) continue;
-    [re[i], re[j]] = [re[j], re[i]];
-    [im[i], im[j]] = [im[j], im[i]];
+    const [r, m] = [re[i], im[i]];
+    re[i] = re[j];
+    im[i] = im[j];
+    re[j] = r;
+    im[j] = m;
   }
   for (let half = 1; half < n; half *= 2) {
     const step = n / (2 * half);
@@ -37,18 +40,41 @@ function transform(re, im, { n, order, cos, sin }) {
   }
 }
 
+/** The same down every column at once: whole rows are combined, which is several times faster than column by column. */
+function transformDown(re, im, cols, { n, order, cos, sin }) {
+  for (const plane of [re, im]) {
+    for (let y = 0; y < n; y += 1) {
+      if (order[y] <= y) continue;
+      const row = plane.slice(y * cols, (y + 1) * cols);
+      plane.copyWithin(y * cols, order[y] * cols, (order[y] + 1) * cols);
+      plane.set(row, order[y] * cols);
+    }
+  }
+  for (let half = 1; half < n; half *= 2) {
+    const step = n / (2 * half);
+    for (let from = 0; from < n; from += 2 * half) {
+      for (let k = 0; k < half; k += 1) {
+        const c = cos[k * step];
+        const s = sin[k * step];
+        const end = (from + k + 1) * cols;
+        for (let a = end - cols, b = a + half * cols; a < end; a += 1, b += 1) {
+          const r = re[b] * c - im[b] * s;
+          const m = re[b] * s + im[b] * c;
+          re[b] = re[a] - r;
+          im[b] = im[a] - m;
+          re[a] += r;
+          im[a] += m;
+        }
+      }
+    }
+  }
+}
+
 /** The transform of a whole picture (cols x rows), rows first. */
 function transform2d(re, im, cols, rows) {
   const across = plan(cols);
-  const down = plan(rows);
   for (let y = 0; y < rows; y += 1) transform(re.subarray(y * cols, (y + 1) * cols), im.subarray(y * cols, (y + 1) * cols), across);
-  const r = new Float64Array(rows);
-  const m = new Float64Array(rows);
-  for (let x = 0; x < cols; x += 1) {
-    for (let y = 0; y < rows; y += 1) { r[y] = re[y * cols + x]; m[y] = im[y * cols + x]; }
-    transform(r, m, down);
-    for (let y = 0; y < rows; y += 1) { re[y * cols + x] = r[y]; im[y * cols + x] = m[y]; }
-  }
+  transformDown(re, im, cols, plan(rows));
 }
 
 const window = (n) => Float64Array.from({ length: n }, (_, i) => Math.sin((Math.PI * i) / (n - 1)));
@@ -79,7 +105,7 @@ export function cameraShift(before, after) {
     // before * conj(after), only its direction; the conjugate of it, so that one more forward transform goes back
     const r = before.re[i] * after.re[i] + before.im[i] * after.im[i];
     const m = before.im[i] * after.re[i] - before.re[i] * after.im[i];
-    const size = Math.hypot(r, m) + 1e-12;
+    const size = Math.sqrt(r * r + m * m) + 1e-12;
     re[i] = r / size;
     im[i] = -m / size;
   }

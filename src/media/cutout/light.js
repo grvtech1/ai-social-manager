@@ -34,11 +34,17 @@ export function cameraOf(picture, size, him = null) {
   const top = topOf(size);
   const small = smallSize(size);
   const grey = greyOf(picture, top);
-  const hidden = him ? (i) => him[Math.min(small.height - 1, Math.floor(Math.floor(i / top.width) / SMALL)) * small.width + Math.min(small.width - 1, Math.floor((i % top.width) / SMALL))] : () => 0;
+  const hidden = new Uint8Array(grey.length);
+  if (him) {
+    for (let y = 0; y < top.height; y += 1) {
+      const row = Math.min(small.height - 1, Math.floor(y / SMALL)) * small.width;
+      for (let x = 0; x < top.width; x += 1) hidden[y * top.width + x] = him[row + Math.min(small.width - 1, Math.floor(x / SMALL))];
+    }
+  }
   let [sum, n] = [0, 0];
-  for (let i = 0; i < grey.length; i += 1) if (!hidden(i)) { sum += grey[i]; n += 1; }
+  for (let i = 0; i < grey.length; i += 1) if (!hidden[i]) { sum += grey[i]; n += 1; }
   const middle = n ? sum / n : 0;
-  return view(grey.map((v, i) => (hidden(i) ? 0 : v - middle)), top);
+  return view(grey.map((v, i) => (hidden[i] ? 0 : v - middle)), top);
 }
 
 /** The empty wall made ready, once per run: `picture` its RGBA rows, `known` a mask of what was really seen (null: all). */

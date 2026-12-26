@@ -150,6 +150,13 @@ export function countIn(table, { width, height }, x, y, half) {
   return table[low + right] - table[low + left] - table[top + right] + table[top + left];
 }
 
+/** A mask of `count` pixels: 1 where test(i) holds. (Uint8Array.from does the same, ten times slower.) */
+export function marked(count, test) {
+  const out = new Uint8Array(count);
+  for (let i = 0; i < count; i += 1) if (test(i)) out[i] = 1;
+  return out;
+}
+
 /** Every run of pixels that are `value` painted with a round brush of radius r (its rows as cv2.MORPH_ELLIPSE has them). */
 function brushed(mask, { width, height }, r, value) {
   const reach = Array.from({ length: 2 * r + 1 }, (_, i) => Math.round(Math.sqrt(r * r - (i - r) ** 2)));

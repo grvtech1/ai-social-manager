@@ -1,7 +1,7 @@
 // Is a cut-out of him clean enough to put something behind him? The empty wall is known, so each picture says by itself
 // where its cut-out is wrong: a pixel that looks like the wall but was kept, or one that does not and was cut away. No
 // reference, no taste. Judged down to ZONE of the picture: below it he sits on his chair and nothing is put behind him.
-import { blur, countIn, depth, grown, loose, opened, shrunk, sums } from './pixels.js';
+import { blur, countIn, depth, grown, loose, marked, opened, shrunk, sums } from './pixels.js';
 
 export const ZONE = 0.6;
 const MARGIN = 70; // rows below the zone that are looked at too, so that its last rows are measured like the others
@@ -69,7 +69,7 @@ export function calm(picture, size) {
 /** Where something moves fast (a mask half as large): what is smeared there is half see-through in the camera's own picture. */
 export function fastParts(now, others, size) {
   const half = halfOf(size);
-  const moves = Uint8Array.from(now, (v, i) => (others.some((o) => Math.abs(v - o[i]) > 20) ? 1 : 0));
+  const moves = marked(now.length, (i) => others.some((o) => Math.abs(now[i] - o[i]) > 20));
   const parts = opened(moves, half, 3);
   return parts.includes(1) ? grown(parts, half, 7) : parts;
 }
@@ -161,7 +161,7 @@ export function faultsOf({ alpha, off, known, fast }, { size, zone }) {
 export function trembleOf([before, now, after], [first, middle, last], { size, zone }) {
   const { width } = size;
   const half = halfOf(size);
-  const still = shrunk(Uint8Array.from(middle, (v, i) => (Math.abs(first[i] - last[i]) < 5 && Math.abs(v - first[i]) < 5 ? 1 : 0)), half, 2);
+  const still = shrunk(marked(middle.length, (i) => Math.abs(first[i] - last[i]) < 5 && Math.abs(middle[i] - first[i]) < 5), half, 2);
   const total = width * size.height;
   const soft = new Uint8Array(total);
   for (let i = 0; i < total; i += 1) if (now[i] > 12 && now[i] < 243) soft[i] = 1;
