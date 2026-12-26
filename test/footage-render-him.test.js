@@ -72,8 +72,19 @@ test('him in a part: nobody to cut him out, one that breaks, another size or no 
   assert.match(said.join('\n'), /model broke/);
   assert.match((await render(part, himOf([], { width: W - 2 }))).failed, /not the same size/);
   const low = await render(part, async () => ({ failed: 'Too little memory.', lowMemory: true }), never);
-  assert.deepEqual([low.failed, low.lowMemory], ['Too little memory.', true]);
+  assert.equal(low.failed, 'Too little memory.');
   nothingLeft('fx-under-15-');
+});
+
+test('him in a part: too little memory for him is waited for once, and the parts without him are still drawn', async () => {
+  let asked = 0;
+  const him = async () => { asked += 1; return { failed: 'Too little memory.', lowMemory: true }; };
+  const parts = [behind(still({ startFrame: 24 })), behind(still({ startFrame: 31 })), still({ startFrame: 17 })];
+  const [first, second, drawn] = await renderFootageParts({ ...ROOMY, parts, files: { ...files(LENGTH), him }, dir, launch: pageWithoutBrowser() });
+  assert.equal(asked, 1);
+  assert.equal(drawn.frames, 6);
+  // no lowMemory in the answers: it would keep the effects over the changes from being tried
+  for (const refused of [first, second]) assert.deepEqual(refused, { failed: 'Too little memory.', attempts: 0 });
 });
 
 test('him in a part: a cancel while he is cut out ends the job', async () => {

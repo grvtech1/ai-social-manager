@@ -41,17 +41,21 @@ const himFrames = ({ inputs: { a, him } }) => (him.frames === 'part' ? { first: 
 /**
  * Cuts him out for every part that puts something behind him, before a browser is open: the two never need their memory
  * at the same time. `files.him({ part, first, count, signal })` -> { at(n): his cut-out in frame n, 0 to 255 a pixel, wall:
- * the empty wall as RGBA, width, height } or { failed: a sentence }.
+ * the empty wall as RGBA, width, height } or { failed: a sentence, lowMemory? }. Too little memory is waited for once: the
+ * other parts that need him get the same answer, the parts without him are drawn.
  */
 async function cutOuts(parts, files, { signal, stopIfAsked, log }) {
   const made = new Map();
+  let low = null;
   for (const part of parts.filter((p) => p.inputs.him)) {
     stopIfAsked();
-    made.set(part, await Promise.resolve(files.him?.({ part, ...himFrames(part), signal }) ?? { failed: NOT_READY }).catch((error) => {
+    const him = low ?? await Promise.resolve(files.him?.({ part, ...himFrames(part), signal }) ?? { failed: NOT_READY }).catch((error) => {
       stopIfAsked();
       log(`cut-out for effect ${part.id}: ${error.message}`, null, 'warn');
       return { failed: NO_CUT_OUT };
-    }));
+    });
+    if (him.lowMemory) low = him;
+    made.set(part, him);
   }
   return made;
 }
@@ -150,7 +154,7 @@ async function renderNow({ parts, files, dir, signal = jobSignal(), onProgress =
     };
     if (lowMemory) return { failed: LOW_MEMORY, attempts: 0, lowMemory };
     const him = hims.get(part) ?? null;
-    if (him?.failed) return { ...fail(him.failed, 'he is not cut out', 0), ...(him.lowMemory ? { lowMemory: true } : {}) };
+    if (him?.failed) return fail(him.failed, 'he is not cut out', 0);
     for (let attempt = 1; ; attempt += 1) {
       stopIfAsked();
       try {
