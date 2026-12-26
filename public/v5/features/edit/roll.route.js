@@ -53,12 +53,15 @@ export function createRollPart({ calls, id, state, select, apply, fail, signal, 
     const element = select('#e-video');
     return face && face.element === element ? face.video : element;
   };
-  /** The preview file stopped playing: the takes' own files take over at the same moment, with nothing said. */
+  /** The preview file stopped playing: the takes' own files go on from the same moment, with nothing said. */
   function broken() {
-    const t = current()?.currentTime ?? 0;
+    const before = current();
+    const [t, playing] = [before?.currentTime ?? 0, before?.paused === false];
     apply({ ...state().raw.takes, roll: { state: 'failed', takes: [] } });
     const video = current();
-    if (video) video.currentTime = t;
+    if (!video) return;
+    video.currentTime = t;
+    if (playing) video.play().catch(() => {}); // the button follows the element's own events
   }
 
   return Object.freeze({

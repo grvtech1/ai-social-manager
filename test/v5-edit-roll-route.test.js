@@ -128,8 +128,10 @@ test('Preview this section and Compare takes name no screen take: a time of the 
 test('the preview file stops playing: the takes\' own files take over and nothing is said', async (t) => {
   const page = await several(t);
   assert.match(page.shown('#e-preview'), /roll_1\.mp4/);
+  page.video.play();
   page.video.emit('error');
   await settle();
+  assert.equal(page.video.paused, false, 'it goes on playing');
   const shown = page.shown('#e-preview');
   assert.match(shown, /src="\/files\/uploads\/t[abc]\.mp4"/);
   assert.doesNotMatch(shown, /could not|rollwait/);
