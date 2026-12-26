@@ -35,6 +35,17 @@ function caretOf(el) {
   return el?.matches?.(TYPED) ? { start: el.selectionStart, end: el.selectionEnd, direction: el.selectionDirection ?? 'none' } : null;
 }
 
+/** Writes the markup of a slot. A clip picture already loaded there goes back into the new markup (same address), so a redraw does not blank it. */
+function write(slot, markup) {
+  const old = markup.includes('mk-vt') ? [...slot.querySelectorAll('video.mk-vt')] : [];
+  slot.innerHTML = markup;
+  if (!old.length) return;
+  for (const fresh of slot.querySelectorAll('video.mk-vt')) {
+    const at = old.findIndex((v) => v.getAttribute('src') === fresh.getAttribute('src'));
+    if (at >= 0) fresh.replaceWith(...old.splice(at, 1));
+  }
+}
+
 /** ctx = { state, ui, here(), start (start.flow.js) }. */
 export function createDrawer(view, ctx) {
   const drawn = new Map(); // slot -> the markup written last
@@ -47,7 +58,7 @@ export function createDrawer(view, ctx) {
     const key = had ? focusKey(document.activeElement) : null;
     const caret = had ? caretOf(document.activeElement) : null; // a box he is typing in keeps its caret through a poll redraw
     const lefts = KEEP_SCROLL.map((s) => slot.querySelector(s)?.scrollLeft ?? 0);
-    slot.innerHTML = text;
+    write(slot, text);
     drawn.set(sel, text);
     KEEP_SCROLL.forEach((s, i) => { const el = slot.querySelector(s); if (el) el.scrollLeft = lefts[i]; });
     if (!had) return;

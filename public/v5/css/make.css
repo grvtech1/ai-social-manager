@@ -76,7 +76,7 @@
 .mk-chip.dim { background: var(--paper); border-style: dashed; color: var(--muted); }
 .mk-chip.dim img { filter: grayscale(1); opacity: .45; }
 .mk-th { display: block; flex: none; width: 26px; height: 36px; border-radius: var(--r); overflow: hidden; background: var(--well); }
-.mk-th img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.mk-th img, .mk-th video { display: block; width: 100%; height: 100%; object-fit: cover; }
 .mk-th.lk-text { display: grid; place-items: center; background: var(--yellow); }
 .mk-mini { font-size: var(--fs-min); font-weight: 900; letter-spacing: -.02em; }
 .mk-ct { display: grid; place-items: center; min-width: 22px; height: 22px; padding: 0 6px; border-radius: 99px; background: var(--well); font-weight: 900; font-size: var(--fs-min); }
@@ -144,7 +144,7 @@
 .mk-ov.bad .mk-od { font-weight: 400; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
 .mk-ov.k-waits, .mk-ov.k-gone { background: rgba(255,249,230,.96); color: var(--warn-ink); }
 .mk-ov.k-waits .mk-ot, .mk-ov.k-gone .mk-ot { color: var(--warn-strong); }
-.k-queued img, .k-making img, .k-paused img { filter: grayscale(.6); opacity: .5; }
+.k-queued img, .k-making img, .k-paused img, .k-queued video, .k-making video, .k-paused video { filter: grayscale(.6); opacity: .5; }
 .k-queued .mk-txt, .k-making .mk-txt, .k-paused .mk-txt { filter: grayscale(.6); opacity: .75; } /* words stay readable (4.5:1) while the card still looks waiting; at .5 they were 3.1:1 */
 .k-notMade img { filter: saturate(.5); opacity: .8; }
 .mk-rib { position: absolute; left: -6px; right: -6px; top: 44%; z-index: 1; padding: 6px 4px; border-top: 1.5px solid var(--ink); border-bottom: 1.5px solid var(--ink); background: var(--warn-bg); color: var(--warn-strong); text-align: center; font-weight: 900; font-size: var(--fs-min); letter-spacing: .05em; text-transform: uppercase; transform: rotate(-7deg); }

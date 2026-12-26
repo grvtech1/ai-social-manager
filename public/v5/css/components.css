@@ -66,7 +66,7 @@ main h1:where(:not(.vt)), .phead h2, .shead h2, .mk-head h2 { width: fit-content
 /* frames */
 .fr { position: relative; display: block; border-radius: var(--r-ctl); background-color: var(--well); background-position: center; background-size: cover; overflow: hidden; border: 4px solid var(--card); box-shadow: var(--sh-flat); } /* a photo print: white edge, lying on the paper */
 .fr .tag { position: absolute; left: 7px; bottom: 7px; max-width: calc(100% - 14px); overflow: hidden; text-overflow: ellipsis; }
-.fr img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.fr img, .fr video { display: block; width: 100%; height: 100%; object-fit: cover; }
 .txtcard { background-color: var(--yellow); display: grid; place-items: center; padding: 10px; text-align: center; font-weight: 900; line-height: 1.15; letter-spacing: -.02em; font-size: 22px; }
 .txtcard mark { background: var(--card); }
 

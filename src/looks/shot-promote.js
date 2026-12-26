@@ -136,7 +136,7 @@ function manifestOf({ ids, line, job, spec, master, copy, stream, staged = null 
     payloadDigest: payloadDigestOf({ ...ids, masterSha256: copy.sha256 }),
     line: { contentId, versionId, lineId, textHash: line.textHash, occurrence: line.occurrence, secondsWanted: spec.seconds },
     master: { sha256: copy.sha256, bytes: copy.bytes, frames: stream.frames, fps: 30, durationS: master.durationS, width: master.width, height: master.height, vcodec: stream.vcodec, firstPts: 0, hasAudio: master.hasAudio },
-    origin: { route: '3d-kit', mode: 'master', specSha256: spec.sha256, kitCommit: kitCommitOf(), template: job.template, ...(job.objectKey ? { objectKey: job.objectKey } : {}), reelId: job.result.reelId, sourceJobId: jobId },
+    origin: { route: '3d-kit', mode: 'master', specSha256: spec.sha256, kitCommit: kitCommitOf(), ...(/^[0-9a-f]{12}$/.test(job.result.kit) ? { kit: job.result.kit } : {}), template: job.template, ...(job.objectKey ? { objectKey: job.objectKey } : {}), reelId: job.result.reelId, sourceJobId: jobId },
     events: staged ? staged.events.map((e) => ({ ...e })) : [],
     sound: staged ? { ...staged.sound } : { stemSha256: null, receiptSha256: null },
     rights: { origin: 'generated', license: 'CC0-1.0', usageRights: 'owned', illustrative: true },

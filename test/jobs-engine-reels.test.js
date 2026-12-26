@@ -19,6 +19,7 @@ import { enqueue } from '../src/jobs/queue.js';
 import { AppError } from '../src/core/errors.js';
 import { ffmpeg, probe } from '../src/media/ffmpeg.js';
 import { isReelId } from '../src/reels/engine-disk.js';
+import { kitId } from '../src/reels/kit-id.js';
 import { ENGINE_TIMEOUTS, FILING_EVENT, LOCK_GRACE_MS, SNAPSHOT_FOLDER, engineReelsJob, stableReelId } from '../src/jobs/engine-reels.js';
 import { createHandlers } from '../src/jobs/handlers.js';
 import { maxRunFor } from '../src/jobs/worker.js';
@@ -248,7 +249,7 @@ test('preview: sanitized spec in a snapshot, a dry run first, then the render; t
   assert.ok(path.dirname(render.specFile).startsWith(path.join(w.scratch, SNAPSHOT_FOLDER)), 'the engine reads the snapshot, never the reel folder');
   assert.notEqual(path.dirname(render.specFile), w.realProject);
 
-  assert.deepEqual({ ...out }, { mode: 'preview', reelId: w.reelId, previewFile: 'make/preview.mp4', bytes: 2048, sha256: crypto.createHash('sha256').update(Buffer.alloc(2048, 7)).digest('hex'), previewAudio: 'mix', windows: { total: 3, cached: 1, rendered: 2 }, minutes: 1.5, gpu: 'd3d11' });
+  assert.deepEqual({ ...out }, { mode: 'preview', reelId: w.reelId, previewFile: 'make/preview.mp4', bytes: 2048, sha256: crypto.createHash('sha256').update(Buffer.alloc(2048, 7)).digest('hex'), previewAudio: 'mix', windows: { total: 3, cached: 1, rendered: 2 }, minutes: 1.5, gpu: 'd3d11', kit: kitId() });
   assert.ok(Object.isFrozen(out));
   assert.equal(fs.statSync(previewFile).size, 2048);
   assert.deepEqual(w.leftovers(), [], 'the snapshot folder is gone');

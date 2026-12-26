@@ -39,6 +39,7 @@ import { sha256File } from '../core/util.js';
 import { ffmpeg, probe } from '../media/ffmpeg.js';
 import { freeCommitMb } from '../media/memory.js';
 import { resolveEngineConfig } from '../reels/engine-config.js';
+import { kitId } from '../reels/kit-id.js';
 import { cleanText } from '../reels/engine-progress.js';
 import { DISK, ensureDiskBudget, isReelId, markReelUsed, pruneOtherReels } from '../reels/engine-disk.js';
 import { masteredText, prepareEngineAudio } from '../reels/engine-audio.js';
@@ -294,7 +295,7 @@ async function renderRangePreview(job, snap, ctx) {
   return Object.freeze({
     mode: 'preview', reelId: job.reelId, previewFile: parts.join('/'), runFolder: parts.slice(0, -1).join('/'),
     range: { f0: r.f0, f1: r.f1, frames: r.frames, start: r.start, end: r.end, fps: r.fps }, previewAudio: audioMode === 'none' ? 'none' : field, audioMode,
-    bytes: video.bytes, sha256: video.sha256, ...summary(result),
+    bytes: video.bytes, sha256: video.sha256, ...summary(result), ...kitOfRun(),
   });
 }
 
@@ -373,7 +374,7 @@ async function renderMaster(job, snap, ctx) {
     fs.renameSync(part, out);
     done = true;
     quietly(ctx.log, 'Could not remove the sound of an older shot', () => pruneSounds(job, ctx.jobId));
-    return Object.freeze({ mode: 'master', reelId: job.reelId, masterFile: MASTER_PARTS.join('/'), bytes: video.bytes, sha256, ...(sound ?? {}), ...summary(result) });
+    return Object.freeze({ mode: 'master', reelId: job.reelId, masterFile: MASTER_PARTS.join('/'), bytes: video.bytes, sha256, ...(sound ?? {}), ...summary(result), ...kitOfRun() });
   } finally {
     quietly(ctx.log, 'Could not remove the temporary full-size file', () => fs.rmSync(part, { force: true }));
     if (!done) quietly(ctx.log, 'Could not remove the sound of the stopped job', () => fs.rmSync(soundDirOf(job, ctx.jobId), { recursive: true, force: true }));
@@ -385,10 +386,12 @@ function keepPicture(picture, out) {
   try { fs.renameSync(picture, out); } catch { fs.copyFileSync(picture, out); }
 }
 
+/** { kit }: which kit drew it, kept in the job's result (and with the saved shot); nothing when it cannot be read. */
+const kitOfRun = () => { const kit = kitId(); return kit ? { kit } : {}; };
 // The preview route checks these bytes and the SHA-256 against the file in the reel cache.
 function previewResult(job, result, video, previewAudio) {
   return Object.freeze({ mode: 'preview', reelId: job.reelId, previewFile: PREVIEW_PARTS.join('/'),
-    bytes: video.bytes, sha256: video.sha256, previewAudio, ...summary(result) });
+    bytes: video.bytes, sha256: video.sha256, previewAudio, ...summary(result), ...kitOfRun() });
 }
 
 async function muxPreview(picture, wav, out, signal) {

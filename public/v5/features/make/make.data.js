@@ -145,7 +145,18 @@ const pickOf = (p) => (p && typeof p === 'object' && PICK_ROUTES.has(p.route) &&
   ? Object.freeze({ route: p.route, url: p.url, ...(p.route === 'stage-range' && Number.isFinite(p.from) && p.from >= 0 ? { from: p.from } : {}) }) : null); // from = the second of the reel a clip starts at (the saved shot's own range)
 const savedOf = (v) => (VERDICTS.has(v?.verdict) ? Object.freeze({ verdict: v.verdict, reason: orNull(v.reason) }) : null);
 
+/** What made a shot (looks/engine-record.js): an engine name it can be, an identity and a date that read as one; anything else is "not recorded". */
+const MADE_BY = new Set(['Paper', 'Stage', '3D', 'AI clip', 'Page']);
+const MADE_ID = /^[\w.-]{1,60}$/;
+const madeOf = (m) => (MADE_BY.has(m?.engine) ? Object.freeze({
+  engine: m.engine,
+  id: typeof m.id === 'string' && MADE_ID.test(m.id) ? m.id : null,
+  date: typeof m.date === 'string' && Number.isFinite(Date.parse(m.date)) ? m.date : null,
+  newer: m.newer === true,
+}) : null);
+
 const shotOf = (s) => Object.freeze({
+  ...(madeOf(s.madeWith) ? { madeWith: madeOf(s.madeWith) } : {}),
   lineId: s.lineId,
   look: s.look,
   state: SHOT_STATES.has(s.state) ? s.state : 'none',

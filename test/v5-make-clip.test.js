@@ -250,14 +250,16 @@ test('Make the rest carries on after any other refusal too, then shows the first
   assert.deepEqual([s.box.ui.error?.message, s.box.ui.error?.fix], [`Refused ${state.lines[1].lineId}`, 'Wait for one to finish.']);
 });
 
-test('a Paper drawing he chose that has no still of its own says its picture is only a sample', () => {
-  const state = make((m) => {
+test('a Paper drawing he chose is its own picture; only when its file is gone is the picture a sample, and it says so', () => {
+  const chosen = (over) => make((m) => {
     m.lines[1].look = 'riso';
     m.lines[1].frame = { kind: 'sample', url: '/v5/looks/riso.jpg', text: null, real: false };
-    m.shots = [...m.shots.filter((s) => s.lineId !== m.lines[1].lineId), shot(m.lines[1].lineId, { look: 'riso', needsShot: false, pick: { route: 'riso-still', url: CLIP_URL } })];
+    m.shots = [...m.shots.filter((s) => s.lineId !== m.lines[1].lineId), shot(m.lines[1].lineId, { look: 'riso', needsShot: false, pick: { route: 'riso-still', url: CLIP_URL }, ...over })];
     return m;
   });
-  const card = shotCards(state)[1];
+  assert.equal(shotCards(chosen({}))[1].sample, false);
+  assert.equal(shotCards(chosen({}))[1].video, CLIP_URL);
+  const card = shotCards(chosen({ saved: { verdict: 'gone', reason: 'file_missing' } }))[1];
   assert.equal(card.sample, true);
   assert.match(textOf(shotCardView(card)), /Sample of this style/);
   assert.equal(shotCards(make())[1].sample, false, 'only a picked drawing');
