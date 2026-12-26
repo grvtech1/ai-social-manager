@@ -82,7 +82,8 @@ const around = (boxes) => {
 const meets = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 const BLURRED = 'That passage holds something that is blurred on this page, so the close-up is not drawn.';
 const UNMARKED = 'Mark the words on the page first.';
-const PRINTED = new Set(['page', 'marker']);
+const MARKS = new Set(['marker', 'circle']); // they ink the marked words; a page close-up shows them
+const PRINTED = new Set(['page', ...MARKS]);
 
 /** What the engine needs for one printed effect on a captured page: { page, box } in picture px, or { blocked }. */
 function printedPage(effect, spec, assetId, { width, height, meta }, nth) {
@@ -91,9 +92,9 @@ function printedPage(effect, spec, assetId, { width, height, meta }, nth) {
   const marked = spec?.marks ?? [];
   // `near` is the word tapped on the still: a phrase that is on the page twice is taken there, as the page picture does
   const find = (m) => (m?.text ? findPhrase(meta.words, m.text, { near: Number.isFinite(m.near) ? m.near : null, blocks: meta.blocks ?? null }) : null);
-  const hit = find(marked[effect.effect === 'marker' ? Math.min(nth, marked.length - 1) : 0]);
+  const hit = find(marked[MARKS.has(effect.effect) ? Math.min(nth, marked.length - 1) : 0]);
   const page = { ref: assetId, width, height };
-  if (effect.effect === 'marker') return { page, box: { words: hit ? meta.words.slice(hit.start, hit.end).map((w) => boxOf(w.slice(1, 5))) : [] } };
+  if (MARKS.has(effect.effect)) return { page, box: { words: hit ? meta.words.slice(hit.start, hit.end).map((w) => boxOf(w.slice(1, 5))) : [] } };
   // without his mark there is no telling which paragraph to show: the card stays
   if (!hit) return { blocked: UNMARKED };
   const block = meta.words[hit.start][5];
@@ -109,13 +110,13 @@ function printedPage(effect, spec, assetId, { width, height, meta }, nth) {
 }
 
 /**
- * The page close-up and the marker line take their page from the point they are on. pageOf(assetId) -> { width, height,
+ * The page close-up, the marker line and the circle take their page from the point they are on. pageOf(assetId) -> { width, height,
  * meta } of a captured page, or null. Returns { effects, blocked: Map(effect id -> why it gets no page) }.
  */
 export function printedOn(effects, pkg, pageOf) {
   const blocked = new Map();
-  // the marker lines of a point take its marked phrases in the order he says them
-  const nthLine = (effect) => effects.filter((e) => e.effect === 'marker' && e.anchor.sceneId === effect.anchor.sceneId)
+  // the marker lines and circles of a point take its marked phrases in the order he says them
+  const nthLine = (effect) => effects.filter((e) => MARKS.has(e.effect) && e.anchor.sceneId === effect.anchor.sceneId)
     .sort((a, b) => a.anchor.firstWord - b.anchor.firstWord).indexOf(effect);
   const printed = effects.map((effect) => {
     if (!PRINTED.has(effect.effect)) return effect;

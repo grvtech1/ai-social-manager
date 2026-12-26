@@ -7,7 +7,8 @@ import { jobSignal } from '../core/job-context.js';
 import { cutOut } from './matte.js';
 import { SAMPLE_FPS, silhouette } from './silhouette.js';
 
-const AIMS_AT_HIM = new Set(['zoom', 'snap', 'push', 'stamp']);
+// the camera aims at his eyes, a stamp and a number tag keep off him, a tear runs where his eyes are not
+const AIMS_AT_HIM = new Set(['zoom', 'snap', 'push', 'stamp', 'tag', 'tear']);
 const NOT_MEASURED = 'effects: your face could not be measured in this video, so the camera aims at the usual place';
 
 /**

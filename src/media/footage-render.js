@@ -42,12 +42,12 @@ async function memoryFree({ freeMb, memoryWaitMs, memoryPollMs, signal }) {
   }
 }
 
-/** What a part needs beside video: the page picture it names and the stamp's lettering. */
-async function extrasOf(part, files) {
+/** What a part needs beside video: the page picture it names, and the lettering of a stamp or a number tag. */
+export async function extrasOf(part, files) {
   const file = part.inputs.page ? files.pages?.[part.inputs.page.ref] : null;
   if (part.inputs.page && !file) throw plain(NOT_READY, 'no page picture');
   const sheet = file ? await stillPicture(file).catch(() => { throw plain(NOT_READY, 'the page picture cannot be read'); }) : null;
-  return { sheet, font: part.scene.stamps ? fs.readFileSync(STAMP_FONT) : null };
+  return { sheet, font: part.scene.stamps || part.scene.tags ? fs.readFileSync(STAMP_FONT) : null };
 }
 
 /** The video inputs of a part with their files, and the size they share. `files` goes by role: { presenter, joined, pages }. */
