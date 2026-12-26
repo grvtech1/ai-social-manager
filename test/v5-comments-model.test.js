@@ -35,11 +35,11 @@ test('a video the app does not know, or a comment with none, has no cover and no
   assert.equal(none.url, null);
 });
 
-test('sent and ignored rows do not wait; a reply that is on its way is counted apart, not shown in the pile', () => {
+test('sent and ignored rows do not wait; a reply that is on its way is listed apart, not shown in the pile', () => {
   const rows = [row('a', 'question', { status: 'sent' }), row('b', 'question', { status: 'approved', sendJob: 'queued' }), row('c', 'question', { status: 'approved', sendJob: 'paused' }), row('d', 'question')];
-  const { items, onWay } = board(rows);
+  const { items, held } = board(rows);
   assert.deepEqual(items.map((i) => i.id), ['d']);
-  assert.deepEqual(onWay, { queued: 1, paused: 1 });
+  assert.deepEqual(held.map((h) => [h.id, h.paused]), [['b', false], ['c', true]]);
 });
 
 test('a tab with nothing is not shown, except All and the open one; Later is its own pile', () => {

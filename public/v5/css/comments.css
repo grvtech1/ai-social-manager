@@ -4,8 +4,6 @@
 .cm-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 22px; margin: 12px 0 16px; }
 .cm-head h1 { font-size: 32px; font-weight: 900; letter-spacing: -.02em; }
 .cm-line { font-size: 18px; font-weight: 700; color: var(--ink2); }
-.cm-held, .cm-onway { flex-basis: 100%; font-size: 14px; color: var(--ink2); }
-.cm-held { width: fit-content; flex-basis: auto; padding: 4px 10px; background: var(--warn-bg); color: var(--warn-ink); font-weight: 700; }
 
 .cm-desk { display: grid; grid-template-columns: 372px minmax(0, 1fr); gap: 36px; align-items: start; }
 .cm-left { min-width: 0; }
@@ -77,7 +75,7 @@
 
 .cm-side { display: grid; gap: 16px; align-content: start; min-width: 0; }
 .cm-quote { position: relative; padding: 18px 24px 12px; background: var(--card); box-shadow: var(--sh); transform: rotate(.35deg); }
-.cm-quote::before { left: -18px; top: -6px; transform: rotate(-38deg); }
+.cm-quote::before { left: -22px; top: -14px; transform: rotate(-38deg); }
 .cm-kindstamp { display: inline-block; padding: 0 6px; border: 2px solid currentColor; border-radius: var(--r-ctl); font-size: 12px; font-weight: 900; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
 .cm-quote.cm-k-correction .cm-kindstamp { color: var(--red); }
 .cm-quote.cm-k-question .cm-kindstamp { color: var(--warn-ink); }
@@ -206,6 +204,7 @@
 .cm-ready { margin-top: 18px; padding: 14px 18px; background: var(--paper); box-shadow: var(--sh-flat); }
 .cm-ready h2 { font-size: 15px; font-weight: 900; }
 .cm-ready ul { display: grid; gap: 2px; margin: 6px 0; list-style: none; }
+.cm-ready li { padding-left: 1.3em; text-indent: -1.3em; }
 .cm-yes span { color: var(--green); font-weight: 900; }
 .cm-no { font-weight: 700; }
 .cm-no span { color: var(--red); font-weight: 900; }
@@ -234,6 +233,7 @@
   .cm-back::before { content: '\2039'; margin-right: 8px; font-size: 20px; }
   .cm-print { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 12px; align-items: center; margin-top: 0; padding: 8px; transform: none; box-shadow: var(--sh-flat); }
   .cm-print::before { display: none; }
+  .cm-quote::before { width: 60px; height: 18px; left: -16px; top: -9px; }
   .cm-print figcaption { padding-top: 0; }
   .cm-blank { aspect-ratio: 9 / 16; min-height: 0; padding: 4px; font-size: 12px; }
   .cm-print-blank .cm-vtitle { display: block; }
@@ -261,6 +261,8 @@
   /* The quiet actions in two tidy columns. */
   .cm-quiet { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 16px; }
   .cm-quiet > * { border-top: 1px dashed var(--dash); }
+  .cm-quiet > :last-child:nth-child(odd) { grid-column: 1 / -1; }
+  .cm-answer textarea { scroll-margin-bottom: 96px; } /* the main button is stuck over the bottom edge */
   .cm-check-acts .btn, .cm-acts .btn { width: 100%; justify-content: center; }
   .cm-check .btn.cm-main { width: 100%; justify-content: center; }
 }

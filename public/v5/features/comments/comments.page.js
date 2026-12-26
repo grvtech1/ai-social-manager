@@ -109,7 +109,7 @@ export function mountDesk(view, { controller, session, win = window }) {
     const empty = ready && !seen.parts.pile.length && !(state.cat === 'later' && seen.parts.later.length);
     const desk = $('cm-desk');
     const cut = ready ? cutOf({ rows: state.rows, count: state.count, parts: seen.parts, hidden: state.hidden }) : null;
-    draw.head(ready ? String(headView({ line: headline(seen.parts, cut), onWay: seen.onWay })) : '');
+    draw.head(ready && !empty ? String(headView({ line: headline(seen.parts, cut) })) : ''); // the calm card says it itself
     if (state.status === 'loading') draw.state(String(loadingView()));
     else if (state.status === 'failed') draw.state(String(failedView(state.error.replace(/[.!?]+$/, ''))));
     else if (empty) {
@@ -122,7 +122,7 @@ export function mountDesk(view, { controller, session, win = window }) {
     view.firstElementChild.classList.toggle('cm-reading', !desk.hidden && narrow.matches && state.open);
     if (!desk.hidden) {
       const { parts, shown, item } = seen;
-      draw.tabs(String(tabsView(tabsOf(parts, state.cat), { capped: Boolean(cut) })));
+      draw.tabs(String(tabsView(tabsOf(parts, state.cat), { cut })));
       draw.tray(String(trayView(shown, {
         currentId: shownId(), limit: state.limit,
         written: (i) => Boolean(controller.textOf(i).trim()) && i.sendState !== 'check',

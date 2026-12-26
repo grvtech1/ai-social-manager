@@ -89,10 +89,6 @@ export const COM = Object.freeze({
     sending: 'Sending now…',
     other: 'Reply to {name}: sending in {n} s',
   }),
-  onWay: Object.freeze({
-    paused: Object.freeze({ one: '1 reply waits to be sent, because publishing is paused. It goes out when you resume.', other: '{n} replies wait to be sent, because publishing is paused. They go out when you resume.' }),
-    queued: Object.freeze({ one: '1 reply is on its way.', other: '{n} replies are on their way.' }),
-  }),
   said: Object.freeze({
     sendStarted: 'Your reply to {name} is on its way.',
     sent: 'Sent to {name}.',

@@ -61,7 +61,7 @@ test('Comment to DM: what is missing, and switching on asks first in words', () 
   assert.equal(asksFirst({ ...form, enabled: true }, RULE), true);
   assert.equal(asksFirst({ ...form, enabled: true }, { ...RULE, enabled: 1 }), false);
   assert.equal(asksFirst(form, RULE), false);
-  assert.match(askText({ ...form, enabled: true }), /by itself to each person who comments plus under this video/);
+  assert.match(askText({ ...form, enabled: true }), /by itself to each person who comments "plus" under this video/);
   assert.match(String(askView(form)), /role="alertdialog".*Turn it on.*data-cancel.*Not now/s);
 });
 

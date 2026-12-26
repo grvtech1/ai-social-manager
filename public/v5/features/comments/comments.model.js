@@ -38,24 +38,21 @@ function itemOf(row, { posts, videos, now }) {
 
 /**
  * rows: GET /api/comments?waiting=1, posts: GET /api/posts, videos: the shared app data (for the cover).
- * -> { items: what waits, in the order that matters, held: replies queued to go (with their words, so he can stop one), onWay: how many }.
+ * -> { items: what waits, in the order that matters, held: replies queued to go (with their words, so he can stop one) }.
  */
 export function buildBoard({ rows = [], posts = [], videos = [], now }) {
-  const onWay = { queued: 0, paused: 0 };
   const waiting = [];
   const held = [];
   for (const row of rows) {
     if (row.sendJob) {
-      onWay[row.sendJob === 'paused' ? 'paused' : 'queued'] += 1;
       held.push(Object.freeze({
         id: row.id, name: String(row.author ?? '').trim() || COM.viewer, text: String(row.draft_reply ?? ''), jobId: row.sendJobId ?? null,
         paused: row.sendJob === 'paused', running: row.sendJob === 'running',
       }));
-    }
-    else if (isQueued(row)) waiting.push(itemOf(row, { posts, videos, now }));
+    } else if (isQueued(row)) waiting.push(itemOf(row, { posts, videos, now }));
   }
   const rank = (item) => GROUP_ORDER.indexOf(item.cat);
-  return Object.freeze({ items: Object.freeze([...waiting].sort((a, b) => rank(a) - rank(b))), held: Object.freeze(held), onWay: Object.freeze(onWay) });
+  return Object.freeze({ items: Object.freeze([...waiting].sort((a, b) => rank(a) - rank(b))), held: Object.freeze(held) });
 }
 
 export function splitLater(items, laterIds) {

@@ -15,14 +15,16 @@ const lang = (code) => (code ? html` lang="${code}"` : '');
 const platformMark = (item) => html`<span class="cm-pf cm-pf-${item.platform}">${COM.platform[item.platform] ?? item.platformName}</span>`;
 export const videoLine = (item) => (item.video ? fmt(COM.tray.on, { video: item.video.title || COM.tray.unknownVideo }) : item.hasPost ? COM.tray.unknownVideo : COM.tray.noVideo);
 
-export function headView({ line, onWay = { queued: 0, paused: 0 } }) {
-  return html`<p class="cm-line">${line}</p>
-    ${onWay.paused ? html`<p class="cm-held">${plural(onWay.paused, COM.onWay.paused)}</p>` : ''}
-    ${onWay.queued ? html`<p class="cm-onway">${plural(onWay.queued, COM.onWay.queued)}</p>` : ''}`;
+export function headView({ line }) {
+  return html`<p class="cm-line">${line}</p>`;
 }
 
-export function tabsView(tabs, { capped = false } = {}) {
-  return html`<div class="cm-tabs" role="group" aria-label="${COM.tabs.label}">${tabs.map((t) => html`<button type="button" class="cm-tab cm-tab-${t.key}" data-act="cat" data-cat="${t.key}" data-focus="cat-${t.key}" aria-pressed="${t.current ? 'true' : 'false'}">${t.label} <b>${capped && t.key === 'all' ? `${t.n}+` : t.n}</b></button>`)}</div>`;
+/** A count over a list cut at 200 is a floor: it gets a plus, unless the server says it is all of them. */
+const floor = (tab, cut) => Boolean(cut) && (tab.key === 'all' || tab.key === 'flagged'
+  || (cut.more && tab.key !== 'later' && !(tab.key === 'correction' && cut.total !== null && cut.wrong <= tab.n)));
+
+export function tabsView(tabs, { cut = null } = {}) {
+  return html`<div class="cm-tabs" role="group" aria-label="${COM.tabs.label}">${tabs.map((t) => html`<button type="button" class="cm-tab cm-tab-${t.key}" data-act="cat" data-cat="${t.key}" data-focus="cat-${t.key}" aria-pressed="${t.current ? 'true' : 'false'}">${t.label} <b>${floor(t, cut) ? `${t.n}+` : t.n}</b></button>`)}</div>`;
 }
 
 /** The one small stamp of a slip: what already happened to it. */

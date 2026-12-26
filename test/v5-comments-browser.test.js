@@ -271,6 +271,7 @@ async function phone({ page, shot, db }) {
   await page.go('#/comments', READY);
   await press(page, '[data-act="later"]');
   await page.wait('!!document.querySelector(".cm-calm")');
+  assert.equal(await count(page, '.cm-line'), 0, 'the calm card says it once, not the heading too');
   await shot('11-calm-1440');
   await page.guards(1440);
   await press(page, '[data-act="look"]');
@@ -335,9 +336,12 @@ async function tools({ page, shot, db, seed }) {
   await page.wait('document.getElementById("cm-paste-out").innerText.includes("2 comments added.")');
   await both('16-paste');
 
-  await page.go('#/comments?view=corrections&id=cm_wrong', '!!document.querySelector("#cm-fix") && document.querySelector("#cm-fix textarea[name=reason]").value.length > 0');
+  await page.go('#/comments?view=corrections&id=cm_wrong', '!!document.querySelector("#cm-fix .cm-fix-quote blockquote")');
+  assert.equal(await page.evalJs('document.querySelector("#cm-fix textarea[name=reason]").value'), '', 'their words are a quote, never the text of the correction');
   await click(page, '#cm-fix textarea[name="claimText"]');
   await type(page, 'free');
+  await click(page, '#cm-fix textarea[name="reason"]');
+  await type(page, 'It is free for seven days. After that it asks for money.');
   await press(page, '#cm-fix button[type="submit"]');
   await page.wait('!!document.querySelector(".cm-fix")');
   await both('17-corrections');
@@ -400,7 +404,10 @@ async function many({ page, shot }) {
   // refused: the reason in the app's own words, his text kept, one press back to it
   await press(page, slip('cm_how'));
   await press(page, '[data-act="main"]');
-  await page.wait('document.querySelector(".cm-note")?.innerText.includes("Comments are turned off")', 20_000);
+  await page.wait('document.querySelector(".cm-note")?.innerText.includes("Comments are turned off")', 20_000).catch(async (err) => {
+    console.log('DIAG', await page.evalJs('JSON.stringify([document.querySelector(".cm-note")?.innerText, document.querySelector("#cm-text")?.value, document.querySelector("[data-act=main]")?.innerText, document.querySelector(".cm-sheet")?.innerText.slice(0, 600)])'), JSON.stringify(state.sends));
+    throw err;
+  });
   await press(page, '[data-act="show"]');
   await page.wait(sheetOf('cm_how'));
   assert.match(await page.evalJs('document.getElementById("cm-text").value'), /^Yes, it works on 3 GB phones/);
@@ -428,6 +435,7 @@ async function reach({ page, shot, db }) {
   await page.size(1440);
   await page.go('#/comments', '!!document.querySelector(".cm-held")');
   assert.match(await textOf(page, '.cm-held'), /Ravi Teja[\s\S]*Yes, it works on 3 GB phones\.[\s\S]*Publishing is paused/);
+  await sleep(300); // the sheet fades in
   await shot('22-held-1440');
   await page.guards(1440);
   await press(page, '[data-act="aside"]');
