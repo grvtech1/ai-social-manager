@@ -12,7 +12,7 @@ const [AI, ...NAME] = STRINGS.app.name.split(' '); // his logo: "AI" on a yellow
 const PAGES = Object.freeze(['home', 'videos', 'results', 'settings']);
 const H = STRINGS.home;
 const OF_VIDEOS = Object.freeze(['script', 'make', 'edit', 'review', 'post', 'pictures']); // the screens that make one video, and Picture posts, belong to My videos
-const OF_RESULTS = Object.freeze(['comments']); // Comments opens from Home's line and from Results, and belongs to Results
+const OF_RESULTS = Object.freeze(['comments', 'learned']); // Comments opens from Home's line and from Results, and belongs to Results
 const OF_HOME = Object.freeze(['calendar', 'ideas']); // Calendar and Ideas open from Home, so Home stays the marked place (the bar keeps four places)
 /** Which of the four places a route name belongs to, or null (a name the bar does not know). */
 export const currentPage = (name) => {

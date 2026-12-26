@@ -75,6 +75,22 @@ function passGate(db, def, after, gate) {
   return result.checked ? '; review 104 still plans cleanly' : `; not checked against review 104 (${result.why})`;
 }
 
+/** A 'param' rule's next value: one step from `before`, never past its hard limits. */
+const stepped = (def, before) => Math.round(Math.min(def.limits[1], Math.max(def.limits[0], before + def.step)) * 100) / 100;
+
+/**
+ * What a press on this rule would do to Setup, so he reads it before he presses: { path, from, to }. Turning on: the value now and the new
+ * one. A rule that is on: the value now and the one Undo puts back. null for a rule that changes no setting.
+ */
+export function ruleChange(db, key) {
+  const def = ruleDef(key);
+  if (def?.kind !== 'setting' && def?.kind !== 'param') return null;
+  const now = def.path.reduce((o, k) => o?.[k], loadSettings(db).settings);
+  const row = get(db, key);
+  const to = row?.status === 'confirmed' ? parseJson(row.value_json, null)?.before : def.kind === 'setting' ? def.value : stepped(def, now);
+  return to === undefined || to === null || now === undefined ? null : { path: def.path.join('.'), from: now, to };
+}
+
 /** Confirm a rule. A setting rule changes Setup now (the old value is kept, for undo). */
 export function confirmRule(db, key, { by = 'owner', gate = goldenGate } = {}) {
   const def = ruleDef(key);
@@ -86,7 +102,7 @@ export function confirmRule(db, key, { by = 'owner', gate = goldenGate } = {}) {
   if (def.kind === 'param') {
     const before = def.path.reduce((o, k) => o?.[k], loadSettings(db).settings);
     if (!Number.isFinite(before)) throw conflict(`Setup has no number at ${def.path.join('.')}`);
-    const after = Math.round(Math.min(def.limits[1], Math.max(def.limits[0], before + def.step)) * 100) / 100;
+    const after = stepped(def, before);
     if (after === before) throw conflict(`Already as far as it goes (${before}; limits ${def.limits.join(' to ')})`);
     const checked = passGate(db, def, after, gate);
     updateSettings(db, def.path.reduceRight((acc, k) => ({ [k]: acc }), after), `rule:${key}`);

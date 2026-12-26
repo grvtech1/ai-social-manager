@@ -182,3 +182,22 @@ test('the result is reused while nothing was written, and read again after any w
     db.close();
   }
 });
+
+test('each platform says how old the watching numbers are (the ones its verdict is read from), not how old the views are', async () => {
+  const db = freshDb('why-views-watch-at');
+  try {
+    const settings = settingsFor(db, {});
+    const id = await published(db, settings, { title: 'Old watch numbers, new views', mode: 'none', tts: 'upload', duration: 40, at: '2026-11-13T08:00:00Z',
+      posts: { youtube: { views: 10, stayedToWatchPct: 40 }, instagram: { views: 5, reels_skip_rate: 70, ig_reels_avg_watch_time: 9000 }, facebook: { views: 2 } } });
+    const post = (platform) => db.get('SELECT id FROM posts WHERE content_id = ? AND platform = ?', id, platform).id;
+    const add = (platform, metric, value, at) => db.run("INSERT INTO metric_observations (post_id, platform, metric, value, collected_at, post_age_hours, snapshot_label, source) VALUES (?, ?, ?, ?, ?, 30, 'test', 'api')", post(platform), platform, metric, value, at);
+    add('youtube', 'views', 99, '2026-11-20T08:00:00Z');
+    add('instagram', 'reels_skip_rate', 66, '2026-11-15T08:00:00Z'); // the skip rate was read again, the watch time was not
+    const { platforms } = whyViews(db).videos.find((v) => v.contentId === id);
+    assert.equal(platforms.youtube.watchAt, '2026-11-13T08:00:00Z', 'a newer views reading does not make stayed-to-watch newer');
+    assert.equal(platforms.instagram.watchAt, '2026-11-13T08:00:00Z', 'the oldest of the numbers in use: never younger than it is');
+    assert.equal(platforms.facebook.watchAt, null, 'no watching number: no age');
+  } finally {
+    db.close();
+  }
+});

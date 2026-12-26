@@ -7,6 +7,7 @@ import { nextStep } from './next.model.js';
 import { nextView } from './next.view.js';
 import { allVideos, PAGE } from './all.model.js';
 import { allSection } from './all.view.js';
+import { LEARN } from '../../strings/en.learned.js';
 
 const T = STRINGS.results;
 const names = STRINGS.post.platform;
@@ -114,5 +115,6 @@ export function resultsView({ summary, failed }, now, selected) {
     : !summary ? html`<p role="status" class="res-note">${T.loading}</p>`
       : !summary.posts.length ? html`<div class="res-state"><h2>${T.empty}</h2><p>${T.afterFirst}</p></div>`
         : sections(summary, now, selected);
-  return html`<div class="wrap results"><h1>${T.title}</h1>${content}</div>`;
+  const learned = summary || failed ? html`<p class="res-learned"><a class="btn" href="#/learned">${LEARN.link}</a><small>${LEARN.linkNote}</small></p>` : '';
+  return html`<div class="wrap results"><h1>${T.title}</h1>${content}${learned}</div>`;
 }

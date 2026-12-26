@@ -71,7 +71,14 @@ function findPost(db, platform, id) {
   );
 }
 
-export function importNativeCsv(db, { csv, platform: given = null, asOf = null }) {
+/**
+ * A reading that is already there is the same post, metric and value on the same day: the same file read again must not count twice
+ * (metric_observations has no unique key). A number that moved, or another day, is a new reading.
+ */
+const alreadyThere = (db, postId, metric, value, day) => Boolean(db.get('SELECT 1 FROM metric_observations WHERE post_id = ? AND metric = ? AND value = ? AND substr(collected_at, 1, 10) = ? LIMIT 1', postId, metric, value, day));
+
+/** dryRun: the same reading of the file with nothing written, so he sees what would be added (`found`, one line per matched post). */
+export function importNativeCsv(db, { csv, platform: given = null, asOf = null, dryRun = false }) {
   const { header, rows } = csvObjects(csv, { maxRows: 5000 });
   const platform = given ?? detectPlatform(header);
   if (!platform) throw invalid('Could not tell whether this is a YouTube Studio or a Meta export', 'Choose the platform explicitly.');
@@ -85,7 +92,10 @@ export function importNativeCsv(db, { csv, platform: given = null, asOf = null }
   const at = asOf ? new Date(asOf) : new Date();
   if (Number.isNaN(at.getTime())) throw invalid('"As of" must be a date');
   const importId = newId('imp');
-  const out = { importId, platform, matchedPosts: 0, observations: 0, skippedRows: 0, recognisedColumns: used, ignoredColumns: header.filter((h) => !idCols.includes(h) && !map[norm(h)]) };
+  const out = { importId, platform, matchedPosts: 0, observations: 0, alreadyThere: 0, skippedRows: 0, beforePost: 0, recognisedColumns: used, ignoredColumns: header.filter((h) => !idCols.includes(h) && !map[norm(h)]) };
+  const found = [];
+  const planned = new Set(); // the same reading twice inside one file
+  const day = at.toISOString().slice(0, 10);
   db.tx(() => {
     for (const row of rows) {
       const post = idCols.map((c) => findPost(db, platform, row[c])).find(Boolean);
@@ -96,21 +106,34 @@ export function importNativeCsv(db, { csv, platform: given = null, asOf = null }
       const age = hoursBetween(post.published_at, at.toISOString());
       if (age < 0) {
         out.skippedRows += 1;
+        out.beforePost += 1;
         continue;
       }
       out.matchedPosts += 1;
+      let add = 0;
+      let already = 0;
       for (const h of used) {
         const [metric, conv] = map[norm(h)];
         const value = conv(row[h]);
         if (row[h] === '' || !Number.isFinite(value) || value < 0) continue;
+        const reading = `${post.id} ${metric} ${value}`;
+        if (planned.has(reading) || alreadyThere(db, post.id, metric, value, day)) {
+          already += 1;
+          continue;
+        }
+        planned.add(reading);
+        add += 1;
+        if (dryRun) continue;
         db.run(
           'INSERT INTO metric_observations (post_id, platform, metric, value, collected_at, post_age_hours, snapshot_label, source, import_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
           post.id, platform, metric, value, at.toISOString(), age, 'native_export', `${platform}_native_csv`, importId
         );
-        out.observations += 1;
       }
+      out.observations += add;
+      out.alreadyThere += already;
+      found.push({ title: db.get('SELECT title FROM content_items WHERE id = ?', post.content_id)?.title ?? '', platform, add, already });
     }
   });
-  db.audit('owner', 'analytics.native_import', null, out);
-  return out;
+  if (!dryRun) db.audit('owner', 'analytics.native_import', null, out);
+  return { ...out, found };
 }

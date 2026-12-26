@@ -133,6 +133,28 @@ function latestReadingAt(db, postIds) {
   return out;
 }
 
+/** The numbers a verdict is read from, per platform (platformStats). */
+const WATCH_METRICS = Object.freeze({
+  instagram: ['reels_skip_rate', 'ig_reels_avg_watch_time'],
+  youtube: ['stayedToWatchPct', 'averageViewPercentage', 'averageViewDuration'],
+  facebook: ['fb_reels_avg_watch_time'],
+});
+
+/** How old each post's watching numbers are: of the newest reading of each, the OLDEST (never shown younger than it is). Map(post id → ISO time). */
+function watchReadingAt(db, posts) {
+  const out = new Map();
+  if (!posts.length) return out;
+  const metrics = Object.values(WATCH_METRICS).flat();
+  const rows = db.all(`SELECT post_id, metric, MAX(collected_at) AS at FROM metric_observations WHERE post_id IN (${posts.map(() => '?').join(',')}) AND metric IN (${metrics.map(() => '?').join(',')}) GROUP BY post_id, metric`, ...posts.map((p) => p.id), ...metrics);
+  const platformOf = new Map(posts.map((p) => [p.id, p.platform]));
+  for (const r of rows) {
+    if (!WATCH_METRICS[platformOf.get(r.post_id)]?.includes(r.metric)) continue;
+    const kept = out.get(r.post_id);
+    if (!kept || Date.parse(r.at) < Date.parse(kept)) out.set(r.post_id, r.at);
+  }
+  return out;
+}
+
 /** The middle values of a list of videos: Instagram swipe and share watched, views on each platform. */
 function middles(videos) {
   const of = (platform, key) => median(videos.map((v) => v.platforms[platform]?.[key]).filter((x) => x !== null && x !== undefined));
@@ -173,6 +195,7 @@ function computeWhyViews(db, rules) {
     WHERE p.state = 'published' ORDER BY p.published_at`);
   const latest = latestOf(db, posts.map((p) => p.id));
   const readAt = latestReadingAt(db, posts.map((p) => p.id));
+  const watchedAt = watchReadingAt(db, posts);
   const byContent = new Map();
   for (const p of posts) byContent.set(p.content_id, [...(byContent.get(p.content_id) ?? []), p]);
   const videos = [...byContent.values()].map((list) => {
@@ -183,7 +206,7 @@ function computeWhyViews(db, rules) {
       || db.get("SELECT duration_s, tts_provider FROM renders WHERE version_id = ? AND status = 'succeeded' ORDER BY created_at DESC LIMIT 1", latestPost.version_id) || null;
     const pkg = parseJson(db.get('SELECT package_json FROM content_versions WHERE id = ?', latestPost.version_id)?.package_json, {});
     const durationS = Number.isFinite(render?.duration_s) ? round(render.duration_s, 1) : null;
-    const platforms = Object.fromEntries(list.map((p) => [p.platform, { postId: p.id, at: readAt.get(p.id) ?? null, ...platformStats(p.platform, latest.get(p.id) ?? {}, durationS) }]));
+    const platforms = Object.fromEntries(list.map((p) => [p.platform, { postId: p.id, at: readAt.get(p.id) ?? null, watchAt: watchedAt.get(p.id) ?? null, ...platformStats(p.platform, latest.get(p.id) ?? {}, durationS) }]));
     const video = { contentId: first.content_id, title: first.title, publishedAt: first.published_at, durationS, speaker: speakerOf(pkg, render), platforms };
     return { ...video, verdict: verdictOf(video, rules) };
   }).reverse();
