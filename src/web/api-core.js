@@ -1,7 +1,7 @@
 // Settings, secrets, jobs, operations controls, costs, logs, backups, overview, data flows.
 import fs from 'node:fs';
 import path from 'node:path';
-import { paths } from '../config.js';
+import { paths, ROOT } from '../config.js';
 import { HOLD_REASONS } from '../content/hold-reasons.js';
 import { PLAN_WAIT } from '../content/plan-approval.js';
 import { readJson, ok, mediaUrl } from './http.js';
@@ -13,6 +13,7 @@ import { loadPricing, spendSummary } from '../core/costs.js';
 import { deleteBackup, lastBackupOutcome, listBackups, stageRestore, verifyBackup, validateCopyToDir } from '../ops/backup.js';
 import { connectionHealth, WARN_EXPIRY_DAYS } from '../ops/health.js';
 import { jobPulse } from '../ops/pulse.js';
+import { runningCommit } from '../ops/running-commit.js';
 import { stageVaultRestore, vaultStatus, verifyVaultSnapshot } from '../ops/vault.js';
 import { KOKORO_VOICES, kokoroModelReady, listSapiVoices, previewKokoro } from '../media/tts.js';
 import { ffmpegVersion } from '../media/ffmpeg.js';
@@ -119,7 +120,8 @@ export async function fetchToolsResult(getSettings, { getModels = listLocalModel
 export function registerCore(router, ctx) {
   const { db, secrets, getSettings } = ctx;
 
-  router.get('/api/health', (req, res) => ok(res, { status: 'ok', time: new Date().toISOString(), worker: ctx.worker.status(), ffmpeg: ffmpegVersion() }));
+  const commit = runningCommit(ROOT); // what runs, not what the folder holds by now
+  router.get('/api/health', (req, res) => ok(res, { status: 'ok', time: new Date().toISOString(), commit, worker: ctx.worker.status(), ffmpeg: ffmpegVersion() }));
 
   // Readiness only: never pulls a model, starts inference or launches a cloud run.
   // Cached for TOOLS_TTL_MS; at most one in-flight check at a time (phone can call this on every load).

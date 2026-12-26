@@ -174,21 +174,34 @@ if ($LASTEXITCODE -ne 0) {
   $newMainSha = '(unknown)'
 }
 
-# --- 6. Start app and poll health ---------------------------------------------
-Write-Host "Starting the app..."
-Start-ScheduledTask 'AI Social Manager'
-$appStopped = $false
-
-Write-Host "Waiting for health check ($BaseUrl/api/health) -- up to 90 s..."
-$deadline = (Get-Date).AddSeconds(90)
-$healthy = $false
-while ((Get-Date) -lt $deadline) {
-  if (Test-AppRunning) {
-    $healthy = $true
-    break
+# --- 6. Start app, poll health, check the code that runs ----------------------
+function Start-AndWait {
+  Write-Host "Starting the app..."
+  Start-ScheduledTask 'AI Social Manager'
+  $script:appStopped = $false
+  Write-Host "Waiting for health check ($BaseUrl/api/health) -- up to 90 s..."
+  $deadline = (Get-Date).AddSeconds(90)
+  while ((Get-Date) -lt $deadline) {
+    if (Test-AppRunning) { return $true }
+    Start-Sleep -Milliseconds 500
   }
-  Start-Sleep -Milliseconds 500
+  return $false
 }
+
+$healthy = Start-AndWait
+
+# The task that starts the app also runs every 10 minutes: in the middle of a deploy it can start the old code, and the health
+# check is fine with that. The app says which commit it was started from ($null: an older release, which does not say it).
+$newMain = git rev-parse main
+$runs = Get-AppCommit
+if ($healthy -and $runs -and $runs -ne $newMain) {
+  Write-Host "The app runs old code ($runs): starting it once more..."
+  $appStopped = $true
+  & "$PSScriptRoot\stop.ps1"
+  $healthy = Start-AndWait
+  $runs = Get-AppCommit
+}
+$oldCode = $healthy -and $runs -and $runs -ne $newMain
 
 # --- 7. Summary ---------------------------------------------------------------
 Write-Host ""
@@ -201,7 +214,12 @@ if ($snapshotPath) {
 } else {
   Write-Host "  Snapshot      : (skipped)"
 }
-if ($healthy) {
+Write-Host "  Code running  : $(if ($runs) { $runs.Substring(0, 8) } else { '(not reported)' })"
+if ($oldCode) {
+  Write-Host "  Health        : FAIL (the app answers, but it runs old code; run scripts\stop.ps1, then scripts\start.ps1)"
+  Write-Host "====================="
+  exit 1
+} elseif ($healthy) {
   Write-Host "  Health        : OK"
   Write-Host "====================="
 } else {

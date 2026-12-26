@@ -14,6 +14,11 @@ function Test-AppRunning {
   } catch { return $false }
 }
 
+# The commit the running app was started from; $null when it does not say it (an older app) or does not answer.
+function Get-AppCommit {
+  try { return (Invoke-RestMethod -Uri "$BaseUrl/api/health" -TimeoutSec 3).data.commit } catch { return $null }
+}
+
 function Get-SessionKey {
   if (-not (Test-Path $SessionKeyFile)) { throw "No session key yet ($SessionKeyFile). Start the app once with scripts\start.ps1." }
   return (Get-Content $SessionKeyFile -Raw).Trim()
