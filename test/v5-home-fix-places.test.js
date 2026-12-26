@@ -17,7 +17,7 @@ const PLACES = [
   ['token-facebook', 'accounts', 'facebook', 'Open Accounts'],
   ['ai', 'ai', null, 'Open AI settings'],
   ['zonos', 'personal', null, 'Open Personalization'],
-  ['whisper', 'personal', 'machine', 'Open Personalization'],
+  ['whisper', 'personal', 'ready', 'Open Personalization'],
 ];
 const NO_PLACE = ['ffmpeg', 'drive-d', 'drive-e', 'something-new', '', 'constructor', '__proto__', 'token-nope'];
 

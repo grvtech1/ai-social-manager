@@ -13,7 +13,7 @@ const PLACES = new Map([
   ['token-facebook', account('facebook')],
   ['ai', at('#/settings/ai', W.setup.places.ai)],
   ['zonos', at('#/settings/personal', W.setup.places.personal)],
-  ['whisper', at('#/settings/personal?field=machine', W.setup.places.personal)],
+  ['whisper', at('#/settings/personal?field=ready', W.setup.places.personal)],
 ]);
 
 export const placeOf = (id) => PLACES.get(id) ?? null;

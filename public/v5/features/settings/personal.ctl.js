@@ -13,7 +13,7 @@
 import { personal as P } from '../../strings/en.personal.js';
 import { checkFile, checkWords, uploadRule, refUploadRequest, refClearRequest, photoUploadRequest, photoUseRequest, photoClearRequest, assetIdOf, sampleRequest, localMediaUrl, kindOf } from './personal.model.js';
 import { send, sendFile } from './personal.api.js';
-import { part, readRefPart, readPhotoPart, readToolsPart } from './personal.reads.js';
+import { part, readRefPart, readPhotoPart, readToolsPart, readReadyPart } from './personal.reads.js';
 
 const RETRY = new Set(['offline', 'other', 'unread']);
 const NO_SAMPLE = Object.freeze({ status: 'idle', url: null });
@@ -34,10 +34,10 @@ function outcome({ failure, own, shows, said, lost, stays, scope }) {
  * createPersonalController({ request, upload, phone, onPhone, blocked, inputs, timeZone }): request(method, path, body) and upload(method, path, file, opts) are
  * the Settings screen's own; phone() says whether this page is limited to a phone's rights; onPhone() is called when the app says "laptop only"; blocked()
  * says the Save bar has a request running; inputs() gives { engine, voice, speed } as the page shows them now.
- * Returns { state, subscribe, load, play, askSave, askRemove, confirm, cancel, destroy }.
+ * Returns { state, subscribe, load, play, checkLaptop, askSave, askRemove, confirm, cancel, destroy }.
  */
 export function createPersonalController({ request, upload, phone = () => false, onPhone = () => {}, blocked = () => false, inputs = () => ({}), timeZone }) {
-  let state = Object.freeze({ ref: part(), photo: part(), tools: part(), confirm: null, busy: null, doing: null, sample: NO_SAMPLE, message: null, done: 0 });
+  let state = Object.freeze({ ref: part(), photo: part(), tools: part(), ready: part(), confirm: null, busy: null, doing: null, sample: NO_SAMPLE, message: null, done: 0 });
   let alive = true;
   let pending = null; // what the open question is about: { which, body, ext, words, stamp }
   let sent = null; // a photo that was uploaded but could not be put in use: { stamp, id }
@@ -74,6 +74,13 @@ export function createPersonalController({ request, upload, phone = () => false,
     if (!alive) return;
     set({ ref: state.ref.data ? state.ref : part('loading'), photo: state.photo.data ? state.photo : part('loading'), tools: state.tools.data ? state.tools : part('loading'), message: null });
     for (const name of ['ref', 'photo', 'tools']) { if (!alive) return; await readPart(name); } // one read at a time
+  }
+
+  /** His press on the card "Is this laptop ready?". A check that is running is not asked a second time; a phone asks nothing. */
+  async function checkLaptop() {
+    if (!alive || phone() || state.ready.status === 'loading') return;
+    set({ ready: part('loading') });
+    set({ ready: await readReadyPart(request) });
   }
 
   async function play() {
@@ -185,7 +192,7 @@ export function createPersonalController({ request, upload, phone = () => false,
   return Object.freeze({
     state: () => state,
     subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); },
-    load, play, askSave, askRemove, confirm,
+    load, play, checkLaptop, askSave, askRemove, confirm,
     cancel() { if (alive && state.confirm && !state.busy) { pending = null; set({ confirm: null }); } },
     destroy() { alive = false; pending = null; sent = null; listeners.clear(); },
   });

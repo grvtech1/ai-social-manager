@@ -2,14 +2,14 @@
 // The frame is written once: each card has its name, the one plain label of what it reaches, its words and (on a laptop) its empty file, words and consent
 // controls, which are never given a value and never ticked. The status, the buttons, the question and the message of a card are regions of their own, drawn
 // again when the state changes, so a file or a sentence that is being typed is never wiped by something else being drawn. A phone gets words only.
-import { html } from '../../core/html.js';
+import { html, raw } from '../../core/html.js';
 import { personal as P } from '../../strings/en.personal.js';
 import { STRINGS as V2 } from '../../../v2/strings/en.js';
 import { fieldHref } from './settings.model.js';
-import { fill, scopeOf, localMediaUrl, memorySummary } from './personal.model.js';
+import { fill, scopeOf, localMediaUrl, memorySummary, voiceGroups, READY_IDS } from './personal.model.js';
 import { button, chip, messageView, partLine, confirmView } from './personal.parts.js';
 
-export const REGIONS = Object.freeze(['top', 'sample', 'ref-state', 'ref-act', 'photo-state', 'photo-act', 'memory', 'machine']);
+export const REGIONS = Object.freeze(['top', 'sample', 'ref-state', 'ref-act', 'photo-state', 'photo-act', 'memory', 'machine', 'ready']);
 
 const scopeLine = (card) => html`<p class="per-scope"><span class="set-hint">${P.scopeLabel}:</span> <span class="chip" data-tone="off" data-scope="${scopeOf(card)}">${P.scopes[scopeOf(card)]}</span></p>`;
 const head = (card, title) => html`<div class="acc-head"><h3 id="per-h-${card}">${title}</h3></div>${scopeLine(card)}`;
@@ -32,7 +32,8 @@ export function personalSkeletonView({ phone = false } = {}) {
   const photoCard = card('photo', html`${head('photo', photo.title)}${hint(photo.body)}${hint(photo.where)}${hint(photo.after)}<div data-region="photo-state"></div>${photoForm}<div data-region="photo-act"></div>`);
   const memory = card('memory', html`${head('memory', P.memory.title)}${hint(P.memory.body)}<div data-region="memory"></div>`);
   const machine = card('machine', html`${head('machine', P.machine.title)}${hint(P.machine.body)}<div data-region="machine"></div>`);
-  return html`<div data-region="top"></div>${sample}${refCard}${photoCard}${memory}${machine}`;
+  const ready = card('ready', html`${head('ready', P.ready.title)}${hint(P.ready.body)}<div data-region="ready"></div>`);
+  return html`<div data-region="top"></div>${sample}${refCard}${photoCard}${memory}${machine}${ready}`;
 }
 
 const reading = (part) => part.status === 'idle' || part.status === 'loading';
@@ -108,12 +109,28 @@ function memoryRegion(memory) {
   return html`${lists}<div class="acc-act"><a class="tlink" href="${fieldHref('memory.doList')}">${P.memory.edit}</a></div>`;
 }
 
+const voiceGroup = (g) => html`<details class="per-voices" data-lang="${g.code}"${g.open ? raw(' open') : ''}><summary>${g.label || P.machine.windowsNoLanguage} · ${fill(g.names.length === 1 ? P.machine.voiceCount.one : P.machine.voiceCount.other, { n: g.names.length })}</summary><ul class="acc-rows">${g.names.map((n) => html`<li>${n}</li>`)}</ul></details>`;
+
+const readyLine = (id, ok) => {
+  const key = ok ? 'yes' : 'no';
+  return html`<li data-ready="${id}" data-ok="${key}"><b>${P.ready.names[id]}</b> <span class="chip" data-tone="${ok ? 'ok' : 'warn'}">${P.ready.marks[key]}</span><p class="set-hint per-text">${P.ready[key][id]}</p></li>`;
+};
+
+function readyRegion({ ready }, { phone }) {
+  if (phone) return html`<p class="set-hint">${P.ready.phone}</p>`;
+  const busy = ready.status === 'loading';
+  const lines = ready.status === 'ready' ? html`<ul class="acc-rows">${READY_IDS.map((id) => readyLine(id, ready.data[id]))}</ul>` : '';
+  const said = busy ? P.ready.checking : ready.status === 'failed' ? P.ready.failed : ready.status === 'ready' ? P.ready.done : '';
+  const label = ready.status === 'idle' ? P.ready.check : P.ready.again;
+  return html`<p class="per-text" role="status" aria-live="polite">${said}</p>${lines}<div class="acc-act">${button({ act: 'ready', fid: 'ready', label, small: true, locked: busy, busy })}</div>`;
+}
+
 function machineRegion(state) {
   const d = state.tools.data;
   if (!d) return reading(state.tools) ? html`<p class="acc-state" role="status">${P.loading}</p>` : partLine(state.tools, { id: 'machine' });
   const voices = d.windows === 'off' ? html`<p class="set-hint">${P.machine.windowsOff}</p>`
     : d.windows === null ? html`<p class="set-hint">${P.readFailed}</p>`
-      : d.windows.length ? html`<ul class="acc-rows">${d.windows.map((n) => html`<li>${n}</li>`)}</ul><p class="set-hint">${P.machine.windowsHelp}</p>`
+      : d.windows.length ? html`${voiceGroups(d.windows).map(voiceGroup)}<p class="set-hint">${P.machine.windowsHelp}</p>`
         : html`<p class="set-hint">${P.machine.windowsNone}</p><p class="set-hint">${P.machine.windowsHelp}</p>`;
   const rig = d.rig === 'ready' ? P.machine.rigReady : d.rig === 'none' ? P.machine.rigNone : P.machine.rigUnknown;
   return html`<h4>${P.machine.windowsTitle}</h4>${voices}<h4>${P.machine.rigTitle}</h4><p class="per-text" data-rig="${d.rig}">${rig}</p>`;
@@ -131,5 +148,6 @@ export function personalRegionViews(state, { phone = false, memory = {} } = {}) 
     'photo-act': actRegion('photo', state, ctx),
     memory: memoryRegion(memory),
     machine: machineRegion(state),
+    ready: readyRegion(state, ctx),
   });
 }

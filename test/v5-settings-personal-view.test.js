@@ -12,21 +12,21 @@ const part = (status = 'ready', data = null, kind = null) => Object.freeze({ sta
 const REF = Object.freeze({ state: 'saved', id: 'ast_1', day: '8 Dec', words: 'old words', consent: 'given' });
 const PHOTO = Object.freeze({ state: 'set', id: 'ast_2', url: '/files/uploads/ast_2.png', consent: 'given', found: true });
 const TOOLS = Object.freeze({ model: 'ready', rig: 'ready', windows: 'off' });
-const state = (over = {}) => ({ ref: part('ready', REF), photo: part('ready', PHOTO), tools: part('ready', TOOLS), confirm: null, busy: null, doing: null, sample: { status: 'idle', url: null }, message: null, done: 0, ...over });
+const state = (over = {}) => ({ ref: part('ready', REF), photo: part('ready', PHOTO), tools: part('ready', TOOLS), ready: part('idle'), confirm: null, busy: null, doing: null, sample: { status: 'idle', url: null }, message: null, done: 0, ...over });
 const all = (s, o) => { const v = personalRegionViews(s, o); return REGIONS.map((id) => String(v[id])).join('\n'); };
 const ids = (text) => [...text.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1]);
 const fids = (text) => [...text.matchAll(/data-fid="([^"]+)"/g)].map((m) => m[1]);
 
 test('the frame has one card per card id, in order, each with its name, ONE plain scope label and its own region(s); the regions match the list', () => {
   const frame = String(personalSkeletonView());
-  assert.deepEqual([...frame.matchAll(/<section[^>]*id="per-([\w-]+)"/g)].map((m) => m[1]), ['sample', 'ref', 'photo', 'memory', 'machine']);
+  assert.deepEqual([...frame.matchAll(/<section[^>]*id="per-([\w-]+)"/g)].map((m) => m[1]), ['sample', 'ref', 'photo', 'memory', 'machine', 'ready']);
   assert.deepEqual([...frame.matchAll(/data-region="([\w-]+)"/g)].map((m) => m[1]), REGIONS);
   const labelOf = (id) => frame.match(new RegExp(`id="per-${id}"[\\s\\S]*?data-scope="(\\w+)"`))[1];
-  assert.deepEqual(['sample', 'ref', 'photo', 'memory', 'machine'].map(labelOf), ['future', 'future', 'future', 'future', 'app']);
-  assert.equal(frame.match(/data-scope="/g).length, 5, 'one label for each card');
+  assert.deepEqual(['sample', 'ref', 'photo', 'memory', 'machine', 'ready'].map(labelOf), ['future', 'future', 'future', 'future', 'app', 'app']);
+  assert.equal(frame.match(/data-scope="/g).length, 6, 'one label for each card');
   assert.equal(ids(frame).length, new Set(ids(frame)).size, 'every id is used once');
   assert.doesNotMatch(frame, /style=|\schecked[\s>=]|<input[^>]*\svalue=/);
-  assert.equal(frame.match(/<h3 /g).length, 5);
+  assert.equal(frame.match(/<h3 /g).length, 6);
   assert.match(frame, /<h3 id="per-h-photo">Your presenter photo<\/h3>/);
 });
 
@@ -43,7 +43,7 @@ test('the file, words and consent boxes are tied to their labels, are empty and 
   assert.equal(frame.match(/type="file"/g).length, 2);
   const phone = String(personalSkeletonView({ phone: true }));
   assert.doesNotMatch(phone, /<input|<textarea|<button|<label/);
-  assert.equal(phone.match(/data-scope="/g).length, 5, 'a phone sees the same scope labels');
+  assert.equal(phone.match(/data-scope="/g).length, 6, 'a phone sees the same scope labels');
 });
 
 test('a card says what is not changed: videos already made keep what they have, in the clip, the photo and the memory words', () => {
@@ -190,7 +190,7 @@ test('the memory card: the four lists in the older screen\'s words, read-only, h
 
 test('the facts about this computer: the Windows voices (escaped, listed or none or not asked), the animated presenter in words; no folder or program name', () => {
   const view = (tools) => String(personalRegionViews(state({ tools: part('ready', tools) }), {}).machine);
-  assert.match(view({ model: 'ready', rig: 'ready', windows: ['Voice A', HOSTILE] }), /<ul class="acc-rows"><li>Voice A<\/li><li>&quot;&gt;&lt;img/);
+  assert.match(view({ model: 'ready', rig: 'ready', windows: [{ name: 'Voice A', culture: 'en-IN' }, { name: HOSTILE, culture: 'en-IN' }] }), /<ul class="acc-rows"><li>Voice A<\/li><li>&quot;&gt;&lt;img/);
   assert.match(view({ model: 'ready', rig: 'none', windows: [] }), /No Windows voices were found/);
   assert.match(view({ model: 'ready', rig: 'unknown', windows: null }), /could not be read/);
   assert.match(view({ model: 'ready', rig: 'ready', windows: 'off' }), /Shown when the voice engine is set to a Windows voice/);

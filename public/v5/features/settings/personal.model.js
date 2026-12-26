@@ -17,7 +17,7 @@ export { fill, isObject };
 export const SCOPE_IDS = Object.freeze(['video', 'future', 'app']);
 
 /** The cards of the group, in order, with the one scope each shows (read from what the app stores: a setting for new videos, or a fact about the app). */
-export const CARD_SCOPE = Object.freeze([['sample', 'future'], ['ref', 'future'], ['photo', 'future'], ['memory', 'future'], ['machine', 'app']].map(([id, scope]) => Object.freeze({ id, scope })));
+export const CARD_SCOPE = Object.freeze([['sample', 'future'], ['ref', 'future'], ['photo', 'future'], ['memory', 'future'], ['machine', 'app'], ['ready', 'app']].map(([id, scope]) => Object.freeze({ id, scope })));
 export const CARD_IDS = Object.freeze(CARD_SCOPE.map((c) => c.id));
 const CARDS = new Map(CARD_IDS.map((id) => [id, id]));
 const SCOPE_OF = new Map(CARD_SCOPE.map((c) => [c.id, c.scope]));
@@ -108,7 +108,7 @@ export const photoUseRequest = (id) => (typeof id === 'string' && ASSET_ID.test(
 export const photoClearRequest = () => req('PUT', '/api/settings', { presenter: { photoAssetId: '' } });
 
 export const READ = Object.freeze({
-  ref: '/api/settings/voice-ref', settings: '/api/settings', assets: '/api/assets', kokoro: '/api/voices/kokoro', windows: '/api/voices', rig: '/api/presenter/animated/status',
+  ref: '/api/settings/voice-ref', settings: '/api/settings', assets: '/api/assets', kokoro: '/api/voices/kokoro', windows: '/api/voices', rig: '/api/presenter/animated/status', ready: '/api/production/tools',
 });
 
 // ---------- the sample ----------
@@ -174,11 +174,43 @@ export function readPhoto(settingsAnswer, rows) {
 /** The voice model status from GET /api/voices/kokoro: 'ready' | 'missing' | 'unknown'. */
 export const readModel = (answer) => (isObject(answer) && typeof answer.modelReady === 'boolean' ? (answer.modelReady ? 'ready' : 'missing') : 'unknown');
 
-const MAX_VOICES = 60;
-/** The Windows voice names from GET /api/voices: at most 60 short texts; null when the answer is not a list. */
+/** The Windows voices from GET /api/voices as { name, culture }, every one of them; null when the answer is not a list. */
 export function readWindows(answer) {
   if (!Array.isArray(answer)) return null;
-  return Object.freeze(answer.map((v) => clip(isObject(v) ? v.name : null, 80)).filter(Boolean).slice(0, MAX_VOICES));
+  return Object.freeze(answer.filter(isObject).map((v) => Object.freeze({ name: clip(v.name, 80), culture: clip(v.culture, 20) })).filter((v) => v.name));
+}
+
+// His languages: Hindi and English (India) come first and stand open.
+const isMine = (code) => code === 'en-IN' || code === 'hi' || code.startsWith('hi-');
+const rank = (code) => (code === '' ? 3 : !isMine(code) ? 2 : code === 'en-IN' ? 1 : 0);
+
+function languageName(code, names) {
+  try {
+    const name = names.of(code);
+    return name && name !== code ? name : '';
+  } catch {
+    return ''; // not a language code
+  }
+}
+
+/** [{ code, label, open, names }]: his languages first, the others by name, the voices without a language last (code ''). */
+export function voiceGroups(voices) {
+  const names = new Intl.DisplayNames(['en'], { type: 'language', languageDisplay: 'standard' });
+  const groups = new Map();
+  for (const { name, culture } of voices) {
+    const label = languageName(culture, names);
+    const code = label ? culture : '';
+    const group = groups.get(code) ?? { code, label, open: isMine(code), names: [] };
+    groups.set(code, { ...group, names: [...group.names, name] });
+  }
+  return [...groups.values()].sort((a, b) => rank(a.code) - rank(b.code) || a.label.localeCompare(b.label));
+}
+
+export const READY_IDS = Object.freeze(['localAi', 'speech', 'ffmpeg']);
+/** GET /api/production/tools as { localAi, speech, ffmpeg }: true or false each, or null when the answer is not the three checks. */
+export function readReady(answer) {
+  if (!isObject(answer) || !READY_IDS.every((id) => typeof answer[id]?.ready === 'boolean')) return null;
+  return Object.freeze(Object.fromEntries(READY_IDS.map((id) => [id, answer[id].ready]))); // the app's notes are written for a builder
 }
 
 /** The animated presenter from GET /api/presenter/animated/status: 'ready' | 'none' | 'unknown'. Folder and program names are never kept. */
