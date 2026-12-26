@@ -65,7 +65,7 @@ test('POST /api/takes/:id/proxy: making, then ready with a /files/ address; the 
     assert.ok(['making', 'skipped'].includes(first.body.data.state), first.body.data.state);
     if (first.body.data.state === 'skipped') return; // this test PC's disk is short: the editor keeps the original
     await requestProxy.idle();
-    const url = `/files/media/take-proxies/${f.takeId}.mp4`;
+    const url = `/files/media/take-proxies/${f.takeId}.v2.mp4`;
     const ready = await call(f.router, 'POST', `/api/takes/${f.takeId}/proxy`);
     assert.deepEqual(ready.body.data, { state: 'ready', url });
     const after = await call(f.router, 'GET', `/api/content/${f.item.id}/takes`);

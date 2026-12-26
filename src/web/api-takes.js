@@ -8,6 +8,7 @@ import path from 'node:path';
 import { mediaUrl, ok, readJson, serveFile } from './http.js';
 import { takeFrame } from '../media/take-frames.js';
 import { proxyFile, proxyReady, requestProxy } from '../media/take-proxy.js';
+import { requestRoll } from '../media/take-roll.js';
 import { paths } from '../config.js';
 import { addVersion, currentVersion, latestRender } from '../content/store.js';
 import { editablePackage } from '../content/presenter-actions.js';
@@ -41,6 +42,21 @@ const takeView = (t) => {
     unheard: tr && t.meta.unheard?.seconds ? { seconds: t.meta.unheard.seconds, stretches: (t.meta.unheard.stretches ?? []).slice(0, 8) } : null,
   };
 };
+
+/** The takes the lines of a video come from, in its saved plan and in his open draft (a line may have moved there). */
+function takesUsed(db, contentId, plan) {
+  const row = db.get('SELECT project_json FROM edit_drafts WHERE content_id = ?', contentId);
+  const drafted = parseJson(row?.project_json, null)?.package?.takePlan;
+  return new Set([plan, drafted].flatMap((p) => p?.lines ?? []).map((l) => l.takeId).filter(Boolean));
+}
+
+/** `roll`: the takes as one file for the Edit screen (src/media/take-roll.js), only when the lines come from more than one. */
+function rollField(db, contentId, plan, takes) {
+  if (takesUsed(db, contentId, plan).size < 2) return {};
+  const got = requestRoll(contentId, takes.map((t) => ({ id: t.id, path: t.path, seconds: t.meta.takeLook?.seconds ?? null })));
+  if (got.state !== 'ready') return { roll: { state: got.state, takes: [] } };
+  return { roll: { state: 'ready', url: mediaUrl(paths.data, got.file), key: got.key, takes: got.takes } };
+}
 
 /** The takes named in a request's `again` that are this video's takes (others are refused). */
 export function againIds(body, takes) {
@@ -133,8 +149,10 @@ export function registerTakes(router, ctx) {
       const waits = j?.status === 'queued' && parseJson(j.payload_json, {}).chain === true;
       return [t.slice(6), j ? { status: j.status, error: j.last_error, result: parseJson(j.result_json, null), at: j.finished_at ?? j.created_at, ...(waits ? { id: j.id, startsAt: j.run_after } : {}) } : null];
     }));
+    const takes = takesOf(db, id);
     ok(res, {
-      takes: takesOf(db, id).map(takeView),
+      takes: takes.map(takeView),
+      ...rollField(db, id, pkg.takePlan, takes),
       total: takeCount(db, id),
       maxTakes: MAX_TAKES,
       plan: pkg.takePlan ?? null,

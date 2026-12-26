@@ -19,7 +19,7 @@ import { paths } from '../config.js';
 import { checkedRangeSpeed } from '../edit/speed-ranges.js';
 
 export const JOIN = Object.freeze({ w: 1080, h: 1920, fps: 30, fade: 0.012, crf: 17 });
-const HDR = new Set(['arib-std-b67', 'smpte2084']);
+export const HDR = new Set(['arib-std-b67', 'smpte2084']);
 const MAX_SEGMENTS = 60; // in one pass
 const MAX_BATCHED = 400; // in batches
 const BATCH = 12; // parts per batch: the decoders one FFmpeg holds open
@@ -45,7 +45,7 @@ const partSeconds = (s, speed = 1) => outFrames(s, speed) / JOIN.fps;
 // A part he chose to play faster (speed-ranges.js) plays at its own speed instead of the pace: never both.
 const rateOf = (s, pace) => (s.speed === undefined || s.speed === null ? pace : Number(s.speed));
 // HLG or PQ → SDR BT.709 (the studio compositor and the platforms expect SDR).
-const TONEMAP = 'zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap=tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv';
+export const TONEMAP = 'zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap=tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv';
 
 // A video that came from outside the app (an imported or finished render) is read as a local MP4 and nothing else: a
 // manifest named .mp4 would otherwise make FFmpeg fetch the addresses inside it. Input options, before each `-i`.

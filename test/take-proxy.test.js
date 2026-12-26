@@ -34,7 +34,7 @@ function heldMake() {
   return { make, calls, release: () => release() };
 }
 
-test('proxyArgs: short side 540 (never larger than the take), a key frame every 15 frames, the take\'s own times, sound kept, fast start', () => {
+test('proxyArgs: short side 540 (never larger than the take), 30 pictures a second, a key frame every 15, 48 kHz stereo, BT.709, fast start', () => {
   const args = proxyArgs('in.mp4', 'out.part.mp4');
   const at = (flag) => args[args.indexOf(flag) + 1];
   assert.equal(at('-i'), 'in.mp4');
@@ -45,7 +45,14 @@ test('proxyArgs: short side 540 (never larger than the take), a key frame every 
   assert.equal(at('-g'), String(PROXY.gop));
   assert.equal(at('-keyint_min'), String(PROXY.gop));
   assert.equal(at('-sc_threshold'), '0');
-  assert.equal(at('-fps_mode'), 'passthrough', 'the copy keeps the take\'s frame times, so a time on one is the same on the other');
+  assert.match(at('-vf'), /^fps=30:start_time=0,/, 'one picture rate, from time 0');
+  assert.match(at('-vf'), /colorspace=all=bt709/, 'converted, whatever the take says');
+  assert.deepEqual([at('-ar'), at('-ac'), at('-colorspace'), at('-bf')], ['48000', '2', 'bt709', '0']);
+  const silent = proxyArgs('in.mp4', 'out.part.mp4', { audio: false });
+  assert.ok(silent.includes('anullsrc=r=48000:cl=stereo') && silent.includes('1:a:0'), 'a take without sound gets a silent track');
+  const hdr = proxyArgs('in.mp4', 'out.part.mp4', { video: { color_transfer: 'arib-std-b67' } });
+  assert.match(hdr[hdr.indexOf('-vf') + 1], /tonemap/);
+  assert.doesNotMatch(hdr[hdr.indexOf('-vf') + 1], /colorspace=/);
   assert.equal(at('-pix_fmt'), 'yuv420p');
   assert.equal(at('-c:a'), 'aac');
   assert.ok(args.includes('0:a:0?'), 'a take without sound still gets a copy');
@@ -53,7 +60,7 @@ test('proxyArgs: short side 540 (never larger than the take), a key frame every 
 });
 
 test('proxyFile: only an id the app makes, always inside the cache folder', () => {
-  assert.equal(proxyFile('ast_abc123'), path.join(proxyRoot(), 'ast_abc123.mp4'));
+  assert.equal(proxyFile('ast_abc123'), path.join(proxyRoot(), `ast_abc123.${PROXY.version}.mp4`));
   for (const bad of ['', '../x', 'ast_../../x', 'AST_abc123', 'ast_abc123/..', null, undefined, 42]) assert.equal(proxyFile(bad), null, String(bad));
 });
 
@@ -62,7 +69,7 @@ test('requestProxy: the first ask starts one copy; asks while it runs do not sta
   const src = fakeSource('one.mp4');
   const t = take('ast_proxyone1', src);
   const held = heldMake();
-  const opts = { make: held.make, free: () => 50 * GB };
+  const opts = { make: held.make, look: async () => null, free: () => 50 * GB };
   assert.deepEqual(requestProxy(t, opts), { state: 'making' });
   assert.deepEqual(requestProxy(t, opts), { state: 'making' });
   assert.equal(proxyReady(t.id), false);

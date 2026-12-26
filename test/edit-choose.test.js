@@ -218,3 +218,12 @@ test('choose: a trim made in Edit is not a "do not use" mark: the line with no o
   const plan = chooseStory(scriptLines({ scenes: three }), [{ id: 'take', words, exclude: [trim], marked: [] }]);
   assert.deepEqual(plan.pieces.flatMap((p) => p.cutouts), []);
 });
+
+test('choose: a line pinned to the sixth time he said a small word is found there, not reported missing', () => {
+  // A pause leaves "और" alone; the search stops at the first 4 places a word is said, and the pinned one is later.
+  const words = Array.from({ length: 6 }, (_, i) => ({ t: 'aur', s: i * 4, e: i * 4 + 0.3 }));
+  const one = scriptLines({ scenes: [{ id: 'hook', narration: 'Aur.' }] });
+  const plan = chooseStory(one, [{ id: 'take1', words }], { choices: [{ lineId: one[0].id, takeId: 'take1', start: 20, end: 20.3 }] });
+  assert.deepEqual(plan.lines.map((l) => [l.status, l.start, l.end]), [['kept', 20, 20.3]]);
+  assert.deepEqual(plan.pieces.map((p) => [p.start, p.end]), [[20, 20.3]]);
+});
