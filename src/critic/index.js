@@ -121,7 +121,7 @@ async function transitionsCheck(file, timings, cfg, t) {
   if (!blends.length && !empty.length) return check('critic.transitions', 'pass', `Frame by frame: no two pictures see-through at once, and no empty frame at the ${cuts.length} change(s) of picture.`);
   const parts = [
     blends.length ? `Two pictures see-through at once (a double exposure): ${list(blends, (b) => `${sec(b.start)} to ${sec(b.end)}`)}` : null,
-    empty.length ? `An empty frame right after a cut: ${list(empty, (e) => sec(e.t))}` : null,
+    empty.length ? `An empty frame right after a cut: ${list(empty, (e) => `at ${sec(e.t)}`)}` : null,
   ].filter(Boolean);
   return check('critic.transitions', 'warn', `${parts.join('. ')}.`, 'Step through those moments frame by frame. A change of picture should be a clean cut: one frame the old picture, the next frame the new one.');
 }

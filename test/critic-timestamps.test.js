@@ -15,8 +15,8 @@ test('extractTimestamps: null / undefined returns []', () => {
 });
 
 test('extractTimestamps: plain time "22.70 s" found in a detail string', () => {
-  // critic/index.js transitionsCheck: "An empty frame right after a cut: 22.70 s"
-  const result = extractTimestamps('An empty frame right after a cut: 22.70 s.');
+  // critic/index.js transitionsCheck: "An empty frame right after a cut: at 22.70 s"
+  const result = extractTimestamps('An empty frame right after a cut: at 22.70 s.');
   assert.equal(result.length, 1);
   assert.equal(result[0].t, 22.70);
   assert.equal(result[0].label, '22.70 s');
