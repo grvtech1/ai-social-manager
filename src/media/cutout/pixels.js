@@ -80,11 +80,12 @@ export function enlarge(plane, from, to) {
   return out;
 }
 
+/** The weights of a bell from its middle outwards; it is the same to both sides. */
 function bell(sigma) {
   const half = Math.round(sigma * 8 + 1) >> 1; // eight sigmas wide, as OpenCV takes for float pictures
-  const weights = Float64Array.from({ length: 2 * half + 1 }, (_, i) => Math.exp(-((i - half) ** 2) / (2 * sigma * sigma)));
-  const all = weights.reduce((a, w) => a + w, 0);
-  return { half, weights: weights.map((w) => w / all) };
+  const side = Array.from({ length: half + 1 }, (_, i) => Math.exp(-(i * i) / (2 * sigma * sigma)));
+  const all = 2 * side.reduce((sum, w) => sum + w, 0) - 1;
+  return { half, weights: Float64Array.from(side, (w) => w / all) };
 }
 
 /** Index i of a row of n, mirrored at both ends as often as needed (BORDER_REFLECT_101). */
@@ -104,8 +105,9 @@ export function blur(plane, { width, height }, sigma, down = sigma) {
     const row = y * width;
     for (let x = 0; x < long.length; x += 1) long[x] = plane[row + mirrored(x - across.half, width)];
     for (let x = 0; x < width; x += 1) {
-      let sum = 0;
-      for (let k = 0; k < across.weights.length; k += 1) sum += long[x + k] * across.weights[k];
+      const at = x + across.half;
+      let sum = long[at] * across.weights[0];
+      for (let k = 1; k <= across.half; k += 1) sum += (long[at - k] + long[at + k]) * across.weights[k];
       middle[row + x] = sum;
     }
   }
@@ -113,10 +115,12 @@ export function blur(plane, { width, height }, sigma, down = sigma) {
   const out = new Float32Array(width * height);
   for (let y = 0; y < height; y += 1) {
     const row = y * width;
-    for (let k = 0; k < weights.length; k += 1) {
-      const from = mirrored(y + k - half, height) * width;
+    for (let x = 0; x < width; x += 1) out[row + x] = middle[row + x] * weights[0];
+    for (let k = 1; k <= half; k += 1) {
+      const up = mirrored(y - k, height) * width;
+      const low = mirrored(y + k, height) * width;
       const w = weights[k];
-      for (let x = 0; x < width; x += 1) out[row + x] += middle[from + x] * w;
+      for (let x = 0; x < width; x += 1) out[row + x] += (middle[up + x] + middle[low + x]) * w;
     }
   }
   return out;
@@ -146,37 +150,30 @@ export function countIn(table, { width, height }, x, y, half) {
   return table[low + right] - table[low + left] - table[top + right] + table[top + left];
 }
 
-/** The mask with every pixel under a round brush of radius r around a set one set too (cv2.dilate, MORPH_ELLIPSE). */
-export function grown(mask, { width, height }, r) {
-  const wide = width + 1;
-  const before = new Int32Array(wide * height); // how many are set left of x in its row
-  const used = new Uint8Array(height);
+/** Every run of pixels that are `value` painted with a round brush of radius r (its rows as cv2.MORPH_ELLIPSE has them). */
+function brushed(mask, { width, height }, r, value) {
+  const reach = Array.from({ length: 2 * r + 1 }, (_, i) => Math.round(Math.sqrt(r * r - (i - r) ** 2)));
+  const out = new Uint8Array(width * height).fill(1 - value);
   for (let y = 0; y < height; y += 1) {
-    let count = 0;
+    const row = y * width;
     for (let x = 0; x < width; x += 1) {
-      count += mask[y * width + x];
-      before[y * wide + x + 1] = count;
-    }
-    used[y] = count > 0 ? 1 : 0;
-  }
-  const out = new Uint8Array(width * height);
-  for (let dy = -r; dy <= r; dy += 1) {
-    const reach = Math.round(Math.sqrt(r * r - dy * dy));
-    for (let y = Math.max(0, -dy); y < Math.min(height, height - dy); y += 1) {
-      if (!used[y + dy]) continue;
-      const row = (y + dy) * wide;
-      for (let x = 0; x < width; x += 1) {
-        if (before[row + Math.min(width, x + reach + 1)] > before[row + Math.max(0, x - reach)]) out[y * width + x] = 1;
+      if (mask[row + x] !== value) continue;
+      const from = x;
+      while (x + 1 < width && mask[row + x + 1] === value) x += 1;
+      for (let dy = Math.max(-r, -y); dy <= Math.min(r, height - 1 - y); dy += 1) {
+        const at = row + dy * width;
+        out.fill(value, at + Math.max(0, from - reach[dy + r]), at + Math.min(width, x + reach[dy + r] + 1));
       }
     }
   }
   return out;
 }
 
-const turned = (mask) => mask.map((v) => 1 - v);
+/** The mask with everything the brush touches from a set pixel set too (cv2.dilate). */
+export const grown = (mask, size, r) => brushed(mask, size, r, 1);
 
 /** What is left of the mask when the brush eats its edge (cv2.erode). The picture's own border eats nothing. */
-export const shrunk = (mask, size, r) => turned(grown(turned(mask), size, r));
+export const shrunk = (mask, size, r) => brushed(mask, size, r, 0);
 
 /** The mask without anything the brush does not fit into (cv2.morphologyEx, MORPH_OPEN). */
 export function opened(mask, size, r) {
@@ -184,27 +181,35 @@ export function opened(mask, size, r) {
   return kept.includes(1) ? grown(kept, size, r) : kept;
 }
 
-const NEAR = [1, 1.4, 2.1969]; // straight, diagonal, a knight's move (cv2.DIST_L2 with a 5 x 5 mask)
-
-/** How far each pixel is from the nearest set pixel of the mask, 0 on it (cv2.distanceTransform). */
-export function distanceTo(mask, { width, height }) {
+/**
+ * How far each pixel is from the nearest one of the other kind: for a set pixel how deep it lies in the mask, for the
+ * others how far from it (cv2.distanceTransform of both, DIST_L2 with a 5 x 5 mask: straight, diagonal, a knight's move).
+ */
+export function depth(mask, { width, height }) {
   const wide = width + 4;
+  const kind = new Uint8Array(wide * (height + 4)).fill(2); // 2: outside the picture, never near
   const far = new Float32Array(wide * (height + 4)).fill(1e6);
-  const at = (x, y) => (y + 2) * wide + x + 2;
-  for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) if (mask[y * width + x]) far[at(x, y)] = 0;
-  const [a, b, c] = NEAR;
-  const pass = (i, s) => { // s = 1: what lies before the pixel, s = -1: what lies after it
+  for (let y = 0; y < height; y += 1) kind.set(mask.subarray(y * width, (y + 1) * width), (y + 2) * wide + 2);
+  for (const s of [1, -1]) { // first what lies before each pixel, then what lies after it
     const one = s * wide;
-    const straight = Math.min(far[i - s], far[i - one]) + a;
-    const diagonal = Math.min(far[i - one - s], far[i - one + s]) + b;
-    const knight = Math.min(far[i - 2 * one - s], far[i - 2 * one + s], far[i - one - 2 * s], far[i - one + 2 * s]) + c;
-    const best = Math.min(straight, diagonal, knight);
-    if (best < far[i]) far[i] = best;
-  };
-  for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) pass(at(x, y), 1);
-  for (let y = height - 1; y >= 0; y -= 1) for (let x = width - 1; x >= 0; x -= 1) pass(at(x, y), -1);
+    const around = Int32Array.of(-s, -one, -one - s, -one + s, -2 * one - s, -2 * one + s, -one - 2 * s, -one + 2 * s);
+    const cost = Float64Array.of(1, 1, 1.4, 1.4, 2.1969, 2.1969, 2.1969, 2.1969);
+    for (let row = 0; row < height; row += 1) {
+      let i = ((s > 0 ? row : height - 1 - row) + 2) * wide + (s > 0 ? 2 : width + 1);
+      for (let n = 0; n < width; n += 1, i += s) {
+        const other = 1 - kind[i];
+        let best = far[i];
+        for (let k = 0; k < 8 && best > 1; k += 1) {
+          const j = i + around[k];
+          const there = (kind[j] === other ? 0 : far[j]) + cost[k];
+          if (there < best) best = there;
+        }
+        far[i] = best;
+      }
+    }
+  }
   const out = new Float32Array(width * height);
-  for (let y = 0; y < height; y += 1) out.set(far.subarray(at(0, y), at(width, y)), y * width);
+  for (let y = 0; y < height; y += 1) out.set(far.subarray((y + 2) * wide + 2, (y + 2) * wide + 2 + width), y * width);
   return out;
 }
 

@@ -26,8 +26,20 @@ export function greyOf(picture, { width, height }) {
   return out;
 }
 
-/** What the camera's movement is read from, in one picture (camera.js compares two of these). */
-export const cameraOf = (picture, size) => view(greyOf(picture, topOf(size)), topOf(size));
+/**
+ * What the camera's movement is read from, in one picture (camera.js compares two of these). `him`: a mask of smallSize;
+ * what may be him is taken out, or a head high in the picture would be followed instead of the wall.
+ */
+export function cameraOf(picture, size, him = null) {
+  const top = topOf(size);
+  const small = smallSize(size);
+  const grey = greyOf(picture, top);
+  const hidden = him ? (i) => him[Math.min(small.height - 1, Math.floor(Math.floor(i / top.width) / SMALL)) * small.width + Math.min(small.width - 1, Math.floor((i % top.width) / SMALL))] : () => 0;
+  let [sum, n] = [0, 0];
+  for (let i = 0; i < grey.length; i += 1) if (!hidden(i)) { sum += grey[i]; n += 1; }
+  const middle = n ? sum / n : 0;
+  return view(grey.map((v, i) => (hidden(i) ? 0 : v - middle)), top);
+}
 
 /** The empty wall made ready, once per run: `picture` its RGBA rows, `known` a mask of what was really seen (null: all). */
 export function openWall(picture, size, known = null) {
@@ -72,7 +84,7 @@ export function matchLight(wall, picture, him) {
   const { size } = wall;
   const small = smallSize(size);
   const coarse = less(small, COARSE);
-  const shift = cameraShift(wall.camera, cameraOf(picture, size));
+  const shift = cameraShift(wall.camera, cameraOf(picture, size, him));
   const count = small.width * small.height;
   const seen = shrink(picture, { ...size, step: 4, planes: 3 }, small);
   const free = Float32Array.from(him, (v) => 1 - v);

@@ -20,8 +20,8 @@ const STEADY = { response: 0.12, pixels: 14 }; // a picture the camera moved fur
 const AS_IT_IS = { gain: [0, 1, 2].map(() => Float32Array.of(1)), coarse: { width: 1, height: 1 } };
 
 /** The picture laid onto the reference; null when its camera moved too far. */
-function laid(picture, reference, size, tensor) {
-  const { dx, dy, response } = cameraShift(reference, cameraOf(picture, size));
+function laid(picture, reference, size, tensor, him = null) {
+  const { dx, dy, response } = cameraShift(reference, cameraOf(picture, size, him));
   if (response < STEADY.response || Math.max(Math.abs(dx), Math.abs(dy)) > STEADY.pixels) return null;
   if (Math.max(Math.abs(dx), Math.abs(dy)) < 0.05) return picture;
   return pictureOf(layWall(tensor, { picture, size }, { ...AS_IT_IS, shift: { dx: -dx, dy: -dy } }), size);
@@ -138,9 +138,10 @@ export async function sittingWall(pictures, { size, nets }) {
   let reference = null;
   for await (const picture of pictures) {
     const found = await nets.find(finderInput(picture, size));
-    reference ??= cameraOf(picture, size);
-    const still = laid(picture, reference, size, tensor);
-    if (still) kept.push({ picture: still, hidden: whereHeIs(found, size, AROUND_HIM), body: whereHeIs(found, size, 0) });
+    const hidden = whereHeIs(found, size, AROUND_HIM);
+    reference ??= cameraOf(picture, size, hidden);
+    const still = laid(picture, reference, size, tensor, hidden);
+    if (still) kept.push({ picture: still, hidden, body: whereHeIs(found, size, 0) });
   }
   if (kept.length < LEAST) return null;
   const { picture, known } = middlePicture(kept.map((k) => k.picture), size, kept.map((k) => k.hidden));

@@ -1,7 +1,7 @@
 // The arithmetic under the cut-out, on small pictures whose answers are known, and how far a camera moved.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { blur, countIn, distanceTo, enlarge, grown, loose, opened, shrink, shrunk, sums } from '../src/media/cutout/pixels.js';
+import { blur, countIn, depth, enlarge, grown, loose, opened, shrink, shrunk, sums } from '../src/media/cutout/pixels.js';
 import { cameraShift, view } from '../src/media/cutout/camera.js';
 import { greyOf } from '../src/media/cutout/light.js';
 import { draw, SIZE } from './cutout-helpers.js';
@@ -51,16 +51,18 @@ test('cut-out pixels: a round brush grows a mask, eats it, and opening takes awa
   assert.deepEqual([...opened(both, size, 3)], [...disc]);
 });
 
-test('cut-out pixels: distances are straight, diagonal and a knight\'s move, and far without anything', () => {
+test('cut-out pixels: each pixel knows how far the other kind is: straight, diagonal or a knight\'s move', () => {
   const size = { width: 12, height: 9 };
   const mask = new Uint8Array(108);
   mask[0] = 1;
-  const far = distanceTo(mask, size);
-  near(far[0], 0);
+  const far = depth(mask, size);
+  near(far[0], 1);
   near(far[5], 5);
   near(far[3 * 12 + 3], 4.2, 1e-3);
   near(far[12 + 2], 2.1969, 1e-3);
-  assert.ok(distanceTo(new Uint8Array(108), size)[50] > 1e5);
+  const half = depth(Uint8Array.from({ length: 108 }, (_, i) => (i % 12 >= 7 ? 1 : 0)), size);
+  assert.deepEqual([...half.subarray(48, 60)], [7, 6, 5, 4, 3, 2, 1, 1, 2, 3, 4, 5]);
+  assert.ok(depth(new Uint8Array(108), size)[50] > 1e5, 'far when there is no other kind');
 });
 
 test('cut-out pixels: a box is counted at once, and only what hangs together with the largest piece is not loose', () => {
