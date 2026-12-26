@@ -200,3 +200,27 @@ test('guards: a draft made on an older version is a 409 that says to reset it (f
   await assert.rejects(run(f, deps), (err) => err.status === 409 && /newer saved version/i.test(err.message) && /reset/i.test(err.hint));
   assert.equal(calls.plan, 0);
 });
+
+test('a section that starts inside the opening point tells the render how much of it has passed; one from the start or a later point does not', async () => {
+  const { openingGone } = await import('../src/content/editor-window-preview.js');
+  const pkg = { scenes: [{ id: 'hook' }, { id: 'ctx' }] };
+  assert.equal(openingGone(pkg, { scenes: [{ id: 'hook' }, { id: 'ctx' }] }, { f0: 105 }), 3.5);
+  assert.equal(openingGone(pkg, { scenes: [{ id: 'hook' }] }, { f0: 0 }), 0);
+  assert.equal(openingGone(pkg, { scenes: [{ id: 'ctx' }] }, { f0: 300 }), 0);
+  const f = windowFixture();
+  const { calls, deps } = stubs(f);
+  const plan = (edit) => ({ ...edit, lines: [{ ...edit.lines[0], end: 1.2 }, { ...edit.lines[0], id: 'hook:2', start: 1.6 }, ...edit.lines.slice(1)] });
+  await run(f, { ...deps, plan: async (...args) => { const made = await deps.plan(...args); return { ...made, edit: plan(made.edit) }; } }, { from: 1.8, length: 5 });
+  assert.equal(calls.render[0].packageHint.scenes[0].id, 'hook');
+  assert.ok(calls.render[0].sceneRange.openedAt > 1, String(calls.render[0].sceneRange.openedAt));
+});
+
+test('the title behind his head: 5 s at most, counted from the start of the video, never a flash', async () => {
+  const { titleSpan } = await import('../src/media/render.js');
+  assert.deepEqual(titleSpan({ hookEnd: 3.2 }), { start: 0, end: 3.2 }, 'as before');
+  assert.deepEqual(titleSpan({ hookEnd: 9 }), { start: 0, end: 5 }, 'as before');
+  assert.deepEqual(titleSpan({ hookEnd: 9, start: 1.5 }), { start: 1.5, end: 5 }, 'after a cold open, as before');
+  assert.deepEqual(titleSpan({ hookEnd: 6, openedAt: 3 }), { start: 0, end: 2 }, 'a section 3 s in: the 2 s that are left');
+  assert.equal(titleSpan({ hookEnd: 6, openedAt: 4.8 }), null, 'only a flash is left: none');
+  assert.equal(titleSpan({ hookEnd: 6, openedAt: 7 }), null, 'the full video has none there any more');
+});

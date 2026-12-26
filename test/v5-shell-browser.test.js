@@ -205,7 +205,7 @@ describe('v5 Home in the browser', { skip }, () => {
     assert.deepEqual(errors, []);
   });
 
-  it('Tab order: skip link, the four places, (needs chip), search, the topic box, (Safety), Stop, (setup chip), then the card', async () => {
+  it('Tab order: skip link, the four places, (needs chip), search, the topic box, the way to the stories, (Safety), Stop, (setup chip), then the card', async () => {
     await open(1440, 900);
     const seen = [];
     for (let i = 0; i < 14; i += 1) {
@@ -213,7 +213,7 @@ describe('v5 Home in the browser', { skip }, () => {
       seen.push(await evalJs('(() => { const e = document.activeElement; const r = e.getBoundingClientRect(); return (e.id || e.dataset.focus?.split(":")[0] || e.dataset.posting || e.className || e.tagName) + (r.width > 0 && r.height > 0 ? "" : " (hidden)"); })()'));
     }
     const order = seen.filter((s) => !['chip warn needs', 'safety'].includes(s) && !s.startsWith('band-chip'));
-    assert.deepEqual(order.slice(0, 11), ['skip', 'home-link', 'videos-link', 'results-link', 'settings-link', 'search', 'topic', 'btn k', 'stop', 'main', 'later'], seen.join(' > '));
+    assert.deepEqual(order.slice(0, 12), ['skip', 'home-link', 'videos-link', 'results-link', 'settings-link', 'search', 'topic', 'btn k', 'stories', 'stop', 'main', 'later'], seen.join(' > '));
     assert.ok(!seen.some((s) => s.endsWith('(hidden)')), seen.join(' > '));
   });
 

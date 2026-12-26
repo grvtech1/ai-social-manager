@@ -1131,6 +1131,13 @@ export function autoPunchIns({ settings, mode, events, total, starts, covered = 
 // renders made the old way are not reused for the new look.
 const EDITING = 'popups-depth-mixed-v2-slides-cold';
 const HOOK_TITLE_SECONDS = 5; // the opening title behind your head stays this long at most
+const TITLE_FLASH = 0.5; // a section preview with less of the title left than this shows none
+
+/** When the title behind his head shows. `openedAt`: a section preview starts this many seconds into the opening; null: the title is already gone there. */
+export function titleSpan({ start = 0, hookEnd, openedAt = 0 }) {
+  const end = Math.min(hookEnd, HOOK_TITLE_SECONDS - openedAt);
+  return openedAt > 0 && end - start < TITLE_FLASH ? null : { start, end };
+}
 
 const assetUse = (a) => ({ kind: a.kind, name: a.original_name, origin: a.origin, license: a.license, attribution: a.attribution, usage_rights: a.usage_rights, assetId: a.id, privacy_checked: Boolean(a.privacy_checked) });
 const relWords = (ws, start) => (ws ?? []).map((w) => ({ ...w, startRel: w.start - start }));
@@ -1720,10 +1727,13 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
         // open it comes in as your face comes back (under the clip half it would never be seen); with under a second
         // of the hook left there is none, and the captions carry the hook.
         const titleStart = coldOpenEnd;
-        const titleEnd = Math.min(hookPlan.end, HOOK_TITLE_SECONDS);
+        const span = titleSpan({ start: titleStart, hookEnd: hookPlan.end, openedAt: sceneRange?.openedAt });
         if (coldOpenTimings && hookPlan.end - titleStart < 1) {
           log('opening title skipped: the cold open fills the hook (the captions carry it)');
+        } else if (title && y >= sa.top + 10 && !span) {
+          log('opening title left out: the full video no longer shows it where this section starts');
         } else if (title && y >= sa.top + 10) {
+          const titleEnd = span.end;
           await writeFrames('hook_title', title.frames);
           fs.writeFileSync(path.join(dir, 'hook_title.png'), await svgToPngAsync(title.hold));
           const popEnd = Math.min(titleEnd, titleStart + title.frames.length / BEAT_FPS);
