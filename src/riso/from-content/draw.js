@@ -29,12 +29,12 @@ export async function drawReel({ dir, stageDir, engine, series, call, picks, sig
   const timelineFile = path.join(stageDir, 'timeline.json');
   const save = (card) => fs.writeFileSync(cardFile, `${JSON.stringify(card, null, 1)}\n`);
   fs.mkdirSync(path.dirname(cardFile), { recursive: true });
-  const { kinds } = await engineCheck({ engineDir: engine.dir, signal });
+  const { kinds, pages } = await engineCheck({ engineDir: engine.dir, signal });
   const check = (card) => {
     save(card);
     return engineCheck({ engineDir: engine.dir, cardFile, timelineFile, signal });
   };
-  const made = await makeCard({ timeline: JSON.parse(fs.readFileSync(timelineFile, 'utf8')), kinds, call, check, series, picks, signal, log });
+  const made = await makeCard({ timeline: JSON.parse(fs.readFileSync(timelineFile, 'utf8')), kinds, pages, call, check, series, picks, signal, log });
   save(made.card);
   fs.writeFileSync(picksIn(dir), `${JSON.stringify({ shots: made.picks }, null, 1)}\n`);
   for (const name of BUILT) fs.rmSync(path.join(stageDir, name), { force: true }); // never an old one taken for the new

@@ -2,6 +2,7 @@
 // gates); the AI only names a template, a drawing and words of the line (card.js checks them). Pure functions.
 import { landing } from './shots.js';
 import { losesNot, trimmed } from './phrases.js';
+import { pageBeat, pageDurs, withinLimits } from './pages.js';
 
 // What a template is filled with, thing by thing: a drawing, or words of at most `max` letters (`one` = a single word).
 const DRAWING = Object.freeze({ kind: true, max: 16 });
@@ -16,15 +17,18 @@ export const TEMPLATES = Object.freeze({
   close: Object.freeze({ say: 'the few words that matter most, alone on a small card', things: [words(28)] }),
   number: Object.freeze({ say: 'one drawing over the number of the line (the number is drawn by the app)', things: [DRAWING] }),
   ending: Object.freeze({ say: 'the one word the viewer should write in the comments', things: [words(16, true)] }),
+  // only with an engine that prints pages (pages.js holds its views and how many letters each takes)
+  page: Object.freeze({ say: 'a printed page: first thing = which page (its kind) and the title on it; second thing = the one line on it that gets marked', things: [{ page: true, need: true }, words(18)] }),
 });
 const ROLE_TEMPLATES = Object.freeze({ opener: ['opener'], close: ['close'], number: ['number'], ending: ['ending'] });
 const ROOMY_S = 2.4, SHORT_S = 1.7; // two things need the first; under the second only one quick thing is read
 const lasts = (shot) => shot.e - shot.s;
-/** The templates a shot may use. */
-export function templatesFor(shot) {
+/** The templates a shot may use; paged = the engine prints pages. */
+export function templatesFor(shot, paged = false) {
   if (ROLE_TEMPLATES[shot.role]) return ROLE_TEMPLATES[shot.role];
   if (lasts(shot) < SHORT_S) return ['picture'];
-  return lasts(shot) < ROOMY_S ? ['picture', 'words'] : ['picture', 'words', 'two', 'list', 'flip'];
+  if (lasts(shot) < ROOMY_S) return ['picture', 'words'];
+  return ['picture', 'words', 'two', 'list', 'flip', ...(paged ? ['page'] : [])];
 }
 
 const COMMENT_REPLY = 'Comment mein batao!'; // hinglish-ok: drawn in the Hinglish reel, not in the app
@@ -48,7 +52,7 @@ function landings(shot, things, durs) {
 
 const is = (recent, name) => recent.length === 2 && recent.every((l) => l === name);
 
-// template -> (shot, things, { recent, n }) => { beats, layout? }; recent = the layouts of the two shots before
+// template -> (shot, things, { recent, n, series, pages }) => { beats, layout? }; recent = the layouts of the two shots before
 const DRAW = {
   picture: (shot, [a], { recent }) => {
     const at = landing(shot, a.at, PICTURE_S);
@@ -83,6 +87,13 @@ const DRAW = {
       { beat: 'counter', x: 540, y: 1090, scale: 1.4, args: { w: 560, from: 0, to: value, decimals, prefix, suffix, at: { word: key } } }] };
   },
   ending: (shot, [a]) => ({ beats: [{ beat: 'commentCta', x: 540, y: 790, args: { keyword: a.text, reply: COMMENT_REPLY, at: landing(shot, a.at, commentDur(a.text)), w: 575 } }] }),
+  // each moment is the first word of what appears then, so the marker lands as the voice says it
+  page: (shot, things, { series, pages }) => {
+    const [{ kind, text: title }, { text: marked }] = things;
+    const page = pages.find((p) => p.view === kind);
+    const [first, second] = landings(shot, things.map((t) => ({ ...t, at: t.text.split(' ')[0] })), pageDurs(page.beat, title, marked));
+    return { layout: 'word', beats: [pageBeat(page, { title, marked, first, second, series })] };
+  },
 };
 
 const PLAIN_WORDS = 4, PLAIN_LETTERS = 30, WORD_LETTERS = 14;
@@ -100,9 +111,17 @@ function plainText(shot) {
   return fits.length === 0 || losesNot(words, from, from + fits.length) ? '' : fits.join(' ');
 }
 
+// drawings that fit nearly any line; a speech bubble says somebody is talking, so it is the last resort
+const CALM = ['book', 'search', 'web'];
+function plainKind(kinds, n) {
+  const others = kinds.filter((k) => k !== 'chat');
+  const calm = CALM.filter((k) => others.includes(k));
+  return calm[n % calm.length] ?? others[0] ?? kinds[0];
+}
+
 /** The safe drawing of a shot the AI could not fill: its own first words on a card. */
 function plainScene(shot, { kinds, n }) {
-  const drawing = { kind: kinds.includes('chat') ? 'chat' : kinds[0], text: '' };
+  const drawing = { kind: plainKind(kinds, n), text: '' };
   const text = plainText(shot);
   if (shot.role === 'opener' && text) return DRAW.opener(shot, [{ text }, drawing]);
   if (shot.role === 'number') return DRAW.number(shot, [{ ...drawing, at: '' }]);
@@ -124,27 +143,27 @@ function withWords(fill, shot) {
   return lasts(shot) >= SHORT_S && drawing && said ? { template: 'words', things: [said, { ...drawing, text: said === drawing ? '' : drawing.text }] } : fill;
 }
 
-const isPicture = (b) => b.beat === 'picture';
+const isPicture = (b) => b.beat === 'picture'; // a page is a whole printed sheet of words, not one of these drawings
 const tooManyPictures = (scenes) => {
   const beats = scenes.flatMap((s) => s.beats);
   return beats.filter(isPicture).length * 2 > beats.length;
 };
 
-function scenesOf(shots, fills, kinds) {
+function scenesOf(shots, fills, { kinds, series, pages }) {
   return shots.reduce((scenes, shot, i) => {
     const recent = scenes.slice(-2).map((s) => s.layout ?? 'stack');
     const fill = fills.get(shot.id);
     const n = 4 + (i % 6); // only a pick between looks: the bubbles get their number afterwards (numbered)
-    return [...scenes, fill ? DRAW[fill.template](shot, fill.things, { recent, n }) : plainScene(shot, { kinds, n })];
+    return [...scenes, fill ? DRAW[fill.template](shot, fill.things, { recent, n, series, pages }) : plainScene(shot, { kinds, n })];
   }, []);
 }
 
 /** Drawings are at most about half of what is on screen: the latest drawing shots become words over a drawing, or just words. */
-function balanced(shots, fills, kinds) {
+function balanced(shots, fills, reel) {
   const latestFirst = [...shots].reverse();
   for (const change of [withWords, () => null]) {
     for (const shot of latestFirst) {
-      if (!tooManyPictures(scenesOf(shots, fills, kinds))) return fills;
+      if (!tooManyPictures(scenesOf(shots, fills, reel))) return fills;
       const fill = fills.get(shot.id);
       const next = fill && ['picture', 'two'].includes(fill.template) ? change(fill, shot) : fill;
       fills = next ? new Map(fills).set(shot.id, next) : new Map([...fills].filter(([k]) => k !== shot.id));
@@ -161,8 +180,10 @@ function numbered(scenes) {
 }
 
 /** The whole card (the engine's card v2) of the shots; fills = shot id -> { template, things: [{ kind, text, at }] }, a shot without one is plain. */
-export function cardOf(shots, fills, { kinds, series }) {
-  const drawn = numbered(scenesOf(shots, balanced(shots, fills, kinds), kinds));
+export function cardOf(shots, fills, { kinds, series, pages = [] }) {
+  const reel = { kinds, series, pages };
+  const kept = withinLimits(shots, fills, plainKind(kinds, 0));
+  const drawn = numbered(scenesOf(shots, balanced(shots, kept, reel), reel));
   let last = -Infinity, hooks = 0;
   const hooked = drawn.map((scene, i) => {
     if (shots[i].s - last < REHOOK_EVERY_S) return scene;

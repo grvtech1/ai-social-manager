@@ -1,5 +1,5 @@
 // Runs in its own process, inside no app module: what the engine pack can draw, and what it says about a card.
-//   node engine-check.mjs <engineDir> [<card.json> <timeline.json>]  ->  one JSON line { kinds, refused, warned }
+//   node engine-check.mjs <engineDir> [<card.json> <timeline.json>]  ->  one JSON line { kinds, pages, refused, warned }
 // The pack's beats need a canvas, so the pack's own stub is loaded first.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -21,7 +21,15 @@ async function judge() {
   }
 }
 
+/** Every printed page of the pack: its view, the beat that draws it and the arguments that beat takes; none for a pack without pages. */
+async function printedPages() {
+  if (!fs.existsSync(path.join(engineDir, 'page-beats.js'))) return [];
+  const { PAGE_ARGS, PAGE_VIEWS } = await load('page-beats.js');
+  const takes = new Map(PAGE_ARGS.map(([beat, args]) => [beat.name, args]));
+  return Object.entries(PAGE_VIEWS).flatMap(([beat, [views]]) => views.map((view) => ({ view, beat, args: takes.get(beat) ?? [] })));
+}
+
 await load('test/canvas-stub.mjs');
 const { PICTURE_KINDS } = await load('objects-format-picture.js');
-const answer = { kinds: [...PICTURE_KINDS], ...(cardFile ? await judge() : { refused: [], warned: [] }) };
+const answer = { kinds: [...PICTURE_KINDS], pages: await printedPages(), ...(cardFile ? await judge() : { refused: [], warned: [] }) };
 process.stdout.write(`\n${JSON.stringify(answer)}\n`);

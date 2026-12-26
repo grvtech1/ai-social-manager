@@ -15,6 +15,14 @@ const DRAWINGS = Object.freeze({
   oldai: { say: 'an old computer falling asleep: old technology', only: /\b(purana|purane|purani|old|outdated)\b/i }, // hinglish-ok: reads the Hinglish script, never shown
   resume: { say: 'a resume beside a job post: applying for a job', only: /\b(resume|cv|job|naukri|interview)\b/i }, // hinglish-ok: reads the Hinglish script, never shown
   made: { say: 'a robot handing over a finished resume', only: /\b(resume|cv)\b/i }, // hinglish-ok: reads the Hinglish script, never shown
+  forward: { say: 'a photo forwarded in a family chat gets a question mark: a forwarded message, a rumour' },
+  realfake: { say: 'two photos that look the same, one made by AI: real or fake' },
+  mark: { say: 'a magnifier finds a hidden mark inside a photo: a watermark, a hidden sign' },
+  note: { say: 'a banknote held to a lamp shows its watermark: checking that money is real' },
+  detector: { say: 'a checking website scans a photo and finds that AI made it: a detector, a test tool' },
+  nomark: { say: 'the same checking website ends with a question mark: nothing found, still not sure' },
+  lens: { say: 'a photo under a lens and other web pages with the same photo: where a picture came from' },
+  private: { say: 'a photo with a shut lock, stopped on its way to a server: privacy, do not upload' },
 });
 
 /** What a drawing shows; its own name for one this app does not know yet. */

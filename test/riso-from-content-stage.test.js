@@ -101,12 +101,12 @@ test('estimateStage: a pack whose own copy script fails is said in plain words, 
 
 test('engineCheck: the drawings the pack has, and what it refuses and warns about in a card', async () => {
   const { engineDir } = fakeEngine(dirOf('engine'));
-  assert.deepEqual(await engineCheck({ engineDir }), { kinds: ['book', 'chat'], refused: [], warned: [] });
+  assert.deepEqual(await engineCheck({ engineDir }), { kinds: ['book', 'chat'], pages: [], refused: [], warned: [] });
   const tmp = dirOf('cards');
   const cardFile = path.join(tmp, 'card.json'), timelineFile = path.join(tmp, 'timeline.json');
   fs.writeFileSync(timelineFile, '{}');
   const check = (card) => { fs.writeFileSync(cardFile, JSON.stringify(card)); return engineCheck({ engineDir, cardFile, timelineFile }); };
-  assert.deepEqual(await check({ throws: 'episodeFromCard: the card is not valid:\n- scene 1: a\n- scene 102: b' }), { kinds: ['book', 'chat'], refused: ['scene 1: a', 'scene 102: b'], warned: [] });
+  assert.deepEqual(await check({ throws: 'episodeFromCard: the card is not valid:\n- scene 1: a\n- scene 102: b' }), { kinds: ['book', 'chat'], pages: [], refused: ['scene 1: a', 'scene 102: b'], warned: [] });
   assert.deepEqual((await check({ throws: 'RangeError: odd' })).refused, ['RangeError: odd']);
   assert.deepEqual((await check({ fit: ['scene 2, entry 0 (typeLine): wide'], warnings: ['scene 3, entry 1 (picture): late', 'pace is low'] })).warned, ['scene 2, entry 0 (typeLine): wide', 'scene 3, entry 1 (picture): late']);
 });
