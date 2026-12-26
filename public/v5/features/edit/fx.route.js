@@ -124,7 +124,7 @@ export function createEffects({ root, api, state, send, onNotes = () => {}, sign
   function adjusting(item) {
     const { s, doc, clock } = state();
     const recipe = recipeOf(item);
-    // a new stamp starts with the word he said, so that is what "Reset" brings back
+    // a new stamp or wall word starts with the word he said, so that is what "Reset" brings back
     const auto = recipe?.controls.word ? stampWord(doc, { firstWord: item.fromWord, lastWord: item.toWord }) : null;
     const shown = auto === null ? recipe : { ...recipe, controls: { ...recipe.controls, word: { ...recipe.controls.word, start: auto } } };
     const note = noteFor(notes(), item.id);
@@ -140,7 +140,7 @@ export function createEffects({ root, api, state, send, onNotes = () => {}, sign
         playing: live.looping() === item.id, fine: ui.fine,
         wordsSeconds: (doc.words[item.toWord].end - doc.words[item.fromWord].start) / clock.pace,
         naming: ui.naming, lookName: ui.lookName,
-        noLive: Boolean(live.trouble()), oneStill: live.oneStill(item.id), moves: item.effect === 'stamp' || item.effect === 'tag',
+        noLive: Boolean(live.trouble()), oneStill: live.oneStill(item.id), rough: live.rough(item.id), moves: item.effect === 'stamp' || item.effect === 'tag',
         canEarlier: Boolean(shifted(doc, s.pkg, item, -1)), canLater: Boolean(shifted(doc, s.pkg, item, 1)),
       }) : waitingBody(),
       sameLabel: FX.sameLabel,

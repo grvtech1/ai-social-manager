@@ -5,7 +5,7 @@ import { FX, fill } from '../../strings/en.effects.js';
 import { nameOf, wordsText } from './fx.model.js';
 import { controlsView } from './fx.controls.view.js';
 
-const PACKS = Object.freeze(['camera', 'joins', 'marks', 'page']);
+const PACKS = Object.freeze(['camera', 'joins', 'marks', 'page', 'him']);
 export const stripOf = (id) => `/v5/features/edit/fx-strips/${id}.webp`;
 
 /** The words of these sentences as buttons; the chosen run is pressed. */
@@ -35,7 +35,7 @@ const saveView = (naming, name) => (naming
   : html`<button type="button" class="link" data-fx-do="name">${FX.saveLook}</button>`);
 
 /** e: the effect; recipe: null for an effect of a newer app (then it can only be moved and removed). */
-export function adjustView({ e, recipe, values, note, left = false, section = false, noLive = false, oneStill = false, moves = false, siblings, playing, fine, wordsSeconds, naming, lookName, canEarlier, canLater }) {
+export function adjustView({ e, recipe, values, note, left = false, section = false, noLive = false, oneStill = false, rough = false, moves = false, siblings, playing, fine, wordsSeconds, naming, lookName, canEarlier, canLater }) {
   const move = (way, can, text) => html`<button type="button" class="btn sm" data-fx-move="${way}"${can ? '' : html` aria-disabled="true"`}>${text}</button>`;
   // Play it is off where there is nothing to see, and says where the reason stands
   const why = noLive ? 'fxp-live' : left ? 'fxp-why' : '';
@@ -44,7 +44,7 @@ ${note ? html`<p class="fxp-note"${left ? html` id="fxp-why"` : ''}><b>${left ? 
 ${section ? html`<p class="fxp-note">${FX.onlySection} <button type="button" class="btn sm" data-fx-do="section">${FX.showSection}</button></p>` : ''}
 ${recipe ? html`<div class="fxp-controls">${controlsView(recipe, values, { fine, wordsSeconds })}</div>
 <div class="fxp-acts"><button type="button" class="btn k" data-fx-do="play"${why ? html` aria-disabled="true" aria-describedby="${why}"` : ''}>${playing ? FX.stop : FX.playIt}</button><button type="button" class="btn sm" data-fx-do="copy">${FX.copy}</button></div>` : ''}
-${oneStill ? html`<p class="fxp-help">${FX.oneStill}</p>` : ''}${moves ? html`<p class="fxp-help">${FX.stampPlace}</p>` : ''}
+${oneStill ? html`<p class="fxp-help">${FX.oneStill}</p>` : ''}${rough ? html`<p class="fxp-help">${FX.roughStill}</p>` : ''}${moves ? html`<p class="fxp-help">${FX.stampPlace}</p>` : ''}
 <div class="fxp-acts">${move('-1', canEarlier, FX.moveEarlier)}${move('1', canLater, FX.moveLater)}</div>
 <div class="fxp-acts fxp-end">${recipe ? saveView(naming, lookName) : ''}<button type="button" class="link fxp-remove" data-fx-do="remove">${FX.remove}</button></div>`;
 }

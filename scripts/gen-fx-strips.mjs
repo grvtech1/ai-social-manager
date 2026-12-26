@@ -14,6 +14,7 @@ const ROOT = path.resolve(fileURLToPath(import.meta.url), '../..');
 const OUT = path.join(ROOT, 'public/v5/features/edit/fx-strips');
 const read64 = (file) => fs.readFileSync(path.join(ROOT, file)).toString('base64');
 const HIM = [{ x: 260, y: 700, w: 560, h: 520 }, { x: 0, y: 1220, w: 1080, h: 700 }]; // where the drawn presenter stands
+const NEAR = [{ x: 305, y: 830, w: 340, h: 460 }, { x: 0, y: 1290, w: 1080, h: 630 }]; // and drawn closer, for what goes behind him
 const effect = (name, first, params = {}, extra = {}) => ({ id: name, effect: name, v: RECIPES[name].v, anchor: anchor(first, first + 2), params, by: 'owner', ...extra });
 const MARKED = { page: ON_PAGE.page, box: { words: ON_PAGE.box.words.slice(7, 13) } };
 const LOOPED = { page: ON_PAGE.page, box: { words: ON_PAGE.box.words.slice(9, 11) } }; // a loop goes round a word or two
@@ -32,14 +33,19 @@ const SHOTS = {
   tear: { effects: [effect('tear', 33)], at: [0, 5, 99] },
   roll: { effects: [effect('roll', 33)], at: [0, 7, 99] },
   tilt: { effects: [effect('tilt', 10)], at: [0, 6, 20] },
+  wallword: { effects: [effect('wallword', 10, { word: 'ROOTS', size: 'big' })], at: [0, 9, 40] },
+  wallpage: { effects: [effect('wallpage', 10, { size: 'big' }, ON_PAGE)], at: [0, 12, 60] },
+  freeze: { effects: [effect('freeze', 10, { edge: 'wide' })], at: [2, 20, 30] },
 };
 
 /** Runs in the page: draws the two made-up shots, then the three frames of one part, side by side. */
-async function strip({ part, at, me, font, words }) {
+async function strip({ part, at, me, font, page, words }) {
   const [W, H] = [270, 480];
   const blob = (text, type) => new Blob([Uint8Array.from(atob(text), (c) => c.charCodeAt(0))], { type });
   const bitmap = await createImageBitmap(blob(me, 'image/webp'));
-  const scene = (other) => {
+  const tall = part.inputs.him ? 440 : 290; // drawn closer for the effects behind him, so they are seen to be behind
+  const figure = (g) => g.drawImage(bitmap, (W - tall) / 2, H - (tall * bitmap.height) / bitmap.width + 6, tall, (tall * bitmap.height) / bitmap.width);
+  const scene = (other, empty = false) => {
     const c = new OffscreenCanvas(W, H);
     const g = c.getContext('2d');
     g.fillStyle = other ? '#DCE8F2' : '#EFE6D0';
@@ -52,20 +58,27 @@ async function strip({ part, at, me, font, words }) {
       g.fillRect(30, 190, 210, 250);
       g.fillStyle = '#16140F';
       [46, 120, 80, 170].forEach((h, i) => g.fillRect(52 + i * 45, 420 - h, 30, h));
-    } else {
-      const w = 290;
-      g.drawImage(bitmap, (W - w) / 2, H - (w * bitmap.height) / bitmap.width + 6, w, (w * bitmap.height) / bitmap.width);
-    }
+    } else if (!empty) figure(g);
     return { data: new Uint8Array(g.getImageData(0, 0, W, H).data.buffer), width: W, height: H };
   };
-  const paper = part.inputs.page ? window.printed(part.scene.page, words) : undefined;
-  const rt = await window.compositor(part, W, H, paper, font);
+  // the effects behind him get a true cut-out of the drawn presenter and his empty wall, as the video would
+  const behind = Boolean(part.inputs.him);
+  const cutOut = () => {
+    const g = new OffscreenCanvas(W, H).getContext('2d');
+    figure(g);
+    const pixels = g.getImageData(0, 0, W, H).data;
+    return { data: new Uint8Array(W * H).map((_, i) => pixels[4 * i + 3]), width: W, height: H };
+  };
+  const paper = part.inputs.page ? window.printed(page, words) : undefined;
+  const rt = await window.compositor(part, W, H, paper, font, behind ? scene(false, true) : undefined);
   const out = new OffscreenCanvas(324, 186);
   const g = out.getContext('2d');
   g.imageSmoothingQuality = 'high';
-  const sources = part.hook === 'over' ? { a: scene(false), b: scene(true) } : { a: scene(false) };
+  const sources = part.hook === 'over' ? { a: scene(false), b: scene(true) } : { a: scene(false), ...(behind ? { him: cutOut() } : {}) };
   for (let i = 0; i < at.length; i += 1) {
-    rt.draw(Math.min(at[i], part.frames - 1), sources);
+    const k = Math.min(at[i], part.frames - 1);
+    if (part.scene.print && i) rt.draw(part.scene.print.still, sources); // the print is made of the frame it holds
+    rt.draw(k, sources);
     g.drawImage(await createImageBitmap(new ImageData(new Uint8ClampedArray(rt.read()), W, H)), i * 110, 0, 104, 185);
   }
   rt.close();
@@ -80,10 +93,10 @@ try {
   for (const id of Object.keys(RECIPES)) {
     const shot = SHOTS[id];
     if (!shot) throw new Error(`No strip is described for ${id}.`);
-    const planned = planFootage({ clip: clip({ him: { boxes: HIM } }), words: WORDS, effects: shot.effects });
+    const planned = planFootage({ clip: clip({ cutOut: true, him: { boxes: RECIPES[id].needs.includes('him') ? NEAR : HIM } }), words: WORDS, effects: shot.effects });
     const part = planned.parts[0];
     if (!part) throw new Error(`${id} was not planned: ${planned.notes.map((n) => n.message).join(' ')}`);
-    const webp = Buffer.from(await page(strip, { part, at: shot.at, me, font: part.scene.stamps || part.scene.tags ? font : null, words: ON_PAGE.box.words }), 'base64');
+    const webp = Buffer.from(await page(strip, { part, at: shot.at, me, font: part.scene.stamps || part.scene.tags || part.scene.behind?.letters ? font : null, page: part.scene.page ?? ON_PAGE.page, words: ON_PAGE.box.words }), 'base64');
     fs.writeFileSync(path.join(OUT, `${id}.webp`), webp);
     console.log(id, part.frames, 'frames,', webp.length, 'bytes');
   }

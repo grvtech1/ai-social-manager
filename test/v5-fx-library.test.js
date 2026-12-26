@@ -38,7 +38,8 @@ const target = (from, to = from) => targetOf(doc, pkg, { from: at(from), to: at(
 const byId = (items) => Object.fromEntries(items.map((i) => [i.id, i]));
 
 test('every recipe is listed with its pack, and one that fits has no reason', () => {
-  const items = libraryItems(engine, input, [], target('root'));
+  const all = { ...input, settings: { presenter: {}, production: { footageHim: true } } }; // every one is offered
+  const items = libraryItems(engine, all, [], target('root'));
   assert.deepEqual(items.map((i) => i.id), Object.keys(RECIPES));
   assert.ok(items.every((i) => i.pack === RECIPES[i.id].pack));
   assert.equal(byId(items).zoom.reason, '');

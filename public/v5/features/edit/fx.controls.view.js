@@ -36,8 +36,9 @@ const KINDS = {
     return html`${head(name, changed, `fxc-${name}`)}<div class="fxp-slide"><input type="range" id="fxc-${name}" data-fx-range="${name}" min="${control.min}" max="${control.max}" step="0.05" value="${v}" aria-valuetext="${amountText(v)}"><output data-fx-out="${name}">${amountText(v)}</output></div>`;
   },
   seconds(name, control, value, changed, { wordsSeconds = 1 }) {
-    const shown = value ?? Math.min(control.max, Math.max(control.min, Math.round(wordsSeconds * 10) / 10));
-    return html`${head(name, changed, `fxc-${name}`)}<div class="fxp-slide"><input type="range" id="fxc-${name}" data-fx-range="${name}" min="${control.min}" max="${control.max}" step="0.1" value="${shown}" aria-valuetext="${secondsText(value)}"><output data-fx-out="${name}">${secondsText(value)}</output></div>`;
+    const own = value ?? (typeof control.start === 'number' ? control.start : undefined); // else it follows the words
+    const shown = own ?? Math.min(control.max, Math.max(control.min, Math.round(wordsSeconds * 10) / 10));
+    return html`${head(name, changed, `fxc-${name}`)}<div class="fxp-slide"><input type="range" id="fxc-${name}" data-fx-range="${name}" min="${control.min}" max="${control.max}" step="0.1" value="${shown}" aria-valuetext="${secondsText(own)}"><output data-fx-out="${name}">${secondsText(own)}</output></div>`;
   },
   toggle(name, control, value, changed) {
     const on = value ?? control.start;

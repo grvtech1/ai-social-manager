@@ -67,8 +67,11 @@ export function libraryItem(engine, input, effects, target, { id, pack }, out) {
   return { ...item, reason: saidOf(id, note.message), place };
 }
 
-/** Every recipe's item, in recipe order. */
+/** The recipes the library offers: one that needs him only while the app puts things behind him. */
+export const offered = (engine, settings) => Object.values(engine.recipes).filter((recipe) => !recipe.needs?.includes('him') || settings?.production?.footageHim);
+
+/** The item of every offered recipe, in recipe order. */
 export function libraryItems(engine, input, effects, target) {
   const out = target ? outOf(engine, input, effects) : new Set();
-  return Object.values(engine.recipes).map((recipe) => libraryItem(engine, input, effects, target, recipe, out));
+  return offered(engine, input.settings).map((recipe) => libraryItem(engine, input, effects, target, recipe, out));
 }

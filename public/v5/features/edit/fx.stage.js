@@ -4,6 +4,7 @@
 //     still(part), looping(), trouble(), aim(point | null, onMove), close() }
 // kind: 'graphics' (no usable chip, or it was lost), 'slow' (an effect playing round and round gives way to a still; while
 // he plays normally the plain video is left alone until he pauses). trouble() is 'graphics' for as long as that is so.
+import { FX } from '../../strings/en.effects.js';
 import { FPS } from './fx.plan.model.js';
 
 const WIDTH = 540;
@@ -23,6 +24,7 @@ export function createStage({ host, video, engine, onTrouble = () => {}, signal,
   let plan = null;
   let pages = {};
   let canvas = null;
+  let label = null; // the sentence over a still with him: his edges are only rough here
   let compositor = null;
   let dead = false; // this computer cannot draw it at all
   let lost = false; // the graphics context went: the next show() makes a new one
@@ -49,6 +51,7 @@ export function createStage({ host, video, engine, onTrouble = () => {}, signal,
 
   function drop() {
     canvas?.remove();
+    label?.remove();
     try { compositor?.close(); } catch { /* its context is gone already */ }
     canvas = null;
     compositor = null;
@@ -70,7 +73,9 @@ export function createStage({ host, video, engine, onTrouble = () => {}, signal,
       canvas.className = 'fx-canvas';
       canvas.hidden = true;
       canvas.setAttribute('aria-hidden', 'true');
-      box.querySelector('video')?.after(canvas);
+      label?.remove();
+      label = Object.assign(doc.createElement('p'), { className: 'fx-rough', textContent: FX.roughEdges, hidden: true });
+      box.querySelector('video')?.after(canvas, label);
     }
     if (compositor || dead) return Boolean(compositor);
     try {
@@ -124,7 +129,8 @@ export function createStage({ host, video, engine, onTrouble = () => {}, signal,
     loadingKey = key;
     try {
       const page = part.inputs.page ? pages[part.inputs.page.ref]?.image : undefined;
-      const lettered = Boolean(part.scene.stamps || part.scene.tags); // a stamp and a number tag are printed
+      // a stamp, a number tag and a word on the wall are printed
+      const lettered = Boolean(part.scene.stamps || part.scene.tags || part.scene.behind?.letters);
       if (lettered) font ??= await win.fetch('/fonts/Inter_800ExtraBold.ttf').then((r) => { if (!r.ok) throw new Error('font'); return r.arrayBuffer(); });
       await compositor.load(part, { page, font: lettered ? font : undefined });
       loaded = key;
@@ -162,6 +168,7 @@ export function createStage({ host, video, engine, onTrouble = () => {}, signal,
     const began = win.performance.now();
     compositor.draw(frame - part.startFrame, sources, { moments: Math.min(part.moments, MOMENTS) });
     canvas.hidden = false;
+    label.hidden = !part.inputs.him;
     drawn += 1;
     canvas.dataset.drawn = String(drawn);
     canvas.dataset.part = part.id;
@@ -187,7 +194,7 @@ export function createStage({ host, video, engine, onTrouble = () => {}, signal,
     if (!mount()) return;
     const frame = frameNow();
     const part = partAt(frame);
-    if (!part) { canvas.hidden = true; return; }
+    if (!part || (part.inputs.him && !video().paused)) { canvas.hidden = true; return; } // nothing rough moves with him
     const key = keyOf(part);
     // one load at a time: when it is done, paint() takes the part that is on screen then
     if (loaded !== key) { canvas.hidden = true; if (!loadingKey && failedKey !== key) pending = load(part, key); return; }
@@ -333,6 +340,7 @@ export function createStage({ host, video, engine, onTrouble = () => {}, signal,
       compositor?.close();
       compositor = null;
       canvas?.remove();
+      label?.remove();
       host()?.querySelector('.fx-aim')?.remove();
       if (second) { second.removeAttribute('src'); second.load(); second = null; }
     },

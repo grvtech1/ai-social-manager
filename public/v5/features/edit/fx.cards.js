@@ -1,7 +1,7 @@
 // The library's answers for the words and the effects as they are, kept until either changes. The first plans of a
 // session are slow (the planner's code is still cold), so warm() works them out one effect per task before the cards
 // are drawn.
-import { libraryItem, outOf } from './fx.library.model.js';
+import { libraryItem, offered, outOf } from './fx.library.model.js';
 
 export function createCards({ win }) {
   let kept = { key: null, out: null, items: new Map() };
@@ -16,7 +16,7 @@ export function createCards({ win }) {
 
   return Object.freeze({
     /** What libraryItems() answers. */
-    items: (engine, input, effects, target) => Object.values(engine.recipes).map((recipe) => one(engine, input, effects, target, recipe)),
+    items: (engine, input, effects, target) => offered(engine, input.settings).map((recipe) => one(engine, input, effects, target, recipe)),
     /**
      * One card per task, then done(). now(): { engine, input, effects, target } as they are in that task, or null when
      * there is nothing left to work out for.
@@ -25,7 +25,7 @@ export function createCards({ win }) {
       let next = 0;
       const step = () => {
         const at = now();
-        const recipe = at && Object.values(at.engine.recipes)[next];
+        const recipe = at && offered(at.engine, at.input.settings)[next];
         next += 1;
         if (!recipe) { done(); return; }
         one(at.engine, at.input, at.effects, at.target, recipe);
