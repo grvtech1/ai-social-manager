@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { openDatabase } from '../src/db/database.js';
 import { paths } from '../src/config.js';
+import { packageHash } from '../src/content/store.js';
 import { startKit, skip, click, answer, intercept, errorJson, focused, textOf, count, sleep } from './v5-ui3-browser-kit.mjs';
 import { addVideo, addPost, addNewerVersion, addAsset, packageOf, dayOf, POINT } from './seen-seed.mjs';
 import { drawnClip, speaker, card, screen } from './v5-seen-browser-data.mjs';
@@ -29,7 +30,9 @@ function shape(db, me, clip, { points = [null, null], first = OPENING, line = LI
   const row = db.get('SELECT v.id, v.package_json FROM content_versions v JOIN content_items c ON c.current_version_id = v.id WHERE c.id = ?', me);
   const old = JSON.parse(row.package_json);
   const made = packageOf({ first, line, points });
-  db.run('UPDATE content_versions SET package_json = ? WHERE id = ?', JSON.stringify({ ...old, cover: { ...old.cover, text: line }, scenes: made.scenes.map((s, i) => ({ ...(old.scenes[i] ?? old.scenes.at(-1)), ...s })) }), row.id);
+  const next = { ...old, cover: { ...old.cover, text: line }, scenes: made.scenes.map((s, i) => ({ ...(old.scenes[i] ?? old.scenes.at(-1)), ...s })) };
+  // with its hash, as the app writes it: his OK checks that the reviewed words are the stored ones
+  db.run('UPDATE content_versions SET package_json = ?, content_hash = ? WHERE id = ?', JSON.stringify(next), packageHash(next), row.id);
   const scenes = made.scenes.map((s, i) => ({ sceneId: s.id, start: i * POINT, end: i * POINT + POINT }));
   db.run('UPDATE renders SET dir = ?, video_path = ?, video_sha256 = ?, duration_s = ?, timings_json = ? WHERE content_id = ?',
     path.dirname(clip.file), clip.file, clip.sha, Math.max(24, scenes.length * POINT), JSON.stringify({ scenes, ...timings }), me);
