@@ -474,7 +474,7 @@ export const packageSchema = z.object({
     }),
     instagram: z.object({
       caption: text(2200),
-      hashtags: z.array(z.string().regex(/^#[\p{L}\p{N}_]{1,60}$/u)).max(30),
+      hashtags: z.array(z.string().regex(/^#[\p{L}\p{N}_][\p{L}\p{M}\p{N}_]{0,59}$/u)).max(30), // \p{M}: Hindi vowel marks
       // Instagram "AI info" label (is_ai_generated on the media container).
       isAiGenerated: z.boolean().default(false),
     }),

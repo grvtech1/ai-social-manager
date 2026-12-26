@@ -181,3 +181,13 @@ test('export only: the closed slip says these labels are not sent anywhere', () 
 test('the asking line has a box of two lines: a whole sentence is seen on a phone', () => {
   assert.match(view({ open: true }), /<textarea class="in" id="bg-ctaText" data-field="ctaText" rows="2" maxlength="120"[^>]*>[^<]+<\/textarea>/);
 });
+
+test('"Viewers see" leaves out a platform that already has the video', () => {
+  const base = PKG();
+  const line = '\n\nPaid partnership: Acme';
+  const { youtube, instagram } = base.platforms;
+  const pkg = { ...base, disclosures: { ...base.disclosures, sponsorship: 'Acme' }, platforms: { ...base.platforms, youtube: { ...youtube, description: `About.${line}` }, instagram: { ...instagram, caption: `Words.${line}` } } };
+  const said = text(String(slipView({ pkg, on: BOTH, sent: ['youtube'], open: true })));
+  assert.match(said, /Viewers see the line "Paid partnership: Acme" in the Instagram and Facebook caption\./);
+  assert.doesNotMatch(said, /in the YouTube description/);
+});
