@@ -4,6 +4,7 @@ import { html } from '../../core/html.js';
 import { icon } from '../../ui/icons.js';
 import { PIC } from '../../strings/en.pictures.js';
 import { fmt } from '../../strings/en.js';
+import { MAKE } from '../../strings/en.pictures-make.js';
 
 const S = PIC.slide;
 const label = (n, total) => fmt(S.label, { n, total });
@@ -20,12 +21,14 @@ function frameView(m, at) {
   const s = m.slides[at];
   const state = `${m.dimmed ? ' is-dimmed' : ''}${m.noSlides ? ' is-empty' : ''}`;
   const picture = s ? html`<img class="pic-img" src="${s.src}" alt="${s.alt}" decoding="async">` : (m.making ? '' : html`<p class="pic-none">${S.none}</p>`);
-  return html`<div class="pic-frame${state}">${picture}${m.making ? html`<p class="pic-draw" role="status">${m.paused ? S.drawingPaused : S.drawing}</p>` : ''}</div>`;
+  return html`<div class="pic-frame${state}">${picture}${m.making ? html`<p class="pic-draw" role="status">${m.paused ? S.drawingPaused : m.writing ? MAKE.writing.frame : S.drawing}</p>` : ''}</div>`;
 }
 
-const captionView = (m) => html`<section class="pic-caption" aria-labelledby="pic-cap-h"><h2 id="pic-cap-h" class="pic-h">${m.key === 'posted' ? PIC.caption.headingPosted : PIC.caption.heading}</h2>${m.caption === null ? html`<p class="muted">${PIC.caption.none}</p>` : html`<p class="pic-cap-text">${m.caption}</p>`}</section>`;
+const captionView = (m) => html`<section class="pic-caption" aria-labelledby="pic-cap-h"><h2 id="pic-cap-h" class="pic-h">${m.key === 'posted' ? PIC.caption.headingPosted : PIC.caption.heading}</h2>${m.caption === null ? html`<p class="muted">${m.writing ? MAKE.writing.caption : PIC.caption.none}</p>` : html`<p class="pic-cap-text">${m.caption}</p>`}</section>`;
 
-const notesView = (m) => html`${m.issues.map((x) => html`<p class="pic-note">${fmt(PIC.issues, { text: x })}</p>`)}${m.why ? html`<p class="pic-note pic-why">${m.why}</p>` : ''}`;
+const keyLink = html` <a class="link" href="#/settings/accounts?field=gemini_api_key">${MAKE.writing.key}</a>`;
+
+const notesView = (m) => html`${m.issues.map((x) => html`<p class="pic-note">${fmt(PIC.issues, { text: x })}</p>`)}${m.fixedForm && m.key === 'review' ? html`<p class="pic-note">${MAKE.writing.form}${keyLink}</p>` : ''}${m.why ? html`<p class="pic-note pic-why">${m.why}${m.needsKey ? keyLink : ''}</p>` : ''}`;
 
 /** The post. `active` = the slide on show (0-based). `next`, `bar` and `ask` = the decide view's parts (picture.decide.view.js), drawn into their slots; `edit` = { section, caption, ask } of picture.edit.view.js. */
 export function pictureView(m, { active = 0, next = '', bar = '', ask = '', edit = null } = {}) {

@@ -31,7 +31,7 @@ test('Your turn: the bar holds the sentence, ONE main button (Approve this versi
   assert.match(bar, /data-pic="reject"/);
   assert.match(bar, /Look at the pictures and the caption/);
   assert.equal(count(bar, /<button/g), 2);
-  assert.equal(next, '', 'no places before it is approved');
+  assert.doesNotMatch(next, /pic-where|pic-mark/, 'no places before it is approved');
   noStyle(bar);
 });
 
@@ -147,10 +147,10 @@ test('done and error lines are live regions in the bar; a press in work shows it
   assert.match(parts({}, { busy: 'approve' }).bar, /aria-busy="true"[^>]*>Approving…|>Approving…/);
 });
 
-test('while it is drawn the bar has only a grey Approve that says wait; failed, rejected or unknown it only talks', () => {
+test('while it is drawn the bar has only a grey Approve that says wait; failed or rejected it only offers to make it again; unknown it only talks', () => {
   for (const over of [{ state: 'generating', slideFiles: [], job: { type: 'imagepost.make', status: 'running' } }, { state: 'failed' }, { state: 'rejected' }, { state: 'parked_for_legal' }]) {
     const { bar } = parts(over);
-    if (over.job) { assert.equal(count(bar, /<button/g), 1, 'only a grey Approve that says to wait'); assert.match(bar, /<button[^>]*disabled/); assert.match(bar, /Wait until the new pictures are drawn/); } else assert.doesNotMatch(bar, /<button/, over.state);
+    if (over.job) { assert.equal(count(bar, /<button/g), 1, 'only a grey Approve that says to wait'); assert.match(bar, /<button[^>]*disabled/); assert.match(bar, /Wait until the new pictures are drawn/); } else if (over.state === 'parked_for_legal') assert.doesNotMatch(bar, /<button/, over.state); else assert.deepEqual([...new Set([...bar.matchAll(/data-pic="(\w+)"/g)].map((m) => m[1]))].filter((k) => !['redraw', 'rewrite'].includes(k)), [], over.state);
     assert.match(bar, /pic-bar-line/);
   }
 });

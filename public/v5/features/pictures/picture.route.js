@@ -5,7 +5,7 @@ import { api } from '../../../v2/core/dom.js';
 import { parseHash } from '../../../v2/core/route-parse.js';
 import { createPictureRedraw } from './picture.redraw.js';
 import { PIC } from '../../strings/en.pictures.js';
-import { isPostId, loadPost, picturesApi } from './pictures.api.js';
+import { drawAgain, isPostId, loadOptions, loadPost, picturesApi, writeAgain } from './pictures.api.js';
 import { pictureModel, pollMs } from './picture.model.js';
 import { pictureError, pictureLoading, picturePlain, pictureView } from './picture.view.js';
 import { wireSlides } from './picture.slides.wire.js';
@@ -15,6 +15,7 @@ import { afterPaint, wireDecide } from './picture.decide.wire.js';
 import { whileAlive } from './picture.alive.js';
 import { mountEditing } from './picture.edit.mount.js';
 import { patch } from './picture.edit.paint.js';
+import { againMoreView } from './again.view.js';
 
 const why = (err) => [err?.message ?? String(err), err?.hint].filter(Boolean).join(' ');
 
@@ -37,7 +38,12 @@ export async function mountPicture(view, id) {
 
   const slides = wireSlides({ view, at: () => active, slides: () => model?.slides ?? [], set: (i) => { active = i; edit?.show(i); }, signal: stop.signal });
 
-  const flow = createFlow({ calls: picturesApi(api, id, () => raw?.specHash), detail: () => raw, reload: async () => { await read(); schedule(); }, onChange: () => paint(), block: () => edit?.block() ?? '' });
+  const calls = Object.freeze({ ...picturesApi(api, id, () => raw?.specHash), options: () => loadOptions(api), writeAgain: (words) => writeAgain(api, id, words), drawAgain: () => drawAgain(api, id) });
+  const flow = createFlow({
+    calls, detail: () => raw, reload: async () => { await read(); schedule(); }, block: () => edit?.block() ?? '',
+    onChange: (st, part) => (part === 'again' ? paintAgain(st) : paint()),
+    go: (next) => { if (still()) window.location.hash = `#/pictures/${next}`; }, // he left meanwhile: the list shows the new post being made
+  });
   const decideWire = wireDecide({ view, flow, ui, signal: stop.signal });
 
   const paint = whileAlive(stop.signal, () => {
@@ -52,6 +58,13 @@ export async function mountPicture(view, id) {
     afterPaint(view, st, decideWire.opener());
     edit?.after(patchBar);
   });
+
+  /** The looks inside the open question, drawn alone: the box he types in beside them is not touched. */
+  function paintAgain(st) {
+    if (!still()) return;
+    patch(view, '#pic-again-more', againMoreView(st.ask, st.again));
+    if (st.again.looksOpen) view.querySelector('#pic-again-more input:checked')?.focus();
+  }
 
   /** The bar is drawn again on its own when only what Approve waits for changed (a key, a save): the page is not redrawn. */
   const patchBar = () => { if (!edit?.barOpen()) patch(view, '#pic-bar', barView(flow.choices(), flow.state())); };

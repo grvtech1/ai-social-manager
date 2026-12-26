@@ -44,3 +44,27 @@ export async function saveDocument(api, id, { doc, expectedHash, takeBackApprova
   const answer = await api(method, path, body);
   return { specHash: answer?.specHash ?? null, drawing: Boolean(answer?.job) };
 }
+
+const idOf = (answer) => (isPostId(answer?.post?.id) ? answer.post.id : null);
+
+/** GET /api/image-posts/options: what a new post can be about, the looks, and who writes it. */
+export const loadOptions = (api) => { const { method, path } = endpoint('options'); return api(method, path); };
+
+/** Starts ONE new post (the AI writes it, the app draws it). -> the id of the new post, or null when the answer names none. */
+export async function createPost(api, body) {
+  const { method, path } = endpoint('create');
+  return idOf(await api(method, path, body));
+}
+
+/** Sets this post aside for good and starts a new one about the same thing. -> the id of the NEW post, or null when the answer names none. */
+export async function writeAgain(api, id, { instructions = '', template = null } = {}) {
+  const { method, path } = endpoint('rewrite', id);
+  return idOf(await api(method, path, { ...(instructions ? { instructions } : {}), ...(template ? { template } : {}) }));
+}
+
+/** The words the app holds NOW drawn again (read just before: another tab may have changed them), for a drawing that stopped or failed. No AI is asked. */
+export async function drawAgain(api, id) {
+  const { slides } = (await loadPost(api, id)).spec;
+  const { method, path } = endpoint('slides', id);
+  return api(method, path, { slides });
+}

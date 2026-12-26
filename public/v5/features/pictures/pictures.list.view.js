@@ -12,7 +12,7 @@ function headView(model = null) {
   const note = model && !model.empty
     ? [model.total === 1 ? L.countOne : fmt(L.count, { n: model.total }), model.waiting ? (model.waiting === 1 ? L.waitingOne : fmt(L.waiting, { n: model.waiting })) : ''].filter(Boolean).join(', ')
     : '';
-  return html`${crumb}<h1 class="sec">${PIC.title}${note ? html` <span>${note}</span>` : ''}</h1>`;
+  return html`${crumb}<div class="pic-head"><h1 class="sec">${PIC.title}${note ? html` <span>${note}</span>` : ''}</h1><a class="btn y pic-newbtn" href="#/pictures/new" data-focus="new">${L.make}</a></div>`;
 }
 
 const thumbView = (r) => (r.thumb
@@ -22,7 +22,7 @@ const thumbView = (r) => (r.thumb
 /** One row with its one next step: the link covers the whole row. */
 const rowView = (r) => html`<li class="pic-row">${thumbView(r)}<h3 class="pic-name"${r.lang ? html` lang="${r.lang}"` : ''}>${r.title}</h3>
 <div class="pic-m"><span class="chip ${r.tone}">${r.word}</span><span>${r.countText}</span>${r.line ? html`<span class="pic-line">${r.line}</span>` : ''}</div>
-<a class="pic-go" href="${r.href}">${r.action}<span class="sr">: ${r.title}</span></a></li>`;
+<a class="pic-go" href="${r.href}" data-focus="open:${r.id}">${r.action}<span class="sr">: ${r.title}</span></a></li>`;
 
 /** The screen for a read list. */
 export function listView(model) {

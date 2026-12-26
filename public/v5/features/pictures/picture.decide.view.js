@@ -7,14 +7,20 @@ import { PIC } from '../../strings/en.pictures.js';
 import { fmt } from '../../strings/en.js';
 import { LOGO } from '../post/post.view.js';
 import { NAME } from '../../../v2/features/posts/publish-words.js';
+import { MAKE } from '../../strings/en.pictures-make.js';
+import { againAskView } from './again.view.js';
 
 const A = PIC.act;
 const R = PIC.rows;
 
+/** The way on that can stand behind a problem. */
+const WAY = Object.freeze({ new: Object.freeze({ href: '#/pictures/new', text: MAKE.again.toNew }), list: Object.freeze({ href: '#/pictures', text: MAKE.new.error.toList }) });
+
 /** The line that tells him what happened (a live region): a lost reply is an alert, a refusal too, a success is a status. */
 function sayView(st) {
   const text = st.hold || st.error;
-  if (text) return html`<p class="pic-say" id="pic-say" role="alert" tabindex="-1">${text}</p>`;
+  const way = WAY[st.way] ? html` <a class="link" href="${WAY[st.way].href}">${WAY[st.way].text}</a>` : '';
+  if (text) return html`<p class="pic-say" id="pic-say" role="alert" tabindex="-1">${text}${way}</p>`;
   return st.done ? html`<p class="pic-say" id="pic-say" role="status" tabindex="-1">${st.done}</p>` : '';
 }
 
@@ -24,11 +30,14 @@ function mainView(main, st) {
   return { button, why: why ? html`<p class="pic-bar-why" id="pic-why">${why}</p>` : '' };
 }
 
+const againButton = html`<button type="button" class="btn pic-again-btn" data-pic="rewrite" data-focus="rewrite">${MAKE.again.open}</button>`;
+
 /** The bar under the post: what to do next, why a grey button is grey, Reject and the main button. */
 export function barView(c, st) {
   const main = c.main ? mainView(c.main, st) : null;
   const reject = c.reject ? html`<button type="button" class="btn pic-reject" data-pic="reject" data-focus="reject">${A.reject}</button>` : '';
-  const acts = main || reject ? html`<div class="pic-bar-acts">${reject}${main?.button ?? ''}</div>` : '';
+  const rewrite = c.rewrite === 'bar' ? againButton : '';
+  const acts = main || reject || rewrite ? html`<div class="pic-bar-acts">${reject}${rewrite}${main?.button ?? ''}</div>` : '';
   return html`<div class="pic-bar-in"><div class="pic-bar-text">${sayView(st)}<p class="pic-bar-line">${c.sentence}</p>${main?.why ?? ''}</div>${acts}</div>`;
 }
 
@@ -50,10 +59,11 @@ function markView(c, ui) {
 
 /** The side: where it goes (rows), Send to Facebook again, I posted it myself. Nothing at all when none of them applies. `ui` = { markOpen, markPlatform, markUrl }. */
 export function nextView(c, st, ui = {}) {
-  if (!c.rows) return '';
+  const rewrite = c.rewrite === 'side' ? html`<div class="pic-again-row">${againButton}</div>` : '';
+  if (!c.rows) return rewrite;
   const switches = c.main?.key === 'post';
   const again = c.again ? html`<button type="button" class="btn sm" data-pic="again" data-focus="again">${A.sendAgain}</button>` : '';
-  return html`<section class="pic-where" aria-labelledby="pic-where-h"><h2 id="pic-where-h" class="pic-h">${R.heading}</h2><div class="plats">${c.rows.map((r) => rowView(r, { switches, locked: Boolean(st.hold || st.busy), shared: c.shared }))}</div>${again}</section>${markView(c, ui)}`;
+  return html`<section class="pic-where" aria-labelledby="pic-where-h"><h2 id="pic-where-h" class="pic-h">${R.heading}</h2><div class="plats">${c.rows.map((r) => rowView(r, { switches, locked: Boolean(st.hold || st.busy), shared: c.shared }))}</div>${again}</section>${markView(c, ui)}${rewrite}`;
 }
 
 const LIST = new Intl.ListFormat('en', { style: 'long', type: 'conjunction' });
@@ -62,6 +72,7 @@ const LIST = new Intl.ListFormat('en', { style: 'long', type: 'conjunction' });
 export function askView(c, st) {
   const ask = st.ask;
   if (!ask) return '';
+  if (ask.kind === 'rewrite') return againAskView(ask, st.again);
   const Q = PIC.ask;
   const parts = ask.kind === 'post'
     ? { title: Q.postTitle.replace('{names}', LIST.format(ask.platforms.map((k) => NAME[k]))), body: Q.postBody, yes: Q.postYes, no: Q.postNo }

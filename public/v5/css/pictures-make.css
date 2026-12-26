@@ -1,0 +1,98 @@
+/* Making a picture post: today's stories as cuttings on the desk, the tricks and office jobs as slips, the looks as prints. What he picks gets the marker and
+   a strip of tape. Tokens from tokens.css, the cutting itself from ideas.css; every class starts with pic- (all v5 stylesheets load together). */
+
+/* the list: its title, and the one way to start a post */
+.pic-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 4px 20px; }
+.pic-newbtn { margin: 0 6px 16px 0; }
+
+/* a new picture post */
+.pic-new h1 { margin-bottom: 14px; }
+.pic-new-lead { max-width: 72ch; margin: 0 0 22px; }
+.pic-desk { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(300px, 1fr); gap: 30px; align-items: start; }
+.pic-desk-side { display: grid; gap: 18px; }
+.pic-src-head { margin: 0 0 14px; }
+.pic-src-head h2, .pic-src-h { width: fit-content; max-width: 100%; margin: 0 0 8px; padding: 2px 12px 5px; background: var(--card); box-shadow: var(--sh-flat); font-size: 20px; font-weight: 900; letter-spacing: -.02em; line-height: 1.25; transform: rotate(-.4deg); transform-origin: 0 100%; }
+.pic-src-head p { max-width: 66ch; color: var(--ink2); }
+
+/* the best story large, three beside each other under it */
+.pic-stories { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.pic-story.cut { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-content: start; gap: 8px 10px; padding: 16px 16px 18px; cursor: pointer; }
+.pic-story .mast { align-items: center; }
+.pic-story .mast-name { font-size: 18px; }
+.pic-story-h { grid-column: 1 / -1; font-weight: 900; letter-spacing: -.01em; line-height: 1.24; overflow-wrap: anywhere; }
+.pic-story-lead.cut { grid-column: 1 / -1; padding: 22px 24px 24px; rotate: -.3deg; }
+.pic-story-lead .mast-name { font-size: 22px; }
+.pic-story-lead .pic-story-h { font-size: 30px; line-height: 1.12; letter-spacing: -.02em; }
+.pic-story.cut:not(.pic-story-lead) .pic-story-hot { grid-column: 1 / -1; justify-self: start; order: 1; font-size: var(--fs-min); rotate: -2deg; }
+.pic-story:hover .pic-story-h { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 3px; }
+
+/* what he picked: the marker over its words, and tape that holds the cutting */
+.pic-new input[type="radio"], .pic-lks input[type="radio"] { width: 20px; height: 20px; flex: none; accent-color: var(--ink); cursor: pointer; }
+.pic-mk { padding: 0 .1em; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+label:has(> input:checked) .pic-mk { background: linear-gradient(transparent 6%, var(--yellow) 6% 96%, transparent 96%); }
+.pic-story:has(> input:checked)::after { content: ''; position: absolute; left: calc(50% - 44px); top: -10px; width: 88px; height: 24px; background: rgba(236,219,150,.82); box-shadow: 0 1px 2px rgba(60,42,14,.25); rotate: -2.5deg; pointer-events: none; clip-path: polygon(0 0, 3% 18%, 0 34%, 3% 52%, 0 70%, 3% 86%, 0 100%, 100% 100%, 97% 84%, 100% 66%, 97% 48%, 100% 30%, 97% 14%, 100% 0); }
+.pic-story:has(> input:focus-visible), .pic-pick:has(> input:focus-visible), .pic-lk:has(> input:focus-visible) { outline: 3px solid var(--blue); outline-offset: 2px; }
+
+/* a slip: a trick, an office job, his own words */
+.pic-slip { padding: 14px 18px 12px; background: var(--card); box-shadow: var(--sh); }
+.pic-slip-h { font-size: 18px; font-weight: 900; letter-spacing: -.01em; line-height: 1.3; }
+.pic-slip-why { margin: 2px 0 6px; font-size: var(--fs-help); }
+.pic-pick { display: flex; flex-wrap: wrap; align-items: center; gap: 0 10px; min-height: 44px; padding: 6px 0; cursor: pointer; }
+.pic-pick-t { flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; }
+.pic-pick:hover .pic-pick-t { text-decoration: underline; text-underline-offset: 3px; }
+.pic-pick-m { font-size: var(--fs-help); color: var(--muted); }
+.pic-slip > .pic-pick .pic-pick-t { font-weight: 700; }
+.pic-slip > .pic-pick .pic-pick-m { font-family: Mono, Consolas, monospace; font-size: var(--fs-min); }
+.pic-fold { margin-top: 4px; }
+.pic-fold .pic-summary { width: fit-content; }
+.pic-fold[open] > .pic-summary::before { content: '\2212'; }
+.pic-fold-in > .pic-pick + .pic-pick { border-top: 1px solid var(--line); }
+.pic-src-news > .pic-fold { margin-top: 14px; }
+.pic-src-news .pic-fold-in { padding: 4px 18px; background: var(--card); box-shadow: var(--sh-flat); }
+.pic-src-own .pic-in { margin-top: 4px; }
+.pic-own-kinds { display: flex; flex-wrap: wrap; gap: 0 18px; margin-top: 10px; }
+.pic-own-kinds legend { font-size: var(--fs-help); }
+
+/* under the desk: the look and the note for the AI */
+.pic-extra { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(300px, 1fr); gap: 20px 30px; align-items: start; margin-top: 26px; }
+.pic-extra:has(.pic-lks) { grid-template-columns: minmax(0, 1fr); }
+.pic-looks { border: 0; min-width: 0; }
+.pic-looks legend { padding: 2px 12px 5px; }
+.pic-looks-shut { display: grid; justify-items: start; gap: 6px; }
+.pic-look-gone { margin: 0; padding: 6px 10px; background: var(--warn-bg); color: var(--warn-ink); font-size: var(--fs-help); font-weight: 700; }
+.pic-lks { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 20px 18px; margin: 10px 0 4px; list-style: none; }
+.pic-lk { position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: 6px 8px; cursor: pointer; }
+.pic-lk-print { grid-column: 1 / -1; order: -1; position: relative; display: block; aspect-ratio: 4 / 5; border: 6px solid var(--card); background: var(--well); box-shadow: var(--sh); }
+.pic-lk-print img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.pic-lk-blank { display: grid; place-items: center; background: var(--card); font-family: Serif, Georgia, serif; font-style: italic; font-size: 84px; line-height: 1; color: var(--faint); }
+.pic-lk-name { font-weight: 700; line-height: 1.25; }
+.pic-lk-help { grid-column: 1 / -1; font-size: var(--fs-help); color: var(--ink2); line-height: 1.35; }
+.pic-lk:has(> input:checked) .pic-lk-print::after { content: ''; position: absolute; left: calc(50% - 34px); top: -16px; width: 68px; height: 22px; background: rgba(236,219,150,.88); box-shadow: 0 1px 2px rgba(60,42,14,.25); rotate: -3deg; clip-path: polygon(0 0, 3% 18%, 0 34%, 3% 52%, 0 70%, 3% 86%, 0 100%, 100% 100%, 97% 84%, 100% 66%, 97% 48%, 100% 30%, 97% 14%, 100% 0); }
+.pic-lk:has(> input:checked) .pic-lk-name { background: linear-gradient(transparent 6%, var(--yellow) 6% 96%, transparent 96%); justify-self: start; padding: 0 .15em; }
+
+/* the bar: what is picked and who writes it */
+.pic-bar-k { font-weight: 400; color: var(--muted); }
+.pic-bar-t { display: inline; }
+.pic-bar-who { font-size: var(--fs-help); color: var(--ink2); }
+.pic-new .pic-bar-acts { margin-right: 6px; }
+
+/* "Write it again": the question, his words for the AI, and the looks when he asks for them */
+.pic-dlg-again { width: min(92vw, 560px); max-width: none; }
+.pic-dlg-again:has(.pic-lks) { width: min(94vw, 780px); }
+.pic-dlg-again .pic-lks { grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 18px 14px; }
+.pic-dlg-again .pic-looks legend { padding: 0; }
+.pic-dlg-again .pic-lk-blank { font-size: 56px; }
+.pic-inline { min-height: 32px; padding: 0 2px; font-size: inherit; text-decoration: underline; text-underline-offset: 3px; }
+.pic-again-row { border-top: 1px solid var(--line); padding-top: 12px; }
+
+@media (max-width: 1000px) {
+  .pic-desk, .pic-extra { grid-template-columns: minmax(0, 1fr); gap: 24px; }
+}
+@media (max-width: 640px) {
+  .pic-newbtn { margin: 0 0 14px; }
+  .pic-stories { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .pic-story-lead.cut { padding: 18px 16px 20px; rotate: none; }
+  .pic-story-lead .pic-story-h { font-size: 23px; line-height: 1.18; }
+  .pic-lks { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 16px; }
+  .pic-new .pic-bar-acts { margin-right: 0; }
+}

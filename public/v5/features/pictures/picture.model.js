@@ -5,6 +5,7 @@ import { langOf, ownFile, plainReason, safeLink } from '../../../v2/features/pos
 import { PIC } from '../../strings/en.pictures.js';
 import { fmt } from '../../strings/en.js';
 import { stateWord } from './pictures.list.model.js';
+import { isSetAside } from './again.model.js';
 
 const S = PIC.slide;
 const clip = (s, n) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
@@ -24,7 +25,7 @@ function slidesOf(d) {
 /** The why under a post: a failure in plain words, his own note on a rejection, a saved posting note as the server wrote it. */
 function whyOf(d) {
   const raw = String(d.lastError ?? '').trim();
-  if (!raw) return null;
+  if (!raw || isSetAside(d)) return null; // a post that was written again says so in its next step, in the page's own words
   if (d.state === 'failed') return plainReason(raw)?.plain ?? null;
   return d.state === 'rejected' || NOTE_STATES.has(d.state) ? raw : null;
 }
@@ -41,6 +42,9 @@ export function pictureModel(d, { keep = [] } = {}) {
   return Object.freeze({
     id: String(d.id), title: String(d.title || '') || PIC.untitled, lang: langOf(d.title), key: word.key, word: word.text, tone: word.tone, state: d.state,
     making: drawing && Boolean(job), jobKind, job, paused: job?.status === 'paused',
+    writing: drawing && Boolean(job) && d.spec === null, // the AI is still at it: there are no words yet
+    fixedForm: d.generation?.method === 'template' && !d.importStatus, // no AI answered: the news was put into a fixed form
+    needsKey: d.state === 'failed' && /No AI is set up/i.test(String(d.lastError ?? '')),
     slides: Object.freeze(slides), total: slides.length, dimmed: reused, noSlides: slides.length === 0,
     caption: typeof d.caption === 'string' ? d.caption : null,
     issues: Object.freeze((Array.isArray(d.renderIssues) ? d.renderIssues : []).filter((x) => typeof x === 'string' && x.trim())),
