@@ -360,9 +360,13 @@ export function registerImagePosts(router, ctx) {
     // the same template, unless he picked another one (checked against the kind before the old post is set aside)
     const template = guide ? 'classic' : (body.template ?? old.template);
     if (template !== 'auto' && !TEMPLATE_INFO.find((t) => t.id === template)?.kinds.includes(old.kind)) throw invalid(`The ${template} template does not suit this kind of post`);
-    rejectImagePost(db, id, 'replaced by a new attempt');
-    const post = prepareImagePost(db, getSettings(), { kind: old.kind, topicId: old.topicId, theme: old.theme, origin: old.origin, template });
-    const job = enqueue(db, { type: 'imagepost.make', payload: { postId: post.id, rewrite: true, instructions: body.instructions ?? null, ...(guide ? { shape: 'guide' } : {}) }, idempotencyKey: `imagepost-make:${post.id}`, maxAttempts: 1 });
+    // Both or neither: the old post is set aside first (that frees its news story for the new one), so when the new post is refused
+    // (the story is too old now, or was dropped) the old one must come back as it was.
+    const { post, job } = db.tx(() => {
+      rejectImagePost(db, id, 'replaced by a new attempt');
+      const next = prepareImagePost(db, getSettings(), { kind: old.kind, topicId: old.topicId, theme: old.theme, origin: old.origin, template });
+      return { post: next, job: enqueue(db, { type: 'imagepost.make', payload: { postId: next.id, rewrite: true, instructions: body.instructions ?? null, ...(guide ? { shape: 'guide' } : {}) }, idempotencyKey: `imagepost-make:${next.id}`, maxAttempts: 1 }) };
+    });
     ok(res, { post: summary(post), job }, 202);
   });
 
