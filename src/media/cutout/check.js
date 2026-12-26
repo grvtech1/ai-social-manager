@@ -1,20 +1,23 @@
 // Is a cut-out of him clean enough to put something behind him? The empty wall is known, so each picture says by itself
 // where its cut-out is wrong: a pixel that looks like the wall but was kept, or one that does not and was cut away. No
-// reference, no taste. It is looked at where the effect is; without a place the whole picture counts.
+// reference, no taste. It is looked at where the effect is; without a place (a print, which shows all of him) the whole
+// picture counts, its lower part by edge.js.
+import { throughHim } from './edge.js';
 import { blur, countIn, depth, grown, loose, marked, opened, shrunk, sums } from './pixels.js';
 
 const AROUND = 60; // pixels around an effect that count too
 const MARGIN = 70; // rows below what counts that are looked at too, so that its last rows are measured like the others
+const FREE = 0.55; // of the height: down to here his wall is free beside him; below, a chair or a desk may have come after it was filmed
 /**
  * The most a picture may show. rim, eaten, seeThrough, halo: pixels of fault per pixel of his outline, in the worst
  * 97 x 97 window. softWidth: how wide the soft edge is, in pixels. ghost, lost, left, loose, pop: pixels. flicker: how
  * much the edge trembles where the picture stood still, of 255. wallOff: percent of the open wall that looks different.
- * Each lies between the worst good picture and the mildest planted fault of the trial (25 and 26 Dec 2026, 90 pictures).
- * Not measured there yet: eaten, lost and seeThrough since they count from 30 levels (it was 45), and alike.
+ * Each lies between the worst good picture and the mildest planted fault of the trial (25 and 26 Dec 2026, 90 pictures
+ * before two walls each).
  */
 export const LIMITS = Object.freeze({
   rim: 0.4, // wall kept as a rim around him
-  eaten: 1, // a strip of him cut away
+  eaten: 1, // a strip of him cut away (worst good picture 0.4; 2 px eaten, or 3 px to the side, 1.7 to 2.7)
   seeThrough: 4, // clearly him, but what is behind would shine through (worst good picture 2.9; an edge blurred by 4 px 4.6 to 8.3, softWidth sees it first)
   halo: 0.3, // a veil of wall around him
   ghost: 120, // a see-through patch where nobody is
@@ -26,6 +29,7 @@ export const LIMITS = Object.freeze({
   pop: 200, // a part that comes or goes although the picture stood still
   wallOff: 0.15, // 0 in every good picture, 0.2 to 0.7 with a wall 12 px beside its place
   onCopy: 1, // percent of the effect's place
+  through: 60, // percent of his outline at one place, low in a print, that goes through him (worst good picture 38; an arm or a hole of 120 px gone 70 to 100, one of 60 px now and then under 60)
   alike: 50, // percent of his edge at one place that has nearly the wall's colour: a piece cut off there would not be seen
 });
 const ONE_IS_ENOUGH = new Set(['lost', 'left', 'loose', 'pop', 'wallOff', 'onCopy']); // these are seen at once
@@ -51,13 +55,13 @@ export function placeOf({ width, height }, box) {
 }
 
 /**
- * What is looked at: `window`: the place of the effect and AROUND it, the whole picture without a place. `size`: the rows from
- * the top down to a margin below it; `cut`: the picture goes on below them.
+ * What is looked at: `window`: where he is held against his wall, the place of the effect and AROUND it, or without a place
+ * the free wall. `size`: the rows from the top down to a margin below it, or all; `cut`: the picture goes on below them.
  */
 export function measured({ width, height }, place = null) {
   const window = place ? { left: inside(place.left - AROUND, width), top: inside(place.top - AROUND, height), right: inside(place.right + AROUND, width), bottom: inside(place.bottom + AROUND, height) }
-    : { left: 0, top: 0, right: width, bottom: height };
-  const rows = Math.min(height, window.bottom + MARGIN);
+    : { left: 0, top: 0, right: width, bottom: Math.round(height * FREE) };
+  const rows = place ? Math.min(height, window.bottom + MARGIN) : height;
   return { size: { width, height: rows }, window, place, cut: rows < height, whole: width * height };
 }
 
@@ -106,6 +110,7 @@ export function fastParts(now, others, size) {
 const HALF = 48; // of the 97 pixels wide window a fault is counted in
 const SHORT = 70; // pixels of outline: with less of it in a window nothing is said about it
 const NOT_WALL = 30; // levels from the wall: surely not the wall. Closer than this nobody can tell a shirt from a shadow on the wall
+const STRIP = Object.freeze({ share: 0.3, most: 45, around: 20, deep: 4 }); // see stripLevel
 const LEAST_WALL = 0.2; // a small window has little wall: a lamp in it would be a big part of it, so this much of the picture counts
 const round = (v) => Math.round(v * 100) / 100;
 
@@ -123,6 +128,19 @@ function outline(edge, size, { left, top, right, bottom }) {
   return places;
 }
 
+/**
+ * From how many levels beside the wall a pixel just outside his outline is a strip cut off him: a third of what he is there
+ * himself. Dark clothes before a light wall have a wide soft edge in the camera's own picture, light ones hardly any.
+ */
+function stripLevel(off, solid, far, size) {
+  const his = marked(off.length, (i) => solid[i] && far[i] > STRIP.deep);
+  const [many, levels] = [sums(his, size), sums(off.map((o, i) => (his[i] ? o : 0)), size)];
+  return (x, y) => {
+    const n = countIn(many, size, x, y, STRIP.around);
+    return n ? Math.min(STRIP.most, Math.max(NOT_WALL, (STRIP.share * countIn(levels, size, x, y, STRIP.around)) / n)) : STRIP.most;
+  };
+}
+
 /** What each pixel is by itself: his (`solid`), surely wall, and what lies near to the wall or to him. */
 function partsOf({ alpha, off, known }, size) {
   const [solid, plain, strange] = [0, 1, 2].map(() => new Uint8Array(alpha.length));
@@ -132,11 +150,12 @@ function partsOf({ alpha, off, known }, size) {
     else if (off[i] > NOT_WALL) strange[i] = 1;
   }
   const wall = opened(plain, size, 3);
-  return { solid, wall, far: depth(solid, size), nearWall: grown(wall, size, 10), nearHim: grown(opened(strange, size, 3), size, 4) };
+  const far = depth(solid, size);
+  return { solid, wall, far, strip: stripLevel(off, solid, far, size), nearWall: grown(wall, size, 10), nearHim: grown(opened(strange, size, 3), size, 4) };
 }
 
 /** Marks every pixel that shows a fault, and counts what was looked at. */
-function marksOf({ alpha, off, known, fast, mixed }, { solid, wall, far, nearWall, nearHim }, { size: { width, height }, window: { left, top, right, bottom } }) {
+function marksOf({ alpha, off, known, fast, mixed }, { solid, wall, far, strip, nearWall, nearHim }, { size: { width, height }, window: { left, top, right, bottom } }) {
   const mask = Object.fromEntries(['edge', 'rim', 'eaten', 'seeThrough', 'halo', 'ghost', 'lost', 'left', 'inner', 'alike'].map((name) => [name, new Uint8Array(alpha.length)]));
   const n = { soft: 0, edge: 0, open: 0, strange: 0, beside: 0, seen: 0 };
   for (let y = mixed, i = mixed * width; y < height; y += 1) {
@@ -148,14 +167,16 @@ function marksOf({ alpha, off, known, fast, mixed }, { solid, wall, far, nearWal
       if (counts && !solid[i] && d <= 6) { n.beside += 1; if (seen) n.seen += 1; }
       if (!seen) continue;
       if (a > 20 && wall[i] && !nearHim[i]) mask.ghost[i] = 1;
-      if (a < 26 && o > NOT_WALL && d <= 60) mask.lost[i] = 1; // a pixel cut away is never solid: d is how far from him
+      const smear = fast[(y >> 1) * (width >> 1) + (x >> 1)] === 1; // of a fast hand: the camera itself shows the wall through it
+      const his = a < 26 && o > (smear ? STRIP.most : NOT_WALL); // cut away, so d is how far from him
+      if (his && d <= 60) mask.lost[i] = 1;
       if (a > 229 && o < 9 && d > 3 && d <= 30) mask.left[i] = 1;
       if (d < 1.5) { mask.edge[i] = 1; if (counts) n.edge += 1; }
       if (counts && !solid[i] && d > 60) { n.open += 1; if (o > 25) n.strange += 1; }
       if (a > 229 && o < 14 && d <= 14) mask.rim[i] = 1;
       if (solid[i] && d >= 4 && d <= 14) { mask.inner[i] = 1; if (o >= 14 && o <= NOT_WALL) mask.alike[i] = 1; } // under 14 it is wall that was kept: rim, left
-      if (a < 26 && o > NOT_WALL && d <= 14) mask.eaten[i] = 1;
-      if (a < 26 || fast[(y >> 1) * (width >> 1) + (x >> 1)]) continue; // a smear is half see-through
+      if (his && d <= 14 && o > strip(x, y)) mask.eaten[i] = 1;
+      if (a < 26 || smear) continue;
       if (a < 250 && o > NOT_WALL && !nearWall[i]) mask.seeThrough[i] = 1;
       if (wall[i] && !nearHim[i]) mask.halo[i] = 1;
     }
@@ -183,10 +204,11 @@ function onCopy(off, { size: { width }, place }, mixed) {
 /**
  * Every fault one picture can show in the window of `measured`. `alpha`: his cut-out, 0 to 255; `off`: offWall; `known`: a
  * mask, null when all of the wall is known; `fast`: fastParts. `mixed`: down to this row the picture is a soft copy of the
- * rest (openWall), which is neither him nor his wall: only whether the effect lies on it is looked at. All begin at the top.
+ * rest (openWall), which is neither him nor his wall: only whether the effect lies on it is looked at. `picture`: RGBA, for a
+ * print. All begin at the top.
  */
-export function faultsOf({ alpha, off, known, fast, mixed = 0 }, area) {
-  const { size, whole } = area;
+export function faultsOf({ alpha, off, known, fast, mixed = 0, picture }, area) {
+  const { size, whole, place } = area;
   const window = { ...area.window, top: Math.max(area.window.top, mixed) };
   const parts = partsOf({ alpha, off, known }, size);
   const { mask, n } = marksOf({ alpha, off, known, fast, mixed }, parts, { size, window });
@@ -207,9 +229,10 @@ export function faultsOf({ alpha, off, known, fast, mixed = 0 }, area) {
     lost: pieces(mask.lost, 4),
     left: pieces(mask.left, 5),
     softWidth: round(n.soft / Math.max(SHORT, Math.floor(n.edge / 2))),
-    loose: countOf(loose(parts.solid, size, area.cut), size.width, window),
+    loose: countOf(loose(parts.solid, size, area.cut), size.width, place ? window : { ...window, bottom: size.height }),
     wallOff: round((100 * n.strange) / Math.max(n.open, whole * LEAST_WALL)),
     onCopy: onCopy(off, area, mixed),
+    through: place ? 0 : throughHim(picture, parts, size, window.bottom),
     alike: mostAlike(mask, places, size),
   };
 }

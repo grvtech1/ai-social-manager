@@ -9,7 +9,7 @@ import { runWorker } from './process.js';
 import { unpack } from './store.js';
 import path from 'node:path';
 
-export const CUTOUT_VERSION = 'cutout-v1'; // raise it when the same frames would be cut out in another way
+export const CUTOUT_VERSION = 'cutout-v1'; // raise it when the same frames would be cut out, or measured by the check, in another way
 const SIZE = Object.freeze({ width: 1080, height: 1920 }); // the model reads this size and no other
 const NEED_MB = 2000; // the worker and its FFmpeg need 1.1 GB at their highest point; the rest is for what else is open
 const START_MS = 5 * 60_000; // to the first picture

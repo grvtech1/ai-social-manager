@@ -27,7 +27,7 @@ function bytes(plane) { // a loop: Uint8Array.from takes half a second for a pic
 /** The check of the middle one of up to three pictures in a row, once the picture after it is there. */
 function checkOf([before, now, after], area) {
   const others = [before, after].filter(Boolean).map((p) => p.grey);
-  const row = faultsOf({ alpha: now.alpha, off: now.off, known: now.known, fast: fastParts(now.grey, others, area.size), mixed: now.mixed }, area);
+  const row = faultsOf({ alpha: now.alpha, off: now.off, known: now.known, fast: fastParts(now.grey, others, area.size), mixed: now.mixed, picture: now.picture }, area);
   const all = before?.alpha && after?.alpha;
   return { ...row, ...(all ? trembleOf([before.alpha, now.alpha, after.alpha], [before.grey, now.grey, after.grey], area, now.mixed) : { flicker: null, pop: 0 }) };
 }
@@ -58,6 +58,7 @@ export async function cutRun({ pictures, lead = 0, count, size, place = null, wa
       now.off = offWall(picture, bgr, size, area.size);
       now.known = knownAt(empty, light.shift);
       now.mixed = empty.mixed;
+      if (!place) now.picture = picture;
       const alpha = bytes(await nets.cut(layPicture(src, picture, size), bgr)).fill(0, 0, empty.copied * size.width); // a soft copy of him is not him
       keep(i, alpha);
       now.alpha = alpha.subarray(0, area.size.width * area.size.height);

@@ -13,7 +13,7 @@ export function random(seed) {
   };
 }
 
-const solid = (distance) => Math.min(1, Math.max(0, 0.5 - distance / 1.6)); // a camera's edge: a pixel and a half wide
+const solid = (distance, edge = 1.6) => Math.min(1, Math.max(0, 0.5 - distance / edge)); // a camera's edge: a pixel and a half wide
 const oval = (x, y, rx, ry) => (Math.hypot(x / rx, y / ry) - 1) * Math.min(rx, ry);
 const block = (x, y, w, h) => Math.max(Math.abs(x) - w, Math.abs(y) - h);
 
@@ -27,12 +27,16 @@ function wallAt(x, y, { width, height }) {
   return [[60, 96, 72], [94, 70, 110], [150, 62, 48]].map(([a, b, c], p) => mix(mix(mix(plaster - 6 * p, a, poster), b, shelf), c, thing));
 }
 
+/** A chair beside the lower half of him, which nobody had put there yet when the wall was filmed. */
+const chairAt = (x, y, { width, height }) => solid(block(x - width * 0.79, y - height * 0.87, width * 0.15, height * 0.17));
+const CHAIR = [128, 96, 74];
+
 /** How much of him is at a place, 0 to 1, and what colour he has there. Hair: thin lines out of the top of his head. */
-function himAt(x, y, { width, height }) {
+function himAt(x, y, { width, height }, edge) {
   const [cx, cy, rx, ry] = [width * 0.5, height * 0.3, width * 0.13, height * 0.095];
-  const head = solid(oval(x - cx, y - cy, rx, ry));
-  const neck = solid(block(x - cx, y - height * 0.41, width * 0.05, height * 0.05));
-  const body = solid(oval(x - cx, y - height * 0.8, width * 0.34, height * 0.36));
+  const head = solid(oval(x - cx, y - cy, rx, ry), edge);
+  const neck = solid(block(x - cx, y - height * 0.41, width * 0.05, height * 0.05), edge);
+  const body = solid(oval(x - cx, y - height * 0.8, width * 0.34, height * 0.36), edge);
   const angle = Math.atan2(x - cx, cy - y);
   const line = Math.abs(((angle * 14 + 200.5) % 1) - 0.5) / 14 * Math.hypot(x - cx, y - cy); // to the nearest hair line, in pixels
   const hair = Math.abs(angle) < 1.2 && oval(x - cx, y - cy, rx + 9, ry + 9) < 0 ? Math.min(1, Math.max(0, 1.1 - line)) : 0;
@@ -42,12 +46,12 @@ function himAt(x, y, { width, height }) {
 }
 
 /**
- * One picture. `him`: false = the empty wall. `side`: how far he moved to the right. `camera`: [dx, dy] of the picture.
- * `shirt`: his shirt is this many levels darker than the wall behind it, null: a dark one.
+ * One picture. `him`: false = the empty wall. `chair`: one stands beside him. `side`: how far he moved to the right. `camera`: [dx, dy] of the picture.
+ * `shirt`: his shirt is this many levels darker than the wall behind it, null: a dark one. `edge`: how wide his edge is, in pixels.
  * `zoom`: a punch-in on the middle. `light`: one number per colour; `tilt`: how much brighter the right side is than the left. `noise`: grain, 0 = none.
  * Returns { picture: RGBA, truth: his real cut-out, 0 to 255 }.
  */
-export function draw({ size = SIZE, him = true, side = 0, camera = [0, 0], zoom = 1, shirt = null, light = [1, 1, 1], tilt = 0, noise = 2, seed = 1 } = {}) {
+export function draw({ size = SIZE, him = true, chair = false, side = 0, camera = [0, 0], zoom = 1, shirt = null, edge = 1.6, light = [1, 1, 1], tilt = 0, noise = 2, seed = 1 } = {}) {
   const { width, height } = size;
   const next = random(seed);
   const picture = Buffer.alloc(width * height * 4, 255);
@@ -56,8 +60,9 @@ export function draw({ size = SIZE, him = true, side = 0, camera = [0, 0], zoom 
     for (let x = 0; x < width; x += 1) {
       const i = y * width + x;
       const [u, v] = [(x - width / 2) / zoom + width / 2 - camera[0], (y - height / 2) / zoom + height / 2 - camera[1]];
-      const wall = wallAt(u, v, size);
-      const his = him ? himAt(u - side, v, size) : { share: 0, colour: wall };
+      const seat = chair ? chairAt(u, v, size) : 0;
+      const wall = wallAt(u, v, size).map((c, p) => c + (CHAIR[p] - c) * seat);
+      const his = him ? himAt(u - side, v, size, edge) : { share: 0, colour: wall };
       const [share, colour] = [his.share, his.shirt && shirt !== null ? wall.map((c) => c - shirt) : his.colour];
       truth[i] = Math.round(share * 255);
       const bright = 1 + tilt * (x / width - 0.5);

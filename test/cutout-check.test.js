@@ -18,10 +18,10 @@ const aside = (alpha, by) => alpha.map((_, i) => (i % width >= by ? alpha[i - by
 const boxed = (alpha, [left, top, w, h], value) => alpha.map((v, i) => { const [x, y] = [i % width, Math.floor(i / width)]; return x >= left && x < left + w && y >= top && y < top + h ? value : v; });
 
 const drawn = new Map(); // three pictures in a row and what they say by themselves, drawn once for each way of moving
-function shotsOf(step, shirt = null) {
-  const way = `${step} ${shirt}`;
+function shotsOf(step, shirt, edge, chair) {
+  const way = `${step} ${shirt} ${edge} ${chair}`;
   if (!drawn.has(way)) {
-    const shots = [0, 1, 2].map((k) => draw({ side: k * step, seed: 10 + k, shirt }));
+    const shots = [0, 1, 2].map((k) => draw({ side: k * step, seed: 10 + k, shirt, edge, chair }));
     const greys = shots.map((s) => calm(s.picture, area.size));
     drawn.set(way, shots.map((s, k) => ({ ...s, grey: greys[k], off: offWall(s.picture, wall, SIZE, area.size), fast: fastParts(greys[k], greys.filter((_, j) => Math.abs(j - k) === 1), area.size) })));
   }
@@ -29,11 +29,11 @@ function shotsOf(step, shirt = null) {
 }
 
 /** The numbers of three pictures in a row, each cut out by `cut(truth, k)`, looked at in the window of `at`. */
-function rowsOf(cut, { step = 0, shirt = null, known = null, behind = null, mixed = 0, at = area } = {}) {
-  const shots = shotsOf(step, shirt);
+function rowsOf(cut, { step = 0, shirt = null, edge = 1.6, chair = false, known = null, behind = null, mixed = 0, at = area } = {}) {
+  const shots = shotsOf(step, shirt, edge, chair);
   const alphas = shots.map((s, k) => cut(s.truth, k));
   return shots.map((s, k) => ({
-    ...faultsOf({ alpha: alphas[k], off: behind ? offWall(s.picture, behind, SIZE, area.size) : s.off, known, fast: s.fast, mixed }, at),
+    ...faultsOf({ alpha: alphas[k], off: behind ? offWall(s.picture, behind, SIZE, area.size) : s.off, known, fast: s.fast, mixed, picture: s.picture }, at),
     ...(k === 1 ? trembleOf(alphas, shots.map((x) => x.grey), at, mixed) : { flicker: null, pop: 0 }),
   }));
 }
@@ -72,6 +72,13 @@ test('cut-out check: a light shirt in front of the light wall: what is missing i
   for (const shirt of [25, 18]) assert.equal(judge(rowsOf((truth) => truth, { shirt })).reason, TOO_ALIKE, `${shirt} levels`);
 });
 
+test('cut-out check: dark clothes out of focus: their wide soft edge is not a strip cut off him, a real one is seen', () => {
+  const byTheModel = (alpha) => alpha.map((v) => Math.min(255, Math.max(0, Math.round(127 + 2.5 * (v - 127))))); // its edge is harder than the camera's
+  const verdict = (plant) => judge(rowsOf((truth) => plant(byTheModel(truth)), { edge: 8 }));
+  assert.deepEqual(verdict((alpha) => alpha), { ok: true, over: {}, reason: null });
+  assert.equal(verdict((alpha) => resized(alpha, shrunk, 2)).reason, NOT_CLEAN);
+});
+
 test('cut-out check: the whole picture counts, and with a place only what lies around it', () => {
   const half = (a) => boxed(a, [0, 420, 180, 220], 0); // the left half of his body is gone
   assert.equal(judge(rowsOf(half)).ok, false, 'a print shows all of him');
@@ -81,6 +88,23 @@ test('cut-out check: the whole picture counts, and with a place only what lies a
   const lamp = (truth, k) => (k === 1 ? boxed(truth, [300, 20, 44, 44], 255) : truth);
   assert.equal(judge(rowsOf(lamp)).ok, false);
   assert.equal(judge(rowsOf(lamp, { at: placed(20, 180, 120, 120) })).ok, true);
+});
+
+test('cut-out check: a print passes with a chair beside him that the empty wall does not show, a cut through him there does not', () => {
+  const chair = (cut) => judge(rowsOf(cut, { chair: true }));
+  assert.deepEqual(chair((truth) => truth), { ok: true, over: {}, reason: null });
+  const broken = { 'a hole': [150, 520, 50, 50, 0], 'one side gone': [0, 420, 120, 220, 0], 'nothing below his chest': [0, 500, 360, 140, 0], 'a piece of wall kept': [6, 470, 60, 90, 255] };
+  for (const [name, [x, y, w, h, value]] of Object.entries(broken)) assert.equal(chair((truth) => boxed(truth, [x, y, w, h], value)).reason, NOT_CLEAN, name);
+  // a word beside the chair would lie half behind it
+  assert.equal(judge(rowsOf((truth) => truth, { chair: true, at: placed(290, 480, 60, 60) })).ok, false);
+});
+
+test('cut-out check: the thin end of a smeared hand is not a piece of him gone, a hand that is gone is', () => {
+  const [shot] = shotsOf(0, null, 1.6, false);
+  const beside = (i) => i % width >= 232 && i % width < 262 && i >= 215 * width && i < 245 * width;
+  const lost = (levels, moves) => faultsOf({ ...shot, alpha: shot.truth, known: null, off: shot.off.map((v, i) => (beside(i) ? levels : v)), fast: shot.fast.map(() => moves) }, area).lost;
+  assert.equal(lost(40, 1), 0);
+  assert.ok(lost(40, 0) > LIMITS.lost && lost(80, 1) > LIMITS.lost, `${lost(40, 0)} ${lost(80, 1)}`);
 });
 
 test('cut-out check: a hand that is held up belongs to him, also when the arm to it is below the window', () => {
@@ -97,7 +121,7 @@ test('cut-out check: a place is taken on a grid, and one that cannot be read is 
   assert.deepEqual(placeOf(SIZE, { x: 75, y: 61, width: 100, height: 50 }), placeOf(SIZE, { x: 70, y: 65, width: 100, height: 40 }));
   assert.deepEqual(placeOf(SIZE, { x: -40, y: 600, width: 900, height: 900 }), { left: 0, top: 600, right: 360, bottom: 640 });
   for (const box of [null, undefined, {}, { x: 1, y: 2, width: 3 }, { x: 0, y: 0, width: NaN, height: 5 }]) assert.equal(placeOf(SIZE, box), null);
-  assert.deepEqual(measured(SIZE).window, { left: 0, top: 0, right: 360, bottom: 640 });
+  assert.deepEqual([measured(SIZE).size, measured(SIZE).place], [SIZE, null]);
 });
 
 test('cut-out check: the soft copy above his picture is not judged, only an effect on it where he shows', () => {
