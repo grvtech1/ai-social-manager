@@ -7,6 +7,10 @@ import { icon } from '../../ui/icons.js';
 import { stageTrackView } from '../post/post.view.js';
 import { sceneView, sheetView, scenePictureView, lengthStep } from './plan.scene.view.js';
 import { againView, askBox, toolsView } from './plan.tools.view.js';
+import { quickOf, quickView } from './quick.view.js';
+import { sayOf } from './say.model.js';
+import { sayView } from './say.view.js';
+import { watchButtonView } from './watch.view.js';
 
 export { lengthStep, scenePictureView };
 
@@ -23,7 +27,7 @@ export const planErrorView = (problem) => html`<div class="board-state" role="al
 
 const stampView = (model) => (model.state === 'approved' ? html`<p class="pl-stamp"><b>${W.approved}</b>${model.approvedOn ? html` <span>${model.approvedOn}</span>` : null}</p>` : null);
 
-const headView = (model, ui) => html`<section class="pl-head"><div class="pl-htext"><h2>${PLAN.title}</h2><p class="pl-note">${model.note}</p>${model.warn ? html`<p class="pl-said attention">${model.warn}</p>` : null}${ui.said?.text ? html`<p class="pl-said ${ui.said.tone}">${ui.said.text}</p>` : null}${againView(model, ui)}</div>${stampView(model)}</section>`;
+const headView = (model, ui) => html`<section class="pl-head"><div class="pl-htext"><div class="pw-start"><h2>${PLAN.title}</h2>${watchButtonView(ui.film)}</div><p class="pl-note">${model.note}</p>${model.warn ? html`<p class="pl-said attention">${model.warn}</p>` : null}${ui.said?.text ? html`<p class="pl-said ${ui.said.tone}">${ui.said.text}</p>` : null}${againView(model, ui)}</div>${stampView(model)}</section>`;
 
 /** The three-second check of scene 1: a ruled slip, one line per check, what to change under a line that needs it. */
 export function checkView(first) {
@@ -35,21 +39,24 @@ const printOpts = (ui, s) => ({ open: ui.open === s.id, lang: ui.lang, busy: ui.
 const openSheet = (model, ui, s) => (s && ui.open === s.id ? sheetView(s, { lang: ui.lang, tools: toolsView(s, model, ui) }) : null);
 const restView = (rest, ui, sheet) => (rest.length ? html`<section class="pl-rest" aria-labelledby="pl-rest-h"><h3 id="pl-rest-h">${W.others}</h3><ol class="pl-strip">${rest.map((s) => html`${sceneView(s, printOpts(ui, s))}${sheet(s)}`)}</ol></section>` : null);
 
+const boxView = (model, ui) => (ui.say ? sayView(model, ui, sayOf(ui.chat)) : null);
+const quickSlip = (model, ui) => quickView(quickOf(ui.voice, ui.quickVideo), { canMake: model.tools.on, busy: ui.busy, error: ui.quick?.error });
+
 /** One column (narrow): the check under scene 1, and the open scene's sheet right after its own print. */
 function boardView(model, ui) {
   const [first, ...rest] = model.scenes;
   if (!first) return null;
   const firstSheet = openSheet(model, ui, first);
   return html`<div class="pl-open"><ol class="pl-one">${sceneView(first, { ...printOpts(ui, first), first: true })}</ol>${checkView(model.first)}${firstSheet ? html`<ol class="pl-one wide">${firstSheet}</ol>` : null}</div>
-${restView(rest, ui, (s) => openSheet(model, ui, s))}`;
+${restView(rest, ui, (s) => openSheet(model, ui, s))}${boxView(model, ui)}${quickSlip(model, ui)}`;
 }
 
 /** Two columns (wide): every print on the left; on the right the check or the open scene, with the main button under it. */
 function deskView(model, ui) {
   const [first, ...rest] = model.scenes;
   const open = openSheet(model, ui, model.scenes.find((s) => s.id === ui.open));
-  return html`<div class="pl-main">${headView(model, ui)}<div class="pl-board"><ol class="pl-one">${sceneView(first, { ...printOpts(ui, first), first: true })}</ol>${restView(rest, ui, () => null)}</div></div>
-<aside class="pl-side"><div class="pl-panel">${open ? html`<ol class="pl-one">${open}</ol>` : checkView(model.first)}</div>${dockView(model, ui)}</aside>`;
+  return html`<div class="pl-main">${headView(model, ui)}<div class="pl-board"><ol class="pl-one">${sceneView(first, { ...printOpts(ui, first), first: true })}</ol>${restView(rest, ui, () => null)}</div>${quickSlip(model, ui)}</div>
+<aside class="pl-side"><div class="pl-panel">${open ? html`<ol class="pl-one">${open}</ol>` : checkView(model.first)}</div>${dockView(model, ui)}${open ? null : boxView(model, ui)}</aside>`;
 }
 
 /** True when a yes on the main button starts something, so the line above it says what. */
@@ -76,7 +83,8 @@ function dockView(model, ui) {
 
 /**
  * The page under the top line. ui = { id, lang, wide (two columns), open (scene id), ask ({ kind: 'approve'|'again'|'out', busy }, the open
- * question), busy, said ({ tone, text } of the last answer), drafts (scene id -> typed card words) }.
+ * question), busy, said ({ tone, text } of the last answer), drafts (scene id -> typed card words), film (watch.model.js filmOf, or null),
+ * say ({ text, sent, error } of the box), chat (his last order), voice, quickVideo (GET preview), quick ({ error }) }.
  */
 export function planBodyView(model, ui) {
   if (ui.wide && model.scenes.length) return html`<div class="pl-body pl-two" data-state="${model.state}">${deskView(model, ui)}</div>`;

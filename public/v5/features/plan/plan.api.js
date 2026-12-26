@@ -20,6 +20,11 @@ export const planApi = (api) => Object.freeze({
   card: (id, body) => api('POST', `/api/content/${enc(id)}/clips/motion`, body),
   move: (id, sceneId, dir, versionId) => api('POST', `/api/content/${enc(id)}/points/${enc(sceneId)}/move`, { dir, versionId }),
   takeOut: (id, sceneId, versionId) => api('DELETE', `/api/content/${enc(id)}/points/${enc(sceneId)}`, { versionId }),
+  // His order in words: a job, one at a time per video; what became of it is `chat` in read().
+  say: (id, text) => api('POST', `/api/content/${enc(id)}/chat`, { text }),
+  // The quick video, a small picture made on this laptop (a job; it changes no version): { allowed, preview, job }.
+  quick: (id) => api('GET', `/api/content/${enc(id)}/preview`),
+  makeQuick: (id) => api('POST', `/api/content/${enc(id)}/preview`, {}),
   approve: (id, versionId) => (typeof versionId === 'string' && versionId
     ? api('POST', `/api/content/${enc(id)}/storyboard/approve`, { versionId })
     : Promise.reject(new TypeError('Approve needs the version the screen showed'))),
