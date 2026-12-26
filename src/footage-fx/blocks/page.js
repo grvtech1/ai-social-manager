@@ -98,10 +98,6 @@ function paperLightness(source, box, canvas) {
   return light.sort((a, b) => a - b)[Math.floor(light.length * 0.8)];
 }
 
-/**
- * The two pictures of a page close-up, drawn once: the passage's pieces on white, and the whole page made soft.
- * canvas(w, h): a new 2D context. `detail`: canvas px per sheet px.
- */
 /** The passage set on white paper of its own, at `detail` canvas px to the sheet's px: { sheet (a 2D context), whiten }. */
 export function printPassage(source, page, { canvas, detail }) {
   const light = paperLightness(source, page.passage, canvas);
@@ -124,6 +120,10 @@ export function printPassage(source, page, { canvas, detail }) {
   return { sheet, whiten };
 }
 
+/**
+ * The two pictures of a page close-up, drawn once: the passage's pieces on white, and the whole page made soft.
+ * canvas(w, h): a new 2D context. `detail`: canvas px per sheet px.
+ */
 export function paintPage(source, page, { canvas, detail }) {
   const { sheet, whiten } = printPassage(source, page, { canvas, detail });
   const { y, h, size } = behind(page);

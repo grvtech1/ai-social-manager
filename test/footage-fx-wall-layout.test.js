@@ -2,7 +2,7 @@
 import './helpers.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { depth, hidden, roughCutOut } from '../src/footage-fx/core/outline.js';
+import { depth, hidden } from '../src/footage-fx/core/outline.js';
 import { LETTERS, ON_WALL, laySheet, layWords } from '../src/footage-fx/core/wall-layout.js';
 import { pageLayout } from '../src/footage-fx/core/page-layout.js';
 import { HIM } from './footage-fx-behind.js';
@@ -30,15 +30,6 @@ test('outline: inside is him, above his head and beside his neck is the wall', (
   assert.ok(depth(HIM, 150, 1500) > 0, 'his shoulders');
   assert.equal(hidden(HIM, { x: 0, y: 0, w: 100, h: 100 }), 0);
   assert.equal(hidden(HIM, { x: 500, y: 760, w: 80, h: 80 }), 1);
-});
-
-test('outline: the rough cut-out is solid inside, soft at its edge and clear outside', () => {
-  const made = roughCutOut(HIM, 270, 480);
-  const at = (x, y) => made[Math.floor(y / 4) * 270 + Math.floor(x / 4)];
-  assert.equal(made.length, 270 * 480);
-  assert.equal(at(540, 800), 255);
-  assert.equal(at(100, 400), 0);
-  assert.ok(made.some((v) => v > 20 && v < 235), 'a soft edge');
 });
 
 test('a word is printed large, his head in front of its lower part, every letter at most a quarter behind him', () => {

@@ -116,10 +116,8 @@ test('drawn: a word on the wall comes on behind him; inside him and away from it
   const [begun, one, both, last] = seen.map((f) => f.changed);
   assert.ok(begun < one && one < both, `it comes on word by word: ${seen.map((f) => f.changed)}`);
   assert.ok(last > 1500, `the letters are large: ${last} px`);
-  const rough = await drawn(page, part, [part.frames - 1], { lettering: font(), cut: false });
-  assert.ok(rough[0].changed > 1000, 'the live picture draws it too, with a rough shape of him');
-  const [before] = await drawn(page, part, [0], { lettering: font(), cut: false });
-  assert.ok(before.moved <= 1, `no shadow of a guessed shape before a word is up: ${before.moved}`);
+  const [without] = await drawn(page, part, [part.frames - 1], { lettering: font(), cut: false });
+  assert.ok(without.moved <= 1, `without his picture nothing is drawn behind him: ${without.moved}`);
 });
 
 test('drawn: a page on the wall behind him', { skip: noBrowser, timeout: 150_000 }, async (t) => {

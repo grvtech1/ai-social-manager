@@ -6,9 +6,9 @@ import path from 'node:path';
 import { renderFootageParts } from '../src/media/footage-render.js';
 import { onSharpest, sharpness } from '../src/media/footage-still.js';
 import { planFootage } from '../src/footage-fx/index.js';
-import { roughCutOut } from '../src/footage-fx/core/outline.js';
+import { depth } from '../src/footage-fx/core/outline.js';
 import { anchor, clip, WORDS } from './footage-fx-helpers.js';
-import { HIM } from './footage-fx-behind.js';
+import { HIM, drawnHim } from './footage-fx-behind.js';
 import { dir, ff, H, noBrowser, planes, ROOMY, W } from './footage-render-helpers.js';
 
 const LENGTH = 60;
@@ -21,7 +21,7 @@ const source = () => {
 };
 const effect = (name, params = {}) => ({ id: 'fx1', effect: name, v: 1, anchor: anchor(3), params, by: 'owner' });
 const partOf = (e) => planFootage({ clip: clip({ frames: LENGTH, cuts: [], cutOut: true, him: { boxes: HIM } }), words: WORDS, effects: [e] }).parts[0];
-const HIS = roughCutOut(HIM, W, H);
+const HIS = drawnHim(depth, HIM, W, H);
 const wall = new Uint8Array(W * H * 4).fill(130);
 const himOf = (asked) => async ({ first, count }) => { asked.push([first, count]); return { at: (n) => (n >= first && n < first + count ? HIS : null), wall, width: W, height: H }; };
 const quiet = { stopIfAsked: () => {}, log: () => {} };

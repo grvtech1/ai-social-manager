@@ -1,5 +1,5 @@
 // His outline as a simple shape, from the app's two boxes of him: [his head, everything under his chin]. Used to lay
-// words and pages out behind him, and as the rough stand-in where there is no cut-out yet. Pure, px of 1080 x 1920.
+// words and pages out behind him. Pure, px of 1080 x 1920.
 
 /** How far to the side of his middle he reaches at height y, or 0 above him. */
 function reach([head, below], y) {
@@ -35,25 +35,4 @@ export function hidden(outline, { x, y, w, h }) {
     }
   }
   return inside / (COLUMNS * ROWS);
-}
-
-const SOFT = 24; // px of the rough shape's soft edge
-
-/**
- * The rough cut-out of the live picture while there is no real one: one byte a pixel at width x height, 255 inside the
- * shape, soft at its edge.
- */
-export function roughCutOut(outline, width, height) {
-  const scale = 1080 / width;
-  const made = new Uint8Array(width * height);
-  const centre = outline[0].x + outline[0].w / 2;
-  for (let row = 0; row < height; row += 1) {
-    const wide = reach(outline, (row + 0.5) * scale);
-    if (wide <= 0) continue;
-    for (let column = 0; column < width; column += 1) {
-      const inside = wide - Math.abs((column + 0.5) * scale - centre);
-      if (inside > -SOFT / 2) made[row * width + column] = Math.round(255 * Math.min(1, inside / SOFT + 0.5));
-    }
-  }
-  return made;
 }
