@@ -20,8 +20,12 @@ export async function loadEdit(api, id) {
 
 export const editApi = (api) => {
   const draft = (id, step) => (rev) => api('POST', `/api/content/${enc(id)}/editor/${step}`, { rev });
+  const command = (id, rev, one) => api('POST', `/api/content/${enc(id)}/editor/command`, { rev, command: one });
   return Object.freeze({
-    command: (id, rev, command) => api('POST', `/api/content/${enc(id)}/editor/command`, { rev, command }),
+    command,
+    // One change that is several commands (a cut over two takes): one history step on the server, so one Undo.
+    commands: (id, rev, list) => (list.length === 1 ? command(id, rev, list[0]) : api('POST', `/api/content/${enc(id)}/editor/commands`, { rev, commands: list })),
+    takes: (id) => api('GET', `/api/content/${enc(id)}/takes`),
     undo: (id, rev) => draft(id, 'undo')(rev),
     redo: (id, rev) => draft(id, 'redo')(rev),
     reset: (id, rev) => draft(id, 'reset')(rev),

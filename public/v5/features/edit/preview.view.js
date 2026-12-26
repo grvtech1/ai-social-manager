@@ -16,8 +16,12 @@ export const vplayParts = (playing) => ({ label: playing ? E.pause : E.playVideo
 /** The same for the button that makes the small player large, and small again. */
 export const vzoomParts = (big) => ({ label: big ? E.zoomOut : E.zoomIn, icon: icon(big ? 'smaller' : 'bigger') });
 
-/** { url, poster (a still of the take), playing } -> the player. */
-export function previewView({ url, poster = null, playing = false }) {
+/** { url, poster (a still of the take), playing, wait (roll.route.js rollWait: what stands there instead) } -> the player. */
+export function previewView({ url, poster = null, playing = false, wait = null }) {
+  if (wait) {
+    const again = wait.retry ? html`<button type="button" class="btn sm" data-rollretry>${E.rollTryAgain}</button>` : '';
+    return html`<div class="phone empty rollwait"><p role="status">${wait.text}</p>${wait.note ? html`<p class="sub">${wait.note}</p>` : ''}${again}</div>`;
+  }
   const play = vplayParts(playing);
   const zoom = vzoomParts(false);
   return ownFile(url)

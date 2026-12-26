@@ -30,7 +30,7 @@ const FIRST_CONTROL = Object.freeze({ adjust: '[data-fx-do="play"]', choose: '[d
 /** A selector that finds the same control again after the panel is drawn anew. */
 const keyOf = (el) => (el.tagName === 'SUMMARY' || el.tagName === 'H2' ? el.tagName.toLowerCase() : [...el.attributes].filter((a) => a.name.startsWith('data-')).map((a) => `[${a.name}="${a.value}"]`).join(''));
 
-export function createEffects({ root, api, contentId, state, send, onNotes = () => {}, onOpen = () => {}, signal, win = globalThis, load }) {
+export function createEffects({ root, api, contentId, state, send, onNotes = () => {}, onOpen = () => {}, signal, win = globalThis, load, video }) {
   const $ = (sel) => root.querySelector(sel);
   let ui = CLOSED;
   let local = {}; // values he is moving, not yet answered by the server
@@ -58,7 +58,7 @@ export function createEffects({ root, api, contentId, state, send, onNotes = () 
   /** The words the open library is for, as the draft has them now. */
   const chosen = () => (ui.target ? targetOfItem({ fromWord: ui.target.firstWord, toWord: ui.target.lastWord }) : null);
   const live = createLive({
-    host: () => $('#e-preview .phone'), video: () => $('#e-video'), signal, win, load,
+    host: () => $('#e-preview .phone'), video: video ?? (() => $('#e-video')), signal, win, load,
     outline: createOutlines({ api, contentId, win }), onFound: () => draw(),
     // two tasks, not one long one: the cards first, then the live picture (it compiles the drawing programs)
     onReady: () => { warming = true; cards.warm(

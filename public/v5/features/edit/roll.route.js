@@ -1,0 +1,88 @@
+// The Edit screen's part for a video made of several takes: the player's face (roll.video.js), the preview that is still
+// being made, and a command turned back into the takes' numbers at the click that made it. With one take it hands back
+// the element and the command as they are, and asks nothing.
+import { STRINGS, fmt } from '../../strings/en.js';
+import { takesUsed } from './roll.model.js';
+import { sendable } from './roll.plan.model.js';
+import { createRollVideo } from './roll.video.js';
+
+const E = STRINGS.edit;
+const EVERY = 4000; // ms between looks at a preview that is being made
+const TRIES = 150;
+
+/** What stands where the player is, while there is no preview to play: { text, note?, retry? }; null when there is one. */
+export function rollWait(take) {
+  const roll = take?.roll;
+  if (!roll || roll.state === 'ready') return null;
+  if (roll.state === 'making') return { text: fmt(E.rollMaking, { n: roll.takeIds.length }), note: E.rollMakingNote };
+  return { text: E.rollFailed, retry: true };
+}
+
+/**
+ * calls: editApi; state(): the screen state; select(selector); apply(takes): the screen takes a new takes answer in;
+ * fail(err): says it; signal: ends the looks. -> { bind(element, signal), video(), wire(command), check(), retry() }.
+ */
+export function createRollPart({ calls, id, state, select, apply, fail, signal, timers = globalThis }) {
+  let face = null; // { element, video }
+  let asked = ''; // the set of takes already asked about, so one that the server leaves out is not asked about for ever
+  let looking = false;
+  let timer = null;
+  let left = TRIES;
+  signal.addEventListener('abort', () => timers.clearTimeout(timer), { once: true });
+
+  async function look() {
+    timer = null;
+    if (looking || signal.aborted) return;
+    looking = true;
+    try {
+      const takes = await calls.takes(id);
+      if (!signal.aborted) apply(takes);
+    } catch (err) {
+      if (!signal.aborted) fail(err);
+    } finally {
+      looking = false;
+    }
+    if (!signal.aborted) wait();
+  }
+  /** While the preview is being made, look again. */
+  function wait() {
+    if (timer !== null || looking || left <= 0 || state()?.take?.roll?.state !== 'making') return;
+    left -= 1;
+    timer = timers.setTimeout(look, EVERY);
+  }
+
+  return Object.freeze({
+    /** The element the player is bound to from here on, or its roll face. */
+    bind(element, stop) {
+      let last = state().take.roll;
+      face = last && element ? { element, video: createRollVideo({ video: element, roll: () => { last = state()?.take?.roll ?? last; return last; }, signal: stop }) } : null;
+      return face?.video ?? element;
+    },
+    /** The player as the page reads it: screen time. */
+    video: () => {
+      const element = select('#e-video');
+      return face && face.element === element ? face.video : element;
+    },
+    /** The command for the server, as a list; throws what cannot be done on a video of several takes. */
+    wire(command) {
+      const s = state();
+      return s.take?.roll ? sendable(command, s.take.roll, s.plan) : [command];
+    },
+    /** After the draft or the screen changed: ask for the takes again when the video now uses one the preview lacks. */
+    check() {
+      const s = state();
+      const used = takesUsed(s?.plan);
+      if (used.length < 2) return;
+      const held = new Set((s.raw.takes?.roll?.takes ?? []).map((t) => t.id));
+      const key = [...used].sort().join(' ');
+      if (used.some((takeId) => !held.has(takeId)) && asked !== key) {
+        asked = key;
+        look();
+      } else wait();
+    },
+    retry() {
+      left = TRIES;
+      return look();
+    },
+  });
+}

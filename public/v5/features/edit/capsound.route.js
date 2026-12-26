@@ -8,6 +8,7 @@ import { html } from '../../core/html.js';
 import { focusKey, focusTarget } from './controls.model.js';
 import { captionRows, captionStyle, hideCommand, lineCommand, sizeCommand, slipsOf } from './cap.model.js';
 import { captionCues } from './cap.cues.js';
+import { capRows } from './roll.plan.model.js';
 import { captionsLine, captionsPanel, onScreenView } from './cap.view.js';
 import { captionSpot } from './cap.sample.js';
 import { createCaptionStage, createMeasure } from './cap.stage.js';
@@ -45,10 +46,10 @@ export function createCapSound({ root, api, id, state, change, openSentence, pla
     if (known.doc === doc && known.editor === s.raw.editor) return known;
     const look = captionStyle(s.pkg, settings());
     const heard = s.pkg?.language === 'en' && settings()?.production?.captions?.source === 'spoken';
-    const rows = captionRows(doc, s.raw.editor?.captionLines, { heard });
+    const rows = captionRows(doc, s.captionLines, { heard });
     const spot = captionSpot(s.pkg, settings());
-    const cues = captionCues(doc, rows, look, { clock, width: (text) => measure(text, look.size), room: spot.room });
-    known = { doc, editor: s.raw.editor, look, rows, unused: s.raw.editor?.captionLines?.unused ?? [], cues, spot };
+    const cues = captionCues(doc, s.take?.roll ? capRows(rows, doc, s.take.roll) : rows, look, { clock, width: (text) => measure(text, look.size), room: spot.room });
+    known = { doc, editor: s.raw.editor, look, rows, unused: s.captionLines?.unused ?? [], cues, spot };
     return known;
   }
   const rowAt = (k) => now().rows.find((r) => r.k === k);
@@ -133,7 +134,7 @@ export function createCapSound({ root, api, id, state, change, openSentence, pla
     const { cues, spot } = now();
     const { s, dock: k } = state();
     const cue = cues.find((c) => c.words.length > 1 && c.words[0].k === k) ?? cues.find((c) => c.words.length > 1);
-    return { words: cue?.words.slice(0, 2) ?? [{ text: CS.captions }], spot, measure, still: cue ? `/api/takes/${encodeURIComponent(s.take.id)}/frame?t=${Math.round(cue.from * 10) / 10}` : null };
+    return { words: cue?.words.slice(0, 2) ?? [{ text: CS.captions }], spot, measure, still: cue ? (s.take.frame?.(cue.from) ?? `/api/takes/${encodeURIComponent(s.take.id)}/frame?t=${Math.round(cue.from * 10) / 10}`) : null };
   }
   const sound = createSound({ api, id, state, press, player, redraw: () => draw(), tell, signal, win, hearing });
   const keep = createKeep({ api, state, press, redraw: () => draw(), tell, name: () => $('#e-keep-name')?.value ?? '', focus: (sel) => { panelFocus = sel; }, signal });

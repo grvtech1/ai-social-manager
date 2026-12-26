@@ -30,8 +30,8 @@ function leftOutStretches(doc) {
   return [...cuts, ...unused].filter((s) => Number.isFinite(s.from) && Number.isFinite(s.to));
 }
 
-/** { doc, seconds (the take's length), takeId, peaks (GET .../waveform or null while loading), selected } -> the timeline. */
-export function timelineView({ doc, seconds, takeId, peaks = null, selected = null }) {
+/** { doc, seconds (the take's length), takeId, peaks (GET .../waveform or null while loading), selected, frame (the address of the still at a second) } -> the timeline. */
+export function timelineView({ doc, seconds, takeId, peaks = null, selected = null, frame = (t) => `/api/takes/${encodeURIComponent(takeId)}/frame?t=${t}` }) {
   const len = Number(seconds) > 0 ? Number(seconds) : 0;
   const at = (t) => (len ? (t / len) * 100 : 0);
   const blocks = len ? doc.inserts.map((ins) => {
@@ -39,7 +39,7 @@ export function timelineView({ doc, seconds, takeId, peaks = null, selected = nu
     return html`<svg class="blk ${LOOK_CLASS[ins.look]}${on}" data-ins="${ins.n}" x="${pct(at(ins.from))}" y="0" width="${pct(at(ins.to - ins.from))}" height="100%" role="button" aria-label="${E.looks[ins.look]}"><rect class="bg" x="0" y="0" width="100%" height="100%" rx="6"/><text x="6" y="17">${E.looks[ins.look]}</text></svg>`;
   }) : [];
   const frames = len ? Array.from({ length: FRAMES }, (_, k) => r1(((k + 0.5) * len) / FRAMES)) : [];
-  const strip = frames.map((t) => html`<img src="/api/takes/${encodeURIComponent(takeId)}/frame?t=${t}" alt="" loading="lazy" decoding="async">`);
+  const strip = frames.map((t) => html`<img src="${frame(t)}" alt="" loading="lazy" decoding="async">`);
   const red = len ? leftOutStretches(doc).map((s) => html`<rect class="${s.cls}" x="${pct(at(s.from))}" y="0" width="${pct(at(s.to - s.from))}" height="100%"/>`) : [];
   const wave = bars(peaks);
   const waveBars = wave.map((p, k) => {

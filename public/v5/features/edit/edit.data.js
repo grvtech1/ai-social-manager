@@ -7,6 +7,8 @@ import { mainTakeId, isAiPassEntry } from './doc.model.js';
 import { pauseRules } from './clock.model.js';
 import { mixOf, placeOf, soundOn } from './controls.model.js';
 import { kindOf } from './kind.model.js';
+import { createRoll } from './roll.model.js';
+import { readable, readableEditor, staleIn } from './roll.plan.model.js';
 
 const E = STRINGS.edit;
 const NAMES = STRINGS.post.platform;
@@ -14,6 +16,9 @@ const LIST = new Intl.ListFormat('en', { style: 'long', type: 'conjunction' });
 const OPEN_POSTS = new Set(['pending', 'scheduled', 'uploading', 'scheduled_remote', 'processing_remote', 'needs_reconciliation']);
 
 const freezeAll = (o) => Object.freeze(o);
+
+/** The one take the screen shows for a video of several (roll.model.js): the words in the video's order, one preview file. */
+const rollTake = (roll, stale) => freezeAll({ ...roll.take, url: roll.url, proxyUrl: roll.url, roll, frame: roll.frame, stale });
 
 function takeOf(editor, takes, pkg) {
   const words = Array.isArray(editor?.takes) ? editor.takes : [];
@@ -45,15 +50,19 @@ export function screenState(raw) {
   const item = detail?.item ?? {};
   // A draft made on an older version is behind the video: read the current version (what the list's `editable` checks and
   // what Reset gives him), so the screen opens with the "older version, Reset" band, not the "not split into sentences" page.
-  const pkg = (editor?.stale ? detail?.version?.package : null) ?? editor?.project?.package ?? detail?.version?.package ?? null;
+  const plan = (editor?.stale ? detail?.version?.package : null) ?? editor?.project?.package ?? detail?.version?.package ?? null;
+  // A video of several takes is read as one take, in screen numbers; with one take everything below sees what it always saw.
+  const roll = createRoll({ pkg: plan, takes: editor?.takes ?? [], roll: takes?.roll });
+  const pkg = roll ? readable(plan, roll) : plan;
+  const shown = roll ? readableEditor(editor, roll, plan) : editor;
   const recording = pkg?.generation?.provider === 'recording';
-  const take = takeOf(editor, takes, pkg);
+  const take = roll ? rollTake(roll, staleIn(plan, roll)) : takeOf(editor, takes, pkg);
   const mode = modeOf({ editor, take, pkg, recording });
   const stale = Boolean(editor?.stale);
   // A stale draft's history, changes and undo steps belong to the older version, not to what the screen shows: none of it counts.
   const history = !stale && Array.isArray(editor?.history) ? editor.history : [];
   const versionId = detail?.version?.id ?? item.current_version_id ?? null;
-  const draft = freezeAll({ rev: editor?.rev ?? 0, dirty: !stale && Boolean(editor?.dirty), stale, canUndo: !stale && Boolean(editor?.canUndo), canRedo: !stale && Boolean(editor?.canRedo), history, insertNotes: !stale && Array.isArray(editor?.insertNotes) ? editor.insertNotes : [], effectNotes: !stale && Array.isArray(editor?.effectNotes) ? editor.effectNotes : [], finishedVideo: editor?.bakedWarning === true });
+  const draft = freezeAll({ rev: editor?.rev ?? 0, dirty: !stale && Boolean(editor?.dirty), stale, canUndo: !stale && Boolean(editor?.canUndo), canRedo: !stale && Boolean(editor?.canRedo), history, insertNotes: !stale && Array.isArray(shown?.insertNotes) ? shown.insertNotes : [], effectNotes: !stale && Array.isArray(editor?.effectNotes) ? editor.effectNotes : [], finishedVideo: editor?.bakedWarning === true });
   const post = fromDetail({ detail, accounts: raw.accounts ?? null, settings: raw.settings ?? {}, posts: raw.posts ?? [] });
   // Older AI edits stay in the regular history. Use plain Undo to take one back.
   const aiApplied = aiStillIn(history);
@@ -75,6 +84,8 @@ export function screenState(raw) {
     kind: kindOf({ pkg, hasTake: (editor?.takes ?? []).length > 0, finished: editor?.bakedWarning === true }),
     recording,
     pkg,
+    plan, // as the server holds it (pkg is the same object for one take)
+    captionLines: shown?.captionLines,
     take,
     draft,
     rules: pauseRules(pkg?.takePlan?.pauseScales?.face ?? takes?.pauses?.face),
