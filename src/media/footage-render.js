@@ -13,7 +13,10 @@ import { assertJobActive, jobSignal } from '../core/job-context.js';
 import { sourceFrame } from '../footage-fx/frames.js';
 import { frameReader, partWriter, stillPicture } from './footage-render-frames.js';
 
-const NEED_MB = 3000; // free commit memory before the drawing browser is opened: its peak plus a reserve
+// Free commit memory before the drawing browser is opened. Measured 26 Dec 2026 on a 14 s sample at 1080 x 1920 (page
+// close-up, two marker lines, two zooms, a whip), the browser processes read once a second: at most 788 MB committed.
+// About 500 MB more for the two FFmpeg processes that read and write its frames.
+const NEED_MB = 1300;
 const MEMORY_WAIT_MS = 3 * 60_000;
 const MEMORY_POLL_MS = 11_000; // freeCommitMb keeps its reading for 10 s
 const SOFTWARE_MOMENTS = 12;
