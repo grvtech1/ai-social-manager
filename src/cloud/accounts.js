@@ -194,6 +194,15 @@ export function overBudget(db, settings, owner, opts = {}) {
   return minutesOf(usageByOwner(db, opts), owner) >= budgetMinutes(settings) - RESERVE_MINUTES;
 }
 
+/**
+ * Minutes of this week's GPU that new work may still use on the account a job type runs on: the budget less the used part and less the reserve
+ * (so 0 is exactly where overBudget starts nothing more). null = not known: no token, or an account whose name was never asked.
+ */
+export function minutesLeft({ db, secrets, settings }, role, opts = {}) {
+  const owner = knownOwners(db)[slotFor(settings, secrets, role)?.slot]?.owner;
+  return owner ? Math.max(0, budgetMinutes(settings) - RESERVE_MINUTES - minutesOf(usageByOwner(db, opts), owner)) : null;
+}
+
 /** Operations → Costs: each account slot with its username, the job types it serves and this week's minutes. */
 export function accountsSummary({ db, secrets, settings, now = new Date(), ledgerFile = defaultLedger() }) {
   const usage = usageByOwner(db, { now, ledgerFile });

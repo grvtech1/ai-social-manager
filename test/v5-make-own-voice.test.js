@@ -32,10 +32,10 @@ test('a recording that no longer fits the script says Record it again, with a li
   assert.match(plain(out), new RegExp(OWN.mismatch));
 });
 
-test('an AI voice keeps its old words, and the older-app Fix', () => {
+test('an AI voice keeps its old words, and is made again on this page', () => {
   const out = plain(voiceView(make((m) => { m.voice = { ...m.voice, matches: false }; return m; }), {}));
   assert.match(out, /make the voice again/i);
-  assert.match(out, /older app/);
+  assert.match(out, /Make it again here/);
 });
 
 test('a recording kept without being tied to a script says what to do', () => {

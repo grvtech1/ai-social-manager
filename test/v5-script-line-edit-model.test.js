@@ -73,11 +73,11 @@ test('the question says what a save does to the video and its voice, by the kind
   assert.equal(editConfirm(state({}, 'paid')).why, `${made} The voice of the whole video may be made again with a paid voice service. That costs credits.`);
   assert.equal(
     editConfirm(state({}, 'stored')).why,
-    'This makes a new version. If the saved AI voice no longer matches the new words, the video is not made again yet. To make a new voice, open this video in the older app, choose AI voice video and press Start. That can use cloud time. It also takes your presenter off the video and plans the pictures again, so some may change.',
+    'This makes a new version. If the saved AI voice no longer matches the new words, the video is not made again yet. To make a new voice, open Make, choose "With an AI voice" and press Start. That can use cloud time. It also takes your presenter off the video and plans the pictures again, so some may change.',
   );
   assert.equal(
     editConfirm(state({}, 'animated')).why,
-    'This makes a new version, but the video is not made again yet. The old voice would still be used, so make a new voice first: open this video in the older app, choose AI voice video and press Start. Then press Make animated video. A new voice also takes your presenter off the video and plans the pictures again, so some may change.',
+    'This makes a new version, but the video is not made again yet. The old voice would still be used, so make a new voice first: open Make, choose "With an AI voice" and press Start. A new voice also takes your presenter off the video and plans the pictures again, so some may change.',
   );
   assert.equal(editConfirm(state({}, 'waiting')).why, 'This makes a new version. The video is made once you add what it is waiting for.');
 });

@@ -13,10 +13,10 @@ export const lengthStep = (seconds) => [2.5, 4, 5.5, 7.5].filter((limit) => seco
 // Whole seconds; a very short scene keeps one decimal (1.4 s).
 export const secondsWords = (s) => fmt(s.approx ? W.about : W.secs, { n: s.seconds < 3 ? Math.round(s.seconds * 10) / 10 : Math.round(s.seconds) });
 
-/** The picture of a scene: the captured page itself, or a sketch of this scene (marked, never a made-up photo). */
-export function scenePictureView(scene) {
+/** The picture of a scene: the captured page itself, or a sketch of this scene (marked, never a made-up photo). now = it is on at this moment (Watch the plan): no wait for it. */
+export function scenePictureView(scene, { now = false } = {}) {
   if (scene.kind !== 'page' || !scene.page?.url) return sketchView(scene);
-  const img = html`<img src="${scene.page.url}" alt="${fmt(W.pageAlt, { name: scene.page.name ?? '' })}" loading="lazy">`;
+  const img = html`<img src="${scene.page.url}" alt="${fmt(W.pageAlt, { name: scene.page.name ?? '' })}" ${now ? html` decoding="sync"` : html` loading="lazy"`}>`;
   return scene.split ? halfPageView(scene, img) : html`<span class="pl-pic real">${img}</span>`;
 }
 const flagsView = (flags) => (flags.length ? html`<span class="pl-flags">${flags.map((f) => html`<span class="pl-flag">${f.text}</span>`)}</span>` : null);

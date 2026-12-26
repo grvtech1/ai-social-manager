@@ -9,6 +9,10 @@ import { keptSaid, liveDrafts, planOf, planError } from './plan.model.js';
 import { placeSheet } from './plan.place.js';
 import { planBodyView, planErrorView, planLoadingView, planTopView } from './plan.view.js';
 import { createPlanActions, newPlanWords } from './plan.actions.js';
+import { createSay, NO_SAY } from './say.actions.js';
+import { sayOf } from './say.model.js';
+import { createWatch } from './watch.actions.js';
+import { filmOf } from './watch.model.js';
 
 const POLL_MS = 2500;
 const WIDE = '(min-width: 1000px)'; // two columns: the prints, and beside them the check or the open scene
@@ -22,9 +26,9 @@ export async function mount(view, route) {
   let gone = false;
   let timer = null;
   const wide = window.matchMedia(WIDE);
-  let state = Object.freeze({ answer: null, model: null, video: { title: '', lang: '' }, ui: Object.freeze({ wide: wide.matches, open: null, ask: null, busy: false, said: null, drafts: Object.freeze({}) }) });
+  let state = Object.freeze({ answer: null, model: null, video: { title: '', lang: '' }, ui: Object.freeze({ wide: wide.matches, open: null, ask: null, busy: false, said: null, drafts: Object.freeze({}), say: NO_SAY, quick: Object.freeze({ error: '' }) }), quickVideo: null });
 
-  view.innerHTML = String(html`<div class="wrap pl-page"><div data-slot="top"></div><p class="sr" role="status" aria-live="polite" data-slot="live"></p><div data-slot="body">${planLoadingView()}</div></div>`);
+  view.innerHTML = String(html`<div class="wrap pl-page"><div data-slot="top"></div><p class="sr" role="status" aria-live="polite" data-slot="live"></p><div data-slot="watch" hidden></div><div data-slot="body">${planLoadingView()}</div></div>`);
   const slot = (name) => view.querySelector(`[data-slot="${name}"]`);
   const top = slot('top');
   const body = slot('body');
@@ -32,19 +36,35 @@ export async function mount(view, route) {
   const redraw = createRedraw(body, document);
   const drawTop = () => { top.innerHTML = String(planTopView({ id, ...state.video })); };
 
+  const film = () => filmOf(state.model, state.answer?.voice);
+  const extras = () => ({ film: film(), chat: state.answer?.chat, ai: state.answer?.ai, voice: state.answer?.voice, quickVideo: state.quickVideo });
+  /** Watch the plan: its stage takes the place of the plan, and gives it back (`scene`: he wants to change the scene that was on). */
+  const watch = createWatch({ slot: slot('watch'), hide: body, say: (text) => { live.textContent = text; }, onClose: (scene, quick) => {
+    placeSheet(body);
+    if (!scene) {
+      focus(quick ? 'quick-h' : 'watch');
+      if (quick) body.querySelector('.pw-quick')?.scrollIntoView({ block: 'center' });
+      return;
+    }
+    openScene(scene);
+    if (!state.ui.wide) focus(`scene-${scene}`); // on a phone the sheet stands right after its print
+    body.querySelector('[data-tools]')?.scrollIntoView({ block: 'nearest' });
+  } });
+
   function draw() {
     if (gone || !state.model) return;
     const { model, ui, video } = state;
     // The side column scrolls by itself: a redraw keeps its place while the same scene stays open.
     const at = body.querySelector('.pl-panel')?.scrollTop ?? 0;
     const was = body.querySelector('.pl-panel [data-tools]')?.dataset.tools ?? null;
-    if (redraw(String(planBodyView(model, { ...ui, id, lang: video.lang })))) {
+    if (redraw(String(planBodyView(model, { ...ui, id, lang: video.lang, ...extras() })))) {
       const panel = body.querySelector('.pl-panel');
       if (panel && was === ui.open) panel.scrollTop = at;
       placeSheet(body);
     }
-    const said = ui.said?.text || model.warn || model.note;
-    if (live.textContent !== said) live.textContent = said;
+    const order = ui.say.sent ? sayOf(state.answer.chat)?.text : ''; // what became of the order he sent is read out too
+    const said = ui.said?.text || order || model.warn || model.note;
+    if (live.textContent !== said && !watch.on()) live.textContent = said;
     view.removeAttribute('aria-busy');
   }
   const set = (patch) => { state = Object.freeze({ ...state, ...patch }); };
@@ -61,11 +81,12 @@ export async function mount(view, route) {
     clearTimeout(timer);
     try {
       const answer = await calls.read(id);
+      const quickVideo = answer.voice?.matches ? await calls.quick(id).catch((err) => { console.warn('The quick video could not be read', err); return null; }) : null; // it needs a voice that speaks these words
       if (gone) return false;
       const before = state.model;
       const model = planOf(answer);
       // An old line never stays over a new state, and typed words never come back over another card.
-      set({ answer, model, ui: Object.freeze({ ...state.ui, said: keptSaid(state.ui.said, before, model), drafts: Object.freeze(liveDrafts(state.ui.drafts, model)) }) });
+      set({ answer, model, quickVideo, ui: Object.freeze({ ...state.ui, said: keptSaid(state.ui.said, before, model), drafts: Object.freeze(liveDrafts(state.ui.drafts, model)) }) });
       // A plan that was being made has arrived: say so, and that his own picks stayed.
       if (before?.state === 'making' && !['making', 'failed'].includes(state.model.state) && state.model.ownPicks) set({ ui: Object.freeze({ ...state.ui, said: newPlanWords(state.model.ownPicks) }) });
       draw();
@@ -88,9 +109,17 @@ export async function mount(view, route) {
     timer = setTimeout(() => { if (document.hidden) wait(); else load({ quiet: true }); }, POLL_MS);
   }
 
-  const actions = createPlanActions({ id, calls, load, setUi, focus, get: () => state, gone: () => gone });
+  const parts = { id, calls, load, setUi, focus, get: () => state, gone: () => gone };
+  const actions = createPlanActions(parts);
+  const say = createSay(parts);
 
   view.addEventListener('click', (ev) => {
+    if (watch.click(ev) || say.click(ev)) return;
+    if (ev.target.closest('[data-watch="open"]')) {
+      body.querySelector('.pw-film')?.pause(); // the plan goes out of sight: never two sounds
+      watch.open(film(), { lang: state.video.lang, canChange: state.model.tools.on, canQuick: body.querySelector('.pw-quick') !== null });
+      return;
+    }
     const print = ev.target.closest('[data-scene]');
     if (print) {
       openScene(state.ui.open === print.dataset.scene ? null : print.dataset.scene);
@@ -110,6 +139,7 @@ export async function mount(view, route) {
   }, { signal: stop.signal });
   // His typing on a card is kept while the page redraws (a refused or lost save must not lose it).
   view.addEventListener('input', (ev) => {
+    if (ev.target.matches('[data-say]')) { set({ ui: Object.freeze({ ...state.ui, say: Object.freeze({ ...state.ui.say, text: ev.target.value }) }) }); return; }
     const box = ev.target.closest('input[data-word]');
     if (!box) return;
     const scene = box.dataset.word;
@@ -118,8 +148,9 @@ export async function mount(view, route) {
     set({ ui: Object.freeze({ ...state.ui, drafts }) }); // no redraw: the box already shows it
   }, { signal: stop.signal });
   view.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Enter' && !ev.shiftKey && !ev.isComposing && ev.target.matches?.('[data-say]')) { ev.preventDefault(); say.submit(); return; }
     if (ev.key === 'Enter' && ev.target.matches?.('input[data-word]')) { body.querySelector('[data-tool="save"]')?.click(); return; }
-    if (ev.key !== 'Escape' || !state.model) return;
+    if (ev.key !== 'Escape' || !state.model || watch.on()) return;
     if (state.ui.ask) { actions.cancel(); return; }
     if (state.ui.open) {
       const was = state.ui.open;
@@ -138,5 +169,5 @@ export async function mount(view, route) {
     draw();
   }).catch((err) => console.warn('The name of the video could not be read', err));
   await load();
-  return () => { gone = true; clearTimeout(timer); stop.abort(); };
+  return () => { gone = true; clearTimeout(timer); watch.dispose(); stop.abort(); };
 }

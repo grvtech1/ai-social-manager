@@ -1,0 +1,98 @@
+/* Watch the plan (#/plan/<id>, features/plan/watch.view.js): the print of the scene that is on, large on the desk, with the words said on a strip of
+   paper over it, where the captions of a video are; beside it the contact sheet with every scene. The desk stays still: only the print is laid
+   down and the words change. No style attributes. */
+.pw-start { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; }
+
+.pw { display: grid; grid-template-columns: minmax(0, 1fr) clamp(424px, 38vw, 484px); gap: 24px 48px; align-items: start; padding-bottom: 24px; }
+.pw-desk { position: relative; display: grid; justify-items: center; padding: 20px 0 8px; }
+
+/* the print: a white edge, a strip of tape, and the next prints under it while there are more */
+.pw-stack { position: relative; aspect-ratio: 9 / 16; height: clamp(400px, calc(100vh - 200px), 700px); }
+.pw-print { position: relative; height: 100%; padding: 10px; background: var(--card); box-shadow: var(--sh); rotate: -.5deg; animation: pw-lay .24s var(--ease); }
+.pw-print.odd { rotate: .6deg; }
+.pw-print::before { content: ''; position: absolute; z-index: 2; left: calc(50% - 56px); top: -14px; width: 112px; height: 28px; background: rgba(236,219,150,.82); box-shadow: 0 1px 2px rgba(60,42,14,.25); transform: rotate(-2.5deg); }
+.pw-under { position: absolute; inset: 0; background: var(--card); box-shadow: var(--sh-flat); transform: translate(7px, 5px) rotate(1.6deg); }
+.pw-print .pl-pic { height: 100%; }
+@keyframes pw-lay { from { opacity: 0; transform: translate(26px, 10px) rotate(1.4deg); } }
+
+/* a sketch is read from where he sits: its words grow with the print */
+.pw-print .sk-card { gap: 14px; padding: 18px; }
+.pw-print .sk-card > span { font-size: 20px; }
+.pw-print .sk-card > .sk-big { font-size: 62px; }
+.pw-print .sk-card > .sk-head { font-size: 32px; line-height: 1.15; }
+.pw-print .sk-card > .sk-quote { font-size: 28px; }
+.pw-print .sk-card > .sk-line { padding-bottom: 8px; }
+.pw-print .pl-mark { font-size: 20px; }
+
+/* the words that are said */
+.pw-words { position: absolute; z-index: 3; left: 50%; bottom: 13%; translate: -50% 0; rotate: -.7deg; width: max-content; max-width: min(620px, 100%); padding: 9px 22px 12px; background: var(--card); box-shadow: var(--sh); font-size: 32px; font-weight: 900; letter-spacing: -.02em; line-height: 1.2; text-align: center; text-wrap: balance; overflow-wrap: anywhere; }
+.pw-words.whole { font-size: 22px; line-height: 1.3; }
+.pw-words:empty { display: none; }
+
+.pw-side { display: grid; gap: 16px; padding-top: 14px; }
+.pw-head h2 { width: fit-content; max-width: 100%; padding: 3px 14px 6px; background: var(--card); box-shadow: var(--sh-flat); transform: rotate(-.5deg); transform-origin: 0 100%; font-size: 30px; font-weight: 900; letter-spacing: -.03em; line-height: 1.15; }
+.pw-about { margin-top: 12px; color: var(--ink2); }
+.pw-ctl { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; }
+.pw-main { min-width: 152px; min-height: var(--ctl-main); }
+.pw-time { font-family: Mono, ui-monospace, monospace; font-size: 18px; font-weight: 700; }
+.pw-now { font-weight: 700; }
+
+/* the contact sheet: every scene small, the one that is on in an ink frame, a line under each that fills while it plays */
+.pw-sheet { position: relative; display: flex; flex-wrap: wrap; gap: 18px 14px; padding: 18px 18px 14px; background: var(--card); box-shadow: var(--sh-flat); list-style: none; }
+.pw-small { position: relative; display: block; width: 63px; }
+.pw-thumb { display: block; width: 63px; height: 112px; overflow: hidden; background: var(--paper); }
+.pw-mini { display: block; width: 315px; height: 560px; transform: scale(.2); transform-origin: 0 0; }
+.pw-mini .pl-pic { height: 560px; }
+.pw-mini .sk-card { gap: 16px; padding: 20px; }
+.pw-mini .sk-card > span { font-size: 26px; }
+.pw-mini .sk-card > .sk-big { font-size: 80px; }
+.pw-mini .sk-card > .sk-head { font-size: 44px; }
+.pw-mini .sk-card > .sk-quote { font-size: 44px; }
+.pw-mini .pl-mark { display: none; }
+.pw-small[aria-current="true"] .pw-thumb { box-shadow: 0 0 0 3px var(--ink); }
+.pw-n { position: absolute; left: -7px; top: -8px; min-width: 24px; height: 24px; padding: 0 5px; display: grid; place-items: center; border: 1.5px solid var(--ink); border-radius: var(--r); background: var(--card); font-size: 12px; font-weight: 900; }
+.pw-small[aria-current="true"] .pw-n { background: var(--yellow); }
+.pw-bar { display: block; width: 100%; height: 4px; margin-top: 7px; background: var(--well); }
+.pw-seen { fill: var(--ink); }
+.pw-foot { display: flex; flex-wrap: wrap; gap: 10px; }
+.pw-keys { font-size: var(--fs-help); color: var(--muted); }
+
+/* the plan itself: the box for what he wants changed (under the main button), and the quick video (a slip under the scenes) */
+.pw-say, .pw-quick { background: var(--card); box-shadow: var(--sh-flat); }
+.pw-say { flex: none; display: grid; gap: 8px; margin: 0 6px 6px 4px; padding: 12px 14px 14px; }
+.pw-say h3, .pw-quick h3 { font-size: var(--fs-body); font-weight: 900; }
+.pw-line { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; align-items: end; }
+.pw-line textarea { min-width: 0; min-height: 56px; padding: 6px 10px; border: 1.5px solid var(--ctl-line); border-radius: var(--r-ctl); background: var(--card); font-size: var(--fs-body); line-height: 1.35; resize: vertical; }
+.pw-line textarea::placeholder { color: var(--muted); opacity: 1; }
+.pw-line textarea:read-only { background: var(--well); }
+.pw-told { font-weight: 700; overflow-wrap: anywhere; }
+.pw-told.bad { color: var(--warn-ink); }
+.pw-quote { color: var(--ink2); overflow-wrap: anywhere; }
+.pw-help { font-size: var(--fs-help); color: var(--muted); }
+.pw-help b { color: var(--ink); }
+.pw-quick { display: flex; flex-wrap: wrap; align-items: center; gap: 18px 24px; margin-top: 30px; padding: 16px 18px 18px; }
+.pw-film { flex: none; width: 216px; aspect-ratio: 9 / 16; background: var(--well); }
+.pw-qtext { flex: 1 1 260px; display: grid; gap: 10px; justify-items: start; }
+
+@media (max-width: 999px) {
+  .pw-say { margin: 26px 0 0; }
+  [data-slot="watch"] { scroll-margin-top: 14px; }
+  .pw { display: flex; flex-direction: column; align-items: stretch; gap: 14px; }
+  .pw-side { display: contents; }
+  .pw-head { order: -1; }
+  .pw-head h2 { font-size: 24px; }
+  .pw-about { margin-top: 8px; font-size: var(--fs-help); }
+  .pw-desk { padding-top: 14px; }
+  .pw-stack { height: clamp(330px, calc(100svh - 450px), 640px); }
+  .pw-ctl { gap: 12px; }
+  .pw-time { font-size: 16px; }
+  .pw-print .sk-card > span { font-size: 15px; }
+  .pw-print .sk-card > .sk-big { font-size: 46px; }
+  .pw-print .sk-card > .sk-head { font-size: 23px; }
+  .pw-print .sk-card > .sk-quote { font-size: 23px; }
+  .pw-words { font-size: 24px; padding: 7px 14px 9px; }
+  .pw-words.whole { font-size: 18px; }
+  .pw-sheet { flex-wrap: nowrap; gap: 14px; overflow-x: auto; }
+  .pw-sheet li { flex: none; }
+  .pw-keys { display: none; }
+}

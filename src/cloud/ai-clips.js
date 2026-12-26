@@ -130,6 +130,21 @@ export function publicRun(run) {
   };
 }
 
+/** About how many Kaggle minutes a run with a clip for each of these lines takes: one setup, then the clips. */
+export const clipsMinutes = (engine, scenes, pkg, settings) => estimateMinutes(engine, scenes.map((scene) => clipPlan({ scene, pkg, settings, engine })));
+
+const factIds = (pkg) => new Set((pkg?.claims ?? []).filter((c) => c.type !== 'advice').map((c) => c.id));
+
+/**
+ * Before the picture plan: the lines that could take a clip (the plan may still give some of them another picture, so this is the most there can be)
+ * and the minutes that would take with each model: { lines, minutes: { <model>: n } }.
+ */
+export function clipCosts(pkg, settings) {
+  const facts = factIds(pkg);
+  const lines = (pkg?.scenes ?? []).filter((scene, index) => SUGGESTED_ROLES.has(scene.role) && !blockedReason(scene, index, { preview: true }) && !(scene.claimIds ?? []).some((id) => facts.has(id)));
+  return { lines: lines.length, minutes: Object.fromEntries(Object.values(ENGINES).map((e) => [e.key, clipsMinutes(e, lines, pkg, settings)])) };
+}
+
 /**
  * Studio → AI clips: every point with whether it may take a clip (and why not), the suggested ones, the shot written
  * with the script (if any), where the clip plays, its size, length and GPU time; the model; this video's runs.
@@ -138,7 +153,7 @@ export function aiClipChoices(db, settings, contentId) {
   const item = getItem(db, contentId);
   const pkg = currentVersion(db, contentId)?.package ?? null;
   const engine = engineOf(settings.aiClips.engine);
-  const sourced = new Set((pkg?.claims ?? []).filter((c) => c.type !== 'advice').map((c) => c.id));
+  const sourced = factIds(pkg);
   const points = (pkg?.scenes ?? []).map((scene, index) => {
     const blocked = blockedReason(scene, index);
     // A sourced fact said over an AI clip shows no source on screen (QC facts.onscreen): not suggested there.

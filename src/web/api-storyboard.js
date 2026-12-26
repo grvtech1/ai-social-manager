@@ -9,6 +9,8 @@ import { planView, visualWords } from '../content/storyboard-view.js';
 import { assertPlanSeen, PLAN_WAIT } from '../content/plan-approval.js';
 import { finishedReelOf } from '../content/finished-reel.js';
 import { isWorking, WORKING_NOW } from '../content/working.js';
+import { minutesLeft } from '../cloud/accounts.js';
+import { clipsMinutes } from '../cloud/ai-clips.js';
 import { engineOf } from '../cloud/ai-clips-rules.js';
 import { voiceOf } from '../looks/make-voice.js';
 import { evidenceByIds } from '../research/evidence.js';
@@ -85,13 +87,15 @@ const startsRuns = (db, settings, id, pkg) => Boolean(pkg?.fullAi && (pkg.fullAi
 const PHONE_REFUSED = 'This video needs a new voice or AI clips. Approve it on the laptop.';
 
 /** What approving does for this video (approval-step.js's one rule) and the facts its words need: the step, the AI clips it would ask for, the voice it would make first. */
-function approvalView(db, settings, id, pkg) {
+function approvalView({ db, secrets, settings }, id, pkg) {
   if (!pkg.fullAi) return { step: 'render', clips: null, newVoice: null, waits: null };
   const facts = stepFacts(db, settings, id, pkg);
   const engine = facts.clipsOn ? engineOf(pkg.fullAi.aiClipsEngine) : null;
+  const asked = new Set(facts.wanted.map((p) => p.sceneId));
   return {
     step: nextStep(facts),
-    clips: engine ? { engine: engine.key, label: engine.label, count: facts.wanted.length, without: facts.without, haveClips: facts.haveClips, askedBefore: facts.askedBefore, stuck: facts.stuck } : null,
+    clips: engine ? { engine: engine.key, label: engine.label, count: facts.wanted.length, without: facts.without, haveClips: facts.haveClips, askedBefore: facts.askedBefore, stuck: facts.stuck,
+      minutes: clipsMinutes(engine, pkg.scenes.filter((s) => asked.has(s.id)), pkg, settings), left: minutesLeft({ db, secrets, settings }, 'clips') } : null,
     newVoice: facts.voiceEngine ? { engine: facts.voiceEngine, leavesPc: facts.voiceEngine !== 'zonos' } : null,
     waits: waitWord(facts),
   };
@@ -110,9 +114,10 @@ export function registerStoryboard(router, ctx) {
     const settings = getSettings();
     const version = versionOf(id);
     const pkg = version.package;
+    const voice = voiceOf(db, paths.data, id, pkg);
     const view = planView({
-      pkg, versionId: version.id, voice: voiceOf(db, paths.data, id, pkg), wordsPerSecond: settings.production.wordsPerSecond,
-      ...approvalView(db, settings, id, pkg), waitsFor: waitingFor(db, settings, id, pkg), blocked: startsRuns(db, settings, id, pkg) ? runGoing(db, id, pkg) : null,
+      pkg, versionId: version.id, voice, wordsPerSecond: settings.production.wordsPerSecond,
+      ...approvalView({ db, secrets, settings }, id, pkg), waitsFor: waitingFor(db, settings, id, pkg), blocked: startsRuns(db, settings, id, pkg) ? runGoing(db, id, pkg) : null,
     });
     const { scenes, versionId, ...plan } = view;
     const state = getItem(db, id).state;
@@ -126,6 +131,8 @@ export function registerStoryboard(router, ctx) {
       points: pkg.scenes.map((s, i) => ({ ...pointView(db, pkg, s, i), ...scenes[i] })),
       // The plan as the picture-plan screen needs it: approval state, total seconds, the check of scene 1, what approving starts.
       plan,
+      // The voice of these words, to play the plan with: its file only while it speaks them (matches: null = no voice yet).
+      voice: { url: voice.audioUrl, matches: voice.matches },
       video: { locked: LOCKED.has(state) ? state : null, working: isWorking(db, id), finished: Boolean(finishedReelOf(db, version.id)), aiVoice: Boolean(pkg.fullAi), reason: reasonOf(db, getItem(db, id)) },
       // His screen recordings of this video: a scene can show one of them.
       recordings: db.all("SELECT id AS assetId, original_name AS name FROM assets WHERE content_id = ? AND kind = 'screen_recording' ORDER BY created_at DESC LIMIT 20", id),
@@ -215,15 +222,15 @@ export function registerStoryboard(router, ctx) {
 
   // The quick look: a fast 540×960 preview of the current version, made on this PC.
   router.post('/api/content/:id/preview', (req, res, { id }) => {
-    script(id);
-    previewAllowed(getSettings());
+    previewAllowed(getSettings(), script(id)); // the voice of this video, as the job looks at it: a paid one is refused here, not after the wait
     ok(res, enqueue(db, { type: 'content.preview', payload: { contentId: id }, idempotencyKey: `preview:${id}`, allowRepeat: true, maxAttempts: 1, priority: 5 }), 202);
   });
   router.get('/api/content/:id/preview', (req, res, { id }) => {
     const version = currentVersion(db, id);
     const p = latestPreview(db, id, version?.id ?? null);
     const job = db.get("SELECT status, last_error, finished_at, created_at FROM jobs WHERE type = 'content.preview' AND json_extract(payload_json, '$.contentId') = ? ORDER BY created_at DESC LIMIT 1", id);
-    ok(res, { preview: p ? { url: mediaUrl(paths.data, p.file), madeAt: p.madeAt, seconds: p.seconds, renderSeconds: p.renderSeconds, current: p.current } : null, job: job ? { status: job.status, error: job.last_error, at: job.finished_at ?? job.created_at } : null });
+    const allowed = () => { try { previewAllowed(getSettings(), version?.package); return true; } catch { return false; } };
+    ok(res, { allowed: allowed(), preview: p ? { url: mediaUrl(paths.data, p.file), madeAt: p.madeAt, seconds: p.seconds, renderSeconds: p.renderSeconds, current: p.current } : null, job: job ? { status: job.status, error: job.last_error, at: job.finished_at ?? job.created_at } : null });
   });
 
   router.get('/api/content/:id/recording-card', (req, res, { id }) => {
