@@ -56,9 +56,9 @@ test('each question is an alert with the safe answer first, names the take and s
   assert.ok(outAsk.indexOf('data-act="ask-no"') < outAsk.indexOf('data-act="ask-yes"'));
   const remove = page(model(), ui({ open: 'ast_b', ask: { kind: 'remove', take: 'ast_b' } }));
   assert.match(remove, /Remove Take 2 \(ast_b\.mp4\) for good\?.*cannot be undone/);
-  assert.match(page(model(), ui({ ask: { kind: 'hear', take: 'ast_a' } })), /The new words replace the ones here/);
+  assert.match(page(model(), ui({ ask: { kind: 'hear', take: 'ast_a' } })), /The new words replace these/);
   const later = { plan: { ...PLAN, madeAt: '2026-12-23T10:00:00.000Z' } };
-  assert.match(page(model(later), ui({ ask: { kind: 'join' } })), /Put the new choice into the video\?/);
+  assert.match(page(model(later), ui({ ask: { kind: 'join' } })), /Put the chosen takes into the video\?/);
   assert.match(page(model(later, { video: { approved: true } }), ui({ ask: { kind: 'join' } })), /takes the approval away/);
 });
 
@@ -71,6 +71,12 @@ test('marking: the words ask for the first and then the last one; the picked par
   assert.match(picked, /The video uses line 1 from these words\./);
   assert.match(picked, /data-act="mark-save"/);
   assert.equal(count(picked, 'tk-word picked'), 2);
+});
+
+test('listening to a take with no words says it also listens to the others that have none', () => {
+  const two = page(model({ takes: [take('ast_a', { transcript: null }), take('ast_b', { transcript: null })] }));
+  assert.match(two, /also writes down the words of the other takes that have none yet/);
+  assert.doesNotMatch(page(model({ takes: [take('ast_a', { transcript: null }), take('ast_b')] })), /also writes down/);
 });
 
 test('running work: said once, a Stop only while it waits; an old choice has one button to choose again', () => {

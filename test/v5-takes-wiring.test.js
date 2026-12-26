@@ -4,6 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createTakesActions, failText } from '../public/v5/features/takes/takes.actions.js';
 import { createTakesReader } from '../public/v5/features/takes/takes.data.js';
+import { retryFrame } from '../public/v5/features/takes/takes.frames.js';
 import { takesApi } from '../public/v5/features/takes/takes.api.js';
 import { TAKES } from '../public/v5/strings/en.takes.js';
 import { ROUTES } from '../public/v5/core/routes.js';
@@ -121,6 +122,7 @@ test('what a failed write says: a kept take, a lost reply, the server\'s own wor
   const kept = Object.assign(new Error('This asset is used in a content version and is kept for the audit trail'), { status: 400 });
   assert.equal(failText(kept, 'remove'), TAKES.removeRefused);
   assert.equal(failText(new Error('fetch failed'), 'remove'), TAKES.noAnswer);
+  assert.equal(failText(Object.assign(new Error('Unexpected error.'), { status: 500 }), 'remove'), TAKES.removeBusy);
   assert.equal(failText(Object.assign(new Error('This video is published'), { status: 409, hint: 'Edit the script first.' })), 'This video is published Edit the script first.');
   const lost = rig({ answers: { 'PUT /api/assets/ast_a/exclude': () => Promise.reject(new Error('net')) } });
   await lost.actions.run('back', { take: 'ast_a' });
@@ -159,6 +161,20 @@ test('the words are read again only when the takes changed; the jobs only while 
   status = 'succeeded';
   const second = await read(first);
   assert.deepEqual([words, jobs, second.jobs, second.video.title], [1, 1, [], '']);
+});
+
+test('a still the app turned away (too many at once) is asked for again, a few times only', () => {
+  const later = [];
+  const set = [];
+  const img = { tagName: 'IMG', isConnected: true, dataset: {}, getAttribute: () => '/api/takes/ast_a/frame?t=1.00', setAttribute: (...a) => set.push(a) };
+  const timers = { setTimeout: (fn, ms) => later.push({ fn, ms }) };
+  for (let i = 0; i < 20; i += 1) retryFrame(img, timers);
+  assert.equal(later.length, 8);
+  assert.ok(later[1].ms > later[0].ms, 'each time a little later');
+  later[0].fn();
+  assert.deepEqual(set, [['src', '/api/takes/ast_a/frame?t=1.00']]);
+  retryFrame({ tagName: 'VIDEO', isConnected: true, dataset: {} }, timers);
+  assert.equal(later.length, 8);
 });
 
 test('the screen is at #/takes/<id> and has its own title', () => {

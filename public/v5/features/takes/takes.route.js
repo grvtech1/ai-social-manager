@@ -11,6 +11,7 @@ import { takesModel } from './takes.model.js';
 import { bodyView, errorView, loadingView, topView } from './takes.view.js';
 import { createTakesActions } from './takes.actions.js';
 import { createTakePlayer } from './takes.player.js';
+import { retryFrame } from './takes.frames.js';
 
 const POLL_RUNNING = 2500;
 const POLL_WAITING = 10_000;
@@ -106,6 +107,7 @@ export async function mount(view, route, { apiCall = api } = {}) {
     if (el.dataset.act === 'retry') { body.innerHTML = loadingView(); load(); return; }
     actions.run(el.dataset.act, el.dataset);
   }, { signal: stop.signal });
+  body.addEventListener('error', (ev) => retryFrame(ev.target), { capture: true, signal: stop.signal }); // an image error does not bubble
   view.addEventListener('keydown', (ev) => {
     if (ev.key !== 'Escape') return;
     if (ui.ask) actions.run('ask-no', {});

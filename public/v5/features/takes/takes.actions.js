@@ -9,6 +9,8 @@ export function failText(err, kind) {
   if (!err?.status) return TAKES.noAnswer;
   if (kind === 'stop' && err.status === 409) return TAKES.tooLate;
   if (kind === 'remove' && /content version/.test(err.message)) return TAKES.removeRefused;
+  // The delete fails as a whole while the app still has the file open (its light copy being made): nothing is removed.
+  if (kind === 'remove' && err.status >= 500) return TAKES.removeBusy;
   return [err.message || TAKES.generic, err.hint].filter(Boolean).join(' ');
 }
 
@@ -47,7 +49,7 @@ export function createTakesActions({ id, calls, get, setUi, load, focus, changed
   const answers = {
     out: (strip) => leaveOut(strip),
     hear: (strip) => write(() => calls.hear(id, [strip.id]), { done: TAKES.hearSent, take: strip.id }),
-    remove: (strip) => write(() => calls.remove(strip.id), { done: fmt(TAKES.removed, { take: strip.label }), take: strip.id, kind: 'remove' }),
+    remove: (strip) => write(() => calls.remove(strip.id), { done: fmt(TAKES.removed, { name: strip.name }), take: strip.id, kind: 'remove' }),
     choose: () => write(() => calls.choose(id), { done: TAKES.chooseSent }),
     join: () => write(() => calls.join(id), { done: TAKES.joinSent }),
   };

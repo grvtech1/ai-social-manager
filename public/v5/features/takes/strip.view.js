@@ -32,7 +32,7 @@ function facts(strip) {
   const use = strip.out
     ? html`<p class="tk-use out">${strip.outText}</p>`
     : strip.used ? html`<p class="tk-use">${TICK}<span>${strip.used.text}</span></p>` : html`<p class="tk-use none">${TAKES.notUsed}</p>`;
-  const why = strip.state === 'failed' ? html`<p class="tk-why"><b>${strip.why}</b> ${TAKES.failedNext}</p>` : strip.why ? html`<p class="tk-why">${strip.why}</p>` : '';
+  const why = strip.state === 'failed' ? html`<p class="tk-why"><b>${fmt(TAKES.failedWhy, { why: strip.why.replace(/\.$/, '') })}</b> ${TAKES.failedNext}</p>` : strip.why ? html`<p class="tk-why">${strip.why}</p>` : '';
   return html`${use}<p class="tk-facts">${[strip.saysText && `${strip.saysText}.`, strip.sound].filter(Boolean).join(' ')}</p>${why}`;
 }
 
@@ -67,7 +67,7 @@ const partList = (ui, strip) => (strip.parts.length ? html`<div class="tk-parts"
 function wordsBox(ui, strip) {
   const body = strip.words.length
     ? html`<p class="tk-hint">${TAKES.pressToJump}</p><div class="tk-words">${strip.words.map((w) => word(ui, strip, w))}</div>`
-    : html`<p class="tk-hint">${strip.wordsMissing ? TAKES.noWordsNow : strip.stateText}</p>`;
+    : html`<p class="tk-hint">${strip.wordsMissing ? TAKES.noWordsNow : strip.hasWords ? strip.stateText : TAKES.noWordsYet}</p>`;
   return html`<div class="tk-said"><h4>${TAKES.wordsHead}</h4>${body}${markBar(ui, strip)}${partList(ui, strip)}</div>`;
 }
 
@@ -84,12 +84,14 @@ function actions(ui, strip, model) {
   const listen = button(ui, 'open', strip.id, open ? TAKES.close : TAKES.open, { cls: 'btn sm', extra: html` aria-expanded="${open ? 'true' : 'false'}"`, focus: `open:${strip.id}` });
   const toggle = strip.out ? button(ui, 'back', strip.id, TAKES.putBack) : button(ui, 'out', strip.id, TAKES.leaveOut);
   const hearNow = !strip.hasWords && strip.canHear ? button(ui, 'hear', strip.id, TAKES.hearFirst) : '';
-  if (!open) return html`<div class="tk-acts">${listen}${hearNow}${toggle}</div>`;
+  // Listening to a take with no words listens to every such take: said before he presses.
+  const also = hearNow && model.unheardCount > 1 ? html`<p class="tk-note">${TAKES.hearAlso}</p>` : '';
+  if (!open) return html`<div class="tk-acts">${listen}${hearNow}${toggle}</div>${also}`;
   const hear = strip.canHear ? button(ui, 'hear', strip.id, strip.hasWords ? TAKES.hear : TAKES.hearFirst) : '';
   const where = strip.canHear ? strip.where : model.busy ? '' : strip.hearWhy;
   const remove = strip.canRemove ? button(ui, 'remove', strip.id, TAKES.remove, { cls: 'link tk-remove' }) : '';
   return html`<div class="tk-acts">${listen}${hear}${toggle}${remove}</div>
-${where ? html`<p class="tk-note">${where}</p>` : ''}${strip.keptWhy ? html`<p class="tk-note">${strip.keptWhy}</p>` : ''}`;
+${where ? html`<p class="tk-note">${where}</p>` : ''}${also}${strip.keptWhy ? html`<p class="tk-note">${strip.keptWhy}</p>` : ''}`;
 }
 
 export function stripView(strip, model, ui) {

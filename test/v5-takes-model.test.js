@@ -61,7 +61,7 @@ test('a listening job that failed says why on the takes with no words', () => {
   const m = model({ takes: [take('ast_a', { transcript: null })], plan: null, jobs: { transcribe: { status: 'failed', error: 'The disk is full.' } } }, { words: { lines: 4, takes: [] } });
   assert.equal(strip(m, 'ast_a').state, 'failed');
   assert.equal(strip(m, 'ast_a').why, 'The disk is full.');
-  assert.equal(m.failed[0], 'The app could not finish listening to your takes: The disk is full.');
+  assert.equal(m.failed[0], 'The app could not finish writing down what your takes say: The disk is full.');
 });
 
 test('12 takes: one strip each, numbered in the order recorded, the first one open', () => {
@@ -78,7 +78,7 @@ test('a running job: the take it hears, nothing to stop; a waiting one can be st
   const running = model({ jobs, takes: [take('ast_a'), take('ast_b', { transcript: null })] }, { jobs: [{ id: 'job_1', type: 'takes.transcribe', status: 'running', payload: { contentId: 'c', again: ['ast_a'] } }] });
   assert.deepEqual([strip(running, 'ast_a').state, strip(running, 'ast_b').state], ['hearing', 'hearing']);
   assert.equal(running.work.stop, null);
-  assert.match(running.work.text, /^Now listening to your takes\./);
+  assert.match(running.work.text, /^Now writing down what your takes say\./);
   assert.match(running.work.note, /cannot be stopped/);
   assert.match(running.work.where, /Kaggle/);
   const waiting = model({ jobs: { plan: { status: 'queued' } } }, { jobs: [{ id: 'job_2', type: 'takes.plan', status: 'queued', payload: { contentId: 'c' } }] });
@@ -98,7 +98,7 @@ test('the choice is old after a part it uses is left out, a newer take, hearing 
   const newer = model({ takes: [take('ast_a'), take('ast_b'), take('ast_c', { createdAt: '2026-12-22T10:00:00.000Z' })] });
   assert.match(newer.choice.text, /newer take/);
   const heard = model({ jobs: { transcribe: { status: 'succeeded', at: '2026-12-22T10:00:00.000Z', result: { transcribed: 1 } } } });
-  assert.match(heard.choice.text, /listened to again/);
+  assert.match(heard.choice.text, /written again/);
   assert.match(model({}, { changed: PLAN.madeAt }).choice.text, /you changed a take/);
   assert.equal(model({}, { changed: '2026-12-01T00:00:00.000Z' }).choice, null, 'a change before the newest choice does not count');
 });
