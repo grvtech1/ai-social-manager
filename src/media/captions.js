@@ -489,7 +489,7 @@ export function buildAss(cues, { settings, frame, keyTerms = null, headerHeight 
       ? c.wordTimes.map((w, wi) => ({ start: w.start, end: wi + 1 < all.length ? c.wordTimes[wi + 1].start : c.end }))
       : timeChunks(all, c.start, c.end - c.start);
     const popScale = Boolean(cap.popScale);
-    return word.map((w, wi) => {
+    return word.flatMap((w, wi) => {
       let n = -1;
       const textOut = lineWords
         .map((lw) => lw.map((t) => {
@@ -497,7 +497,9 @@ export function buildAss(cues, { settings, frame, keyTerms = null, headerHeight 
           return n === wi ? highlightTag(highlight, assEscape(t), { active, normal, popScale, fontSize: placement.fontSize !== fontSize ? placement.fontSize : null }) : shown(t);
         }).join(' '))
         .join('\\N');
-      return `Dialogue: 0,${assTime(w.start)},${assTime(w.end)},Caption,,0,0,${mv},,${sizeTag}${textOut}`;
+      const event = (layer, tag = '') => `Dialogue: ${layer},${assTime(w.start)},${assTime(w.end)},Caption,,0,0,${mv},,${sizeTag}${tag}${textOut}`;
+      // Each letter's black edge is drawn over the underline of the letter before it: the same line once more on top, without edges, closes the gaps.
+      return highlight === 'underline' ? [event(0), event(1, '{\\bord0\\shad0}')] : [event(0)];
     });
   });
   const requiredHeader = Math.max(headerHeight, ...fallbacks.map(f => f.headerHeight || 0));

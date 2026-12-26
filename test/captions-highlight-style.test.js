@@ -5,6 +5,7 @@ import './helpers.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildAss } from '../src/media/captions.js';
+import { renderSettings } from '../src/media/render.js';
 import { defaultSettings } from '../src/core/settings.js';
 import { withEditSettings } from '../src/media/edit-settings.js';
 import { packageSchema } from '../src/content/package-schema.js';
@@ -28,11 +29,35 @@ test('the default highlight style is colour and leaves the output exactly as bef
 });
 
 test('underline marks the spoken word with \\u1 and turns it off after', () => {
-  const lines = dialogue(buildAss(CUES, { settings: settingsWith({ highlightStyle: 'underline' }), frame: FRAME }).ass);
+  const lines = dialogue(buildAss(CUES, { settings: settingsWith({ highlightStyle: 'underline' }), frame: FRAME }).ass).filter((l) => l.startsWith('Dialogue: 0,'));
   assert.equal(lines.length, 3);
   assert.ok(lines[1].includes('{\\u1'), lines[1]);
   assert.ok(lines[1].includes('\\u0'), lines[1]);
   assert.match(lines[1], /\{\\u1[^}]*\}yaar/);
+});
+
+test('underline is written a second time above itself, without the black edges: the edge of a letter no longer cuts the line under the letter before it', () => {
+  const long = 'Aaj hum dekhenge ki paudhon ko';
+  const cues = [...CUES, { start: 2, end: 6, text: long }];
+  for (const more of [{}, { popScale: true }, { position: { x: 0.5, y: 0.6, scale: 1 } }]) {
+    const lines = dialogue(buildAss(cues, { settings: settingsWith({ highlightStyle: 'underline', maxLines: 2, ...more }), frame: FRAME }).ass);
+    const below = lines.filter((l) => l.startsWith('Dialogue: 0,'));
+    const above = lines.filter((l) => l.startsWith('Dialogue: 1,'));
+    assert.equal(below.length, 3 + long.split(' ').length);
+    assert.ok(below.some((l) => l.includes('\\N')), 'a caption of two lines is among them');
+    assert.ok(above.length > 0 && above.every((l) => l.includes('{\\bord0\\shad0}')), 'nothing black in the line above');
+    assert.deepEqual(above.map((l) => l.replace('Dialogue: 1,', 'Dialogue: 0,').replace('{\\bord0\\shad0}', '')), below, 'the same times, words and line breaks');
+  }
+  for (const style of ['colour', 'highlighter', 'box', 'none']) {
+    const lines = dialogue(buildAss(cues, { settings: settingsWith({ highlightStyle: style }), frame: FRAME }).ass);
+    assert.ok(lines.every((l) => l.startsWith('Dialogue: 0,') && !l.includes('bord0')), `${style}: one line, as before`);
+  }
+});
+
+test('a finished video with the underline look is not taken again for a new render; one with another look is, as before', () => {
+  const kept = (highlightStyle) => { const { captions: _c, ...rest } = renderSettings(settingsWith({ highlightStyle }), null); return rest; };
+  assert.notDeepEqual(kept('underline'), kept('colour'));
+  for (const style of ['highlighter', 'box', 'none']) assert.deepEqual(kept(style), kept('colour'), style);
 });
 
 test('highlighter and box switch the spoken word into their own opaque-box style and back', () => {

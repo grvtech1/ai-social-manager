@@ -172,6 +172,8 @@ export function renderSettings(settings, narrationAsset, pkg = null, transcript 
     ...(fixes.frameCuts ? { frameCuts: 1 } : {}),
     // And for a video with a number that used to count up through wrong ones ("1 mahine" on the way to "2 mahine", beats.js).
     ...(fixes.pops ? { popUps: 1 } : {}),
+    // And for a video whose spoken word is underlined: earlier renders cut the underline between the letters (captions.js buildAss).
+    ...(p.captions.highlightStyle === 'underline' ? { underline: 1 } : {}),
     ...(p.captions.faceTrack ? { captionFaceTrack: true } : {}),
     ...(p.captions.alignedTimes ? { captionAlignedTimes: true } : {}),
     // Only present when off, so existing renders keep their fingerprints.
