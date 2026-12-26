@@ -9,8 +9,7 @@ import { guardUnsaved } from '../record/leave.js';
 import { pageApi } from './page.api.js';
 import { createActions } from './page.actions.js';
 import { wireEvents } from './page.events.js';
-import { backOf, screenOf, startDraft, unsaved } from './page.model.js';
-import { placesOf } from './page.words.model.js';
+import { backOf, placesOf, screenOf, startDraft, unsaved } from './page.model.js';
 import { blockView, chooseView, failedView, inkView, lineView, loadingView, printView, topView } from './page.view.js';
 import { leaveView, sideView } from './page.side.view.js';
 

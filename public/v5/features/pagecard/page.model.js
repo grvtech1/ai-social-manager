@@ -88,6 +88,20 @@ export function withPicture(draft, asset, sourceId = null) {
   return Object.freeze({ ...draft, asset, sourceId: sourceId ?? (first ? draft.sourceId : null), type: first ? draft.type : null, click: first ? draft.click : null, chip: first ? draft.chip : null, looked: false, first: null });
 }
 
+const bare = (url) => String(url ?? '').replace(/#.*$/, '').replace(/\/+$/, '').toLowerCase();
+
+/**
+ * Whose page this is, for the name the video shows on it: a source of the script with the same address, else the site's own name.
+ * Without it the video would name the line's source over a page from somewhere else.
+ */
+export function namedFor(draft, screen, url) {
+  if (draft.sourceId || draft.chip) return draft;
+  const source = screen.sources.find((s) => bare(s.url) === bare(url));
+  if (source) return Object.freeze({ ...draft, sourceId: source.id });
+  const host = /^https?:\/\/(?:www\.)?([^/?#:]+)/i.exec(String(url ?? ''))?.[1];
+  return host ? Object.freeze({ ...draft, chip: host.slice(0, 60) }) : draft;
+}
+
 const added = (draft, text, near, screen) => {
   if (draft.marks.length >= MOST_MARKS) return { draft, said: W.full };
   if (text.length > LONGEST) return { draft, said: W.tooLong };

@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { findPhrase } from '../src/media/page-text.js';
 import { pageBrollSchema } from '../src/content/package-schema.js';
 import { findOnPage, lineRects, spokenWords, textBetween, wordAt } from '../public/v5/features/pagecard/page.words.model.js';
-import { addStamp, addTyped, backOf, bodyOf, changeMark, changeStamp, fitWords, frameBlock, needsLook, pressWord, putBlock, removeMark, removeStamp, screenOf, signOf, specOf, startDraft, unsaved, withPicture } from '../public/v5/features/pagecard/page.model.js';
+import { addStamp, addTyped, backOf, bodyOf, changeMark, changeStamp, fitWords, frameBlock, namedFor, needsLook, pressWord, putBlock, removeMark, removeStamp, screenOf, signOf, specOf, startDraft, unsaved, withPicture } from '../public/v5/features/pagecard/page.model.js';
 import { captureBody } from '../public/v5/features/pagecard/page.actions.js';
 import { PAGECARD as W } from '../public/v5/strings/en.pagecard.js';
 
@@ -134,6 +134,16 @@ test('another picture keeps his marks and drops the typing that was a place on t
   assert.equal(next.click, null);
   assert.equal(next.looked, false);
   assert.equal(next.sourceId, 's1');
+});
+
+test('the video names the page as it is: a source of the script, else the site, never another source', () => {
+  const screen = screenWith();
+  const draft = withPicture(startDraft(screen), picture);
+  assert.equal(specOf(namedFor(draft, screen, 'https://news.example/club/')).sourceId, 's1');
+  const other = specOf(namedFor(draft, screen, 'https://www.other.example/a?b=1'));
+  assert.equal(other.sourceId, undefined);
+  assert.equal(other.chip, 'other.example');
+  assert.equal(namedFor({ ...draft, sourceId: 's1' }, screen, 'https://other.example/').chip, null);
 });
 
 test('his look is asked for a new picture and again when pictures or typed fields are to show', () => {

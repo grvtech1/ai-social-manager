@@ -1,7 +1,7 @@
 // What a press starts on "Show a web page": take a picture, open it, show three frames, put it on the line. `page` is the
 // screen's own handle: { calls, get(), set(patch), setUi(patch), done(), gone() }. A refusal changes no part of his draft.
 import { PAGECARD as W } from '../../strings/en.pagecard.js';
-import { bodyOf, fitWords, frameBlock, needsLook, putBlock, screenOf, signOf, withPicture } from './page.model.js';
+import { bodyOf, fitWords, frameBlock, namedFor, needsLook, putBlock, screenOf, signOf, withPicture } from './page.model.js';
 
 const E = W.errors;
 const BY_CODE = Object.freeze({ capture_blocked: E.blocked, capture_timeout: E.slow });
@@ -36,13 +36,15 @@ export function createActions(page) {
     }
   }
 
-  function use(asset, sourceId = null) {
+  async function use(asset, sourceId = null) {
     const before = page.get().draft;
     const next = withPicture(before, asset, sourceId);
     const dropped = Boolean((before.type && !next.type) || (before.click && !next.click));
     page.set({ draft: next });
     page.setUi({ choosing: false, captureError: '', putError: '', pickSaid: dropped ? W.keptFromOld : '', frames: null, framesError: '' });
-    return open();
+    await open();
+    const { picture, screen, draft } = page.get();
+    if (!page.gone() && picture?.asset.id === asset.id && draft.asset?.id === asset.id) page.set({ draft: namedFor(draft, screen, picture.page.url) });
   }
 
   async function take(body) {
