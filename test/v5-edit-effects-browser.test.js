@@ -119,6 +119,7 @@ test('effects on the Edit screen', { skip, timeout: 870_000 }, async (t) => {
     await wait(`document.activeElement?.dataset?.fxLib === 'zoom'`, 60_000);
     t.diagnostic(`long tasks while the panel opened the first time: [${await evalJs('window.__long.join()')}] ms`);
     await playing(); // focus alone tries it on his words
+    t.diagnostic(`long tasks with the first drawing on his words: [${await evalJs('window.__long.join()')}] ms`);
     assert.deepEqual(await tags(), [], 'trying it saves nothing');
     await page.key('Enter', 'Enter', 13); // press 2
     await tagsAre(['Zoom in, medium']);
@@ -268,7 +269,7 @@ test('effects on the Edit screen', { skip, timeout: 870_000 }, async (t) => {
         await click(page, '.ln[data-line="3"] [data-goline]');
       }
       if (!(await count(page, '[data-fxline="3"]'))) {
-        t.diagnostic(await evalJs(`(() => { const b = document.querySelector('.ln[data-line="3"] [data-goline]'); const r = b.getBoundingClientRect(); return JSON.stringify({ rect: [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)], hit: document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.outerHTML.slice(0, 100), docks: document.querySelectorAll('.edock').length, sheet: document.querySelectorAll('.fxp').length, line: document.querySelector('.ln[data-line="3"]').className }); })()`));
+        t.diagnostic(await evalJs(`(() => { const b = document.querySelector('.ln[data-line="3"] [data-goline]'); const r = b.getBoundingClientRect(); return JSON.stringify({ rect: [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)], hit: document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.outerHTML.slice(0, 100), docks: document.querySelectorAll('.edock').length, scale: visualViewport.scale, wide: [innerWidth, document.documentElement.scrollWidth], over: [...document.querySelectorAll('main *')].filter((e) => e.getBoundingClientRect().right > innerWidth + 1).slice(0, 5).map((e) => e.tagName + '.' + e.className), sheet: document.querySelectorAll('.fxp').length, line: document.querySelector('.ln[data-line="3"]').className }); })()`));
         await shot(`dock-${width}`);
       }
       await wait(`document.querySelector('[data-fxline="3"]') !== null`);
