@@ -1,6 +1,6 @@
 // App v5 P1B (PR B4): the whole Script screen as markup. Pure: state (script.data.js fromLooks) + ui in, markup out.
 // ui (all optional): menu, lineErrors, lineBusy, planning, undone, hookStep, hookBusy, hookMessage, hookError,
-// askText, askStep, askBusy, askError, stateBusy, editLine, editText, editStep, editBusy, editError, editMessage, old (versions.view.js). The route (P1B B5) keeps `ui` and redraws.
+// askText, askStep, askBusy, askError, stateBusy, editLine, editText, editStep, editBusy, editError, editMessage, old (versions.view.js), ways (ways.view.js). The route (P1B B5) keeps `ui` and redraws.
 import { html } from '../../core/html.js';
 import { icon } from '../../ui/icons.js';
 import { STRINGS } from '../../strings/en.js';

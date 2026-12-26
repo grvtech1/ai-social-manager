@@ -33,6 +33,8 @@ export async function loadScript(api, id) {
 
 const instructionsOf = (text) => (typeof text === 'string' ? text.trim().slice(0, MAX_INSTRUCTIONS) : '');
 
+const compareQuery = ({ task, contentId, target }) => new URLSearchParams({ task, contentId, ...(target ? { target } : {}) });
+
 export const scriptApi = (api) => Object.freeze({
   looks: (id) => api('GET', `/api/content/${enc(id)}/looks${WITH_ANSWERS}`),
   // A look change writes no version: it never takes an OK away. `rev` = the line's rev the screen saw (0 when it had no look).
@@ -56,6 +58,12 @@ export const scriptApi = (api) => Object.freeze({
   draft: (id) => api('GET', `/api/content/${enc(id)}/editor`),
   draftReset: (id, rev) => api('POST', `/api/content/${enc(id)}/editor/reset`, { rev }),
   restore: (id, { rev, versionId }) => api('POST', `/api/content/${enc(id)}/editor/restore`, { rev, versionId }),
+  // Two free AIs write the same thing anew (src/web/api-ai-compare.js): task 'scene' = one line (target), 'script' = the whole script. Only a pick
+  // of a whole script changes the video; a line that he takes goes through lineEdit.
+  comparePlan: (query) => api('GET', `/api/ai/compare/plan?${compareQuery(query)}`),
+  compareRuns: (query) => api('GET', `/api/ai/compare/runs?${compareQuery(query)}`),
+  compareStart: (body) => api('POST', '/api/ai/compare', body),
+  compareRun: (runId) => api('GET', `/api/ai/compare/${enc(runId)}`),
 });
 
 /** The server's plain message and its hint, nothing else (no code, no stack). */

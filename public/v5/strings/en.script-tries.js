@@ -80,3 +80,79 @@ export const OLD = Object.freeze({
     cancelled: 'This video was cancelled, so an old version cannot come back. You can still read it.',
   }),
 });
+
+// ---- asking two AIs (the app's free ones): who is asked, what it costs, how it goes. Nothing is asked before his press. ----
+export const AIS = Object.freeze({
+  loading: 'Checking which AIs are free now...',
+  and: ' and ',
+  cost: 'This costs nothing: {n} free AI calls.',
+  third: ' OpenRouter belongs to another company, so {what} go through its server.',
+  few: 'This needs two free AIs, and {have}.',
+  haveNone: 'none is ready now',
+  haveOne: 'only {name} is ready now',
+  why: Object.freeze({
+    free_off: 'Free AI is switched off, so no AI can be asked.',
+    no_key: '{name} has no key yet.',
+    no_account_id: '{name} needs its account number too.',
+    billed: 'Your {name} key is a paid one, so it is left out.',
+    paid: 'The model set for {name} is a paid one, so it is left out.',
+    busy: '{name} did not answer a short while ago. Try again in 15 minutes.',
+    quota: '{name} has no free calls left today.',
+    other: '{name} cannot take part now.',
+  }),
+  settings: 'Open the AI settings',
+  writing: 'The AIs are writing. It takes 1 to 3 minutes. You can go on working or leave this page. The answers will wait here for you.',
+  slow: 'This takes longer than usual. The app is still waiting for the answers.',
+  lookAgain: 'Look again',
+  failed: 'No answer came back. Try again in a few minutes.',
+  tryAgain: 'Try again',
+  none: Object.freeze({
+    quota: 'This AI has no free calls left today, so it wrote nothing.',
+    busy: 'This AI was busy, so it wrote nothing. Ask again in a few minutes.',
+    late: 'This AI did not answer in time.',
+    other: 'This AI gave no answer that can be used.',
+  }),
+});
+
+// ---- "Other ways": one line, written again. What the AIs are told (ask) is part of the words. ----
+export const WAYS = Object.freeze({
+  open: 'Other ways',
+  openAria: 'Other ways to say line {n}',
+  title: 'Other ways to say line {n}',
+  close: 'Close',
+  ownClip: 'Your own clip plays on this line, so no AI writes it again.',
+
+  ask: 'What should be different?',
+  picks: Object.freeze([
+    Object.freeze({ key: 'short', label: 'Shorter', ask: 'Say the same thing in fewer words. Keep every figure, every name and every "not".' }),
+    Object.freeze({ key: 'simple', label: 'Simpler words', ask: 'Say the same thing in simple, everyday words. Keep every figure, every name and every "not".' }),
+    Object.freeze({ key: 'talk', label: 'More like talking', ask: 'Say the same thing the way a person says it to a friend. Keep every figure, every name and every "not".' }),
+    Object.freeze({ key: 'clear', label: 'Clear for a beginner', ask: 'Make it clear for someone who hears about this for the first time. Keep every figure, every name and every "not".' }),
+  ]),
+  own: 'Or write what you want',
+  who: '{who} each write one way.',
+  sent: 'your line and your request',
+  start: 'Write {n} other ways',
+  askEmpty: 'Pick what should be different, or write it.',
+  askLong: 'Use {max} letters at most.',
+
+  way: 'Way {n}',
+  key: 'Yellow words are not in your line.',
+  left: 'Left out of your line: {words}',
+  same: 'These are the words you have now.',
+  facts: 'Check this first',
+  aiSound: 'This sounds like an AI: "{words}"',
+  early: 'This line may end too early.',
+  old: 'Your line has changed since these ways were written.',
+  take: 'Take this one',
+  takeAria: 'Take way {n}',
+  more: 'Ask for new ones',
+  keep: 'Keep my words',
+  confirm: Object.freeze({ title: 'Take way {n}?', yes: 'Take these words', no: 'Keep my words' }),
+  busy: 'Putting the words in...',
+
+  undo: 'Undo',
+  undone: 'Your old words are back.',
+  undoneDropped: ' What was left out stays out. "Earlier versions" at the end of this page still has it.',
+  undoFailed: 'Your old words are not back. {why} "Earlier versions" at the end of this page has them too.',
+});

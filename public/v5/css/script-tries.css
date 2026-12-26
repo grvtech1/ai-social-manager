@@ -38,7 +38,7 @@
 .script-page .oldv-ro { font-size: var(--fs-help); font-weight: 700; color: var(--muted); }
 .script-page .oldv-key { font-size: var(--fs-help); color: var(--ink2); }
 .script-page .oldv-key.bar { padding-left: 10px; border-left: 4px solid var(--teal); }
-.script-page .oldv mark { padding: 1px 3px; background: var(--yellow); color: inherit; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.script-page .oldv mark, .script-page .ways mark { padding: 1px 3px; background: var(--yellow); color: inherit; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
 .script-page .oldv-lines { display: grid; gap: 6px; width: 100%; margin: 4px 0; padding-left: 26px; }
 .script-page .oldv-lines li { padding: 1px 0 1px 10px; border-left: 4px solid transparent; font-size: var(--fs-body); line-height: 1.5; color: var(--ink); overflow-wrap: anywhere; }
 .script-page .oldv-lines li::marker { font-size: var(--fs-help); font-weight: 700; color: var(--muted); }
@@ -47,6 +47,32 @@
 .script-page .oldv-lines .new { border-left-color: var(--teal); }
 .script-page .oldv-sheet .acts { display: flex; gap: 10px; flex-wrap: wrap; }
 .script-page .oldv-sheet .confirm { width: 100%; }
+
+/* other ways to say a line: each answer is a strip of paper, laid under his line */
+.script-page .ways-open { margin: 6px 0 0 8px; min-height: var(--ctl); }
+.script-page .ways { display: grid; gap: 10px; margin-top: 10px; padding: 12px 14px 14px; border-radius: var(--r); background: var(--well); color: var(--ink2); min-width: 0; }
+.script-page .ways-top { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.script-page .ways-top h4 { font-size: var(--fs-body); font-weight: 900; color: var(--ink); }
+.script-page .ways-q { font-size: var(--fs-body); font-weight: 700; color: var(--ink); }
+.script-page .ways-picks { display: flex; gap: 8px; flex-wrap: wrap; }
+.script-page .ways-pick { min-height: var(--ctl); padding: 0 12px; border: 1.5px solid var(--ctl-line); border-radius: var(--r); background: var(--card); font-size: var(--fs-help); font-weight: 700; color: var(--ink); box-shadow: var(--sh-flat); }
+.script-page .ways-pick[aria-pressed="true"] { border-color: var(--ink); background: var(--yellow); }
+.script-page .ways-own { display: grid; gap: 4px; font-size: var(--fs-help); font-weight: 700; color: var(--ink2); }
+.script-page .ways-own input { width: 100%; min-height: var(--ctl); padding: 0 10px; border: 1.5px solid var(--ctl-line); border-radius: var(--r-ctl); background: var(--card); font-size: var(--fs-body); color: var(--ink); }
+.script-page .ways-cost, .script-page .ways-key { font-size: var(--fs-help); color: var(--ink2); }
+.script-page .ways-busy { font-size: var(--fs-body); line-height: 1.5; color: var(--ink2); }
+.script-page .ways-why { display: grid; gap: 4px; padding-left: 18px; font-size: var(--fs-help); color: var(--ink2); }
+.script-page .ways-list { display: grid; gap: 10px; list-style: none; }
+.script-page .ways-strip { display: grid; gap: 6px; justify-items: start; padding: 12px 14px; background: var(--card); box-shadow: var(--sh-flat); }
+.script-page .ways-strip:nth-child(even) { margin: 0 0 0 10px; }
+.script-page .ways-strip:nth-child(odd) { margin: 0 10px 0 0; }
+.script-page .ways-n { font-family: Mono, monospace; font-size: var(--fs-help); font-weight: 400; color: var(--faint); }
+.script-page .ways-words { font-size: var(--fs-body); line-height: 1.5; color: var(--ink); overflow-wrap: anywhere; }
+.script-page .ways-gap { font-size: var(--fs-help); color: var(--muted); overflow-wrap: anywhere; }
+.script-page .ways-fact { padding: 8px 10px; background: var(--red-bg); font-size: var(--fs-help); color: var(--red); }
+.script-page .ways-strip .confirm { width: 100%; }
+.script-page .ways .acts { display: flex; gap: 10px; flex-wrap: wrap; }
+.script-page .ways-done { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 8px; font-size: var(--fs-help); font-weight: 700; color: var(--green); }
 
 @media (max-width: 1100px) {
   .script-page .oldv { margin-left: 336px; }
@@ -62,4 +88,7 @@
   .script-page .oldv-in, .script-page .oldv-row > .btn { grid-column: 3; grid-row: 1; }
   .script-page .oldv-sheet { margin: 18px 0 8px; padding: 22px 14px 16px; }
   .script-page .oldv-sheet .acts .btn { flex: 1 1 auto; justify-content: center; }
+  .script-page .ways { padding: 12px 10px; }
+  .script-page .ways .acts .btn, .script-page .ways-strip > .btn { flex: 1 1 auto; justify-self: stretch; justify-content: center; }
+  .script-page .ways-strip:nth-child(n) { margin: 0; }
 }

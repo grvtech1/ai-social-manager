@@ -19,7 +19,7 @@ const MAX_POLLS = 36; // 3 minutes of waiting for a script that is still being w
 const plainPage = (text, { retry = false } = {}) => String(html`<div class="wrap script-page"><div class="board-state" role="alert"><span>${text}</span>${retry ? html`<button type="button" class="btn sm" data-act="reload">${S.retryLoad}</button>` : ''}<a class="btn sm" href="#/videos">${S.back}</a></div></div>`);
 
 // The boxes he types in: a redraw keeps the caret where it was.
-const TEXT_BOXES = Object.freeze(['ask-text', 'le-text']);
+const TEXT_BOXES = Object.freeze(['ask-text', 'le-text', 'ways-own']);
 
 /** The focused control and the caret of every text box, read before a redraw: { sel, carets } or null. A press on Save has the focus, not the box. */
 const focusOf = (view) => {
@@ -46,7 +46,7 @@ export function wireEvents(view, ctl, signal) {
     if (ctl.ui.menu && !ev.target.closest('.lmenu, [data-tag]')) ctl.closeMenu({ focus: false }); // a click elsewhere: the focus stays where it went
     const a = clickAction(ev.target.closest('button'));
     if (!a) return;
-    if (['plan', 'hook', 'undo', 'editConfirm', 'oldConfirm'].includes(a.type) || (a.type === 'fix' && a.action !== 'reload')) {
+    if (['plan', 'hook', 'undo', 'editConfirm', 'oldConfirm', 'waysAsk', 'waysTake', 'waysConfirm', 'waysUndo'].includes(a.type) || (a.type === 'fix' && a.action !== 'reload')) {
       if (!allow(JSON.stringify(a))) return;
     }
     runAction(ctl, a);
@@ -64,6 +64,7 @@ export function wireEvents(view, ctl, signal) {
   view.addEventListener('input', (ev) => {
     if (ev.target.id === 'ask-text') ctl.askInput(ev.target.value); // no redraw: the caret stays where he types
     if (ev.target.id === 'le-text') ctl.editInput(ev.target.value);
+    if (ev.target.id === 'ways-own') ctl.waysType(ev.target.value);
   }, { signal });
 }
 
