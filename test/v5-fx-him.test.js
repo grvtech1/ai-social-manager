@@ -9,7 +9,10 @@ import { RECIPES } from '../src/footage-fx/recipes/index.js';
 import { buildDoc } from '../public/v5/features/edit/doc.model.js';
 import { outputClock, pauseRules } from '../public/v5/features/edit/clock.model.js';
 import { addCommand, targetOf } from '../public/v5/features/edit/fx.model.js';
-import { libraryItems } from '../public/v5/features/edit/fx.library.model.js';
+import { CANDIDATE, candidateOf, libraryItems, offeredLooks } from '../public/v5/features/edit/fx.library.model.js';
+import { createLive } from '../public/v5/features/edit/fx.live.js';
+import { createOutlines } from '../public/v5/features/edit/fx.data.js';
+import { previewPlan } from '../public/v5/features/edit/fx.plan.model.js';
 import { createCards } from '../public/v5/features/edit/fx.cards.js';
 import { controlsView } from '../public/v5/features/edit/fx.controls.view.js';
 import { libraryView } from '../public/v5/features/edit/fx.panel.view.js';
@@ -39,10 +42,44 @@ test('the library offers the effects that need him only while the app puts thing
   assert.deepEqual(idsOf(libraryItems(engine, input(true), [], target)).filter((id) => HIM.includes(id)), HIM);
 });
 
-test('before the first video his outline is not measured yet: a usual one stands in', () => {
+const OTHER_ROOM = 'This effect needs your own wall in the picture. Choose the plain background for this video and make it again.';
+
+test('before the first video nothing is guessed: the effects behind him are offered and laid out with nobody there', () => {
   const reasons = Object.fromEntries(libraryItems(engine, input(true), [], target).map((item) => [item.id, item.reason]));
   assert.equal(reasons.wallword, '');
   assert.equal(reasons.freeze, '');
+  const plan = previewPlan(engine, input(true), [{ ...candidateOf(engine, doc, 'wallword', target), id: 'fx1' }]);
+  assert.equal(plan.clip.him, undefined, 'no usual outline stands in');
+  assert.deepEqual(plan.clip.outlines, {});
+});
+
+test('the switch changes nothing for a stamp: it is laid the same with it on or off, measured or not', () => {
+  const stamp = [{ ...candidateOf(engine, doc, 'stamp', target), id: 'fx1' }];
+  for (const headTopY of [0, 520]) {
+    const [off, on] = [false, true].map((footageHim) => previewPlan(engine, { ...input(footageHim), headTopY }, stamp));
+    assert.deepEqual(on.parts, off.parts, `head top ${headTopY}`);
+    assert.deepEqual(on.clip.him, off.clip.him);
+  }
+});
+
+test('a studio or a depth video is refused on this screen, with the sentence the video gives', () => {
+  for (const presenter of [{ layout: 'face', mode: 'camera', background: 'studio' }, { layout: 'face', mode: 'camera', look: 'depth' }]) {
+    const items = libraryItems(engine, { ...input(true), pkg: { ...pkg, presenter } }, [], target);
+    // a wall page on a point with no web page says that first
+    for (const id of ['wallword', 'freeze']) assert.equal(items.find((i) => i.id === id).reason, OTHER_ROOM, `${id} ${JSON.stringify(presenter)}`);
+    assert.equal(items.find((i) => i.id === 'zoom').reason, '');
+  }
+});
+
+test('his saved looks of an effect behind him are hidden while such effects are switched off', () => {
+  const looks = [{ id: 'l1', effect: 'zoom' }, { id: 'l2', effect: 'wallword' }, { id: 'l3', effect: 'freeze' }];
+  assert.deepEqual(offeredLooks(looks, engine, input(false).settings).map((l) => l.id), ['l1']);
+  assert.deepEqual(offeredLooks(looks, engine, input(true).settings).map((l) => l.id), ['l1', 'l2', 'l3']);
+});
+
+test('a word on the stamp keeps its label, the word on the wall has its own', () => {
+  assert.match(String(controlsView(RECIPES.stamp, {})), />Word on the stamp</);
+  assert.match(String(controlsView(RECIPES.wallword, {})), />Word on the wall</);
 });
 
 test('the kept cards follow the switch, and the cards worked out ahead do too', () => {
@@ -79,7 +116,9 @@ test('a length with its own start shows its seconds, one that follows the words 
 // ---- the live picture ----
 
 const settle = () => new Promise((done) => setImmediate(done));
+const until = async (ready) => { for (let n = 0; n < 200 && !ready(); n += 1) await settle(); };
 
+/** A stand-in browser: a player, a stand-in second video, canvases that give a matte of one value. */
 function browser() {
   let frames = [];
   const added = [];
@@ -94,54 +133,148 @@ function browser() {
       remove() { this.parentNode = null; },
     };
   };
-  const video = Object.assign(element(), {
+  const playable = () => Object.assign(element(), {
     videoWidth: 1080, videoHeight: 1920, readyState: 4, seeking: false, currentTime: 1.2, paused: true, ended: false, currentSrc: 'take.mp4',
-    play() { this.paused = false; return Promise.resolve(); },
+    play() { this.paused = false; this.emit('play'); return Promise.resolve(); },
     pause() { this.paused = true; this.emit('pause'); },
   });
+  const video = playable();
+  const context = () => ({ drawImage() {}, getImageData: (_x, _y, w, h) => ({ data: new Uint8ClampedArray(w * h * 4).fill(200) }) });
   const box = { querySelector: (sel) => (sel === 'video' ? { after: (...nodes) => { for (const node of nodes) { node.parentNode = box; added.push(node); } } } : null) };
   const loaded = [];
+  const drawn = [];
   const win = {
-    document: { createElement: () => Object.assign(element(), { getContext: () => ({ drawImage() {} }) }) },
+    document: { createElement: (tag) => (tag === 'video' ? playable() : Object.assign(element(), { getContext: context })) },
     performance: { now: () => 0 },
     requestAnimationFrame: (fn) => { frames.push(fn); return frames.length; },
     cancelAnimationFrame() {},
     setTimeout: (fn) => fn(),
     fetch: async () => ({ ok: true, arrayBuffer: async () => new ArrayBuffer(8) }),
   };
-  const stageEngine = { createCompositor: () => ({ load: async (part, given) => loaded.push({ part, given }), draw() {}, close() {} }) };
+  const stageEngine = { createCompositor: () => ({ load: async (part, given) => loaded.push({ part, given }), draw: (frame, sources) => drawn.push({ frame, sources }), close() {} }) };
   return {
-    video, loaded,
+    video, loaded, drawn, win, stageEngine, host: () => box,
     stage: createStage({ host: () => box, video: () => video, engine: stageEngine, win }),
     canvas: () => added.find((node) => node.className === 'fx-canvas'),
-    label: () => added.find((node) => node.className === 'fx-rough'),
+    note: () => added.find((node) => node.className === 'fx-say'),
     frame() { const now = frames; frames = []; now.forEach((fn) => fn()); },
   };
 }
 
 const planOf = (part) => ({ parts: [part], clip: { zooms: [] }, map: { outputAt: (t) => t, takeAt: (t) => t }, words: [{ end: 10 }] });
-const WORD_PART = { id: 'fx1', hook: 'under', startFrame: 30, frames: 60, moments: 4, inputs: { a: {}, him: {} }, scene: { behind: { kind: 'word', letters: [] } } };
+const WORD_PART = { id: 'fx1', behindId: 'fx1', hook: 'under', startFrame: 30, frames: 60, moments: 4, inputs: { a: {}, him: {} }, scene: { behind: { kind: 'word', at: 0, frames: 60, letters: [] } } };
 
-test('a part with him: the plain video while he plays, a still with the sentence when he stops', async () => {
+test('without his outline the live picture draws nothing behind him, and nothing is hidden while he plays', async () => {
   const page = browser();
   page.stage.show(planOf(WORD_PART));
   await settle();
-  assert.ok(page.loaded[0].given.font, 'the letters of the word have their font');
-  assert.equal(page.canvas().hidden, false);
-  assert.equal(page.label().textContent, FX.roughEdges);
-  assert.equal(page.label().hidden, false);
-  page.video.paused = false;
-  page.video.emit('play');
+  assert.equal(page.canvas().hidden, false, 'the zoom of the same part is still seen');
+  assert.equal(page.drawn.at(-1).sources.him, undefined);
+  page.video.play();
   page.frame();
-  assert.equal(page.canvas().hidden, true, 'nothing rough moves with him');
-  page.video.pause();
   assert.equal(page.canvas().hidden, false);
 });
 
-test('a part without him carries no sentence', async () => {
+test('the still: the sentence while he is being found, then the picture drawn with him', async () => {
   const page = browser();
-  page.stage.show(planOf({ ...WORD_PART, inputs: { a: {} }, scene: {} }));
+  page.stage.show(planOf(WORD_PART));
   await settle();
-  assert.equal(page.canvas().hidden, false);
-  assert.equal(page.label().hidden, true);
+  const asked = page.stage.say(FX.finding, 'fx1');
+  assert.equal(page.note().textContent, FX.finding);
+  assert.equal(page.note().hidden, false);
+  assert.ok(page.stage.current(asked));
+  assert.equal(await page.stage.still(WORD_PART, 'fx1', { image: { width: 540, height: 960 }, picture: 60, shown: 60 }), true);
+  const last = page.drawn.at(-1);
+  assert.equal(last.frame, 30);
+  assert.equal(last.sources.him.data.length, 540 * 960);
+  assert.equal(last.sources.him.data[0], 200);
+  assert.equal(page.note().hidden, true);
+  assert.equal(page.stage.current(asked), false, 'an answer that comes now is not for this wish');
+});
+
+test('the sentence goes away when he plays, and when the effect is gone', async () => {
+  const page = browser();
+  page.stage.show(planOf(WORD_PART));
+  page.stage.say(FX.later, 'fx1');
+  page.video.play();
+  assert.equal(page.note().hidden, true);
+  page.stage.say(FX.later, 'fx1');
+  page.stage.show(planOf({ ...WORD_PART, id: 'fx9' }));
+  assert.equal(page.note().hidden, true);
+});
+
+// ---- Play it ----
+
+const EFFECT = { ...candidateOf(engine, doc, 'wallword', target), id: 'fx1' };
+const BOXES = [{ x: 380, y: 480, w: 320, h: 430 }, { x: 0, y: 910, w: 1080, h: 1010 }];
+
+/** createLive on the stand-in, with an outline lookup that answers as `outline` says. */
+async function playing(outline) {
+  const page = browser();
+  let told = 0;
+  const live = createLive({
+    host: page.host, video: () => page.video, win: page.win, signal: new AbortController().signal,
+    load: async () => ({ ...engine, ...page.stageEngine }), onReady() {}, onFail() {}, onTrouble() {}, outline, onFound: () => { told += 1; },
+  });
+  live.ensure();
+  await settle();
+  return { page, live, told: () => told };
+}
+
+test('Play it asks for his outline in one picture and draws the still with it, laid out from his head', async () => {
+  const asked = [];
+  let answer;
+  const { page, live, told } = await playing((takeId, time) => { asked.push({ takeId, time }); return new Promise((done) => { answer = done; }); });
+  live.show(input(true), [EFFECT], { loopId: 'fx1', pages: {} });
+  await until(() => asked.length);
+  assert.equal(asked[0].takeId, 'take1');
+  assert.equal(page.note().textContent, FX.finding);
+  assert.ok(!page.drawn.some((d) => d.sources.him), 'no guessed outline is drawn while waiting');
+  answer({ boxes: BOXES, image: { width: 540, height: 960 } });
+  await until(() => page.drawn.some((d) => d.sources.him));
+  assert.ok(page.drawn.some((d) => d.sources.him));
+  assert.deepEqual(page.loaded.at(-1).part.scene.behind.outline, BOXES, 'laid out round his real head');
+  assert.equal(told(), 1);
+  assert.equal(page.note().hidden, true);
+});
+
+test('when he cannot be found it says the video will show it, and draws nobody', async () => {
+  const { page, live } = await playing(async () => { throw new Error('no'); });
+  live.show(input(true), [EFFECT], { loopId: 'fx1', pages: {} });
+  await until(() => page.note()?.textContent === FX.later);
+  assert.equal(page.note().textContent, FX.later);
+  assert.ok(!page.drawn.some((d) => d.sources.him));
+});
+
+test('pointing at a card of an effect behind him asks for nothing and draws nobody', async () => {
+  let asked = 0;
+  const { page, live } = await playing(async () => { asked += 1; return {}; });
+  live.show(input(true), [], { tried: { ...EFFECT, id: CANDIDATE }, pages: {} });
+  await settle();
+  assert.equal(asked, 0);
+  assert.equal(page.note()?.hidden ?? true, true);
+});
+
+test('the outline of one picture is asked once, one at a time, and given up after 20 seconds', async () => {
+  const calls = [];
+  const timers = [];
+  const win = {
+    setTimeout: (fn, ms) => { timers.push({ fn, ms }); return timers.length; }, clearTimeout() {},
+    Image: class { addEventListener(type, fn) { if (type === 'load') this.done = fn; } set src(_url) { this.done(); } },
+  };
+  const api = (method, url, body) => new Promise((done) => { calls.push({ method, url, body, done }); });
+  const ask = createOutlines({ api, contentId: 'vid_1', win });
+  const first = ask('take1', 1);
+  const again = ask('take1', 1.001);
+  const other = ask('take1', 2);
+  await settle();
+  assert.equal(calls.length, 1, 'the second picture waits for the first');
+  assert.deepEqual([calls[0].method, calls[0].url, calls[0].body], ['POST', '/api/fx-outline', { contentId: 'vid_1', takeId: 'take1', time: 1 }]);
+  calls[0].done({ boxes: BOXES, matte: 'data:image/png;base64,AA==' });
+  assert.deepEqual((await first).boxes, BOXES);
+  assert.equal(await again, await first);
+  await until(() => calls.length === 2);
+  assert.equal(timers.at(-1).ms, 20_000);
+  timers.at(-1).fn();
+  await assert.rejects(other, /too long/);
 });

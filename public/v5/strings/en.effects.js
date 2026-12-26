@@ -45,13 +45,15 @@ export const FX = freeze({
     stroke: { label: 'Line', options: { under: 'Under', through: 'Through' } },
     colour: { label: 'Colour', options: { red: 'Red', navy: 'Navy', yellow: 'Yellow', white: 'White' } },
     speed: { label: 'Speed', options: { quick: 'Quick', steady: 'Steady' } },
-    word: { label: 'The word' },
+    word: { label: 'Word on the stamp' },
     place: { label: 'Where', options: { auto: 'Auto', left: 'Left', right: 'Right', high: 'High' } },
     edge: { label: 'Paper edge', options: { thin: 'Thin', medium: 'Medium', wide: 'Wide' } },
     light: { label: 'Wall behind you dims', options: { soft: 'A little', medium: 'Medium', deep: 'More' } },
     number: { label: 'Number', options: { 1: '1', 2: '2', 3: '3', 4: '4', 5: '5', 6: '6', 7: '7', 8: '8', 9: '9' } },
     lean: { label: 'Leans', options: { left: 'Left', right: 'Right' } },
   },
+  // a control that one effect calls by its own name
+  controlsFor: { wallword: { word: { label: 'Word on the wall' } } },
   // Reasons the planner gives in its own words, said for this screen.
   reasons: {
     'Pick the words to mark.': 'No marked words were found on a web page of this point.',
@@ -130,7 +132,8 @@ export const FX = freeze({
   lookTaken: 'You have a look named {name}. Press Save again to replace it.',
   oneStill: 'One still on a phone.',
   roughStill: 'Play it shows one still here. The video shows it moving.',
-  roughEdges: 'Edges get cleaner in the video',
+  finding: 'Finding you in this picture',
+  later: 'You will see this in the video',
   stampPlace: 'The place can move a little in the video.',
   suggest: 'Suggest places',
   suggestHow: 'Nothing is added until you press Add.',

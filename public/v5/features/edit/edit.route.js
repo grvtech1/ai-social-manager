@@ -383,7 +383,7 @@ export async function mount(view, route) {
   // A fixed command (a look, a speed, a caption style) sent again later could undo a newer choice: no Retry for it.
   const send = (command, after) => (blocked() ? undefined : run(async () => { applyDraft(await calls.command(id, s.draft.rev, command)); after?.(); }, { retry: false }));
   // Effects on his footage (words -> effect -> adjust, seen live in the player): fx.route.js, saved through `send`.
-  const fx = createEffects({ root: view, api, signal: stop.signal, state: () => ({ s, doc, clock }), send, onNotes: () => { drawHead(); drawDoc(); } });
+  const fx = createEffects({ root: view, api, contentId: id, signal: stop.signal, state: () => ({ s, doc, clock }), send, onNotes: () => { drawHead(); drawDoc(); } });
   // A word click is worked out at once on what the screen shows (the server's document and the cuts waiting). A cut or a restore shows at once and is sent in its
   // turn on the newest rev; its answer replaces the prediction. Refused, or no reply: only its own prediction goes, and the screen is what the server holds.
   function sendCut(command) {

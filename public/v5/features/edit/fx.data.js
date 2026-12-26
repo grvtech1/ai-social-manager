@@ -1,5 +1,5 @@
-// What the effects panel reads besides the draft: the captured pages of the points (an existing GET address) and his saved
-// looks. Browser only: the calls are the app's `api` transport.
+// What the effects panel reads besides the draft: the captured pages of the points (an existing GET address), his saved
+// looks and his outline in one picture. Browser only: the calls are the app's `api` transport.
 import { ownFile } from '../../core/own-path.js';
 
 const enc = encodeURIComponent;
@@ -40,6 +40,34 @@ export function createPages({ api, onLoaded, win = globalThis }) {
       }
     },
   });
+}
+
+const OUTLINE_MS = 20_000;
+
+/**
+ * His real outline in one picture of his take: ask(takeId, seconds) -> { boxes, image }, the image being his cut-out as a
+ * gray picture. A picture is asked for once, one after the other, and given up after 20 seconds.
+ */
+export function createOutlines({ api, contentId, win = globalThis }) {
+  const kept = new Map();
+  let last = Promise.resolve();
+  const within = (promise) => new Promise((done, fail) => {
+    const timer = win.setTimeout(() => fail(new Error('That took too long.')), OUTLINE_MS);
+    promise.then(done, fail).finally(() => win.clearTimeout(timer));
+  });
+  const found = async (takeId, time) => {
+    const answer = await api('POST', '/api/fx-outline', { contentId, takeId, time });
+    return { boxes: answer.boxes, image: await loadImage(answer.matte, win) };
+  };
+  return (takeId, time) => {
+    const key = `${takeId}:${Math.round(time * 30)}`;
+    if (kept.has(key)) return kept.get(key);
+    const asked = last.then(() => within(found(takeId, time)));
+    last = asked.catch(() => {});
+    kept.set(key, asked);
+    asked.catch(() => kept.delete(key)); // asked again on the next press
+    return asked;
+  };
 }
 
 export const looksApi = (api) => Object.freeze({

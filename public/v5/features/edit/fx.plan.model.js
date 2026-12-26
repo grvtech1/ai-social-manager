@@ -12,7 +12,6 @@ const JUMP_ZOOM = 0.12;
 const EYES_BY_DEFAULT = 0.51; // src/media/footage-effects.js
 const HEAD_DOWN = 560 / 1920; // render.js: the neck when only the head top was kept
 const HEAD_SIDES = Object.freeze({ left: 0.25, right: 0.75 }); // the head's width is not kept with a video: the middle half
-const USUAL_HEAD_TOP = Math.round(0.56 * 1920 - 330); // render.js: the head top it takes when it cannot measure one
 const HOOK_SECONDS = 5; // the opening title stays this long at most
 const MOVING = new Set(['stock', 'recording', 'ai']);
 const PAGES = new Set(['page', 'wallpage']); // they stand in for the page card of their point
@@ -107,6 +106,12 @@ export function faceFrom(headTopY) {
   };
 }
 
+/** False for a video in the studio or with its depth look: what would go behind him is not on his own wall (render.js). */
+function ownRoomOf(pkg) {
+  const { mode, background, look } = pkg?.presenter ?? {};
+  return !(['camera', 'avatar'].includes(mode) && background === 'studio') && !(mode === 'camera' && look === 'depth');
+}
+
 /** src/media/footage-effects.js changesOfPicture: full-screen edges and the take cuts that can be seen. */
 function changesOfPicture(cuts, pages, frames) {
   const edges = [...new Set(pages.flatMap((p) => [p.startFrame, p.startFrame + p.frames]))].sort((a, b) => a - b)
@@ -122,7 +127,7 @@ const overlaps = (a, b) => a.startFrame < b.startFrame + b.frames && b.startFram
  * candidate added). input = { doc, clock, pkg, settings, headTopY, pageData (by asset id, fx.page.model.js) }.
  * engine = { planFootage(input, registry), effects } from core/plan.js and core/effects.js.
  */
-export function previewPlan(engine, { doc, clock, pkg, settings, headTopY = 0, pageData = {}, pageFailed }, effects) {
+export function previewPlan(engine, { doc, clock, pkg, settings, headTopY = 0, pageData = {}, pageFailed, outlines = {} }, effects) {
   const kept = keptWords(doc, clock);
   const words = planWords(doc, kept, pkg);
   const total = clock.end;
@@ -132,12 +137,12 @@ export function previewPlan(engine, { doc, clock, pkg, settings, headTopY = 0, p
   const zooms = settings?.presenter?.jumpZoom ? punchZooms(layout.sceneStarts, cuts, total) : [];
   const face = faceFrom(headTopY);
   const cutOut = Boolean(settings?.production?.footageHim);
-  // where to lay what goes behind him: before the first video nothing is measured, and the video measures him itself
-  const outline = face ?? (cutOut ? faceFrom(USUAL_HEAD_TOP) : null);
   const printed = printedOn(effects, pkg, pageData, pageFailed);
   const run = (replaced, aim) => {
     const pages = layout.covers.filter((c) => !replaced.has(c.cardOf)).map(({ startFrame, frames: long }) => ({ startFrame, frames: long }));
-    const clip = { frames, presenter: true, cuts: changesOfPicture(cuts, pages, frames), zooms, pages, splits: layout.splits, soundFrames: [], cutOut, ...(outline ? { him: outline.him } : {}) };
+    const clip = { frames, presenter: true, cuts: changesOfPicture(cuts, pages, frames), zooms, pages, splits: layout.splits, soundFrames: [], cutOut, ownRoom: ownRoomOf(pkg),
+      ...(face ? { him: face.him } : {}), // what marks and stamps keep off, with the switch on or off
+      ...(cutOut ? { outlines } : {}) }; // what goes behind him is laid out from the picture "Play it" found, never a guess
     return { ...engine.planFootage({ clip, words, effects: printed.effects, face: aim, busy: layout.busy }, engine.effects), clip };
   };
   const eyes = face?.eyes ?? { x: 0.5, y: EYES_BY_DEFAULT };

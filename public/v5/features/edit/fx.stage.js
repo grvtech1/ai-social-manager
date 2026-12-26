@@ -1,7 +1,8 @@
 // The live picture: a canvas exactly over the player, drawn by the render's compositor from his take. Browser only.
 // The canvas shows only while a part of the plan is on screen; outside it the plain video is seen.
 //   createStage({ host(), video(), engine, onTrouble(kind), signal }) -> { show(plan, pages), loop(part), stopLoop(),
-//     still(part), looping(), trouble(), aim(point | null, onMove), close() }
+//     still(part, id, him), say(text, id), quiet(), current(token), looping(), trouble(), aim(point | null, onMove), close() }
+// What goes behind him is drawn only on a still, from the picture of him that still() is given (him: behindFrames and image).
 // kind: 'graphics' (no usable chip, or it was lost), 'slow' (an effect playing round and round gives way to a still; while
 // he plays normally the plain video is left alone until he pauses). trouble() is 'graphics' for as long as that is so.
 import { FX } from '../../strings/en.effects.js';
@@ -16,6 +17,13 @@ const BEFORE = 1.0; // s of video shown before a part when it is played again an
 const AFTER = 0.8;
 const NEAR = 0.05; // s: the second video stands where it was sent
 
+/** The still of what goes behind him: the picture it is made of, and the middle of its own time, which is shown. */
+export function behindFrames({ startFrame, scene: { behind, print } }) {
+  const own = print ?? behind;
+  const shown = startFrame + own.at + Math.floor(own.frames / 2);
+  return { picture: print ? startFrame + print.still : shown, shown };
+}
+
 const canvasOf = (doc) => Object.assign(doc.createElement('canvas'), { width: WIDTH, height: HEIGHT });
 const holds = (range, frame) => frame >= range.startFrame && frame < range.startFrame + range.frames;
 
@@ -24,7 +32,8 @@ export function createStage({ host, video, engine, onTrouble = () => {}, signal,
   let plan = null;
   let pages = {};
   let canvas = null;
-  let label = null; // the sentence over a still with him: his edges are only rough here
+  let note = null; // the sentence over the picture: what "Play it" is doing with him
+  let saidFor = null; // the effect that sentence is about
   let compositor = null;
   let dead = false; // this computer cannot draw it at all
   let lost = false; // the graphics context went: the next show() makes a new one
@@ -51,7 +60,7 @@ export function createStage({ host, video, engine, onTrouble = () => {}, signal,
 
   function drop() {
     canvas?.remove();
-    label?.remove();
+    note?.remove();
     try { compositor?.close(); } catch { /* its context is gone already */ }
     canvas = null;
     compositor = null;
@@ -73,9 +82,10 @@ export function createStage({ host, video, engine, onTrouble = () => {}, signal,
       canvas.className = 'fx-canvas';
       canvas.hidden = true;
       canvas.setAttribute('aria-hidden', 'true');
-      label?.remove();
-      label = Object.assign(doc.createElement('p'), { className: 'fx-rough', textContent: FX.roughEdges, hidden: true });
-      box.querySelector('video')?.after(canvas, label);
+      note?.remove();
+      note = Object.assign(doc.createElement('p'), { className: 'fx-say', hidden: true });
+      note.setAttribute('role', 'status');
+      box.querySelector('video')?.after(canvas, note);
     }
     if (compositor || dead) return Boolean(compositor);
     try {
@@ -94,12 +104,18 @@ export function createStage({ host, video, engine, onTrouble = () => {}, signal,
   /** The picture of `source` as the video has it on `frame`: filled into 9:16, with the app's own zoom. */
   function picture(key, source, frame) {
     pictures[key] ??= canvasOf(doc);
-    const [vw, vh] = [source.videoWidth, source.videoHeight];
+    const [vw, vh] = [source.videoWidth ?? source.width, source.videoHeight ?? source.height];
     const scale = Math.max(WIDTH / vw, HEIGHT / vh);
     const zoom = plan.clip.zooms.find((z) => holds(z, frame))?.scale ?? 1;
     const [sw, sh] = [WIDTH / scale / zoom, HEIGHT / scale / zoom];
     pictures[key].getContext('2d').drawImage(source, (vw - sw) / 2, (vh - sh) / 2, sw, sh, 0, 0, WIDTH, HEIGHT);
     return pictures[key];
+  }
+
+  /** His cut-out of one picture as the compositor reads him: a byte a pixel, filled and zoomed like the take. */
+  function matteOf(image, frame) {
+    const { data } = picture('him', image, frame).getContext('2d').getImageData(0, 0, WIDTH, HEIGHT);
+    return { data: Uint8Array.from({ length: WIDTH * HEIGHT }, (_, i) => data[i * 4]) };
   }
 
   const ready = (v) => v && v.readyState >= 2 && !v.seeking && v.videoWidth > 0;
@@ -168,7 +184,6 @@ export function createStage({ host, video, engine, onTrouble = () => {}, signal,
     const began = win.performance.now();
     compositor.draw(frame - part.startFrame, sources, { moments: Math.min(part.moments, MOMENTS) });
     canvas.hidden = false;
-    label.hidden = !part.inputs.him;
     drawn += 1;
     canvas.dataset.drawn = String(drawn);
     canvas.dataset.part = part.id;
@@ -194,7 +209,7 @@ export function createStage({ host, video, engine, onTrouble = () => {}, signal,
     if (!mount()) return;
     const frame = frameNow();
     const part = partAt(frame);
-    if (!part || (part.inputs.him && !video().paused)) { canvas.hidden = true; return; } // nothing rough moves with him
+    if (!part) { canvas.hidden = true; return; }
     const key = keyOf(part);
     // one load at a time: when it is done, paint() takes the part that is on screen then
     if (loaded !== key) { canvas.hidden = true; if (!loadingKey && failedKey !== key) pending = load(part, key); return; }
@@ -232,6 +247,7 @@ export function createStage({ host, video, engine, onTrouble = () => {}, signal,
     if (!v || wired === v) return;
     wired = v;
     for (const type of ['play', 'seeked', 'loadeddata']) v.addEventListener(type, run, { signal: listening.signal });
+    for (const type of ['play', 'seeking']) v.addEventListener(type, () => api.quiet(), { signal: listening.signal });
     v.addEventListener('pause', () => paint(), { signal: listening.signal });
     // the file under an effect playing round is swapped (the take's light copy came): the browser stops it at its start
     v.addEventListener('loadedmetadata', () => { if (!looped) return; v.currentTime = looped.from; v.play().catch(() => {}); run(); }, { signal: listening.signal });
@@ -244,9 +260,13 @@ export function createStage({ host, video, engine, onTrouble = () => {}, signal,
       failedKey = null;
       lost = false;
       wire();
+      if (saidFor && !plan.parts.some((p) => p.id.split('+').includes(saidFor))) api.quiet();
       if (stilled) { // his change is drawn on the still too
         const part = plan.parts.find((p) => p.id.split('+').includes(stilled.id));
-        if (!part) stilled = null; else if (keyOf(part) !== stilled.key) api.still(part, stilled.id);
+        const him = part && stilled.him ? { image: stilled.him.image, ...behindFrames(part) } : null;
+        // another picture of him would be needed: the still goes, and "Play it" asks again
+        if (!part || (stilled.him && him.picture !== stilled.him.picture)) stilled = null;
+        else if (keyOf(part) !== stilled.key) api.still(part, stilled.id, him);
       }
       if (looped) {
         const part = plan?.parts.find((p) => p.id.split('+').includes(looped.id));
@@ -261,6 +281,7 @@ export function createStage({ host, video, engine, onTrouble = () => {}, signal,
       const v = video();
       if (!part || !v) return false;
       wire();
+      api.quiet();
       wanted += 1;
       stilled = null;
       skipping = false;
@@ -272,6 +293,7 @@ export function createStage({ host, video, engine, onTrouble = () => {}, signal,
       return true;
     },
     stopLoop({ pause = true } = {}) {
+      api.quiet();
       wanted += 1;
       if (stilled) { stilled = null; paint(); }
       if (!looped) return;
@@ -280,18 +302,33 @@ export function createStage({ host, video, engine, onTrouble = () => {}, signal,
     },
     looping: () => looped?.id ?? null,
     trouble: () => (dead || lost ? 'graphics' : ''),
-    /** One frame of the part's main moment, without moving the player. */
-    async still(part, id = part.id.split('+')[0]) {
-      if (!mount()) return;
+    /** A sentence over the picture about effect `id`. -> a token: current(token) until something else is asked for. */
+    say(text, id) {
+      api.stopLoop();
+      if (mount()) {
+        Object.assign(note, { textContent: text, hidden: false });
+        saidFor = id;
+      }
+      return wanted;
+    },
+    quiet() {
+      if (note) note.hidden = true;
+      saidFor = null;
+    },
+    current: (token) => !closed() && token === wanted,
+    /** One frame of the part's main moment, without moving the player. -> true drawn, false it could not, null dropped. */
+    async still(part, id = part.id.split('+')[0], him = null) {
+      if (!mount()) return false;
       const key = keyOf(part);
       const mine = (wanted += 1);
       const dropped = () => closed() || mine !== wanted;
       await pending;
-      if (dropped() || !compositor) return;
+      if (dropped() || !compositor) return null;
       if (loaded !== key) await (pending = load(part, key));
-      if (dropped() || loaded !== key) return;
+      if (dropped()) return null;
+      if (loaded !== key) return false;
       const change = part.inputs.b?.first;
-      const frame = change ?? part.startFrame + Math.floor(part.frames / 2);
+      const frame = him?.picture ?? change ?? part.startFrame + Math.floor(part.frames / 2);
       const seeked = async (at) => {
         for (let n = 0; n < 40 && !dropped(); n += 1) {
           const v = standingAt(at);
@@ -301,12 +338,21 @@ export function createStage({ host, video, engine, onTrouble = () => {}, signal,
         return null;
       };
       const before = await seeked(change ? change - 1 : frame);
-      if (!before) return;
+      if (!before) return dropped() ? null : false;
       const a = picture('a', before, change ? change - 1 : frame);
       const after = change ? await seeked(change) : null;
-      if ((change && !after) || dropped() || !compositor) return;
-      show1(part, frame, change ? { a, b: picture('b', after, change) } : { a });
-      stilled = { id, key, time: video().currentTime };
+      if (dropped() || !compositor) return null;
+      if (change && !after) return false;
+      try {
+        const sources = change ? { a, b: picture('b', after, change) } : { a, ...(him ? { him: matteOf(him.image, frame) } : {}) };
+        show1(part, frame, sources);
+        if (him && him.shown !== frame) show1(part, him.shown, sources); // a print is made on its first frame
+      } catch {
+        return false;
+      }
+      stilled = { id, key, him, time: video().currentTime };
+      api.quiet();
+      return true;
     },
     /** The ring he drags to aim a zoom: point { x, y } as fractions, or null to take it away. */
     aim(point, onMove) {
@@ -340,7 +386,7 @@ export function createStage({ host, video, engine, onTrouble = () => {}, signal,
       compositor?.close();
       compositor = null;
       canvas?.remove();
-      label?.remove();
+      note?.remove();
       host()?.querySelector('.fx-aim')?.remove();
       if (second) { second.removeAttribute('src'); second.load(); second = null; }
     },

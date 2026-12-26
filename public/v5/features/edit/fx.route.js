@@ -6,12 +6,12 @@ import { html } from '../../core/html.js';
 import { FX, fill } from '../../strings/en.effects.js';
 import { addCommand, changeCommand, resetCommand, moveCommand, removeCommand, lineTarget, targetOf, shifted, noteFor, mergeNotes, nameOf, stampWord, sceneOfWord } from './fx.model.js';
 import { createCards } from './fx.cards.js';
-import { candidateOf, knockOut, withLocal } from './fx.library.model.js';
+import { candidateOf, knockOut, offeredLooks, withLocal } from './fx.library.model.js';
 import { keepAround } from './fx.keep.js';
 import { adjustView, copyView, libraryView, panelView, wordPicker, onWords } from './fx.panel.view.js';
 import { changedOf, amountText, secondsText, lettersText } from './fx.controls.view.js';
 import { createLive } from './fx.live.js';
-import { createPages, looksApi } from './fx.data.js';
+import { createOutlines, createPages, looksApi } from './fx.data.js';
 import { createThrottle } from './fx.send.js';
 import { createSuggest } from './fx.suggest.js';
 import { suggestButton } from './fx.suggest.view.js';
@@ -30,7 +30,7 @@ const FIRST_CONTROL = Object.freeze({ adjust: '[data-fx-do="play"]', choose: '[d
 /** A selector that finds the same control again after the panel is drawn anew. */
 const keyOf = (el) => (el.tagName === 'SUMMARY' || el.tagName === 'H2' ? el.tagName.toLowerCase() : [...el.attributes].filter((a) => a.name.startsWith('data-')).map((a) => `[${a.name}="${a.value}"]`).join(''));
 
-export function createEffects({ root, api, state, send, onNotes = () => {}, signal, win = globalThis, load }) {
+export function createEffects({ root, api, contentId, state, send, onNotes = () => {}, signal, win = globalThis, load }) {
   const $ = (sel) => root.querySelector(sel);
   let ui = CLOSED;
   let local = {}; // values he is moving, not yet answered by the server
@@ -59,6 +59,7 @@ export function createEffects({ root, api, state, send, onNotes = () => {}, sign
   const chosen = () => (ui.target ? targetOfItem({ fromWord: ui.target.firstWord, toWord: ui.target.lastWord }) : null);
   const live = createLive({
     host: () => $('#e-preview .phone'), video: () => $('#e-video'), signal, win, load,
+    outline: createOutlines({ api, contentId, win }), onFound: () => draw(),
     // two tasks, not one long one: the cards first, then the live picture (it compiles the drawing programs)
     onReady: () => { warming = true; cards.warm(
       () => (!gone() && ui.mode === 'choose' && chosen() ? { engine: live.engine(), input: input(), effects: stored(), target: chosen() } : null),
@@ -163,7 +164,7 @@ export function createEffects({ root, api, state, send, onNotes = () => {}, sign
     if (ui.mode === 'copy') return panelView({ ...head, title: FX.copy, body: copyView(doc, ui.run, Boolean(target)) });
     const picker = ui.line === null || !doc.lines[ui.line] ? ''
       : wordPicker(doc, [doc.lines[ui.line]], target && { from: target.firstWord, to: target.lastWord }, FX.chooseWords);
-    const body = html`${canSuggest() ? suggestButton() : ''}${libraryView(cards.items(engine, input(), stored(), target), looks)}`;
+    const body = html`${canSuggest() ? suggestButton() : ''}${libraryView(cards.items(engine, input(), stored(), target), offeredLooks(looks, engine, input().settings))}`;
     return panelView({ ...head, picker, body, sameLabel: FX.sameLabel });
   }
 

@@ -70,6 +70,9 @@ export function libraryItem(engine, input, effects, target, { id, pack }, out) {
 /** The recipes the library offers: one that needs him only while the app puts things behind him. */
 export const offered = (engine, settings) => Object.values(engine.recipes).filter((recipe) => !recipe.needs?.includes('him') || settings?.production?.footageHim);
 
+/** His saved looks, without those of an effect behind him while such effects are switched off. */
+export const offeredLooks = (looks, engine, settings) => looks.filter((l) => settings?.production?.footageHim || !engine.recipes[l.effect]?.needs?.includes('him'));
+
 /** The item of every offered recipe, in recipe order. */
 export function libraryItems(engine, input, effects, target) {
   const out = target ? outOf(engine, input, effects) : new Set();
