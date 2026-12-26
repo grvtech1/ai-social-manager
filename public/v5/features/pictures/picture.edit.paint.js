@@ -3,7 +3,8 @@
 // caret and the scroll of the box he is typing in.
 import { countView, fieldsView, histView, noteView, noticeView, statusView } from './picture.edit.view.js';
 
-// Where the focus goes when the button that had it is gone or grey: the other button of the pair, or the first box after a choice. Never the page start.
+// Where the focus goes when the button that had it is gone or grey: the other button of the pair, or after a choice the first box (the picked slide while the
+// slides are open). Never the page start.
 const FALLBACK = { undo: ['redo'], redo: ['undo'], 'cf-keep': ['first-box'], 'cf-use': ['first-box'], 'walk-prev': ['walk-next'], 'walk-next': ['walk-prev'] };
 
 /** The focus key of the button in `view` that has the focus now (or null). */
@@ -14,7 +15,7 @@ export function restoreFocus(view, key) {
   if (!key) return;
   const a = document.activeElement;
   if (a && a !== document.body && document.documentElement.contains(a)) return;
-  const find = (k) => (k === 'first-box' ? view.querySelector('.pic-fields .pic-field') : view.querySelector(`[data-focus="${k}"]`));
+  const find = (k) => (k === 'first-box' ? view.querySelector('.pic-fields .pic-field, .pic-pr[aria-selected="true"]') : view.querySelector(`[data-focus="${k}"]`));
   for (const k of [key, ...(FALLBACK[key] ?? [])]) {
     const el = find(k);
     if (el && !el.disabled) { el.focus({ preventScroll: true }); return; }

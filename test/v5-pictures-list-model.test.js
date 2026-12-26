@@ -1,7 +1,7 @@
 // UI3 step 9 (S1): Picture posts, the list model. Synthetic rows in the shape of GET /api/image-posts (src/web/api-imageposts.js summary()).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { listModel, stateWord, waitingCount } from '../public/v5/features/pictures/pictures.list.model.js';
+import { listModel, listPollMs, stateWord, waitingCount } from '../public/v5/features/pictures/pictures.list.model.js';
 
 const row = (id, state, over = {}) => ({ id, kind: 'news', template: 'classic', title: `Post ${id}`, state, slides: 6, cover: `/files/image-posts/${id}/1.png`, slideImages: [`/files/image-posts/${id}/1.jpg`],
   publishStatus: 'none', publishLive: [], publishMissing: [], publishUnconfirmed: [], publishNotes: {}, lastError: null, ...over });
@@ -85,6 +85,16 @@ test('Home counts what waits for him with the same rule as the list', () => {
   assert.equal(waitingCount(rows), 2);
   assert.equal(waitingCount(null), 0);
   assert.equal(waitingCount(rows), listModel(rows).waiting);
+});
+
+test('the list asks again only while a post is being made: often at first, slower after five minutes, never after an hour (a row does not say that its making stopped)', () => {
+  const now = Date.parse('2026-12-26T12:00:00Z');
+  const ago = (min, state = 'generating') => ({ ...row('ip_g', state), updatedAt: new Date(now - min * 60_000).toISOString() });
+  assert.equal(listPollMs([ago(0), ago(300)], now), 4000);
+  assert.equal(listPollMs([ago(12)], now), 30_000);
+  assert.equal(listPollMs([ago(61)], now), null);
+  assert.equal(listPollMs([ago(1, 'review'), ago(1, 'published')], now), null);
+  for (const none of [[], null, [{ id: 'ip_x', state: 'generating' }]]) assert.equal(listPollMs(none, now), null);
 });
 
 test('rows without an id are dropped (there is nothing to open)', () => {

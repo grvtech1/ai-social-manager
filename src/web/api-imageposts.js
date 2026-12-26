@@ -70,7 +70,7 @@ const aiLabelBody = z.object({ on: z.boolean() }).strict();
 const sendAgainBody = z.object({ confirm: z.literal(true), sentAt: z.string().max(40).nullable(), expectedHash: seenHash }).strict();
 const duplicateBody = z.object({ index: z.number().int().min(0).max(20) }).strict();
 const removeCopyBody = z.object({ index: z.number().int().min(1).max(20) }).strict();
-const hookBody = z.object({ hook: z.string().trim().min(3).max(80) }).strict();
+const hookBody = z.object({ hook: z.string().trim().min(3).max(80), expectedHash: seenHash }).strict();
 // Approving takes no body, or { smallText: true }: he approves although the phone check found text that is small there.
 const approveBody = z.object({ smallText: z.literal(true).optional(), expectedHash: seenHash }).strict();
 // Undo names the version he is looking at, so a post that changed since (or was already undone) is not undone again.
@@ -239,6 +239,7 @@ export function registerImagePosts(router, ctx) {
   router.post('/api/image-posts/:id/hook', async (req, res, { id }) => {
     const body = parse(hookBody, await readJson(req, 2_000));
     if (activeJob(db, id)) throw conflict('This post is still being made', 'Wait for it to finish.');
+    assertSeenVersion(getImagePost(db, id), body.expectedHash);
     const { post, job } = swapHook(db, id, body.hook);
     ok(res, { post: summary(post), job }, 202);
   });
@@ -363,9 +364,13 @@ export function registerImagePosts(router, ctx) {
     // the same template, unless he picked another one (checked against the kind before the old post is set aside)
     const template = guide ? 'classic' : (body.template ?? old.template);
     if (template !== 'auto' && !TEMPLATE_INFO.find((t) => t.id === template)?.kinds.includes(old.kind)) throw invalid(`The ${template} template does not suit this kind of post`);
-    rejectImagePost(db, id, 'replaced by a new attempt');
-    const post = prepareImagePost(db, getSettings(), { kind: old.kind, topicId: old.topicId, theme: old.theme, origin: old.origin, template });
-    const job = enqueue(db, { type: 'imagepost.make', payload: { postId: post.id, rewrite: true, instructions: body.instructions ?? null, ...(guide ? { shape: 'guide' } : {}) }, idempotencyKey: `imagepost-make:${post.id}`, maxAttempts: 1 });
+    // Both or neither: the old post is set aside first (that frees its news story for the new one), so when the new post is refused
+    // (the story is too old now, or was dropped) the old one must come back as it was.
+    const { post, job } = db.tx(() => {
+      rejectImagePost(db, id, 'replaced by a new attempt');
+      const next = prepareImagePost(db, getSettings(), { kind: old.kind, topicId: old.topicId, theme: old.theme, origin: old.origin, template });
+      return { post: next, job: enqueue(db, { type: 'imagepost.make', payload: { postId: next.id, rewrite: true, instructions: body.instructions ?? null, ...(guide ? { shape: 'guide' } : {}) }, idempotencyKey: `imagepost-make:${next.id}`, maxAttempts: 1 }) };
+    });
     ok(res, { post: summary(post), job }, 202);
   });
 

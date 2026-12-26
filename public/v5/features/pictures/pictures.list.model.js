@@ -40,5 +40,16 @@ export function listModel(rows) {
   return Object.freeze({ rows: Object.freeze(drawn), total: drawn.length, waiting: drawn.filter((r) => NEEDS_HIM.has(r.key)).length, capped: own.length >= LIMITS.listCap, empty: drawn.length === 0 });
 }
 
+const MINUTE = 60_000;
+/**
+ * How long the list waits before it reads itself again: a few seconds while a post was started or changed in the last minutes, half a minute while one is
+ * still being made up to an hour later, null when none is. A row does not say that its making stopped, so an older one is not asked about for ever.
+ */
+export function listPollMs(rows, now = Date.now()) {
+  const ages = (Array.isArray(rows) ? rows : []).filter((r) => r?.state === 'generating').map((r) => now - Date.parse(r.updatedAt ?? r.createdAt ?? '')).filter(Number.isFinite);
+  const youngest = Math.min(...ages);
+  return youngest < 5 * MINUTE ? 4000 : youngest < 60 * MINUTE ? 30_000 : null;
+}
+
 /** How many wait for him (the same rule as the list): Home and My videos say it. */
 export const waitingCount = (rows) => listModel(rows).waiting;

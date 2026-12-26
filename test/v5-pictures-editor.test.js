@@ -66,10 +66,25 @@ test('"Change the text" opens the fields of the slide he is on; Done closes them
   r.editor.open();
   assert.equal(r.editor.view().open, true);
   r.editor.type.field(1, 'heading', 'Naya heading');
+  r.events.length = 0;
   r.editor.close();
+  assert.equal(r.events[0], 'full', 'the page he comes back to is drawn first: a bar changed before that takes the focus away');
   await r.c.advance(0);
   assert.equal(r.editor.view().open, false);
   assert.equal(r.app.puts.length, 1, 'Done is leaving the field: it saves at once');
+});
+
+test('the slide he had in his hand among the slides is the one the text panel opens on; nothing is said or sent for it', () => {
+  const r = rig();
+  r.events.length = 0;
+  r.editor.stand(2);
+  assert.deepEqual(r.events, []);
+  r.editor.open();
+  assert.equal(r.editor.view().slide.index, 2);
+  assert.equal(r.editor.view().slide.fields[0].value, 'Tool two');
+  r.editor.stand(99);
+  assert.equal(r.editor.slideOn(), 3);
+  assert.deepEqual(r.app.puts, []);
 });
 
 test('typing saves by itself after a pause: one put with the newest text and the version he saw; a caption-only change redraws nothing on the page', async () => {

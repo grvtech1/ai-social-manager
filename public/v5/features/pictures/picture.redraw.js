@@ -83,16 +83,17 @@ export const typingBox = (slot, doc = document) => {
   return a && slot.contains(a) && a.dataset?.field ? a : null;
 };
 
-/** Returns draw(markup) -> boolean: false when nothing changed since the last draw. The button that had the focus gets it back after a whole write. */
+/** Returns draw(markup, patch) -> boolean: false when nothing changed since the last draw. The button that had the focus gets it back after a whole write.
+ * patch = the page is changed around what stays (his prints on the desk keep their pictures and move), as while he types. */
 export function createPictureRedraw(slot, doc = document) {
   let last = null;
   const composing = { now: false }; // a Hindi or other word still being composed is never touched
   slot.addEventListener('compositionstart', () => { composing.now = true; });
   slot.addEventListener('compositionend', () => { composing.now = false; });
-  return (markup) => {
+  return (markup, patch = false) => {
     if (markup === last) return false;
     last = markup;
-    if (typingBox(slot, doc)) { morphInto(slot, markup, doc, composing); return true; }
+    if (patch || typingBox(slot, doc)) { morphInto(slot, markup, doc, composing); return true; }
     const active = doc.activeElement;
     const key = active && slot.contains(active) ? focusKeyOf(active) : null;
     slot.innerHTML = markup;

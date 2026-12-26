@@ -10,21 +10,28 @@ import { whyText } from '../../../v2/features/posts/posts.api.js';
 import { callFor, decide, markChoice } from './picture.decide.model.js';
 import { isPosted } from './picture.rows.model.js';
 import { pictureModel } from './picture.model.js';
+import { MAKE } from '../../strings/en.pictures-make.js';
+import { AGAIN, askOf, bodyAgain, isAsAsked } from './again.model.js';
+import { newModel, NOTE_MAX } from './new.model.js';
+import { storyGone } from './new.flow.js';
 
 const REASON_MAX = 300; // what the server keeps of a reason (store.js rejectImagePost)
 const PUBLIC = new Set(['post', 'again']); // the sends that reach a platform: their lost reply says "check each platform"
-export const IDLE = Object.freeze({ ask: null, busy: '', error: '', done: '', hold: '', reason: '', off: Object.freeze([]), focus: '' });
+export const IDLE = Object.freeze({ ask: null, busy: '', error: '', done: '', hold: '', reason: '', off: Object.freeze([]), focus: '', way: '', again: AGAIN });
 const answered = (err) => err?.status >= 400;
 
-/** calls = picturesApi(...); detail() = the last reading; reload() = read again (throws when it cannot); onChange(state) = draw. */
 /** The server's 409 for a post that changed since the version on his screen (src/imageposts/seen.js). */
 export const seenConflict = (err) => err?.status === 409 && /changed since you looked/i.test(String(err.message ?? ''));
 
-export function createFlow({ calls, detail, reload, onChange = () => {}, block = () => '' }) {
+/**
+ * calls = picturesApi(...) with drawAgain, writeAgain and options; detail() = the last reading; reload() = read again (throws when it cannot);
+ * onChange(state, part) = draw ('again' = only the looks in the open question); go(id) = open the new post that took this one's place.
+ */
+export function createFlow({ calls, detail, reload, onChange = () => {}, block = () => '', go = () => {} }) {
   let st = IDLE;
   const assign = (patch) => { st = Object.freeze({ ...st, ...patch }); return st; };
   /** A new state and a redraw. The focus the state asks for is for this change only. */
-  const set = (patch) => { assign({ focus: '', ...patch }); onChange(st); return st; };
+  const set = (patch) => { assign({ focus: '', way: '', ...patch }); onChange(st); return st; };
   const choices = () => decide(detail(), pictureModel(detail()), { off: st.off, held: st.hold, busy: st.busy, blocked: block() });
   const changed = () => set({ ask: null, error: PIC.error.changed, focus: 'error' });
   const same = (a, b) => a.length === b.length && a.every((k, i) => k === b[i]);
@@ -34,6 +41,7 @@ export function createFlow({ calls, detail, reload, onChange = () => {}, block =
     const c = choices();
     if (ask.kind === 'post') return Boolean(c.main) && c.main.key === 'post' && !c.main.disabled && same(c.main.platforms, ask.platforms);
     if (ask.kind === 'reject') return c.reject;
+    if (ask.kind === 'rewrite') return (Boolean(c.rewrite) || c.main?.key === 'rewrite') && isAsAsked(ask, detail());
     return c.again !== null && c.again.sentAt === ask.sentAt;
   }
 
@@ -58,17 +66,60 @@ export function createFlow({ calls, detail, reload, onChange = () => {}, block =
     set({ busy: '', done: doneText, reason: '', focus: 'status' });
   }
 
+  const again = (patch) => assign({ again: Object.freeze({ ...st.again, ...patch }) });
+
+  /** The looks for "Write it again", read when the question opens. Without them he can still keep the look and say what should change. */
+  async function readLooks() {
+    if (st.again.options) return;
+    again({ options: newModel(await calls.options().catch(() => null)) });
+    if (st.ask?.kind === 'rewrite') onChange(st, 'again');
+  }
+
+  /** The one request that puts a NEW post in this one's place. When it is refused the old post is still there: the server does both or neither.
+   * The post is read once more right before: one he approved or changed in another tab is not set aside by a question he answered about the old one. */
+  async function writeAgain(ask) {
+    set({ busy: 'rewrite', ask: null, error: '', done: '' });
+    try { await reload(); } catch (err) { set({ busy: '', error: fmt(PIC.error.failed, { why: whyText(err) }), focus: 'error' }); return; }
+    if (!isAsAsked(ask, detail())) { set({ busy: '', error: PIC.error.changed, focus: 'error' }); return; }
+    let [id, failure] = [null, null];
+    try { id = await calls.writeAgain(bodyAgain(st.again)); } catch (err) { failure = err ?? new Error(''); }
+    if (id) { go(id); return; } // still busy: nothing more is pressed here while the new post opens
+    await reload().catch(() => {});
+    if (!failure || lostReply(failure)) { set({ busy: '', hold: MAKE.again.hold, way: 'list', focus: 'status' }); return; }
+    const gone = storyGone(failure);
+    set({ busy: '', error: gone ? MAKE.again.storyGone : fmt(PIC.error.failed, { why: whyText(failure) }), way: gone ? 'new' : '', focus: 'error' });
+  }
+
   async function press(kind) {
     if (st.busy || st.hold || st.ask) return;
     const c = choices();
+    if (kind === 'redraw' && c.main?.key === 'redraw' && !c.main.disabled) { await send('redraw', calls.drawAgain, MAKE.draw.done, (d) => Boolean(d.job) || d.state === 'review'); return; }
+    if (kind === 'rewrite' && (c.rewrite || (c.main?.key === 'rewrite' && !c.main.disabled))) {
+      if (block()) { set({ error: block(), done: '', focus: 'error' }); return; } // words on their way to the app: first those
+      set({ ask: askOf(detail()), error: '', done: '', focus: 'ask' });
+      await readLooks();
+      return;
+    }
     if (kind === 'approve' && c.main?.key === 'approve' && !c.main.disabled) { await send('approve', calls.approve, PIC.done.approved, (d) => d.state === 'approved'); return; }
     if (kind === 'post' && c.main?.key === 'post' && !c.main.disabled) { set({ ask: { kind: 'post', platforms: [...c.main.platforms] }, error: '', done: '', focus: 'ask' }); return; }
     if (kind === 'reject' && c.reject) { set({ ask: { kind: 'reject' }, error: '', done: '', focus: 'ask' }); return; }
     if (kind === 'again' && c.again) { set({ ask: { kind: 'again', sentAt: c.again.sentAt }, error: '', done: '', focus: 'ask' }); }
   }
 
-  /** What he types in the reason box, kept so a redraw never loses it. Silent: the box already shows it. */
-  const typed = (value) => (st.ask?.kind === 'reject' ? assign({ reason: String(value ?? '') }) : st);
+  /** What he types in the box of the open question, kept so a redraw never loses it. Silent: the box already shows it. */
+  function typed(value) {
+    const words = String(value ?? '');
+    if (st.ask?.kind === 'rewrite') return again({ text: words.slice(0, NOTE_MAX) });
+    return st.ask?.kind === 'reject' ? assign({ reason: words }) : st;
+  }
+
+  /** The look of the new post. Picking is silent (the radio button shows it); opening the covers draws only their place in the question. */
+  const look = (id) => again({ look: id });
+  function looks() {
+    if (st.ask?.kind !== 'rewrite') return;
+    again({ looksOpen: true });
+    onChange(st, 'again');
+  }
 
   function cancel() {
     if (st.busy || !st.ask) return;
@@ -80,6 +131,7 @@ export function createFlow({ calls, detail, reload, onChange = () => {}, block =
     const ask = st.ask;
     if (st.busy || st.hold || !ask) return;
     if (!stillOffered(ask)) { changed(); return; }
+    if (ask.kind === 'rewrite') { await writeAgain(ask); return; }
     if (ask.kind === 'post') { await send('post', calls[callFor(ask.platforms)], PIC.done.posting); return; }
     if (ask.kind === 'again') { await send('again', () => calls.sendFacebookAgain(ask.sentAt), PIC.done.again); return; }
     const reason = st.reason.trim().slice(0, REASON_MAX);
@@ -109,5 +161,5 @@ export function createFlow({ calls, detail, reload, onChange = () => {}, block =
     return assign({ focus: '' });
   }
 
-  return Object.freeze({ state: () => st, choices, press, typed, cancel, confirm, mark, toggle, refresh });
+  return Object.freeze({ state: () => st, choices, press, typed, look, looks, cancel, confirm, mark, toggle, refresh });
 }

@@ -293,7 +293,7 @@ test('Picture posts: list, post, approve, post with a question first, reject, dr
     model.list = [];
     await page.go('#/pictures', 'document.querySelector(".board-state") !== null');
     assert.match(await textOf(page, '.board-state'), /No picture posts yet\./);
-    assert.equal(await count(page, '#view button'), 0, 'no button to make a post: that is a later step');
+    assert.equal(await count(page, '#view a.btn.y[href="#/pictures/new"]'), 1, 'the one main button starts a post');
   });
 
   await t.test('typing in the "I posted it myself" box and pressing Enter send nothing; a bad link sends nothing', async () => {

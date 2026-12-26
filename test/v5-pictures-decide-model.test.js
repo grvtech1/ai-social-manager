@@ -39,7 +39,7 @@ test('being drawn: nothing to press but a grey Approve that says wait, and the s
   assert.match(c.sentence, /updates by itself/);
   const stopped = choose({ state: 'generating', slideFiles: [], job: null });
   assert.equal(stopped.step, 'drawingStopped');
-  assert.equal(stopped.main, null);
+  assert.deepEqual([stopped.main.key, stopped.main.disabled], ['redraw', false], 'the way out: his words are drawn again');
 });
 
 test('Approved with both places ready: one main button, Post to Instagram and Facebook, one call for both', () => {
@@ -134,11 +134,11 @@ test('Posted everywhere: read only, no main button, the links stay', () => {
   assert.deepEqual(c.markable, ['youtube']);
 });
 
-test('Failed, rejected and an unknown state: words, no button, no way to post', () => {
+test('Failed, rejected and an unknown state: words, no way to approve or post; only a failed one has a main button, the way out', () => {
   for (const [state, step] of [['failed', 'failed'], ['rejected', 'rejected'], ['parked_for_legal', 'other']]) {
     const c = choose({ state });
     assert.equal(c.step, step);
-    assert.equal(c.main, null, state);
+    assert.equal(c.main?.key ?? null, state === 'failed' ? 'redraw' : null, state);
     assert.equal(c.reject, false, state);
     assert.deepEqual(c.markable, [], state);
   }

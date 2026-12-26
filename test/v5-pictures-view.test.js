@@ -41,8 +41,8 @@ test('the list has a way back to My videos, says when it shows only the newest 6
 test('the list: empty, loading and a failed read each say one thing, and Try again sends nothing by itself', () => {
   const empty = String(listView(listModel([])));
   assert.match(empty, /No picture posts yet\./);
-  assert.match(empty, /They appear here when the app makes them\./);
-  assert.doesNotMatch(empty, /Make a picture post/, 'making a post is a later step: no button for it');
+  assert.match(empty, /Pick a story or a trick\./);
+  assert.match(empty, /<a class="btn y pic-newbtn" href="#\/pictures\/new"[^>]*>New picture post<\/a>/, 'the one main button starts a post');
   assert.match(String(listLoading()), /Opening…/);
   assert.match(String(listLoading()), /aria-busy="true"/);
   const bad = String(listError('the app did not answer'));

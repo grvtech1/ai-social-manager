@@ -114,3 +114,25 @@ test('a version that is not text is refused as bad input', async () => {
   const post = await reviewPost();
   assert.equal((await http('POST', R('/approve'), { id: post.id }, { expectedHash: 12 })).status, 422);
 });
+
+test('another cover line: an older version is refused and the cover stays; the right one, or none (older screens), is taken', async () => {
+  const lineOf = (id) => getImagePost(db, id).spec.slides[0].hook;
+  const withLines = async () => {
+    const post = await reviewPost();
+    db.run('UPDATE image_posts SET spec_json = ? WHERE id = ?', JSON.stringify({ ...post.spec, hookOptions: ['A second made up line', 'A third made up line'] }), post.id);
+    return getImagePost(db, post.id);
+  };
+  const post = await withLines();
+  const old = lineOf(post.id);
+  const refused = await http('POST', R('/hook'), { id: post.id }, { hook: 'A second made up line', expectedHash: staleHash(post) });
+  assert.equal(refused.status, 409);
+  assert.match(refused.body.error.message, SAYS);
+  assert.equal(lineOf(post.id), old);
+  assert.equal(getImagePost(db, post.id).state, 'review', 'nothing is drawn again');
+  const taken = await http('POST', R('/hook'), { id: post.id }, { hook: 'A second made up line', expectedHash: post.specHash });
+  assert.equal(taken.status, 202);
+  assert.equal(lineOf(post.id), 'A second made up line');
+  assert.equal(getImagePost(db, post.id).spec.hookOptions[0], old, 'the line it had stays to go back to');
+  const other = await withLines();
+  assert.equal((await http('POST', R('/hook'), { id: other.id }, { hook: 'A third made up line' })).status, 202);
+});

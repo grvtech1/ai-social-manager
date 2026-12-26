@@ -4,7 +4,9 @@ import { safeLink } from '../../../v2/features/posts/posts.api.js';
 import { NAME } from '../../../v2/features/posts/publish-words.js';
 import { PIC } from '../../strings/en.pictures.js';
 import { fmt } from '../../strings/en.js';
+import { MAKE } from '../../strings/en.pictures-make.js';
 import { isPosted, rowsOf } from './picture.rows.model.js';
+import { canWriteAgain, isSetAside } from './again.model.js';
 
 const A = PIC.act;
 const N = PIC.next;
@@ -44,8 +46,19 @@ function sentenceOf(step, d, rows, shared) {
   if (step === 'partly') return fmt(N.partly, { live: names(known(d.publishLive)), left: names(known(d.publishMissing).filter((k) => !isPosted(d, k))) });
   if (step === 'approved') return rows.some((r) => r.canPost) ? N.approved : shared ? N.approvedNothing : N.approvedNothingEach;
   if (step === 'other') return fmt(N.other, { state: d.state });
+  if (step === 'rejected' && isSetAside(d)) return MAKE.again.setAside;
+  if (step === 'making' && d.spec === null && d.job?.status !== 'paused') return MAKE.writing.line;
+  if (d.spec && step === 'failed') return MAKE.draw.failed;
+  if (d.spec && step === 'drawingStopped') return MAKE.draw.stopped;
   if (d.job?.status === 'paused' && (step === 'making' || step === 'publishing')) return N.paused;
   return N[step] ?? '';
+}
+
+/** The way out of a post that failed or stopped: when his words are there they are only drawn again (no AI); without words the AI writes it again. */
+function wayOut(d, { held, busy }) {
+  const off = { disabled: Boolean(busy) || Boolean(held), reason: held || null, platforms: [] };
+  if (d.spec && !d.importStatus) return { key: 'redraw', label: busy === 'redraw' ? MAKE.draw.starting : MAKE.draw.again, ...off };
+  return canWriteAgain(d) ? { key: 'rewrite', label: busy === 'rewrite' ? MAKE.draw.starting : MAKE.again.open, ...off } : null;
 }
 
 /** The one main button, or null when no button belongs to the step. */
@@ -55,6 +68,7 @@ function mainOf(step, d, m, rows, { held, busy, blocked }) {
     const reason = blocked || (!d.spec ? PIC.rows.noSpec : m.noSlides ? PIC.slide.none : null);
     return { key: 'approve', label: busy === 'approve' ? A.approving : A.approve, disabled: Boolean(reason) || Boolean(busy) || Boolean(held), reason: held || reason, platforms: [] };
   }
+  if (step === 'failed' || step === 'drawingStopped') return wayOut(d, { held, busy });
   if (!['approved', 'publishingStopped', 'partly'].includes(step)) return null;
   const left = step === 'partly' ? known(d.publishMissing) : null;
   const inScope = rows.filter((r) => !left || left.includes(r.key));
@@ -65,11 +79,18 @@ function mainOf(step, d, m, rows, { held, busy, blocked }) {
   return { key: 'post', label, disabled: Boolean(reason) || Boolean(busy), reason, platforms: targets };
 }
 
+/** Where "Write it again" stands when it is not the main button: under the caption of a post he can still change, in the bar of one that failed or was rejected. */
+function rewritePlace(step, d, main) {
+  if (!canWriteAgain(d) || main?.key === 'rewrite') return null;
+  if (step === 'review' || step === 'approved') return 'slides';
+  return ['failed', 'drawingStopped', 'rejected'].includes(step) ? 'bar' : null;
+}
+
 /**
  * @param {object} d the detail  @param {object} m pictureModel(d)
  * @param {{ off?: string[], held?: string, busy?: string }} [state] off = places he switched off; held = a lost reply (nothing more is sent until the page is
  * opened again); busy = the press on its way ('approve', 'post', ...); blocked = why Approve must wait (text not saved yet, a conflict open)
- * @returns {{ step, sentence, main, reject, again, markable, rows }}
+ * @returns {{ step, sentence, main, reject, rewrite, again, markable, rows }}
  */
 export function decide(d, m, { off = [], held = '', busy = '', blocked = '' } = {}) {
   const step = stepOf(d, m);
@@ -82,6 +103,7 @@ export function decide(d, m, { off = [], held = '', busy = '', blocked = '' } = 
   return Object.freeze({
     step, sentence: sentenceOf(step, d, rows ?? [], shared), shared, main: main && Object.freeze(main), rows,
     reject: live && (step === 'review' || step === 'approved'),
+    rewrite: live ? rewritePlace(step, d, main) : null,
     again: live && fb && ['approved', 'publishingStopped', 'partly'].includes(step) ? Object.freeze({ sentAt: fb.sentAt ?? null }) : null,
     markable: Object.freeze(markable),
   });
