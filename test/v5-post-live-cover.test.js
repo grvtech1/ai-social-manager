@@ -204,6 +204,29 @@ test('only Instagram is live: the sentence, no button, and the cover choice stay
   assert.equal(p.at('#p-cover-box').hidden, true);
 });
 
+test('the video was made again since it was posted: the covers on this page are not the ones that go, so none is offered to choose', async (t) => {
+  const video = { ...videoWith({ posts: [YT, FB, IG] }), render: { id: 'r2', status: 'succeeded' } };
+  const p = await page(t, [YT, FB, IG], { video });
+  assert.equal(p.at('#p-cover-box').hidden, true);
+  await p.click(PRESS);
+  assert.match(p.html('#p-live'), /live-ask/, 'the cover chosen for the posted video can still go');
+  assert.doesNotMatch(p.html('#p-live'), /data-live="pick"/);
+  const none = await page(t, [YT, FB, IG], { video, answers: { '/api/posts': [listed(YT, { canApplyCover: false, chosenCover: null })] } });
+  await none.click(PRESS);
+  assert.equal(none.text('#p-live-say'), 'No cover is chosen for the video that was posted, and it was made again since. Change its cover on YouTube itself.');
+});
+
+test('YouTube has the older video and Facebook the one of this page: a new cover leads back to the Facebook button', async (t) => {
+  const posts = [YT, live('p2', 'facebook', { approval_id: 'a2' }), live('p3', 'instagram', { approval_id: 'a2' })];
+  const base = videoWith({ posts });
+  const video = { ...base, render: { id: 'r2', status: 'succeeded' }, approvals: [...base.approvals, { ...base.approvals[0], id: 'a2', render_id: 'r2' }] };
+  const p = await page(t, posts, { video, answers: { '/api/posts': posts.map((x) => listed(x)), '/api/renders/r2/covers': { ...RUNS, renderId: 'r2' } } });
+  assert.equal(p.at('#p-cover-box').hidden, false);
+  await p.press(OTHER);
+  assert.equal(p.writes()[0].path, '/api/renders/r2/cover');
+  assert.equal(p.focused.at(-1), '#p-live [data-live="open"][data-post="p2"]');
+});
+
 // ---------- the wire alone ----------
 
 test('an answer that comes after he pressed something else, or left, opens nothing', async () => {

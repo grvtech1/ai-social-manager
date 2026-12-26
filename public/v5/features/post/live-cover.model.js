@@ -6,11 +6,15 @@ import { STRINGS } from '../../strings/en.js';
 const TAKES = Object.freeze(['youtube', 'facebook']);
 const isOut = (post) => post?.state === 'published';
 
-/** The live posts of this video whose cover the app can change: [{ id, platform, name }], each one a row of "Your posts" (states.model.js). */
+/**
+ * The live posts of this video whose cover the app can change: [{ id, platform, name, current }], each one a row of "Your posts" (states.model.js).
+ * current: it shows the video as it is now. Made again since, the covers on this page belong to the newer one and never go on that post.
+ */
 export function coverPosts(detail, states = []) {
   const shown = states.map((s) => s.postId);
+  const madeFrom = (post) => (detail.approvals ?? []).find((a) => a.id === post.approval_id)?.render_id;
   return Object.freeze((detail?.posts ?? []).filter((p) => TAKES.includes(p.platform) && isOut(p) && p.mode !== 'manual' && p.remote_id && shown.includes(p.id))
-    .map((p) => Object.freeze({ id: p.id, platform: p.platform, name: STRINGS.post.platform[p.platform] })));
+    .map((p) => Object.freeze({ id: p.id, platform: p.platform, name: STRINGS.post.platform[p.platform], current: Boolean(detail.render?.id) && madeFrom(p) === detail.render.id })));
 }
 
 export const onInstagram = (detail) => (detail?.posts ?? []).some((p) => p.platform === 'instagram' && isOut(p));

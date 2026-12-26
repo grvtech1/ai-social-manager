@@ -85,7 +85,7 @@ export function createLiveCoverWire({ api, $, here, state, load, blocked = () =>
     reading = false;
     const item = coverToSend(rows, post);
     if (item) ask.press(item);
-    else say(item === null ? T.none : T.unread, true);
+    else say(item === undefined ? T.unread : post.current ? T.none : fmt(T.noneOld, post), true);
   }
 
   /** He pressed something else: no question, no late answer, and the last sentence has been read. */
@@ -117,9 +117,9 @@ export function createLiveCoverWire({ api, $, here, state, load, blocked = () =>
   /** He chose another cover while everything is posted: the live post still has its old one, and the button for it is here. */
   function chosen() {
     say(T.chosen);
-    const [first] = posts();
+    const first = posts().find((p) => p.current);
     if (first) opener(first.id)?.focus();
   }
 
-  return Object.freeze({ afterLoad: () => { ask.leave(); draw(); }, onClick, onKey, leave, chosen, offered: () => posts().length > 0, busy: () => ask.state().busy });
+  return Object.freeze({ afterLoad: () => { ask.leave(); draw(); }, onClick, onKey, leave, chosen, offered: () => posts().some((p) => p.current), busy: () => ask.state().busy });
 }

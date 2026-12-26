@@ -11,7 +11,7 @@ function question(item, busy) {
   return html`<section class="confirm live-ask" role="group" aria-labelledby="live-ask-h"><img class="live-pic" src="${item.url}" alt="${fmt(T.picture, item)}">
     <div><b id="live-ask-h">${fmt(T.title, item)}</b><span>${fmt(T.say, item)}</span>${item.same ? html`<span>${fmt(T.same, item)}</span>` : ''}
     <div class="acts"><button type="button" class="btn sm" data-live="no"${wait}>${T.keep}</button><button type="button" class="btn sm k" data-live="go"${wait}${busy ? html` aria-busy="true"` : ''}>${busy ? T.working : fmt(T.confirm, item)}</button></div>
-    ${busy ? '' : html`<button type="button" class="tlink" data-live="pick">${T.another}</button>`}</div></section>`;
+    ${busy || !item.current ? '' : html`<button type="button" class="tlink" data-live="pick">${T.another}</button>`}</div></section>`;
 }
 
 /** posts = coverPosts(...); asking = coverToSend(...) while its question is open. '' while no post of this video is live. */
