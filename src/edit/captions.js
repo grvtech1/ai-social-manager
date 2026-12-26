@@ -124,6 +124,13 @@ export const withChanged = (words, changed = []) => (changed.length
   ? [...words.filter((w) => !changed.some((c) => (w.start + w.end) / 2 >= c.start && (w.start + w.end) / 2 < c.end)), ...changed.flatMap((c) => c.words)].sort((a, b) => a.start - b.start)
   : words);
 
+/** A caption stays up until the next one comes, but not into a sentence whose caption he hid: there it goes when that sentence starts. */
+export function quietIn(cues, changed = []) {
+  const hidden = changed.filter((c) => !c.words.length);
+  if (!hidden.length) return cues;
+  return cues.map((cue) => ({ ...cue, end: Math.min(cue.end, ...hidden.filter((c) => c.start > cue.start).map((c) => c.start)) }));
+}
+
 function timedLines({ scenes, lines, words, onScreen = false }) {
   return scenes.map((scene) => {
     const said = sentences(scene.narration);

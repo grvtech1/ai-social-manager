@@ -10,7 +10,8 @@ import { newId, parseJson } from '../src/core/util.js';
 import { applyEditorCommand } from '../src/content/edit-project.js';
 import { captionLinesFor, captionsUnplaced } from '../src/content/caption-lines.js';
 import { joinedCaptionWords, markedLines, withMarkedLines } from '../src/content/caption-words.js';
-import { withChanged } from '../src/edit/captions.js';
+import { onScreenWords, quietIn, withChanged } from '../src/edit/captions.js';
+import { chunkNarration, wordTimedCues } from '../src/media/captions.js';
 import { commandEditorDraft, getEditorDraft } from '../src/content/edit-drafts.js';
 import { forScreen } from '../src/content/caption-anchor-context.js';
 import { addVersion, currentVersion } from '../src/content/store.js';
@@ -153,6 +154,18 @@ test('a hidden sentence shows nothing, the ones beside it stay; shown again it i
   assert.equal(f.screen().lines.find((l) => l.id === line.id).hide, true);
   f.send({ type: 'caption.line', lineId: line.id, hide: false });
   assert.equal(JSON.stringify(f.pkg()), before, 'nothing of it is left in the package');
+});
+
+test('the caption before a hidden sentence goes when that sentence starts: it does not stand there in its place', () => {
+  const narration = 'One two three four. Five six seven eight. Nine ten eleven twelve.';
+  const words = narration.split(' ').map((text, i) => ({ text, start: i * 0.5, end: i * 0.5 + 0.4 }));
+  const line = (n, more = {}) => ({ id: `a:${n}`, sceneId: 'a', start: (n - 1) * 2, end: n * 2 - 0.05, ...more });
+  const [point] = onScreenWords({ scenes: [{ id: 'a', narration }], lines: [line(1), line(2, { caption: { hide: true } }), line(3)], words });
+  const all = wordTimedCues(chunkNarration(textOf(point.words), { maxWords: 2, maxCharsPerLine: 24, maxLines: 2 }), point.words, 6);
+  const cues = quietIn(all, point.changed);
+  assert.deepEqual(cues.map((c) => [c.text, c.start, c.end]), [['One two', 0, 1], ['three four.', 1, 2], ['Nine ten', 4, 5], ['eleven twelve.', 5, 6]]);
+  assert.equal(quietIn(all, []), all, 'nothing hidden: the same captions');
+  assert.equal(quietIn(all), all);
 });
 
 test('his words come back when a hidden caption is shown again; put back takes the words away', () => {
