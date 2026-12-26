@@ -88,6 +88,8 @@ export const LEARN = Object.freeze({
     percent: '{n}%',
     seconds: '{n} s',
     none: 'no number',
+    fromOne: 'from 1 video only',
+    from: 'from {n} videos only',
   }),
 
   tries: Object.freeze({
@@ -261,6 +263,7 @@ export const LEARN = Object.freeze({
     save: 'Save these numbers',
     saved: 'Saved {n} numbers.',
     nothingTyped: 'Type at least one number.',
+    badNumber: 'The number in "{label}" cannot be read. Type digits only, without commas. Nothing was saved.',
     video: 'Your video file for this post',
     noVideo: 'None',
     saveVideo: 'Save which video',

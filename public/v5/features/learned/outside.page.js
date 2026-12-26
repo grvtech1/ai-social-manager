@@ -11,6 +11,23 @@ const T = L.outside;
 const enc = encodeURIComponent;
 const today = () => new Date().toLocaleDateString('en-CA'); // yyyy-mm-dd, local
 
+const formKey = (form) => `${form.dataset.form}:${form.dataset.id ?? ''}`;
+const foldKey = (fold) => ('add' in fold.dataset ? 'add' : fold.closest('[data-link]')?.dataset.link);
+const changed = (box) => (box.tagName === 'SELECT' ? [...box.options].some((o) => o.selected !== o.defaultSelected) : box.value !== box.defaultValue);
+
+/** What he has typed and opened, to put back after the section is drawn again. `saved` is the form that was just sent. */
+function held(slot, saved) {
+  const typed = [...slot.querySelectorAll('form[data-form]')].filter((form) => formKey(form) !== saved)
+    .flatMap((form) => [...form.elements].filter((box) => box.name && changed(box)).map((box) => [formKey(form), box.name, box.value]));
+  const open = [...slot.querySelectorAll('details[open]')].map(foldKey);
+  return () => {
+    for (const fold of slot.querySelectorAll('details')) if (open.includes(foldKey(fold))) fold.open = true;
+    for (const form of slot.querySelectorAll('form[data-form]')) {
+      for (const [key, name, value] of typed) if (key === formKey(form)) form.elements[name].value = value;
+    }
+  };
+}
+
 async function load(api) {
   const links = await api('GET', '/api/tracked-links');
   // The file list and what is connected are extras: without them the posts still show.
@@ -26,6 +43,7 @@ export function createOutside(page, api, { signal }) {
   const part = createPart(page, 'outside', { load: () => load(api), view: (m) => outsideView(m, today()) });
   const entryOf = (button) => button.closest('[data-link]');
   const submitter = (form) => form.querySelector('button[type="submit"]');
+  const again = (saved) => async () => { const restore = held(slot, saved); await part.read(); restore(); };
 
   const forms = {
     follow(form) {
@@ -35,16 +53,19 @@ export function createOutside(page, api, { signal }) {
       if (problem) { form.querySelector(values.url.trim() ? '[name="day"]' : '[name="url"]').focus(); return; }
       // Midday of his day: the same day wherever the clock is.
       const body = { platform: values.platform, url: values.url.trim(), title: values.title.trim(), publishedAt: new Date(`${values.day}T12:00:00`).toISOString() };
-      press(page, submitter(form), () => api('POST', '/api/tracked-links', body), { done: T.added, after: part.read });
+      press(page, submitter(form), () => api('POST', '/api/tracked-links', body), { done: T.added, after: again(formKey(form)) });
     },
     numbers(form) {
+      // A box that holds something the browser cannot read ('12,000') reads as empty: it must not be left out in silence.
+      const bad = [...form.elements].find((box) => box.validity?.badInput);
+      if (bad) { page.say(fill(T.badNumber, { label: bad.closest('label').textContent.trim() })); bad.focus(); return; }
       const values = typedValues([...new FormData(form)]);
       if (!Object.keys(values).length) { page.say(T.nothingTyped); return; }
-      press(page, submitter(form), () => api('POST', `/api/tracked-links/${enc(form.dataset.id)}/numbers`, { values }), { done: (r) => fill(T.saved, { n: r.saved }), after: part.read });
+      press(page, submitter(form), () => api('POST', `/api/tracked-links/${enc(form.dataset.id)}/numbers`, { values }), { done: (r) => fill(T.saved, { n: r.saved }), after: again(formKey(form)) });
     },
     video(form) {
       const file = form.querySelector('select').value;
-      press(page, submitter(form), () => api('PUT', `/api/tracked-links/${enc(form.dataset.id)}/video`, { file }), { done: T.videoSaved, after: part.read });
+      press(page, submitter(form), () => api('PUT', `/api/tracked-links/${enc(form.dataset.id)}/video`, { file }), { done: T.videoSaved, after: again(formKey(form)) });
     },
   };
   slot.addEventListener('submit', (ev) => {
@@ -66,7 +87,7 @@ export function createOutside(page, api, { signal }) {
         entry.querySelector('.learn-confirm').hidden = true;
         entry.querySelector('[data-act="stop-ask"]').focus({ preventScroll: true });
       },
-      'stop-yes': (button) => press(page, button, () => api('DELETE', `/api/tracked-links/${enc(button.dataset.id)}`), { done: T.stopped, after: part.read }),
+      'stop-yes': (button) => press(page, button, () => api('DELETE', `/api/tracked-links/${enc(button.dataset.id)}`), { done: T.stopped, after: again() }),
     },
   };
 }

@@ -58,8 +58,9 @@ export function whyView({ lead, groups }) {
 
 export function speakView({ columns, ages, min }) {
   const row = (label, value) => html`<div><dt>${label}</dt><dd>${value}</dd></div>`;
+  const cell = (label, c) => row(label, html`${c.text}${c.from ? html`<small>${c.from}</small>` : ''}`);
   return html`<h2>${L.speak.heading}</h2><p class="learn-note">${fill(L.speak.note, { min })}</p>
     <ul class="learn-speak">${columns.map((c) => html`<li><h3>${c.label}</h3>${c.early ? stamp('early') : ''}
-      <dl>${row(L.speak.videos, c.videos)}${c.videos ? html`${row(L.speak.skip, c.skip)}${row(L.speak.watched, c.watched)}${row(L.speak.yt, c.yt)}${row(L.speak.ig, c.ig)}` : ''}</dl></li>`)}</ul>
+      <dl>${row(L.speak.videos, c.videos)}${c.videos ? html`${cell(L.speak.skip, c.skip)}${cell(L.speak.watched, c.watched)}${cell(L.speak.yt, c.yt)}${cell(L.speak.ig, c.ig)}` : ''}</dl></li>`)}</ul>
     ${ages ? html`<p class="learn-basis">${ages}</p>` : ''}`;
 }

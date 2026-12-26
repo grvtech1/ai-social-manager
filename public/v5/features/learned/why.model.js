@@ -76,11 +76,17 @@ export function whyModel(why, { now = Date.now(), covers = null } = {}) {
   return { lead, groups: enough ? groups : [] };
 }
 
-function speakerColumn(kind, row, min) {
-  const value = (x, unit) => (Number.isFinite(x) ? fill(unit, { n: num(Math.round(x * 10) / 10) }) : L.speak.none);
+function speakerColumn(kind, row, min, own) {
+  // The server's middle value is of the videos that HAVE that number: when they are few, the cell says how few.
+  const cell = (x, unit, platform, key) => {
+    if (!Number.isFinite(x)) return { text: L.speak.none, from: '' };
+    const n = own.filter((v) => Number.isFinite(v.platforms?.[platform]?.[key])).length;
+    return { text: fill(unit, { n: num(Math.round(x * 10) / 10) }), from: n >= min ? '' : n === 1 ? L.speak.fromOne : fill(L.speak.from, { n }) };
+  };
   return {
     kind, label: L.speak.kind[kind] ?? kind, videos: row?.videos ?? 0, early: (row?.videos ?? 0) < min,
-    skip: value(row?.igSkip, L.speak.percent), watched: value(row?.igAvgS, L.speak.seconds), yt: value(row?.ytViews, '{n}'), ig: value(row?.igViews, '{n}'),
+    skip: cell(row?.igSkip, L.speak.percent, 'instagram', 'skip'), watched: cell(row?.igAvgS, L.speak.seconds, 'instagram', 'avgS'),
+    yt: cell(row?.ytViews, '{n}', 'youtube', 'views'), ig: cell(row?.igViews, '{n}', 'instagram', 'views'),
   };
 }
 
@@ -92,7 +98,7 @@ export function speakModel(why, { now = Date.now() } = {}) {
   const times = why.videos.flatMap((v) => Object.values(v.platforms ?? {}).flatMap((p) => [p?.at, p?.watchAt])).filter(Boolean);
   const range = ageRange(times, now);
   const ages = !range ? '' : range.same ? fill(L.speak.age, { old: range.oldest }) : fill(L.speak.ages, { old: range.oldest, new: range.newest });
-  return { min, ages, columns: [...SPEAKERS, ...extra].map((kind) => speakerColumn(kind, rows.find((r) => r.kind === kind), min)) };
+  return { min, ages, columns: [...SPEAKERS, ...extra].map((kind) => speakerColumn(kind, rows.find((r) => r.kind === kind), min, why.videos.filter((v) => v.speaker === kind))) };
 }
 
 /** Post id -> picture address, from /api/my-videos (app videos and his own files that name a post). */

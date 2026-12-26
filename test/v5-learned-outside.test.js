@@ -54,14 +54,14 @@ test('the look and the add use the same time, so the same file read again finds 
 
 test('the look says what would be added, what is there already and what is left out, and offers the add only when there is something', () => {
   const result = { platform: 'youtube', observations: 4, alreadyThere: 2, skippedRows: 3, beforePost: 1, ignoredColumns: ['Impressions'], found: [{ title: 'Tokens', add: 4, already: 2 }] };
-  const m = lookModel(result, { day: '2026-05-18' });
+  const m = lookModel(result, { asOf: '2026-05-18T12:00:00' });
   assert.deepEqual(m.lines, [
     'New numbers: 4. Posts they belong to: 1.', 'They are counted as YouTube numbers of 18 May 2026.', 'Already in the app, so left out: 2.',
     'Rows left out because they are not posts made by this app (a totals row counts too): 2.', 'Rows left out because the day is before the post went up: 1. Check the day.',
     'Columns the app does not use: Impressions.',
   ]);
   assert.match(String(lookView(m)), /data-act="bring-add">Add these 4 numbers</);
-  const nothing = String(lookView(lookModel({ ...result, observations: 0, found: [] }, { day: '2026-05-18' })));
+  const nothing = String(lookView(lookModel({ ...result, observations: 0, found: [] }, { asOf: '2026-05-18T12:00:00' })));
   assert.doesNotMatch(nothing, /data-act="bring-add"/);
   assert.match(nothing, /Nothing new to add/);
 });

@@ -23,14 +23,14 @@ export const importBody = ({ csv, platform, day, fileTime }, { dryRun = false, n
 });
 
 /** The server's look, in words. */
-export function lookModel(result, { day }) {
+export function lookModel(result, { asOf }) {
   const platform = L.platform[result.platform] ?? result.platform;
   const adding = result.found.filter((f) => f.add > 0);
   return {
     count: result.observations,
     lines: [
       fill(T.willAdd, { n: result.observations, m: adding.length }),
-      fill(T.from, { platform, day: dayText(`${day}T12:00:00`) }),
+      fill(T.from, { platform, day: dayText(asOf) }),
       ...(result.alreadyThere ? [fill(T.already, { n: result.alreadyThere })] : []),
       ...(result.skippedRows - result.beforePost > 0 ? [fill(T.skipped, { n: result.skippedRows - result.beforePost })] : []),
       ...(result.beforePost ? [fill(T.early, { n: result.beforePost })] : []),

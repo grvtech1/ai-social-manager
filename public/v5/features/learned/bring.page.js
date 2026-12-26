@@ -20,7 +20,8 @@ export function createBring(page, api, { signal, after }) {
 
   const clear = () => { turn += 1; shown = null; look.innerHTML = ''; };
 
-  async function preview() {
+  /** `focus` only for a new file: a change of the platform or the day keeps him on that box. */
+  async function preview({ focus = false } = {}) {
     if (!chosen) return;
     const mine = ++turn;
     shown = null;
@@ -31,8 +32,8 @@ export function createBring(page, api, { signal, after }) {
       const result = await api('POST', URL_IMPORT, body);
       if (mine !== turn || !page.live()) return;
       shown = { csv: body.csv, platform: body.platform, asOf: body.asOf };
-      look.innerHTML = String(lookView(lookModel(result, { day: input.day })));
-      look.querySelector('[data-look-head]').focus({ preventScroll: true });
+      look.innerHTML = String(lookView(lookModel(result, { asOf: body.asOf })));
+      if (focus) look.querySelector('[data-look-head]').focus({ preventScroll: true });
     } catch (err) {
       if (mine === turn && page.live()) look.innerHTML = String(lookError(why(err)));
     }
@@ -42,17 +43,19 @@ export function createBring(page, api, { signal, after }) {
     clear();
     chosen = null;
     if (!file) return;
+    const mine = turn;
     if (file.size > MAX_BYTES) { look.innerHTML = String(lookError(T.tooBig)); return; }
     let csv;
     try {
       csv = await file.text();
     } catch {
-      look.innerHTML = String(lookError(T.unread));
+      if (mine === turn) look.innerHTML = String(lookError(T.unread));
       return;
     }
+    if (mine !== turn || !page.live()) return; // another file was chosen while this one was read
     chosen = { csv, fileTime: file.lastModified };
     form.elements.day.value = dayValue(Math.min(file.lastModified, Date.now()));
-    await preview();
+    await preview({ focus: true });
   }
 
   form.addEventListener('submit', (ev) => ev.preventDefault(), { signal });

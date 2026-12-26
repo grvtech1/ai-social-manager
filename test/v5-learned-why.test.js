@@ -69,7 +69,7 @@ test('who speaks: his face, his voice and an AI voice side by side, fewer than 3
   const why = answer([video('middle', { days: 3 })], [{ kind: 'ai', videos: 4, early: false, igSkip: 61.25, igAvgS: 8.17, ytViews: 120, igViews: null }, { kind: 'face', videos: 1, early: true, igSkip: 40 }]);
   const speak = speakModel(why, { now: NOW });
   assert.deepEqual(speak.columns.map((c) => [c.label, c.videos, c.early]), [['Your face', 1, true], ['Your voice', 0, true], ['AI voice', 4, false]]);
-  assert.deepEqual([speak.columns[2].skip, speak.columns[2].watched, speak.columns[2].yt, speak.columns[2].ig], ['61.3%', '8.2 s', '120', 'no number']);
+  assert.deepEqual([speak.columns[2].skip.text, speak.columns[2].watched.text, speak.columns[2].yt.text, speak.columns[2].ig.text], ['61.3%', '8.2 s', '120', 'no number']);
   assert.match(speak.ages, /3 days ago/);
   assert.equal(String(speakView(speak)).match(/Too early/g).length, 2);
 });
@@ -78,4 +78,14 @@ test('the words keep the rules: no dash, no promise, no mood word', () => {
   const m = model([video('opening'), video('middle'), video('good'), video('mixed')]);
   const page = `${leadView(m)}${whyView(m)}`;
   assert.doesNotMatch(page, /[–—]|\bgreat\b|\bpoor\b|will get|more views/i);
+});
+
+test('a middle value that rests on fewer videos than the line says from how many, even when the kind has enough videos', () => {
+  const videos = [video('middle'), video('middle', { ig: {} }), video('middle', { ig: {} }), video('middle', { ig: {} })];
+  const speak = speakModel(answer(videos, [{ kind: 'ai', videos: 4, early: false, igSkip: 70, igViews: 100 }]), { now: NOW });
+  const ai = speak.columns[2];
+  assert.equal(ai.early, false);
+  assert.equal(ai.skip.from, 'from 1 video only');
+  assert.equal(ai.yt.from, '', 'no number: nothing to qualify');
+  assert.match(String(speakView(speak)), /70%<small>from 1 video only<\/small>/);
 });

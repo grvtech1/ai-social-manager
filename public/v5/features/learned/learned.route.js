@@ -54,7 +54,12 @@ export async function mount(view) {
     'rule-drop': (button) => rule(button, turnRuleOff, L.rules.dropped),
     'rule-seed': (button) => rule(button, seedRules, ''),
     'steer-again': (button) => press(page, button, () => workOutAgain(api), { done: L.steer.done, after: () => Promise.all([steer.read(), diary.read()]) }),
-    retry: (button) => (['lead', 'why', 'speak'].includes(button.dataset.id) ? readNumbers() : button.dataset.id === 'judges' ? readJudges() : parts[button.dataset.id]?.read()),
+    retry: async (button) => {
+      const slot = button.closest('[data-part]');
+      const { id } = button.dataset;
+      await (['lead', 'why', 'speak'].includes(id) ? readNumbers() : id === 'judges' ? readJudges() : parts[id]?.read());
+      if (!gone && (!document.activeElement || document.activeElement === document.body)) slot.focus({ preventScroll: true });
+    },
     'go-bring': () => { const slot = page.slot('bring'); slot?.scrollIntoView({ block: 'start' }); slot?.focus({ preventScroll: true }); },
     'try-stop': (button) => press(page, button, () => setTry(api, button.dataset.id, 'stopped'), { done: L.tries.stopDone, after: tries.read }),
     'try-start': (button) => press(page, button, () => setTry(api, button.dataset.id, 'running'), { done: L.tries.startDone, after: tries.read }),
