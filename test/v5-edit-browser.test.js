@@ -663,6 +663,8 @@ describe('v5 Edit in the browser', { skip }, () => {
       const jobId = p.request.url.split('/api/jobs/')[1];
       reply(p, { job: { id: jobId, status: jobs.get(jobId)?.status ?? 'running', result: jobs.get(jobId)?.result ?? null, error: 'C:/secret/place failed' }, events: [] });
     });
+    const player = () => evalJs('document.querySelector("#e-preview .phone").offsetWidth');
+    const wide = await player();
     try {
       await click('#e-winbtn');
       await wait('/^Making the section from \\d+:\\d\\d\\./.test(document.querySelector("#e-win .ewin-say")?.textContent ?? "")');
@@ -676,6 +678,8 @@ describe('v5 Edit in the browser', { skip }, () => {
       await evalJs('window.__winVideo = document.getElementById("e-winvideo")');
       assert.equal(await evalJs('document.getElementById("e-winvideo").getAttribute("src")'), `/files/media/${ids.main}/window-preview/k1.mp4`);
       assert.equal(await evalJs(SAY), 'Section 0:00 to 0:06 is ready.');
+      assert.equal(await player(), wide, 'the player keeps its size');
+      assert.equal(await evalJs('(() => { const box = document.querySelector(".eleft"); box.scrollTo(0, 9999); const under = document.querySelector(".ewin-at").getBoundingClientRect().bottom - box.getBoundingClientRect().bottom; box.scrollTo(0, 0); return under <= 0; })()'), true, 'the column scrolls to the end of the section');
       assert.equal(await evalJs('document.querySelector("#e-win .ewin-note")?.textContent'), 'The layout of the first point may differ in the final video.');
       await evalJs('document.activeElement?.blur(); document.body.focus()');
       for (let i = 0; i < 3; i += 1) await press('ArrowDown', 'ArrowDown', 40);

@@ -125,6 +125,16 @@ test('captions and sound on the Edit screen', { skip, timeout: 870_000 }, async 
       return { corner: p.right - i.right < 12 && i.top - p.top < 12, over: words.length === 0 || words.some((w) => w.left < i.right && w.right > i.left && w.top < i.bottom && w.bottom > i.top), name: document.querySelector('.pzoom use').getAttribute('href') }; })()`);
     assert.deepEqual(sign, { corner: true, over: false, name }, label);
   };
+  const sized = (width, height) => page.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+  /** The player with its tape and all that stands under it is in sight in a window of this size, once the page is scrolled to its end: the column has nothing to scroll. */
+  const columnFits = async (width, height) => {
+    await sized(width, height);
+    const c = await evalJs(`(() => { window.scrollTo(0, 9999); const box = document.querySelector('.eleft'), picture = document.querySelector('.epv .phone');
+      const last = Math.max(...[...box.querySelectorAll('.eside *')].map((e) => e.getBoundingClientRect().bottom)), hidden = box.scrollHeight - box.clientHeight;
+      const tape = Math.round(document.querySelector('.epv').getBoundingClientRect().top - 11); window.scrollTo(0, 0); return { hidden, tape, under: Math.round(innerHeight - last), wide: picture.offsetWidth, shape: picture.offsetHeight / picture.offsetWidth }; })()`);
+    assert.ok(c.hidden <= 0 && c.under >= 0 && c.tape >= 0, `${width}x${height}: ${c.hidden} px of the column are hidden, its last line is ${c.under} px above the end of the window, the tape ${c.tape} px under its top`);
+    assert.ok(c.wide >= 150 && Math.abs(c.shape - 16 / 9) < 0.02, `${width}x${height}: the picture is ${c.wide} px wide and keeps its shape (${c.shape})`);
+  };
   const until = async (ok) => { for (let i = 0; i < 100 && !ok(); i += 1) await sleep(50); assert.ok(ok(), String(ok)); };
   const LINE = 1; // a sentence with a number of words, not the first
   let said = '';
@@ -335,6 +345,8 @@ test('captions and sound on the Edit screen', { skip, timeout: 870_000 }, async 
     await saysIn('.cs-panel', 'Kept as My desk look');
     await open(1440, seed.nextId);
     await saysIn('.cs-offer', 'Use My desk look');
+    await columnFits(1440, 900);
+    await page.size(1440);
     await shot('offer-1440');
     await click(page, '.cs-offer');
     await gone('.cs-offer');
@@ -396,6 +408,19 @@ test('captions and sound on the Edit screen', { skip, timeout: 870_000 }, async 
       await has('#e-cap-text');
       await calm(width, `the row at ${width}`);
       await seen(`row-${width}`);
+    }
+  });
+
+  await t.test('all that stands under the player is in sight on a laptop; the title, the steps and the note about saving never squeeze each other', async () => {
+    await open(1440);
+    await columnFits(1440, 900);
+    await columnFits(1536, 730);
+    await seen('start-1536x730');
+    for (const width of [641, 760, 800, 801, 900, 1024, 1060, 1061, 1100]) {
+      await sized(width, 900);
+      const top = await evalJs(`(() => { const box = (s) => document.querySelector(s).getBoundingClientRect(); const rows = (s) => new Set([...document.querySelectorAll(s)].map((e) => { const r = e.getBoundingClientRect(); return Math.round(r.top + r.height / 2); })).size;
+        const [title, steps, note] = ['.etop .vt', '.etop .steps', '.etop .saved'].map(box); return { steps: rows('.etop .st'), note: Math.round(note.height / 19), title: title.width >= 120, inside: Math.max(steps.right, note.right) <= box('.etop').right + 1, page: document.documentElement.scrollWidth <= innerWidth }; })()`);
+      assert.deepEqual(top, { steps: 1, note: 1, title: true, inside: true, page: true }, `the top row at ${width}`);
     }
   });
 

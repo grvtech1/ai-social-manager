@@ -15,6 +15,15 @@
 /* the chip is persistent nodes: an empty one takes no room (and no gap) */
 .saved > :empty, .saved > [hidden] { display: none; }
 #e-sacts:not(:empty) { display: inline-flex; gap: 6px; }
+/* no room for the status beside the steps: it stands under them; in a narrower window the steps leave the title's line too, so that it can be read (a phone has a line for each) */
+@media (min-width: 801px) and (max-width: 1060px) {
+  .etop { grid-template-columns: auto minmax(0, 1fr) auto; row-gap: 4px; }
+  .etop .saved { grid-column: 1 / -1; justify-self: end; }
+}
+@media (min-width: 641px) and (max-width: 800px) {
+  .etop { grid-template-columns: auto minmax(0, 1fr); row-gap: 8px; }
+  .etop > :is(.steps, .saved) { grid-column: 1 / -1; }
+}
 /* the question before Reset: a native dialog, the look of the Record screen's leave question */
 .e-reset { background: var(--warn-bg); color: var(--warn-ink); border: 2px solid var(--warn-strong); border-radius: var(--r); padding: 14px 16px; max-width: min(92vw, 520px); }
 .e-reset[open] { display: flex; flex-direction: column; gap: 8px; }
@@ -49,17 +58,22 @@
 /* two columns: on the left the player with its side (Captions, Music and sound, chips, Preview this section), which stays in view while the words scroll; on the right the words with
    their timeline, with all the width that is left. Under 1100px one column: the player stays in view (small), then the words, then the side. */
 .egrid { display: grid; grid-template-columns: 270px minmax(0, 1fr); gap: 16px; align-items: start; }
-.eleft { position: sticky; top: 12px; max-height: calc(100vh - 24px); overflow-y: auto; scrollbar-width: thin; display: grid; gap: 12px; min-width: 0; padding: 13px 3px 3px; margin: -13px -3px -3px; }
+.eleft { position: sticky; top: 12px; max-height: calc(100vh - 37px); /* the room under the page: at its end the tape is in sight too */ overflow-y: auto; scrollbar-width: thin; display: grid; gap: 12px; min-width: 0; padding: 13px 3px 3px; margin: -13px -3px -3px; }
 .edoc { padding: 14px 18px 16px; min-width: 0; }
 .eside { display: grid; gap: 12px; min-width: 0; }
 .eside > * { margin: 0; }
 
 /* preview */
-/* the player is as tall as the window allows (so what is under it is reachable without much scrolling in the left column), never wider than the column */
-.epv .phone { position: relative; width: min(100%, calc((100vh - 400px) * 9 / 16)); min-width: 150px; margin-inline: auto; }
-/* the print of his video is taped to the desk (wide screens: on a phone it is a thumbnail) */
+.epv .phone { position: relative; margin-inline: auto; }
+/* the print of his video is taped to the desk (wide screens: on a phone it is a thumbnail). It takes the height that what stands under it leaves over, so the whole column
+   is in sight: at most 480px (as wide as the column), at least 327px with its bar (145px wide; in a lower window the column scrolls) */
 @media (min-width: 1101px) {
-  .epv { position: relative; }
+  .eleft { grid-template-rows: minmax(327px, 1fr); }
+  .epv { position: relative; display: grid; grid-template-rows: minmax(0, 480px); }
+  .epv .phone { height: 100%; }
+  /* a ready section is not part of that sum: the player keeps its size, the column scrolls to the section; the line over it keeps the room of two lines */
+  .ewin-section { height: 0; }
+  .ewin-say { min-height: 2lh; }
   .epv::before { content: ''; position: absolute; z-index: 1; left: calc(50% - 42px); top: -11px; width: 84px; height: 24px; background: rgba(236,219,150,.82); box-shadow: 0 1px 2px rgba(60,42,14,.25); transform: rotate(-2.5deg); pointer-events: none; clip-path: polygon(0 0, 3% 18%, 0 34%, 3% 52%, 0 70%, 3% 86%, 0 100%, 100% 100%, 97% 84%, 100% 66%, 97% 48%, 100% 30%, 97% 14%, 100% 0); }
 }
 .pzoom { display: none; }
