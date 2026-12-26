@@ -1,18 +1,19 @@
 // The printed pages of a script-made reel (the engine's page beats). A page looks like a source, so apart from the two spoken lines on it every
 // word comes from this file: it claims nothing, names nobody and holds no number. Pure functions.
 
-// view -> what it is (for the AI), the most letters of its [title, marked line], and whether it looks like somebody's paper
+// view -> what it is (for the AI), the most letters of its [title, marked line] (measured with the engine's own fit: nearly every phrase that
+// long fits; the engine still has the last word on each), and whether it looks like somebody's paper
 const VIEWS = Object.freeze({
-  letter: { say: 'a rule or a notice', max: [18, 18], paper: true },
-  clipped: { say: 'a form or an agreement', max: [18, 18], paper: true },
-  glass: { say: 'news that is read closely', max: [18, 18], paper: true },
-  cutting: { say: 'a short news item', max: [18, 18], paper: true },
-  laptop: { say: 'an app, a website or code', max: [18, 18] },
-  phone: { say: 'a message or a phone app', max: [18, 18] },
-  slips: { say: 'two answers compared: the title is the weaker one and gets crossed out, the marked line is the better one', max: [18, 18] },
-  galley: { say: 'a text being corrected: the title is the old wording and gets crossed out, the marked line is the new one', max: [18, 18] },
+  letter: { say: 'a rule or a notice', max: [14, 12], paper: true },
+  clipped: { say: 'a form or an agreement', max: [16, 18], paper: true },
+  glass: { say: 'news that is read closely', max: [20, 16], paper: true },
+  cutting: { say: 'a short news item', max: [24, 16], paper: true },
+  laptop: { say: 'an app, a website or code', max: [24, 18] },
+  phone: { say: 'a message or a phone app', max: [24, 16] },
+  slips: { say: 'two answers compared: the title is the weaker one and gets crossed out, the marked line is the better one', max: [22, 24] },
+  galley: { say: 'a text being corrected: the title is the old wording and gets crossed out, the marked line is the new one', max: [18, 24] },
 });
-const UNKNOWN = Object.freeze({ max: [18, 18], paper: true }); // a view of a newer engine: offered by its name, and held to the strictest rule
+const UNKNOWN = Object.freeze({ max: [14, 12], paper: true }); // a view of a newer engine: offered by its name, and held to the strictest rule
 const viewOf = (view) => VIEWS[view] ?? { ...UNKNOWN, say: view };
 export const pageSay = (view) => viewOf(view).say;
 export const pageMax = (view) => viewOf(view).max;
@@ -43,13 +44,13 @@ function smallPrint(args) {
 }
 const printedOn = (args) => ({ ...args, body: smallPrint(args) });
 
-const SERIES_LETTERS = 22; // what the newspaper's name holds
+const SERIES_LETTERS = 18; // what the newspaper's name holds (the channel's name)
 const paperName = (series) => (series && !/\d/.test(series) && series.length <= SERIES_LETTERS ? series : 'Video Notes');
 const longest = (line) => line.split(/\s+/).reduce((best, w) => (w.length > best.length ? w : best));
 
 // beat -> the arguments it takes besides view and enter; first and second = the moments of the title and of the marked line
 const BEATS = Object.freeze({
-  pageDoc: ({ title, marked, second }) => printedOn({ at: second, title, rows: [{ label: 'NOTE', text: marked, mark: 'marker' }, { label: 'PAGE', text: 'Drawing' }] }),
+  pageDoc: ({ title, marked, second }) => printedOn({ at: second, title, rows: [{ label: 'You hear', text: marked, mark: 'marker' }, { label: 'This page', text: 'Sirf drawing' }] }), // hinglish-ok: drawn in the Hinglish reel, not in the app
   pageListing: ({ title, marked, second, series }) => printedOn({ at: second, paper: paperName(series), edition: ['Drawn page', 'Is video'], title, facts: ['Sirf drawing'], focus: { lead: 'Suno', text: marked } }), // hinglish-ok: drawn in the Hinglish reel, not in the app
   pageScreen: ({ title, marked, second }) => ({ at: second, title, files: ['drawing'], text: title, strong: marked }),
   pageProof: ({ title, marked, first, second }) => printedOn({ at: first, then: second, labels: ['Pehle', 'Ab'], before: title, after: marked, mark: longest(marked), note: 'Drawing' }), // hinglish-ok: drawn in the Hinglish reel, not in the app

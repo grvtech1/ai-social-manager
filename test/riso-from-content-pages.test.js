@@ -215,6 +215,19 @@ test('makeCard: a brand or an office written in capitals is not printed on a pag
   assert.equal(pagesOf(screen.card).length, 1);
 });
 
+test('makeCard: each view takes only as many letters as it holds', async () => {
+  const texts = textsOf(16).map((t) => t.replace(/^(\S+ \S+) \S+ \S+/, '$1 sawaal poochho'));
+  const onLetter = pageAi(['letter']);
+  assert.equal(pagesOf((await make({ timeline: timelineOf(texts), call: onLetter.call })).card).length, 0);
+  assert.match(onLetter.asked[1], /too long \(at most 12 letters\)/);
+  assert.equal(pagesOf((await make({ timeline: timelineOf(texts), call: pageAi(['slips']).call })).card).length, 1);
+});
+
+test('makeCard: a channel name too long for the masthead is not printed', async () => {
+  const { card } = await make({ series: 'Meri Bahut Lambi Series', call: pageAi(['glass']).call });
+  assert.equal(pagesOf(card)[0].beat.args.paper, 'Video Notes');
+});
+
 test('makeCard: the small print and the labels are fixed, hold no number and no name, and no page has a number the line does not say', async () => {
   for (const view of ALL_VIEWS) {
     const { card } = await make({ series: 'Top 5 tricks', call: pageAi([view]).call });
@@ -240,7 +253,8 @@ test('makeCard: a kept page pick gives the same card without the AI; an older en
   const down = async () => { throw new Error('must not be asked'); };
   const two = await make({ call: down, picks: one.picks });
   assert.deepEqual(two.card, one.card);
-  assert.deepEqual(two.picks, one.picks);
+  const byId = (picks) => [...picks].sort((a, b) => a.id.localeCompare(b.id)); // a shot that was asked twice stands last
+  assert.deepEqual(byId(two.picks), byId(one.picks));
   const ai = pageAi();
   const old = await make({ pages: [], call: ai.call, picks: one.picks });
   assert.equal(pagesOf(old.card).length, 0);
