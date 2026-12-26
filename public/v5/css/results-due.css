@@ -15,7 +15,7 @@
 .res-due-what b { flex-basis: 100%; font-size: 22px; font-weight: 900; letter-spacing: -.02em; line-height: 1.25; }
 .res-due-reading { padding: 1px 8px; border: 2px solid var(--warn-strong); border-radius: var(--r); color: var(--warn-strong); font-weight: 900; font-size: var(--fs-help); transform: rotate(-1.5deg); } /* an ink stamp: what is due */
 .res-due-open { display: inline-flex; align-items: center; justify-self: start; min-height: var(--ctl); }
-.res-due-ask { justify-self: start; }
+.res-due-find { justify-self: start; }
 .res-due form { display: grid; gap: 12px; min-width: 0; }
 .res-due-or { font-weight: 700; }
 .res-due-row { display: grid; grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); gap: 12px; align-items: start; }
@@ -109,7 +109,7 @@
   .res-due-row label { grid-template-columns: minmax(0, 1fr) minmax(0, 150px); grid-template-rows: auto; gap: 4px 10px; align-items: center; }
   .res-due-row label > span { align-self: center; }
   .res-due-row .res-err { grid-column: 1 / -1; }
-  .res-due-ask, .res-due form > .btn { justify-self: stretch; justify-content: center; }
+  .res-due-find, .res-due form > .btn { justify-self: stretch; justify-content: center; }
   .res-page { padding: 20px 16px; }
   .res-graph { padding-right: 16px; }
 }

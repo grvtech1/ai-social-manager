@@ -30,7 +30,7 @@ function sheet(item, state) {
   return html`<div class="res-due-sheet">
     <p class="res-due-what"><b${lang(item.title)}>${item.title}</b><span class="res-name res-${item.platform}">${platform}</span><span class="res-due-reading">${readingWords(item.hours)}</span></p>
     ${link(item.url) ? html`<a class="link res-due-open" href="${item.url}" target="_blank" rel="noopener noreferrer">${fmt(T.open, { platform })}</a>` : ''}
-    ${state.connected ? html`<button type="button" class="btn y res-due-ask" data-due-ask${state.asking ? html` disabled` : ''}${asking ? html` aria-busy="true"` : ''}>${fmt(asking ? T.asking : T.ask, { platform })}</button>` : ''}
+    ${state.connected ? html`<button type="button" class="btn y res-due-find" data-due-ask${state.asking ? html` disabled` : ''}${asking ? html` aria-busy="true"` : ''}>${fmt(asking ? T.asking : T.ask, { platform })}</button>` : ''}
     <form data-due-form novalidate>
       <p class="res-due-or">${fmt(state.connected ? T.orType : T.type, { where: T.where[item.platform] })}</p>
       <div class="res-due-row">${main.map(f => box(f, state))}</div>
