@@ -1,7 +1,8 @@
 // Results: the presses of the "numbers due" slip. It reads the list, saves what he typed (POST /api/posts/:id/numbers) or asks the platform,
 // reads the list again and says what changed. One save at a time; nothing is sent while a box is wrong.
 import { STRINGS, fmt } from '../../strings/en.js';
-import { DEFAULT_AGES, dueQueue, readNumbers, waitsFor } from './due.model.js';
+import { DEFAULT_AGES, dueQueue, lateWords, readNumbers, waitsFor } from './due.model.js';
+import { createNumberDrafts } from './due.drafts.js';
 import { dueView } from './due.view.js';
 import { askPlatform, connectedPlatforms } from './ask.js';
 import { jobError } from '../ideas/job-watch.js';
@@ -14,13 +15,13 @@ const sentence = text => String(text).replace(/\.?$/, '.');
 
 /**
  * `slot` holds [data-said] (the live line, which stays) and [data-body] (the slip). `live()` is false once the page was left or drawn again;
- * `onSaved()` is called when the numbers of a post may have changed.
+ * `onSaved()` is called when the numbers of a post may have changed. `storage` keeps what is typed and not saved.
  */
-export function createDue({ slot, api, live, onSaved = () => {}, timers = globalThis }) {
+export function createDue({ slot, api, live, onSaved = () => {}, timers = globalThis, storage = null }) {
   const said = slot?.querySelector?.('[data-said]');
   const body = slot?.querySelector?.('[data-body]');
   if (!said || !body) return;
-  const drafts = new Map(); // what he typed, per post: a redraw or a move to another print keeps it
+  const drafts = createNumberDrafts({ storage }); // what he typed: a redraw, another print or leaving Results keeps it
   let queue = [];
   let ages = DEFAULT_AGES;
   let connected = {};
@@ -44,7 +45,7 @@ export function createDue({ slot, api, live, onSaved = () => {}, timers = global
     const active = body.ownerDocument?.activeElement;
     const typing = same && active?.name && body.contains(active) ? active.name : '';
     body.innerHTML = String(dueView({
-      failed, queue, item, errors, busy, asking, showAll, draft: drafts.get(item?.postId) ?? {}, connected: Boolean(connected[item?.platform]),
+      failed, queue, item, errors, busy, asking, showAll, draft: item ? drafts.get(item) : {}, connected: Boolean(connected[item?.platform]),
     }));
     const box = typing && body.querySelector(`[name="${typing}"]`);
     if (box) {
@@ -60,6 +61,7 @@ export function createDue({ slot, api, live, onSaved = () => {}, timers = global
     try {
       const rows = await api('GET', '/api/analytics/due');
       if (!Array.isArray(rows)) throw new TypeError('not a list');
+      drafts.keep(rows);
       queue = dueQueue(rows, ages);
       failed = false;
       return true;
@@ -74,13 +76,15 @@ export function createDue({ slot, api, live, onSaved = () => {}, timers = global
     if (Array.isArray(own) && own.length) ages = own;
     connected = accounts;
     failed = !(await read());
+    // He comes back to the post he was typing on.
+    picked ||= queue.find(row => drafts.has(row))?.postId ?? '';
     if (live()) draw();
   }
 
   async function save() {
     const item = current();
     if (busy || !item) return;
-    const typed = readNumbers(item, drafts.get(item.postId));
+    const typed = readNumbers(item, drafts.get(item));
     errors = typed.errors;
     if (errors.length) {
       draw();
@@ -95,6 +99,7 @@ export function createDue({ slot, api, live, onSaved = () => {}, timers = global
     try {
       const { saved } = await api('POST', `/api/posts/${encodeURIComponent(item.postId)}/numbers`, { label: item.label, values: typed.values });
       outcome = { saved };
+      drafts.drop(item); // before anything else: he may have left meanwhile
     } catch (err) {
       outcome = { err };
     }
@@ -108,12 +113,11 @@ export function createDue({ slot, api, live, onSaved = () => {}, timers = global
       else if (gone) say(T.gone);
       else say(refused(outcome.err) ? fmt(T.refused, { why: sentence(outcome.err.message) }) : T.saveFailed);
     } else {
-      const words = [fmt(outcome.saved === 1 ? T.savedOne : T.saved, { ...about, n: outcome.saved })];
+      const words = [fmt(outcome.saved === 1 ? T.savedOne : T.saved, { ...about, n: outcome.saved }), lateWords(item)].filter(Boolean);
       if (waits) words.push(fmt(T.still, { list: waitsFor(waits).join(', ') }));
       else if (reread && !queue.length) words.push(T.done);
       say(words.join(' '));
     }
-    if (!outcome.err || gone) drafts.delete(item.postId);
     picked = left ? item.postId : '';
     busy = false;
     draw();
@@ -143,7 +147,6 @@ export function createDue({ slot, api, live, onSaved = () => {}, timers = global
       const n = job?.result?.metrics;
       if (!n) say(fmt(reread && !left ? T.filled : T.nothing, about));
       else say([fmt(n === 1 ? T.gotOne : T.got, { ...about, n }), left ? fmt(T.still, { list: waitsFor(left).join(', ') }) : ''].join(' ').trim());
-      if (reread && !left) drafts.delete(item.postId);
       onSaved();
     }
     draw();
@@ -174,7 +177,10 @@ export function createDue({ slot, api, live, onSaved = () => {}, timers = global
   slot.addEventListener('input', event => {
     const item = current();
     const { name, value } = event.target;
-    if (item && name) drafts.set(item.postId, { ...drafts.get(item.postId), [name]: value });
+    if (!item || !name) return;
+    drafts.set(item, name, value);
+    const note = body.querySelector('[data-due-unsaved]');
+    if (note) note.hidden = !drafts.has(item);
   });
   slot.addEventListener('submit', event => {
     event.preventDefault();

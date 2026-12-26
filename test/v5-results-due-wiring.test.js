@@ -411,3 +411,73 @@ test('where viewers left: an answer that comes while he types does not take the 
   await settle();
   assert.equal(focused, 1);
 });
+
+/** The browser's storage, made up: it outlives a slip, as it does when he leaves Results and comes back. */
+function fakeStorage() {
+  const kept = new Map();
+  return {
+    kept,
+    getItem: key => kept.get(key) ?? null,
+    setItem: (key, value) => kept.set(key, String(value)),
+    removeItem: key => kept.delete(key),
+    key: i => [...kept.keys()][i] ?? null,
+    get length() { return kept.size; },
+  };
+}
+const notSaved = /data-due-unsaved>\s*Not saved yet\. Press Save numbers\./;
+
+test('typed numbers that are not saved come back with the post they belong to, and go after a save', async () => {
+  const storage = fakeStorage();
+  const app = fakeApp({ answers: { 'POST /api/posts/b/numbers': (body, state) => { state.rows = [state.rows[0]]; return { saved: 1 }; } } });
+  const first = await slip(app, { storage });
+  assert.doesNotMatch(String(first.slot.body.innerHTML), notSaved);
+  first.slot.click('[data-due-pick]', { duePick: 'b' });
+  first.slot.type('views', '900');
+  const back = await slip(app, { storage });
+  assert.match(String(back.slot.body.innerHTML), /Video b[\s\S]*value="900"/, 'the post he typed on is the open one');
+  assert.match(String(back.slot.body.innerHTML), notSaved);
+  back.slot.submit();
+  await settle();
+  assert.equal(storage.kept.size, 0);
+  assert.doesNotMatch(String((await slip(app, { storage })).slot.body.innerHTML), /value="900"/);
+});
+
+test('he leaves while the save is on its way: the saved typing does not come back', async () => {
+  const storage = fakeStorage();
+  const app = fakeApp({ answers: { 'POST /api/posts/a/numbers': () => ({ saved: 1 }) } });
+  let here = true;
+  const { slot } = await slip(app, { storage, live: () => here });
+  slot.type('views', '900');
+  slot.submit();
+  here = false;
+  await settle();
+  assert.equal(storage.kept.size, 0);
+});
+
+test('typing kept for a check-in that is no longer due is dropped, and never moves to the next check-in', async () => {
+  const storage = fakeStorage();
+  const app = fakeApp({ rows: [due('a', 90)] });
+  (await slip(app, { storage })).slot.type('views', '900');
+  app.state.rows = [due('a', 170, { label: '168h' })];
+  const { slot } = await slip(app, { storage });
+  assert.doesNotMatch(String(slot.body.innerHTML), /value="900"/);
+  assert.equal(storage.kept.size, 0);
+});
+
+test('a list that cannot be read drops no typing', async () => {
+  const storage = fakeStorage();
+  (await slip(fakeApp(), { storage })).slot.type('views', '900');
+  await slip(fakeApp({ answers: { 'GET /api/analytics/due': () => { throw lost(); } } }), { storage });
+  assert.equal(storage.kept.size, 1);
+});
+
+test('a reading typed too late for its check-in says when it was read', async () => {
+  for (const [ageHours, words] of [[47, ' Read 2 days after posting.'], [33, ' Read 33 hours after posting.'], [30, '']]) {
+    const app = fakeApp({ rows: [due('a', ageHours, { label: '24h' })], answers: { 'POST /api/posts/a/numbers': (body, state) => { state.rows = []; return { saved: 1 }; } } });
+    const { slot } = await slip(app);
+    slot.type('views', '900');
+    slot.submit();
+    await settle();
+    assert.equal(slot.said.textContent, `Saved 1 number for “Video a” on YouTube.${words} No other post waits for numbers.`);
+  }
+});

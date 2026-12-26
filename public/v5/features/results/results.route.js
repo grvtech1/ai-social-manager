@@ -1,4 +1,5 @@
 import { api } from '../../../v2/core/dom.js';
+import { browserStorage } from '../../core/drafts.js';
 import { loadResults } from './results.api.js';
 import { resultsView, ranksView } from './results.view.js';
 import { defaultHookPick, nextHookPick } from './hooks.model.js';
@@ -43,7 +44,7 @@ export function mount(view) {
       where.redraw();
     };
     where = createWhere({ view, posts, api, live });
-    createDue({ slot: view.querySelector('#res-due'), api, live, onSaved });
+    createDue({ slot: view.querySelector('#res-due'), api, live, onSaved, storage: browserStorage() });
     createReport({ slot: view.querySelector('#res-report'), posts: posts(), api, live });
   }
 

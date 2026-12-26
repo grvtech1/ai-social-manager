@@ -40,6 +40,16 @@ export function readingWords(hours) {
   return hours % 24 === 0 ? fmt(T.afterDays, { n: hours / 24 }) : fmt(T.afterHours, { n: hours });
 }
 
+// A reading counts for its check-in up to this many times its age (the server's own window, src/analytics/collect.js pickSnapshot).
+const IN_TIME = 1.35;
+
+/** '' while a reading typed now still counts for this check-in; otherwise when it was read. */
+export function lateWords({ hours, ageHours }) {
+  if (ageHours <= hours * IN_TIME) return '';
+  const days = Math.round(ageHours / 24);
+  return days >= 2 ? fmt(T.readDays, { n: days }) : fmt(T.readHours, { n: Math.round(ageHours) });
+}
+
 /** { main, more }: the server's fields of this platform, each with `decimal`. */
 export function boxesFor(item) {
   const all = item.fields.map(f => ({ ...f, decimal: DECIMAL.has(f.key) }));
