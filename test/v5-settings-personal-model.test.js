@@ -27,7 +27,7 @@ test('the cards, their scopes and the labels are fixed lists, and every scope is
   assert.deepEqual(SCOPE_IDS, ['video', 'future', 'app']);
   assert.deepEqual(Object.keys(P.scopes), SCOPE_IDS);
   assert.deepEqual(Object.values(P.scopes), ['This video', 'New videos from now on', 'The whole app']);
-  assert.deepEqual(CARD_IDS, ['sample', 'ref', 'photo', 'memory', 'machine']);
+  assert.deepEqual(CARD_IDS, ['sample', 'ref', 'photo', 'memory', 'machine', 'ready']);
   for (const { id, scope } of CARD_SCOPE) assert.ok(SCOPE_IDS.includes(scope), `${id} has one of the three labels`);
   assert.equal(scopeOf('ref'), 'future');
   assert.equal(scopeOf('machine'), 'app');
@@ -244,11 +244,11 @@ test('the facts about this computer: the model, the Windows voices and the anima
   assert.equal(readModel({ voices: [], modelReady: true }), 'ready');
   assert.equal(readModel({ modelReady: false }), 'missing');
   for (const damaged of [null, {}, { modelReady: 'yes' }, [], 'x']) assert.equal(readModel(damaged), 'unknown');
-  assert.deepEqual([...readWindows([{ name: 'Voice One', culture: 'en-US' }, { name: '  ' }, null, { name: 5 }, { name: 'Two' }])], ['Voice One', 'Two']);
+  assert.deepEqual([...readWindows([{ name: 'Voice One', culture: 'en-US' }, { name: '  ' }, null, { name: 5 }, { name: 'Two' }])].map((v) => [v.name, v.culture]), [['Voice One', 'en-US'], ['Two', '']]);
   assert.equal(readWindows({ not: 'a list' }), null);
   assert.equal(readWindows(null), null);
-  assert.equal(readWindows(Array.from({ length: 200 }, (_, i) => ({ name: `v${i}` }))).length, 60);
-  assert.equal(readWindows([{ name: 'x'.repeat(300) }])[0].length, 80);
+  assert.equal(readWindows(Array.from({ length: 200 }, (_, i) => ({ name: `v${i}` }))).length, 200, 'every voice of the PC');
+  assert.equal(readWindows([{ name: 'x'.repeat(300) }])[0].name.length, 80);
   assert.equal(readRig({ configured: true, rigDir: 'rig-folder-name', rhubarbPath: 'tool.exe' }), 'ready');
   assert.equal(readRig({ configured: false }), 'none');
   for (const damaged of [null, {}, { configured: 'yes' }, [], 'x']) assert.equal(readRig(damaged), 'unknown');

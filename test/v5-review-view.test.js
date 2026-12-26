@@ -31,17 +31,17 @@ test('counts in plain words, the checks in groups, and one button to the first c
   assert.match(m, /<details class="rv-passed"><summary>Passed \(1\)<\/summary>/);
 });
 
-test('without a slot: no box to tick and no way to approve, and the older app is named', () => {
+test('without a slot: no box to tick and no way to approve, and it says to reload', () => {
   const m = view();
   assert.doesNotMatch(m, /type="checkbox"|role="checkbox"|>Approve/);
-  assert.match(m, /To approve for now, use the older app\./);
+  assert.match(m, /Approving did not load on this screen\. Reload the page\./);
   assert.doesNotMatch(m, /href="\/\?ui=2|href="#\/videos\//, 'no link: the apps switch by a cookie');
 });
 
 test('with a slot, its place is drawn and the older-app line is not', () => {
   const m = view({}, [{ mount: () => ({}) }]);
   assert.match(m, /<div class="rv-slot" id="rv-slot-0"><\/div>/);
-  assert.doesNotMatch(m, /older app/);
+  assert.doesNotMatch(m, /did not load/);
 });
 
 test('with the Approve box, his checks are listed once, in the box, and the Checks list points there', () => {
@@ -65,7 +65,7 @@ test('empty states and the other video states', () => {
   const approved = view({ item: { ...detail().item, state: 'approved' } });
   assert.match(approved, /Approved, version 3/);
   assert.match(approved, /href="#\/post\/cnt_1"/);
-  assert.doesNotMatch(approved, /data-first|older app/);
+  assert.doesNotMatch(approved, /data-first|did not load/);
   const posted = view({ item: { ...detail().item, state: 'published' }, posts: [{ id: 'p', platform: 'youtube', state: 'published', version_id: 'v2' }] });
   assert.match(posted, /Where it stands/);
   assert.match(posted, /Published/);

@@ -55,7 +55,7 @@ test('an unknown upload asks him to look only when the app cannot tell', () => {
   assert.equal(todo({ needsManualCheck: true }), 'Look at YouTube. If the video is there, press I posted it myself. If it is not, press Try again.');
   assert.equal(todo({ needsManualCheck: true, retryBlocked: true }), 'Look at YouTube. If the video is there, press I posted it myself. If it is not, press Not on my account.');
   assert.equal(todo({ needsManualCheck: true, checking: true }), 'Look at YouTube. The app is checking it right now. If the video is there, press I posted it myself.');
-  assert.equal(todo({ needsManualCheck: false }), 'The app has not confirmed it yet. You can press Check platform in Publishing tools.');
+  assert.equal(todo({ needsManualCheck: false }), 'The app has not confirmed it yet. Do not post it a second time. Look here again later.');
 });
 
 test('a state the app does not know says it needs attention', () => {

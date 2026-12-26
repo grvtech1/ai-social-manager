@@ -180,6 +180,11 @@ export function mountPersonal({ view, doc, request, upload, listen, isAlive, rel
 
   const read = () => { if (!ctl.state().busy) ctl.load(); };
   const play = () => { want = { fids: ['play'], section: 'per-sample' }; ctl.play(); };
+  const checkLaptop = () => {
+    if (ctl.state().ready.status === 'loading') return; // a second press asks nothing and must not call the focus back later
+    want = { fids: ['ready'], section: 'per-ready' };
+    ctl.checkLaptop();
+  };
 
   // Every press is one of these: a fixed list, looked up by the button's own name.
   const ACTIONS = new Map([
@@ -190,6 +195,7 @@ export function mountPersonal({ view, doc, request, upload, listen, isAlive, rel
     ['confirm', () => confirm()],
     ['cancel', () => cancel()],
     ['play', play],
+    ['ready', checkLaptop],
     ['refresh', read],
     ['retry', read],
     ['reload', () => reload()],

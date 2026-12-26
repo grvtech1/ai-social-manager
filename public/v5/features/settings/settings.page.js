@@ -17,6 +17,7 @@ import { mountPersonal } from './personal.page.js';
 import { personal as PW } from '../../strings/en.personal.js';
 import { mountOperations } from './ops.page.js';
 import { mountSeries } from './series.page.js';
+import { mountReelCheck } from './reel-check.page.js';
 import { mountFind } from './find.page.js';
 import { SERIES_PART } from './series.model.js';
 import { aiLabelsIn } from './ai.words.js';
@@ -55,6 +56,7 @@ export function drawPage(view, data, { target, back = null, win, doc, request, l
     operations.redraw(); // and the Operations cards (drawn again from what they already read)
     find.redraw(); // and the search box (with what was typed in it)
     series?.redraw(); // and the Series list card of System (its frame is written again; the list that was typed is kept by its controller)
+    reelCheck?.redraw(); // and the 3D check card
   };
   const say = (kind, text) => { const line = $(kind === 'assertive' ? '#set-alert' : '#set-say'); if (line) line.textContent = text; };
   const focusStatus = () => { if (!view.contains(doc.activeElement)) $('#set-status')?.focus({ preventScroll: true }); };
@@ -72,6 +74,7 @@ export function drawPage(view, data, { target, back = null, win, doc, request, l
     else personal.wipe(); // moving away empties a chosen file and typed words, unticks the consent box and closes a question
     if (id === 'operations') operations.show(); // the jobs, health, costs, accounts, data, logs and backups are read each time too (reads only)
     else operations.wipe(); // moving away closes a question that is open and forgets a choice that was being made
+    if (id === 'reel-engine') reelCheck.show(); // the 3D check is read each time the group is opened (reads only)
     if (id !== 'system') series?.close(); // a question about removing a series closes too (the list that was typed stays)
   };
 
@@ -79,6 +82,7 @@ export function drawPage(view, data, { target, back = null, win, doc, request, l
   // The AI group's instant switches wait while a save is on its way (and Save waits while a switch is), so the two never write the same part at once.
   let ai = null;
   let series = null; // the Series list card of System (a live part with its own save)
+  let reelCheck = null; // the 3D check card of Reel engine (reads only)
   const call = async (method, path, body) => {
     state.running += 1;
     if (state.running === 1) { paintBar(store.count()); ai?.redraw(); }
@@ -190,6 +194,7 @@ export function drawPage(view, data, { target, back = null, win, doc, request, l
     blocked: () => state.running > 0 || Boolean(accounts.busy() || keys.busy() || ai?.switching() || personal.busy()),
   });
   stops.push(() => series.destroy());
+  reelCheck = mountReelCheck({ view, request, listen, isAlive, phone: () => state.readOnly });
 
   // Find a setting: a result opens the group of the setting and puts focus on it, the way a deep link does. It moves nothing and saves nothing.
   const parts = { accounts, keys, personal, operations, series };
@@ -213,7 +218,7 @@ export function drawPage(view, data, { target, back = null, win, doc, request, l
     store, api: call, laptop: !model.readOnly,
     say: live((kind, text) => say(kind, labelsIn(text))), paint: live(paintBar), showStatus: live((text, tone) => showStatus(labelsIn(text), tone)),
     focusPath: live((path) => reveal(view, path, showGroup)),
-    onSaved: () => { win.dispatchEvent?.(new (win.CustomEvent ?? globalThis.CustomEvent)(SAVED_EVENT)); if (isAlive()) { ai.redraw(); focusStatus(); } },
+    onSaved: () => { win.dispatchEvent?.(new (win.CustomEvent ?? globalThis.CustomEvent)(SAVED_EVENT)); if (isAlive()) { ai.redraw(); if (state.current === 'reel-engine') reelCheck.show(); focusStatus(); } },
     onDiscarded: live(() => { ai.cancelPick(); state.status = { text: V2.settingsB.bar.discarded, tone: 'ok' }; paintPage(); focusStatus(); }),
   });
 
@@ -251,6 +256,7 @@ export function drawPage(view, data, { target, back = null, win, doc, request, l
   paintPage();
   view.removeAttribute('aria-busy');
   if (target.group === 'safety') safety.show();
+  if (target.group === 'reel-engine') reelCheck.show();
   if (target.group === 'ai') ai.show();
   if (target.group === 'accounts') { accounts.show(target.field); keys.show(target.field); } // a deep link names a part or a key: it only scrolls to it
   else if (target.group === 'personal') personal.show(target.field); // a deep link names a card: it only scrolls to it

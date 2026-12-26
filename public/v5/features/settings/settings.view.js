@@ -120,7 +120,7 @@ const SLOT_CLASS = new Map([['safety', 'saf-slot'], ['ai', 'ai-slot'], ['account
 const keysSlot = html`<div class="keys-slot" data-slot="keys"></div>`; // the Accounts group has a second slot, for its keys
 const liveSlot = (group) => (LIVE_GROUPS.includes(group.id) ? html`<div class="${SLOT_CLASS.get(group.id) ?? ''}" data-slot="${group.id}"></div>${group.id === 'accounts' ? keysSlot : ''}` : '');
 // A part that is not a setting sits between two cards of its group: the Series list (System) goes after the Research card (series.page.js draws it).
-const SLOT_AFTER = new Map([['system-research', html`<div class="ser-slot" data-slot="series"></div>`]]);
+const SLOT_AFTER = new Map([['system-research', html`<div class="ser-slot" data-slot="series"></div>`], ['voice-reel', html`<div data-slot="reel-check"></div>`]]); // and the 3D check after its switch (reel-check.page.js)
 const panelView = (group, ctx, current) => html`<section class="set-panel" id="set-p-${group.id}" aria-labelledby="set-g-${group.id}"${flag('hidden', group.id !== current)}><h2 id="set-g-${group.id}">${W.groups[group.id]}</h2><p class="set-about">${W.about[group.id]}</p>${liveSlot(group)}${group.cards.map((c) => html`${cardView(c, ctx)}${SLOT_AFTER.get(c.id) ?? ''}`)}</section>`;
 
 /** The menu of groups: buttons, not links, so changing group keeps what has been typed. */

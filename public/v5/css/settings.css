@@ -222,6 +222,13 @@ textarea.set-in { min-height: 96px; resize: vertical; }
 .per-scope .set-hint { margin-top: 0; }
 /* A sentence, a file's words, a brand memory line or a voice name longer than the screen breaks inside the word instead of pushing the page sideways (320 px). */
 .per-text, .per-words, .per-lines li, .per-notes, .per-card .acc-rows li { min-width: 0; max-width: 70ch; overflow-wrap: anywhere; }
+.per-voices summary { padding: 12px 0; font-size: 13.5px; font-weight: 700; line-height: 20px; cursor: pointer; }
+.per-voices .acc-rows { margin-top: 0; }
+/* a check list, on paper: the thing on the left, its mark on the right */
+.acc-rows.checks { gap: 0; margin-left: 0; padding: 0; list-style: none; }
+.checks li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 2px 12px; padding: 8px 0; border-bottom: 1px dashed var(--ctl-line); }
+.checks li p { flex-basis: 100%; margin: 0; }
+.per-card [data-region="ready"] > p:not(:empty) { margin-top: 10px; }
 .per-words { margin: 6px 0 0; }
 .per-notes { margin: 0; white-space: pre-wrap; }
 .per-form { display: grid; gap: 12px; margin-top: 14px; max-width: 520px; }

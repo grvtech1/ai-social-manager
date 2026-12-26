@@ -53,6 +53,6 @@ test('a refused move goes back to the address the one-page screen was on last, n
   assert.deepEqual(restored, ['#/ideas?view=drafts']);
 });
 
-test('only Ideas asks for it', () => {
-  assert.deepEqual(Object.keys(ROUTES).filter((name) => ROUTES[name].onePage), ['ideas']);
+test('only Ideas and Your files ask for it', () => {
+  assert.deepEqual(Object.keys(ROUTES).filter((name) => ROUTES[name].onePage), ['ideas', 'files']);
 });

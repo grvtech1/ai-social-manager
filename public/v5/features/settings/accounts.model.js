@@ -21,7 +21,7 @@ const SIGN_IN = new Set(['youtube', 'instagram']);
 const TOKEN = new Set(['instagram', 'facebook']);
 const MAX_NAME = 120;
 const MAX_PAGE_NAME = 100;
-const MAX_PAGES = 20;
+export const MAX_PAGES = 100; // as many as the app reads from the login (src/publishing/facebook.js)
 const MAX_TOKEN = 4096;
 const SOON_DAYS = 3;
 const DAY_MS = 86_400_000;
@@ -115,6 +115,7 @@ function cardOf(id, acct, { now, timeZone }) {
     configured: known && (id === 'youtube' ? acct.clientConfigured === true : acct.appConfigured === true),
     signInPossible: !(id === 'instagram' && known && acct.signInPossible === false),
     trialIneligible: id === 'instagram' && details.trialReelIneligible === true,
+    noLinkHelper: id === 'instagram' && status === 'connected' && acct.tunnelHelper === false, // picture posts and his own cover need it
   });
 }
 
@@ -185,7 +186,7 @@ export function tokenCheck(text) {
   return { ok: true, value };
 }
 
-/** The Pages of a "choose a Page" answer, as { id, name, canPost } (names only, at most 20), or null when it is not one. */
+/** The Pages of a "choose a Page" answer, as { id, name, canPost } (names only, at most MAX_PAGES), or null when it is not one. */
 export function choosePagesOf(err) {
   if (err?.code !== 'choose_page' || !Array.isArray(err.details?.pages)) return null;
   const pages = err.details.pages

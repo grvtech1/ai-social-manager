@@ -4,7 +4,7 @@
 // left alone, so a pasted token that is being typed is never wiped by something else being drawn. A phone sees words only: no button, no field.
 import { html, raw } from '../../core/html.js';
 import { accounts as S } from '../../strings/en.accounts.js';
-import { PLATFORM_IDS, actionsOf, lineOf, fill } from './accounts.model.js';
+import { PLATFORM_IDS, actionsOf, lineOf, fill, MAX_PAGES } from './accounts.model.js';
 import { button, reasonLine, chip, messageView, partLine, confirmView, headView } from './accounts.parts.js';
 import { phoneRegion, devicesRegion, telegramRegion } from './accounts.phone.view.js';
 
@@ -46,9 +46,10 @@ function cardRegion(id, state, { phone }) {
   const link = card.link ? html` <a class="tlink" href="${card.link}" target="_blank" rel="noopener noreferrer">${S.platforms.openPage}</a>` : '';
   const expiry = card.expiry ? html`<p class="set-hint" data-tone="${card.expiry.kind === 'until' ? 'ok' : 'warn'}">${fill(S.platforms.expiry[card.expiry.kind], { day: card.expiry.day })}</p>` : '';
   const httpNote = id === 'instagram' && !card.signInPossible && card.status !== 'connected' ? html`<p class="set-note">${S.platforms.instagramHttpNote}</p>` : '';
+  const helper = card.noLinkHelper ? html`<p class="set-note" data-tone="warn">${S.platforms.noLinkHelper}</p>` : '';
   const sure = !phone && state.confirm?.kind === 'disconnect' && state.confirm.platform === id
     ? confirmView({ kind: 'disconnect', title: fill(S.platforms.disconnect.title, { name }), body: fill(S.platforms.disconnect.body, { name }), confirmLabel: S.platforms.disconnect.confirm }) : '';
-  return html`${headView(id, name, chip(CHIP_TONE[card.status], S.platforms.status[card.status]))}<p class="acc-line">${lineOf(card)}${link}</p>${expiry}${httpNote}${buttons.length ? html`<div class="acc-act">${buttons}</div>` : ''}${sure}${messageView(state.message, `platform:${id}`)}`;
+  return html`${headView(id, name, chip(CHIP_TONE[card.status], S.platforms.status[card.status]))}<p class="acc-line">${lineOf(card)}${link}</p>${expiry}${helper}${httpNote}${buttons.length ? html`<div class="acc-act">${buttons}</div>` : ''}${sure}${messageView(state.message, `platform:${id}`)}`;
 }
 
 /** The pasted-token form of Instagram or Facebook: nothing when it is not open. The field is empty when drawn and is emptied again by the page after every press. */
@@ -59,7 +60,8 @@ function tokenRegion(id, state, { phone }) {
   const sending = state.busy === `token:${id}`;
   const pages = form.pages
     ? html`<label class="set-label" for="acc-tok-page-${id}">${T.whichPage}</label><select class="set-in" id="acc-tok-page-${id}" data-acc-input="page" data-fid="token-page:${id}"><option value="">${T.pickPage}</option>${form.pages.map((p) => html`<option value="${p.id}">${p.canPost ? p.name : `${p.name} ${T.cannotPost}`}</option>`)}</select>` : '';
-  return html`<div class="acc-token" role="group" aria-labelledby="acc-tok-h-${id}"><h4 id="acc-tok-h-${id}">${T.title[id]}</h4><p class="set-hint">${T.help[id]}</p>${pages}<label class="set-label" for="acc-tok-in-${id}">${T.label}</label><input class="set-in" id="acc-tok-in-${id}" type="password" autocomplete="new-password" data-1p-ignore data-lpignore="true" autocapitalize="off" spellcheck="false" data-acc-input="token" data-fid="token-in:${id}" aria-describedby="acc-tok-hint-${id}"><span class="set-hint" id="acc-tok-hint-${id}">${T.hint}</span>${messageView(state.message, `token:${id}`)}<div class="acts">${button({ act: 'token-close', fid: `token-close:${id}`, label: T.close, small: true, locked: sending })}${button({ act: 'token-send', fid: `token-send:${id}`, label: T.send, small: true, primary: true, locked: sending, busy: sending, extra: raw(` data-platform="${id}"`) })}</div></div>`;
+  const full = form.pages?.length >= MAX_PAGES ? html`<p class="set-hint">${fill(T.manyPages, { n: MAX_PAGES })}</p>` : '';
+  return html`<div class="acc-token" role="group" aria-labelledby="acc-tok-h-${id}"><h4 id="acc-tok-h-${id}">${T.title[id]}</h4><p class="set-hint">${T.help[id]}</p>${pages}${full}<label class="set-label" for="acc-tok-in-${id}">${T.label}</label><input class="set-in" id="acc-tok-in-${id}" type="password" autocomplete="new-password" data-1p-ignore data-lpignore="true" autocapitalize="off" spellcheck="false" data-acc-input="token" data-fid="token-in:${id}" aria-describedby="acc-tok-hint-${id}"><span class="set-hint" id="acc-tok-hint-${id}">${T.hint}</span>${messageView(state.message, `token:${id}`)}<div class="acts">${button({ act: 'token-close', fid: `token-close:${id}`, label: T.close, small: true, locked: sending })}${button({ act: 'token-send', fid: `token-send:${id}`, label: T.send, small: true, primary: true, locked: sending, busy: sending, extra: raw(` data-platform="${id}"`) })}</div></div>`;
 }
 
 const rowsView = (rows) => (rows.length ? html`<ul class="acc-rows">${rows.map((r) => html`<li>${r.title ? fill(S.fb.row, { title: r.title, when: r.when }) : fill(S.fb.rowNoTitle, { when: r.when })}</li>`)}</ul>` : '');

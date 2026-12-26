@@ -47,7 +47,7 @@ test('load reads the clip, the photo and the facts with GET only, in a fixed ord
 test('with the Windows voice engine the voices are read too; a part that cannot be read is a failed part with its kind, and a phone reads the same', async () => {
   const r = await opened({ engine: 'sapi', phone: true, rules: { 'GET /api/settings/voice-ref': { throw: refusal('offline', 0) } } });
   assert.ok(r.reads().includes('/api/voices'));
-  assert.deepEqual([...r.st().tools.data.windows], ['Voice One']);
+  assert.deepEqual(r.st().tools.data.windows.map((v) => v.name), ['Voice One']);
   assert.equal(r.st().ref.status, 'failed');
   assert.equal(r.st().ref.kind, 'offline');
   assert.equal(r.st().photo.status, 'ready');

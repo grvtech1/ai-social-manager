@@ -89,4 +89,14 @@ export const home = Object.freeze({
     best: 'Best:',
     bestViews: '{n} views',
   }),
+  // Under the new video box, and the buttons of the setup list (one for each line).
+  chooseOnMake: 'You choose on Make: your recording, the app\'s voice or 3D.',
+  setup: Object.freeze({
+    again: 'Check again',
+    checking: 'Checking…',
+    same: 'Checked again, still the same. The app looks once a minute: after a fix, press again in a minute.',
+    unread: 'The check did not answer. Is the app still running? Then press again.',
+    aiFix: 'The app tries the other free AIs by itself. If scripts keep failing, look at the free AIs in AI settings.',
+    places: Object.freeze({ operations: 'Open Operations', accounts: 'Open Accounts', ai: 'Open AI settings', personal: 'Open Personalization' }),
+  }),
 });

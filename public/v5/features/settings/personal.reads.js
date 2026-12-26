@@ -2,7 +2,7 @@
 // Only GET requests are made here. A read that fails or comes back damaged is a failed part with the kind of its error (never the app's own words);
 // the one fact that could not be read beside a good one (the consent rows, a model check) is "not known", not a failure of the whole part.
 import { get } from './personal.api.js';
-import { READ, readAssets, readRef, readPhoto, readModel, readWindows, readRig, kindOf } from './personal.model.js';
+import { READ, readAssets, readRef, readPhoto, readModel, readWindows, readRig, readReady, kindOf } from './personal.model.js';
 
 export const part = (status = 'idle', data = null, kind = null) => Object.freeze({ status, data, kind });
 
@@ -26,6 +26,13 @@ export async function readPhotoPart(request) {
   const rows = await soft(() => get(request, READ.assets));
   const data = readPhoto(settings.value, rows.ok ? readAssets(rows.value) : null);
   return data.state === 'unknown' ? part('failed', null, 'other') : part('ready', data);
+}
+
+/** "Is this laptop ready?": asked only on his press (the app starts a small program for the hearing and knocks at the local AI). */
+export async function readReadyPart(request) {
+  const answer = await soft(() => get(request, READ.ready));
+  const data = answer.ok ? readReady(answer.value) : null;
+  return data ? part('ready', data) : part('failed', null, answer.ok ? 'other' : kindOf(answer.err));
 }
 
 /** The facts about this computer. The Windows voices are asked for only when the voice engine is a Windows voice (the app lists them by running a program). */
