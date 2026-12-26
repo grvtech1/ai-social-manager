@@ -27,7 +27,7 @@ import { focusInPlace } from '../../core/focus-in-place.js';
 const M = STRINGS.make;
 const ID = /^[\w-]{1,80}$/;
 const CLICKABLE = '[data-shot],[data-seg],[data-fix],[data-look],[data-mode],[data-one],[data-undo],[data-retry],[data-act],[data-shotdraft],[data-start],[data-startask]';
-const START_FOCUS = Object.freeze({ safe: '[data-startask="no"]', opener: '[data-start="ask"]', status: '#ms-say' }); // where the start panel's question puts the focus
+const START_FOCUS = Object.freeze({ safe: '[data-startask="no"]', opener: '[data-start="ask"]', status: '#ms-say', panel: '#ms-body' }); // where the start panel puts the focus
 const FIRST_UI = Object.freeze({ selected: null, peaks: null, oneOpen: false, note: null, busy: false, error: null, confirm: null, recapture: [], session: { changes: [], mixPickId: null }, remaking: null, wait: null, masterJobs: {}, savedNow: [], reuseFrom: {}, threeAction: {}, pollError: '', pollFix: '', playOpen: false, playing: false, playIndex: 0, playT: 0, playMarkT: 0 });
 const plainPage = (text) => String(html`<div class="wrap make-page"><div class="board-state" role="alert"><span>${text}</span><a class="btn sm" href="#/videos">${M.back}</a></div></div>`);
 
@@ -88,7 +88,7 @@ function createContext(view, id, { call = api, shot = null } = {}) {
   ctx.player = createPlayer(ctx);
   ctx.voiceWords = createVoiceWords(ctx);
   ctx.start = createStart({
-    id, call, reload: () => ctx.refreshAfterChange(), alive: () => box.alive, blocked: () => box.ui.busy, hidden: () => document.hidden,
+    id, call, showWords: () => ctx.voiceWords.show(), reload: () => ctx.refreshAfterChange(), alive: () => box.alive, blocked: () => box.ui.busy, hidden: () => document.hidden,
     onChange: (focus) => { ctx.draw(); const el = START_FOCUS[focus] ? ctx.$(START_FOCUS[focus]) : null; if (el) focusInPlace(el); },
   });
   ctx.dispose = () => { box.alive = false; writer.flush(); stop.abort(); ctx.poller.stop(); ctx.player.dispose(); ctx.start.dispose(); };

@@ -301,14 +301,14 @@ test('voice: the waveform with a mark at each shot start, and the three statuses
   const plain = (markup) => textOf(markup.replace(/<\/?a[^>]*>/g, '')); // a link inside a sentence adds no space
   const bad = plain(String(voiceView(make((m) => { m.voice.matches = false; return m; }), {})));
   assert.ok(bad.includes('The voice does not match the script: make the voice again'));
-  assert.ok(bad.includes('Fix: Make the voice again in the older app, then come back.'));
+  assert.ok(bad.includes('Fix: Make it again here, so it says the new words. Make the voice again'));
   const noneMarkup = String(voiceView(make((m) => { m.voice = null; return m; }), {}));
   const none = plain(noneMarkup);
   assert.ok(none.includes('Voice not made yet'));
-  assert.ok(none.includes('Fix: Make the voice in the older app, then come back.'));
-  // UI3 step 2 (F8): "the older app" is a real link, and no sentence sends him to a "video page" this look does not have
-  assert.match(noneMarkup, /<a class="tlink" href="\/\?ui=2">the older app<\/a>/);
-  assert.doesNotMatch(none + bad, /video page/);
+  assert.ok(none.includes('Fix: Make it here. Until then the times are a guess. Make the voice'));
+  // the voice is made on this page: its button opens the AI voice panel (test/v5-make-stopped.test.js), nothing sends him to the older app
+  assert.match(noneMarkup, /<button type="button" class="btn sm" data-start="aivoice">/);
+  assert.doesNotMatch(none + bad, /video page|older app/);
 });
 
 test('board: the timeline strip has a segment per shot and a playhead', () => {

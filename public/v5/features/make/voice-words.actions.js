@@ -56,7 +56,7 @@ export function createVoiceWords(ctx) {
     try {
       const got = await ctx.calls.saveVoiceWords(ctx.id, payloadOf(vw), vw.stopped);
       if (typeof got?.notStarted === 'string' && got.notStarted) put({ busy: false, done: false, notice: fmt(STRINGS.make.voiceNotStarted, { why: got.notStarted }) });
-      else { put({ busy: false, done: true }); watch(); }
+      else { put({ busy: false, done: true }); watch(); ctx.start?.refresh(); } // an open start panel no longer says that the voice stopped
     } catch (err) {
       put({ busy: false, ...failed(err) });
     }
@@ -69,5 +69,14 @@ export function createVoiceWords(ctx) {
     ctx.draw();
   }
 
-  return Object.freeze({ load, type, save, dismiss });
+  /** From "What stopped" of the start panel: the list again (also after Not now, or when the voice stopped while the page was open), with the focus in it. */
+  async function show() {
+    if (!now()?.stopped || now().done) await load();
+    if (!now()) return;
+    put({ hidden: false });
+    ctx.draw();
+    ctx.$('[data-vw]')?.focus();
+  }
+
+  return Object.freeze({ load, type, save, dismiss, show });
 }

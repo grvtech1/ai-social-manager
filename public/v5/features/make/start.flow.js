@@ -1,6 +1,7 @@
 // UI3 step 5b: what the "Make the whole video another way" panel does. Nothing is read until he opens a way (one of the reads asks the paid voice
 // service how many credits are left), nothing is started without the question, and one start is on its way at a time (post/ask.flow.js).
-//   call(method, path, body) = the app's transport; reload() reads the Make screen again; onChange(focus) draws; timers/hidden are given (tests).
+//   call(method, path, body) = the app's transport; reload() reads the Make screen again; showWords() opens the list of words the voice stopped on;
+//   onChange(focus) draws; timers/hidden are given (tests).
 // Routes, all the older look's own: GET/POST /api/content/:id/full-ai, POST /api/voice-runs/:id/cancel, GET /api/presenter/animated/status,
 // POST /api/content/:id/animated-render, GET /api/content/:id.
 import { START as S } from '../../strings/en.make-start.js';
@@ -11,7 +12,7 @@ export const POLL_MS = 15_000; // the older look's own pace
 const EMPTY = Object.freeze({ options: null, detail: null, animated: null });
 const enc = encodeURIComponent;
 
-export function createStart({ id, call, reload, alive = () => true, blocked = () => false, onChange, timers = globalThis, hidden = () => false }) {
+export function createStart({ id, call, reload, showWords = () => {}, alive = () => true, blocked = () => false, onChange, timers = globalThis, hidden = () => false }) {
   let ui = Object.freeze({ open: '', loading: false, error: false, data: EMPTY, picked: '', stopping: false, stopError: false });
   let turn = 0; // the newest read wins
   let timer = null;
@@ -62,6 +63,11 @@ export function createStart({ id, call, reload, alive = () => true, blocked = ()
     follow();
     if (next) load();
   }
+  /** From the voice row of the page: this panel with the AI voice (a second press never closes it), and the focus goes there. */
+  function show() {
+    if (ui.open !== 'voice') open('voice');
+    if (ui.open === 'voice') onChange('panel');
+  }
   function press() {
     const steps = startSteps(ui.data.options);
     if (steps?.moving || startStop({ detail: ui.data.detail, steps }).code) return undefined;
@@ -77,7 +83,7 @@ export function createStart({ id, call, reload, alive = () => true, blocked = ()
     await load({ quiet: true });
     set({ stopping: false, stopError: failed });
   }
-  const ACTS = Object.freeze({ voice: () => open('voice'), animated: () => open('animated'), retry: () => load(), ask: press, stop });
+  const ACTS = Object.freeze({ voice: () => open('voice'), animated: () => open('animated'), aivoice: show, words: () => showWords(), retry: () => load(), ask: press, stop });
 
   return Object.freeze({
     state: () => Object.freeze({ ...ui, ask: ask.state() }),
@@ -86,6 +92,8 @@ export function createStart({ id, call, reload, alive = () => true, blocked = ()
     pick: (voiceId) => { if (!ask.state().asking) set({ picked: voiceId }); },
     /** Escape inside the open question closes it, as Not now does. true = handled. */
     escape: () => { if (!ask.state().asking || ask.state().busy) return false; ask.cancel(); return true; },
+    /** Something else started the voice again (the words he spelled): an open panel looks again. */
+    refresh: async () => { if (ui.open) await load({ quiet: true }); },
     dispose: () => timers.clearTimeout(timer),
   });
 }

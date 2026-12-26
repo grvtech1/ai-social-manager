@@ -96,3 +96,58 @@ export function startSteps(options) {
   const note = rows.some((r) => r.state === 'failed') ? 'failed' : at('storyboard', 'needs-review') ? 'plan' : at('review', 'needs-review') ? 'review' : '';
   return Object.freeze({ rows: Object.freeze(rows), moving: rows.some((r) => MOVING.has(r.state)), note, run: options.voiceRun?.cancellable === true ? options.voiceRun.id : null });
 }
+
+const STOPPED = new Set(['failed', 'cancelled']);
+const NO_SHOT = /no eligible illustrative shot/; // src/content/approval-step.js: AI clips are asked for, and no picture of the plan can be one
+// What the app itself writes when it knows why a run stopped (src/cloud/voice-runs.js, ai-clips.js, kaggle.js); any other error is 'other', never a guess.
+const CAUSES = Object.freeze([
+  ['quota', /nearly used this week's free GPU/],
+  ['signIn', /No saved Kaggle token belongs to|No Kaggle (?:API )?token is saved|token is not active|Kaggle refused the request/],
+  ['busy', /no free Kaggle GPU found|Kaggle did not start the run within/],
+  ['slow', /Kaggle took longer than/],
+]);
+const causeOf = (error) => CAUSES.find(([, words]) => words.test(String(error ?? '')))?.[0] ?? 'other';
+
+/** The step that holds a started video, or null: the first one that stopped, while nothing moves and no video is made. */
+function heldStep(options) {
+  const steps = startSteps(options);
+  if (!steps || steps.moving || steps.rows.some((r) => r.id === 'render' && r.state === 'done')) return null;
+  const held = steps.rows.find((r) => STOPPED.has(r.state));
+  if (held) return options.status.steps.find((s) => s.id === held.id);
+  return options.status.steps.find((s) => s.id === 'ai_clips' && s.status === 'needs-review' && NO_SHOT.test(String(s.error ?? ''))) ?? null;
+}
+
+/** Why it stopped: { code, words } (words = how many the voice could not say). */
+function whyOf(step, run) {
+  const words = step.id === 'voice' && Array.isArray(run?.needsWords) ? run.needsWords.length : 0;
+  if (words > 0) return { code: 'words', words };
+  if (step.status === 'cancelled') return { code: 'you', words };
+  if (step.status === 'needs-review') return { code: 'noShot', words };
+  return { code: causeOf(step.id === 'voice' ? run?.error ?? step.error : step.error), words };
+}
+
+/** The one way on and what it means for the video: [go, words]. */
+function wayOn(step, code, options, okBack) {
+  const M = S.stopped.means;
+  if (code === 'words' || code === 'noShot') return [code === 'words' ? 'words' : 'again', M[code]];
+  if (step.id === 'storyboard') return ['plan', M.storyboard];
+  if (step.id === 'render') return ['check', M.render];
+  if (okBack) return ['plan', step.id === 'ai_clips' ? M.okBackClips : M.okBack];
+  const laptop = voiceChoices(options).some((v) => v.ready && !v.paid && !ON_KAGGLE.has(v.id));
+  if (code === 'signIn') return ['again', laptop ? M.laptopSignIn : M.signIn];
+  return ['again', laptop && ['quota', 'busy', 'slow'].includes(code) ? M.laptop : M.again];
+}
+
+/**
+ * What stopped a started video, in our words: { step, code, title, why, means, go, log }, or null. go = the one way on: 'words' (the list on this
+ * page), 'again' (this panel's own start), 'plan', 'check'. log = the app does not know why, so the list of jobs is named.
+ */
+export function stopOf(options, detail = null) {
+  const step = heldStep(options);
+  if (!step) return null;
+  const okBack = detail?.version?.package?.storyboard?.waiting?.failed === true; // his OK on the plan waited for this run, and was taken back
+  if (step.id === 'ai_clips' && STOPPED.has(step.status) && !okBack) return null; // clips he asked for by hand: the plan waits for his OK, nothing stopped
+  const { code, words } = whyOf(step, options.voiceRun);
+  const [go, means] = wayOn(step, code, options, okBack);
+  return Object.freeze({ step: step.id, code, title: S.stopped.title[step.id], why: fmt(S.stopped.why[code === 'words' && words === 1 ? 'word' : code], { n: words }), means, go, log: code === 'other' });
+}
