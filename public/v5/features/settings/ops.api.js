@@ -4,7 +4,7 @@
 // own sender. Every read below only reads. The requests of a change are built by ops.model.js (an action that is not on its list builds none).
 import { loadOps, sendChange } from './safety.api.js';
 import { OPS_PATHS, jobPath } from './ops.model.js';
-import { readJobs, readJobDetail, readDoctor, readPulse, readCosts, readCloud, readBatches, readFlows, readLogs, readOpsParts, readRisoGate, readRisoEngine } from './ops.read.model.js';
+import { readJobs, readJobDetail, readDoctor, readPulse, readCosts, readCloud, readBatches, readFlows, readLogs, readOpsParts, readRisoGate, readRisoEngine, readTakeSpace } from './ops.read.model.js';
 
 export { sendChange };
 
@@ -66,6 +66,6 @@ export async function readRisoState(request) {
   const enabled = readRisoGate(await ask(request, OPS_PATHS.settings));
   if (enabled === null) return null;
   if (!enabled) return Object.freeze({ enabled: false, engine: null });
-  const engine = await soft(() => ask(request, OPS_PATHS.riso));
-  return Object.freeze({ enabled: true, engine: engine.error ? null : readRisoEngine(engine.value) });
+  const [engine, takes] = await Promise.all([soft(() => ask(request, OPS_PATHS.riso)), soft(() => ask(request, OPS_PATHS.takes))]);
+  return Object.freeze({ enabled: true, engine: engine.error ? null : readRisoEngine(engine.value), takes: takes.error ? null : readTakeSpace(takes.value) });
 }

@@ -4,6 +4,7 @@ import { findStoryLink } from '../ideas/ways-in.js';
 import { icon } from '../../ui/icons.js';
 import { STRINGS, fmt } from '../../strings/en.js';
 import { home as W } from '../../strings/en.home.js';
+import { RISO } from '../../strings/en.riso-desk.js';
 import { PAGE } from './videos.model.js';
 
 const V = STRINGS.videos;
@@ -30,13 +31,13 @@ const platformsView = (keys) => (keys.length
   : '');
 
 /** One row with its one next action: the link covers the whole row. Make, Edit and the other steps are on the screen it opens. */
-function rowView(row) {
+function rowView(row, reels) {
   return html`<li class="vc">${pictureView(row)}<h3 class="vname"${row.lang ? html` lang="${row.lang}"` : ''}>${row.title}</h3>
 <div class="m"><span class="chip ${row.tone}">${row.note}${platformsView(row.platforms)}</span>${row.date ? html`<time datetime="${row.at}">${row.date}</time>` : ''}</div>
-<a class="vl" href="#/${row.to}/${encodeURIComponent(row.id)}">${row.action}<span class="sr">: ${row.title}</span></a></li>`;
+<a class="vl" href="#/${row.to}/${encodeURIComponent(row.id)}">${row.action}<span class="sr">: ${row.title}</span></a>${reels?.has(row.id) ? html`<a class="vreel" href="${reels.get(row.id)}">${RISO.link}<span class="sr">: ${row.title}</span></a>` : ''}</li>`;
 }
 
-const groupView = (g, page) => html`<h2 class="${g.label ? 'vmonth' : 'sr'}">${g.label || page.tabs.find((t) => t.key === page.tab).label}</h2><ul class="vgrid ${page.tab}">${g.rows.map(rowView)}</ul>`;
+const groupView = (g, page, reels) => html`<h2 class="${g.label ? 'vmonth' : 'sr'}">${g.label || page.tabs.find((t) => t.key === page.tab).label}</h2><ul class="vgrid ${page.tab}">${g.rows.map((row) => rowView(row, reels))}</ul>`;
 
 const clearView = html`<button type="button" class="btn vclear" data-clear>${V.clear}</button>`;
 /** The last list stays on the page when the app stops answering, and says so. */
@@ -47,12 +48,12 @@ const moreView = (page) => (page.hidden
   : '');
 
 /** The screen for loaded data: the tabs with their counts, and the rows of the one that is open. `stale` = the app's last answer failed. */
-export function pageView(page, { search = '', stale = false } = {}) {
+export function pageView(page, { search = '', stale = false, reels = null } = {}) {
   const old = stale ? staleView : '';
   if (page.searching && !page.total) return html`${headView()}${old}<div class="board-state"><span role="status">${fmt(V.noMatch, { q: search.trim() })}</span>${clearView}</div>`;
   if (!page.total) return html`${headView()}${old}<div class="board-state"><span>${V.none}</span><a class="btn" href="#/home">${V.start}</a>${findStoryLink()}</div>`;
-  const rows = page.count ? page.groups.map((g) => groupView(g, page)) : html`<p class="board-state">${page.tab === 'needs' ? V.nothingNeeded : V.empty}</p>`;
-  return html`${headView(countWords(page, search))}${old}${page.searching ? clearView : ''}<div class="vtabs" role="group" aria-label="${V.tabs}">${page.tabs.map((t) => tabView(t, page))}</div>${rows}${moreView(page)}`;
+  const rows = page.count ? page.groups.map((g) => groupView(g, page, reels)) : html`<p class="board-state">${page.tab === 'needs' ? V.nothingNeeded : V.empty}</p>`;
+  return html`${headView(countWords(page, search))}${old}${page.searching ? clearView : ''}<div class="vtabs" role="group" aria-label="${V.tabs}">${page.tabs.map((t) => tabView(t, page))}</div>${rows}${moreView(page)}${reels?.size ? html`<p class="vreels"><a class="link" href="#/riso">${RISO.listTitle}</a></p>` : ''}`;
 }
 
 /** The place of the rows while loading failed: the reason and Try again. */

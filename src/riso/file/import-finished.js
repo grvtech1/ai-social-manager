@@ -265,6 +265,7 @@ export async function runImport(spec, { db, paths, appMods, mode = 'dry', log = 
     return db.tx(() => {
       const saved = findSaved();
       if (saved) return saved;
+      spec.assertTarget?.();
 
       if (spec.contentId) {
         const now = db.get('SELECT state FROM content_items WHERE id = ?', spec.contentId);

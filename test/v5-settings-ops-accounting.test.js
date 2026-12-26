@@ -29,7 +29,7 @@ function olderActions() {
 const jobs = readJobs(freshState().jobs);
 const ops = readOpsParts({ backups: freshState().backups, vault: freshState().vault, lastBackup: { ok: true }, lastSchedulerTick: null, sleepGaps: [] });
 const cloud = readCloud({ budgetMinutes: 1, reserveMinutes: 1, cloudOn: true, chosen: { render: 1, transcribe: 1, clips: 1, voice: 1 }, accounts: [{ slot: 1, configured: true, owner: 'fake-user-one', roles: [], minutes: 1 }] });
-const riso = { enabled: true, engine: readRisoEngine({ activeSha: 'a1b2c3d4e5f6', scratchConfigured: true }) };
+const riso = { enabled: true, engine: readRisoEngine({ activeSha: 'a1b2c3d4e5f6', scratchConfigured: true }), takes: { count: 1, mb: 5, runIds: ['rvr_a1'] } };
 const data = { jobs, backups: ops.backups, vault: ops.vault, cloud, riso };
 const roles = { render: 1, transcribe: 1, clips: 1, voice: 1 };
 
@@ -79,7 +79,8 @@ test('every older action that changes something has a plan in the new group that
     assert.ok(plan.title && plan.scope && plan.effect, `${name}: a confirm that says what it touches and what happens`);
   }
   assert.ok(ACTION_KINDS.includes('vault-trust'), 'the second step of the restore from an unknown copy exists');
-  assert.equal(ACTION_KINDS.length, 16, '15 older actions that change something, plus the second step of the restore from an unknown copy');
+  assert.ok(planOf('riso-free-takes', undefined, data, { phone: false, timeZone: 'UTC' }).danger, 'deleting takes (the older Free space page) asks first, as a loss');
+  assert.equal(ACTION_KINDS.length, 17, '15 older actions that change something, the second step of the restore from an unknown copy, and deleting old voice takes');
 });
 
 test('the older source really does send those paths (so this list is not made up)', () => {

@@ -26,6 +26,14 @@ function actions(locked, typed) {
   return html`<div class="ops-act">${update}</div><div class="ops-act">${field}${activate}</div>`;
 }
 
+/** The room old voice takes use, with the button that deletes them (laptop only). */
+function takesView(takes, phone, locked) {
+  if (!takes) return sub(S.riso.takesNotRead);
+  if (!takes.count) return sub(S.riso.takesNone);
+  const line = (takes.count === 1 ? S.riso.takesOne : S.riso.takesLine).replace('{n}', takes.count).replace('{mb}', takes.mb);
+  return html`${sub(line)}${phone ? '' : html`<div class="ops-act">${button({ act: 'act', kind: 'riso-free-takes', fid: 'riso-free-takes', part: PART, label: S.riso.takesButton, locked })}</div>`}`;
+}
+
 /** The Riso engine card, or '' while the Riso switch is not exactly on. */
 export function risoView(state, { phone, timeZone, picks }) {
   const src = state.src.riso;
@@ -37,5 +45,5 @@ export function risoView(state, { phone, timeZone, picks }) {
   if (!engine) return html`${top}${stateLine(PART, src.status === 'failed' ? src : { status: 'failed', kind: 'other' })}${note}`;
   const doable = engine.scratchConfigured && !phone;
   const body = phone ? laptopLine() : doable ? actions(locked, picks.riso ?? '') : '';
-  return html`${top}${lineView(PART, engineLine(engine, timeZone))}${body}${note}`;
+  return html`${top}${lineView(PART, engineLine(engine, timeZone))}${body}${takesView(src.data.takes, phone, locked)}${note}`;
 }

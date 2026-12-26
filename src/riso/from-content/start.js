@@ -38,9 +38,12 @@ const KEY = 'content:';
 const ownStep = (step) => String(step.input_key).startsWith(KEY); // the stills route of an episode never gives a key like it
 const jobAlive = (db, step) => Boolean(db.get("SELECT 1 FROM jobs WHERE id = ? AND status IN ('queued', 'running', 'paused')", step.job_id ?? ''));
 
-/** A step of this feature that waits or runs although its job is gone (a stopped job cannot write its own end) is closed; any other step comes back as it is. */
+// A video and its check are never run a second time after a restart either, so their step is left "running" the same way.
+const endsWithJob = (step) => ownStep(step) || (['render', 'gate'].includes(step.kind) && Boolean(step.job_id));
+
+/** A step that waits or runs although its job is gone (a stopped job cannot write its own end) is closed; any other step comes back as it is. */
 export function closeIfDead(db, step) {
-  if (!ownStep(step) || !['queued', 'running'].includes(step.status) || jobAlive(db, step)) return step;
+  if (!endsWithJob(step) || !['queued', 'running'].includes(step.status) || jobAlive(db, step)) return step;
   return updateStep(db, step.id, { status: 'failed', error: 'It stopped before it was finished.' });
 }
 
@@ -68,10 +71,21 @@ function stepToReuse(db, episode, restart) {
   return null;
 }
 
+/** The reel that was sent into this very version (src/riso/file/script-reel.js): the video opens it again, it starts no new one. */
+const reelSentAs = (db, contentId, versionId) => db.get(
+  "SELECT episode_id AS id FROM riso_steps WHERE kind = 'file' AND status IN ('done', 'superseded') AND json_extract(result_json, '$.contentId') = ? AND json_extract(result_json, '$.versionId') = ? ORDER BY created_at DESC LIMIT 1",
+  contentId, versionId,
+)?.id ?? null;
+
 /** Queues the reel of the video's current script: { episodeId, stepId, jobId, reused }. */
 export function startFromContent(db, contentId, engineSha, { restart = false } = {}) {
   return db.tx(() => {
     const { item, version } = versionToUse(db, contentId);
+    const sent = reelSentAs(db, contentId, version.id);
+    if (sent) {
+      const last = getLiveStep(db, sent, 'stills');
+      return { episodeId: sent, stepId: last?.id ?? null, jobId: last?.job_id ?? null, reused: true };
+    }
     const reelRel = slugFor(contentId, version.version_no);
     const episode = getEpisodeByReelRel(db, reelRel)
       ?? insertEpisode(db, { reelRel, series: SERIES, number: nextNumber(db), title: item.title.slice(0, TITLE_MAX), manifestSha: 'from-content' });

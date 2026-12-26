@@ -83,6 +83,20 @@ export function insertVoiceStep(db, { episodeId, inputKey, status = 'queued', re
   return Object.freeze({ id, episode_id: episodeId, kind: 'voice', status, parent_id: null, input_key: inputKey, engine_sha: null, job_id: null, out_rel: null, result_json: result !== null ? JSON.stringify(result) : null, error: null, decided_at: decided, created_at: now, updated_at: now });
 }
 
+/**
+ * A new voice run that ended without takes must not cost him the earlier ones: with no voice left in use, the newest one it superseded
+ * comes back.
+ */
+export function restoreVoiceStep(db, episodeId) {
+  if (getLiveStep(db, episodeId, 'voice')) return;
+  const old = db.get(
+    `SELECT id FROM riso_steps WHERE episode_id = ? AND kind = 'voice' AND status = 'superseded' AND result_json LIKE '%"runDir"%'
+     ORDER BY created_at DESC, id DESC LIMIT 1`,
+    episodeId,
+  );
+  if (old) updateStep(db, old.id, { status: 'done' });
+}
+
 /** List all steps for an episode, newest first. */
 export function listStepsForEpisode(db, episodeId) {
   return db.all('SELECT * FROM riso_steps WHERE episode_id = ? ORDER BY created_at DESC, id DESC', episodeId).map(Object.freeze);

@@ -32,16 +32,17 @@ import { paths } from '../config.js';
 import { nowIso } from '../core/util.js';
 import { localTools } from '../core/local-tools.js';
 import { risoScratchBase, fromScratchRel } from '../riso/render/scratch-paths.js';
-import { ok, readJson } from './http.js';
+import { ok, readJson, serveFile } from './http.js';
 import { reelsProjectsRoot } from './reels-paths.js';
 import { registerRisoContent } from './api-riso-content.js';
 import { closeIfDead, hasGuessedTiming } from '../riso/from-content/start.js';
+import { sendRefusal, sentOf, videoOfReel, videoRefusal } from '../riso/file/script-reel.js';
 import { discoverEpisodes } from '../riso/episode/discover.js';
 import { checkReadiness } from '../riso/episode/readiness.js';
 import { isAllowedAudioName } from '../riso/pick/run-picker.js';
 import { readTakes, buildTakesUI } from '../riso/pick/takes-read.js';
 import { safeParseEpisodeManifest } from '../riso/episode/manifest-schema.js';
-import { insertEpisode, getEpisodeById, getEpisodeByReelRel, listEpisodes, listStepsForEpisode, getStepById, insertVoiceStep, withStaleFlags, getLiveStep } from '../riso/steps-store.js';
+import { insertEpisode, getEpisodeById, getEpisodeByReelRel, listEpisodes, listStepsForEpisode, getStepById, insertVoiceStep, withStaleFlags, getLiveStep, restoreVoiceStep } from '../riso/steps-store.js';
 import { getActivePack, activatePack, importPack } from '../riso/engine/pack.js';
 import { enqueue, cancelJob } from '../jobs/queue.js';
 // Phase 6: voice run routes
@@ -130,6 +131,21 @@ export function registerRiso(router, ctx, opts = {}) {
 
   registerRisoContent(router, { db, requireEnabled, laptopOnly, root });
 
+  /** { contentId, versionId } of a reel made from a video's script, else null. */
+  const videoFor = (episode) => (root() ? videoOfReel(path.join(root(), episode.reel_rel)) : null);
+
+  /** What the desk says about that video: why the reel cannot go into it, and whether this version already has it. */
+  const videoStateOf = (episode) => {
+    const video = videoFor(episode);
+    if (!video) return null;
+    const refusal = videoRefusal(db, video);
+    return {
+      contentId: video.contentId,
+      refusal: refusal ? { code: refusal.code, message: refusal.message } : null,
+      sent: sentOf(db, episode.id, video.contentId),
+    };
+  };
+
   // ---- GET /api/riso/status ----
   router.get('/api/riso/status', async (req, res) => {
     requireEnabled();
@@ -162,7 +178,7 @@ export function registerRiso(router, ctx, opts = {}) {
     // Derive stage for each registered episode
     const episodesWithStage = episodes.map((ep) => {
       const { stage, stageLabel } = deriveEpisodeStage(ep);
-      return Object.freeze({ ...ep, stage, stageLabel });
+      return Object.freeze({ ...ep, stage, stageLabel, videoId: videoFor(ep)?.contentId ?? ep.content_id ?? null });
     });
     // Also find addable folders (have episode.json, not yet registered)
     const discovered = await discoverEpisodes(root());
@@ -227,6 +243,7 @@ export function registerRiso(router, ctx, opts = {}) {
     const episode = getEpisodeById(db, params.id);
     if (!episode) throw notFound('Episode');
 
+    restoreVoiceStep(db, episode.id);
     const rawSteps = listStepsForEpisode(db, episode.id).map((step) => closeIfDead(db, step));
     const steps = withStaleFlags(rawSteps);
 
@@ -259,7 +276,7 @@ export function registerRiso(router, ctx, opts = {}) {
       episode.id,
     )?.id ?? null;
 
-    ok(res, { episode, steps, readiness, activeVoiceRunId });
+    ok(res, { episode, steps, readiness, activeVoiceRunId, video: videoStateOf(episode) });
   });
 
   // ---- POST /api/riso/episodes/:id/file ----
@@ -275,6 +292,15 @@ export function registerRiso(router, ctx, opts = {}) {
     const mode = body?.mode;
     if (mode !== 'dry' && mode !== 'save') {
       throw invalid('mode must be "dry" or "save"');
+    }
+
+    // A reel made from a script goes straight back into its video: say no here, in his words, not later in a job log.
+    const video = videoFor(episode);
+    if (video && mode === 'save') {
+      const sending = db.get("SELECT 1 FROM jobs WHERE type = 'riso.file' AND status IN ('queued', 'running') AND payload_json->>'$.episodeId' = ?", episode.id);
+      if (sending) throw conflict('This reel is already being sent to Check.');
+      const refusal = sendRefusal(db, episode.id, video);
+      if (refusal) throw refusal;
     }
 
     const job = enqueue(db, {
@@ -604,6 +630,8 @@ export function registerRiso(router, ctx, opts = {}) {
     if (!voiceStep) throw conflict('No accepted voice step. Accept a voice run first.', 'Go to Voice and accept a run.');
 
     const inputKey = `pick:${voiceStep.id}:${engineSha}:${JSON.stringify(overrides)}`;
+    // The same choice made before steps aside: going back to it is a new choice, not an error of the one-live-step rule.
+    db.run("UPDATE riso_steps SET status = 'superseded' WHERE episode_id = ? AND kind = 'pick' AND input_key = ? AND status IN ('done', 'accepted')", episode.id, inputKey);
     const step = insertStep(db, {
       episodeId: episode.id,
       kind: 'pick',
@@ -804,21 +832,13 @@ export function registerRiso(router, ctx, opts = {}) {
     }
     const result = step.result_json ? JSON.parse(step.result_json) : {};
     // L4: resolve the stored outRel inside the riso scratch folder (never a stored absolute path)
+    const base = risoScratchBase(localTools());
     let mp4;
-    try { mp4 = path.join(fromScratchRel(risoScratchBase(localTools()), result.outRel), 'final.mp4'); } catch {
+    try { mp4 = path.join(fromScratchRel(base, result.outRel), 'final.mp4'); } catch {
       throw new AppError('riso_not_ready', 'Video file not found', { status: 404 });
     }
     if (!fs.existsSync(mp4)) throw new AppError('riso_not_ready', 'Video file not found', { status: 404 });
-    const stat = fs.statSync(mp4);
-    res.writeHead(200, {
-      'Content-Type': 'video/mp4',
-      'Content-Length': String(stat.size),
-      'Content-Disposition': `inline; filename="riso-${params.id}.mp4"`,
-    });
-    // L5: handle stream errors after headers are sent
-    const stream = fs.createReadStream(mp4);
-    stream.on('error', () => { try { res.end(); } catch {} });
-    stream.pipe(res);
+    serveFile(req, res, mp4, base); // with parts of the file, so the player can be jumped in
   });
 
   // ---- POST /api/riso/steps/:id/cancel ----
@@ -898,6 +918,10 @@ export function registerRiso(router, ctx, opts = {}) {
     ok(res, { activated: sha });
   });
 
+  // Takes a reel still needs: its voice, and, while it has no finished one, the earlier voice that comes back if the new run fails.
+  const VOICE_STEPS_IN_USE = `SELECT result_json FROM riso_steps AS s WHERE kind = 'voice' AND (status NOT IN ('failed','cancelled','superseded')
+    OR (status = 'superseded' AND NOT EXISTS (SELECT 1 FROM riso_steps AS n WHERE n.episode_id = s.episode_id AND n.kind = 'voice' AND n.status IN ('done','accepted'))))`;
+
   // ---- GET /api/riso/takes/space ----
   // List app-downloaded voice run folders in <risoWorkDir>/voice-data/ that have .app-run.json
   // AND have a matching riso_voice_runs row. Reports size, episode title, and in-use status.
@@ -913,9 +937,7 @@ export function registerRiso(router, ctx, opts = {}) {
     catch { ok(res, { runs: [] }); return; }
 
     // For in-use check: find all live (not failed/cancelled/superseded) voice steps and their runDir
-    const liveVoiceSteps = db.all(
-      "SELECT result_json FROM riso_steps WHERE kind = 'voice' AND status NOT IN ('failed','cancelled','superseded')",
-    );
+    const liveVoiceSteps = db.all(VOICE_STEPS_IN_USE);
     const inUseRunIds = new Set();
     for (const step of liveVoiceSteps) {
       try {
@@ -996,9 +1018,7 @@ export function registerRiso(router, ctx, opts = {}) {
     const voiceDataDir = path.join(risoWork, 'voice-data');
 
     // Find in-use run IDs
-    const liveVoiceSteps = db.all(
-      "SELECT result_json FROM riso_steps WHERE kind = 'voice' AND status NOT IN ('failed','cancelled','superseded')",
-    );
+    const liveVoiceSteps = db.all(VOICE_STEPS_IN_USE);
     const inUseRunIds = new Set();
     for (const step of liveVoiceSteps) {
       try {

@@ -582,7 +582,7 @@ test('Riso, switch not exactly true ("true", 1, an empty setting) counts as off,
 test('Riso, switch on: the engine is read; the card shows the active pack; an engine that cannot be read keeps the card with a failed line', { timeout: 10000 }, async () => {
   const app = withRiso();
   const { ctl } = await open(app);
-  assert.deepEqual(lines(app.calls).filter((l) => /riso/.test(l)), ['GET /api/riso/engine']);
+  assert.deepEqual(lines(app.calls).filter((l) => /riso/.test(l)), ['GET /api/riso/engine', 'GET /api/riso/takes/space']);
   assert.equal(ctl.state().src.riso.data.enabled, true);
   assert.equal(ctl.state().src.riso.data.engine.activeSha, 'a1b2c3d4e5f6');
   const broken = standIn({ state: freshState({ riso: risoState() }), rules: { 'GET /api/riso/engine': { throw: refusal('boom', 500) } } });
@@ -603,7 +603,7 @@ test('Riso update: a confirm first; one request; the engine is read again; the n
   assert.match(confirmOf(ctl).words.effect, /does not change until you activate/);
   assert.deepEqual(app.calls, []);
   await Promise.all([ctl.confirmYes(), ctl.confirmYes()]);
-  assert.deepEqual(lines(app.calls), ['POST /api/riso/engine/update', 'GET /api/settings', 'GET /api/riso/engine']);
+  assert.deepEqual(lines(app.calls), ['POST /api/riso/engine/update', 'GET /api/settings', 'GET /api/riso/engine', 'GET /api/riso/takes/space']);
   assert.equal(note(ctl, 'riso').text, 'A new pack was made: fedcba987654. It is not active until you activate it.');
   assert.equal(ctl.state().src.riso.data.engine.activeSha, 'a1b2c3d4e5f6', 'the active pack did not change');
   const lostAnswer = standIn({ state: freshState({ riso: risoState() }), rules: { 'POST /api/riso/engine/update': { throw: lost() } } });
@@ -634,7 +634,7 @@ test('Riso activate: a mistyped name opens nothing and sends nothing; a good one
   assert.deepEqual(app.calls, []);
   await ctl.confirmYes();
   assert.deepEqual(app.calls.map(([m, p, b]) => [m, p, b]).slice(0, 1), [['POST', '/api/riso/engine/activate', { sha: '0123456789ab' }]]);
-  assert.deepEqual(lines(app.calls).slice(1), ['GET /api/settings', 'GET /api/riso/engine']);
+  assert.deepEqual(lines(app.calls).slice(1), ['GET /api/settings', 'GET /api/riso/engine', 'GET /api/riso/takes/space']);
   assert.equal(note(ctl, 'riso').text, 'Pack 0123456789ab is now active.');
   assert.equal(ctl.state().src.riso.data.engine.activeSha, '0123456789ab');
   const stays = standIn({ state: freshState({ riso: risoState() }), rules: { 'POST /api/riso/engine/activate': { answer: { activated: 'x' } } } });
@@ -731,3 +731,22 @@ test('Riso: a failed read keeps the card (the switch was on): the card says it c
   ctl.ask('riso-update');
   assert.equal(confirmOf(ctl), null, 'while the engine is not known nothing can be made');
 });
+
+test('Riso old takes: how much room they use, a confirm first, one request naming only those runs, and what is left is read again', async () => {
+  let freed = false;
+  const app = standIn({ state: freshState({ riso: risoState() }), rules: {
+    'GET /api/riso/takes/space': { get answer() { return { runs: freed ? [] : [{ runId: 'rvr_old1', sizeMB: 12.4, inUse: false }, { runId: 'rvr_used', sizeMB: 9, inUse: true }] }; } },
+    'POST /api/riso/takes/free': { get answer() { freed = true; return { freed: ['rvr_old1'], refused: [] }; } },
+  } });
+  const { ctl } = await open(app);
+  assert.equal(ctl.state().src.riso.data.takes.count, 1);
+  app.calls.length = 0;
+  ctl.ask('riso-free-takes');
+  assert.match(confirmOf(ctl).words.scope, /together 12 MB/);
+  assert.deepEqual(app.posts(), [], 'nothing before the yes');
+  await ctl.confirmYes();
+  await flush();
+  assert.deepEqual(app.posts(), [['POST', '/api/riso/takes/free', { runIds: ['rvr_old1'] }]]);
+  assert.equal(note(ctl, 'riso').text, S.riso.said.takesDeleted);
+});
+

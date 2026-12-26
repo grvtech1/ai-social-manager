@@ -5,7 +5,8 @@ import { icon } from '../../ui/icons.js';
 import { STRINGS, fmt } from '../../strings/en.js';
 import { stageTrackView } from '../post/post.view.js';
 import { readout, looksDiffer, heavyNotMade } from './board.model.js';
-import { nextState } from './next.model.js';
+import { nextState, paperReelHref } from './next.model.js';
+import { RISO } from '../../strings/en.riso-desk.js';
 import { playSpans, playLength, clockText } from './play.model.js';
 import { selectedLine } from './shot.model.js';
 import { boardView, progressView } from './board.view.js';
@@ -41,7 +42,7 @@ export function headView(state, { note = null, busy = false } = {}) {
   return html`<section class="mk-head"><div class="mk-htext"><h2>${M.heading}</h2>${hintView(state, note)}</div>
 <div class="mk-acts"><div class="mk-prog">${progressView(r.pct, r.text)}<span class="mk-rt"><b>${r.text}</b>${r.left ? html` · ${r.left}` : ''}</span>${r.fix ? html`<button type="button" class="btn sm" data-fix="${r.fix.lineId}">${r.fix.label}</button>` : ''}${rest ? html`<button type="button" class="btn sm" data-act="rest"${offAttr(false, busy)}>${M.makeRest}</button>` : ''}</div>
 <button type="button" class="btn" data-act="play"${state.lines.length ? '' : html` disabled`}>${icon('play', { small: true })}${fmt(M.playAll, { length })}</button>
-<div class="mk-next"><button type="button" class="btn k" data-act="next"${offAttr(!go.can, busy)} aria-describedby="mk-next-why">${M.next}${icon('arrow', { small: true })}</button><p class="mk-why" id="mk-next-why">${go.why}</p></div></div></section>`;
+<div class="mk-next"><button type="button" class="btn k" data-act="next"${offAttr(!go.can, busy)} aria-describedby="mk-next-why">${M.next}${icon('arrow', { small: true })}</button><p class="mk-why" id="mk-next-why">${go.why}</p>${paperReelHref(state) ? html`<a class="link mk-reel" href="${paperReelHref(state)}">${RISO.link}</a>` : ''}</div></div></section>`;
 }
 
 /** The ready screen, or the state page (recording-first, no script) under the same top row. */
