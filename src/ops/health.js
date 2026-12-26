@@ -126,7 +126,7 @@ export function connectionHealth(db, secrets, settings, {
   if (workerStatus) {
     const status = workerStatus();
     const running = status.running && !getOps(db).paused.worker;
-    const health = workerHealth({ ...status, running, lane: status.lane && { ...status.lane, running } });
+    const health = workerHealth({ ...status, running, lane: status.lane && { ...status.lane, running }, side: status.side && { ...status.side, running } });
     push({ source: 'worker', label: 'Background work', status: health.ok ? 'green' : 'red', detail: health.problem ?? null });
   }
 

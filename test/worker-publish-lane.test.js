@@ -122,3 +122,52 @@ test('worker health reports a stopped publish lane', () => {
   assert.match(stalled.problem, /Publishing lane/);
   assert.equal(workerHealth({ ...ok }, now).ok, true, 'a status without a lane is judged as before');
 });
+
+// app-core finding 13: a viewer who wrote the keyword, a reply he approved and a picture post waited behind a render (up to
+// 150 min). They have a third small worker: one of them at a time, never in the publish lane.
+test('replies, keyword DMs and picture posts run while a video renders, one at a time', async () => {
+  const db = freshDb();
+  let release;
+  const gate = new Promise((r) => { release = r; });
+  let releaseDm;
+  const dmGate = new Promise((r) => { releaseDm = r; });
+  const started = [];
+  const run = (name, wait) => async () => { started.push(name); await wait; return { ok: true }; };
+  const handlers = {
+    'content.render': run('render', gate),
+    'community.keyword_dm': run('dm', dmGate),
+    'community.send_reply': run('reply'),
+    'imagepost.publish': run('pictures'),
+    'imagepost.publish_facebook': run('pictures-facebook'),
+    'publish.post': run('publish'),
+  };
+  const worker = createWorkerWithPublishLane({ db, handlers, log: quiet, ...fakeTime() });
+  enqueue(db, { type: 'content.render', priority: 20 });
+  worker.start();
+  try {
+    await until(() => started.includes('render'));
+    const dm = enqueue(db, { type: 'community.keyword_dm', priority: 9 });
+    await until(() => started.includes('dm'));
+    assert.ok(worker.liveJobIds().includes(dm.id));
+    for (const type of ['community.send_reply', 'imagepost.publish', 'imagepost.publish_facebook']) enqueue(db, { type, priority: 5 });
+    enqueue(db, { type: 'publish.post', priority: 10, payload: { postId: 'p1' } });
+    await until(() => started.includes('publish'));
+    await new Promise((r) => setTimeout(r, 300));
+    assert.deepEqual(started, ['render', 'dm', 'publish'], 'a due publish does not wait for the DM run; the rest take their turn after it');
+    releaseDm();
+    await until(() => started.length === 6);
+    assert.deepEqual(started.slice(3).sort(), ['pictures', 'pictures-facebook', 'reply']);
+  } finally {
+    release();
+    releaseDm();
+    await worker.stop(2000);
+  }
+});
+
+test('worker health reports a stopped replies lane', () => {
+  const now = 10_000_000;
+  const ok = { running: true, current: null, lastLoopAt: now - 1000 };
+  const stalled = workerHealth({ ...ok, lane: { ...ok }, side: { running: true, current: null, lastLoopAt: now - 4 * 60_000 } }, now);
+  assert.equal(stalled.ok, false);
+  assert.match(stalled.problem, /^Replies and picture posts: /);
+});

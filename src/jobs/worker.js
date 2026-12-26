@@ -53,6 +53,10 @@ export function workerHealth(status, now = Date.now(), limitFor = maxRunFor) {
     const lane = workerHealth(status.lane, now, limitFor);
     if (!lane.ok) return { ok: false, problem: `Publishing lane: ${lane.problem}` };
   }
+  if (status?.side) {
+    const side = workerHealth(status.side, now, limitFor);
+    if (!side.ok) return { ok: false, problem: `Replies and picture posts: ${side.problem}` };
+  }
   if (status?.current?.cancelling) return { ok: false, problem: `${status.current.type} exceeded its time limit. Cancellation is pending; the next job is held until cleanup finishes. If this persists, restart the app.` };
   if (!status?.running) return { ok: true };
   if (status.lastProblem && now - status.lastProblem.at < PROBLEM_FRESH_MS) return { ok: false, problem: status.lastProblem.text };
