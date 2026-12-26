@@ -100,6 +100,8 @@ button.fxtag:hover { background: var(--card); transform: rotate(-1deg); }
 /* wide: a column inside the white sheet of words, with one strip of tape */
 /* Suggest places: a few torn slips, laid a little askew, not a row of equal cards */
 .fxs-open { margin-block: 4px 8px; }
+/* in the panel a lone button is as wide as its words, like the buttons beside each other */
+.fxp .btn { justify-self: start; }
 .fxs-list { display: grid; gap: 14px; margin: 0; padding: 0; list-style: none; }
 .fxs { display: flow-root; padding: 10px 12px 12px; background: var(--card); box-shadow: var(--sh-flat); border-radius: var(--r); transform: rotate(-.4deg); }
 .fxs:nth-child(even) { transform: rotate(.35deg); }
