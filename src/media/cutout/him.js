@@ -1,0 +1,40 @@
+// Who cuts him out for the effects host (files.him in footage-render.js): the take a part's words are from, its empty wall,
+// the same crop, look and punch-in his own picture got, then the cut-out of the part's frames.
+import fs from 'node:fs';
+import { FPS } from '../../footage-fx/frames.js';
+import { MIN_SHOT } from '../split.js';
+import { cutOutFrames } from './cutout.js';
+import { wallOfTake } from './wall.js';
+
+const NOT_HIS_ROOM = 'This effect needs your own wall in the picture. Choose the plain background for this video and make it again.';
+const NO_TAKE = 'The recording of this point is not on this computer, so the wall behind you is not known. Record the point again to use this effect.';
+/** How the wall goes through the encode of his picture: a short shot as filmed, then one with the punch-in. */
+export const WALL_SHOT = Object.freeze({ sceneStarts: [0, MIN_SHOT], cutTimes: [], total: MIN_SHOT + 0.2 });
+const ZOOMED_AT = Math.round((MIN_SHOT + 0.1) * FPS);
+
+/**
+ * `presenter`: the finished picture of him; `encode(file, out, more)`: the encode that made it, for another file, as
+ * WALL_SHOT; `zooms`: its frames with the punch-in; `effects`: the video's effects; `ownRoom`: false when his room was
+ * replaced or softened. Returns the function the host asks for each part.
+ */
+export function himFor({ db, contentId, effects, presenter, encode, zooms, ownRoom, log, find = wallOfTake, cut = cutOutFrames }) {
+  const walls = new Map(); // one a take
+  const wallFor = async (take, signal) => {
+    const found = await find({ file: take.path, hash: take.sha256, signal, log });
+    if (found.failed) return found;
+    if (!found.file) return { ...found, zooms };
+    const file = await encode(found.file, `presenter_wall_${take.id}.mp4`, {});
+    const known = found.known ? await encode(found.known, `presenter_known_${take.id}.mp4`, { alpha: true }) : null;
+    return { file, known, wallKnown: found.wallKnown, zoomedAt: ZOOMED_AT, zooms };
+  };
+  return async ({ part, first, count, signal }) => {
+    if (!ownRoom) return { failed: NOT_HIS_ROOM };
+    const { takeId } = effects.find((e) => part.id.split('+').includes(e.id)).anchor;
+    const take = db.get("SELECT id, path, sha256 FROM assets WHERE id = ? AND content_id = ? AND kind = 'take_video'", takeId, contentId);
+    if (!take || !fs.existsSync(take.path)) return { failed: NO_TAKE };
+    const wall = walls.get(take.id) ?? await wallFor(take, signal);
+    if (wall.failed) return wall;
+    walls.set(take.id, wall);
+    return cut({ source: presenter, frames: { first, count }, wall, signal, log });
+  };
+}

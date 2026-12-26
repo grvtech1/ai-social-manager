@@ -51,8 +51,11 @@ const TONEMAP = 'zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap
 // manifest named .mp4 would otherwise make FFmpeg fetch the addresses inside it. Input options, before each `-i`.
 const OUTSIDE_INPUT = Object.freeze(['-protocol_whitelist', 'file', '-f', 'mp4']);
 
+/** How a take's picture is brought to the app's own size (an HDR one into its light too): the filters of every join. */
+export const takePicture = (hdr) => `${hdr ? `${TONEMAP},` : ''}scale=${JOIN.w}:${JOIN.h}:force_original_aspect_ratio=increase:out_range=tv,crop=${JOIN.w}:${JOIN.h}`;
+
 /** Each take's picture facts: { [path]: { hdr, audio } } (probed once per file; outsideSource: probed as a local MP4 only). */
-async function takeFacts(paths, outsideSource = false) {
+export async function takeFacts(paths, outsideSource = false) {
   const out = {};
   for (const p of new Set(paths)) {
     const info = await (outsideSource ? probeMp4(p) : probe(p));
@@ -183,7 +186,7 @@ export function joinArgs(segments, facts, out, { preset = 'veryfast', match = {}
     // up with atempo, which keeps his pitch (never a pitch change).
     const retime = rate !== 1 ? `setpts=(PTS-STARTPTS)/${rate},` : 'setpts=PTS-STARTPTS,';
     const exact = rate !== 1 || batch || Number.isInteger(s.frames) ? `,tpad=stop_mode=clone:stop=2,trim=end_frame=${frames},setpts=PTS-STARTPTS` : '';
-    const picture = `[${k}:v]${retime}${f.hdr ? `${TONEMAP},` : ''}scale=${JOIN.w}:${JOIN.h}:force_original_aspect_ratio=increase:out_range=tv,crop=${JOIN.w}:${JOIN.h},fps=${JOIN.fps}${exact},setsar=1,format=yuv420p${lutFor(m)}[v${k}]`;
+    const picture = `[${k}:v]${retime}${takePicture(f.hdr)},fps=${JOIN.fps}${exact},setsar=1,format=yuv420p${lutFor(m)}[v${k}]`;
     const tempo = rate !== 1 ? `atempo=${rate}` : '';
     const sound = f.audio
       ? `[${k}:a]${['asetpts=PTS-STARTPTS', 'aresample=48000:async=1', 'aformat=sample_rates=48000:channel_layouts=stereo', ...(tempo ? [tempo] : []), `apad=whole_dur=${d.toFixed(3)}`, `atrim=0:${d.toFixed(3)}`, ...(m?.db ? [`volume=${m.db}dB`] : []), ...fades(d, k > 0 ? s.speedSeam : seamBefore, k < segments.length - 1 ? segments[k + 1].speedSeam : seamAfter)].join(',')}[a${k}]`

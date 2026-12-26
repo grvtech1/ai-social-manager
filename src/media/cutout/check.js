@@ -1,0 +1,207 @@
+// Is a cut-out of him clean enough to put something behind him? The empty wall is known, so each picture says by itself
+// where its cut-out is wrong: a pixel that looks like the wall but was kept, or one that does not and was cut away. No
+// reference, no taste. Judged down to ZONE of the picture: below it he sits on his chair and nothing is put behind him.
+import { blur, countIn, depth, grown, loose, marked, opened, shrunk, sums } from './pixels.js';
+
+export const ZONE = 0.6;
+const MARGIN = 70; // rows below the zone that are looked at too, so that its last rows are measured like the others
+/**
+ * The most a picture may show. rim, eaten, seeThrough, halo: pixels of fault per pixel of his outline, in the worst
+ * 97 x 97 window. softWidth: how wide the soft edge is, in pixels. ghost, lost, left, loose, pop: pixels. flicker: how
+ * much the edge trembles where the picture stood still, of 255. wallOff: percent of the open wall that looks different.
+ * Each lies between the worst good picture and the mildest planted fault of the trial (25 and 26 Dec 2026, 90 pictures).
+ */
+export const LIMITS = Object.freeze({
+  rim: 0.4, // wall kept as a rim around him
+  eaten: 1, // a strip of him cut away
+  seeThrough: 4, // clearly him, but what is behind would shine through (worst good picture 2.9; an edge blurred by 4 px 4.6 to 8.3, softWidth sees it first)
+  halo: 0.3, // a veil of wall around him
+  ghost: 120, // a see-through patch where nobody is
+  lost: 200, // a bigger piece of him gone
+  left: 300, // a bigger piece of wall kept
+  softWidth: 5.5,
+  loose: 150, // a piece that hangs in the air
+  flicker: 4,
+  pop: 200, // a part that comes or goes although the picture stood still
+  wallOff: 0.15, // 0 in every good picture, 0.2 to 0.7 with a wall 12 px beside its place
+});
+const ONE_IS_ENOUGH = new Set(['lost', 'left', 'loose', 'pop', 'wallOff']); // these are seen at once
+const SELDOM = 30; // of the others, one picture in this many may be over
+/** The most the middle picture of a run may show. A rim of 3 px stays under the limit of each picture but is in all of them:
+ * 0.17 to 0.28 in the middle picture, where a true cut-out has 0 and only a fast hand has more now and then. */
+const MIDDLE = Object.freeze({ halo: 0.1 });
+export const LEAST_KNOWN = 90; // percent of the wall right beside him that must really have been seen
+
+export const NOT_CLEAN = 'The cut-out of you is not clean enough here, so this effect is left out. Try it on a moment where you move less.';
+export const OTHER_WALL = 'The room behind you looks different here than in the rest of the recording, so this effect is left out. Try it on another point.';
+export const UNKNOWN_WALL = 'The wall behind you was never seen empty, so this effect is left out. Next time, let the camera run for 3 seconds before you sit down.';
+
+/** The rows that are measured: { size: with a margin below, zone: the rows that count }. */
+export const measured = ({ width, height }) => {
+  const zone = Math.round(height * ZONE);
+  return { size: { width, height: Math.min(height, zone + MARGIN) }, zone };
+};
+
+/** How far each pixel is from the wall in this picture's light, 0 to 255. `wall`: the tensor of light.js, `full`: its size. */
+export function offWall(picture, wall, full, size) {
+  const count = full.width * full.height;
+  const out = new Float32Array(size.width * size.height);
+  for (let i = 0, at = 0; i < out.length; i += 1, at += 4) {
+    out[i] = Math.max(Math.abs(picture[at] - wall[i] * 255), Math.abs(picture[at + 1] - wall[count + i] * 255), Math.abs(picture[at + 2] - wall[2 * count + i] * 255));
+  }
+  return blur(out, size, 1.2);
+}
+
+const halfOf = ({ width, height }) => ({ width: width >> 1, height: height >> 1 });
+
+/** The picture in grey, half as large and without its noise: two of them say what moved. */
+export function calm(picture, size) {
+  const half = halfOf(size);
+  const out = new Float32Array(half.width * half.height);
+  const row = size.width * 4;
+  for (let y = 0; y < half.height; y += 1) {
+    for (let x = 0; x < half.width; x += 1) {
+      const a = 2 * y * row + 8 * x;
+      const sum = (p) => picture[a + p] + picture[a + 4 + p] + picture[a + row + p] + picture[a + row + 4 + p];
+      out[y * half.width + x] = (0.299 * sum(0) + 0.587 * sum(1) + 0.114 * sum(2)) / 4;
+    }
+  }
+  return blur(out, half, 1);
+}
+
+/** Where something moves fast (a mask half as large): what is smeared there is half see-through in the camera's own picture. */
+export function fastParts(now, others, size) {
+  const half = halfOf(size);
+  const moves = marked(now.length, (i) => others.some((o) => Math.abs(now[i] - o[i]) > 20));
+  const parts = opened(moves, half, 3);
+  return parts.includes(1) ? grown(parts, half, 7) : parts;
+}
+
+const HALF = 48; // of the 97 pixels wide window a fault is counted in
+const round = (v) => Math.round(v * 100) / 100;
+
+/** The places on his outline that count, [x, y, pixels of outline in the window around them]. */
+function outline(edge, size, zone) {
+  const table = sums(edge, size);
+  const places = [];
+  for (let y = 0; y < zone; y += 1) {
+    for (let x = 0; x < size.width; x += 1) {
+      if (!edge[y * size.width + x]) continue;
+      const length = countIn(table, size, x, y, HALF) / 2;
+      if (length > 70) places.push([x, y, length]);
+    }
+  }
+  return places;
+}
+
+/**
+ * Every fault one picture can show. `alpha`: his cut-out, 0 to 255; `off`: offWall; `known`: a mask, null when all of the
+ * wall is known; `fast`: fastParts. All begin at the top of the picture; the first `zone` rows count.
+ */
+export function faultsOf({ alpha, off, known, fast }, { size, zone }) {
+  const { width } = size;
+  const total = width * size.height;
+  const counted = width * zone;
+  const mask = () => new Uint8Array(total);
+  const [solid, plain, strange] = [mask(), mask(), mask()];
+  for (let i = 0; i < total; i += 1) {
+    if (alpha[i] > 127) solid[i] = 1;
+    if (off[i] < 14 && (!known || known[i])) plain[i] = 1;
+    else if (off[i] > 30) strange[i] = 1;
+  }
+  const far = depth(solid, size); // how deep in him, or how far from him
+  const wall = opened(plain, size, 3);
+  const nearWall = grown(wall, size, 10);
+  const nearHim = grown(opened(strange, size, 3), size, 4);
+
+  const [edge, rim, eaten, seeThrough, halo, ghost, lost, left] = Array.from({ length: 8 }, mask);
+  const n = { soft: 0, edge: 0, open: 0, strange: 0, beside: 0, seen: 0 };
+  for (let i = 0; i < total; i += 1) {
+    const a = alpha[i];
+    const o = off[i];
+    const d = far[i];
+    const seen = !known || known[i] === 1;
+    const counts = i < counted;
+    if (counts && a > 25 && a < 230) n.soft += 1;
+    if (counts && !solid[i] && d <= 6) { n.beside += 1; if (seen) n.seen += 1; }
+    if (!seen) continue;
+    if (a > 20 && wall[i] && !nearHim[i]) ghost[i] = 1;
+    if (a < 26 && o > 45 && d <= 60) lost[i] = 1; // a pixel cut away is never solid: d is how far from him
+    if (a > 229 && o < 9 && d > 3 && d <= 30) left[i] = 1;
+    if (!counts) continue;
+    if (d < 1.5) { edge[i] = 1; n.edge += 1; }
+    if (!solid[i] && d > 60) { n.open += 1; if (o > 25) n.strange += 1; }
+    if (a > 229 && o < 14 && d <= 14) rim[i] = 1;
+    if (a < 26 && o > 45 && d <= 14) eaten[i] = 1;
+    if (a < 26 || fast[(Math.floor(i / width) >> 1) * (width >> 1) + ((i % width) >> 1)]) continue; // a smear is half see-through
+    if (a < 250 && o > 45 && !nearWall[i]) seeThrough[i] = 1;
+    if (wall[i] && !nearHim[i]) halo[i] = 1;
+  }
+  const places = outline(edge, size, zone);
+  const worst = (fault) => {
+    if (!fault.includes(1)) return 0;
+    const table = sums(fault, size);
+    return round(places.reduce((most, [x, y, length]) => Math.max(most, countIn(table, size, x, y, HALF) / length), 0));
+  };
+  const count = (m) => { let sum = 0; for (let i = 0; i < counted; i += 1) sum += m[i]; return sum; };
+  const pieces = (m, r) => (m.includes(1) ? count(opened(m, size, r)) : 0);
+  return {
+    known: n.beside ? Math.round((100 * n.seen) / n.beside) : 100,
+    rim: worst(rim),
+    eaten: worst(eaten),
+    seeThrough: worst(seeThrough),
+    halo: worst(halo),
+    ghost: pieces(ghost, 5),
+    lost: pieces(lost, 4),
+    left: pieces(left, 5),
+    softWidth: round(n.soft / Math.max(1, Math.floor(n.edge / 2))),
+    loose: count(loose(solid, size)),
+    wallOff: n.open ? round((100 * n.strange) / n.open) : 100,
+  };
+}
+
+/** Three cut-outs in a row, and their calm grey pictures: how much the middle one trembles where nothing moved. */
+export function trembleOf([before, now, after], [first, middle, last], { size, zone }) {
+  const { width } = size;
+  const half = halfOf(size);
+  const still = shrunk(marked(middle.length, (i) => Math.abs(first[i] - last[i]) < 5 && Math.abs(middle[i] - first[i]) < 5), half, 2);
+  const total = width * size.height;
+  const soft = new Uint8Array(total);
+  for (let i = 0; i < total; i += 1) if (now[i] > 12 && now[i] < 243) soft[i] = 1;
+  const near = grown(soft, size, 6);
+  const mean = (a, i) => (a[i - width - 1] + a[i - width] + a[i - width + 1] + a[i - 1] + a[i] + a[i + 1] + a[i + width - 1] + a[i + width] + a[i + width + 1]) / 9;
+  const popped = new Uint8Array(total);
+  let sum = 0;
+  let n = 0;
+  for (let y = 1; y < size.height - 1; y += 1) {
+    for (let x = 1; x < width - 1; x += 1) {
+      const i = y * width + x;
+      if (!near[i] && Math.abs(now[i] - (before[i] + after[i]) / 2) < 60) continue;
+      if (!still[(y >> 1) * half.width + (x >> 1)]) continue;
+      const jump = Math.abs(mean(now, i) - (mean(before, i) + mean(after, i)) / 2);
+      if (jump > 89) popped[i] = 1;
+      if (near[i] && y < zone) { sum += jump; n += 1; }
+    }
+  }
+  const pop = popped.includes(1) ? opened(popped, size, 2).subarray(0, width * zone).reduce((a, v) => a + v, 0) : 0;
+  return { flicker: n > 600 ? round(sum / n) : null, pop };
+}
+
+/** The numbers of a run of pictures against the limits. Returns { ok, over: { name: pictures over }, reason: a sentence }. */
+export function judge(rows, limits = LIMITS) {
+  const over = {};
+  const bad = Object.keys(limits).filter((name) => {
+    const values = rows.map((row) => row[name] ?? 0);
+    const everywhere = [...values].sort((a, b) => a - b)[rows.length >> 1] > (MIDDLE[name] ?? Infinity);
+    const hits = values.map((value) => value > (everywhere ? MIDDLE[name] : limits[name]));
+    const count = hits.filter(Boolean).length;
+    if (!count) return false;
+    over[name] = count;
+    if (everywhere || ONE_IS_ENOUGH.has(name) || rows.length < 3) return true;
+    return hits.some((hit, i) => hit && hits[i + 1]) || count > Math.max(1, rows.length / SELDOM);
+  });
+  const unknown = rows.filter((row) => row.known < LEAST_KNOWN).length;
+  if (unknown) return { ok: false, over: { ...over, known: unknown }, reason: UNKNOWN_WALL };
+  if (bad.includes('wallOff')) return { ok: false, over, reason: OTHER_WALL };
+  return bad.length ? { ok: false, over, reason: NOT_CLEAN } : { ok: true, over, reason: null };
+}
