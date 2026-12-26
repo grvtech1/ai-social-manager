@@ -206,13 +206,27 @@ function byItsPlace(line, prev, next, words, marked) {
  * drop: ids of lines he left out although a take holds them — never chosen ('dropped', with where its best telling
  * is, to play it), so a piece around one is cut in two and its words are never joined.
  */
+/**
+ * The tellings of a line pinned to a place, with the one at that place: the search stops at the first 4 places its words
+ * are said, and a small word said alone ("और" after a pause) has more. None inside the pin: its words alone are searched.
+ */
+function atItsPlace(found, line, take, pin) {
+  if (pin?.takeId !== take.id || found.some((t) => t.start >= pin.start - 0.001 && t.end <= pin.end + 0.001)) return found;
+  const at = take.words.findIndex((w) => w.s >= pin.start - 0.001);
+  if (at < 0) return found;
+  const moved = (w) => w + at;
+  const there = findTellings(line.tokens, take.words.slice(at).filter((w) => w.e <= pin.end + 0.001), { minCoverage: 0.3, max: 1 });
+  return [...found, ...there.map((t) => ({ ...t, i0: moved(t.i0), i1: moved(t.i1), pairs: t.pairs.map(([l, w]) => [l, moved(w)]), inserted: t.inserted.map(moved), misheard: t.misheard.map(moved) }))];
+}
+
 export function chooseStory(lines, takes, { drop = new Set(), leave = new Set(), choices = [] } = {}) {
   const wordsOf = new Map(takes.map((t) => [t.id, t.words]));
   const excluded = (take, s, e) => (take.exclude ?? []).some((x) => s < x.to && e > x.from);
   const marked = new Map(takes.map((t) => [t.id, markedOf(t)]));
   // Every telling of every line, with its score; a later telling of a line in the same take ranks as a retake.
   // Down to 30 % of the line: such a part is never used (ELIGIBLE), but it shows a false start for what it is.
-  const found = lines.map((line) => takes.flatMap((take) => findTellings(line.tokens, take.words, { minCoverage: 0.3 }).map((t) => ({ ...t, take: take.id }))));
+  const selected = new Map(choices.map((choice) => [choice.lineId,choice]));
+  const found = lines.map((line) => takes.flatMap((take) => atItsPlace(findTellings(line.tokens, take.words, { minCoverage: 0.3 }), line, take, selected.get(line.id)).map((t) => ({ ...t, take: take.id }))));
   // Whose words are whose: a telling is never run on into the words of another one.
   const holders = new Map(takes.map((take) => [take.id, new Map()]));
   for (const t of found.flat()) if (t.coverage >= ELIGIBLE) for (let w = t.i0; w <= t.i1; w += 1) holders.get(t.take).set(w, [...(holders.get(t.take).get(w) ?? []), t]);
@@ -229,7 +243,6 @@ export function chooseStory(lines, takes, { drop = new Set(), leave = new Set(),
     return tellings.map((t) => ({ ...t, score: scoreOf(t, line, wordsOf.get(t.take)), change: t.coverage >= ELIGIBLE ? changeIn(t, line, wordsOf.get(t.take)) : null }));
   });
   const usable = candidates.map((c) => c.filter((t) => t.coverage >= ELIGIBLE));
-  const selected = new Map(choices.map((choice) => [choice.lineId,choice]));
   const eligible = usable.map((c, i) => {
     if (drop.has(lines[i].id)) return [];
     const choice = selected.get(lines[i].id);

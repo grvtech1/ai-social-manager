@@ -172,3 +172,13 @@ test('inputs are never changed and the result is a new object', () => {
   assert.notEqual(pkg, base);
   assert.equal(JSON.stringify([base, sentences, FIXTURE_WORDS]), before);
 });
+
+test('a recording with six sentences of one small word is not refused: each is found where it was said', () => {
+  const others = ['dukaan ka invoice nikalta', 'grahak ko paisa milta', 'subah printer saaf karo', 'agle hafte phir milenge', 'naya stock aa gaya', 'phone par message bhejo'];
+  const words = spoken(others.flatMap((sentence) => [['lekin.', 1.5], [`${sentence}.`, 1.5]]));
+  const pkg = packageFromRecording(placeholder(), { takeId: TAKE, words, sentences: fromWords(words) });
+  const alone = pkg.takePlan.lines.filter((l) => l.text === 'lekin.');
+  assert.equal(alone.length, 6);
+  assert.ok(pkg.takePlan.lines.every((l) => l.status === 'kept'));
+  assert.deepEqual(alone.map((l) => l.start), words.filter((w) => w.text === 'lekin.').map((w) => w.start));
+});
