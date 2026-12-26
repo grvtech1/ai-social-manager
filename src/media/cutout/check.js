@@ -14,7 +14,7 @@ const MARGIN = 70; // rows below the zone that are looked at too, so that its la
 export const LIMITS = Object.freeze({
   rim: 0.4, // wall kept as a rim around him
   eaten: 1, // a strip of him cut away
-  seeThrough: 4, // clearly him, but what is behind would shine through (worst good picture 2.9, an edge blurred by 4 px 6.8)
+  seeThrough: 4, // clearly him, but what is behind would shine through (worst good picture 2.9; an edge blurred by 4 px 4.6 to 8.3, softWidth sees it first)
   halo: 0.3, // a veil of wall around him
   ghost: 120, // a see-through patch where nobody is
   lost: 200, // a bigger piece of him gone
