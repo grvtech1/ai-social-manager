@@ -114,6 +114,13 @@ export const FX = freeze({
   lookTaken: 'You have a look named {name}. Press Save again to replace it.',
   oneStill: 'One still on a phone.',
   stampPlace: 'The place can move a little in the video.',
+  suggestStamp: 'You say "{words}" here. A stamp makes the number land.',
+  suggestZoom: 'You say "{words}" here. A small zoom makes the number land.',
+  suggestMarker: 'These words are on your page. A line shows where.',
+  suggestPage: 'These words are on your page. A close-up shows them.',
+  suggestTurn: 'The talk turns at "{word}". A quick zoom marks the turn.',
+  suggestWhip: 'A new part starts here and the picture changes. A whip joins the two.',
+  suggestPush: 'The picture stays the same for {n} seconds here. A slow push keeps it moving.',
 });
 
 export const fill = (text, values) => text.replace(/\{(\w+)\}/g, (_m, k) => String(values[k] ?? ''));
