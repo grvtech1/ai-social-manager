@@ -75,9 +75,18 @@ test('sendHealthAlerts: Telegram message includes the source link as an HTML anc
   const db = freshDb();
   const sent = [];
   const sources = [{ source: 'gemini', label: 'Gemini', status: 'red', detail: 'API key missing', link: '#/setup?tab=ai' }];
-  await sendHealthAlerts(db, sources, (msg) => { sent.push(msg); return Promise.resolve(); });
+  await sendHealthAlerts(db, sources, (msg) => { sent.push(msg); return Promise.resolve(); }, { base: 'https://laptop.ts.net' });
   assert.equal(sent.length, 1, 'should send one message');
-  assert.ok(sent[0].includes('href="http://localhost:8787/#/setup?tab=ai"'), `link not found in: ${sent[0]}`);
+  assert.ok(sent[0].includes('href="https://laptop.ts.net/#/setup?tab=ai"'), `link not found in: ${sent[0]}`);
+});
+
+// app-core finding 7: he reads this on his phone, where "localhost" is the phone itself.
+test('sendHealthAlerts: without a phone address there is no link', async () => {
+  const db = freshDb();
+  const sent = [];
+  await sendHealthAlerts(db, [{ source: 'gemini', label: 'Gemini', status: 'red', detail: 'API key missing', link: '#/setup?tab=ai' }], async (msg) => { sent.push(msg); });
+  assert.equal(sent.length, 1);
+  assert.doesNotMatch(sent[0], /href=|localhost/);
 });
 
 test('alertText: aiedit_waiting deep link points to studio/{contentId}', () => {
