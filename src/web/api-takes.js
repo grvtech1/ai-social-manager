@@ -12,6 +12,7 @@ import { paths } from '../config.js';
 import { addVersion, currentVersion, latestRender } from '../content/store.js';
 import { editablePackage } from '../content/presenter-actions.js';
 import { MAX_TAKES, TAKE_KIND, takeCount, takesOf } from '../content/takes-job.js';
+import { takeWords } from '../content/take-words.js';
 import { decideLine, pauseScalesOf } from '../content/story-plan.js';
 import { savedTranscript } from '../media/transcript.js';
 import { enqueue } from '../jobs/queue.js';
@@ -149,6 +150,9 @@ export function registerTakes(router, ctx) {
       aiEdit: aiEditOf(db, version),
     });
   });
+
+  // The words of each take with their times, and the script lines each take says (the Takes screen of ?ui=3). Read only.
+  router.get('/api/content/:id/takes/words', (req, res, { id }) => ok(res, takeWords(db, id)));
 
   // One job of each kind at a time per video: a second click while one runs returns the same job.
   for (const [route, type] of [['transcribe', 'takes.transcribe'], ['plan', 'takes.plan'], ['join', 'takes.join']]) {
