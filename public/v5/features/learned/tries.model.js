@@ -1,0 +1,65 @@
+// What the app learned: the experiments, from /api/experiments (the rows, with the counts) and /api/experiments/live (which ones run
+// themselves). Pure. The stored names are keys in Hinglish and are never shown. The topic test is never called answered: on 15 Dec his
+// own numbers showed that how-to videos are sorted into the wrong side.
+import { LEARN as L } from '../../strings/en.learned.js';
+import { fill } from './age.js';
+
+const T = L.tries;
+const DOUBTED = 'topic_type';
+const LIVE_MIN = 5;
+const ORDER = Object.freeze(['youtube', 'instagram', 'facebook']);
+
+const own = (map, key) => (Object.hasOwn(map, key) ? map[key] : null);
+const side = (variant) => own(T.side, variant) ?? String(variant);
+
+function measure(row) {
+  const text = own(T.measure, row.primary_metric) ?? T.measure.other;
+  return fill(text, { h: row.compare_at_hours, metric: row.primary_metric });
+}
+
+function platformLine([platform, result], need, doubted) {
+  const name = L.platform[platform] ?? platform;
+  const arms = result.arms ?? [];
+  const counted = fill(T.counted, { platform: name, sides: arms.map((a) => fill(T.have, { side: side(a.variant), n: a.n })).join(', ') });
+  const missing = need - Math.min(...arms.map((a) => a.n));
+  const label = result.verdict?.label;
+  if (missing > 0) return { counted, state: missing === 1 ? T.needOne : fill(T.needMany, { n: missing }), answered: null };
+  if (doubted) return { counted, state: '', answered: null };
+  if (label === 'directional' && Number.isFinite(result.pBetter) && arms.length >= 2) {
+    const leader = result.pBetter >= 0.5 ? arms[1] : arms[0];
+    return { counted, state: fill(T.ahead, { platform: name, side: side(leader.variant) }), answered: leader.variant };
+  }
+  if (label === 'no_clear_difference') return { counted, state: fill(T.same, { platform: name }), answered: null };
+  return { counted, state: T.incomplete, answered: null };
+}
+
+function entry(row, live) {
+  const doubted = row.variable === DOUBTED;
+  const need = Math.max(row.min_posts_per_arm ?? 0, live ? LIVE_MIN : 0);
+  const platforms = Object.entries(row.result?.platforms ?? {})
+    .sort(([a], [b]) => ORDER.indexOf(a) - ORDER.indexOf(b))
+    .map((p) => platformLine(p, need, doubted));
+  const leaders = [...new Set(platforms.map((p) => p.answered).filter(Boolean))];
+  const stopped = row.status === 'stopped';
+  // `next` is the server's label of a side; its rule row carries the variant our own words are keyed by.
+  const coming = live?.next ? (live.rules ?? []).find((r) => r.label === live.next) : null;
+  return {
+    id: row.id,
+    question: (live && own(T.hypothesis, row.variable)) || row.hypothesis,
+    sides: (row.variants ?? []).map(side),
+    measure: measure(row),
+    platforms: platforms.map(({ counted, state }) => ({ counted, state })),
+    empty: platforms.length ? '' : fill(T.needStart, { n: need }),
+    stamp: leaders.length === 1 && !stopped ? 'likely' : 'early',
+    doubt: doubted ? T.topicDoubt : '',
+    next: coming && !stopped ? fill(T.next, { side: side(coming.variant) }) : '',
+    stopped,
+  };
+}
+
+/** Running ones first, stopped ones last; the doubted one after the others that run. */
+export function triesModel(rows, live) {
+  const byId = new Map((live ?? []).map((x) => [x.id, x]));
+  const rank = (row) => (row.status === 'stopped' ? 2 : row.variable === DOUBTED ? 1 : 0);
+  return [...(rows ?? [])].sort((a, b) => rank(a) - rank(b)).map((row) => entry(row, byId.get(row.id)));
+}

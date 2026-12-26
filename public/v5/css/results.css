@@ -10,6 +10,8 @@
 .res-intro { font-size: var(--fs-body); }
 .res-note { font-size: var(--fs-help); margin-top: 5px; }
 .res-foot { margin: 12px 0; }
+.res-learned { display: grid; justify-items: start; gap: 6px; margin-top: 26px; }
+.res-learned .btn { min-height: 44px; white-space: normal; }
 .res-cards, .res-grid, .res-ranks { display: grid; gap: var(--gap); margin-top: var(--gap); }
 .res-card, .res-week, .res-platform, .res-state {
   min-width: 0; padding: var(--inset); border: 1px solid var(--line); border-radius: var(--r);
