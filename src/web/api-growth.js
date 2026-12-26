@@ -166,7 +166,12 @@ export function registerGrowth(router, ctx) {
   });
   // One reading asked by hand at a time per post (Home's ⟳ and Publishing's button): a second press while it waits
   // returns that job; once it has run, a new press asks again.
-  router.post('/api/posts/:id/collect', (req, res, { id }) => ok(res, enqueue(db, { type: 'analytics.collect', payload: { postId: id, label: 'manual' }, idempotencyKey: `snap:manual:${id}`, allowRepeat: true })));
+  // `label` (from the numbers-due slip): the check-in this reading answers, "24h" and so on; without it the reading is "manual".
+  router.post('/api/posts/:id/collect', async (req, res, { id }) => {
+    const label = (await readJson(req, 1_000))?.label ?? 'manual';
+    if (label !== 'manual' && !(typeof label === 'string' && /^\d{1,4}h$/.test(label))) throw invalid('Unknown check-in');
+    ok(res, enqueue(db, { type: 'analytics.collect', payload: { postId: id, label }, idempotencyKey: `snap:manual:${id}`, allowRepeat: true }));
+  });
 
   // ---- analytics ----
   router.get('/api/analytics/summary', (req, res) => ok(res, dashboardSummary(db, getSettings())));
@@ -229,7 +234,11 @@ export function registerGrowth(router, ctx) {
   });
 
   // "AI Edit waits" rows are only the Telegram alert's once-per-wait marker (recording-route.js), not reports to read.
-  router.get('/api/reports', (req, res) => ok(res, db.all("SELECT id, kind, period_start, period_end, created_at, data_json FROM reports WHERE kind != 'aiedit_waiting' ORDER BY created_at DESC LIMIT 30")));
+  // ?kind=weekly: the weekly reports alone (Results), which daily notes would otherwise push past the 30 rows.
+  router.get('/api/reports', (req, res, params, url) => {
+    const kinds = url.searchParams.get('kind') === 'weekly' ? "kind = 'weekly'" : "kind != 'aiedit_waiting'";
+    ok(res, db.all(`SELECT id, kind, period_start, period_end, created_at, data_json FROM reports WHERE ${kinds} ORDER BY created_at DESC LIMIT 30`));
+  });
   router.get('/api/reports/:id', (req, res, { id }) => {
     const r = db.get('SELECT * FROM reports WHERE id = ?', id);
     if (!r) throw notFound('Report');
