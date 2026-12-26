@@ -104,7 +104,7 @@ export function setBroll(pkg, sceneId, broll, { stockCredit = undefined } = {}) 
       const { broll: _old, ...rest } = s;
       return rest;
     }
-    return { ...s, broll: { kind: broll.kind, ...(broll.assetId ? { assetId: broll.assetId } : {}), ...(broll.prompt ? { prompt: String(broll.prompt).slice(0, 900) } : {}), ...(broll.kind === 'page' && broll.page ? { page: broll.page } : {}), ...(broll.kind === 'motion' && broll.motion ? { motion: broll.motion } : {}) } };
+    return { ...s, broll: { kind: broll.kind, ...(broll.assetId ? { assetId: broll.assetId } : {}), ...(broll.prompt ? { prompt: String(broll.prompt).slice(0, 900) } : {}), ...(broll.clipStart != null ? { clipStart: broll.clipStart } : {}), ...(broll.clipEnd != null ? { clipEnd: broll.clipEnd } : {}), ...(broll.kind === 'page' && broll.page ? { page: broll.page } : {}), ...(broll.kind === 'motion' && broll.motion ? { motion: broll.motion } : {}) } };
   });
   const next = { ...pkg, scenes };
   return stockCredit === undefined ? next : withDisclosures(next, { stockFootage: stockCredit });

@@ -5,7 +5,7 @@ import { addVersion, currentVersion, getItem } from './store.js';
 import { assertNotFinished, finishedReelOf } from './finished-reel.js';
 import { PLAN_WAIT, planHash, planHeld } from './plan-approval.js';
 import { applyPresenter, presenterMode, setBroll, withDisclosures } from './presenter.js';
-import { PRESENTER_MODES, BROLL_KINDS, LOOK_LABELS, LOOK_NAMES, SPLIT_ORDERS, STUDIO_GRADE_NAMES, motionSchema, pageBrollSchema, validatePackage, STORY_KINDS } from './package-schema.js';
+import { PRESENTER_MODES, BROLL_KINDS, LOOK_LABELS, LOOK_NAMES, SPLIT_ORDERS, STUDIO_GRADE_NAMES, motionSchema, pageBrollSchema, brollSchema, validatePackage, STORY_KINDS } from './package-schema.js';
 import { voiceFor } from '../media/voice-engines.js';
 import { findPhrase } from '../media/page-text.js';
 import { findTarget } from '../media/page-typing.js';
@@ -198,7 +198,13 @@ const CLIP_ASSET_KIND = { stock: 'stock_video', recording: 'screen_recording', a
 /** True when any scene plays an AI-generated clip (they are always disclosed). */
 export const usesAiClips = (pkg) => pkg.scenes.some((s) => s.broll?.kind === 'ai' && s.broll.assetId);
 
-export function setSceneClip(db, settings, contentId, { sceneId, kind, assetId = null, prompt = null }) {
+/** Where his clip starts and ends, as the script may hold them (package-schema.js brollSchema): numbers, and an end after the start. */
+function assertClipEnds(pkg, sceneId) {
+  const parsed = brollSchema.safeParse(pkg.scenes.find((s) => s.id === sceneId)?.broll ?? { kind: 'visual' });
+  if (!parsed.success) throw invalid('The start or the end of the clip is not right: both are seconds, and the end comes after the start');
+}
+
+export function setSceneClip(db, settings, contentId, { sceneId, kind, assetId = null, prompt = null, clipStart = null, clipEnd = null }) {
   if (kind === 'page') throw invalid('A web page clip is set with the lines it highlights (Studio → Layout & media → Real web page)');
   if (kind === 'motion') throw invalid('A motion card is set with what it shows (Studio → Layout & media → Motion card)');
   if (!BROLL_KINDS.includes(kind)) throw invalid('Choose visual, stock, recording or ai');
@@ -208,7 +214,8 @@ export function setSceneClip(db, settings, contentId, { sceneId, kind, assetId =
   if (scene.visual.type === 'media') throw invalid('This scene already shows your media');
   if ((kind === 'stock' || kind === 'ai') && scene.role === 'demo') throw invalid(`A demo scene must show the real thing — use a screen recording, not ${kind === 'ai' ? 'an AI clip' : 'a stock clip'}`);
   if (kind !== 'visual') assetOfKind(db, assetId, [CLIP_ASSET_KIND[kind]]);
-  const withClip = setBroll(pkg, sceneId, { kind, assetId, ...(kind === 'ai' && prompt ? { prompt } : {}) });
+  const withClip = setBroll(pkg, sceneId, { kind, assetId, ...(kind === 'ai' && prompt ? { prompt } : {}), ...(kind === 'visual' ? {} : { clipStart, clipEnd }) });
+  assertClipEnds(withClip, sceneId);
   // Realistic AI video is labelled on screen (render) and on both platforms (these flags).
   const next = withDisclosures(withClip, { stockFootage: stockCredit(db, withClip), syntheticVideo: usesAiClips(withClip) });
   if (samePlan(pkg, next)) return { unchanged: true };
