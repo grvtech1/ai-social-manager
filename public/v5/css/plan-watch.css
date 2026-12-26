@@ -76,13 +76,14 @@
 
 @media (max-width: 999px) {
   .pw-say { margin: 26px 0 0; }
+  [data-slot="watch"] { scroll-margin-top: 14px; }
   .pw { display: flex; flex-direction: column; align-items: stretch; gap: 14px; }
   .pw-side { display: contents; }
   .pw-head { order: -1; }
   .pw-head h2 { font-size: 24px; }
   .pw-about { margin-top: 8px; font-size: var(--fs-help); }
   .pw-desk { padding-top: 14px; }
-  .pw-stack { height: clamp(330px, calc(100svh - 420px), 640px); }
+  .pw-stack { height: clamp(330px, calc(100svh - 450px), 640px); }
   .pw-ctl { gap: 12px; }
   .pw-time { font-size: 16px; }
   .pw-print .sk-card > span { font-size: 15px; }

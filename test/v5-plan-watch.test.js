@@ -89,27 +89,28 @@ test('the stage: the print, the words, one button for each scene with its number
 
 // ---------- playing ----------
 /** Just enough of a page for the player: the named places of the stage, the small prints and their lines. */
-function stage(f, { less = false, reject = null, mainAt = 300 } = {}) {
+function stage(f, { less = false, reject = null, sheetAt = 300 } = {}) {
   const el = (over = {}) => ({ innerHTML: '', textContent: '', attrs: {}, setAttribute(k, v) { this.attrs[k] = v; }, removeAttribute(k) { delete this.attrs[k]; }, focus() { log.focus += 1; }, ...over });
   const log = { focus: 0, brought: 0, said: [], closed: [], frames: [], sounds: [] };
-  const places = Object.fromEntries(['print', 'words', 'about', 'main', 'clock', 'scene'].map((k) => [k, el({ getBoundingClientRect: () => ({ bottom: mainAt }) })]));
+  const places = Object.fromEntries(['print', 'words', 'about', 'main', 'clock', 'scene'].map((k) => [k, el()]));
   const prints = f.shots.map(() => el());
   const bars = f.shots.map(() => el());
-  places.sheet = { querySelectorAll: () => prints, children: prints.map(() => ({ offsetLeft: 0, offsetWidth: 63 })), scrollWidth: 10, clientWidth: 10 };
+  places.sheet = { getBoundingClientRect: () => ({ bottom: sheetAt }), querySelectorAll: () => prints, children: prints.map(() => ({ offsetLeft: 0, offsetWidth: 63 })), scrollWidth: 10, clientWidth: 10 };
   const slot = { hidden: true, innerHTML: '', contains: () => true, scrollIntoView: () => { log.brought += 1; }, querySelector: (sel) => places[/data-pw="(\w+)"/.exec(sel)[1]], querySelectorAll: () => bars };
   const hide = { hidden: false };
   const listeners = {};
   const doc = { hidden: false, documentElement: { clientHeight: 844 }, addEventListener: (name, fn, { signal }) => { listeners[name] = fn; signal.addEventListener('abort', () => { delete listeners[name]; }); } };
   let ms = 0;
   class Sound {
-    constructor(url) { Object.assign(this, { url, currentTime: 0, playing: false, on: {} }); log.sounds.push(this); }
+    constructor(url) { Object.assign(this, { url, currentTime: 0, length: Infinity, playing: false, on: {} }); log.sounds.push(this); }
+    get ended() { return this.currentTime >= this.length; }
     addEventListener(name, fn) { this.on[name] = fn; }
     play() { this.playing = true; return reject ? Promise.reject(reject) : Promise.resolve(); }
     pause() { this.playing = false; }
   }
   const watch = createWatch({ slot, hide, say: (t) => log.said.push(t), onClose: (s, quick) => log.closed.push(quick ? 'quick' : s), Sound, now: () => ms, frame: (fn) => { log.frames.push(fn); return log.frames.length; }, drop: () => { log.frames.length = 0; }, less: () => less, doc });
   /** The clock goes on (and the voice with it), then the next picture is drawn. */
-  const go = (seconds) => { ms += seconds * 1000; for (const s of log.sounds) if (s.playing) s.currentTime += seconds; const fn = log.frames.splice(0).at(-1); fn?.(); };
+  const go = (seconds) => { ms += seconds * 1000; for (const s of log.sounds) if (s.playing) s.currentTime = Math.min(s.length, s.currentTime + seconds); const fn = log.frames.splice(0).at(-1); fn?.(); };
   const press = (act, over = {}) => watch.click({ detail: 1, target: { closest: () => ({ dataset: { watch: act, ...over } }) }, ...over });
   const key = (name, control = null) => { const ev = { key: name, target: { closest: () => control }, stopped: false, preventDefault() { this.stopped = true; } }; listeners.keydown?.(ev); return ev.stopped; };
   return { watch, log, places, bars, prints, slot, hide, doc, listeners, go, press, key };
@@ -123,9 +124,9 @@ test('the way to the quick video closes the stage and says where he goes', () =>
   assert.deepEqual([s.log.closed, s.slot.hidden, s.hide.hidden, s.watch.on()], [['quick'], true, false, false]);
 });
 
-test('the page moves only where Pause would stand under the edge of the window: the stage comes to the top', () => {
-  for (const [mainAt, brought] of [[300, 0], [900, 1]]) {
-    const s = stage(film(), { mainAt });
+test('the page moves only where the small prints would stand under the edge of the window: the stage comes to the top', () => {
+  for (const [sheetAt, brought] of [[300, 0], [900, 1]]) {
+    const s = stage(film(), { sheetAt });
     s.watch.open(film());
     assert.equal(s.log.brought, brought);
   }
@@ -209,6 +210,18 @@ test('the voice leads: the prints follow its time, a pause stops it, a jump move
   assert.equal(sound.playing, false, 'no voice goes on after he left');
 });
 
+test('the sound ends a moment before the plan does (the times of a plan are rounded): that is the end of the film, not a wait', () => {
+  const f = film(timed(three()), VOICE);
+  const s = stage(f);
+  s.watch.open(f);
+  const [sound] = s.log.sounds;
+  sound.length = f.total - 0.004;
+  s.go(f.total);
+  assert.deepEqual([label(s), sound.playing, s.log.frames.length], [W.again, false, 0]);
+  s.press('main');
+  assert.deepEqual([label(s), sound.currentTime, sound.playing], [W.pause, 0, true], 'Play again starts from the top');
+});
+
 test('a voice that will not play is dropped and said; a pause right after a play is not such a failure', async () => {
   const f = film(timed(three()), VOICE);
   const lost = stage(f, { reject: Object.assign(new Error('x'), { name: 'NotSupportedError' }) });
@@ -228,6 +241,7 @@ test('with less motion each press shows one scene with its whole line; its voice
   quiet.watch.open(film());
   assert.equal(label(quiet), W.next);
   assert.equal(quiet.log.frames.length, 0, 'nothing moves by itself');
+  assert.deepEqual(quiet.bars.map((b) => b.attrs.width), ['100%', undefined, undefined], 'the scene that is shown has its line');
   quiet.press('main');
   assert.equal(quiet.places.words.textContent, LINE);
   quiet.key(' ');

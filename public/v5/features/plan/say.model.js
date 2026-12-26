@@ -17,7 +17,7 @@ const NO_AI = /^Say it simply/;
 const MOVED = /^The script changed while/;
 
 const listOf = (numbers) => (numbers.length < 2 ? `${numbers[0]}` : `${numbers.slice(0, -1).join(', ')} and ${numbers.at(-1)}`);
-const say = (state, text, more = {}) => Object.freeze({ state, text, quote: '', edit: false, jobs: false, ...more });
+const say = (state, text, more = {}) => Object.freeze({ state, text, order: '', quote: '', edit: false, jobs: false, ...more });
 
 function failed(error) {
   if (NO_AI.test(error)) return say('bad', SAY.noAi);
@@ -39,9 +39,9 @@ function finished(result) {
   return say('bad', SAY.none, { quote });
 }
 
-/** His last order: { state: 'busy' | 'ok' | 'bad', text, quote (the AI's own answer), edit (the way to Edit), jobs (the way to the list) }, or null. */
+/** His last order: { state: 'busy' | 'ok' | 'bad', text, order (his words, while they are carried out), quote (the AI's own answer), edit (the way to Edit), jobs (the way to the list) }, or null. */
 export function sayOf(chat) {
   if (!chat) return null;
-  if (AT_WORK.has(chat.status)) return say('busy', fmt(SAY.busy, { text: chat.text }));
+  if (AT_WORK.has(chat.status)) return say('busy', SAY.busy, { order: String(chat.text ?? '') });
   return chat.status === 'succeeded' ? finished(chat.result) : failed(String(chat.error ?? ''));
 }

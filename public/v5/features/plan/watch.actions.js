@@ -57,7 +57,7 @@ export function createWatch({ slot, hide, say = () => {}, onClose = () => {}, So
     if (!show?.playing) return;
     const t = timeNow();
     const end = show.step ? show.film.shots[show.index].end : show.film.total;
-    if (t >= end) {
+    if (t >= end || show.sound?.ended) { // the times of a plan are rounded: the sound may end a moment before it
       halt();
       if (!show.step) paint(show.film.total);
       return;
@@ -118,9 +118,9 @@ export function createWatch({ slot, hide, say = () => {}, onClose = () => {}, So
     doc.addEventListener('keydown', onKey, { signal: show.keys.signal });
     doc.addEventListener('visibilitychange', () => { if (doc.hidden && show?.playing) { halt(); drawMain(); } }, { signal: show.keys.signal });
     drawMain();
-    if (at('main').getBoundingClientRect().bottom > doc.documentElement.clientHeight) slot.scrollIntoView({ block: 'start' }); // a phone: the print and Pause together
+    if (at('sheet').getBoundingClientRect().bottom > doc.documentElement.clientHeight) slot.scrollIntoView({ block: 'start' }); // a phone: the print, Pause and the small prints together
     at('main').focus({ preventScroll: true });
-    if (!step || sound) play(0);
+    if (!step || sound) play(0); else paint(0);
   }
   function close(sceneId = null, quick = false) {
     if (!show) return;

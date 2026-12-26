@@ -18,6 +18,6 @@ export function sayView(model, ui, answer, reader = 'none') {
   if (!model.tools.on && !atWork) return null;
   const off = ui.busy || atWork;
   return html`<section class="pw-say" aria-labelledby="pw-say-h"><h3 id="pw-say-h"><label for="pw-say-t">${SAY.title}</label></h3>
-<div class="pw-line"><textarea id="pw-say-t" rows="2" maxlength="${LETTERS}" data-say data-focus="say" placeholder="${SAY.example}" aria-describedby="pw-say-w"${off ? html` readonly` : ''}>${ui.say.text}</textarea><button type="button" class="btn sm" data-saysend data-focus="saysend"${off ? html` aria-disabled="true"` : ''}>${SAY.send}</button></div>
-${answerView(answer, ui)}<p class="pw-help" id="pw-say-w">${model.state === 'approved' ? html`<b>${SAY.okEnds}</b> ` : ''}${SAY.what} ${SAY.reads[reader]}</p></section>`;
+<div class="pw-line"><textarea id="pw-say-t" rows="2" maxlength="${LETTERS}" data-say data-focus="say" placeholder="${SAY.example}"${atWork ? '' : html` aria-describedby="pw-say-w"`}${off ? html` readonly` : ''}>${atWork ? answer.order : ui.say.text}</textarea><button type="button" class="btn sm" data-saysend data-focus="saysend"${off ? html` aria-disabled="true"` : ''}>${SAY.send}</button></div>
+${answerView(answer, ui)}${atWork ? '' : html`<p class="pw-help" id="pw-say-w">${model.state === 'approved' ? html`<b>${SAY.okEnds}</b> ` : ''}${SAY.what} ${SAY.reads[reader]}</p>`}</section>`;
 }

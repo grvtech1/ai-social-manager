@@ -17,7 +17,7 @@ const chat = (over = {}) => ({ status: 'succeeded', error: null, text: 'scene 3 
 test('what became of his order is said in our words; what the AI wrote back is quoted as the AI\'s', () => {
   const said = (over) => { const s = sayOf(chat(over)); return [s.state, s.text]; };
   assert.equal(sayOf(null), null);
-  assert.deepEqual(said({ status: 'running' }), ['busy', 'Working on it: "scene 3 full screen"']);
+  assert.deepEqual([...said({ status: 'running' }), sayOf(chat({ status: 'running' })).order], ['busy', SAY.busy, 'scene 3 full screen']);
   assert.deepEqual(said({}), ['ok', 'Scene 3 is changed. Look at it, then give your OK.']);
   assert.deepEqual(said({ result: { by: 'ai', reply: 'ok', changed: [2, 3, 5], errors: ['point 9: x'], versionNo: 5 } }), ['ok', `Scenes 2, 3 and 5 are changed. Look at them, then give your OK. ${SAY.some}`]);
   assert.deepEqual(said({ result: { by: 'rules', reply: 'x', changed: [3], errors: [], unchanged: true } }), ['ok', SAY.same]);
@@ -54,7 +54,8 @@ test('the box: his words stay in it, it says before he sends that a change ends 
   const atWork = String(sayView(model({ state: 'working', tools: { on: false } }), ui(), sayOf(chat({ status: 'queued' }))));
   assert.match(atWork, /readonly/);
   assert.match(atWork, /data-saysend[^>]*aria-disabled="true"/);
-  assert.match(text(atWork), /Working on it: &quot;scene 3 full screen&quot;/);
+  assert.match(atWork, />scene 3 full screen<\/textarea>/, 'his order stands in the box while it is carried out');
+  assert.ok(text(atWork).includes(SAY.busy) && !text(atWork).includes(SAY.what));
 });
 
 test('an answer from another day is not shown; the one he waited for is, and its ways on are links', () => {

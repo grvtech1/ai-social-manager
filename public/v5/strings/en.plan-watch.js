@@ -8,7 +8,7 @@ export const CLIPS = Object.freeze({
   short: 'That may not be enough.',
 });
 
-// one box for what he wants changed, and what became of it ({n} = the scenes, {text} = his own words, {reply} = the AI's)
+// one box for what he wants changed, and what became of it ({n} = the scenes, {reply} = the AI's words)
 export const SAY = Object.freeze({
   title: 'Say what to change',
   example: 'For example: scene 3 full screen',
@@ -23,7 +23,7 @@ export const SAY = Object.freeze({
     none: 'No AI is set up for this, so say it simply: the scene, then "full screen", "half screen", "only my face" or "again".',
   }),
   empty: 'Write what to change first.',
-  busy: 'Working on it: "{text}"',
+  busy: 'Working on it. The plan comes back by itself.',
   doneOne: 'Scene {n} is changed. Look at it, then give your OK.',
   doneMany: 'Scenes {n} are changed. Look at them, then give your OK.',
   doneOther: 'Done. Look at the plan, then give your OK.',
@@ -67,7 +67,7 @@ export const WATCH = Object.freeze({
   restart: 'Start again',
   change: 'Change this scene',
   // where the times and the sound come from
-  guess: 'There is no voice yet, so the times are a guess from your words.',
+  guess: 'There is no voice yet, so the times are a guess.',
   older: 'The voice speaks older words, so it is not played. The times are a guess.',
   voice: 'This is the voice of your video, at its own times.',
   silent: 'The voice could not be played, so the pictures go on without it.',
