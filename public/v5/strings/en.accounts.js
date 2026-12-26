@@ -35,6 +35,7 @@ export const accounts = Object.freeze({
       connect: 'Connect YouTube', reconnect: 'Sign in again', connectInstagram: 'Sign in with Instagram', pasteToken: 'Paste a token', pasteNewToken: 'Paste a new token',
       disconnect: 'Disconnect', resetTrial: 'Try Trial Reel again',
     }),
+    noLinkHelper: 'Picture posts and your own cover cannot go to Instagram: a small free helper is missing. To get it, run scripts/get-cloudflared.ps1 in the app folder once. Claude can do this for you.',
     instagramHttpNote: 'Instagram only accepts a secure address for sign-in, and this app runs on this PC. Paste a token instead.',
     disconnect: Object.freeze({
       title: 'Disconnect {name}?',
@@ -52,6 +53,7 @@ export const accounts = Object.freeze({
       send: 'Connect',
       close: 'Cancel',
       whichPage: 'Which Page should the app post to?',
+      manyPages: 'The app shows {n} Pages. If yours is not in the list, untick some Pages when Facebook asks, then paste a new token.',
       choosePage: 'This account has more than one Page. Choose one, then paste the token again and press Connect. The token was cleared so it is not kept.',
       cannotPost: '(you cannot post here)',
       pickPage: 'Choose a Page',

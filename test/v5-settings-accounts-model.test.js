@@ -62,7 +62,7 @@ test('readAccounts: only the fields the page needs are copied; the app\'s error 
   const text = JSON.stringify(got);
   assert.doesNotMatch(text, /fake-token-not-real/);
   assert.doesNotMatch(text, /raw words/);
-  assert.deepEqual(Object.keys(got.youtube).sort(), ['configured', 'expiry', 'id', 'link', 'name', 'signInPossible', 'status', 'trialIneligible', 'type']);
+  assert.deepEqual(Object.keys(got.youtube).sort(), ['configured', 'expiry', 'id', 'link', 'name', 'noLinkHelper', 'signInPossible', 'status', 'trialIneligible', 'type']);
   assert.equal(Object.isFrozen(got), true);
   assert.equal(Object.isFrozen(got.youtube), true);
 });
@@ -222,7 +222,7 @@ test('pageChoice and choosePagesOf: only a Page the app listed can be chosen; th
   assert.deepEqual(choosePagesOf(err), [{ id: '12', name: 'One', canPost: true }, { id: '34', name: HOSTILE, canPost: false }, { id: '56', name: '', canPost: false }]);
   assert.doesNotMatch(JSON.stringify(choosePagesOf(err)), /fake-token/);
   for (const bad of [{ code: 'invalid', details: { pages: [{ id: '1', name: 'x' }] } }, { code: 'choose_page' }, { code: 'choose_page', details: { pages: [] } }, { code: 'choose_page', details: { pages: 'x' } }, null, undefined]) assert.equal(choosePagesOf(bad), null);
-  assert.equal(choosePagesOf({ code: 'choose_page', details: { pages: Array.from({ length: 50 }, (_, i) => ({ id: String(i + 1), name: 'p', canPost: true })) } }).length, 20);
+  assert.equal(choosePagesOf({ code: 'choose_page', details: { pages: Array.from({ length: 150 }, (_, i) => ({ id: String(i + 1), name: 'p', canPost: true })) } }).length, 100); // as many as the app reads (src/publishing/facebook.js)
   const pages = [{ id: '12', name: 'One', canPost: true }];
   assert.deepEqual(pageChoice('12', pages), { ok: true, pageId: '12' });
   assert.deepEqual(pageChoice('', null), { ok: true, pageId: null }, 'no list yet: no Page named');
