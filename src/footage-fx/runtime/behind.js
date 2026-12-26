@@ -114,7 +114,8 @@ export function createBehind(gl, { width, height, build }) {
       gl.uniform1i(at[['uA', 'uHim', 'uWall', 'uThing'][i]], unit);
     });
     gl.uniform2f(at.uSize, width, height);
-    gl.uniform4f(at.uLit, part.light.level, ...part.light.fall, HIM_SHADE);
+    // a guessed shape casts no shadow: where the guess is wrong it would show as a ghost on his wall
+    gl.uniform4f(at.uLit, part.light.level, ...part.light.fall, sources.him ? HIM_SHADE : 0);
     const words = behind.kind === 'word';
     const boxes = [0, 1].flatMap((i) => (words ? boxOf(behind.letters, i) : [0, 0, 0, 0]));
     gl.uniform4fv(at.uBox, boxes);

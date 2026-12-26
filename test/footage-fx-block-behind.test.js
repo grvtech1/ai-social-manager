@@ -88,15 +88,16 @@ async function drawn(page, part, ks, { source = null, lettering = null, cut = tr
       rt.draw(k, cut ? { a: now, him } : { a: now });
       if (!ks.includes(k)) continue;
       const made = rt.read();
-      let [inside, changed, far, sum] = [0, 0, 0, 0];
+      let [inside, changed, far, sum, moved] = [0, 0, 0, 0, 0];
       for (let i = 0; i < W * H; i += 1) {
         const d = Math.max(Math.abs(made[4 * i] - now.data[4 * i]), Math.abs(made[4 * i + 1] - now.data[4 * i + 1]), Math.abs(made[4 * i + 2] - now.data[4 * i + 2]));
         if (him.data[i] >= 248) inside = Math.max(inside, d);
         if (d > 12) changed += 1;
+        moved = Math.max(moved, d);
         if (i % W < 30 && i < W * 30) far = Math.max(far, d); // a top corner: nothing lies there, no shadow reaches it
         sum += made[4 * i] + made[4 * i + 1] + made[4 * i + 2];
       }
-      seen.push({ k, inside, changed, far, sum });
+      seen.push({ k, inside, changed, far, sum, moved });
     }
     rt.close();
     return seen;
@@ -117,6 +118,8 @@ test('drawn: a word on the wall comes on behind him; inside him and away from it
   assert.ok(last > 1500, `the letters are large: ${last} px`);
   const rough = await drawn(page, part, [part.frames - 1], { lettering: font(), cut: false });
   assert.ok(rough[0].changed > 1000, 'the live picture draws it too, with a rough shape of him');
+  const [before] = await drawn(page, part, [0], { lettering: font(), cut: false });
+  assert.ok(before.moved <= 1, `no shadow of a guessed shape before a word is up: ${before.moved}`);
 });
 
 test('drawn: a page on the wall behind him', { skip: noBrowser, timeout: 150_000 }, async (t) => {
