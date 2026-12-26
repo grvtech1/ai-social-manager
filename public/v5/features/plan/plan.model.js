@@ -27,12 +27,15 @@ function kindWords(kind, presenter) {
   return PLAN.kind[kind] ?? PLAN.kind.other;
 }
 
-function sceneOf(point, presenter) {
+function sceneOf(point, presenter, faceTop) {
   const approx = point.approx !== false;
   return Object.freeze({
     n: point.n, id: point.sceneId, role: point.role ?? null, motion: point.motion ?? null, line: text(point.narration), kind: point.kind, kindText: kindWords(point.kind, presenter),
     by: point.storyboard?.by ?? null, byText: PLAN.by[point.storyboard?.by] ?? null, why: text(point.storyboard?.why),
     words: Object.freeze((Array.isArray(point.onScreen) ? point.onScreen : []).map(text).filter(Boolean)),
+    // Half screen: who is on top. '' = the picture or the presenter has the whole frame.
+    split: point.show === 'half' && presenter !== 'none' ? (faceTop ? 'faceTop' : 'clipTop') : '',
+    cardWords: Object.freeze((Array.isArray(point.cardWords) ? point.cardWords : []).map(text).filter(Boolean)),
     show: point.show, showText: PLAN.show[point.show] ?? PLAN.show.face,
     start: point.start, startText: clock(point.start), seconds: point.seconds, approx, secondsText: timeText(point.seconds, approx),
     flags: Object.freeze((point.flags ?? []).map((f) => Object.freeze({ id: f.id, text: PLAN.flag[f.id] ?? PLAN.flag.other }))),
@@ -151,7 +154,7 @@ export const liveDrafts = (drafts, model) => Object.fromEntries(Object.entries(d
  */
 export function planOf(answer) {
   const presenter = answer.splitOrder?.presenter ?? 'none';
-  const scenes = Object.freeze((answer.points ?? []).map((p) => sceneOf(p, presenter)));
+  const scenes = Object.freeze((answer.points ?? []).map((p) => sceneOf(p, presenter, answer.splitOrder?.now === 'faceTop')));
   const state = stateOf(answer, scenes);
   const readOnly = answer.canWrite === false;
   const toLook = scenes.filter((s) => s.flags.length).length;

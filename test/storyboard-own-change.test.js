@@ -12,6 +12,7 @@ import { takeBackRestored } from '../src/content/approval-step.js';
 import { enqueue } from '../src/jobs/queue.js';
 import { addVersion } from '../src/content/store.js';
 import { nowIso } from '../src/core/util.js';
+import { visualWords } from '../src/content/storyboard-view.js';
 import { callRoute, planVideo, renderJobs, versionCount } from './plan-hold-helpers.js';
 
 const CARD = { type: 'big', value: '4 letters', sub: 'about one token' };
@@ -121,6 +122,9 @@ test('the words on screen are the words of the picture that is shown', async () 
   assert.deepEqual(points[1].onScreen, ['4 letters', 'about one token']);
   assert.deepEqual(points[2].onScreen, []);
   assert.equal(points[2].recordingId, 'ast_words');
+  // the script's own card, for the sketch of the choice "The scene card"
+  assert.deepEqual(points[1].cardWords, visualWords(v.pkg().scenes[1].visual));
+  assert.ok(points[1].cardWords.length > 0);
 });
 
 test('no approve while a new plan is on its way; no new plan while the video is being made', async () => {

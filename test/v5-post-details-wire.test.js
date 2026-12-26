@@ -8,6 +8,7 @@ import { getIdea } from '../src/research/ideas.js';
 import { defaultSettings } from '../src/core/settings.js';
 import { leaveGuard } from '../public/v2/core/leave-guard.js';
 import { WAIT_MS } from '../public/v5/core/press-guard.js';
+import { STRINGS } from '../public/v5/strings/en.js';
 import { BG } from '../public/v5/strings/en.post-details.js';
 
 const ID = 'cnt_slip1';
@@ -612,4 +613,64 @@ test('a save that takes back the OK takes the "Scheduled" note off the post bar 
   await p.bg('confirm');
   assert.equal(p.said(), BG.saved);
   assert.equal(p.at('#post-done').textContent, '');
+});
+
+const postedOnPhone = (d) => ({ ...d, item: { ...d.item, state: 'published' }, posts: ['youtube', 'instagram', 'facebook'].map((platform, i) => ({ ...SCHEDULED, id: `p${i + 1}`, platform, state: 'published' })) });
+const scheduled = { approved: true, posts: [SCHEDULED] };
+
+test('posted while the page stood open: "Nothing was saved" is said although the slip is now read only', async (t) => {
+  const p = await open(t, scheduled);
+  await p.bg('toggle');
+  await p.bg('yt');
+  await p.bg('save');
+  p.elsewhere(postedOnPhone);
+  await later();
+  await p.bg('confirm');
+  assert.doesNotMatch(p.slip(), /data-bg="save"/, 'read only now');
+  assert.ok(p.slip().includes(`role="alert">${BG.changed}`));
+  assert.equal(p.said(), BG.changed);
+});
+
+test('posted while the page stood open: the caption save says "Nothing was saved" at the top, where it is seen', async (t) => {
+  const p = await open(t, scheduled);
+  await p.words('Naya caption');
+  await p.cap('save');
+  p.elsewhere(postedOnPhone);
+  await later();
+  await p.cap('confirm');
+  assert.equal(p.writes.length, 1);
+  assert.equal(p.at('#post-done').textContent, BG.changed);
+  assert.equal(p.at('#post-done').className, 'say bad');
+});
+
+test('while the caption or the Hashtags box is unsaved, "Post it now" and "Try again" wait and say why', async (t) => {
+  const p = await open(t, { approved: true });
+  const why = STRINGS.post.saveCaptionFirst;
+  for (const id of ['cap-text', 'cap-tags']) {
+    p.view.emit('input', { target: { id, value: id === 'cap-tags' ? '#new' : 'New words', dataset: {} } });
+    await settle();
+    await p.click(button({ catch: 'open', platform: 'youtube' }));
+    await p.click(button({ catch: 'go' }));
+    assert.equal(p.at('#p-catch-say').textContent, why);
+    await p.click(button({ after: 'tryAgain', key: 'youtube' }));
+    assert.equal(p.at('#p-after-say').textContent, why);
+    assert.deepEqual(p.writes, []);
+    await p.cap('cancel');
+    assert.equal(p.at('#p-catch-say').textContent, '');
+    assert.equal(p.at('#p-after-say').textContent, '');
+  }
+});
+
+test('he switched tabs while the caption was saving: the question and its "yes" are for the tab he saved', async (t) => {
+  const p = await open(t);
+  await p.words('Naya caption');
+  p.hold();
+  await p.cap('save');
+  await p.click(button({ tab: 'youtube' }));
+  p.elsewhere(okOnPhone);
+  await p.release();
+  assert.match(p.at('#p-cap').innerHTML, />Naya caption<\/textarea>/, 'the Instagram box is back');
+  await later();
+  await p.cap('confirm');
+  assert.match(p.bodies[1].package.platforms.instagram.caption, /^Naya caption\n/);
 });

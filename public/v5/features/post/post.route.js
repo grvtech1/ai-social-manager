@@ -45,6 +45,7 @@ const why = (err) => [err?.message ?? String(err), err?.hint].filter(Boolean).jo
 
 export async function mount(view, route) {
   const id = route.rest[0];
+  const openAt = /^\d{1,5}$/.test(route.params?.at ?? '') ? Number(route.params.at) : null; // "Open that video" from Check
   if (!id || !ID.test(id)) {
     view.innerHTML = String(plainPage(P.noId));
     view.removeAttribute('aria-busy');
@@ -83,6 +84,7 @@ export async function mount(view, route) {
   const drawPlan = () => rowsOnPage(planRows({ ...chosen(), covers: st.covers, coverMaking: st.coverMaking, coverNeeds: st.coverStep === 'warn' || Boolean(st.coverError),
     typed: st.typed, lang: st.data.lang, unsaved: changed(), captionNeeds: st.capStep === 'warn' || st.capBusy || Boolean(st.capError || st.notice), open: st.open }));
   function drawHead() {
+    unsayHeld(); // saved or undone: the "save first" lines beside the posts go
     const stopped = stoppedLine(st.raw?.detail); // rejected or cancelled: no post button, nothing to set up
     const over = done() || Boolean(stopped);
     $('#p-head').innerHTML = String(headView({ line: headLine(st.rows), action: action(), done: done(), stopped, note: homeDayNote({ day: st.homeDay, choice: st.choice, picked: st.picked, from: st.homeFrom }) }));
@@ -132,7 +134,7 @@ export async function mount(view, route) {
     root.className = PAGE_CLASS; // read: the loading sentence goes, the page is shown
     $('#p-load').innerHTML = '';
     $('#p-top').innerHTML = String(postTopView({ title: st.data.title, lang: st.data.lang, id, make: st.data.madeFromScript, done: doneSteps({ made: Boolean(st.data.renderId), approved: Boolean(st.data.approvalId) }) }));
-    $('#p-preview').innerHTML = String(previewView({ videoUrl: st.data.videoUrl, posterUrl: st.data.posterUrl }));
+    $('#p-preview').innerHTML = String(previewView({ videoUrl: st.data.videoUrl, posterUrl: st.data.posterUrl, at: openAt }));
     wire.afterLoad();
     catchWire.afterLoad();
     fbWire.afterLoad();
@@ -168,7 +170,7 @@ export async function mount(view, route) {
   // ---- Before it goes out: the slip under the caption (details.wire.js) ----
   const slip = createDetailsWire({
     id, view, calls, $, here, state: () => st, set, load: () => load(), may, allow, ended, why, register: leaveGuard.set, signal: stop.signal,
-    captionDirty: () => changed(), took: (pkg) => { set({ typed: captionsOf(pkg) }); drawCaption(); }, changed: () => { if (!slip.dirty()) unsayHeld(); drawHead(); },
+    captionDirty: () => changed(), took: (pkg) => { set({ typed: captionsOf(pkg) }); drawCaption(); }, changed: () => drawHead(),
   });
 
   // ---- data ----
@@ -205,9 +207,14 @@ export async function mount(view, route) {
     timers: { set: (fn, ms) => setTimeout(fn, ms), clear: (id) => clearTimeout(id), now: () => Date.now() },
   });
 
-  const sayHeld = (selector) => { const line = $(selector); if (line) { line.className = 'say bad'; line.textContent = BG.holdPost; } };
+  // What is on the screen is not what would go out: why, or ''.
+  const unsavedWhy = () => (slip.dirty() ? BG.holdPost : changed() ? P.saveCaptionFirst : '');
+  const sayHeld = (selector, why) => { const line = $(selector); if (line) { line.className = 'say bad'; line.textContent = why; } };
   /** Saved or undone: the "save or undo first" lines go. */
-  const unsayHeld = () => ['#p-after-say', '#p-catch-say'].forEach((selector) => { const line = $(selector); if (line?.textContent === BG.holdPost) line.textContent = ''; });
+  const unsayHeld = () => ['#p-after-say', '#p-catch-say'].forEach((selector) => {
+    const line = $(selector);
+    if ((line?.textContent === BG.holdPost && !slip.dirty()) || (line?.textContent === P.saveCaptionFirst && !changed())) line.textContent = '';
+  });
 
   // ---- Where ----
   view.addEventListener('click', (ev) => {
@@ -215,9 +222,9 @@ export async function mount(view, route) {
     if (t && t.dataset.reload !== undefined) return start();
     if (!t || t.disabled || !st.data) return;
     if (!t.dataset.catch) catchWire.leave(); // any other press drops the open "Post it now" question first
-    // What the slip shows is not what would go out now: "Post it now" and "Try again" wait for Save or Undo, and say so beside the button.
-    if ((t.dataset.catch || t.dataset.after) && slip.dirty() && sendsNow({ catchKind: t.dataset.catch, afterKind: t.dataset.after, open: wire.flow.state().action?.kind })) {
-      return sayHeld(t.dataset.catch ? '#p-catch-say' : '#p-after-say');
+    // Unsaved words in the slip or the caption boxes: "Post it now" and "Try again" wait for Save or Undo, and say so beside the button.
+    if ((t.dataset.catch || t.dataset.after) && unsavedWhy() && sendsNow({ catchKind: t.dataset.catch, afterKind: t.dataset.after, open: wire.flow.state().action?.kind })) {
+      return sayHeld(t.dataset.catch ? '#p-catch-say' : '#p-after-say', unsavedWhy());
     }
     if (t.dataset.after) return may(t.dataset.after === 'no' ? 'afterKeep' : 'after') ? wire.onClick(t) : undefined;
     if (t.dataset.pd) return decideWire.onClick(t);
@@ -359,7 +366,7 @@ export async function mount(view, route) {
       saved = await calls.savePackage(id, checked.pkg, st.data.versionId, undefined, st.data.believes);
     } catch (err) {
       if (!here()) return;
-      if (err?.code === 'approval_changed') { await askCaptionAgain(); return; }
+      if (err?.code === 'approval_changed') { await askCaptionAgain(savedTab); return; }
       ended({ capBusy: false, capError: err?.code === 'version_stale' ? C.changedElsewhere : lostReply(err) ? WRITE.unknown : fmt(C.failed, { why: why(err) }) }); drawCaption();
       restore('[data-cap="save"]');
       return;
@@ -384,13 +391,16 @@ export async function mount(view, route) {
   }
 
   /** The OK or the waiting posts changed elsewhere: nothing was saved. The video is read again, his words stay and he is asked with what is true now. */
-  async function askCaptionAgain() {
+  async function askCaptionAgain(tab) {
     const { typed, data } = st;
     let read = true;
     try { await load(); } catch { read = false; }
     if (!here()) return;
-    const warn = read && Boolean(st.data.believes.approvalId);
-    ended({ capBusy: false, capStep: warn ? 'warn' : 'edit', capError: BG.changed, ...(st.data.versionId === data.versionId ? { typed } : {}) });
+    // posted or stopped meanwhile: the caption part is not shown, so the words stand at the top
+    const gone = settled(st.rows, st.data.states, st.data.closed) || Boolean(stoppedLine(st.raw?.detail));
+    const warn = read && !gone && Boolean(st.data.believes.approvalId);
+    // the tab he saved comes back: the question and its "yes" are about that one
+    ended({ tab, capBusy: false, capStep: warn ? 'warn' : 'edit', capError: BG.changed, ...(gone ? { done: '', error: BG.changed } : {}), ...(st.data.versionId === data.versionId ? { typed } : {}) });
     drawCaption(); drawHead();
     if (warn) focusInPlace($('#p-cap [data-hold="cap"]'));
     else restore('[data-cap="save"]');

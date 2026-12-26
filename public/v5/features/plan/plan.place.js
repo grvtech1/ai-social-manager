@@ -3,7 +3,7 @@
 
 export function placeSheet(root) {
   const strip = root.querySelector('.pl-strip');
-  if (!strip) return;
+  if (!strip?.querySelector(':scope > .pl-sheet')) return; // no sheet in the row (beside the prints, or closed)
   const shots = [...strip.querySelectorAll(':scope > .pl-shot')];
   shots.forEach((shot) => shot.classList.remove('after'));
   const open = shots.find((shot) => shot.classList.contains('on'));

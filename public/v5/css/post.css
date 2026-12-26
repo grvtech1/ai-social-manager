@@ -142,7 +142,7 @@
   .post-page { padding: 0 14px 32px; }
   .ptop { grid-template-columns: minmax(0, 1fr); gap: 8px; }
   .steps { flex-wrap: wrap; gap: 6px; }
-  .st.done span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } /* the name stays for a screen reader */
+  .st.done span, .st.next span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } /* only this step is named, so the row stays one line; the names stay for a screen reader */
   .st-link { min-width: 44px; justify-content: center; }
   .st.done::after { width: 8px; }
   .phead { align-items: stretch; }

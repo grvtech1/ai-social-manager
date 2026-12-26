@@ -3,8 +3,12 @@
 // cleared). So before saving an edit of an approved video the screen shows "Changing the caption needs a new OK".
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { captionsOf, withCaption, captionChanged, changeStep, orphanTags } from '../public/v5/features/post/caption.model.js';
+import { captionsOf, withCaption, captionChanged, changeStep, orphanTags, joinCaption } from '../public/v5/features/post/caption.model.js';
 import { captionView } from '../public/v5/features/post/post.view.js';
+import { packageFromIdea } from '../src/scripting/template.js';
+import { validatePackage } from '../src/content/package-schema.js';
+import { getIdea } from '../src/research/ideas.js';
+import { defaultSettings } from '../src/core/settings.js';
 
 const PKG = Object.freeze({
   topic: { title: 'Gemini' },
@@ -139,8 +143,10 @@ test('a save writes the text, a blank line and the tags into the caption, and th
 });
 
 test('the limits count the joined text: 2,200 characters and 30 hashtags, the ones inside the text too', () => {
-  assert.equal(saveIg(PKG, { caption: 'a'.repeat(2190), hashtags: '#abcdefgh' }).error, 'The Instagram caption can be 2200 letters at most.');
-  assert.equal(saveIg(PKG, { caption: 'a'.repeat(2189), hashtags: '#abcdefgh' }).error, '');
+  // text + one line break + the 9 letters of the tag: the blank line is given up before the words are refused
+  assert.equal(saveIg(PKG, { caption: 'a'.repeat(2191), hashtags: '#abcdefgh' }).error, 'The Instagram caption can be 2200 letters at most.');
+  assert.equal(saveIg(PKG, { caption: 'a'.repeat(2190), hashtags: '#abcdefgh' }).pkg.platforms.instagram.caption, `${'a'.repeat(2190)}\n#abcdefgh`);
+  assert.equal(saveIg(PKG, { caption: 'a'.repeat(2189), hashtags: '#abcdefgh' }).pkg.platforms.instagram.caption, `${'a'.repeat(2189)}\n\n#abcdefgh`);
   const inside = Array.from({ length: 20 }, (_, i) => `#in${i}`).join(' ');
   assert.equal(saveIg(PKG, { caption: `Text ${inside} more`, hashtags: Array.from({ length: 11 }, (_, i) => `#t${i}`).join(' ') }).error, 'Use 30 hashtags at most.');
 });
@@ -157,4 +163,27 @@ test('stored tags that are not in the caption get one quiet line with a button; 
   const taken = igOf('Body.\n\n#a', ['#a']);
   assert.deepEqual(orphanTags(taken, { caption: 'Body.', hashtags: '' }), [], 'a tag he takes out of the box now is not "saved here before"');
   assert.doesNotMatch(shown(taken), /saved here before/);
+});
+
+test('a saved 2,200-character caption with one newline before the tags counts 2,200 and can be saved', () => {
+  const caption = `${'a'.repeat(2196)}\n#ai`;
+  assert.equal(caption.length, 2200);
+  const pkg = { ...PKG, platforms: { ...PKG.platforms, instagram: { ...PKG.platforms.instagram, caption, hashtags: ['#ai'] } } };
+  const fields = captionsOf(pkg).instagram;
+  assert.equal(joinCaption(fields.caption, fields.hashtags), caption);
+  const out = withCaption(pkg, 'instagram', fields);
+  assert.equal(out.error, '');
+  assert.equal(out.pkg.platforms.instagram.caption, caption);
+  const edited = withCaption(pkg, 'instagram', { ...fields, caption: `b${fields.caption.slice(1)}` });
+  assert.equal(edited.error, '', 'a small edit of the same length saves too');
+});
+
+test('Hindi hashtags are hashtags: they go to the Hashtags box, are accepted there and pass the package check', () => {
+  const real = packageFromIdea(getIdea('agents-explained'), defaultSettings());
+  const pkg = { ...real, platforms: { ...real.platforms, instagram: { ...real.platforms.instagram, caption: 'Text\n\n#हिंदी #ai', hashtags: ['#ai'] } } };
+  assert.deepEqual(captionsOf(pkg).instagram, { caption: 'Text', hashtags: '#हिंदी #ai' });
+  const out = withCaption(pkg, 'instagram', { caption: 'Text', hashtags: '#हिंदी #ज़रूरी #ai' });
+  assert.equal(out.error, '');
+  assert.equal(validatePackage(out.pkg).ok, true);
+  assert.notEqual(withCaption(pkg, 'instagram', { caption: 'Text', hashtags: '#a-b' }).error, '');
 });

@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createDrafts } from '../public/v5/core/drafts.js';
 import { restoreDrafts, bringBack, forgetPlatform, forgetAll, heldFields } from '../public/v5/features/post/caption-drafts.js';
-import { captionsOf } from '../public/v5/features/post/caption.model.js';
+import { captionsOf, joinCaption } from '../public/v5/features/post/caption.model.js';
 import { captionView } from '../public/v5/features/post/post.view.js';
 import { STRINGS } from '../public/v5/strings/en.js';
 
@@ -138,4 +138,50 @@ test('the notice words are plain English (no emoji, no path, no jargon)', () => 
     assert.match(text, /^[\x20-\x7E]+$/, text);
     assert.doesNotMatch(text, /localStorage|draft|json|token|\//i, text);
   }
+});
+
+// Drafts kept before the Hashtags box existed hold the WHOLE caption in the caption box, typed over the whole saved caption.
+const WHOLE = 'Saved caption\n\n#one #two';
+const posted = (typed) => joinCaption(typed.instagram.caption, typed.instagram.hashtags);
+
+test('an old whole-caption draft comes back split: the tags stand in the Hashtags box and go out once', () => {
+  const { drafts } = setup();
+  drafts.save('c1', 'caption', 'New words\n\n#one #two', WHOLE);
+  const { typed, notice } = restoreDrafts(drafts, 'c1', PKG);
+  assert.equal(typed.instagram.caption, 'New words');
+  assert.equal(typed.instagram.hashtags, '#one #two');
+  assert.equal(posted(typed), 'New words\n\n#one #two');
+  assert.equal(notice.kind, 'restored', 'the saved words are the ones he typed over');
+  assert.equal(posted(restoreDrafts(drafts, 'c1', PKG).typed), 'New words\n\n#one #two', 'and after one more reload');
+});
+
+test('an old draft where he changed or took out the tags keeps his tags', () => {
+  const changed = setup();
+  changed.drafts.save('c1', 'caption', 'Saved caption\n\n#three', WHOLE);
+  assert.equal(posted(restoreDrafts(changed.drafts, 'c1', PKG).typed), 'Saved caption\n\n#three');
+  const gone = setup();
+  gone.drafts.save('c1', 'caption', 'New words', WHOLE);
+  assert.equal(posted(restoreDrafts(gone.drafts, 'c1', PKG).typed), 'New words');
+  const both = setup();
+  both.drafts.save('c1', 'caption', 'New words\n\n#one', WHOLE);
+  both.drafts.save('c1', 'hashtags', '#one #two #four', '#one #two');
+  assert.equal(restoreDrafts(both.drafts, 'c1', PKG).typed.instagram.hashtags, '#one #two #four');
+});
+
+test('an old draft over words that changed since is held split, and "Bring back my typing" gives each tag once', () => {
+  const { drafts } = setup();
+  drafts.save('c1', 'caption', 'New words\n\n#one #two', WHOLE);
+  const { typed, notice } = restoreDrafts(drafts, 'c1', NEWER);
+  assert.equal(notice.kind, 'changed');
+  assert.equal(typed.instagram.caption, 'Edited on the laptop');
+  const back = bringBack(drafts, 'c1', NEWER, typed, notice.held);
+  assert.equal(posted(back), 'New words\n\n#one #two');
+  assert.equal(posted(restoreDrafts(drafts, 'c1', NEWER).typed), 'New words\n\n#one #two');
+});
+
+test('a tag line he typed into the caption box moves to the Hashtags box without losing the tags that were there', () => {
+  const { drafts } = setup();
+  drafts.save('c1', 'caption', 'My words\n\n#three #one', 'Saved caption');
+  const { typed } = restoreDrafts(drafts, 'c1', PKG);
+  assert.deepEqual(typed.instagram, { caption: 'My words', hashtags: '#one #two #three' });
 });

@@ -143,6 +143,7 @@ test('the picture plan: every state, approving once, changing a scene', { skip, 
       assert.equal(await textOf(page, '.pl-dock .btn.y'), label, `${state} button at ${width}`);
       assert.ok((await textOf(page, '.pl-note')).length > 10, `${state} says what is going on`);
       assert.ok(await mainInView(), `${state}: the main button is in view without scrolling at ${width}`);
+      if (width === 390 && state === 'ready') assert.ok(await page.evalJs("document.querySelector('.pl-shot.first .pl-say').getBoundingClientRect().bottom <= document.querySelector('.pl-dock').getBoundingClientRect().top"), 'scene 1 and its words are in sight above the bar');
       await page.guards(width);
       await shot(`state-${state}-${width}`);
     }
@@ -150,14 +151,29 @@ test('the picture plan: every state, approving once, changing a scene', { skip, 
   const nothingStarted = runs();
   assert.equal(nothingStarted, 1, 'only the render the test put there for the "working" state');
 
-  // The chosen scene opens on its own row right under its print; Escape closes it and the focus goes back.
+  // Wide: the check, or the open scene, stands beside the prints with the button under it, and nothing lies on anything.
+  const apart = () => page.evalJs("(() => { const box = (s) => document.querySelector(s).getBoundingClientRect(); return box('.pl-dock').top >= box('.pl-panel').bottom - 1 && box('.pl-side').left >= box('.pl-board').right - 1; })()");
+  for (const width of [1440, 1280]) {
+    await page.size(width);
+    await open(ids.ready);
+    assert.ok(await apart(), `side column at ${width}`);
+    await page.guards(width);
+    await shot(`ready-first-screen-${width}`);
+  }
+
+  // The chosen scene opens beside the prints (wide) or right under its print (phone); Escape closes it and the focus goes back.
   for (const width of [1440, 390]) {
     await page.size(width);
     await open(ids.ready);
     const third = await page.evalJs("document.querySelectorAll('.pl-strip .pl-print')[1].dataset.scene");
     await click(page, `[data-scene="${third}"]`);
     await page.wait("!!document.querySelector('.pl-sheet')");
-    assert.ok(await page.evalJs("document.querySelector('.pl-sheet').getBoundingClientRect().top >= document.querySelector('.pl-strip .pl-shot.on').getBoundingClientRect().bottom"), 'the sheet is under its print');
+    if (width === 390) assert.ok(await page.evalJs("document.querySelector('.pl-sheet').getBoundingClientRect().top >= document.querySelector('.pl-strip .pl-shot.on').getBoundingClientRect().bottom"), 'the sheet is under its print');
+    else {
+      assert.ok(await apart(), 'the button does not lie on the sheet');
+      assert.equal(await page.evalJs('document.activeElement.dataset.plan'), 'close', 'the keyboard goes to the sheet');
+      assert.ok(await mainInView());
+    }
     await page.guards(width);
     await shot(`sheet-card-${width}`);
     await sleep(500);
@@ -185,8 +201,9 @@ test('the picture plan: every state, approving once, changing a scene', { skip, 
   await sleep(500);
   // Typed, not saved, then Approve: no question, the words are asked for first.
   await click(page, '.pl-dock [data-plan="approve"]');
-  await page.wait(`document.querySelector('.pl-said')?.textContent === ${q(fmt(PLAN.tools.unsaved, { n: 2 }))}`);
+  await page.wait(`document.querySelector('.pl-said')?.textContent === ${q(fmt(PLAN.tools.unsaved, { n: 3 }))}`);
   assert.equal(await page.evalJs("!!document.querySelector('[data-plan-ask]')"), false);
+  assert.equal(await page.evalJs('document.activeElement?.dataset.focus'), 'save-words');
   await shot('unsaved-words-1440');
   await sleep(500);
   await click(page, '[data-tool="save"]');

@@ -2,12 +2,12 @@
 // The limits are the package schema's (src/content/package-schema.js); the 500 letters of all tags together are YouTube's own.
 import { STRINGS, fmt } from '../../strings/en.js';
 import { BG } from '../../strings/en.post-details.js';
+import { TAG_LINE } from './caption.model.js';
 import { PLATFORM_ORDER, offeredOf } from './post.model.js';
 
 export const LIMITS = Object.freeze({ tags: 15, tag: 60, tagsTogether: 500, partner: 120, cover: 60, cta: 120, caption: 2200, description: 4900 });
 export const CTA_KINDS = Object.freeze(['follow', 'subscribe', 'comment', 'save', 'share']);
 const PAID = 'Paid partnership: '; // the line src/scripting/platform.js writes into a new package
-const HASHTAG_LINE = /^(#[\p{L}\p{N}_]+\s*)+$/u;
 const LIST = new Intl.ListFormat('en', { style: 'long', type: 'conjunction' });
 const NAMES = STRINGS.post.platform;
 
@@ -95,14 +95,16 @@ export const paidWrong = (pkg, on = EVERY) => {
 
 const tagWords = (n) => (n === 0 ? BG.sum.noTags : n === 1 ? BG.sum.oneTag : fmt(BG.sum.manyTags, { n }));
 
+/** The platforms of `on` that a change still reaches: one that already has the video is not spoken for. */
+export const stillOpen = (on, sent = []) => ({ youtube: on.youtube && !sent.includes('youtube'), meta: on.meta.filter((k) => !sent.includes(k)) });
+
 /** { lines, warnings }: the closed slip, made from the saved values alone. on = platformsOf(). */
 export function summary(pkg, on, sent = []) {
   const s = savedDetails(pkg);
   const facts = aiFacts(pkg);
   // a platform that already has the video was told what it was told: its saved values are not said as if it had them
   const there = [on.youtube && 'youtube', ...on.meta].filter((k) => k && sent.includes(k));
-  const youtube = on.youtube && !there.includes('youtube');
-  const metaKeys = on.meta.filter((k) => !there.includes(k));
+  const { youtube, meta: metaKeys } = stillOpen(on, sent);
   const meta = listNames(metaKeys);
   const { stray } = paidState(pkg, on);
   const lines = [
@@ -135,6 +137,10 @@ const tagsWith = (saved, { added = [], removed = [] }) => {
 
 // ---- the draft: only what differs from the saved value, each with the saved value it was made over (base) ----
 const savedOf = (s, field) => (field === 'paid' ? Boolean(s.partner) : s[field]);
+// what a change was made over: for the paid switch that is the partner it was about, so another name set elsewhere is a question
+const baseOf = (s, field) => (field === 'paid' ? s.partner : s[field]);
+// spaces alone make no difference: that is how the words are saved
+const same = (a, b) => (typeof a === 'string' && typeof b === 'string' ? tidy(a) === tidy(b) : a === b);
 const BASED = Object.freeze(['yt', 'meta', 'paid', 'partner', 'cover', 'ctaText', 'ctaKind']);
 const PAID_FIELDS = Object.freeze(['paid', 'partner']);
 const without = (object, keys) => Object.fromEntries(Object.entries(object).filter(([k]) => !keys.includes(k)));
@@ -147,20 +153,24 @@ export function drafted(pkg, { draft = {}, base = {} }, patch = {}) {
     if (field === 'tags') return [field, tagDraft(s.tags, tagsWith(s.tags, value))];
     return [field, value];
   });
+  const named = entries.some(([field, value]) => field === 'partner' && value && !same(value, s.partner));
   const kept = entries.filter(([field, value]) => {
     if (field === 'tags') return value.added.length + value.removed.length > 0;
-    return field === 'writeLine' ? value && paidWrong(pkg) : value !== savedOf(s, field);
+    if (field === 'writeLine') return value && paidWrong(pkg);
+    // "no" is kept beside a typed name, which would mean "yes" by itself (values)
+    if (field === 'paid' && !value && named) return true;
+    return !same(value, savedOf(s, field));
   });
   return {
     draft: Object.fromEntries(kept),
-    base: Object.fromEntries(kept.filter(([f]) => BASED.includes(f)).map(([f]) => [f, Object.hasOwn(base, f) ? base[f] : savedOf(s, f)])),
+    base: Object.fromEntries(kept.filter(([f]) => BASED.includes(f)).map(([f]) => [f, Object.hasOwn(base, f) ? base[f] : baseOf(s, f)])),
   };
 }
 
 /** The fields he changed whose saved value moved since: 'yt', 'meta', 'partner' (the switch and the name), 'cover', 'ctaText', 'ctaKind'. */
 export function conflicts(pkg, { draft = {}, base = {} }) {
   const s = savedDetails(pkg);
-  const moved = BASED.filter((f) => Object.hasOwn(draft, f) && Object.hasOwn(base, f) && base[f] !== savedOf(s, f) && draft[f] !== savedOf(s, f));
+  const moved = BASED.filter((f) => Object.hasOwn(draft, f) && Object.hasOwn(base, f) && !same(base[f], baseOf(s, f)) && !same(draft[f], savedOf(s, f)));
   return Object.freeze([...new Set(moved.map((f) => (PAID_FIELDS.includes(f) ? 'partner' : f)))]);
 }
 
@@ -168,7 +178,7 @@ export function conflicts(pkg, { draft = {}, base = {} }) {
 export function keepMine(pkg, { draft, base }, field) {
   const s = savedDetails(pkg);
   const mine = fieldsOf(field).filter((f) => Object.hasOwn(draft, f));
-  return { draft, base: { ...base, ...Object.fromEntries(mine.map((f) => [f, savedOf(s, f)])) } };
+  return { draft, base: { ...base, ...Object.fromEntries(mine.map((f) => [f, baseOf(s, f)])) } };
 }
 
 /** He takes the saved value: his change of that field is dropped. */
@@ -182,7 +192,7 @@ export function values(pkg, draft = {}) {
     yt: forced && s.yt ? true : draft.yt ?? s.yt,
     meta: forced && s.meta ? true : draft.meta ?? s.meta,
     tags: draft.tags ? tagsWith(s.tags, draft.tags) : s.tags,
-    paid: draft.paid ?? Boolean(s.partner),
+    paid: draft.paid ?? (Boolean(draft.partner) || Boolean(s.partner)), // a typed name means paid, unless he said no
     partner: draft.partner ?? s.partner,
     cover: draft.cover ?? s.cover,
     ctaText: draft.ctaText ?? s.ctaText,
@@ -241,7 +251,7 @@ function withPaidLine(text, name) {
     if (!name) return String(text);
     const body = String(text).trimEnd().split('\n');
     const last = body.at(-1).trim();
-    if (!HASHTAG_LINE.test(last)) return [...body, '', `${PAID}${name}`].join('\n');
+    if (!TAG_LINE.test(last)) return [...body, '', `${PAID}${name}`].join('\n');
     const head = body.slice(0, -1).join('\n').trimEnd();
     return [head, `${PAID}${name}`, last].filter(Boolean).join('\n\n');
   }

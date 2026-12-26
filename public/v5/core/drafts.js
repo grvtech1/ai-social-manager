@@ -1,6 +1,6 @@
 // App v5 W1.4 "Never lose typing": unsaved typing kept in the browser (localStorage) until it is saved, one key per video + field:
 //   asm.v5.draft.<contentId>.<field>  ->  { text, base, at }   (base = hash of the saved text he typed over, at = ms)
-// Only script line text, caption text, the Make "What the clip shows" text (shot-<lineId>), one picture-post slide's text (slide-<n>-<key>) and the picture post's undo history can be kept: any other field name is refused, so no token, password or key can land here.
+// Only script line text, caption text, the numbers typed on Results for one check-in (numbers-<label>), the Make "What the clip shows" text (shot-<lineId>), one picture-post slide's text (slide-<n>-<key>) and the picture post's undo history can be kept: any other field name is refused, so no token, password or key can land here.
 // A draft expires after 7 days (dropped when read, and by sweep). Every storage call is guarded: a full or switched-off storage never
 // breaks typing, it only means nothing is kept. Storage and clock are handed in, so this runs under node --test.
 export const DRAFT_PREFIX = 'asm.v5.draft.';
@@ -8,7 +8,7 @@ export const DRAFT_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const MAX_TEXT = 6000; // the longest field is the YouTube description (4900)
 const MAX_HISTORY = 120_000; // a picture post's undo history (up to 20 whole documents), kept so a reload keeps it
 const ID = /^[\w-]{1,80}$/;
-const FIELD = /^(?:caption|hashtags|title|description|history|slide-\d-[A-Za-z]{1,24}|line-[\w-]{1,60}|shot-[\w-]{1,60})$/;
+const FIELD = /^(?:caption|hashtags|title|description|history|numbers-\d{1,4}h|slide-\d-[A-Za-z]{1,24}|line-[\w-]{1,60}|shot-[\w-]{1,60})$/;
 
 /** A short fingerprint (FNV-1a) of the saved text: tells "the saved text changed" without keeping a second copy of it. */
 export function hashOf(text) {
@@ -67,15 +67,25 @@ export function createDrafts({ storage, now = Date.now, ttlMs = DRAFT_TTL_MS }) 
     if (key && storage) remove(key);
   }
 
+  const draftKeys = () => guarded(() => Array.from({ length: storage.length }, (_, i) => storage.key(i)), [])
+    .filter((k) => typeof k === 'string' && k.startsWith(DRAFT_PREFIX));
+
+  /** Drops the drafts of the fields that match `of` unless `keep(contentId, field)` says they are still wanted. */
+  function prune(of, keep) {
+    if (!storage) return;
+    for (const key of draftKeys()) {
+      const [contentId, field] = key.slice(DRAFT_PREFIX.length).split('.');
+      if (of.test(field) && !keep(contentId, field)) remove(key);
+    }
+  }
+
   /** Drops every expired or unreadable draft; other keys are not touched. Returns how many were removed. */
   function sweep() {
     if (!storage) return 0;
-    const keys = guarded(() => Array.from({ length: storage.length }, (_, i) => storage.key(i)), []);
-    const stale = keys.filter((k) => typeof k === 'string' && k.startsWith(DRAFT_PREFIX)
-      && (() => { const v = parse(guarded(() => storage.getItem(k), null)); return !v || expired(v); })());
+    const stale = draftKeys().filter((k) => { const v = parse(guarded(() => storage.getItem(k), null)); return !v || expired(v); });
     stale.forEach(remove);
     return stale.length;
   }
 
-  return Object.freeze({ save, read, clear, sweep });
+  return Object.freeze({ save, read, clear, prune, sweep });
 }

@@ -31,14 +31,25 @@ export function checkView(first) {
   return html`<section class="pl-check" aria-labelledby="pl-check-h"><h3 id="pl-check-h">${PLAN.first.title}</h3><ul>${first.checks.map((c) => html`<li class="${c.ok ? 'ok' : 'look'}"><span class="pl-what">${c.label}</span><span class="pl-mk">${c.status}</span>${c.fix ? html`<span class="pl-fix">${c.fix}</span>` : null}</li>`)}</ul>${first.notes.map((n) => html`<p class="pl-fix">${n}</p>`)}<p class="pl-advice">${first.advice}</p></section>`;
 }
 
+const printOpts = (ui, s) => ({ open: ui.open === s.id, lang: ui.lang, busy: ui.busy });
+const openSheet = (model, ui, s) => (s && ui.open === s.id ? sheetView(s, { lang: ui.lang, tools: toolsView(s, model, ui) }) : null);
+const restView = (rest, ui, sheet) => (rest.length ? html`<section class="pl-rest" aria-labelledby="pl-rest-h"><h3 id="pl-rest-h">${W.others}</h3><ol class="pl-strip">${rest.map((s) => html`${sceneView(s, printOpts(ui, s))}${sheet(s)}`)}</ol></section>` : null);
+
+/** One column (narrow): the check under scene 1, and the open scene's sheet right after its own print. */
 function boardView(model, ui) {
-  const opts = (s) => ({ open: ui.open === s.id, lang: ui.lang, busy: ui.busy });
-  const sheet = (s) => (ui.open === s.id ? sheetView(s, { lang: ui.lang, tools: toolsView(s, model, ui) }) : null);
   const [first, ...rest] = model.scenes;
   if (!first) return null;
-  const firstSheet = sheet(first);
-  return html`<div class="pl-open"><ol class="pl-one">${sceneView(first, { ...opts(first), first: true })}</ol>${checkView(model.first)}${firstSheet ? html`<ol class="pl-one wide">${firstSheet}</ol>` : null}</div>
-${rest.length ? html`<section class="pl-rest" aria-labelledby="pl-rest-h"><h3 id="pl-rest-h">${W.others}</h3><ol class="pl-strip">${rest.map((s) => html`${sceneView(s, opts(s))}${sheet(s)}`)}</ol></section>` : null}`;
+  const firstSheet = openSheet(model, ui, first);
+  return html`<div class="pl-open"><ol class="pl-one">${sceneView(first, { ...printOpts(ui, first), first: true })}</ol>${checkView(model.first)}${firstSheet ? html`<ol class="pl-one wide">${firstSheet}</ol>` : null}</div>
+${restView(rest, ui, (s) => openSheet(model, ui, s))}`;
+}
+
+/** Two columns (wide): every print on the left; on the right the check or the open scene, with the main button under it. */
+function deskView(model, ui) {
+  const [first, ...rest] = model.scenes;
+  const open = openSheet(model, ui, model.scenes.find((s) => s.id === ui.open));
+  return html`<div class="pl-main">${headView(model, ui)}<div class="pl-board"><ol class="pl-one">${sceneView(first, { ...printOpts(ui, first), first: true })}</ol>${restView(rest, ui, () => null)}</div></div>
+<aside class="pl-side"><div class="pl-panel">${open ? html`<ol class="pl-one">${open}</ol>` : checkView(model.first)}</div>${dockView(model, ui)}</aside>`;
 }
 
 /** True when a yes on the main button starts something, so the line above it says what. */
@@ -64,9 +75,10 @@ function dockView(model, ui) {
 }
 
 /**
- * The page under the top line. ui = { id, lang, open (scene id), ask ({ kind: 'approve'|'again'|'out', busy }, the open
+ * The page under the top line. ui = { id, lang, wide (two columns), open (scene id), ask ({ kind: 'approve'|'again'|'out', busy }, the open
  * question), busy, said ({ tone, text } of the last answer), drafts (scene id -> typed card words) }.
  */
 export function planBodyView(model, ui) {
+  if (ui.wide && model.scenes.length) return html`<div class="pl-body pl-two" data-state="${model.state}">${deskView(model, ui)}</div>`;
   return html`<div class="pl-body" data-state="${model.state}">${headView(model, ui)}${boardView(model, ui)}${dockView(model, ui)}</div>`;
 }

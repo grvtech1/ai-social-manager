@@ -333,3 +333,62 @@ test('which presses would post now: "Post it now" and "Try again", at the button
   assert.equal(sendsNow({ afterKind: 'no', open: 'tryAgain' }), false);
   assert.equal(sendsNow({}), false);
 });
+
+const partnered = (name, extra = {}) => {
+  const pkg = REAL();
+  const line = name ? `\n\nPaid partnership: ${name}` : '';
+  const { youtube, instagram } = pkg.platforms;
+  return { ...pkg, ...extra, disclosures: { ...pkg.disclosures, sponsorship: name || null }, platforms: { ...pkg.platforms, youtube: { ...youtube, description: `About it.${line}` }, instagram: { ...instagram, caption: `Words.${line}` } } };
+};
+
+test('a typed partner name keeps paid on when paid was switched off elsewhere: both values are shown, "Keep mine" saves his', () => {
+  const made = drafted(partnered('Oldco'), {}, { partner: 'Mineco' });
+  const now = partnered('');
+  const after = drafted(now, made);
+  assert.equal(values(now, after.draft).paid, true);
+  assert.deepEqual(conflicts(now, after), ['partner']);
+  const kept = keepMine(now, after, 'partner');
+  assert.deepEqual(conflicts(now, kept), []);
+  assert.deepEqual(changes(now, kept.draft), ['partner']);
+  assert.equal(buildPackage(now, kept.draft).pkg.disclosures.sponsorship, 'Mineco');
+  const theirs = useSaved(after, 'partner');
+  assert.equal(values(now, theirs.draft).paid, false);
+});
+
+test('the paid switch still turns off after he typed a name on an unpaid video', () => {
+  const pkg = partnered('');
+  const on = drafted(pkg, {}, { paid: true });
+  const named = drafted(pkg, on, { partner: 'Mineco' });
+  const off = drafted(pkg, named, { paid: false });
+  assert.equal(values(pkg, off.draft).paid, false);
+  assert.deepEqual(changes(pkg, off.draft), []);
+  assert.equal(values(pkg, drafted(pkg, off, { paid: true }).draft).partner, 'Mineco', 'his typing is still there');
+});
+
+test('switching paid off asks before it removes a partner he never saw', () => {
+  const off = drafted(partnered('Oldco'), {}, { paid: false });
+  const now = partnered('Newco');
+  const after = drafted(now, off);
+  assert.deepEqual(conflicts(now, after), ['partner']);
+  assert.deepEqual(conflicts(now, keepMine(now, after, 'partner')), []);
+  assert.equal(buildPackage(now, keepMine(now, after, 'partner').draft).pkg.disclosures.sponsorship, null);
+  assert.equal(values(now, useSaved(after, 'partner').draft).partner, 'Newco');
+  assert.deepEqual(conflicts(partnered('Oldco'), off), [], 'the same partner as he saw: no question');
+});
+
+test('a trailing space is not a change made somewhere else: cover words, last line and partner that are now saved are no draft', () => {
+  const before = partnered('Oldco');
+  const typed = drafted(before, {}, { cover: 'New words ', ctaText: ' Follow for more ', partner: 'Mineco ' });
+  const saved = partnered('Mineco', { cover: { ...before.cover, text: 'New words' }, cta: { ...before.cta, text: 'Follow for more' } });
+  assert.deepEqual(conflicts(saved, typed), []);
+  assert.deepEqual(drafted(saved, typed), { draft: {}, base: {} });
+});
+
+test('the paid line goes before a last line of hashtags with commas or Hindi letters, not after it', () => {
+  for (const tags of ['#ai, #tools', '#हिंदी #ai']) {
+    const pkg = partnered('');
+    const from = { ...pkg, platforms: { ...pkg.platforms, instagram: { ...pkg.platforms.instagram, caption: `Words.\n\n${tags}` } } };
+    const { pkg: out } = buildPackage(from, { paid: true, partner: 'Acme' });
+    assert.equal(out.platforms.instagram.caption, `Words.\n\nPaid partnership: Acme\n\n${tags}`);
+  }
+});
