@@ -10,18 +10,20 @@ import { sentenceText } from '../edit/transcript-sentences.js';
 import { invalid } from '../core/errors.js';
 import { nowIso, truncate } from '../core/util.js';
 import { RECORDING_PROVIDER, isRecordingOrigin } from './recording-origin.js';
+import { POINT_LIMITS, RECORDING_LIMITS } from './package-schema.js';
+import { autoCue } from './delivery.js';
 
 export { RECORDING_PROVIDER, isRecordingOrigin };
 export const MIN_SCENES = 3;
 export const MAX_SCENES = 10;
-// A point's narration holds at most 400 characters (package-schema.js); points aim at about this much.
-const NARRATION_MAX = 400;
+// Points aim at about this many characters and keep to 400 where the talk fits that way; a long talk may fill a point to
+// the recording limit (package-schema.js).
 const NARRATION_AIM = 300;
-// Lines a take plan holds (package-schema.js takePlan.lines and lineChoices).
-const MAX_LINES = 200;
+// Lines a take plan of his recording holds (package-schema.js).
+const MAX_LINES = RECORDING_LIMITS.lines;
 const HOOK_ANGLES = ['outcome', 'question', 'contrast'];
 const HOOK_MAX = 120;
-const TOO_LONG = `This recording is too long for one video: it can have at most ${MAX_LINES} sentences, in ${MAX_SCENES} parts of up to ${NARRATION_MAX} characters`;
+const TOO_LONG = `This recording is too long for one video: it can have at most ${MAX_LINES} sentences, in ${MAX_SCENES} parts of up to ${RECORDING_LIMITS.narration} characters`;
 const ROLE_LAST = 'takeaway';
 
 const roleAt = (i, n) => (i === 0 ? 'hook' : i === n - 1 ? ROLE_LAST : 'explanation');
@@ -84,20 +86,32 @@ export function placeholderPackage({ title, language = 'hinglish', settings }) {
   };
 }
 
-/** At least `MIN_SCENES` sentences: the longest one (2 words or more) cut in two at its middle word, until there are. */
+const sizeOf = (s) => s.lastWord - s.firstWord + 1;
+
+/** A sentence of 2 words or more cut in two at its middle word. */
+function halves(s, words) {
+  if (!s || sizeOf(s) < 2) throw invalid('This recording is too short: say at least three words');
+  const mid = s.firstWord + Math.floor(sizeOf(s) / 2) - 1;
+  const half = (a, b) => ({ ...s, firstWord: a, lastWord: b, start: words[a].start, end: words[b].end, text: sentenceText(words, a, b) });
+  return [half(s.firstWord, mid), half(mid + 1, s.lastWord)];
+}
+
+const longest = (sentences) => sentences.reduce((best, s) => (!best || sizeOf(s) > sizeOf(best) ? s : best), null);
+
+/** At least `MIN_SCENES` sentences: the longest one cut in two, until there are. */
 function enoughSentences(sentences, words) {
   if (sentences.length >= MIN_SCENES) return sentences;
-  const sizes = sentences.map((s) => s.lastWord - s.firstWord + 1);
-  const k = sizes.indexOf(Math.max(0, ...sizes));
-  if (k < 0 || sizes[k] < 2) throw invalid('This recording is too short: say at least three words');
-  const s = sentences[k];
-  const mid = s.firstWord + Math.floor(sizes[k] / 2) - 1;
-  const half = (a, b) => ({ firstWord: a, lastWord: b, start: words[a].start, end: words[b].end, text: sentenceText(words, a, b) });
-  return enoughSentences([...sentences.slice(0, k), half(s.firstWord, mid), half(mid + 1, s.lastWord), ...sentences.slice(k + 1)], words);
+  const long = longest(sentences);
+  return enoughSentences(sentences.flatMap((s) => (s === long ? halves(s, words) : [s])), words);
 }
 
 const narrationOf = (group) => group.map((s) => s.text).join(' ');
-const tooLong = (groups) => groups.some((g) => narrationOf(g).length > NARRATION_MAX);
+/** Whether a group may be one point: its narration, and the delivery cue written for it, are within the limits. */
+const fits = (group, limits) => {
+  const narration = narrationOf(group);
+  return narration.length <= limits.narration && autoCue(narration).length <= limits.cue;
+};
+const tooLong = (groups, limits) => groups.some((g) => !fits(g, limits));
 const splitAt = (sentences, cuts) => [0, ...cuts, sentences.length].slice(1).map((end, i, ends) => sentences.slice(i ? ends[i - 1] : 0, end));
 
 /** Sentences in groups cut at the longest pauses (index i = a cut before sentence i). */
@@ -108,24 +122,28 @@ function byPauses(sentences, n) {
 }
 
 /** Sentences packed in order, each group as full as a narration holds (the fewest groups). */
-function packed(sentences) {
+function packed(sentences, limits) {
   return sentences.reduce((groups, s) => {
     const last = groups.at(-1);
-    return last && narrationOf([...last, s]).length <= NARRATION_MAX ? [...groups.slice(0, -1), [...last, s]] : [...groups, [s]];
+    return last && fits([...last, s], limits) ? [...groups.slice(0, -1), [...last, s]] : [...groups, [s]];
   }, []);
 }
 
-/** 3 to 10 groups of sentences, cut at his longest pauses, each a narration short enough. */
-function groupsOf(sentences) {
+/**
+ * 3 to 10 groups of sentences, cut at his longest pauses, each a narration short enough: within 400 letters where the
+ * talk fits that way, else within the longer recording limit.
+ */
+function groupsOf(sentences, limits = POINT_LIMITS) {
   const chars = narrationOf(sentences).length;
   const aim = Math.min(MAX_SCENES, sentences.length, Math.max(MIN_SCENES, Math.ceil(chars / NARRATION_AIM)));
   for (let n = aim; n <= Math.min(MAX_SCENES, sentences.length); n += 1) {
     const groups = byPauses(sentences, n);
-    if (!tooLong(groups)) return groups;
+    if (!tooLong(groups, limits)) return groups;
   }
-  const fallback = packed(sentences);
-  if (fallback.length > MAX_SCENES) throw invalid(TOO_LONG);
-  return atLeast(fallback, MIN_SCENES);
+  const fallback = packed(sentences, limits);
+  if (fallback.length <= MAX_SCENES && !tooLong(fallback, limits)) return atLeast(fallback, MIN_SCENES);
+  if (limits === RECORDING_LIMITS) throw invalid(TOO_LONG);
+  return groupsOf(sentences, RECORDING_LIMITS);
 }
 
 /** Groups split (the one with the most sentences, at its longest pause) until there are `n`: never longer than before. */
@@ -134,6 +152,10 @@ function atLeast(groups, n) {
   const k = groups.reduce((best, g, i) => (g.length > groups[best].length ? i : best), 0);
   if (groups[k].length < 2) return groups;
   return atLeast([...groups.slice(0, k), ...byPauses(groups[k], 2), ...groups.slice(k + 1)], n);
+}
+
+function checkFound(lost) {
+  if (lost.length) throw invalid(`${lost.length === 1 ? 'A sentence' : `${lost.length} sentences`} could not be found in your recording ("${truncate(lost[0].text, 80)}"): transcribe it again`);
 }
 
 /**
@@ -149,13 +171,124 @@ export function packageFromRecording(pkg, { takeId, words, sentences }) {
   if (lines.length !== all.length) throw invalid('The lines of this recording could not be read: transcribe it again');
   const lineChoices = lines.map((l, i) => ({ lineId: l.id, takeId, start: all[i].start, end: Math.max(all[i].end, all[i].start + 0.01) }));
   const plan = storyPlan({ scenes, takes: [{ id: takeId, words, exclude: [] }], choices: lineChoices });
-  const lost = plan.lines.filter((l) => l.status !== 'kept');
-  if (lost.length) throw invalid(`${lost.length === 1 ? 'A sentence' : `${lost.length} sentences`} could not be found in your recording ("${truncate(lost[0].text, 80)}"): transcribe it again`);
+  checkFound(plan.lines.filter((l) => l.status !== 'kept'));
   return {
     ...pkg,
     hooks: hooksOf(all[0].text),
     recommendedHook: 0,
     scenes,
     takePlan: { ...plan, lineChoices },
+  };
+}
+
+// ---- The first edit: every sentence of all takes (src/edit/first-edit.js) ----
+
+export const BY_RULES = 'first edit: simple rules';
+export const BY_MODEL = 'first edit: simple rules and the free AI';
+/** Whether a take plan is a first edit: every line pinned to where he said it, with what was cut and asked. */
+export const isFirstEdit = (plan) => [BY_RULES, BY_MODEL].includes(plan?.by);
+const TAKE_CLOCK_GAP = 100_000; // s: two takes never share a time, so a new take reads as the longest pause
+const MAX_FACTS = 20;
+
+/**
+ * At least MIN_SCENES lines that are neither out nor asked, one for each point: the longest asked lines lose their
+ * mark first (they stay in either way), then the longest line is cut in two.
+ */
+function enoughLines(lines, wordsOf) {
+  const stay = lines.filter((l) => l.state === 'in');
+  if (stay.length >= MIN_SCENES) return lines;
+  const asked = longest(lines.filter((l) => l.state === 'ask'));
+  if (asked) return enoughLines(lines.map((l) => (l === asked ? { ...l, state: 'in', why: null, like: null, facts: [] } : l)), wordsOf);
+  const long = longest(stay);
+  const split = (l) => halves(l, wordsOf.get(l.takeId)).map((half, i) => (i ? { ...half, key: `${l.key}+` } : half));
+  return enoughLines(lines.flatMap((l) => (l === long ? split(l) : [l])), wordsOf);
+}
+
+/**
+ * Lines in groups no point cut may split: each line that stays with what follows it that is out or asked (the first
+ * one also with what comes before it). Each unit reads as one sentence for the cuts between points.
+ */
+function unitsOf(lines, takes) {
+  const clock = new Map(takes.map((t, i) => [t.id, i * TAKE_CLOCK_GAP]));
+  const starts = lines.flatMap((l, i) => (l.state === 'in' ? [i] : []));
+  return starts.map((at, k) => {
+    const own = lines.slice(k ? at : 0, starts[k + 1] ?? lines.length);
+    const [first, last] = [own[0], own.at(-1)];
+    return { text: narrationOf(own), head: lines[at].text, lines: own, start: clock.get(first.takeId) + first.start, end: clock.get(last.takeId) + last.end };
+  });
+}
+
+/** The reason an asked line carries, the line the model points at and the facts said only there. */
+function markOf(line, lineId, idOf) {
+  const like = idOf.get(line.like);
+  return {
+    lineId,
+    ask: line.why === 'broke' ? 'side' : line.why,
+    ...(like ? { like } : {}),
+    ...(line.facts.length ? { facts: line.facts.slice(0, MAX_FACTS).map((f) => truncate(f, 60)) } : {}),
+  };
+}
+
+/** Why a line left by itself, and the staying line that says it again (a filler says nothing). */
+function cutOf(line, lineId, idOf) {
+  const like = idOf.get(line.like);
+  return { lineId, why: line.why, ...(like ? { like } : {}) };
+}
+
+/** The tellings of one thing as [{ lineId, takeId, firstWord, lastWord }]: groups are places in the first edit. */
+const tellingsOf = (groups, lines, idOf) => groups.map((g) => g.map((key) => {
+  const line = lines.find((l) => l.key === key);
+  return { lineId: idOf.get(key), takeId: line.takeId, firstWord: line.firstWord, lastWord: line.lastWord };
+}));
+
+function pointsOf(pkg, lines, takes) {
+  const groups = groupsOf(unitsOf(lines, takes));
+  const scenes = groups.map((g, i) => sceneOf(i, groups.length, narrationOf(g), i === 0 ? pkg.topic?.title ?? 'Your recording' : g[0].head));
+  return { scenes, ordered: groups.flatMap((g) => g.flatMap((u) => u.lines)) };
+}
+
+/** The edit's lines laid out in points; throws TOO_LONG when one video cannot hold them. */
+function laidOut(pkg, takes, edit) {
+  const all = enoughLines(edit.lines.map((l, key) => ({ ...l, key })), new Map(takes.map((t) => [t.id, t.words])));
+  if (all.length > MAX_LINES) throw invalid(TOO_LONG);
+  return { all, ...pointsOf(pkg, all, takes) };
+}
+
+export const isTooLong = (err) => err?.message === TOO_LONG;
+
+/** Whether one video holds this first edit of these takes. */
+export function fitsOneVideo(pkg, { takes, edit }) {
+  try {
+    laidOut(pkg, takes, edit);
+    return true;
+  } catch (err) {
+    if (isTooLong(err)) return false;
+    throw err;
+  }
+}
+
+/**
+ * The package with every sentence of all his takes as its script: { takes: [{ id, words: [{ text, start, end }] }],
+ * edit: firstEdit() of those takes }. A sentence that is out is a line dropped, with its reason (takePlan.cuts); an
+ * asked one is kept with a mark (takePlan.marks); tellings of one thing are listed (takePlan.tellings). A new package; nothing given is changed.
+ */
+export function packageFromTakes(pkg, { takes, edit }) {
+  const { all, scenes, ordered } = laidOut(pkg, takes, edit);
+  const script = scriptLines({ scenes });
+  if (script.length !== ordered.length) throw invalid('The lines of this recording could not be read: transcribe it again');
+  const idOf = new Map(ordered.map((l, i) => [l.key, script[i].id]));
+  const lineChoices = ordered.map((l, i) => ({ lineId: script[i].id, takeId: l.takeId, start: l.start, end: Math.max(l.end, l.start + 0.01) }));
+  const decisions = Object.fromEntries(ordered.flatMap((l, i) => (l.state === 'out' ? [[script[i].id, 'drop']] : [])));
+  const plan = storyPlan({ scenes, takes: takes.map((t) => ({ id: t.id, words: t.words, exclude: [] })), decisions, choices: lineChoices });
+  checkFound(plan.lines.filter((l) => l.status !== 'kept' && !decisions[l.id]));
+  const marks = ordered.flatMap((l, i) => (l.state === 'ask' ? [markOf(l, script[i].id, idOf)] : []));
+  const cuts = ordered.flatMap((l, i) => (l.state === 'out' ? [cutOf(l, script[i].id, idOf)] : []));
+  const tellings = tellingsOf(edit.groups, all, idOf);
+  return {
+    ...pkg,
+    hooks: hooksOf(ordered.find((l) => l.state !== 'out').text),
+    recommendedHook: 0,
+    scenes,
+    takePlan: { ...plan, by: edit.answered ? BY_MODEL : BY_RULES, lineChoices, ...(marks.length ? { marks } : {}), ...(cuts.length ? { cuts } : {}), ...(tellings.length ? { tellings } : {}) },
   };
 }

@@ -7,7 +7,7 @@
 // A stored voice or an animated video is saved but no render is queued (it would stop or be skipped): the answer has `waitingFor`.
 import { AppError, conflict, invalid, notFound } from '../core/errors.js';
 import { assertOpen } from '../looks/apply-service.js';
-import { isRecordingOrigin } from './recording-origin.js';
+import { CHANGE_IN_EDIT, isRecordingOrigin } from './recording-origin.js';
 import { addVersion, currentVersion, getItem } from './store.js';
 import { saveAndRender } from './presenter-actions.js';
 import { lineVoiceKind, storedVoiceMatches } from './line-edit-voice.js';
@@ -17,7 +17,6 @@ import { cuesOf, followedLineWords, cuesBlockEdits } from './caption-follow.js';
 
 const LINE_ID = /^[a-z0-9-]{1,12}$/;
 const NOTE = 'One line changed by hand';
-const RECORDING = 'This video uses your recording. Change it in Edit.';
 const FINISHED = 'This video was brought in as a finished file. Make changes in the original project.'; // as the Review panel says it (en.remake.js imported)
 const WORDS_ERROR = Object.freeze({ short: 'Write a few words.', hidden: 'These words hold a hidden character. Remove it and try again.', long: `Use ${WORDS_MAX} letters at most.` });
 
@@ -47,10 +46,10 @@ function lineIndex(pkg, lineId) {
 function assertEditable(db, settings, contentId, version) {
   const { package: pkg } = version;
   if (getItem(db, contentId).state === 'cancelled') throw refuse('cancelled', 'This video was cancelled.');
-  if (isRecordingOrigin(pkg)) throw conflict(RECORDING);
+  if (isRecordingOrigin(pkg)) throw conflict(CHANGE_IN_EDIT);
   const kind = lineVoiceKind(db, settings, contentId, pkg, version);
   if (kind === 'baked') throw conflict(FINISHED); // an app render would replace the finished picture and sound
-  if (kind === 'own') throw conflict(RECORDING);
+  if (kind === 'own') throw conflict(CHANGE_IN_EDIT);
   if (cuesBlockEdits(pkg)) throw conflict('Reset custom caption timings before changing the words of a line', 'Do this in Edit.');
   return kind;
 }

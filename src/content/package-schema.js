@@ -4,6 +4,12 @@ import { z } from 'zod';
 import { RANGE_SPEEDS } from '../edit/speed-ranges.js';
 import { MIX_RANGE } from '../media/mix-range.js';
 import { answerRefSchema, hookChoiceSchema } from './hook-answer.js';
+import { isRecordingOrigin } from './recording-origin.js';
+
+// What one point may say, in letters, and how many lines and pieces a take plan holds. A video made from his recording
+// keeps a long talk whole; every other video keeps the shorter limits (validatePackage).
+export const POINT_LIMITS = Object.freeze({ narration: 400, cue: 700, lines: 200, pieces: 120 });
+export const RECORDING_LIMITS = Object.freeze({ narration: 1600, cue: 2400, lines: 400, pieces: 400 });
 
 export const CLAIM_TYPES = ['confirmed_fact', 'vendor_claim', 'demonstrated_result', 'prediction', 'rumor', 'advice'];
 export const MEDIA_LABELS = ['Real screen recording', 'Real screenshot', 'Illustration', 'AI-generated illustration'];
@@ -245,7 +251,7 @@ export const takePlanSchema = z.object({
   pauseScales: z.object({ face: z.number().min(0.6).max(1.4).optional(), broll: z.number().min(0.6).max(1.4).optional() }).strict().optional(),
   // Editor decisions belong to this package, never to an original take's asset metadata.
   takeExcludes: z.array(z.object({ takeId: text(60), ranges: z.array(z.object({ from: z.number().min(0).max(36000), to: z.number().min(0).max(36000) }).strict().refine(r => r.to > r.from, 'An exclusion must end after it starts')).max(100) }).strict()).max(30).optional(),
-  lineChoices: z.array(z.object({ lineId: text(60), takeId: text(60), start: z.number().min(0).max(36000), end: z.number().min(0).max(36000) }).strict().refine(r => r.end > r.start, 'A line choice must end after it starts')).max(200).optional(),
+  lineChoices: z.array(z.object({ lineId: text(60), takeId: text(60), start: z.number().min(0).max(36000), end: z.number().min(0).max(36000) }).strict().refine(r => r.end > r.start, 'A line choice must end after it starts')).max(RECORDING_LIMITS.lines).optional(),
   // P1C: single words he cut inside kept lines (indices in the take's saved words, and their times on its transcript clock).
   // The join cuts them out of the pieces AFTER the line finder (src/edit/word-cuts.js), so a cut word never hides its line.
   wordCuts: z.array(z.object({ takeId: text(60), ranges: z.array(wordRangeSchema).min(1).max(100) }).strict()).min(1).max(30).optional(),
@@ -253,8 +259,14 @@ export const takePlanSchema = z.object({
   // join plays each at its own speed instead of the pace (src/edit/speed-ranges.js); no two of one take overlap.
   speedRanges: z.array(z.object({ takeId: text(60), firstWord: wordIndex, lastWord: wordIndex, from: z.number().min(0).max(36000), to: z.number().min(0).max(36000), speed: rangeSpeed }).strict()
     .refine(r => r.lastWord >= r.firstWord && r.to > r.from, 'A speed range must end after it starts')).min(1).max(MAX_SPEED_RANGES).optional(),
-  lines: z.array(storyLineSchema).max(200).optional(),
-  pieces: z.array(z.object({ takeId: z.string().max(60), start: z.number().min(0), end: z.number().min(0), lineIds: z.array(z.string().max(60)).max(100), cutouts: z.array(cutoutSchema).max(30) })).max(120).optional(),
+  lines: z.array(storyLineSchema).max(RECORDING_LIMITS.lines).optional(),
+  // The first edit (recording-package.js packageFromTakes): the lines it asks him about, and the tellings of one thing.
+  // `kept`: he was asked and keeps the line, so it is not asked again.
+  marks: z.array(z.object({ lineId: text(60), ask: z.enum(['again', 'side', 'fact']), like: text(60).optional(), facts: z.array(z.string().max(60)).max(20).optional(), kept: z.literal(true).optional() }).strict()).max(RECORDING_LIMITS.lines).optional(),
+  // The lines the first edit cut by itself: why, and the staying line that says it again.
+  cuts: z.array(z.object({ lineId: text(60), why: z.enum(['again', 'broke', 'filler']), like: text(60).optional() }).strict()).max(RECORDING_LIMITS.lines).optional(),
+  tellings: z.array(z.array(z.object({ lineId: text(60), takeId: text(60), firstWord: wordIndex, lastWord: wordIndex }).strict()).min(2).max(RECORDING_LIMITS.lines)).max(RECORDING_LIMITS.lines / 2).optional(),
+  pieces: z.array(z.object({ takeId: z.string().max(60), start: z.number().min(0), end: z.number().min(0), lineIds: z.array(z.string().max(60)).max(100), cutouts: z.array(cutoutSchema).max(30) })).max(RECORDING_LIMITS.pieces).optional(),
   leftOut: z.array(z.object({ lineId: z.string().max(60), takeId: z.string().max(60), start: z.number().min(0), end: z.number().min(0), why: z.string().max(60) })).max(200).optional(),
   points: z.array(z.object({
     sceneId: z.string().max(40),
@@ -315,7 +327,7 @@ export const beatSchema = z.object({
 export const sceneSchema = z.object({
   id: z.string().regex(/^[a-z0-9-]{1,12}$/),
   role: z.enum(['hook', 'context', 'demo', 'explanation', 'takeaway', 'cta']),
-  narration: text(400),
+  narration: text(RECORDING_LIMITS.narration),
   visual: visualSchema,
   claimIds: z.array(z.string().max(12)).max(5).default([]),
   broll: brollSchema.optional(),
@@ -332,7 +344,7 @@ export const sceneSchema = z.object({
   // How to say it (shown in the teleprompter, never on screen): `cue` is the narration marked
   // with / (short pause), // (long pause) and *stressed words*; energy, pace and tone set the line.
   delivery: z.object({
-    cue: z.string().trim().max(700).optional(),
+    cue: z.string().trim().max(RECORDING_LIMITS.cue).optional(),
     energy: z.enum(['intense', 'high', 'normal', 'calm']).optional(),
     pace: z.enum(['fast', 'normal', 'slow']).optional(),
     tone: z.string().trim().max(40).optional(),
@@ -587,13 +599,24 @@ export const packageSchema = z.object({
   })).max(40).optional(),
 });
 
+/** What is longer than a video not made from his recording may have (the schema itself holds the recording limits). */
+function overLong({ scenes, takePlan }) {
+  const texts = scenes.flatMap((s, i) => [['narration', s.narration, POINT_LIMITS.narration], ['delivery.cue', s.delivery?.cue, POINT_LIMITS.cue]]
+    .filter(([, value, max]) => (value?.length ?? 0) > max)
+    .map(([key, , max]) => ({ path: `scenes.${i}.${key}`, message: `Too big: expected string to have <=${max} characters` })));
+  const lists = [['lines', POINT_LIMITS.lines], ['lineChoices', POINT_LIMITS.lines], ['pieces', POINT_LIMITS.pieces]]
+    .filter(([key, max]) => (takePlan?.[key]?.length ?? 0) > max)
+    .map(([key, max]) => ({ path: `takePlan.${key}`, message: `Too big: expected array to have <=${max} items` }));
+  return [...texts, ...lists];
+}
+
 export function validatePackage(pkg) {
   const parsed = packageSchema.safeParse(pkg);
   if (!parsed.success) {
     return { ok: false, issues: parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })) };
   }
   const p = parsed.data;
-  const issues = [];
+  const issues = isRecordingOrigin(p) ? [] : overLong(p);
   const sourceIds = new Set(p.sources.map((s) => s.id));
   const claimIds = new Set(p.claims.map((c) => c.id));
   for (const c of p.claims) {

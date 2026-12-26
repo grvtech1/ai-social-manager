@@ -51,6 +51,13 @@ function allText(pkg) {
   ].join('\n');
 }
 
+/** Point 1 as the video opens: a line of his recording that is left out is in the script but does not play. */
+function openingOf(pkg, scene) {
+  const lines = (pkg.takePlan?.lines ?? []).filter((l) => l.sceneId === scene.id);
+  if (!lines.some((l) => l.status === 'dropped')) return scene.narration;
+  return lines.filter((l) => l.status !== 'dropped').map((l) => l.text).join(' ');
+}
+
 export function contentChecks(pkg, { settings, evidence = [], now = new Date() }) {
   const out = [];
   const v = validatePackage(pkg);
@@ -128,7 +135,7 @@ export function contentChecks(pkg, { settings, evidence = [], now = new Date() }
   const hook = pkg.hooks[pkg.recommendedHook].text;
   const first = pkg.scenes[0];
   // Scene 1 opens with the hook; it may go on with the open loop ("at the end, the fix…").
-  if (first.role !== 'hook' || !first.narration.trim().startsWith(hook.trim())) {
+  if (first.role !== 'hook' || !openingOf(pkg, first).trim().startsWith(hook.trim())) {
     out.push(check('hook.matches', 'Craft', 'Hook opens the video', 'fail', 'Scene 1 narration does not start with the recommended hook.', 'Make scene 1 the chosen hook.'));
   } else {
     const n = hook.match(/\b(two|three|four|five|six|2|3|4|5|6)\b/i)?.[1]?.toLowerCase();

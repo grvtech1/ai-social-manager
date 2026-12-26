@@ -21,6 +21,24 @@ export function tokensOf(text) {
 }
 
 /**
+ * `make` asked once per word: a talk has a few hundred different words, compared millions of times (every script line
+ * against every take's words).
+ */
+export function once(make) {
+  const seen = new Map();
+  return (t) => {
+    let value = seen.get(t);
+    if (value === undefined) {
+      if (seen.size > WORDS_MAX) seen.clear();
+      value = make(t);
+      seen.set(t, value);
+    }
+    return value;
+  };
+}
+const WORDS_MAX = 50_000;
+
+/**
  * An English word as a Hindi-mode transcript spells it, the way it sounds (20 Oct 2026: "features" came back
  * "pheechars", "comment" "kament", "official" "aaphishli", and those lines were taken for unsaid): -tion/-sion is
  * "shan", -ture is "char", "ea" is a long i, ci/ti before a vowel is "sh", c before e/i/y is s, any other c is k (the
@@ -35,21 +53,19 @@ function asSaid(t) {
  * Long vowels and doubled letters folded, and the letters Hinglish writes two ways made one: "jhoothi" -> "jhuthi",
  * "accha" -> "acha", "wo" (script) = "vo" (romanised वो), "zyada" = "jyada"; English spelled as it sounds (asSaid).
  */
-function fold(t) {
-  return asSaid(t.replace(/aa/g, 'a').replace(/ee/g, 'i').replace(/oo/g, 'u').replace(/ou/g, 'u').replace(/ow(?![aeiou])/g, 'o').replace(/w/g, 'v').replace(/z/g, 'j').replace(/ph/g, 'f')
-    .replace(/([a-z])\1+/g, '$1'));
-}
+const fold = once((t) => asSaid(t.replace(/aa/g, 'a').replace(/ee/g, 'i').replace(/oo/g, 'u').replace(/ou/g, 'u').replace(/ow(?![aeiou])/g, 'o').replace(/w/g, 'v').replace(/z/g, 'j').replace(/ph/g, 'f')
+  .replace(/([a-z])\1+/g, '$1')));
 
 /**
  * The sound skeleton of a word: its first sound (any vowel the same: "event" and "ivent", "official" and "aphishal"),
  * then its consonants, with the letters Hinglish spells two ways made one (ph/f, z/j, w/v, q/k, sh/s, chh/ch/c) and
  * aspiration dropped (kh/k, th/t, bh/b ...).
  */
-export function skeleton(t) {
+export const skeleton = once((t) => {
   const s = fold(t).replace(/chh|ch/g, 'c').replace(/ph/g, 'f').replace(/sh/g, 's').replace(/z/g, 'j').replace(/w/g, 'v').replace(/q/g, 'k').replace(/ck/g, 'k')
     .replace(/([bcdgjkpt])h/g, '$1');
   return (/[aeiou]/.test(s[0]) ? 'a' : s[0]) + s.slice(1).replace(/[aeiouy]/g, '');
-}
+});
 
 function levenshtein(a, b) {
   const prev = Array.from({ length: b.length + 1 }, (_, j) => j);
@@ -73,16 +89,21 @@ export function tokenSim(a, b) {
   if (!a || !b) return 0;
   if (a === b) return 1;
   // The same pair comes up again and again (every line against every take, every round): measured once.
-  const key = `${a}|${b}`;
-  const known = SIMS.get(key);
+  const known = SIMS.get(a)?.get(b);
   if (known !== undefined) return known;
-  if (SIMS.size > SIMS_MAX) SIMS.clear();
+  if (held >= SIMS_MAX) {
+    SIMS.clear();
+    held = 0;
+  }
   const sim = measureSim(a, b);
-  SIMS.set(key, sim);
+  if (!SIMS.has(a)) SIMS.set(a, new Map());
+  SIMS.get(a).set(b, sim);
+  held += 1;
   return sim;
 }
 
-const SIMS = new Map();
+const SIMS = new Map(); // a word → (the other word → how alike)
+let held = 0;
 const SIMS_MAX = 400_000;
 
 function measureSim(a, b) {

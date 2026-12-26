@@ -119,17 +119,17 @@ test('60 sentences make at most 10 points and at most 200 lines, each point unde
 });
 
 test('a recording too long for 10 points is refused in plain words', () => {
-  const list = Array.from({ length: 120 }, (_, i) => [varied(i, 12), 0.8]);
+  const list = Array.from({ length: 190 }, (_, i) => [varied(i, 17), 0.8]); // over 10 points of 1,600 letters
   const words = spoken(list);
-  assert.equal(fromWords(words).length, 120);
+  assert.equal(fromWords(words).length, 190);
   assert.throws(() => packageFromRecording(placeholder(), { takeId: TAKE, words, sentences: fromWords(words) }), (e) => e.status === 422 && /too long/i.test(e.message) && /10 parts/.test(e.message));
 });
 
-test('more than 200 sentences is refused with the real limit', () => {
-  const list = Array.from({ length: 201 }, (_, i) => [varied(i, 3), 0.8]);
+test('more than 400 sentences is refused with the real limit', () => {
+  const list = Array.from({ length: 401 }, (_, i) => [varied(i, 3), 0.8]);
   const words = spoken(list);
-  assert.equal(fromWords(words).length, 201);
-  assert.throws(() => packageFromRecording(placeholder(), { takeId: TAKE, words, sentences: fromWords(words) }), (e) => e.status === 422 && /200 sentences/.test(e.message));
+  assert.equal(fromWords(words).length, 401);
+  assert.throws(() => packageFromRecording(placeholder(), { takeId: TAKE, words, sentences: fromWords(words) }), (e) => e.status === 422 && /400 sentences/.test(e.message));
 });
 
 test('a first sentence over 120 characters: the hook is cut at a word, with no "…", and passes the QC hook check', () => {
@@ -171,4 +171,14 @@ test('inputs are never changed and the result is a new object', () => {
   const pkg = packageFromRecording(base, { takeId: TAKE, words: FIXTURE_WORDS, sentences });
   assert.notEqual(pkg, base);
   assert.equal(JSON.stringify([base, sentences, FIXTURE_WORDS]), before);
+});
+
+test('a recording with six sentences of one small word is not refused: each is found where it was said', () => {
+  const others = ['dukaan ka invoice nikalta', 'grahak ko paisa milta', 'subah printer saaf karo', 'agle hafte phir milenge', 'naya stock aa gaya', 'phone par message bhejo'];
+  const words = spoken(others.flatMap((sentence) => [['lekin.', 1.5], [`${sentence}.`, 1.5]]));
+  const pkg = packageFromRecording(placeholder(), { takeId: TAKE, words, sentences: fromWords(words) });
+  const alone = pkg.takePlan.lines.filter((l) => l.text === 'lekin.');
+  assert.equal(alone.length, 6);
+  assert.ok(pkg.takePlan.lines.every((l) => l.status === 'kept'));
+  assert.deepEqual(alone.map((l) => l.start), words.filter((w) => w.text === 'lekin.').map((w) => w.start));
 });

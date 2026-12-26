@@ -1,7 +1,8 @@
 // Pure, validated editor commands. A gesture changes a draft only: no queue, disk or network work.
 import { z } from 'zod';
-import { decideLine, savedCheck } from './story-plan.js';
-import { INSERT_LOOKS, captionCueInput, effectNameSchema, effectParamsSchema, packageSchema, validatePackage } from './package-schema.js';
+import { decideLine, rememberKept, savedCheck, settleMarks } from './story-plan.js';
+import { INSERT_LOOKS, RECORDING_LIMITS, captionCueInput, effectNameSchema, effectParamsSchema, packageSchema, validatePackage } from './package-schema.js';
+import { isRecordingOrigin } from './recording-origin.js';
 import { anchorSaved, assertCuesFollow, captionNotices, followDuplicate, followLineTake, followRemoved, followSplit, settleCues } from './caption-follow.js';
 import { applyWordCut } from './edit-words.js';
 import { assertNoInsertOnLine, clearInsert, setInsert } from './edit-inserts.js';
@@ -22,6 +23,8 @@ const sid = z.string().min(1).max(60);
 const number = z.number().finite();
 /** The highest word index an editor command may name. */
 export const MAX_WORD_INDEX = 12000;
+// How long a point of this package may be: the proposal core reads it here (it imports only the editor's schemas).
+export { RECORDING_LIMITS, isRecordingOrigin };
 const wordIndex = z.number().int().min(0).max(MAX_WORD_INDEX);
 const range = z.object({ from: number.min(0).max(36000), to: number.min(0).max(36000) }).strict().refine(r => r.to > r.from, 'An excluded range ends after it starts');
 const settings = packageSchema.shape.editSettings.unwrap().shape;
@@ -35,6 +38,8 @@ export const editorCommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('point.duplicate'), sceneId: sid }).strict(),
   z.object({ type: z.literal('scene.clip'), sceneId: sid, clipStart: number.min(0).max(3600), clipEnd: number.min(0).max(3600).optional() }).strict(),
   z.object({ type: z.literal('line.decision'), lineId: sid, decision: z.enum(['drop', 'leave']).nullable() }).strict(),
+  // The same for many lines at once: one step, one Undo (the first edit's "Cut them").
+  z.object({ type: z.literal('lines.decision'), lineIds: z.array(sid).min(1).max(200), decision: z.literal('drop').nullable() }).strict(),
   z.object({ type: z.literal('take.switch'), sceneId: sid, takeId: sid, start: number.min(0), end: number.min(0) }).strict(),
   z.object({ type: z.literal('line.take'), lineId: sid, takeId: sid, firstWord: z.number().int().min(0).max(12000), lastWord: z.number().int().min(0).max(12000) }).strict(),
   z.object({ type: z.literal('take.exclude'), takeId: sid, ranges: z.array(range).max(100).optional(), firstWord: z.number().int().min(0).max(12000).optional(), lastWord: z.number().int().min(0).max(12000).optional() }).strict(),
@@ -88,6 +93,17 @@ export function checkedPackage(pkg) {
 }
 /** What the draft tells him about the package: its edit notes and the sentences of the captions to check. */
 const noticesOf=(pkg)=>[...(pkg.editNotes??[]).map(n=>n.message),...captionNotices(pkg)];
+/** One line of `lines.decision`: the checks of `line.decision`; a refusal names the line. */
+function decideNamed(pkg, takePlan, lineId, decision) {
+  try {
+    if (decision) assertNoInsertOnLine(pkg, lineId);
+    return decideLine(takePlan, lineId, decision);
+  } catch (err) {
+    const line = takePlan.lines?.find((l) => l.id === lineId);
+    throw line ? invalid(`"${line.text.slice(0, 60)}": ${err.message}`) : err;
+  }
+}
+
 export function createEditProject(pkg) { const value=checkedPackage(structuredClone(pkg)); const notices=noticesOf(value); return {package:value,...(notices.length?{notices}:{})}; }
 export function parseEditorCommand(command) {
   const parsed = editorCommandSchema.safeParse(command);
@@ -185,8 +201,13 @@ export function applyEditorCommand(project, input, context = {}) {
     }
     case 'line.decision':
       if (command.decision) assertNoInsertOnLine(pkg, command.lineId);
-      pkg.takePlan = decideLine(plan(pkg), command.lineId, command.decision);
+      pkg.takePlan = rememberKept(decideLine(plan(pkg), command.lineId, command.decision), [command.lineId], command.decision);
       break;
+    case 'lines.decision': {
+      const decided = command.lineIds.reduce((takePlan, lineId) => decideNamed(pkg, takePlan, lineId, command.decision), plan(pkg));
+      pkg.takePlan = rememberKept(decided, command.lineIds, command.decision);
+      break;
+    }
     case 'take.switch': {
       const p = plan(pkg);
       const target = p.points.find(x => x.sceneId === command.sceneId);
@@ -446,7 +467,7 @@ export function applyEditorCommand(project, input, context = {}) {
   }
   settleCues(project.package, pkg);
   settleEffects(project.package, pkg);
-  next.package = checkedPackage(pkg);
+  next.package = checkedPackage(settleMarks(project.package, pkg));
   const notices = noticesOf(next.package);
   if(notices.length)next.notices=notices;
   else delete next.notices;

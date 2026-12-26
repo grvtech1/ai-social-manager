@@ -6,7 +6,11 @@ const ENGLISH = 'one two three four five six seven eight nine ten eleven twelve 
 const ENGLISH_TENS = 'twenty thirty forty fifty sixty seventy eighty ninety'.split(' ');
 
 /** One spelling per word: long vowels, doubled letters and "chh" made short ("pachchees", "pacchis" -> "pachis"). */
-const spell = (t) => t.replace(/aa/g, 'a').replace(/ee/g, 'i').replace(/oo/g, 'u').replace(/([a-z])\1+/g, '$1').replace(/chh/g, 'ch').replace(/(?:ch)+/g, 'ch').replace(/w/g, 'v').replace(/z/g, 'j');
+const SPELT = new Map(); // a word -> its one spelling (no import here: this file is also served to the browser)
+const spell = (t) => {
+  if (!SPELT.has(t)) SPELT.set(t, t.replace(/aa/g, 'a').replace(/ee/g, 'i').replace(/oo/g, 'u').replace(/([a-z])\1+/g, '$1').replace(/chh/g, 'ch').replace(/(?:ch)+/g, 'ch').replace(/w/g, 'v').replace(/z/g, 'j'));
+  return SPELT.get(t);
+};
 
 const WORDS = new Map([
   ...HINDI.map((w, i) => [w, i + 1]), ['chah', 6], ['cha', 6], ['das', 10], ['jero', 0], ['shunya', 0], ['dedh', 1.5], ['dhai', 2.5], // hinglish-ok: number words he says, not UI text

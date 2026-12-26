@@ -420,6 +420,7 @@
     "speed": 1,
     "pauseScale": 1,
     "fromRecorder": true,
+    "firstEdit": "newest",
     "proposals": false,
     "pacingHints": false
   },

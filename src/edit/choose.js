@@ -18,6 +18,11 @@ const ELIGIBLE = 0.6; // a telling holding less of the line is not used
 const FULL = 0.9; // a telling holding this much of the line, its last word too, is a full one
 const MERGE_GAP = 3.0; // s: two lines this close in one take, in order, stay one piece
 const FALSE_START_WINDOW = 8; // s: a partial telling this soon before a fuller one is a false start
+// What a take plan holds (src/content/package-schema.js takePlan): pieces, lines and cut-outs in one piece, parts left out.
+const MAX_PIECES = 120;
+const MAX_PIECE_LINES = 100;
+const MAX_PIECE_CUTOUTS = 30;
+const MAX_LEFT_OUT = 200;
 // A line said in his own order ("abhi official pricing features" for "Pricing aur features abhi official", 20 Oct 2026):
 // the in-order match misses the words he moved. When no telling holds enough of the line in order, a telling's stretch
 // (OTHER_ORDER_WORDS either side, within OTHER_ORDER_SECONDS) is matched in any order; this much of the line makes it usable.
@@ -201,13 +206,27 @@ function byItsPlace(line, prev, next, words, marked) {
  * drop: ids of lines he left out although a take holds them — never chosen ('dropped', with where its best telling
  * is, to play it), so a piece around one is cut in two and its words are never joined.
  */
+/**
+ * The tellings of a line pinned to a place, with the one at that place: the search stops at the first 4 places its words
+ * are said, and a small word said alone ("और" after a pause) has more. None inside the pin: its words alone are searched.
+ */
+function atItsPlace(found, line, take, pin) {
+  if (pin?.takeId !== take.id || found.some((t) => t.start >= pin.start - 0.001 && t.end <= pin.end + 0.001)) return found;
+  const at = take.words.findIndex((w) => w.s >= pin.start - 0.001);
+  if (at < 0) return found;
+  const moved = (w) => w + at;
+  const there = findTellings(line.tokens, take.words.slice(at).filter((w) => w.e <= pin.end + 0.001), { minCoverage: 0.3, max: 1 });
+  return [...found, ...there.map((t) => ({ ...t, i0: moved(t.i0), i1: moved(t.i1), pairs: t.pairs.map(([l, w]) => [l, moved(w)]), inserted: t.inserted.map(moved), misheard: t.misheard.map(moved) }))];
+}
+
 export function chooseStory(lines, takes, { drop = new Set(), leave = new Set(), choices = [] } = {}) {
   const wordsOf = new Map(takes.map((t) => [t.id, t.words]));
   const excluded = (take, s, e) => (take.exclude ?? []).some((x) => s < x.to && e > x.from);
   const marked = new Map(takes.map((t) => [t.id, markedOf(t)]));
   // Every telling of every line, with its score; a later telling of a line in the same take ranks as a retake.
   // Down to 30 % of the line: such a part is never used (ELIGIBLE), but it shows a false start for what it is.
-  const found = lines.map((line) => takes.flatMap((take) => findTellings(line.tokens, take.words, { minCoverage: 0.3 }).map((t) => ({ ...t, take: take.id }))));
+  const selected = new Map(choices.map((choice) => [choice.lineId,choice]));
+  const found = lines.map((line) => takes.flatMap((take) => atItsPlace(findTellings(line.tokens, take.words, { minCoverage: 0.3 }), line, take, selected.get(line.id)).map((t) => ({ ...t, take: take.id }))));
   // Whose words are whose: a telling is never run on into the words of another one.
   const holders = new Map(takes.map((take) => [take.id, new Map()]));
   for (const t of found.flat()) if (t.coverage >= ELIGIBLE) for (let w = t.i0; w <= t.i1; w += 1) holders.get(t.take).set(w, [...(holders.get(t.take).get(w) ?? []), t]);
@@ -224,7 +243,6 @@ export function chooseStory(lines, takes, { drop = new Set(), leave = new Set(),
     return tellings.map((t) => ({ ...t, score: scoreOf(t, line, wordsOf.get(t.take)), change: t.coverage >= ELIGIBLE ? changeIn(t, line, wordsOf.get(t.take)) : null }));
   });
   const usable = candidates.map((c) => c.filter((t) => t.coverage >= ELIGIBLE));
-  const selected = new Map(choices.map((choice) => [choice.lineId,choice]));
   const eligible = usable.map((c, i) => {
     if (drop.has(lines[i].id)) return [];
     const choice = selected.get(lines[i].id);
@@ -306,8 +324,11 @@ export function chooseStory(lines, takes, { drop = new Set(), leave = new Set(),
   };
   const planLines = lines.map((line, i) => {
     const t = chosen[i];
-    // His drop: where the line was said best stays known (to play it, and to put it back).
-    const best = drop.has(line.id) ? [...usable[i]].sort((a, b) => b.score - a.score)[0] : null;
+    // His drop: where the line was said best stays known (to play it, and to put it back). A line pinned to where it was
+    // said stays known there, also when the same words were said better elsewhere.
+    const pin = selected.get(line.id);
+    const pinned = (t) => Number(Boolean(pin) && t.take === pin.takeId && t.start >= pin.start - 0.001 && t.end <= pin.end + 0.001);
+    const best = drop.has(line.id) ? [...usable[i]].sort((a, b) => pinned(b) - pinned(a) || b.score - a.score)[0] : null;
     if (best) return { id: line.id, sceneId: line.sceneId, text: line.text, status: 'dropped', take: best.take, start: best.start, end: best.end, coverage: best.coverage, why: 'left out by you' };
     if (!t) {
       // Half the line or more said somewhere is worth naming; a word or two in common is chance.
@@ -332,9 +353,9 @@ export function chooseStory(lines, takes, { drop = new Set(), leave = new Set(),
   });
   // Pieces: chosen tellings that follow each other in one take; what lies between or inside them that is not the
   // script (a sentence he added, a slip) is cut out.
-  const pieces = [];
-  chosen.forEach((t, i) => {
-    if (!t) return;
+  const holds = (p) => p.lineIds.length <= MAX_PIECE_LINES && withMarkedCut(p, wordsOf.get(p.take), marked.get(p.take)).cutouts.length <= MAX_PIECE_CUTOUTS;
+  const piecesAcross = (gap) => chosen.reduce((pieces, t, i) => {
+    if (!t) return pieces;
     const words = wordsOf.get(t.take);
     const last = pieces[pieces.length - 1];
     const prevChosen = i > 0 ? chosen[i - 1] : null;
@@ -342,7 +363,7 @@ export function chooseStory(lines, takes, { drop = new Set(), leave = new Set(),
       const alt = altOf(run, t, words);
       return { start: words[run[0]].s, end: words[run[run.length - 1]].e, text: run.map((w) => words[w].t).join(' '), why: 'a slip', ...(alt ? { alt } : {}) };
     });
-    if (last && prevChosen && last.take === t.take && t.start >= last.end - 0.05 && t.start - last.end <= MERGE_GAP) {
+    if (last && prevChosen && last.take === t.take && t.start >= last.end - 0.05 && t.start - last.end <= gap) {
       // Words between two lines are added words, except where a line's own end or start was not heard: words that
       // close may be those, misheard (as many as the line is missing there).
       // A line kept by its place has no matched word: all of it counts as unheard, so nothing beside it is cut.
@@ -352,11 +373,14 @@ export function chooseStory(lines, takes, { drop = new Set(), leave = new Set(),
       // (More words missing than there are between: they may all be the lines' own, misheard; nothing is cut.)
       const between = all.slice(Math.max(0, prevMissing), Math.max(0, all.length - Math.max(0, nextMissing)));
       const added = between.length >= 2 || between.some((w) => FILLERS.has(w.t)) ? [{ start: between[0].s, end: between[between.length - 1].e, text: between.map((w) => w.t).join(' '), why: 'not in the script' }] : [];
-      pieces[pieces.length - 1] = { ...last, end: t.end, lineIds: [...last.lineIds, lines[i].id], cutouts: [...last.cutouts, ...added, ...cutouts] };
-    } else {
-      pieces.push({ take: t.take, start: t.start, end: t.end, lineIds: [lines[i].id], cutouts });
+      const joined = { ...last, end: t.end, lineIds: [...last.lineIds, lines[i].id], cutouts: [...last.cutouts, ...added, ...cutouts] };
+      if (holds(joined)) return [...pieces.slice(0, -1), joined];
     }
-  });
+    return [...pieces, { take: t.take, start: t.start, end: t.end, lineIds: [lines[i].id], cutouts }];
+  }, []);
+  // More long pauses than a plan has pieces for: lines in order are then joined across them (the cut shortens a pause).
+  const near = piecesAcross(MERGE_GAP);
+  const pieces = near.length > MAX_PIECES ? piecesAcross(Infinity) : near;
   const cutPieces = pieces.map((p) => withMarkedCut(p, wordsOf.get(p.take), marked.get(p.take)));
   // One word between two lines stays in the video ("free hai | nahi | aaj hi try karo"): then it was added, not cut.
   const plays = (take, { start, end }) => cutPieces.some((p) => p.take === take && p.start <= start && p.end >= end && !p.cutouts.some((c) => c.start <= start && c.end >= end));
@@ -367,7 +391,7 @@ export function chooseStory(lines, takes, { drop = new Set(), leave = new Set(),
     if (before?.take === l.take && before.check?.start === start) return Object.fromEntries(Object.entries(l).filter(([k]) => k !== 'check'));
     return { ...l, check: plays(l.take, { start, end }) ? { ...check, kind: 'added' } : check };
   });
-  return { lines: noted, leftOut, pieces: cutPieces };
+  return { lines: noted, leftOut: leftOut.slice(0, MAX_LEFT_OUT), pieces: cutPieces };
 }
 
 /** chooseStory for takes given as transcripts: [{ id, words: [{ text, start, end }], exclude? }] (the app's saved words). */
