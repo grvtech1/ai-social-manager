@@ -1,9 +1,12 @@
 // Local editor routes. The central router supplies the same laptop-only mutation/CSRF checks as Studio.
 import { ok, readJson } from './http.js';
-import { applyEditorDraft, commandEditorDraft, editorTakeWords, getEditorDraft, getEditorHistoryItem, prepareEditorCommand, redoEditorDraft, resetEditorDraft, restoreEditorVersion, undoEditorDraft } from '../content/edit-drafts.js';
+import { applyEditorDraft, commandEditorDraft, commandsEditorDraft, editorTakeWords, getEditorDraft, getEditorHistoryItem, prepareEditorCommand, redoEditorDraft, resetEditorDraft, restoreEditorVersion, undoEditorDraft } from '../content/edit-drafts.js';
 import { invalid } from '../core/errors.js';
 import { assertEnabled } from '../content/edit-propose/job.js';
 import { forScreen } from '../content/caption-anchor-context.js';
+
+// What a screen that shows several takes as one sends together: one change in each take it covers.
+const TOGETHER = /^(words\.cut|line\.decision|insert\.(set|clear)|effect\.(set|move|clear)|speed\.range)$/;
 
 function bodyShape(body, keys) {
   if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).some(k => !keys.includes(k))) throw invalid('The editor request has unknown fields');
@@ -20,6 +23,12 @@ export function registerEditor(router,ctx) {
     const b=bodyShape(await readJson(req,256*1024),['rev','command']);
     const prepared=await prepareEditorCommand(db,id,b.command);
     ok(res,forScreen(db,id,commandEditorDraft(db,id,b.rev,b.command,prepared)));
+  });
+  // All or nothing, one history entry, one Undo.
+  router.post('/api/content/:id/editor/commands',async(req,res,{id}) => {
+    const b=bodyShape(await readJson(req,256*1024),['rev','commands']);
+    if (!Array.isArray(b.commands) || !b.commands.every(c => TOGETHER.test(c?.type))) throw invalid('Only cuts, inserts, effects and speeds can be sent together');
+    ok(res,forScreen(db,id,commandsEditorDraft(db,id,{commands:b.commands,by:'owner',expectedRev:b.rev},{kind:'roll'})));
   });
   for (const [route,fn] of [['undo',undoEditorDraft],['redo',redoEditorDraft],['reset',resetEditorDraft]]) {
     router.post(`/api/content/:id/editor/${route}`,async(req,res,{id}) => {
