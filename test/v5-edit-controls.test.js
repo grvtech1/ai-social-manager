@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { mixOf, mixCommand, levelText, focusTarget, placeOf, placeCommand, soundOn, MIX_STEPS } from '../public/v5/features/edit/controls.model.js';
 import { soundView, placeView } from '../public/v5/features/edit/controls.view.js';
 import { captionStyle } from '../public/v5/features/edit/cap.model.js';
+import { captionSpot } from '../public/v5/features/edit/cap.sample.js';
 import { captionsPanel } from '../public/v5/features/edit/cap.view.js';
 import { soundPanel } from '../public/v5/features/edit/sound.view.js';
 import { screenState } from '../public/v5/features/edit/edit.data.js';
@@ -95,7 +96,7 @@ test('placeView: Auto / Top / Middle / Bottom as pressed buttons, with the alway
 
 test('the Sound panel holds the three levels, the Captions panel the caption place', () => {
   assert.match(String(soundPanel({ mix: { voice: 2, music: 0, sfx: 0 }, on: { music: true, sfx: true } })), /data-mix="voice-down"[\s\S]*data-mix="music-up"[\s\S]*data-mix="sfx-up"/);
-  const captions = String(captionsPanel({ look: captionStyle({}, SETTINGS), place: 'top', rows: [], sample: { words: [{ text: 'Do' }, { text: 'more' }] } }));
+  const captions = String(captionsPanel({ look: captionStyle({}, SETTINGS), place: 'top', rows: [], sample: { words: [{ text: 'Do' }, { text: 'more' }], spot: captionSpot({}, SETTINGS) } }));
   assert.match(captions, /data-place="top" aria-pressed="true"/);
   assert.doesNotMatch(captions, /data-mix/);
 });

@@ -41,7 +41,13 @@
 
 /* ---- the Captions panel ---- */
 #e-cs:empty { display: none; }
+/* the title and Close stay at the top (under the tape) while the panel scrolls; the line under them comes with the first scroll */
+.cs-panel { isolation: isolate; container-type: scroll-state; scroll-padding-top: 68px; }
+.cs-panel > .fxp-head { position: sticky; z-index: 2; top: -14px; margin: -14px -14px -8px; padding: 14px 14px 8px; border-bottom: 1px solid transparent; background: var(--card); }
+@container scroll-state(scrollable: top) { .cs-panel > .fxp-head { border-bottom-color: var(--ink); } }
 .cs-panel .caps, .cs-panel .emix { margin-top: 0; }
+.cs-panel .caps { display: grid; gap: 5px; }
+.cs-panel :is(.fxp-ops, .fxp-c) + .fxp-help { margin-top: 5px; }
 .cs-panel .caps p, .cs-panel .emix > p:first-child { color: var(--ink); font-weight: 900; }
 .cs-panel .emix > p:first-child { padding-bottom: 3px; border-bottom: 1px solid var(--line); }
 .cs-panel .caps .seg { flex-wrap: wrap; gap: 0; padding: 0; background: none; } /* the same paper buttons as Size above it */

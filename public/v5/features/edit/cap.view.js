@@ -33,9 +33,9 @@ export function captionsLine(look, place) {
   return [look.moving ? CS.movingLine : CS.looks[look.look], CS.placeLine[place], size].filter(Boolean).join(', ');
 }
 
-const looksView = (look, { words, still, measure }) => html`<div class="cap-looks" role="group" aria-label="${CS.lookTitle}">${Object.entries(LOOK_STYLES).map(([key, style]) => {
+const looksView = (look, sample) => html`<div class="cap-looks" role="group" aria-label="${CS.lookTitle}">${Object.entries(LOOK_STYLES).map(([key, style]) => {
   const on = look.look === key && !look.moving;
-  return html`<button type="button" class="cap-look" data-cap="${key}" aria-pressed="${on ? 'true' : 'false'}">${sampleView({ words, look: { ...look, style }, still, measure })}<span class="nm">${CS.looks[key]}</span></button>`;
+  return html`<button type="button" class="cap-look" data-cap="${key}" aria-pressed="${on ? 'true' : 'false'}">${sampleView({ ...sample, look: { ...look, style } })}<span class="nm">${CS.looks[key]}</span></button>`;
 })}</div>`;
 
 const changedView = (rows) => {
@@ -46,7 +46,7 @@ const changedView = (rows) => {
 
 const unusedView = (unused) => (unused.length ? html`<h3 class="fxp-pack">${CS.unusedTitle}</h3><p class="fxp-help">${CS.unusedWhy}</p><ul class="cap-list">${unused.map((u) => html`<li><span>${u.text || CS.slipHide}</span><button type="button" class="btn sm" data-cs="drop:${u.lineId}" aria-label="${fmt(CS.dropOf, { text: u.text || CS.slipHide })}">${CS.drop}</button></li>`)}</ul>` : '');
 
-/** The whole Captions panel. sample: { words, still, measure } for the prints; keep: the "for your next video" part (keep.view.js). */
+/** The whole Captions panel. sample: { words, spot, still, measure } for the prints; keep: the "for your next video" part (keep.view.js). */
 export function captionsPanel({ look, place, rows, unused = [], sample, keep = '' }) {
   if (look.hand) return html`<p class="fxp-note">${CS.handMade}</p><div class="fxp-acts"><button type="button" class="btn" data-cs="voice">${CS.fromVoice}</button></div><p class="fxp-help">${CS.fromVoiceWhy}</p>`;
   return html`${look.moving ? html`<p class="fxp-note">${CS.moving}</p>` : ''}${looksView(look, sample)}

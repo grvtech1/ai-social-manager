@@ -60,10 +60,18 @@ export function captionSvg({ words, on = 0, look, spot, measure = roughWidth }) 
   })}`;
 }
 
-/** A small print of the video with one caption on it: `still` = a frame of his recording. It is a picture for the eye only; the button around it has the name. */
-export function sampleView({ words, look, still = null, measure = roughWidth }) {
-  const w = Math.max(560, Math.ceil(measure(textOf(words), look.size * EM)) + 80); // as wide as the words need
-  const h = Math.round(w * 0.41);
+/**
+ * A small print of the video with one caption on it, for the eye only (the button around it has the name): cut out of a frame of his recording (`still`) round
+ * the place where the caption stands. At the edge of the picture the cut moves, never the caption.
+ */
+export function sampleView({ words, look, spot, still = null, measure = roughWidth }) {
+  const lines = linesOf(words, (text) => measure(text, look.size), spot.room);
+  const w = Math.max(560, ...lines.map((line) => Math.ceil(measure(textOf(line), look.size * EM)) + 80)); // as wide as the words need
+  const tall = lines.length * look.size;
+  const h = Math.max(Math.round(w * 0.41), tall + 80);
+  const cut = (middle, size, all) => Math.round(Math.max(0, Math.min(all - size, middle - size / 2)));
+  const x = cut(spot.x, w, FRAME.w);
+  const y = cut(spot.bottom - tall / 2, h, FRAME.h);
   const frame = ownPath(still, ['/api/takes/']);
-  return html`<svg class="cap-print" viewBox="0 0 ${w} ${h}" aria-hidden="true" focusable="false"><rect width="${w}" height="${h}" fill="#A79F8B"/>${frame ? html`<image href="${frame}" x="0" y="${-Math.round(w * 0.85)}" width="${w}" height="${Math.round((w * 16) / 9)}" preserveAspectRatio="xMidYMid slice"/>` : ''}${captionSvg({ words, on: Math.min(1, words.length - 1), look, spot: { x: w / 2, bottom: Math.round(h * 0.76), room: Infinity }, measure })}</svg>`;
+  return html`<svg class="cap-print" viewBox="${x} ${y} ${w} ${h}" aria-hidden="true" focusable="false"><rect x="${x}" y="${y}" width="${w}" height="${h}" fill="#A79F8B"/>${frame ? html`<image href="${frame}" width="${FRAME.w}" height="${FRAME.h}" preserveAspectRatio="xMidYMid slice"/>` : ''}${captionSvg({ words, on: Math.min(1, words.length - 1), look, spot, measure })}</svg>`;
 }

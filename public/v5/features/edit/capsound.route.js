@@ -130,10 +130,10 @@ export function createCapSound({ root, api, id, state, change, openSentence, pla
   // ---- the panel ----
   /** Two words of the sentence he is on, over a picture of that moment, for the prints. */
   function sample() {
-    const { cues } = now();
+    const { cues, spot } = now();
     const { s, dock: k } = state();
     const cue = cues.find((c) => c.words.length > 1 && c.words[0].k === k) ?? cues.find((c) => c.words.length > 1);
-    return { words: cue?.words.slice(0, 2) ?? [{ text: CS.captions }], measure, still: cue ? `/api/takes/${encodeURIComponent(s.take.id)}/frame?t=${Math.round(cue.from * 10) / 10}` : null };
+    return { words: cue?.words.slice(0, 2) ?? [{ text: CS.captions }], spot, measure, still: cue ? `/api/takes/${encodeURIComponent(s.take.id)}/frame?t=${Math.round(cue.from * 10) / 10}` : null };
   }
   const sound = createSound({ api, id, state, press, player, redraw: () => draw(), tell, signal, win, hearing });
   const keep = createKeep({ api, state, press, redraw: () => draw(), tell, name: () => $('#e-keep-name')?.value ?? '', focus: (sel) => { panelFocus = sel; }, signal });

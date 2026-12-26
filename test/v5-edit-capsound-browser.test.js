@@ -97,6 +97,34 @@ test('captions and sound on the Edit screen', { skip, timeout: 870_000 }, async 
   };
   /** The words of each of these stand inside its own paper. */
   const fitsIn = async (selector) => assert.deepEqual(await evalJs(`[...document.querySelectorAll(${JSON.stringify(selector)})].filter((e) => { const r = document.createRange(); r.selectNodeContents(e); const [a, b] = [r.getBoundingClientRect(), e.getBoundingClientRect()]; return a.width > b.width + 1 || a.height > b.height + 1; }).map((e) => e.textContent)`), [], `${selector}: the words stand inside`);
+  /** The panel's title row: does it stand at the top, can Close be pressed, is there a line under it? */
+  const titleRow = () => evalJs(`(() => { const box = document.querySelector('.cs-panel'), head = box.querySelector('.fxp-head'), close = head.querySelector('[data-cs="close"]'); const [a, b, c] = [box, head, close].map((e) => e.getBoundingClientRect());
+    return { at: Math.abs(b.y - a.y) <= 2, pressable: close.contains(document.elementFromPoint(c.x + c.width / 2, c.y + c.height / 2)), line: getComputedStyle(head).borderBottomColor !== 'rgba(0, 0, 0, 0)', scrolled: Math.round(box.scrollTop) }; })()`);
+  /** The title and Close stay in sight when he scrolls the panel, and nothing the keyboard walks through hides behind them. */
+  const titleStays = async (label) => {
+    const scroll = (y) => evalJs(`document.querySelector('.cs-panel').scrollTo(0, ${y})`);
+    await scroll(0);
+    await sleep(100);
+    assert.deepEqual(await titleRow(), { at: true, pressable: true, line: false, scrolled: 0 }, label);
+    await scroll(9999);
+    await sleep(100);
+    const { scrolled, ...row } = await titleRow();
+    assert.ok(scrolled > 20, `${label}: longer than the screen (${scrolled})`);
+    assert.deepEqual(row, { at: true, pressable: true, line: true }, `${label}, scrolled`);
+    await evalJs(`[...document.querySelectorAll('.cs-panel button:not([disabled]), .cs-panel input')].at(-1).focus()`);
+    for (let walking = true; walking;) {
+      await key('Tab', 'Tab', 9, true);
+      const on = await evalJs(`(() => { const e = document.activeElement, head = document.querySelector('.cs-panel .fxp-head'); return { inside: Boolean(e.closest('.cs-panel')) && !head.contains(e), name: e.textContent.slice(0, 30), under: Math.round(head.getBoundingClientRect().bottom - e.getBoundingClientRect().top) }; })()`);
+      walking = on.inside;
+      if (walking) assert.ok(on.under <= 0, `${label}: "${on.name}" is ${on.under} px behind the title`);
+    }
+  };
+  /** The sign on the small player: at its top right, never over the caption. */
+  const signClear = async (label, name) => {
+    const sign = await evalJs(`(() => { const [i, p] = ['.pzoom .i', '#e-preview .phone'].map((s) => document.querySelector(s).getBoundingClientRect()); const words = [...document.querySelectorAll('#e-cap text')].map((e) => e.getBoundingClientRect());
+      return { corner: p.right - i.right < 12 && i.top - p.top < 12, over: words.length === 0 || words.some((w) => w.left < i.right && w.right > i.left && w.top < i.bottom && w.bottom > i.top), name: document.querySelector('.pzoom use').getAttribute('href') }; })()`);
+    assert.deepEqual(sign, { corner: true, over: false, name }, label);
+  };
   const until = async (ok) => { for (let i = 0; i < 100 && !ok(); i += 1) await sleep(50); assert.ok(ok(), String(ok)); };
   const LINE = 1; // a sentence with a number of words, not the first
   let said = '';
@@ -217,6 +245,7 @@ test('captions and sound on the Edit screen', { skip, timeout: 870_000 }, async 
     assert.match(await focused(page), /e-cs-title/);
     assert.equal(await count(page, '.cap-look'), 5);
     await wait(`document.fonts.check('800 60px Caption')`);
+    await sleep(500); // the small prints have their pictures
     await shot('captions-panel-1440');
     await click(page, '[data-cap="bold"]');
     await has('[data-cap="bold"][aria-pressed="true"]');
@@ -224,12 +253,14 @@ test('captions and sound on the Edit screen', { skip, timeout: 870_000 }, async 
     await click(page, '[data-cs="size:big"]');
     await has('[data-cs="size:big"][aria-pressed="true"]');
     await saysIn('.cs-slip', 'Bold yellow, auto place, big');
-    await click(page, '[data-place="middle"]');
-    await has('[data-place="middle"][aria-pressed="true"]');
-    await calm(1440, 'the Captions panel');
-    await shot('captions-bold-1440');
-    await click(page, '[data-place="auto"]');
-    await has('[data-place="auto"][aria-pressed="true"]');
+    for (const place of ['top', 'middle', 'bottom', 'auto']) {
+      await click(page, `[data-place="${place}"]`);
+      await has(`[data-place="${place}"][aria-pressed="true"]`);
+      const [print, player] = await evalJs(`['.cap-print', '#e-cap'].map((s) => [...document.querySelector(s).querySelectorAll('text')].at(-1).getAttribute('y'))`);
+      assert.equal(print, player, `${place}: the print has the caption where the player has it`);
+      if (place === 'top') await shot('captions-top-1440');
+      if (place === 'middle') { await calm(1440, 'the Captions panel'); await shot('captions-bold-1440'); }
+    }
     await key('Escape', 'Escape', 27);
     await gone('.cs-panel');
     assert.match(await focused(page), /open:captions/);
@@ -256,6 +287,8 @@ test('captions and sound on the Edit screen', { skip, timeout: 870_000 }, async 
     await click(page, '[data-cs="fade:out:long"]');
     await has('[data-cs="fade:out:long"][aria-pressed="true"]');
     await calm(1440, 'the Sound panel');
+    await titleStays('Sound');
+    await evalJs(`document.querySelector('.cs-panel').scrollTo(0, 9999)`);
     await shot('sound-more-1440');
   });
 
@@ -277,7 +310,14 @@ test('captions and sound on the Edit screen', { skip, timeout: 870_000 }, async 
 
   await t.test('390: the slips stand under the small player; the row, both panels as a sheet that leaves the picture free; nothing wider than the phone', async () => {
     await open(390);
+    await signClear('390', '#i-bigger');
     await seen('start-390');
+    await click(page, '#e-vzoom');
+    await has('#e-vzoom[aria-pressed="true"]');
+    await signClear('390, large', '#i-smaller');
+    await seen('player-large-390');
+    await click(page, '#e-vzoom');
+    await signClear('390, small again', '#i-bigger');
     const [slips, words] = [await rectOf(page, '.cs-slips'), await rectOf(page, '.tx')];
     assert.ok(slips.y + slips.h <= words.y, 'before the words: no long scroll to change the music');
     await click(page, `[data-goline="${LINE}"]`);
@@ -295,6 +335,7 @@ test('captions and sound on the Edit screen', { skip, timeout: 870_000 }, async 
       const [sheet, picture] = [await rectOf(page, '.cs-panel'), await rectOf(page, '#e-preview .phone')];
       assert.ok(sheet.y >= picture.y + picture.h - 1, `${what}: the sheet leaves the picture free`);
       await seen(`${what}-390`);
+      await titleStays(`${what} at 390`);
       await key('Escape', 'Escape', 27);
       await gone('.cs-panel');
     }
@@ -303,6 +344,11 @@ test('captions and sound on the Edit screen', { skip, timeout: 870_000 }, async 
   await t.test('1280, 1100, 760 and 320: both panels and the row, nothing wider than the screen and nothing too small to press', async () => {
     for (const width of [1280, 1100, 760, 320]) {
       await open(width);
+      if (width <= 1100) {
+        await signClear(String(width), '#i-bigger');
+        const [all, words] = [await rectOf(page, '.egrid'), await rectOf(page, '.edoc')];
+        assert.ok(words.w >= all.w - 1, `${width}: one column, and the words take all of it (${words.w} of ${all.w})`);
+      }
       await seen(`start-${width}`);
       for (const what of ['captions', 'sound']) {
         await click(page, `[data-cs="open:${what}"]`);
@@ -342,7 +388,16 @@ test('captions and sound on the Edit screen', { skip, timeout: 870_000 }, async 
     const PAPER = [0xef, 0xe6, 0xd0];
     fs.mkdirSync(path.join(paths.media, 'cs-fonts'), { recursive: true });
     fs.copyFileSync(path.resolve('assets/fonts/Inter_800ExtraBold.ttf'), path.join(paths.media, 'cs-fonts', 'Inter_800ExtraBold.ttf'));
-    /** The box round everything that is not the plain paper: [left, top, right, bottom]. */
+    /** The longest yellow piece in one row that nothing cuts: the underline. */
+    const yellowRun = (px) => {
+      let [run, best] = [0, 0];
+      for (let at = 0; at < px.length; at += 3) {
+        run = at % 3240 && px[at] > 180 && px[at + 1] > 140 && px[at + 2] < 140 ? run + 1 : 0;
+        best = Math.max(best, run);
+      }
+      return best;
+    };
+    /** The box round everything that is not the plain paper, [left, top, right, bottom], and the longest yellow piece. */
     const drawnBox = async (args, name) => {
       const raw = path.join(paths.media, `${name}.rgb`);
       await ffmpeg([...args, '-frames:v', '1', '-vf', `${args.includes('lavfi') ? `subtitles=filename=${name}.ass:fontsdir=cs-fonts,` : ''}scale=1080:1920,format=rgb24`, '-f', 'rawvideo', raw], { cwd: paths.media });
@@ -352,7 +407,7 @@ test('captions and sound on the Edit screen', { skip, timeout: 870_000 }, async 
         const at = (y * 1080 + x) * 3;
         if (Math.max(...PAPER.map((v, c) => Math.abs(px[at + c] - v))) > 90) { box[0] = Math.min(box[0], x); box[1] = Math.min(box[1], y); box[2] = Math.max(box[2], x); box[3] = Math.max(box[3], y); }
       }
-      return box;
+      return { box, run: yellowRun(px) };
     };
     await open(1440);
     await wait(`document.fonts.check('800 60px Caption')`);
@@ -362,7 +417,7 @@ test('captions and sound on the Edit screen', { skip, timeout: 870_000 }, async 
       const texts = said.split(' ');
       const wordTimes = texts.map((_, i) => ({ start: i * 0.5, end: i * 0.5 + 0.5 }));
       fs.writeFileSync(path.join(paths.media, `${name}.ass`), buildAss([{ start: 0, end: 3, text: said, wordTimes }], { settings: made, frame: { w: 1080, captionBottom: 1710 } }).ass);
-      const video = await drawnBox(['-f', 'lavfi', '-i', 'color=c=0xEFE6D0:s=1080x1920:r=10:d=3', '-ss', '0.8'], name);
+      const { box: video, run } = await drawnBox(['-f', 'lavfi', '-i', 'color=c=0xEFE6D0:s=1080x1920:r=10:d=3', '-ss', '0.8'], name);
       await evalJs(`(async () => {
         const [{ captionSvg, captionSpot }, { captionStyle }, { createMeasure }] = await Promise.all(['cap.sample', 'cap.model', 'cap.stage'].map((f) => import('/v5/features/edit/' + f + '.js')));
         const settings = ${JSON.stringify(made)};
@@ -374,10 +429,11 @@ test('captions and sound on the Edit screen', { skip, timeout: 870_000 }, async 
       const image = await page.send('Page.captureScreenshot', { format: 'png', clip: { x: 0, y: 0, width: 450, height: 800, scale: 2.4 } });
       const file = path.join(paths.media, `${name}.png`);
       fs.writeFileSync(file, Buffer.from(image.data, 'base64'));
-      const screen = await drawnBox(['-i', file], `${name}-screen`);
+      const { box: screen, run: runHere } = await drawnBox(['-i', file], `${name}-screen`);
       t.diagnostic(`${style}, ${texts.length} words: in the video ${video.join(' ')}, over the player ${screen.join(' ')}`);
       if (process.env.ASM_SHOTS_DIR) await ffmpeg(['-f', 'lavfi', '-i', 'color=c=0xEFE6D0:s=1080x1920:r=10:d=3', '-i', file, '-filter_complex', `[0:v]subtitles=filename=${name}.ass:fontsdir=cs-fonts,crop=900:300:51:1480[a];[1:v]scale=1080:1920,crop=900:300:51:1480[b];[a][b]vstack`, '-ss', '0.8', '-frames:v', '1', path.join(process.env.ASM_SHOTS_DIR, `${name}.png`)], { cwd: paths.media });
       video.forEach((v, i) => assert.ok(Math.abs(v - screen[i]) <= 8, `${style} "${said}": in the video ${video.join(' ')}, over the player ${screen.join(' ')}`));
+      if (style === 'underline') assert.ok(run > 150 && Math.abs(run - runHere) <= 8, `the underline is one piece: ${run} px in the video, ${runHere} over the player`);
     }
     await evalJs(`document.querySelector('#cmp').remove()`);
   });

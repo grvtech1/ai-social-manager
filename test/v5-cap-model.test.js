@@ -95,9 +95,33 @@ test('the drawing: letters with the black line, the word being said marked as ea
   assert.equal(new Set([...draw('none', ['A very long word', 'and another long one'], 0).matchAll(/ y="(\d+)"/g)].map((m) => m[1])).size, 2);
   assert.match(draw('none', ['<b>', 'x']), /&lt;b&gt;/);
   assert.doesNotMatch(draw('box'), /\sstyle=/);
-  const print = (still) => String(sampleView({ words: [{ text: 'a' }, { text: 'b' }], look: M.captionStyle({}, SETTINGS), still }));
+  const print = (still) => String(sampleView({ words: [{ text: 'a' }, { text: 'b' }], look: M.captionStyle({}, SETTINGS), spot, still }));
   assert.match(print('/api/takes/tk_a/frame?t=1.5'), /<image href="\/api\/takes\/tk_a\/frame\?t=1\.5"/);
   assert.doesNotMatch(print('https://evil.example/a.jpg'), /<image/);
+});
+
+test('a print of a look is a piece of his picture with the caption where it stands in the video; at the edge of the picture the piece moves, never the caption', () => {
+  const look = M.captionStyle({}, SETTINGS);
+  const cutOf = (words, spot) => {
+    const svg = String(sampleView({ words, look, spot, still: '/api/takes/tk_a/frame?t=1' }));
+    assert.ok(svg.includes(String(captionSvg({ words, on: 1, look, spot }))), 'the caption of the player, at its own place');
+    assert.match(svg, /<image href="[^"]+" width="1080" height="1920" preserveAspectRatio="xMidYMid slice"\/>/, 'his whole picture, as large as in the video');
+    const [x, y, w, h] = svg.match(/viewBox="([^"]+)"/)[1].split(' ').map(Number);
+    assert.ok(x >= 0 && y >= 0 && x + w <= 1080 && y + h <= 1920, `${[x, y, w, h]} is inside his picture`);
+    return { x, y, w, h };
+  };
+  const two = [{ text: 'Do' }, { text: 'more' }];
+  const at = (y) => captionSpot({ editSettings: { captions: { position: { x: 0.5, y, scale: 1 } } } }, SETTINGS);
+  for (const spot of [captionSpot({}, SETTINGS), ...Object.values(CAPTION_PLACES).map(at)]) {
+    const cut = cutOf(two, spot);
+    assert.ok(Math.abs(cut.y + cut.h / 2 - (spot.bottom - look.size / 2)) <= 1, 'the caption is in the middle');
+  }
+  const low = cutOf(two, { x: 1000, bottom: 1915, room: 1040 });
+  assert.deepEqual([low.x + low.w, low.y + low.h], [1080, 1920]);
+  const wide = [{ text: 'artificial' }, { text: 'intelligence' }];
+  const spot = captionSpot({}, SETTINGS);
+  const cut = cutOf(wide, spot);
+  assert.ok(cut.y < spot.bottom - 2 * look.size && cut.y + cut.h > spot.bottom, 'two lines in the video are two lines here');
 });
 
 test('the row of a sentence: the field, Save hidden while nothing changed, Put back only for his own words, Show caption when it is hidden, why it asks to be checked', () => {
@@ -122,7 +146,7 @@ test('the row of a sentence: the field, Save hidden while nothing changed, Put b
 
 test('the panel: his words on screen with the ones to check first, the ones whose sentence is gone, and one way out of a list made by hand', () => {
   const look = M.captionStyle({}, SETTINGS);
-  const sample = { words: [{ text: 'Do' }, { text: 'more' }] };
+  const sample = { words: [{ text: 'Do' }, { text: 'more' }], spot: captionSpot({}, SETTINGS) };
   const rows = [{ id: 'a', k: 0, text: 'One', said: 'Uno', mark: 'One' }, { id: 'b', k: 1, text: 'Two', said: 'Due', mark: 'Two', check: true }, { id: 'c', k: 2, text: 'Same', said: 'Same' }];
   const out = String(captionsPanel({ look, place: 'auto', rows, unused: [{ lineId: 'gone:1', text: 'Old words' }], sample }));
   assert.deepEqual([...out.matchAll(/data-capline="(\d)"/g)].map((m) => m[1]), ['1', '0']);
