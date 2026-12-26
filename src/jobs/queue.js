@@ -1,7 +1,7 @@
 // Durable job queue on SQLite. Jobs survive restarts; a crashed job's lease expires and it is
 // either re-queued (idempotent work) or handed to reconciliation (publishing).
 import { newId, nowIso, parseJson } from '../core/util.js';
-import { notFound, conflict } from '../core/errors.js';
+import { notFound, conflict, isDiskFull, diskFull } from '../core/errors.js';
 import { redactString } from '../core/logger.js';
 
 /** Job types whose side effects are external and must never be blindly retried after a crash. */
@@ -110,8 +110,9 @@ export function fail(db, jobId, error, { retryable = false, paused = false } = {
     if (!job) return null;
     // The saved text is served to the browser (the jobs routes): no key, token or secret may be in it. Only the text is changed;
     // whether to retry comes from error.retryable and the job's own rules, never from the words.
-    const message = redactString(String(error?.message ?? error)).slice(0, 2000);
-    const hint = error?.hint ? ` — ${redactString(String(error.hint))}` : '';
+    const said = isDiskFull(error) ? diskFull() : error; // a full disk in plain words; retries still follow `error`
+    const message = redactString(String(said?.message ?? said)).slice(0, 2000);
+    const hint = said?.hint ? ` — ${redactString(String(said.hint))}` : '';
     const now = new Date();
     if (paused) {
       db.run("UPDATE jobs SET status = 'paused', last_error = ?, lease_owner = NULL, lease_expires_at = NULL, updated_at = ? WHERE id = ?", message + hint, now.toISOString(), jobId);

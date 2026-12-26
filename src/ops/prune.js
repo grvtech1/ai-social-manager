@@ -55,15 +55,22 @@ export function pruneRenders(db, { olderThanDays, now = new Date(), dryRun = fal
   const candidates = db.all("SELECT id, dir FROM renders WHERE created_at < ? AND status IN ('succeeded', 'failed', 'preview', 'previewing', 'preview_failed', 'range_preview', 'range_previewing', 'range_preview_failed') AND dir IS NOT NULL", cutoff);
   const base = path.resolve(paths.media) + path.sep;
   let freedBytes = 0;
+  let skipped = 0;
   const removed = [];
   for (const r of candidates) {
     const dir = path.resolve(r.dir);
     if (inUse.has(dir) || !dir.startsWith(base)) continue;
-    if (fs.existsSync(dir)) {
-      freedBytes += dirSize(dir);
-      if (!dryRun) fs.rmSync(dir, { recursive: true, force: true });
+    // One folder Windows holds (a player, a virus scan) does not stop the rest: it keeps its row and is tried tomorrow.
+    try {
+      if (fs.existsSync(dir)) {
+        const size = dirSize(dir);
+        if (!dryRun) fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 });
+        freedBytes += size;
+      }
+      removed.push(r.id);
+    } catch {
+      skipped += 1;
     }
-    removed.push(r.id);
   }
   if (!dryRun && removed.length) {
     db.tx(() => {
@@ -75,10 +82,22 @@ export function pruneRenders(db, { olderThanDays, now = new Date(), dryRun = fal
   if (!dryRun && fs.existsSync(previews)) {
     for (const f of fs.readdirSync(previews)) {
       const file = path.join(previews, f);
-      if (fs.statSync(file).mtime.toISOString() < cutoff) fs.rmSync(file, { force: true });
+      try {
+        if (fs.statSync(file).mtime.toISOString() < cutoff) fs.rmSync(file, { force: true });
+      } catch {
+        // held by another program: the next clean-up takes it
+      }
     }
   }
-  return { removedRenders: removed.length, freedMB: Math.round(freedBytes / 1e6), dryRun };
+  return { removedRenders: removed.length, skipped, freedMB: Math.round(freedBytes / 1e6), dryRun };
+}
+
+/** Renders kept only because their video is posted: counted (for a button later), never removed by the app. */
+export function reclaimableRenders(db) {
+  return db.get(`SELECT COUNT(DISTINCT r.id) AS n FROM renders r
+      JOIN approvals a ON a.render_id = r.id JOIN posts p ON p.approval_id = a.id
+    WHERE r.status = 'succeeded' AND p.state = 'published' AND NOT EXISTS (SELECT 1 FROM posts o
+      WHERE o.content_id = r.content_id AND o.state IN ('pending', 'scheduled', 'scheduled_remote', 'uploading', 'processing_remote', 'needs_reconciliation'))`).n;
 }
 
 // The app's own daily logs and the export folders (copies made for upload; an approved video
@@ -99,9 +118,13 @@ function removeOlder(dir, { olderThanDays, match = () => true, now, dryRun }) {
   const removed = [];
   for (const name of fs.readdirSync(dir)) {
     const entry = path.join(dir, name);
-    if (!match(name) || fs.statSync(entry).mtimeMs >= cutoff) continue;
-    if (!dryRun) fs.rmSync(entry, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 });
-    removed.push(entry);
+    try {
+      if (!match(name) || fs.statSync(entry).mtimeMs >= cutoff) continue;
+      if (!dryRun) fs.rmSync(entry, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 });
+      removed.push(entry);
+    } catch {
+      // held by another program: it stays for the next clean-up, the rest goes now
+    }
   }
   return removed;
 }

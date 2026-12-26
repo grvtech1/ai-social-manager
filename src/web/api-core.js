@@ -12,6 +12,7 @@ import { cancelJob, jobEvents, getJob, listJobs, retryJob, enqueue, resumePaused
 import { loadPricing, spendSummary } from '../core/costs.js';
 import { deleteBackup, lastBackupOutcome, listBackups, stageRestore, verifyBackup, validateCopyToDir } from '../ops/backup.js';
 import { connectionHealth, WARN_EXPIRY_DAYS } from '../ops/health.js';
+import { reclaimableRenders } from '../ops/prune.js';
 import { jobPulse } from '../ops/pulse.js';
 import { stageVaultRestore, vaultStatus, verifyVaultSnapshot } from '../ops/vault.js';
 import { KOKORO_VOICES, kokoroModelReady, listSapiVoices, previewKokoro } from '../media/tts.js';
@@ -343,7 +344,7 @@ export function registerCore(router, ctx) {
     ok(res, { stopping: true });
     setTimeout(() => ctx.shutdown('api'), 100);
   });
-  router.get('/api/ops/health', (req, res) => ok(res, { sources: connectionHealth(db, secrets, getSettings(), { workerStatus: () => ctx.worker.status() }) }));
+  router.get('/api/ops/health', (req, res) => ok(res, { sources: connectionHealth(db, secrets, getSettings(), { workerStatus: () => ctx.worker.status() }), reclaimable: { renders: reclaimableRenders(db) } }));
   router.get('/api/ops/pulse', (req, res) => ok(res, jobPulse(db)));
 
   router.get('/api/logs', (req, res, p, url) => {

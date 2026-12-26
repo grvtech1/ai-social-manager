@@ -71,7 +71,7 @@ test('work that stands still is told once a day; work he paused is not a fault',
   await check();
   const told = sent.filter((t) => t.includes('Background work'));
   assert.equal(told.length, 1);
-  assert.match(told[0], /🔴 <b>Background work<\/b>: The app could not save its work\. Free some disk space\. /);
+  assert.match(told[0], /🔴 <b>Background work<\/b>: The app could not save its work\. Free some disk space\.$/);
 });
 
 test('when nothing can be written (a full disk) he still gets each message once', async () => {

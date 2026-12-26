@@ -87,6 +87,7 @@ test('connectionHealth: disk very low → red', () => {
   const db = freshDb();
   const sources = connectionHealth(db, fakeSecrets([]), {}, {
     statfs: fakeStatfs(1),
+    minFree: 3e9, // the app's floor (the tests lower the real one)
     lastBackupFn: fakeLastBackup({ ok: true, at: nowIso() }),
   });
   const disk = sources.find((s) => s.source === 'disk');

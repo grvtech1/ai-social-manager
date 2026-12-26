@@ -32,7 +32,7 @@ const REJECT_REASON_MS = 10 * 60_000;
 const ALERT_EVERY_MS = 60_000;
 const REVIEWER = 'owner (Telegram)';
 
-export function createTelegramService({ db, secrets, getSettings, log, client = null, alertEveryMs = ALERT_EVERY_MS, workerStatus = null }) {
+export function createTelegramService({ db, secrets, getSettings, log, client = null, alertEveryMs = ALERT_EVERY_MS, workerStatus = null, phoneUrl = () => null }) {
   const bot = client ?? createBotClient({ getToken: () => secrets.get('telegram_bot_token') });
   let running = false;
   let abort = null;
@@ -201,7 +201,7 @@ export function createTelegramService({ db, secrets, getSettings, log, client = 
     // so the recurring setInterval does not fill the log with the same error 1,440 times a day.
     try {
       const health = connectionHealth(db, secrets, getSettings(), { workerStatus });
-      await sendHealthAlerts(db, health, (text) => send(text));
+      await sendHealthAlerts(db, health, (text) => send(text), { base: phoneUrl() });
     } catch (err) {
       log.warn('health alerts failed', { error: err.message });
     }

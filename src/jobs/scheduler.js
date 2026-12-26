@@ -1,8 +1,11 @@
 // Local scheduler. Runs only while this app is running: anything that falls due while the PC
 // is asleep or off is caught up once on the next tick (daily jobs are keyed by date, so a
 // catch-up never runs twice). Publishing has its own missed-slot policy (see publisher.js).
+import fs from 'node:fs';
 import { enqueue, RECONCILE_MAX_ATTEMPTS, recoverExpiredLeases, resumePaused } from './queue.js';
 import { getOps } from '../core/settings.js';
+import { paths } from '../config.js';
+import { MIN_FREE_BYTES } from '../ops/prune.js';
 import { isRecapWindow } from '../research/recap.js';
 import { trendSlot } from '../research/trending.js';
 import { catchUpSnapshots } from '../analytics/snapshots.js';
@@ -14,6 +17,7 @@ import { addDaysToDateStr, localDate, localTime, localWeekday, nowIso } from '..
 const TICK_MS = 30_000;
 const SLEEP_GAP_MS = 3 * 60_000;
 const CATCH_UP_MS = 10 * 60_000;
+const LOW_DISK_EVERY_MS = 6 * 3600_000;
 
 function addMinutes(hhmm, minutes) {
   const [h, m] = hhmm.split(':').map(Number);
@@ -21,11 +25,20 @@ function addMinutes(hhmm, minutes) {
   return `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`;
 }
 
-export function createScheduler({ db, getSettings, log, liveJobs = () => [],onRecovered = null }) {
+export function createScheduler({ db, getSettings, log, liveJobs = () => [],onRecovered = null, statfs = fs.statfsSync, minFree = MIN_FREE_BYTES }) {
   let timer = null;
   let lastOpsState = null;
   let lastCatchUp = 0;
   let experimentsMade = false;
+
+  function shortOfRoom() {
+    try {
+      const d = statfs(paths.data);
+      return Number(d.bavail) * Number(d.bsize) < minFree;
+    } catch {
+      return false; // this system cannot say
+    }
+  }
 
   function daily(type, key, payload = {}) {
     enqueue(db, { type, payload, idempotencyKey: key, maxAttempts: 2 });
@@ -89,6 +102,10 @@ export function createScheduler({ db, getSettings, log, liveJobs = () => [],onRe
       if (time >= '06:00') daily('accounts.refresh', `accounts:${date}`);
       if (time >= s.backup.dailyTime) daily('ops.backup', `backup:${date}`);
       if (time >= addMinutes(s.backup.dailyTime, 15)) daily('ops.prune', `prune:${date}`);
+      // Short of room: the same clean-up runs now too (it removes only what it removes every day), at most every 6 hours.
+      if (shortOfRoom() && !db.get("SELECT 1 AS done FROM jobs WHERE type = 'ops.prune' AND created_at > ? LIMIT 1", new Date(now.getTime() - LOW_DISK_EVERY_MS).toISOString())) {
+        enqueue(db, { type: 'ops.prune', idempotencyKey: `prune-low:${now.toISOString()}`, maxAttempts: 1 });
+      }
       // Phase 7: riso scratch + stills housekeeping (once daily, runs only when riso is enabled).
       if (s.risoReels?.enabled) daily('riso.cleanup', `riso-cleanup:${date}`);
       if (s.export.weeklyBundle && day === s.export.weeklyBundleDay && time >= s.export.weeklyBundleTime) daily('export.weekly_bundle', `bundle:${date}`);
