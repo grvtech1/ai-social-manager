@@ -4,6 +4,12 @@ import { z } from 'zod';
 import { RANGE_SPEEDS } from '../edit/speed-ranges.js';
 import { MIX_RANGE } from '../media/mix-range.js';
 import { answerRefSchema, hookChoiceSchema } from './hook-answer.js';
+import { isRecordingOrigin } from './recording-origin.js';
+
+// What one point may say, in letters. A video made from his recording keeps a long talk whole; every other video keeps
+// the shorter limits (validatePackage).
+export const POINT_LIMITS = Object.freeze({ narration: 400, cue: 700 });
+export const RECORDING_LIMITS = Object.freeze({ narration: 1600, cue: 2400 });
 
 export const CLAIM_TYPES = ['confirmed_fact', 'vendor_claim', 'demonstrated_result', 'prediction', 'rumor', 'advice'];
 export const MEDIA_LABELS = ['Real screen recording', 'Real screenshot', 'Illustration', 'AI-generated illustration'];
@@ -318,7 +324,7 @@ export const beatSchema = z.object({
 export const sceneSchema = z.object({
   id: z.string().regex(/^[a-z0-9-]{1,12}$/),
   role: z.enum(['hook', 'context', 'demo', 'explanation', 'takeaway', 'cta']),
-  narration: text(400),
+  narration: text(RECORDING_LIMITS.narration),
   visual: visualSchema,
   claimIds: z.array(z.string().max(12)).max(5).default([]),
   broll: brollSchema.optional(),
@@ -335,7 +341,7 @@ export const sceneSchema = z.object({
   // How to say it (shown in the teleprompter, never on screen): `cue` is the narration marked
   // with / (short pause), // (long pause) and *stressed words*; energy, pace and tone set the line.
   delivery: z.object({
-    cue: z.string().trim().max(700).optional(),
+    cue: z.string().trim().max(RECORDING_LIMITS.cue).optional(),
     energy: z.enum(['intense', 'high', 'normal', 'calm']).optional(),
     pace: z.enum(['fast', 'normal', 'slow']).optional(),
     tone: z.string().trim().max(40).optional(),
@@ -590,13 +596,20 @@ export const packageSchema = z.object({
   })).max(40).optional(),
 });
 
+/** Points longer than a video not made from his recording may have (the schema itself holds the recording limits). */
+function overLong(scenes) {
+  return scenes.flatMap((s, i) => [['narration', s.narration, POINT_LIMITS.narration], ['delivery.cue', s.delivery?.cue, POINT_LIMITS.cue]]
+    .filter(([, value, max]) => (value?.length ?? 0) > max)
+    .map(([key, , max]) => ({ path: `scenes.${i}.${key}`, message: `Too big: expected string to have <=${max} characters` })));
+}
+
 export function validatePackage(pkg) {
   const parsed = packageSchema.safeParse(pkg);
   if (!parsed.success) {
     return { ok: false, issues: parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })) };
   }
   const p = parsed.data;
-  const issues = [];
+  const issues = isRecordingOrigin(p) ? [] : overLong(p.scenes);
   const sourceIds = new Set(p.sources.map((s) => s.id));
   const claimIds = new Set(p.claims.map((c) => c.id));
   for (const c of p.claims) {

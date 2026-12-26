@@ -1,7 +1,8 @@
 // Pure, validated editor commands. A gesture changes a draft only: no queue, disk or network work.
 import { z } from 'zod';
 import { decideLine, savedCheck, settleMarks } from './story-plan.js';
-import { INSERT_LOOKS, captionCueInput, effectNameSchema, effectParamsSchema, packageSchema, validatePackage } from './package-schema.js';
+import { INSERT_LOOKS, RECORDING_LIMITS, captionCueInput, effectNameSchema, effectParamsSchema, packageSchema, validatePackage } from './package-schema.js';
+import { isRecordingOrigin } from './recording-origin.js';
 import { anchorSaved, assertCuesFollow, captionNotices, followDuplicate, followLineTake, followRemoved, followSplit, settleCues } from './caption-follow.js';
 import { applyWordCut } from './edit-words.js';
 import { assertNoInsertOnLine, clearInsert, setInsert } from './edit-inserts.js';
@@ -22,6 +23,8 @@ const sid = z.string().min(1).max(60);
 const number = z.number().finite();
 /** The highest word index an editor command may name. */
 export const MAX_WORD_INDEX = 12000;
+// How long a point of this package may be: the proposal core reads it here (it imports only the editor's schemas).
+export { RECORDING_LIMITS, isRecordingOrigin };
 const wordIndex = z.number().int().min(0).max(MAX_WORD_INDEX);
 const range = z.object({ from: number.min(0).max(36000), to: number.min(0).max(36000) }).strict().refine(r => r.to > r.from, 'An excluded range ends after it starts');
 const settings = packageSchema.shape.editSettings.unwrap().shape;

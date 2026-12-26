@@ -2,6 +2,7 @@
 // one; no object is spread, so a field nobody listed (feedback, notes, settings, secrets, asset ids, paths, frames) cannot
 // travel. Free text (script, words, captions, request) goes through `scrub`. There is no image input of any kind.
 import { invalid } from '../../core/errors.js';
+import { RECORDING_LIMITS, isRecordingOrigin } from '../edit-project.js';
 import { aliasOf, aliasesFor } from './aliases.js';
 import { MAX_CUES, MAX_LINES, MAX_POINTS, MAX_WORDS, REQUEST_MAX, REQUEST_MIN, movesAllowed, refusalFor } from './policy.js';
 import { scrub } from './text.js';
@@ -64,7 +65,7 @@ function pointsOf(pkg, aliases) {
     const win = windows.find((w) => w?.sceneId === scene.id);
     const take = aliasOf(aliases, 'take', win?.takeId);
     const layout = scene.shot === 'cutaway' ? 'cutaway' : scene.layout === 'split' ? 'split' : 'face';
-    return [{ alias, sceneIndex, role: ROLES.includes(scene.role) ? scene.role : 'unknown', layout, narration: scrub(scene.narration, NARRATION_MAX), ...(take && finite(win.start) && finite(win.end) ? { take, from: round2(win.start), to: round2(win.end) } : {}) }];
+    return [{ alias, sceneIndex, role: ROLES.includes(scene.role) ? scene.role : 'unknown', layout, narration: scrub(scene.narration, isRecordingOrigin(pkg) ? RECORDING_LIMITS.narration : NARRATION_MAX), ...(take && finite(win.start) && finite(win.end) ? { take, from: round2(win.start), to: round2(win.end) } : {}) }];
   });
 }
 

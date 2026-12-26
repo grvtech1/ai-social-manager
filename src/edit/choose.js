@@ -18,6 +18,11 @@ const ELIGIBLE = 0.6; // a telling holding less of the line is not used
 const FULL = 0.9; // a telling holding this much of the line, its last word too, is a full one
 const MERGE_GAP = 3.0; // s: two lines this close in one take, in order, stay one piece
 const FALSE_START_WINDOW = 8; // s: a partial telling this soon before a fuller one is a false start
+// What a take plan holds (src/content/package-schema.js takePlan): pieces, lines and cut-outs in one piece, parts left out.
+const MAX_PIECES = 120;
+const MAX_PIECE_LINES = 100;
+const MAX_PIECE_CUTOUTS = 30;
+const MAX_LEFT_OUT = 200;
 // A line said in his own order ("abhi official pricing features" for "Pricing aur features abhi official", 20 Oct 2026):
 // the in-order match misses the words he moved. When no telling holds enough of the line in order, a telling's stretch
 // (OTHER_ORDER_WORDS either side, within OTHER_ORDER_SECONDS) is matched in any order; this much of the line makes it usable.
@@ -335,9 +340,9 @@ export function chooseStory(lines, takes, { drop = new Set(), leave = new Set(),
   });
   // Pieces: chosen tellings that follow each other in one take; what lies between or inside them that is not the
   // script (a sentence he added, a slip) is cut out.
-  const pieces = [];
-  chosen.forEach((t, i) => {
-    if (!t) return;
+  const holds = (p) => p.lineIds.length <= MAX_PIECE_LINES && withMarkedCut(p, wordsOf.get(p.take), marked.get(p.take)).cutouts.length <= MAX_PIECE_CUTOUTS;
+  const piecesAcross = (gap) => chosen.reduce((pieces, t, i) => {
+    if (!t) return pieces;
     const words = wordsOf.get(t.take);
     const last = pieces[pieces.length - 1];
     const prevChosen = i > 0 ? chosen[i - 1] : null;
@@ -345,7 +350,7 @@ export function chooseStory(lines, takes, { drop = new Set(), leave = new Set(),
       const alt = altOf(run, t, words);
       return { start: words[run[0]].s, end: words[run[run.length - 1]].e, text: run.map((w) => words[w].t).join(' '), why: 'a slip', ...(alt ? { alt } : {}) };
     });
-    if (last && prevChosen && last.take === t.take && t.start >= last.end - 0.05 && t.start - last.end <= MERGE_GAP) {
+    if (last && prevChosen && last.take === t.take && t.start >= last.end - 0.05 && t.start - last.end <= gap) {
       // Words between two lines are added words, except where a line's own end or start was not heard: words that
       // close may be those, misheard (as many as the line is missing there).
       // A line kept by its place has no matched word: all of it counts as unheard, so nothing beside it is cut.
@@ -355,11 +360,14 @@ export function chooseStory(lines, takes, { drop = new Set(), leave = new Set(),
       // (More words missing than there are between: they may all be the lines' own, misheard; nothing is cut.)
       const between = all.slice(Math.max(0, prevMissing), Math.max(0, all.length - Math.max(0, nextMissing)));
       const added = between.length >= 2 || between.some((w) => FILLERS.has(w.t)) ? [{ start: between[0].s, end: between[between.length - 1].e, text: between.map((w) => w.t).join(' '), why: 'not in the script' }] : [];
-      pieces[pieces.length - 1] = { ...last, end: t.end, lineIds: [...last.lineIds, lines[i].id], cutouts: [...last.cutouts, ...added, ...cutouts] };
-    } else {
-      pieces.push({ take: t.take, start: t.start, end: t.end, lineIds: [lines[i].id], cutouts });
+      const joined = { ...last, end: t.end, lineIds: [...last.lineIds, lines[i].id], cutouts: [...last.cutouts, ...added, ...cutouts] };
+      if (holds(joined)) return [...pieces.slice(0, -1), joined];
     }
-  });
+    return [...pieces, { take: t.take, start: t.start, end: t.end, lineIds: [lines[i].id], cutouts }];
+  }, []);
+  // More long pauses than a plan has pieces for: lines in order are then joined across them (the cut shortens a pause).
+  const near = piecesAcross(MERGE_GAP);
+  const pieces = near.length > MAX_PIECES ? piecesAcross(Infinity) : near;
   const cutPieces = pieces.map((p) => withMarkedCut(p, wordsOf.get(p.take), marked.get(p.take)));
   // One word between two lines stays in the video ("free hai | nahi | aaj hi try karo"): then it was added, not cut.
   const plays = (take, { start, end }) => cutPieces.some((p) => p.take === take && p.start <= start && p.end >= end && !p.cutouts.some((c) => c.start <= start && c.end >= end));
@@ -370,7 +378,7 @@ export function chooseStory(lines, takes, { drop = new Set(), leave = new Set(),
     if (before?.take === l.take && before.check?.start === start) return Object.fromEntries(Object.entries(l).filter(([k]) => k !== 'check'));
     return { ...l, check: plays(l.take, { start, end }) ? { ...check, kind: 'added' } : check };
   });
-  return { lines: noted, leftOut, pieces: cutPieces };
+  return { lines: noted, leftOut: leftOut.slice(0, MAX_LEFT_OUT), pieces: cutPieces };
 }
 
 /** chooseStory for takes given as transcripts: [{ id, words: [{ text, start, end }], exclude? }] (the app's saved words). */

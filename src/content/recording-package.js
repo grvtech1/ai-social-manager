@@ -10,18 +10,20 @@ import { sentenceText } from '../edit/transcript-sentences.js';
 import { invalid } from '../core/errors.js';
 import { nowIso, truncate } from '../core/util.js';
 import { RECORDING_PROVIDER, isRecordingOrigin } from './recording-origin.js';
+import { POINT_LIMITS, RECORDING_LIMITS } from './package-schema.js';
+import { autoCue } from './delivery.js';
 
 export { RECORDING_PROVIDER, isRecordingOrigin };
 export const MIN_SCENES = 3;
 export const MAX_SCENES = 10;
-// A point's narration holds at most 400 characters (package-schema.js); points aim at about this much.
-const NARRATION_MAX = 400;
+// Points aim at about this many characters and keep to 400 where the talk fits that way; a long talk may fill a point to
+// the recording limit (package-schema.js).
 const NARRATION_AIM = 300;
 // Lines a take plan holds (package-schema.js takePlan.lines and lineChoices).
 const MAX_LINES = 200;
 const HOOK_ANGLES = ['outcome', 'question', 'contrast'];
 const HOOK_MAX = 120;
-const TOO_LONG = `This recording is too long for one video: it can have at most ${MAX_LINES} sentences, in ${MAX_SCENES} parts of up to ${NARRATION_MAX} characters`;
+const TOO_LONG = `This recording is too long for one video: it can have at most ${MAX_LINES} sentences, in ${MAX_SCENES} parts of up to ${RECORDING_LIMITS.narration} characters`;
 const ROLE_LAST = 'takeaway';
 
 const roleAt = (i, n) => (i === 0 ? 'hook' : i === n - 1 ? ROLE_LAST : 'explanation');
@@ -104,7 +106,12 @@ function enoughSentences(sentences, words) {
 }
 
 const narrationOf = (group) => group.map((s) => s.text).join(' ');
-const tooLong = (groups) => groups.some((g) => narrationOf(g).length > NARRATION_MAX);
+/** Whether a group may be one point: its narration, and the delivery cue written for it, are within the limits. */
+const fits = (group, limits) => {
+  const narration = narrationOf(group);
+  return narration.length <= limits.narration && autoCue(narration).length <= limits.cue;
+};
+const tooLong = (groups, limits) => groups.some((g) => !fits(g, limits));
 const splitAt = (sentences, cuts) => [0, ...cuts, sentences.length].slice(1).map((end, i, ends) => sentences.slice(i ? ends[i - 1] : 0, end));
 
 /** Sentences in groups cut at the longest pauses (index i = a cut before sentence i). */
@@ -115,24 +122,28 @@ function byPauses(sentences, n) {
 }
 
 /** Sentences packed in order, each group as full as a narration holds (the fewest groups). */
-function packed(sentences) {
+function packed(sentences, limits) {
   return sentences.reduce((groups, s) => {
     const last = groups.at(-1);
-    return last && narrationOf([...last, s]).length <= NARRATION_MAX ? [...groups.slice(0, -1), [...last, s]] : [...groups, [s]];
+    return last && fits([...last, s], limits) ? [...groups.slice(0, -1), [...last, s]] : [...groups, [s]];
   }, []);
 }
 
-/** 3 to 10 groups of sentences, cut at his longest pauses, each a narration short enough. */
-function groupsOf(sentences) {
+/**
+ * 3 to 10 groups of sentences, cut at his longest pauses, each a narration short enough: within 400 letters where the
+ * talk fits that way, else within the longer recording limit.
+ */
+function groupsOf(sentences, limits = POINT_LIMITS) {
   const chars = narrationOf(sentences).length;
   const aim = Math.min(MAX_SCENES, sentences.length, Math.max(MIN_SCENES, Math.ceil(chars / NARRATION_AIM)));
   for (let n = aim; n <= Math.min(MAX_SCENES, sentences.length); n += 1) {
     const groups = byPauses(sentences, n);
-    if (!tooLong(groups)) return groups;
+    if (!tooLong(groups, limits)) return groups;
   }
-  const fallback = packed(sentences);
-  if (fallback.length > MAX_SCENES) throw invalid(TOO_LONG);
-  return atLeast(fallback, MIN_SCENES);
+  const fallback = packed(sentences, limits);
+  if (fallback.length <= MAX_SCENES && !tooLong(fallback, limits)) return atLeast(fallback, MIN_SCENES);
+  if (limits === RECORDING_LIMITS) throw invalid(TOO_LONG);
+  return groupsOf(sentences, RECORDING_LIMITS);
 }
 
 /** Groups split (the one with the most sentences, at its longest pause) until there are `n`: never longer than before. */
