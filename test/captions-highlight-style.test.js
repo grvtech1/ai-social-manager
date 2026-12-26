@@ -39,14 +39,18 @@ test('underline marks the spoken word with \\u1 and turns it off after', () => {
 test('underline is written a second time above itself, without the black edges: the edge of a letter no longer cuts the line under the letter before it', () => {
   const long = 'Aaj hum dekhenge ki paudhon ko';
   const cues = [...CUES, { start: 2, end: 6, text: long }];
+  const plain = (l) => l.replace('Dialogue: 1,', 'Dialogue: 0,').replace('{\\bord0\\shad0}', '').replace(/\\bord0\.75\\3c&H[0-9A-F]{8}/, '').replace('\\u0\\bord0', '\\u0');
   for (const more of [{}, { popScale: true }, { position: { x: 0.5, y: 0.6, scale: 1 } }]) {
     const lines = dialogue(buildAss(cues, { settings: settingsWith({ highlightStyle: 'underline', maxLines: 2, ...more }), frame: FRAME }).ass);
     const below = lines.filter((l) => l.startsWith('Dialogue: 0,'));
     const above = lines.filter((l) => l.startsWith('Dialogue: 1,'));
     assert.equal(below.length, 3 + long.split(' ').length);
     assert.ok(below.some((l) => l.includes('\\N')), 'a caption of two lines is among them');
-    assert.ok(above.length > 0 && above.every((l) => l.includes('{\\bord0\\shad0}')), 'nothing black in the line above');
-    assert.deepEqual(above.map((l) => l.replace('Dialogue: 1,', 'Dialogue: 0,').replace('{\\bord0\\shad0}', '')), below, 'the same times, words and line breaks');
+    for (const l of above) {
+      assert.ok(l.includes('{\\bord0\\shad0}'), 'nothing black in the line above');
+      assert.equal(l.match(/\\3c(&H[0-9A-F]+)/)[1], l.match(/\\c(&H[0-9A-F]+)/)[1], 'the hairline that closes the space between two letters has the colour of the word');
+    }
+    assert.deepEqual(above.map(plain), below, 'the same times, words and line breaks');
   }
   for (const style of ['colour', 'highlighter', 'box', 'none']) {
     const lines = dialogue(buildAss(cues, { settings: settingsWith({ highlightStyle: style }), frame: FRAME }).ass);

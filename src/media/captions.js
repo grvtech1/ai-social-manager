@@ -197,6 +197,11 @@ export function highlightTag(style, word, { active, normal, popScale, fontSize =
   return activeWordTag(word, active, normal, popScale);
 }
 
+// The underline look writes each line twice: every letter's black edge is drawn over the underline of the letter before it, so the same line stands once more on
+// the layer above, without edges. There the spoken word has a hairline of its own colour, which closes the 1 px (CAPTION_SPACING) between two letters.
+const UNDERLINE_JOIN = 0.75;
+const withoutEdges = (text, active) => `{\\bord0\\shad0}${text.replace('\\u1', `\\u1\\bord${UNDERLINE_JOIN}\\3c${active}`).replace('\\u0', '\\u0\\bord0')}`;
+
 /** The ASS style lines a highlight style needs besides Caption (none for colour, underline and none). */
 function highlightStyleLines(style, { fontName, fontSize, bold, active, marginL, marginR, marginV }) {
   const common = (name, text, box) => `Style: ${name},${fontName},${fontSize},${text},${text},${box},&H00000000,${bold},0,0,0,100,100,${CAPTION_SPACING},0,3,${BOX_PAD},0,2,${marginL},${marginR},${marginV},1`;
@@ -497,9 +502,8 @@ export function buildAss(cues, { settings, frame, keyTerms = null, headerHeight 
           return n === wi ? highlightTag(highlight, assEscape(t), { active, normal, popScale, fontSize: placement.fontSize !== fontSize ? placement.fontSize : null }) : shown(t);
         }).join(' '))
         .join('\\N');
-      const event = (layer, tag = '') => `Dialogue: ${layer},${assTime(w.start)},${assTime(w.end)},Caption,,0,0,${mv},,${sizeTag}${tag}${textOut}`;
-      // Each letter's black edge is drawn over the underline of the letter before it: the same line once more on top, without edges, closes the gaps.
-      return highlight === 'underline' ? [event(0), event(1, '{\\bord0\\shad0}')] : [event(0)];
+      const event = (layer, text) => `Dialogue: ${layer},${assTime(w.start)},${assTime(w.end)},Caption,,0,0,${mv},,${sizeTag}${text}`;
+      return highlight === 'underline' ? [event(0, textOut), event(1, withoutEdges(textOut, active))] : [event(0, textOut)];
     });
   });
   const requiredHeader = Math.max(headerHeight, ...fallbacks.map(f => f.headerHeight || 0));
