@@ -9,8 +9,11 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defaultSettings } from '../src/core/settings.js';
 import { himFor, WALL_SHOT } from '../src/media/cutout/him.js';
+import { runWorker } from '../src/media/cutout/process.js';
 import { wallOfTake } from '../src/media/cutout/wall.js';
+import { NOT_HERE } from '../src/media/cutout/model.js';
 import { locateFfmpeg } from '../src/media/ffmpeg.js';
+import { LOW_MEMORY } from '../src/media/footage-render.js';
 import { frameReader } from '../src/media/footage-render-frames.js';
 import { encodePresenter } from '../src/media/split.js';
 import { draw, SIZE } from './cutout-helpers.js';
@@ -30,8 +33,8 @@ function recording(name, pictures) {
   assert.equal(run.status, 0, String(run.stderr));
   return file;
 }
-async function frameOf(file, n) {
-  const reader = frameReader(file, { first: n, count: 1, ...FULL });
+async function frameOf(file, n, size = FULL) {
+  const reader = frameReader(file, { first: n, count: 1, ...size });
   try { return await reader.next(); } finally { await reader.stop(); }
 }
 /** The mean difference of two pictures left of him, as far down as the check looks. */
@@ -70,14 +73,17 @@ test('the wall of a recording: looked for once, and again only for another recor
     assert.equal(kept.from, 'the empty room');
     await assert.rejects(look(take, { hash: 'another' }), /the model file is broken/);
   } finally { delete process.env.CUTOUT_TEST; }
-  assert.deepEqual(await look(take, { hash: 'another', freeMb: async () => 500, memoryWaitMs: 10, memoryPollMs: 5 }), { lowMemory: true });
+  assert.deepEqual(await look(take, { hash: 'another', freeMb: async () => 500, memoryWaitMs: 10, memoryPollMs: 5 }), { failed: LOW_MEMORY, lowMemory: true });
+  process.env.CUTOUT_TEST = 'no model';
+  try { assert.deepEqual(await look(take, { hash: 'another' }), { failed: NOT_HERE }); } finally { delete process.env.CUTOUT_TEST; }
 });
 
 test('the wall of a recording: he is in every picture, so only a part of it is known, and that is said', async () => {
   const always = recording('always.mp4', Array.from({ length: 6 }, (_, n) => draw({ side: n % 2 ? 60 : -60, seed: n + 1 })));
-  const found = await look(always);
+  // the process itself, on the small pictures: full size has nothing more to say here
+  const found = await runWorker({ task: 'wall', take: always, chain: 'null', seconds: 2, ...SIZE, out: dir, nets }, { needMb: 1, timeoutMs: 100_000 });
   assert.equal(found.from, 'the pictures he sits in');
   assert.ok(found.wallKnown > 0 && found.wallKnown < 100, `${found.wallKnown} percent`);
-  const known = await frameOf(found.known, 0);
-  assert.deepEqual([known[(300 * FULL.width + 60) * 4] > 200, known[(1300 * FULL.width + 540) * 4] < 50], [true, true], 'the wall beside him is known, behind his body it is not');
+  const known = await frameOf(path.join(dir, 'known.mp4'), 0, SIZE);
+  assert.deepEqual([known[(100 * SIZE.width + 20) * 4] > 200, known[(433 * SIZE.width + 180) * 4] < 50], [true, true], 'the wall beside him is known, behind his body it is not');
 });

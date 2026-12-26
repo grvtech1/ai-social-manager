@@ -18,7 +18,7 @@ function made({ found = {}, ...more } = {}) {
   const him = himFor({
     db: { get: (_, id, contentId) => (contentId === 'c1' ? TAKES[id] : undefined) }, contentId: 'c1', effects, presenter: 'him.mp4', zooms: ZOOMS, ownRoom: true, log: () => {},
     encode: async (file, out, options) => { calls.encoded.push([file, out, options]); return `encoded ${out}`; },
-    find: async ({ hash }) => { calls.found.push(hash); return { file: 'wall.mp4', known: 'known.mp4', wallKnown: 96, ...found }; },
+    find: async ({ hash }) => { calls.found.push(hash); return found.failed ? found : { file: 'wall.mp4', known: 'known.mp4', wallKnown: 96, ...found }; },
     cut: async (job) => { calls.cut.push(job); return { at: () => null }; },
     ...more,
   });
@@ -59,7 +59,7 @@ test('cut-out of him: another room, a take that is not here, no memory: a senten
   const { calls, ask } = made();
   assert.match((await ask('fx4')).failed, /not on this computer/);
   assert.match((await ask('fx5')).failed, /not on this computer/);
-  const low = made({ found: { file: undefined, lowMemory: true } });
+  const low = made({ found: { failed: LOW_MEMORY, lowMemory: true } });
   assert.deepEqual(await low.ask('fx1'), { failed: LOW_MEMORY, lowMemory: true });
   await low.ask('fx1');
   assert.equal(low.calls.found.length, 2, 'asked again when there may be memory');

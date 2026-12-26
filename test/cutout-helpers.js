@@ -82,9 +82,11 @@ export const drawnNets = (size, finder) => ({
   /** How far each pixel is from the wall, against how far his nearest full colour would be: his share of the pixel. */
   cut: async (picture, wall) => {
     const count = size.width * size.height;
-    return Float32Array.from({ length: count }, (_, i) => {
-      const off = Math.max(...[0, 1, 2].map((p) => Math.abs(picture[p * count + i] - wall[p * count + i])));
-      return Math.min(1, Math.max(0, (off * 255 - 18) / 70));
-    });
+    const out = new Float32Array(count);
+    for (let i = 0; i < count; i += 1) {
+      const off = Math.max(Math.abs(picture[i] - wall[i]), Math.abs(picture[count + i] - wall[count + i]), Math.abs(picture[2 * count + i] - wall[2 * count + i]));
+      out[i] = Math.min(1, Math.max(0, (off * 255 - 18) / 70));
+    }
+    return out;
   },
 });

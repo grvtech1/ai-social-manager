@@ -2,7 +2,6 @@
 // the same crop, look and punch-in his own picture got, then the cut-out of the part's frames.
 import fs from 'node:fs';
 import { FPS } from '../../footage-fx/frames.js';
-import { LOW_MEMORY } from '../footage-render.js';
 import { MIN_SHOT } from '../split.js';
 import { cutOutFrames } from './cutout.js';
 import { wallOfTake } from './wall.js';
@@ -22,6 +21,7 @@ export function himFor({ db, contentId, effects, presenter, encode, zooms, ownRo
   const walls = new Map(); // one a take
   const wallFor = async (take, signal) => {
     const found = await find({ file: take.path, hash: take.sha256, signal, log });
+    if (found.failed) return found;
     if (!found.file) return { ...found, zooms };
     const file = await encode(found.file, `presenter_wall_${take.id}.mp4`, {});
     const known = found.known ? await encode(found.known, `presenter_known_${take.id}.mp4`, { alpha: true }) : null;
@@ -33,7 +33,7 @@ export function himFor({ db, contentId, effects, presenter, encode, zooms, ownRo
     const take = db.get("SELECT id, path, sha256 FROM assets WHERE id = ? AND content_id = ? AND kind = 'take_video'", takeId, contentId);
     if (!take || !fs.existsSync(take.path)) return { failed: NO_TAKE };
     const wall = walls.get(take.id) ?? await wallFor(take, signal);
-    if (wall.lowMemory) return { failed: LOW_MEMORY, lowMemory: true };
+    if (wall.failed) return wall;
     walls.set(take.id, wall);
     return cut({ source: presenter, frames: { first, count }, wall, signal, log });
   };

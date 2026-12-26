@@ -2,8 +2,6 @@
 // cut-out that is not clean is not used. Kept on this computer by everything that shapes it, so a second render has it.
 import { jobSignal } from '../../core/job-context.js';
 import { sha256File } from '../../core/util.js';
-import { LOW_MEMORY } from '../footage-render.js';
-import { memoryFree } from '../memory.js';
 import { judge, LEAST_KNOWN, UNKNOWN_WALL } from './check.js';
 import { keptFor } from './keep.js';
 import { MATTING, mattingModel } from './model.js';
@@ -33,9 +31,10 @@ export async function cutOutFrames({ source, frames, wall, signal = jobSignal(),
   const zooms = wall.zooms.filter((z) => z.startFrame < first + count && first < z.startFrame + z.frames);
   const key = { what: CUTOUT_VERSION, model: MATTING.sha256, hashes, first, count, zoomedAt: wall.zoomedAt, zooms };
   const make = async (out) => {
-    if (!(await memoryFree(NEED_MB, { freeMb, waitMs: memoryWaitMs, pollMs: memoryPollMs, signal }))) throw Object.assign(new Error('memory stayed low'), { outOfMemory: true });
     const onProgress = ({ pictures, of }) => { if (pictures % 15 === 0) log(`cut-out: ${pictures} of ${of} pictures`); };
-    const { at, wallAt, rows, seconds, peakMb } = await runWorker({ task: 'cut', source, first, count, wall: { ...wall, zooms }, matting: matting.file, ...size, out, nets }, { signal, timeoutMs: START_MS + count * PICTURE_MS, onProgress });
+    const { at, wallAt, rows, seconds, peakMb } = await runWorker({ task: 'cut', source, first, count, wall: { ...wall, zooms }, matting: matting.file, ...size, out, nets }, {
+      needMb: NEED_MB, freeMb, waitMs: memoryWaitMs, pollMs: memoryPollMs, signal, timeoutMs: START_MS + count * PICTURE_MS, onProgress,
+    });
     log(`cut-out: ${count} picture(s) in ${Math.round(seconds)}s (${(seconds / count).toFixed(1)}s each, ${peakMb} MB)`);
     return { at, wallAt, rows };
   };
@@ -43,9 +42,9 @@ export async function cutOutFrames({ source, frames, wall, signal = jobSignal(),
   try {
     kept = await keptFor(key, make, { root });
   } catch (error) {
-    if (signal?.aborted || !error.outOfMemory) throw error;
+    if (signal?.aborted || !error.refusal) throw error;
     log(`cut-out: ${error.message}`, null, 'warn');
-    return { failed: LOW_MEMORY, lowMemory: true };
+    return error.refusal;
   }
   const { dir, facts, again } = kept;
   const verdict = judge(facts.rows);

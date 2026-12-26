@@ -76,6 +76,6 @@ try {
   say({ event: 'done', ...(await { cut, wall }[job.task](job, nets, size)), peakMb: Math.round(process.resourceUsage().maxRSS / 1024) });
   process.exit(0);
 } catch (error) {
-  say({ event: 'error', message: String(error?.message ?? error).slice(0, 500) });
+  say({ event: 'error', message: String(error?.message ?? error).slice(0, 500), missing: error?.missing === true });
   process.exit(1);
 }

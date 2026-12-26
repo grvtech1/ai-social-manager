@@ -12,7 +12,9 @@ export async function openNets({ models, matting = null, threads, width, height 
   env.cacheDir = models;
   env.allowRemoteModels = process.env.ASM_NO_MODEL_DOWNLOADS !== '1';
   const options = { intraOpNumThreads: threads, interOpNumThreads: 1 };
-  const finder = await AutoModel.from_pretrained('Xenova/modnet', { dtype: 'fp32', device: 'cpu', session_options: options });
+  const finder = await AutoModel.from_pretrained('Xenova/modnet', { dtype: 'fp32', device: 'cpu', session_options: options }).catch((error) => {
+    throw Object.assign(error, { missing: /locally|fetch|network|load file/i.test(error.message) }); // not on this computer, and it cannot come
+  });
   const cutter = matting ? await ort.InferenceSession.create(matting, { ...options, executionProviders: ['cpu'], logSeverityLevel: 3 }) : null;
   const tensor = (data) => new ort.Tensor('float32', data, [1, 3, height, width]);
   return {

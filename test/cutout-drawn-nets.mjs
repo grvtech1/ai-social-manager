@@ -10,6 +10,7 @@ const moved = (alpha, dx, width) => alpha.map((v, i) => (i % width >= dx ? alpha
 
 export async function openNets({ width, height }) {
   if (mode === 'no memory') throw new Error('Failed to allocate memory for the requested buffer');
+  if (mode === 'no model') throw Object.assign(new Error('fetch failed'), { missing: true });
   if (mode === 'broken') throw new Error('the model file is broken');
   const nets = drawnNets({ width, height }, FINDER);
   return {
