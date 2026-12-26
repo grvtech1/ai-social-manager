@@ -162,7 +162,7 @@ async function renderNow({ parts, files, dir, signal = jobSignal(), onProgress =
     if (him?.failed) {
       const low = him.lowMemory ? { lowMemory: true } : {};
       const of = part.behindId;
-      if (part.id === of) return { ...fail(him.failed, 'he is not cut out', 0), ...low };
+      if (!of || part.id === of) return { ...fail(him.failed, 'he is not cut out', 0), ...low }; // there is nothing else to draw
       log(`effect ${of} is not drawn: he is not cut out`, null, 'warn');
       const bare = withoutHim(part);
       const made = await renderOne(bare);
