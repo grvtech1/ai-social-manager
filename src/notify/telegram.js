@@ -11,7 +11,7 @@ import { createBotClient, MAX_VIDEO_BYTES, tgEscape } from './telegram-api.js';
 import { alertText, HELP_TEXT, reviewCaption, statusText } from './messages.js';
 import { approve, contentDetail, getItem, latestQc, reject } from '../content/store.js';
 import { getOps, updateOps, updateSettings } from '../core/settings.js';
-import { resumePaused } from '../jobs/queue.js';
+import { resumeAllowed } from '../jobs/queue.js';
 import { spendSummary } from '../core/costs.js';
 import { conflict } from '../core/errors.js';
 import { nowIso, parseJson, randomToken } from '../core/util.js';
@@ -300,8 +300,7 @@ export function createTelegramService({ db, secrets, getSettings, log, client = 
 
     if (action === 'resume') {
       db.run('UPDATE telegram_actions SET used_at = ? WHERE token = ?', nowIso(), token);
-      updateOps(db, { emergencyStop: false }, REVIEWER);
-      resumePaused(db, ['publish.post']);
+      resumeAllowed(db, updateOps(db, { emergencyStop: false }, REVIEWER), ['publishing']);
       log.warn('emergency stop off (from Telegram)');
       await clearButtons();
       await answer('Publishing resumed');

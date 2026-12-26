@@ -254,6 +254,15 @@ export function resumePaused(db, types = null) {
   return n;
 }
 
+/**
+ * What a pause or the emergency stop parked goes on once it is lifted. The pages call this on the press: the scheduler
+ * alone sees only a change that lasts from one tick to the next. `what` limits it to one kind of pause.
+ */
+export function resumeAllowed(db, ops, what = ['publishing', 'paidGeneration']) {
+  if (what.includes('publishing') && !ops.emergencyStop && !ops.paused.publishing) resumePaused(db, ['publish.post', 'community.send_reply']);
+  if (what.includes('paidGeneration') && !ops.paused.paidGeneration) resumePaused(db, ['content.script', 'content.render', 'content.qc', 'imagepost.make']);
+}
+
 export function addEvent(db, jobId, level, message, data = null) {
   db.run('INSERT INTO job_events (job_id, at, level, message, data_json) VALUES (?, ?, ?, ?, ?)', jobId, nowIso(), level, String(message).slice(0, 2000), data ? JSON.stringify(data) : null);
 }

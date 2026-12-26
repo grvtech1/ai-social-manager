@@ -2,7 +2,7 @@
 // is asleep or off is caught up once on the next tick (daily jobs are keyed by date, so a
 // catch-up never runs twice). Publishing has its own missed-slot policy (see publisher.js).
 import fs from 'node:fs';
-import { enqueue, RECONCILE_MAX_ATTEMPTS, recoverExpiredLeases, resumePaused } from './queue.js';
+import { enqueue, RECONCILE_MAX_ATTEMPTS, recoverExpiredLeases, resumeAllowed, resumePaused } from './queue.js';
 import { getOps } from '../core/settings.js';
 import { paths } from '../config.js';
 import { MIN_FREE_BYTES } from '../ops/prune.js';
@@ -77,8 +77,7 @@ export function createScheduler({ db, getSettings, log, liveJobs = () => [],onRe
       const ops = getOps(db);
       const opsKey = `${ops.emergencyStop}|${ops.paused.publishing}|${ops.paused.paidGeneration}`;
       if (lastOpsState !== null && lastOpsState !== opsKey) {
-        if (!ops.emergencyStop && !ops.paused.publishing) resumePaused(db, ['publish.post', 'community.send_reply']);
-        if (!ops.paused.paidGeneration) resumePaused(db, ['content.script', 'content.render', 'content.qc', 'imagepost.make']);
+        resumeAllowed(db, ops);
       }
       lastOpsState = opsKey;
       if (ops.paused.scheduler) return;
