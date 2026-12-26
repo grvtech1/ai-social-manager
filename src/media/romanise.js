@@ -2,6 +2,8 @@
 // captions are Hinglish in Latin script. Common words are spelled the way Indian creators write them ("hai",
 // "mein", "kya", "hoon"); other words go letter by letter with Hindi schwa deletion ("naam", "samajhna",
 // "zaroorat"). Latin tokens (English words, names, numbers) pass through unchanged.
+import { loanWord } from './loan-words.js';
+
 const WORDS = Object.freeze({
   'है': 'hai', 'हैं': 'hain', 'में': 'mein', 'मैं': 'main', 'यह': 'ye', 'ये': 'ye', 'वह': 'woh', 'वो': 'woh', 'नहीं': 'nahi',
   'क्या': 'kya', 'हूँ': 'hoon', 'हूं': 'hoon', 'हो': 'ho', 'को': 'ko', 'का': 'ka', 'की': 'ki', 'के': 'ke', 'से': 'se',
@@ -70,6 +72,9 @@ function letters(word) {
     .replace(/aa$/, 'a').replace(/ee$/, 'i').replace(/aai$/, 'ai');
 }
 
+/** True when one of the lists spells this Devanagari word: nothing else may then change it. */
+export const listedWord = (word) => Boolean(loanWord(word)) || Object.hasOwn(WORDS, word.normalize('NFC'));
+
 /** A spoken word (may carry punctuation) → Hinglish in Latin script; Latin words come back unchanged. */
 export function romaniseToken(token) {
   const t = String(token ?? '');
@@ -79,7 +84,7 @@ export function romaniseToken(token) {
   const m = t.match(/^([^\u0900-\u097F\u200C\u200D]*)([\u0900-\u097F\u200C\u200D]+)([^\u0900-\u097F\u200C\u200D]*)$/);
   if (!m) return [...t].map((c) => (DEVANAGARI.test(c) ? letters(c) : c)).join('');
   const [, pre, word, post] = m;
-  return `${pre}${WORDS[word.normalize('NFC')] ?? letters(word)}${post}`;
+  return `${pre}${loanWord(word) ?? WORDS[word.normalize('NFC')] ?? letters(word)}${post}`;
 }
 
 export const romaniseText = (text) => String(text ?? '').split(/(\s+)/).map((t) => (/\s/.test(t) ? t : romaniseToken(t))).join('');
