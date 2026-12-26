@@ -23,7 +23,7 @@ export const LIMITS = Object.freeze({
   loose: 150, // a piece that hangs in the air
   flicker: 4,
   pop: 200, // a part that comes or goes although the picture stood still
-  wallOff: 0.5,
+  wallOff: 0.15, // 0.02 in every good picture, 0.23 with a wall 12 px beside its place
 });
 const ONE_IS_ENOUGH = new Set(['lost', 'left', 'loose', 'pop', 'wallOff']); // these are seen at once
 const SELDOM = 30; // of the others, one picture in this many may be over

@@ -87,10 +87,12 @@ test('cut-out check: one picture in thirty may miss a small limit, two in a row 
   assert.deepEqual(judge(run(30, { 4: { rim: 9 } })).over, { rim: 1 });
 });
 
-test('cut-out check: a thin rim, small in each picture but there in all of them, is refused', () => {
+test('cut-out check: a thin rim in all pictures is refused, and a wall a little beside its place', () => {
   const run = (halo) => halo.map((value) => ({ known: 100, halo: value }));
   // measured on the trial: a rim of 3 px is 0.17 in the middle picture, a true cut-out 0
   assert.deepEqual(judge(run(Array(30).fill(0.17))), { ok: false, over: { halo: 30 }, reason: NOT_CLEAN });
   assert.equal(judge(run(Array.from({ length: 30 }, (_, i) => (i < 12 ? 0.25 : 0)))).ok, true, 'some of them, as a moving hand has');
   assert.equal(judge(run([0.17])).ok, false);
+  // and a wall that lies 12 px beside its place: 0.23 percent of it looks different, 0.02 where it lies right
+  assert.equal(judge([{ known: 100, wallOff: 0.23 }]).reason, OTHER_WALL);
 });
