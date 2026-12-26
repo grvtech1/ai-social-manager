@@ -125,5 +125,5 @@ export function slipView({ pkg, on, draft = {}, open = false, lock = '', partly 
   const foot = lock ? '' : html`<div class="bg-foot">${error ? html`<p class="say bad" role="alert">${error}</p>` : ''}${stale ? html`<button type="button" class="btn sm" data-reload>${BG.reload}</button>` : ''}${question(step, ask)}${step === 'edit' ? html`<div class="bg-acts">${save}<button type="button" class="btn sm" data-bg="undo"${gone(!dirty)}${off(!busy)}>${BG.undo}</button></div>` : ''}</div>`;
   return html`<div class="bg-head"><h3 id="bg-h">${BG.title}</h3>${toggle}</div>
 <div class="bg-sum">${lines.map((l) => html`<p>${l}</p>`)}</div>${warnings.map((w) => html`<p class="bg-warn">${w}</p>`)}${lock ? html`<p class="bg-note">${lock}</p>` : ''}${!lock && partly ? html`<p class="bg-note">${partly}</p>` : ''}${lock ? '' : html`<p class="bg-unsaved"${gone(!dirty)}>${BG.unsaved}</p>`}
-${shown ? html`<div id="bg-more">${labels(all)}${on.youtube ? tagsPart(all) : ''}${paidPart(all)}${coverPart(all)}${ctaPart(all)}${foot}</div>` : ''}`;
+${shown ? html`<div id="bg-more"><div class="bg-form"${step === 'edit' ? '' : html` inert`}>${labels(all)}${on.youtube ? tagsPart(all) : ''}${paidPart(all)}${coverPart(all)}${ctaPart(all)}</div>${foot}</div>` : ''}`;
 }

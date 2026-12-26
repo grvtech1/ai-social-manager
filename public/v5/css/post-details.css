@@ -41,6 +41,7 @@
 .bg-cta { display: grid; grid-template-columns: minmax(0, 1fr) 160px; gap: 0 10px; }
 .bg q { quotes: '"' '"'; }
 
+.bg-form[inert] { opacity: .55; } /* a question is open: the fields wait for its answer */
 .bg-foot { padding-top: 14px; border-top: 1.5px solid var(--line); }
 .bg-foot .say { margin-bottom: 8px; }
 .bg-foot > .btn { margin-bottom: 8px; }

@@ -66,7 +66,10 @@ export function createDetailsWire({ id, view, calls, $, here, state, set, load, 
     changed();
   }
 
-  /** He goes on with the slip instead of answering "leave?": that is "stay". The router waits for one answer and asks nothing until it has it. */
+  /** A question is open: the fields wait for its answer (the view makes them inert as well). */
+  const asking = () => ui.step !== 'edit';
+
+  /** The leave question has no point any more (the changes are saved, or the video is read again): that is "stay". */
   function stay() {
     if (!leaving) return;
     const { answer } = leaving;
@@ -76,7 +79,6 @@ export function createDetailsWire({ id, view, calls, $, here, state, set, load, 
 
   /** A change of one field: kept, and the old message about the last save goes. */
   function edit(patch, extra = {}) {
-    stay();
     put({ draft: Object.freeze({ ...ui.draft, ...patch }), open: true, step: 'edit', error: '', stale: false, ...extra });
     say('');
   }
@@ -114,7 +116,6 @@ export function createDetailsWire({ id, view, calls, $, here, state, set, load, 
 
   async function save(confirmed) {
     if (ui.busy || !may('slip') || lock()) return;
-    stay();
     if (ui.tagText.trim() && !commitTags(ui.tagText)) { focus('#bg-tag'); return; }
     const { pkg, error } = buildPackage(data().pkg, ui.draft);
     const caption = pkg && changes(data().pkg, ui.draft).includes('partner') && captionDirty();
@@ -138,7 +139,8 @@ export function createDetailsWire({ id, view, calls, $, here, state, set, load, 
       redraw('#p-before [data-bg="save"]');
       return;
     }
-    put({ ...CLEAN });
+    stay();
+    put({ ...CLEAN, step: 'edit' });
     let read = true;
     try {
       await load();
@@ -160,6 +162,7 @@ export function createDetailsWire({ id, view, calls, $, here, state, set, load, 
     let read = true;
     try { await load(); } catch { read = false; }
     if (!here()) return;
+    stay();
     const warn = read && Boolean(data().believes.approvalId);
     put({ busy: false, open: true, step: warn ? 'warn' : 'edit', stale: !read, error: BG.changed });
     ended({});
@@ -195,7 +198,7 @@ export function createDetailsWire({ id, view, calls, $, here, state, set, load, 
     paid: () => { const paid = !current().paid; edit({ paid }); redraw(paid ? '#bg-partner' : '#p-before [data-bg="paid"]'); },
     'write-line': () => { edit({ writeLine: true }); redraw('#p-before [data-bg="save"]'); },
     untag: (el) => { const i = Number(el.dataset.i); untag(i); focus(current().tags.length ? `#p-before [data-bg="untag"][data-i="${Math.min(i, current().tags.length - 1)}"]` : '#bg-tag'); },
-    undo: () => { stay(); put({ ...CLEAN, open: true, step: 'edit' }); say(''); redraw('#p-before [data-bg="toggle"]'); },
+    undo: () => { put({ ...CLEAN, open: true, step: 'edit' }); say(''); redraw('#p-before [data-bg="toggle"]'); },
     save: () => save(false),
     confirm: () => save(true),
     'save-cancel': () => { put({ step: 'edit' }); redraw('#p-before [data-bg="save"]'); },
@@ -203,23 +206,23 @@ export function createDetailsWire({ id, view, calls, $, here, state, set, load, 
     'leave-go': () => answerLeave(true),
   };
   const LOCAL = new Set(['toggle', 'save-cancel', 'leave-cancel', 'leave-go']); // these change nothing that is saved
+  const ANSWERS = new Set(['confirm', 'save-cancel', 'leave-cancel', 'leave-go']); // the only presses while a question is open
 
   view.addEventListener('click', (ev) => {
     const el = ev.target.closest?.('button');
     const name = el?.dataset?.bg;
-    if (!name || el.disabled || !data()?.pkg || !PRESS[name]) return;
+    if (!name || el.disabled || !data()?.pkg || !PRESS[name] || (asking() && !ANSWERS.has(name))) return;
     if (!LOCAL.has(name) && (ui.busy || lock())) return;
     PRESS[name](el);
   }, { signal });
 
   view.addEventListener('input', (ev) => {
     const { field } = ev.target.dataset ?? {};
-    if (!field || !String(ev.target.id).startsWith('bg-') || !data()?.pkg || ui.busy || lock()) return;
+    if (!field || !String(ev.target.id).startsWith('bg-') || !data()?.pkg || ui.busy || lock() || asking()) return;
     const { value } = ev.target;
     if (field === 'tagText') {
       if (/[,\n]/.test(value)) { commitTags(value); return; }
-      stay();
-      put({ tagText: value, tagSay: '', open: true, step: 'edit' });
+      put({ tagText: value, tagSay: '', open: true });
       const said = $('#bg-tag-say');
       if (said) said.textContent = '';
       sync();
@@ -233,7 +236,7 @@ export function createDetailsWire({ id, view, calls, $, here, state, set, load, 
 
   view.addEventListener('paste', (ev) => {
     const el = ev.target;
-    if (el.dataset?.field !== 'tagText' || ui.busy || lock()) return;
+    if (el.dataset?.field !== 'tagText' || ui.busy || lock() || asking()) return;
     const text = ev.clipboardData?.getData('text') ?? '';
     if (!/[,\n]/.test(text)) return; // one tag: it lands in the box like any paste
     ev.preventDefault();
@@ -243,12 +246,12 @@ export function createDetailsWire({ id, view, calls, $, here, state, set, load, 
 
   view.addEventListener('keydown', (ev) => {
     if (ev.isComposing || !ev.target.closest?.('#p-before')) return;
-    if (ev.key === 'Escape' && ui.step !== 'edit') {
+    if (ev.key === 'Escape' && asking()) {
       ev.preventDefault();
       PRESS[ui.step === 'leave' ? 'leave-cancel' : 'save-cancel']();
       return;
     }
-    if (ev.target.dataset?.field !== 'tagText' || ui.busy || lock()) return;
+    if (ev.target.dataset?.field !== 'tagText' || ui.busy || lock() || asking()) return;
     if (ev.key === 'Enter' || ev.key === ',') {
       ev.preventDefault();
       put({ tagText: ev.target.value });

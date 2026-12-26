@@ -221,7 +221,7 @@ test('a stale tab: the same plain message, a Reload button, and his change kept'
   await p.bg('save');
   assert.match(p.slip(), /This video changed since you opened it\. Reload to see the latest version\./);
   assert.match(p.slip(), /data-reload/);
-  assert.match(p.slip(), /aria-checked="true"[^>]*data-bg="yt"|data-bg="yt"[^>]*/);
+  assert.match(p.slip(), /aria-checked="true"[^>]*data-bg="yt"|data-bg="yt"[^>]*aria-checked="true"/, 'his change is still on the switch');
   assert.match(p.slip(), /data-bg="undo">/);
 });
 
@@ -283,19 +283,49 @@ test('leaving with changes asks first; clean leaves at once', async (t) => {
   assert.equal(ask(), true, 'the changes were given up');
 });
 
-test('going on with the slip while it asks about leaving answers "stay": later moves are asked again', async (t) => {
-  const p = await open(t);
-  const ask = () => leaveGuard.get()({ from: '#/post/x', to: '#/videos' });
+const answered = (promise) => Promise.race([promise, settle().then(() => 'never answered')]);
+const fiddle = async (p) => {
+  await p.bg('meta');
+  await p.bg('paid');
+  await p.type('cover', 'Typed instead of answering');
+  await p.type('tagText', 'typed,');
+  await p.key('Enter', 'pressed');
+  await p.key('Backspace', '');
+  await p.bg('untag', { i: '0' });
+};
+
+test('while it asks about the OK the fields are read only, so the yes sends only what was named', async (t) => {
+  const p = await open(t, { approved: true });
   await p.bg('toggle');
   await p.bg('yt');
-  const first = ask();
+  await p.bg('save');
+  assert.match(p.slip(), /<div class="bg-form" inert>/);
+  assert.doesNotMatch(p.slip(), /class="bg-foot"[^>]*inert/);
+  await fiddle(p);
+  assert.match(p.slip(), /Saving this needs a new OK/);
+  await later();
+  await p.bg('confirm');
+  const [{ package: sent }] = p.bodies;
+  assert.equal(sent.platforms.youtube.containsSyntheticMedia, true);
+  assert.deepEqual(sent.platforms.youtube.tags, ['one', 'two']);
+  assert.deepEqual([sent.cover, sent.platforms.instagram.isAiGenerated, sent.disclosures], [pkgOf().cover, pkgOf().platforms.instagram.isAiGenerated, pkgOf().disclosures]);
+});
+
+test('while it asks about leaving, the fields are read only, the question waits, and Escape is "Keep editing"', async (t) => {
+  const p = await open(t);
+  await p.bg('toggle');
+  await p.bg('yt');
+  const first = leaveGuard.get()({ from: '#/post/x', to: '#/videos' });
   await settle();
-  await p.bg('meta');
-  assert.equal(await Promise.race([first, settle().then(() => 'never answered')]), false);
-  const second = ask();
-  await settle();
-  await p.type('cover', 'Typed instead of answering');
-  assert.equal(await Promise.race([second, settle().then(() => 'never answered')]), false);
+  assert.match(p.slip(), /<div class="bg-form" inert>/);
+  await fiddle(p);
+  assert.equal(await answered(first), 'never answered');
+  assert.match(p.slip(), /Leave without saving\?/);
+  await p.key('Escape', '');
+  assert.equal(await answered(first), false);
+  assert.doesNotMatch(p.slip(), /Leave without saving\?| inert/);
+  await p.bg('save');
+  assert.deepEqual(p.bodies[0].package.platforms.youtube.tags, ['one', 'two']);
 });
 
 test('the OK is held while changes wait: Approve sends nothing', async (t) => {
