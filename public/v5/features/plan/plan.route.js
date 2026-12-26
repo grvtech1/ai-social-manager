@@ -47,6 +47,7 @@ export async function mount(view, route) {
       return;
     }
     openScene(scene);
+    if (!state.ui.wide) focus(`scene-${scene}`); // on a phone the sheet stands right after its print
     body.querySelector('[data-tools]')?.scrollIntoView({ block: 'nearest' });
   } });
 
@@ -80,7 +81,7 @@ export async function mount(view, route) {
     clearTimeout(timer);
     try {
       const answer = await calls.read(id);
-      const quickVideo = answer.voice?.matches ? await calls.quick(id).catch(() => null) : null; // it needs a voice that speaks these words
+      const quickVideo = answer.voice?.matches ? await calls.quick(id).catch((err) => { console.warn('The quick video could not be read', err); return null; }) : null; // it needs a voice that speaks these words
       if (gone) return false;
       const before = state.model;
       const model = planOf(answer);
@@ -114,7 +115,11 @@ export async function mount(view, route) {
 
   view.addEventListener('click', (ev) => {
     if (watch.click(ev) || say.click(ev)) return;
-    if (ev.target.closest('[data-watch="open"]')) { watch.open(film(), { lang: state.video.lang, canChange: state.model.tools.on, canQuick: body.querySelector('.pw-quick') !== null }); return; }
+    if (ev.target.closest('[data-watch="open"]')) {
+      body.querySelector('.pw-film')?.pause(); // the plan goes out of sight: never two sounds
+      watch.open(film(), { lang: state.video.lang, canChange: state.model.tools.on, canQuick: body.querySelector('.pw-quick') !== null });
+      return;
+    }
     const print = ev.target.closest('[data-scene]');
     if (print) {
       openScene(state.ui.open === print.dataset.scene ? null : print.dataset.scene);

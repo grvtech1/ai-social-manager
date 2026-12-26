@@ -7,8 +7,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { paths } from '../src/config.js';
-import { addVersion } from '../src/content/store.js';
+import { addVersion, currentVersion } from '../src/content/store.js';
 import { nowIso } from '../src/core/util.js';
+import { ffmpeg } from '../src/media/ffmpeg.js';
 import { START as S } from '../public/v5/strings/en.make-start.js';
 import { WATCH as W } from '../public/v5/strings/en.plan-watch.js';
 import { startKit, skip, click, count, focused, intercept, okJson, rectOf, sleep, textOf, type } from './v5-ui3-browser-kit.mjs';
@@ -56,7 +57,7 @@ function pagePicture(file) {
 /** A quiet made-up voice: `seconds` of a low hum, 8 kHz mono. */
 function humFile(file, seconds) {
   const rate = 8000;
-  const data = Buffer.from(Array.from({ length: seconds * rate }, (_, i) => 128 + Math.round(4 * Math.sin(i / 9))));
+  const data = Buffer.from(Array.from({ length: Math.round(seconds * rate) }, (_, i) => 128 + Math.round(4 * Math.sin(i / 9))));
   const head = Buffer.alloc(44);
   head.write('RIFF', 0); head.writeUInt32LE(36 + data.length, 4); head.write('WAVEfmt ', 8); head.writeUInt32LE(16, 16);
   head.writeUInt16LE(1, 20); head.writeUInt16LE(1, 22); head.writeUInt32LE(rate, 24); head.writeUInt32LE(rate, 28); head.writeUInt16LE(1, 32); head.writeUInt16LE(8, 34);
@@ -88,7 +89,7 @@ function makeVideo(db, title, { voice = false, clips = null } = {}) {
   const voiceId = `ast_voice_${v.id}`;
   if (voice) {
     const file = path.join(paths.media, 'plan-test', `${voiceId}.wav`);
-    humFile(file, SECONDS.reduce((a, b) => a + b, 0));
+    humFile(file, SECONDS.reduce((a, b) => a + b, 0) - 0.01); // a real file is never exactly as long as the rounded times
     const starts = SECONDS.map((_, i) => SECONDS.slice(0, i).reduce((a, b) => a + b, 0));
     asset(db, { id: voiceId, kind: 'voice_narration', file, contentId: v.id, meta: { scenes: scenes.map((s, i) => ({ id: s.id, start: starts[i], end: starts[i] + SECONDS[i] })) } });
   }
@@ -96,7 +97,18 @@ function makeVideo(db, title, { voice = false, clips = null } = {}) {
   return v.id;
 }
 
-const prepare = async (db) => ({ ids: { plan: makeVideo(db, 'Token kya hota hai'), voiced: makeVideo(db, 'Tokens: the voice is made', { voice: true }), clips: makeVideo(db, 'Tokens with AI clips', { clips: 'ltx' }) } });
+/** Its quick video is made: a small silent film of the made-up page, three seconds long. */
+async function withQuick(db, id) {
+  const dir = path.join(paths.media, id, 'rnd_quick1');
+  fs.mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, 'video.mp4');
+  await ffmpeg(['-y', '-loop', '1', '-i', path.join(paths.media, 'plan-test', `ast_page_${id}.png`), '-t', '3', '-r', '10', '-vf', 'scale=270:480', '-pix_fmt', 'yuv420p', file]);
+  db.run("INSERT INTO renders (id, content_id, version_id, status, dir, video_path, duration_s, created_at, finished_at) VALUES ('rnd_quick1', ?, ?, 'preview', ?, ?, 3, ?, ?)", id, currentVersion(db, id).id, dir, file, nowIso(), nowIso());
+  return id;
+}
+
+const prepare = async (db) => ({ ids: { plan: makeVideo(db, 'Token kya hota hai'), voiced: makeVideo(db, 'Tokens: the voice is made', { voice: true }), clips: makeVideo(db, 'Tokens with AI clips', { clips: 'ltx' }),
+  quick: await withQuick(db, makeVideo(db, 'Tokens: the quick video is made', { voice: true })) } });
 
 const JOBS = 'SELECT COUNT(*) AS n FROM jobs';
 const step = (id, status, error = null) => ({ id, label: 'x', status, error });
@@ -160,6 +172,9 @@ test('before the voice is made: what stopped, and watching the plan', { skip, ti
       const now = () => textOf(page, '[data-pw="scene"]');
       assert.match(await now(), /^Scene 1 of 6/);
       const words = await textOf(page, '.pw-words');
+      const [print, main, foot] = [await rectOf(page, '.pw-stack'), await rectOf(page, '.pw-main'), await rectOf(page, '.pw-foot')];
+      const tall = await page.evalJs('window.innerHeight');
+      assert.ok(print.y >= 0 && main.y + main.h <= tall && foot.y + foot.h <= tall, `the print, Pause and the way back are in sight together at ${width}: ${JSON.stringify({ print, main, foot, tall })}`);
       await shot(`watch-1-${width}`);
       await page.wait('document.querySelector(".pw-words").textContent !== ' + JSON.stringify(words));
       await page.wait('document.querySelector(\'[data-pw="scene"]\').textContent.startsWith("Scene 2")', 15_000);
@@ -178,9 +193,6 @@ test('before the voice is made: what stopped, and watching the plan', { skip, ti
       }
       assert.equal(await page.evalJs('document.activeElement.dataset.watch'), 'main', 'the space key is Pause again');
       await page.guards(width);
-      const [print, main] = [await rectOf(page, '.pw-stack'), await rectOf(page, '.pw-main')];
-      const tall = await page.evalJs('window.innerHeight');
-      assert.ok(print.y >= 0 && main.y + main.h <= tall, `the print and Pause are in sight together at ${width}: ${JSON.stringify({ print, main, tall })}`);
       await page.key('Escape', 'Escape', 27);
       assert.equal(await count(page, '.pw'), 0);
       assert.equal(await page.evalJs('document.activeElement.dataset.watch'), 'open', 'back on the button he came from');
@@ -196,6 +208,14 @@ test('before the voice is made: what stopped, and watching the plan', { skip, ti
     await page.wait('document.querySelector(\'[data-pw="scene"]\').textContent.startsWith("Scene 2")', 15_000);
     assert.equal(await textOf(page, '[data-pw="about"]'), W.voice, 'the made-up voice did play');
     await shot('watch-voice-1440');
+    await click(page, '.pw-small[data-n="5"]');
+    await page.wait(`document.querySelector(".pw-main").textContent.trim() === ${JSON.stringify(W.again)}`, 15_000);
+    assert.match(await textOf(page, '[data-pw="scene"]'), /^Scene 6/, 'the end of the sound is the end of the film');
+    await shot('watch-voice-end-1440');
+    await click(page, '.pw-main');
+    await sleep(700);
+    assert.match(await textOf(page, '.pw-main'), /Pause/);
+    assert.match(await textOf(page, '[data-pw="scene"]'), /^Scene 1/, 'Play again starts from the top');
     await page.key('Escape', 'Escape', 27);
     await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
     await page.go(`#/plan/${ids.plan}`, "!!document.querySelector('.pl-body') && !!document.querySelector('.vt')?.textContent");
@@ -221,7 +241,10 @@ test('before the voice is made: what stopped, and watching the plan', { skip, ti
       assert.equal(await page.evalJs('document.querySelector("[data-startclips]:checked").value'), 'none');
       await click(page, '[data-startclips="ltx"]');
       assert.equal(await page.evalJs('document.querySelector("[data-startclips]:checked").value'), 'ltx');
-      await page.evalJs('document.querySelector(".ms-voices").scrollIntoView({ block: "start" })');
+      if (width === 1440) {
+        const go = await rectOf(page, '#ms-body [data-start="ask"]');
+        assert.ok(go.y + go.h <= await page.evalJs('window.innerHeight'), `the start button is in sight without scrolling (${go.y})`);
+      } else await page.evalJs('document.querySelectorAll(".ms-voices")[1].scrollIntoView({ block: "center" })');
       await shot(`clips-${width}`);
       await click(page, '#ms-body [data-start="ask"]');
       assert.match(await textOf(page, '#ms-body .confirm'), /at most 3, about 45 min of your Kaggle hours\. You have about 20 hours left this week\./);
@@ -239,6 +262,22 @@ test('before the voice is made: what stopped, and watching the plan', { skip, ti
       assert.equal(await count(page, '[data-quick="make"]'), 1, 'a voice is there, so a quick video can be made');
       await page.evalJs('document.querySelector(".pw-quick").scrollIntoView({ block: "center" })');
       await shot(`quick-${width}`);
+      await page.go(`#/plan/${ids.quick}`, "!!document.querySelector('.pw-film') && !!document.querySelector('.vt')?.textContent");
+      await page.wait('document.querySelector(".pw-film").readyState >= 2', 15_000);
+      await page.evalJs('document.querySelector(".pw-quick").scrollIntoView({ block: "center" })');
+      await click(page, '.pw-film');
+      await page.wait('document.querySelector(".pw-film").currentTime > 0.3', 10_000);
+      assert.equal(await count(page, '[data-quick="make"]'), 0, 'it is of the plan as it is now');
+      await shot(`quick-plays-${width}`);
+      await page.evalJs('document.querySelector(".pw-film").loop = true'); // here it must not end by itself
+      await click(page, '[data-watch="open"]');
+      assert.equal(await page.evalJs('document.querySelector(".pw-film").paused'), true, 'never two sounds: the film stops when the plan is played');
+      await click(page, '.pw-small[data-n="2"]');
+      await click(page, '[data-watch="change"]');
+      assert.match(await page.evalJs('document.activeElement.dataset.focus ?? ""'), width === 1440 ? /^close$/ : /^scene-/, 'the keyboard goes along to the scene');
+      const tools = await rectOf(page, '[data-tools]');
+      assert.ok(tools.y >= 0 && tools.y < await page.evalJs('window.innerHeight') - 200, `what he can change is in sight (${tools.y})`);
+      await shot(`change-from-watch-${width}`);
       await page.go(`#/plan/${ids.clips}`, "!!document.querySelector('.pl-body') && !!document.querySelector('.vt')?.textContent");
       assert.match(await textOf(page, '#pl-start'), /That is about \d+ min\. The app does not know how much of your Kaggle week is left\./);
       assert.equal(await count(page, '.pw-quick'), 0, 'no voice, no quick video');
@@ -250,7 +289,7 @@ test('before the voice is made: what stopped, and watching the plan', { skip, ti
     }
     assert.equal(jobs(), before, 'nothing was asked for up to here: no voice, no clip, no video, no change');
     await page.key('Enter', 'Enter', 13);
-    await page.wait('/Working on it/.test(document.querySelector(".pw-say")?.innerText ?? "")');
+    await page.wait('/Working on it\\./.test(document.querySelector(".pw-say")?.innerText ?? "")');
     assert.equal(kit.db("SELECT COUNT(*) AS n FROM jobs WHERE type = 'content.edit_chat'")[0].n, 1);
     assert.equal(await page.evalJs('document.querySelector("[data-say]").readOnly'), true);
     await shot('say-working-390');
