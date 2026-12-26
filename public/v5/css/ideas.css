@@ -213,7 +213,10 @@
 @media (min-width: 1000px) { .id-list.id-drafts { grid-template-columns: minmax(0, 1fr) minmax(300px, 400px); } }
 .id-drafts .own { margin-top: 0; max-width: 560px; border-top: 3px double var(--red); rotate: .35deg; }
 .id-drafts .own h3 { justify-self: stretch; padding-bottom: 6px; border-bottom: 2px solid var(--red); } /* an index card's one red line, above the words */
-.own summary { min-height: var(--ctl); display: flex; align-items: center; font-weight: 700; cursor: pointer; }
+.own summary { min-height: var(--ctl); display: flex; align-items: center; gap: 8px; font-weight: 700; cursor: pointer; list-style: none; }
+.own summary::before { content: '+'; flex: none; font-size: 20px; font-weight: 900; } /* without a mark the line does not look like something to open */
+.own details[open] summary::before { content: '\2212'; }
+.own summary::-webkit-details-marker { display: none; }
 .own details, .own details .f { justify-self: stretch; }
 
 .trend { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; margin-top: 14px; }

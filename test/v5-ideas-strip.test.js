@@ -26,3 +26,9 @@ test('a tab already in sight, or no strip, changes nothing', () => {
   assert.equal(s.row.scrollLeft, 40);
   assert.doesNotThrow(() => revealTab(null));
 });
+
+test('a tab that ends under the "more tabs" mark at the right edge is brought out of it', () => {
+  const s = strip(280); // 280 to 380: inside the strip, but the mark covers the last 26
+  revealTab(s.row);
+  assert.ok(s.tab.getBoundingClientRect().right <= 390 - 26, `${s.tab.getBoundingClientRect().right}`);
+});

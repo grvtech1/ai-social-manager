@@ -7,5 +7,5 @@ export function revealTab(row) {
   if (!tab) return;
   const [strip, at] = [row.getBoundingClientRect(), tab.getBoundingClientRect()];
   if (at.left < strip.left) row.scrollLeft -= strip.left - at.left + EDGE;
-  else if (at.right > strip.right) row.scrollLeft += at.right - strip.right + EDGE;
+  else if (at.right > strip.right - EDGE) row.scrollLeft += at.right - (strip.right - EDGE); // the browser stops at the strip's end
 }
