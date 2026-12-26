@@ -6,7 +6,7 @@ import { html } from '../../core/html.js';
 
 const enc = encodeURIComponent;
 const off = (when) => (when ? html` disabled` : '');
-const act = (ui, name, line, label, { cls = 'btn sm', aria = '', locked = false, data = '' } = {}) => html`<button type="button" class="${cls}" data-act="${name}" data-line="${line}" data-focus="${name}:${line}"${data}${aria ? html` aria-label="${aria}"` : ''}${off(ui.busy || locked)}>${label}</button>`;
+const act = (ui, name, line, label, { cls = 'btn sm', aria = '', locked = false } = {}) => html`<button type="button" class="${cls}" data-act="${name}" data-line="${line}" data-focus="${name}:${line}"${aria ? html` aria-label="${aria}"` : ''}${off(ui.busy || locked)}>${label}</button>`;
 
 function actions(row, model, ui) {
   if (model.chooser?.lineId === row.id) return '';
@@ -42,7 +42,7 @@ ${c.take ? html`<div class="tk-choose-grid"><div class="tk-choose-play" data-pla
 function after(row, ui) {
   const said = ui.lineSaid;
   if (said?.line !== row.id) return '';
-  return html`<p class="tk-said-line ${said.tone}">${said.text}${said.edit ? html` <a href="#/edit/${enc(ui.id)}">${LINES.hearThere}</a>` : ''}</p>`;
+  return html`<p class="tk-said-line ${said.tone}">${said.text}${said.edit ? html` <a href="#/edit/${enc(ui.id)}" data-focus="line-said:${row.id}">${LINES.hearThere}</a>` : ''}</p>`;
 }
 
 const rowView = (row, model, ui) => html`<li class="tk-line ${row.state}" data-row="${row.id}">

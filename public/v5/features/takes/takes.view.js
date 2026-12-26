@@ -28,7 +28,7 @@ function notices(model, ui) {
     ...model.failed.map((text) => html`<div class="tk-slip bad"><p>${text}</p></div>`),
     choice ? html`<div class="tk-slip old"><p><b>${choice.text}</b></p>${ui.ask?.kind === 'choose' ? ask('choose') : choice.first ? main('choose', TAKES.chooseFirst, 'btn sm') : main('choose', TAKES.choose)}</div>` : '',
     model.notInVideo ? html`<div class="tk-slip old"><p><b>${TAKES.notInVideo}</b></p>${ui.ask?.kind === 'join' ? ask('join') : main('join', TAKES.join, choice && !choice.first ? 'btn sm' : 'btn k')}</div>` : '',
-    model.missing ? html`<div class="tk-slip old"><p><b>${model.missing}</b></p><a class="btn sm" href="#/record/${enc(ui.id)}">${TAKES.record}</a></div>` : '',
+    model.missing && !model.lines ? html`<div class="tk-slip old"><p><b>${model.missing}</b></p><a class="btn sm" href="#/record/${enc(ui.id)}">${TAKES.record}</a></div>` : '',
     model.older ? html`<div class="tk-slip"><p>${model.older}</p></div>` : '',
   ].filter(Boolean);
   const said = ui.said && !ui.said.take ? html`<p class="tk-said-line ${ui.said.tone}">${ui.said.text}</p>` : '';

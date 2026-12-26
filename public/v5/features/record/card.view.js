@@ -8,7 +8,7 @@ import { html } from '../../core/html.js';
 const own = (table, key) => (Object.hasOwn(table, key) ? table[key] : '');
 
 const said = (cue) => cueParts(cue).map((p) => (p.pause
-  ? html`<span class="rec-pause">${p.pause === 'long' ? '//' : '/'}</span> `
+  ? html`<span class="rec-card-pause">${p.pause === 'long' ? '//' : '/'}</span> `
   : p.stress ? html`<u>${p.word}</u> ` : html`${p.word} `));
 
 function shot(s, fbNeeded) {

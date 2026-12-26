@@ -32,5 +32,5 @@
   .rec-card-head { display: flex; gap: 10px; }
   .rec-card-time { margin-left: auto; }
   .rec-card-line { margin: 2px 0; font-size: 15px; }
-  .rec-pause { color: var(--muted); font-weight: 900; }
+  .rec-card-pause { color: var(--muted); font-weight: 900; }
 }

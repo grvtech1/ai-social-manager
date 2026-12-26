@@ -46,11 +46,11 @@ export function createLinesActions({ id, calls, get, setUi, focus, hear }) {
   async function write(lineId, command, done) {
     if (get().ui.busy) return;
     setUi({ busy: true, lineSaid: null });
-    const draft = await readDraft();
+    // The draft he sees: when Edit changed it meanwhile the server says so (409), and he presses again on what is read then.
+    const draft = get().ui.draft ?? await readDraft();
     let patch = {};
     if (draft && !draft.stale) {
-      // His two words count the takes' words as they were shown: the draft just read is what the command stands on.
-      try {
+        try {
         const next = await calls.command(id, draft.rev, command);
         patch = { draft: { ...next, takes: draft.takes }, choosing: null, lineSaid: { line: lineId, text: done, tone: 'ok', edit: true } };
       } catch (err) {
@@ -59,7 +59,7 @@ export function createLinesActions({ id, calls, get, setUi, focus, hear }) {
       }
     }
     setUi({ ...patch, busy: false });
-    if (patch.choosing === null) focus(`line-back:${lineId}`);
+    focus(patch.draft ? `line-said:${lineId}` : 'line-use');
   }
 
   async function open(lineId) {

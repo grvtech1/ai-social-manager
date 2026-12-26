@@ -48,12 +48,15 @@ export async function mount(view, route, { apiCall = api } = {}) {
     if (gone || !model) return;
     model = { ...model, lines: linesModel({ answer: data.answer, strips: model.strips, draft: ui.draft, choosing: ui.choosing }) };
     drawTop(String(topView(data.video)));
+    const read = body.querySelector('.tk-paper')?.scrollTop ?? 0; // a press on a word far down does not throw the words back to the top
     redraw(String(bodyView(model, ui)));
+    const paper = body.querySelector('.tk-paper');
+    if (paper) paper.scrollTop = read;
     // The one player: beside the words he is choosing from, else in the open strip.
     const shown = model.lines?.chooser?.take?.id ?? ui.open;
     player.place(model.strips.find((s) => s.id === shown) ?? null);
     const marked = ui.marking ? markingSaid(model.strips.find((s) => s.id === ui.marking.take), ui.marking) : '';
-    const said = ui.lineSaid?.text || (ui.choosing && model.lines?.chooser?.verdict.text) || ui.said?.text || marked || model.work?.text || '';
+    const said = ui.lineSaid?.text || (ui.choosing && model.lines?.chooser && [model.lines.chooser.verdict.text, ...model.lines.chooser.verdict.missing].join(' ')) || ui.said?.text || marked || model.work?.text || '';
     if (live.textContent !== said) live.textContent = said;
     view.removeAttribute('aria-busy');
   }
