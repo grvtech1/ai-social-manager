@@ -46,7 +46,7 @@ test('the view says the state, each line, and how to put a missing one right', (
   assert.match(out, /Not set up yet: 1 thing is missing\./);
   assert.match(out, /data-check="rhubarb" data-ok="no"[\s\S]*Lip-sync tool[\s\S]*Not found/);
   assert.match(out, /data-check="python" data-ok="yes"[\s\S]*Python[\s\S]*Found/);
-  assert.match(out, /local-tools\.json/);
+  assert.match(out, /Ask Claude to set up the missing ones/);
   assert.match(out, /<button type="button" class="btn sm" data-reel="check">Check again<\/button>/);
   assert.doesNotMatch(out, /ui=2|ui=1/);
 });
@@ -54,7 +54,7 @@ test('the view says the state, each line, and how to put a missing one right', (
 test('ready says so and gives no repair words; the switch being off is said with the list', () => {
   const ready = view({ status: 'ready', data: readReel(status()) });
   assert.match(ready, /Ready\. Everything the 3D engine needs was found\./);
-  assert.doesNotMatch(ready, /local-tools|Not found/);
+  assert.doesNotMatch(ready, /set up the missing|Not found/);
   const off = view({ status: 'ready', data: readReel(status({ enabled: false, missingTools: ['rig', 'python'] })) });
   assert.match(off, /The switch is off\. 2 things are missing\./);
 });
@@ -62,7 +62,7 @@ test('ready says so and gives no repair words; the switch being off is said with
 test('only the reels folder missing: its own repair words, not the tools file', () => {
   const out = view({ status: 'ready', data: readReel(status({ rootReady: false })) });
   assert.match(out, /reels folder next to the app/);
-  assert.doesNotMatch(out, /local-tools/);
+  assert.doesNotMatch(out, /set up the missing/);
 });
 
 test('loading, failed and phone', () => {

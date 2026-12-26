@@ -15,7 +15,7 @@ const LINE = /Picture posts and your own cover cannot go to Instagram: a small f
 test('Instagram connected and the helper missing: one line, with how to get it, and no button that downloads it', () => {
   const out = card({ status: 'connected', account_name: 'me', appConfigured: true, tunnelHelper: false });
   assert.match(out, LINE);
-  assert.match(out, /scripts\/get-cloudflared\.ps1/);
+  assert.match(out, /run the get-cloudflared script from the scripts folder of the app/);
   assert.equal((out.match(/<button/g) ?? []).length, 1, 'only Disconnect');
 });
 

@@ -178,7 +178,7 @@ export const reelCheck = Object.freeze({
   allFound: 'Everything the 3D engine needs was found.',
   missingOne: '{n} thing is missing.',
   missingMany: '{n} things are missing.',
-  unknownTools: 'The programs could not be checked: a name in the file local-tools.json is not valid. Ask Claude to correct it, then press Check again.',
+  unknownTools: 'The programs could not be checked: the list of programs on this laptop has a mistake. Ask Claude to correct it, then press Check again.',
   failed: 'The check did not answer. Is the app still running? Press Check again.',
   phone: 'Only the laptop can check this.',
   names: Object.freeze({
@@ -188,7 +188,7 @@ export const reelCheck = Object.freeze({
   found: 'Found',
   notFound: 'Not found',
   notKnown: 'Not known',
-  fixFolder: 'Put the reels folder next to the app folder again (AI-PopUp-work, then reels). Then press Check again.',
-  fixPrograms: 'The missing programs are named in the file local-tools.json, in the data folder of the app on this laptop. Claude can set them up. Then press Check again.',
+  fixFolder: 'Put the reels folder next to the app folder again. Then press Check again.',
+  fixPrograms: 'The app keeps a list of where these programs are on this laptop. Ask Claude to set up the missing ones, then press Check again.',
   again: 'Check again',
 });

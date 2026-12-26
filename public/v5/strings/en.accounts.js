@@ -35,7 +35,7 @@ export const accounts = Object.freeze({
       connect: 'Connect YouTube', reconnect: 'Sign in again', connectInstagram: 'Sign in with Instagram', pasteToken: 'Paste a token', pasteNewToken: 'Paste a new token',
       disconnect: 'Disconnect', resetTrial: 'Try Trial Reel again',
     }),
-    noLinkHelper: 'Picture posts and your own cover cannot go to Instagram: a small free helper is missing. To get it, run scripts/get-cloudflared.ps1 in the app folder once. Claude can do this for you.',
+    noLinkHelper: 'Picture posts and your own cover cannot go to Instagram: a small free helper is missing. You set it up once: run the get-cloudflared script from the scripts folder of the app, or ask Claude to run it.',
     instagramHttpNote: 'Instagram only accepts a secure address for sign-in, and this app runs on this PC. Paste a token instead.',
     disconnect: Object.freeze({
       title: 'Disconnect {name}?',
