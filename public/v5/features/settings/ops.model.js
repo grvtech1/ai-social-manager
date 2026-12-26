@@ -10,13 +10,15 @@
 import { operations as S } from '../../strings/en.operations.js';
 import { fill, plural, whenText, sizeText, isObject, countOf, plainProblem } from './ops.text.model.js';
 import { ROLE_KEYS, SLOTS, canRetry, canCancel, packOf, typedPackOf } from './ops.read.model.js';
+import { stopPlan } from './ops.stop.model.js';
+import { linksPlan, scriptsPlan, weekPlan } from './ops.routines.model.js';
 
-export const PART_IDS = Object.freeze(['jobs', 'health', 'costs', 'cloud', 'data', 'backups', 'vault', 'cleanup', 'system', 'riso']);
+export const PART_IDS = Object.freeze(['scripts', 'week', 'jobs', 'health', 'costs', 'cloud', 'data', 'backups', 'vault', 'cleanup', 'system', 'riso']);
 /** The parts a link may bring into view (#/settings/operations?field=<part>): looked up in a Map, never as a property. */
 const PARTS = new Map(PART_IDS.map((id) => [id, id]));
 export const partOf = (id) => (typeof id === 'string' ? PARTS.get(id) ?? null : null);
 
-/** The jobs started from here: the older screen's list less planning.autodraft, which makes cloud renders (it is started from its own screen). Pinned by a test. */
+/** The jobs started with a plain "Run": the older screen's list less planning.autodraft. That one makes videos, so it has a card of its own whose question says how many, what follows and what it uses (ops.routines.model.js). Pinned by a test. */
 export const RUNNABLE = Object.freeze(['research.run', 'report.weekly', 'ops.backup', 'accounts.refresh', 'experiments.analyze']);
 const RUN_NAMES = new Map(Object.entries(S.jobs.names));
 const SLOT_SET = new Set(SLOTS);
@@ -117,10 +119,18 @@ const MAKERS = new Map([
 const PART_OF_KIND = new Map([['job-run', 'jobs'], ['job-retry', 'jobs'], ['job-cancel', 'jobs'], ['backup-now', 'backups'], ['backup-verify', 'backups'], ['backup-restore', 'backups'], ['backup-delete', 'backups'],
   ['vault-verify', 'vault'], ['vault-restore', 'vault'], ['vault-trust', 'vault'], ['prune', 'cleanup'], ['cloud-check', 'cloud'], ['cloud-conn', 'cloud'], ['cloud-roles', 'cloud'], ['riso-update', 'riso'], ['riso-activate', 'riso'], ['riso-free-takes', 'riso']]);
 /** The card an action belongs to, or null for a name that is not an action. */
-export const partOfKind = (kind) => (typeof kind === 'string' ? PART_OF_KIND.get(kind) ?? null : null);
+export const partOfKind = (kind) => (typeof kind === 'string' ? PART_OF_KIND.get(kind) ?? MORE.get(kind)?.part ?? null : null);
 
-/** The kinds of action this page knows (a name not in this list makes no plan). */
+/** The kinds of action the older screen had too (with MORE: every name that makes a plan). */
 export const ACTION_KINDS = Object.freeze([...MAKERS.keys()]);
+
+/** What this page can do beyond the older screen's actions, each with its card and its maker. */
+const MORE = new Map([
+  ['job-stop', { part: 'jobs', make: (id, data) => stopPlan(data.jobs?.rows.find((r) => r.id === id)) }], // the run itself, not only the job that follows it
+  ['scripts-write', { part: 'scripts', make: (_target, data) => scriptsPlan(data) }],
+  ['week-make', { part: 'week', make: (_target, data) => weekPlan(data) }],
+  ['links-read', { part: 'week', make: (text) => linksPlan(text) }],
+]);
 
 /**
  * The plan of one action, or null when it does not fit the state the app last reported (an unknown kind, a job or backup that is not on the list, a job
@@ -128,7 +138,7 @@ export const ACTION_KINDS = Object.freeze([...MAKERS.keys()]);
  * A phone's plan is never allowed and carries no request, so nothing can be sent from it.
  */
 export function planOf(kind, target, data = {}, opts = {}) {
-  const make = typeof kind === 'string' ? MAKERS.get(kind) : null;
+  const make = typeof kind === 'string' ? MAKERS.get(kind) ?? MORE.get(kind)?.make : null;
   const base = make ? make(target, data ?? {}, opts ?? {}) : null;
   if (!base) return null;
   const allowed = !opts?.phone;

@@ -16,7 +16,7 @@ const { operations: S } = await import('../public/v5/strings/en.operations.js');
 
 const tick = () => new Promise((r) => setTimeout(r, 0));
 const flush = async () => { for (let i = 0; i < 18; i += 1) await tick(); };
-const GETS = ['GET /api/cloud/accounts', 'GET /api/cloud/batches', 'GET /api/costs', 'GET /api/dataflows', 'GET /api/jobs', 'GET /api/logs', 'GET /api/ops', 'GET /api/ops/health', 'GET /api/ops/pulse', 'GET /api/settings'];
+const GETS = ['GET /api/bundles', 'GET /api/calendar?', 'GET /api/cloud/accounts', 'GET /api/cloud/batches', 'GET /api/content?state=approved', 'GET /api/content?state=scripted', 'GET /api/costs', 'GET /api/dataflows', 'GET /api/jobs', 'GET /api/logs', 'GET /api/ops', 'GET /api/ops/health', 'GET /api/ops/pulse', 'GET /api/settings', 'GET /api/settings', 'GET /api/settings'];
 
 function rig({ hostname = 'localhost', route = { rest: ['operations'], params: {} }, state = freshState(), rules = {} } = {}) {
   const doc = { activeElement: null, body: { name: 'body' }, addEventListener() {}, removeEventListener() {} };
@@ -41,7 +41,7 @@ function rig({ hostname = 'localhost', route = { rest: ['operations'], params: {
   const click = (target) => fire('click', { target });
   const goTo = (i) => click({ closest: (sel) => (sel === '[data-go]' ? go[i] : null) });
   const one = (kind, key) => dom.buttons({ ops: 'act', kind, ...(key ? { key } : {}) })[0];
-  const gets = () => app.calls.filter(([m]) => m === 'GET').map(([m, p]) => `${m} ${p}`);
+  const gets = () => app.calls.filter(([m]) => m === 'GET').map(([m, p]) => `${m} ${p.replace(/from=.*/, '')}`); // the days of the plan change with the date
   return { app, dom, view, win, doc, stop, counts, fire, click, goTo, one, gets, posts: app.posts, region: (n) => dom.box.region(n) };
 }
 

@@ -7,6 +7,7 @@ import { RUNNABLE } from './ops.model.js';
 import { canRetry, canCancel, MAX_ROWS } from './ops.read.model.js';
 import { fill, whenText } from './ops.text.model.js';
 import { button, chip, rowView, listView, moreLine, unreadableLine, headView, lineView, stateLine, messageView, confirmView, laptopLine } from './ops.view.parts.js';
+import { stopButton, stopLine } from './ops.stop.view.js';
 
 const TONE = new Map([['succeeded', 'ok'], ['running', 'ok'], ['failed', 'bad'], ['queued', 'off'], ['paused', 'off'], ['cancelled', 'off']]);
 const phaseWord = (phase) => S.jobs.phase[phase] ?? S.jobs.phase.unknown;
@@ -16,11 +17,13 @@ function countLine(jobs) {
   return fill(jobs.total === 1 ? S.jobs.countOne : S.jobs.count, { n: jobs.total, ...jobs.counts });
 }
 
-function rowActions(row, { phone, locked }) {
+function rowActions(row, { phone, locked, stopped }) {
   const buttons = [];
   if (row.id) buttons.push(button({ act: 'log', fid: `job-log:${row.id}`, key: row.id, part: 'jobs', label: S.jobs.log, aria: fill(S.jobs.logAria, { type: row.type }) }));
   if (!phone && canRetry(row)) buttons.push(button({ act: 'act', kind: 'job-retry', key: row.id, fid: `job-retry:${row.id}`, part: 'jobs', label: S.jobs.retry, aria: fill(S.jobs.retryAria, { type: row.type }), locked }));
   if (!phone && canCancel(row)) buttons.push(button({ act: 'act', kind: 'job-cancel', key: row.id, fid: `job-cancel:${row.id}`, part: 'jobs', label: S.jobs.cancel, aria: fill(S.jobs.cancelAria, { type: row.type }), locked }));
+  if (!phone) buttons.push(stopButton(row, { locked, stopped }));
+  buttons.push(stopLine(row, { stopped }));
   return buttons;
 }
 
@@ -61,6 +64,6 @@ export function jobsView(state, { phone, timeZone }) {
   const confirm = state.confirm?.part === 'jobs' ? confirmView(state.confirm) : '';
   if (src.status !== 'ready') return html`${head}${sub}${stateLine('jobs', src)}${messageView(state.notes.jobs, 'jobs')}`;
   const jobs = src.data;
-  const rows = jobs.rows.slice(0, MAX_ROWS).map((row) => jobRow(row, { phone, locked }, timeZone));
+  const rows = jobs.rows.slice(0, MAX_ROWS).map((row) => jobRow(row, { phone, locked, stopped: state.stopped }, timeZone));
   return html`${head}${sub}${lineView('jobs', countLine(jobs))}${runBlock({ phone, locked })}${messageView(state.notes.jobs, 'jobs')}${confirm}${rows.length ? listView(S.parts.jobs, rows) : ''}${moreLine(Math.min(jobs.rows.length, MAX_ROWS), jobs.total)}${unreadableLine(jobs.unreadable)}${logView(state.log, timeZone)}`;
 }

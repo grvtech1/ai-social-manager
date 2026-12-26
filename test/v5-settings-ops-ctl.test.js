@@ -28,8 +28,9 @@ test('opening only reads: every card is read once, nothing is sent, every state 
   const app = standIn();
   const { ctl } = await open(app);
   assert.deepEqual(app.posts(), []);
-  assert.deepEqual(lines(app.calls).sort(), ['GET /api/cloud/accounts', 'GET /api/cloud/batches', 'GET /api/costs', 'GET /api/dataflows', 'GET /api/jobs', 'GET /api/logs', 'GET /api/ops', 'GET /api/ops/health', 'GET /api/ops/pulse', 'GET /api/settings']);
-  for (const id of ['jobs', 'health', 'costs', 'cloud', 'data', 'ops', 'riso']) assert.equal(ctl.state().src[id].status, 'ready', id);
+  const routines = ['GET /api/bundles', 'GET /api/calendar?', 'GET /api/content?state=approved', 'GET /api/content?state=scripted', 'GET /api/settings', 'GET /api/settings']; // the two cards he can start by hand (v5-ops-routines-ctl.test.js)
+  assert.deepEqual(lines(app.calls).map((l) => l.replace(/from=.*/, '')).sort(), [...routines, 'GET /api/cloud/accounts', 'GET /api/cloud/batches', 'GET /api/costs', 'GET /api/dataflows', 'GET /api/jobs', 'GET /api/logs', 'GET /api/ops', 'GET /api/ops/health', 'GET /api/ops/pulse', 'GET /api/settings'].sort());
+  for (const id of ['scripts', 'week', 'jobs', 'health', 'costs', 'cloud', 'data', 'ops', 'riso']) assert.equal(ctl.state().src[id].status, 'ready', id);
   assert.equal(ctl.state().src.jobs.data.rows.length, 4);
   assert.equal(ctl.state().confirm, null);
 });

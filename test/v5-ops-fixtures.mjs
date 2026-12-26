@@ -32,6 +32,10 @@ export function freshState(extra = {}) {
     lastTick: iso(22, 6),
     sleepGaps: [{ at: iso(20, 1) }],
     cloud: { chosen: { render: 1, transcribe: 1, clips: 2, voice: 1 }, cloudOn: true },
+    saved: { production: { autoDraftDaysAhead: 2, maxWaitingScripts: 3 }, publishing: { timezone: 'UTC' }, export: { weeklyBundle: true, weeklyBundleDay: 'Sun', weeklyBundleTime: '19:00' } },
+    plan: ['A', 'B'].map((n, i) => ({ id: `slot_${n}`, date: `2026-12-2${7 + i}`, topic_id: `topic_${n}`, content_id: null, status: 'planned', title: `Made-up topic ${n}` })),
+    content: [{ id: 'cnt_s1', state: 'scripted' }, { id: 'cnt_s2', state: 'scripted' }, { id: 'cnt_a1', state: 'approved', approvalId: 'app_1', sample: 0 }],
+    bundles: [{ period_start: '2026-12-21', period_end: '2026-12-27', created_at: iso(20, 13), data: { dir: '/made-up/exports/week_2026-12-21', videos: 3, spare: 0, problems: [] } }],
     riso: { enabled: false, scratchConfigured: true, active: null, createdAt: null, fileCount: null, packs: [], nextSha: 'fedcba987654' },
     health: [{ source: 'disk', label: 'Disk', status: 'green', detail: '120.0 GB free' }, { source: 'kaggle', label: 'Kaggle', status: 'amber', detail: 'No token saved' }, { source: 'gemini', label: 'Gemini', status: 'red', detail: 'API key missing' }],
     ...extra,
@@ -66,7 +70,10 @@ export function standIn({ rules = {}, state = freshState() } = {}) {
       if (path === '/api/cloud/accounts') return accounts();
       if (path === '/api/cloud/batches') return { active: true, batches: [{ created_at: iso(21, 4), status: 'done', sent: ['a', 'b'], bytes: 5_242_880, result: { outcomes: [{ status: 'imported' }] } }] };
       if (path === '/api/dataflows') return { note: 'Everything is listed here.', flows: [{ name: 'Research feeds', direction: 'download', hosts: ['example.test'], sends: 'Plain GET requests only.', cost: 'Free', active: true }] };
-      if (path === '/api/settings') return { settings: { risoReels: { enabled: s.riso.enabled } }, brandMemory: {}, problems: [] };
+      if (path === '/api/settings') return { settings: { risoReels: { enabled: s.riso.enabled }, publishing: { timezone: 'UTC' }, export: {}, ...structuredClone(s.saved) }, brandMemory: {}, problems: [] };
+      if (path.startsWith('/api/calendar?')) return structuredClone(s.plan);
+      if (path.startsWith('/api/content?state=')) return structuredClone(s.content.filter((c) => c.state === path.slice(19)));
+      if (path === '/api/bundles') return structuredClone(s.bundles);
       if (path === '/api/riso/engine') {
         if (s.riso.enabled !== true) throw refusal('riso_disabled', 404);
         return { activeSha: s.riso.active, createdAt: s.riso.active ? s.riso.createdAt : null, fileCount: s.riso.active ? s.riso.fileCount : null, scratchConfigured: s.riso.scratchConfigured };
@@ -77,6 +84,7 @@ export function standIn({ rules = {}, state = freshState() } = {}) {
       const made = (type) => { const j = { id: `job_new${s.jobs.length}`, type, status: 'queued', attempts: 0, max_attempts: 1, run_after: iso(22), updated_at: iso(22, 8), last_error: null, result: null }; s.jobs.unshift(j); return structuredClone(j); };
       if (path.startsWith('/api/jobs/run/')) return made(path.slice(14));
       if (path === '/api/ops/backup') return made('ops.backup');
+      if (path === '/api/bundles/weekly') return made('export.weekly_bundle');
       const retry = path.match(/^\/api\/jobs\/([^/]+)\/(retry|cancel)$/);
       if (retry) { const j = job(decodeURIComponent(retry[1])); if (!j) throw refusal('not_found', 404); j.status = retry[2] === 'retry' ? 'queued' : 'cancelled'; return structuredClone(j); }
       if (path === '/api/ops/backup/verify') return { backup: body.name, ok: true, contentItems: 5, assets: 12, databaseOnly: false };

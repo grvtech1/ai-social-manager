@@ -12,6 +12,7 @@ import { aiWords, aiOptionLabel } from './ai.words.js';
 import { systemWords, systemOptionLabel } from './system.words.js';
 import { system as SYS } from '../../strings/en.system.js';
 import { ai as AI } from '../../strings/en.ai.js';
+import { opsRoutines as RT } from '../../strings/en.ops-routines.js';
 import { GROUPS, LIVE_GROUPS, GLOBAL_SWITCHES, valueNow, isShown, formatControl } from './settings.model.js';
 
 const T = V2.settingsB;
@@ -81,6 +82,13 @@ export function readOnlyText(def, value) {
   return formatControl(def.kind, value) || '—';
 }
 
+/** A routine that he can also start by hand says where, under the setting that starts it by itself. */
+const BY_HAND = new Map([['production.autoDraftDaysAhead', ['scripts', RT.scripts.button]], ['export.weeklyBundle', ['week', RT.week.button]]]);
+function byHand(path) {
+  const [part, text] = BY_HAND.get(path) ?? [];
+  return part ? html`<p class="set-hint"><a href="#/settings/operations?field=${part}">${text}</a></p>` : '';
+}
+
 /** One setting: the control (or, with readOnly, its name and value as words), tied to its label, hint and error line. `hidden` = it waits on another choice. */
 export function controlView(def, value, { hidden = false, readOnly = false } = {}) {
   const id = idFor(def.path);
@@ -91,7 +99,7 @@ export function controlView(def, value, { hidden = false, readOnly = false } = {
     return html`<div class="set-ro" ${attrs}><span class="set-ro-l">${w.label}</span><span class="set-ro-v">${readOnlyText(def, value)}</span>${note}</div>`;
   }
   const inner = (CONTROL[def.kind] ?? textControl)(def, value, id, w);
-  return html`<div class="set-ctl" ${attrs}>${inner}<p class="set-err" id="${id}-err" hidden></p></div>`;
+  return html`<div class="set-ctl" ${attrs}>${inner}${byHand(def.path)}<p class="set-err" id="${id}-err" hidden></p></div>`;
 }
 
 export const cardTitle = (card) => card.title ?? T.tabs[card.section][card.tab];

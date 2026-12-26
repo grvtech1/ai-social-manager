@@ -211,9 +211,21 @@ function savedPublishRetry(db, job) {
   return attempt?.outcome === 'retry' && attempt.finished_at ? next : null;
 }
 
+/**
+ * Jobs that only start, follow or tidy up a run on Kaggle, by the start of their type, with where that run is really stopped. Cancelling the job
+ * would leave the run going (its GPU minutes count), and the scheduler puts a new job in its place: the job list never answers "cancelled" for them.
+ */
+const FOLLOWS_A_RUN = Object.freeze({
+  'aiclips.': 'This job only follows AI clips that Kaggle is making, so cancelling it would not stop them. Stop the run itself: Studio, More tools, AI clips, Cancel.',
+  'cloud.': 'This job belongs to a cloud render on Kaggle, and a cloud render cannot be stopped from the app. It ends by itself.',
+  'riso.voice.': 'This job only follows a Riso voice run on Kaggle, so cancelling it would not stop the run. Stop the run itself on its Riso page.',
+});
+
 export function cancelJob(db, jobId) {
   const job = db.get('SELECT * FROM jobs WHERE id = ?', jobId);
   if (!job) throw notFound('Job');
+  const follows = Object.keys(FOLLOWS_A_RUN).find((start) => job.type.startsWith(start));
+  if (follows) throw conflict(FOLLOWS_A_RUN[follows]);
   if(job.type.startsWith('veo.'))throw conflict('Stop Veo work from the video’s Veo controls so the remote operation and cost reservation stay accounted for');
   if (job.type.startsWith('voice.')) {   // cancelling the job alone would leave the run's Kaggle files uncleaned
     throw conflict('A voice run is stopped from Studio → Poori AI video → Stop, so its Kaggle files get cleaned up');
