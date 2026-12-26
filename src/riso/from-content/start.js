@@ -68,10 +68,21 @@ function stepToReuse(db, episode, restart) {
   return null;
 }
 
+/** The reel that was sent into this very version (src/riso/file/script-reel.js): the video opens it again, it starts no new one. */
+const reelSentAs = (db, contentId, versionId) => db.get(
+  "SELECT episode_id AS id FROM riso_steps WHERE kind = 'file' AND status IN ('done', 'superseded') AND json_extract(result_json, '$.contentId') = ? AND json_extract(result_json, '$.versionId') = ? ORDER BY created_at DESC LIMIT 1",
+  contentId, versionId,
+)?.id ?? null;
+
 /** Queues the reel of the video's current script: { episodeId, stepId, jobId, reused }. */
 export function startFromContent(db, contentId, engineSha, { restart = false } = {}) {
   return db.tx(() => {
     const { item, version } = versionToUse(db, contentId);
+    const sent = reelSentAs(db, contentId, version.id);
+    if (sent) {
+      const last = getLiveStep(db, sent, 'stills');
+      return { episodeId: sent, stepId: last?.id ?? null, jobId: last?.job_id ?? null, reused: true };
+    }
     const reelRel = slugFor(contentId, version.version_no);
     const episode = getEpisodeByReelRel(db, reelRel)
       ?? insertEpisode(db, { reelRel, series: SERIES, number: nextNumber(db), title: item.title.slice(0, TITLE_MAX), manifestSha: 'from-content' });

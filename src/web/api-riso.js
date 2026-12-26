@@ -36,6 +36,7 @@ import { ok, readJson } from './http.js';
 import { reelsProjectsRoot } from './reels-paths.js';
 import { registerRisoContent } from './api-riso-content.js';
 import { closeIfDead, hasGuessedTiming } from '../riso/from-content/start.js';
+import { sendRefusal, sentOf, videoOfReel, videoRefusal } from '../riso/file/script-reel.js';
 import { discoverEpisodes } from '../riso/episode/discover.js';
 import { checkReadiness } from '../riso/episode/readiness.js';
 import { isAllowedAudioName } from '../riso/pick/run-picker.js';
@@ -130,6 +131,21 @@ export function registerRiso(router, ctx, opts = {}) {
 
   registerRisoContent(router, { db, requireEnabled, laptopOnly, root });
 
+  /** { contentId, versionId } of a reel made from a video's script, else null. */
+  const videoFor = (episode) => (root() ? videoOfReel(path.join(root(), episode.reel_rel)) : null);
+
+  /** What the desk says about that video: why the reel cannot go into it, and whether this version already has it. */
+  const videoStateOf = (episode) => {
+    const video = videoFor(episode);
+    if (!video) return null;
+    const refusal = videoRefusal(db, video);
+    return {
+      contentId: video.contentId,
+      refusal: refusal ? { code: refusal.code, message: refusal.message } : null,
+      sent: sentOf(db, episode.id, video.contentId),
+    };
+  };
+
   // ---- GET /api/riso/status ----
   router.get('/api/riso/status', async (req, res) => {
     requireEnabled();
@@ -162,7 +178,7 @@ export function registerRiso(router, ctx, opts = {}) {
     // Derive stage for each registered episode
     const episodesWithStage = episodes.map((ep) => {
       const { stage, stageLabel } = deriveEpisodeStage(ep);
-      return Object.freeze({ ...ep, stage, stageLabel });
+      return Object.freeze({ ...ep, stage, stageLabel, videoId: videoFor(ep)?.contentId ?? ep.content_id ?? null });
     });
     // Also find addable folders (have episode.json, not yet registered)
     const discovered = await discoverEpisodes(root());
@@ -259,7 +275,7 @@ export function registerRiso(router, ctx, opts = {}) {
       episode.id,
     )?.id ?? null;
 
-    ok(res, { episode, steps, readiness, activeVoiceRunId });
+    ok(res, { episode, steps, readiness, activeVoiceRunId, video: videoStateOf(episode) });
   });
 
   // ---- POST /api/riso/episodes/:id/file ----
@@ -275,6 +291,15 @@ export function registerRiso(router, ctx, opts = {}) {
     const mode = body?.mode;
     if (mode !== 'dry' && mode !== 'save') {
       throw invalid('mode must be "dry" or "save"');
+    }
+
+    // A reel made from a script goes straight back into its video: say no here, in his words, not later in a job log.
+    const video = videoFor(episode);
+    if (video && mode === 'save') {
+      const sending = db.get("SELECT 1 FROM jobs WHERE type = 'riso.file' AND status IN ('queued', 'running') AND payload_json->>'$.episodeId' = ?", episode.id);
+      if (sending) throw conflict('This reel is already being sent to Check.');
+      const refusal = sendRefusal(db, episode.id, video);
+      if (refusal) throw refusal;
     }
 
     const job = enqueue(db, {

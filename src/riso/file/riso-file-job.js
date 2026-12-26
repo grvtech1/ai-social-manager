@@ -20,6 +20,7 @@ import { createHash } from 'node:crypto';
 import { convert } from './import-timeline.js';
 import { buildImportSpec } from './import-package.js';
 import { captureEvidence } from './evidence.js';
+import { sendScriptReel, videoOfReel } from './script-reel.js';
 import { runImport } from './import-finished.js';
 import { getEpisodeById, setEpisodeContentId, insertStep, updateStep } from '../steps-store.js';
 import { reelsProjectsRoot } from '../../web/reels-paths.js';
@@ -129,6 +130,13 @@ export async function risoFileJob(payload, { db, paths, getSettings, appMods, lo
     throw new AppError('riso_manifest_invalid', `episode.json is invalid: ${manifestResult.error.issues.map((i) => i.message).join('; ')}`);
   }
   const manifest = manifestResult.data;
+
+  // A reel made from a video's script has no import files: it goes back into that video (script-reel.js).
+  const video = videoOfReel(reelDir);
+  if (video) {
+    const made = resolveRelPath(reelDir, VIDEO_REL, 'the finished video');
+    return sendScriptReel({ episode, video, realVideo: made, mode }, { db, paths, appMods, log });
+  }
 
   // 4. Read import_def.json (resolved via manifest path)
   const importDefPath = resolveRelPath(reelDir, manifest.importDef, 'import_def.json');
