@@ -15,7 +15,7 @@ export const DEFAULT_UI = Object.freeze({
   askText: '', askStep: 'edit', askBusy: false, askError: '',
   stateBusy: false, stateError: '', fixStep: null, stillWriting: false,
   editLine: null, editVersion: null, editText: '', editStep: 'edit', editBusy: false, editError: '', editMessage: '',
-  old: OLD_QUIET, ways: WAYS_QUIET, tell: TELL_QUIET, two: TWO_QUIET,
+  old: OLD_QUIET, ways: WAYS_QUIET, tell: TELL_QUIET, two: TWO_QUIET, addLine: null, addMessage: '',
 });
 
 /** A CSS attribute selector for a focus hint; null when the value is not a plain id. */

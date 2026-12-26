@@ -9,6 +9,7 @@ const OLD = Object.freeze({ toggle: 'oldToggle', all: 'oldAll', close: 'oldClose
 const WAYS = Object.freeze({ close: 'waysClose', ask: 'waysAsk', more: 'waysMore', again: 'waysAgain', confirm: 'waysConfirm', cancel: 'waysKeep', undo: 'waysUndo' }); // Other ways
 const TELL = Object.freeze({ say: 'tellSay', later: 'tellLater', close: 'tellClose', free: 'tellFree' }); // What was wrong?
 const TWO = Object.freeze({ open: 'twoOpen', close: 'twoClose', ask: 'twoAsk', more: 'twoMore', again: 'twoAgain', none: 'twoNone', confirm: 'twoConfirm', cancel: 'twoKeep' }); // Two new scripts
+const ADD = Object.freeze({ open: 'addOpen', close: 'addClose', again: 'addAgain', save: 'addSave', yes: 'addYes', keep: 'addKeep' }); // A new line
 const index = (value) => (/^\d{1,3}$/.test(String(value)) ? Number(value) : null);
 
 /** The action of a clicked control (`el.dataset` and `el.disabled`), or null when it means nothing here (a link goes by itself). */
@@ -40,6 +41,7 @@ export function clickAction(el) {
   if (TELL[d.tell]) return { type: TELL[d.tell] };
   if (d.twoTake) return { type: 'twoTake', label: d.twoTake };
   if (TWO[d.two]) return { type: TWO[d.two] };
+  if (ADD[d.al]) return { type: ADD[d.al] };
   if (SIMPLE_ACT[d.act]) return { type: SIMPLE_ACT[d.act] };
   if (FIX.has(d.act)) return { type: 'fix', action: d.act };
   return null;
@@ -52,6 +54,7 @@ export function askingOf(ui) {
   if (ui.old?.step === 'warn') return 'old';
   if (ui.ways?.take) return 'ways';
   if (ui.two?.take) return 'two';
+  if (ui.addLine?.ask) return 'add';
   return (ui.editLine ?? null) !== null ? 'edit' : null;
 }
 
@@ -64,12 +67,12 @@ export function keyAction(ev, { menuOpen, asking = null }) {
     if (ev.key === 'Tab') return { type: 'closeMenu', prevent: false };
     return null;
   }
-  if (asking && ev.key === 'Escape') return { type: { hook: 'hookCancel', edit: 'editCancel', old: 'oldKeep', ways: 'waysKeep', two: 'twoKeep' }[asking] ?? 'askCancel', prevent: true };
+  if (asking && ev.key === 'Escape') return { type: { hook: 'hookCancel', edit: 'editCancel', old: 'oldKeep', ways: 'waysKeep', two: 'twoKeep', add: 'addKeep' }[asking] ?? 'askCancel', prevent: true };
   if (ev.target?.id === 'ask-text' && isSubmitKey(ev)) return { type: 'ask', prevent: true };
   return null;
 }
 
-const FOCUS_ATTRS = Object.freeze([['tag', 'data-tag'], ['pick', 'data-pick'], ['hook', 'data-hook'], ['hk', 'data-hk'], ['ask', 'data-ask'], ['chip', 'data-chip'], ['undo', 'data-undo'], ['act', 'data-act'], ['hold', 'data-hold'], ['edit', 'data-edit'], ['le', 'data-le'], ['oldLook', 'data-old-look'], ['old', 'data-old'], ['waysOpen', 'data-ways-open'], ['waysPick', 'data-ways-pick'], ['waysTake', 'data-ways-take'], ['ways', 'data-ways'], ['tellTag', 'data-tell-tag'], ['tellYes', 'data-tell-yes'], ['tellUndo', 'data-tell-undo'], ['tell', 'data-tell'], ['twoTake', 'data-two-take'], ['two', 'data-two']]);
+const FOCUS_ATTRS = Object.freeze([['tag', 'data-tag'], ['pick', 'data-pick'], ['hook', 'data-hook'], ['hk', 'data-hk'], ['ask', 'data-ask'], ['chip', 'data-chip'], ['undo', 'data-undo'], ['act', 'data-act'], ['hold', 'data-hold'], ['edit', 'data-edit'], ['le', 'data-le'], ['oldLook', 'data-old-look'], ['old', 'data-old'], ['waysOpen', 'data-ways-open'], ['waysPick', 'data-ways-pick'], ['waysTake', 'data-ways-take'], ['ways', 'data-ways'], ['tellTag', 'data-tell-tag'], ['tellYes', 'data-tell-yes'], ['tellUndo', 'data-tell-undo'], ['tell', 'data-tell'], ['twoTake', 'data-two-take'], ['two', 'data-two'], ['al', 'data-al']]);
 const PLAIN = /^[\w-]{1,40}$/;
 
 /** A selector that finds this control again after the screen is drawn anew (so the focus stays), or null. */
@@ -130,6 +133,12 @@ export async function runAction(ctl, a) {
     case 'twoKeep': return ctl.twoKeep();
     case 'twoConfirm': return ctl.twoConfirm();
     case 'twoNone': return ctl.twoNone();
+    case 'addOpen': return ctl.addOpen();
+    case 'addClose': return ctl.addClose();
+    case 'addAgain': return ctl.addAgain();
+    case 'addSave': return ctl.addSave();
+    case 'addYes': return ctl.addSave(true);
+    case 'addKeep': return ctl.addKeep();
     case 'plan': return ctl.plan();
     case 'ask': return ctl.ask();
     case 'next': return ctl.next();
