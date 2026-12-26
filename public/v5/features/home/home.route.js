@@ -91,18 +91,38 @@ export async function mount(view, route) {
   let band = null; // its markup: it is written again only when it changed
   const readSetup = (mine) => loadPreflight(api).then((answer) => {
     if (!alive) return;
-    if (mine !== readings) return;
+    if (mine !== readings) return answer;
     const first = setup === undefined;
     setup = answer;
     posting.paint();
-    if (!answer && !first) return; // the list that is there stays
+    if (!answer && !first) return answer; // the list that is there stays
     const rows = preflightRows(answer);
     const markup = String(bandView(rows));
     if (markup !== band) drawBand($('band-slot'), markup);
     band = markup;
     shellState.patch({ needs: rows.length, needsBlock: rows.filter((r) => r.level === 'block').length });
     if (first && route?.params?.setup) openBand(); // he pressed "Setup: N to do" on another screen
+    return answer;
   });
+  // "Check again", on a line the app has no screen for: the list is read again, and the line under it says so when nothing changed.
+  const againOf = (id) => [...view.querySelectorAll('button[data-again]')].find((b) => b.dataset.again === id);
+  const checkAgain = async (ev) => {
+    const button = ev.target.closest?.('button[data-again]');
+    if (!button || button.getAttribute('aria-busy') === 'true') return;
+    const id = button.dataset.again;
+    const had = document.activeElement === button;
+    button.setAttribute('aria-busy', 'true');
+    button.textContent = W.setup.checking;
+    const answer = await readSetup(readings);
+    if (!alive) return;
+    const now = againOf(id);
+    if (!now) { if (had && !$('preflight')) focusInPlace($('now-h')); return; } // the line is gone
+    now.removeAttribute('aria-busy');
+    now.textContent = W.setup.again;
+    if (had) now.focus();
+    view.querySelector('.band-said').textContent = answer ? W.setup.same : W.setup.unread;
+  };
+  view.addEventListener('click', checkAgain);
   // The top bar's "Setup: N to do" link leads here: open the list and put focus on its head (no jump: the focus brings it
   // into view, and the address stays Home).
   const openSetup = (ev) => {
@@ -286,6 +306,7 @@ export async function mount(view, route) {
     posting.destroy();
     view.removeEventListener('click', onClick);
     view.removeEventListener('error', onError, true);
+    view.removeEventListener('click', checkAgain);
     document.removeEventListener('click', openSetup);
     view.removeEventListener('toggle', onToggle, true);
   };

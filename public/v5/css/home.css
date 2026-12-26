@@ -14,7 +14,10 @@ details.band:not([open]) { display: none; }
 .band-row.block { background: var(--warn-bg); color: var(--warn-ink); }
 .band-row.block b { color: var(--warn-strong); }
 .band-row.warn { background: var(--warn-soft); color: var(--warn-ink); border: 1px solid var(--warn-soft-line); }
-.band-row .fix { margin-left: auto; padding-left: 12px; font-size: 12.5px; text-align: right; }
+.band-row .fix { margin-left: auto; padding-left: 12px; font-size: 13px; text-align: right; }
+.band-row .band-go { flex: none; margin-left: auto; }
+.band-row .fix + .band-go { margin-left: 0; }
+.band-said { margin: 0; padding: 0 14px; font-size: 13px; color: var(--muted); }
 
 /* prompt */
 .prompt { margin-top: 16px; background: var(--card); border-radius: var(--r); box-shadow: var(--sh); padding: 18px 18px 14px; border: 1.5px solid transparent; }
@@ -38,6 +41,7 @@ h1.sec { font-size: 32px; }
   .wrap { padding: 0 16px 32px; }
   .band-row { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; column-gap: 10px; row-gap: 4px; }
   .band-row .fix { grid-column: 2; margin-left: 0; padding-left: 0; text-align: left; }
+  .band-row .band-go { grid-column: 2; justify-self: start; margin-left: 0; }
   h2.sec { flex-direction: column; align-items: flex-start; gap: 2px; }
   h1.sec { flex-direction: column; align-items: flex-start; gap: 2px; }
 }
@@ -74,6 +78,7 @@ h1.sec { font-size: 32px; }
 .hm .prow .btn { align-self: stretch; border-radius: 0; }
 .hm .prow .say { grid-column: 1 / -1; order: 1; padding: 6px 14px 8px; font-size: 15px; }
 .hm .prow .say:empty { display: none; }
+.hm .choose-make { margin: 6px 0 0; font-size: 13px; }
 .day .hero h2 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); } /* the strip says it with its own example words */
 
 /* a video as a photo print: its cover, or its title on paper, in a white edge */
