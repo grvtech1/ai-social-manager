@@ -2,7 +2,9 @@
 // request, also on a double press; a lost answer holds the page (never a second post); a story that is gone is taken off the list and nothing he typed is lost.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createDrafts } from '../public/v5/core/drafts.js';
 import { createNewFlow } from '../public/v5/features/pictures/new.flow.js';
+import { createKept } from '../public/v5/features/pictures/new.kept.js';
 import { wireNew } from '../public/v5/features/pictures/new.wire.js';
 import { newView } from '../public/v5/features/pictures/new.view.js';
 import { createPost, loadOptions } from '../public/v5/features/pictures/pictures.api.js';
@@ -17,13 +19,13 @@ const OPTIONS = {
 };
 const refused = (status, message, code = 'conflict') => Object.assign(new Error(message), { status, code, hint: '' });
 
-async function rig({ options = OPTIONS, create = async () => 'ip_new1' } = {}) {
+async function rig({ options = OPTIONS, create = async () => 'ip_new1', words, keep } = {}) {
   const log = { reads: 0, sent: [], went: [], parts: [] };
   let answer = options;
   const flow = createNewFlow({
     load: async () => { log.reads += 1; if (answer instanceof Error) throw answer; return answer; },
     create: async (body) => { log.sent.push(body); return create(body); },
-    go: (id) => log.went.push(id), onChange: (part) => log.parts.push(part),
+    go: (id) => log.went.push(id), onChange: (part) => log.parts.push(part), words, keep,
   });
   await flow.open();
   return { flow, log, answer: (next) => { answer = next; } };
@@ -83,6 +85,42 @@ for (const [name, create] of [
     assert.match(page(r), /role="alert"[^>]*>No clear reply\.[^<]*<a class="link" href="#\/pictures">/);
   });
 }
+
+test('what he typed is there when he comes back, as his pick, until a post is made from it', async () => {
+  const kept = [];
+  const words = { own: 'packing list', ownKind: 'work', note: 'Short' };
+  const keep = (...a) => kept.push(a);
+  const r = await rig({ words, keep });
+  const { about, own, ownKind, note } = r.flow.state();
+  assert.deepEqual([about, own, ownKind, note], ['own', 'packing list', 'work', 'Short']);
+  assert.match(page(r), /value="own" checked/);
+  r.flow.own('packing list two'); r.flow.ownKind('daily'); r.flow.note('Shorter');
+  assert.deepEqual(kept.splice(0), [['own', 'packing list two'], ['ownKind', 'daily'], ['note', 'Shorter']]);
+  await r.flow.make();
+  assert.deepEqual(kept.splice(0), [['note', ''], ['own', ''], ['ownKind', '']]);
+
+  const story = await rig({ words, keep });
+  story.flow.pick('news:tp_two');
+  await story.flow.make();
+  assert.deepEqual(kept.splice(0), [['note', '']], 'his own words were not used: they stay');
+
+  const no = await rig({ words, keep, create: async () => { throw refused(400, 'No key'); } });
+  await no.flow.make();
+  assert.deepEqual(kept, []);
+  assert.equal((await rig({ words: { own: '', ownKind: 'daily', note: '' } })).flow.state().about, null, 'nothing typed: nothing is picked for him');
+});
+
+test('the words are kept in this browser only, under one name, and an empty box keeps nothing', () => {
+  const map = new Map();
+  const storage = { get length() { return map.size; }, key: (i) => [...map.keys()][i] ?? null, getItem: (k) => map.get(k) ?? null, setItem: (k, v) => map.set(k, v), removeItem: (k) => map.delete(k) };
+  const kept = createKept(createDrafts({ storage }));
+  assert.deepEqual(kept.words(), { own: '', ownKind: 'daily', note: '' });
+  kept.keep('own', 'packing <list>'); kept.keep('ownKind', 'work'); kept.keep('note', 'Short');
+  assert.deepEqual(createKept(createDrafts({ storage })).words(), { own: 'packing <list>', ownKind: 'work', note: 'Short' });
+  kept.keep('own', ''); kept.keep('ownKind', ''); kept.keep('note', '');
+  assert.equal(map.size, 0);
+  assert.deepEqual(createKept(createDrafts({ storage: null })).words(), { own: '', ownKind: 'daily', note: '' }, 'no storage: the page works without it');
+});
 
 test('the story is gone: the list is read again without it, the pick is empty, and his typed words are still there', async () => {
   const r = await rig({ create: async () => { throw refused(409, 'This news topic cannot be used for an image post'); } });
@@ -183,6 +221,21 @@ test('the wires: a double press of Make it reaches the flow once, a grey one nev
   view.fire('input', { target: { id: 'pn-own', value: 'trip' } });
   view.fire('input', { target: { id: 'pn-note', value: 'short' } });
   assert.deepEqual(log.slice(1), [['looks', true], ['open'], ['pick', 'news:tp_one'], ['ownKind', 'work'], ['look', 'chat'], ['own', 'trip'], ['note', 'short']]);
+});
+
+test('the wires: a press on "In your own words" puts the cursor in its box; with the keys he stays on the choices', () => {
+  const at = [];
+  const view = { ...fakeView(), querySelector: (sel) => ({ focus: () => at.push(sel) }) };
+  const picked = [];
+  wireNew({ view, flow: { pick: (key) => picked.push(key) }, signal: undefined });
+  const own = { target: { name: 'pic-about', value: 'own' } };
+  view.fire('keydown', {}); view.fire('change', own);
+  assert.deepEqual(at, []);
+  view.fire('pointerdown', {}); view.fire('change', { target: { name: 'pic-about', value: 'news:tp_one' } });
+  assert.deepEqual(at, []);
+  view.fire('change', own);
+  assert.deepEqual(at, ['#pn-own']);
+  assert.deepEqual(picked, ['own', 'news:tp_one', 'own']);
 });
 
 test('the calls: one GET for the choices, one POST for a new post, and only a real post id comes back', async () => {

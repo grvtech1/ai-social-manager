@@ -43,9 +43,10 @@ function themeView(kind, m, st) {
 
 const kindRadio = (kind, st) => html`<label class="pic-radio"><input type="radio" name="pic-own-kind" value="${kind}"${st.ownKind === kind ? html` checked` : ''}><span>${N[kind].title}</span></label>`;
 
+/** His own words: one line until he picks it, then the box under it (pictures-make.css). What he typed stays in the box when he picks something else. */
 const ownView = (st) => html`<section class="pic-slip pic-src-own" aria-labelledby="pn-own-h"><label class="pic-pick pic-pick-head">${radio('own', st)}<span class="pic-slip-h" id="pn-own-h">${N.own.title}</span></label>
-<label class="pic-lab" for="pn-own">${N.own.label}</label><input class="pic-in" type="text" id="pn-own" autocomplete="off" aria-describedby="pn-own-help" value="${st.own}"><p class="muted pic-help" id="pn-own-help">${fmt(N.own.help, OWN)}</p>
-<fieldset class="pic-radios pic-own-kinds"><legend>${N.own.kind}</legend>${kindRadio('daily', st)}${kindRadio('work', st)}</fieldset></section>`;
+<div class="pic-own-in"><label class="pic-lab" for="pn-own">${N.own.label}</label><input class="pic-in" type="text" id="pn-own" autocomplete="off" aria-describedby="pn-own-help" value="${st.own}"><p class="muted pic-help" id="pn-own-help">${fmt(N.own.help, OWN)}</p>
+<fieldset class="pic-radios pic-own-kinds"><legend>${N.own.kind}</legend>${kindRadio('daily', st)}${kindRadio('work', st)}</fieldset></div></section>`;
 
 /** The look: one line with the look in force; the covers only while he is choosing. */
 export function lookPart(st) {

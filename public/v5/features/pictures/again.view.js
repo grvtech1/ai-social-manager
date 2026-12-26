@@ -14,7 +14,7 @@ const L = MAKE.look;
 /** The look and who writes it. Until the looks are read only the look it has is named. */
 export function againMoreView(ask, again) {
   const name = lookName(ask, again.options);
-  const same = { id: 'same', name: L.same, help: fmt(L.sameHelp, { name }), src: null, mark: '=' };
+  const same = { id: 'same', name: L.same, help: fmt(L.sameHelp, { name }), src: again.options?.looks.find((l) => l.id === ask.template)?.src ?? null, mark: '=' };
   const look = again.looksOpen && again.options
     ? html`<fieldset class="pic-looks"><legend class="pic-lab">${L.title}</legend>${looksView({ looks: otherLooks(ask, again.options), picked: again.look, first: [same, AUTO], name: 'pic-again-look' })}</fieldset>`
     : html`<p><b>${L.same}:</b> ${name}. <button type="button" class="link pic-inline" data-pic="looks" data-focus="again-looks">${A.looks}</button></p>`;

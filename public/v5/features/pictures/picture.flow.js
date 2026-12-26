@@ -11,7 +11,7 @@ import { callFor, decide, markChoice } from './picture.decide.model.js';
 import { isPosted } from './picture.rows.model.js';
 import { pictureModel } from './picture.model.js';
 import { MAKE } from '../../strings/en.pictures-make.js';
-import { AGAIN, askOf, bodyAgain } from './again.model.js';
+import { AGAIN, askOf, bodyAgain, isAsAsked } from './again.model.js';
 import { newModel, NOTE_MAX } from './new.model.js';
 import { storyGone } from './new.flow.js';
 
@@ -41,7 +41,7 @@ export function createFlow({ calls, detail, reload, onChange = () => {}, block =
     const c = choices();
     if (ask.kind === 'post') return Boolean(c.main) && c.main.key === 'post' && !c.main.disabled && same(c.main.platforms, ask.platforms);
     if (ask.kind === 'reject') return c.reject;
-    if (ask.kind === 'rewrite') return Boolean(c.rewrite) || c.main?.key === 'rewrite';
+    if (ask.kind === 'rewrite') return (Boolean(c.rewrite) || c.main?.key === 'rewrite') && isAsAsked(ask, detail());
     return c.again !== null && c.again.sentAt === ask.sentAt;
   }
 
@@ -75,9 +75,12 @@ export function createFlow({ calls, detail, reload, onChange = () => {}, block =
     if (st.ask?.kind === 'rewrite') onChange(st, 'again');
   }
 
-  /** The one request that puts a NEW post in this one's place. When it is refused the old post is still there: the server does both or neither. */
-  async function writeAgain() {
+  /** The one request that puts a NEW post in this one's place. When it is refused the old post is still there: the server does both or neither.
+   * The post is read once more right before: one he approved or changed in another tab is not set aside by a question he answered about the old one. */
+  async function writeAgain(ask) {
     set({ busy: 'rewrite', ask: null, error: '', done: '' });
+    try { await reload(); } catch (err) { set({ busy: '', error: fmt(PIC.error.failed, { why: whyText(err) }), focus: 'error' }); return; }
+    if (!isAsAsked(ask, detail())) { set({ busy: '', error: PIC.error.changed, focus: 'error' }); return; }
     let [id, failure] = [null, null];
     try { id = await calls.writeAgain(bodyAgain(st.again)); } catch (err) { failure = err ?? new Error(''); }
     if (id) { go(id); return; } // still busy: nothing more is pressed here while the new post opens
@@ -128,7 +131,7 @@ export function createFlow({ calls, detail, reload, onChange = () => {}, block =
     const ask = st.ask;
     if (st.busy || st.hold || !ask) return;
     if (!stillOffered(ask)) { changed(); return; }
-    if (ask.kind === 'rewrite') { await writeAgain(); return; }
+    if (ask.kind === 'rewrite') { await writeAgain(ask); return; }
     if (ask.kind === 'post') { await send('post', calls[callFor(ask.platforms)], PIC.done.posting); return; }
     if (ask.kind === 'again') { await send('again', () => calls.sendFacebookAgain(ask.sentAt), PIC.done.again); return; }
     const reason = st.reason.trim().slice(0, REASON_MAX);

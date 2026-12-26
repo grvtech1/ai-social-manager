@@ -14,7 +14,10 @@ export const canWriteAgain = (d) => !d.importStatus && d.spec?.format !== 'singl
 export const AGAIN = Object.freeze({ text: '', look: 'same', looksOpen: false, options: null });
 
 /** What the question is about, fixed when it opens. */
-export const askOf = (d) => Object.freeze({ kind: 'rewrite', template: d.template ?? 'classic', about: d.kind ?? null, words: Boolean(d.spec), approved: d.state === 'approved' });
+export const askOf = (d) => Object.freeze({ kind: 'rewrite', template: d.template ?? 'classic', about: d.kind ?? null, words: Boolean(d.spec), approved: d.state === 'approved', hash: d.specHash ?? null });
+
+/** Is the post still the one he was asked about? Another tab may have approved it or changed its words while the question stood open. */
+export const isAsAsked = (ask, d) => { const now = askOf(d); return now.hash === ask.hash && now.approved === ask.approved && now.words === ask.words; };
 
 const nameOf = (id, options) => MAKE.look.name[id] ?? options?.looks.find((l) => l.id === id)?.name ?? id;
 export const lookName = (ask, options) => nameOf(ask.template, options);

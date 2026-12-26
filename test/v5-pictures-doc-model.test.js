@@ -99,6 +99,7 @@ test('changesBetween: the same slides in another order are one line about the or
 test('editRules: review and a draw in progress can be edited; approved is locked until he agrees; the rest is read only with the reason', () => {
   assert.deepEqual(editRules(raw()), { can: true, locked: false, why: null });
   assert.equal(editRules(raw({ state: 'generating' })).can, true);
+  assert.deepEqual(editRules(raw({ state: 'generating', spec: null })), { can: false, locked: false, why: null }, 'the AI is still writing it: the page says that already');
   const approved = editRules(raw({ state: 'approved' }));
   assert.deepEqual([approved.can, approved.locked], [true, true]);
   for (const state of ['published', 'publishing', 'failed', 'rejected']) {

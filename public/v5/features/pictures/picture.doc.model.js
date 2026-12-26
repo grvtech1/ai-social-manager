@@ -108,7 +108,7 @@ const EDITABLE = new Set(['review', 'approved', 'generating']);
 export function editRules(raw) {
   const state = String(raw?.state ?? '');
   if (raw?.importStatus) return { can: false, locked: false, why: R.imported };
-  if (!raw?.spec) return { can: false, locked: false, why: R.noSpec };
+  if (!raw?.spec) return { can: false, locked: false, why: state === 'generating' ? null : R.noSpec }; // still being written: the page says so already
   const job = raw.job && typeof raw.job === 'object' ? raw.job : null;
   if (job && !/\.make$/.test(String(job.type))) return { can: false, locked: false, why: R.posting };
   if (!EDITABLE.has(state)) return { can: false, locked: false, why: R[state] ?? fmt(R.other, { state: state || 'in a state this page does not know' }) };

@@ -12,10 +12,11 @@ export const storyGone = (err) => err?.status === 409 && /cannot be used for an 
 
 /**
  * load() = the options; create(body) = the new post's id (or null); go(id) = open that post; onChange(part, state) = draw: 'page' (all of it), 'looks' (the
- * looks and the bar) or 'bar'. A box he types in is never drawn again by a key.
+ * looks and the bar) or 'bar'. A box he types in is never drawn again by a key. words = { own, ownKind, note } he typed here before and did not use yet;
+ * keep(name, text) = remember one of them ('' = forget it).
  */
-export function createNewFlow({ load, create, go, onChange = () => {} }) {
-  let st = Object.freeze({ ...START, phase: 'loading', why: '', model: null, looksOpen: false, busy: false, error: '', hold: '' });
+export function createNewFlow({ load, create, go, onChange = () => {}, words = {}, keep = () => {} }) {
+  let st = Object.freeze({ ...START, ...words, about: words.own ? 'own' : null, phase: 'loading', why: '', model: null, looksOpen: false, busy: false, error: '', hold: '' });
   const set = (part, patch) => { st = Object.freeze({ ...st, ...patch }); onChange(part, st); };
   const kind = () => (st.model ? pickOf(st.model, st).kind : null);
 
@@ -47,6 +48,7 @@ export function createNewFlow({ load, create, go, onChange = () => {} }) {
       return;
     }
     if (!id) { set('bar', { busy: false, hold: E.hold }); return; }
+    for (const name of st.about === 'own' ? ['note', 'own', 'ownKind'] : ['note']) keep(name, ''); // the post has them now
     go(id); // still busy: the button stays off until the new post is on the screen
   }
 
@@ -54,9 +56,9 @@ export function createNewFlow({ load, create, go, onChange = () => {} }) {
     state: () => st,
     open,
     pick: (key) => choose({ about: key }),
-    own: (words) => choose({ own: String(words ?? ''), about: 'own' }),
-    ownKind: (k) => choose({ ownKind: k === 'work' ? 'work' : 'daily', about: 'own' }),
-    note: (words) => { st = Object.freeze({ ...st, note: String(words ?? '').slice(0, NOTE_MAX) }); },
+    own(text) { const own = String(text ?? ''); keep('own', own); choose({ own, about: 'own' }); },
+    ownKind(k) { const ownKind = k === 'work' ? 'work' : 'daily'; keep('ownKind', ownKind); choose({ ownKind, about: 'own' }); },
+    note(text) { const note = String(text ?? '').slice(0, NOTE_MAX); keep('note', note); st = Object.freeze({ ...st, note }); },
     look: (id) => set('bar', { look: id }),
     looks: (on) => set('looks', { looksOpen: Boolean(on) }),
     lookNow: () => lookFor(st.model, st.look, kind()),

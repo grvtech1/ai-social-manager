@@ -12,6 +12,7 @@ import { pictureModel } from '../public/v5/features/pictures/picture.model.js';
 import { pictureView } from '../public/v5/features/pictures/picture.view.js';
 import { drawAgain, writeAgain } from '../public/v5/features/pictures/pictures.api.js';
 import { MAKE } from '../public/v5/strings/en.pictures-make.js';
+import { PIC } from '../public/v5/strings/en.pictures.js';
 
 const files = (n) => Array.from({ length: n }, (_, i) => ({ n: i + 1, jpg: `/files/p/ip_f/${i + 1}.jpg` }));
 const base = (over = {}) => ({
@@ -23,7 +24,7 @@ const OPTIONS = { daily: { ai: 'main' }, templates: [['newsroom', ['news']], ['c
 const refused = (status, message, code = 'conflict') => Object.assign(new Error(message), { status, code, hint: '' });
 const NO_WORDS = { state: 'failed', spec: null, slideFiles: [], caption: null, lastError: 'The AI did not answer in time' };
 
-function rig(start = {}, { write = async () => 'ip_new1', options = async () => OPTIONS, block = () => '' } = {}) {
+function rig(start = {}, { write = async () => 'ip_new1', options = async () => OPTIONS, block = () => '', read = () => {} } = {}) {
   const server = { detail: base(start), log: [], went: [], parts: [], reads: 0 };
   let shown = server.detail;
   const flow = createFlow({
@@ -32,11 +33,11 @@ function rig(start = {}, { write = async () => 'ip_new1', options = async () => 
       drawAgain: async () => { server.log.push(['drawAgain']); server.detail = { ...server.detail, state: 'generating', slideFiles: [], job: { type: 'imagepost.make', status: 'queued' } }; },
       options,
     },
-    detail: () => shown, reload: async () => { server.reads += 1; shown = server.detail; }, onChange: (_, part) => server.parts.push(part ?? 'page'), go: (id) => server.went.push(id), block,
+    detail: () => shown, reload: async () => { server.reads += 1; read(); shown = server.detail; }, onChange: (_, part) => server.parts.push(part ?? 'page'), go: (id) => server.went.push(id), block,
   });
   const say = () => String(barView(flow.choices(), flow.state()));
   const ask = () => String(askView(flow.choices(), flow.state()));
-  return { server, flow, say, ask };
+  return { server, flow, say, ask, reread: () => { shown = server.detail; flow.refresh(); } };
 }
 
 test('where it stands: the main button when there are no words, beside Draw it again when there are, quietly under a post he can still change', () => {
@@ -107,7 +108,8 @@ test('the looks are read when the question opens: the one it has, the app\u2019s
   const { ask, again } = r.flow.state();
   const html = String(againMoreView(ask, again));
   assert.deepEqual([...html.matchAll(/value="([^"]+)"/g)].map((m) => m[1]), ['same', 'auto', 'newsroom', 'quiz']);
-  assert.match(html, /value="same" checked/);
+  assert.match(html, /value="same" checked><span class="pic-lk-print" aria-hidden="true"><img src="[^"]*\/classic\/preview"/, 'the look it has shows its own cover');
+  assert.equal((html.match(/\/classic\/preview"/g) ?? []).length, 1);
 });
 
 test('the looks could not be read: the question still works, with the look it has', async () => {
@@ -117,10 +119,42 @@ test('the looks could not be read: the question still works, with the look it ha
   assert.equal(r.server.log.length, 1);
 });
 
+test('the post changed while the question stood open (approved in another tab, other words): nothing is sent, he is told to look again', async () => {
+  for (const change of [{ state: 'approved' }, { specHash: 'h2' }]) {
+    const unseen = rig({ specHash: 'h1' });
+    await unseen.flow.press('rewrite');
+    unseen.server.detail = { ...unseen.server.detail, ...change };
+    await unseen.flow.confirm();
+    assert.deepEqual([unseen.server.log, unseen.server.went], [[], []]);
+    assert.ok(unseen.say().includes(PIC.error.changed), JSON.stringify(change));
+    await unseen.flow.press('rewrite');
+    assert.equal(unseen.flow.state().ask.approved, change.state === 'approved', 'the question he opens now is about the post as it is');
+
+    const seen = rig({ specHash: 'h1' });
+    await seen.flow.press('rewrite');
+    seen.server.detail = { ...seen.server.detail, ...change };
+    seen.reread();
+    assert.equal(seen.flow.state().ask, null, 'read by the page meanwhile: the question closes');
+    assert.ok(seen.say().includes(PIC.error.changed));
+  }
+});
+
+test('the post cannot be read right before: nothing is sent, the reason is said, and he can press again', async () => {
+  let down = true;
+  const r = rig({}, { read: () => { if (down) throw Object.assign(new Error('offline'), { status: 0, code: 'offline' }); } });
+  await r.flow.press('rewrite'); await r.flow.confirm();
+  assert.deepEqual(r.server.log, []);
+  assert.equal(r.flow.state().hold, '');
+  assert.ok(r.flow.state().error);
+  down = false;
+  await r.flow.press('rewrite'); await r.flow.confirm();
+  assert.equal(r.server.log.length, 1);
+});
+
 test('no clear answer: held, with the way to the list; it is never sent twice', async () => {
   const r = rig({}, { write: async () => { throw Object.assign(new Error('offline'), { status: 0, code: 'offline' }); } });
   await r.flow.press('rewrite'); await r.flow.confirm();
-  assert.equal(r.server.reads, 1, 'the post is read again: it may be set aside already');
+  assert.equal(r.server.reads, 2, 'read before the press goes out, and again after: it may be set aside already');
   assert.match(r.say(), /No clear reply\.[^<]*<a class="link" href="#\/pictures">/);
   await r.flow.press('rewrite'); await r.flow.confirm();
   assert.equal(r.server.log.length, 1);
@@ -153,6 +187,8 @@ test('the page of a post the AI is still writing says so, and a post without an 
   const html = String(pictureView(writing));
   assert.match(html, /Writing your post/);
   assert.match(html, /The caption comes together with the pictures/);
+  assert.match(html, />Being written</, 'not "Being drawn": there is nothing to draw yet');
+  assert.match(String(pictureView(pictureModel(base({ state: 'generating', job: { type: 'imagepost.make', status: 'running' } })))), />Being drawn</);
   assert.equal(decide(base({ state: 'generating', spec: null, job: { type: 'imagepost.make', status: 'running' } }), writing).sentence, MAKE.writing.line);
   const noKey = String(pictureView(pictureModel(base({ ...NO_WORDS, lastError: 'No AI is set up to write this post: add your free Gemini key' }))));
   assert.match(noKey, /add your free Gemini key <a class="link" href="#\/settings\/accounts\?field=gemini_api_key">/);

@@ -23,6 +23,7 @@
 .pic-story-lead.cut { grid-column: 1 / -1; padding: 22px 24px 24px; rotate: -.3deg; }
 .pic-story-lead .mast-name { font-size: 22px; }
 .pic-story-lead .pic-story-h { font-size: 30px; line-height: 1.12; letter-spacing: -.02em; }
+.pic-story-hot { align-self: start; }
 .pic-story.cut:not(.pic-story-lead) .pic-story-hot { grid-column: 1 / -1; justify-self: start; order: 1; font-size: var(--fs-min); rotate: -2deg; }
 .pic-story:hover .pic-story-h { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 3px; }
 
@@ -49,9 +50,11 @@ label:has(> input:checked) .pic-mk { background: linear-gradient(transparent 6%,
 .pic-fold-in > .pic-pick + .pic-pick { border-top: 1px solid var(--line); }
 .pic-src-news > .pic-fold { margin-top: 14px; }
 .pic-src-news .pic-fold-in { padding: 4px 18px; background: var(--card); box-shadow: var(--sh-flat); }
+.pic-src-own { padding-block: 8px; }
+.pic-src-own:not(:has(input[value="own"]:checked)) .pic-own-in { display: none; } /* one line until he picks it */
+.pic-own-in { padding-bottom: 6px; }
 .pic-src-own .pic-in { margin-top: 4px; }
-.pic-own-kinds { display: flex; flex-wrap: wrap; gap: 0 18px; margin-top: 10px; }
-.pic-own-kinds legend { font-size: var(--fs-help); }
+.pic-own-kinds { display: flex; flex-wrap: wrap; gap: 0 18px; margin-top: 12px; }
 
 /* under the desk: the look and the note for the AI */
 .pic-extra { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(300px, 1fr); gap: 20px 30px; align-items: start; margin-top: 26px; }
@@ -61,6 +64,7 @@ label:has(> input:checked) .pic-mk { background: linear-gradient(transparent 6%,
 .pic-looks-shut { display: grid; justify-items: start; gap: 6px; }
 .pic-look-gone { margin: 0; padding: 6px 10px; background: var(--warn-bg); color: var(--warn-ink); font-size: var(--fs-help); font-weight: 700; }
 .pic-lks { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 20px 18px; margin: 10px 0 4px; list-style: none; }
+.pic-lks + .pic-help { margin-top: 12px; }
 .pic-lk { position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: 6px 8px; cursor: pointer; }
 .pic-lk-print { grid-column: 1 / -1; order: -1; position: relative; display: block; aspect-ratio: 4 / 5; border: 6px solid var(--card); background: var(--well); box-shadow: var(--sh); }
 .pic-lk-print img { display: block; width: 100%; height: 100%; object-fit: cover; }
@@ -74,11 +78,18 @@ label:has(> input:checked) .pic-mk { background: linear-gradient(transparent 6%,
 .pic-bar-k { font-weight: 400; color: var(--muted); }
 .pic-bar-t { display: inline; }
 .pic-bar-who { font-size: var(--fs-help); color: var(--ink2); }
+.pic-new .pic-say .link { font-size: inherit; }
 .pic-new .pic-bar-acts { margin-right: 6px; }
+
+/* the AI is still writing: the note lies in the middle of the empty sheet, where the first slide will be */
+.pic-frame.is-empty .pic-draw { position: static; rotate: -1.2deg; }
 
 /* "Write it again": the question, his words for the AI, and the looks when he asks for them */
 .pic-dlg-again { width: min(92vw, 560px); max-width: none; }
-.pic-dlg-again:has(.pic-lks) { width: min(94vw, 780px); }
+.pic-dlg.pic-dlg-again[open] { display: flex; flex-direction: column; } /* in a grid the two buttons could not stay in view: they stick inside their own row only */
+.pic-dlg-again > * { flex: none; }
+.pic-dlg-again:has(.pic-lks) { width: min(94vw, 860px); }
+.pic-dlg-again:has(.pic-lks) .pic-dlg-acts { position: sticky; z-index: 2; bottom: -18px; margin: 0 -20px -18px; padding: 12px 20px 16px; border-top: 1px solid var(--line); background: var(--cream); } /* the looks scroll, the two buttons stay in view */
 .pic-dlg-again .pic-lks { grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 18px 14px; }
 .pic-dlg-again .pic-looks legend { padding: 0; }
 .pic-dlg-again .pic-lk-blank { font-size: 56px; }
@@ -89,6 +100,9 @@ label:has(> input:checked) .pic-mk { background: linear-gradient(transparent 6%,
 .pic-arr { display: grid; gap: 14px; margin-top: 12px; scroll-margin-top: 72px; }
 .pic-arr > * { min-width: 0; }
 .pic-arr .pic-src-head { margin: 0; }
+.pic-arr .pic-src-head p { max-width: 90ch; }
+.pic-bar-idle { flex: 1 1 220px; }
+.pic-status:not(:empty) + .pic-bar-idle, .pic-status:empty:has(+ .pic-bar-idle) { display: none; }
 .pic-arr h2 { width: fit-content; max-width: 100%; margin: 0 0 8px; padding: 2px 12px 5px; background: var(--card); box-shadow: var(--sh-flat); font-size: 20px; font-weight: 900; letter-spacing: -.02em; line-height: 1.25; }
 .pic-by-touch { display: none; }
 @media (hover: none) { .pic-by-touch { display: inline; } .pic-by-mouse { display: none; } }
@@ -110,21 +124,25 @@ label:has(> input:checked) .pic-mk { background: linear-gradient(transparent 6%,
 .pic-pr.is-extra .pic-pr-n { font-size: var(--fs-help); font-weight: 400; color: var(--ink2); }
 .pic-pr-draw { position: absolute; left: 6px; right: 6px; bottom: 6px; padding: 3px 6px; background: var(--yellow); box-shadow: 0 0 0 1px var(--ink); font-size: var(--fs-min); font-weight: 700; text-align: center; }
 .pic-pr-print:has(.pic-pr-draw) img { opacity: .5; }
-/* a print in his hand, and the ink line where it would lie */
+/* a print in his hand has the marker; the others make room, so the gap is where it would lie */
 .pic-pr.is-up { z-index: 3; cursor: grabbing; }
-.pic-pr.is-up .pic-pr-print { rotate: 1.6deg; box-shadow: 0 2px 2px rgba(60,42,14,.2), 0 22px 30px -10px rgba(60,42,14,.5), 0 0 0 2px var(--ink); }
-.is-dragging .pic-pr { cursor: grabbing; }
+.pic-pr.is-up .pic-pr-print { rotate: 1.6deg; box-shadow: 0 2px 2px rgba(60,42,14,.2), 0 22px 30px -10px rgba(60,42,14,.5), 0 0 0 2px var(--ink), 0 0 0 6px var(--yellow); }
+.pic-pr.is-up .pic-pr-n { background: linear-gradient(transparent 8%, var(--yellow) 8% 94%, transparent 94%); }
+.is-dragging .pic-pr { cursor: grabbing; transition: translate .18s var(--ease); }
+.is-dragging .pic-pr.is-up { transition: none; }
+.is-dragging .pic-pr:not(.is-up) .pic-pr-print { box-shadow: var(--sh); }
+.is-dragging .pic-pr:not(.is-up) .pic-pr-n { background: none; }
+.pic-arr:has(.is-dragging) .pic-tools { opacity: .35; } /* the four buttons are for the picked print, not for the one in his hand */
 .is-dragging.is-no .is-up .pic-pr-print { opacity: .72; }
-.pic-pr.is-before::after, .pic-pr.is-after::after { content: ''; position: absolute; top: 0; bottom: 30px; border-left: 4px solid var(--ink); }
-.pic-pr.is-before::after { left: -12px; }
-.pic-pr.is-after::after { right: -12px; }
 
 /* the slip under the row: which print, the four things he can do with it, and the one line that answers */
 .pic-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; }
 .pic-tools-h { font-weight: 900; white-space: nowrap; }
 .pic-tools-b { display: flex; flex-wrap: wrap; gap: 8px; }
-.pic-slipline { justify-self: start; min-width: min(100%, 640px); padding: 12px 16px; background: var(--card); box-shadow: var(--sh); }
-.pic-arr-say, .pic-ln-say { min-height: 24px; margin-top: 8px; font-weight: 700; overflow-wrap: anywhere; }
+.pic-slipline { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 24px; padding: 12px 16px; background: var(--card); box-shadow: var(--sh); }
+.pic-arr-say, .pic-ln-say { font-weight: 700; overflow-wrap: anywhere; }
+.pic-arr-say:not(:empty) { flex: 1 1 260px; }
+.pic-ln-say { margin-top: 10px; }
 .pic-arr-say.is-no, .pic-ln-say.is-no { color: var(--red); }
 
 /* another line for the cover: the cover he has, with the other line on a strip of paper over it */
@@ -133,7 +151,8 @@ label:has(> input:checked) .pic-mk { background: linear-gradient(transparent 6%,
 .pic-ln { display: grid; justify-items: start; gap: 12px; width: min(100%, 236px); }
 .pic-ln-print { position: relative; display: block; width: 100%; aspect-ratio: 4 / 5; border: 6px solid var(--card); background: var(--well); box-shadow: var(--sh); overflow: hidden; }
 .pic-ln-print img { display: block; width: 100%; height: 100%; object-fit: cover; }
-.pic-ln-strip { position: absolute; left: 0; right: 0; top: 18%; padding: 12px 12px 14px; background: var(--card); box-shadow: var(--sh); font-size: 19px; font-weight: 900; letter-spacing: -.01em; line-height: 1.22; overflow-wrap: anywhere; }
+.pic-ln-strip { position: absolute; left: 0; right: 0; top: 18%; min-height: 32%; align-content: center; padding: 12px 12px 14px; background: var(--card); box-shadow: var(--sh); font-size: 19px; font-weight: 900; letter-spacing: -.01em; line-height: 1.22; overflow-wrap: anywhere; }
+.pic-ln-strip.is-low { top: 40%; min-height: 38%; }
 .pic-ln-star { background: linear-gradient(transparent 8%, var(--yellow) 8% 94%, transparent 94%); }
 
 @media (max-width: 1000px) {
@@ -146,6 +165,7 @@ label:has(> input:checked) .pic-mk { background: linear-gradient(transparent 6%,
   .pic-story-lead .pic-story-h { font-size: 23px; line-height: 1.18; }
   .pic-lks { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 16px; }
   .pic-new .pic-bar-acts { margin-right: 0; }
+  .pic-pick-m { flex-basis: 100%; padding-left: 30px; } /* under the words it belongs to, not under the button */
   .pic-row-prints { gap: 18px; margin: 0 -16px; padding: 18px 18px 12px; }
   .pic-tools-b { display: grid; grid-template-columns: 1fr 1fr; width: 100%; }
   .pic-tools-b .btn { justify-content: center; }
