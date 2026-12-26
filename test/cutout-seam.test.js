@@ -25,7 +25,7 @@ const presenter = await video('him.mp4', Array.from({ length: 5 }, (_, n) => dra
 const wall = await video('wall.mp4', [draw({ him: false, noise: 0 })]);
 
 /** A part as the plan asks for it: what lies on his wall names its place, a print shows all of him and names none. */
-const part = (id, him, given) => ({ ...still(given), id, inputs: { ...still(given).inputs, him: { wall: true, ...him } } });
+const part = (id, him, given) => ({ ...still(given), id, behindId: id, inputs: { ...still(given).inputs, him: { wall: true, ...him } } });
 const onWall = (id, box) => part(id, { frames: 'part', box }, { startFrame: 1, frames: 3 });
 const word = onWall('word', { x: 30, y: 130, width: 300, height: 100 }); // around his head
 const lowWord = onWall('low word', { x: 6, y: 540, width: 60, height: 60 });

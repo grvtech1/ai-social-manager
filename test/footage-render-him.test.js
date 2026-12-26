@@ -14,7 +14,8 @@ const cutOut = (n) => {
   return Uint8Array.from({ length: W * H }, (_, i) => Math.round(255 * Math.min(1, Math.max(0, r + 2 - Math.hypot((i % W) - x, Math.floor(i / W) - y)) / 4)));
 };
 const wall = new Uint8Array(W * H * 4).fill(120);
-const behind = (part, frames = 'part') => ({ ...part, inputs: { ...part.inputs, him: { frames, wall: true } } });
+/** The part with something behind him; the plan says in `behindId` which effect of the part that is. */
+const behind = (part, frames = 'part') => ({ ...part, behindId: part.id, inputs: { ...part.inputs, him: { frames, wall: true } } });
 const himOf = (asked, more = {}) => async ({ part, first, count }) => {
   asked.push([part.startFrame, first, count]);
   return { at: (n) => (n >= first && n < first + count ? cutOut(n) : null), wall, width: W, height: H, ...more };
