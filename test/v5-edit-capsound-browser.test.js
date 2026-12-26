@@ -12,24 +12,30 @@ import { getSettings } from '../src/core/settings.js';
 import { openDatabase } from '../src/db/database.js';
 import { getEditorDraft } from '../src/content/edit-drafts.js';
 import { renderEditorWindowPreview } from '../src/content/editor-window-preview.js';
+import { buildAss } from '../src/media/captions.js';
+import { buildDoc } from '../public/v5/features/edit/doc.model.js';
+import { outputClock, pauseRules } from '../public/v5/features/edit/clock.model.js';
 import { createRecording, startRecordingEdit } from '../src/content/recording-start.js';
 import { newId, nowIso } from '../src/core/util.js';
 import { FILLED, wordsOf } from './editor-ai-pass-helpers.js';
 import { click, count, focused, intercept, rectOf, skip as noBrowser, sleep, startKit, textOf, type } from './v5-ui3-browser-kit.mjs';
 
 const skip = noBrowser || (locateFfmpeg() ? false : 'no ffmpeg');
-const SECOND = wordsOf([['Seeds sleep inside tiny brown shells.', 0.5], ['Water wakes them up in spring.', 0.5], ['Roots go down first.', 0.5]]);
-const LOW = 220; // Hz: the made-up voice, one tone for every word
+const SECOND = wordsOf([['Seeds sleep in shells.', 0.5], ['Water wakes them up.', 0.5], ['Roots go down first.', 0.5], ['Then a leaf comes up.', 0.5], ['Sun makes it green.', 0.5]]); // the first three are one point
+const LOW = 230; // Hz: the made-up voice, one tone for every word
 const HIGH = 1320; // Hz: the made-up tune
 
 async function drawnTake(name, words, seconds) {
   const file = path.join(paths.media, `${name}.mp4`);
-  const said = words.map((w) => `between(t,${w.start},${w.end})`).join('+');
+  const rate = 16_000;
+  const pcm = new Int16Array(seconds * rate);
+  for (const w of words) for (let i = Math.round(w.start * rate); i < w.end * rate; i += 1) pcm[i] = 9800 * Math.sin((2 * Math.PI * LOW * i) / rate);
+  const voice = path.join(paths.media, `${name}.pcm`);
+  fs.writeFileSync(voice, pcm);
   const wall = 'drawbox=x=0:y=300:w=540:h=10:color=0x8A7A58:t=fill,drawbox=x=40:y=180:w=46:h=120:color=0xC0342B:t=fill,drawbox=x=380:y=220:w=100:h=80:color=0x12688F:t=fill';
-  const voice = path.join(paths.media, `${name}.filter`);
-  fs.writeFileSync(voice, `[0:v]${wall}[w];[1:v]scale=580:-2[me];[w][me]overlay=-20:H-h+14,format=yuv420p[v];aevalsrc='0.3*sin(2*PI*${LOW}*t)*(${said})':s=48000:d=${seconds}[a]`);
-  await ffmpeg(['-f', 'lavfi', '-i', `color=c=0xEFE6D0:s=540x960:r=30:d=${seconds}`, '-i', path.resolve('public/v5/look/me.webp'), '-filter_complex_script', voice,
-    '-map', '[v]', '-map', '[a]', '-t', String(seconds), '-c:v', 'libx264', '-preset', 'ultrafast', '-g', '15', '-c:a', 'aac', file]);
+  const drawn = `[0:v]${wall}[w];[1:v]scale=580:-2[me];[w][me]overlay=-20:H-h+14,format=yuv420p[v]`;
+  await ffmpeg(['-f', 'lavfi', '-i', `color=c=0xEFE6D0:s=540x960:r=30:d=${seconds}`, '-i', path.resolve('public/v5/look/me.webp'), '-f', 's16le', '-ar', String(rate), '-ac', '1', '-i', voice, '-filter_complex', drawn,
+    '-map', '[v]', '-map', '2:a', '-t', String(seconds), '-c:v', 'libx264', '-preset', 'ultrafast', '-g', '15', '-c:a', 'aac', file]);
   fs.rmSync(voice);
   return file;
 }
@@ -76,6 +82,7 @@ test('captions and sound on the Edit screen', { skip, timeout: 870_000 }, async 
   // a phone: what he sees, not the whole page laid out (the sticky picture would sit in the middle of it)
   const seen = async (name) => {
     if (!process.env.ASM_SHOTS_DIR) return;
+    await sleep(500); // the small prints have their pictures
     const image = await page.send('Page.captureScreenshot', { format: 'png' });
     fs.writeFileSync(path.join(process.env.ASM_SHOTS_DIR, `${name}.png`), Buffer.from(image.data, 'base64'));
   };
@@ -88,6 +95,8 @@ test('captions and sound on the Edit screen', { skip, timeout: 870_000 }, async 
     await evalJs(`document.querySelector('#e-cap-text').select()`);
     await type(page, text);
   };
+  /** The words of each of these stand inside its own paper. */
+  const fitsIn = async (selector) => assert.deepEqual(await evalJs(`[...document.querySelectorAll(${JSON.stringify(selector)})].filter((e) => { const r = document.createRange(); r.selectNodeContents(e); const [a, b] = [r.getBoundingClientRect(), e.getBoundingClientRect()]; return a.width > b.width + 1 || a.height > b.height + 1; }).map((e) => e.textContent)`), [], `${selector}: the words stand inside`);
   const until = async (ok) => { for (let i = 0; i < 100 && !ok(); i += 1) await sleep(50); assert.ok(ok(), String(ok)); };
   const LINE = 1; // a sentence with a number of words, not the first
   let said = '';
@@ -96,17 +105,21 @@ test('captions and sound on the Edit screen', { skip, timeout: 870_000 }, async 
     await open(1440);
     assert.equal(await count(page, '.cs-slip'), 2);
     assert.equal(await count(page, '#e-cs *'), 0, 'folded away');
+    await has('#e-cap [data-capline]'); // before anything is played: a caption to read and to press
     await shot('start-1440');
     await click(page, `[data-goline="${LINE}"]`);
     await has('#e-cap-text');
+    const tall = (await rectOf(page, '.capline')).h;
     said = await evalJs(`document.querySelector('#e-cap-text').value`);
     const words = said.split(' ');
     await rewriteField([...words.slice(0, -1), '3.5 lakh'].join(' '));
     await wait(`document.querySelector('#e-cap-save').hidden === false`);
     await calm(1440, 'typing');
+    assert.equal((await rectOf(page, '.capline')).h, tall, 'Save comes in and nothing moves');
     await shot('fix-typing-1440');
     await key('Enter', 'Enter', 13);
     await saysIn('.capslip', 'On screen: 3.5 lakh');
+    await fitsIn('.capslip, .cs-slip b, .cs-slip span');
     assert.equal(await focused(page).then((x) => x.includes('e-cap-text')), true, 'the focus stays in the field');
     // the player shows it where it is said
     await evalJs(`document.querySelector('#e-video').currentTime = ${JSON.stringify(0)}`);
@@ -165,6 +178,38 @@ test('captions and sound on the Edit screen', { skip, timeout: 870_000 }, async 
     await click(page, '[data-dock="close"]');
   });
 
+  await t.test('1440: he types and presses something else right away: a press lasts a tenth of a second, and both count, his words and the press', async () => {
+    const press = async (selector) => { // down and up, as long as a hand takes
+      const r = await rectOf(page, selector);
+      const at = { x: r.x + r.w / 2, y: r.y + r.h / 2, button: 'left', clickCount: 1 };
+      await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...at });
+      await sleep(150);
+      await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...at });
+    };
+    const holds = (value) => wait(`document.querySelector('#e-cap-text')?.value === ${JSON.stringify(value)}`);
+    await open(1440);
+    await click(page, `[data-goline="${LINE}"]`);
+    await has('#e-cap-text');
+    const last = await evalJs(`Number([...document.querySelectorAll('.ln[data-line="${LINE}"] [data-w]')].at(-1).dataset.w)`);
+    await rewriteField('Typed then hidden');
+    await press('#e-cap-hide');
+    await saysIn('.capslip', 'No caption');
+    await click(page, '#e-cap-hide');
+    await holds('Typed then hidden');
+    await rewriteField('Typed then cut');
+    await press(`[data-w="${last}"]`);
+    await saysIn('.capslip', 'Check this caption');
+    await holds('Typed then cut');
+    await click(page, `[data-w="${last}"]`);
+    await saysIn('.capslip', 'On screen');
+    await rewriteField('Typed then undone');
+    await press('[data-travel="undo"]');
+    await holds('Typed then cut');
+    await click(page, '#e-cap-back');
+    await gone('.capslip');
+    await click(page, '[data-dock="close"]');
+  });
+
   await t.test('1440: a look and a size show on the player at once; the panel by keyboard: Enter opens, Escape closes and the focus is back on the slip', async () => {
     await evalJs(`document.querySelector('[data-cs="open:captions"]').focus()`);
     await key('Enter', 'Enter', 13);
@@ -199,6 +244,7 @@ test('captions and sound on the Edit screen', { skip, timeout: 870_000 }, async 
     await click(page, `[data-cs="hear:${seed.bright}"]`);
     await saysIn('.fxp-say', 'under your voice');
     await wait(`document.querySelector('#e-video').paused === false`);
+    assert.equal(await evalJs(`(() => { const bg = (s) => getComputedStyle(document.querySelector(s)).backgroundColor; return bg('.snd-hear[aria-pressed="true"]') === bg('.mixrow') || bg('.snd-hear[aria-pressed="true"]') === bg('.snd-hear:not([aria-pressed="true"])'); })()`), false, 'the tune that plays is marked, under the mouse too');
     await shot('sound-hearing-1440');
     await calm(1440, 'hearing');
     await wait(`document.querySelector('.snd-hear[aria-pressed="true"]') === null`, 15_000);
@@ -252,7 +298,25 @@ test('captions and sound on the Edit screen', { skip, timeout: 870_000 }, async 
       await key('Escape', 'Escape', 27);
       await gone('.cs-panel');
     }
-    for (const width of [768, 1024, 1280]) { await open(width); await click(page, '[data-cs="open:sound"]'); await has('.cs-panel'); await page.guards(width); }
+  });
+
+  await t.test('1280, 1100, 760 and 320: both panels and the row, nothing wider than the screen and nothing too small to press', async () => {
+    for (const width of [1280, 1100, 760, 320]) {
+      await open(width);
+      await seen(`start-${width}`);
+      for (const what of ['captions', 'sound']) {
+        await click(page, `[data-cs="open:${what}"]`);
+        await has('.cs-panel');
+        await calm(width, `${what} at ${width}`);
+        await seen(`${what}-${width}`);
+        await key('Escape', 'Escape', 27);
+        await gone('.cs-panel');
+      }
+      await click(page, `[data-goline="${LINE}"]`);
+      await has('#e-cap-text');
+      await calm(width, `the row at ${width}`);
+      await seen(`row-${width}`);
+    }
   });
 
   await t.test('the words he hides behind a cut, or that change around it, ask to be checked', async () => {
@@ -271,46 +335,116 @@ test('captions and sound on the Edit screen', { skip, timeout: 870_000 }, async 
     await saysIn('.capslip', '3.5 lakh');
   });
 
-  await t.test('one short section as it is rendered: the typed caption is in the picture, the chosen tune is in the sound', async () => {
+  await t.test('the caption over the player is drawn like the one in the video: the same letters, marker and place, to a few pixels', async () => {
     const db = openDatabase(paths.db);
-    let made;
-    let seconds;
+    const settings = getSettings(db);
+    db.close();
+    const PAPER = [0xef, 0xe6, 0xd0];
+    fs.mkdirSync(path.join(paths.media, 'cs-fonts'), { recursive: true });
+    fs.copyFileSync(path.resolve('assets/fonts/Inter_800ExtraBold.ttf'), path.join(paths.media, 'cs-fonts', 'Inter_800ExtraBold.ttf'));
+    /** The box round everything that is not the plain paper: [left, top, right, bottom]. */
+    const drawnBox = async (args, name) => {
+      const raw = path.join(paths.media, `${name}.rgb`);
+      await ffmpeg([...args, '-frames:v', '1', '-vf', `${args.includes('lavfi') ? `subtitles=filename=${name}.ass:fontsdir=cs-fonts,` : ''}scale=1080:1920,format=rgb24`, '-f', 'rawvideo', raw], { cwd: paths.media });
+      const px = fs.readFileSync(raw);
+      const box = [1080, 1920, 0, 0];
+      for (let y = 0; y < 1920; y += 1) for (let x = 0; x < 1080; x += 1) {
+        const at = (y * 1080 + x) * 3;
+        if (Math.max(...PAPER.map((v, c) => Math.abs(px[at + c] - v))) > 90) { box[0] = Math.min(box[0], x); box[1] = Math.min(box[1], y); box[2] = Math.max(box[2], x); box[3] = Math.max(box[3], y); }
+      }
+      return box;
+    };
+    await open(1440);
+    await wait(`document.fonts.check('800 60px Caption')`);
+    for (const [style, said] of [['colour', 'Water wakes'], ['highlighter', 'Water wakes'], ['underline', 'Water wakes'], ['box', 'Water wakes'], ['colour', 'automatically watered greenhouse plants']]) {
+      const name = `cs-look-${style}-${said.length}`;
+      const made = { ...settings, production: { ...settings.production, captions: { ...settings.production.captions, highlightStyle: style } } };
+      const texts = said.split(' ');
+      const wordTimes = texts.map((_, i) => ({ start: i * 0.5, end: i * 0.5 + 0.5 }));
+      fs.writeFileSync(path.join(paths.media, `${name}.ass`), buildAss([{ start: 0, end: 3, text: said, wordTimes }], { settings: made, frame: { w: 1080, captionBottom: 1710 } }).ass);
+      const video = await drawnBox(['-f', 'lavfi', '-i', 'color=c=0xEFE6D0:s=1080x1920:r=10:d=3', '-ss', '0.8'], name);
+      await evalJs(`(async () => {
+        const [{ captionSvg, captionSpot }, { captionStyle }, { createMeasure }] = await Promise.all(['cap.sample', 'cap.model', 'cap.stage'].map((f) => import('/v5/features/edit/' + f + '.js')));
+        const settings = ${JSON.stringify(made)};
+        document.querySelector('#cmp')?.remove();
+        const box = document.body.appendChild(Object.assign(document.createElement('div'), { id: 'cmp' }));
+        Object.assign(box.style, { position: 'fixed', left: '0', top: '0', width: '450px', height: '800px', zIndex: '99', background: '#EFE6D0' });
+        box.innerHTML = '<svg class="capst" viewBox="0 0 1080 1920">' + captionSvg({ words: ${JSON.stringify(texts.map((x) => ({ text: x })))}, on: 1, look: captionStyle({}, settings), spot: captionSpot({}, settings), measure: createMeasure() }) + '</svg>';
+      })()`);
+      const image = await page.send('Page.captureScreenshot', { format: 'png', clip: { x: 0, y: 0, width: 450, height: 800, scale: 2.4 } });
+      const file = path.join(paths.media, `${name}.png`);
+      fs.writeFileSync(file, Buffer.from(image.data, 'base64'));
+      const screen = await drawnBox(['-i', file], `${name}-screen`);
+      t.diagnostic(`${style}, ${texts.length} words: in the video ${video.join(' ')}, over the player ${screen.join(' ')}`);
+      if (process.env.ASM_SHOTS_DIR) await ffmpeg(['-f', 'lavfi', '-i', 'color=c=0xEFE6D0:s=1080x1920:r=10:d=3', '-i', file, '-filter_complex', `[0:v]subtitles=filename=${name}.ass:fontsdir=cs-fonts,crop=900:300:51:1480[a];[1:v]scale=1080:1920,crop=900:300:51:1480[b];[a][b]vstack`, '-ss', '0.8', '-frames:v', '1', path.join(process.env.ASM_SHOTS_DIR, `${name}.png`)], { cwd: paths.media });
+      video.forEach((v, i) => assert.ok(Math.abs(v - screen[i]) <= 8, `${style} "${said}": in the video ${video.join(' ')}, over the player ${screen.join(' ')}`));
+    }
+    await evalJs(`document.querySelector('#cmp').remove()`);
+  });
+
+  await t.test('one short section as it is rendered: his typed caption is in the picture, the sentence he hid has none, the chosen tune is in the sound', async () => {
+    await open(1440, seed.nextId);
+    await click(page, '[data-goline="1"]');
+    await click(page, '#e-cap-hide');
+    await has('.ln[data-line="1"] .capslip.is-hide');
+    await click(page, '[data-goline="2"]');
+    await wait(`document.querySelector('#e-cap-text')?.value === 'Roots go down first.'`);
+    await rewriteField('Roots go 3.5 m down.');
+    await key('Enter', 'Enter', 13);
+    await saysIn('.ln[data-line="2"] .capslip', '3.5 m');
+    await click(page, '[data-cs="open:sound"]');
+    await click(page, `[data-cs="use:${seed.bright}"]`);
+    await saysIn('.cs-slips', 'Bright morning');
+    const db = openDatabase(paths.db);
     try {
-      const { rev, project } = getEditorDraft(db, seed.contentId);
+      const { rev, project } = getEditorDraft(db, seed.nextId);
       const pkg = project.package;
-      assert.ok(pkg.editSettings.captions.lines.some((l) => l.text?.includes('3.5 lakh')));
-      const store = (next) => db.run('UPDATE edit_drafts SET project_json = ? WHERE content_id = ?', JSON.stringify({ ...project, package: next }), seed.contentId);
+      const doc = buildDoc({ pkg, take: { id: pkg.takePlan.lines[0].takeId, words: SECOND }, rules: pauseRules(1) });
+      const clock = outputClock(doc, { rules: pauseRules(1), speed: pkg.takePlan.speed });
+      const spanOf = (k) => { const [a, b] = [doc.lines[k].words[0], doc.lines[k].words.at(-1)]; return [clock.starts[a], clock.starts[b] + SECOND[b].end - SECOND[b].start]; };
+      const store = (next) => db.run('UPDATE edit_drafts SET project_json = ? WHERE content_id = ?', JSON.stringify({ ...project, package: next }), seed.nextId);
       const asCamera = { ...pkg, presenter: { ...pkg.presenter, mode: 'camera', layout: 'face' } };
-      const kept = pkg.takePlan.lines.filter((l) => l.status === 'kept');
-      const first = kept[0];
-      const from = Math.max(0, first.end - first.start);
       const render = async (next, name) => {
         store(next);
-        const s = await renderEditorWindowPreview({ db, secrets: null, settings: getSettings(db), contentId: seed.contentId, rev, from });
+        const s = await renderEditorWindowPreview({ db, secrets: null, settings: getSettings(db), contentId: seed.nextId, rev, from: 0 });
         const out = path.join(paths.media, `${name}.mp4`);
-        fs.copyFileSync(path.join(paths.media, seed.contentId, 'window-preview', `${s.key}.mp4`), out);
-        return { file: out, seconds: s.seconds };
+        fs.copyFileSync(path.join(paths.media, seed.nextId, 'window-preview', `${s.key}.mp4`), out);
+        return { ...s, file: out };
       };
-      ({ file: made, seconds } = await render(asCamera, 'cs-with'));
+      const made = await render(asCamera, 'cs-with');
       const without = await render({ ...asCamera, editSettings: { ...asCamera.editSettings, captions: { ...asCamera.editSettings.captions, lines: undefined }, music: { ...asCamera.editSettings.music, enabled: false } } }, 'cs-without');
+      if (process.env.ASM_SHOTS_DIR) {
+        const at = (s) => ['-ss', String(s), '-i', made.file, '-frames:v', '1'];
+        await ffmpeg([...at(spanOf(2)[0] + 1), path.join(process.env.ASM_SHOTS_DIR, 'render-frame.png')]);
+        await ffmpeg(['-i', made.file, '-vf', 'fps=4,scale=162:288,tile=16x2', '-frames:v', '1', path.join(process.env.ASM_SHOTS_DIR, 'render-sheet.png')]);
+      }
       const high = async (file) => { // how loud the tune's own tone is
         const wav = `${file}.wav`;
-        await ffmpeg(['-i', file, '-vn', '-af', `highpass=f=${HIGH - 200},highpass=f=${HIGH - 200},lowpass=f=${HIGH + 200}`, wav]);
+        await ffmpeg(['-i', file, '-vn', '-af', `bandpass=f=${HIGH}:t=h:w=12,bandpass=f=${HIGH}:t=h:w=12`, wav]);
         return (await audioStats(wav)).integratedLufs;
       };
-      const [on, off] = [await high(made), await high(without.file)];
-      t.diagnostic(`the tune's tone: ${on} LUFS with it, ${off} without; section of ${seconds} s`);
+      const [on, off] = [await high(made.file), await high(without.file)];
+      t.diagnostic(`the tune's tone: ${on} LUFS with it, ${off} without; section of ${made.seconds} s from ${made.from} s`);
       assert.ok(on > -60 && (!Number.isFinite(off) || on > off + 12), 'the tune is in the file');
-      const diff = path.join(paths.media, 'cs-diff.gray');
-      await ffmpeg(['-i', made, '-i', without.file, '-filter_complex', '[0:v]scale=270:480,format=gray[a];[1:v]scale=270:480,format=gray[b];[a][b]blend=all_mode=difference,fps=5', '-f', 'rawvideo', diff]);
-      const buf = fs.readFileSync(diff);
-      const frame = 270 * 480;
-      const changed = Array.from({ length: buf.length / frame }, (_, k) => buf.subarray(k * frame, (k + 1) * frame).reduce((n, v) => n + (v > 60 ? 1 : 0), 0));
-      t.diagnostic(`pixels that differ, 5 pictures a second: ${changed.join(' ')}`);
-      assert.ok(Math.max(...changed) > 150, 'the typed caption is in the picture');
-      if (process.env.ASM_SHOTS_DIR) await ffmpeg(['-i', made, '-vf', `fps=24/${seconds},scale=216:384,tile=8x3`, '-frames:v', '1', path.join(process.env.ASM_SHOTS_DIR, 'render-sheet.png')]);
-      const best = changed.indexOf(Math.max(...changed));
-      if (process.env.ASM_SHOTS_DIR) await ffmpeg(['-ss', String(best / 5), '-i', made, '-frames:v', '1', path.join(process.env.ASM_SHOTS_DIR, 'render-frame.png')]);
+      /** Ten pictures a second of the strip where captions stand. */
+      const strips = async (file) => {
+        const raw = `${file}.gray`;
+        await ffmpeg(['-i', file, '-vf', 'fps=10,scale=540:960,format=gray,crop=540:140:0:610', '-f', 'rawvideo', raw]);
+        const px = fs.readFileSync(raw);
+        return Array.from({ length: px.length / (540 * 140) }, (_, k) => px.subarray(k * 540 * 140, (k + 1) * 540 * 140));
+      };
+      const apart = (a, b) => a.reduce((n, v, i) => n + (Math.abs(v - b[i]) > 60 ? 1 : 0), 0);
+      const [mine, before] = [await strips(made.file), await strips(without.file)];
+      const inIt = ([from, to]) => [Math.ceil((from - made.from + 0.2) * 10), Math.floor((to - made.from - 0.1) * 10)];
+      const [first, hid, typed] = [0, 1, 2].map((k) => inIt(spanOf(k)));
+      const bare = mine[hid[0]]; // the picture without a caption: nothing moves in the made-up recording but the captions
+      const mineBy = mine.map((s) => apart(s, bare));
+      const beforeBy = before.map((s) => apart(s, bare));
+      t.diagnostic(`points of the caption strip that differ from the picture alone, ten a second: ${mineBy.join(' ')} | without his changes: ${beforeBy.join(' ')}; hidden: pictures ${hid.join(' to ')}`);
+      const all = (list, [a, b], ok) => list.slice(a, b + 1).every(ok);
+      assert.ok(all(mineBy, hid, (n) => n < 40), 'the sentence he hid has no caption, and no other one stands there');
+      assert.ok(all(beforeBy, hid, (n) => n > 200) && all(mineBy, first, (n) => n > 200) && all(mineBy, typed, (n) => n > 200), 'without his change it had one, and the sentences beside it have theirs');
+      assert.ok(mine.slice(typed[0], typed[1] + 1).some((s, i) => apart(s, before[typed[0] + i]) > 200), 'his typed words stand there');
     } finally { db.close(); }
   });
 });
