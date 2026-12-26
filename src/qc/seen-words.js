@@ -14,10 +14,10 @@ export const tokens = (text) => (String(text ?? '').match(WORD) ?? []).map(plain
 
 const set = (words) => new Set(words.split(' '));
 // Words that carry no subject.
-const FILLER = set('ka ki ke ko hai hain ye wo kya se me par aur bhi ho raha rahe rahi hota hoti hote tha thi the a an of in on to is and for new naya nayi '
-  + 'का की के को है हैं ये यह वो वह क्या से में पर और भी हो रहा रहे रही होता होती होते था थी थे नया नयी नई');
+const FILLER = set('ka ki ke ko hai hain ye wo kya se me par aur bhi ho raha rahe rahi hota hoti hote tha thi the a an of in on to is and for new naya nayi ' // hinglish-ok: words of his scripts that carry no subject, never shown
+  + 'का की के को है हैं ये यह वो वह क्या से में पर और भी हो रहा रहे रही होता होती होते था थी थे नया नयी नई'); // hinglish-ok: words of his scripts that carry no subject, never shown
 // And the words many of his openings are made of ("aaj main aapko ek", "kya aapko pata hai").
-const HABIT = new Set([...FILLER, ...set('aaj main mai hum aap aapko aapka apne ek pata is iss ne आज मैं हम आप आपको आपका अपने एक पता इस ने')]);
+const HABIT = new Set([...FILLER, ...set('aaj main mai hum aap aapko aapka apne ek pata is iss ne आज मैं हम आप आपको आपका अपने एक पता इस ने')]); // hinglish-ok: words of his scripts that carry no subject, never shown
 // A word an opening can begin with or without.
 const LEAD = /^(?:toh|to|so|arre|arey|kya|तो|अरे|क्या)(?![\p{L}\p{M}\p{N}])/iu;
 
