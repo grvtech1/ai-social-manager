@@ -73,7 +73,7 @@ function changeEffect(pkg, command, author) {
   if (effect === current.effect) {
     const read = readEffect(current);
     if (read.refuse) throw invalid(read.refuse, 'Remove it, or update the app.');
-    kept = read.params;
+    kept = Object.fromEntries(Object.entries(read.params).filter(([name]) => !command.reset?.includes(name)));
   }
   const item = { ...current, effect, ...settingsOf(effect, { ...kept, ...command.params }), ...madeBy(author, command.why) };
   assertFree(effectsOf(pkg), item);

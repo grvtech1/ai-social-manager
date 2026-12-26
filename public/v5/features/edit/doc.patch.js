@@ -20,6 +20,7 @@ const sameInsert = (a, b) => a === b || (a.allCut === b.allCut && same({ ...a, a
 
 function sameStructure(p, n) {
   return p.words.length === n.words.length && p.lines.length === n.lines.length && p.inserts.length === n.inserts.length
+    && same(p.effects, n.effects) && same(p.elsewhere, n.elsewhere)
     && p.words.every((w, i) => sameWord(w, n.words[i])) && p.lines.every((l, i) => sameLine(l, n.lines[i])) && p.inserts.every((x, i) => sameInsert(x, n.inserts[i]));
 }
 
@@ -40,7 +41,7 @@ const timeOf = (a, line) => clockText(lineTime(a.doc, a.clock, line));
 export function diffDocView(prev, next) {
   if (!prev || !next) return null;
   if (prev.tab !== next.tab || prev.offer !== next.offer || prev.error !== next.error || prev.locked !== next.locked || !same(prev.selected, next.selected)) return null;
-  if (!same(prev.after ?? {}, next.after ?? {}) || !same(prev.marked ?? [], next.marked ?? [])) return null; // the dock, the selection bar and the marked words are drawn with the sentences
+  if (!same(prev.after ?? {}, next.after ?? {}) || !same(prev.marked ?? [], next.marked ?? []) || !same(prev.fxNotes, next.fxNotes)) return null; // the dock, the selection bar, the marked words and the effect tags are drawn with the sentences
   const p = prev.doc;
   const n = next.doc;
   if (!sameStructure(p, n)) return null;

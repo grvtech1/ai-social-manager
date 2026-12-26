@@ -67,8 +67,8 @@ export const editorCommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('words.cut'), takeId: sid, ranges: z.array(z.object({ firstWord: wordIndex, lastWord: wordIndex }).strict()).min(1).max(100), cut: z.boolean() }).strict(),
   z.object({ type: z.literal('insert.set'), takeId: sid, fromWord: wordIndex, toWord: wordIndex, look: z.enum(INSERT_LOOKS), text: z.string().trim().min(1).max(120).optional(), why: z.string().max(160).optional() }).strict(),
   z.object({ type: z.literal('insert.clear'), takeId: sid, fromWord: wordIndex }).strict(),
-  // Effects on his footage (edit-effects.js). set: a new one on words, or (with id) a change of the settings sent.
-  z.object({ type: z.literal('effect.set'), id: sid.optional(), effect: effectNameSchema.optional(), ...z.object(run).partial().shape, sceneId: sid.optional(), params: effectParamsSchema.optional(), why: z.string().max(160).optional() }).strict(),
+  // Effects on his footage (edit-effects.js). set: a new one on words, or (with id) a change of the settings sent; `reset` names settings that go back to their start.
+  z.object({ type: z.literal('effect.set'), id: sid.optional(), effect: effectNameSchema.optional(), ...z.object(run).partial().shape, sceneId: sid.optional(), params: effectParamsSchema.optional(), reset: z.array(z.string().max(40)).max(20).optional(), why: z.string().max(160).optional() }).strict(),
   z.object({ type: z.literal('effect.move'), id: sid, ...run, sceneId: sid.optional() }).strict(),
   z.object({ type: z.literal('effect.clear'), id: sid }).strict(),
   // Phase 1: a part of his take at 1.15x, 1.2x or 1.25x, or back at Normal (null) (edit-speed.js).
