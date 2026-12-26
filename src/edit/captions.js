@@ -108,16 +108,35 @@ function timeLine(text, line, heard) {
  * ([{ id ('scene:k'), sceneId, start, end }]); words: the joined clip's heard words ([{ text, start, end }]).
  */
 export function heardCaptionWords({ scenes, lines, words }) {
+  return timedLines({ scenes, lines, words }).map((point) => point && point.flatMap((l) => l.words));
+}
+
+/**
+ * The same for the captions alone, where he changed what a sentence shows (a line's `caption`: { hide } or { text, unsaid },
+ * src/content/caption-lines.js): per point { words, changed: [{ start, end, words }] }, or null.
+ */
+export function onScreenWords({ scenes, lines, words }) {
+  return timedLines({ scenes, lines, words, onScreen: true }).map((point) => point && { words: point.flatMap((l) => l.words), changed: point.filter((l) => l.changed) });
+}
+
+/** What the captions show of words timed another way (what he was heard saying): the sentences he changed are put in their stretch. */
+export const withChanged = (words, changed = []) => (changed.length
+  ? [...words.filter((w) => !changed.some((c) => (w.start + w.end) / 2 >= c.start && (w.start + w.end) / 2 < c.end)), ...changed.flatMap((c) => c.words)].sort((a, b) => a.start - b.start)
+  : words);
+
+function timedLines({ scenes, lines, words, onScreen = false }) {
   return scenes.map((scene) => {
     const said = sentences(scene.narration);
     const kept = lines.filter((l) => l.sceneId === scene.id);
     if (!kept.length) return null;
     return kept.flatMap((l) => {
       const k = Number(String(l.id).split(':').pop()) - 1;
-      const text = said[k];
+      const caption = onScreen ? l.caption : null;
+      const text = caption?.text ?? said[k];
       if (!text) return [];
       const heard = words.filter((w) => w.start >= l.start - 0.05 && w.start <= l.end + 0.05);
-      return timeLine(text, l, heard);
+      const shown = caption?.hide ? [] : timeLine(text, caption ? { ...l, unsaid: caption.unsaid } : l, heard);
+      return [{ start: l.start, end: l.end, words: shown, changed: Boolean(caption) }];
     });
   });
 }

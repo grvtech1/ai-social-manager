@@ -16,6 +16,7 @@ import { normalizeAnchor } from '../media/captions.js';
 import { RANGE_SPEEDS } from '../edit/speed-ranges.js';
 import { applySpeedRange } from './edit-speed.js';
 import { controlCommandSchemas, placeCaptions, setMix } from './edit-controls.js';
+import { applyCaptionLine } from './caption-lines.js';
 
 const sid = z.string().min(1).max(60);
 const number = z.number().finite();
@@ -24,7 +25,7 @@ export const MAX_WORD_INDEX = 12000;
 const wordIndex = z.number().int().min(0).max(MAX_WORD_INDEX);
 const range = z.object({ from: number.min(0).max(36000), to: number.min(0).max(36000) }).strict().refine(r => r.to > r.from, 'An excluded range ends after it starts');
 const settings = packageSchema.shape.editSettings.unwrap().shape;
-const captions = settings.captions.unwrap().extend({ cues: z.array(captionCueInput).max(2000).nullable().optional() });
+const captions = settings.captions.unwrap().omit({ lines: true }).extend({ cues: z.array(captionCueInput).max(2000).nullable().optional() });
 const run = { takeId: sid, firstWord: wordIndex, lastWord: wordIndex };
 const meaningful = (schema) => schema.refine(o => Object.keys(o).length > 1, 'Name a control to change');
 export const editorCommandSchema = z.discriminatedUnion('type', [
@@ -50,6 +51,8 @@ export const editorCommandSchema = z.discriminatedUnion('type', [
   meaningful(settings.sfx.unwrap().extend({ type: z.literal('sfx.set') }).strict()),
   z.object({ type: z.literal('preset.apply'), editSettings: packageSchema.shape.editSettings.unwrap().omit({ inserts: true, effects: true }), cardStyle: z.enum(['auto', 'blue', 'pink', 'neo']).optional() }).strict(),
   z.object({ type: z.literal('asset.relink'), assetId: sid, replacementAssetId: sid }).strict(),
+  // What one sentence shows on screen (caption-lines.js): his own words (null = the script's again), or no caption. No render is needed.
+  z.object({ type: z.literal('caption.line'), lineId: sid, text: z.string().trim().min(1).max(400).nullable().optional(), hide: z.boolean().optional() }).strict().refine((o) => o.text !== undefined || o.hide !== undefined, 'Name what the caption shall show'),
   // Slice 4 (M2): per-cue time and text edit. Times in milliseconds (avoids float rounding in the UI).
   z.object({
     type: z.literal('caption.override'),
@@ -141,6 +144,7 @@ export function applyEditorCommand(project, input, context = {}) {
       break;
     case 'mix.set': pkg = setMix(pkg, command); break; // editor 3b
     case 'caption.place': pkg = placeCaptions(pkg, command); break; // editor 3a
+    case 'caption.line': pkg = applyCaptionLine(pkg, command, context); break;
     case 'point.move': {
       assertCuesFollow(pkg, 'Reset custom caption timings before changing the point order');
       const { index } = point(pkg, command.sceneId);
@@ -312,6 +316,7 @@ export function applyEditorCommand(project, input, context = {}) {
     }
     case 'preset.apply': {
       if (command.editSettings.captions?.cues !== undefined) throw invalid('A reusable preset does not include this video\'s caption timings');
+      if (command.editSettings.captions?.lines !== undefined) throw invalid('A reusable preset does not include this video\'s caption words');
       if(command.editSettings.transforms !== undefined)throw invalid('A reusable preset does not include this video\'s scene transforms');
       pkg.editSettings = {...pkg.editSettings,...Object.fromEntries(['captions','music','sfx'].filter(k => pkg.editSettings?.[k] || command.editSettings[k]).map(k => [k,{...pkg.editSettings?.[k],...command.editSettings[k]}]))};
       if (command.cardStyle !== undefined) pkg.cardStyle = command.cardStyle;

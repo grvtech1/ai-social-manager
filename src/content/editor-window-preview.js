@@ -29,6 +29,7 @@ import { paths } from '../config.js';
 import { insideDir } from '../core/safe-paths.js';
 import { AppError, conflict } from '../core/errors.js';
 import { canonicalJson, nowIso, sha256 } from '../core/util.js';
+import { markedLines } from './caption-words.js';
 
 // Change this when what a section preview shows changes, so an older kept preview is not answered for it.
 export const WINDOW_PREVIEW_VERSION = 2;
@@ -243,7 +244,9 @@ export async function renderEditorWindowPreview({ db, secrets, settings, content
   const win = windowOf(edit, from, length);
   const part = sliceEdit(edit, win);
   const onWindow = windowGeometry(geometry, win);
-  const mini = miniPackage(pkg, part, { edit, t0: win.f0 / FPS, cards: cards ? { geometry: onWindow } : null });
+  // what he wants on screen is worked out on the plan's own line ids, before they are renumbered
+  const lines = markedLines(db, pkg, { lines: part.lines, segments: edit.segments, shifts: geometry?.shifts ?? {} });
+  const mini = miniPackage(pkg, { ...part, lines }, { edit, t0: win.f0 / FPS, cards: cards ? { geometry: onWindow } : null });
   const openedAt = openingGone(pkg, mini.pkg, win);
   const key = windowKey({ win, part, mini, edit, takeRows, settings, cards });
   const kept = readKept(contentId);

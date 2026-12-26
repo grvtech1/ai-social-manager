@@ -165,6 +165,10 @@ function commandContext(db, id, command, prepared, project) {
     const transcript = savedTranscript(take);
     return { takeWords: transcript?.words ?? [], takeLimit: take.meta.takeLook?.seconds ?? transcript?.words.at(-1)?.end ?? 0 };
   }
+  if (command.type === 'caption.line') {
+    const { takeId } = project.package.takePlan?.lines?.find((l) => l.id === command.lineId) ?? {};
+    return takeId ? { takeWords: savedTranscript(ownedTake(db, id, takeId))?.words ?? [] } : {};
+  }
   if (command.type === 'caption.override') {
     // Slice 4 (M2): supply the computed cues and video duration so applyEditorCommand can reject
     // neighbour-cue overlaps and out-of-video times at command time rather than at render time.
