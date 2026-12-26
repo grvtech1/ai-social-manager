@@ -109,7 +109,7 @@ const PAIRS = [
   ['Capture it again in Studio → Layout & media → Real web page.', 'Capture it again in the older app, under Layout and media, Real web page.'],
   ['The teleprompter right under the phone (Studio → AI Edit → Teleprompter, shot by shot).', 'The teleprompter right under the phone (Record, shot by shot).'],
   ['A 10-second test take first (Studio → Record → Check a test take); fix what it says.',
-    'A 10-second test take first (the older app, under Teleprompter, Check a test take); fix what it says.'],
+    'A 10-second test take first (the older app, under Layout and media, Check a test take); fix what it says.'],
   ['Free some space: Operations → clean up old renders, or empty Downloads.', 'Free some space: clean up old renders in Settings, under Operations, or empty Downloads.'],
   ['Pick another account for transcriptions in Operations → Costs → Kaggle accounts.', 'Pick another account for transcriptions in Settings, under Operations, Cloud accounts.'],
   ['Analytics → Numbers due', 'Results, under Posts that wait'],

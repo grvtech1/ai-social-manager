@@ -108,7 +108,7 @@ export const PLACES = new Map([
   ['Studio → Full AI video', 'Make', null],
   ['Studio → Record voice', 'Record', null],
   ['Studio → Add narration / media', 'Record', null],
-  ['Studio → Record → Check a test take', `${OLDER}, under Teleprompter, Check a test take`, older],
+  ['Studio → Record → Check a test take', `${LAYOUT}, Check a test take`, older],
   ['Studio → this item → "Record manual post"', 'Post, "I posted it myself"', null],
   ['In the app: Studio → this item → "Record manual post"', 'In the app, on Post, press "I posted it myself"', null],
   ['Edit → Hooks / CTA', 'Script', null],
