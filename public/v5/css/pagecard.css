@@ -1,0 +1,120 @@
+/* "Show a web page" (#/page/<video>/<line>): the real page is a print taped on the desk, his marks are a marker pen and a drawn box
+   on it, the slip beside it goes from his marks to "Put it on this line", and the three frames are small prints. No style attributes. */
+.pc-page { padding-bottom: 32px; }
+.pc-page ol, .pc-page ul { list-style: none; }
+.pc-top { grid-template-columns: auto minmax(0, 1fr); }
+
+.pc-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 10px 18px; padding: 0 0 18px; }
+.pc-head h2 { padding: 3px 14px 6px; background: var(--card); box-shadow: var(--sh-flat); transform: rotate(-.5deg); font-size: 28px; font-weight: 900; letter-spacing: -.03em; line-height: 1.05; }
+.pc-line { flex: 1 1 340px; max-width: 80ch; padding: 8px 14px; background: var(--card); box-shadow: var(--sh-flat); }
+.pc-line span { font-size: var(--fs-help); font-weight: 700; color: var(--muted); margin-right: 8px; }
+.pc-line q { font-family: Serif, Georgia, serif; font-style: italic; font-size: 20px; line-height: 1.35; }
+
+.pc-leave { margin-bottom: 14px; max-width: 520px; box-shadow: var(--sh); }
+.pc-block { flex-wrap: wrap; justify-content: space-between; max-width: 720px; }
+.pc-failed { flex-wrap: wrap; }
+
+.pc-desk { display: grid; grid-template-columns: minmax(0, 720px); gap: 28px; align-items: start; }
+.pc-desk.has-picture { grid-template-columns: minmax(0, 1fr) 400px; }
+.pc-left { min-width: 0; }
+.pc-desk:not(.has-picture) .pc-side { display: none; }
+
+.pc-why { margin-top: 6px; font-size: var(--fs-help); color: var(--muted); }
+.pc-why.bad { color: var(--red); font-weight: 700; }
+.pc-said { width: fit-content; max-width: 70ch; margin-top: 10px; padding: 8px 12px; background: var(--card); box-shadow: var(--sh-flat); border-left: 4px solid var(--green); font-weight: 700; overflow-wrap: anywhere; }
+.pc-said.wait { border-left-color: var(--teal); }
+.pc-said.bad { border-left-color: var(--red); }
+
+/* which page: the sources as ruled lines; the one he picked has the marker drawn over its name */
+.pc-choose { padding: 18px 22px 20px; background: var(--card); box-shadow: var(--sh); border-radius: var(--r); }
+.pc-choose h3 { font-size: 22px; font-weight: 900; letter-spacing: -.02em; }
+.pc-sources { border: 0; margin-top: 4px; }
+.pc-sources legend { font-size: var(--fs-help); font-weight: 700; color: var(--muted); padding: 6px 0; }
+.pc-source { display: flex; align-items: flex-start; gap: 12px; min-height: var(--ctl); padding: 9px 2px; border-top: 1px solid var(--line); cursor: pointer; }
+.pc-source input { flex: none; width: 18px; height: 18px; margin-top: 3px; accent-color: var(--ink); }
+.pc-source > span { min-width: 0; overflow-wrap: anywhere; }
+.pc-source input:checked + span b { background: linear-gradient(transparent 12%, var(--yellow) 12% 92%, transparent 92%); padding: 0 3px; }
+.pc-t { margin-left: 4px; }
+.pc-host { display: block; font-family: Mono, monospace; font-size: var(--fs-help); color: var(--muted); }
+.pc-field { display: block; margin-top: 8px; }
+.pc-field span { display: block; margin-bottom: 4px; font-size: var(--fs-help); font-weight: 700; color: var(--ink2); }
+.pc-field input { width: 100%; min-height: var(--ctl); padding: 0 10px; border: 1px solid var(--ctl-line); border-radius: var(--r-ctl); background: var(--card); }
+.pc-lower, .pc-earlier { margin-top: 10px; }
+.pc-lower summary, .pc-earlier summary { display: flex; align-items: center; min-height: var(--ctl); font-size: var(--fs-help); font-weight: 700; color: var(--link); cursor: pointer; }
+.pc-earlier li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; padding: 6px 0; border-top: 1px solid var(--line); }
+.pc-earlier li > span { font-family: Mono, monospace; font-size: var(--fs-help); overflow-wrap: anywhere; }
+.pc-take { margin-top: 14px; }
+.pc-keep { display: inline-flex; align-items: center; min-height: var(--ctl); margin-top: 6px; }
+.pc-chosen { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 14px; }
+
+/* the print: the page with a white edge, the site's name on the tape that holds it */
+.pc-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
+.pc-how { font-weight: 700; }
+.pc-print { position: relative; margin-top: 20px; padding: 18px 12px 8px; background: var(--card); box-shadow: var(--sh); border-radius: var(--r); }
+.pc-tape { position: absolute; z-index: 2; left: 24px; top: -12px; max-width: calc(100% - 48px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 4px 18px; background: rgba(236,219,150,.9); box-shadow: 0 1px 2px rgba(60,42,14,.25); transform: rotate(-1deg); font-family: Mono, monospace; font-size: var(--fs-help); }
+.pc-scroll { max-height: max(360px, calc(100vh - 280px)); overflow: auto; border: 1px solid var(--line); }
+.pc-sheet { position: relative; width: 100%; cursor: text; }
+.pc-scroll.big .pc-sheet { width: 160%; }
+.pc-sheet img { display: block; width: 100%; height: auto; user-select: none; }
+.pc-sheet svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.pc-hide .gone { fill: var(--dash-soft); }
+.pc-ink { mix-blend-mode: multiply; }
+.pc-ink .pen { fill: var(--yellow); }
+.pc-ink .box { fill: none; stroke: var(--red); stroke-width: 5; }
+.pc-ink .first { fill: rgba(59,99,255,.22); stroke: var(--blue); stroke-width: 3; }
+.pc-ink circle.num { fill: var(--ink); }
+.pc-ink text.num { fill: #fff; font-family: Inter, sans-serif; font-size: 18px; font-weight: 700; }
+.pc-print figcaption { padding: 8px 2px 0; font-size: var(--fs-help); color: var(--muted); overflow-wrap: anywhere; }
+
+/* the slip beside it */
+/* the slip is as tall as the window is under the head, so its foot (the put button) is in sight without scrolling */
+.pc-side { position: sticky; top: 8px; max-height: max(420px, calc(100vh - 212px)); overflow: auto; background: var(--card); box-shadow: var(--sh); border-radius: var(--r); padding: 0 18px; }
+.pc-part { padding: 14px 0 16px; border-top: 1px dashed var(--dash); }
+.pc-part:first-child { border-top: 0; }
+.pc-part h3 { margin-bottom: 8px; font-size: var(--fs-body); font-weight: 900; }
+.pc-mark { padding: 6px 0 10px; border-bottom: 1px solid var(--line); }
+.pc-mark-top { display: flex; align-items: flex-start; gap: 8px; }
+.pc-mark p { flex: 1; min-width: 0; padding-top: 8px; overflow-wrap: anywhere; }
+.pc-mark q { background: linear-gradient(transparent 8%, var(--yellow) 8% 94%, transparent 94%); box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+.pc-mark.missing q { background: none; text-decoration: line-through; }
+.pc-n { display: inline-block; width: 22px; height: 22px; margin-right: 4px; border: 2px solid var(--ink); border-radius: 50%; text-align: center; font-size: var(--fs-min); line-height: 18px; }
+.pc-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 10px; margin-top: 6px; }
+.pc-small { display: flex; flex-direction: column; gap: 2px; min-width: 0; font-size: var(--fs-help); font-weight: 700; color: var(--ink2); }
+.pc-side select { min-height: var(--ctl); max-width: 170px; padding: 0 6px; border: 1px solid var(--ctl-line); border-radius: var(--r-ctl); background: var(--card); color: var(--ink); font: inherit; font-weight: 400; }
+.pc-remove { min-height: var(--ctl); margin-left: auto; padding: 0 4px; }
+.pc-typed { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin-top: 4px; }
+.pc-typed .pc-field { width: 100%; }
+.pc-stamp-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 8px; }
+.pc-stamp-row input { flex: 1 1 100%; min-height: var(--ctl); padding: 0 10px; background: var(--card); border: 4px double currentColor; border-radius: var(--r-ctl); text-transform: uppercase; font-weight: 900; letter-spacing: .06em; }
+.pc-stamp-row input.k-ok { color: var(--green); }
+.pc-stamp-row input.k-no { color: var(--red); }
+.pc-stamp-row input.k-warn { color: var(--warn-ink); }
+.pc-show { border: 0; }
+.pc-check { display: flex; align-items: center; gap: 10px; min-height: var(--ctl); cursor: pointer; }
+.pc-check input { flex: none; width: 18px; height: 18px; accent-color: var(--ink); }
+
+.pc-frames { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-top: 12px; }
+.pc-frames a { display: block; padding: 4px 4px 12px; background: var(--card); box-shadow: var(--sh-flat); transform: rotate(-1.2deg); }
+.pc-frames a:nth-child(2) { transform: rotate(.8deg); }
+.pc-frames a:nth-child(3) { transform: rotate(-.4deg); }
+.pc-frames img { display: block; width: 100%; height: auto; }
+.pc-frames.stale img { opacity: .45; }
+
+.pc-put { position: sticky; bottom: 0; background: var(--card); }
+.pc-privacy { font-weight: 700; }
+.pc-main { width: 100%; margin-top: 8px; justify-content: center; }
+.pc-ask { margin-top: 8px; }
+
+@media (max-width: 900px) {
+  .pc-desk.has-picture { grid-template-columns: minmax(0, 1fr); }
+  .pc-side { position: static; max-height: none; overflow: visible; }
+  .pc-put { position: static; }
+  .pc-scroll { max-height: 64vh; }
+}
+@media (max-width: 640px) {
+  .pc-head h2 { font-size: 24px; }
+  .pc-line q { font-size: 18px; }
+  .pc-choose { padding: 14px 14px 16px; }
+  .pc-take { width: 100%; justify-content: center; }
+  .pc-scroll.big .pc-sheet { width: 260%; }
+}

@@ -53,10 +53,12 @@ test('Capture required on the shot: not ready even with a made preview, says wha
   assert.equal(card.status.title, 'Capture required');
   const cell = textOf(shotCardView(card, { canWrite: true }));
   assert.match(cell, /Capture required/);
-  assert.match(cell, /Add its page or recording on the Script page, or pick another look for this shot\./);
+  assert.match(cell, /Show its web page or use a recording, or pick another look for this shot\./);
   const b = sideButtons(s, selectedLine(s, 'l2'));
   assert.equal(b.remake.disabled, true);
   assert.match(b.remake.reason, /^Capture required\./);
+  assert.equal(b.pageHref, `#/page/${s.id}/l2?from=make`, 'the way to the line\'s web page');
+  assert.equal(sideButtons({ ...s, canWrite: false }, selectedLine(s, 'l2')).pageHref, '', 'not on the phone');
 });
 
 test('Make the rest skips a step waiting for its capture; Next: Check is off and names it', () => {

@@ -6,6 +6,7 @@ import { linked } from '../../ui/text-links.js';
 import { icon } from '../../ui/icons.js';
 import { aiPick } from '../../ui/ai-pick.js';
 import { STRINGS, fmt } from '../../strings/en.js';
+import { PAGECARD } from '../../strings/en.pagecard.js';
 import { playsRecording, shotCards, shotOf, timeText } from './board.model.js';
 import { recordingsLink } from '../files/way-in.view.js';
 import { fullShot, madeLine, panelTiles, reuseButton, reuseNote, sideButtons, threeChoice } from './shot.model.js';
@@ -100,7 +101,7 @@ function sideBox(state, line, { session, busy, error, remaking, shotTexts, shotN
   const phone = !state.canWrite;
   const remakeWait = b.remake.disabled || busy || remaking === line.lineId;
   const remake = b.remake.hidden ? '' : html`<button type="button" class="btn sm" data-act="remake"${offAttr(phone, remakeWait)}${b.remakeSeen ? html` aria-describedby="${b.remakeSeen}"` : ''}>${icon('redo', { small: true })}${remaking === line.lineId ? M.remaking : b.remake.label}</button>
-${b.remakeWhy && state.canWrite ? html`<p class="mk-why" id="mk-remake-why">${b.remakeWhy}</p>` : ''}`;
+${b.remakeWhy && state.canWrite ? html`<p class="mk-why" id="mk-remake-why">${b.remakeWhy}</p>` : ''}${b.pageHref ? html`<a class="btn sm" href="${b.pageHref}">${PAGECARD.title}</a>` : ''}`;
   return html`<div class="box mk-side">${b.laptop ? html`<p class="mk-laptop" role="status">${b.laptop}</p>` : ''}${shotTextBox(state, line, shotTexts, shotNotes)}${choiceView(state, line, { busy, draft })}
 ${remake}${waitView(wait)}${fullView(state, line, { busy, savedNow, back, draft })}${reuseView(state, line, { busy, reuseFrom })}${playsRecording(line) ? recordingsLink() : ''}
 <button type="button" class="btn sm q" data-act="undo"${offAttr(phone, b.undo.disabled || busy)}>${icon('undo', { small: true })}${b.undo.label}</button>

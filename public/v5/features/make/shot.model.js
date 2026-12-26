@@ -123,6 +123,8 @@ export function sideButtons(state, line, session = {}) {
     laptop: state.canWrite ? '' : M.laptop,
     remakeWhy: alike ? '' : remake.reason,
     remakeSeen: remake.reason === '' ? '' : alike ? 'mk-reuse-why' : 'mk-remake-why',
+    // A demo step with no proof of its own gets the way to it: the line's web page. Not on the phone (the picture is taken on the laptop).
+    pageHref: state.canWrite && line.evidence?.status === 'capture_required' && state.id ? `#/page/${encodeURIComponent(state.id)}/${encodeURIComponent(line.lineId)}?from=make` : '',
   });
 }
 
