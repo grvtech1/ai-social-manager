@@ -230,10 +230,10 @@ test('effects on the Edit screen', { skip, timeout: 870_000 }, async (t) => {
     await wait(`document.querySelector('.fxp [data-fx-set="number"]') !== null`);
     await click(page, '.fxp [data-fx-set="number"][data-v="3"]');
     await wait(`document.querySelector('.fxp [data-fx-set="number"][data-v="3"]').getAttribute('aria-pressed') === 'true'`);
-    await evalJs(`(() => { delete document.querySelector('.fx-canvas').dataset.firstMs; })()`);
-    await click(page, '.fxp [data-fx-do="play"]');
-    await wait(`document.querySelector('.fxp [data-fx-do="play"]').textContent === 'Stop' || document.querySelector('.fx-canvas').dataset.part !== undefined`);
-    await sleep(2600);
+    // the new effect already plays round by itself (a press on the button would stop it)
+    await wait(`document.querySelector('.fxp [data-fx-do="play"]').textContent === 'Stop'`, 30_000);
+    await wait(`(() => { const c = document.querySelector('.fx-canvas'); return Boolean(c && !c.hidden && c.dataset.part !== undefined); })()`, 30_000);
+    await sleep(600);
     await page.guards(1440);
     assert.deepEqual((await evalJs(TARGETS)).filter((x) => x.h < 39.5), [], 'controls of 40 px');
     await shot('tag-1440');
@@ -247,7 +247,11 @@ test('effects on the Edit screen', { skip, timeout: 870_000 }, async (t) => {
     await t.test(`phone ${width}: the dock's Add effect, then the effect`, async () => {
       await open(width);
       await evalJs(`document.querySelector('.ln[data-line="3"]').scrollIntoView({ block: 'center' })`);
-      if (!(await count(page, '[data-fxline="3"]'))) await click(page, '.ln[data-line="3"] [data-goline]'); // it may still be chosen
+      for (let i = 0; i < 3; i += 1) { // the sentence may still be chosen from the last width: a press then closes its dock
+        await sleep(500);
+        if (await count(page, '[data-fxline="3"]')) break;
+        await click(page, '.ln[data-line="3"] [data-goline]');
+      }
       await wait(`document.querySelector('[data-fxline="3"]') !== null`);
       await click(page, '[data-fxline="3"]'); // press 1
       await wait(`document.querySelector('.fxp [data-fx-lib="push"]') !== null`, 60_000);
@@ -365,6 +369,9 @@ test('effects on the Edit screen', { skip, timeout: 870_000 }, async (t) => {
       made = path.join(paths.media, seed.contentId, 'window-preview', `${section.key}.mp4`);
       at = Math.max(0, Math.min(Math.round(section.seconds * 30) - 1, frame - Math.round(section.from * 30)));
       t.diagnostic(`section ${section.from} to ${section.to} s, ${section.seconds} s, its frame ${at}`);
+      const last = db.get('SELECT status, timings_json FROM renders WHERE content_id = ? ORDER BY rowid DESC LIMIT 1', seed.contentId);
+      t.diagnostic(`render ${last?.status}: ${JSON.stringify(JSON.parse(last?.timings_json || '{}').footageNotes ?? null)}`);
+      await ffmpeg(['-i', made, '-vf', 'select=not(mod(n\\,12)),scale=216:384,tile=6x4', '-frames:v', '1', path.join(process.env.ASM_SHOTS_DIR, 'render-sheet.png')]);
     } finally { db.close(); }
     const rendered = path.join(process.env.ASM_SHOTS_DIR, 'frame-render.png');
     await ffmpeg(['-ss', String(at / 30), '-i', made, '-frames:v', '1', rendered]);
