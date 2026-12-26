@@ -8,7 +8,7 @@ import { keptFor } from './keep.js';
 import { cutOutModels, FINDING } from './model.js';
 import { runWorker } from './process.js';
 
-export const WALL_VERSION = 'wall-v1'; // raise it when wall-find.js would find another wall
+export const WALL_VERSION = 'wall-v1'; // raise it when wall-find.js would find another wall, or takePicture gives another picture
 const NEED_MB = 1500;
 const TIMEOUT_MS = 15 * 60_000;
 
