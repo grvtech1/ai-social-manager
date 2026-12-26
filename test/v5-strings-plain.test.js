@@ -7,10 +7,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { STRINGS } from '../public/v5/strings/en.js';
+import { PLACES } from '../public/v5/core/place-names.js';
 import { scanLiterals, plainProblems, sourceTexts } from './v5-strings-scan.js';
 
 const V5 = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'public', 'v5');
 const STRINGS_FILE = path.join(V5, 'strings', 'en.js');
+// its keys are the server's words, which are matched and never shown; the names he reads are scanned below
+const PLACES_FILE = path.join(V5, 'core', 'place-names.js');
 
 /** Every UI text of the v5 screens: [where, text]. Words of en.js come from the object, the rest from the scripts' literals. */
 function uiTexts() {
@@ -20,7 +23,8 @@ function uiTexts() {
     else if (node && typeof node === 'object') for (const [k, v] of Object.entries(node)) walk(v, `${where}.${k}`);
   };
   walk(STRINGS, 'STRINGS');
-  const files = fs.readdirSync(V5, { recursive: true }).filter((f) => f.endsWith('.js')).map((f) => path.join(V5, f)).filter((f) => f !== STRINGS_FILE);
+  for (const { name } of PLACES.values()) found.push(['core/place-names.js (a name)', name]);
+  const files = fs.readdirSync(V5, { recursive: true }).filter((f) => f.endsWith('.js')).map((f) => path.join(V5, f)).filter((f) => f !== STRINGS_FILE && f !== PLACES_FILE);
   for (const file of files) {
     const where = path.relative(V5, file).replaceAll('\\', '/');
     for (const [text, multiWord] of sourceTexts(fs.readFileSync(file, 'utf8'))) found.push([where, text, multiWord]);
