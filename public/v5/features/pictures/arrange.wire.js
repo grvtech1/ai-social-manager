@@ -16,7 +16,7 @@ export function wireArrange({ view, flow, total, line = () => {}, dropped = () =
     const tool = ev.target.closest?.('[data-arr]');
     if (tool && TOOLS.has(tool.dataset.arr)) { flow[tool.dataset.arr](); return; }
     const other = ev.target.closest?.('[data-line]');
-    if (other) { if (!other.disabled) line(Number(other.dataset.line)); return; }
+    if (other) { if (other.getAttribute('aria-disabled') !== 'true') line(Number(other.dataset.line)); return; }
     const print = ev.target.closest?.('[data-pr]');
     if (!print || dropped()) return;
     flow.pick(Number(print.dataset.pr));

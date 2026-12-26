@@ -210,4 +210,9 @@ test('Done closes the slides and saves at once; a post that is being posted mean
   assert.equal(s.editor.view().arranging, false);
   assert.equal(s.arrange.move(1, 2), false);
   assert.equal(s.arrange.state().say, A.notNow);
+  const f = opened();
+  f.editor.sync(rawOf({ state: 'failed' }));
+  assert.equal(f.editor.view().arranging, false);
+  f.editor.sync(rawOf({ state: 'generating', job: { type: 'imagepost.make', status: 'running' } })); // he pressed "Draw it again" on the post
+  assert.equal(f.editor.view().arranging, false, 'the slides open when he asks, not by themselves');
 });

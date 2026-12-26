@@ -82,7 +82,10 @@ test('the wires: a press picks, the arrows, Home and End pick the next one, each
   const log = [];
   let dropped = false;
   const flow = { state: () => ({ at: 2 }), ...Object.fromEntries(['pick', 'earlier', 'later', 'copy', 'out'].map((n) => [n, (...a) => log.push([n, ...a])])) };
-  wireArrange({ view, flow, total: () => 6, dropped: () => dropped, signal: undefined });
+  wireArrange({ view, flow, total: () => 6, line: (i) => log.push(['line', i]), dropped: () => dropped, signal: undefined });
+  const line = (off) => ({ closest: (s) => (s === '[data-line]' ? { dataset: { line: '1' }, getAttribute: (n) => (n === 'aria-disabled' && off ? 'true' : null) } : null) });
+  fire('click', { target: line(false) }); fire('click', { target: line(true) });
+  assert.deepEqual(log.splice(0), [['line', 1]], 'a grey one is not sent');
   fire('click', { target: hit('[data-pr]', { pr: '4' }) });
   assert.deepEqual(log.splice(0), [['pick', 4], ['focus']]);
   dropped = true;

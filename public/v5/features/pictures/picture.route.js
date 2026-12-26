@@ -17,7 +17,7 @@ import { mountEditing } from './picture.edit.mount.js';
 import { patch } from './picture.edit.paint.js';
 import { againMoreView } from './again.view.js';
 import { docOf } from './picture.doc.model.js';
-import { keptSlides, shownOf } from './arrange.prints.js';
+import { asLeft, keptSlides, pictureAt, shownOf } from './arrange.prints.js';
 import { mountArrange } from './arrange.mount.js';
 import { aroundRow } from './arrange.paint.js';
 
@@ -58,7 +58,7 @@ export async function mountPicture(view, id) {
     const was = desk;
     desk = slidesDesk?.open() ?? false;
     if (desk && !was) slidesDesk.start(active);
-    if (was && !desk) active = slidesDesk.at();
+    if (was && !desk) leaveDesk();
     active = Math.min(active, Math.max(0, model.total - 1));
     edit?.showing(model.total); // the text panel walks by itself when there are fewer pictures than slides
     const c = flow.choices();
@@ -70,6 +70,15 @@ export async function mountPicture(view, id) {
     edit?.after(patchBar);
     if (desk !== was) slidesDesk.settle(desk);
   });
+
+  /** He is done with the slides: the post and the text panel are on the slide that was in his hand, in the order he left, also before the app has answered the save. */
+  function leaveDesk() {
+    const mine = edit.editor.doc();
+    const at = slidesDesk.at();
+    edit.editor.stand(at);
+    model = asLeft(model, docOf(raw), mine, shown);
+    active = pictureAt(at, mine.slides.length, model.total);
+  }
 
   /** The looks inside the open question, drawn alone: the box he types in beside them is not touched. */
   function paintAgain(st) {
@@ -89,6 +98,7 @@ export async function mountPicture(view, id) {
     model = pictureModel(raw, { keep: keptSlides(docOf(raw), shown, keep) });
     if (!model.dimmed && model.total) keep = model.slides;
     if (!model.making) shown = shownOf(raw) ?? shown;
+    if (edit?.editor.unsaved()) model = asLeft(model, docOf(raw), edit.editor.doc(), shown);
     if (edit) edit.sync(raw);
     else { edit = mountEditing({ view, id, raw, read, getRaw: () => raw, repaint: paint, patchBar, onSaved: () => { read().then(() => schedule()).catch(() => {}); }, signal: stop.signal }); slidesDesk = mountArrange({ view, editor: edit.editor, getRaw: () => raw, getShown: () => shown, useLine: (body) => useLine(api, id, body), reload: async () => { await read(); schedule(); }, repaint: paint, signal: stop.signal }); active = Math.min(edit.slideOn(), Math.max(0, model.total - 1)); } // text brought back from a later slide opens on that slide
     edit.showing(model.total);

@@ -7,7 +7,7 @@ import { deskOf } from './arrange.prints.js';
 import { arrangeView } from './arrange.view.js';
 import { conflictView } from './picture.edit.view.js';
 import { createLine, otherLines } from './line.flow.js';
-import { linesView } from './line.view.js';
+import { lineIsLow, linesView } from './line.view.js';
 import { html } from '../../core/html.js';
 
 /**
@@ -42,8 +42,9 @@ export function mountArrange({ view, editor, getRaw, getShown, useLine, reload, 
     /** The desk; `more` = what stands under it, after the other lines for the cover. */
     markup(more) {
       const st = flow.state();
-      const desk = deskOf({ doc: editor.doc(), look: look(), shown: getShown(), at: st.at, drawing: drawing() });
-      const other = linesView({ lines: lines(), src: desk.slides[0].src, drawing: desk.drawing, st: line.state() });
+      const doc = editor.doc();
+      const desk = deskOf({ doc, look: look(), shown: getShown(), at: st.at, drawing: drawing() });
+      const other = linesView({ lines: lines(), src: desk.slides[0].src, low: lineIsLow(look(), doc.slides[0]), drawing: desk.drawing, st: line.state() });
       return arrangeView(desk, { say: st, conflict: conflictView(editor.view()), more: html`${other}${more}` });
     },
   });

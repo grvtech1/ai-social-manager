@@ -194,6 +194,7 @@ export function createEditor({ id, raw, put, check, timers, keeper, onChange = (
     rawState = String(next?.state ?? '');
     pictures = pictureCount(next);
     if (rawState !== 'approved') unlocked = false;
+    if (!editable()) arranging = false; // failed, posted, approved in another tab: they open again when he asks
     const base = docOf(next);
     if (!base) return;
     saver.base({ hash: next.specHash, doc: base });
@@ -207,6 +208,8 @@ export function createEditor({ id, raw, put, check, timers, keeper, onChange = (
     keeper.saveHistory(history);
     say('full');
   }
+
+  const slideAt = (i) => Math.max(0, Math.min(i, (work?.slides.length ?? 1) - 1));
 
   function view() {
     const live = editable() && open;
@@ -260,7 +263,7 @@ export function createEditor({ id, raw, put, check, timers, keeper, onChange = (
       return block || (counts?.overInstagram ? fmt(PIC.edit.approveLong, { n: counts.withTags.toLocaleString('en-US') }) : '');
     },
     open() { if (editable() && !open) { open = true; arranging = false; say('full'); } },
-    close() { if (open || arranging) { open = false; arranging = false; saver.blur(); say('full'); } },
+    close() { if (open || arranging) { open = false; arranging = false; say('full'); saver.blur(); } }, // drawn first: the save's own signs change the bar he pressed Done in
     openSlides: showSlides, rearrange, saveNow,
     /** The version of the post his next change is made against. */
     hash: saver.hash,
@@ -270,7 +273,9 @@ export function createEditor({ id, raw, put, check, timers, keeper, onChange = (
     slideOn: () => index,
     /** How many pictures the page shows right now (it keeps the last ones while the post is drawn again). */
     showing(n) { pictures = Math.max(0, Number(n) || 0); },
-    show(i) { const at = Math.max(0, Math.min(i, (work?.slides.length ?? 1) - 1)); if (at !== index) { index = at; say('fields'); } },
+    show(i) { const at = slideAt(i); if (at !== index) { index = at; say('fields'); } },
+    /** The slide the text panel opens on next; the page is about to be drawn, so nothing is said. */
+    stand(i) { index = slideAt(i); },
     askUnlock(what = 'text') { if (rules.locked && !unlocked && !ask) { ask = 'unlock'; wants = what; say('full'); } },
     answerUnlock(yes) {
       if (ask !== 'unlock') return;

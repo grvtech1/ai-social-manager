@@ -3,9 +3,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createLine, otherLines, partsOf } from '../public/v5/features/pictures/line.flow.js';
-import { linesView } from '../public/v5/features/pictures/line.view.js';
+import { lineIsLow, linesView } from '../public/v5/features/pictures/line.view.js';
 import { useLine } from '../public/v5/features/pictures/pictures.api.js';
 import { MAKE } from '../public/v5/strings/en.pictures-make.js';
+import { coverPlain } from '../src/imageposts/covers.js';
+import { renderTemplateSlideSvg } from '../src/imageposts/templates/index.js';
+import { CLASSIC_SAMPLE, TEMPLATE_SAMPLES } from '../src/imageposts/templates/samples.js';
 
 const L = MAKE.line;
 const LINES = ['A second made up line', 'A *third* made up line'];
@@ -85,13 +88,30 @@ test('the markup: the cover with each line on it, one button each, words escaped
   assert.equal((html.match(/>Use this line</g) ?? []).length, 3);
   assert.match(html, /A <span class="pic-ln-star">third<\/span> made up line/);
   assert.match(html, /&lt;img src=x&gt; &amp; <span class="pic-ln-star">you</);
-  assert.doesNotMatch(html, / disabled| style=/);
+  assert.doesNotMatch(html, /disabled| style=/);
   const off = String(linesView({ lines: LINES, drawing: true }));
-  assert.equal((off.match(/ disabled/g) ?? []).length, 2);
+  assert.equal((off.match(/ aria-disabled="true"/g) ?? []).length, 2);
+  assert.doesNotMatch(off, / disabled/, 'a button that goes off under his finger would drop the focus to the start of the page');
   assert.ok(off.includes(L.wait));
   const busy = String(linesView({ lines: LINES, st: { busy: LINES[1], say: '', bad: false } }));
   assert.equal((busy.match(/aria-busy="true"/g) ?? []).length, 1);
   assert.ok(busy.includes(L.using));
+});
+
+test('the strip lies where each look draws its line: the app\u2019s own drawing is asked', () => {
+  const settings = { brand: { name: 'Sample', handles: { instagram: '@sample' } } };
+  for (const [look, post] of [...Object.entries(TEMPLATE_SAMPLES), ['classic', CLASSIC_SAMPLE]]) {
+    const cover = post.slides[0];
+    const { svg } = look === 'classic' ? coverPlain(cover, { post }) : renderTemplateSlideSvg({ slide: cover, post, settings, index: 1, total: 4 });
+    const word = cover.hook.replace(/\*/g, '').split(' ')[0];
+    const drawn = [...svg.matchAll(/<text[^>]*font-size="(\d+)"[^>]*\by="(\d+)"[^>]*>(?:<tspan[^>]*>)?([^<]*)/g)].filter((m) => m[3].trim() === word);
+    const [, size, y] = drawn.sort((a, b) => b[1] - a[1])[0];
+    const top = (Number(y) - Number(size) * 0.8) / 1350;
+    assert.equal(lineIsLow(look, cover), top > 0.35, `${look}: its line starts at ${Math.round(top * 100)}%`);
+  }
+  assert.equal(lineIsLow('breaking', { photo: { assetId: 'a1' } }), true, 'a photo takes the upper half');
+  assert.match(String(linesView({ lines: LINES, low: true })), /class="pic-ln-strip is-low"/);
+  assert.doesNotMatch(String(linesView({ lines: LINES })), /is-low/);
 });
 
 test('the call: the line and the version he saw, to the route that exists', async () => {

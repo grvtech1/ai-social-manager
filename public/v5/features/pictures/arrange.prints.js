@@ -4,7 +4,7 @@
 import { ownFile } from '../../../v2/features/posts/posts.api.js';
 import { PIC } from '../../strings/en.pictures.js';
 import { fmt } from '../../strings/en.js';
-import { fieldsOf, slideKeyOf } from './picture.doc.model.js';
+import { fieldsOf, sameDoc, slideKeyOf } from './picture.doc.model.js';
 import { slotsOf } from './arrange.model.js';
 
 const srcOf = (f) => [f?.jpg, f?.png].find(ownFile) ?? null;
@@ -39,6 +39,16 @@ export function keptSlides(doc, shown, keep) {
   const srcs = shown.sources ? [...all.slice(0, -1), shown.sources, ...all.slice(-1)] : all;
   if (srcs.length === keep.length && srcs.every((src, i) => src === keep[i].src)) return keep;
   return srcs.map((src, i) => Object.freeze({ n: i + 1, src, alt: fmt(PIC.slide.altPlain, { n: i + 1, total: srcs.length }) }));
+}
+
+/** The picture that shows slide `at` (0-based): a Sources page stands before the last slide, and a slide drawn as a bar is on the picture before it. */
+export const pictureAt = (at, slides, pictures) => Math.max(0, at >= slides - 1 ? pictures - 1 : Math.min(at, pictures - 1));
+
+/** The page's model while the app does not have his last change yet: the slides stand in the order he left them, with the pictures they have. `model` itself when none moved. */
+export function asLeft(model, theirs, mine, shown) {
+  if (!theirs || !mine || sameDoc(theirs, mine)) return model;
+  const slides = keptSlides(mine, shown, model.slides);
+  return slides === model.slides ? model : Object.freeze({ ...model, slides: Object.freeze(slides), total: slides.length, dimmed: true });
 }
 
 // The line that names a slide: its headline first, a label or a number only when there is nothing better.

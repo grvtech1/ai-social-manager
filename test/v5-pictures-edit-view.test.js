@@ -113,6 +113,12 @@ test('a post that cannot change says why in one quiet line and offers no button'
   assert.doesNotMatch(html, /<button/);
 });
 
+test('the bar over the slides says that he does not have to save; the one over his text does not repeat it', () => {
+  const bar = (over) => String(editBarView(view({ can: true, ...over })));
+  assert.match(bar({ arranging: true }), /id="pic-status"[^>]*><\/div><p class="muted pic-bar-idle">What you change is saved by itself\.<\/p>/);
+  assert.doesNotMatch(bar({ open: true }), /pic-bar-idle/);
+});
+
 test('the conflict: what changed, the saved version against his text, two choices, his text still on screen', () => {
   const html = String(conflictView(view({ conflict: { changes: [{ where: 'Slide 2: Headline', theirs: 'Saved <i>one</i>', mine: 'Mine' }, { where: 'Caption', theirs: '', mine: 'My caption' }] } })));
   assert.match(html, /This post changed since you opened it/);

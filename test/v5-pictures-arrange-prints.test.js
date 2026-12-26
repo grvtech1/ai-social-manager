@@ -4,9 +4,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { TEMPLATE_SAMPLES, CLASSIC_SAMPLE } from '../src/imageposts/templates/samples.js';
 import { slidesForPost } from '../src/imageposts/slides.js';
-import { deskOf, keptSlides, picturesOf, shownOf, wordsOf } from '../public/v5/features/pictures/arrange.prints.js';
+import { asLeft, deskOf, keptSlides, pictureAt, picturesOf, shownOf, wordsOf } from '../public/v5/features/pictures/arrange.prints.js';
+import { pictureModel } from '../public/v5/features/pictures/picture.model.js';
 import { copied, moved, moveProblem, without } from '../public/v5/features/pictures/arrange.model.js';
-import { docOf, setField } from '../public/v5/features/pictures/picture.doc.model.js';
+import { docOf, fieldsOf, setField } from '../public/v5/features/pictures/picture.doc.model.js';
 
 const NEWS_CLASSIC = Object.freeze({ ...CLASSIC_SAMPLE, kind: 'news', sources: [{ id: 's1', url: 'https://example.org/a', publisher: 'Example', title: 'A made up story' }] });
 const SAMPLES = Object.freeze({ ...TEMPLATE_SAMPLES, classic: CLASSIC_SAMPLE, 'classic news': NEWS_CLASSIC });
@@ -85,6 +86,32 @@ test('while the post is drawn again the page shows the last pictures in the orde
   assert.deepEqual(next.map((s) => s.n), [1, 2, 3, 4, 5]);
   assert.equal(keptSlides(null, shown, keep), keep);
   assert.equal(keptSlides(doc, null, keep), keep);
+});
+
+for (const [name, spec] of Object.entries(SAMPLES)) {
+  test(`${name}: done with the slides: the post shows the picture of the slide that was in his hand`, () => {
+    const files = slidesForPost(spec);
+    spec.slides.forEach((slide, i) => {
+      const f = files[pictureAt(i, spec.slides.length, files.length)];
+      assert.ok(f === slide || f.ctaBar, `slide ${i + 1} (${slide.type}): ${f.type}`);
+    });
+    assert.equal(pictureAt(0, spec.slides.length, 0), 0, 'no pictures yet');
+  });
+}
+
+test('done with the slides: they stand in the order he left, with the pictures they have, until the app has his change', () => {
+  const raw = drawn(NEWS_CLASSIC);
+  const doc = docOf(raw);
+  const shown = shownOf(raw);
+  const model = pictureModel(raw);
+  assert.equal(asLeft(model, doc, doc, shown), model, 'nothing changed: the very same page');
+  assert.equal(asLeft(model, doc, setField(doc, 1, fieldsOf(doc, 1)[0].key, 'Other words'), shown), model, 'other words keep the pictures as they are');
+  const left = asLeft(model, doc, moved(doc, 1, 2), shown);
+  assert.deepEqual(left.slides.map((s) => s.src), [jpg(1), jpg(3), jpg(2), jpg(4), jpg(5)]);
+  assert.deepEqual([left.total, left.dimmed, left.word], [5, true, model.word]);
+  assert.equal(asLeft(model, doc, copied(doc, 1), shown).total, 6);
+  assert.equal(asLeft(model, null, doc, shown), model);
+  assert.equal(asLeft(model, doc, null, shown), model);
 });
 
 test('the desk: every print has a mark of its own that goes with it, the picked one says what it may do', () => {

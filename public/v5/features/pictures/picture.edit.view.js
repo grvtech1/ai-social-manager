@@ -53,7 +53,7 @@ export function editView(v) {
 /** The bar while the text or the slides are open: the status in words, Undo, Redo and Done. Null when the bar is the usual one. */
 export function editBarView(v) {
   if (!v.can || !(v.open || v.arranging)) return null;
-  return html`<div class="pic-bar-in pic-edit-bar"><div class="pic-status" id="pic-status" aria-live="polite"></div><div class="pic-bar-acts"><div class="pic-hist" id="pic-hist"></div><button type="button" class="btn k" data-edit="done" data-focus="${v.arranging ? 'slides-open' : 'edit-open'}">${E.done}</button></div></div>`;
+  return html`<div class="pic-bar-in pic-edit-bar"><div class="pic-status" id="pic-status" aria-live="polite"></div>${v.arranging ? html`<p class="muted pic-bar-idle">${MAKE.slides.saves}</p>` : ''}<div class="pic-bar-acts"><div class="pic-hist" id="pic-hist"></div><button type="button" class="btn k" data-edit="done" data-focus="${v.arranging ? 'slides-open' : 'edit-open'}">${E.done}</button></div></div>`;
 }
 
 /** The caption in place: the same place and heading as the caption he reads, as a box. */

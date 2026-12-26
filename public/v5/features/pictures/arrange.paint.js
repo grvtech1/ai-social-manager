@@ -14,7 +14,7 @@ function showPicked(row) {
   else if (r.right > box.right) row.scrollLeft += r.right - box.right + 16;
 }
 
-/** A print that was let go where it cannot lie goes back to its place. */
+/** A print that was let go where it cannot lie, or that made room for one, goes back to its place. */
 export function slideBack(el, win = window) {
   const from = el.style.translate;
   el.removeAttribute('style');
