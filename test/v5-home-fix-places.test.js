@@ -58,7 +58,7 @@ test('every line of the list has exactly one button: the place, or Check again, 
 
 test('the AI line says where to look in our own words, without an arrow; every other line keeps the words the app sent', () => {
   const sent = 'The app tries the other free AIs by itself. If scripts keep failing, check the keys in Settings → AI.';
-  assert.equal(fixWords({ id: 'ai', fix: sent }), 'The app tries the other free AIs by itself. If scripts keep failing, check the keys in AI settings.');
+  assert.equal(fixWords({ id: 'ai', fix: sent }), 'The app tries the other free AIs by itself. If scripts keep failing, look at the free AIs in AI settings.');
   assert.equal(fixWords({ id: 'disk', fix: 'Free some space.' }), 'Free some space.');
   assert.doesNotMatch(String(bandView(preflightRows({ checks: [{ id: 'ai', level: 'warn', message: 'AI calls failed', fix: sent }] }))), /→/);
 });

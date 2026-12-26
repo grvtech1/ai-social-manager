@@ -96,7 +96,7 @@ export const home = Object.freeze({
     checking: 'Checking…',
     same: 'Checked again, still the same. The app looks once a minute: after a fix, press again in a minute.',
     unread: 'The check did not answer. Is the app still running? Then press again.',
-    aiFix: 'The app tries the other free AIs by itself. If scripts keep failing, check the keys in AI settings.',
+    aiFix: 'The app tries the other free AIs by itself. If scripts keep failing, look at the free AIs in AI settings.',
     places: Object.freeze({ operations: 'Open Operations', accounts: 'Open Accounts', ai: 'Open AI settings', personal: 'Open Personalization' }),
   }),
 });

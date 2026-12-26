@@ -30,7 +30,7 @@ function repair(rows) {
 /** The parts of the card that change: the words of the state, the list under them, and whether a reading is on its way. */
 export function reelCheckParts({ status = 'idle', data = null } = {}) {
   const said = status === 'phone' ? W.phone : status === 'failed' ? W.failed : status === 'ready' && data ? headline(data) : W.checking;
-  const list = status !== 'phone' && data?.rows.length ? html`<ul class="acc-rows">${data.rows.map(line)}</ul>${repair(data.rows)}` : '';
+  const list = status !== 'phone' && data?.rows.length ? html`<ul class="acc-rows checks">${data.rows.map(line)}</ul>${repair(data.rows)}` : '';
   return Object.freeze({ said, list, busy: status === 'idle' || status === 'loading' });
 }
 

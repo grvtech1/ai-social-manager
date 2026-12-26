@@ -119,7 +119,7 @@ const readyLine = (id, ok) => {
 function readyRegion({ ready }, { phone }) {
   if (phone) return html`<p class="set-hint">${P.ready.phone}</p>`;
   const busy = ready.status === 'loading';
-  const lines = ready.status === 'ready' ? html`<ul class="acc-rows">${READY_IDS.map((id) => readyLine(id, ready.data[id]))}</ul>` : '';
+  const lines = ready.status === 'ready' ? html`<ul class="acc-rows checks">${READY_IDS.map((id) => readyLine(id, ready.data[id]))}</ul>` : '';
   const said = busy ? P.ready.checking : ready.status === 'failed' ? P.ready.failed : ready.status === 'ready' ? P.ready.done : '';
   const label = ready.status === 'idle' ? P.ready.check : P.ready.again;
   return html`<p class="per-text" role="status" aria-live="polite">${said}</p>${lines}<div class="acc-act">${button({ act: 'ready', fid: 'ready', label, small: true, locked: busy, busy })}</div>`;

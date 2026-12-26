@@ -16,6 +16,7 @@ details.band:not([open]) { display: none; }
 .band-row.warn { background: var(--warn-soft); color: var(--warn-ink); border: 1px solid var(--warn-soft-line); }
 .band-row .fix { margin-left: auto; padding-left: 12px; font-size: 13px; text-align: right; }
 .band-row .band-go { flex: none; margin-left: auto; }
+.hm .band-row .band-go { min-height: 40px; padding: 0 12px; font-size: 13.5px; }
 .band-row .fix + .band-go { margin-left: 0; }
 .band-said { margin: 0; padding: 0 14px; font-size: 13px; color: var(--muted); }
 
@@ -42,6 +43,7 @@ h1.sec { font-size: 32px; }
   .band-row { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; column-gap: 10px; row-gap: 4px; }
   .band-row .fix { grid-column: 2; margin-left: 0; padding-left: 0; text-align: left; }
   .band-row .band-go { grid-column: 2; justify-self: start; margin-left: 0; }
+  .hm .band-row .band-go { min-height: 44px; }
   h2.sec { flex-direction: column; align-items: flex-start; gap: 2px; }
   h1.sec { flex-direction: column; align-items: flex-start; gap: 2px; }
 }
