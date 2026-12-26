@@ -1,6 +1,7 @@
 // The Takes screen of ?ui=3 (#/takes/<id>): his recordings of one video. Simple English, no dashes.
 export const TAKES = Object.freeze({
   title: 'Your takes',
+  navTitle: 'Takes',
   intro: 'Every recording of this video. Listen, leave out what is not good, and hear one again if the words are wrong.',
   back: 'My videos',
   entry: 'See your takes',

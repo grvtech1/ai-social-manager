@@ -2,16 +2,12 @@
 // takes is old. It says only what the app knows: the server's answers (takes, words, jobs, the video).
 import { fmt } from '../../strings/en.js';
 import { TAKES } from '../../strings/en.takes.js';
-import { clockText, isWhole, numbersText, partsOf, wordsOf } from './marks.model.js';
+import { clockText, isWhole, namedText, partsOf, partsUnder, wordsOf } from './marks.model.js';
 import { activeJobs, failedLines, hearingOf, whereText, workLine } from './work.model.js';
 
 const FRAMES = 6;
 const WHEN = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true });
 const MISSED_FROM = 1.5; // seconds of speech with no words that are worth saying
-const OVERLAP = 0.2; // seconds: a part that only touches a used one does not make the choice old
-
-/** "line 3", "lines 1 to 4" (or points, for an older choice made point by point). */
-const what = (unit, numbers) => fmt(numbers.length === 1 ? TAKES[unit] : TAKES[`${unit}s`], { a: numbersText(numbers) });
 
 /** The parts the choice uses: [{ takeId, start, end, n }], and whether it counts lines or points. */
 function usedOf(plan) {
@@ -20,8 +16,6 @@ function usedOf(plan) {
   const rows = (lines ? plan.lines : plan.points ?? []).map((row, i) => ({ takeId: row.takeId, start: row.start, end: row.end, n: i + 1, kept: !lines || row.status === 'kept' }));
   return { unit: lines ? 'line' : 'point', parts: rows.filter((r) => r.kept && r.takeId) };
 }
-
-const overlaps = (part, range) => Math.min(part.end, range.to) - Math.max(part.start, range.from) > OVERLAP;
 
 function soundOf(take) {
   if (!take.measured) return '';
@@ -52,8 +46,9 @@ function stripOf({ answer, words, active, used }, take, n) {
   const raw = found?.words ?? [];
   const exclude = take.exclude ?? [];
   const out = exclude.some((r) => isWhole(r, take.seconds));
-  const numbers = used.parts.filter((p) => p.takeId === take.id).map((p) => p.n);
-  const named = numbers.length ? what(used.unit, numbers) : '';
+  const usedParts = used.parts.filter((p) => p.takeId === take.id);
+  const numbers = usedParts.map((p) => p.n);
+  const named = numbers.length ? namedText(used.unit, numbers) : '';
   const inPlan = Boolean(answer.plan) && JSON.stringify(answer.plan).includes(`"${take.id}"`);
   const busy = active.length > 0;
   const hearable = !take.transcript || Boolean(answer.kaggle || answer.offlineSpeech);
@@ -66,7 +61,7 @@ function stripOf({ answer, words, active, used }, take, n) {
     ...stateOf(answer, active, take),
     sound: soundOf(take),
     saysText: take.transcript && found?.says ? fmt(words.lines === 1 ? TAKES.saysOne : TAKES.says, { n: found.says.length, m: words.lines }) : '',
-    used: numbers.length ? Object.freeze({ numbers, what: named, text: fmt(TAKES.usedFor, { what: named }) }) : null,
+    used: numbers.length ? Object.freeze({ numbers, unit: used.unit, parts: usedParts, what: named, text: fmt(TAKES.usedFor, { what: named }) }) : null,
     out,
     outText: out ? (named ? fmt(TAKES.outUsed, { what: named }) : TAKES.outNot) : '',
     hasWords: Boolean(take.transcript),
@@ -96,16 +91,16 @@ function choiceOf({ answer, active, used, changed }) {
   const { plan, takes, jobs } = answer;
   if (!plan || active.some((j) => j.kind === 'plan')) return null;
   const after = (at) => Boolean(at) && at > plan.madeAt;
-  const leftOut = used.parts.some((p) => (takes.find((t) => t.id === p.takeId)?.exclude ?? []).some((r) => overlaps(p, r)));
+  const leftOut = used.parts.some((p) => (takes.find((t) => t.id === p.takeId)?.exclude ?? []).some((r) => partsUnder([p], r).length));
   const newer = takes.some((t) => after(t.createdAt) && t.transcript && !(t.exclude ?? []).some((r) => isWhole(r, t.seconds)));
   const heard = jobs?.transcribe?.status === 'succeeded' && jobs.transcribe.result?.transcribed > 0 && after(jobs.transcribe.at);
   const text = (leftOut && TAKES.oldPart) || (newer && TAKES.oldNew) || (heard && TAKES.oldHeard) || (changed === plan.madeAt && TAKES.oldChanged);
   return text ? Object.freeze({ text }) : null;
 }
 
-/** answer: GET .../takes; words: GET .../takes/words (or null); jobs: this video's, from GET /api/jobs; video: { approved, finished }. */
-export function takesModel({ answer, words, jobs, video, changed }) {
-  const active = activeJobs(answer, jobs, null);
+/** id: the video; answer: GET .../takes; words: GET .../takes/words (or null); jobs: GET /api/jobs; video: { approved, finished }. */
+export function takesModel({ id = null, answer, words, jobs, video, changed }) {
+  const active = activeJobs(answer, jobs, id);
   const used = usedOf(answer.plan);
   const recorded = [...answer.takes].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   const strips = recorded.map((take, i) => stripOf({ answer, words, active, used }, take, i + 1));

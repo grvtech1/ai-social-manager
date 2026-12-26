@@ -226,6 +226,8 @@ test('the way on: a saved voice goes to Make, a saved camera take to Edit, both 
   const none = draw({ ui: { wayOn: { make: false, edit: false } } });
   assert.doesNotMatch(none, /#\/make\//);
   assert.match(draw({ ui: { wayOn: { make: true, edit: false } } }), /href="#\/make\/vid-1">Next: Make the video/);
+  assert.match(draw({ ui: { wayOn: { make: false, edit: true } } }), /href="#\/takes\/vid-1">See your takes</, 'after a saved camera take, the way to all of them');
+  assert.doesNotMatch(none, /#\/takes\//);
   const both = draw({ ui: { wayOn: { make: true, edit: true } } });
   assert.match(both, /#\/make\/vid-1/);
   assert.match(both, /#\/edit\/vid-1/);

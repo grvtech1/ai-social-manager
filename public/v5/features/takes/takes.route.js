@@ -1,0 +1,122 @@
+// #/takes/<id>: his recordings of one video (UI3 parity 3.6, 3.9). Opening the page only reads: nothing is heard again, chosen
+// or removed without his own press. Browser only.
+import { api } from '../../../v2/core/dom.js';
+import { html } from '../../core/html.js';
+import { createRedraw } from '../../core/redraw.js';
+import { focusInPlace } from '../../core/focus-in-place.js';
+import { TAKES } from '../../strings/en.takes.js';
+import { takesApi } from './takes.api.js';
+import { EMPTY, createTakesReader } from './takes.data.js';
+import { takesModel } from './takes.model.js';
+import { bodyView, errorView, loadingView, topView } from './takes.view.js';
+import { createTakesActions } from './takes.actions.js';
+import { createTakePlayer } from './takes.player.js';
+
+const POLL_RUNNING = 2500;
+const POLL_WAITING = 10_000;
+// video id -> the date of the choice of takes he changed something after. It lasts while the app is open, so leaving the
+// screen and coming back still says the choice is old.
+const changedAfter = new Map();
+
+export async function mount(view, route, { apiCall = api } = {}) {
+  const id = route?.rest?.[0];
+  if (!id) { window.location.replace('#/videos'); return undefined; }
+  const calls = takesApi(apiCall);
+  const read = createTakesReader(calls, id);
+  const stop = new AbortController(); // the listeners go with the page: the router reuses this element for the next one
+  let gone = false;
+  let timer = null;
+  let data = EMPTY;
+  let model = null;
+  let ui = Object.freeze({ id, open: undefined, ask: null, busy: false, marking: null, said: null });
+
+  view.innerHTML = String(html`<div class="wrap tk-page"><div data-slot="top"></div><p class="sr" role="status" aria-live="polite" data-slot="live"></p><div data-slot="body"></div></div>`);
+  const slot = (name) => view.querySelector(`[data-slot="${name}"]`);
+  const top = slot('top');
+  const body = slot('body');
+  const live = slot('live');
+  body.innerHTML = loadingView();
+  const redraw = createRedraw(body, document);
+  const drawTop = createRedraw(top, document);
+  const player = createTakePlayer({ doc: document, root: body, askProxy: calls.proxy });
+
+  function draw() {
+    if (gone || !model) return;
+    drawTop(String(topView(data.video)));
+    redraw(String(bodyView(model, ui)));
+    player.place(model.strips.find((s) => s.id === ui.open) ?? null);
+    const said = ui.said?.text || model.work?.text || '';
+    if (live.textContent !== said) live.textContent = said;
+    view.removeAttribute('aria-busy');
+  }
+  const setUi = (patch) => { ui = Object.freeze({ ...ui, ...patch }); draw(); };
+  const focus = (name) => { const el = body.querySelector(`[data-focus="${name}"]`); if (el) focusInPlace(el); };
+
+  /** A new model from what was read; a question or a marking about something that is no longer so is dropped. */
+  function rebuild(next) {
+    const wordsChanged = data.key !== next.key;
+    data = next;
+    model = takesModel({ id, answer: data.answer, words: data.words, jobs: data.jobs, video: data.video, changed: changedAfter.get(id) ?? null });
+    const has = (takeId) => model.strips.some((s) => s.id === takeId);
+    const open = ui.open === null || has(ui.open) ? ui.open : model.first;
+    const asked = ui.ask?.take ? model.strips.find((s) => s.id === ui.ask.take) : null;
+    const askGone = ui.ask && ((ui.ask.take && !asked) || (ui.ask.kind === 'remove' && !asked?.canRemove) || (ui.ask.kind === 'hear' && !asked?.canHear)
+      || (ui.ask.kind === 'choose' && !model.choice) || (ui.ask.kind === 'join' && !model.notInVideo));
+    const markGone = ui.marking && (wordsChanged || !has(ui.marking.take));
+    ui = Object.freeze({ ...ui, open, ask: askGone ? null : ui.ask, marking: markGone ? null : ui.marking });
+  }
+
+  /** Reads and draws. false = it could not be read (the page says why; on a quiet read what is on screen stays). */
+  async function load({ quiet = false } = {}) {
+    clearTimeout(timer);
+    try {
+      const next = await read(data);
+      if (gone || !next) return false;
+      rebuild(next);
+      draw();
+    } catch (err) {
+      if (gone) return false;
+      if (quiet && model) { wait(); return false; }
+      body.innerHTML = String(errorView({ message: err?.status ? err.message : TAKES.errorLoad, fix: err?.hint || TAKES.errorFix }));
+      model = null;
+      view.removeAttribute('aria-busy');
+      return false;
+    }
+    wait();
+    return true;
+  }
+  /** While work waits or runs the page reads again by itself; a hidden tab waits. */
+  function wait() {
+    clearTimeout(timer);
+    if (gone || !model?.busy) return;
+    timer = setTimeout(() => { if (document.hidden) wait(); else load({ quiet: true }); }, model.work?.running ? POLL_RUNNING : POLL_WAITING);
+  }
+
+  const actions = createTakesActions({
+    id, calls, focus, setUi,
+    get: () => ({ model, ui }),
+    load: () => load({ quiet: true }),
+    changed: (planAt) => changedAfter.set(id, planAt),
+    seek: (seconds) => player.seek(seconds),
+  });
+
+  view.addEventListener('click', (ev) => {
+    const el = ev.target.closest('[data-act]');
+    if (!el || el.disabled) return;
+    if (el.dataset.act === 'retry') { body.innerHTML = loadingView(); load(); return; }
+    actions.run(el.dataset.act, el.dataset);
+  }, { signal: stop.signal });
+  view.addEventListener('keydown', (ev) => {
+    if (ev.key !== 'Escape') return;
+    if (ui.ask) actions.run('ask-no', {});
+    else if (ui.marking) actions.run('mark-stop', { take: ui.marking.take });
+  }, { signal: stop.signal });
+
+  await load();
+  return () => {
+    gone = true;
+    clearTimeout(timer);
+    stop.abort();
+    player.stop();
+  };
+}

@@ -1,0 +1,44 @@
+// The Takes screen (#/takes/<id>): his recordings of one video as strips of film on a contact sheet. Pure. No style attributes.
+import { TAKES } from '../../strings/en.takes.js';
+import { html } from '../../core/html.js';
+import { icon } from '../../ui/icons.js';
+import { askView, stripView } from './strip.view.js';
+
+const enc = encodeURIComponent;
+
+export const loadingView = () => String(html`<div class="board-state"><span>${TAKES.loading}</span></div>`);
+export const errorView = ({ message, fix }) => html`<div class="board-state" role="alert"><span><b>${message}</b> ${fix}</span><button type="button" class="btn k" data-act="retry">${TAKES.retry}</button></div>`;
+
+export const topView = ({ title = '', lang = '' }) => html`<div class="ptop"><a class="back" href="#/videos">${icon('back', { small: true })}${TAKES.back}</a></div>
+<div class="tk-title"><h1>${TAKES.title}</h1>${title ? html`<p class="tk-video"${lang ? html` lang="${lang}"` : ''}>${title}</p>` : ''}<p class="tk-intro">${TAKES.intro}</p></div>`;
+
+/** What needs him or is happening: running work, a failed job, an old choice, a choice not yet in the video. */
+function notices(model, ui) {
+  const { work, choice } = model;
+  const disabled = ui.busy ? html` disabled` : '';
+  const main = (act, label) => html`<button type="button" class="btn k" data-act="${act}" data-focus="${act}"${disabled}>${label}</button>`;
+  const approved = model.approved ? TAKES.approvedToo : '';
+  const ask = (kind) => (kind === 'choose'
+    ? askView(ui, { text: TAKES.askChoose, yes: TAKES.askChooseYes, no: TAKES.askChooseNo, extra: approved })
+    : askView(ui, { text: TAKES.askJoin, yes: TAKES.askJoinYes, no: TAKES.askJoinNo, extra: approved }));
+  const rows = [
+    work ? html`<div class="tk-slip work"><p><b>${work.text}</b> ${work.note} ${work.where}</p>${work.stop ? html`<button type="button" class="btn sm" data-act="stop" data-job="${work.stop}" data-focus="stop"${disabled}>${TAKES.stop}</button>` : ''}</div>` : '',
+    ...model.failed.map((text) => html`<div class="tk-slip bad"><p>${text}</p></div>`),
+    choice ? html`<div class="tk-slip old"><p><b>${choice.text}</b></p>${ui.ask?.kind === 'choose' ? ask('choose') : main('choose', TAKES.choose)}</div>` : '',
+    model.notInVideo ? html`<div class="tk-slip old"><p><b>${TAKES.notInVideo}</b></p>${ui.ask?.kind === 'join' ? ask('join') : main('join', TAKES.join)}</div>` : '',
+    model.missing ? html`<div class="tk-slip old"><p><b>${model.missing}</b></p><a class="btn sm" href="#/record/${enc(ui.id)}">${TAKES.record}</a></div>` : '',
+    model.older ? html`<div class="tk-slip"><p>${model.older}</p></div>` : '',
+  ].filter(Boolean);
+  const said = ui.said && !ui.said.take ? html`<p class="tk-said-line ${ui.said.tone}">${ui.said.text}</p>` : '';
+  return html`${rows}${said}`;
+}
+
+const ways = (model, ui) => {
+  const waiting = Boolean(model.choice || model.notInVideo);
+  return html`<div class="tk-ways"><a class="btn ${waiting ? 'sm' : 'k'}" href="#/edit/${enc(ui.id)}">${TAKES.edit}${icon('arrow', { small: true })}</a><a class="btn sm" href="#/record/${enc(ui.id)}">${TAKES.record}</a></div>`;
+};
+
+export function bodyView(model, ui) {
+  if (!model.strips.length) return html`${notices(model, ui)}<div class="tk-empty"><p><b>${TAKES.empty}</b> ${TAKES.emptyNext}</p><a class="btn k" href="#/record/${enc(ui.id)}">${TAKES.record}</a></div>`;
+  return html`${ways(model, ui)}${notices(model, ui)}<ol class="tk-sheet">${model.strips.map((s) => stripView(s, model, ui))}</ol>`;
+}

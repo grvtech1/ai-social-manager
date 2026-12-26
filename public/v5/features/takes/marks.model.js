@@ -31,6 +31,13 @@ export function numbersText(numbers) {
   return said.length < 2 ? said.join('') : fmt(TAKES.and, { a: said.slice(0, -1).join(', '), b: said.at(-1) });
 }
 
+/** "line 3", "lines 1 to 4" (or points, for an older choice made point by point). */
+export const namedText = (unit, numbers) => fmt(numbers.length === 1 ? TAKES[unit] : TAKES[`${unit}s`], { a: numbersText(numbers) });
+
+const OVERLAP = 0.2; // seconds: a range that only touches a used part does not change the choice
+/** The used parts ({ start, end, n }) a range takes something from. */
+export const partsUnder = (parts, range) => parts.filter((p) => Math.min(p.end, range.to) - Math.max(p.start, range.from) > OVERLAP);
+
 export const isWhole = (range, seconds) => range.from <= EDGE && range.to >= (seconds > 0 ? seconds : NO_LENGTH / 2) - EDGE;
 
 /** The range from one word to another, whichever was pressed first. */

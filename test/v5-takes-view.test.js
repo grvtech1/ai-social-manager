@@ -1,0 +1,95 @@
+// The Takes screen's markup (pure): a strip for each take, the open one with its words, the questions before anything is
+// lost, and no control the app cannot back. All made up.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { takesModel } from '../public/v5/features/takes/takes.model.js';
+import { bodyView, errorView, topView } from '../public/v5/features/takes/takes.view.js';
+
+const words = ['Water', 'the', '<b>plant</b>', 'every', 'morning'].map((text, i) => ({ text, start: i, end: i + 0.8 }));
+const take = (id, extra = {}) => ({
+  id, name: `${id}.mp4`, url: `/files/uploads/${id}.mp4`, proxyUrl: null, createdAt: '2026-12-20T10:00:00.000Z', seconds: 42, clipped: false, measured: true,
+  transcript: { words: 5, source: 'Whisper', text: 'x' }, exclude: [], unheard: null, ...extra,
+});
+const PLAN = { engine: 'lines', madeAt: '2026-12-21T10:00:00.000Z', points: [], lines: [{ id: 'hook:1', status: 'kept', takeId: 'ast_a', start: 0, end: 2 }], pieces: [], leftOut: [] };
+const answer = (over = {}) => ({
+  takes: [take('ast_a'), take('ast_b', { createdAt: '2026-12-20T11:00:00.000Z' })], total: 2, maxTakes: 30, plan: PLAN, joined: { madeAt: '2026-12-21T10:05:00.000Z' },
+  jobs: {}, kaggle: true, offlineSpeech: false, ...over,
+});
+const model = (over, more = {}) => takesModel({ answer: answer(over), words: { lines: 1, takes: [{ id: 'ast_a', words, says: [1] }, { id: 'ast_b', words, says: [] }] }, jobs: [], video: {}, changed: null, ...more });
+const ui = (over = {}) => ({ id: 'cnt_1', open: 'ast_a', ask: null, busy: false, marking: null, said: null, ...over });
+const page = (m, u = ui()) => String(bodyView(m, u));
+const count = (text, part) => text.split(part).length - 1;
+
+test('a strip for each take; only the open one has its words and player, the others one button to open', () => {
+  const out = page(model());
+  assert.equal(count(out, 'data-strip='), 2);
+  assert.equal(count(out, 'data-player='), 1);
+  assert.equal(count(out, 'data-act="word"'), 5);
+  assert.equal(count(out, 'data-act="open"'), 2);
+  assert.match(out, /Used for line 1/);
+  assert.match(out, /Says 1 of 1 line\./);
+  assert.match(out, /\/api\/takes\/ast_a\/frame\?t=3\.50/);
+  assert.doesNotMatch(out, /<b>plant<\/b>/, 'his words are text, never markup');
+  assert.doesNotMatch(out, /style=/);
+});
+
+test('a marked part is struck through and can be taken back; a left out take has a way back and no hearing again', () => {
+  const marked = page(model({ takes: [take('ast_a', { exclude: [{ from: 1, to: 2.8 }] })] }));
+  assert.equal(count(marked, 'tk-word struck'), 2);
+  assert.match(marked, /data-act="part-back"[^>]*data-i="0"/);
+  const out = page(model({ takes: [take('ast_a', { exclude: [{ from: 0, to: 42 }] })] }));
+  assert.match(out, /tk-strip[^"]* out/);
+  assert.match(out, /data-act="back"/);
+  assert.doesNotMatch(out, /data-act="hear"/);
+  assert.match(out, /Left out\. The video still uses line 1 from it\./);
+});
+
+test('remove for good is shown only for a take no choice names', () => {
+  assert.doesNotMatch(page(model()), /data-act="remove"[^>]*data-take="ast_a"/);
+  assert.match(page(model(), ui({ open: 'ast_b' })), /data-act="remove"[^>]*data-take="ast_b"/);
+});
+
+test('each question is an alert with the safe answer first, names the take and says what happens', () => {
+  const outAsk = page(model(), ui({ ask: { kind: 'out', take: 'ast_a' } }));
+  assert.match(outAsk, /role="alertdialog"/);
+  assert.match(outAsk, /Leave out Take 1\? The video uses line 1 from it\./);
+  assert.ok(outAsk.indexOf('data-act="ask-no"') < outAsk.indexOf('data-act="ask-yes"'));
+  const remove = page(model(), ui({ open: 'ast_b', ask: { kind: 'remove', take: 'ast_b' } }));
+  assert.match(remove, /Remove Take 2 \(ast_b\.mp4\) for good\?.*cannot be undone/);
+  assert.match(page(model(), ui({ ask: { kind: 'hear', take: 'ast_a' } })), /The new words replace the ones here/);
+  const later = { plan: { ...PLAN, madeAt: '2026-12-23T10:00:00.000Z' } };
+  assert.match(page(model(later), ui({ ask: { kind: 'join' } })), /Put the new choice into the video\?/);
+  assert.match(page(model(later, { video: { approved: true } }), ui({ ask: { kind: 'join' } })), /takes the approval away/);
+});
+
+test('marking: the words ask for the first and then the last one; the picked part is said before it is saved', () => {
+  const start = page(model(), ui({ marking: { take: 'ast_a', first: null, last: null } }));
+  assert.match(start, /Press the first word of the part/);
+  assert.doesNotMatch(start, /data-act="mark-save"/);
+  const picked = page(model(), ui({ marking: { take: 'ast_a', first: 0, last: 1 } }));
+  assert.match(picked, /You picked: “Water the”/);
+  assert.match(picked, /The video uses line 1 from these words\./);
+  assert.match(picked, /data-act="mark-save"/);
+  assert.equal(count(picked, 'tk-word picked'), 2);
+});
+
+test('running work: said once, a Stop only while it waits; an old choice has one button to choose again', () => {
+  const waiting = page(model({ jobs: { plan: { status: 'queued' } } }, { jobs: [{ id: 'job_2', type: 'takes.plan', status: 'queued', payload: {} }] }));
+  assert.match(waiting, /data-act="stop"[^>]*data-job="job_2"/);
+  const running = page(model({ jobs: { transcribe: { status: 'running' } } }));
+  assert.doesNotMatch(running, /data-act="stop"/);
+  assert.match(running, /cannot be stopped from here/);
+  const old = page(model({}, { changed: PLAN.madeAt }));
+  assert.equal(count(old, 'data-act="choose"'), 1);
+  assert.doesNotMatch(page(model()), /data-act="choose"/);
+});
+
+test('no takes: one line and the way to record; the top names the video and goes back', () => {
+  const none = page(model({ takes: [], total: 0, plan: null }));
+  assert.match(none, /This video has no takes yet\./);
+  assert.match(none, /href="#\/record\/cnt_1"/);
+  const top = String(topView({ title: 'A <garden> video', lang: 'en' }));
+  assert.match(top, /href="#\/videos"/);
+  assert.match(top, /A &lt;garden&gt; video/);
+  assert.match(String(errorView({ message: 'No', fix: 'Again' })), /data-act="retry"/);
+});

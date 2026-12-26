@@ -1,0 +1,120 @@
+// What his presses do on the Takes screen. Only one write at a time (a second press while one runs does nothing), the screen
+// reads the server again before the buttons come back, and anything that loses something is asked first.
+import { fmt } from '../../strings/en.js';
+import { TAKES } from '../../strings/en.takes.js';
+import { MAX_RANGES, partFor, withOut, withPart, withoutOut, withoutPart } from './marks.model.js';
+
+/** What a failed write says. `kind`: 'stop' | 'remove' | anything else. */
+export function failText(err, kind) {
+  if (!err?.status) return TAKES.noAnswer;
+  if (kind === 'stop' && err.status === 409) return TAKES.tooLate;
+  if (kind === 'remove' && /content version/.test(err.message)) return TAKES.removeRefused;
+  return [err.message || TAKES.generic, err.hint].filter(Boolean).join(' ');
+}
+
+/**
+ * id: the video. get() -> { model, ui }. setUi(patch) draws. load() reads the server again. focus(name): data-focus.
+ * changed(planAt): he changed a take after that choice was made. seek(seconds): play the open take from there.
+ */
+export function createTakesActions({ id, calls, get, setUi, load, focus, changed, seek }) {
+  const stripOf = (takeId) => get().model?.strips.find((s) => s.id === takeId) ?? null;
+
+  async function write(call, { done = '', take = null, touches = false, kind = '' } = {}) {
+    if (get().ui.busy) return;
+    const planAt = get().model?.planAt;
+    setUi({ busy: true, ask: null, said: null });
+    let said;
+    try {
+      await call();
+      if (touches && planAt) changed(planAt);
+      said = done ? { text: done, tone: 'ok', take } : null;
+    } catch (err) {
+      said = { text: failText(err, kind), tone: 'bad', take };
+    }
+    await load();
+    setUi({ busy: false, said: said && said.take && !stripOf(said.take) ? { ...said, take: null } : said });
+  }
+
+  const ask = (kind, take = null) => { if (get().ui.busy) return; setUi({ ask: { kind, take }, said: null, marking: null }); focus('ask-no'); };
+  const exclude = (strip, ranges, done) => write(() => calls.exclude(strip.id, ranges), { done, take: strip.id, touches: true });
+
+  async function leaveOut(strip) {
+    if (strip.exclude.length >= MAX_RANGES) { setUi({ ask: null, said: { text: TAKES.outFull, tone: 'bad', take: strip.id } }); return; }
+    await exclude(strip, withOut(strip.exclude, strip.seconds), fmt(TAKES.outDone, { take: strip.label }));
+    focus(`back:${strip.id}`);
+  }
+
+  const answers = {
+    out: (strip) => leaveOut(strip),
+    hear: (strip) => write(() => calls.hear(id, [strip.id]), { done: TAKES.hearSent, take: strip.id }),
+    remove: (strip) => write(() => calls.remove(strip.id), { done: fmt(TAKES.removed, { take: strip.label }), take: strip.id, kind: 'remove' }),
+    choose: () => write(() => calls.choose(id), { done: TAKES.chooseSent }),
+    join: () => write(() => calls.join(id), { done: TAKES.joinSent }),
+  };
+
+  const acts = {
+    open: ({ take }) => {
+      setUi({ open: get().ui.open === take ? null : take, marking: null, ask: null, said: null });
+      focus(`open:${take}`);
+    },
+    out: ({ take }) => {
+      const strip = stripOf(take);
+      if (strip?.used) ask('out', take);
+      else if (strip) leaveOut(strip);
+    },
+    back: async ({ take }) => {
+      const strip = stripOf(take);
+      if (!strip) return;
+      await exclude(strip, withoutOut(strip.exclude, strip.seconds), fmt(TAKES.backDone, { take: strip.label }));
+      focus(`out:${take}`);
+    },
+    mark: ({ take }) => { if (!get().ui.busy) setUi({ marking: { take, first: null, last: null }, ask: null, said: null }); },
+    'mark-stop': ({ take }) => { setUi({ marking: null }); focus(`mark:${take}`); },
+    // While marking, a press picks the first word and then the last; otherwise it plays from that word.
+    word: ({ take, i, start }) => {
+      const m = get().ui.marking;
+      if (m?.take !== take) { seek(Number(start)); return; }
+      const at = Number(i);
+      setUi({ marking: m.first === null || m.last !== null ? { take, first: at, last: null } : { ...m, last: at } });
+    },
+    'mark-save': async ({ take }) => {
+      const strip = stripOf(take);
+      const m = get().ui.marking;
+      if (!strip || m?.take !== take || m.first === null || get().ui.busy) return;
+      const part = partFor(strip.words, m.first, m.last ?? m.first);
+      setUi({ marking: null });
+      await exclude(strip, withPart(strip.exclude, part), TAKES.markedDone);
+      focus(`mark:${take}`);
+    },
+    'part-back': async ({ take, i }) => {
+      const strip = stripOf(take);
+      if (strip) await exclude(strip, withoutPart(strip.exclude, Number(i)), TAKES.partDone);
+    },
+    // Words the app already has are replaced: ask first. A take with none has nothing to lose.
+    hear: ({ take }) => {
+      const strip = stripOf(take);
+      if (!strip) return;
+      if (strip.hasWords) ask('hear', take);
+      else write(() => calls.hear(id, []), { done: TAKES.hearSent, take });
+    },
+    remove: ({ take }) => ask('remove', take),
+    stop: ({ job }) => write(() => calls.stop(job), { done: TAKES.stopped, kind: 'stop' }),
+    choose: () => ask('choose'),
+    join: () => ask('join'),
+    'ask-no': () => {
+      const was = get().ui.ask;
+      if (!was) return;
+      setUi({ ask: null });
+      focus(was.take ? `${was.kind}:${was.take}` : was.kind);
+    },
+    'ask-yes': () => {
+      const was = get().ui.ask;
+      if (!was || get().ui.busy) return undefined;
+      const strip = was.take ? stripOf(was.take) : null;
+      if (was.take && !strip) { setUi({ ask: null }); return undefined; }
+      return answers[was.kind](strip);
+    },
+  };
+
+  return Object.freeze({ run: (act, data) => (Object.hasOwn(acts, act) ? acts[act](data) : undefined) });
+}

@@ -7,6 +7,7 @@ import { icon } from '../../ui/icons.js';
 import { STRINGS, fmt } from '../../strings/en.js';
 import { ENTRY } from '../../strings/en.record.js';
 import { UP } from '../../strings/en.edit.upload.js';
+import { TAKES } from '../../strings/en.takes.js';
 import { stageTrackView } from '../post/post.view.js';
 import { chipOf } from './status.model.js';
 import { statusView } from './status.view.js';
@@ -111,11 +112,12 @@ export function statePageView({ mode, kind = 'recording', approved = false, reas
   return html`<div class="board-state estate"><span>${E.notLines}</span><a class="btn sm" href="#/videos">${E.back}</a></div>`;
 }
 
-/** The Edit screen's frame (the route fills each slot). With `pace` (the pacing switch is on) one more slot, #e-pace, sits right under the notice bands. */
-export const editSkeleton = ({ pace = false } = {}) => String(html`<div class="wrap edit-page"><div id="e-top"></div><div id="e-head"></div><div id="e-bands"></div>${pace ? html`<div id="e-pace"></div>` : ''}
+/** The Edit screen's frame (the route fills each slot). With `pace` (the pacing switch is on) one more slot, #e-pace, sits right under the notice bands. With the video's `id`, the
+ * words box starts with the way to his takes (#/takes/<id>). */
+export const editSkeleton = ({ pace = false, id = '' } = {}) => String(html`<div class="wrap edit-page"><div id="e-top"></div><div id="e-head"></div><div id="e-bands"></div>${pace ? html`<div id="e-pace"></div>` : ''}
 <div class="egrid"><div class="eleft" id="e-left"><aside class="epv" id="e-preview" aria-label="${E.preview}"></aside>
 <aside class="eside" id="e-side"></aside></div>
-<section class="box edoc"><div id="e-audition" hidden><video id="e-audition-video" class="screen" playsinline preload="none"></video></div><div id="e-doc"></div><div id="e-tline"></div></section></div><div id="e-dialog"></div></div>`);
+<section class="box edoc">${id ? html`<a class="link e-takes" href="#/takes/${encodeURIComponent(id)}">${TAKES.entry}</a>` : ''}<div id="e-audition" hidden><video id="e-audition-video" class="screen" playsinline preload="none"></video></div><div id="e-doc"></div><div id="e-tline"></div></section></div><div id="e-dialog"></div></div>`);
 
 /** A saved draft the server cannot read (409 with details { rev, resettable }): Reset is offered, behind the same question, never a dead end. */
 export const unreadablePageView = ({ busy = false, error = '', reloadOnly = false } = {}) => html`<div class="wrap edit-page"><div class="board-state estate">${reloadOnly ? html`<span><b>${E.resetOpenFailed}</b></span><button type="button" class="btn k" data-reload${busy ? html` disabled` : ''}>${busy ? E.opening : E.reload}</button>` : html`<span><b>${E.unreadable}</b> ${E.unreadableWhy}</span><button type="button" class="btn k" data-reset${busy ? html` disabled` : ''}>${busy ? E.resetting : E.reset}</button>`}<a class="btn" href="#/videos">${E.back}</a>${error ? html`<p class="say bad" role="alert">${error}</p>` : ''}</div><div id="e-dialog"></div></div>`;
