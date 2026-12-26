@@ -71,7 +71,7 @@ test('listExtras: the topic title when the video came from a topic, and every fi
   assert.equal(c6.topic, 'Hackers disrupt refrigeration systems');
   assert.equal(out.find((i) => i.id === 'c1').topic, null);
   for (const [i, row] of out.entries()) {
-    const { coverUrl, renderedAt, topic, approvalId, editable, fromRecording, cloudRender, ...rest } = row;
+    const { coverUrl, renderedAt, topic, approvalId, editable, fromRecording, cloudRender, planWaits, ...rest } = row;
     assert.deepEqual(rest, items[i], 'the original row, unchanged, in the same order');
   }
   assert.notEqual(out, items, 'a new array; the rows given are not edited');
@@ -155,4 +155,24 @@ test('cloudRender: a video in an unfinished cloud batch is queued or running; a 
   const by = new Map(listExtras(db, listContent(db, {}), paths.data).map((i) => [i.id, i.cloudRender]));
   assert.deepEqual([by.get('c1'), by.get('c2'), by.get('c3')], ['queued', 'running', null]);
   cleanup();
+});
+
+test('listExtras: planWaits is true only for a scripted AI-voice video whose made picture plan is not approved', (t) => {
+  const db = freshDb('list-extras-plan');
+  t.after(() => db.close());
+  const item = (id, state, pkg) => {
+    db.run("INSERT INTO content_items (id, title, language, state, current_version_id, created_at, updated_at) VALUES (?, ?, 'en', ?, NULL, ?, ?)", id, id, state, at(0), at(0));
+    db.run("INSERT INTO content_versions (id, content_id, version_no, package_json, content_hash, created_by, created_at) VALUES (?, ?, 1, ?, ?, 'ai', ?)", `v_${id}`, id, JSON.stringify(pkg), `h_${id}`, at(0));
+    db.run('UPDATE content_items SET current_version_id = ? WHERE id = ?', `v_${id}`, id);
+  };
+  const plan = (approvedAt) => ({ fullAi: { voice: 'x' }, scenes: [], storyboard: { approvedAt } });
+  item('waits', 'scripted', plan(null));
+  item('approved', 'scripted', plan(at(1)));
+  item('nofullai', 'scripted', { scenes: [], storyboard: { approvedAt: null } });
+  item('noplan', 'scripted', { fullAi: { voice: 'x' }, scenes: [] });
+  item('later', 'approved', plan(null));
+  item('ownvoice', 'scripted', plan(null));
+  db.run("INSERT INTO assets (id, kind, path, original_name, origin, usage_rights, content_id, created_at) VALUES ('ast_n', 'audio_narration', 'n.wav', 'n.wav', 'own', 'own', 'ownvoice', ?)", at(0));
+  const out = Object.fromEntries(listExtras(db, listContent(db), paths.data).map((r) => [r.id, r.planWaits]));
+  assert.deepEqual(out, { waits: true, approved: false, nofullai: false, noplan: false, later: false, ownvoice: false });
 });

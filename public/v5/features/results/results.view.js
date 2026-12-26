@@ -94,8 +94,10 @@ export function outcomesView(rows, now) {
 
 function sections(summary, now, selected) {
   const { posts: rows, byTopic, byOpening } = summary;
-  return html`${nextView(nextStep(rows))}
+  return html`<div id="res-due"><p class="res-said" role="status" tabindex="-1" data-said></p><div data-body></div></div>
+    ${nextView(nextStep(rows))}
     ${allSection(allVideos(rows), { shown: PAGE, picked: [] })}
+    <div id="res-report"></div>
     <details class="res-more"><summary><b>${T.moreNumbers}</b><small>${T.moreNumbersNote}</small></summary>
     <p class="res-intro">${cadence(postsPerWeek(rows, now))}</p>
     <div class="res-cards">${card(byTopic)}${card(byOpening, true)}</div>

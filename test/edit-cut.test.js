@@ -4,6 +4,7 @@
 // slip is cut at the quietest moments around it and never let back in when the cuts go onto frames.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { MARKED_WHY } from '../src/edit/choose.js';
 import { FPS, cutPiece, onFrames, speechGate, stretched } from '../src/edit/cut.js';
 
 const FLOOR = -70;
@@ -244,4 +245,25 @@ test('cut: no words or no sound in the piece: kept as found, with a note', () =>
   assert.match(r.note, /no words/);
   const silent = cutPiece({ start: 1, end: 1.5, cutouts: [] }, [w('x', 1, 1.5)], levelsOf(3, []), { gate: GATE });
   assert.match(silent.note, /no clear speech/);
+});
+
+test('cut: a part he marked "do not use" is taken out whole, onto frames too, though it is silent in the levels', () => {
+  // The words touch each other and the marked one is silent in the levels (takeLevels silences what he left out): a cut
+  // searched by sound stops inside it.
+  const words = [w('ek', 1.0, 1.31), w('bakwas', 1.31, 1.79), w('do', 1.79, 2.1)];
+  const lv = levelsOf(4, [[1.0, 1.31, -20], [1.79, 2.1, -20]]);
+  const marked = { start: 1.31, end: 1.79, text: 'bakwas', why: MARKED_WHY };
+  const r = cutPiece(piece(words, [marked]), words, lv, { gate: GATE, lines: [{ id: 'l1', start: 1.0 }] });
+  assert.equal(covers(r.segments, 1.31, 1.79), false, JSON.stringify(r.segments));
+  assert.equal(covers(onFrames(r.segments, { levels: lv, gate: GATE }), 1.31, 1.79), false);
+  assert.ok(covers(r.segments, 1.1, 1.2) && covers(r.segments, 1.9, 2.0), 'the words around it stay');
+  assert.deepEqual(r.cuts.map((c) => [c.text, c.why]), [['bakwas', MARKED_WHY]]);
+});
+
+test('cut: a marked part stays out of a piece that is kept as found', () => {
+  const words = [w('ek', 1.0, 1.31), w('bakwas', 1.31, 1.79), w('do', 1.79, 2.1)];
+  const r = cutPiece(piece(words, [{ start: 1.31, end: 1.79, text: 'bakwas', why: MARKED_WHY }]), words, levelsOf(4, []), { gate: GATE });
+  assert.match(r.note, /kept as the words say/);
+  assert.equal(covers(r.segments, 1.31, 1.79), false, JSON.stringify(r.segments));
+  assert.equal(covers(onFrames(r.segments), 1.31, 1.79), false);
 });

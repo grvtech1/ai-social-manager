@@ -45,7 +45,7 @@ test('effects count only with the switch on and at least one effect', () => {
 test('a video without effects keeps its fingerprint; with the switch off its effects do not move it; on, they do', () => {
   const s = withEffect();
   assert.deepEqual(s.plainOn, s.plain, 'the switch alone moves nothing');
-  assert.deepEqual(renderFingerprints(s.db, s.settings, s.item.id), s.plain, 'switch off: the effects are not drawn');
+  assert.deepEqual(renderFingerprints(s.db, switched(s.settings, false), s.item.id), s.plain, 'switch off: the effects are not drawn');
   const on = renderFingerprints(s.db, switched(s.settings, true), s.item.id);
   assert.notEqual(on.plain, s.plain.plain);
   assert.notEqual(on.measured, s.plain.measured);

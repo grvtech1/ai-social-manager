@@ -14,6 +14,7 @@ export const home = Object.freeze({
     ready: item('Post this video', 'You approved it. Now pick when it goes out.', 'Pick a time'),
     readyByHand: item('Post this video', 'You approved it. The app is set so that you post by hand. Open it to do that.', 'Open the post'),
     review: item('Check this video', 'It is made. Watch it once, then approve it if it looks right.', 'Watch and check'),
+    plan: item('Look at the picture plan', 'The video is not made until you say OK.', 'See the plan'),
     record: item('Make this video', 'The script is ready. Make it when you have time.', 'Open the script'),
     edit: item('Finish this video', 'It is waiting for you on the Edit screen.', 'Open Edit'),
     rejected: item('Change this script', 'You did not approve it. Change the script, then make it again.', 'Open the script'),

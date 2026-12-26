@@ -3,6 +3,7 @@
 // A first look at 2 h; each reading keeps trying for hours; a reading still missing is asked for again while it can
 // count; a secret-store hiccup is tried again; Home says which numbers are missing. No network.
 import test from 'node:test';
+import { Readable } from 'node:stream';
 import assert from 'node:assert/strict';
 import { freshDb, settingsFor } from './helpers.js';
 import { newId } from '../src/core/util.js';
@@ -136,7 +137,7 @@ test('numbers asked for by hand: one reading at a time per post (Home\'s ⟳ and
     registerGrowth(router, { db, secrets: { has: () => false }, getSettings: () => settings, port: 0 });
     const press = async () => {
       let body = '';
-      await routes['post /api/posts/:id/collect']({}, { writeHead() {}, end(b) { body = b; } }, { id: 'post_x' });
+      await routes['post /api/posts/:id/collect'](Readable.from([]), { writeHead() {}, end(b) { body = b; } }, { id: 'post_x' });
       return JSON.parse(body).data;
     };
     const first = await press();

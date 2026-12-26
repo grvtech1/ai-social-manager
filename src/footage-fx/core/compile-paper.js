@@ -103,7 +103,7 @@ export function front({ track, set, span, clip, seed, given }) {
   if (boxes.length > PAGE_RULES.wordsMost) return { refuse: MANY };
   const on = given.page?.ref ? 'page' : 'screen';
   // what will be inked: the words themselves, or the whole loop round them
-  const inked = track.shape === 'circle' ? [ringBounds(ringOf(boxes, seed))] : boxes;
+  const inked = track.shape === 'circle' ? [ringBounds(ringOf(boxes, seed, on))] : boxes;
   if (on === 'screen' && inked.some((b) => b.x < 0 || b.y < 0 || b.x + b.w > 1080 || b.y + b.h > 1920)) return { refuse: OFF_PICTURE };
   // on the picture it may not begin in the shot before
   const startFrame = Math.max(1, span.start - 1, ...(on === 'screen' ? clip.cuts.filter((c) => c <= span.start) : []));
@@ -129,7 +129,7 @@ function alongside(given, startFrame, end, { him, face }, hung = ['stamp', 'tag'
   const up = (given.around ?? []).filter((other) => other.startFrame < end && startFrame < other.startFrame + other.frames).flatMap((other) => other.tracks);
   const cameras = up.filter((t) => t.place === 'camera');
   const views = Array.from({ length: end - startFrame }, (_, k) => cameraAt(cameras, startFrame + k, Infinity));
-  const marked = up.filter((t) => t.place === 'front' && t.on === 'screen').flatMap((t) => (t.shape === 'circle' ? [ringBounds(ringOf(t.boxes, t.seed))] : t.boxes));
+  const marked = up.filter((t) => t.place === 'front' && t.on === 'screen').flatMap((t) => (t.shape === 'circle' ? [ringBounds(ringOf(t.boxes, t.seed, t.on))] : t.boxes));
   const pinned = up.filter((t) => hung.includes(t.place)).map((t) => t.box);
   const taken = [...marked, ...pinned].map(({ x, y, w, h }) => ({ name: 'words', x: x - 8, y: y - 8, w: w + 16, h: h + 16 }));
   // a card on the desk carries him elsewhere

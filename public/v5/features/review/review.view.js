@@ -8,6 +8,7 @@ import { REMAKE } from '../../strings/en.remake.js';
 import { remakePanel } from './remake.view.js';
 import { sourcesPanel } from './sources.view.js';
 import { changePanel } from './change.view.js';
+import { seenPanel } from './seen.view.js';
 
 const R = STRINGS.review;
 const CHECK_STAGE = 3; // Script, Make or Record, Edit, Check, Post
@@ -59,7 +60,7 @@ const postLink = (m) => html`<a class="btn" href="#/post/${encodeURIComponent(m.
 export function reviewView(m, { slots = [], changed = false, notice = '' } = {}) {
   // notice = what he just did (the video was rejected): a status line the focus can go to.
   const top = html`${topView(m)}${notice ? html`<p class="rv-note" id="rv-notice" role="status" tabindex="-1">${notice}</p>` : ''}${changed ? html`<p class="rv-note" role="status">${REMAKE.changed}</p>` : ''}`;
-  if (m.kind === 'notReady' || m.kind === 'stopped') return html`<div class="wrap rv-page">${top}<p class="empty rv-early">${m.kind === 'stopped' ? R.stopped : m.failed ? R.failed : R.notReady}</p>${m.kind === 'notReady' ? html`${sourcesPanel(m.sources)}${remakePanel()}<p class="rv-acts"><a class="btn" href="#/${m.workshop}/${encodeURIComponent(m.id)}">${R.workshop[m.workshop]}</a></p>` : ''}</div>`;
+  if (m.kind === 'notReady' || m.kind === 'stopped') return html`<div class="wrap rv-page">${top}<p class="empty rv-early">${m.kind === 'stopped' ? R.stopped : m.failed ? R.failed : R.notReady}</p>${m.kind === 'notReady' ? html`${seenPanel()}${sourcesPanel(m.sources)}${remakePanel()}<p class="rv-acts"><a class="btn" href="#/${m.workshop}/${encodeURIComponent(m.id)}">${R.workshop[m.workshop]}</a></p>` : ''}</div>`;
   if (m.kind === 'posts') return html`<div class="wrap rv-page">${top}${standsView(m)}${filesView(m)}${sourcesPanel(m.sources)}<p class="rv-acts">${postLink(m)}</p></div>`;
   const inReview = m.kind === 'review';
   const head = inReview ? R.heading : (m.versionNo ? fmt(R.approved, { n: m.versionNo }) : R.approvedNoNo);
@@ -73,7 +74,7 @@ export function reviewView(m, { slots = [], changed = false, notice = '' } = {})
       ${watch ? html`<section class="box rv-checks rv-watch"><div class="rv-head"><h2 tabindex="-1">${REMAKE.watch}</h2></div>
         ${videoView(m)}${filesView(m)}${summary}</section>${first ? html`<div class="rv-head">${first}</div>` : ''}` : html`${videoView(m)}${filesView(m)}`}
       ${inReview ? remakePanel() : ''}
-    </div><div class="rv-right">${standsView(m)}${sourcesPanel(m.sources)}
+    </div><div class="rv-right">${standsView(m)}${seenPanel()}${sourcesPanel(m.sources)}
       ${checksView(m, { inBox: inReview && slots.length > 0, done: m.kind === 'approved', summaryAbove: watch })}
       ${places}${changePanel()}${inReview ? '' : html`<p class="rv-acts">${postLink(m)}</p>`}
     </div></div></div>`;

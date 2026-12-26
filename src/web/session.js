@@ -6,6 +6,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { renameHeld } from '../core/rename-held.js';
 
 export const SESSION_COOKIE = 'asm_session';
 
@@ -15,7 +16,7 @@ export function newSessionKey(dataDir) {
   const key = crypto.randomBytes(32).toString('base64url');
   const tmp = `${file}.${process.pid}.tmp`;
   fs.writeFileSync(tmp, key, { mode: 0o600 });
-  fs.renameSync(tmp, file);
+  renameHeld(tmp, file);
   return key;
 }
 

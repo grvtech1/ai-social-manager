@@ -73,6 +73,7 @@ export function ttsWordsForRender(ttsWords, sceneIds, durations) {
 import { FONT_ASSETS } from './fonts.js';
 import { hookLineOf } from '../qc/hook.js';
 import { laneForRender } from '../qc/media-metrics.js'; // V-P1
+import { beatLengths } from './beat-lengths.js';
 import { PAGE_MOTION_VERSION, pageFrameFor, renderPageClip } from './page-motion.js';
 import { VOICE_FILE } from '../critic/index.js';
 import { MOTION_VERSION, renderMotionClip } from './motion-cards.js';
@@ -82,7 +83,8 @@ import { joinedCuts } from './assemble.js';
 import { dropIntermediates } from './render-files.js';
 import { insertCardBox, insertCards, insertDrawState, skippedInserts, solidTestCard } from './insert-overlay.js';
 import { LOCKED_STATES } from './locked-states.js';
-import { heardCaptionWords } from '../edit/captions.js';
+import { joinedCaptionWords, presenterHasCutWords } from '../content/caption-words.js';
+import { beatsSaid } from '../edit/cut-captions.js';
 import { strayFramesIn } from '../qc/cut-frames.js';
 import { coldOpenDuration, resolveColdOpen } from '../content/cold-open.js';
 import { movingWindowsOf, plannedEvents, punchInTimes, sentenceStarts } from './static-stretch.js';
@@ -239,6 +241,8 @@ export function fingerprintFixes(db, settings, pkg, layout) {
     splitSeam: layout === 'split' && reachesYourHalf(settings, splitFrame(settings, splitOrderOf(settings, pkg))),
     ...(layout !== 'face' && pkg.scenes?.some((s) => s.broll?.kind === 'ai' && exactOf(assetRow(db, s.broll.assetId))) ? { frameCuts: true } : {}),
     ...((layout === 'face' || layout === 'mixed') && pkg.scenes?.some((s) => stoppedCounting(sceneBeats(s))) ? { pops: true } : {}),
+    // A render made before the captions left out his cut words still shows them.
+    ...(presenterHasCutWords(db, pkg) ? { cutWords: true } : {}),
   };
 }
 
@@ -624,10 +628,14 @@ async function buildAudio({ db, secrets, settings, pkg, dir, contentId, jobId, n
     const timingAsHeard = timing;
     // A clip joined line by line knows where each line landed: its captions are the script's words (his spelling),
     // each timed by the word he was heard saying (src/edit/captions.js).
-    const heardLines = joinedFrom?.engine === 'lines' && Array.isArray(joinedFrom.lines) && saved ? heardCaptionWords({ scenes: pkg.scenes, lines: joinedFrom.lines, words: saved.words }) : null;
-    if (heardLines?.every(Boolean)) {
-      scriptWords = heardLines;
+    const joined = joinedFrom?.engine === 'lines' && Array.isArray(joinedFrom.lines) && saved ? joinedCaptionWords({ db, pkg, joinedFrom, words: saved.words }) : null;
+    let cutLines = null; // the clip's lines when he cut words in them: no pop-up shows one either
+    let everyWord = null; // then also every script word in its place, for what counts the narration's words
+    if (joined?.words.every(Boolean)) {
+      scriptWords = joined.words;
       sentenceTiming = 'heard';
+      cutLines = joined.cut ? joined.lines : null;
+      everyWord = joined.everyWord;
     } else if (timing.method !== 'whisper_aligned') {
       try {
         let sceneMarkers = origMarkers;
@@ -653,19 +661,13 @@ async function buildAudio({ db, secrets, settings, pkg, dir, contentId, jobId, n
     const provider = clipVoice ? mode : 'upload';
     const voiceLabel = clipVoice ? `Your voice (${mode === 'avatar' ? 'AI avatar clip' : 'camera recording'}: ${source.original_name})` : `Your recorded narration: ${source.original_name}`;
     log(`using ${clipVoice ? `the ${mode} clip's audio` : 'your narration'} (${total.toFixed(1)}s), timing: ${timing.method}${sentenceTiming ? ', sentence timing: pauses' : ''}`);
-    return { mode: 'upload', speech: timing.durations, durations: timing.durations, words: timing.words, timing: { ...timing, scriptWords, sentenceTiming, transcriptProvenance: saved?.provenance ?? null }, tightened, cutTimes, cleanup, recording, files: null, singleFile: wav, presenterFile, provider, voiceLabel, costUsd: 0 };
+    return { mode: 'upload', speech: timing.durations, durations: timing.durations, words: timing.words, timing: { ...timing, scriptWords, sentenceTiming, transcriptProvenance: saved?.provenance ?? null, ...(cutLines ? { cutLines, everyWord } : {}) }, tightened, cutTimes, cleanup, recording, files: null, singleFile: wav, presenterFile, provider, voiceLabel, costUsd: 0 };
   }
   const tts = await synthesiseScenes({ scenes: pkg.scenes, dir, settings, db, secrets, jobId, contentId, pkg, isRange }); // [slice1-range]
   if(tts.continuousFile){
     const actual=await durationOf(tts.continuousFile);
-    let previous=0;
-    const durations=pkg.scenes.map((scene,i)=>{
-      const entry=tts.sceneTiming.find((s)=>s.id===scene.id);
-      const next=tts.sceneTiming.find((s)=>s.id===pkg.scenes[i+1]?.id);
-      const end=next?.start??actual;
-      if(!entry||entry.start<previous-0.001||!Number.isFinite(end)||end<=previous||end>actual+0.05)throw invalid('The stored continuous narration has invalid scene timing');
-      const duration=end-previous;previous=end;return duration;
-    });
+    const durations=beatLengths(pkg.scenes.map((scene)=>scene.id),tts.sceneTiming,actual); // the board sizes a line's shot by the same rule (looks/line-seconds.js)
+    if(!durations)throw invalid('The stored continuous narration has invalid scene timing');
     const words=pkg.scenes.map((scene)=>tts.continuousWords?.[scene.id]??[]);
     return {mode:'tts',speech:durations,durations,files:null,singleFile:tts.continuousFile,provider:tts.provider,voiceLabel:tts.voiceLabel,costUsd:0,words,timing:{method:'indicf5_proportional',heardText:null,scriptWords:null}};
   }
@@ -1130,6 +1132,13 @@ export function autoPunchIns({ settings, mode, events, total, starts, covered = 
 // renders made the old way are not reused for the new look.
 const EDITING = 'popups-depth-mixed-v2-slides-cold';
 const HOOK_TITLE_SECONDS = 5; // the opening title behind your head stays this long at most
+const TITLE_FLASH = 0.5; // a section preview with less of the title left than this shows none
+
+/** When the title behind his head shows. `openedAt`: a section preview starts this many seconds into the opening; null: the title is already gone there. */
+export function titleSpan({ start = 0, hookEnd, openedAt = 0 }) {
+  const end = Math.min(hookEnd, HOOK_TITLE_SECONDS - openedAt);
+  return openedAt > 0 && end - start < TITLE_FLASH ? null : { start, end };
+}
 
 const assetUse = (a) => ({ kind: a.kind, name: a.original_name, origin: a.origin, license: a.license, attribution: a.attribution, usage_rights: a.usage_rights, assetId: a.id, privacy_checked: Boolean(a.privacy_checked) });
 const relWords = (ws, start) => (ws ?? []).map((w) => ({ ...w, startRel: w.start - start }));
@@ -1318,6 +1327,8 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
     const transcriptFits = pkg.language === 'en' && latinShare(audio.timing?.heardText) >= 0.8;
     // A point's words with their times in the video, as the pop-ups use them (where a sentence starts).
     const wordsOf = (i) => (audio.timing?.scriptWords?.[i] && !transcriptFits ? audio.timing.scriptWords[i] : audio.words?.[i]) ?? null;
+    // Effect anchors are word numbers of the narration: a cut word keeps its number.
+    const numberedWordsOf = (i) => (audio.timing?.everyWord?.[i] && !transcriptFits ? audio.timing.everyWord[i] : wordsOf(i));
     const faceOverlays = [];
     let seenOverlays = faceOverlays; // what is put on screen: a page close-up takes a page card's place
     const sa = settings.production.safeArea;
@@ -1355,7 +1366,7 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
     // sounds agree. A hook under 1 s has none.
     if (coldOpenActive && pkg.scenes[0]?.role === 'hook') {
       // To the millisecond, like every other time the edit records.
-      coldOpenEnd = Math.round(coldOpenDuration(pkg.scenes[0].narration, audio.timing?.scriptWords?.[0] ?? audio.words?.[0] ?? null, audio.durations[0]) * 1000) / 1000;
+      coldOpenEnd = Math.round(coldOpenDuration(pkg.scenes[0].narration, audio.timing?.everyWord?.[0] ?? audio.timing?.scriptWords?.[0] ?? audio.words?.[0] ?? null, audio.durations[0]) * 1000) / 1000;
       if (coldOpenEnd > 0) {
         coldOpenTimings = { start: 0, end: coldOpenEnd, sceneId: coldOpenScene.id };
         splitWindows.push([0, coldOpenEnd]);
@@ -1563,7 +1574,7 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
           busy.push([t + times[0], t + duration]);
         }
         // Otherwise the key words, numbers and steps pop up as they are said, above your head.
-        const placed = placeBeats(sceneBeats(scene), { narration: scene.narration, start: t, end: t + duration, words: sceneWords, busy });
+        const placed = placeBeats(beatsSaid(sceneBeats(scene), audio.timing?.cutLines ?? [], scene.id), { narration: scene.narration, start: t, end: t + duration, words: sceneWords, busy });
         beatPlans.push(...placed.map((p) => ({ ...p, scene: i })));
         sceneBeatCount = placed.length;
       } else {
@@ -1657,7 +1668,7 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
     // M7: build the flat word list for all layouts — moveSpoken feeds timings_json.moveWords
     // (stored on every render) and renderMoveOverlays (run only for face layout below).
     // wordsOf and pkg.scenes are available here regardless of layout type.
-    const moveSpoken = buildMoveSpoken(pkg.scenes, wordsOf);
+    const moveSpoken = buildMoveSpoken(pkg.scenes, numberedWordsOf);
     let moveQcWarning = null;
     // M6 render-time: if layout changed to non-face after moves were approved, warn.
     // The fingerprint already uses null for non-face (so the render re-runs), and this
@@ -1717,10 +1728,13 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
         // open it comes in as your face comes back (under the clip half it would never be seen); with under a second
         // of the hook left there is none, and the captions carry the hook.
         const titleStart = coldOpenEnd;
-        const titleEnd = Math.min(hookPlan.end, HOOK_TITLE_SECONDS);
+        const span = titleSpan({ start: titleStart, hookEnd: hookPlan.end, openedAt: sceneRange?.openedAt });
         if (coldOpenTimings && hookPlan.end - titleStart < 1) {
           log('opening title skipped: the cold open fills the hook (the captions carry it)');
+        } else if (title && y >= sa.top + 10 && !span) {
+          log('opening title left out: the full video no longer shows it where this section starts');
         } else if (title && y >= sa.top + 10) {
+          const titleEnd = span.end;
           await writeFrames('hook_title', title.frames);
           fs.writeFileSync(path.join(dir, 'hook_title.png'), await svgToPngAsync(title.hold));
           const popEnd = Math.min(titleEnd, titleStart + title.frames.length / BEAT_FPS);

@@ -20,7 +20,7 @@ import { chipSvgMotion } from './motion-svg.js';
 import { findPhrase, wordClock } from './page-text.js';
 import { cursorAt, cursorSvg, fieldSvg, planInteraction, pressedAt, ripplesAt, rippleSvg, tagSvg, typedAt } from './page-typing.js';
 import { locateFfmpeg, runBinary } from './ffmpeg.js';
-import { cornerInsets, cover, decodeRgba, draw, drawPage, halfSize, marker, mosaic, over, pngSize } from './page-pixels.js';
+import { cornerInsets, cover, decodeRgba, draw, drawPage, halfSize, hasPicture, marker, mosaic, over, pngSize, unmosaic } from './page-pixels.js';
 import { encodeFrames, FPS } from './frame-encode.js';
 import { AppError } from '../core/errors.js';
 
@@ -28,7 +28,7 @@ import { AppError } from '../core/errors.js';
 // v3 (18 Oct): the view stays on the page sideways too, a short page gets a card of its own height, the card
 // arrives opaque and holds ~1 s before the camera's first move.
 // v4 (24 Oct): light card styles from card-style.js (Blue & White, Pink Vivid, Neo-Pop) replace the dark theme.
-export const PAGE_MOTION_VERSION = 'page-motion-v4';
+export const PAGE_MOTION_VERSION = 'page-motion-v5';
 const AMBER = '#F59E0B'; // "missing / was not there" indicator, same semantic as in motion-svg.js
 const ZMAX = 2.4;
 const ZMIN = 0.3;
@@ -425,6 +425,27 @@ function boxSvg(w, h, sf, style, scale, alpha) {
 export const chipSvg = (text, sf, style) => chipSvgMotion(style, text, sf);
 
 /**
+ * The captured still with what must not be seen taken out. "Hide the photos on the page" (the 'image' boxes) hides
+ * pictures only: a box that is flat behind its words is left as it is, and the lines he marked and the field or
+ * button of a typing or click stay readable over a photo. Private details and phrases he chose to blur are hidden
+ * last, whatever lies under them; filled-in fields are emptied.
+ */
+function hiddenStill(still, meta, resolved, scale) {
+  const rgba = Buffer.from(still.rgba);
+  const px = (b, pad = 0) => [(b[0] - pad) * scale, (b[1] - pad) * scale, (b[2] + 2 * pad) * scale, (b[3] + 2 * pad) * scale];
+  const cell = Math.max(6, Math.round(9 * scale));
+  const words = (meta.words ?? []).map((w) => px(w.slice(1, 5), 4));
+  const photos = resolved.blur.filter((b) => b[4] === 'image').map((b) => px(b)).filter((box) => hasPicture(still.rgba, still.w, still.h, box, words, 2 * cell));
+  const { type, click } = resolved.interaction ?? {};
+  const keeps = [...resolved.marks.flatMap((m) => m.rects), ...[type?.rect, click?.rect].filter(Boolean)].map((r) => px(r, 2));
+  for (const box of photos) mosaic(rgba, still.w, still.h, box, cell);
+  for (const box of photos) unmosaic(rgba, still.rgba, still.w, still.h, box, cell, keeps);
+  for (const b of resolved.blur) if (b[4] !== 'image') mosaic(rgba, still.w, still.h, px(b), cell);
+  for (const c of resolved.covers) cover(rgba, still.w, still.h, px(c), 2 * scale);
+  return rgba;
+}
+
+/**
  * Everything needed to draw one frame at any time t. `still`: { rgba, w, h } decoded, `meta` its
  * capture data. Returns { frameAt(t) → Buffer (RGBA), cameraAt(t), geometry, sounds }.
  */
@@ -434,10 +455,8 @@ export function createPageScene({ still, meta, resolved, frame, duration, style 
   const g = fitCardToPage(pageGeometry(frame), page);
   const W = g.w;
   const H = g.h;
-  // Private details and filled-in fields are dealt with once, in the still itself.
-  const rgba = Buffer.from(still.rgba);
-  for (const b of resolved.blur) mosaic(rgba, still.w, still.h, [b[0] * scale, b[1] * scale, b[2] * scale, b[3] * scale], Math.max(6, Math.round(9 * scale)));
-  for (const c of resolved.covers) cover(rgba, still.w, still.h, [c[0] * scale, c[1] * scale, c[2] * scale, c[3] * scale], 2 * scale);
+  // Private details, photos and filled-in fields are dealt with once, in the still itself.
+  const rgba = hiddenStill(still, meta, resolved, scale);
   const full = { rgba, w: still.w, h: still.h };
   const half = still.w > 64 && still.h > 64 ? halfSize(rgba, still.w, still.h) : null;
   const keys = planCamera({ page, view: g.view, focus: g.focus, marks: resolved.cameraMarks ?? resolved.marks, duration, lineH: resolved.lineH });

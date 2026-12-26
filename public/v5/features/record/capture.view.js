@@ -7,6 +7,7 @@ import { CAPTURE as K, RECORD } from '../../strings/en.record.js';
 import { WHOLE, clock, sizeText, limitStatus, limitOf, takesOf, chosenOf, canAdd, whyNoAdd, MAX_TAKES } from './capture.model.js';
 import { problemText } from './errors.model.js';
 import { sendsView } from '../../core/send-truth.view.js';
+import { TAKES } from '../../strings/en.takes.js';
 
 const option = (d, id) => html`<option value="${d.id}"${d.id === id ? html` selected` : ''}>${d.label || d.id}</option>`;
 const select = (key, label, list, id) => html`<label class="rec-field"><span>${label}</span><select class="in" id="rec-${key}" data-device="${key}">${list.map((d) => option(d, id))}</select></label>`;
@@ -66,5 +67,5 @@ export function captureView(st, line, ui) {
   return html`<section class="box rec-capture" aria-labelledby="rec-h"><h2 id="rec-h">${line === WHOLE ? K.headingAll : K.heading}</h2>${sources(st)}${problem}${st.phase === 'problem' ? '' : controls(st, line)}
 ${list.length ? html`<div class="rec-takes"><h3>${K.takes}</h3><ul>${list.map((t, i) => takeRow(t, i, chosenOf(st, line)))}</ul></div>` : ''}${review(st, line, ui)}
 ${list.some((t) => !t.used) ? html`<p class="rec-hint" role="status">${K.unsaved}</p>` : ''}
-<p class="rec-hint">${K.local}</p>${ui.wayOn?.make ? html`<a class="btn sm" href="#/make/${encodeURIComponent(ui.id)}">${K.toMake}</a>` : ''}${ui.wayOn?.edit ? html`<a class="btn sm" href="#/edit/${encodeURIComponent(ui.id)}">${RECORD.toEdit}</a>` : ''}</section>`;
+<p class="rec-hint">${K.local}</p>${ui.wayOn?.make ? html`<a class="btn sm" href="#/make/${encodeURIComponent(ui.id)}">${K.toMake}</a>` : ''}${ui.wayOn?.edit ? html`<a class="btn sm" href="#/edit/${encodeURIComponent(ui.id)}">${RECORD.toEdit}</a><a class="link" href="#/takes/${encodeURIComponent(ui.id)}">${TAKES.entry}</a>` : ''}</section>`;
 }

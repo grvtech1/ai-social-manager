@@ -1,7 +1,7 @@
 // App v5 Home: the renderers of the card, the week, the side column and the posting line (strings in, HTML out; no DOM).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { heroView, afterView, calmView, failedView, hrefOf } from '../public/v5/features/home/now.view.js';
+import { heroView, afterView, pileView, calmView, failedView, hrefOf } from '../public/v5/features/home/now.view.js';
 import { weekView } from '../public/v5/features/home/week.view.js';
 import { workingView, lastDaysView } from '../public/v5/features/home/side.view.js';
 import { postingView } from '../public/v5/features/home/posting.view.js';
@@ -18,7 +18,7 @@ const noStyle = (s) => assert.doesNotMatch(String(s), /\sstyle\s*=/i);
 test('the card: one page heading with the escaped title, one main button to the right screen, Later only when there is something else', () => {
   const out = String(heroView(item(), { canWait: true }));
   assert.equal(out.match(/<h1/g).length, 1);
-  assert.match(out, /<h1 id="now-h">Check this video <q lang="hi-Latn">Tom &amp; &lt;Jerry&gt;<\/q><\/h1>/);
+  assert.match(out, /<h1 id="now-h"><span class="hw"><em>Check<\/em> this video<\/span> <q lang="hi-Latn">Tom &amp; &lt;Jerry&gt;<\/q><\/h1>/);
   assert.match(out, /<a class="btn y big" href="#\/review\/a%261"/);
   assert.match(out, /data-later="review:a&amp;1"/);
   assert.match(out, /class="hf paper"/, 'no cover: the title on paper');
@@ -64,15 +64,16 @@ const script = item({ id: 's', key: 'record::s', kind: 'record', to: 'script' })
 
 test('Needs you: the rest of what needs him, its number, and a link to the same list on Videos, with the number of that tab', () => {
   const rows = [item({ id: 'b' }), item({ id: 'c', kind: 'fix', to: 'post' })];
-  const two = String(afterView(planOf({ needs: { items: rows, count: 2 }, needsTotal: 3 })));
+  const two = String(pileView(planOf({ needs: { items: rows, count: 2 }, needsTotal: 3 })));
   assert.match(text(two), /^Needs you 2 more/);
   assert.doesNotMatch(two, /#\/videos/, 'all of them are here');
   assert.match(two, /href="#\/post\/c"/);
-  const seven = String(afterView(planOf({ needs: { items: rows, count: 7 }, needsTotal: 8 })));
+  const seven = String(pileView(planOf({ needs: { items: rows, count: 7 }, needsTotal: 8 })));
   assert.match(seven, /href="#\/videos\?tab=needs"[^>]*>See all 8 in Videos</);
-  const all = afterView(planOf({ first: item({ kind: 'ready', to: 'post' }), needs: { items: [rows[0]], count: 1 }, needsTotal: 1 }));
+  const all = pileView(planOf({ first: item({ kind: 'ready', to: 'post' }), needs: { items: [rows[0]], count: 1 }, needsTotal: 1 }));
   assert.match(text(all), /^Needs you 1 waiting Tom/, 'the card is an approved video: nothing is "more"');
-  assert.equal(String(afterView(planOf())), '');
+  assert.equal(String(pileView(planOf())), '');
+  assert.equal(String(afterView(planOf({ needs: { items: rows, count: 2 }, needsTotal: 3 }))), '', 'they are beside the card, not repeated under the week');
   noStyle(two);
 });
 
@@ -119,7 +120,7 @@ test('a control is named after its item: a refresh that brings another video, or
   const ready = item({ kind: 'ready', key: 'ready:a', id: 'a', to: 'post' });
   const fix = item({ kind: 'fix', key: 'fix:a', id: 'a', to: 'post' });
   const other = item({ kind: 'ready', key: 'ready:b', id: 'b', to: 'post' });
-  for (const view of [(x) => heroView(x, { canWait: true }), (x) => afterView(planOf({ needs: { items: [x], count: 1 } }))]) {
+  for (const view of [(x) => heroView(x, { canWait: true }), (x) => pileView(planOf({ needs: { items: [x], count: 1 } }))]) {
     const all = [ready, fix, other].flatMap((x) => names(view(x)));
     assert.ok(all.length >= 3);
     assert.equal(new Set(all).size, all.length);

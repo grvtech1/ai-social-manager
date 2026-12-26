@@ -61,7 +61,7 @@ export async function open(t, { video = videoWith(), offers = [], answer, canWri
   const calls = [];
   const saved = { document: globalThis.document, window: globalThis.window, fetch: globalThis.fetch };
   globalThis.document = { activeElement: null, querySelector: () => ({ content: 't', getAttribute: () => 't' }), addEventListener() {}, createElement: () => place('new', focused) };
-  globalThis.window = { addEventListener() {}, location: { hash: '' } };
+  globalThis.window = { addEventListener() {}, removeEventListener() {}, location: { hash: '' } };
   const reply = (status, body) => ({ ok: status < 400, status, headers: { get: () => 'application/json' }, json: async () => JSON.parse(body), text: async () => body });
   globalThis.fetch = async (path, opts = {}) => {
     const method = opts.method ?? 'GET';

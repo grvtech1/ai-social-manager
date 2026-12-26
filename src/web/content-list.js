@@ -6,6 +6,8 @@
 import fs from 'node:fs';
 import { mediaUrl } from './http.js';
 import { RECORDING_PROVIDER } from '../content/recording-origin.js';
+import { planHeldFor } from '../content/presenter-actions.js';
+import { getSettings } from '../core/settings.js';
 import { parseJson } from '../core/util.js';
 
 const marks = (n) => Array.from({ length: n }, () => '?').join(',');
@@ -52,6 +54,15 @@ function cloudRenders(db) {
   return new Map(inOrder.flatMap((r) => parseJson(r.content_ids_json, []).map((id) => [id, waits(r) ? 'queued' : 'running'])));
 }
 
+// The versions whose picture plan is made and waits for his OK (an AI-voice video is not made before it). -> Set of version ids.
+function plansWaiting(db, versionIds) {
+  if (!versionIds.length) return new Set();
+  const rows = db.all(`SELECT id, content_id, package_json FROM content_versions WHERE id IN (${marks(versionIds.length)})
+    AND CASE WHEN json_valid(package_json) THEN json_type(package_json, '$.fullAi') = 'object' AND json_type(package_json, '$.storyboard') = 'object' ELSE 0 END`, ...versionIds);
+  const settings = rows.length ? getSettings(db) : null;
+  return new Set(rows.filter((r) => planHeldFor(db, settings, r.content_id, parseJson(r.package_json, {}))).map((r) => r.id));
+}
+
 const coverOf = (render, dataDir) => (render?.cover_path && fs.existsSync(render.cover_path) ? mediaUrl(dataDir, render.cover_path) : null);
 
 /** listExtras(db, items, dataDir) -> new rows: each item plus { coverUrl, renderedAt, topic, approvalId } (null when unknown), editable, fromRecording and cloudRender ('queued', 'running' or null). */
@@ -64,8 +75,9 @@ export function listExtras(db, items, dataDir) {
   const approvals = activeApprovals(db, unique((i) => i.id));
   const editable = editableVersions(db, versionIds);
   const cloud = cloudRenders(db);
+  const waiting = plansWaiting(db, unique((i) => (i.state === 'scripted' ? i.current_version_id : null)));
   return items.map((i) => {
     const render = renders.get(i.current_version_id) ?? null;
-    return { ...i, coverUrl: coverOf(render, dataDir), renderedAt: render?.created_at ?? null, topic: topics.get(i.topic_id) ?? null, approvalId: approvals.get(i.id) ?? null, editable: editable.has(i.current_version_id), fromRecording: editable.get(i.current_version_id) === true, cloudRender: cloud.get(i.id) ?? null };
+    return { ...i, coverUrl: coverOf(render, dataDir), renderedAt: render?.created_at ?? null, topic: topics.get(i.topic_id) ?? null, approvalId: approvals.get(i.id) ?? null, editable: editable.has(i.current_version_id), fromRecording: editable.get(i.current_version_id) === true, cloudRender: cloud.get(i.id) ?? null, planWaits: waiting.has(i.current_version_id) };
   });
 }

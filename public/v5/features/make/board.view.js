@@ -32,11 +32,15 @@ function overlayView(card) {
   return html`<span class="mk-ov bad k-${card.kind}">${icon('warn', { small: true })}<span class="mk-ot">${s.title}</span>${s.detail ? html`<span class="mk-od">${s.detail}</span>` : ''}${fixLine(s.fix)}</span>`;
 }
 
+/** A clip as a still picture: its first moment. It never plays by itself; "Watch" opens it. */
+export const stillOfClip = (url) => html`<video class="mk-vt" src="${url}#t=0.1" muted playsinline preload="metadata" tabindex="-1" aria-hidden="true"></video>`;
+
 /** The 9:16 frame of a shot: the made preview or the real/sample frame (the Text card is drawn), badge, tag, state. */
 export function frameView(card, { lang = '', cls = 'mk-fr' } = {}) {
   const inner = card.card
     ? html`<span class="mk-txt"><span${langOf(lang)}>${card.cardText}</span></span>`
-    : card.img ? html`<img src="${card.img}" alt="" loading="lazy" decoding="async">` : html`<span class="mk-noimg"></span>`;
+    : card.video ? stillOfClip(card.video)
+      : card.img ? html`<img src="${card.img}" alt="" loading="lazy" decoding="async">` : html`<span class="mk-noimg"></span>`;
   const rib = card.kind === 'notMade' ? html`<span class="mk-rib">${M.state.notMade}</span>` : '';
   return html`<span class="fr ${cls} ${card.lookCls} k-${card.kind}">${inner}${rib}<span class="mk-num">${card.n}</span>${card.tag ? html`<span class="tag ${card.tag}">${card.lookLabel}</span>` : ''}${overlayView(card)}</span>`;
 }
@@ -55,7 +59,7 @@ const stateWord = (card) => (card.kind === 'ready' ? M.state.ready : card.status
 export function shotCardView(card, { selected = false, lang = '', canWrite = true, busy = false } = {}) {
   const retry = card.kind === 'failed'
     ? html`<button type="button" class="btn sm mk-retry" data-retry="${card.lineId}"${offAttr(!canWrite, busy)}>${icon('redo', { small: true })}${M.state.tryAgain}</button>` : '';
-  return html`<li class="mk-cell"><button type="button" class="mk-shot${selected ? ' on' : ''}" data-shot="${card.lineId}" aria-pressed="${selected ? 'true' : 'false'}" tabindex="${selected ? '0' : '-1'}" aria-label="${fmt(M.shotAria, { n: card.n, look: card.lookLabel, state: stateWord(card) })}">${frameView(card, { lang })}<span class="mk-say"${langOf(lang)}>${card.text}</span><span class="mk-tm">${card.atText}</span></button>${retry}${watchView(card, canWrite)}${freshView(card)}${sourceView(card)}</li>`;
+  return html`<li class="mk-cell"><button type="button" class="mk-shot${selected ? ' on' : ''}" data-shot="${card.lineId}" aria-pressed="${selected ? 'true' : 'false'}" tabindex="${selected ? '0' : '-1'}" aria-label="${fmt(M.shotAria, { n: card.n, look: card.lookLabel, state: stateWord(card) })}">${frameView(card, { lang })}<span class="mk-say"${langOf(lang)}>${card.text}</span><span class="mk-tm">${card.atText}</span>${card.sample ? html`<span class="mk-tm">${M.state.sampleStyle}</span>` : ''}</button>${retry}${watchView(card, canWrite)}${freshView(card)}${sourceView(card)}</li>`;
 }
 
 /** The strip under the cards: one segment per shot, as wide as its seconds, in its look's colour; the playhead for Play all. */

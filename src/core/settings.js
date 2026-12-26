@@ -175,7 +175,7 @@ export const settingsSchema = z.object({
     // Off by default; `.default(false)` so an older saved settings file still loads.
     editorCards: z.boolean().default(false),
     // Effects on his footage (editSettings.effects, src/footage-fx) are drawn into new videos. Off: not drawn, the data is kept.
-    footageEffects: z.boolean().default(false),
+    footageEffects: z.boolean().default(true),
     // deepgram = Deepgram Nova-3 in the cloud (best on his Hinglish takes; the PC's Whisper is the fallback).
     timing: z.object({ method: z.enum(['deepgram', 'whisper', 'faster-whisper', 'estimate']), whisperModel: z.string().max(120).regex(/^[\w.-]+\/[\w.-]+$/, 'owner/model on Hugging Face') }),
     autoDraftDaysAhead: z.number().int().min(0).max(7),

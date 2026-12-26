@@ -41,6 +41,16 @@ export function dmCard(v, { noun = 'video' } = {}) {
 }
 
 /** Make every rule box in `root` work: Save (then `refresh()`), and Check now (a dry run: nothing is sent). */
+/** What "Check now" found. A sentence in `skipped` is the reason nothing was looked at; a number is only how many were passed over. */
+export function checkResult(r, notLive) {
+  // A check that could not read Instagram says so first: never "nobody new" after a failed read.
+  const problems = r.problems?.length ? html`<div class="alert danger small"><span>Could not check: ${r.problems.map((p) => p.problem).join(' · ')}</span></div>` : '';
+  return html`${problems}${typeof r.skipped === 'string' ? html`<p class="small">${r.skipped}</p>`
+    : r.wouldSend?.length ? html`<p class="small">${r.wouldSend.length} would get the DM now:</p><ul class="small">${r.wouldSend.map((w) => html`<li>@${w.username}: ${w.text}</li>`)}</ul>`
+      : r.problems?.length ? ''
+        : html`<p class="small">${r.checkedPosts ? 'Nobody new to DM right now.' : notLive}</p>`}`;
+}
+
 export function wireDmCards(root, refresh, { noun = 'video' } = {}) {
   const notLive = noun === 'video' ? 'No Instagram post of this video to check yet.' : 'This post is not on Instagram yet: nothing to check.';
   root.querySelectorAll('[data-dm-form]').forEach((form) => {
@@ -58,12 +68,7 @@ export function wireDmCards(root, refresh, { noun = 'video' } = {}) {
     b.onclick = () => act(b, async () => {
       const r = await api('POST', `/api/content/${encodeURIComponent(b.dataset.dmCheck)}/keyword-dm/check`);
       const out = root.querySelector(`[data-dm-out="${b.dataset.dmCheck}"]`);
-      // A check that could not read Instagram says so first: never "nobody new" after a failed read.
-      const problems = r.problems?.length ? html`<div class="alert danger small"><span>Could not check: ${r.problems.map((p) => p.problem).join(' · ')}</span></div>` : '';
-      mount(out, html`${problems}${r.skipped ? html`<p class="small">${r.skipped}</p>`
-        : r.wouldSend?.length ? html`<p class="small">${r.wouldSend.length} would get the DM now:</p><ul class="small">${r.wouldSend.map((w) => html`<li>@${w.username}: ${w.text}</li>`)}</ul>`
-          : r.problems?.length ? ''
-            : html`<p class="small">${r.checkedPosts ? 'Nobody new to DM right now.' : notLive}</p>`}`);
+      mount(out, checkResult(r, notLive));
       return r;
     });
   });

@@ -84,7 +84,7 @@ test('a repair master makes its pair after the picture: the result names the tem
 test('a title master has the result it always had: no template, no sound field, the sound step is never called', real, async (t) => {
   const r = await runner(t);
   const result = await r.job();
-  assert.deepEqual(Object.keys(result).sort(), ['bytes', 'gpu', 'masterFile', 'minutes', 'mode', 'reelId', 'sha256', 'windows'].sort());
+  assert.deepEqual(Object.keys(result).sort(), ['bytes', 'gpu', 'kit', 'masterFile', 'minutes', 'mode', 'reelId', 'sha256', 'windows'].sort());
   assert.equal(r.sounds.length, 0);
   assert.equal(fs.existsSync(path.join(r.folder, 'sound')), false);
 });

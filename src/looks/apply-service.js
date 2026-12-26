@@ -214,7 +214,7 @@ function write(ctx, contentId, plan) {
 }
 
 /** The 3D lines (and the Paper lines with a drawing he chose) of this video as shot-apply.js reads them: { lineId, look, textHash, seconds } (the words and the length of the line now). */
-const threeDLinesOf = (lines) => lines.filter((l) => takesShot(l.look)).map((l) => ({ lineId: l.lineId, look: l.look, textHash: lineHash(l.text), seconds: l.timing?.seconds ?? null, block: l.block ?? null }));
+const threeDLinesOf = (lines) => lines.filter((l) => takesShot(l.look)).map((l) => ({ lineId: l.lineId, look: l.look, textHash: lineHash(l.text), seconds: l.timing?.seconds ?? null, spoken: l.timing?.spoken, block: l.block ?? null }));
 
 /** What this Apply puts into the video as a saved shot (shotNoun of the verified masters that are not on their line already), or null when there is none. */
 const carriedShot = (pkg, masters) => {

@@ -17,6 +17,8 @@ const blockingPosts = (posts, versionId) => posts.filter((p) => ON_PLATFORM_STAT
 /** A package with a script (as src/content/recording-origin.js sees it): not one made from his recording, and not none. */
 const fromScript = (pkg) => Boolean(pkg) && !(pkg.generation?.method === 'manual' && pkg.generation?.provider === 'recording');
 
+const WAITING = Object.freeze(['pending', 'scheduled', 'missed']); // the posts a new version cancels
+
 export function fromDetail({ detail, accounts = null, settings, ops = null, posts = [], now = Date.now() }) {
   const item = detail?.item ?? {};
   const versionId = detail?.version?.id ?? item.current_version_id ?? null;
@@ -37,6 +39,11 @@ export function fromDetail({ detail, accounts = null, settings, ops = null, post
     lang: item.language === 'hinglish' ? 'hi-Latn' : '',
     renderId: detail?.render?.id ?? null,
     approvalId,
+    // What a new version would cost, as this page read it: a save says so, and the server refuses it when that is no longer true.
+    believes: Object.freeze({
+      approvalId: (detail?.approvals ?? []).find((a) => a.decision === 'approved' && !a.revoked_at)?.id ?? null,
+      waitingPostIds: Object.freeze(posted.filter((p) => WAITING.includes(p.state)).map((p) => p.id)),
+    }),
     states,
     canExport: exportOffered({ itemState: item.state ?? '', approvalId, renderId: detail?.render?.id ?? null, entries: states }) || manual.length > 0, // Export for a manual upload: also while a platform has no post of its own
     manual, // I posted it myself, on a platform with no post of its own

@@ -14,6 +14,7 @@ import { AppError } from '../src/core/errors.js';
 import { paths } from '../src/config.js';
 import { nowIso, sha256, sha256File } from '../src/core/util.js';
 import { ENGINE_TIMEOUTS, LOCK_GRACE_MS, SNAPSHOT_FOLDER, engineReelsJob, prepare, renderLimits } from '../src/jobs/engine-reels.js';
+import { kitId } from '../src/reels/kit-id.js';
 import { claimNext, enqueue, fail as failJob } from '../src/jobs/queue.js';
 import { maxRunFor } from '../src/jobs/worker.js';
 import { DISK } from '../src/reels/engine-disk.js';
@@ -129,7 +130,7 @@ test('a master job renders full size with no --preview and the gate on warn, wri
   assert.equal(await sha256File(master), await sha256File(r.good));
   assert.deepEqual({ ...result, windows: { ...result.windows } }, {
     mode: 'master', reelId: r.entry.reelId, masterFile: 'make/master.mp4', bytes: fs.statSync(master).size, sha256: await sha256File(master),
-    windows: { total: 3, cached: 1, rendered: 2 }, minutes: 1.5, gpu: 'd3d11',
+    windows: { total: 3, cached: 1, rendered: 2 }, minutes: 1.5, gpu: 'd3d11', kit: kitId(),
   });
   assert.deepEqual(r.leftovers(), [], 'the snapshot is gone');
 });

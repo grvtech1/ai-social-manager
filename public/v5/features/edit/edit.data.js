@@ -59,7 +59,7 @@ export function screenState(raw) {
   // A stale draft's history, changes and undo steps belong to the older version, not to what the screen shows: none of it counts.
   const history = !stale && Array.isArray(editor?.history) ? editor.history : [];
   const versionId = detail?.version?.id ?? item.current_version_id ?? null;
-  const draft = freezeAll({ rev: editor?.rev ?? 0, dirty: !stale && Boolean(editor?.dirty), stale, canUndo: !stale && Boolean(editor?.canUndo), canRedo: !stale && Boolean(editor?.canRedo), history, insertNotes: !stale && Array.isArray(editor?.insertNotes) ? editor.insertNotes : [], finishedVideo: editor?.bakedWarning === true });
+  const draft = freezeAll({ rev: editor?.rev ?? 0, dirty: !stale && Boolean(editor?.dirty), stale, canUndo: !stale && Boolean(editor?.canUndo), canRedo: !stale && Boolean(editor?.canRedo), history, insertNotes: !stale && Array.isArray(editor?.insertNotes) ? editor.insertNotes : [], effectNotes: !stale && Array.isArray(editor?.effectNotes) ? editor.effectNotes : [], finishedVideo: editor?.bakedWarning === true });
   const post = fromDetail({ detail, accounts: raw.accounts ?? null, settings: raw.settings ?? {}, posts: raw.posts ?? [] });
   // Older AI edits stay in the regular history. Use plain Undo to take one back.
   const aiApplied = aiStillIn(history);
@@ -102,7 +102,7 @@ export function screenState(raw) {
 }
 
 /** The next state after a draft answer (a command, undo, redo, reset or the AI pass): the takes and the video stay. */
-export const withDraft = (state, draft) => screenState({ ...state.raw, editor: { ...state.raw.editor, insertNotes: [], bakedWarning: false, ...draft } });
+export const withDraft = (state, draft) => screenState({ ...state.raw, editor: { ...state.raw.editor, insertNotes: [], effectNotes: [], bakedWarning: false, ...draft } });
 
 /** 'warn' when saving a changed draft would take back an OK or stop a scheduled post and he has not confirmed; else 'go'. */
 /** Where Next leads: a changed video always needs a new look (Check); an unchanged one that was already approved goes straight on to Post. */

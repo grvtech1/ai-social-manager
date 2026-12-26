@@ -97,6 +97,76 @@ export function mosaic(rgba, W, H, [x, y, w, h], cell) {
   }
 }
 
+// A box is flat (nothing to hide in it) when this share of its pixels is this close to its middle colour, judged
+// outside the page's own words, and no small tile of it has more than TILE_OFF of other colours (one line of small
+// print in a large plain picture). With less than PICTURE_SEEN of the box outside the words there is nothing to judge by.
+const FLAT_SHARE = 0.995;
+const FLAT_SPREAD = 12;
+const TILE_OFF = 0.05;
+const PICTURE_SEEN = 0.2;
+
+const clip = (W, H, [x, y, w, h]) => ({ x0: clamp(Math.floor(x), 0, W), y0: clamp(Math.floor(y), 0, H), x1: clamp(Math.ceil(x + w), 0, W), y1: clamp(Math.ceil(y + h), 0, H) });
+
+/**
+ * False when the box (pixels) is nearly one colour everywhere outside `words` (boxes, pixels): a video or canvas
+ * behind a headline with no picture in it. Anything else, and a box that is almost all words, counts as a picture.
+ * `tile` = the side of the small tiles, pixels.
+ */
+export function hasPicture(rgba, W, H, box, words, tile) {
+  const { x0, y0, x1, y1 } = clip(W, H, box);
+  const size = (x1 - x0) * (y1 - y0);
+  if (size <= 0) return false;
+  const inWord = new Uint8Array(size);
+  for (const word of words) {
+    const c = clip(W, H, word);
+    const from = Math.max(x0, c.x0) - x0;
+    const to = Math.min(x1, c.x1) - x0;
+    if (to <= from) continue;
+    for (let y = Math.max(y0, c.y0); y < Math.min(y1, c.y1); y += 1) inWord.fill(1, (y - y0) * (x1 - x0) + from, (y - y0) * (x1 - x0) + to);
+  }
+  const counts = [new Uint32Array(256), new Uint32Array(256), new Uint32Array(256)];
+  const each = (fn) => {
+    for (let y = y0, i = 0; y < y1; y += 1) {
+      for (let x = x0; x < x1; x += 1, i += 1) if (!inWord[i]) fn((y * W + x) * 4, x, y);
+    }
+  };
+  let seen = 0;
+  each((o) => { seen += 1; for (let c = 0; c < 3; c += 1) counts[c][rgba[o + c]] += 1; });
+  if (seen < size * PICTURE_SEEN) return true;
+  const middle = counts.map((hist) => { let v = 0; for (let n = hist[0]; n * 2 < seen; n += hist[v]) v += 1; return v; });
+  const across = Math.ceil((x1 - x0) / tile);
+  const tiles = across * Math.ceil((y1 - y0) / tile);
+  const judged = new Uint32Array(tiles);
+  const off = new Uint32Array(tiles);
+  let others = 0;
+  each((o, x, y) => {
+    const t = Math.floor((y - y0) / tile) * across + Math.floor((x - x0) / tile);
+    judged[t] += 1;
+    if (middle.some((m, c) => Math.abs(rgba[o + c] - m) > FLAT_SPREAD)) { off[t] += 1; others += 1; }
+  });
+  // A tile mostly under words has too little left to say anything by itself.
+  return others > seen * (1 - FLAT_SHARE) || off.some((n, t) => judged[t] >= (tile * tile) / 4 && n > judged[t] * TILE_OFF);
+}
+
+/**
+ * After mosaic(rgba, ..., box, cell): every whole block that touches one of `keeps` (boxes, pixels) is put back from
+ * `original`, so a line he marked stays readable with no crumbs of half letters beside it.
+ */
+export function unmosaic(rgba, original, W, H, box, cell, keeps) {
+  const { x0, y0, x1, y1 } = clip(W, H, box);
+  for (const keep of keeps) {
+    const k = clip(W, H, keep);
+    if (k.x1 <= k.x0 || k.y1 <= k.y0) continue;
+    const first = (from, at) => from + Math.max(0, Math.floor((at - from) / cell)) * cell;
+    for (let by = first(y0, k.y0); by < Math.min(y1, k.y1); by += cell) {
+      for (let bx = first(x0, k.x0); bx < Math.min(x1, k.x1); bx += cell) {
+        if (bx + cell <= k.x0 || by + cell <= k.y0) continue;
+        for (let y = by; y < Math.min(y1, by + cell); y += 1) original.copy(rgba, (y * W + bx) * 4, (y * W + bx) * 4, (y * W + Math.min(x1, bx + cell)) * 4);
+      }
+    }
+  }
+}
+
 /** A filled-in form field emptied again (white inside its border). */
 export function cover(rgba, W, H, [x, y, w, h], inset) {
   const x0 = clamp(Math.ceil(x + inset), 0, W);

@@ -58,6 +58,7 @@ function placeOf(video, workerPaused) {
   if (tap && tap.source !== 'render') return postPlace(tap);
   if (tap && stage === 'editing' && !jobs.length) return { tab: 'needs', tone: 'bad', to, note: V.note.stopped, action: V.action.stopped };
   if (stage === 'review') return { tab: 'needs', tone: 'warn', to, note: V.note.review, action: V.action.review };
+  if (video.planWaits && columnOf(stage) === 'scripts' && !jobs.length) return { tab: 'needs', tone: 'warn', to: 'plan', note: V.note.planWaits, action: V.action.planWaits };
   const base = { tab: TAB_OF_COLUMN[columnOf(stage)], tone: '', to, note: V.note[stage], action: V.action[stage] ?? V.action[to] };
   if (base.tab === 'drafts') return { ...base, ...draftPlace(video, stage, workerPaused) };
   if (base.tab === 'making') {

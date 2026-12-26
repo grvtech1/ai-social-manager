@@ -1,15 +1,20 @@
 import { api } from '../../../v2/core/dom.js';
+import { browserStorage } from '../../core/drafts.js';
 import { loadResults } from './results.api.js';
 import { resultsView, ranksView } from './results.view.js';
 import { defaultHookPick, nextHookPick } from './hooks.model.js';
 import { HOOK_KEYS, hookBodyView } from './hooks.view.js';
 import { createAllVideos } from './all.page.js';
+import { createDue } from './due.page.js';
+import { createWhere } from './where.page.js';
+import { createReport } from './report.page.js';
 
 export function mount(view) {
   let active = true;
   let summary;
   let now;
   let allClick = () => false; // the clicks of the list of all videos and its comparison
+  let where; // "Where viewers left" under a video of that list
   let loads = 0; // a number per drawing of the page: an answer meant for an earlier one is dropped
   let pick; // the Hook results choices; undefined until the first click
 
@@ -26,6 +31,23 @@ export function mount(view) {
     }
   }
 
+  // The parts that read for themselves, each in its own place: the numbers that are due, the line under a video, the weekly report.
+  function parts(stamp) {
+    const live = () => active && stamp === loads;
+    const posts = () => summary?.posts ?? [];
+    // Numbers were saved or fetched: the list below shows them too. A read that fails keeps the list as it is.
+    const onSaved = async () => {
+      const state = await loadResults(api);
+      if (!live() || !state.summary) return;
+      summary = state.summary;
+      allClick.update?.(summary.posts);
+      where.redraw();
+    };
+    where = createWhere({ view, posts, api, live });
+    createDue({ slot: view.querySelector('#res-due'), api, live, onSaved, storage: browserStorage() });
+    createReport({ slot: view.querySelector('#res-report'), posts: posts(), api, live });
+  }
+
   async function load(retry = false) {
     view.setAttribute('aria-busy', 'true');
     view.innerHTML = String(resultsView({}));
@@ -39,6 +61,8 @@ export function mount(view) {
     const markup = draw(() => resultsView(state, now));
     if (markup !== null) view.innerHTML = markup;
     view.removeAttribute('aria-busy');
+    where = undefined;
+    if (markup !== null && summary?.posts.length) parts(stamp);
     if (retry) (view.querySelector('[data-retry], [data-lead]') ?? view).focus();
   }
 
@@ -63,7 +87,8 @@ export function mount(view) {
   function click(event) {
     if (event.target.closest('[data-retry]')) return load(true);
     if (event.target.closest('form[data-add] [type="submit"]')) event.preventDefault(); // Save runs in the page: the form never submits itself
-    if (allClick(event.target)) return;
+    if (where?.click(event.target)) return;
+    if (allClick(event.target)) return where?.redraw(); // "Show all" draws the list again: the open line comes back under its row
     const hookChip = event.target.closest('[data-hook]');
     if (hookChip) return hookClick(hookChip);
     const chip = event.target.closest('[data-platform]');

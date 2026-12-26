@@ -38,3 +38,10 @@ test('dmWhyOff: says why nothing can be sent, or nothing when it can', () => {
   assert.match(dmWhyOff({ globalEnabled: true, connected: true, scope: false }), /comments permission/);
   assert.equal(dmWhyOff({ globalEnabled: true, connected: true, scope: true }), null);
 });
+
+test('checkResult: a number of passed-over comments never hides who would get the DM', async () => {
+  const { checkResult } = await import('../public/js/views/dm-rule.js');
+  const out = String(checkResult({ skipped: 2, wouldSend: [{ username: 'demo_viewer', text: 'guide' }] }, 'Not live yet.'));
+  assert.match(out, /1 would get the DM now:[\s\S]*demo_viewer/);
+  assert.match(String(checkResult({ skipped: 'Comment to DM is switched off' }, '')), /switched off/);
+});

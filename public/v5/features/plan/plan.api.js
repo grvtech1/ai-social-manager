@@ -5,10 +5,21 @@ const enc = encodeURIComponent;
 export const planApi = (api) => Object.freeze({
   // The storyboard answer: versionId, points (seconds, flags, page), plan (approval, check of scene 1, what approving starts), video, canWrite, job.
   read: (id) => api('GET', `/api/content/${enc(id)}/storyboard`),
+  // The video itself, for its name and language (the storyboard answer has neither).
+  video: (id) => api('GET', `/api/content/${enc(id)}`),
+  // His word that a captured page shows no private details. The plan cannot be approved before it.
+  looked: (assetId) => api('POST', `/api/assets/${enc(assetId)}/privacy-checked`, {}),
   // Makes the plan (a job; one at a time per video: a second press returns the same job). Answer: the job { id, status }. Laptop only.
-  make: (id) => api('POST', `/api/content/${enc(id)}/storyboard`, {}),
+  make: (id, versionId) => api('POST', `/api/content/${enc(id)}/storyboard`, versionId ? { versionId } : {}),
   // Approves exactly the plan the screen showed: `versionId` is the answer's versionId, and the server refuses an older one (409).
   // Answer: { versionNo | already, queued?, waitingFor? }. Never sent again by itself after a lost reply: read the plan first.
+  // The changes to one scene. Each names the version the screen showed, so a stale screen changes nothing (409).
+  place: (id, sceneId, layout, versionId) => api('PUT', `/api/content/${enc(id)}/storyboard/${enc(sceneId)}/layout`, { layout, versionId }),
+  clip: (id, body) => api('POST', `/api/content/${enc(id)}/clips`, body),
+  page: (id, body) => api('POST', `/api/content/${enc(id)}/clips/page`, body),
+  card: (id, body) => api('POST', `/api/content/${enc(id)}/clips/motion`, body),
+  move: (id, sceneId, dir, versionId) => api('POST', `/api/content/${enc(id)}/points/${enc(sceneId)}/move`, { dir, versionId }),
+  takeOut: (id, sceneId, versionId) => api('DELETE', `/api/content/${enc(id)}/points/${enc(sceneId)}`, { versionId }),
   approve: (id, versionId) => (typeof versionId === 'string' && versionId
     ? api('POST', `/api/content/${enc(id)}/storyboard/approve`, { versionId })
     : Promise.reject(new TypeError('Approve needs the version the screen showed'))),

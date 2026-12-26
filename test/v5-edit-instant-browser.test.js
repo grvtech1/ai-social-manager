@@ -438,7 +438,8 @@ describe('v5 Edit: instant and smooth, in the browser', { skip }, () => {
       await click(`.ln[data-line="${line}"] [data-goline]`);
       await wait('document.querySelector(".tx .edock") !== null');
       const dh = (await box('.tx .edock')).height;
-      assert.ok(dh <= (width <= 640 ? 260 : 200), `${width}: the dock is compact (${Math.round(dh)} px)`);
+      // on a phone the last row has a second line: Add effect (the only way in to effects there)
+      assert.ok(dh <= (width <= 640 ? 310 : 200), `${width}: the dock is compact (${Math.round(dh)} px)`);
       const [ln, dock] = [await box(`.ln[data-line="${line}"]`), await box('.tx .edock')];
       assert.ok(dock && dock.top >= ln.bottom - 1 && dock.top - ln.bottom < 24, `${width}: the dock is right under the chosen sentence`);
       assert.equal(await evalJs('document.querySelectorAll(".tx .edock [data-look]").length'), 5);

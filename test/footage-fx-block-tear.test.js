@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { planFootage } from '../src/footage-fx/index.js';
 import { slideAt } from '../src/footage-fx/blocks/join.js';
+import { ROWS, tearProfile } from '../src/footage-fx/blocks/tear.js';
 import { WORDS, anchor, clip } from './footage-fx-helpers.js';
 import { noBrowser, openPage } from './footage-fx-browser.js';
 
@@ -61,4 +62,18 @@ test('drawn: the old picture at first, both and a paper edge in the middle, the 
   }, part);
   assert.deepEqual([seen.first, seen.last], [true, true]);
   assert.ok(seen.old > 3000 && seen.next > 3000 && seen.paper > 300, JSON.stringify(seen));
+});
+
+test('the torn line is ragged but has no jumps, stays by its line and differs from tear to tear', () => {
+  const line = { top: 0.66, bottom: 0.6, seed: 77 };
+  const bytes = tearProfile(line);
+  assert.equal(bytes.length, ROWS * 4);
+  assert.deepEqual(tearProfile(line), bytes);
+  assert.notDeepEqual(tearProfile({ ...line, seed: 78 }), bytes);
+  const x = Array.from({ length: ROWS }, (_, y) => (bytes[y * 4] * 256 + bytes[y * 4 + 1]) / 16);
+  x.forEach((at, y) => assert.ok(Math.abs(at - (0.66 - 0.06 * (y / ROWS)) * 1080) <= 110, `row ${y} at ${at}`));
+  x.slice(1).forEach((at, y) => assert.ok(Math.abs(at - x[y]) <= 9, `row ${y} jumps ${at - x[y]}`));
+  const wide = Array.from({ length: ROWS }, (_, y) => [bytes[y * 4 + 2] / 3, bytes[y * 4 + 3] / 3]);
+  const mean = (side) => wide.reduce((sum, w) => sum + w[side], 0) / ROWS;
+  assert.ok(mean(0) > 1.8 * mean(1) && mean(1) > 6 && wide.every(([l, r]) => l < 75 && r < 35), `${mean(0)} ${mean(1)}`);
 });

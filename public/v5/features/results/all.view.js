@@ -16,10 +16,12 @@ function videoRow({ contentId, title, publishedAt, platforms }, picked) {
   const closed = !on && picksFull(picked);
   return html`<li class="res-video">
     <div class="res-video-name"><b${lang(title)}>${title}</b><small>${day(publishedAt)}</small></div>
+    ${platforms.youtube ? html`<button type="button" class="res-where-btn" data-where="${contentId}" aria-expanded="false">${R.where.button}<span class="sr"${lang(title)}> ${title}</span></button>` : ''}
     <dl>${PLATFORMS.filter(p => platforms[p]).map(p => html`<div><dt class="res-name res-${p}">${names[p]}</dt>
       <dd>${platforms[p].views === null ? R.reasons.no_number : number(platforms[p].views)}</dd></div>`)}</dl>
     <label class="res-pick"><input type="checkbox" data-pick="${contentId}"${on ? html` checked` : ''}${closed ? html` disabled` : ''}>
-      ${T.pick}<span class="sr"${lang(title)}> ${title}</span></label></li>`;
+      ${T.pick}<span class="sr"${lang(title)}> ${title}</span></label>
+    ${platforms.youtube ? html`<div class="res-where-slot" data-where-slot="${contentId}"></div>` : ''}</li>`;
 }
 
 export function allView(rows, { shown, picked }) {

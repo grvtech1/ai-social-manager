@@ -62,7 +62,7 @@ test('promptView: a labelled textarea and the main button; busy disables it; a m
 
 test('topBarView: brand, a visible search box, the needs chip only when something needs him', () => {
   const none = String(topBarView({ needs: 0 }));
-  assert.match(none, /AI PopUp/);
+  assert.match(none, /<span class="mark" aria-hidden="true">AI<\/span><span class="bw"><span class="sr">AI <\/span>PopUp<\/span>/, 'the logo, and the whole name is heard once');
   assert.deepEqual([...none.matchAll(/<a class="[a-z]+-link" href="(#\/[a-z]+)">([^<]+)<\/a>/g)].map((m) => `${m[1]} ${m[2]}`), ['#/home Home', '#/videos Videos', '#/results Results', '#/settings Settings']);
   assert.match(none, /type="search"/);
   assert.match(none, /Ctrl K/);

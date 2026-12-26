@@ -322,7 +322,7 @@ export function openPagePicker(item, d, scene, done) {
           await api('POST', `/api/assets/${state.asset.id}/privacy-checked`);
         }
         const r = await api('POST', `/api/content/${item.id}/clips/page`, { sceneId: scene.id, assetId: state.asset.id, page, ...(faceFirst ? { show: show() } : {}) });
-        toast(r.waitingFor ? `Saved — waiting for ${r.waitingFor}` : 'Page added — rendering with it now');
+        toast(r.unchanged ? 'Nothing changed' : r.waitingFor ? `Saved — waiting for ${r.waitingFor}` : 'Page added — rendering with it now');
         close();
         await done();
       });

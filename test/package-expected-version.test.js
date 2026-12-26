@@ -81,3 +81,53 @@ test('no expectedVersionId (the v2 callers): saves as before, even over a newer 
   assert.equal(r.status, 200);
   assert.equal(versionCount(db, item.id), 3);
 });
+
+// What the page believed about the OK and the waiting posts (the v5 Post screen sends both): a new version takes the OK back and
+// cancels those posts, so a save from a page that did not know about them is refused and nothing changes.
+function approveAndSchedule({ db, item, v1 }) {
+  db.run("INSERT INTO approvals (id, content_id, version_id, content_hash, decision, reviewer, created_at) VALUES ('apr_1', ?, ?, 'h', 'approved', 'owner', ?)", item.id, v1.id, new Date().toISOString());
+  db.run("UPDATE content_items SET approved_version_id = ?, state = 'scheduled' WHERE id = ?", v1.id, item.id);
+  db.run("INSERT INTO posts (id, content_id, version_id, approval_id, platform, state, mode, created_at, updated_at) VALUES ('pst_1', ?, ?, 'apr_1', 'youtube', 'scheduled', 'publish', datetime('now'), datetime('now'))", item.id, v1.id);
+}
+
+const postState = (db) => db.get("SELECT state FROM posts WHERE id = 'pst_1'").state;
+const okStands = (db) => db.get("SELECT revoked_at FROM approvals WHERE id = 'apr_1'").revoked_at === null;
+
+async function saveBelieving(t, name, belief) {
+  const s = seed(name);
+  approveAndSchedule(s);
+  const put = await serve(t, s.db, s.settings);
+  const r = await put(`/api/content/${s.item.id}/package`, { package: s.withCaption('Naya'), expectedVersionId: s.v1.id, ...belief });
+  return { ...s, status: r.status, body: await r.json() };
+}
+
+for (const [name, belief] of [
+  ['the OK was given after the page was read', { expectedApprovalId: null, expectedWaitingPostIds: [] }],
+  ['a post was set up after the page was read', { expectedApprovalId: 'apr_1', expectedWaitingPostIds: [] }],
+  ['another OK than the page saw', { expectedApprovalId: 'apr_0', expectedWaitingPostIds: ['pst_1'] }],
+  ['a waiting post the page saw is gone', { expectedApprovalId: 'apr_1', expectedWaitingPostIds: ['pst_1', 'pst_2'] }],
+  ['a list that is not a list', { expectedApprovalId: 'apr_1', expectedWaitingPostIds: 'pst_1' }],
+]) {
+  test(`${name}: 409 approval_changed, the OK and the post stay, nothing saved`, async (t) => {
+    const got = await saveBelieving(t, 'pkg-belief-refused', belief);
+    assert.equal(got.status, 409);
+    assert.equal(got.body.error.code, 'approval_changed');
+    assert.equal(got.body.error.message, 'The OK or the waiting posts of this video changed since you opened it. Nothing was saved.');
+    assert.equal(versionCount(got.db, got.item.id), 1);
+    assert.equal(okStands(got.db), true);
+    assert.equal(postState(got.db), 'scheduled');
+  });
+}
+
+test('the page knew the OK and the waiting post: saved, the OK is taken back and the post cancelled', async (t) => {
+  const got = await saveBelieving(t, 'pkg-belief-right', { expectedApprovalId: 'apr_1', expectedWaitingPostIds: ['pst_1'] });
+  assert.equal(got.status, 200, JSON.stringify(got.body.error));
+  assert.equal(okStands(got.db), false);
+  assert.equal(postState(got.db), 'cancelled');
+});
+
+test('a caller that sends no belief (v2) saves as before, also on an approved video', async (t) => {
+  const got = await saveBelieving(t, 'pkg-belief-none', {});
+  assert.equal(got.status, 200, JSON.stringify(got.body.error));
+  assert.equal(postState(got.db), 'cancelled');
+});

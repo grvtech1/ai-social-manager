@@ -15,6 +15,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFile, execFileSync } from 'node:child_process';
 import { z } from 'zod';
+import { renameHeld } from '../core/rename-held.js';
 
 export const PHONE_COOKIE = 'asm_phone';
 const PAIR_MS = 10 * 60_000;
@@ -65,7 +66,7 @@ export function createPhoneAccess({ dataDir, now = () => Date.now() }) {
   const save = () => {
     const tmp = `${file}.${process.pid}.tmp`;
     fs.writeFileSync(tmp, JSON.stringify({ enabled, devices }, null, 1), { mode: 0o600 });
-    fs.renameSync(tmp, file);
+    renameHeld(tmp, file);
   };
   const expired = (d) => Date.parse(d.lastSeenAt) < now() - DEVICE_DAYS * 86400_000;
 

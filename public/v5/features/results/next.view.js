@@ -2,6 +2,7 @@
 import { html } from '../../core/html.js';
 import { STRINGS, fmt } from '../../strings/en.js';
 import { isHinglish } from '../../../v2/features/stats/best-of.js';
+import { COM } from '../../strings/en.comments.js';
 
 const T = STRINGS.results.next;
 const R = STRINGS.results;
@@ -73,5 +74,6 @@ export function nextView(next) {
     <p class="res-why">${reason(next)}</p>
     ${how ? html`<p class="res-sure">${how}</p>` : ''}
     <a class="btn y" href="#/home">${T.start}</a>
+    <a class="link cm-res-link" href="#/comments">${COM.results}</a>
     ${evidence(next)}</section>`;
 }

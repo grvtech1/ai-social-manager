@@ -1,7 +1,7 @@
 // App v5 P1D (PR D4): the selected shot (pure, immutable). The "Show this line as" tiles with their state, estimate, reason
 // and Fix (Paper drawing last, "Pick by hand"), the side buttons, and the arrow keys between shot cards.
 import { STRINGS, fmt } from '../../strings/en.js';
-import { canPickFile, playsRecording, recordingGone, shotOf, threeDSaved } from './board.model.js';
+import { canPickFile, pickOfShot, playsRecording, recordingGone, shotOf, threeDSaved, videoOf } from './board.model.js';
 import { blockedSentence } from './next.model.js';
 
 const M = STRINGS.make;
@@ -37,7 +37,8 @@ function tileOf(state, line, look) {
   const made = shot?.state === 'ready';
   const av = tooLong(line, look.key, state.availability[look.key]) ? LONG_3D : state.availability[look.key];
   const inUse = line.look === look.key;
-  const img = look.key === 'text' ? null : (made && look.key !== 'clip' && shot.previewUrl) || line.samples[look.key] || (inUse ? line.frame.url : null) || look.img;
+  const video = videoOf(shot); // the shot of this line in this look only
+  const img = look.key === 'text' || video ? null : (made && look.key !== 'clip' && shot.previewUrl) || line.samples[look.key] || (inUse ? line.frame.url : null) || look.img;
   return Object.freeze({
     key: look.key,
     label: look.name,
@@ -45,6 +46,7 @@ function tileOf(state, line, look) {
     use: look.use,
     tag: look.tag,
     img,
+    video,
     card: look.key === 'text',
     cardText: line.text,
     inUse,
@@ -220,6 +222,29 @@ export function reuseNote(state, line) {
   if (!state.shotPromotion || !line || (line.look !== '3d' && line.look !== 'riso')) return '';
   if (line.block) return blockedSentence([line]);
   return line.long3d ? R.tooLong : '';
+}
+
+// ---- what made the shot ----
+const DAY = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short' });
+
+function madeSentence({ engine, id, date }, pick) {
+  const W = M.made;
+  const day = date ? DAY.format(new Date(date)) : '';
+  const dated = (head, tail = W.on) => `${head}${day ? fmt(tail, { date: day }) : ''}.`;
+  if (pick) return dated(pick.route === 'stage-range' ? W.yourClip : W.yourDrawing, W.added);
+  if (engine === 'Page') return day ? fmt(W.page, { date: day }) : W.pageNoDate;
+  if (engine === 'AI clip') return dated(id ? fmt(W.model, { model: id }) : W.noModel);
+  return dated(id ? fmt(W.engine, { engine, id }) : fmt(W.engineNoId, { engine }));
+}
+
+/** What made the shot of this line, in one quiet line ('' = nothing made it). What is not known is said as not recorded; a newer engine is information only. */
+export function madeLine(state, line) {
+  const shot = line?.look ? shotOf(state, line.lineId, line.look) : null;
+  if (!shot?.madeWith) return '';
+  const say = madeSentence(shot.madeWith, pickOfShot(shot));
+  if (!shot.madeWith.newer) return say;
+  // A saved full-size shot has no "make it again" of its own here, so he is not asked for one.
+  return `${say} ${line.look === '3d' && shot.saved?.verdict === 'verified' ? M.made.newerSaved : M.made.newer}`;
 }
 
 const MOVES = Object.freeze({ ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 });

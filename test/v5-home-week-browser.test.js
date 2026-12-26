@@ -37,20 +37,31 @@ test('Home: one start when empty, the week on the first screen, a free day goes 
   await page.size(1440);
   await page.go('#/home', HOME);
   await page.wait('document.querySelector("#now-slot + #prompt-slot #topic") !== null');
-  assert.equal(await js('document.querySelectorAll(".hnow button, .rail #topic").length'), 0);
+  assert.equal(await js('document.querySelectorAll(".hnow button, .day #topic").length'), 0);
   assert.equal(await js('document.querySelectorAll("h1").length'), 1);
-  await page.guards(1440);
+  for (const width of [660, 390, 320, 1440]) { await page.size(width); await page.guards(width); }
   await js('document.getElementById("topic").focus(); document.getElementById("topic").value = "Half a topic"');
 
-  // 2. Videos appear: the box goes to the top of the side column with his words and his focus.
+  // 2. The first video appears: the box goes to the first row of the page with his words and his focus. Nothing else needs him, so there is no
+  // pile beside the card: every width still fits, and on a phone the week's heading starts at the left (it once kept the room of the big print).
+  const comeBack = () => js('window.dispatchEvent(new Event("focus")); document.dispatchEvent(new Event("visibilitychange"))');
   for (const p of ['youtube', 'instagram']) saveAccount(db, p, { status: 'connected', scopes: [] });
   const ready = await video(db, 'Ready to post', true);
+  await comeBack();
+  await page.wait('document.querySelector("#day-slot + #prompt-slot") !== null && document.querySelector(".hnow > .hf") !== null', 60_000);
+  assert.deepEqual(await js('[document.activeElement.id, document.getElementById("topic").value]'), ['topic', 'Half a topic']);
+  assert.equal(await js('document.querySelector("#pile-slot").childElementCount'), 0);
+  for (const width of [1181, 1000, 660, 390, 320, 1440]) {
+    await page.size(width);
+    await page.guards(width);
+    if (width < 640) assert.equal(await js('getComputedStyle(document.querySelector(".wk .sec")).paddingLeft'), '0px', `the week's heading at ${width} px`);
+  }
+
+  // More videos: the pile, the lists.
   for (const n of [1, 2, 3, 4]) await video(db, `To check ${n}`, false);
   for (const n of [1, 2, 3]) createContentItem(db, { title: `Script ${n}`, series: 'ai-in-30', pillar: 'tutorial', state: 'scripted' });
   db.close();
-  await js('window.dispatchEvent(new Event("focus")); document.dispatchEvent(new Event("visibilitychange"))');
-  await page.wait('document.querySelector("#rail > #prompt-slot:first-child") !== null', 60_000);
-  assert.deepEqual(await js('[document.activeElement.id, document.getElementById("topic").value]'), ['topic', 'Half a topic']);
+  await comeBack();
 
   // 3. The first screen: the main button, the new video box and the whole week.
   await page.go('#/home', `${HOME} && document.querySelector("#after-slot .queue") !== null`);

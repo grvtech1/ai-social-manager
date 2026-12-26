@@ -4,10 +4,10 @@
 .script-page .le-open { margin-top: 6px; min-height: var(--ctl); }
 .script-page .ln > .say .le-note { margin-top: 6px; font-size: var(--fs-help); color: var(--muted); }
 
-.script-page .le { display: grid; gap: 6px; margin-top: 8px; padding: 10px 12px 12px; border-radius: 12px; background: var(--paper); min-width: 0; }
+.script-page .le { display: grid; gap: 6px; margin-top: 8px; padding: 10px 12px 12px; border-radius: var(--r-ctl); background: var(--paper); min-width: 0; }
 .script-page .le [hidden] { display: none; }
 .script-page .le-label { font-size: var(--fs-help); font-weight: 700; color: var(--ink2); }
-.script-page .le-text { display: block; width: 100%; min-width: 0; min-height: 88px; resize: vertical; padding: 8px 10px; border: 1.5px solid var(--ctl-line); border-radius: 12px; background: var(--card); font-size: var(--fs-body); line-height: 1.5; }
+.script-page .le-text { display: block; width: 100%; min-width: 0; min-height: 88px; resize: vertical; padding: 8px 10px; border: 1.5px solid var(--ctl-line); border-radius: var(--r-ctl); background: var(--card); font-size: var(--fs-body); line-height: 1.5; }
 .script-page .le-text:focus-visible { border-color: var(--ink); outline: 3px solid var(--ink); outline-offset: 2px; }
 .script-page .le-text[readonly], .script-page .le-text[disabled] { background: var(--well); color: var(--muted); }
 .script-page .le-text[disabled] { cursor: not-allowed; }

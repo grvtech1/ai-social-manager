@@ -17,6 +17,8 @@ export function resolveRoute(hash, known) {
  * routes: { name: () => import(...) } whose module exports mount(view, route) -> optional cleanup().
  * Mounts the route for the current hash and again on every hashchange (not when it is the route already shown).
  * A route that cannot open leaves a short message with a Reload button. Returns stop().
+ * A route whose loader has `onePage: true` is one page for all its addresses (#/name, #/name?...): it follows the address itself and is not
+ * mounted again while it is on screen.
  *
  * The leave veto is v2's contract (v2/core/leave-guard.js): the page on screen may register ONE guard, and on every change to another route the
  * router asks it BEFORE it destroys or replaces the page. true: go on. false: stay. A promise: the page is asking him; the old address is put back
@@ -125,8 +127,10 @@ export function createRouter({
     }
     const approved = approvedFor !== null && approvedFor === hash;
     approvedFor = null;
-    const key = JSON.stringify(route);
+    const onePage = Boolean(routes[route.name].onePage);
+    const key = JSON.stringify(onePage ? { name: route.name } : route);
     if (key === shown) {
+      if (onePage && !opening) { shownHash = hash; shownIndex = index(); } // the page on screen moved by itself: that is where a refused move goes back to
       if (opening) { // he went back to the page on screen while another page was still on its way: that opening is cancelled (it has not touched the screen yet)
         turn += 1; // (a question he is being asked keeps its answer: the page that asked it is the page still on screen)
         opening = false;

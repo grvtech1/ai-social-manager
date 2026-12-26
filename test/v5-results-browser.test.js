@@ -11,6 +11,7 @@ import { STRINGS } from '../public/v5/strings/en.js';
 
 const T = STRINGS.results;
 const summaryPath = '/api/analytics/summary';
+const duePath = '/api/analytics/due';
 const link = 'header.top a[href="#/results"]';
 const chips = ['youtube', 'instagram', 'facebook'];
 
@@ -112,7 +113,12 @@ async function fromHome(b, server, width) {
 
 async function checkLayout(b, width, summary) {
   const { js } = b;
-  assert.ok(await js('document.querySelector("[data-lead]").getBoundingClientRect().bottom < innerHeight'), 'the answer is on the first screen');
+  // Posts that wait for their numbers lie on top of the page. On a wide screen the answer is still in sight under that slip; a phone shows
+  // the slip first, with its first box, and the answer follows.
+  await b.wait('!!document.querySelector("#res-due .res-due-sheet")');
+  const inSight = selector => js(`document.querySelector("${selector}").getBoundingClientRect().bottom < innerHeight`);
+  if (width < 600) assert.ok(await inSight('#res-due .res-due-row input'), 'the first box to type in is on the first screen');
+  else assert.ok(await inSight('[data-lead]'), 'the answer is on the first screen');
   assert.equal(await js('document.querySelector(".res-more").open'), false);
   await js('document.querySelector(".res-more").open = true');
   const cards = await js('[...document.querySelectorAll(".res-card")].map(e => [e.checkVisibility(), e.offsetTop, e.querySelectorAll(".res-card-row").length])');
@@ -162,7 +168,8 @@ async function checkRetry(b, server, summary) {
     await checkControls(b);
     await press(send, 'Enter', 13);
     await wait('!!document.querySelector("#res-ranks")');
-    assert.deepEqual(reads.slice(before), [summaryPath, summaryPath]);
+    // Each drawn page also asks which posts wait for numbers (the slip on top); the failed load does not.
+    assert.deepEqual(reads.slice(before), [summaryPath, summaryPath, duePath]);
     assert.equal(await js('document.querySelectorAll(".res-card:first-child .res-card-row").length'), 3);
     assert.equal(await js('document.querySelectorAll(".res-card:first-child .res-few").length'), 1);
     assert.ok(await js('"lead" in document.activeElement.dataset'), 'after a retry the focus is on the answer');
@@ -190,7 +197,8 @@ test('read-only Results from Home on an isolated S1a server', async t => {
       await fromHome(b, server, width);
       await checkLayout(b, width, summary);
       // W3.2 S5: Home's block asks for the numbers once (after its board), then the Results page asks once.
-      assert.deepEqual(b.reads.slice(before), [summaryPath, summaryPath]);
+      // ...and the drawn Results page asks once which posts wait for numbers.
+      assert.deepEqual(b.reads.slice(before), [summaryPath, summaryPath, duePath]);
     });
   }
   await t.test('one retry loads populated topic cards without writes', () => checkRetry(b, server, summary));

@@ -77,7 +77,8 @@ export function windowRequest(db, settings, contentId, { rev, from: hint, length
   const takes = rows.map((t) => ({ id: t.id, path: t.path, sha256: t.sha256, meta: t.meta_json }));
   const from = roundFrom(hint);
   const cards = insertDrawState({ db, settings, version: currentVersion(db, contentId), pkg, clip: null }) !== null;
-  const requestKey = sha256(canonicalJson({ v: WINDOW_PREVIEW_VERSION, from, length, pkg, takes, settings: keySettings(settings), ...(cards ? { cardsV: WINDOW_CARDS_VERSION } : {}), ...footageKey(settings, pkg) }));
+  // With word cuts: never the preview kept before the captions left cut words out. Without them the key is as it was.
+  const requestKey = sha256(canonicalJson({ v: WINDOW_PREVIEW_VERSION, from, length, pkg, takes, settings: keySettings(settings), ...(pkg.takePlan?.wordCuts?.length ? { cutWords: 1 } : {}), ...(cards ? { cardsV: WINDOW_CARDS_VERSION } : {}), ...footageKey(settings, pkg) }));
   return { pkg, takeRows, from, requestKey, cards };
 }
 
@@ -153,6 +154,9 @@ export function windowGeometry(geometry, win) {
   return { segments, speed: geometry.speed ?? 1, shifts: geometry.shifts };
 }
 
+/** Seconds of the opening point gone where this section starts (0 in a later point): the title behind his head then shows only as long as in the full video. */
+export const openingGone = (pkg, mini, win) => (mini.scenes[0]?.id === pkg.scenes[0]?.id ? r3(win.f0 / FPS) : 0);
+
 /** The window clip as the render reads a camera clip joined line by line: its words, point starts, join and cut geometry. */
 function windowAsset(part, mini, file, geometry = null) {
   const words = part.words.filter((w) => w.text.trim()).map((w) => ({ text: w.text.slice(0, 40), start: w.start, end: w.end }));
@@ -195,7 +199,7 @@ function dropRender(db, contentId, row) {
 const leftRows = (db, contentId, since) => db.all("SELECT id, dir FROM renders WHERE content_id = ? AND status IN ('range_previewing', 'range_preview_failed', 'range_preview') AND created_at >= ?", contentId, since);
 
 /** Join the window from the original takes into `out` and render it; returns the finished file (moved into `work`). */
-async function makeWindow({ db, secrets, settings, contentId, takeRows, edit, part, mini, geometry, work, deps, log }) {
+async function makeWindow({ db, secrets, settings, contentId, takeRows, edit, part, mini, openedAt, geometry, work, deps, log }) {
   const out = path.join(work, 'window.mp4');
   const onFiles = (segs) => segs.map((s) => joinPart(takeRows[s.takeId].path, s));
   const levels = Object.fromEntries(Object.values(takeRows).map((t) => [t.path, t.meta?.takeLook?.lufs ?? null]));
@@ -204,7 +208,7 @@ async function makeWindow({ db, secrets, settings, contentId, takeRows, edit, pa
   await deps.join({ segments: onFiles(part.segments), out, preset: previewSettings(settings).hardware.x264Preset, levels, speed: part.speed, match, log });
   const result = await deps.render({
     db, secrets, settings: rangeSettings(settings), contentId, log, force: true, preview: true,
-    sceneRange: { from: 0, to: mini.pkg.scenes.length - 1 }, packageHint: mini.pkg, presenterOverride: windowAsset(part, mini, out, geometry),
+    sceneRange: { from: 0, to: mini.pkg.scenes.length - 1, ...(openedAt > 0 ? { openedAt } : {}) }, packageHint: mini.pkg, presenterOverride: windowAsset(part, mini, out, geometry),
   });
   const row = db.get('SELECT id, dir, video_path FROM renders WHERE id = ?', result?.renderId ?? null);
   if (!row?.video_path || !fs.existsSync(row.video_path)) throw new AppError('render_failed', 'The section preview made no video', { status: 500 });
@@ -240,6 +244,7 @@ export async function renderEditorWindowPreview({ db, secrets, settings, content
   const part = sliceEdit(edit, win);
   const onWindow = windowGeometry(geometry, win);
   const mini = miniPackage(pkg, part, { edit, t0: win.f0 / FPS, cards: cards ? { geometry: onWindow } : null });
+  const openedAt = openingGone(pkg, mini.pkg, win);
   const key = windowKey({ win, part, mini, edit, takeRows, settings, cards });
   const kept = readKept(contentId);
   if (kept?.key === key) {
@@ -252,7 +257,7 @@ export async function renderEditorWindowPreview({ db, secrets, settings, content
   const work = fs.mkdtempSync(path.join(paths.tmp, 'window-preview-'));
   const since = nowIso();
   try {
-    const file = await makeWindow({ db, secrets, settings, contentId, takeRows, edit, part, mini, geometry: onWindow, work, deps: use, log });
+    const file = await makeWindow({ db, secrets, settings, contentId, takeRows, edit, part, mini, openedAt, geometry: onWindow, work, deps: use, log });
     const approximate = approximations(db, settings, pkg, mini);
     log(`section ${win.start}-${win.end} s (${part.segments.length} part(s)) made${approximate.length ? `; may differ from the full render: ${approximate.join(', ')}` : ''}`);
     return answer(keepPreview(contentId, { key, requestKey, from: win.start, to: win.end, seconds: win.seconds, approximate, file }), false);

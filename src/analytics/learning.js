@@ -272,6 +272,23 @@ export function dashboardSummary(db, settings) {
   };
 }
 
+// The weekly report is read by the owner, so it is written in simple words.
+const PLATFORM_NAMES = Object.freeze({ youtube: 'YouTube', instagram: 'Instagram', facebook: 'Facebook' });
+const ACCOUNT_WORDS = Object.freeze({ connected: 'connected', disconnected: 'not connected' });
+const platformName = (platform) => PLATFORM_NAMES[platform] ?? platform;
+
+function seriesOf(group) {
+  const [platform, ...rest] = group.split(' · ');
+  const series = rest.join(' · ');
+  const named = series !== '—';
+  return { platform: platformName(platform), series: named ? series : 'videos with no series', named };
+}
+
+function watchedLine({ group, n, median: share }, how) {
+  const { platform, series } = seriesOf(group);
+  return `On ${platform}, people watched ${how} of ${series}: ${Math.round(share) || 'less than 1'}% of the video on average, ${n} posts, after 3 days.`;
+}
+
 export function weeklyReport(db, settings, now = new Date()) {
   const tz = settings.publishing.timezone;
   const end = localDate(now, tz);
@@ -283,47 +300,53 @@ export function weeklyReport(db, settings, now = new Date()) {
   const failedJobs = db.all("SELECT type, last_error FROM jobs WHERE status = 'failed' AND updated_at >= ? ORDER BY updated_at DESC LIMIT 10", new Date(now.getTime() - 7 * 86400_000).toISOString());
   const accounts = db.all('SELECT platform, status, last_error FROM accounts');
   const nextWeek = db.all("SELECT date, title, series, pillar, experiment_json FROM calendar_slots WHERE date BETWEEN ? AND ? ORDER BY date", addDaysToDateStr(end, 1), addDaysToDateStr(end, 7));
-  const bigSeries = summary.bySeries.filter((g) => g.n >= 3);
+  // A share of 0 is a platform that has not counted yet: no reading is not zero.
+  const watched = summary.posts.filter((p) => p.calc.avg_view_pct > 0);
+  const bigSeries = groupMedians(watched, 'series', 'avg_view_pct').filter((g) => g.n >= 3);
 
   const working = [];
   const improve = [];
   const actions = [];
   let strength = 'insufficient';
   if (!withData.length) {
-    working.push('No published posts with metrics this week, so there is no performance evidence yet — this report only covers production and operations.');
+    working.push('No video posted this week has numbers from after 3 days yet, so this report cannot say what worked. It only covers what was made and what went wrong.');
   } else if (bigSeries.length >= 2) {
     strength = 'weak';
-    working.push(`Highest median avg % viewed (72 h): ${bigSeries[0].group} at ${bigSeries[0].median.toFixed(1)}% across ${bigSeries[0].n} posts.`);
-    improve.push(`Lowest: ${bigSeries.at(-1).group} at ${bigSeries.at(-1).median.toFixed(1)}% across ${bigSeries.at(-1).n} posts.`);
-    actions.push(`Make one more ${bigSeries[0].group.split(' · ')[1]} video next week and re-check — a lead from ${bigSeries[0].n} posts is not a rule.`);
+    working.push(watchedLine(bigSeries[0], 'the most'));
+    improve.push(watchedLine(bigSeries.at(-1), 'the least'));
+    const best = seriesOf(bigSeries[0].group);
+    if (best.named) actions.push(`Make one more ${best.series} video next week and look again: ${bigSeries[0].n} posts are a hint, not a rule.`);
   } else {
-    working.push(`${withData.length} post(s) have early metrics; too few per series to compare fairly (need ≥ 3 each).`);
+    const counted = withData.length === 1 ? '1 post has' : `${withData.length} posts have`;
+    working.push(`${counted} numbers so far. That is not enough to compare: two kinds need at least 3 posts each with watch time.`);
   }
   for (const e of summary.experiments.filter((x) => x.result)) {
-    for (const [pl, r] of Object.entries(e.result.platforms ?? {})) working.push(`Experiment "${e.name}" (${pl}): ${r.verdict.text}`);
+    for (const [pl, r] of Object.entries(e.result.platforms ?? {})) working.push(`Your test "${e.name}" on ${platformName(pl)}: ${r.verdict.text}`);
   }
-  if (planned && weekPosts.length < planned) improve.push(`Published ${weekPosts.length} of ${planned} planned slots.`);
+  if (planned && weekPosts.length < planned) improve.push(`${weekPosts.length} of ${planned} planned posts went out.`);
   const demoNeeded = db.get("SELECT COUNT(*) AS n FROM calendar_slots WHERE date BETWEEN ? AND ? AND assets_needed LIKE 'Real screen recording%'", addDaysToDateStr(end, 1), addDaysToDateStr(end, 7)).n;
-  if (demoNeeded) actions.push(`Record ${demoNeeded} screen demonstration(s) needed next week before their dates (see Calendar).`);
-  if (accounts.some((a) => a.status !== 'connected') || !accounts.length) actions.push('Connect YouTube and Instagram (or import metrics by CSV) so next week\'s report has real performance data.');
-  if (summary.audienceQuestions.length) actions.push(`Answer the top audience question in a video: "${summary.audienceQuestions[0].text.slice(0, 90)}".`);
-  if (actions.length < 3) actions.push('Keep one variable per week: run this week\'s planned experiment as scheduled and avoid changing other things.');
-  if (actions.length < 3) actions.push('Review the two lowest-scoring calendar slots and swap them for higher-scoring research topics.');
+  if (demoNeeded) actions.push(`Screen recordings needed next week: ${demoNeeded}. Record them before their dates (see the calendar).`);
+  if (accounts.some((a) => a.status !== 'connected') || !accounts.length) actions.push('Connect YouTube and Instagram, or add their numbers from a file, so next week\'s report has real numbers.');
+  if (summary.audienceQuestions.length) actions.push(`Answer this question from a viewer in a video: "${summary.audienceQuestions[0].text.slice(0, 90)}".`);
+  if (actions.length < 3) actions.push('Change only one thing a week: run the test you planned and leave the rest as it is.');
+  if (actions.length < 3) actions.push('Look at the two weakest ideas in the calendar and swap them for stronger ones.');
 
   const spend = summary.costs;
   const lines = [
     `# Weekly report — ${start} to ${end}`,
     '',
-    `Evidence strength: **${strength}**. ${strength === 'insufficient' ? 'Do not change strategy based on this week alone.' : 'Leads only — re-test before adopting.'}`,
+    strength === 'insufficient' ? 'How sure this is: **not enough yet**. Do not change your plan because of this week alone.'
+      : 'How sure this is: **a little**. These are hints, so try them again before you rely on them.',
     '',
     '## What appears to be working', ...working.map((w) => `- ${w}`),
-    '', '## What needs improvement', ...(improve.length ? improve.map((w) => `- ${w}`) : ['- Nothing stands out with the current evidence.']),
+    '', '## What needs improvement', ...(improve.length ? improve.map((w) => `- ${w}`) : ['- Nothing stands out yet.']),
     '', '## Three recommended actions', ...actions.slice(0, 3).map((a, i) => `${i + 1}. ${a}`),
-    '', '## Next week\'s plan', ...(nextWeek.length ? nextWeek.map((s) => `- ${s.date} · ${s.series ?? s.pillar} · ${s.title}${s.experiment_json ? ` (experiment: ${parseJson(s.experiment_json).variable} = ${parseJson(s.experiment_json).variant})` : ''}`) : ['- Calendar is empty — generate it in Calendar.']),
+    '', '## Next week\'s plan', ...(nextWeek.length ? nextWeek.map((s) => `- ${s.date} · ${s.series ?? s.pillar} · ${s.title}${s.experiment_json ? ` (test: ${parseJson(s.experiment_json).variable} is ${parseJson(s.experiment_json).variant})` : ''}`) : ['- Nothing is planned yet. Add it in the calendar.']),
     '', '## Costs, errors and integrations',
-    `- Spend: $${spend.today.toFixed(3)} today, $${spend.thisMonth.toFixed(2)} this month (limits $${settings.budget.dailyUsd}/day, $${settings.budget.monthlyUsd}/month).`,
-    `- Failed jobs (7 days): ${failedJobs.length}${failedJobs.length ? ` — e.g. ${failedJobs[0].type}: ${String(failedJobs[0].last_error).slice(0, 120)}` : ''}.`,
-    ...(accounts.length ? accounts.map((a) => `- ${a.platform}: ${a.status}${a.last_error ? ` (${a.last_error})` : ''}`) : ['- No platform accounts connected (export-only operation).']),
+    `- Money spent: $${spend.today.toFixed(3)} today and $${spend.thisMonth.toFixed(2)} this month. Your limits: $${settings.budget.dailyUsd} a day, $${settings.budget.monthlyUsd} a month.`,
+    `- Things that failed in the last 7 days: ${failedJobs.length}${failedJobs.length ? `. For example, ${failedJobs[0].type}: ${String(failedJobs[0].last_error).slice(0, 120)}` : ''}.`,
+    ...(accounts.length ? accounts.map((a) => `- ${platformName(a.platform)}: ${ACCOUNT_WORDS[a.status] ?? a.status}${a.last_error ? ` (${a.last_error})` : ''}`)
+      : ['- No account is connected. Videos can only be saved to this computer.']),
   ];
   const id = newId('rep');
   db.run('INSERT INTO reports (id, kind, period_start, period_end, body_md, data_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)', id, 'weekly', start, end, lines.join('\n'), JSON.stringify({ strength, posts: weekPosts.length, withData: withData.length }), nowIso());

@@ -1,0 +1,100 @@
+/* Your takes (#/takes/<id>): a contact sheet on the desk. One sheet of paper, a strip of film for each take, pencil ticks for
+   what the video uses, a red grease-pencil stroke for what is left out. Every selector starts with .tk-. No style attributes. */
+.tk-page { max-width: 1160px; margin: 0 auto; padding: 0 28px 48px; }
+.tk-page ol, .tk-page ul { list-style: none; }
+
+.tk-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 18px; padding: 2px 0 14px; }
+.tk-title h1 { font-size: 30px; font-weight: 900; letter-spacing: -.03em; line-height: 1.05; }
+.tk-video { font-family: Serif, Georgia, serif; font-style: italic; font-size: 24px; line-height: 1.2; color: var(--ink); overflow-wrap: anywhere; }
+.tk-intro { flex-basis: 100%; max-width: 70ch; color: var(--ink2); }
+
+.tk-ways { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; margin-bottom: 14px; }
+
+/* what needs him or is happening: a paper slip each */
+.tk-slip { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; max-width: 860px; margin-bottom: 12px; padding: 10px 14px; background: var(--card); box-shadow: var(--sh-flat); border-left: 4px solid var(--teal); }
+.tk-slip p { flex: 1 1 320px; max-width: 74ch; }
+.tk-slip.old { border-left-color: var(--warn-ink); background: var(--warn-soft); }
+.tk-slip.bad { border-left-color: var(--red); }
+.tk-slip .tk-ask { flex: 1 0 100%; }
+
+.tk-said-line { width: fit-content; max-width: 70ch; margin: 6px 0 10px; padding: 7px 12px; background: var(--card); box-shadow: var(--sh-flat); border-left: 4px solid var(--green); font-weight: 700; }
+.tk-said-line.bad { border-left-color: var(--red); }
+
+/* a question before anything changes or is lost */
+.tk-ask { margin: 10px 0; padding: 12px 14px; background: var(--card); border: 2px solid var(--ink); border-radius: var(--r); box-shadow: var(--sh-flat); }
+.tk-ask p { max-width: 68ch; }
+.tk-ask p b { display: block; margin-top: 4px; }
+.tk-ask .acts, .tk-markbar .acts { display: flex; flex-wrap: wrap; gap: 10px 14px; margin-top: 10px; }
+
+/* the contact sheet, taped to the desk at its two top corners */
+.tk-sheet { position: relative; margin-top: 30px; padding: 10px 26px; background: var(--card); box-shadow: var(--sh); border-radius: var(--r); }
+.tk-sheet::before, .tk-sheet::after { content: ''; position: absolute; top: -12px; width: 96px; height: 26px; background: rgba(236,219,150,.82); box-shadow: 0 1px 2px rgba(60,42,14,.25); }
+.tk-sheet::before { left: -26px; transform: rotate(-38deg); }
+.tk-sheet::after { right: -26px; transform: rotate(38deg); }
+.tk-sheet > li + li { border-top: 1.5px dashed var(--dash-soft); }
+
+.tk-strip { display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-areas: 'head head' 'film body' 'open open'; column-gap: 24px; row-gap: 8px; padding: 18px 0; }
+.tk-head { grid-area: head; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; }
+.tk-head h3 { font-size: 22px; font-weight: 900; letter-spacing: -.02em; }
+.tk-strip.out .tk-head h3 { text-decoration: line-through; text-decoration-color: var(--red); text-decoration-thickness: 3px; }
+.tk-when { font-size: var(--fs-help); color: var(--muted); }
+.tk-state { font-size: var(--fs-help); font-weight: 700; color: var(--ink2); }
+.tk-state.ready { color: var(--green); }
+.tk-state.failed { color: var(--red); }
+.tk-state.hearing, .tk-state.queued { color: var(--link); }
+
+/* a strip of film: warm grey stock with its row of holes above and below */
+.tk-film { grid-area: film; position: relative; align-self: start; display: flex; gap: 6px; max-width: 100%; overflow-x: auto; padding: 5px 10px; background: var(--well); border-top: 7px dotted var(--dash); border-bottom: 7px dotted var(--dash); }
+.tk-film img { flex: 0 0 auto; width: 54px; height: 96px; object-fit: cover; background: var(--paper); }
+.tk-noframes { grid-area: film; align-self: start; width: 374px; max-width: 100%; padding: 36px 16px; background: var(--well); border-top: 7px dotted var(--dash); border-bottom: 7px dotted var(--dash); text-align: center; font-size: var(--fs-help); color: var(--ink2); }
+.tk-strip.out .tk-film img { opacity: .45; }
+.tk-strip.out .tk-film::after { content: ''; position: absolute; left: 6px; right: 6px; top: 50%; border-top: 5px solid var(--red); border-radius: 3px; transform: rotate(-6deg); }
+
+.tk-body { grid-area: body; min-width: 0; }
+.tk-use { display: flex; align-items: flex-start; gap: 7px; font-weight: 700; }
+.tk-use.none { font-weight: 400; color: var(--muted); }
+.tk-use.out { color: var(--red); }
+.tk-tick { flex: 0 0 auto; width: 24px; height: 20px; fill: none; stroke: var(--ink2); stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+.tk-facts { margin-top: 4px; color: var(--ink2); }
+.tk-why { margin-top: 4px; color: var(--red); overflow-wrap: anywhere; }
+.tk-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 10px; }
+.tk-remove { min-height: var(--ctl); margin-left: auto; color: var(--red); }
+.tk-note { margin-top: 6px; max-width: 68ch; font-size: var(--fs-help); color: var(--muted); }
+
+/* the open strip: the player, his words, what is not used */
+.tk-open { grid-area: open; display: grid; grid-template-columns: 252px minmax(0, 1fr); gap: 24px; align-items: start; margin-top: 8px; }
+.tk-player video { display: block; width: 100%; aspect-ratio: 9 / 16; object-fit: cover; background: var(--well); padding: 8px; box-shadow: var(--sh); }
+.tk-said h4, .tk-parts h4 { font-size: var(--fs-body); font-weight: 900; }
+.tk-hint { margin: 2px 0 8px; font-size: var(--fs-help); color: var(--muted); }
+.tk-words { max-height: 340px; overflow-y: auto; padding: 8px 10px; border-left: 2px solid var(--dash-soft); line-height: 2.1; }
+.tk-word { display: inline-block; min-height: 32px; min-width: 20px; padding: 0 3px; border-radius: var(--r); text-align: center; }
+.tk-word:hover { background: var(--well); }
+.tk-word.now { background: var(--yellow); }
+.tk-word.picked { background: rgba(59, 99, 255, .2); outline: 2px solid var(--blue); outline-offset: -2px; }
+.tk-word.struck, .tk-parts .struck { color: var(--red); text-decoration: line-through; text-decoration-thickness: 2px; }
+.tk-word.struck { background: var(--red-bg); }
+.tk-said > .btn { margin-top: 10px; }
+.tk-markbar { margin-top: 10px; padding: 10px 12px; background: var(--warn-soft); box-shadow: var(--sh-flat); }
+.tk-markbar .btn { margin-top: 0; }
+.tk-markbar > .btn { margin-top: 8px; }
+.tk-parts { margin-top: 16px; }
+.tk-parts li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 14px; padding: 6px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+
+.tk-empty { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; max-width: 720px; padding: 20px; background: var(--card); box-shadow: var(--sh); }
+
+@media (max-width: 760px) {
+  .tk-page { padding: 0 14px 40px; }
+  .tk-title h1 { font-size: 25px; }
+  .tk-video { font-size: 21px; }
+  .tk-sheet { padding: 6px 12px; }
+  .tk-sheet::before, .tk-sheet::after { top: -16px; width: 60px; height: 20px; }
+  .tk-sheet::before { left: -8px; }
+  .tk-sheet::after { right: -8px; }
+  .tk-strip { grid-template-columns: minmax(0, 1fr); grid-template-areas: 'head' 'film' 'body' 'open'; }
+  .tk-film, .tk-noframes { width: 100%; }
+  .tk-open { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .tk-player { width: min(240px, 100%); margin: 0 auto; }
+  .tk-word { min-height: 44px; min-width: 32px; }
+  .tk-words { max-height: 360px; line-height: 2.8; }
+  .tk-remove { margin-left: 0; }
+}

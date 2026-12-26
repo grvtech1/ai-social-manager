@@ -13,6 +13,7 @@ import { presenterMode } from '../content/presenter.js';
 import { voiceFor, STORED_NARRATION_ENGINES } from '../media/voice-engines.js';
 import { isNetworkPath } from '../core/safe-paths.js';
 import { ensureScreenAnalysis, screenSourcePath } from '../media/screen-analyze.js';
+import { withMarkedLines } from '../content/caption-words.js';
 
 export const BUNDLE_FORMAT = 1;
 export const BUNDLE_FILE = 'bundle.asmjob'; // not a known archive extension, so Kaggle keeps it as one file
@@ -105,12 +106,19 @@ export function versionForCloud(version) {
 /** A video's row as the cloud render gets it: without the reason for its state (it can repeat a chat change's note). */
 export const itemForCloud = (item) => ({ ...item, state_reason: null });
 
+/** Where each line landed; with a word he cut in any of them, also each sentence and which of its words are not shown. */
+function linesForCloud(lines) {
+  const cut = lines.some((l) => l.unsaid?.length > 0);
+  return lines.map(({ id, sceneId, start, end, text, unsaid }) => ({ id, sceneId, start, end, ...(cut ? { text, unsaid: unsaid ?? [] } : {}) }));
+}
+
 /**
  * An asset's notes as the cloud render gets them: without his face through a take (`takeFace`) or
  * the names of the takes a joined clip was evened out against (`joinedFrom.matched`). The joins
  * themselves stay: the render's punch-in changes on them. A clip joined line by line keeps only what
  * the render reads (where the picture cuts, where each line landed, his pace): never the words the
- * edit cut out of his takes (a slip, an aside), which are not in the video.
+ * edit cut out of his takes (a slip, an aside), which are not in the video. Where he cut single words, the lines
+ * also keep their script sentence and which of its words are not shown (both already in the script he ships).
  */
 export function metaForCloud(metaJson) {
   if (metaJson == null) return metaJson;
@@ -118,7 +126,7 @@ export function metaForCloud(metaJson) {
   if (meta.joinedFrom) {
     const { matched: _m, ...joined } = meta.joinedFrom;
     meta.joinedFrom = joined.engine === 'lines'
-      ? { madeAt: joined.madeAt, engine: joined.engine, tight: joined.tight, speed: joined.speed, segments: joined.segments, cuts: joined.cuts, lines: (joined.lines ?? []).map(({ id, sceneId, start, end }) => ({ id, sceneId, start, end })) }
+      ? { madeAt: joined.madeAt, engine: joined.engine, tight: joined.tight, speed: joined.speed, segments: joined.segments, cuts: joined.cuts, lines: linesForCloud(joined.lines ?? []) }
       : joined;
   }
   // (c) Screen meta: keep only the fields the cloud render needs; strip labels, blurs, keep and paths.
@@ -180,7 +188,10 @@ export async function buildCloudBundle({ db, settings, contentIds, dir, batchId 
     const version = item.current_version_id ? db.get('SELECT * FROM content_versions WHERE id = ?', item.current_version_id) : null;
     if (!version) throw conflict(`"${item.title}" has no script to render yet`);
     const assets = [];
-    for (const row of renderAssets(db, settings, contentId, JSON.parse(version.package_json))) {
+    const pkg = JSON.parse(version.package_json);
+    // What he cut is worked out here: the take plan it needs stays on this PC.
+    const forCloud = (metaJson) => metaForCloud(withMarkedLines(db, pkg, metaJson));
+    for (const row of renderAssets(db, settings, contentId, pkg)) {
       // A screen recording is scanned here, on this PC, before anything is packed: it ships as its clean copy
       // (private details blurred, a filmed screen steadied), so what was hidden never leaves the laptop.
       // A file path from the database (a restored backup can bring any value) that names another computer is refused
@@ -193,7 +204,7 @@ export async function buildCloudBundle({ db, settings, contentIds, dir, batchId 
       const name = `files/${a.id}${ext}`;
       if (!entries.some((e) => e.name === name)) entries.push({ name, file: a.path });
       // Your original file names stay here; the import puts them back into the render's records.
-      assets.push({ ...a, path: name, original_name: `${a.id}${ext}`, meta_json: cleanPacked ? metaForCloud(a.meta_json) : withoutCleanCopy(metaForCloud(a.meta_json)) });
+      assets.push({ ...a, path: name, original_name: `${a.id}${ext}`, meta_json: cleanPacked ? forCloud(a.meta_json) : withoutCleanCopy(forCloud(a.meta_json)) });
     }
     jobs.push({ contentId, versionId: version.id, item: itemForCloud(item), version: versionForCloud(version), assets });
   }

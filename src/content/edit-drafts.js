@@ -37,13 +37,14 @@ function cardNotes(db, row, project, version) {
   return notes.length ? { insertNotes: notes } : {};
 }
 
-/** The reasons the last finished render of this version filed, for the effects the draft still holds as they were. */
+/** What decides whether an effect fits: every effect, the points with their pictures, and the words that are kept. */
+const effectCauses = (pkg) => canonicalJson([effectsOf(pkg), pkg.scenes ?? [], pkg.takePlan ?? null]);
+
+/** The reasons the last finished render of this version filed, while what they came from is unchanged. */
 function renderedEffectNotes(db, pkg, version) {
-  if (!db || !version || !effectsOf(pkg).length) return [];
+  if (!db || !version || !effectsOf(pkg).length || effectCauses(pkg) !== effectCauses(version.package)) return [];
   const row = db.get("SELECT timings_json FROM renders WHERE version_id = ? AND status = 'succeeded' ORDER BY created_at DESC, rowid DESC LIMIT 1", version.id);
-  const was = new Map(effectsOf(version.package).map((e) => [e.id, canonicalJson(e)]));
-  const same = new Set(effectsOf(pkg).filter((e) => was.get(e.id) === canonicalJson(e)).map((e) => e.id));
-  return (parseJson(row?.timings_json, {}).footageNotes ?? []).filter((n) => same.has(n.id));
+  return parseJson(row?.timings_json, {}).footageNotes ?? [];
 }
 
 /**

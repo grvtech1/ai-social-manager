@@ -13,6 +13,7 @@ import { animatedStop, chosenVoice, startSteps, startStop, voiceChoices, voiceQu
 const V = S.voice;
 const A = S.animated;
 const checkLink = (id) => html`<a class="btn sm" href="#/review/${encodeURIComponent(id)}">${S.steps.look}</a>`;
+const planLink = (id) => html`<a class="btn sm" href="#/plan/${encodeURIComponent(id)}">${S.steps.seePlan}</a>`;
 const scriptLink = (id) => html`<a class="btn sm" href="#/script/${encodeURIComponent(id)}">${S.script}</a>`;
 const lineOf = (text) => html`<p class="ms-line">${linked(text)}</p>`;
 
@@ -24,7 +25,7 @@ function stepsView(steps, { id, stopping, stopError }) {
   const rows = steps.rows.map((r) => html`<li class="ms-stage s-${r.state}"><b>${r.name}</b><span>${r.word}</span></li>`);
   const note = { plan: S.steps.planWaits, failed: S.steps.failed }[steps.note];
   const stop = steps.run ? html`<button type="button" class="btn sm" data-start="stop"${offAttr(false, stopping)}>${stopping ? S.steps.stopping : S.steps.stop}</button>` : '';
-  return html`<div class="ms-steps"><h4>${S.steps.title}</h4><ol>${rows}</ol>${note ? lineOf(note) : ''}${steps.note === 'review' ? checkLink(id) : ''}${stop}${stopError ? html`<p class="ms-line bad" role="alert">${S.steps.stopFailed}</p>` : ''}</div>`;
+  return html`<div class="ms-steps"><h4>${S.steps.title}</h4><ol>${rows}</ol>${note ? lineOf(note) : ''}${steps.note === 'plan' ? planLink(id) : ''}${steps.note === 'review' ? checkLink(id) : ''}${stop}${stopError ? html`<p class="ms-line bad" role="alert">${S.steps.stopFailed}</p>` : ''}</div>`;
 }
 
 function voiceView(ui, state) {

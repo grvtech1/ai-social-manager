@@ -87,7 +87,7 @@ function printedOf(tracks, startFrame, frames, colours) {
     until: t.until - startFrame,
     // a loop is drawn from his first word on; a line grows word by word
     ...(t.shape === 'circle'
-      ? { ring: ringOf(t.boxes, t.seed), at: t.words[0].start - startFrame }
+      ? { ring: ringOf(t.boxes, t.seed, t.on), at: t.words[0].start - startFrame }
       : { stroke: t.stroke, segments: markSegments({ boxes: t.boxes, words: t.words, startFrame, step: t.step, stroke: t.stroke, end: Math.min(frames, t.until - startFrame) }) }),
   }));
   const stamps = tracks.filter((t) => t.place === 'stamp').map(({ place: _place, at, colour, ...rest }) => ({ ...rest, at: at - startFrame, colour: colours[colour] }));

@@ -44,7 +44,7 @@ test('a paid voice names its credits on the choice, in the question and on the b
   assert.equal(voiceQuestion(paid, { ...OPTIONS, elevenlabsCredits: null }).lines[0], S.voice.leftUnknown);
   const free = voiceQuestion(chosenVoice(voiceChoices(OPTIONS)), OPTIONS);
   assert.doesNotMatch(JSON.stringify(free), /credit|paid/i);
-  assert.match(free.lines.join(' '), /the older app/, 'he knows about the picture plan before he starts');
+  assert.match(free.lines.join(' '), /picture plan waits for your OK/, 'he knows about the picture plan before he starts');
 });
 
 test('a paid voice that needs more credits than he has cannot be started', () => {
@@ -206,7 +206,8 @@ test('while a step is moving it looks again every 15 s and stops when nothing mo
   s.now.options = { ...OPTIONS, status: steps('done', 'done', 'needs-review', 'skipped') };
   wait.fn();
   await s.settle();
-  assert.ok(text(s.html()).includes('approve it in the older app'));
+  assert.ok(text(s.html()).includes('The picture plan waits for your OK.'));
+  assert.match(String(s.html()), /href="#\/plan\/[^"]+"[^>]*>See the picture plan</);
   assert.equal(s.log.timers.filter(Boolean).filter((x) => x !== wait).length, 0, 'nothing moves: no next look');
   s.flow.dispose();
 });

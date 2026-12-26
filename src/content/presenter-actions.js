@@ -3,9 +3,9 @@
 // is waiting for one of your recordings, in which case it waits instead of failing.
 import { addVersion, currentVersion, getItem } from './store.js';
 import { assertNotFinished, finishedReelOf } from './finished-reel.js';
-import { PLAN_WAIT, planHeld } from './plan-approval.js';
+import { PLAN_WAIT, planHash, planHeld } from './plan-approval.js';
 import { applyPresenter, presenterMode, setBroll, withDisclosures } from './presenter.js';
-import { PRESENTER_MODES, BROLL_KINDS, LOOK_LABELS, LOOK_NAMES, SPLIT_ORDERS, STUDIO_GRADE_NAMES, motionSchema, pageBrollSchema, validatePackage } from './package-schema.js';
+import { PRESENTER_MODES, BROLL_KINDS, LOOK_LABELS, LOOK_NAMES, SPLIT_ORDERS, STUDIO_GRADE_NAMES, motionSchema, pageBrollSchema, validatePackage, STORY_KINDS } from './package-schema.js';
 import { voiceFor } from '../media/voice-engines.js';
 import { findPhrase } from '../media/page-text.js';
 import { findTarget } from '../media/page-typing.js';
@@ -211,7 +211,8 @@ export function setSceneClip(db, settings, contentId, { sceneId, kind, assetId =
   const withClip = setBroll(pkg, sceneId, { kind, assetId, ...(kind === 'ai' && prompt ? { prompt } : {}) });
   // Realistic AI video is labelled on screen (render) and on both platforms (these flags).
   const next = withDisclosures(withClip, { stockFootage: stockCredit(db, withClip), syntheticVideo: usesAiClips(withClip) });
-  return saveAndRender(db, settings, contentId, next, `Scene ${pkg.scenes.indexOf(scene) + 1}: ${kind === 'ai' ? 'AI' : kind} clip`);
+  if (samePlan(pkg, next)) return { unchanged: true };
+  return saveAndRender(db, settings, contentId, markOwn(next, sceneId, kind), `Scene ${pkg.scenes.indexOf(scene) + 1}: ${kind === 'ai' ? 'AI' : kind} clip`);
 }
 
 /**
@@ -241,7 +242,8 @@ export function setScenePage(db, settings, contentId, { sceneId, assetId, page, 
   const next = withDisclosures(withClip, { stockFootage: stockCredit(db, withClip), syntheticVideo: usesAiClips(withClip) });
   const checked = validatePackage(next);
   if (!checked.ok) throw invalid(`The page clip does not fit this point: ${checked.issues.map((i) => i.message).join('; ')}`);
-  const saved = saveAndRender(db, settings, contentId, next, `Scene ${pkg.scenes.indexOf(scene) + 1}: real web page`);
+  if (samePlan(pkg, next)) return { unchanged: true };
+  const saved = saveAndRender(db, settings, contentId, markOwn(next, sceneId, 'page'), `Scene ${pkg.scenes.indexOf(scene) + 1}: real web page`);
   noteChange(db, contentId, pkg, sceneId, 'page', show);
   return saved;
 }
@@ -250,6 +252,17 @@ export function setScenePage(db, settings, contentId, { sceneId, assetId, page, 
 export function noteChange(db, contentId, pkg, sceneId, to, show) {
   const sb = pkg.storyboard?.scenes.find((s) => s.sceneId === sceneId);
   if (sb) recordDecision(db, contentId, 'storyboard.change', { from: sb.kind, was: pointKind(pkg.scenes.find((s) => s.id === sceneId)), to, show, by: sb.by });
+}
+
+/** A press that leaves an AI-voice video's plan exactly as it is changes nothing: no version, no render, the approval stands. */
+export const samePlan = (before, after) => Boolean(before.fullAi) && planHash(before) === planHash(after);
+
+/** The storyboard with this scene recorded as his choice, so that making the plan again keeps it. */
+function markOwn(pkg, sceneId, kind) {
+  if (!pkg.storyboard) return pkg;
+  const story = STORY_KINDS.includes(kind) ? kind : 'face'; // a clip, a recording or the scene card has no kind of its own there
+  const scenes = pkg.storyboard.scenes.map((s) => (s.sceneId === sceneId ? { ...s, kind: story, by: 'owner', why: 'Changed by you.', notes: [] } : s));
+  return { ...pkg, storyboard: { ...pkg.storyboard, scenes } };
 }
 
 /** Where a point's clip plays in a face-first video: 'full' (a cutaway over your face) or 'half' (you on top). */
@@ -280,7 +293,8 @@ export function setSceneMotion(db, settings, contentId, { sceneId, motion, show 
   const next = withDisclosures(withClip, { stockFootage: stockCredit(db, withClip), syntheticVideo: usesAiClips(withClip) });
   const checked = validatePackage(next);
   if (!checked.ok) throw invalid(`The motion card does not fit this point: ${checked.issues.map((i) => i.message).join('; ')}`);
-  const saved = saveAndRender(db, settings, contentId, next, `Scene ${pkg.scenes.indexOf(scene) + 1}: motion card (${parsed.data.type})`);
+  if (samePlan(pkg, next)) return { unchanged: true };
+  const saved = saveAndRender(db, settings, contentId, markOwn(next, sceneId, parsed.data.type), `Scene ${pkg.scenes.indexOf(scene) + 1}: motion card (${parsed.data.type})`);
   noteChange(db, contentId, pkg, sceneId, parsed.data.type, show);
   return saved;
 }

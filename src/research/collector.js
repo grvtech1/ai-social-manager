@@ -70,7 +70,8 @@ export function dismissTopic(db, id, reason) {
   const demand = parseJson(row.demand_json, {});
   const updated = { ...demand, dismissReason: reason ?? null };
   db.run(
-    "UPDATE topics SET status = 'dismissed', demand_json = ?, updated_at = ? WHERE id = ?",
+    // Only a story still waiting can be removed: one that became a video stays 'selected', or a later press would make a second video.
+    "UPDATE topics SET status = 'dismissed', demand_json = ?, updated_at = ? WHERE id = ? AND status = 'candidate'",
     JSON.stringify(updated), nowIso(), id
   );
 }

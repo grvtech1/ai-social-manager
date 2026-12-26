@@ -13,7 +13,7 @@ export default {
     sound: { kind: 'toggle', start: true },
   },
   saved: [],
-  shutter: [0.35, 0.35],
+  shutter: [0.18, 0.18],
   // curve: how many times faster than a straight pull it is in the middle; length: centred on the change
   tracks: [{ place: 'join', kind: 'roll', curve: 2.6, axis: [0, 1], length: [14, 12], reach: 15 }],
   sound: [{ cue: 'whoosh', at: 'change', level: 0.8 }],

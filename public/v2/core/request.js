@@ -43,9 +43,10 @@ export function failText(err, pageSentence) {
  * deps: ApiError (the class of lib.js), csrf (the page's token), send (fetch, looked up on each call).
  */
 export function createTransport({ ApiError, csrf = '', send = (path, opts) => globalThis.fetch(path, opts) }) {
-  return async function transport(method, path, body = undefined, { raw = false, headers = {}, signal } = {}) {
+  return async function transport(method, path, body = undefined, { raw = false, headers = {}, signal, keepalive = false } = {}) {
     const opts = { method, headers: { 'X-CSRF-Token': csrf, ...headers } };
     if (signal) opts.signal = signal;
+    if (keepalive) opts.keepalive = true; // the browser finishes it even when the page closes
     if (body !== undefined) {
       if (raw) opts.body = body;
       else {

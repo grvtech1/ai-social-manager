@@ -3,6 +3,7 @@ import { STRINGS, fmt } from '../../strings/en.js';
 import { checkTopic, isSubmitKey } from './home.model.js';
 import { promptView } from './home.view.js';
 import { startVideo } from './home.api.js';
+import { readStrong, storiesLink } from '../ideas/ways-in.js';
 
 const H = STRINGS.home;
 const made = new Map(); // title -> topic id whose start failed (see startVideo)
@@ -14,6 +15,11 @@ export function mountPrompt({ slot, api, onStarted }) {
   const topic = form.querySelector('#topic');
   const say = form.querySelector('.say');
   const button = form.querySelector('button[type="submit"]');
+  // the number of strong stories comes a moment later; the link works without it
+  readStrong(api).then((strong) => {
+    const link = slot.querySelector('.id-way');
+    if (link && strong > 0) link.outerHTML = String(storiesLink(strong));
+  });
   const setPrompt = ({ busy = false, text = '', bad = false }) => {
     say.textContent = text;
     say.classList.toggle('bad', bad);

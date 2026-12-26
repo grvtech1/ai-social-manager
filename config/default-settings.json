@@ -137,7 +137,7 @@
     "coldOpen": "auto",
     "autoPunchIn": false,
     "editorCards": false,
-    "footageEffects": false
+    "footageEffects": true
   },
   "contentMix": {
     "tutorial": 60,

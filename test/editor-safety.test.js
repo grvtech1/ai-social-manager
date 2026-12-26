@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { freshDb, settingsFor, fakeRenderAndQc } from './helpers.js';
-import { createContentItem, addVersion, currentVersion, latestQc, approve } from '../src/content/store.js';
+import { createContentItem, addVersion, currentVersion, getItem, latestQc, approve } from '../src/content/store.js';
 import { packageFromIdea } from '../src/scripting/template.js';
 import { getIdea } from '../src/research/ideas.js';
 import { fullAiStatus, onStoryboardApproved } from '../src/content/full-ai.js';
@@ -58,16 +58,18 @@ test('render-time TTS stays pending until the current version really has a succe
   } finally { db.close(); }
 });
 
-test('selected visuals with no eligible shot wait instead of silently queuing a plain render', async () => {
+test('clips that cannot be asked for (no Kaggle token): no plain render is queued, the approval is taken back and the reason is kept', async () => {
   const db = freshDb();
   try {
     const { item, settings } = fullAiItem(db, { clips: 'ltx', storyboard: true });
     const result = await onStoryboardApproved(db, settings, { has: () => false }, item.id);
     assert.equal(result.waitingFor, 'visuals');
+    assert.equal(result.tookBack, true);
     assert.equal(db.get("SELECT COUNT(*) AS n FROM jobs WHERE type = 'content.render'").n, 0);
-    const clips = fullAiStatus(db, settings, item.id).steps.find(s => s.id === 'ai_clips');
-    assert.equal(clips.status, 'needs-review');
-    assert.match(clips.error, /AI clips/);
+    const status = Object.fromEntries(fullAiStatus(db, settings, item.id).steps.map(s => [s.id, s.status]));
+    assert.equal(status.storyboard, 'needs-review', 'he looks at the plan again and approves once more');
+    assert.equal(status.ai_clips, 'pending');
+    assert.match(getItem(db, item.id).state_reason, /^AI clips need attention: .+ Approve the picture plan again/);
   } finally { db.close(); }
 });
 

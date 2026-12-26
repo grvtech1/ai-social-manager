@@ -6,7 +6,7 @@ import { tokenSim } from './tokens.js';
 const MATCH = 2; // per line word heard (times its similarity)
 const SKIP_LINE = -1; // a line word not heard
 const EXTRA_WORD = -0.7; // a heard word not in the line (cheaper: fillers and slips are common)
-const MIN_SIM = 0.6;
+export const MIN_SIM = 0.6;
 
 /**
  * Every telling of `line` (its tokens) in `words` ([{ t (token), s, e, score? }], one take, in time order):

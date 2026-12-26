@@ -100,3 +100,9 @@ test('the preview and the covers load only this app\'s own files (/files/...): a
     assert.match(covers, /<img src="\/files\/r\/c\.png"/, 'an own cover still shows');
   }
 });
+
+test('the preview opens on the second a repeat finding on Check points to: paused there, with no poster over it', () => {
+  const out = String(previewView({ videoUrl: '/files/media/r/final.mp4', posterUrl: '/files/media/r/cover.png', at: 8 }));
+  assert.match(out, /src="\/files\/media\/r\/final\.mp4#t=8" controls preload="metadata" playsinline/);
+  assert.doesNotMatch(out, /poster=|autoplay/);
+});
