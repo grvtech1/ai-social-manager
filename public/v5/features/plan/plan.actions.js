@@ -63,7 +63,7 @@ export function createPlanActions({ id, calls, load, setUi, focus, get, gone }) 
     const typed = unsavedScene(model(), get().ui.drafts);
     if (!typed) return false;
     setUi({ ask: null, open: typed.id, said: attention(fmt(PLAN.tools.unsaved, { n: typed.n })) });
-    focus('tool-save');
+    focus('save-words');
     return true;
   }
 
