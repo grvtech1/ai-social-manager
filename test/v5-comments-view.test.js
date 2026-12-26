@@ -165,3 +165,11 @@ test('a failed reading: a short heading, the reason as its own sentence', () => 
   const out = String(failedView('The app is busy'));
   assert.match(out, /<p class="cm-calm-h">Could not get your comments<\/p><p>The app is busy\.<\/p>/);
 });
+
+test('after a look the calm page says one thing about it, not two', () => {
+  const before = String(emptyView({ lookedText: '', looking: false, note: '', fetchOn: true }));
+  assert.match(before, /has not looked for comments yet/);
+  const after = String(emptyView({ lookedText: '', looking: false, note: 'No new comments.', fetchOn: true }));
+  assert.match(after, /No new comments\./);
+  assert.doesNotMatch(after, /has not looked|cm-calm-when/);
+});

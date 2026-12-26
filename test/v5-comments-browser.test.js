@@ -72,7 +72,7 @@ function fakes(state) {
   return (request) => {
     const url = new URL(request.url);
     const at = `${request.method} ${url.pathname}`;
-    if (state.hold?.(at)) return 'hold';
+    if (state.hold?.(at, url)) return 'hold';
     if (at === 'GET /api/accounts') return okJson(state.accounts);
     if (/^POST \/api\/comments\/[^/]+\/send$/.test(at) && state.refuse) return state.refuse;
     if (/^POST \/api\/comments\/[^/]+\/send$/.test(at)) { state.sends.push(at); return okJson({ id: 'job_12345678', status: 'queued' }); }
@@ -275,13 +275,15 @@ async function phone({ page, shot, db }) {
   await page.guards(1440);
   await press(page, '[data-act="look"]');
   await page.wait('document.querySelector(".cm-calm-note")?.textContent === "No new comments."', 15_000);
+  assert.equal(await page.evalJs('document.querySelector(".cm-calm-when")'), null, 'one true thing about the look, not two');
   await page.size(390);
   await sleep(300);
   await shot('11-calm-390');
   await page.guards(390);
 
   // loading (the list held) and a failed reading
-  state.hold = (at) => at === 'GET /api/comments';
+  // only the screen's own reading is held: the top bar reads /api/comments too, and must not be failed by this test
+  state.hold = (at, url) => at === 'GET /api/comments' && url.search === '?waiting=1';
   await page.size(1440);
   await page.go('#/comments', '!!document.querySelector(".cm-loading")');
   await shot('12-loading-1440');
@@ -389,7 +391,7 @@ async function many({ page, shot }) {
   await page.size(1440);
   await page.go('#/comments', READY);
   assert.equal(await count(page, '.cm-slip'), 30, 'the pile is drawn in parts');
-  assert.match(await textOf(page, '.cm-line'), /^208 people wait for an answer\./);
+  assert.equal(await textOf(page, '.cm-line'), '208 comments wait for an answer. 1 says something is wrong. The newest 200 are here; older ones come in as you answer these.');
   await shot('19-many-1440');
   await page.guards(1440);
   await press(page, '[data-act="show-more"]');
@@ -417,7 +419,7 @@ async function reach({ page, shot, db }) {
   let jobId;
   try {
     write.run("UPDATE comments SET status = 'approved', draft_reply = 'Yes, it works on 3 GB phones.' WHERE id = 'cm_how'");
-    jobId = enqueue(write, { type: 'community.send_reply', payload: { commentId: 'cm_how' }, idempotencyKey: 'comment-reply:cm_how:1', maxAttempts: 1 }).id;
+    jobId = enqueue(write, { type: 'community.send_reply', payload: { commentId: 'cm_how' }, idempotencyKey: 'reply:cm_how', maxAttempts: 1 }).id;
     write.run("UPDATE jobs SET status = 'paused' WHERE id = ?", jobId);
     write.run("UPDATE comments SET status = 'ignored' WHERE id = 'cm_fire'");
   } finally { write.close(); }

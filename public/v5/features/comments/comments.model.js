@@ -15,6 +15,7 @@ export const GROUP_ORDER = Object.freeze(['correction', 'question', 'praise', 'o
 export const CATS = Object.freeze(['all', ...GROUP_ORDER, 'later']);
 export const TOOLS = Object.freeze(['paste', 'corrections', 'dm']);
 export const TRAY_STEP = 30;
+export const LIST_CAP = 200; // the most rows the waiting list gives (src/community/comments.js, listComments)
 export const REPLY_LIMIT = 500; // the server sends its own with every row; this is only for a row that has none
 /** Anything left in square brackets is a gap the writer could not fill: "[your answer]", "[price]", "[link]". */
 const PLACEHOLDER = /\[[^\]\n]{1,80}\]/;
@@ -74,17 +75,37 @@ export function tabsOf(parts, cat) {
 }
 
 /** The line under the heading: who waits, in words. Flagged comments do not wait for an answer. */
-export function headline({ pile, later }) {
+/**
+ * What the headline must not claim when the list stopped at its most: null when it holds everything. `more`: more wait than are here
+ * (`total` from GET /api/comments/waiting, null when that was not answered); else only the flagged ones, which come last, may be short.
+ */
+export function cutOf({ rows, count, parts, hidden }) {
+  if (rows.length < LIST_CAP) return null;
+  const here = parts.pile.concat(parts.later);
+  const shown = here.filter((i) => i.cat !== 'flagged').length;
+  const total = count ? count.waiting - rows.filter((r) => hidden.has(r.id)).length : null; // one just answered is already off
+  if (total === null || total > shown) return Object.freeze({ more: true, total, wrong: count?.wrong ?? 0, shown });
+  return shown < here.length ? Object.freeze({ more: false, total, shown }) : null;
+}
+
+export function headline({ pile, later }, cut = null) {
   const asking = pile.filter((i) => i.cat !== 'flagged');
   const people = new Set(asking.map((i) => (i.named ? `${i.platform}:${i.author}` : i.id))).size;
   const wrong = asking.filter((i) => i.cat === 'correction').length;
   const flagged = pile.length - asking.length;
   const H = COM.head;
+  if (cut?.more) {
+    const all = [cut.total === null ? fmt(H.cutUnknown, { n: LIST_CAP }) : fmt(H.cutTotal, { n: cut.total })];
+    if (cut.wrong) all.push(plural(cut.wrong, H.wrong));
+    if (later.length) all.push(plural(later.length, H.later));
+    all.push(fmt(H.cutShown, { n: cut.shown }));
+    return all.join(' ');
+  }
   if (!people && flagged && !later.length) return plural(flagged, H.onlyFlagged);
   const parts = [people ? plural(people, H.wait) : H.none];
   if (wrong) parts.push(plural(wrong, H.wrong));
   if (later.length) parts.push(plural(later.length, H.later));
-  if (flagged) parts.push(plural(flagged, H.flagged));
+  if (flagged) parts.push(cut ? fmt(H.flaggedSome, { n: flagged }) : plural(flagged, H.flagged));
   return parts.join(' ');
 }
 

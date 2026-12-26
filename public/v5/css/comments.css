@@ -32,7 +32,7 @@
 .cm-slip.cm-k-question { border-left-color: var(--yellow); }
 .cm-slip.cm-k-flagged { background: var(--well); border-left: 6px dashed var(--dash); }
 .cm-tray li .cm-slip[aria-current="true"] { transform: translate(14px, -2px); box-shadow: var(--sh); background: var(--cream); }
-.cm-slip[aria-current="true"]::after { content: ''; position: absolute; right: -8px; top: -8px; width: 54px; height: 18px; background: rgba(236,219,150,.88); box-shadow: 0 1px 2px rgba(60,42,14,.25); transform: rotate(32deg); pointer-events: none; }
+.cm-slip[aria-current="true"]::after { content: ''; position: absolute; left: calc(50% - 27px); top: -11px; width: 54px; height: 14px; background: rgba(236,219,150,.88); box-shadow: 0 1px 2px rgba(60,42,14,.25); transform: rotate(-3deg); pointer-events: none; }
 .cm-who { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 9px; min-width: 0; }
 .cm-who b { font-size: 15px; font-weight: 900; overflow-wrap: anywhere; }
 .cm-pf { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--muted); }
@@ -102,6 +102,7 @@
 .cm-page .btn.cm-main { min-height: var(--ctl-main); padding: 0 28px; font-size: 17px; }
 .cm-quiet { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; }
 .cm-link { display: inline-flex; align-items: center; min-height: 32px; padding: 0; color: var(--link); font-size: 14px; font-weight: 700; text-align: left; }
+.cm-warn a.cm-link, .cm-warn button.cm-link { display: flex; width: fit-content; }
 .cm-link:hover { text-decoration: underline; text-underline-offset: 3px; }
 .cm-link[disabled] { color: var(--muted); cursor: default; text-decoration: none; }
 .cm-link[aria-expanded="true"] { box-shadow: inset 0 -7px 0 var(--yellow); }
@@ -257,6 +258,9 @@
   .cm-wait .cm-main { grid-column: 1; grid-row: auto; justify-content: center; }
   .cm-calm { padding: 30px 18px 22px; }
   .cm-slip-form { padding: 16px; }
+  /* The quiet actions in two tidy columns. */
+  .cm-quiet { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 16px; }
+  .cm-quiet > * { border-top: 1px dashed var(--dash); }
   .cm-check-acts .btn, .cm-acts .btn { width: 100%; justify-content: center; }
   .cm-check .btn.cm-main { width: 100%; justify-content: center; }
 }

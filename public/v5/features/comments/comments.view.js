@@ -62,7 +62,7 @@ export const failedView = (why) => html`<section class="cm-calm cm-failed" role=
 export function emptyView({ lookedText, looking, note, fetchOn, missing = [], later = 0 }) {
   return html`<section class="cm-calm" aria-labelledby="cm-calm-h">
     <h2 id="cm-calm-h" class="cm-calm-h" tabindex="-1">${COM.empty.heading}</h2>
-    <p class="cm-calm-when">${lookedText ? fmt(COM.empty.looked, { when: lookedText }) : COM.empty.never}</p>
+    ${note ? '' : html`<p class="cm-calm-when">${lookedText ? fmt(COM.empty.looked, { when: lookedText }) : COM.empty.never}</p>`}
     <button type="button" class="btn y" data-act="look" data-focus="look"${looking ? html` disabled aria-busy="true"` : ''}>${looking ? COM.empty.looking : COM.empty.look}</button>
     ${note ? html`<p class="cm-calm-note">${note}</p>` : ''}
     ${later ? html`<p><button type="button" class="cm-link" data-act="cat" data-cat="later">${plural(later, COM.empty.later)}</button></p>` : ''}

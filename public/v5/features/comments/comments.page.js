@@ -3,7 +3,7 @@
 import { createRedraw } from '../../core/redraw.js';
 import { fmt } from '../../strings/en.js';
 import { COM } from '../../strings/en.comments.js';
-import { headline, mainButton, replyProblem, tabsOf, ageOfLook } from './comments.model.js';
+import { headline, cutOf, mainButton, replyProblem, tabsOf, ageOfLook } from './comments.model.js';
 import { PAGE, headView, tabsView, trayView, loadingView, failedView, emptyView, noteView, heldView, asideView, leaveView, moreView } from './comments.view.js';
 import { sheetView, countText } from './sheet.view.js';
 import { compareView } from './compare.flow.js';
@@ -12,7 +12,6 @@ import { listen } from './comments.events.js';
 
 export const NARROW = '(max-width: 1100px)';
 const TICK_MS = 250;
-const CAPPED = 200;
 
 export function mountDesk(view, { controller, session, win = window }) {
   view.innerHTML = String(PAGE);
@@ -109,7 +108,8 @@ export function mountDesk(view, { controller, session, win = window }) {
     const seen = ready ? controller.look() : null;
     const empty = ready && !seen.parts.pile.length && !(state.cat === 'later' && seen.parts.later.length);
     const desk = $('cm-desk');
-    draw.head(ready ? String(headView({ line: headline(seen.parts), onWay: seen.onWay })) : '');
+    const cut = ready ? cutOf({ rows: state.rows, count: state.count, parts: seen.parts, hidden: state.hidden }) : null;
+    draw.head(ready ? String(headView({ line: headline(seen.parts, cut), onWay: seen.onWay })) : '');
     if (state.status === 'loading') draw.state(String(loadingView()));
     else if (state.status === 'failed') draw.state(String(failedView(state.error.replace(/[.!?]+$/, ''))));
     else if (empty) {
@@ -122,7 +122,7 @@ export function mountDesk(view, { controller, session, win = window }) {
     view.firstElementChild.classList.toggle('cm-reading', !desk.hidden && narrow.matches && state.open);
     if (!desk.hidden) {
       const { parts, shown, item } = seen;
-      draw.tabs(String(tabsView(tabsOf(parts, state.cat), { capped: state.rows.length >= CAPPED })));
+      draw.tabs(String(tabsView(tabsOf(parts, state.cat), { capped: Boolean(cut) })));
       draw.tray(String(trayView(shown, {
         currentId: shownId(), limit: state.limit,
         written: (i) => Boolean(controller.textOf(i).trim()) && i.sendState !== 'check',
