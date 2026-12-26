@@ -7,6 +7,7 @@ import { fakeVideo, open, place, WORDS } from './v5-edit-route-kit.js';
 
 const commands = (p) => p.writes.filter((w) => w.path.endsWith('/command')).map((w) => w.body.command);
 const lines = (p) => p.truth().editSettings?.captions?.lines ?? [];
+const soon = (ms = 100) => new Promise((done) => { setTimeout(done, ms); });
 /** He opens sentence k and types in its "On screen" field. */
 async function type(p, text, { k = 0, id = 'hook:1' } = {}) {
   await p.click({ capline: String(k) });
@@ -72,6 +73,28 @@ test('a press that ends beside the button still saves what he typed, once', asyn
   assert.equal(commands(p).length, 1);
   await p.press('click');
   assert.equal(commands(p).length, 1);
+});
+
+test('an answer that lands in the middle of a press draws nothing before the press is over: what is under his finger stays, and the press counts', async (t) => {
+  const p = await open(t);
+  p.hold();
+  await enter(p, await type(p, 'My words'));
+  const drawn = p.shown('#e-doc');
+  await p.press('pointerdown');
+  await p.release();
+  assert.equal(p.shown('#e-doc'), drawn);
+  await p.press('pointerup');
+  await p.press('click');
+  await soon();
+  assert.match(p.shown('#e-doc'), /On screen: My words/);
+  // a press whose end the page never hears (the button is let go outside the window) holds nothing for long
+  await enter(p, await type(p, 'Other words'));
+  await p.press('pointerdown');
+  p.hold();
+  await enter(p, await type(p, 'My words again'));
+  await p.release();
+  await soon(1700);
+  assert.match(p.shown('#e-doc'), /On screen: My words again/);
 });
 
 test('he changes his mind while a save is on its way: the last thing he typed is what stays', async (t) => {

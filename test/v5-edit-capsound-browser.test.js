@@ -207,11 +207,12 @@ test('captions and sound on the Edit screen', { skip, timeout: 870_000 }, async 
   });
 
   await t.test('1440: he types and presses something else right away: a press lasts a tenth of a second, and both count, his words and the press', async () => {
-    const press = async (selector) => { // down and up, as long as a hand takes
+    const press = async (selector, meanwhile = () => sleep(150)) => { // down and up, as long as a hand takes
+      await painted();
       const r = await rectOf(page, selector);
       const at = { x: r.x + r.w / 2, y: r.y + r.h / 2, button: 'left', clickCount: 1 };
       await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...at });
-      await sleep(150);
+      await meanwhile();
       await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...at });
     };
     const holds = (value) => wait(`document.querySelector('#e-cap-text')?.value === ${JSON.stringify(value)}`);
@@ -233,6 +234,16 @@ test('captions and sound on the Edit screen', { skip, timeout: 870_000 }, async 
     await rewriteField('Typed then undone');
     await press('[data-travel="undo"]');
     await holds('Typed then cut');
+    // the answer of a save lands in the middle of a press on a word
+    const slow = await intercept(page, '*/editor/command', () => 'hold');
+    await rewriteField('Saved then cut');
+    await key('Enter', 'Enter', 13);
+    await until(() => slow.held.length === 1);
+    await press(`[data-w="${last}"]`, async () => { await slow.off(); await sleep(400); });
+    await saysIn('.capslip', 'Check this caption');
+    await holds('Saved then cut');
+    await click(page, `[data-w="${last}"]`);
+    await saysIn('.capslip', 'On screen');
     await click(page, '#e-cap-back');
     await gone('.capslip');
     // with a finger the press is over before the field is left

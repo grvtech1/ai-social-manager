@@ -18,7 +18,7 @@ import { createLineActions } from './edit.line-actions.js';
 import { watchProxy, swapSource } from './edit.proxy.js';
 import { WRITE } from '../../strings/en.write.js';
 import { createWriteGuard, lostReply } from '../../core/write-guard.js';
-import { LEAVE_WAIT_MS, createQueue, editPresses } from './edit.queue.js';
+import { LEAVE_WAIT_MS, createQueue, editPresses, pressWatch } from './edit.queue.js';
 import { entryOf, addPending, dropPending, hasPending, replay } from './pending.model.js';
 import { diffDocView, applyOps } from './doc.patch.js';
 import { leaveDialogView } from './leave-dialog.view.js';
@@ -331,6 +331,7 @@ export async function mount(view, route) {
   // first; a refusal because his words changed; a step that is not a change); `step` marks what is not a change (Next: Post, cleanup).
   const fail = (f) => set({ fails: [...ui.fails, f] });
   const readAgain = () => calls.editor(id).then(applyDraft).catch(() => {});
+  const pressing = pressWatch(document, stop.signal);
   // `mark` names the change for Undo: the last change queued in front of it (`lastMark`), and whether it failed (`failedMarks`). Retry sends the same mark again.
   const failedMarks = new WeakSet();
   let lastMark = null;
@@ -366,6 +367,7 @@ export async function mount(view, route) {
         fail({ task: retry && !wordsChanged ? task : null, step: wordsChanged, words, mark });
       } finally {
         if (lastMark === mark) lastMark = null;
+        if (pressing()) await pressing(); // never draws a button away under his finger
         if (here()) { set({ saving: false }); drawEdit(); }
       }
     }).finally(() => { if (!readOnly) waiting -= 1; });
