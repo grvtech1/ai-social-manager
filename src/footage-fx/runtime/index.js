@@ -1,0 +1,168 @@
+// The compositor: WebGL2, no library. The same file runs in the render's private browser and in the Edit page.
+//
+// createCompositor(canvas, { width, height }) -> {      the size every frame is drawn at; throws without WebGL2
+//   info,                                  { renderer, software }  software: the chip is emulated, keep moments low
+//   load(part, { page, font }) -> Promise, a part of planFootage. page: the picture named by part.inputs.page, needed
+//                                          only when the part has one (a source like the others). font: the bytes of
+//                                          Inter_800ExtraBold.ttf, needed only when part.scene.stamps or .tags is there
+//   draw(k, sources, { moments }),         part frame k (0 .. frames-1) on the canvas -> { moments } it was drawn at
+//   read(into),                            the pixels just drawn, RGBA, top row first (into: width*height*4 bytes)
+//   isLost(),                              the graphics chip went away
+//   close() }
+//
+// sources = { a, b? } for the roles in part.inputs. A source is { data, width, height } (raw RGBA, top row first) or a
+// video element or an ImageBitmap (live preview). The source frame for part frame k is sourceFrame(part, role, k) in
+// core/frames.js: held frames are the caller's job, it hands in the same picture again. The role 'page' is not a video:
+// its picture goes to load(), and a frame it covers is drawn without reading the other sources.
+import { createPaper } from './paper.js';
+import { VERTEX, fragment, kindOf } from './shader.js';
+import { frameState } from './state.js';
+
+const CONTEXT = { alpha: false, antialias: false, depth: false, stencil: false, preserveDrawingBuffer: true, powerPreference: 'high-performance' };
+const UNIFORMS = ['uA', 'uB', 'uSize', 'uN', 'uSharp', 'uFringed', 'uJitter', 'uView', 'uFringe', 'uAxis', 'uFinish', 'uTear', 'uCard'];
+const EMULATED = /swiftshader|llvmpipe|basic render|software/i;
+let faces = 0;
+
+function build(gl, vertex, fragment, uniforms) {
+  const program = gl.createProgram();
+  const shaders = [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, fragment]].map(([type, source]) => {
+    const shader = gl.createShader(type);
+    gl.shaderSource(shader, source);
+    gl.compileShader(shader);
+    gl.attachShader(program, shader);
+    return shader;
+  });
+  gl.linkProgram(program);
+  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+    throw new Error(`The effects shader did not build: ${[...shaders.map((s) => gl.getShaderInfoLog(s)), gl.getProgramInfoLog(program)].join(' ')}`);
+  }
+  return { program, at: Object.fromEntries(uniforms.map((name) => [name, gl.getUniformLocation(program, name)])) };
+}
+
+function emptyTexture(gl) {
+  const texture = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, texture);
+  for (const [name, value] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) {
+    gl.texParameteri(gl.TEXTURE_2D, name, value);
+  }
+  return texture;
+}
+
+function upload(gl, texture, source) {
+  gl.bindTexture(gl.TEXTURE_2D, texture);
+  if (!source.data) {
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
+    return;
+  }
+  const { data, width, height } = source;
+  if (data.length !== width * height * 4) throw new Error(`A picture has ${data.length} bytes, not ${width * height * 4}.`);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, data);
+}
+
+export function createCompositor(canvas, { width, height }) {
+  const gl = canvas.getContext('webgl2', CONTEXT);
+  if (!gl) throw new Error('This computer has no usable graphics for the effects.');
+  Object.assign(canvas, { width, height });
+  gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE); // the bytes as they are
+  const built = new Map(); // one program for each kind of picture a part has needed
+  const programOf = (kind) => {
+    if (!built.has(kind)) built.set(kind, build(gl, VERTEX, fragment(kind), UNIFORMS));
+    return built.get(kind);
+  };
+  const paper = createPaper(gl, { width, height, program: (...args) => build(gl, ...args) });
+  const textures = { a: emptyTexture(gl), b: emptyTexture(gl) };
+  const debug = gl.getExtension('WEBGL_debug_renderer_info');
+  const renderer = String(gl.getParameter(debug ? debug.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
+  let part = null;
+
+  const alive = () => { if (gl.isContextLost()) throw new Error('The graphics chip was lost.'); };
+  let face = null; // the stamp's lettering, handed to the page once
+  const lettering = async (bytes) => {
+    if (!bytes) throw new Error('No font for the stamp or the number tag.');
+    if (!face) {
+      faces += 1;
+      const made = new FontFace(`fxStamp${faces}`, bytes, { weight: '800' }); // as asked for, never a faked bold
+      await made.load();
+      (globalThis.document ?? globalThis).fonts.add(made);
+      face = made;
+    }
+    return face.family;
+  };
+
+  return {
+    info: Object.freeze({ renderer, software: EMULATED.test(renderer) }),
+
+    async load(next, { page, font } = {}) {
+      alive();
+      if (next?.scene?.v !== 1) throw new Error('This part was planned by another version of the effects.');
+      part = null;
+      const family = next.scene.stamps || next.scene.tags ? await lettering(font) : null;
+      paper.load(next.scene, { source: page, family });
+      programOf(kindOf(next.scene)); // built here, not on the first frame
+      part = next;
+    },
+
+    draw(k, sources, { moments = part.moments } = {}) {
+      alive();
+      if (paper.covers(part.scene, k)) {
+        paper.drawPage(part.scene, k);
+        return { moments: 1 };
+      }
+      const roles = Object.keys(part.inputs).filter((role) => role !== 'page');
+      const missing = roles.filter((role) => !sources[role]);
+      if (missing.length) throw new Error(`No picture for ${missing.join(' and ')}.`);
+      roles.forEach((role, unit) => {
+        gl.activeTexture(gl.TEXTURE0 + unit);
+        upload(gl, textures[role], sources[role]);
+      });
+      const state = frameState(part.scene, k, { width, height, max: moments });
+      gl.viewport(0, 0, width, height);
+      const { program, at } = programOf(kindOf(part.scene));
+      gl.useProgram(program);
+      gl.uniform1i(at.uA, 0);
+      gl.uniform1i(at.uB, roles.length > 1 ? 1 : 0);
+      gl.uniform2f(at.uSize, width, height);
+      gl.uniform1i(at.uN, state.n);
+      gl.uniform1i(at.uSharp, state.sharp);
+      gl.uniform1i(at.uFringed, state.fringe.some((v) => v !== 0));
+      gl.uniform1i(at.uJitter, state.jitter);
+      gl.uniform4fv(at.uView, state.views);
+      gl.uniform4fv(at.uFringe, state.fringe);
+      const { axis = [0, 0], line } = part.scene.join ?? {};
+      // the card that is down, or coming, on this frame
+      const card = part.scene.cards?.findLast((c) => k >= c.at - 1) ?? part.scene.cards?.[0];
+      gl.uniform2fv(at.uAxis, axis);
+      if (card) gl.uniform2f(at.uCard, card.lean, card.seed);
+      if (line) gl.uniform4f(at.uTear, line.top, line.bottom, line.seed, 0);
+      gl.uniform3f(at.uFinish, state.grain, state.dither ? 1 : 0, state.seed);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      paper.drawMarks(part.scene, k);
+      paper.drawStamps(part.scene, k);
+      paper.drawTags(part.scene, k);
+      return { moments: state.n };
+    },
+
+    read(into = new Uint8Array(width * height * 4)) {
+      alive();
+      if (into.length !== width * height * 4) throw new Error(`read() needs ${width * height * 4} bytes, not ${into.length}.`);
+      gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, into); // bottom row first: turned over in place
+      const row = width * 4;
+      const spare = new Uint8Array(row);
+      for (let top = 0, low = (height - 1) * row; top < low; top += row, low -= row) {
+        spare.set(into.subarray(top, top + row));
+        into.copyWithin(top, low, low + row);
+        into.set(spare, low);
+      }
+      return into;
+    },
+
+    isLost: () => gl.isContextLost(),
+
+    close() {
+      Object.values(textures).forEach((texture) => gl.deleteTexture(texture));
+      built.forEach(({ program }) => gl.deleteProgram(program));
+      paper.close();
+      if (face) (globalThis.document ?? globalThis).fonts.delete(face);
+    },
+  };
+}

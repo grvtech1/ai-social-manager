@@ -1,10 +1,12 @@
 // Pure, validated editor commands. A gesture changes a draft only: no queue, disk or network work.
 import { z } from 'zod';
 import { decideLine, savedCheck } from './story-plan.js';
-import { INSERT_LOOKS, captionCueInput, packageSchema, validatePackage } from './package-schema.js';
+import { INSERT_LOOKS, captionCueInput, effectNameSchema, effectParamsSchema, packageSchema, validatePackage } from './package-schema.js';
 import { anchorSaved, assertCuesFollow, captionNotices, followDuplicate, followLineTake, followRemoved, followSplit, settleCues } from './caption-follow.js';
 import { applyWordCut } from './edit-words.js';
 import { assertNoInsertOnLine, clearInsert, setInsert } from './edit-inserts.js';
+import { clearEffect, moveEffect, setEffect } from './edit-effects.js';
+import { effectsDuplicated, effectsRemoved, effectsRetaken, effectsSplit, settleEffects } from './edit-effects-follow.js';
 import { canonicalJson } from '../core/util.js';
 import { invalid, notFound } from '../core/errors.js';
 import { chooseStoryFromTranscripts } from '../edit/choose.js';
@@ -23,6 +25,7 @@ const wordIndex = z.number().int().min(0).max(MAX_WORD_INDEX);
 const range = z.object({ from: number.min(0).max(36000), to: number.min(0).max(36000) }).strict().refine(r => r.to > r.from, 'An excluded range ends after it starts');
 const settings = packageSchema.shape.editSettings.unwrap().shape;
 const captions = settings.captions.unwrap().extend({ cues: z.array(captionCueInput).max(2000).nullable().optional() });
+const run = { takeId: sid, firstWord: wordIndex, lastWord: wordIndex };
 const meaningful = (schema) => schema.refine(o => Object.keys(o).length > 1, 'Name a control to change');
 export const editorCommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('point.move'), sceneId: sid, toIndex: z.number().int().min(0).max(9) }).strict(),
@@ -45,7 +48,7 @@ export const editorCommandSchema = z.discriminatedUnion('type', [
   z.object({type:z.literal('motion.control'),sceneId:sid,x:number.min(0).max(1).optional(),y:number.min(0).max(1).optional(),scale:number.min(0.5).max(1.5).optional(),opacity:number.min(0.2).max(1).optional(),keyframes:settings.transforms.unwrap().element.shape.keyframes.optional()}).strict().refine(o=>Object.keys(o).length>2,'Name a card control to change'),
   meaningful(settings.music.unwrap().extend({ type: z.literal('music.set') }).strict()),
   meaningful(settings.sfx.unwrap().extend({ type: z.literal('sfx.set') }).strict()),
-  z.object({ type: z.literal('preset.apply'), editSettings: packageSchema.shape.editSettings.unwrap().omit({ inserts: true }), cardStyle: z.enum(['auto', 'blue', 'pink', 'neo']).optional() }).strict(),
+  z.object({ type: z.literal('preset.apply'), editSettings: packageSchema.shape.editSettings.unwrap().omit({ inserts: true, effects: true }), cardStyle: z.enum(['auto', 'blue', 'pink', 'neo']).optional() }).strict(),
   z.object({ type: z.literal('asset.relink'), assetId: sid, replacementAssetId: sid }).strict(),
   // Slice 4 (M2): per-cue time and text edit. Times in milliseconds (avoids float rounding in the UI).
   z.object({
@@ -64,6 +67,10 @@ export const editorCommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('words.cut'), takeId: sid, ranges: z.array(z.object({ firstWord: wordIndex, lastWord: wordIndex }).strict()).min(1).max(100), cut: z.boolean() }).strict(),
   z.object({ type: z.literal('insert.set'), takeId: sid, fromWord: wordIndex, toWord: wordIndex, look: z.enum(INSERT_LOOKS), text: z.string().trim().min(1).max(120).optional(), why: z.string().max(160).optional() }).strict(),
   z.object({ type: z.literal('insert.clear'), takeId: sid, fromWord: wordIndex }).strict(),
+  // Effects on his footage (edit-effects.js). set: a new one on words, or (with id) a change of the settings sent.
+  z.object({ type: z.literal('effect.set'), id: sid.optional(), effect: effectNameSchema.optional(), ...z.object(run).partial().shape, sceneId: sid.optional(), params: effectParamsSchema.optional(), why: z.string().max(160).optional() }).strict(),
+  z.object({ type: z.literal('effect.move'), id: sid, ...run, sceneId: sid.optional() }).strict(),
+  z.object({ type: z.literal('effect.clear'), id: sid }).strict(),
   // Phase 1: a part of his take at 1.15x, 1.2x or 1.25x, or back at Normal (null) (edit-speed.js).
   z.object({ type: z.literal('speed.range'), takeId: sid, firstWord: wordIndex, lastWord: wordIndex, speed: z.union(RANGE_SPEEDS.map((s) => z.literal(s))).nullable() }).strict(),
   // Editor 3a + 3b: mix.set (voice / music / effects levels) and caption.place (Auto / Top / Middle / Bottom); edit-controls.js.
@@ -125,6 +132,9 @@ export function applyEditorCommand(project, input, context = {}) {
     case 'words.cut': pkg.takePlan = applyWordCut(plan(pkg), command, { ...context, inserts: pkg.editSettings?.inserts ?? [] }); break;
     case 'insert.set': pkg = setInsert(pkg, command, context); break;
     case 'insert.clear': pkg = clearInsert(pkg, command, context); break;
+    case 'effect.set': pkg = setEffect(pkg, command, context); break;
+    case 'effect.move': pkg = moveEffect(pkg, command, context); break;
+    case 'effect.clear': pkg = clearEffect(pkg, command, context); break;
     case 'speed.range':
       assertCuesFollow(pkg, 'Reset custom caption timings before changing the speed of a part');
       pkg.takePlan = applySpeedRange(plan(pkg), command, context);
@@ -153,10 +163,11 @@ export function applyEditorCommand(project, input, context = {}) {
       pkg.claims = pkg.claims.filter(c => used.has(c.id));
       followScenes(pkg);
       followRemoved(pkg);
+      effectsRemoved(pkg);
       break;
     }
-    case 'point.split': { const { sceneIds: [left, right] } = splitPoint(pkg,command.sceneId,command.wordIndex,context); followSplit(pkg, command.sceneId, left, right); break; }
-    case 'point.duplicate': { const { sceneId: copy } = duplicatePoint(pkg,command.sceneId); followDuplicate(pkg, command.sceneId, copy); break; }
+    case 'point.split': { const { sceneIds: [left, right] } = splitPoint(pkg,command.sceneId,command.wordIndex,context); followSplit(pkg, command.sceneId, left, right); effectsSplit(pkg, command.sceneId, left, right); break; }
+    case 'point.duplicate': { const { sceneId: copy } = duplicatePoint(pkg,command.sceneId); followDuplicate(pkg, command.sceneId, copy); effectsDuplicated(pkg, command.sceneId, copy); break; }
     case 'scene.clip': {
       const {assetId,target}=clipSource(pkg,command.sceneId);
       if(context.verifiedClip !== assetId || !(context.clipLimit>0))throw invalid('Measure this source clip before setting its in/out points');
@@ -200,6 +211,7 @@ export function applyEditorCommand(project, input, context = {}) {
       p.lines = p.lines.map(({check,...l}) => l.id !== target.id ? {...l,...(check ? {check} : {})} : {...l,...savedCheck(candidate.check),takeId:command.takeId,start:candidate.start,end:candidate.end,coverage:candidate.coverage,why:'Chosen in the editor',...(l.status === 'missing' ? {status:'kept'} : {})});
       p.pieces = [];
       followLineTake(pkg, target, { takeId: command.takeId, firstWord: command.firstWord, words: selected });
+      effectsRetaken(pkg, target, { takeId: command.takeId, firstWord: command.firstWord, words: selected });
       const first = p.lines.find(l => l.sceneId === target.sceneId && l.status === 'kept');
       if (first) p.points = p.points.map(pt => pt.sceneId === target.sceneId ? {...pt,takeId:first.takeId,start:first.start,end:first.end} : pt);
       break;
@@ -428,6 +440,7 @@ export function applyEditorCommand(project, input, context = {}) {
     }
   }
   settleCues(project.package, pkg);
+  settleEffects(project.package, pkg);
   next.package = checkedPackage(pkg);
   const notices = noticesOf(next.package);
   if(notices.length)next.notices=notices;

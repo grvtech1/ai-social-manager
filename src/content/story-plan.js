@@ -12,6 +12,7 @@ import { withWordCuts } from '../edit/word-cuts.js';
 import { markUnsaid } from '../edit/cut-captions.js';
 import { fittingSpeedRanges } from '../edit/speed-ranges.js';
 import { takeLevels, transcriptShift } from '../edit/levels.js';
+import { keptCores } from '../edit/insert-spans.js';
 import { sceneLayouts } from '../media/render.js';
 import { invalid, notFound } from '../core/errors.js';
 import { nowIso } from '../core/util.js';
@@ -195,22 +196,6 @@ export async function planStoryJoin({ db, settings, pkg, takeRows, transcriptOf,
   // His cut words are marked on the lines they were cut from, so the captions leave them out too.
   const lines = markUnsaid(edit.lines, { told: story.lines, wordCuts: pkg.takePlan?.wordCuts, wordsByTake: savedWords, segments: geometry.segments, shifts });
   return { story: { ...story, ...(pkg.takePlan?.speed ? { speed: pkg.takePlan.speed } : {}) }, edit: { ...edit, lines }, shifts, geometry };
-}
-
-/**
- * Where the kept words of each part lie on the file clock: [{ wordsIn, wordsOut }] in the parts' order, the first kept
- * word's start to the last one's end (a word is in a part when its middle is; words are on the transcript clock, `shifts`
- * moves them onto the file's). What lies outside is the cut's own padding (lead, tail), never a word he kept. A part with
- * no kept word has an empty core at its start (padding only), except a pause between two speed seams: that part is whole.
- */
-function keptCores(segments, wordsByTake, shifts) {
-  return segments.map((s, k) => {
-    const shift = shifts[s.takeId] ?? 0;
-    const held = (t) => Math.min(s.out, Math.max(s.in, t));
-    const mine = (wordsByTake[s.takeId] ?? []).filter((w) => String(w.text ?? '').trim() && (w.start + w.end) / 2 + shift >= s.in - 1e-6 && (w.start + w.end) / 2 + shift < s.out - 1e-6);
-    if (mine.length) return { wordsIn: held(Math.min(...mine.map((w) => w.start)) + shift), wordsOut: held(Math.max(...mine.map((w) => w.end)) + shift) };
-    return s.speedSeam && segments[k + 1]?.speedSeam ? { wordsIn: s.in, wordsOut: s.out } : { wordsIn: s.in, wordsOut: s.in };
-  });
 }
 
 /** What a joined clip keeps of one part's cut geometry (clip meta; an old clip has none of it). */

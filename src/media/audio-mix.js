@@ -65,6 +65,12 @@ function soundsGraph(sounds, production, total, trim) {
     + delays.map((ms, k) => `;[${tag}${k}]${dur > 0 ? `atrim=duration=${dur.toFixed(3)},` : ''}adelay=delays=${ms}:all=1${audioFades(production.sfx, total)}[${tag}d${k}]`).join('')).join('');
 }
 
+/** The app's soft hit at a share of its own level (1 = as it is): the file's name and its filter. */
+export function hitSound(level = 1) {
+  const db = Math.round((-11 + 20 * Math.log10(level)) * 10) / 10;
+  return { name: level === 1 ? 'hit.wav' : `hit_${Math.round(level * 100)}.wav`, filter: `afade=t=in:d=0.002,lowpass=f=4000,volume=${db}dB` };
+}
+
 /**
  * Where each effect plays, for `audioMixGraph`: its input index (the inputs after `firstInput` in order) and `delays` in ms, each time
  * pulled forward by the effect's `lead` and never before the start; an effect's `dur` (seconds, optional) goes with it.

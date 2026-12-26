@@ -1,7 +1,8 @@
 // Pure: his word cuts (takePlan.wordCuts), speed ranges (takePlan.speedRanges) and inserts (editSettings.inserts) carried onto a newly planned package, kept
 // only where the take's words are still the same (same indices, same times). The rest is dropped and named in a plain
-// note, never cut in the wrong place. Returns { package, note } (note null when nothing was dropped); no input is changed.
+// note, never cut in the wrong place. Effects (editSettings.effects) are never dropped: they move with their sentence or are marked. Returns { package, note } (note null when nothing was dropped); no input is changed.
 import { fitsWords, insideLine } from './edit-words.js';
+import { replannedEffects } from './edit-effects-follow.js';
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
@@ -48,8 +49,9 @@ export function carryWordEdits(previous, next, wordsByTake, takeIds = Object.key
 
   const { wordCuts: _cuts, speedRanges: _speeds, ...bare } = next.takePlan ?? {};
   const plan = speedRanges.length ? { ...bare, speedRanges } : bare;
-  const { inserts: _inserts, ...settings } = next.editSettings ?? {};
-  const editSettings = inserts.length ? { ...settings, inserts } : settings;
+  const { inserts: _inserts, effects: _effects, ...settings } = next.editSettings ?? {};
+  const effects = replannedEffects(previous, next, wordsByTake);
+  const editSettings = { ...settings, ...(inserts.length ? { inserts } : {}), ...(effects.length ? { effects } : {}) };
   const { editSettings: _settings, ...rest } = next;
   const pkg = {
     ...rest,

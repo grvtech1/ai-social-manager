@@ -138,7 +138,7 @@ export async function insertCards({ pkg, clip, box, dir, settings, solid = null,
     drawn.set(span.key, { takeId: insert.takeId, fromWord: insert.fromWord });
     for (const [from, to] of runs) {
       const start = Math.max(0, (from - 0.5) / FPS);
-      overlays.push({ file, x: box.x - pad, y: box.y - pad, start, end: start + (to - from) / FPS, fadeIn: false });
+      overlays.push({ file, x: box.x - pad, y: box.y - pad, covers: { x: box.x, y: box.y, w: box.w, h: box.h }, start, end: start + (to - from) / FPS, fadeIn: false });
     }
   }
   for (const [key, entry] of covered) if (!drawn.has(key)) note(entry, 'split layout');

@@ -290,6 +290,7 @@ export async function renderMoveOverlays(db, versionId, dir, shape, spoken, styl
       sequence: { pattern, frames },
       x: inst.box.x,
       y: inst.box.y,
+      covers: { x: inst.box.x, y: inst.box.y, w: inst.box.w, h: inst.box.h },
       start: inst.start,
       end: inst.end,
       layer: inst.layer,

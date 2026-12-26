@@ -17,7 +17,7 @@ export const controlCommandSchemas = [
 ];
 
 // The package with editSettings[key] set to `value`, or without the key (and without an empty editSettings) when null.
-function withSetting(pkg, key, value) {
+export function withSetting(pkg, key, value) {
   const { [key]: _old, ...others } = pkg.editSettings ?? {};
   const editSettings = value ? { ...others, [key]: value } : others;
   const { editSettings: _was, ...rest } = pkg;

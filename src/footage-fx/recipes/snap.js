@@ -1,0 +1,25 @@
+// Snap zoom: jumps in over four frames on the stress of the word, holds, and drops back fast.
+export default {
+  id: 'snap',
+  v: 1,
+  name: 'Snap zoom',
+  pack: 'camera',
+  hook: 'under',
+  starts: 'rest',
+  ends: 'rest',
+  needs: [],
+  big: true,
+  controls: {
+    size: { kind: 'choice', simple: true, options: { small: 1.1, medium: 1.18, big: 1.28 }, start: 'medium' },
+    feel: { kind: 'choice', simple: true, options: { snappy: 'snappy', springy: 'springy', steps: 'steps' }, start: 'snappy' },
+    focus: { kind: 'point', start: 'face' },
+    hold: { kind: 'seconds', min: 0.2, max: 4, start: 'words' },
+    blur: { kind: 'amount', min: 0, max: 1, start: 0.7 },
+    fringe: { kind: 'amount', min: 0, max: 1, start: 0.5 },
+    sound: { kind: 'toggle', start: false },
+  },
+  saved: ['size'],
+  shutter: [0.3, 0.9],
+  tracks: [{ place: 'camera', to: '$size', motion: '$feel', frames: 4, arrive: 'word.stress', lead: 4, minHold: 18, back: 6, drift: 0.004 }],
+  sound: [{ cue: 'soft-hit', at: 'word.stress', level: 0.7 }],
+};

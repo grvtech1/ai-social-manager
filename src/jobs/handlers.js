@@ -7,6 +7,7 @@ import { canReuseRender, renderContent } from '../media/render.js';
 import { copyFinishedReel } from '../media/finished-render.js';
 import { reelForJob } from '../content/finished-reel.js';
 import { cloudConfigured, dispatchBatch, pollBatch, queueCloudRender } from '../cloud/batches.js';
+import { footageState } from '../media/footage-effects.js';
 import { promisedLimits } from '../cloud/render-promise.js';
 import { dispatchClipRun, pollClipRun } from '../cloud/ai-clips.js';
 import { runQc } from '../qc/run.js';
@@ -475,9 +476,12 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null, v
       }
       // Cloud rendering (Setup): the render joins the next Kaggle batch; QC starts when it comes back.
       // A metadata-only edit still reuses the last render here at once.
+      // Effects on his footage are drawn with this PC's graphics chip, and his picture stays here: never a cloud render.
+      const effects = !reel && footageState(settings, currentPkg) !== null;
       const wantsCloud = !reel && !local && cloudConfigured(settings, secrets) && (force || !canReuseRender(db, settings, contentId));
+      if (wantsCloud && effects) ctx.log('Cloud rendering is on, but this video has effects on your footage: it is made on this PC');
       if (wantsCloud && staysHere) ctx.log('Cloud rendering is on, but this video is made on this PC: a recording in it was uploaded when the page said it stays here');
-      if (wantsCloud && !staysHere) {
+      if (wantsCloud && !staysHere && !effects) {
         const batchId = queueCloudRender(db, settings, contentId);
         ctx.log(`sent to cloud rendering (batch ${batchId}); the upload starts in ${settings.cloud.batchDelayMinutes} min so more videos can join`);
         return { cloud: true, batchId };
