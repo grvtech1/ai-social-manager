@@ -112,7 +112,7 @@ test('mediaPath: the two media folders and only the exact media routes (a take s
 });
 
 test('mediaPath takes the take stills exactly as the app builds them (the Edit timeline\'s r1 times, Studio\'s toFixed(2))', () => {
-  const strip = String(timelineView({ doc: { inserts: [], cutRanges: [], lines: [], words: [] }, seconds: 31.7, takeId: 'ast_take01' }));
+  const strip = String(timelineView({ doc: { inserts: [], effects: [], cutRanges: [], lines: [], words: [] }, seconds: 31.7, takeId: 'ast_take01' }));
   const urls = [...strip.matchAll(/src="([^"]+)"/g)].map((m) => m[1].replace(/&amp;/g, '&'));
   assert.equal(urls.length, 12);
   for (const u of urls) assert.equal(mediaPath(u), u, u);
