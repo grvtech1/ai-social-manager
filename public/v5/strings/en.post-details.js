@@ -49,7 +49,8 @@ export const BG = Object.freeze({
   }),
   other: Object.freeze({
     title: 'Changed somewhere else while you were editing. Choose before you save.',
-    row: '{label}: saved now {saved}, yours {mine}.',
+    saved: 'Saved now: {saved}',
+    mine: 'Yours: {mine}',
     keep: 'Keep mine',
     use: 'Use the saved one',
     none: 'nothing',

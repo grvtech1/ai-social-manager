@@ -484,7 +484,7 @@ test('after Reload, a newer value is never overwritten silently: both are shown,
     return { ...d, item: { ...d.item, current_version_id: 'v9' }, version: { id: 'v9', version_no: 9, package: next } };
   });
   await p.bg('reload');
-  assert.match(p.slip(), /Words on the cover: saved now &quot;Their cover words&quot;, yours &quot;My cover words&quot;\./);
+  assert.match(p.slip(), /Words on the cover<\/p><p>Saved now: &quot;Their cover words&quot;<\/p><p>Yours: &quot;My cover words&quot;<\/p>/);
   assert.match(p.slip(), /data-bg="save" disabled/);
   await later();
   await p.bg('save');

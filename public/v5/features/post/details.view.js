@@ -120,7 +120,7 @@ function choices({ v, saved, other, busy }) {
   if (!other.length) return '';
   const O = BG.other;
   const press = (name, field, words) => html`<button type="button" class="btn sm" data-bg="${name}" data-f="${field}"${off(!busy)}>${words}<span class="sr">: ${O.labels[field]}</span></button>`;
-  return html`<div class="bg-other" role="alert"><p><b>${O.title}</b></p>${other.map((f) => html`<div class="bg-choice"><p>${fmt(O.row, { label: O.labels[f], saved: told(f, saved), mine: told(f, v) })}</p><div class="acts">${press('keep-mine', f, O.keep)}${press('use-saved', f, O.use)}</div></div>`)}</div>`;
+  return html`<div class="bg-other" role="alert"><p><b>${O.title}</b></p>${other.map((f) => html`<div class="bg-choice"><p class="bg-line">${O.labels[f]}</p><p>${fmt(O.saved, { saved: told(f, saved) })}</p><p>${fmt(O.mine, { mine: told(f, v) })}</p><div class="acts">${press('keep-mine', f, O.keep)}${press('use-saved', f, O.use)}</div></div>`)}</div>`;
 }
 
 const box = (title, lines, buttons) => html`<div class="confirm" role="alert" tabindex="-1" data-hold="bg"><b>${title}</b>${lines.map((l) => html`<span>${l}</span>`)}<div class="acts">${buttons}</div></div>`;

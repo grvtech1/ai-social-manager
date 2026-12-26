@@ -198,7 +198,7 @@ test('Post: the Before it goes out slip in a real browser', { skip, timeout: 420
     await rest();
     await click(page, '#p-before [data-bg="reload"]');
     await page.wait(`document.querySelector("#p-before .bg-other") !== null && document.querySelector("#bg-ctaText")?.value.endsWith(" today")`);
-    assert.match(await slip(), /Last line: saved now "Follow for the next one", yours ".* today"\./);
+    assert.match(await slip(), /Last line\s+Saved now: "Follow for the next one"\s+Yours: ".* today"/);
     assert.equal(await page.evalJs(`document.querySelector(${q(SAVE)}).disabled`), true);
     await sizes(page, 1440);
     await page.evalJs('document.querySelector("#p-before .bg-other").scrollIntoView({ block: "center" })');
