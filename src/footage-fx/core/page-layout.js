@@ -85,9 +85,9 @@ function balanced(words, width, gap) {
 }
 
 /** The page's own lines at one scale, or null when they cannot be read like that. */
-function asPrinted(lines, passage, sizes) {
+function asPrinted(lines, passage, sizes, rules) {
   const least = Math.min(...lines.flat().map((w) => w.h));
-  const { textMost, letterLeast, letterMost, padding } = PAGE_RULES;
+  const { textMost, letterLeast, letterMost, padding } = rules;
   const scale = Math.min(textMost.w / passage.w, textMost.h / passage.h, letterMost / least);
   if (least * scale < letterLeast) return null;
   const to = (box) => ({ x: padding + (box.x - passage.x) * scale, y: padding + (box.y - passage.y) * scale, w: box.w * scale, h: box.h * scale });
@@ -106,8 +106,8 @@ function asPrinted(lines, passage, sizes) {
 }
 
 /** The blocks wrapped at one scale: { rows: [{ words, width, y }], width, height } in page px. */
-function setAt(blocks, scale, sizes) {
-  const wrapped = blocks.map((words) => balanced(words, PAGE_RULES.textMost.w / scale, sizes.gap));
+function setAt(blocks, scale, sizes, rules) {
+  const wrapped = blocks.map((words) => balanced(words, rules.textMost.w / scale, sizes.gap));
   let y = 0;
   const rows = wrapped.flatMap((lines, block) => lines.map((line, n) => {
     const room = roomOf(tallest(line.words), sizes);
@@ -119,11 +119,11 @@ function setAt(blocks, scale, sizes) {
   return { rows, width: Math.max(...rows.map((r) => r.width)), height: y };
 }
 
-function setAgain(blocks, sizes) {
+function setAgain(blocks, sizes, rules) {
   const least = Math.min(...blocks.flat().map((w) => w.h));
-  const { textMost, letterLeast, letterMost, padding } = PAGE_RULES;
+  const { textMost, letterLeast, letterMost, padding } = rules;
   const fits = (scale) => {
-    const set = setAt(blocks, scale, sizes);
+    const set = setAt(blocks, scale, sizes, rules);
     return set.width * scale <= textMost.w && set.height * scale <= textMost.h ? set : null;
   };
   for (let scale = letterMost / least; scale * least >= letterLeast - 1e-9; scale /= 1.02) {
@@ -157,12 +157,13 @@ function setAgain(blocks, sizes) {
   return null;
 }
 
-export function pageLayout({ page, passage, words }) {
+/** `rules`: other sizes than the close-up's, for a sheet that is smaller on the screen. */
+export function pageLayout({ page, passage, words, rules = PAGE_RULES }) {
   if (!isBox(passage) || !Array.isArray(words) || !words.length || !words.every(isBox)) return { refuse: PICK };
   if (words.length > PAGE_RULES.wordsMost) return { refuse: LONG };
   const whole = inside(passage, { x: 0, y: 0, w: page.width, h: page.height }) && words.every((w) => inside(w, passage));
   if (!whole) return { refuse: CUT };
   const lines = linesOf(words);
   const sizes = measures(lines);
-  return asPrinted(lines, passage, sizes) ?? setAgain(blocksOf(lines, passage.x + passage.w, sizes.gap), sizes) ?? { refuse: SMALL };
+  return asPrinted(lines, passage, sizes, rules) ?? setAgain(blocksOf(lines, passage.x + passage.w, sizes.gap), sizes, rules) ?? { refuse: SMALL };
 }

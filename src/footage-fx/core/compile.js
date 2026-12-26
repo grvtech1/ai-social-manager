@@ -3,17 +3,15 @@
 // effects (page, marker, stamp) are built in compile-paper.js.
 // Rest rule: nothing moves within half a frame of a part's first and last frame, so no moment of their shutter can differ.
 import { tearLine } from '../blocks/tear.js';
+import { print, wall } from './compile-behind.js';
 import { front, page, stamp, tag } from './compile-paper.js';
 import { settingsOf } from './controls.js';
 import { FPS, holds } from './frames.js';
 import { MOTIONS, SPRING_OVERSHOOT } from './motions.js';
-import { zoomRoom } from './rules.js';
+import { changes, zoomRoom } from './rules.js';
 
 const MIN_RAMP = 4; // the shortest ease that still reads as a move
 const SMALLER = 'This shot is already zoomed in, so the zoom is smaller here.';
-
-/** The frames on which the picture or the automatic zoom changes. */
-const changes = (clip) => [...clip.cuts, ...[...clip.zooms, ...clip.pages, ...clip.splits].flatMap((r) => [r.startFrame, r.startFrame + r.frames])];
 
 // FNV-1a: small differences between uses that are the same every time the same effect is planned
 const hashOf = (text) => [...text].reduce((h, c) => Math.imul(h ^ c.charCodeAt(0), 16777619) >>> 0, 2166136261);
@@ -109,7 +107,7 @@ function ground({ track, set, span, clip, seed }) {
   return { startFrame, frames: end - startFrame, tracks: [card], moments: 32 };
 }
 
-const PLACES_BUILT = { ground, camera, join, page, front, stamp, tag };
+const PLACES_BUILT = { ground, camera, join, page, front, stamp, tag, wall, print };
 
 /** A track's '$name' stands for that control's value; '$box.name' for a box the app gives with the effect. */
 const filled = (track, settings, box = {}) => Object.fromEntries(Object.entries(track).map(([key, value]) => {

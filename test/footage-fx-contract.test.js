@@ -11,6 +11,7 @@ import { cameraAt } from '../src/footage-fx/blocks/camera.js';
 import { slideAt } from '../src/footage-fx/blocks/join.js';
 import { frameState, gone, travel, viewAt } from '../src/footage-fx/runtime/state.js';
 import { ON_PAGE, ON_SCREEN, WORDS, clip, anchor, given } from './footage-fx-helpers.js';
+import { HIM } from './footage-fx-behind.js';
 
 const SIZE = { width: 1080, height: 1920 };
 
@@ -49,7 +50,8 @@ function checkPart(part, facts, pages = []) {
   }
   for (const role of Object.keys(part.inputs)) {
     const input = part.inputs[role];
-    if (role === 'page') { assert.ok(input.ref === part.inputs.page.ref && part.scene.page, 'a page part names its page'); continue; }
+    if (role === 'page') { assert.ok(input.ref === part.inputs.page.ref && (part.scene.page || part.scene.behind?.kind === 'sheet'), 'a page part names its page'); continue; }
+    if (role === 'him') { assert.ok(part.scene.behind || part.scene.print, 'he is cut out only for what goes behind him'); continue; }
     assert.ok(input.count >= 1 && input.first >= 0 && input.first + input.count <= facts.frames, `${role} stays inside the video`);
     for (let k = 0; k < part.frames; k += 1) assert.ok(sourceFrame(part, role, k) >= input.first && sourceFrame(part, role, k) < input.first + input.count);
   }
@@ -74,14 +76,16 @@ function checkPart(part, facts, pages = []) {
   }
 }
 
-// a stamp has no word until he types one
-const typed = (name, params) => (name === 'stamp' ? { word: 'NEVER', ...params } : params);
+// a stamp and a word on the wall have no word until he types one
+const typed = (name, params) => (['stamp', 'wallword'].includes(name) ? { word: 'NEVER', ...params } : params);
+const BEHIND = (def) => def.recipe.needs.includes('him');
+const behind = (def) => (BEHIND(def) ? { cutOut: true, him: { boxes: HIM } } : {});
 const effectOf = (id, name, first, last, params) => ({ id, effect: name, v: 1, anchor: anchor(first, last), params: typed(name, params), by: 'owner', ...given(name) });
 // a zoom stands on word 10; a join beside the change of picture
 const wordFor = (def) => (def.recipe.hook === 'over' ? 33 : 10);
 
 test('the registry: every recipe under its own id, with a name, a version, settings and places that exist', () => {
-  assert.deepEqual(EFFECT_IDS, ['zoom', 'push', 'snap', 'whip', 'tear', 'roll', 'page', 'marker', 'circle', 'stamp', 'tag', 'tilt']);
+  assert.deepEqual(EFFECT_IDS, ['zoom', 'push', 'snap', 'whip', 'tear', 'roll', 'page', 'marker', 'circle', 'stamp', 'tag', 'tilt', 'wallword', 'wallpage', 'freeze']);
   for (const [id, def] of Object.entries(EFFECTS)) {
     const { recipe } = def;
     assert.equal(def.id, id);
@@ -89,7 +93,8 @@ test('the registry: every recipe under its own id, with a name, a version, setti
     assert.ok(def.name && ['under', 'over'].includes(recipe.hook));
     assert.ok(recipe.tracks.every((t) => Object.hasOwn(PLACES, t.place)));
     assert.ok(Object.keys(recipe.controls).length <= 8, `${id} has at most 8 controls`);
-    for (const value of Object.values(recipe.controls.feel?.options ?? {})) assert.ok(typeof value === 'number' || value in MOTIONS);
+    // behind him nothing moves by a motion: there `feel` is paint or paper
+    for (const value of Object.values((BEHIND(def) ? null : recipe.controls.feel?.options) ?? {})) assert.ok(typeof value === 'number' || value in MOTIONS);
     assert.ok(recipe.saved.every((name) => Object.hasOwn(recipe.controls, name)));
     assert.deepEqual(readEffect({ effect: id, v: def.version }).params, def.defaults);
   }
@@ -99,7 +104,7 @@ for (const def of Object.values(EFFECTS)) {
   test(`contract: ${def.name} obeys the rules at every setting, with and without the automatic zoom`, () => {
     for (const params of settingsFor(def.recipe)) {
       for (const scale of [1, 1.12]) {
-        const facts = clip({ zooms: scale === 1 ? [] : [{ startFrame: 0, frames: 450, scale }], pages: [], splits: [] });
+        const facts = clip({ zooms: scale === 1 ? [] : [{ startFrame: 0, frames: 450, scale }], pages: [], splits: [], ...behind(def) });
         const result = planFootage({ clip: facts, words: WORDS, effects: [effectOf('fx1', def.id, wordFor(def), wordFor(def), params)] });
         assert.equal(result.parts.length, 1, `${def.id} ${JSON.stringify(params)}: ${JSON.stringify(result.notes)}`);
         checkPart(result.parts[0], { ...facts, zooms: [] });
@@ -111,7 +116,7 @@ for (const def of Object.values(EFFECTS)) {
   test(`contract: ${def.name} is blurred whenever it moves fast, and drawn once when still`, () => {
     for (const params of settingsFor(def.recipe)) {
       if (params.feel === 'steps' || def.id === 'stamp') continue; // held poses jump on purpose (the stamp's press: its own test)
-      const [part] = planFootage({ clip: clip(), words: WORDS, effects: [effectOf('fx1', def.id, wordFor(def), wordFor(def), params)] }).parts;
+      const [part] = planFootage({ clip: clip(behind(def)), words: WORDS, effects: [effectOf('fx1', def.id, wordFor(def), wordFor(def), params)] }).parts;
       const size = { ...SIZE, axis: part.scene.cards ? [0.1, 0.1] : part.scene.join?.axis };
       for (let k = 0; k < part.frames; k += 1) {
         const moved = travel(viewAt(part.scene, k - 0.5), viewAt(part.scene, k + 0.5), size);
@@ -147,7 +152,7 @@ test('200 random stacks of recipes, settings, changes and overlaps: every part h
       splits: rnd() < 0.2 ? [{ startFrame: upTo(400), frames: 30 + upTo(50) }] : [],
     });
     const effects = Array.from({ length: 1 + upTo(8) }, (_, i) => {
-      const def = pick(Object.values(EFFECTS));
+      const def = pick(Object.values(EFFECTS).filter((d) => !BEHIND(d))); // those have their own stacks (footage-fx-behind-plan)
       const near = def.recipe.hook === 'over' && cuts.length ? Math.round(pick(cuts) / 9) : upTo(49);
       const first = Math.min(48, Math.max(0, near));
       const params = Object.fromEntries(Object.entries(def.recipe.controls).filter(() => rnd() < 0.4).map(([name, c]) => [name, pick(valuesOf(c))]));

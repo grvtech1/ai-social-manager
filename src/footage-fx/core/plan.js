@@ -11,6 +11,7 @@ import { cannotShare } from './places.js';
 import { GRAIN, PICK_AGAIN, WORDS_CUT, noPlace, oneSoundAtATime, refusal, warnings, zoomRoom } from './rules.js';
 
 const FACE = Object.freeze({ x: 0.5, y: 0.4 }); // where his eyes are, as fractions of the picture
+const SWITCHED_OFF = 'Effects that put things behind you are switched off, so this is left out.';
 const TOO_MUCH = 'Together these zoom more than the limit, so the zoom is held at the limit.';
 const NO_PAGE = 'The marker is on a page: add the Page close-up on these words.';
 const NOT_THERE = 'A marked word is not in the passage on the page.';
@@ -20,7 +21,7 @@ const READ = 12; // frames a finished mark can still be read before the page goe
 const CIRCLE_DRAW = POSES.length * HOLD;
 // the least room where the page cannot wait longer: a whole loop and a moment; a line is hurried, but not into a flash
 const LEAST_ROOM = { circle: CIRCLE_DRAW + 6, line: 15 };
-const COLOURS = Object.freeze({ red: '#C0342B', navy: '#1F2A5C', yellow: '#FFD23F' });
+const COLOURS = Object.freeze({ red: '#C0342B', navy: '#1F2A5C', yellow: '#FFD23F', white: '#F4F1E8' });
 
 /** His brand's ink colours over the defaults; anything that is not #RRGGBB keeps the default. */
 const inks = (given) => Object.fromEntries(Object.entries(COLOURS).map(([name, hex]) => [name, /^#[0-9a-f]{6}$/i.test(given?.[name] ?? '') ? given[name] : hex]));
@@ -42,6 +43,7 @@ function planOne(effect, { clip, words, face, around, effects, holdTo }) {
   if (refuse) return { refuse };
   const { recipe } = def;
   if (!clip.presenter) return { refuse: 'This video has no presenter picture, so the effect is not drawn.' };
+  if (recipe.needs.includes('him') && !clip.cutOut) return { refuse: SWITCHED_OFF };
   if (!words.length) return { refuse: 'This clip has no word timing, so the effect is not drawn.' };
   // after a retake the stored word numbers can name other words of the new take: they are not looked up at all
   if (effect.anchor.why === PICK_AGAIN) return { refuse: PICK_AGAIN };
@@ -66,10 +68,14 @@ const grouped = (drawn) => drawn.reduce((groups, item) => {
 
 const shifted = (move, by) => ({ ...move, at: move.at - by });
 
-function inputsOf(hook, { startFrame, frames, change, sheet }) {
+/** A cut-out of him in every frame of the part, or in the one the picture stops on (the render picks the sharpest of `among`). */
+const himOf = ({ behind, stop }) => (behind ? { him: { frames: 'part', wall: true } } : stop ? { him: { frames: [stop.still], among: [...stop.among], wall: true } } : {});
+
+function inputsOf(hook, { startFrame, frames, change, sheet, behind, stop }) {
   if (hook === 'under') {
     const a = { role: 'presenter', first: startFrame, count: frames, holdLast: false };
-    return sheet ? { a, page: { role: 'page', ref: sheet.ref, box: sheet.passage } } : { a };
+    const printed = sheet ?? (behind?.kind === 'sheet' ? behind : null);
+    return { a, ...(printed ? { page: { role: 'page', ref: printed.ref, box: printed.passage } } : {}), ...himOf({ behind, stop }) };
   }
   return {
     a: { role: 'joined', first: startFrame, count: change - startFrame, holdLast: true },
@@ -94,7 +100,22 @@ function printedOf(tracks, startFrame, frames, colours) {
   const tags = tracks.filter((t) => t.place === 'tag').map(({ place: _place, at, colour, ...rest }) => ({ ...rest, at: at - startFrame, colour: colours[colour] }));
   const { place: _place, ref: _ref, source: _source, words: _words, reflowed: _reflowed, at, ...shown } = sheet ?? {};
   const printed = { ...(sheet ? { page: { ...shown, at: at - startFrame } } : {}), ...(marks.length ? { marks } : {}), ...(stamps.length ? { stamps } : {}), ...(tags.length ? { tags } : {}) };
-  return { sheet, printed };
+  return { sheet, printed: { ...printed, ...behindOf(tracks, startFrame, colours) } };
+}
+
+/** What lies behind him, or the stop, of a group: { behind? , print? } of the scene, in frames of the part. */
+function behindOf(tracks, startFrame, colours) {
+  const wall = tracks.find((t) => t.place === 'wall');
+  const stop = tracks.find((t) => t.place === 'print');
+  const behind = () => {
+    const { place: _place, at, until, ref: _ref, colour, ups, standing, ...rest } = wall; // the page itself is an input of the part
+    return { ...rest, at: at - startFrame, frames: until - at, standing, ...(colour ? { colour: colours[colour] } : {}), ...(ups ? { ups: ups.map((up) => Math.max(0, up - startFrame)) } : {}) };
+  };
+  const print = () => {
+    const { place: _place, at, until, among: _among, ...rest } = stop;
+    return { ...rest, at: at - startFrame, frames: until - at, still: at - startFrame };
+  };
+  return { ...(wall ? { behind: behind() } : {}), ...(stop ? { print: print() } : {}) };
 }
 
 const joinOf = ({ place: _place, at, axis, ...rest }, startFrame) => ({ at: at - startFrame, ...rest, axis: [...axis] });
@@ -131,6 +152,8 @@ function partOf(group, { clip, sounds, colours }) {
     ...(cards.length ? { cards: cards.map((card) => cardOf(card, startFrame)) } : {}),
   };
   const { sheet, printed } = printedOf(tracks, startFrame, frames, colours);
+  const behind = tracks.find((t) => t.place === 'wall');
+  const stop = tracks.find((t) => t.place === 'print');
   const ids = group.map((p) => p.id);
   return {
     part: {
@@ -138,7 +161,7 @@ function partOf(group, { clip, sounds, colours }) {
       hook,
       startFrame,
       frames,
-      inputs: inputsOf(hook, { startFrame, frames, change, sheet }),
+      inputs: inputsOf(hook, { startFrame, frames, change, sheet, behind, stop: stop && { ...stop, still: stop.at } }),
       scene: { ...scene, ...printed },
       moments: Math.max(...group.map((p) => p.moments)),
       sounds: sounds.filter((s) => ids.includes(s.id)).map(({ cue, frame, level }) => ({ cue, frame, level })),
@@ -211,7 +234,8 @@ export function planFootage({ clip, words, effects = [], face = FACE, busy = [],
   const facts = { presenter: true, cuts: [], zooms: [], pages: [], splits: [], soundFrames: [], ...clip };
   const given = { words, face, busy, registry };
   // pages first: where one begins and ends the picture changes, for every other effect
-  const hangs = (place) => place === 'stamp' || place === 'tag';
+  // what hangs on the picture or on his wall is laid out last, round what is already there
+  const hangs = (place) => place === 'stamp' || place === 'tag' || place === 'wall';
   const [pages, pinned, others] = [(p) => p === 'page', hangs, (p) => p !== 'page' && !hangs(p)]
     .map((is) => effects.filter((e) => is(placeOf(e, registry))));
   const marks = others.filter((e) => placeOf(e, registry) === 'front');
