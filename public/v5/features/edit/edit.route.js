@@ -240,7 +240,7 @@ export async function mount(view, route) {
   }
   function showEdit() {
     if (poll) { clearInterval(poll); poll = null; }
-    view.innerHTML = editSkeleton({ pace: s.pacingOn });
+    view.innerHTML = editSkeleton({ pace: s.pacingOn, id });
     root = view.firstElementChild;
     keepSideInOrder();
     rebuild();
