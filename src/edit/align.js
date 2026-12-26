@@ -20,7 +20,7 @@ export function findTellings(lineTokens, words, { minCoverage = 0.5, max = 4, ma
   const found = [];
   if (!n || !words.length) return found;
   // How alike each line word is to each heard word: measured once, used by every round.
-  const sims = lineTokens.map((t) => Float64Array.from(words, (w) => tokenSim(t, w.t)));
+  const sims = likeness(lineTokens, words);
   for (let round = 0; round < max; round += 1) {
     const aligned = localAlign(sims, words.length, used);
     if (!aligned) break;
@@ -45,6 +45,23 @@ export function findTellings(lineTokens, words, { minCoverage = 0.5, max = 4, ma
     for (let w = i0; w <= i1; w += 1) used[w] = 1;
   }
   return found.sort((a, b) => b.coverage - a.coverage || a.start - b.start);
+}
+
+/** One row per line word: how alike it is to each heard word. A take says few different words, so each is asked once. */
+function likeness(lineTokens, words) {
+  const ids = new Map();
+  const id = new Int32Array(words.length);
+  for (let j = 0; j < words.length; j += 1) {
+    if (!ids.has(words[j].t)) ids.set(words[j].t, ids.size);
+    id[j] = ids.get(words[j].t);
+  }
+  const different = [...ids.keys()];
+  return lineTokens.map((t) => {
+    const alike = different.map((word) => tokenSim(t, word));
+    const row = new Float64Array(words.length);
+    for (let j = 0; j < words.length; j += 1) row[j] = alike[id[j]];
+    return row;
+  });
 }
 
 /** The matched words split where two follow more than `maxGap` s apart: the part with the most matched words. */

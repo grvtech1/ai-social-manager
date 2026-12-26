@@ -5,7 +5,7 @@
 // Pure: tokens in, a list out. The numbers are read by spoken-numbers.js.
 import { negatedIn } from '../scripting/claim-match.js';
 import { numbersIn } from './spoken-numbers.js';
-import { tokenSim, tokensOf } from './tokens.js';
+import { once, tokenSim, tokensOf } from './tokens.js';
 
 // Heard as tokens (no apostrophes), and Hindi words the claim reader has no use for.
 const NEGATIONS = new Set(['mat', 'bina', 'dont', 'doesnt', 'didnt', 'isnt', 'arent', 'wasnt', 'werent', 'wont', 'cant', 'couldnt', 'shouldnt', 'hasnt', 'havent']); // hinglish-ok: negation words he says, not UI text
@@ -31,10 +31,13 @@ const NEAR_WORDS = 4;
 const NUMBER_WORDS = 6; // a number has at most this many words more
 const SAME_WORD = 0.85;
 
+// (the claim reader runs many patterns for one word: each different word is read once)
+const negated = once(negatedIn);
+
 /** Is words[i] a negation here? "na" only before the thing not to do ("na batana", "na kare"), never as the tag in "hai na". */
 function isNot(words, i) {
   const t = words[i].t;
-  if (t !== 'na') return NEGATIONS.has(t) || negatedIn(t); // hinglish-ok: negation word he says
+  if (t !== 'na') return NEGATIONS.has(t) || negated(t); // hinglish-ok: negation word he says
   return VERB.test(words[i + 1]?.t ?? '') && !/^(?:toh?|ko|jo|so|no)$/.test(words[i + 1].t) && !/^(?:hai|ho|tha|thi|the)$/.test(words[i - 1]?.t ?? ''); // hinglish-ok: words the tag follows
 }
 const range = (from, to) => Array.from({ length: Math.max(0, to - from + 1) }, (_, k) => from + k);
