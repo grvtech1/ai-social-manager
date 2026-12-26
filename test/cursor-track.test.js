@@ -206,22 +206,20 @@ test(
 );
 
 test(
-  'real start → ~400 ms → stop gives valid bounds and ≥ 5 samples',
+  'a real start, stopped once the sampler has spoken, gives valid bounds and at least 5 samples',
   { skip: !onWindows && 'win32 only' },
   async () => {
-    const { startCursorTrack, stopCursorTrack } = await import('../src/media/cursor-track.js');
+    const { startCursorTrack, stopCursorTrack, _tracksForTest } = await import('../src/media/cursor-track.js');
     const { id } = startCursorTrack({ maxMs: 5000 });
-    // PowerShell.exe startup + Add-Type System.Windows.Forms takes ~1-1.5 s normally,
-    // but can take 2.5-3 s on a loaded machine or cold JIT.  Wait 3500 ms to give the
-    // child process enough time to emit the initial "W H" bounds line before stopCursorTrack
-    // is called.  The contract (bounds > 0, ≥ 5 samples) is still validated — just with
-    // a longer settle window that avoids a timing-dependent false failure.
-    await new Promise((r) => setTimeout(r, 3500));
+    // powershell.exe takes 1 to 3 s to start, and took more than 3.5 s on a busy GitHub computer:
+    // wait for what it says (the screen's size, then 5 samples), not for a fixed time.
+    const until = Date.now() + 30_000;
+    while (_tracksForTest.get(id).lines.length < 6 && Date.now() < until) await new Promise((r) => setTimeout(r, 50));
     const result = stopCursorTrack(id);
     assert.ok(result, 'stopCursorTrack returned null — was the process spawned?');
     assert.ok(result.bounds.w > 0, `bounds.w=${result.bounds.w}`);
     assert.ok(result.bounds.h > 0, `bounds.h=${result.bounds.h}`);
-    assert.ok(result.samples.length >= 5, `only ${result.samples.length} samples after 400 ms`);
+    assert.ok(result.samples.length >= 5, `only ${result.samples.length} samples`);
     // Each sample must be [ms, x, y, b] with four finite numbers
     for (const s of result.samples.slice(0, 5)) {
       assert.ok(s.length === 4 && s.every(Number.isFinite), `bad sample: ${JSON.stringify(s)}`);
