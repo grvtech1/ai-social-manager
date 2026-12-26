@@ -362,7 +362,8 @@ describe('v5 Edit: instant and smooth, in the browser', { skip }, () => {
   it('the two slips (Captions, Music and sound: each with what is set in one line) and then the transcript come right after the player, the timeline after it; at 1440 the slips are under the player', async () => {
     await openEdit(ids.talk, 390, 844);
     const [pv, tx, tl, fold] = [await box('#e-preview'), await box('.tx'), await box('#e-tline'), await box('.cs-slips')];
-    assert.ok(tx.top >= pv.bottom && tx.top - pv.bottom < 140, `390: the words follow the player (gap ${tx.top - pv.bottom} px)`);
+    // between them: the two slips in one row (84 px with their space), then the takes link and the filters
+    assert.ok(tx.top >= pv.bottom && tx.top - pv.bottom < 225, `390: the words follow the player (gap ${tx.top - pv.bottom} px)`);
     assert.ok(fold.top >= pv.bottom && fold.bottom <= tx.top && tl.top >= tx.bottom, '390: player, slips, words, timeline');
     assert.deepEqual(await evalJs('[...document.querySelectorAll(".cs-slip")].map((b) => b.getAttribute("aria-expanded"))'), ['false', 'false']);
     assert.match(await evalJs('document.querySelectorAll(".cs-slip span")[1].textContent'), /^No music/);
@@ -376,8 +377,7 @@ describe('v5 Edit: instant and smooth, in the browser', { skip }, () => {
     assert.ok(t2.right - t2.left > 800, `1440: the words have the width that is left (${t2.right - t2.left} px)`);
     // a long transcript scrolls far: the left column (player, its side) stays in view beside it
     await openEdit(ids.long, 1440, 900);
-    await evalJs('window.scrollTo(0, 1500)');
-    await wait('Math.abs(scrollY - 1500) < 2');
+    await wait('(window.scrollTo(0, 1500), Math.abs(scrollY - 1500) < 2)'); // asked again while the long page is still growing
     const left = await evalJs('(() => { const r = document.getElementById("e-left").getBoundingClientRect(); return { top: r.top, bottom: r.bottom }; })()');
     assert.ok(left.top >= 0 && left.top <= 16 && left.bottom <= 900, `1440: the left column stays in view while the words scroll (top ${left.top}, bottom ${left.bottom})`);
     await openEdit(ids.talk, 1440, 900);
@@ -427,15 +427,15 @@ describe('v5 Edit: instant and smooth, in the browser', { skip }, () => {
       await click(`.ln[data-line="${line}"] [data-goline]`);
       await wait('document.querySelector(".tx .edock") !== null');
       const dh = (await box('.tx .edock')).height;
-      // on a phone the last row has a second line: Add effect (the only way in to effects there)
-      assert.ok(dh <= (width <= 640 ? 310 : 200), `${width}: the dock is compact (${Math.round(dh)} px)`);
+      // the first row is "On screen" (the words he can fix); on a phone the last row has a second line: Add effect (the only way in to effects there)
+      assert.ok(dh <= (width <= 640 ? 470 : 285), `${width}: the dock is compact (${Math.round(dh)} px)`);
       const [ln, dock] = [await box(`.ln[data-line="${line}"]`), await box('.tx .edock')];
       assert.ok(dock && dock.top >= ln.bottom - 1 && dock.top - ln.bottom < 24, `${width}: the dock is right under the chosen sentence`);
       assert.equal(await evalJs('document.querySelectorAll(".tx .edock [data-look]").length'), 5);
       assert.equal(await evalJs('document.querySelectorAll(".tx .edock [data-speed]").length'), 4);
       assert.equal(await evalJs('!!document.querySelector("[data-line-action=cancel]")'), false);
       assert.equal(await evalJs('document.documentElement.scrollWidth <= innerWidth'), true, `${width}: no sideways scroll`);
-      for (const b of await evalJs('[...document.querySelectorAll(".tx .edock button")].map((b) => b.getBoundingClientRect().height)')) assert.ok(b >= (width <= 640 ? 44 : 40) - 1, `${width}: tap target ${b}`);
+      for (const b of await evalJs('[...document.querySelectorAll(".tx .edock button")].filter((b) => b.getClientRects().length > 0).map((b) => b.getBoundingClientRect().height)')) assert.ok(b >= (width <= 640 ? 44 : 40) - 1, `${width}: tap target ${b}`);
     }
   });
 
