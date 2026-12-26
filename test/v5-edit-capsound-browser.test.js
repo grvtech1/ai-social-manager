@@ -18,7 +18,7 @@ import { outputClock, pauseRules } from '../public/v5/features/edit/clock.model.
 import { createRecording, startRecordingEdit } from '../src/content/recording-start.js';
 import { newId, nowIso } from '../src/core/util.js';
 import { FILLED, wordsOf } from './editor-ai-pass-helpers.js';
-import { click, count, focused, intercept, rectOf, skip as noBrowser, sleep, startKit, textOf, type } from './v5-ui3-browser-kit.mjs';
+import { click as clickNow, count, focused, intercept, rectOf, skip as noBrowser, sleep, startKit, textOf, type } from './v5-ui3-browser-kit.mjs';
 
 const skip = noBrowser || (locateFfmpeg() ? false : 'no ffmpeg');
 const SECOND = wordsOf([['Seeds sleep in shells.', 0.5], ['Water wakes them up.', 0.5], ['Roots go down first.', 0.5], ['Then a leaf comes up.', 0.5], ['Sun makes it green.', 0.5]]); // the first three are one point
@@ -69,8 +69,14 @@ const TARGETS = `[...document.querySelectorAll('#e-cs button, #e-cs summary, #e-
   .filter((e) => e.getClientRects().length).map((e) => ({ h: e.getBoundingClientRect().height, what: (e.textContent || e.id).slice(0, 30) }))`;
 
 test('captions and sound on the Edit screen', { skip, timeout: 870_000 }, async (t) => {
-  const { page, seed, shot } = await startKit(t, { prepare });
+  const { page, seed, shot: picture } = await startKit(t, { prepare });
   const { evalJs, wait, key } = page;
+  /** He presses what he sees: after a redraw the page is painted first (until then a sentence stands with a stand-in height, edit.css). */
+  const painted = () => evalJs('new Promise((ok) => { requestAnimationFrame(() => requestAnimationFrame(() => ok())); })');
+  const click = async (...on) => { await painted(); await clickNow(...on); };
+  /** What is called ...-1440 is looked at in a window 1440 wide. */
+  const named = async (name) => { const width = /-(\d+)$/.exec(name)?.[1]; if (width) assert.equal(await evalJs('innerWidth'), Number(width), name); };
+  const shot = async (name) => { await named(name); await picture(name); };
   const has = (selector) => wait(`document.querySelector(${JSON.stringify(selector)}) !== null`);
   const gone = (selector) => wait(`document.querySelector(${JSON.stringify(selector)}) === null`);
   const saysIn = (selector, text) => wait(`(document.querySelector(${JSON.stringify(selector)})?.textContent ?? '').includes(${JSON.stringify(text)})`);
@@ -81,6 +87,7 @@ test('captions and sound on the Edit screen', { skip, timeout: 870_000 }, async 
   };
   // a phone: what he sees, not the whole page laid out (the sticky picture would sit in the middle of it)
   const seen = async (name) => {
+    await named(name);
     if (!process.env.ASM_SHOTS_DIR) return;
     await sleep(500); // the small prints have their pictures
     const image = await page.send('Page.captureScreenshot', { format: 'png' });
@@ -283,6 +290,7 @@ test('captions and sound on the Edit screen', { skip, timeout: 870_000 }, async 
   });
 
   await t.test('1440: a look and a size show on the player at once; the panel by keyboard: Enter opens, Escape closes and the focus is back on the slip', async () => {
+    await open(1440);
     await evalJs(`document.querySelector('[data-cs="open:captions"]').focus()`);
     await key('Enter', 'Enter', 13);
     await has('.cap-look');
@@ -430,14 +438,14 @@ test('captions and sound on the Edit screen', { skip, timeout: 870_000 }, async 
     await click(page, `[data-goline="${LINE}"]`);
     await has('#e-cap-text');
     const words = said.split(' ');
-    await rewriteField([...words.slice(0, -1), '3.5 lakh'].join(' '));
+    await rewriteField([...words.slice(0, -1), '4.5 lakh'].join(' '));
     await key('Enter', 'Enter', 13);
-    await wait(`document.querySelector('.capslip')?.textContent.includes('3.5 lakh')`);
+    await saysIn('.capslip', '4.5 lakh');
     await click(page, `[data-w="${last}"]`);
     await saysIn('.capslip', 'Check this caption');
     await shot('check-1440');
     await click(page, `[data-w="${last}"]`);
-    await saysIn('.capslip', '3.5 lakh');
+    await saysIn('.capslip', '4.5 lakh');
   });
 
   await t.test('the caption over the player is drawn like the one in the video: the same letters, marker and place, to a few pixels', async () => {
