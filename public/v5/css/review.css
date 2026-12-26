@@ -85,7 +85,7 @@ button.print:hover, a.print:hover { box-shadow: var(--sh); }
 .print-none { display: flex; align-items: center; justify-content: center; padding: 8px; font-size: var(--fs-help); color: var(--ink2); }
 .print-when { font-family: Serif, Georgia, serif; font-style: italic; font-size: 17px; line-height: 1.25; padding-top: 3px; }
 .print-when b { font-family: Inter, sans-serif; font-style: normal; font-weight: 900; font-size: var(--fs-help); }
-.print-at { font-size: var(--fs-min); color: var(--muted); }
+.print-at { font-size: var(--fs-help); color: var(--muted); }
 .seen-words { display: grid; gap: 6px; min-width: 0; overflow-wrap: anywhere; }
 .seen-say { font-weight: 800; }
 .seen-line { font-size: var(--fs-help); color: var(--ink2); }
