@@ -8,8 +8,10 @@
 //   - No timers: nothing polls, resumes, retries or undoes by itself. "Try again" and Refresh read; they never send a change again.
 // Every message comes from a code or from the state read back; the app's own words never come through as they are.
 import { operations as S } from '../../strings/en.operations.js';
+import { opsStop } from '../../strings/en.ops-stop.js';
 import { planOf, partOfKind, kindOf, followWords, phaseLower, stagedOutcome, testOutcome, risoMadeOutcome, risoActivatedOutcome, missWords, PART_IDS } from './ops.model.js';
 import { jobIdOf } from './ops.read.model.js';
+import { didStop, stopOutcome } from './ops.stop.model.js';
 import { clip, fill, isObject } from './ops.text.model.js';
 import { readOpsState, readJobList, readJob, readHealthState, readCostState, readCloudState, readDataState, readRisoState, sendChange } from './ops.api.js';
 
@@ -35,6 +37,7 @@ export function createOperationsController({ request, phone = () => false, onPho
   let state = Object.freeze({
     src: Object.freeze(Object.fromEntries([...READERS.keys()].map((id) => [id, idle]))),
     busy: null, confirm: null, notes: Object.freeze({}), follow: Object.freeze({}), log: null, trustFor: null, conn: null,
+    stopped: Object.freeze([]), // the runs he stopped here: their job stays on the list until the app has tidied up, and gets no second Stop
   });
   let alive = true;
   const reads = new Map(); // the newest read of a source wins: an older, slower answer is dropped
@@ -143,6 +146,7 @@ export function createOperationsController({ request, phone = () => false, onPho
   /** The note for a change that failed: from the code only. A prepared restore may exist even when the answer was lost. */
   function failureNote(plan, failure) {
     const kind = failure === 'untrusted' ? 'refused' : failure;
+    if (plan.kind === 'job-stop' && kind === 'refused') return note('info', 'gone', opsStop.nothingLeft);
     if (RESTORES.has(plan.kind) && (kind === 'offline' || kind === 'other')) return note('error', kind, plan.kind === 'backup-restore' ? S.backups.restoreMaybe : S.vault.restoreMaybe);
     return note('error', kind, S.errors[kind] ?? S.errors.other);
   }
@@ -165,6 +169,10 @@ export function createOperationsController({ request, phone = () => false, onPho
         const phase = phaseOf(D.jobs?.rows, plan.target);
         if (!phase) return note('info', 'gone', S.said.gone);
         return phase === 'cancelled' ? note('ok', 'job-cancel', S.jobs.said.cancelled) : note('info', 'job-cancel', fill(S.jobs.said.notCancelled, { phase: phaseLower(phase) }));
+      }
+      case 'job-stop': {
+        if (didStop(plan.run, answer)) set({ stopped: Object.freeze([...state.stopped, plan.runId]) });
+        return withTone(stopOutcome(plan.run, answer), plan.kind);
       }
       case 'backup-now': case 'prune': {
         const part = plan.part;
