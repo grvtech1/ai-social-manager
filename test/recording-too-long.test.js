@@ -55,7 +55,7 @@ test('a long talk told again in a second take: the newer one, since a point cann
   const v = video(talk, talk);
   assert.deepEqual(takesUsed(v), [v.ids[1]]);
   assert.equal(v.plan.lines.length, 40);
-  assert.match(v.reason, /The first take is not in/);
+  assert.equal(v.reason, `${EDIT_READY}. The first take is not in: too many cut sentences would come one after another. Say what you miss in a short new take.`);
 });
 
 test('one take that is too long to be cut by itself keeps every sentence, none cut', () => {

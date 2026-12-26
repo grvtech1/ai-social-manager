@@ -7,7 +7,7 @@ import { addVersion, createContentItem, currentVersion } from './store.js';
 import { editablePackage } from './presenter-actions.js';
 import { takesOf } from './takes-job.js';
 import { hasDraftSteps, trimTakeWords } from './edit-drafts.js';
-import { MIN_SCENES, fitsOneVideo, isRecordingOrigin, isTooLong, packageFromRecording, packageFromTakes, placeholderPackage } from './recording-package.js';
+import { MIN_SCENES, crowded, fitsOneVideo, isRecordingOrigin, isTooLong, packageFromRecording, packageFromTakes, placeholderPackage } from './recording-package.js';
 import { askMeaning } from '../edit/ask-meaning.js';
 import { firstEdit } from '../edit/first-edit.js';
 import { mergeRetakes, sentencesFromWords } from '../edit/transcript-sentences.js';
@@ -21,6 +21,8 @@ export const EDIT_READY = 'Your edit is ready';
 export const EDIT_EXISTS = 'Your edit already exists, so your lines were not made again.';
 const DEFAULT_SERIES = 'ai-in-30';
 const NO_WORDS = 'Your recording has no words yet: transcribe it first';
+const TOO_LONG_TOGETHER = 'together they are too long';
+const TOO_MANY_CUTS = 'too many cut sentences would come one after another. Say what you miss in a short new take';
 
 /** A new recording-first video: { contentId, versionId }. */
 export function createRecording(db, settings, { title = null, language = 'hinglish' } = {}) {
@@ -89,11 +91,15 @@ function fromNewestTake(db, contentId, pkg) {
  * Decided by the rules alone, so the free AI is asked about the same takes.
  */
 function fitting(pkg, takes) {
+  let why = TOO_LONG_TOGETHER;
   for (let from = 0; from < takes.length; from += 1) {
     const some = takes.slice(from);
     const edit = firstEdit({ takes: some });
-    if (!fitsOneVideo(pkg, { takes: some, edit })) continue;
-    const left = from ? `${from === 1 ? 'The first take is' : `The first ${from} takes are`} not in: together they are too long` : null;
+    if (!fitsOneVideo(pkg, { takes: some, edit })) {
+      why = crowded({ takes: some, edit }) ? TOO_MANY_CUTS : TOO_LONG_TOGETHER;
+      continue;
+    }
+    const left = from ? `${from === 1 ? 'The first take is' : `The first ${from} takes are`} not in: ${why}` : null;
     return { takes: some, edit, left };
   }
   return null;

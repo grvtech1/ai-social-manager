@@ -256,6 +256,9 @@ function laidOut(pkg, takes, edit) {
 
 export const isTooLong = (err) => err?.message === TOO_LONG;
 
+/** Whether one staying line with the cut and asked ones beside it is by itself more than a point holds. */
+export const crowded = ({ takes, edit }) => unitsOf(edit.lines.map((l, key) => ({ ...l, key })), takes).some((u) => !fits([u], RECORDING_LIMITS));
+
 /** Whether one video holds this first edit of these takes. */
 export function fitsOneVideo(pkg, { takes, edit }) {
   try {
