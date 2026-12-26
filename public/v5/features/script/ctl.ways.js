@@ -15,7 +15,8 @@ const PANEL = '[data-hold="waysp"]';
 const QUESTION = '[data-hold="ways"]';
 const sentence = (text) => `${text.replace(/[\s.!?]+$/, '')}.`; // the server's messages end with or without a full stop
 
-export function waysActions(ctx) {
+/** changed(lineId): called when a line has new words (null: when it has its old ones again). */
+export function waysActions(ctx, changed = () => {}) {
   const flow = compareFlow(ctx, 'ways');
   const ways = () => ctx.ui.ways;
   const set = (patch) => ctx.update({ ways: Object.freeze({ ...ways(), ...patch }) });
@@ -74,6 +75,7 @@ export function waysActions(ctx) {
     ctx.focusSel = '[data-ways="undo"]';
     const kept = Object.freeze({ line: lineId, old, versionId: ctx.state.versionId, dropped: Boolean(answer?.dropped?.length), message: editResult(answer), undo: !answer?.unchanged });
     ctx.update({ ways: Object.freeze({ ...WAYS_QUIET, done: kept }), editMessage: '' });
+    if (kept.undo) changed(lineId);
   }
 
   async function save(way) {
@@ -100,6 +102,7 @@ export function waysActions(ctx) {
     ctx.focusSel = selector('data-ways-open', last.line);
     try {
       await ctx.calls.lineEdit(ctx.id, last.line, { words: last.old, versionId: last.versionId, confirm: false, confirmPosts: false });
+      changed(null); // his own words again: nothing was wrong with them
       await ctx.reload();
       set({ busy: false, done: Object.freeze({ ...last, undo: false, message: `${W.undone}${last.dropped ? W.undoneDropped : ''}` }) });
     } catch (err) {

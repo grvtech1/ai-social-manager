@@ -1,5 +1,5 @@
 // App v5 P1B (PR B5): what a click or a key on the Script screen means. The views mark each control with a data attribute
-// (data-tag, data-pick, data-hook, data-hk, data-ask, data-chip, data-undo, data-act, data-old, data-old-look, data-ways...); this maps them to controller calls.
+// (data-tag, data-pick, data-hook, data-hk, data-ask, data-chip, data-undo, data-act, data-old, data-old-look, data-ways..., data-tell...); this maps them to controller calls.
 // Pure: no DOM needed, so it runs under node --test. The route only finds the control (closest button) and calls these.
 import { isSubmitKey } from '../home/home.model.js';
 
@@ -7,6 +7,7 @@ const FIX = new Set(['write', 'retry', 'reload']);
 const SIMPLE_ACT = Object.freeze({ plan: 'plan', ask: 'ask', next: 'next' });
 const OLD = Object.freeze({ toggle: 'oldToggle', all: 'oldAll', close: 'oldClose', back: 'oldAsk', confirm: 'oldConfirm', cancel: 'oldKeep' }); // Earlier versions
 const WAYS = Object.freeze({ close: 'waysClose', ask: 'waysAsk', more: 'waysMore', again: 'waysAgain', confirm: 'waysConfirm', cancel: 'waysKeep', undo: 'waysUndo' }); // Other ways
+const TELL = Object.freeze({ say: 'tellSay', later: 'tellLater', close: 'tellClose' }); // What was wrong?
 const index = (value) => (/^\d{1,3}$/.test(String(value)) ? Number(value) : null);
 
 /** The action of a clicked control (`el.dataset` and `el.disabled`), or null when it means nothing here (a link goes by itself). */
@@ -32,6 +33,10 @@ export function clickAction(el) {
   if (d.waysPick) return { type: 'waysPick', key: d.waysPick };
   if (d.waysTake) return { type: 'waysTake', label: d.waysTake };
   if (WAYS[d.ways]) return { type: WAYS[d.ways] };
+  if (d.tellTag) return { type: 'tellSay', tag: d.tellTag };
+  if (d.tellYes !== undefined) return index(d.tellYes) === null ? null : { type: 'tellYes', index: index(d.tellYes) };
+  if (d.tellUndo !== undefined) return index(d.tellUndo) === null ? null : { type: 'tellUndo', index: index(d.tellUndo) };
+  if (TELL[d.tell]) return { type: TELL[d.tell] };
   if (SIMPLE_ACT[d.act]) return { type: SIMPLE_ACT[d.act] };
   if (FIX.has(d.act)) return { type: 'fix', action: d.act };
   return null;
@@ -60,7 +65,7 @@ export function keyAction(ev, { menuOpen, asking = null }) {
   return null;
 }
 
-const FOCUS_ATTRS = Object.freeze([['tag', 'data-tag'], ['pick', 'data-pick'], ['hook', 'data-hook'], ['hk', 'data-hk'], ['ask', 'data-ask'], ['chip', 'data-chip'], ['undo', 'data-undo'], ['act', 'data-act'], ['hold', 'data-hold'], ['edit', 'data-edit'], ['le', 'data-le'], ['oldLook', 'data-old-look'], ['old', 'data-old'], ['waysOpen', 'data-ways-open'], ['waysPick', 'data-ways-pick'], ['waysTake', 'data-ways-take'], ['ways', 'data-ways']]);
+const FOCUS_ATTRS = Object.freeze([['tag', 'data-tag'], ['pick', 'data-pick'], ['hook', 'data-hook'], ['hk', 'data-hk'], ['ask', 'data-ask'], ['chip', 'data-chip'], ['undo', 'data-undo'], ['act', 'data-act'], ['hold', 'data-hold'], ['edit', 'data-edit'], ['le', 'data-le'], ['oldLook', 'data-old-look'], ['old', 'data-old'], ['waysOpen', 'data-ways-open'], ['waysPick', 'data-ways-pick'], ['waysTake', 'data-ways-take'], ['ways', 'data-ways'], ['tellTag', 'data-tell-tag'], ['tellYes', 'data-tell-yes'], ['tellUndo', 'data-tell-undo'], ['tell', 'data-tell']]);
 const PLAIN = /^[\w-]{1,40}$/;
 
 /** A selector that finds this control again after the screen is drawn anew (so the focus stays), or null. */
@@ -106,6 +111,11 @@ export async function runAction(ctl, a) {
     case 'waysKeep': return ctl.waysKeep();
     case 'waysConfirm': return ctl.waysConfirm();
     case 'waysUndo': return ctl.waysUndo();
+    case 'tellSay': return ctl.tellSay(a.tag);
+    case 'tellYes': return ctl.tellYes(a.index);
+    case 'tellUndo': return ctl.tellUndo(a.index);
+    case 'tellLater': return ctl.tellLater();
+    case 'tellClose': return ctl.tellClose();
     case 'plan': return ctl.plan();
     case 'ask': return ctl.ask();
     case 'next': return ctl.next();

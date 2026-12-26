@@ -41,13 +41,13 @@ function rowView(state, row, old, id) {
     : html`<button type="button" class="btn sm" data-old-look="${row.id}" aria-expanded="${open ? 'true' : 'false'}" aria-label="${open ? O.close : fmt(O.lookAria, { n: row.no, when })}"${off(old.busy !== '')}>${open ? O.close : O.look}</button>`}${under}</li>`;
 }
 
-/** Nothing when the script never changed: an empty pile says nothing. */
-export function versionsView(state, old, { id }) {
+/** Nothing when the script never changed: an empty pile says nothing. under: what stands under the message ("What was wrong?"). */
+export function versionsView(state, old, { id, under = '' }) {
   const pile = pileOf(state);
   if (!pile) return '';
   const { now, older } = pile;
   const shown = old.all || older.length <= SHOWN + 1 ? older : older.slice(0, SHOWN);
   const count = older.length === 1 ? O.countOne : fmt(O.countMany, { n: older.length });
   return html`<section class="oldv${old.open ? ' open' : ''}" aria-labelledby="oldv-title"><div class="oldv-page"><div class="oldv-top"><div><h3 id="oldv-title">${O.title}</h3><p>${count} ${fmt(O.last, { who: O.who[now.by], when: whenText(now.at) })}</p></div><button type="button" class="btn" data-old="toggle" aria-expanded="${old.open ? 'true' : 'false'}"${off(old.busy !== '')}>${old.open ? O.hide : O.show}</button></div>
-${old.message ? html`<p class="say" role="status" aria-live="polite">${old.message}</p>` : ''}${old.open ? html`<ol class="oldv-list">${[now, ...shown].map((row) => rowView(state, row, old, id))}</ol>${shown.length < older.length ? html`<button type="button" class="btn" data-old="all">${fmt(O.all, { n: older.length })}</button>` : ''}` : ''}</div></section>`;
+${old.message ? html`<p class="say" role="status" aria-live="polite">${old.message}</p>` : ''}${under}${old.open ? html`<ol class="oldv-list">${[now, ...shown].map((row) => rowView(state, row, old, id))}</ol>${shown.length < older.length ? html`<button type="button" class="btn" data-old="all">${fmt(O.all, { n: older.length })}</button>` : ''}` : ''}</div></section>`;
 }

@@ -11,7 +11,8 @@ import { canEditLine, checkWords, cleanWords, editResult, sameWords } from './li
 
 const CLOSED = Object.freeze({ editLine: null, editVersion: null, editText: '', editStep: 'edit', editError: '' });
 
-export function lineEditActions(ctx) {
+/** changed(lineId): called when a line has new words. */
+export function lineEditActions(ctx, changed = () => {}) {
   const open = () => ctx.canWrite() && ctx.ui.editLine !== null && !ctx.ui.editBusy;
   /** The editor closes and the focus goes back to the line's Edit words button. */
   const close = (patch = {}) => {
@@ -65,7 +66,9 @@ export function lineEditActions(ctx) {
       return;
     }
     await ctx.reload();
-    if (ctx.alive) close({ editBusy: false, editMessage: editResult(answer) });
+    if (!ctx.alive) return;
+    close({ editBusy: false, editMessage: editResult(answer) });
+    if (!answer?.unchanged) changed(lineId);
   }
 
   const cancelEdit = () => { if (open()) close(); };

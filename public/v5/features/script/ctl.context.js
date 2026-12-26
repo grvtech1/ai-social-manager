@@ -4,6 +4,7 @@ import { fromLooks } from './script.data.js';
 import { plainError } from './script.api.js';
 import { OLD_QUIET } from './versions.model.js';
 import { WAYS_QUIET } from './ways.model.js';
+import { TELL_QUIET } from './tell.model.js';
 
 /** Everything the views read from `ui` (script.view.js), with its quiet value. */
 export const DEFAULT_UI = Object.freeze({
@@ -13,7 +14,7 @@ export const DEFAULT_UI = Object.freeze({
   askText: '', askStep: 'edit', askBusy: false, askError: '',
   stateBusy: false, stateError: '', fixStep: null, stillWriting: false,
   editLine: null, editVersion: null, editText: '', editStep: 'edit', editBusy: false, editError: '', editMessage: '',
-  old: OLD_QUIET, ways: WAYS_QUIET,
+  old: OLD_QUIET, ways: WAYS_QUIET, tell: TELL_QUIET,
 });
 
 /** A CSS attribute selector for a focus hint; null when the value is not a plain id. */

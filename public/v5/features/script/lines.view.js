@@ -10,6 +10,7 @@ import { LOOKS } from '../home/home.model.js';
 import { menuLooks, roleText, clock } from './lines.model.js';
 import { lineEditView } from './line-edit.view.js';
 import { waysView } from './ways.view.js';
+import { tellView } from './tell.view.js';
 
 const S = STRINGS.script;
 const BY_KEY = Object.freeze(Object.fromEntries(LOOKS.map((l) => [l.key, l])));
@@ -41,7 +42,7 @@ function rowView(state, line, ui) {
   const role = roleText(line.role);
   const error = lineErrors[line.lineId];
   const off = !state.canWrite || lineBusy === line.lineId;
-  return html`<div class="ln${line.role === 'hook' ? ' hot' : ''}" role="listitem" data-line="${line.lineId}"><span class="n">${line.n}</span><span class="tm">${clock(line.at)}</span><div class="say"><span class="tw"${lang(state.lang)}>${line.narration}</span>${role ? html`<small class="role">${role}</small>` : ''}${line.unknownLook ? html`<small class="why">${S.otherLookNote}</small>` : line.source === 'ai' && line.reason ? html`<small class="why">${line.reason}</small>` : ''}${error ? html`<p class="say bad" role="alert">${error}</p>` : ''}${lineEditView(state, line, ui)}${waysView(state, line, ui.ways, { editing: ui.editLine === line.lineId })}</div><div class="lk">${tagView(line, open, off)}${line.source === 'owner' ? html`<span class="own">${S.own}</span>` : ''}${frameView(line.frame)}${open ? menuView(state, line, menu.active ?? line.look) : ''}</div></div>`;
+  return html`<div class="ln${line.role === 'hook' ? ' hot' : ''}" role="listitem" data-line="${line.lineId}"><span class="n">${line.n}</span><span class="tm">${clock(line.at)}</span><div class="say"><span class="tw"${lang(state.lang)}>${line.narration}</span>${role ? html`<small class="role">${role}</small>` : ''}${line.unknownLook ? html`<small class="why">${S.otherLookNote}</small>` : line.source === 'ai' && line.reason ? html`<small class="why">${line.reason}</small>` : ''}${error ? html`<p class="say bad" role="alert">${error}</p>` : ''}${lineEditView(state, line, ui)}${waysView(state, line, ui.ways, { editing: ui.editLine === line.lineId })}${tellView(ui.tell, line.lineId)}</div><div class="lk">${tagView(line, open, off)}${line.source === 'owner' ? html`<span class="own">${S.own}</span>` : ''}${frameView(line.frame)}${open ? menuView(state, line, menu.active ?? line.look) : ''}</div></div>`;
 }
 
 /** Every line in script order. */

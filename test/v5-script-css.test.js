@@ -7,6 +7,7 @@ import { fromLooks } from '../public/v5/features/script/script.data.js';
 import { scriptView } from '../public/v5/features/script/script.view.js';
 import { OLD_QUIET, videoOf } from '../public/v5/features/script/versions.model.js';
 import { WAYS_QUIET } from '../public/v5/features/script/ways.model.js';
+import { TELL_QUIET } from '../public/v5/features/script/tell.model.js';
 
 const DATA = JSON.parse(fs.readFileSync(new URL('./fixtures/v5-script-looks.json', import.meta.url), 'utf8')).data;
 const strip = (css) => css.replace(/\/\*[\s\S]*?\*\//g, '');
@@ -31,7 +32,10 @@ const screens = () => {
   const run = { subject: { before: DATA.lines[3].narration }, entries: [{ label: 'A', outcome: 'ok', factProblems: 1, checks: ['fact', 'phrase → other'], preview: { narration: `${DATA.lines[3].narration} Aur ek baat.` } }, { label: 'B', outcome: 'ok', factProblems: 0, checks: [], preview: { narration: DATA.lines[3].narration } }, { label: 'C', outcome: 'failed', error: 'x' }] };
   const ways = (over) => scriptView(fromLooks(DATA, { video: videoOf({ item: { state: 'scripted' }, version: { package: { scenes: [{ id: 's3', visual: { type: 'media' } }] } } }) }), { ways: { ...WAYS_QUIET, line: 's4', plan, run, error: 'e', ...over } }, { id: 'cnt_1' });
   const asked = [...['loading', 'cannot', 'ready', 'writing', 'results', 'slow', 'failed', 'laptop'].map((phase) => ways({ phase })), ways({ phase: 'results', take: 'A', busy: true }), ways({ line: 's5', phase: 'results' }), ways({ line: null, done: { line: 's4', versionId: DATA.versionId, message: 'm', undo: true } })];
-  return [open, none, phone, old({}), old({ step: 'warn', busy: 'back' }), old({ script: null, busy: 'look', error: '' }), ...asked];
+  // "What was wrong?" under a line: the question, its subject, the rules it suggests in each state
+  const rule = (state) => ({ key: 'x', text: 'a rule', note: 'n', state, message: 'm' });
+  const told = ['ask', 'sort', 'rules'].map((step) => scriptView(fromLooks(DATA, { video }), { tell: { ...TELL_QUIET, at: 's4', step, error: 'e', busy: true, rules: ['open', 'yes', 'no', 'had'].map(rule) } }, { id: 'cnt_1' }));
+  return [open, none, phone, old({}), old({ step: 'warn', busy: 'back' }), old({ script: null, busy: 'look', error: '' }), ...asked, ...told];
 };
 
 test('every class the Script views draw has a rule in the v5 styles (nothing is left unstyled)', () => {

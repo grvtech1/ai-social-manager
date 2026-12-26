@@ -13,7 +13,8 @@ import { backResult, oldScript, questionIsOld, rowById, shutReason } from './ver
 const SHEET = '[data-hold="oldv"]';
 const PILE = '[data-old="toggle"]';
 
-export function versionActions(ctx) {
+/** changed(): called when an older version is back in use. */
+export function versionActions(ctx, changed = () => {}) {
   const old = () => ctx.ui.old;
   const set = (patch, more = {}) => ctx.update({ ...more, old: Object.freeze({ ...old(), ...patch }) });
   const idle = () => ctx.state !== null && old().busy === '';
@@ -71,6 +72,7 @@ export function versionActions(ctx) {
   function done(row, asked, answer) {
     ctx.focusSel = PILE;
     set({ ...closed, busy: '', message: backResult(answer, { no: row.no, asked, state: ctx.state }) }, { editMessage: '', hookMessage: '', noteMessage: '' });
+    changed();
   }
 
   async function fail(err, row, asked) {
