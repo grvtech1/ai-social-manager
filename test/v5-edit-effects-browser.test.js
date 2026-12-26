@@ -6,10 +6,13 @@
 // Screenshots only with ASM_SHOTS_DIR.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import path from 'node:path';
 import { locateFfmpeg, ffmpeg } from '../src/media/ffmpeg.js';
 import { paths } from '../src/config.js';
 import { getSettings } from '../src/core/settings.js';
+import { openDatabase } from '../src/db/database.js';
+import { renderContent } from '../src/media/render.js';
 import { createRecording, startRecordingEdit } from '../src/content/recording-start.js';
 import { newId, nowIso } from '../src/core/util.js';
 import { FILLED, wordsOf } from './editor-ai-pass-helpers.js';
@@ -68,7 +71,7 @@ const FPS = (ms) => `new Promise((done) => {
   requestAnimationFrame(step);
 })`;
 
-test('effects on the Edit screen', { skip, timeout: 600_000 }, async (t) => {
+test('effects on the Edit screen', { skip, timeout: 870_000 }, async (t) => {
   const { page, seed, shot } = await startKit(t, { prepare });
   const { evalJs, wait } = page;
   const tags = () => evalJs(`[...document.querySelectorAll('.tx .fxtag')].map((e) => e.textContent.trim())`);
@@ -287,4 +290,30 @@ test('effects on the Edit screen', { skip, timeout: 600_000 }, async (t) => {
       await shot(`adjust-${width}`);
     });
   }
+
+  // For the eye only: his live picture and the same frame of the file the app renders, side by side.
+  await t.test('the live picture beside the same frame of the render', { skip: !process.env.ASM_SHOTS_DIR }, async () => {
+    await open(1440);
+    await click(page, '.tx .fxtag');
+    await playing();
+    await sleep(500);
+    await evalJs(`document.querySelector('#e-video').pause()`);
+    await wait(`document.querySelector('.fx-canvas').hidden === false`);
+    const frame = await evalJs(`Number(document.querySelector('.fx-canvas').dataset.frame)`);
+    const box = await rectOf(page, '#e-preview .phone');
+    const scrolled = await evalJs('({ x: scrollX, y: scrollY })');
+    const live = path.join(process.env.ASM_SHOTS_DIR, 'frame-live.png');
+    const shown = await page.send('Page.captureScreenshot', { format: 'png', clip: { x: box.x + scrolled.x, y: box.y + scrolled.y, width: box.w, height: box.h, scale: 2 } });
+    fs.writeFileSync(live, Buffer.from(shown.data, 'base64'));
+    const db = openDatabase(paths.db);
+    let made;
+    try {
+      const { renderId } = await renderContent({ db, secrets: null, settings: getSettings(db), contentId: seed.contentId });
+      made = db.get('SELECT video_path FROM renders WHERE id = ?', renderId).video_path;
+    } finally { db.close(); }
+    const rendered = path.join(process.env.ASM_SHOTS_DIR, 'frame-render.png');
+    await ffmpeg(['-i', made, '-vf', `select=eq(n\\,${frame})`, '-frames:v', '1', rendered]);
+    await ffmpeg(['-i', live, '-i', rendered, '-filter_complex', '[0:v]scale=540:960[a];[1:v]scale=540:960[b];[a][b]hstack', '-frames:v', '1', path.join(process.env.ASM_SHOTS_DIR, 'live-and-render.png')]);
+    t.diagnostic(`live and render compared at frame ${frame}`);
+  });
 });
