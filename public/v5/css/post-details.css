@@ -20,6 +20,7 @@
 .bg-line { font-size: var(--fs-body); font-weight: 700; overflow-wrap: anywhere; }
 .bg-fixed { flex: none; max-width: 55%; padding: 3px 9px; border: 2px solid var(--green); border-radius: var(--r); color: var(--green); font-size: var(--fs-help); font-weight: 700; }
 .bg-help { max-width: 64ch; margin-top: 4px; font-size: var(--fs-help); color: var(--muted); overflow-wrap: anywhere; }
+.bg-help.bg-count { margin: 0 0 10px; }
 .bg-help.bad { color: var(--red); font-weight: 700; }
 .bg-help.bad:empty { display: none; }
 .bg-help + .bg-answer, .bg-help + .bg-line { margin-top: 14px; }
@@ -45,7 +46,7 @@
 .bg-choice { margin-top: 10px; }
 .bg-choice p { margin: 0 0 6px; overflow-wrap: anywhere; }
 .bg-choice .acts { display: flex; flex-wrap: wrap; gap: 8px; }
-.bg-form[inert] { opacity: .55; } /* a question is open: the fields wait for its answer */
+.bg-form[inert] { opacity: .65; } /* a question is open: the fields wait for its answer */
 .bg-foot { padding-top: 14px; border-top: 1.5px solid var(--line); }
 .bg-foot .say { margin-bottom: 8px; }
 .bg-foot > .btn { margin-bottom: 8px; }

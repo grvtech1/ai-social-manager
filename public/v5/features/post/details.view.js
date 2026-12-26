@@ -48,9 +48,10 @@ function tagsPart({ v, tagText, tagSay, busy, lock }) {
   const T = BG.tags;
   if (lock) return part(T.title, tagListView(v.tags, { lock: true }));
   const full = v.tags.length >= LIMITS.tags;
-  return part(T.title, html`<p class="bg-help" id="bg-tag-help">${T.help} <span id="bg-tag-count">${tagCount(v.tags)}</span></p>
+  return part(T.title, html`<p class="bg-help" id="bg-tag-help">${T.help}</p>
 <div id="bg-tag-list">${tagListView(v.tags, { busy })}</div>
-<label class="fl" for="bg-tag">${T.add}</label><input class="in bg-add" id="bg-tag" data-field="tagText" value="${tagText}" autocomplete="off" aria-describedby="bg-tag-help bg-tag-say"${held(busy)}>
+<p class="bg-help bg-count" id="bg-tag-count">${tagCount(v.tags)}</p>
+<label class="fl" for="bg-tag">${T.add}</label><input class="in bg-add" id="bg-tag" data-field="tagText" value="${tagText}" autocomplete="off" aria-describedby="bg-tag-help bg-tag-count bg-tag-say"${held(busy)}>
 <p class="bg-help bad" id="bg-tag-say">${tagSay || (full ? T.full : '')}</p>`);
 }
 
