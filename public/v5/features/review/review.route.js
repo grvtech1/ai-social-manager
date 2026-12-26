@@ -67,7 +67,7 @@ export function mount(view, route) {
     host.mount((i) => view.querySelector(`#rv-slot-${i}`), { ...ctx, blocked: holds.first.blocked, onBusy: holds.first.onBusy });
     // The panel's Reject holds the other boxes while it is on its way; the OK on its way holds the panel.
     change = mountChange(view.querySelector('[data-change-panel]'), { ...ctx, model, onDone: (text) => { notice = text; }, blocked: holds.change.blocked, onBusy: holds.change.onBusy });
-    seen = mountSeen(view.querySelector('[data-seen]'), { id, api });
+    seen = mountSeen(view.querySelector('[data-seen]'), { id, api, player: () => Boolean(view.querySelector('.review-video:not([hidden])')) });
     dock = mountDock(view.querySelector('.rv-watch'));
     showFirst();
     // Drawn again under his keyboard (after Approve, or a reload): the focus goes to the heading, not to the top of the page.
@@ -132,6 +132,7 @@ export function mount(view, route) {
     if (!ev.target?.classList?.contains('review-video')) return;
     ev.target.hidden = true;
     ev.target.parentElement?.querySelector('.rv-missing')?.removeAttribute('hidden');
+    seen?.repaint(); // its print of this video is no longer a button
   }, { capture: true, signal: stop.signal });
 
   view.innerHTML = String(loadingPage()); // the first read only: a later read keeps the page he is on

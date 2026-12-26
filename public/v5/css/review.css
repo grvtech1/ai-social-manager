@@ -73,6 +73,7 @@
 .seen-sum { font-size: var(--fs-help); color: var(--ink2); margin: -4px 0 4px; }
 .seen-quiet { font-size: var(--fs-help); color: var(--muted); margin-top: 8px; }
 .seen-list { list-style: none; margin: 0; padding: 0; }
+.seen-retry { margin-top: 10px; }
 .seen-item { display: grid; grid-template-columns: 248px minmax(0, 1fr); gap: 20px; align-items: start; padding: 18px 0 4px; }
 .seen-item + .seen-item { border-top: 1px dashed var(--dash); margin-top: 14px; }
 .seen-pair { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }

@@ -4,7 +4,7 @@ import { html } from '../../core/html.js';
 import { SEEN as T } from '../../strings/en.seen.js';
 
 /** The place on the page. The panel (seen.panel.js) fills it; the status line stays so a screen reader hears the answer once. */
-export const seenPanel = () => html`<section class="box rv-seen" data-seen aria-label="${T.title}" hidden>
+export const seenPanel = () => html`<section class="box rv-seen" data-seen tabindex="-1" aria-label="${T.title}" hidden>
   <p class="seen-live" data-seen-status role="status"></p><div data-seen-body></div></section>`;
 
 export const lookingView = () => html`<p class="seen-quiet">${T.looking}</p>`;
@@ -32,5 +32,5 @@ export function seenView(m) {
     return html`<details class="seen-none"><summary><b class="seen-h">${T.title}</b> <span>${m.summary}</span></summary><p class="seen-quiet">${m.onlyApp}</p></details>${notesView(m.notes)}`;
   }
   const list = (items) => html`<ul class="seen-list">${items.map(itemView)}</ul>`;
-  return html`<h3 class="sh seen-h">${T.title}</h3><p class="seen-sum"><b>${m.summary}</b>. ${T.onlyYou}</p>${list(m.open)}${m.folded.length ? html`<details class="seen-fold"><summary>${m.foldText}</summary>${list(m.folded)}</details>` : ''}${notesView([...m.notes, m.onlyApp])}`;
+  return html`<h3 class="sh seen-h">${T.title}</h3><p class="seen-sum"><b>${m.summary}</b>. ${T.onlyYou}</p>${list(m.open)}${m.folded.length ? html`<details class="seen-fold"><summary>${m.foldText}</summary>${list(m.folded)}</details>` : ''}${m.retryPictures ? html`<p class="seen-retry"><button type="button" class="btn sm" data-seen-pictures>${T.retryPictures}</button></p>` : ''}${notesView([...m.notes, m.onlyApp])}`;
 }

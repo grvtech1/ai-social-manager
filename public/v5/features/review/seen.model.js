@@ -69,6 +69,7 @@ function print(side, { old, makeFirst, label, date, press }) {
     label, date, url,
     at: time ? fmt(T.at, { time }) : '',
     note: url ? '' : missing(side, { old, makeFirst }),
+    failed: side.picture.state === 'failed',
     ...(time ? press(time) : {}),
   };
 }
@@ -119,6 +120,7 @@ export function seenModel(answer, { contentId, now, player = true }) {
     items,
     foldText: items.length > OPEN ? many(items.length - OPEN, T.more) : '',
     onlyApp: answer.waiting ? T.onlyAppWaiting : T.onlyApp,
+    retryPictures: items.some((i) => i.now.failed || i.then.failed),
     notes: [
       ...(saidAbove ? usual.slice(1) : usual),
       ...(answer.makeFirst ? [T.makeFirst] : []),
@@ -132,8 +134,14 @@ export function seenModel(answer, { contentId, now, player = true }) {
 
 export const picturesWanted = (answer) => answer.findings.some((f) => f.here.picture.state === 'later' || f.there.picture.state === 'later');
 
-/** The same answer when the pictures could not be asked for: every print still waiting says so. */
-export function picturesFailed(answer) {
-  const side = (s) => (s.picture.state === 'later' ? { ...s, picture: { state: 'failed', url: null } } : s);
+/** The same answer with every print in one state turned into another. */
+function withState(answer, from, to) {
+  const side = (s) => (s.picture.state === from ? { ...s, picture: { state: to, url: null } } : s);
   return { ...answer, findings: answer.findings.map((f) => ({ ...f, here: side(f.here), there: side(f.there) })) };
 }
+
+/** When the pictures could not be asked for: every print still waiting says so. */
+export const picturesFailed = (answer) => withState(answer, 'later', 'failed');
+
+/** When he asks for them again: the failed prints wait again. */
+export const picturesAgain = (answer) => withState(answer, 'failed', 'later');

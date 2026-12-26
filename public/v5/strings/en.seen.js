@@ -5,6 +5,7 @@ export const SEEN = Object.freeze({
   looking: 'Looking at your older videos…',
   failed: 'The app could not look at your older videos.',
   retry: 'Try again',
+  retryPictures: 'Try the pictures again',
   none: Object.freeze({ one: 'Nothing like this in your last video posted from this app.', many: 'Nothing like this in your last {n} videos posted from this app.' }),
   noneWaiting: Object.freeze({ one: 'Nothing like this in 1 video posted or waiting to be posted from this app.', many: 'Nothing like this in {n} videos posted or waiting to be posted from this app.' }),
   // Never "nothing like this" when something was left out or could not be compared.
