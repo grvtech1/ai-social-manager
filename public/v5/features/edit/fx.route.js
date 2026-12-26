@@ -193,9 +193,9 @@ export function createEffects({ root, api, state, send, onNotes = () => {}, sign
     if (slot !== drawn.slot || markup !== drawn.markup) {
       const at = root.ownerDocument.activeElement;
       const active = slot.contains(at) ? at : null;
-      const [key, caret, scrolled] = [active && keyOf(active), active?.type === 'text' ? active.selectionStart : null, slot.querySelector('.fxp')?.scrollTop ?? 0];
+      const [key, caret, scrolled] = [active && keyOf(active), active?.type === 'text' ? active.selectionStart : null, drawn.mode === ui.mode ? slot.querySelector('.fxp')?.scrollTop ?? 0 : 0];
       if (!keptTyping(slot, active, key, markup)) slot.innerHTML = markup;
-      drawn = { slot, markup };
+      drawn = { slot, markup, mode: ui.mode };
       slot.querySelector('.fxp').scrollTop = scrolled;
       const again = key ? slot.querySelector(key) : null;
       // the control he pressed is gone (Save, Cancel, Copy, Reset all): the focus stays in the panel

@@ -187,3 +187,14 @@ test('opening the panel plans a few effects in each task, not all in one', async
   assert.match(p.html(), /data-fx-lib="push"/);
   assert.ok(most <= 6, `${most} plans in one task`);
 });
+
+test('another screen of the panel starts at its top, not where the last one was scrolled to', async () => {
+  const p = screen();
+  await p.open();
+  const sheet = p.slot.querySelector('.fxp');
+  sheet.scrollTop = 300;
+  await p.press({ fxDo: 'name' });
+  assert.equal(sheet.scrollTop, 300, 'the same screen keeps its place');
+  await p.press({ fxDo: 'copy' });
+  assert.equal(sheet.scrollTop, 0);
+});
