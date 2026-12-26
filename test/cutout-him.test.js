@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { himFor, WALL_SHOT } from '../src/media/cutout/him.js';
 import { LOW_MEMORY } from '../src/media/footage-render.js';
 import { FPS } from '../src/footage-fx/frames.js';
+import { INTERMEDIATE } from '../src/media/render-files.js';
 import { punchBoundaries, punchRanges } from '../src/media/split.js';
 
 const here = fileURLToPath(import.meta.url); // any file that is there
@@ -30,6 +31,7 @@ test('cut-out of him: the wall of the take behind the words, encoded as his pict
   await ask('fx2+fx1', 40, 2);
   await ask('fx3');
   assert.deepEqual(calls.found, ['aa', 'bb']);
+  for (const [, out] of calls.encoded) assert.match(out, INTERMEDIATE, 'not left behind after the render');
   assert.deepEqual(calls.encoded.slice(0, 2), [['wall.mp4', 'presenter_wall_t1.mp4', {}], ['known.mp4', 'presenter_known_t1.mp4', { alpha: true }]]);
   const [first, second] = calls.cut;
   assert.deepEqual([first.source, first.frames, second.frames], ['him.mp4', { first: 10, count: 5 }, { first: 40, count: 2 }]);
