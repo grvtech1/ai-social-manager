@@ -1172,7 +1172,7 @@ export function previewPackage(pkg) {
  * reused, durationSeconds }.
  */
 export async function renderContent({ db, secrets, settings: given, contentId, jobId = null, log = () => {}, force = false, preview = false, sceneRange = null, packageHint = null, presenterOverride = null, footageSeams = {} }) {
-  // footageSeams, for the tests: { draw } in place of the drawing browser; { onCues(cues), onMux(args) } see what the
+  // footageSeams, for the tests: { draw } in place of the drawing browser; { matte: { cut, read } } in place of the model; { onCues(cues), onMux(args) } see what the
   // captions and the last pass are given.
   const isRange = sceneRange !== null; // [slice1-range] range preview: subset of scenes, stage cache on
   const base = preview ? previewSettings(given) : given;
@@ -1806,7 +1806,7 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
         // Effects on your picture are drawn now, to lie under every card; the whips need the joined video, after it.
         const soundsOf = (shown) => (sfxOn ? [...entrancesOf(shown, splitWindows), ...shown.filter((o) => o.moveId).map((o) => o.start), ...(coldOpenTimings || hookPlan ? [0] : [])] : []);
         // without his cut-out in this render, his face is measured for the effects alone (captions stay as they are)
-        const him = shape ?? await alone(() => measureHim(presenterFile, effectsOf(pkg), { dir, seconds: total, log }));
+        const him = shape ?? await alone(() => measureHim(presenterFile, effectsOf(pkg), { dir, seconds: total, log, behind: settings.production.footageHim, ...footageSeams.matte }));
         fx = await planRenderFootage({ db, contentId, pkg, log, asset: presenterAsset, tightened: audio.tightened, isRange, video: { total, presenter: presenterFile, overlays: faceOverlays, windows: splitWindows, takeCuts: audio.cutTimes ?? [], punch: settings.presenter.jumpZoom ? { sceneStarts: shot.sceneStarts, cutTimes, total } : null, busy: busyOf(faceOverlays, hookOverlays), soundsOf, shape: him, cutOut: settings.production.footageHim } });
         // for an effect behind him: the empty wall goes through the same crop, look and punch-in as his own picture
         const encode = (file, out, more) => presenter({ ...shot, ...WALL_SHOT, sourceFile: file, out, ...more });

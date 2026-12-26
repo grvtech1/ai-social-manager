@@ -35,6 +35,6 @@ export function himFor({ db, contentId, effects, presenter, encode, zooms, ownRo
     const wall = walls.get(take.id) ?? await wallFor(take, signal);
     if (wall.failed) return wall;
     walls.set(take.id, wall);
-    return cut({ source: presenter, frames: { first, count }, wall, signal, log });
+    return cut({ source: presenter, frames: { first, count }, wall, box: part.inputs?.him?.box, signal, log });
   };
 }

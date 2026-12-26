@@ -4,6 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { jobSignal } from '../core/job-context.js';
+import { needsHim } from '../footage-fx/registry.js';
 import { cutOut } from './matte.js';
 import { SAMPLE_FPS, silhouette } from './silhouette.js';
 
@@ -12,11 +13,11 @@ const AIMS_AT_HIM = new Set(['zoom', 'snap', 'push', 'stamp', 'tag', 'tear']);
 const NOT_MEASURED = 'effects: your face could not be measured in this video, so the camera aims at the usual place and no stamp or number tag is drawn';
 
 /**
- * `video`: presenter.mp4. -> his shape (silhouette.js), or null when no effect aims at him or it cannot be measured
+ * `video`: presenter.mp4; `behind`: effects that put something behind him are switched on. -> his shape (silhouette.js), or null when no effect aims at him or it cannot be measured
  * (no cut-out model here, nobody seen): the engine then aims at its usual place, and the log says so.
  */
-export async function measureHim(video, effects, { dir, seconds, log, cut = cutOut, read = silhouette }) {
-  if (!effects.some((e) => AIMS_AT_HIM.has(e.effect))) return null;
+export async function measureHim(video, effects, { dir, seconds, log, behind = false, cut = cutOut, read = silhouette }) {
+  if (!effects.some((e) => AIMS_AT_HIM.has(e.effect) || (behind && needsHim(e.effect)))) return null;
   const matte = path.join(dir, 'footage_matte.mkv');
   try {
     const made = await cut({ video, out: matte, rate: SAMPLE_FPS, label: 'effects: your outline', log });

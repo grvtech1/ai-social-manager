@@ -46,6 +46,12 @@ test('the print stops on the sharpest frame just before its word', async () => {
   assert.equal(chosen.scene.print.still, 22 - part.startFrame);
   assert.deepEqual(part.inputs.him.frames, [to], 'the plan itself is not changed');
   assert.equal((await onSharpest(part, path.join(dir, 'gone.mp4'), quiet)), part);
+  const [best] = chosen.inputs.him.frames;
+  const other = await onSharpest(part, source(), { ...quiet, eyes: async () => new Set([best]) });
+  assert.notEqual(other.inputs.him.frames[0], best, 'a frame with his eyes shut is not printed');
+  const [from, to] = part.inputs.him.among;
+  const all = new Set(Array.from({ length: to - from + 1 }, (_, i) => from + i));
+  assert.deepEqual((await onSharpest(part, source(), { ...quiet, eyes: async () => all })).inputs.him.frames, [best], 'shut in every one: the sharpest');
 });
 
 test('drawn by the host: him as filmed, the print stands, the live picture returns, and a refusal leaves one sentence', { skip: noBrowser, timeout: 160_000 }, async () => {

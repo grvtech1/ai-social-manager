@@ -183,6 +183,7 @@ function partOf(group, { clip, sounds, colours }) {
   const behind = tracks.find((t) => t.place === 'wall');
   const stop = tracks.find((t) => t.place === 'print');
   const ids = group.map((p) => p.id);
+  const of = group.find(isBehind)?.id;
   return {
     part: {
       id: ids.join('+'),
@@ -190,9 +191,10 @@ function partOf(group, { clip, sounds, colours }) {
       startFrame,
       frames,
       inputs: inputsOf(hook, { startFrame, frames, change, sheet, behind, stop: stop && { ...stop, still: stop.at } }),
+    ...(of ? { behindId: of } : {}), // which of its effects goes behind him
       scene: { ...scene, ...printed },
       moments: Math.max(...group.map((p) => p.moments)),
-      sounds: sounds.filter((s) => ids.includes(s.id)).map(({ cue, frame, level }) => ({ cue, frame, level })),
+      sounds: sounds.filter((s) => ids.includes(s.id)).map(({ cue, frame, level, id }) => ({ cue, frame, level, ...(id === of ? { behind: true } : {}) })),
       notes: [...group.flatMap((p) => (p.note ? [p.note] : [])), ...(over ? [TOO_MUCH] : [])],
     },
     together: over ? { id: group.at(-1).id, effect: group.at(-1).effect, drawn: true, message: TOO_MUCH } : null,

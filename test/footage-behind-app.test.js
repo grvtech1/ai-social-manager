@@ -2,7 +2,8 @@
 import './helpers.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { footageState, planOn } from '../src/media/footage-effects.js';
+import { drawFootage, footageState, planOn } from '../src/media/footage-effects.js';
+import { withoutHim } from '../src/media/footage-render.js';
 import { settingsSchema } from '../src/core/settings.js';
 import { ON_PAGE, WORDS, anchor, clip } from './footage-fx-helpers.js';
 
@@ -35,4 +36,24 @@ test('switched off a page on the wall leaves the page card of its point as it wa
   assert.deepEqual(on.replaced, ['s1'], on.notes.map((n) => n.message).join(' '));
   assert.equal(on.parts[0].cardOf, 's1');
   assert.equal(on.parts[0].inputs.him.frames, 'part');
+});
+
+const STACK = () => planOn({ words: WORDS, effects: [effect('fx1', 'zoom', 10, { sound: true }), effect('fx2', 'wallword', 12, { word: 'GO' })], clip: clip({ presenter: true, zooms: [], splits: [], cuts: [] }), shape: SHAPE, cutOut: true }).parts[0];
+
+test('he cannot be cut out: the part is drawn without what goes behind him, and only that effect says why', async () => {
+  const part = STACK();
+  assert.equal(part.id, 'fx1+fx2');
+  assert.equal(part.behindId, 'fx2');
+  const bare = withoutHim(part);
+  assert.deepEqual(Object.keys(bare.inputs), ['a']);
+  assert.equal(bare.scene.behind, undefined);
+  assert.deepEqual(bare.scene.camera, part.scene.camera);
+  assert.ok(part.sounds.some((s) => s.behind), 'the plan knows which sound is the word\'s');
+  assert.ok(bare.sounds.length && bare.sounds.every((s) => !s.behind), 'the zoom keeps its sound');
+  const state = { parts: [part], notes: [{ id: 'fx1', drawn: true, message: '' }], sounds: [], under: [], over: [], changes: [], failed: false };
+  const made = await drawFootage(state, 'under', {}, { dir: '.', log: () => {}, draw: async () => [{ file: 'x.mp4', without: { id: 'fx2', message: 'no cut-out' }, sounds: bare.sounds }] });
+  assert.deepEqual(made.under, [{ file: 'x.mp4', startFrame: part.startFrame, frames: part.frames }]);
+  assert.deepEqual(made.notes.filter((n) => !n.drawn), [{ id: 'fx2', message: 'no cut-out', drawn: false }]);
+  assert.deepEqual(made.sounds, bare.sounds);
+  assert.equal(made.failed, true, 'the video is filed apart, so the next render tries again');
 });

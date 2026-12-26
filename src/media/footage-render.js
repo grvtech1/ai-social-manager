@@ -39,6 +39,14 @@ function judge(error) {
 /** The video frames he is cut out of for a part: every one its own picture shows, or the one it stands still on. */
 const himFrames = ({ inputs: { a, him } }) => (him.frames === 'part' ? { first: a.first, count: a.count } : { first: him.frames[0], count: 1 });
 
+/** The part without what goes behind him: whatever else it does is still drawn when he cannot be cut out. */
+export function withoutHim(part) {
+  const { behind, print: _print, ...scene } = part.scene;
+  const { him: _him, page, ...inputs } = part.inputs; // a page on the wall is the only page such a part asks for
+  const { cardOf: _cardOf, behindId: _behindId, ...rest } = part;
+  return { ...rest, inputs: page && behind?.kind !== 'sheet' ? { ...inputs, page } : inputs, scene, sounds: part.sounds.filter((s) => !s.behind) };
+}
+
 /**
  * Cuts him out for every part that puts something behind him, before a browser is open: the two never need their memory
  * at the same time. `files.him({ part, first, count, signal })` -> { at(n): his cut-out in frame n, 0 to 255 a pixel, wall:
@@ -151,7 +159,15 @@ async function renderNow({ parts, files, dir, signal = jobSignal(), onProgress =
     };
     if (lowMemory) return { failed: LOW_MEMORY, attempts: 0, lowMemory };
     const him = hims.get(part) ?? null;
-    if (him?.failed) return { ...fail(him.failed, 'he is not cut out', 0), ...(him.lowMemory ? { lowMemory: true } : {}) };
+    if (him?.failed) {
+      const low = him.lowMemory ? { lowMemory: true } : {};
+      const of = part.behindId;
+      if (part.id === of) return { ...fail(him.failed, 'he is not cut out', 0), ...low };
+      log(`effect ${of} is not drawn: he is not cut out`, null, 'warn');
+      const bare = withoutHim(part);
+      const made = await renderOne(bare);
+      return made.failed ? made : { ...made, ...low, without: { id: of, message: him.failed }, sounds: bare.sounds };
+    }
     for (let attempt = 1; ; attempt += 1) {
       stopIfAsked();
       try {

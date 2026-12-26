@@ -10,7 +10,7 @@ import { SAMPLE_FPS } from '../src/media/silhouette.js';
 
 const SHAPE = { headTop: 0.3, neck: 0.55, faceY: 0.445 };
 
-function run(effects, { made = { r: {}, engine: 'modnet' }, shape = SHAPE, fails = null } = {}) {
+function run(effects, { made = { r: {}, engine: 'modnet' }, shape = SHAPE, fails = null, behind } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'footage-face-'));
   const calls = { cut: [], read: [], warn: [] };
   const cut = async (options) => {
@@ -24,7 +24,7 @@ function run(effects, { made = { r: {}, engine: 'modnet' }, shape = SHAPE, fails
     return shape;
   };
   const log = (message, _detail, level) => { if (level === 'warn') calls.warn.push(message); };
-  const result = measureHim('presenter.mp4', effects.map((effect) => ({ effect })), { dir, seconds: 42, log, cut, read });
+  const result = measureHim('presenter.mp4', effects.map((effect) => ({ effect })), { dir, seconds: 42, log, cut, read, behind });
   return result.then((value) => ({ value, calls, dir, left: fs.readdirSync(dir) }));
 }
 
@@ -59,4 +59,16 @@ test('without the cut-out model, or when measuring fails, the render goes on and
   const nobody = await run(['zoom'], { shape: null });
   assert.equal(nobody.value, null);
   assert.match(nobody.calls.warn[0], /face could not be measured/);
+});
+
+test('a word or a page on his wall and the photo print get him measured, only while the app puts things behind him', async () => {
+  for (const effect of ['wallword', 'wallpage', 'freeze']) {
+    const on = await run([effect], { behind: true });
+    assert.deepEqual(on.value, SHAPE, effect);
+    assert.equal(on.calls.cut.length, 1, effect);
+    const off = await run([effect]);
+    assert.equal(off.value, null, effect);
+    assert.equal(off.calls.cut.length, 0, 'switched off: no cut-out of him for it');
+  }
+  assert.equal((await run(['whip'], { behind: true })).calls.cut.length, 0);
 });

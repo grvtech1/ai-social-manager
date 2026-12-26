@@ -1,7 +1,30 @@
 // Which frame the photo print stops on: the sharpest one of the few just before the word. A frame caught in a movement
-// of his head or hands prints as a smear. Only sharpness is measured; whether his eyes are open is not.
-import { probe } from './ffmpeg.js';
+// of his head or hands prints as a smear. A frame with his eyes shut is passed over where this PC can read his face
+// (the covers' MediaPipe Python); without it only sharpness is measured.
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { FPS } from '../footage-fx/frames.js';
+import { ffmpeg, probe } from './ffmpeg.js';
 import { frameReader } from './footage-render-frames.js';
+import { EYES_SHUT, facePython, scanTakeFace } from './take-face.js';
+
+/** Which of the frames from..to of `file` show his eyes shut: none when this PC cannot tell. */
+export async function shutEyes(file, from, to, { log = () => {}, scan = scanTakeFace, python = facePython() } = {}) {
+  if (!python) return new Set();
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'asm-eyes-'));
+  try {
+    const clip = path.join(dir, 'near.mp4');
+    await ffmpeg(['-v', 'error', '-ss', String(from / FPS), '-i', file, '-frames:v', String(to - from + 1), '-an', '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '12', clip]);
+    const { rows } = (await scan(clip, { rate: FPS, timeoutMs: 60_000 })) ?? { rows: [] };
+    return new Set(rows.filter((row) => row[3] < EYES_SHUT).map((row) => from + Math.round(row[0] * FPS)));
+  } catch (error) {
+    log(`his eyes could not be read for the print (${String(error.message).slice(0, 120)})`, null, 'warn');
+    return new Set();
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  }
+}
 
 /** How sharp a part of an RGBA picture is: the mean square of the change of brightness round every other pixel. */
 export function sharpness(data, width, { x, y, w, h }) {
@@ -33,21 +56,24 @@ function headOf([head], { width, height }) {
  * The part with its stop on the sharpest frame of `inputs.him.among`, or the part as it was planned when the frames
  * cannot be read. Returns a new part; FFmpeg is gone when it returns.
  */
-export async function onSharpest(part, file, { stopIfAsked, log }) {
+export async function onSharpest(part, file, { stopIfAsked, log, eyes = shutEyes }) {
   const [from, to] = part.inputs.him?.among ?? [0, 0];
   if (!file || to <= from) return part;
   let reader = null;
   try {
     const { width, height } = (await probe(file)).streams.find((s) => s.codec_type === 'video');
     const head = headOf(part.scene.print.outline, { width, height });
+    const shut = await eyes(file, from, to, { log });
+    stopIfAsked();
     reader = frameReader(file, { first: from, count: to - from + 1, width, height });
-    let best = { frame: to, score: -1 };
+    let best = { frame: to, score: -1, open: false };
     for (let frame = from; frame <= to; frame += 1) {
       stopIfAsked();
       const picture = await reader.next();
       if (!picture) break;
-      const score = sharpness(picture, width, head);
-      if (score >= best.score) best = { frame, score }; // of equals, the one nearer the word
+      const [score, open] = [sharpness(picture, width, head), !shut.has(frame)];
+      // open eyes before sharpness; of equals, the one nearer the word
+      if ((open && !best.open) || (open === best.open && score >= best.score)) best = { frame, score, open };
     }
     return {
       ...part,

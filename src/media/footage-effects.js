@@ -2,7 +2,7 @@
 // engine plans from this video's facts, the parts the host draws, the hard edges beside a whip, and why one is not drawn.
 import { jobSignal } from '../core/job-context.js';
 import { ENGINE_VERSION, planFootage } from '../footage-fx/index.js';
-import { EFFECTS } from '../footage-fx/registry.js';
+import { needsHim } from '../footage-fx/registry.js';
 import { SPRING_OVERSHOOT } from '../footage-fx/core/motions.js';
 import { effectsOf } from '../content/edit-effects.js';
 import { captionClipOf } from '../content/caption-anchor-context.js';
@@ -23,7 +23,6 @@ const HAIR_GAP = 24; // px at 1080 wide between the top of his hair and a pop-up
 const TOO_LOW = 'A pop-up above your head is too low for this zoom to keep clear of your hair.';
 const ZOOMS = new Set(['zoom', 'snap', 'push']);
 
-const needsHim = ({ effect }) => Boolean(EFFECTS[effect]?.recipe.needs.includes('him'));
 const PAGES = new Set(['page', 'wallpage']); // they stand in for the page card of their point
 
 /** null unless the switch is on and the video has effects: a video without them keeps the fingerprint it had. */
@@ -31,7 +30,7 @@ export function footageState(settings, pkg) {
   const effects = effectsOf(pkg ?? {});
   if (!settings.production.footageEffects || !effects.length) return null;
   // switching on what goes behind him changes only the videos that hold such an effect
-  const him = settings.production.footageHim && effects.some(needsHim);
+  const him = settings.production.footageHim && effects.some((e) => needsHim(e.effect));
   return { v: ENGINE_VERSION, effects: effects.map(({ by: _by, why: _why, ...drawn }) => drawn), ...(him ? { him: true } : {}) };
 }
 
@@ -410,22 +409,24 @@ export async function drawFootage(state, hook, files, { dir, log, draw = renderF
   const done = parts.map((part, i) => ({ part, result: results[i] }));
   const drawn = done.filter((d) => !d.result.failed);
   const lost = done.filter((d) => d.result.failed);
+  const partly = drawn.filter((d) => d.result.without); // drawn without what goes behind him
   // a failed part over a change of picture: that change keeps its own slide or fade
   const soft = hook === 'over' ? lost.map(({ part }) => part.inputs.b.first) : [];
-  const edges = lost.filter(({ part }) => part.cardOf).flatMap(({ part }) => [part.startFrame, part.startFrame + part.frames]);
+  const edges = [...lost, ...partly].filter(({ part }) => part.cardOf).flatMap(({ part }) => [part.startFrame, part.startFrame + part.frames]);
   const orphaned = state.parts.filter((p) => p.hook === 'over' && edges.includes(p.inputs?.b?.first));
   const ids = [...lost, ...orphaned.map((part) => ({ part, result: { failed: NO_CLOSE_UP } }))]
-    .flatMap(({ part, result }) => part.id.split('+').map((id) => ({ id, message: result.failed })));
+    .flatMap(({ part, result }) => part.id.split('+').map((id) => ({ id, message: result.failed })))
+    .concat(partly.map((d) => d.result.without));
   log(`footage effects: ${drawn.length} of ${parts.length} part(s) ${hook === 'under' ? 'on your picture' : 'over the change of picture'} drawn in ${Math.round((Date.now() - started) / 1000)}s${drawn.some((d) => d.result.software) ? ' (without the graphics chip)' : ''}`);
   return {
     ...state,
     parts: state.parts.filter((p) => !orphaned.includes(p)),
     changes: (state.changes ?? []).filter((c) => !soft.includes(c) && !orphaned.some((p) => p.inputs.b.first === c)),
-    cards: [...(state.cards ?? []), ...drawn.filter((d) => d.part.cardOf).map((d) => d.part.cardOf)],
+    cards: [...(state.cards ?? []), ...drawn.filter((d) => d.part.cardOf && !d.result.without).map((d) => d.part.cardOf)],
     [hook]: drawn.map(({ part, result }) => ({ file: result.file, startFrame: part.startFrame, frames: part.frames })),
-    sounds: [...state.sounds, ...drawn.flatMap((d) => d.part.sounds)],
+    sounds: [...state.sounds, ...drawn.flatMap((d) => d.result.sounds ?? d.part.sounds)],
     notes: [...state.notes.filter((n) => !ids.some((l) => l.id === n.id)), ...ids.map((l) => ({ ...l, drawn: false }))],
-    failed: state.failed || lost.length > 0,
+    failed: state.failed || lost.length > 0 || partly.length > 0,
     lowMemory: state.lowMemory || results.some((r) => r.lowMemory),
   };
 }
