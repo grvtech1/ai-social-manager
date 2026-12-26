@@ -61,7 +61,7 @@ export function createOutside(page, api, { signal }) {
       if (bad) { page.say(fill(T.badNumber, { label: bad.closest('label').textContent.trim() })); bad.focus(); return; }
       const values = typedValues([...new FormData(form)]);
       if (!Object.keys(values).length) { page.say(T.nothingTyped); return; }
-      press(page, submitter(form), () => api('POST', `/api/tracked-links/${enc(form.dataset.id)}/numbers`, { values }), { done: (r) => fill(T.saved, { n: r.saved }), after: again(formKey(form)) });
+      press(page, submitter(form), () => api('POST', `/api/tracked-links/${enc(form.dataset.id)}/numbers`, { values }), { done: (r) => (r.saved === 1 ? T.savedOne : fill(T.saved, { n: r.saved })), after: again(formKey(form)) });
     },
     video(form) {
       const file = form.querySelector('select').value;

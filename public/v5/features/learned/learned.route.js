@@ -11,16 +11,23 @@ import { triesView } from './tries.view.js';
 import { speakModel, whyModel } from './why.model.js';
 import { leadView, speakView, whyView } from './why.view.js';
 
+const SAID_MS = 12_000;
+
 export async function mount(view) {
   let gone = false;
   const stop = new AbortController(); // the listeners go with the page: the router reuses this element for the next one
   view.innerHTML = String(pageView());
   view.removeAttribute('aria-busy');
   const said = view.querySelector('[data-said]');
+  let quiet;
   const page = {
     slot: (name) => view.querySelector(`[data-part="${name}"]`),
     live: () => !gone,
-    say: (text) => { said.textContent = text; },
+    say: (text) => {
+      clearTimeout(quiet);
+      said.textContent = text;
+      if (text) quiet = setTimeout(() => { said.textContent = ''; }, SAID_MS);
+    },
   };
 
   let covers = null;
@@ -96,5 +103,5 @@ export async function mount(view) {
     covers = map;
     await Promise.all([lead.read(), where.read()]);
   });
-  return () => { gone = true; stop.abort(); };
+  return () => { gone = true; stop.abort(); clearTimeout(quiet); };
 }

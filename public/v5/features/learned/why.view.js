@@ -57,6 +57,7 @@ export function whyView({ lead, groups, min }) {
 }
 
 export function speakView({ columns, ages, min }) {
+  if (!columns.some((c) => c.videos)) return html`<h2>${L.speak.heading}</h2><p>${L.speak.nothing}</p>`;
   const row = (label, value) => html`<div><dt>${label}</dt><dd>${value}</dd></div>`;
   const cell = (label, c) => row(label, html`${c.text}${c.from ? html`<small>${c.from}</small>` : ''}`);
   return html`<h2>${L.speak.heading}</h2><p class="learn-note">${fill(L.speak.note, { min })}</p>

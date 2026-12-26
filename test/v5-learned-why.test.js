@@ -90,3 +90,10 @@ test('a middle value that rests on fewer videos than the line says from how many
   assert.equal(ai.yt.from, '', 'no number: nothing to qualify');
   assert.match(String(speakView(speak)), /70%<small>from 1 video only<\/small>/);
 });
+
+test('one video is said as one, and with no video at all who speaks is one line, not three empty columns', () => {
+  assert.match(model([video('opening', { days: 2 })]).lead.basis, /^This comes from 1 video\. Its numbers were read 2 days ago\.$/);
+  const empty = String(speakView(speakModel(answer([]), { now: NOW })));
+  assert.match(empty, /No video to compare yet/);
+  assert.doesNotMatch(empty, /Too early|<dl>/);
+});

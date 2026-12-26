@@ -43,6 +43,7 @@ export function createBring(page, api, { signal, after }) {
     clear();
     chosen = null;
     if (!file) return;
+    page.say(''); // the line of an earlier press must not lie over the new look
     const mine = turn;
     if (file.size > MAX_BYTES) { look.innerHTML = String(lookError(T.tooBig)); return; }
     let csv;
@@ -70,7 +71,7 @@ export function createBring(page, api, { signal, after }) {
   return {
     actions: {
       'bring-add': (button) => shown && press(page, button, () => api('POST', URL_IMPORT, shown), {
-        done: (r) => fill(T.added, { n: r.observations }),
+        done: (r) => (r.observations === 1 ? T.addedOne : fill(T.added, { n: r.observations })),
         after: async () => { form.reset(); chosen = null; clear(); slot.focus({ preventScroll: true }); await after(); },
       }),
       'bring-cancel': () => { form.reset(); chosen = null; clear(); form.elements.file.focus({ preventScroll: true }); },

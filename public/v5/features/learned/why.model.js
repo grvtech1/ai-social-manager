@@ -46,6 +46,7 @@ function sentence(groups, total) {
 function basis(judged, total, now) {
   const range = ageRange(judged.flatMap(watchTimes), now);
   if (!range) return '';
+  if (total === 1) return fill(T.basisSingle, { old: range.oldest });
   return range.same ? fill(T.basisOne, { total, old: range.oldest }) : fill(T.basis, { total, old: range.oldest, new: range.newest });
 }
 
