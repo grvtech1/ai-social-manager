@@ -429,6 +429,9 @@ export const settingsSchema = z.object({
     fromRecorder: z.boolean(),
     // R5: "Suggest edits" in the editor (src/content/edit-propose). Off = every suggestion route answers "not enabled".
     proposals: z.boolean().default(false),
+    // The first edit after a recording (src/content/recording-start.js): 'all' = from every take, repeats cut and doubts
+    // asked; 'newest' = the newest take's words as they are (until the screen for the first edit exists).
+    firstEdit: z.enum(['newest', 'all']).default('newest'),
     // P10 E2: "Show pacing hints in the editor" (src/scripting/pacing.js). Off = no panel and the pacing routes answer "switched off".
     pacingHints: z.boolean().default(false),
   }).refine((a) => !(a.proposals && a.ai === 'main'), { message: SUGGEST_NEEDS_FREE, path: ['proposals'] }),

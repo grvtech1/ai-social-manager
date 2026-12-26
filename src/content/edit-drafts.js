@@ -109,6 +109,12 @@ function createRow(db, id, version) {
   return readRow(db, id);
 }
 
+/** Whether his editor draft of this video holds a step, done or undone: nothing is then made again over it. */
+export function hasDraftSteps(db, id) {
+  const row = db.get('SELECT commands_json FROM edit_drafts WHERE content_id = ?', id);
+  return Boolean(row) && JSON.parse(row.commands_json).length > 0;
+}
+
 export function getEditorDraft(db, id) {
   return db.tx(() => {
     const version = requireVersion(db, id);
