@@ -10,7 +10,7 @@ const NOW = Date.parse('2026-12-26T06:00:00.000Z');
 const pic = (state = 'ready', url = '/files/media/x/r/seen/0.jpg') => ({ state, url: state === 'ready' ? url : null });
 const here = (extra = {}) => ({ at: 0, words: 'ye setting abhi band', picture: pic(), ...extra });
 const there = (extra = {}) => ({ contentId: 'old1', title: 'Older video', date: '2026-12-12T12:00:00.000Z', at: 0, words: 'ye setting abhi karo', picture: pic(), ...extra });
-const answer = (findings = [], extra = {}) => ({ compared: 14, unread: 0, makeFirst: false, madeAt: '2026-12-26T05:00:00.000Z', drawings: false, moreRepeats: 0, findings, ...extra });
+const answer = (findings = [], extra = {}) => ({ compared: 14, waiting: 0, comparable: true, noWords: false, usual: [], unread: 0, makeFirst: false, madeAt: '2026-12-26T05:00:00.000Z', drawings: false, moreRepeats: 0, findings, ...extra });
 const start = (extra = {}) => ({ kind: 'start', more: 0, here: here(), there: there(), ...extra });
 const model = (a) => seenModel(a, { contentId: 'me', now: NOW });
 const view = (a) => String(seenView(model(a)));
@@ -101,4 +101,55 @@ test('words from a video are escaped, and no string has a long dash', () => {
   const out = view(answer([start({ there: there({ title: '<img src=x>', words: '"><script>' }) })]));
   assert.doesNotMatch(out, /<script>|<img src=x>/);
   assert.doesNotMatch(JSON.stringify(SEEN), /[–—]/);
+});
+
+const summary = (extra) => model(answer([], extra)).summary;
+
+test('what was left out is never called nothing like this', () => {
+  const usual = [{ kind: 'start', count: 6, words: 'Ek free tool dhundha hai' }];
+  assert.equal(summary({ usual }), 'No new repeat. You also start like this in 6 older videos: “Ek free tool dhundha hai”.');
+  for (const extra of [{ unread: 1 }, { drawings: true }, { makeFirst: true }, { noWords: true }]) assert.equal(summary(extra), SEEN.partial);
+  assert.equal(summary({ comparable: false }), 'This video has no words to compare yet.');
+  assert.equal(summary({ compared: 0, unread: 3 }), 'No older video could be compared.');
+  assert.match(text(view(answer([], { noWords: true }))), /This video has no spoken words to compare yet\./);
+});
+
+test('each kind of usual is said; the ones not in the closed line are shown under it', () => {
+  const usual = [{ kind: 'start', count: 6, words: 'a b c' }, { kind: 'title', count: 5, words: 'Free tool' }, { kind: 'card', card: 'clip', count: 7, words: '' }];
+  assert.deepEqual(model(answer([], { usual })).notes, ['Your first line on screen is also like this in 5 older videos: “Free tool”.', 'This picture is also in 7 older videos.']);
+  const cards = [{ kind: 'card', card: 'motion', count: 5, words: 'Saved 2 hours' }];
+  assert.equal(summary({ usual: cards }), 'No new repeat. This card is also in 5 older videos: “Saved 2 hours”.');
+  assert.match(summary({ usual: [...cards, { kind: 'card', card: 'page', count: 9, words: '' }] }), /2 pictures or cards here are each in 5 or more older videos\./);
+  // beside a finding they are shown too
+  assert.equal(model(answer([start()], { usual: cards })).notes[0], 'This card is also in 5 older videos: “Saved 2 hours”.');
+});
+
+test('a video waiting to be posted, and one whose link he added by hand', () => {
+  const say = (kind, extra, more = {}) => model(answer([{ ...start(), kind, ...more, there: there(extra) }])).items[0];
+  const waiting = { waiting: true, date: null };
+  assert.equal(say('start', waiting).say, 'A video waiting to be posted starts like this too.');
+  assert.equal(say('title', waiting).say, 'The first line on screen is close to one in a video waiting to be posted.');
+  assert.equal(say('card', waiting, { card: 'clip' }).say, 'This picture is also in a video waiting to be posted.');
+  assert.equal(say('start', waiting).then.label, 'Waiting');
+  assert.equal(say('start', waiting).then.name, 'Open the video waiting to be posted at 0:00');
+  assert.equal(say('start', { added: true }).say, 'You started like this in a video added on 12 Dec.');
+  assert.equal(say('card', { added: true }, { card: 'card' }).say, 'This card was also in a video added on 12 Dec.');
+  assert.equal(say('start', { added: true }).then.label, 'Added 12 Dec');
+  assert.equal(summary({ waiting: 2 }), 'Nothing like this in 14 videos posted or waiting to be posted from this app.');
+  assert.match(text(view(answer([], { waiting: 2 }))), /Only videos posted or queued from this app are compared\./);
+});
+
+test('a video he changed after posting is opened without a time, and it says so', () => {
+  const item = model(answer([start({ there: there({ at: 12, changed: true }) })])).items[0];
+  assert.equal(item.then.href, '#/post/old1');
+  assert.equal(item.link.href, '#/post/old1');
+  assert.equal(item.then.name, 'Open the older video from 12 Dec');
+  assert.ok(item.lines.includes('You changed this video after posting it.'));
+});
+
+test('where Check has no player, no print of this video is a button', () => {
+  const twice = { kind: 'twice', card: 'clip', times: 2, here: here({ at: 8 }), there: { contentId: 'me', at: 31, picture: pic() } };
+  const out = String(seenView(seenModel(answer([start(), twice]), { contentId: 'me', now: NOW, player: false })));
+  assert.doesNotMatch(out, /data-seek/);
+  assert.match(out, /href="#\/post\/old1\?at=0"/);
 });

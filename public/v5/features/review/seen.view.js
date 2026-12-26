@@ -29,8 +29,8 @@ const notesView = (notes) => notes.map((note) => html`<p class="seen-quiet">${no
 
 export function seenView(m) {
   if (!m.found) {
-    return html`<details class="seen-none"><summary><b class="seen-h">${T.title}</b> <span>${m.summary}</span></summary><p class="seen-quiet">${T.onlyApp}</p></details>${notesView(m.notes)}`;
+    return html`<details class="seen-none"><summary><b class="seen-h">${T.title}</b> <span>${m.summary}</span></summary><p class="seen-quiet">${m.onlyApp}</p></details>${notesView(m.notes)}`;
   }
   const list = (items) => html`<ul class="seen-list">${items.map(itemView)}</ul>`;
-  return html`<h3 class="sh seen-h">${T.title}</h3><p class="seen-sum"><b>${m.summary}</b>. ${T.onlyYou}</p>${list(m.open)}${m.folded.length ? html`<details class="seen-fold"><summary>${m.foldText}</summary>${list(m.folded)}</details>` : ''}${notesView([...m.notes, T.onlyApp])}`;
+  return html`<h3 class="sh seen-h">${T.title}</h3><p class="seen-sum"><b>${m.summary}</b>. ${T.onlyYou}</p>${list(m.open)}${m.folded.length ? html`<details class="seen-fold"><summary>${m.foldText}</summary>${list(m.folded)}</details>` : ''}${notesView([...m.notes, m.onlyApp])}`;
 }
