@@ -288,6 +288,7 @@ test('the cover question: the question itself has the focus (his picked cover is
 for (const [act, suffix] of Object.entries({ post: '/publish', schedule: '/publish', tryAgain: '/retry', export: '/export' })) {
   test(`${act} sends once even when the page has already redrawn before the second tap`, async (t) => {
     const p = await open(t, 'approved');
+    t.mock.method(performance, 'now', () => 5000); // both taps at one moment: a busy laptop must not turn this into two separate presses
     await p[act]();
     await p[act]();
     assert.equal(p.writes.length, 1, p.writes.join(', '));
