@@ -38,15 +38,16 @@ function himAt(x, y, { width, height }) {
   const hair = Math.abs(angle) < 1.2 && oval(x - cx, y - cy, rx + 9, ry + 9) < 0 ? Math.min(1, Math.max(0, 1.1 - line)) : 0;
   const share = Math.max(head, neck, body, hair);
   const colour = body >= Math.max(head, neck, hair) ? [38, 44, 66] : hair > Math.max(head, neck) ? [30, 26, 30] : [98, 70, 60];
-  return { share, colour };
+  return { share, colour, shirt: body >= Math.max(head, neck, hair) };
 }
 
 /**
  * One picture. `him`: false = the empty wall. `side`: how far he moved to the right. `camera`: [dx, dy] of the picture.
+ * `shirt`: his shirt is this many levels darker than the wall behind it, null: a dark one.
  * `zoom`: a punch-in on the middle. `light`: one number per colour; `tilt`: how much brighter the right side is than the left. `noise`: grain, 0 = none.
  * Returns { picture: RGBA, truth: his real cut-out, 0 to 255 }.
  */
-export function draw({ size = SIZE, him = true, side = 0, camera = [0, 0], zoom = 1, light = [1, 1, 1], tilt = 0, noise = 2, seed = 1 } = {}) {
+export function draw({ size = SIZE, him = true, side = 0, camera = [0, 0], zoom = 1, shirt = null, light = [1, 1, 1], tilt = 0, noise = 2, seed = 1 } = {}) {
   const { width, height } = size;
   const next = random(seed);
   const picture = Buffer.alloc(width * height * 4, 255);
@@ -56,7 +57,8 @@ export function draw({ size = SIZE, him = true, side = 0, camera = [0, 0], zoom 
       const i = y * width + x;
       const [u, v] = [(x - width / 2) / zoom + width / 2 - camera[0], (y - height / 2) / zoom + height / 2 - camera[1]];
       const wall = wallAt(u, v, size);
-      const { share, colour } = him ? himAt(u - side, v, size) : { share: 0, colour: wall };
+      const his = him ? himAt(u - side, v, size) : { share: 0, colour: wall };
+      const [share, colour] = [his.share, his.shirt && shirt !== null ? wall.map((c) => c - shirt) : his.colour];
       truth[i] = Math.round(share * 255);
       const bright = 1 + tilt * (x / width - 0.5);
       const grain = noise * (next() + next() + next() - 1.5) * 2;

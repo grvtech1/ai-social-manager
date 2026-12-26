@@ -2,7 +2,7 @@
 // cut-out that is not clean is not used. Kept on this computer by everything that shapes it, so a second render has it.
 import { jobSignal } from '../../core/job-context.js';
 import { framesHash } from '../footage-render-frames.js';
-import { judge, LEAST_KNOWN, UNKNOWN_WALL } from './check.js';
+import { judge, LEAST_KNOWN, placeOf, UNKNOWN_WALL } from './check.js';
 import { keptFor } from './keep.js';
 import { cutOutModels, FINDING, MATTING } from './model.js';
 import { runWorker } from './process.js';
@@ -27,21 +27,24 @@ function picturesHash(source, { first, count }, wall, zooms) {
 
 /**
  * `source`: the finished picture of him, `frames`: { first, count } of it. `wall`: the empty wall as that picture shows it,
- * { file: a video, known: a video or null, wallKnown, zoomedAt: its frame with the punch-in, zooms: [{ startFrame, frames }] }.
+ * { file: a video, known: a video or null, wallKnown, zoomedAt: its frame with the punch-in, zooms: [{ startFrame, frames }],
+ * tops: null or the soft copy above his picture, as filmed and with the punch-in (openWall) }. `box`: where the effect is, in
+ * pixels of the picture; the check looks there, without one at the whole picture.
  * Returns { at(n): his cut-out in frame n (0 to 255, one byte a pixel), wall: RGBA, moved and lit as the first frame, width,
  * height, rows: the check's numbers, again: it was kept } or { failed: a sentence, lowMemory? }. Throws only on a cancel or
  * when the worker breaks. `models`: who hands in the two model files (model.js). The last options are for tests.
  */
-export async function cutOutFrames({ source, frames, wall, signal = jobSignal(), log = () => {}, models = cutOutModels, root, nets, size = SIZE, freeMb, memoryWaitMs, memoryPollMs, startMs = START_MS, pictureMs = PICTURE_MS }) {
+export async function cutOutFrames({ source, frames, wall, box = null, signal = jobSignal(), log = () => {}, models = cutOutModels, root, nets, size = SIZE, freeMb, memoryWaitMs, memoryPollMs, startMs = START_MS, pictureMs = PICTURE_MS }) {
   const { first, count } = frames;
   if (!wall.file || wall.wallKnown < LEAST_KNOWN) return { failed: UNKNOWN_WALL };
   const files = await models({ signal, log });
   if (files.failed) return files;
   const zooms = wall.zooms.filter((z) => z.startFrame < first + count && first < z.startFrame + z.frames);
-  const key = { what: CUTOUT_VERSION, models: [FINDING.sha256, MATTING.sha256], pictures: await picturesHash(source, frames, wall, zooms), first, count, zooms };
+  const place = placeOf(size, box);
+  const key = { what: CUTOUT_VERSION, models: [FINDING.sha256, MATTING.sha256], pictures: await picturesHash(source, frames, wall, zooms), first, count, zooms, tops: wall.tops ?? null, place };
   const make = async (out) => {
     const onProgress = ({ pictures, of }) => { if (pictures % 15 === 0) log(`cut-out: ${pictures} of ${of} pictures`); };
-    const { at, wallAt, rows, seconds, peakMb } = await runWorker({ task: 'cut', source, first, count, wall: { ...wall, zooms }, ...files, ...size, out, nets }, {
+    const { at, wallAt, rows, seconds, peakMb } = await runWorker({ task: 'cut', source, first, count, place, wall: { ...wall, zooms }, ...files, ...size, out, nets }, {
       needMb: NEED_MB, freeMb, waitMs: memoryWaitMs, pollMs: memoryPollMs, signal, timeoutMs: startMs, stepMs: pictureMs, onProgress,
     });
     log(`cut-out: ${count} picture(s) in ${Math.round(seconds)}s (${(seconds / count).toFixed(1)}s each, ${peakMb} MB)`);

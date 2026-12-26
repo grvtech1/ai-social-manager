@@ -2,7 +2,9 @@
 // the same crop, look and punch-in his own picture got, then the cut-out of the part's frames.
 import fs from 'node:fs';
 import { FPS } from '../../footage-fx/frames.js';
-import { MIN_SHOT } from '../split.js';
+import { JOIN } from '../assemble.js';
+import { FACE_FEATHER, FACE_FULL_AT } from '../slides.js';
+import { JUMP_ZOOM, MIN_SHOT } from '../split.js';
 import { cutOutFrames } from './cutout.js';
 import { cutOutModels } from './model.js';
 import { wallOfTake } from './wall.js';
@@ -13,14 +15,22 @@ const NO_TAKE = 'The recording of this point is not on this computer, so the wal
 export const WALL_SHOT = Object.freeze({ sceneStarts: [0, MIN_SHOT], cutTimes: [], total: MIN_SHOT + 0.2 });
 const ZOOMED_AT = Math.round((MIN_SHOT + 0.1) * FPS);
 
+/** Where his picture was pushed down by `shift` rows: the end of the soft copy above it, and of the edge the two share. */
+function topOf(shift, zoom) {
+  const middle = FACE_FULL_AT * JOIN.h; // the punch-in grows around his face
+  const [copied, mixed] = [shift, shift + FACE_FEATHER].map((row) => Math.max(0, Math.ceil(middle + (row - middle) * zoom)));
+  return { copied, mixed };
+}
+
 /**
  * `presenter`: the finished picture of him; `encode(file, out, more)`: the encode that made it, for another file, as
- * WALL_SHOT; `zooms`: its frames with the punch-in; `effects`: the video's effects; `ownRoom`: false when his room was
+ * WALL_SHOT; `zooms`: its frames with the punch-in; `shift`: how many rows it was pushed down; `effects`: the video's effects; `ownRoom`: false when his room was
  * replaced or softened. Returns the function the host asks for each part. The two models come first, so nobody waits for a wall
  * that cannot be used; they and each wall are asked for once, also when the answer is no.
  */
-export function himFor({ db, contentId, effects, presenter, encode, zooms, ownRoom, log, models = cutOutModels, find = wallOfTake, cut = cutOutFrames }) {
+export function himFor({ db, contentId, effects, presenter, encode, zooms, shift = 0, ownRoom, log, models = cutOutModels, find = wallOfTake, cut = cutOutFrames }) {
   let files = null;
+  const tops = shift ? { plain: topOf(shift, 1), near: topOf(shift, 1 + JUMP_ZOOM) } : null;
   const walls = new Map(); // one a take
   const wallFor = async (take, signal) => {
     const found = await find({ file: take.path, hash: take.sha256, signal, log, models: async () => files });
@@ -28,7 +38,7 @@ export function himFor({ db, contentId, effects, presenter, encode, zooms, ownRo
     if (!found.file) return { ...found, zooms };
     const file = await encode(found.file, `presenter_wall_${take.id}.mp4`, {});
     const known = found.known ? await encode(found.known, `presenter_known_${take.id}.mp4`, { alpha: true }) : null;
-    return { file, known, wallKnown: found.wallKnown, zoomedAt: ZOOMED_AT, zooms };
+    return { file, known, wallKnown: found.wallKnown, zoomedAt: ZOOMED_AT, zooms, tops };
   };
   return async ({ part, first, count, signal }) => {
     if (!ownRoom) return { failed: NOT_HIS_ROOM };
@@ -40,6 +50,6 @@ export function himFor({ db, contentId, effects, presenter, encode, zooms, ownRo
     if (!walls.has(take.id)) walls.set(take.id, await wallFor(take, signal));
     const wall = walls.get(take.id);
     if (wall.failed) return wall;
-    return cut({ source: presenter, frames: { first, count }, wall, signal, log, models: async () => files });
+    return cut({ source: presenter, frames: { first, count }, wall, box: part.inputs?.him?.box, signal, log, models: async () => files });
   };
 }

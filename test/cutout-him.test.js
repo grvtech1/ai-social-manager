@@ -23,7 +23,7 @@ function made({ found = {}, files = { finding: 'a', matting: 'b' }, ...more } = 
     cut: async (job) => { calls.cut.push(job); return { at: () => null }; },
     ...more,
   });
-  return { calls, ask: (id, first = 10, count = 5) => him({ part: { id }, first, count }) };
+  return { calls, ask: (id, first = 10, count = 5, inputs = {}) => him({ part: { id, inputs }, first, count }) };
 }
 
 test('cut-out of him: the wall of the take behind the words, encoded as his picture was, once a take', async () => {
@@ -36,7 +36,7 @@ test('cut-out of him: the wall of the take behind the words, encoded as his pict
   assert.deepEqual(calls.encoded.slice(0, 2), [['wall.mp4', 'presenter_wall_t1.mp4', {}], ['known.mp4', 'presenter_known_t1.mp4', { alpha: true }]]);
   const [first, second] = calls.cut;
   assert.deepEqual([first.source, first.frames, second.frames], ['him.mp4', { first: 10, count: 5 }, { first: 40, count: 2 }]);
-  assert.deepEqual({ ...first.wall, zoomedAt: 0 }, { file: 'encoded presenter_wall_t1.mp4', known: 'encoded presenter_known_t1.mp4', wallKnown: 96, zoomedAt: 0, zooms: ZOOMS });
+  assert.deepEqual({ ...first.wall, zoomedAt: 0 }, { file: 'encoded presenter_wall_t1.mp4', known: 'encoded presenter_known_t1.mp4', wallKnown: 96, zoomedAt: 0, zooms: ZOOMS, tops: null });
 });
 
 test('cut-out of him: the encoded wall is as filmed on its first frame and has the punch-in on the other one', async () => {
@@ -45,6 +45,15 @@ test('cut-out of him: the encoded wall is as filmed on its first frame and has t
   const [[from, to]] = punchRanges(punchBoundaries(WALL_SHOT.sceneStarts, WALL_SHOT.cutTimes), WALL_SHOT.total);
   const { zoomedAt } = calls.cut[0].wall;
   assert.ok(from > 0 && zoomedAt / FPS > from && (zoomedAt + 1) / FPS < to, `${zoomedAt} in ${from} to ${to}`);
+});
+
+test('cut-out of him: the place of the effect goes along, and where his picture was pushed down', async () => {
+  const { calls, ask } = made({ shift: 460 });
+  const box = { x: 90, y: 700, width: 400, height: 200 };
+  await ask('fx1', 10, 5, { him: { frames: 'part', box } });
+  assert.deepEqual(calls.cut[0].box, box);
+  // the punch-in grows around the row of his face, 1075 of 1920: the copy ends higher there
+  assert.deepEqual(calls.cut[0].wall.tops, { plain: { copied: 460, mixed: 550 }, near: { copied: 387, mixed: 487 } });
 });
 
 test('cut-out of him: a wall that was seen whole has no second video', async () => {

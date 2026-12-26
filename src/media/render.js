@@ -1810,7 +1810,7 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
         fx = await planRenderFootage({ db, contentId, pkg, log, asset: presenterAsset, tightened: audio.tightened, isRange, video: { total, presenter: presenterFile, overlays: faceOverlays, windows: splitWindows, takeCuts: audio.cutTimes ?? [], punch: settings.presenter.jumpZoom ? { sceneStarts: shot.sceneStarts, cutTimes, total } : null, busy: busyOf(faceOverlays, hookOverlays), soundsOf, shape: him } });
         // for an effect behind him: the empty wall goes through the same crop, look and punch-in as his own picture
         const encode = (file, out, more) => presenter({ ...shot, ...WALL_SHOT, sourceFile: file, out, ...more });
-        const cutHim = himFor({ db, contentId, effects: effectsOf(pkg), presenter: presenterFile, encode, zooms: fx.zooms, ownRoom: !studioUsed && !depthRoom, log, ...footageSeams.him });
+        const cutHim = himFor({ db, contentId, effects: effectsOf(pkg), presenter: presenterFile, encode, zooms: fx.zooms, shift: shot.shift, ownRoom: !studioUsed && !depthRoom, log, ...footageSeams.him });
         fx = await alone(() => drawFootage(fx, 'under', { presenter: presenterFile, him: cutHim }, { dir, log, draw: footageSeams.draw }));
       }
       // with the effects under the cards; without them if the picture cannot be put together with them

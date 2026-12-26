@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { judge } from '../src/media/cutout/check.js';
+import { judge, ON_COPY } from '../src/media/cutout/check.js';
 import { openWall } from '../src/media/cutout/light.js';
 import { cutRun, FINDER } from '../src/media/cutout/run.js';
 import { packer, unpack } from '../src/media/cutout/store.js';
@@ -38,6 +38,23 @@ test('cut-out run: each picture is cut out in its own light, checked with its ne
   // the wall as the first picture sees it: her light, and wall also where he stands
   const bare = draw({ him: false, camera: [1.6, -0.7], light: [1.02, 0.956, 0.9], noise: 0 }).picture;
   assert.ok(apart(made.wall, bare) < 2.5, `the wall is ${apart(made.wall, bare)} away`);
+});
+
+test('cut-out run: above a picture that was pushed down he is never cut out, and the soft copy there spoils nothing', async () => {
+  const [copied, mixed] = [150, 190]; // his head begins at 131; above 150 there is a dark, blurred copy with him in it
+  const pushed = ({ picture }, him) => {
+    for (let i = 0; i < copied * SIZE.width; i += 1) for (let p = 0; p < 3; p += 1) picture[i * 4 + p] = him && Math.abs((i % SIZE.width) - 180) < 70 ? 40 : 150;
+    return picture;
+  };
+  const wall = openWall(pushed(draw({ him: false, noise: 0 }), false), SIZE, null, { copied, mixed });
+  const shots = [0, 1, 2].map((k) => pushed(draw({ side: k / 2, light: [1.04, 1, 0.95], seed: 40 + k }), true));
+  const kept = [];
+  const run = (more) => cutRun({ pictures: oneByOne(shots), count: 3, size: SIZE, wallOf: () => wall, nets, keep: (_, alpha) => kept.push(alpha), ...more });
+  const { rows } = await run();
+  assert.deepEqual(judge(rows), { ok: true, over: {}, reason: null }, JSON.stringify(rows));
+  assert.ok(kept[1].subarray(0, copied * SIZE.width).every((v) => v === 0));
+  assert.equal(kept[1][300 * SIZE.width + 180], 255);
+  assert.equal(judge((await run({ place: { left: 120, top: 60, right: 240, bottom: 120 } })).rows).reason, ON_COPY);
 });
 
 test('cut-out run: a video that ends too early says so, one that ends with the part does not need a picture after it', async () => {

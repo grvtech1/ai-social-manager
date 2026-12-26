@@ -220,8 +220,11 @@ export function depth(mask, { width, height }) {
   return out;
 }
 
-/** The set pixels that do not hang together with the mask's largest piece (cv2.connectedComponents, 8 neighbours). */
-export function loose(mask, { width, height }) {
+/**
+ * The set pixels that do not hang together with the mask's largest piece (cv2.connectedComponents, 8 neighbours). `cut`: the
+ * picture goes on below the mask, so what reaches its last row may hang together there and is not loose.
+ */
+export function loose(mask, { width, height }, cut = false) {
   const runs = []; // { from, to (last), parent, size }
   const root = (k) => { let r = k; while (runs[r].parent !== r) r = runs[r].parent; return r; };
   const join = (a, b) => {
@@ -248,6 +251,7 @@ export function loose(mask, { width, height }) {
   const out = new Uint8Array(width * height);
   const roots = runs.map((_, k) => root(k));
   const main = roots.reduce((best, r) => (best < 0 || runs[r].size > runs[best].size ? r : best), -1);
-  runs.forEach((run, k) => { if (roots[k] !== main) out.fill(1, run.from, run.to + 1); });
+  const held = new Set([main, ...(cut ? roots.slice(above[0], above[1]) : [])]);
+  runs.forEach((run, k) => { if (!held.has(roots[k])) out.fill(1, run.from, run.to + 1); });
   return out;
 }
