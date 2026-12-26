@@ -84,9 +84,9 @@ function bench({ ask = async () => ({ gainDb: -20, duckDb: -6 }) } = {}) {
   const doc = { words: [{ i: 0, start: 0, end: 1, kept: true }, { i: 1, start: 2, end: 3, kept: true }] };
   const hearing = createHearing({
     ask, state: () => ({ doc, clock: { starts: [0, 2], rates: [1, 1] } }),
-    player: { now: () => at, play: () => log.push('play'), stop: () => log.push('stop'), seek: (t) => log.push(`seek ${t}`) },
+    player: { now: () => at, play: () => log.push('play'), stop: () => log.push('stop'), seek: (t) => { at = t; log.push(`seek ${t}`); } },
     onState: (on, bad) => log.push(bad ? 'failed' : on ? `${on.phase} ${on.id}` : 'over'),
-    tune: { wake: () => log.push('wake'), load: async (url, sec) => { log.push(`load ${url} ${sec}`); }, set: (g) => log.push(`level ${g.toFixed(3)}`), play: async () => log.push('tune'), stop: () => log.push('tune off'), close() {} },
+    tune: { wake: () => log.push('wake'), load: async (url) => { log.push(`load ${url}`); }, set: (g) => log.push(`level ${g.toFixed(3)}`), play: async (sec) => log.push(`tune ${sec}`), stop: () => log.push('tune off'), close() {} },
     timers: { setTimeout: (fn, ms) => { timer = { fn, ms }; return 1; }, clearTimeout: () => { timer = null; } },
   });
   return { hearing, take: () => log.splice(0), stand: (t) => { at = t; }, timer: () => timer };
@@ -98,7 +98,7 @@ test('hearing: his edit and the tune start together where the player stands, at 
   const b = bench();
   b.stand(2.5);
   await b.hearing.hear(A);
-  assert.deepEqual(b.take(), ['stop', 'loading a', 'wake', 'load /a 2.5', 'level 0.050', 'tune', 'play', 'playing a']);
+  assert.deepEqual(b.take(), ['stop', 'loading a', 'wake', 'load /a', 'level 0.050', 'tune 2.5', 'play', 'playing a']);
   b.hearing.at(2.7);
   assert.deepEqual(b.take(), [], 'still the same word');
   b.hearing.at(3.4);
@@ -115,12 +115,12 @@ test('hearing: another tune starts at the same words; the same press again stops
   b.stand(5);
   b.take();
   await b.hearing.hear(B);
-  assert.ok(b.take().includes('load /b 1'), 'the words the first one was heard under');
+  assert.ok(b.take().includes('tune 1'), 'the words the first one was heard under');
   await b.hearing.hear(B);
   assert.deepEqual(b.take(), ['tune off', 'stop', 'seek 1', 'over']);
   await b.hearing.hear(A);
   b.take();
-  b.hearing.paused();
+  b.hearing.playing(false);
   assert.ok(!b.take().some((x) => x.startsWith('seek')));
 });
 
@@ -131,7 +131,7 @@ test('hearing: a late answer of a tune he left does nothing; a file that cannot 
   slow.hearing.stop();
   answer({ gainDb: 0, duckDb: 0 });
   await first;
-  assert.ok(!slow.take().includes('tune'));
+  assert.ok(!slow.take().some((x) => x.startsWith('tune ') && x !== 'tune off'));
   const bad = bench({ ask: async () => { throw new Error('gone'); } });
   await bad.hearing.hear(A);
   assert.equal(bad.take().at(-1), 'failed');
@@ -142,6 +142,39 @@ test('hearing: a late answer of a tune he left does nothing; a file that cannot 
   db = -40;
   await live.hearing.refresh();
   assert.deepEqual(live.take(), ['level 0.010']);
+});
+
+test('hearing: what he does while the tune is read counts: from the word he pressed, and his own Play lets the tune go', async () => {
+  let answer = null;
+  const b = bench({ ask: () => new Promise((done) => { answer = () => done({ gainDb: -20, duckDb: -6 }); }) });
+  b.stand(0.5);
+  const first = b.hearing.hear(A);
+  b.stand(2.5);
+  answer();
+  await first;
+  assert.ok(b.take().includes('tune 2.5'));
+  b.timer().fn();
+  assert.ok(b.take().includes('seek 2.5'));
+  const second = b.hearing.hear(A);
+  b.take();
+  b.hearing.playing(true);
+  assert.deepEqual(b.take(), ['tune off', 'over'], 'the player goes on as he wants it');
+  answer();
+  await second;
+  assert.deepEqual(b.take(), []);
+});
+
+test('hearing near the end: the video runs out and he is back where he stood; from the very end it starts at the beginning', async () => {
+  const b = bench();
+  b.stand(2.5);
+  await b.hearing.hear(A);
+  b.take();
+  b.stand(3);
+  b.hearing.playing(false);
+  assert.ok(b.take().includes('seek 2.5'));
+  b.stand(3);
+  await b.hearing.hear(B);
+  assert.ok(b.take().includes('tune 0'), 'where Play starts');
 });
 
 // ---- on the route ----

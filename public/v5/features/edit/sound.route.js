@@ -92,7 +92,7 @@ export function createSound({ api, id, state, press, player, redraw, tell, signa
       if (mix !== null && mix !== next) hear.refresh();
       mix = next;
     },
-    playing: (on) => { if (!on) hear.paused(); },
+    playing: hear.playing,
     at: hear.at,
   });
 }

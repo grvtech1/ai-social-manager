@@ -2,6 +2,7 @@
 // a time; a double press, a draft of an older version, a refused and a lost answer never lose or repeat what he typed.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { leaveGuard } from '../public/v2/core/leave-guard.js';
 import { open, place } from './v5-edit-route-kit.js';
 
 const commands = (p) => p.writes.filter((w) => w.path.endsWith('/command')).map((w) => w.body.command);
@@ -38,12 +39,75 @@ test('Save pressed (the field is left and the button is pressed) sends one comma
   const p = await open(t);
   const field = await type(p, 'My words');
   p.hold();
-  await p.tell('change', field);
+  await p.tell('focusout', field);
   await p.click({ cs: 'save' });
   await p.release();
   assert.equal(commands(p).length, 1);
-  await p.tell('change', field);
+  await p.tell('focusout', field);
   assert.equal(commands(p).length, 1);
+});
+
+test('he changes his mind while a save is on its way: the last thing he typed is what stays', async (t) => {
+  const p = await open(t);
+  const say = async (field, text) => { field.value = text; await p.tell('input', field); await p.tell('focusout', field); };
+  p.hold();
+  const field = await type(p, 'One');
+  await p.tell('focusout', field);
+  await say(field, 'Seeds need water to grow.');
+  await p.release();
+  assert.deepEqual(lines(p), [], 'back to the words that stood there');
+  assert.equal(p.node('#e-cap-save').hidden, true);
+  p.hold();
+  for (const text of ['One', 'Two', 'One']) await say(field, text);
+  await p.release();
+  assert.equal(lines(p)[0].text, 'One');
+});
+
+test('what he typed is not lost when he goes: Back saves it first and asks nothing, closing the tab asks', async (t) => {
+  const p = await open(t);
+  await type(p, ' ');
+  assert.equal(p.leave(), false, 'an empty field is nothing to save');
+  await type(p, 'My words');
+  assert.equal(p.leave(), true);
+  assert.equal(await leaveGuard.get()({ from: 'a', to: 'b' }), true);
+  assert.equal(lines(p)[0].text, 'My words');
+  assert.equal(p.leave(), false);
+});
+
+test('a button that goes away hands the keyboard on to the field; a tap or a click does not (it would open the keyboard of a phone)', async (t) => {
+  const p = await open(t);
+  const press = async (id, cs, visible) => {
+    p.node(id).matches = (sel) => sel === ':focus-visible' && visible;
+    p.node(id).focus();
+    await p.click({ cs });
+    return p.active();
+  };
+  await type(p, 'My words');
+  assert.equal(await press('#e-cap-save', 'save', false), '#e-cap-save');
+  await type(p, 'Other words');
+  assert.equal(await press('#e-cap-save', 'save', true), '#e-cap-text');
+  assert.equal(await press('#e-cap-back', 'back', true), '#e-cap-text');
+});
+
+test('he empties the field and hides the caption: shown again, the saved words are there and nothing waits to be saved', async (t) => {
+  const p = await open(t);
+  await p.tell('focusout', await type(p, ''));
+  await p.click({ cs: 'hide' });
+  await p.click({ cs: 'hide' });
+  assert.deepEqual(lines(p), []);
+  assert.equal(p.node('#e-cap-save').hidden, true);
+});
+
+test('a level button that goes off at its limit gives the focus to the other button of its row', async (t) => {
+  const p = await open(t);
+  const [louder, quieter] = [Object.assign(place('louder'), { disabled: true, dataset: { mix: 'voice-up' } }), place('quieter')];
+  const slot = p.node('#e-cs');
+  slot.contains = (el) => el === louder;
+  slot.querySelector = (sel) => (sel.includes('voice-up') ? louder : sel.includes('voice-down') ? quieter : sel === 'h2' ? place('the head') : sel === '.fxp' ? place('panel') : null);
+  await p.click({ cs: 'open:sound' });
+  louder.focus();
+  await p.click({ mix: 'voice-up' });
+  assert.equal(p.active(), 'quieter');
 });
 
 test('Put back takes the voice\'s words again; Hide caption and Show caption; a double press on Hide is one press', async (t) => {

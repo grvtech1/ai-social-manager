@@ -39,6 +39,10 @@ test('a video in English shows the words he was heard saying, until he types his
   const [row] = rowsOf(pkg, { heard: true });
   assert.equal(row.text, 'w0 w1 w2 w3 w4 w5 w6 w7');
   assert.equal(rowsOf(run(pkg, M.lineCommand(row, 'My words')), { heard: true })[0].text, 'My words');
+  const script = first().text; // the words of the script, where the screen shows what he was heard saying
+  const fixed = rowsOf(run(pkg, M.lineCommand(row, script)), { heard: true });
+  assert.deepEqual([fixed[0].text, fixed[0].mark], [script, script], 'they are kept, and the sign names what he did not say so');
+  assert.deepEqual(M.lineCommand(fixed[0], row.said), { type: 'caption.line', lineId: 'hook:1', text: null });
 });
 
 test('lineCommand: his words; nothing to save for the same words; the words he says again = back to the voice; a caption to check is saved as it stands', () => {

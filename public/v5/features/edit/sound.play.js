@@ -24,17 +24,17 @@ export function createTune({ win = globalThis } = {}) {
       }
       context.resume();
     },
-    /** Loads the file and stands at `at` seconds of the finished video (the tune starts again when it is shorter). */
-    async load(url, at) {
-      await new Promise((done, bad) => {
-        audio.onloadedmetadata = done;
-        audio.onerror = () => bad(new Error('The file could not be read'));
-        audio.src = url;
-      });
-      if (audio.duration > 0 && Number.isFinite(audio.duration)) audio.currentTime = at % audio.duration;
-    },
+    load: (url) => new Promise((done, bad) => {
+      audio.onloadedmetadata = done;
+      audio.onerror = () => bad(new Error('The file could not be read'));
+      audio.src = url;
+    }),
     set(gain, seconds) { level.gain.setTargetAtTime(gain, context.currentTime, seconds / 3); },
-    play: () => audio.play(),
+    /** Plays from `at` seconds of the finished video (the tune starts again when it is shorter). */
+    play(at) {
+      if (audio.duration > 0 && Number.isFinite(audio.duration)) audio.currentTime = at % audio.duration;
+      return audio.play();
+    },
     stop() { audio?.pause(); },
     close() { audio?.pause(); context?.close(); context = null; },
   });
@@ -42,11 +42,12 @@ export function createTune({ win = globalThis } = {}) {
 
 /**
  * ask(assetId) -> { gainDb, duckDb }; state() -> { doc, clock }; player: { now(), play(), stop(), seek(t) }; onState({ id, phase } | null, failed).
- * hear({ id, url }): plays it, or stops it when it is the one that plays. at(t): every frame of the player. paused(): the player stopped, by itself or by him.
+ * hear({ id, url }): plays it, or stops it when it is the one that plays. at(t): every frame of the player. playing(on): the player started or stopped, by itself or by him.
  */
 export function createHearing({ ask, state, player, onState, tune = createTune(), timers = globalThis }) {
   let now = null; // { id, phase: 'loading' | 'playing', from, level, low }
   let timer = 0;
+  const nothingLeft = (t) => !state().doc.words.some((w) => w.kept && w.end > t);
   const apply = (low, seconds) => { now.low = low; tune.set(gainOf(now.level.gainDb + (low ? now.level.duckDb : 0)), seconds); };
 
   /** back: the player goes to where it stood, so the next tune is heard under the same words. */
@@ -64,10 +65,9 @@ export function createHearing({ ask, state, player, onState, tune = createTune()
   }
   async function hear(row) {
     const again = now?.id === row.id;
-    const from = now?.from ?? player.now();
     stop({ back: true });
     if (again) return;
-    const mine = { id: row.id, phase: 'loading', from };
+    const mine = { id: row.id, phase: 'loading' };
     now = mine;
     player.stop();
     onState(mine);
@@ -75,12 +75,13 @@ export function createHearing({ ask, state, player, onState, tune = createTune()
       tune.wake();
       const level = await ask(row.id);
       if (now !== mine) return;
-      const { doc, clock } = state();
-      await tune.load(row.url, outputAt(doc, clock, from));
+      await tune.load(row.url);
       if (now !== mine) return;
+      const { doc, clock } = state();
+      mine.from = nothingLeft(player.now()) ? 0 : player.now(); // where he stands by now; at the end, where Play starts
       mine.level = level;
-      apply(speaksAt(doc, from), 0);
-      await tune.play();
+      apply(speaksAt(doc, mine.from), 0);
+      await tune.play(outputAt(doc, clock, mine.from));
       if (now !== mine) return;
       mine.phase = 'playing';
       player.play();
@@ -99,7 +100,10 @@ export function createHearing({ ask, state, player, onState, tune = createTune()
       const low = speaksAt(state().doc, t);
       if (low !== now.low) apply(low, low ? DOWN_S : UP_S);
     },
-    paused() { if (now?.phase === 'playing') stop(); },
+    playing(on) {
+      if (on && now?.phase === 'loading') stop(); // his own Play while the tune is still read: he wants the video, not the tune
+      if (!on && now?.phase === 'playing') stop({ back: nothingLeft(player.now()) }); // it ran out: back where he stood
+    },
     /** The levels changed while it plays: he hears the new one at once. */
     async refresh() {
       const mine = now;

@@ -476,7 +476,7 @@ export async function mount(view, route) {
   const asker = askLeave();
   // Only a change of his counts: a refused Next or Clean up changed nothing in the draft (`notChange`).
   const lostChanges = () => ui.fails.filter((f) => !f.notChange).length + (ui.unsure ? 1 : 0);
-  const unsaved = () => waiting + lostChanges() + fx.unsaved();
+  const unsaved = () => waiting + lostChanges() + fx.unsaved() + cs.unsaved();
   // A save that is only on its way is waited for first: when it lands within LEAVE_WAIT_MS there is nothing to ask.
   const mayLeave = async () => {
     fx.flush(); cs.flush();

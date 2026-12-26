@@ -50,9 +50,12 @@ export function captionRows(doc, captionLines, { heard = false } = {}) {
     const row = byId.get(l.id);
     const own = row.mark !== undefined;
     const said = heard ? l.words.filter((i) => doc.words[i].kept).map((i) => doc.words[i].text).join(' ') || row.said : row.said;
-    return { ...row, k: l.k, said, text: own ? row.text : said };
+    return { ...row, k: l.k, said, text: own ? row.text : said, ...(own && heard ? { mark: notIn(said, row.text) } : {}) };
   });
 }
+
+/** The words of `text` that `said` does not have: the server names what differs from the script, and here the screen shows what he was heard saying. */
+const notIn = (said, text) => { const has = new Set(said.split(' ')); return text.split(' ').filter((w) => !has.has(w)).join(' '); };
 
 /** { [sentence number]: { kind: 'check' | 'hide' | 'mark', text } }: the slips that stand in his words. */
 export function slipsOf(rows) {

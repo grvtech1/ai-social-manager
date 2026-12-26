@@ -23,7 +23,9 @@ export function createKeep({ api, state, press, redraw, tell, name, focus, signa
     if (saving || problem) return saving ? undefined : tellAll(problem);
     saving = true;
     try {
-      await api('POST', LIST, { name: called, ...keptOf(state().s.pkg) });
+      let { pkg } = state().s;
+      await press('keep', () => { ({ pkg } = state().s); return null; }); // in its turn: a look he picked a moment before is in it
+      await api('POST', LIST, { name: called, ...keptOf(pkg) });
       await read().catch(() => {}); // kept all the same: the list is read again next time
       if (!signal.aborted) saved(called);
     } catch (err) {

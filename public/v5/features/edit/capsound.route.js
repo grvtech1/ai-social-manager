@@ -1,11 +1,11 @@
 // Captions and sound on the Edit screen: the wiring. Browser only. The two slips under the player, the one panel that stands beside his words (a sheet at the
 // bottom of a phone), the "On screen" row of a sentence, and the caption over the player. Every change is an editor command in the page's own queue.
-//   createCapSound({ root, api, id, state(), change(make, after), openSentence(k), player, onOpen(), signal }) -> { start, draw, dock, slips, typing, at, playing, click, key, close, flush }
+//   createCapSound({ root, api, id, state(), change(make, after), openSentence(k), player, onOpen(), signal }) -> { start, draw, dock, slips, typing, at, playing, click, key, close, flush, unsaved }
 // player: the page's player { now(), play(), stop(), seek(t) }.
 // change(make, after): make() works the command out in the queue's turn, on the newest draft (null = nothing to send); after() runs once it is saved.
 import { CS } from '../../strings/en.capsound.js';
 import { html } from '../../core/html.js';
-import { focusKey } from './controls.model.js';
+import { focusKey, focusTarget } from './controls.model.js';
 import { captionCues, captionRows, captionStyle, hideCommand, lineCommand, sizeCommand, slipsOf } from './cap.model.js';
 import { captionsLine, captionsPanel, onScreenView } from './cap.view.js';
 import { captionSpot } from './cap.sample.js';
@@ -26,8 +26,8 @@ export function createCapSound({ root, api, id, state, change, openSentence, pla
   let mode = null; // the open panel: 'captions', 'sound'
   let typed = {}; // { sentence id: what he typed and has not saved }
   let busy = new Set(); // presses that wait for their answer: the same press again does nothing
-  let wantFocus = null; // the control he pressed goes away with its answer: where the focus goes instead
-  let panelFocus = null; // the same for a control of the panel
+  let asked = {}; // { sentence id: { text } }: his words on their way to being saved, the newest press
+  let panelFocus = null; // where the focus goes after the next drawing of the panel
   let drawing = false; // the words are being drawn again: the field that goes away is not a change of his
   let drawn = { slot: null, markup: '', mode: null };
   let more = false; // "More" in the Sound panel is open
@@ -48,6 +48,7 @@ export function createCapSound({ root, api, id, state, change, openSentence, pla
     return known;
   }
   const rowAt = (k) => now().rows.find((r) => r.k === k);
+  const rowOf = (id) => now().rows.find((r) => r.id === id);
   const dockRow = () => rowAt(state().dock);
 
   /** Said to a screen reader, a moment later so that it is heard. */
@@ -69,17 +70,20 @@ export function createCapSound({ root, api, id, state, change, openSentence, pla
       if (text !== undefined) next.value = text;
       if (caret && field.dataset.capRow === next.dataset.capRow) { next.focus({ preventScroll: true }); next.setSelectionRange(...caret); }
     }
-    if (wantFocus && (!page.activeElement || page.activeElement === page.body)) $(wantFocus)?.focus({ preventScroll: true });
-    wantFocus = null;
     paintSave();
   }
 
   /** "Save" stands there only while there is something to save. */
   function paintSave() {
-    const [field, save] = [$('#e-cap-text'), $('#e-cap-save')];
-    const row = field && now().rows.find((r) => r.id === field.dataset.capRow);
-    if (save && row) save.hidden = !row.check && typed[row.id] === undefined;
+    const [field, button] = [$('#e-cap-text'), $('#e-cap-save')];
+    const row = field && rowOf(field.dataset.capRow);
+    if (!button || !row) return;
+    const off = !row.check && typed[row.id] === undefined;
+    if (off) handOn(button);
+    button.hidden = off;
   }
+  /** A button that goes away hands the keyboard on to the field. Not after a tap or a click: the field would open the keyboard of a phone. */
+  const handOn = (button) => { if (button && button === page.activeElement && button.matches?.(':focus-visible')) $('#e-cap-text')?.focus({ preventScroll: true }); };
 
   const help = (text) => { const p = $('#e-cap-help'); if (p) { p.textContent = text; p.classList.add('warn'); } tell(text); };
 
@@ -91,23 +95,33 @@ export function createCapSound({ root, api, id, state, change, openSentence, pla
 
   /** Saves what he typed in the field; with nothing new it only puts the typed text away. */
   function save(id) {
-    const row = now().rows.find((r) => r.id === id);
+    const row = rowOf(id);
     const text = typed[id] ?? (row?.check ? row.text : undefined);
-    if (!row || text === undefined) return;
+    if (!row || text === undefined || asked[id]?.text === text) return undefined;
     if (!text.trim()) return help(CS.empty);
-    if (!lineCommand(row, text)) { forget(id, text); paintSave(); return; }
-    return press(`save ${id} ${text}`, () => lineCommand(now().rows.find((r) => r.id === id), text), () => { forget(id, text); paintSave(); tell(CS.saved); });
+    if (!asked[id] && !lineCommand(row, text)) { typed = without(typed, id); paintSave(); return undefined; }
+    const mine = { text };
+    asked = { ...asked, [id]: mine };
+    const kept = () => { if (typed[id] === text) typed = without(typed, id); paintSave(); tell(CS.saved); };
+    return Promise.resolve(change(() => lineCommand(rowOf(id), text), kept)).finally(() => { if (asked[id] === mine) asked = without(asked, id); tidy(id); paintSave(); });
   }
-  const forget = (id, text) => { if (typed[id] === text) typed = Object.fromEntries(Object.entries(typed).filter(([k]) => k !== id)); };
+  const without = (list, id) => Object.fromEntries(Object.entries(list).filter(([k]) => k !== id));
+  /** What he typed is put away once it is what stands there. While a save is on its way it is kept: he may have changed his mind. */
+  const tidy = (id) => { if (!asked[id] && typed[id] === rowOf(id)?.text) typed = without(typed, id); };
 
   /** What he typed and did not save yet is saved now (before Undo, Next, or leaving). */
   const flush = () => { for (const id of Object.keys(typed)) if (typed[id].trim()) save(id); };
+  /** How many captions he typed and no save has taken: the page asks before it is left. */
+  const unsaved = () => Object.entries(typed).filter(([id, text]) => asked[id]?.text !== text && lineCommand(rowOf(id), text)).length;
 
   const back = (row) => {
-    typed = Object.fromEntries(Object.entries(typed).filter(([k]) => k !== row.id));
-    return press(`back ${row.id}`, () => ({ type: 'caption.line', lineId: row.id, text: null }), () => { wantFocus = '#e-cap-text'; tell(CS.isBack); });
+    typed = without(typed, row.id);
+    return press(`back ${row.id}`, () => ({ type: 'caption.line', lineId: row.id, text: null }), () => { handOn($('#e-cap-back')); tell(CS.isBack); });
   };
-  const hide = (row) => press(`hide ${row.id}`, () => hideCommand(row), () => tell(row.hide ? CS.nowShown : CS.nowHidden));
+  const hide = (row) => {
+    if (typed[row.id]?.trim() === '') typed = without(typed, row.id); // emptied, then hidden: his words come back with Show caption
+    return press(`hide ${row.id}`, () => hideCommand(row), () => tell(row.hide ? CS.nowShown : CS.nowHidden));
+  };
 
   // ---- the panel ----
   /** Two words of the sentence he is on, over a picture of that moment, for the prints. */
@@ -145,7 +159,7 @@ export function createCapSound({ root, api, id, state, change, openSentence, pla
     if (nameNow && typedName) { nameNow.value = typedName[0]; nameNow.setSelectionRange(typedName[1], typedName[1]); }
     box.scrollTop = scrolled;
     const to = panelFocus && slot.querySelector(panelFocus);
-    if (to || active) (to || (key && slot.querySelector(key)) || slot.querySelector('h2'))?.focus({ preventScroll: true });
+    if (to || active) (to || (key && focusTarget(slot, key)) || slot.querySelector('h2'))?.focus({ preventScroll: true });
     panelFocus = null;
   }
 
@@ -221,8 +235,8 @@ export function createCapSound({ root, api, id, state, change, openSentence, pla
     const id = field?.dataset.capRow;
     if (id && typed[id] !== undefined) { // first Escape: what he typed goes, the saved words stand there again
       ev.preventDefault();
-      typed = Object.fromEntries(Object.entries(typed).filter(([k]) => k !== id));
-      field.value = now().rows.find((r) => r.id === id)?.text ?? '';
+      typed = without(typed, id);
+      field.value = rowOf(id)?.text ?? '';
       paintSave();
       return true;
     }
@@ -234,14 +248,13 @@ export function createCapSound({ root, api, id, state, change, openSentence, pla
   root.addEventListener('input', (ev) => {
     const id = ev.target?.dataset?.capRow;
     if (!id) return;
-    const row = now().rows.find((r) => r.id === id);
     typed = { ...typed, [id]: ev.target.value };
-    if (row && ev.target.value === row.text) forget(id, ev.target.value);
+    tidy(id);
     paintSave();
   }, { signal });
-  // Leaving the field saves it, like any field of the app; Undo takes it back.
-  root.addEventListener('change', (ev) => { if (ev.target?.dataset?.capRow && !drawing) save(ev.target.dataset.capRow); }, { signal });
+  // Leaving the field saves what he typed (`change` does not come for words a redraw put back into it); Undo takes it back.
+  root.addEventListener('focusout', (ev) => { const id = ev.target?.dataset?.capRow; if (typed[id] !== undefined && !drawing) save(id); }, { signal });
 
   page.fonts?.load?.(FONT).then(() => { if (!signal.aborted && state().doc) { drawn = { ...drawn, markup: null }; draw(); } }).catch(() => {}); // without it: the same letters, a little bolder
-  return Object.freeze({ draw, dock, slips, typing, start: () => { sound.start(); keep.start(); }, at: (t) => { stage.at(t); sound.at(t); }, playing: sound.playing, click, key, close, flush });
+  return Object.freeze({ draw, dock, slips, typing, start: () => { sound.start(); keep.start(); }, at: (t) => { stage.at(t); sound.at(t); }, playing: sound.playing, click, key, close, flush, unsaved });
 }

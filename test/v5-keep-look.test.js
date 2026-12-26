@@ -34,6 +34,20 @@ test('a video with no look of its own: the one he kept last is offered first; on
   assert.doesNotMatch(stale.shown('#e-fold'), /kept:pre_1/);
 });
 
+test('a look he picked a moment before is in what he keeps', async (t) => {
+  const p = await open(t, { pkg: plain(), reads: { [PRESETS]: () => [] } });
+  await p.click({ cs: 'open:captions' });
+  await p.click({ cs: 'keep:ask' });
+  p.node('#e-keep-name').value = 'Calm';
+  p.hold();
+  p.click({ cap: 'bold' });
+  p.click({ cs: 'keep:save' });
+  await p.release();
+  const kept = p.writes.filter((w) => w.path === PRESETS);
+  assert.equal(kept.length, 1);
+  assert.equal(kept[0].body.settings.captions.highlightStyle, 'highlighter');
+});
+
 test('he keeps this one under a name: asked for in the panel, saved once, said; no name, a name he has, and a refusal say what to do', async (t) => {
   let list = [DESK];
   const p = await open(t, { reads: { [PRESETS]: () => list }, realCommands: false });
