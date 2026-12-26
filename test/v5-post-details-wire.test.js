@@ -579,3 +579,18 @@ test('a save takes the focus back only when it is still in the slip', async (t) 
   await p.bg('save');
   assert.equal(taken, 1);
 });
+
+test('while the slip has unsaved changes, "Post it now" and "Try again" wait and say why beside the button', async (t) => {
+  const p = await open(t, { approved: true });
+  await p.bg('toggle');
+  await p.bg('yt');
+  await p.click(button({ catch: 'open', platform: 'youtube' }));
+  await p.click(button({ catch: 'go' }));
+  assert.equal(p.at('#p-catch-say').textContent, BG.holdPost);
+  await p.click(button({ after: 'tryAgain', key: 'youtube' }));
+  assert.equal(p.at('#p-after-say').textContent, BG.holdPost);
+  assert.deepEqual(p.writes, []);
+  await p.bg('undo');
+  assert.equal(p.at('#p-catch-say').textContent, '');
+  assert.equal(p.at('#p-after-say').textContent, '');
+});

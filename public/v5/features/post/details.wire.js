@@ -52,7 +52,7 @@ export function createDetailsWire({ id, view, calls, $, here, state, set, load, 
     if (!data()?.pkg) return;
     const locked = lock();
     $('#p-bg-body').innerHTML = String(slipView({
-      ...ui, pkg: data().pkg, on: platformsOf(data().rowsInput), lock: locked, partly: partNote(data().states), sent: sentKeys(data().states),
+      ...ui, pkg: data().pkg, on: platformsOf(data().rowsInput), lock: locked, partly: partNote(data().states), sent: sentKeys(data().states), exportOnly: Boolean(data().rules?.exportOnly),
       finished: Boolean(detail()?.keepsFinishedReel),
       ask: ui.step === 'warn' ? askLines({ changed: changes(data().pkg, ui.draft), posts: detail()?.posts ?? [] }) : [],
     }));

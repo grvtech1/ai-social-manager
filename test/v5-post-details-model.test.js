@@ -7,7 +7,7 @@ import { validatePackage } from '../src/content/package-schema.js';
 import { getIdea } from '../src/research/ideas.js';
 import { defaultSettings } from '../src/core/settings.js';
 import {
-  aiFacts, addTags, askLines, buildPackage, changes, holdFor, lockOf, conflicts, drafted, keepMine, paidMissing, partNote, tagDraft, useSaved, platformsOf, savedDetails, spokenEnd, summary, tagSize, values,
+  aiFacts, addTags, askLines, buildPackage, changes, holdFor, lockOf, conflicts, drafted, keepMine, sendsNow, paidMissing, partNote, tagDraft, useSaved, platformsOf, savedDetails, spokenEnd, summary, tagSize, values,
 } from '../public/v5/features/post/details.model.js';
 
 const SETTINGS = defaultSettings();
@@ -320,4 +320,16 @@ test('where both labels must be on and one is not, the warning stands even for a
   const pkg = withAi(tagged(1), { syntheticPresenter: true, syntheticVideo: false });
   const metaOnly = { ...pkg, platforms: { ...pkg.platforms, instagram: { ...pkg.platforms.instagram, isAiGenerated: true }, youtube: { ...pkg.platforms.youtube, containsSyntheticMedia: false } } };
   assert.match(summary(metaOnly, { youtube: false, meta: ['instagram'] }).warnings[0], /both labels must be on/);
+});
+
+test('which presses would post now: "Post it now" and "Try again", at the button and at its yes', () => {
+  assert.equal(sendsNow({ catchKind: 'open' }), true);
+  assert.equal(sendsNow({ catchKind: 'go' }), true);
+  assert.equal(sendsNow({ catchKind: 'no' }), false);
+  assert.equal(sendsNow({ afterKind: 'tryAgain' }), true);
+  assert.equal(sendsNow({ afterKind: 'go', open: 'tryAgain' }), true);
+  assert.equal(sendsNow({ afterKind: 'repeat', open: 'tryAgain' }), true);
+  assert.equal(sendsNow({ afterKind: 'go', open: 'postedMyself' }), false, 'writing down a link sends nothing');
+  assert.equal(sendsNow({ afterKind: 'no', open: 'tryAgain' }), false);
+  assert.equal(sendsNow({}), false);
 });

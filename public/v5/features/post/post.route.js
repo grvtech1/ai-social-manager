@@ -29,7 +29,7 @@ import { createCatchUpWire } from './catch-up.wire.js';
 import { createFbCutWire } from './fb-cut.wire.js';
 import { createCoverWire } from './cover.wire.js';
 import { createDetailsWire } from './details.wire.js';
-import { cancelLine, holdFor } from './details.model.js';
+import { cancelLine, holdFor, sendsNow } from './details.model.js';
 import { BG } from '../../strings/en.post-details.js';
 import { leaveGuard } from '../../../v2/core/leave-guard.js';
 import { createWriteGuard, lostReply } from '../../core/write-guard.js';
@@ -168,7 +168,7 @@ export async function mount(view, route) {
   // ---- Before it goes out: the slip under the caption (details.wire.js) ----
   const slip = createDetailsWire({
     id, view, calls, $, here, state: () => st, set, load: () => load(), may, allow, ended, why, register: leaveGuard.set, signal: stop.signal,
-    captionDirty: () => changed(), took: (pkg) => { set({ typed: captionsOf(pkg) }); drawCaption(); }, changed: () => drawHead(),
+    captionDirty: () => changed(), took: (pkg) => { set({ typed: captionsOf(pkg) }); drawCaption(); }, changed: () => { if (!slip.dirty()) unsayHeld(); drawHead(); },
   });
 
   // ---- data ----
@@ -205,12 +205,20 @@ export async function mount(view, route) {
     timers: { set: (fn, ms) => setTimeout(fn, ms), clear: (id) => clearTimeout(id), now: () => Date.now() },
   });
 
+  const sayHeld = (selector) => { const line = $(selector); if (line) { line.className = 'say bad'; line.textContent = BG.holdPost; } };
+  /** Saved or undone: the "save or undo first" lines go. */
+  const unsayHeld = () => ['#p-after-say', '#p-catch-say'].forEach((selector) => { const line = $(selector); if (line?.textContent === BG.holdPost) line.textContent = ''; });
+
   // ---- Where ----
   view.addEventListener('click', (ev) => {
     const t = ev.target.closest('button');
     if (t && t.dataset.reload !== undefined) return start();
     if (!t || t.disabled || !st.data) return;
     if (!t.dataset.catch) catchWire.leave(); // any other press drops the open "Post it now" question first
+    // What the slip shows is not what would go out now: "Post it now" and "Try again" wait for Save or Undo, and say so beside the button.
+    if ((t.dataset.catch || t.dataset.after) && slip.dirty() && sendsNow({ catchKind: t.dataset.catch, afterKind: t.dataset.after, open: wire.flow.state().action?.kind })) {
+      return sayHeld(t.dataset.catch ? '#p-catch-say' : '#p-after-say');
+    }
     if (t.dataset.after) return may(t.dataset.after === 'no' ? 'afterKeep' : 'after') ? wire.onClick(t) : undefined;
     if (t.dataset.pd) return decideWire.onClick(t);
     if (t.dataset.catch) return catchWire.onClick(t);

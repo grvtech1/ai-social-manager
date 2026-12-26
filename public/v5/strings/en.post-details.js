@@ -129,6 +129,7 @@ export const BG = Object.freeze({
     unsure: 'The app does not know yet if {names} took this video. Check that post above first.',
     stopped: 'This video will not be posted, so these stay as they are.',
   }),
+  exportOnly: 'These labels are not sent anywhere: this app only exports your video.',
   partly: 'A change here does not reach {names}.',
   holdPost: 'Save or undo your changes in "Before it goes out" first.',
 });

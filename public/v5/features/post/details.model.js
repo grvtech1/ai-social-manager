@@ -346,6 +346,11 @@ export function askLines({ changed = [], posts = [] }) {
   ].filter(Boolean));
 }
 
+/** A press that would post now: "Post it now" (its button and its yes) and "Try again" (the button, its yes, and doing it again). */
+export const sendsNow = ({ catchKind = '', afterKind = '', open = '' }) => (catchKind
+  ? catchKind !== 'no'
+  : afterKind === 'tryAgain' || (['go', 'repeat'].includes(afterKind) && open === 'tryAgain'));
+
 /** Unsaved changes hold the post button: what he sees would not be what goes out. */
 export const holdFor = (action, dirty) => (dirty && !action.disabled ? Object.freeze({ ...action, disabled: true, reason: BG.holdPost, body: null }) : action);
 

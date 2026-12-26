@@ -172,3 +172,8 @@ test('both labels must be on: the switch of a platform the video does not go to 
   assert.doesNotMatch(view({ pkg: with_(true, true), on: insta, open: true }), /data-bg="yt"/);
   assert.doesNotMatch(view({ pkg, on: insta, open: true }), /data-bg="yt"/, 'no forced label: only the platforms of this video');
 });
+
+test('export only: the closed slip says these labels are not sent anywhere', () => {
+  assert.match(text(view({ exportOnly: true })), /These labels are not sent anywhere: this app only exports your video\./);
+  assert.doesNotMatch(text(view()), /not sent anywhere/);
+});
