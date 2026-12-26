@@ -20,23 +20,26 @@ export function editorMedia(db, {contentId,query = '',kind = null} = {}) {
 }
 
 export function listEditorPresets(db) {
-  return db.all('SELECT * FROM editor_presets ORDER BY name COLLATE NOCASE').map((r) => ({id:r.id,name:r.name,settings:parseJson(r.settings_json,{}),updatedAt:r.updated_at}));
+  return db.all('SELECT * FROM editor_presets ORDER BY name COLLATE NOCASE').map((r) => {
+    const { cardStyle, ...settings } = parseJson(r.settings_json,{});
+    return {id:r.id,name:r.name,settings,...(cardStyle ? {cardStyle} : {}),updatedAt:r.updated_at};
+  });
 }
-export function saveEditorPreset(db,{name,settings}) {
+export function saveEditorPreset(db,{name,settings,cardStyle}) {
   if (typeof name !== 'string' || !name.trim() || name.trim().length > 80) throw invalid('A preset needs a name of 1–80 characters');
   // Presets contain appearance/audio choices only: no media, captions, secrets or consent.
   const parsed = packageSchema.shape.editSettings.safeParse(settings);
-  if (!parsed.success) throw invalid('Preset settings are invalid');
+  if (!parsed.success || !packageSchema.shape.cardStyle.safeParse(cardStyle).success) throw invalid('Preset settings are invalid');
   const safe = structuredClone(parsed.data ?? {});
   delete safe.transforms;
   delete safe.inserts; // this video's cards over its own words, never a reusable look
   delete safe.effects; // and its effects, which stand on its own words too
-  if (safe.captions) delete safe.captions.cues;
+  if (safe.captions) { delete safe.captions.cues; delete safe.captions.lines; }
   if (safe.music) { delete safe.music.assetId; delete safe.music.enabled; }
   const id = newId('pre');
   const now = nowIso();
-  db.run('INSERT INTO editor_presets (id,name,settings_json,created_at,updated_at) VALUES (?,?,?,?,?)',id,name.trim(),JSON.stringify(safe),now,now);
-  return {id,name:name.trim(),settings:safe};
+  db.run('INSERT INTO editor_presets (id,name,settings_json,created_at,updated_at) VALUES (?,?,?,?,?)',id,name.trim(),JSON.stringify({...safe,...(cardStyle ? {cardStyle} : {})}),now,now);
+  return {id,name:name.trim(),settings:safe,...(cardStyle ? {cardStyle} : {})};
 }
 
 export function referencedAssets(pkg) {

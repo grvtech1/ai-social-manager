@@ -318,7 +318,7 @@ export function applyEditorCommand(project, input, context = {}) {
       if (command.editSettings.captions?.cues !== undefined) throw invalid('A reusable preset does not include this video\'s caption timings');
       if (command.editSettings.captions?.lines !== undefined) throw invalid('A reusable preset does not include this video\'s caption words');
       if(command.editSettings.transforms !== undefined)throw invalid('A reusable preset does not include this video\'s scene transforms');
-      pkg.editSettings = {...pkg.editSettings,...Object.fromEntries(['captions','music','sfx'].filter(k => pkg.editSettings?.[k] || command.editSettings[k]).map(k => [k,{...pkg.editSettings?.[k],...command.editSettings[k]}]))};
+      pkg.editSettings = {...pkg.editSettings,...Object.fromEntries(['captions','music','sfx'].filter(k => pkg.editSettings?.[k] || command.editSettings[k]).map(k => [k,{...pkg.editSettings?.[k],...command.editSettings[k]}])),...(command.editSettings.mix ? {mix:command.editSettings.mix} : {})};
       if (command.cardStyle !== undefined) pkg.cardStyle = command.cardStyle;
       break;
     }

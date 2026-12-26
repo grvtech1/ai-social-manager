@@ -11,7 +11,11 @@ export const LIMITER = 'alimiter=limit=0.79:attack=1:release=50:level=false';
 // stereo file measures what the mono voice did (a full-level copy in both sides measured +3 LU, review 104).
 export const VOICE_STEREO = 'aformat=channel_layouts=mono,pan=stereo|c0=0.70711*c0|c1=0.70711*c0';
 
-const DUCK = 'sidechaincompress=threshold=0.02:ratio=8:attack=20:release=400';
+const DUCK_THRESHOLD = 0.02;
+const DUCK_RATIO = 8;
+const DUCK = `sidechaincompress=threshold=${DUCK_THRESHOLD}:ratio=${DUCK_RATIO}:attack=20:release=400`;
+/** How many dB the ducker takes off the music while he speaks at this level (LUFS, close to the level it listens to). */
+export const duckedDb = (voiceLufs) => Math.max(0, voiceLufs - 20 * Math.log10(DUCK_THRESHOLD)) * (1 - 1 / DUCK_RATIO);
 
 /**
  * The dB a take well under the working level (clean-up off) is raised before the ducker. The ducker listens at a fixed
