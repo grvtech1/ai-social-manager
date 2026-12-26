@@ -98,6 +98,17 @@ button.fxtag:hover { background: var(--card); transform: rotate(-1deg); }
 
 /* ---- where the panel stands ---- */
 /* wide: a column inside the white sheet of words, with one strip of tape */
+/* Suggest places: a few torn slips, laid a little askew, not a row of equal cards */
+.fxs-open { margin-block: 4px 8px; }
+.fxs-list { display: grid; gap: 14px; margin: 0; padding: 0; list-style: none; }
+.fxs { display: flow-root; padding: 10px 12px 12px; background: var(--card); box-shadow: var(--sh-flat); border-radius: var(--r); transform: rotate(-.4deg); }
+.fxs:nth-child(even) { transform: rotate(.35deg); }
+.fxs img { float: right; width: 108px; height: auto; margin: 0 0 6px 10px; border: 3px solid var(--card); box-shadow: var(--sh-flat); }
+.fxs-words { margin-bottom: 4px; }
+.fxs-words q { overflow-wrap: anywhere; }
+.fxs-why { font-size: var(--fs-help); }
+.fxs .fxp-acts { clear: both; margin-top: 8px; }
+
 @media (min-width: 1101px) {
   .edit-page.fxopen .edoc { display: grid; grid-template-columns: minmax(0, 1fr) 340px; grid-template-rows: auto auto 1fr; column-gap: 18px; align-items: start; }
   .edit-page.fxopen .edoc > * { grid-column: 1; min-width: 0; }

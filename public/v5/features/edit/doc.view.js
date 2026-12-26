@@ -7,6 +7,7 @@ import { visibleLines } from './doc.model.js';
 import { lineTime, clockText } from './clock.model.js';
 import { FX } from '../../strings/en.effects.js';
 import { effectsElsewhere, fxTag } from './fx.tags.view.js';
+import { suggestButton } from './fx.suggest.view.js';
 
 const E = STRINGS.edit;
 export const LOOK_CLASS = Object.freeze({ text: 'lk-text', '3d': 'lk-3d', screen: 'lk-screen', paper: 'lk-paper' });
@@ -56,9 +57,10 @@ const offerView = () => html`<div class="confirm" role="alert"><b>${E.leaveOutWh
 /**
  * The document box head (tabs with counts, the times note) and the lines of the chosen tab.
  * opts: { tab, clock, selected: { insert } | { line } | null, focusLine, offer (show "Leave out this sentence"), error, locked (a draft of an older version: words are plain text),
- * after: { [sentence number]: markup } (the dock of the chosen sentence, the selection bar: each is put right under its sentence) }.
+ * after: { [sentence number]: markup } (the dock of the chosen sentence, the selection bar: each is put right under its sentence),
+ * suggest: the "Suggest places" button stands on the Effects tab }.
  */
-export function docView(doc, { tab = 'all', clock, selected = null, focusLine = null, offer = null, error = '', locked = false, after = {}, marked = [], fxNotes = [] } = {}) {
+export function docView(doc, { tab = 'all', clock, selected = null, focusLine = null, offer = null, error = '', locked = false, after = {}, marked = [], fxNotes = [], suggest = false } = {}) {
   const mark = new Set(marked);
   const tabs = TABS.map(([key, name, countKey]) => html`<button type="button" role="tab" aria-selected="${key === tab ? 'true' : 'false'}" data-tab="${key}"${key === tab ? '' : html` tabindex="-1"`}>${name} <span class="ct">${doc.counts[countKey] ?? 0}</span></button>`);
   const lines = visibleLines(doc, tab);
@@ -67,5 +69,5 @@ export function docView(doc, { tab = 'all', clock, selected = null, focusLine = 
   const under = (l) => html`${offerAt === l ? offerView() : ''}${after[l.k] ? raw(after[l.k]) : ''}`;
   return html`<div class="tools"><div class="seg" role="tablist" aria-label="${E.tabs}">${tabs}</div><span class="muted note">${E.timesNote}</span></div>
 ${offer && !offerAt ? offerView() : ''}${error ? html`<p class="say bad" role="alert">${error}</p>` : ''}
-<div class="tx" role="tabpanel">${tab === 'effects' ? effectsElsewhere(doc, fxNotes) : ''}${lines.length ? lines.map((l) => html`${lineView(doc, l, { clock, selected, focusLine, locked, marked: mark, fxNotes })}${under(l)}`) : tab === 'effects' && doc.elsewhere.length ? '' : html`<p class="muted">${E.noLines}</p>`}</div>`;
+<div class="tx" role="tabpanel">${tab === 'effects' ? html`${suggest ? suggestButton() : ''}${effectsElsewhere(doc, fxNotes)}` : ''}${lines.length ? lines.map((l) => html`${lineView(doc, l, { clock, selected, focusLine, locked, marked: mark, fxNotes })}${under(l)}`) : tab === 'effects' && doc.elsewhere.length ? '' : html`<p class="muted">${E.noLines}</p>`}</div>`;
 }

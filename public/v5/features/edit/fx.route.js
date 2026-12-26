@@ -11,6 +11,8 @@ import { changedOf, amountText, secondsText, lettersText } from './fx.controls.v
 import { createLive } from './fx.live.js';
 import { createPages, looksApi } from './fx.data.js';
 import { createThrottle } from './fx.send.js';
+import { createSuggest } from './fx.suggest.js';
+import { suggestButton } from './fx.suggest.view.js';
 
 const ONE_COLUMN = '(max-width: 1100px)';
 const NUDGE = 0.05;
@@ -19,6 +21,9 @@ const STEPS = Object.freeze({ left: [-NUDGE, 0], right: [NUDGE, 0], up: [0, -NUD
 const CLOSED = Object.freeze({ mode: null, id: null, target: null, line: null, run: null, say: '', naming: false, lookName: '', replace: null, fine: false });
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const clamp = (v) => Math.round(Math.min(1, Math.max(0, v)) * 100) / 100;
+
+/** Where a keyboard press lands in each mode of the panel. */
+const FIRST_CONTROL = Object.freeze({ adjust: '[data-fx-do="play"]', choose: '[data-fx-lib]:not([aria-disabled])', suggest: '[data-fx-slip="see"]' });
 
 /** A selector that finds the same control again after the panel is drawn anew. */
 const keyOf = (el) => (el.tagName === 'SUMMARY' || el.tagName === 'H2' ? el.tagName.toLowerCase() : [...el.attributes].filter((a) => a.name.startsWith('data-')).map((a) => `[${a.name}="${a.value}"]`).join(''));
@@ -40,6 +45,12 @@ export function createEffects({ root, api, state, send, onNotes = () => {}, sign
   const gone = () => signal.aborted;
   const pages = createPages({ api, win, onLoaded: () => { if (!gone()) draw(); } });
   const savedLooks = looksApi(api);
+  const suggest = createSuggest({
+    api, state, send, input: () => input(), stored: () => stored(),
+    redraw: (say) => { if (gone()) return; if (say !== undefined) set({ say }); draw(); },
+  });
+  /** An approved video, or a draft of an older version, gets no suggestions. */
+  const canSuggest = () => !state().s.approved && !state().s.draft.stale;
   const live = createLive({
     host: () => $('#e-preview .phone'), video: () => $('#e-video'), signal, win, load,
     onReady: () => draw(), onFail: () => drawPanel(),
@@ -81,7 +92,8 @@ export function createEffects({ root, api, state, send, onNotes = () => {}, sign
     if (!effects.length && !ui.mode && !engine) return; // nothing is loaded for a video without effects
     pages.want(pkg());
     if (!engine) { live.ensure(); return; }
-    const tried = hover && ui.mode === 'choose' && ui.target ? candidateOf(engine, state().doc, hover, ui.target) : null;
+    const pointed = hover && ui.mode === 'choose' && ui.target ? candidateOf(engine, state().doc, hover, ui.target) : null;
+    const tried = ui.mode === 'suggest' ? suggest.tried(engine) : pointed;
     const loopId = wantLoop;
     wantLoop = null;
     live.show(input(), effects, { tried, loopId, pages: pages.get() });
@@ -128,6 +140,10 @@ export function createEffects({ root, api, state, send, onNotes = () => {}, sign
   function view() {
     const { doc } = state();
     if (ui.mode === 'adjust') return adjusting(itemOf(ui.id));
+    if (ui.mode === 'suggest') {
+      const body = live.engine() ? suggest.view(live.engine(), Boolean(live.trouble())) : waitingBody();
+      return panelView({ title: FX.suggest, body, sameLabel: FX.sameLabel, ...lasting() });
+    }
     // the words may have been cut since the panel opened
     const target = ui.target && targetOfItem({ fromWord: ui.target.firstWord, toWord: ui.target.lastWord });
     const head = { title: FX.addTitle, on: onWords(doc, target), ...lasting() };
@@ -136,7 +152,8 @@ export function createEffects({ root, api, state, send, onNotes = () => {}, sign
     if (ui.mode === 'copy') return panelView({ ...head, title: FX.copy, body: copyView(doc, ui.run, Boolean(target)) });
     const picker = ui.line === null || !doc.lines[ui.line] ? ''
       : wordPicker(doc, [doc.lines[ui.line]], target && { from: target.firstWord, to: target.lastWord }, FX.chooseWords);
-    return panelView({ ...head, picker, body: libraryView(libraryItems(engine, input(), stored(), target), looks), sameLabel: FX.sameLabel });
+    const body = html`${canSuggest() ? suggestButton() : ''}${libraryView(libraryItems(engine, input(), stored(), target), looks)}`;
+    return panelView({ ...head, picker, body, sameLabel: FX.sameLabel });
   }
 
   function announce() {
@@ -177,6 +194,7 @@ export function createEffects({ root, api, state, send, onNotes = () => {}, sign
     if (gone() || !state().doc) return;
     // undone, reset or removed; or a new recording, whose word numbers name other words
     if (ui.mode === 'adjust' ? !itemOf(ui.id) : ui.mode && ui.takeId !== state().doc.takeId) ui = CLOSED;
+    if (ui.mode === 'suggest' && !canSuggest()) ui = CLOSED;
     drawLive();
     drawPanel();
   }
@@ -196,7 +214,7 @@ export function createEffects({ root, api, state, send, onNotes = () => {}, sign
     hover = null;
     if (live.failed()) live.retry();
     pages.retry();
-    wantFocus = keyboard ? (ui.mode === 'adjust' ? '[data-fx-do="play"]' : '[data-fx-lib]:not([aria-disabled])') : 'h2';
+    wantFocus = keyboard ? FIRST_CONTROL[ui.mode] : 'h2';
     if (!looksAsked) {
       looksAsked = true;
       savedLooks.list().then((list) => { looks = list; draw(); }).catch(() => { looksAsked = false; });
@@ -205,15 +223,21 @@ export function createEffects({ root, api, state, send, onNotes = () => {}, sign
     if (ui.target) reveal(ui.target.firstWord);
   }
 
+  function openSuggest(keyboard) {
+    suggest.open();
+    open({ mode: 'suggest' }, keyboard);
+  }
+
   function close({ focus = true } = {}) {
     throttle.flush();
-    const { id, target } = ui;
+    const { id, target, mode } = ui;
     ui = CLOSED;
     hover = null;
     held = false;
     live.stopLoop();
     draw();
-    if (focus) ($(`#e-doc [data-fx="${id}"]`) ?? (target && $(`#e-doc [data-w="${target.lastWord}"]`)))?.focus({ preventScroll: true });
+    const back = mode === 'suggest' ? $('#e-doc [data-fx-suggest]') : $(`#e-doc [data-fx="${id}"]`) ?? (target && $(`#e-doc [data-w="${target.lastWord}"]`));
+    if (focus) back?.focus({ preventScroll: true });
   }
 
   const openRange = (range, keyboard) => {
@@ -357,6 +381,7 @@ export function createEffects({ root, api, state, send, onNotes = () => {}, sign
     name: () => { set({ naming: true, lookName: '', replace: null }); wantFocus = '[data-fx-lookname]'; },
     nosave: () => set({ naming: false }),
     save: () => saveLook(),
+    suggestretry: () => suggest.open(),
     remove: () => remove(ui.id),
   };
 
@@ -367,6 +392,7 @@ export function createEffects({ root, api, state, send, onNotes = () => {}, sign
     if (!Object.keys(d).some((name) => name.startsWith('fx'))) return false;
     const keyboard = ev.detail === 0;
     if ('fxline' in d) { openLine(Number(d.fxline), keyboard); return true; }
+    if ('fxSuggest' in d) { if (canSuggest()) openSuggest(keyboard); return true; }
     if ('fxremove' in d) { throttle.flush(); send(removeCommand(d.fxremove)); return true; }
     const inPanel = Boolean(t.closest?.('#e-fx'));
     if ('fx' in d && !inPanel) { openEffect(d.fx, keyboard); return true; }
@@ -375,6 +401,7 @@ export function createEffects({ root, api, state, send, onNotes = () => {}, sign
     set({ say: '' }); // the last message is about the last press
     if ('fx' in d) openEffect(d.fx, keyboard);
     else if ('fxDo' in d) DOS[d.fxDo]?.();
+    else if ('fxSlip' in d) { live.stopLoop(); suggest.press(d, live.engine()); }
     else if ('fxWord' in d) pickWord(Number(d.fxWord));
     else if ('fxLib' in d) {
       if (t.getAttribute('aria-disabled') === 'true') set({ say: t.closest('li')?.querySelector('.fxc-why')?.textContent ?? '' });
@@ -464,6 +491,6 @@ export function createEffects({ root, api, state, send, onNotes = () => {}, sign
     flush: () => throttle.flush(),
     unsaved: () => throttle.pending(),
     /** He pressed Play, or sought: the player is his again. */
-    playerPressed: () => { if (!live.looping()) return; live.stopLoop({ pause: false }); drawPanel(); },
+    playerPressed: () => { if (!live.looping()) return; suggest.stopSeeing(); live.stopLoop({ pause: false }); drawPanel(); },
   });
 }
