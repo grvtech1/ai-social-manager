@@ -1,0 +1,83 @@
+// The empty wall of a drawn recording: found in its own process, kept for the next video, and after the encode of his
+// picture it lies exactly behind him, as filmed and with the punch-in.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { defaultSettings } from '../src/core/settings.js';
+import { himFor, WALL_SHOT } from '../src/media/cutout/him.js';
+import { wallOfTake } from '../src/media/cutout/wall.js';
+import { locateFfmpeg } from '../src/media/ffmpeg.js';
+import { frameReader } from '../src/media/footage-render-frames.js';
+import { encodePresenter } from '../src/media/split.js';
+import { draw, SIZE } from './cutout-helpers.js';
+
+const FULL = { width: 1080, height: 1920 };
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cutout-wall-'));
+const root = path.join(dir, 'kept');
+const nets = fileURLToPath(new URL('./cutout-drawn-nets.mjs', import.meta.url));
+test.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
+
+/** A recording of drawn pictures, three a second. */
+function recording(name, pictures) {
+  const file = path.join(dir, name);
+  const run = spawnSync(locateFfmpeg().ffmpeg, ['-v', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', `${SIZE.width}x${SIZE.height}`, '-r', '3', '-i', '-',
+    '-vf', 'scale=out_color_matrix=bt709:out_range=tv', '-r', '30', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '12', '-pix_fmt', 'yuv420p', '-colorspace', 'bt709', '-color_range', 'tv', file],
+  { input: Buffer.concat(pictures.map((p) => p.picture)) });
+  assert.equal(run.status, 0, String(run.stderr));
+  return file;
+}
+async function frameOf(file, n) {
+  const reader = frameReader(file, { first: n, count: 1, ...FULL });
+  try { return await reader.next(); } finally { await reader.stop(); }
+}
+/** The mean difference of two pictures left of him, as far down as the check looks. */
+function besideHim(a, b) {
+  let [sum, count] = [0, 0];
+  for (let y = 0; y < FULL.height * 0.6; y += 3) for (let x = 0; x < 200; x += 3) for (let p = 0; p < 3; p += 1) { const i = (y * FULL.width + x) * 4 + p; sum += Math.abs(a[i] - b[i]); count += 1; }
+  return sum / count;
+}
+const look = (file, more = {}) => wallOfTake({ file, root, nets, freeMb: async () => 16_000, ...more });
+
+const take = recording('take.mp4', Array.from({ length: 11 }, (_, n) => draw({ him: n > 4, side: n, seed: n + 1 })));
+
+test('the wall of a recording: the empty room before he sits down, behind him in the finished picture too', async () => {
+  const shot = { dir, settings: { ...defaultSettings(), presenter: { ...defaultSettings().presenter, jumpZoom: true } }, pkg: { presenter: { mode: 'camera', focusY: 0.3 } }, asset: { path: take }, frame: { presH: 1920 }, faceAt: 0.33 };
+  const presenter = await encodePresenter({ ...shot, sceneStarts: [0, 1.7], total: 3.6 });
+  let job = null;
+  const him = himFor({
+    db: { get: () => ({ id: 't1', path: take, sha256: 'aa' }) }, contentId: 'c1', effects: [{ id: 'fx1', anchor: { takeId: 't1' } }], presenter, zooms: [], ownRoom: true, log: () => {},
+    encode: (file, out, more) => encodePresenter({ ...shot, ...WALL_SHOT, sourceFile: file, out, ...more }),
+    find: () => look(take), cut: async (asked) => { job = asked; return {}; },
+  });
+  await him({ part: { id: 'fx1' }, first: 60, count: 1 });
+  const { wall } = job;
+  assert.deepEqual([wall.wallKnown, wall.known], [100, null]);
+  const [plain, near] = [await frameOf(wall.file, 0), await frameOf(wall.file, wall.zoomedAt)];
+  const [asFilmed, punched] = [await frameOf(presenter, 48), await frameOf(presenter, 95)]; // he sits in both
+  assert.ok(besideHim(asFilmed, plain) < 3, `as filmed: ${besideHim(asFilmed, plain)}`);
+  assert.ok(besideHim(punched, near) < 3, `with the punch-in: ${besideHim(punched, near)}`);
+  assert.ok(besideHim(punched, plain) > 5, `the two differ: ${besideHim(punched, plain)}`);
+});
+
+test('the wall of a recording: looked for once, and again only for another recording', async () => {
+  process.env.CUTOUT_TEST = 'broken';
+  try {
+    const kept = await look(take, { hash: null });
+    assert.equal(kept.from, 'the empty room');
+    await assert.rejects(look(take, { hash: 'another' }), /the model file is broken/);
+  } finally { delete process.env.CUTOUT_TEST; }
+  assert.deepEqual(await look(take, { hash: 'another', freeMb: async () => 500, memoryWaitMs: 10, memoryPollMs: 5 }), { lowMemory: true });
+});
+
+test('the wall of a recording: he is in every picture, so only a part of it is known, and that is said', async () => {
+  const always = recording('always.mp4', Array.from({ length: 6 }, (_, n) => draw({ side: n % 2 ? 60 : -60, seed: n + 1 })));
+  const found = await look(always);
+  assert.equal(found.from, 'the pictures he sits in');
+  assert.ok(found.wallKnown > 0 && found.wallKnown < 100, `${found.wallKnown} percent`);
+  const known = await frameOf(found.known, 0);
+  assert.deepEqual([known[(300 * FULL.width + 60) * 4] > 200, known[(1300 * FULL.width + 540) * 4] < 50], [true, true], 'the wall beside him is known, behind his body it is not');
+});

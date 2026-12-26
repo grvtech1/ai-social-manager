@@ -13,7 +13,7 @@ const NEED_MB = 1500;
 const TIMEOUT_MS = 15 * 60_000;
 
 /**
- * `file`: a take as recorded. Returns { file: the wall as a two-frame video of the app's size, known: the same for what of
+ * `file`: a take as recorded. Returns { file: the wall as a video of one picture in the app's size, known: the same for what of
  * it was really seen (null: all), wallKnown: percent right beside him, from }, or { lowMemory: true }.
  */
 export async function wallOfTake({ file, hash = null, signal = jobSignal(), log = () => {}, root, nets, freeMb, memoryWaitMs, memoryPollMs }) {
