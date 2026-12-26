@@ -1,0 +1,59 @@
+/* UI3: small things on Check and Post. Light paper and the app's own lines and buttons; no new kind of box. */
+
+/* "Play it" at a check (features/review/jump.view.js): at the end of the check's line, under its words where there is no room. */
+.rv-plays { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-left: auto; font-size: var(--fs-help); color: var(--ink2); }
+.rv-plays .btn { min-height: 44px; }
+.rv-list li:has(.rv-plays), .ap-played { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 4px 6px 4px 12px; border-radius: var(--r-ctl); background: var(--well); }
+.ap-played { padding-left: 0; }
+@media (max-width: 640px) { .rv-list li:has(.rv-plays) { padding-block: 8px 6px; } }
+.ap-played .ap-box { flex: 1 1 200px; }
+/* The video file is gone (the player says so): nothing to play. */
+.rv-page:has(.review-video[hidden]) .rv-plays { display: none; }
+
+/* Two folded papers, one line high until he opens them: "What it claims" on Check, "A square or wide copy" on Post. */
+.rv-claims, .shapes { padding: 4px 18px; }
+:is(.rv-claims, .shapes)[open] { padding-bottom: 14px; }
+:is(.rv-claims, .shapes) summary { min-height: 44px; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; cursor: pointer; }
+:is(.rv-claims, .shapes) summary::before { content: '+'; font-weight: 900; }
+:is(.rv-claims, .shapes)[open] summary::before { content: '\2212'; }
+:is(.rv-claims, .shapes) summary span { font-size: var(--fs-help); color: var(--ink2); }
+
+/* "What it claims" (features/review/claims.view.js): a list to read; a thin line between two claims, the page's own sentence on the well. */
+.rv-claims [data-claims-say] { margin: 0 0 12px; color: var(--ink2); }
+.cl-list { list-style: none; margin: 0; padding: 0; }
+.cl-row { display: grid; gap: 6px; min-width: 0; padding: 14px 0; border-top: 1.5px dashed var(--dash); overflow-wrap: anywhere; }
+.cl-text { font-size: var(--fs-body); font-weight: 700; }
+.cl-word { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; font-size: var(--fs-help); color: var(--ink2); }
+.cl-quiet { font-weight: 700; }
+.cl-note { font-size: var(--fs-help); color: var(--ink2); }
+.cl-quote { margin: 0; padding: 10px 12px; border-radius: var(--r-ctl); background: var(--well); }
+.cl-page { display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; margin: -6px 0 -10px; font-size: var(--fs-help); color: var(--ink2); }
+.cl-page .tlink { display: inline-flex; align-items: center; min-height: 44px; font-weight: 700; }
+
+/* "Put a new cover on it" (features/post/live-cover.view.js): a paper under "Your posts" with a line for each live post; under it the question with the picture that would go. */
+.live { margin: 0 0 16px; padding: 4px 18px; }
+.live-line { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; min-height: 56px; padding: 6px 0; font-size: var(--fs-body); }
+.live > * + :is(.live-line, .live-note) { border-top: 1.5px dashed var(--dash); }
+.live-line .btn, .live-ask .acts .btn { min-height: 44px; }
+.live-note { padding: 10px 0; font-size: var(--fs-help); color: var(--ink2); }
+.live-ask { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 16px; margin: 0 0 12px; font-size: var(--fs-body); }
+.live-ask > div { flex: 1 1 220px; display: grid; gap: 6px; justify-items: start; min-width: 0; }
+.live-pic { width: auto; max-width: 132px; max-height: 210px; border: 5px solid #fff; box-shadow: var(--sh); background: var(--well); }
+.live-ask .tlink { min-height: 44px; font-weight: 700; }
+/* What came of it: a slip under that paper, not words on the wood. */
+#p-live-say:not(:empty) { margin: -12px 0 16px; padding: 12px 18px; border-radius: var(--r); background: var(--card); box-shadow: var(--sh); color: var(--ink); }
+#p-live-say.bad:not(:empty) { color: var(--red); }
+
+/* "A square or wide copy" (features/post/shapes.view.js): under the decisions; a row for each shape, with its files once they are there. */
+.shapes { margin-top: 14px; }
+.shapes[hidden] { display: none; }
+.shape-say { font-size: var(--fs-help); color: var(--ink2); }
+.shapes .d { font-size: var(--fs-help); color: var(--ink2); margin: 0 0 8px; }
+.shape-list { list-style: none; margin: 0; padding: 0; }
+.shape { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 14px; min-height: 52px; padding: 6px 0; border-top: 1.5px dashed var(--dash); font-size: var(--fs-help); color: var(--ink2); }
+.shape b { font-size: var(--fs-body); color: var(--ink); }
+.shape .btn { min-height: 44px; }
+.shape-say.bad { color: var(--red); font-weight: 700; margin-left: auto; }
+.shape-files { display: flex; flex-wrap: wrap; align-items: center; gap: 0 14px; }
+.shape-files .tlink { display: inline-flex; align-items: center; min-height: 44px; font-weight: 700; }
+@media (max-width: 640px) { .shapes { padding-inline: 14px; } }

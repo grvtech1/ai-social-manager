@@ -48,16 +48,17 @@ export const button = (dataset) => ({ dataset, id: '', classList: { contains: ()
 /**
  * Mounts the real route. video = what GET /api/content/:id answers; offers = the catch-up answer's list (or `answer` for an odd one).
  * server: refuse = { message, hint } for the next write, lost = the next write gets no answer, readDown = the video cannot be read,
+ * answers = { [path]: data } of reads that a test answers itself; refuse.status = another status than 409;
  * hold(path) = the next request ending in path stays open until release() (option holding = from the start).
  */
-export async function open(t, { video = videoWith(), offers = [], answer, canWrite = true, ops = null, mode = 'approve', rest = [ID], route = null, holding = '' } = {}) {
+export async function open(t, { video = videoWith(), offers = [], answer, canWrite = true, ops = null, mode = 'approve', rest = [ID], route = null, holding = '', answers = {} } = {}) {
   const focused = [];
   const places = new Map();
   const at = (sel) => { if (!places.has(sel)) places.set(sel, place(sel, focused)); return places.get(sel); };
   const view = place('view', focused);
   view.contains = () => true;
   view.querySelector = (sel) => (sel === '#p-approve' || sel === '#p-decide-acts' ? null : at(sel));
-  const server = { video, offers, answer, refuse: null, lost: false, readDown: false, offersDown: false, holding, held: [], after: null };
+  const server = { video, offers, answer, answers, refuse: null, lost: false, readDown: false, offersDown: false, holding, held: [], after: null };
   const calls = [];
   const saved = { document: globalThis.document, window: globalThis.window, fetch: globalThis.fetch };
   globalThis.document = { activeElement: null, querySelector: () => ({ content: 't', getAttribute: () => 't' }), addEventListener() {}, createElement: () => place('new', focused) };
@@ -70,9 +71,10 @@ export async function open(t, { video = videoWith(), offers = [], answer, canWri
     if (method !== 'GET') {
       if (server.lost) throw new TypeError('Failed to fetch');
       server.after?.(server);
-      if (server.refuse) return reply(409, JSON.stringify({ ok: false, error: { code: 'conflict', ...server.refuse } }));
+      if (server.refuse) return reply(server.refuse.status ?? 409, JSON.stringify({ ok: false, error: { code: 'conflict', ...server.refuse } }));
     } else if ((server.readDown && path === `/api/content/${ID}`) || (server.offersDown && path.endsWith('/catch-up'))) throw new TypeError('Failed to fetch');
     const data = method !== 'GET' ? {}
+      : server.answers[path] !== undefined ? server.answers[path]
       : path === `/api/content/${ID}` ? server.video
         : path === `/api/content/${ID}/catch-up` ? (server.answer !== undefined ? server.answer : { offers: server.offers })
           : path === '/api/settings' ? { settings: { publishing: { timezone: 'Asia/Kolkata', platforms: ALL, mode } }, ops }
@@ -87,7 +89,8 @@ export async function open(t, { video = videoWith(), offers = [], answer, canWri
   await settle();
   const release = async () => { for (const go of server.held.splice(0)) go(); await settle(); };
   t.after(async () => { await release(); stop(); Object.assign(globalThis, saved); });
-  const click = async (dataset) => { view.emit('click', { target: button(dataset) }); await settle(); };
+  const press = async (target) => { view.emit('click', { target }); await settle(); };
+  const click = (dataset) => press(button(dataset));
   const key = async (name, inside) => {
     const ev = { key: name, target: { closest: (sel) => (sel === inside ? {} : null) }, prevented: false, preventDefault() { ev.prevented = true; } };
     view.emit('keydown', ev);
@@ -95,7 +98,7 @@ export async function open(t, { video = videoWith(), offers = [], answer, canWri
     return ev;
   };
   return {
-    at, click, key, focused, server, calls, release, leave: stop,
+    at, click, press, key, focused, server, calls, release, leave: stop,
     html: (sel) => at(sel).innerHTML,
     text: (sel) => at(sel).textContent,
     writes: () => calls.filter((c) => c.method !== 'GET'),

@@ -29,6 +29,9 @@ import { createCatchUpWire } from './catch-up.wire.js';
 import { createFbCutWire } from './fb-cut.wire.js';
 import { createCoverWire } from './cover.wire.js';
 import { createDetailsWire } from './details.wire.js';
+import { createJump } from '../review/jump.js';
+import { createLiveCoverWire } from './live-cover.wire.js';
+import { createShapesWire } from './shapes.wire.js';
 import { cancelLine, holdFor, sendsNow } from './details.model.js';
 import { BG } from '../../strings/en.post-details.js';
 import { leaveGuard } from '../../../v2/core/leave-guard.js';
@@ -77,6 +80,7 @@ export async function mount(view, route) {
   const changed = () => EDITABLE.some((k) => captionChanged(st.data.pkg, k, st.typed[k])); // any tab typed but not saved
   const action = () => holdFor(mainAction({ rows: st.rows, choice: st.choice, slot: st.data.slot, picked: st.picked, tz: st.data.tz, now: Date.now(), approvalId: st.data.approvalId, captionDirty: changed(), noOk: reasonNoOk(st.raw?.detail), trial: trialPick(st.raw?.accounts ?? null, st.trial) }), slip.dirty());
   const done = () => postingDone(st.rows, st.data.states, st.data.closed);
+  const allOut = () => settled(st.rows, st.data.states, st.data.closed);
   const chosen = () => ({ rows: st.rows, choice: st.choice, slot: st.data.slot, picked: st.picked, tz: st.data.tz, now: Date.now(), trial: trialPick(st.raw?.accounts ?? null, st.trial), rules: st.data.rules, localTz: Intl.DateTimeFormat().resolvedOptions().timeZone });
   const promise = () => ({ line: goLine(chosen()), notes: goNotes(chosen()) }); // the sentence and its notes, as true at this moment
   let promised = ''; // the ones on the screen
@@ -93,7 +97,8 @@ export async function mount(view, route) {
     $('#p-go').innerHTML = over ? '' : String(goView({ ...now, action: action(), busy: st.busy, held: Boolean(postHold), id }));
     drawPlan();
     $('#p-when-box').hidden = over;
-    $('#p-edit').hidden = $('#p-cover-box').hidden = settled(st.rows, st.data.states, st.data.closed) || Boolean(stopped);
+    $('#p-edit').hidden = allOut() || Boolean(stopped);
+    $('#p-cover-box').hidden = (allOut() && !liveWire.offered()) || Boolean(stopped); // a live post can still take another cover
     $('#p-where').hidden = Boolean(stopped);
     const msg = $('#post-done');
     msg.textContent = postHold || st.done || st.error;
@@ -137,6 +142,8 @@ export async function mount(view, route) {
     $('#p-preview').innerHTML = String(previewView({ videoUrl: st.data.videoUrl, posterUrl: st.data.posterUrl, at: openAt }));
     wire.afterLoad();
     catchWire.afterLoad();
+    liveWire.afterLoad();
+    shapesWire.afterLoad();
     fbWire.afterLoad();
     decideWire.afterLoad();
     slip.afterLoad(); // before the head: its post button is off while the slip has changes
@@ -146,21 +153,26 @@ export async function mount(view, route) {
   // ---- After Post: Change time, Try again, I posted it myself, Not on my account, Cancel this post, Export (after-post.flow.js) ----
   const wire = createAfterWire({ id, api, $, here, state: () => st, load: () => load(), ended: () => settle(), offered: () => catchWire.offered() }); // after-post.wire.js: the flow, its drawing and its focus
   // ---- This video: Approve, Reject, Cancel video (decide.wire.js). One request at a time on the whole screen (post.gate.js) ----
-  const others = () => ({ publish: st.busy, caption: st.capBusy, cover: st.coverBusy, afterPost: wire.flow.state().busy, catchUp: catchWire.busy(), fbCut: fbWire.busy(), slip: slip.busy() });
+  const others = () => ({ publish: st.busy, caption: st.capBusy, cover: st.coverBusy, afterPost: wire.flow.state().busy, catchUp: catchWire.busy(), fbCut: fbWire.busy(), liveCover: liveWire.busy(), slip: slip.busy() });
   const decideWire = createDecideWire({ id, api, $, here, state: () => st, load: () => load(), blocked: () => anyInFlight(others()), captionDirty: () => changed(), unsaved: () => (slip.dirty() ? BG.holdPost : '') });
   // ---- Post it now (a missed post) and the Facebook cut's OK: a question first, one request at a time with the rest ----
   const asks = { id, api, $, here, state: () => st, load: () => load(), blocked: () => anyInFlight({ ...others(), ...decideWire.flags() }), ended: () => settle() };
   const catchWire = createCatchUpWire({ ...asks, onOffers: () => wire.offersChanged() });
   const fbWire = createFbCutWire({ ...asks, onAnswer: () => showWhere() });
+  // ---- A new cover on a post that is live (live-cover.wire.js) ----
+  const liveWire = createLiveCoverWire({ ...asks, pick: () => { set({ open: 'cover' }); drawPlan(); ($('#p-cover .cv') ?? $('[data-plan="cover"]'))?.focus(); } });
+  const shapesWire = createShapesWire({ id, api, $, here, state: () => st, allow, restore, signal: stop.signal }); // a square or wide copy, a file for him
   // A change ended, done or failed: once nothing is on its way, a sentence that said to wait for it goes.
   const settle = () => { if (!anyInFlight({ ...others(), ...decideWire.flags() })) decideWire.settled(); };
   const ended = (patch) => { set(patch); settle(); };
   const may = (press) => mayPress(press, { ...others(), ...decideWire.flags() });
-  const cover = createCoverWire({ id, api, calls, $, here, state: () => st, set, draw: () => drawCover(), may, allow, ended, restore, readPicks: (covers) => readPicks(covers), why });
+  const cover = createCoverWire({ id, api, calls, $, here, state: () => st, set, draw: () => drawCover(), may, allow, ended, restore, readPicks: (covers) => readPicks(covers), why, posted: () => allOut(), onPosted: () => liveWire.chosen() });
+  const jump = createJump({ find: () => $('#p-preview video') }); // "Play it" at a check of the Approve box
   /** A flagged screen's "Play from" button of the Approve box: the preview jumps there and plays. */
   function playFrom(t) {
     const video = $('#p-preview video');
     if (!video || !Number.isFinite(t) || t < 0) return;
+    jump.forget(); // this one plays on: no two seconds
     video.currentTime = t;
     video.scrollIntoView({ block: 'center' });
     video.focus();
@@ -222,6 +234,7 @@ export async function mount(view, route) {
     if (t && t.dataset.reload !== undefined) return start();
     if (!t || t.disabled || !st.data) return;
     if (!t.dataset.catch) catchWire.leave(); // any other press drops the open "Post it now" question first
+    if (!t.dataset.live) liveWire.leave();
     // Unsaved words in the slip or the caption boxes: "Post it now" and "Try again" wait for Save or Undo, and say so beside the button.
     if ((t.dataset.catch || t.dataset.after) && unsavedWhy() && sendsNow({ catchKind: t.dataset.catch, afterKind: t.dataset.after, open: wire.flow.state().action?.kind })) {
       return sayHeld(t.dataset.catch ? '#p-catch-say' : '#p-after-say', unsavedWhy());
@@ -229,8 +242,11 @@ export async function mount(view, route) {
     if (t.dataset.after) return may(t.dataset.after === 'no' ? 'afterKeep' : 'after') ? wire.onClick(t) : undefined;
     if (t.dataset.pd) return decideWire.onClick(t);
     if (t.dataset.catch) return catchWire.onClick(t);
+    if (t.dataset.live) return liveWire.onClick(t);
+    if (t.dataset.shape) return shapesWire.onClick(t);
     if (t.dataset.fbok) { set({ open: 'where' }); return fbWire.onClick(t); } // the row stays open: he reads there what came of it
     if (t.dataset.seek) return playFrom(Number(t.dataset.seek));
+    if (t.dataset.play) return jump.play(Number(t.dataset.play));
     if (t.dataset.pf) { const rows = togglePlatform(st.rows, t.dataset.pf); set({ rows, off: offKeys(rows, st.off), done: '', error: '', open: 'where' }); drawPlats(); drawHead(); $(`[data-pf="${t.dataset.pf}"]`)?.focus(); return; }
     if (t.dataset.fbfix === 'make') return makeFb();
     if (t.dataset.when) { set({ choice: t.dataset.when, done: '', error: '', open: 'when' }); drawWhen(); drawHead(); $(`[data-when="${t.dataset.when}"]`)?.focus(); return; }
@@ -312,7 +328,7 @@ export async function mount(view, route) {
     }
   }
 
-  view.addEventListener('keydown', (ev) => { if (st.data && !wire.onKey(ev) && !decideWire.onKey(ev) && !catchWire.onKey(ev) && !fbWire.onKey(ev)) closeQuestion(ev); }, { signal: stop.signal }); // Escape closes an open question
+  view.addEventListener('keydown', (ev) => { if (st.data && !wire.onKey(ev) && !decideWire.onKey(ev) && !catchWire.onKey(ev) && !fbWire.onKey(ev) && !liveWire.onKey(ev)) closeQuestion(ev); }, { signal: stop.signal }); // Escape closes an open question
 
   /** Escape closes the cover or the caption question: nothing is sent, and his typing stays in the box. */
   function closeQuestion(ev) {
@@ -439,5 +455,5 @@ export async function mount(view, route) {
     });
   }
   start();
-  return () => { alive = false; writer.flush(); coverMaker.stop(); decideWire.stop(); slip.stop(); stop.abort(); };
+  return () => { alive = false; jump.forget(); shapesWire.stop(); writer.flush(); coverMaker.stop(); decideWire.stop(); slip.stop(); stop.abort(); };
 }

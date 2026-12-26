@@ -9,6 +9,8 @@ import { remakePanel } from './remake.view.js';
 import { sourcesPanel } from './sources.view.js';
 import { changePanel } from './change.view.js';
 import { seenPanel } from './seen.view.js';
+import { playsView } from './jump.view.js';
+import { claimsPanel } from './claims.view.js';
 
 const R = STRINGS.review;
 const CHECK_STAGE = 3; // Script, Make or Record, Edit, Check, Post
@@ -30,7 +32,7 @@ function videoView(m) {
 const filesView = (m) => (m.files.length ? html`<p class="rv-files"><b>${R.filesTitle}</b>${m.files.map((f) => html`<a class="tlink" href="${f.url}" download>${f.name}</a>`)}</p>` : '');
 
 const countsText = (c, screens, done) => [many(c.passed, R.counts.passed), many(c.warns, R.counts.warns), fmt(done ? R.counts.done : R.counts.manual, { n: c.manual + screens })].join(', ');
-const checkItem = (c) => html`<li data-check="${c.id}" tabindex="-1">${c.name}</li>`;
+const checkItem = (c) => html`<li data-check="${c.id}" tabindex="-1">${c.plays?.length ? html`<span>${c.name}</span>${playsView(c)}` : c.name}</li>`;
 
 // inBox: the Approve box below lists his checks, so this list points there instead of listing them twice. done: approved.
 function groupView(g, { inBox, done }) {
@@ -60,8 +62,8 @@ const postLink = (m) => html`<a class="btn" href="#/post/${encodeURIComponent(m.
 export function reviewView(m, { slots = [], changed = false, notice = '' } = {}) {
   // notice = what he just did (the video was rejected): a status line the focus can go to.
   const top = html`${topView(m)}${notice ? html`<p class="rv-note" id="rv-notice" role="status" tabindex="-1">${notice}</p>` : ''}${changed ? html`<p class="rv-note" role="status">${REMAKE.changed}</p>` : ''}`;
-  if (m.kind === 'notReady' || m.kind === 'stopped') return html`<div class="wrap rv-page">${top}<p class="empty rv-early">${m.kind === 'stopped' ? R.stopped : m.failed ? R.failed : R.notReady}</p>${m.kind === 'notReady' ? html`${seenPanel()}${sourcesPanel(m.sources)}${remakePanel()}<p class="rv-acts"><a class="btn" href="#/${m.workshop}/${encodeURIComponent(m.id)}">${R.workshop[m.workshop]}</a></p>` : ''}</div>`;
-  if (m.kind === 'posts') return html`<div class="wrap rv-page">${top}${standsView(m)}${filesView(m)}${sourcesPanel(m.sources)}<p class="rv-acts">${postLink(m)}</p></div>`;
+  if (m.kind === 'notReady' || m.kind === 'stopped') return html`<div class="wrap rv-page">${top}<p class="empty rv-early">${m.kind === 'stopped' ? R.stopped : m.failed ? R.failed : R.notReady}</p>${m.kind === 'notReady' ? html`${seenPanel()}${sourcesPanel(m.sources)}${claimsPanel(m.claims)}${remakePanel()}<p class="rv-acts"><a class="btn" href="#/${m.workshop}/${encodeURIComponent(m.id)}">${R.workshop[m.workshop]}</a></p>` : ''}</div>`;
+  if (m.kind === 'posts') return html`<div class="wrap rv-page">${top}${standsView(m)}${filesView(m)}${sourcesPanel(m.sources)}${claimsPanel(m.claims)}<p class="rv-acts">${postLink(m)}</p></div>`;
   const inReview = m.kind === 'review';
   const head = inReview ? R.heading : (m.versionNo ? fmt(R.approved, { n: m.versionNo }) : R.approvedNoNo);
   const first = inReview && m.firstOpen ? html`<button type="button" class="btn k" data-first>${R.first}</button>` : '';
@@ -74,7 +76,7 @@ export function reviewView(m, { slots = [], changed = false, notice = '' } = {})
       ${watch ? html`<section class="box rv-checks rv-watch"><div class="rv-head"><h2 tabindex="-1">${REMAKE.watch}</h2></div>
         ${videoView(m)}${filesView(m)}${summary}</section>${first ? html`<div class="rv-head">${first}</div>` : ''}` : html`${videoView(m)}${filesView(m)}`}
       ${inReview ? remakePanel() : ''}
-    </div><div class="rv-right">${standsView(m)}${seenPanel()}${sourcesPanel(m.sources)}
+    </div><div class="rv-right">${standsView(m)}${seenPanel()}${sourcesPanel(m.sources)}${claimsPanel(m.claims)}
       ${checksView(m, { inBox: inReview && slots.length > 0, done: m.kind === 'approved', summaryAbove: watch })}
       ${places}${changePanel()}${inReview ? '' : html`<p class="rv-acts">${postLink(m)}</p>`}
     </div></div></div>`;

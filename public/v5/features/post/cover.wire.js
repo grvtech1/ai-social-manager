@@ -9,7 +9,8 @@ import { loadCovers } from './post.api.js';
 
 const V = STRINGS.cover;
 
-export function createCoverWire({ id, api, calls, $, here, state, set, draw, may, allow, ended, restore, readPicks, why }) {
+/** posted() = everything of this video is out, so no post waits that a new cover would hold: no question then, and onPosted() after the change. */
+export function createCoverWire({ id, api, calls, $, here, state, set, draw, may, allow, ended, restore, readPicks, why, posted = () => false, onPosted = () => {} }) {
   /** The control that asked for this cover change. */
   const coverOpener = (pending) => {
     if (pending === 'clear') return '[data-undo="cover"]';
@@ -19,7 +20,7 @@ export function createCoverWire({ id, api, calls, $, here, state, set, draw, may
   function coverChange(pending) {
     if (!may('cover')) return undefined; // one request at a time: a press while one runs is ignored (no answers out of order)
     set({ coverPending: pending, coverError: '', open: 'cover' });
-    const revokes = Boolean(state().data.approvalId) || (Boolean(pending?.undoPick) && state().coverPick?.revokesApproval === true); // the server's word on an AI pick Undo
+    const revokes = !posted() && (Boolean(state().data.approvalId) || (Boolean(pending?.undoPick) && state().coverPick?.revokesApproval === true)); // the server's word on an AI pick Undo
     if (changeStep({ approved: revokes, confirmed: false }) === 'warn') {
       set({ coverStep: 'warn' }); draw(); focusInPlace($('#p-cover [data-hold="cv"]')); return undefined;
     }
@@ -49,6 +50,7 @@ export function createCoverWire({ id, api, calls, $, here, state, set, draw, may
     }
     if (here()) {
       ended({ coverBusy: false }); draw();
+      if (saved && posted()) return onPosted();
       restore($(coverOpener(pending)) ? coverOpener(pending) : '#p-cover .cv');
     }
   }

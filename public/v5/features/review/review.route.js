@@ -11,6 +11,8 @@ import { reviewModel } from './review.model.js';
 import { reviewView, plainPage } from './review.view.js';
 import { loadingPage } from './loading.view.js';
 import { mountDock } from './dock.js';
+import { createJump } from './jump.js';
+import { mountClaims } from './claims.panel.js';
 import { SLOTS } from './review.slots.js';
 import { slotHost } from './review.host.js';
 import { createHolds } from './review.holds.js';
@@ -35,10 +37,13 @@ export function mount(view, route) {
   let sources;
   let change;
   let seen;
+  let claims;
   let dock;
   let notice = ''; // what he just did (the video was rejected), said once where the page is drawn again
   let confirmed = false; // he said a page still holds: said once after the redraw
+  const jump = createJump({ find: () => view.querySelector('.review-video') });
   function cleanup() {
+    jump.forget();
     host.cleanup();
     remake?.cleanup();
     remake = null;
@@ -48,6 +53,8 @@ export function mount(view, route) {
     change = null;
     seen?.cleanup();
     seen = null;
+    claims?.cleanup();
+    claims = null;
     dock?.cleanup();
     dock = null;
   }
@@ -68,6 +75,7 @@ export function mount(view, route) {
     // The panel's Reject holds the other boxes while it is on its way; the OK on its way holds the panel.
     change = mountChange(view.querySelector('[data-change-panel]'), { ...ctx, model, onDone: (text) => { notice = text; }, blocked: holds.change.blocked, onBusy: holds.change.onBusy });
     seen = mountSeen(view.querySelector('[data-seen]'), { id, api, player: () => Boolean(view.querySelector('.review-video:not([hidden])')) });
+    claims = mountClaims(view.querySelector('[data-claims]'), { ...ctx, id, lang: model.lang });
     dock = mountDock(view.querySelector('.rv-watch'));
     showFirst();
     // Drawn again under his keyboard (after Approve, or a reload): the focus goes to the heading, not to the top of the page.
@@ -105,6 +113,7 @@ export function mount(view, route) {
   function playFrom(t) {
     const video = view.querySelector('.review-video');
     if (!video || video.hidden || !Number.isFinite(t) || t < 0) return;
+    jump.forget(); // this one plays on: no two seconds
     video.currentTime = t;
     video.scrollIntoView({ block: 'nearest' }); // it stays in view beside the checks (or as the strip): the check he is at is not scrolled away
     video.focus();
@@ -121,6 +130,7 @@ export function mount(view, route) {
     if (!button) return;
     if (button.hasAttribute('data-retry')) { view.innerHTML = String(loadingPage()); view.focus?.(); load(); return; }
     if (button.hasAttribute('data-seek')) { playFrom(Number(button.dataset.seek)); return; }
+    if (button.hasAttribute('data-play')) { jump.play(Number(button.dataset.play)); return; }
     if (!button.hasAttribute('data-first')) return;
     const target = firstTarget();
     target?.scrollIntoView({ block: 'center' });
