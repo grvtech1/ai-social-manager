@@ -147,6 +147,14 @@ export function activeApproval(db, contentId) {
   return db.get("SELECT * FROM approvals WHERE content_id = ? AND decision = 'approved' AND revoked_at IS NULL ORDER BY created_at DESC, rowid DESC LIMIT 1", contentId);
 }
 
+/** What a new version would cost now: the OK it takes back and the waiting posts it cancels (the same states as addVersion). */
+export function editCost(db, contentId) {
+  return {
+    approvalId: activeApproval(db, contentId)?.id ?? null,
+    waitingPostIds: db.all("SELECT id FROM posts WHERE content_id = ? AND state IN ('pending', 'scheduled', 'missed')", contentId).map((p) => p.id),
+  };
+}
+
 export function contentDetail(db, id) {
   const item = getItem(db, id);
   const versions = db.all('SELECT id, version_no, content_hash, created_by, change_note, created_at FROM content_versions WHERE content_id = ? ORDER BY version_no DESC', id);

@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 const DIR = path.resolve('public/v5/css');
-const FILES = ['tokens.css', 'base.css', 'components.css', 'home.css', 'videos.css', 'post.css', 'edit.css', 'script.css', 'line-edit.css', 'make.css', 'results.css', 'review.css', 'review-change.css', 'record.css', 'calendar.css', 'picture.css', 'comments.css', 'settings.css', 'ideas.css', 'plan.css']; // UI3 Settings; P1C: the Edit screen; P1B: the Script screen; P1D: the Make screen
+const FILES = ['tokens.css', 'base.css', 'components.css', 'home.css', 'videos.css', 'post.css', 'post-details.css', 'edit.css', 'script.css', 'line-edit.css', 'make.css', 'results.css', 'review.css', 'review-change.css', 'record.css', 'calendar.css', 'picture.css', 'comments.css', 'settings.css', 'ideas.css', 'plan.css']; // UI3 Settings; P1C: the Edit screen; P1B: the Script screen; P1D: the Make screen
 const FAINT = '#615B4A';
 // The only selectors that may have a dark background: small controls, never a surface.
 const DARK_OK = ['.btn.k', '.btn.y', '.btn.y[disabled][aria-busy="true"]', '.pick .k', '.tg.on .trk'];

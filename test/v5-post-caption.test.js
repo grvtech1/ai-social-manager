@@ -3,14 +3,14 @@
 // cleared). So before saving an edit of an approved video the screen shows "Changing the caption needs a new OK".
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { captionsOf, withCaption, captionChanged, changeStep } from '../public/v5/features/post/caption.model.js';
+import { captionsOf, withCaption, captionChanged, changeStep, orphanTags } from '../public/v5/features/post/caption.model.js';
 import { captionView } from '../public/v5/features/post/post.view.js';
 
 const PKG = Object.freeze({
   topic: { title: 'Gemini' },
   platforms: Object.freeze({
     youtube: Object.freeze({ title: 'Gemini ab aapka kaam khud karega', description: 'Kaise? Dekho.', tags: ['AI'], containsSyntheticMedia: false }),
-    instagram: Object.freeze({ caption: 'Gemini ka naya Tasks: kaam likho, wo karega.', hashtags: Object.freeze(['#gemini', '#aitools']), isAiGenerated: true }),
+    instagram: Object.freeze({ caption: 'Gemini ka naya Tasks: kaam likho, wo karega.\n\n#gemini #aitools', hashtags: Object.freeze(['#gemini', '#aitools']), isAiGenerated: true }),
   }),
 });
 
@@ -25,12 +25,12 @@ test('captionsOf reads the fields he can edit; Facebook has none (it uses the In
 test('withCaption returns a new package with only that platform changed; the old one is untouched', () => {
   const { pkg, error } = withCaption(PKG, 'instagram', { caption: '  Naya caption, Hinglish mein.  ', hashtags: '#gemini, #hinglish' });
   assert.equal(error, '');
-  assert.equal(pkg.platforms.instagram.caption, 'Naya caption, Hinglish mein.');
+  assert.equal(pkg.platforms.instagram.caption, 'Naya caption, Hinglish mein.\n\n#gemini #hinglish');
   assert.deepEqual(pkg.platforms.instagram.hashtags, ['#gemini', '#hinglish']);
   assert.equal(pkg.platforms.instagram.isAiGenerated, true, 'other Instagram fields kept');
   assert.equal(pkg.platforms.youtube, PKG.platforms.youtube, 'YouTube untouched');
   assert.equal(pkg.topic, PKG.topic);
-  assert.equal(PKG.platforms.instagram.caption, 'Gemini ka naya Tasks: kaam likho, wo karega.', 'not mutated');
+  assert.equal(PKG.platforms.instagram.caption, 'Gemini ka naya Tasks: kaam likho, wo karega.\n\n#gemini #aitools', 'not mutated');
   const yt = withCaption(PKG, 'youtube', { title: 'Naya title', description: '' });
   assert.equal(yt.error, '');
   assert.equal(yt.pkg.platforms.youtube.title, 'Naya title');
@@ -116,4 +116,45 @@ test('the caption panel: YouTube shows title and description; Facebook says it u
   assert.match(bad, /class="say bad"[^>]*>Write a caption\.</);
   const escaped = String(captionView({ tab: 'instagram', fields: { ...fields, instagram: { caption: '<img src=x onerror=alert(1)>', hashtags: '' } }, step: 'edit' }));
   assert.doesNotMatch(escaped, /<img src=x/);
+});
+
+// Instagram and Facebook get platforms.instagram.caption only: the hashtags box is that caption's last line of hashtags, so what he
+// sees is what is posted. PKG above stores tags that are not in its caption.
+const igOf = (caption, hashtags = []) => ({ ...PKG, platforms: { ...PKG.platforms, instagram: { ...PKG.platforms.instagram, caption, hashtags } } });
+const saveIg = (pkg, fields) => withCaption(pkg, 'instagram', fields);
+
+test('the last line made only of hashtags is the Hashtags box; hashtags inside the text stay in the text', () => {
+  assert.deepEqual(captionsOf(igOf('Body #inside the line.\n\n#a #b', ['#old'])).instagram, { caption: 'Body #inside the line.', hashtags: '#a #b' });
+  assert.deepEqual(captionsOf(igOf('Body.\n#a, #b\n\n')).instagram, { caption: 'Body.', hashtags: '#a #b' });
+  assert.deepEqual(captionsOf(igOf('Follow for more #ai', ['#ai'])).instagram, { caption: 'Follow for more #ai', hashtags: '' });
+});
+
+test('a save writes the text, a blank line and the tags into the caption, and the same list into hashtags', () => {
+  const pkg = igOf('Body.\n\n#a #b', ['#a', '#b']);
+  const next = saveIg(pkg, { caption: 'New body. ', hashtags: '#a #c' }).pkg.platforms.instagram;
+  assert.equal(next.caption, 'New body.\n\n#a #c');
+  assert.deepEqual(next.hashtags, ['#a', '#c']);
+  assert.equal(saveIg(pkg, { caption: 'New body.', hashtags: '' }).pkg.platforms.instagram.caption, 'New body.');
+  assert.equal(captionChanged(pkg, 'instagram', captionsOf(pkg).instagram), false, 'reading and saving unchanged is no change');
+});
+
+test('the limits count the joined text: 2,200 characters and 30 hashtags, the ones inside the text too', () => {
+  assert.equal(saveIg(PKG, { caption: 'a'.repeat(2190), hashtags: '#abcdefgh' }).error, 'The Instagram caption can be 2200 letters at most.');
+  assert.equal(saveIg(PKG, { caption: 'a'.repeat(2189), hashtags: '#abcdefgh' }).error, '');
+  const inside = Array.from({ length: 20 }, (_, i) => `#in${i}`).join(' ');
+  assert.equal(saveIg(PKG, { caption: `Text ${inside} more`, hashtags: Array.from({ length: 11 }, (_, i) => `#t${i}`).join(' ') }).error, 'Use 30 hashtags at most.');
+});
+
+const BARE = igOf('Gemini ka naya Tasks: kaam likho, wo karega.', ['#gemini', '#aitools']); // the old screen saved tags beside the caption
+
+test('stored tags that are not in the caption get one quiet line with a button; in the box they are not said again', () => {
+  const shown = (pkg, fields = captionsOf(pkg)) => String(captionView({ tab: 'instagram', fields, orphans: orphanTags(pkg, fields.instagram) }));
+  assert.deepEqual(orphanTags(BARE, captionsOf(BARE).instagram), ['#gemini', '#aitools']);
+  assert.match(shown(BARE), /#gemini #aitools were saved here before but are not in the caption, so they are not posted\./);
+  assert.match(shown(BARE), /data-cap="add-tags"[^>]*>Add them</);
+  assert.match(shown(igOf('About #gemini.', ['#Gemini', '#aitools'])), /#aitools was saved here before but is not in the caption, so it is not posted\..*>Add it</);
+  assert.deepEqual(orphanTags(BARE, { caption: 'x', hashtags: '#gemini #aitools' }), []);
+  const taken = igOf('Body.\n\n#a', ['#a']);
+  assert.deepEqual(orphanTags(taken, { caption: 'Body.', hashtags: '' }), [], 'a tag he takes out of the box now is not "saved here before"');
+  assert.doesNotMatch(shown(taken), /saved here before/);
 });
