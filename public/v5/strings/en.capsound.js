@@ -17,7 +17,7 @@ export const CS = Object.freeze({
   slipShort: 'On screen: shorter',
   slipHide: 'No caption',
   slipCheck: 'Check this caption',
-  checkWhy: 'The words around it changed. Read it once: Save keeps it, Put back shows what you say.',
+  checkWhy: 'The words around it changed. Read it, then press Keep it, or Put back to show what you say.',
   keep: 'Keep it',
   empty: 'Type what the caption shall say. To show nothing, press Hide caption.',
   saved: 'Saved. The caption shows your words.',
