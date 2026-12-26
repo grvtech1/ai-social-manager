@@ -11,7 +11,7 @@ import { createBotClient, MAX_VIDEO_BYTES, tgEscape } from './telegram-api.js';
 import { alertText, HELP_TEXT, reviewCaption, statusText } from './messages.js';
 import { approve, contentDetail, getItem, latestQc, reject } from '../content/store.js';
 import { getOps, updateOps, updateSettings } from '../core/settings.js';
-import { resumePaused } from '../jobs/queue.js';
+import { resumeAllowed } from '../jobs/queue.js';
 import { spendSummary } from '../core/costs.js';
 import { conflict } from '../core/errors.js';
 import { nowIso, parseJson, randomToken } from '../core/util.js';
@@ -32,7 +32,7 @@ const REJECT_REASON_MS = 10 * 60_000;
 const ALERT_EVERY_MS = 60_000;
 const REVIEWER = 'owner (Telegram)';
 
-export function createTelegramService({ db, secrets, getSettings, log, client = null, alertEveryMs = ALERT_EVERY_MS }) {
+export function createTelegramService({ db, secrets, getSettings, log, client = null, alertEveryMs = ALERT_EVERY_MS, workerStatus = null, phoneUrl = () => null }) {
   const bot = client ?? createBotClient({ getToken: () => secrets.get('telegram_bot_token') });
   let running = false;
   let abort = null;
@@ -97,11 +97,30 @@ export function createTelegramService({ db, secrets, getSettings, log, client = 
     return true;
   }
 
+  // Also kept here: a cursor that cannot be written (a full disk) must not send the same news every minute.
+  let sentUntil = null;
+  let sendFailing = false;
+
+  /** True when the news is dealt with. A text Telegram refuses (400) would fail for ever: one short line stands in. */
+  async function deliver(events) {
+    try {
+      await send(alertText(events));
+    } catch (err) {
+      if (!sendFailing) log.warn('telegram alert failed', { error: err.message });
+      sendFailing = true;
+      if (err.httpStatus !== 400) return false;
+      const line = events.length === 1 ? '1 thing happened. Open the app to see it.' : `${events.length} things happened. Open the app to see them.`;
+      return send(line).then(() => true, (again) => again.httpStatus === 400);
+    }
+    sendFailing = false;
+    return true;
+  }
+
   async function checkAlerts() {
     const s = getSettings();
     if (!running || !paired() || !s.notifications.telegram.enabled) return;
     const st = readState();
-    const since = st.cursor ?? nowIso();
+    const since = [st.cursor, sentUntil].filter(Boolean).sort().at(-1) ?? nowIso();
     const until = nowIso();
     const n = s.notifications;
     if (n.notifyOnReview) {
@@ -168,14 +187,21 @@ export function createTelegramService({ db, secrets, getSettings, log, client = 
         events.push({ kind: 'published', platform: p.platform, title: p.title, url: p.remote_url });
       }
     }
-    if (events.length) await send(alertText(events)).catch((err) => log.warn('telegram alert failed', { error: err.message }));
-    writeState({ cursor: until });
+    // The cursor moves only past news that reached him: a send that failed comes again at the next check.
+    if (!events.length || await deliver(events)) {
+      sentUntil = until;
+      try {
+        writeState({ cursor: until });
+      } catch (err) {
+        log.warn('telegram: how far the news went could not be saved', { error: err.message });
+      }
+    }
     // Each block is isolated: one failure must not prevent the others from running.
     // Failures are suppressed here (already logged inside sendHealthAlerts/sendPulseAlerts or below)
     // so the recurring setInterval does not fill the log with the same error 1,440 times a day.
     try {
-      const health = connectionHealth(db, secrets, getSettings());
-      await sendHealthAlerts(db, health, (text) => send(text));
+      const health = connectionHealth(db, secrets, getSettings(), { workerStatus });
+      await sendHealthAlerts(db, health, (text) => send(text), { base: phoneUrl() });
     } catch (err) {
       log.warn('health alerts failed', { error: err.message });
     }
@@ -274,8 +300,7 @@ export function createTelegramService({ db, secrets, getSettings, log, client = 
 
     if (action === 'resume') {
       db.run('UPDATE telegram_actions SET used_at = ? WHERE token = ?', nowIso(), token);
-      updateOps(db, { emergencyStop: false }, REVIEWER);
-      resumePaused(db, ['publish.post']);
+      resumeAllowed(db, updateOps(db, { emergencyStop: false }, REVIEWER), ['publishing']);
       log.warn('emergency stop off (from Telegram)');
       await clearButtons();
       await answer('Publishing resumed');
@@ -347,7 +372,11 @@ export function createTelegramService({ db, secrets, getSettings, log, client = 
         backoff = 5_000;
       } catch (err) {
         if (!running) break;
-        writeState({ lastError: `${err.message}${err.hint ? ` — ${err.hint}` : ''}` });
+        try {
+          writeState({ lastError: `${err.message}${err.hint ? ` — ${err.hint}` : ''}` });
+        } catch {
+          // a write that fails (a full disk) must not end this loop
+        }
         if (err.httpStatus === 409) await bot.call('deleteWebhook', {}).catch(() => {});
         await sleep(err.httpStatus === 401 ? 5 * 60_000 : backoff);
         backoff = Math.min(backoff * 2, 120_000);

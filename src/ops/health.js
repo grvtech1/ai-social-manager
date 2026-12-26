@@ -1,14 +1,16 @@
 // Item 3: connection doctor — per-source green/amber/red with Telegram dedup once per day.
 import fs from 'node:fs';
-import { paths, PORT } from '../config.js';
+import { paths } from '../config.js';
+import { MIN_FREE_BYTES } from './prune.js';
 import { nowIso } from '../core/util.js';
 import { KAGGLE_SECRET_NAMES } from '../core/secrets.js';
 import { tgEscape } from '../notify/telegram-api.js';
 import { lastBackupOutcome } from './backup.js';
+import { workerHealth } from '../jobs/worker.js';
+import { getOps } from '../core/settings.js';
 
 export const WARN_EXPIRY_DAYS = 7; // R4-W1: also the window of the Overview "sign-in ends" alert (src/web/api-core.js)
 const DISK_AMBER_GB = 5;
-const DISK_RED_GB = 2;
 const BACKUP_AMBER_DAYS = 2;
 const BACKUP_RED_DAYS = 7;
 const DETAIL_MAX = 200;
@@ -36,6 +38,8 @@ const SOURCE_LINK = {
 export function connectionHealth(db, secrets, settings, {
   statfs = fs.statfsSync,
   lastBackupFn = (d) => lastBackupOutcome(d),
+  workerStatus = null,
+  minFree = MIN_FREE_BYTES,
 } = {}) {
   const out = [];
   const now = Date.now();
@@ -110,10 +114,20 @@ export function connectionHealth(db, secrets, settings, {
   try {
     const s = statfs(paths.data);
     const freeGb = (Number(s.bavail) * Number(s.bsize)) / 1e9;
-    const status = freeGb < DISK_RED_GB ? 'red' : freeGb < DISK_AMBER_GB ? 'amber' : 'green';
-    push({ source: 'disk', label: 'Disk', status, detail: `${freeGb.toFixed(1)} GB free` });
+    // Red is the floor videos stop at (assertDiskSpace), so the alert and the app never say two things. Rounded down:
+    // "3.0 GB free, waiting for 3 GB" would read as a mistake.
+    if (freeGb * 1e9 < minFree) push({ source: 'disk', label: 'Disk', status: 'red', detail: `${(Math.floor(freeGb * 10) / 10).toFixed(1)} GB free. New videos wait until ${Number((minFree / 1e9).toFixed(1))} GB are free.` });
+    else push({ source: 'disk', label: 'Disk', status: freeGb < DISK_AMBER_GB ? 'amber' : 'green', detail: `${freeGb.toFixed(1)} GB free` });
   } catch {
     push({ source: 'disk', label: 'Disk', status: 'amber', detail: 'Cannot read disk' });
+  }
+
+  // The app's own background work. What he paused himself is not a fault.
+  if (workerStatus) {
+    const status = workerStatus();
+    const running = status.running && !getOps(db).paused.worker;
+    const health = workerHealth({ ...status, running, lane: status.lane && { ...status.lane, running }, side: status.side && { ...status.side, running } });
+    push({ source: 'worker', label: 'Background work', status: health.ok ? 'green' : 'red', detail: health.problem ?? null });
   }
 
   // Backup
@@ -129,22 +143,32 @@ export function connectionHealth(db, secrets, settings, {
   return out;
 }
 
+// What was sent is also kept in memory: when the row cannot be written (a full disk) the same alert must not go out
+// again every minute.
+const memory = new WeakMap();
+export function toldInMemory(db) {
+  if (!memory.has(db)) memory.set(db, new Set());
+  return memory.get(db);
+}
+
 /**
  * For each non-green source, Telegram-alert at most once per source+status per day (local time).
  * Dedup key: health:{source}:{status}:{YYYY-MM-DD} so amber→red escalates the same day.
  * The row is written only AFTER the send succeeds; a failed send lets the next tick retry.
  */
-export async function sendHealthAlerts(db, sources, sendFn) {
+export async function sendHealthAlerts(db, sources, sendFn, { base = null } = {}) {
   const today = new Date().toLocaleDateString('en-CA'); // YYYY-MM-DD local
   for (const s of sources) {
     if (s.status === 'green') continue;
     const id = `health:${s.source}:${s.status}:${today}`;
-    if (db.get('SELECT id FROM health_alerts WHERE id = ?', id)) continue;
+    if (toldInMemory(db).has(id) || db.get('SELECT id FROM health_alerts WHERE id = ?', id)) continue;
     const emoji = s.status === 'red' ? '🔴' : '🟡';
-    const detail = s.detail ? tgEscape(String(s.detail).slice(0, DETAIL_MAX)) : s.status;
-    const linkPart = s.link ? ` <a href="http://localhost:${PORT}/${s.link}">Fix</a>` : '';
+    const detail = s.detail ? tgEscape(String(s.detail).replace(/\.$/, '').slice(0, DETAIL_MAX)) : s.status;
+    // He reads this on his phone, where "localhost" is the phone itself: a link only with the phone address.
+    const linkPart = s.link && base ? ` <a href="${base}/${s.link}">Fix</a>` : '';
     try {
       await sendFn(`${emoji} <b>${tgEscape(s.label)}</b>: ${detail}.${linkPart}`);
+      toldInMemory(db).add(id);
       db.run(
         'INSERT OR IGNORE INTO health_alerts (id, source, status, sent_at) VALUES (?, ?, ?, ?)',
         id, s.source, s.status, nowIso(),

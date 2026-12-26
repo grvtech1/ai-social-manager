@@ -15,6 +15,7 @@ import { repeatStoryCheck } from './repeat.js';
 import { rhythmCheck, spokenCheck } from './spoken.js';
 import { demoCheck } from './demo.js';
 import { factPackCheck } from '../scripting/fact-script.js';
+import { postFactsCheck } from './post-facts.js';
 import { creatorReviewChecks } from './creator-review.js';
 import { captionClearanceCheck } from './caption-clearance.js';
 import { lookOf } from '../media/look.js';
@@ -169,6 +170,8 @@ export async function runQc({ db, settings, contentId, log = () => {}, recheck =
   // Narration heard vs script: compares each selected take's Whisper transcript
   // with the unit's script text. Skipped silently for uploaded / imported voice.
   checks.push(narrationMatchesScriptCheck(db, version, render));
+  // Numbers in the title, caption, cards and stamps that the video does not say (a warning only).
+  checks.push(postFactsCheck(pkg, evidence, { brand: settings.brand }));
   const cost = db.get('SELECT ROUND(COALESCE(SUM(COALESCE(actual_usd, estimated_usd)), 0), 4) AS usd FROM cost_ledger WHERE content_id = ?', contentId).usd;
   checks.push({ id: 'cost.summary', group: 'Cost', label: 'Production cost so far', status: 'pass', detail: `$${Number(cost).toFixed(4)} (AI + paid voice; local voice and templates are free)`, fix: null });
   // His confirmed rules (src/learning/rules.js): a warning he always ticks is shown as noted. Never a protected

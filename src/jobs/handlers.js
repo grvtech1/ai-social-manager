@@ -31,7 +31,8 @@ import { youtubeAccessToken } from '../publishing/youtube.js';
 import { getAccount } from '../publishing/oauth.js';
 import { produceFromSlot } from '../content/produce.js';
 import { addDaysToDateStr, localDate, newId, nowIso, parseJson, sleep, zonedTimeToUtc } from '../core/util.js';
-import { evidenceByIds, namedAfterPage, titleIsOwners } from '../research/evidence.js';
+import { evidenceByIds, namedAfterPage, recheckEvidence, titleIsOwners } from '../research/evidence.js';
+import { postedSourcesDue } from '../research/posted-sources.js';
 import { buildWeeklyBundle } from '../publishing/bundle.js';
 import { pruneLogsAndExports, pruneRenders, pruneDbTables } from '../ops/prune.js';
 import { youtubeDaily } from '../research/youtube-daily.js';
@@ -411,7 +412,15 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null, v
       });
     },
     'content.scene': ({ contentId, sceneId, instructions }, ctx) => regenerateScene({ db, secrets, settings: getSettings(), contentId, sceneId, instructions, jobId: ctx.job.id }),
-    'research.revisit': () => findRevisits(db, getSettings()),
+    // Is it still true? The pages behind posted videos are read again first; whatever goes wrong there, the suggestions are made.
+    'research.revisit': async (p, ctx) => {
+      try {
+        await recheckEvidence(db, postedSourcesDue(db));
+      } catch (err) {
+        ctx.log(`reading the pages behind posted videos failed: ${err.message}`, null, 'warn');
+      }
+      return findRevisits(db, getSettings());
+    },
     'research.recap': ({ force = false } = {}) => createMonthlyRecap(db, getSettings(), { force }),
 
     'content.script': async ({ contentId, instructions = null, chain = true, quotaWaits = 0, networkWaits = 0 }, ctx) => {

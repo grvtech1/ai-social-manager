@@ -85,6 +85,7 @@ export const CHECK_CLASSES = Object.freeze({
   'claims.attribution': hard(HONEST),
   'claims.prediction': hard(HONEST),
   'claims.numbers': hard(HONEST),
+  'post.facts': hard(HONEST),
   'claims.quoted': hard(HONEST),
   'claims.dates': hard(HONEST),
   'sources.fresh': byFinding((c) => (SOURCE_AGE.test(String(c?.detail ?? '')) ? AGE_LIMIT : hard(HONEST))),

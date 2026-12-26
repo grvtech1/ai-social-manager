@@ -137,8 +137,12 @@ export function youtubeResource(pkg, settings, { publishAt = null } = {}) {
   };
 }
 
-async function queryOffset(uri, size) {
-  const r = await request(uri, { method: 'PUT', headers: { 'Content-Range': `bytes */${size}`, 'Content-Length': '0' } });
+/**
+ * Where an upload session stands: { done, video } | { done: false, offset } | { expired }. Any other answer, or none,
+ * throws: it says nothing about the upload.
+ */
+export async function queryOffset(uri, size, { timeoutMs } = {}) {
+  const r = await request(uri, { method: 'PUT', headers: { 'Content-Range': `bytes */${size}`, 'Content-Length': '0' }, timeoutMs });
   if (r.status === 200 || r.status === 201) return { done: true, video: r.json };
   if (r.status === 308) {
     const range = r.headers.get('range');

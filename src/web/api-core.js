@@ -8,10 +8,11 @@ import { readJson, ok, mediaUrl } from './http.js';
 import { getBrandMemory, getOps, loadSettings, saveBrandMemory, updateOps, updateSettings, defaultSettings } from '../core/settings.js';
 import { LOCAL_ONLY_SETTINGS, checkBaseUrlChange } from '../core/local-tools.js';
 import { workerHealth } from '../jobs/worker.js';
-import { cancelJob, jobEvents, getJob, listJobs, retryJob, enqueue, resumePaused } from '../jobs/queue.js';
+import { cancelJob, jobEvents, getJob, listJobs, retryJob, enqueue, resumeAllowed } from '../jobs/queue.js';
 import { loadPricing, spendSummary } from '../core/costs.js';
 import { deleteBackup, lastBackupOutcome, listBackups, stageRestore, verifyBackup, validateCopyToDir } from '../ops/backup.js';
 import { connectionHealth, WARN_EXPIRY_DAYS } from '../ops/health.js';
+import { reclaimableRenders } from '../ops/prune.js';
 import { jobPulse } from '../ops/pulse.js';
 import { runningCommit } from '../ops/running-commit.js';
 import { stageVaultRestore, vaultStatus, verifyVaultSnapshot } from '../ops/vault.js';
@@ -297,7 +298,7 @@ export function registerCore(router, ctx) {
     const { on } = body;
     const ops = updateOps(db, { emergencyStop: Boolean(on) }, actorOf(req));
     ctx.log.warn(`emergency stop ${on ? 'ON' : 'off'}`);
-    if (!on) resumePaused(db, ['publish.post']);
+    if (!on) resumeAllowed(db, ops, ['publishing']);
     ok(res, ops);
   });
   router.post('/api/ops/pause', async (req, res) => {
@@ -305,7 +306,9 @@ export function registerCore(router, ctx) {
     phoneOnlyStops(req, '/api/ops/pause', body);
     const { component, paused } = body;
     if (!['worker', 'scheduler', 'paidGeneration', 'publishing'].includes(component)) throw invalid('Unknown component');
-    ok(res, updateOps(db, { paused: { [component]: Boolean(paused) } }, actorOf(req)));
+    const ops = updateOps(db, { paused: { [component]: Boolean(paused) } }, actorOf(req));
+    if (!paused) resumeAllowed(db, ops, [component]);
+    ok(res, ops);
   });
   // Back up now runs as the daily job does (one at a time with it, drilled, the vault included): the page follows the job.
   router.post('/api/ops/backup', (req, res) => ok(res, enqueue(db, { type: 'ops.backup', idempotencyKey: `manual:ops.backup:${Date.now()}`, maxAttempts: 1 }), 202));
@@ -345,7 +348,7 @@ export function registerCore(router, ctx) {
     ok(res, { stopping: true });
     setTimeout(() => ctx.shutdown('api'), 100);
   });
-  router.get('/api/ops/health', (req, res) => ok(res, { sources: connectionHealth(db, secrets, getSettings()) }));
+  router.get('/api/ops/health', (req, res) => ok(res, { sources: connectionHealth(db, secrets, getSettings(), { workerStatus: () => ctx.worker.status() }), reclaimable: { renders: reclaimableRenders(db) } }));
   router.get('/api/ops/pulse', (req, res) => ok(res, jobPulse(db)));
 
   router.get('/api/logs', (req, res, p, url) => {

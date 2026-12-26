@@ -2,7 +2,7 @@
 import os from 'node:os';
 import { claimNext, complete, fail, heartbeat, addEvent, enqueue, RECONCILE_MAX_ATTEMPTS } from './queue.js';
 import { getOps } from '../core/settings.js';
-import { AppError, BudgetExceededError } from '../core/errors.js';
+import { AppError, BudgetExceededError, isDiskFull } from '../core/errors.js';
 import { sleep } from '../core/util.js';
 import { withJobContext } from '../core/job-context.js';
 import { nowIso } from '../core/util.js';
@@ -40,6 +40,12 @@ const LOOP_STALL_MS = 3 * MIN;
 const WAKE_GAP_MS = MIN;
 export const WAKE_GRACE_MS = 45_000;
 const WAKE_STEP_MS = 1000; // the hold is waited in short steps: stop() is not kept waiting, and a sleep during the hold is seen
+// After something unexpected (usually a write that failed) the loop waits and goes on; the health check tells it for a while.
+const ERROR_WAIT_MS = 5000;
+const PROBLEM_FRESH_MS = 10 * MIN;
+const problemText = (err) => (isDiskFull(err)
+  ? 'The app could not save its work. Free some disk space.'
+  : 'The app could not save its work. Restart the app if this does not stop.');
 
 /** { ok, problem? } for the dashboard: a worker loop that stopped moving, or a job far past its limit. */
 export function workerHealth(status, now = Date.now(), limitFor = maxRunFor) {
@@ -47,8 +53,13 @@ export function workerHealth(status, now = Date.now(), limitFor = maxRunFor) {
     const lane = workerHealth(status.lane, now, limitFor);
     if (!lane.ok) return { ok: false, problem: `Publishing lane: ${lane.problem}` };
   }
+  if (status?.side) {
+    const side = workerHealth(status.side, now, limitFor);
+    if (!side.ok) return { ok: false, problem: `Replies and picture posts: ${side.problem}` };
+  }
   if (status?.current?.cancelling) return { ok: false, problem: `${status.current.type} exceeded its time limit. Cancellation is pending; the next job is held until cleanup finishes. If this persists, restart the app.` };
   if (!status?.running) return { ok: true };
+  if (status.lastProblem && now - status.lastProblem.at < PROBLEM_FRESH_MS) return { ok: false, problem: status.lastProblem.text };
   if (status.current?.since && now - status.current.since > limitFor(status.current.type)) {
     return { ok: false, problem: `${status.current.type} has been running for ${Math.round((now - status.current.since) / MIN)} min, past its limit: restart the app (scripts\\stop.ps1, then start.ps1)` };
   }
@@ -68,7 +79,13 @@ export function createWorker({ db, handlers, log, maxRunMs = maxRunFor, clock = 
   let lastLoopAt = null;
   let cancellation = null;
   let stopped = Promise.resolve();
+  let lastProblem = null; // { at, text }: the last time something could not be saved
   const stopRequests = new Map(); // id of the job running now -> { controller, byUser } (a person pressed Stop: requestCancel)
+
+  function noteProblem(err, message, data = {}) {
+    lastProblem = { at: clock(), text: problemText(err) };
+    log.error(message, { ...data, error: String(err?.message ?? err) });
+  }
 
   async function runJob(job) {
     const handler = handlers[job.type];
@@ -84,9 +101,16 @@ export function createWorker({ db, handlers, log, maxRunMs = maxRunFor, clock = 
     const request = { controller, byUser: false };
     stopRequests.set(job.id, request);
     const scope = { signal: controller.signal, active: true, ownsLease };
+    let beatFailed = false;
     const beat = setInterval(() => {
-      if (ownsLease()) heartbeat(db, job.id, LEASE_MS);
-      else controller.abort(new AppError('job_obsolete', 'The job lease changed; this execution was cancelled'));
+      // A throw in a timer would end the app. A write that failed is not a lost lease: the job goes on, the next beat tries again.
+      try {
+        if (ownsLease()) heartbeat(db, job.id, LEASE_MS);
+        else controller.abort(new AppError('job_obsolete', 'The job lease changed; this execution was cancelled'));
+      } catch (err) {
+        if (!beatFailed) noteProblem(err, 'the job\'s lease could not be renewed; it goes on', { id: job.id });
+        beatFailed = true;
+      }
     }, 60_000);
     const ctx = {
       job,
@@ -99,9 +123,13 @@ export function createWorker({ db, handlers, log, maxRunMs = maxRunFor, clock = 
     const ms = maxRunMs(job.type);
     const limit = setTimeout(() => {
       cancellation = new AppError('job_timeout', `${job.type} ran longer than ${Math.round(ms / 60_000) || '<1'} min; cancellation requested`, { retryable: false });
-      if (ownsLease()) {
-        db.run('UPDATE jobs SET last_error = ? WHERE id = ?', 'Time limit exceeded; cancellation requested, waiting for cleanup', job.id);
-        addEvent(db, job.id, 'warn', 'Time limit exceeded; next job is held until cleanup finishes');
+      try {
+        if (ownsLease()) {
+          db.run('UPDATE jobs SET last_error = ? WHERE id = ?', 'Time limit exceeded; cancellation requested, waiting for cleanup', job.id);
+          addEvent(db, job.id, 'warn', 'Time limit exceeded; next job is held until cleanup finishes');
+        }
+      } catch (err) {
+        noteProblem(err, 'the time limit could not be noted on the job', { id: job.id });
       }
       controller.abort(cancellation);
     }, ms);
@@ -174,29 +202,31 @@ export function createWorker({ db, handlers, log, maxRunMs = maxRunFor, clock = 
     }
   }
 
-  async function loop() {
-    while (running) {
-      lastLoopAt = clock();
-      const ops = getOps(db);
-      if (ops.paused.worker) {
-        await idle(IDLE_POLL_MS * 2);
-        continue;
-      }
-      let job = null;
-      try {
-        job = claimNext(db, workerId, LEASE_MS, new Date(), { types, excludeTypes });
-      } catch (err) {
-        log.error('claim failed', { error: err.message });
-      }
-      if (!job) {
-        await idle(IDLE_POLL_MS);
-        continue;
-      }
-      current = job;
-      currentSince = clock();
+  async function turn() {
+    lastLoopAt = clock();
+    if (getOps(db).paused.worker) return idle(IDLE_POLL_MS * 2);
+    const job = claimNext(db, workerId, LEASE_MS, new Date(), { types, excludeTypes });
+    if (!job) return idle(IDLE_POLL_MS);
+    current = job;
+    currentSince = clock();
+    try {
       await runJob(job);
+    } finally {
       current = null;
       currentSince = null;
+    }
+  }
+
+  // Nothing thrown here ends the loop. A job whose outcome could not be written keeps its row and its lease: it is not
+  // started again now; when the lease ends, recoverExpiredLeases decides (a post is asked about, never sent twice).
+  async function loop() {
+    while (running) {
+      try {
+        await turn();
+      } catch (err) {
+        noteProblem(err, 'the worker could not save its work; it goes on');
+        await wait(ERROR_WAIT_MS);
+      }
     }
   }
 
@@ -232,6 +262,6 @@ export function createWorker({ db, handlers, log, maxRunMs = maxRunFor, clock = 
       clearTimeout(timer);
       if (r === 'timeout' && current) log.warn('worker shutdown is waiting for a live handler; its lease is retained until it exits', { id: current.id });
     },
-    status: () => ({ running, current: current ? { id: current.id, type: current.type, since: currentSince, cancelling: Boolean(cancellation) } : null, workerId, lastLoopAt }),
+    status: () => ({ running, current: current ? { id: current.id, type: current.type, since: currentSince, cancelling: Boolean(cancellation) } : null, workerId, lastLoopAt, lastProblem }),
   };
 }

@@ -14,7 +14,7 @@ const CLAIM_MIN_WORDS = 4;
 const VISUAL_TEXT = ['kicker', 'headline', 'sub', 'heading', 'value', 'label', 'text', 'note', 'question', 'cta', 'title'];
 
 /** Everything a package says or shows: narration, hooks, on-screen text, pop-ups and the cover. */
-function scriptTexts(pkg) {
+export function scriptTexts(pkg) {
   const out = [];
   for (const s of pkg.scenes ?? []) {
     out.push({ where: s.id, text: s.narration ?? '' });

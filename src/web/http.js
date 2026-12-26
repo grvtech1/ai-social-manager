@@ -3,7 +3,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pipeline } from 'node:stream';
 import zlib from 'node:zlib'; // R4-V2 F1
-import { AppError, toErrorPayload } from '../core/errors.js';
+import { AppError, toErrorPayload, isDiskFull, diskFull } from '../core/errors.js';
+import { noRoom } from './upload-room.js';
 import { SESSION_COOKIE, isPublicPath, readCookie, safeEqual } from './session.js';
 import { PHONE_COOKIE, isPhonePublicPath, phoneBlockEntry } from './phone.js';
 
@@ -58,7 +59,8 @@ export function send(res, status, body, headers = {}) {
 
 export const ok = (res, data, status = 200) => send(res, status, { ok: true, data, error: null });
 
-export function fail(res, err) {
+export function fail(res, thrown) {
+  const err = isDiskFull(thrown) ? diskFull() : thrown;
   const status = err instanceof AppError ? err.status : 500;
   send(res, status, { ok: false, data: null, error: toErrorPayload(err) });
 }
@@ -108,8 +110,15 @@ export function sniffMedia(file) {
 }
 
 /** Stream a request body straight to disk (uploads), enforcing a size limit. */
-export function streamToFile(req, file, limit) {
+export function streamToFile(req, file, limit, { copies = 1 } = {}) {
   return new Promise((resolve, reject) => {
+    const full = noRoom(req, file, copies);
+    if (full) {
+      req.on('error', () => {});
+      req.resume(); // read and drop, as for a file over the limit
+      reject(full);
+      return;
+    }
     const out = fs.createWriteStream(file, { flags: 'wx' });
     let size = 0;
     let settled = false;

@@ -545,7 +545,8 @@ export function registerContent(router, ctx) {
     const face = CUTOUTS.has(q.kind) ? faceBox(q.face) : null;
     const id = newId('ast');
     const file = path.join(paths.uploads, `${id}${ext}`);
-    await streamToFile(req, file, kind.max);
+    const converted = q.kind === 'screen_recording' && (ext === '.webm' || q.via === 'recorder');
+    await streamToFile(req, file, kind.max, { copies: converted ? 2 : 1 });
     const type = sniff(file);
     const okType = { '.png': 'png', '.jpg': 'jpeg', '.jpeg': 'jpeg', '.mp4': 'mp4', '.mov': 'mp4', '.wav': 'wav', '.mp3': 'mp3', '.m4a': 'mp4', '.webm': 'webm', '.ogg': 'ogg' }[ext];
     if (type !== okType) {
@@ -564,7 +565,7 @@ export function registerContent(router, ctx) {
     // VP8/VP9, which an mp4 cannot hold: it becomes a plain H.264 mp4 here, so every later step can read and seek it.
     // No sound (a screen recording's sound is never used), and an encoder setting that keeps a long recording small.
     let savedFile = file;
-    if (q.kind === 'screen_recording' && (ext === '.webm' || q.via === 'recorder')) {
+    if (converted) {
       const mp4Path = path.join(paths.uploads, `${id}.mp4`);
       const converting = path.join(paths.uploads, `${id}.converting.mp4`);
       try {

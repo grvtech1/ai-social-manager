@@ -17,6 +17,18 @@ export function openDatabase(file, probe = NO_PROBE) {
   return wrap(db, probe);
 }
 
+/**
+ * Roll back after a failed statement, keeping the first error. On some errors (a full disk) SQLite has already rolled
+ * back: a ROLLBACK then would throw "no transaction is active" and hide why it failed.
+ */
+function rollback(raw, run = () => raw.exec('ROLLBACK')) {
+  try {
+    if (raw.isTransaction) run();
+  } catch {
+    // the first error is the true one
+  }
+}
+
 /** Apply the migrations not applied yet, each in its own transaction (exported for tests; `list` defaults to the app's). */
 export function migrate(db, list = migrations) {
   db.exec('CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY, name TEXT, applied_at TEXT)');
@@ -43,7 +55,7 @@ export function migrate(db, list = migrations) {
         db.prepare('INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)').run(m.version, m.name, nowIso());
         db.exec('COMMIT');
       } catch (err) {
-        db.exec('ROLLBACK');
+        rollback(db);
         throw new Error(`Migration ${m.version} (${m.name}) failed: ${err.message}`);
       }
     } finally {
@@ -120,7 +132,7 @@ function wrap(raw, probe) {
         execTimed('COMMIT');
         return out;
       } catch (err) {
-        execTimed('ROLLBACK');
+        rollback(raw, () => execTimed('ROLLBACK'));
         throw err;
       } finally {
         depth -= 1;

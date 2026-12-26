@@ -38,7 +38,7 @@ const SECRET_PATTERNS = [
 ];
 
 /** The words a point's clip draws on screen: a card's texts, a page's stamps, typing and button. */
-const brollTexts = (b) => (b?.kind === 'motion' ? motionTexts(b.motion) : b?.kind === 'page' ? [...(b.page.stamps ?? []).map((s) => s.text), b.page.type?.text, b.page.click?.text, b.page.click?.stamp?.text, b.page.chip].filter(Boolean) : []);
+export const brollTexts = (b) => (b?.kind === 'motion' ? motionTexts(b.motion) : b?.kind === 'page' ? [...(b.page.stamps ?? []).map((s) => s.text), b.page.type?.text, b.page.click?.text, b.page.click?.stamp?.text, b.page.chip].filter(Boolean) : []);
 
 function allText(pkg) {
   return [

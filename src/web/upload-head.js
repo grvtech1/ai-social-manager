@@ -7,9 +7,17 @@
 import fs from 'node:fs';
 import { AppError } from '../core/errors.js';
 import { dropFile } from '../looks/reuse-media.js';
+import { noRoom } from './upload-room.js';
 
 export function streamWithHead(req, { headBytes, file, limit, log }) {
   return new Promise((resolve, reject) => {
+    const full = noRoom(req, file);
+    if (full) {
+      req.on('error', () => {});
+      req.resume();
+      reject(full);
+      return;
+    }
     const out = fs.createWriteStream(file, { flags: 'wx' });
     const parts = [];
     let have = 0;

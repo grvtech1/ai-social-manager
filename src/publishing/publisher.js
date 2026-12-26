@@ -10,7 +10,7 @@ import { AppError, IntegrationError, MissingRequirementError, PausedError, confl
 import { keywords, localDate, newId, nowIso, parseJson, sha256File } from '../core/util.js';
 import { recheckEvidence } from '../research/evidence.js';
 import { getAccount, saveAccount } from './oauth.js';
-import { youtubeAccessToken, youtubeFindRecentUpload, youtubeResource, youtubeSetThumbnail, youtubeUpload, youtubeVideoStatus, YOUTUBE_SCOPES } from './youtube.js';
+import { youtubeAccessToken, youtubeFindRecentUpload, youtubeResource, youtubeSetThumbnail, youtubeUpload, youtubeVideoStatus, YOUTUBE_SCOPES, queryOffset } from './youtube.js';
 import { configIssueNote, instagramContainerStatus, instagramFindRecent, instagramMedia, instagramPublish, instagramToken } from './instagram.js';
 import { FACEBOOK_PUBLISH_SCOPE, REEL_MAX_SECONDS, facebookFindRecentReel, facebookPublishReel, facebookReelStatus, facebookSetReelCover, facebookToken } from './facebook.js';
 import { FB_FILE } from '../media/fb-version.js';
@@ -846,7 +846,7 @@ export function applyOutcome(db, settings, post, pkg, state, { note = null, publ
   } else if (state === 'scheduled_remote' || state === 'processing_remote') {
     setPost(db, post.id, { state, published_at: null, recovery_hint: note, ...(url ? { remote_url: url } : {}) });
     moveContent(db, post.content_id, 'scheduled', note);
-    enqueue(db, { type: 'publish.verify', payload: { postId: post.id }, runAfter: new Date(new Date(publishAt ?? now).getTime() + (publishAt ? 10 : 2) * 60_000).toISOString(), idempotencyKey: `verify:${post.id}:${publishAt ?? now}` });
+    enqueue(db, { type: 'publish.verify', payload: { postId: post.id }, runAfter: new Date(new Date(publishAt ?? now).getTime() + (publishAt ? 10 : 2) * 60_000).toISOString(), maxAttempts: RECONCILE_MAX_ATTEMPTS, idempotencyKey: `verify:${post.id}:${publishAt ?? now}` });
   } else {
     setPost(db, post.id, { state, published_at: null, recovery_hint: note, ...(url ? { remote_url: url } : {}) });
     moveContent(db, post.content_id, state === 'failed' ? 'failed' : 'approved', note);
@@ -1243,17 +1243,15 @@ export async function reconcilePost({ db, secrets, settings, postId, log = () =>
       return markPublished(session.videoId, `https://www.youtube.com/shorts/${session.videoId}`, youtubeState(st));
     }
     if (session.uri) {
-      try {
-        const res = await fetch(session.uri, { method: 'PUT', headers: { 'Content-Range': `bytes */${session.size}`, 'Content-Length': '0' } });
-        if (res.status === 200 || res.status === 201) {
-          const v = await res.json();
-          const st = await youtubeVideoStatus({ accessToken, videoId: v.id });
-          return markPublished(v.id, `https://www.youtube.com/shorts/${v.id}`, youtubeState(st));
-        }
-        if (res.status === 308) return resume('Upload session still open — resuming the upload where it stopped.');
-      } catch {
-        // fall through to channel search
+      // A server error or no answer is thrown (the job asks again): it must never read as "not on the channel", which
+      // would send the video a second time.
+      const at = await queryOffset(session.uri, session.size, { timeoutMs: 20_000 })
+        .catch((err) => { if (err.retryable) throw err; return null; }); // a refusal that will not change: search the channel
+      if (at?.done) {
+        const st = await youtubeVideoStatus({ accessToken, videoId: at.video.id });
+        return markPublished(at.video.id, `https://www.youtube.com/shorts/${at.video.id}`, youtubeState(st));
       }
+      if (at && !at.expired) return resume('Upload session still open — resuming the upload where it stopped.');
     }
     const found = await youtubeFindRecentUpload({ db, accessToken, title: pkg.platforms.youtube.title, ...lookup });
     if (found) {

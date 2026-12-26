@@ -8,7 +8,7 @@ const hashOf = (value) => sha256(canonicalJson(value));
 /** Changes kept to undo (the last few; older ones fall off). */
 export const MAX_UNDO = 5;
 const OWN_KEYS = ['format', 'guide', 'altText'];
-const KEPT_ON_REWRITE = ['forkOf', 'madeFrom', 'import'];
+const KEPT_ON_REWRITE = ['forkOf', 'madeFrom', 'import', 'aiLabel'];
 
 /** The answer of a design tool while the switch is off (a route that is not switched on, like Suggest edits). */
 export const designToolsOff = () => new AppError('design_tools_off', 'Design tools for image posts are switched off.', { status: 404, hint: 'Turn them on in Settings, AI.' });
