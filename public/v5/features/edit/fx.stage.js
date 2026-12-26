@@ -226,6 +226,8 @@ export function createStage({ host, video, engine, onTrouble = () => {}, signal,
     wired = v;
     for (const type of ['play', 'seeked', 'loadeddata']) v.addEventListener(type, run, { signal: listening.signal });
     v.addEventListener('pause', () => paint(), { signal: listening.signal });
+    // the file under an effect playing round is swapped (the take's light copy came): the browser stops it at its start
+    v.addEventListener('loadedmetadata', () => { if (!looped) return; v.currentTime = looped.from; v.play().catch(() => {}); run(); }, { signal: listening.signal });
   }
 
   const api = {

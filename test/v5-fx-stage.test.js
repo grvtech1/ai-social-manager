@@ -206,3 +206,16 @@ test('a still that is still being made does not appear after Stop or Close', asy
   await made;
   assert.equal(engine.made[0].draws, drawn, 'nothing more is drawn');
 });
+
+test('when the player is given its light copy while an effect plays round, the effect goes on playing', async () => {
+  const { page, stage, plan } = setup();
+  stage.show(plan);
+  await settle();
+  assert.equal(stage.loop('fx1'), true);
+  const from = page.video.currentTime;
+  // the file is swapped: the browser stops the video and starts it again at its beginning
+  Object.assign(page.video, { paused: true, currentTime: 0 });
+  page.video.emit('loadedmetadata');
+  assert.equal(page.video.paused, false);
+  assert.equal(page.video.currentTime, from);
+});

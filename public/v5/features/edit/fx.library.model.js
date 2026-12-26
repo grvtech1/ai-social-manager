@@ -50,20 +50,25 @@ export function knockOut(engine, input, effects, effect, target, params = null) 
   return leftOut(plan).includes(CANDIDATE) ? '' : knocked(input.doc, effects, plan, out);
 }
 
-/** [{ id, pack, reason: '' | why, place: word number | null }] in recipe order, for the words `target`. */
-export function libraryItems(engine, input, effects, target) {
+/** What the video leaves out already: a new effect may not add to it. */
+export const outOf = (engine, input, effects) => new Set(leftOut(previewPlan(engine, input, effects)));
+
+/** { id, pack, reason: '' | why, place: word number | null } of one recipe for the words `target`. `out`: outOf(). */
+export function libraryItem(engine, input, effects, target, { id, pack }, out) {
   const { doc, pkg } = input;
-  // what the video leaves out already: a new effect may not add to it
-  const out = new Set(target ? leftOut(previewPlan(engine, input, effects)) : []);
-  return Object.values(engine.recipes).map(({ id, pack }) => {
-    const item = { id, pack, reason: '', place: null };
-    if (!target) return { ...item, reason: FX.pick };
-    const limit = limitReason(doc, pkg, id, target);
-    if (limit) return { ...item, reason: limit };
-    const plan = previewPlan(engine, input, [...effects, candidateOf(engine, doc, id, target)]);
-    const note = plan.notes.find((n) => n.id === CANDIDATE && !n.drawn);
-    if (!note) return { ...item, reason: knocked(doc, effects, plan, out) };
-    const place = Number.isInteger(note.nearestCut) ? placeFor(engine, input, effects, id, plan, note.nearestCut) : null;
-    return { ...item, reason: saidOf(id, note.message), place };
-  });
+  const item = { id, pack, reason: '', place: null };
+  if (!target) return { ...item, reason: FX.pick };
+  const limit = limitReason(doc, pkg, id, target);
+  if (limit) return { ...item, reason: limit };
+  const plan = previewPlan(engine, input, [...effects, candidateOf(engine, doc, id, target)]);
+  const note = plan.notes.find((n) => n.id === CANDIDATE && !n.drawn);
+  if (!note) return { ...item, reason: knocked(doc, effects, plan, out) };
+  const place = Number.isInteger(note.nearestCut) ? placeFor(engine, input, effects, id, plan, note.nearestCut) : null;
+  return { ...item, reason: saidOf(id, note.message), place };
+}
+
+/** Every recipe's item, in recipe order. */
+export function libraryItems(engine, input, effects, target) {
+  const out = target ? outOf(engine, input, effects) : new Set();
+  return Object.values(engine.recipes).map((recipe) => libraryItem(engine, input, effects, target, recipe, out));
 }

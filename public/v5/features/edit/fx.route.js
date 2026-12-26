@@ -5,7 +5,8 @@
 import { html } from '../../core/html.js';
 import { FX, fill } from '../../strings/en.effects.js';
 import { addCommand, changeCommand, resetCommand, moveCommand, removeCommand, lineTarget, targetOf, shifted, noteFor, mergeNotes, nameOf, stampWord, sceneOfWord } from './fx.model.js';
-import { candidateOf, knockOut, libraryItems, withLocal } from './fx.library.model.js';
+import { createCards } from './fx.cards.js';
+import { candidateOf, knockOut, withLocal } from './fx.library.model.js';
 import { keepAround } from './fx.keep.js';
 import { adjustView, copyView, libraryView, panelView, wordPicker, onWords } from './fx.panel.view.js';
 import { changedOf, amountText, secondsText, lettersText } from './fx.controls.view.js';
@@ -52,10 +53,18 @@ export function createEffects({ root, api, state, send, onNotes = () => {}, sign
   });
   /** An approved video, or a draft of an older version, gets no suggestions. */
   const canSuggest = () => !state().s.approved && !state().s.draft.stale;
+  const cards = createCards({ win });
+  let warming = false; // the cards are still being worked out: the panel says it is loading
+  /** The words the open library is for, as the draft has them now. */
+  const chosen = () => (ui.target ? targetOfItem({ fromWord: ui.target.firstWord, toWord: ui.target.lastWord }) : null);
   const live = createLive({
     host: () => $('#e-preview .phone'), video: () => $('#e-video'), signal, win, load,
     // two tasks, not one long one: the cards first, then the live picture (it compiles the drawing programs)
-    onReady: () => { drawPanel(); win.setTimeout(() => draw(), 0); }, onFail: () => drawPanel(),
+    onReady: () => { warming = true; cards.warm(
+      () => (!gone() && ui.mode === 'choose' && chosen() ? { engine: live.engine(), input: input(), effects: stored(), target: chosen() } : null),
+      () => { warming = false; if (gone()) return; drawPanel(); win.setTimeout(() => draw(), 0); },
+    ); },
+    onFail: () => drawPanel(),
     onTrouble: (kind) => { if (kind === 'slow') set({ say: FX.still }); drawPanel(); }, // no graphics is a line that stays
   });
 
@@ -147,14 +156,14 @@ export function createEffects({ root, api, state, send, onNotes = () => {}, sign
       return panelView({ title: FX.suggest, body, sameLabel: FX.sameLabel, ...lasting() });
     }
     // the words may have been cut since the panel opened
-    const target = ui.target && targetOfItem({ fromWord: ui.target.firstWord, toWord: ui.target.lastWord });
+    const target = chosen();
     const head = { title: FX.addTitle, on: onWords(doc, target), ...lasting() };
     const engine = live.engine();
-    if (!engine) return panelView({ ...head, body: waitingBody() });
+    if (!engine || (warming && ui.mode === 'choose')) return panelView({ ...head, body: waitingBody() });
     if (ui.mode === 'copy') return panelView({ ...head, title: FX.copy, body: copyView(doc, ui.run, Boolean(target)) });
     const picker = ui.line === null || !doc.lines[ui.line] ? ''
       : wordPicker(doc, [doc.lines[ui.line]], target && { from: target.firstWord, to: target.lastWord }, FX.chooseWords);
-    const body = html`${canSuggest() ? suggestButton() : ''}${libraryView(libraryItems(engine, input(), stored(), target), looks)}`;
+    const body = html`${canSuggest() ? suggestButton() : ''}${libraryView(cards.items(engine, input(), stored(), target), looks)}`;
     return panelView({ ...head, picker, body, sameLabel: FX.sameLabel });
   }
 
@@ -504,7 +513,8 @@ export function createEffects({ root, api, state, send, onNotes = () => {}, sign
   };
   on('pointerover', (ev) => { if (ev.pointerType === 'mouse' && cardOf(ev.target)) tryOn(cardOf(ev.target)); });
   on('pointerout', (ev) => { const from = cardOf(ev.target); if (ev.pointerType === 'mouse' && from && !from.contains(ev.relatedTarget)) tryOn(null); });
-  on('focusin', (ev) => { if (cardOf(ev.target)) tryOn(cardOf(ev.target)); });
+  // in its own task: the focus the panel gives its first card must not draw on his words in the task that drew the cards
+  on('focusin', (ev) => { const card = cardOf(ev.target); if (card) win.setTimeout(() => { if (!gone() && root.ownerDocument.activeElement === card) tryOn(card); }, 0); });
   on('focusout', (ev) => { if (cardOf(ev.target) && !cardOf(ev.relatedTarget)) tryOn(null); });
   signal.addEventListener('abort', () => throttle.flush(), { once: true });
 

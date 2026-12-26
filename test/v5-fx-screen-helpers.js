@@ -36,7 +36,7 @@ export const zoomOn = (word, extra = {}) => ({ id: 'fx1', effect: 'zoom', v: 1, 
 
 const node = (extra = {}) => ({ innerHTML: '', textContent: '', scrollTop: 0, classList: { toggle() {} }, contains: () => false, querySelector: () => null, focus() {}, ...extra });
 
-export function screen({ effects = [zoomOn('shells')], looks = [], refuse = null, engine = {}, production = { footageEffects: true }, sentences = DEFAULT, approved = false, info = { popups: [], dismissed: [] } } = {}) {
+export function screen({ effects = [zoomOn('shells')], looks = [], refuse = null, engine = {}, production = { footageEffects: true }, sentences = DEFAULT, approved = false, queued = false, info = { popups: [], dismissed: [] } } = {}) {
   const focused = [];
   const heading = node({ focus: () => focused.push('h2') });
   const body = node();
@@ -67,13 +67,15 @@ export function screen({ effects = [zoomOn('shells')], looks = [], refuse = null
     sent.push(command);
     return new Promise((done) => waiting.push(() => { after?.(); done(); }));
   };
-  const win = { setTimeout: (fn) => { fn(); return 0; }, clearTimeout() {}, matchMedia: () => ({ matches: false }), addEventListener() {}, scrollBy() {}, requestAnimationFrame: () => 1, cancelAnimationFrame() {} };
+  const timers = []; // queued: each timer is its own task, run by tick()
+  const win = { setTimeout: (fn) => { if (queued) timers.push(fn); else fn(); return 0; }, clearTimeout() {}, matchMedia: () => ({ matches: false }), addEventListener() {}, scrollBy() {}, requestAnimationFrame: () => 1, cancelAnimationFrame() {} };
   const full = { planFootage, effects: effectsFrom(RECIPES), recipes: RECIPES, createCompositor: () => ({ load: async () => {}, draw() {}, close() {} }), numbersIn, ...engine };
   const fx = createEffects({ root, api, send, signal: new AbortController().signal, win, load: async () => full, state: () => ({ s: { id: 'cnt1', approved, pkg, raw: { settings: { presenter: {}, production } }, draft: { effectNotes: [], stale: false } }, doc, clock }) });
   const button = (dataset, inPanel) => ({ dataset, inPanel, tagName: 'BUTTON', attributes: Object.entries(dataset).map(([k, v]) => ({ name: `data-${k.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}`, value: v })), closest: (sel) => (sel === '#e-fx' && inPanel ? slot : null), getAttribute: () => null });
   return {
     fx, slot, say, sent, posted, focused, words,
     html: () => slot.innerHTML,
+    tick() { const next = timers.shift(); next?.(); return Boolean(next); },
     async answer() { waiting.splice(0).forEach((done) => done()); await settle(); },
     /** A press on an effect's tag in his words. */
     /** The draft answers without its effects, as after Undo. */

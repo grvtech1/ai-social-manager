@@ -6,6 +6,7 @@ import { editSkeleton } from '../public/v5/features/edit/edit.view.js';
 import { loadEngine } from '../public/v5/features/edit/fx.engine.js';
 import { FX } from '../public/v5/strings/en.effects.js';
 import { at, screen, settle } from './v5-fx-screen-helpers.js';
+import { planFootage } from '../src/footage-fx/core/plan.js';
 
 test('a saved look with no name of his gets a number, so an older one is not lost', async () => {
   const p = screen({ looks: [{ id: 'lk1', name: 'Zoom in', effect: 'zoom', params: {} }] });
@@ -173,4 +174,16 @@ test('a slider says its new value to a screen reader while it moves', async () =
   const said = {};
   await p.type({ fxRange: 'blur' }, '0.5', { setAttribute: (name, value) => { said[name] = value; } });
   assert.equal(said['aria-valuetext'], '50 percent');
+});
+
+test('opening the panel plans a few effects in each task, not all in one', async () => {
+  let plans = 0;
+  const p = screen({ effects: [], queued: true, engine: { planFootage: (...args) => { plans += 1; return planFootage(...args); } } });
+  p.fx.openLine(0, false);
+  await settle();
+  let most = plans;
+  let before = plans;
+  for (let i = 0; i < 200 && p.tick(); i += 1) { await settle(); most = Math.max(most, plans - before); before = plans; }
+  assert.match(p.html(), /data-fx-lib="push"/);
+  assert.ok(most <= 6, `${most} plans in one task`);
 });
