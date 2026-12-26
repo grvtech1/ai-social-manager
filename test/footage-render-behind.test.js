@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { renderFootageParts } from '../src/media/footage-render.js';
-import { onSharpest, sharpness } from '../src/media/footage-still.js';
+import { onSharpest, sharpness, shutEyes } from '../src/media/footage-still.js';
 import { planFootage } from '../src/footage-fx/index.js';
 import { depth } from '../src/footage-fx/core/outline.js';
 import { anchor, clip, WORDS } from './footage-fx-helpers.js';
@@ -49,9 +49,18 @@ test('the print stops on the sharpest frame just before its word', async () => {
   const [best] = chosen.inputs.him.frames;
   const other = await onSharpest(part, source(), { ...quiet, eyes: async () => new Set([best]) });
   assert.notEqual(other.inputs.him.frames[0], best, 'a frame with his eyes shut is not printed');
-  const [from, to] = part.inputs.him.among;
   const all = new Set(Array.from({ length: to - from + 1 }, (_, i) => from + i));
   assert.deepEqual((await onSharpest(part, source(), { ...quiet, eyes: async () => all })).inputs.him.frames, [best], 'shut in every one: the sharpest');
+});
+
+test('shut eyes are read from the frames round the stop, and are none when this PC cannot tell', async () => {
+  const file = source();
+  let seen = null;
+  const scan = async (clip, options) => { seen = options.rate; return { rows: [[0, 0, 0, 0.05], [1 / 30, 0, 0, 0.6], [2 / 30, 0, 0, 0.02]] }; };
+  assert.deepEqual([...await shutEyes(file, 18, 24, { scan, python: 'stand-in' })], [18, 20]);
+  assert.equal(seen, 30, 'every frame is read');
+  assert.deepEqual([...await shutEyes(file, 18, 24, { scan, python: null })], []);
+  assert.deepEqual([...await shutEyes(file, 18, 24, { scan: async () => { throw new Error('no'); }, python: 'stand-in' })], []);
 });
 
 test('drawn by the host: him as filmed, the print stands, the live picture returns, and a refusal leaves one sentence', { skip: noBrowser, timeout: 160_000 }, async () => {

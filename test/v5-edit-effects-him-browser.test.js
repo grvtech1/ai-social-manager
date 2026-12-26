@@ -1,6 +1,7 @@
 // The effects behind him on the Edit screen in a real browser on a throw-away server, with a made-up recording (the
 // cartoon presenter of the app on a drawn wall) and made-up words: with the switch off no card; with it on the three
-// cards, a word added by pressing, one still with the sentence over it, the plain video while it plays; 1440 and 390 px.
+// cards, a word added by pressing, "You will see this in the video" while the app has no cut-out model, then the still
+// with him once his outline is answered (a drawn matte of the cartoon: no model runs here); 1440 and 390 px.
 // Screenshots only with ASM_SHOTS_DIR.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -11,8 +12,9 @@ import { getSettings, updateSettings } from '../src/core/settings.js';
 import { openDatabase } from '../src/db/database.js';
 import { createRecording, startRecordingEdit } from '../src/content/recording-start.js';
 import { newId, nowIso } from '../src/core/util.js';
+import { outlineOf } from '../src/media/fx-outline.js';
 import { FILLED } from './editor-ai-pass-helpers.js';
-import { click, count, skip as noBrowser, startKit, textOf } from './v5-ui3-browser-kit.mjs';
+import { click, count, intercept, okJson, skip as noBrowser, startKit, textOf } from './v5-ui3-browser-kit.mjs';
 
 const skip = noBrowser || (locateFfmpeg() ? false : 'no ffmpeg');
 const CARDS = `[...document.querySelectorAll('#e-fx [data-fx-lib]')].map((e) => e.dataset.fxLib)`;
@@ -27,16 +29,27 @@ async function drawnTake(seconds) {
   return file;
 }
 
+/** The cartoon's own transparency, where the take has it: what the cut-out model would give for this drawing. */
+const drawnMatte = (out) => ffmpeg(['-y', '-f', 'lavfi', '-i', 'color=c=black:s=540x960:r=15:d=0.2', '-i', path.resolve('public/v5/look/me.webp'),
+  '-filter_complex', '[1:v]scale=700:-2,format=yuva420p,alphaextract[a];[0:v][a]overlay=-80:H-h+14,scale=256:448,format=gray', '-t', '0.2', '-c:v', 'ffv1', out]);
+
 const prepare = async (db) => {
   const seconds = Math.ceil(FILLED.at(-1).end + 1);
   const file = await drawnTake(seconds);
   const { contentId } = createRecording(db, getSettings(db), { title: 'Seeds in the soil', language: 'hinglish' });
   const meta = { takeLook: { seconds }, transcript: { source: 'made up', method: 'asr', clock: 'file', words: FILLED.map((w) => ({ ...w })) } };
+  const takeId = newId('ast');
   db.run("INSERT INTO assets (id, kind, path, original_name, sha256, origin, usage_rights, platforms_allowed_json, voice_consent, content_id, created_at, meta_json) VALUES (?, 'take_video', ?, 'recording.mp4', 'x', 'user_upload', 'owned', '[]', 1, ?, ?, ?)",
-    newId('ast'), file, contentId, nowIso(), JSON.stringify(meta));
+    takeId, file, contentId, nowIso(), JSON.stringify(meta));
   startRecordingEdit(db, contentId);
-  return { contentId };
+  const cut = async ({ out }) => { await drawnMatte(out); return { r: {} }; };
+  const outline = await outlineOf({ db, contentId, takeId, time: 1.5, cut, ready: () => true });
+  return { contentId, outline };
 };
+
+const SAID = `(() => { const s = document.querySelector('.fx-say'); return s && !s.hidden && s.getClientRects().length ? s.innerText : ''; })()`;
+const STILL_UP = `(() => { const c = document.querySelector('.fx-canvas'); const s = document.querySelector('.fx-say'); return Boolean(c && !c.hidden && c.dataset.drawn && s.hidden); })()`;
+const INSIDE = `(() => { const s = document.querySelector('.fx-say').getBoundingClientRect(); const p = document.querySelector('#e-preview .phone').getBoundingClientRect(); return s.left >= p.left - 1 && s.right <= p.right + 1 && s.height < p.height / 3; })()`;
 
 const setSwitch = (on) => {
   const db = openDatabase(paths.db);
@@ -69,34 +82,43 @@ test('the effects behind him on the Edit screen', { skip, timeout: 420_000 }, as
     assert.deepEqual(cards.filter((id) => ['wallword', 'wallpage', 'freeze'].includes(id)), []);
   });
 
+  await t.test('switch on, 1440: a word on the wall; with no cut-out model it says the video will show it', async () => {
+    setSwitch(true);
+    await open(1440);
+    await chooseWords();
+    assert.deepEqual((await evalJs(CARDS)).filter((id) => ['wallword', 'wallpage', 'freeze'].includes(id)), ['wallword', 'wallpage', 'freeze']);
+    await wait(`[...document.querySelectorAll('#e-fx img')].every((i) => i.complete && i.naturalWidth > 0)`);
+    await evalJs(`document.querySelector('#e-fx [data-fx-lib="freeze"]').scrollIntoView({ block: 'center' })`);
+    await shot('him-library-1440');
+    await click(page, '#e-fx [data-fx-lib="wallword"]');
+    await wait(`document.querySelector('.fxp [data-fx-text="word"]') !== null`, 60_000);
+    assert.match(await textOf(page, '.fxp'), /Play it shows one still here/);
+    assert.match(await textOf(page, '.fxp'), /Word on the wall/);
+    await wait(`${SAID} === 'You will see this in the video'`, 60_000);
+    assert.equal(await evalJs(INSIDE), true, 'the sentence stays inside the picture');
+    const counted = await evalJs(`(() => { const o = document.querySelector('.fxp [data-fx-out="word"]').getBoundingClientRect(); const p = document.querySelector('.fxp').getBoundingClientRect(); return p.right - o.right; })()`);
+    assert.ok(counted >= 8, `the letter count keeps off the panel's edge: ${counted}px`);
+    await shot('him-later-1440');
+  });
+
   for (const width of [1440, 390]) {
-    await t.test(`switch on, ${width}: a word on the wall, one still with the sentence, the plain video while it plays`, async () => {
-      setSwitch(true);
+    await t.test(`${width}: "Play it" finds him in that picture, then the word stands behind him on one still`, async () => {
       await open(width);
-      if (width === 1440) await chooseWords();
-      else await click(page, '.tx .ln[data-line="1"] .fxtag');
-      if (width === 1440) {
-        const cards = await evalJs(CARDS);
-        assert.deepEqual(cards.filter((id) => ['wallword', 'wallpage', 'freeze'].includes(id)), ['wallword', 'wallpage', 'freeze']);
-        await wait(`[...document.querySelectorAll('#e-fx img')].every((i) => i.complete && i.naturalWidth > 0)`);
-        await evalJs(`document.querySelector('#e-fx [data-fx-lib="freeze"]').scrollIntoView({ block: 'center' })`);
-        await shot(`him-library-${width}`);
-        await click(page, '#e-fx [data-fx-lib="wallword"]');
-      }
-      await wait(`document.querySelector('.fxp [data-fx-text="word"]') !== null`, 60_000);
-      assert.match(await textOf(page, '.fxp'), /Play it shows one still here/);
-      await click(page, '.fxp [data-fx-do="play"]');
-      await wait(`(() => { const c = document.querySelector('.fx-canvas'); const l = document.querySelector('.fx-rough'); return Boolean(c && !c.hidden && l && !l.hidden && l.getClientRects().length); })()`, 90_000);
-      assert.equal(await textOf(page, '.fx-rough'), 'Edges get cleaner in the video');
+      const net = await intercept(page, '*/api/fx-outline', () => 'hold');
+      await click(page, '.tx .ln[data-line="1"] .fxtag');
+      await wait(`${SAID} === 'Finding you in this picture'`, 60_000);
+      assert.equal(net.held.length, 1, 'one picture is asked for');
+      await shot(`him-finding-${width}`);
+      await net.release(okJson(seed.outline));
+      await wait(STILL_UP, 90_000);
       assert.equal(await evalJs(`document.querySelector('#e-video').paused`), true);
-      const fits = await evalJs(`(() => { const l = document.querySelector('.fx-rough').getBoundingClientRect(); const p = document.querySelector('#e-preview .phone').getBoundingClientRect(); return l.left >= p.left - 1 && l.right <= p.right + 1 && l.height < p.height / 3; })()`);
-      assert.equal(fits, true, 'the sentence stays inside the picture');
       await page.guards(width);
       await shot(`him-still-${width}`);
       await evalJs(`document.querySelector('#e-video').muted = true; document.querySelector('#e-video').play()`);
-      await wait(`document.querySelector('#e-video').currentTime > 0 && document.querySelector('.fx-canvas').hidden`);
-      assert.equal(await evalJs(`document.querySelector('.fx-rough').getClientRects().length`), 0, 'no sentence over the plain video');
+      await wait(`document.querySelector('#e-video').currentTime > 0`);
+      assert.equal(await evalJs(SAID), '', 'no sentence over the playing video');
       await evalJs(`document.querySelector('#e-video').pause()`);
+      await net.off();
     });
   }
 
@@ -109,6 +131,6 @@ test('the effects behind him on the Edit screen', { skip, timeout: 420_000 }, as
     await page.key('Enter', 'Enter', 13);
     await wait(`document.querySelector('.fxp .fxp-note') !== null`, 60_000);
     assert.match(await textOf(page, '.fxp'), /switched off/);
-    assert.equal(await count(page, '.fx-rough:not([hidden])'), 0);
+    assert.equal(await count(page, '.fx-say:not([hidden])'), 0);
   });
 });
