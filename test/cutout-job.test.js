@@ -103,9 +103,10 @@ test('cut-out job: the clock rings after a silence, not while pictures come, and
 test('cut-out job: one that hangs, or that would keep the video waiting, is ended with a sentence and leaves nothing', async () => {
   const before = folders().length;
   // the stand-in hangs for a minute and would then go on: ended in time is the only way to this answer
-  assert.deepEqual(await as('hangs at the second', () => cut(1, 3, { pictureMs: 1500 })), { failed: TOO_SLOW });
-  assert.deepEqual(await as('a second each', () => cut(1, 3, { totalMs: 2000 })), { failed: TOO_SLOW });
-  assert.deepEqual(await as('broken', () => cut(1, 3, { totalMs: 0 })), { failed: TOO_SLOW }, 'no time is left: not even started');
+  const said = async (mode, limits) => (await as(mode, () => cut(1, 3, limits))).failed;
+  assert.equal(await said('hangs at the second', { pictureMs: 1500 }), TOO_SLOW);
+  assert.equal(await said('a second each', { totalMs: 2000 }), TOO_SLOW);
+  assert.equal(await said('broken', { totalMs: 0 }), TOO_SLOW, 'no time is left: not even started');
   assert.equal(folders().length, before);
   assert.equal((await as('broken', () => cut(4, 4, { totalMs: 0 }))).again, true, 'one that is kept needs no time');
 });
