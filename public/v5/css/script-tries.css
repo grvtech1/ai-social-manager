@@ -1,0 +1,65 @@
+/* App v5 Script screen, UI3: Earlier versions (features/script/versions.view.js). EVERY selector starts with .script-page, like script.css.
+   Paper that means something: a pile is what was put away (the sheets under it are the older ones); a taped sheet is an old script laid open;
+   an ink stamp is what he decided; yellow marker is what differs. Sizes come from tokens.css. */
+
+/* the pile, at the end of the page, under the lines (not under the hooks) */
+.script-page .oldv { position: relative; isolation: isolate; margin: 36px 0 12px 396px; }
+.script-page .oldv::before, .script-page .oldv::after { content: ''; position: absolute; z-index: -1; inset: 0; background: var(--cream); box-shadow: var(--sh-flat); }
+.script-page .oldv::before { transform: translate(-4px, 6px) rotate(-.7deg); }
+.script-page .oldv::after { transform: translate(5px, 9px) rotate(.5deg); background: var(--card); }
+.script-page .oldv.open::before, .script-page .oldv.open::after { display: none; } /* spread out: nothing lies under it any more */
+.script-page .oldv-page { padding: 16px 18px 18px; border-radius: var(--r); background: var(--card); box-shadow: var(--sh); }
+.script-page .oldv-top { display: flex; justify-content: space-between; align-items: center; gap: 10px 16px; flex-wrap: wrap; }
+.script-page .oldv-top h3 { font-size: var(--fs-body); font-weight: 900; }
+.script-page .oldv-top p { font-size: var(--fs-help); color: var(--muted); }
+.script-page .oldv-page > .say { margin-top: 12px; font-size: var(--fs-body); font-weight: 700; color: var(--green); }
+
+/* the list: when, who, what changed */
+.script-page .oldv-list { margin-top: 12px; list-style: none; }
+.script-page .oldv-row { display: grid; grid-template-columns: 118px 58px minmax(0, 1fr) auto; gap: 4px 14px; align-items: center; min-height: 60px; padding: 9px 0; border-top: 1px solid var(--line); }
+.script-page .oldv-when { font-family: Mono, monospace; font-size: var(--fs-help); color: var(--faint); }
+.script-page .oldv-who { justify-self: start; font-size: var(--fs-help); font-weight: 700; color: var(--ink2); }
+.script-page .oldv-who.ai { padding: 0 6px; border: 1.5px solid var(--ink); border-radius: var(--r); background: var(--yellow); color: var(--ink); }
+.script-page .oldv-who.you { color: var(--ink); }
+.script-page .oldv-who.app { color: var(--muted); }
+.script-page .oldv-what { min-width: 0; font-size: var(--fs-body); color: var(--ink2); overflow-wrap: anywhere; }
+.script-page .oldv-what b { margin-right: 4px; color: var(--ink); }
+.script-page .oldv-in { font-size: var(--fs-help); font-weight: 700; color: var(--green); white-space: nowrap; }
+.script-page .oldv-row > .say { grid-column: 1 / -1; }
+.script-page .oldv-list + .btn { margin-top: 12px; }
+/* an ink stamp: what he decided about this version */
+.script-page .oldv-stamp { display: inline-block; margin-left: 6px; padding: 0 7px; border: 2px solid currentColor; border-radius: var(--r-ctl); font-size: var(--fs-help); font-weight: 900; line-height: 1.5; white-space: nowrap; transform: rotate(-2deg); }
+.script-page .oldv-stamp.ok { color: var(--green); }
+.script-page .oldv-stamp.no { color: var(--red); }
+
+/* the old script, laid open under its line: a sheet held by a strip of tape */
+.script-page .oldv-sheet { position: relative; grid-column: 1 / -1; display: grid; gap: 8px; justify-items: start; max-width: 760px; margin: 20px 4px 12px; padding: 24px 24px 20px; background: var(--cream); box-shadow: var(--sh); }
+.script-page .oldv-sheet::before { content: ''; position: absolute; left: calc(50% - 46px); top: -13px; width: 92px; height: 26px; background: rgba(236,219,150,.82); box-shadow: 0 1px 2px rgba(60,42,14,.25); transform: rotate(-1.5deg); pointer-events: none; clip-path: polygon(0 0, 3% 18%, 0 34%, 3% 52%, 0 70%, 3% 86%, 0 100%, 100% 100%, 97% 84%, 100% 66%, 97% 48%, 100% 30%, 97% 14%, 100% 0); }
+.script-page .oldv-ro { font-size: var(--fs-help); font-weight: 700; color: var(--muted); }
+.script-page .oldv-key { font-size: var(--fs-help); color: var(--ink2); }
+.script-page .oldv-key.bar { padding-left: 10px; border-left: 4px solid var(--teal); }
+.script-page .oldv mark { padding: 1px 3px; background: var(--yellow); color: inherit; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.script-page .oldv-lines { display: grid; gap: 6px; width: 100%; margin: 4px 0; padding-left: 26px; }
+.script-page .oldv-lines li { padding: 1px 0 1px 10px; border-left: 4px solid transparent; font-size: var(--fs-body); line-height: 1.5; color: var(--ink); overflow-wrap: anywhere; }
+.script-page .oldv-lines li::marker { font-size: var(--fs-help); font-weight: 700; color: var(--muted); }
+.script-page .oldv-lines .same { color: var(--muted); }
+.script-page .oldv-lines .near { color: var(--ink); }
+.script-page .oldv-lines .new { border-left-color: var(--teal); }
+.script-page .oldv-sheet .acts { display: flex; gap: 10px; flex-wrap: wrap; }
+.script-page .oldv-sheet .confirm { width: 100%; }
+
+@media (max-width: 1100px) {
+  .script-page .oldv { margin-left: 336px; }
+}
+@media (max-width: 860px) {
+  .script-page .oldv { margin-left: 0; }
+}
+@media (max-width: 640px) {
+  .script-page .oldv-page { padding: 14px; }
+  .script-page .oldv-top .btn { width: 100%; justify-content: center; }
+  .script-page .oldv-row { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .script-page .oldv-what { grid-column: 1 / -1; grid-row: 2; }
+  .script-page .oldv-in, .script-page .oldv-row > .btn { grid-column: 3; grid-row: 1; }
+  .script-page .oldv-sheet { margin: 18px 0 8px; padding: 22px 14px 16px; }
+  .script-page .oldv-sheet .acts .btn { flex: 1 1 auto; justify-content: center; }
+}

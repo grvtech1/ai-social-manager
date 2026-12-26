@@ -5,10 +5,11 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { fromLooks } from '../public/v5/features/script/script.data.js';
 import { scriptView } from '../public/v5/features/script/script.view.js';
+import { OLD_QUIET, videoOf } from '../public/v5/features/script/versions.model.js';
 
 const DATA = JSON.parse(fs.readFileSync(new URL('./fixtures/v5-script-looks.json', import.meta.url), 'utf8')).data;
 const strip = (css) => css.replace(/\/\*[\s\S]*?\*\//g, '');
-const CSS = ['tokens', 'base', 'components', 'home', 'post', 'edit', 'script', 'line-edit'].map((f) => strip(fs.readFileSync(new URL(`../public/v5/css/${f}.css`, import.meta.url), 'utf8'))).join('\n');
+const CSS = ['tokens', 'base', 'components', 'home', 'post', 'edit', 'script', 'line-edit', 'script-tries'].map((f) => strip(fs.readFileSync(new URL(`../public/v5/css/${f}.css`, import.meta.url), 'utf8'))).join('\n');
 const SCRIPT = strip(fs.readFileSync(new URL('../public/v5/css/script.css', import.meta.url), 'utf8'));
 
 const classesOf = (markup) => new Set([...String(markup).matchAll(/class="([^"]*)"/g)].flatMap((m) => m[1].split(/\s+/)).filter(Boolean));
@@ -19,7 +20,12 @@ const screens = () => {
   const open = scriptView(ready, { menu: { lineId: ready.lines[1].lineId, active: 'screen' }, editLine: ready.lines[1].lineId, editText: 'x', editError: 'e', hookStep: 0, askStep: 'warn', planning: true, noteMessage: 'm', noteError: 'e', lineErrors: { [ready.lines[2].lineId]: 'x' }, hookMessage: 'm', hookError: 'e', askError: 'e', askBusy: true, undone: true }, { id: 'cnt_1' });
   const none = scriptView(fromLooks({ ...DATA, script: { state: 'none', error: null, jobId: null }, lines: [] }), { fixStep: 'warn', stateError: 'x' }, { id: 'cnt_1' });
   const phone = scriptView(fromLooks({ ...DATA, canWrite: false }), {}, { id: 'cnt_1' });
-  return [open, none, phone];
+  // the pile of earlier versions spread out, one old script open with its question
+  const versions = ['ver_fixture01', 'ver_1', 'ver_2'].map((id, i) => ({ id, version_no: 3 - i, created_by: ['owner', 'ai:x/y', 'system'][i], change_note: 'x', created_at: '2026-12-26T15:44:00.000Z' }));
+  const video = videoOf({ item: { state: 'scripted' }, versions, approvals: [{ version_id: 'ver_1', decision: 'approved' }, { version_id: 'ver_2', decision: 'rejected' }] });
+  const script = { id: 'ver_1', lines: [DATA.lines[0].narration, DATA.lines[1].narration.replace('Tasks', 'Actions'), 'Ek alag line thi yahan.'] };
+  const old = (over) => scriptView(fromLooks(DATA, { video }), { old: { ...OLD_QUIET, open: true, id: 'ver_1', script, message: 'm', error: 'e', toEdit: true, ...over } }, { id: 'cnt_1' });
+  return [open, none, phone, old({}), old({ step: 'warn', busy: 'back' }), old({ script: null, busy: 'look', error: '' })];
 };
 
 test('every class the Script views draw has a rule in the v5 styles (nothing is left unstyled)', () => {
@@ -31,6 +37,13 @@ test('every class the Script views draw has a rule in the v5 styles (nothing is 
 
 test('the page links script.css', () => {
   assert.match(fs.readFileSync(new URL('../public/v5/index.html', import.meta.url), 'utf8'), /<link rel="stylesheet" href="\/v5\/css\/script\.css">/);
+});
+
+test('every selector of script-tries.css starts with .script-page too', () => {
+  const body = strip(fs.readFileSync(new URL('../public/v5/css/script-tries.css', import.meta.url), 'utf8')).replace(/@media[^{]*\{/g, '');
+  const selectors = [...body.matchAll(/(^|[}\n])\s*([^{}@\n][^{}]*)\{/g)].flatMap((m) => m[2].split(',').map((s) => s.trim()).filter(Boolean));
+  assert.ok(selectors.length > 40, `found the rules (${selectors.length})`);
+  assert.deepEqual(selectors.filter((s) => !/^\.script-page\s/.test(s)), []);
 });
 
 test('the layout follows the approved mock', () => {

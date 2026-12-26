@@ -2,6 +2,7 @@
 // action modules (ctl.looks.js, ctl.hooks.js, ctl.ask.js) share. No DOM, no fetch: the calls, the load and the timers are handed in.
 import { fromLooks } from './script.data.js';
 import { plainError } from './script.api.js';
+import { OLD_QUIET } from './versions.model.js';
 
 /** Everything the views read from `ui` (script.view.js), with its quiet value. */
 export const DEFAULT_UI = Object.freeze({
@@ -11,6 +12,7 @@ export const DEFAULT_UI = Object.freeze({
   askText: '', askStep: 'edit', askBusy: false, askError: '',
   stateBusy: false, stateError: '', fixStep: null, stillWriting: false,
   editLine: null, editVersion: null, editText: '', editStep: 'edit', editBusy: false, editError: '', editMessage: '',
+  old: OLD_QUIET,
 });
 
 /** A CSS attribute selector for a focus hint; null when the value is not a plain id. */
@@ -28,7 +30,7 @@ export function createContext({ id, load, calls, redraw, timers, go, pollMs, max
     try {
       const got = await load();
       if (!ctx.alive) return false;
-      ctx.state = fromLooks(got.looks, { approved: got.approved, scheduled: got.scheduled });
+      ctx.state = fromLooks(got.looks, { approved: got.approved, scheduled: got.scheduled, video: got.video });
       ctx.loadError = '';
       ctx.draw();
       return true;

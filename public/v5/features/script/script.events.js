@@ -1,10 +1,11 @@
 // App v5 P1B (PR B5): what a click or a key on the Script screen means. The views mark each control with a data attribute
-// (data-tag, data-pick, data-hook, data-hk, data-ask, data-chip, data-undo, data-act); this maps them to controller calls.
+// (data-tag, data-pick, data-hook, data-hk, data-ask, data-chip, data-undo, data-act, data-old, data-old-look); this maps them to controller calls.
 // Pure: no DOM needed, so it runs under node --test. The route only finds the control (closest button) and calls these.
 import { isSubmitKey } from '../home/home.model.js';
 
 const FIX = new Set(['write', 'retry', 'reload']);
 const SIMPLE_ACT = Object.freeze({ plan: 'plan', ask: 'ask', next: 'next' });
+const OLD = Object.freeze({ toggle: 'oldToggle', all: 'oldAll', close: 'oldClose', back: 'oldAsk', confirm: 'oldConfirm', cancel: 'oldKeep' }); // Earlier versions
 const index = (value) => (/^\d{1,3}$/.test(String(value)) ? Number(value) : null);
 
 /** The action of a clicked control (`el.dataset` and `el.disabled`), or null when it means nothing here (a link goes by itself). */
@@ -24,15 +25,18 @@ export function clickAction(el) {
   if (d.ask === 'cancel') return { type: 'askCancel' };
   if (d.chip !== undefined) return index(d.chip) === null ? null : { type: 'chip', index: index(d.chip) };
   if (d.undo) return { type: 'undo', pickId: d.undo };
+  if (d.oldLook) return { type: 'oldLook', id: d.oldLook };
+  if (OLD[d.old]) return { type: OLD[d.old] };
   if (SIMPLE_ACT[d.act]) return { type: SIMPLE_ACT[d.act] };
   if (FIX.has(d.act)) return { type: 'fix', action: d.act };
   return null;
 }
 
-/** Which question is open: 'hook', 'ask' (a new script, from the box or the state panel), 'edit' (the words of a line), or null. */
+/** Which question is open: 'hook', 'ask' (a new script, from the box or the state panel), 'old' (bring a version back), 'edit' (the words of a line), or null. */
 export function askingOf(ui) {
   if ((ui.hookStep ?? null) !== null) return 'hook';
   if (ui.askStep === 'warn' || ui.fixStep === 'warn') return 'ask';
+  if (ui.old?.step === 'warn') return 'old';
   return (ui.editLine ?? null) !== null ? 'edit' : null;
 }
 
@@ -45,12 +49,12 @@ export function keyAction(ev, { menuOpen, asking = null }) {
     if (ev.key === 'Tab') return { type: 'closeMenu', prevent: false };
     return null;
   }
-  if (asking && ev.key === 'Escape') return { type: { hook: 'hookCancel', edit: 'editCancel' }[asking] ?? 'askCancel', prevent: true };
+  if (asking && ev.key === 'Escape') return { type: { hook: 'hookCancel', edit: 'editCancel', old: 'oldKeep' }[asking] ?? 'askCancel', prevent: true };
   if (ev.target?.id === 'ask-text' && isSubmitKey(ev)) return { type: 'ask', prevent: true };
   return null;
 }
 
-const FOCUS_ATTRS = Object.freeze([['tag', 'data-tag'], ['pick', 'data-pick'], ['hook', 'data-hook'], ['hk', 'data-hk'], ['ask', 'data-ask'], ['chip', 'data-chip'], ['undo', 'data-undo'], ['act', 'data-act'], ['hold', 'data-hold'], ['edit', 'data-edit'], ['le', 'data-le']]);
+const FOCUS_ATTRS = Object.freeze([['tag', 'data-tag'], ['pick', 'data-pick'], ['hook', 'data-hook'], ['hk', 'data-hk'], ['ask', 'data-ask'], ['chip', 'data-chip'], ['undo', 'data-undo'], ['act', 'data-act'], ['hold', 'data-hold'], ['edit', 'data-edit'], ['le', 'data-le'], ['oldLook', 'data-old-look'], ['old', 'data-old']]);
 const PLAIN = /^[\w-]{1,40}$/;
 
 /** A selector that finds this control again after the screen is drawn anew (so the focus stays), or null. */
@@ -79,6 +83,13 @@ export async function runAction(ctl, a) {
     case 'askCancel': return ctl.askCancel();
     case 'chip': return ctl.askChip(a.index);
     case 'undo': return ctl.undo(a.pickId);
+    case 'oldToggle': return ctl.oldToggle();
+    case 'oldAll': return ctl.oldAll();
+    case 'oldLook': return ctl.oldLook(a.id);
+    case 'oldClose': return ctl.oldClose();
+    case 'oldAsk': return ctl.oldAsk();
+    case 'oldKeep': return ctl.oldKeep();
+    case 'oldConfirm': return ctl.oldConfirm();
     case 'plan': return ctl.plan();
     case 'ask': return ctl.ask();
     case 'next': return ctl.next();

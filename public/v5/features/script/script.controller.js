@@ -8,8 +8,9 @@ import { looksActions } from './ctl.looks.js';
 import { hooksActions } from './ctl.hooks.js';
 import { askActions } from './ctl.ask.js';
 import { lineEditActions } from './ctl.line-edit.js';
+import { versionActions } from './ctl.versions.js';
 
-const isBusy = (u) => u.lineBusy !== null || u.hookBusy || u.askBusy || u.stateBusy || u.planning || u.noteBusy || u.editBusy;
+const isBusy = (u) => u.lineBusy !== null || u.hookBusy || u.askBusy || u.stateBusy || u.planning || u.noteBusy || u.editBusy || u.old.busy !== '';
 
 export function createScriptController(deps) {
   const ctx = createContext(deps);
@@ -17,6 +18,7 @@ export function createScriptController(deps) {
   const hooks = hooksActions(ctx);
   const asks = askActions(ctx, looks);
   const edits = lineEditActions(ctx);
+  const versions = versionActions(ctx);
 
   /** Undo has one button for every AI pick: the hook pick's id goes to the hook, the rest are look plans. */
   const undo = (pickId) => (pickId && pickId === ctx.state?.hookPick?.undoId ? hooks.undoHook(pickId) : looks.undoLooks(pickId));
@@ -77,6 +79,13 @@ export function createScriptController(deps) {
     saveEdit: edits.saveEdit,
     confirmEdit: edits.confirmEdit,
     cancelEdit: edits.cancelEdit,
+    oldToggle: versions.toggle,
+    oldAll: versions.showAll,
+    oldLook: versions.look,
+    oldClose: versions.close,
+    oldAsk: versions.ask,
+    oldKeep: versions.keep,
+    oldConfirm: versions.confirm,
     fix,
     next,
   });
