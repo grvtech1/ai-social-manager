@@ -191,7 +191,7 @@ function partOf(group, { clip, sounds, colours }) {
       startFrame,
       frames,
       inputs: inputsOf(hook, { startFrame, frames, change, sheet, behind, stop: stop && { ...stop, still: stop.at } }),
-    ...(of ? { behindId: of } : {}), // which of its effects goes behind him
+      ...(of ? { behindId: of } : {}), // which of its effects goes behind him
       scene: { ...scene, ...printed },
       moments: Math.max(...group.map((p) => p.moments)),
       sounds: sounds.filter((s) => ids.includes(s.id)).map(({ cue, frame, level, id }) => ({ cue, frame, level, ...(id === of ? { behind: true } : {}) })),
