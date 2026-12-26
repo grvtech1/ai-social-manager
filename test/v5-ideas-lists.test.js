@@ -45,6 +45,7 @@ test('Your own idea: a blank card with a title and one line, more points if he l
   const form = S(ownFormView({ values: { title: 'T1' } }));
   assert.match(form, /data-form="own"[\s\S]*name="title"[^>]*value="T1"[\s\S]*name="first"[\s\S]*name="points"/);
   assert.match(form, /The video ends with: Save this for later\./);
+  assert.match(form, /With only one line, the video is very short\./, 'said as advice');
   assert.match(form, /<details>[\s\S]*<summary[\s\S]*name="points"[\s\S]*<\/details>/, 'points are folded away');
   assert.doesNotMatch(form, /data-act="own-close"/);
   assert.match(S(ownFormView({ values: { points: 'a' } })), /<details open>/);

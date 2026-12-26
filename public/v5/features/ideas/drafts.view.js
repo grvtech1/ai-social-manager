@@ -14,6 +14,7 @@ export function ownFormView({ values = {}, problem = '', say = '', busy = false 
   return html`<form class="slip own" data-form="own" novalidate aria-labelledby="own-h"><h3 id="own-h">${D.ownHead}</h3>
 ${field('title', D.ownTitle, values.title, 100)}
 ${field('first', D.ownFirst, values.first, 120)}
+<p class="muted">${D.ownShort}</p>
 <details${more ? html` open` : ''}><summary data-focus="own:more">${D.ownMore}</summary>
 <label class="f"><span>${D.ownPoints}</span><textarea class="in" name="points" rows="4" data-focus="own:points">${values.points ?? ''}</textarea></label></details>
 <p class="muted">${fmt(D.ownEnd, { cta: D.cta })}</p>

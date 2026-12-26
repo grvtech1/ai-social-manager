@@ -21,6 +21,7 @@ import { laterView } from './later.view.js';
 import { toastView } from './today.view.js';
 import { createTodayTab } from './today.tab.js';
 import { createStorySheet } from './story.sheet.js';
+import { revealTab } from './strip.js';
 import { createDraftsTab } from './drafts.tab.js';
 import { createChannelsTab, createTrendingTab } from './radar.tab.js';
 import { createTopicsTab } from './topics.tab.js';
@@ -116,10 +117,13 @@ export async function mount(view) {
   function redraw() {
     if (alive && tab) keepCaret(document, paint);
   }
+  let tabStrip = null; // the strip last brought to the open tab: not again while it stands, or his own scrolling would be undone
   function paint() {
     const laterCount = data.topics ? board().later.length : 0;
     draw['id-head'](String(headView({ research: research(), say: headSay })));
     draw['id-tabs'](String(tabsView(at.view, { later: laterCount, drafts: data.drafts?.drafts?.length ?? 0 })));
+    const row = $('id-tabs').querySelector('.id-tabs-row');
+    if (row !== tabStrip) { tabStrip = row; revealTab(row); }
     draw['id-body'](String(tab.body()));
     placeExtra();
     tab.after?.($('id-body'));

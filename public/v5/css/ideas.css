@@ -211,8 +211,8 @@
 .id-list.id-drafts { max-width: 1180px; display: grid; gap: 28px; align-items: start; }
 .id-drafts > div { min-width: 0; }
 @media (min-width: 1000px) { .id-list.id-drafts { grid-template-columns: minmax(0, 1fr) minmax(300px, 400px); } }
-.id-drafts .own { margin-top: 0; max-width: 560px; border-top: 3px double var(--red); rotate: .35deg;
-  background: var(--card) repeating-linear-gradient(to bottom, transparent 0 31px, var(--line) 31px 32px); }
+.id-drafts .own { margin-top: 0; max-width: 560px; border-top: 3px double var(--red); rotate: .35deg; }
+.id-drafts .own h3 { justify-self: stretch; padding-bottom: 6px; border-bottom: 2px solid var(--red); } /* an index card's one red line, above the words */
 .own summary { min-height: var(--ctl); display: flex; align-items: center; font-weight: 700; cursor: pointer; }
 .own details, .own details .f { justify-self: stretch; }
 

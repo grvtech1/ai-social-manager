@@ -176,6 +176,7 @@ export const IDEAS = Object.freeze({
     ownTitle: 'Title',
     ownFirst: 'One line (said at the start of the video)',
     ownPoints: 'Points, one on each line',
+    ownShort: 'With only one line, the video is very short. Add a few points to make it longer.',
     ownMore: 'Add more points (you can leave this empty)',
     ownEnd: 'The video ends with: {cta}',
     ownSave: 'Add this idea',
