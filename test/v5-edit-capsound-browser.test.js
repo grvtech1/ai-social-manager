@@ -154,9 +154,13 @@ test('captions and sound on the Edit screen', { skip, timeout: 870_000 }, async 
     const at = await evalJs(`(() => { const w = [...document.querySelectorAll('.ln[data-line="${LINE}"] [data-w]')].at(-1); return Number(w.dataset.w); })()`);
     const time = FILLED[at].end - 0.05;
     await evalJs(`document.querySelector('#e-video').currentTime = ${time}`);
-    await saysIn('#e-cap', '3.5 lakh');
+    await wait(`[...document.querySelectorAll('#e-cap text[fill="none"]')].map((e) => e.textContent).join(' ').includes('3.5 lakh')`);
     assert.equal(await textOf(page, '#e-capsay'), 'Captions: close to the final look');
     await shot('fix-saved-1440');
+    assert.equal(await count(page, '#e-cap text[fill="none"]'), 2, 'on two lines, as in the video');
+    await evalJs(`document.activeElement.blur()`);
+    await click(page, '#e-cap .capst-cue'); // its middle is the gap between the two lines
+    await wait(`document.activeElement?.id === 'e-cap-text'`);
     await click(page, '#e-cap-back');
     await gone('.capslip');
     assert.equal(await evalJs(`document.querySelector('#e-cap-text').value`), said);

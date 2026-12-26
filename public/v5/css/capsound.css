@@ -34,7 +34,7 @@
 
 /* ---- the caption over the player ---- */
 .capst { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 1; pointer-events: none; }
-.capst-cue { pointer-events: all; cursor: pointer; }
+.capst-cue { pointer-events: all; pointer-events: bounding-box; cursor: pointer; } /* the gap between its two lines is the caption too */
 .capst text, .cap-print text { font-kerning: none; } /* the video sets letter after letter */
 .capst-say { margin: 4px 0 0; font-size: var(--fs-min); color: var(--ink2); }
 .capst-say:empty { display: none; }
