@@ -219,7 +219,7 @@
   .epv.big .pzoom { cursor: zoom-out; }
   .epv.big .vbar { width: 100%; }
   .epv .phone.empty { width: auto; max-width: none; grid-column: 1 / -1; }
-  .epv .vbar { margin-top: 0; }
+  .epv .vbar { margin-top: 0; padding-right: 10px; }
   .edoc { order: 2; }
   .eside { order: 3; }
   .tx .ln { scroll-margin-top: 190px; }
