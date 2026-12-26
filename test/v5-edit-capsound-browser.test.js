@@ -235,7 +235,26 @@ test('captions and sound on the Edit screen', { skip, timeout: 870_000 }, async 
     await holds('Typed then cut');
     await click(page, '#e-cap-back');
     await gone('.capslip');
-    await click(page, '[data-dock="close"]');
+    // with a finger the press is over before the field is left
+    const tap = async (selector) => {
+      const r = await rectOf(page, selector);
+      await page.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: r.x + r.w / 2, y: r.y + r.h / 2 }] });
+      await sleep(100);
+      await page.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    };
+    await page.send('Emulation.setTouchEmulationEnabled', { enabled: true });
+    try {
+      await open(390);
+      await click(page, `[data-goline="${LINE}"]`);
+      await has('#e-cap-text');
+      await rewriteField('Typed on the phone');
+      await tap('#e-cap-hide');
+      await saysIn('.capslip', 'No caption');
+      await tap('#e-cap-hide');
+      await holds('Typed on the phone');
+      await tap('#e-cap-back');
+      await gone('.capslip');
+    } finally { await page.send('Emulation.setTouchEmulationEnabled', { enabled: false }); }
   });
 
   await t.test('1440: a look and a size show on the player at once; the panel by keyboard: Enter opens, Escape closes and the focus is back on the slip', async () => {
@@ -440,7 +459,13 @@ test('captions and sound on the Edit screen', { skip, timeout: 870_000 }, async 
 
   await t.test('one short section as it is rendered: his typed caption is in the picture, the sentence he hid has none, the chosen tune is in the sound', async () => {
     await open(1440, seed.nextId);
+    await click(page, '[data-goline="0"]');
+    await wait(`document.querySelector('#e-cap-text')?.value === 'Seeds sleep in shells.'`);
+    await rewriteField('Seeds sleep in 2 shells'); // no full stop: the sentence after the hidden one must not join it
+    await key('Enter', 'Enter', 13);
+    await saysIn('.ln[data-line="0"] .capslip', '2');
     await click(page, '[data-goline="1"]');
+    await wait(`document.querySelector('#e-cap-text')?.value === 'Water wakes them up.'`);
     await click(page, '#e-cap-hide');
     await has('.ln[data-line="1"] .capslip.is-hide');
     await click(page, '[data-goline="2"]');
