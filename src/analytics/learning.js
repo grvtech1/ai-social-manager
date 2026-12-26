@@ -280,12 +280,13 @@ const platformName = (platform) => PLATFORM_NAMES[platform] ?? platform;
 function seriesOf(group) {
   const [platform, ...rest] = group.split(' · ');
   const series = rest.join(' · ');
-  return { platform: platformName(platform), series: series === '—' ? 'videos with no series' : series };
+  const named = series !== '—';
+  return { platform: platformName(platform), series: named ? series : 'videos with no series', named };
 }
 
 function watchedLine({ group, n, median: share }, how) {
   const { platform, series } = seriesOf(group);
-  return `On ${platform}, ${series} kept people watching ${how}: ${Math.round(share) || 'less than 1'} of 100 on average, ${n} posts, after 3 days.`;
+  return `On ${platform}, people watched ${how} of ${series}: ${Math.round(share) || 'less than 1'}% of the video on average, ${n} posts, after 3 days.`;
 }
 
 export function weeklyReport(db, settings, now = new Date()) {
@@ -308,12 +309,13 @@ export function weeklyReport(db, settings, now = new Date()) {
   const actions = [];
   let strength = 'insufficient';
   if (!withData.length) {
-    working.push('No video posted this week has numbers yet, so this report cannot say what worked. It only covers what was made and what went wrong.');
+    working.push('No video posted this week has numbers from after 3 days yet, so this report cannot say what worked. It only covers what was made and what went wrong.');
   } else if (bigSeries.length >= 2) {
     strength = 'weak';
-    working.push(watchedLine(bigSeries[0], 'longest'));
-    improve.push(watchedLine(bigSeries.at(-1), 'least'));
-    actions.push(`Make one more ${seriesOf(bigSeries[0].group).series} video next week and look again: ${bigSeries[0].n} posts are a hint, not a rule.`);
+    working.push(watchedLine(bigSeries[0], 'the most'));
+    improve.push(watchedLine(bigSeries.at(-1), 'the least'));
+    const best = seriesOf(bigSeries[0].group);
+    if (best.named) actions.push(`Make one more ${best.series} video next week and look again: ${bigSeries[0].n} posts are a hint, not a rule.`);
   } else {
     const counted = withData.length === 1 ? '1 post has' : `${withData.length} posts have`;
     working.push(`${counted} numbers so far. That is not enough to compare: two kinds need at least 3 posts each with watch time.`);

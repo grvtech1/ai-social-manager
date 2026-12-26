@@ -31,8 +31,8 @@ test('the report compares in simple words and never ranks a post that has no wat
     post(db, 'AI in Under a Minute', 'views', 40, 'facebook'); // views, no watch time
   }
   const body = report(db);
-  assert.match(body, /^- On YouTube, AI in Under a Minute kept people watching longest: 70 of 100 on average, 3 posts, after 3 days\.$/m);
-  assert.match(body, /^- On YouTube, Prompt Fix kept people watching least: 35 of 100 on average, 3 posts, after 3 days\.$/m);
+  assert.match(body, /^- On YouTube, people watched the most of AI in Under a Minute: 70% of the video on average, 3 posts, after 3 days\.$/m);
+  assert.match(body, /^- On YouTube, people watched the least of Prompt Fix: 35% of the video on average, 3 posts, after 3 days\.$/m);
   assert.match(body, /^1\. Make one more AI in Under a Minute video next week and look again: 3 posts are a hint, not a rule\.$/m);
   assert.match(body, /^How sure this is: \*\*a little\*\*\. These are hints, so try them again before you rely on them\.$/m);
   assert.doesNotMatch(body, /Tool Tip|On Facebook|0\.0%|avg|median|re-test|Evidence strength|youtube ·/);
@@ -42,7 +42,7 @@ test('with little or nothing to go on, the report says so in simple words', () =
   const db = freshDb('report-words-empty');
   const empty = report(db);
   assert.match(empty, /^How sure this is: \*\*not enough yet\*\*\. Do not change your plan because of this week alone\.$/m);
-  assert.match(empty, /No video posted this week has numbers yet/);
+  assert.match(empty, /No video posted this week has numbers from after 3 days yet/);
   assert.match(empty, /Nothing stands out yet\./);
   assert.match(empty, /No account is connected/);
   assert.match(empty, /Money spent: \$0\.000 today/);
@@ -50,4 +50,15 @@ test('with little or nothing to go on, the report says so in simple words', () =
   assert.match(report(db), /^- 1 post has numbers so far\. That is not enough to compare: two kinds need at least 3 posts each with watch time\.$/m);
   db.run("INSERT INTO accounts (platform, status) VALUES ('youtube', 'disconnected')");
   assert.match(report(db), /^- YouTube: not connected$/m);
+});
+
+test('videos with no series can be the most watched, but the report does not ask for "one more" of them', () => {
+  const db = freshDb('report-words-no-series');
+  for (let i = 0; i < 3; i += 1) {
+    post(db, null, 'averageViewPercentage', 80);
+    post(db, 'Prompt Fix', 'averageViewPercentage', 35);
+  }
+  const body = report(db);
+  assert.match(body, /people watched the most of videos with no series: 80% of the video/);
+  assert.doesNotMatch(body, /Make one more/);
 });
