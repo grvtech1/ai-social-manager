@@ -116,3 +116,19 @@ test('a caption in a later point lands where the cut moved it on the new clock',
   assert.deepEqual(item.oldRange, { from: 20, to: 21 });
   assert.deepEqual(item.newRange, { from: 16, to: 17 });
 });
+
+test('a sentence that shows other words, or no caption, is a change with the words before and after', () => {
+  const before = baseProject();
+  const line = before.package.takePlan.lines.find((l) => l.status === 'kept');
+  const send = (project, command) => afterCommands(project, [{ type: 'caption.line', lineId: line.id, ...command }]);
+  const typed = send(before, { text: 'Seeds need 3.5 L water to grow.' });
+  const [item, ...rest] = diffProjects(before, typed, ctxWithCues());
+  assert.deepEqual(rest, []);
+  assert.deepEqual([item.kind, item.labelKey, item.command, item.sceneId, item.checkAgainstVoice], ['captions_text', 'diff.captions.text', 'caption.line', line.sceneId, true]);
+  assert.deepEqual([item.before, item.after], [{ text: line.text }, { text: 'Seeds need 3.5 L water to grow.' }]);
+  assert.deepEqual(item.words.filter((w) => w.op !== 'same'), [{ op: 'added', text: '3.5' }, { op: 'added', text: 'L' }]);
+  const [hidden] = diffProjects(typed, send(typed, { hide: true }), ctxWithCues());
+  assert.deepEqual([hidden.before.text, hidden.after, hidden.checkAgainstVoice], ['Seeds need 3.5 L water to grow.', null, false]);
+  const [back] = diffProjects(typed, send(typed, { text: null }), ctxWithCues());
+  assert.deepEqual([back.after, back.checkAgainstVoice], [{ text: line.text }, false], 'the words he says need no check');
+});
