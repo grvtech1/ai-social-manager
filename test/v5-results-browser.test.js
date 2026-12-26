@@ -113,7 +113,12 @@ async function fromHome(b, server, width) {
 
 async function checkLayout(b, width, summary) {
   const { js } = b;
-  assert.ok(await js('document.querySelector("[data-lead]").getBoundingClientRect().bottom < innerHeight'), 'the answer is on the first screen');
+  // Posts that wait for their numbers lie on top of the page. On a wide screen the answer is still in sight under that slip; a phone shows
+  // the slip first, with its first box, and the answer follows.
+  await b.wait('!!document.querySelector("#res-due .res-due-sheet")');
+  const inSight = selector => js(`document.querySelector("${selector}").getBoundingClientRect().bottom < innerHeight`);
+  if (width < 600) assert.ok(await inSight('#res-due .res-due-row input'), 'the first box to type in is on the first screen');
+  else assert.ok(await inSight('[data-lead]'), 'the answer is on the first screen');
   assert.equal(await js('document.querySelector(".res-more").open'), false);
   await js('document.querySelector(".res-more").open = true');
   const cards = await js('[...document.querySelectorAll(".res-card")].map(e => [e.checkVisibility(), e.offsetTop, e.querySelectorAll(".res-card-row").length])');

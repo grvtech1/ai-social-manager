@@ -56,7 +56,7 @@ const sources = traffic => html`<h4>${T.traffic}</h4>${traffic.length
 export function whereView(state) {
   const content = state.status === 'loading' ? html`<p class="res-note" role="status">${T.loading}</p>`
     : state.status === 'failed' ? html`<p class="res-err" role="alert">${T.failed}</p><button type="button" class="btn" data-where-retry>${R.retry}</button>`
-      : html`${state.line ? curveBlock(state) : noLine(state)}${sources(state.traffic)}`;
+      : html`<div class="res-where-main">${state.line ? curveBlock(state) : noLine(state)}</div><div class="res-where-side">${sources(state.traffic)}</div>`;
   return html`<div class="res-where" role="region" aria-label="${T.button}">
     <div class="res-where-head"><h3 tabindex="-1" data-where-title>${T.button}</h3><button type="button" class="btn sm" data-where-close>${T.close}</button></div>
     ${content}</div>`;

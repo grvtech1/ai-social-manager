@@ -52,9 +52,14 @@
 }
 .res-where-slot:empty { display: none; }
 .res-where { display: grid; justify-items: start; gap: 12px; margin: 4px 0 12px; padding: var(--inset); background: var(--cream); border: 1px solid var(--line); border-radius: var(--r); }
+.res-where-main, .res-where-side { display: grid; justify-items: start; align-content: start; gap: 12px; width: 100%; min-width: 0; }
 .res-where-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; width: 100%; }
 .res-where h3 { font-size: 20px; font-weight: 900; letter-spacing: -.02em; }
 .res-where h4 { margin-top: 6px; font-size: var(--fs-body); }
+@media (min-width: 1100px) {
+  .res-where { grid-template-columns: minmax(0, 700px) minmax(0, 1fr); column-gap: 28px; }
+  .res-where-head { grid-column: 1 / -1; }
+}
 .res-graph { display: grid; grid-template-columns: 30px minmax(0, 1fr); gap: 6px 8px; width: 100%; max-width: 820px; padding: 14px 22px 10px 10px; background: var(--card); box-shadow: var(--sh-flat); }
 .res-graph figcaption { grid-column: 1 / -1; font-size: var(--fs-help); font-weight: 700; color: var(--muted); }
 .res-graph svg { overflow: visible; }
