@@ -71,7 +71,7 @@ export const LEARN = Object.freeze({
     count: '{n} videos',
     countOne: '1 video',
     above: 'These are the videos shown above.',
-    none: 'There are no watching numbers to sort yet.',
+    none: 'The videos are sorted here when at least {min} have watching numbers.',
   }),
 
   speak: Object.freeze({
@@ -112,7 +112,7 @@ export const LEARN = Object.freeze({
       hook_style: 'Which first line keeps more people: what the viewer gets, or a surprising fact?',
     }),
     have: '{side}: {n}',
-    counted: '{platform}: videos counted. {sides}.',
+    counted: 'Counted on {platform}. {sides}.',
     needOne: '1 more video is needed on the side with fewer.',
     needMany: '{n} more videos are needed on the side with fewer.',
     needStart: 'No video is counted yet. {n} are needed on each side.',
@@ -135,6 +135,7 @@ export const LEARN = Object.freeze({
     suggested: 'Suggested, not in use',
     off: 'Turned off',
     expired: 'Old suggestions',
+    moreSuggested: 'More suggestions',
     none: 'No rules yet. They are suggested from your notes on videos and from your numbers.',
     noneOn: 'No rule is in use.',
     seed: 'Show the starter list of rules',
@@ -235,8 +236,8 @@ export const LEARN = Object.freeze({
     down: 'Series "{name}" is picked less often ({n} posts).',
     noSeries: 'No series is picked more or less often yet.',
     basis: 'Worked out {age} from {n} posts.',
-    again: 'Work it out again',
-    done: 'Worked out again.',
+    again: 'Work it out now',
+    done: 'Worked out from the numbers in the app.',
   }),
 
   outside: Object.freeze({

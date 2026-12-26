@@ -38,7 +38,7 @@ const VIDEOS = [
 ];
 
 async function seed(db) {
-  const settings = settingsFor(db);
+  const settings = settingsFor(db, { production: { durationMaxSeconds: 60 } });
   const ids = [];
   for (const [i, v] of VIDEOS.entries()) {
     const item = createContentItem(db, { title: v.title, series: 'ai-in-30', pillar: 'tutorial' });
@@ -127,6 +127,7 @@ test('What the app learned: the answer, the presses that write, the file looked 
   assert.match(await textOf(page, '[data-part=rules]'), new RegExp(`changes the setting "Longest video, in seconds" from ${before} to 88\\.`));
   await press('[data-act="rule-on"][data-id="length.max_88"]');
   await said('Turned on.');
+  await shot('learned-rule-on-1440');
   await page.wait('!!document.querySelector(\'[data-act="rule-off"][data-id="length.max_88"]\')');
   assert.equal(longest(), 88);
   await press('[data-act="rule-off"][data-id="length.max_88"]');
@@ -144,7 +145,7 @@ test('What the app learned: the answer, the presses that write, the file looked 
   assert.equal(running(), 0);
 
   // 4. A post made outside the app: the day is asked for; followed, numbers typed, then dropped after one question.
-  await page.evalJs('document.querySelector(\'[data-form="follow"] [name="url"]\').value = "https://www.instagram.com/reel/MadeUp123/"');
+  await page.evalJs('document.querySelector(\'[data-form="follow"] [name="url"]\').value = "https://www.instagram.com/reel/MadeUp123/"; document.querySelector(\'[data-form="follow"] [name="platform"]\').value = "instagram"');
   await press('[data-form="follow"] button[type="submit"]');
   await page.wait('document.querySelector("[data-problem]").textContent.includes("day")');
   await page.evalJs(`document.querySelector('[data-form="follow"] [name="day"]').value = ${JSON.stringify(daysAgo(6).slice(0, 10))}; document.querySelector('[data-form="follow"] [name="title"]').value = "A post from my phone"`);

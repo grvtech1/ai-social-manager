@@ -19,6 +19,7 @@ test('no posts at all: it says so and how many videos are needed', () => {
   assert.equal(lead.enough, false);
   assert.match(lead.sentence, /No video has been posted from the app yet/);
   assert.match(lead.sentence, /3 videos with watching numbers are needed/);
+  assert.match(String(whyView(model([video('opening')]))), /sorted here when at least 3 have watching numbers/);
   assert.deepEqual(groups, []);
 });
 

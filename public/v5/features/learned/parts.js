@@ -8,9 +8,16 @@ export const why = (err) => [err?.message ?? String(err), err?.hint].filter(Bool
 
 /** A part of the page that reads for itself: read() loads and draws, draw() draws what it holds. */
 export function createPart(page, name, { load, view }) {
-  const redraw = createRedraw(page.slot(name), document);
+  const slot = page.slot(name);
+  const redraw = createRedraw(slot, document);
   let data;
-  const draw = () => { if (data !== undefined && page.live()) redraw(String(view(data))); };
+  // A fold he opened stays open through a redraw.
+  const draw = () => {
+    if (data === undefined || !page.live()) return;
+    const open = [...slot.querySelectorAll('details[data-fold][open]')].map((fold) => fold.dataset.fold);
+    if (!redraw(String(view(data)))) return;
+    for (const fold of slot.querySelectorAll('details[data-fold]')) if (open.includes(fold.dataset.fold)) fold.open = true;
+  };
   async function read() {
     try {
       const next = await load();

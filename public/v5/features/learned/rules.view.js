@@ -6,6 +6,7 @@ import { stamp } from './why.view.js';
 
 const T = L.rules;
 const SHOWN_WEEKS = 4;
+const SHOWN_SUGGESTED = 3;
 
 const press = (act, key, label, main = false) => html`<button type="button" class="${main ? 'btn k' : 'btn'}" data-act="${act}" data-id="${key}" data-focus="${act}-${key}">${label}<span class="sr">: ${T.text[key] ?? key}</span></button>`;
 
@@ -30,7 +31,8 @@ export function rulesView(m) {
   return html`<h2>${T.heading}</h2><p class="learn-note">${T.note}</p>
     ${m.total ? html`
       <h3 class="learn-sub">${T.on}</h3>${m.on.length ? list(m.on) : html`<p>${T.noneOn}</p>`}
-      ${m.suggested.length ? html`<h3 class="learn-sub">${T.suggested}</h3>${list(m.suggested)}` : ''}
+      ${m.suggested.length ? html`<h3 class="learn-sub">${T.suggested}</h3>${list(m.suggested.slice(0, SHOWN_SUGGESTED))}
+        ${fold('more', T.moreSuggested, m.suggested.slice(SHOWN_SUGGESTED))}` : ''}
       ${fold('off', T.off, m.off)}${fold('expired', T.expired, m.expired)}` : html`<p>${T.none}</p>`}
     ${m.canSeed ? html`<p class="learn-note">${T.seedNote}</p><button type="button" class="btn" data-act="rule-seed" data-focus="rule-seed">${T.seed}</button>` : ''}`;
 }

@@ -14,7 +14,7 @@ test('how many videos are still needed is counted from the weaker side, at least
   const rows = [row('e1', 'presenter', { instagram: { arms: arms('chehra', 2, 'ai_awaaz', 7), verdict: { label: 'insufficient' } } })];
   const [t] = triesModel(rows, [{ id: 'e1', rules: [], next: null }]);
   assert.equal(t.platforms[0].state, '3 more videos are needed on the side with fewer.');
-  assert.equal(t.platforms[0].counted, 'Instagram: videos counted. Your face: 2, AI voice: 7.');
+  assert.equal(t.platforms[0].counted, 'Counted on Instagram. Your face: 2, AI voice: 7.');
   assert.equal(t.stamp, 'early');
   const page = String(triesView([t]));
   assert.doesNotMatch(page, /Chehra|awaaz|chehra/);

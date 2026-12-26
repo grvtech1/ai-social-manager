@@ -36,6 +36,7 @@ function item(rule, now) {
   return {
     key: rule.key, status: rule.status,
     text: own(T.text, rule.key) ?? rule.text,
+    changes: Boolean(rule.change),
     from: source(rule),
     // a rule that changes a setting says the values; the others say what they do
     effect: changeText(rule) || (own(T.effect, rule.kind) ?? ''),
@@ -49,7 +50,8 @@ export function rulesModel(data, { now = Date.now() } = {}) {
   const have = new Set((data.rules ?? []).map((r) => r.key));
   return {
     total: rules.length,
-    on: of('confirmed'), suggested: of('candidate'), off: of('refuted'), expired: of('expired'),
+    on: of('confirmed'), off: of('refuted'), expired: of('expired'),
+    suggested: [...of('candidate')].sort((a, b) => Number(b.changes) - Number(a.changes)),
     canSeed: (data.catalogue ?? []).some((r) => r.seed && !have.has(r.key)),
   };
 }

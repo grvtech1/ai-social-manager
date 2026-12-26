@@ -73,7 +73,7 @@ export function whyModel(why, { now = Date.now(), covers = null } = {}) {
       items: judged.map((v) => videoItem(v, { covers, now })),
       viewsOnly: count('early'), noNumbers: count('none'),
     };
-  return { lead, groups: enough ? groups : [] };
+  return { lead, min, groups: enough ? groups : [] };
 }
 
 function speakerColumn(kind, row, min, own) {
@@ -81,7 +81,7 @@ function speakerColumn(kind, row, min, own) {
   const cell = (x, unit, platform, key) => {
     if (!Number.isFinite(x)) return { text: L.speak.none, from: '' };
     const n = own.filter((v) => Number.isFinite(v.platforms?.[platform]?.[key])).length;
-    return { text: fill(unit, { n: num(Math.round(x * 10) / 10) }), from: n >= min ? '' : n === 1 ? L.speak.fromOne : fill(L.speak.from, { n }) };
+    return { text: fill(unit, { n: num(Math.round(x * 10) / 10) }), from: n >= min || n === (row?.videos ?? 0) ? '' : n === 1 ? L.speak.fromOne : fill(L.speak.from, { n }) };
   };
   return {
     kind, label: L.speak.kind[kind] ?? kind, videos: row?.videos ?? 0, early: (row?.videos ?? 0) < min,

@@ -81,3 +81,11 @@ test('what the results steer: the preferred first line, the series moved, and ho
   assert.equal(m.basis, 'Worked out 7 days ago from 12 posts.');
   assert.match(String(steerView(steerModel(null))), /Nothing yet/);
 });
+
+test('a suggestion that changes a setting comes first; past three the rest are folded', () => {
+  const list = ['broll.literal', 'cuts.clean', 'hook.face', 'hook.short'].map((key) => rule(key, 'candidate'));
+  list.push(rule('length.max_88', 'candidate', { kind: 'setting', change: { path: 'production.durationMaxSeconds', from: 60, to: 88 } }));
+  const m = rulesModel({ rules: list }, { now: NOW });
+  assert.equal(m.suggested[0].key, 'length.max_88');
+  assert.match(String(rulesView(m)), /More suggestions \(2\)/);
+});

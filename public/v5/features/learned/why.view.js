@@ -45,8 +45,8 @@ export function leadView({ lead }) {
 const groupCount = (n) => (n === 1 ? L.why.countOne : fill(L.why.count, { n }));
 
 /** The other groups, biggest first. The lead's own videos are not listed twice. */
-export function whyView({ lead, groups }) {
-  const body = !groups.length ? html`<p>${L.why.none}</p>` : html`<p class="learn-note">${L.why.note}</p>
+export function whyView({ lead, groups, min }) {
+  const body = !groups.length ? html`<p>${fill(L.why.none, { min })}</p>` : html`<p class="learn-note">${L.why.note}</p>
     ${groups.map((group) => html`<div class="learn-entry">
       <h3>${L.why.group[group.key]} <small>${groupCount(group.items.length)}</small></h3>
       ${group.key === lead.key ? html`<p class="learn-note">${L.why.above}</p>`
