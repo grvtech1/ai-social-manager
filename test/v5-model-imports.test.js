@@ -9,7 +9,9 @@ const root = path.resolve(import.meta.dirname, '../public');
 // UI3 Settings: the Settings screen draws the older screens' field lists (voice, brand, rules and AI) and uses their edit store and save patch (pure, no DOM).
 // UI3 step 9 Picture posts: the state words, file and link rules, and the publish words of the older Posts screen (pure at import, no DOM).
 // UI3 Record: the reading lines and text sizes are the older Record screen's own rules (pure, no imports, no DOM).
-const allowed = ['videos/review-counts.js', 'stats/best-of.js', 'videos/approve.model.js', 'videos/qc-accept.model.js', 'settings/settings-b.fields.js', 'settings/settings-b.logic.js', 'settings/ai.model.js', 'settings/settings-a.plain.js', 'settings/system.model.js', 'record/record.model.js', 'posts/posts.api.js', 'posts/publish-words.js'].map(f => 'v2/features/' + f);
+const allowed = ['videos/review-counts.js', 'stats/best-of.js', 'videos/approve.model.js', 'videos/qc-accept.model.js', 'settings/settings-b.fields.js', 'settings/settings-b.logic.js', 'settings/ai.model.js', 'settings/settings-a.plain.js', 'settings/system.model.js', 'record/record.model.js', 'posts/posts.api.js', 'posts/publish-words.js',
+  // UI3 Ideas: the older screen's queue order, drop reasons, Undo window and Later list (pure, no DOM; the Later list is shared with that screen).
+  'ideas/ideas.model.js', 'ideas/ideas.later.js'].map(f => 'v2/features/' + f);
 // A quoted word ('import' is also a job type) is not a statement, so a quote right before it does not count.
 const imports = /(?<!['"])\b(?:import\s*(?:\(\s*)?|from\s*)['"]([^'"]+)['"]/g;
 

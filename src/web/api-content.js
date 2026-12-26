@@ -39,6 +39,7 @@ import { noteRecordingNotStarted, queueUploadChain, routeRecording, routesThroug
 import { STUDIO_GRADE_NAMES } from '../content/package-schema.js';
 import { transition } from '../content/states.js';
 import { exportPackage } from '../publishing/export.js';
+import { STRONG } from '../../public/v5/features/ideas/score.model.js';
 import { reschedule } from '../publishing/publisher.js';
 import { enqueue } from '../jobs/queue.js';
 import { probe } from '../media/ffmpeg.js';
@@ -119,6 +120,25 @@ function checkCutout(file, face) {
 
 const decodeTopic = (t) => ({ ...t, breakdown: parseJson(t.score_breakdown_json, {}), demand: parseJson(t.demand_json, {}), evidenceIds: parseJson(t.evidence_ids_json, []) });
 
+/** The stories that are Strong and still open, by the Ideas screen's own rules (in date, on his subjects, the lane worked out on read when
+ * none is stored): for the link on Home. What he kept for Later is only known in his browser, so Home takes it off there. */
+export function strongIds(db, now = new Date()) {
+  const rows = db.all(
+    `SELECT id, title, evidence_ids_json, json_extract(demand_json, '$.fit.lane') AS lane FROM topics
+      WHERE status = 'candidate' AND score >= ? AND (expires_at IS NULL OR expires_at > ?) ORDER BY score DESC LIMIT 200`,
+    STRONG, now.toISOString()
+  );
+  const laneOf = (t) => {
+    if (t.lane) return t.lane;
+    const first = parseJson(t.evidence_ids_json, [])[0];
+    const publisher = first ? db.get('SELECT publisher FROM evidence WHERE id = ?', first)?.publisher : '';
+    return channelFit({ title: t.title, summary: '', publisher: publisher ?? '' }).lane;
+  };
+  return rows.filter((t) => laneOf(t) !== 'off').map((t) => t.id);
+}
+
+export const strongCount = (db, now = new Date()) => strongIds(db, now).length;
+
 function withUrls(detail) {
   const r = detail.render;
   const dataDir = paths.data;
@@ -187,6 +207,10 @@ export function registerContent(router, ctx) {
   });
 
   // ---- topics ----
+  router.get('/api/topics/strong', (req, res) => {
+    const ids = strongIds(db);
+    ok(res, { strong: ids.length, ids });
+  });
   router.get('/api/topics', (req, res, p, url) => {
     const status = url.searchParams.get('status') || 'candidate';
     const showAll = url.searchParams.get('all') === '1';

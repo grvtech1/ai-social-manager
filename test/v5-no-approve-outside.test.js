@@ -20,11 +20,16 @@ test('only features/approve/ names the approve endpoint or calls an approve func
   // The picture plan has its own approval (it starts making the video, never posting). This one call in this one file is allowed, nothing else in it.
   const PLAN = 'features/plan/plan.api.js';
   const planCall = "api('POST', `/api/content/${enc(id)}/storyboard/approve`, { versionId })";
+  // An idea draft the app wrote has its own yes (it only joins his idea list, nothing is made or posted). The one call, in this one file.
+  const DRAFT = 'features/ideas/ideas.api.js';
+  const draftCall = "api('POST', `/api/ideas/drafts/${enc(id)}/approve`)";
+  const OWN = new Map([[PLAN, planCall], [DRAFT, draftCall]]);
   const source = (f) => {
     const src = noImports(noComments(fs.readFileSync(f, 'utf8')));
-    if (rel(f) !== PLAN) return src;
-    assert.ok(src.includes(planCall), planCall);
-    return src.replace(planCall, '');
+    const own = OWN.get(rel(f));
+    if (!own) return src;
+    assert.ok(src.includes(own), own);
+    return src.replace(own, '');
   };
   const hits = files(V5).filter((f) => !rel(f).startsWith('features/approve/')).filter((f) => calls.test(source(f)));
   assert.deepEqual(hits.map(rel), []);
