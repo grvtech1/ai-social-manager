@@ -43,12 +43,13 @@ function subjectHtml(subject) {
   return '';
 }
 
-/** The facts next to one result: JSON, time, the app's own checks (and "fact pack se bahar" for a news script). */
-function factsHtml(e) {
+/** The facts next to one result: JSON, time, the app's own checks (for a news script what is outside its fact pack; for one line the figures, names and "not" it changed, in words). */
+function factsHtml(e, task) {
   if (e.outcome === 'busy') return html`<li>busy / unavailable (not counted)</li>`;
   if (e.outcome !== 'ok') return html`<li>Fail: ${e.error ?? 'nothing produced'}</li><li>Time: ${secs(e.ms)}</li>`;
   return html`<li>${JSON_TEXT[e.jsonStatus] ?? 'JSON: —'}</li><li>Time: ${secs(e.ms)}</li>
-    <li>Checks: ${e.findings ?? 0} finding${e.findings === 1 ? '' : 's'}${Number.isFinite(e.factProblems) ? html` · outside fact pack: ${e.factProblems}` : ''}</li>`;
+    <li>Checks: ${e.findings ?? 0} finding${e.findings === 1 ? '' : 's'}${Number.isFinite(e.factProblems) && task !== 'scene' ? html` · outside fact pack: ${e.factProblems}` : ''}</li>
+    ${task === 'scene' ? (e.checks ?? []).slice(0, e.factProblems ?? 0).map((c) => html`<li><strong>${c}</strong></li>`) : ''}`;
 }
 
 /** A result's own content: a script / idea (title, hooks, lines), a scene (its new line, what is on screen) or a reply. */
@@ -73,7 +74,7 @@ export function resultCardHtml(e, { decided = false, picked = false, task = 'scr
   const p = e.outcome === 'ok' ? e.preview : null;
   return html`<div class="card compare-card${picked ? ' picked' : ''}">
     <div class="spread"><h3>${e.label}${decided && e.providerLabel ? html` <span class="compare-who">= ${e.providerLabel} · <code>${e.model ?? ''}</code></span>` : ''}</h3>${picked ? html`<span class="badge good">your pick</span>` : ''}</div>
-    <ul class="compare-facts small">${factsHtml(e)}</ul>
+    <ul class="compare-facts small">${factsHtml(e, task)}</ul>
     ${p ? html`${previewHtml(task, p)}
       ${e.checks?.length ? html`<details><summary class="small">Check details (${e.checks.length})</summary><ul class="small">${e.checks.map((c) => html`<li>${c}</li>`)}</ul></details>` : ''}
       ${decided ? '' : html`<button class="btn primary" type="button" data-pick="${e.label}">${e.label} is best</button>`}` : ''}

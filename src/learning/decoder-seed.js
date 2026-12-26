@@ -72,6 +72,6 @@ export const SEED = Object.freeze([
 
 /** The chips shown when his words are unsure or unknown: the choices he picks from (never a guess). */
 export const CHIPS = Object.freeze({
-  pace_unsure: { question: 'Speed: tez lagi ya dheemi?', chips: [['pace_down', 'Tez lagi (dheemi karo)'], ['pace_up', 'Dheemi lagi (tez karo)']] },
-  unknown: { question: 'Kis baare mein hai?', chips: [['story', 'Kahani ka hissa gayab'], ['pace_down', 'Bahut tez'], ['pace_up', 'Bahut dheemi'], ['cut_style', 'Jod / transitions'], ['audio_missing', 'Awaaz'], ['look_polish', 'Colour / sharpness'], ['layout', 'Upar-neeche (layout)'], ['good', 'Achha laga']] },
+  pace_unsure: { question: 'The speed: too fast or too slow?', chips: [['pace_down', 'Too fast (make it slower)'], ['pace_up', 'Too slow (make it faster)']] },
+  unknown: { question: 'What is it about?', chips: [['story', 'A part of the story is missing'], ['pace_down', 'Too fast'], ['pace_up', 'Too slow'], ['cut_style', 'The cuts and joins'], ['audio_missing', 'The sound'], ['look_polish', 'Colour and sharpness'], ['layout', 'What is on top and what is below'], ['good', 'I liked it']] },
 });

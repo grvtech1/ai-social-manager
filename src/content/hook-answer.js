@@ -41,7 +41,7 @@ const FILLER = new Set([
   'question', 'questions', 'with', 'that', 'this', 'from', 'your', 'what', 'which', 'when', 'will', 'have', 'about', 'these', 'those', 'there', 'their',
 ]);
 const WEAK = new Set(['free', 'tool', 'tools', 'app', 'apps', 'video', 'videos', 'sach', 'naya', 'nayi', 'feature', 'features', 'tips', 'trick', 'tricks', 'kaam', 'cheez', 'cheezein', 'baat', 'phone']); // hinglish-ok: topic words of a spoken Hinglish hook (matching, not UI)
-const KNOWN_NAMES = new Set(['gemini', 'chatgpt', 'claude', 'openai', 'google', 'anthropic', 'meta', 'whatsapp', 'instagram', 'youtube', 'muse', 'copilot', 'grok', 'deepseek', 'perplexity', 'midjourney', 'canva']);
+export const KNOWN_NAMES = new Set(['gemini', 'chatgpt', 'claude', 'openai', 'google', 'anthropic', 'meta', 'whatsapp', 'instagram', 'youtube', 'muse', 'copilot', 'grok', 'deepseek', 'perplexity', 'midjourney', 'canva']);
 const MIN_WORD = 4;
 
 /**

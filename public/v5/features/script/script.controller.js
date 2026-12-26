@@ -8,15 +8,31 @@ import { looksActions } from './ctl.looks.js';
 import { hooksActions } from './ctl.hooks.js';
 import { askActions } from './ctl.ask.js';
 import { lineEditActions } from './ctl.line-edit.js';
+import { versionActions } from './ctl.versions.js';
+import { waysActions } from './ctl.ways.js';
+import { tellActions } from './ctl.tell.js';
+import { twoActions } from './ctl.two.js';
 
-const isBusy = (u) => u.lineBusy !== null || u.hookBusy || u.askBusy || u.stateBusy || u.planning || u.noteBusy || u.editBusy;
+const isBusy = (u) => u.lineBusy !== null || u.hookBusy || u.askBusy || u.stateBusy || u.planning || u.noteBusy || u.editBusy || u.old.busy !== '' || u.ways.busy || u.tell.busy || u.two.busy;
 
 export function createScriptController(deps) {
   const ctx = createContext(deps);
   const looks = looksActions(ctx);
   const hooks = hooksActions(ctx);
   const asks = askActions(ctx, looks);
-  const edits = lineEditActions(ctx);
+  const tells = tellActions(ctx);
+  /** New words in a line: "What was wrong?" at that place (null: his own words are back, nothing was wrong), and its look, which went with the old
+   *  words, is planned again from the same picture (no AI does that). Not when he took the planned looks back himself. */
+  const changed = (at) => {
+    tells.offer(at);
+    if (ctx.ui.undone) return undefined;
+    ctx.planTried = false;
+    return looks.maybePlan();
+  };
+  const edits = lineEditActions(ctx, changed);
+  const versions = versionActions(ctx, () => changed('old'));
+  const ways = waysActions(ctx, changed);
+  const two = twoActions(ctx, looks, () => tells.offer('two'));
 
   /** Undo has one button for every AI pick: the hook pick's id goes to the hook, the rest are look plans. */
   const undo = (pickId) => (pickId && pickId === ctx.state?.hookPick?.undoId ? hooks.undoHook(pickId) : looks.undoLooks(pickId));
@@ -77,6 +93,40 @@ export function createScriptController(deps) {
     saveEdit: edits.saveEdit,
     confirmEdit: edits.confirmEdit,
     cancelEdit: edits.cancelEdit,
+    oldToggle: versions.toggle,
+    oldAll: versions.showAll,
+    oldLook: versions.look,
+    oldClose: versions.close,
+    oldAsk: versions.ask,
+    oldKeep: versions.keep,
+    oldConfirm: versions.confirm,
+    waysOpen: ways.open,
+    waysClose: ways.close,
+    waysPick: ways.pick,
+    waysType: ways.type,
+    waysAsk: ways.ask,
+    waysMore: ways.more,
+    waysAgain: ways.again,
+    waysTake: ways.take,
+    waysKeep: ways.keep,
+    waysConfirm: ways.confirm,
+    waysUndo: ways.undo,
+    tellType: tells.type,
+    tellSay: tells.say,
+    tellYes: tells.yes,
+    tellUndo: tells.undo,
+    tellLater: tells.later,
+    tellClose: tells.close,
+    tellFree: tells.free,
+    twoOpen: two.open,
+    twoClose: two.close,
+    twoAsk: two.ask,
+    twoMore: two.more,
+    twoAgain: two.again,
+    twoTake: two.take,
+    twoKeep: two.keep,
+    twoConfirm: two.confirm,
+    twoNone: two.none,
     fix,
     next,
   });

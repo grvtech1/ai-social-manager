@@ -2,6 +2,10 @@
 // action modules (ctl.looks.js, ctl.hooks.js, ctl.ask.js) share. No DOM, no fetch: the calls, the load and the timers are handed in.
 import { fromLooks } from './script.data.js';
 import { plainError } from './script.api.js';
+import { OLD_QUIET } from './versions.model.js';
+import { WAYS_QUIET } from './ways.model.js';
+import { TELL_QUIET } from './tell.model.js';
+import { TWO_QUIET } from './two.model.js';
 
 /** Everything the views read from `ui` (script.view.js), with its quiet value. */
 export const DEFAULT_UI = Object.freeze({
@@ -11,6 +15,7 @@ export const DEFAULT_UI = Object.freeze({
   askText: '', askStep: 'edit', askBusy: false, askError: '',
   stateBusy: false, stateError: '', fixStep: null, stillWriting: false,
   editLine: null, editVersion: null, editText: '', editStep: 'edit', editBusy: false, editError: '', editMessage: '',
+  old: OLD_QUIET, ways: WAYS_QUIET, tell: TELL_QUIET, two: TWO_QUIET,
 });
 
 /** A CSS attribute selector for a focus hint; null when the value is not a plain id. */
@@ -23,12 +28,12 @@ export function createContext({ id, load, calls, redraw, timers, go, pollMs, max
   ctx.update = (patch) => { ctx.ui = Object.freeze({ ...ctx.ui, ...patch }); ctx.draw(); };
   ctx.canWrite = () => Boolean(ctx.state?.canWrite);
   ctx.lineOf = (lineId) => ctx.state?.lines.find((l) => l.lineId === lineId) ?? null;
-  /** Reads the looks and the video page again. false when it could not (the old state stays; loadError says why). */
+  /** Reads the looks and the video page again. false when it could not (the old state stays; loadError says why). A video page that did not answer: the one read before stays. */
   ctx.reload = async () => {
     try {
       const got = await load();
       if (!ctx.alive) return false;
-      ctx.state = fromLooks(got.looks, { approved: got.approved, scheduled: got.scheduled });
+      ctx.state = fromLooks(got.looks, { approved: got.approved, scheduled: got.scheduled, video: got.video ?? ctx.state?.video ?? null });
       ctx.loadError = '';
       ctx.draw();
       return true;

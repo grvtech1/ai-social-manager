@@ -57,7 +57,7 @@ test('decode: negation in its own clause; unsure wording and unknown words ask w
   assert.deepEqual(decode('tez nahi tha').tags, [], '"it was not fast": no pace tag');
   assert.deepEqual(decode('speed thik hai, lekin jod kharab hai').tags.map((t) => t.tag).sort(), ['cut_style', 'good']);
   const unsure = decode('speed thodi off lagi');
-  assert.equal(unsure.ask.question, 'Speed: tez lagi ya dheemi?');
+  assert.equal(unsure.ask.question, 'The speed: too fast or too slow?');
   assert.deepEqual(unsure.ask.chips.map((c) => c.tag), ['pace_down', 'pace_up']);
   const unknown = decode('kuch samajh nahi aaya video mein');
   assert.deepEqual(unknown.tags, []);

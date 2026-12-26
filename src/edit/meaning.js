@@ -35,7 +35,7 @@ const SAME_WORD = 0.85;
 const negated = once(negatedIn);
 
 /** Is words[i] a negation here? "na" only before the thing not to do ("na batana", "na kare"), never as the tag in "hai na". */
-function isNot(words, i) {
+export function isNot(words, i) {
   const t = words[i].t;
   if (t !== 'na') return NEGATIONS.has(t) || negated(t); // hinglish-ok: negation word he says
   return VERB.test(words[i + 1]?.t ?? '') && !/^(?:toh?|ko|jo|so|no)$/.test(words[i + 1].t) && !/^(?:hai|ho|tha|thi|the)$/.test(words[i - 1]?.t ?? ''); // hinglish-ok: words the tag follows

@@ -77,8 +77,9 @@ const hookPickOf = (p) => (p && typeof p === 'object' ? Object.freeze({ reason: 
 /**
  * data = the answer's `data` (the v2 transport already unwraps { ok, data, error }).
  * approval = { approved, scheduled } from the video page: the looks answer does not carry it, and it decides the "needs a new OK" strips.
+ * video = what else this screen keeps of the video page (versions.model.js videoOf), or null when it could not be read.
  */
-export function fromLooks(data, { approved = false, scheduled = false } = {}) {
+export function fromLooks(data, { approved = false, scheduled = false, video = null } = {}) {
   const d = data && typeof data === 'object' && !Array.isArray(data) && data.script ? data : null;
   const lines = d ? array(d.lines).filter((l) => l && typeof l.lineId === 'string' && l.lineId).map(lineOf) : [];
   return Object.freeze({
@@ -97,5 +98,6 @@ export function fromLooks(data, { approved = false, scheduled = false } = {}) {
     looks: Object.freeze(array(d?.looks).filter((l) => l && typeof l.key === 'string').map(lookOf)),
     approval: Object.freeze({ approved: approved === true, scheduled: scheduled === true }),
     voice: Object.freeze({ kind: VOICE_KINDS.has(d?.lineVoice) ? d.lineVoice : 'unknown' }),
+    video,
   });
 }

@@ -4,6 +4,7 @@
 import { lostReply } from '../../core/write-guard.js';
 import { WRITE } from '../../strings/en.write.js';
 import { STRINGS } from '../../strings/en.js';
+import { videoOf } from './versions.model.js';
 
 const enc = encodeURIComponent;
 // The Script screen shows which line answers each hook and whether its figures are backed: the server reads the sources only when asked.
@@ -15,8 +16,8 @@ const MAX_INSTRUCTIONS = 600; // the length the server keeps (regenerate in src/
 const postWillStop = (item, posts) => (Array.isArray(posts) ? Boolean(item.approved_version_id) && posts.some((p) => STOPPED_POSTS.includes(p?.state)) : item.state === 'scheduled');
 
 /**
- * { looks, approved, scheduled }. The looks must load. The video page is read only for its approval: when it cannot be read
- * the video counts as approved AND scheduled, so the screen asks with the strongest warning rather than take an OK or a post away
+ * { looks, approved, scheduled, video }. The looks must load. The video page is read for its approval and its earlier versions: when it
+ * cannot be read, video is null and the video counts as approved AND scheduled, so the screen asks with the strongest warning rather than take an OK or a post away
  * without a word.
  * `scheduled` is true only when a post will really be cancelled (postWillStop), so the question names it only then.
  */
@@ -26,11 +27,13 @@ export async function loadScript(api, id) {
     api('GET', `/api/content/${enc(id)}`).catch(() => null),
   ]);
   const item = detail?.item;
-  if (!item) return { looks, approved: true, scheduled: true };
-  return { looks, approved: Boolean(item.approved_version_id), scheduled: postWillStop(item, detail.posts) };
+  if (!item) return { looks, approved: true, scheduled: true, video: null };
+  return { looks, approved: Boolean(item.approved_version_id), scheduled: postWillStop(item, detail.posts), video: videoOf(detail) };
 }
 
 const instructionsOf = (text) => (typeof text === 'string' ? text.trim().slice(0, MAX_INSTRUCTIONS) : '');
+
+const compareQuery = ({ task, contentId, target }) => new URLSearchParams({ task, contentId, ...(target ? { target } : {}) });
 
 export const scriptApi = (api) => Object.freeze({
   looks: (id) => api('GET', `/api/content/${enc(id)}/looks${WITH_ANSWERS}`),
@@ -49,6 +52,25 @@ export const scriptApi = (api) => Object.freeze({
     const text = instructionsOf(instructions);
     return api('POST', `/api/content/${enc(id)}/regenerate`, { stage: 'script', ...(text ? { instructions: text } : {}) });
   },
+  // One saved version with its script. Read only.
+  version: (id, versionId) => api('GET', `/api/content/${enc(id)}/versions/${enc(versionId)}`),
+  // The Edit screen's draft: a version is brought back through it (src/web/api-editor.js). Reset puts a clean draft on the version in use.
+  draft: (id) => api('GET', `/api/content/${enc(id)}/editor`),
+  draftReset: (id, rev) => api('POST', `/api/content/${enc(id)}/editor/reset`, { rev }),
+  restore: (id, { rev, versionId }) => api('POST', `/api/content/${enc(id)}/editor/restore`, { rev, versionId }),
+  // Two free AIs write the same thing anew (src/web/api-ai-compare.js): task 'scene' = one line (target), 'script' = the whole script. Only a pick
+  // of a whole script changes the video; a line that he takes goes through lineEdit.
+  comparePlan: (query) => api('GET', `/api/ai/compare/plan?${compareQuery(query)}`),
+  compareRuns: (query) => api('GET', `/api/ai/compare/runs?${compareQuery(query)}`),
+  compareStart: (body) => api('POST', '/api/ai/compare', body),
+  compareRun: (runId) => api('GET', `/api/ai/compare/${enc(runId)}`),
+  comparePick: (runId, label) => api('POST', `/api/ai/compare/${enc(runId)}/pick`, { label }),
+  // His answer to "What was wrong?" (src/web/api-learning.js): kept with the video, then its subject; the rules it suggests, used only after his Yes.
+  feedback: (id, { rating, text }) => api('POST', `/api/content/${enc(id)}/feedback`, { rating, ...(text ? { text } : {}) }),
+  feedbackPick: (fid, tag) => api('POST', `/api/feedback/${enc(fid)}/pick`, { tag }),
+  rules: () => api('GET', '/api/learning/rules'),
+  ruleYes: (key) => api('POST', `/api/learning/rules/${enc(key)}/confirm`, {}),
+  ruleUndo: (key) => api('POST', `/api/learning/rules/${enc(key)}/undo`, {}),
 });
 
 /** The server's plain message and its hint, nothing else (no code, no stack). */

@@ -57,7 +57,7 @@ function preview(pkg) {
 export function scriptCandidate({ db, settings, inputs, data, provider, model }) {
   const raw = packageFromAnswer(inputs.draft, settings, { data, provider, model });
   const check = validatePackage(withDelivery(finishPackage(db, settings, inputs.draft, raw)));
-  if (!check.ok) throw new Error(`package valid nahi: ${check.issues.slice(0, 2).map((i) => `${i.path}: ${i.message}`).join('; ')}`);
+  if (!check.ok) throw new Error(`the new script is not complete: ${check.issues.slice(0, 2).map((i) => `${i.path}: ${i.message}`).join('; ')}`);
   const f = scriptFindings(check.value, { wordsPerSecond: wordsPerSecondOf(db, settings), hinglish: inputs.draft.language === 'hinglish' });
   // The checked, finished package is what his pick stores: what he judged is what the version says.
   return { ...f, output: { preview: preview(check.value), payload: check.value } };
@@ -74,7 +74,7 @@ export function applyScriptPick({ db, settings, run, entry }) {
   // The draft was made earlier: the flag of an AI-voice video is read again from the video as it is now.
   const version = addVersion(db, run.content_id, followCurrentVoice(db, getItem(db, run.content_id), entry.output.payload), {
     createdBy: `ai:${entry.provider}/${entry.model}`,
-    note: `AI muqabla: ${entry.label} chuna (bina naam dekhe${others.length ? `; ${others.join(', ')} bhi the` : ''})`,
+    note: `Picked script ${entry.label} without seeing the names${others.length ? `, not ${others.join(', ')}` : ''}`,
     actor: 'owner',
   });
   if (ctx.topic) db.run("UPDATE topics SET status = 'selected', updated_at = ? WHERE id = ?", nowIso(), ctx.topic.id);

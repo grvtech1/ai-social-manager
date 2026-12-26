@@ -103,7 +103,7 @@ test('his pick: the chosen scene becomes a new version (as a rewrite\'s result),
   assert.deepEqual(after.filter((_, i) => i !== 1).map((s) => s.narration), before.filter((_, i) => i !== 1).map((s) => s.narration), 'only that scene changed');
   assert.match(now.created_by, /^ai-scene:/);
   assert.match(now.change_note, /Scene 2 rewritten/);
-  assert.match(now.change_note, /AI muqabla/);
+  assert.match(now.change_note, /AI compare: B picked without seeing the names, not A/);
   assert.equal(db.get("SELECT COUNT(*) AS n FROM jobs WHERE type = 'content.render'").n, 1);
   assert.equal(out.view.status, 'decided');
   assert.deepEqual(out.view.entries.map((e) => e.provider), ['gemini', 'openrouter']);
@@ -147,10 +147,26 @@ test('a pick after the script changed is refused (nothing applied); "koi achha n
   const { runId } = startCompare({ db, secrets, settings, task: 'scene', contentId: item.id, target: 's1', instructions: ASK });
   await runCompareJob({ db, secrets, settings, runId, order: keep });
   addVersion(db, item.id, version.package, { createdBy: 'manual', actor: 'owner' });
-  assert.throws(() => pickCompare({ db, settings, runId, label: 'A' }), (err) => err.status === 409 && /badal gaya/.test(err.message));
+  assert.throws(() => pickCompare({ db, settings, runId, label: 'A' }), (err) => err.status === 409 && /script changed/.test(err.message));
   assert.equal(versions(db, item.id), 2);
   assert.equal(runView(db, runId).status, 'ready');
   pickCompare({ db, settings, runId, label: 'none' });
+});
+
+test('what an answer changed in figures, names and "nahi" comes first in its checks, and is counted', async (t) => {
+  const { db, settings, secrets, item, version } = await setup();
+  const own = 'Kal PHP ne 5,000 rupaye ka inaam diya, par yeh sab ke liye nahi hai.';
+  addVersion(db, item.id, { ...version.package, scenes: version.package.scenes.map((s, i) => (i === 1 ? { ...s, narration: own } : s)) }, { createdBy: 'manual', actor: 'owner' });
+  const loose = { ...SCENE_A, narration: 'Yeh ek game changer hai: kal PHP ne 50,000 rupaye ka inaam diya, aur yeh sab ke liye hai.' };
+  const true_ = { ...SCENE_B, narration: 'PHP ka kal ka inaam paanch hazaar rupaye ka tha, lekin yeh sabko nahi milega.' };
+  t.mock.method(globalThis, 'fetch', web(loose, true_));
+  const { runId } = startCompare({ db, secrets, settings, task: 'scene', contentId: item.id, target: 's1', instructions: ASK });
+  await runCompareJob({ db, secrets, settings, runId, order: keep });
+  const [a, b] = runView(db, runId).entries;
+  assert.deepEqual(a.checks.slice(0, 2), ['Your line says “5,000 rupaye”. These words say “50,000 rupaye”.', 'Your line says “nahi”. These words do not: check that they still mean the same.']);
+  assert.equal(a.factProblems, 2);
+  assert.ok(a.findings > 2, 'the app\'s own line checks come after them');
+  assert.equal(b.factProblems, 0, 'the same figure in words, the same "nahi"');
 });
 
 test('scene findings: the app\'s own line checks on the new narration (AI-sounding words count)', async (t) => {
