@@ -10,6 +10,7 @@ const MARGIN = 70; // rows below what counts that are looked at too, so that its
  * 97 x 97 window. softWidth: how wide the soft edge is, in pixels. ghost, lost, left, loose, pop: pixels. flicker: how
  * much the edge trembles where the picture stood still, of 255. wallOff: percent of the open wall that looks different.
  * Each lies between the worst good picture and the mildest planted fault of the trial (25 and 26 Dec 2026, 90 pictures).
+ * Not measured there yet: eaten, lost and seeThrough since they count from 30 levels (it was 45), and alike.
  */
 export const LIMITS = Object.freeze({
   rim: 0.4, // wall kept as a rim around him
@@ -25,6 +26,7 @@ export const LIMITS = Object.freeze({
   pop: 200, // a part that comes or goes although the picture stood still
   wallOff: 0.15, // 0 in every good picture, 0.2 to 0.7 with a wall 12 px beside its place
   onCopy: 1, // percent of the effect's place
+  alike: 50, // percent of his edge at one place that has nearly the wall's colour: a piece cut off there would not be seen
 });
 const ONE_IS_ENOUGH = new Set(['lost', 'left', 'loose', 'pop', 'wallOff', 'onCopy']); // these are seen at once
 const SELDOM = 30; // of the others, one picture in this many may be over
@@ -35,6 +37,7 @@ export const LEAST_KNOWN = 90; // percent of the wall right beside him that must
 
 export const NOT_CLEAN = 'The cut-out of you is not clean enough here, so this effect is left out. Try it on a moment where you move less.';
 export const OTHER_WALL = 'The room behind you looks different here than in the rest of the recording, so this effect is left out. Try it on another point.';
+export const TOO_ALIKE = 'Your shirt or skin has nearly the colour of the wall here, so the cut-out cannot be checked and this effect is left out. Next time, wear something darker or lighter than your wall.';
 export const ON_COPY = 'The top of this picture is a soft copy of the rest, and you show in it, so this effect is left out. Put the effect lower in the picture.';
 export const UNKNOWN_WALL = 'The wall behind you was never seen empty, so this effect is left out. Next time, let the camera run for 3 seconds before you sit down.';
 
@@ -102,7 +105,7 @@ export function fastParts(now, others, size) {
 
 const HALF = 48; // of the 97 pixels wide window a fault is counted in
 const SHORT = 70; // pixels of outline: with less of it in a window nothing is said about it
-const NOT_WALL = 45; // levels from the wall: surely not the wall
+const NOT_WALL = 30; // levels from the wall: surely not the wall. Closer than this nobody can tell a shirt from a shadow on the wall
 const LEAST_WALL = 0.2; // a small window has little wall: a lamp in it would be a big part of it, so this much of the picture counts
 const round = (v) => Math.round(v * 100) / 100;
 
@@ -134,7 +137,7 @@ function partsOf({ alpha, off, known }, size) {
 
 /** Marks every pixel that shows a fault, and counts what was looked at. */
 function marksOf({ alpha, off, known, fast, mixed }, { solid, wall, far, nearWall, nearHim }, { size: { width, height }, window: { left, top, right, bottom } }) {
-  const mask = Object.fromEntries(['edge', 'rim', 'eaten', 'seeThrough', 'halo', 'ghost', 'lost', 'left'].map((name) => [name, new Uint8Array(alpha.length)]));
+  const mask = Object.fromEntries(['edge', 'rim', 'eaten', 'seeThrough', 'halo', 'ghost', 'lost', 'left', 'inner', 'alike'].map((name) => [name, new Uint8Array(alpha.length)]));
   const n = { soft: 0, edge: 0, open: 0, strange: 0, beside: 0, seen: 0 };
   for (let y = mixed, i = mixed * width; y < height; y += 1) {
     for (let x = 0; x < width; x += 1, i += 1) {
@@ -150,6 +153,7 @@ function marksOf({ alpha, off, known, fast, mixed }, { solid, wall, far, nearWal
       if (d < 1.5) { mask.edge[i] = 1; if (counts) n.edge += 1; }
       if (counts && !solid[i] && d > 60) { n.open += 1; if (o > 25) n.strange += 1; }
       if (a > 229 && o < 14 && d <= 14) mask.rim[i] = 1;
+      if (solid[i] && d >= 4 && d <= 14) { mask.inner[i] = 1; if (o >= 14 && o <= NOT_WALL) mask.alike[i] = 1; } // under 14 it is wall that was kept: rim, left
       if (a < 26 && o > NOT_WALL && d <= 14) mask.eaten[i] = 1;
       if (a < 26 || fast[(y >> 1) * (width >> 1) + (x >> 1)]) continue; // a smear is half see-through
       if (a < 250 && o > NOT_WALL && !nearWall[i]) mask.seeThrough[i] = 1;
@@ -157,6 +161,14 @@ function marksOf({ alpha, off, known, fast, mixed }, { solid, wall, far, nearWal
     }
   }
   return { mask, n };
+}
+
+/** The most of his edge, inside him, that has nearly the colour of the wall around one place of his outline, in percent. */
+function mostAlike({ inner, alike }, places, size) {
+  if (!alike.includes(1)) return 0;
+  const [all, near] = [sums(inner, size), sums(alike, size)];
+  const share = ([x, y]) => { const n = countIn(all, size, x, y, HALF); return n > 10 * SHORT ? countIn(near, size, x, y, HALF) / n : 0; };
+  return Math.round(100 * places.reduce((most, place) => Math.max(most, share(place)), 0));
 }
 
 /** How much of the effect's own place lies on the soft copy above his picture and shows something else than wall, in percent. */
@@ -198,6 +210,7 @@ export function faultsOf({ alpha, off, known, fast, mixed = 0 }, area) {
     loose: countOf(loose(parts.solid, size, area.cut), size.width, window),
     wallOff: round((100 * n.strange) / Math.max(n.open, whole * LEAST_WALL)),
     onCopy: onCopy(off, area, mixed),
+    alike: mostAlike(mask, places, size),
   };
 }
 
@@ -247,5 +260,6 @@ export function judge(rows, limits = LIMITS) {
   if (unknown) return { ok: false, over: { ...over, known: unknown }, reason: UNKNOWN_WALL };
   if (bad.includes('onCopy')) return { ok: false, over, reason: ON_COPY };
   if (bad.includes('wallOff')) return { ok: false, over, reason: OTHER_WALL };
+  if (bad.includes('alike')) return { ok: false, over, reason: TOO_ALIKE };
   return bad.length ? { ok: false, over, reason: NOT_CLEAN } : { ok: true, over, reason: null };
 }

@@ -1,7 +1,7 @@
 // The check of a cut-out, on a drawn figure whose true cut-out is known: the true one passes, planted faults are refused.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { calm, fastParts, faultsOf, judge, LIMITS, measured, NOT_CLEAN, offWall, ON_COPY, OTHER_WALL, placeOf, trembleOf, UNKNOWN_WALL } from '../src/media/cutout/check.js';
+import { calm, fastParts, faultsOf, judge, LIMITS, measured, NOT_CLEAN, offWall, ON_COPY, OTHER_WALL, placeOf, TOO_ALIKE, trembleOf, UNKNOWN_WALL } from '../src/media/cutout/check.js';
 import { layPicture } from '../src/media/cutout/light.js';
 import { blur, grown, shrunk } from '../src/media/cutout/pixels.js';
 import { draw, SIZE } from './cutout-helpers.js';
@@ -62,6 +62,15 @@ for (const [name, plant] of Object.entries(FAULTS)) {
     assert.equal(verdict.reason, NOT_CLEAN);
   });
 }
+
+test('cut-out check: a light shirt in front of the light wall: what is missing is seen, and too light a shirt is not guessed at', () => {
+  const missing = { 'a hole': (a) => boxed(a, [150, 480, 60, 60], 0), 'a shoulder and an arm': (a) => boxed(a, [0, 260, 120, 380], 0) };
+  for (const shirt of [60, 44, 36]) {
+    assert.deepEqual(judge(rowsOf((truth) => truth, { shirt })), { ok: true, over: {}, reason: null }, `${shirt} levels`);
+    for (const [name, plant] of Object.entries(missing)) assert.equal(judge(rowsOf(plant, { shirt })).reason, NOT_CLEAN, `${shirt} levels, without ${name}`);
+  }
+  for (const shirt of [25, 18]) assert.equal(judge(rowsOf((truth) => truth, { shirt })).reason, TOO_ALIKE, `${shirt} levels`);
+});
 
 test('cut-out check: the whole picture counts, and with a place only what lies around it', () => {
   const half = (a) => boxed(a, [0, 420, 180, 220], 0); // the left half of his body is gone
