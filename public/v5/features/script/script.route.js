@@ -46,7 +46,7 @@ export function wireEvents(view, ctl, signal) {
     if (ctl.ui.menu && !ev.target.closest('.lmenu, [data-tag]')) ctl.closeMenu({ focus: false }); // a click elsewhere: the focus stays where it went
     const a = clickAction(ev.target.closest('button'));
     if (!a) return;
-    if (['plan', 'hook', 'undo', 'editConfirm', 'oldConfirm', 'waysAsk', 'waysTake', 'waysConfirm', 'waysUndo', 'tellSay', 'tellYes', 'tellUndo'].includes(a.type) || (a.type === 'fix' && a.action !== 'reload')) {
+    if (['plan', 'hook', 'undo', 'editConfirm', 'oldConfirm', 'waysAsk', 'waysTake', 'waysConfirm', 'waysUndo', 'tellSay', 'tellYes', 'tellUndo', 'twoAsk', 'twoConfirm', 'twoNone'].includes(a.type) || (a.type === 'fix' && a.action !== 'reload')) {
       if (!allow(JSON.stringify(a))) return;
     }
     runAction(ctl, a);

@@ -2,7 +2,7 @@
 // only the words are ever taken, through the hand edit of the line (PUT lines/:lineId), so its picture and its look stay.
 import { fmt } from '../../strings/en.js';
 import { WAYS as W } from '../../strings/en.script-tries.js';
-import { noAnswer } from './compare.model.js';
+import { noAnswer, notesOf } from './compare.model.js';
 import { marked, missing } from './diff.model.js';
 import { canEditLine, editConfirm } from './line-edit.model.js';
 
@@ -12,7 +12,7 @@ const SHUT = new Set(['uploading', 'published', 'cancelled']);
 const BEFORE_MAX = 300; // the run keeps this many letters of the line it was asked about
 const FREE_VOICES = new Set(['free', 'waiting']); // new words cost nothing and lose no saved voice
 
-/** ui.ways with nothing open. take: the label whose question is open; done: what the last take or Undo did ({ line, old, versionId, dropped, message, undo }). */
+/** ui.ways with nothing open. take: the label whose question is open; done: what the last take or Undo did ({ line, old, versionId, dropped, message, undo }), shown while that version is in use. */
 export const WAYS_QUIET = Object.freeze({ line: null, phase: '', plan: null, run: null, pick: '', own: '', take: null, busy: false, error: '', done: null });
 
 /** 'yes', 'clip' (his own clip plays on this line, which is said there) or 'no': no button at all. The server refuses the same lines. */
@@ -37,12 +37,6 @@ export function fitsLine(run, line) {
   return before === line.narration || (before.length >= BEFORE_MAX - 1 && before.endsWith('…') && line.narration.startsWith(before.slice(0, -1)));
 }
 
-/** The app's other checks of an answer, in his words ('' = not worth a word here). */
-function noteOf(check) {
-  if (/ends without a verb/.test(check)) return W.early;
-  return /^(?:claim |narration rhythm)/.test(check) ? '' : fmt(W.aiSound, { words: check.split(' → ')[0] });
-}
-
 /** Each answer beside his line: { label, n, words, parts (marked), left (his words it does not have), facts, notes, same, error }. */
 export function waysOf(run, line) {
   return Object.freeze((run?.entries ?? []).map((e, i) => {
@@ -51,7 +45,7 @@ export function waysOf(run, line) {
     const facts = checks.slice(0, e.factProblems ?? 0);
     const parts = marked(words, line.narration);
     const left = missing(line.narration, words);
-    return Object.freeze({ label: e.label, n: i + 1, words, parts, left, facts, notes: [...new Set(checks.slice(facts.length).map(noteOf).filter(Boolean))], same: words !== '' && !left.length && parts.every((p) => p.same), error: words ? '' : noAnswer(e) });
+    return Object.freeze({ label: e.label, n: i + 1, words, parts, left, facts, notes: notesOf(checks.slice(facts.length)), same: words !== '' && !left.length && parts.every((p) => p.same), error: words ? '' : noAnswer(e) });
   }));
 }
 

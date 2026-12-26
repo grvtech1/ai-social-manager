@@ -1,5 +1,5 @@
 // App v5 P1B (PR B5): what a click or a key on the Script screen means. The views mark each control with a data attribute
-// (data-tag, data-pick, data-hook, data-hk, data-ask, data-chip, data-undo, data-act, data-old, data-old-look, data-ways..., data-tell...); this maps them to controller calls.
+// (data-tag, data-pick, data-hook, data-hk, data-ask, data-chip, data-undo, data-act, data-old, data-old-look, data-ways..., data-tell..., data-two...); this maps them to controller calls.
 // Pure: no DOM needed, so it runs under node --test. The route only finds the control (closest button) and calls these.
 import { isSubmitKey } from '../home/home.model.js';
 
@@ -8,6 +8,7 @@ const SIMPLE_ACT = Object.freeze({ plan: 'plan', ask: 'ask', next: 'next' });
 const OLD = Object.freeze({ toggle: 'oldToggle', all: 'oldAll', close: 'oldClose', back: 'oldAsk', confirm: 'oldConfirm', cancel: 'oldKeep' }); // Earlier versions
 const WAYS = Object.freeze({ close: 'waysClose', ask: 'waysAsk', more: 'waysMore', again: 'waysAgain', confirm: 'waysConfirm', cancel: 'waysKeep', undo: 'waysUndo' }); // Other ways
 const TELL = Object.freeze({ say: 'tellSay', later: 'tellLater', close: 'tellClose' }); // What was wrong?
+const TWO = Object.freeze({ open: 'twoOpen', close: 'twoClose', ask: 'twoAsk', more: 'twoMore', again: 'twoAgain', none: 'twoNone', confirm: 'twoConfirm', cancel: 'twoKeep' }); // Two new scripts
 const index = (value) => (/^\d{1,3}$/.test(String(value)) ? Number(value) : null);
 
 /** The action of a clicked control (`el.dataset` and `el.disabled`), or null when it means nothing here (a link goes by itself). */
@@ -37,17 +38,20 @@ export function clickAction(el) {
   if (d.tellYes !== undefined) return index(d.tellYes) === null ? null : { type: 'tellYes', index: index(d.tellYes) };
   if (d.tellUndo !== undefined) return index(d.tellUndo) === null ? null : { type: 'tellUndo', index: index(d.tellUndo) };
   if (TELL[d.tell]) return { type: TELL[d.tell] };
+  if (d.twoTake) return { type: 'twoTake', label: d.twoTake };
+  if (TWO[d.two]) return { type: TWO[d.two] };
   if (SIMPLE_ACT[d.act]) return { type: SIMPLE_ACT[d.act] };
   if (FIX.has(d.act)) return { type: 'fix', action: d.act };
   return null;
 }
 
-/** Which question is open: 'hook', 'ask' (a new script, from the box or the state panel), 'old' (bring a version back), 'ways' (take another way), 'edit' (the words of a line), or null. */
+/** Which question is open: 'hook', 'ask' (a new script, from the box or the state panel), 'old' (bring a version back), 'ways' (take another way), 'two' (use a new script), 'edit' (the words of a line), or null. */
 export function askingOf(ui) {
   if ((ui.hookStep ?? null) !== null) return 'hook';
   if (ui.askStep === 'warn' || ui.fixStep === 'warn') return 'ask';
   if (ui.old?.step === 'warn') return 'old';
   if (ui.ways?.take) return 'ways';
+  if (ui.two?.take) return 'two';
   return (ui.editLine ?? null) !== null ? 'edit' : null;
 }
 
@@ -60,12 +64,12 @@ export function keyAction(ev, { menuOpen, asking = null }) {
     if (ev.key === 'Tab') return { type: 'closeMenu', prevent: false };
     return null;
   }
-  if (asking && ev.key === 'Escape') return { type: { hook: 'hookCancel', edit: 'editCancel', old: 'oldKeep', ways: 'waysKeep' }[asking] ?? 'askCancel', prevent: true };
+  if (asking && ev.key === 'Escape') return { type: { hook: 'hookCancel', edit: 'editCancel', old: 'oldKeep', ways: 'waysKeep', two: 'twoKeep' }[asking] ?? 'askCancel', prevent: true };
   if (ev.target?.id === 'ask-text' && isSubmitKey(ev)) return { type: 'ask', prevent: true };
   return null;
 }
 
-const FOCUS_ATTRS = Object.freeze([['tag', 'data-tag'], ['pick', 'data-pick'], ['hook', 'data-hook'], ['hk', 'data-hk'], ['ask', 'data-ask'], ['chip', 'data-chip'], ['undo', 'data-undo'], ['act', 'data-act'], ['hold', 'data-hold'], ['edit', 'data-edit'], ['le', 'data-le'], ['oldLook', 'data-old-look'], ['old', 'data-old'], ['waysOpen', 'data-ways-open'], ['waysPick', 'data-ways-pick'], ['waysTake', 'data-ways-take'], ['ways', 'data-ways'], ['tellTag', 'data-tell-tag'], ['tellYes', 'data-tell-yes'], ['tellUndo', 'data-tell-undo'], ['tell', 'data-tell']]);
+const FOCUS_ATTRS = Object.freeze([['tag', 'data-tag'], ['pick', 'data-pick'], ['hook', 'data-hook'], ['hk', 'data-hk'], ['ask', 'data-ask'], ['chip', 'data-chip'], ['undo', 'data-undo'], ['act', 'data-act'], ['hold', 'data-hold'], ['edit', 'data-edit'], ['le', 'data-le'], ['oldLook', 'data-old-look'], ['old', 'data-old'], ['waysOpen', 'data-ways-open'], ['waysPick', 'data-ways-pick'], ['waysTake', 'data-ways-take'], ['ways', 'data-ways'], ['tellTag', 'data-tell-tag'], ['tellYes', 'data-tell-yes'], ['tellUndo', 'data-tell-undo'], ['tell', 'data-tell'], ['twoTake', 'data-two-take'], ['two', 'data-two']]);
 const PLAIN = /^[\w-]{1,40}$/;
 
 /** A selector that finds this control again after the screen is drawn anew (so the focus stays), or null. */
@@ -116,6 +120,15 @@ export async function runAction(ctl, a) {
     case 'tellUndo': return ctl.tellUndo(a.index);
     case 'tellLater': return ctl.tellLater();
     case 'tellClose': return ctl.tellClose();
+    case 'twoOpen': return ctl.twoOpen();
+    case 'twoClose': return ctl.twoClose();
+    case 'twoAsk': return ctl.twoAsk();
+    case 'twoMore': return ctl.twoMore();
+    case 'twoAgain': return ctl.twoAgain();
+    case 'twoTake': return ctl.twoTake(a.label);
+    case 'twoKeep': return ctl.twoKeep();
+    case 'twoConfirm': return ctl.twoConfirm();
+    case 'twoNone': return ctl.twoNone();
     case 'plan': return ctl.plan();
     case 'ask': return ctl.ask();
     case 'next': return ctl.next();

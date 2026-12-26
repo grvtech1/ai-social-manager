@@ -64,6 +64,7 @@ export const scriptApi = (api) => Object.freeze({
   compareRuns: (query) => api('GET', `/api/ai/compare/runs?${compareQuery(query)}`),
   compareStart: (body) => api('POST', '/api/ai/compare', body),
   compareRun: (runId) => api('GET', `/api/ai/compare/${enc(runId)}`),
+  comparePick: (runId, label) => api('POST', `/api/ai/compare/${enc(runId)}/pick`, { label }),
   // His answer to "What was wrong?" (src/web/api-learning.js): kept with the video, then its subject; the rules it suggests, used only after his Yes.
   feedback: (id, { rating, text }) => api('POST', `/api/content/${enc(id)}/feedback`, { rating, ...(text ? { text } : {}) }),
   feedbackPick: (fid, tag) => api('POST', `/api/feedback/${enc(fid)}/pick`, { tag }),

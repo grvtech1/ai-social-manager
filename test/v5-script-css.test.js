@@ -8,6 +8,7 @@ import { scriptView } from '../public/v5/features/script/script.view.js';
 import { OLD_QUIET, videoOf } from '../public/v5/features/script/versions.model.js';
 import { WAYS_QUIET } from '../public/v5/features/script/ways.model.js';
 import { TELL_QUIET } from '../public/v5/features/script/tell.model.js';
+import { TWO_QUIET } from '../public/v5/features/script/two.model.js';
 
 const DATA = JSON.parse(fs.readFileSync(new URL('./fixtures/v5-script-looks.json', import.meta.url), 'utf8')).data;
 const strip = (css) => css.replace(/\/\*[\s\S]*?\*\//g, '');
@@ -35,7 +36,11 @@ const screens = () => {
   // "What was wrong?" under a line: the question, its subject, the rules it suggests in each state
   const rule = (state) => ({ key: 'x', text: 'a rule', note: 'n', state, message: 'm' });
   const told = ['ask', 'sort', 'rules'].map((step) => scriptView(fromLooks(DATA, { video }), { tell: { ...TELL_QUIET, at: 's4', step, error: 'e', busy: true, rules: ['open', 'yes', 'no', 'had'].map(rule) } }, { id: 'cnt_1' }));
-  return [open, none, phone, old({}), old({ step: 'warn', busy: 'back' }), old({ script: null, busy: 'look', error: '' }), ...asked, ...told];
+  // two new scripts beside his: every phase, and the sheets with a question
+  const pair = { createdAt: '2026-12-26T15:44:00.000Z', entries: [{ label: 'A', outcome: 'ok', factProblems: 2, checks: ['phrase → other'], preview: { title: 't', lines: [DATA.lines[0].narration, `${DATA.lines[1].narration} Aur ek baat.`, 'Ek alag line thi yahan.'] } }, { label: 'B', outcome: 'failed', error: 'x' }] };
+  const two = (over) => scriptView(fromLooks(DATA, { video }), { two: { ...TWO_QUIET, plan: { ...plan, extraCalls: 2 }, run: pair, error: 'e', message: 'm', ...over } }, { id: 'cnt_1' });
+  const scripts = [...['', 'loading', 'cannot', 'ready', 'writing', 'results', 'slow', 'failed', 'laptop'].map((phase) => two({ phase })), two({ phase: 'results', take: 'A', busy: true })];
+  return [open, none, phone, old({}), old({ step: 'warn', busy: 'back' }), old({ script: null, busy: 'look', error: '' }), ...asked, ...told, ...scripts];
 };
 
 test('every class the Script views draw has a rule in the v5 styles (nothing is left unstyled)', () => {

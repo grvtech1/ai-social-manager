@@ -218,3 +218,40 @@ export const TELL = Object.freeze({
     'layout.clip_top': 'On a half screen, the clip goes on top and you go below it.',
   }),
 });
+
+// ---- two whole scripts, written anew, beside the one he has ----
+export const TWO = Object.freeze({
+  title: 'Two new scripts',
+  why: 'Two AIs each write this script anew. You read them beside yours and keep the one you like best.',
+  open: 'Ask two AIs',
+  close: 'Close',
+  who: '{who} each write one whole script, from the topic and its facts.',
+  sent: 'the topic and its facts',
+  first: ' Before that, your main AI sums up {n} of its sources, as it does for any new script.',
+  start: 'Write {n} new scripts',
+
+  mine: 'The script you have now',
+  one: 'New script {n}',
+  size: '{lines} lines, {words} words',
+  written: 'Written {when}.',
+  same: 'Grey lines are in your script too.',
+  near: 'Yellow words are new in a line that you have.',
+  allNew: 'No line is the same as in your script.',
+  facts: 'Check this first',
+  outsideOne: '1 fact is not in the sources that the app read.',
+  outsideMany: '{n} facts are not in the sources that the app read.',
+  take: 'Use this one',
+  takeAria: 'Use new script {n}',
+  none: 'None of these',
+  more: 'Ask for new ones',
+  confirm: Object.freeze({
+    title: 'Use new script {n}?',
+    why: 'It takes the place of your script and makes a new version. The script you have now stays in "Earlier versions" at the end of this page.',
+    yes: 'Use this script',
+    no: 'Keep my script',
+  }),
+  busy: 'Putting the script in...',
+  done: 'New script {n} is in use now.',
+  wrote: ' {who} wrote it.',
+  doneNone: 'Your script stays as it is.',
+});

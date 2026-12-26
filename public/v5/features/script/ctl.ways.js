@@ -104,11 +104,11 @@ export function waysActions(ctx, changed = () => {}) {
       await ctx.calls.lineEdit(ctx.id, last.line, { words: last.old, versionId: last.versionId, confirm: false, confirmPosts: false });
       changed(null); // his own words again: nothing was wrong with them
       await ctx.reload();
-      set({ busy: false, done: Object.freeze({ ...last, undo: false, message: `${W.undone}${last.dropped ? W.undoneDropped : ''}` }) });
+      set({ busy: false, done: Object.freeze({ ...last, versionId: ctx.state.versionId, undo: false, message: `${W.undone}${last.dropped ? W.undoneDropped : ''}` }) });
     } catch (err) {
       await ctx.reload();
       const back = lostReply(err) && ctx.lineOf(last.line) && sameWords(ctx.lineOf(last.line), last.old);
-      set({ busy: false, done: Object.freeze({ ...last, undo: false, message: back ? W.undone : fmt(W.undoFailed, { why: sentence(plainError(err)) }) }) });
+      set({ busy: false, done: Object.freeze({ ...last, versionId: ctx.state.versionId, undo: false, message: back ? W.undone : fmt(W.undoFailed, { why: sentence(plainError(err)) }) }) });
     }
   }
 
