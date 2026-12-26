@@ -1,6 +1,7 @@
 /* The picture plan (#/plan/<id>): storyboard prints pinned to the paper desk. Scene 1 is taped, the rest are pinned; a longer
    scene is a wider print. Sketches are pencil on paper and say "Sketch". The approval is an ink stamp. No style attributes. */
-.pl-page { max-width: 1440px; margin: 0 auto; padding: 0 28px 24px; }
+/* the outer width and left edge are the shared content column (.wrap) */
+.pl-page { padding-bottom: 24px; }
 .pl-page ol, .pl-page ul { list-style: none; }
 
 .pl-head { display: flex; flex-wrap: wrap; gap: 14px 28px; align-items: flex-start; justify-content: space-between; padding: 2px 0 18px; }
@@ -26,11 +27,36 @@
 .pl-print { position: relative; display: flex; flex-direction: column; width: 100%; padding: 8px 8px 10px; border-radius: var(--r); background: var(--card); box-shadow: var(--sh); text-align: left; transition: transform .15s var(--ease); }
 .pl-print:hover { transform: translateY(-2px); }
 .pl-shot.on .pl-print { box-shadow: 0 0 0 3px var(--ink), var(--sh); }
-.pl-pic { position: relative; display: block; width: 100%; height: 188px; overflow: hidden; background: var(--paper); }
-.pl-shot.first .pl-pic { height: 344px; }
+.pl-pic { position: relative; display: block; width: 100%; height: 214px; overflow: hidden; background: var(--paper); }
+.pl-shot.first .pl-pic { height: 376px; }
 .pl-pic.real img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: top center; }
-.pl-sketch { border: 1.5px solid var(--dash); }
-.pl-sketch svg { position: absolute; inset: 12px 12px 22px; width: calc(100% - 24px); height: calc(100% - 34px); fill: none; stroke: #57534A; stroke-width: 1.25; stroke-linecap: round; stroke-linejoin: round; }
+.pl-sketch, .pl-pic.sk-half { display: flex; flex-direction: column; }
+.pl-sketch { padding-bottom: 20px; border: 1.5px solid var(--dash); }
+.pl-sketch svg { flex: 1 1 0; min-height: 0; width: 100%; fill: none; stroke: #57534A; stroke-width: 1.25; stroke-linecap: round; stroke-linejoin: round; }
+/* a sketch is set by hand: this scene's own words where they will stand */
+.sk-card, .sk-face { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+.sk-card { align-items: center; justify-content: safe center; gap: 5px; padding: 8px; text-align: center; color: var(--ink); line-height: 1.25; overflow-wrap: anywhere; }
+/* a long line ends with dots, never half a letter */
+.sk-card > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; flex: none; max-width: 100%; overflow: hidden; }
+.sk-face { padding: 6px 6px 0; }
+.sk-half > :first-child { border-bottom: 1.5px dashed var(--dash); }
+.sk-half img { min-height: 0; flex: 1; }
+.pl-pic.sk-half .sk-card:has(img) { padding: 0; }
+.sk-kick, .sk-sub, .sk-line, .sk-cta, .sk-label { font-size: 12px; }
+.sk-kick { font-weight: 700; color: var(--muted); }
+.sk-big { font-size: 27px; font-weight: 900; letter-spacing: -.02em; line-height: 1.05; }
+.sk-sub { color: var(--ink2); }
+.sk-head { font-size: 14px; font-weight: 900; }
+.sk-line { align-self: stretch; padding-bottom: 3px; border-bottom: 1.5px solid rgba(87,83,74,.4); text-align: left; }
+.sk-line.missing { padding: 2px 4px; border: 1.5px dashed var(--red); }
+.sk-cta { padding: 3px 8px; border: 1.5px solid #57534A; font-weight: 700; }
+.sk-quote { font-family: Serif, Georgia, serif; font-style: italic; font-size: 14px; }
+.sk-quote::before { content: '\201C'; }
+.sk-quote::after { content: '\201D'; }
+.sk-label { color: var(--muted); }
+.pl-shot.first .sk-big { font-size: 50px; }
+.pl-shot.first .sk-head { font-size: 24px; }
+.pl-shot.first :is(.sk-kick, .sk-sub, .sk-line, .sk-cta, .sk-label) { font-size: 15px; }
 .pl-mark { position: absolute; right: 8px; bottom: 4px; font-family: Serif, Georgia, serif; font-style: italic; font-size: 17px; color: var(--muted); }
 .pl-num { position: absolute; left: -7px; top: -7px; z-index: 3; min-width: 28px; height: 28px; padding: 0 6px; display: grid; place-items: center; border: 1.5px solid var(--ink); border-radius: var(--r); background: var(--card); box-shadow: 2px 2px 0 var(--ink); font-size: 13px; font-weight: 900; }
 .pl-num .sr { top: 0; left: 0; }
@@ -48,7 +74,7 @@
 
 /* a captured page waits for his look: a yellow slip under its print */
 .pl-privacy { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 10px; background: var(--warn-bg); box-shadow: var(--sh-flat); font-size: var(--fs-help); color: var(--warn-ink); }
-.pl-privacy .btn { white-space: normal; text-align: left; }
+.pl-privacy .btn { white-space: normal; text-align: left; padding-block: 7px; line-height: 1.25; }
 
 /* the check of scene 1: a ruled notebook slip */
 .pl-check { position: relative; flex: 0 1 430px; min-width: 260px; padding: 16px 20px 16px 36px; background: var(--card); box-shadow: var(--sh); transform: rotate(.4deg); }
@@ -96,7 +122,11 @@
 .pl-why { margin-top: 6px; font-size: var(--fs-help); color: var(--muted); }
 .pl-toolsoff { margin-top: 12px; }
 .pl-choice { display: flex; flex-direction: column; gap: 6px; width: 116px; min-height: var(--ctl); padding: 6px; border: 1.5px solid var(--ctl-line); border-radius: var(--r-ctl); background: var(--card); text-align: left; font-size: var(--fs-help); font-weight: 700; overflow-wrap: anywhere; }
-.pl-choice img { display: block; width: 100%; height: 128px; object-fit: cover; object-position: top center; }
+.pl-choice img, .pl-choice .pl-sketch { width: 100%; height: 128px; object-fit: cover; object-position: top center; }
+.pl-choice img { display: block; }
+.pl-choice .pl-sketch { padding-bottom: 16px; }
+.pl-choice .sk-head { font-size: 12px; }
+.pl-choice .pl-mark { font-size: 13px; }
 .pl-choice[aria-pressed="true"] { border: 3px solid var(--ink); background: var(--warn-soft); }
 .pl-choice[aria-disabled="true"] { cursor: not-allowed; border-style: dashed; }
 .pl-words { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
@@ -114,24 +144,54 @@
 .pl-dock.asking { align-items: stretch; }
 .pl-dock .confirm { margin: 0; }
 
+/* wide: the prints on the left; beside them one column with the check or the open scene, and the one button at its foot */
+.pl-two { display: grid; grid-template-columns: minmax(0, 1fr) clamp(340px, 34%, 400px); gap: 32px; align-items: start; }
+.pl-main { min-width: 0; }
+.pl-board { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 28px; align-items: start; padding-top: 14px; }
+.pl-board .pl-shot.first { width: 300px; }
+.pl-board .pl-rest { padding-top: 0; }
+.pl-side { position: sticky; top: 12px; display: flex; flex-direction: column; gap: 12px; min-width: 0; max-height: calc(100vh - 150px); }
+.pl-panel { flex: 0 1 auto; min-height: 0; overflow: auto; padding: 4px 6px 10px 4px; }
+.pl-two .pl-check { min-width: 0; }
+/* the narrow column: facts and choices are packed so the card's words are reached with little scrolling */
+.pl-panel { scrollbar-width: thin; scrollbar-color: var(--ctl-line) transparent; }
+.pl-two .pl-sheet { padding: 12px 16px 14px; }
+.pl-two .pl-facts { grid-template-columns: 92px minmax(0, 1fr); gap: 5px 10px; padding-top: 10px; }
+.pl-two .pl-tools { grid-template-columns: minmax(0, 1fr); gap: 12px; margin-top: 10px; padding-top: 10px; }
+.pl-two .pl-choice img, .pl-two .pl-choice .pl-sketch { height: 100px; }
+.pl-two .pl-dock { position: static; flex: none; align-items: stretch; gap: 8px; width: auto; max-width: none; margin: 0 6px 6px 4px; padding: 12px 14px 16px; }
+.pl-two .pl-start { text-align: left; }
+@media (max-width: 1199px) {
+  .pl-board { grid-template-columns: minmax(0, 1fr); }
+}
+
 @media (max-width: 640px) {
-  .pl-page { padding: 0 14px 230px; }
+  .pl-page { padding-bottom: 180px; }
   .pl-head h2 { font-size: 24px; }
   .pl-stamp { padding: 10px 14px; }
   .pl-stamp b { font-size: 22px; }
   .pl-shot.first { width: 100%; }
-  .pl-shot.first .pl-pic { height: 300px; }
+  .pl-shot.first .pl-print { flex-direction: row; gap: 12px; align-items: flex-start; }
+  .pl-shot.first .pl-pic { flex: none; width: 156px; height: 250px; }
+  .pl-shot.first .pl-cap { flex: 1; min-width: 0; padding-top: 0; }
+  .pl-shot.first .pl-say { -webkit-line-clamp: 8; }
+  .pl-shot.first .pl-print::before { left: 34px; }
+  .pl-shot.first .sk-big { font-size: 30px; }
+  .pl-shot.first .sk-head { font-size: 16px; }
+  .pl-shot.first :is(.sk-kick, .sk-sub, .sk-line, .sk-cta, .sk-label) { font-size: 12px; }
   .pl-check { flex-basis: 100%; }
   /* one column: each print beside its caption, the picture still wider for a longer scene */
   .pl-strip { flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: 20px; }
   .pl-strip .pl-shot { width: auto; }
   .pl-strip .pl-print { flex-direction: row; gap: 12px; align-items: flex-start; }
-  .pl-strip .pl-pic { flex: none; height: 132px; }
-  .pl-strip .len-1 .pl-pic { width: 74px; }
-  .pl-strip .len-2 .pl-pic { width: 86px; }
-  .pl-strip .len-3 .pl-pic { width: 98px; }
-  .pl-strip .len-4 .pl-pic { width: 112px; }
-  .pl-strip .len-5 .pl-pic { width: 126px; }
+  .pl-strip .pl-pic { flex: none; height: 176px; }
+  .pl-strip .len-1 .pl-pic { width: 108px; }
+  .pl-strip .len-2 .pl-pic { width: 114px; }
+  .pl-strip .len-3 .pl-pic { width: 122px; }
+  .pl-strip .len-4 .pl-pic { width: 130px; }
+  .pl-strip .len-5 .pl-pic { width: 140px; }
+  .pl-strip .sk-big { font-size: 22px; }
+  .pl-strip .sk-head { font-size: 12px; }
   .pl-strip .pl-cap { flex: 1; min-width: 0; padding-top: 0; }
   .pl-strip .pl-say { -webkit-line-clamp: 4; }
   .pl-strip .pl-mark { font-size: 14px; right: 5px; }

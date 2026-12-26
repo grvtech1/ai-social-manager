@@ -13,7 +13,7 @@ const rule = (css, selector) => css.split('\n').filter((line) => line.trim().sta
 test('the button and its line stay in view: a slip that sticks on a wide screen, fixed to the bottom on a phone', () => {
   assert.match(rule(wide, '.pl-dock'), /position: sticky; bottom: \d+px/);
   assert.match(rule(phone, '.pl-dock'), /position: fixed; left: 0; right: 0; bottom: 0/);
-  assert.match(rule(phone, '.pl-page'), /padding: 0 14px \d{3}px/, 'room under the last scene for the fixed slip');
+  assert.match(rule(phone, '.pl-page'), /padding-bottom: \d{3}px/, 'room under the last scene for the fixed slip');
 });
 
 test('every length step has a width, and a longer scene is wider on both layouts', () => {

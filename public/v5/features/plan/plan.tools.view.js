@@ -5,6 +5,7 @@ import { fmt } from '../../strings/en.js';
 import { PLAN } from '../../strings/en.plan.js';
 import { listOf } from './plan.model.js';
 import { toolsOf } from './plan.tools.model.js';
+import { cardThumbView } from './plan.sketch.view.js';
 
 const W = PLAN.tools;
 
@@ -16,8 +17,8 @@ function placesView(places, scene, busy) {
   return html`<fieldset class="pl-places"><legend>${W.where}</legend><div class="pl-row">${places.options.map((p) => tool({ act: 'place', value: p.id, label: p.label, id: `place-${p.id}`, on: p.on, disabled: busy || p.off }))}</div>${places.why ? html`<p class="pl-why">${places.why}</p>` : null}</fieldset>`;
 }
 
-function picturesView(pictures, busy) {
-  const choice = (p) => html`<button type="button" class="pl-choice" data-tool="picture" data-value="${p.key}" data-focus="picture-${p.key}" aria-pressed="${p.on ? 'true' : 'false'}"${off(busy)}>${p.url ? html`<img src="${p.url}" alt="" loading="lazy">` : null}<span>${p.label}</span></button>`;
+function picturesView(pictures, scene, busy) {
+  const choice = (p) => html`<button type="button" class="pl-choice" data-tool="picture" data-value="${p.key}" data-focus="picture-${p.key}" aria-pressed="${p.on ? 'true' : 'false'}"${off(busy)}>${p.key === 'card' ? cardThumbView(scene) : p.url ? html`<img src="${p.url}" alt="" loading="lazy">` : null}<span>${p.label}</span></button>`;
   return html`<fieldset class="pl-pictures"><legend>${W.picture}</legend>${pictures.length ? html`<div class="pl-row">${pictures.map(choice)}</div>` : html`<p class="pl-why">${W.nothingElse}</p>`}</fieldset>`;
 }
 
@@ -57,5 +58,5 @@ export function toolsView(scene, model, ui) {
   if (!model.tools.on) return html`<p class="pl-why pl-toolsoff">${model.tools.why}</p>`;
   const tools = toolsOf(scene, model);
   const asking = ui.ask?.kind === 'out' && ui.ask.sceneId === scene.id;
-  return html`<div class="pl-tools"><h4 class="sr">${W.title}</h4>${placesView(tools.places, scene, ui.busy)}${picturesView(tools.pictures, ui.busy)}${wordsView(tools.words, scene, ui.drafts?.[scene.id] ?? {}, ui.busy)}${asking ? outAskView(ui.ask, scene.n) : orderView(tools.order, ui.busy)}</div>`;
+  return html`<div class="pl-tools"><h4 class="sr">${W.title}</h4>${placesView(tools.places, scene, ui.busy)}${picturesView(tools.pictures, scene, ui.busy)}${wordsView(tools.words, scene, ui.drafts?.[scene.id] ?? {}, ui.busy)}${asking ? outAskView(ui.ask, scene.n) : orderView(tools.order, ui.busy)}</div>`;
 }
