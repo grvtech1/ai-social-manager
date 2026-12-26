@@ -43,6 +43,9 @@ export const button = (dataset, extra = {}) => ({ dataset, id: '', disabled: fal
  */
 function server(over = {}) {
   const words = over.words ?? WORDS;
+  const takes = over.editorTakes ?? [{ id: TAKE_ID, name: 'rec.mp4', seconds: 24, clock: 'file', words }]; // several for a video of several takes
+  const wordsBy = Object.fromEntries(takes.map((t) => [t.id, t.words]));
+  const apply = (pkg, command) => applyEditorCommand({ package: pkg }, command, { takeWords: wordsBy[command.takeId] ?? words, takeLimit: 30 }).project.package;
   const first = over.pkg ?? baseProject().package;
   const state = { rev: 2, pkg: first, undo: [], redo: [], unreadable: over.unreadable === true, loadFails: false };
   const writes = [];
@@ -54,7 +57,7 @@ function server(over = {}) {
   let always = null;
   const editor = () => ({
     rev: state.rev, baseVersionId: 'ver_2', project: { package: state.pkg }, canUndo: state.undo.length > 0, canRedo: state.redo.length > 0,
-    captionLines: captionLinesFor(state.pkg, { [TAKE_ID]: words }), dirty: state.undo.length > 0, stale: over.stale === true, history: [], takes: [{ id: TAKE_ID, name: 'rec.mp4', seconds: 24, clock: 'file', words }],
+    captionLines: captionLinesFor(state.pkg, wordsBy), dirty: state.undo.length > 0, stale: over.stale === true, history: [], takes,
   });
   const reads = {
     [`/api/content/${ID}`]: () => ({ item: { id: ID, title: 'My recording', language: 'hinglish', current_version_id: 'ver_2', targetPlatforms: ['instagram'] }, version: { id: 'ver_2', package: first }, versions: [], approvals: over.approved ? [{ decision: 'approved', version_id: 'ver_2' }] : [], posts: [], render: null, urls: {} }),
@@ -73,9 +76,9 @@ function server(over = {}) {
     if (body.rev !== state.rev) return refused(409, { code: 'conflict', message: 'This edit changed in another window' });
     if (path.endsWith('/undo')) { state.redo = [...state.redo, state.pkg]; state.pkg = state.undo.at(-1); state.undo = state.undo.slice(0, -1); state.rev += 1; return reply(editor()); }
     if (path.endsWith('/redo')) { state.undo = [...state.undo, state.pkg]; state.pkg = state.redo.at(-1); state.redo = state.redo.slice(0, -1); state.rev += 1; return reply(editor()); }
-    if (path.endsWith('/command') && over.realCommands !== false) {
+    if (/\/commands?$/.test(path) && over.realCommands !== false) {
       try {
-        keep(applyEditorCommand({ package: state.pkg }, body.command, { takeWords: words, takeLimit: 30 }).project.package);
+        keep((body.commands ?? [body.command]).reduce(apply, state.pkg)); // several: all or nothing, one history step
       } catch (err) {
         return refused(422, { code: 'validation_failed', message: err.message });
       }

@@ -24,7 +24,7 @@ export function rollWait(take) {
  */
 export function createRollPart({ calls, id, state, select, apply, fail, signal, timers = globalThis }) {
   let face = null; // { element, video }
-  let asked = ''; // the set of takes already asked about, so one that the server leaves out is not asked about for ever
+  let asked = null; // the takes the last answer was for (the page's load first), so one the server leaves out is not asked for ever
   let looking = false;
   let timer = null;
   let left = TRIES;
@@ -68,17 +68,16 @@ export function createRollPart({ calls, id, state, select, apply, fail, signal, 
       const s = state();
       return s.take?.roll ? sendable(command, s.take.roll, s.plan) : [command];
     },
-    /** After the draft or the screen changed: ask for the takes again when the video now uses one the preview lacks. */
+    /** After the draft or the screen changed: ask for the takes again when the video has come to use one the preview lacks. */
     check() {
       const s = state();
       const used = takesUsed(s?.plan);
-      if (used.length < 2) return;
-      const held = new Set((s.raw.takes?.roll?.takes ?? []).map((t) => t.id));
       const key = [...used].sort().join(' ');
-      if (used.some((takeId) => !held.has(takeId)) && asked !== key) {
-        asked = key;
-        look();
-      } else wait();
+      const changed = asked !== null && asked !== key;
+      asked = key;
+      const held = new Set((s.raw.takes?.roll?.takes ?? []).map((t) => t.id));
+      if (changed && used.length > 1 && used.some((takeId) => !held.has(takeId))) look();
+      else wait();
     },
     retry() {
       left = TRIES;
