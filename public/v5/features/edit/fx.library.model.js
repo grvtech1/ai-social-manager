@@ -34,11 +34,27 @@ function placeFor(engine, input, effects, id, plan, nearest) {
   return null;
 }
 
+const leftOut = (plan) => plan.notes.filter((n) => !n.drawn).map((n) => n.id);
+
+/** Why adding the candidate of `plan` would leave one of his effects out of the video, or ''. `out`: what is out already. */
+function knocked(doc, effects, plan, out) {
+  const lost = plan.notes.find((n) => n.id !== CANDIDATE && !n.drawn && !out.has(n.id));
+  const other = lost && effects.find((e) => e.id === lost.id);
+  return other ? fill(FX.knocks, { name: nameOf(other.effect), words: wordsText(doc, other.anchor.firstWord, other.anchor.lastWord) }) : '';
+}
+
+/** The same refusal for an add that is not a card of the library: a saved look, "Copy here", "Use that place". */
+export function knockOut(engine, input, effects, effect, target, params = null) {
+  const out = new Set(leftOut(previewPlan(engine, input, effects)));
+  const plan = previewPlan(engine, input, [...effects, candidateOf(engine, input.doc, effect, target, params)]);
+  return leftOut(plan).includes(CANDIDATE) ? '' : knocked(input.doc, effects, plan, out);
+}
+
 /** [{ id, pack, reason: '' | why, place: word number | null }] in recipe order, for the words `target`. */
 export function libraryItems(engine, input, effects, target) {
   const { doc, pkg } = input;
   // what the video leaves out already: a new effect may not add to it
-  const out = new Set(target ? previewPlan(engine, input, effects).notes.filter((n) => !n.drawn).map((n) => n.id) : []);
+  const out = new Set(target ? leftOut(previewPlan(engine, input, effects)) : []);
   return Object.values(engine.recipes).map(({ id, pack }) => {
     const item = { id, pack, reason: '', place: null };
     if (!target) return { ...item, reason: FX.pick };
@@ -46,11 +62,7 @@ export function libraryItems(engine, input, effects, target) {
     if (limit) return { ...item, reason: limit };
     const plan = previewPlan(engine, input, [...effects, candidateOf(engine, doc, id, target)]);
     const note = plan.notes.find((n) => n.id === CANDIDATE && !n.drawn);
-    if (!note) {
-      const lost = plan.notes.find((n) => n.id !== CANDIDATE && !n.drawn && !out.has(n.id));
-      const other = lost && effects.find((e) => e.id === lost.id);
-      return other ? { ...item, reason: fill(FX.knocks, { name: nameOf(other.effect), words: wordsText(doc, other.anchor.firstWord, other.anchor.lastWord) }) } : item;
-    }
+    if (!note) return { ...item, reason: knocked(doc, effects, plan, out) };
     const place = Number.isInteger(note.nearestCut) ? placeFor(engine, input, effects, id, plan, note.nearestCut) : null;
     return { ...item, reason: saidOf(id, note.message), place };
   });

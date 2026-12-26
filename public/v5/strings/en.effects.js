@@ -62,7 +62,7 @@ export const FX = freeze({
   markLost: 'The marked words are not found on this web page. Mark them again on Make.',
   knocks: 'This would leave out your {name} on "{words}".',
   leftTag: 'Not in video',
-  off: 'Effects are off in Settings, so the video has none of them.',
+  off: 'Effects are switched off in this copy of the app, so the video has none of them.',
   leftOut: 'Not in the video: {what}. {why}',
   leftElse: 'Not in the video. {why}',
   elsewhere: '{what}, on another recording',

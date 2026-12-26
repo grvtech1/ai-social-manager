@@ -104,7 +104,7 @@ test('one still on a phone and a stamp that can move a little are said under the
 test('the panel keeps saying why there is no live picture, and that effects are off in Settings', () => {
   const out = String(panelView({ title: 'Add an effect', live: 'The live picture cannot run here.', off: true }));
   assert.match(out, /<p class="fxp-note" id="fxp-live">The live picture cannot run here\.<\/p>/);
-  assert.match(out, /<p class="fxp-note">Effects are off in Settings, so the video has none of them\.<\/p>/);
+  assert.match(out, /<p class="fxp-note">Effects are switched off in this copy of the app, so the video has none of them\.<\/p>/);
 });
 
 test('with the panel open on a narrow screen Play and Pause stay: only the rest of the bar goes', () => {

@@ -44,6 +44,7 @@ export function createStage({ host, video, engine, onTrouble = () => {}, signal,
 
   const listening = new AbortController();
   const stop = () => { if (raf) win.cancelAnimationFrame(raf); raf = 0; };
+  let wanted = 0; // the newest wish for a picture: Stop, a loop or another still drops an older still
   const closed = () => listening.signal.aborted;
 
   function drop() {
@@ -251,6 +252,7 @@ export function createStage({ host, video, engine, onTrouble = () => {}, signal,
       const v = video();
       if (!part || !v) return false;
       wire();
+      wanted += 1;
       stilled = null;
       skipping = false;
       looped = { id, ...spanOf(part) };
@@ -261,6 +263,7 @@ export function createStage({ host, video, engine, onTrouble = () => {}, signal,
       return true;
     },
     stopLoop({ pause = true } = {}) {
+      wanted += 1;
       if (stilled) { stilled = null; paint(); }
       if (!looped) return;
       looped = null;
@@ -272,14 +275,16 @@ export function createStage({ host, video, engine, onTrouble = () => {}, signal,
     async still(part, id = part.id.split('+')[0]) {
       if (!mount()) return;
       const key = keyOf(part);
+      const mine = (wanted += 1);
+      const dropped = () => closed() || mine !== wanted;
       await pending;
-      if (closed() || !compositor) return;
+      if (dropped() || !compositor) return;
       if (loaded !== key) await (pending = load(part, key));
-      if (closed() || loaded !== key) return;
+      if (dropped() || loaded !== key) return;
       const change = part.inputs.b?.first;
       const frame = change ?? part.startFrame + Math.floor(part.frames / 2);
       const seeked = async (at) => {
-        for (let n = 0; n < 40 && !closed(); n += 1) {
+        for (let n = 0; n < 40 && !dropped(); n += 1) {
           const v = standingAt(at);
           if (v) return v;
           await new Promise((done) => win.setTimeout(done, 100));
@@ -290,7 +295,7 @@ export function createStage({ host, video, engine, onTrouble = () => {}, signal,
       if (!before) return;
       const a = picture('a', before, change ? change - 1 : frame);
       const after = change ? await seeked(change) : null;
-      if ((change && !after) || closed() || !compositor) return;
+      if ((change && !after) || dropped() || !compositor) return;
       show1(part, frame, change ? { a, b: picture('b', after, change) } : { a });
       stilled = { id, key, time: video().currentTime };
     },

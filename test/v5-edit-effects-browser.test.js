@@ -135,6 +135,7 @@ test('effects on the Edit screen', { skip, timeout: 870_000 }, async (t) => {
   await t.test('frames drawn a second while it plays, panel open', async () => {
     const got = await evalJs(FPS(9000));
     t.diagnostic(`1440: ${got.fps.toFixed(1)} frames a second (${got.frames} frames in ${got.shownMs} ms on screen)`);
+    if (got.shownMs <= 1000) t.diagnostic(await evalJs(`JSON.stringify({ hidden: document.querySelector('.fx-canvas').hidden, paused: document.querySelector('#e-video').paused, at: document.querySelector('#e-video').currentTime, drawn: document.querySelector('.fx-canvas').dataset.drawn, panel: document.querySelector('.fxp')?.textContent.slice(0, 300) })`));
     assert.ok(got.shownMs > 1000, 'the effect was on screen');
     assert.ok(got.fps >= 24, `${got.fps.toFixed(1)} frames a second`);
   });
@@ -243,6 +244,20 @@ test('effects on the Edit screen', { skip, timeout: 870_000 }, async (t) => {
     await wait(`document.querySelectorAll('.tx .ln .fxtag').length === ${had}`);
   });
 
+  await t.test('the stamp word field stays the same one while its word is saved, so a phone keeps the keyboard', async () => {
+    await open(1440);
+    await evalJs(`[...document.querySelectorAll('.tx .ln .fxtag')].find((e) => e.textContent.trim().startsWith('Stamp')).click()`);
+    await wait(`document.querySelector('.fxp [data-fx-text="word"]') !== null`, 30_000);
+    await evalJs(`(() => { const f = document.querySelector('.fxp [data-fx-text="word"]'); window.__field = f; f.focus(); f.select(); })()`);
+    await page.send('Input.insertText', { text: 'NAYA' });
+    await wait(`document.querySelector('.fxp [data-fx-reset="word"]') !== null`); // drawn anew with the saved word
+    await sleep(1500);
+    assert.equal(await evalJs(`window.__field.isConnected && document.activeElement === window.__field && window.__field.value`), 'NAYA');
+    await page.guards(1440);
+    await click(page, '.fxp [data-fx-do="close"]');
+    await click(page, '#e-undo');
+  });
+
   for (const width of [390, 320]) {
     await t.test(`phone ${width}: the dock's Add effect, then the effect`, async () => {
       await open(width);
@@ -251,6 +266,10 @@ test('effects on the Edit screen', { skip, timeout: 870_000 }, async (t) => {
         await sleep(500);
         if (await count(page, '[data-fxline="3"]')) break;
         await click(page, '.ln[data-line="3"] [data-goline]');
+      }
+      if (!(await count(page, '[data-fxline="3"]'))) {
+        t.diagnostic(await evalJs(`(() => { const b = document.querySelector('.ln[data-line="3"] [data-goline]'); const r = b.getBoundingClientRect(); return JSON.stringify({ rect: [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)], hit: document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.outerHTML.slice(0, 100), docks: document.querySelectorAll('.edock').length, sheet: document.querySelectorAll('.fxp').length, line: document.querySelector('.ln[data-line="3"]').className }); })()`));
+        await shot(`dock-${width}`);
       }
       await wait(`document.querySelector('[data-fxline="3"]') !== null`);
       await click(page, '[data-fxline="3"]'); // press 1

@@ -5,7 +5,8 @@
 import { html } from '../../core/html.js';
 import { FX, fill } from '../../strings/en.effects.js';
 import { addCommand, changeCommand, resetCommand, moveCommand, removeCommand, lineTarget, targetOf, shifted, noteFor, mergeNotes, nameOf, stampWord, sceneOfWord } from './fx.model.js';
-import { candidateOf, libraryItems, withLocal } from './fx.library.model.js';
+import { candidateOf, knockOut, libraryItems, withLocal } from './fx.library.model.js';
+import { keepAround } from './fx.keep.js';
 import { adjustView, copyView, libraryView, panelView, wordPicker, onWords } from './fx.panel.view.js';
 import { changedOf, amountText, secondsText, lettersText } from './fx.controls.view.js';
 import { createLive } from './fx.live.js';
@@ -164,6 +165,15 @@ export function createEffects({ root, api, state, send, onNotes = () => {}, sign
     if (region && region.textContent !== text) win.setTimeout(() => { region.textContent = text; }, 30);
   }
 
+  /** While he types in a text field of the panel, it is drawn anew around that field. */
+  function keptTyping(slot, active, key, markup) {
+    if (active?.type !== 'text' || !key) return false;
+    const box = root.ownerDocument.createElement('template');
+    box.innerHTML = markup;
+    const fresh = box.content.querySelector(key);
+    return Boolean(fresh) && keepAround(slot, active, fresh);
+  }
+
   function drawPanel() {
     const slot = $('#e-fx');
     if (!slot) return;
@@ -175,13 +185,13 @@ export function createEffects({ root, api, state, send, onNotes = () => {}, sign
       const at = root.ownerDocument.activeElement;
       const active = slot.contains(at) ? at : null;
       const [key, caret, scrolled] = [active && keyOf(active), active?.type === 'text' ? active.selectionStart : null, slot.querySelector('.fxp')?.scrollTop ?? 0];
-      slot.innerHTML = markup;
+      if (!keptTyping(slot, active, key, markup)) slot.innerHTML = markup;
       drawn = { slot, markup };
       slot.querySelector('.fxp').scrollTop = scrolled;
       const again = key ? slot.querySelector(key) : null;
       // the control he pressed is gone (Save, Cancel, Copy, Reset all): the focus stays in the panel
       (again ?? (active ? slot.querySelector('h2') : null))?.focus({ preventScroll: true });
-      if (again && caret !== null) again.setSelectionRange(caret, caret);
+      if (again && again !== active && caret !== null) again.setSelectionRange(caret, caret);
     }
     if (wantFocus) {
       const to = slot.querySelector(wantFocus);
@@ -194,7 +204,7 @@ export function createEffects({ root, api, state, send, onNotes = () => {}, sign
   function draw() {
     if (gone() || !state().doc) return;
     // undone, reset or removed; or a new recording, whose word numbers name other words
-    if (ui.mode === 'adjust' ? !itemOf(ui.id) : ui.mode && ui.takeId !== state().doc.takeId) ui = CLOSED;
+    if (ui.mode && (ui.takeId !== state().doc.takeId || (['adjust', 'copy'].includes(ui.mode) && !itemOf(ui.id)))) ui = CLOSED;
     if (ui.mode === 'suggest' && !canSuggest()) ui = CLOSED;
     drawLive();
     drawPanel();
@@ -215,7 +225,8 @@ export function createEffects({ root, api, state, send, onNotes = () => {}, sign
     hover = null;
     if (live.failed()) live.retry();
     pages.retry();
-    wantFocus = keyboard ? FIRST_CONTROL[ui.mode] : 'h2';
+    // words that take no effect have no card to focus: a pending focus would jump to one while he picks other words
+    wantFocus = keyboard && !(ui.mode === 'choose' && !ui.target) ? FIRST_CONTROL[ui.mode] : 'h2';
     if (!looksAsked) {
       looksAsked = true;
       savedLooks.list().then((list) => { looks = list; draw(); }).catch(() => { looksAsked = false; });
@@ -238,7 +249,7 @@ export function createEffects({ root, api, state, send, onNotes = () => {}, sign
     live.stopLoop();
     draw();
     const back = mode === 'suggest' ? $('#e-doc [data-fx-suggest]') : $(`#e-doc [data-fx="${id}"]`) ?? (target && $(`#e-doc [data-w="${target.lastWord}"]`));
-    if (focus) back?.focus({ preventScroll: true });
+    if (focus) (back ?? $('#e-doc [data-w]'))?.focus({ preventScroll: true });
   }
 
   const openRange = (range, keyboard) => {
@@ -278,6 +289,9 @@ export function createEffects({ root, api, state, send, onNotes = () => {}, sign
   function add(effect, target, params = null) {
     if (!target) { set({ say: FX.pick }); drawPanel(); return; }
     if (adding) return; // a double press is one effect
+    const engine = live.engine();
+    const lost = engine ? knockOut(engine, input(), stored(), effect, target, params) : '';
+    if (lost) { set({ say: lost }); drawPanel(); return; }
     adding = true;
     const before = new Set(state().doc.effects.map((e) => e.id));
     Promise.resolve(send(addCommand(state().doc, effect, target, params), () => {
@@ -394,10 +408,15 @@ export function createEffects({ root, api, state, send, onNotes = () => {}, sign
     const keyboard = ev.detail === 0;
     if ('fxline' in d) { openLine(Number(d.fxline), keyboard); return true; }
     if ('fxSuggest' in d) { if (canSuggest()) openSuggest(keyboard); return true; }
-    if ('fxremove' in d) { throttle.flush(); send(removeCommand(d.fxremove)); return true; }
+    if ('fxremove' in d) { // an effect of another recording, listed above Next
+      throttle.flush();
+      send(removeCommand(d.fxremove), () => win.setTimeout(() => ($('#e-doc [data-fxremove]') ?? $('#e-doc [data-w]'))?.focus({ preventScroll: true }), 0));
+      return true;
+    }
     const inPanel = Boolean(t.closest?.('#e-fx'));
     if ('fx' in d && !inPanel) { openEffect(d.fx, keyboard); return true; }
     if (!inPanel) return false;
+    wantFocus = null; // he acts: a focus still on its way to a card is off
     if (t.getAttribute('aria-disabled') === 'true' && !('fxLib' in d)) return true;
     set({ say: '' }); // the last message is about the last press
     if ('fx' in d) openEffect(d.fx, keyboard);
@@ -456,7 +475,9 @@ export function createEffects({ root, api, state, send, onNotes = () => {}, sign
     if (!control) return;
     const value = 'fxRange' in d ? Number(ev.target.value) : ev.target.value;
     const out = $(`#e-fx [data-fx-out="${name}"]`);
-    if (out) out.textContent = control.kind === 'text' ? lettersText(control, value) : control.kind === 'seconds' ? secondsText(value) : amountText(value);
+    const said = control.kind === 'text' ? lettersText(control, value) : control.kind === 'seconds' ? secondsText(value) : amountText(value);
+    if (out) out.textContent = said;
+    if ('fxRange' in d) ev.target.setAttribute('aria-valuetext', said); // it overrides the value for a screen reader
     change(item.id, { [name]: value });
   });
   on('change', (ev) => {

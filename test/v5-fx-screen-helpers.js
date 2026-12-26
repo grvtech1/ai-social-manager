@@ -42,10 +42,11 @@ export function screen({ effects = [zoomOn('shells')], looks = [], refuse = null
   const body = node();
   const slot = node({ contains: (el) => el?.inPanel === true, querySelector: (sel) => ({ '.fxp': body, h2: heading })[sel] ?? null });
   const say = node();
+  const word = node({ focus: () => focused.push('words') });
   const listeners = {};
   const root = {
     ownerDocument: { activeElement: null },
-    querySelector: (sel) => ({ '#e-fx': slot, '#e-fxsay': say })[sel] ?? null,
+    querySelector: (sel) => ({ '#e-fx': slot, '#e-fxsay': say, '#e-doc [data-w]': word })[sel] ?? null,
     addEventListener: (type, fn) => { (listeners[type] ??= []).push(fn); },
   };
   const posted = [];
@@ -58,7 +59,7 @@ export function screen({ effects = [zoomOn('shells')], looks = [], refuse = null
   };
   const words = wordsOf(sentences);
   const pkg = packageWith(sentences, words, effects);
-  const doc = buildDoc({ pkg, take: { id: 'take1', words }, rules: pauseRules() });
+  let doc = buildDoc({ pkg, take: { id: 'take1', words }, rules: pauseRules() });
   const clock = outputClock(doc, { rules: pauseRules() });
   const sent = [];
   const waiting = [];
@@ -75,10 +76,12 @@ export function screen({ effects = [zoomOn('shells')], looks = [], refuse = null
     html: () => slot.innerHTML,
     async answer() { waiting.splice(0).forEach((done) => done()); await settle(); },
     /** A press on an effect's tag in his words. */
+    /** The draft answers without its effects, as after Undo. */
+    undo() { doc = buildDoc({ pkg: packageWith(sentences, words, []), take: { id: 'take1', words }, rules: pauseRules() }); fx.draw(); },
     async open(id = 'fx1') { fx.click({ detail: 1 }, button({ fx: id }, false)); await settle(); },
     /** A press on a button that stands outside the panel (the Effects tab). */
     async outside(dataset) { fx.click({ detail: 1 }, button(dataset, false)); await settle(); await settle(); },
     async press(dataset) { const t = button(dataset, true); root.ownerDocument.activeElement = t; fx.click({ detail: 1 }, t); await settle(); },
-    async type(dataset, value) { for (const fn of listeners.input) fn({ target: { dataset, value } }); await settle(); },
+    async type(dataset, value, el = { setAttribute() {} }) { for (const fn of listeners.input) fn({ target: { ...el, dataset, value } }); await settle(); },
   };
 }

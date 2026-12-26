@@ -15,10 +15,10 @@ export function fxTag(doc, effect, { fxNotes = [], locked = false } = {}) {
     : html`<button type="button" class="fxtag${note ? ' look' : ''}" data-fx="${effect.id}" aria-label="${say}">${inner}</button> `;
 }
 
-/** The dock's "Effects" row: what this sentence has, and Add effect (the way in on a phone, where words cannot be dragged). */
+/** In the dock's last row: the effects this sentence has, and Add effect (the way in on a phone, where words cannot be dragged). */
 export function effectRow(doc, line, { fxNotes = [] } = {}) {
   const tags = effectsOnLine(doc, line).map((e) => fxTag(doc, e, { fxNotes }));
-  return html`<div class="efx-row"><h3 class="sh">${FX.row}</h3><div class="efx-tags">${tags}<button type="button" class="btn sm" data-fxline="${line.k}">${FX.add}</button></div></div>`;
+  return html`<div class="efx-row" role="group" aria-label="${FX.row}">${tags}<button type="button" class="btn sm" data-fxline="${line.k}">${FX.add}</button></div>`;
 }
 
 const onWords = (e, words) => fill(FX.onWords, { name: nameOf(e.effect), words });

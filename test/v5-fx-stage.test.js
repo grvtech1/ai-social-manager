@@ -189,3 +189,20 @@ test('the lettering of a stamp and of a number tag is fetched and handed to the 
     assert.equal(given?.font?.byteLength, 8, Object.keys(scene)[0]);
   }
 });
+
+test('a still that is still being made does not appear after Stop or Close', async () => {
+  const { page, engine, stage, plan } = setup();
+  const videos = [];
+  const create = page.win.document.createElement;
+  page.win.document.createElement = (tag) => { const made = create(tag); if (tag === 'video') videos.push(made); return made; };
+  stage.show(plan);
+  await settle();
+  const made = stage.still(PART);
+  await settle();
+  stage.stopLoop();
+  const drawn = engine.made[0].draws;
+  for (const v of videos) Object.assign(v, { seeking: false });
+  for (let i = 0; i < 45; i += 1) { page.tick(); await settle(); }
+  await made;
+  assert.equal(engine.made[0].draws, drawn, 'nothing more is drawn');
+});
