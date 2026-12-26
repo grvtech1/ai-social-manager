@@ -238,6 +238,8 @@ export const results = Object.freeze({
     still: 'It still waits for: {list}.',
     done: 'No other post waits for numbers.',
     unsaved: 'Not saved yet. Press Save numbers.',
+    typedAt: 'Typed at {time}. Not saved yet.',
+    tooOld: 'Those numbers were typed more than 3 hours ago, so they were not saved. Read them again and type them.',
     readDays: 'Read {n} days after posting.',
     readHours: 'Read {n} hours after posting.',
     lostSaved: 'The answer got lost, but the numbers for “{title}” are saved.',

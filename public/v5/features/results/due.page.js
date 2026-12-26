@@ -17,11 +17,11 @@ const sentence = text => String(text).replace(/\.?$/, '.');
  * `slot` holds [data-said] (the live line, which stays) and [data-body] (the slip). `live()` is false once the page was left or drawn again;
  * `onSaved()` is called when the numbers of a post may have changed. `storage` keeps what is typed and not saved.
  */
-export function createDue({ slot, api, live, onSaved = () => {}, timers = globalThis, storage = null }) {
+export function createDue({ slot, api, live, onSaved = () => {}, timers = globalThis, storage = null, now = Date.now }) {
   const said = slot?.querySelector?.('[data-said]');
   const body = slot?.querySelector?.('[data-body]');
   if (!said || !body) return;
-  const drafts = createNumberDrafts({ storage }); // what he typed: a redraw, another print or leaving Results keeps it
+  const drafts = createNumberDrafts({ storage, now }); // what he typed: a redraw, another print or leaving Results keeps it
   let queue = [];
   let ages = DEFAULT_AGES;
   let connected = {};
@@ -45,7 +45,7 @@ export function createDue({ slot, api, live, onSaved = () => {}, timers = global
     const active = body.ownerDocument?.activeElement;
     const typing = same && active?.name && body.contains(active) ? active.name : '';
     body.innerHTML = String(dueView({
-      failed, queue, item, errors, busy, asking, showAll, draft: item ? drafts.get(item) : {}, connected: Boolean(connected[item?.platform]),
+      failed, queue, item, errors, busy, asking, showAll, draft: item ? drafts.get(item) : {}, typedAt: item ? drafts.typedAt(item) : null, connected: Boolean(connected[item?.platform]),
     }));
     const box = typing && body.querySelector(`[name="${typing}"]`);
     if (box) {
@@ -84,6 +84,13 @@ export function createDue({ slot, api, live, onSaved = () => {}, timers = global
   async function save() {
     const item = current();
     if (busy || !item) return;
+    if (drafts.stale(item)) {
+      drafts.drop(item);
+      say(T.tooOld);
+      draw();
+      focusFirst();
+      return;
+    }
     const typed = readNumbers(item, drafts.get(item));
     errors = typed.errors;
     if (errors.length) {

@@ -435,7 +435,7 @@ test('typed numbers that are not saved come back with the post they belong to, a
   first.slot.type('views', '900');
   const back = await slip(app, { storage });
   assert.match(String(back.slot.body.innerHTML), /Video b[\s\S]*value="900"/, 'the post he typed on is the open one');
-  assert.match(String(back.slot.body.innerHTML), notSaved);
+  assert.match(String(back.slot.body.innerHTML), /data-due-unsaved>\s*Typed at \d\d:\d\d\. Not saved yet\./);
   back.slot.submit();
   await settle();
   assert.equal(storage.kept.size, 0);
@@ -480,4 +480,56 @@ test('a reading typed too late for its check-in says when it was read', async ()
     await settle();
     assert.equal(slot.said.textContent, `Saved 1 number for “Video a” on YouTube.${words} No other post waits for numbers.`);
   }
+});
+
+const HOURS = 3_600_000;
+const TYPED = new Date(2026, 11, 26, 14, 20).getTime();
+/** One made-up clock and storage: each call of `open` is the slip drawn anew, as after a reload. */
+function laterOn(app = fakeApp()) {
+  const storage = fakeStorage();
+  const clock = { at: TYPED };
+  return { storage, clock, app, open: () => slip(app, { storage, now: () => clock.at }) };
+}
+
+test('a kept number comes back with the time it was typed, and only for three hours', async () => {
+  const { storage, clock, open } = laterOn();
+  (await open()).slot.type('views', '120');
+  clock.at = TYPED + 2 * HOURS;
+  const back = String((await open()).slot.body.innerHTML);
+  assert.match(back, /value="120"/);
+  assert.match(back, /data-due-unsaved>\s*Typed at 14:20\. Not saved yet\./);
+  clock.at = TYPED + 4 * HOURS;
+  assert.doesNotMatch(String((await open()).slot.body.innerHTML), /value="120"|Typed at/);
+  assert.equal(storage.kept.size, 0);
+});
+
+test('typing one more box later does not make the older number young again', async () => {
+  const { clock, open } = laterOn();
+  (await open()).slot.type('views', '120');
+  clock.at = TYPED + 2 * HOURS;
+  (await open()).slot.type('likes', '4');
+  clock.at = TYPED + 3.5 * HOURS;
+  assert.doesNotMatch(String((await open()).slot.body.innerHTML), /value="120"/);
+});
+
+test('a page left open for hours does not save the old number as one read now', async () => {
+  const { storage, clock, app, open } = laterOn();
+  const { slot } = await open();
+  slot.type('views', '120');
+  clock.at = TYPED + 4 * HOURS;
+  slot.submit();
+  await settle();
+  assert.deepEqual(app.writes(), []);
+  assert.equal(slot.said.textContent, 'Those numbers were typed more than 3 hours ago, so they were not saved. Read them again and type them.');
+  assert.doesNotMatch(String(slot.body.innerHTML), /value="120"/);
+  assert.equal(storage.kept.size, 0);
+});
+
+test('when the storage is full, the shorter older value does not come back', async () => {
+  const { storage, open } = laterOn();
+  const { slot } = await open();
+  slot.type('views', '12');
+  storage.setItem = () => { throw new Error('QuotaExceededError'); };
+  slot.type('views', '1234');
+  assert.equal(storage.kept.size, 0);
 });

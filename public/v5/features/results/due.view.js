@@ -8,6 +8,7 @@ const R = STRINGS.results;
 const T = R.due;
 const names = STRINGS.post.platform;
 const PRINTS = 3; // the others in sight before "Show all"
+const clock = at => new Date(at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
 const lang = title => isHinglish(title) ? html` lang="hi-Latn"` : '';
 const link = url => /^https?:\/\//.test(url ?? '') ? url : '';
 
@@ -36,7 +37,7 @@ function sheet(item, state) {
       <p class="res-note">${fmt(T.needs, { list: waitsFor(item).join(', ') })}</p>
       ${more.length ? html`<details class="res-due-more"${open ? html` open` : ''}><summary>${T.more}</summary><div class="res-due-row">${more.map(f => box(f, state))}</div></details>` : ''}
       ${form ? html`<p class="res-err" role="alert">${form}</p>` : ''}
-      <p class="res-note res-due-unsaved" data-due-unsaved${Object.values(state.draft).some(v => v !== '') ? '' : html` hidden`}>${T.unsaved}</p>
+      <p class="res-note res-due-unsaved" data-due-unsaved${Object.values(state.draft).some(v => v !== '') ? '' : html` hidden`}>${state.typedAt ? fmt(T.typedAt, { time: clock(state.typedAt) }) : T.unsaved}</p>
       <button type="submit" class="btn ${state.connected ? 'k' : 'y'}"${state.busy ? html` disabled aria-busy="true"` : ''}>${state.busy ? T.saving : T.save}</button>
     </form></div>`;
 }
