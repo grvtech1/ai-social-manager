@@ -124,9 +124,17 @@ export const withChanged = (words, changed = []) => (changed.length
   ? [...words.filter((w) => !changed.some((c) => (w.start + w.end) / 2 >= c.start && (w.start + w.end) / 2 < c.end)), ...changed.flatMap((c) => c.words)].sort((a, b) => a.start - b.start)
   : words);
 
+const hiddenIn = (changed = []) => changed.filter((c) => !c.words.length);
+
+/** The words before, between and after the sentences whose caption he hid, piece by piece: no caption may hold words of two pieces. */
+export function besideHidden(words, changed) {
+  const hidden = hiddenIn(changed);
+  return Object.values(Object.groupBy(words, (w) => hidden.filter((c) => c.end <= (w.start + w.end) / 2).length));
+}
+
 /** A caption stays up until the next one comes, but not into a sentence whose caption he hid: there it goes when that sentence starts. */
-export function quietIn(cues, changed = []) {
-  const hidden = changed.filter((c) => !c.words.length);
+export function quietIn(cues, changed) {
+  const hidden = hiddenIn(changed);
   if (!hidden.length) return cues;
   return cues.map((cue) => ({ ...cue, end: Math.min(cue.end, ...hidden.filter((c) => c.start > cue.start).map((c) => c.start)) }));
 }

@@ -4,8 +4,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { applyEditorCommand } from '../src/content/edit-project.js';
-import { captionLinesFor } from '../src/content/caption-lines.js';
-import { quietIn } from '../src/edit/captions.js';
+import { captionLinesFor, withCaptions as withCaptionsOf } from '../src/content/caption-lines.js';
+import { besideHidden, onScreenWords, quietIn } from '../src/edit/captions.js';
+import { markUnsaid } from '../src/edit/cut-captions.js';
 import { captionKeyTerms, captionLineWidth, chunkNarration, cueFitter, lineFitter, mergeShortCues, wordTimedCues } from '../src/media/captions.js';
 import { measure, wrapText } from '../src/media/fonts.js';
 import { captionCues, cueAt, linesOf, wordAt } from '../public/v5/features/edit/cap.cues.js';
@@ -35,7 +36,7 @@ function point(roll) {
     const many = 1 + Math.floor(roll() * 8);
     const words = Array.from({ length: many }, (_, n) => {
       const word = (roll() < 0.18 ? LONG : SHORT)[Math.floor(roll() * 4)];
-      const mark = n === many - 1 ? '.' : roll() < 0.15 ? ',' : '';
+      const mark = n === many - 1 ? (roll() < 0.25 ? '' : '.') : roll() < 0.15 ? ',' : '';
       const start = t;
       const end = start + 0.12 + roll() * 0.4;
       t = end + roll() * 0.15;
@@ -50,7 +51,7 @@ function point(roll) {
 function rendered(said, hidden, settings) {
   const c = settings.production.captions;
   const frame = { w: 1080 };
-  const chunks = chunkNarration(textOf(said), { maxWords: c.maxWordsPerChunk, maxCharsPerLine: c.maxCharsPerLine, maxLines: c.maxLines, fitsLine: lineFitter(settings, frame) });
+  const chunks = besideHidden(said, hidden).flatMap((part) => chunkNarration(textOf(part), { maxWords: c.maxWordsPerChunk, maxCharsPerLine: c.maxCharsPerLine, maxLines: c.maxLines, fitsLine: lineFitter(settings, frame) }));
   return mergeShortCues(quietIn(wordTimedCues(chunks, said, Infinity), hidden), { fits: cueFitter(settings, frame, c.maxLines) });
 }
 
