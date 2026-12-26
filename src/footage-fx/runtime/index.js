@@ -14,12 +14,14 @@
 // video element or an ImageBitmap (live preview). The source frame for part frame k is sourceFrame(part, role, k) in
 // core/frames.js: held frames are the caller's job, it hands in the same picture again. The role 'page' is not a video:
 // its picture goes to load(), and a frame it covers is drawn without reading the other sources.
+import { ROWS, tearProfile } from '../blocks/tear.js';
 import { createPaper } from './paper.js';
 import { VERTEX, fragment, kindOf } from './shader.js';
 import { frameState } from './state.js';
 
 const CONTEXT = { alpha: false, antialias: false, depth: false, stencil: false, preserveDrawingBuffer: true, powerPreference: 'high-performance' };
-const UNIFORMS = ['uA', 'uB', 'uSize', 'uN', 'uSharp', 'uFringed', 'uJitter', 'uView', 'uFringe', 'uAxis', 'uFinish', 'uTear', 'uCard'];
+const UNIFORMS = ['uA', 'uB', 'uSize', 'uN', 'uSharp', 'uFringed', 'uJitter', 'uView', 'uFringe', 'uAxis', 'uFinish', 'uTear', 'uLine', 'uCard'];
+const LINE_UNIT = 5; // the torn line; 0 and 1 are the footage, 2 to 4 the printed things
 const EMULATED = /swiftshader|llvmpipe|basic render|software/i;
 let faces = 0;
 
@@ -70,7 +72,7 @@ export function createCompositor(canvas, { width, height }) {
     return built.get(kind);
   };
   const paper = createPaper(gl, { width, height, program: (...args) => build(gl, ...args) });
-  const textures = { a: emptyTexture(gl), b: emptyTexture(gl) };
+  const textures = { a: emptyTexture(gl), b: emptyTexture(gl), line: emptyTexture(gl) };
   const debug = gl.getExtension('WEBGL_debug_renderer_info');
   const renderer = String(gl.getParameter(debug ? debug.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
   let part = null;
@@ -99,6 +101,10 @@ export function createCompositor(canvas, { width, height }) {
       const family = next.scene.stamps || next.scene.tags ? await lettering(font) : null;
       paper.load(next.scene, { source: page, family });
       programOf(kindOf(next.scene)); // built here, not on the first frame
+      if (next.scene.join?.kind === 'tear') {
+        gl.activeTexture(gl.TEXTURE0 + LINE_UNIT);
+        upload(gl, textures.line, { data: tearProfile(next.scene.join.line), width: ROWS, height: 1 });
+      }
       part = next;
     },
 
@@ -133,7 +139,10 @@ export function createCompositor(canvas, { width, height }) {
       const card = part.scene.cards?.findLast((c) => k >= c.at - 1) ?? part.scene.cards?.[0];
       gl.uniform2fv(at.uAxis, axis);
       if (card) gl.uniform2f(at.uCard, card.lean, card.seed);
-      if (line) gl.uniform4f(at.uTear, line.top, line.bottom, line.seed, 0);
+      if (line) {
+        gl.uniform4f(at.uTear, line.top, line.bottom, line.seed, 0);
+        gl.uniform1i(at.uLine, LINE_UNIT);
+      }
       gl.uniform3f(at.uFinish, state.grain, state.dither ? 1 : 0, state.seed);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
       paper.drawMarks(part.scene, k);
