@@ -331,7 +331,7 @@ export async function mount(view, route) {
       set({ sel: null, focusLine: null, anchor: null, range: null, offer: null, peaks: null, dockOpen: false });
     }
     const redraw = !was !== !is || was?.state !== is?.state || was?.url !== is?.url;
-    if (redraw) { player?.stop(); playerStop?.abort(); drawPlayer(); bindPlayer(); }
+    if (redraw) { player?.stop(); playerStop?.abort(); set({ playing: false }); drawPlayer(); bindPlayer(); drawPlay(); }
     if (redraw || was?.sig !== is?.sig) loadWave(s.take.id, 0);
   }
   /** A new answer of GET .../takes (the preview of several takes is made, or could not be). */
@@ -679,7 +679,6 @@ export async function mount(view, route) {
       return;
     }
     if ('pdismiss' in d) return keepHint(d.pdismiss, d.reason);
-    if ('rollretry' in d) return rolls.retry();
     if (d.sel === 'fx') { const range = ui.range; set({ range: null }); drawDoc(); return fx.openRange(range, ev.detail === 0); }
     if (d.sel) return selectionPress(d.sel);
     if ('w' in d) {

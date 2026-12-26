@@ -89,7 +89,7 @@ test('the preview that is still being made has no address and needs no places ye
   const older = createRoll({ pkg: PKG, takes: TAKES, roll: { ...ROLL, takes: ROLL.takes.slice(0, 2) } });
   assert.equal(older.state, 'making');
   assert.equal(text(older), text(roll));
-  assert.equal(createRoll({ pkg: PKG, takes: TAKES, roll: { ...ROLL, url: 'https://elsewhere.example/x.mp4' } }).state, 'failed');
+  assert.equal(createRoll({ pkg: PKG, takes: TAKES, roll: { ...ROLL, url: 'https://elsewhere.example/x.mp4' } }), null, 'an address of elsewhere, and no file of a take');
 });
 
 test('the plan is read in screen numbers: one screen take, no pause chip over a border', () => {

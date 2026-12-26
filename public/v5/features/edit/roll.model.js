@@ -109,14 +109,15 @@ function timesOf(pieces, froms) {
 }
 
 /**
- * { pkg (the plan as the server holds it), takes: [{ id, words, seconds }] (GET .../editor), roll (GET .../takes) }
+ * { pkg (the plan as the server holds it), takes: [{ id, words, seconds }] (GET .../editor), roll and files
+ *   ([{ id, url, proxyUrl }]), both of GET .../takes }. `fileOf(piece)` is set when the takes' own files play.
  * -> the video of several takes, or null when the screen has nothing of the sort (one take in use, or no roll given):
  * { state, url, key, takeIds, main, pieces, take: { id: 'roll', words, seconds }, sig, pieceAt, rollStart, rollEnd,
  *   toRoll(screen), toScreen(roll, piece), at(screen) -> { takeId, time }, fromTake(takeId, time) -> screen,
  *   toTake(screenWord) -> { takeId, word }, toWords(takeId, first, last) -> screen words, lineSpan(lineId), wordsOf(takeId),
  *   secondsOf(takeId), frame(screen) -> its address }.
  */
-export function createRoll({ pkg, takes = [], roll }) {
+export function createRoll({ pkg, takes = [], roll, files = [] }) {
   const used = takesUsed(pkg);
   if (!roll || used.length < 2) return null;
   const given = new Map((roll.takes ?? []).map((t) => [t.id, t]));
@@ -129,11 +130,17 @@ export function createRoll({ pkg, takes = [], roll }) {
   const { order, blocks } = orderOf(pkg.takePlan.lines, list);
   const pieces = placed(runsOf(order), byId);
   const froms = new Map((roll.takes ?? []).map((t) => [t.id, typeof t.from === 'number' ? t.from : NaN]));
-  const times = timesOf(pieces, froms);
+  const made = stateOf(roll, used.filter((id) => byId.has(id)), froms);
+  // No preview could be made: each take's own file plays, one after the other, and its seconds are the file's.
+  const alone = made === 'failed' || made === 'skipped';
+  const own = new Map(files.map((t) => [t.id, t.proxyUrl ?? t.url]));
+  if (alone && !pieces.every((p) => ownFile(own.get(p.takeId)))) return null; // the screen of one take, as before
+  const times = timesOf(pieces, alone ? new Map() : froms);
   const words = pieces.flatMap((p) => byId.get(p.takeId).words.slice(p.from, p.to + 1)
     .map((w) => Object.freeze({ text: w.text, est: w.est, start: r3(p.at + (w.start - p.a)), end: r3(p.at + (w.end - p.a)) })));
   const where = new Map(order.map((ref, i) => [`${ref.takeId}:${ref.word}`, i]));
-  const state = stateOf(roll, used.filter((id) => byId.has(id)), froms);
+  const state = alone ? 'ready' : made;
+  const fileOf = alone ? (k) => own.get(pieces[k].takeId) : null;
   const count = (id) => byId.get(id).words.length;
   // a sentence's place on the screen; `shift`: what is added to a second of its take to get the screen's
   const spans = new Map(blocks.map((b) => {
@@ -145,7 +152,8 @@ export function createRoll({ pkg, takes = [], roll }) {
   return Object.freeze({
     ...times,
     state,
-    url: state === 'ready' ? roll.url : null,
+    url: alone ? fileOf(0) : state === 'ready' ? roll.url : null,
+    fileOf,
     key: roll.key ?? null,
     takeIds: Object.freeze(list.map((t) => t.id)),
     main: list.map((t) => t.id).sort((a, b) => count(b) - count(a))[0],

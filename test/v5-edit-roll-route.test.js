@@ -89,14 +89,13 @@ test('while the preview is being made the player says so, the text can be change
   assert.match(page.shown('#e-preview'), /src="\/files\/uploads\/roll_1\.mp4"/);
 });
 
-test('a preview that could not be made says what still works and offers Try again', async (t) => {
-  let state = 'failed';
-  const page = await several(t, {}, () => (state === 'ready' ? ROLL : { state, takes: [] }));
-  assert.match(page.shown('#e-preview'), /The preview could not be made\. You can still change the text and make the video\./);
-  assert.match(page.shown('#e-preview'), /data-rollretry>Try again/);
-  state = 'ready';
-  await page.click({ rollretry: '' });
-  assert.match(page.shown('#e-preview'), /<video/);
+test('no preview could be made: the takes\' own files play one after the other and nothing is said', async (t) => {
+  for (const state of ['failed', 'skipped']) {
+    const page = await several(t, {}, () => ({ state, takes: [] }));
+    const shown = page.shown('#e-preview');
+    assert.match(shown, /<video/, state);
+    assert.doesNotMatch(shown, /could not|Try again|rollwait/, state);
+  }
 });
 
 test('one take: the page asks the server for exactly what it asked before', async (t) => {
@@ -124,4 +123,14 @@ test('Preview this section and Compare takes name no screen take: a time of the 
   assert.deepEqual(Object.keys(compare.body), ['rev', 'lineId']);
   const slots = [...page.places.values()].map((p) => p.innerHTML).join('\n');
   assert.doesNotMatch(slots, /takes\/roll|assets\/roll|takeId=roll/);
+});
+
+test('the preview file stops playing: the takes\' own files take over and nothing is said', async (t) => {
+  const page = await several(t);
+  assert.match(page.shown('#e-preview'), /roll_1\.mp4/);
+  page.video.emit('error');
+  await settle();
+  const shown = page.shown('#e-preview');
+  assert.match(shown, /src="\/files\/uploads\/t[abc]\.mp4"/);
+  assert.doesNotMatch(shown, /could not|rollwait/);
 });

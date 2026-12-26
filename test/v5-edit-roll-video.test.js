@@ -179,3 +179,58 @@ test('after the signal aborts the wrapper no longer listens or draws', () => {
   for (let n = 0; n < 100; n += 1) { video.run(1 / 30); clock.step(); }
   assert.equal(video.seeks.length, seeks);
 });
+
+const FILES = ['ta', 'tb', 'tc'].map((id) => ({ id, url: `/files/uploads/${id}.mp4`, proxyUrl: null }));
+const alone = createRoll({ pkg: PKG, takes: TAKES, roll: { state: 'failed', takes: [] }, files: FILES });
+
+/** As above; a new `src` stops it, without a 'pause' event, and starts it at 0, as a browser does. */
+function reloading() {
+  const video = pretend();
+  let src = alone.url;
+  Object.defineProperty(video, 'src', { get: () => src, set: (value) => { src = value; video.paused = true; video.currentTime = 0; } });
+  video.getAttribute = () => src;
+  return video;
+}
+const fileOf = (takeId) => `/files/uploads/${takeId}.mp4`;
+
+test('with no preview each piece plays from its take\'s own file, at the take\'s own seconds', () => {
+  assert.equal(alone.state, 'ready');
+  const { video, v } = made(reloading(), frames(), () => alone);
+  for (const i of [14, 0, alone.take.words.length - 1]) {
+    v.currentTime = at(i);
+    const { takeId, time } = alone.at(at(i));
+    assert.equal(video.src, fileOf(takeId));
+    assert.ok(Math.abs(video.currentTime - time) < 1e-9, `word ${i} stands at its take's second`);
+    assert.ok(Math.abs(v.currentTime - at(i)) < 0.002);
+  }
+});
+
+test('playing goes from one take\'s file to the next and the clock never goes back', () => {
+  const { video, clock, v } = made(reloading(), frames(), () => alone);
+  v.play();
+  const files = [video.src];
+  let last = 0;
+  for (let n = 0; n < 2000 && !video.paused; n += 1) {
+    video.run(0.04);
+    clock.step();
+    assert.ok(v.currentTime >= last - 0.002, `${v.currentTime} after ${last}`);
+    last = v.currentTime;
+    if (video.src !== files.at(-1)) files.push(video.src);
+  }
+  const wanted = alone.pieces.map((p) => fileOf(p.takeId)).filter((f, i, all) => f !== all[i - 1]);
+  assert.deepEqual(files, wanted);
+  assert.ok(last > alone.take.seconds - 0.1, 'it reached the end of the video');
+});
+
+test('a take that cannot be played is passed over', () => {
+  const { video, v } = made(reloading(), frames(), () => alone);
+  v.play();
+  const bad = video.src;
+  video.emit('error');
+  assert.notEqual(video.src, bad);
+  assert.equal(video.paused, false, 'it goes on playing');
+});
+
+test('no preview and no file of a take: the screen of one take, as before', () => {
+  assert.equal(createRoll({ pkg: PKG, takes: TAKES, roll: { state: 'failed', takes: [] }, files: FILES.slice(0, 1) }), null);
+});

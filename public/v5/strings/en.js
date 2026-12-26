@@ -423,8 +423,6 @@ export const STRINGS = Object.freeze({
     tooManyParts: 'This part is too long to change in one step. Choose a shorter part.',
     rollMaking: 'Making the preview of your {n} takes',
     rollMakingNote: 'You can already change the text.',
-    rollFailed: 'The preview could not be made. You can still change the text and make the video.',
-    rollTryAgain: 'Try again',
     wholeSentences: 'This would cut every word of a sentence. Leave out the whole sentence instead.',
     tooShort: 'This sentence is too short for an insert (it needs 0.8 s).',
     timeline: 'Timeline',

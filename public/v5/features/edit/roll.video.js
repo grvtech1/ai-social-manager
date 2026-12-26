@@ -1,6 +1,7 @@
 // One object round the <video> of a video made of several takes (roll.model.js), with the face of the element: the page
 // speaks screen time, the element plays the roll. It holds the piece it is in, so a time that stands twice on the roll
-// is never mixed up, and at the end of a piece it goes to the next piece of the VIDEO. Browser only.
+// is never mixed up, and at the end of a piece it goes to the next piece of the VIDEO. Without a roll (fileOf) each
+// take's own file is put in the element in turn. Browser only.
 const NEAR = 0.1; // s: a next piece that starts this close ahead is played on into, without a seek
 const END = 0.005; // s: this close to a piece's end is its end
 const READ = ['paused', 'ended', 'seeking', 'readyState', 'videoWidth', 'videoHeight', 'currentSrc', 'classList', 'dataset', 'error'];
@@ -17,6 +18,8 @@ export function createRollVideo({ video, roll, signal, frames = globalThis }) {
   let wanted = 0; // the screen time he is at, kept while a file loads
   let parked = null; // { screen, roll }: the time last asked for, while the element still stands where that put it
   let raf = 0;
+  let going = false; // he pressed Play: a file put in meanwhile plays on
+  const bad = new Set(); // takes' own files that cannot be played: their pieces are passed over
   const ends = new Set(); // 'ended' listeners: told when the video ends, not when the roll's file does
 
   /** The video as it stands now. When its order changed, the same moment of the same take stays in the player. */
@@ -33,6 +36,14 @@ export function createRollVideo({ video, roll, signal, frames = globalThis }) {
     parked = null;
     return r;
   }
+  const otherFile = (r) => Boolean(r.fileOf) && video.getAttribute('src') !== r.fileOf(k);
+  /** The element at second `t` of the file the piece it is in plays. */
+  function stand(r, t) {
+    const swap = otherFile(r);
+    if (swap) video.src = r.fileOf(k);
+    video.currentTime = t;
+    if (swap && going) video.play().catch(() => {});
+  }
   const seek = (t) => {
     const r = now();
     wanted = t;
@@ -40,7 +51,7 @@ export function createRollVideo({ video, roll, signal, frames = globalThis }) {
     const p = r.pieces[k];
     if (t - p.at > p.b - p.a && r.pieces[k + 1]) k += 1; // between two pieces: the next one is what plays
     parked = { screen: t, roll: r.toRoll(t) };
-    video.currentTime = parked.roll;
+    stand(r, parked.roll);
   };
   const time = () => {
     const r = now();
@@ -51,10 +62,15 @@ export function createRollVideo({ video, roll, signal, frames = globalThis }) {
   };
   /** To the next piece of the video; false when this is the last one. */
   function forward(r) {
-    if (!r.pieces[k + 1]) return false;
-    k += 1;
+    let next = k + 1;
+    while (r.pieces[next] && bad.has(r.fileOf?.(next))) next += 1;
+    if (!r.pieces[next]) return false;
+    k = next;
     const ahead = r.rollStart(k) - video.currentTime;
-    if (ahead < -0.02 || ahead > NEAR) video.currentTime = r.rollStart(k);
+    if (!otherFile(r) && ahead >= -0.02 && ahead <= NEAR) return true;
+    wanted = r.pieces[k].at; // a file that is loading comes back to this, never to the piece before
+    parked = { screen: wanted, roll: r.rollStart(k) };
+    stand(r, parked.roll);
     return true;
   }
   function watch() {
@@ -71,19 +87,23 @@ export function createRollVideo({ video, roll, signal, frames = globalThis }) {
   };
   const halt = () => { if (raf) frames.cancelAnimationFrame(raf); raf = 0; };
   const listen = (type, fn) => video.addEventListener(type, fn, { signal });
-  listen('play', () => { if (!raf) raf = frames.requestAnimationFrame(loop); });
-  listen('pause', halt);
+  listen('play', () => { going = true; if (!raf) raf = frames.requestAnimationFrame(loop); });
+  listen('pause', () => { going = false; halt(); });
   listen('timeupdate', watch); // a tab in the back draws no frames
   listen('loadedmetadata', () => {
     if (Math.abs(video.currentTime - now().toRoll(wanted)) > 0.01) seek(wanted);
   });
   listen('ended', (event) => {
     const r = now();
-    if (r.pieces[k + 1]) { // the file is over, the video is not
-      k += 1;
-      video.currentTime = r.rollStart(k);
-      video.play().catch(() => {});
-    } else for (const fn of ends) fn(event);
+    if (forward(r)) video.play().catch(() => {}); // the file is over, the video is not
+    else for (const fn of ends) fn(event);
+  });
+  listen('error', () => {
+    const r = now();
+    if (!r.fileOf) return;
+    const was = going;
+    bad.add(r.fileOf(k));
+    if (forward(r) && was) video.play().catch(() => {});
   });
   signal?.addEventListener('abort', halt, { once: true });
   seek(0);
@@ -104,7 +124,7 @@ export function createRollVideo({ video, roll, signal, frames = globalThis }) {
   for (const name of CALL) face[name] = (...args) => video[name]?.(...args);
   Object.defineProperties(face, {
     currentTime: { get: time, set: seek },
-    duration: { get: () => (Number.isFinite(video.duration) ? now().take.seconds : video.duration) },
+    duration: { get: () => (Number.isFinite(video.duration) || now().fileOf ? now().take.seconds : video.duration) },
     ...Object.fromEntries(READ.map((name) => [name, { get: () => video[name] }])),
     ...Object.fromEntries(BOTH.map((name) => [name, { get: () => video[name], set: (value) => { video[name] = value; } }])),
   });

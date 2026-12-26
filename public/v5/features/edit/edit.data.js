@@ -52,7 +52,7 @@ export function screenState(raw) {
   // what Reset gives him), so the screen opens with the "older version, Reset" band, not the "not split into sentences" page.
   const plan = (editor?.stale ? detail?.version?.package : null) ?? editor?.project?.package ?? detail?.version?.package ?? null;
   // A video of several takes is read as one take, in screen numbers; with one take everything below sees what it always saw.
-  const roll = createRoll({ pkg: plan, takes: editor?.takes ?? [], roll: takes?.roll });
+  const roll = createRoll({ pkg: plan, takes: editor?.takes ?? [], roll: takes?.roll, files: takes?.takes });
   const pkg = roll ? readable(plan, roll) : plan;
   const shown = roll ? readableEditor(editor, roll, plan) : editor;
   const recording = pkg?.generation?.provider === 'recording';

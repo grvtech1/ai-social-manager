@@ -8,19 +8,17 @@ import { createRollVideo } from './roll.video.js';
 
 const E = STRINGS.edit;
 const EVERY = 4000; // ms between looks at a preview that is being made
-const TRIES = 150;
+const TRIES = 450; // half an hour: long takes take minutes
 
-/** What stands where the player is, while there is no preview to play: { text, note?, retry? }; null when there is one. */
+/** What stands where the player is while the preview is being made: { text, note }; else null. */
 export function rollWait(take) {
   const roll = take?.roll;
-  if (!roll || roll.state === 'ready') return null;
-  if (roll.state === 'making') return { text: fmt(E.rollMaking, { n: roll.takeIds.length }), note: E.rollMakingNote };
-  return { text: E.rollFailed, retry: true };
+  return roll?.state === 'making' ? { text: fmt(E.rollMaking, { n: roll.takeIds.length }), note: E.rollMakingNote } : null;
 }
 
 /**
  * calls: editApi; state(): the screen state; select(selector); apply(takes): the screen takes a new takes answer in;
- * fail(err): says it; signal: ends the looks. -> { bind(element, signal), video(), place(), wire(command), check(), retry() }.
+ * fail(err): says it; signal: ends the looks. -> { bind(element, signal), video(), place(), wire(command), check() }.
  */
 export function createRollPart({ calls, id, state, select, apply, fail, signal, timers = globalThis }) {
   let face = null; // { element, video }
@@ -51,18 +49,28 @@ export function createRollPart({ calls, id, state, select, apply, fail, signal, 
     timer = timers.setTimeout(look, EVERY);
   }
 
+  const current = () => {
+    const element = select('#e-video');
+    return face && face.element === element ? face.video : element;
+  };
+  /** The preview file stopped playing: the takes' own files take over at the same moment, with nothing said. */
+  function broken() {
+    const t = current()?.currentTime ?? 0;
+    apply({ ...state().raw.takes, roll: { state: 'failed', takes: [] } });
+    const video = current();
+    if (video) video.currentTime = t;
+  }
+
   return Object.freeze({
     /** The element the player is bound to from here on, or its roll face. */
     bind(element, stop) {
       let last = state().take.roll;
       face = last && element ? { element, video: createRollVideo({ video: element, roll: () => { last = state()?.take?.roll ?? last; return last; }, signal: stop }) } : null;
+      if (face && !last.fileOf) element.addEventListener('error', broken, { once: true, signal: stop });
       return face?.video ?? element;
     },
     /** The player as the page reads it: screen time. */
-    video: () => {
-      const element = select('#e-video');
-      return face && face.element === element ? face.video : element;
-    },
+    video: current,
     /** A moment of the video as the take and the second the server knows: [takeId, seconds]. */
     place(takeId, time) {
       const at = state().take?.roll?.at(time);
@@ -83,10 +91,6 @@ export function createRollPart({ calls, id, state, select, apply, fail, signal, 
       const held = new Set((s.raw.takes?.roll?.takes ?? []).map((t) => t.id));
       if (changed && used.length > 1 && used.some((takeId) => !held.has(takeId))) look();
       else wait();
-    },
-    retry() {
-      left = TRIES;
-      return look();
     },
   });
 }

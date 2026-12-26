@@ -227,7 +227,7 @@ export function fakeVideo() {
     emit: (type) => { for (const fn of listeners[type] ?? []) fn(); },
     pause() { video.paused = true; video.emit('pause'); },
     play() { video.paused = false; video.emit('play'); return Promise.resolve(); },
-    setAttribute() {}, removeAttribute() {}, load() {}, getBoundingClientRect: () => ({ left: 0, width: 100 }),
+    setAttribute() {}, removeAttribute() {}, getAttribute: (name) => video[name] ?? null, load() {}, getBoundingClientRect: () => ({ left: 0, width: 100 }),
   };
   return video;
 }
