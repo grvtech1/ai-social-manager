@@ -26,7 +26,7 @@ test('a video with no look of its own: the one he kept last is offered first; on
   const p = await open(t, { pkg: plain(), reads: { [PRESETS]: () => [DESK] } });
   assert.match(p.shown('#e-fold'), /data-cs="kept:pre_1"><b>Use Desk<\/b>[\s\S]*data-cs="open:captions"/);
   await p.click({ cs: 'open:captions' });
-  assert.match(p.shown('#e-cs'), /<span>Desk<\/span><button [^>]*data-cs="kept:pre_1" aria-label="Use Desk">Use this one</, 'the name stands once in the list');
+  assert.match(p.shown('#e-cs'), /<span>Desk<\/span><button [^>]*data-cs="kept:pre_1" aria-label="Use this one: Desk">Use this one</, 'the name stands once in the list');
   await p.click({ cs: 'kept:pre_1' });
   assert.equal(p.truth().editSettings.captions.highlightStyle, 'highlighter');
   assert.doesNotMatch(p.shown('#e-fold'), /kept:pre_1/);

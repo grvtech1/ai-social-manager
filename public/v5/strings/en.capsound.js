@@ -57,7 +57,7 @@ export const CS = Object.freeze({
   inVideo: 'In the video',
   hearOf: 'Hear {name} under your voice',
   use: 'Use this one',
-  useOf: 'Use {name} in this video',
+  useOf: 'Use this one: {name}',
   used: '{name} is in the video now.',
   musicOff: 'The video has no music now.',
   hearing: 'Playing {name} under your voice. It stops by itself.',

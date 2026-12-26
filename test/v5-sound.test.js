@@ -30,7 +30,7 @@ test('the tunes: the one in the video first, with its length, whose it is and th
   const out = String(soundPanel({ tunes: list, mix: { voice: 0, music: 0, sfx: 0 }, on: { music: true, sfx: true } }));
   assert.match(out, /data-cs="hear:ast_gone"[^>]*disabled/);
   assert.match(out, /data-cs="use:ast_gone"[^>]*disabled/);
-  assert.match(out, /data-cs="use:ast_new"[^>]*aria-label="Use slow rain in this video">/);
+  assert.match(out, /data-cs="use:ast_new"[^>]*aria-label="Use this one: slow rain">Use this one</);
   assert.doesNotMatch(out, /data-cs="use:ast_music"/, 'it is in the video');
   assert.match(out, /data-cs="use:"[^>]*>Use this one/);
   assert.match(out, /<details class="fxp-fine cs-more">/, 'fades, effect sounds and pauses are folded away');
