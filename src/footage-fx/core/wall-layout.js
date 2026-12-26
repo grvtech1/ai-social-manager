@@ -114,7 +114,7 @@ export function layWords({ text, size, place, outline, zones = [], views = [[1, 
 
 // a sheet behind him is smaller than a close-up: wide and short, so that its words stand above his head
 export const ON_WALL = Object.freeze({ ...PAGE_RULES, textMost: Object.freeze({ w: 880, h: 420 }), letterLeast: 30, letterMost: 46, padding: 36 });
-const SHEET = Object.freeze({ skirt: 260, narrowest: 500, word: 26, mean: 0.15, one: 0.5 });
+const SHEET = Object.freeze({ skirt: 260, narrowest: 500, word: 26, mean: 0.03, one: 0.12 }); // a page is for reading: hardly any of it behind him
 
 /** Whether the words of a passage, as they lie on the sheet, can be read past him. */
 function readable(boxes, { outline, zones, views }) {

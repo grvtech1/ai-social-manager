@@ -102,7 +102,8 @@ function paperLightness(source, box, canvas) {
  * The two pictures of a page close-up, drawn once: the passage's pieces on white, and the whole page made soft.
  * canvas(w, h): a new 2D context. `detail`: canvas px per sheet px.
  */
-export function paintPage(source, page, { canvas, detail }) {
+/** The passage set on white paper of its own, at `detail` canvas px to the sheet's px: { sheet (a 2D context), whiten }. */
+export function printPassage(source, page, { canvas, detail }) {
   const light = paperLightness(source, page.passage, canvas);
   const whiten = light > 128 ? `brightness(${(1.025 * 255) / light})` : 'none';
   const cutOut = (filter) => {
@@ -120,6 +121,11 @@ export function paintPage(source, page, { canvas, detail }) {
   const sheet = cutOut(`blur(${(2.2 * detail).toFixed(1)}px) ${whiten === 'none' ? '' : whiten}`);
   Object.assign(sheet, { filter: 'none', globalCompositeOperation: 'luminosity' });
   sheet.drawImage(cutOut(whiten).canvas, 0, 0);
+  return { sheet, whiten };
+}
+
+export function paintPage(source, page, { canvas, detail }) {
+  const { sheet, whiten } = printPassage(source, page, { canvas, detail });
   const { y, h, size } = behind(page);
   const back = canvas(Math.round(size.w / 2), Math.round(size.h / 2));
   Object.assign(back, { imageSmoothingEnabled: true, imageSmoothingQuality: 'high', filter: `blur(1.7px) ${whiten === 'none' ? '' : whiten}` });

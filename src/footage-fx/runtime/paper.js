@@ -41,12 +41,12 @@ const MARKS = ['uSize', 'uFinish', 'uStroke', 'uTone', 'uInkSeed', 'uRing', 'uRi
 const UNIFORMS = [...MARKS, 'uSheet', 'uBack', 'uSheetSize', 'uBackSize', 'uSheetTex', 'uBackTex', 'uSlip', 'uSlipSize', 'uWord', 'uRed', 'uLift', 'uWordSeed'];
 const SHEET_DETAIL = 1.35; // canvas px of the passage per screen px, so the slow push never shows its pixels
 
-function canvas2d(width, height) {
+export function canvas2d(width, height) {
   return new OffscreenCanvas(width, height).getContext('2d', { willReadFrequently: width * height <= 4096 });
 }
 
 /** A page picture as something a 2D canvas can draw. */
-function drawable(source) {
+export function drawable(source) {
   if (!source.data) return source;
   const { data, width, height } = source;
   if (data.length !== width * height * 4) throw new Error(`The page picture has ${data.length} bytes, not ${width * height * 4}.`);

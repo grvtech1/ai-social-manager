@@ -113,10 +113,10 @@ test('a page: its words stand clear enough of his head to read, and the sheet ru
   const boxes = onSheet(made);
   for (const b of boxes) {
     assert.ok(b.h >= 26, `words ${b.h} px high`);
-    assert.ok(hidden(HIM, b) <= 0.5);
+    assert.ok(hidden(HIM, b) <= 0.12, 'every word reads');
     assert.ok(b.x >= made.sheet.x && b.x + b.w <= made.sheet.x + made.sheet.w);
   }
-  assert.ok(boxes.reduce((sum, b) => sum + hidden(HIM, b), 0) / boxes.length <= 0.15);
+  assert.ok(boxes.reduce((sum, b) => sum + hidden(HIM, b), 0) / boxes.length <= 0.03);
   assert.ok(made.sheet.y + made.sheet.h > HIM[0].y + 40, 'part of the sheet is behind him');
 });
 

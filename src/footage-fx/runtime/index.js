@@ -16,6 +16,7 @@
 // its picture goes to load(), and a frame it covers is drawn without reading the other sources.
 import { ROWS, tearProfile } from '../blocks/tear.js';
 import { createPaper } from './paper.js';
+import { createBehind } from './behind.js';
 import { VERTEX, fragment, kindOf } from './shader.js';
 import { frameState } from './state.js';
 
@@ -84,12 +85,22 @@ export function createCompositor(canvas, { width, height }) {
   };
   // The shader takes seconds to build on a small chip: where the browser can, it is built aside and asked about until ready.
   const aside = gl.getExtension('KHR_parallel_shader_compile');
-  const ready = async (kind) => {
-    if (built.has(kind)) return;
-    const { program } = startOf(kind);
+  const finished = async (program) => {
     while (aside && !gl.isContextLost() && !gl.getProgramParameter(program, aside.COMPLETION_STATUS_KHR)) await new Promise((done) => setTimeout(done, 30));
     alive();
   };
+  const ready = async (kind) => {
+    if (!built.has(kind)) await finished(startOf(kind).program);
+  };
+  const behind = createBehind(gl, {
+    width,
+    height,
+    build: async (source, uniforms) => {
+      const begun = start(gl, VERTEX, source, uniforms);
+      await finished(begun.program);
+      return begun.made();
+    },
+  });
   const paper = createPaper(gl, { width, height, program: (...args) => build(gl, ...args) });
   const textures = { a: emptyTexture(gl), b: emptyTexture(gl), line: emptyTexture(gl) };
   const debug = gl.getExtension('WEBGL_debug_renderer_info');
@@ -99,7 +110,7 @@ export function createCompositor(canvas, { width, height }) {
   const alive = () => { if (gl.isContextLost()) throw new Error('The graphics chip was lost.'); };
   let face = null; // the stamp's lettering, handed to the page once
   const lettering = async (bytes) => {
-    if (!bytes) throw new Error('No font for the stamp or the number tag.');
+    if (!bytes) throw new Error('No font for the stamp, the number tag or the word on your wall.');
     if (!face) {
       faces += 1;
       const made = new FontFace(`fxStamp${faces}`, bytes, { weight: '800' }); // as asked for, never a faked bold
@@ -113,12 +124,13 @@ export function createCompositor(canvas, { width, height }) {
   return {
     info: Object.freeze({ renderer, software: EMULATED.test(renderer) }),
 
-    async load(next, { page, font } = {}) {
+    async load(next, { page, font, wall } = {}) {
       alive();
       if (next?.scene?.v !== 1) throw new Error('This part was planned by another version of the effects.');
       part = null;
-      const family = next.scene.stamps || next.scene.tags ? await lettering(font) : null;
+      const family = next.scene.stamps || next.scene.tags || next.scene.behind?.letters ? await lettering(font) : null;
       paper.load(next.scene, { source: page, family });
+      await behind.load(next.scene, { source: page, wall, family });
       await ready(kindOf(next.scene));
       programOf(kindOf(next.scene)); // built here, not on the first frame
       if (next.scene.join?.kind === 'tear') {
@@ -134,13 +146,19 @@ export function createCompositor(canvas, { width, height }) {
         paper.drawPage(part.scene, k);
         return { moments: 1 };
       }
-      const roles = Object.keys(part.inputs).filter((role) => role !== 'page');
+      // the page is painted at load, and his cut-out is read by what puts him back (behind.js)
+      const roles = Object.keys(part.inputs).filter((role) => role !== 'page' && role !== 'him');
       const missing = roles.filter((role) => !sources[role]);
       if (missing.length) throw new Error(`No picture for ${missing.join(' and ')}.`);
       roles.forEach((role, unit) => {
         gl.activeTexture(gl.TEXTURE0 + unit);
         upload(gl, textures[role], sources[role]);
       });
+      const made = behind.draw(part.scene, k, textures.a, sources);
+      if (made) { // what lies on his wall, or the print, takes the camera's place
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, made);
+      }
       const state = frameState(part.scene, k, { width, height, max: moments });
       gl.viewport(0, 0, width, height);
       const { program, at } = programOf(kindOf(part.scene));
@@ -191,6 +209,7 @@ export function createCompositor(canvas, { width, height }) {
       Object.values(textures).forEach((texture) => gl.deleteTexture(texture));
       built.forEach(({ program }) => gl.deleteProgram(program));
       paper.close();
+      behind.close();
       if (face) (globalThis.document ?? globalThis).fonts.delete(face);
     },
   };
