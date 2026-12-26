@@ -1,4 +1,5 @@
 // What the app learned: the reads, each part on its own, so one that fails leaves the others standing. The caller passes the API client.
+import { diaryModel, judgesModel, rulesModel, steerModel } from './rules.model.js';
 import { triesModel } from './tries.model.js';
 import { coversByPost } from './why.model.js';
 
@@ -24,3 +25,21 @@ export async function loadTries(api) {
 }
 
 export const setTry = (api, id, status) => api('POST', `/api/experiments/${encodeURIComponent(id)}/status`, { status });
+
+export async function loadRules(api) {
+  const data = await api('GET', '/api/learning/rules');
+  if (!Array.isArray(data?.rules)) throw unreadable();
+  return rulesModel(data);
+}
+export const turnRuleOn = (api, key) => api('POST', `/api/learning/rules/${encodeURIComponent(key)}/confirm`);
+export const turnRuleOff = (api, key) => api('POST', `/api/learning/rules/${encodeURIComponent(key)}/undo`);
+export const seedRules = (api) => api('POST', '/api/learning/seed');
+
+export async function loadDiary(api) {
+  const rows = await api('GET', '/api/learning');
+  if (!Array.isArray(rows)) throw unreadable();
+  return diaryModel(rows);
+}
+export const loadJudges = async (api) => judgesModel(await api('GET', '/api/learning/how-he-judges'));
+export const loadSteer = async (api) => steerModel(await api('GET', '/api/learning/state'));
+export const workOutAgain = (api) => api('POST', '/api/learning/update');

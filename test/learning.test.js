@@ -11,7 +11,8 @@ import path from 'node:path';
 import { decode, normalise } from '../src/learning/decode.js';
 import { RULES, PROTECTED_CHECKS } from '../src/learning/registry.js';
 import { addFeedback, feedbackFor, pickTag, recordDelivery, syncLedger, tagCounts } from '../src/learning/ledger.js';
-import { applyMutes, confirmRule, listRules, mutedChecks, promptLines, seedPack, suggestFromFeedback, undoRule, expireRules } from '../src/learning/rules.js';
+import { applyMutes, confirmRule, listRules, mutedChecks, promptLines, seedPack, suggestFromFeedback, undoRule, expireRules, ruleChange } from '../src/learning/rules.js';
+import { loadSettings } from '../src/core/settings.js';
 import { freshDb, settingsFor } from './helpers.js';
 
 // [what he wrote, the tags it must get]. Phrases from his messages (17–18 Oct) and the notes of reviews 84–104.
@@ -256,4 +257,26 @@ test('rules, param kind: his pace and pauses move one step per confirm, never pa
   assert.ok(Math.abs(shorter.face.keep - CUT.face.keep * 0.9) < 1e-9 && Math.abs(shorter.broll.long - CUT.broll.long * 0.9) < 1e-9);
   assert.equal(scaledRules(9).face.keep, CUT.face.keep * 1.4, 'the scale never leaves its hard limits');
   assert.ok(Object.values(RULES).filter((r) => r.kind === 'param').every((r) => Array.isArray(r.limits) && Number.isFinite(r.step)), 'every param rule has a step and hard limits');
+});
+
+test('a rule that changes a setting says the old and the new value before the press, and what turning it off puts back', () => {
+  const db = freshDb('rule-change');
+  try {
+    settingsFor(db, {});
+    const before = loadSettings(db).settings.production.durationMaxSeconds;
+    assert.deepEqual(ruleChange(db, 'length.max_88'), { path: 'production.durationMaxSeconds', from: before, to: 88 });
+    confirmRule(db, 'length.max_88');
+    assert.deepEqual(ruleChange(db, 'length.max_88'), { path: 'production.durationMaxSeconds', from: 88, to: before }, 'on: what Turn off puts back');
+    undoRule(db, 'length.max_88');
+    assert.deepEqual(ruleChange(db, 'length.max_88'), { path: 'production.durationMaxSeconds', from: before, to: 88 });
+    const speed = loadSettings(db).settings.aiEdit.speed;
+    const next = ruleChange(db, 'edit.pace_faster');
+    confirmRule(db, 'edit.pace_faster');
+    assert.equal(loadSettings(db).settings.aiEdit.speed, next.to, 'a step rule does exactly what it said');
+    assert.equal(next.from, speed);
+    assert.equal(ruleChange(db, 'cuts.clean'), null, 'a rule that changes no setting');
+    assert.equal(ruleChange(db, 'no.such'), null);
+  } finally {
+    db.close();
+  }
 });

@@ -80,3 +80,7 @@
   .learn-pic { height: 150px; }
   .learn-acts > .btn { flex: 1 1 100%; justify-content: center; }
 }
+
+.learned .learn-sub { margin-top: 18px; padding-bottom: 4px; border-bottom: 2px solid var(--ink); }
+.learned summary h2 { display: inline; }
+.learn-effect { color: var(--ink2); }
