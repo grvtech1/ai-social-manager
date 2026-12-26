@@ -44,9 +44,12 @@ export function createSound() {
   return {
     key: (w) => heard(w).key || w,
     alike: (a, b) => {
-      const id = `${a} ${b}`;
-      if (!pairs.has(id)) pairs.set(id, alikeEars(heard(a), heard(b)));
-      return pairs.get(id);
+      // (a map in a map: joining the two words into one key cost more than hearing them)
+      let row = pairs.get(a);
+      if (!row) pairs.set(a, (row = new Map()));
+      let score = row.get(b);
+      if (score === undefined) row.set(b, (score = alikeEars(heard(a), heard(b))));
+      return score;
     },
   };
 }
