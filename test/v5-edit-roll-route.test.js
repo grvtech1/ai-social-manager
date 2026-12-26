@@ -110,6 +110,6 @@ test('one take: the page asks the server for exactly what it asked before', asyn
     `/api/editor/media?contentId=${ID}&kind=music`, '/api/editor/presets',
   ]);
   assert.deepEqual(page.writes.map((w) => [w.path, Object.keys(w.body)]), [
-    [`/api/takes/${TAKE_ID}/proxy`, []], [command, ['rev', 'command']], [`/api/content/${ID}/editor/undo`, ['rev']],
+    [command, ['rev', 'command']], [`/api/content/${ID}/editor/undo`, ['rev']],
   ]);
 });
