@@ -320,3 +320,35 @@ test('no report, a broken one and an unreadable list each say so', async () => {
   await settle();
   assert.match(text(slot.innerHTML), /No weekly report yet/);
 });
+
+test('a list that cannot be read again after a save or a job claims nothing about what still waits', async () => {
+  let reads = 0;
+  const app = fakeApp({ answers: {
+    'GET /api/analytics/due': (_, state) => { reads += 1; if (reads > 1) throw lost(); return state.rows; },
+    'POST /api/posts/a/numbers': () => ({ saved: 1 }),
+    'POST /api/posts/a/collect': () => ({ id: 'job_1' }),
+    'GET /api/jobs/job_1': () => ({ job: { status: 'succeeded', result: { metrics: 4 } } }),
+  } });
+  const { slot, timers } = await slip(app);
+  slot.type('views', '900');
+  slot.submit();
+  await settle();
+  assert.equal(slot.said.textContent, 'Saved 1 number for “Video a” on YouTube.');
+  slot.click('[data-due-ask]');
+  await settle();
+  await timers.run();
+  assert.equal(slot.said.textContent, 'YouTube sent 4 numbers for “Video a”.');
+});
+
+test('where viewers left: a failed ask says why, not that YouTube has no line', async () => {
+  const none = { ...retention({ report: null }), ...observations({ raw: [], unavailable: [] }) };
+  const page = wherePage({ ...none, 'POST /api/posts/p1/collect': () => ({ id: 'job_9' }),
+    'GET /api/jobs/job_9': () => ({ job: { status: 'failed', last_error: 'The sign-in ran out' } }) });
+  page.press('[data-where]');
+  await settle();
+  page.press('[data-where-ask]');
+  await settle();
+  await page.timers.run();
+  assert.match(text(page.slot.innerHTML), /Could not ask YouTube: The sign-in ran out\./);
+  assert.doesNotMatch(text(page.slot.innerHTML), /has no line for this video yet/);
+});

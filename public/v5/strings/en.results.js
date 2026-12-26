@@ -275,6 +275,7 @@ export const results = Object.freeze({
     ask: 'Ask YouTube now',
     asking: 'Asking YouTube…',
     askedNothing: 'YouTube has no line for this video yet. Try again in a day.',
+    askFailed: 'Could not ask YouTube: {why}',
     traffic: 'Where the views came from',
     trafficRow: '{of100} of 100 views ({views})',
     trafficNone: 'YouTube has not said where the views came from yet.',

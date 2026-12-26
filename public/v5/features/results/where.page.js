@@ -2,6 +2,22 @@
 import { lineOf, momentsOf, trafficRows, whyNoLine } from './where.model.js';
 import { whereView } from './where.view.js';
 import { askPlatform, connectedPlatforms } from './ask.js';
+import { jobError } from '../ideas/job-watch.js';
+import { STRINGS, fmt } from '../../strings/en.js';
+
+const D = STRINGS.results.due;
+const T = STRINGS.results.where;
+const about = { platform: STRINGS.post.platform.youtube };
+
+/** Why the press on "Ask YouTube now" brought nothing, or '' when the job ran. */
+function problemOf({ end, job, err }) {
+  if (end === 'done') return '';
+  if (end === 'later') return fmt(D.askLater, about);
+  if (end === 'slow') return fmt(D.askSlow, about);
+  if (end === 'failed') return fmt(T.askFailed, { why: jobError(job) });
+  if (err?.code === 'offline' || err?.code === 'timeout') return D.askLost;
+  return fmt(T.askFailed, { why: String(err?.message ?? '').replace(/\.?$/, '.') });
+}
 
 const enc = encodeURIComponent;
 
@@ -64,8 +80,10 @@ export function createWhere({ view, posts, api, live, timers }) {
     const mine = turn;
     state = { ...state, asking: true };
     draw();
-    await askPlatform({ api, timers, live, postId: postOf().id });
-    if (live() && mine === turn) load({ asked: true });
+    const result = await askPlatform({ api, timers, live, postId: postOf().id });
+    if (!live() || mine !== turn) return;
+    const problem = problemOf(result);
+    load({ asked: !problem, problem });
   }
 
   function click(target) {

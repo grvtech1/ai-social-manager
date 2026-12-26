@@ -36,9 +36,16 @@ export function createDue({ slot, api, live, onSaved = () => {}, timers = global
 
   function draw() {
     const item = current();
+    const active = body.ownerDocument?.activeElement;
+    const typing = active?.name && body.contains(active) ? active.name : '';
     body.innerHTML = String(dueView({
       failed, queue, item, errors, busy, asking, showAll, draft: drafts.get(item?.postId) ?? {}, connected: Boolean(connected[item?.platform]),
     }));
+    const box = typing && body.querySelector(`[name="${typing}"]`);
+    if (box) {
+      box.focus();
+      box.setSelectionRange(box.value.length, box.value.length);
+    }
   }
 
   const focusFirst = () => (body.querySelector('[aria-invalid="true"]') ?? body.querySelector('input'))?.focus();
@@ -90,13 +97,14 @@ export function createDue({ slot, api, live, onSaved = () => {}, timers = global
     if (!live()) return;
     const left = queue.find(row => row.postId === item.postId);
     const gone = reread && !left;
+    const waits = reread ? left : undefined; // a list that could not be read again says nothing about what still waits
     if (outcome.err) {
       if (lineLost(outcome.err)) say(gone ? fmt(T.lostSaved, about) : T.lost);
       else if (gone) say(T.gone);
       else say(refused(outcome.err) ? fmt(T.refused, { why: sentence(outcome.err.message) }) : T.saveFailed);
     } else {
       const words = [fmt(outcome.saved === 1 ? T.savedOne : T.saved, { ...about, n: outcome.saved })];
-      if (left) words.push(fmt(T.still, { list: waitsFor(left).join(', ') }));
+      if (waits) words.push(fmt(T.still, { list: waitsFor(waits).join(', ') }));
       else if (reread && !queue.length) words.push(T.done);
       say(words.join(' '));
     }
@@ -126,7 +134,7 @@ export function createDue({ slot, api, live, onSaved = () => {}, timers = global
     else if (end === 'later') say(fmt(T.askLater, about));
     else if (end === 'slow') say(fmt(T.askSlow, about));
     else {
-      const left = queue.find(row => row.postId === item.postId);
+      const left = reread ? queue.find(row => row.postId === item.postId) : undefined;
       const n = job?.result?.metrics;
       if (!n) say(fmt(reread && !left ? T.filled : T.nothing, about));
       else say([fmt(n === 1 ? T.gotOne : T.got, { ...about, n }), left ? fmt(T.still, { list: waitsFor(left).join(', ') }) : ''].join(' ').trim());
@@ -134,6 +142,13 @@ export function createDue({ slot, api, live, onSaved = () => {}, timers = global
       onSaved();
     }
     draw();
+  }
+
+  /** The press on Ask loses its button to the redraw: the live line takes the focus, unless he has moved on meanwhile. */
+  async function askAndReturn() {
+    await ask();
+    const page = body.ownerDocument;
+    if (live() && page && page.activeElement === page.body) said.focus();
   }
 
   slot.addEventListener('click', event => {
@@ -147,7 +162,8 @@ export function createDue({ slot, api, live, onSaved = () => {}, timers = global
     } else if (at('[data-due-all]')) {
       showAll = true;
       draw();
-    } else if (at('[data-due-ask]')) ask();
+      body.querySelector('[data-due-pick]')?.focus();
+    } else if (at('[data-due-ask]')) askAndReturn();
     else if (at('[data-due-retry]')) load();
   });
   slot.addEventListener('input', event => {

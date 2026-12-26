@@ -41,8 +41,9 @@ function curveBlock(data) {
     ${notes.map(note => html`<p class="res-note">${note}</p>`)}`;
 }
 
-function noLine({ why, asked, asking }) {
+function noLine({ why, asked, asking, problem }) {
   return html`<p class="res-where-none">${asked ? T.askedNothing : T[why]}</p>
+    ${problem ? html`<p class="res-err" role="alert">${problem}</p>` : ''}
     ${why === 'noAccount' ? html`<a class="btn" href="#/settings/accounts">${T.connect}</a>`
       : html`<button type="button" class="btn" data-where-ask${asking ? html` disabled aria-busy="true"` : ''}>${asking ? T.asking : T.ask}</button>`}`;
 }
