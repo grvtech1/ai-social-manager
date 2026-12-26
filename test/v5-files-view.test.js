@@ -1,6 +1,7 @@
 // UI3 "Your files": the drawer and the lifted-out file as HTML (no DOM). Made-up data only.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { dividersView, drawerView } from '../public/v5/features/files/files.view.js';
 import { detailBodyView, previewView } from '../public/v5/features/files/detail.view.js';
 import { addFormView } from '../public/v5/features/files/add.view.js';
@@ -107,4 +108,11 @@ test('the ways in: Home, the tunes on Edit, a shot that plays his recording', ()
   assert.match(str(filesLink()), /href="#\/files"/);
   assert.match(str(recordingsLink()), /href="#\/files\?kind=screens"/);
   assert.match(str(soundPanel({ tunes: [], mix: { voice: 0, music: -18, sfx: 0 }, on: { music: false, sfx: false } })), /href="#\/files\?kind=music">Add or remove tunes in Your files/);
+});
+
+test('on Home the line is its own, under the week and not inside its head (there it lay over the Calendar link)', () => {
+  assert.match(str(filesLink()), /^<p class="fl-wayin">/);
+  const route = fs.readFileSync('public/v5/features/home/home.route.js', 'utf8');
+  assert.match(route, /id="week-slot"><\/div>\$\{filesLink\(\)\}/);
+  assert.doesNotMatch(route, /calendarLink\(\)\}\$\{filesLink/);
 });
