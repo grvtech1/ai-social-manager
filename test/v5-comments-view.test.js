@@ -107,7 +107,13 @@ test('the tray draws in parts and marks the chosen slip; tabs carry their number
   assert.equal(out.match(/class="cm-slip/g).length, 30);
   assert.match(out, /Show 30 more/);
   assert.equal(out.match(/aria-current="true"/g).length, 1);
-  assert.match(String(tabsView([{ key: 'all', label: 'All', n: 200, current: true }], { capped: true })), /All <b>200\+<\/b>/);
+  assert.match(String(tabsView([{ key: 'all', label: 'All', n: 200, current: true }], { cut: { more: true, total: 208, wrong: 1 } })), /All <b>200\+<\/b>/);
+  const kinds = [['question', 195], ['correction', 1], ['praise', 2]].map(([key, n]) => ({ key, label: key, n, current: false }));
+  const cutTabs = (cut) => [...String(tabsView(kinds, { cut })).matchAll(/<b>([^<]+)<\/b>/g)].map((m) => m[1]);
+  assert.deepEqual(cutTabs({ more: true, total: 208, wrong: 1 }), ['195+', '1', '2+'], 'older ones of a kind may still wait; the server says how many are wrong');
+  assert.deepEqual(cutTabs({ more: true, total: 208, wrong: 3 }), ['195+', '1+', '2+']);
+  assert.deepEqual(cutTabs({ more: false, total: 190 }), ['195', '1', '2'], 'only flagged ones are missing');
+  assert.deepEqual(cutTabs(null), ['195', '1', '2']);
   assert.match(String(trayView([], { currentId: null, limit: 30 })), /Nothing in this group/);
 });
 
@@ -124,13 +130,13 @@ test('nothing waits, loading and failed', () => {
   assert.match(String(loadingView()), /Getting your comments/);
 });
 
-test('the note strip, the question before leaving, the held line and the row of smaller tools', () => {
+test('the note strip, the question before leaving, the row of smaller tools', () => {
   const out = String(noteView(null, [{ id: 'b', name: 'Ravi', seconds: 5 }], { text: 'Ignored the comment from Asha.', undo() {} }));
   assert.match(out, /Reply to Ravi: sending in 5 s/);
   assert.match(out, /data-act="undo"/);
   assert.equal(noteView(null, []), '');
   assert.match(String(leaveView()), /role="alertdialog".*Leave, do not send/s);
-  assert.match(String(headView({ line: 'x', onWay: { queued: 0, paused: 2 } })), /2 replies wait to be sent, because publishing is paused/);
+  assert.doesNotMatch(String(headView({ line: 'x', onWay: { queued: 0, paused: 2 } })), /wait to be sent/, 'held replies are said once, by their own list');
   for (const tool of ['paste', 'corrections', 'dm']) assert.match(String(moreView()), new RegExp(`#/comments\\?view=${tool}`));
 });
 
@@ -164,4 +170,12 @@ test('during the eight seconds nothing on the sheet offers another text', () => 
 test('a failed reading: a short heading, the reason as its own sentence', () => {
   const out = String(failedView('The app is busy'));
   assert.match(out, /<p class="cm-calm-h">Could not get your comments<\/p><p>The app is busy\.<\/p>/);
+});
+
+test('after a look the calm page says one thing about it, not two', () => {
+  const before = String(emptyView({ lookedText: '', looking: false, note: '', fetchOn: true }));
+  assert.match(before, /has not looked for comments yet/);
+  const after = String(emptyView({ lookedText: '', looking: false, note: 'No new comments.', fetchOn: true }));
+  assert.match(after, /No new comments\./);
+  assert.doesNotMatch(after, /has not looked|cm-calm-when/);
 });

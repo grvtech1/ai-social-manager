@@ -49,7 +49,7 @@ export function problemOf(form) {
 export const asksFirst = (form, rule) => form.enabled && (rule?.enabled !== 1
   || (form.every && rule.every_comment !== 1) || (Boolean(form.publicReply.trim()) && !rule.public_reply));
 export const askText = (form) => {
-  const who = form.every ? D.confirmEvery : fmt(D.confirmWord, { words: keywords(form.words).join(', ') });
+  const who = form.every ? D.confirmEvery : fmt(D.confirmWord, { words: keywords(form.words).map((w) => `"${w}"`).join(', ') });
   return form.publicReply.trim() ? `${who} ${fmt(D.confirmPublic, { reply: form.publicReply.trim() })}` : who;
 };
 export const sameRule = (form, rule) => Boolean(rule) && JSON.stringify(ruleOf(form, rule)) === JSON.stringify(ruleOf(formOf(rule), rule));

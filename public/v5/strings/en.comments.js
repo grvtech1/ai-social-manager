@@ -12,6 +12,10 @@ export const COM = Object.freeze({
     flagged: Object.freeze({ one: '1 is flagged.', other: '{n} are flagged.' }),
     later: Object.freeze({ one: '1 is in Later.', other: '{n} are in Later.' }),
     none: 'No comments wait for an answer.',
+    cutTotal: '{n} comments wait for an answer.',
+    cutUnknown: 'More than {n} comments wait for an answer.',
+    cutShown: 'The newest {n} are here; older ones come in as you answer these.',
+    flaggedSome: '{n} or more are flagged.',
     onlyFlagged: Object.freeze({ one: 'Only 1 flagged comment is left.', other: 'Only {n} flagged comments are left.' }),
   }),
   tabs: Object.freeze({ label: 'Groups of comments', all: 'All', correction: 'Corrections', question: 'Questions', praise: 'Praise', other: 'Other', flagged: 'Flagged', later: 'Later' }),
@@ -84,10 +88,6 @@ export const COM = Object.freeze({
     undo: 'Undo',
     sending: 'Sending now…',
     other: 'Reply to {name}: sending in {n} s',
-  }),
-  onWay: Object.freeze({
-    paused: Object.freeze({ one: '1 reply waits to be sent, because publishing is paused. It goes out when you resume.', other: '{n} replies wait to be sent, because publishing is paused. They go out when you resume.' }),
-    queued: Object.freeze({ one: '1 reply is on its way.', other: '{n} replies are on their way.' }),
   }),
   said: Object.freeze({
     sendStarted: 'Your reply to {name} is on its way.',

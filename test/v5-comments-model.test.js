@@ -1,7 +1,7 @@
 // v5 Comments: the pure rules (order, tabs, words, the one main button, the length limit, the address). Made-up people only.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildBoard, splitLater, tabsOf, shownItems, headline, chosen, neighbour, nextAfter, mainButton, replyProblem, viewOf, hashOf } from '../public/v5/features/comments/comments.model.js';
+import { buildBoard, splitLater, tabsOf, shownItems, headline, chosen, neighbour, nextAfter, mainButton, replyProblem, viewOf, hashOf, cutOf } from '../public/v5/features/comments/comments.model.js';
 
 const NOW = Date.parse('2026-12-20T12:00:00Z');
 const row = (id, category, more = {}) => ({
@@ -35,11 +35,11 @@ test('a video the app does not know, or a comment with none, has no cover and no
   assert.equal(none.url, null);
 });
 
-test('sent and ignored rows do not wait; a reply that is on its way is counted apart, not shown in the pile', () => {
+test('sent and ignored rows do not wait; a reply that is on its way is listed apart, not shown in the pile', () => {
   const rows = [row('a', 'question', { status: 'sent' }), row('b', 'question', { status: 'approved', sendJob: 'queued' }), row('c', 'question', { status: 'approved', sendJob: 'paused' }), row('d', 'question')];
-  const { items, onWay } = board(rows);
+  const { items, held } = board(rows);
   assert.deepEqual(items.map((i) => i.id), ['d']);
-  assert.deepEqual(onWay, { queued: 1, paused: 1 });
+  assert.deepEqual(held.map((h) => [h.id, h.paused]), [['b', false], ['c', true]]);
 });
 
 test('a tab with nothing is not shown, except All and the open one; Later is its own pile', () => {
@@ -105,4 +105,17 @@ test('the address holds the group, the comment and the tool; anything else is ig
   assert.deepEqual(viewOf({ view: 'x' }), { cat: 'all', id: null, view: '' });
   assert.equal(hashOf({ cat: 'all', id: null }), '#/comments');
   assert.equal(hashOf({ cat: 'question', id: 'a b' }), '#/comments?cat=question&id=a+b');
+});
+
+test('a list the server cut at 200 is never given as the whole count', () => {
+  const rows = [...Array.from({ length: 199 }, (_, i) => row(`q${i}`, 'question')), row('c', 'correction')];
+  const parts = splitLater(board(rows).items, []);
+  const cut = cutOf({ rows, count: { waiting: 208, wrong: 1 }, parts, hidden: new Set() });
+  assert.equal(headline(parts, cut), '208 comments wait for an answer. 1 says something is wrong. The newest 200 are here; older ones come in as you answer these.');
+  assert.equal(headline(parts, cutOf({ rows, count: null, parts, hidden: new Set() })), 'More than 200 comments wait for an answer. The newest 200 are here; older ones come in as you answer these.');
+  assert.equal(cutOf({ rows, count: { waiting: 200, wrong: 1 }, parts, hidden: new Set() }), null, 'exactly 200 is all of them');
+  assert.equal(cutOf({ rows: rows.slice(0, 5), count: { waiting: 5 }, parts, hidden: new Set() }), null);
+  // one he has just answered is off the count before the next reading
+  const less = splitLater(board(rows).items.filter((i) => i.id !== 'q0'), []);
+  assert.equal(cutOf({ rows, count: { waiting: 208, wrong: 1 }, parts: less, hidden: new Set(['q0']) }).total, 207);
 });

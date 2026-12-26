@@ -51,7 +51,7 @@ export function createController({ api, session, clock, storage, videos = () => 
     const items = board.items.filter((i) => !state.hidden.has(i.id)).map(overlay);
     const parts = splitLater(items, state.later);
     const shown = shownItems(parts, state.cat);
-    return { parts, shown, onWay: board.onWay, held: board.held, item: chosen(shown, state.id) };
+    return { parts, shown, held: board.held, item: chosen(shown, state.id) };
   }
 
   // A step that can be undone has its own place: what a later send has to say never takes its Undo away.
