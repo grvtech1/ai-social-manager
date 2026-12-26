@@ -20,7 +20,7 @@ const timingsOf = (pkg, extra) => ({ scenes: pkg.scenes.map((s, i) => ({ sceneId
  * One video. posted: ISO time it went out (null: not posted). video: 'file' writes a stand-in file, a path is used as it is,
  * null leaves the render without a file. render: false makes no render at all.
  */
-export function addVideo(db, id, { title = `Made-up video ${id}`, posted = null, pkg = packageOf(), video = 'file', render = true, status = 'succeeded', timings = null, sample = 0, platforms = ['instagram'] } = {}) {
+export function addVideo(db, id, { title = `Made-up video ${id}`, posted = null, pkg = packageOf(), video = 'file', render = true, status = 'succeeded', timings = null, sample = 0, platforms = ['instagram'], typed = false } = {}) {
   const at = posted ?? '2026-12-20T10:00:00.000Z';
   const versionId = `ver_${id}`;
   db.run('INSERT INTO content_items (id, title, language, state, current_version_id, sample, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', id, title, 'hi', posted ? 'published' : 'in_review', versionId, sample, at, at);
@@ -34,12 +34,25 @@ export function addVideo(db, id, { title = `Made-up video ${id}`, posted = null,
       `rnd_${id}`, id, versionId, status, dir, file, pkg.scenes.length * POINT, JSON.stringify(timings ?? timingsOf(pkg)), at);
   }
   if (posted) {
-    for (const platform of platforms) {
-      db.run('INSERT INTO posts (id, content_id, platform, version_id, approval_id, state, mode, published_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-        `post_${id}_${platform}`, id, platform, versionId, `apr_${id}`, 'published', 'manual', posted, at, at);
-    }
+    for (const platform of platforms) addPost(db, id, { platform, versionId, at: posted, mode: typed ? 'manual' : 'auto' });
   }
   return { id, versionId, video: file };
+}
+
+/** One row of the posts table: published at `at`, or queued for `at` in any other state. */
+export function addPost(db, id, { state = 'published', platform = 'instagram', versionId = `ver_${id}`, at = '2026-12-12T12:00:00.000Z', mode = 'auto' } = {}) {
+  db.run('INSERT INTO posts (id, content_id, platform, version_id, approval_id, state, mode, scheduled_at, published_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    `post_${id}_${platform}_${versionId}`, id, platform, versionId, `apr_${id}`, state, mode, at, state === 'published' ? at : null, at, at);
+}
+
+/** A newer version of a video, with its own render (`video`) or none. It becomes the current one. */
+export function addNewerVersion(db, id, pkg, { video = null } = {}) {
+  const versionId = `ver2_${id}`;
+  const at = '2026-12-22T10:00:00.000Z';
+  db.run('INSERT INTO content_versions (id, content_id, version_no, package_json, content_hash, created_by, created_at) VALUES (?, ?, 2, ?, ?, ?, ?)', versionId, id, JSON.stringify(pkg), `h2-${id}`, 'owner', at);
+  db.run('UPDATE content_items SET current_version_id = ? WHERE id = ?', versionId, id);
+  if (video) db.run('INSERT INTO renders (id, content_id, version_id, status, dir, video_path, duration_s, timings_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)', `rnd2_${id}`, id, versionId, 'succeeded', path.dirname(video), video, 8, JSON.stringify(timingsOf(pkg)), at);
+  return versionId;
 }
 
 export function addAsset(db, id, sha) {

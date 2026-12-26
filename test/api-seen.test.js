@@ -5,6 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { registerSeen } from '../src/web/api-seen.js';
+import { makePictures } from '../src/content/seen-pictures.js';
 import { addVideo, packageOf, dayOf } from './seen-seed.mjs';
 
 const SAME = 'ye setting abhi band karo';
@@ -64,6 +65,21 @@ test('the answer never holds a file path of this computer', async () => {
   const db = seeded('leak');
   const out = JSON.stringify(await ask(routeOf(db), 'leak-me'));
   assert.doesNotMatch(out, /[A-Z]:\\\\|final\.mp4|video_path/);
+});
+
+test('at most two pictures are made at a time, and at most ten in all', async () => {
+  let running = 0;
+  let most = 0;
+  let made = 0;
+  const make = async () => {
+    running += 1;
+    most = Math.max(most, running);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    running -= 1;
+    made += 1;
+  };
+  const failed = await makePictures(Array.from({ length: 13 }, (_, i) => ({ file: `f${i % 12}` })), { make });
+  assert.deepEqual([most, made, failed.size], [2, 10, 0]);
 });
 
 test('it is in the server', () => {

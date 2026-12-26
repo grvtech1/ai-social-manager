@@ -5,13 +5,35 @@ import { SEEN, markOf, compare } from '../qc/seen.js';
 import { getItem } from './store.js';
 import { pictureSlot, makePictures } from './seen-pictures.js';
 
-/** The newest posted videos other than this one (each once, by the day it first went out). Sample videos only meet samples. */
-const postedRows = (db, item) => db.all(
-  `SELECT c.id AS id, c.title AS title, MIN(p.published_at) AS date FROM posts p JOIN content_items c ON c.id = p.content_id
-   WHERE p.state = 'published' AND p.published_at IS NOT NULL AND c.id != ? AND c.sample = ?
-   GROUP BY c.id ORDER BY date DESC LIMIT ?`, item.id, item.sample, SEEN.videos);
+// Queued to go out on their own. Cancelled, failed, missed, held and private uploads are not "shown to people".
+const QUEUED = Object.freeze(['scheduled', 'uploading', 'processing_remote', 'scheduled_remote']);
 
-const postedVersion = (db, contentId) => db.get("SELECT version_id FROM posts WHERE content_id = ? AND state = 'published' ORDER BY published_at DESC, rowid DESC LIMIT 1", contentId)?.version_id;
+/** One video's posts (oldest publish first) read into what is compared: the version that went out, else the one queued. */
+function rowOf({ id, title, currentId }, posts) {
+  const out = posts.filter((p) => p.state === 'published' && p.published_at);
+  if (out.length) {
+    return { id, title, currentId, versionId: out.at(-1).version_id, date: out[0].published_at, added: out[0].mode === 'manual', waiting: false };
+  }
+  const queued = posts.filter((p) => QUEUED.includes(p.state));
+  return queued.length ? { id, title, currentId, versionId: queued.at(-1).version_id, date: null, added: false, waiting: true, due: queued.at(-1).scheduled_at ?? '' } : null;
+}
+
+const newestFirst = (a, b) => Number(b.waiting) - Number(a.waiting) || String(b.waiting ? b.due : b.date).localeCompare(String(a.waiting ? a.due : a.date));
+
+/**
+ * The videos `contentId` is compared with, at most SEEN.videos: those waiting to be posted, then the newest posted (each once,
+ * dated by the day it first went out). Never itself; sample videos only meet samples.
+ */
+export function comparedVideos(db, contentId) {
+  const item = getItem(db, contentId);
+  const posts = db.all(
+    `SELECT p.content_id AS id, c.title AS title, c.current_version_id AS currentId, p.state, p.mode, p.version_id, p.published_at, p.scheduled_at
+     FROM posts p JOIN content_items c ON c.id = p.content_id
+     WHERE p.state IN ('published', ${QUEUED.map(() => '?').join(', ')}) AND c.id != ? AND c.sample = ?
+     ORDER BY p.published_at, p.scheduled_at, p.rowid`, ...QUEUED, item.id, item.sample);
+  const byVideo = posts.reduce((map, p) => map.set(p.id, [...(map.get(p.id) ?? []), p]), new Map());
+  return [...byVideo.values()].map((mine) => rowOf(mine[0], mine)).filter(Boolean).sort(newestFirst).slice(0, SEEN.videos);
+}
 
 const packageOf = (db, versionId) => parseJson(db.get('SELECT package_json FROM content_versions WHERE id = ?', versionId ?? '')?.package_json, null);
 
@@ -30,30 +52,44 @@ function readVideo(db, { id, title, date, versionId }) {
   }
 }
 
+/** Would Post now play another video than the one that went out? (Post plays the current version.) */
+const changedSince = (db, row, render) => !row.waiting && row.versionId !== row.currentId && (!render || renderOf(db, row.currentId)?.video_path !== render.video_path);
+
 /** The comparison, without making any picture. `jobs` are the pictures its findings still miss. */
 function compareVideo(db, contentId, failed) {
   const item = getItem(db, contentId);
   const mine = readVideo(db, { id: item.id, title: item.title, date: null, versionId: item.current_version_id });
-  const rows = postedRows(db, item);
-  const read = rows.map((row) => readVideo(db, { ...row, versionId: postedVersion(db, row.id) }));
+  const rows = comparedVideos(db, contentId);
+  const read = rows.map((row) => {
+    const video = readVideo(db, row);
+    return video ? { ...video, row } : null;
+  });
   const olders = read.filter(Boolean);
-  const renders = new Map(olders.map((v) => [v.mark.contentId, v.render]));
-  if (mine) renders.set(item.id, mine.render);
-  const found = mine ? compare(mine.mark, olders.map((v) => v.mark)) : { findings: [], moreRepeats: 0 };
+  const byId = new Map(olders.map((v) => [v.mark.contentId, v]));
+  if (mine) byId.set(item.id, mine);
+  const found = mine ? compare(mine.mark, olders.map((v) => v.mark)) : { findings: [], moreRepeats: 0, usual: [] };
   const jobs = [];
   const withPicture = ({ shot, ...side }, id) => {
-    const slot = pictureSlot(renders.get(id), shot, failed);
+    const slot = pictureSlot(byId.get(id)?.render, shot, failed);
     if (slot.make) jobs.push(slot.make);
     return { ...side, picture: slot.picture };
   };
-  const findings = found.findings.map((f) => ({ ...f, here: withPicture(f.here, item.id), there: withPicture(f.there, f.there.contentId) }));
+  const olderSide = (side) => {
+    const { row, render } = byId.get(side.contentId);
+    return { ...withPicture(side, side.contentId), waiting: Boolean(row?.waiting), added: Boolean(row?.added), changed: row ? changedSince(db, row, render) : false };
+  };
+  const findings = found.findings.map((f) => ({ ...f, here: withPicture(f.here, item.id), there: olderSide(f.there) }));
   return {
     answer: {
       compared: olders.length,
+      waiting: olders.filter((v) => v.row.waiting).length,
       unread: read.length - olders.length,
-      makeFirst: !mine?.render || !mine.mark.words.length,
+      comparable: Boolean(mine && (mine.mark.words.length || mine.mark.screen || mine.mark.cards.length)),
+      noWords: !mine?.mark.words.length,
+      makeFirst: !mine?.render,
       madeAt: mine?.render?.created_at ?? null,
       drawings: Boolean(mine?.imported) || olders.some((v) => v.imported),
+      usual: found.usual,
       moreRepeats: found.moreRepeats,
       findings,
     },

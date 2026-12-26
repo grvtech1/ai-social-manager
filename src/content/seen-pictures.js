@@ -8,7 +8,7 @@ import { insideDir, isNetworkPath } from '../core/safe-paths.js';
 import { ffmpeg } from '../media/ffmpeg.js';
 import { mediaUrl } from '../web/http.js';
 
-export const PICTURE = Object.freeze({ w: 270, h: 480, most: 10 });
+export const PICTURE = Object.freeze({ w: 270, h: 480, most: 10, atOnce: 2 });
 
 const inMedia = (file) => Boolean(file) && !isNetworkPath(file) && insideDir(paths.media, file);
 
@@ -42,17 +42,20 @@ export async function makePicture({ video, file, at }) {
   }
 }
 
-/** Makes at most PICTURE.most missing pictures, one after the other; answers the files that could not be made. */
+/** Makes at most PICTURE.most missing pictures, PICTURE.atOnce at a time; answers the files that could not be made. */
 export async function makePictures(jobs, { log, make = makePicture } = {}) {
   const wanted = [...new Map(jobs.map((job) => [job.file, job])).values()].slice(0, PICTURE.most);
   const failed = new Set();
-  for (const job of wanted) {
-    try {
-      await make(job);
-    } catch (err) {
-      log?.warn?.(`repeat check: a picture could not be made: ${String(err?.message ?? err).slice(0, 160)}`);
-      failed.add(job.file);
+  const worker = async (from) => {
+    for (let i = from; i < wanted.length; i += PICTURE.atOnce) {
+      try {
+        await make(wanted[i]);
+      } catch (err) {
+        log?.warn?.(`repeat check: a picture could not be made: ${String(err?.message ?? err).slice(0, 160)}`);
+        failed.add(wanted[i].file);
+      }
     }
-  }
+  };
+  await Promise.all(Array.from({ length: PICTURE.atOnce }, (_, from) => worker(from)));
   return failed;
 }
