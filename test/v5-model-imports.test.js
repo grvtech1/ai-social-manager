@@ -11,7 +11,9 @@ const root = path.resolve(import.meta.dirname, '../public');
 // UI3 Record: the reading lines and text sizes are the older Record screen's own rules (pure, no imports, no DOM).
 const allowed = ['videos/review-counts.js', 'stats/best-of.js', 'videos/approve.model.js', 'videos/qc-accept.model.js', 'settings/settings-b.fields.js', 'settings/settings-b.logic.js', 'settings/ai.model.js', 'settings/settings-a.plain.js', 'settings/system.model.js', 'record/record.model.js', 'posts/posts.api.js', 'posts/publish-words.js',
   // UI3 Ideas: the older screen's queue order, drop reasons, Undo window and Later list (pure, no DOM; the Later list is shared with that screen).
-  'ideas/ideas.model.js', 'ideas/ideas.later.js'].map(f => 'v2/features/' + f);
+  'ideas/ideas.model.js', 'ideas/ideas.later.js',
+  // UI3 Comments: the older inbox's row shape, its queue rule, the reply language and the age words (pure, no DOM).
+  'inbox/inbox.model.js'].map(f => 'v2/features/' + f);
 // A quoted word ('import' is also a job type) is not a statement, so a quote right before it does not count.
 const imports = /(?<!['"])\b(?:import\s*(?:\(\s*)?|from\s*)['"]([^'"]+)['"]/g;
 
@@ -20,6 +22,7 @@ const existing = new Map([
   ['v5/features/videos/videos.model.js', "import { failures, makingJobs, newestFirst, stage as stageOf } from '../../../v2/shared/status-model.js';"],
   ['v5/features/home/next.model.js', "import { failures, nextAction, newestFirst, stage as stageOf } from '../../../v2/shared/status-model.js';"], // what needs him: the shared order
   ['v5/features/record/chooser.model.js', "import { stage, newestFirst } from '../../../v2/shared/status-model.js';"], // which scripts wait for his recording: the shared stage rule
+  ['v5/features/comments/comments.model.js', "import { formatHash } from '../../../v2/core/route-parse.js';"], // the address of a comment's own page: the shared address rule (pure)
   ['v5/features/post/post.data.js', "import { currentApproval } from '../../../v2/features/videos/publishing.model.js';"],
 ]);
 

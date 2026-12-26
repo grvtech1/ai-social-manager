@@ -247,8 +247,8 @@
 .src-url { font-family: Mono, Consolas, monospace; font-size: var(--fs-min); color: var(--muted); overflow-wrap: anywhere; }
 .src-acts { display: flex; align-items: center; gap: 16px; }
 .src-acts .link { min-height: var(--ctl); }
-.row-src .confirm { padding: 10px 12px; background: var(--warn-soft); }
-.row-src .confirm p { font-weight: 700; margin-bottom: 8px; }
+.row-src .confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 10px 12px; background: var(--warn-soft); }
+.row-src .confirm p { flex: 1 0 100%; font-weight: 700; margin: 0; }
 
 /* ways in from Home and My videos */
 .id-ways { margin-top: 2px; }
