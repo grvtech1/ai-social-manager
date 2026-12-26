@@ -43,10 +43,10 @@ export function joinedCaptionWords({ db, pkg, joinedFrom, words }) {
   return { words: heardCaptionWords({ scenes: pkg.scenes, lines, words }), lines, cut, everyWord, onScreen };
 }
 
-/** What each sentence of a draft shows on screen (captionLinesFor). The takes' words are read only when he cut words. */
+/** What each sentence of a draft shows on screen (captionLinesFor), with the saved words of the takes it is on. */
 export function captionLinesOf(db, pkg) {
-  const cutTakes = (pkg.takePlan?.wordCuts ?? []).map((x) => x.takeId);
-  return captionLinesFor(pkg, Object.fromEntries(cutTakes.map((id) => [id, takeWords(db, id)])));
+  const takes = new Set((pkg.takePlan?.lines ?? []).filter((l) => l.status === 'kept' && l.takeId).map((l) => l.takeId));
+  return captionLinesFor(pkg, Object.fromEntries([...takes].map((id) => [id, takeWords(db, id)])));
 }
 
 /**

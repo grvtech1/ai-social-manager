@@ -103,6 +103,17 @@ function timeLine(text, line, heard) {
 }
 
 /**
+ * When each word a sentence shows is said, as the captions of the video have it: [[start, end]] on the clock of `heard` (the
+ * words he says in that sentence); null when that is simply one heard word after the other.
+ */
+export function shownTimes(text, heard) {
+  if (!heard.length) return null;
+  const times = timeLine(text, { start: heard[0].start, end: heard.at(-1).end }, heard);
+  const asHeard = times.length === heard.length && times.every((w, i) => w.start === r3(heard[i].start) && w.end === r3(heard[i].end));
+  return asHeard ? null : times.map((w) => [w.start, w.end]);
+}
+
+/**
  * Per point (in the script's order): the shown words of its kept lines, timed — [{ text, start, end }], or null for
  * a point with no kept line. scenes: [{ id, narration }]; lines: where each kept line landed in the joined clip
  * ([{ id ('scene:k'), sceneId, start, end }]); words: the joined clip's heard words ([{ text, start, end }]).

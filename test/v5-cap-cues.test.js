@@ -84,6 +84,38 @@ test('the same words stand together for the same time as in the video, long word
   assert.ok(joined > 40, `captions of quick words that were joined: ${joined}`);
 });
 
+const SCRIPT = ['Claude ne police ko ek fake tip bhej di.', 'Ye 3.5 lakh logon ne dekha.', 'Aapka phone bhi sunta hai na?', 'Comment mein batao kya karna chahiye.'];
+/** The sentences as a recogniser writes them: two words for one, one for two, a word it did not hear, another spelling. */
+const HEARD = ['Claude ne police ko ek fake tip bhej di', 'ye saadhe teen lakh logon ne dekha', 'aap ka phone bhi sunta hai', 'comment me bata do kya karna chahiye'];
+
+test('his own words, and words heard another way, are coloured when the video colours them; also with a cut and a long pause between', () => {
+  const roll = dice(11);
+  for (let n = 0; n < 60; n += 1) {
+    let t = 0.4;
+    const spoken = HEARD.map((s) => { t += 0.2 + roll(); return s.split(' ').map((text) => { const w = { text, start: t, end: t + 0.15 + roll() * 0.4 }; t = w.end + roll() * 0.12; return w; }); });
+    const said = spoken.flat();
+    const lines = SCRIPT.map((text, k) => ({ id: `a:${k + 1}`, sceneId: 'a', text, status: 'kept', takeId: 'tk', start: spoken[k][0].start, end: spoken[k].at(-1).end }));
+    const cut = n % 3 === 0 ? [{ firstWord: 3, lastWord: 3 + (n % 2), from: said[3].start, to: said[3 + (n % 2)].end }] : [];
+    const typed = SCRIPT.map((text) => { const list = text.split(' '); const at = Math.floor(roll() * list.length); return [[...list.slice(0, at), 'bilkul', 'naya', ...list.slice(at)], list.filter((_, i) => i !== at), list.map((w, i) => (i === at ? '1' : w))][Math.floor(roll() * 3)].join(' '); });
+    const pkg = {
+      scenes: [{ id: 'a', narration: SCRIPT.join(' ') }],
+      takePlan: { engine: 'lines', lines, wordCuts: cut.length ? [{ takeId: 'tk', ranges: cut }] : [] },
+      editSettings: { captions: { lines: lines.filter((_, k) => (n + k) % 2).map((l) => ({ lineId: l.id, was: l.text, from: l.text, text: typed[Number(l.id.slice(2)) - 1] })) } },
+    };
+    const doc = buildDoc({ pkg, take: { id: 'tk', words: said }, rules: pauseRules(1) });
+    const clock = outputClock(doc);
+    const look = captionStyle(pkg, withCaptions({}));
+    const mine = captionCues(doc, captionRows(doc, captionLinesFor(pkg, { tk: said })), look, { clock, width: (text) => measure(text, look.size, 800), room: 1047 }).flatMap((c) => c.words);
+    // the clip the render reads: its words, and where each sentence landed
+    const inClip = doc.words.filter((w) => w.kept).map((w) => ({ line: w.line, text: w.text, start: clock.starts[w.i], end: clock.starts[w.i] + w.end - w.start }));
+    const landed = lines.map((l, k) => { const its = inClip.filter((w) => doc.lines[w.line].id === l.id); return { id: l.id, sceneId: 'a', text: SCRIPT[k], start: its[0].start, end: its.at(-1).end }; });
+    const mark = (list) => markUnsaid(list, { told: lines, wordCuts: pkg.takePlan.wordCuts, wordsByTake: { tk: said }, segments: [{ takeId: '', in: 0, out: 0 }] });
+    const video = onScreenWords({ scenes: pkg.scenes, lines: withCaptionsOf(mark(landed), pkg, mark), words: inClip })[0].words;
+    assert.deepEqual(mine.map((w) => w.text), video.map((w) => w.text), `script ${n}`);
+    mine.forEach((w, i) => assert.ok(Math.abs(w.from - video[i].start) < 0.002 && Math.abs(w.to - video[i].end) < 0.002, `script ${n}, "${w.text}": ${w.from.toFixed(3)} to ${w.to.toFixed(3)}, in the video ${video[i].start} to ${video[i].end}`));
+  }
+});
+
 test('the words the video colours by itself are the same ones, and none when Setup has it off', () => {
   const pkg = { scenes: [{ narration: 'A tree of 3.5 lakh leaves, (12) of them red.', beats: [{ word: 'Leaves' }, { word: 'on' }] }, { narration: 'No number here.' }] };
   assert.deepEqual(captionStyle(pkg, DEFAULTS).keys, captionKeyTerms(pkg));

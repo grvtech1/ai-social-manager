@@ -54,20 +54,18 @@ export function captionGroups(words, { maxWords, lines, chars, size }, { width, 
   return readable(cues, inBlock).map((c) => c.words);
 }
 
-/** The words a sentence shows, each with its time on the recording (at, end) and in the finished video (from, to): word for word, or spread over the sentence when he shows other words than he says. */
-function timed(texts, spoken, clock, k) {
-  const moment = (n, part) => {
-    const w = spoken[n];
-    const into = part * (w.end - w.start);
-    return [w.start + into, clock.starts[w.i] + into / clock.rates[w.i]];
+/** The words a sentence shows, each with its time on the recording (at, end) and in the finished video (from, to). The server names the times where they are not word for word as heard. */
+function timed({ k, text, at: times }, spoken, clock) {
+  const inVideo = (t) => {
+    const n = Math.max(0, spoken.findLastIndex((w) => w.start <= t));
+    const next = spoken[n + 1];
+    return Math.min(clock.starts[spoken[n].i] + Math.max(0, t - spoken[n].start) / clock.rates[spoken[n].i], next ? clock.starts[next.i] : Infinity);
   };
-  const step = spoken.length / texts.length;
-  return texts.map((text, j) => {
-    const [a, b] = [j * step, (j + 1) * step];
-    const last = Math.min(spoken.length, Math.ceil(b)) - 1;
-    const [at, from] = moment(Math.floor(a), a - Math.floor(a));
-    const [end, to] = moment(last, Math.min(1, b - last));
-    return { text, k, at, end, from, to };
+  const texts = wordsIn(text);
+  const step = spoken.length / texts.length; // 1, but in the moment after a cut, before the server has answered
+  return texts.map((word, j) => {
+    const [at, end] = times?.[j] ?? [spoken[Math.floor(j * step)].start, spoken[Math.min(spoken.length, Math.ceil((j + 1) * step)) - 1].end];
+    return { text: word, k, at, end, from: inVideo(at), to: inVideo(end) };
   });
 }
 
@@ -79,7 +77,7 @@ export function captionCues(doc, rows, look, { clock, width, room }) {
   const runs = rows.flatMap((r) => {
     const spoken = doc.lines[r.k].words.map((i) => doc.words[i]).filter((w) => w.kept);
     if (!spoken.length) return [];
-    return [{ k: r.k, point: pointOf(r.id), at: spoken[0].start, end: spoken.at(-1).end, from: clock.starts[spoken[0].i], words: r.hide ? [] : timed(wordsIn(r.text), spoken, clock, r.k) }];
+    return [{ k: r.k, point: pointOf(r.id), at: spoken[0].start, end: spoken.at(-1).end, from: clock.starts[spoken[0].i], words: r.hide ? [] : timed(r, spoken, clock) }];
   }).reduce((out, next) => {
     const last = out.at(-1);
     return last?.point === next.point && last.words.length && next.words.length ? [...out.slice(0, -1), { ...last, end: next.end, words: [...last.words, ...next.words] }] : [...out, next];

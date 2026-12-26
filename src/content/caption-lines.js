@@ -5,11 +5,12 @@
 // voice, so a cut, or the sentence from another take, moves the caption with it. An entry stays with its sentence as long as the
 // sentence says the same; a sentence whose script changed is never given a caption made for other words.
 import { tokensOf } from '../edit/tokens.js';
-import { saidTexts } from '../edit/captions.js';
+import { saidTexts, shownTimes } from '../edit/captions.js';
 import { markUnsaid } from '../edit/cut-captions.js';
 import { invalid, notFound } from '../core/errors.js';
 import { diffWords } from './edit-diff/captions.js';
 import { withSetting } from './edit-controls.js';
+import { insideLine, isCutIn, wordCutsOf } from './edit-words.js';
 import { cuesOf } from './caption-follow.js';
 
 const clean = (text) => String(text).replace(/\s+/g, ' ').trim();
@@ -55,9 +56,13 @@ function needsCheck(edit, line, unsaidOf) {
   return wordsIn(shownText(line.text, unsaidOf(line.text, line.id))).length > wordsIn(shownText(edit.from, gone)).length;
 }
 
+/** The words of its take he says in a sentence, without the cut ones: the page counts them the same way (doc.model.js). */
+const saidIn = (plan, line, words = []) => { const cut = isCutIn(wordCutsOf(plan, line.takeId)); return words.filter((w, i) => insideLine(w, line) && !cut(i) && !w.est); };
+
 /**
- * What each kept sentence shows on screen, for the Edit screen: { lines: [{ id, text, said, mark?, hide?, check? }], unused }.
- * said: its caption without his change; mark: the words he put there; check: he should look at it again. unused: entries whose
+ * What each kept sentence shows on screen, for the Edit screen: { lines: [{ id, text, said, mark?, hide?, check?, at? }], unused }.
+ * said: its caption without his change; mark: the words he put there; check: he should look at it again; at: when each word shown is
+ * said, on its take's clock, where that is not word for word as heard (shownTimes). unused: entries whose
  * sentence the script no longer has. null for a video that is not joined sentence by sentence. wordsByTake: the takes' saved words.
  */
 export function captionLinesFor(pkg, wordsByTake = {}) {
@@ -65,7 +70,7 @@ export function captionLinesFor(pkg, wordsByTake = {}) {
   if (plan?.engine !== 'lines' || !plan.lines?.length) return null;
   const edits = captionLineEdits(pkg);
   const unsaidOf = planMarker(plan, wordsByTake);
-  const lines = plan.lines.filter((l) => l.status === 'kept' && l.takeId).map((line) => {
+  const shown = (line) => {
     const said = shownText(line.text, unsaidOf(line.text, line.id));
     const edit = editFor(edits, line, plan.lines);
     if (!edit) return { id: line.id, text: said, said };
@@ -73,6 +78,11 @@ export function captionLinesFor(pkg, wordsByTake = {}) {
     if (!edit.text) return { id: line.id, text: said, said, ...hide };
     const mark = diffWords(edit.from, edit.text).filter((d) => d.op === 'added').map((d) => d.text).join(' ');
     return { id: line.id, text: shownText(edit.text, unsaidIn(edit, (text) => unsaidOf(text, line.id))), said, mark, ...hide, ...(needsCheck(edit, line, unsaidOf) ? { check: true } : {}) };
+  };
+  const lines = plan.lines.filter((l) => l.status === 'kept' && l.takeId).map((line) => {
+    const row = shown(line);
+    const at = row.hide ? null : shownTimes(row.text, saidIn(plan, line, wordsByTake[line.takeId]));
+    return at ? { ...row, at } : row;
   });
   const unused = edits.filter((e) => !plan.lines.some((l) => editFor([e], l, plan.lines)));
   return { lines, ...(unused.length ? { unused: unused.map((e) => ({ lineId: e.lineId, text: e.text ?? '' })) } : {}) };
