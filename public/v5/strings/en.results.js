@@ -258,6 +258,7 @@ export const results = Object.freeze({
     loading: 'Reading what YouTube said…',
     failed: 'Could not read this video. Try again.',
     summary: 'Of every 100 viewers, {start} were watching at the start and {end} at the end.',
+    summaryReplays: 'Of every 100 viewers, {end} were still watching at the end. The line starts over 100 because YouTube counts replays.',
     hook: 'At {time}, {n} of 100 were still watching.',
     hookReplays: 'At {time}, all 100 were still watching. YouTube counts replays, so its own number goes over 100.',
     drop: 'At {time}, {n} of 100 left. What happened then: {what}.',

@@ -34,9 +34,20 @@
 .res-due-prints li button:hover { transform: translate(3px, -1px); }
 .res-due-prints b { line-height: 1.3; }
 
-/* where viewers left: under its row of the list */
-.res-where-btn { justify-self: start; grid-column: 1 / -1; }
+/* one main thing at a time: while the slip is there, the next step below it is a plain black button */
+.results:has(.res-due) .res-next .btn.y { box-shadow: none; }
+
+/* where viewers left: the words in the row open the line under it */
+.res-where-btn { justify-self: start; min-height: 44px; padding: 0 2px; color: var(--link); font-size: var(--fs-help); font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
+.res-where-btn[aria-expanded="true"] { color: var(--ink); text-decoration-thickness: 3px; }
 .res-where-slot { grid-column: 1 / -1; min-width: 0; }
+@media (min-width: 641px) {
+  .results .res-video { grid-template-columns: minmax(0, 1fr) auto minmax(0, 330px) auto; }
+  .res-video > .res-video-name { grid-column: 1; grid-row: 1; }
+  .res-video > .res-where-btn { grid-column: 2; grid-row: 1; }
+  .res-video > dl { grid-column: 3; grid-row: 1; }
+  .res-video > .res-pick { grid-column: 4; grid-row: 1; }
+}
 .res-where-slot:empty { display: none; }
 .res-where { display: grid; justify-items: start; gap: 12px; margin: 4px 0 12px; padding: var(--inset); background: var(--cream); border: 1px solid var(--line); border-radius: var(--r); }
 .res-where-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; width: 100%; }
@@ -68,18 +79,29 @@
 .res-page-intro { color: var(--ink2); }
 .results .res-page ul { display: grid; gap: 6px; padding-left: 20px; list-style: disc; }
 .res-page summary { display: flex; align-items: center; min-height: 44px; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
-.results .res-page .res-page-videos { padding-left: 0; list-style: none; }
+.results .res-page .res-page-videos { display: flex; flex-wrap: wrap; gap: 0 22px; padding-left: 0; list-style: none; }
 .res-page-videos .link { display: inline-flex; align-items: center; min-height: 44px; font-size: var(--fs-body); }
+.res-report-desk { display: grid; grid-template-columns: minmax(0, 780px) minmax(0, 250px); gap: 16px 28px; align-items: start; width: 100%; }
+.res-report-side { display: grid; justify-items: start; gap: 14px; min-width: 0; }
 .res-weeks-title { font-size: var(--fs-body); }
-.results .res-weeks { display: flex; flex-wrap: wrap; gap: 8px; list-style: none; }
+.results .res-weeks { display: grid; gap: 12px; width: 100%; list-style: none; }
+.res-weeks button { width: 100%; min-height: 44px; padding: 8px 12px; text-align: left; font-weight: 700; background: var(--card); box-shadow: var(--sh); transform: rotate(-.6deg); }
+.res-weeks li:nth-child(even) button { transform: rotate(.7deg); }
 .res-report .btn, .res-where .btn { min-height: 44px; }
 
 @media (max-width: 860px) {
-  .res-due-desk { grid-template-columns: minmax(0, 1fr); }
+  .res-due-desk, .res-report-desk { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 640px) {
-  .res-due-row { grid-template-columns: minmax(0, 1fr); }
-  .res-due-row label { grid-template-rows: auto; }
+  /* the row on a phone: title and tick, the numbers, then the words that open the line */
+  .res-video > .res-pick { grid-column: 2; grid-row: 1; }
+  .res-video > .res-where-btn { grid-column: 1 / -1; grid-row: 3; }
+}
+@media (max-width: 640px) {
+  .res-due-row { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .res-due-row label { grid-template-columns: minmax(0, 1fr) minmax(0, 150px); grid-template-rows: auto; gap: 4px 10px; align-items: center; }
+  .res-due-row label > span { align-self: center; }
+  .res-due-row .res-err { grid-column: 1 / -1; }
   .res-due-ask, .res-due form > .btn { justify-self: stretch; justify-content: center; }
   .res-page { padding: 20px 16px; }
   .res-graph { padding-right: 16px; }

@@ -11,6 +11,7 @@ import { STRINGS } from '../public/v5/strings/en.js';
 
 const T = STRINGS.results;
 const summaryPath = '/api/analytics/summary';
+const duePath = '/api/analytics/due';
 const link = 'header.top a[href="#/results"]';
 const chips = ['youtube', 'instagram', 'facebook'];
 
@@ -162,7 +163,8 @@ async function checkRetry(b, server, summary) {
     await checkControls(b);
     await press(send, 'Enter', 13);
     await wait('!!document.querySelector("#res-ranks")');
-    assert.deepEqual(reads.slice(before), [summaryPath, summaryPath]);
+    // Each drawn page also asks which posts wait for numbers (the slip on top); the failed load does not.
+    assert.deepEqual(reads.slice(before), [summaryPath, summaryPath, duePath]);
     assert.equal(await js('document.querySelectorAll(".res-card:first-child .res-card-row").length'), 3);
     assert.equal(await js('document.querySelectorAll(".res-card:first-child .res-few").length'), 1);
     assert.ok(await js('"lead" in document.activeElement.dataset'), 'after a retry the focus is on the answer');
@@ -190,7 +192,8 @@ test('read-only Results from Home on an isolated S1a server', async t => {
       await fromHome(b, server, width);
       await checkLayout(b, width, summary);
       // W3.2 S5: Home's block asks for the numbers once (after its board), then the Results page asks once.
-      assert.deepEqual(b.reads.slice(before), [summaryPath, summaryPath]);
+      // ...and the drawn Results page asks once which posts wait for numbers.
+      assert.deepEqual(b.reads.slice(before), [summaryPath, summaryPath, duePath]);
     });
   }
   await t.test('one retry loads populated topic cards without writes', () => checkRetry(b, server, summary));

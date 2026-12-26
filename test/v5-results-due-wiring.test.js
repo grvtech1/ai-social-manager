@@ -352,3 +352,12 @@ test('where viewers left: a failed ask says why, not that YouTube has no line', 
   assert.match(text(page.slot.innerHTML), /Could not ask YouTube: The sign-in ran out\./);
   assert.doesNotMatch(text(page.slot.innerHTML), /has no line for this video yet/);
 });
+
+test('a line that starts over 100 (replays) never says more than 100 viewers', async () => {
+  const replayed = curve.map((p, i) => (i ? p : { ratio: 0, audienceWatchRatio: 1.12 }));
+  const page = wherePage({ ...retention({ points: replayed, report: null }), ...observations({ raw: [], unavailable: [] }) });
+  page.press('[data-where]');
+  await settle();
+  assert.match(text(page.slot.innerHTML), /Of every 100 viewers, 50 were still watching at the end\. The line starts over 100 because YouTube counts replays\./);
+  assert.doesNotMatch(text(page.slot.innerHTML), /112 were watching/);
+});

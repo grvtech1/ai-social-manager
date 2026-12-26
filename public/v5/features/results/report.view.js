@@ -28,8 +28,8 @@ export function reportView(state) {
   const content = status === 'loading' ? html`<p class="res-note" role="status">${T.loading}</p>`
     : status === 'failed' ? html`<p class="res-err" role="alert">${T.failed}</p><button type="button" class="btn" data-report-retry>${R.retry}</button>`
       : !week ? html`<p>${T.none}</p>${make()}`
-        : html`${page(week, report, videos)}
-          ${others.length ? html`<h3 class="res-weeks-title">${T.older}</h3><ul class="res-weeks">${others.map(w => html`<li><button type="button" class="btn sm" data-week="${w.id}">${weekWords(w)}</button></li>`)}</ul>` : ''}
-          ${make()}`;
+        : html`<div class="res-report-desk">${page(week, report, videos)}
+          <div class="res-report-side">${make()}
+            ${others.length ? html`<h3 class="res-weeks-title">${T.older}</h3><ul class="res-weeks">${others.map(w => html`<li><button type="button" data-week="${w.id}">${weekWords(w)}</button></li>`)}</ul>` : ''}</div></div>`;
   return html`<section class="res-report" aria-labelledby="res-report-title"><h2 id="res-report-title">${T.title}</h2>${content}</section>`;
 }

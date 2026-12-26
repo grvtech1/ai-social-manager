@@ -35,7 +35,7 @@ function graph({ line, moments, duration }) {
 function curveBlock(data) {
   const { line, moments, notes, named } = data;
   return html`${graph(data)}
-    <p class="res-where-sum">${fmt(T.summary, { start: line.start, end: line.end })}</p>
+    <p class="res-where-sum">${fmt(line.start > 100 ? T.summaryReplays : T.summary, { start: line.start, end: line.end })}</p>
     ${moments.length ? html`<ol class="res-moments">${moments.map(m => html`<li><p>${m.words}</p>${m.guess ? html`<small>${m.guess}</small>` : ''}</li>`)}</ol>` : ''}
     ${named ? '' : html`<p class="res-note">${T.noNames}</p>`}
     ${notes.map(note => html`<p class="res-note">${note}</p>`)}`;
