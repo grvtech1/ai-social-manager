@@ -54,13 +54,16 @@ export function youtubeMeta({ title, question, takeaway, body = null, sources, d
 
 export function instagramMeta({ hook, takeaway, body = null, cta, sources, disclosures, hashtags, maxHashtags }) {
   const tags = [...new Set(hashtags.filter((h) => /^#[\p{L}\p{N}_][\p{L}\p{M}\p{N}_]{0,59}$/u.test(h)))].slice(0, maxHashtags);
-  const lines = [clean(hook), '', clean(body ?? takeaway), '', clean(cta)];
+  const lines = ['', clean(cta)];
   if (sources.length) lines.push('', `Sources: ${[...new Set(sources.map((s) => (s.linkTrusted === false ? clean(s.publisher) : `${clean(s.publisher)} (${sourceDomain(s.url)})`)))].join(', ')}`);
   const disc = disclosureLines(disclosures);
   if (disc.length) lines.push('', ...disc);
   if (tags.length) lines.push('', tags.join(' '));
+  // Too long for Instagram: the body gives way, so the sources, the AI sentence and the tags at the end are never cut off.
+  const captionWith = (middle) => [clean(hook), '', middle, ...lines].join('\n');
+  const caption = captionWith(truncate(clean(body ?? takeaway), 2200 - captionWith('').length));
   // Conservative default: synthetic narration or AI images → request Instagram's AI label.
-  return { caption: truncate(lines.join('\n'), 2200), hashtags: tags, isAiGenerated: Boolean(disclosures.syntheticVoice || disclosures.aiGeneratedVisuals || disclosures.syntheticPresenter || disclosures.syntheticVideo) };
+  return { caption: truncate(caption, 2200), hashtags: tags, isAiGenerated: Boolean(disclosures.syntheticVoice || disclosures.aiGeneratedVisuals || disclosures.syntheticPresenter || disclosures.syntheticVideo) };
 }
 
 export function computeDisclosures({ settings, scenes, demoRequired, sponsorship = null, notes = [] }) {
