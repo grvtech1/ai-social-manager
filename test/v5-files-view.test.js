@@ -5,6 +5,8 @@ import { dividersView, drawerView } from '../public/v5/features/files/files.view
 import { detailBodyView, previewView } from '../public/v5/features/files/detail.view.js';
 import { addFormView } from '../public/v5/features/files/add.view.js';
 import { GROUP_ORDER } from '../public/v5/features/files/files.model.js';
+import { filesLink, recordingsLink } from '../public/v5/features/files/way-in.view.js';
+import { soundPanel } from '../public/v5/features/edit/sound.view.js';
 
 const item = (patch = {}) => ({ id: 'ast_1', kind: 'image', name: 'Blue kettle.png', addedAt: '2026-12-26T10:00:00Z', seconds: null, rights: 'owned', license: '', credit: '', needsLook: false, checked: false, missing: false, url: '/files/uploads/ast_1.png', video: null, usedIn: [], canDelete: true, ...patch });
 const one = (kind, items) => ({ total: items.length, counts: { [kind]: items.length }, groups: [{ kind, count: items.length, next: null, items }] });
@@ -99,4 +101,10 @@ test('the form asks what and whose, and chooses nothing for him except where onl
   assert.match(str(addFormView({ file: { name: 'a.png', size: 100 }, pasted: true }, 'blob:x')), /value="screenshot" checked/);
   assert.match(str(addFormView({ file: { name: 't.mp3', size: 100 } }, 'blob:x')), /value="music" checked/);
   assert.match(str(addFormView({ file: { name: 'a.png', size: 100 } }, 'blob:x', { i: 1, n: 3 })), /File 1 of 3/);
+});
+
+test('the ways in: Home, the tunes on Edit, a shot that plays his recording', () => {
+  assert.match(str(filesLink()), /href="#\/files"/);
+  assert.match(str(recordingsLink()), /href="#\/files\?kind=screens"/);
+  assert.match(str(soundPanel({ tunes: [], mix: { voice: 0, music: -18, sfx: 0 }, on: { music: false, sfx: false } })), /href="#\/files\?kind=music">Add or remove tunes in Your files/);
 });
