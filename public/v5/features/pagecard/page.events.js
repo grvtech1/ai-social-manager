@@ -25,7 +25,7 @@ export function wireEvents(view, page) {
     const { screen, draft, picture, places, ui } = page.get();
     if (!picture || places === null) return;
     const out = addTyped(draft, picture.words, ui.typed, screen);
-    draftTo(out.draft, { pickSaid: out.said, typed: out.ok ? '' : ui.typed });
+    draftTo(out.draft, { pickSaid: out.said, pickShown: !out.ok, typed: out.ok ? '' : ui.typed });
     const box = view.querySelector('input[name="typed"]');
     if (box) box.value = page.get().ui.typed;
     page.focus(box ? 'typed' : 'frames');
@@ -38,9 +38,9 @@ export function wireEvents(view, page) {
     if (!shown.width || !shown.height) return;
     const scale = picture.css.w / shown.width;
     const i = wordAt(picture.words, (ev.clientX - shown.left) * scale, (ev.clientY - shown.top) * (picture.css.h / shown.height), Math.max(14, REACH_ON_SCREEN * scale));
-    if (i < 0) { page.setUi({ pickSaid: W.noWordThere }); return; }
+    if (i < 0) { page.setUi({ pickSaid: W.noWordThere, pickShown: true }); return; }
     const out = pressWord(draft, picture.words, i, screen);
-    draftTo(out.draft, { pickSaid: out.said });
+    draftTo(out.draft, { pickSaid: out.said, pickShown: out.draft.marks.length === draft.marks.length }); // a new mark is seen in the list: it is only said aloud
   }
 
   const acts = {

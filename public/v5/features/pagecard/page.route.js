@@ -14,8 +14,8 @@ import { blockView, chooseView, failedView, inkView, lineView, loadingView, prin
 import { leaveView, sideView } from './page.side.view.js';
 
 const LANG = Object.freeze({ en: 'en', hi: 'hi', hinglish: 'hi-Latn' });
-const UI = Object.freeze({ busy: '', source: '', url: '', top: '', choosing: false, captureError: '', openError: '', shown: '', pageUrl: '', pickSaid: '', typed: '', frames: null, framesError: '', putError: '', ask: null, big: false, leaving: false });
-const PAGE = html`<div class="wrap pc-page"><div data-slot="top"></div><p class="sr" role="status" aria-live="polite" data-slot="live"></p><div data-slot="head"></div><div data-slot="leave"></div><div data-slot="state">${loadingView()}</div><div class="pc-desk" data-desk hidden><div class="pc-left"><div data-slot="choose"></div><div data-slot="print"></div></div><aside class="pc-side" data-slot="side"></aside></div></div>`;
+const UI = Object.freeze({ busy: '', source: '', url: '', top: '', choosing: false, captureError: '', openError: '', shown: '', pageUrl: '', pickSaid: '', typed: '', pickShown: false, frames: null, framesError: '', putError: '', ask: null, big: false, leaving: false });
+const PAGE = html`<div class="wrap pc-page"><div data-slot="top"></div><p class="sr" role="status" aria-live="polite" data-slot="live"></p><div data-slot="head"></div><div data-slot="leave"></div><div data-slot="state">${loadingView()}</div><div class="pc-desk" data-desk hidden><div class="pc-left"><div data-slot="choose"></div><div data-slot="print"></div><div data-slot="after"></div></div><aside class="pc-side" data-slot="side"></aside></div></div>`;
 
 export async function mount(view, route) {
   const [id, lineId] = route?.rest ?? [];
@@ -30,7 +30,7 @@ export async function mount(view, route) {
   view.innerHTML = String(PAGE);
   const slot = (name) => view.querySelector(`[data-slot="${name}"]`);
   const desk = view.querySelector('[data-desk]');
-  const draws = Object.fromEntries(['top', 'head', 'leave', 'state', 'choose', 'print', 'side'].map((name) => [name, createRedraw(slot(name), document)]));
+  const draws = Object.fromEntries(['top', 'head', 'leave', 'state', 'choose', 'print', 'after', 'side'].map((name) => [name, createRedraw(slot(name), document)]));
   const put = (name, markup) => draws[name](markup === null ? '' : String(markup));
   const focus = (name) => view.querySelector(`[data-focus="${name}"]`)?.focus({ preventScroll: true });
 
@@ -46,8 +46,10 @@ export async function mount(view, route) {
     desk.hidden = state.blockedAtStart;
     if (state.blockedAtStart) return;
     desk.classList.toggle('has-picture', Boolean(draft.asset));
-    put('choose', chooseView(screen, draft, ui));
+    const chosen = Boolean(draft.asset) && !ui.choosing; // the two ways to another page are rare: they lie under the print
+    put('choose', chosen ? null : chooseView(screen, draft, ui));
     put('print', printView(draft, picture, ui));
+    put('after', chosen ? chooseView(screen, draft, ui) : null);
     put('side', sideView(screen, draft, picture, places, ui));
     const ink = slot('print').querySelector('[data-ink]');
     if (ink && picture) ink.innerHTML = String(inkView(picture, draft, places ?? []));
@@ -68,7 +70,17 @@ export async function mount(view, route) {
   };
   const setUi = (patch) => set({ ui: Object.freeze({ ...state.ui, ...patch }) });
   const keep = (patch) => { state = Object.freeze({ ...state, ...patch }); }; // typing: kept without a redraw, so the caret stays
+  /** The three frames come in under the fold of the slip: bring them into sight, above the put box that stays at its foot. */
+  function reveal() {
+    const side = slot('side');
+    const frames = side.querySelector('.pc-frames');
+    if (!frames) return;
+    if (side.scrollHeight <= side.clientHeight) { frames.scrollIntoView({ block: 'nearest' }); return; }
+    const hidden = frames.getBoundingClientRect().bottom + 34 - side.querySelector('.pc-put').getBoundingClientRect().top;
+    if (hidden > 0) side.scrollTop += hidden;
+  }
   const handle = {
+    reveal,
     calls,
     gone: () => gone,
     get: () => state,

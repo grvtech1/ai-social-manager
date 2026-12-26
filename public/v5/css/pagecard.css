@@ -45,14 +45,14 @@
 .pc-earlier li > span { font-family: Mono, monospace; font-size: var(--fs-help); overflow-wrap: anywhere; }
 .pc-take { margin-top: 14px; }
 .pc-keep { display: inline-flex; align-items: center; min-height: var(--ctl); margin-top: 6px; }
-.pc-chosen { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 8px; }
+.pc-chosen { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 14px; }
 
 /* the print: the page with a white edge, the site's name on the tape that holds it */
 .pc-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
 .pc-how { font-weight: 700; }
 .pc-print { position: relative; margin-top: 20px; padding: 18px 12px 8px; background: var(--card); box-shadow: var(--sh); border-radius: var(--r); }
 .pc-tape { position: absolute; z-index: 2; left: 24px; top: -12px; max-width: calc(100% - 48px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 4px 18px; background: rgba(236,219,150,.9); box-shadow: 0 1px 2px rgba(60,42,14,.25); transform: rotate(-1deg); font-family: Mono, monospace; font-size: var(--fs-help); }
-.pc-scroll { max-height: max(360px, calc(100vh - 170px)); overflow: auto; border: 1px solid var(--line); }
+.pc-scroll { max-height: max(360px, calc(100vh - 280px)); overflow: auto; border: 1px solid var(--line); }
 .pc-sheet { position: relative; width: 100%; cursor: text; }
 .pc-scroll.big .pc-sheet { width: 160%; }
 .pc-sheet img { display: block; width: 100%; height: auto; user-select: none; }
@@ -67,12 +67,14 @@
 .pc-print figcaption { padding: 8px 2px 0; font-size: var(--fs-help); color: var(--muted); overflow-wrap: anywhere; }
 
 /* the slip beside it */
-.pc-side { position: sticky; top: 8px; max-height: calc(100vh - 16px); overflow: auto; background: var(--card); box-shadow: var(--sh); border-radius: var(--r); padding: 0 18px; }
+/* the slip is as tall as the window is under the head, so its foot (the put button) is in sight without scrolling */
+.pc-side { position: sticky; top: 8px; max-height: max(420px, calc(100vh - 212px)); overflow: auto; background: var(--card); box-shadow: var(--sh); border-radius: var(--r); padding: 0 18px; }
 .pc-part { padding: 14px 0 16px; border-top: 1px dashed var(--dash); }
 .pc-part:first-child { border-top: 0; }
 .pc-part h3 { margin-bottom: 8px; font-size: var(--fs-body); font-weight: 900; }
 .pc-mark { padding: 6px 0 10px; border-bottom: 1px solid var(--line); }
-.pc-mark p { overflow-wrap: anywhere; }
+.pc-mark-top { display: flex; align-items: flex-start; gap: 8px; }
+.pc-mark p { flex: 1; min-width: 0; padding-top: 8px; overflow-wrap: anywhere; }
 .pc-mark q { background: linear-gradient(transparent 8%, var(--yellow) 8% 94%, transparent 94%); box-decoration-break: clone; -webkit-box-decoration-break: clone; }
 .pc-mark.missing q { background: none; text-decoration: line-through; }
 .pc-n { display: inline-block; width: 22px; height: 22px; margin-right: 4px; border: 2px solid var(--ink); border-radius: 50%; text-align: center; font-size: var(--fs-min); line-height: 18px; }

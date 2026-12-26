@@ -41,7 +41,7 @@ export function createActions(page) {
     const next = withPicture(before, asset, sourceId);
     const dropped = Boolean((before.type && !next.type) || (before.click && !next.click));
     page.set({ draft: next });
-    page.setUi({ choosing: false, captureError: '', putError: '', pickSaid: dropped ? W.keptFromOld : '', frames: null, framesError: '' });
+    page.setUi({ choosing: false, captureError: '', putError: '', pickSaid: dropped ? W.keptFromOld : '', pickShown: dropped, frames: null, framesError: '' });
     await open();
     const { picture, screen, draft } = page.get();
     if (!page.gone() && picture?.asset.id === asset.id && draft.asset?.id === asset.id) page.set({ draft: namedFor(draft, screen, picture.page.url) });
@@ -72,6 +72,7 @@ export function createActions(page) {
       const answer = await page.calls.frames(screen.id, bodyOf(screen, draft));
       if (page.gone()) return;
       page.setUi({ busy: '', frames: Object.freeze({ sign, files: answer.frames ?? [], full: answer.layout === 'full screen', seconds: answer.seconds, missing: answer.missing ?? [] }) });
+      page.reveal();
     } catch (err) {
       if (!page.gone()) page.setUi({ busy: '', framesError: err?.code === 'busy' ? E.previewBusy : said(err) });
     }

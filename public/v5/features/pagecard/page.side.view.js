@@ -11,16 +11,15 @@ const option = (value, words, chosen) => html`<option value="${value}"${value ==
 
 function markRow(mark, i, at, said) {
   const n = i + 1;
-  return html`<li class="pc-mark${at === false ? ' missing' : ''}"><p><b class="pc-n">${n}</b> <q>${mark.text}</q></p>${at === false ? html`<p class="pc-why bad">${W.missing}</p>` : null}<div class="pc-row">
+  return html`<li class="pc-mark${at === false ? ' missing' : ''}"><div class="pc-mark-top"><p><b class="pc-n">${n}</b> <q>${mark.text}</q></p><button type="button" class="link pc-remove" data-act="remove-mark" data-i="${i}" data-focus="remove-${i}" aria-label="${fmt(W.removeMark, { n })}">${W.remove}</button></div>${at === false ? html`<p class="pc-why bad">${W.missing}</p>` : null}<div class="pc-row">
 <label class="pc-small"><span>${W.style}</span><select data-mark-style="${i}" data-focus="style-${i}">${option('marker', W.marker, mark.style)}${option('box', W.box, mark.style)}</select></label>
-<label class="pc-small"><span>${W.when}</span><select data-mark-word="${i}" data-focus="word-${i}">${option('', W.spread, mark.word)}${said.map((word) => option(word, word, mark.word))}</select></label>
-<button type="button" class="link pc-remove" data-act="remove-mark" data-i="${i}" data-focus="remove-${i}" aria-label="${fmt(W.removeMark, { n })}">${W.remove}</button></div></li>`;
+<label class="pc-small"><span>${W.when}</span><select data-mark-word="${i}" data-focus="word-${i}">${option('', W.spread, mark.word)}${said.map((word) => option(word, word, mark.word))}</select></label></div></li>`;
 }
 
 function marksView(screen, draft, places, ui) {
   return html`<section class="pc-part" aria-labelledby="pc-marks-h"><h3 id="pc-marks-h">${W.marks}</h3>
 ${draft.marks.length ? html`<ol class="pc-marks">${draft.marks.map((m, i) => markRow(m, i, places === null ? null : places[i] !== null && places[i], screen.said))}</ol>` : html`<p class="pc-why">${W.noMarks}</p>`}
-${ui.pickSaid ? html`<p class="pc-said">${ui.pickSaid}${draft.first !== null ? html` <button type="button" class="link" data-act="restart" data-focus="restart">${W.cancelFirst}</button>` : null}</p>` : null}
+${ui.pickSaid && ui.pickShown ? html`<p class="pc-said">${ui.pickSaid}${draft.first !== null ? html` <button type="button" class="link" data-act="restart" data-focus="restart">${W.cancelFirst}</button>` : null}</p>` : null}
 ${draft.marks.length < MOST_MARKS ? html`<div class="pc-typed"><label class="pc-field"><span>${W.typeLabel}</span><input type="text" name="typed" value="${ui.typed}" maxlength="300" autocomplete="off" data-focus="typed"></label><button type="button" class="btn sm" data-act="add-typed" data-focus="add-typed">${W.typeAdd}</button></div>` : null}</section>`;
 }
 
@@ -43,7 +42,7 @@ function framesView(draft, places, ui) {
   return html`<section class="pc-part" aria-labelledby="pc-look-h"><h3 id="pc-look-h">${W.look}</h3>
 <button type="button" class="btn sm" data-act="frames" data-focus="frames"${off(ui.busy || why)}${ui.busy === 'frames' ? html` aria-busy="true"` : ''}${why ? html` aria-describedby="pc-frames-why"` : ''}>${W.framesButton}</button>
 ${why ? html`<p class="pc-why" id="pc-frames-why">${why}</p>` : null}${ui.busy === 'frames' ? html`<p class="pc-said wait">${W.looking}</p>` : null}${ui.framesError ? html`<p class="pc-said bad">${ui.framesError}</p>` : null}
-${frames ? html`<div class="pc-frames${stale ? ' stale' : ''}">${frames.files.filter((f) => ownFile(f)).map((f, i) => html`<a href="${f}" target="_blank" rel="noopener" data-focus="frame-${i}"><img src="${f}" alt="${fmt(W.frameAlt, { n: i + 1 })}"></a>`)}</div><p class="pc-why">${stale ? W.stale : fmt(frames.full ? W.framesFull : W.framesHalf, { s: frames.seconds })}</p>${!stale && frames.missing.length ? html`<p class="pc-why bad">${fmt(W.previewMissing, { list: frames.missing.join(', ') })}</p>` : null}` : null}</section>`;
+${frames ? html`<div class="pc-frames${stale ? ' stale' : ''}">${frames.files.filter((f) => ownFile(f)).map((f, i) => html`<a href="${f}" target="_blank" rel="noopener" data-focus="frame-${i}"><img src="${f}" alt="${fmt(W.frameAlt, { n: i + 1 })}" width="108" height="192"></a>`)}</div><p class="pc-why">${stale ? W.stale : fmt(frames.full ? W.framesFull : W.framesHalf, { s: frames.seconds })}</p>${!stale && frames.missing.length ? html`<p class="pc-why bad">${fmt(W.previewMissing, { list: frames.missing.join(', ') })}</p>` : null}` : null}</section>`;
 }
 
 function putView(screen, draft, places, ui) {
