@@ -11,6 +11,21 @@ import { newId, nowIso, parseJson, truncate } from '../core/util.js';
 
 const WINNER_SCORE = 0.75;
 const WINNER_AGE_DAYS = 45;
+const GONE_FROM_PAGE = 'no longer on the page';          // the words of recheckEvidence's note (evidence.js)
+
+/** "your video of 12 Nov": the day it was first posted. */
+function videoName(db, contentId, settings) {
+  const at = db.get("SELECT MIN(published_at) AS at FROM posts WHERE content_id = ? AND state = 'published'", contentId)?.at;
+  return at ? `your video of ${new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', timeZone: settings.publishing.timezone }).format(new Date(at))}` : 'your video';
+}
+
+/** One sentence that says what is gone: the figures, the page, or the flag on a source. */
+function whatIsGone(changed, video) {
+  const missing = [...new Set(changed.flatMap((e) => e.check_note?.match(/: (.+) no longer on the page/)?.[1].split(', ') ?? []))];
+  if (missing.length) return `${missing.join(', ')} ${missing.length > 1 ? 'are' : 'is'} no longer on the page behind ${video}.`;
+  if (changed.some((e) => e.check_note?.startsWith('Page returned HTTP'))) return `The page behind ${video} is gone.`;
+  return `A source behind ${video} is now ${[...new Set(changed.map((e) => e.status))].join('/')}.`;
+}
 
 function suggest(db, { key, title, pillar, series, problem, kind, evidenceIds = [] }) {
   const r = db.run(
@@ -30,10 +45,12 @@ export function findRevisits(db, settings) {
   for (const item of published) {
     const pkg = parseJson(item.package_json, {});
     const ids = (pkg.sources ?? []).map((s) => s.evidenceId).filter(Boolean);
-    const changed = evidenceByIds(db, ids).filter((e) => ['changed', 'disputed', 'retracted'].includes(e.status));
+    // A page that only reads differently stays a note on the source: pages change their text all the time.
+    const changed = evidenceByIds(db, ids).filter((e) => ['disputed', 'retracted'].includes(e.status)
+      || (e.status === 'changed' && (!e.check_note || e.check_note.includes(GONE_FROM_PAGE))));
     if (!changed.length) continue;
     const title = `Update: ${item.title}`;
-    if (suggest(db, { key: `revisit:update:${item.id}`, title, pillar: 'news', series: 'ai-news', kind: 'time_sensitive', evidenceIds: changed.map((e) => e.id), problem: `A source behind "${item.title}" is now ${[...new Set(changed.map((e) => e.status))].join('/')}. Check if the video needs a correction (Community → Corrections) or a short update.` })) created.push(title);
+    if (suggest(db, { key: `revisit:update:${item.id}`, title, pillar: 'news', series: 'ai-news', kind: 'time_sensitive', evidenceIds: changed.map((e) => e.id), problem: `${whatIsGone(changed, videoName(db, item.id, settings))} Check if the video needs a correction (Community → Corrections) or a short update.` })) created.push(title);
   }
   const cutoff = Date.now() - WINNER_AGE_DAYS * 86_400_000;
   const winners = scorePosts(publishedPosts(db, 72)).filter((p) => p.score >= WINNER_SCORE && new Date(p.publishedAt).getTime() <= cutoff && p.pillar !== 'news');
