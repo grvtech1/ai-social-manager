@@ -3,6 +3,7 @@
 import { html } from '../../core/html.js';
 import { STRINGS, fmt } from '../../strings/en.js';
 import { decide } from '../../strings/en.decide.js';
+import { playsView } from '../review/jump.view.js';
 
 const A = STRINGS.approve;
 const on = (yes, word) => (yes ? html` ${word}` : '');
@@ -12,7 +13,9 @@ const tick = (attr, value, checked, busy, text) =>
 
 function boxesView(m, busy) {
   if (!m.boxes.length) return '';
-  return html`<fieldset class="ap-group"><legend>${A.boxesTitle}</legend>${m.boxes.map((b) => tick('data-box', b.id, b.checked, busy, fmt(A.box, { name: b.name })))}</fieldset>`;
+  const box = (b) => tick('data-box', b.id, b.checked, busy, fmt(A.box, { name: b.name }));
+  // The play button stands beside the label, not in it: a press on it must not tick the box.
+  return html`<fieldset class="ap-group"><legend>${A.boxesTitle}</legend>${m.boxes.map((b) => (b.plays.length ? html`<div class="ap-played">${box(b)}${playsView(b)}</div>` : box(b)))}</fieldset>`;
 }
 
 function screensView(m, busy) {

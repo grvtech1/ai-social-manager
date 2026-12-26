@@ -9,6 +9,7 @@ import { remakePanel } from './remake.view.js';
 import { sourcesPanel } from './sources.view.js';
 import { changePanel } from './change.view.js';
 import { seenPanel } from './seen.view.js';
+import { playsView } from './jump.view.js';
 
 const R = STRINGS.review;
 const CHECK_STAGE = 3; // Script, Make or Record, Edit, Check, Post
@@ -30,7 +31,7 @@ function videoView(m) {
 const filesView = (m) => (m.files.length ? html`<p class="rv-files"><b>${R.filesTitle}</b>${m.files.map((f) => html`<a class="tlink" href="${f.url}" download>${f.name}</a>`)}</p>` : '');
 
 const countsText = (c, screens, done) => [many(c.passed, R.counts.passed), many(c.warns, R.counts.warns), fmt(done ? R.counts.done : R.counts.manual, { n: c.manual + screens })].join(', ');
-const checkItem = (c) => html`<li data-check="${c.id}" tabindex="-1">${c.name}</li>`;
+const checkItem = (c) => html`<li data-check="${c.id}" tabindex="-1">${c.plays?.length ? html`<span>${c.name}</span>${playsView(c)}` : c.name}</li>`;
 
 // inBox: the Approve box below lists his checks, so this list points there instead of listing them twice. done: approved.
 function groupView(g, { inBox, done }) {

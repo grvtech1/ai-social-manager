@@ -1,0 +1,10 @@
+/* UI3: small things on Check and Post. Light paper and the app's own lines and buttons; no new kind of box. */
+
+/* "Play it" at a check (features/review/jump.view.js): at the end of the check's line, under its words where there is no room. */
+.rv-plays { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-left: auto; font-size: var(--fs-help); color: var(--ink2); }
+.rv-plays .btn { min-height: 44px; }
+.rv-list li:has(.rv-plays), .ap-played { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 4px 6px 4px 12px; border-radius: var(--r-ctl); background: var(--well); }
+.ap-played { padding-left: 0; }
+.ap-played .ap-box { flex: 1 1 200px; }
+/* The video file is gone (the player says so): nothing to play. */
+.rv-page:has(.review-video[hidden]) .rv-plays { display: none; }

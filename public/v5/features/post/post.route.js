@@ -29,6 +29,7 @@ import { createCatchUpWire } from './catch-up.wire.js';
 import { createFbCutWire } from './fb-cut.wire.js';
 import { createCoverWire } from './cover.wire.js';
 import { createDetailsWire } from './details.wire.js';
+import { createJump } from '../review/jump.js';
 import { cancelLine, holdFor, sendsNow } from './details.model.js';
 import { BG } from '../../strings/en.post-details.js';
 import { leaveGuard } from '../../../v2/core/leave-guard.js';
@@ -157,10 +158,12 @@ export async function mount(view, route) {
   const ended = (patch) => { set(patch); settle(); };
   const may = (press) => mayPress(press, { ...others(), ...decideWire.flags() });
   const cover = createCoverWire({ id, api, calls, $, here, state: () => st, set, draw: () => drawCover(), may, allow, ended, restore, readPicks: (covers) => readPicks(covers), why });
+  const jump = createJump({ find: () => $('#p-preview video') }); // "Play it" at a check of the Approve box
   /** A flagged screen's "Play from" button of the Approve box: the preview jumps there and plays. */
   function playFrom(t) {
     const video = $('#p-preview video');
     if (!video || !Number.isFinite(t) || t < 0) return;
+    jump.forget(); // this one plays on: no two seconds
     video.currentTime = t;
     video.scrollIntoView({ block: 'center' });
     video.focus();
@@ -231,6 +234,7 @@ export async function mount(view, route) {
     if (t.dataset.catch) return catchWire.onClick(t);
     if (t.dataset.fbok) { set({ open: 'where' }); return fbWire.onClick(t); } // the row stays open: he reads there what came of it
     if (t.dataset.seek) return playFrom(Number(t.dataset.seek));
+    if (t.dataset.play) return jump.play(Number(t.dataset.play));
     if (t.dataset.pf) { const rows = togglePlatform(st.rows, t.dataset.pf); set({ rows, off: offKeys(rows, st.off), done: '', error: '', open: 'where' }); drawPlats(); drawHead(); $(`[data-pf="${t.dataset.pf}"]`)?.focus(); return; }
     if (t.dataset.fbfix === 'make') return makeFb();
     if (t.dataset.when) { set({ choice: t.dataset.when, done: '', error: '', open: 'when' }); drawWhen(); drawHead(); $(`[data-when="${t.dataset.when}"]`)?.focus(); return; }
@@ -439,5 +443,5 @@ export async function mount(view, route) {
     });
   }
   start();
-  return () => { alive = false; writer.flush(); coverMaker.stop(); decideWire.stop(); slip.stop(); stop.abort(); };
+  return () => { alive = false; jump.forget(); writer.flush(); coverMaker.stop(); decideWire.stop(); slip.stop(); stop.abort(); };
 }

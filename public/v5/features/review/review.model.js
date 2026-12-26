@@ -5,6 +5,7 @@ import { reviewCounts } from '../../../v2/features/videos/review-counts.js';
 import { ownFile } from '../../core/own-path.js';
 import { STRINGS } from '../../strings/en.js';
 import { CHECK_NAMES } from '../../strings/checks.js';
+import { playsOf } from './jump.model.js';
 import { sourcesOf } from './sources.model.js';
 import { postStates } from '../post/states.model.js';
 
@@ -44,12 +45,12 @@ function problemOf(d) {
 /** The flagged screens the page can show: privacy.media then waits for his own look, not for a fix. */
 const screensOf = (d) => (Array.isArray(d?.qcAccept?.privacy?.groups) ? d.qcAccept.privacy.groups.length : 0);
 
-/** The checks in the order of what holds Approve: to fix, needs his OK, for him to check, then warnings and passed. */
-function groupsOf(q, screens) {
+/** The checks in the order of what holds Approve: to fix, needs his OK, for him to check, then warnings and passed (nothing to look at there). */
+function groupsOf(d, q, screens) {
   const isScreens = (c) => screens > 0 && c.id === PRIVACY_CHECK;
   const groups = [['fix', q.mustFix.filter((c) => !isScreens(c))], ['okNeeded', q.overridable], ['yours', [...q.mustFix.filter(isScreens), ...q.manual]], ['warn', q.warns], ['passed', q.passed]];
   return Object.freeze(groups.filter(([, list]) => list.length).map(([key, list]) => Object.freeze({
-    key, checks: Object.freeze(list.map((c) => Object.freeze({ id: String(c.id), name: nameOf(c) }))),
+    key, checks: Object.freeze(list.map((c) => Object.freeze({ id: String(c.id), name: nameOf(c), ...(key === 'passed' ? {} : { plays: playsOf(d, c) }) }))),
   })));
 }
 
@@ -61,7 +62,7 @@ export function reviewModel(d, { now = Date.now(), tz } = {}) {
   const problem = problemOf(d ?? {});
   const q = problem ? null : qcView(d);
   const screens = q && q.mustFix.some((c) => c.id === PRIVACY_CHECK) ? screensOf(d) : 0;
-  const groups = q ? groupsOf(q, screens) : Object.freeze([]);
+  const groups = q ? groupsOf(d, q, screens) : Object.freeze([]);
   const states = postStates({ posts, approvals: d?.approvals ?? [], versionId, currentApprovalId: currentApprovalId(d), itemState: item.state ?? '', tz, now });
   return Object.freeze({
     id: item.id ?? null,
