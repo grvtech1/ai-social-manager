@@ -1,6 +1,8 @@
 // What the app learned (#/learned): wiring. Opening it only reads; each write is one press on a button that says what it does.
 import { api } from '../../../v2/core/dom.js';
 import { LEARN as L } from '../../strings/en.learned.js';
+import { createBring } from './bring.page.js';
+import { createOutside } from './outside.page.js';
 import { loadCovers, loadDiary, loadJudges, loadRules, loadSteer, loadTries, loadWhy, seedRules, setTry, turnRuleOff, turnRuleOn, workOutAgain } from './learned.api.js';
 import { partError, pageView } from './learned.view.js';
 import { createPart, press, why as whyText } from './parts.js';
@@ -37,10 +39,16 @@ export async function mount(view) {
   const parts = { lead, why: where, speak, tries, rules, diary, steer };
   page.slot('judges').innerHTML = String(judgesView());
   const readNumbers = () => { numbers = undefined; return Promise.all([lead.read(), where.read(), speak.read()]); };
+  const outside = createOutside(page, api, { signal: stop.signal });
+  parts.outside = outside;
+  // Numbers brought in change the answer, where people leave, who speaks, the experiments and the rules they suggest.
+  const bring = createBring(page, api, { signal: stop.signal, after: async () => { await Promise.all([readNumbers(), tries.read()]); await rules.read(); } });
 
   // A rule turned on or off may change a setting, the diary stays: only the rules are read again.
   const rule = (button, send, done) => press(page, button, () => send(api, button.dataset.id), { done, after: rules.read });
   const actions = {
+    ...outside.actions,
+    ...bring.actions,
     'rule-on': (button) => rule(button, turnRuleOn, L.rules.turnedOn),
     'rule-off': (button) => rule(button, turnRuleOff, L.rules.turnedOff),
     'rule-drop': (button) => rule(button, turnRuleOff, L.rules.dropped),
@@ -75,6 +83,7 @@ export async function mount(view) {
   const first = Promise.all([readNumbers(), tries.read()]);
   // The rules are read after the experiments: reading those is what suggests a rule from them.
   first.then(() => { if (!gone) { rules.read(); diary.read(); steer.read(); } });
+  outside.read();
   // Pictures come last and never hold the numbers back.
   loadCovers(api).then(async (map) => {
     await first;

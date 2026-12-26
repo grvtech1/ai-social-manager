@@ -3,7 +3,7 @@ import { html } from '../../core/html.js';
 import { LEARN as L } from '../../strings/en.learned.js';
 import { fill } from './age.js';
 
-export const BOOKS = Object.freeze([['lead', 'why', 'speak', 'tries', 'rules', 'diary', 'judges', 'steer']]);
+export const BOOKS = Object.freeze([['lead', 'why', 'speak', 'tries', 'rules', 'diary', 'judges', 'steer'], ['outside', 'bring']]);
 
 export function pageView(books = BOOKS) {
   return html`<div class="wrap learned">
