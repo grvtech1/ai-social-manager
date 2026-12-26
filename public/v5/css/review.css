@@ -91,8 +91,9 @@ button.print:hover, a.print:hover { box-shadow: var(--sh); }
 .seen-line { font-size: var(--fs-help); color: var(--ink2); }
 .seen-older { display: flex; flex-wrap: wrap; align-items: center; gap: 0 14px; font-size: var(--fs-help); color: var(--muted); }
 .seen-older .tlink { display: inline-flex; align-items: center; min-height: 44px; font-weight: 700; color: var(--link); }
-.seen-fold summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font-weight: 700; margin-top: 10px; }
+/* list-item keeps the browser's own open and closed mark, as on the "nothing found" line: without it this reads as a heading */
+.seen-fold summary { display: list-item; padding: 11px 0; line-height: 22px; cursor: pointer; font-weight: 700; margin-top: 10px; }
 @media (max-width: 760px) {
   .seen-item { grid-template-columns: minmax(0, 1fr); gap: 10px; }
-  .seen-pair { width: 100%; max-width: 340px; justify-self: center; }
+  .seen-pair { width: 100%; max-width: 272px; justify-self: center; }
 }

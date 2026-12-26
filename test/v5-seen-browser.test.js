@@ -6,8 +6,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { openDatabase } from '../src/db/database.js';
 import { paths } from '../src/config.js';
-import { startKit, skip, click, answer, intercept, textOf, count, sleep } from './v5-ui3-browser-kit.mjs';
-import { addVideo, addAsset, packageOf, dayOf, POINT } from './seen-seed.mjs';
+import { startKit, skip, click, answer, intercept, errorJson, focused, textOf, count, sleep } from './v5-ui3-browser-kit.mjs';
+import { addVideo, addPost, addNewerVersion, addAsset, packageOf, dayOf, POINT } from './seen-seed.mjs';
 import { drawnClip, speaker, card, screen } from './v5-seen-browser-data.mjs';
 
 const OPENING = 'Ye setting abhi band karo warna phone slow hoga';
@@ -15,6 +15,8 @@ const LINE = 'Band karo ye setting';
 const big = { kind: 'motion', motion: { type: 'big', value: '3 ghante', sub: 'har hafte bach sakte' } };
 const stock = (assetId) => ({ kind: 'stock', assetId });
 const PRINTS = '.rv-seen .print img';
+// pictures are asked for after the words: a shot waits until no print still says it is on its way
+const SETTLED = '!/Getting the picture|Looking at your/.test(document.querySelector(".rv-seen").textContent)';
 const LOADED = `[...document.querySelectorAll(${JSON.stringify(PRINTS)})].every((i) => i.complete && i.naturalWidth === 270)`;
 
 function write(fn) {
@@ -30,7 +32,7 @@ function shape(db, me, clip, { points = [null, null], first = OPENING, line = LI
   db.run('UPDATE content_versions SET package_json = ? WHERE id = ?', JSON.stringify({ ...old, cover: { ...old.cover, text: line }, scenes: made.scenes.map((s, i) => ({ ...(old.scenes[i] ?? old.scenes.at(-1)), ...s })) }), row.id);
   const scenes = made.scenes.map((s, i) => ({ sceneId: s.id, start: i * POINT, end: i * POINT + POINT }));
   db.run('UPDATE renders SET dir = ?, video_path = ?, video_sha256 = ?, duration_s = ?, timings_json = ? WHERE content_id = ?',
-    path.dirname(clip.file), clip.file, clip.sha, 24, JSON.stringify({ scenes, ...timings }), me);
+    path.dirname(clip.file), clip.file, clip.sha, Math.max(24, scenes.length * POINT), JSON.stringify({ scenes, ...timings }), me);
 }
 
 const clearOlder = (db) => {
@@ -43,13 +45,13 @@ test('Check: "Have I shown this before?" in a real browser', { skip, timeout: 40
   const clips = {};
   const { seed, page, shot } = await startKit(t, {
     prepare: async (db, s) => {
-      db.run("UPDATE posts SET state = 'cancelled' WHERE state = 'published'"); // the seed's own posted rows share one script
+      db.run("UPDATE posts SET state = 'cancelled'"); // the seed's own posted and queued rows share one script
       addAsset(db, 'clip-a', 'sha-a');
       return { me: s.review.camera.open };
     },
   });
   const me = seed.me;
-  clips.me = await drawnClip(me, [speaker(['Band karo ye', 'setting'], '#E7D9B8', '#12688F'), screen('Battery', '#EAE1CD'), card('3 ghante', 'har hafte bach sakte', '#DCE8F2')]);
+  clips.me = await drawnClip(me, [speaker(['Band karo ye', 'setting'], '#E7D9B8', '#12688F'), screen('Battery', '#EAE1CD'), card('3 ghante', 'har hafte bach sakte', '#DCE8F2'), screen('Battery', '#EAE1CD')]); // the hook and up to three points
   clips.one = await drawnClip('old-1', [speaker(['Phone slow', 'kyun hai?'], '#CFE3D2', '#AF1F1B'), screen('Storage', '#EAE1CD'), card('2 minute', 'ka kaam', '#FFEFB8')]);
   clips.two = await drawnClip('old-2', [speaker(['Band karo ye', 'setting'], '#F1D4C9', '#2E2A20'), screen('Apps', '#D3EFD9'), card('5 GB', 'khali karo', '#EAE1CD')]);
   clips.three = await drawnClip('old-3', [speaker(['Data bachao'], '#DCE8F2', '#0E682F'), screen('Battery', '#EAE1CD'), screen('Battery', '#EAE1CD')]);
@@ -60,6 +62,7 @@ test('Check: "Have I shown this before?" in a real browser', { skip, timeout: 40
   };
   const scene = (name, fill, mine = {}) => write((db) => { clearOlder(db); shape(db, me, clips.me, mine); fill(db); });
   const oneOlder = (db, extra) => older(db, 'old-1', dayOf(12), 'Phone slow kyun hota hai', clips.one, { first: 'Ye setting abhi band karo nahi to data jayega', line: 'Phone slow kyun hai' }, extra);
+  // the third point shows the first one's recording again: this video has one picture twice
   const five = (db) => {
     older(db, 'old-1', dayOf(12), 'Phone slow kyun hota hai', clips.one, { first: 'Ye setting abhi band karo nahi to data jayega', line: 'Phone slow kyun hai' });
     older(db, 'old-2', dayOf(9), 'Ek setting jo sab bhool jaate hain', clips.two, { first: 'Dosto aaj kuch naya hai', line: 'Band karo ye setting abhi' });
@@ -69,6 +72,7 @@ test('Check: "Have I shown this before?" in a real browser', { skip, timeout: 40
   const open = async (width, name, ready = '.rv-seen [data-seen-body] > *') => {
     await page.size(width);
     await page.go(`#/review/${me}`, `document.querySelector('${ready}') !== null && document.querySelector('#rv-slot-0 [data-go]') !== null`);
+    await page.wait(SETTLED);
     await page.wait(LOADED);
     await sleep(250);
     await page.guards(width);
@@ -90,10 +94,13 @@ test('Check: "Have I shown this before?" in a real browser', { skip, timeout: 40
     const hold = await intercept(page, '*pictures=1*', () => 'hold');
     await page.size(1440);
     await page.go(`#/review/${me}`, 'document.querySelector(".rv-seen .print") !== null && document.querySelector("#rv-slot-0 [data-go]") !== null');
-    assert.match(await textOf(page, '.rv-seen'), /You started like this on 12 Dec\.[\s\S]*Getting the picture/);
+    const early = await textOf(page, '.rv-seen');
+    assert.match(early, /You started like this on 12 Dec\./);
+    assert.match(early, /Getting the picture/);
     await shot('seen-loading-1440');
     await hold.off();
     await page.wait(`document.querySelectorAll(${JSON.stringify(PRINTS)}).length === 2`);
+    await page.wait(SETTLED);
     await page.wait(LOADED);
     for (const width of [1440, 390]) {
       await open(width, 'seen-one');
@@ -104,12 +111,14 @@ test('Check: "Have I shown this before?" in a real browser', { skip, timeout: 40
   });
 
   await t.test('five findings: two open, the rest fold; a print plays this video there, or opens the older one there', async () => {
-    scene('five', five, { points: [stock('clip-a'), big, stock('clip-a')].slice(0, 2).concat(stock('clip-a')) });
+    scene('five', five, { points: [stock('clip-a'), big, stock('clip-a')] });
     for (const width of [1440, 390]) {
       await open(width, 'seen-five');
       assert.equal(await count(page, '.rv-seen .seen-item'), 5);
+      assert.equal(await count(page, '.rv-seen [data-seen-pictures]'), 0, 'every picture was made');
       assert.equal(await count(page, '.rv-seen .seen-fold:not([open])'), 1);
       await click(page, '.rv-seen .seen-fold summary');
+      await page.wait(SETTLED);
       await page.wait(LOADED);
       await sleep(250);
       await page.guards(width);
@@ -145,14 +154,57 @@ test('Check: "Have I shown this before?" in a real browser', { skip, timeout: 40
     }
   });
 
+  await t.test('how he usually starts is said, not called nothing', async () => {
+    scene('usual', (db) => { for (let i = 1; i <= 6; i += 1) addVideo(db, `old-u${i}`, { posted: dayOf(i), pkg: packageOf({ first: OPENING, line: `doosri line ${i}` }) }); });
+    for (const width of [1440, 390]) {
+      await open(width, 'seen-usual');
+      assert.match(await textOf(page, '.rv-seen summary'), /No new repeat\. You also start like this in 6 older videos: “Ye setting/);
+    }
+  });
+
+  await t.test('a video waiting to be posted, a link added by hand and a video changed since', async () => {
+    scene('waiting', (db) => {
+      older(db, 'old-1', null, 'Phone slow kyun hota hai', clips.one, { first: 'Ye setting abhi band karo nahi to data jayega', line: 'Phone slow kyun hai' });
+      addPost(db, 'old-1', { state: 'scheduled', at: dayOf(28) });
+      older(db, 'old-4', dayOf(2), 'Har hafte teen ghante', clips.four, { first: 'Time kam pad raha hai kya', line: 'Time bachao aise', points: [big] }, { typed: true });
+      addNewerVersion(db, 'old-4', packageOf({ first: 'naya version hai ab', line: 'x' }));
+    }, { points: [null, big] });
+    for (const width of [1440, 390]) {
+      await open(width, 'seen-waiting');
+      const words = await textOf(page, '.rv-seen');
+      assert.match(words, /A video waiting to be posted starts like this too\./);
+      assert.match(words, /This card was also in a video added on 2 Dec\./);
+      assert.match(words, /You changed this video after posting it\./);
+      assert.equal(await count(page, '.rv-seen a[href="#/post/old-4"]'), 2);
+    }
+  });
+
+  await t.test('pictures that could not be made can be asked for again', async () => {
+    scene('failed', (db) => oneOlder(db));
+    fs.rmSync(path.join(path.dirname(clips.me.file), 'seen'), { recursive: true, force: true });
+    const cut = await intercept(page, '*pictures=1*', () => errorJson(500, 'no', 'no'));
+    await page.size(390);
+    await page.go(`#/review/${me}`, 'document.querySelector(".rv-seen [data-seen-pictures]") !== null && document.querySelector("#rv-slot-0 [data-go]") !== null');
+    await page.guards(390);
+    await shot('seen-failed-390');
+    await cut.off();
+    await click(page, '.rv-seen [data-seen-pictures]');
+    await page.wait(`document.querySelectorAll(${JSON.stringify(PRINTS)}).length === 2`);
+    await page.wait(SETTLED);
+    await page.wait(LOADED);
+    assert.notEqual(await focused(page), 'body');
+  });
+
   await t.test('his OK works with a finding open: no tick for it, nothing held', async () => {
     scene('ok', (db) => oneOlder(db));
     await open(1440);
     assert.equal(await count(page, '.rv-seen input'), 0);
-    for (let n = await count(page, '#rv-slot-0 input[type=checkbox]'); n > 0; n -= 1) await page.evalJs('document.querySelector("#rv-slot-0 input[type=checkbox]:not(:checked)")?.click()');
-    await click(page, '#rv-slot-0 [data-go]');
-    await answer(page, '#rv-slot-0 [data-yes]');
-    await page.wait('document.querySelector("#rv-slot-0 [data-go]") === null');
+    const boxes = '#view input[type=checkbox]';
+    await page.evalJs(`[...document.querySelectorAll('${boxes}')].map((b) => b.dataset.box ?? b.dataset.screen ?? 'accept').forEach((id) => document.querySelector(id === 'accept' ? '[data-accept]' : \`[data-box="\${id}"], [data-screen="\${id}"]\`).click())`);
+    await page.wait('document.querySelector("#view [data-go]")?.disabled === false');
+    await answer(page, '#view [data-go]'); // the app drops a press that comes right after the one before (press-guard.js)
+    await page.wait('/Approved, version \\d+/.test(document.querySelector(".rv-head")?.innerText ?? "")');
     assert.equal(write((db) => db.get('SELECT state FROM content_items WHERE id = ?', me).state), 'approved');
+    assert.match(await textOf(page, '.rv-seen'), /You started like this on 12 Dec\./, 'the slip is still there, and still only tells him');
   });
 });

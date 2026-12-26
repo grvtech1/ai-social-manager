@@ -84,14 +84,15 @@ function item(f, { contentId, now, madeAt, makeFirst, player }) {
   const seek = (side) => (at) => (player && !makeFirst ? { seek: side.at, name: fmt(T.playHere, { time: at }) } : {});
   const openName = waiting ? (changed ? T.openWaitingChanged : T.openWaiting) : (changed ? T.openChanged : T.openThere);
   const open = (at) => ({ href: olderHref, name: fmt(openName, { date, time: at }) });
-  const label = waiting ? T.waiting : f.there.added ? fmt(T.added, { date }) : date;
+  // under the older print, as under "Now": one word, then the day it went out or was added
+  const label = waiting ? T.waiting : f.there.added ? T.added : T.then;
   return {
     say: sentence(f, date),
     lines: [...wordLines(f), ...(changed ? [T.changed] : []), ...(f.more ? [many(f.more, T.also)] : [])],
     now: print(f.here, { old: false, makeFirst, label: T.now, date: day(madeAt, now), press: seek(f.here) }),
     then: inside
       ? print(f.there, { old: false, makeFirst, label: T.again, date: '', press: seek(f.there) })
-      : print(f.there, { old: true, makeFirst, label, date: '', press: open }),
+      : print(f.there, { old: true, makeFirst, label, date, press: open }),
     link: inside ? null : { href: olderHref, text: T.open, name: fmt(T.openName, { title: f.there.title }), title: f.there.title },
   };
 }

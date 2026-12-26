@@ -134,7 +134,10 @@ test('a video waiting to be posted, and one whose link he added by hand', () => 
   assert.equal(say('start', waiting).then.name, 'Open the video waiting to be posted at 0:00');
   assert.equal(say('start', { added: true }).say, 'You started like this in a video added on 12 Dec.');
   assert.equal(say('card', { added: true }, { card: 'card' }).say, 'This card was also in a video added on 12 Dec.');
-  assert.equal(say('start', { added: true }).then.label, 'Added 12 Dec');
+  const added = say('start', { added: true }).then;
+  assert.deepEqual([added.label, added.date], ['Added', '12 Dec']);
+  const posted = say('start', {}).then;
+  assert.deepEqual([posted.label, posted.date], ['Then', '12 Dec'], 'the same shape as Now and its day');
   assert.equal(summary({ waiting: 2 }), 'Nothing like this in 14 videos posted or waiting to be posted from this app.');
   assert.match(text(view(answer([], { waiting: 2 }))), /Only videos posted or queued from this app are compared\./);
 });
