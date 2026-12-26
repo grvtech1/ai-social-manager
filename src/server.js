@@ -76,6 +76,7 @@ import { registerFacebookSwitch } from './web/api-fb-switch.js';
 import { registerMoves } from './web/api-moves.js';
 import { registerFootageFx } from './web/api-footage-fx.js';
 import { registerEffectLooks } from './web/api-effect-looks.js';
+import { registerEditorEffects } from './web/api-editor-effects.js';
 import { registerAnimatedRender } from './web/api-animated.js';
 import { registerEngineReels } from './web/api-engine-reels.js'; // R3-PORT
 import { registerRiso } from './web/api-riso.js'; // Phase 1: AI-andar-se series
@@ -268,6 +269,7 @@ async function main() {
   registerMoves(router, ctx); // Slice 8: /moves/* static + /api/content/:id/moves routes
   registerFootageFx(router); // /fx/*: the footage-effects engine for the Edit screen's live picture
   registerEffectLooks(router, ctx); // /api/effect-looks: effect settings he saved under a name
+  registerEditorEffects(router, ctx); // .../editor/effects: what "Suggest places" asks for, and his No thanks
   registerEngineReels(router, ctx); // R3-PORT
   registerRiso(router, ctx); // Phase 1: AI-andar-se series
   const sessionKey = newSessionKey(paths.data);

@@ -64,6 +64,15 @@ test('every import of a served file is a served file', () => {
   }
 });
 
+test('the app\'s own number reading is served too, for "Suggest places", and nothing else of that folder', () => {
+  const got = get('/fx/edit/spoken-numbers.js');
+  assert.equal(got.status, 200);
+  assert.equal(got.body, fs.readFileSync(path.join(ROOT, '../edit/spoken-numbers.js'), 'utf8'));
+  assert.doesNotMatch(got.body, /^import /m, 'it stands alone in the page');
+  assert.equal(get('/fx/edit/tokens.js').status, 404);
+});
+
 test('the app registers the route', () => {
   assert.match(fs.readFileSync(path.join(ROOT, '../server.js'), 'utf8'), /registerFootageFx\(router\)/);
+  assert.match(fs.readFileSync(path.join(ROOT, '../server.js'), 'utf8'), /registerEditorEffects\(router, ctx\)/);
 });

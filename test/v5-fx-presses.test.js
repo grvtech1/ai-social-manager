@@ -164,5 +164,6 @@ test('loading the engine again after a failure asks under a new address', async 
   await assert.rejects(loadEngine((path) => { asked.push(path); return Promise.reject(new Error('offline')); }));
   await loadEngine((path) => { asked.push(path); return Promise.resolve(module); });
   assert.equal(asked[0], '/fx/core/plan.js');
-  assert.equal(asked[4], '/fx/core/plan.js?r=1');
+  assert.equal(asked[asked.length / 2], '/fx/core/plan.js?r=1');
+  assert.ok(asked.slice(asked.length / 2).every((path) => path.endsWith('?r=1')));
 });
