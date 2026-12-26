@@ -3,7 +3,6 @@ export const CS = Object.freeze({
   // the two paper slips under the player
   captions: 'Captions',
   sound: 'Music and sound',
-  onVideo: 'This video',
 
   // one sentence: what stands on screen
   onScreen: 'On screen',
@@ -40,7 +39,6 @@ export const CS = Object.freeze({
   movingLine: 'large moving words',
   handLine: 'made by hand',
   sizeLine: Object.freeze({ small: 'small', big: 'big', own: 'own size' }),
-  placeTitle: 'Place',
   placeLine: Object.freeze({ auto: 'auto place', top: 'top', middle: 'middle', bottom: 'bottom' }),
   changedTitle: 'Your words on screen',
   noneChanged: 'To change a word, press the time of its sentence, or press the caption on the player.',

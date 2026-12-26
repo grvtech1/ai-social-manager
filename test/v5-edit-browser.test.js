@@ -130,10 +130,11 @@ describe('v5 Edit in the browser', { skip }, () => {
   /** A real mouse click in the middle of the element (scrolled into view); modifiers 8 = Shift. */
   const click = async (selector, modifiers = 0, { allowDisabled = false } = {}) => {
     const target = `document.querySelector(${JSON.stringify(selector)})`;
-    // a control inside a closed fold-out (More, Captions and sound) is pressed the way he does: the fold-out is opened first (More is closed again after the press)
+    // a control inside the closed More menu, or in the Captions or Sound panel, is pressed the way he does: it is opened first (More is closed again after the press)
     // (the summary itself is pressed as it is: pressing it is what opens or closes the fold-out)
     const inMore = await evalJs(`(() => { const e = ${target}; const d = e && !e.matches('summary') ? e.closest('.emore:not([open])') : null; if (d) d.open = true; return !!d; })()`);
-    await evalJs(`(() => { const e = ${target}; const d = e && !e.matches('summary') ? e.closest('.efold:not([open])') : null; if (d) d.open = true; })()`);
+    const panel = /data-place/.test(selector) ? 'captions' : /data-mix/.test(selector) ? 'sound' : null;
+    if (panel) await evalJs(`(() => { const b = document.querySelector('[data-cs="open:${panel}"]'); if (b.getAttribute('aria-expanded') !== 'true') b.click(); })()`);
     const ready = `(() => { const e = ${target}; return !!e && (${allowDisabled} || !e.disabled) && e.getClientRects().length > 0; })()`;
     await wait(ready);
     await pace(evalJs, selector);
@@ -395,17 +396,21 @@ describe('v5 Edit in the browser', { skip }, () => {
     assert.deepEqual(errors, []);
   });
 
-  it('editor 3a + 3b: caption place and sound levels are inside Captions and sound (a closed fold-out); a click saves; the value shows and the fold stays open', async () => {
+  it('editor 3a + 3b: the caption place is in the Captions panel, the sound levels in the Sound panel; a click saves; the value shows and the panel stays open', async () => {
     await openEdit(ids.controls);
-    assert.equal(await evalJs('[...document.querySelectorAll(".efold [data-place], .efold [data-mix]")].filter((e) => e.checkVisibility()).length'), 0, 'closed: nothing of it takes room');
-    await click('.efold > summary');
-    const shown = await evalJs('[...document.querySelectorAll(".efold [data-place], .efold [data-mix]")].filter((e) => e.getClientRects().length > 0).length');
-    assert.equal(shown, 10, '4 caption place buttons and 3 x (Quieter, Louder), in the open fold-out');
-    assert.deepEqual(await evalJs('[...document.querySelectorAll(".efold [data-place]")].map((b) => b.textContent.trim())'), ['Auto', 'Top', 'Middle', 'Bottom']);
-    assert.equal(await evalJs('document.querySelector("[data-place=auto]").getAttribute("aria-pressed")'), 'true', 'Auto by default');
+    const shown = () => evalJs('document.querySelectorAll("[data-place], [data-mix]").length');
+    assert.equal(await shown(), 0, 'closed: nothing of it takes room');
+    await click('[data-cs="open:sound"]');
+    await wait('document.querySelector("[data-mix]") !== null');
+    assert.equal(await shown(), 6, '3 x (Quieter, Louder)');
     assert.equal(await evalJs('document.getElementById("e-mix-voice").textContent'), 'As made');
     assert.equal(await evalJs('document.querySelector("[data-mix=music-up]").disabled'), true, 'this video has no music');
     assert.match(await evalJs('document.querySelector(".emix").textContent'), /This video has no music\./);
+    await click('[data-cs="open:captions"]');
+    await wait('document.querySelector("[data-place]") !== null');
+    assert.equal(await shown(), 4, 'one panel at a time');
+    assert.deepEqual(await evalJs('[...document.querySelectorAll("[data-place]")].map((b) => b.textContent.trim())'), ['Auto', 'Top', 'Middle', 'Bottom']);
+    assert.equal(await evalJs('document.querySelector("[data-place=auto]").getAttribute("aria-pressed")'), 'true', 'Auto by default');
     await click('[data-place="top"]');
     await wait('document.querySelector("[data-place=top]")?.getAttribute("aria-pressed") === "true"');
     assert.deepEqual((await draftOf(ids.controls)).project.package.editSettings.captions.position, { x: 0.5, y: 0.34, scale: 1 });
@@ -424,6 +429,8 @@ describe('v5 Edit in the browser', { skip }, () => {
 
   it('editor 3a + 3b: when Louder goes off at its limit the focus moves to Quieter, not to the page', async () => {
     await openEdit(ids.controls);
+    await click('[data-cs="open:sound"]');
+    await wait('document.querySelector("[data-mix]") !== null');
     for (let i = 0; i < 4 && !(await evalJs('document.querySelector("[data-mix=voice-up]").disabled')); i += 1) {
       const before = await evalJs('document.getElementById("e-mix-voice").textContent');
       await click('[data-mix="voice-up"]');
