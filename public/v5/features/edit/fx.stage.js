@@ -108,7 +108,7 @@ export function createStage({ host, video, engine, onTrouble = () => {}, signal,
     const scale = Math.max(WIDTH / vw, HEIGHT / vh);
     const zoom = plan.clip.zooms.find((z) => holds(z, frame))?.scale ?? 1;
     const [sw, sh] = [WIDTH / scale / zoom, HEIGHT / scale / zoom];
-    pictures[key].getContext('2d').drawImage(source, (vw - sw) / 2, (vh - sh) / 2, sw, sh, 0, 0, WIDTH, HEIGHT);
+    pictures[key].getContext('2d').drawImage(source.element ?? source, (vw - sw) / 2, (vh - sh) / 2, sw, sh, 0, 0, WIDTH, HEIGHT);
     return pictures[key];
   }
 
@@ -126,6 +126,7 @@ export function createStage({ host, video, engine, onTrouble = () => {}, signal,
       second = doc.createElement('video');
       Object.assign(second, { muted: true, preload: 'auto', playsInline: true, src: main.currentSrc });
       second.dataset.src = main.currentSrc;
+      second = main.twin?.(second) ?? second; // a video of several takes: the second one speaks screen time too
       second.addEventListener('seeked', () => paint(), { signal: listening.signal });
     }
     return second;

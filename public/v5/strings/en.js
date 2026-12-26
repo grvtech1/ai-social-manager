@@ -417,6 +417,12 @@ export const STRINGS = Object.freeze({
     leaveOut: 'Leave out this sentence',
     leaveOutWhy: 'Cutting this word would cut the whole sentence.',
     keepIt: 'Keep it',
+    // A video made of several takes (roll.*.js).
+    twoTakes: 'This part comes from two takes. Choose words from one of them.',
+    notInOneGo: 'These words were not said one after the other. Choose a shorter part.',
+    tooManyParts: 'This part is too long to change in one step. Choose a shorter part.',
+    rollMaking: 'Making the preview of your {n} takes',
+    rollMakingNote: 'You can already change the text.',
     wholeSentences: 'This would cut every word of a sentence. Leave out the whole sentence instead.',
     tooShort: 'This sentence is too short for an insert (it needs 0.8 s).',
     timeline: 'Timeline',

@@ -27,10 +27,13 @@ const clamp = (v) => Math.round(Math.min(1, Math.max(0, v)) * 100) / 100;
 /** Where a keyboard press lands in each mode of the panel. */
 const FIRST_CONTROL = Object.freeze({ adjust: '[data-fx-do="play"]', choose: '[data-fx-lib]:not([aria-disabled])', suggest: '[data-fx-slip="see"]' });
 
+/** His outline is asked, and remembered, by the take and second the server knows (roll.route.js place). */
+const outlinesAt = (ask, place) => (takeId, time) => ask(...place(takeId, time));
+
 /** A selector that finds the same control again after the panel is drawn anew. */
 const keyOf = (el) => (el.tagName === 'SUMMARY' || el.tagName === 'H2' ? el.tagName.toLowerCase() : [...el.attributes].filter((a) => a.name.startsWith('data-')).map((a) => `[${a.name}="${a.value}"]`).join(''));
 
-export function createEffects({ root, api, contentId, state, send, onNotes = () => {}, onOpen = () => {}, signal, win = globalThis, load }) {
+export function createEffects({ root, api, contentId, state, send, onNotes = () => {}, onOpen = () => {}, signal, win = globalThis, load, video, place = (takeId, time) => [takeId, time] }) {
   const $ = (sel) => root.querySelector(sel);
   let ui = CLOSED;
   let local = {}; // values he is moving, not yet answered by the server
@@ -58,8 +61,8 @@ export function createEffects({ root, api, contentId, state, send, onNotes = () 
   /** The words the open library is for, as the draft has them now. */
   const chosen = () => (ui.target ? targetOfItem({ fromWord: ui.target.firstWord, toWord: ui.target.lastWord }) : null);
   const live = createLive({
-    host: () => $('#e-preview .phone'), video: () => $('#e-video'), signal, win, load,
-    outline: createOutlines({ api, contentId, win }), onFound: () => draw(),
+    host: () => $('#e-preview .phone'), video: video ?? (() => $('#e-video')), signal, win, load,
+    outline: outlinesAt(createOutlines({ api, contentId, win }), place), onFound: () => draw(),
     // two tasks, not one long one: the cards first, then the live picture (it compiles the drawing programs)
     onReady: () => { warming = true; cards.warm(
       () => (!gone() && ui.mode === 'choose' && chosen() ? { engine: live.engine(), input: input(), effects: stored(), target: chosen() } : null),

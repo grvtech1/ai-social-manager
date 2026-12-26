@@ -52,7 +52,7 @@ import { canScanFaces, joinPlannedTakes, planJoins, scanTakeFaces, sweepAsrLefto
 import { holdChainStep } from '../content/record-promise.js';
 import { limitsOf, renderSettings, takePromises } from '../content/promise-limits.js';
 import { afterPlan, afterPlanChain, afterTranscribe, afterTranscribeChain, asRecordedOnError, clearAiEditWaitingReport, fileRecordingAsTake, insertAiEditWaitingReport, noteChainStopped, noteTranscribeFailed, renderAsRecorded, routesThroughAiEdit, SWITCHED_OFF } from '../content/recording-route.js';
-import { meaningForRecording } from '../content/recording-start.js';
+import { firstEditAhead, meaningForRecording } from '../content/recording-start.js';
 import { kaggleFor, kaggleForOwner } from '../cloud/accounts.js';
 import { fbVersionJob } from '../content/fb-version-job.js';
 import { chatChange } from '../content/edit-chat.js';
@@ -353,13 +353,14 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null, v
         ctx.log(`his face through the takes is not measured this time (${String(err.message).slice(0, 160)})`, null, 'warn');
       }
       if (!auto && !chain) return done;
-      // The first edit of every take (setting aiEdit.firstEdit) asks the free AI what each sentence means, here, where
-      // waiting is possible; not part of the job's result.
+      // The first edit of every take (setting aiEdit.firstEdit) asks the free AI what each sentence means, and is made
+      // on a thread of its own, here, where waiting is possible; neither is part of the job's result.
       const heard = !done.notKept?.length && (!done.where || done.where === 'kaggle');
       const meaning = heard ? await meaningForRecording({ db, secrets, settings, contentId, jobId: ctx.job.id, log: ctx.log }) : null;
-      if (auto) return { ...done, ...(await asRecordedOnError(db, contentId, true, 'the next step could not start', ctx.log, async () => afterTranscribe(db, contentId, done, ctx.log, { meaning }))) };
+      const ahead = heard ? await firstEditAhead({ db, contentId, answer: meaning }) : null;
+      if (auto) return { ...done, ...(await asRecordedOnError(db, contentId, true, 'the next step could not start', ctx.log, async () => afterTranscribe(db, contentId, done, ctx.log, { meaning, ahead }))) };
       // chain: no renderAsRecorded fallback — the job fails and the user retries manually
-      return { ...done, ...afterTranscribeChain(db, contentId, done, ctx.log, { meaning }) };
+      return { ...done, ...afterTranscribeChain(db, contentId, done, ctx.log, { meaning, ahead }) };
     },
     'takes.face': ({ contentId }, ctx) => scanTakeFaces({ db, contentId, log: ctx.log, heartbeat: ctx.heartbeat }),
     // Screen tutorial mode (docs/SCREEN-TUTORIAL.md): scan a screen recording on this PC (private details blurred, a

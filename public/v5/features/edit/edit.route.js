@@ -46,6 +46,8 @@ import { focusInPlace } from '../../core/focus-in-place.js';
 import { createUploadPart } from './edit.upload.route.js';
 import { createEffects } from './fx.route.js';
 import { createCapSound } from './capsound.route.js';
+import { rollApi } from './roll.door.js';
+import { createRollPart, rollWait } from './roll.route.js';
 import { captionStyle, lookCommand as captionLook } from './cap.model.js';
 import { effectsHead } from './fx.tags.view.js';
 
@@ -63,7 +65,9 @@ export async function mount(view, route) {
     view.removeAttribute('aria-busy');
     return () => {};
   }
-  const calls = editApi(api);
+  // A video of several takes: what names a take and a second is asked in real takes (roll.door.js).
+  const door = rollApi(api, () => s?.take?.roll ?? null);
+  const calls = editApi(door);
   // The upload before an edit exists (where the recording goes, the key, "a setting changed", what the server did): edit.upload.route.js.
   const upload = createUploadPart({ calls, id, redraw: () => { if (here() && s?.mode !== 'ready') showStatePage(); }, reload: () => load() });
   const stop = new AbortController();
@@ -94,6 +98,8 @@ export async function mount(view, route) {
   let poll = null;
   let pace = null; // P10 E2: the pacing hints answer ({ hints, hidden, canWrite }), only when the switch is on
   let paceState = { busyKey: null, error: '' };
+  const rolls = createRollPart({ calls, id, state: () => s, select: (sel) => view.querySelector(sel), signal: stop.signal,
+    apply: (takes) => takeIn(takes), fail: (err) => { if (here()) { set({ headError: fmt(E.failed, { why: why(err) }) }); drawHead(); } } });
 
   // ---- drawing ----
   const selected = () => {
@@ -134,7 +140,7 @@ export async function mount(view, route) {
     stale: s.draft.stale,
     finishedVideo: s.draft.finishedVideo,
   })); };
-  const drawBands = () => into('#e-bands', bandsView({ staleWords: ui.staleWords || doc.stale, staleVersion: s.draft.stale, editExists: s.editExists, renderBlock: s.renderBlock, resetBusy: ui.resetBusy }));
+  const drawBands = () => into('#e-bands', bandsView({ staleWords: ui.staleWords || doc.stale || Boolean(s.take.stale), staleVersion: s.draft.stale, editExists: s.editExists, renderBlock: s.renderBlock, resetBusy: ui.resetBusy }));
   // The Reset question is a native <dialog> opened with showModal(); it is drawn only when it opens or closes (drawing the page again would close it).
   const drawDialog = () => {
     into('#e-dialog', ui.leaveAsk ? leaveDialogView() : ui.resetAsk ? resetDialogView() : html``);
@@ -182,7 +188,7 @@ export async function mount(view, route) {
     const bar = ui.range ? selectionOf(doc, ui.range) : null;
     return bar?.mode ? { ...out, [bar.line]: `${selectionBarView(bar)}${out[bar.line] ?? ''}` } : out;
   };
-  const drawTimeline = () => into('#e-tline', timelineView({ doc, seconds: s.take.seconds, takeId: s.take.id, peaks: ui.peaks, selected: selected() }));
+  const drawTimeline = () => into('#e-tline', timelineView({ doc, seconds: s.take.seconds, takeId: s.take.id, peaks: ui.peaks, selected: selected(), frame: s.take.frame }));
   const drawPace = () => { if (pace) into('#e-pace', pacingView({ ...pace, ready: Boolean(player) && Boolean(s.take?.proxyUrl ?? s.take?.url), stale: s.draft.stale, ...paceState })); };
   const drawEdit = () => { drawTop(); drawHead(); drawBands(); drawPace(); drawMeta(); drawDoc(); drawTimeline(); fx.draw(); cs.draw(); };
   // Preview this section changes in parts: the same button (busy = aria-disabled, so it keeps the focus), the same status
@@ -240,15 +246,19 @@ export async function mount(view, route) {
     narrow.addEventListener?.('change', place, { signal: stop.signal });
     place();
   }
+  function drawPlayer() {
+    const first = doc.words.find((w) => w.kept);
+    const at = first?.start ?? 0;
+    const poster = s.take.seconds > 0 ? (s.take.frame?.(at) ?? `/api/takes/${encodeURIComponent(s.take.id)}/frame?t=${Math.round(at * 10) / 10}`) : null;
+    into('#e-preview', previewView({ url: s.take.proxyUrl ?? s.take.url, poster, playing: false, wait: rollWait(s.take) }));
+  }
   function showEdit() {
     if (poll) { clearInterval(poll); poll = null; }
     view.innerHTML = editSkeleton({ pace: s.pacingOn, id });
     root = view.firstElementChild;
     keepSideInOrder();
     rebuild();
-    const first = doc.words.find((w) => w.kept);
-    const poster = s.take.seconds > 0 ? `/api/takes/${encodeURIComponent(s.take.id)}/frame?t=${Math.round((first?.start ?? 0) * 10) / 10}` : null;
-    into('#e-preview', previewView({ url: s.take.proxyUrl ?? s.take.url, poster, playing: false }));
+    drawPlayer();
     into('#e-side', sideView({ length: lengthText(s.take.seconds, clock.end), chips: chips(), postHref }));
     drawWin();
     if (!ui.sel) {
@@ -262,13 +272,16 @@ export async function mount(view, route) {
     loadWave(s.take.id, 0);
     cs.start();
     if (s.pacingOn) loadPace();
+    rolls.check();
   }
   function bindPlayer() {
-    const video = $('#e-video');
+    const element = $('#e-video');
     player?.stop(); playerStop?.abort();
     playerTakeId = s.take.id;
     playerStop = new AbortController();
     const bindingSignal = playerStop.signal;
+    const video = element && rolls.bind(element, bindingSignal);
+    if (!video) player = null;
     if (video) {
       player = createPlayer({ video, spans: () => playSpans(doc, clock.pace), onTime: playhead, onState: (playing) => { set({ playing }); if (playing) lineActions.close(); cs.playing(playing); if (here()) drawPlay(); }, signal: playerStop.signal });
       // Seeking his phone's originals is slow: the light copy takes over once the server has made it.
@@ -310,10 +323,34 @@ export async function mount(view, route) {
   }
 
   // ---- changes: one at a time, each with the newest rev ----
+  /** The video of several takes changed: its order, its preview file, or whether it is one at all. */
+  function rollMoved(before) {
+    const [was, is] = [before?.roll, s.take?.roll];
+    if (was?.sig !== is?.sig) {
+      fx.close(); lineActions.close(); // their words were counted in the old order
+      set({ sel: null, focusLine: null, anchor: null, range: null, offer: null, peaks: null, dockOpen: false });
+    }
+    const redraw = !was !== !is || was?.state !== is?.state || was?.url !== is?.url;
+    if (redraw) { player?.stop(); playerStop?.abort(); set({ playing: false }); drawPlayer(); bindPlayer(); drawPlay(); }
+    if (redraw || was?.sig !== is?.sig) loadWave(s.take.id, 0);
+  }
+  /** A new answer of GET .../takes (the preview of several takes is made, or could not be). */
+  function takeIn(takes) {
+    if (!here() || s.mode !== 'ready' || JSON.stringify(takes?.roll) === JSON.stringify(s.raw.takes?.roll)) return; // the same answer: nothing to draw
+    const before = s.take;
+    s = screenState({ ...s.raw, takes });
+    if (s.mode !== 'ready') { showStatePage(); return; }
+    rebuild();
+    if (before.roll || s.take.roll) rollMoved(before);
+    drawEdit();
+  }
   const applyDraft = (draft, unchanged = false) => {
     set({ unchanged });
+    const before = s.take;
     s = withDraft(s, draft);
     rebuild();
+    rolls.check();
+    if (s.take && (before?.roll || s.take.roll)) return rollMoved(before);
     if (s.take && playerTakeId && playerTakeId !== s.take.id) {
       player?.stop(); playerStop?.abort();
       const video = $('#e-video');
@@ -383,18 +420,27 @@ export async function mount(view, route) {
   const lineActions = createLineActions({getState:()=>s,select:$,request:(step,body)=>calls.lineAction(id,step,body),
     save:(draft)=>applyDraft(draft),queue:(task,opts)=>run(task,opts),stopMain:()=>{ fx.playerPressed(); player?.stop(); },signal:stop.signal,root:view});
   // A fixed command (a look, a speed, a caption style) sent again later could undo a newer choice: no Retry for it.
-  const send = (command, after) => (blocked() ? undefined : run(async () => { applyDraft(await calls.command(id, s.draft.rev, command)); after?.(); }, { retry: false }));
+  // The command in the takes' own numbers, worked out at the click: a later change of the video's order cannot shift it.
+  const wire = (command) => {
+    try { return rolls.wire(command); } catch (err) { set({ docError: err.message, offer: null }); drawDoc(); return null; }
+  };
+  const send = (command, after) => {
+    const list = blocked() ? null : wire(command);
+    return list ? run(async () => { applyDraft(await calls.commands(id, s.draft.rev, list)); after?.(); }, { retry: false }) : undefined;
+  };
   // Effects on his footage (words -> effect -> adjust, seen live in the player): fx.route.js, saved through `send`.
-  const fx = createEffects({ root: view, api, contentId: id, signal: stop.signal, state: () => ({ s, doc, clock }), send, onNotes: () => { drawHead(); drawDoc(); }, onOpen: () => cs.close({ focus: false }) });
+  const fx = createEffects({ root: view, api: door, video: rolls.video, place: rolls.place, contentId: id, signal: stop.signal, state: () => ({ s, doc, clock }), send, onNotes: () => { drawHead(); drawDoc(); }, onOpen: () => cs.close({ focus: false }) });
   // Captions and sound: the two slips under the player, their panel, the "On screen" row and the caption on the player (capsound.route.js). `make` works the
   // command out in the queue's turn, on the newest draft.
   const change = (make, after) => blocked() || run(async () => { const c = make(); if (!c) return; applyDraft(await calls.command(id, s.draft.rev, c)); after?.(); }, { retry: false });
-  const cs = createCapSound({ root: view, api, id, signal: stop.signal, state: () => ({ s, doc, clock, dock: doc && dockAt() }), change,
-    player: { now: () => $('#e-video')?.currentTime ?? 0, play: () => { if (!ui.playing) player?.toggle(); }, stop: () => { fx.playerPressed(); player?.stop(); }, seek: (t) => player?.seek(t) },
+  const cs = createCapSound({ root: view, api: door, id, signal: stop.signal, state: () => ({ s, doc, clock, dock: doc && dockAt() }), change,
+    player: { now: () => rolls.video()?.currentTime ?? 0, play: () => { if (!ui.playing) player?.toggle(); }, stop: () => { fx.playerPressed(); player?.stop(); }, seek: (t) => player?.seek(t) },
     openSentence: (k) => { if (!ui.dockOpen || ui.focusLine !== k) { set({ dockOpen: false }); chooseLine(k, { open: true }); } $(`.ln[data-line="${k}"]`)?.scrollIntoView({ block: 'nearest' }); }, onOpen: () => fx.close() });
   // A word click is worked out at once on what the screen shows (the server's document and the cuts waiting). A cut or a restore shows at once and is sent in its
   // turn on the newest rev; its answer replaces the prediction. Refused, or no reply: only its own prediction goes, and the screen is what the server holds.
   function sendCut(command) {
+    const list = wire(command);
+    if (!list) return undefined;
     const entry = entryOf(command);
     const words = new Set(command.ranges.flatMap((r) => Array.from({ length: r.lastWord - r.firstWord + 1 }, (_, k) => r.firstWord + k)));
     set({ offer: null, docError: '' });
@@ -402,7 +448,7 @@ export async function mount(view, route) {
     return run(async () => {
       if (!hasPending(pending, entry)) { pending = addPending(pending, entry); showPending(); drawShown(); } // sent again by Retry: shown again
       try {
-        const draft = await calls.command(id, s.draft.rev, command);
+        const draft = await calls.commands(id, s.draft.rev, list);
         pending = dropPending(pending, entry);
         applyDraft(draft);
         // saved: an older failure on the same words is out of date now, and Retry must never put it back over this one

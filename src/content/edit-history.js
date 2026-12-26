@@ -72,7 +72,7 @@ export function checkBatch(input) {
 }
 
 /** Markers only the server sets on a batch entry (never from a request): the AI first pass and its "Undo AI edit" inverse. */
-export const BATCH_KINDS = Object.freeze(['ai-pass', 'ai-undo', 'cleanup', 'cleanup-undo', 'line-cut', 'line-cut-undo']);
+export const BATCH_KINDS = Object.freeze(['ai-pass', 'ai-undo', 'cleanup', 'cleanup-undo', 'line-cut', 'line-cut-undo', 'roll']);
 
 /** The ONE log entry of a batch whose effective steps are [{ command, before, after }]: the first command with the first before and the last after. */
 export function batchEntry(steps, { by, why, at, batchId, kind = null }) {

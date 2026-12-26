@@ -166,9 +166,9 @@ export async function asRecordedOnError(db, contentId, auto, what, log, step) {
  * The chain's next step after a transcription: the plan when Kaggle heard the take (or it was heard before), else the
  * recording as recorded (this PC's small model cannot follow Hinglish well enough to cut on).
  */
-export function afterTranscribe(db, contentId, done, log = () => {}, { meaning = null } = {}) {
+export function afterTranscribe(db, contentId, done, log = () => {}, ready = {}) {
   // A video started from his recording: his lines, then his edit (never the plan, a join or "as recorded").
-  if (isRecordingItem(db, contentId)) return recordingNext(db, contentId, done, log, meaning);
+  if (isRecordingItem(db, contentId)) return recordingNext(db, contentId, done, log, ready);
   if (done.where === 'pc' || done.notKept?.length) {
     return { renderedAsRecorded: Boolean(renderAsRecorded(db, contentId, done.where === 'pc' ? 'Kaggle could not transcribe it (its week is nearly used, or the cloud is off)' : 'the take was not transcribed', log)) };
   }
@@ -330,9 +330,9 @@ const EDIT_FAILED = 'Your edit could not be made';
  * His recording's lines (recording-start.js); when they cannot be made, the video says why and the step fails. Only
  * the app's own messages are shown to him; anything else (a database error) is a plain sentence, the details logged.
  */
-function recordingEdit(db, contentId, log, meaning) {
+function recordingEdit(db, contentId, log, { meaning = null, ahead = null }) {
   try {
-    return startRecordingEdit(db, contentId, log, { answer: meaning });
+    return startRecordingEdit(db, contentId, log, { answer: meaning, ahead });
   } catch (err) {
     const why = err instanceof AppError ? truncate(`${EDIT_FAILED}: ${err.message}`, 300) : `${EDIT_FAILED}. See the job history.`;
     db.run('UPDATE content_items SET state_reason = ? WHERE id = ?', why, contentId);
@@ -346,7 +346,7 @@ function recordingEdit(db, contentId, log, meaning) {
  * null: every take was heard before); else the chain stops with the real reason (this PC and the offline model cannot
  * follow Hinglish well enough to cut on).
  */
-function recordingNext(db, contentId, done, log, meaning) {
+function recordingNext(db, contentId, done, log, ready) {
   if (done.notKept?.length) {
     noteForRecording(db, contentId, `Your recording was not transcribed (${truncate(plainText(done.notKept[0]), 160)}). Press Transcribe to try again.`, log);
     return { chainStopped: 'kaggle_failed' };
@@ -355,7 +355,7 @@ function recordingNext(db, contentId, done, log, meaning) {
     noteForRecording(db, contentId, NEEDS_KAGGLE, log);
     return { chainStopped: 'kaggle_failed' };
   }
-  return recordingEdit(db, contentId, log, meaning);
+  return recordingEdit(db, contentId, log, ready);
 }
 
 /** The chain stops after a transcription it cannot cut on, with the reason for him (never "as recorded"). */
@@ -373,12 +373,12 @@ function stopChain(db, contentId, done, log) {
  * else stop with a state_reason but do NOT render as recorded (the user can retry manually).
  * Returns { next: 'takes.plan' } or { chainStopped: 'kaggle_failed' }.
  */
-export function afterTranscribeChain(db, contentId, done, log = () => {}, { meaning = null } = {}) {
+export function afterTranscribeChain(db, contentId, done, log = () => {}, ready = {}) {
   // A take that came while this run worked has its own run queued: the plan waits for it, or it would find "missing"
   // lines that are only in that take (and tell him so on Telegram).
   if (chainTranscriptionQueued(db, contentId)) return { next: 'takes.transcribe' };
   // A video started from his recording: his lines, then his edit; nothing joins before he edits.
-  if (isRecordingItem(db, contentId)) return recordingNext(db, contentId, done, log, meaning);
+  if (isRecordingItem(db, contentId)) return recordingNext(db, contentId, done, log, ready);
   if (notHeardWell(done)) return stopChain(db, contentId, done, log);
   enqueue(db, { type: 'takes.plan', payload: { contentId, chain: true }, idempotencyKey: `takes.plan:chain:${contentId}`, allowRepeat: true, maxAttempts: 1 });
   return { next: 'takes.plan' };
