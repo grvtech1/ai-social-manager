@@ -3,6 +3,27 @@
 // "$0.60" missing from a page that says "$0.6", and every ₹ price worked out from a US price and a stated rate
 // ("$1 = ₹94.96") "not in its source".
 
+// Hindi written in Hindi letters is read too. Devanagari digits become 0-9 (one character for one, so places stay), and
+// a Devanagari word ends where no Devanagari letter follows (\b knows Latin letters only). A nukta may be typed as its
+// own mark or as one letter (हज़ार, हजार), so both are taken.
+const DEVANAGARI = /[\u0900-\u097F]/;
+const latinDigits = (text) => {
+  const s = String(text ?? '');
+  return DEVANAGARI.test(s) ? s.replace(/[०-९]/g, (d) => String(d.charCodeAt(0) - 0x0966)) : s;
+};
+// A text with no Devanagari is not searched for Hindi dates at all.
+const hindiDates = (s) => (DEVANAGARI.test(s) ? [HI_DAY_MONTH, HI_MONTH_DAY] : []);
+const HI_END = String.raw`(?![\u0900-\u097F])`;
+const HI_SIZES = [['लाख', 'lakh'], ['करो(?:ड़?|\u095C)', 'crore'], ['ह(?:ज़?|\u095B)ार', 'thousand'], ['प्रतिशत', 'percent']]; // hinglish-ok: words read in scripts, not UI text
+const HI_SIZE = HI_SIZES.map(([hi]) => hi).join('|');
+const hiSize = (word) => HI_SIZES.find(([hi]) => new RegExp(`^(?:${hi})$`).test(word))?.[1];
+const HI_MONTHS = ['जनवरी', '(?:फ़?|\u095E)रवरी', 'मार्च', 'अप्र[ैे]ल', 'मई', 'जून', 'जुलाई', 'अगस्त', 'सित(?:ं|म्)बर', 'अक्[टत]ूबर', 'नव(?:ं|म्)बर', 'दिस(?:ं|म्)बर']; // hinglish-ok: month names read in scripts, not UI text
+const HI_MONTH_RE = `(${HI_MONTHS.join('|')})`;
+// A month only beside a day number. A number that carries a size or a decimal after the month is a figure, not a day.
+const HI_DAY = '(3[01]|[12]\\d|0?[1-9])';
+const HI_DAY_MONTH = new RegExp(String.raw`(?<![\d.,₹$€£])${HI_DAY}\s*${HI_MONTH_RE}${HI_END}(?:,?\s*(\d{4})(?!\d))?`, 'g');
+const HI_MONTH_DAY = new RegExp(String.raw`(?<![\u0900-\u097F])${HI_MONTH_RE}\s*${HI_DAY}(?![\d%]|[.,]\d|\s?(?:${HI_SIZE}|lakh|crore|million|billion))(?:,?\s*(\d{4})(?!\d))?`, 'g');
+
 const MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
 const MONTH_RE = '(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\\.?';
 const DAY_MONTH = new RegExp(`\\b(\\d{1,2})(?:st|nd|rd|th)?\\s+(?:of\\s+)?${MONTH_RE}(?:,?\\s+(\\d{4}))?\\b`, 'gi');
@@ -15,8 +36,10 @@ const NOT_FIGURES = [/\b\d{4}-\d{2}-\d{2}\b/g, /\b\d{1,2}:\d{2}\b/g];
 // then a last group of 3: 12,34,567). Any other comma ends the figure ("10,20" is 10 and 20).
 const DIGITS = String.raw`(?:\d{1,2}(?:,\d{2})+,\d{3}|\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?`;
 const NUMBER = new RegExp(String.raw`(?:([₹$€£])\s?)?(?<![\w.])(${DIGITS})(?!\d)(?:\s?(%)|\s?(percent|per\s?cent|pratishat|fisadi|feesadi|crore|lakh|million|billion|bn|mn)\b|([kmbx])\b)?`, 'gi');
+// The same, with the Hindi size words: used only for a text that has Devanagari, so plain text costs nothing more.
+const HI_NUMBER = new RegExp(String.raw`(?:([₹$€£])\s?)?(?<![\w.])(${DIGITS})(?!\d)(?:\s?(%)|\s?(percent|per\s?cent|pratishat|fisadi|feesadi|crore|lakh|million|billion|bn|mn)\b|([kmbx])\b|\s?(${HI_SIZE})${HI_END})?`, 'gi');
 const PERCENT = new Set(['%', 'percent', 'pratishat', 'fisadi', 'feesadi']); // hinglish-ok: percent words read in scripts, not UI text
-const SIZE = { crore: 1e7, lakh: 1e5, million: 1e6, mn: 1e6, m: 1e6, billion: 1e9, bn: 1e9, b: 1e9, k: 1e3 };
+const SIZE = { crore: 1e7, lakh: 1e5, million: 1e6, mn: 1e6, m: 1e6, billion: 1e9, bn: 1e9, b: 1e9, k: 1e3, thousand: 1e3 };
 // The word after a figure that says what it counts, in English or Hinglish ("34 hours", "34 ghante", "48MP").
 const UNIT_WORDS = {
   h: ['h', 'hr', 'hrs', 'hour', 'hours', 'ghanta', 'ghante', 'ghanton'], // hinglish-ok: unit-word list for parsing Hinglish figure text in scripts/sources (not UI)
@@ -29,13 +52,16 @@ const UNIT_WORDS = {
   gb: ['gb'], tb: ['tb'], mb: ['mb'], mp: ['mp', 'megapixel', 'megapixels'], mah: ['mah'], fps: ['fps'], hz: ['hz'], nm: ['nm', 'nanometer'], mm: ['mm'], cm: ['cm'],
   tokens: ['token', 'tokens'],
   pt: ['point', 'points', 'pts', 'percentage'],
-  '₹': ['rupee', 'rupees', 'rupaye', 'rupaya', 'rupaiye', 'rupaiya', 'rupiye', 'rupye', 'rs', 'inr'], // hinglish-ok: unit-word list for parsing Hinglish figure text in scripts/sources (not UI)
-  $: ['dollar', 'dollars', 'usd'],
+  '₹': ['रुपये', 'रुपए', 'रुपया', 'रूपये', 'रूपए', 'रुपयों', 'rupee', 'rupees', 'rupaye', 'rupaya', 'rupaiye', 'rupaiya', 'rupiye', 'rupye', 'rs', 'inr'], // hinglish-ok: unit-word list for parsing Hinglish figure text in scripts/sources (not UI)
+  $: ['डॉलर', 'डालर', 'dollar', 'dollars', 'usd'], // hinglish-ok: unit-word list for parsing figure text
   x: ['guna', 'times'],
 };
 const UNIT_OF = Object.fromEntries(Object.entries(UNIT_WORDS).flatMap(([unit, ws]) => ws.map((w) => [w, unit])));
 
-const monthOf = (word) => MONTHS.findIndex((m) => m.startsWith(String(word).toLowerCase().replace(/\.$/, '').slice(0, 3)));
+const monthOf = (word) => {
+  const hindi = !DEVANAGARI.test(word) ? -1 : HI_MONTHS.findIndex((m) => new RegExp(`^(?:${m})$`).test(word));
+  return hindi >= 0 ? hindi : MONTHS.findIndex((m) => m.startsWith(String(word).toLowerCase().replace(/\.$/, '').slice(0, 3)));
+};
 
 /** The dates in a text: [{ text, index, day, month (0–11), year|null }]. */
 export function datesIn(text) {
@@ -50,8 +76,10 @@ export function datesIn(text) {
     seen.add(key);
     out.push({ text: m[0], index: m.index, day: d, month, year: year ? Number(year) : null });
   };
-  for (const m of String(text).matchAll(DAY_MONTH)) add(m, m[1], m[2], m[3]);
-  for (const m of String(text).matchAll(MONTH_DAY)) add(m, m[2], m[1], m[3]);
+  const s = latinDigits(text);
+  const hindi = DEVANAGARI.test(s);
+  for (const re of hindi ? [DAY_MONTH, HI_DAY_MONTH] : [DAY_MONTH]) for (const m of s.matchAll(re)) add(m, m[1], m[2], m[3]);
+  for (const re of hindi ? [MONTH_DAY, HI_MONTH_DAY] : [MONTH_DAY]) for (const m of s.matchAll(re)) add(m, m[2], m[1], m[3]);
   return out;
 }
 
@@ -62,7 +90,7 @@ const SPELLED = new RegExp(`\\b(?:(${TENS.join('|')})(?:[\\s-](${ONES.slice(1, 1
 
 /** The unit word right after a figure ("hours" in "34 hours"): { unit, raw } or null. */
 function unitAfter(s, end) {
-  const m = s.slice(end, end + 16).match(/^[\s-]?([a-z]+)/i);
+  const m = s.slice(end, end + 16).match(/^[\s-]?([a-z]+|[\u0900-\u097F]+)/i);
   const unit = m && UNIT_OF[m[1].toLowerCase()];
   return unit ? { unit, raw: m[0] } : null;
 }
@@ -103,17 +131,17 @@ export const rsGoesOn = (text, at) => {
  * ("nine hours" is 9 hours).
  */
 export function figuresIn(text, { spelled = false } = {}) {
-  const s = String(text ?? '');
+  const s = latinDigits(text);
   // Dates and times, by start: the figures come in order, so one pointer walks them (a page of 20,000 times stays fast).
-  const skip = [DAY_MONTH, MONTH_DAY, ...NOT_FIGURES].flatMap((re) => [...s.matchAll(re)].map((m) => [m.index, m.index + m[0].length])).sort((a, b) => a[0] - b[0]);
+  const skip = [DAY_MONTH, MONTH_DAY, ...hindiDates(s), ...NOT_FIGURES].flatMap((re) => [...s.matchAll(re)].map((m) => [m.index, m.index + m[0].length])).sort((a, b) => a[0] - b[0]);
   let k = 0;
   const out = [];
-  for (const m of s.matchAll(NUMBER)) {
+  for (const m of s.matchAll(DEVANAGARI.test(s) ? HI_NUMBER : NUMBER)) {
     const at = m.index + (m[1] ? m[0].indexOf(m[2]) : 0);
     while (k < skip.length && skip[k][1] <= at) k += 1;
     if (k < skip.length && skip[k][0] <= at) continue;
     const digits = m[2].replace(/,/g, '');
-    const word = (m[3] ?? m[4] ?? m[5] ?? '').toLowerCase().replace(/\s+/g, '');
+    const word = m[6] ? hiSize(m[6]) : (m[3] ?? m[4] ?? m[5] ?? '').toLowerCase().replace(/\s+/g, '');
     const size = SIZE[word] ?? 1;
     const after = unitAfter(s, m.index + m[0].length);
     const rs = !m[1] && RS_BEFORE.test(s.slice(Math.max(0, m.index - 5), m.index)); // "Rs 9,000" is ₹9,000
@@ -163,7 +191,8 @@ const GROUPED = new RegExp(`^${DIGITS}$`);
  * ("three of five"), never in a bare "one of".
  */
 export function partsIn(text, { said = false } = {}) {
-  const s = [DAY_MONTH, MONTH_DAY, ...NOT_FIGURES].reduce((t, re) => t.replace(re, ' ; '), String(text ?? ''));
+  const plain = latinDigits(text);
+  const s = [DAY_MONTH, MONTH_DAY, ...hindiDates(plain), ...NOT_FIGURES].reduce((t, re) => t.replace(re, ' ; '), plain);
   const digit = (w) => (/^\d/.test(w) ? w : String(ONES.indexOf(w.toLowerCase())));
   const claimed = (m) => /^\d/.test(m[1]) || (!!m[2] && m[1].toLowerCase() !== 'one');
   const ofs = [...s.matchAll(PART_OF)].filter((m) => said || claimed(m)).map((m) => `${digit(m[1])} of${m[2] ? ` ${digit(m[2])}` : ''}`);
@@ -190,7 +219,7 @@ const RATE_BASE = new RegExp(`^${RATE_EQ}${RATE_TO}`, 'i');
 export function numbersIn(text, { counted = false } = {}) {
   const s = String(text ?? '');
   const rateBase = (f) => f.digits === '1' && RATE_BASE.test(s.slice(f.index + f.text.length)); // the "$1" of "$1 = ₹94.96" is a rate's base, not a price
-  const marked = (f) => f.size > 1 || /(?:%|per\s?cent|pratishat|fisadi|feesadi)$/i.test(f.text) || /\dx$/i.test(f.text) || (/^[₹$€£]/.test(f.text) && !rateBase(f)); // a size, a percent, a price or a multiplier says what the digit counts
+  const marked = (f) => f.size > 1 || /(?:%|per\s?cent|pratishat|fisadi|feesadi|प्रतिशत)$/i.test(f.text) || /\dx$/i.test(f.text) || (/^[₹$€£]/.test(f.text) && !rateBase(f)); // a size, a percent, a price or a multiplier says what the digit counts
   return figuresIn(text).filter((f) => f.digits && !isYear(f) && (f.digits.replace('.', '').length >= 2 || marked(f) || f.unit === '₹' || (counted && countedWord(f.next))));
 }
 
