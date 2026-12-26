@@ -25,10 +25,13 @@ function prepare(db) {
   for (const platform of ['youtube', 'instagram', 'facebook']) {
     waiting.push(posts.find((p) => p.platform === platform && !waiting.some((w) => w.content_id === p.content_id)));
   }
+  // Facebook answers 0 before it has counted the watch time: the weekly report must not rank that.
+  const watched = { youtube: 70, instagram: 3000, facebook: 0 };
   for (const p of posts) {
     if ((now - Date.parse(p.published_at)) / HOUR < 168 || waiting.includes(p)) continue;
     add(p, 'views', 400, 168, '168h');
-    add(p, WATCH[p.platform], 60, 168, '168h');
+    add(p, WATCH[p.platform], watched[p.platform], 168, '168h');
+    add(p, WATCH[p.platform], watched[p.platform], 72, '72h');
   }
   const [shown, bare] = posts.filter((p) => p.platform === 'youtube').reverse();
   add(shown, 'retention_curve', CURVE.length, 72, '72h', JSON.stringify(CURVE.map((r, i) => ({ ratio: i / (CURVE.length - 1), audienceWatchRatio: r }))));
@@ -70,6 +73,7 @@ test('Results: numbers due, where viewers left and the weekly report, in a real 
     assert.match(await textOf(page, '.res-due-sheet'), /numbers after 7 days/);
     const save = await rectOf(page, '.res-due-sheet form button[type="submit"]');
     assert.ok(save.y + save.h <= 900, `Save is in sight (${Math.round(save.y + save.h)} px)`);
+    assert.equal(await count(page, '[data-due-unsaved]:not([hidden])'), 0, 'nothing typed: no "not saved" line');
     await page.guards(1440);
     await shot('due-open-1440');
   });
@@ -86,6 +90,14 @@ test('Results: numbers due, where viewers left and the weekly report, in a real 
     await shot('due-refused-1440');
   });
 
+  await t.test('leaving Results and coming back keeps what he typed and says it is not saved', async () => {
+    await page.go('#/videos', "!document.querySelector('#res-due')");
+    await open();
+    assert.equal(await page.evalJs(`document.querySelector('${field('views')}').value`), '1.2K');
+    assert.equal(await textOf(page, '[data-due-unsaved]:not([hidden])'), 'Not saved yet. Press Save numbers.');
+    await shot('due-unsaved-1440');
+  });
+
   await t.test('typed with Indian grouping, Enter saves; the answer says what changed and the next post opens', async () => {
     const first = await textOf(page, '.res-due-what b');
     const platform = await textOf(page, '.res-due-what .res-name');
@@ -98,7 +110,8 @@ test('Results: numbers due, where viewers left and the weekly report, in a real 
     await type(page, '64');
     await page.key('Enter', 'Enter', 13);
     await page.wait(`document.querySelector('${slipTitle}')?.textContent === '2 posts wait for their numbers'`);
-    assert.equal(await said(page), `Saved 2 numbers for “${first}” on ${platform}.`);
+    // The 7 day check-in of an older post: the line also says how late the numbers were read.
+    assert.match(await said(page), new RegExp(`^Saved 2 numbers for “${first}” on ${platform}\\. Read \\d+ days after posting\\.$`));
     assert.equal(posted().length, 1);
     assert.equal(posted()[0][2].values.views, 120000);
     assert.deepEqual(db("SELECT value FROM metric_observations WHERE source = 'manual_form' AND metric = 'views'").map((r) => r.value), [120000]);
@@ -146,6 +159,8 @@ test('Results: numbers due, where viewers left and the weekly report, in a real 
     const title = await textOf(page, '.res-page h3');
     assert.match(title, /^Week of /);
     assert.match(await textOf(page, '.res-page'), /What appears to be working[\s\S]*Three recommended actions/);
+    assert.match(await textOf(page, '.res-page'), /On YouTube, .+ kept people watching longest: 70 of 100 on average/);
+    assert.doesNotMatch(await textOf(page, '.res-page'), /On Facebook|0\.0%|Highest median|youtube ·/);
     assert.doesNotMatch(await textOf(page, '.res-report'), /[—–]|\*\*/);
     await shot('report-1440');
     await click(page, '.res-weeks button');
