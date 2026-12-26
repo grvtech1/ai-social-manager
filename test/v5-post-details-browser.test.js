@@ -206,12 +206,16 @@ test('Post: the Before it goes out slip in a real browser', { skip, timeout: 420
     await page.size(390);
     await page.guards(390);
     await sizes(page, 390);
+    assert.match(await textOf(page, '.pplan'), /Where[\s\S]*When[\s\S]*Cover[\s\S]*Caption/, 'the four rows keep their words on a phone');
+    await rest(); // painted before the picture
     await page.evalJs('document.querySelector("#p-before .bg-other").scrollIntoView({ block: "center" })');
     await shot('slip-choice-390');
     await rest();
     await click(page, '#p-before [data-bg="keep-mine"]');
     assert.equal(await page.evalJs('document.querySelector("#p-before .bg-other") === null'), true);
     assert.equal(await page.evalJs(`document.querySelector(${q(SAVE)}).disabled`), false);
+    await rest();
+    await click(page, '#p-before [data-bg="undo"]'); // a page left with changes would ask the browser before the next one opens
   });
 
   await t.test('keyboard only: the toggle opens with Enter, a switch turns with Space', async () => {
