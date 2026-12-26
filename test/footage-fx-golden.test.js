@@ -28,6 +28,11 @@ const SHOTS = [
   { name: 'page-marked', part: part(printed('fx1', 'page', 10, 17, ON_PAGE), printed('fx2', 'marker', 10, 14, marked)), k: 33, printed: ON_PAGE.box.words },
   { name: 'marker-on-picture', part: part(printed('fx1', 'marker', 10, 12, ON_SCREEN)), k: 30 },
   { name: 'stamp-contact', part: part(printed('fx1', 'stamp', 10, 12, { params: { word: 'never' } })), k: 4, lettered: true },
+  { name: 'tear-leaving', part: part(printed('fx1', 'tear', 33, 33)), k: 6 },
+  { name: 'circle-on-picture', part: part(printed('fx1', 'circle', 10, 12, ON_SCREEN)), k: 30 },
+  { name: 'roll-between', part: part(printed('fx1', 'roll', 33, 33)), k: 6 },
+  { name: 'tag-contact', part: part(printed('fx1', 'tag', 10, 10, { params: { number: '2' } })), k: 3, lettered: true },
+  { name: 'tilt-lies', part: part(printed('fx1', 'tilt', 10, 10)), k: 18 },
 ];
 
 const FONT = fs.readFileSync(new URL('../assets/fonts/Inter_800ExtraBold.ttf', import.meta.url)).toString('base64');

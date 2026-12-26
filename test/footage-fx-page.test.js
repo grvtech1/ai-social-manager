@@ -6,7 +6,7 @@ import { strokesAt } from '../src/footage-fx/blocks/marker.js';
 import { markSegments } from '../src/footage-fx/core/marks.js';
 import { onScreen, pageAt } from '../src/footage-fx/blocks/page.js';
 import { planFootage } from '../src/footage-fx/index.js';
-import { ON_PAGE, ON_SCREEN, PAGE, passageOf } from './footage-fx-helpers.js';
+import { ON_PAGE, ON_SCREEN, PAGE, WORDS, anchor, clip, passageOf } from './footage-fx-helpers.js';
 
 const inside = (box, outer, give = 0.01) => box.x >= outer.x - give && box.y >= outer.y - give
   && box.x + box.w <= outer.x + outer.w + give && box.y + box.h <= outer.y + outer.h + give;
@@ -291,4 +291,11 @@ test('a pop-up over the close-up keeps the words clear: the slip moves down, or 
   const refused = planFootage({ clip: under(1100), words: WORDS_SAID, effects: [small] });
   assert.equal(refused.parts.length, 0);
   assert.match(refused.notes[0].message, /pop-up would cover the words/);
+});
+
+test('a mark on the picture never starts before the shot it belongs to', () => {
+  for (const name of ['marker', 'circle']) {
+    const made = planFootage({ clip: clip({ cuts: [90] }), words: WORDS, effects: [{ id: 'fx1', effect: name, v: 1, anchor: anchor(10, 11), params: {}, ...ON_SCREEN }] });
+    assert.deepEqual([made.parts[0].startFrame, made.notes], [90, []], name);
+  }
 });

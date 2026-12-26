@@ -5,6 +5,7 @@ import { onSheet } from './compile-paper.js';
 import { compileEffect } from './compile.js';
 import { readEffect } from './controls.js';
 import { holds, overlaps, stressFrame, wordFrames } from './frames.js';
+import { ringOf } from '../blocks/circle.js';
 import { markSegments } from './marks.js';
 import { cannotShare } from './places.js';
 import { GRAIN, PICK_AGAIN, WORDS_CUT, noPlace, oneSoundAtATime, refusal, warnings, zoomRoom } from './rules.js';
@@ -76,16 +77,24 @@ function printedOf(tracks, startFrame, frames, colours) {
   const sheet = tracks.find((t) => t.place === 'page');
   const marks = tracks.filter((t) => t.place === 'front').map((t) => ({
     on: t.on,
-    stroke: t.stroke,
     colour: colours[t.colour],
     seed: t.seed,
-    segments: markSegments({ boxes: t.boxes, words: t.words, startFrame, step: t.step, stroke: t.stroke, end: frames }),
+    until: t.until - startFrame,
+    // a loop is drawn from his first word on; a line grows word by word
+    ...(t.shape === 'circle'
+      ? { ring: ringOf(t.boxes, t.seed), at: t.words[0].start - startFrame }
+      : { stroke: t.stroke, segments: markSegments({ boxes: t.boxes, words: t.words, startFrame, step: t.step, stroke: t.stroke, end: Math.min(frames, t.until - startFrame) }) }),
   }));
   const stamps = tracks.filter((t) => t.place === 'stamp').map(({ place: _place, at, colour, ...rest }) => ({ ...rest, at: at - startFrame, colour: colours[colour] }));
+  const tags = tracks.filter((t) => t.place === 'tag').map(({ place: _place, at, colour, ...rest }) => ({ ...rest, at: at - startFrame, colour: colours[colour] }));
   const { place: _place, ref: _ref, source: _source, words: _words, reflowed: _reflowed, at, ...shown } = sheet ?? {};
-  const printed = { ...(sheet ? { page: { ...shown, at: at - startFrame } } : {}), ...(marks.length ? { marks } : {}), ...(stamps.length ? { stamps } : {}) };
+  const printed = { ...(sheet ? { page: { ...shown, at: at - startFrame } } : {}), ...(marks.length ? { marks } : {}), ...(stamps.length ? { stamps } : {}), ...(tags.length ? { tags } : {}) };
   return { sheet, printed };
 }
+
+const joinOf = ({ place: _place, at, axis, ...rest }, startFrame) => ({ at: at - startFrame, ...rest, axis: [...axis] });
+
+const cardOf = ({ place: _place, at, back, away, ...rest }, startFrame) => ({ at: at - startFrame, back: back - startFrame, frames: away, ...rest });
 
 function partOf(group, { clip, sounds, colours }) {
   const { hook, change } = group[0];
@@ -99,6 +108,7 @@ function partOf(group, { clip, sounds, colours }) {
   )));
   const room = layers.length ? Math.max(...layers.map((l) => l.room)) : roomAt(startFrame);
   const slide = tracks.find((t) => t.place === 'join');
+  const cards = tracks.filter((t) => t.place === 'ground');
   // whether the zooms, frame by frame, really multiply past the limit (sharing a part does not mean they are up together)
   const over = layers.length > 1 && Array.from({ length: frames }, (_, k) => {
     const up = layers.map((l) => [zoomOf(l, k), l.room]).filter(([z]) => z > 1);
@@ -112,7 +122,8 @@ function partOf(group, { clip, sounds, colours }) {
     grain: clip.grain ?? GRAIN,
     seed: startFrame,
     camera: layers,
-    join: slide ? { at: slide.at - startFrame, frames: slide.frames, k: slide.k, axis: [...slide.axis] } : null,
+    join: slide ? joinOf(slide, startFrame) : null,
+    ...(cards.length ? { cards: cards.map((card) => cardOf(card, startFrame)) } : {}),
   };
   const { sheet, printed } = printedOf(tracks, startFrame, frames, colours);
   const ids = group.map((p) => p.id);
@@ -147,7 +158,7 @@ function linked(item, pages) {
   const boxes = onSheet(sheet, track.boxes);
   if (!boxes) return { why: NOT_THERE };
   const startFrame = Math.max(item.startFrame, up.startFrame); // the strokes then stay as long as the page
-  return { item: { ...item, startFrame, frames: up.startFrame + up.frames - startFrame, tracks: [{ ...track, boxes }] } };
+  return { item: { ...item, startFrame, frames: up.startFrame + up.frames - startFrame, tracks: [{ ...track, boxes, until: up.startFrame + up.frames }] } };
 }
 
 /** Plans these effects and adds them to the ones already drawn: { drawn, notes }. */
@@ -168,14 +179,19 @@ export function planFootage({ clip, words, effects = [], face = FACE, busy = [],
   const facts = { presenter: true, cuts: [], zooms: [], pages: [], splits: [], soundFrames: [], ...clip };
   const given = { words, face, busy, registry };
   // pages first: where one begins and ends the picture changes, for every other effect
-  const [pages, stamps, others] = [(p) => p === 'page', (p) => p === 'stamp', (p) => p !== 'page' && p !== 'stamp']
+  const hangs = (place) => place === 'stamp' || place === 'tag';
+  const [pages, pinned, others] = [(p) => p === 'page', hangs, (p) => p !== 'page' && !hangs(p)]
     .map((is) => effects.filter((e) => is(placeOf(e, registry))));
   const first = admit(pages, [], { ...given, clip: facts });
   const edges = first.drawn.flatMap((p) => [p.startFrame, p.startFrame + p.frames]).filter((f) => f < facts.frames);
   const cuts = [...new Set([...facts.cuts, ...edges])].sort((a, b) => a - b);
   const then = admit(others, first.drawn, { ...given, clip: { ...facts, cuts } });
-  // stamps last: each one is placed around what is already on screen with it
-  const last = admit(stamps, then.drawn, { ...given, clip: { ...facts, cuts } });
+  // stamps and tags last, one by one as he says them: each is placed around what is already on screen with it
+  const said = (effect) => spanOf(effect.anchor, words)?.start ?? 0;
+  const last = [...pinned].sort((a, b) => said(a) - said(b)).reduce((so, effect) => {
+    const next = admit([effect], so.drawn, { ...given, clip: { ...facts, cuts } });
+    return { drawn: next.drawn, notes: [...so.notes, ...next.notes] };
+  }, { drawn: then.drawn, notes: [] });
   const drawn = [...last.drawn].sort((a, b) => a.startFrame - b.startFrame);
 
   const sounds = oneSoundAtATime(drawn.flatMap((p) => p.sounds.map((s) => ({ id: p.id, ...s }))), facts.soundFrames);
