@@ -286,3 +286,19 @@ test('makeCard: the AI is told to use chat only for talking or asking', async ()
   assert.doesNotMatch(ai.asked[0], /else "chat"/);
   assert.match(ai.asked[0], /"chat" only when/);
 });
+
+test('cardOf: a page starts on a word early enough for all its moments to be read before the cut', () => {
+  const texts = textsOf(16);
+  const timeline = timelineOf(texts, 0.45);
+  const shots = shotPlan(timeline);
+  const last = shots[3].words.slice(-2).map((w) => w.w);
+  const fill = (view) => new Map([[shots[3].id, { template: 'page', things: [{ kind: view, text: `${shots[3].words[0].w} ${shots[3].words[1].w}`, at: '' }, { kind: '', text: last.join(' '), at: '' }] }]]);
+  const at = (view) => {
+    const [{ beat }] = pagesOf(cardOf(shots, fill(view), { kinds: KINDS, series: 's', pages: PAGES }));
+    return shots[3].words.find((w) => new RegExp(beat.args.at.word).test(w.w)).t;
+  };
+  // the marker of a screen comes only after the whole prompt has typed itself
+  const typed = Math.min(1.3, 0.03 * `${shots[3].words[0].w} ${shots[3].words[1].w}${last.join(' ')}`.length);
+  assert.ok(at('phone') + typed + 0.3 <= shots[3].e - 0.5, `${at('phone')} + ${typed} in a shot that ends at ${shots[3].e}`);
+  assert.ok(at('clipped') > at('phone'), 'a paper page only needs the time of its marker');
+});

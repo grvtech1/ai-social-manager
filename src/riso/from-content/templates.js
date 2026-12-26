@@ -2,7 +2,7 @@
 // gates); the AI only names a template, a drawing and words of the line (card.js checks them). Pure functions.
 import { landing } from './shots.js';
 import { losesNot, trimmed } from './phrases.js';
-import { pageBeat, withinLimits } from './pages.js';
+import { pageBeat, pageDurs, withinLimits } from './pages.js';
 
 // What a template is filled with, thing by thing: a drawing, or words of at most `max` letters (`one` = a single word).
 const DRAWING = Object.freeze({ kind: true, max: 16 });
@@ -34,7 +34,7 @@ export function templatesFor(shot, paged = false) {
 const COMMENT_REPLY = 'Comment mein batao!'; // hinglish-ok: drawn in the Hinglish reel, not in the app
 const askDur = (text) => Math.min(0.9, text.length * 0.03);
 const typeDur = (text) => Math.min(1.6, text.length * 0.045);
-const PICTURE_S = 0.3, TICK_S = 0.25, FLIP_S = 0.5, MARK_S = 0.3;
+const PICTURE_S = 0.3, TICK_S = 0.25, FLIP_S = 0.5;
 const commentDur = (keyword) => Math.max(0.4, keyword.length * 0.08) + 0.8;
 
 const pic = ({ kind, text }, at, { x = 540, y = 790, w = 700 } = {}) => ({ beat: 'picture', x, y, args: { kind, ...(text ? { label: text } : {}), w, at } });
@@ -89,9 +89,10 @@ const DRAW = {
   ending: (shot, [a]) => ({ beats: [{ beat: 'commentCta', x: 540, y: 790, args: { keyword: a.text, reply: COMMENT_REPLY, at: landing(shot, a.at, commentDur(a.text)), w: 575 } }] }),
   // each moment is the first word of what appears then, so the marker lands as the voice says it
   page: (shot, things, { series, pages }) => {
-    const [first, second] = landings(shot, things.map((t) => ({ ...t, at: t.text.split(' ')[0] })), [MARK_S, MARK_S]);
     const [{ kind, text: title }, { text: marked }] = things;
-    return { layout: 'word', beats: [pageBeat(pages.find((p) => p.view === kind), { title, marked, first, second, series })] };
+    const page = pages.find((p) => p.view === kind);
+    const [first, second] = landings(shot, things.map((t) => ({ ...t, at: t.text.split(' ')[0] })), pageDurs(page.beat, title, marked));
+    return { layout: 'word', beats: [pageBeat(page, { title, marked, first, second, series })] };
   },
 };
 

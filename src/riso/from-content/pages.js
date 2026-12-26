@@ -56,6 +56,15 @@ const BEATS = Object.freeze({
   pageProof: ({ title, marked, first, second }) => printedOn({ at: first, then: second, labels: ['Pehle', 'Ab'], before: title, after: marked, mark: longest(marked), note: 'Drawing' }), // hinglish-ok: drawn in the Hinglish reel, not in the app
 });
 
+const MARK_S = 0.3; // s a marker or a strike takes (the engine's HIT)
+// how long after its word each moment is still moving (title, marked line), as the engine's beat-meta.js times them:
+// a screen types the whole prompt before its marker; a correction drops its note after the strike
+const DURS = Object.freeze({
+  pageScreen: (title, marked) => [MARK_S, Math.min(1.3, 0.03 * (title.length + marked.length)) + MARK_S],
+  pageProof: () => [0.55, MARK_S],
+});
+export const pageDurs = (beat, title, marked) => DURS[beat]?.(title, marked) ?? [MARK_S, MARK_S];
+
 /** The one beat of a page shot. page = { view, beat } as the engine pack lists it. */
 export function pageBeat(page, parts) {
   return { beat: page.beat, x: 540, y: 830, args: { enter: { start: 0 }, view: page.view, ...BEATS[page.beat](parts) } };
