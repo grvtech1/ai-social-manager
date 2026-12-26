@@ -32,7 +32,8 @@ function bigView(screen, draft, page) {
   const radio = (value, words) => html`<label class="pc-check"><input type="radio" name="show" value="${value}" data-focus="show-${value}"${draft.show === value ? html` checked` : ''}><span>${words}</span></label>`;
   const box = (name, words, on) => html`<label class="pc-check"><input type="checkbox" name="${name}" data-focus="${name}"${on ? html` checked` : ''}><span>${words}</span></label>`;
   const hides = (page?.blurred?.pii?.length ?? 0) + (page?.blurred?.images?.length ?? 0) + (page?.blurred?.fields?.length ?? 0) > 0;
-  return html`<section class="pc-part" aria-labelledby="pc-big-h"><h3 id="pc-big-h">${W.big}</h3>${screen.faceFirst ? html`<fieldset class="pc-show"><legend class="sr">${W.big}</legend>${radio('half', W.half)}${radio('full', W.fullScreen)}</fieldset>` : null}${box('blurImages', W.blur, draft.blurImages)}${box('coverFields', W.cover, draft.coverFields)}${hides ? html`<p class="pc-why">${W.hidden}</p>` : null}${draft.type || draft.click ? html`<p class="pc-why">${W.alsoKept}</p>` : null}</section>`;
+  const size = screen.faceFirst ? html`<section class="pc-part" aria-labelledby="pc-big-h"><h3 id="pc-big-h">${W.big}</h3><fieldset class="pc-show"><legend class="sr">${W.big}</legend>${radio('half', W.half)}${radio('full', W.fullScreen)}</fieldset></section>` : null;
+  return html`${size}<section class="pc-part" aria-labelledby="pc-hide-h"><h3 id="pc-hide-h">${W.hiddenHead}</h3>${box('blurImages', W.blur, draft.blurImages)}${box('coverFields', W.cover, draft.coverFields)}${hides ? html`<p class="pc-why">${W.hidden}</p>` : null}${draft.type || draft.click ? html`<p class="pc-why">${W.alsoKept}</p>` : null}</section>`;
 }
 
 function framesView(draft, places, ui) {

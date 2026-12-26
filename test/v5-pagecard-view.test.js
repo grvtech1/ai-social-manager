@@ -40,6 +40,14 @@ test('the page\'s own text never becomes markup, and only this app\'s file is sh
   assert.match(ink, /class="pen"/);
 });
 
+test('the two covers have their own heading; the size heading stands only where there is a size to choose', () => {
+  const draft = withPicture(startDraft(screen()), ASSET);
+  const both = text(sideView(screen(), draft, PICTURE, [], UI));
+  assert.ok(both.includes(`>${W.big}</h3>`) && both.includes(`>${W.hiddenHead}</h3>`));
+  const noSize = text(sideView(screen({ faceFirst: false }), draft, PICTURE, [], UI));
+  assert.ok(!noSize.includes(W.big) && noSize.includes(`>${W.hiddenHead}</h3>`));
+});
+
 test('the tick is offered only while the picture is open, and is never ticked for him', () => {
   const draft = withPicture(startDraft(screen()), ASSET);
   assert.doesNotMatch(text(sideView(screen(), draft, null, null, UI)), /name="looked"/);

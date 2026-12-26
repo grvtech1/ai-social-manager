@@ -171,8 +171,7 @@ test('a web page on a line: choose it, mark it, look at it, put it on', { skip, 
     await page.evalJs('window.scrollTo(0, 0)');
     const seen = await page.evalJs("(() => { const f = document.querySelector('.pc-frames').getBoundingClientRect(); const put = document.querySelector('.pc-put').getBoundingClientRect(); const b = document.querySelector('[data-act=put]').getBoundingClientRect(); return { frames: f.top >= 0 && f.bottom <= put.top + 2, button: b.top >= 0 && b.bottom <= innerHeight }; })()");
     assert.deepEqual(seen, { frames: true, button: true }, 'the frames and the main button are in sight, nothing over them');
-    await window1440('seen-1440');
-    await shot('frames-1440');
+    await window1440('frames-1440');
     assert.equal(await textOf(page, '#pc-put-why'), W.needTick);
     await page.guards(1440);
   });

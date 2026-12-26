@@ -65,6 +65,7 @@ export const PAGECARD = Object.freeze({
   big: 'How big in the video',
   half: 'Half the screen, you on the other half',
   fullScreen: 'Full screen, your voice goes on',
+  hiddenHead: 'What stays hidden',
   blur: 'Blur the pictures on the page',
   cover: 'Cover what is typed in fields',
   hidden: 'The grey parts of the picture are hidden in the video.',
