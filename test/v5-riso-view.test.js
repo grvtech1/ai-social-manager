@@ -105,3 +105,14 @@ test('the ways in show only where Paper drawing is on, and never break their pag
   assert.equal(paperReelHref({ id: 'cnt1', availability: { riso: { available: true } } }), '#/riso/video/cnt1');
   assert.equal(paperReelHref({ id: 'cnt1', availability: { riso: { available: false } } }), '');
 });
+
+test('an open question about a new voice stays on the page when the video passes its check meanwhile', () => {
+  const step = (id, kind, status, result, parent = null) => ({ id, kind, status, result_json: JSON.stringify(result), parent_id: parent, stale: false });
+  const detail = { ...DETAIL, steps: [
+    step('gt1', 'gate', 'done', { allOk: true }, 'rd1'), step('rd1', 'render', 'done', { voiceDir: 'vo_v1' }),
+    step('pk1', 'pick', 'accepted', { voiceDir: 'vo_v1' }, 'vc1'), step('vc1', 'voice', 'done', { runDir: 'r1' }),
+  ] };
+  const open = { busy: false, ask: ask(), stopAsk: false, showTakes: false, open: new Set() };
+  assert.match(sheet(detail, { ui: open }), /data-act="voice-no"/);
+  assert.doesNotMatch(sheet(detail), /data-act="voice-ask"/);
+});

@@ -148,3 +148,15 @@ test('only the jobs of this reel count, and work going on keeps the page reading
   assert.equal(isBusy(detail, [other]), false);
   assert.equal(isBusy(detail, [mine]), true);
 });
+
+test('a new voice or take choice that did not work says that the earlier one is still used', () => {
+  const lost = { ...step('voice', 'failed', null, { id: 'voice2' }), error: 'GPU busy' };
+  const voiceKept = answer([lost, pick(), voice(), guess()]);
+  assert.equal(nextStep(voiceKept).key, 'timing', 'the earlier voice carries on');
+  assert.match(warningOf(voiceKept, nextStep(voiceKept)), /new voice did not finish.*GPU busy/);
+  const bad = { ...step('pick', 'failed', null, { id: 'pick2', parent_id: 'voice1' }), error: 'a take is missing' };
+  const takesKept = answer([bad, ...made()]);
+  assert.equal(nextStep(takesKept).key, 'send');
+  assert.match(warningOf(takesKept, nextStep(takesKept)), /take choice did not work.*a take is missing/);
+  assert.equal(warningOf(answer(made()), nextStep(answer(made()))), null);
+});

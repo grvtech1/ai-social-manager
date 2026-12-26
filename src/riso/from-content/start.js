@@ -38,9 +38,12 @@ const KEY = 'content:';
 const ownStep = (step) => String(step.input_key).startsWith(KEY); // the stills route of an episode never gives a key like it
 const jobAlive = (db, step) => Boolean(db.get("SELECT 1 FROM jobs WHERE id = ? AND status IN ('queued', 'running', 'paused')", step.job_id ?? ''));
 
-/** A step of this feature that waits or runs although its job is gone (a stopped job cannot write its own end) is closed; any other step comes back as it is. */
+// A video and its check are never run a second time after a restart either, so their step is left "running" the same way.
+const endsWithJob = (step) => ownStep(step) || (['render', 'gate'].includes(step.kind) && Boolean(step.job_id));
+
+/** A step that waits or runs although its job is gone (a stopped job cannot write its own end) is closed; any other step comes back as it is. */
 export function closeIfDead(db, step) {
-  if (!ownStep(step) || !['queued', 'running'].includes(step.status) || jobAlive(db, step)) return step;
+  if (!endsWithJob(step) || !['queued', 'running'].includes(step.status) || jobAlive(db, step)) return step;
   return updateStep(db, step.id, { status: 'failed', error: 'It stopped before it was finished.' });
 }
 

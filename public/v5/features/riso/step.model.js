@@ -197,11 +197,15 @@ export function sheetRows(detail, jobs = []) {
   }));
 }
 
-/** A warning while he still works: the reel could not go back into its video as things stand. */
+/** A warning while he still works: the reel could not go back into its video, or a new try failed and the earlier one is still in use. */
 export function warningOf(detail, next) {
   const refusal = detail?.video?.refusal;
-  if (!refusal || next.key === 'send' || refusal.code === 'riso_busy') return null;
-  return fmt(R.blocked, { why: refusal.message });
+  if (refusal && next.key !== 'send' && refusal.code !== 'riso_busy') return fmt(R.blocked, { why: refusal.message });
+  const f = reelFacts(detail);
+  if (next.kind === 'done') return null;
+  if (f.voiceDone && f.errors.voice !== null) return fmt(R.voiceKept, { why: f.errors.voice }).trim();
+  if (f.chosen && f.errors.pick !== null) return fmt(R.takesKept, { why: f.errors.pick }).trim();
+  return null;
 }
 
 /** Is something going on that the page should keep reading for? */

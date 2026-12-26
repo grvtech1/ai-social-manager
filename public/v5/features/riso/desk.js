@@ -59,7 +59,7 @@ export async function mountDesk(view, { id, calls, switched, laptop }) {
   }
 
   function draw() {
-    if (gone || !data.detail) return;
+    if (gone || !data.detail || !sheet.isConnected) return; // moved on while it loaded: the sheet is not on the screen any more
     const { detail, jobs } = data;
     const next = nextStep(detail, jobs);
     const facts = reelFacts(detail, jobs);

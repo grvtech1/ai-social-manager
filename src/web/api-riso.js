@@ -42,7 +42,7 @@ import { checkReadiness } from '../riso/episode/readiness.js';
 import { isAllowedAudioName } from '../riso/pick/run-picker.js';
 import { readTakes, buildTakesUI } from '../riso/pick/takes-read.js';
 import { safeParseEpisodeManifest } from '../riso/episode/manifest-schema.js';
-import { insertEpisode, getEpisodeById, getEpisodeByReelRel, listEpisodes, listStepsForEpisode, getStepById, insertVoiceStep, withStaleFlags, getLiveStep } from '../riso/steps-store.js';
+import { insertEpisode, getEpisodeById, getEpisodeByReelRel, listEpisodes, listStepsForEpisode, getStepById, insertVoiceStep, withStaleFlags, getLiveStep, restoreVoiceStep } from '../riso/steps-store.js';
 import { getActivePack, activatePack, importPack } from '../riso/engine/pack.js';
 import { enqueue, cancelJob } from '../jobs/queue.js';
 // Phase 6: voice run routes
@@ -243,6 +243,7 @@ export function registerRiso(router, ctx, opts = {}) {
     const episode = getEpisodeById(db, params.id);
     if (!episode) throw notFound('Episode');
 
+    restoreVoiceStep(db, episode.id);
     const rawSteps = listStepsForEpisode(db, episode.id).map((step) => closeIfDead(db, step));
     const steps = withStaleFlags(rawSteps);
 

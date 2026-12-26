@@ -35,13 +35,16 @@ async function rowsOf(calls, episodes) {
 export async function mountList(view, { calls, laptop }) {
   const stop = new AbortController();
   let gone = false;
+  const at = window.location.hash;
+  // He may move on while this page still loads, before the router can stop it: then it writes and redirects nothing.
+  const here = () => !gone && window.location.hash === at;
   async function load(error = null) {
     try {
       const { episodes, addable } = await calls.list();
       const rows = await rowsOf(calls, [...episodes].reverse());
-      if (!gone) view.innerHTML = String(html`<div class="wrap rd-page">${listView(rows, addable, { laptop, error })}</div>`);
+      if (here()) view.innerHTML = String(html`<div class="wrap rd-page">${listView(rows, addable, { laptop, error })}</div>`);
     } catch (err) {
-      if (!gone) view.innerHTML = String(html`<div class="wrap rd-page">${head(R.listTitle)}${failed(`${R.errorList} ${plainError(err)}`)}</div>`);
+      if (here()) view.innerHTML = String(html`<div class="wrap rd-page">${head(R.listTitle)}${failed(`${R.errorList} ${plainError(err)}`)}</div>`);
     }
     view.removeAttribute('aria-busy');
   }
@@ -53,9 +56,9 @@ export async function mountList(view, { calls, laptop }) {
     el.disabled = true;
     try {
       const { episode } = await calls.add(el.dataset.reel);
-      if (!gone) window.location.hash = href(episode.id);
+      if (here()) window.location.hash = href(episode.id);
     } catch (err) {
-      if (!gone) load(plainError(err));
+      if (here()) load(plainError(err));
     }
   }, { signal: stop.signal });
   view.innerHTML = String(html`<div class="wrap rd-page">${head(R.listTitle)}<p class="muted" role="status">${R.loadingList}</p></div>`);
@@ -78,23 +81,26 @@ ${old ? html`<a class="btn" href="${href(old)}">${R.start.old}</a>` : ''}</div><
 export async function mountStart(view, { contentId, calls, laptop }) {
   const stop = new AbortController();
   let gone = false;
+  const at = window.location.hash;
+  // He may move on while this page still loads, before the router can stop it: then it writes and redirects nothing.
+  const here = () => !gone && window.location.hash === at;
   let shown = null;
   const draw = (patch) => {
     shown = { ...shown, ...patch };
-    if (!gone) view.innerHTML = String(html`<div class="wrap rd-page"><p class="rd-back"><a class="back" href="#/script/${encodeURIComponent(contentId)}">${R.backToVideo}</a></p>${startView(shown)}</div>`);
+    if (here()) view.innerHTML = String(html`<div class="wrap rd-page"><p class="rd-back"><a class="back" href="#/script/${encodeURIComponent(contentId)}">${R.backToVideo}</a></p>${startView(shown)}</div>`);
   };
   async function load() {
     try {
       const { episodes } = await calls.list();
       const reel = reelOfVideo(episodes, contentId);
       const detail = reel ? await calls.episode(reel.id) : null;
-      if (gone) return;
+      if (!here()) return;
       // The reel of this very script opens at once; an older script's reel stays, and a new one is offered.
       if (reel && detail.video?.refusal?.code !== 'riso_script_changed') { window.location.replace(href(reel.id)); return; }
       const video = await calls.video(contentId);
       draw({ title: video.item.title, lines: (video.version?.package?.scenes ?? []).filter((s) => String(s.narration ?? '').trim()).length, old: reel?.id ?? null, laptop, busy: false, error: null });
     } catch (err) {
-      if (!gone) view.innerHTML = String(html`<div class="wrap rd-page">${head(R.title)}${failed(`${R.start.errorLoad} ${plainError(err)}`)}</div>`);
+      if (here()) view.innerHTML = String(html`<div class="wrap rd-page">${head(R.title)}${failed(`${R.start.errorLoad} ${plainError(err)}`)}</div>`);
     }
     view.removeAttribute('aria-busy');
   }
@@ -106,7 +112,7 @@ export async function mountStart(view, { contentId, calls, laptop }) {
     draw({ busy: true, error: null });
     try {
       const { episodeId } = await calls.redraw(contentId);
-      if (!gone) window.location.hash = href(episodeId);
+      if (here()) window.location.hash = href(episodeId);
     } catch (err) {
       draw({ busy: false, error: plainError(err) });
       focusInPlace(view.querySelector('[data-focus="main"]'));

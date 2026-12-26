@@ -24,7 +24,7 @@ const { createRouter, fail } = await import('../src/web/http.js');
 const { registerRiso } = await import('../src/web/api-riso.js');
 const { startFromContent } = await import('../src/riso/from-content/start.js');
 const { writeDraft, publishDraft, slugFor } = await import('../src/riso/from-content/folder.js');
-const { insertEpisode, insertStep, updateStep, getEpisodeById } = await import('../src/riso/steps-store.js');
+const { insertEpisode, insertStep, insertVoiceStep, updateStep, getEpisodeById } = await import('../src/riso/steps-store.js');
 const { risoFileJob } = await import('../src/riso/file/riso-file-job.js');
 const { risoRenderJob } = await import('../src/riso/riso-render-job.js');
 
@@ -283,4 +283,28 @@ test('the takes can be chosen again with a choice made before', async (t) => {
   assert.equal(again.status, 200, JSON.stringify(again.json.error));
   assert.equal(r.db.get('SELECT status FROM riso_steps WHERE id = ?', first.json.data.stepId).status, 'superseded');
   assert.equal(r.db.get('SELECT parent_id FROM riso_steps WHERE id = ?', again.json.data.stepId).parent_id, voice.id);
+});
+
+test('a new voice run that did not finish leaves the earlier voice in use', async (t) => {
+  const r = reel(t);
+  on(r);
+  const status = async (id) => (await api(r, 'GET', `/api/riso/episodes/${r.episode.id}`)).json.data.steps.find((s) => s.id === id).status;
+  const old = insertVoiceStep(r.db, { episodeId: r.episode.id, inputKey: 'voice:a', status: 'done', result: { runDir: 'one' } });
+  const next = insertVoiceStep(r.db, { episodeId: r.episode.id, inputKey: 'voice:a' });
+  assert.equal(await status(old.id), 'superseded', 'while the new run goes, the old one stays away');
+  updateStep(r.db, next.id, { status: 'failed', error: 'GPU busy' });
+  assert.equal(await status(old.id), 'done');
+});
+
+test('a video or a check whose job has ended is not "being made" for ever', async (t) => {
+  const r = reel(t);
+  on(r);
+  const job = (id, type, status) => r.db.run("INSERT INTO jobs (id, type, payload_json, status, attempts, max_attempts, run_after, created_at, updated_at) VALUES (?, ?, '{}', ?, 1, 1, '2026-12-27', '2026-12-27', '2026-12-27')", id, type, status);
+  job('gone', 'riso.render', 'failed');
+  job('alive', 'riso.gate', 'running');
+  const render = insertStep(r.db, { episodeId: r.episode.id, kind: 'render', status: 'running', inputKey: 'render:2', jobId: 'gone' });
+  const gate = insertStep(r.db, { episodeId: r.episode.id, kind: 'gate', status: 'running', inputKey: 'gate:2', jobId: 'alive' });
+  const steps = (await api(r, 'GET', `/api/riso/episodes/${r.episode.id}`)).json.data.steps;
+  assert.equal(steps.find((s) => s.id === render.id).status, 'failed');
+  assert.equal(steps.find((s) => s.id === gate.id).status, 'running');
 });

@@ -64,7 +64,8 @@ const BODY = Object.freeze({
   voice(row, ctx) {
     const ask = ctx.ui.ask && ctx.laptop ? askView(ctx.ui.ask, ctx.ui.busy) : '';
     if (row.state === 'now') return nowView(ctx.next, ctx, html`${ask}${ctx.next.kind === 'press' && !ctx.ui.ask ? localView(ctx) : ''}`);
-    if (row.state !== 'done' || !ctx.laptop || ctx.facts.passed) return '';
+    // An open question stays until he answers it, also when the video passes its check meanwhile: while it is open the page offers nothing else.
+    if (row.state !== 'done' || !ctx.laptop || (ctx.facts.passed && !ctx.ui.ask)) return '';
     return ctx.ui.ask ? ask : html`<button type="button" class="link" data-act="voice-ask" data-focus="voice-again">${R.voiceAgain}</button>`;
   },
   takes(row, ctx) {

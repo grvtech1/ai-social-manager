@@ -62,7 +62,7 @@ export function loudnessFromStats(stats = {}) {
  * @param {{ db, getSettings, log? }} ctx
  * @param {{ _reelsRoot?: string }} [opts]
  */
-export async function risoGateJob(payload, { db, getSettings, log = () => {} }, opts = {}) {
+export async function risoGateJob(payload, { db, getSettings, log = () => {}, job = null }, opts = {}) {
   const { stepId } = payload;
   if (!stepId) throw new AppError('riso_missing_step', 'stepId is required', { status: 422 });
 
@@ -92,6 +92,7 @@ export async function risoGateJob(payload, { db, getSettings, log = () => {} }, 
     inputKey: renderStep.id, // gate is keyed to its render step
     engineSha: renderStep.engine_sha,
     parentId: renderStep.id,
+    jobId: job?.id ?? null,
   });
 
   try {
