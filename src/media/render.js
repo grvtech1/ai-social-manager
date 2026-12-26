@@ -37,6 +37,7 @@ import { keytermsFrom } from './asr-deepgram.js';
 import { savedTranscript } from './transcript.js';
 import { busyOf, drawFootage, footageFingerprint, composeOrWithout, footageNotes, footageSoundTimes, footageState, hardEdges, planRenderFootage, shownOverlays, stampSpans, withoutCardSounds } from './footage-effects.js';
 import { measureHim } from './footage-face.js';
+import { himFor, WALL_SHOT } from './cutout/him.js';
 import { effectsOf } from '../content/edit-effects.js';
 import { applyTranscriptAligned } from '../cloud/align-hindi.js';
 import { alignScenes, mergePauses } from './sentence-timing.js';
@@ -1790,7 +1791,10 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
         // without his cut-out in this render, his face is measured for the effects alone (captions stay as they are)
         const him = shape ?? await alone(() => measureHim(presenterFile, effectsOf(pkg), { dir, seconds: total, log }));
         fx = await planRenderFootage({ db, contentId, pkg, log, asset: presenterAsset, tightened: audio.tightened, isRange, video: { total, presenter: presenterFile, overlays: faceOverlays, windows: splitWindows, takeCuts: audio.cutTimes ?? [], punch: settings.presenter.jumpZoom ? { sceneStarts: shot.sceneStarts, cutTimes, total } : null, busy: busyOf(faceOverlays, hookOverlays), soundsOf, shape: him } });
-        fx = await alone(() => drawFootage(fx, 'under', { presenter: presenterFile }, { dir, log }));
+        // for an effect behind him: the empty wall goes through the same crop, look and punch-in as his own picture
+        const encode = (file, out, more) => presenter({ ...shot, ...WALL_SHOT, sourceFile: file, out, ...more });
+        const cutHim = himFor({ db, contentId, effects: effectsOf(pkg), presenter: presenterFile, encode, zooms: fx.zooms, ownRoom: !studioUsed && !depthRoom, log });
+        fx = await alone(() => drawFootage(fx, 'under', { presenter: presenterFile, him: cutHim }, { dir, log }));
       }
       // with the effects under the cards; without them if the picture cannot be put together with them
       fx = await composeOrWithout(fx, (state) => {

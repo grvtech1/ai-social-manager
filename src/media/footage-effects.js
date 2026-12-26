@@ -347,7 +347,7 @@ async function planned({ db, contentId, pkg, asset, tightened = null, isRange = 
   const notes = planned.notes.map((n) => (blocked.has(n.id) && !n.drawn ? { ...n, message: blocked.get(n.id) } : n));
   const changes = parts.filter((p) => p.hook === 'over').map((p) => p.inputs.b.first);
   const pageFiles = Object.fromEntries(Object.entries(captured).map(([id, page]) => [id, page.file]));
-  return { parts, notes, changes, pageFiles, cards: [], sounds: [], under: [], over: [], failed: false };
+  return { parts, notes, changes, pageFiles, zooms: clip.zooms, cards: [], sounds: [], under: [], over: [], failed: false };
 }
 
 /**
