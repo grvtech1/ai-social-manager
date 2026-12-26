@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { planFootage } from '../src/footage-fx/index.js';
-import { HOLD, POSES, ringBounds, ringOf, ringsAt } from '../src/footage-fx/blocks/circle.js';
+import { SQUARE, HOLD, POSES, ringBounds, ringOf, ringsAt } from '../src/footage-fx/blocks/circle.js';
 import { ON_PAGE, ON_SCREEN, WORDS, anchor, clip } from './footage-fx-helpers.js';
 import { noBrowser, openPage } from './footage-fx-browser.js';
 
@@ -16,7 +16,7 @@ test('the loop goes round every corner of the words and is left open', () => {
       const ring = ringOf(boxes, seed);
       for (const b of boxes) {
         for (const [x, y] of [[b.x, b.y], [b.x + b.w, b.y], [b.x, b.y + b.h], [b.x + b.w, b.y + b.h]]) {
-          assert.ok((Math.abs(x - ring.cx) / ring.rx) ** 3 + (Math.abs(y - ring.cy) / ring.ry) ** 3 < 1, `corner ${x},${y} outside`);
+          assert.ok((Math.abs(x - ring.cx) / ring.rx) ** SQUARE + (Math.abs(y - ring.cy) / ring.ry) ** SQUARE < 1, `corner ${x},${y} outside`);
         }
       }
       const open = 2 * Math.PI - ring.sweep;
@@ -93,4 +93,18 @@ test('drawn: a loop round the words, nothing on the words themselves, the gap le
   const out = 1 / Math.cbrt(Math.abs(c) ** 3 + Math.abs(s) ** 3);
   const gap = seen.full.filter(([x, y]) => Math.hypot(x - (cx + c * out * rx), y - (cy + s * out * ry)) < 6);
   assert.equal(gap.length, 0, 'open where the hand stopped');
+});
+
+test('round a thing on the picture the loop gives more air than round words on a page', () => {
+  const boxes = [{ x: 425, y: 1100, w: 70, h: 56 }];
+  const [page, screen] = [ringOf(boxes, 5), ringOf(boxes, 5, 'screen')];
+  assert.ok(screen.rx >= page.rx + 10 && screen.ry >= page.ry + 10 && screen.width >= 12, JSON.stringify({ page, screen }));
+});
+
+test('round a thing on the picture it is rounder, and still clear of every corner', () => {
+  for (const [w, h] of [[70, 56], [400, 300], [800, 300], [90, 400]]) {
+    const ring = ringOf([{ x: 100, y: 500, w, h }], 7, 'screen');
+    assert.ok(ring.square < SQUARE, 'rounder than round words');
+    assert.ok((w / 2 / ring.rx) ** ring.square + (h / 2 / ring.ry) ** ring.square < 1, `${w}x${h} corners outside`);
+  }
 });
