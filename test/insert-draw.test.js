@@ -370,7 +370,7 @@ test('insertCards: `drawn` names each insert that got an overlay, once; an inser
   const some = await cards({ solid: INSERT_CARD_COLOR });
   const gone = await cards({ solid: INSERT_CARD_COLOR, inserts: [...CARD_INSERTS, word({ fromWord: 30, toWord: 32, from: 9, to: 10, text: 'No piece' })] });
   try {
-    assert.deepEqual(some.drawn, [{ takeId: 'ast_take_a', fromWord: 0 }, { takeId: 'ast_take_a', fromWord: 8 }], 'the second insert is in two runs but named once');
+    assert.deepEqual(some.drawn, [{ takeId: 'ast_take_a', fromWord: 0, at: 0 }, { takeId: 'ast_take_a', fromWord: 8, at: 1.5 }], 'the second insert is in two runs but named once, with the second it first shows');
     assert.deepEqual(gone.drawn, some.drawn, 'an insert with no word left in the video is not named');
     assert.deepEqual((await cards({ clip: { meta_json: '{}' } })).drawn, [], 'a clip without cut geometry draws and names none');
   } finally {
@@ -387,7 +387,7 @@ test('insertCards: an insert wholly inside a split window (a split scene, or the
   const r = await cards({ solid: INSERT_CARD_COLOR, splitWindows: [[0, 1.5]] });
   try {
     assert.equal(r.overlays.length, 2, 'only the two runs of the second insert');
-    assert.deepEqual(r.drawn, [{ takeId: 'ast_take_a', fromWord: 8 }], 'the covered insert is not recorded as drawn');
+    assert.deepEqual(r.drawn, [{ takeId: 'ast_take_a', fromWord: 8, at: 1.5 }], 'the covered insert is not recorded as drawn');
     assert.deepEqual(r.notes, ['insert skipped: split layout (Insert 1)']);
     assert.deepEqual(r.logged, r.notes, 'the same line goes to the render log');
   } finally {
@@ -404,7 +404,7 @@ test('insertCards: a run partly inside a split window is drawn only on the frame
     assert.equal(a.start, 0, 'insert 1 starts on frame 0');
     assert.ok(near(a.end - a.start, 30 / 30), `insert 1 ends where the split begins: ${a.end - a.start}`);
     assert.ok(near(b.start, 89.5 / 30) && near(b.end - b.start, 30 / 30), 'the run on the full layout is unchanged');
-    assert.deepEqual(r.drawn, [{ takeId: 'ast_take_a', fromWord: 0 }, { takeId: 'ast_take_a', fromWord: 8 }]);
+    assert.deepEqual(r.drawn, [{ takeId: 'ast_take_a', fromWord: 0, at: 0 }, { takeId: 'ast_take_a', fromWord: 8, at: 3 }], 'the second it first shows: insert 2 only after the split');
     assert.deepEqual(r.notes, [], 'a card still shown somewhere is not a skipped one');
   } finally {
     fs.rmSync(r.dir, { recursive: true, force: true });

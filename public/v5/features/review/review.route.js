@@ -1,6 +1,7 @@
 // Review owns the player, approval slots and the lifetime of the work status reader.
 import { mountRemake } from './remake.panel.js';
 import { mountSources } from './sources.panel.js';
+import { mountSeen } from './seen.panel.js';
 import { mountChange } from './change.controller.js';
 import { api } from '../../../v2/core/dom.js';
 import { STRINGS } from '../../strings/en.js';
@@ -33,6 +34,7 @@ export function mount(view, route) {
   let remake;
   let sources;
   let change;
+  let seen;
   let dock;
   let notice = ''; // what he just did (the video was rejected), said once where the page is drawn again
   let confirmed = false; // he said a page still holds: said once after the redraw
@@ -44,6 +46,8 @@ export function mount(view, route) {
     sources = null;
     change?.cleanup();
     change = null;
+    seen?.cleanup();
+    seen = null;
     dock?.cleanup();
     dock = null;
   }
@@ -63,6 +67,7 @@ export function mount(view, route) {
     host.mount((i) => view.querySelector(`#rv-slot-${i}`), { ...ctx, blocked: holds.first.blocked, onBusy: holds.first.onBusy });
     // The panel's Reject holds the other boxes while it is on its way; the OK on its way holds the panel.
     change = mountChange(view.querySelector('[data-change-panel]'), { ...ctx, model, onDone: (text) => { notice = text; }, blocked: holds.change.blocked, onBusy: holds.change.onBusy });
+    seen = mountSeen(view.querySelector('[data-seen]'), { id, api, player: () => Boolean(view.querySelector('.review-video:not([hidden])')) });
     dock = mountDock(view.querySelector('.rv-watch'));
     showFirst();
     // Drawn again under his keyboard (after Approve, or a reload): the focus goes to the heading, not to the top of the page.
@@ -127,6 +132,7 @@ export function mount(view, route) {
     if (!ev.target?.classList?.contains('review-video')) return;
     ev.target.hidden = true;
     ev.target.parentElement?.querySelector('.rv-missing')?.removeAttribute('hidden');
+    seen?.repaint(); // its print of this video is no longer a button
   }, { capture: true, signal: stop.signal });
 
   view.innerHTML = String(loadingPage()); // the first read only: a later read keeps the page he is on
