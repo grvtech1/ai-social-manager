@@ -15,7 +15,7 @@ import { renderEditorWindowPreview } from '../src/content/editor-window-preview.
 import { createRecording, startRecordingEdit } from '../src/content/recording-start.js';
 import { newId, nowIso } from '../src/core/util.js';
 import { FILLED, wordsOf } from './editor-ai-pass-helpers.js';
-import { click, count, focused, rectOf, skip as noBrowser, startKit, textOf, type } from './v5-ui3-browser-kit.mjs';
+import { click, count, focused, intercept, rectOf, skip as noBrowser, sleep, startKit, textOf, type } from './v5-ui3-browser-kit.mjs';
 
 const skip = noBrowser || (locateFfmpeg() ? false : 'no ffmpeg');
 const SECOND = wordsOf([['Seeds sleep inside tiny brown shells.', 0.5], ['Water wakes them up in spring.', 0.5], ['Roots go down first.', 0.5]]);
@@ -88,6 +88,7 @@ test('captions and sound on the Edit screen', { skip, timeout: 870_000 }, async 
     await evalJs(`document.querySelector('#e-cap-text').select()`);
     await type(page, text);
   };
+  const until = async (ok) => { for (let i = 0; i < 100 && !ok(); i += 1) await sleep(50); assert.ok(ok(), String(ok)); };
   const LINE = 1; // a sentence with a number of words, not the first
   let said = '';
 
@@ -133,7 +134,33 @@ test('captions and sound on the Edit screen', { skip, timeout: 870_000 }, async 
     await rewriteField(`${now} now`);
     await key('Tab', 'Tab', 9);
     await saysIn('.capslip', 'now');
+    await wait(`document.activeElement?.id === 'e-cap-text'`); // the Tab stood on Save, and Save went away
     await click(page, '[data-travel="undo"]');
+    await gone('.capslip');
+  });
+
+  await t.test('1440: a slow answer while he types on keeps his words and the caret, and leaving the field saves them; words typed and then gone from the page are saved too', async () => {
+    const slow = await intercept(page, '*/editor/command', () => 'hold');
+    await rewriteField('One two');
+    await key('Enter', 'Enter', 13);
+    await type(page, ' three');
+    await until(() => slow.held.length === 1);
+    await slow.release();
+    await saysIn('.capslip', 'One two');
+    assert.equal(await evalJs(`document.querySelector('#e-cap-text').value`), 'One two three');
+    await type(page, ' four');
+    assert.equal(await evalJs(`document.querySelector('#e-cap-text').value`), 'One two three four', 'the caret stayed at the end');
+    await key('Tab', 'Tab', 9);
+    await until(() => slow.held.length === 1);
+    await slow.off();
+    await saysIn('.capslip', 'four');
+    await rewriteField('Typed and gone');
+    await evalJs(`location.hash = '#/videos'`);
+    await gone('.tx');
+    await open(1440);
+    await saysIn('.capslip', 'Typed and gone');
+    await click(page, '.capslip');
+    await click(page, '#e-cap-back');
     await gone('.capslip');
     await click(page, '[data-dock="close"]');
   });
@@ -206,7 +233,7 @@ test('captions and sound on the Edit screen', { skip, timeout: 870_000 }, async 
     await open(390);
     await seen('start-390');
     const [slips, words] = [await rectOf(page, '.cs-slips'), await rectOf(page, '.tx')];
-    assert.ok(slips.y + slips.height <= words.y, 'before the words: no long scroll to change the music');
+    assert.ok(slips.y + slips.h <= words.y, 'before the words: no long scroll to change the music');
     await click(page, `[data-goline="${LINE}"]`);
     await has('#e-cap-text');
     await rewriteField(`${said} 3.5 lakh`);
@@ -220,7 +247,7 @@ test('captions and sound on the Edit screen', { skip, timeout: 870_000 }, async 
       await has('.cs-panel');
       await calm(390, what);
       const [sheet, picture] = [await rectOf(page, '.cs-panel'), await rectOf(page, '#e-preview .phone')];
-      assert.ok(sheet.y >= picture.y + picture.height - 1, `${what}: the sheet leaves the picture free`);
+      assert.ok(sheet.y >= picture.y + picture.h - 1, `${what}: the sheet leaves the picture free`);
       await seen(`${what}-390`);
       await key('Escape', 'Escape', 27);
       await gone('.cs-panel');
