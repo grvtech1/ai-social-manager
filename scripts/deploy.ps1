@@ -106,7 +106,24 @@ if ($windowExit -ne 0 -and $windowExit -ne 3) {
 }
 
 # --- 3. Stop app --------------------------------------------------------------
+# From here on the app is off: whatever breaks below, it is started again before this script ends.
+trap {
+  if ($appStopped) {
+    Write-Host "Starting the app again..."
+    try { Start-ScheduledTask 'AI Social Manager' } catch { Write-Warning "Start-ScheduledTask failed: $_" }
+  }
+  break
+}
+
+# PowerShell 5.1 takes a redirected stderr line of a program for an error and stops (26 Dec: git's "Updating files: 78%" on a
+# slow disk, and the app stayed off). Only the exit code says whether the program failed.
+function Invoke-Program([scriptblock]$Command) {
+  $ErrorActionPreference = 'Continue'
+  & $Command 2>&1 | ForEach-Object { "$_" }
+}
+
 Write-Host "Stopping the app..."
+$appStopped = $true
 & "$PSScriptRoot\stop.ps1"
 if ($LASTEXITCODE -ne 0) {
   Write-Warning "stop.ps1 exited $LASTEXITCODE (continuing; the process may already have been stopped)."
@@ -126,12 +143,10 @@ if (-not (Test-Path $snapshotScript)) {
   Write-Warning "Snapshot script not found at $snapshotScript -- skipping snapshot."
 } else {
   Write-Host "Taking DB snapshot (label: $Label)..."
-  $snapshotOut = node $snapshotScript $Label 2>&1
+  $snapshotOut = Invoke-Program { node $snapshotScript $Label }
   if ($LASTEXITCODE -ne 0) {
     Write-Warning "Snapshot failed (exit $LASTEXITCODE): $snapshotOut"
-    Write-Host "Restarting the app (snapshot failed -- merge aborted)..."
-    try { Start-ScheduledTask 'AI Social Manager' } catch { Write-Warning "Start-ScheduledTask failed: $_" }
-    Write-Error "Deploy aborted: DB snapshot failed. The app has been restarted."
+    Write-Error "Deploy aborted: DB snapshot failed. Nothing was merged."
     exit 1
   }
   # The script prints a JSON line; extract the 'out' path from it.
@@ -148,11 +163,9 @@ if (-not (Test-Path $snapshotScript)) {
 
 # --- 5. Merge -----------------------------------------------------------------
 Write-Host "Merging $Branch into main (fast-forward only)..."
-git merge --ff-only $Branch 2>&1
+Invoke-Program { git merge --ff-only $Branch } | ForEach-Object { Write-Host $_ }
 if ($LASTEXITCODE -ne 0) {
-  Write-Host "Restarting the app (merge failed)..."
-  try { Start-ScheduledTask 'AI Social Manager' } catch { Write-Warning "Start-ScheduledTask failed: $_" }
-  Write-Error "Deploy aborted: git merge --ff-only $Branch failed. The app has been restarted."
+  Write-Error "Deploy aborted: git merge --ff-only $Branch failed."
   exit 1
 }
 
@@ -164,6 +177,7 @@ if ($LASTEXITCODE -ne 0) {
 # --- 6. Start app and poll health ---------------------------------------------
 Write-Host "Starting the app..."
 Start-ScheduledTask 'AI Social Manager'
+$appStopped = $false
 
 Write-Host "Waiting for health check ($BaseUrl/api/health) -- up to 90 s..."
 $deadline = (Get-Date).AddSeconds(90)
