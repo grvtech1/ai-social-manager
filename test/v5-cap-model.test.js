@@ -1,10 +1,9 @@
-// Captions on the Edit screen (pure): the rows of the sentences, the slips in his words, the commands, the caption on the player, and that the limits and the
-// looks are the server's own.
+// Captions on the Edit screen (pure): the rows of the sentences, the slips in his words, the commands, the drawing of a caption, and that the limits and the
+// looks are the server's own. When a caption stands on the player: v5-cap-cues.test.js.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { applyEditorCommand } from '../src/content/edit-project.js';
 import { captionLinesFor } from '../src/content/caption-lines.js';
-import { chunkNarration } from '../src/media/captions.js';
 import { FACE_CAPTION_SAFE_BOTTOM } from '../src/media/face-caption-zone.js';
 import { CAPTION_PLACES } from '../src/content/edit-controls.js';
 import { buildDoc } from '../public/v5/features/edit/doc.model.js';
@@ -73,25 +72,6 @@ test('looks and sizes are commands the server takes, inside its limits; the one 
   assert.equal(moving.moving, true);
   assert.deepEqual(M.lookCommand('colour', moving), { type: 'captions.set', highlightStyle: 'colour', style: 'chunk' });
   assert.equal(M.captionStyle({}, { production: { captions: { highlightWord: false, highlightStyle: 'box' } } }).look, 'clean');
-});
-
-test('the caption on the player: the groups of words the video shows, each at its time; his own words are spread over the sentence; nothing for a hidden one or a cut word', () => {
-  const pkg = baseProject().package;
-  const doc = docOf(pkg);
-  const cues = M.captionCues(doc, rowsOf(pkg), { maxWords: 2 });
-  const said = (k) => cues.filter((c) => c.k === k).map((c) => c.words.map((w) => w.text).join(' '));
-  for (const r of rowsOf(pkg)) assert.deepEqual(said(r.k), chunkNarration(r.text, { maxWords: 2, maxCharsPerLine: 40, maxLines: 2 }), 'the groups are the render\'s');
-  assert.ok(cues.every((c, i) => c.to > c.from && (i === 0 || c.from >= cues[i - 1].to - 1e-9)), 'in order, one at a time');
-  const heard = M.captionCues(doc, rowsOf(pkg, { heard: true }), { maxWords: 2 });
-  assert.deepEqual(heard[1].words.map((w) => [w.text, w.at]), [['w2', words[2].start], ['w3', words[3].start]], 'word for word when the words are his');
-  assert.equal(M.cueAt(heard, words[3].start + 0.01), heard[1]);
-  assert.equal(M.wordAt(heard[1], words[3].start + 0.01), 1);
-  assert.equal(M.cueAt(heard, 9999), null);
-  assert.equal(M.cueAt(heard, 9999, { near: true }), heard.at(-1), 'a still player shows one too');
-  const hidden = run(pkg, M.hideCommand(first()));
-  assert.ok(M.captionCues(docOf(hidden), rowsOf(hidden)).every((c) => c.k !== 0));
-  const cut = run(pkg, { type: 'words.cut', takeId: 'tk_a', ranges: [{ firstWord: 0, lastWord: 1 }], cut: true });
-  assert.equal(M.captionCues(docOf(cut), rowsOf(cut))[0].from, words[2].start, 'it starts with the first word he keeps');
 });
 
 test('the caption is drawn at the place of the final video: the three places, the face line and the safe area', () => {

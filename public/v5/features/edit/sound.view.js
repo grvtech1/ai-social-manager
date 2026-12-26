@@ -21,12 +21,13 @@ function tunesView({ tunes, failed, hearing, say, locked, on }) {
   return html`<ul class="snd-list">${tunes.map((r) => tuneView(r, { hearing, locked }))}<li class="snd"><b class="snd-none">${CS.noMusic}</b>${on.music ? useButton('', CS.noMusic, locked) : inVideo}</li></ul><p class="${say ? 'fxp-say' : 'fxp-help'}">${say || (tunes.some((r) => r.url) ? CS.hearNote : CS.noTunes)}</p>`;
 }
 
-const pick = (title, verb, names, words, now) => html`<div class="fxp-c"><p class="lb">${title}</p><div class="fxp-ops" role="group" aria-label="${title}">${names.map((n) => html`<button type="button" class="fxp-op" data-cs="${verb}:${n}" aria-pressed="${now === n ? 'true' : 'false'}">${words[n]}</button>`)}</div></div>`;
+const ops = (title, verb, names, words, now) => html`<div class="fxp-ops" role="group" aria-label="${title}">${names.map((n) => html`<button type="button" class="fxp-op" data-cs="${verb}:${n}" aria-pressed="${now === n ? 'true' : 'false'}">${words[n]}</button>`)}</div>`;
+const pick = (title, ...rest) => html`<div class="fxp-c"><p class="lb">${title}</p>${ops(title, ...rest)}</div>`;
 
 /** The part he seldom needs. open: he opened it (the route remembers it through a redraw). */
 const moreView = ({ fades, pauses, on, open }) => html`<details class="fxp-fine cs-more"${open ? html` open` : ''}><summary id="e-cs-more">${CS.more}</summary>
 ${on.music ? html`<h3 class="fxp-pack">${CS.fadeTitle}</h3>${pick(CS.fadeIn, 'fade:in', FADE_NAMES, CS.fades, fades.in)}${pick(CS.fadeOut, 'fade:out', FADE_NAMES, CS.fades, fades.out)}` : ''}
-<h3 class="fxp-pack">${CS.sfxTitle}</h3>${pick(CS.sfxNote, 'sfx', ['on', 'off'], CS, on.sfx ? 'on' : 'off')}
+<h3 class="fxp-pack">${CS.sfxTitle}</h3>${ops(CS.sfxTitle, 'sfx', ['on', 'off'], CS, on.sfx ? 'on' : 'off')}<p class="fxp-help">${CS.sfxNote}</p>
 <h3 class="fxp-pack">${CS.pauseTitle}</h3>${pick(CS.pauseFace, 'pause:face', PAUSE_NAMES, CS.pauses, pauses.face)}${pick(CS.pauseBroll, 'pause:broll', PAUSE_NAMES, CS.pauses, pauses.broll)}<p class="fxp-help">${CS.pauseNote}</p></details>`;
 
 /** The whole Sound panel. tunes: tuneRows(), null while they load; hearing: the id of the tune that plays; say: the line under the tunes; keep: the "for your next video" part. */

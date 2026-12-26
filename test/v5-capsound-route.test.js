@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { leaveGuard } from '../public/v2/core/leave-guard.js';
-import { open, place } from './v5-edit-route-kit.js';
+import { fakeVideo, open, place, WORDS } from './v5-edit-route-kit.js';
 
 const commands = (p) => p.writes.filter((w) => w.path.endsWith('/command')).map((w) => w.body.command);
 const lines = (p) => p.truth().editSettings?.captions?.lines ?? [];
@@ -31,7 +31,7 @@ test('he presses the slip or the caption, types and presses Enter: one command, 
   assert.equal(p.writes.length, 0, 'typing alone saves nothing');
   assert.equal(await enter(p, field), true);
   assert.deepEqual(commands(p), [{ type: 'caption.line', lineId: 'hook:1', text: 'Seeds need 3.5 L water to grow.' }]);
-  assert.match(p.shown('#e-doc'), /class="capslip mark" data-capline="0">[\s\S]*?On screen: 3\.5 L<\/button>/);
+  assert.match(p.shown('#e-doc'), /class="capslip is-mark" data-capline="0">[\s\S]*?On screen: 3\.5 L<\/button>/);
   assert.equal(p.node('#e-cap-save').hidden, true, 'nothing left to save');
 });
 
@@ -44,6 +44,33 @@ test('Save pressed (the field is left and the button is pressed) sends one comma
   await p.release();
   assert.equal(commands(p).length, 1);
   await p.tell('focusout', field);
+  assert.equal(commands(p).length, 1);
+});
+
+test('he types and presses another button: nothing is sent while his finger is down (an answer would draw the button away under it), then his words go first', async (t) => {
+  const p = await open(t);
+  const field = await type(p, 'My words');
+  await p.press('pointerdown');
+  await p.tell('focusout', field);
+  assert.equal(p.writes.length, 0, 'the press is not over');
+  await p.press('click');
+  await p.click({ cs: 'hide' });
+  await p.press('pointerup');
+  assert.deepEqual(commands(p), [
+    { type: 'caption.line', lineId: 'hook:1', text: 'My words' },
+    { type: 'caption.line', lineId: 'hook:1', hide: true },
+  ]);
+});
+
+test('a press that ends beside the button still saves what he typed, once', async (t) => {
+  const p = await open(t);
+  const field = await type(p, 'My words');
+  await p.press('pointerdown');
+  await p.tell('focusout', field);
+  await p.press('pointerup');
+  await new Promise((done) => { setTimeout(done, 5); });
+  assert.equal(commands(p).length, 1);
+  await p.press('click');
   assert.equal(commands(p).length, 1);
 });
 
@@ -142,7 +169,7 @@ test('an answer that never came: nothing is sent twice, the screen shows what th
   p.refuseWrite(1, 0, null, { after: true });
   await enter(p, await type(p, 'My words'));
   assert.equal(commands(p).length, 1);
-  assert.match(p.shown('#e-doc'), /capslip mark/, 'read again: it was saved');
+  assert.match(p.shown('#e-doc'), /capslip is-mark/, 'read again: it was saved');
 });
 
 test('an empty field saves nothing and says what to do; Escape puts the saved words back first and closes the dock after', async (t) => {
@@ -163,6 +190,18 @@ test('what he typed and did not save is saved before Undo and before Next', asyn
   await type(p, 'My words');
   await p.click({}, { id: 'e-next' });
   assert.deepEqual(p.writes.map((w) => w.path.split('/').at(-1)), ['command', 'apply']);
+});
+
+test('a still player shows the caption that comes next, to be read and pressed; while it plays only what the video shows then', async (t) => {
+  const video = fakeVideo();
+  const p = await open(t, { video });
+  video.currentTime = WORDS.at(-1).end + 1; // after his last word
+  video.emit('seeked');
+  assert.match(p.shown('#e-cap'), /data-capline="\d+"/);
+  video.play();
+  assert.equal(p.shown('#e-cap'), '');
+  video.pause();
+  assert.match(p.shown('#e-cap'), /data-capline="\d+"/);
 });
 
 test('a draft made on an older version: no field, no slip press writes', async (t) => {

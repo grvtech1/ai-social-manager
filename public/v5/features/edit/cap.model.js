@@ -1,12 +1,12 @@
 // Captions on the Edit screen (pure): what each sentence shows on screen (the draft's `captionLines`, src/content/caption-lines.js), the paper slip
-// in his words, the caption that stands on the player at a time, and the commands of the look, the size and one sentence.
+// in his words, and the commands of the look, the size and one sentence. Which caption stands on the player at a time: cap.cues.js.
 import { CS } from '../../strings/en.capsound.js';
 import { fmt } from '../../strings/en.js';
+import { wordsIn } from './cap.cues.js';
 
 const clean = (text) => String(text ?? '').replace(/\s+/g, ' ').trim();
-const wordsIn = (text) => clean(text).split(' ').filter(Boolean);
 const HEX = /^#[0-9a-f]{6}$/i;
-const COLOURS = Object.freeze({ text: '#FFFFFF', active: '#FFD23F' });
+const COLOURS = Object.freeze({ text: '#FFFFFF', active: '#FFD23F', key: '#22D3EE' });
 
 /** The looks he can pick, by the render's own highlight style (src/media/captions.js highlightTag). */
 export const LOOK_STYLES = Object.freeze({ clean: 'none', bold: 'highlighter', colour: 'colour', underline: 'underline', box: 'box' });
@@ -18,7 +18,17 @@ const captionsOf = (pkg, settings) => ({ ...settings?.production?.captions, ...p
 const madeSize = (settings) => settings?.production?.captions?.fontSize ?? 76;
 const sizeFor = (name, settings) => Math.min(SIZE_LIMITS.max, Math.max(SIZE_LIMITS.min, Math.round(madeSize(settings) * SIZE_BY[name])));
 
-/** What the captions of this video look like: { look, style, moving, sizeName, size, colours, hand, maxWords }. look, sizeName: '' = set elsewhere, no button of it. */
+/** A word without its case and its marks, as the render compares the words it colours. */
+export const keyOf = (text) => String(text).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+/** The words the video colours by itself: the pop-up words of the script and every number (src/media/captions.js captionKeyTerms). */
+function keyWords(pkg) {
+  const scenes = pkg?.scenes ?? [];
+  const pops = scenes.flatMap((s) => (s.beats ?? []).flatMap((b) => wordsIn(b.word))).filter((w) => keyOf(w).length >= 3);
+  const numbers = scenes.flatMap((s) => wordsIn(s.narration).filter((w) => /\p{N}/u.test(w)));
+  return new Set([...pops, ...numbers].map(keyOf).filter(Boolean));
+}
+
+/** What the captions of this video look like: { look, style, moving, sizeName, size, colours, keys, hand, maxWords, lines, chars }. look, sizeName: '' = set elsewhere, no button of it. */
 export function captionStyle(pkg, settings) {
   const c = captionsOf(pkg, settings);
   const style = c.highlightWord === false ? 'none' : c.highlightStyle ?? 'colour';
@@ -31,7 +41,10 @@ export function captionStyle(pkg, settings) {
     size: Math.round(size * (c.position?.scale ?? 1)),
     colours: Object.freeze(Object.fromEntries(Object.entries(COLOURS).map(([k, v]) => [k, HEX.test(c.colors?.[k] ?? '') ? c.colors[k] : v]))),
     hand: Boolean(pkg?.editSettings?.captions?.cues?.length),
+    keys: c.keyTerms ? keyWords(pkg) : new Set(),
     maxWords: Math.max(1, Number(c.maxWordsPerChunk) || 2),
+    lines: Number(c.maxLines) || 2,
+    chars: Number(c.maxCharsPerLine) || 24,
   });
 }
 
@@ -76,43 +89,3 @@ export function lineCommand(row, typed) {
   return { type: 'caption.line', lineId: row.id, text };
 }
 export const hideCommand = (row) => ({ type: 'caption.line', lineId: row.id, hide: !row.hide });
-
-// ---- the caption on the player ----
-const ENDS = /[.!?…]["'’)]*$/; // src/media/captions.js SENTENCE_END
-/** The words in the small groups the video shows (src/media/captions.js chunkNarration, without the width). */
-function groups(words, most) {
-  return words.reduce((out, w) => {
-    const last = out.at(-1);
-    const before = last?.at(-1).text ?? '';
-    const full = last && last.length >= most + (ENDS.test(w.text) ? 1 : 0);
-    return !last || full || ENDS.test(before) || (/[:;,]$/.test(before) && last.length >= 2) ? [...out, [w]] : [...out.slice(0, -1), [...last, w]];
-  }, []);
-}
-
-/** When each word on screen is said, on the clock of the recording: word for word, or spread over the sentence when he shows other words than he says. */
-function timed(texts, spoken) {
-  const at = (p) => {
-    const w = spoken[Math.min(spoken.length - 1, Math.floor(p))];
-    return w.start + (p - Math.floor(p)) * (w.end - w.start);
-  };
-  return texts.map((text, j) => ({ text, at: at((j * spoken.length) / texts.length) }));
-}
-
-/** [{ k, from, to, words: [{ text, at }] }]: every caption of the edit, in order, on the clock of the recording. */
-export function captionCues(doc, rows, { maxWords = 2 } = {}) {
-  return rows.filter((r) => !r.hide).flatMap((r) => {
-    const spoken = doc.lines[r.k].words.map((i) => doc.words[i]).filter((w) => w.kept);
-    const texts = wordsIn(r.text);
-    if (!spoken.length || !texts.length) return [];
-    const parts = groups(timed(texts, spoken), maxWords);
-    return parts.map((words, i) => ({ k: r.k, from: words[0].at, to: parts[i + 1]?.[0].at ?? spoken.at(-1).end, words }));
-  });
-}
-
-/** The caption at time t; with `near`, the next one (or the last) when none stands there, so a look is seen on a still player too. */
-export function cueAt(cues, t, { near = false } = {}) {
-  return cues.find((c) => t >= c.from && t < c.to) ?? (near ? cues.find((c) => c.from >= t) ?? cues.at(-1) : null) ?? null;
-}
-
-/** The number of the word being said in a caption. */
-export const wordAt = (cue, t) => Math.max(0, cue.words.findLastIndex((w) => w.at <= t));

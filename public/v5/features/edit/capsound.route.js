@@ -6,7 +6,8 @@
 import { CS } from '../../strings/en.capsound.js';
 import { html } from '../../core/html.js';
 import { focusKey, focusTarget } from './controls.model.js';
-import { captionCues, captionRows, captionStyle, hideCommand, lineCommand, sizeCommand, slipsOf } from './cap.model.js';
+import { captionRows, captionStyle, hideCommand, lineCommand, sizeCommand, slipsOf } from './cap.model.js';
+import { captionCues } from './cap.cues.js';
 import { captionsLine, captionsPanel, onScreenView } from './cap.view.js';
 import { captionSpot } from './cap.sample.js';
 import { createCaptionStage, createMeasure } from './cap.stage.js';
@@ -31,6 +32,7 @@ export function createCapSound({ root, api, id, state, change, openSentence, pla
   let drawing = false; // the words are being drawn again: the field that goes away is not a change of his
   let drawn = { slot: null, markup: '', mode: null };
   let more = false; // "More" in the Sound panel is open
+  let still = true; // the player stands: the caption that comes next stands on it, to be read and pressed
   let known = { doc: null, editor: null }; // what the last draw worked out
   const measure = createMeasure(page);
   const stage = createCaptionStage({ slot: () => $('#e-cap'), say: () => $('#e-capsay'), measure });
@@ -39,12 +41,14 @@ export function createCapSound({ root, api, id, state, change, openSentence, pla
   const pkg = () => state().s.pkg;
   const settings = () => state().s.raw.settings;
   function now() {
-    const { s, doc } = state();
+    const { s, doc, clock } = state();
     if (known.doc === doc && known.editor === s.raw.editor) return known;
     const look = captionStyle(s.pkg, settings());
     const heard = s.pkg?.language === 'en' && settings()?.production?.captions?.source === 'spoken';
     const rows = captionRows(doc, s.raw.editor?.captionLines, { heard });
-    known = { doc, editor: s.raw.editor, look, rows, unused: s.raw.editor?.captionLines?.unused ?? [], cues: captionCues(doc, rows, look), spot: captionSpot(s.pkg, settings()) };
+    const spot = captionSpot(s.pkg, settings());
+    const cues = captionCues(doc, rows, look, { clock, width: (text) => measure(text, look.size), room: spot.room });
+    known = { doc, editor: s.raw.editor, look, rows, unused: s.raw.editor?.captionLines?.unused ?? [], cues, spot };
     return known;
   }
   const rowAt = (k) => now().rows.find((r) => r.k === k);
@@ -126,12 +130,10 @@ export function createCapSound({ root, api, id, state, change, openSentence, pla
   // ---- the panel ----
   /** Two words of the sentence he is on, over a picture of that moment, for the prints. */
   function sample() {
-    const { rows } = now();
-    const { s, doc } = state();
-    const row = dockRow() ?? rows.find((r) => r.text) ?? null;
-    const words = (row?.text ?? CS.captions).split(' ').slice(0, 2).map((text) => ({ text }));
-    const first = row && doc.lines[row.k].words.map((i) => doc.words[i]).find((w) => w.kept);
-    return { words, measure, still: first ? `/api/takes/${encodeURIComponent(s.take.id)}/frame?t=${Math.round(first.start * 10) / 10}` : null };
+    const { cues } = now();
+    const { s, dock: k } = state();
+    const cue = cues.find((c) => c.words.length > 1 && c.words[0].k === k) ?? cues.find((c) => c.words.length > 1);
+    return { words: cue?.words.slice(0, 2) ?? [{ text: CS.captions }], measure, still: cue ? `/api/takes/${encodeURIComponent(s.take.id)}/frame?t=${Math.round(cue.from * 10) / 10}` : null };
   }
   const sound = createSound({ api, id, state, press, player, redraw: () => draw(), tell, signal, win, hearing });
   const keep = createKeep({ api, state, press, redraw: () => draw(), tell, name: () => $('#e-keep-name')?.value ?? '', focus: (sel) => { panelFocus = sel; }, signal });
@@ -176,7 +178,7 @@ export function createCapSound({ root, api, id, state, change, openSentence, pla
     if (signal.aborted || !state().doc) return;
     const { cues, look, spot } = now();
     bar();
-    stage.show({ cues, look, spot, near: mode === 'captions' });
+    stage.show({ cues, look, spot, near: still || mode === 'captions' });
     drawPanel();
     sound.drawn();
   }
@@ -252,9 +254,21 @@ export function createCapSound({ root, api, id, state, change, openSentence, pla
     tidy(id);
     paintSave();
   }, { signal });
-  // Leaving the field saves what he typed (`change` does not come for words a redraw put back into it); Undo takes it back.
-  root.addEventListener('focusout', (ev) => { const id = ev.target?.dataset?.capRow; if (typed[id] !== undefined && !drawing) save(id); }, { signal });
+  // Leaving the field saves what he typed (`change` does not come for words a redraw put back into it); Undo takes it back. When he leaves it by
+  // pressing something, the save waits for his click and goes just before it: an answer in the middle of a press draws the button again under his
+  // finger, and the press is lost.
+  let down = false;
+  let left = null; // the sentence he left with a press that is not over yet
+  const settle = () => { const id = left; left = null; if (typed[id] !== undefined) save(id); };
+  root.addEventListener('focusout', (ev) => {
+    const id = ev.target?.dataset?.capRow;
+    if (typed[id] === undefined || drawing) return;
+    if (down) left = id; else save(id);
+  }, { signal });
+  page.addEventListener('pointerdown', () => { down = true; }, { capture: true, signal });
+  page.addEventListener('click', settle, { capture: true, signal });
+  for (const end of ['pointerup', 'pointercancel']) page.addEventListener(end, () => { down = false; win.setTimeout(settle, 0); }, { capture: true, signal });
 
-  page.fonts?.load?.(FONT).then(() => { if (!signal.aborted && state().doc) { drawn = { ...drawn, markup: null }; draw(); } }).catch(() => {}); // without it: the same letters, a little bolder
-  return Object.freeze({ draw, dock, slips, typing, start: () => { sound.start(); keep.start(); }, at: (t) => { stage.at(t); sound.at(t); }, playing: sound.playing, click, key, close, flush, unsaved });
+  page.fonts?.load?.(FONT).then(() => { if (!signal.aborted && state().doc) { known = {}; drawn = { ...drawn, markup: null }; draw(); } }).catch(() => {}); // without it: the same letters, a little bolder
+  return Object.freeze({ draw, dock, slips, typing, start: () => { sound.start(); keep.start(); }, at: (t) => { stage.at(t); sound.at(t); }, playing: (on) => { still = !on; stage.show({ near: still || mode === 'captions' }); sound.playing(on); }, click, key, close, flush, unsaved });
 }

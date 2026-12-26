@@ -222,6 +222,7 @@ test('closing the panel or leaving the page while a tune plays stops both; the f
   await p.click({ cs: 'close' });
   assert.equal(p.video.paused, true);
   await p.click({ cs: 'open:sound' });
+  assert.match(p.shown('#e-cs'), /Effect sounds<\/h3><div class="fxp-ops" role="group" aria-label="Effect sounds">[\s\S]*?<p class="fxp-help">The small sounds/, 'what they are stands under the buttons, as help');
   await p.click({ cs: 'fade:out:long' });
   await p.click({ cs: 'sfx:off' });
   await p.click({ cs: 'pause:broll:long' });

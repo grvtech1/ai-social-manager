@@ -199,6 +199,8 @@ export async function open(t, over = {}) {
     toggleMore: async (open) => { view.emit('toggle', { target: { classList: { contains: (c) => c === 'emore' }, open } }); await settle(); },
     /** Something the page tells the route about a control: `input` while he types in it, `change` when he leaves it. */
     tell: async (type, target) => { view.emit(type, { target }); await settle(); },
+    /** Something the whole page hears before the screen does: a press that begins, ends, or becomes a click. */
+    press: async (type) => { keys.emit(type, {}); await settle(); },
     ctrlZ: async ({ shift = false, repeat = false } = {}) => {
       keys.emit('keydown', { key: shift ? 'Z' : 'z', ctrlKey: true, shiftKey: shift, repeat, target: { closest: () => null }, preventDefault() {} });
       await settle();

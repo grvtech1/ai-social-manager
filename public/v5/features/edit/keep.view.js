@@ -27,7 +27,7 @@ export const offerView = (preset) => html`<button type="button" class="cs-slip c
 
 /** The foot of both panels: keep this one, and the ones he kept. naming: he is typing the name; say: what happened. */
 export function keepView({ presets, own, naming, say = '', locked = false }) {
-  const list = presets.length ? html`<ul class="cap-list">${presets.map((p) => html`<li><span>${p.name}</span><button type="button" class="btn sm" data-cs="kept:${p.id}"${locked ? html` disabled` : ''}>${fmt(CS.offer, { name: p.name })}</button></li>`)}</ul>` : '';
+  const list = presets.length ? html`<ul class="cap-list">${presets.map((p) => html`<li><span>${p.name}</span><button type="button" class="btn sm" data-cs="kept:${p.id}" aria-label="${fmt(CS.offer, { name: p.name })}"${locked ? html` disabled` : ''}>${CS.use}</button></li>`)}</ul>` : '';
   const form = naming
     ? html`<div class="fxp-save"><label class="lb" for="e-keep-name">${CS.keepName}</label><input type="text" id="e-keep-name" maxlength="80" autocomplete="off" aria-label="${CS.keepField}"><button type="button" class="btn sm k" id="e-keep-save" data-cs="keep:save">${CS.keepSave}</button><button type="button" class="btn sm" data-cs="keep:cancel">${CS.keepCancel}</button></div>`
     : own ? html`<button type="button" class="btn" id="e-keep" data-cs="keep:ask">${CS.keepLook}</button>` : html`<p class="fxp-help">${CS.keepNothing}</p>`;

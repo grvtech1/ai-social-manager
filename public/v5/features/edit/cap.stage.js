@@ -1,7 +1,7 @@
-// The caption over the player, moving with the video. Browser only; what stands there and how it looks: cap.model.js, cap.sample.js. A press on it opens its sentence.
+// The caption over the player, moving with the video. Browser only; what stands there and how it looks: cap.cues.js, cap.sample.js. A press on it opens its sentence.
 import { html } from '../../core/html.js';
 import { CS } from '../../strings/en.capsound.js';
-import { cueAt, wordAt } from './cap.model.js';
+import { cueAt, wordAt } from './cap.cues.js';
 import { captionSvg, roughWidth } from './cap.sample.js';
 
 /** The width of a text in the caption's own letters. */
@@ -10,6 +10,7 @@ export function createMeasure(doc = globalThis.document) {
   return (text, em) => {
     if (!pen) return roughWidth(text, em);
     pen.font = `800 ${em}px Caption, Inter, sans-serif`;
+    pen.fontKerning = 'none'; // the render sets letter after letter
     return pen.measureText(text).width;
   };
 }
@@ -27,7 +28,7 @@ export function createCaptionStage({ slot, say, measure }) {
     const key = cue ? `${cue.k} ${cue.from} ${on}` : '';
     if (key === drawn) return;
     drawn = key;
-    svg.innerHTML = cue ? String(html`<g class="capst-cue" data-capline="${cue.k}">${captionSvg({ words: cue.words, on, look: now.look, spot: now.spot, measure })}</g>`) : '';
+    svg.innerHTML = cue ? String(html`<g class="capst-cue" data-capline="${cue.words[on].k}">${captionSvg({ words: cue.words, on, look: now.look, spot: now.spot, measure })}</g>`) : '';
   };
   return Object.freeze({
     show(next) {
@@ -35,7 +36,7 @@ export function createCaptionStage({ slot, say, measure }) {
       drawn = null;
       draw();
       const line = say();
-      if (line) line.textContent = now.cues.length && !now.look?.moving && !now.look?.hand ? CS.close : '';
+      if (line) line.textContent = now.cues.some((c) => c.words.length) && !now.look?.moving && !now.look?.hand ? CS.close : '';
     },
     at(time) { t = time; draw(); },
   });

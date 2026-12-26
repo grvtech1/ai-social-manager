@@ -9,7 +9,7 @@ import { placeView } from './controls.view.js';
 const PENCIL = html`<svg class="cap-pencil" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M2.5 13.5l.8-3.2 7.4-7.4 2.4 2.4-7.4 7.4z M9.4 4.2l2.4 2.4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>`;
 
 /** The slip after a sentence whose caption is not what he says: { kind, text } of slipsOf(). A press opens the sentence with the field ready. */
-export const captionSlip = (slip, k) => html` <button type="button" class="capslip ${slip.kind}" data-capline="${k}">${PENCIL}${slip.text}</button>`;
+export const captionSlip = (slip, k) => html` <button type="button" class="capslip is-${slip.kind}" data-capline="${k}">${PENCIL}${slip.text}</button>`;
 
 /**
  * The first row of the dock of a sentence. row: captionRows(); hand: the video has a caption list made by hand; locked: a draft of an older version.
