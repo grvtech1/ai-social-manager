@@ -16,6 +16,28 @@ function cached(db, key, stamp, read) {
   return ids;
 }
 
+// Versions are only ever added, so their index (file id -> the versions that name it) grows by the new rows alone.
+// A count that does not match (a restored or cleaned database) starts it again.
+const versionIndexes = new WeakMap();
+function versionIndex(db) {
+  const { rows } = db.get('SELECT COUNT(*) AS rows FROM content_versions');
+  let index = versionIndexes.get(db);
+  if (!index || index.rows > rows) index = { rows: 0, last: 0, byAsset: new Map() };
+  if (index.rows < rows) {
+    for (const v of db.all('SELECT rowid AS n, id, content_id, package_json FROM content_versions WHERE rowid > ? ORDER BY rowid', index.last)) {
+      for (const assetId of idsIn(v.package_json)) {
+        const list = index.byAsset.get(assetId) ?? [];
+        if (!list.length) index.byAsset.set(assetId, list);
+        list.push({ versionId: v.id, contentId: v.content_id });
+      }
+      index.last = v.n;
+      index.rows += 1;
+    }
+    versionIndexes.set(db, index);
+  }
+  return index.byAsset;
+}
+
 const SETTING_NAMES = Object.freeze({
   'app.presenter.photoAssetId': 'presenterPhoto',
   'app.imagePosts.creator.assetId': 'creatorPhoto',
@@ -51,7 +73,7 @@ function savedWork(db) {
     content: r.content_id,
     ids: cached(db, `shot:${r.content_id}`, `${r.rev}:${r.updated_at}`, () => idsIn(db.get('SELECT plan_json FROM shot_projects WHERE content_id = ?', r.content_id)?.plan_json)),
   }));
-  const moves = db.all('SELECT id, content_id, updated_at, length(moves_json) AS size FROM move_timelines').map((r) => ({
+  const moves = db.all('SELECT id, content_id, updated_at, octet_length(moves_json) AS size FROM move_timelines').map((r) => ({
     content: r.content_id,
     ids: cached(db, `moves:${r.id}`, `${r.updated_at}:${r.size}`, () => idsIn(db.get('SELECT moves_json FROM move_timelines WHERE id = ?', r.id)?.moves_json)),
   }));
@@ -70,16 +92,15 @@ export function assetUses(db, wanted) {
   const titleOf = (id) => videos.get(id)?.title ?? '';
 
   const inVideo = new Map(); // `${assetId} ${contentId}` -> entry
-  for (const v of db.all('SELECT id, content_id FROM content_versions')) {
-    const ids = cached(db, v.id, '', () => idsIn(db.get('SELECT package_json FROM content_versions WHERE id = ?', v.id)?.package_json));
-    for (const [assetId, list] of uses) {
-      if (!ids.has(assetId)) continue;
-      const key = `${assetId} ${v.content_id}`;
-      const now = videos.get(v.content_id)?.current === v.id;
+  const versions = versionIndex(db);
+  for (const [assetId, list] of uses) {
+    for (const { versionId, contentId } of versions.get(assetId) ?? []) {
+      const key = `${assetId} ${contentId}`;
+      const now = videos.get(contentId)?.current === versionId;
       const entry = inVideo.get(key);
       if (entry) entry.now ||= now;
       else {
-        const made = { type: 'video', id: v.content_id, title: titleOf(v.content_id), now };
+        const made = { type: 'video', id: contentId, title: titleOf(contentId), now };
         inVideo.set(key, made);
         list.push(made);
       }
