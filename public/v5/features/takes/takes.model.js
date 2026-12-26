@@ -1,0 +1,132 @@
+// The Takes screen (#/takes/<id>), pure: one strip for each take, the order, the work running, and whether the choice of
+// takes is old. It says only what the app knows: the server's answers (takes, words, jobs, the video).
+import { fmt } from '../../strings/en.js';
+import { TAKES } from '../../strings/en.takes.js';
+import { clockText, isWhole, numbersText, partsOf, wordsOf } from './marks.model.js';
+import { activeJobs, failedLines, hearingOf, whereText, workLine } from './work.model.js';
+
+const FRAMES = 6;
+const WHEN = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true });
+const MISSED_FROM = 1.5; // seconds of speech with no words that are worth saying
+const OVERLAP = 0.2; // seconds: a part that only touches a used one does not make the choice old
+
+/** "line 3", "lines 1 to 4" (or points, for an older choice made point by point). */
+const what = (unit, numbers) => fmt(numbers.length === 1 ? TAKES[unit] : TAKES[`${unit}s`], { a: numbersText(numbers) });
+
+/** The parts the choice uses: [{ takeId, start, end, n }], and whether it counts lines or points. */
+function usedOf(plan) {
+  if (!plan) return { unit: 'line', parts: [] };
+  const lines = plan.engine === 'lines' && Array.isArray(plan.lines);
+  const rows = (lines ? plan.lines : plan.points ?? []).map((row, i) => ({ takeId: row.takeId, start: row.start, end: row.end, n: i + 1, kept: !lines || row.status === 'kept' }));
+  return { unit: lines ? 'line' : 'point', parts: rows.filter((r) => r.kept && r.takeId) };
+}
+
+const overlaps = (part, range) => Math.min(part.end, range.to) - Math.max(part.start, range.from) > OVERLAP;
+
+function soundOf(take) {
+  if (!take.measured) return '';
+  const missed = take.transcript && take.unheard?.seconds >= MISSED_FROM ? fmt(TAKES.soundMissed, { n: Math.round(take.unheard.seconds) }) : '';
+  return [take.clipped ? TAKES.soundLoud : '', missed].filter(Boolean).join(' ') || TAKES.soundFine;
+}
+
+/** Why a take could not be read: the transcribe job names it, or the whole job failed. */
+function problemOf(answer, take) {
+  const job = answer.jobs?.transcribe;
+  const named = (job?.result?.notKept ?? []).find((line) => line.startsWith(`${take.name}: `));
+  if (named) return named.slice(take.name.length + 2);
+  return job?.status === 'failed' ? job.error ?? TAKES.generic : '';
+}
+
+function stateOf(answer, active, take) {
+  const job = hearingOf(active, take);
+  if (job) return job.status === 'running' ? { state: 'hearing', stateText: TAKES.hearing, why: '' } : { state: 'queued', stateText: TAKES.queued, why: '' };
+  const why = problemOf(answer, take);
+  if (!take.transcript) return why ? { state: 'failed', stateText: TAKES.failed, why } : { state: 'unheard', stateText: TAKES.unheard, why: '' };
+  // An older transcript stays when hearing it again fails; a name two takes share says nothing about which.
+  const own = why && answer.jobs?.transcribe?.status !== 'failed' && answer.takes.filter((t) => t.name === take.name).length === 1;
+  return { state: 'ready', stateText: TAKES.ready, why: own ? fmt(TAKES.keptOld, { why }) : '' };
+}
+
+function stripOf({ answer, words, active, used }, take, n) {
+  const found = words?.takes?.find((w) => w.id === take.id) ?? null;
+  const raw = found?.words ?? [];
+  const exclude = take.exclude ?? [];
+  const out = exclude.some((r) => isWhole(r, take.seconds));
+  const numbers = used.parts.filter((p) => p.takeId === take.id).map((p) => p.n);
+  const named = numbers.length ? what(used.unit, numbers) : '';
+  const inPlan = Boolean(answer.plan) && JSON.stringify(answer.plan).includes(`"${take.id}"`);
+  const busy = active.length > 0;
+  const hearable = !take.transcript || Boolean(answer.kaggle || answer.offlineSpeech);
+  const label = fmt(TAKES.take, { n });
+  return Object.freeze({
+    id: take.id, n, label, name: take.name, createdAt: take.createdAt,
+    added: fmt(TAKES.added, { when: WHEN.format(new Date(take.createdAt)) }),
+    seconds: take.seconds, length: take.seconds > 0 ? clockText(take.seconds) : '',
+    frames: take.measured && take.seconds > 0 ? Array.from({ length: FRAMES }, (_, i) => (((i + 0.5) * take.seconds) / FRAMES).toFixed(2)) : [],
+    ...stateOf(answer, active, take),
+    sound: soundOf(take),
+    saysText: take.transcript && found?.says ? fmt(words.lines === 1 ? TAKES.saysOne : TAKES.says, { n: found.says.length, m: words.lines }) : '',
+    used: numbers.length ? Object.freeze({ numbers, what: named, text: fmt(TAKES.usedFor, { what: named }) }) : null,
+    out,
+    outText: out ? (named ? fmt(TAKES.outUsed, { what: named }) : TAKES.outNot) : '',
+    hasWords: Boolean(take.transcript),
+    words: wordsOf(raw, exclude, take.seconds),
+    wordsMissing: Boolean(take.transcript) && !raw.length,
+    parts: partsOf(raw, exclude, take.seconds),
+    exclude,
+    canHear: !busy && !out && hearable,
+    hearWhy: out ? TAKES.hearOut : hearable ? '' : TAKES.hearNo,
+    where: whereText(answer),
+    canRemove: !busy && !inPlan,
+    keptWhy: inPlan ? TAKES.kept : '',
+    url: take.url, proxyUrl: take.proxyUrl ?? null,
+  });
+}
+
+/** The one to look at first: could not be read, else used for most, else the newest. */
+function firstOf(strips) {
+  const failed = strips.filter((s) => s.state === 'failed').at(-1);
+  if (failed) return failed;
+  const most = strips.reduce((best, s) => ((s.used?.numbers.length ?? 0) > (best?.used?.numbers.length ?? 0) ? s : best), null);
+  return most ?? strips.at(-1);
+}
+
+/** Why the choice of takes is old, or null. `changed`: the choice's date when he last changed a take on this screen. */
+function choiceOf({ answer, active, used, changed }) {
+  const { plan, takes, jobs } = answer;
+  if (!plan || active.some((j) => j.kind === 'plan')) return null;
+  const after = (at) => Boolean(at) && at > plan.madeAt;
+  const leftOut = used.parts.some((p) => (takes.find((t) => t.id === p.takeId)?.exclude ?? []).some((r) => overlaps(p, r)));
+  const newer = takes.some((t) => after(t.createdAt) && t.transcript && !(t.exclude ?? []).some((r) => isWhole(r, t.seconds)));
+  const heard = jobs?.transcribe?.status === 'succeeded' && jobs.transcribe.result?.transcribed > 0 && after(jobs.transcribe.at);
+  const text = (leftOut && TAKES.oldPart) || (newer && TAKES.oldNew) || (heard && TAKES.oldHeard) || (changed === plan.madeAt && TAKES.oldChanged);
+  return text ? Object.freeze({ text }) : null;
+}
+
+/** answer: GET .../takes; words: GET .../takes/words (or null); jobs: this video's, from GET /api/jobs; video: { approved, finished }. */
+export function takesModel({ answer, words, jobs, video, changed }) {
+  const active = activeJobs(answer, jobs, null);
+  const used = usedOf(answer.plan);
+  const recorded = [...answer.takes].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  const strips = recorded.map((take, i) => stripOf({ answer, words, active, used }, take, i + 1));
+  const first = strips.length ? firstOf(strips) : null;
+  const finished = Boolean(video?.finished);
+  const choice = finished ? null : choiceOf({ answer, active, used, changed });
+  const { plan, joined } = answer;
+  const waits = Boolean(plan) && !finished && !choice && !active.length && !(joined && joined.madeAt >= plan.madeAt);
+  const lost = waits ? (plan.lines ?? []).filter((l) => l.status === 'missing' && !l.decision).length : 0;
+  return Object.freeze({
+    strips: Object.freeze(first ? [first, ...strips.filter((s) => s !== first)] : []),
+    first: first?.id ?? null,
+    planAt: plan?.madeAt ?? null,
+    busy: active.length > 0,
+    work: workLine(answer, active),
+    failed: failedLines(answer, active),
+    choice,
+    notInVideo: waits && !lost,
+    missing: lost ? (lost === 1 ? TAKES.missingOne : fmt(TAKES.missing, { n: lost })) : '',
+    approved: Boolean(video?.approved),
+    older: answer.total > answer.maxTakes ? fmt(TAKES.older, { total: answer.total, max: answer.maxTakes }) : '',
+    unheardCount: strips.filter((s) => !s.hasWords).length,
+  });
+}
