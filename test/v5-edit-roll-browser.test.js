@@ -183,7 +183,7 @@ test('a video of three takes: order, play over the borders, cuts in real takes, 
     await page.guards(1440);
   });
 
-  await t.test('on a phone, and while the preview is made or could not be', async () => {
+  await t.test('on a phone, while the preview is made, and when none could be', async () => {
     await page.size(390);
     await page.go(`#/edit/${ID}`, READY);
     await sleep(800);
@@ -199,16 +199,16 @@ test('a video of three takes: order, play over the borders, cuts in real takes, 
     await shot(page, 'roll-1440-making');
     state = 'ready';
     await page.wait(READY, 12_000); // it looks again by itself
+    // No preview could be made: the takes' own files play, and nothing is said about it.
     state = 'failed';
-    await page.go(`#/edit/${ID}`, '!!document.querySelector("[data-rollretry]")');
+    await page.go(`#/edit/${ID}`, READY);
+    assert.match(await page.evalJs('document.querySelector("#e-video").currentSrc'), /uploads\/t[abc]\.mp4$/);
+    assert.doesNotMatch(await page.evalJs('document.body.innerText'), /could not be made|Try again/);
     await page.guards(1440);
-    await shot(page, 'roll-1440-failed');
+    await shot(page, 'roll-1440-own-files');
     await page.size(390);
     await sleep(400);
     await page.guards(390);
-    await shot(page, 'roll-390-failed');
-    state = 'ready';
-    await click(page, '[data-rollretry]');
-    await page.wait(READY, 12_000);
+    await shot(page, 'roll-390-own-files');
   });
 });
