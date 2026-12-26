@@ -93,6 +93,7 @@ export const CS = Object.freeze({
   // keep it for the next video
   keepTitle: 'For your next video',
   keepLook: 'Keep this look and sound',
+  keepNothing: 'Change the captions or the sound first, then you can keep them for the next video.',
   keepName: 'Name it',
   keepField: 'A name for this look and sound',
   keepSave: 'Keep it',
