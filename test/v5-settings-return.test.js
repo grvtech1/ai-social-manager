@@ -220,7 +220,7 @@ test('Save and go back: settings and brand memory both saved -> it goes back aft
   r.flip('engineReels.shotPromotion');
   r.type('memory.notes', 'new notes');
   await r.press('save-back');
-  assert.deepEqual(order, ['/api/settings', '/api/brand-memory']);
+  assert.deepEqual(order.filter((p) => p !== '/api/engine-reels/status'), ['/api/settings', '/api/brand-memory']); // the 3D check card of this group reads on its own
   assert.deepEqual(r.hashes, [GO]);
 });
 

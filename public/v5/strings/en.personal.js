@@ -143,3 +143,28 @@ export const personal = Object.freeze({
     photoRemoved: 'Your photo is no longer in use. It stays in your library with the consent you gave.',
   }),
 });
+
+// The check card of the 3D engine, under its switch in "Reel engine and sound".
+export const reelCheck = Object.freeze({
+  title: 'Is the 3D engine ready?',
+  checking: 'Checking…',
+  ready: 'Ready.',
+  off: 'The switch is off.',
+  notSetUp: 'Not set up yet:',
+  allFound: 'Everything the 3D engine needs was found.',
+  missingOne: '{n} thing is missing.',
+  missingMany: '{n} things are missing.',
+  unknownTools: 'The programs could not be checked: a name in the file local-tools.json is not valid. Ask Claude to correct it, then press Check again.',
+  failed: 'The check did not answer. Is the app still running? Press Check again.',
+  phone: 'Only the laptop can check this.',
+  names: Object.freeze({
+    reels: 'Reels folder (your 3D reel projects)', chrome: 'Chrome program (draws the pictures)', puppeteer: 'Helper that drives Chrome',
+    python: 'Python', rhubarb: 'Lip-sync tool', rig: 'Presenter rig folder',
+  }),
+  found: 'Found',
+  notFound: 'Not found',
+  notKnown: 'Not known',
+  fixFolder: 'Put the reels folder next to the app folder again (AI-PopUp-work, then reels). Then press Check again.',
+  fixPrograms: 'The missing programs are named in the file local-tools.json, in the data folder of the app on this laptop. Claude can set them up. Then press Check again.',
+  again: 'Check again',
+});
