@@ -31,6 +31,7 @@ import { createCoverWire } from './cover.wire.js';
 import { createDetailsWire } from './details.wire.js';
 import { createJump } from '../review/jump.js';
 import { createLiveCoverWire } from './live-cover.wire.js';
+import { createShapesWire } from './shapes.wire.js';
 import { cancelLine, holdFor, sendsNow } from './details.model.js';
 import { BG } from '../../strings/en.post-details.js';
 import { leaveGuard } from '../../../v2/core/leave-guard.js';
@@ -142,6 +143,7 @@ export async function mount(view, route) {
     wire.afterLoad();
     catchWire.afterLoad();
     liveWire.afterLoad();
+    shapesWire.afterLoad();
     fbWire.afterLoad();
     decideWire.afterLoad();
     slip.afterLoad(); // before the head: its post button is off while the slip has changes
@@ -159,6 +161,7 @@ export async function mount(view, route) {
   const fbWire = createFbCutWire({ ...asks, onAnswer: () => showWhere() });
   // ---- A new cover on a post that is live (live-cover.wire.js) ----
   const liveWire = createLiveCoverWire({ ...asks, pick: () => { set({ open: 'cover' }); drawPlan(); ($('#p-cover .cv') ?? $('[data-plan="cover"]'))?.focus(); } });
+  const shapesWire = createShapesWire({ id, api, $, here, state: () => st, allow, restore, signal: stop.signal }); // a square or wide copy, a file for him
   // A change ended, done or failed: once nothing is on its way, a sentence that said to wait for it goes.
   const settle = () => { if (!anyInFlight({ ...others(), ...decideWire.flags() })) decideWire.settled(); };
   const ended = (patch) => { set(patch); settle(); };
@@ -240,6 +243,7 @@ export async function mount(view, route) {
     if (t.dataset.pd) return decideWire.onClick(t);
     if (t.dataset.catch) return catchWire.onClick(t);
     if (t.dataset.live) return liveWire.onClick(t);
+    if (t.dataset.shape) return shapesWire.onClick(t);
     if (t.dataset.fbok) { set({ open: 'where' }); return fbWire.onClick(t); } // the row stays open: he reads there what came of it
     if (t.dataset.seek) return playFrom(Number(t.dataset.seek));
     if (t.dataset.play) return jump.play(Number(t.dataset.play));
@@ -451,5 +455,5 @@ export async function mount(view, route) {
     });
   }
   start();
-  return () => { alive = false; jump.forget(); writer.flush(); coverMaker.stop(); decideWire.stop(); slip.stop(); stop.abort(); };
+  return () => { alive = false; jump.forget(); shapesWire.stop(); writer.flush(); coverMaker.stop(); decideWire.stop(); slip.stop(); stop.abort(); };
 }

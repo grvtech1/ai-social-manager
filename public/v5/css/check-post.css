@@ -33,3 +33,20 @@
 .live-ask > div { flex: 1 1 220px; display: grid; gap: 6px; justify-items: start; min-width: 0; }
 .live-pic { width: auto; max-width: 132px; max-height: 210px; border: 5px solid #fff; box-shadow: var(--sh); background: var(--well); }
 .live-ask .tlink { min-height: 44px; font-weight: 700; }
+
+/* "A square or wide copy" (features/post/shapes.view.js): one folded line under the decisions; a row for each shape, with its files once they are there. */
+.shapes { padding: 4px 18px; margin-top: 14px; }
+.shapes[hidden] { display: none; }
+.shapes[open] { padding-bottom: 14px; }
+.shapes summary { min-height: 44px; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; cursor: pointer; }
+.shapes summary::before { content: '+'; font-weight: 900; }
+.shapes[open] summary::before { content: '\2212'; }
+.shapes summary span, .shape-say { font-size: var(--fs-help); color: var(--ink2); }
+.shapes .d { font-size: var(--fs-help); color: var(--ink2); margin: 0 0 8px; }
+.shape-list { list-style: none; margin: 0; padding: 0; }
+.shape { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 14px; min-height: 52px; padding: 6px 0; border-top: 1.5px dashed var(--dash); font-size: var(--fs-help); color: var(--ink2); }
+.shape b { font-size: var(--fs-body); color: var(--ink); }
+.shape .btn { min-height: 44px; }
+.shape-say.bad { color: var(--warn-ink); font-weight: 700; margin-left: auto; }
+.shape-files { display: flex; flex-wrap: wrap; align-items: center; gap: 0 14px; }
+.shape-files .tlink { display: inline-flex; align-items: center; min-height: 44px; font-weight: 700; }

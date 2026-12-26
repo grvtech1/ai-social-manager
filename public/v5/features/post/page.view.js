@@ -6,6 +6,7 @@ import { STRINGS } from '../../strings/en.js';
 import { LOADING } from '../../strings/en.loading.js';
 import { PLAN } from '../../strings/en.post-plan.js';
 import { PLAN_ROWS } from './plan.model.js';
+import { partHead } from './shapes.view.js';
 
 const P = STRINGS.post;
 const say = (id) => html`<p class="say" id="${id}" role="status" aria-live="polite" tabindex="-1"></p>`;
@@ -24,6 +25,7 @@ ${row('when', 'p-when-box', html`<div id="p-when"></div>`)}
 ${row('cover', 'p-cover-box', html`<div id="p-cover"></div><div id="p-cover-opts"></div>`)}
 ${row('caption', 'p-edit', html`<div id="p-cap"></div>`)}
 <section class="bg" id="p-before" aria-labelledby="bg-h" hidden><div id="p-bg-body"></div>${say('p-bg-say')}</section>
+<details class="box shapes" id="p-shapes" hidden>${partHead()}<div id="p-shapes-body"></div>${say('p-shapes-say')}</details>
 </div></div><div id="p-go"></div><div id="p-decide"></div></div>`;
 
 /** retry = the video could not be read, and reading it again may work. */
