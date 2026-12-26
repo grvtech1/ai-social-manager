@@ -13,12 +13,16 @@ import { assertJobActive, jobSignal } from '../core/job-context.js';
 import { sourceFrame } from '../footage-fx/frames.js';
 import { frameReader, partWriter, stillPicture } from './footage-render-frames.js';
 
-const NEED_MB = 3000;
+// Free commit memory before the drawing browser is opened. Measured 26 Dec 2026 on a 14 s sample at 1080 x 1920 (page
+// close-up, two marker lines, two zooms, a whip), the browser processes read once a second: at most 788 MB committed.
+// About 500 MB more for the two FFmpeg processes that read and write its frames.
+const NEED_MB = 1300;
 const MEMORY_WAIT_MS = 3 * 60_000;
 const MEMORY_POLL_MS = 11_000; // freeCommitMb keeps its reading for 10 s
 const SOFTWARE_MOMENTS = 12;
 const ATTEMPTS = 2;
 const NOT_READY = 'A picture this effect needs is not ready.';
+export const LOW_MEMORY = 'The laptop had too little free memory for the effects. Close other programs and make the video again.';
 const STAMP_FONT = fileURLToPath(new URL('../../assets/fonts/Inter_800ExtraBold.ttf', import.meta.url));
 
 const plain = (reason, detail = reason) => Object.assign(new Error(detail), { reason });
@@ -41,12 +45,12 @@ async function memoryFree({ freeMb, memoryWaitMs, memoryPollMs, signal }) {
   }
 }
 
-/** What a part needs beside video: the page picture it names and the stamp's lettering. */
-async function extrasOf(part, files) {
+/** What a part needs beside video: the page picture it names, and the lettering of a stamp or a number tag. */
+export async function extrasOf(part, files) {
   const file = part.inputs.page ? files.pages?.[part.inputs.page.ref] : null;
   if (part.inputs.page && !file) throw plain(NOT_READY, 'no page picture');
   const sheet = file ? await stillPicture(file).catch(() => { throw plain(NOT_READY, 'the page picture cannot be read'); }) : null;
-  return { sheet, font: part.scene.stamps ? fs.readFileSync(STAMP_FONT) : null };
+  return { sheet, font: part.scene.stamps || part.scene.tags ? fs.readFileSync(STAMP_FONT) : null };
 }
 
 /** The video inputs of a part with their files, and the size they share. `files` goes by role: { presenter, joined, pages }. */
@@ -125,19 +129,24 @@ async function renderNow({ parts, files, dir, signal = jobSignal(), onProgress =
   let bench = null;
   const drop = async () => { const open = bench; bench = null; await open?.close(); };
 
+  let lowMemory = false; // waited for once: the parts after it are not tried
   const renderOne = async (part) => {
     const fail = (reason, detail, attempts) => {
       log(`effect ${part.id} is not drawn: ${detail}`, null, 'warn');
       return { failed: reason, attempts };
     };
+    if (lowMemory) return { failed: LOW_MEMORY, attempts: 0, lowMemory };
     for (let attempt = 1; ; attempt += 1) {
       stopIfAsked();
       try {
+        if (!bench && !(await memoryFree({ freeMb, memoryWaitMs, memoryPollMs, signal }))) {
+          lowMemory = true;
+          return { ...fail(LOW_MEMORY, 'memory stayed low', attempt - 1), lowMemory };
+        }
         const { inputs, size } = await inputsOf(part, files);
         const extras = await extrasOf(part, files);
         if (bench && (bench.size.width !== size.width || bench.size.height !== size.height)) await drop();
         if (!bench) {
-          if (!(await memoryFree({ freeMb, memoryWaitMs, memoryPollMs, signal }))) return fail('Not enough free memory on this computer for the effects.', 'memory stayed low', attempt - 1);
           bench = await openDrawing({ size, forceSoftware, launch });
         }
         return { ...(await drawFrames({ bench, part, inputs, ...extras, dir, attempt, signal, stopIfAsked, onProgress, beforeFrame })), attempts: attempt };

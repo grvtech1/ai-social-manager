@@ -7,7 +7,7 @@
 // the usual pickers, looks over the captured pages (privacy) and approves it; the approval renders
 // once his recording is there.
 import { addVersion, currentVersion } from './store.js';
-import { assertPlanSeen, planApproved, planHash } from './plan-approval.js';
+import { assertPlanSeen, planApproved, planHash, sceneMarks } from './plan-approval.js';
 import { setBroll, withDisclosures } from './presenter.js';
 import { editablePackage, saveAndRender, usesAiClips } from './presenter-actions.js';
 import { validatePackage } from './package-schema.js';
@@ -222,8 +222,8 @@ export function approveStoryboard(db, settings, contentId, { skipRender = false,
   const leaky = pkg.scenes.findIndex((s) => s.broll?.kind === 'motion' && privateDetail(JSON.stringify(s.broll.motion)));
   if (leaky >= 0) throw invalid(`Point ${leaky + 1}'s card shows a ${privateDetail(JSON.stringify(pkg.scenes[leaky].broll.motion))}: change it first`);
   recordDecision(db, contentId, 'storyboard.approve', { kinds: pkg.scenes.map(pointKind), changedByHim: pkg.storyboard.scenes.filter((s) => s.by === 'owner' || s.kind !== pointKind(pkg.scenes.find((x) => x.id === s.sceneId))).length });
-  const { waiting, ...kept } = pkg.storyboard; // a new approval forgets the run an older one waited for
-  const next = { ...pkg, storyboard: { ...kept, approvedAt: nowIso(), ...(pkg.fullAi ? { approvedHash: planHash(pkg) } : {}) } };
+  const { waiting, over, ...kept } = pkg.storyboard; // a new approval forgets the run an older one waited for, and that one ended
+  const next = { ...pkg, storyboard: { ...kept, approvedAt: nowIso(), ...(pkg.fullAi ? { approvedHash: planHash(pkg), approvedScenes: sceneMarks(pkg) } : {}) } };
   if (skipRender) {
     const v = addVersion(db, contentId, next, { createdBy: 'owner', note: 'Storyboard approved', actor: 'owner' });
     return { versionNo: v.version_no };

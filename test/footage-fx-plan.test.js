@@ -208,3 +208,10 @@ test('after a retake the old word numbers are not trusted: refused although they
   assert.deepEqual(parts, []);
   assert.deepEqual(notes.map((n) => [n.id, n.drawn, n.message]), [['fx1', false, PICK_AGAIN]]);
 });
+
+test('an effect on the very first word starts on the second frame, not before the video', () => {
+  for (const effect of [zoom, snap, push]) {
+    const part = only(plan([effect('fx', 0)]));
+    assert.equal(part.startFrame, 1, part.id);
+  }
+});

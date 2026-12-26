@@ -77,7 +77,8 @@ export function windowRequest(db, settings, contentId, { rev, from: hint, length
   const takes = rows.map((t) => ({ id: t.id, path: t.path, sha256: t.sha256, meta: t.meta_json }));
   const from = roundFrom(hint);
   const cards = insertDrawState({ db, settings, version: currentVersion(db, contentId), pkg, clip: null }) !== null;
-  const requestKey = sha256(canonicalJson({ v: WINDOW_PREVIEW_VERSION, from, length, pkg, takes, settings: keySettings(settings), ...(cards ? { cardsV: WINDOW_CARDS_VERSION } : {}), ...footageKey(settings, pkg) }));
+  // With word cuts: never the preview kept before the captions left cut words out. Without them the key is as it was.
+  const requestKey = sha256(canonicalJson({ v: WINDOW_PREVIEW_VERSION, from, length, pkg, takes, settings: keySettings(settings), ...(pkg.takePlan?.wordCuts?.length ? { cutWords: 1 } : {}), ...(cards ? { cardsV: WINDOW_CARDS_VERSION } : {}), ...footageKey(settings, pkg) }));
   return { pkg, takeRows, from, requestKey, cards };
 }
 

@@ -11,6 +11,8 @@ const WRITES = new Set(['none', 'failed', 'ready', 'changed', 'look', 'working']
 
 const count = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 const text = (value) => (typeof value === 'string' ? value.trim() : '');
+const DAY = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short' });
+const dayText = (at) => (Number.isNaN(Date.parse(at)) ? '' : DAY.format(new Date(at)));
 
 /** m:ss of a number of seconds. */
 export function clock(seconds) {
@@ -28,13 +30,14 @@ function kindWords(kind, presenter) {
 function sceneOf(point, presenter) {
   const approx = point.approx !== false;
   return Object.freeze({
-    n: point.n, id: point.sceneId, line: text(point.narration), kind: point.kind, kindText: kindWords(point.kind, presenter),
+    n: point.n, id: point.sceneId, role: point.role ?? null, motion: point.motion ?? null, line: text(point.narration), kind: point.kind, kindText: kindWords(point.kind, presenter),
     by: point.storyboard?.by ?? null, byText: PLAN.by[point.storyboard?.by] ?? null, why: text(point.storyboard?.why),
     words: Object.freeze((Array.isArray(point.onScreen) ? point.onScreen : []).map(text).filter(Boolean)),
     show: point.show, showText: PLAN.show[point.show] ?? PLAN.show.face,
     start: point.start, startText: clock(point.start), seconds: point.seconds, approx, secondsText: timeText(point.seconds, approx),
     flags: Object.freeze((point.flags ?? []).map((f) => Object.freeze({ id: f.id, text: PLAN.flag[f.id] ?? PLAN.flag.other }))),
-    page: point.page ? Object.freeze({ assetId: point.page.assetId, name: point.page.name, url: point.page.url, looked: Boolean(point.page.privacyChecked) }) : null,
+    recordingId: point.recordingId ?? null,
+    page: point.page ? Object.freeze({ assetId: point.page.assetId, name: point.page.name, url: point.page.url, looked: Boolean(point.page.privacyChecked), marks: point.page.marks ?? [], stamps: point.page.stamps ?? [], typing: point.page.typing ?? null, click: point.page.click ?? null, spec: point.page.spec ?? null }) : null,
   });
 }
 
@@ -71,7 +74,6 @@ function stateOf(answer, scenes) {
   if (video.finished) return 'finished';
   if (['queued', 'running'].includes(job?.status)) return 'making';
   if (!sb) return job?.status === 'failed' ? 'failed' : 'none';
-  if (job?.status === 'failed' && Date.parse(job.at) > Date.parse(sb.madeAt)) return 'failed';
   if (plan?.approved) return 'approved';
   if (video.locked) return 'locked';
   if (video.working) return 'working';
@@ -80,29 +82,68 @@ function stateOf(answer, scenes) {
 }
 
 /** { label, on, why, go }: the one main button. `go: 'make'` = the button opens Make. Off buttons say why. */
-function buttonOf(state, readOnly, note, blocked) {
+function buttonOf(state, readOnly, note, blocked, working) {
   if (readOnly && WRITES.has(state)) return Object.freeze({ label: PLAN.button.phone, on: false, why: PLAN.note.phone, go: null });
   const off = (label, why) => Object.freeze({ label, on: false, why, go: null });
+  const make = (label, why) => (working ? off(label, note) : Object.freeze({ label, on: true, why, go: null }));
   switch (state) {
-    case 'none': return Object.freeze({ label: PLAN.button.none, on: true, why: '', go: null });
+    case 'none': return make(PLAN.button.none, '');
     case 'making': return off(PLAN.button.making, PLAN.note.making);
-    case 'failed': return Object.freeze({ label: PLAN.button.failed, on: true, why: note, go: null });
+    case 'failed': return make(PLAN.button.failed, note);
     case 'approved': return Object.freeze({ label: PLAN.button.approved, on: true, why: '', go: 'make' });
     case 'look': return off(PLAN.button.look, PLAN.note.look);
-    case 'working': return off(PLAN.button.approve, PLAN.note.working);
+    case 'working': return off(PLAN.button.approve, note);
     case 'locked': case 'finished': return off(PLAN.button.approve, note);
     default: return blocked ? off(PLAN.button.approve, blocked) : Object.freeze({ label: PLAN.button.approve, on: true, why: '', go: null });
   }
 }
 
-/** What is said about the state, above the scenes. */
+/** "2", "2 and 4", "1, 2 and 4". */
+export const listOf = (numbers) => (numbers.length > 1 ? `${numbers.slice(0, -1).join(', ')} and ${numbers.at(-1)}` : String(numbers[0] ?? ''));
+
+/** "Scene 3 changed. Look again.": what is no longer as he approved it, as far as the laptop remembers. */
+export function changedWords(changed) {
+  const { scenes = [], removed = 0, moved = false } = changed ?? {};
+  const list = listOf(scenes);
+  const parts = [
+    scenes.length ? fmt(scenes.length === 1 ? PLAN.changedScene : PLAN.changedScenes, { n: list }) : '',
+    removed ? PLAN.changedOut : '',
+    moved ? PLAN.changedOrder : '',
+  ].filter(Boolean);
+  return parts.length ? `${parts.join(' ')} ${PLAN.lookAgain}` : PLAN.note.changed;
+}
+
+const sentence = (words) => (words && !/[.!?]$/.test(words) ? `${words}.` : words);
+
+/** What is said about the state, above the scenes. `video.reason`: the laptop's own words on why the video stopped or waits. */
 function noteOf(state, answer, summary) {
-  if (state === 'locked') return fmt(PLAN.note.locked, { state: answer.video.locked });
+  const video = answer.video ?? {};
+  const reason = sentence(text(video.reason));
+  if (state === 'locked') return fmt(PLAN.note.locked, { state: video.locked });
   if (state === 'failed') return text(answer.job?.error) || PLAN.note.failed;
+  if (state === 'working' || (video.working && (state === 'none'))) return text(answer.plan?.blocked) || PLAN.note.working;
+  if (state === 'approved') return [PLAN.note.approved, reason || (video.working ? PLAN.note.running : '')].filter(Boolean).join(' ');
   if (answer.plan?.failed && (state === 'ready' || state === 'changed')) return PLAN.note.runFailed[answer.plan.failed] ?? PLAN.note.changed;
-  if (state === 'changed') return PLAN.note.changed;
+  if (state === 'changed') return [changedWords(answer.plan?.changed), reason].filter(Boolean).join(' ');
+  if (state === 'ready' && reason) return reason;
   return PLAN.note[state] ?? summary;
 }
+
+/** A new plan that could not be made, said over the plan he still has. */
+function warnOf({ job, storyboard: sb }) {
+  if (!sb || job?.status !== 'failed' || !(Date.parse(job.at) > Date.parse(sb.madeAt))) return '';
+  const why = text(job.error).replace(/\.$/, '');
+  return why ? fmt(PLAN.again.failedWhy, { why }) : PLAN.again.failed;
+}
+
+/** The line about the last press, kept only while the plan stays in the state and version it was said about. */
+export const keptSaid = (said, before, after) => (!before || (before.state === after.state && before.versionId === after.versionId) ? said : null);
+
+/** Typed words belong to the card they were typed over (`#card`): when that card changes, or the scene goes, they go too. */
+export const liveDrafts = (drafts, model) => Object.fromEntries(Object.entries(drafts ?? {}).filter(([id, draft]) => {
+  const scene = model.scenes.find((s) => s.id === id);
+  return Boolean(draft && scene) && draft['#card'] === JSON.stringify(scene.motion ?? null);
+}));
 
 /**
  * Everything the screen needs from the storyboard answer: { state, versionId, readOnly, note, summary, scenes, first, button, start,
@@ -117,14 +158,22 @@ export function planOf(answer) {
   const look = toLook === 0 ? PLAN.summary.toLook.none : toLook === 1 ? PLAN.summary.toLook.one : fmt(PLAN.summary.toLook.many, { n: toLook });
   const summary = scenes.length ? fmt(PLAN.summary.ready, { count: count(scenes.length, PLAN.scene, PLAN.scenes), time: timeText(answer.plan?.totalSeconds, answer.plan?.approx !== false), look }) : '';
   const note = noteOf(state, answer, summary);
-  const button = buttonOf(state, readOnly, note, text(answer.plan?.blocked));
+  const button = buttonOf(state, readOnly, note, text(answer.plan?.blocked), Boolean(answer.video?.working));
   const start = startLine(answer.plan?.afterApprove);
-  const toolsOn = OPEN.has(state) && !readOnly;
+  // A scene can change while the plan waits and after his OK (that takes the OK back); never while the video is being made.
+  const video = answer.video ?? {};
+  const notAi = video.aiVoice === false;
+  const toolsOn = (OPEN.has(state) || state === 'approved') && !readOnly && !video.working && !video.locked && !notAi;
   return Object.freeze({
-    state, versionId: answer.versionId ?? null, readOnly, note, summary: state === 'none' ? '' : summary, scenes,
+    approvedOn: state === 'approved' ? dayText(answer.storyboard?.approvedAt) : '',
+    state, versionId: answer.versionId ?? null, readOnly, note, warn: warnOf(answer), summary: state === 'none' ? '' : summary, scenes,
     first: state === 'none' ? null : firstOf(answer, scenes), button, start,
     ask: button.on && !button.go && OPEN.has(state) ? askOf(start) : null,
-    tools: Object.freeze({ on: toolsOn, why: toolsOn ? '' : PLAN.tools.off }),
+    tools: Object.freeze({ on: toolsOn, why: toolsOn ? '' : notAi ? PLAN.tools.notAi : readOnly ? PLAN.note.phone : PLAN.tools.off }),
+    presenter,
+    recordings: Object.freeze((answer.recordings ?? []).map((r) => Object.freeze({ assetId: r.assetId, name: text(r.name) }))),
+    ownPicks: scenes.filter((s) => s.by === 'owner').length,
+    ownScenes: Object.freeze(scenes.filter((s) => s.by === 'owner').map((s) => s.n)),
     pagesToLook: Object.freeze(scenes.filter((s) => s.page && !s.page.looked).map((s) => Object.freeze({ n: s.n, ...s.page }))),
   });
 }
@@ -155,8 +204,8 @@ export function approveOutcome(answer) {
   return make('ok', PLAN.done.plain, 'make');
 }
 
-/** What a refused approve means: 409 = the plan changed while he looked (read it again, never send it again by itself); else the server's words. */
+/** What a refused approve means: an older plan = it changed while he looked (read it again, never send it again by itself); else the server's words. */
 export function approveError(err) {
-  const changed = err?.status === 409 && err?.code !== 'run_going'; // a run that goes is told in its own words
+  const changed = err?.code === 'plan_outdated'; // every other refusal is told in the laptop's own words
   return Object.freeze({ tone: 'attention', text: changed ? PLAN.outdated : [text(err?.message) || PLAN.error.generic, text(err?.hint)].filter(Boolean).join(' '), reload: changed });
 }

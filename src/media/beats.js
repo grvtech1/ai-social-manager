@@ -231,7 +231,7 @@ function beatBody(beat, { w, h, colors, shown = null, stack = [], fresh = 1 }) {
       return `<g opacity="${newest ? fresh.toFixed(2) : 1}"><circle cx="${ccx}" cy="${ccy}" r="${r}" fill="${colors.success}"/><path d="${tick}" fill="none" stroke="#06281c" stroke-width="${Math.max(4, size * 0.09)}" stroke-linecap="round" stroke-linejoin="round"/>`
         + `<text x="${ccx - r + size * 1.05}" y="${ccy + size * 0.36}" font-family="Inter" font-weight="800" font-size="${size}" fill="#ffffff" stroke="#000" stroke-width="${Math.round(size * 0.07)}" stroke-linejoin="round" paint-order="stroke">${esc(t)}</text></g>`;
     }).join('');
-    return { svg, width: 0, height: 0 }; // sized to fit above, and it does not bounce
+    return { svg, width: 0, height: 0, ink: items.length * rowH }; // sized to fit above, and it does not bounce
   }
   if (beat.kind === 'warn') {
     const fit = fitText(upper(beat.text), { maxSize: 96, minSize: 48, weight: 800, maxWidth: maxWidth - 80, maxLines: 2 });
@@ -256,10 +256,20 @@ function beatBody(beat, { w, h, colors, shown = null, stack = [], fresh = 1 }) {
   return { svg, width: Math.max(...fit.lines.map((l) => measure(l, fit.size, 800))) + fit.size * 0.07, height: blockH + 26 };
 }
 
+/** How much a beat of this size is made smaller so the top of its bounce fits the w×h zone. */
+const roomIn = ({ width, height }, w, h) => Math.min(1, (w - 2 * POP_MARGIN.x) / (width * POP_PEAK), (h - 2 * POP_MARGIN.y) / (height * POP_PEAK));
+
+/** How far down a beat's text reaches in its w×h zone (px from the zone's top), at the top of its bounce. */
+export function beatBottom(beat, { w, h, colors, stack = [] }) {
+  const body = beatBody(beat, { w, h, colors, stack });
+  const reach = ((body.ink ?? body.height) * roomIn(body, w, h) * POP_PEAK) / 2;
+  return Math.min(h, Math.round(h / 2 + reach + POP_MARGIN.y));
+}
+
 /** One frame of a beat as a w×h SVG: scaled around the centre for the pop-in, and made smaller when the top of the bounce would not fit. */
 export function beatSvg(beat, { w, h, colors, scale = 1, shown = null, stack = [], fresh = 1 }) {
   const { svg, width, height } = beatBody(beat, { w, h, colors, shown, stack, fresh });
-  const room = Math.min(1, (w - 2 * POP_MARGIN.x) / (width * POP_PEAK), (h - 2 * POP_MARGIN.y) / (height * POP_PEAK));
+  const room = roomIn({ width, height }, w, h);
   const s = (scale * room).toFixed(3);
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><defs>${SHADOW}</defs>`
     + `<g filter="url(#ds)" transform="translate(${w / 2} ${h / 2}) scale(${s}) translate(${-w / 2} ${-h / 2})">${svg}</g></svg>`;

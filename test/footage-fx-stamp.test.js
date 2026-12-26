@@ -150,3 +150,17 @@ test('with little room over his head the slip is smaller, never on his hair and 
   assert.ok(tight.box.h / 1.55 >= 60, `text of ${Math.round(tight.box.h / 1.55)} px`);
   assert.ok(reach(tight).y + reach(tight).h <= 0.4 * 1920 - 330);
 });
+
+test('it keeps off a pop-up while the pop-up is up, and not before or after', () => {
+  const alone = only(plan()).scene.stamps[0].box;
+  // over the left end of where it would land: room is left to its right
+  const popup = (startFrame, frames) => ({ name: 'popups', x: 0, y: alone.y - 20, w: alone.x + 40, h: alone.h + 40, startFrame, frames });
+  const during = only(plan(undefined, { zones: [popup(60, 90)] })).scene.stamps[0].box;
+  assert.ok(apart(during, popup(60, 90)), `still under the pop-up: ${JSON.stringify(during)}`);
+  for (const zone of [popup(0, 60), popup(300, 90)]) assert.deepEqual(only(plan(undefined, { zones: [zone] })).scene.stamps[0].box, alone);
+});
+
+test('with no place left beside the pop-ups it is left out and says why', () => {
+  const all = { name: 'popups', x: 0, y: 0, w: 1080, h: 1920, startFrame: 0, frames: 450 };
+  assert.match(plan(undefined, { zones: [all] }).notes[0].message, /no free place.*pop-up/);
+});

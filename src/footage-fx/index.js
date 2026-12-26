@@ -29,7 +29,7 @@
 //     notes }              sentences about this part
 //   A part with a page close-up also has inputs.page { role: 'page', ref, box } (the passage): not a video. The host
 //   loads that picture and hands it to load(part, { page }); frames the page covers need no other picture.
-//   A part with scene.stamps needs the bytes of assets/fonts/Inter_800ExtraBold.ttf: load(part, { font }).
+//   A part with scene.stamps or scene.tags needs the bytes of assets/fonts/Inter_800ExtraBold.ttf: load(part, { font }).
 //
 // Worked example. clip { frames: 450, cuts: [300] }, one Zoom in on a word from 3.0 s to 3.2 s and one Whip on a word at
 // 9.9 s (test/footage-fx-plan.test.js holds it) gives these two parts (scenes left out):

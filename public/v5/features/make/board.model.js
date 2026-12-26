@@ -99,6 +99,8 @@ function cardOf(state, line) {
     card: isCard,
     watch: shot?.pick?.url ?? (kind === 'ready' && line.look === '3d' ? shot?.movieUrl ?? null : null), // the 3D preview, or the clip he chose for the line (kept even when the reader does not accept it): a video to open, never a picture
     watchPick: Boolean(shot?.pick),
+    // A drawing he chose with no still of its own shows the style's sample picture: it says so.
+    sample: Boolean(shot?.pick) && line.frame.kind === 'sample' && !(kind === 'ready' && shot?.previewUrl),
     cardText: line.frame.text || line.text,
     progress: kind === 'making' ? shot?.progress ?? null : null,
     atText: timeText(line.start, line.timeApprox),

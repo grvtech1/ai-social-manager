@@ -159,6 +159,10 @@ export const storyboardSchema = z.object({
   approvedAt: z.string().max(40).nullable(),
   // The plan the approval covered (src/content/plan-approval.js); absent on an approval from before it existed.
   approvedHash: z.string().max(64).optional(),
+  // The plan changed after that approval: it stays over, also when a later edit gives the same plan again.
+  over: z.boolean().optional(),
+  // Each scene as it was approved, so a later change can be named ("Scene 3 changed").
+  approvedScenes: z.array(z.object({ id: z.string().max(40), hash: z.string().max(64) })).max(20).optional(),
   // The run his approval waits for (a voice or AI clips run) and whether it failed: src/content/approval-step.js. Not part of what he approved.
   waiting: z.object({ kind: z.enum(['voice', 'clips']), runId: z.string().max(60), failed: z.boolean().optional() }).optional(),
   scenes: z.array(z.object({

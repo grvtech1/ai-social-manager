@@ -6,7 +6,7 @@ import { platformRows, togglePlatform, keepOff, offKeys, mainAction, doneText, w
 import { fromDetail, headLine } from './post.data.js';
 import { homeDayNote, pickedFromHome } from './from-home.model.js';
 import { postingDone, settled } from './states.model.js';
-import { captionsOf, withCaption, captionChanged, changeStep } from './caption.model.js';
+import { captionsOf, withCaption, captionChanged, changeStep, joinCaption, orphanTags } from './caption.model.js';
 import { restoreDrafts, bringBack, forgetPlatform, forgetAll, heldFields } from './caption-drafts.js';
 import { createDrafts, browserStorage } from '../../core/drafts.js';
 import { createDraftWriter } from '../../core/draft-writer.js';
@@ -28,6 +28,10 @@ import { anyInFlight, mayPress } from './post.gate.js';
 import { createCatchUpWire } from './catch-up.wire.js';
 import { createFbCutWire } from './fb-cut.wire.js';
 import { createCoverWire } from './cover.wire.js';
+import { createDetailsWire } from './details.wire.js';
+import { cancelLine, holdFor, sendsNow } from './details.model.js';
+import { BG } from '../../strings/en.post-details.js';
+import { leaveGuard } from '../../../v2/core/leave-guard.js';
 import { createWriteGuard, lostReply } from '../../core/write-guard.js';
 import { WRITE } from '../../strings/en.write.js';
 import { focusInPlace } from '../../core/focus-in-place.js';
@@ -70,7 +74,7 @@ export async function mount(view, route) {
 
   // ---- drawing ----
   const changed = () => EDITABLE.some((k) => captionChanged(st.data.pkg, k, st.typed[k])); // any tab typed but not saved
-  const action = () => mainAction({ rows: st.rows, choice: st.choice, slot: st.data.slot, picked: st.picked, tz: st.data.tz, now: Date.now(), approvalId: st.data.approvalId, captionDirty: changed(), noOk: reasonNoOk(st.raw?.detail), trial: trialPick(st.raw?.accounts ?? null, st.trial) });
+  const action = () => holdFor(mainAction({ rows: st.rows, choice: st.choice, slot: st.data.slot, picked: st.picked, tz: st.data.tz, now: Date.now(), approvalId: st.data.approvalId, captionDirty: changed(), noOk: reasonNoOk(st.raw?.detail), trial: trialPick(st.raw?.accounts ?? null, st.trial) }), slip.dirty());
   const done = () => postingDone(st.rows, st.data.states, st.data.closed);
   const chosen = () => ({ rows: st.rows, choice: st.choice, slot: st.data.slot, picked: st.picked, tz: st.data.tz, now: Date.now(), trial: trialPick(st.raw?.accounts ?? null, st.trial), rules: st.data.rules, localTz: Intl.DateTimeFormat().resolvedOptions().timeZone });
   const promise = () => ({ line: goLine(chosen()), notes: goNotes(chosen()) }); // the sentence and its notes, as true at this moment
@@ -123,7 +127,7 @@ export async function mount(view, route) {
     const undo = $('#p-cap .ft [data-cap="cancel"]');
     if (undo) undo.disabled = !changed() || capLocked();
   };
-  const drawCaption = () => { $('#p-cap').innerHTML = String(captionView({ tab: st.tab, fields: st.typed, step: st.capStep, dirty: dirty(), changed: changed(), busy: st.capBusy, error: st.capError, lang: st.data.lang, notice: st.notice })); syncCapButtons(); drawPlan(); };
+  const drawCaption = () => { $('#p-cap').innerHTML = String(captionView({ tab: st.tab, fields: st.typed, step: st.capStep, dirty: dirty(), changed: changed(), busy: st.capBusy, error: st.capError, lang: st.data.lang, notice: st.notice, waiting: cancelLine(st.raw?.detail?.posts), orphans: orphanTags(st.data.pkg, st.typed.instagram) })); syncCapButtons(); drawPlan(); };
   const drawAll = () => {
     root.className = PAGE_CLASS; // read: the loading sentence goes, the page is shown
     $('#p-load').innerHTML = '';
@@ -133,14 +137,15 @@ export async function mount(view, route) {
     catchWire.afterLoad();
     fbWire.afterLoad();
     decideWire.afterLoad();
+    slip.afterLoad(); // before the head: its post button is off while the slip has changes
     drawHead(); drawPlats(); drawWhen(); drawCover(); drawCaption();
   };
 
   // ---- After Post: Change time, Try again, I posted it myself, Not on my account, Cancel this post, Export (after-post.flow.js) ----
   const wire = createAfterWire({ id, api, $, here, state: () => st, load: () => load(), ended: () => settle(), offered: () => catchWire.offered() }); // after-post.wire.js: the flow, its drawing and its focus
   // ---- This video: Approve, Reject, Cancel video (decide.wire.js). One request at a time on the whole screen (post.gate.js) ----
-  const others = () => ({ publish: st.busy, caption: st.capBusy, cover: st.coverBusy, afterPost: wire.flow.state().busy, catchUp: catchWire.busy(), fbCut: fbWire.busy() });
-  const decideWire = createDecideWire({ id, api, $, here, state: () => st, load: () => load(), blocked: () => anyInFlight(others()), captionDirty: () => changed() });
+  const others = () => ({ publish: st.busy, caption: st.capBusy, cover: st.coverBusy, afterPost: wire.flow.state().busy, catchUp: catchWire.busy(), fbCut: fbWire.busy(), slip: slip.busy() });
+  const decideWire = createDecideWire({ id, api, $, here, state: () => st, load: () => load(), blocked: () => anyInFlight(others()), captionDirty: () => changed(), unsaved: () => (slip.dirty() ? BG.holdPost : '') });
   // ---- Post it now (a missed post) and the Facebook cut's OK: a question first, one request at a time with the rest ----
   const asks = { id, api, $, here, state: () => st, load: () => load(), blocked: () => anyInFlight({ ...others(), ...decideWire.flags() }), ended: () => settle() };
   const catchWire = createCatchUpWire({ ...asks, onOffers: () => wire.offersChanged() });
@@ -159,6 +164,12 @@ export async function mount(view, route) {
     video.focus();
     video.play()?.catch?.(() => {}); // a refused play leaves it paused at that moment
   }
+
+  // ---- Before it goes out: the slip under the caption (details.wire.js) ----
+  const slip = createDetailsWire({
+    id, view, calls, $, here, state: () => st, set, load: () => load(), may, allow, ended, why, register: leaveGuard.set, signal: stop.signal,
+    captionDirty: () => changed(), took: (pkg) => { set({ typed: captionsOf(pkg) }); drawCaption(); }, changed: () => { if (!slip.dirty()) unsayHeld(); drawHead(); },
+  });
 
   // ---- data ----
   /** { coverPick, canWrite } from the one ai-picks request: the phone (false) gets no Undo; unknown (null) keeps the cover's own clear Undo. */
@@ -194,12 +205,20 @@ export async function mount(view, route) {
     timers: { set: (fn, ms) => setTimeout(fn, ms), clear: (id) => clearTimeout(id), now: () => Date.now() },
   });
 
+  const sayHeld = (selector) => { const line = $(selector); if (line) { line.className = 'say bad'; line.textContent = BG.holdPost; } };
+  /** Saved or undone: the "save or undo first" lines go. */
+  const unsayHeld = () => ['#p-after-say', '#p-catch-say'].forEach((selector) => { const line = $(selector); if (line?.textContent === BG.holdPost) line.textContent = ''; });
+
   // ---- Where ----
   view.addEventListener('click', (ev) => {
     const t = ev.target.closest('button');
     if (t && t.dataset.reload !== undefined) return start();
     if (!t || t.disabled || !st.data) return;
     if (!t.dataset.catch) catchWire.leave(); // any other press drops the open "Post it now" question first
+    // What the slip shows is not what would go out now: "Post it now" and "Try again" wait for Save or Undo, and say so beside the button.
+    if ((t.dataset.catch || t.dataset.after) && slip.dirty() && sendsNow({ catchKind: t.dataset.catch, afterKind: t.dataset.after, open: wire.flow.state().action?.kind })) {
+      return sayHeld(t.dataset.catch ? '#p-catch-say' : '#p-after-say');
+    }
     if (t.dataset.after) return may(t.dataset.after === 'no' ? 'afterKeep' : 'after') ? wire.onClick(t) : undefined;
     if (t.dataset.pd) return decideWire.onClick(t);
     if (t.dataset.catch) return catchWire.onClick(t);
@@ -315,7 +334,7 @@ export async function mount(view, route) {
     set({ typed: { ...st.typed, [key]: { ...st.typed[key], [name]: el.value } }, capStep: 'edit', capError: '', open: 'caption' });
     const fields = st.typed[key];
     writer.write(id, name, el.value, captionsOf(st.data.pkg)[key][name]); // kept after 500 ms of no typing
-    $('#cap-count').textContent = fmt(C.count, { n: [...(key === 'instagram' ? fields.caption : fields.title)].length, max: key === 'instagram' ? 2200 : 100 });
+    $('#cap-count').textContent = fmt(C.count, { n: [...(key === 'instagram' ? joinCaption(fields.caption, fields.hashtags) : fields.title)].length, max: key === 'instagram' ? 2200 : 100 });
     syncCapButtons();
     drawHead(); // an unsaved caption holds the main button (the head is outside the caption: the focus stays in the field)
   }, { signal: stop.signal });
@@ -324,10 +343,11 @@ export async function mount(view, route) {
   async function captionAction(kind) {
     if (capLocked() || !may(kind === 'cancel' ? 'captionCancel' : 'captionSave')) return; // no save while anything is on its way
     set({ open: 'caption' }); // the row stays open: he reads here what came of it
+    if (kind === 'add-tags') return addStoredTags();
     if (kind === 'cancel') { forgetAll(drafts, writer, id); set({ capStep: 'edit', capError: '', typed: captionsOf(st.data.pkg), notice: null }); drawCaption(); drawHead(); $(`[data-tab="${st.tab}"]`)?.focus(); return; }
     const checked = withCaption(st.data.pkg, st.tab, st.typed[st.tab]);
     if (checked.error) { set({ capError: checked.error }); drawCaption(); return; }
-    if (changeStep({ approved: Boolean(st.data.approvalId), confirmed: kind === 'confirm' }) === 'warn') {
+    if (changeStep({ approved: Boolean(st.data.believes.approvalId), confirmed: kind === 'confirm' }) === 'warn') {
       set({ capStep: 'warn' }); drawCaption(); focusInPlace($('#p-cap [data-hold="cap"]')); return; // the question, not a button: a second Enter does nothing
     }
     if (!allow('caption:' + st.tab)) return;
@@ -336,20 +356,22 @@ export async function mount(view, route) {
     set({ capStep: 'edit', capBusy: true }); drawCaption();
     let saved;
     try {
-      saved = await calls.savePackage(id, checked.pkg, st.data.versionId);
+      saved = await calls.savePackage(id, checked.pkg, st.data.versionId, undefined, st.data.believes);
     } catch (err) {
       if (!here()) return;
+      if (err?.code === 'approval_changed') { await askCaptionAgain(); return; }
       ended({ capBusy: false, capError: err?.code === 'version_stale' ? C.changedElsewhere : lostReply(err) ? WRITE.unknown : fmt(C.failed, { why: why(err) }) }); drawCaption();
       restore('[data-cap="save"]');
       return;
     }
     forgetPlatform(drafts, writer, id, savedTab, heldKept); // saved: the kept typing of these fields is no longer needed
+    set({ done: '', error: '' }); // "Scheduled for ..." is no longer so: a new version cancels the waiting posts
     try {
       await load();
     } catch {
       // Saved, but the fresh copy did not come: show the saved words as saved (no second version by accident) and no OK (a new version has none).
       if (!here()) return;
-      set({ data: Object.freeze({ ...st.data, pkg: checked.pkg, versionId: saved?.versionId ?? null, approvalId: null }), capError: C.savedNoRefresh });
+      set({ data: Object.freeze({ ...st.data, pkg: checked.pkg, versionId: saved?.versionId ?? null, approvalId: null, believes: Object.freeze({ approvalId: null, waitingPostIds: [] }) }), capError: C.savedNoRefresh });
       drawHead();
       return;
     } finally {
@@ -359,6 +381,29 @@ export async function mount(view, route) {
       }
     }
     if (here()) $('#p-cap .say').textContent = C.saved;
+  }
+
+  /** The OK or the waiting posts changed elsewhere: nothing was saved. The video is read again, his words stay and he is asked with what is true now. */
+  async function askCaptionAgain() {
+    const { typed, data } = st;
+    let read = true;
+    try { await load(); } catch { read = false; }
+    if (!here()) return;
+    const warn = read && Boolean(st.data.believes.approvalId);
+    ended({ capBusy: false, capStep: warn ? 'warn' : 'edit', capError: BG.changed, ...(st.data.versionId === data.versionId ? { typed } : {}) });
+    drawCaption(); drawHead();
+    if (warn) focusInPlace($('#p-cap [data-hold="cap"]'));
+    else restore('[data-cap="save"]');
+  }
+
+  /** "Add them": the stored tags that are not in the caption go into the Hashtags box. Only the box: Save caption posts them. */
+  function addStoredTags() {
+    const ig = st.typed.instagram;
+    const hashtags = [ig.hashtags, ...orphanTags(st.data.pkg, ig)].filter(Boolean).join(' ');
+    set({ typed: { ...st.typed, instagram: { ...ig, hashtags } }, capStep: 'edit', capError: '' });
+    writer.write(id, 'hashtags', hashtags, captionsOf(st.data.pkg).instagram.hashtags);
+    drawCaption(); drawHead();
+    $('#cap-tags')?.focus();
   }
 
   /** The notice's two buttons: put the saved words back for good, or bring back the typing that waited because the saved words changed. */
@@ -384,5 +429,5 @@ export async function mount(view, route) {
     });
   }
   start();
-  return () => { alive = false; writer.flush(); coverMaker.stop(); decideWire.stop(); stop.abort(); };
+  return () => { alive = false; writer.flush(); coverMaker.stop(); decideWire.stop(); slip.stop(); stop.abort(); };
 }

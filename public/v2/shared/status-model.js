@@ -79,6 +79,7 @@ export function toVideo(item, { posts = [], jobs = [], learned = false } = {}) {
     editable: item.editable === true, // the v5 Edit screen can open it (GET /api/content, src/web/content-list.js)
     fromRecording: item.fromRecording === true, // it starts from his recording, not from a script (the v5 Home links it to Edit, not Make)
     cloudRender: ['queued', 'running'].includes(item.cloudRender) ? item.cloudRender : null, // a cloud batch is making it: its jobs do not name the video
+    planWaits: item.planWaits === true, // its picture plan waits for his OK (GET /api/content)
     posts: freezeAll(currentPosts(posts, versionId)),
     jobs: freezeAll(jobs.map(toJob).filter((j) => ACTIVE_JOB.has(j.status))),
     learned: Boolean(learned),

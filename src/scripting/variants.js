@@ -108,7 +108,8 @@ export function withRewrittenScene(pkg, idx, data) {
 export function applySceneRewrite(db, contentId, next, { createdBy, note }) {
   assertNotFinished(db, contentId);
   const v = addVersion(db, contentId, next, { createdBy, note, actor: 'owner' });
-  if (!holdForPlan(db, contentId, next)) enqueue(db, { type: 'content.render', payload: { contentId, chain: true }, idempotencyKey: `render:${v.id}`, maxAttempts: 2 });
+  // The saved package, not `next`: saving is where an old approval ends.
+  if (!holdForPlan(db, contentId, currentVersion(db, contentId).package)) enqueue(db, { type: 'content.render', payload: { contentId, chain: true }, idempotencyKey: `render:${v.id}`, maxAttempts: 2 });
   return v;
 }
 

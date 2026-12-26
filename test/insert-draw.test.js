@@ -2,6 +2,7 @@
 // nothing to draw, a render's settings and fingerprints are exactly what they were before (the golden file was recorded
 // from the code before the switch existed). A card is drawn only for a version that is not approved or scheduled
 // (cardsAllowed). Heavy checks (a real render, the decoded frames) are the trace: test/editor-insert-trace.test.js.
+// The recorded fingerprints were taken again on 26 Dec: the scenario says "about 3.5", and such a number no longer counts up (fingerprintFixes, pops).
 import './helpers.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';

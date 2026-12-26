@@ -3,7 +3,7 @@
 // starts. Pure: the caller reads the database (the voice, the AI clip choices, what the video waits for) and passes it in.
 import { hookChecksFor } from '../qc/hook.js';
 import { productionNotes } from '../scripting/production-notes.js';
-import { planApproved } from './plan-approval.js';
+import { changedSince, planApproved } from './plan-approval.js';
 
 export const SHORT_SCENE_SECONDS = 1.5;
 const PACE = 2.6; // words a second when the setting is missing (the same as production-notes.js)
@@ -77,6 +77,7 @@ export function planView({ pkg, versionId, voice = null, wordsPerSecond = PACE, 
     versionId,
     approved,
     outdated: Boolean(pkg.storyboard?.approvedAt) && !approved,
+    changed: changedSince(pkg),
     totalSeconds: last ? round2(last.start + last.seconds) : 0,
     approx: times.some((t) => t.approx),
     scenes: pkg.scenes.map((s, i) => ({ sceneId: s.id, ...times[i], flags: flags[i] })),

@@ -14,6 +14,9 @@ import { renderFingerprints } from '../src/media/render.js';
 import { INTERMEDIATE } from '../src/media/render-files.js';
 import { busyOf, changesOfPicture, drawFootage, faceOf, footageFingerprint, footageNotes, footageSoundTimes, footageState, planOn, printedOn, shownOverlays } from '../src/media/footage-effects.js';
 import { ON_PAGE, WORDS, anchor, whip, zoom } from './footage-fx-helpers.js';
+import { SPRING_OVERSHOOT } from '../src/footage-fx/core/motions.js';
+import { hitSound } from '../src/media/audio-mix.js';
+import { beatBottom } from '../src/media/beats.js';
 
 const ZOOM = { id: 'fx1', effect: 'zoom', v: 1, anchor: { sceneId: 's1', takeId: 'ast_take_a', firstWord: 1, lastWord: 1, from: 0.5, to: 0.9, heard: 'word', lead: 0, lag: 0 }, params: { size: 'medium' }, by: 'owner' };
 const switched = (settings, on) => ({ ...settings, production: { ...settings.production, footageEffects: on } });
@@ -94,7 +97,7 @@ test('a part that could not be drawn leaves plain footage, says why on each of i
   assert.deepEqual(both.under, [{ file: 'fx1.mp4', startFrame: 30, frames: 10 }]);
   assert.deepEqual(both.over, [{ file: 'fx4.mp4', startFrame: 150, frames: 10 }]);
   assert.equal(both.failed, true);
-  assert.deepEqual(footageSoundTimes(both), { whooshes: [5.2], hits: [1.2] }, 'no sound for what is not drawn');
+  assert.deepEqual(footageSoundTimes(both), { whooshes: [5.2], softHits: [{ level: 1, times: [1.2] }] }, 'no sound for what is not drawn');
   const pkg = { editSettings: { effects: [{ id: 'fx2', effect: 'snap' }, { id: 'fx3', effect: 'zoom' }] } };
   const warned = [];
   const notes = footageNotes(both, pkg, (m) => warned.push(m));
@@ -168,7 +171,7 @@ test('a zoom starts from his eyes, and from the top of his head when a pop-up st
 
 test('a stamp keeps off the measured boxes of him', () => {
   const stamp = { id: 'fx1', effect: 'stamp', v: 1, anchor: anchor(10), params: { size: 'medium', word: 'NO' }, by: 'owner' };
-  assert.equal(plan([stamp]).parts.length, 1);
+  assert.equal(plan([stamp], { shape: SHAPE }).parts.length, 1);
   const everywhere = plan([stamp], { shape: { headTop: 0.02, neck: 0.7, faceX: 0.5, head: { left: 0, right: 1, top: 0.02, bottom: 0.7 } } });
   assert.equal(everywhere.parts.length, 0);
   assert.match(everywhere.notes[0].message, /no free place/);
@@ -232,4 +235,75 @@ test('a close-up that could not be drawn leaves the card, and the whip onto it g
   assert.deepEqual([fine.cards, fine.changes], [['s1'], [86]]);
   assert.deepEqual(shownOverlays(overlays, fine), [overlays[0]]);
   assert.equal(shownOverlays(overlays, null), overlays);
+});
+
+test('two marker lines on one point take the page\'s two marked phrases, in the order he says them', () => {
+  const word = (text, x) => [text, x, 100, 40, 20, 0];
+  const meta = { css: { w: 900, h: 900 }, words: [word('Claude', 10), word('Haiku', 60), word('had', 110), word('selected', 160), word('webpages.', 210)], blocks: [[10, 100, 240, 20]] };
+  const scene = { id: 's1', broll: { kind: 'page', assetId: 'ast_page', page: { marks: [{ text: 'Claude Haiku' }, { text: 'selected webpages' }] } } };
+  const marker = (id, first) => ({ id, effect: 'marker', anchor: anchor(first) });
+  const pageOf = () => ({ width: 900, height: 900, meta });
+  const lefts = (effects) => printedOn(effects, { scenes: [scene] }, pageOf).effects.map((e) => e.box.words[0].x);
+  assert.deepEqual(lefts([marker('fx2', 30), marker('fx1', 12)]), [160, 10]);
+  assert.deepEqual(lefts([marker('fx1', 12)]), [10]);
+  assert.deepEqual(lefts([marker('fx1', 12), marker('fx2', 20), marker('fx3', 30)]), [10, 160, 160], 'one more line than marks: the last mark again');
+});
+
+test('a phrase that is on the page twice is taken where it was tapped on the still', () => {
+  const word = (text, y, block) => [text, 10, y, 40, 20, block];
+  // the same name stands in two paragraphs; the one that was tapped is the second
+  const meta = { css: { w: 900, h: 900 }, words: [word('Claude', 100, 0), word('Haiku', 130, 0), word('Claude', 300, 1), word('Haiku', 330, 1)], blocks: [[10, 100, 40, 50], [10, 300, 40, 50]] };
+  const scene = { id: 's1', broll: { kind: 'page', assetId: 'ast_page', page: { marks: [{ text: 'Claude Haiku', near: 2 }] } } };
+  const out = printedOn([pageEffect('fx1', { page: undefined, box: undefined }), { id: 'fx2', effect: 'marker', anchor: anchor(14) }], { scenes: [scene] }, () => ({ width: 900, height: 900, meta }));
+  const [page, marker] = out.effects;
+  assert.equal(page.box.passage.y, 300, 'the close-up shows the tapped paragraph');
+  assert.deepEqual(marker.box.words.map((b) => b.y), [300, 330]);
+});
+
+test('the sound of an effect is as loud as the effect says, and the app\'s own hit is unchanged', () => {
+  const state = { sounds: [{ cue: 'soft-hit', frame: 30, level: 0.5 }, { cue: 'soft-hit', frame: 90, level: 0.25 }, { cue: 'soft-hit', frame: 150, level: 0.5 }, { cue: 'whoosh', frame: 60, level: 1 }] };
+  assert.deepEqual(footageSoundTimes(state), { whooshes: [2], softHits: [{ level: 0.5, times: [1, 5] }, { level: 0.25, times: [3] }] });
+  assert.deepEqual(hitSound(), { name: 'hit.wav', filter: 'afade=t=in:d=0.002,lowpass=f=4000,volume=-11dB' });
+  assert.deepEqual(hitSound(0.5), { name: 'hit_50.wav', filter: 'afade=t=in:d=0.002,lowpass=f=4000,volume=-17dB' });
+});
+
+/** Where the highest point of his head stands on screen when the camera layer is closest (px of the 1920 high picture). */
+function hairAtClosest(layer, headTop) {
+  const spring = layer.rise.motion === 'springy' ? SPRING_OVERSHOOT * (layer.peak - 1) : 0;
+  const scale = layer.peak + spring + Math.max(0, layer.drift.perFrame) * (layer.fall.at - layer.drift.at);
+  const focus = layer.focus[1] * 1920;
+  return focus + scale * (headTop * 1920 - focus);
+}
+
+test('a zoom keeps a clear gap between his hair and the text of a pop-up above his head', () => {
+  const hair = SHAPE.head.top * 1920;
+  const near24 = (bottom) => ({ ...popUp, bottom });
+  for (const params of [['medium', {}], ['big', { feel: 'springy' }], ['medium', { focus: { x: 0.2, y: 0.8 } }]]) {
+    const [size, more] = params;
+    for (const bottom of [hair - 60, hair - 30, hair - 18, hair - 2]) {
+      const out = plan([zoom('fx1', 10, 10, size, more)], { shape: SHAPE, overlays: [near24(bottom)] });
+      const layer = out.parts[0].scene.camera[0];
+      assert.ok(layer.peak > 1.05, 'still a zoom');
+      assert.ok(hairAtClosest(layer, SHAPE.head.top) - bottom >= 24 - 1e-6, `${size} ${JSON.stringify(more)}: text ends at ${bottom}, hair at ${hairAtClosest(layer, SHAPE.head.top)}`);
+    }
+  }
+  // text well above him: the aim stays where it was
+  near(aim(plan([zoom('fx1', 10)], { shape: SHAPE, overlays: [near24(300)] })), [0.39, 0.28]);
+  near(aim(plan([zoom('fx1', 10, 10, 'medium', { focus: { x: 0.2, y: 0.8 } })], { shape: SHAPE, overlays: [near24(100)] })), [0.2, 0.8]);
+  // a zoom that is not on screen with the pop-up is left alone
+  near(aim(plan([zoom('fx1', 10)], { shape: SHAPE, overlays: [{ ...popUp, start: 8, end: 9, bottom: hair - 2 }] })), [0.39, 0.28 * 0.55 + 0.55 * 0.45]);
+  // text that reaches far into his hair cannot be cleared: the best there is, and Edit is told
+  const low = plan([zoom('fx1', 10)], { shape: SHAPE, overlays: [near24(hair + 200)] });
+  assert.equal(low.parts[0].scene.camera[0].focus[1], 0);
+  assert.match(low.notes.find((n) => n.id === 'fx1').message, /too low/);
+});
+
+test('a pop-up says how far down its text reaches, so a zoom can stay clear of it', () => {
+  const zone = { w: 936, h: 400, colors: { accent: '#4cc9f0', warning: '#ffb703', success: '#2dd4a7' } };
+  for (const beat of [{ kind: 'number', text: '2 mahine' }, { kind: 'keyword', text: 'jhoothi tips' }, { kind: 'warn', text: 'police' }]) {
+    const bottom = beatBottom(beat, zone);
+    assert.ok(bottom > zone.h / 2 && bottom <= zone.h, `${beat.kind}: ${bottom}`);
+  }
+  const item = { kind: 'check', text: 'one more' };
+  assert.ok(beatBottom(item, { ...zone, stack: ['first', 'second'] }) > beatBottom(item, zone));
 });
