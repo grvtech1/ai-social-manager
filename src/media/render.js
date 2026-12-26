@@ -39,6 +39,7 @@ import { keytermsFrom } from './asr-deepgram.js';
 import { savedTranscript } from './transcript.js';
 import { busyOf, drawFootage, footageFingerprint, composeOrWithout, drawOver, muxOrWithout, footageNotes, footageSoundTimes, footageState, hardEdges, planRenderFootage, shownOverlays, stampSpans, withoutCardSounds } from './footage-effects.js';
 import { measureHim } from './footage-face.js';
+import { himFor, WALL_SHOT } from './cutout/him.js';
 import { effectsOf } from '../content/edit-effects.js';
 import { applyTranscriptAligned } from '../cloud/align-hindi.js';
 import { alignScenes, mergePauses } from './sentence-timing.js';
@@ -1177,7 +1178,7 @@ export function previewPackage(pkg) {
  * reused, durationSeconds }.
  */
 export async function renderContent({ db, secrets, settings: given, contentId, jobId = null, log = () => {}, force = false, preview = false, sceneRange = null, packageHint = null, presenterOverride = null, footageSeams = {} }) {
-  // footageSeams, for the tests: { draw } in place of the drawing browser; { onCues(cues), onMux(args) } see what the
+  // footageSeams, for the tests: { draw } in place of the drawing browser; { matte: { cut, read } } in place of the model; { onCues(cues), onMux(args) } see what the
   // captions and the last pass are given.
   const isRange = sceneRange !== null; // [slice1-range] range preview: subset of scenes, stage cache on
   const base = preview ? previewSettings(given) : given;
@@ -1811,9 +1812,12 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
         // Effects on your picture are drawn now, to lie under every card; the whips need the joined video, after it.
         const soundsOf = (shown) => (sfxOn ? [...entrancesOf(shown, splitWindows), ...shown.filter((o) => o.moveId).map((o) => o.start), ...(coldOpenTimings || hookPlan ? [0] : [])] : []);
         // without his cut-out in this render, his face is measured for the effects alone (captions stay as they are)
-        const him = shape ?? await alone(() => measureHim(presenterFile, effectsOf(pkg), { dir, seconds: total, log }));
-        fx = await planRenderFootage({ db, contentId, pkg, log, asset: presenterAsset, tightened: audio.tightened, isRange, video: { total, presenter: presenterFile, overlays: faceOverlays, windows: splitWindows, takeCuts: audio.cutTimes ?? [], punch: settings.presenter.jumpZoom ? { sceneStarts: shot.sceneStarts, cutTimes, total } : null, busy: busyOf(faceOverlays, hookOverlays), soundsOf, shape: him } });
-        fx = await alone(() => drawFootage(fx, 'under', { presenter: presenterFile }, { dir, log, draw: footageSeams.draw }));
+        const him = shape ?? await alone(() => measureHim(presenterFile, effectsOf(pkg), { dir, seconds: total, log, behind: settings.production.footageHim, ...footageSeams.matte }));
+        fx = await planRenderFootage({ db, contentId, pkg, log, asset: presenterAsset, tightened: audio.tightened, isRange, video: { total, presenter: presenterFile, overlays: faceOverlays, windows: splitWindows, takeCuts: audio.cutTimes ?? [], punch: settings.presenter.jumpZoom ? { sceneStarts: shot.sceneStarts, cutTimes, total } : null, busy: busyOf(faceOverlays, hookOverlays), soundsOf, shape: him, cutOut: settings.production.footageHim } });
+        // for an effect behind him: the empty wall goes through the same crop, look and punch-in as his own picture
+        const encode = (file, out, more) => presenter({ ...shot, ...WALL_SHOT, sourceFile: file, out, ...more });
+        const cutHim = himFor({ db, contentId, effects: effectsOf(pkg), presenter: presenterFile, encode, zooms: fx.zooms, ownRoom: !studioUsed && !depthRoom, log });
+        fx = await alone(() => drawFootage(fx, 'under', { presenter: presenterFile, him: cutHim }, { dir, log, draw: footageSeams.draw }));
       }
       // with the effects under the cards; without them if the picture cannot be put together with them
       composePicture = (effects) => composeOrWithout(effects, (state) => {

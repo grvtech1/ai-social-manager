@@ -1,5 +1,8 @@
 // The list of recipes. A new effect is one file here and one line in this list; it is data, frozen all the way down.
 import circle from './circle.js';
+import freeze from './freeze.js';
+import wallpage from './wallpage.js';
+import wallword from './wallword.js';
 import push from './push.js';
 import roll from './roll.js';
 import snap from './snap.js';
@@ -17,4 +20,4 @@ const frozen = (value) => {
   return Object.freeze(value);
 };
 
-export const RECIPES = frozen({ zoom, push, snap, whip, tear, roll, page, marker, circle, stamp, tag, tilt });
+export const RECIPES = frozen({ zoom, push, snap, whip, tear, roll, page, marker, circle, stamp, tag, tilt, wallword, wallpage, freeze });

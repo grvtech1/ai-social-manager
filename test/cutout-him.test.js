@@ -1,0 +1,74 @@
+// Who is cut out of what: the take of the effect's words, its empty wall through the same encode as his own picture.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { fileURLToPath } from 'node:url';
+import { himFor, WALL_SHOT } from '../src/media/cutout/him.js';
+import { LOW_MEMORY } from '../src/media/footage-render.js';
+import { FPS } from '../src/footage-fx/frames.js';
+import { INTERMEDIATE } from '../src/media/render-files.js';
+import { punchBoundaries, punchRanges } from '../src/media/split.js';
+
+const here = fileURLToPath(import.meta.url); // any file that is there
+const TAKES = { t1: { id: 't1', path: here, sha256: 'aa' }, t2: { id: 't2', path: here, sha256: 'bb' }, gone: { id: 'gone', path: `${here}.gone`, sha256: 'cc' } };
+const ZOOMS = [{ startFrame: 60, frames: 30 }];
+const effects = [['fx1', 't1'], ['fx2', 't1'], ['fx3', 't2'], ['fx4', 'gone'], ['fx5', 'other video']].map(([id, takeId]) => ({ id, anchor: { takeId } }));
+
+function made({ found = {}, ...more } = {}) {
+  const calls = { found: [], encoded: [], cut: [] };
+  const him = himFor({
+    db: { get: (_, id, contentId) => (contentId === 'c1' ? TAKES[id] : undefined) }, contentId: 'c1', effects, presenter: 'him.mp4', zooms: ZOOMS, ownRoom: true, log: () => {},
+    encode: async (file, out, options) => { calls.encoded.push([file, out, options]); return `encoded ${out}`; },
+    find: async ({ hash }) => { calls.found.push(hash); return found.failed ? found : { file: 'wall.mp4', known: 'known.mp4', wallKnown: 96, ...found }; },
+    cut: async (job) => { calls.cut.push(job); return { at: () => null }; },
+    ...more,
+  });
+  return { calls, ask: (id, first = 10, count = 5) => him({ part: { id }, first, count }) };
+}
+
+test('cut-out of him: the wall of the take behind the words, encoded as his picture was, once a take', async () => {
+  const { calls, ask } = made();
+  await ask('fx1');
+  await ask('fx2+fx1', 40, 2);
+  await ask('fx3');
+  assert.deepEqual(calls.found, ['aa', 'bb']);
+  for (const [, out] of calls.encoded) assert.match(out, INTERMEDIATE, 'not left behind after the render');
+  assert.deepEqual(calls.encoded.slice(0, 2), [['wall.mp4', 'presenter_wall_t1.mp4', {}], ['known.mp4', 'presenter_known_t1.mp4', { alpha: true }]]);
+  const [first, second] = calls.cut;
+  assert.deepEqual([first.source, first.frames, second.frames], ['him.mp4', { first: 10, count: 5 }, { first: 40, count: 2 }]);
+  assert.deepEqual({ ...first.wall, zoomedAt: 0 }, { file: 'encoded presenter_wall_t1.mp4', known: 'encoded presenter_known_t1.mp4', wallKnown: 96, zoomedAt: 0, zooms: ZOOMS });
+});
+
+test('cut-out of him: the encoded wall is as filmed on its first frame and has the punch-in on the other one', async () => {
+  const { calls, ask } = made();
+  await ask('fx1');
+  const [[from, to]] = punchRanges(punchBoundaries(WALL_SHOT.sceneStarts, WALL_SHOT.cutTimes), WALL_SHOT.total);
+  const { zoomedAt } = calls.cut[0].wall;
+  assert.ok(from > 0 && zoomedAt / FPS > from && (zoomedAt + 1) / FPS < to, `${zoomedAt} in ${from} to ${to}`);
+});
+
+test('cut-out of him: a wall that was seen whole has no second video', async () => {
+  const { calls, ask } = made({ found: { known: null } });
+  await ask('fx1');
+  assert.equal(calls.encoded.length, 1);
+  assert.equal(calls.cut[0].wall.known, null);
+});
+
+test('cut-out of him: another room, a take that is not here, no memory: a sentence, and nothing is encoded', async () => {
+  const other = made({ ownRoom: false });
+  assert.match((await other.ask('fx1')).failed, /your own wall/);
+  const { calls, ask } = made();
+  assert.match((await ask('fx4')).failed, /not on this computer/);
+  assert.match((await ask('fx5')).failed, /not on this computer/);
+  const low = made({ found: { failed: LOW_MEMORY, lowMemory: true } });
+  assert.deepEqual(await low.ask('fx1'), { failed: LOW_MEMORY, lowMemory: true });
+  await low.ask('fx1');
+  assert.equal(low.calls.found.length, 2, 'asked again when there may be memory');
+  for (const c of [other.calls, calls, low.calls]) assert.deepEqual([c.encoded, c.cut], [[], []]);
+});
+
+test('cut-out of him: a wall that was never seen goes on without an encode, the cut-out says why', async () => {
+  const { calls, ask } = made({ found: { file: null, wallKnown: 0 } });
+  await ask('fx1');
+  assert.deepEqual(calls.encoded, []);
+  assert.equal(calls.cut[0].wall.file, null);
+});

@@ -77,7 +77,7 @@ export function shifted(doc, pkg, item, dir) {
   return target.error ? null : target;
 }
 
-/** The word a new stamp prints: the longest word of the target in English letters and numbers, at most 14. */
+/** The word a new stamp or word on the wall prints: the longest word of the target in English letters and numbers, at most 14. */
 export function stampWord(doc, { firstWord, lastWord }) {
   const clean = doc.words.slice(firstWord, lastWord + 1).filter((w) => !w.cut)
     .map((w) => w.text.replace(/[^A-Za-z0-9%₹+]/g, '')).sort((a, b) => b.length - a.length)[0] ?? '';
@@ -88,7 +88,7 @@ const at = ({ takeId, firstWord, lastWord }) => ({ takeId, firstWord, lastWord }
 
 /** A new effect on the target. `params`: what he chose already (a saved look, or a copy). */
 export function addCommand(doc, effect, target, params = null) {
-  const own = effect === 'stamp' && !params?.word ? { ...params, word: stampWord(doc, target) } : params;
+  const own = (effect === 'stamp' || effect === 'wallword') && !params?.word ? { ...params, word: stampWord(doc, target) } : params;
   return { type: 'effect.set', effect, ...at(target), ...(own && Object.keys(own).length ? { params: own } : {}) };
 }
 

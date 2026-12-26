@@ -1,7 +1,7 @@
 // Pure: effects on his footage over a run of his words (`effect.set` / `effect.move` / `effect.clear`), kept in
 // editSettings.effects. No effect is known here: the engine's registry reads the settings. `v`, `anchor` and `by` are made
 // by the server. Every function returns a new package; no input is changed.
-import { EFFECTS, UNKNOWN_EFFECT, readEffect } from '../footage-fx/registry.js';
+import { EFFECTS, UNKNOWN_EFFECT, needsHim, readEffect } from '../footage-fx/registry.js';
 import { PICK_AGAIN, WORDS_CUT } from '../footage-fx/rules.js';
 import { tokensOf } from '../edit/tokens.js';
 import { invalid, notFound } from '../core/errors.js';
@@ -78,6 +78,12 @@ function changeEffect(pkg, command, author) {
   const item = { ...current, effect, ...settingsOf(effect, { ...kept, ...command.params }), ...madeBy(author, command.why) };
   assertFree(effectsOf(pkg), item);
   return replaced(pkg, item);
+}
+
+/** While the effects behind him are switched off none is added; one the video already has can still be changed. */
+export function assertBehindOff(pkg, { id, effect }) {
+  if (!needsHim(effect) || (id && needsHim(effectsOf(pkg).find((e) => e.id === id)?.effect))) return;
+  throw invalid('Effects that put things behind you are switched off, so this was not added.', 'Choose another effect.');
 }
 
 /** With `id`: that effect is changed. Without: a new one on the words named. context: { takeWords, author }. */

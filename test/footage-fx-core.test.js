@@ -80,15 +80,19 @@ test('recipes are frozen data: no functions anywhere', () => {
 
 test('places: every pair of places either shares the scene or says why not', () => {
   const effect = (place) => ({ hook: 'under', startFrame: 0, frames: 10, tracks: [{ place }] });
-  const one = ['ground', 'footage', 'stamp', 'join', 'page'];
+  const one = ['ground', 'footage', 'stamp', 'join', 'page', 'print'];
   // a page fills the frame: nothing that changes the picture under it can be drawn with it, in either order
-  const hidden = ['ground', 'footage', 'wall', 'him', 'camera', 'stamp', 'tag'];
+  const hidden = ['ground', 'footage', 'wall', 'him', 'camera', 'stamp', 'tag', 'print'];
   const covered = (a, b) => a === 'page' && hidden.includes(b);
-  assert.deepEqual(Object.keys(PLACES), ['ground', 'footage', 'wall', 'him', 'front', 'stamp', 'tag', 'camera', 'page', 'join', 'finish']);
+  // one thing at a time behind him; a stopped picture takes nothing that moves or lies on it; his wall stays his wall
+  const behind = (a, b) => (['wall', 'print'].includes(a) && ['wall', 'print'].includes(b))
+    || (a === 'print' && ['camera', 'ground', 'footage', 'stamp', 'tag', 'front'].includes(b))
+    || (a === 'wall' && ['ground', 'stamp', 'tag'].includes(b));
+  assert.deepEqual(Object.keys(PLACES), ['ground', 'footage', 'wall', 'him', 'front', 'stamp', 'tag', 'camera', 'page', 'print', 'join', 'finish']);
   for (const first of Object.keys(PLACES)) {
     for (const second of Object.keys(PLACES)) {
       const why = cannotShare(effect(second), [effect(first)]);
-      const refused = (first === second && one.includes(first)) || covered(first, second) || covered(second, first);
+      const refused = (first === second && one.includes(first)) || covered(first, second) || covered(second, first) || behind(first, second) || behind(second, first);
       assert.equal(why !== null, refused, `${first} + ${second}: ${why}`);
     }
   }

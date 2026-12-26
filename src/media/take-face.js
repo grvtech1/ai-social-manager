@@ -34,11 +34,11 @@ export function facePython() {
  * `maxSeconds`: read at most that much (a file's header can claim any length); `timeoutMs`: the
  * longest the scan may run. `run(args)`: for the tests.
  */
-export async function scanTakeFace(file, { seconds = null, maxSeconds = null, timeoutMs = 20 * 60_000, run = null } = {}) {
+export async function scanTakeFace(file, { seconds = null, maxSeconds = null, timeoutMs = 20 * 60_000, run = null, rate = null } = {}) {
   const python = run ? null : facePython();
   if (!run && !python) return null;
   const { ffmpeg, ffprobe } = locateFfmpeg();
-  const fps = seconds && seconds > LONG_TAKE ? 1 : 2;
+  const fps = rate ?? (seconds && seconds > LONG_TAKE ? 1 : 2);
   const args = [SCRIPT, file, '--fps', String(fps), ...(maxSeconds > 0 ? ['--max-seconds', String(Math.ceil(maxSeconds))] : []), '--ffmpeg', ffmpeg, '--ffprobe', ffprobe];
   const { stdout } = await (run ? run(args) : runBinary(python, ['-I', ...args], { timeoutMs }));
   const last = String(stdout).trim().split('\n').at(-1) ?? '';

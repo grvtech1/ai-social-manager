@@ -13,7 +13,7 @@ const clean = (markup) => { assert.doesNotMatch(markup, / style=| on[a-z]+=/); r
 test('the library lists every effect in its pack; one that cannot be here is greyed, with the reason and the nearest place', () => {
   const items = Object.values(RECIPES).map((r) => ({ id: r.id, pack: r.pack, reason: r.id === 'whip' ? 'No change of picture here' : '', place: r.id === 'whip' ? 7 : null }));
   const out = clean(String(libraryView(items)));
-  assert.deepEqual([...out.matchAll(/<h3 class="fxp-pack">([^<]+)</g)].map((m) => m[1]), ['Camera', 'Joins', 'Marks', 'Page']);
+  assert.deepEqual([...out.matchAll(/<h3 class="fxp-pack">([^<]+)</g)].map((m) => m[1]), ['Camera', 'Joins', 'Marks', 'Page', 'Behind you']);
   for (const id of Object.keys(RECIPES)) assert.match(out, new RegExp(`data-fx-lib="${id}"`));
   assert.match(out, /data-fx-lib="whip" aria-disabled="true" aria-describedby="fxr-whip"/);
   assert.match(out, /id="fxr-whip">No change of picture here</);

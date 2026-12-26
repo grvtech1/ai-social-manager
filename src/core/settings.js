@@ -176,6 +176,9 @@ export const settingsSchema = z.object({
     editorCards: z.boolean().default(false),
     // Effects on his footage (editSettings.effects, src/footage-fx) are drawn into new videos. Off: not drawn, the data is kept.
     footageEffects: z.boolean().default(true),
+    // The effects that put something behind him (a word or a page on his wall, the photo print). They need him cut out of
+    // the picture. Off by default: he sees a sample before this is switched on.
+    footageHim: z.boolean().default(false),
     // deepgram = Deepgram Nova-3 in the cloud (best on his Hinglish takes; the PC's Whisper is the fallback).
     timing: z.object({ method: z.enum(['deepgram', 'whisper', 'faster-whisper', 'estimate']), whisperModel: z.string().max(120).regex(/^[\w.-]+\/[\w.-]+$/, 'owner/model on Hugging Face') }),
     autoDraftDaysAhead: z.number().int().min(0).max(7),

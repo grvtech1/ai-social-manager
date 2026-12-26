@@ -22,7 +22,7 @@ import { historyContext } from './edit-history-context.js';
 import { bakedNotice } from './baked.js';
 import { assertReelFile, finishedReelOf, keepReel } from './finished-reel.js';
 import { insertNotes } from './insert-notes.js';
-import { effectNotes, effectsOf } from './edit-effects.js';
+import { assertBehindOff, effectNotes, effectsOf } from './edit-effects.js';
 import { captionSaveContext, withAnchoredLegacyCues } from './caption-anchor-context.js';
 import { DRAFT_REFUSED_STATES } from '../media/locked-states.js';
 
@@ -224,6 +224,7 @@ export function assertMovableRecording(db, id, pkg) {
 function applyChecked(db, id, project, command, prepared, author = 'owner') {
   if (['point.move','point.remove','point.split','point.duplicate'].includes(command.type)) assertMovableRecording(db, id, project.package);
   if (command.type === 'scene.look' && getSettings(db).aiEdit?.proposals !== true) throw invalid('This change is not switched on');
+  if (command.type === 'effect.set' && !getSettings(db).production?.footageHim) assertBehindOff(project.package, command);
   if (command.type === 'music.set') assertMusic(db, id, command);
   if (command.type === 'preset.apply') assertMusic(db,id,command.editSettings.music);
   return applyEditorCommand(project, command, { ...commandContext(db, id, command, prepared,project), author });

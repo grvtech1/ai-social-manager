@@ -45,15 +45,16 @@ window.host = {
     return worst;
   },
 
-  /** `page`: the size of the page picture the part names; `font`: the part prints a stamp. */
-  async load(part, { page, font } = {}) {
+  /** `page`: the size of the page picture the part names; `font`: the part prints a stamp; `wall`: it goes behind him. */
+  async load(part, { page, font, wall } = {}) {
     await compositor.load(part, {
       ...(page ? { page: { data: await bytes('in/page/0'), ...page } } : {}),
       ...(font ? { font: await bytes('in/font/0') } : {}),
+      ...(wall ? { wall: { data: await bytes('in/wall/0'), ...size } } : {}),
     });
   },
 
-  /** Part frame k. `wants`: the video frame of each input. Errors come back as { error, lost }. */
+  /** Part frame k. `wants`: the video frame of each input (`him`: his cut-out, one byte a pixel). Errors come back as { error, lost }. */
   async frame(k, wants, moments) {
     try {
       const t0 = performance.now();

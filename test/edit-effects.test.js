@@ -11,7 +11,7 @@ import { applyEditorDraft, commandEditorDraft, commandsEditorDraft, getEditorDra
 import { referencedAssets, saveEditorPreset } from '../src/content/editor-library.js';
 import { keySettings } from '../src/content/editor-window-preview.js';
 import { readEffect } from '../src/footage-fx/registry.js';
-import { getSettings, settingsSchema } from '../src/core/settings.js';
+import { getSettings, settingsSchema, updateSettings } from '../src/core/settings.js';
 import { canonicalJson, newId, nowIso, sha256 } from '../src/core/util.js';
 import { defaultSettings } from './helpers.js';
 import { TAKE, WORDS, context, makePackage, openDb, seedVideo, wordIndex } from './caption-anchors-helpers.js';
@@ -248,6 +248,23 @@ test('a later change, another effect or a step in between starts a new Undo step
   undoEditorDraft(d.db, d.item.id, d.read().rev);
   d.send(size('medium', 'fx2'));
   assert.equal(d.read().history.length, 5, 'after Undo the next step stands on its own');
+});
+
+test('the effects behind him are switched off: no new one is saved, one he has can still be moved and removed', async () => {
+  const d = await draft('fx-draft-behind');
+  const word = () => on('released', { effect: 'wallword', params: { word: 'GO' } });
+  assert.throws(() => d.send(word()), /switched off, so this was not added/);
+  d.send(on('Water'));
+  assert.throws(() => d.send({ type: 'effect.set', id: 'fx1', effect: 'freeze' }), /switched off, so this was not added/);
+  const settings = getSettings(d.db);
+  const turn = (footageHim) => updateSettings(d.db, { ...settings, production: { ...settings.production, footageHim } });
+  turn(true);
+  d.send(word());
+  turn(false);
+  const i = wordIndex('released');
+  d.send({ type: 'effect.set', id: 'fx2', params: { word: 'NOW' } });
+  d.send({ type: 'effect.move', id: 'fx2', takeId: TAKE, firstWord: i + 1, lastWord: i + 1 });
+  assert.equal(effects(d.send({ type: 'effect.clear', id: 'fx2' }).project).length, 1);
 });
 
 test('packageSchema still reads a package made before effects', () => {

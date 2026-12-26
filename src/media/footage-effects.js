@@ -2,6 +2,7 @@
 // engine plans from this video's facts, the parts the host draws, the hard edges beside a whip, and why one is not drawn.
 import { jobSignal } from '../core/job-context.js';
 import { ENGINE_VERSION, planFootage } from '../footage-fx/index.js';
+import { needsHim } from '../footage-fx/registry.js';
 import { SPRING_OVERSHOOT } from '../footage-fx/core/motions.js';
 import { effectsOf } from '../content/edit-effects.js';
 import { captionClipOf } from '../content/caption-anchor-context.js';
@@ -22,11 +23,15 @@ const HAIR_GAP = 24; // px at 1080 wide between the top of his hair and a pop-up
 const TOO_LOW = 'A pop-up above your head is too low for this zoom to keep clear of your hair.';
 const ZOOMS = new Set(['zoom', 'snap', 'push']);
 
+const PAGES = new Set(['page', 'wallpage']); // they stand in for the page card of their point
+
 /** null unless the switch is on and the video has effects: a video without them keeps the fingerprint it had. */
 export function footageState(settings, pkg) {
   const effects = effectsOf(pkg ?? {});
   if (!settings.production.footageEffects || !effects.length) return null;
-  return { v: ENGINE_VERSION, effects: effects.map(({ by: _by, why: _why, ...drawn }) => drawn) };
+  // switching on what goes behind him changes only the videos that hold such an effect
+  const him = settings.production.footageHim && effects.some((e) => needsHim(e.effect));
+  return { v: ENGINE_VERSION, effects: effects.map(({ by: _by, why: _why, ...drawn }) => drawn), ...(him ? { him: true } : {}) };
 }
 
 /** A render in which an effect could not be drawn is filed apart, so the next "render" makes it again. */
@@ -83,7 +88,7 @@ const meets = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h &&
 const BLURRED = 'That passage holds something that is blurred on this page, so the close-up is not drawn.';
 const UNMARKED = 'Mark the words on the page first.';
 const MARKS = new Set(['marker', 'circle']); // they ink the marked words; a page close-up shows them
-const PRINTED = new Set(['page', ...MARKS]);
+const PRINTED = new Set(['page', 'wallpage', ...MARKS]);
 
 /** What the engine needs for one printed effect on a captured page: { page, box } in picture px, or { blocked }. */
 function printedPage(effect, spec, assetId, { width, height, meta }, nth) {
@@ -231,14 +236,14 @@ export function wordsOnVideo(db, contentId, asset, tightened) {
 const inSection = (effects, pkg, words) => effects.filter(({ anchor }) => pkg.scenes.some((s) => s.id === anchor.sceneId)
   && words.some((w) => w.takeId === anchor.takeId && w.sceneId === anchor.sceneId && w.index >= anchor.firstWord && w.index <= anchor.lastWord));
 
-const sceneOfPart = (part, effects) => effects.find((e) => part.id.split('+').includes(e.id) && e.effect === 'page')?.anchor.sceneId;
+const sceneOfPart = (part, effects) => effects.find((e) => part.id.split('+').includes(e.id) && PAGES.has(e.effect))?.anchor.sceneId;
 
 /**
  * planFootage on this video's overlays, takes and his measured outline. `clip` without pages, cuts, sounds and him; `overlays`
  * as composeFace gets them, a page card marked `cardOf: sceneId`; soundsOf(overlays) -> the seconds their sounds start. A card that a close-up replaces is no page here.
  * Returns { parts, notes, replaced: [sceneId] }.
  */
-export function planOn({ words, effects, clip, busy = [], overlays = [], takeCuts = [], shape = null, soundsOf = () => [] }) {
+export function planOn({ words, effects, clip, busy = [], overlays = [], takeCuts = [], shape = null, soundsOf = () => [], cutOut = false }) {
   const face = faceOf(shape);
   // without a measured face a stamp or a number tag would hang by a guess, maybe across it: it is left out
   const unseen = face ? [] : effects.filter((e) => HUNG.has(e.effect));
@@ -247,16 +252,16 @@ export function planOn({ words, effects, clip, busy = [], overlays = [], takeCut
     const shown = overlays.filter((o) => !replaced.has(o.cardOf));
     const pages = pagesOf(shown);
     const soundFrames = soundsOf(shown).map((t) => Math.round(t * FPS));
-    const facts = { ...clip, pages, soundFrames, zones: zonesOf(shown), cuts: changesOfPicture(takeCuts, pages, clip.frames), ...(face ? { him: face.him } : {}) };
+    const facts = { ...clip, pages, soundFrames, zones: zonesOf(shown), cuts: changesOfPicture(takeCuts, pages, clip.frames), cutOut, ...(face ? { him: face.him } : {}) };
     return planFootage({ clip: facts, words, effects: wanted, face: aim, busy });
   };
   const eyes = face?.eyes ?? { x: 0.5, y: EYES_BY_DEFAULT };
   const scenesWithPage = (planned) => new Set(planned.parts.filter((p) => p.inputs.page).map((p) => sceneOfPart(p, effects)));
-  let replaced = new Set(effects.filter((e) => e.effect === 'page' && e.page).map((e) => e.anchor.sceneId));
+  let replaced = new Set(effects.filter((e) => PAGES.has(e.effect) && e.page).map((e) => e.anchor.sceneId));
   let planned = run(replaced, eyes);
   let why = [];
   if (scenesWithPage(planned).size !== replaced.size) { // a close-up was refused: its card is a page like before
-    why = planned.notes.filter((n) => !n.drawn && n.effect === 'page'); // the reason before the card stood in its way
+    why = planned.notes.filter((n) => !n.drawn && PAGES.has(n.effect)); // the reason before the card stood in its way
     replaced = scenesWithPage(planned);
     planned = run(replaced, eyes);
   }
@@ -368,7 +373,7 @@ export async function muxOrWithout(state, mux, compose, log) {
 }
 
 async function planned({ db, contentId, pkg, asset, tightened = null, isRange = false, video }) {
-  const { total, presenter = null, overlays = [], windows = [], takeCuts = [], punch = null, busy = [], soundsOf, shape = null, split = false } = video;
+  const { total, presenter = null, overlays = [], windows = [], takeCuts = [], punch = null, busy = [], soundsOf, shape = null, split = false, cutOut = false } = video;
   const all = Math.ceil(total * FPS - 1e-6);
   const encoded = presenter ? Number((await probe(presenter)).streams.find((s) => s.codec_type === 'video')?.nb_frames) : 0;
   const frames = encoded > 0 ? Math.min(all, encoded) : all;
@@ -382,12 +387,12 @@ async function planned({ db, contentId, pkg, asset, tightened = null, isRange = 
     zooms: punch ? zoomsOf(punch) : [],
     splits: split ? [range(0, frames)] : windows.map(([from, to]) => range(Math.floor(from * FPS), Math.ceil(to * FPS))),
   };
-  const planned = planOn({ words, effects, clip, busy, overlays, takeCuts, shape, soundsOf });
+  const planned = planOn({ words, effects, clip, busy, overlays, takeCuts, shape, soundsOf, cutOut });
   const parts = presenter ? planned.parts : [];
   const notes = planned.notes.map((n) => (blocked.has(n.id) && !n.drawn ? { ...n, message: blocked.get(n.id) } : n));
   const changes = parts.filter((p) => p.hook === 'over').map((p) => p.inputs.b.first);
   const pageFiles = Object.fromEntries(Object.entries(captured).map(([id, page]) => [id, page.file]));
-  return { parts, notes, changes, pageFiles, cards: [], sounds: [], under: [], over: [], failed: false };
+  return { parts, notes, changes, pageFiles, zooms: clip.zooms, cards: [], sounds: [], under: [], over: [], failed: false };
 }
 
 /**
@@ -404,22 +409,24 @@ export async function drawFootage(state, hook, files, { dir, log, draw = renderF
   const done = parts.map((part, i) => ({ part, result: results[i] }));
   const drawn = done.filter((d) => !d.result.failed);
   const lost = done.filter((d) => d.result.failed);
+  const partly = drawn.filter((d) => d.result.without); // drawn without what goes behind him
   // a failed part over a change of picture: that change keeps its own slide or fade
   const soft = hook === 'over' ? lost.map(({ part }) => part.inputs.b.first) : [];
-  const edges = lost.filter(({ part }) => part.cardOf).flatMap(({ part }) => [part.startFrame, part.startFrame + part.frames]);
+  const edges = [...lost, ...partly].filter(({ part }) => part.cardOf).flatMap(({ part }) => [part.startFrame, part.startFrame + part.frames]);
   const orphaned = state.parts.filter((p) => p.hook === 'over' && edges.includes(p.inputs?.b?.first));
   const ids = [...lost, ...orphaned.map((part) => ({ part, result: { failed: NO_CLOSE_UP } }))]
-    .flatMap(({ part, result }) => part.id.split('+').map((id) => ({ id, message: result.failed })));
+    .flatMap(({ part, result }) => part.id.split('+').map((id) => ({ id, message: result.failed })))
+    .concat(partly.map((d) => d.result.without));
   log(`footage effects: ${drawn.length} of ${parts.length} part(s) ${hook === 'under' ? 'on your picture' : 'over the change of picture'} drawn in ${Math.round((Date.now() - started) / 1000)}s${drawn.some((d) => d.result.software) ? ' (without the graphics chip)' : ''}`);
   return {
     ...state,
     parts: state.parts.filter((p) => !orphaned.includes(p)),
     changes: (state.changes ?? []).filter((c) => !soft.includes(c) && !orphaned.some((p) => p.inputs.b.first === c)),
-    cards: [...(state.cards ?? []), ...drawn.filter((d) => d.part.cardOf).map((d) => d.part.cardOf)],
+    cards: [...(state.cards ?? []), ...drawn.filter((d) => d.part.cardOf && !d.result.without).map((d) => d.part.cardOf)],
     [hook]: drawn.map(({ part, result }) => ({ file: result.file, startFrame: part.startFrame, frames: part.frames })),
-    sounds: [...state.sounds, ...drawn.flatMap((d) => d.part.sounds)],
+    sounds: [...state.sounds, ...drawn.flatMap((d) => d.result.sounds ?? d.part.sounds)],
     notes: [...state.notes.filter((n) => !ids.some((l) => l.id === n.id)), ...ids.map((l) => ({ ...l, drawn: false }))],
-    failed: state.failed || lost.length > 0,
+    failed: state.failed || lost.length > 0 || partly.length > 0,
     lowMemory: state.lowMemory || results.some((r) => r.lowMemory),
   };
 }

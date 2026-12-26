@@ -16,6 +16,10 @@ import { packageFromIdea } from '../src/scripting/template.js';
 import { getIdea } from '../src/research/ideas.js';
 import { applyPresenter } from '../src/content/presenter.js';
 import { nowIso, sha256File } from '../src/core/util.js';
+import { keptFor } from '../src/media/cutout/keep.js';
+import { NOT_HERE } from '../src/media/cutout/model.js';
+import { WALL_VERSION } from '../src/media/cutout/wall.js';
+import { frameReader } from '../src/media/footage-render-frames.js';
 
 const noFfmpeg = !ffmpegVersion() && 'FFmpeg not installed';
 const PERSON = path.join(import.meta.dirname, 'fixtures', 'fake-rvm-person-worker.mjs');
@@ -38,10 +42,10 @@ const addAsset = async (db, contentId, id, kind, file, meta) => db.run(
   id, kind, file, path.basename(file), await sha256File(file), contentId, nowIso(), JSON.stringify(meta));
 
 /** A face-first video of three lines, the second with a page card, and `effects` on its words. */
-async function video(name, effects, look = 'original') {
+async function video(name, effects, look = 'original', production = {}) {
   ensureDataDirs();
   const db = freshDb(`fx-wiring-${name}`);
-  const settings = settingsFor(db, { production: { motion: 'none', voice: { provider: 'upload' }, footageEffects: effects.length > 0, sfx: { enabled: true } }, hardware: { x264Preset: 'ultrafast' }, review: { humanOnly: true } });
+  const settings = settingsFor(db, { production: { motion: 'none', voice: { provider: 'upload' }, footageEffects: effects.length > 0, sfx: { enabled: true }, ...production }, hardware: { x264Preset: 'ultrafast' }, review: { humanOnly: true } });
   const item = createContentItem(db, { title: `Wiring ${name}`, series: 'ai-in-30', pillar: 'tutorial' });
   const clip = path.join(paths.uploads, `wiring-${name}.mp4`);
   await ffmpeg(['-f', 'lavfi', '-i', `color=c=0x9C7462:s=720x1280:r=30:d=${TOTAL}`, '-f', 'lavfi', '-i', `sine=frequency=300:duration=${TOTAL}`, '-pix_fmt', 'yuv420p', '-c:v', 'libx264', '-preset', 'ultrafast', '-c:a', 'aac', '-shortest', clip]);
@@ -82,7 +86,7 @@ async function render({ db, settings, item }, seams = {}) {
   const passes = [];
   const lines = [];
   let cues = [];
-  const footageSeams = { draw: pictures(seams.broken), onCues: (made) => { cues = made; }, onMux: (args) => { passes.push(args); seams.onMux?.(args); } };
+  const footageSeams = { matte: seams.matte, draw: seams.draw ?? pictures(seams.broken), onCues: (made) => { cues = made; }, onMux: (args) => { passes.push(args); seams.onMux?.(args); } };
   const { renderId } = await renderContent({ db, secrets: null, settings, contentId: item.id, footageSeams, log: (m) => lines.push(String(m)) });
   const row = db.get('SELECT * FROM renders WHERE id = ?', renderId);
   return { passes, cues, lines, notes: JSON.parse(row.timings_json).footageNotes ?? [], file: row.video_path };
@@ -111,6 +115,37 @@ test('a caption does not take the band above his head while a number tag hangs t
   const tagged = await render(await video('tag', [{ effect: 'tag', scene: 3, first: 1, last: 4 }], 'depth'));
   assert.deepEqual(tagged.notes.filter((n) => !n.drawn), [], tagged.lines.join('\n'));
   assert.ok(third(tagged).some((c) => c.upperBandOccupied), JSON.stringify(third(tagged)));
+});
+
+test('an effect behind him gets the empty wall through the same encode as his own picture', { skip: noFfmpeg, timeout: 380_000 }, async () => {
+  const made = await video('behind', [{ effect: 'zoom', scene: 3, first: 2 }]);
+  const { path: take, sha256: hash } = made.db.get("SELECT path, sha256 FROM assets WHERE id = 'ast_take_w' AND content_id = ?", made.item.id);
+  // the wall of this recording, as if it had been found before: no model runs here
+  await keptFor({ what: WALL_VERSION, take: hash }, async (dir) => { fs.copyFileSync(take, path.join(dir, 'wall.mp4')); return { from: 'the empty room', wallKnown: 100, known: false }; });
+  process.env.ASM_NO_MODEL_DOWNLOADS = '1';
+  let asked = null;
+  let colours = null;
+  const colourOf = async (file) => { const reader = frameReader(file, { first: 0, count: 1, width: 1080, height: 1920 }); const frame = await reader.next(); await reader.stop(); return [...frame.subarray(4 * 1080 * 900, 4 * 1080 * 900 + 3)]; };
+  await render(made, { draw: async (job) => {
+    const [part] = job.parts;
+    asked = await job.files.him({ part, first: part.inputs.a.first, count: 1 });
+    colours = await Promise.all([job.files.presenter, path.join(job.dir, 'presenter_wall_ast_take_w.mp4')].map(colourOf));
+    return pictures()(job);
+  } });
+  assert.deepEqual(asked, { failed: NOT_HERE }, 'the wall is there, only the model is not');
+  colours[0].forEach((value, p) => assert.ok(Math.abs(value - colours[1][p]) <= 2, JSON.stringify(colours)));
+});
+
+test('a word on the wall of his own recording is planned: the render measures him for it', { skip: noFfmpeg, timeout: 380_000 }, async () => {
+  const made = await video('word', [{ effect: 'wallword', scene: 3, first: 2, params: { word: 'GO' } }], 'original', { footageHim: true });
+  const measured = [];
+  // the model stands in: a matte was asked for, and this is what is read from it
+  const matte = { cut: async ({ out }) => { measured.push(out); fs.writeFileSync(out, 'matte'); return { r: {} }; }, read: async () => ({ headTop: 0.3, neck: 0.55, faceY: 0.45, faceX: 0.5, head: { left: 0.3, right: 0.7, top: 0.3, bottom: 0.55 } }) };
+  let parts = [];
+  const { notes } = await render(made, { matte, draw: (job) => { parts = job.parts; return pictures()(job); } });
+  assert.equal(measured.length, 1);
+  assert.equal(parts[0]?.scene.behind?.kind, 'word', JSON.stringify(notes));
+  assert.equal(parts[0].inputs.him.frames, 'part');
 });
 
 test('a video is still made, without its effects, when the picture cannot be put together with them', { skip: noFfmpeg, timeout: 380_000 }, async () => {

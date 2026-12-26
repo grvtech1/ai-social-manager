@@ -24,6 +24,9 @@ const PAGE = 'A full-screen page covers this, so the effect is not drawn.';
 /** How much an effect may still zoom a picture that is already zoomed `auto` times. */
 export const zoomRoom = (auto) => RULES.zoomCap / auto;
 
+/** The frames on which the picture or the automatic zoom changes. */
+export const changes = (clip) => [...clip.cuts, ...[...clip.zooms, ...clip.pages, ...clip.splits].flatMap((r) => [r.startFrame, r.startFrame + r.frames])];
+
 /** Why there is no place for an effect whose words start on `frame`, or null. An 'under' effect is below the pages. */
 export function noPlace(hook, frame, { splits, pages }) {
   if (splits.some((r) => holds(r, frame))) return SPLIT;
@@ -32,7 +35,7 @@ export function noPlace(hook, frame, { splits, pages }) {
 
 /** Why a planned effect is not drawn, or null. `busy`: [{ what, startFrame, frames }]. What effects do to each other: places.js. */
 export function refusal(part, { clip, busy }) {
-  if (part.startFrame < 1) return 'An effect cannot start on the first frame of the video.';
+  if (part.startFrame < 1 && !part.standing) return 'An effect cannot start on the first frame of the video.';
   if (clip.splits.some((r) => overlaps(part, r))) return SPLIT;
   if (part.hook === 'under' && clip.pages.some((r) => overlaps(part, r))) return PAGE;
   const there = busy.find((b) => overlaps(part, b));

@@ -6,5 +6,8 @@ import { RECIPES } from './recipes/index.js';
 export const EFFECTS = effectsFrom(RECIPES);
 export const EFFECT_IDS = Object.freeze(Object.keys(EFFECTS));
 
+/** True for an effect that puts something behind him, so it needs him cut out. */
+export const needsHim = (id, effects = EFFECTS) => Boolean(effects[id]?.recipe.needs.includes('him'));
+
 export { UNKNOWN_EFFECT } from './core/controls.js';
 export const readEffect = (item, effects = EFFECTS) => read(item, effects);

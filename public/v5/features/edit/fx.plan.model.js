@@ -14,6 +14,7 @@ const HEAD_DOWN = 560 / 1920; // render.js: the neck when only the head top was 
 const HEAD_SIDES = Object.freeze({ left: 0.25, right: 0.75 }); // the head's width is not kept with a video: the middle half
 const HOOK_SECONDS = 5; // the opening title stays this long at most
 const MOVING = new Set(['stock', 'recording', 'ai']);
+const PAGES = new Set(['page', 'wallpage']); // they stand in for the page card of their point
 
 /** The kept words with their place in the video: [{ w, start, end }] in seconds, in order. */
 export function keptWords(doc, clock) {
@@ -105,6 +106,12 @@ export function faceFrom(headTopY) {
   };
 }
 
+/** False for a video in the studio or with its depth look: what would go behind him is not on his own wall (render.js). */
+function ownRoomOf(pkg) {
+  const { mode, background, look } = pkg?.presenter ?? {};
+  return !(['camera', 'avatar'].includes(mode) && background === 'studio') && !(mode === 'camera' && look === 'depth');
+}
+
 /** src/media/footage-effects.js changesOfPicture: full-screen edges and the take cuts that can be seen. */
 function changesOfPicture(cuts, pages, frames) {
   const edges = [...new Set(pages.flatMap((p) => [p.startFrame, p.startFrame + p.frames]))].sort((a, b) => a - b)
@@ -120,7 +127,7 @@ const overlaps = (a, b) => a.startFrame < b.startFrame + b.frames && b.startFram
  * candidate added). input = { doc, clock, pkg, settings, headTopY, pageData (by asset id, fx.page.model.js) }.
  * engine = { planFootage(input, registry), effects } from core/plan.js and core/effects.js.
  */
-export function previewPlan(engine, { doc, clock, pkg, settings, headTopY = 0, pageData = {}, pageFailed }, effects) {
+export function previewPlan(engine, { doc, clock, pkg, settings, headTopY = 0, pageData = {}, pageFailed, outlines = {} }, effects) {
   const kept = keptWords(doc, clock);
   const words = planWords(doc, kept, pkg);
   const total = clock.end;
@@ -129,20 +136,23 @@ export function previewPlan(engine, { doc, clock, pkg, settings, headTopY = 0, p
   const layout = layoutOf(pkg, settings, words, total);
   const zooms = settings?.presenter?.jumpZoom ? punchZooms(layout.sceneStarts, cuts, total) : [];
   const face = faceFrom(headTopY);
+  const cutOut = Boolean(settings?.production?.footageHim);
   const printed = printedOn(effects, pkg, pageData, pageFailed);
   const run = (replaced, aim) => {
     const pages = layout.covers.filter((c) => !replaced.has(c.cardOf)).map(({ startFrame, frames: long }) => ({ startFrame, frames: long }));
-    const clip = { frames, presenter: true, cuts: changesOfPicture(cuts, pages, frames), zooms, pages, splits: layout.splits, soundFrames: [], ...(face ? { him: face.him } : {}) };
+    const clip = { frames, presenter: true, cuts: changesOfPicture(cuts, pages, frames), zooms, pages, splits: layout.splits, soundFrames: [], cutOut, ownRoom: ownRoomOf(pkg),
+      ...(face ? { him: face.him } : {}), // what marks and stamps keep off, with the switch on or off
+      ...(cutOut ? { outlines } : {}) }; // what goes behind him is laid out from the picture "Play it" found, never a guess
     return { ...engine.planFootage({ clip, words, effects: printed.effects, face: aim, busy: layout.busy }, engine.effects), clip };
   };
   const eyes = face?.eyes ?? { x: 0.5, y: EYES_BY_DEFAULT };
-  const sceneOf = (part) => printed.effects.find((e) => part.id.split('+').includes(e.id) && e.effect === 'page')?.anchor.sceneId;
+  const sceneOf = (part) => printed.effects.find((e) => part.id.split('+').includes(e.id) && PAGES.has(e.effect))?.anchor.sceneId;
   const scenesWithPage = (planned) => new Set(planned.parts.filter((p) => p.inputs.page).map(sceneOf));
-  let replaced = new Set(printed.effects.filter((e) => e.effect === 'page' && e.page).map((e) => e.anchor.sceneId));
+  let replaced = new Set(printed.effects.filter((e) => PAGES.has(e.effect) && e.page).map((e) => e.anchor.sceneId));
   let planned = run(replaced, eyes);
   let why = [];
   if (scenesWithPage(planned).size !== replaced.size) { // a close-up was refused: its card is a page like before
-    why = planned.notes.filter((n) => !n.drawn && n.effect === 'page');
+    why = planned.notes.filter((n) => !n.drawn && PAGES.has(n.effect));
     replaced = scenesWithPage(planned);
     planned = run(replaced, eyes);
   }
