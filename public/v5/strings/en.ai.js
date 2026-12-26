@@ -20,6 +20,8 @@ export const ai = Object.freeze({
     loadingList: 'Loading the list of models…',
     notChosen: 'Not chosen', // the first choice of the model list while no model is saved: nothing is shown as chosen that was not
     unknownKey: 'Key not checked',
+    newer: 'A newer free model is ready: {model}.',
+    useNewer: 'Use it',
   }),
   legs: Object.freeze({ title: 'Free AIs and their keys', empty: 'The state of the keys could not be read, so they are not listed as saved or missing.' }),
   keys: Object.freeze({ line: 'Keys are saved under Accounts.', link: 'Open the AI keys' }),

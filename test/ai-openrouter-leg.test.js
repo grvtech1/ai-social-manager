@@ -20,7 +20,7 @@ test('main AI out of credit and Gemini busy on every model: OpenRouter answers a
   const db = freshDb();
   const settings = settingsFor(db, PRIMARY);
   const secrets = fakeSecrets(['openai_api_key', 'gemini_api_key', 'openrouter_api_key']);
-  const fetch = routedFetch([['127.0.0.1:9971', noCredit], ['generativelanguage.googleapis.com', busy], ['openrouter.ai', ok('nvidia/nemotron-3-ultra-550b-a55b:free')]]);
+  const fetch = routedFetch([['127.0.0.1:9971', noCredit], ['generativelanguage.googleapis.com', busy], ['openrouter.ai', ok('google/gemma-4-31b-it:free')]]);
   t.mock.method(globalThis, 'fetch', fetch);
 
   const res = await structuredCall(args(db, settings, secrets));
@@ -32,7 +32,7 @@ test('main AI out of credit and Gemini busy on every model: OpenRouter answers a
   assert.equal(or.length, 1);
   assert.equal(or[0].url, 'https://openrouter.ai/api/v1/chat/completions');
   assert.equal(or[0].auth, `Bearer ${KEYS.openrouter_api_key}`);
-  assert.equal(or[0].body.model, 'nvidia/nemotron-3-ultra-550b-a55b:free');
+  assert.equal(or[0].body.model, 'google/gemma-4-31b-it:free');
   assert.equal(Object.hasOwn(or[0].body, 'response_format'), false, 'no response_format for OpenRouter free models');
   // Each key went only to its own host.
   for (const r of fetch.requests) {
@@ -44,7 +44,7 @@ test('main AI out of credit and Gemini busy on every model: OpenRouter answers a
   assert.ok(row, 'the OpenRouter call is in the cost ledger');
   assert.equal(row.actual_usd, 0);
   assert.equal(row.estimated_usd, 0);
-  assert.equal(row.model, 'nvidia/nemotron-3-ultra-550b-a55b:free');
+  assert.equal(row.model, 'google/gemma-4-31b-it:free');
 });
 
 test('with no main AI (the default) and only an OpenRouter key, OpenRouter writes', async (t) => {

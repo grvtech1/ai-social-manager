@@ -10,7 +10,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { ffmpeg } from '../media/ffmpeg.js';
-import { romaniseToken } from '../media/romanise.js';
+import { listedWord, romaniseToken } from '../media/romanise.js';
+import { skeleton, tokenSim } from '../edit/tokens.js';
 import { AppError } from '../core/errors.js';
 import { cleanupKaggle } from './kaggle-cleanup.js';
 import { alignedTimesOf, alignDriverPy, resolveAlignerSource } from './align-hindi.js';
@@ -130,6 +131,29 @@ export const soundArgs = (input, out, exclude = []) => {
   return ['-y', '-v', 'error', '-i', input, '-vn', '-af', ['aresample=async=1:first_pts=0', ...(quiet ? [quiet] : [])].join(','), '-ac', '1', '-ar', '16000', out];
 };
 
+const DOUBT_BELOW = 0.5; // the recogniser's own certainty of a word, under which it is kept as doubtful
+// Sounds no English word is written with in Hindi letters: a word with one of them is Hindi. The last one is the dot
+// (\u093C), once it is taken off the borrowed sounds (ज़, फ़): what keeps it is ड़ or ढ़.
+const HINDI_ONLY = /[खघछझढणथधभऋषः\u093C]/u;
+const BORROWED_DOT = /(?<=[क-जफ])\u093C/g;
+
+/**
+ * A word of the Hindi pass in Hindi letters that no list spells, taken from the English pass when a word there was heard
+ * at the same moment (half of the longer one's time or more) and sounds the same. Else null. Kept strict: a wrong swap
+ * changes what he said.
+ */
+function englishFor(word, english) {
+  const [, pre, core, post] = /^([^\u0900-\u097F]*)([\u0900-\u097F]+?)([^\u0900-\u0963\u0966-\u097F]*)$/u.exec(String(word.w ?? '').trim()) ?? [];
+  if (!core || listedWord(core) || HINDI_ONLY.test(core.normalize('NFD').replace(BORROWED_DOT, ''))) return null;
+  const said = romaniseToken(core).toLowerCase();
+  if (skeleton(said).length < 3) return null;
+  const shared = (e) => Math.min(Number(word.e), Number(e.e)) - Math.max(Number(word.s), Number(e.s));
+  const longest = (e) => Math.max(Number(word.e) - Number(word.s), Number(e.e) - Number(e.s));
+  const found = english.map((e) => ({ e, text: String(e.w ?? '').replace(/^[^A-Za-z]+|[^A-Za-z]+$/g, '') }))
+    .find(({ e, text }) => /^[A-Za-z]{4,}$/.test(text) && shared(e) > 0 && shared(e) >= longest(e) / 2 && tokenSim(said, text.toLowerCase()) >= 0.85);
+  return found ? `${pre}${found.text}${post.replace(/[।॥]/g, '')}` : null;
+}
+
 /**
  * The Hindi pass's words romanised, in order, as transcript words ({ text, start, end }); empty and
  * punctuation-only pieces are left out, a word that starts before the last one kept is dropped, and
@@ -137,8 +161,12 @@ export const soundArgs = (input, out, exclude = []) => {
  */
 export function romanisedWords(result) {
   const r3 = (x) => Math.round(x * 1000) / 1000;
+  const english = result?.english?.words ?? [];
   return (result?.hindi?.words ?? [])
-    .map((w) => ({ text: romaniseToken(String(w.w ?? '').trim()).replace(/[<>]/g, '').slice(0, 40), start: Number(w.s), end: Number(w.e) }))
+    .map((w) => ({
+      text: (englishFor(w, english) ?? romaniseToken(String(w.w ?? '').trim())).replace(/[<>]/g, '').slice(0, 40), start: Number(w.s), end: Number(w.e),
+      ...(typeof w.p === 'number' && w.p < DOUBT_BELOW ? { doubt: true } : {}),
+    }))
     .filter((w) => /[\p{L}\p{N}]/u.test(w.text) && Number.isFinite(w.start) && Number.isFinite(w.end))
     .map((w) => ({ ...w, start: Math.max(0, r3(w.start)), end: Math.max(Math.max(0, r3(w.start)), r3(w.end)) }))
     .reduce((kept, w) => (kept.length && w.start < kept.at(-1).start ? kept : [...kept, w]), []);

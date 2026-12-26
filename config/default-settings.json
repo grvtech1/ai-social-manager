@@ -299,7 +299,7 @@
     "fallbackModels": {
       "gemini": "gemini-4-hydrogen",
       "github": "openai/gpt-4.1-mini",
-      "openrouter": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "openrouter": "google/gemma-4-31b-it:free",
       "agentrouter": "gpt-6.1-sol",
       "groq": "openai/gpt-oss-120b",
       "cloudflare": "@cf/openai/gpt-oss-120b"

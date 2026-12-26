@@ -237,12 +237,13 @@ export function cornerInsets(r) {
 
 /**
  * The page through the camera into the view of `dst` (bilinear; the half-size copy when the still
- * has more than ~1.4 pixels per screen pixel). Rows are shifted by `dy` (the card sliding in);
+ * has more than ~1.4 pixels per screen pixel; on a still of more than 2 pixels per page pixel only from 2,
+ * so that its half copy is never enlarged). Rows are shifted by `dy` (the card sliding in);
  * `alpha` blends with what is below (the card fading in).
  */
 export function drawPage(dst, W, H, { full, half, scale }, cam, g, dy, alpha, insets) {
   const { view, focus } = g;
-  const useHalf = half && scale / cam.z > 1.4;
+  const useHalf = half && scale / cam.z > (scale > 2 ? 2 : 1.4);
   const lvl = useHalf ? half : full;
   const sc = useHalf ? scale / 2 : scale;
   const src = lvl.rgba;

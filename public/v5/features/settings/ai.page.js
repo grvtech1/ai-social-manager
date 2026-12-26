@@ -11,7 +11,7 @@ function selectorOf(el) {
   const kind = el?.dataset?.ai;
   if (kind === 'choice' && CHOICE_IDS.includes(el.value)) return `[data-ai="choice"][value="${el.value}"]`;
   if (kind === 'flip' && Object.hasOwn(SWITCHES, el.dataset.id)) return `[data-ai="flip"][data-id="${el.dataset.id}"]`;
-  return kind === 'model' || kind === 'refresh' || kind === 'reload' ? `[data-ai="${kind}"]` : null;
+  return kind === 'model' || kind === 'refresh' || kind === 'reload' || kind === 'newer' ? `[data-ai="${kind}"]` : null;
 }
 
 /**
@@ -47,6 +47,7 @@ export function mountAi({ view, doc, request, store, aiPause, listen, isAlive, p
     const box = slot();
     if (!el || !box || !box.contains(el) || !isAlive()) return;
     if (el.dataset.ai === 'refresh') ctl.refresh();
+    else if (el.dataset.ai === 'newer') ctl.pickModel(ctl.view().chooser.model?.newer);
     else if (el.dataset.ai === 'flip') ctl.flip(el.dataset.id);
     else if (el.dataset.ai === 'reload') reload();
   });

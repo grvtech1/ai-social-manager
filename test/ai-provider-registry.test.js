@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { PROVIDERS, providerById, assertFreeModel, isFreeModelId, DEFAULT_FALLBACK_CHAIN } from '../src/ai/provider-registry.js';
 import { SECRET_DEFS } from '../src/core/secrets.js';
+import { defaultSettings } from '../src/core/settings.js';
 
 test('the registry and every entry in it are frozen', () => {
   assert.ok(Object.isFrozen(PROVIDERS));
@@ -96,4 +97,10 @@ test('assertFreeModel refuses a paid OpenRouter id with a clear error and lets f
 
 test('assertFreeModel does nothing for a provider without the free-only rule', () => {
   assert.doesNotThrow(() => assertFreeModel(providerById('gemini'), 'gemini-3.8-flash'));
+});
+
+test('OpenRouter free models stand in the order of their health: the one that was down is last', () => {
+  const p = providerById('openrouter');
+  assert.deepEqual([...new Set([p.defaultModel, ...p.backupModels])], ['google/gemma-4-31b-it:free', 'nvidia/nemotron-3.5-lightning:free', 'nvidia/nemotron-3-ultra-550b-a55b:free']);
+  assert.equal(defaultSettings().ai.fallbackModels.openrouter, p.defaultModel);
 });

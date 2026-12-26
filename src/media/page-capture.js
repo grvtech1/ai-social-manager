@@ -26,7 +26,7 @@ import { isRejectLabel, piiBoxes } from './page-text.js';
 export const CAPTURE_WIDTH = 900;
 export const CAPTURE_HEIGHT = 1400;
 const MAX_HEIGHT = 2600;
-const SCALE = 2;
+const SCALE = 3; // picture pixels for each page pixel: the close-up on the video is about that large
 const MAX_WORDS = 8000;
 const MAX_BUTTONS = 200;
 const MAX_BOXES = 2000; // blocks, photos and fields kept per capture
@@ -329,7 +329,8 @@ async function evaluate(send, fn, arg) {
 export async function capturePage({ url, out, top = null, height = CAPTURE_HEIGHT, width = CAPTURE_WIDTH, verifyUrl = assertPublicUrl, allowFile = false, timeoutMs = 75_000, log = () => {} }) {
   await verifyUrl(url);
   const proxy = await startCaptureProxy();
-  const browser = await launchBrowser({ width, height: 1000, proxyPort: proxy.port }).catch(async (err) => {
+  // No sub-pixel text: on Windows it draws red and blue edges on every letter, and a video shows them.
+  const browser = await launchBrowser({ width, height: 1000, proxyPort: proxy.port, extraArgs: ['--disable-lcd-text'] }).catch(async (err) => {
     await proxy.close();
     throw err;
   });

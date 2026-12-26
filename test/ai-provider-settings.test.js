@@ -11,7 +11,7 @@ test('defaults: Gemini first, then OpenRouter; every task picks Gemini by name (
   const ai = defaultSettings().ai;
   assert.deepEqual(ai.fallbackChain, ['gemini', 'openrouter']);
   assert.deepEqual(ai.taskProviders, GEMINI_EVERYWHERE);
-  assert.equal(ai.fallbackModels.openrouter, 'nvidia/nemotron-3-ultra-550b-a55b:free');
+  assert.equal(ai.fallbackModels.openrouter, 'google/gemma-4-31b-it:free');
   assert.equal(ai.fallbackModels.agentrouter, 'gpt-6.1-sol');
   assert.equal(ai.provider, 'template', 'the main AI default is unchanged');
 });

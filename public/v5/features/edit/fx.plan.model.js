@@ -8,6 +8,7 @@ export const FPS = 30;
 const CUT = 0.05; // s: take time that the video leaves out between two words, from which the picture is seen to jump
 // src/media/split.js punchBoundaries / JUMP_ZOOM: the app's own zoom on every other shot
 const MIN_SHOT = 1.4;
+const CUT_SHOT = 0.8;
 const JUMP_ZOOM = 0.12;
 const EYES_BY_DEFAULT = 0.51; // src/media/footage-effects.js
 const HEAD_DOWN = 560 / 1920; // render.js: the neck when only the head top was kept
@@ -56,9 +57,12 @@ function planWords(doc, kept, pkg) {
 
 const range = (from, to) => ({ startFrame: Math.floor(from * FPS + 1e-9), frames: Math.max(1, Math.round((to - from) * FPS)) });
 
-function punchZooms(sceneStarts, cuts, total) {
-  const bounds = [...new Set([...sceneStarts, ...cuts].map((t) => Math.round(t * 1000) / 1000))].sort((a, b) => a - b)
-    .reduce((kept, t) => (!kept.length || t - kept.at(-1) >= MIN_SHOT ? [...kept, t] : kept), []);
+export function punchZooms(sceneStarts, cuts, total) {
+  const sorted = (times) => times.map((t) => Math.round(t * 1000) / 1000).sort((a, b) => a - b);
+  const [starts, jumped] = [sorted(sceneStarts), sorted(cuts)];
+  const first = sorted([...starts, ...jumped]).slice(0, 1);
+  const jumps = jumped.reduce((kept, t) => (t - kept.at(-1) >= CUT_SHOT ? [...kept, t] : kept), first);
+  const bounds = sorted(starts.reduce((kept, t) => (kept.every((k) => Math.abs(t - k) >= MIN_SHOT) ? [...kept, t] : kept), jumps));
   return bounds.flatMap((from, i) => {
     if (!(i % 2)) return [];
     const to = bounds[i + 1] ?? total;

@@ -1138,7 +1138,7 @@ export function autoPunchIns({ settings, mode, events, total, starts, covered = 
 }
 // Change this when the face-first edit (pop-ups, depth, split points, punch-ins) changes, so
 // renders made the old way are not reused for the new look.
-const EDITING = 'popups-depth-mixed-v2-slides-cold';
+const EDITING = 'popups-depth-mixed-v2-slides-cold-cuts';
 const HOOK_TITLE_SECONDS = 5; // the opening title behind your head stays this long at most
 const TITLE_FLASH = 0.5; // a section preview with less of the title left than this shows none
 

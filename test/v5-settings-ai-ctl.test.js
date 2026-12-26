@@ -448,3 +448,41 @@ test('a "laptop only" answer to a switch that comes after the controller was des
   await pending;
   assert.equal(state.phoneSeen, 0);
 });
+
+// ---------- a newer free model ----------
+const withHelium = ({ source = 'live', settings } = {}) => {
+  const app = fakeApp(settings ? { settings } : {});
+  const base = app.request;
+  const free = { inputPerMTok: 0, outputPerMTok: 0, freeTier: true };
+  app.request = async (method, path, body) => (path.startsWith('/api/ai/models')
+    ? { models: [{ id: 'gemini-helium', price: free, newest: true }, { id: 'gemini-3.8-flash', price: free }], source, keySet: true }
+    : base(method, path, body));
+  return app;
+};
+
+test('a newer free model in his key\'s own list is said, and his press stages it without saving', async () => {
+  const { app, ctl, store, state } = setup({ app: withHelium() });
+  await ctl.load();
+  await flush();
+  assert.equal(ctl.view().chooser.model.current, 'gemini-3.8-flash', 'nothing changes by itself');
+  assert.equal(ctl.view().chooser.model.newer, 'gemini-helium');
+  assert.equal(ctl.view().chooser.staged, false);
+  ctl.pickModel(ctl.view().chooser.model.newer);
+  assert.equal(ctl.view().chooser.model.current, 'gemini-helium');
+  assert.equal(ctl.view().chooser.model.newer, null);
+  assert.equal(ctl.view().chooser.staged, true);
+  assert.equal(state.staged, 1);
+  assert.deepEqual(buildPatch(store).settings, { ai: { gemini: { model: 'gemini-helium' } } });
+  assert.deepEqual(app.writes(), []);
+});
+
+test('nothing is said for the app\'s own offline list, nor when his key has billing on', async () => {
+  const offline = setup({ app: withHelium({ source: 'built-in' }) });
+  await offline.ctl.load();
+  await flush();
+  assert.equal(offline.ctl.view().chooser.model.newer, null);
+  const billed = setup({ app: withHelium({ settings: SETTINGS({ ai: { ...SETTINGS().ai, gemini: { model: 'gemini-3.8-flash', freeTier: false } } }) }) });
+  await billed.ctl.load();
+  await flush();
+  assert.equal(billed.ctl.view().chooser.model.newer, null);
+});

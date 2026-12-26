@@ -19,7 +19,8 @@ const BUILT_IN = Object.freeze({
   // 15 Nov 2026: only free models that are not retired, none below 3.8 Flash (his 11 Nov quality rule). Dropped: 3.7 Flash and 3.5 Flash
   // (Google routes them to 3.8 / 3.6), 2.5 Pro (changes on 1 Dec 2026), 3.1 Pro Preview and pro-latest (no free tier). Source:
   // ai.google.dev/gemini-api/docs/deprecations and /pricing, read 14-15 Nov. With a working key the app shows the key's own live list.
-  gemini: ['gemini-4-hydrogen', 'gemini-3.8-flash'],
+  // Gemini Helium (18 Dec 2026) is listed; the app's own choice stays Hydrogen until the two are compared with his key.
+  gemini: ['gemini-helium', 'gemini-4-hydrogen', 'gemini-3.8-flash'],
   anthropic: ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-fable-5-1', 'claude-haiku-4-5'],
 });
 const SECRET = { openai: 'openai_api_key', gemini: 'gemini_api_key', anthropic: 'anthropic_api_key' };
@@ -28,11 +29,15 @@ const SECRET = { openai: 'openai_api_key', gemini: 'gemini_api_key', anthropic: 
 const OPENAI_TEXT = (id) => /^(gpt|o\d|chatgpt)/.test(id) && !/audio|realtime|tts|transcribe|search|image|embedding|instruct|moderation/.test(id);
 const GEMINI_TEXT = (m) => m.supportedGenerationMethods?.includes('generateContent') && /^models\/gemini/.test(m.name) && !/image|tts|embedding|transcribe|banana|aqa|robotics|computer-use|live|audio/i.test(m.name);
 
-// Newest first: compare the version numbers inside the ids ("gpt-5.5" before "gpt-5.4").
+// Free models newer than the numbered ones whose name carries no version number: they stand first, and Setup says so.
+const NEWEST = Object.freeze(['gemini-helium']);
+
+// Newest first: the ones above, then compare the version numbers inside the ids ("gpt-5.5" before "gpt-5.4").
 // A dated snapshot (gpt-5-pro-2025-10-06) is a copy of its alias: the date is not a version.
 const undated = (id) => id.replace(/-\d{4}-\d{2}-\d{2}$/, '').replace(/-\d{8}$/, '');
 const versionKey = (id) => (undated(id).match(/\d+/g) ?? []).map(Number); // each part apart: 3.10 comes after 3.9
 function newestFirst(a, b) {
+  if (NEWEST.includes(a) !== NEWEST.includes(b)) return NEWEST.includes(a) ? -1 : 1;
   const [x, y] = [versionKey(a), versionKey(b)];
   for (let i = 0; i < Math.max(x.length, y.length); i += 1) if ((y[i] ?? -1) !== (x[i] ?? -1)) return (y[i] ?? -1) - (x[i] ?? -1);
   // Same version: the alias before its dated snapshots, then the shorter (main) name first.
@@ -80,7 +85,7 @@ export async function listModels({ provider, secrets, settings, refresh = false,
   if (provider === 'local') return listLocalModels(settings, { fetchImpl });
   if (!Object.hasOwn(SECRET, provider)) throw invalid('provider must be openai, gemini or anthropic');
   const keySet = Boolean(secrets.has?.(SECRET[provider]));
-  const shape = (ids, source, note) => ({ provider, keySet, source, note, models: [...new Set(ids)].sort(newestFirst).map((id) => ({ id, price: priceOf(provider, id, settings) })) });
+  const shape = (ids, source, note) => ({ provider, keySet, source, note, models: [...new Set(ids)].sort(newestFirst).map((id) => ({ id, price: priceOf(provider, id, settings), ...(NEWEST.includes(id) ? { newest: true } : {}) })) });
   if (!keySet) return shape(BUILT_IN[provider], 'built-in', 'No API key saved for this provider yet (Setup → Secrets): this is the app\'s own list, not your key\'s.');
   const cached = cache.get(provider);
   if (!refresh && cached && Date.now() - cached.at < CACHE_MS) return shape(cached.ids, 'live', cached.note);

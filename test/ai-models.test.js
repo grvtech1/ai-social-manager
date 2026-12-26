@@ -111,5 +111,17 @@ test('the Gemini offline list (no key or no network): only free models that are 
   const settings = settingsFor(freshDb());
   const r = await listModels({ provider: 'gemini', secrets: secretsWith({}), settings, fetchImpl: () => assert.fail('no call without a key') });
   assert.equal(r.source, 'built-in');
-  assert.deepEqual(r.models.map((m) => m.id), ['gemini-4-hydrogen', 'gemini-3.8-flash']);
+  assert.deepEqual(r.models.map((m) => m.id), ['gemini-helium', 'gemini-4-hydrogen', 'gemini-3.8-flash']);
+});
+
+test('Gemini Helium has no number in its name and still stands first, marked as the newest; the saved choice stays Hydrogen', async () => {
+  clearModelCache();
+  const settings = settingsFor(freshDb());
+  const names = ['gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-helium', 'gemini-4-hydrogen'];
+  const fetchImpl = fakeFetch([['generativelanguage.googleapis.com', () => json(200, { models: names.map((n) => ({ name: `models/${n}`, supportedGenerationMethods: ['generateContent'] })) })]]);
+  const r = await listModels({ provider: 'gemini', secrets: secretsWith({ gemini_api_key: 'AIza-test' }), settings, fetchImpl });
+  assert.deepEqual(r.models.map((m) => m.id), ['gemini-helium', 'gemini-4-hydrogen', 'gemini-3.8-flash', 'gemini-3.5-flash-lite']);
+  assert.deepEqual(r.models.filter((m) => m.newest).map((m) => m.id), ['gemini-helium']);
+  assert.equal(settings.ai.gemini.model, 'gemini-4-hydrogen');
+  assert.equal(settings.ai.fallbackModels.gemini, 'gemini-4-hydrogen');
 });

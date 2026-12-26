@@ -72,7 +72,7 @@ function pricesOf(p) {
 /** GET /api/ai/models -> { status: 'ready', models: [{ id, price }], source: 'live' | 'saved', keySet } or null for a damaged answer. */
 export function readModels(answer) {
   if (!answer || typeof answer !== 'object' || !Array.isArray(answer.models)) return null;
-  const models = answer.models.filter((m) => m && typeof m.id === 'string' && m.id.trim() !== '').map((m) => Object.freeze({ id: m.id, price: pricesOf(m.price) }));
+  const models = answer.models.filter((m) => m && typeof m.id === 'string' && m.id.trim() !== '').map((m) => Object.freeze({ id: m.id, price: pricesOf(m.price), ...(m.newest === true ? { newest: true } : {}) }));
   return Object.freeze({ status: 'ready', models: Object.freeze(models), source: answer.source === 'live' ? 'live' : 'saved', keySet: answer.keySet === true });
 }
 
@@ -114,7 +114,7 @@ export function chooserModel({ baseline, now, lists, pick, keys }) {
 
 function modelOf(choice, { now, entry, pick }) {
   const current = now(`ai.${choice.section}.model`);
-  const empty = { loading: false, failed: false, options: Object.freeze([]), shown: null, missing: false, notChosen: false, current, price: null, source: null, keySet: null };
+  const empty = { loading: false, failed: false, options: Object.freeze([]), shown: null, missing: false, notChosen: false, current, price: null, source: null, keySet: null, newer: null };
   if (pick?.status === 'loading' || !entry || entry.status === 'loading') return Object.freeze({ ...empty, loading: true });
   if (entry.status !== 'ready') return Object.freeze({ ...empty, failed: true });
   if (entry.models.length === 0) return Object.freeze({ ...empty, source: entry.source, keySet: entry.keySet }); // nothing listed: no option, not even the saved model
@@ -124,7 +124,10 @@ function modelOf(choice, { now, entry, pick }) {
   const notChosen = !named; // no saved model: "Not chosen" is shown, never the first listed model as if it were the choice
   const chosen = named ? entry.models.find((m) => m.id === current) : null;
   const options = [...(notChosen ? [{ id: '', missing: false, notChosen: true }] : []), ...(missing ? [{ id: current, missing: true }] : []), ...entry.models.map((m) => ({ id: m.id, missing: false }))];
-  return Object.freeze({ ...empty, options: Object.freeze(options.map((o) => Object.freeze(o))), shown: notChosen ? '' : missing ? current : chosen.id, missing, notChosen, price: notChosen || missing ? null : chosen.price, source: entry.source, keySet: entry.keySet });
+  // A free model newer than his choice, said only for his key's own list and a key on the free plan. Saying it changes nothing.
+  const newest = choice.section === 'gemini' && entry.source === 'live' && now('ai.gemini.freeTier') !== false ? entry.models.find((m) => m.newest) : null;
+  const newer = newest && named && newest.id !== current ? newest.id : null;
+  return Object.freeze({ ...empty, newer, options: Object.freeze(options.map((o) => Object.freeze(o))), shown: notChosen ? '' : missing ? current : chosen.id, missing, notChosen, price: notChosen || missing ? null : chosen.price, source: entry.source, keySet: entry.keySet });
 }
 
 // ---------- the three instant switches ----------
