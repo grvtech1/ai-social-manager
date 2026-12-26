@@ -1,28 +1,14 @@
 // "Have I shown this before?": what a video is marked by and what counts as shown before. Pure data, no file is read.
 // It only tells him. It is not a QC check: a QC warning must be ticked before approval (src/content/store.js), this never is.
-import { jaccard } from '../core/util.js';
-import { GREETING } from './first-frame.js';
 import { hookLineOf } from './hook.js';
-import { cardsOf } from './seen-cards.js';
+import { cardsOf, sameCard, samePicture } from './seen-cards.js';
+import { openingOf, sameStart, sameLine } from './seen-words.js';
 
 /**
  * videos = how many posted videos are compared; a match found in `style` or more of them is his own style (a series title,
  * his usual greeting, one end card) and is left out.
  */
-export const SEEN = Object.freeze({ videos: 20, startWords: 4, startSame: 3, titleSame: 0.6, titleShared: 2, style: 5, findings: 5, words: 6 });
-
-const WORD = /[\p{L}\p{M}\p{N}]+/gu;
-const rawWords = (text) => String(text ?? '').replace(/['’]/g, '').match(WORD) ?? [];
-const lower = (words) => words.map((w) => w.toLowerCase());
-
-function withoutGreeting(text) {
-  let rest = String(text ?? '');
-  for (;;) {
-    rest = rest.replace(/^[\s,.!?:;।-]+/, '');
-    if (!GREETING.test(rest)) return rest;
-    rest = rest.replace(GREETING, '');
-  }
-}
+export const SEEN = Object.freeze({ videos: 20, style: 5, findings: 5 });
 
 /** What he really says: the kept lines of a video made from his takes, else the script's points. */
 function saidText(pkg) {
@@ -39,78 +25,76 @@ function screenLineOf(pkg) {
   }
 }
 
-/** One video's mark: its first words, its first line on screen and the pictures and cards it shows. null: no package to read. */
+/** One video's mark: how it starts, its first line on screen and the pictures and cards it shows. null: no package to read. */
 export function markOf({ contentId, title, date, pkg, timings, fileKey }) {
   if (!pkg || typeof pkg !== 'object') return null;
-  const words = rawWords(withoutGreeting(saidText(pkg))).slice(0, SEEN.words);
-  return { contentId, title, date, words, screen: screenLineOf(pkg), rendered: Boolean(timings), cards: cardsOf(pkg, timings, fileKey) };
-}
-
-function sameStart(a, b) {
-  const x = lower(a).slice(0, SEEN.startWords);
-  const y = lower(b).slice(0, SEEN.startWords);
-  return x.filter((w, i) => w === y[i]).length >= SEEN.startSame;
-}
-
-function sameLine(a, b) {
-  const x = lower(rawWords(a));
-  const y = lower(rawWords(b));
-  const shared = new Set(x.filter((w) => y.includes(w))).size;
-  return shared >= SEEN.titleShared && jaccard(x, y) >= SEEN.titleSame;
+  const start = openingOf(saidText(pkg));
+  return { contentId, title, date, ...start, screen: screenLineOf(pkg), rendered: Boolean(timings), cards: cardsOf(pkg, timings, fileKey) };
 }
 
 const opening = (mark, words) => ({ at: mark.rendered ? 0 : null, shot: mark.rendered ? 0 : null, words });
 const older = (mark) => ({ contentId: mark.contentId, title: mark.title, date: mark.date });
 
+/** The older videos that start alike or open on the same line. 5 or more of them: his style, which is said and not a finding. */
 function openingFindings(mine, olders) {
-  const matching = (test) => {
+  const usual = [];
+  const matching = (kind, test, words) => {
     const found = olders.filter(test);
-    return found.length >= SEEN.style ? [] : found;
+    if (found.length < SEEN.style) return found;
+    usual.push({ kind, count: found.length, words });
+    return [];
   };
-  const starts = matching((o) => sameStart(mine.words, o.words));
-  const titles = matching((o) => sameLine(mine.screen, o.screen));
-  const startWords = (mark) => mark.words.slice(0, SEEN.words).join(' ');
+  const starts = matching('start', (o) => sameStart(mine, o), mine.said);
+  const titles = matching('title', (o) => sameLine(mine.screen, o.screen), mine.screen);
   const finding = (kind, found, wordsOf) => ({ kind, more: found.length - 1, here: opening(mine, wordsOf(mine)), there: { ...older(found[0]), ...opening(found[0], wordsOf(found[0])) } });
-  const out = [];
-  if (starts.length) out.push(finding('start', starts, startWords));
+  const findings = [];
+  if (starts.length) findings.push(finding('start', starts, (mark) => mark.said));
   if (titles.length) {
     // The same older video for both: one pair of pictures, two sentences.
-    if (starts.length && titles.includes(starts[0])) out[0] = { ...out[0], also: 'title' };
-    else out.push(finding('title', titles, (mark) => mark.screen));
+    if (starts.length && titles.includes(starts[0])) findings[0] = { ...findings[0], also: 'title' };
+    else findings.push(finding('title', titles, (mark) => mark.screen));
   }
-  return out;
+  return { findings, usual };
 }
 
 const place = (card) => ({ at: card.at, shot: card.shot, words: card.words });
 
-/** A card shown in many of the older videos is part of his style. */
-const styleKeys = (mine, olders) => new Set(mine.cards.map((c) => c.key).filter((key) => olders.filter((o) => o.cards.some((c) => c.key === key)).length >= SEEN.style));
-
-function cardFindings(mine, olders, skip) {
-  const firsts = mine.cards.filter((card, i) => !skip.has(card.key) && mine.cards.findIndex((c) => c.key === card.key) === i);
-  return firsts.flatMap((card) => {
-    const found = olders.filter((o) => o.cards.some((c) => c.key === card.key));
+/** Each card of this video that older ones show too; one shown in 5 or more of them is said as his style. */
+function cardFindings(mine, olders) {
+  const usual = [];
+  const firsts = mine.cards.filter((card, i) => mine.cards.findIndex((c) => sameCard(c, card)) === i);
+  const findings = firsts.flatMap((card) => {
+    const found = olders.filter((o) => o.cards.some((c) => sameCard(card, c)));
     if (!found.length) return [];
-    const theirs = found[0].cards.find((c) => c.key === card.key);
+    if (found.length >= SEEN.style) {
+      usual.push({ kind: 'card', card: card.kind, count: found.length, words: card.words });
+      return [];
+    }
+    const theirs = found[0].cards.find((c) => sameCard(card, c));
     return [{ kind: 'card', card: card.kind, more: found.length - 1, here: place(card), there: { ...older(found[0]), ...place(theirs) } }];
   });
+  return { findings, usual };
 }
 
-/** The same picture in two different points of this video. `inside` also holds where the clip starts and what is marked on a page. */
-function twiceFindings(mine, skip) {
-  const groups = new Map();
+/** The same picture in two different points of this video. Never left out, however usual the picture is. */
+function twiceFindings(mine) {
+  let groups = [];
   for (const card of mine.cards) {
-    if (skip.has(card.key)) continue;
-    const points = groups.get(card.inside) ?? [];
-    if (!points.some((c) => c.sceneId === card.sceneId)) groups.set(card.inside, [...points, card]);
+    const at = groups.findIndex((points) => samePicture(points[0], card));
+    if (at < 0) groups = [...groups, [card]];
+    else if (!groups[at].some((c) => c.sceneId === card.sceneId)) groups = groups.map((points, i) => (i === at ? [...points, card] : points));
   }
-  return [...groups.values()].filter((points) => points.length > 1)
+  return groups.filter((points) => points.length > 1)
     .map((points) => ({ kind: 'twice', card: points[0].kind, times: points.length, here: place(points[0]), there: { contentId: mine.contentId, ...place(points[1]) } }));
 }
 
-/** What `mine` shares with `olders` (newest first), most useful first: its opening, a repeat inside itself, then older cards. */
+/**
+ * What `mine` shares with `olders` (newest first), most useful first: its opening, a repeat inside itself, then older cards.
+ * `usual`: what was found in so many of them that it is no finding, so the screen can still say it.
+ */
 export function compare(mine, olders) {
-  const skip = styleKeys(mine, olders);
-  const all = [...openingFindings(mine, olders), ...twiceFindings(mine, skip), ...cardFindings(mine, olders, skip)];
-  return { findings: all.slice(0, SEEN.findings), moreRepeats: Math.max(0, all.length - SEEN.findings) };
+  const starts = openingFindings(mine, olders);
+  const cards = cardFindings(mine, olders);
+  const all = [...starts.findings, ...twiceFindings(mine), ...cards.findings];
+  return { findings: all.slice(0, SEEN.findings), moreRepeats: Math.max(0, all.length - SEEN.findings), usual: [...starts.usual, ...cards.usual] };
 }

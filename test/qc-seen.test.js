@@ -13,19 +13,19 @@ const timings = (...ids) => ({ scenes: ids.map((sceneId, i) => ({ sceneId, start
 const mark = (id, p, t = timings('a', 'b')) => markOf({ contentId: id, title: `Video ${id}`, date: `2026-12-1${id.length}T10:00:00.000Z`, pkg: p, timings: t });
 const kinds = (result) => result.findings.map((f) => f.kind);
 
-test('same first words: one finding that names the older video, at 0:00 in both', () => {
-  const mine = mark('me', pkg({ line: 'Notes banao seconds mein' }));
-  const older = mark('o1', pkg({ first: 'Aaj main ek purana jugaad batata hoon', line: 'Phone ka chhupa button' }));
+test('same first words: one finding that names the older video, at 0:00 in both, with the words as he wrote them', () => {
+  const mine = mark('me', pkg({ first: 'Ye setting, abhi band karo. GPT-5 aane wala hai', line: 'Notes banao seconds mein' }));
+  const older = mark('o1', pkg({ first: 'Ye setting abhi band karo!', line: 'Phone ka chhupa button' }));
   const { findings } = compare(mine, [older]);
   assert.deepEqual(kinds({ findings }), ['start']);
   assert.equal(findings[0].there.contentId, 'o1');
   assert.equal(findings[0].here.at, 0);
   assert.equal(findings[0].there.at, 0);
-  assert.equal(findings[0].here.words, 'Aaj main ek naya tool dikhata');
-  assert.equal(findings[0].there.words, 'Aaj main ek purana jugaad batata');
+  assert.equal(findings[0].here.words, 'Ye setting, abhi band karo. GPT-5…');
+  assert.equal(findings[0].there.words, 'Ye setting abhi band karo! Phir…');
 });
 
-test('3 of the first 4 words in the same place count, 2 do not, and 2 word openings never do', () => {
+test('three words in a row count, two do not', () => {
   const older = mark('o1', pkg({ first: 'ye setting abhi band karo warna', line: 'Alag line yahan' }));
   assert.deepEqual(kinds(compare(mark('me', pkg({ first: 'ye setting abhi dekho', line: 'kuch aur' })), [older])), ['start']);
   assert.deepEqual(kinds(compare(mark('me', pkg({ first: 'ye setting kabhi mat chhedna', line: 'kuch aur' })), [older])), []);
@@ -35,7 +35,7 @@ test('3 of the first 4 words in the same place count, 2 do not, and 2 word openi
 test('the greeting is taken off before the first words are compared', () => {
   const older = mark('o1', pkg({ first: 'Hello doston, namaste, ye phone slow kyun hai', line: 'Alag line yahan' }));
   const mine = mark('me', pkg({ first: 'Ye phone slow kyun hota hai', line: 'kuch aur' }));
-  assert.equal(mine.words.join(' '), 'Ye phone slow kyun hota hai');
+  assert.equal(mine.words.join(' '), 'ye phone slow kyun hota hai');
   assert.deepEqual(kinds(compare(mine, [older])), ['start']);
 });
 
@@ -50,7 +50,9 @@ test('the first line on screen: 60 percent of the words is close, less is not, o
   const at = (line) => kinds(compare(mark('me', pkg({ first: 'aaj kuch aur hi hai', line })), [older]));
   assert.deepEqual(at('Stop paying for storage'), ['title']);
   assert.deepEqual(at('Stop losing your photos today'), []);
-  assert.deepEqual(kinds(compare(mark('me', pkg({ first: 'a b c d', line: 'Storage' })), [mark('o1', pkg({ first: 'e f g h', line: 'Storage' }))])), []);
+  const one = (mine, theirs) => kinds(compare(mark('me', pkg({ first: 'a b c d', line: mine })), [mark('o1', pkg({ first: 'e f g h', line: theirs }))]));
+  assert.deepEqual(one('Storage', 'Storage'), ['title'], 'the same line, even of one word');
+  assert.deepEqual(one('Storage', 'Battery'), []);
 });
 
 test('a number is a word: two parts of a series with a short title are not close', () => {
@@ -74,11 +76,14 @@ test('several older videos with the same opening: the newest is named, with how 
   assert.equal(findings[0].more, 2);
 });
 
-test('an opening found in 5 or more older videos is his style and says nothing', () => {
-  const p = pkg({ first: 'ye setting abhi band karo', line: 'Ye line bhi har baar' });
+test('an opening found in 5 or more older videos is his style: no finding, and it is said', () => {
+  const p = pkg({ first: 'Ek free tool batata hoon aaj', line: 'Free tool of the day' });
   const older = Array.from({ length: SEEN.style }, (_, i) => mark(`o${i}`, p));
-  assert.deepEqual(compare(mark('me', p), older).findings, []);
-  assert.equal(compare(mark('me', p), older.slice(1)).findings.length, 1);
+  const out = compare(mark('me', p), older);
+  assert.deepEqual(out.findings, []);
+  assert.deepEqual(out.usual, [{ kind: 'start', count: 5, words: 'Ek free tool batata hoon aaj…' }, { kind: 'title', count: 5, words: 'Free tool of the day' }]);
+  const four = compare(mark('me', p), older.slice(1));
+  assert.deepEqual([four.findings.length, four.usual], [1, []]);
 });
 
 test('the words he keeps are compared, not the script lines he left out', () => {
@@ -86,7 +91,7 @@ test('the words he keeps are compared, not the script lines he left out', () => 
     { id: 'l1', sceneId: 'a', text: 'hello doston swagat hai aapka', status: 'dropped' },
     { id: 'l2', sceneId: 'a', text: 'ye app aapka data padhta hai', status: 'kept', takeId: 't', start: 0, end: 3 },
   ] };
-  assert.equal(mark('me', pkg({ takePlan: plan })).words.join(' '), 'ye app aapka data padhta hai');
+  assert.equal(mark('me', pkg({ takePlan: plan })).said, 'ye app aapka data padhta hai');
 });
 
 test('an old or broken package never throws: it is marked with what it has', () => {

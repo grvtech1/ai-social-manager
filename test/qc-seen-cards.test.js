@@ -41,10 +41,12 @@ test('the same words on another card type are another card', () => {
   assert.deepEqual(found(video('me', [quote]), [video('o1', [end])]), []);
 });
 
-test('a card found in 5 or more older videos is part of his style and says nothing', () => {
+test('a card found in 5 or more older videos is part of his style: said, not found', () => {
   const older = [1, 2, 3, 4, 5].map((n) => video(`o${n}`, [null, clip('endcard')]));
-  assert.deepEqual(found(video('me', [clip('endcard'), null, clip('endcard')]), older), []);
+  const out = compare(video('me', [null, clip('endcard')]), older);
+  assert.deepEqual([out.findings, out.usual], [[], [{ kind: 'card', card: 'clip', count: 5, words: '' }]]);
   assert.deepEqual(found(video('me', [null, clip('endcard')]), older.slice(1)).map((f) => [f.kind, f.more]), [['card', 3]]);
+  assert.deepEqual(found(video('me', [clip('endcard'), null, clip('endcard')]), older).map((f) => f.kind), ['twice'], 'a repeat inside this video is never left out');
 });
 
 test('the same picture in two points of this video, with both times', () => {
@@ -56,7 +58,10 @@ test('the same picture in two points of this video, with both times', () => {
 test('one long recording used from two places, or a page with other lines marked, is not the same picture twice', () => {
   const rec = (clipStart) => ({ kind: 'recording', assetId: 'r1', clipStart });
   assert.deepEqual(found(video('me', [rec(0), rec(30)]), []), []);
-  assert.equal(found(video('me', [rec(30), rec(30)]), []).length, 1);
+  assert.equal(found(video('me', [rec(30), rec(31.5)]), []).length, 1, 'within 2 seconds it is the same part');
+  // the same across videos: another part of the recording is another picture
+  assert.deepEqual(found(video('me', [rec(0)]), [video('o1', [rec(30)])]), []);
+  assert.equal(found(video('me', [rec(30)]), [video('o1', [rec(29)])]).length, 1);
   const page = (text) => ({ kind: 'page', assetId: 'p1', page: { marks: [{ text }] } });
   assert.deepEqual(found(video('me', [page('first line'), page('second line')]), []), []);
   assert.equal(found(video('me', [page('first line'), page('first line')]), [])[0].card, 'page');
@@ -70,7 +75,8 @@ test('a text card over his words is compared from the second the render drew it'
   const mine = video('me', [null, null], { inserts: [insert], extra: drawn(13.5) });
   const [f] = found(mine, [video('o1', [null, null], { inserts: [insert], extra: drawn() })]);
   // an older render did not note the second: the finding stays, without a time
-  assert.deepEqual([f.card, f.here.at, f.here.shot, f.there.at, f.there.shot], ['insert', 13.5, 14.1, null, null]);
+  // a text card is often gone within a second: it is pictured 0.1 s after it comes up
+  assert.deepEqual([f.card, f.here.at, f.here.shot, f.there.at, f.there.shot], ['insert', 13.5, 13.6, null, null]);
   assert.equal(video('me', [null, null], { inserts: [insert] }).cards.length, 0, 'not drawn, not compared');
 });
 
@@ -89,6 +95,34 @@ test('what the render did not put on screen is not compared: your face opens the
 
 test('the cards of an imported reel are not known: its package is not read for pictures', () => {
   assert.deepEqual(video('o1', [clip('a1')], { timings: { imported: {}, scenes: [] } }).cards, []);
+});
+
+const prompt = (text) => ({ type: 'prompt', label: 'Copy this', text });
+/** A face video whose points are visuals: the first is the opening hook. */
+function faceVideo(id, visuals, clipKind = 'visual') {
+  openings += 1;
+  // each video's own title line, so only the cards can match
+  const scenes = visuals.map((v, i) => ({ id: `s${i}`, narration: `a${openings} b${openings} c${openings}`, visual: v.type === 'title' ? { ...v, headline: `h${openings} i${openings}` } : v }));
+  const times = visuals.map((_, i) => ({ sceneId: `s${i}`, start: i * 8, end: i * 8 + 8, layout: 'face', clip: clipKind, role: i ? 'point' : 'hook' }));
+  return markOf({ contentId: id, title: id, date: null, pkg: { cover: { text: `u${openings} v${openings}` }, scenes }, timings: { scenes: times }, fileKey: (a) => a });
+}
+const title = { type: 'title', headline: 'Hello' };
+
+test('prompt, code and compare cards in a face video are compared by their exact words; list cards are not', () => {
+  const older = faceVideo('o1', [title, prompt('Act as my editor. Cut 20 percent.')]);
+  const [f] = found(faceVideo('me', [title, prompt('Act as my editor. Cut 20 percent.')]), [older]);
+  assert.deepEqual([f.kind, f.card, f.here.at, f.here.words], ['card', 'card', 8, 'Copy this · Act as my editor. Cut 20 percent.']);
+  assert.ok(f.here.shot > 12, 'a card that fills in step by step is pictured late');
+  assert.deepEqual(found(faceVideo('me', [title, prompt('act as my editor. cut 20 percent.')]), [older]), [], 'exact words only');
+  const code = { type: 'code', lines: ['$ npm test'] };
+  assert.equal(found(faceVideo('me', [title, code, code]), [])[0].kind, 'twice');
+  const vs = { type: 'compare', leftLabel: 'Old', leftText: 'slow', rightLabel: 'New', rightText: 'fast' };
+  assert.equal(found(faceVideo('me', [title, vs]), [faceVideo('o1', [title, vs])])[0].card, 'card');
+  const list = { type: 'bullets', heading: 'Three things', items: ['a'] };
+  assert.deepEqual(found(faceVideo('me', [title, list, list]), [faceVideo('o1', [title, list])]), []);
+  assert.deepEqual(faceVideo('me', [prompt('x')]).cards, [], 'your face opens: the hook point shows no card');
+  assert.deepEqual(faceVideo('me', [title, prompt('x')], 'stock').cards, [], 'a clip took its place');
+  assert.deepEqual(video('me', [null]).cards, []);
 });
 
 test('no render: no cards; a point with no time keeps the finding without one', () => {
