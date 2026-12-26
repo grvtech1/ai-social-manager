@@ -179,3 +179,17 @@ test('a stored reason (a failed post, job or video) names the place too', () => 
 test('the one word of this look that still said Setup', () => {
   assert.doesNotMatch(JSON.stringify(CAPSOUND), /\bSetup\b/);
 });
+
+// dom.js reads the page at import, so a stand-in page is set first.
+test('the one api of the page says a refusal in the words the look handed over, and as it came until then', async (t) => {
+  const { document, fetch } = globalThis;
+  t.after(() => Object.assign(globalThis, { document, fetch }));
+  globalThis.document = { querySelector: () => null, getElementById: () => null, addEventListener: () => {} };
+  globalThis.fetch = refusing({ message: 'Free AI is off (Setup → AI).' });
+  const { api, setErrorWords } = await import('../public/v2/core/dom.js');
+  const said = () => api('POST', '/x').then(() => assert.fail('no refusal'), (err) => err.message);
+  assert.equal(await said(), 'Free AI is off (Setup → AI).'); // the older looks
+  setErrorWords(placeNames);
+  assert.equal(await said(), 'Free AI is off (Settings, under AI).');
+  assert.match(readFileSync(new URL('../public/v5/app.js', import.meta.url), 'utf8'), /^setErrorWords\(placeNames\);/m);
+});
