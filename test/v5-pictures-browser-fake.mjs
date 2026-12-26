@@ -44,13 +44,14 @@ export const READY = { ready: true, missing: [], mode: 'publish_approved', via: 
 /** Answers every /api/image-posts request at the network layer. GET: the copies in `model`. Anything else: recorded, then answered by `fake.handle` ('lost' drops the reply); never sent on. */
 export async function fakeServer(page, model, first) {
   const writes = [];
-  const fake = { writes, handle: first, async off() { await page.send('Fetch.disable').catch(() => {}); } };
+  const fake = { writes, handle: first, pass: () => false, async off() { await page.send('Fetch.disable').catch(() => {}); } };
   await page.send('Fetch.enable', { patterns: [{ urlPattern: '*/api/image-posts*', requestStage: 'Request' }] });
   page.on('Fetch.requestPaused', async (p) => {
     const { method, url, postData } = p.request;
     const route = new URL(url).pathname;
     const say = (verdict) => page.send('Fetch.fulfillRequest', { requestId: p.requestId, responseCode: verdict.status, responseHeaders: [{ name: 'Content-Type', value: 'application/json' }], body: Buffer.from(JSON.stringify(verdict.json)).toString('base64') }).catch(() => {});
     if (method === 'GET') {
+      if (fake.pass(route)) { await page.send('Fetch.continueRequest', { requestId: p.requestId }).catch(() => {}); return; } // a read the test wants from the throw-away server itself
       const id = route.split('/')[3];
       if (!id) { await say({ status: 200, json: { ok: true, data: structuredClone(model.list), error: null } }); return; }
       const detail = model.detail[id];
