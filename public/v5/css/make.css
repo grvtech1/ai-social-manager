@@ -45,7 +45,12 @@
 .ms-ways { display: flex; gap: 8px; flex-wrap: wrap; }
 .ms-ways .btn { border-color: var(--ctl-line); }
 .ms-ways .btn[aria-expanded="true"] { background: var(--cream); border-color: var(--ink); }
-#ms-body:not(:empty) { display: grid; justify-items: start; gap: 12px; max-width: 720px; padding: 14px 0 6px; }
+#ms-body:not(:empty) { display: grid; justify-items: start; gap: 12px; padding: 14px 0 6px; }
+#ms-body > * { max-width: 720px; }
+/* the voice, and AI clips or none: side by side where there is room, so that the start button stays in sight */
+#ms-body > .ms-choose { display: grid; gap: 14px 28px; align-items: start; width: 100%; max-width: none; }
+.ms-choose > div { display: grid; gap: 10px; min-width: 0; max-width: 720px; }
+@media (min-width: 1200px) { .ms-choose:has(> div + div) { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .ms-line { font-size: var(--fs-body); color: var(--ink2); }
 .ms-line:empty { display: none; }
 .ms-line.warn { color: var(--warn-ink); }
