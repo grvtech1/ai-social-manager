@@ -36,7 +36,8 @@ export const namedText = (unit, numbers) => fmt(numbers.length === 1 ? TAKES[uni
 
 const OVERLAP = 0.2; // seconds: a range that only touches a used part does not change the choice
 /** The used parts ({ start, end, n }) a range takes something from. */
-export const partsUnder = (parts, range) => parts.filter((p) => Math.min(p.end, range.to) - Math.max(p.start, range.from) > OVERLAP);
+// A short word is all of its own range: half of it is enough.
+export const partsUnder = (parts, range) => parts.filter((p) => Math.min(p.end, range.to) - Math.max(p.start, range.from) > Math.min(OVERLAP, (range.to - range.from) / 2));
 
 export const isWhole = (range, seconds) => range.from <= EDGE && range.to >= (seconds > 0 ? seconds : NO_LENGTH / 2) - EDGE;
 

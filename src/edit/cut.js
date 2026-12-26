@@ -9,6 +9,8 @@
 // line ends, after it; inside a line only a long or clearly separate sound is cut — a word is never lost for a blip.
 // Pure: 10 ms sound levels and words in, segments out. Words and levels must be on one clock (the take file's).
 
+import { MARKED_WHY } from './choose.js';
+
 export const HOP = 0.01;
 export const FPS = 30;
 export const RULES = Object.freeze({
@@ -203,6 +205,16 @@ export function extraInWord(speech, w, { p, q, role, a, b }) {
   }).flat();
 }
 
+/** The frame times just outside a span: [at or before its start, at or after its end]. */
+const framesRound = ({ start, end }) => [Math.floor(start * FPS + 1e-6) / FPS, Math.ceil(end * FPS - 1e-6) / FPS];
+
+/** A piece kept as found, still without the parts he marked "do not use". */
+function outsideMarks(piece, lineId) {
+  const marks = (piece.cutouts ?? []).filter((c) => c.why === MARKED_WHY).sort((x, y) => x.start - y.start);
+  const edges = [piece.start, ...marks.flatMap(framesRound), piece.end];
+  return Array.from({ length: edges.length / 2 }, (_, k) => ({ in: edges[2 * k], out: edges[2 * k + 1], lineId })).filter((s) => s.out > s.in);
+}
+
 /**
  * Where to cut a slip out: between real quiet moments before and after it — the last quiet stretch that ends before
  * its first word starts (104: before the short "ki" of "ki kya hua hai", not after it), and the first after its last
@@ -211,6 +223,14 @@ export function extraInWord(speech, w, { p, q, role, a, b }) {
  * real quiet at both ends wins, the quieter of the two when both have it.
  */
 function placeCutout(c, words, raw, levels, a, b) {
+  // His "do not use" mark is taken out whole, out to the frames round it: a cut searched by sound can stop inside it (a
+  // marked part is silent in the levels), and a frame laid over the cut would play a moment of it.
+  if (c.why === MARKED_WHY) {
+    const [from, to] = framesRound(c);
+    const q0 = Math.max(a, Math.floor(from / HOP + 1e-6));
+    const q1 = Math.min(b, Math.ceil(to / HOP - 1e-6));
+    return q1 > q0 ? { q0, q1, alt: false } : null;
+  }
   // Quiet is known only inside the piece's window [a, b).
   const quietIn = (t0, t1) => quietRunsOf(raw, Math.max(a, idx(t0)), Math.min(b, idx(t1)));
   const option = (start, end) => {
@@ -251,7 +271,7 @@ export function cutPiece(piece, words, levels, { lines = [], modeOf = () => 'fac
   const sorted = [...lines].sort((x, y) => x.start - y.start);
   const lineAt = (t) => sorted.filter((l) => t >= l.start - 0.05).pop() ?? sorted[0] ?? { id: null };
   const ruleAt = (t) => rules[modeOf(lineAt(t).id)] ?? rules.face ?? RULES.face;
-  const asFound = (note) => ({ segments: [{ in: piece.start, out: piece.end, lineId: sorted[0]?.id ?? null }], pauses: 0, hesitations: 0, cutouts: 0, cuts: [], tail: 0, room: 0, roomBefore: 0, note });
+  const asFound = (note) => ({ segments: outsideMarks(piece, sorted[0]?.id ?? null), pauses: 0, hesitations: 0, cutouts: 0, cuts: [], tail: 0, room: 0, roomBefore: 0, note });
   const k0 = words.findIndex((w) => w.s >= piece.start - 0.05 && w.s < piece.end - 0.01);
   if (k0 < 0) return asFound('no words in the piece: kept as found');
   let k1 = k0;

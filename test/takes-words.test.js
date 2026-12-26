@@ -9,6 +9,9 @@ import { addVersion, createContentItem } from '../src/content/store.js';
 import { getIdea } from '../src/research/ideas.js';
 import { packageFromIdea } from '../src/scripting/template.js';
 import { registerTakes } from '../src/web/api-takes.js';
+import { planStoryJoin } from '../src/content/story-plan.js';
+import { currentVersion } from '../src/content/store.js';
+import { MARKED_WHY } from '../src/edit/choose.js';
 
 const LINES = ['The first garden gate is painted green. It opens before the sun is up.', 'Bring a small bucket of clean water.', 'Tell me which plant you like most.'];
 
@@ -69,4 +72,34 @@ test('the Takes screen reads them at GET /api/content/:id/takes/words', () => {
   registerTakes(router, { db, secrets: {}, getSettings: () => ({}) });
   assert.equal(routes.filter((r) => r.method === 'get' && r.path === '/api/content/:id/takes/words').length, 1);
   assert.ok(item.id);
+});
+
+test('each take says how far its transcript clock runs behind the file clock', async () => {
+  const { db, item } = video();
+  addTake(db, item.id, 'ast_a', '2026-12-20T10:00:00.000Z', spoken(LINES[1]));
+  db.run("INSERT INTO assets (id, kind, path, original_name, sha256, origin, usage_rights, platforms_allowed_json, voice_consent, content_id, created_at, meta_json) VALUES ('ast_late', 'take_video', 'late.mp4', 'late.mp4', 'x', 'user_upload', 'owned', '[]', 1, ?, '2026-12-20T11:00:00.000Z', ?)",
+    item.id, JSON.stringify({ takeLook: { offset: 0.5 }, transcript: { source: 'Whisper', method: 'asr', words: spoken(LINES[1]) } }));
+  assert.deepEqual((await takeWords(db, item.id)).takes.map((t) => t.shift), [0, 0.5]);
+});
+
+test('the join never plays a word he marked, even one nobody chose; a trim made in Edit on a line with no other telling stays as before', async () => {
+  const { db, item } = video();
+  const settings = settingsFor(db, { production: { voice: { provider: 'upload' } } });
+  const { package: pkg } = currentVersion(db, item.id);
+  const words = spoken(`${LINES[0]} ${LINES[1]} bakwas ${LINES[2]}`);
+  const at = words.findIndex((w) => w.text === 'bakwas');
+  const mark = { from: words[at].start, to: words[at].end };
+  const levels = Float64Array.from({ length: Math.ceil(words.at(-1).end * 100) + 100 }, (_, i) => (words.some((w) => i / 100 >= w.start && i / 100 < w.end) ? -20 : -70));
+  const join = (meta, takePlan) => planStoryJoin({
+    db, settings, pkg: { ...pkg, takePlan }, takeRows: { ast_a: { id: 'ast_a', path: 'a.mp4', original_name: 'a.mp4', meta } },
+    transcriptOf: () => ({ words, clock: 'file' }), levelsOf: async () => levels, shiftOf: async () => 0,
+  });
+  const heard = (edit, range) => edit.segments.some((s) => s.in < range.to - 0.001 && s.out > range.from + 0.001);
+  assert.equal(heard((await join({})).edit, mark), true, 'unmarked, one word between two lines stays');
+  assert.equal(heard((await join({ exclude: [mark] })).edit, mark), false);
+  const water = words.find((w) => w.text === 'water.');
+  const trim = { from: water.start, to: water.end };
+  const trimmed = await join({}, { takeExcludes: [{ takeId: 'ast_a', ranges: [trim] }] });
+  assert.equal(heard(trimmed.edit, trim), true);
+  assert.ok(trimmed.story.pieces.every((p) => p.cutouts.every((c) => c.why !== MARKED_WHY)));
 });

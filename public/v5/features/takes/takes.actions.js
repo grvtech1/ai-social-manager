@@ -39,12 +39,23 @@ export function createTakesActions({ id, calls, get, setUi, load, focus, changed
   }
 
   const ask = (kind, take = null) => { if (get().ui.busy) return; setUi({ ask: { kind, take }, said: null, marking: null }); focus('ask-no'); };
+  const stillAsked = (kind, take) => (kind === 'choose' ? get().model?.choice : kind === 'join' ? get().model?.notInVideo : stripOf(take));
+  // A question that warns of what will be lost is worded from what the server has now: an approval, or tellings picked in
+  // Edit, may have come from another tab while this one stood.
+  async function askFresh(kind, take = null) {
+    if (get().ui.busy) return;
+    setUi({ busy: true, ask: null, said: null, marking: null });
+    if ((await load()) === false) { setUi({ busy: false, said: { text: TAKES.noAnswer, tone: 'bad', take } }); return; }
+    setUi({ busy: false });
+    if (stillAsked(kind, take)) ask(kind, take);
+  }
   // The whole list is sent, so it is made from what the server has now, not from what was on screen: a part marked meanwhile
-  // (another tab, or a read that failed after a save) is never erased.
+  // is never erased. Read straight from the server: the screen's own reading is dropped once he has left, and his mark
+  // must still be written.
   const exclude = (strip, rangesOf, done) => write(async () => {
-    const fresh = (await load()) === false ? null : stripOf(strip.id);
+    const fresh = (await calls.takes(id)).takes.find((t) => t.id === strip.id);
     if (!fresh) throw new Error('not read');
-    await calls.exclude(fresh.id, rangesOf(fresh));
+    await calls.exclude(fresh.id, rangesOf({ exclude: fresh.exclude ?? [], seconds: fresh.seconds }));
   }, { done, take: strip.id, touches: true });
 
   async function leaveOut(strip) {
@@ -77,7 +88,12 @@ export function createTakesActions({ id, calls, get, setUi, load, focus, changed
       await exclude(strip, (now) => withoutOut(now.exclude, now.seconds), fmt(TAKES.backDone, { take: strip.label }));
       focus(`out:${take}`);
     },
-    mark: ({ take }) => { if (!get().ui.busy) setUi({ marking: { take, first: null, last: null }, ask: null, said: null }); },
+    // The button pressed goes away: the keyboard is put on the first word, where marking starts.
+    mark: ({ take }) => {
+      if (get().ui.busy) return;
+      setUi({ marking: { take, first: null, last: null }, ask: null, said: null });
+      focus(`word:${take}:0`);
+    },
     'mark-stop': ({ take }) => { setUi({ marking: null }); focus(`mark:${take}`); },
     // While marking, a press picks the first word and then the last; otherwise it plays from that word.
     word: ({ take, i, start }) => {
@@ -104,13 +120,13 @@ export function createTakesActions({ id, calls, get, setUi, load, focus, changed
     hear: ({ take }) => {
       const strip = stripOf(take);
       if (!strip) return;
-      if (strip.hasWords) ask('hear', take);
-      else write(() => calls.hear(id, []), { done: TAKES.hearSent, take });
+      if (strip.hasWords) return askFresh('hear', take);
+      return write(() => calls.hear(id, []), { done: TAKES.hearSent, take });
     },
     remove: ({ take }) => ask('remove', take),
     stop: ({ job }) => write(() => calls.stop(job), { done: TAKES.stopped, kind: 'stop' }),
-    choose: () => ask('choose'),
-    join: () => ask('join'),
+    choose: () => askFresh('choose'),
+    join: () => askFresh('join'),
     'ask-no': () => {
       const was = get().ui.ask;
       if (!was) return;

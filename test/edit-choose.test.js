@@ -7,7 +7,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { tokensOf } from '../src/edit/tokens.js';
 import { scriptLines } from '../src/edit/lines.js';
-import { chooseStory, chooseStoryFromTranscripts } from '../src/edit/choose.js';
+import { chooseStory, chooseStoryFromTranscripts, MARKED_WHY } from '../src/edit/choose.js';
+import { buildEdit } from '../src/edit/plan.js';
 
 const FX = JSON.parse(fs.readFileSync(new URL('./fixtures/edit-104.json', import.meta.url), 'utf8'));
 const takes = FX.takes.map((t) => ({ id: t.id, words: t.words.flatMap((w) => tokensOf(w.w).map((tk) => ({ t: tk, s: w.s, e: w.e }))) }));
@@ -134,4 +135,86 @@ test('review fixes: an aside as long as the line, sharing none of its words, is 
   const words = heardFrom('um abhi ophis praijri pheechars aaphishli hai nahi par dekhakar paisla lena bahatar hoga', 50);
   const plan = chooseStory(scriptLines({ scenes: edge }), [{ id: 't', words }]);
   assert.equal(plan.lines[0].start, 50.4, 'from "abhi": the "um" before it is not his line');
+});
+
+// "Do not use" (Your takes): a word he marked may never be in the result, by any of the ways a word gets in.
+const overlaps = (a, from, to) => a.s < to - 0.001 && a.e > from + 0.001;
+const markOf = (words, first, last = first) => ({ from: words[first].s, to: words[last].e });
+// The words of take `id` that play: inside a piece and not inside one of its cut-outs.
+const playing = (plan, id, words) => words.filter((w) => plan.pieces.some((p) => p.take === id && overlaps(w, p.start, p.end) && !p.cutouts.some((c) => c.start <= w.s + 0.001 && c.end >= w.e - 0.001)));
+const markedRun = (scenes, words, ...marks) => {
+  const plan = chooseStory(scriptLines({ scenes }), [{ id: 'take', words, exclude: marks }]);
+  const played = playing(plan, 'take', words).filter((w) => marks.some((m) => overlaps(w, m.from, m.to)));
+  return { plan, played: played.map((w) => w.t).join(' ') };
+};
+const three = [{ id: 'p', narration: 'Aaj hum Docker seekhenge aaram se. Docker container ek halka sa dabba hai. Ab pehla command chala kar dekhte hain.' }];
+const lineOne = 'aaj hum docker seekhenge aaram se';
+const lineTwo = 'docker container ek halka sa dabba hai';
+const lineThree = 'ab pehla command chala kar dekhte hain';
+
+test('choose: a telling he marked whole is not brought back by its place between its neighbours', () => {
+  const words = heardFrom(`${lineOne} yeh container matlab woh cheez hota ${lineThree}`, 0);
+  const { plan, played } = markedRun(three, words, markOf(words, 6, 11));
+  assert.equal(played, '');
+  assert.deepEqual(plan.lines.map((l) => l.status), ['kept', 'missing', 'kept']);
+});
+
+test('choose: a line kept by its place never plays the words he marked inside it', () => {
+  const words = heardFrom(`${lineOne} yeh container matlab woh cheez hota rehta ${lineThree}`, 0);
+  const { plan, played } = markedRun(three, words, markOf(words, 8));
+  assert.equal(played, '');
+  assert.equal(plan.lines[1].status, 'kept', 'the rest of what he said there is still the line');
+});
+
+test('choose: one word marked between two lines of a piece is cut out of it', () => {
+  const words = heardFrom(`${lineOne} bakwas ${lineTwo} ${lineThree}`, 0);
+  const without = chooseStory(scriptLines({ scenes: three }), [{ id: 'take', words }]);
+  assert.deepEqual(without.pieces.map((p) => p.cutouts), [[]], 'unmarked, one word between two lines stays');
+  const { plan, played } = markedRun(three, words, markOf(words, 6));
+  assert.equal(played, '');
+  assert.equal(plan.pieces.length, 1);
+  assert.deepEqual(plan.pieces[0].cutouts.map((c) => [c.text, c.start, c.end, c.why]), [['bakwas', words[6].s, words[6].e, MARKED_WHY]]);
+});
+
+test('choose: a line whose last word was not heard is never run on into a word he marked', () => {
+  const words = heardFrom(`aaj hum docker seekhenge aaram gadbad ${lineTwo} ${lineThree}`, 0);
+  const free = chooseStory(scriptLines({ scenes: three }), [{ id: 'take', words }]);
+  assert.equal(free.lines[0].end, words[5].e, 'unmarked, that word is taken for the misheard last one');
+  const { plan, played } = markedRun(three, words, markOf(words, 5));
+  assert.equal(played, '');
+  assert.deepEqual([plan.lines[0].status, plan.lines[0].end], ['kept', words[4].e]);
+});
+
+test('choose: a line marked everywhere it was said is missing, and nothing marked plays', () => {
+  const words = heardFrom(`${lineOne} ${lineTwo} ${lineTwo} ${lineThree}`, 0);
+  const { plan, played } = markedRun(three, words, markOf(words, 6, 12), markOf(words, 13, 19));
+  assert.equal(played, '');
+  assert.deepEqual(plan.lines.map((l) => l.status), ['kept', 'missing', 'kept']);
+});
+
+test('join: the cut made on his sound leaves every marked word out, each way it got in before', () => {
+  const cases = [
+    [`${lineOne} yeh container matlab woh cheez hota ${lineThree}`, 6, 11],
+    [`${lineOne} yeh container matlab woh cheez hota rehta ${lineThree}`, 8, 8],
+    [`${lineOne} bakwas ${lineTwo} ${lineThree}`, 6, 6],
+    [`aaj hum docker seekhenge aaram gadbad ${lineTwo} ${lineThree}`, 5, 5],
+  ];
+  for (const [said, first, last] of cases) {
+    const words = heardFrom(said, 0);
+    const mark = markOf(words, first, last);
+    const plan = chooseStory(scriptLines({ scenes: three }), [{ id: 'take', words, exclude: [mark] }]);
+    // As takeLevels measures it: his voice on the words, silence elsewhere and on the part he marked.
+    const levels = Float64Array.from({ length: Math.ceil(words.at(-1).e * 100) + 100 }, (_, i) => (words.some((w) => i / 100 >= w.s && i / 100 < w.e) && !(i / 100 >= mark.from && i / 100 < mark.to) ? -20 : -70));
+    const edit = buildEdit({ plan, takes: { take: { words: words.map((w) => ({ text: w.t, start: w.s, end: w.e })), offset: 0, levels } }, sceneOrder: ['p'] });
+    const into = edit.segments.filter((s) => s.in < mark.to - 0.001 && s.out > mark.from + 0.001);
+    assert.deepEqual(into.map((s) => [s.in, s.out]), [], said);
+    assert.ok(edit.segments.length > 0);
+  }
+});
+
+test('choose: a trim made in Edit is not a "do not use" mark: the line with no other telling keeps playing, as before', () => {
+  const words = heardFrom(`${lineOne} ${lineTwo} ${lineThree}`, 0);
+  const trim = markOf(words, 6, 7);
+  const plan = chooseStory(scriptLines({ scenes: three }), [{ id: 'take', words, exclude: [trim], marked: [] }]);
+  assert.deepEqual(plan.pieces.flatMap((p) => p.cutouts), []);
 });

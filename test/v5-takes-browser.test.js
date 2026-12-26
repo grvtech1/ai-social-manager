@@ -189,6 +189,7 @@ test('Your takes: listen, mark a part, leave out and back, hear again, stop, rem
     assert.equal(jobsOf('takes.transcribe')[0].status, 'cancelled');
 
     await click(page, act('hear', 'ast_taketwo'));
+    await page.wait(`!!document.querySelector('.tk-ask')`);
     await answer(page, act('ask-yes'));
     await page.wait(`!!document.querySelector('.tk-slip.work [data-act="stop"]')`);
     // It starts between the reading and his press: the app says it cannot be stopped now.
@@ -218,6 +219,7 @@ test('Your takes: listen, mark a part, leave out and back, hear again, stop, rem
 
     await page.wait(`!!document.querySelector('${act('join')}')`);
     await click(page, act('join'));
+    await page.wait(`!!document.querySelector('.tk-ask')`);
     assert.match(await textOf(page, '.tk-ask'), /Put the chosen takes into the video\?/);
     await answer(page, act('ask-no'));
     assert.equal(jobsOf('takes.join').length, 0);
@@ -226,6 +228,7 @@ test('Your takes: listen, mark a part, leave out and back, hear again, stop, rem
     await answer(page, act('ask-yes'));
     await page.wait(`!!document.querySelector('${act('choose')}')`);
     await click(page, act('choose'));
+    await page.wait(`!!document.querySelector('.tk-ask')`);
     await shot('takes-ask-choose-1440');
     assert.equal(jobsOf('takes.plan').length, 0);
     await answer(page, act('ask-yes'));

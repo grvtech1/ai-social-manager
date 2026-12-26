@@ -44,7 +44,7 @@ export function storyPlan({ scenes, takes, decisions = {}, choices = [] }) {
   const lines = scriptLines({ scenes });
   const drop = new Set(Object.entries(decisions).filter(([, d]) => d === 'drop').map(([id]) => id));
   const leave = new Set(Object.entries(decisions).filter(([, d]) => d === 'leave').map(([id]) => id));
-  const story = chooseStoryFromTranscripts(lines, takes.map((t) => ({ id: t.id, words: t.words, exclude: (t.exclude ?? []).map((x) => ({ from: x.from, to: x.to })) })), tokensOf, { drop, leave, choices });
+  const story = chooseStoryFromTranscripts(lines, takes.map((t) => ({ id: t.id, words: t.words, exclude: (t.exclude ?? []).map((x) => ({ from: x.from, to: x.to })), ...(t.marked ? { marked: t.marked } : {}) })), tokensOf, { drop, leave, choices });
   const planLines = story.lines.map((l) => ({
     ...asTake(l),
     ...savedCheck(l.check),
@@ -152,11 +152,13 @@ export async function planStoryJoin({ db, settings, pkg, takeRows, transcriptOf,
   // Draft exclusions are already on the saved transcript's clock. Legacy asset exclusions
   // are on the source file's clock; convert each only once.
   const editorExcludes = Object.fromEntries((pkg.takePlan?.takeExcludes ?? []).map((x) => [x.takeId,x.ranges]));
-  const exclusions = (t) => [...(t.meta.exclude ?? []).map((x) => ({from:x.from-shifts[t.id],to:x.to-shifts[t.id]})),...(editorExcludes[t.id] ?? [])];
+  // His "do not use" marks (the Takes screen) are never heard; Edit's trims (below) only choose another telling.
+  const marksOf = (t) => (t.meta.exclude ?? []).map((x) => ({from:x.from-shifts[t.id],to:x.to-shifts[t.id]}));
+  const exclusions = (t) => [...marksOf(t),...(editorExcludes[t.id] ?? [])];
   // He left parts out on the take's own clock; the transcript may run a little early (an older transcript).
   const chosen = storyPlan({
     scenes: pkg.scenes,
-    takes: usable.map(({ t, tr }) => ({ id: t.id, words: tr.words, exclude: exclusions(t) })),
+    takes: usable.map(({ t, tr }) => ({ id: t.id, words: tr.words, exclude: exclusions(t), marked: marksOf(t) })),
     decisions: decisionsOf(pkg.takePlan, pkg.scenes),
     choices: pkg.takePlan?.lineChoices ?? [],
   });
