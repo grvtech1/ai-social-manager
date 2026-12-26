@@ -78,8 +78,8 @@ const FPS = (ms) => `new Promise((done) => {
 test('effects on the Edit screen', { skip, timeout: 870_000 }, async (t) => {
   const { page, seed, shot } = await startKit(t, { prepare });
   const { evalJs, wait } = page;
-  const tags = () => evalJs(`[...document.querySelectorAll('.tx .fxtag')].map((e) => e.textContent.trim())`);
-  const tagsAre = (list) => wait(`JSON.stringify([...document.querySelectorAll('.tx .fxtag')].map((e) => e.textContent.trim())) === ${JSON.stringify(JSON.stringify(list))}`);
+  const tags = () => evalJs(`[...document.querySelectorAll('.tx .ln .fxtag')].map((e) => e.textContent.trim())`);
+  const tagsAre = (list) => wait(`JSON.stringify([...document.querySelectorAll('.tx .ln .fxtag')].map((e) => e.textContent.trim())) === ${JSON.stringify(JSON.stringify(list))}`);
   const playing = () => wait(`(() => { const c = document.querySelector('.fx-canvas'); return Boolean(c && c.dataset.firstMs !== undefined); })()`, 60_000);
   const open = async (width, id = seed.contentId) => {
     await page.size(width);
@@ -108,14 +108,16 @@ test('effects on the Edit screen', { skip, timeout: 870_000 }, async (t) => {
     assert.equal(await count(page, '.fx-canvas'), 0);
   });
 
-  await t.test('keyboard: Add effect, then the effect, and it plays', async () => {
+  await t.test('keyboard: Add effect, then the effect, and it plays', async (t) => {
     word = await wordOf(1, 2);
     await evalJs(`document.querySelector('.tx [data-w="${word}"]').focus()`);
     await page.key('ArrowRight', 'ArrowRight', 39, true);
     await wait(`document.querySelector('[data-sel="fx"]') !== null`);
     await evalJs(`document.querySelector('[data-sel="fx"]').focus()`);
+    await evalJs(`window.__long = []; new PerformanceObserver((l) => window.__long.push(...l.getEntries().map((e) => Math.round(e.duration)))).observe({ type: 'longtask' });`);
     await page.key('Enter', 'Enter', 13); // press 1
     await wait(`document.activeElement?.dataset?.fxLib === 'zoom'`, 60_000);
+    t.diagnostic(`long tasks while the panel opened the first time: [${await evalJs('window.__long.join()')}] ms`);
     await playing(); // focus alone tries it on his words
     assert.deepEqual(await tags(), [], 'trying it saves nothing');
     await page.key('Enter', 'Enter', 13); // press 2
@@ -169,7 +171,7 @@ test('effects on the Edit screen', { skip, timeout: 870_000 }, async (t) => {
     await calm(1440, word, 'library at 1440');
     await shot('library-1440');
     await click(page, '.fxp [data-fx-lib="stamp"]');
-    await wait(`document.querySelectorAll('.tx .fxtag').length === 2`);
+    await wait(`document.querySelectorAll('.tx .ln .fxtag').length === 2`);
     await wait(`document.querySelector('.fxp [data-fx-text="word"]') !== null`);
     await shot('two-effects-1440');
     await click(page, '.fxp [data-fx-do="close"]');
@@ -187,9 +189,9 @@ test('effects on the Edit screen', { skip, timeout: 870_000 }, async (t) => {
     await wait(`document.querySelector('.fx-listed').textContent !== ${JSON.stringify(before)}`);
     assert.equal(await evalJs('document.activeElement?.dataset?.fx'), id, 'the focus stays on the tag');
     await page.key('Delete', 'Delete', 46);
-    await wait(`document.querySelectorAll('.tx .fxtag').length === 1`);
+    await wait(`document.querySelectorAll('.tx .ln .fxtag').length === 1`);
     await click(page, '#e-undo');
-    await wait(`document.querySelectorAll('.tx .fxtag').length === 2`);
+    await wait(`document.querySelectorAll('.tx .ln .fxtag').length === 2`);
   });
 
   await t.test('an effect of a newer app: shown with its reason, can be moved and removed, breaks nothing', async () => {
@@ -207,14 +209,45 @@ test('effects on the Edit screen', { skip, timeout: 870_000 }, async (t) => {
     assert.equal(await count(page, '.fxp [data-fx-set], .fxp [data-fx-do="play"]'), 0);
     assert.equal(await count(page, '.fxp [data-fx-move]'), 2);
     await page.guards(1440);
+    await shot('left-out-1440');
     await off.off();
+  });
+
+  await t.test('the second pack is offered with its pictures, and a number tag is drawn on his words', async (t) => {
+    await open(1440);
+    const had = (await tags()).length;
+    await click(page, '.ln[data-line="4"] [data-goline]');
+    await wait(`document.querySelector('[data-fxline="4"]') !== null`);
+    await click(page, '[data-fxline="4"]');
+    await wait(`document.querySelector('.fxp [data-fx-lib="tag"]') !== null`, 60_000);
+    const offered = await textOf(page, '.fxp');
+    for (const name of ['Torn paper', 'Print roll', 'Hand circle', 'Number tag', 'Tilt card']) assert.ok(offered.includes(name), name);
+    await evalJs(`document.querySelector('.fxp').scrollTop = document.querySelector('.fxp').scrollHeight`);
+    await wait(`[...document.querySelectorAll('.fxp img')].every((i) => i.complete && i.naturalWidth > 0)`, 20_000);
+    await shot('library-pack2-1440');
+    await click(page, '.fxp [data-fx-lib="tag"]');
+    await wait(`document.querySelectorAll('.tx .ln .fxtag').length === ${had + 1}`);
+    await wait(`document.querySelector('.fxp [data-fx-set="number"]') !== null`);
+    await click(page, '.fxp [data-fx-set="number"][data-v="3"]');
+    await wait(`document.querySelector('.fxp [data-fx-set="number"][data-v="3"]').getAttribute('aria-pressed') === 'true'`);
+    await evalJs(`(() => { delete document.querySelector('.fx-canvas').dataset.firstMs; })()`);
+    await click(page, '.fxp [data-fx-do="play"]');
+    await wait(`document.querySelector('.fxp [data-fx-do="play"]').textContent === 'Stop' || document.querySelector('.fx-canvas').dataset.part !== undefined`);
+    await sleep(2600);
+    await page.guards(1440);
+    assert.deepEqual((await evalJs(TARGETS)).filter((x) => x.h < 39.5), [], 'controls of 40 px');
+    await shot('tag-1440');
+    await click(page, '.fxp [data-fx-do="close"]');
+    await click(page, '#e-undo');
+    await click(page, '#e-undo');
+    await wait(`document.querySelectorAll('.tx .ln .fxtag').length === ${had}`);
   });
 
   for (const width of [390, 320]) {
     await t.test(`phone ${width}: the dock's Add effect, then the effect`, async () => {
       await open(width);
       await evalJs(`document.querySelector('.ln[data-line="3"]').scrollIntoView({ block: 'center' })`);
-      await click(page, '.ln[data-line="3"] [data-goline]');
+      if (!(await count(page, '[data-fxline="3"]'))) await click(page, '.ln[data-line="3"] [data-goline]'); // it may still be chosen
       await wait(`document.querySelector('[data-fxline="3"]') !== null`);
       await click(page, '[data-fxline="3"]'); // press 1
       await wait(`document.querySelector('.fxp [data-fx-lib="push"]') !== null`, 60_000);
@@ -225,7 +258,7 @@ test('effects on the Edit screen', { skip, timeout: 870_000 }, async (t) => {
       await seen(`library-${width}`);
       const had = (await tags()).length;
       await click(page, `.fxp [data-fx-lib="${width === 390 ? 'push' : 'snap'}"]`); // press 2
-      await wait(`document.querySelectorAll('.tx .fxtag').length === ${had + 1}`);
+      await wait(`document.querySelectorAll('.tx .ln .fxtag').length === ${had + 1}`);
       await playing();
       await sleep(300);
       await calm(width, first, `adjust at ${width}`);
@@ -269,10 +302,10 @@ test('effects on the Edit screen', { skip, timeout: 870_000 }, async (t) => {
     await sleep(900);
     await shot('suggest-see-1440');
     await click(page, `.fxp [data-fx-slip="add"][data-of="${first}"]`);
-    await wait(`document.querySelectorAll('.tx .fxtag').length === 1`);
+    await wait(`document.querySelectorAll('.tx .ln .fxtag').length === 1`);
     assert.ok(await count(page, '.fxp .fxs, .fxp .fxp-help'), 'the panel stays on the slips');
     await click(page, '#e-undo');
-    await wait(`document.querySelectorAll('.tx .fxtag').length === 0 && document.querySelector('.fxp [data-of="${first}"]') !== null`);
+    await wait(`document.querySelectorAll('.tx .ln .fxtag').length === 0 && document.querySelector('.fxp [data-of="${first}"]') !== null`);
     const refused = await textOf(page, '.fxp .fxs-list');
     const gone = await evalJs(`document.querySelector('.fxp [data-fx-slip="no"][data-of="${first}"]').closest('.fxs').querySelector('q').textContent`);
     await click(page, `.fxp [data-fx-slip="no"][data-of="${first}"]`);
@@ -328,7 +361,7 @@ test('effects on the Edit screen', { skip, timeout: 870_000 }, async (t) => {
       const { rev, project } = getEditorDraft(db, seed.contentId);
       const asCamera = { ...project, package: { ...project.package, presenter: { ...project.package.presenter, mode: 'camera', layout: 'face' } } };
       db.run('UPDATE edit_drafts SET project_json = ? WHERE content_id = ?', JSON.stringify(asCamera), seed.contentId);
-      const section = await renderEditorWindowPreview({ db, secrets: null, settings: getSettings(db), contentId: seed.contentId, rev, from: Math.max(0, Math.floor(frame / 30) - 2) });
+      const section = await renderEditorWindowPreview({ db, secrets: null, settings: getSettings(db), contentId: seed.contentId, rev, from: frame / 30 + 0.3 }); // the section starts with the sentence that plays there
       made = path.join(paths.media, seed.contentId, 'window-preview', `${section.key}.mp4`);
       at = Math.max(0, Math.min(Math.round(section.seconds * 30) - 1, frame - Math.round(section.from * 30)));
       t.diagnostic(`section ${section.from} to ${section.to} s, ${section.seconds} s, its frame ${at}`);

@@ -53,7 +53,8 @@ export function createEffects({ root, api, state, send, onNotes = () => {}, sign
   const canSuggest = () => !state().s.approved && !state().s.draft.stale;
   const live = createLive({
     host: () => $('#e-preview .phone'), video: () => $('#e-video'), signal, win, load,
-    onReady: () => draw(), onFail: () => drawPanel(),
+    // two tasks, not one long one: the cards first, then the live picture (it compiles the drawing programs)
+    onReady: () => { drawPanel(); win.setTimeout(() => draw(), 0); }, onFail: () => drawPanel(),
     onTrouble: (kind) => { if (kind === 'slow') set({ say: FX.still }); drawPanel(); }, // no graphics is a line that stays
   });
 
