@@ -232,6 +232,8 @@ test('Post: the Before it goes out slip in a real browser', { skip, timeout: 420
     await page.guards(1280);
     await show();
     await shot('slip-open-1280');
+    await rest();
+    await click(page, '#p-before [data-bg="undo"]'); // nothing left unsaved for the next page to be asked about
   });
 
   for (const width of [1440, 390]) {
