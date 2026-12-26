@@ -1,0 +1,163 @@
+// Results: the presses of the "numbers due" slip. It reads the list, saves what he typed (POST /api/posts/:id/numbers) or asks the platform,
+// reads the list again and says what changed. One save at a time; nothing is sent while a box is wrong.
+import { STRINGS, fmt } from '../../strings/en.js';
+import { DEFAULT_AGES, dueQueue, readNumbers, waitsFor } from './due.model.js';
+import { dueView } from './due.view.js';
+import { askPlatform, connectedPlatforms } from './ask.js';
+import { jobError } from '../ideas/job-watch.js';
+
+const T = STRINGS.results.due;
+const names = STRINGS.post.platform;
+const lineLost = err => err?.code === 'offline' || err?.code === 'timeout';
+const refused = err => err?.status >= 400 && err.status < 500 && typeof err.message === 'string' && err.message;
+const sentence = text => String(text).replace(/\.?$/, '.');
+
+/**
+ * `slot` holds [data-said] (the live line, which stays) and [data-body] (the slip). `live()` is false once the page was left or drawn again;
+ * `onSaved()` is called when the numbers of a post may have changed.
+ */
+export function createDue({ slot, api, live, onSaved = () => {}, timers = globalThis }) {
+  const said = slot?.querySelector?.('[data-said]');
+  const body = slot?.querySelector?.('[data-body]');
+  if (!said || !body) return;
+  const drafts = new Map(); // what he typed, per post: a redraw or a move to another print keeps it
+  let queue = [];
+  let ages = DEFAULT_AGES;
+  let connected = {};
+  let picked = '';
+  let errors = [];
+  let busy = false;
+  let asking = '';
+  let showAll = false;
+  let failed = false;
+
+  const current = () => queue.find(row => row.postId === picked) ?? queue[0];
+  const say = words => { said.textContent = words; };
+
+  function draw() {
+    const item = current();
+    body.innerHTML = String(dueView({
+      failed, queue, item, errors, busy, asking, showAll, draft: drafts.get(item?.postId) ?? {}, connected: Boolean(connected[item?.platform]),
+    }));
+  }
+
+  const focusFirst = () => (body.querySelector('[aria-invalid="true"]') ?? body.querySelector('input'))?.focus();
+
+  /** Reads the list again. false = it could not be read; the list on screen stays. */
+  async function read() {
+    try {
+      const rows = await api('GET', '/api/analytics/due');
+      if (!Array.isArray(rows)) throw new TypeError('not a list');
+      queue = dueQueue(rows, ages);
+      failed = false;
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  async function load() {
+    const [settings, accounts] = await Promise.all([api('GET', '/api/settings').catch(() => null), connectedPlatforms(api)]);
+    const own = settings?.settings?.analytics?.snapshotAgesHours;
+    if (Array.isArray(own) && own.length) ages = own;
+    connected = accounts;
+    failed = !(await read());
+    if (live()) draw();
+  }
+
+  async function save() {
+    const item = current();
+    if (busy || !item) return;
+    const typed = readNumbers(item, drafts.get(item.postId));
+    errors = typed.errors;
+    if (errors.length) {
+      draw();
+      focusFirst();
+      return;
+    }
+    busy = true;
+    say('');
+    draw();
+    const about = { title: item.title, platform: names[item.platform] };
+    let outcome;
+    try {
+      const { saved } = await api('POST', `/api/posts/${encodeURIComponent(item.postId)}/numbers`, { label: item.label, values: typed.values });
+      outcome = { saved };
+    } catch (err) {
+      outcome = { err };
+    }
+    const reread = await read();
+    if (!live()) return;
+    const left = queue.find(row => row.postId === item.postId);
+    const gone = reread && !left;
+    if (outcome.err) {
+      if (lineLost(outcome.err)) say(gone ? fmt(T.lostSaved, about) : T.lost);
+      else if (gone) say(T.gone);
+      else say(refused(outcome.err) ? fmt(T.refused, { why: sentence(outcome.err.message) }) : T.saveFailed);
+    } else {
+      const words = [fmt(outcome.saved === 1 ? T.savedOne : T.saved, { ...about, n: outcome.saved })];
+      if (left) words.push(fmt(T.still, { list: waitsFor(left).join(', ') }));
+      else if (reread && !queue.length) words.push(T.done);
+      say(words.join(' '));
+    }
+    if (!outcome.err || gone) drafts.delete(item.postId);
+    picked = left ? item.postId : '';
+    busy = false;
+    draw();
+    if (queue.length) focusFirst();
+    else said.focus();
+    onSaved();
+  }
+
+  async function ask() {
+    const item = current();
+    if (asking || !item) return;
+    asking = item.postId;
+    const about = { title: item.title, platform: names[item.platform] };
+    say('');
+    draw();
+    const { end, job, err } = await askPlatform({ api, timers, live, postId: item.postId });
+    if (!live()) return;
+    const reread = end === 'done' ? await read() : false;
+    if (!live()) return;
+    asking = '';
+    if (end === 'error') say(lineLost(err) ? T.askLost : fmt(T.askFailed, { ...about, why: sentence(err.message) }));
+    else if (end === 'failed') say(fmt(T.askFailed, { ...about, why: jobError(job) }));
+    else if (end === 'later') say(fmt(T.askLater, about));
+    else if (end === 'slow') say(fmt(T.askSlow, about));
+    else {
+      const left = queue.find(row => row.postId === item.postId);
+      const n = job?.result?.metrics;
+      if (!n) say(fmt(reread && !left ? T.filled : T.nothing, about));
+      else say([fmt(n === 1 ? T.gotOne : T.got, { ...about, n }), left ? fmt(T.still, { list: waitsFor(left).join(', ') }) : ''].join(' ').trim());
+      if (reread && !left) drafts.delete(item.postId);
+      onSaved();
+    }
+    draw();
+  }
+
+  slot.addEventListener('click', event => {
+    const at = selector => event.target.closest(selector);
+    const print = at('[data-due-pick]');
+    if (print) {
+      picked = print.dataset.duePick;
+      errors = [];
+      draw();
+      focusFirst();
+    } else if (at('[data-due-all]')) {
+      showAll = true;
+      draw();
+    } else if (at('[data-due-ask]')) ask();
+    else if (at('[data-due-retry]')) load();
+  });
+  slot.addEventListener('input', event => {
+    const item = current();
+    const { name, value } = event.target;
+    if (item && name) drafts.set(item.postId, { ...drafts.get(item.postId), [name]: value });
+  });
+  slot.addEventListener('submit', event => {
+    event.preventDefault();
+    save();
+  });
+  load();
+}

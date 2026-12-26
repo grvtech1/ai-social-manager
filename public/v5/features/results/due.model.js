@@ -2,7 +2,7 @@
 // typed before anything is sent. The rows are GET /api/analytics/due (src/analytics/manual-numbers.js numbersDue).
 import { STRINGS, fmt } from '../../strings/en.js';
 import { PLATFORMS } from '../../../v2/features/stats/best-of.js';
-import { numberOf } from './compare.entry.js';
+import { numberOf } from './typed-number.js';
 
 const T = STRINGS.results.due;
 const MAX_VALUE = 1e10; // the server's own limit

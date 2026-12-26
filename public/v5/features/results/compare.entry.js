@@ -1,5 +1,6 @@
 // Results: "Add the numbers" for one post at one age. Pure: what the form asks for, and the check before anything is sent.
 import { STRINGS, fmt } from '../../strings/en.js';
+import { numberOf } from './typed-number.js';
 
 const T = STRINGS.results.same.add;
 const MS_PER_HOUR = 3_600_000;
@@ -26,13 +27,6 @@ export function entryPlan(post, hours, metrics, now) {
 }
 
 const bad = (field, message) => ({ field, message });
-
-// What Studio shows when a number is copied: plain digits, or thousands groups (2,400 and 1,20,000), then a % on the percent boxes. Nothing else.
-const PLAIN = /^(?:\d+|[1-9]\d{0,2}(?:,\d{3})+|[1-9]\d?(?:,\d{2})*,\d{3})(?:\.\d+)?$/;
-export const numberOf = (f, text) => {
-  const plain = f.percent ? text.replace(/\s*%$/, '') : text;
-  return PLAIN.test(plain) ? Number(plain.replaceAll(',', '')) : null;
-};
 
 function fieldError(f, text) {
   const n = numberOf(f, text);
