@@ -26,6 +26,6 @@ export function registerAutomation(router, ctx) {
     const b = await readJson(req, 5_000_000);
     if (!b.csv) throw invalid('Choose the CSV exported from YouTube Studio or Meta Business Suite');
     const platform = ['youtube', 'instagram'].includes(b.platform) ? b.platform : null;
-    ok(res, importNativeCsv(db, { csv: String(b.csv), platform, asOf: b.asOf || null }));
+    ok(res, importNativeCsv(db, { csv: String(b.csv), platform, asOf: b.asOf || null, dryRun: b.dryRun === true }));
   });
 }

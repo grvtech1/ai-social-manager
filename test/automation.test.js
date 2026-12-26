@@ -285,3 +285,40 @@ test('security hardening: escaped titles, phone approval only for fully shown ch
   assert.ok(!redactString(`GET https://api.telegram.org/bot${token}/getUpdates`).includes(token));
   assert.ok(!redactString('key=AIzaSyA-1234567890abcdefghijklmnopqrst-').includes('AIzaSyA-1234567890abcdefghijklmnopqrst-'));
 });
+
+test('native import: a look first writes nothing and names what it found; the same file again adds nothing', async () => {
+  const db = freshDb();
+  const settings = settingsFor(db);
+  const { item, v } = await reviewItem(db, settings);
+  await approve(db, item.id, { reviewer: 'owner', versionId: v.id, acknowledged: ['disclosure.ai'] });
+  recordManualPost(db, item.id, { platform: 'youtube', url: 'https://www.youtube.com/shorts/abcDEF12345' });
+  db.run('UPDATE posts SET published_at = ?', new Date(Date.now() - 3 * 86_400_000).toISOString());
+  const count = () => db.get('SELECT COUNT(*) AS n FROM metric_observations').n;
+  const audits = () => db.get("SELECT COUNT(*) AS n FROM audit_log WHERE action = 'analytics.native_import'").n;
+  const csv = 'Content,Video title,Views,Likes\nTotal,,200,9\nabcDEF12345,Tokens,120,8\nzzzOTHER999,Not ours,80,1';
+  const asOf = new Date(Date.now() - 3_600_000).toISOString();
+  const before = count();
+
+  const look = importNativeCsv(db, { csv, asOf, dryRun: true });
+  assert.equal(count(), before, 'a look writes nothing');
+  assert.equal(audits(), 0);
+  const title = db.get('SELECT title FROM content_items WHERE id = ?', item.id).title;
+  assert.deepEqual([look.matchedPosts, look.observations, look.alreadyThere, look.skippedRows], [1, 2, 0, 2]);
+  assert.deepEqual(look.found, [{ title, platform: 'youtube', add: 2, already: 0 }]);
+
+  const added = importNativeCsv(db, { csv, asOf });
+  assert.equal(count(), before + 2);
+  assert.equal(added.observations, 2);
+  const again = importNativeCsv(db, { csv, asOf });
+  assert.equal(count(), before + 2, 'the same file does not add a reading twice');
+  assert.deepEqual([again.observations, again.alreadyThere], [0, 2]);
+  assert.deepEqual(importNativeCsv(db, { csv, asOf, dryRun: true }).found, [{ title, platform: 'youtube', add: 0, already: 2 }]);
+
+  const grown = importNativeCsv(db, { csv: csv.replace('120,8', '150,8'), asOf });
+  assert.deepEqual([grown.observations, grown.alreadyThere], [1, 1], 'a number that moved is a new reading');
+  const repeated = importNativeCsv(db, { csv: 'Content,Views\nabcDEF12345,900\nabcDEF12345,900', asOf, dryRun: true });
+  assert.deepEqual([repeated.observations, repeated.alreadyThere], [1, 1], 'a row twice in one file counts once, in the look too');
+
+  const old = importNativeCsv(db, { csv, asOf: new Date(Date.now() - 30 * 86_400_000).toISOString(), dryRun: true });
+  assert.deepEqual([old.observations, old.beforePost, old.skippedRows], [0, 1, 3], 'a day before the post went up is said apart');
+});
