@@ -25,7 +25,7 @@ const ATTRIBUTION = /\b(says|said|according to|claims?|announced|reports?|descri
 const HEDGE = /\b(may|might|could|expected|plans?|aims?|says it will|predict)/i;
 const NUMBER = /\b\d+([.,]\d+)?\s?(%|percent|x|times|million|billion|characters|tokens|hours|minutes|seconds|days|years|USD|\$|₹)?\b/i;
 const MAX_IG_HASHTAGS = 30; // Instagram's own cap, whatever the setting says
-const CAPTION_HASHTAG = /#([\p{L}\p{N}_]+)/gu; // letters of any script (Hindi tags count), digits, underscore
+const CAPTION_HASHTAG = /#([\p{L}\p{N}_][\p{L}\p{M}\p{N}_]*)/gu; // letters of any script (Hindi tags count), digits, underscore
 /** The different #tags in a caption (case does not matter); a number such as "#1" is not a tag. */
 const distinctCaptionTags = (caption) => new Set([...caption.matchAll(CAPTION_HASHTAG)].map((m) => m[1].toLowerCase()).filter((t) => !/^\d+$/.test(t)));
 const CTA_PHRASES = /\b(follow|subscribe|save this|share this|comment below|link in bio)\b/i;

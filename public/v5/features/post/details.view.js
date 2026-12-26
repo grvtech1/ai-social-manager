@@ -3,7 +3,7 @@
 import { html } from '../../core/html.js';
 import { fmt } from '../../strings/en.js';
 import { BG } from '../../strings/en.post-details.js';
-import { CTA_KINDS, LIMITS, aiFacts, changes, conflicts, listNames, namedInWords, paidLineIn, paidState, paidWrong, savedDetails, spokenEnd, summary, tagSize, values, whatOf } from './details.model.js';
+import { CTA_KINDS, LIMITS, aiFacts, changes, conflicts, listNames, namedInWords, paidLineIn, paidState, paidWrong, savedDetails, spokenEnd, summary, tagSize, values, whatOf, stillOpen } from './details.model.js';
 
 const off = (on) => (on ? '' : html` disabled`);
 const gone = (yes) => (yes ? html` hidden` : ''); // drawn always, so typing can show and hide it without drawing the slip again
@@ -56,8 +56,10 @@ function tagsPart({ v, tagText, tagSay, busy, lock }) {
 }
 
 /** What a viewer reads about a partner, with the switch and the name as they stand: "Viewers see" only when the words say it. */
-export function paidLine({ pkg, on, v, lock = '' }) {
+export function paidLine({ pkg, on: all, sent = [], v, lock = '' }) {
   const P = BG.paid;
+  const open = stillOpen(all, sent);
+  const on = open.youtube || open.meta.length > 0 ? open : all; // nothing left to reach: what stands in the words
   const stands = paidLineIn(pkg, on);
   if (!v.paid) {
     if (!stands) return P.seeNone;
@@ -81,9 +83,9 @@ function paidFix({ pkg, v, saved, draft, busy }) {
   return html`<button type="button" class="btn sm" data-bg="write-line"${off(!busy)}>${left ? P.takeOut : P.write}</button>`;
 }
 
-function paidPart({ pkg, on, v, saved, draft, busy, lock }) {
+function paidPart({ pkg, on, sent, v, saved, draft, busy, lock }) {
   const P = BG.paid;
-  const says = paidLine({ pkg, on, v, lock });
+  const says = paidLine({ pkg, on, sent, v, lock });
   if (lock) return part(P.title, html`<p class="bg-line">${says}</p>`);
   return part(P.title, html`<div class="bg-answer"><p class="bg-line" id="bg-l-paid">${P.ask}</p><button type="button" class="tg${v.paid ? ' on' : ''}" role="switch" aria-checked="${v.paid ? 'true' : 'false'}" data-bg="paid" aria-labelledby="bg-l-paid"${off(!busy)}><span class="trk" aria-hidden="true"></span>${v.paid ? BG.labels.yes : BG.labels.no}</button></div>
 ${v.paid ? html`<label class="fl" for="bg-partner">${P.name}</label><input class="in" id="bg-partner" data-field="partner" value="${v.partner}" maxlength="${LIMITS.partner}" autocomplete="off"${held(busy)}>` : ''}
@@ -142,10 +144,10 @@ export function slipView({ pkg, on, sent = [], exportOnly = false, draft = {}, b
   const toggle = html`<button type="button" class="btn sm" data-bg="toggle"${gone(dirty || step !== 'edit')} aria-expanded="${shown ? 'true' : 'false'}" aria-controls="bg-more">${shown ? BG.close : BG.open}<span class="sr"> ${BG.about}</span></button>`;
   const v = values(pkg, lock ? {} : draft);
   const other = lock ? [] : conflicts(pkg, { draft, base });
-  const all = { pkg, on, v, draft, busy, lock, finished, tagText, tagSay, other, saved: values(pkg) };
+  const all = { pkg, on, sent, v, draft, busy, lock, finished, tagText, tagSay, other, saved: values(pkg) };
   const save = html`<button type="button" class="btn sm k" data-bg="save"${off(dirty && !busy && !other.length)}>${busy ? BG.saving : BG.save}</button>`;
   const foot = lock ? '' : html`<div class="bg-foot">${error ? html`<p class="say bad" role="alert">${error}</p>` : ''}${stale ? html`<button type="button" class="btn sm" data-bg="reload"${off(!busy)}>${BG.reload}</button>` : ''}${question(step, ask)}${step === 'edit' ? html`<div class="bg-acts">${save}<button type="button" class="btn sm" data-bg="undo"${gone(!dirty)}${off(!busy)}>${BG.undo}</button></div>` : ''}</div>`;
   return html`<div class="bg-head"><h3 id="bg-h">${BG.title}</h3>${toggle}</div>
-<div class="bg-sum">${lines.map((l) => html`<p>${l}</p>`)}</div>${exportOnly ? html`<p class="bg-note">${BG.exportOnly}</p>` : ''}${warnings.map((w) => html`<p class="bg-warn">${w}</p>`)}${lock ? html`<p class="bg-note">${lock}</p>` : ''}${!lock && partly ? html`<p class="bg-note">${partly}</p>` : ''}${lock ? '' : html`<p class="bg-unsaved"${gone(!dirty)}>${BG.unsaved}</p>`}
+<div class="bg-sum">${lines.map((l) => html`<p>${l}</p>`)}</div>${exportOnly ? html`<p class="bg-note">${BG.exportOnly}</p>` : ''}${warnings.map((w) => html`<p class="bg-warn">${w}</p>`)}${lock ? html`<p class="bg-note">${lock}</p>` : ''}${lock && error ? html`<p class="say bad" role="alert">${error}</p>` : ''}${!lock && partly ? html`<p class="bg-note">${partly}</p>` : ''}${lock ? '' : html`<p class="bg-unsaved"${gone(!dirty)}>${BG.unsaved}</p>`}
 ${shown ? html`<div id="bg-more"><div class="bg-form"${step === 'edit' ? '' : html` inert`}>${choices(all)}${labels(all)}${on.youtube ? tagsPart(all) : ''}${paidPart(all)}${coverPart(all)}${ctaPart(all)}</div>${foot}</div>` : ''}`;
 }

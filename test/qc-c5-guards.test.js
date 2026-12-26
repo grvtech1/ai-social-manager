@@ -332,3 +332,9 @@ test('runQc: bad chapters in the YouTube description reach the report as a youtu
   await runQc({ db, settings, contentId: none, recheck: false });
   assert.equal(reportRows(db, none).find((c) => c.id === 'youtube.chapters'), undefined);
 });
+
+test('instagram.caption_hashtags: Hindi tags are counted as whole words, not by their first letter', () => {
+  const { row } = metadataChecks({ bodyTags: ['हिंदी', 'हिंदू', 'हिंदुस्तान', 'हाथ', 'हार', 'होली'] });
+  assert.equal(row?.status, 'warn');
+  assert.match(row.detail, /6/);
+});

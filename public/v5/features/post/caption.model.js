@@ -4,26 +4,33 @@ import { STRINGS, fmt } from '../../strings/en.js';
 
 const C = STRINGS.caption;
 export const LIMITS = Object.freeze({ caption: 2200, tags: 30, title: 100, description: 4900 });
-const HASHTAG = /^#[\p{L}\p{N}_]{1,60}$/u;
+// A tag starts with a letter, number or _; the vowel marks of Hindi and other scripts (\p{M}) belong to the word after that.
+const HASHTAG = /^#[\p{L}\p{N}_][\p{L}\p{M}\p{N}_]{0,59}$/u;
+const TAG = '#[\\p{L}\\p{N}_][\\p{L}\\p{M}\\p{N}_]*';
 
 const len = (s) => [...String(s ?? '')].length;
 const splitTags = (text) => String(text ?? '').split(/[\s,]+/).filter(Boolean);
 
 // Instagram and Facebook get platforms.instagram.caption and nothing else (src/publishing/publisher.js), so the Hashtags box is that
 // caption's last line of hashtags: what he sees is what is posted. The list in `hashtags` is written with the same tags.
-const TAG_LINE = /^#[\p{L}\p{N}_]+(?:[\s,]+#[\p{L}\p{N}_]+)*,?$/u;
-const TAGS_IN = /#[\p{L}\p{N}_]+/gu;
+export const TAG_LINE = new RegExp(`^${TAG}(?:[\\s,]+${TAG})*,?$`, 'u'); // a line of hashtags and nothing else
+const TAGS_IN = new RegExp(TAG, 'gu');
 const tagsIn = (text) => String(text ?? '').match(TAGS_IN) ?? [];
 
-function splitCaption(caption) {
+/** The caption's last line of hashtags apart from the words above it. */
+export function splitCaption(caption) {
   const lines = String(caption ?? '').trimEnd().split('\n');
   const last = lines.at(-1).trim();
   if (!TAG_LINE.test(last)) return { caption: String(caption ?? ''), hashtags: '' };
   return { caption: lines.slice(0, -1).join('\n').trimEnd(), hashtags: splitTags(last).join(' ') };
 }
 
-/** The words as they are posted: the text, a blank line, the tags. */
-export const joinCaption = (caption, hashtags) => [String(caption ?? '').trim(), splitTags(hashtags).join(' ')].filter(Boolean).join('\n\n');
+/** The words as they are posted: the text, a blank line, the tags. One line break only when the blank line would not fit. */
+export function joinCaption(caption, hashtags) {
+  const parts = [String(caption ?? '').trim(), splitTags(hashtags).join(' ')].filter(Boolean);
+  const spaced = parts.join('\n\n');
+  return len(spaced) === LIMITS.caption + 1 ? parts.join('\n') : spaced;
+}
 
 /** Stored tags that are not in the caption (so they were never posted) and are not typed in the fields either. */
 export function orphanTags(pkg, fields) {

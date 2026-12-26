@@ -176,10 +176,12 @@ export function createDetailsWire({ id, view, calls, $, here, state, set, load, 
     try { await load(); } catch { read = false; }
     if (!here()) return;
     stay();
-    const warn = read && Boolean(data().believes.approvalId) && !torn();
+    const locked = Boolean(lock()); // posted or being sent meanwhile: there is no footer, the words stand by the reason
+    const warn = read && !locked && Boolean(data().believes.approvalId) && !torn();
     put({ busy: false, open: true, step: warn ? 'warn' : 'edit', stale: !read, error: BG.changed });
     ended({});
     redraw(warn ? '' : '#p-before [data-bg="save"]');
+    if (locked) say(BG.changed, { quiet: true });
     if (warn) focusInPlace($('#p-before [data-hold="bg"]'));
   }
 
@@ -268,7 +270,7 @@ export function createDetailsWire({ id, view, calls, $, here, state, set, load, 
     }
     edit({ [field]: value });
     const see = field === 'partner' ? $('#bg-paid-see') : null;
-    if (see) see.textContent = paidLine({ pkg: data().pkg, on: platformsOf(data().rowsInput), v: current() });
+    if (see) see.textContent = paidLine({ pkg: data().pkg, on: platformsOf(data().rowsInput), sent: sentKeys(data().states), v: current() });
     sync();
   }, { signal });
 
