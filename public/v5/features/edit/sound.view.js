@@ -3,6 +3,7 @@ import { html } from '../../core/html.js';
 import { icon } from '../../ui/icons.js';
 import { fmt } from '../../strings/en.js';
 import { CS } from '../../strings/en.capsound.js';
+import { tunesLink } from '../files/way-in.view.js';
 import { soundView } from './controls.view.js';
 import { FADE_NAMES, PAUSE_NAMES } from './sound.model.js';
 
@@ -18,7 +19,7 @@ const tuneView = (r, { hearing, locked }) => {
 function tunesView({ tunes, failed, hearing, say, locked, on }) {
   if (failed) return html`<p class="fxp-note">${CS.tunesFailed}</p><button type="button" class="btn sm" data-cs="tunes">${CS.again}</button>`;
   if (!tunes) return html`<p class="fxp-help">${CS.loadingTunes}</p>`;
-  return html`<ul class="snd-list">${tunes.map((r) => tuneView(r, { hearing, locked }))}<li class="snd"><b class="snd-none">${CS.noMusic}</b>${on.music ? useButton('', CS.noMusic, locked) : inVideo}</li></ul><p class="${say ? 'fxp-say' : 'fxp-help'}">${say || (tunes.some((r) => r.url) ? CS.hearNote : CS.noTunes)}</p>`;
+  return html`<ul class="snd-list">${tunes.map((r) => tuneView(r, { hearing, locked }))}<li class="snd"><b class="snd-none">${CS.noMusic}</b>${on.music ? useButton('', CS.noMusic, locked) : inVideo}</li></ul><p class="${say ? 'fxp-say' : 'fxp-help'}">${say || (tunes.some((r) => r.url) ? CS.hearNote : CS.noTunes)}</p>${tunesLink()}`;
 }
 
 const ops = (title, verb, names, words, now) => html`<div class="fxp-ops" role="group" aria-label="${title}">${names.map((n) => html`<button type="button" class="fxp-op" data-cs="${verb}:${n}" aria-pressed="${now === n ? 'true' : 'false'}">${words[n]}</button>`)}</div>`;

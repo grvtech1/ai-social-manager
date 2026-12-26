@@ -2,6 +2,8 @@
 export const FILES = Object.freeze({
   title: 'Your files',
   wayIn: 'Your files: pictures, recordings, clips and music',
+  seeRecordings: 'See your screen recordings in Your files',
+  tunes: 'Add or remove tunes in Your files',
   home: 'Back to Home',
   add: 'Add a file',
   drop: 'Or drop a file anywhere on this page, or paste a picture.',
