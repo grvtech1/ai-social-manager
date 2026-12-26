@@ -95,11 +95,11 @@ export const IDEAS = Object.freeze({
   paste: Object.freeze({
     head: 'Paste a link',
     label: 'Link to a news page or an announcement',
-    placeholder: 'https://',
+    placeholder: 'Paste the link here',
     official: "This is the company's own page",
     read: 'Read this link',
     reading: 'Reading the page',
-    bad: 'That is not a web link. Paste the full address, starting with https://',
+    bad: 'That is not a web link. Copy the full address from the top of your browser and paste it here.',
     seen: 'You added this link before. Look for it in All topics, also under Show stories off your subjects.',
     googleNews: 'The app cannot read a Google News link. Open the story with its Open link, copy the address from the browser, and paste it here.',
     foundOff: 'The page is saved, but its story is not on your board: it does not look like AI or everyday tech. To see it, open All topics and press Show stories off your subjects.',
@@ -274,7 +274,7 @@ export const IDEAS = Object.freeze({
     removed: 'Removed {name}.',
     failedSave: 'Not saved: {why}',
     laptop: 'You can read this list here. Add, remove or switch sources at the laptop.',
-    bad: 'Write a name and a full web address starting with https://',
+    bad: 'Write a name, and paste the full web address from the top of your browser.',
     error: Object.freeze({
       http: 'the site answered with an error ({n})',
       time: 'the site took too long',

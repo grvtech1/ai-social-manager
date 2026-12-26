@@ -17,7 +17,7 @@ const webUrl = (v) => (HTTP.test(str(v)) ? str(v) : '');
 const time = (v) => { const t = Date.parse(v ?? ''); return Number.isFinite(t) ? t : null; };
 // A claim with another number, or with a "not" the other one lacks, says something else however many words they share.
 const NUMBER = /[0-9०-९]+(?:[.,][0-9०-९]+)*|\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|twenty|hundred|thousand|lakh|crore|million|billion)\b/g;
-const NEGATION = /\b(?:not|no|never|without|nahi|nahin|bina)\b|n['’]t\b|नहीं|नही|बिना/;
+const NEGATION = /\b(?:not|no|never|without|nahi|nahin|bina)\b|n['’]t\b|नहीं|नही|बिना/; // hinglish-ok: words read in a story, never shown
 const numbersOf = (text) => (text.match(NUMBER) ?? []).map((n) => n.replace(/,/g, '')).sort().join(' ');
 const same = (a, b) => {
   const x = str(a).toLowerCase();
