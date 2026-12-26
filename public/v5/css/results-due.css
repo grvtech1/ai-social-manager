@@ -34,6 +34,8 @@
 .res-due-prints li button:hover { transform: translate(3px, -1px); }
 .res-due-prints b { line-height: 1.3; }
 
+.res-due input, .res-due summary, .res-due-open, .res-due .btn, .res-due-failed .btn { min-height: 44px; }
+
 /* one main thing at a time: while the slip is there, the next step below it is a plain black button */
 .results:has(.res-due) .res-next .btn.y { box-shadow: none; }
 

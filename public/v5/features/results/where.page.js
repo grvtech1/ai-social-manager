@@ -62,7 +62,9 @@ export function createWhere({ view, posts, api, live, timers }) {
     if (!live() || mine !== turn) return;
     state = next;
     draw();
-    slotOf()?.querySelector('[data-where-title]')?.focus();
+    // An answer that comes late does not take the focus out of a box he is typing in.
+    const slot = slotOf();
+    if (!slot?.ownerDocument?.activeElement?.matches?.('input, textarea')) slot?.querySelector('[data-where-title]')?.focus();
   }
 
   function close() {

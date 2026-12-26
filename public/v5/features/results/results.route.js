@@ -87,7 +87,7 @@ export function mount(view) {
     if (event.target.closest('[data-retry]')) return load(true);
     if (event.target.closest('form[data-add] [type="submit"]')) event.preventDefault(); // Save runs in the page: the form never submits itself
     if (where?.click(event.target)) return;
-    if (allClick(event.target)) return;
+    if (allClick(event.target)) return where?.redraw(); // "Show all" draws the list again: the open line comes back under its row
     const hookChip = event.target.closest('[data-hook]');
     if (hookChip) return hookClick(hookChip);
     const chip = event.target.closest('[data-platform]');

@@ -361,3 +361,53 @@ test('a line that starts over 100 (replays) never says more than 100 viewers', a
   assert.match(text(page.slot.innerHTML), /Of every 100 viewers, 50 were still watching at the end\. The line starts over 100 because YouTube counts replays\./);
   assert.doesNotMatch(text(page.slot.innerHTML), /112 were watching/);
 });
+
+/** A slot whose "page" has one focused box, as when he is typing while a job ends. */
+function typingSlot(activeName) {
+  const slot = fakeSlot();
+  const box = { focused: 0, value: '12', focus() { this.focused += 1; }, setSelectionRange() {} };
+  slot.body.ownerDocument = { activeElement: { name: activeName }, body: {} };
+  slot.body.contains = () => true;
+  slot.body.querySelector = sel => (sel === `[name="${activeName}"]` ? box : null);
+  return { slot, box };
+}
+
+test('a job that ends never moves his typing into another post’s box', async () => {
+  for (const [leaves, focused] of [[true, 0], [false, 1]]) {
+    const app = fakeApp({ answers: {
+      'POST /api/posts/a/collect': (_, state) => { if (leaves) state.rows = [state.rows[1]]; return { id: 'job_1' }; },
+      'GET /api/jobs/job_1': () => ({ job: { status: 'succeeded', result: { metrics: 2 } } }),
+    } });
+    const { slot, box } = typingSlot('views');
+    const timers = manualTimers();
+    createDue({ slot, api: app.api, live: () => true, timers });
+    await settle();
+    slot.click('[data-due-ask]');
+    await settle();
+    box.focused = 0;
+    await timers.run();
+    assert.equal(box.focused, focused, leaves ? 'the slip went to the next post' : 'the same post: his box keeps the focus');
+  }
+});
+
+test('asking from the slip names the check-in, so what comes back answers it; the line under a video names none', async () => {
+  const app = fakeApp({ answers: { 'POST /api/posts/a/collect': () => ({ id: 'job_1' }) } });
+  const { slot } = await slip(app);
+  slot.click('[data-due-ask]');
+  await settle();
+  assert.deepEqual(app.writes(), [['POST', '/api/posts/a/collect', { label: '72h' }]]);
+});
+
+test('where viewers left: an answer that comes while he types does not take the focus away', async () => {
+  const page = wherePage({ ...retention({ points: curve, report: null }), ...observations({ raw: [], unavailable: [] }) });
+  let focused = 0;
+  page.slot.querySelector = () => ({ focus: () => { focused += 1; } });
+  page.slot.ownerDocument = { activeElement: { matches: () => true } };
+  page.press('[data-where]');
+  await settle();
+  assert.equal(focused, 0);
+  page.slot.ownerDocument = { activeElement: { matches: () => false } };
+  page.press('[data-where-retry]');
+  await settle();
+  assert.equal(focused, 1);
+});

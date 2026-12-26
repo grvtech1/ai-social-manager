@@ -30,14 +30,19 @@ export function createDue({ slot, api, live, onSaved = () => {}, timers = global
   let asking = '';
   let showAll = false;
   let failed = false;
+  let drawn = ''; // the post whose boxes are on screen
 
   const current = () => queue.find(row => row.postId === picked) ?? queue[0];
   const say = words => { said.textContent = words; };
 
   function draw() {
     const item = current();
+    // Another post on the slip: the old one's refusals go, and his caret never moves into the new one's box of the same name.
+    const same = item?.postId === drawn;
+    if (!same) errors = [];
+    picked = drawn = item?.postId ?? '';
     const active = body.ownerDocument?.activeElement;
-    const typing = active?.name && body.contains(active) ? active.name : '';
+    const typing = same && active?.name && body.contains(active) ? active.name : '';
     body.innerHTML = String(dueView({
       failed, queue, item, errors, busy, asking, showAll, draft: drafts.get(item?.postId) ?? {}, connected: Boolean(connected[item?.platform]),
     }));
@@ -124,7 +129,7 @@ export function createDue({ slot, api, live, onSaved = () => {}, timers = global
     const about = { title: item.title, platform: names[item.platform] };
     say('');
     draw();
-    const { end, job, err } = await askPlatform({ api, timers, live, postId: item.postId });
+    const { end, job, err } = await askPlatform({ api, timers, live, postId: item.postId, label: item.label });
     if (!live()) return;
     const reread = end === 'done' ? await read() : false;
     if (!live()) return;

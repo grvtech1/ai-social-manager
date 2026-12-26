@@ -8,10 +8,11 @@ const LOOKS = 45; // a minute and a half, then it stops looking
  * -> { end: 'error', err } when the press itself failed, else { end: 'done' | 'failed' | 'later' | 'slow', job }. It never answers once the
  * page was left (`live()` is false).
  */
-export async function askPlatform({ api, timers = globalThis, live, postId }) {
+export async function askPlatform({ api, timers = globalThis, live, postId, label }) {
   let started;
   try {
-    started = await api('POST', `/api/posts/${encodeURIComponent(postId)}/collect`);
+    // `label`: the check-in this answers, so that what comes back closes it, as typed numbers do.
+    started = await api('POST', `/api/posts/${encodeURIComponent(postId)}/collect`, label ? { label } : undefined);
   } catch (err) {
     return { end: 'error', err };
   }

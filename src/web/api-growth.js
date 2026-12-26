@@ -166,7 +166,12 @@ export function registerGrowth(router, ctx) {
   });
   // One reading asked by hand at a time per post (Home's ⟳ and Publishing's button): a second press while it waits
   // returns that job; once it has run, a new press asks again.
-  router.post('/api/posts/:id/collect', (req, res, { id }) => ok(res, enqueue(db, { type: 'analytics.collect', payload: { postId: id, label: 'manual' }, idempotencyKey: `snap:manual:${id}`, allowRepeat: true })));
+  // `label` (from the numbers-due slip): the check-in this reading answers, "24h" and so on; without it the reading is "manual".
+  router.post('/api/posts/:id/collect', async (req, res, { id }) => {
+    const label = (await readJson(req, 1_000))?.label ?? 'manual';
+    if (label !== 'manual' && !(typeof label === 'string' && /^\d{1,4}h$/.test(label))) throw invalid('Unknown check-in');
+    ok(res, enqueue(db, { type: 'analytics.collect', payload: { postId: id, label }, idempotencyKey: `snap:manual:${id}`, allowRepeat: true }));
+  });
 
   // ---- analytics ----
   router.get('/api/analytics/summary', (req, res) => ok(res, dashboardSummary(db, getSettings())));
