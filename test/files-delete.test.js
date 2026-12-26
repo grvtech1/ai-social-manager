@@ -83,7 +83,7 @@ test('a draft changed after it was read is read again', () => {
   assert.equal(assetUses(db, [id]).get(id).length, 1);
 });
 
-test('a saved 3D shot, an AI clip of a run and cloud clip work are kept though no saved text names them', async () => {
+test('a saved 3D shot, an AI clip of a run and cloud clip work count as used, so Your files offers no Delete', async () => {
   const db = filesDb();
   addVideo(db, 'cnt_d', 'With clips');
   const shot = addFile(db, { kind: 'ai_video', content: 'cnt_d', meta: { shot: { look: '3d' } } });
@@ -91,10 +91,7 @@ test('a saved 3D shot, an AI clip of a run and cloud clip work are kept though n
   const reference = addFile(db, { kind: 'screenshot' });
   const own = addFile(db, { kind: 'ai_video', content: 'cnt_d' });
   db.run('UPDATE veo_state SET state_json = ? WHERE id = 1', JSON.stringify({ attempts: { a1: { intent: { contentId: 'cnt_d', references: [{ assetId: reference }] } } } }));
-  for (const id of [shot, run, reference]) {
-    const reply = await remove(db, id);
-    assert.notEqual(reply.status, 200, id);
-    assert.match(reply.error.message, /saved clips of "With clips"/);
-  }
-  assert.equal((await remove(db, own)).status, 200, 'a clip he added himself that nothing uses goes');
+  const uses = assetUses(db, [shot, run, reference, own]);
+  for (const id of [shot, run, reference]) assert.deepEqual(uses.get(id), [{ type: 'made', id: 'cnt_d', title: 'With clips' }], id);
+  assert.deepEqual(uses.get(own), [], 'a clip he added himself that nothing uses');
 });
