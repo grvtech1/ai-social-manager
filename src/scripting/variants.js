@@ -11,6 +11,7 @@ import { addVersion, createContentItem, currentVersion, getItem } from '../conte
 import { enqueue } from '../jobs/queue.js';
 import { holdForPlan } from '../content/presenter-actions.js';
 import { assertNotFinished } from '../content/finished-reel.js';
+import { CHANGE_IN_EDIT, isRecordingOrigin } from '../content/recording-origin.js';
 import { conflict, invalid, MissingRequirementError } from '../core/errors.js';
 import { truncate } from '../core/util.js';
 import { HUMAN_STYLE_RULES } from './human-style.js';
@@ -56,6 +57,8 @@ export function rewritableScene(db, contentId, sceneId) {
   if (!version) throw conflict('This video has no script yet');
   assertNotFinished(db, contentId);
   const pkg = version.package;
+  // His words are what he said: a rewrite may not replace them.
+  if (isRecordingOrigin(pkg)) throw conflict(CHANGE_IN_EDIT);
   const idx = pkg.scenes.findIndex((s) => s.id === sceneId);
   if (idx < 0) throw invalid('Unknown scene');
   const scene = pkg.scenes[idx];

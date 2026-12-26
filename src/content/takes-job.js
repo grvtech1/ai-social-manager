@@ -29,7 +29,7 @@ import { romaniseToken } from '../media/romanise.js';
 import { ffmpeg, probe } from '../media/ffmpeg.js';
 import { ASR_SOURCE, TRANSCRIPT_CLOCK, alignedTimesOf, romanisedWords, soundArgs, transcribeOnKaggle } from '../cloud/asr-kaggle.js';
 import { LINES_ENGINE, MAX_STORY_WORDS, decisionsOf, planStoryJoin, storedGeometry, storyPlan, undecided } from './story-plan.js';
-import { isRecordingOrigin } from './recording-package.js';
+import { isFirstEdit, isRecordingOrigin } from './recording-package.js';
 import { carryWordEdits } from './word-edits-carry.js';
 import { transcriptShift } from '../edit/levels.js';
 import { UNHEARD_ALERT_SECONDS, unheardSpeech } from '../edit/unheard.js';
@@ -302,7 +302,8 @@ export async function planJoins({ db, secrets, settings, contentId, jobId = null
   if (!takes.length) throw invalid('No take has a transcript yet: transcribe the takes first');
   const words = takes.reduce((n, t) => n + t.words.length, 0);
   if (words > MAX_WORDS) throw invalid(`The takes hold ${words} words; the app reads at most ${MAX_WORDS}: leave out takes you will not use`);
-  if ((settings.aiEdit?.engine ?? LINES_ENGINE) === LINES_ENGINE) return planLines({ db, contentId, pkg, startVersion, log });
+  // A first edit is planned line by line whatever the engine: a plan per point would forget where each line was said.
+  if (isFirstEdit(pkg.takePlan) || (settings.aiEdit?.engine ?? LINES_ENGINE) === LINES_ENGINE) return planLines({ db, contentId, pkg, startVersion, log });
   const ai = await editAiSettings({ settings, secrets });
   const exclude = Object.fromEntries(takes.map((t) => [t.id, t.exclude]));
   const plan = await planTakes({ scenes: pkg.scenes, takes, exclude, log, preferences: editPreferences(db, getBrandMemory(db)), call: ai.none ? null : (a) => call({ db, secrets, settings: ai.settings, jobId, contentId, ...a }) });
@@ -325,10 +326,13 @@ async function planLines({ db, contentId, pkg, startVersion, log }) {
     const shift = await transcriptShift(t, tr);
     takes.push({ id: t.id, words: tr.words, exclude: (t.meta.exclude ?? []).map((x) => ({ from: Math.max(0, x.from - shift), to: Math.max(0, x.to - shift) })) });
   }
-  const plan = storyPlan({ scenes: pkg.scenes, takes, decisions: decisionsOf(pkg.takePlan, pkg.scenes) });
+  const first = isFirstEdit(pkg.takePlan);
+  const plan = storyPlan({ scenes: pkg.scenes, takes, decisions: decisionsOf(pkg.takePlan, pkg.scenes), choices: first ? pkg.takePlan.lineChoices : [] });
   assertUnchanged(db, contentId, startVersion, 'The script changed while the takes were being chosen: choose them again');
-  // His pace and pauses for this video stay with it when the takes are chosen again.
-  const keep = Object.fromEntries(['speed', 'pauseScale', 'pauseScales'].filter((k) => pkg.takePlan?.[k] !== undefined).map((k) => [k, pkg.takePlan[k]]));
+  // His pace and pauses for this video stay with it when the takes are chosen again; a first edit also keeps where each
+  // line was said and what was cut, asked and kept.
+  const stays = ['speed', 'pauseScale', 'pauseScales', ...(first ? ['by', 'lineChoices', 'marks', 'cuts', 'tellings'] : [])];
+  const keep = Object.fromEntries(stays.filter((k) => pkg.takePlan?.[k] !== undefined).map((k) => [k, pkg.takePlan[k]]));
   const takePlan = { ...plan, ...keep };
   // His word cuts and inserts stay where the take's words are the same; the rest are dropped and named (word-edits-carry.js).
   const carried = carryWordEdits(pkg, { ...pkg, takePlan }, Object.fromEntries(takes.map((t) => [t.id, t.words])), takesOf(db, contentId).map((t) => t.id));
