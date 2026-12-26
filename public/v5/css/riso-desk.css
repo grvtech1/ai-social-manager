@@ -133,8 +133,8 @@
   .rd-title h1 { font-size: 25px; }
   .rd-sheet-wrap { padding: 6px 16px 12px; }
   .rd-sheet-wrap::before, .rd-sheet-wrap::after { width: 70px; height: 20px; top: -9px; }
-  .rd-sheet-wrap::before { left: -20px; }
-  .rd-sheet-wrap::after { right: -20px; }
+  .rd-sheet-wrap::before { left: -11px; } /* the tapes stay inside the page's 16px edge: no sideways scroll */
+  .rd-sheet-wrap::after { right: -11px; }
   .rd-row { grid-template-columns: minmax(0, 1fr); gap: 4px; }
   .rd-row.is-done { grid-template-columns: auto minmax(0, 1fr); gap: 2px 12px; padding: 1px 0; }
   .rd-row.is-done .rd-done { display: none; } /* the tick says it: on a narrow window the next button must stay on the first screen */

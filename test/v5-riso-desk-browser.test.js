@@ -119,10 +119,15 @@ const bodyOf = (call) => JSON.parse(call[2] ?? '{}');
 /** The main button of the next step is on the first screen, nothing to scroll for. */
 const inSight = async (page) => assert.equal(await page.evalJs(`(() => { const b = document.querySelector('[aria-current="step"] .btn.y'); if (!b) return 'none'; window.scrollTo(0, 0); const r = b.getBoundingClientRect(); return r.bottom <= innerHeight ? 'ok' : Math.round(r.bottom); })()`), 'ok');
 
+// On a narrow window: nothing wider than the window (the failure names what is), then the usual guards.
 test('the paper reel desk: from the script to Check, by his own presses only', { skip, timeout: 240_000 }, async (t) => {
   const { seed, page } = await startKit(t, { prepare });
   const shot = jpg(page);
   const desk = () => page.go(`#/riso/${reel.episodeId}`, `!!document.querySelector('[aria-current="step"]') && [...document.images].every((i) => i.complete)`); // a drawing that loads late would move the buttons under the mouse
+  const fits = async () => {
+    assert.deepEqual(await page.evalJs(`[...document.querySelectorAll('body *')].filter((e) => document.documentElement.scrollWidth > 390 && e.getBoundingClientRect().right > 390.5).slice(0, 8).map((e) => e.tagName + '.' + e.className + ' ' + Math.round(e.getBoundingClientRect().right))`), [], 'nothing wider than the window');
+    await page.guards(390);
+  };
   const api = await intercept(page, '*/api/*', (req) => {
     if (req.url.endsWith('/api/riso/voice/accounts')) return okJson({ accounts: [{ owner: 'demo-maker', slot: 1 }, { owner: 'demo-friend', slot: 2 }], runsInUse: 0, maxRuns: 2, slotsAvailable: true });
     if (req.url.endsWith('/api/cloud/accounts')) return okJson({ budgetMinutes: 1800, accounts: [{ slot: 1, owner: 'demo-maker', minutes: 212 }], others: [] });
@@ -232,7 +237,7 @@ test('the paper reel desk: from the script to Check, by his own presses only', {
   await desk();
   await page.wait(`!!${now('send')}`);
   await inSight(page);
-  await page.guards(390);
+  await fits();
   await shot('desk-send-390');
 
   await click(page, '[data-act="send"]');
@@ -242,13 +247,13 @@ test('the paper reel desk: from the script to Check, by his own presses only', {
 
   await page.go('#/riso', `!!document.querySelector('.rd-reels')`);
   assert.match(await textOf(page, '.rd-reels'), /Next: Send to Check/);
-  await page.guards(390);
+  await fits();
   await shot('list-390');
 
   // A video with no reel: the way in starts one only by a press.
   await page.go(`#/riso/video/${seed.otherId}`, `!!document.querySelector('[data-act="start"]')`);
   assert.deepEqual(posted(page, '/from-content'), []);
-  await page.guards(390);
+  await fits();
   await shot('start-390');
 
   await page.size(1440);
