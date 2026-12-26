@@ -173,15 +173,19 @@ function featherMaskSvg(w, h) {
     + `<rect width="${w}" height="${h}" fill="#fff"/><rect width="${w}" height="${FACE_FEATHER}" fill="url(#g)"/></svg>`;
 }
 
-export const MIN_SHOT = 1.4; // seconds: a punch-in never lasts (or waits) less than this
+export const MIN_SHOT = 1.4; // seconds: a new point without a jump cut waits at least this long for its change
+const CUT_SHOT = 0.8; // seconds: a jump cut may change sooner, the picture jumps there anyway
 
 /**
- * Where the picture alternates between normal and punched in: every new point and every jump cut
- * (the zoom hides the cut, the way an editor would), never two changes within MIN_SHOT.
+ * Where the picture alternates between normal and punched in: every jump cut (the zoom hides it, the way an editor
+ * would), never two within CUT_SHOT; then every new point that is MIN_SHOT away from every change. A cut wins.
  */
 export function punchBoundaries(sceneStarts, cutTimes = []) {
-  const all = [...new Set([...sceneStarts, ...cutTimes].map((t) => Math.round(t * 1000) / 1000))].sort((a, b) => a - b);
-  return all.reduce((kept, t) => (!kept.length || t - kept.at(-1) >= MIN_SHOT ? [...kept, t] : kept), []);
+  const sorted = (times) => times.map((t) => Math.round(t * 1000) / 1000).sort((a, b) => a - b);
+  const [starts, cuts] = [sorted(sceneStarts), sorted(cutTimes)];
+  const first = sorted([...starts, ...cuts]).slice(0, 1);
+  const jumps = cuts.reduce((kept, t) => (t - kept.at(-1) >= CUT_SHOT ? [...kept, t] : kept), first);
+  return sorted(starts.reduce((kept, t) => (kept.every((k) => Math.abs(t - k) >= MIN_SHOT) ? [...kept, t] : kept), jumps));
 }
 
 // The punch-in on every other shot. 7 % read as a glitch ("the subject stutters", in two

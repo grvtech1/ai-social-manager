@@ -26,7 +26,7 @@
         "sfx": {
           "enabled": true
         },
-        "editing": "popups-depth-mixed-v2-slides-cold",
+        "editing": "popups-depth-mixed-v2-slides-cold-cuts",
         "captions": {
           "fontSize": 76,
           "maxCharsPerLine": 24,
@@ -110,7 +110,7 @@
         "sfx": {
           "enabled": true
         },
-        "editing": "popups-depth-mixed-v2-slides-cold",
+        "editing": "popups-depth-mixed-v2-slides-cold-cuts",
         "faceCaptionSafeBottom": 210,
         "captions": {
           "fontSize": 76,
@@ -172,8 +172,8 @@
       }
     },
     "fingerprints": {
-      "plain": "202fef2a6d32df5922d8e1106cf5d17c922ecd9558cf5bde19aa192c1461f764",
-      "measured": "e8a178fd04ab73116648bc21deda8071191f6dd60648506b4d223e55008c43da"
+      "plain": "75bdd63a74f5462a55a2018fc54edfcbd0ebfb67ff9b3dfc4217436fa6f2c09b",
+      "measured": "5e98ded10d873ff7d472388b3baa0355adcee40a38d05357956743d2b197c6b4"
     }
   },
   "withInserts": {
@@ -203,7 +203,7 @@
         "sfx": {
           "enabled": true
         },
-        "editing": "popups-depth-mixed-v2-slides-cold",
+        "editing": "popups-depth-mixed-v2-slides-cold-cuts",
         "captions": {
           "fontSize": 76,
           "maxCharsPerLine": 24,
@@ -287,7 +287,7 @@
         "sfx": {
           "enabled": true
         },
-        "editing": "popups-depth-mixed-v2-slides-cold",
+        "editing": "popups-depth-mixed-v2-slides-cold-cuts",
         "faceCaptionSafeBottom": 210,
         "captions": {
           "fontSize": 76,
@@ -349,8 +349,8 @@
       }
     },
     "fingerprints": {
-      "plain": "ac2329eaf95aa3fac33c2900f687ddcf16452b6c177b20b5a5e62ab3f24e6bed",
-      "measured": "efce9ac8ea59c3a4404c52e88f2fea3cf1f705b0249ed687c91c1c3d4b1e4e81"
+      "plain": "178a59a3517b3bc2101d28c5a58e75d99f373ce07d0f4848f567d29d30a75b77",
+      "measured": "fa28a0e90afb757c36fc03aeae85a3e496440d089720a8d4f269266ecf0829f1"
     }
   }
 }
