@@ -629,6 +629,8 @@ export function registerRiso(router, ctx, opts = {}) {
     if (!voiceStep) throw conflict('No accepted voice step. Accept a voice run first.', 'Go to Voice and accept a run.');
 
     const inputKey = `pick:${voiceStep.id}:${engineSha}:${JSON.stringify(overrides)}`;
+    // The same choice made before steps aside: going back to it is a new choice, not an error of the one-live-step rule.
+    db.run("UPDATE riso_steps SET status = 'superseded' WHERE episode_id = ? AND kind = 'pick' AND input_key = ? AND status IN ('done', 'accepted')", episode.id, inputKey);
     const step = insertStep(db, {
       episodeId: episode.id,
       kind: 'pick',

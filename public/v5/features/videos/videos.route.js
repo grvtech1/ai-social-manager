@@ -13,6 +13,7 @@ import { errorView, loadingView, looksView, pageView } from './videos.view.js';
 import { findStoryLink } from '../ideas/ways-in.js';
 import { videosLink } from '../pictures/pictures.link.view.js';
 import { mountVideosLink } from '../pictures/pictures.waiting.js';
+import { paperReels } from '../riso/ways-in.js';
 
 let left = null; // { tab, shown } he opened a video from: the way back ("My videos" has no tab in its address) shows it again, once
 
@@ -31,6 +32,8 @@ export async function mount(view, route) {
   const appData = getAppData();
   let { tab, shown } = startAt(route?.params?.tab);
   let open = tab; // the tab on screen: while searching it can be another one than he chose
+  let reels = new Map(); // the videos that have a paper reel
+  let gone = false;
   const draw = createRedraw(slot, document); // writes only a changed page and keeps focus on the same button
 
   function drawPage() {
@@ -40,7 +43,7 @@ export async function mount(view, route) {
     const page = videosPage(snapshot.videos, { tab, search, shown, workerPaused: isPaused(snapshot) });
     open = page.tab;
     if (!page.searching) tab = page.tab; // it stays open when new data empties it
-    draw(String(pageView(page, { search, stale: status === 'error' })));
+    draw(String(pageView(page, { search, stale: status === 'error', reels })));
   }
 
   function openTab(key) {
@@ -97,9 +100,15 @@ export async function mount(view, route) {
   const stopPics = mountVideosLink({ slot: view.querySelector('#pics-link'), api }); // picture posts waiting for him: the link says how many
   window.addEventListener('hashchange', followAddress);
   drawPage();
+  paperReels(api).then((found) => {
+    if (gone || !found.size) return;
+    reels = found;
+    drawPage();
+  });
 
   view.removeAttribute('aria-busy');
   return () => {
+    gone = true;
     stopData();
     stopSearch();
     stopJobs();

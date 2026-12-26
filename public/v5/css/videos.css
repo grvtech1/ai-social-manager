@@ -74,3 +74,7 @@
   .looks { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
   .txtcard { font-size: 18px; padding-bottom: 34px; }
 }
+/* a quiet second way on a video that has a paper reel: above the card-wide link */
+.vreel { position: relative; z-index: 2; grid-column: 2 / -1; justify-self: end; display: inline-flex; align-items: center; min-height: var(--ctl); font-size: var(--fs-help); font-weight: 700; color: var(--link); }
+.vreel:hover { text-decoration: underline; text-underline-offset: 3px; }
+.vreels { margin-top: 14px; }

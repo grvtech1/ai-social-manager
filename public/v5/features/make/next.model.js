@@ -6,6 +6,9 @@ import { APPLY_LOOKS, canPickFile, notReadyNumbers, stoppers } from './board.mod
 const M = STRINGS.make;
 export { APPLY_LOOKS }; // board.model.js: the looks that could go into the video before the server said what each look can do
 
+/** The way into the paper reel of the whole video (#/riso): only where Paper drawing works for it, '' otherwise. */
+export const paperReelHref = (state) => (state.availability?.riso?.available === true && state.id ? `#/riso/video/${encodeURIComponent(state.id)}` : '');
+
 /** '7' | '7 and 8' | '5, 7 and 8'. */
 export const listText = (ns) => (ns.length < 2 ? String(ns[0] ?? '') : `${ns.slice(0, -1).join(', ')} and ${ns.at(-1)}`);
 

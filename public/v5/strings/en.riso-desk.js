@@ -11,6 +11,7 @@ export const RISO = Object.freeze({
   retry: 'Try again',
   allReels: 'All paper reels',
   backToVideo: 'Open the video',
+  startAgain: 'Start from the new script',
 
   offTitle: 'Paper drawing is off',
   offText: 'Turn on Paper drawing in Settings to make a paper reel.',
@@ -79,6 +80,8 @@ export const RISO = Object.freeze({
     none: 'No Kaggle account has a saved token. Add it in Settings, then come back.',
     start: 'Start on Kaggle: {n} lines, {takes} takes each',
     startOne: 'Start on Kaggle: 1 line, {takes} takes',
+    goWeek: '{used} of {budget} GPU minutes used this week. Sends the words and your voice sample.',
+    goUnknown: 'Week use unknown. Sends the words and your voice sample.',
     cancel: 'Not now',
   }),
   local: Object.freeze({
@@ -179,6 +182,14 @@ export const RISO = Object.freeze({
   }),
 
   script: Object.freeze({ show: 'Read the lines', none: 'The script of this video could not be read.' }),
+  start: Object.freeze({
+    text: 'The app makes one drawing for each line of this script, with a guessed timing, so you can look before any voice is made. Nothing is sent to Kaggle by this.',
+    button: 'Make a paper reel from this script',
+    old: 'Open the reel made from the older script',
+    lines: '{n} lines in this script',
+    errorLoad: 'The video could not be read.',
+  }),
+  link: 'Paper reel',
   said: Object.freeze({
     started: 'Started. This page follows it.',
     chosen: 'Take {k} chosen for line {n}.',

@@ -270,3 +270,17 @@ test('a video whose check did not pass can be made again with the same voice', a
   const renderSteps = r.db.all("SELECT status FROM riso_steps WHERE episode_id = ? AND kind = 'render' ORDER BY created_at, id", r.episode.id);
   assert.deepEqual(renderSteps.map((s) => s.status).sort(), ['failed', 'superseded']);
 });
+
+test('the takes can be chosen again with a choice made before', async (t) => {
+  const r = reel(t);
+  on(r);
+  const voice = insertStep(r.db, { episodeId: r.episode.id, kind: 'voice', status: 'done', inputKey: 'voice:x' });
+  const choose = () => api(r, 'POST', `/api/riso/episodes/${r.episode.id}/pick`, { overrides: { u1: 7 } });
+  const first = await choose();
+  assert.equal(first.status, 200);
+  updateStep(r.db, first.json.data.stepId, { status: 'done', resultJson: { voiceDir: 'vo_v2' } });
+  const again = await choose();
+  assert.equal(again.status, 200, JSON.stringify(again.json.error));
+  assert.equal(r.db.get('SELECT status FROM riso_steps WHERE id = ?', first.json.data.stepId).status, 'superseded');
+  assert.equal(r.db.get('SELECT parent_id FROM riso_steps WHERE id = ?', again.json.data.stepId).parent_id, voice.id);
+});
