@@ -131,16 +131,13 @@ test('dockView: his own insert has no AI note; a sentence without an insert; not
   assert.equal(String(dockView({ doc, selected: null })), '', 'nothing chosen: no dock (the transcript says how to choose)');
 });
 
-test('previewView is the player: his take (own files only) and its play bar; sideView has the length before and after cuts, platform chips, captions Clean / Bold yellow (no None)', () => {
+test('previewView is the player: his take (own files only) and its play bar; sideView has the length before and after cuts, platform chips', () => {
   const out = String(previewView({ url: '/files/uploads/a.mp4' }));
   assert.match(out, /<video[^>]*src="\/files\/uploads\/a\.mp4"/);
-  const side = String(sideView({ length: '1:12 → 0:54', chips: { ready: 'Instagram and YouTube ready', fixes: [{ text: 'Facebook needs a fix', why: 'Not <connected>' }] }, captions: 'bold', place: 'auto', mix: { voice: 0, music: 0, sfx: 0 }, sound: { music: false, sfx: true } }));
+  const side = String(sideView({ length: '1:12 → 0:54', chips: { ready: 'Instagram and YouTube ready', fixes: [{ text: 'Facebook needs a fix', why: 'Not <connected>' }] } }));
   assert.match(side, /1:12 → 0:54/);
   assert.match(side, /chip ok[^>]*>Instagram and YouTube ready/);
   assert.match(side, /chip warn[^>]*title="Not &lt;connected&gt;"[^>]*>Facebook needs a fix/);
-  assert.match(side, /data-cap="clean" aria-pressed="false"/);
-  assert.match(side, /data-cap="bold" aria-pressed="true"/);
-  assert.doesNotMatch(side, />None</);
   noStyle(out + side);
   assert.doesNotMatch(String(previewView({ url: 'https://evil.example/x.mp4' })), /<video/);
   const still = String(previewView({ url: '/files/uploads/a.mp4', poster: '/api/takes/ast_1/frame?t=0.5' }));

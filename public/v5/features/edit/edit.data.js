@@ -15,12 +15,6 @@ const OPEN_POSTS = new Set(['pending', 'scheduled', 'uploading', 'scheduled_remo
 
 const freezeAll = (o) => Object.freeze(o);
 
-/** 'clean' (no highlight), 'bold' (the yellow highlighter) or '' (another style he set elsewhere). */
-export function captionChoice(pkg) {
-  const style = pkg?.editSettings?.captions?.highlightStyle;
-  return style === 'none' ? 'clean' : style === 'highlighter' ? 'bold' : '';
-}
-
 function takeOf(editor, takes, pkg) {
   const words = Array.isArray(editor?.takes) ? editor.takes : [];
   const id = mainTakeId(pkg, words);
@@ -91,7 +85,6 @@ export function screenState(raw) {
     editExists: item.state_reason === E.editExists,
     aiApplied,
     cleanup: recording ? cleanup : null,
-    captions: captionChoice(pkg),
     // Editor 3a + 3b: the caption place button, his sound levels, and which sounds this video has.
     place: placeOf(pkg),
     mix: mixOf(pkg),

@@ -46,7 +46,7 @@
 .epace .acts { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .epace .btn { min-height: 44px; }
 
-/* two columns: on the left the player with its side (chips, Preview this section, Captions and sound), which stays in view while the words scroll; on the right the words with
+/* two columns: on the left the player with its side (Captions, Music and sound, chips, Preview this section), which stays in view while the words scroll; on the right the words with
    their timeline, with all the width that is left. Under 1100px one column: the player stays in view (small), then the words, then the side. */
 .egrid { display: grid; grid-template-columns: 270px minmax(0, 1fr); gap: 16px; align-items: start; }
 .eleft { position: sticky; top: 12px; max-height: calc(100vh - 24px); overflow-y: auto; scrollbar-width: thin; display: grid; gap: 12px; min-width: 0; padding: 13px 3px 3px; margin: -13px -3px -3px; }
@@ -55,7 +55,7 @@
 .eside > * { margin: 0; }
 
 /* preview */
-/* the player is as tall as the window allows (so Captions and sound is reachable without much scrolling in the left column), never wider than the column */
+/* the player is as tall as the window allows (so what is under it is reachable without much scrolling in the left column), never wider than the column */
 .epv .phone { position: relative; width: min(100%, calc((100vh - 400px) * 9 / 16)); min-width: 150px; margin-inline: auto; }
 /* the print of his video is taped to the desk (wide screens: on a phone it is a thumbnail) */
 @media (min-width: 1101px) {
@@ -74,19 +74,6 @@
 .meta a.chip:focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }
 .chip.len { background: var(--card); color: var(--ink); border: 1px solid var(--line); }
 .caps { margin-top: 12px; }
-/* Captions and sound: one closed fold-out; its summary says what is set now in one line */
-.efold { border: 1.5px solid var(--line); border-radius: var(--r-ctl); background: var(--card); }
-.efold > summary { list-style: none; cursor: pointer; display: grid; gap: 2px; min-height: var(--ctl); padding: 10px 36px 10px 12px; border-radius: var(--r-ctl); position: relative; }
-/* the sign that it opens: a triangle that turns down when open */
-.efold > summary::after { content: ''; position: absolute; right: 14px; top: 50%; margin-top: -5px; border-style: solid; border-width: 5px 0 5px 8px; border-color: transparent transparent transparent var(--ink); }
-.efold[open] > summary::after { border-width: 8px 5px 0 5px; border-color: var(--ink) transparent transparent transparent; margin-top: -4px; }
-.efold > summary::-webkit-details-marker { display: none; }
-.efold > summary b { font-size: var(--fs-body); font-weight: 800; }
-.efold > summary .fl { font-size: var(--fs-help); color: var(--muted); }
-.efold > summary:focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }
-.efold[open] > summary { border-bottom: 1px solid var(--line); border-radius: var(--r) var(--r) 0 0; }
-.efold > :not(summary) { margin: 0; padding: 0 8px 12px; }
-.efold > .caps { margin-top: 12px; }
 /* Preview this section (editor 2c): a text button under the video, its status line, notes and the section video */
 .ewin { display: grid; gap: 8px; justify-items: start; }
 /* while a section is made the button is busy (aria-disabled, it keeps the focus): yellow "at work", as .btn.y[aria-busy] in components.css */
@@ -105,7 +92,7 @@
 .emix { margin-top: 12px; display: grid; gap: 6px; }
 .emix > p:first-child { font-size: var(--fs-help); color: var(--muted); font-weight: 700; }
 .mixrow { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 4px; }
-.efold .mixrow .btn { padding: 0 10px; }
+.emix .mixrow .btn { padding: 0 10px; }
 .mixname { grid-column: 1 / -1; font-size: 13px; font-weight: 700; color: var(--ink); }
 .mixval { font-family: Mono, monospace; font-size: var(--fs-help); color: var(--ink); text-align: center; white-space: nowrap; }
 .mixrow .btn[disabled] { opacity: .45; cursor: default; }
@@ -217,7 +204,7 @@
 .estate .consent input { width: 18px; height: 18px; accent-color: var(--ink); cursor: pointer; }
 .estate .consent:focus-within { outline: 3px solid var(--blue); outline-offset: 2px; border-radius: var(--r); }
 
-/* one column (under 1100px): the player is small and stays in view, then the words, then the side (chips, Preview this section, Captions and sound). The order is drawn by CSS
+/* one column (under 1100px): the player is small and stays in view, then the words, then the side (Captions, Music and sound, chips, Preview this section). The order is drawn by CSS
    and, where the browser can tell, the route also moves the side after the words so the Tab order is the same. */
 @media (max-width: 1100px) {
   .egrid { display: flex; flex-direction: column; gap: 12px; }

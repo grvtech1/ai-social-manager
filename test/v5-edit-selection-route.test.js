@@ -1,5 +1,5 @@
 // UI3 step 8 S4: on the REAL Edit route (stand-in page, real command function): a selection (Shift+Arrow) shows a bar at its last word; "Cut 3 words" sends ONE command, so one
-// Undo takes all three back; Esc and Clear put the selection away; the dock of the chosen sentence is in the transcript; the fold-out stays open through a cut; the head has no
+// Undo takes all three back; Esc and Clear put the selection away; the dock of the chosen sentence is in the transcript; the open panel stays open through a cut; the head has no
 // second Play button.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -89,15 +89,14 @@ test('the head has Undo, Redo and Next; no second Play button', async (t) => {
   assert.match(head, /id="e-next"/);
 });
 
-test('"Captions and sound" stays open through a cut once he opened it, and stays closed when he did not', async (t) => {
+test('the Captions panel stays open through a cut once he opened it, and its slip says so', async (t) => {
   const p = await open(t);
-  assert.doesNotMatch(p.shown('#e-fold'), /<details class="efold" open/);
-  await p.click(word(3));
-  assert.doesNotMatch(p.shown('#e-fold'), /<details class="efold" open/);
-  await p.toggleFold(true);
+  assert.equal(p.shown('#e-cs'), '', 'closed at first');
+  await p.click({ cs: 'open:captions' });
   await p.click(word(5));
-  assert.match(p.shown('#e-fold'), /<details class="efold" open/);
-  await p.toggleFold(false);
+  assert.match(p.shown('#e-cs'), /data-cap="bold"/);
+  assert.match(p.shown('#e-fold'), /data-cs="open:captions" aria-expanded="true"/);
+  await p.click({ cs: 'open:captions' });
   await p.click(word(7));
-  assert.doesNotMatch(p.shown('#e-fold'), /<details class="efold" open/);
+  assert.equal(p.shown('#e-cs'), '');
 });

@@ -1,0 +1,227 @@
+// Captions and sound on the Edit screen: the wiring. Browser only. The two slips under the player, the one panel that stands beside his words (a sheet at the
+// bottom of a phone), the "On screen" row of a sentence, and the caption over the player. Every change is an editor command in the page's own queue.
+//   createCapSound({ root, state(), change(make, after), openSentence(k), stopMain(), onOpen(), signal }) -> { draw, dock, slips, typing, at, click, key, close, flush }
+// change(make, after): make() works the command out in the queue's turn, on the newest draft (null = nothing to send); after() runs once it is saved.
+import { CS } from '../../strings/en.capsound.js';
+import { html } from '../../core/html.js';
+import { focusKey } from './controls.model.js';
+import { captionCues, captionRows, captionStyle, hideCommand, lineCommand, sizeCommand, slipsOf } from './cap.model.js';
+import { captionsLine, captionsPanel, onScreenView } from './cap.view.js';
+import { captionSpot } from './cap.sample.js';
+import { createCaptionStage, createMeasure } from './cap.stage.js';
+import { soundLine } from './sound.model.js';
+import { soundPanel } from './sound.view.js';
+
+const ONE_COLUMN = '(max-width: 1100px)';
+const FONT = '800 60px Caption';
+const keyOf = (el) => (el?.dataset?.cs ? `[data-cs="${el.dataset.cs}"]` : focusKey(el));
+
+/** The two paper slips under the player, each with what is set now. A press opens its panel. */
+export const slipsView = ({ open = null, captions = '', sound = '' }) => html`<div class="cs-slips">${[['captions', CS.captions, captions], ['sound', CS.sound, sound]].map(([key, name, line]) => html`<button type="button" class="cs-slip" data-cs="open:${key}" aria-expanded="${open === key ? 'true' : 'false'}"><b>${name}</b><span>${line}</span></button>`)}</div>`;
+
+export function createCapSound({ root, state, change, openSentence, stopMain, onOpen = () => {}, signal, win = globalThis }) {
+  const $ = (sel) => root.querySelector(sel);
+  const page = globalThis.document;
+  let mode = null; // the open panel: 'captions', 'sound'
+  let typed = {}; // { sentence id: what he typed and has not saved }
+  let busy = new Set(); // presses that wait for their answer: the same press again does nothing
+  let wantFocus = null; // the control he pressed goes away with its answer: where the focus goes instead
+  let drawing = false; // the words are being drawn again: the field that goes away is not a change of his
+  let drawn = { slot: null, markup: '', mode: null };
+  let known = { doc: null, editor: null }; // what the last draw worked out
+  const measure = createMeasure(page);
+  const stage = createCaptionStage({ slot: () => $('#e-cap'), say: () => $('#e-capsay'), measure });
+
+  // ---- what the draft says ----
+  const pkg = () => state().s.pkg;
+  const settings = () => state().s.raw.settings;
+  function now() {
+    const { s, doc } = state();
+    if (known.doc === doc && known.editor === s.raw.editor) return known;
+    const look = captionStyle(s.pkg, settings());
+    const heard = s.pkg?.language === 'en' && settings()?.production?.captions?.source === 'spoken';
+    const rows = captionRows(doc, s.raw.editor?.captionLines, { heard });
+    known = { doc, editor: s.raw.editor, look, rows, unused: s.raw.editor?.captionLines?.unused ?? [], cues: captionCues(doc, rows, look), spot: captionSpot(s.pkg, settings()) };
+    return known;
+  }
+  const rowAt = (k) => now().rows.find((r) => r.k === k);
+  const dockRow = () => rowAt(state().dock);
+
+  /** Said to a screen reader, a moment later so that it is heard. */
+  const tell = (text) => { win.setTimeout(() => { const line = $('#e-cssay'); if (line && !signal.aborted) line.textContent = text; }, 30); };
+
+  // ---- the "On screen" row ----
+  const dock = (k) => String(onScreenView(rowAt(k), { hand: now().look.hand, locked: state().s.draft.stale }));
+  const slips = () => (now().look.hand ? {} : slipsOf(now().rows));
+
+  /** Draws the words again (`draw`) and gives the field back what he was typing, with the caret. */
+  function typing(draw) {
+    const field = $('#e-cap-text');
+    const caret = field && page.activeElement === field ? [field.selectionStart, field.selectionEnd] : null;
+    drawing = true;
+    try { draw(); } finally { drawing = false; }
+    const next = $('#e-cap-text');
+    if (next && next !== field) {
+      const text = typed[next.dataset.capRow];
+      if (text !== undefined) next.value = text;
+      if (caret && field.dataset.capRow === next.dataset.capRow) { next.focus({ preventScroll: true }); next.setSelectionRange(...caret); }
+    }
+    if (wantFocus && (!page.activeElement || page.activeElement === page.body)) $(wantFocus)?.focus({ preventScroll: true });
+    wantFocus = null;
+    paintSave();
+  }
+
+  /** "Save" stands there only while there is something to save. */
+  function paintSave() {
+    const [field, save] = [$('#e-cap-text'), $('#e-cap-save')];
+    const row = field && now().rows.find((r) => r.id === field.dataset.capRow);
+    if (save && row) save.hidden = !row.check && typed[row.id] === undefined;
+  }
+
+  const help = (text) => { const p = $('#e-cap-help'); if (p) { p.textContent = text; p.classList.add('warn'); } tell(text); };
+
+  function press(key, make, done) {
+    if (busy.has(key)) return;
+    busy = new Set([...busy, key]);
+    return Promise.resolve(change(make, done)).finally(() => { busy = new Set([...busy].filter((x) => x !== key)); });
+  }
+
+  /** Saves what he typed in the field; with nothing new it only puts the typed text away. */
+  function save(id) {
+    const row = now().rows.find((r) => r.id === id);
+    const text = typed[id] ?? (row?.check ? row.text : undefined);
+    if (!row || text === undefined) return;
+    if (!text.trim()) return help(CS.empty);
+    if (!lineCommand(row, text)) { forget(id, text); paintSave(); return; }
+    return press(`save ${id} ${text}`, () => lineCommand(now().rows.find((r) => r.id === id), text), () => { forget(id, text); paintSave(); tell(CS.saved); });
+  }
+  const forget = (id, text) => { if (typed[id] === text) typed = Object.fromEntries(Object.entries(typed).filter(([k]) => k !== id)); };
+
+  /** What he typed and did not save yet is saved now (before Undo, Next, or leaving). */
+  const flush = () => { for (const id of Object.keys(typed)) if (typed[id].trim()) save(id); };
+
+  const back = (row) => {
+    typed = Object.fromEntries(Object.entries(typed).filter(([k]) => k !== row.id));
+    return press(`back ${row.id}`, () => ({ type: 'caption.line', lineId: row.id, text: null }), () => { wantFocus = '#e-cap-text'; tell(CS.isBack); });
+  };
+  const hide = (row) => press(`hide ${row.id}`, () => hideCommand(row), () => tell(row.hide ? CS.nowShown : CS.nowHidden));
+
+  // ---- the panel ----
+  /** Two words of the sentence he is on, over a picture of that moment, for the prints. */
+  function sample() {
+    const { rows } = now();
+    const { s, doc } = state();
+    const row = dockRow() ?? rows.find((r) => r.text) ?? null;
+    const words = (row?.text ?? CS.captions).split(' ').slice(0, 2).map((text) => ({ text }));
+    const first = row && doc.lines[row.k].words.map((i) => doc.words[i]).find((w) => w.kept);
+    return { words, measure, still: first ? `/api/takes/${encodeURIComponent(s.take.id)}/frame?t=${Math.round(first.start * 10) / 10}` : null };
+  }
+  const NAMES = Object.freeze({ captions: CS.captions, sound: CS.sound });
+  const BODY = Object.freeze({ captions: () => captionsPanel({ look: now().look, place: state().s.place, rows: now().rows, unused: now().unused, sample: sample() }), sound: () => soundPanel({ mix: state().s.mix, on: state().s.sound }) });
+  const panel = () => html`<section class="fxp cs-panel" aria-labelledby="e-cs-title"><div class="fxp-head"><h2 tabindex="-1" id="e-cs-title">${NAMES[mode]}</h2><button type="button" class="btn sm" data-cs="close">${CS.closePanel}</button></div>${BODY[mode]()}</section>`;
+
+  function drawPanel() {
+    const slot = $('#e-cs');
+    if (!slot) return;
+    $('.edit-page')?.classList?.toggle('csopen', Boolean(mode));
+    const markup = mode ? String(panel()) : '';
+    if (slot === drawn.slot && markup === drawn.markup) return;
+    const active = slot.contains(page.activeElement) ? page.activeElement : null;
+    const key = active && keyOf(active);
+    const scrolled = drawn.mode === mode ? slot.querySelector('.fxp')?.scrollTop ?? 0 : 0;
+    slot.innerHTML = markup;
+    drawn = { slot, markup, mode };
+    const box = slot.querySelector('.fxp');
+    if (!box) return;
+    box.scrollTop = scrolled;
+    if (active) ((key && slot.querySelector(key)) ?? slot.querySelector('h2'))?.focus({ preventScroll: true });
+  }
+
+  const bar = () => {
+    const slot = $('#e-fold');
+    if (!slot) return;
+    const key = slot.contains(page.activeElement) ? keyOf(page.activeElement) : null;
+    slot.innerHTML = String(slipsView({ open: mode, captions: captionsLine(now().look, state().s.place), sound: soundLine({ on: state().s.sound, mix: state().s.mix }) }));
+    if (key) slot.querySelector(key)?.focus({ preventScroll: true });
+  };
+
+  /** Called after every redraw of the screen. */
+  function draw() {
+    if (signal.aborted || !state().doc) return;
+    const { cues, look, spot } = now();
+    bar();
+    stage.show({ cues, look, spot, near: mode === 'captions' });
+    drawPanel();
+  }
+
+  function open(next) {
+    if (mode === next) return close();
+    onOpen(); // one panel at a time
+    mode = next;
+    draw();
+    $('#e-cs-title')?.focus({ preventScroll: true });
+  }
+  function close({ focus = true } = {}) {
+    if (!mode) return;
+    const was = mode;
+    mode = null;
+    draw();
+    if (focus) $(`[data-cs="open:${was}"]`)?.focus({ preventScroll: true });
+  }
+
+  // ---- presses and keys ----
+  const DO = Object.freeze({
+    open: (what) => open(what),
+    close: () => close(),
+    save: () => save($('#e-cap-text')?.dataset.capRow),
+    back: () => { const row = dockRow(); return row && back(row); },
+    hide: () => { const row = dockRow(); return row && hide(row); },
+    size: (name) => press(`size ${name}`, () => sizeCommand(name, now().look, settings())),
+    drop: (lineId) => press(`drop ${lineId}`, () => ({ type: 'caption.line', lineId, text: null })),
+    voice: () => press('voice', () => (now().look.hand ? { type: 'captions.set', cues: null } : null)),
+  });
+  function click(ev, t) {
+    const d = t.dataset;
+    if ('capline' in d) {
+      stopMain();
+      if (mode && win.matchMedia?.(ONE_COLUMN).matches) close({ focus: false }); // the sheet stands over his words there
+      openSentence(Number(d.capline));
+      ($('#e-cap-text') ?? $('#e-cap-hide'))?.focus({ preventScroll: true });
+      return true;
+    }
+    if (!d.cs) return false;
+    const [what, ...rest] = d.cs.split(':');
+    DO[what]?.(rest.join(':'));
+    return true;
+  }
+  function key(ev) {
+    const field = ev.target?.closest?.('#e-cap-text');
+    if (field && ev.key === 'Enter' && !ev.shiftKey) { ev.preventDefault(); save(field.dataset.capRow); return true; }
+    if (ev.key !== 'Escape') return false;
+    const id = field?.dataset.capRow;
+    if (id && typed[id] !== undefined) { // first Escape: what he typed goes, the saved words stand there again
+      ev.preventDefault();
+      typed = Object.fromEntries(Object.entries(typed).filter(([k]) => k !== id));
+      field.value = now().rows.find((r) => r.id === id)?.text ?? '';
+      paintSave();
+      return true;
+    }
+    if (!mode) return false;
+    ev.preventDefault();
+    close();
+    return true;
+  }
+  root.addEventListener('input', (ev) => {
+    const id = ev.target?.dataset?.capRow;
+    if (!id) return;
+    const row = now().rows.find((r) => r.id === id);
+    typed = { ...typed, [id]: ev.target.value };
+    if (row && ev.target.value === row.text) forget(id, ev.target.value);
+    paintSave();
+  }, { signal });
+  // Leaving the field saves it, like any field of the app; Undo takes it back.
+  root.addEventListener('change', (ev) => { if (ev.target?.dataset?.capRow && !drawing) save(ev.target.dataset.capRow); }, { signal });
+
+  page.fonts?.load?.(FONT).then(() => { if (!signal.aborted && state().doc) { drawn = { ...drawn, markup: null }; draw(); } }).catch(() => {}); // without it: the same letters, a little bolder
+  return Object.freeze({ draw, dock, slips, typing, at: stage.at, click, key, close, flush });
+}

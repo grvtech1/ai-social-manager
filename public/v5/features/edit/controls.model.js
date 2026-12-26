@@ -20,18 +20,6 @@ export function mixOf(pkg) {
   return Object.freeze({ voice: num(mix.voiceDb), music: num(mix.musicDb), sfx: num(mix.sfxDb) });
 }
 
-const lower = (t) => t.charAt(0).toLowerCase() + t.slice(1);
-const SOUND_NAMES = Object.freeze({ voice: E.mixVoice, music: E.mixMusic, sfx: E.mixSfx });
-const PLACE_WORDS = Object.freeze({ top: E.placeTop, middle: E.placeMiddle, bottom: E.placeBottom });
-
-/** The one line of the "Captions and sound" fold-out: "Captions: Clean, auto place. Sound: as made." (place '' = a position he set elsewhere: not named). */
-export function foldLine({ captions, place, mix }) {
-  const look = captions === 'bold' ? E.capBold : E.capClean;
-  const where = place === 'auto' ? E.foldPlaceAuto : PLACE_WORDS[place] ? lower(PLACE_WORDS[place]) : '';
-  const moved = Object.keys(SOUND_NAMES).filter((k) => num(mix?.[k]) !== 0).map((k) => `${lower(SOUND_NAMES[k])} ${levelText(mix[k], k)}`);
-  return `${fmt(E.foldCaptions, { caps: where ? `${look}, ${where}` : look })} ${fmt(E.foldSound, { sound: moved.length ? moved.join(', ') : E.foldSoundAsMade })}`;
-}
-
 /** The mix.set for Quieter ('down') or Louder ('up') on one level; null at its limit or for an unknown name. */
 export function mixCommand(mix, channel, dir) {
   if (!Object.hasOwn(KEYS, channel) || !Object.hasOwn(DIRS, dir)) return null;

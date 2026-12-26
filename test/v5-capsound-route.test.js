@@ -1,0 +1,145 @@
+// Captions on the real Edit route (stand-in page and server, test/v5-edit-route-kit.js): fixing a word on screen, taking it back, hiding it, the look, one panel at
+// a time; a double press, a draft of an older version, a refused and a lost answer never lose or repeat what he typed.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { open, place } from './v5-edit-route-kit.js';
+
+const commands = (p) => p.writes.filter((w) => w.path.endsWith('/command')).map((w) => w.body.command);
+const lines = (p) => p.truth().editSettings?.captions?.lines ?? [];
+/** He opens sentence k and types in its "On screen" field. */
+async function type(p, text, { k = 0, id = 'hook:1' } = {}) {
+  await p.click({ capline: String(k) });
+  const field = p.node('#e-cap-text');
+  field.dataset = { capRow: id };
+  field.value = text;
+  await p.tell('input', field);
+  return field;
+}
+/** Enter in the field. */
+async function enter(p, field) {
+  field.closest = (sel) => (sel === '#e-cap-text' ? field : null);
+  return p.keyOn('Enter', field);
+}
+
+test('he presses the slip or the caption, types and presses Enter: one command, his words in the draft, the slip in his words; the field had the focus', async (t) => {
+  const p = await open(t);
+  const field = await type(p, 'Seeds need 3.5 L water to grow.');
+  assert.match(p.shown('#e-doc'), /id="e-cap-text"[^>]*data-cap-row="hook:1">Seeds need water to grow\./);
+  assert.equal(p.active(), '#e-cap-text');
+  assert.equal(p.node('#e-cap-save').hidden, false, 'Save shows once he typed');
+  assert.equal(p.writes.length, 0, 'typing alone saves nothing');
+  assert.equal(await enter(p, field), true);
+  assert.deepEqual(commands(p), [{ type: 'caption.line', lineId: 'hook:1', text: 'Seeds need 3.5 L water to grow.' }]);
+  assert.match(p.shown('#e-doc'), /class="capslip mark" data-capline="0">[\s\S]*?On screen: 3\.5 L<\/button>/);
+  assert.equal(p.node('#e-cap-save').hidden, true, 'nothing left to save');
+});
+
+test('Save pressed (the field is left and the button is pressed) sends one command, not two; leaving the field unchanged sends none', async (t) => {
+  const p = await open(t);
+  const field = await type(p, 'My words');
+  p.hold();
+  await p.tell('change', field);
+  await p.click({ cs: 'save' });
+  await p.release();
+  assert.equal(commands(p).length, 1);
+  await p.tell('change', field);
+  assert.equal(commands(p).length, 1);
+});
+
+test('Put back takes the voice\'s words again; Hide caption and Show caption; a double press on Hide is one press', async (t) => {
+  const p = await open(t);
+  await enter(p, await type(p, 'My words'));
+  await p.click({ cs: 'back' });
+  assert.deepEqual(lines(p), []);
+  p.hold();
+  p.click({ cs: 'hide' });
+  await p.click({ cs: 'hide' });
+  await p.release();
+  assert.equal(lines(p)[0].hide, true);
+  assert.match(p.shown('#e-doc'), /No caption<\/button>/);
+  await p.click({ cs: 'hide' });
+  assert.deepEqual(lines(p), []);
+});
+
+test('a refused change keeps what he typed in the field and says why; pressing Save again saves it', async (t) => {
+  const p = await open(t);
+  p.refuseWrite(1, 422, { code: 'validation_failed', message: 'No.' });
+  const field = await type(p, 'My words');
+  await enter(p, field);
+  assert.deepEqual(lines(p), []);
+  assert.match(p.shown('#e-doc'), /role="alert"/);
+  assert.equal(p.node('#e-cap-save').hidden, false, 'still to save');
+  await p.click({ cs: 'save' });
+  assert.equal(lines(p)[0].text, 'My words');
+});
+
+test('an answer that never came: nothing is sent twice, the screen shows what the server holds', async (t) => {
+  const p = await open(t);
+  p.refuseWrite(1, 0, null, { after: true });
+  await enter(p, await type(p, 'My words'));
+  assert.equal(commands(p).length, 1);
+  assert.match(p.shown('#e-doc'), /capslip mark/, 'read again: it was saved');
+});
+
+test('an empty field saves nothing and says what to do; Escape puts the saved words back first and closes the dock after', async (t) => {
+  const p = await open(t);
+  const field = await type(p, '  ');
+  await enter(p, field);
+  assert.equal(commands(p).length, 0);
+  assert.match(p.text('#e-cap-help'), /press Hide caption/);
+  assert.equal(await p.keyOn('Escape', field), true);
+  assert.equal(field.value, 'Seeds need water to grow.');
+  assert.match(p.shown('#e-doc'), /class="edock"/);
+  await p.keyOn('Escape', field);
+  assert.doesNotMatch(p.shown('#e-doc'), /class="edock"/);
+});
+
+test('what he typed and did not save is saved before Undo and before Next', async (t) => {
+  const p = await open(t);
+  await type(p, 'My words');
+  await p.click({}, { id: 'e-next' });
+  assert.deepEqual(p.writes.map((w) => w.path.split('/').at(-1)), ['command', 'apply']);
+});
+
+test('a draft made on an older version: no field, no slip press writes', async (t) => {
+  const p = await open(t, { stale: true });
+  await p.click({ capline: '0' });
+  assert.doesNotMatch(p.shown('#e-doc'), /<textarea/);
+  await p.click({ cs: 'open:captions' });
+  await p.click({ cs: 'size:big' });
+  await p.click({ cap: 'bold' });
+  assert.equal(p.writes.length, 0);
+});
+
+test('the panel: a look and a size are saved and shown at once; Close and Escape put the focus back on its slip; the effects panel and this one never stand together', async (t) => {
+  const p = await open(t);
+  await p.click({ cs: 'open:captions' });
+  assert.equal(p.active(), '#e-cs-title');
+  await p.click({ cap: 'bold' });
+  assert.equal(p.truth().editSettings.captions.highlightStyle, 'highlighter');
+  assert.match(p.shown('#e-cs'), /data-cap="bold" aria-pressed="true"/);
+  assert.match(p.shown('#e-fold'), /Bold yellow/);
+  await p.click({ cs: 'open:sound' });
+  assert.match(p.shown('#e-cs'), /data-mix="music-down"/, 'the other panel takes its place');
+  assert.doesNotMatch(p.shown('#e-cs'), /data-cap=/);
+  assert.equal(await p.key('Escape'), true);
+  assert.equal(p.shown('#e-cs'), '');
+  assert.equal(p.active(), '[data-cs="open:sound"]');
+  await p.click({ cs: 'open:captions' });
+  p.node('#e-fx').querySelector = () => place('in the effects panel');
+  await p.click({ fxline: '0' });
+  assert.equal(p.shown('#e-cs'), '', 'effects open: this one goes');
+  assert.match(p.shown('#e-fx'), /class="fxp/);
+  await p.click({ cs: 'open:captions' });
+  assert.equal(p.shown('#e-fx'), '');
+});
+
+test('a caption list made by hand: the panel offers the voice\'s captions again, and one press brings them back', async (t) => {
+  const base = (await import('./edit-diff-helpers.js')).baseProject().package;
+  const p = await open(t, { pkg: { ...base, editSettings: { ...base.editSettings, captions: { ...base.editSettings.captions, cues: [{ start: 0, end: 2, text: 'By hand' }] } } } });
+  await p.click({ cs: 'open:captions' });
+  assert.match(p.shown('#e-cs'), /Use captions from the voice again/);
+  await p.click({ cs: 'voice' });
+  assert.equal(p.truth().editSettings.captions.cues, undefined);
+  assert.match(p.shown('#e-cs'), /data-cap="bold"/);
+});
