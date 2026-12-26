@@ -49,8 +49,10 @@ export function page({ track, set, span, clip, seed, given }) {
 
   const before = clip.cuts.filter((c) => c <= span.start && span.start - c <= CUT_NEAR);
   const startFrame = Math.max(1, before.length ? Math.max(...before) : span.start - track.lead);
-  const wanted = set.hold === 'words' ? Math.max(span.end + track.tail, startFrame + track.least) : startFrame + Math.round(set.hold * FPS);
-  const near = clip.cuts.filter((c) => c >= startFrame + track.least - CUT_NEAR && Math.abs(c - wanted) <= CUT_NEAR);
+  const asked = set.hold === 'words' ? Math.max(span.end + track.tail, startFrame + track.least) : startFrame + Math.round(set.hold * FPS);
+  const until = given.until ?? 0; // a mark said late on the page: it stays until that one is drawn and read
+  const wanted = Math.max(asked, until);
+  const near = clip.cuts.filter((c) => c >= Math.max(startFrame + track.least - CUT_NEAR, until) && Math.abs(c - wanted) <= CUT_NEAR);
   const end = Math.min(clip.frames, near.length ? near[0] : wanted);
   const frames = end - startFrame;
   if (frames < SHORTEST) return { refuse: SHORT };

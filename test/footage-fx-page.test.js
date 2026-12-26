@@ -299,3 +299,31 @@ test('a mark on the picture never starts before the shot it belongs to', () => {
     assert.deepEqual([made.parts[0].startFrame, made.notes], [90, []], name);
   }
 });
+
+// ---- a mark said late on a page: the page waits for it, or the mark is left out with a sentence ----
+
+const shortPage = use('p', 'page', 10, 11, ON_PAGE);
+const lateMark = (effect) => use('m', effect, 16, 16, { page: ON_PAGE.page, box: { words: ON_PAGE.box.words.slice(9, 11) } });
+const saidAt = (i) => Math.round(WORDS_SAID[i].start * 30);
+
+for (const [effect, draw] of [['circle', 14], ['marker', 18]]) {
+  test(`a ${effect} on a word said late in a page close-up: the page stays until it is drawn and read`, () => {
+    const alone = planFootage({ clip: video, words: WORDS_SAID, effects: [shortPage] }).parts[0];
+    assert.ok(alone.startFrame + alone.frames < saidAt(16) + draw, 'the page alone would leave too soon');
+    const { parts, notes } = planFootage({ clip: video, words: WORDS_SAID, effects: [shortPage, lateMark(effect)] });
+    assert.deepEqual(notes, []);
+    const [part] = parts;
+    assert.ok(part.startFrame + part.frames >= saidAt(16) + draw + 12, `page ends at ${part.startFrame + part.frames}`);
+    assert.equal(part.scene.marks.length, 1);
+    assert.equal(part.scene.page.frames, part.frames);
+  });
+
+  test(`a ${effect} said too late for any page is left out with a sentence, and the page stays as it was`, () => {
+    const short = { ...video, frames: saidAt(16) + 6 };
+    const alone = planFootage({ clip: short, words: WORDS_SAID, effects: [shortPage] }).parts[0];
+    const { parts, notes } = planFootage({ clip: short, words: WORDS_SAID, effects: [shortPage, lateMark(effect)] });
+    assert.deepEqual([parts.length, parts[0].frames, parts[0].scene.marks], [1, alone.frames, undefined]);
+    assert.deepEqual(notes.map((n) => [n.id, n.drawn]), [['m', false]]);
+    assert.match(notes[0].message, /said too late/);
+  });
+}

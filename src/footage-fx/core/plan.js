@@ -5,7 +5,7 @@ import { onSheet } from './compile-paper.js';
 import { compileEffect } from './compile.js';
 import { readEffect } from './controls.js';
 import { holds, overlaps, stressFrame, wordFrames } from './frames.js';
-import { ringOf } from '../blocks/circle.js';
+import { HOLD, POSES, ringOf } from '../blocks/circle.js';
 import { markSegments } from './marks.js';
 import { cannotShare } from './places.js';
 import { GRAIN, PICK_AGAIN, WORDS_CUT, noPlace, oneSoundAtATime, refusal, warnings, zoomRoom } from './rules.js';
@@ -15,6 +15,11 @@ const TOO_MUCH = 'Together these zoom more than the limit, so the zoom is held a
 const NO_PAGE = 'The marker is on a page: add the Page close-up on these words.';
 const NOT_THERE = 'A marked word is not in the passage on the page.';
 const COVERED = 'The page close-up covers the picture here.';
+const TOO_LATE = 'This word is said too late on the page for its mark to be drawn.';
+const READ = 12; // frames a finished mark can still be read before the page goes
+const CIRCLE_DRAW = POSES.length * HOLD;
+// the least room where the page cannot wait longer: a whole loop and a moment; a line is hurried, but not into a flash
+const LEAST_ROOM = { circle: CIRCLE_DRAW + 6, line: 15 };
 const COLOURS = Object.freeze({ red: '#C0342B', navy: '#1F2A5C', yellow: '#FFD23F' });
 
 /** His brand's ink colours over the defaults; anything that is not #RRGGBB keeps the default. */
@@ -32,7 +37,7 @@ function spanOf(anchor, words) {
 const isBig = ({ big }, params) => (typeof big === 'boolean' ? big : !Object.entries(big.unless).every(([name, value]) => params[name] === value));
 
 /** One effect alone: { drawn } or { refuse, nearestCut? }. */
-function planOne(effect, { clip, words, face, around, effects }) {
+function planOne(effect, { clip, words, face, around, effects, holdTo }) {
   const { def, params, refuse } = readEffect(effect, effects);
   if (refuse) return { refuse };
   const { recipe } = def;
@@ -45,7 +50,7 @@ function planOne(effect, { clip, words, face, around, effects }) {
   const blocked = noPlace(recipe.hook, span.start, clip);
   if (blocked) return { refuse: blocked };
   const key = `${effect.id}|${effect.anchor.takeId}|${effect.anchor.firstWord}`;
-  const made = compileEffect(recipe, params, { span, clip, face, key, given: { page: effect.page, box: effect.box, around } });
+  const made = compileEffect(recipe, params, { span, clip, face, key, given: { page: effect.page, box: effect.box, around, until: holdTo?.[effect.id] } });
   if (made.refuse) return made;
   return { drawn: { ...made, id: effect.id, effect: effect.effect, hook: recipe.hook, big: isBig(recipe, params) } };
 }
@@ -147,6 +152,32 @@ const noteOf = ({ id, effect }, drawn, message, extra = {}) => ({ id, effect, dr
 
 const placeOf = (effect, registry) => (Object.hasOwn(registry, effect.effect) ? registry[effect.effect].recipe.tracks[0].place : null);
 
+/** The first frame of his last stroke: a loop is drawn from his first word on, a line grows word by word. */
+const lastStart = ({ shape, words }) => words[shape === 'circle' ? 0 : words.length - 1].start;
+const leastRoom = ({ shape }) => (shape === 'circle' ? LEAST_ROOM.circle : LEAST_ROOM.line);
+
+/** The frame each page has to stay to, so that the marks said late on it are drawn and read: { [page id]: frame }. */
+function holdsFor(marks, pages, given) {
+  return marks.reduce((holds, effect) => {
+    const { drawn } = planOne(effect, { ...given, around: pages, effects: given.registry });
+    const track = drawn?.tracks[0];
+    if (track?.on !== 'page' || lastStart(track) + leastRoom(track) > given.clip.frames) return holds;
+    const up = pages.find((p) => overlaps(p, drawn) && p.tracks[0].ref === track.ref);
+    const until = lastStart(track) + (track.shape === 'circle' ? CIRCLE_DRAW : track.step) + READ;
+    if (!up || until <= end(up)) return holds;
+    return { ...holds, [up.id]: Math.max(until, holds[up.id] ?? 0) };
+  }, {});
+}
+
+/** The pages, each held long enough for its marks where the video has the room. */
+function admitPages(pages, marks, given) {
+  const asked = admit(pages, [], given);
+  const holdTo = holdsFor(marks, asked.drawn, given);
+  if (!Object.keys(holdTo).length) return asked;
+  const held = admit(pages, [], { ...given, holdTo });
+  return held.drawn.length === asked.drawn.length ? held : asked; // a longer page that would not fit stays short
+}
+
 /** A marker on a page follows the page that is up when it is drawn: its boxes move to where those words lie there. */
 function linked(item, pages) {
   const [track] = item.tracks;
@@ -157,13 +188,14 @@ function linked(item, pages) {
   if (!sheet) return { why: NO_PAGE };
   const boxes = onSheet(sheet, track.boxes);
   if (!boxes) return { why: NOT_THERE };
+  if (up.startFrame + up.frames - lastStart(track) < leastRoom(track)) return { why: TOO_LATE };
   const startFrame = Math.max(item.startFrame, up.startFrame); // the strokes then stay as long as the page
   return { item: { ...item, startFrame, frames: up.startFrame + up.frames - startFrame, tracks: [{ ...track, boxes, until: up.startFrame + up.frames }] } };
 }
 
 /** Plans these effects and adds them to the ones already drawn: { drawn, notes }. */
-function admit(effects, before, { clip, words, face, busy, registry }) {
-  const planned = effects.map((effect) => ({ effect, ...planOne(effect, { clip, words, face, around: before, effects: registry }) }));
+function admit(effects, before, { clip, words, face, busy, registry, holdTo }) {
+  const planned = effects.map((effect) => ({ effect, ...planOne(effect, { clip, words, face, around: before, effects: registry, holdTo }) }));
   const notes = planned.filter((p) => p.refuse).map((p) => noteOf(p.effect, false, p.refuse, p.nearestCut === undefined ? {} : { nearestCut: p.nearestCut }));
   const drawn = [...before];
   for (const made of planned.flatMap((p) => (p.drawn ? [p.drawn] : [])).sort((a, b) => a.startFrame - b.startFrame)) {
@@ -182,7 +214,8 @@ export function planFootage({ clip, words, effects = [], face = FACE, busy = [],
   const hangs = (place) => place === 'stamp' || place === 'tag';
   const [pages, pinned, others] = [(p) => p === 'page', hangs, (p) => p !== 'page' && !hangs(p)]
     .map((is) => effects.filter((e) => is(placeOf(e, registry))));
-  const first = admit(pages, [], { ...given, clip: facts });
+  const marks = others.filter((e) => placeOf(e, registry) === 'front');
+  const first = admitPages(pages, marks, { ...given, clip: facts });
   const edges = first.drawn.flatMap((p) => [p.startFrame, p.startFrame + p.frames]).filter((f) => f < facts.frames);
   const cuts = [...new Set([...facts.cuts, ...edges])].sort((a, b) => a - b);
   const then = admit(others, first.drawn, { ...given, clip: { ...facts, cuts } });
