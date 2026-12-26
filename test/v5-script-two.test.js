@@ -246,7 +246,7 @@ test('the presses: each control has its action, keeps the focus, and Escape mean
 
 // ---- the same controller on the app's real routes; the two AIs are made up ----
 
-test('on the real routes: two scripts are written, one is used with its looks, and the old one stays in the earlier versions', async (t) => {
+for (const shut of [false, true]) test(`on the real routes: two scripts are written, one is used with its looks, and the old one stays in the earlier versions${shut ? '; also for a video that Edit cannot open' : ''}`, async (t) => {
   resetAllCircuits();
   clearProviderHealth();
   const f = setup();
@@ -266,6 +266,11 @@ test('on the real routes: two scripts are written, one is used with its looks, a
     throw Object.assign(new Error(r.body.error.message), { ...r.body.error, status: r.status });
   };
   const ctl = createScriptController({ id, load: () => loadScript(api, id), calls: scriptApi(api), redraw: () => {}, timers: { set: (fn) => setTimeout(fn, 5), clear: clearTimeout }, go: () => {}, pollMs: 1, maxPolls: 1 });
+  if (shut) { // the marks for speaking belong to other words, as on a video from before Edit checked them
+    const { id: at, package: pkg } = currentVersion(f.db, id);
+    f.db.run('UPDATE content_versions SET package_json = ? WHERE id = ?', JSON.stringify({ ...pkg, scenes: pkg.scenes.map((s) => ({ ...s, delivery: { cue: 'quite other words' } })) }), at);
+    await assert.rejects(api('GET', `/api/content/${id}/editor`), { status: 422 });
+  }
   await ctl.reload();
   await ctl.twoOpen();
   assert.equal(ctl.ui.two.phase, 'ready', JSON.stringify(ctl.ui.two));
