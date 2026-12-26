@@ -80,7 +80,8 @@ h1.sec { font-size: 32px; }
 .hm .prow .btn { align-self: stretch; border-radius: 0; }
 .hm .prow .say { grid-column: 1 / -1; order: 1; padding: 6px 14px 8px; font-size: 15px; }
 .hm .prow .say:empty { display: none; }
-.hm .choose-make { margin: 6px 0 0; font-size: 13px; }
+.hm .choose-make { display: inline-block; margin: 0 16px 0 0; font-size: 13px; }
+.hm .choose-make + .id-ways { display: inline-block; } /* the two share one row where there is room: the week stays on the first screen */
 .day .hero h2 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); } /* the strip says it with its own example words */
 
 /* a video as a photo print: its cover, or its title on paper, in a white edge */
@@ -255,6 +256,7 @@ a.slot:hover, button.slot:hover { border-style: solid; background: var(--card); 
   #prompt-slot { grid-row: auto; }
   .hm .prompt { grid-template-columns: minmax(0, 1fr); }
   .hm .prow .say { order: 0; }
+  .hm .choose-make { margin-top: 8px; }
   .safe { padding-top: 6px; padding-bottom: 6px; }
   .safe .stop, .safe .tlink { margin-left: auto; }
   .safe .tlink + .stop { margin-left: 0; }
