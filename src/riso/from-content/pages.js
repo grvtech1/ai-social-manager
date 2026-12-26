@@ -51,7 +51,7 @@ const longest = (line) => line.split(/\s+/).reduce((best, w) => (w.length > best
 // beat -> the arguments it takes besides view and enter; first and second = the moments of the title and of the marked line
 const BEATS = Object.freeze({
   pageDoc: ({ title, marked, second }) => printedOn({ at: second, title, rows: [{ label: 'You hear', text: marked, mark: 'marker' }, { label: 'This page', text: 'Sirf drawing' }] }), // hinglish-ok: drawn in the Hinglish reel, not in the app
-  pageListing: ({ title, marked, second, series }) => printedOn({ at: second, paper: paperName(series), edition: ['Drawn page', 'Is video'], title, facts: ['Sirf drawing'], focus: { lead: 'Suno', text: marked } }), // hinglish-ok: drawn in the Hinglish reel, not in the app
+  pageListing: ({ title, marked, second, series }) => printedOn({ at: second, paper: paperName(series), edition: ['Drawn page', 'Video only'], title, facts: ['Sirf drawing'], focus: { lead: 'Suno', text: marked } }), // hinglish-ok: drawn in the Hinglish reel, not in the app
   pageScreen: ({ title, marked, second }) => ({ at: second, title, files: ['drawing'], text: title, strong: marked }),
   pageProof: ({ title, marked, first, second }) => printedOn({ at: first, then: second, labels: ['Pehle', 'Ab'], before: title, after: marked, mark: longest(marked), note: 'Drawing' }), // hinglish-ok: drawn in the Hinglish reel, not in the app
 });
