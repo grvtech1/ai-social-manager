@@ -343,7 +343,7 @@ export function registerCore(router, ctx) {
     ok(res, { stopping: true });
     setTimeout(() => ctx.shutdown('api'), 100);
   });
-  router.get('/api/ops/health', (req, res) => ok(res, { sources: connectionHealth(db, secrets, getSettings()) }));
+  router.get('/api/ops/health', (req, res) => ok(res, { sources: connectionHealth(db, secrets, getSettings(), { workerStatus: () => ctx.worker.status() }) }));
   router.get('/api/ops/pulse', (req, res) => ok(res, jobPulse(db)));
 
   router.get('/api/logs', (req, res, p, url) => {

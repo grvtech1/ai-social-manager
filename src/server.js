@@ -171,7 +171,7 @@ async function main() {
   const handlers = createHandlers({ db, secrets, getSettings: settingsNow, quickTunnel,veoRuntime });
   const worker = createWorkerWithPublishLane({ db, handlers, log: log.child('worker') });
   const scheduler = createScheduler({ db, getSettings: settingsNow, log: log.child('scheduler'), liveJobs: () => worker.liveJobIds(),onRecovered:(jobs)=>veoRuntime.recover({queueJobs:jobs,poll:false}) });
-  const telegram = createTelegramService({ db, secrets, getSettings: settingsNow, log: log.child('telegram') });
+  const telegram = createTelegramService({ db, secrets, getSettings: settingsNow, log: log.child('telegram'), workerStatus: () => worker.status() });
 
   const csrfToken = randomToken(32);
   const indexHtml = fs.readFileSync(path.join(paths.public, 'index.html'), 'utf8').replace('__CSRF_TOKEN__', csrfToken);

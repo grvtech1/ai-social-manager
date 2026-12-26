@@ -1,4 +1,5 @@
 // Item 4: ops pulse — per-job-type success/failure rates, error fingerprints, Telegram dedup.
+import { toldInMemory } from './health.js';
 import { nowIso } from '../core/util.js';
 import { tgEscape } from '../notify/telegram-api.js';
 
@@ -47,10 +48,11 @@ export async function sendPulseAlerts(db, alerts, sendFn) {
   const today = new Date().toLocaleDateString('en-CA'); // YYYY-MM-DD local
   for (const a of alerts) {
     const id = `pulse:${a.type}:${today}`;
-    if (db.get('SELECT id FROM health_alerts WHERE id = ?', id)) continue;
+    if (toldInMemory(db).has(id) || db.get('SELECT id FROM health_alerts WHERE id = ?', id)) continue;
     const pct = Math.round((a.failed / a.total) * 100);
     try {
       await sendFn(`🔴 <b>${tgEscape(a.type)}</b>: ${pct}% fail rate (${a.failed}/${a.total} in 24h). Check Operations → Ops Pulse.`);
+      toldInMemory(db).add(id);
       db.run(
         'INSERT OR IGNORE INTO health_alerts (id, source, status, sent_at) VALUES (?, ?, ?, ?)',
         id, a.type, 'red', nowIso(),
