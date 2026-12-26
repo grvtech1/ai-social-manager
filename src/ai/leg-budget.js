@@ -1,8 +1,8 @@
 // A daily budget per limited free leg (groq-cf leg), below the provider's free allowance and kept by the app itself. It limits
 // what the app sends; it does NOT make a paid account free: a Groq Developer plan with a card or a Cloudflare Workers Paid plan
 // can still be billed by the provider, so the Secrets hints and Setup say to use a Free-plan account without a card.
-//   Groq: at most 800 calls and 160K tokens per UTC day. Groq's free limits are per model (1K requests, 200K tokens each,
-//   console.groq.com/docs/rate-limits). The app keeps ONE cap for the whole leg, below a single model's allowance: no model can
+//   Groq: at most 800 calls and 160K tokens per UTC day. Groq's free limits are per model (console.groq.com/docs/rate-limits:
+//   1K requests and 200K tokens each on 4 Nov; the page said 100 requests on 27 Dec, so the 800 below no longer stays under it). The app keeps ONE cap for the whole leg, below a single model's allowance: no model can
 //   pass its own limit even if every call went to it, and a per-model cap would allow about three times as much in total.
 //   Cloudflare: at most 100 calls and 8,000 Neurons per UTC day, under the 10,000 free Neurons (pricing page). Neurons use the
 //   pricing page's per-model rates (provider-registry.js neuronsPerMillionTokens), and the WORST case of a call (its prompt plus

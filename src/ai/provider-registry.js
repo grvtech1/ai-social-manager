@@ -22,8 +22,8 @@
 //   Groq and Cloudflare Workers AI — added 4 Nov 2026 as direct legs (default off: they run only when he adds them to the
 //   fallback order or picks them for a public task in Setup → AI). Checked on the official pages that day, no call with a key:
 //     Groq — console.groq.com/docs/openai: base URL https://api.groq.com/openai/v1. console.groq.com/docs/rate-limits lists
-//     openai/gpt-oss-120b, openai/gpt-oss-20b and qwen/qwen3.8-27b with the same base limits (30 requests/min, 1K/day,
-//     8K tokens/min, 200K tokens/day); that page does not use the words "Free plan", so a key from a card-less account is
+//     openai/gpt-oss-120b, openai/gpt-oss-20b and qwen/qwen3.8-27b with the same base limits (10 requests/min and 100/day
+//     on 27 Dec 2026; it said 30 and 1K on 4 Nov. The token limits, then 8K/min and 200K/day, were not read again); that page does not use the words "Free plan", so a key from a card-less account is
 //     his to make sure of (Groq cannot tell the app), which is why only these three ids are allowed. console.groq.com/docs/models
 //     lists qwen3.8-27b under Preview models. console.groq.com/docs/structured-outputs: response_format json_object works
 //     on all models.
@@ -87,8 +87,10 @@ export const PROVIDERS = Object.freeze([
     secretName: 'openrouter_api_key',
     baseUrl: 'https://openrouter.ai/api/v1',
     host: 'openrouter.ai',
-    defaultModel: 'nvidia/nemotron-3-ultra-550b-a55b:free',
-    backupModels: ['google/gemma-4-31b-it:free', 'nvidia/nemotron-3.5-lightning:free'],
+    // In the order of their health (OpenRouter's own record, 27 Dec: nemotron-3-ultra 0 % up for a day, the other two 100 %). All three are
+    // backups too, so a saved choice of any one still has the other two behind it.
+    defaultModel: 'google/gemma-4-31b-it:free',
+    backupModels: ['google/gemma-4-31b-it:free', 'nvidia/nemotron-3.5-lightning:free', 'nvidia/nemotron-3-ultra-550b-a55b:free'],
     modelKey: 'openrouter',
     jsonMode: false,
     timeoutMs: 150_000,

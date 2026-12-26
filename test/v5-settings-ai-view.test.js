@@ -32,7 +32,7 @@ async function drawn({ settings = SETTINGS(), secrets, health, phone = false, ai
   const request = async (method, path, body) => {
     const [route, query = ''] = path.split('?');
     if (method === 'PUT' && route === '/api/settings') merge(live, body);
-    if (route === '/api/ai/models') return { models: (lists[new URLSearchParams(query).get('provider')] ?? []).map((id) => ({ id, price: { inputPerMTok: 3, outputPerMTok: 15 } })), source: 'live', keySet: true };
+    if (route === '/api/ai/models') return { models: (lists[new URLSearchParams(query).get('provider')] ?? []).map((id) => ({ id, price: { inputPerMTok: 3, outputPerMTok: 15 }, newest: id === 'gemini-helium' })), source: 'live', keySet: true };
     if (route === '/api/ai/health') return health ?? { legs: [{ id: 'groq', calls: 3, callCap: 100, neurons: 0, neuronCap: 0, limitReached: false }, { id: 'cloudflare', calls: 9, callCap: 50, neurons: 400, neuronCap: 8000, limitReached: true }] };
     if (route === '/api/secrets') return secrets === undefined ? [{ name: 'gemini_api_key', configured: true, value: FAKE_SECRET }, { name: 'groq_api_key', configured: true }] : secrets;
     if (route === '/api/settings') return { settings: live };
@@ -366,4 +366,12 @@ test('while a save is on its way the three switches are unavailable and say why;
   const free = String(aiView(ctl.view()));
   assert.doesNotMatch(free.match(/<button[^>]*id="ai-sw-pacing"[^>]*>/)[0], /aria-disabled/);
   assert.doesNotMatch(free, new RegExp(A.instant.saving));
+});
+
+test('a newer free model is said in one sentence with one button; without it nothing is added', async () => {
+  const { html } = await drawn({ lists: { ...LISTS, gemini: ['gemini-helium', 'gemini-3.8-flash'] } });
+  assert.match(text(html), /A newer free model is ready: Gemini Helium\. Use it/);
+  assert.equal([...html.matchAll(/data-ai="newer"/g)].length, 1);
+  noStyle(html);
+  assert.doesNotMatch((await drawn()).html, /data-ai="newer"/);
 });

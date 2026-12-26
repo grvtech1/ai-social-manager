@@ -54,8 +54,9 @@ function modelBlock(chooser, refreshing) {
   const described = [m.notChosen ? '' : 'ai-model-price', m.source && shown.id !== 'local' ? 'ai-model-src' : ''].filter(Boolean).join(' ');
   const source = shown.id === 'local' ? '' : html`<p class="set-hint" id="ai-model-src"><span class="ai-chip" data-tone="info">${m.source === 'live' ? M.listLive : M.listSaved}</span> ${M.listNote[m.source === 'live' ? 'live' : 'saved']}</p>`;
   const gone = m.missing ? html`<p class="set-hint ai-bad" role="alert">${fmt(M.modelGone, { model: prettyModel(m.current) })}</p>` : '';
+  const newer = m.newer ? html`<div class="ai-row"><p class="set-note" data-tone="info">${fmt(A.main.newer, { model: prettyModel(m.newer) })}</p><button type="button" class="btn sm" data-ai="newer">${A.main.useNewer}</button></div>` : '';
   const needKey = m.keySet === false && shown.id !== 'local' ? html`<p class="set-hint">${M.needKey}</p>` : '';
-  return html`<div class="ai-model"><label class="set-label" for="ai-model">${M.model}</label><select class="set-in" id="ai-model" data-ai="model"${described ? html` aria-describedby="${described}"` : ''}>${options}</select>${priceLine}${source}${gone}${needKey}<div class="ai-row">${refresh}</div></div>`;
+  return html`<div class="ai-model"><label class="set-label" for="ai-model">${M.model}</label><select class="set-in" id="ai-model" data-ai="model"${described ? html` aria-describedby="${described}"` : ''}>${options}</select>${priceLine}${source}${gone}${needKey}${newer}<div class="ai-row">${refresh}</div></div>`;
 }
 
 function mainCard(view) {
