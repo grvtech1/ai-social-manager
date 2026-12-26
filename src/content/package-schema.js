@@ -254,6 +254,9 @@ export const takePlanSchema = z.object({
   speedRanges: z.array(z.object({ takeId: text(60), firstWord: wordIndex, lastWord: wordIndex, from: z.number().min(0).max(36000), to: z.number().min(0).max(36000), speed: rangeSpeed }).strict()
     .refine(r => r.lastWord >= r.firstWord && r.to > r.from, 'A speed range must end after it starts')).min(1).max(MAX_SPEED_RANGES).optional(),
   lines: z.array(storyLineSchema).max(200).optional(),
+  // The first edit (recording-package.js packageFromTakes): the lines it asks him about, and the tellings of one thing.
+  marks: z.array(z.object({ lineId: text(60), ask: z.enum(['again', 'side', 'fact']), like: text(60).optional(), facts: z.array(z.string().max(60)).max(20).optional() }).strict()).max(200).optional(),
+  tellings: z.array(z.array(z.object({ lineId: text(60), takeId: text(60), firstWord: wordIndex, lastWord: wordIndex }).strict()).min(2).max(200)).max(100).optional(),
   pieces: z.array(z.object({ takeId: z.string().max(60), start: z.number().min(0), end: z.number().min(0), lineIds: z.array(z.string().max(60)).max(100), cutouts: z.array(cutoutSchema).max(30) })).max(120).optional(),
   leftOut: z.array(z.object({ lineId: z.string().max(60), takeId: z.string().max(60), start: z.number().min(0), end: z.number().min(0), why: z.string().max(60) })).max(200).optional(),
   points: z.array(z.object({

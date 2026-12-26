@@ -84,16 +84,23 @@ export function placeholderPackage({ title, language = 'hinglish', settings }) {
   };
 }
 
-/** At least `MIN_SCENES` sentences: the longest one (2 words or more) cut in two at its middle word, until there are. */
+const sizeOf = (s) => s.lastWord - s.firstWord + 1;
+
+/** A sentence of 2 words or more cut in two at its middle word. */
+function halves(s, words) {
+  if (!s || sizeOf(s) < 2) throw invalid('This recording is too short: say at least three words');
+  const mid = s.firstWord + Math.floor(sizeOf(s) / 2) - 1;
+  const half = (a, b) => ({ ...s, firstWord: a, lastWord: b, start: words[a].start, end: words[b].end, text: sentenceText(words, a, b) });
+  return [half(s.firstWord, mid), half(mid + 1, s.lastWord)];
+}
+
+const longest = (sentences) => sentences.reduce((best, s) => (!best || sizeOf(s) > sizeOf(best) ? s : best), null);
+
+/** At least `MIN_SCENES` sentences: the longest one cut in two, until there are. */
 function enoughSentences(sentences, words) {
   if (sentences.length >= MIN_SCENES) return sentences;
-  const sizes = sentences.map((s) => s.lastWord - s.firstWord + 1);
-  const k = sizes.indexOf(Math.max(0, ...sizes));
-  if (k < 0 || sizes[k] < 2) throw invalid('This recording is too short: say at least three words');
-  const s = sentences[k];
-  const mid = s.firstWord + Math.floor(sizes[k] / 2) - 1;
-  const half = (a, b) => ({ firstWord: a, lastWord: b, start: words[a].start, end: words[b].end, text: sentenceText(words, a, b) });
-  return enoughSentences([...sentences.slice(0, k), half(s.firstWord, mid), half(mid + 1, s.lastWord), ...sentences.slice(k + 1)], words);
+  const long = longest(sentences);
+  return enoughSentences(sentences.flatMap((s) => (s === long ? halves(s, words) : [s])), words);
 }
 
 const narrationOf = (group) => group.map((s) => s.text).join(' ');
@@ -136,6 +143,10 @@ function atLeast(groups, n) {
   return atLeast([...groups.slice(0, k), ...byPauses(groups[k], 2), ...groups.slice(k + 1)], n);
 }
 
+function checkFound(lost) {
+  if (lost.length) throw invalid(`${lost.length === 1 ? 'A sentence' : `${lost.length} sentences`} could not be found in your recording ("${truncate(lost[0].text, 80)}"): transcribe it again`);
+}
+
 /**
  * The package with his recording's sentences as its script: { takeId, words: the take's words [{ text, start, end }],
  * sentences: [{ firstWord, lastWord, start, end, text }] } (transcript-sentences.js). A new package; `pkg` is unchanged.
@@ -149,13 +160,98 @@ export function packageFromRecording(pkg, { takeId, words, sentences }) {
   if (lines.length !== all.length) throw invalid('The lines of this recording could not be read: transcribe it again');
   const lineChoices = lines.map((l, i) => ({ lineId: l.id, takeId, start: all[i].start, end: Math.max(all[i].end, all[i].start + 0.01) }));
   const plan = storyPlan({ scenes, takes: [{ id: takeId, words, exclude: [] }], choices: lineChoices });
-  const lost = plan.lines.filter((l) => l.status !== 'kept');
-  if (lost.length) throw invalid(`${lost.length === 1 ? 'A sentence' : `${lost.length} sentences`} could not be found in your recording ("${truncate(lost[0].text, 80)}"): transcribe it again`);
+  checkFound(plan.lines.filter((l) => l.status !== 'kept'));
   return {
     ...pkg,
     hooks: hooksOf(all[0].text),
     recommendedHook: 0,
     scenes,
     takePlan: { ...plan, lineChoices },
+  };
+}
+
+// ---- The first edit: every sentence of all takes (src/edit/first-edit.js) ----
+
+export const BY_RULES = 'first edit: simple rules';
+export const BY_MODEL = 'first edit: simple rules and the free AI';
+const TAKE_CLOCK_GAP = 100_000; // s: two takes never share a time, so a new take reads as the longest pause
+const MAX_FACTS = 20;
+
+/**
+ * At least MIN_SCENES lines that are neither out nor asked, one for each point: the longest asked lines lose their
+ * mark first (they stay in either way), then the longest line is cut in two.
+ */
+function enoughLines(lines, wordsOf) {
+  const stay = lines.filter((l) => l.state === 'in');
+  if (stay.length >= MIN_SCENES) return lines;
+  const asked = longest(lines.filter((l) => l.state === 'ask'));
+  if (asked) return enoughLines(lines.map((l) => (l === asked ? { ...l, state: 'in', why: null, like: null, facts: [] } : l)), wordsOf);
+  const long = longest(stay);
+  const split = (l) => halves(l, wordsOf.get(l.takeId)).map((half, i) => (i ? { ...half, key: `${l.key}+` } : half));
+  return enoughLines(lines.flatMap((l) => (l === long ? split(l) : [l])), wordsOf);
+}
+
+/**
+ * Lines in groups no point cut may split: each line that stays with what follows it that is out or asked (the first
+ * one also with what comes before it). Each unit reads as one sentence for the cuts between points.
+ */
+function unitsOf(lines, takes) {
+  const clock = new Map(takes.map((t, i) => [t.id, i * TAKE_CLOCK_GAP]));
+  const starts = lines.flatMap((l, i) => (l.state === 'in' ? [i] : []));
+  return starts.map((at, k) => {
+    const own = lines.slice(k ? at : 0, starts[k + 1] ?? lines.length);
+    const [first, last] = [own[0], own.at(-1)];
+    return { text: narrationOf(own), head: lines[at].text, lines: own, start: clock.get(first.takeId) + first.start, end: clock.get(last.takeId) + last.end };
+  });
+}
+
+/** The reason an asked line carries, the line the model points at and the facts said only there. */
+function markOf(line, lineId, idOf) {
+  const like = idOf.get(line.like);
+  return {
+    lineId,
+    ask: line.why === 'broke' ? 'side' : line.why,
+    ...(like ? { like } : {}),
+    ...(line.facts.length ? { facts: line.facts.slice(0, MAX_FACTS).map((f) => truncate(f, 60)) } : {}),
+  };
+}
+
+/** The tellings of one thing as [{ lineId, takeId, firstWord, lastWord }]: groups are places in the first edit. */
+const tellingsOf = (groups, lines, idOf) => groups.map((g) => g.map((key) => {
+  const line = lines.find((l) => l.key === key);
+  return { lineId: idOf.get(key), takeId: line.takeId, firstWord: line.firstWord, lastWord: line.lastWord };
+}));
+
+function pointsOf(pkg, lines, takes) {
+  const groups = groupsOf(unitsOf(lines, takes));
+  const scenes = groups.map((g, i) => sceneOf(i, groups.length, narrationOf(g), i === 0 ? pkg.topic?.title ?? 'Your recording' : g[0].head));
+  return { scenes, ordered: groups.flatMap((g) => g.flatMap((u) => u.lines)) };
+}
+
+/**
+ * The package with every sentence of all his takes as its script: { takes: [{ id, words: [{ text, start, end }] }],
+ * edit: firstEdit() of those takes }. A sentence that is out is a line dropped; an asked one is kept with a mark
+ * (takePlan.marks); tellings of one thing are listed (takePlan.tellings). A new package; nothing given is changed.
+ */
+export function packageFromTakes(pkg, { takes, edit }) {
+  const wordsOf = new Map(takes.map((t) => [t.id, t.words]));
+  const all = enoughLines(edit.lines.map((l, key) => ({ ...l, key })), wordsOf);
+  if (all.length > MAX_LINES) throw invalid(TOO_LONG);
+  const { scenes, ordered } = pointsOf(pkg, all, takes);
+  const script = scriptLines({ scenes });
+  if (script.length !== ordered.length) throw invalid('The lines of this recording could not be read: transcribe it again');
+  const idOf = new Map(ordered.map((l, i) => [l.key, script[i].id]));
+  const lineChoices = ordered.map((l, i) => ({ lineId: script[i].id, takeId: l.takeId, start: l.start, end: Math.max(l.end, l.start + 0.01) }));
+  const decisions = Object.fromEntries(ordered.flatMap((l, i) => (l.state === 'out' ? [[script[i].id, 'drop']] : [])));
+  const plan = storyPlan({ scenes, takes: takes.map((t) => ({ id: t.id, words: t.words, exclude: [] })), decisions, choices: lineChoices });
+  checkFound(plan.lines.filter((l) => l.status !== 'kept' && !decisions[l.id]));
+  const marks = ordered.flatMap((l, i) => (l.state === 'ask' ? [markOf(l, script[i].id, idOf)] : []));
+  const tellings = tellingsOf(edit.groups, all, idOf);
+  return {
+    ...pkg,
+    hooks: hooksOf(ordered.find((l) => l.state !== 'out').text),
+    recommendedHook: 0,
+    scenes,
+    takePlan: { ...plan, by: edit.answered ? BY_MODEL : BY_RULES, lineChoices, ...(marks.length ? { marks } : {}), ...(tellings.length ? { tellings } : {}) },
   };
 }

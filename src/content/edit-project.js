@@ -1,6 +1,6 @@
 // Pure, validated editor commands. A gesture changes a draft only: no queue, disk or network work.
 import { z } from 'zod';
-import { decideLine, savedCheck } from './story-plan.js';
+import { decideLine, savedCheck, settleMarks } from './story-plan.js';
 import { INSERT_LOOKS, captionCueInput, effectNameSchema, effectParamsSchema, packageSchema, validatePackage } from './package-schema.js';
 import { anchorSaved, assertCuesFollow, captionNotices, followDuplicate, followLineTake, followRemoved, followSplit, settleCues } from './caption-follow.js';
 import { applyWordCut } from './edit-words.js';
@@ -446,7 +446,7 @@ export function applyEditorCommand(project, input, context = {}) {
   }
   settleCues(project.package, pkg);
   settleEffects(project.package, pkg);
-  next.package = checkedPackage(pkg);
+  next.package = checkedPackage(settleMarks(project.package, pkg));
   const notices = noticesOf(next.package);
   if(notices.length)next.notices=notices;
   else delete next.notices;

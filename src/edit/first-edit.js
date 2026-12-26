@@ -86,8 +86,8 @@ function whyAndLike(run, i, answer, facts) {
 
 /**
  * { takes: [{ id, words: [{ text, start, end }] }], answer: [{ use, reason, sameAs }] per sentence, or null } ->
- * { lines: [{ takeId, firstWord, lastWord, start, end, text, state, why, like, facts }], groups: [[line places]] }.
- * An answer that does not cover every sentence is not used.
+ * { lines: [{ takeId, firstWord, lastWord, start, end, text, state, why, like, facts }], groups: [[line places]],
+ * answered }. An answer that does not cover every sentence is not used.
  */
 export function firstEdit({ takes, answer = null }) {
   const sentences = sentencesOfTakes(takes);
@@ -100,5 +100,5 @@ export function firstEdit({ takes, answer = null }) {
   bringBack(run);
   const facts = factsOnlyInAsked(run);
   const lines = sentences.map(({ words: _words, ...s }, i) => ({ ...s, state: run.states[i], ...whyAndLike(run, i, said, facts[i]), facts: facts[i] }));
-  return { lines, groups };
+  return { lines, groups, answered: Boolean(said) };
 }

@@ -306,8 +306,11 @@ export function chooseStory(lines, takes, { drop = new Set(), leave = new Set(),
   };
   const planLines = lines.map((line, i) => {
     const t = chosen[i];
-    // His drop: where the line was said best stays known (to play it, and to put it back).
-    const best = drop.has(line.id) ? [...usable[i]].sort((a, b) => b.score - a.score)[0] : null;
+    // His drop: where the line was said best stays known (to play it, and to put it back). A line pinned to where it was
+    // said stays known there, also when the same words were said better elsewhere.
+    const pin = selected.get(line.id);
+    const pinned = (t) => Number(Boolean(pin) && t.take === pin.takeId && t.start >= pin.start - 0.001 && t.end <= pin.end + 0.001);
+    const best = drop.has(line.id) ? [...usable[i]].sort((a, b) => pinned(b) - pinned(a) || b.score - a.score)[0] : null;
     if (best) return { id: line.id, sceneId: line.sceneId, text: line.text, status: 'dropped', take: best.take, start: best.start, end: best.end, coverage: best.coverage, why: 'left out by you' };
     if (!t) {
       // Half the line or more said somewhere is worth naming; a word or two in common is chance.
