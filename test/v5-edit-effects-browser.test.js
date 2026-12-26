@@ -12,31 +12,39 @@ import { paths } from '../src/config.js';
 import { getSettings } from '../src/core/settings.js';
 import { createRecording, startRecordingEdit } from '../src/content/recording-start.js';
 import { newId, nowIso } from '../src/core/util.js';
-import { FILLED } from './editor-ai-pass-helpers.js';
+import { FILLED, wordsOf } from './editor-ai-pass-helpers.js';
 import { click, count, rectOf, rewrite, skip as noBrowser, sleep, startKit, textOf } from './v5-ui3-browser-kit.mjs';
 
-const SECONDS = Math.ceil(FILLED.at(-1).end + 1);
+const FILLER = 'we walk slowly past the old wooden shed and look around.';
+/** A second made-up recording for "Suggest places": a number, a turn, and stretches where nothing happens. */
+const TOLD = wordsOf(['Seeds sleep inside tiny brown shells all winter long.', FILLER, 'Almost 90% of them wake up in spring.', FILLER, FILLER, 'lekin the cold ones keep waiting for weeks.', FILLER].map((s) => [s, 0.5]));
 const skip = noBrowser || (locateFfmpeg() ? false : 'no ffmpeg');
 
 /** The take: a drawn wall with a shelf and the app's own cartoon presenter. No person. */
-async function drawnTake() {
-  const file = path.join(paths.media, 'fx-take.mp4');
+async function drawnTake(name, seconds) {
+  const file = path.join(paths.media, `${name}.mp4`);
   const wall = 'drawbox=x=0:y=300:w=540:h=10:color=0x8A7A58:t=fill,drawbox=x=40:y=180:w=46:h=120:color=0xC0342B:t=fill,drawbox=x=96:y=205:w=34:h=95:color=0x1F2A5C:t=fill,drawbox=x=140:y=170:w=54:h=130:color=0xFFD23F:t=fill,drawbox=x=380:y=220:w=100:h=80:color=0x12688F:t=fill';
-  await ffmpeg(['-f', 'lavfi', '-i', `color=c=0xEFE6D0:s=540x960:r=30:d=${SECONDS}`, '-i', path.resolve('public/v5/look/me.webp'),
+  await ffmpeg(['-f', 'lavfi', '-i', `color=c=0xEFE6D0:s=540x960:r=30:d=${seconds}`, '-i', path.resolve('public/v5/look/me.webp'),
     '-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=mono', '-filter_complex', `[0:v]${wall}[w];[1:v]scale=580:-2[me];[w][me]overlay=-20:H-h+14,format=yuv420p[v]`,
-    '-map', '[v]', '-map', '2:a', '-t', String(SECONDS), '-c:v', 'libx264', '-preset', 'ultrafast', '-g', '15', '-c:a', 'aac', file]);
+    '-map', '[v]', '-map', '2:a', '-t', String(seconds), '-c:v', 'libx264', '-preset', 'ultrafast', '-g', '15', '-c:a', 'aac', file]);
   return file;
 }
 
-async function prepare(db) {
-  const file = await drawnTake();
-  const { contentId } = createRecording(db, getSettings(db), { title: 'Seeds in the soil', language: 'hinglish' });
-  const meta = { takeLook: { seconds: SECONDS }, transcript: { source: 'made up', method: 'asr', clock: 'file', words: FILLED.map((w) => ({ ...w })) } };
+async function recorded(db, name, title, words) {
+  const seconds = Math.ceil(words.at(-1).end + 1);
+  const file = await drawnTake(name, seconds);
+  const { contentId } = createRecording(db, getSettings(db), { title, language: 'hinglish' });
+  const meta = { takeLook: { seconds }, transcript: { source: 'made up', method: 'asr', clock: 'file', words: words.map((w) => ({ ...w })) } };
   db.run("INSERT INTO assets (id, kind, path, original_name, sha256, origin, usage_rights, platforms_allowed_json, voice_consent, content_id, created_at, meta_json) VALUES (?, 'take_video', ?, 'recording.mp4', 'x', 'user_upload', 'owned', '[]', 1, ?, ?, ?)",
     newId('ast'), file, contentId, nowIso(), JSON.stringify(meta));
   startRecordingEdit(db, contentId);
-  return { contentId };
+  return contentId;
 }
+
+const prepare = async (db) => ({
+  contentId: await recorded(db, 'fx-take', 'Seeds in the soil', FILLED),
+  suggestId: await recorded(db, 'fx-told', 'Seeds that wait', TOLD),
+});
 
 const TARGETS = `[...document.querySelectorAll('.fxp button, .fxp summary, .fxp input:not([type=checkbox]), .fxp .fxp-tg')]
   .filter((e) => e.getClientRects().length).map((e) => ({ h: e.getBoundingClientRect().height, what: (e.textContent || e.type || '').slice(0, 30) }))`;
@@ -66,9 +74,9 @@ test('effects on the Edit screen', { skip, timeout: 600_000 }, async (t) => {
   const tags = () => evalJs(`[...document.querySelectorAll('.tx .fxtag')].map((e) => e.textContent.trim())`);
   const tagsAre = (list) => wait(`JSON.stringify([...document.querySelectorAll('.tx .fxtag')].map((e) => e.textContent.trim())) === ${JSON.stringify(JSON.stringify(list))}`);
   const playing = () => wait(`(() => { const c = document.querySelector('.fx-canvas'); return Boolean(c && c.dataset.firstMs !== undefined); })()`, 60_000);
-  const open = async (width) => {
+  const open = async (width, id = seed.contentId) => {
     await page.size(width);
-    await page.go(`#/edit/${seed.contentId}`, `document.querySelector('.tx .w') !== null`);
+    await page.go(`#/edit/${id}`, `document.querySelector('.tx .w') !== null`);
     await wait(`(() => { const v = document.querySelector('#e-video'); return v && v.readyState >= 1; })()`);
   };
   const wordOf = (line, n) => evalJs(`Number([...document.querySelectorAll('.ln[data-line="${line}"] [data-w]')].filter((e) => !e.classList.contains('cut'))[${n}].dataset.w)`);
@@ -218,6 +226,54 @@ test('effects on the Edit screen', { skip, timeout: 600_000 }, async (t) => {
       await wait(`document.querySelector('.fxp') === null`);
     });
   }
+
+  const slips = () => evalJs(`[...document.querySelectorAll('.fxp [data-fx-slip="add"]')].map((e) => e.dataset.of)`);
+  const suggest = async () => {
+    await click(page, '[data-tab="effects"]');
+    await click(page, '[data-fx-suggest]');
+    await wait(`document.querySelector('.fxp .fxs, .fxp .fxp-help') !== null && document.querySelector('.fxp .fxp-help').textContent !== 'Loading the effects.'`, 60_000);
+  };
+
+  await t.test('Suggest places by keyboard: See it saves nothing, Add, Undo, No thanks, and it stays refused after a reload', async () => {
+    await open(1440, seed.suggestId);
+    await click(page, '[data-tab="effects"]');
+    await evalJs(`document.querySelector('[data-fx-suggest]').focus()`);
+    await page.key('Enter', 'Enter', 13);
+    await wait(`document.activeElement?.dataset?.fxSlip === 'see'`, 60_000);
+    const offered = await slips();
+    t.diagnostic(`offered: ${await textOf(page, '.fxp .fxs-list')}`);
+    assert.ok(offered.includes('stamp') && offered.length <= 3, offered.join());
+    await page.guards(1440);
+    assert.deepEqual((await evalJs(TARGETS)).filter((x) => x.h < 39.5), [], 'controls of 40 px');
+    assert.ok(await evalJs(`[...document.querySelectorAll('.fxs img')].every((i) => i.complete && i.naturalWidth > 0)`), 'every small picture is there');
+    await shot('suggest-1440');
+    await page.key('Enter', 'Enter', 13); // See it on the first slip
+    await playing();
+    assert.deepEqual(await tags(), [], 'seeing it saves nothing');
+    await sleep(900);
+    await shot('suggest-see-1440');
+    await click(page, '.fxp [data-fx-slip="add"][data-of="stamp"]');
+    await wait(`document.querySelectorAll('.tx .fxtag').length === 1`);
+    assert.ok(await count(page, '.fxp .fxs, .fxp .fxp-help'), 'the panel stays on the slips');
+    await click(page, '#e-undo');
+    await wait(`document.querySelectorAll('.tx .fxtag').length === 0 && document.querySelector('.fxp [data-of="stamp"]') !== null`);
+    await click(page, '.fxp [data-fx-slip="no"][data-of="stamp"]');
+    await wait(`document.querySelector('.fxp [data-of="stamp"]') === null`);
+    await open(1440, seed.suggestId);
+    await suggest();
+    assert.equal((await slips()).includes('stamp'), false, 'refused on the same words, also after a reload');
+  });
+
+  await t.test('Suggest places on a phone width', async () => {
+    await open(390, seed.suggestId);
+    await suggest();
+    await wait(`document.querySelector('.fxp .fxs') !== null`, 60_000);
+    await page.guards(390);
+    assert.deepEqual((await evalJs(TARGETS)).filter((x) => x.h < 43.5), [], 'controls of 44 px');
+    await shot('suggest-390');
+    await page.key('Escape', 'Escape', 27);
+    await wait(`document.querySelector('.fxp') === null`);
+  });
 
   for (const width of [1100, 760]) {
     await t.test(`${width}: the sheet stands below and covers neither the picture nor the word`, async () => {
