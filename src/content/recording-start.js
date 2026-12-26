@@ -7,7 +7,7 @@ import { addVersion, createContentItem, currentVersion } from './store.js';
 import { editablePackage } from './presenter-actions.js';
 import { takesOf } from './takes-job.js';
 import { hasDraftSteps, trimTakeWords } from './edit-drafts.js';
-import { isRecordingOrigin, packageFromRecording, packageFromTakes, placeholderPackage } from './recording-package.js';
+import { MIN_SCENES, fitsOneVideo, isRecordingOrigin, isTooLong, packageFromRecording, packageFromTakes, placeholderPackage } from './recording-package.js';
 import { askMeaning } from '../edit/ask-meaning.js';
 import { firstEdit } from '../edit/first-edit.js';
 import { mergeRetakes, sentencesFromWords } from '../edit/transcript-sentences.js';
@@ -62,12 +62,14 @@ function mayMake(db, contentId, pkg, version, all) {
   return !(all && hasDraftSteps(db, contentId));
 }
 
-/** What to tell him when a take his lines do not use says some of them again; null when none does. */
+/** What to tell him when a take newer than those his lines use says some of them again; null when none does. */
 function newTelling(pkg, takes) {
   const used = new Set((pkg.takePlan?.lineChoices ?? []).map((c) => c.takeId));
-  if (!used.size) return null;
+  const last = takes.findLastIndex((t) => used.has(t.id));
+  const fresh = new Set(last < 0 ? [] : takes.slice(last + 1).map((t) => t.id));
+  if (!fresh.size) return null;
   const edit = firstEdit({ takes });
-  const isNew = (i) => !used.has(edit.lines[i].takeId);
+  const isNew = (i) => fresh.has(edit.lines[i].takeId);
   const n = edit.groups.filter((g) => g.some(isNew) && !g.every(isNew)).length;
   return n ? `New take: ${n} line${n === 1 ? ' has' : 's have'} a new telling.` : null;
 }
@@ -82,11 +84,50 @@ function fromNewestTake(db, contentId, pkg) {
   return packageFromRecording(pkg, { takeId: newest.id, words, sentences });
 }
 
-/** The first edit of every take; `answer`: what the free AI said (meaningForRecording), or null. */
+/**
+ * The newest takes one video holds whole, and what to tell him about the others; null when not even the newest fits.
+ * Decided by the rules alone, so the free AI is asked about the same takes.
+ */
+function fitting(pkg, takes) {
+  for (let from = 0; from < takes.length; from += 1) {
+    const some = takes.slice(from);
+    const edit = firstEdit({ takes: some });
+    if (!fitsOneVideo(pkg, { takes: some, edit })) continue;
+    const left = from ? `${from === 1 ? 'The first take is' : `The first ${from} takes are`} not in: together they are too long` : null;
+    return { takes: some, edit, left };
+  }
+  return null;
+}
+
+/** A take too long to be cut by itself: every sentence of it in, or the beginning that one video holds. */
+function uncut(pkg, { id, words }) {
+  let sentences = sentencesFromWords(words);
+  let left = 'Too long to cut by itself: every sentence of your last take is in';
+  for (;;) {
+    try {
+      return { next: packageFromRecording(pkg, { takeId: id, words, sentences }), left };
+    } catch (err) {
+      if (!isTooLong(err) || sentences.length <= MIN_SCENES) throw err;
+      sentences = sentences.slice(0, Math.floor(sentences.length * 0.9));
+      left = 'The end of your recording is not in: it is too long for one video';
+    }
+  }
+}
+
+/** The first edit of the takes that fit; `answer`: what the free AI said (meaningForRecording), or null. */
 function fromAllTakes(db, contentId, pkg, answer) {
   const takes = allTakes(db, contentId);
   if (!takes.length) throw invalid(NO_WORDS);
-  return packageFromTakes(pkg, { takes, edit: firstEdit({ takes, answer }) });
+  const fit = fitting(pkg, takes);
+  if (!fit) return uncut(pkg, takes.at(-1));
+  const made = (said) => ({ next: packageFromTakes(pkg, { takes: fit.takes, edit: said ? firstEdit({ takes: fit.takes, answer: said }) : fit.edit }), left: fit.left });
+  try {
+    return made(answer);
+  } catch (err) {
+    // With what the AI cut the points may no longer fit, where the rules' own edit does.
+    if (!answer || !isTooLong(err)) throw err;
+    return made(null);
+  }
 }
 
 /**
@@ -99,8 +140,9 @@ export async function meaningForRecording({ db, secrets, settings, contentId, jo
     const pkg = editablePackage(db, contentId);
     if (!mayMake(db, contentId, pkg, currentVersion(db, contentId), true)) return null;
     const takes = allTakes(db, contentId);
-    if (!takes.length) return null;
-    const { lines, groups } = firstEdit({ takes });
+    const fit = takes.length ? fitting(pkg, takes) : null;
+    if (!fit) return null;
+    const { lines, groups } = fit.edit;
     return await ask({ db, secrets, settings, contentId, jobId, lines, groups, log });
   } catch (err) {
     log(`the free AI was not asked: ${truncate(String(err?.message ?? err), 200)}`, null, 'warn');
@@ -125,14 +167,15 @@ export function startRecordingEdit(db, contentId, log = () => {}, { answer = nul
     log('your own edit of this recording exists: its lines are not made again');
     return { editExists: true, versionId: current.id };
   }
-  const next = all ? fromAllTakes(db, contentId, pkg, answer) : fromNewestTake(db, contentId, pkg);
+  const { next, left = null } = all ? fromAllTakes(db, contentId, pkg, answer) : { next: fromNewestTake(db, contentId, pkg) };
+  const ready = left ? `${EDIT_READY}. ${left}.` : EDIT_READY;
   if (pkg.takePlan && linesKey(next) === linesKey(pkg)) {
-    db.run('UPDATE content_items SET state_reason = ? WHERE id = ?', EDIT_READY, contentId);
+    db.run('UPDATE content_items SET state_reason = ? WHERE id = ?', ready, contentId);
     return { editReady: true, unchanged: true, versionId: current.id, versionNo: current.version_no, lines: pkg.takePlan.lines.length };
   }
   return db.tx(() => {
     const version = addVersion(db, contentId, next, { createdBy: 'system', note: RECORDING_NOTE, actor: 'system' });
-    db.run('UPDATE content_items SET state_reason = ? WHERE id = ?', EDIT_READY, contentId);
+    db.run('UPDATE content_items SET state_reason = ? WHERE id = ?', ready, contentId);
     const lines = next.takePlan.lines.length;
     log(`your recording made ${lines} lines in ${next.scenes.length} points: your edit is ready`);
     return { editReady: true, versionId: version.id, versionNo: version.version_no, lines };

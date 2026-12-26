@@ -100,9 +100,9 @@ test('a recording of two sentences still makes three points', () => {
   assert.throws(() => built([take('a', ['haan', 'ji'])]), (e) => e.status === 422 && /too short/i.test(e.message));
 });
 
-test('more than 200 sentences over all takes is refused with the real limit', () => {
-  const many = (from) => Array.from({ length: 101 }, (_, i) => `kaam ${i + from} dukaan ${i + from} wala`);
-  assert.throws(() => built([take('a', many(100)), take('b', many(300))]), (e) => e.status === 422 && /200 sentences/.test(e.message));
+test('more than 400 sentences over all takes is refused with the real limit', () => {
+  const many = (from) => Array.from({ length: 201 }, (_, i) => `kaam ${i + from} dukaan ${i + from} wala`);
+  assert.throws(() => built([take('a', many(100)), take('b', many(400))]), (e) => e.status === 422 && /400 sentences/.test(e.message));
 });
 
 test('when the opening sentence is cut, the hook is what plays first and the hook check passes', () => {

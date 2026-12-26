@@ -19,8 +19,8 @@ export const MAX_SCENES = 10;
 // Points aim at about this many characters and keep to 400 where the talk fits that way; a long talk may fill a point to
 // the recording limit (package-schema.js).
 const NARRATION_AIM = 300;
-// Lines a take plan holds (package-schema.js takePlan.lines and lineChoices).
-const MAX_LINES = 200;
+// Lines a take plan of his recording holds (package-schema.js).
+const MAX_LINES = RECORDING_LIMITS.lines;
 const HOOK_ANGLES = ['outcome', 'question', 'contrast'];
 const HOOK_MAX = 120;
 const TOO_LONG = `This recording is too long for one video: it can have at most ${MAX_LINES} sentences, in ${MAX_SCENES} parts of up to ${RECORDING_LIMITS.narration} characters`;
@@ -185,6 +185,8 @@ export function packageFromRecording(pkg, { takeId, words, sentences }) {
 
 export const BY_RULES = 'first edit: simple rules';
 export const BY_MODEL = 'first edit: simple rules and the free AI';
+/** Whether a take plan is a first edit: every line pinned to where he said it, with what was cut and asked. */
+export const isFirstEdit = (plan) => [BY_RULES, BY_MODEL].includes(plan?.by);
 const TAKE_CLOCK_GAP = 100_000; // s: two takes never share a time, so a new take reads as the longest pause
 const MAX_FACTS = 20;
 
@@ -245,16 +247,33 @@ function pointsOf(pkg, lines, takes) {
   return { scenes, ordered: groups.flatMap((g) => g.flatMap((u) => u.lines)) };
 }
 
+/** The edit's lines laid out in points; throws TOO_LONG when one video cannot hold them. */
+function laidOut(pkg, takes, edit) {
+  const all = enoughLines(edit.lines.map((l, key) => ({ ...l, key })), new Map(takes.map((t) => [t.id, t.words])));
+  if (all.length > MAX_LINES) throw invalid(TOO_LONG);
+  return { all, ...pointsOf(pkg, all, takes) };
+}
+
+export const isTooLong = (err) => err?.message === TOO_LONG;
+
+/** Whether one video holds this first edit of these takes. */
+export function fitsOneVideo(pkg, { takes, edit }) {
+  try {
+    laidOut(pkg, takes, edit);
+    return true;
+  } catch (err) {
+    if (isTooLong(err)) return false;
+    throw err;
+  }
+}
+
 /**
  * The package with every sentence of all his takes as its script: { takes: [{ id, words: [{ text, start, end }] }],
  * edit: firstEdit() of those takes }. A sentence that is out is a line dropped, with its reason (takePlan.cuts); an
  * asked one is kept with a mark (takePlan.marks); tellings of one thing are listed (takePlan.tellings). A new package; nothing given is changed.
  */
 export function packageFromTakes(pkg, { takes, edit }) {
-  const wordsOf = new Map(takes.map((t) => [t.id, t.words]));
-  const all = enoughLines(edit.lines.map((l, key) => ({ ...l, key })), wordsOf);
-  if (all.length > MAX_LINES) throw invalid(TOO_LONG);
-  const { scenes, ordered } = pointsOf(pkg, all, takes);
+  const { all, scenes, ordered } = laidOut(pkg, takes, edit);
   const script = scriptLines({ scenes });
   if (script.length !== ordered.length) throw invalid('The lines of this recording could not be read: transcribe it again');
   const idOf = new Map(ordered.map((l, i) => [l.key, script[i].id]));

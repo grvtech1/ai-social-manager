@@ -125,11 +125,11 @@ test('a recording too long for 10 points is refused in plain words', () => {
   assert.throws(() => packageFromRecording(placeholder(), { takeId: TAKE, words, sentences: fromWords(words) }), (e) => e.status === 422 && /too long/i.test(e.message) && /10 parts/.test(e.message));
 });
 
-test('more than 200 sentences is refused with the real limit', () => {
-  const list = Array.from({ length: 201 }, (_, i) => [varied(i, 3), 0.8]);
+test('more than 400 sentences is refused with the real limit', () => {
+  const list = Array.from({ length: 401 }, (_, i) => [varied(i, 3), 0.8]);
   const words = spoken(list);
-  assert.equal(fromWords(words).length, 201);
-  assert.throws(() => packageFromRecording(placeholder(), { takeId: TAKE, words, sentences: fromWords(words) }), (e) => e.status === 422 && /200 sentences/.test(e.message));
+  assert.equal(fromWords(words).length, 401);
+  assert.throws(() => packageFromRecording(placeholder(), { takeId: TAKE, words, sentences: fromWords(words) }), (e) => e.status === 422 && /400 sentences/.test(e.message));
 });
 
 test('a first sentence over 120 characters: the hook is cut at a word, with no "…", and passes the QC hook check', () => {
