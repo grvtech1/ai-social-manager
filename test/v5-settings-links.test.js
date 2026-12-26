@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import { STRINGS, fmt } from '../public/v5/strings/en.js';
 import { settings as W } from '../public/v5/strings/en.settings.js';
 import { topBarView, mountTopBar } from '../public/v5/ui/top-bar.js';
-import { uiHref, olderSettingsHref, linked, LINKS } from '../public/v5/ui/text-links.js';
+import { uiHref, linked, LINKS } from '../public/v5/ui/text-links.js';
 import { resolveTarget } from '../public/v5/features/settings/settings.model.js';
 import { parseHash } from '../public/v2/core/route-parse.js';
 import { pageBarHtml } from '../public/v2/ui/shell/page-bar.js';
@@ -52,14 +52,6 @@ test('uiHref gives exactly what the server accepts for the switch', () => {
   assert.ok(fs.existsSync(new URL(`../public/${SHELLS[2]}`, import.meta.url)) && fs.existsSync(new URL(`../public/${SHELLS[3]}`, import.meta.url)), 'both looks have a shell file');
 });
 
-test('olderSettingsHref: the older look at a known Settings section; any other name is the older look itself', () => {
-  assert.equal(olderSettingsHref('accounts'), '/?ui=2#/settings/accounts');
-  assert.equal(olderSettingsHref('voice', { tab: 'reel' }), '/?ui=2#/settings/voice?tab=reel');
-  assert.equal(olderSettingsHref(), '/?ui=2');
-  for (const odd of ['nope', '../x', 'accounts/../x', '', null, 5, 'a b', 'constructor']) assert.equal(olderSettingsHref(odd), '/?ui=2', String(odd));
-  assert.equal(olderSettingsHref('voice', { tab: '"><x' }), '/?ui=2#/settings/voice', 'an odd tab is dropped');
-});
-
 test('the new Settings page says "Older screens" and links to the older look once', async () => {
   const { openModel } = await import('../public/v5/features/settings/settings.model.js');
   const { pageView } = await import('../public/v5/features/settings/settings.view.js');
@@ -92,19 +84,16 @@ test('the "New screens" text button is hidden below 96rem in the Reel Pop top ba
 
 // ---------- A2: the sentences ----------
 const P = STRINGS.post;
-const OLD_ACCOUNTS = '/?ui=2#/settings/accounts';
-const OLD_TOOLS = '/?ui=2#/settings/accounts?tab=tools'; // the older look's own address of Publishing tools
+const ACCOUNTS = '#/settings/accounts';
+const REEL_CHECK = '#/settings/reel-engine?field=engineReels.enabled'; // the switch, with the 3D check card under it
 const SENTENCES = [
-  ['not connected', fmt(P.notConnected, { name: 'YouTube' }), 'Settings, under Accounts', OLD_ACCOUNTS],
-  ['Facebook not connected', P.notConnectedFacebook, 'Settings, under Accounts', OLD_ACCOUNTS],
+  ['not connected', fmt(P.notConnected, { name: 'YouTube' }), 'Settings, under Accounts', ACCOUNTS],
+  ['Facebook not connected', P.notConnectedFacebook, 'Settings, under Accounts', ACCOUNTS],
   ['switched off for this video', P.switchedOff, 'Settings, under Publishing rules', '#/settings/rules?field=publishing.platforms'],
   ['cards are off', fmt(STRINGS.edit.cardOff, { n: 2 }), 'Settings, turn on: Show editor cards in the video', '#/settings/voice?field=production.editorCards'],
   ['3D shots are off', STRINGS.make.full.off, 'Settings, Reel engine', '#/settings/reel-engine?field=engineReels.shotPromotion'],
   ['3D reels are off', 'Turn on 3D reels in Settings.', 'Turn on 3D reels in Settings', '#/settings/reel-engine?field=engineReels.enabled'], // the server's own Fix line (src/looks/availability.js)
-  ['PC not checked', STRINGS.make.notCheckedFix, 'open Settings and run the checks', '/?ui=2#/settings/voice?tab=reel'],
-  ['check platform', STRINGS.postStates.needs_reconciliation.todo, 'Publishing tools', OLD_TOOLS],
-  ['stuck', STRINGS.postStates.stuck, 'Publishing tools', OLD_TOOLS],
-  ['stuck, approved', STRINGS.postStates.stuckApproved, 'Publishing tools', OLD_TOOLS],
+  ['PC not checked', STRINGS.make.notCheckedFix, 'open Settings and run the checks', REEL_CHECK],
 ];
 
 test('each sentence becomes one link on its own words: the words are unchanged, the address is the right one', () => {
@@ -131,12 +120,15 @@ test('every in-app link goes to a real field of the new Settings screen; every o
     if (href.startsWith('#/settings')) {
       const r = parseHash(href);
       assert.equal(r.name, 'settings', name);
-      assert.ok(resolveTarget(r.rest, r.params).field, `${name}: names a field this screen draws`);
+      const target = resolveTarget(r.rest, r.params);
+      if (href === '#/settings/accounts') assert.equal(target.group, 'accounts', name);
+      else assert.ok(target.field, `${name}: names a field this screen draws`);
     } else {
-      assert.match(href, /^\/\?ui=2#\/settings\/(accounts|accounts\?tab=tools|voice\?tab=reel)$/, name);
+      assert.fail(`${name}: ${href} is not a place of this look`);
     }
   }
-  for (const [phrase, href] of Object.entries(LINKS)) assert.ok(href.startsWith('#/settings') || href.startsWith('/?ui=2'), phrase);
+  // One phrase still leads to the older look: sentences other slices of the parity work own name "the older app".
+  for (const [phrase, href] of Object.entries(LINKS)) assert.ok(phrase === 'the older app' ? href === '/?ui=2' : href.startsWith('#/settings'), phrase);
 });
 
 test('no sentence of the new screens sends him to Settings or Publishing tools without a link', () => {
@@ -145,7 +137,7 @@ test('no sentence of the new screens sends him to Settings or Publishing tools w
     if (typeof node === 'string') { if (/\bSettings\b|Publishing tools/.test(node)) found.push([where, node]); } else if (node && typeof node === 'object') for (const [k, v] of Object.entries(node)) walk(v, `${where}.${k}`);
   };
   walk(STRINGS, 'STRINGS');
-  assert.ok(found.length >= 9, `the scan finds the sentences (${found.length})`);
+  assert.ok(found.length >= 6, `the scan finds the sentences (${found.length})`);
   for (const [where, sentence] of found) assert.equal(anchors(linked(sentence.replace(/\{(\w+)\}/g, '1'))).length >= 1, true, `${where}: ${sentence}`);
 });
 
@@ -166,14 +158,18 @@ test('Post: a platform that is not connected shows its sentence with the link; o
   ];
   const out = String(platformsView(rows));
   assert.equal(anchors(out).length, 1);
-  assert.match(out, /Connect it in <a class="tlink" href="\/\?ui=2#\/settings\/accounts">Settings, under Accounts<\/a>\./);
+  assert.match(out, /Connect it in <a class="tlink" href="#\/settings\/accounts">Settings, under Accounts<\/a>\./);
   assert.match(out, /Goes out as a Reel/);
 });
 
-test('Post: the Your posts panel links Publishing tools', () => {
+test('no sentence sends him to Publishing tools any more: its two buttons are on Post itself', () => {
+  const all = JSON.stringify(STRINGS);
+  assert.doesNotMatch(all, /Publishing tools|use the older app/);
+  assert.equal(STRINGS.postStates.needs_reconciliation.todo, 'The app has not confirmed it yet. Do not post it a second time. Look here again later.');
+  assert.equal(STRINGS.postStates.stuck, 'Approve it in Review first. Then press Cancel this post and post it again.');
+  assert.equal(STRINGS.postStates.stuckApproved, 'It will not go out like this. Press Cancel this post, then post it again.');
   const out = String(statesView([{ key: 'instagram', name: 'Instagram', todo: STRINGS.postStates.stuck, word: 'Queued', tone: 'warn' }]));
-  assert.equal(anchors(out).length, 1);
-  assert.match(out, /press Cancel for it in <a class="tlink" href="\/\?ui=2#\/settings\/accounts\?tab=tools">Publishing tools<\/a> and post it again\./);
+  assert.equal(anchors(out).length, 0);
 });
 
 test('Edit: the line that says the cards are off links to the switch', () => {
@@ -184,7 +180,7 @@ test('Edit: the line that says the cards are off links to the switch', () => {
   assert.match(out, /<a class="tlink" href="#\/settings\/voice\?field=production\.editorCards">Settings, turn on: Show editor cards in the video<\/a>\./);
 });
 
-test('Make: the off sentence of the full-size 3D shot links to the switch; a PC that was not checked links to the older check', () => {
+test('Make: the off sentence of the full-size 3D shot links to the switch; a PC that was not checked links to the 3D check', () => {
   const FIX = JSON.parse(fs.readFileSync(new URL('./fixtures/v5-make.json', import.meta.url), 'utf8'));
   const make = (change, opts = {}) => fromMake(change(structuredClone(FIX.make)), { estimates: structuredClone(FIX.estimates), preflight: FIX.preflight, ...opts });
   const off = make((m) => { m.shotPromotion = false; m.shots[3] = { ...m.shots[3], saved: { verdict: 'verified', reason: null } }; return m; });
@@ -193,7 +189,7 @@ test('Make: the off sentence of the full-size 3D shot links to the switch; a PC 
   assert.match(panel, /<a class="tlink" href="#\/settings\/reel-engine\?field=engineReels\.shotPromotion&amp;back=%23%2Fmake%2Fcnt_makefixture01%3Fshot%3Dl4%26n%3D4">Settings, Reel engine<\/a>\./);
   const unchecked = make((m) => m, { preflight: null });
   const tiles = optionsView(optionTiles(unchecked, selectedLine(unchecked, 'l4')));
-  assert.match(String(tiles), /<a class="tlink" href="\/\?ui=2#\/settings\/voice\?tab=reel">open Settings and run the checks<\/a>\./);
+  assert.match(String(tiles), /<a class="tlink" href="#\/settings\/reel-engine\?field=engineReels\.enabled(&amp;back=[^"]*)?">open Settings and run the checks<\/a>\./);
 });
 
 test('the links carry no style attribute', () => {
@@ -201,15 +197,6 @@ test('the links carry no style attribute', () => {
 });
 
 // ---------- fix round ----------
-test('F1: Publishing tools opens the older Accounts page on its Publishing tools tab, the address the older look itself uses', () => {
-  assert.equal(olderSettingsHref('accounts', { tab: 'tools' }), '/?ui=2#/settings/accounts?tab=tools');
-  const own = fs.readFileSync(new URL('../public/v2/features/videos/videos.api.js', import.meta.url), 'utf8');
-  assert.ok(own.includes("href: '#/settings/accounts?tab=tools'"), 'the older look links its own Publishing tools this way');
-  const out = text(String(statesView([{ key: 'instagram', name: 'Instagram', todo: STRINGS.postStates.stuck, word: 'Queued', tone: 'warn' }])));
-  assert.match(out, /Publishing tools/);
-  for (const key of ['needs_reconciliation', 'stuck', 'stuckApproved']) assert.ok(JSON.stringify(STRINGS.postStates[key]).includes('Publishing tools'), key);
-});
-
 test('F6a: the Settings link is the current page on #/settings and on any group or field of it, and only there', () => {
   const marks = { results: new Map(), settings: new Map() };
   const link = (name) => ({ setAttribute: (k, v) => marks[name].set(k, v), removeAttribute: (k) => marks[name].delete(k) });

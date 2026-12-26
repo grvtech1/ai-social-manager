@@ -28,10 +28,10 @@ test('linked(): a sentence that names a Settings field gets the return value; an
   assert.equal(a.href, `#/settings/reel-engine?field=engineReels.shotPromotion&back=${enc(BACK4)}`);
   assert.equal(a.label, 'Settings, Reel engine');
   assert.equal(String(linked(STRINGS.make.full.off, { back: BACK4 })).replace(/<[^>]+>/g, ''), STRINGS.make.full.off, 'the words are the same');
-  const [older] = anchors(linked(STRINGS.make.notCheckedFix, { back: BACK4 }));
-  assert.equal(older.href, '/?ui=2#/settings/voice?tab=reel', 'the older look has no return state');
-  const [accounts] = anchors(linked(STRINGS.post.notConnected.replace('{name}', 'YouTube'), { back: BACK4 }));
-  assert.match(accounts.href, /^\/\?ui=2#\/settings\/accounts$/);
+  const [check] = anchors(linked(STRINGS.make.notCheckedFix, { back: BACK4 }));
+  assert.equal(check.href, `#/settings/reel-engine?field=engineReels.enabled&back=${enc(BACK4)}`);
+  const [older] = anchors(linked('It still lives in the older app.', { back: BACK4 }));
+  assert.equal(older.href, '/?ui=2', 'the older look has no return state');
 });
 
 test('linked(): without a return value, or with one that is not accepted, the links are exactly what they were', () => {
