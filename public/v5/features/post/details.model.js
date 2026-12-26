@@ -71,6 +71,19 @@ export function paidState(pkg, on = EVERY) {
   });
 }
 
+/** The words of every platform of `on` have a paid line that names `name`. */
+export const namedInWords = (pkg, on, name) => {
+  const want = tidy(name).toLowerCase();
+  const texts = wordsOf(pkg, on);
+  return Boolean(want) && texts.length > 0 && texts.every((t) => t.split('\n').some((l) => paidName(l)?.toLowerCase() === want));
+};
+
+/** The paid line that stands in the words of `on`, as written ('Paid partnership: Oldco'), or ''. */
+export const paidLineIn = (pkg, on = EVERY) => {
+  const name = wordsOf(pkg, on).flatMap((t) => t.split('\n').map(paidName)).find((n) => n !== null);
+  return name === undefined ? '' : `${PAID}${name}`;
+};
+
 /** A partner is saved but the words the viewer reads do not say so. */
 export const paidMissing = (pkg, on = EVERY) => paidState(pkg, on).missing;
 

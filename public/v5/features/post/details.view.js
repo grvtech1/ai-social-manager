@@ -3,7 +3,7 @@
 import { html } from '../../core/html.js';
 import { fmt } from '../../strings/en.js';
 import { BG } from '../../strings/en.post-details.js';
-import { CTA_KINDS, LIMITS, aiFacts, changes, listNames, paidState, paidWrong, spokenEnd, summary, tagSize, values, whatOf } from './details.model.js';
+import { CTA_KINDS, LIMITS, aiFacts, changes, listNames, namedInWords, paidLineIn, paidState, paidWrong, savedDetails, spokenEnd, summary, tagSize, values, whatOf } from './details.model.js';
 
 const off = (on) => (on ? '' : html` disabled`);
 const gone = (yes) => (yes ? html` hidden` : ''); // drawn always, so typing can show and hide it without drawing the slip again
@@ -50,8 +50,22 @@ function tagsPart({ v, tagText, tagSay, busy, lock }) {
 <p class="bg-help bad" id="bg-tag-say">${tagSay || (full ? T.full : '')}</p>`);
 }
 
-/** The line the viewer reads, with the name as it stands now. */
-export const paidLine = (v) => (v.paid ? fmt(BG.paid.see, { name: v.partner.trim() || BG.paid.seeBlank }) : BG.paid.seeNone);
+/** What a viewer reads about a partner, with the switch and the name as they stand: "Viewers see" only when the words say it. */
+export function paidLine({ pkg, on, v, lock = '' }) {
+  const P = BG.paid;
+  const stands = paidLineIn(pkg, on);
+  if (!v.paid) {
+    if (!stands) return P.seeNone;
+    return savedDetails(pkg).partner ? P.taken : fmt(P.stillSays, { line: stands });
+  }
+  const name = v.partner.trim().replace(/\s+/g, ' ');
+  if (!namedInWords(pkg, on, name)) {
+    if (lock) return P.notThere;
+    return name && name !== savedDetails(pkg).partner ? `${P.notYet} ${P.onSave}` : P.notYet;
+  }
+  const places = [on.youtube && P.inDescription, on.meta.length > 0 && fmt(P.inCaption, { names: listNames(on.meta) })].filter(Boolean);
+  return fmt(P.see, { name, places: places.join(' and ') });
+}
 
 /** The one press that sets the words right: write the line, or take a left over one out. Nothing when they already are. */
 function paidFix({ pkg, v, saved, draft, busy }) {
@@ -62,12 +76,13 @@ function paidFix({ pkg, v, saved, draft, busy }) {
   return html`<button type="button" class="btn sm" data-bg="write-line"${off(!busy)}>${left ? P.takeOut : P.write}</button>`;
 }
 
-function paidPart({ pkg, v, saved, draft, busy, lock }) {
+function paidPart({ pkg, on, v, saved, draft, busy, lock }) {
   const P = BG.paid;
-  if (lock) return part(P.title, html`<p class="bg-line">${paidLine(v)}</p>`);
+  const says = paidLine({ pkg, on, v, lock });
+  if (lock) return part(P.title, html`<p class="bg-line">${says}</p>`);
   return part(P.title, html`<div class="bg-answer"><p class="bg-line" id="bg-l-paid">${P.ask}</p><button type="button" class="tg${v.paid ? ' on' : ''}" role="switch" aria-checked="${v.paid ? 'true' : 'false'}" data-bg="paid" aria-labelledby="bg-l-paid"${off(!busy)}><span class="trk" aria-hidden="true"></span>${v.paid ? BG.labels.yes : BG.labels.no}</button></div>
 ${v.paid ? html`<label class="fl" for="bg-partner">${P.name}</label><input class="in" id="bg-partner" data-field="partner" value="${v.partner}" maxlength="${LIMITS.partner}" autocomplete="off"${held(busy)}>` : ''}
-<p class="bg-help" id="bg-paid-see">${paidLine(v)}</p>${v.paid ? html`<p class="bg-help">${P.byHand}</p>` : ''}${paidFix({ pkg, v, saved, draft, busy })}`);
+<p class="bg-help" id="bg-paid-see">${says}</p>${v.paid ? html`<p class="bg-help">${P.byHand}</p>` : ''}${paidFix({ pkg, v, saved, draft, busy })}`);
 }
 
 function coverPart({ v, finished, busy, lock }) {

@@ -227,7 +227,7 @@ export function createDetailsWire({ id, view, calls, $, here, state, set, load, 
     }
     edit({ [field]: value });
     const see = field === 'partner' ? $('#bg-paid-see') : null;
-    if (see) see.textContent = paidLine(current());
+    if (see) see.textContent = paidLine({ pkg: data().pkg, on: platformsOf(data().rowsInput), v: current() });
     sync();
   }, { signal });
 

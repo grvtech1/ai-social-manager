@@ -73,7 +73,8 @@ test('paid partnership: the name field and the line the viewer will see', () => 
   assert.match(text(off), /Viewers see nothing about a partner\./);
   const on = view({ open: true, draft: { paid: true, partner: 'Acme' } });
   assert.match(on, /<input[^>]*id="bg-partner"[^>]*value="Acme"[^>]*maxlength="120"/);
-  assert.match(text(on), /Viewers see the line "Paid partnership: Acme" in the YouTube description/);
+  assert.match(text(on), /The line is not in the captions yet\. Saving adds it\./);
+  assert.doesNotMatch(text(on), /Viewers see the line/);
   assert.match(text(on), /The app cannot switch on the paid label/);
 });
 
@@ -120,4 +121,38 @@ test('leaving with changes: the question, with keep first', () => {
 test('a stale tab gets a Reload button', () => {
   const m = view({ draft: { yt: true }, error: 'This video changed since you opened it. Reload to see the latest version.', stale: true });
   assert.match(m, /data-reload/);
+});
+
+// A saved partner, with or without the line in the words.
+const partner = (inCaption, inDescription = inCaption) => {
+  const pkg = PKG();
+  const line = (on) => (on ? '\n\nPaid partnership: Acme' : '');
+  const { youtube, instagram } = pkg.platforms;
+  return {
+    ...pkg, disclosures: { ...pkg.disclosures, sponsorship: 'Acme' },
+    platforms: { ...pkg.platforms, youtube: { ...youtube, description: youtube.description + line(inDescription) }, instagram: { ...instagram, caption: instagram.caption + line(inCaption) } },
+  };
+};
+
+test('"Viewers see the line" is said only where the line stands, and names only the platforms of this video', () => {
+  assert.match(text(view({ pkg: partner(true), open: true })), /Viewers see the line "Paid partnership: Acme" in the YouTube description and the Instagram and Facebook caption\./);
+  assert.match(text(view({ pkg: partner(true), open: true, on: { youtube: false, meta: ['instagram'] } })), /"Paid partnership: Acme" in the Instagram caption\./);
+  assert.match(text(view({ pkg: partner(false), open: true })), /The line is not in the captions yet\./);
+  const half = text(view({ pkg: partner(true, false), open: true }));
+  assert.match(half, /The line is not in the captions yet\./, 'in one place only: not said for both');
+  assert.doesNotMatch(half, /Viewers see the line/);
+});
+
+test('read only: nothing is promised that the words do not say', () => {
+  const m = text(view({ pkg: partner(false), open: true, lock: 'This video is already posted, so these can no longer change it.' }));
+  assert.match(m, /The line is not in the captions\./);
+  assert.doesNotMatch(m, /Viewers see the line|not in the captions yet|Saving adds it/);
+});
+
+test('a line left in the words with no partner saved: it is quoted, and one button takes it out', () => {
+  const pkg = partner(true);
+  const left = view({ pkg: { ...pkg, disclosures: { ...pkg.disclosures, sponsorship: null } }, open: true });
+  assert.match(text(left), /The words still say "Paid partnership: Acme"\./);
+  assert.doesNotMatch(text(left), /Viewers see nothing/);
+  assert.match(left, /data-bg="write-line"[^>]*>Take the line out of the words</);
 });
