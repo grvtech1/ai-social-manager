@@ -308,3 +308,16 @@ test('the closed sentence says "already has this video" in place of the values o
   assert.deepEqual(summary(bare, BOTH, ['instagram', 'youtube', 'facebook']).lines, ['Instagram, YouTube, and Facebook already have this video.', 'No paid partnership.']);
   assert.deepEqual(summary(bare, BOTH, ['instagram', 'youtube', 'facebook']).warnings, []);
 });
+
+test('a saved partner with spare spaces is not a change of his', () => {
+  const pkg = withAi(REAL(), { sponsorship: 'Acme ' });
+  assert.deepEqual(changes(pkg, {}), []);
+  assert.deepEqual(changes(pkg, { partner: 'Acme' }), []);
+  assert.equal(savedDetails(pkg).partner, 'Acme');
+});
+
+test('where both labels must be on and one is not, the warning stands even for a video that does not go there', () => {
+  const pkg = withAi(tagged(1), { syntheticPresenter: true, syntheticVideo: false });
+  const metaOnly = { ...pkg, platforms: { ...pkg.platforms, instagram: { ...pkg.platforms.instagram, isAiGenerated: true }, youtube: { ...pkg.platforms.youtube, containsSyntheticMedia: false } } };
+  assert.match(summary(metaOnly, { youtube: false, meta: ['instagram'] }).warnings[0], /both labels must be on/);
+});

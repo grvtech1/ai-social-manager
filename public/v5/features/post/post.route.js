@@ -168,7 +168,7 @@ export async function mount(view, route) {
   // ---- Before it goes out: the slip under the caption (details.wire.js) ----
   const slip = createDetailsWire({
     id, view, calls, $, here, state: () => st, set, load: () => load(), may, allow, ended, why, register: leaveGuard.set, signal: stop.signal,
-    captionDirty: () => changed(), changed: () => drawHead(),
+    captionDirty: () => changed(), took: (pkg) => { set({ typed: captionsOf(pkg) }); drawCaption(); }, changed: () => drawHead(),
   });
 
   // ---- data ----

@@ -77,12 +77,14 @@ async function open(t, { approved = false, posts = [], finished = false, itemSta
   globalThis.document = { activeElement: null, querySelector: () => ({ content: 't', getAttribute: () => 't' }), addEventListener() {}, createElement: () => place() };
   globalThis.window = { addEventListener() {}, removeEventListener() {}, location: { hash: '' } };
   let down = false;
+  let dropped = false;
   globalThis.fetch = async (path, opts = {}) => {
     if (down && path === `/api/content/${ID}`) throw new TypeError('Failed to fetch');
     const method = opts.method ?? 'GET';
     const answer = (status, payload) => ({ ok: status < 400, status, headers: { get: () => 'application/json' }, json: async () => payload, text: async () => JSON.stringify(payload) });
     if (method !== 'GET') {
       writes.push(`${method} ${path}`);
+      if (dropped) throw new TypeError('Failed to fetch');
       const body = JSON.parse(opts.body ?? 'null');
       bodies.push(body);
       if (holdNext) { holdNext = false; await new Promise((resolve) => held.push(resolve)); }
@@ -117,7 +119,7 @@ async function open(t, { approved = false, posts = [], finished = false, itemSta
   const said = () => at('#p-bg-say').textContent;
   const cap = (kind) => click(button({ cap: kind }));
   const words = async (value) => { view.emit('input', { target: { id: 'cap-text', value, dataset: {} } }); await settle(); };
-  return { view, at, writes, bodies, click, bg, type, key, slip, said, release, cap, words, hold: () => { holdNext = true; }, refuse: (r) => { refuse = r; }, detail: () => detail, readDown: () => { down = true; }, elsewhere: (fn) => { detail = fn(detail); } };
+  return { view, at, writes, bodies, click, bg, type, key, slip, said, release, cap, words, hold: () => { holdNext = true; }, refuse: (r) => { refuse = r; }, detail: () => detail, readDown: () => { down = true; }, drop: () => { dropped = true; }, elsewhere: (fn) => { detail = fn(detail); } };
 }
 
 const PUT = `PUT /api/content/${ID}/package`;
@@ -529,4 +531,51 @@ test('a leave question that a failed Reload takes off the page is answered "stay
   await p.click(button({ reload: '' }));
   assert.equal(await answered(first), false);
   assert.equal(leaveGuard.get()({ from: '#/post/x', to: '#/videos' }), true);
+});
+
+test('saved but not read again: the caption box takes the saved words, so its save cannot write the old ones back', async (t) => {
+  const p = await open(t);
+  await p.bg('toggle');
+  await p.bg('paid');
+  await p.type('partner', 'Acme');
+  p.readDown();
+  await p.bg('save');
+  assert.equal(p.said(), BG.savedNoRefresh);
+  assert.match(p.at('#p-cap').innerHTML, /Paid partnership: Acme/);
+  await p.words('New words\n\nPaid partnership: Acme');
+  await p.cap('save');
+  assert.match(p.bodies[1].package.platforms.instagram.caption, /^New words\n\nPaid partnership: Acme\n\n#/);
+});
+
+test('a lost answer: the app cannot know whether it was saved, says so, and offers Reload', async (t) => {
+  const p = await open(t);
+  await p.bg('toggle');
+  await p.bg('yt');
+  p.drop();
+  await p.bg('save');
+  assert.match(p.slip(), /role="alert">[^<]*(Reload|reload)/);
+  assert.match(p.slip(), /data-reload/);
+  assert.match(p.slip(), /data-bg="save">/, 'his change is still there');
+});
+
+test('a save takes the focus back only when it is still in the slip', async (t) => {
+  const p = await open(t);
+  let taken = 0;
+  p.at('#p-before [data-bg="toggle"]').focus = () => { taken += 1; };
+  await p.bg('toggle');
+  await p.bg('yt');
+  taken = 0;
+  p.hold();
+  await p.bg('save');
+  globalThis.document.activeElement = { closest: () => null }; // he moved on to another field meanwhile
+  await p.release();
+  assert.equal(taken, 0);
+  assert.equal(p.said(), BG.saved);
+  globalThis.document.activeElement = null;
+  await later();
+  await p.bg('toggle');
+  await p.bg('meta');
+  taken = 0;
+  await p.bg('save');
+  assert.equal(taken, 1);
 });

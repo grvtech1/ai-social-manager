@@ -21,7 +21,7 @@ export function savedDetails(pkg) {
     yt: Boolean(yt.containsSyntheticMedia),
     meta: Boolean(pkg?.platforms?.instagram?.isAiGenerated),
     tags: Object.freeze((Array.isArray(yt.tags) ? yt.tags : []).map(String)),
-    partner: String(pkg?.disclosures?.sponsorship ?? ''),
+    partner: tidy(pkg?.disclosures?.sponsorship),
     cover: String(pkg?.cover?.text ?? ''),
     ctaText: String(pkg?.cta?.text ?? ''),
     ctaKind: String(pkg?.cta?.action ?? ''),
@@ -112,7 +112,8 @@ export function summary(pkg, on, sent = []) {
     s.partner ? fmt(BG.sum.partner, { name: s.partner }) : stray === null && BG.sum.noPartner,
     stray !== null && fmt(s.partner ? BG.sum.strayToo : BG.sum.stray, { line: `${PAID}${stray}` }),
   ].filter(Boolean);
-  const missing = (youtube && !s.yt) || (metaKeys.length > 0 && !s.meta);
+  // the app's check wants both labels on, whatever the platforms are (src/qc/checks.js)
+  const missing = (youtube || metaKeys.length > 0) && !(s.yt && s.meta);
   const notTold = metaKeys.length > 0 && !s.meta && facts.parts.length > 0;
   const warnings = [
     facts.forced && missing && fmt(BG.warn.forced, { what: whatOf(facts) }),

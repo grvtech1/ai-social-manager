@@ -157,3 +157,18 @@ test('a line left in the words with no partner saved: it is quoted, and one butt
   assert.doesNotMatch(text(left), /Viewers see nothing/);
   assert.match(left, /data-bg="write-line"[^>]*>Take the line out of the words</);
 });
+
+test('both labels must be on: the switch of a platform the video does not go to is there while one of them is off', () => {
+  const pkg = PKG();
+  const with_ = (yt, meta) => ({
+    ...pkg, disclosures: { ...pkg.disclosures, syntheticPresenter: true },
+    platforms: { ...pkg.platforms, youtube: { ...pkg.platforms.youtube, containsSyntheticMedia: yt }, instagram: { ...pkg.platforms.instagram, isAiGenerated: meta } },
+  });
+  const insta = { youtube: false, meta: ['instagram'] };
+  const tube = { youtube: true, meta: [] };
+  assert.match(view({ pkg: with_(false, true), on: insta, open: true }), /data-bg="yt"/);
+  assert.match(view({ pkg: with_(true, false), on: tube, open: true }), /data-bg="meta"/);
+  assert.match(text(view({ pkg: with_(true, false), on: tube, open: true })), /Add the AI label on Instagram/);
+  assert.doesNotMatch(view({ pkg: with_(true, true), on: insta, open: true }), /data-bg="yt"/);
+  assert.doesNotMatch(view({ pkg, on: insta, open: true }), /data-bg="yt"/, 'no forced label: only the platforms of this video');
+});

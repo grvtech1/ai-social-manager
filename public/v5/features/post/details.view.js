@@ -20,15 +20,19 @@ function answer({ name, label, value, locked, help, busy, lock }) {
   return html`<div class="bg-answer"><p class="bg-line" id="bg-l-${name}">${label}</p><button type="button" class="tg${value ? ' on' : ''}" role="switch" aria-checked="${value ? 'true' : 'false'}" data-bg="${name}" aria-labelledby="bg-l-${name}"${off(!busy)}><span class="trk" aria-hidden="true"></span>${value ? L.yes : L.no}</button></div>${says}`;
 }
 
+/** Where both labels must be on and one is not, the switch that is off is there even for a platform this video does not go to. */
 function labels({ pkg, on, v, saved, busy, lock }) {
   const L = BG.labels;
   const facts = aiFacts(pkg);
   const what = whatOf(facts);
   const fixed = (name) => (facts.forced && saved[name] ? fmt(L.locked, { what }) : '');
-  const meta = listNames(on.meta);
+  const short = facts.forced && !(saved.yt && saved.meta);
+  const tube = on.youtube || (short && !saved.yt);
+  const metaKeys = on.meta.length || !(short && !saved.meta) ? on.meta : ['instagram'];
+  const meta = listNames(metaKeys);
   return part(L.title, html`<p class="bg-fact">${what ? fmt(L.facts, { what }) : L.noFacts}</p>
-${on.youtube ? answer({ name: 'yt', label: L.yt, value: v.yt, locked: fixed('yt'), help: L.ytHelp, busy, lock }) : ''}
-${on.meta.length ? answer({ name: 'meta', label: fmt(L.meta, { names: meta }), value: v.meta, locked: fixed('meta'), help: on.meta.length > 1 ? `${L.metaHelp} ${L.metaBoth}` : L.metaHelp, busy, lock }) : ''}`);
+${tube ? answer({ name: 'yt', label: L.yt, value: v.yt, locked: fixed('yt'), help: L.ytHelp, busy, lock }) : ''}
+${metaKeys.length ? answer({ name: 'meta', label: fmt(L.meta, { names: meta }), value: v.meta, locked: fixed('meta'), help: metaKeys.length > 1 ? `${L.metaHelp} ${L.metaBoth}` : L.metaHelp, busy, lock }) : ''}`);
 }
 
 /** The paper labels, one per tag. Drawn again alone when a tag goes on or off, so the box he types in stays. */

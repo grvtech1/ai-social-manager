@@ -17,7 +17,7 @@ import { paidLine, slipView, tagCount, tagListView } from './details.view.js';
 export const NOTE = 'Before it goes out, edited on the Post screen';
 const CLEAN = Object.freeze({ draft: Object.freeze({}), base: Object.freeze({}), tagText: '', tagSay: '', error: '', stale: false });
 
-export function createDetailsWire({ id, view, calls, $, here, state, set, load, may, allow, ended, why, captionDirty, changed, register, signal }) {
+export function createDetailsWire({ id, view, calls, $, here, state, set, load, may, allow, ended, why, captionDirty, took, changed, register, signal }) {
   let ui = Object.freeze({ ...CLEAN, open: false, step: 'edit', busy: false });
   let version = null; // the version on the screen: another one ends an old message
   let leaving = null; // { promise, answer } while he is asked whether to leave
@@ -40,6 +40,11 @@ export function createDetailsWire({ id, view, calls, $, here, state, set, load, 
     el.textContent = words;
   };
   const focus = (selector) => { $(selector)?.focus?.(); };
+  /** He has not moved on to something outside the slip (a redraw alone leaves the focus on the page's body). */
+  const stillHere = () => {
+    const at = globalThis.document?.activeElement;
+    return !at || at === globalThis.document.body || Boolean(at.closest?.('#p-before'));
+  };
 
   function draw() {
     const box = $('#p-before');
@@ -136,9 +141,11 @@ export function createDetailsWire({ id, view, calls, $, here, state, set, load, 
       if (!here()) return;
       if (err?.code === 'approval_changed') { await askAgain(); return; }
       const stale = err?.code === 'version_stale';
-      put({ busy: false, stale, error: stale ? BG.stale : lostReply(err) ? WRITE.unknown : fmt(BG.failed, { why: why(err) }) });
+      const unknown = !stale && lostReply(err);
+      const mine = stillHere();
+      put({ busy: false, stale: stale || unknown, error: stale ? BG.stale : unknown ? WRITE.unknown : fmt(BG.failed, { why: why(err) }) });
       ended({});
-      redraw('#p-before [data-bg="save"]');
+      redraw(mine ? '#p-before [data-bg="save"]' : '');
       return;
     }
     stay();
@@ -150,12 +157,15 @@ export function createDetailsWire({ id, view, calls, $, here, state, set, load, 
       // Saved, but the fresh copy did not come: show what was saved (no second version by accident) and no OK (a new version has none).
       read = false;
       if (!here()) return;
+      const typing = captionDirty();
       set({ data: Object.freeze({ ...data(), pkg, versionId: saved?.versionId ?? null, approvalId: null, believes: Object.freeze({ approvalId: null, waitingPostIds: [] }) }) });
+      if (!typing) took(pkg); // the caption box shows the saved words: its own save must not write the old ones back
     }
     if (!here()) return;
+    const mine = stillHere();
     put({ busy: false, open: false }); // folded again: the one sentence now says what will go out
     ended({});
-    redraw('#p-before [data-bg="toggle"]');
+    redraw(mine ? '#p-before [data-bg="toggle"]' : '');
     say(read ? BG.saved : BG.savedNoRefresh);
   }
 
