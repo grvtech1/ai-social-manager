@@ -68,7 +68,7 @@ const publishBody = z.object({ expectedHash: seenHash }).strict();
 const sendAgainBody = z.object({ confirm: z.literal(true), sentAt: z.string().max(40).nullable(), expectedHash: seenHash }).strict();
 const duplicateBody = z.object({ index: z.number().int().min(0).max(20) }).strict();
 const removeCopyBody = z.object({ index: z.number().int().min(1).max(20) }).strict();
-const hookBody = z.object({ hook: z.string().trim().min(3).max(80) }).strict();
+const hookBody = z.object({ hook: z.string().trim().min(3).max(80), expectedHash: seenHash }).strict();
 // Approving takes no body, or { smallText: true }: he approves although the phone check found text that is small there.
 const approveBody = z.object({ smallText: z.literal(true).optional(), expectedHash: seenHash }).strict();
 // Undo names the version he is looking at, so a post that changed since (or was already undone) is not undone again.
@@ -236,6 +236,7 @@ export function registerImagePosts(router, ctx) {
   router.post('/api/image-posts/:id/hook', async (req, res, { id }) => {
     const body = parse(hookBody, await readJson(req, 2_000));
     if (activeJob(db, id)) throw conflict('This post is still being made', 'Wait for it to finish.');
+    assertSeenVersion(getImagePost(db, id), body.expectedHash);
     const { post, job } = swapHook(db, id, body.hook);
     ok(res, { post: summary(post), job }, 202);
   });

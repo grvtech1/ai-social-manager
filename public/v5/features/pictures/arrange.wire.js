@@ -5,13 +5,18 @@ import { slideKey } from './picture.model.js';
 const KEYS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End']);
 const TOOLS = new Set(['earlier', 'later', 'copy', 'out']);
 
-/** `flow` = arrange.flow.js; `total()` = how many slides there are; `dropped()` = this click only ends a drag (arrange.drag.js), it picks nothing. */
-export function wireArrange({ view, flow, total, dropped = () => false, signal }) {
+/**
+ * `flow` = arrange.flow.js; `total()` = how many slides there are; `line(i)` = put the AI's other line `i` on the cover (line.flow.js); `dropped()` = this click
+ * only ends a drag (arrange.drag.js), it picks nothing.
+ */
+export function wireArrange({ view, flow, total, line = () => {}, dropped = () => false, signal }) {
   const focusPicked = () => view.querySelector('.pic-pr[aria-selected="true"]')?.focus({ preventScroll: true });
 
   view.addEventListener('click', (ev) => {
     const tool = ev.target.closest?.('[data-arr]');
     if (tool && TOOLS.has(tool.dataset.arr)) { flow[tool.dataset.arr](); return; }
+    const other = ev.target.closest?.('[data-line]');
+    if (other) { if (!other.disabled) line(Number(other.dataset.line)); return; }
     const print = ev.target.closest?.('[data-pr]');
     if (!print || dropped()) return;
     flow.pick(Number(print.dataset.pr));

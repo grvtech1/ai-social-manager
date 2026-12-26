@@ -94,6 +94,18 @@ export const MAKE = Object.freeze({
     form: 'No AI answered, so the app filled a fixed form with the words of the source. For a better post, add a free Gemini key, then have it written again.',
     key: 'Add the key in Settings',
   }),
+  line: Object.freeze({
+    title: 'Another line for the cover',
+    lead: 'The AI wrote these too. The line you have now stays here, so you can go back to it.',
+    use: 'Use this line',
+    using: 'Putting it on the cover…',
+    wait: 'The app is drawing the slides. You can change the line when it is done.',
+    done: 'The new line is on the cover. The app draws the slides again.',
+    failed: 'The line is not changed. {why}',
+    notSaved: 'Your last change is not saved, so the line is not changed either. The bar at the bottom says why.',
+    lost: 'No clear reply, and the cover still has its old line. Press it again.',
+    unknown: 'No clear reply. Open this post again to see which line it has.',
+  }),
   slides: Object.freeze({
     open: 'Change the slides',
     title: 'The slides',

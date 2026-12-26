@@ -62,6 +62,9 @@ export async function writeAgain(api, id, { instructions = '', template = null }
   return idOf(await api(method, path, { ...(instructions ? { instructions } : {}), ...(template ? { template } : {}) }));
 }
 
+/** Puts another of the AI's lines on the cover, on the version he saw (another tab's change is refused). The slides are drawn again. */
+export const useLine = (api, id, { hook, expectedHash }) => { const { method, path } = endpoint('hook', id); return api(method, path, { hook, ...(expectedHash ? { expectedHash } : {}) }); };
+
 /** The words the app holds NOW drawn again (read just before: another tab may have changed them), for a drawing that stopped or failed. No AI is asked. */
 export async function drawAgain(api, id) {
   const { slides } = (await loadPost(api, id)).spec;

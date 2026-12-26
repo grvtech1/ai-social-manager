@@ -5,7 +5,7 @@ import { api } from '../../../v2/core/dom.js';
 import { parseHash } from '../../../v2/core/route-parse.js';
 import { createPictureRedraw } from './picture.redraw.js';
 import { PIC } from '../../strings/en.pictures.js';
-import { drawAgain, isPostId, loadOptions, loadPost, picturesApi, writeAgain } from './pictures.api.js';
+import { drawAgain, isPostId, loadOptions, loadPost, picturesApi, useLine, writeAgain } from './pictures.api.js';
 import { pictureModel, pollMs } from './picture.model.js';
 import { pictureError, pictureLoading, picturePlain, pictureView } from './picture.view.js';
 import { wireSlides } from './picture.slides.wire.js';
@@ -90,7 +90,7 @@ export async function mountPicture(view, id) {
     if (!model.dimmed && model.total) keep = model.slides;
     if (!model.making) shown = shownOf(raw) ?? shown;
     if (edit) edit.sync(raw);
-    else { edit = mountEditing({ view, id, raw, read, getRaw: () => raw, repaint: paint, patchBar, onSaved: () => { read().then(() => schedule()).catch(() => {}); }, signal: stop.signal }); slidesDesk = mountArrange({ view, editor: edit.editor, getRaw: () => raw, getShown: () => shown, repaint: paint, signal: stop.signal }); active = Math.min(edit.slideOn(), Math.max(0, model.total - 1)); } // text brought back from a later slide opens on that slide
+    else { edit = mountEditing({ view, id, raw, read, getRaw: () => raw, repaint: paint, patchBar, onSaved: () => { read().then(() => schedule()).catch(() => {}); }, signal: stop.signal }); slidesDesk = mountArrange({ view, editor: edit.editor, getRaw: () => raw, getShown: () => shown, useLine: (body) => useLine(api, id, body), reload: async () => { await read(); schedule(); }, repaint: paint, signal: stop.signal }); active = Math.min(edit.slideOn(), Math.max(0, model.total - 1)); } // text brought back from a later slide opens on that slide
     edit.showing(model.total);
     flow.refresh(); // a question the post no longer offers closes
     paint();

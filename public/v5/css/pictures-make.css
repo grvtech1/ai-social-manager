@@ -124,8 +124,17 @@ label:has(> input:checked) .pic-mk { background: linear-gradient(transparent 6%,
 .pic-tools-h { font-weight: 900; white-space: nowrap; }
 .pic-tools-b { display: flex; flex-wrap: wrap; gap: 8px; }
 .pic-slipline { justify-self: start; min-width: min(100%, 640px); padding: 12px 16px; background: var(--card); box-shadow: var(--sh); }
-.pic-arr-say { min-height: 24px; margin-top: 8px; font-weight: 700; overflow-wrap: anywhere; }
-.pic-arr-say.is-no { color: var(--red); }
+.pic-arr-say, .pic-ln-say { min-height: 24px; margin-top: 8px; font-weight: 700; overflow-wrap: anywhere; }
+.pic-arr-say.is-no, .pic-ln-say.is-no { color: var(--red); }
+
+/* another line for the cover: the cover he has, with the other line on a strip of paper over it */
+.pic-lines { margin-top: 18px; }
+.pic-lns { display: flex; flex-wrap: wrap; gap: 20px 26px; margin: 10px 0 0; padding: 0; list-style: none; }
+.pic-ln { display: grid; justify-items: start; gap: 12px; width: min(100%, 236px); }
+.pic-ln-print { position: relative; display: block; width: 100%; aspect-ratio: 4 / 5; border: 6px solid var(--card); background: var(--well); box-shadow: var(--sh); overflow: hidden; }
+.pic-ln-print img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.pic-ln-strip { position: absolute; left: 0; right: 0; top: 18%; padding: 12px 12px 14px; background: var(--card); box-shadow: var(--sh); font-size: 19px; font-weight: 900; letter-spacing: -.01em; line-height: 1.22; overflow-wrap: anywhere; }
+.pic-ln-star { background: linear-gradient(transparent 8%, var(--yellow) 8% 94%, transparent 94%); }
 
 @media (max-width: 1000px) {
   .pic-desk, .pic-extra { grid-template-columns: minmax(0, 1fr); gap: 24px; }
@@ -141,4 +150,8 @@ label:has(> input:checked) .pic-mk { background: linear-gradient(transparent 6%,
   .pic-tools-b { display: grid; grid-template-columns: 1fr 1fr; width: 100%; }
   .pic-tools-b .btn { justify-content: center; }
   .pic-slipline { width: 100%; }
+  .pic-lns { gap: 20px 16px; }
+  .pic-ln { width: calc(50% - 8px); align-content: start; }
+  .pic-ln-strip { padding: 9px 9px 11px; font-size: 16px; }
+  .pic-ln .btn { width: 100%; justify-content: center; }
 }
