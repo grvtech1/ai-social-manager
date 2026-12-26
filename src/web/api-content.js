@@ -20,7 +20,7 @@ import { getIdea } from '../research/ideas.js';
 import { generateCalendar, listCalendar, updateSlot } from '../planning/calendar.js';
 import { produceFromSlot, produceFromTopic, regenerate } from '../content/produce.js';
 import { confirmSource, sourceChecks } from '../content/source-confirm.js';
-import { approve, cancelItem, contentDetail, getItem, listContent, reject } from '../content/store.js';
+import { approve, cancelItem, contentDetail, editCost, getItem, listContent, reject } from '../content/store.js';
 import { measuredPace, scriptEstimate } from '../content/pace.js';
 import { unfinishedLines } from '../qc/spoken.js';
 import { nextStep, productionWorkflow } from '../content/next-step.js';
@@ -115,6 +115,12 @@ function checkCutout(file, face) {
   const height = b.readUInt32BE(20);
   if (b[25] !== 6) throw invalid('A cut-out photo is a PNG with a transparent background (RGBA)');
   if (face.cx >= width || face.cy >= height || face.h > height) throw invalid('The face position lies outside the picture');
+}
+
+/** True when what the page believed (PUT .../package) is what a save would cost now; a half belief counts as none for that half. */
+function believedRight({ approvalId, waitingPostIds }, { expectedApprovalId = null, expectedWaitingPostIds = [] }) {
+  return expectedApprovalId === approvalId && Array.isArray(expectedWaitingPostIds)
+    && expectedWaitingPostIds.length === waitingPostIds.length && waitingPostIds.every((p) => expectedWaitingPostIds.includes(p));
 }
 
 const decodeTopic = (t) => ({ ...t, breakdown: parseJson(t.score_breakdown_json, {}), demand: parseJson(t.demand_json, {}), evidenceIds: parseJson(t.evidence_ids_json, []) });
@@ -348,6 +354,11 @@ export function registerContent(router, ctx) {
     if (b.expectedVersionId != null && getItem(db, id).current_version_id !== String(b.expectedVersionId)) {
       // Its own code: addVersion's 409s (a post uploading, an unreadable version) mean something else and keep 'conflict'.
       throw new AppError('version_stale', 'This video changed since you opened it. Reload to see the latest version.', { status: 409 });
+    }
+    // Optional too: the OK and the waiting posts the page believed in. A new version takes the OK back and cancels those posts, so
+    // a page that does not know about them (approved or set up on the phone meanwhile) reads the video again and asks him first.
+    if ((b.expectedApprovalId !== undefined || b.expectedWaitingPostIds !== undefined) && !believedRight(editCost(db, id), b)) {
+      throw new AppError('approval_changed', 'The OK or the waiting posts of this video changed since you opened it. Nothing was saved.', { status: 409 });
     }
     const settings = getSettings();
     const { version: v, keepsReel } = saveOwnerEdit(db, id, b.package, String(b.note ?? 'Edited in the studio').slice(0, 200));
