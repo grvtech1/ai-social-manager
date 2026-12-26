@@ -7,11 +7,15 @@ import { readEffect } from './controls.js';
 import { holds, overlaps, stressFrame, wordFrames } from './frames.js';
 import { HOLD, POSES, ringOf } from '../blocks/circle.js';
 import { markSegments } from './marks.js';
-import { cannotShare } from './places.js';
+import { ONE_BEHIND, cannotShare } from './places.js';
 import { GRAIN, PICK_AGAIN, WORDS_CUT, noPlace, oneSoundAtATime, refusal, warnings, zoomRoom } from './rules.js';
 
 const FACE = Object.freeze({ x: 0.5, y: 0.4 }); // where his eyes are, as fractions of the picture
 const SWITCHED_OFF = 'Effects that put things behind you are switched off, so this is left out.';
+// the sentence the video gives for a studio or a softened room (media/cutout/him.js), said before the video is made
+const OTHER_ROOM = 'This effect needs your own wall in the picture. Choose the plain background for this video and make it again.';
+// nobody there: what goes behind him is laid out before the Edit screen has his outline
+const NOBODY = Object.freeze([Object.freeze({ x: 540, y: 1920, w: 0, h: 0 }), Object.freeze({ x: 540, y: 1920, w: 0, h: 0 })]);
 const TOO_MUCH = 'Together these zoom more than the limit, so the zoom is held at the limit.';
 const NO_PAGE = 'The marker is on a page: add the Page close-up on these words.';
 const NOT_THERE = 'A marked word is not in the passage on the page.';
@@ -44,6 +48,7 @@ function planOne(effect, { clip, words, face, around, effects, holdTo }) {
   const { recipe } = def;
   if (!clip.presenter) return { refuse: 'This video has no presenter picture, so the effect is not drawn.' };
   if (recipe.needs.includes('him') && !clip.cutOut) return { refuse: SWITCHED_OFF };
+  if (recipe.needs.includes('him') && clip.ownRoom === false) return { refuse: OTHER_ROOM };
   if (!words.length) return { refuse: 'This clip has no word timing, so the effect is not drawn.' };
   // after a retake the stored word numbers can name other words of the new take: they are not looked up at all
   if (effect.anchor.why === PICK_AGAIN) return { refuse: PICK_AGAIN };
@@ -52,7 +57,7 @@ function planOne(effect, { clip, words, face, around, effects, holdTo }) {
   const blocked = noPlace(recipe.hook, span.start, clip);
   if (blocked) return { refuse: blocked };
   const key = `${effect.id}|${effect.anchor.takeId}|${effect.anchor.firstWord}`;
-  const made = compileEffect(recipe, params, { span, clip, face, key, given: { page: effect.page, box: effect.box, around, until: holdTo?.[effect.id] } });
+  const made = compileEffect(recipe, params, { span, clip, face, key, given: { page: effect.page, box: effect.box, around, until: holdTo?.[effect.id], outline: clip.outlines && (clip.outlines[effect.id] ?? NOBODY) } });
   if (made.refuse) return made;
   return { drawn: { ...made, id: effect.id, effect: effect.effect, hook: recipe.hook, big: isBig(recipe, params) } };
 }
@@ -60,6 +65,14 @@ function planOne(effect, { clip, words, face, around, effects, holdTo }) {
 const end = (item) => item.startFrame + item.frames;
 
 /** Effects in time order -> groups that share a part: only 'under' effects merge, when they are on screen together. */
+const isBehind = (item) => item.tracks.some((t) => t.place === 'wall' || t.place === 'print');
+
+/** A part carries one wall or print: of those that a chain of other effects joins into one, only the first stays. */
+function oneInAPart(drawn) {
+  const extra = new Set(grouped(drawn).flatMap((group) => group.filter(isBehind).slice(1)));
+  return { drawn: drawn.filter((item) => !extra.has(item)), notes: [...extra].map((item) => noteOf(item, false, ONE_BEHIND)) };
+}
+
 const grouped = (drawn) => drawn.reduce((groups, item) => {
   const last = groups.findLast((g) => g[0].hook === item.hook);
   if (item.hook === 'under' && last && item.startFrame < Math.max(...last.map(end))) return groups.map((g) => (g === last ? [...g, item] : g));
@@ -264,7 +277,7 @@ export function planFootage({ clip, words, effects = [], face = FACE, busy = [],
     const next = admit([effect], so.drawn, { ...given, clip: { ...facts, cuts } });
     return { drawn: next.drawn, notes: [...so.notes, ...next.notes] };
   }, { drawn: then.drawn, notes: [] });
-  const drawn = [...last.drawn].sort((a, b) => a.startFrame - b.startFrame);
+  const { drawn, notes: seconds } = oneInAPart([...last.drawn].sort((a, b) => a.startFrame - b.startFrame));
 
   const sounds = oneSoundAtATime(drawn.flatMap((p) => p.sounds.map((s) => ({ id: p.id, ...s }))), facts.soundFrames);
   const built = grouped(drawn).map((group) => partOf(group, { clip: facts, sounds, colours: inks(colours) }));
@@ -272,6 +285,7 @@ export function planFootage({ clip, words, effects = [], face = FACE, busy = [],
     ...first.notes,
     ...then.notes,
     ...last.notes,
+    ...seconds,
     ...drawn.filter((p) => p.note).map((p) => noteOf(p, true, p.note)),
     ...built.flatMap((b) => (b.together ? [b.together] : [])),
     ...warnings(drawn, busy).map((w) => noteOf(drawn.find((p) => p.id === w.id), true, w.message)),

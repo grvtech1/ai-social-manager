@@ -89,6 +89,28 @@ test('the picture stops only where nothing else changes it', () => {
   assert.equal(why(plan([freeze('fx1', 48)])), 'This is too close to the end of the video to stop the picture.');
 });
 
+test('a second word that reaches the first only through a zoom is refused, not lost', () => {
+  const result = plan([wallword({ word: 'ONE' })('fx1', 10), zoom('fx2', 11, 25), wallword({ word: 'TWO' })('fx3', 18)]);
+  assert.equal(why(result, 'fx3'), 'Another effect behind you is already on screen here.');
+  assert.deepEqual(result.parts.map((p) => p.id), ['fx1+fx2']);
+  assert.equal(result.parts[0].scene.behind.letters.map((l) => l.ch).join(''), 'ONE');
+});
+
+test('a room that is replaced or softened refuses them with the sentence the video gives, and nothing else', () => {
+  const result = plan([wallword()('fx1', 10), zoom('fx2', 30)], { ownRoom: false });
+  assert.equal(why(result), 'This effect needs your own wall in the picture. Choose the plain background for this video and make it again.');
+  assert.deepEqual(result.parts.map((p) => p.id), ['fx2']);
+});
+
+test('the Edit screen lays a word out without any outline, and from the true one once it has it', () => {
+  const blind = plan([wallword()('fx1', 10)], { him: undefined, outlines: {} });
+  assert.equal(why(blind), undefined);
+  assert.equal(blind.parts[0].inputs.him.frames, 'part');
+  const told = plan([wallword()('fx1', 10)], { him: undefined, outlines: { fx1: HIM } });
+  assert.deepEqual(told.parts[0].scene.behind.letters, plan([wallword()('fx1', 10)]).parts[0].scene.behind.letters);
+  for (const effect of [wallpage, freeze]) assert.equal(why(plan([effect('fx1', 10)], { him: undefined, outlines: {} })), undefined);
+});
+
 function random(seed) {
   let a = seed;
   return () => {
@@ -119,7 +141,10 @@ test('200 random stacks with other effects: each is drawn or says why, and one t
     const rnd = random(seed);
     const upTo = (n) => Math.floor(rnd() * n);
     const kinds = [wallword(), wallpage, freeze, zoom, stampOf];
-    const effects = Array.from({ length: 1 + upTo(6) }, (_, i) => kinds[upTo(kinds.length)](`fx${i + 1}`, upTo(45)));
+    const effects = Array.from({ length: 1 + upTo(6) }, (_, i) => {
+      const [kind, first] = [kinds[upTo(kinds.length)], upTo(45)];
+      return kind(`fx${i + 1}`, first, kind === zoom ? Math.min(47, first + upTo(14)) : first); // long zooms join parts
+    });
     const cuts = Array.from({ length: upTo(3) }, () => 20 + upTo(410)).sort((a, b) => a - b);
     const result = plan(effects, { cuts });
     for (const effect of effects) {
@@ -129,6 +154,8 @@ test('200 random stacks with other effects: each is drawn or says why, and one t
     for (const part of result.parts) {
       const { behind, print } = part.scene;
       assert.ok(!(behind && print), `seed ${seed}: one behind him at a time`);
+      const held = part.id.split('+').filter((id) => ['wallword', 'wallpage', 'freeze'].includes(effects.find((e) => e.id === id).effect));
+      assert.ok(held.length <= 1, `seed ${seed}: ${part.id} holds ${held}: at most one wall or print a part`);
       assert.equal(Boolean(part.inputs.him), Boolean(behind || print));
       const thing = behind ?? print;
       if (thing) assert.ok(thing.at >= 0 && thing.at + thing.frames <= part.frames, `seed ${seed}: inside its part`);

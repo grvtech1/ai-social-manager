@@ -50,30 +50,36 @@ function timeUp({ track, span, clip }) {
   return end - startFrame < LEAST ? { refuse: HASTY } : { startFrame, end, standing };
 }
 
+// His outline as the video measured it. The Edit screen has none until it asks for one picture's: given.outline is that,
+// or a stand with nobody in it, so the thing can be laid out. Nothing is drawn without his picture either.
+const outlineOf = (clip, given) => given.outline ?? clip.him?.boxes;
+
 export function wall({ track, set, span, clip, seed, given }) {
-  if (!clip.him?.boxes?.length) return { refuse: NO_OUTLINE };
+  const outline = outlineOf(clip, given);
+  if (!outline?.length) return { refuse: NO_OUTLINE };
   if (track.shape === 'sheet' && !(given.page?.ref && given.page.width > 0)) return { refuse: PICK_PAGE };
   if (track.shape === 'sheet' && !given.box?.words?.length) return { refuse: PICK_PASSAGE };
   const up = timeUp({ track, span, clip });
   if (up.refuse) return up;
   const { startFrame, end, standing } = up;
-  const room = { place: set.place, outline: clip.him.boxes, zones: zonesDuring(clip.zones, startFrame, end), views: viewsOf(given.around, startFrame, end) };
+  const room = { place: set.place, outline, zones: zonesDuring(clip.zones, startFrame, end), views: viewsOf(given.around, startFrame, end) };
   const thing = track.shape === 'sheet'
     ? sheetOf({ given, set, room, standing, seed, swing: track.swing })
     : wordsOf({ set, room, span, startFrame, standing });
   if (thing.refuse) return thing;
-  const behind = { place: 'wall', kind: track.shape, at: startFrame, until: end, standing, outline: clip.him.boxes, seed: seed % 100000, ...thing };
+  const behind = { place: 'wall', kind: track.shape, at: startFrame, until: end, standing, outline, seed: seed % 100000, ...thing };
   return { startFrame, frames: end - startFrame, standing, tracks: [behind], moments: 1 };
 }
 
-export function print({ track, set, span, clip, seed }) {
-  if (!clip.him?.boxes?.length) return { refuse: NO_OUTLINE };
+export function print({ track, set, span, clip, seed, given }) {
+  const outline = outlineOf(clip, given);
+  if (!outline?.length) return { refuse: NO_OUTLINE };
   const marks = changes(clip);
   const at = Math.max(1, span.stress);
   const end = at + Math.round(set.hold * FPS);
   const startFrame = Math.max(1, at - track.lead, ...marks.filter((f) => f <= at));
   if (end >= clip.frames) return { refuse: LAST };
   if (marks.some((f) => f > startFrame && f <= end)) return { refuse: NO_STOP };
-  const stop = { place: 'print', at, until: end, among: [startFrame, at], edge: set.edge, light: set.light, outline: clip.him.boxes, seed: seed % 100000 };
+  const stop = { place: 'print', at, until: end, among: [startFrame, at], edge: set.edge, light: set.light, outline, seed: seed % 100000 };
   return { startFrame, frames: end - startFrame, tracks: [stop], moments: 1 };
 }

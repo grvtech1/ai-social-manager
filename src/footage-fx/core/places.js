@@ -33,7 +33,7 @@ const lies = (e) => e.tracks.some((t) => t.place === 'ground');
 const loops = (e) => e.tracks.filter((t) => t.shape === 'circle').length;
 
 // what is behind him needs his own wall where the camera has it, and there is one of him to stand in front of it
-const ONE_BEHIND = 'Another effect behind you is already on screen here.';
+export const ONE_BEHIND = 'Another effect behind you is already on screen here.';
 const NOT_WITH_WALL = Object.freeze({ ground: 'A card on the desk would leave your wall behind.', stamp: 'Something on your wall is already here.', tag: 'Something on your wall is already here.' });
 const STOPPED = 'The picture stops here, so this cannot run with it.';
 const MOVES_A_STOP = ['camera', 'ground', 'footage', 'stamp', 'tag', 'front'];
