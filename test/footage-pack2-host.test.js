@@ -30,8 +30,10 @@ test('every sound an effect asks for is one the render plays', () => {
   assert.deepEqual([...new Set(cues)].sort(), ['soft-hit', 'whoosh']);
 });
 
+const SHAPE = { headTop: 0.25, neck: 0.55, faceX: 0.5, head: { left: 0.3, right: 0.7, top: 0.25, bottom: 0.55 } };
+
 test('a number tag moves away from a pop-up over the place it would hang', () => {
-  const tag = (overlays) => planOn({ words: WORDS, effects: [use('fx1', 'tag', 10)], clip: { frames: 450, presenter: true, zooms: [], splits: [] }, overlays }).parts[0]?.scene.tags[0].box;
+  const tag = (overlays) => planOn({ shape: SHAPE, words: WORDS, effects: [use('fx1', 'tag', 10)], clip: { frames: 450, presenter: true, zooms: [], splits: [] }, overlays }).parts[0]?.scene.tags[0].box;
   const alone = tag([]);
   const covers = { x: alone.x - 10, y: alone.y - 10, w: alone.w + 20, h: alone.h + 20 };
   const moved = tag([{ x: covers.x, y: covers.y, covers, start: 0, end: 12 }]);

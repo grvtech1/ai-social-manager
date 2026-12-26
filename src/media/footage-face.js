@@ -9,7 +9,7 @@ import { SAMPLE_FPS, silhouette } from './silhouette.js';
 
 // the camera aims at his eyes, a stamp and a number tag keep off him, a tear runs where his eyes are not
 const AIMS_AT_HIM = new Set(['zoom', 'snap', 'push', 'stamp', 'tag', 'tear']);
-const NOT_MEASURED = 'effects: your face could not be measured in this video, so the camera aims at the usual place';
+const NOT_MEASURED = 'effects: your face could not be measured in this video, so the camera aims at the usual place and no stamp or number tag is drawn';
 
 /**
  * `video`: presenter.mp4. -> his shape (silhouette.js), or null when no effect aims at him or it cannot be measured
