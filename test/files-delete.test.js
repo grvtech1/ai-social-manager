@@ -82,3 +82,19 @@ test('a draft changed after it was read is read again', () => {
   db.run('UPDATE edit_drafts SET project_json = ?, rev = 2 WHERE content_id = ?', JSON.stringify({ assetId: id }), 'cnt_c');
   assert.equal(assetUses(db, [id]).get(id).length, 1);
 });
+
+test('a saved 3D shot, an AI clip of a run and cloud clip work are kept though no saved text names them', async () => {
+  const db = filesDb();
+  addVideo(db, 'cnt_d', 'With clips');
+  const shot = addFile(db, { kind: 'ai_video', content: 'cnt_d', meta: { shot: { look: '3d' } } });
+  const run = addFile(db, { kind: 'ai_video', content: 'cnt_d', meta: { runId: 'run_1', sceneId: 's1' } });
+  const reference = addFile(db, { kind: 'screenshot' });
+  const own = addFile(db, { kind: 'ai_video', content: 'cnt_d' });
+  db.run('UPDATE veo_state SET state_json = ? WHERE id = 1', JSON.stringify({ attempts: { a1: { intent: { contentId: 'cnt_d', references: [{ assetId: reference }] } } } }));
+  for (const id of [shot, run, reference]) {
+    const reply = await remove(db, id);
+    assert.notEqual(reply.status, 200, id);
+    assert.match(reply.error.message, /saved clips of "With clips"/);
+  }
+  assert.equal((await remove(db, own)).status, 200, 'a clip he added himself that nothing uses goes');
+});

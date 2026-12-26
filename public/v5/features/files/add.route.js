@@ -19,6 +19,7 @@ export function createAdder({ page, dialog, calls, say, added, doc = document, w
   let src = '';
   let alive = true;
   let drags = 0;
+  let unshown = null; // added while more files were still waiting: shown when the last form is left
 
   const release = () => { if (src) win.URL.revokeObjectURL(src); src = ''; };
   const open = () => { if (!dialog.open) dialog.showModal(); };
@@ -27,6 +28,9 @@ export function createAdder({ page, dialog, calls, say, added, doc = document, w
     release();
     dialog.textContent = '';
     if (dialog.open) dialog.close();
+    const one = unshown;
+    unshown = null;
+    if (one && alive) added(one.id, { last: true, name: one.name });
   }
 
   function valuesOf(form) {
@@ -79,19 +83,20 @@ export function createAdder({ page, dialog, calls, say, added, doc = document, w
     dialog.querySelector('[data-again]').focus();
   }
 
-  function choose() {
-    const field = doc.createElement('input');
-    field.type = 'file';
-    field.accept = ACCEPT;
-    field.multiple = true;
-    field.hidden = true;
-    field.dataset.flChoose = '';
-    const done = (files) => { field.remove(); take(files); };
-    field.addEventListener('change', () => done([...field.files]), { once: true });
-    field.addEventListener('cancel', () => field.remove(), { once: true });
-    page.append(field);
-    field.click();
-  }
+  // One hidden file field for the whole page; the browser's own dialog opens inside his press (it allows it only there).
+  const field = doc.createElement('input');
+  field.type = 'file';
+  field.accept = ACCEPT;
+  field.multiple = true;
+  field.hidden = true;
+  field.dataset.flChoose = '';
+  field.addEventListener('change', () => {
+    const files = [...field.files];
+    field.value = ''; // the same file can be chosen again
+    take(files);
+  });
+  page.append(field);
+  const choose = () => field.click();
 
   async function send(form) {
     if (sending) return;
@@ -123,6 +128,7 @@ export function createAdder({ page, dialog, calls, say, added, doc = document, w
       if (!alive) return;
       queue = queue.slice(1);
       const last = queue.length === 0;
+      unshown = last ? null : { id: row.id, name: file.name };
       say(fmt(A.done, { name: file.name }));
       next(); // the next form, or closed
       await added(row.id, { last, name: file.name });
@@ -155,7 +161,7 @@ export function createAdder({ page, dialog, calls, say, added, doc = document, w
     dragenter: (ev) => { if (!hasFiles(ev)) return; ev.preventDefault(); drags += 1; marked(true); },
     dragover: (ev) => { if (hasFiles(ev)) ev.preventDefault(); },
     dragleave: (ev) => { if (!hasFiles(ev)) return; drags = Math.max(0, drags - 1); if (!drags) marked(false); },
-    drop: (ev) => { if (!hasFiles(ev)) return; ev.preventDefault(); drags = 0; marked(false); take([...ev.dataTransfer.files]); },
+    drop: (ev) => { if (!hasFiles(ev)) return; ev.preventDefault(); drags = 0; marked(false); if (!dialog.open) take([...ev.dataTransfer.files]); }, // an open form keeps its own files
     paste: (ev) => {
       if (dialog.open) return;
       const pictures = [...(ev.clipboardData?.files ?? [])].filter((f) => f.type === 'image/png' || f.type === 'image/jpeg');

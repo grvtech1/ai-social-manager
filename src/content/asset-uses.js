@@ -81,8 +81,26 @@ function savedWork(db) {
 }
 
 /**
+ * Clips the app keeps for a video by the video and not by id, so no saved text names them: a saved 3D shot or an AI clip
+ * of a run (src/looks/three-d-rows.js, src/cloud/ai-clips-import.js), and the cloud clip work in veo_state (its
+ * references and candidates). [{ assetId, content }] of those among `wanted`.
+ */
+function clipWork(db, wanted) {
+  const own = db.all(
+    `SELECT id, content_id FROM assets WHERE content_id IS NOT NULL AND kind = 'ai_video' AND id IN (${wanted.map(() => '?').join(',')})
+       AND CASE WHEN json_valid(meta_json) THEN COALESCE(json_extract(meta_json, '$.shot'), json_extract(meta_json, '$.runId')) END IS NOT NULL`,
+    ...wanted,
+  ).map((r) => ({ assetId: r.id, content: r.content_id }));
+  const cloud = db.all('SELECT state_json FROM veo_state').flatMap((row) => Object.values(parsed(row.state_json)?.attempts ?? {}).flatMap((attempt) => {
+    const ids = idsIn(JSON.stringify(attempt));
+    return wanted.filter((id) => ids.has(id)).map((assetId) => ({ assetId, content: attempt?.intent?.contentId ?? '' }));
+  }));
+  return [...own, ...cloud];
+}
+
+/**
  * Where each of `wanted` (asset ids) is used: Map of id -> [{ type: 'video', id, title, now }, { type: 'edit', id, title },
- * { type: 'picture', id, title }, { type: 'settings', what }]. `now` = the video's newest version names it. An id nothing
+ * { type: 'made', id, title }, { type: 'picture', id, title }, { type: 'settings', what }]. `now` = the video's newest version names it. An id nothing
  * uses has an empty list.
  */
 export function assetUses(db, wanted) {
@@ -117,6 +135,13 @@ export function assetUses(db, wanted) {
     }
   }
 
+  for (const { assetId, content } of clipWork(db, [...uses.keys()])) {
+    const key = `${assetId} ${content}`;
+    if (inVideo.has(key) || inEdit.has(key)) continue;
+    inEdit.add(key);
+    uses.get(assetId).push({ type: 'made', id: content, title: titleOf(content) });
+  }
+
   for (const post of db.all('SELECT id, title, spec_json FROM image_posts')) {
     const ids = idsIn(post.spec_json);
     for (const [assetId, list] of uses) if (ids.has(assetId)) list.push({ type: 'picture', id: post.id, title: post.title });
@@ -142,6 +167,7 @@ export function usedWords(list) {
     if (u.type === 'settings') return SETTING_WORDS[u.what];
     if (u.type === 'picture') return `the picture post "${u.title}"`;
     if (u.type === 'edit') return `unsaved Edit work of "${u.title}"`;
+    if (u.type === 'made') return `the saved clips of "${u.title}"`;
     return `the video "${u.title}"`;
   }).join(', ');
 }

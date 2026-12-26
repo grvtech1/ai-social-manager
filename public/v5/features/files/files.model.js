@@ -38,7 +38,7 @@ export function usedText(usedIn = []) {
   const parts = [
     count(of('video'), F.inVideo, F.inVideos),
     count(of('picture'), F.inPost, F.inPosts),
-    of('video') ? '' : of('edit') ? F.inEdit : '',
+    of('video') ? '' : of('edit') ? F.inEdit : of('made') ? F.inMade : '',
     of('settings') ? F.inSettings : '',
   ].filter(Boolean);
   return parts.length ? parts.join(', ') : F.unused;
@@ -52,6 +52,7 @@ export const usedRows = (usedIn = []) => usedIn.map((u) => {
   if (u.type === 'settings') return { text: F.sheet.settings[u.what] ?? F.sheet.settings.other, href: '#/settings' };
   if (u.type === 'picture') return { text: fmt(F.sheet.picture, { title }), href: `#/pictures/${encodeURIComponent(u.id)}` };
   if (u.type === 'edit') return { text: fmt(F.sheet.edit, { title }), href: videoLink(u.id) };
+  if (u.type === 'made') return { text: fmt(F.sheet.made, { title }), href: videoLink(u.id) };
   return { text: fmt(u.now === false ? F.sheet.videoOld : F.sheet.video, { title }), href: videoLink(u.id) };
 });
 

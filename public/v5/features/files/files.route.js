@@ -36,6 +36,7 @@ export async function mount(container, route) {
   let failed = '';
   let shownKind = ''; // the kind the list in hand was read for
   let turn = 0; // the newest reading wins
+  let reading = false; // no "Show more" of the old list while a new one is on its way
   let loadingMore = false;
   let timer = null;
   let ui = CLOSED;
@@ -55,9 +56,11 @@ export async function mount(container, route) {
     const mine = ++turn;
     const asked = view;
     loadingMore = false;
+    reading = true;
     try {
       const next = await calls.list(asked);
       if (!alive || mine !== turn) return false;
+      reading = false;
       data = next;
       shownKind = asked.kind;
       failed = '';
@@ -66,6 +69,7 @@ export async function mount(container, route) {
       return true;
     } catch (err) {
       if (!alive || mine !== turn) return false;
+      reading = false;
       failed = why(err);
       draw();
       return false;
@@ -74,7 +78,7 @@ export async function mount(container, route) {
 
   async function more() {
     const group = data?.groups.find((g) => g.kind === view.kind);
-    if (!group?.next || loadingMore) return;
+    if (!group?.next || loadingMore || reading) return;
     const mine = turn;
     const had = group.items.length;
     loadingMore = true;
@@ -148,7 +152,7 @@ export async function mount(container, route) {
     try {
       await calls.remove(item.id);
       if (!alive) return;
-      closeFile();
+      if (ui.id === item.id) closeFile(); // he may have closed it and lifted another one meanwhile
       data = withItem(data, item.id, null);
       draw();
       const words = fmt(F.del.done, { name: nameOf(item) });
