@@ -41,7 +41,7 @@ test('opening reads and sends nothing: the frame is written once, each card is d
   assert.deepEqual(app.posts(), []);
   assert.equal(m.dom.box.frames, 1);
   const names = m.dom.box.regions().map((r) => r.dataset.region);
-  assert.deepEqual(names, ['top', 'jobs', 'health', 'costs', 'cloud', 'data', 'backups', 'vault', 'cleanup', 'system', 'riso']);
+  assert.deepEqual(names, ['top', 'scripts', 'week', 'jobs', 'health', 'costs', 'cloud', 'data', 'backups', 'vault', 'cleanup', 'system', 'riso']);
   for (const r of m.dom.box.regions().filter((x) => !['top', 'riso'].includes(x.dataset.region))) assert.equal(r.hidden, false, r.dataset.region);
   assert.equal(m.dom.box.region('riso').hidden, true, 'a card with nothing to say is not on the page');
   assert.equal(m.dom.box.region('riso').html, '');

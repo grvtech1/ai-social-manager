@@ -9,8 +9,10 @@ import { healthView, costsView, dataView, systemView } from './ops.view.info.js'
 import { cloudView } from './ops.view.cloud.js';
 import { backupsView, vaultView, cleanupView } from './ops.view.backup.js';
 import { risoView } from './ops.view.riso.js';
+import { scriptsView, weekView } from './ops.routines.view.js';
 
 const VIEWS = new Map([
+  ['scripts', scriptsView], ['week', weekView],
   ['jobs', jobsView], ['health', healthView], ['costs', costsView], ['cloud', cloudView], ['data', dataView],
   ['backups', backupsView], ['vault', vaultView], ['cleanup', cleanupView], ['system', systemView], ['riso', risoView],
 ]);

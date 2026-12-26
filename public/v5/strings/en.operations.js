@@ -21,6 +21,8 @@ export const operations = Object.freeze({
   shown: 'Showing {shown} of {total}. The newest are first.',
   unreadable: { one: '{n} entry could not be read and is left out.', other: '{n} entries could not be read and are left out.' },
   parts: Object.freeze({
+    scripts: 'Scripts for my plan',
+    week: 'A week that I post by hand',
     jobs: 'Jobs',
     health: 'Health',
     costs: 'Costs',

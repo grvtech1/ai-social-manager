@@ -165,7 +165,7 @@ test('the state of the app: a backup file name that does not look like one is le
 
 test('a card named by a link is looked up in a fixed list: anything else selects nothing', () => {
   for (const id of PART_IDS) assert.equal(partOf(id), id);
-  assert.deepEqual([...PART_IDS], ['jobs', 'health', 'costs', 'cloud', 'data', 'backups', 'vault', 'cleanup', 'system', 'riso']);
+  assert.deepEqual([...PART_IDS], ['scripts', 'week', 'jobs', 'health', 'costs', 'cloud', 'data', 'backups', 'vault', 'cleanup', 'system', 'riso']);
   for (const odd of ['__proto__', 'constructor', 'toString', 'hasOwnProperty', '../x', '%2e%2e', 'a'.repeat(5000), '', 'Jobs', ['jobs'], null, undefined, 3, {}]) assert.equal(partOf(odd), null, String(odd));
   for (const odd of ['__proto__', 'constructor', 'x']) assert.equal(partOfKind(odd), null);
   assert.equal(partOfKind('prune'), 'cleanup');
@@ -387,9 +387,15 @@ test('what the Riso card says after a change comes from the answer and the engin
 });
 
 // ---------- fix round: no hidden paid or cloud work, truthful words, real clean-up counts ----------
-test('the jobs that can be started here are exactly these five, and none of them reaches a paid AI or the Kaggle GPU on its own', () => {
+test('the jobs with a plain Run are exactly these five, and none of them reaches a paid AI or the Kaggle GPU on its own', () => {
   assert.deepEqual([...RUNNABLE], ['research.run', 'report.weekly', 'ops.backup', 'accounts.refresh', 'experiments.analyze']);
-  assert.equal(planOf('job-run', 'planning.autodraft', data, {}), null, 'the auto-draft makes cloud renders: it is started from its own screen');
+  assert.equal(planOf('job-run', 'planning.autodraft', data, {}), null, 'the auto-draft writes scripts and can make videos in the cloud: it has a card of its own, not a plain Run');
+  const scripts = { days: 2, byItself: true, topics: [{ day: 'Sun 27 Dec', title: 'Made-up topic' }], waiting: 0, limit: 3, starts: 1 };
+  const own = planOf('scripts-write', undefined, { ...data, scripts }, {});
+  assert.equal(own.request.path, '/api/jobs/run/planning.autodraft');
+  assert.match(own.scope, /1 script is written now/, 'its question says how many');
+  assert.match(own.effect, /Kaggle GPU minutes/, 'and what a video that is made in the cloud uses');
+  assert.equal(planOf('scripts-write', undefined, data, {}), null, 'without the numbers there is no question, so no start');
   for (const type of RUNNABLE) assert.ok(planOf('job-run', type, data, {}), type);
 });
 

@@ -281,7 +281,7 @@ test('Riso: the typed pack name is only a value, escaped; a confirm for it names
 });
 
 // ---------- fix round ----------
-test('the Run list has five buttons (no auto-draft), and a failed cloud or paid job has no Try again button, only its Log', async () => {
+test('the Run list has five buttons (the auto-draft has its own card), and a failed cloud or paid job has no Try again button, only its Log', async () => {
   const state = freshState();
   state.jobs.unshift({ id: 'job_cloud1', type: 'cloud.dispatch', status: 'failed', attempts: 1, max_attempts: 3 }, { id: 'job_veo1', type: 'veo.submit', status: 'queued', attempts: 0, max_attempts: 1 });
   const m = regionsOf(await open(standIn({ state }))).jobs;
