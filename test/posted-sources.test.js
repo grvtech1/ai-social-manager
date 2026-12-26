@@ -102,6 +102,17 @@ test('a video posted 121 days ago is not read', () => {
   for (let d = 0; d < 14; d += 1) assert.deepEqual(postedSourcesDue(db, new Date(Date.now() + d * DAY)), []);
 });
 
+test('a page that a planned post also cites is left to publishing, which reads it just before it sends', () => {
+  const db = freshDb();
+  settingsFor(db);
+  const [id] = posted(db, 'planned', [URLS.price]);
+  const due = () => Array.from({ length: 14 }, (_, d) => postedSourcesDue(db, new Date(Date.now() + d * DAY))).flat();
+  assert.deepEqual(due(), [id]);
+  db.run("UPDATE posts SET state = 'scheduled' WHERE id = 'p_planned'");
+  db.run("INSERT INTO posts (id, content_id, platform, version_id, approval_id, mode, state, published_at, created_at, updated_at) SELECT 'p_first', content_id, 'instagram', version_id, approval_id, mode, 'published', published_at, created_at, updated_at FROM posts WHERE id = 'p_planned'");
+  assert.deepEqual(due(), []);
+});
+
 test('no more than 15 pages a day', () => {
   const db = freshDb();
   settingsFor(db);
