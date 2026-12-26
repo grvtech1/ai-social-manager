@@ -31,7 +31,7 @@ test('linked(): a sentence that names a Settings field gets the return value; an
   const [older] = anchors(linked(STRINGS.make.notCheckedFix, { back: BACK4 }));
   assert.equal(older.href, '/?ui=2#/settings/voice?tab=reel', 'the older look has no return state');
   const [accounts] = anchors(linked(STRINGS.post.notConnected.replace('{name}', 'YouTube'), { back: BACK4 }));
-  assert.match(accounts.href, /^\/\?ui=2#\/settings\/accounts$/);
+  assert.equal(accounts.href, `#/settings/accounts?back=${enc(BACK4)}`, 'Accounts is a group of the new Settings');
 });
 
 test('linked(): without a return value, or with one that is not accepted, the links are exactly what they were', () => {

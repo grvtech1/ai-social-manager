@@ -26,12 +26,12 @@ export function olderSettingsHref(section, { tab } = {}) {
 
 // Sentences of the new screens that send him to Settings or to Publishing tools: the words stay where they are (en.js); the phrase that
 // names the place becomes the link. test/v5-settings-links.test.js fails when a sentence names one of these places without a phrase here.
-// Accounts and Publishing tools are not built in the new look yet (slice C of the UI3 parity work): they link to the older Settings, Accounts
-// (Publishing tools to its own tab there, the address the older look itself uses). The older look's own 'New screens' link is hidden below 64rem
-// on purpose (class nv in the older page bar): the new look is a laptop look first.
+// Publishing tools (Apply cover, Import posted links) are not built in the new look yet: they link to their own tab in the older Settings, the
+// address the older look itself uses. The older look's own 'New screens' link is hidden below 64rem on purpose (class nv in the older page bar):
+// the new look is a laptop look first.
 // The reel engine's check card is not built in the new look yet either: that link goes to the older Reel engine tab.
 export const LINKS = Object.freeze({
-  'Settings, under Accounts': olderSettingsHref('accounts'),
+  'Settings, under Accounts': '#/settings/accounts',
   'the older app': uiHref(2), // where the voice and the older video page still live
   'Join recordings by themselves': fieldHref('aiEdit.fromRecorder'), // the switch that sends a take's sound to Kaggle (the Record screen says so)
   'the Kaggle switch in Settings': fieldHref('cloud.enabled'), // the cloud switch (the Record screen says a video made in the cloud goes there)

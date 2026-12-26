@@ -92,11 +92,11 @@ test('the "New screens" text button is hidden below 96rem in the Reel Pop top ba
 
 // ---------- A2: the sentences ----------
 const P = STRINGS.post;
-const OLD_ACCOUNTS = '/?ui=2#/settings/accounts';
+const ACCOUNTS = '#/settings/accounts'; // a group of the new Settings: no single field
 const OLD_TOOLS = '/?ui=2#/settings/accounts?tab=tools'; // the older look's own address of Publishing tools
 const SENTENCES = [
-  ['not connected', fmt(P.notConnected, { name: 'YouTube' }), 'Settings, under Accounts', OLD_ACCOUNTS],
-  ['Facebook not connected', P.notConnectedFacebook, 'Settings, under Accounts', OLD_ACCOUNTS],
+  ['not connected', fmt(P.notConnected, { name: 'YouTube' }), 'Settings, under Accounts', ACCOUNTS],
+  ['Facebook not connected', P.notConnectedFacebook, 'Settings, under Accounts', ACCOUNTS],
   ['switched off for this video', P.switchedOff, 'Settings, under Publishing rules', '#/settings/rules?field=publishing.platforms'],
   ['cards are off', fmt(STRINGS.edit.cardOff, { n: 2 }), 'Settings, turn on: Show editor cards in the video', '#/settings/voice?field=production.editorCards'],
   ['3D shots are off', STRINGS.make.full.off, 'Settings, Reel engine', '#/settings/reel-engine?field=engineReels.shotPromotion'],
@@ -131,9 +131,10 @@ test('every in-app link goes to a real field of the new Settings screen; every o
     if (href.startsWith('#/settings')) {
       const r = parseHash(href);
       assert.equal(r.name, 'settings', name);
-      assert.ok(resolveTarget(r.rest, r.params).field, `${name}: names a field this screen draws`);
+      const target = resolveTarget(r.rest, r.params);
+      assert.ok(href === ACCOUNTS ? target.group === 'accounts' : target.field, `${name}: names a place this screen draws`);
     } else {
-      assert.match(href, /^\/\?ui=2#\/settings\/(accounts|accounts\?tab=tools|voice\?tab=reel)$/, name);
+      assert.match(href, /^\/\?ui=2#\/settings\/(accounts\?tab=tools|voice\?tab=reel)$/, name);
     }
   }
   for (const [phrase, href] of Object.entries(LINKS)) assert.ok(href.startsWith('#/settings') || href.startsWith('/?ui=2'), phrase);
@@ -166,7 +167,7 @@ test('Post: a platform that is not connected shows its sentence with the link; o
   ];
   const out = String(platformsView(rows));
   assert.equal(anchors(out).length, 1);
-  assert.match(out, /Connect it in <a class="tlink" href="\/\?ui=2#\/settings\/accounts">Settings, under Accounts<\/a>\./);
+  assert.match(out, /Connect it in <a class="tlink" href="#\/settings\/accounts">Settings, under Accounts<\/a>\./);
   assert.match(out, /Goes out as a Reel/);
 });
 
