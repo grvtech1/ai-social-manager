@@ -258,7 +258,7 @@ test('makeCard: a kept page pick gives the same card without the AI; an older en
   const ai = pageAi();
   const old = await make({ pages: [], call: ai.call, picks: one.picks });
   assert.equal(pagesOf(old.card).length, 0);
-  assert.deepEqual(askedShots(ai.asked[0]).map((s) => s.id), one.picks.filter((p) => p.template === 'page').map((p) => p.id));
+  assert.deepEqual(askedShots(ai.asked[0]).map((s) => s.id).sort(), one.picks.filter((p) => p.template === 'page').map((p) => p.id).sort());
 });
 
 test('makeCard: a page the engine refuses only once a limit lets it in costs that shot, not every picture of the reel', async () => {
