@@ -11,7 +11,6 @@ import { defaultSettings } from '../src/core/settings.js';
 import { himFor, WALL_SHOT } from '../src/media/cutout/him.js';
 import { runWorker } from '../src/media/cutout/process.js';
 import { wallOfTake } from '../src/media/cutout/wall.js';
-import { NOT_HERE } from '../src/media/cutout/model.js';
 import { locateFfmpeg } from '../src/media/ffmpeg.js';
 import { LOW_MEMORY } from '../src/media/footage-render.js';
 import { frameReader } from '../src/media/footage-render-frames.js';
@@ -43,7 +42,7 @@ function besideHim(a, b) {
   for (let y = 0; y < FULL.height * 0.6; y += 3) for (let x = 0; x < 200; x += 3) for (let p = 0; p < 3; p += 1) { const i = (y * FULL.width + x) * 4 + p; sum += Math.abs(a[i] - b[i]); count += 1; }
   return sum / count;
 }
-const look = (file, more = {}) => wallOfTake({ file, root, nets, freeMb: async () => 16_000, ...more });
+const look = (file, more = {}) => wallOfTake({ file, root, nets, models: async () => ({ finding: 'not used', matting: 'not used' }), freeMb: async () => 16_000, ...more });
 
 const take = recording('take.mp4', Array.from({ length: 11 }, (_, n) => draw({ him: n > 4, side: n, seed: n + 1 })));
 
@@ -52,7 +51,7 @@ test('the wall of a recording: the empty room before he sits down, behind him in
   const presenter = await encodePresenter({ ...shot, sceneStarts: [0, 1.7], total: 3.6 });
   let job = null;
   const him = himFor({
-    db: { get: () => ({ id: 't1', path: take, sha256: 'aa' }) }, contentId: 'c1', effects: [{ id: 'fx1', anchor: { takeId: 't1' } }], presenter, zooms: [], ownRoom: true, log: () => {},
+    db: { get: () => ({ id: 't1', path: take, sha256: 'aa' }) }, contentId: 'c1', effects: [{ id: 'fx1', anchor: { takeId: 't1' } }], presenter, zooms: [], ownRoom: true, log: () => {}, models: async () => ({}),
     encode: (file, out, more) => encodePresenter({ ...shot, ...WALL_SHOT, sourceFile: file, out, ...more }),
     find: () => look(take), cut: async (asked) => { job = asked; return {}; },
   });
@@ -74,8 +73,7 @@ test('the wall of a recording: looked for once, and again only for another recor
     await assert.rejects(look(take, { hash: 'another' }), /the model file is broken/);
   } finally { delete process.env.CUTOUT_TEST; }
   assert.deepEqual(await look(take, { hash: 'another', freeMb: async () => 500, memoryWaitMs: 10, memoryPollMs: 5 }), { failed: LOW_MEMORY, lowMemory: true });
-  process.env.CUTOUT_TEST = 'no model';
-  try { assert.deepEqual(await look(take, { hash: 'another' }), { failed: NOT_HERE }); } finally { delete process.env.CUTOUT_TEST; }
+  assert.deepEqual(await look(take, { hash: 'another', models: async () => ({ failed: 'not here' }) }), { failed: 'not here' });
 });
 
 test('the wall of a recording: he is in every picture, so only a part of it is known, and that is said', async () => {

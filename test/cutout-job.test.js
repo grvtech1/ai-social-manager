@@ -12,6 +12,8 @@ import { cutOutFrames } from '../src/media/cutout/cutout.js';
 import { NOT_CLEAN, UNKNOWN_WALL } from '../src/media/cutout/check.js';
 import { LOW_MEMORY } from '../src/media/footage-render.js';
 import { partWriter } from '../src/media/footage-render-frames.js';
+import { locateFfmpeg } from '../src/media/ffmpeg.js';
+import { sha256 } from '../src/core/util.js';
 import { draw, SIZE } from './cutout-helpers.js';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cutout-job-'));
@@ -33,7 +35,7 @@ const drawn = Array.from({ length: 8 }, (_, n) => draw({ side: n / 3, zoom: n >=
 const source = await video('him.mp4', drawn);
 const wall = { file: await video('wall.mp4', [draw({ him: false, noise: 0 }), draw({ him: false, noise: 0, zoom: 1.12 })]), known: null, wallKnown: 100, zoomedAt: 1, zooms: [ZOOM] };
 const cut = (first, count, more = {}) => cutOutFrames({
-  source, frames: { first, count }, wall, root, nets, size: SIZE, model: async () => ({ file: 'not used' }), freeMb: async () => 16_000, ...more,
+  source, frames: { first, count }, wall, root, nets, size: SIZE, models: async () => ({ finding: 'not used', matting: 'not used' }), freeMb: async () => 16_000, ...more,
 });
 const as = async (mode, run) => {
   process.env.CUTOUT_TEST = mode;
@@ -60,6 +62,27 @@ test('cut-out job: a second render takes it from the computer, other frames are 
   await assert.rejects(as('broken', () => cut(3, 4)), /the model file is broken/);
 });
 
+test('cut-out job: found again when his picture was encoded anew, or changed at another place', async () => {
+  const again = path.join(dir, 'again.mp4'); // the same pictures in another file
+  execFileSync(locateFfmpeg().ffmpeg, ['-v', 'error', '-i', source, '-c:v', 'libx264', '-qp', '0', '-threads', '1', '-metadata', 'comment=another encode', again], { windowsHide: true });
+  assert.notEqual(sha256(fs.readFileSync(again)), sha256(fs.readFileSync(source)));
+  assert.equal((await as('broken', () => cut(4, 4, { source: again }))).again, true);
+  await cut(0, 2); // looks at frames 0 to 2
+  const other = await video('other.mp4', drawn.map((d, n) => (n === 5 ? drawn[7] : d)));
+  assert.equal((await as('broken', () => cut(0, 2, { source: other }))).again, true);
+  await assert.rejects(as('broken', () => cut(4, 4, { source: other })), /the model file is broken/);
+});
+
+test('cut-out job: one that hangs is ended soon after its last picture, one that is only slow is not', async () => {
+  const before = folders().length;
+  await assert.rejects(as('hangs at the second', () => cut(1, 3, { startMs: 60_000, pictureMs: 1500 })), /too long/);
+  assert.equal(folders().length, before);
+  const began = Date.now();
+  const slow = await as('a second each', () => cut(1, 3, { startMs: 60_000, pictureMs: 30_000 }));
+  assert.equal(slow.failed, undefined, slow.failed);
+  assert.ok(Date.now() - began > 3000);
+});
+
 test('cut-out job: one that lies beside him is refused with a sentence, also the second time', async () => {
   const refused = await as('beside him', () => cut(0, 3));
   assert.equal(refused.failed, NOT_CLEAN);
@@ -69,10 +92,10 @@ test('cut-out job: one that lies beside him is refused with a sentence, also the
 
 test('cut-out job: without a known wall, the model file or free memory nothing starts', async () => {
   const before = folders().length;
-  const model = async () => assert.fail('nothing should be asked for');
-  assert.deepEqual(await cut(1, 2, { model, wall: { ...wall, wallKnown: 89 } }), { failed: UNKNOWN_WALL });
-  assert.deepEqual(await cut(1, 2, { model, wall: { ...wall, file: null } }), { failed: UNKNOWN_WALL });
-  assert.deepEqual(await cut(1, 2, { model: async () => ({ failed: 'not here' }) }), { failed: 'not here' });
+  const models = async () => assert.fail('nothing should be asked for');
+  assert.deepEqual(await cut(1, 2, { models, wall: { ...wall, wallKnown: 89 } }), { failed: UNKNOWN_WALL });
+  assert.deepEqual(await cut(1, 2, { models, wall: { ...wall, file: null } }), { failed: UNKNOWN_WALL });
+  assert.deepEqual(await cut(1, 2, { models: async () => ({ failed: 'not here' }) }), { failed: 'not here' });
   const low = { failed: LOW_MEMORY, lowMemory: true };
   assert.deepEqual(await cut(1, 2, { freeMb: async () => 900, memoryWaitMs: 20, memoryPollMs: 5 }), low);
   assert.deepEqual(await as('no memory', () => cut(1, 2)), low);

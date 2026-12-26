@@ -1172,7 +1172,7 @@ export function previewPackage(pkg) {
  * reused, durationSeconds }.
  */
 export async function renderContent({ db, secrets, settings: given, contentId, jobId = null, log = () => {}, force = false, preview = false, sceneRange = null, packageHint = null, presenterOverride = null, footageSeams = {} }) {
-  // footageSeams, for the tests: { draw } in place of the drawing browser; { onCues(cues), onMux(args) } see what the
+  // footageSeams, for the tests: { draw } in place of the drawing browser; { him } in place of the cut-out's models; { onCues(cues), onMux(args) } see what the
   // captions and the last pass are given.
   const isRange = sceneRange !== null; // [slice1-range] range preview: subset of scenes, stage cache on
   const base = preview ? previewSettings(given) : given;
@@ -1810,7 +1810,7 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
         fx = await planRenderFootage({ db, contentId, pkg, log, asset: presenterAsset, tightened: audio.tightened, isRange, video: { total, presenter: presenterFile, overlays: faceOverlays, windows: splitWindows, takeCuts: audio.cutTimes ?? [], punch: settings.presenter.jumpZoom ? { sceneStarts: shot.sceneStarts, cutTimes, total } : null, busy: busyOf(faceOverlays, hookOverlays), soundsOf, shape: him } });
         // for an effect behind him: the empty wall goes through the same crop, look and punch-in as his own picture
         const encode = (file, out, more) => presenter({ ...shot, ...WALL_SHOT, sourceFile: file, out, ...more });
-        const cutHim = himFor({ db, contentId, effects: effectsOf(pkg), presenter: presenterFile, encode, zooms: fx.zooms, ownRoom: !studioUsed && !depthRoom, log });
+        const cutHim = himFor({ db, contentId, effects: effectsOf(pkg), presenter: presenterFile, encode, zooms: fx.zooms, ownRoom: !studioUsed && !depthRoom, log, ...footageSeams.him });
         fx = await alone(() => drawFootage(fx, 'under', { presenter: presenterFile, him: cutHim }, { dir, log, draw: footageSeams.draw }));
       }
       // with the effects under the cards; without them if the picture cannot be put together with them

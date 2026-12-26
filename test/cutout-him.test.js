@@ -13,11 +13,12 @@ const TAKES = { t1: { id: 't1', path: here, sha256: 'aa' }, t2: { id: 't2', path
 const ZOOMS = [{ startFrame: 60, frames: 30 }];
 const effects = [['fx1', 't1'], ['fx2', 't1'], ['fx3', 't2'], ['fx4', 'gone'], ['fx5', 'other video']].map(([id, takeId]) => ({ id, anchor: { takeId } }));
 
-function made({ found = {}, ...more } = {}) {
-  const calls = { found: [], encoded: [], cut: [] };
+function made({ found = {}, files = { finding: 'a', matting: 'b' }, ...more } = {}) {
+  const calls = { models: 0, found: [], encoded: [], cut: [] };
   const him = himFor({
     db: { get: (_, id, contentId) => (contentId === 'c1' ? TAKES[id] : undefined) }, contentId: 'c1', effects, presenter: 'him.mp4', zooms: ZOOMS, ownRoom: true, log: () => {},
     encode: async (file, out, options) => { calls.encoded.push([file, out, options]); return `encoded ${out}`; },
+    models: async () => { calls.models += 1; return files; },
     find: async ({ hash }) => { calls.found.push(hash); return found.failed ? found : { file: 'wall.mp4', known: 'known.mp4', wallKnown: 96, ...found }; },
     cut: async (job) => { calls.cut.push(job); return { at: () => null }; },
     ...more,
@@ -62,8 +63,19 @@ test('cut-out of him: another room, a take that is not here, no memory: a senten
   const low = made({ found: { failed: LOW_MEMORY, lowMemory: true } });
   assert.deepEqual(await low.ask('fx1'), { failed: LOW_MEMORY, lowMemory: true });
   await low.ask('fx1');
-  assert.equal(low.calls.found.length, 2, 'asked again when there may be memory');
+  assert.equal(low.calls.found.length, 1, 'the memory is waited for once');
   for (const c of [other.calls, calls, low.calls]) assert.deepEqual([c.encoded, c.cut], [[], []]);
+});
+
+test('cut-out of him: the models are asked for once and before the wall, the cut-out gets their files', async () => {
+  const none = made({ files: { failed: 'not here' } });
+  assert.deepEqual([await none.ask('fx1'), await none.ask('fx3')], [{ failed: 'not here' }, { failed: 'not here' }]);
+  assert.deepEqual(none.calls, { models: 1, found: [], encoded: [], cut: [] });
+  const { calls, ask } = made();
+  await ask('fx1');
+  await ask('fx3');
+  assert.equal(calls.models, 1);
+  assert.deepEqual(await calls.cut[1].models(), { finding: 'a', matting: 'b' });
 });
 
 test('cut-out of him: a wall that was never seen goes on without an encode, the cut-out says why', async () => {

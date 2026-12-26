@@ -53,10 +53,23 @@ function framesOf(args, size) {
   return { next: async () => (await each.next()).value ?? null, stop };
 }
 
+const framesFrom = (file, { first, count }) => [...(first > 0 ? ['-ss', ((first - 0.5) / FPS).toFixed(5)] : []),
+  '-i', file, '-map', '0:v:0', '-frames:v', String(count), '-fps_mode', 'passthrough'];
+
 /** Frames `first` .. `first + count - 1` of a 30 fps video as RGBA. */
 export function frameReader(file, { first, count, width, height }) {
-  const seek = first > 0 ? ['-ss', ((first - 0.5) / FPS).toFixed(5)] : [];
-  return framesOf([...seek, '-i', file, '-map', '0:v:0', '-frames:v', String(count), '-fps_mode', 'passthrough', '-vf', TO_RGB], width * height * 4);
+  return framesOf([...framesFrom(file, { first, count }), '-vf', TO_RGB], width * height * 4);
+}
+
+/** One sha256 of the same frames as they are in the video: two encodes with the same pictures in them have the same one. */
+export async function framesHash(file, { first, count }) {
+  const { child, closed } = start([...framesFrom(file, { first, count }), '-f', 'hash', '-hash', 'sha256', '-'], ['ignore', 'pipe', 'pipe']);
+  let said = '';
+  for await (const chunk of child.stdout) said += chunk;
+  const problem = await closed;
+  const [, hash] = /^SHA256=([0-9a-f]{64})/.exec(said) ?? [];
+  if (problem || !hash) throw new Error(problem ?? 'FFmpeg gave no hash of the pictures.');
+  return hash;
 }
 
 /** Frames of a recording spread over `seconds` from second `from`, as RGBA. `chain`: the filters that bring it to width x height. */

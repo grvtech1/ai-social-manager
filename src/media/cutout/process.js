@@ -3,18 +3,19 @@
 import { spawn } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { paths } from '../../config.js';
 import { isOutOfMemory } from '../ffmpeg.js';
 import { LOW_MEMORY } from '../footage-render.js';
 import { memoryFree } from '../memory.js';
-import { NOT_HERE } from './model.js';
 
 const WORKER = path.join(path.dirname(fileURLToPath(import.meta.url)), 'worker.mjs');
 const NO_MEMORY = new Set([3221225773, 3221225495]); // Windows: nothing left to give out, not enough quota
 const lowMemory = (message) => Object.assign(new Error(message), { refusal: { failed: LOW_MEMORY, lowMemory: true } });
 
-/** -> what the worker's `done` says. Throws the cancel's reason, or an error. freeMb, waitMs, pollMs: for tests (memory.js). */
-export async function runWorker(job, { needMb, signal, timeoutMs, onProgress = () => {}, ...memory }) {
+/**
+ * -> what the worker's `done` says. Throws the cancel's reason, or an error. The process is ended when it says nothing for
+ * `timeoutMs`, or for `stepMs` once it has told of a step. freeMb, waitMs, pollMs: for tests (memory.js).
+ */
+export async function runWorker(job, { needMb, signal, timeoutMs, stepMs = timeoutMs, onProgress = () => {}, ...memory }) {
   if (!(await memoryFree(needMb, { ...memory, signal }))) throw lowMemory('memory stayed low');
   signal?.throwIfAborted();
   return new Promise((resolve, reject) => {
@@ -23,18 +24,22 @@ export async function runWorker(job, { needMb, signal, timeoutMs, onProgress = (
     let said = '';
     let done = null;
     let problem = null;
-    let missing = false;
     const stop = () => child.kill('SIGKILL');
     signal?.addEventListener('abort', stop, { once: true });
-    const timer = setTimeout(() => { problem = 'it took too long'; stop(); }, timeoutMs);
+    let timer;
+    const waitFor = (ms) => {
+      clearTimeout(timer);
+      timer = setTimeout(() => { problem = 'it took too long'; stop(); }, ms);
+    };
+    waitFor(timeoutMs);
     child.stdout.on('data', (data) => {
       const lines = (rest + data).split('\n');
       rest = lines.pop();
       for (const line of lines.filter((l) => l.startsWith('{'))) {
         const event = JSON.parse(line);
-        if (event.event === 'progress') onProgress(event);
+        if (event.event === 'progress') { waitFor(stepMs); onProgress(event); }
         if (event.event === 'done') done = event;
-        if (event.event === 'error') { problem = event.message; missing = event.missing; }
+        if (event.event === 'error') problem = event.message;
       }
     });
     child.stderr.on('data', (data) => { said = (said + data).slice(-2000); });
@@ -47,8 +52,8 @@ export async function runWorker(job, { needMb, signal, timeoutMs, onProgress = (
       if (done && code === 0) return resolve(done);
       const why = problem ?? `${said.trim().split('\n').at(-1) ?? ''} (code ${code})`;
       if (NO_MEMORY.has(code) || isOutOfMemory(`${why} ${said}`) || /bad alloc|allocat/i.test(why)) return reject(lowMemory(why));
-      return reject(Object.assign(new Error(why), missing ? { refusal: { failed: NOT_HERE } } : {}));
+      return reject(new Error(why));
     });
-    child.stdin.end(JSON.stringify({ models: paths.models, ...job }));
+    child.stdin.end(JSON.stringify(job));
   });
 }

@@ -72,10 +72,10 @@ try {
   const job = JSON.parse(text);
   const size = { width: job.width, height: job.height };
   const { openNets } = await import(job.nets ? pathToFileURL(job.nets) : './nets.mjs');
-  const nets = await openNets({ models: job.models, matting: job.matting ?? null, threads: THREADS, ...size });
+  const nets = await openNets({ finding: job.finding, matting: job.matting ?? null, threads: THREADS, ...size });
   say({ event: 'done', ...(await { cut, wall }[job.task](job, nets, size)), peakMb: Math.round(process.resourceUsage().maxRSS / 1024) });
   process.exit(0);
 } catch (error) {
-  say({ event: 'error', message: String(error?.message ?? error).slice(0, 500), missing: error?.missing === true });
+  say({ event: 'error', message: String(error?.message ?? error).slice(0, 500) });
   process.exit(1);
 }
