@@ -52,12 +52,13 @@ function openingOf(pkg) {
 
 /**
  * What approving starts, in the words of the step approval-step.js's nextStep picks (the approve route does exactly that step):
- * a new voice first (`voice`), AI clips on Kaggle (their shots go there; `again` when clips were asked for before), a render on
+ * a new voice first (`voice`), AI clips on Kaggle (their shots go there; about `minutes` of the week's GPU, `left` = what new work may still use,
+ * null = not known; `again` when clips were asked for before), a render on
  * this PC (`withoutClips`: points that have no clip), or nothing until `waitsFor` is there.
  */
 function afterApprove({ step, clips, waitsFor, newVoice, waits }) {
   const voice = newVoice ? { voice: { engine: newVoice.engine, leavesPc: newVoice.leavesPc } } : {};
-  const ask = clips ? { engine: clips.engine, label: clips.label, count: clips.count, leavesPc: true, ...(clips.askedBefore ? { again: true } : {}) } : null;
+  const ask = clips ? { engine: clips.engine, label: clips.label, count: clips.count, leavesPc: true, minutes: clips.minutes, left: clips.left, ...(clips.askedBefore ? { again: true } : {}) } : null;
   if (step === 'voice' || step === 'clips') return { renders: false, aiClips: clips?.count > 0 ? ask : null, waitsFor: null, ...voice };
   if (step === 'wait') return { renders: false, aiClips: clips?.stuck ? ask : null, waitsFor: waits, ...voice };
   return { renders: !waitsFor, aiClips: null, ...(clips?.haveClips ? { withoutClips: clips.without } : {}), waitsFor: waitsFor ?? null };

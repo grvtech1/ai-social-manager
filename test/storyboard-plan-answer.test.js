@@ -1,12 +1,14 @@
 // The storyboard GET answer for the picture plan: version, seconds of each scene (measured when a voice exists, else
 // approx), the check of scene 1, flags, what approving starts, what the video is doing. Reads only: no paid call.
 import './env.mjs';
+import path from 'node:path';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRouter } from '../src/web/http.js';
 import { registerStoryboard } from '../src/web/api-storyboard.js';
+import { paths } from '../src/config.js';
 import { addVersion } from '../src/content/store.js';
-import { aiClipChoices } from '../src/cloud/ai-clips.js';
+import { aiClipChoices, clipsMinutes } from '../src/cloud/ai-clips.js';
 import { ENGINES } from '../src/cloud/ai-clips-rules.js';
 import { nowIso } from '../src/core/util.js';
 import { enqueue } from '../src/jobs/queue.js';
@@ -59,6 +61,19 @@ test('with a voice made for this script the seconds are measured', async () => {
   assert.deepEqual([data.plan.totalSeconds, data.plan.approx], [24, false]);
 });
 
+test('the plan can be played with its voice: the address only while the voice speaks these words', async () => {
+  const v = planVideo({ name: 'answer-voice-file', fullAi: true });
+  assert.deepEqual((await answerOf(v)).data.voice, { url: null, matches: null }, 'no voice yet');
+  addVoice(v);
+  v.db.run("UPDATE assets SET path = ? WHERE id = 'ast_voice1'", path.join(paths.media, 'made-up', 'voice.wav'));
+  const { voice } = (await answerOf(v)).data;
+  assert.equal(voice.matches, true);
+  assert.match(voice.url, /made-up\/voice\.wav$/);
+  const pkg = v.pkg();
+  addVersion(v.db, v.id, { ...pkg, scenes: pkg.scenes.filter((s, i) => i !== 2), storyboard: { ...pkg.storyboard, scenes: pkg.storyboard.scenes.filter((s, i) => i !== 2) } }, { createdBy: 'test' });
+  assert.deepEqual((await answerOf(v)).data.voice, { url: null, matches: false }, 'it speaks other lines now');
+});
+
 test('an approved plan reads as approved; after a change it is outdated, and the older tab sees it not approved', async () => {
   const v = planVideo({ name: 'answer-approved', fullAi: true, approved: 'hash' });
   const a = (await answerOf(v)).data;
@@ -72,8 +87,10 @@ test('an approved plan reads as approved; after a change it is outdated, and the
 test('what approving starts: AI clips on Kaggle with their count, or the recording it waits for', async () => {
   const v = planVideo({ name: 'answer-clips', fullAi: true, aiClipsEngine: 'ltx' });
   const { data } = await answerOf(v);
-  const count = aiClipChoices(v.db, v.settings, v.id).points.filter((p) => p.suggested && !p.blocked).length;
-  assert.deepEqual(data.plan.afterApprove, { renders: false, aiClips: { engine: 'ltx', label: ENGINES.ltx.label, count, leavesPc: true }, waitsFor: count > 0 ? null : 'visuals' });
+  const wanted = new Set(aiClipChoices(v.db, v.settings, v.id).points.filter((p) => p.suggested && !p.blocked).map((p) => p.sceneId));
+  const count = wanted.size;
+  const minutes = clipsMinutes(ENGINES.ltx, v.pkg().scenes.filter((s) => wanted.has(s.id)), v.pkg(), v.settings);
+  assert.deepEqual(data.plan.afterApprove, { renders: false, aiClips: { engine: 'ltx', label: ENGINES.ltx.label, count, leavesPc: true, minutes, left: null }, waitsFor: count > 0 ? null : 'visuals' });
   const own = planVideo({ name: 'answer-wait' });
   const waits = (await answerOf({ ...own, settings: settingsFor(own.db, { production: { voice: { provider: 'upload' } } }) })).data;
   assert.deepEqual(waits.plan.afterApprove, { renders: false, aiClips: null, waitsFor: 'your voice recording' });

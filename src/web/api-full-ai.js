@@ -12,7 +12,8 @@ import { invalid } from '../core/errors.js';
 import { currentVersion } from '../content/store.js';
 import { VOICE_ENGINES, engineStatus, estimateVoice } from '../media/voice-engines.js';
 import { elevenlabsCredits } from '../media/elevenlabs.js';
-import { accountsSummary } from '../cloud/accounts.js';
+import { accountsSummary, minutesLeft, slotFor } from '../cloud/accounts.js';
+import { clipCosts } from '../cloud/ai-clips.js';
 import { ENGINES as AI_CLIP_ENGINES } from '../cloud/ai-clips-rules.js';
 import { startFullAi, fullAiStatus } from '../content/full-ai.js';
 import { cancelVoiceRun, latestVoiceRun, publicVoiceRun } from '../cloud/voice-runs.js';
@@ -60,6 +61,9 @@ export function registerFullAi(router, ctx) {
       trial: e.trial,
     }));
 
+    // What AI clips would take of the Kaggle week, said before he chooses them.
+    const aiClips = { ready: Boolean(slotFor(settings, secrets, 'clips')), left: minutesLeft({ db, secrets, settings }, 'clips'), ...clipCosts(pkg, settings) };
+
     const credits = await elevenlabsCredits(secrets).catch(() => null);
     const meter = kaggleMeter({ db, secrets, settings });
     const humanOnly = Boolean(settings.review?.humanOnly);
@@ -67,7 +71,7 @@ export function registerFullAi(router, ctx) {
     const run = latestVoiceRun(db, id);
     const voiceRun = run ? publicVoiceRun(run) : null;
 
-    ok(res, { engines, aiClipEngines, elevenlabsCredits: credits, kaggleMeter: meter, humanOnly, status, voiceRun });
+    ok(res, { engines, aiClipEngines, aiClips, elevenlabsCredits: credits, kaggleMeter: meter, humanOnly, status, voiceRun });
   });
 
   // ── POST /api/voice-runs/:id/cancel ──────────────────────────────────────
