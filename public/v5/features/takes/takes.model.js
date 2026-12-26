@@ -73,7 +73,7 @@ function stripOf({ answer, words, active, used }, take, n) {
     hearWhy: out ? TAKES.hearOut : hearable ? '' : TAKES.hearNo,
     where: whereText(answer),
     canRemove: !busy && !inPlan,
-    keptWhy: inPlan ? TAKES.kept : '',
+    keptWhy: inPlan ? [TAKES.kept, out ? '' : TAKES.keptLeave].filter(Boolean).join(' ') : '',
     url: take.url, proxyUrl: take.proxyUrl ?? null,
   });
 }
@@ -86,29 +86,43 @@ function firstOf(strips) {
   return most ?? strips.at(-1);
 }
 
-/** Why the choice of takes is old, or null. `changed`: the choice's date when he last changed a take on this screen. */
+const rangesKey = (ranges) => JSON.stringify((ranges ?? []).map((r) => [r.from, r.to]).sort((a, b) => a[0] - b[0] || a[1] - b[1]));
+
+/** What he left out differs from what it was when he first touched it after this choice (put back again: it does not). */
+const changedSince = (changed, plan, takes) => changed?.planAt === plan.madeAt
+  && takes.some((t) => changed.excludes[t.id] && rangesKey(t.exclude) !== rangesKey(changed.excludes[t.id]));
+
+/**
+ * Why the choice of takes is old, or null; nothing is asked of him while work runs. `changed`: { planAt, excludes: { take id:
+ * ranges } } as they were before his first change on this screen after that choice.
+ */
 function choiceOf({ answer, active, used, changed }) {
   const { plan, takes, jobs } = answer;
-  if (!plan || active.some((j) => j.kind === 'plan')) return null;
+  if (active.length) return null;
+  // Words but no choice (the automatic run was stopped, or takes were added by hand): the way to choose.
+  if (!plan) return takes.some((t) => t.transcript) ? Object.freeze({ text: TAKES.notChosen, first: true }) : null;
   const after = (at) => Boolean(at) && at > plan.madeAt;
   const leftOut = used.parts.some((p) => (takes.find((t) => t.id === p.takeId)?.exclude ?? []).some((r) => partsUnder([p], r).length));
   const newer = takes.some((t) => after(t.createdAt) && t.transcript && !(t.exclude ?? []).some((r) => isWhole(r, t.seconds)));
   const heard = jobs?.transcribe?.status === 'succeeded' && jobs.transcribe.result?.transcribed > 0 && after(jobs.transcribe.at);
-  const text = (leftOut && TAKES.oldPart) || (newer && TAKES.oldNew) || (heard && TAKES.oldHeard) || (changed === plan.madeAt && TAKES.oldChanged);
-  return text ? Object.freeze({ text }) : null;
+  const text = (leftOut && TAKES.oldPart) || (newer && TAKES.oldNew) || (heard && TAKES.oldHeard) || (changedSince(changed, plan, takes) && TAKES.oldChanged);
+  // stuck: it still uses a left out part, and choosing again does not always cure that.
+  return text ? Object.freeze({ text, stuck: Boolean(leftOut) }) : null;
 }
 
 /** id: the video; answer: GET .../takes; words: GET .../takes/words (or null); jobs: GET /api/jobs; video: { approved, finished }. */
-export function takesModel({ id = null, answer, words, jobs, video, changed }) {
+export function takesModel({ id = null, answer, words, jobs, video, changed, keepFirst = null }) {
   const active = activeJobs(answer, jobs, id);
   const used = usedOf(answer.plan);
   const recorded = [...answer.takes].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   const strips = recorded.map((take, i) => stripOf({ answer, words, active, used }, take, i + 1));
-  const first = strips.length ? firstOf(strips) : null;
+  // The one put on top when the screen opened stays there: nothing moves under his hand.
+  const first = strips.length ? strips.find((s) => s.id === keepFirst) ?? firstOf(strips) : null;
   const finished = Boolean(video?.finished);
   const choice = finished ? null : choiceOf({ answer, active, used, changed });
   const { plan, joined } = answer;
-  const waits = Boolean(plan) && !finished && !choice && !active.length && !(joined && joined.madeAt >= plan.madeAt);
+  // A stuck choice can still be put in: the join reads what is left out (story-plan.js planStoryJoin).
+  const waits = Boolean(plan) && !finished && (!choice || choice.stuck) && !active.length && !(joined && joined.madeAt >= plan.madeAt);
   const lost = waits ? (plan.lines ?? []).filter((l) => l.status === 'missing' && !l.decision).length : 0;
   return Object.freeze({
     strips: Object.freeze(first ? [first, ...strips.filter((s) => s !== first)] : []),
@@ -121,6 +135,8 @@ export function takesModel({ id = null, answer, words, jobs, video, changed }) {
     notInVideo: waits && !lost,
     missing: lost ? (lost === 1 ? TAKES.missingOne : fmt(TAKES.missing, { n: lost })) : '',
     approved: Boolean(video?.approved),
+    // Choosing again keeps his pace, pauses and word cuts in the video, not these (takes-job.js planLines).
+    editsDropped: Boolean(plan?.lineChoices?.length || plan?.takeExcludes?.length),
     older: answer.total > answer.maxTakes ? fmt(TAKES.older, { total: answer.total, max: answer.maxTakes }) : '',
     unheardCount: strips.filter((s) => !s.hasWords).length,
   });

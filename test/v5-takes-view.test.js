@@ -20,6 +20,13 @@ const ui = (over = {}) => ({ id: 'cnt_1', open: 'ast_a', ask: null, busy: false,
 const page = (m, u = ui()) => String(bodyView(m, u));
 const count = (text, part) => text.split(part).length - 1;
 
+test('while a question is open, the button that asked it is not shown a second time', () => {
+  const m = model();
+  const asked = page(m, ui({ open: m.strips[0].id, ask: { kind: 'out', take: m.strips[0].id } }));
+  assert.equal(asked.split(`data-act="out" data-take="${m.strips[0].id}"`).length - 1, 0);
+  assert.match(asked, /data-act="ask-yes"/);
+});
+
 test('a strip for each take; only the open one has its words and player, the others one button to open', () => {
   const out = page(model());
   assert.equal(count(out, 'data-strip='), 2);
@@ -85,9 +92,13 @@ test('running work: said once, a Stop only while it waits; an old choice has one
   const running = page(model({ jobs: { transcribe: { status: 'running' } } }));
   assert.doesNotMatch(running, /data-act="stop"/);
   assert.match(running, /cannot be stopped from here/);
-  const old = page(model({}, { changed: PLAN.madeAt }));
+  const old = page(model({}, { changed: { planAt: PLAN.madeAt, excludes: { ast_a: [{ from: 30, to: 31 }] } } }));
   assert.equal(count(old, 'data-act="choose"'), 1);
   assert.doesNotMatch(page(model()), /data-act="choose"/);
+  assert.doesNotMatch(page(model({}, { changed: null }), ui({ ask: { kind: 'choose' } })), /not kept/);
+  const picked = model({ plan: { ...PLAN, lineChoices: [{ lineId: 'hook:1' }] } }, { changed: { planAt: PLAN.madeAt, excludes: { ast_a: [{ from: 30, to: 31 }] } } });
+  assert.match(page(picked, ui({ ask: { kind: 'choose' } })), /The tellings you picked and the trims you made in Edit are not kept\./);
+  assert.match(page(model({ plan: null, joined: null })), /data-act="choose"[^>]*>Choose the takes</);
 });
 
 test('no takes: one line and the way to record; the top names the video and goes back', () => {

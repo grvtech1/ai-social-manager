@@ -16,7 +16,7 @@ export function failText(err, kind) {
 
 /**
  * id: the video. get() -> { model, ui }. setUi(patch) draws. load() reads the server again. focus(name): data-focus.
- * changed(planAt): he changed a take after that choice was made. seek(seconds): play the open take from there.
+ * changed({ planAt, excludes }): he changed a take after that choice was made; `excludes` are the ranges as they were. seek(seconds): play the open take from there.
  */
 export function createTakesActions({ id, calls, get, setUi, load, focus, changed, seek }) {
   const stripOf = (takeId) => get().model?.strips.find((s) => s.id === takeId) ?? null;
@@ -24,11 +24,12 @@ export function createTakesActions({ id, calls, get, setUi, load, focus, changed
   async function write(call, { done = '', take = null, touches = false, kind = '' } = {}) {
     if (get().ui.busy) return;
     const planAt = get().model?.planAt;
+    const excludes = Object.fromEntries((get().model?.strips ?? []).map((s) => [s.id, s.exclude]));
     setUi({ busy: true, ask: null, said: null });
     let said;
     try {
       await call();
-      if (touches && planAt) changed(planAt);
+      if (touches && planAt) changed({ planAt, excludes });
       said = done ? { text: done, tone: 'ok', take } : null;
     } catch (err) {
       said = { text: failText(err, kind), tone: 'bad', take };
@@ -38,11 +39,17 @@ export function createTakesActions({ id, calls, get, setUi, load, focus, changed
   }
 
   const ask = (kind, take = null) => { if (get().ui.busy) return; setUi({ ask: { kind, take }, said: null, marking: null }); focus('ask-no'); };
-  const exclude = (strip, ranges, done) => write(() => calls.exclude(strip.id, ranges), { done, take: strip.id, touches: true });
+  // The whole list is sent, so it is made from what the server has now, not from what was on screen: a part marked meanwhile
+  // (another tab, or a read that failed after a save) is never erased.
+  const exclude = (strip, rangesOf, done) => write(async () => {
+    const fresh = (await load()) === false ? null : stripOf(strip.id);
+    if (!fresh) throw new Error('not read');
+    await calls.exclude(fresh.id, rangesOf(fresh));
+  }, { done, take: strip.id, touches: true });
 
   async function leaveOut(strip) {
     if (strip.exclude.length >= MAX_RANGES) { setUi({ ask: null, said: { text: TAKES.outFull, tone: 'bad', take: strip.id } }); return; }
-    await exclude(strip, withOut(strip.exclude, strip.seconds), fmt(TAKES.outDone, { take: strip.label }));
+    await exclude(strip, (now) => withOut(now.exclude, now.seconds), fmt(TAKES.outDone, { take: strip.label }));
     focus(`back:${strip.id}`);
   }
 
@@ -67,7 +74,7 @@ export function createTakesActions({ id, calls, get, setUi, load, focus, changed
     back: async ({ take }) => {
       const strip = stripOf(take);
       if (!strip) return;
-      await exclude(strip, withoutOut(strip.exclude, strip.seconds), fmt(TAKES.backDone, { take: strip.label }));
+      await exclude(strip, (now) => withoutOut(now.exclude, now.seconds), fmt(TAKES.backDone, { take: strip.label }));
       focus(`out:${take}`);
     },
     mark: ({ take }) => { if (!get().ui.busy) setUi({ marking: { take, first: null, last: null }, ask: null, said: null }); },
@@ -85,12 +92,13 @@ export function createTakesActions({ id, calls, get, setUi, load, focus, changed
       if (!strip || m?.take !== take || m.first === null || get().ui.busy) return;
       const part = partFor(strip.words, m.first, m.last ?? m.first);
       setUi({ marking: null });
-      await exclude(strip, withPart(strip.exclude, part), TAKES.markedDone);
+      await exclude(strip, (now) => withPart(now.exclude, part), TAKES.markedDone);
       focus(`mark:${take}`);
     },
     'part-back': async ({ take, i }) => {
       const strip = stripOf(take);
-      if (strip) await exclude(strip, withoutPart(strip.exclude, Number(i)), TAKES.partDone);
+      const part = strip?.exclude[Number(i)];
+      if (part) await exclude(strip, (now) => withoutPart(now.exclude, part), TAKES.partDone);
     },
     // Words the app already has are replaced: ask first. A take with none has nothing to lose.
     hear: ({ take }) => {

@@ -72,7 +72,9 @@ async function prepare(db) {
   const heard = enqueue(db, { type: 'takes.transcribe', payload: { contentId: item.id } });
   db.run("UPDATE jobs SET status = 'succeeded', result_json = ?, finished_at = ? WHERE id = ?", JSON.stringify({ transcribed: 2, notKept: ['balcony-take-4.mp4: no words were heard'] }), '2026-12-20T11:00:00.000Z', heard.id);
   await planJoins({ db, secrets: {}, settings, contentId: item.id });
-  return { contentId: item.id };
+  const none = createContentItem(db, { title: 'Watering in ten seconds', series: 'ai-in-30', pillar: 'news' });
+  addVersion(db, none.id, { ...pkg, title: 'Watering in ten seconds' }, { createdBy: 'test' });
+  return { contentId: item.id, emptyId: none.id };
 }
 
 const inPage = (id, rest = '') => `document.querySelector('[data-strip="${id}"]${rest}')`;
@@ -141,6 +143,7 @@ test('Your takes: listen, mark a part, leave out and back, hear again, stop, rem
     await click(page, act('part-back', 'ast_taketwo'));
     await page.wait(`document.querySelectorAll('.tk-word.struck').length === 0`);
     assert.deepEqual(excludeOf('ast_taketwo'), []);
+    assert.equal(await count(page, '.tk-page [data-act="choose"]'), 0, 'put back as it was: the choice is not old');
   });
 
   await t.test('leaving a used take out is asked first; a double press writes once; it comes back', async () => {
@@ -249,6 +252,11 @@ test('Your takes: listen, mark a part, leave out and back, hear again, stop, rem
     const wide = await page.evalJs(`[...document.querySelectorAll('body *')].filter((e) => e.getBoundingClientRect().right > 391 && !e.closest('.tk-film')).slice(0, 6).map((e) => e.tagName + '.' + e.className + ' ' + Math.round(e.getBoundingClientRect().right))`);
     assert.deepEqual(wide, [], 'nothing sticks out on the right');
     await page.guards(390);
+    await click(page, act('back', 'ast_taketwo'));
+    await click(page, act('out', 'ast_taketwo'));
+    await page.wait(`!!document.querySelector('.tk-ask')`);
+    await shot('takes-ask-out-390');
+    await answer(page, act('ask-no'));
     await click(page, act('out', 'ast_takefour'));
     await page.wait(`!!${inPage('ast_takefour')}?.classList.contains('out')`);
     await shot('takes-left-out-390');
@@ -264,6 +272,16 @@ test('Your takes: listen, mark a part, leave out and back, hear again, stop, rem
     }
     await click(page, act('retry'));
     await page.wait(`!!document.querySelector('.tk-strip')`);
+  });
+
+  await t.test('a video with no takes says so and offers to record', async () => {
+    for (const width of [1440, 390]) {
+      await page.size(width);
+      await page.go(`#/takes/${seed.emptyId}`, `!!document.querySelector('.tk-empty')`);
+      assert.match(await textOf(page, '.tk-empty'), /no takes yet/);
+      await shot(`takes-empty-${width}`);
+      await page.guards(width);
+    }
   });
 
   await t.test('twelve takes on one sheet', async () => {

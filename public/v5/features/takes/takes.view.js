@@ -16,16 +16,17 @@ export const topView = ({ title = '', lang = '' }) => html`<div class="ptop"><a 
 function notices(model, ui) {
   const { work, choice } = model;
   const disabled = ui.busy ? html` disabled` : '';
-  const main = (act, label) => html`<button type="button" class="btn k" data-act="${act}" data-focus="${act}"${disabled}>${label}</button>`;
+  const main = (act, label, cls = 'btn k') => html`<button type="button" class="${cls}" data-act="${act}" data-focus="${act}"${disabled}>${label}</button>`;
   const approved = model.approved ? TAKES.approvedToo : '';
+  const dropped = model.editsDropped ? TAKES.askChooseDrops : '';
   const ask = (kind) => (kind === 'choose'
-    ? askView(ui, { text: TAKES.askChoose, yes: TAKES.askChooseYes, no: TAKES.askChooseNo, extra: approved })
+    ? askView(ui, { text: choice.first ? TAKES.askChooseFirst : TAKES.askChoose, yes: TAKES.askChooseYes, no: TAKES.askChooseNo, extra: [dropped, approved].filter(Boolean).join(' ') })
     : askView(ui, { text: TAKES.askJoin, yes: TAKES.askJoinYes, no: TAKES.askJoinNo, extra: approved }));
   const rows = [
     work ? html`<div class="tk-slip work"><p><b>${work.text}</b> ${work.note} ${work.where}</p>${work.stop ? html`<button type="button" class="btn sm" data-act="stop" data-job="${work.stop}" data-focus="stop"${disabled}>${TAKES.stop}</button>` : ''}</div>` : '',
     ...model.failed.map((text) => html`<div class="tk-slip bad"><p>${text}</p></div>`),
-    choice ? html`<div class="tk-slip old"><p><b>${choice.text}</b></p>${ui.ask?.kind === 'choose' ? ask('choose') : main('choose', TAKES.choose)}</div>` : '',
-    model.notInVideo ? html`<div class="tk-slip old"><p><b>${TAKES.notInVideo}</b></p>${ui.ask?.kind === 'join' ? ask('join') : main('join', TAKES.join)}</div>` : '',
+    choice ? html`<div class="tk-slip old"><p><b>${choice.text}</b></p>${ui.ask?.kind === 'choose' ? ask('choose') : choice.first ? main('choose', TAKES.chooseFirst, 'btn sm') : main('choose', TAKES.choose)}</div>` : '',
+    model.notInVideo ? html`<div class="tk-slip old"><p><b>${TAKES.notInVideo}</b></p>${ui.ask?.kind === 'join' ? ask('join') : main('join', TAKES.join, choice && !choice.first ? 'btn sm' : 'btn k')}</div>` : '',
     model.missing ? html`<div class="tk-slip old"><p><b>${model.missing}</b></p><a class="btn sm" href="#/record/${enc(ui.id)}">${TAKES.record}</a></div>` : '',
     model.older ? html`<div class="tk-slip"><p>${model.older}</p></div>` : '',
   ].filter(Boolean);
@@ -34,7 +35,7 @@ function notices(model, ui) {
 }
 
 const ways = (model, ui) => {
-  const waiting = Boolean(model.choice || model.notInVideo);
+  const waiting = Boolean((model.choice && !model.choice.first) || model.notInVideo);
   return html`<div class="tk-ways"><a class="btn ${waiting ? 'sm' : 'k'}" href="#/edit/${enc(ui.id)}">${TAKES.edit}${icon('arrow', { small: true })}</a><a class="btn sm" href="#/record/${enc(ui.id)}">${TAKES.record}</a></div>`;
 };
 

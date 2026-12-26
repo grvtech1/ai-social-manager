@@ -53,7 +53,7 @@ test('a take with no words yet, one that could not be read (and why) and an old 
   assert.equal(strip(m, 'ast_b').state, 'unheard');
   assert.deepEqual([strip(m, 'ast_b').length, strip(m, 'ast_b').frames, strip(m, 'ast_b').sound], ['', [], '']);
   assert.equal(strip(m, 'ast_c').saysText, 'Says 0 of 4 lines');
-  assert.equal(m.choice, null, 'no plan: nothing is old');
+  assert.deepEqual([m.choice.first, m.choice.text], [true, 'The app has not chosen a take for each line yet.'], 'words but no choice: the way to choose');
   assert.equal(m.notInVideo, false);
 });
 
@@ -87,20 +87,36 @@ test('a running job: the take it hears, nothing to stop; a waiting one can be st
   assert.equal(auto.work.stop, 'job_3');
   assert.match(auto.work.text, /^At \d{1,2}:\d{2}/);
   assert.equal(model().work, null);
+  for (const [type, payload] of [['takes.from_recording', {}], ['takes.join', { editorVersionId: 'ver_1' }]]) {
+    const kept = model({ jobs: {} }, { jobs: [{ id: 'job_9', type, status: 'queued', payload }] });
+    assert.equal(kept.work.stop, null, `${type}: a stop could not be undone from here`);
+    assert.match(kept.work.note, /cannot be stopped/);
+  }
 });
 
 test('the choice is old after a part it uses is left out, a newer take, hearing one again, or his own change', () => {
   assert.equal(model().choice, null);
   const out = model({ takes: [take('ast_a', { exclude: [{ from: 0, to: 42 }] }), take('ast_b')] });
   assert.match(out.choice.text, /still uses a part you left out/);
+  assert.equal(model({ joined: null, takes: [take('ast_a', { exclude: [{ from: 0, to: 42 }] }), take('ast_b')] }).notInVideo, true, 'never put in: that way stays');
+  // An old choice is chosen again first. Only when it still uses a left out part, which choosing again may not cure, is the video offered too.
+  const changedOnly = model({ joined: null }, { changed: { planAt: PLAN.madeAt, excludes: { ast_a: [{ from: 30, to: 31 }] } } });
+  assert.deepEqual([Boolean(changedOnly.choice), changedOnly.notInVideo], [true, false]);
+  assert.equal(model({ joined: null, takes: [take('ast_a', { exclude: [{ from: 0, to: 42 }] }), take('ast_b')] }).choice.stuck, true);
+  assert.equal(model().editsDropped, false);
+  assert.equal(model({ plan: { ...PLAN, takeExcludes: [{ takeId: 'ast_a', ranges: [] }] } }).editsDropped, true);
   assert.equal(strip(out, 'ast_a').out, true);
   assert.equal(strip(out, 'ast_a').outText, 'Left out. The video still uses line 3 from it.');
   const newer = model({ takes: [take('ast_a'), take('ast_b'), take('ast_c', { createdAt: '2026-12-22T10:00:00.000Z' })] });
   assert.match(newer.choice.text, /newer take/);
   const heard = model({ jobs: { transcribe: { status: 'succeeded', at: '2026-12-22T10:00:00.000Z', result: { transcribed: 1 } } } });
   assert.match(heard.choice.text, /written again/);
-  assert.match(model({}, { changed: PLAN.madeAt }).choice.text, /you changed a take/);
-  assert.equal(model({}, { changed: '2026-12-01T00:00:00.000Z' }).choice, null, 'a change before the newest choice does not count');
+  const was = { planAt: PLAN.madeAt, excludes: { ast_a: [{ from: 30, to: 31 }], ast_b: [] } };
+  assert.match(model({}, { changed: was }).choice.text, /you changed a take/);
+  assert.equal(model({}, { changed: { planAt: PLAN.madeAt, excludes: { ast_a: [], ast_b: [] } } }).choice, null, 'put back as it was: not old');
+  assert.equal(model({}, { changed: { ...was, planAt: '2026-12-01T00:00:00.000Z' } }).choice, null, 'a change before the newest choice does not count');
+  assert.equal(model({ jobs: { transcribe: { status: 'running' } } }, { changed: was }).choice, null, 'nothing is asked of him while work runs');
+  assert.equal(model({}, { keepFirst: 'ast_a' }).strips[0].id, 'ast_a', 'the one on top stays on top');
 });
 
 test('the new choice not yet in the video; lines in no take stop that; an approved video is said', () => {
@@ -131,7 +147,7 @@ test('parts and whole take: ranges come from the first and last word, earlier pa
   assert.deepEqual(out, [{ from: 1, to: 2.8 }, { from: 0, to: 42 }]);
   assert.deepEqual(withoutOut(out, 42), parts, 'putting it back keeps the parts');
   assert.deepEqual(withOut([], null), [{ from: 0, to: 86400 }], 'a take not measured yet');
-  assert.deepEqual(withoutPart([{ from: 1, to: 2 }, { from: 0, to: 42 }, { from: 3, to: 4 }], 2), [{ from: 1, to: 2 }, { from: 0, to: 42 }]);
+  assert.deepEqual(withoutPart([{ from: 1, to: 2 }, { from: 0, to: 42 }, { from: 3, to: 4 }], { from: 3, to: 4 }), [{ from: 1, to: 2 }, { from: 0, to: 42 }]);
   assert.deepEqual(wordsOf(words, parts).map((w) => w.out), [false, true, true, false, false]);
   const listed = partsOf(words, [{ from: 1, to: 2.8 }, { from: 0, to: 42 }, { from: 90, to: 95 }], 42);
   assert.deepEqual(listed.map((p) => [p.index, p.label]), [[0, '“two three”'], [2, 'From 1:30 to 1:35, no words']]);

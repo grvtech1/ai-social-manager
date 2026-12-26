@@ -152,7 +152,7 @@ export function registerTakes(router, ctx) {
   });
 
   // The words of each take with their times, and the script lines each take says (the Takes screen of ?ui=3). Read only.
-  router.get('/api/content/:id/takes/words', (req, res, { id }) => ok(res, takeWords(db, id)));
+  router.get('/api/content/:id/takes/words', async (req, res, { id }) => ok(res, await takeWords(db, id)));
 
   // One job of each kind at a time per video: a second click while one runs returns the same job.
   for (const [route, type] of [['transcribe', 'takes.transcribe'], ['plan', 'takes.plan'], ['join', 'takes.join']]) {

@@ -47,7 +47,7 @@ export function partFor(words, a, b) {
 }
 
 export const withPart = (ranges, part) => [...ranges, part];
-export const withoutPart = (ranges, index) => ranges.filter((_, i) => i !== index);
+export const withoutPart = (ranges, part) => ranges.filter((r) => r.from !== part.from || r.to !== part.to);
 export const withOut = (ranges, seconds) => [...ranges, { from: 0, to: seconds > 0 ? ms(seconds) : NO_LENGTH }];
 export const withoutOut = (ranges, seconds) => ranges.filter((r) => !isWhole(r, seconds));
 

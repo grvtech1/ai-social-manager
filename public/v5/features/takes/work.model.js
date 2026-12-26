@@ -36,6 +36,8 @@ export function workLine(answer, active) {
   const what = TAKES.work[job.kind] ?? TAKES.work.transcribe;
   const where = HEARS.has(job.kind) ? whereText(answer) : TAKES.onLaptop;
   if (job.status === 'running') return { text: fmt(TAKES.workNow, { what }), note: TAKES.workNoStop, where, stop: null, running: true };
+  // These two cannot be asked for again from this screen, so a waiting one is not stopped here either.
+  if (job.kind === 'from_recording' || job.payload.editorVersionId) return { text: fmt(TAKES.workWaits, { what }), note: TAKES.workKeeps, where, stop: null, running: false };
   const auto = job.kind === 'transcribe' && startsAt;
   return { text: auto ? fmt(TAKES.workAuto, { time: TIME.format(new Date(startsAt)) }) : fmt(TAKES.workWaits, { what }), note: '', where, stop: job.id, running: false };
 }

@@ -29,30 +29,37 @@ const spoken = (text) => text.split(' ').map((w, i) => ({ text: w, start: i * 0.
 const addTake = (db, contentId, id, createdAt, words = null, meta = {}) => db.run("INSERT INTO assets (id, kind, path, original_name, sha256, origin, usage_rights, platforms_allowed_json, voice_consent, content_id, created_at, meta_json) VALUES (?, 'take_video', ?, ?, 'x', 'user_upload', 'owned', '[]', 1, ?, ?, ?)",
   id, `${id}.mp4`, `${id}.mp4`, contentId, createdAt, JSON.stringify({ ...meta, ...(words ? { transcript: { source: 'Whisper large-v3 on Kaggle', method: 'asr', clock: 'file', words } } : {}) }));
 
-test('each take with its words and the script lines it says; a part left out of a take does not change what it holds', () => {
+test('each take with its words and the script lines it says; a part left out of a take does not change what it holds', async () => {
   const { db, item } = video();
   addTake(db, item.id, 'ast_a', '2026-12-20T10:00:00.000Z', spoken(`${LINES[0]} ${LINES[2]}`), { exclude: [{ from: 0, to: 99 }] });
   addTake(db, item.id, 'ast_b', '2026-12-20T11:00:00.000Z');
-  const got = takeWords(db, item.id);
+  const got = await takeWords(db, item.id);
   assert.equal(got.lines, 4, 'the lines are the script\'s sentences');
   assert.deepEqual(got.takes.map((t) => [t.id, t.says]), [['ast_a', [1, 2, 4]], ['ast_b', null]]);
   assert.deepEqual(got.takes[0].words[0], { text: 'The', start: 0, end: 0.3 });
   assert.deepEqual(got.takes[1].words, []);
 });
 
-test('reading the words makes no edit draft and no new version', () => {
+test('words timed on the sound are given on the take\'s own clock, the one a marked part is stored in', async () => {
+  const { db, item } = video();
+  db.run("INSERT INTO assets (id, kind, path, original_name, sha256, origin, usage_rights, platforms_allowed_json, voice_consent, content_id, created_at, meta_json) VALUES ('ast_late', 'take_video', 'late.mp4', 'late.mp4', 'x', 'user_upload', 'owned', '[]', 1, ?, '2026-12-20T10:00:00.000Z', ?)",
+    item.id, JSON.stringify({ takeLook: { offset: 0.5 }, transcript: { source: 'Whisper', method: 'asr', words: spoken(LINES[1]) } }));
+  assert.deepEqual((await takeWords(db, item.id)).takes.find((t) => t.id === 'ast_late').words[0], { text: 'Bring', start: 0.5, end: 0.8 });
+});
+
+test('reading the words makes no edit draft and no new version', async () => {
   const { db, item } = video();
   addTake(db, item.id, 'ast_a', '2026-12-20T10:00:00.000Z', spoken(LINES[1]));
   const before = db.get('SELECT COUNT(*) AS n FROM content_versions').n;
-  takeWords(db, item.id);
+  await takeWords(db, item.id);
   assert.equal(db.get('SELECT COUNT(*) AS n FROM edit_drafts').n, 0);
   assert.equal(db.get('SELECT COUNT(*) AS n FROM content_versions').n, before);
 });
 
-test('a video with no script yet says so', () => {
+test('a video with no script yet says so', async () => {
   const db = freshDb();
   const item = createContentItem(db, { title: 'Takes', series: 'ai-in-30', pillar: 'news' });
-  assert.throws(() => takeWords(db, item.id), /There is no script yet/);
+  await assert.rejects(() => takeWords(db, item.id), /There is no script yet/);
 });
 
 test('the Takes screen reads them at GET /api/content/:id/takes/words', () => {

@@ -15,8 +15,8 @@ import { retryFrame } from './takes.frames.js';
 
 const POLL_RUNNING = 2500;
 const POLL_WAITING = 10_000;
-// video id -> the date of the choice of takes he changed something after. It lasts while the app is open, so leaving the
-// screen and coming back still says the choice is old.
+// video id -> what was left out before his first change after a choice of takes (takes.model.js). It lasts while the app is
+// open, so leaving the screen and coming back still says the choice is old.
 const changedAfter = new Map();
 
 export async function mount(view, route, { apiCall = api } = {}) {
@@ -57,7 +57,7 @@ export async function mount(view, route, { apiCall = api } = {}) {
   function rebuild(next) {
     const wordsChanged = data.key !== next.key;
     data = next;
-    model = takesModel({ id, answer: data.answer, words: data.words, jobs: data.jobs, video: data.video, changed: changedAfter.get(id) ?? null });
+    model = takesModel({ id, answer: data.answer, words: data.words, jobs: data.jobs, video: data.video, changed: changedAfter.get(id) ?? null, keepFirst: model?.first ?? null });
     const has = (takeId) => model.strips.some((s) => s.id === takeId);
     const open = ui.open === null || has(ui.open) ? ui.open : model.first;
     const asked = ui.ask?.take ? model.strips.find((s) => s.id === ui.ask.take) : null;
@@ -97,7 +97,7 @@ export async function mount(view, route, { apiCall = api } = {}) {
     id, calls, focus, setUi,
     get: () => ({ model, ui }),
     load: () => load({ quiet: true }),
-    changed: (planAt) => changedAfter.set(id, planAt),
+    changed: (was) => { if (changedAfter.get(id)?.planAt !== was.planAt) changedAfter.set(id, was); },
     seek: (seconds) => player.seek(seconds),
   });
 

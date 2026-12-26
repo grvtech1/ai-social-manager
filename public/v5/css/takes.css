@@ -48,7 +48,6 @@
 .tk-film img { flex: 0 0 auto; width: 54px; height: 96px; object-fit: cover; background: var(--paper); }
 .tk-noframes { grid-area: film; align-self: start; width: 374px; max-width: 100%; padding: 36px 16px; background: var(--well); border-top: 7px dotted var(--dash); border-bottom: 7px dotted var(--dash); text-align: center; font-size: var(--fs-help); color: var(--ink2); }
 .tk-strip.out .tk-film img { opacity: .45; }
-.tk-strip.out .tk-film::after, .tk-strip.out .tk-noframes { text-decoration: line-through; }
 .tk-strip.out .tk-film::after { content: ''; position: absolute; left: 6px; right: 6px; top: 50%; border-top: 5px solid var(--red); border-radius: 3px; transform: rotate(-6deg); }
 
 .tk-body { grid-area: body; min-width: 0; }
@@ -88,7 +87,7 @@
   .tk-title h1 { font-size: 25px; }
   .tk-video { font-size: 21px; }
   .tk-sheet { padding: 6px 12px; }
-  .tk-sheet::before, .tk-sheet::after { width: 60px; height: 20px; }
+  .tk-sheet::before, .tk-sheet::after { top: -16px; width: 60px; height: 20px; }
   .tk-sheet::before { left: -8px; }
   .tk-sheet::after { right: -8px; }
   .tk-strip { grid-template-columns: minmax(0, 1fr); grid-template-areas: 'head' 'film' 'body' 'open'; }

@@ -17,7 +17,7 @@ export const TAKES = Object.freeze({
   close: 'Close',
   playLabel: 'Play {take}',
   framesLabel: 'Pictures from {take}',
-  noFrames: 'Pictures show after the app has listened to it.',
+  noFrames: 'Pictures show once the app has written down its words.',
 
   // the state of a take
   ready: 'Ready',
@@ -92,7 +92,8 @@ export const TAKES = Object.freeze({
 
   // remove for good
   remove: 'Remove for good',
-  kept: 'This take cannot be removed: the video uses it. You can leave it out.',
+  kept: 'This take cannot be removed: the video was chosen with it.',
+  keptLeave: 'You can leave it out.',
   askRemove: 'Remove {take} ({name}) for good? The recording is deleted from your laptop. This cannot be undone.',
   askRemoveYes: 'Remove for good',
   askRemoveNo: 'Keep it',
@@ -105,6 +106,7 @@ export const TAKES = Object.freeze({
   workNow: 'Now {what}.',
   workWaits: 'Waiting to start: {what}.',
   workAuto: 'At {time} the app writes down the words of the new takes, then chooses and joins them by itself. Do not want a part used? Mark it or leave the take out first, or stop it.',
+  workKeeps: 'It cannot be stopped from here.',
   workNoStop: 'It has started and cannot be stopped from here. It ends by itself.',
   stop: 'Stop it',
   stopped: 'Stopped before it started.',
@@ -117,6 +119,10 @@ export const TAKES = Object.freeze({
   oldHeard: 'The choice of takes is old: the words of a take were written again since.',
   oldChanged: 'The choice of takes is old: you changed a take since.',
   choose: 'Choose the takes again',
+  notChosen: 'The app has not chosen a take for each line yet.',
+  chooseFirst: 'Choose the takes',
+  askChooseFirst: 'Choose the takes? The app picks the best telling of each line from your takes.',
+  askChooseDrops: 'The tellings you picked and the trims you made in Edit are not kept.',
   askChoose: 'Choose the takes again? The app picks the best telling of each line from your takes. If you changed the cut in Edit and did not save it, that change starts over.',
   askChooseYes: 'Choose again',
   askChooseNo: 'Not now',

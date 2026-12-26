@@ -81,15 +81,18 @@ function questionFor(ui, strip, model) {
 /** Hearing again, leaving out and removing: only what the app can do today, with the reason when it cannot. */
 function actions(ui, strip, model) {
   const open = ui.open === strip.id;
+  // A button whose question is open above is not shown a second time.
+  const asking = ui.ask?.take === strip.id ? ui.ask.kind : null;
   const listen = button(ui, 'open', strip.id, open ? TAKES.close : TAKES.open, { cls: 'btn sm', extra: html` aria-expanded="${open ? 'true' : 'false'}"`, focus: `open:${strip.id}` });
-  const toggle = strip.out ? button(ui, 'back', strip.id, TAKES.putBack) : button(ui, 'out', strip.id, TAKES.leaveOut);
-  const hearNow = !strip.hasWords && strip.canHear ? button(ui, 'hear', strip.id, TAKES.hearFirst) : '';
+  const leave = asking === 'out' ? '' : button(ui, 'out', strip.id, TAKES.leaveOut);
+  const toggle = strip.out ? button(ui, 'back', strip.id, TAKES.putBack) : leave;
+  const hearNow = !strip.hasWords && strip.canHear && asking !== 'hear' ? button(ui, 'hear', strip.id, TAKES.hearFirst) : '';
   // Listening to a take with no words listens to every such take: said before he presses.
   const also = hearNow && model.unheardCount > 1 ? html`<p class="tk-note">${TAKES.hearAlso}</p>` : '';
   if (!open) return html`<div class="tk-acts">${listen}${hearNow}${toggle}</div>${also}`;
-  const hear = strip.canHear ? button(ui, 'hear', strip.id, strip.hasWords ? TAKES.hear : TAKES.hearFirst) : '';
+  const hear = strip.canHear && asking !== 'hear' ? button(ui, 'hear', strip.id, strip.hasWords ? TAKES.hear : TAKES.hearFirst) : '';
   const where = strip.canHear ? strip.where : model.busy ? '' : strip.hearWhy;
-  const remove = strip.canRemove ? button(ui, 'remove', strip.id, TAKES.remove, { cls: 'link tk-remove' }) : '';
+  const remove = strip.canRemove && asking !== 'remove' ? button(ui, 'remove', strip.id, TAKES.remove, { cls: 'link tk-remove' }) : '';
   return html`<div class="tk-acts">${listen}${hear}${toggle}${remove}</div>
 ${where ? html`<p class="tk-note">${where}</p>` : ''}${also}${strip.keptWhy ? html`<p class="tk-note">${strip.keptWhy}</p>` : ''}`;
 }
