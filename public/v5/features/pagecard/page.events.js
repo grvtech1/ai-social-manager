@@ -93,8 +93,8 @@ export function wireEvents(view, page) {
     else if (el.dataset.markStyle !== undefined) draftTo(changeMark(draft, Number(el.dataset.markStyle), { style: el.value }));
     else if (el.dataset.markWord !== undefined) draftTo(changeMark(draft, Number(el.dataset.markWord), { word: el.value }));
     else if (el.dataset.stampKind !== undefined) draftTo(changeStamp(draft, Number(el.dataset.stampKind), { kind: el.value }));
-    // Another size or another cover is another picture to the viewer: what he said he looked at is asked again.
     else if (el.name === 'show') draftTo(Object.freeze({ ...draft, show: el.value }));
+    // Another cover lets something else show: the tick he gave is for the picture as it was.
     else if (el.name === 'blurImages' || el.name === 'coverFields') draftTo(Object.freeze({ ...draft, [el.name]: el.checked, looked: false }));
     else if (el.name === 'looked') draftTo(Object.freeze({ ...draft, looked: el.checked }));
   });
