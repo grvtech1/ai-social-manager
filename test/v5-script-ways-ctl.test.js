@@ -224,6 +224,14 @@ test('changes in Edit that are not saved stop it: nothing is sent; without any, 
   assert.deepEqual([unread.did('lineEdit').length, unread.ctl.ui.ways.error], [0, 'The app did not answer']);
 });
 
+test('a video that Edit cannot open keeps no changes there: the new words go in, and no draft is put on them', async () => {
+  for (const status of [422, 409]) {
+    const env = await answered({ answers: { draft: async () => { throw apiError('This edit would make the project invalid', { status }); } } });
+    await env.ctl.waysTake('A');
+    assert.deepEqual([env.did('lineEdit').length, env.did('draftReset').length, env.ctl.ui.ways.error], [1, 0, ''], String(status));
+  }
+});
+
 test('Undo stays while he looks at another line, and after an Undo that did not go through', async () => {
   let fails = 0;
   const env = await answered({ answers: {} });
