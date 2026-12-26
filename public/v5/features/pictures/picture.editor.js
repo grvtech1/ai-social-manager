@@ -2,10 +2,11 @@
 // the approved lock, the leave question) and hands the saving to picture.saver.js. No page here: the clock, the write, the read and the draft store
 // are handed in, so it runs under node --test. onChange(kind) says what the page has to draw again:
 //   'light'  the status line, the Undo and Redo buttons and the counter only (a key, a save) - never the fields, so typing is never disturbed;
-//   'fields' the fields of the slide on show;   'full' the whole post (a mode change, an undo, a conflict, a question).
+//   'fields' the fields of the slide on show;   'full' the whole post (a mode change, an undo, a conflict, a question, another order).
+// Two ways to change a post, one at a time: its text (open) and its slides (arranging: arrange.flow.js). Both are steps of one history and of one save queue.
 import { PIC } from '../../strings/en.pictures.js';
 import { fmt } from '../../strings/en.js';
-import { LIMIT, docOf, draftName, editRules, fieldNamesOf, fieldsOf, sameDoc, setCaption, setField, setTags, tagsText, valueOf } from './picture.doc.model.js';
+import { LIMIT, docOf, draftName, editRules, fieldNamesOf, fieldsOf, isSlideName, sameDoc, samePlaces, setCaption, setField, setTags, tagsText, valueOf } from './picture.doc.model.js';
 import { canRedo, canUndo, commit, redo, startHistory, undo } from './picture.history.model.js';
 import { createSaver } from './picture.saver.js';
 import { approveBlock, statusOf } from './picture.save.model.js';
@@ -29,9 +30,13 @@ export function createEditor({ id, raw, put, check, timers, keeper, onChange = (
   let tagsError = '';
   let notice = '';
   let open = false;
+  let arranging = false; // "Change the slides" is open
+  let waiting = false; // it opens when the text he typed before is saved
+  let waits = []; // who waits until nothing is on its way any more (saveNow)
   let unlocked = false;
   let index = 0;
   let ask = null;
+  let wants = 'text'; // what an approved post is unlocked for: its text or its slides
   let leave = null; // { promise, resolve }
   let wasConflict = false;
 
@@ -48,6 +53,7 @@ export function createEditor({ id, raw, put, check, timers, keeper, onChange = (
       const kind = conflicted !== wasConflict ? 'full' : 'light';
       wasConflict = conflicted;
       say(kind);
+      endWaits();
     },
     onTake: (doc) => { if (history) { history = commit(history, doc); keeper.saveHistory(history); } },
     onSaved: (info) => { saved = info.doc; if (!saver.unsaved()) keeper.settle(info.doc); say('light'); onSaved(info); },
@@ -79,7 +85,7 @@ export function createEditor({ id, raw, put, check, timers, keeper, onChange = (
     return name === draftName.caption ? doc.caption : tagsText(doc);
   };
   const savedText = (name) => textIn(saved, name);
-  const keep = (name, text) => keeper.keep(name, text, savedText(name));
+  const keep = (name, text) => { if (!isSlideName(name) || samePlaces(saved, work)) keeper.keep(name, text, savedText(name)); };
 
   const type = Object.freeze({
     field(i, key, text) {
@@ -111,15 +117,58 @@ export function createEditor({ id, raw, put, check, timers, keeper, onChange = (
     },
   });
 
-  function apply(doc) {
+  /** A whole document in one step: the boxes show it, and what the browser keeps follows it. */
+  function take(doc) {
+    if (!samePlaces(saved, doc)) keeper.dropSlides(saved, work, doc);
     work = doc;
     typedRaw = {};
     tagsError = '';
     notice = '';
+    index = Math.min(index, doc.slides.length - 1);
     keeper.saveHistory(history);
     for (const name of fieldNamesOf(doc)) keep(name, textIn(doc, name)); // a field that is the saved text again keeps no draft; one that is not keeps the undone-to text
     saver.change(doc);
+  }
+
+  function apply(doc) {
+    take(doc);
     saver.blur(); // an undo or a redo is one normal save, now
+    say('full');
+  }
+
+  /** Another order, a copy or a slide less (arrange.model.js): one step of the history, saved after the usual quiet. False when the post cannot be changed now. */
+  function rearrange(doc) {
+    if (!editable() || !arranging) return false;
+    history = commit(commit(history, work), doc);
+    take(doc);
+    say('full');
+    return true;
+  }
+
+  function endWaits(gone = false) {
+    const { phase } = saver.state();
+    if (!waits.length || (!gone && saver.unsaved() && phase !== 'failed' && phase !== 'conflict')) return; // still on its way
+    const all = waits;
+    waits = [];
+    for (const answer of all) answer(!gone && !saver.unsaved());
+  }
+
+  /** Sends what waits, now. Resolves true once the app holds all of it, false when it could not be saved (the status says why) or the page is gone. */
+  const saveNow = () => (saver.unsaved() ? new Promise((answer) => { waits = [...waits, answer]; saver.blur(); endWaits(); }) : Promise.resolve(true));
+
+  /** "Change the slides": the text he typed goes out first, because the browser keeps it by slide number; then the slides open. */
+  async function showSlides() {
+    if (!editable() || arranging || waiting) return;
+    open = false;
+    if (saver.unsaved()) {
+      waiting = true;
+      say('full');
+      const ok = await saveNow();
+      waiting = false;
+      if (saver.state().conflict) open = true; // the two versions stand where his text is
+      if (!ok || open) { say('full'); return; } // not saved (the status says why), or he went back to the text meanwhile
+    }
+    arranging = editable();
     say('full');
   }
 
@@ -173,7 +222,7 @@ export function createEditor({ id, raw, put, check, timers, keeper, onChange = (
     const asked = saver.state();
     const notes = { ...fieldNotes(work, asked.refused ? refusalOf(asked.error, work) : null), ...(tagsError ? { [draftName.tags]: { text: fmt(PIC.edit.tagsBad, { why: tagsError }), bad: true } } : {}) };
     return Object.freeze({
-      can: rules.can, locked: rules.locked && !unlocked, why: rules.why, open: live, ask, notice,
+      can: rules.can, locked: rules.locked && !unlocked, why: rules.why, open: live, arranging: editable() && arranging, waiting, ask, notice,
       slide: Object.freeze({ index, total, walk: total > pictures, missing: pictures > 0 && total > pictures ? Object.freeze({ from: pictures + 1, to: total }) : null, fields: Object.freeze(fields) }),
       caption: Object.freeze({ text, tags, tagsError, counts: captionCounts({ caption: work?.caption ?? '', hashtags: work?.hashtags ?? [] }), limit: LIMIT }),
       notes: Object.freeze(notes),
@@ -210,18 +259,28 @@ export function createEditor({ id, raw, put, check, timers, keeper, onChange = (
       const counts = work ? captionCounts({ caption: work.caption, hashtags: work.hashtags }) : null;
       return block || (counts?.overInstagram ? fmt(PIC.edit.approveLong, { n: counts.withTags.toLocaleString('en-US') }) : '');
     },
-    open() { if (editable() && !open) { open = true; say('full'); } },
-    close() { if (open) { open = false; saver.blur(); say('full'); } },
+    open() { if (editable() && !open) { open = true; arranging = false; say('full'); } },
+    close() { if (open || arranging) { open = false; arranging = false; saver.blur(); say('full'); } },
+    openSlides: showSlides, rearrange, saveNow,
+    /** The version of the post his next change is made against. */
+    hash: saver.hash,
+    /** The document as he has it now. */
+    doc: () => work,
     /** The slide the text panel is on (0-based). */
     slideOn: () => index,
     /** How many pictures the page shows right now (it keeps the last ones while the post is drawn again). */
     showing(n) { pictures = Math.max(0, Number(n) || 0); },
     show(i) { const at = Math.max(0, Math.min(i, (work?.slides.length ?? 1) - 1)); if (at !== index) { index = at; say('fields'); } },
-    askUnlock() { if (rules.locked && !unlocked && !ask) { ask = 'unlock'; say('full'); } },
-    answerUnlock(yes) { if (ask !== 'unlock') return; ask = null; if (yes === true) { unlocked = true; open = true; } say('full'); },
+    askUnlock(what = 'text') { if (rules.locked && !unlocked && !ask) { ask = 'unlock'; wants = what; say('full'); } },
+    answerUnlock(yes) {
+      if (ask !== 'unlock') return;
+      ask = null;
+      if (yes === true) { unlocked = true; if (wants === 'slides') { showSlides(); return; } open = true; }
+      say('full');
+    },
     askLeave, answerLeave,
     blur: saver.blur, retry: saver.retry, keepMine: saver.keepMine, useTheirs: saver.useTheirs,
     flush: () => { saver.blur(); keeper.flush(); },
-    destroy() { saver.stop(); if (leave) answerLeave(false); },
+    destroy() { saver.stop(); endWaits(true); if (leave) answerLeave(false); },
   });
 }

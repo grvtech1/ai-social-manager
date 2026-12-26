@@ -30,6 +30,14 @@ const trimmedDeep = (v) => (typeof v === 'string' ? v.trim() : Array.isArray(v) 
 const asServerHolds = (d) => (d && Array.isArray(d.slides) ? { ...d, slides: d.slides.map(({ id, ...rest }) => trimmedDeep(rest)), caption: String(d.caption ?? '').trim() } : d);
 export const sameDoc = (a, b) => stable(asServerHolds(a)) === stable(asServerHolds(b));
 
+/** What one slide holds, whatever its id and the spaces around its lines: a slide keeps this key when it moves to another place. */
+export const slideKeyOf = (slide) => stable(asServerHolds({ slides: [slide] }).slides[0]);
+
+// A slide without its words: its kind and everything that is not a text field (a photo, the sources it cites).
+const frameOf = (slide) => { const words = new Set(slideFields(slide).map((f) => f.key)); return stable(Object.fromEntries(Object.entries(slide).filter(([k]) => k !== 'id' && !words.has(k)))); };
+/** Do both documents have the same slides in the same places, whatever their words? Words kept in the browser are kept by place, so they only fit then. */
+export const samePlaces = (a, b) => a.slides.length === b.slides.length && a.slides.every((s, i) => frameOf(s) === frameOf(b.slides[i]));
+
 /** What a field holds as one string (a list is one line each). */
 export const valueOf = (slide, field) => (field.list ? (Array.isArray(slide?.[field.key]) ? slide[field.key] : []).join('\n') : String(slide?.[field.key] ?? ''));
 
@@ -64,13 +72,22 @@ export const tagsText = (doc) => (doc?.hashtags ?? []).join(' ');
 
 const slideTitle = (i, key, label) => fmt(PIC.edit.slideWhere, { n: i + 1, label: label ?? key });
 
-/** What differs between the version the app holds (theirs) and his: [{ where, theirs, mine }]. A different number or kind of slides is one line. */
+// The slides of two versions as one line: the same ones in another order, or how many. Null when they stand in the same places: then their words are compared.
+function slidesBetween(a, b) {
+  const C = PIC.edit.conflict;
+  const [x, y] = [a.map(slideKeyOf), b.map(slideKeyOf)];
+  if (x.join() !== y.join() && [...x].sort().join() === [...y].sort().join()) return { where: C.order, theirs: C.orderTheirs, mine: C.orderMine };
+  if (a.length === b.length && a.every((s, i) => s.type === b[i].type)) return null;
+  return { where: C.slides, theirs: fmt(C.slidesN, { n: a.length }), mine: fmt(a.length === b.length ? C.slidesOther : C.slidesN, { n: b.length }) };
+}
+
+/** What differs between the version the app holds (theirs) and his: [{ where, theirs, mine }]. Another order, number or kind of slides is one line. */
 export function changesBetween(theirs, mine) {
   const out = [];
   const a = theirs.slides;
   const b = mine.slides;
-  const sameShape = a.length === b.length && a.every((s, i) => s.type === b[i].type);
-  if (!sameShape) out.push({ where: 'The slides', theirs: `${a.length} slides`, mine: `${b.length} slides` });
+  const moved = slidesBetween(a, b);
+  if (moved) out.push(moved);
   else {
     a.forEach((s, i) => {
       for (const f of slideFields(s)) {
@@ -102,6 +119,7 @@ export const LIMIT = Object.freeze({ caption: LIMITS.captionMax, withTags: LIMIT
 
 /** The name each field is kept under in the browser (core/drafts.js allows exactly these shapes). */
 export const draftName = Object.freeze({ slide: (index, key) => `slide-${index}-${key}`, caption: 'caption', tags: 'hashtags' });
+export const isSlideName = (name) => /^slide-\d/.test(name);
 
 /**
  * The saved document with the text kept in the browser put back over it. read(field, savedText) -> { text, serverChanged } | null.

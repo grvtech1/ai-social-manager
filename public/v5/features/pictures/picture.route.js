@@ -9,13 +9,17 @@ import { drawAgain, isPostId, loadOptions, loadPost, picturesApi, writeAgain } f
 import { pictureModel, pollMs } from './picture.model.js';
 import { pictureError, pictureLoading, picturePlain, pictureView } from './picture.view.js';
 import { wireSlides } from './picture.slides.wire.js';
-import { askView, barView, nextView } from './picture.decide.view.js';
+import { askView, barView, nextView, rewriteRow } from './picture.decide.view.js';
 import { createFlow } from './picture.flow.js';
 import { afterPaint, wireDecide } from './picture.decide.wire.js';
 import { whileAlive } from './picture.alive.js';
 import { mountEditing } from './picture.edit.mount.js';
 import { patch } from './picture.edit.paint.js';
 import { againMoreView } from './again.view.js';
+import { docOf } from './picture.doc.model.js';
+import { keptSlides, shownOf } from './arrange.prints.js';
+import { mountArrange } from './arrange.mount.js';
+import { aroundRow } from './arrange.paint.js';
 
 const why = (err) => [err?.message ?? String(err), err?.hint].filter(Boolean).join(' ');
 
@@ -30,9 +34,12 @@ export async function mountPicture(view, id) {
   let raw = null; // the last detail the server gave
   let model = null;
   let keep = []; // the last good slides: shown, dimmed, while the post is drawn again
+  let shown = null; // the same pictures, each with the slide it was drawn from: another order takes them along
   let active = 0;
   let timer = null;
+  let desk = false; // the slides lie open on the page now
   let edit = null; // the editing parts (picture.edit.mount.js), made when the post is first read
+  let slidesDesk = null; // "Change the slides" (arrange.mount.js), on the same editor
   const ui = { markOpen: false, markPlatform: '', markUrl: '' }; // what he did in the "I posted it myself" box: it survives a redraw
   const still = () => !stop.signal.aborted && parseHash(window.location.hash)?.name === 'pictures' && parseHash(window.location.hash).rest[0] === id;
 
@@ -47,16 +54,21 @@ export async function mountPicture(view, id) {
   const decideWire = wireDecide({ view, flow, ui, signal: stop.signal });
 
   const paint = whileAlive(stop.signal, () => {
-    if (!model) return;
+    if (!model || slidesDesk?.held()) return; // a slide is in his hand: the page is drawn when he lets it go
+    const was = desk;
+    desk = slidesDesk?.open() ?? false;
+    if (desk && !was) slidesDesk.start(active);
+    if (was && !desk) active = slidesDesk.at();
     active = Math.min(active, Math.max(0, model.total - 1));
     edit?.showing(model.total); // the text panel walks by itself when there are fewer pictures than slides
     const c = flow.choices();
     const st = flow.state();
-    const markup = String(pictureView(model, { active, next: nextView(c, st, ui), bar: barView(c, st), ask: askView(c, st), edit: edit?.parts() ?? null }));
-    if (edit) edit.around(() => draw(markup)); else draw(markup);
+    const markup = String(pictureView(model, { active, next: nextView(c, st, ui), bar: barView(c, st), ask: askView(c, st), edit: edit?.parts() ?? null, desk: desk ? slidesDesk.markup(rewriteRow(c)) : null }));
+    if (edit) edit.around(() => (desk ? aroundRow(view, () => draw(markup, true)) : draw(markup))); else draw(markup);
     view.removeAttribute('aria-busy');
     afterPaint(view, st, decideWire.opener());
     edit?.after(patchBar);
+    if (desk !== was) slidesDesk.settle(desk);
   });
 
   /** The looks inside the open question, drawn alone: the box he types in beside them is not touched. */
@@ -74,10 +86,11 @@ export async function mountPicture(view, id) {
     const next = await loadPost(api, id);
     if (!still()) return false;
     raw = next;
-    model = pictureModel(raw, { keep });
+    model = pictureModel(raw, { keep: keptSlides(docOf(raw), shown, keep) });
     if (!model.dimmed && model.total) keep = model.slides;
+    if (!model.making) shown = shownOf(raw) ?? shown;
     if (edit) edit.sync(raw);
-    else { edit = mountEditing({ view, id, raw, read, getRaw: () => raw, repaint: paint, patchBar, onSaved: () => { read().then(() => schedule()).catch(() => {}); }, signal: stop.signal }); active = Math.min(edit.slideOn(), Math.max(0, model.total - 1)); } // text brought back from a later slide opens on that slide
+    else { edit = mountEditing({ view, id, raw, read, getRaw: () => raw, repaint: paint, patchBar, onSaved: () => { read().then(() => schedule()).catch(() => {}); }, signal: stop.signal }); slidesDesk = mountArrange({ view, editor: edit.editor, getRaw: () => raw, getShown: () => shown, repaint: paint, signal: stop.signal }); active = Math.min(edit.slideOn(), Math.max(0, model.total - 1)); } // text brought back from a later slide opens on that slide
     edit.showing(model.total);
     flow.refresh(); // a question the post no longer offers closes
     paint();

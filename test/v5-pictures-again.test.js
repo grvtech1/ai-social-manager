@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { createFlow } from '../public/v5/features/pictures/picture.flow.js';
 import { wireDecide } from '../public/v5/features/pictures/picture.decide.wire.js';
 import { decide } from '../public/v5/features/pictures/picture.decide.model.js';
-import { askView, barView, nextView } from '../public/v5/features/pictures/picture.decide.view.js';
+import { askView, barView, nextView, rewriteRow } from '../public/v5/features/pictures/picture.decide.view.js';
 import { againMoreView } from '../public/v5/features/pictures/again.view.js';
 import { SET_ASIDE } from '../public/v5/features/pictures/again.model.js';
 import { pictureModel } from '../public/v5/features/pictures/picture.model.js';
@@ -45,8 +45,8 @@ test('where it stands: the main button when there are no words, beside Draw it a
   assert.deepEqual(of({ state: 'generating', spec: null, slideFiles: [] }), ['rewrite', null], 'stopped while the AI was writing');
   assert.deepEqual(of({ state: 'generating', slideFiles: [] }), ['redraw', 'bar'], 'stopped while the app was drawing his words');
   assert.deepEqual(of({ state: 'failed' }), ['redraw', 'bar']);
-  assert.deepEqual(of({ state: 'review' }), ['approve', 'side']);
-  assert.deepEqual(of({ state: 'approved' }), ['post', 'side']);
+  assert.deepEqual(of({ state: 'review' }), ['approve', 'slides']);
+  assert.deepEqual(of({ state: 'approved' }), ['post', 'slides']);
   assert.deepEqual(of({ state: 'rejected', lastError: 'Too wordy' }), [null, 'bar']);
   for (const over of [{ state: 'published', igPostedAt: 'x' }, { state: 'publishing' }, { state: 'generating', job: { type: 'imagepost.make', status: 'running' } }]) assert.equal(of(over)[1], null, over.state);
 });
@@ -161,14 +161,15 @@ test('the page of a post the AI is still writing says so, and a post without an 
   assert.doesNotMatch(String(pictureView(pictureModel(base()))), /fixed form/);
 });
 
-test('the buttons: failed without words has one main button and no second one; review keeps it out of the bar', () => {
-  const of = (over) => { const d = base(over); const c = decide(d, pictureModel(d)); const st = { ask: null, busy: '', error: '', done: '', hold: '', reason: '', off: [], focus: '', way: '' }; return [String(barView(c, st)), String(nextView(c, st))]; };
-  const [failed] = of(NO_WORDS);
+test('the buttons: failed without words has one main button and no second one; a post he can use keeps it with the slides, out of the bar and the side', () => {
+  const of = (over) => { const d = base(over); const c = decide(d, pictureModel(d)); const st = { ask: null, busy: '', error: '', done: '', hold: '', reason: '', off: [], focus: '', way: '' }; return [String(barView(c, st)), String(nextView(c, st)), String(rewriteRow(c))]; };
+  const [failed, , row] = of(NO_WORDS);
+  assert.equal(row, '');
   assert.equal((failed.match(/data-pic="rewrite"/g) ?? []).length, 1);
   assert.match(failed, /class="btn k pic-main" data-pic="rewrite"/);
-  const [bar, side] = of({});
-  assert.doesNotMatch(bar, /rewrite/);
-  assert.match(side, /data-pic="rewrite"/);
+  const [bar, side, slides] = of({});
+  assert.doesNotMatch(bar + side, /rewrite/);
+  assert.match(slides, /data-pic="rewrite"/);
 });
 
 test('the wires: the words, the look and the covers reach the flow; a double press of the yes reaches it once', () => {

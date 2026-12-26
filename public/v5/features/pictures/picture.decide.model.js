@@ -82,7 +82,7 @@ function mainOf(step, d, m, rows, { held, busy, blocked }) {
 /** Where "Write it again" stands when it is not the main button: under the caption of a post he can still change, in the bar of one that failed or was rejected. */
 function rewritePlace(step, d, main) {
   if (!canWriteAgain(d) || main?.key === 'rewrite') return null;
-  if (step === 'review' || step === 'approved') return 'side';
+  if (step === 'review' || step === 'approved') return 'slides';
   return ['failed', 'drawingStopped', 'rejected'].includes(step) ? 'bar' : null;
 }
 

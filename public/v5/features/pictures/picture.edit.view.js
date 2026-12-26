@@ -4,6 +4,7 @@
 // the counter are slots the page fills on its own (a key never redraws the fields): statusView, histView, countView.
 import { html } from '../../core/html.js';
 import { PIC } from '../../strings/en.pictures.js';
+import { MAKE } from '../../strings/en.pictures-make.js';
 import { fmt } from '../../strings/en.js';
 
 const E = PIC.edit;
@@ -38,23 +39,21 @@ export function fieldsView(v) {
   return html`<fieldset class="pic-fields"><legend class="pic-h">${walk ? fmt(E.walkLegend, { n: index + 1, total }) : E.fieldsLabel}</legend>${walk ? walkView(index, total) : ''}${gap ? html`<p class="muted pic-help">${gap}</p>` : ''}${body}</fieldset>`;
 }
 
-/** The button that opens the fields (or asks to take the approval back). While the fields are open, Done sits in the bar instead (editBarView). */
-const openButton = (v) => (v.locked
-  ? html`<p class="pic-lock">${E.lock.line}</p><button type="button" class="btn sm" data-edit="unlock" data-focus="edit-open">${E.lock.change}</button>`
-  : html`<button type="button" class="btn sm" data-edit="open" data-focus="edit-open">${E.open}</button>`);
+/** The two ways in: the text, the slides (an approved post asks first to take the approval back). While one is open, Done sits in the bar (editBarView). */
+const openButtons = (v) => html`${v.locked ? html`<p class="pic-lock">${E.lock.line}</p>` : ''}<button type="button" class="btn sm" data-edit="${v.locked ? 'unlock' : 'open'}" data-focus="edit-open">${E.open}</button><button type="button" class="btn sm" data-edit="${v.locked ? 'unlock-slides' : 'slides'}" data-focus="slides-open"${v.waiting ? html` disabled` : ''}>${v.waiting ? MAKE.slides.waiting : MAKE.slides.open}</button>`;
 
 /** The section above the caption. `v` = the editor's view(). The slots are empty here: the page fills them (see statusView, histView). */
 export function editView(v) {
   if (!v.can) return v.why ? html`<section class="pic-edit" id="pic-edit"><p class="muted pic-ro">${v.why}</p></section>` : '';
   if (v.open) return html`<section class="pic-edit" id="pic-edit" aria-label="${E.open}">${conflictView(v)}<div id="pic-notice"></div><div id="pic-fields">${fieldsView(v)}</div></section>`;
-  return html`<section class="pic-edit" id="pic-edit" aria-label="${E.open}"><div class="pic-edit-top">${openButton(v)}<div class="pic-hist" id="pic-hist"></div></div>
+  return html`<section class="pic-edit" id="pic-edit" aria-label="${E.open}"><div class="pic-edit-top">${openButtons(v)}<div class="pic-hist" id="pic-hist"></div></div>
 <div class="pic-status" id="pic-status" aria-live="polite"></div><div id="pic-notice"></div><div id="pic-fields"></div></section>`;
 }
 
-/** The bar while the fields are open: the status in words, Undo, Redo and Done. Null when the bar is the usual one. */
+/** The bar while the text or the slides are open: the status in words, Undo, Redo and Done. Null when the bar is the usual one. */
 export function editBarView(v) {
-  if (!v.can || !v.open) return null;
-  return html`<div class="pic-bar-in pic-edit-bar"><div class="pic-status" id="pic-status" aria-live="polite"></div><div class="pic-bar-acts"><div class="pic-hist" id="pic-hist"></div><button type="button" class="btn k" data-edit="done" data-focus="edit-open">${E.done}</button></div></div>`;
+  if (!v.can || !(v.open || v.arranging)) return null;
+  return html`<div class="pic-bar-in pic-edit-bar"><div class="pic-status" id="pic-status" aria-live="polite"></div><div class="pic-bar-acts"><div class="pic-hist" id="pic-hist"></div><button type="button" class="btn k" data-edit="done" data-focus="${v.arranging ? 'slides-open' : 'edit-open'}">${E.done}</button></div></div>`;
 }
 
 /** The caption in place: the same place and heading as the caption he reads, as a box. */

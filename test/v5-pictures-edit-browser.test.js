@@ -206,7 +206,7 @@ test('Picture posts: changing the text, in a real browser', { skip, timeout: 900
       assert.match(await textOf(page, '.pic-conflict'), /This post changed since you opened it/);
       assert.match(await textOf(page, '.pic-conflict'), /My own line/);
       assert.match(await textOf(page, '.pic-conflict'), /Changed in the other tab/);
-      assert.match(await textOf(page, '.pic-conflict'), /Keep my text saves all the text you see on this page\. That also replaces anything the other change touched/);
+      assert.match(await textOf(page, '.pic-conflict'), /Keep my version saves all the text and the order of the slides as you see them here\. That also replaces anything the other change touched/);
       assert.equal(await page.evalJs('document.activeElement.id'), 'pic-conflict', 'the changed post is brought into view with the focus');
       const cf = await rectOf(page, '.pic-conflict'), fl = await rectOf(page, firstField);
       assert.ok(cf.y < fl.y, 'the conflict box is above the fields');
@@ -220,7 +220,7 @@ test('Picture posts: changing the text, in a real browser', { skip, timeout: 900
       await page.wait('document.querySelector(".pic-conflict") === null', 8000);
       await sleep(1500);
       assert.equal(await page.evalJs('document.activeElement?.classList?.contains("pic-field")'), true, 'after the choice the focus is on the first box, not the page start');
-      assert.equal(puts().length, before + 1, 'Keep my text is one new save');
+      assert.equal(puts().length, before + 1, 'Keep my version is one new save');
       assert.equal(puts().at(-1).body.expectedHash, 'h-other-tab', 'against the version the server holds now');
       assert.ok(JSON.stringify(puts().at(-1).body.slides[0]).includes('My own line'), field);
       await page.guards(width);

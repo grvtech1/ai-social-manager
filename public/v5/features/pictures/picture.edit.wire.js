@@ -18,7 +18,7 @@ export function wireEdit({ view, doc, win, editor, signal }) {
     const act = button.dataset.edit;
     if (SENDS.has(act) && !allow(act)) return;
     const calls = {
-      open: () => editor.open(), done: () => editor.close(), unlock: () => editor.askUnlock(),
+      open: () => editor.open(), slides: () => editor.openSlides(), done: () => editor.close(), unlock: () => editor.askUnlock(), 'unlock-slides': () => editor.askUnlock('slides'),
       'unlock-go': () => editor.answerUnlock(true), 'unlock-stay': () => editor.answerUnlock(false),
       'leave-go': () => editor.answerLeave(true), 'leave-stay': () => editor.answerLeave(false),
       'text-prev': () => editor.show(editor.slideOn() - 1), 'text-next': () => editor.show(editor.slideOn() + 1),

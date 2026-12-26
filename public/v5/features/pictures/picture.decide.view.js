@@ -57,13 +57,15 @@ function markView(c, ui) {
 <div class="pic-mark-body"><fieldset class="pic-radios"><legend>${PIC.mark.which}</legend>${radios}</fieldset><label class="pic-lab" for="pic-link">${PIC.mark.link}</label><input class="pic-in" type="text" id="pic-link" inputmode="url" autocomplete="off" value="${ui.markUrl ?? ''}"><button type="button" class="btn sm" data-pic="mark" data-focus="mark-go">${A.markDo}</button></div></details>`;
 }
 
+/** "Write it again" for a post he can still use: it stands with the slides (arrange.view.js), out of the way of Approve. */
+export const rewriteRow = (c) => (c.rewrite === 'slides' ? html`<div class="pic-again-row"><p>${MAKE.again.lead}</p>${againButton}</div>` : '');
+
 /** The side: where it goes (rows), Send to Facebook again, I posted it myself. Nothing at all when none of them applies. `ui` = { markOpen, markPlatform, markUrl }. */
 export function nextView(c, st, ui = {}) {
-  const rewrite = c.rewrite === 'side' ? html`<div class="pic-again-row">${againButton}</div>` : '';
-  if (!c.rows) return rewrite;
+  if (!c.rows) return '';
   const switches = c.main?.key === 'post';
   const again = c.again ? html`<button type="button" class="btn sm" data-pic="again" data-focus="again">${A.sendAgain}</button>` : '';
-  return html`<section class="pic-where" aria-labelledby="pic-where-h"><h2 id="pic-where-h" class="pic-h">${R.heading}</h2><div class="plats">${c.rows.map((r) => rowView(r, { switches, locked: Boolean(st.hold || st.busy), shared: c.shared }))}</div>${again}</section>${markView(c, ui)}${rewrite}`;
+  return html`<section class="pic-where" aria-labelledby="pic-where-h"><h2 id="pic-where-h" class="pic-h">${R.heading}</h2><div class="plats">${c.rows.map((r) => rowView(r, { switches, locked: Boolean(st.hold || st.busy), shared: c.shared }))}</div>${again}</section>${markView(c, ui)}`;
 }
 
 const LIST = new Intl.ListFormat('en', { style: 'long', type: 'conjunction' });

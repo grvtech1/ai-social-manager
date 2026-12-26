@@ -17,10 +17,11 @@ const view = (over = {}) => ({
 const status = (over = {}) => ({ text: '', kind: 'quiet', action: null, alert: false, ...over });
 const clean = (s) => assert.doesNotMatch(String(s), /\sstyle=|<style|<script|\son[a-z]+=/i);
 
-test('quiet by default: one clear button "Change the text" and nothing else; the fields are not drawn', () => {
+test('quiet by default: the two ways in, "Change the text" and "Change the slides", and nothing else; the fields are not drawn', () => {
   const html = String(editView(view()));
   assert.match(html, /<button[^>]*data-edit="open"[^>]*>Change the text</);
-  assert.equal((html.match(/<button/g) ?? []).length, 1);
+  assert.match(html, /<button[^>]*data-edit="slides"[^>]*>Change the slides</);
+  assert.equal((html.match(/<button/g) ?? []).length, 2);
   assert.doesNotMatch(html, /<input|<textarea/);
   assert.match(html, /id="pic-status"/);
   assert.match(html, /id="pic-hist"/);
@@ -98,11 +99,12 @@ test('Undo and Redo are two buttons with words, off when there is nothing to do;
   assert.equal(String(histView(view({ canUndo: true, locked: true }))), '', 'a locked post has no Undo');
 });
 
-test('an approved post: the lock is said in words and the button is "Change it"; no fields', () => {
+test('an approved post: the lock is said in words and both ways in ask first; no fields', () => {
   const html = String(editView(view({ locked: true })));
-  assert.match(html, /This version is approved, so its text is locked\./);
-  assert.match(html, /<button[^>]*data-edit="unlock"[^>]*>Change it</);
-  assert.doesNotMatch(html, /data-edit="open"/);
+  assert.match(html, /This version is approved, so it is locked\./);
+  assert.match(html, /<button[^>]*data-edit="unlock"[^>]*>Change the text</);
+  assert.match(html, /<button[^>]*data-edit="unlock-slides"[^>]*>Change the slides</);
+  assert.doesNotMatch(html, /data-edit="(open|slides)"/);
 });
 
 test('a post that cannot change says why in one quiet line and offers no button', () => {
@@ -114,14 +116,15 @@ test('a post that cannot change says why in one quiet line and offers no button'
 test('the conflict: what changed, the saved version against his text, two choices, his text still on screen', () => {
   const html = String(conflictView(view({ conflict: { changes: [{ where: 'Slide 2: Headline', theirs: 'Saved <i>one</i>', mine: 'Mine' }, { where: 'Caption', theirs: '', mine: 'My caption' }] } })));
   assert.match(html, /This post changed since you opened it/);
-  assert.match(html, /Your text is still here and nothing was lost/);
+  assert.match(html, /Your changes are still here and nothing was lost/);
   assert.match(html, /Slide 2: Headline/);
   assert.match(html, /Saved version/);
+  assert.match(html, /Your version/);
   assert.match(html, /Saved &lt;i&gt;one&lt;\/i&gt;/);
-  assert.match(html, /<button[^>]*data-edit="keep"[^>]*>Keep my text</);
+  assert.match(html, /<button[^>]*data-edit="keep"[^>]*>Keep my version</);
   assert.match(html, /<button[^>]*data-edit="use"[^>]*>Use the saved version</);
   assert.equal(String(conflictView(view())), '');
-  assert.match(String(conflictView(view({ conflict: { changes: [] } }))), /The saved version already has your text\./);
+  assert.match(String(conflictView(view({ conflict: { changes: [] } }))), /The saved version already has your changes\./);
   clean(html);
 });
 
@@ -211,9 +214,9 @@ test('when the page shows fewer pictures than there are slides, the text panel h
   assert.doesNotMatch(strip, /text-prev|text-next|of 5/);
 });
 
-test('the conflict says what each choice does: Keep my text saves ALL his text, also where only the other change touched something', () => {
+test('the conflict says what each choice does: Keep my version saves ALL he sees, text and order, also where only the other change touched something', () => {
   const html = String(conflictView(view({ conflict: { changes: [{ where: 'Caption', theirs: 'A', mine: 'B' }] } })));
-  assert.match(html, /Keep my text saves all the text you see on this page\. That also replaces anything the other change touched, even where you changed nothing\./);
+  assert.match(html, /Keep my version saves all the text and the order of the slides as you see them here\. That also replaces anything the other change touched, even where you changed nothing\./);
   assert.match(html, /Use the saved version drops your changes/);
-  assert.ok(html.indexOf('Keep my text saves all') < html.indexOf('data-edit="keep"'), 'said before the buttons');
+  assert.ok(html.indexOf('Keep my version saves all') < html.indexOf('data-edit="keep"'), 'said before the buttons');
 });

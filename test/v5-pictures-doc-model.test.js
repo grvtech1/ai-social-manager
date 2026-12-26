@@ -81,7 +81,19 @@ test('changesBetween says what differs between the saved version and his: where,
   assert.deepEqual(changesBetween(base, base), []);
   assert.deepEqual(changesBetween(base, setTags(base, '#Only').doc).map((x) => x.where), ['Hashtags']);
   const fewer = { ...base, slides: base.slides.slice(0, 3) };
-  assert.deepEqual(changesBetween(base, fewer).map((x) => x.where), ['The slides']);
+  assert.deepEqual(changesBetween(base, fewer), [{ where: 'The slides', theirs: '4 slides', mine: '3 slides' }]);
+});
+
+test('changesBetween: the same slides in another order are one line about the order, not a list of words; as many slides but other ones say so', () => {
+  const base = docOf(raw());
+  const order = [{ where: 'The order of the slides', theirs: 'As it was saved.', mine: 'As you put them.' }];
+  const [cover, point, list, cta] = base.slides;
+  assert.deepEqual(changesBetween(base, { ...base, slides: [cover, list, point, cta] }), order);
+  const twin = { type: 'point', heading: 'Tool nine', body: 'Line nine' };
+  const alike = { ...base, slides: [cover, point, twin, cta] };
+  assert.deepEqual(changesBetween(alike, { ...alike, slides: [cover, twin, point, cta] }), order, 'two slides of one kind that changed places');
+  assert.deepEqual(changesBetween(base, { ...base, slides: [cover, point, twin, cta] }), [{ where: 'The slides', theirs: '4 slides', mine: '4 slides, not the same ones' }]);
+  assert.deepEqual(changesBetween(base, { ...base, caption: 'Other', slides: [cover, list, point, cta] }).map((x) => x.where), ['The order of the slides', 'Caption']);
 });
 
 test('editRules: review and a draw in progress can be edited; approved is locked until he agrees; the rest is read only with the reason', () => {
