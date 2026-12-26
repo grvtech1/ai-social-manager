@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defaultSettings } from '../src/core/settings.js';
-import { judge } from '../src/media/cutout/check.js';
+import { judge, ON_COPY } from '../src/media/cutout/check.js';
 import { himFor, WALL_SHOT } from '../src/media/cutout/him.js';
 import { openWall } from '../src/media/cutout/light.js';
 import { runWorker } from '../src/media/cutout/process.js';
@@ -78,13 +78,16 @@ test('the wall of a recording: his face is high and his picture was pushed down,
     find: () => look(take), cut: async (asked) => { wall = asked.wall; return {}; },
   });
   await him({ part: { id: 'fx1' }, first: 60, count: 1 });
-  const verdict = async (frame, still, top) => {
+  const verdict = async (frame, still, top, place = null) => {
     const empty = openWall(await frameOf(wall.file, still), FULL, null, top);
-    return judge((await cutRun({ pictures: oneByOne([await frameOf(presenter, frame)]), count: 1, size: FULL, wallOf: () => empty, nets: drawnNets(FULL, FINDER), keep: () => {} })).rows);
+    return judge((await cutRun({ pictures: oneByOne([await frameOf(presenter, frame)]), count: 1, size: FULL, place, wallOf: () => empty, nets: drawnNets(FULL, FINDER), keep: () => {} })).rows);
   };
   assert.deepEqual(await verdict(50, 0, wall.tops.plain), { ok: true, over: {}, reason: null });
   assert.deepEqual(await verdict(95, wall.zoomedAt, wall.tops.near), { ok: true, over: {}, reason: null });
   assert.equal((await verdict(50, 0, undefined)).ok, false, 'the soft copy of him above the picture');
+  // a word on the soft copy: beside him there it can stay, over him it is told where to go
+  assert.equal((await verdict(50, 0, wall.tops.plain, { left: 0, top: 120, right: 240, bottom: 420 })).ok, true);
+  assert.equal((await verdict(50, 0, wall.tops.plain, { left: 360, top: 300, right: 720, bottom: 480 })).reason, ON_COPY);
 });
 
 test('the wall of a recording: looked for once, and again only for another recording', async () => {

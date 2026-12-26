@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { cutOutFrames } from '../src/media/cutout/cutout.js';
 import { NOT_CLEAN, UNKNOWN_WALL } from '../src/media/cutout/check.js';
+import { startClock, TOO_SLOW } from '../src/media/cutout/process.js';
 import { LOW_MEMORY } from '../src/media/footage-render.js';
 import { partWriter } from '../src/media/footage-render-frames.js';
 import { locateFfmpeg } from '../src/media/ffmpeg.js';
@@ -34,8 +35,9 @@ const ZOOM = { startFrame: 6, frames: 2 };
 const drawn = Array.from({ length: 8 }, (_, n) => draw({ side: n / 3, zoom: n >= ZOOM.startFrame ? 1.12 : 1, light: [1 + n / 200, 1, 1 - n / 300], seed: n + 1 }));
 const source = await video('him.mp4', drawn);
 const wall = { file: await video('wall.mp4', [draw({ him: false, noise: 0 }), draw({ him: false, noise: 0, zoom: 1.12 })]), known: null, wallKnown: 100, zoomedAt: 1, zooms: [ZOOM] };
+const PATIENT = { startMs: 20 * 60_000, pictureMs: 20 * 60_000 }; // the process gives way to every other one: on a full laptop it hardly runs
 const cut = (first, count, more = {}) => cutOutFrames({
-  source, frames: { first, count }, wall, root, nets, size: SIZE, models: async () => ({ finding: 'not used', matting: 'not used' }), freeMb: async () => 16_000, ...more,
+  source, frames: { first, count }, wall, root, nets, size: SIZE, models: async () => ({ finding: 'not used', matting: 'not used' }), freeMb: async () => 16_000, ...PATIENT, ...more,
 });
 const as = async (mode, run) => {
   process.env.CUTOUT_TEST = mode;
@@ -73,14 +75,39 @@ test('cut-out job: found again when his picture was encoded anew, or changed at 
   await assert.rejects(as('broken', () => cut(4, 4, { source: other })), /the model file is broken/);
 });
 
-test('cut-out job: one that hangs is ended soon after its last picture, one that is only slow is not', async () => {
+test('cut-out job: the clock rings after a silence, not while pictures come, and in time for the video in any case', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  let rung = 0;
+  const clock = (more) => { rung = 0; return startClock({ timeoutMs: 5 * 60_000, stepMs: 3 * 60_000, totalMs: Infinity, ...more }, () => { rung += 1; }); };
+  const seconds = (n) => t.mock.timers.tick(n * 1000);
+  clock();
+  seconds(299);
+  assert.equal(rung, 0);
+  seconds(1);
+  assert.equal(rung, 1, 'nothing was heard');
+  const slow = clock();
+  for (let k = 0; k < 100; k += 1) { seconds(179); slow.step(); }
+  assert.equal(rung, 0, 'slow is not hanging');
+  seconds(180);
+  assert.equal(rung, 1, 'and then it hangs');
+  const all = clock({ totalMs: 60 * 60_000 });
+  for (let k = 0; k < 20; k += 1) { seconds(179); all.step(); }
+  assert.equal(rung, 0);
+  seconds(20);
+  assert.equal(rung, 1, 'the hour is over, also between two pictures');
+  clock().stop();
+  seconds(600);
+  assert.equal(rung, 0, 'it was ready');
+});
+
+test('cut-out job: one that hangs, or that would keep the video waiting, is ended with a sentence and leaves nothing', async () => {
   const before = folders().length;
-  await assert.rejects(as('hangs at the second', () => cut(1, 3, { startMs: 60_000, pictureMs: 1500 })), /too long/);
+  // the stand-in hangs for a minute and would then go on: ended in time is the only way to this answer
+  assert.deepEqual(await as('hangs at the second', () => cut(1, 3, { pictureMs: 1500 })), { failed: TOO_SLOW });
+  assert.deepEqual(await as('a second each', () => cut(1, 3, { totalMs: 2000 })), { failed: TOO_SLOW });
+  assert.deepEqual(await as('broken', () => cut(1, 3, { totalMs: 0 })), { failed: TOO_SLOW }, 'no time is left: not even started');
   assert.equal(folders().length, before);
-  const began = Date.now();
-  const slow = await as('a second each', () => cut(1, 3, { startMs: 60_000, pictureMs: 30_000 }));
-  assert.equal(slow.failed, undefined, slow.failed);
-  assert.ok(Date.now() - began > 3000);
+  assert.equal((await as('broken', () => cut(4, 4, { totalMs: 0 }))).again, true, 'one that is kept needs no time');
 });
 
 test('cut-out job: one that lies beside him is refused with a sentence, also the second time', async () => {

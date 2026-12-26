@@ -16,14 +16,14 @@ const TIMEOUT_MS = 15 * 60_000;
  * `file`: a take as recorded. Returns { file: the wall as a video of one picture in the app's size, known: the same for what of
  * it was really seen (null: all), wallKnown: percent right beside him, from }, or { failed: a sentence, lowMemory? }.
  */
-export async function wallOfTake({ file, hash = null, signal = jobSignal(), log = () => {}, models = cutOutModels, root, nets, freeMb, memoryWaitMs, memoryPollMs }) {
+export async function wallOfTake({ file, hash = null, signal = jobSignal(), log = () => {}, models = cutOutModels, totalMs, root, nets, freeMb, memoryWaitMs, memoryPollMs }) {
   const files = await models({ signal, log });
   if (files.failed) return files;
   const key = { what: WALL_VERSION, model: FINDING.sha256, take: hash ?? await sha256File(file) };
   const make = async (out) => {
     const began = Date.now();
     const [facts, seconds] = [await takeFacts([file]), await durationOf(file)];
-    const made = await runWorker({ task: 'wall', take: file, chain: takePicture(facts[file].hdr), seconds, width: JOIN.w, height: JOIN.h, finding: files.finding, out, nets }, { needMb: NEED_MB, freeMb, waitMs: memoryWaitMs, pollMs: memoryPollMs, signal, timeoutMs: TIMEOUT_MS });
+    const made = await runWorker({ task: 'wall', take: file, chain: takePicture(facts[file].hdr), seconds, width: JOIN.w, height: JOIN.h, finding: files.finding, out, nets }, { needMb: NEED_MB, freeMb, waitMs: memoryWaitMs, pollMs: memoryPollMs, signal, timeoutMs: TIMEOUT_MS, totalMs });
     log(`the wall behind you: ${made.from ? `from ${made.from}, ${made.wallKnown} percent known beside you` : 'not found'} (${Math.round((Date.now() - began) / 1000)}s)`);
     return { from: made.from, wallKnown: made.wallKnown, known: made.known ?? false };
   };

@@ -56,6 +56,20 @@ test('cut-out of him: the place of the effect goes along, and where his picture 
   assert.deepEqual(calls.cut[0].wall.tops, { plain: { copied: 460, mixed: 550 }, near: { copied: 387, mixed: 487 } });
 });
 
+test('cut-out of him: all cut-outs of a video have one hour together, so that the video itself is made in time', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
+  const minutes = (n) => t.mock.timers.tick(n * 60_000);
+  const walls = [];
+  const { calls, ask } = made({ find: async ({ totalMs }) => { walls.push(totalMs / 60_000); minutes(10); return { file: 'wall.mp4', known: null, wallKnown: 100 }; } });
+  await ask('fx1');
+  minutes(25);
+  await ask('fx3');
+  minutes(20);
+  await ask('fx2');
+  assert.deepEqual(walls, [60, 25]);
+  assert.deepEqual(calls.cut.map((job) => job.totalMs / 60_000), [50, 15, -5], 'the last one is still asked for: it may be kept');
+});
+
 test('cut-out of him: a wall that was seen whole has no second video', async () => {
   const { calls, ask } = made({ found: { known: null } });
   await ask('fx1');

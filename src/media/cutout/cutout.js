@@ -32,9 +32,10 @@ function picturesHash(source, { first, count }, wall, zooms) {
  * pixels of the picture; the check looks there, without one at the whole picture.
  * Returns { at(n): his cut-out in frame n (0 to 255, one byte a pixel), wall: RGBA, moved and lit as the first frame, width,
  * height, rows: the check's numbers, again: it was kept } or { failed: a sentence, lowMemory? }. Throws only on a cancel or
- * when the worker breaks. `models`: who hands in the two model files (model.js). The last options are for tests.
+ * when the worker breaks. `models`: who hands in the two model files (model.js); `totalMs`: the longest it may take. The last
+ * options are for tests.
  */
-export async function cutOutFrames({ source, frames, wall, box = null, signal = jobSignal(), log = () => {}, models = cutOutModels, root, nets, size = SIZE, freeMb, memoryWaitMs, memoryPollMs, startMs = START_MS, pictureMs = PICTURE_MS }) {
+export async function cutOutFrames({ source, frames, wall, box = null, signal = jobSignal(), log = () => {}, models = cutOutModels, totalMs, root, nets, size = SIZE, freeMb, memoryWaitMs, memoryPollMs, startMs = START_MS, pictureMs = PICTURE_MS }) {
   const { first, count } = frames;
   if (!wall.file || wall.wallKnown < LEAST_KNOWN) return { failed: UNKNOWN_WALL };
   const files = await models({ signal, log });
@@ -45,7 +46,7 @@ export async function cutOutFrames({ source, frames, wall, box = null, signal = 
   const make = async (out) => {
     const onProgress = ({ pictures, of }) => { if (pictures % 15 === 0) log(`cut-out: ${pictures} of ${of} pictures`); };
     const { at, wallAt, rows, seconds, peakMb } = await runWorker({ task: 'cut', source, first, count, place, wall: { ...wall, zooms }, ...files, ...size, out, nets }, {
-      needMb: NEED_MB, freeMb, waitMs: memoryWaitMs, pollMs: memoryPollMs, signal, timeoutMs: startMs, stepMs: pictureMs, onProgress,
+      needMb: NEED_MB, freeMb, waitMs: memoryWaitMs, pollMs: memoryPollMs, signal, timeoutMs: startMs, stepMs: pictureMs, totalMs, onProgress,
     });
     log(`cut-out: ${count} picture(s) in ${Math.round(seconds)}s (${(seconds / count).toFixed(1)}s each, ${peakMb} MB)`);
     return { at, wallAt, rows };
