@@ -2,6 +2,7 @@
 // The rules are the server's (src/publishing/publisher.js: retryPost, cancelPost, reschedule; src/web/api-growth.js: manual-post), read, never copied
 // loosely: a button is offered only where the server would take the press, and an unknown state or case gets no button, never a default one.
 import { lostReply } from '../../core/write-guard.js';
+import { placeNames } from '../../core/place-names.js';
 import { localParts, zonedMs, nearbyVideos } from '../../../js/publish-spacing.js';
 import { whenLabel, offeredOf, PLATFORM_ORDER } from './post.model.js';
 import { afterPost } from '../../strings/en.after-post.js';
@@ -181,7 +182,7 @@ export function afterWhy(err) {
   try {
     const message = String(err?.message ?? '').trim();
     if (!message || err?.status === 0 || NO_ANSWER.test(message)) return afterPost.noAnswer;
-    return [message, String(err?.hint ?? '').trim()].filter(Boolean).map((part) => part.replace(PATHS, 'a file'))
+    return [message, String(err?.hint ?? '').trim()].filter(Boolean).map((part) => placeNames(part).replace(PATHS, 'a file'))
       .reduce((out, part) => (out ? `${out}${/[.!?]$/.test(out) ? '' : '.'} ${part}` : part), '');
   } catch {
     return afterPost.noAnswer;

@@ -8,7 +8,10 @@ import { shellState } from './core/shell-state.js';
 import { createSearchNav } from './core/search-nav.js';
 import { installPressGuard } from './core/press-guard.js';
 import { leaveGuard } from '../v2/core/leave-guard.js';
+import { setErrorWords } from '../v2/core/dom.js';
+import { placeNames } from './core/place-names.js';
 
+setErrorWords(placeNames); // a refusal names a place of this look
 installPressGuard(document); // first: a double press must not reach any screen's own handler
 document.body.insertAdjacentHTML('afterbegin', SPRITE);
 const searchNav = createSearchNav({ win: window, guard: leaveGuard.get });

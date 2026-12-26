@@ -40,9 +40,11 @@ export function failText(err, pageSentence) {
 /**
  * v2's own request: the same call, headers, envelope and ApiError as the v1 helper (api() in public/js/lib.js), plus an abort signal, which the v1
  * helper cannot take and v1 stays as it is. test/v2-request.test.js holds the two to the same requests and answers.
- * deps: ApiError (the class of lib.js), csrf (the page's token), send (fetch, looked up on each call).
+ * deps: ApiError (the class of lib.js), csrf (the page's token), send (fetch, looked up on each call), words (optional: how a refusal's
+ * sentence and hint are said on this page; the new look gives its place names).
  */
-export function createTransport({ ApiError, csrf = '', send = (path, opts) => globalThis.fetch(path, opts) }) {
+export function createTransport({ ApiError, csrf = '', send = (path, opts) => globalThis.fetch(path, opts), words = null }) {
+  const said = (error) => (words && error ? { ...error, message: words(error.message), hint: words(error.hint) } : error);
   return async function transport(method, path, body = undefined, { raw = false, headers = {}, signal, keepalive = false } = {}) {
     const opts = { method, headers: { 'X-CSRF-Token': csrf, ...headers } };
     if (signal) opts.signal = signal;
@@ -62,7 +64,7 @@ export function createTransport({ ApiError, csrf = '', send = (path, opts) => gl
       if (signal?.aborted || err instanceof TypeError) throw err; // cut off while the answer was still arriving (a limit, a lost line): not a bad answer
       throw new ApiError({ message: `Unexpected response (${res.status})` }, res.status);
     }
-    if (!json.ok) throw new ApiError(json.error, res.status);
+    if (!json.ok) throw new ApiError(said(json.error), res.status);
     return json.data;
   };
 }

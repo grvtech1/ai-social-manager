@@ -4,6 +4,7 @@
 // which escape every value. Pure: no DOM, no network, no timers.
 import { dayText, fill, isObject } from './accounts.model.js';
 import { plainServerText, plainInfo } from '../../../v2/features/settings/settings-a.plain.js';
+import { placeNames } from '../../core/place-names.js';
 
 export const MAX_TEXT = 200;
 export const MAX_NAME = 80;
@@ -69,7 +70,7 @@ export function hideTokens(text) {
   return String(text).replace(BEARER, HIDDEN).replace(PREFIXED, HIDDEN).replace(LONG_RUN, (run) => (/\d/.test(run) && /[A-Za-z]/.test(run) ? HIDDEN : run));
 }
 
-export const plainProblem = (raw) => (typeof raw === 'string' ? clip(plainServerText(hideTokens(raw))?.plain ?? '') : '');
+export const plainProblem = (raw) => (typeof raw === 'string' ? clip(placeNames(plainServerText(hideTokens(raw))?.plain ?? '')) : '');
 
 /** One plain line for a description or a log line: short stays, long is cut at a word; links and paths are replaced. */
 export const plainLine = (raw) => (typeof raw === 'string' ? clip(plainInfo(hideTokens(raw))?.plain ?? '') : '');

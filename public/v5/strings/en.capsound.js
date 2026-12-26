@@ -33,7 +33,7 @@ export const CS = Object.freeze({
   closePanel: 'Close',
   lookTitle: 'Look',
   looks: Object.freeze({ clean: 'Clean', bold: 'Bold yellow', colour: 'Yellow word', underline: 'Underline', box: 'Dark box' }),
-  moving: 'This video has large moving words from Setup. Pick a look here to use normal captions.',
+  moving: 'This video has large moving words from Settings. Pick a look here to use normal captions.',
   sizeTitle: 'Size',
   sizes: Object.freeze({ small: 'Small', made: 'As made', big: 'Big' }),
   movingLine: 'large moving words',
