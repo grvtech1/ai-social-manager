@@ -29,7 +29,8 @@ function run(effects, { made = { r: {}, engine: 'modnet' }, shape = SHAPE, fails
 }
 
 test('an effect that aims at him gets his outline measured, from a cut-out at the rate the outline is read', async () => {
-  for (const effect of ['zoom', 'snap', 'push', 'stamp']) {
+  // a number tag hangs beside him, and a tear runs where his eyes are not
+  for (const effect of ['zoom', 'snap', 'push', 'stamp', 'tag', 'tear']) {
     const { value, calls, dir, left } = await run([effect]);
     assert.deepEqual(value, SHAPE, effect);
     assert.equal(calls.cut[0].video, 'presenter.mp4');
@@ -41,7 +42,7 @@ test('an effect that aims at him gets his outline measured, from a cut-out at th
 });
 
 test('effects that do not aim at him cost nothing', async () => {
-  const { value, calls } = await run(['whip', 'page', 'marker']);
+  const { value, calls } = await run(['whip', 'page', 'marker', 'circle', 'roll', 'tilt']);
   assert.equal(value, null);
   assert.equal(calls.cut.length, 0);
 });

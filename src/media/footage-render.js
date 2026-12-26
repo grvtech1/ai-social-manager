@@ -12,7 +12,10 @@ import { assertJobActive, jobSignal } from '../core/job-context.js';
 import { sourceFrame } from '../footage-fx/frames.js';
 import { frameReader, partWriter, stillPicture } from './footage-render-frames.js';
 
-const NEED_MB = 3000; // free commit memory before the drawing browser is opened: its peak plus a reserve
+// Free commit memory before the drawing browser is opened. Measured 26 Dec 2026 on a 14 s sample at 1080 x 1920 (page
+// close-up, two marker lines, two zooms, a whip), the browser processes read once a second: at most 788 MB committed.
+// About 500 MB more for the two FFmpeg processes that read and write its frames.
+const NEED_MB = 1300;
 const SOFTWARE_MOMENTS = 12;
 const ATTEMPTS = 2;
 const NOT_READY = 'A picture this effect needs is not ready.';
@@ -53,12 +56,12 @@ async function cutOuts(parts, files, { signal, stopIfAsked, log }) {
   return made;
 }
 
-/** What a part needs beside video: the page picture it names and the stamp's lettering. */
-async function extrasOf(part, files) {
+/** What a part needs beside video: the page picture it names, and the lettering of a stamp or a number tag. */
+export async function extrasOf(part, files) {
   const file = part.inputs.page ? files.pages?.[part.inputs.page.ref] : null;
   if (part.inputs.page && !file) throw plain(NOT_READY, 'no page picture');
   const sheet = file ? await stillPicture(file).catch(() => { throw plain(NOT_READY, 'the page picture cannot be read'); }) : null;
-  return { sheet, font: part.scene.stamps ? fs.readFileSync(STAMP_FONT) : null };
+  return { sheet, font: part.scene.stamps || part.scene.tags ? fs.readFileSync(STAMP_FONT) : null };
 }
 
 /** The video inputs of a part with their files, and the size they share. `files` goes by role: { presenter, joined, pages }. */

@@ -171,7 +171,7 @@ test('a zoom starts from his eyes, and from the top of his head when a pop-up st
 
 test('a stamp keeps off the measured boxes of him', () => {
   const stamp = { id: 'fx1', effect: 'stamp', v: 1, anchor: anchor(10), params: { size: 'medium', word: 'NO' }, by: 'owner' };
-  assert.equal(plan([stamp]).parts.length, 1);
+  assert.equal(plan([stamp], { shape: SHAPE }).parts.length, 1);
   const everywhere = plan([stamp], { shape: { headTop: 0.02, neck: 0.7, faceX: 0.5, head: { left: 0, right: 1, top: 0.02, bottom: 0.7 } } });
   assert.equal(everywhere.parts.length, 0);
   assert.match(everywhere.notes[0].message, /no free place/);

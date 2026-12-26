@@ -4,7 +4,7 @@
 //   info,                                  { renderer, software }  software: the chip is emulated, keep moments low
 //   load(part, { page, font }) -> Promise, a part of planFootage. page: the picture named by part.inputs.page, needed
 //                                          only when the part has one (a source like the others). font: the bytes of
-//                                          Inter_800ExtraBold.ttf, needed only when part.scene.stamps is there
+//                                          Inter_800ExtraBold.ttf, needed only when part.scene.stamps or .tags is there
 //   draw(k, sources, { moments }),         part frame k (0 .. frames-1) on the canvas -> { moments } it was drawn at
 //   read(into),                            the pixels just drawn, RGBA, top row first (into: width*height*4 bytes)
 //   isLost(),                              the graphics chip went away
@@ -15,11 +15,11 @@
 // core/frames.js: held frames are the caller's job, it hands in the same picture again. The role 'page' is not a video:
 // its picture goes to load(), and a frame it covers is drawn without reading the other sources.
 import { createPaper } from './paper.js';
-import { FRAGMENT, VERTEX } from './shader.js';
+import { VERTEX, fragment, kindOf } from './shader.js';
 import { frameState } from './state.js';
 
 const CONTEXT = { alpha: false, antialias: false, depth: false, stencil: false, preserveDrawingBuffer: true, powerPreference: 'high-performance' };
-const UNIFORMS = ['uA', 'uB', 'uSize', 'uN', 'uSharp', 'uFringed', 'uJitter', 'uView', 'uFringe', 'uAxis', 'uFinish'];
+const UNIFORMS = ['uA', 'uB', 'uSize', 'uN', 'uSharp', 'uFringed', 'uJitter', 'uView', 'uFringe', 'uAxis', 'uFinish', 'uTear', 'uCard'];
 const EMULATED = /swiftshader|llvmpipe|basic render|software/i;
 let faces = 0;
 
@@ -64,7 +64,11 @@ export function createCompositor(canvas, { width, height }) {
   if (!gl) throw new Error('This computer has no usable graphics for the effects.');
   Object.assign(canvas, { width, height });
   gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE); // the bytes as they are
-  const { program, at } = build(gl, VERTEX, FRAGMENT, UNIFORMS);
+  const built = new Map(); // one program for each kind of picture a part has needed
+  const programOf = (kind) => {
+    if (!built.has(kind)) built.set(kind, build(gl, VERTEX, fragment(kind), UNIFORMS));
+    return built.get(kind);
+  };
   const paper = createPaper(gl, { width, height, program: (...args) => build(gl, ...args) });
   const textures = { a: emptyTexture(gl), b: emptyTexture(gl) };
   const debug = gl.getExtension('WEBGL_debug_renderer_info');
@@ -74,7 +78,7 @@ export function createCompositor(canvas, { width, height }) {
   const alive = () => { if (gl.isContextLost()) throw new Error('The graphics chip was lost.'); };
   let face = null; // the stamp's lettering, handed to the page once
   const lettering = async (bytes) => {
-    if (!bytes) throw new Error('No font for the stamp.');
+    if (!bytes) throw new Error('No font for the stamp or the number tag.');
     if (!face) {
       faces += 1;
       const made = new FontFace(`fxStamp${faces}`, bytes, { weight: '800' }); // as asked for, never a faked bold
@@ -92,8 +96,9 @@ export function createCompositor(canvas, { width, height }) {
       alive();
       if (next?.scene?.v !== 1) throw new Error('This part was planned by another version of the effects.');
       part = null;
-      const family = next.scene.stamps ? await lettering(font) : null;
+      const family = next.scene.stamps || next.scene.tags ? await lettering(font) : null;
       paper.load(next.scene, { source: page, family });
+      programOf(kindOf(next.scene)); // built here, not on the first frame
       part = next;
     },
 
@@ -112,6 +117,7 @@ export function createCompositor(canvas, { width, height }) {
       });
       const state = frameState(part.scene, k, { width, height, max: moments });
       gl.viewport(0, 0, width, height);
+      const { program, at } = programOf(kindOf(part.scene));
       gl.useProgram(program);
       gl.uniform1i(at.uA, 0);
       gl.uniform1i(at.uB, roles.length > 1 ? 1 : 0);
@@ -122,11 +128,17 @@ export function createCompositor(canvas, { width, height }) {
       gl.uniform1i(at.uJitter, state.jitter);
       gl.uniform4fv(at.uView, state.views);
       gl.uniform4fv(at.uFringe, state.fringe);
-      gl.uniform2fv(at.uAxis, part.scene.join?.axis ?? [0, 0]);
+      const { axis = [0, 0], line } = part.scene.join ?? {};
+      // the card that is down, or coming, on this frame
+      const card = part.scene.cards?.findLast((c) => k >= c.at - 1) ?? part.scene.cards?.[0];
+      gl.uniform2fv(at.uAxis, axis);
+      if (card) gl.uniform2f(at.uCard, card.lean, card.seed);
+      if (line) gl.uniform4f(at.uTear, line.top, line.bottom, line.seed, 0);
       gl.uniform3f(at.uFinish, state.grain, state.dither ? 1 : 0, state.seed);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
       paper.drawMarks(part.scene, k);
       paper.drawStamps(part.scene, k);
+      paper.drawTags(part.scene, k);
       return { moments: state.n };
     },
 
@@ -148,7 +160,7 @@ export function createCompositor(canvas, { width, height }) {
 
     close() {
       Object.values(textures).forEach((texture) => gl.deleteTexture(texture));
-      gl.deleteProgram(program);
+      built.forEach(({ program }) => gl.deleteProgram(program));
       paper.close();
       if (face) (globalThis.document ?? globalThis).fonts.delete(face);
     },

@@ -82,7 +82,8 @@ const around = (boxes) => {
 const meets = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 const BLURRED = 'That passage holds something that is blurred on this page, so the close-up is not drawn.';
 const UNMARKED = 'Mark the words on the page first.';
-const PRINTED = new Set(['page', 'marker']);
+const MARKS = new Set(['marker', 'circle']); // they ink the marked words; a page close-up shows them
+const PRINTED = new Set(['page', ...MARKS]);
 
 /** What the engine needs for one printed effect on a captured page: { page, box } in picture px, or { blocked }. */
 function printedPage(effect, spec, assetId, { width, height, meta }, nth) {
@@ -91,9 +92,9 @@ function printedPage(effect, spec, assetId, { width, height, meta }, nth) {
   const marked = spec?.marks ?? [];
   // `near` is the word tapped on the still: a phrase that is on the page twice is taken there, as the page picture does
   const find = (m) => (m?.text ? findPhrase(meta.words, m.text, { near: Number.isFinite(m.near) ? m.near : null, blocks: meta.blocks ?? null }) : null);
-  const hit = find(marked[effect.effect === 'marker' ? Math.min(nth, marked.length - 1) : 0]);
+  const hit = find(marked[MARKS.has(effect.effect) ? Math.min(nth, marked.length - 1) : 0]);
   const page = { ref: assetId, width, height };
-  if (effect.effect === 'marker') return { page, box: { words: hit ? meta.words.slice(hit.start, hit.end).map((w) => boxOf(w.slice(1, 5))) : [] } };
+  if (MARKS.has(effect.effect)) return { page, box: { words: hit ? meta.words.slice(hit.start, hit.end).map((w) => boxOf(w.slice(1, 5))) : [] } };
   // without his mark there is no telling which paragraph to show: the card stays
   if (!hit) return { blocked: UNMARKED };
   const block = meta.words[hit.start][5];
@@ -109,13 +110,13 @@ function printedPage(effect, spec, assetId, { width, height, meta }, nth) {
 }
 
 /**
- * The page close-up and the marker line take their page from the point they are on. pageOf(assetId) -> { width, height,
+ * The page close-up, the marker line and the circle take their page from the point they are on. pageOf(assetId) -> { width, height,
  * meta } of a captured page, or null. Returns { effects, blocked: Map(effect id -> why it gets no page) }.
  */
 export function printedOn(effects, pkg, pageOf) {
   const blocked = new Map();
-  // the marker lines of a point take its marked phrases in the order he says them
-  const nthLine = (effect) => effects.filter((e) => e.effect === 'marker' && e.anchor.sceneId === effect.anchor.sceneId)
+  // the marker lines and circles of a point take its marked phrases in the order he says them
+  const nthLine = (effect) => effects.filter((e) => MARKS.has(e.effect) && e.anchor.sceneId === effect.anchor.sceneId)
     .sort((a, b) => a.anchor.firstWord - b.anchor.firstWord).indexOf(effect);
   const printed = effects.map((effect) => {
     if (!PRINTED.has(effect.effect)) return effect;
@@ -140,6 +141,9 @@ function pagesOf(overlays) {
   }, []);
 }
 
+const HUNG = new Set(['stamp', 'tag']); // printed things that must keep off his face
+const UNSEEN = 'Your face could not be measured in this video, so this is left out: it could have covered you.';
+
 /** What no effect may cover: the opening title or hook line (`hook`), and anything standing behind him. */
 export function busyOf(overlays, hook) {
   const spans = (what, list) => list.map(overlayFrames).map(({ first, end }) => ({ what, ...range(first, end) }));
@@ -158,10 +162,10 @@ export function zonesOf(overlays) {
   return [...STATIC_ZONES, ...up];
 }
 
-/** The seconds during which a drawn stamp is up: a caption does not take the upper band then. */
+/** The seconds during which a drawn stamp or number tag is up: a caption does not take the upper band then. */
 export function stampSpans(state) {
   const lost = new Set((state?.notes ?? []).filter((n) => n.drawn === false).map((n) => n.id));
-  return (state?.parts ?? []).filter((p) => p.scene?.stamps && !p.id.split('+').every((id) => lost.has(id)))
+  return (state?.parts ?? []).filter((p) => (p.scene?.stamps || p.scene?.tags) && !p.id.split('+').every((id) => lost.has(id)))
     .map((p) => ({ start: p.startFrame / FPS, end: (p.startFrame + p.frames) / FPS }));
 }
 
@@ -236,12 +240,15 @@ const sceneOfPart = (part, effects) => effects.find((e) => part.id.split('+').in
  */
 export function planOn({ words, effects, clip, busy = [], overlays = [], takeCuts = [], shape = null, soundsOf = () => [] }) {
   const face = faceOf(shape);
+  // without a measured face a stamp or a number tag would hang by a guess, maybe across it: it is left out
+  const unseen = face ? [] : effects.filter((e) => HUNG.has(e.effect));
+  const wanted = effects.filter((e) => !unseen.includes(e));
   const run = (replaced, aim) => {
     const shown = overlays.filter((o) => !replaced.has(o.cardOf));
     const pages = pagesOf(shown);
     const soundFrames = soundsOf(shown).map((t) => Math.round(t * FPS));
     const facts = { ...clip, pages, soundFrames, zones: zonesOf(shown), cuts: changesOfPicture(takeCuts, pages, clip.frames), ...(face ? { him: face.him } : {}) };
-    return planFootage({ clip: facts, words, effects, face: aim, busy });
+    return planFootage({ clip: facts, words, effects: wanted, face: aim, busy });
   };
   const eyes = face?.eyes ?? { x: 0.5, y: EYES_BY_DEFAULT };
   const scenesWithPage = (planned) => new Set(planned.parts.filter((p) => p.inputs.page).map((p) => sceneOfPart(p, effects)));
@@ -261,7 +268,7 @@ export function planOn({ words, effects, clip, busy = [], overlays = [], takeCut
     return part.inputs.page ? { ...aimed, cardOf: sceneOfPart(part, effects) } : aimed;
   });
   const clear = face ? keptClear(parts, popups, face.him.boxes[0].y, effects) : { parts, notes: [] };
-  const notes = [...planned.notes.map((n) => why.find((w) => w.id === n.id) ?? n), ...clear.notes];
+  const notes = [...planned.notes.map((n) => why.find((w) => w.id === n.id) ?? n), ...clear.notes, ...unseen.map((e) => ({ id: e.id, effect: e.effect, drawn: false, message: UNSEEN }))];
   return { parts: clear.parts, notes, replaced: [...replaced] };
 }
 
@@ -327,6 +334,39 @@ export async function composeOrWithout(state, compose, log) {
   }
 }
 
+/**
+ * The parts over the changes of picture, drawn from the composed video (draw(state)). One that fails leaves its cut
+ * without hard edges again: the picture is put together once more (compose(state)). Returns the new state.
+ */
+export async function drawOver(state, draw, compose) {
+  const made = await draw(state);
+  return made.changes.length < state.changes.length ? compose(made) : made;
+}
+
+const NOT_LAID = 'This could not be laid into the video, so the video was finished without it.';
+
+/**
+ * mux(state) is the last pass. When it fails with parts over the changes of picture in it, the picture is composed
+ * again without their hard edges and the pass runs once more without them. Returns { state, result }.
+ */
+export async function muxOrWithout(state, mux, compose, log) {
+  try {
+    return { state, result: await mux(state) };
+  } catch (err) {
+    if (jobSignal()?.aborted || !state?.over.length) throw err;
+    log(`footage effects: the video is finished without the effects over its changes of picture (${String(err.message).slice(0, 200)})`, null, 'warn');
+    const lost = state.parts.filter((p) => p.hook === 'over');
+    const sounds = new Set(lost.flatMap((p) => p.sounds));
+    const ids = lost.flatMap((p) => p.id.split('+'));
+    const plain = await compose({
+      ...state, parts: state.parts.filter((p) => p.hook !== 'over'), over: [], changes: [], failed: true,
+      sounds: state.sounds.filter((s) => !sounds.has(s)),
+      notes: [...state.notes.filter((n) => !ids.includes(n.id)), ...ids.map((id) => ({ id, drawn: false, message: NOT_LAID }))],
+    });
+    return { state: plain, result: await mux(plain) };
+  }
+}
+
 async function planned({ db, contentId, pkg, asset, tightened = null, isRange = false, video }) {
   const { total, presenter = null, overlays = [], windows = [], takeCuts = [], punch = null, busy = [], soundsOf, shape = null, split = false } = video;
   const all = Math.ceil(total * FPS - 1e-6);
@@ -364,6 +404,8 @@ export async function drawFootage(state, hook, files, { dir, log, draw = renderF
   const done = parts.map((part, i) => ({ part, result: results[i] }));
   const drawn = done.filter((d) => !d.result.failed);
   const lost = done.filter((d) => d.result.failed);
+  // a failed part over a change of picture: that change keeps its own slide or fade
+  const soft = hook === 'over' ? lost.map(({ part }) => part.inputs.b.first) : [];
   const edges = lost.filter(({ part }) => part.cardOf).flatMap(({ part }) => [part.startFrame, part.startFrame + part.frames]);
   const orphaned = state.parts.filter((p) => p.hook === 'over' && edges.includes(p.inputs?.b?.first));
   const ids = [...lost, ...orphaned.map((part) => ({ part, result: { failed: NO_CLOSE_UP } }))]
@@ -372,7 +414,7 @@ export async function drawFootage(state, hook, files, { dir, log, draw = renderF
   return {
     ...state,
     parts: state.parts.filter((p) => !orphaned.includes(p)),
-    changes: (state.changes ?? []).filter((c) => !orphaned.some((p) => p.inputs.b.first === c)),
+    changes: (state.changes ?? []).filter((c) => !soft.includes(c) && !orphaned.some((p) => p.inputs.b.first === c)),
     cards: [...(state.cards ?? []), ...drawn.filter((d) => d.part.cardOf).map((d) => d.part.cardOf)],
     [hook]: drawn.map(({ part, result }) => ({ file: result.file, startFrame: part.startFrame, frames: part.frames })),
     sounds: [...state.sounds, ...drawn.flatMap((d) => d.part.sounds)],

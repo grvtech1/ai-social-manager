@@ -32,4 +32,4 @@ export function passageOf(lines, { lengths = [], h = 36, pitch = 53, gap = 12, x
 /** What the app hands in with a printed effect: the page and its boxes, or boxes on the picture itself. */
 export const ON_PAGE = Object.freeze({ page: { ref: 'report', ...PAGE }, box: passageOf([[9, 130], [8, 130], [3, 130]]) });
 export const ON_SCREEN = Object.freeze({ box: { words: [{ x: 240, y: 520, w: 260, h: 70 }, { x: 520, y: 520, w: 310, h: 70 }] } });
-export const given = (name) => ({ page: ON_PAGE, marker: ON_SCREEN }[name] ?? {});
+export const given = (name) => ({ page: ON_PAGE, marker: ON_SCREEN, circle: ON_SCREEN }[name] ?? {});

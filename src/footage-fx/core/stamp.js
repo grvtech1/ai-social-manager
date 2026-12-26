@@ -22,6 +22,15 @@ const guessed = (face) => [
 ];
 
 /**
+ * Where he is while something lies on the picture: the app's boxes of him, or the guess, as the camera shows them.
+ * views: [[s, tx, ty]] from blocks/camera.js, one per frame.
+ */
+export function keptClear({ face, him, views }) {
+  const own = him?.boxes?.length ? him.boxes : guessed(face);
+  return views.flatMap(([s, tx, ty]) => own.map((b) => ({ x: (b.x - tx * 1080) / s, y: (b.y - ty * 1920) / s, w: b.w / s, h: b.h / s })));
+}
+
+/**
  * The centre the slip lands on, or null when the picture has no free place.
  * { face: { x, y } fractions, him?: { boxes }, zones?: [{ name, x, y, w, h }], seed,
  *   views?: [[s, tx, ty]] how the camera shows the picture while the slip is up (blocks/camera.js) }
@@ -35,8 +44,7 @@ export function placeStamp({ w, h }, turn, { face, him, zones = [], seed, views 
   const [left, right] = [AREA.x + wide / 2, AREA.x + AREA.w - wide / 2];
   const [top, bottom] = [AREA.y + rest / 2, AREA.y + AREA.h - rest / 2];
   const sides = seed & 1 ? [right, left] : [left, right];
-  const own = him?.boxes?.length ? him.boxes : guessed(face);
-  const seen = views.flatMap(([s, tx, ty]) => own.map((b) => ({ x: (b.x - tx * 1080) / s, y: (b.y - ty * 1920) / s, w: b.w / s, h: b.h / s })));
+  const seen = keptClear({ face, him, views });
   const crown = Math.min(...views.map(([s, , ty]) => (face.y * 1920 - CROWN - ty * 1920) / s));
   const head = crown - high / 2 - 8; // just over his head
   const spots = [

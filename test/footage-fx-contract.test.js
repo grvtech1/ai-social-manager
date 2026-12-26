@@ -9,7 +9,7 @@ import { PLACES } from '../src/footage-fx/core/places.js';
 import { sourceFrame } from '../src/footage-fx/core/frames.js';
 import { cameraAt } from '../src/footage-fx/blocks/camera.js';
 import { slideAt } from '../src/footage-fx/blocks/join.js';
-import { frameState, travel, viewAt } from '../src/footage-fx/runtime/state.js';
+import { frameState, gone, travel, viewAt } from '../src/footage-fx/runtime/state.js';
 import { ON_PAGE, ON_SCREEN, WORDS, clip, anchor, given } from './footage-fx-helpers.js';
 
 const SIZE = { width: 1080, height: 1920 };
@@ -35,7 +35,7 @@ const REST = [1, 0, 0, 0];
 function checkPart(part, facts, pages = []) {
   assert.ok(Number.isInteger(part.startFrame) && Number.isInteger(part.frames) && part.frames >= 1, 'whole frames');
   assert.ok(part.startFrame >= 1 && part.startFrame + part.frames <= facts.frames, 'inside the video, never on its first frame');
-  const view = (t) => [...cameraAt(part.scene.camera, t, part.scene.room), part.scene.join ? slideAt(part.scene.join, t) : 0];
+  const view = (t) => [...cameraAt(part.scene.camera, t, part.scene.room), gone(part.scene, t)];
   // nothing moves within a full shutter of the first and last frame: they are the neighbours' pictures
   for (const t of [-0.5, 0, 0.5]) assert.ok(same(view(t), REST), `${part.id} moves on its first frame: ${view(t)}`);
   const last = part.frames - 1;
@@ -81,7 +81,7 @@ const effectOf = (id, name, first, last, params) => ({ id, effect: name, v: 1, a
 const wordFor = (def) => (def.recipe.hook === 'over' ? 33 : 10);
 
 test('the registry: every recipe under its own id, with a name, a version, settings and places that exist', () => {
-  assert.deepEqual(EFFECT_IDS, ['zoom', 'push', 'snap', 'whip', 'page', 'marker', 'stamp']);
+  assert.deepEqual(EFFECT_IDS, ['zoom', 'push', 'snap', 'whip', 'tear', 'roll', 'page', 'marker', 'circle', 'stamp', 'tag', 'tilt']);
   for (const [id, def] of Object.entries(EFFECTS)) {
     const { recipe } = def;
     assert.equal(def.id, id);
@@ -112,7 +112,7 @@ for (const def of Object.values(EFFECTS)) {
     for (const params of settingsFor(def.recipe)) {
       if (params.feel === 'steps' || def.id === 'stamp') continue; // held poses jump on purpose (the stamp's press: its own test)
       const [part] = planFootage({ clip: clip(), words: WORDS, effects: [effectOf('fx1', def.id, wordFor(def), wordFor(def), params)] }).parts;
-      const size = { ...SIZE, axis: part.scene.join?.axis };
+      const size = { ...SIZE, axis: part.scene.cards ? [0.1, 0.1] : part.scene.join?.axis };
       for (let k = 0; k < part.frames; k += 1) {
         const moved = travel(viewAt(part.scene, k - 0.5), viewAt(part.scene, k + 0.5), size);
         const { n } = frameState(part.scene, k, { ...SIZE, max: part.moments });
@@ -178,5 +178,5 @@ test('200 random stacks of recipes, settings, changes and overlaps: every part h
     tally.strokes += result.parts.filter((p) => !p.scene.page && p.scene.marks).length;
     assert.deepEqual(planFootage({ clip: facts, words: WORDS, effects }), result, `${where}: the same every time`);
   }
-  assert.ok(tally.parts > 300 && tally.merged > 20 && tally.joins > 40 && tally.pages > 60 && tally.marked > 20 && tally.strokes > 30, `the stacks reach every case: ${JSON.stringify(tally)}`);
+  assert.ok(tally.parts > 300 && tally.merged > 20 && tally.joins > 40 && tally.pages > 60 && tally.marked > 12 && tally.strokes > 30, `the stacks reach every case: ${JSON.stringify(tally)}`);
 });

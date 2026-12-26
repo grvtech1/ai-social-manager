@@ -3,7 +3,7 @@
 import './helpers.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { composeOrWithout, drawFootage, planOn, planRenderFootage, stampSpans, withoutCardSounds, zonesOf } from '../src/media/footage-effects.js';
+import { composeOrWithout, drawFootage, drawOver, muxOrWithout, planOn, planRenderFootage, stampSpans, withoutCardSounds, zonesOf } from '../src/media/footage-effects.js';
 import { WORDS, anchor } from './footage-fx-helpers.js';
 import { renderFootageParts } from '../src/media/footage-render.js';
 import { INTERMEDIATE } from '../src/media/render-files.js';
@@ -16,7 +16,7 @@ test('a card a close-up replaced takes its sounds with it', () => {
 });
 
 test('the hit sounds of every loudness are cleared with the other working files', () => {
-  for (const name of ['hit.wav', 'hit_30.wav', 'hit_100.wav']) assert.match(name, INTERMEDIATE, name);
+  for (const name of ['hit.wav', 'hit_30.wav', 'hit_100.wav', 'footage_matte.mkv']) assert.match(name, INTERMEDIATE, name);
   assert.doesNotMatch('hit_me.wav', INTERMEDIATE);
 });
 
@@ -84,17 +84,57 @@ test('the engine is told what is on screen: pop-ups and cards with their frames,
   assert.deepEqual(zones.map((z) => z.name), ['captions', 'buttons', 'popups']);
 });
 
+const SHAPE = { headTop: 0.25, neck: 0.55, faceX: 0.5, head: { left: 0.3, right: 0.7, top: 0.25, bottom: 0.55 } };
+
+test('a face that could not be measured gets no stamp or number tag: their place would be a guess', () => {
+  const effects = [{ id: 'fx1', effect: 'stamp', v: 1, anchor: anchor(10), params: { word: 'NO' } }, { id: 'fx2', effect: 'tag', v: 1, anchor: anchor(30), params: {} }, { id: 'fx3', effect: 'zoom', v: 1, anchor: anchor(20), params: {} }];
+  const made = planOn({ words: WORDS, effects, clip: { frames: 450, presenter: true, zooms: [], splits: [] } });
+  assert.deepEqual(made.parts.map((p) => p.id), ['fx3']);
+  assert.deepEqual(made.notes.filter((n) => !n.drawn).map((n) => [n.id, n.effect]), [['fx1', 'stamp'], ['fx2', 'tag']]);
+  for (const n of made.notes.filter((x) => !x.drawn)) assert.match(n.message, /face could not be measured/);
+});
+
 test('a stamp moves away from a pop-up over the place it would take', () => {
   const stamp = { id: 'fx1', effect: 'stamp', v: 1, anchor: anchor(10, 11), params: { word: 'NEVER' } };
-  const slip = (overlays) => planOn({ words: WORDS, effects: [stamp], clip: { frames: 450, presenter: true, zooms: [], splits: [] }, overlays }).parts[0]?.scene.stamps[0].box;
+  const slip = (overlays) => planOn({ shape: SHAPE, words: WORDS, effects: [stamp], clip: { frames: 450, presenter: true, zooms: [], splits: [] }, overlays }).parts[0]?.scene.stamps[0].box;
   const alone = slip([]);
   const covers = { x: 0, y: alone.y - 20, w: alone.x + 40, h: alone.h + 40 };
   const moved = slip([{ x: covers.x, y: covers.y, covers, start: 0, end: 12 }]);
   assert.ok(moved.x >= covers.x + covers.w || moved.y >= covers.y + covers.h || moved.y + moved.h <= covers.y, JSON.stringify(moved));
 });
 
-test('the captions know where a stamp is up', () => {
-  const state = { parts: [{ id: 'fx1', startFrame: 60, frames: 30, scene: { stamps: [{}] } }, { id: 'fx2', startFrame: 200, frames: 30, scene: { camera: [] } }, { id: 'fx3', startFrame: 300, frames: 30, scene: { stamps: [{}] } }], notes: [{ id: 'fx3', drawn: false, message: 'x' }] };
-  assert.deepEqual(stampSpans(state), [{ start: 2, end: 3 }]);
+test('the captions know where a stamp or a number tag is up', () => {
+  const state = { parts: [{ id: 'fx1', startFrame: 60, frames: 30, scene: { stamps: [{}] } }, { id: 'fx2', startFrame: 200, frames: 30, scene: { camera: [] } }, { id: 'fx3', startFrame: 300, frames: 30, scene: { stamps: [{}] } }, { id: 'fx4', startFrame: 390, frames: 30, scene: { tags: [{}] } }], notes: [{ id: 'fx3', drawn: false, message: 'x' }] };
+  assert.deepEqual(stampSpans(state), [{ start: 2, end: 3 }, { start: 13, end: 14 }]);
   assert.deepEqual(stampSpans(null), []);
+});
+
+// ---- the parts over the changes of picture (whip, torn paper, print roll): a failed one leaves its cut soft ----
+
+const over = (id, first) => ({ id, hook: 'over', startFrame: first - 5, frames: 10, inputs: { b: { first } }, scene: {}, sounds: [{ cue: 'whoosh', frame: first, level: 1 }] });
+const planned = (parts) => ({ parts, notes: [], changes: parts.filter((p) => p.hook === 'over').map((p) => p.inputs.b.first), pageFiles: {}, cards: [], sounds: [], under: [], over: [], failed: false });
+
+test('a change-of-picture part that cannot be drawn gives its cut back to the soft entrance: the picture is put together again', async () => {
+  const state = planned([over('fx1', 100), over('fx2', 200)]);
+  const draw = async ({ parts }) => parts.map((p) => (p.id === 'fx2' ? { failed: 'no' } : { file: `${p.id}.mp4` }));
+  const composed = [];
+  const compose = async (s) => { composed.push(s.changes); return s; };
+  const made = await drawOver(state, (s) => drawFootage(s, 'over', {}, { dir: '.', log: () => {}, draw }), compose);
+  assert.deepEqual([made.changes, composed, made.over.length], [[100], [[100]], 1]);
+  composed.length = 0;
+  await drawOver(state, (s) => drawFootage(s, 'over', {}, { dir: '.', log: () => {}, draw: async ({ parts }) => parts.map(() => ({ file: 'x.mp4' })) }), compose);
+  assert.deepEqual(composed, [], 'all drawn: the picture stays as it is');
+});
+
+test('the last pass failing with a part over a change of picture is run once more without those parts, their cuts soft', async () => {
+  const drawn = await drawFootage(planned([over('fx1', 100), part('fx3')]), 'over', {}, { dir: '.', log: () => {}, draw: async ({ parts }) => parts.map(() => ({ file: 'x.mp4' })) });
+  const seen = [];
+  const mux = async (s) => { seen.push([s.over.length, s.sounds.length]); if (s.over.length) throw new Error('filter graph'); return 'final.mp4'; };
+  const composed = [];
+  const lines = [];
+  const made = await muxOrWithout(drawn, mux, async (s) => { composed.push(s.changes); return s; }, (m) => lines.push(m));
+  assert.deepEqual([made.result, seen, composed], ['final.mp4', [[1, 1], [0, 0]], [[]]]);
+  assert.deepEqual([made.state.failed, made.state.parts.map((p) => p.id), made.state.notes.map((n) => [n.id, n.drawn])], [true, ['fx3'], [['fx1', false]]]);
+  assert.ok(lines.some((l) => /without/.test(l)));
+  await assert.rejects(muxOrWithout(null, async () => { throw new Error('disk full'); }, async (s) => s, () => {}), /disk full/);
 });
