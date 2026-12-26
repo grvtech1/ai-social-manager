@@ -27,6 +27,7 @@ export function createLiveCoverWire({ api, $, here, state, load, blocked = () =>
   let turn = 0; // the newest reading wins; anything else he presses ends it
   let reading = false;
   let drawn = '';
+  let from = null; // the post whose question sent him to choose another cover
   let sentAt = {}; // post id -> when a cover last went, or may have gone, from this page
 
   const posts = () => coverPosts(state().raw?.detail, state().data?.states);
@@ -102,7 +103,7 @@ export function createLiveCoverWire({ api, $, here, state, load, blocked = () =>
     const kind = t.dataset.live;
     if (kind === 'no') return ask.cancel();
     if (kind === 'go') return ask.confirm();
-    if (kind === 'pick') { leave(); return pick(); }
+    if (kind === 'pick') { from = ask.state().asking?.id; leave(); return pick(); }
     return open(posts().find((p) => p.id === t.dataset.post));
   }
 
@@ -114,11 +115,12 @@ export function createLiveCoverWire({ api, $, here, state, load, blocked = () =>
     return true;
   }
 
-  /** He chose another cover while everything is posted: the live post still has its old one, and the button for it is here. */
+  /** He chose another cover while everything is posted: the live post still has its old one. Back to the button he came from, or the first one. */
   function chosen() {
     say(T.chosen);
-    const first = posts().find((p) => p.current);
-    if (first) opener(first.id)?.focus();
+    const able = posts().filter((p) => p.current);
+    const back = able.find((p) => p.id === from) ?? able[0];
+    if (back) opener(back.id)?.focus();
   }
 
   return Object.freeze({ afterLoad: () => { ask.leave(); draw(); }, onClick, onKey, leave, chosen, offered: () => posts().some((p) => p.current), busy: () => ask.state().busy });

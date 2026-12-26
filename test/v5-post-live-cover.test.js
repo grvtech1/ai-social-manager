@@ -27,6 +27,7 @@ test('only a live YouTube or Facebook post that the app published can take anoth
   const posts = [YT, FB, IG, live('p4', 'youtube', { mode: 'manual' }), live('p5', 'facebook', { remote_id: null }), live('p6', 'youtube', { state: 'scheduled' }), live('p7', 'youtube', { state: 'failed' }), live('p8', 'tiktok')];
   const states = posts.map((p) => ({ key: p.platform, postId: p.id }));
   assert.deepEqual(coverPosts({ posts }, states).map((p) => [p.id, p.name]), [['p1', 'YouTube'], ['p2', 'Facebook']]);
+  assert.deepEqual(coverPosts({ posts }, [...states].reverse()).map((p) => p.id), ['p2', 'p1'], 'in the order of "Your posts"');
   assert.deepEqual(coverPosts({ posts }, [{ key: 'youtube', postId: 'p6' }]), [], 'only a post the page shows');
   assert.deepEqual([onInstagram({ posts: [YT] }), onInstagram({ posts: [IG] }), onInstagram(null)], [false, true, false]);
   assert.deepEqual(coverPosts(null, undefined), []);
@@ -72,6 +73,16 @@ test('his press asks once which cover would go and shows it with the platform; t
   assert.equal(p.text('#p-live-say'), '');
   assert.deepEqual(p.writes(), []);
   assert.deepEqual(secondPress(box, 'live', 2), { swallowed: true, focused: ['no'] }, 'a double press never answers the question');
+});
+
+test('the question stands under the line of its own post', async (t) => {
+  const p = await page(t, [YT, FB, IG]);
+  const order = () => ['data-post="p1"', 'data-post="p2"', 'live-ask-h', 'only in its own app'].map((x) => [p.html('#p-live').indexOf(x), x]).sort(([a], [b]) => a - b).map(([, x]) => x);
+  await p.click(PRESS);
+  assert.deepEqual(order(), ['data-post="p1"', 'live-ask-h', 'data-post="p2"', 'only in its own app']);
+  await p.click({ live: 'no' });
+  await p.click({ live: 'open', post: 'p2' });
+  assert.deepEqual(order(), ['data-post="p1"', 'data-post="p2"', 'live-ask-h', 'only in its own app']);
 });
 
 test('Keep, Escape or any other press closes the question and sends nothing', async (t) => {
@@ -179,14 +190,14 @@ test('everything is posted: he can still choose another cover, without a questio
   const p = await page(t, [YT, FB, IG], { answers: { '/api/posts': [YT, FB, IG].map((x) => listed(x)), '/api/renders/r1/covers': RUNS } });
   assert.equal(p.at('#p-cover-box').hidden, false);
   assert.equal(p.at('#p-edit').hidden, true, 'the caption of a live post cannot be changed here');
-  await p.click(PRESS);
+  await p.click({ live: 'open', post: 'p2' });
   await p.click({ live: 'pick' });
   assert.doesNotMatch(p.html('#p-live'), /live-ask/, 'the picture in it is about to change');
   await p.press(OTHER);
   assert.doesNotMatch(p.html('#p-cover'), /needs a new OK/);
   assert.deepEqual(p.writes(), [{ method: 'PUT', path: '/api/renders/r1/cover', body: { run: 'run-2', id: 'k1' } }], 'choosing sends nothing to a platform');
   assert.equal(p.text('#p-live-say'), T.chosen);
-  assert.equal(p.focused.at(-1), '#p-live [data-live="open"][data-post="p1"]');
+  assert.equal(p.focused.at(-1), '#p-live [data-live="open"][data-post="p2"]', 'back at the post he came from');
 });
 
 test('while a post of the video still waits, a new cover keeps its question', async (t) => {
@@ -253,7 +264,7 @@ test('an answer that comes after he pressed something else, or left, opens nothi
 });
 
 test('markup: the question can be read by name, and its texts are escaped', () => {
-  const m = String(liveCoverView({ posts: [{ id: 'p"1', platform: 'youtube', name: 'YouTube' }], asking: { id: 'p1', platform: 'youtube', name: 'YouTube', choice: 'a/b', url: '/files/a.jpg', same: true } }));
+  const m = String(liveCoverView({ posts: [{ id: 'p"1', platform: 'youtube', name: 'YouTube' }], asking: { id: 'p"1', platform: 'youtube', name: 'YouTube', choice: 'a/b', url: '/files/a.jpg', same: true } }));
   assert.match(m, /data-post="p&quot;1"/);
   assert.match(m, /<section class="confirm live-ask" role="group" aria-labelledby="live-ask-h">/);
   assert.match(m, /It may be the cover that is there now/);
