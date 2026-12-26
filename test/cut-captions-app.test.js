@@ -12,7 +12,7 @@ import { getEditorDraft } from '../src/content/edit-drafts.js';
 import { addVersion, currentVersion } from '../src/content/store.js';
 import { planStoryJoin } from '../src/content/story-plan.js';
 import { joinedCaptionWords } from '../src/content/caption-words.js';
-import { fingerprintFixes } from '../src/media/render.js';
+import { fingerprintFixes, renderSettings } from '../src/media/render.js';
 import { buildCloudBundle } from '../src/cloud/bundle.js';
 import { renderEditorWindowPreview } from '../src/content/editor-window-preview.js';
 import { windowFixture, LINES } from './editor-window-fixture.js';
@@ -137,12 +137,17 @@ async function oldClip({ cut = true } = {}) {
   return { ...f, assetId, words };
 }
 const fixesOf = (f, pkg) => fingerprintFixes(f.db, f.settings, pkg, 'face');
+const heldIn = (f, fixes) => renderSettings(f.settings, null, null, null, null, null, false, null, null, fixes);
 
 test('full render: a video with word cuts is never reused from before the captions left them out', async () => {
   const cut = await oldClip();
-  assert.equal(fixesOf(cut, currentVersion(cut.db, cut.item.id).package).cutWords, true);
+  const fixes = fixesOf(cut, currentVersion(cut.db, cut.item.id).package);
+  assert.equal(fixes.cutWords, true);
+  assert.equal(heldIn(cut, fixes).cutWords, 1, 'and it is part of what the fingerprint is made of');
   const whole = await oldClip({ cut: false });
-  assert.ok(!('cutWords' in fixesOf(whole, currentVersion(whole.db, whole.item.id).package)));
+  const none = fixesOf(whole, currentVersion(whole.db, whole.item.id).package);
+  assert.ok(!('cutWords' in none));
+  assert.ok(!('cutWords' in heldIn(whole, none)), 'every other render keeps its fingerprint');
 });
 
 test('cloud render: the cut words are marked before the take plan stays behind, and the fingerprint is the same', async () => {
