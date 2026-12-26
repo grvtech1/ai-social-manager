@@ -7,6 +7,7 @@ import { STRINGS } from '../../strings/en.js';
 import { CHECK_NAMES } from '../../strings/checks.js';
 import { playsOf } from './jump.model.js';
 import { sourcesOf } from './sources.model.js';
+import { claimCount } from './claims.model.js';
 import { postStates } from '../post/states.model.js';
 
 const R = STRINGS.review;
@@ -83,5 +84,6 @@ export function reviewModel(d, { now = Date.now(), tz } = {}) {
     firstOpen: groups.find((g) => g.key !== 'warn' && g.key !== 'passed')?.checks[0]?.id ?? null,
     states,
     sources: sourcesOf(d),
+    claims: claimCount(d),
   });
 }

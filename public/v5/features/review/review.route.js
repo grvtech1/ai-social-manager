@@ -12,6 +12,7 @@ import { reviewView, plainPage } from './review.view.js';
 import { loadingPage } from './loading.view.js';
 import { mountDock } from './dock.js';
 import { createJump } from './jump.js';
+import { mountClaims } from './claims.panel.js';
 import { SLOTS } from './review.slots.js';
 import { slotHost } from './review.host.js';
 import { createHolds } from './review.holds.js';
@@ -36,6 +37,7 @@ export function mount(view, route) {
   let sources;
   let change;
   let seen;
+  let claims;
   let dock;
   let notice = ''; // what he just did (the video was rejected), said once where the page is drawn again
   let confirmed = false; // he said a page still holds: said once after the redraw
@@ -51,6 +53,8 @@ export function mount(view, route) {
     change = null;
     seen?.cleanup();
     seen = null;
+    claims?.cleanup();
+    claims = null;
     dock?.cleanup();
     dock = null;
   }
@@ -71,6 +75,7 @@ export function mount(view, route) {
     // The panel's Reject holds the other boxes while it is on its way; the OK on its way holds the panel.
     change = mountChange(view.querySelector('[data-change-panel]'), { ...ctx, model, onDone: (text) => { notice = text; }, blocked: holds.change.blocked, onBusy: holds.change.onBusy });
     seen = mountSeen(view.querySelector('[data-seen]'), { id, api, player: () => Boolean(view.querySelector('.review-video:not([hidden])')) });
+    claims = mountClaims(view.querySelector('[data-claims]'), { ...ctx, id, lang: model.lang });
     dock = mountDock(view.querySelector('.rv-watch'));
     showFirst();
     // Drawn again under his keyboard (after Approve, or a reload): the focus goes to the heading, not to the top of the page.
