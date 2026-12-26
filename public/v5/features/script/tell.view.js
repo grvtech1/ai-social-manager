@@ -6,11 +6,11 @@ import { TELL as T } from '../../strings/en.script-tries.js';
 
 const off = (on) => (on ? html` disabled` : '');
 const button = (act, label, busy, cls = 'btn sm') => html`<button type="button" class="${cls}" data-tell="${act}"${off(busy)}>${label}</button>`;
-const choices = (busy) => html`<div class="ways-picks" role="group" aria-labelledby="tell-q">${T.tags.map((t) => html`<button type="button" class="ways-pick" data-tell-tag="${t.tag}"${off(busy)}>${t.label}</button>`)}</div>`;
+const choices = (busy, more = '') => html`<div class="ways-picks" role="group" aria-labelledby="tell-q">${T.tags.map((t) => html`<button type="button" class="ways-pick" data-tell-tag="${t.tag}"${off(busy)}>${t.label}</button>`)}${more}</div>`;
 
-const askView = (tell) => html`<h4 id="tell-q">${T.title}</h4><p class="tell-why">${T.why}</p>${choices(tell.busy)}
-<label class="ways-own" for="tell-own">${T.own}<input type="text" id="tell-own" maxlength="500" autocomplete="off" value="${tell.own}"${off(tell.busy)}></label>
-<div class="acts">${button('say', T.say, tell.busy)}${button('later', T.later, tell.busy)}</div>`;
+/** One row of answers; the free line is behind the last of them. */
+const askView = (tell) => html`<div class="ways-top"><h4 id="tell-q">${T.title}</h4>${button('later', T.later, tell.busy)}</div><p class="tell-why">${T.why}</p>
+${choices(tell.busy, html`<button type="button" class="ways-pick" data-tell="free" aria-expanded="${tell.free ? 'true' : 'false'}"${off(tell.busy)}>${T.free}</button>`)}${tell.free ? html`<label class="ways-own" for="tell-own">${T.own}<input type="text" id="tell-own" maxlength="500" autocomplete="off" value="${tell.own}"${off(tell.busy)}></label><div class="acts">${button('say', T.say, tell.busy)}</div>` : ''}`;
 
 const sortView = (tell) => html`<h4 id="tell-q">${T.sort}</h4>${choices(tell.busy)}<div class="acts">${button('close', T.close, tell.busy)}</div>`;
 

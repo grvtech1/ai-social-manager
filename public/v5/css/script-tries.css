@@ -48,6 +48,8 @@
 .script-page .oldv-sheet .acts { display: flex; gap: 10px; flex-wrap: wrap; }
 .script-page .oldv-sheet .confirm { width: 100%; }
 
+.script-page .ln > .say > .tw { display: block; } /* the buttons of a line stand under its words, also when no small line is between them */
+
 /* other ways to say a line: each answer is a strip of paper, laid under his line */
 .script-page .ways-open { margin: 6px 0 0 8px; min-height: var(--ctl); }
 .script-page .ways { display: grid; gap: 10px; margin-top: 10px; padding: 12px 14px 14px; border-radius: var(--r); background: var(--well); color: var(--ink2); min-width: 0; }
@@ -56,7 +58,7 @@
 .script-page .ways-q { font-size: var(--fs-body); font-weight: 700; color: var(--ink); }
 .script-page .ways-picks { display: flex; gap: 8px; flex-wrap: wrap; }
 .script-page .ways-pick { min-height: var(--ctl); padding: 0 12px; border: 1.5px solid var(--ctl-line); border-radius: var(--r); background: var(--card); font-size: var(--fs-help); font-weight: 700; color: var(--ink); box-shadow: var(--sh-flat); }
-.script-page .ways-pick[aria-pressed="true"] { border-color: var(--ink); background: var(--yellow); }
+.script-page .ways-pick[aria-pressed="true"], .script-page .ways-pick[aria-expanded="true"] { border-color: var(--ink); background: var(--yellow); }
 .script-page .ways-own { display: grid; gap: 4px; font-size: var(--fs-help); font-weight: 700; color: var(--ink2); }
 .script-page .ways-own input { width: 100%; min-height: var(--ctl); padding: 0 10px; border: 1.5px solid var(--ctl-line); border-radius: var(--r-ctl); background: var(--card); font-size: var(--fs-body); color: var(--ink); }
 .script-page .ways-cost, .script-page .ways-key { font-size: var(--fs-help); color: var(--ink2); }
@@ -81,24 +83,27 @@
 .script-page .tell .acts { display: flex; gap: 10px; flex-wrap: wrap; }
 .script-page .tell-rules { display: grid; gap: 10px; list-style: none; }
 .script-page .tell-rule { display: grid; gap: 6px; justify-items: start; padding-top: 10px; border-top: 1px solid var(--line); font-size: var(--fs-body); line-height: 1.45; color: var(--ink); }
+.script-page .tell-rules + .acts { padding-top: 12px; border-top: 1px solid var(--line); } /* it answers every rule above, not only the last one */
 .script-page .tell-ok { font-size: var(--fs-help); font-weight: 700; color: var(--green); }
 
 /* two new scripts beside the one he has: sheets laid side by side on the desk */
 .script-page .two { margin: 28px 0 0 396px; }
-.script-page .two.open { margin-left: 0; }
+.script-page .two.spread { margin-left: 0; } /* three sheets need the whole desk */
 .script-page .two-page { padding: 14px 18px; border-radius: var(--r); background: var(--card); box-shadow: var(--sh); }
 .script-page .two-top { display: flex; justify-content: space-between; align-items: center; gap: 10px 16px; flex-wrap: wrap; }
 .script-page .two-top h3 { font-size: var(--fs-body); font-weight: 900; }
 .script-page .two-top p { font-size: var(--fs-help); color: var(--muted); }
 .script-page .two-page > .say { margin-top: 12px; font-size: var(--fs-body); font-weight: 700; color: var(--green); }
-.script-page .two-in { display: grid; gap: 12px; margin-top: 14px; padding: 16px 18px 18px; background: var(--well); border-radius: var(--r); font-size: var(--fs-body); color: var(--ink2); }
-.script-page .two-in .acts { display: flex; gap: 10px; flex-wrap: wrap; }
-.script-page .two-sheets { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 18px; }
-.script-page .two-sheet { display: grid; align-content: start; gap: 8px; justify-items: start; padding: 16px 16px 18px; background: var(--card); box-shadow: var(--sh); min-width: 0; }
+.script-page .two-in { display: grid; gap: 10px; margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); font-size: var(--fs-body); color: var(--ink2); }
+.script-page .two-in .acts, .script-page .two-acts { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.script-page .two-acts { margin-top: 18px; }
+.script-page .two-sheets { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 18px; margin-top: 18px; }
+.script-page .two-sheet { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 16px 16px 18px; background: var(--card); box-shadow: var(--sh); min-width: 0; }
 .script-page .two-sheet.mine { background: var(--cream); }
 .script-page .two-sheet h4 { font-size: var(--fs-body); font-weight: 900; color: var(--ink); }
 .script-page .two-size { font-family: Mono, monospace; font-size: var(--fs-help); color: var(--faint); }
-.script-page .two-name { font-size: var(--fs-body); font-weight: 700; color: var(--ink); overflow-wrap: anywhere; }
+.script-page .two-name { font-size: var(--fs-help); color: var(--ink2); overflow-wrap: anywhere; }
+.script-page .two-sheet > .btn, .script-page .two-sheet > .confirm { margin-top: auto; } /* in one row across the sheets */
 .script-page .two .oldv-lines .new { border-left-color: transparent; } /* nearly all of it is new: the shared lines are the ones told apart */
 .script-page .two-sheet .confirm { width: 100%; }
 
@@ -119,6 +124,7 @@
   .script-page .oldv-sheet { margin: 18px 0 8px; padding: 22px 14px 16px; }
   .script-page .oldv-sheet .acts .btn { flex: 1 1 auto; justify-content: center; }
   .script-page .ways { padding: 12px 10px; }
-  .script-page .ways .acts .btn, .script-page .ways-strip > .btn, .script-page .tell .acts .btn, .script-page .two-top .btn, .script-page .two-in .acts .btn { flex: 1 1 auto; justify-self: stretch; justify-content: center; }
+  .script-page .ways .acts .btn, .script-page .ways-strip > .btn, .script-page .tell .acts .btn, .script-page .two-top .btn, .script-page .two-in .acts .btn, .script-page .two-acts .btn { flex: 1 1 auto; justify-self: stretch; justify-content: center; }
+  .script-page .two-sheet > .btn { width: 100%; justify-content: center; }
   .script-page .ways-strip:nth-child(n) { margin: 0; }
 }

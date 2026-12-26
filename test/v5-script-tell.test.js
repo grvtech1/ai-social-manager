@@ -88,7 +88,7 @@ test('his own words the app cannot sort: kept, then he picks what they are about
   assert.equal(env.ctl.ui.tell.step, 'sort');
   await env.ctl.tellSay('literal');
   assert.deepEqual(env.asked().map(([n]) => n), ['feedback', 'feedbackPick', 'rules']);
-  assert.equal(env.ctl.ui.tell.kept, 'The picture is not what I say: kuch jama nahi');
+  assert.equal(env.ctl.ui.tell.kept, 'Picture does not fit: kuch jama nahi');
 });
 
 test('when the subject could not be sent, a second press sends only that; an answer that suggests nothing says thank you', async () => {
@@ -130,7 +130,7 @@ test('the choices the server offers for unsure words are simple English too', ()
 });
 
 test('the slip stands only where he changed something; its words are escaped; each control has its action', () => {
-  const tell = { ...TELL_QUIET, at: 's4', own: '"><b>' };
+  const tell = { ...TELL_QUIET, at: 's4', free: true, own: '"><b>' };
   assert.equal(String(tellView(tell, 's5')), '');
   assert.equal(String(tellView(TELL_QUIET, null)), '');
   const html = String(tellView(tell, 's4'));
@@ -142,7 +142,14 @@ test('the slip stands only where he changed something; its words are escaped; ea
   assert.equal(focusSelector(el({ tellYes: '0' })), '[data-tell-yes="0"]');
 });
 
-test('on the real routes: a line changed by hand, "The length is not right", the setting changes only on his Yes and is put back by Undo', async () => {
+test('the slip is one row of answers; the free line is behind the last one, and what he typed there is kept', async () => {
+  const closed = String(tellView({ ...TELL_QUIET, at: 's4' }, 's4'));
+  assert.ok(!closed.includes('tell-own') && !closed.includes('data-tell="say"') && closed.includes('data-tell="free"') && closed.includes('aria-expanded="false"'));
+  const open = String(tellView({ ...TELL_QUIET, at: 's4', free: true, own: 'too many names' }, 's4'));
+  assert.ok(open.includes('value="too many names"') && open.includes('data-tell="say"') && open.includes('aria-expanded="true"'));
+});
+
+test('on the real routes: a line changed by hand, "Wrong length", the setting changes only on his Yes and is put back by Undo', async () => {
   const f = setup();
   registerLearning(f.router, { db: f.db });
   const id = f.item.id;

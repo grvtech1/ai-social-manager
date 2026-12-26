@@ -68,7 +68,7 @@ export function lineEditActions(ctx, changed = () => {}) {
     await ctx.reload();
     if (!ctx.alive) return;
     close({ editBusy: false, editMessage: editResult(answer) });
-    if (!answer?.unchanged) changed(lineId);
+    if (!answer?.unchanged) await changed(lineId);
   }
 
   const cancelEdit = () => { if (open()) close(); };

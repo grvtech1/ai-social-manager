@@ -18,6 +18,9 @@ export function tellActions(ctx) {
 
   const type = (text) => { ctx.ui = Object.freeze({ ...ctx.ui, tell: Object.freeze({ ...tell(), own: String(text) }) }); }; // no redraw: the caret stays where he types
 
+  /** The free line opens under the answers, or folds away again (what he typed stays). */
+  const free = () => { if (idle() && tell().step === 'ask') { ctx.focusSel = tell().free ? '[data-tell="free"]' : '#tell-own'; set({ free: !tell().free, error: '' }); } };
+
   /** One of the five answers (tag), or only his own words (tag ''). */
   async function say(tag = '') {
     if (!idle() || tell().step === 'rules') return;
@@ -66,5 +69,5 @@ export function tellActions(ctx) {
 
   const close = (off) => { if (idle()) ctx.update({ tell: Object.freeze({ ...TELL_QUIET, off }) }); };
 
-  return { offer, type, say, yes, undo, later: () => close(true), close: () => close(false) };
+  return { offer, type, free, say, yes, undo, later: () => close(true), close: () => close(false) };
 }

@@ -97,6 +97,9 @@ test('three sheets, no name of an AI on them, the shared words marked, the quest
   assert.ok(shown.includes('data-two-take="A"') && shown.includes('data-two-take="B"') && shown.includes('data-two="none"') && shown.includes('data-two="more"'));
   const asked = String(twoView(stateOf({ approved: true }), { ...TWO_QUIET, phase: 'results', plan: PLAN, run: RUN(), take: 'A' }));
   assert.ok(asked.includes('data-two="confirm"') && asked.includes('data-two="cancel"') && !asked.includes('data-two-take="A"') && asked.includes('data-two-take="B"'));
+  assert.ok(!asked.includes('data-two="none"') && !asked.includes('data-two="more"'), 'one question at a time');
+  const refused = String(twoView(stateOf(), { ...TWO_QUIET, phase: 'results', plan: PLAN, run: RUN(), take: 'B', error: 'Not now.' }));
+  assert.ok(refused.indexOf('Not now.') > refused.indexOf('id="two-B"'), 'a refusal stands on the sheet he pressed, not at the top');
   const evil = String(twoView(stateOf(), { ...TWO_QUIET, phase: 'results', plan: PLAN, run: RUN({ entries: [script('A', ['<img src=x onerror=1>'], { preview: { title: '<b>t</b>', lines: ['<img src=x onerror=1>'] } })] }) }));
   assert.ok(!evil.includes('<img') && !evil.includes('<b>t</b>'));
   const lost = String(twoView(stateOf(), { ...TWO_QUIET, phase: 'failed', plan: PLAN }));

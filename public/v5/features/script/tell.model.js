@@ -5,7 +5,7 @@ import { fmt } from '../../strings/en.js';
 import { TELL as T } from '../../strings/en.script-tries.js';
 
 /** ui.tell with nothing asked. at: the line he changed (its id) or 'old' / 'two'; step 'ask' | 'sort' (his own words need a subject) | 'rules'; fid: the kept answer; off: he said "Not now". */
-export const TELL_QUIET = Object.freeze({ at: null, step: 'ask', own: '', fid: null, kept: '', rules: Object.freeze([]), busy: false, error: '', off: false });
+export const TELL_QUIET = Object.freeze({ at: null, step: 'ask', free: false, own: '', fid: null, kept: '', rules: Object.freeze([]), busy: false, error: '', off: false });
 
 const labelOf = (tag) => T.tags.find((t) => t.tag === tag)?.label ?? '';
 

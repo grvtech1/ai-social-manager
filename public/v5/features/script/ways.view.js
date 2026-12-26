@@ -24,7 +24,7 @@ ${ways.error ? html`<p class="say bad" role="alert">${ways.error}</p>` : ''}<p c
 
 const wayView = (state, ways, way) => html`<li class="ways-strip"><b class="ways-n">${fmt(W.way, { n: way.n })}</b>${way.error ? html`<p class="ways-gap">${way.error}</p>`
   : html`<p class="ways-words"${state.lang ? html` lang="${state.lang}"` : ''}>${partsView(way.parts)}</p>${way.same ? html`<p class="ways-gap">${W.same}</p>` : ''}${way.left.length ? html`<p class="ways-gap">${fmt(W.left, { words: way.left.join(' … ') })}</p>` : ''}
-${way.facts.length ? html`<div class="ways-fact"><b>${W.facts}</b>${way.facts.map((f) => html`<p>${f}</p>`)}</div>` : ''}${way.notes.map((t) => html`<p class="ways-gap">${t}</p>`)}
+${way.facts.length && ways.take !== way.label ? html`<div class="ways-fact"><b>${W.facts}</b>${way.facts.map((f) => html`<p>${f}</p>`)}</div>` : ''}${way.notes.map((t) => html`<p class="ways-gap">${t}</p>`)}
 ${ways.take === way.label ? confirmView({ ...takeQuestion(state, way), attr: 'ways', hold: true, off: ways.busy })
     : way.same ? '' : html`<button type="button" class="btn sm" data-ways-take="${way.label}" aria-label="${fmt(W.takeAria, { n: way.n })}"${off(ways.busy)}>${W.take}</button>`}`}</li>`;
 
@@ -33,7 +33,7 @@ function resultsView(state, line, ways) {
   const list = waysOf(ways.run, line);
   const has = (test) => list.some(test);
   return html`${has((w) => w.words && !w.same) ? html`<p class="ways-key"><mark>${W.key}</mark></p>` : ''}<ol class="ways-list">${list.map((way) => wayView(state, ways, way))}</ol>
-${ways.error ? html`<p class="say bad" role="alert">${ways.error}</p>` : ''}${ways.busy ? html`<p class="say" role="status">${W.busy}</p>` : ''}<div class="acts">${button('more', W.more, { busy: ways.busy })}${button('close', W.keep, { busy: ways.busy })}</div>`;
+${ways.error ? html`<p class="say bad" role="alert">${ways.error}</p>` : ''}${ways.busy ? html`<p class="say" role="status">${W.busy}</p>` : ''}${ways.take ? '' : html`<div class="acts">${button('more', W.more, { busy: ways.busy })}${button('close', W.keep, { busy: ways.busy })}</div>`}`;
 }
 
 const PHASES = Object.freeze({

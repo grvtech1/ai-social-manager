@@ -1,5 +1,5 @@
 // UI3, Script screen: the controller's "Other ways" (ui.ways, ways.model.js WAYS_QUIET). The AIs are asked only on his press on the button that
-// names them and the cost. Taking a way is the hand edit of that line (PUT lines/:lineId): it keeps the picture and the look, and the server asks
+// names them and the cost. Taking a way is the hand edit of that line (PUT lines/:lineId): it keeps the picture, and the server asks
 // about an OK or a waiting post. The run itself stays undecided: a "none" would count against both AIs.
 // Undo puts the old words back the same way (a version cannot be brought back while the app still makes the video for the new words).
 import { lostReply } from '../../core/write-guard.js';
@@ -75,7 +75,7 @@ export function waysActions(ctx, changed = () => {}) {
     ctx.focusSel = '[data-ways="undo"]';
     const kept = Object.freeze({ line: lineId, old, versionId: ctx.state.versionId, dropped: Boolean(answer?.dropped?.length), message: editResult(answer), undo: !answer?.unchanged });
     ctx.update({ ways: Object.freeze({ ...WAYS_QUIET, done: kept }), editMessage: '' });
-    if (kept.undo) changed(lineId);
+    return kept.undo ? changed(lineId) : undefined;
   }
 
   async function save(way) {
@@ -85,12 +85,12 @@ export function waysActions(ctx, changed = () => {}) {
     try {
       const answer = await ctx.calls.lineEdit(ctx.id, lineId, { words: way.words, versionId: ctx.state.versionId, confirm: approved, confirmPosts: scheduled });
       await ctx.reload();
-      if (ctx.alive) done(lineId, narration, answer);
+      if (ctx.alive) await done(lineId, narration, answer);
     } catch (err) {
       if (!ctx.alive) return;
       await ctx.reload(); // an OK or a post that came meanwhile, a newer script, or a reply that got lost: what is true now
       if (!ctx.alive) return;
-      if (lostReply(err) && line() && sameWords(line(), way.words)) { done(lineId, narration, {}); return; }
+      if (lostReply(err) && line() && sameWords(line(), way.words)) { await done(lineId, narration, {}); return; }
       set({ busy: false, take: err?.code === 'needs_confirm' ? way.label : null, error: plainError(err) });
     }
   }
@@ -102,9 +102,9 @@ export function waysActions(ctx, changed = () => {}) {
     ctx.focusSel = selector('data-ways-open', last.line);
     try {
       await ctx.calls.lineEdit(ctx.id, last.line, { words: last.old, versionId: last.versionId, confirm: false, confirmPosts: false });
-      changed(null); // his own words again: nothing was wrong with them
       await ctx.reload();
       set({ busy: false, done: Object.freeze({ ...last, versionId: ctx.state.versionId, undo: false, message: `${W.undone}${last.dropped ? W.undoneDropped : ''}` }) });
+      await changed(null); // his own words again: nothing was wrong with them
     } catch (err) {
       await ctx.reload();
       const back = lostReply(err) && ctx.lineOf(last.line) && sameWords(ctx.lineOf(last.line), last.old);

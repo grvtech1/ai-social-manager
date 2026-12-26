@@ -21,9 +21,17 @@ export function createScriptController(deps) {
   const hooks = hooksActions(ctx);
   const asks = askActions(ctx, looks);
   const tells = tellActions(ctx);
-  const edits = lineEditActions(ctx, tells.offer);
-  const versions = versionActions(ctx, () => tells.offer('old'));
-  const ways = waysActions(ctx, tells.offer);
+  /** New words in a line: "What was wrong?" at that place (null: his own words are back, nothing was wrong), and its look, which went with the old
+   *  words, is planned again from the same picture (no AI does that). Not when he took the planned looks back himself. */
+  const changed = (at) => {
+    tells.offer(at);
+    if (ctx.ui.undone) return undefined;
+    ctx.planTried = false;
+    return looks.maybePlan();
+  };
+  const edits = lineEditActions(ctx, changed);
+  const versions = versionActions(ctx, () => changed('old'));
+  const ways = waysActions(ctx, changed);
   const two = twoActions(ctx, looks, () => tells.offer('two'));
 
   /** Undo has one button for every AI pick: the hook pick's id goes to the hook, the rest are look plans. */
@@ -109,6 +117,7 @@ export function createScriptController(deps) {
     tellUndo: tells.undo,
     tellLater: tells.later,
     tellClose: tells.close,
+    tellFree: tells.free,
     twoOpen: two.open,
     twoClose: two.close,
     twoAsk: two.ask,

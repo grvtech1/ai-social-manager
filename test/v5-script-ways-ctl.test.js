@@ -173,6 +173,40 @@ test('closing stops the wait; another line has its own panel; Next waits only wh
   assert.equal(env.ctl.ui.ways.line, 's5', 'the hook has no other ways here');
 });
 
+test('new words lose the planned look of the old ones: it is planned again at once, but not when he took the looks back himself', async () => {
+  const over = (env) => ({
+    lineEdit: async (id, lineId, body) => {
+      env.now.data = { ...env.now.data, versionId: `ver_${env.now.sent.length}`, unplanned: 1, lines: env.now.data.lines.map((l) => (l.lineId === lineId ? { ...l, narration: body.words, look: null } : l)) };
+      return { versionId: env.now.data.versionId, queued: true, approvalTakenBack: false, postsStopped: 0, dropped: [] };
+    },
+    plan: async () => { env.now.data = { ...env.now.data, unplanned: 0, lines: env.now.data.lines.map((l) => ({ ...l, look: l.look ?? 'card' })) }; return { planned: 1, pickId: 'pck_1' }; },
+  });
+  const box = {};
+  const env = await world({ answers: over(box) });
+  box.now = env;
+  await env.ctl.waysOpen('s4');
+  env.ctl.waysPick('short');
+  await env.ctl.waysAsk();
+  await env.ctl.waysTake('A');
+  assert.equal(env.did('plan').length, 1);
+  assert.equal(env.line().look, 'card');
+  assert.equal(env.ctl.ui.ways.done.undo, true, 'Undo is still there');
+  await env.ctl.waysUndo();
+  assert.equal(env.line().narration, OWN);
+  assert.equal(env.did('plan').length, 2);
+  assert.equal(env.ctl.ui.tell.at, null, 'his own words are back: he is not asked what was wrong');
+
+  const other = {};
+  const undone = await world({ answers: { ...over(other), undo: async () => ({ undone: ['s5'], kept: [] }) } });
+  other.now = undone;
+  await undone.ctl.undo('pck_1');
+  await undone.ctl.waysOpen('s4');
+  undone.ctl.waysPick('short');
+  await undone.ctl.waysAsk();
+  await undone.ctl.waysTake('A');
+  assert.equal(undone.did('plan').length, 0, 'he took the looks back himself: they stay as they are');
+});
+
 test('the presses: each control has its action and keeps the focus', () => {
   const el = (dataset) => ({ dataset, disabled: false });
   assert.deepEqual(['close', 'ask', 'more', 'again', 'confirm', 'cancel', 'undo'].map((v) => clickAction(el({ ways: v })).type), ['waysClose', 'waysAsk', 'waysMore', 'waysAgain', 'waysConfirm', 'waysKeep', 'waysUndo']);

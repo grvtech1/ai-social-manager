@@ -7,7 +7,7 @@ const FIX = new Set(['write', 'retry', 'reload']);
 const SIMPLE_ACT = Object.freeze({ plan: 'plan', ask: 'ask', next: 'next' });
 const OLD = Object.freeze({ toggle: 'oldToggle', all: 'oldAll', close: 'oldClose', back: 'oldAsk', confirm: 'oldConfirm', cancel: 'oldKeep' }); // Earlier versions
 const WAYS = Object.freeze({ close: 'waysClose', ask: 'waysAsk', more: 'waysMore', again: 'waysAgain', confirm: 'waysConfirm', cancel: 'waysKeep', undo: 'waysUndo' }); // Other ways
-const TELL = Object.freeze({ say: 'tellSay', later: 'tellLater', close: 'tellClose' }); // What was wrong?
+const TELL = Object.freeze({ say: 'tellSay', later: 'tellLater', close: 'tellClose', free: 'tellFree' }); // What was wrong?
 const TWO = Object.freeze({ open: 'twoOpen', close: 'twoClose', ask: 'twoAsk', more: 'twoMore', again: 'twoAgain', none: 'twoNone', confirm: 'twoConfirm', cancel: 'twoKeep' }); // Two new scripts
 const index = (value) => (/^\d{1,3}$/.test(String(value)) ? Number(value) : null);
 
@@ -120,6 +120,7 @@ export async function runAction(ctl, a) {
     case 'tellUndo': return ctl.tellUndo(a.index);
     case 'tellLater': return ctl.tellLater();
     case 'tellClose': return ctl.tellClose();
+    case 'tellFree': return ctl.tellFree();
     case 'twoOpen': return ctl.twoOpen();
     case 'twoClose': return ctl.twoClose();
     case 'twoAsk': return ctl.twoAsk();

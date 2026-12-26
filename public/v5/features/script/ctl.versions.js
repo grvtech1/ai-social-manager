@@ -72,14 +72,14 @@ export function versionActions(ctx, changed = () => {}) {
   function done(row, asked, answer) {
     ctx.focusSel = PILE;
     set({ ...closed, busy: '', message: backResult(answer, { no: row.no, asked, state: ctx.state }) }, { editMessage: '', hookMessage: '', noteMessage: '' });
-    changed();
+    return changed();
   }
 
   async function fail(err, row, asked) {
     const before = ctx.state.versionId;
     const read = await ctx.reload(); // what is true now: a lost reply may have gone through, a refusal may be a job that just began
     if (!ctx.alive) return;
-    if (lostReply(err) && read && ctx.state.versionId !== before) { done(row, asked, null); return; }
+    if (lostReply(err) && read && ctx.state.versionId !== before) { await done(row, asked, null); return; }
     stay(err?.status === 409 && ctx.state.video?.working ? O.working : lostReply(err) ? plainError(err) : fmt(O.failed, { why: err?.message ? String(err.message).trim() : plainError(err) }));
   }
 
@@ -100,7 +100,7 @@ export function versionActions(ctx, changed = () => {}) {
       if (rev === null) { stay(O.unsaved, { toEdit: true }); return; }
       const answer = await ctx.calls.restore(ctx.id, { rev, versionId: id });
       await ctx.reload();
-      if (ctx.alive) done(row, asked, answer);
+      if (ctx.alive) await done(row, asked, answer);
     } catch (err) {
       if (ctx.alive) await fail(err, row, asked);
     }
