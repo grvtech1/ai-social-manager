@@ -365,6 +365,7 @@ export async function mount(view, route) {
       return;
     }
     forgetPlatform(drafts, writer, id, savedTab, heldKept); // saved: the kept typing of these fields is no longer needed
+    set({ done: '', error: '' }); // "Scheduled for ..." is no longer so: a new version cancels the waiting posts
     try {
       await load();
     } catch {

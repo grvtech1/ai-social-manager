@@ -150,6 +150,7 @@ export function createDetailsWire({ id, view, calls, $, here, state, set, load, 
     }
     stay();
     put({ ...CLEAN, step: 'edit' });
+    set({ done: '', error: '' }); // "Scheduled for ..." is no longer so: a new version cancels the waiting posts
     let read = true;
     try {
       await load();

@@ -594,3 +594,17 @@ test('while the slip has unsaved changes, "Post it now" and "Try again" wait and
   assert.equal(p.at('#p-catch-say').textContent, '');
   assert.equal(p.at('#p-after-say').textContent, '');
 });
+
+test('a save that takes back the OK takes the "Scheduled" note off the post bar too: those posts are cancelled', async (t) => {
+  const p = await open(t, { approved: true });
+  await p.click(button({}, { id: 'post-go' }));
+  assert.match(p.at('#post-done').textContent, /\S/, 'the press said what it did');
+  await later();
+  await p.bg('toggle');
+  await p.bg('yt');
+  await p.bg('save');
+  await later();
+  await p.bg('confirm');
+  assert.equal(p.said(), BG.saved);
+  assert.equal(p.at('#post-done').textContent, '');
+});

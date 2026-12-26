@@ -10,6 +10,8 @@ import path from 'node:path';
 import { skip, startKit, click, answer, focused, intercept, errorJson, textOf, type } from './v5-ui3-browser-kit.mjs';
 import { seedPostVideo } from './v5-post-seed.mjs';
 import { addVersion, currentVersion } from '../src/content/store.js';
+import { openDatabase } from '../src/db/database.js';
+import { paths } from '../src/config.js';
 import { WAIT_MS } from '../public/v5/core/press-guard.js';
 
 const READY = 'document.querySelector("#p-bg-body .bg-head") !== null';
@@ -17,6 +19,8 @@ const TOGGLE = '#p-before [data-bg="toggle"]';
 const SAVE = '#p-before [data-bg="save"]';
 const q = JSON.stringify;
 const rest = () => new Promise((r) => setTimeout(r, WAIT_MS + 100));
+/** Into the field with the caret after its last letter: a click puts it wherever the pointer lands. */
+const atEnd = (page, selector) => page.evalJs(`(() => { const e = document.querySelector(${JSON.stringify(selector)}); e.focus(); e.setSelectionRange(e.value.length, e.value.length); })()`);
 
 /** Two approved videos (one per width), one that is posted, and one with an AI presenter whose labels are on. */
 async function prepare(db) {
@@ -71,6 +75,17 @@ test('Post: the Before it goes out slip in a real browser', { skip, timeout: 420
       await show();
       await shot(`slip-closed-${width}`);
 
+      // A change waiting in the slip holds the post button, and says why beside it; Undo gives it back.
+      await click(page, TOGGLE);
+      await click(page, '#p-before [data-bg="yt"]');
+      assert.equal(await page.evalJs('document.querySelector("#post-go").disabled'), true);
+      assert.match(await textOf(page, '#p-go'), /Save or undo your changes in "Before it goes out" first\./);
+      await rest();
+      await click(page, '#p-before [data-bg="undo"]');
+      assert.equal(await page.evalJs('document.querySelector("#post-go").disabled'), false);
+      await click(page, TOGGLE);
+      await rest();
+
       // Scheduled first, the everyday press: the question below then has waiting posts to name.
       await click(page, '#post-go');
       await page.wait('document.querySelector("#post-done")?.textContent.startsWith("Scheduled")');
@@ -103,9 +118,7 @@ test('Post: the Before it goes out slip in a real browser', { skip, timeout: 420
       await click(page, '#p-before [data-bg="paid"]');
       assert.equal(await focused(page), 'input#bg-partner[data-field=partner]');
       await type(page, 'Northwind Tools');
-      assert.match(await textOf(page, '#bg-paid-see'), /"Paid partnership: Northwind Tools"/);
-      assert.match(await textOf(page, '#p-go'), /Save or undo your changes in "Before it goes out" first\./);
-      assert.equal(await page.evalJs('document.querySelector("#post-go").disabled'), true);
+      assert.match(await textOf(page, '#bg-paid-see'), /The line is not in the captions yet\. Saving adds it\./);
       assert.match(await slip(), /Changes are not saved yet\./);
       assert.equal(latest(id).platforms.youtube.tags.length, before.length, 'nothing is saved while he types');
       await sizes(page, width);
@@ -137,7 +150,7 @@ test('Post: the Before it goes out slip in a real browser', { skip, timeout: 420
       assert.equal(now.cover.text, old.cover.text);
       assert.deepEqual(db("SELECT state FROM posts WHERE content_id = ? GROUP BY state", id).map((r) => r.state), ['cancelled']);
       assert.equal(db("SELECT COUNT(*) AS n FROM approvals WHERE content_id = ? AND revoked_at IS NULL", id)[0].n, 0);
-      assert.match(await slip(), /YouTube: \d+ tags?, marked as altered\.[\s\S]*Paid partnership with Northwind Tools\./);
+      assert.match(await slip(), /YouTube: \d+ tags?, marked as altered\.[\s\S]*Paid partnership with Northwind Tools: switch on the paid label yourself\./);
       await page.guards(width);
       await show();
       await shot(`slip-saved-${width}`);
@@ -146,7 +159,7 @@ test('Post: the Before it goes out slip in a real browser', { skip, timeout: 420
     await t.test(`${width}: leaving with changes asks; keep editing stays, leave loses them`, async () => {
       await open(id, width);
       await click(page, TOGGLE);
-      await click(page, '#bg-cover');
+      await atEnd(page, '#bg-cover');
       await type(page, ' today');
       await rest();
       await click(page, '.ptop .back');
@@ -164,10 +177,10 @@ test('Post: the Before it goes out slip in a real browser', { skip, timeout: 420
     });
   }
 
-  await t.test('a stale tab: the message, Reload, and the typed words are still there', async () => {
+  await t.test('a stale tab: the message, Reload, the typed words are still there, and a newer value is a choice', async () => {
     await open(seed.wide, 1440);
     await click(page, TOGGLE);
-    await click(page, '#bg-ctaText');
+    await atEnd(page, '#bg-ctaText');
     await type(page, ' today');
     const net = await intercept(page, '*/package', () => errorJson(409, 'version_stale', 'This video changed since you opened it.'));
     await rest();
@@ -177,9 +190,28 @@ test('Post: the Before it goes out slip in a real browser', { skip, timeout: 420
     await page.evalJs('document.querySelector("#p-before .bg-foot").scrollIntoView({ block: "center" })');
     await shot('slip-stale-1440');
     await net.off();
+    const other = openDatabase(paths.db); // someone else changes the same line meanwhile
+    try {
+      const pkg = currentVersion(other, seed.wide).package;
+      addVersion(other, seed.wide, { ...pkg, cta: { ...pkg.cta, text: 'Follow for the next one' } }, { createdBy: 'test' });
+    } finally { other.close(); }
     await rest();
     await click(page, '#p-before [data-reload]');
-    await page.wait(`${READY} && document.querySelector("#bg-ctaText")?.value.endsWith(" today")`);
+    await page.wait(`document.querySelector("#p-before .bg-other") !== null && document.querySelector("#bg-ctaText")?.value.endsWith(" today")`);
+    assert.match(await slip(), /Last line: saved now "Follow for the next one", yours ".* today"\./);
+    assert.equal(await page.evalJs(`document.querySelector(${q(SAVE)}).disabled`), true);
+    await sizes(page, 1440);
+    await page.evalJs('document.querySelector("#p-before .bg-other").scrollIntoView({ block: "center" })');
+    await shot('slip-choice-1440');
+    await page.size(390);
+    await page.guards(390);
+    await sizes(page, 390);
+    await page.evalJs('document.querySelector("#p-before .bg-other").scrollIntoView({ block: "center" })');
+    await shot('slip-choice-390');
+    await rest();
+    await click(page, '#p-before [data-bg="keep-mine"]');
+    assert.equal(await page.evalJs('document.querySelector("#p-before .bg-other") === null'), true);
+    assert.equal(await page.evalJs(`document.querySelector(${q(SAVE)}).disabled`), false);
   });
 
   await t.test('keyboard only: the toggle opens with Enter, a switch turns with Space', async () => {
