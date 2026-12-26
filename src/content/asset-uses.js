@@ -1,0 +1,126 @@
+// Where a file is used: every version of every video, picture posts, the Edit screen's saved work (drafts, 3D shots, moves)
+// and Settings. One answer for the list of files and for Delete, so a file the list calls unused is one Delete accepts.
+const ASSET_ID = /ast_[A-Za-z0-9_-]+/g;
+const idsIn = (...texts) => new Set(texts.flatMap((text) => String(text ?? '').match(ASSET_ID) ?? []));
+
+// Reading every saved text on each request is too slow with hundreds of videos. A version's package never changes,
+// and the others carry their own stamp, so each is read once and again only when the stamp moves.
+const caches = new WeakMap();
+function cached(db, key, stamp, read) {
+  let cache = caches.get(db);
+  if (!cache) caches.set(db, (cache = new Map()));
+  const hit = cache.get(key);
+  if (hit && hit.stamp === stamp) return hit.ids;
+  const ids = read();
+  cache.set(key, { stamp, ids });
+  return ids;
+}
+
+const SETTING_NAMES = Object.freeze({
+  'app.presenter.photoAssetId': 'presenterPhoto',
+  'app.imagePosts.creator.assetId': 'creatorPhoto',
+  'app.production.voice.indicf5RefAssetId': 'voiceSample',
+  'app.production.music.assetId': 'music',
+});
+
+/** [path, assetId] of every id a settings value names. */
+function settingIds(value, at) {
+  if (typeof value === 'string') return [...idsIn(value)].map((id) => [at, id]);
+  if (!value || typeof value !== 'object') return [];
+  return Object.entries(value).flatMap(([key, child]) => settingIds(child, `${at}.${key}`));
+}
+
+function parsed(text) {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return String(text); // unreadable: still searched for ids, as "Settings"
+  }
+}
+
+/** Saved work that belongs to one video but is not in any of its versions. */
+function savedWork(db) {
+  const drafts = db.all('SELECT content_id, rev, updated_at FROM edit_drafts').map((r) => ({
+    content: r.content_id,
+    ids: cached(db, `draft:${r.content_id}`, `${r.rev}:${r.updated_at}`, () => {
+      const d = db.get('SELECT project_json, base_json, commands_json FROM edit_drafts WHERE content_id = ?', r.content_id);
+      return idsIn(d?.project_json, d?.base_json, d?.commands_json);
+    }),
+  }));
+  const shots = db.all('SELECT content_id, rev, updated_at FROM shot_projects').map((r) => ({
+    content: r.content_id,
+    ids: cached(db, `shot:${r.content_id}`, `${r.rev}:${r.updated_at}`, () => idsIn(db.get('SELECT plan_json FROM shot_projects WHERE content_id = ?', r.content_id)?.plan_json)),
+  }));
+  const moves = db.all('SELECT id, content_id, updated_at, length(moves_json) AS size FROM move_timelines').map((r) => ({
+    content: r.content_id,
+    ids: cached(db, `moves:${r.id}`, `${r.updated_at}:${r.size}`, () => idsIn(db.get('SELECT moves_json FROM move_timelines WHERE id = ?', r.id)?.moves_json)),
+  }));
+  return [...drafts, ...shots, ...moves];
+}
+
+/**
+ * Where each of `wanted` (asset ids) is used: Map of id -> [{ type: 'video', id, title, now }, { type: 'edit', id, title },
+ * { type: 'picture', id, title }, { type: 'settings', what }]. `now` = the video's newest version names it. An id nothing
+ * uses has an empty list.
+ */
+export function assetUses(db, wanted) {
+  const uses = new Map(wanted.map((id) => [id, []]));
+  if (!uses.size) return uses;
+  const videos = new Map(db.all('SELECT id, title, current_version_id AS current FROM content_items').map((v) => [v.id, v]));
+  const titleOf = (id) => videos.get(id)?.title ?? '';
+
+  const inVideo = new Map(); // `${assetId} ${contentId}` -> entry
+  for (const v of db.all('SELECT id, content_id FROM content_versions')) {
+    const ids = cached(db, v.id, '', () => idsIn(db.get('SELECT package_json FROM content_versions WHERE id = ?', v.id)?.package_json));
+    for (const [assetId, list] of uses) {
+      if (!ids.has(assetId)) continue;
+      const key = `${assetId} ${v.content_id}`;
+      const now = videos.get(v.content_id)?.current === v.id;
+      const entry = inVideo.get(key);
+      if (entry) entry.now ||= now;
+      else {
+        const made = { type: 'video', id: v.content_id, title: titleOf(v.content_id), now };
+        inVideo.set(key, made);
+        list.push(made);
+      }
+    }
+  }
+
+  const inEdit = new Set();
+  for (const work of savedWork(db)) {
+    for (const [assetId, list] of uses) {
+      const key = `${assetId} ${work.content}`;
+      if (!work.ids.has(assetId) || inVideo.has(key) || inEdit.has(key)) continue;
+      inEdit.add(key);
+      list.push({ type: 'edit', id: work.content, title: titleOf(work.content) });
+    }
+  }
+
+  for (const post of db.all('SELECT id, title, spec_json FROM image_posts')) {
+    const ids = idsIn(post.spec_json);
+    for (const [assetId, list] of uses) if (ids.has(assetId)) list.push({ type: 'picture', id: post.id, title: post.title });
+  }
+
+  for (const row of db.all('SELECT key, value_json FROM settings')) {
+    for (const [at, assetId] of settingIds(parsed(row.value_json), row.key)) {
+      const list = uses.get(assetId);
+      const what = SETTING_NAMES[at] ?? 'other';
+      if (list && !list.some((u) => u.type === 'settings' && u.what === what)) list.push({ type: 'settings', what });
+    }
+  }
+  return uses;
+}
+
+const SETTING_WORDS = Object.freeze({
+  presenterPhoto: 'your presenter photo', creatorPhoto: 'your photo on picture posts', voiceSample: 'your voice sample', music: 'the music for new videos', other: 'Settings',
+});
+
+/** One plain sentence part naming where a file is used, for the refusal of Delete. */
+export function usedWords(list) {
+  return list.map((u) => {
+    if (u.type === 'settings') return SETTING_WORDS[u.what];
+    if (u.type === 'picture') return `the picture post "${u.title}"`;
+    if (u.type === 'edit') return `unsaved Edit work of "${u.title}"`;
+    return `the video "${u.title}"`;
+  }).join(', ');
+}
