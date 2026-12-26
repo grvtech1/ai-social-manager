@@ -35,7 +35,7 @@ import { darkLevel } from './haze.js';
 import { applyScriptWords, hearRecording, markersFromPauses, timeFromHeard } from './timing.js';
 import { keytermsFrom } from './asr-deepgram.js';
 import { savedTranscript } from './transcript.js';
-import { busyOf, drawFootage, footageFingerprint, composeOrWithout, footageNotes, footageSoundTimes, footageState, hardEdges, planRenderFootage, shownOverlays, stampSpans, withoutCardSounds } from './footage-effects.js';
+import { busyOf, drawFootage, footageFingerprint, composeOrWithout, drawOver, muxOrWithout, footageNotes, footageSoundTimes, footageState, hardEdges, planRenderFootage, shownOverlays, stampSpans, withoutCardSounds } from './footage-effects.js';
 import { measureHim } from './footage-face.js';
 import { effectsOf } from '../content/edit-effects.js';
 import { applyTranscriptAligned } from '../cloud/align-hindi.js';
@@ -1161,7 +1161,9 @@ export function previewPackage(pkg) {
  * never approved, published, checked, reused, nor changing the video's state). Returns { renderId,
  * reused, durationSeconds }.
  */
-export async function renderContent({ db, secrets, settings: given, contentId, jobId = null, log = () => {}, force = false, preview = false, sceneRange = null, packageHint = null, presenterOverride = null }) {
+export async function renderContent({ db, secrets, settings: given, contentId, jobId = null, log = () => {}, force = false, preview = false, sceneRange = null, packageHint = null, presenterOverride = null, footageSeams = {} }) {
+  // footageSeams, for the tests: { draw } in place of the drawing browser; { onCues(cues), onMux(args) } see what the
+  // captions and the last pass are given.
   const isRange = sceneRange !== null; // [slice1-range] range preview: subset of scenes, stage cache on
   const base = preview ? previewSettings(given) : given;
   const item = getItem(db, contentId);
@@ -1220,6 +1222,7 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
   const fingerprint = fingerprints.plain;
   const footage = footageState(settings, pkg); // effects on his footage, when the switch is on and the video has any
   let fx = null; // what this render did with them (footage-effects.js)
+  let composePicture = async (state) => state; // the face-first compose, run again when a part over a cut is lost
 
   if (!force && !preview) {
     const reused = reuseRender(db, { contentId, versionId: version.id, fingerprints, face });
@@ -1790,15 +1793,16 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
         // without his cut-out in this render, his face is measured for the effects alone (captions stay as they are)
         const him = shape ?? await alone(() => measureHim(presenterFile, effectsOf(pkg), { dir, seconds: total, log }));
         fx = await planRenderFootage({ db, contentId, pkg, log, asset: presenterAsset, tightened: audio.tightened, isRange, video: { total, presenter: presenterFile, overlays: faceOverlays, windows: splitWindows, takeCuts: audio.cutTimes ?? [], punch: settings.presenter.jumpZoom ? { sceneStarts: shot.sceneStarts, cutTimes, total } : null, busy: busyOf(faceOverlays, hookOverlays), soundsOf, shape: him } });
-        fx = await alone(() => drawFootage(fx, 'under', { presenter: presenterFile }, { dir, log }));
+        fx = await alone(() => drawFootage(fx, 'under', { presenter: presenterFile }, { dir, log, draw: footageSeams.draw }));
       }
       // with the effects under the cards; without them if the picture cannot be put together with them
-      fx = await composeOrWithout(fx, (state) => {
+      composePicture = (effects) => composeOrWithout(effects, (state) => {
         seenOverlays = shownOverlays(faceOverlays, state);
         const laidOverlays = state?.changes.length ? hardEdges(seenOverlays, state.changes) : seenOverlays; // no slide beside a whip
         return alone(() => stage('compose', { dir, presenterFile, overlays: laidOverlays, total, matteFile: depthUsed ? matteFinal : null, splitFile, splitWindows, splitPresH: splitF?.presH, splitLift: lift, splitOrder: splitF?.order ?? 'faceTop', ...(state?.under.length ? { footage: state.under } : {}) }, composeFace, 'video.mp4'));
       }, log);
-      if (fx) fx = await alone(() => drawFootage(fx, 'over', { joined: path.join(dir, 'video.mp4') }, { dir, log }));
+      fx = await composePicture(fx);
+      if (fx) fx = await drawOver(fx, (state) => alone(() => drawFootage(state, 'over', { joined: path.join(dir, 'video.mp4') }, { dir, log, draw: footageSeams.draw })), composePicture);
       if (lifted) log(`your face sits high in the frame: you were placed ${lifted.lift}px lower in the studio so the cards stay above your eyes`);
       else if (facePlace.shift && measuredFaceY === null) log(`your face sits high in the frame: picture pushed down ${facePlace.shift}px so the cards stay above your eyes`);
       log(`face-first video encoded: ${mode} clip full frame, ${beatPlans.length} pop-up(s)${depthUsed ? ', opening title behind your head' : ''}${mixed ? `, ${splitWindows.length} split point(s)` : ''}${coldOpenTimings ? `, cold open ${coldOpenTimings.end.toFixed(1)}s` : ''} (${total.toFixed(1)}s of video in ${Math.round((Date.now() - tScenes) / 1000)}s)`);
@@ -1889,6 +1893,7 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
         upperBandOccupied: captionUpperBandOccupied(cue, [...faceOverlays, ...stampSpans(fx)]),
       };
     });
+    footageSeams.onCues?.(cues);
     // Speaking freely is fine — but numbers from a source must be said as the source says them.
     const missingFacts = spoken ? missingSpokenFacts(pkg, spoken) : [];
     const ctaUnheard = spoken ? unheardCta(pkg, spoken) : null;
@@ -1947,9 +1952,17 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
     if (sfxOn) for (const t of faceOverlays.filter((o) => o.moveId).map((o) => Math.round(o.start * 1000) / 1000)) sfxTimes.push(t);
     // A soft hit at t = 0 as the opening lands: the cold open's clip, or the hook title over your face.
     const hitTimes = sfxOn && (coldOpenTimings || hookPlan) ? [0] : [];
-    const fxSounds = fx && sfxOn ? footageSoundTimes(fx) : { whooshes: [], softHits: [] };
-    const heard = (times) => (sfxOn ? withoutCardSounds(times, cardSounds, fx?.cards) : []);
-    const finalPath = await alone(() => finalMux({ dir, settings, total, musicAsset, frame: capFrame, sfxTimes: [...sfxTimes, ...fxSounds.whooshes], popTimes: heard(popTimes), keyTimes: heard(pageKeys), clickTimes: heard(pageClicks), buzzTimes: sfxOn ? pageBuzz : [], hitTimes, softHits: fxSounds.softHits, stems: shotStems, log, preview, captionHeaderHeight, over: fx?.over ?? [] }));
+    const lastPass = (effects) => {
+      const fxSounds = effects && sfxOn ? footageSoundTimes(effects) : { whooshes: [], softHits: [] };
+      const heard = (times) => (sfxOn ? withoutCardSounds(times, cardSounds, effects?.cards) : []);
+      const args = { dir, settings, total, musicAsset, frame: capFrame, sfxTimes: [...sfxTimes, ...fxSounds.whooshes], popTimes: heard(popTimes), keyTimes: heard(pageKeys), clickTimes: heard(pageClicks), buzzTimes: sfxOn ? pageBuzz : [], hitTimes, softHits: fxSounds.softHits, stems: shotStems, log, preview, captionHeaderHeight, over: effects?.over ?? [] };
+      footageSeams.onMux?.(args);
+      return alone(() => finalMux(args));
+    };
+    // a part over a cut that the pass cannot take is left out, and the pass runs again
+    const muxed = await muxOrWithout(fx, lastPass, composePicture, log);
+    fx = muxed.state;
+    const finalPath = muxed.result;
     // The voice alone, kept for the critic (src/critic): the finished sound has whooshes and pops in it.
     if (!preview) {
       await ffmpeg(['-y', '-v', 'error', '-i', 'narration.wav', '-ac', '1', '-ar', '16000', '-c:a', 'flac', VOICE_FILE], { cwd: dir })
