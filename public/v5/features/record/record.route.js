@@ -10,7 +10,9 @@ import { createWake } from './wake.js';
 import { createRecordController } from './record.controller.js';
 import { guardUnsaved } from './leave.js';
 import { useTake } from './upload.flow.js';
-import { lineCues } from './read.model.js';
+import { lineCues, savePlace } from './read.model.js';
+import { lineIndex } from './before.model.js';
+import { wireBefore } from './before.wire.js';
 import { recordView, scriptPart, sidePart, plainPage, loadingPage, failedPage } from './record.view.js';
 import { clockText, warnText } from './capture.view.js';
 import { recordApi } from './record.api.js';
@@ -119,6 +121,10 @@ export async function mount(view, route) {
     const calls = recordApi(api);
     const refreshTruth = async () => { const next = await calls.truth(id); if (!stop.signal.aborted) ctl.setTruth(next); };
     const storage = (() => { try { return window.localStorage; } catch { return null; } })();
+    // Another screen can ask for a line (Takes, "Record it again"): it becomes the saved place.
+    const asked = lineIndex(detail, route.params?.line);
+    if (asked >= 0) savePlace(storage, id, asked, model.lines);
+    let before = null;
     ctl = createRecordController({
       id, truth, recheck: refreshTruth, model, storage, session, prompter, wake, fullscreen: real.fullscreen,
       upload: async (line, takeId) => {
@@ -126,12 +132,13 @@ export async function mount(view, route) {
         if (out.key === 'changed' && !out.refreshed) await refreshTruth(); // the server said a setting changed: read it again, so the new sentence is under the take
         return out;
       },
-      paint: live((parts) => repaint(view, ctl, prompter, parts)),
+      paint: live((parts) => { repaint(view, ctl, prompter, parts); before?.draw(); }),
       live: live((st) => patchLive(view, st)),
       say: live((text) => { const el = view.querySelector('#rec-say'); if (el) el.textContent = text; }),
       box: () => view.querySelector('#rec-script'), // full screen is taken on the box a redraw never replaces
     });
     view.innerHTML = recordView(ctl.args());
+    before = wireBefore({ box: view.querySelector('#rec-before'), id, detail, api, recorded: () => Object.keys(session.state().takes).length > 0 });
     wireEvents(view, ctl, prompter, stop.signal);
     const unguard = guardUnsaved({ register: leaveGuard.set, count: ctl.unsavedCount, ask: ctl.askLeave, win: window });
     if (MODES.includes(route.params?.mode)) ctl.act('mode', { mode: route.params.mode });
@@ -140,6 +147,7 @@ export async function mount(view, route) {
     window.addEventListener('pagehide', () => ctl.pageHide(), { signal: stop.signal });
     return () => {
       stop.abort();
+      before.remove();
       unguard();
       prompter.stop();
       session.close();
