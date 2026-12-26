@@ -8,4 +8,7 @@ import { createTransport, withTimeout } from './request.js';
 export { html, raw, esc, mount, remount, act, state, toast, modal } from '../../js/lib.js';
 // a v2 read stops after 15 s; a write is never cut off, since the laptop would carry on with it (core/request.js)
 const csrf = document.querySelector('meta[name="csrf-token"]')?.content ?? '';
-export const api = withTimeout(createTransport({ ApiError, csrf }));
+// the server's sentences as this page says them: the words stay as they came unless a look hands over its own (v5/app.js)
+let errorWords = (text) => text;
+export const setErrorWords = (words) => { errorWords = words; };
+export const api = withTimeout(createTransport({ ApiError, csrf, words: (text) => errorWords(text) }));
