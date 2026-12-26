@@ -11,6 +11,7 @@ import { planBodyView, planErrorView, planLoadingView, planTopView } from './pla
 import { createPlanActions, newPlanWords } from './plan.actions.js';
 
 const POLL_MS = 2500;
+const WIDE = '(min-width: 1000px)'; // two columns: the prints, and beside them the check or the open scene
 const LANG = Object.freeze({ en: 'en', hi: 'hi', hinglish: 'hi-Latn' });
 
 export async function mount(view, route) {
@@ -20,7 +21,8 @@ export async function mount(view, route) {
   const stop = new AbortController(); // the listeners go with the page: the router reuses this element for the next one
   let gone = false;
   let timer = null;
-  let state = Object.freeze({ answer: null, model: null, video: { title: '', lang: '' }, ui: Object.freeze({ open: null, ask: null, busy: false, said: null, drafts: Object.freeze({}) }) });
+  const wide = window.matchMedia(WIDE);
+  let state = Object.freeze({ answer: null, model: null, video: { title: '', lang: '' }, ui: Object.freeze({ wide: wide.matches, open: null, ask: null, busy: false, said: null, drafts: Object.freeze({}) }) });
 
   view.innerHTML = String(html`<div class="wrap pl-page"><div data-slot="top"></div><p class="sr" role="status" aria-live="polite" data-slot="live"></p><div data-slot="body">${planLoadingView()}</div></div>`);
   const slot = (name) => view.querySelector(`[data-slot="${name}"]`);
@@ -33,7 +35,14 @@ export async function mount(view, route) {
   function draw() {
     if (gone || !state.model) return;
     const { model, ui, video } = state;
-    if (redraw(String(planBodyView(model, { ...ui, id, lang: video.lang })))) placeSheet(body);
+    // The side column scrolls by itself: a redraw keeps its place while the same scene stays open.
+    const at = body.querySelector('.pl-panel')?.scrollTop ?? 0;
+    const was = body.querySelector('.pl-panel [data-tools]')?.dataset.tools ?? null;
+    if (redraw(String(planBodyView(model, { ...ui, id, lang: video.lang })))) {
+      const panel = body.querySelector('.pl-panel');
+      if (panel && was === ui.open) panel.scrollTop = at;
+      placeSheet(body);
+    }
     const said = ui.said?.text || model.warn || model.note;
     if (live.textContent !== said) live.textContent = said;
     view.removeAttribute('aria-busy');
@@ -41,7 +50,10 @@ export async function mount(view, route) {
   const set = (patch) => { state = Object.freeze({ ...state, ...patch }); };
   const setUi = (patch) => { set({ ui: Object.freeze({ ...state.ui, ...patch }) }); draw(); };
   /** Opens one scene's sheet (null: none). A question about a scene that is no longer open is gone with it. */
-  const openScene = (open) => setUi({ open, ask: state.ui.ask?.kind === 'out' ? null : state.ui.ask });
+  const openScene = (open) => {
+    setUi({ open, ask: state.ui.ask?.kind === 'out' ? null : state.ui.ask });
+    if (open && state.ui.wide) focus('close'); // the sheet is beside the prints: the keyboard goes there with it
+  };
   const focus = (name) => { const el = body.querySelector(`[data-focus="${name}"]`); if (el) focusInPlace(el); };
 
   /** Reads the plan and draws it. false = it could not be read (the page says why; the plan already on screen stays). */
@@ -116,6 +128,7 @@ export async function mount(view, route) {
     }
   }, { signal: stop.signal });
   window.addEventListener('resize', () => placeSheet(body), { signal: stop.signal });
+  wide.addEventListener('change', (ev) => setUi({ wide: ev.matches }), { signal: stop.signal });
 
   drawTop();
   calls.video(id).then((detail) => {

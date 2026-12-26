@@ -34,15 +34,16 @@ const body = (model, ui = {}) => String(planBodyView(model, { id: 'c1', open: nu
 /** The page's presses with a made-up server: what was sent, what is said, what is open. */
 function screen({ open = null, ask = null, drafts = {}, model = plan(), says = {} } = {}) {
   const sent = [];
+  const focused = [];
   let state = { model, ui: { open, ask, busy: false, said: null, drafts } };
   const calls = new Proxy({}, { get: (_t, name) => async (...args) => { sent.push([name, ...args]); if (says.error) throw says.error; return says.answer ?? {}; } });
-  const actions = createPlanActions({ id: 'c1', calls, load: async () => true, setUi: (p) => { state = { ...state, ui: { ...state.ui, ...p } }; }, focus: () => {}, get: () => state, gone: () => false });
+  const actions = createPlanActions({ id: 'c1', calls, load: async () => true, setUi: (p) => { state = { ...state, ui: { ...state.ui, ...p } }; }, focus: (name) => focused.push(name), get: () => state, gone: () => false });
   const press = async (dataset) => {
     actions.click({ target: { closest: () => ({ dataset, getAttribute: () => null }) } });
     await new Promise((resolve) => setImmediate(resolve));
     await new Promise((resolve) => setImmediate(resolve));
   };
-  return { sent, press, ui: () => state.ui };
+  return { sent, focused, press, ui: () => state.ui };
 }
 
 test('1: a recording a scene uses shows as pressed, and pressing it sends nothing', async () => {
@@ -115,6 +116,8 @@ test('10: typed words that are not saved stop the approval, and their scene open
     await s.press(dataset);
     assert.deepEqual([s.sent, s.ui().ask, s.ui().open], [[], null, 's3']);
     assert.equal(s.ui().said.text, 'You typed new words for scene 3. Save them first.');
+    // The keyboard goes to the button that saves them, so it is brought into sight in the side column.
+    assert.ok(body(plan(), s.ui()).includes(`data-focus="${s.focused.at(-1)}"`), `no control is called ${s.focused.at(-1)}`);
   }
   const same = screen({ drafts: { s3: { value: '18 July' } } });
   await same.press({ plan: 'approve' });

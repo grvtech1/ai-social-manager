@@ -68,6 +68,7 @@ function pointView(db, pkg, scene, index) {
     narration: scene.narration,
     // The words the card draws: the approval covers them too, so the screen shows them beside the narration.
     onScreen: screenWords(scene),
+    cardWords: visualWords(scene.visual),
     recordingId: b?.kind === 'recording' ? b.assetId : null,
     kind,
     show: scene.shot === 'cutaway' ? 'full' : scene.layout === 'split' ? 'half' : 'face',
