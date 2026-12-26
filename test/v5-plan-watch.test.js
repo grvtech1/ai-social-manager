@@ -83,7 +83,8 @@ test('the stage: the print, the words, one button for each scene with its number
   assert.match(html, /<p class="pw-words" data-pw="words" lang="hi-Latn">&lt;b&gt;Token&lt;\/b&gt; kya hai<\/p>/);
   assert.match(html, /data-watch="change">Change this scene</);
   assert.doesNotMatch(html, /style=|<b>Token|data-scene=/);
-  assert.doesNotMatch(String(stageView(film(a), {})), /data-watch="change"/, 'where a scene cannot be changed the button is not there');
+  assert.doesNotMatch(String(stageView(film(a), {})), /data-watch="(?:change|quick)"/, 'where a scene cannot be changed the button is not there');
+  assert.match(String(stageView(film(a), { canQuick: true })), /data-watch="quick">Quick video</);
 });
 
 // ---------- playing ----------
@@ -106,7 +107,7 @@ function stage(f, { less = false, reject = null, mainAt = 300 } = {}) {
     play() { this.playing = true; return reject ? Promise.reject(reject) : Promise.resolve(); }
     pause() { this.playing = false; }
   }
-  const watch = createWatch({ slot, hide, say: (t) => log.said.push(t), onClose: (s) => log.closed.push(s), Sound, now: () => ms, frame: (fn) => { log.frames.push(fn); return log.frames.length; }, drop: () => { log.frames.length = 0; }, less: () => less, doc });
+  const watch = createWatch({ slot, hide, say: (t) => log.said.push(t), onClose: (s, quick) => log.closed.push(quick ? 'quick' : s), Sound, now: () => ms, frame: (fn) => { log.frames.push(fn); return log.frames.length; }, drop: () => { log.frames.length = 0; }, less: () => less, doc });
   /** The clock goes on (and the voice with it), then the next picture is drawn. */
   const go = (seconds) => { ms += seconds * 1000; for (const s of log.sounds) if (s.playing) s.currentTime += seconds; const fn = log.frames.splice(0).at(-1); fn?.(); };
   const press = (act, over = {}) => watch.click({ detail: 1, target: { closest: () => ({ dataset: { watch: act, ...over } }) }, ...over });
@@ -114,6 +115,13 @@ function stage(f, { less = false, reject = null, mainAt = 300 } = {}) {
   return { watch, log, places, bars, prints, slot, hide, doc, listeners, go, press, key };
 }
 const label = (s) => s.places.main.innerHTML.replace(/<[^>]+>/g, '').trim();
+
+test('the way to the quick video closes the stage and says where he goes', () => {
+  const s = stage(film());
+  s.watch.open(film(), { canQuick: true });
+  s.press('quick');
+  assert.deepEqual([s.log.closed, s.slot.hidden, s.hide.hidden, s.watch.on()], [['quick'], true, false, false]);
+});
 
 test('the page moves only where Pause would stand under the edge of the window: the stage comes to the top', () => {
   for (const [mainAt, brought] of [[300, 0], [900, 1]]) {

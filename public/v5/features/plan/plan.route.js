@@ -39,9 +39,13 @@ export async function mount(view, route) {
   const film = () => filmOf(state.model, state.answer?.voice);
   const extras = () => ({ film: film(), chat: state.answer?.chat, voice: state.answer?.voice, quickVideo: state.quickVideo });
   /** Watch the plan: its stage takes the place of the plan, and gives it back (`scene`: he wants to change the scene that was on). */
-  const watch = createWatch({ slot: slot('watch'), hide: body, say: (text) => { live.textContent = text; }, onClose: (scene) => {
+  const watch = createWatch({ slot: slot('watch'), hide: body, say: (text) => { live.textContent = text; }, onClose: (scene, quick) => {
     placeSheet(body);
-    if (!scene) { focus('watch'); return; }
+    if (!scene) {
+      focus(quick ? 'quick-h' : 'watch');
+      if (quick) body.querySelector('.pw-quick')?.scrollIntoView({ block: 'center' });
+      return;
+    }
     openScene(scene);
     body.querySelector('[data-tools]')?.scrollIntoView({ block: 'nearest' });
   } });
@@ -110,7 +114,7 @@ export async function mount(view, route) {
 
   view.addEventListener('click', (ev) => {
     if (watch.click(ev) || say.click(ev)) return;
-    if (ev.target.closest('[data-watch="open"]')) { watch.open(film(), { lang: state.video.lang, canChange: state.model.tools.on }); return; }
+    if (ev.target.closest('[data-watch="open"]')) { watch.open(film(), { lang: state.video.lang, canChange: state.model.tools.on, canQuick: body.querySelector('.pw-quick') !== null }); return; }
     const print = ev.target.closest('[data-scene]');
     if (print) {
       openScene(state.ui.open === print.dataset.scene ? null : print.dataset.scene);

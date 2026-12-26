@@ -25,7 +25,7 @@ function clipsView(choices, picked, off) {
   if (!choices) return '';
   if (choices.why) return lineOf(choices.why);
   const option = (c) => html`<label class="ms-voice${c.id === picked ? ' on' : ''}"><input type="radio" name="ms-clips" value="${c.id || 'none'}" data-startclips="${c.id || 'none'}"${c.id === picked ? html` checked` : ''}${off ? html` disabled` : ''}><span><b>${c.name}</b><small>${c.note}</small></span></label>`;
-  return html`<fieldset class="ms-voices"><legend>${S.clips.pick}</legend>${choices.list.map(option)}</fieldset><p class="ms-line ms-week">${leftWords(choices.left)} ${S.clips.lead}</p>`;
+  return html`<fieldset class="ms-voices"><legend>${S.clips.pick}</legend>${choices.list.map(option)}</fieldset><p class="ms-line">${leftWords(choices.left)} ${S.clips.lead}</p>`;
 }
 
 const question = (q, busy) => askView({ name: 'ms-ask', attr: 'startask', title: q.title, lines: q.lines, keep: S.keep, confirm: q.yes, working: S.working, busy });

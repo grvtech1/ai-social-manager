@@ -4,7 +4,7 @@
 import { html } from '../../core/html.js';
 import { icon } from '../../ui/icons.js';
 import { fmt } from '../../strings/en.js';
-import { WATCH as W } from '../../strings/en.plan-watch.js';
+import { QUICK, WATCH as W } from '../../strings/en.plan-watch.js';
 import { clock } from './plan.model.js';
 import { scenePictureView } from './plan.scene.view.js';
 
@@ -31,8 +31,8 @@ export const mainLabel = (state) => html`${icon(MAIN[state][0], { small: true })
 
 const smallPrint = (shot, i, now) => html`<li><button type="button" class="pw-small" data-watch="jump" data-n="${i}" aria-label="${fmt(W.sceneAt, { n: shot.scene.n, at: clock(shot.start) })}"${i === now ? html` aria-current="true"` : ''}><span class="pw-thumb" aria-hidden="true"><span class="pw-mini">${scenePictureView(shot.scene)}</span></span><span class="pw-n" aria-hidden="true">${shot.scene.n}</span><svg class="pw-bar" aria-hidden="true"><rect class="pw-seen" width="0%" height="100%"/></svg></button></li>`;
 
-/** The whole stage, drawn once when he presses Watch the plan. ui = { index, state, lang, less (one scene a press), canChange }. */
-export function stageView(film, { index = 0, state = 'playing', lang = '', less = false, canChange = false } = {}) {
+/** The whole stage, drawn once when he presses Watch the plan. ui = { index, state, lang, less (one scene a press), canChange, canQuick (the quick video has a place on the plan) }. */
+export function stageView(film, { index = 0, state = 'playing', lang = '', less = false, canChange = false, canQuick = false } = {}) {
   const words = wordsNow(film, { index, phrase: 0 }, less);
   return html`<section class="pw" aria-labelledby="pw-h">
 <div class="pw-desk"><div data-pw="print">${printView(film, index)}</div><p class="pw-words${less ? ' whole' : ''}" data-pw="words"${langOf(lang)}>${words}</p></div>
@@ -40,5 +40,5 @@ export function stageView(film, { index = 0, state = 'playing', lang = '', less 
 <div class="pw-ctl"><button type="button" class="btn y pw-main" data-watch="main" data-pw="main">${mainLabel(state)}</button><p class="pw-time" data-pw="clock">${clockText(film, film.shots[index].start)}</p></div>
 <p class="pw-now" data-pw="scene">${sceneText(film, index)}</p>
 <ol class="pw-sheet" aria-label="${W.prints}" data-pw="sheet">${film.shots.map((shot, i) => smallPrint(shot, i, index))}</ol>
-<div class="pw-foot">${canChange ? html`<button type="button" class="btn sm" data-watch="change">${W.change}</button>` : ''}<button type="button" class="btn sm" data-watch="close">${W.close}</button></div>${less ? '' : html`<p class="pw-keys">${W.keys}</p>`}</div></section>`;
+<div class="pw-foot">${canChange ? html`<button type="button" class="btn sm" data-watch="change">${W.change}</button>` : ''}${canQuick ? html`<button type="button" class="btn sm" data-watch="quick">${QUICK.see}</button>` : ''}<button type="button" class="btn sm" data-watch="close">${W.close}</button></div>${less ? '' : html`<p class="pw-keys">${W.keys}</p>`}</div></section>`;
 }

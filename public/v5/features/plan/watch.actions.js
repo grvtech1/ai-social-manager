@@ -9,8 +9,8 @@ import { clockText, mainLabel, printView, sceneText, stageView, wordsNow } from 
 const NATIVE = 'button, a[href], input, textarea, select, [contenteditable]'; // these have their own use of the space key
 
 /**
- * slot = the place of the stage; hide = the plan under it; say(text) = the page's one polite line; onClose(sceneId | null) after it closed (a scene:
- * he pressed Change this scene). The rest is given by tests: Sound, now() in ms, frame/drop (the drawing clock), less(), doc.
+ * slot = the place of the stage; hide = the plan under it; say(text) = the page's one polite line; onClose(sceneId | null, quick) after it closed (a scene:
+ * he pressed Change this scene; quick: he wants the quick video). The rest is given by tests: Sound, now() in ms, frame/drop (the drawing clock), less(), doc.
  */
 export function createWatch({ slot, hide, say = () => {}, onClose = () => {}, Sound = globalThis.Audio, now = () => performance.now(), frame = (fn) => requestAnimationFrame(fn), drop = (h) => cancelAnimationFrame(h), less = () => matchMedia('(prefers-reduced-motion: reduce)').matches, doc = globalThis.document }) {
   let show = null; // { film, lang, step, t, playing, from: { t, at }, sound, index, phrase, seen, keys }
@@ -106,11 +106,11 @@ export function createWatch({ slot, hide, say = () => {}, onClose = () => {}, So
     ev.preventDefault();
     act();
   }
-  function open(film, { lang = '', canChange = false } = {}) {
+  function open(film, { lang = '', canChange = false, canQuick = false } = {}) {
     if (!film || show) return;
     const step = less();
     show = { film, lang, step, t: 0, playing: false, from: { t: 0, at: now() }, sound: film.sound ? new Sound(film.sound) : null, index: 0, phrase: 0, seen: film.shots.map(() => 0), main: null, keys: new AbortController() };
-    slot.innerHTML = String(stageView(film, { state: 'stopped', lang, less: step, canChange }));
+    slot.innerHTML = String(stageView(film, { state: 'stopped', lang, less: step, canChange, canQuick }));
     hide.hidden = true;
     slot.hidden = false;
     const { sound } = show;
@@ -122,7 +122,7 @@ export function createWatch({ slot, hide, say = () => {}, onClose = () => {}, So
     at('main').focus({ preventScroll: true });
     if (!step || sound) play(0);
   }
-  function close(sceneId = null) {
+  function close(sceneId = null, quick = false) {
     if (!show) return;
     halt();
     show.keys.abort();
@@ -130,7 +130,7 @@ export function createWatch({ slot, hide, say = () => {}, onClose = () => {}, So
     slot.hidden = true;
     slot.innerHTML = '';
     hide.hidden = false;
-    onClose(sceneId);
+    onClose(sceneId, quick);
   }
   /** A click inside the stage. true = it was the stage's. After a press by hand on a small print the space key belongs to Pause again. */
   function click(ev) {
@@ -140,6 +140,7 @@ export function createWatch({ slot, hide, say = () => {}, onClose = () => {}, So
     if (act === 'main') main();
     else if (act === 'close') close();
     else if (act === 'change') close(show.film.shots[show.index].scene.id);
+    else if (act === 'quick') close(null, true);
     else if (act === 'jump') { jump(Number(button.dataset.n)); if (ev.detail > 0) at('main').focus({ preventScroll: true }); }
     return true;
   }

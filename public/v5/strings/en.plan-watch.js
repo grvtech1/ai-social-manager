@@ -40,6 +40,7 @@ export const QUICK = Object.freeze({
   title: 'Quick video',
   what: 'The real video in a small picture, with its voice. It is made on this laptop in a few minutes, costs nothing and changes nothing.',
   make: 'Make a quick video',
+  see: 'Quick video', // the way there from Watch the plan
   making: 'It is being made. You can leave this page. Until it is there, the plan cannot be changed or approved.',
   ready: 'Made of the plan as it is now.',
   old: 'Made of an earlier version. The plan may have changed since.',
