@@ -414,7 +414,9 @@ export async function mount(view, route) {
     view.innerHTML = String(postPage());
     root = view.firstElementChild;
     load().catch((err) => {
-      if (here()) view.innerHTML = String(plainPage(fmt(P.loadFailed, { why: why(err) }), { retry: true }));
+      if (!here()) return;
+      view.innerHTML = String(plainPage(fmt(P.loadFailed, { why: why(err) }), { retry: true }));
+      slip.lost();
     }).finally(() => {
       if (alive) view.removeAttribute('aria-busy');
     });

@@ -33,7 +33,11 @@ function page() {
   const places = new Map();
   const at = (sel) => { if (!places.has(sel)) places.set(sel, place()); return places.get(sel); };
   const view = place();
-  view.contains = () => true;
+  let top = {}; // new markup in the view = a new top element, as in a browser: the route knows by it whether its page still stands
+  let markup = '';
+  Object.defineProperty(view, 'innerHTML', { get: () => markup, set: (v) => { markup = String(v); top = {}; } });
+  Object.defineProperty(view, 'firstElementChild', { get: () => top });
+  view.contains = (el) => el === top;
   view.querySelector = (sel) => at(sel);
   return { view, at };
 }
@@ -72,7 +76,9 @@ async function open(t, { approved = false, posts = [], finished = false, itemSta
   const saved = { document: globalThis.document, window: globalThis.window, fetch: globalThis.fetch };
   globalThis.document = { activeElement: null, querySelector: () => ({ content: 't', getAttribute: () => 't' }), addEventListener() {}, createElement: () => place() };
   globalThis.window = { addEventListener() {}, removeEventListener() {}, location: { hash: '' } };
+  let down = false;
   globalThis.fetch = async (path, opts = {}) => {
+    if (down && path === `/api/content/${ID}`) throw new TypeError('Failed to fetch');
     const method = opts.method ?? 'GET';
     const answer = (status, payload) => ({ ok: status < 400, status, headers: { get: () => 'application/json' }, json: async () => payload, text: async () => JSON.stringify(payload) });
     if (method !== 'GET') {
@@ -111,7 +117,7 @@ async function open(t, { approved = false, posts = [], finished = false, itemSta
   const said = () => at('#p-bg-say').textContent;
   const cap = (kind) => click(button({ cap: kind }));
   const words = async (value) => { view.emit('input', { target: { id: 'cap-text', value, dataset: {} } }); await settle(); };
-  return { view, at, writes, bodies, click, bg, type, key, slip, said, release, cap, words, hold: () => { holdNext = true; }, refuse: (r) => { refuse = r; }, detail: () => detail, elsewhere: (fn) => { detail = fn(detail); } };
+  return { view, at, writes, bodies, click, bg, type, key, slip, said, release, cap, words, hold: () => { holdNext = true; }, refuse: (r) => { refuse = r; }, detail: () => detail, readDown: () => { down = true; }, elsewhere: (fn) => { detail = fn(detail); } };
 }
 
 const PUT = `PUT /api/content/${ID}/package`;
@@ -501,4 +507,26 @@ test('"Use the saved one" drops his change of that field', async (t) => {
   assert.match(p.slip(), /value="Their cover words"/);
   assert.doesNotMatch(p.slip(), /saved now/);
   assert.match(p.slip(), /data-bg="save" disabled/);
+});
+
+test('a Reload that fails leaves no slip on the page: nothing to lose there, so he can go anywhere', async (t) => {
+  const p = await open(t);
+  await p.bg('toggle');
+  await p.bg('yt');
+  p.readDown();
+  await p.click(button({ reload: '' }));
+  assert.match(p.view.innerHTML, /data-reload/);
+  assert.equal(leaveGuard.get()({ from: '#/post/x', to: '#/videos' }), true);
+});
+
+test('a leave question that a failed Reload takes off the page is answered "stay", so the next move is not held', async (t) => {
+  const p = await open(t);
+  await p.bg('toggle');
+  await p.bg('yt');
+  const first = leaveGuard.get()({ from: '#/post/x', to: '#/videos' });
+  await settle();
+  p.readDown();
+  await p.click(button({ reload: '' }));
+  assert.equal(await answered(first), false);
+  assert.equal(leaveGuard.get()({ from: '#/post/x', to: '#/videos' }), true);
 });

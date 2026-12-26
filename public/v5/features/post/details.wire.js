@@ -30,7 +30,8 @@ export function createDetailsWire({ id, view, calls, $, here, state, set, load, 
   });
   const current = () => values(data().pkg, ui.draft);
   const torn = () => conflicts(data().pkg, ui).length > 0; // a saved value moved under his: he chooses before anything is saved
-  const dirty = () => Boolean(data()?.pkg) && !lock() && (changes(data().pkg, ui.draft).length > 0 || ui.tagText.trim() !== '');
+  // A slip that is not on the page (a Reload that failed) holds nothing: there is nothing to see, to save or to lose there.
+  const dirty = () => here() && Boolean(data()?.pkg) && !lock() && (changes(data().pkg, ui.draft).length > 0 || ui.tagText.trim() !== '');
   /** The one live line. quiet = heard only: what is said already stands on the screen beside the field. */
   const say = (words, { quiet = false } = {}) => {
     const el = $('#p-bg-say');
@@ -283,6 +284,8 @@ export function createDetailsWire({ id, view, calls, $, here, state, set, load, 
     },
     dirty,
     busy: () => ui.busy,
+    /** The page was taken off before an answer: a question that can no longer be seen is answered "stay". */
+    lost: () => { stay(); put({ step: 'edit' }); },
     stop: () => { unguard(); leaving?.answer(false); leaving = null; },
   });
 }
