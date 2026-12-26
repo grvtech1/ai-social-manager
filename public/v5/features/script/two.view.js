@@ -8,6 +8,7 @@ import { planWords, whyNot } from './compare.model.js';
 import { keyOf, mayCompare, sheetsOf, twoQuestion, TWO_QUIET } from './two.model.js';
 import { whenText } from './versions.model.js';
 import { partsView } from './versions.view.js';
+import { toEditView } from './ways.view.js';
 import { confirmView } from './confirm.view.js';
 
 const off = (on) => (on ? html` disabled` : '');
@@ -19,7 +20,7 @@ function readyView(two) {
   return html`<p>${fmt(T.who, { who })}</p><p class="ways-cost">${cost}${first}</p><div class="acts">${button('ask', fmt(T.start, { n }), { cls: 'btn k' })}</div>`;
 }
 
-const errorView = (two) => html`<p class="say bad" role="alert">${two.error}</p>`;
+const errorView = (two) => html`<p class="say bad" role="alert">${two.error}${toEditView(two)}</p>`;
 
 const mineView = (state, mine) => html`<article class="two-sheet mine" aria-labelledby="two-mine"><h4 id="two-mine">${T.mine}</h4><p class="two-size">${mine.size}</p><ol class="oldv-lines"${state.lang ? html` lang="${state.lang}"` : ''}>${mine.lines.map((l) => html`<li>${l}</li>`)}</ol></article>`;
 

@@ -13,7 +13,7 @@ const BEFORE_MAX = 300; // the run keeps this many letters of the line it was as
 const FREE_VOICES = new Set(['free', 'waiting']); // new words cost nothing and lose no saved voice
 
 /** ui.ways with nothing open. take: the label whose question is open; done: what the last take or Undo did ({ line, old, versionId, dropped, message, undo }), shown while that version is in use. */
-export const WAYS_QUIET = Object.freeze({ line: null, phase: '', plan: null, run: null, pick: '', own: '', take: null, busy: false, error: '', done: null });
+export const WAYS_QUIET = Object.freeze({ line: null, phase: '', plan: null, run: null, pick: '', own: '', take: null, busy: false, error: '', toEdit: '', done: null });
 
 /** 'yes', 'clip' (his own clip plays on this line, which is said there) or 'no': no button at all. The server refuses the same lines. */
 export function mayAsk(state, line) {

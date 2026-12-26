@@ -8,6 +8,7 @@ import { WAYS as W } from '../../strings/en.script-tries.js';
 import { plainError } from './script.api.js';
 import { selector } from './ctl.context.js';
 import { compareFlow } from './compare.flow.js';
+import { keepingEdit } from './edit-draft.js';
 import { editResult, sameWords } from './line-edit.model.js';
 import { askOf, fitsLine, mayAsk, mustAsk, waysOf, WAYS_QUIET } from './ways.model.js';
 
@@ -20,6 +21,7 @@ export function waysActions(ctx, changed = () => {}) {
   const flow = compareFlow(ctx, 'ways');
   const ways = () => ctx.ui.ways;
   const set = (patch) => ctx.update({ ways: Object.freeze({ ...ways(), ...patch }) });
+  const failed = (error, more = {}) => set({ busy: false, toEdit: '', error, ...more });
   const line = () => ctx.lineOf(ways().line);
   const query = (lineId) => ({ task: 'scene', contentId: ctx.id, target: lineId });
 
@@ -28,14 +30,14 @@ export function waysActions(ctx, changed = () => {}) {
     if (!at || ways().busy || mayAsk(ctx.state, at) !== 'yes') return undefined;
     const asked = ways().line === lineId ? { pick: ways().pick, own: ways().own } : {}; // "Try again" keeps what he asked for
     ctx.focusSel = PANEL;
-    return flow.open({ ...WAYS_QUIET, ...asked, line: lineId }, query(lineId), (run) => fitsLine(run, ctx.lineOf(lineId) ?? at));
+    return flow.open({ ...WAYS_QUIET, ...asked, done: ways().done, line: lineId }, query(lineId), (run) => fitsLine(run, ctx.lineOf(lineId) ?? at));
   }
 
   function close() {
     if (ways().busy || ways().line === null) return;
     flow.stop();
     ctx.focusSel = selector('data-ways-open', ways().line);
-    ctx.update({ ways: WAYS_QUIET });
+    ctx.update({ ways: Object.freeze({ ...WAYS_QUIET, done: ways().done }) }); // Undo of a way he took on another line stays
   }
 
   const pick = (key) => set({ pick: ways().pick === key ? '' : key, error: '' });
@@ -73,7 +75,7 @@ export function waysActions(ctx, changed = () => {}) {
   function done(lineId, old, answer) {
     flow.stop();
     ctx.focusSel = '[data-ways="undo"]';
-    const kept = Object.freeze({ line: lineId, old, versionId: ctx.state.versionId, dropped: Boolean(answer?.dropped?.length), message: editResult(answer), undo: !answer?.unchanged });
+    const kept = Object.freeze({ line: lineId, old, taken: ctx.lineOf(lineId)?.narration ?? '', versionId: ctx.state.versionId, dropped: Boolean(answer?.dropped?.length), message: editResult(answer), undo: !answer?.unchanged });
     ctx.update({ ways: Object.freeze({ ...WAYS_QUIET, done: kept }), editMessage: '' });
     return kept.undo ? changed(lineId) : undefined;
   }
@@ -81,9 +83,10 @@ export function waysActions(ctx, changed = () => {}) {
   async function save(way) {
     const { lineId, narration } = line();
     const { approved, scheduled } = ctx.state.approval;
-    set({ busy: true, error: '' });
+    set({ busy: true, error: '', toEdit: '' });
     try {
-      const answer = await ctx.calls.lineEdit(ctx.id, lineId, { words: way.words, versionId: ctx.state.versionId, confirm: approved, confirmPosts: scheduled });
+      const { stop, toEdit = '', answer } = await keepingEdit(ctx, () => ctx.calls.lineEdit(ctx.id, lineId, { words: way.words, versionId: ctx.state.versionId, confirm: approved, confirmPosts: scheduled }));
+      if (stop) { failed(stop, { toEdit, take: null }); return; }
       await ctx.reload();
       if (ctx.alive) await done(lineId, narration, answer);
     } catch (err) {
@@ -91,7 +94,7 @@ export function waysActions(ctx, changed = () => {}) {
       await ctx.reload(); // an OK or a post that came meanwhile, a newer script, or a reply that got lost: what is true now
       if (!ctx.alive) return;
       if (lostReply(err) && line() && sameWords(line(), way.words)) { await done(lineId, narration, {}); return; }
-      set({ busy: false, take: err?.code === 'needs_confirm' ? way.label : null, error: plainError(err) });
+      failed(plainError(err), { take: err?.code === 'needs_confirm' ? way.label : null });
     }
   }
 
@@ -101,14 +104,16 @@ export function waysActions(ctx, changed = () => {}) {
     set({ busy: true });
     ctx.focusSel = selector('data-ways-open', last.line);
     try {
-      await ctx.calls.lineEdit(ctx.id, last.line, { words: last.old, versionId: last.versionId, confirm: false, confirmPosts: false });
+      const { stop } = await keepingEdit(ctx, () => ctx.calls.lineEdit(ctx.id, last.line, { words: last.old, versionId: last.versionId, confirm: false, confirmPosts: false }));
+      if (stop) { set({ busy: false, done: Object.freeze({ ...last, message: fmt(W.undoFailed, { why: sentence(stop) }) }) }); return; }
       await ctx.reload();
       set({ busy: false, done: Object.freeze({ ...last, versionId: ctx.state.versionId, undo: false, message: `${W.undone}${last.dropped ? W.undoneDropped : ''}` }) });
       await changed(null); // his own words again: nothing was wrong with them
     } catch (err) {
       await ctx.reload();
-      const back = lostReply(err) && ctx.lineOf(last.line) && sameWords(ctx.lineOf(last.line), last.old);
-      set({ busy: false, done: Object.freeze({ ...last, versionId: ctx.state.versionId, undo: false, message: back ? W.undone : fmt(W.undoFailed, { why: sentence(plainError(err)) }) }) });
+      const has = (text) => Boolean(ctx.lineOf(last.line)) && sameWords(ctx.lineOf(last.line), text);
+      const back = lostReply(err) && has(last.old);
+      set({ busy: false, done: Object.freeze({ ...last, versionId: ctx.state.versionId, undo: !back && has(last.taken), message: back ? W.undone : fmt(W.undoFailed, { why: sentence(plainError(err)) }) }) });
     }
   }
 

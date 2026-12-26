@@ -149,6 +149,31 @@ test('the slip is one row of answers; the free line is behind the last one, and 
   assert.ok(open.includes('value="too many names"') && open.includes('data-tell="say"') && open.includes('aria-expanded="true"'));
 });
 
+test('his own words after an answer whose subject did not go through are sent as they are; a lost reply is not called a no', async () => {
+  let picks = 0;
+  const env = await world({ feedbackPick: async () => { picks += 1; throw apiError('The app is busy', { status: 409 }); } });
+  await env.ctl.tellSay('length');
+  assert.ok(env.ctl.ui.tell.error.includes('The app is busy'));
+  env.ctl.tellType('too many names');
+  await env.ctl.tellSay('');
+  assert.equal(picks, 1);
+  assert.equal(env.sent.filter(([n]) => n === 'feedback').at(-1)[2].text, 'too many names');
+  assert.ok(!/Cannot read|undefined|null/.test(env.ctl.ui.tell.error), env.ctl.ui.tell.error);
+
+  const lost = await world({ ruleYes: async () => { throw Object.assign(new Error('Failed to fetch'), { status: 0 }); } });
+  await lost.ctl.tellSay('length');
+  await lost.ctl.tellYes(0);
+  assert.ok(!/Nothing was changed/.test(lost.ctl.ui.tell.rules[0].message) && lost.ctl.ui.tell.rules[0].message.length > 10, lost.ctl.ui.tell.rules[0].message);
+});
+
+test('what he began to write goes along when he changes another line', async () => {
+  const env = await world();
+  env.ctl.tellFree();
+  env.ctl.tellType('too many names');
+  await env.change('s5');
+  assert.deepEqual([env.ctl.ui.tell.at, env.ctl.ui.tell.free, env.ctl.ui.tell.own], ['s5', true, 'too many names']);
+});
+
 test('on the real routes: a line changed by hand, "Wrong length", the setting changes only on his Yes and is put back by Undo', async () => {
   const f = setup();
   registerLearning(f.router, { db: f.db });

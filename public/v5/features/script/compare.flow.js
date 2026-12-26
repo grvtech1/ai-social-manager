@@ -28,13 +28,13 @@ export function compareFlow(ctx, key) {
     put(mine, { phase: 'slow' });
   }
 
-  /** Who is free now, and the last run about the same thing when it still waits or its answers still fit. quiet: the ui to begin with. */
+  /** Who is free now, and the newest run about the same thing when it still waits or its answers still fit. quiet: the ui to begin with. */
   async function open(quiet, query, fits) {
     const mine = ++turn;
     ctx.update({ [key]: Object.freeze({ ...quiet, phase: 'loading' }) });
     try {
       const [plan, rows] = await Promise.all([ctx.calls.comparePlan(query), ctx.calls.compareRuns(query).catch(() => [])]);
-      const last = rows.find((r) => r.status === 'ready' || WAITING.includes(r.status));
+      const last = rows[0] && (rows[0].status === 'ready' || WAITING.includes(rows[0].status)) ? rows[0] : null; // one before it was written for something older
       const run = last ? await ctx.calls.compareRun(last.id).catch(() => null) : null;
       if (run && WAITING.includes(run.status)) {
         put(mine, { plan, phase: 'writing' });

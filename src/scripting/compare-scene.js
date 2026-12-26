@@ -46,6 +46,9 @@ export function sceneCompareInputs({ db, settings, contentId, context }) {
   return { system, user, schema: sceneSchema, schemaName: SCENE_SCHEMA_NAME, privacyClass: 'private', pkg, idx };
 }
 
+/** What the video says: its lines, hooks and claims. Not its titles: there every word may have a capital. */
+const saidIn = (pkg) => [...pkg.scenes.map((s) => s.narration), ...(pkg.hooks ?? []).map((h) => h.text), ...pkg.claims.map((c) => c.text)].join('\n');
+
 const visualText = (v) => v.headline ?? v.heading ?? v.value ?? v.label ?? '';
 
 /**
@@ -62,7 +65,7 @@ export function sceneCandidate({ inputs, data }) {
   const scene = next.scenes[idx];
   const known = new Set(pkg.claims.map((c) => c.id));
   const report = checkScriptQuality({ hooks: [], scenes: [scene] }, { hinglish: pkg.language === 'hinglish' });
-  const facts = lineChanges(pkg.scenes[idx].narration, scene.narration, pkg.scenes.map((s) => s.narration).join('\n'));
+  const facts = lineChanges(pkg.scenes[idx].narration, scene.narration, saidIn(pkg));
   const checks = [
     ...facts,
     ...report.warnings.map((w) => `${w.line} → ${w.fix}`),

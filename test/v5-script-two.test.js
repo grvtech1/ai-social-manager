@@ -13,6 +13,7 @@ import { runCompareJob } from '../src/jobs/compare-job.js';
 import { resetAllCircuits } from '../src/ai/circuit-breaker.js';
 import { clearProviderHealth } from '../src/ai/provider-health.js';
 import { registerAiCompare } from '../src/web/api-ai-compare.js';
+import { registerEditor } from '../src/web/api-editor.js';
 import { fromLooks } from '../public/v5/features/script/script.data.js';
 import { loadScript, scriptApi } from '../public/v5/features/script/script.api.js';
 import { createScriptController } from '../public/v5/features/script/script.controller.js';
@@ -122,7 +123,7 @@ async function world(over = {}) {
     return { versionId: 'ver_new', versionNo: 4, waitingFor: null, view: { entries: [{ label: 'A', providerLabel: 'Gemini' }, { label: 'B', providerLabel: 'OpenRouter' }] } };
   };
   const plan = async () => { env.data = { ...env.data, unplanned: 0, lines: env.data.lines.map((l) => ({ ...l, look: l.look ?? 'face' })) }; return { planned: 1, pickId: 'pck_1' }; };
-  const answers = { comparePlan: async () => PLAN, compareRuns: async () => [], compareStart: async () => ({ runId: 'acr_1' }), compareRun: async () => RUN(), comparePick: pick, plan, ...over.answers };
+  const answers = { draft: async () => ({ rev: 3, dirty: false, stale: false }), draftReset: async () => ({ rev: 4 }), comparePlan: async () => PLAN, compareRuns: async () => [], compareStart: async () => ({ runId: 'acr_1' }), compareRun: async () => RUN(), comparePick: pick, plan, ...over.answers };
   const calls = Object.fromEntries(Object.entries(answers).map(([name, fn]) => [name, async (...args) => { env.sent.push([name, ...args]); return fn(...args); }]));
   env.ctl = createScriptController({
     id: 'cnt_1', calls, redraw: () => {}, timers: { set: (fn) => setTimeout(fn, 0), clear: clearTimeout }, go: () => {}, pollMs: 1, maxPolls: 1,
@@ -179,6 +180,17 @@ test('the video changed while the question stood: it is asked again with what is
   assert.equal(env.did('comparePick').length, 0);
   assert.deepEqual([env.ctl.ui.two.take, env.ctl.ui.two.error, env.ctl.ui.two.busy], ['B', O.changed, false]);
   await env.ctl.twoConfirm();
+  assert.equal(env.did('comparePick').length, 1);
+});
+
+test('changes in Edit that are not saved stop it before the script is replaced; "None of these" is free of that', async () => {
+  const env = await answered({ answers: { draft: async () => ({ rev: 3, dirty: true, stale: false }) } });
+  env.ctl.twoTake('A');
+  await env.ctl.twoConfirm();
+  assert.deepEqual([env.did('comparePick').length, env.ctl.ui.two.error, env.ctl.ui.two.toEdit, env.ctl.ui.two.busy], [0, O.unsaved, 'cnt_1', false]);
+  assert.ok(String(twoView(env.ctl.state, env.ctl.ui.two)).includes('href="#/edit/cnt_1"'));
+  env.ctl.twoKeep();
+  await env.ctl.twoNone();
   assert.equal(env.did('comparePick').length, 1);
 });
 
@@ -241,6 +253,7 @@ test('on the real routes: two scripts are written, one is used with its looks, a
   const settings = settingsFor(f.db, { ai: { cacheResponses: false }, audience: { language: 'hinglish' } });
   const secrets = fakeSecrets(['gemini_api_key', 'openrouter_api_key']);
   registerAiCompare(f.router, { db: f.db, secrets, getSettings: () => settings });
+  registerEditor(f.router, { db: f.db, getSettings: () => settings });
   const id = f.item.id;
   const made = JSON.parse(readFileSync(new URL('./fixtures/php2shell-script.json', import.meta.url), 'utf8'));
   const reply = (data) => () => json(200, { model: 'x', choices: [{ message: { content: JSON.stringify(data) } }], usage: { prompt_tokens: 1, completion_tokens: 1 } });

@@ -9,7 +9,7 @@ import { shutReason } from './versions.model.js';
 const NOTES = 3; // remarks shown on one sheet
 
 /** ui.two with nothing open. take: the label whose question is open; asked: what that question said ({ versionId, approval }). */
-export const TWO_QUIET = Object.freeze({ phase: '', plan: null, run: null, take: null, asked: null, busy: false, error: '', message: '' });
+export const TWO_QUIET = Object.freeze({ phase: '', plan: null, run: null, take: null, asked: null, busy: false, error: '', toEdit: '', message: '' });
 
 /** Offered while the script may still be replaced: at the laptop, and not on a finished file or a video that is posted, on its way or cancelled. */
 export const mayCompare = (state) => Boolean(state.video) && state.canWrite && !state.video.finished && !shutReason(state);

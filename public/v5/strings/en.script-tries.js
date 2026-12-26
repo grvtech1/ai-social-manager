@@ -51,7 +51,7 @@ export const OLD = Object.freeze({
   back: 'Bring it back',
   confirm: Object.freeze({
     title: 'Bring back version {n}?',
-    why: 'The script and the edit go back to how they were on {when}. This makes a new version, so nothing is lost: the script you have now stays in this pile. The look of each line stays as it is now.',
+    why: 'The script and the edit go back to how they were on {when}. This makes a new version, so nothing is lost: the script you have now stays in this pile. A line with other words than now gets a new look.',
     approved: ' The OK is taken back. The video needs a new OK.',
     scheduled: ' Your scheduled post will stop.',
     yes: 'Bring it back',
@@ -223,7 +223,7 @@ export const TELL = Object.freeze({
 // ---- two whole scripts, written anew, beside the one he has ----
 export const TWO = Object.freeze({
   title: 'Two new scripts',
-  why: 'Two AIs each write this script anew. You read them beside yours and keep the one you like best.',
+  why: 'Two AIs each write a new script for this video. You read them beside yours and keep the one you like best.',
   open: 'Ask two AIs',
   close: 'Close',
   who: '{who} each write one whole script, from the topic and its facts.',

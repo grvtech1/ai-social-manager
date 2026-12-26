@@ -3,7 +3,7 @@
 // escaped by core/html.js. Styles: css/script-tries.css.
 import { html } from '../../core/html.js';
 import { STRINGS, fmt } from '../../strings/en.js';
-import { AIS as A, WAYS as W } from '../../strings/en.script-tries.js';
+import { AIS as A, OLD as O, WAYS as W } from '../../strings/en.script-tries.js';
 import { planWords, whyNot } from './compare.model.js';
 import { ASK_MAX, fitsLine, mayAsk, takeQuestion, waysOf, WAYS_QUIET } from './ways.model.js';
 import { confirmView } from './confirm.view.js';
@@ -11,6 +11,8 @@ import { partsView } from './versions.view.js';
 
 const off = (on) => (on ? html` disabled` : '');
 const button = (act, label, { main = false, busy = false } = {}) => html`<button type="button" class="btn sm${main ? ' k' : ''}" data-ways="${act}"${off(busy)}>${label}</button>`;
+/** The way to Edit, when changes there that are not saved stopped a press. */
+export const toEditView = ({ toEdit }) => (toEdit ? html` <a class="link" href="#/edit/${encodeURIComponent(toEdit)}">${O.toEdit}</a>` : '');
 const settings = html`<a class="link" href="#/settings/ai">${A.settings}</a>`;
 
 /** He says what should be different; the AIs and the cost stand right above the button. */
@@ -33,7 +35,7 @@ function resultsView(state, line, ways) {
   const list = waysOf(ways.run, line);
   const has = (test) => list.some(test);
   return html`${has((w) => w.words && !w.same) ? html`<p class="ways-key"><mark>${W.key}</mark></p>` : ''}<ol class="ways-list">${list.map((way) => wayView(state, ways, way))}</ol>
-${ways.error ? html`<p class="say bad" role="alert">${ways.error}</p>` : ''}${ways.busy ? html`<p class="say" role="status">${W.busy}</p>` : ''}${ways.take ? '' : html`<div class="acts">${button('more', W.more, { busy: ways.busy })}${button('close', W.keep, { busy: ways.busy })}</div>`}`;
+${ways.error ? html`<p class="say bad" role="alert">${ways.error}${toEditView(ways)}</p>` : ''}${ways.busy ? html`<p class="say" role="status">${W.busy}</p>` : ''}${ways.take ? '' : html`<div class="acts">${button('more', W.more, { busy: ways.busy })}${button('close', W.keep, { busy: ways.busy })}</div>`}`;
 }
 
 const PHASES = Object.freeze({

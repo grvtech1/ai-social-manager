@@ -17,7 +17,7 @@ test('a changed figure is said with both figures, as each side writes it', () =>
 test('a figure that is gone, and one that is new, are each said', () => {
   only('Yeh 3 galtiyan sab karte hain.', 'Yeh galtiyan sab karte hain.', '“3” is in your line, but not in these words.');
   only('Yeh sab ke liye hai.', 'Yeh 10 lakh logon ke liye hai.', '“10 lakh” is not in your line: these words add it.');
-  assert.deepEqual(lineChanges('5 ghante mein 3 video.', '7 video roz.'), ['“5 ghante” is in your line, but not in these words.', '“3” is in your line, but not in these words.', '“7” is not in your line: these words add it.']);
+  assert.deepEqual(lineChanges('5 ghante mein 3 video.', '7 video roz.'), ['“5 ghante” is in your line, but not in these words.', '“3” is in your line, but not in these words.', '“7” is not in your line: these words add it.', '“roz” is not in your line: these words add it.']);
 });
 
 test('a changed unit is a changed figure', () => {
@@ -85,4 +85,41 @@ test('nothing to compare is no change', () => {
   none('', '');
   none(null, undefined);
   none('Bas itna hi.', 'Bas itna hi.');
+});
+
+test('a name that opens the line and is swapped there is said, though every line starts with a capital', () => {
+  for (const [before, after, gone, added] of [
+    ['Gemini sab padh leta hai.', 'Claude sab padh leta hai.', 'Gemini', 'Claude'],
+    ['Canva ne naya tool nikala.', 'Figma ne naya tool nikala.', 'Canva', 'Figma'],
+    ['Google ne poora plan badal diya.', 'Company ne poora plan badal diya.', 'Google', 'Company'],
+  ]) assert.deepEqual(lineChanges(before, after), [`The name “${gone}” is in your line, but not in these words.`, `The name “${added}” is not in your line: these words add it.`], before);
+  only('Google ne naya tool nikala.', 'Naya tool aa gaya hai.', 'The name “Google” is in your line, but not in these words.');
+  only('Gemini sab padh leta hai.', 'Yeh sab padh leta hai.', 'The name “Gemini” is in your line, but not in these words.');
+  only('Ab iPhone pe chalta hai.', 'Ab phone pe chalta hai.', 'The name “iPhone” is in your line, but not in these words.');
+  only('Notiva sab yaad rakhta hai.', 'Yeh sab yaad rakhta hai.', 'The name “Notiva” is in your line, but not in these words.', 'With Notiva you can keep notes.');
+});
+
+test('an everyday word that opens the line is no name', () => {
+  none('Lambi file padhne ka time nahi hai?', 'Badi file padhne ka time nahi hai?', 'Agli lambi file, agli badi file.');
+  none('Isme sab free hai.', 'Yahan sab free hai.');
+  none('Aap ne yeh dekha?', 'Kya yeh dekha?');
+  none('Exam ke liye notes bana lo.', 'Notes bana lo, exam ke liye.');
+  none('Har note ke saath page number hai.', 'Page number har note ke saath hai.');
+});
+
+test('per month and per year, 8GB and 8TB, half and double are figures too', () => {
+  only('500 rupaye per month.', '500 rupaye per year.', 'Your line says “month”. These words say “year”.');
+  only('Har mahine 500 rupaye.', 'Har saal 500 rupaye.', 'Your line says “mahine”. These words say “saal”.');
+  only('Har mahine 100 message free.', 'Har din 100 message free.', 'Your line says “mahine”. These words say “din”.');
+  only('Har mahine 100 message free.', '100 message free.', '“mahine” is in your line, but not in these words.');
+  only('Isme 8GB RAM hai.', 'Isme 8TB RAM hai.', 'Your line says “8GB”. These words say “8TB”.');
+  only('Aadha time lagta hai.', 'Dugna time lagta hai.', 'Your line says “Aadha”. These words say “Dugna”.');
+  only('Aadha time lagta hai.', 'Poora time lagta hai.', '“Aadha” is in your line, but not in these words.');
+  none('Har din 3 files.', 'Roz 3 files.');
+  none('Har mahine naye tools aate hain.', 'Naye tools aate rehte hain.');
+  none('Isme 8GB RAM hai.', 'RAM hai 8 GB.');
+});
+
+test('Hindi letters are shown whole', () => {
+  assert.ok(lineChanges('कार्ड नहीं लगता।', 'कार्ड लगता।').some((s) => s.includes('“नहीं”')));
 });

@@ -28,12 +28,12 @@ export function createContext({ id, load, calls, redraw, timers, go, pollMs, max
   ctx.update = (patch) => { ctx.ui = Object.freeze({ ...ctx.ui, ...patch }); ctx.draw(); };
   ctx.canWrite = () => Boolean(ctx.state?.canWrite);
   ctx.lineOf = (lineId) => ctx.state?.lines.find((l) => l.lineId === lineId) ?? null;
-  /** Reads the looks and the video page again. false when it could not (the old state stays; loadError says why). */
+  /** Reads the looks and the video page again. false when it could not (the old state stays; loadError says why). A video page that did not answer: the one read before stays. */
   ctx.reload = async () => {
     try {
       const got = await load();
       if (!ctx.alive) return false;
-      ctx.state = fromLooks(got.looks, { approved: got.approved, scheduled: got.scheduled, video: got.video });
+      ctx.state = fromLooks(got.looks, { approved: got.approved, scheduled: got.scheduled, video: got.video ?? ctx.state?.video ?? null });
       ctx.loadError = '';
       ctx.draw();
       return true;
