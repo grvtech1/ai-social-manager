@@ -404,7 +404,7 @@ test('insertCards: a run partly inside a split window is drawn only on the frame
     assert.equal(a.start, 0, 'insert 1 starts on frame 0');
     assert.ok(near(a.end - a.start, 30 / 30), `insert 1 ends where the split begins: ${a.end - a.start}`);
     assert.ok(near(b.start, 89.5 / 30) && near(b.end - b.start, 30 / 30), 'the run on the full layout is unchanged');
-    assert.deepEqual(r.drawn, [{ takeId: 'ast_take_a', fromWord: 0 }, { takeId: 'ast_take_a', fromWord: 8 }]);
+    assert.deepEqual(r.drawn, [{ takeId: 'ast_take_a', fromWord: 0, at: 0 }, { takeId: 'ast_take_a', fromWord: 8, at: 3 }], 'the second it first shows: insert 2 only after the split');
     assert.deepEqual(r.notes, [], 'a card still shown somewhere is not a skipped one');
   } finally {
     fs.rmSync(r.dir, { recursive: true, force: true });
