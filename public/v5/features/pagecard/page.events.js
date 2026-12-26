@@ -87,13 +87,12 @@ export function wireEvents(view, page) {
 
   on('change', (ev) => {
     const el = ev.target;
-    const { draft, ui } = page.get();
-    if (!draft) return;
+    const { draft } = page.get();
+    if (!draft) return; // a stamp's words are kept as he types: a redraw on leaving the box would swallow his next press
     if (el.name === 'source') page.setUi({ source: el.value, captureError: '' });
     else if (el.dataset.markStyle !== undefined) draftTo(changeMark(draft, Number(el.dataset.markStyle), { style: el.value }));
     else if (el.dataset.markWord !== undefined) draftTo(changeMark(draft, Number(el.dataset.markWord), { word: el.value }));
     else if (el.dataset.stampKind !== undefined) draftTo(changeStamp(draft, Number(el.dataset.stampKind), { kind: el.value }));
-    else if (el.dataset.stampText !== undefined) page.set({ ui });
     // Another size or another cover is another picture to the viewer: what he said he looked at is asked again.
     else if (el.name === 'show') draftTo(Object.freeze({ ...draft, show: el.value }));
     else if (el.name === 'blurImages' || el.name === 'coverFields') draftTo(Object.freeze({ ...draft, [el.name]: el.checked, looked: false }));
@@ -105,7 +104,10 @@ export function wireEvents(view, page) {
     const state = page.get();
     if (!state.draft) return;
     if (el.name === 'url' || el.name === 'top' || el.name === 'typed') page.keep({ ui: Object.freeze({ ...state.ui, [el.name]: el.value }) });
-    else if (el.dataset.stampText !== undefined) page.keep({ draft: changeStamp(state.draft, Number(el.dataset.stampText), { text: el.value }) });
+    else if (el.dataset.stampText !== undefined) {
+      page.keep({ draft: changeStamp(state.draft, Number(el.dataset.stampText), { text: el.value }) });
+      view.querySelector('.pc-frames')?.classList.add('stale');
+    }
   });
 
   on('keydown', (ev) => {

@@ -703,7 +703,7 @@ export const STRINGS = Object.freeze({
       sampleStyle: 'Sample of this style',
       capture: 'Capture required',
       captureWhy: 'This demo step has no page or recording of its own.',
-      captureFix: 'Add its page or recording on the Script page, or pick another look for this shot.',
+      captureFix: 'Show its web page or use a recording, or pick another look for this shot.',
       fix: 'Fix:',
     }),
     timeline: 'Timeline',

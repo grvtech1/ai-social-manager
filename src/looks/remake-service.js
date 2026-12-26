@@ -104,7 +104,7 @@ function madeBefore(db, shot) {
 }
 
 export const CAPTURE_MESSAGE = (n) => `Capture required. Shot ${n} is a step of a demo with no page or recording of its own.`;
-export const CAPTURE_HINT = 'Add its page or recording on the Script page, or pick another look for this shot.';
+export const CAPTURE_HINT = 'Show its web page or use a recording, or pick another look for this shot.';
 export const RECORDING_HINT = 'Add it again on the Script page, or pick another look for this shot.';
 
 /**

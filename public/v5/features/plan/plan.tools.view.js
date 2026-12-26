@@ -3,6 +3,7 @@
 import { html } from '../../core/html.js';
 import { fmt } from '../../strings/en.js';
 import { PLAN } from '../../strings/en.plan.js';
+import { PAGECARD } from '../../strings/en.pagecard.js';
 import { listOf } from './plan.model.js';
 import { toolsOf } from './plan.tools.model.js';
 import { cardThumbView } from './plan.sketch.view.js';
@@ -53,10 +54,13 @@ export function againView(model, ui) {
   return offered ? html`<div class="pl-again"><button type="button" class="btn sm" data-plan="ask-again" data-focus="ask-again"${off(ui.busy)}>${PLAN.again.button}</button></div>` : null;
 }
 
+/** The way to a real web page for this scene. None for a scene that shows his own file without a recording: the server refuses it. */
+const pageLink = (scene, videoId) => (scene.kind === 'own' && !scene.recordingId ? null : html`<p class="pl-web"><a class="btn sm" data-focus="web-page" href="#/page/${encodeURIComponent(videoId)}/${encodeURIComponent(scene.id)}?from=plan">${PAGECARD.title}</a></p>`);
+
 /** The tools of one scene, or why there are none. */
 export function toolsView(scene, model, ui) {
   if (!model.tools.on) return html`<p class="pl-why pl-toolsoff">${model.tools.why}</p>`;
   const tools = toolsOf(scene, model);
   const asking = ui.ask?.kind === 'out' && ui.ask.sceneId === scene.id;
-  return html`<div class="pl-tools"><h4 class="sr">${W.title}</h4>${placesView(tools.places, scene, ui.busy)}${picturesView(tools.pictures, scene, ui.busy)}${wordsView(tools.words, scene, ui.drafts?.[scene.id] ?? {}, ui.busy)}${asking ? outAskView(ui.ask, scene.n) : orderView(tools.order, ui.busy)}</div>`;
+  return html`<div class="pl-tools"><h4 class="sr">${W.title}</h4>${placesView(tools.places, scene, ui.busy)}${picturesView(tools.pictures, scene, ui.busy)}${pageLink(scene, ui.id)}${wordsView(tools.words, scene, ui.drafts?.[scene.id] ?? {}, ui.busy)}${asking ? outAskView(ui.ask, scene.n) : orderView(tools.order, ui.busy)}</div>`;
 }
