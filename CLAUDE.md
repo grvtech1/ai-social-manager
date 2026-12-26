@@ -18,18 +18,21 @@ GitHub repo `grvtech1/aipop-backup`) and `Documents/AI-PopUp-work/README.md`.
   `test/engine/sync-from-upstream.mjs`. Never edit the copy; fix the runner and re-sync.
 - **Riso engine** (repo `grvtech1/aipop-riso-engine`, in place at `AI-PopUp-work/reels/_riso`) makes the "AI andar se" series (Ep.2-10 filed as
   drafts by 1 Dec). Today the whole pipeline runs outside the app and files through the same import route; its state, draft ids and steps are in
-  `reels/_riso/docs/STATUS.md`. Bringing it into the app: `reels/_riso/docs/APP-INTEGRATION-PLAN.md`. Phase 1 here = `src/riso/` (episode
-  registry, read-only), `src/web/api-riso.js`, v2 page `public/v2/features/series/` (`#/series`, not in the menu), all behind setting
-  `risoReels.enabled` (off), with local-only paths `risoReels.workDir`, `.libDir`, `.pythonExe`, `.scratchDir` (set in `data/local-tools.json`). The app never runs the
-  riso render yet.
-- The work folder's code is in five small private repos (stage-engine, riso-engine, 3d-kit, reel-engine, tools), each re-attached after a restore (guide section 5).
-  Its content and data (one folder per reel, carousels, avatar data, notes) are in no repo, only the nightly backup (`grvtech1/aipop-backup`, Drive).
+  `reels/_riso/docs/STATUS.md`. In the app: `src/riso/` (timeline, stills, voice, render, file, each on his press), `src/web/api-riso.js`, v2 page
+  `public/v2/features/series/`, behind setting `risoReels.enabled`, with local-only paths `risoReels.workDir`, `.libDir`, `.pythonExe`, `.scratchDir`
+  (set in `data/local-tools.json`). The drawings come from an engine pack: change the engine in its own repo, then `sync.mjs --pack`.
+- **Effects engine** (zoom, whip, marker, page, stamp ... on his own footage): `src/footage-fx/` here is its home. The private repo
+  `grvtech1/aipop-effects-engine` (in place at `AI-PopUp-work/reels/_effects`) is a copy: after a change here run `npm run sync` and `npm run check` there.
+- The work folder's code is in seven small private repos (stage-engine, riso-engine, 3d-kit, reel-engine, effects-engine, tools, skills), each re-attached
+  after a restore (guide section 5). Its content and data (one folder per reel, carousels, avatar data, notes) are in no repo, only the nightly backup
+  (`grvtech1/aipop-backup`, Drive).
 - Windows user must be `Gaurav`: engine scripts and Claude's memory use `C:/Users/Gaurav/...` paths.
 
 ## Run and test
 - Start the app: `scripts\start.ps1`. Stop it: `scripts\stop.ps1`. The dashboard is at http://127.0.0.1:8787.
   - After changing app code, stop and start it again: the worker keeps running old code until then.
-- Run the tests: `npm test` (about 6 min). For a quick check, run single files with `node --test test/<name>.test.js`.
+- Run the tests of a change: `npm run test:affected`, or single files with `node --import ./test/env.mjs --test test/<name>.test.js`. The whole suite
+  (`npm test`, about 1,600 files) takes hours on the laptop: once before a release, with nothing else running.
 - Renders use the local laptop or a Kaggle T4 (free quota, see `docs/CLOUD.md`). Check the worker/queue state in the app (Operations) instead of assuming an earlier outage.
 - To try a render without touching real data, render a copy of the database with `ASM_DATA_DIR` pointing at a scratch folder.
 
@@ -39,9 +42,9 @@ Skills follow this section. Dated incidents and old settings are evidence in `kn
 ### Routes
 - **Camera route** (his real face and voice; his preference): skills `take-cleanup`, `screen-demo-prep`,
   `video-review`. Screen tutorials are this route with a screen recording.
-- **Full-AI reel:** his cloned voice (IndicF5 on free Kaggle, reference `ref_plus.wav` + the all-Devanagari
-  `ref_plus_dev.txt`) with drawn/animated visuals and no face.
-  - Skill `aipop-reel` (shared with Codex in `Documents\AI-PopUp-work\skills\aipop-reel`).
+- **Full-AI reel:** an AI voice with real footage, captured pages and drawn visuals, no face. The voice he accepted (20 Dec) is Sarvam
+  `shubh`, made outside the app while there is credit; else his own cloned voice (VoxCPM2). The app itself can use his clone on free Kaggle.
+  - Skill `aipop-reel` (shared with Codex in `Documents\AI-PopUp-work\skills\aipop-reel`); which skill for which job: `ROUTER.md` beside it.
   - The voice is never sped up or pitch-shifted.
 - **Avatar route: PARKED** (28 Oct). The HOM Stage 2 avatar was rejected, and the best engine costs ~$7–8 a video
   (₹0 rule). Use it only when he asks. Skill `ai-twin-video`. Reference-conditioned synthesis is not a "trained"
@@ -62,7 +65,7 @@ Skills follow this section. Dated incidents and old settings are evidence in `kn
   - Laptop limits: 16 GB RAM, Intel i5, no NVIDIA GPU. Ask before Docker.
     - One heavy job at a time (render, full test suite, big encode).
     - Renders fail with out-of-memory when the commit charge nears its ~23.8 GB limit, so close other apps first.
-    - Keep ≥ 10 GB free on C:.
+    - Under 3 GB free on C: the app starts no new video (`MIN_FREE_BYTES` in `src/ops/prune.js`); aim for 5 GB or more.
 - **No permission needed:** local inspection, relevant edits and mocked tests.
 - Never publish, and never upload his media to a new external service or a public dataset/notebook, without his yes in chat.
 
@@ -105,7 +108,10 @@ Skills follow this section. Dated incidents and old settings are evidence in `kn
 - **Progress words:** intake, authorization pending, queued, running, technical output, failed, needs-review, creator approved. Time estimates are ranges, not promises.
 
 ### Engineering scope
-- Real app code changes: tests (`npm test`).
+- New screens go into `public/v5/` only (`?ui=3`, the paper desk look he approved on 25 Dec): one folder per screen (`*.api.js`, `*.model.js` pure,
+  `*.view.js`, `*.route.js`, `*.actions.js`), words in `strings/`, look in `css/tokens.css` and `css/components.css`. `public/v2/` (`?ui=2`) and
+  `public/js/` are the older screens: repair them, add nothing.
+- Real app code changes: tests of the files you touch.
 - Media changes: media evidence (crops, continuous playback, the real source side by side).
 - For a bounded clip experiment, add no new test frameworks, Playwright installs, skeleton projects or multi-agent rewrites.
 
