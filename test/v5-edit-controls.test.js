@@ -5,7 +5,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mixOf, mixCommand, levelText, focusTarget, placeOf, placeCommand, soundOn, MIX_STEPS } from '../public/v5/features/edit/controls.model.js';
 import { soundView, placeView } from '../public/v5/features/edit/controls.view.js';
-import { foldView } from '../public/v5/features/edit/fold.view.js';
+import { captionStyle } from '../public/v5/features/edit/cap.model.js';
+import { captionSpot } from '../public/v5/features/edit/cap.sample.js';
+import { captionsPanel } from '../public/v5/features/edit/cap.view.js';
+import { soundPanel } from '../public/v5/features/edit/sound.view.js';
 import { screenState } from '../public/v5/features/edit/edit.data.js';
 import { MIX_RANGE } from '../src/media/mix-range.js';
 import { CAPTION_PLACES } from '../src/content/edit-controls.js';
@@ -91,12 +94,11 @@ test('placeView: Auto / Top / Middle / Bottom as pressed buttons, with the alway
   assert.doesNotMatch(html, /style=/);
 });
 
-test('the Captions and sound fold-out holds the captions look, the caption place and the sound controls, in that order (one fold-out, closed until he opens it)', () => {
-  const html = String(foldView({ captions: 'clean', place: 'top', mix: { voice: 2, music: 0, sfx: 0 }, sound: { music: true, sfx: true } }));
-  assert.ok(html.indexOf('data-cap="clean"') < html.indexOf('data-place="auto"'));
-  assert.ok(html.indexOf('data-place="auto"') < html.indexOf('data-mix="voice-down"'));
-  assert.match(html, /^<details class="efold"(?![^>]*\sopen)/);
-  assert.doesNotMatch(html, /hidden/);
+test('the Sound panel holds the three levels, the Captions panel the caption place', () => {
+  assert.match(String(soundPanel({ mix: { voice: 2, music: 0, sfx: 0 }, on: { music: true, sfx: true } })), /data-mix="voice-down"[\s\S]*data-mix="music-up"[\s\S]*data-mix="sfx-up"/);
+  const captions = String(captionsPanel({ look: captionStyle({}, SETTINGS), place: 'top', rows: [], sample: { words: [{ text: 'Do' }, { text: 'more' }], spot: captionSpot({}, SETTINGS) } }));
+  assert.match(captions, /data-place="top" aria-pressed="true"/);
+  assert.doesNotMatch(captions, /data-mix/);
 });
 
 test('screenState carries the mix, the caption place and which sounds this video has', () => {

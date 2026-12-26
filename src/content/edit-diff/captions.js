@@ -98,7 +98,25 @@ function cueListItems(before, after) {
   return [...changed, ...gone, ...fresh].sort((a, b) => a.cueIndex - b.cueIndex);
 }
 
-export const diffCaptionsText = (before, after, ctx) => [...overrideItems(before, after, ctx), ...cueListItems(before, after)];
+/** The sentences that show other words than he says, or no caption (editSettings.captions.lines, ../caption-lines.js). */
+function lineItems(before, after) {
+  const entries = (pkg) => new Map((pkg.editSettings?.captions?.lines ?? []).map((e) => [e.lineId, e]));
+  const [was, now] = [entries(before), entries(after)];
+  return [...new Set([...was.keys(), ...now.keys()])].flatMap((lineId) => {
+    const [old, next] = [was.get(lineId), now.get(lineId)];
+    if (sameValue(old, next)) return [];
+    const said = (next ?? old).from ?? (next ?? old).was;
+    const shown = (e) => (e?.hide ? null : { text: e?.text ?? said });
+    const [a, b] = [shown(old), shown(next)];
+    const sceneId = (after.takePlan?.lines ?? []).find((l) => l.id === lineId)?.sceneId ?? null;
+    return [makeItem({
+      id: `captions:line:${lineId}`, kind: 'captions_text', labelKey: 'diff.captions.text', command: 'caption.line', sceneId, before: a, after: b,
+      words: a && b ? diffWords(a.text, b.text) : [], checkAgainstVoice: Boolean(next?.text && !next.hide), at: sceneId ? { type: 'scene', sceneId } : { type: 'whole' },
+    })];
+  });
+}
+
+export const diffCaptionsText = (before, after, ctx) => [...overrideItems(before, after, ctx), ...cueListItems(before, after), ...lineItems(before, after)];
 
 export function diffCaptionsStyle(before, after) {
   const was = before.editSettings?.captions ?? {};

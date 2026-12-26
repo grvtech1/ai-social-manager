@@ -74,7 +74,7 @@ test('Undo while a Retry is sending does not say the change was not saved when i
   assert.doesNotMatch(p.shown('#e-head'), /not saved/i);
 });
 
-test('Space on a menu title (More, Captions and sound) is for that title, not for the player', async (t) => {
+test('Space on a menu title (More) is for that title, not for the player', async (t) => {
   const p = await open(t);
   assert.equal(await p.key(' ', { on: 'summary' }), false, 'the page left Space to the focused title');
   assert.equal(await p.key(' ', { on: 'button' }), false);
@@ -136,10 +136,11 @@ test('pressing Clean up in the More menu puts the menu away', async (t) => {
 });
 
 test('a menu he just opened stays open when the page is drawn before its toggle event has arrived', async (t) => {
-  const p = await open(t);
-  p.node('.efold').open = true; // opened on the page; the `toggle` event comes a moment later
-  await p.click(word(3)); // a cut draws the side again
-  assert.match(p.shown('#e-fold'), /<details class="efold" open/);
+  const pkg = baseProject().package;
+  const p = await open(t, { pkg: { ...pkg, generation: { ...pkg.generation, provider: 'recording' } } });
+  p.node('.emore').open = true; // opened on the page; the `toggle` event comes a moment later
+  await p.click(word(3)); // a cut draws the head again
+  assert.match(p.shown('#e-head'), /<details class="emore" open/);
 });
 
 test('the Reset question names no number: cuts in his saved video stay after a Reset, so a count could be wrong', async (t) => {

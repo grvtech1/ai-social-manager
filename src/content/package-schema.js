@@ -25,6 +25,10 @@ const endsAfterStart = [c => c.end > c.start, 'A caption must end after it start
 export const captionCueInput = z.object(cueShape).strict().refine(...endsAfterStart);
 const captionCue = z.object({ ...cueShape, anchor: captionAnchorSchema.optional() }).strict().refine(...endsAfterStart);
 
+// What one sentence shows on screen instead of the script's words, or no caption at all (src/content/caption-lines.js).
+const captionLineSchema = z.object({ lineId: text(60), was: text(400), from: text(400).optional(), text: text(400).optional(), hide: z.literal(true).optional() }).strict()
+  .refine(l => l.hide || (l.text && l.from), 'A caption change names its new words, or hides the caption');
+
 // An effect on his footage over a run of his words (src/content/edit-effects.js). The data layer knows no effect: `params`
 // is the effect's own small plain object, read by the engine (src/footage-fx/registry.js), so an effect of a newer app, or one
 // this app does not know, still opens.
@@ -531,6 +535,7 @@ export const packageSchema = z.object({
       kinetic: z.object({ variant: z.enum(['word', 'phrase']) }).strict().optional(),
       position: z.object({x:z.number().min(0).max(1),y:z.number().min(0).max(1),scale:z.number().min(0.5).max(1.5)}).strict().optional(),
       cues: z.array(captionCue).max(2000).optional(),
+      lines: z.array(captionLineSchema).min(1).max(200).optional(),
     }).strict().optional(),
     music: z.object({ enabled: z.boolean().optional(), assetId: z.string().max(60).nullable().optional(), volumeDb: z.number().min(-60).max(0).optional(), fadeIn: z.number().min(0).max(10).optional(), fadeOut: z.number().min(0).max(10).optional(), mute: z.boolean().optional() }).strict().optional(),
     sfx: z.object({ enabled: z.boolean().optional(), volumeDb: z.number().min(-60).max(0).optional(), fadeIn: z.number().min(0).max(10).optional(), fadeOut: z.number().min(0).max(10).optional(), mute: z.boolean().optional() }).strict().optional(),

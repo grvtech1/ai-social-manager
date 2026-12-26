@@ -1,0 +1,97 @@
+/* Captions and sound on the Edit screen: two paper slips under the player, the "On screen" row of a sentence with its pencil slip, small prints of the
+   looks, and the caption over the player. The panel itself is the sheet of the effects (effects.css .fxp). */
+@font-face { font-family: Caption; font-weight: 800; font-display: swap; src: url('/fonts/Inter_800ExtraBold.ttf') format('truetype'); } /* the letters of the captions in the video */
+
+/* ---- the two slips under the player ---- */
+.cs-slips { display: grid; gap: 8px; }
+.cs-slip { display: grid; gap: 1px; align-content: start; width: 100%; min-height: var(--ctl-main); padding: 7px 12px 8px; text-align: left; border: 1.5px solid var(--ink); border-radius: var(--r); background: var(--cream); box-shadow: var(--sh-flat); }
+.cs-slip:nth-child(even) { transform: rotate(.4deg); }
+.cs-slip:hover { background: var(--card); }
+.cs-slip[aria-expanded="true"] { background: var(--yellow); }
+.cs-slip b { font-weight: 900; }
+.cs-slip span { font-size: var(--fs-help); color: var(--ink2); overflow-wrap: anywhere; }
+/* the look he kept, offered: a note taped on, not one more panel */
+.cs-offer { position: relative; grid-column: 1 / -1; margin-top: 8px; border-color: transparent; background: var(--card); transform: rotate(-.5deg); }
+.cs-offer:hover { background: var(--cream); }
+.cs-offer::before { content: ''; position: absolute; left: calc(50% - 32px); top: -10px; width: 64px; height: 18px; background: rgba(236, 219, 150, .82); box-shadow: 0 1px 2px rgba(60, 42, 14, .25); transform: rotate(-2deg); pointer-events: none; }
+
+/* ---- in his words ---- */
+.capslip { position: relative; display: inline-flex; align-items: center; gap: 4px; max-width: 100%; margin-left: 4px; padding: 1px 7px; border: 0; border-bottom: 1.5px solid var(--ink); border-radius: var(--r) var(--r) 0 0; background: var(--cream); font-size: var(--fs-help); font-weight: 700; line-height: 1.5; color: var(--ink); vertical-align: 1px; }
+.capslip::after { content: ''; position: absolute; inset: -8px 0; }
+.capslip:hover { background: var(--card); }
+.capslip.is-check { background: var(--warn-bg); color: var(--warn-strong); }
+.capslip.is-hide { color: var(--ink2); }
+.cap-pencil { flex: none; width: 13px; height: 13px; }
+
+/* ---- the first row of a sentence's dock ---- */
+.capline { display: grid; grid-template-columns: 132px minmax(0, 1fr) auto; gap: 2px 12px; align-items: center; }
+.capline p { margin: 0; }
+.capline textarea { width: 100%; min-width: 0; min-height: var(--ctl); padding: 7px 10px; border: 1.5px solid var(--ctl-line); border-radius: var(--r-ctl); background: var(--card); font: inherit; font-size: var(--fs-body); line-height: 1.45; color: var(--ink); resize: none; field-sizing: content; }
+.cap-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: var(--ctl-main); } /* the row keeps its height when Save comes and goes */
+.cap-help { font-size: var(--fs-help); color: var(--muted); }
+.capline .cap-help { grid-column: 2 / -1; }
+.cap-help.warn { color: var(--red); font-weight: 700; }
+
+/* ---- the caption over the player ---- */
+.capst { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 1; pointer-events: none; }
+.capst-cue { pointer-events: all; pointer-events: bounding-box; cursor: pointer; } /* the gap between its two lines is the caption too */
+.capst text, .cap-print text { font-kerning: none; } /* the video sets letter after letter */
+.capst-say { margin: 4px 0 0; font-size: var(--fs-min); color: var(--ink2); }
+.capst-say:empty { display: none; }
+
+/* ---- the Captions panel ---- */
+#e-cs:empty { display: none; }
+/* the title and Close stay at the top (under the tape) while the panel scrolls; the line under them comes with the first scroll */
+.cs-panel { isolation: isolate; container-type: scroll-state; scroll-padding-top: 68px; }
+.cs-panel > .fxp-head { position: sticky; z-index: 2; top: -14px; margin: -14px -14px -8px; padding: 14px 14px 8px; border-bottom: 1px solid transparent; background: var(--card); }
+@container scroll-state(scrollable: top) { .cs-panel > .fxp-head { border-bottom-color: var(--ink); } }
+.cs-panel .caps, .cs-panel .emix { margin-top: 0; }
+.cs-panel .caps { display: grid; gap: 5px; }
+.cs-panel :is(.fxp-ops, .fxp-c) + .fxp-help { margin-top: 5px; }
+.cs-panel .caps p, .cs-panel .emix > p:first-child { color: var(--ink); font-weight: 900; }
+.cs-panel .emix > p:first-child { padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+.cs-panel .caps .seg { flex-wrap: wrap; gap: 0; padding: 0; background: none; } /* the same paper buttons as Size above it */
+.cs-panel .caps .seg button { flex: none; padding: 0 12px; margin-right: -1.5px; border: 1.5px solid var(--ink); border-radius: 0; background: var(--card); font-size: inherit; color: var(--ink); }
+.cs-panel .caps .seg button[aria-pressed="true"] { background: var(--yellow); box-shadow: none; }
+.cs-panel .caps .enote { color: var(--muted); font-weight: 400; }
+.cap-looks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 12px; }
+.cap-look { display: grid; gap: 4px; padding: 0; text-align: left; }
+.cap-print { display: block; width: 100%; height: auto; padding: 3px; background: #fff; box-shadow: var(--sh-flat); transition: transform .16s var(--ease); }
+.cap-look:hover .cap-print { transform: rotate(-1.2deg); }
+.cap-look .nm { justify-self: start; padding: 0 6px; font-size: var(--fs-help); font-weight: 700; line-height: 1.7; }
+.cap-look[aria-pressed="true"] .nm { background: var(--yellow); font-weight: 900; }
+.cap-look[aria-pressed="true"] .cap-print { outline: 2.5px solid var(--ink); }
+.cap-list { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.cap-list li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 2px 8px; border-bottom: 1px solid var(--line); }
+.cap-go { flex: 1; min-width: 0; min-height: var(--ctl); padding: 4px 0; text-align: left; overflow-wrap: anywhere; }
+.cap-go:hover { text-decoration: underline; }
+.cap-check { padding: 0 6px; background: var(--warn-bg); color: var(--warn-strong); font-size: var(--fs-help); }
+
+@media (max-width: 1100px) {
+  #e-fold { order: 1; }
+  .cs-slips { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .cap-looks { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 640px) {
+  .cap-looks { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .capline { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+  .capline .cap-help { grid-column: auto; }
+}
+@media (prefers-reduced-motion: reduce) { .cap-print { transition: none; } .cap-look:hover .cap-print { transform: none; } }
+
+/* ---- the Sound panel: his tunes are lines on one sheet of paper ---- */
+.snd-list { display: grid; margin: 0; padding: 0; list-style: none; }
+.snd { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: var(--ctl-main); border-bottom: 1px solid var(--line); }
+.snd .btn { flex: none; }
+.snd-hear { display: flex; flex: 1; align-items: center; gap: 10px; min-width: 0; min-height: var(--ctl); padding: 4px 6px; text-align: left; border-radius: var(--r); }
+.snd-hear:hover:where(:not([disabled])) { background: var(--cream); }
+.snd-hear[aria-pressed="true"] { background: var(--yellow); }
+.snd-hear[disabled] { cursor: not-allowed; }
+.snd-hear .i { flex: none; }
+.snd-hear span { display: grid; min-width: 0; }
+.snd-hear b { overflow-wrap: anywhere; line-height: 1.3; }
+.snd-hear small { font-size: var(--fs-help); color: var(--muted); }
+.snd-hear[aria-pressed="true"] small { color: var(--ink2); }
+.snd-none { padding: 4px 6px 4px 30px; }
+.snd-now { flex: none; padding: 1px 7px; border: 1.5px solid var(--red); border-radius: var(--r); color: var(--red); font-size: var(--fs-help); font-weight: 700; transform: rotate(-1.5deg); }
+.cs-more > * + * { margin-top: 10px; }

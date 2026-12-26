@@ -103,21 +103,66 @@ function timeLine(text, line, heard) {
 }
 
 /**
+ * When each word a sentence shows is said, as the captions of the video have it: [[start, end]] on the clock of `heard` (the
+ * words he says in that sentence); null when that is simply one heard word after the other.
+ */
+export function shownTimes(text, heard) {
+  if (!heard.length) return null;
+  const times = timeLine(text, { start: heard[0].start, end: heard.at(-1).end }, heard);
+  const asHeard = times.length === heard.length && times.every((w, i) => w.start === r3(heard[i].start) && w.end === r3(heard[i].end));
+  return asHeard ? null : times.map((w) => [w.start, w.end]);
+}
+
+/**
  * Per point (in the script's order): the shown words of its kept lines, timed — [{ text, start, end }], or null for
  * a point with no kept line. scenes: [{ id, narration }]; lines: where each kept line landed in the joined clip
  * ([{ id ('scene:k'), sceneId, start, end }]); words: the joined clip's heard words ([{ text, start, end }]).
  */
 export function heardCaptionWords({ scenes, lines, words }) {
+  return timedLines({ scenes, lines, words }).map((point) => point && point.flatMap((l) => l.words));
+}
+
+/**
+ * The same for the captions alone, where he changed what a sentence shows (a line's `caption`: { hide } or { text, unsaid },
+ * src/content/caption-lines.js): per point { words, changed: [{ start, end, words }] }, or null.
+ */
+export function onScreenWords({ scenes, lines, words }) {
+  return timedLines({ scenes, lines, words, onScreen: true }).map((point) => point && { words: point.flatMap((l) => l.words), changed: point.filter((l) => l.changed) });
+}
+
+/** What the captions show of words timed another way (what he was heard saying): the sentences he changed are put in their stretch. */
+export const withChanged = (words, changed = []) => (changed.length
+  ? [...words.filter((w) => !changed.some((c) => (w.start + w.end) / 2 >= c.start && (w.start + w.end) / 2 < c.end)), ...changed.flatMap((c) => c.words)].sort((a, b) => a.start - b.start)
+  : words);
+
+const hiddenIn = (changed = []) => changed.filter((c) => !c.words.length);
+
+/** The words before, between and after the sentences whose caption he hid, piece by piece: no caption may hold words of two pieces. */
+export function besideHidden(words, changed) {
+  const hidden = hiddenIn(changed);
+  return Object.values(Object.groupBy(words, (w) => hidden.filter((c) => c.end <= (w.start + w.end) / 2).length));
+}
+
+/** A caption stays up until the next one comes, but not into a sentence whose caption he hid: there it goes when that sentence starts. */
+export function quietIn(cues, changed) {
+  const hidden = hiddenIn(changed);
+  if (!hidden.length) return cues;
+  return cues.map((cue) => ({ ...cue, end: Math.min(cue.end, ...hidden.filter((c) => c.start > cue.start).map((c) => c.start)) }));
+}
+
+function timedLines({ scenes, lines, words, onScreen = false }) {
   return scenes.map((scene) => {
     const said = sentences(scene.narration);
     const kept = lines.filter((l) => l.sceneId === scene.id);
     if (!kept.length) return null;
     return kept.flatMap((l) => {
       const k = Number(String(l.id).split(':').pop()) - 1;
-      const text = said[k];
+      const caption = onScreen ? l.caption : null;
+      const text = caption?.text ?? said[k];
       if (!text) return [];
       const heard = words.filter((w) => w.start >= l.start - 0.05 && w.start <= l.end + 0.05);
-      return timeLine(text, l, heard);
+      const shown = caption?.hide ? [] : timeLine(text, caption ? { ...l, unsaid: caption.unsaid } : l, heard);
+      return [{ start: l.start, end: l.end, words: shown, changed: Boolean(caption) }];
     });
   });
 }

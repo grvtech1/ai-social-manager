@@ -24,6 +24,8 @@ import { BEAT_FPS, beatBottom, beatFrames, depthTitle, placeBeats, sceneBeats, s
 import { faceExtentForCue, silhouette } from './silhouette.js';
 import { withEditSettings, editedCaptionCues } from './edit-settings.js';
 import { projectedCaptionPackage } from '../content/caption-anchor-context.js';
+import { captionsUnplaced } from '../content/caption-lines.js';
+import { besideHidden, quietIn, withChanged } from '../edit/captions.js';
 import { hitSound, audioMixGraph, bedGain, LIMITER, placeSounds, VOICE_STEREO, voiceLift } from './audio-mix.js';
 import { shotPlay, shotSoundKey, stemSounds, storedFingerprint } from './shot-stem.js';
 import { cutSlot, pictureSlots } from './frame-cuts.js';
@@ -170,6 +172,8 @@ export function renderSettings(settings, narrationAsset, pkg = null, transcript 
     ...(fixes.frameCuts ? { frameCuts: 1 } : {}),
     // And for a video with a number that used to count up through wrong ones ("1 mahine" on the way to "2 mahine", beats.js).
     ...(fixes.pops ? { popUps: 1 } : {}),
+    // And for a video whose spoken word is underlined: earlier renders cut the underline between the letters (captions.js buildAss).
+    ...(p.captions.highlightStyle === 'underline' ? { underline: 1 } : {}),
     ...(p.captions.faceTrack ? { captionFaceTrack: true } : {}),
     ...(p.captions.alignedTimes ? { captionAlignedTimes: true } : {}),
     // Only present when off, so existing renders keep their fingerprints.
@@ -630,11 +634,13 @@ async function buildAudio({ db, secrets, settings, pkg, dir, contentId, jobId, n
     const joined = joinedFrom?.engine === 'lines' && Array.isArray(joinedFrom.lines) && saved ? joinedCaptionWords({ db, pkg, joinedFrom, words: saved.words }) : null;
     let cutLines = null; // the clip's lines when he cut words in them: no pop-up shows one either
     let everyWord = null; // then also every script word in its place, for what counts the narration's words
+    let onScreen = null; // what the captions show where he changed a sentence's caption (nothing else reads it)
     if (joined?.words.every(Boolean)) {
       scriptWords = joined.words;
       sentenceTiming = 'heard';
       cutLines = joined.cut ? joined.lines : null;
       everyWord = joined.everyWord;
+      onScreen = joined.onScreen;
     } else if (timing.method !== 'whisper_aligned') {
       try {
         let sceneMarkers = origMarkers;
@@ -660,7 +666,7 @@ async function buildAudio({ db, secrets, settings, pkg, dir, contentId, jobId, n
     const provider = clipVoice ? mode : 'upload';
     const voiceLabel = clipVoice ? `Your voice (${mode === 'avatar' ? 'AI avatar clip' : 'camera recording'}: ${source.original_name})` : `Your recorded narration: ${source.original_name}`;
     log(`using ${clipVoice ? `the ${mode} clip's audio` : 'your narration'} (${total.toFixed(1)}s), timing: ${timing.method}${sentenceTiming ? ', sentence timing: pauses' : ''}`);
-    return { mode: 'upload', speech: timing.durations, durations: timing.durations, words: timing.words, timing: { ...timing, scriptWords, sentenceTiming, transcriptProvenance: saved?.provenance ?? null, ...(cutLines ? { cutLines, everyWord } : {}) }, tightened, cutTimes, cleanup, recording, files: null, singleFile: wav, presenterFile, provider, voiceLabel, costUsd: 0 };
+    return { mode: 'upload', speech: timing.durations, durations: timing.durations, words: timing.words, timing: { ...timing, scriptWords, sentenceTiming, transcriptProvenance: saved?.provenance ?? null, ...(cutLines ? { cutLines, everyWord } : {}), ...(onScreen ? { onScreen } : {}) }, tightened, cutTimes, cleanup, recording, files: null, singleFile: wav, presenterFile, provider, voiceLabel, costUsd: 0 };
   }
   const tts = await synthesiseScenes({ scenes: pkg.scenes, dir, settings, db, secrets, jobId, contentId, pkg, isRange }); // [slice1-range]
   if(tts.continuousFile){
@@ -1864,29 +1870,34 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
     if (heardCaptions) log('captions: the words of your script, each timed by what you were heard saying (joined line by line)');
     else if (wantSpoken && !transcriptFits) log(`captions: your script text (${pkg.language === 'en' ? 'transcript not in Latin letters' : `${pkg.language} speech is not transcribed in Roman letters`})`);
     const spoken = wantSpoken && transcriptFits ? audio.timing.spoken.map(expandWords) : null;
+    const onScreen = audio.timing?.onScreen ?? null; // his own caption words (caption-lines.js): the captions alone
+    const captionSpoken = spoken && onScreen ? spoken.map((ws, i) => withChanged(ws, onScreen[i].changed)) : spoken;
+    const captionScript = onScreen ? onScreen.map((point) => point.words) : audio.timing?.scriptWords;
+    const pieces = (ws, i) => besideHidden(ws, onScreen?.[i]?.changed); // no caption runs from before a hidden sentence to after it
     // Split points of a face-first video: one line on the seam, like a split video.
     const seamSettings = mixed ? { ...settings, production: { ...settings.production, captions: { ...settings.production.captions, maxLines: splitF.captionMaxLines } } } : null;
     const fitsSeam = mixed ? lineFitter(seamSettings, splitF) : null;
     let cues = timings.flatMap((sc, i) => {
       const onSeam = mixed && perScene[i] === 'split';
       const fit = onSeam ? { maxLines: splitF.captionMaxLines, fitsLine: fitsSeam } : { maxLines: c.maxLines, fitsLine };
+      const chunksOf = (text) => chunkNarration(text, { maxWords: c.maxWordsPerChunk, maxCharsPerLine: c.maxCharsPerLine, ...fit });
+      const chunksIn = (ws) => pieces(ws, i).flatMap((part) => chunksOf(part.map((w) => w.text).join(' ')));
       // A caption too short to read joins a neighbour of its point, when the two fit together.
       const fitsCue = onSeam ? cueFitter(seamSettings, splitF, splitF.captionMaxLines) : cueFitter(capSettings, capFrame, c.maxLines);
-      const at = (list) => mergeShortCues(onSeam ? list.map((q) => ({ ...q, marginV: 1920 - splitF.captionBottom })) : list, { fits: fitsCue });
-      if (spoken) {
-        const said = spoken[i];
+      const at = (all) => { const list = quietIn(all, onScreen?.[i]?.changed); return mergeShortCues(onSeam ? list.map((q) => ({ ...q, marginV: 1920 - splitF.captionBottom })) : list, { fits: fitsCue }); };
+      if (captionSpoken) {
+        const said = captionSpoken[i];
         if (!said.length) return [];
-        const chunks = chunkNarration(said.map((w) => w.text).join(' '), { maxWords: c.maxWordsPerChunk, maxCharsPerLine: c.maxCharsPerLine, ...fit });
-        return at(wordTimedCues(chunks, said, sc.end));
+        return at(wordTimedCues(chunksIn(said), said, sc.end));
       }
       // Use pause-anchored word times (own recording, not whisper-aligned) when available; joined line by line, the
       // words of the lines he kept (a line he left out is not captioned).
-      const sw = audio.timing?.scriptWords?.[i];
-      const chunks = chunkNarration(heardCaptions && sw ? sw.map((w) => w.text).join(' ') : sc.narration, { maxWords: c.maxWordsPerChunk, maxCharsPerLine: c.maxCharsPerLine, ...fit });
+      const sw = captionScript?.[i];
+      const chunks = heardCaptions && sw ? chunksIn(sw) : chunksOf(sc.narration);
       if (sw) return at(wordTimedCues(chunks, sw, sc.end));
       return at(audio.words?.[i]?.length ? wordTimedCues(chunks, audio.words[i], sc.end) : timeChunks(chunks, sc.start, sc.speech));
     });
-    const overrideIssues = [];
+    const overrideIssues = captionsUnplaced(pkg, audio.timing) ? [{ text: 'Your own caption words', reason: 'the captions you changed could not be placed on this video, so it shows the words of the script', severity: 'warn' }] : [];
     const projected = projectedCaptionPackage(pkg, presenterAsset, total, { log, preview: preview || isRange }); // hand-made captions on the clip rendered; a caption it cannot place stops an export
     overrideIssues.push(...projected.issues);
     cues = editedCaptionCues(cues,projected.pkg,total,overrideIssues).map((cue) => {
@@ -1948,7 +1959,7 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
     }
     fs.writeFileSync(path.join(dir, 'captions.ass'), ass, 'utf8');
     // SRT/VTT: sentence-level cues on the same clock as the burned-in captions.
-    const exportCues = pkg.editSettings?.captions?.cues ? cues : spoken ? spokenSentenceCues(spoken) : timings.flatMap((sc, i) => (audio.timing?.scriptWords?.[i] ? spokenSentenceCues([audio.timing.scriptWords[i]]) : sentenceCues([sc])));
+    const exportCues = pkg.editSettings?.captions?.cues ? cues : captionSpoken ? spokenSentenceCues(captionSpoken.flatMap(pieces)) : timings.flatMap((sc, i) => (captionScript?.[i] ? spokenSentenceCues(pieces(captionScript[i], i)) : sentenceCues([sc])));
     fs.writeFileSync(path.join(dir, 'captions.srt'), toSrt(exportCues), 'utf8');
     fs.writeFileSync(path.join(dir, 'captions.vtt'), toVtt(exportCues), 'utf8');
 

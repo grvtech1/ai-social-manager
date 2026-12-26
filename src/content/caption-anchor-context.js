@@ -12,6 +12,7 @@ import { editorSource } from './editor-source.js';
 import { currentVersion } from './store.js';
 import { anchorSaved, cuesOf, hasUnanchoredCues, reviewSentence } from './caption-follow.js';
 import { WHERE_VOICE_TIMING } from './caption-reset-hint.js';
+import { captionLinesOf } from './caption-words.js';
 
 const LINES_ENGINE = 'lines';
 const MIN_SECONDS = 0.05;
@@ -143,9 +144,15 @@ export function projectedCaptionPackage(pkg, asset, total, { log = () => {}, pre
   return { pkg: { ...pkg, editSettings: { ...pkg.editSettings, captions: { ...pkg.editSettings.captions, cues: fitted } } }, issues };
 }
 
-/** An editor route's answer for a screen: a draft, or an answer that holds one (`{ draft, ... }`), with the shown caption list. Anything else as it is. */
+/** The draft with what each of its sentences shows on screen (`captionLines`), for a video joined sentence by sentence. */
+function withCaptionLines(db, draft) {
+  const captionLines = captionLinesOf(db, draft.project.package);
+  return captionLines ? { ...draft, captionLines } : draft;
+}
+
+/** An editor route's answer for a screen: a draft, or an answer that holds one (`{ draft, ... }`), with the shown caption list and lines. Anything else as it is. */
 export function forScreen(db, contentId, answer) {
-  if (answer?.project?.package) return withShownCaptions(db, contentId, answer);
-  if (answer?.draft?.project?.package) return { ...answer, draft: withShownCaptions(db, contentId, answer.draft) };
+  if (answer?.project?.package) return withCaptionLines(db, withShownCaptions(db, contentId, answer));
+  if (answer?.draft?.project?.package) return { ...answer, draft: withCaptionLines(db, withShownCaptions(db, contentId, answer.draft)) };
   return answer;
 }

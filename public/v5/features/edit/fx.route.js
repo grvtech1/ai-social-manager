@@ -30,7 +30,7 @@ const FIRST_CONTROL = Object.freeze({ adjust: '[data-fx-do="play"]', choose: '[d
 /** A selector that finds the same control again after the panel is drawn anew. */
 const keyOf = (el) => (el.tagName === 'SUMMARY' || el.tagName === 'H2' ? el.tagName.toLowerCase() : [...el.attributes].filter((a) => a.name.startsWith('data-')).map((a) => `[${a.name}="${a.value}"]`).join(''));
 
-export function createEffects({ root, api, state, send, onNotes = () => {}, signal, win = globalThis, load }) {
+export function createEffects({ root, api, state, send, onNotes = () => {}, onOpen = () => {}, signal, win = globalThis, load }) {
   const $ = (sel) => root.querySelector(sel);
   let ui = CLOSED;
   let local = {}; // values he is moving, not yet answered by the server
@@ -228,6 +228,7 @@ export function createEffects({ root, api, state, send, onNotes = () => {}, sign
   }
 
   function open(patch, keyboard) {
+    onOpen(); // one panel at a time
     throttle.flush();
     live.stopLoop();
     ui = { ...CLOSED, takeId: state().doc.takeId, ...patch };
@@ -520,6 +521,8 @@ export function createEffects({ root, api, state, send, onNotes = () => {}, sign
 
   return Object.freeze({
     draw, click, key, openRange, openLine, notes,
+    /** Another panel opens: this one goes away, and the focus stays where he pressed. */
+    close: () => { if (ui.mode) close({ focus: false }); },
     flush: () => throttle.flush(),
     unsaved: () => throttle.pending(),
     /** He pressed Play, or sought: the player is his again. */

@@ -3,54 +3,54 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { STRINGS } from '../public/v5/strings/en.js';
-import { foldLine } from '../public/v5/features/edit/controls.model.js';
-import { foldView } from '../public/v5/features/edit/fold.view.js';
-import { previewView, sideView, previewMetaView } from '../public/v5/features/edit/preview.view.js';
+import { captionStyle } from '../public/v5/features/edit/cap.model.js';
+import { captionsLine } from '../public/v5/features/edit/cap.view.js';
+import { soundLine } from '../public/v5/features/edit/sound.model.js';
+import { slipsView } from '../public/v5/features/edit/capsound.route.js';
+import { previewView, sideView, previewMetaView, vzoomParts } from '../public/v5/features/edit/preview.view.js';
+import { SPRITE } from '../public/v5/ui/icons.js';
 import { editSkeleton } from '../public/v5/features/edit/edit.view.js';
 
 const E = STRINGS.edit;
 const MIX0 = { voice: 0, music: 0, sfx: 0 };
 const noStyle = (out) => assert.doesNotMatch(out, /\sstyle\s*=/);
 
-test('foldLine: the current captions, place and sound in one line', () => {
-  assert.equal(foldLine({ captions: 'clean', place: 'auto', mix: MIX0 }), 'Captions: Clean, auto place. Sound: as made.');
-  assert.equal(foldLine({ captions: 'bold', place: 'top', mix: MIX0 }), 'Captions: Bold yellow, top. Sound: as made.');
-  assert.equal(foldLine({ captions: 'clean', place: '', mix: MIX0 }), 'Captions: Clean. Sound: as made.', 'a position he set elsewhere: no place named');
-  assert.equal(foldLine({ captions: 'clean', place: 'auto', mix: { voice: 2, music: -6, sfx: 0 } }), 'Captions: Clean, auto place. Sound: your voice 1 step louder, music 2 steps quieter.');
-});
-
-test('foldView: one closed fold-out, "Captions and sound", with the line in its summary and every control inside it', () => {
-  const out = String(foldView({ captions: 'clean', place: 'auto', mix: MIX0, sound: { music: false, sfx: true } }));
-  assert.match(out, /^<details class="efold"(?![^>]*\sopen)[^>]*>\s*<summary>/);
-  assert.match(out, /<summary>[\s\S]*Captions and sound[\s\S]*Captions: Clean, auto place\. Sound: as made\.[\s\S]*<\/summary>/);
-  for (const part of ['data-cap="clean"', 'data-cap="bold"', 'data-place="auto"', 'data-place="bottom"', 'data-mix="voice-down"', 'data-mix="sfx-up"']) assert.ok(out.includes(part), part);
-  assert.match(String(foldView({ captions: 'clean', place: 'auto', mix: MIX0, sound: { music: false, sfx: true }, open: true })), /<details class="efold" open/);
+test('the two slips say in one line what is set now, and hold no control: a press opens their panel', () => {
+  const look = (editSettings, place = 'auto') => captionsLine(captionStyle({ editSettings }, {}), place);
+  assert.equal(look({ captions: { highlightStyle: 'none' } }), 'Clean, auto place');
+  assert.equal(look({ captions: { highlightStyle: 'highlighter', fontSize: 91 } }, 'top'), 'Bold yellow, top, big');
+  assert.equal(look({ captions: { highlightStyle: 'none' } }, ''), 'Clean', 'a position he set elsewhere: no place named');
+  assert.equal(soundLine({ on: { music: false }, mix: MIX0 }), 'No music');
+  assert.equal(soundLine({ on: { music: true }, tune: 'Rain', mix: { voice: 2, music: -6, sfx: 0 } }), 'Rain, your voice 1 step louder, music 2 steps quieter');
+  const out = String(slipsView({ captions: 'Clean, auto place', sound: 'No music' }));
+  assert.deepEqual([...out.matchAll(/data-cs="([^"]+)" aria-expanded="(\w+)"/g)].map((m) => [m[1], m[2]]), [['open:captions', 'false'], ['open:sound', 'false']]);
+  assert.match(String(slipsView({ open: 'sound' })), /data-cs="open:sound" aria-expanded="true"/);
+  assert.doesNotMatch(out, /data-cap=|data-place|data-mix/);
   noStyle(out);
 });
 
-test('previewView is the player only (the video and its play bar); the chips, Preview this section and the fold-out are in sideView', () => {
+test('previewView is the player only (the video and its play bar); the chips and Preview this section are in sideView', () => {
   const out = String(previewView({ url: '/files/uploads/a.mp4', chips: { ready: 'x', fixes: [] }, captions: 'clean' }));
   assert.match(out, /<video[^>]*id="e-video"/);
   assert.match(out, /id="e-vplay"/);
   for (const gone of ['e-winbtn', 'e-pmeta', 'data-cap', 'data-place', 'data-mix', 'Captions and sound']) assert.ok(!out.includes(gone), `${gone} is not in the player`);
-  const side = String(sideView({ length: '0:32 → 0:25', chips: { ready: 'Instagram ready', fixes: [] }, captions: 'clean', place: 'auto', mix: MIX0, sound: { music: false, sfx: true } }));
+  const side = String(sideView({ length: '0:32 → 0:25', chips: { ready: 'Instagram ready', fixes: [] } }));
   const at = (s) => side.indexOf(s);
-  assert.ok(at('id="e-pmeta"') >= 0 && at('id="e-winbtn"') > at('id="e-pmeta"') && at('id="e-fold"') > at('id="e-winbtn"'), 'chips, then Preview this section, then the fold-out');
+  assert.ok(at('id="e-pmeta"') >= 0 && at('id="e-winbtn"') > at('id="e-pmeta"'), 'chips, then Preview this section');
   assert.match(side, /0:32 → 0:25/);
   assert.match(side, /Instagram ready/);
   noStyle(out + side);
 });
 
-test('the frame: top, head, bands, then the player, the transcript box and the side, in that order; no insert panel and no separate sentence tools above the words', () => {
+test('the frame: top, head, bands, then the player, the Captions and Sound slips, the side and the transcript box, in that order; no insert panel and no separate sentence tools above the words', () => {
   const out = editSkeleton();
-  const order = ['id="e-top"', 'id="e-head"', 'id="e-bands"', 'id="e-left"', 'id="e-preview"', 'id="e-side"', 'id="e-doc"', 'id="e-tline"'].map((s) => out.indexOf(s));
+  const order = ['id="e-top"', 'id="e-head"', 'id="e-bands"', 'id="e-left"', 'id="e-preview"', 'id="e-fold"', 'id="e-side"', 'id="e-doc"', 'id="e-tline"'].map((s) => out.indexOf(s));
   assert.ok(order.every((n) => n >= 0), 'every slot is there');
   assert.deepEqual([...order].sort((a, b) => a - b), order, 'in this order');
   assert.ok(!out.includes('id="e-ins"') && !out.includes('id="e-line-actions"'));
   assert.ok(out.indexOf('id="e-audition"') > out.indexOf('id="e-preview"'));
-  assert.match(out, /id="e-left"[^>]*>\s*<aside[^>]*id="e-preview"[^>]*><\/aside>\s*<aside[^>]*id="e-side"[^>]*><\/aside>\s*<\/div>/, 'the left column holds the player and its side, and nothing else');
+  assert.match(out, /id="e-left"[^>]*>\s*<aside[^>]*id="e-preview"[^>]*><\/aside>\s*<div id="e-fold"><\/div>\s*<aside[^>]*id="e-side"[^>]*><\/aside>\s*<\/div>/, 'the left column holds the player, the slips and its side, and nothing else');
   assert.match(editSkeleton({ pace: true }), /id="e-pace"/);
-  assert.ok(E.foldTitle);
 });
 
 test('a platform chip that asks for a fix is a link to the Post page, where the fix is; with no place to go it stays plain text; the reason is on the chip', () => {
@@ -63,9 +63,12 @@ test('a platform chip that asks for a fix is a link to the Post page, where the 
   assert.doesNotMatch(plain, /<a /);
 });
 
-test('the player has a button that makes it larger on a small screen and back (named for a screen reader, pressed state shown); the one Play button stays', () => {
+test('the player has a button that makes it larger on a small screen and back (named for a screen reader, pressed state shown, arrows out and arrows in); the one Play button stays', () => {
   const out = String(previewView({ url: '/files/a.mp4', playing: false }));
-  assert.match(out, /<button type="button" class="pzoom" id="e-vzoom" aria-pressed="false" aria-label="Show the video larger"><\/button>/);
+  assert.match(out, /<button type="button" class="pzoom" id="e-vzoom" aria-pressed="false" aria-label="Show the video larger"><svg class="i" aria-hidden="true"><use href="#i-bigger"\/><\/svg><\/button>/);
+  assert.equal(vzoomParts(true).label, 'Show the video smaller');
+  assert.match(String(vzoomParts(true).icon), /href="#i-smaller"/);
+  for (const id of ['bigger', 'smaller']) assert.ok(SPRITE.includes(`<symbol id="i-${id}"`), id);
   assert.match(out, /id="e-vplay"/);
   assert.equal(E.zoomOut, 'Show the video smaller');
   assert.doesNotMatch(String(previewView({ url: '', playing: false })), /e-vzoom/, 'no video, nothing to enlarge');

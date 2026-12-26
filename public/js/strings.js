@@ -495,7 +495,7 @@ export const EDITOR_SUGGEST = Object.freeze({
   }),
   kinds: Object.freeze({
     cut: 'Cut', order: 'Order', captions_text: 'Captions', captions_style: 'Captions', layout: 'Layout', audio: 'Sound', timing: 'Timing', length: 'Length', other: 'Other',
-    'line.decision': 'Cut', 'take.exclude': 'Cut', 'trim.atWord': 'Cut', 'caption.override': 'Captions', 'scene.layout': 'Layout', 'pace.set': 'Timing', 'pauses.set': 'Timing', 'music.set': 'Sound', 'sfx.set': 'Sound', 'mix.set': 'Sound', 'caption.place': 'Captions', 'point.move': 'Order',
+    'line.decision': 'Cut', 'take.exclude': 'Cut', 'trim.atWord': 'Cut', 'caption.override': 'Captions', 'caption.line': 'Captions', 'scene.layout': 'Layout', 'pace.set': 'Timing', 'pauses.set': 'Timing', 'music.set': 'Sound', 'sfx.set': 'Sound', 'mix.set': 'Sound', 'caption.place': 'Captions', 'point.move': 'Order',
     'words.cut': 'Cut', 'insert.set': 'Insert', 'insert.clear': 'Insert', 'speed.range': 'Timing',
     'effect.set': 'Effect', 'effect.move': 'Effect', 'effect.clear': 'Effect',
   }),
@@ -567,7 +567,7 @@ export const EDITOR_CHANGES = Object.freeze({
     'line.decision': 'Cut or keep a line', 'line.take': 'Pick another take for a line', 'take.exclude': 'Cut part of a take', 'take.switch': 'Switch to another take', 'trim.atWord': 'Trim at a word',
     'point.move': 'Move a point', 'point.remove': 'Remove a point', 'point.split': 'Split a point', 'point.duplicate': 'Copy a point',
     'scene.layout': 'Change a point layout', 'scene.look': 'Show only your face on a point', 'scene.clip': 'Change where a clip starts or ends',
-    'caption.override': 'Change caption words', 'caption.position': 'Move the captions', 'caption.place': 'Move the captions', 'captions.set': 'Change caption style', 'style.set': 'Change card style',
+    'caption.override': 'Change caption words', 'caption.line': 'Change what a sentence shows on screen', 'caption.position': 'Move the captions', 'caption.place': 'Move the captions', 'captions.set': 'Change caption style', 'style.set': 'Change card style',
     'music.set': 'Change the music', 'sfx.set': 'Change sound effects', 'mix.set': 'Change the sound levels', 'pace.set': 'Change the pace', 'pauses.set': 'Change the pauses',
     'preset.apply': 'Use a preset', 'voice.pick': 'Choose a voice', 'asset.relink': 'Reconnect a missing file', 'motion.control': 'Move or resize a card',
     'words.cut': 'Cut or keep words', 'insert.set': 'Add or change an insert', 'insert.clear': 'Remove an insert', 'speed.range': 'Change the speed of a part',

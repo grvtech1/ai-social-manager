@@ -103,13 +103,13 @@ test('windowParts: busy while making (the button stays focusable: aria-disabled,
   }
 });
 
-test('sideView: the section preview sits right under the platform chips and before the fold-out, never behind a menu; its status line is in it once', () => {
-  const out = String(sideView({ chips: { ready: '', fixes: [] }, mix: { voice: 0, music: 0, sfx: 0 }, sound: { music: false, sfx: true } }));
+test('sideView: the section preview sits right under the platform chips, never behind a menu; its status line is in it once', () => {
+  const out = String(sideView({ chips: { ready: '', fixes: [] } }));
   const slot = out.indexOf('id="e-win"');
-  assert.ok(out.indexOf('id="e-pmeta"') >= 0 && slot > out.indexOf('id="e-pmeta"') && slot < out.indexOf('id="e-fold"'), 'between the chips and the fold-out');
+  assert.ok(out.indexOf('id="e-pmeta"') >= 0 && slot > out.indexOf('id="e-pmeta"'), 'after the chips');
   assert.ok(out.indexOf('id="e-winbtn"') > slot && out.indexOf('id="e-winsay"') > slot, 'button and status line drawn with the column');
   assert.equal(out.match(/role="status"/g)?.length, 1);
-  assert.doesNotMatch(out.slice(0, out.indexOf('id="e-fold"')), /<details|<menu|role="menu"/);
+  assert.doesNotMatch(out, /<details|<menu|role="menu"/);
 });
 
 function fakeTimers() {

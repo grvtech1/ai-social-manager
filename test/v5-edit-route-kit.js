@@ -3,6 +3,7 @@
 // on a schema-valid package, checks the rev like the real one (409 on an old rev), and keeps an undo stack. Requests can be held, refused, or
 // answered with a lost reply, by the number of the write.
 import { applyEditorCommand } from '../src/content/edit-project.js';
+import { captionLinesFor } from '../src/content/caption-lines.js';
 import { baseProject, takeWords } from './edit-diff-helpers.js';
 
 export const ID = 'cnt_1';
@@ -37,6 +38,7 @@ export const button = (dataset, extra = {}) => ({ dataset, id: '', disabled: fal
 /**
  * over.words: the take's words; over.pkg: the package; over.stale / over.unreadable / over.loadFails: the draft states;
  * over.patchable: the transcript slot takes in-place patches (a route test of the patched redraw).
+ * over.reads: more answers, by address (one that throws is a read that failed).
  * over.realCommands: false = every command is just counted (no package change).
  */
 function server(over = {}) {
@@ -52,7 +54,7 @@ function server(over = {}) {
   let always = null;
   const editor = () => ({
     rev: state.rev, baseVersionId: 'ver_2', project: { package: state.pkg }, canUndo: state.undo.length > 0, canRedo: state.redo.length > 0,
-    dirty: state.undo.length > 0, stale: over.stale === true, history: [], takes: [{ id: TAKE_ID, name: 'rec.mp4', seconds: 24, clock: 'file', words }],
+    captionLines: captionLinesFor(state.pkg, { [TAKE_ID]: words }), dirty: state.undo.length > 0, stale: over.stale === true, history: [], takes: [{ id: TAKE_ID, name: 'rec.mp4', seconds: 24, clock: 'file', words }],
   });
   const reads = {
     [`/api/content/${ID}`]: () => ({ item: { id: ID, title: 'My recording', language: 'hinglish', current_version_id: 'ver_2', targetPlatforms: ['instagram'] }, version: { id: 'ver_2', package: first }, versions: [], approvals: over.approved ? [{ decision: 'approved', version_id: 'ver_2' }] : [], posts: [], render: null, urls: {} }),
@@ -61,6 +63,7 @@ function server(over = {}) {
     '/api/accounts': () => ({ instagram: { status: 'connected' } }),
     '/api/settings': () => ({ settings: { publishing: { platforms: ['instagram'] } } }),
     '/api/preflight': () => ({ checks: [] }),
+    ...over.reads,
   };
   const reply = (data) => ({ ok: true, status: 200, json: async () => structuredClone({ ok: true, data }) });
   const refused = (status, error) => ({ ok: false, status, json: async () => ({ ok: false, error }) });
@@ -147,6 +150,7 @@ export async function open(t, over = {}) {
   const saved = { document: globalThis.document, window: globalThis.window, fetch: globalThis.fetch, requestAnimationFrame: globalThis.requestAnimationFrame, cancelAnimationFrame: globalThis.cancelAnimationFrame };
   const frames = [];
   globalThis.document = { activeElement: null, body: { name: 'body' }, querySelector: () => ({ content: 't' }), addEventListener: keys.addEventListener, createElement: () => place() };
+  view.ownerDocument = globalThis.document;
   globalThis.window = win;
   globalThis.fetch = app.fetch;
   globalThis.requestAnimationFrame = (fn) => { frames.push(fn); return frames.length; };
@@ -187,11 +191,16 @@ export async function open(t, over = {}) {
       await settle();
       return taken;
     },
-    /** The "Captions and sound" fold-out is opened or closed by him (the `toggle` event does not bubble: the route listens in the capture phase). */
+    /** A key pressed in an element the test made. Returns whether the page took it. */
+    keyOn: async (key, target) => { let taken = false; keys.emit('keydown', { key, target, preventDefault() { taken = true; } }); await settle(); return taken; },
     /** The element the route finds for a selector (the stand-in keeps one per selector). */
     node: (sel) => view.querySelector(sel),
+    /** He opens or closes More (the `toggle` event does not bubble: the route listens in the capture phase). */
     toggleMore: async (open) => { view.emit('toggle', { target: { classList: { contains: (c) => c === 'emore' }, open } }); await settle(); },
-    toggleFold: async (open) => { view.emit('toggle', { target: { classList: { contains: (c) => c === 'efold' }, open } }); await settle(); },
+    /** Something the page tells the route about a control: `input` while he types in it, `change` when he leaves it. */
+    tell: async (type, target) => { view.emit(type, { target }); await settle(); },
+    /** Something the whole page hears before the screen does: a press that begins, ends, or becomes a click. */
+    press: async (type) => { keys.emit(type, {}); await settle(); },
     ctrlZ: async ({ shift = false, repeat = false } = {}) => {
       keys.emit('keydown', { key: shift ? 'Z' : 'z', ctrlKey: true, shiftKey: shift, repeat, target: { closest: () => null }, preventDefault() {} });
       await settle();

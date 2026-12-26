@@ -1,19 +1,28 @@
 // Where the captions' words meet the app, for a clip joined line by line: its lines (what he cut is marked by the join,
 // or worked out here from the version's take plan for a clip joined before the join did that) and the script.
-import { heardCaptionWords } from '../edit/captions.js';
+import { heardCaptionWords, onScreenWords } from '../edit/captions.js';
 import { markUnsaid } from '../edit/cut-captions.js';
 import { savedTranscript } from '../media/transcript.js';
 import { parseJson } from '../core/util.js';
+import { captionLinesFor, withCaptions } from './caption-lines.js';
 
 const takeWords = (db, id) => savedTranscript(db.get('SELECT * FROM assets WHERE id = ?', id))?.words;
 const joinedLinesClip = (joinedFrom) => joinedFrom?.engine === 'lines' && Array.isArray(joinedFrom.lines);
 const holdsCutWords = (lines) => lines.some((l) => l.unsaid?.length > 0);
 
-/** The clip's lines with what he never says marked (markUnsaid); without word cuts in the package, as they are. */
-function markedLines(db, pkg, joinedFrom) {
+/**
+ * The clip's lines with what he never says marked (markUnsaid), and what he wants on screen instead (withCaptions);
+ * without word cuts and caption changes in the package, as they are. joinedFrom: { lines, segments, shifts }.
+ */
+export function markedLines(db, pkg, joinedFrom) {
+  const mark = (lines) => cutsMarked(db, pkg, joinedFrom, lines);
+  return withCaptions(mark(joinedFrom.lines), pkg, mark);
+}
+
+function cutsMarked(db, pkg, joinedFrom, lines) {
   const wordCuts = pkg.takePlan?.wordCuts;
-  if (!wordCuts?.length) return joinedFrom.lines;
-  return markUnsaid(joinedFrom.lines, {
+  if (!wordCuts?.length) return lines;
+  return markUnsaid(lines, {
     told: pkg.takePlan.lines, wordCuts, segments: joinedFrom.segments, shifts: joinedFrom.shifts,
     wordsByTake: Object.fromEntries(wordCuts.map((x) => [x.takeId, takeWords(db, x.takeId)])),
   });
@@ -22,14 +31,22 @@ function markedLines(db, pkg, joinedFrom) {
 /**
  * { words, lines, cut, everyWord } — words: heardCaptionWords' answer; lines: the clip's lines as read; cut: whether
  * any line holds a word he never says; everyWord (null without one): the same answer with every script word in its
- * place, for what counts the narration's words (effect anchors, the cold open). joinedFrom: the clip's meta; words:
- * its own heard words.
+ * place, for what counts the narration's words (effect anchors, the cold open); onScreen (null without a caption he
+ * changed): per point, the words the captions show and the stretches he changed (onScreenWords). joinedFrom: the clip's
+ * meta; words: its own heard words.
  */
 export function joinedCaptionWords({ db, pkg, joinedFrom, words }) {
   const lines = markedLines(db, pkg, joinedFrom);
   const cut = holdsCutWords(lines);
   const everyWord = cut ? heardCaptionWords({ scenes: pkg.scenes, lines: lines.map(({ unsaid: _u, ...l }) => l), words }) : null;
-  return { words: heardCaptionWords({ scenes: pkg.scenes, lines, words }), lines, cut, everyWord };
+  const onScreen = lines.some((l) => l.caption) ? onScreenWords({ scenes: pkg.scenes, lines, words }) : null;
+  return { words: heardCaptionWords({ scenes: pkg.scenes, lines, words }), lines, cut, everyWord, onScreen };
+}
+
+/** What each sentence of a draft shows on screen (captionLinesFor), with the saved words of the takes it is on. */
+export function captionLinesOf(db, pkg) {
+  const takes = new Set((pkg.takePlan?.lines ?? []).filter((l) => l.status === 'kept' && l.takeId).map((l) => l.takeId));
+  return captionLinesFor(pkg, Object.fromEntries([...takes].map((id) => [id, takeWords(db, id)])));
 }
 
 /**

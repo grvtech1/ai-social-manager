@@ -41,7 +41,7 @@ const timeOf = (a, line) => clockText(lineTime(a.doc, a.clock, line));
 export function diffDocView(prev, next) {
   if (!prev || !next) return null;
   if (prev.tab !== next.tab || prev.offer !== next.offer || prev.error !== next.error || prev.locked !== next.locked || !same(prev.selected, next.selected)) return null;
-  if (!same(prev.after ?? {}, next.after ?? {}) || !same(prev.marked ?? [], next.marked ?? []) || !same(prev.fxNotes, next.fxNotes)) return null; // the dock, the selection bar, the marked words and the effect tags are drawn with the sentences
+  if (!same(prev.after ?? {}, next.after ?? {}) || !same(prev.marked ?? [], next.marked ?? []) || !same(prev.fxNotes, next.fxNotes) || !same(prev.caps, next.caps)) return null; // the dock, the selection bar, the marked words, the effect tags and the caption slips are drawn with the sentences
   const p = prev.doc;
   const n = next.doc;
   if (!sameStructure(p, n)) return null;

@@ -6,13 +6,19 @@ import {currentVersion,latestRender} from '../content/store.js';
 import {enqueue} from '../jobs/queue.js';
 import {sha256} from '../core/util.js';
 import {getEditorDraft} from '../content/edit-drafts.js';
+import {musicLevel} from '../content/music-level.js';
 
-export function registerEditorResources(router,{db}) {
+export function registerEditorResources(router,{db,getSettings}) {
   router.get('/api/editor/media',(req,res,params,url) => {
     const query = url ?? new URL(req.url,'http://127.0.0.1');
     ok(res,editorMedia(db,{contentId:query.searchParams.get('contentId'),query:query.searchParams.get('q') ?? '',kind:query.searchParams.get('kind')}));
   });
   router.get('/api/editor/presets',(req,res) => ok(res,listEditorPresets(db)));
+  // How loud a tune lies under his voice in this draft (Edit plays it so before he takes it).
+  router.get('/api/content/:id/editor/music-level',async(req,res,{id},url) => {
+    const q=url.searchParams;
+    ok(res,await musicLevel(db,getSettings(),id,{pkg:getEditorDraft(db,id).project.package,assetId:q.get('assetId'),takeId:q.get('takeId')}));
+  });
   router.get('/api/content/:id/editor/captions',(req,res,{id})=>ok(res,editorCaptions(db,id)));
   router.post('/api/content/:id/editor/range',async(req,res,{id})=>{
     const b=await readJson(req,4096);

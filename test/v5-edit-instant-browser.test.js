@@ -359,20 +359,20 @@ describe('v5 Edit: instant and smooth, in the browser', { skip }, () => {
     }
   });
 
-  it('the transcript comes right after the player; the timeline and then "Captions and sound" (closed, with its values in one line) come after it; at 1440 the fold-out is under the player', async () => {
+  it('the two slips (Captions, Music and sound: each with what is set in one line) and then the transcript come right after the player, the timeline after it; at 1440 the slips are under the player', async () => {
     await openEdit(ids.talk, 390, 844);
-    const [pv, tx, tl, fold] = [await box('#e-preview'), await box('.tx'), await box('#e-tline'), await box('.efold')];
+    const [pv, tx, tl, fold] = [await box('#e-preview'), await box('.tx'), await box('#e-tline'), await box('.cs-slips')];
     assert.ok(tx.top >= pv.bottom && tx.top - pv.bottom < 140, `390: the words follow the player (gap ${tx.top - pv.bottom} px)`);
-    assert.ok(fold.top >= tl.bottom, '390: the fold-out is below the timeline');
-    assert.equal(await evalJs('document.querySelector(".efold").open'), false);
-    assert.match(await evalJs('document.querySelector(".efold .fl").textContent'), /^Captions: .*Sound: .*\.$/);
+    assert.ok(fold.top >= pv.bottom && fold.bottom <= tx.top && tl.top >= tx.bottom, '390: player, slips, words, timeline');
+    assert.deepEqual(await evalJs('[...document.querySelectorAll(".cs-slip")].map((b) => b.getAttribute("aria-expanded"))'), ['false', 'false']);
+    assert.match(await evalJs('document.querySelectorAll(".cs-slip span")[1].textContent'), /^No music/);
     assert.ok(pv.height <= 230, `390: the player is small (${pv.height} px)`);
     await evalJs('window.scrollTo(0, 800)');
     await wait('Math.abs(scrollY - 800) < 2');
     assert.ok(Math.abs((await evalJs('document.getElementById("e-preview").getBoundingClientRect().top'))) <= 1, `390: the player stays in view while the words scroll ${JSON.stringify(await evalJs('(() => { const e = document.getElementById("e-preview"); const c = getComputedStyle(e); return { top: e.getBoundingClientRect().top, y: scrollY, h: document.documentElement.scrollHeight, pos: c.position, stick: c.top }; })()'))}`);
     await openEdit(ids.talk, 1440, 900);
-    const [p2, f2, t2] = [await box('#e-preview'), await box('.efold'), await box('.tx')];
-    assert.ok(f2.top >= p2.bottom && f2.left < t2.left && Math.abs(f2.left - p2.left) < 2, '1440: the fold-out is under the player, in its column');
+    const [p2, f2, t2] = [await box('#e-preview'), await box('.cs-slips'), await box('.tx')];
+    assert.ok(f2.top >= p2.bottom && f2.left < t2.left && Math.abs(f2.left - p2.left) < 2, '1440: the slips are under the player, in its column');
     assert.ok(t2.right - t2.left > 800, `1440: the words have the width that is left (${t2.right - t2.left} px)`);
     // a long transcript scrolls far: the left column (player, its side) stays in view beside it
     await openEdit(ids.long, 1440, 900);
@@ -381,36 +381,25 @@ describe('v5 Edit: instant and smooth, in the browser', { skip }, () => {
     const left = await evalJs('(() => { const r = document.getElementById("e-left").getBoundingClientRect(); return { top: r.top, bottom: r.bottom }; })()');
     assert.ok(left.top >= 0 && left.top <= 16 && left.bottom <= 900, `1440: the left column stays in view while the words scroll (top ${left.top}, bottom ${left.bottom})`);
     await openEdit(ids.talk, 1440, 900);
-    await click('.efold > summary');
-    await wait('document.querySelector(".efold").open === true'); // the toggle event arrives a moment after the press
-    await click('[data-w="0"]'); // a cut redraws the side: the fold-out stays open
+    await click('[data-cs="open:sound"]');
+    await wait('document.querySelector("#e-cs [data-mix]") !== null');
+    await click('[data-w="0"]'); // a cut draws the side again: the panel stays open
     await wait('document.querySelector(".saved").innerText.includes("Saved in your draft")');
-    await wait('document.querySelector(".efold").open === true'); // the toggle event arrives a moment after the press
+    assert.equal(await evalJs('document.querySelectorAll("#e-cs [data-mix]").length'), 6);
   });
 
-  it('Captions and sound has a sign that it opens; with it open, every control of the left column is reachable at 1280 x 800 and at 1440 x 900 (the column scrolls by itself; focus brings a control into view)', async () => {
+  it('every control of the Sound panel is reachable at 1280 x 800 and at 1440 x 900: the panel scrolls by itself, and the focus brings a control into view', async () => {
     for (const [width, height] of [[1280, 800], [1440, 900]]) {
       await openEdit(ids.talk, width, height);
-      assert.equal(await evalJs('getComputedStyle(document.querySelector(".efold > summary"), "::after").borderLeftWidth'), '8px', `${width}: a closed fold shows the pointing triangle`);
-      await click('.efold > summary');
-      assert.equal(await evalJs('getComputedStyle(document.querySelector(".efold > summary"), "::after").borderLeftWidth'), '5px', `${width}: an open one shows it turned down`);
-      const last = '.efold [data-mix]:not([disabled]):not([aria-disabled="true"])';
-      const lastEl = `[...document.querySelectorAll('${last}')].at(-1)`;
-      const inView = `(() => { const e = ${lastEl}; const r = e.getBoundingClientRect(); const c = document.getElementById('e-left').getBoundingClientRect(); return r.top >= c.top - 1 && r.bottom <= c.bottom + 1 && r.bottom <= innerHeight && r.top >= 0; })()`;
-      // keyboard focus on the last control brings it into view
-      await evalJs(`${lastEl}.focus()`);
-      await wait(inView);
-      await evalJs("document.getElementById('e-left').scrollTop = 0");
-      // the wheel over the column scrolls it, and the last control can then be pressed where it stands
-      await send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: 100, y: 300, deltaX: 0, deltaY: 3000 });
-      await wait(inView);
-      const [x, y] = await evalJs(`(() => { const r = ${lastEl}.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
-      const name = await evalJs(`${lastEl}.dataset.mix`);
-      const shown = () => evalJs(`${lastEl}.closest('.emix, .mixrow, div').textContent`);
-      const before = await shown();
+      await click('[data-cs="open:sound"]');
+      await wait('document.querySelector("#e-cs-more") !== null');
+      await click('#e-cs-more');
+      const last = '[...document.querySelectorAll("#e-cs .cs-more button")].at(-1)';
+      await evalJs(`${last}.focus()`);
+      await wait(`(() => { const r = ${last}.getBoundingClientRect(); const c = document.querySelector('#e-cs .fxp').getBoundingClientRect(); return r.top >= c.top - 1 && r.bottom <= c.bottom + 1 && r.bottom <= innerHeight && r.top >= 0; })()`);
+      const [x, y] = await evalJs(`(() => { const r = ${last}.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
       for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 });
-      await wait(`document.querySelector(".saved").innerText.includes("Saved in your draft")`);
-      assert.notEqual(await shown(), before, `${width}: the press on ${name}, the last control of the column, took effect`);
+      await wait(`${last}.getAttribute('aria-pressed') === 'true'`);
     }
   });
 
