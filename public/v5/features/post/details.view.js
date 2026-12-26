@@ -3,7 +3,7 @@
 import { html } from '../../core/html.js';
 import { fmt } from '../../strings/en.js';
 import { BG } from '../../strings/en.post-details.js';
-import { CTA_KINDS, LIMITS, aiFacts, changes, listNames, paidMissing, spokenEnd, summary, tagSize, values, whatOf } from './details.model.js';
+import { CTA_KINDS, LIMITS, aiFacts, changes, listNames, paidState, paidWrong, spokenEnd, summary, tagSize, values, whatOf } from './details.model.js';
 
 const off = (on) => (on ? '' : html` disabled`);
 const gone = (yes) => (yes ? html` hidden` : ''); // drawn always, so typing can show and hide it without drawing the slip again
@@ -53,15 +53,21 @@ function tagsPart({ v, tagText, tagSay, busy, lock }) {
 /** The line the viewer reads, with the name as it stands now. */
 export const paidLine = (v) => (v.paid ? fmt(BG.paid.see, { name: v.partner.trim() || BG.paid.seeBlank }) : BG.paid.seeNone);
 
-function paidPart({ pkg, v, draft, busy, lock }) {
+/** The one press that sets the words right: write the line, or take a left over one out. Nothing when they already are. */
+function paidFix({ pkg, v, saved, draft, busy }) {
+  const P = BG.paid;
+  const left = !v.paid && !saved.partner && paidState(pkg).stray !== null;
+  if (!left && !(v.paid && paidWrong(pkg))) return '';
+  if (draft.writeLine) return html`<p class="bg-help">${left ? P.taken : P.written}</p>`;
+  return html`<button type="button" class="btn sm" data-bg="write-line"${off(!busy)}>${left ? P.takeOut : P.write}</button>`;
+}
+
+function paidPart({ pkg, v, saved, draft, busy, lock }) {
   const P = BG.paid;
   if (lock) return part(P.title, html`<p class="bg-line">${paidLine(v)}</p>`);
-  const write = v.paid && paidMissing(pkg)
-    ? (draft.writeLine ? html`<p class="bg-help">${P.written}</p>` : html`<button type="button" class="btn sm" data-bg="write-line"${off(!busy)}>${P.write}</button>`)
-    : '';
   return part(P.title, html`<div class="bg-answer"><p class="bg-line" id="bg-l-paid">${P.ask}</p><button type="button" class="tg${v.paid ? ' on' : ''}" role="switch" aria-checked="${v.paid ? 'true' : 'false'}" data-bg="paid" aria-labelledby="bg-l-paid"${off(!busy)}><span class="trk" aria-hidden="true"></span>${v.paid ? BG.labels.yes : BG.labels.no}</button></div>
 ${v.paid ? html`<label class="fl" for="bg-partner">${P.name}</label><input class="in" id="bg-partner" data-field="partner" value="${v.partner}" maxlength="${LIMITS.partner}" autocomplete="off"${held(busy)}>` : ''}
-<p class="bg-help" id="bg-paid-see">${paidLine(v)}</p>${v.paid ? html`<p class="bg-help">${P.byHand}</p>` : ''}${write}`);
+<p class="bg-help" id="bg-paid-see">${paidLine(v)}</p>${v.paid ? html`<p class="bg-help">${P.byHand}</p>` : ''}${paidFix({ pkg, v, saved, draft, busy })}`);
 }
 
 function coverPart({ v, finished, busy, lock }) {

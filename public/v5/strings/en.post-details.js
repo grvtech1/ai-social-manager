@@ -9,6 +9,7 @@ export const BG = Object.freeze({
     yt: 'YouTube: {tags}, {flag}.', noTags: 'no tags', oneTag: '1 tag', manyTags: '{n} tags', ytOn: 'marked as altered', ytOff: 'not marked as altered',
     metaOn: '{names}: marked as AI made.', metaOff: '{names}: not marked as AI made.',
     noPartner: 'No paid partnership.', partner: 'Paid partnership with {name}.',
+    stray: 'The words still say "{line}", but no partner is saved here.', strayToo: 'The words also say "{line}".',
   }),
   ai: Object.freeze({ voice: 'an AI voice', twin: 'your AI twin', presenter: 'an AI presenter', clips: 'AI video clips', images: 'AI pictures' }),
   warn: Object.freeze({
@@ -55,6 +56,8 @@ export const BG = Object.freeze({
     byHand: 'The app cannot switch on the paid label of YouTube or Instagram. Do that yourself in YouTube Studio and in Instagram.',
     write: 'Write the line into the captions',
     written: 'The line is added when you save.',
+    takeOut: 'Take the line out of the words',
+    taken: 'The line is taken out when you save.',
     noName: 'Write the partner name, or turn paid partnership off.',
     sign: 'The partner name cannot have < or >.',
     noRoom: 'The {where} has no room for the paid line. Make it shorter first.',

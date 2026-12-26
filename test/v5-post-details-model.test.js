@@ -212,3 +212,41 @@ test('the last spoken line is the script line that asks for something', () => {
   const pkg = REAL();
   assert.equal(spokenEnd(pkg), pkg.scenes.find((s) => s.role === 'cta').narration);
 });
+
+// The old editor renames and clears the partner without touching the words: the words decide what a viewer reads.
+const worded = (sponsorship, ...paid) => {
+  const pkg = withAi(REAL(), { sponsorship });
+  const put = (text) => `${text}${paid.map((p) => `\n\n${p}`).join('')}`;
+  const { youtube, instagram } = pkg.platforms;
+  return { ...pkg, platforms: { ...pkg.platforms, youtube: { ...youtube, description: put(youtube.description) }, instagram: { ...instagram, caption: put(instagram.caption) } } };
+};
+const paidIn = (pkg) => [pkg.platforms.instagram.caption, pkg.platforms.youtube.description].map((t) => t.split('\n').filter((l) => /paid partnership:/i.test(l)));
+
+test('a paid line that is not the saved partner is said in the closed sentence, never "No paid partnership."', () => {
+  const cleared = summary(worded(null, 'Paid partnership: Oldco'), BOTH).lines;
+  assert.equal(cleared.at(-1), 'The words still say "Paid partnership: Oldco", but no partner is saved here.');
+  assert.ok(!cleared.includes('No paid partnership.'));
+  const renamed = summary(worded('Acme', 'paid Partnership: Oldco'), BOTH).lines;
+  assert.deepEqual(renamed.slice(-2), ['Paid partnership with Acme.', 'The words also say "Paid partnership: Oldco".']);
+  assert.equal(summary(worded('Acme', 'PAID PARTNERSHIP: acme'), BOTH).lines.at(-1), 'Paid partnership with Acme.', 'the same partner in other capitals is that partner');
+});
+
+test('writing the paid line leaves exactly one, whatever stood there, in the caption and the description', () => {
+  const pkg = freeze(worded('Acme', 'Paid partnership: Oldco', 'paid partnership: acme'));
+  assert.deepEqual(changes(pkg, { writeLine: true }), ['partner']);
+  const next = buildPackage(pkg, { writeLine: true }).pkg;
+  assert.deepEqual(paidIn(next), [['Paid partnership: Acme'], ['Paid partnership: Acme']]);
+  assert.doesNotMatch(next.platforms.youtube.description, /\n\n\n/);
+  assert.deepEqual(changes(next, { writeLine: true }), [], 'nothing left to write');
+  assert.deepEqual(paidIn(buildPackage(pkg, { paid: false }).pkg), [[], []]);
+  assert.deepEqual(paidIn(buildPackage(worded(null, 'Paid Partnership: Oldco'), { paid: true, partner: 'Bolt' }).pkg), [['Paid partnership: Bolt'], ['Paid partnership: Bolt']]);
+});
+
+test('a line left in the words with no partner saved can be taken out, and the other words stay as they were', () => {
+  const clean = REAL();
+  const pkg = worded(null, 'Paid partnership: Oldco');
+  const next = buildPackage(pkg, { writeLine: true }).pkg;
+  assert.equal(next.platforms.instagram.caption, clean.platforms.instagram.caption);
+  assert.equal(next.platforms.youtube.description, clean.platforms.youtube.description);
+  assert.equal(next.disclosures.sponsorship, null);
+});

@@ -48,13 +48,36 @@ export function platformsOf({ targets = [], enabled = [] } = {}) {
   return Object.freeze({ youtube: keys.includes('youtube'), meta: Object.freeze(['instagram', 'facebook'].filter((k) => keys.includes(k))) });
 }
 
-const captionsHave = (pkg, line) => [pkg?.platforms?.instagram?.caption, pkg?.platforms?.youtube?.description]
-  .filter((t) => typeof t === 'string').every((t) => t.split('\n').some((l) => l.trim() === line));
+// The words decide what a viewer reads (the old editor renames or clears the partner and leaves them): any line that starts
+// "paid partnership:", in any capitals, is a paid line, and there is to be one at most.
+const PAID_LINE = /^\s*paid partnership:(.*)$/i;
+const paidName = (line) => { const found = PAID_LINE.exec(line); return found ? tidy(found[1]) : null; };
+const EVERY = Object.freeze({ youtube: true, meta: Object.freeze(['instagram']) });
+const wordsOf = (pkg, on) => [on.youtube && pkg?.platforms?.youtube?.description, on.meta.length > 0 && pkg?.platforms?.instagram?.caption]
+  .filter((t) => typeof t === 'string');
+
+/**
+ * The paid lines in the words of the platforms `on`: missing = a partner is saved and some words do not name them; stray = another
+ * name standing in a paid line (null = none); double = two paid lines in one text.
+ */
+export function paidState(pkg, on = EVERY) {
+  const partner = tidy(savedDetails(pkg).partner).toLowerCase();
+  const places = wordsOf(pkg, on).map((t) => t.split('\n').map(paidName).filter((n) => n !== null));
+  const names = (n) => Boolean(partner) && n.toLowerCase() === partner;
+  return Object.freeze({
+    missing: Boolean(partner) && places.some((p) => !p.some(names)),
+    stray: places.flat().find((n) => !names(n)) ?? null,
+    double: places.some((p) => p.length > 1),
+  });
+}
 
 /** A partner is saved but the words the viewer reads do not say so. */
-export const paidMissing = (pkg) => {
-  const { partner } = savedDetails(pkg);
-  return Boolean(partner) && !captionsHave(pkg, `${PAID}${partner}`);
+export const paidMissing = (pkg, on = EVERY) => paidState(pkg, on).missing;
+
+/** The words do not say exactly what is saved: writing the line (or taking it out) would change them. */
+export const paidWrong = (pkg, on = EVERY) => {
+  const { missing, stray, double } = paidState(pkg, on);
+  return missing || double || stray !== null;
 };
 
 const tagWords = (n) => (n === 0 ? BG.sum.noTags : n === 1 ? BG.sum.oneTag : fmt(BG.sum.manyTags, { n }));
@@ -64,17 +87,19 @@ export function summary(pkg, on) {
   const s = savedDetails(pkg);
   const facts = aiFacts(pkg);
   const meta = listNames(on.meta);
+  const { stray } = paidState(pkg, on);
   const lines = [
     on.youtube && fmt(BG.sum.yt, { tags: tagWords(s.tags.length), flag: s.yt ? BG.sum.ytOn : BG.sum.ytOff }),
     on.meta.length > 0 && fmt(s.meta ? BG.sum.metaOn : BG.sum.metaOff, { names: meta }),
-    s.partner ? fmt(BG.sum.partner, { name: s.partner }) : BG.sum.noPartner,
+    s.partner ? fmt(BG.sum.partner, { name: s.partner }) : stray === null && BG.sum.noPartner,
+    stray !== null && fmt(s.partner ? BG.sum.strayToo : BG.sum.stray, { line: `${PAID}${stray}` }),
   ].filter(Boolean);
   const missing = (on.youtube && !s.yt) || (on.meta.length > 0 && !s.meta);
   const notTold = on.meta.length > 0 && !s.meta && facts.parts.length > 0;
   const warnings = [
     facts.forced && missing && fmt(BG.warn.forced, { what: whatOf(facts) }),
     !facts.forced && notTold && fmt(on.meta.length > 1 ? BG.warn.metaMissingMany : BG.warn.metaMissingOne, { what: whatOf(facts), names: meta }),
-    paidMissing(pkg) && BG.warn.noLine,
+    paidMissing(pkg, on) && BG.warn.noLine,
   ].filter(Boolean);
   return Object.freeze({ lines: Object.freeze(lines), warnings: Object.freeze(warnings) });
 }
@@ -101,7 +126,7 @@ const partnerOf = (v) => (v.paid ? tidy(v.partner) : '');
 export function changes(pkg, draft = {}) {
   const s = savedDetails(pkg);
   const v = values(pkg, draft);
-  const partner = partnerOf(v) !== s.partner || (v.paid && !partnerOf(v)) || (Boolean(draft.writeLine) && v.paid && paidMissing(pkg));
+  const partner = partnerOf(v) !== s.partner || (v.paid && !partnerOf(v)) || (Boolean(draft.writeLine) && paidWrong(pkg));
   return Object.freeze([
     v.yt !== s.yt && 'yt',
     v.meta !== s.meta && 'meta',
@@ -138,33 +163,33 @@ export function addTags(tags, text) {
   return Object.freeze({ tags: done.tags, added: done.added, problem: done.problem, left: done.left.join(', ') });
 }
 
-/** The text with the "Paid partnership" line replaced, added (before a last line of hashtags) or, with no name, taken out. */
-function withPaidLine(text, oldName, name) {
-  const gone = [oldName, name].filter(Boolean).map((n) => `${PAID}${n}`);
-  const all = String(text).split('\n');
-  const at = all.findIndex((l) => gone.includes(l.trim()));
-  const kept = all.filter((l) => !gone.includes(l.trim()));
-  if (at >= 0) {
-    if (name) return [...kept.slice(0, at), `${PAID}${name}`, ...kept.slice(at)].join('\n');
-    // the blank line that stood before it goes too, when it would leave two or end the text
-    const spare = at > 0 && kept[at - 1] === '' && (at === kept.length || kept[at] === '');
-    return (spare ? [...kept.slice(0, at - 1), ...kept.slice(at)] : kept).join('\n');
+/** The text with exactly one paid line for `name` (where the first one stood, else before a last line of hashtags), or with none. */
+function withPaidLine(text, name) {
+  const lines = String(text).split('\n');
+  const first = lines.findIndex((l) => paidName(l) !== null);
+  if (first < 0) {
+    if (!name) return String(text);
+    const body = String(text).trimEnd().split('\n');
+    const last = body.at(-1).trim();
+    if (!HASHTAG_LINE.test(last)) return [...body, '', `${PAID}${name}`].join('\n');
+    const head = body.slice(0, -1).join('\n').trimEnd();
+    return [head, `${PAID}${name}`, last].filter(Boolean).join('\n\n');
   }
-  if (!name) return String(text);
-  const body = String(text).trimEnd().split('\n');
-  const last = body.at(-1).trim();
-  if (!HASHTAG_LINE.test(last)) return [...body, '', `${PAID}${name}`].join('\n');
-  const head = body.slice(0, -1).join('\n').trimEnd();
-  return [head, `${PAID}${name}`, last].filter(Boolean).join('\n\n');
+  return lines.reduce((kept, line, i) => {
+    if (paidName(line) === null) return [...kept, line];
+    if (i === first && name) return [...kept, `${PAID}${name}`];
+    // the blank line that stood before it goes too, when it would leave two or end the text
+    const next = lines[i + 1];
+    return kept.at(-1) === '' && (next === undefined || next === '') ? kept.slice(0, -1) : kept;
+  }, []).join('\n');
 }
 
 function paidPatch(pkg, name) {
-  const old = savedDetails(pkg).partner;
   const { youtube, instagram } = pkg.platforms ?? {};
   const places = [[youtube, 'description', BG.paid.description, LIMITS.description], [instagram, 'caption', BG.paid.caption, LIMITS.caption]];
   const [yt, ig] = places.map(([platform, field, where, max]) => {
     if (typeof platform?.[field] !== 'string') return { platform };
-    const text = withPaidLine(platform[field], old, name);
+    const text = withPaidLine(platform[field], name);
     return text.length > max ? { error: fmt(BG.paid.noRoom, { where }) } : { platform: { ...platform, [field]: text } };
   });
   return yt.error || ig.error ? { error: yt.error || ig.error } : { youtube: yt.platform, instagram: ig.platform };
