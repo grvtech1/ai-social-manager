@@ -74,7 +74,7 @@ function matcher(db, q) {
 }
 
 /**
- * { groups: [{ kind, count, items, next }], total } for GET /api/files. Without `kind` every kind that has something,
+ * { groups: [{ kind, count, items, next }], counts, total } for GET /api/files. Without `kind` every kind that has something,
  * a few of each; with one, 40 at a time and `next` to pass back as `after`.
  * `look` = { url(file) -> address or null, exists(file) -> boolean }.
  */
@@ -119,5 +119,6 @@ export function listFiles(db, { kind = '', q = '', after = '' } = {}, look) {
       canDelete: !usedIn.length && !KEPT_ELSEWHERE.has(row.kind),
     };
   };
-  return { groups: pages.map(({ shown, ...page }) => ({ ...page, items: shown.map(item) })), total };
+  const counts = Object.fromEntries([...byGroup].map(([group, rows]) => [group, rows.length])); // every kind, for the drawer's dividers
+  return { groups: pages.map(({ shown, ...page }) => ({ ...page, items: shown.map(item) })), counts, total };
 }

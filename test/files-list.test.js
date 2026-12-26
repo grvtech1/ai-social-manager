@@ -30,6 +30,8 @@ test('by kind, newest first, with a few of each when no kind is asked', async ()
   assert.deepEqual(group(data, 'pictures').items.map((i) => i.id), [fresh, old]);
   assert.deepEqual(group(data, 'music').items.map((i) => i.id), [tune]);
   assert.equal(data.total, 3);
+  assert.deepEqual(data.counts, { takes: 0, screens: 0, pictures: 2, pages: 0, clips: 0, music: 1 });
+  assert.deepEqual((await get(db, '?kind=music')).counts, data.counts);
 });
 
 test('one kind comes 40 at a time and `after` goes on where it stopped', async () => {
