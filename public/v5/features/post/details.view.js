@@ -104,7 +104,7 @@ function ctaPart({ pkg, v, busy, lock }) {
   const said = spoken ? html`<p class="bg-help">${fmt(C.spoken, { line: spoken })}</p>` : '';
   if (lock) return part(C.title, html`<p class="bg-line">${v.ctaText ? html`<q>${v.ctaText}</q> (${C.kinds[v.ctaKind] ?? v.ctaKind})` : C.none}</p>${said}`);
   const kinds = CTA_KINDS.map((k) => html`<option value="${k}"${k === v.ctaKind ? html` selected` : ''}>${C.kinds[k]}</option>`);
-  return part(C.title, html`${said}<div class="bg-cta"><div><label class="fl" for="bg-ctaText">${C.text}</label><input class="in" id="bg-ctaText" data-field="ctaText" value="${v.ctaText}" maxlength="${LIMITS.cta}" autocomplete="off" aria-describedby="bg-cta-help"${held(busy)}></div><div><label class="fl" for="bg-ctaKind">${C.kind}</label><select class="in" id="bg-ctaKind" data-field="ctaKind"${off(!busy)}>${kinds}</select></div></div><p class="bg-help" id="bg-cta-help">${C.help}</p>`);
+  return part(C.title, html`${said}<div class="bg-cta"><div><label class="fl" for="bg-ctaText">${C.text}</label><textarea class="in" id="bg-ctaText" data-field="ctaText" rows="2" maxlength="${LIMITS.cta}" autocomplete="off" aria-describedby="bg-cta-help"${held(busy)}>${v.ctaText}</textarea></div><div><label class="fl" for="bg-ctaKind">${C.kind}</label><select class="in" id="bg-ctaKind" data-field="ctaKind"${off(!busy)}>${kinds}</select></div></div><p class="bg-help" id="bg-cta-help">${C.help}</p>`);
 }
 
 /** One value in words, for the choice between the saved one and his. */

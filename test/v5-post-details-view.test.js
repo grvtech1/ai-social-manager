@@ -177,3 +177,7 @@ test('export only: the closed slip says these labels are not sent anywhere', () 
   assert.match(text(view({ exportOnly: true })), /These labels are not sent anywhere: this app only exports your video\./);
   assert.doesNotMatch(text(view()), /not sent anywhere/);
 });
+
+test('the asking line has a box of two lines: a whole sentence is seen on a phone', () => {
+  assert.match(view({ open: true }), /<textarea class="in" id="bg-ctaText" data-field="ctaText" rows="2" maxlength="120"[^>]*>[^<]+<\/textarea>/);
+});
