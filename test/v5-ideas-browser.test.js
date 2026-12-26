@@ -128,13 +128,16 @@ test('Ideas in a real browser: the board, the open story, the other views, keybo
     await page.wait(`!document.querySelector('.id-sheet form[data-form="flag"]')`);
     assert.equal(posts('/status').length, 1);
     const pack = await intercept(page, '*/factpack', () => okJson({ facts: [{ text: 'The reader works in eleven languages.', usable: true, sources: ['Acme Blog'] }], numberDisagreements: [{ context: 'languages', values: ['11', '9'] }], doNotUse: [{ url: 'https://news.acme.example/x', reason: 'could not be read' }] }));
-    await click(page, '.id-sheet [data-act="check"]');
-    await page.wait(`document.querySelector('.id-sheet')?.innerText.includes('could not be read')`);
-    await page.evalJs(`document.querySelector('.id-sheet .sheet-body').scrollTop = 9999`);
-    await glance('story-checked-1440');
-    const stay = await rectOf(page, '.id-sheet .sheet-foot .btn.y');
-    assert.ok(stay && stay.y > 0 && stay.y + stay.h <= 900, 'the main button stays in view while the sources scroll');
-    await pack.off();
+    try {
+      await click(page, '.id-sheet [data-act="check"]');
+      await page.wait(`document.querySelector('.id-sheet')?.innerText.includes('could not be read')`);
+      await page.evalJs(`document.querySelector('.id-sheet .sheet-body').scrollTop = 9999`);
+      await glance('story-checked-1440');
+      const stay = await rectOf(page, '.id-sheet .sheet-foot .btn.y');
+      assert.ok(stay && stay.y > 0 && stay.y + stay.h <= 900, 'the main button stays in view while the sources scroll');
+    } finally {
+      await pack.off(); // also after a failure: the next part must not get these answers
+    }
     await page.key('Escape', 'Escape', 27);
     await page.wait(`!document.querySelector('dialog.id-sheet[open]') && !location.hash.includes('id=')`);
     await page.guards(1440);
@@ -254,13 +257,14 @@ test('Ideas in a real browser: the board, the open story, the other views, keybo
 
   await t.test('while the app is looking for stories, a press on the button asks for nothing', async () => {
     const runs = await intercept(page, '*/api/research/runs', () => okJson([{ id: 'r9', status: 'running', started_at: new Date().toISOString() }]));
-    await page.go('#/videos');
-    await open('today', `!!document.querySelector('[data-act="research"][aria-disabled="true"]')`);
-    await click(page, '[data-act="research"]');
-    await settle();
-    assert.equal(posts('/research/run').length, 0);
-    await runs.off();
-    await page.go('#/videos');
+    try {
+      await open('today', `!!document.querySelector('[data-act="research"][aria-disabled="true"]')`);
+      await click(page, '[data-act="research"]');
+      await settle();
+      assert.equal(posts('/research/run').length, 0);
+    } finally {
+      await runs.off(); // also after a failure: the next part must not get these answers
+    }
   });
 
   await t.test('the weak stories open from their one line', async () => {
@@ -275,12 +279,15 @@ test('Ideas in a real browser: the board, the open story, the other views, keybo
   await t.test('paste a link that cannot be read: it says why', async () => {
     await open('today', READY);
     const answer = await intercept(page, '*/api/evidence', (r) => (r.method === 'POST' ? errorJson(400, 'invalid', 'The page could not be read automatically') : null));
-    await page.evalJs(`(() => { const e = document.querySelector('form[data-form="paste"] [name="url"]'); e.value = 'https://news.acme.example/closed'; e.dispatchEvent(new Event('input', { bubbles: true })); })()`);
-    await click(page, 'form[data-form="paste"] button[type="submit"]');
-    await page.wait(`!!document.querySelector('.paste-say.bad')`);
-    await page.evalJs(`document.querySelector('form[data-form="paste"]').scrollIntoView({ block: 'center' })`);
-    await shot('paste-failed-1440');
-    await answer.off();
+    try {
+      await page.evalJs(`(() => { const e = document.querySelector('form[data-form="paste"] [name="url"]'); e.value = 'https://news.acme.example/closed'; e.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+      await click(page, 'form[data-form="paste"] button[type="submit"]');
+      await page.wait(`!!document.querySelector('.paste-say.bad')`);
+      await page.evalJs(`document.querySelector('form[data-form="paste"]').scrollIntoView({ block: 'center' })`);
+      await shot('paste-failed-1440');
+    } finally {
+      await answer.off(); // also after a failure: the next part must not get these answers
+    }
   });
 
   await t.test('390 and 320: no sideways scroll, 44 px targets, actions always shown', async () => {
@@ -307,6 +314,8 @@ test('Ideas in a real browser: the board, the open story, the other views, keybo
     for (const [view, ready] of [['later', `!!document.querySelector('#view-h')`], ['drafts', `!!document.querySelector('[data-act="approve"]')`], ['trending', `!!document.querySelector('[data-act="topic"]')`], ['channels', `!!document.querySelector('[data-act="use"]')`], ['topics', `!!document.querySelector('[data-act="filter"]')`], ['sources', `!!document.querySelector('[data-act="toggle"]')`]]) {
       await open(view, ready);
       await page.guards(390);
+      assert.ok(await page.evalJs(`(() => { const row = document.querySelector('.id-tabs-row').getBoundingClientRect(); const tab = document.querySelector('.id-tabs a[aria-current="page"]').getBoundingClientRect(); return tab.left >= row.left && tab.right <= row.right - 26 && window.scrollX === 0 && window.scrollY === 0; })()`), `${view}: the open tab is in sight, and the page has not moved`);
+      if (view === 'drafts') assert.equal(await page.evalJs(`getComputedStyle(document.querySelector('.id-drafts .own')).backgroundImage`), 'none', 'no ruled lines through his words');
       await shot(`${view}-390`);
     }
   });
@@ -322,15 +331,21 @@ test('Ideas in a real browser: the board, the open story, the other views, keybo
       await page.size(width);
       for (const [name, pattern, decide, ready] of states) {
         const answer = await intercept(page, pattern, decide);
-        await open('today', ready);
-        assert.ok(await page.evalJs('document.documentElement.scrollWidth') <= width, `${name}: no sideways scroll`);
-        await shot(`state-${name}-${width}`);
-        await answer.off();
+        try {
+          await open('today', ready);
+          assert.ok(await page.evalJs('document.documentElement.scrollWidth') <= width, `${name}: no sideways scroll`);
+          await shot(`state-${name}-${width}`);
+        } finally {
+          await answer.off(); // also after a failure: the next part must not get these answers
+        }
       }
       const one = await intercept(page, '*/api/topics?*', () => okJson([{ id: 'one', title: STORIES[0].title, status: 'candidate', score: 0.8, pillar: 'news', kind: 'time_sensitive', origin: 'research', breakdown: {}, demand: {}, evidence: [], evidenceIds: [], created_at: ago(2), updated_at: ago(2) }]));
-      await open('today', READY);
-      await shot(`state-one-story-${width}`);
-      await one.off();
+      try {
+        await open('today', READY);
+        await shot(`state-one-story-${width}`);
+      } finally {
+        await one.off(); // also after a failure: the next part must not get these answers
+      }
     }
   });
 
@@ -338,14 +353,17 @@ test('Ideas in a real browser: the board, the open story, the other views, keybo
     await page.size(1440);
     await open('today', READY);
     const hold = await intercept(page, '*/produce', () => 'hold');
-    await click(page, '.cut-lead .btn.y');
-    await page.evalJs(`document.querySelector('.cut-lead .btn.y')?.click()`);
-    await sleep(600);
-    await shot('making-1440');
-    assert.equal(posts('/produce').length, 1, 'one request');
-    await hold.release(okJson({ item: { id: 'cnt-made' }, existing: false }));
-    await page.wait(`location.hash.startsWith('#/script/cnt-made')`);
-    await hold.off();
+    try {
+      await click(page, '.cut-lead .btn.y');
+      await page.evalJs(`document.querySelector('.cut-lead .btn.y')?.click()`);
+      await sleep(600);
+      await shot('making-1440');
+      assert.equal(posts('/produce').length, 1, 'one request');
+      await hold.release(okJson({ item: { id: 'cnt-made' }, existing: false }));
+      await page.wait(`location.hash.startsWith('#/script/cnt-made')`);
+    } finally {
+      await hold.off(); // also after a failure: the next part must not get these answers
+    }
   });
 
   await t.test('a title and one line make an idea of his own', async () => {
