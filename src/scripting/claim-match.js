@@ -271,7 +271,7 @@ function tenseVerdict(c, s) {
  * capitalised anyway); it is strong when it has an inner capital or a digit ("OpenAI", "GPT5") or is capitalised again later in the
  * sentence. A plural noun or a scope word at the start ("Users", "Some") is no name at all.
  */
-function namesIn(text) {
+export function namesIn(text) {
   const s = String(text ?? '');
   // opens a sentence or a line: only the white space before the word is walked back, so a long text stays linear
   const opens = (at) => {

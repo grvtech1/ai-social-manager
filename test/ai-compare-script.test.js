@@ -73,7 +73,7 @@ test('his pick becomes the video\'s new version (addVersion), the render is queu
   assert.equal(out.versionNo, 1);
   const version = getVersion(db, out.versionId);
   assert.equal(version.created_by, 'ai:openrouter/nvidia/nemotron-3-ultra-550b-a55b:free');
-  assert.match(version.change_note, /AI muqabla/);
+  assert.match(version.change_note, /^Picked script [ABC] without seeing the names/);
   assert.equal(version.package.platforms.youtube.title.startsWith('PHP mein do bade chhed'), true);
   assert.equal(db.get("SELECT COUNT(*) AS n FROM jobs WHERE type = 'content.render'").n, 1);
   const shown = out.view;

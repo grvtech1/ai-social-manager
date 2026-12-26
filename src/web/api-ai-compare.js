@@ -50,7 +50,7 @@ export function registerAiCompare(router, ctx) {
   router.get('/api/ai/compare/:runId', (req, res, { runId }) => ok(res, runView(db, runId)));
 
   router.post('/api/ai/compare/:runId/pick', async (req, res, { runId }) => {
-    laptopOnly(req, 'Muqable ka faisla');
+    laptopOnly(req, 'Choosing one of the answers');
     const body = await readJson(req, 4096);
     // Only the label: any text that came with it is dropped here (never stored, never sent to an AI).
     ok(res, pickCompare({ db, settings: getSettings(), runId, label: body?.label }));
