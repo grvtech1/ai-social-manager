@@ -227,6 +227,12 @@ function markOf(line, lineId, idOf) {
   };
 }
 
+/** Why a line left by itself, and the staying line that says it again (a filler says nothing). */
+function cutOf(line, lineId, idOf) {
+  const like = idOf.get(line.like);
+  return { lineId, why: line.why, ...(like ? { like } : {}) };
+}
+
 /** The tellings of one thing as [{ lineId, takeId, firstWord, lastWord }]: groups are places in the first edit. */
 const tellingsOf = (groups, lines, idOf) => groups.map((g) => g.map((key) => {
   const line = lines.find((l) => l.key === key);
@@ -241,8 +247,8 @@ function pointsOf(pkg, lines, takes) {
 
 /**
  * The package with every sentence of all his takes as its script: { takes: [{ id, words: [{ text, start, end }] }],
- * edit: firstEdit() of those takes }. A sentence that is out is a line dropped; an asked one is kept with a mark
- * (takePlan.marks); tellings of one thing are listed (takePlan.tellings). A new package; nothing given is changed.
+ * edit: firstEdit() of those takes }. A sentence that is out is a line dropped, with its reason (takePlan.cuts); an
+ * asked one is kept with a mark (takePlan.marks); tellings of one thing are listed (takePlan.tellings). A new package; nothing given is changed.
  */
 export function packageFromTakes(pkg, { takes, edit }) {
   const wordsOf = new Map(takes.map((t) => [t.id, t.words]));
@@ -257,12 +263,13 @@ export function packageFromTakes(pkg, { takes, edit }) {
   const plan = storyPlan({ scenes, takes: takes.map((t) => ({ id: t.id, words: t.words, exclude: [] })), decisions, choices: lineChoices });
   checkFound(plan.lines.filter((l) => l.status !== 'kept' && !decisions[l.id]));
   const marks = ordered.flatMap((l, i) => (l.state === 'ask' ? [markOf(l, script[i].id, idOf)] : []));
+  const cuts = ordered.flatMap((l, i) => (l.state === 'out' ? [cutOf(l, script[i].id, idOf)] : []));
   const tellings = tellingsOf(edit.groups, all, idOf);
   return {
     ...pkg,
     hooks: hooksOf(ordered.find((l) => l.state !== 'out').text),
     recommendedHook: 0,
     scenes,
-    takePlan: { ...plan, by: edit.answered ? BY_MODEL : BY_RULES, lineChoices, ...(marks.length ? { marks } : {}), ...(tellings.length ? { tellings } : {}) },
+    takePlan: { ...plan, by: edit.answered ? BY_MODEL : BY_RULES, lineChoices, ...(marks.length ? { marks } : {}), ...(cuts.length ? { cuts } : {}), ...(tellings.length ? { tellings } : {}) },
   };
 }

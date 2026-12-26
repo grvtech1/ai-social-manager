@@ -261,7 +261,10 @@ export const takePlanSchema = z.object({
     .refine(r => r.lastWord >= r.firstWord && r.to > r.from, 'A speed range must end after it starts')).min(1).max(MAX_SPEED_RANGES).optional(),
   lines: z.array(storyLineSchema).max(200).optional(),
   // The first edit (recording-package.js packageFromTakes): the lines it asks him about, and the tellings of one thing.
-  marks: z.array(z.object({ lineId: text(60), ask: z.enum(['again', 'side', 'fact']), like: text(60).optional(), facts: z.array(z.string().max(60)).max(20).optional() }).strict()).max(200).optional(),
+  // `kept`: he was asked and keeps the line, so it is not asked again.
+  marks: z.array(z.object({ lineId: text(60), ask: z.enum(['again', 'side', 'fact']), like: text(60).optional(), facts: z.array(z.string().max(60)).max(20).optional(), kept: z.literal(true).optional() }).strict()).max(200).optional(),
+  // The lines the first edit cut by itself: why, and the staying line that says it again.
+  cuts: z.array(z.object({ lineId: text(60), why: z.enum(['again', 'broke', 'filler']), like: text(60).optional() }).strict()).max(200).optional(),
   tellings: z.array(z.array(z.object({ lineId: text(60), takeId: text(60), firstWord: wordIndex, lastWord: wordIndex }).strict()).min(2).max(200)).max(100).optional(),
   pieces: z.array(z.object({ takeId: z.string().max(60), start: z.number().min(0), end: z.number().min(0), lineIds: z.array(z.string().max(60)).max(100), cutouts: z.array(cutoutSchema).max(30) })).max(120).optional(),
   leftOut: z.array(z.object({ lineId: z.string().max(60), takeId: z.string().max(60), start: z.number().min(0), end: z.number().min(0), why: z.string().max(60) })).max(200).optional(),

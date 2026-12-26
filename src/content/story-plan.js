@@ -90,18 +90,27 @@ export function decisionsOf(plan, scenes = null) {
 const without = (l, key) => Object.fromEntries(Object.entries(l).filter(([k]) => k !== key));
 
 /**
- * `after` with the marks and tellings of the first edit that are still true: each is about a line's words, so it goes
- * when its line id no longer says what it said in `before`. A new package when something changes; inputs unchanged.
+ * `after` with the marks, cut reasons and tellings of the first edit that are still true: each is about a line's words,
+ * so it goes when its line id no longer says what it said in `before`. A new package when something changes; inputs
+ * unchanged.
  */
 export function settleMarks(before, after) {
   const plan = after?.takePlan;
-  if (!plan?.marks && !plan?.tellings) return after;
+  if (!plan?.marks && !plan?.cuts && !plan?.tellings) return after;
   const was = new Map((before.takePlan?.lines ?? []).map((l) => [l.id, l.text]));
   const same = new Set((plan.lines ?? []).filter((l) => was.get(l.id) === l.text).map((l) => l.id));
-  const marks = (plan.marks ?? []).filter((m) => same.has(m.lineId)).map((m) => (m.like && !same.has(m.like) ? without(m, 'like') : m));
+  const stillTrue = (list = []) => list.filter((m) => same.has(m.lineId)).map((m) => (m.like && !same.has(m.like) ? without(m, 'like') : m));
+  const [marks, cuts] = [stillTrue(plan.marks), stillTrue(plan.cuts)];
   const tellings = (plan.tellings ?? []).map((g) => g.filter((t) => same.has(t.lineId))).filter((g) => g.length > 1);
-  const { marks: _marks, tellings: _tellings, ...rest } = plan;
-  return { ...after, takePlan: { ...rest, ...(marks.length ? { marks } : {}), ...(tellings.length ? { tellings } : {}) } };
+  const { marks: _marks, cuts: _cuts, tellings: _tellings, ...rest } = plan;
+  return { ...after, takePlan: { ...rest, ...(marks.length ? { marks } : {}), ...(cuts.length ? { cuts } : {}), ...(tellings.length ? { tellings } : {}) } };
+}
+
+/** His answer on asked lines: a line he keeps is marked `kept`, so it is not asked again; cutting it takes that off. */
+export function rememberKept(plan, lineIds, decision) {
+  const ids = new Set(lineIds);
+  if (!plan.marks?.some((m) => ids.has(m.lineId))) return plan;
+  return { ...plan, marks: plan.marks.map((m) => (ids.has(m.lineId) ? { ...without(m, 'kept'), ...(decision === null ? { kept: true } : {}) } : m)) };
 }
 
 /**
