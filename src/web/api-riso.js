@@ -918,6 +918,10 @@ export function registerRiso(router, ctx, opts = {}) {
     ok(res, { activated: sha });
   });
 
+  // Takes a reel still needs: its voice, and, while it has no finished one, the earlier voice that comes back if the new run fails.
+  const VOICE_STEPS_IN_USE = `SELECT result_json FROM riso_steps AS s WHERE kind = 'voice' AND (status NOT IN ('failed','cancelled','superseded')
+    OR (status = 'superseded' AND NOT EXISTS (SELECT 1 FROM riso_steps AS n WHERE n.episode_id = s.episode_id AND n.kind = 'voice' AND n.status IN ('done','accepted'))))`;
+
   // ---- GET /api/riso/takes/space ----
   // List app-downloaded voice run folders in <risoWorkDir>/voice-data/ that have .app-run.json
   // AND have a matching riso_voice_runs row. Reports size, episode title, and in-use status.
@@ -933,9 +937,7 @@ export function registerRiso(router, ctx, opts = {}) {
     catch { ok(res, { runs: [] }); return; }
 
     // For in-use check: find all live (not failed/cancelled/superseded) voice steps and their runDir
-    const liveVoiceSteps = db.all(
-      "SELECT result_json FROM riso_steps WHERE kind = 'voice' AND status NOT IN ('failed','cancelled','superseded')",
-    );
+    const liveVoiceSteps = db.all(VOICE_STEPS_IN_USE);
     const inUseRunIds = new Set();
     for (const step of liveVoiceSteps) {
       try {
@@ -1016,9 +1018,7 @@ export function registerRiso(router, ctx, opts = {}) {
     const voiceDataDir = path.join(risoWork, 'voice-data');
 
     // Find in-use run IDs
-    const liveVoiceSteps = db.all(
-      "SELECT result_json FROM riso_steps WHERE kind = 'voice' AND status NOT IN ('failed','cancelled','superseded')",
-    );
+    const liveVoiceSteps = db.all(VOICE_STEPS_IN_USE);
     const inUseRunIds = new Set();
     for (const step of liveVoiceSteps) {
       try {

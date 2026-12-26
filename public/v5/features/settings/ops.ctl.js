@@ -179,6 +179,7 @@ export function createOperationsController({ request, phone = () => false, onPho
       case 'vault-restore': case 'vault-trust': return withTone(stagedOutcome(answer, S.vault.said), plan.kind);
       case 'riso-update': return withTone(risoMadeOutcome(answer, D.riso?.engine), plan.kind);
       case 'riso-activate': return withTone(risoActivatedOutcome(plan.sha, D.riso?.engine), plan.kind);
+      case 'riso-free-takes': return D.riso?.takes?.count === 0 ? note('ok', plan.kind, S.riso.said.takesDeleted) : note('info', plan.kind, S.riso.said.takesLeft);
       case 'cloud-check': return checkedNote(answer);
       case 'cloud-roles': return sameRoles(D.cloud?.chosen, plan.picked) ? note('ok', plan.kind, S.cloud.said.saved) : note('info', plan.kind, S.cloud.said.savedDifferent);
       case 'cloud-conn': {

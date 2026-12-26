@@ -4,7 +4,7 @@
 // second step of a restore from an unknown copy exists only after the app asked for it; the words of an error come from its code.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readJobs, readJobDetail, readDoctor, readPulse, readCosts, readCloud, readBatches, readFlows, readLogs, readOpsParts, readRisoGate, readRisoEngine, packOf, typedPackOf, canRetry, canCancel, jobIdOf, ROLE_KEYS } from '../public/v5/features/settings/ops.read.model.js';
+import { readJobs, readJobDetail, readDoctor, readPulse, readCosts, readCloud, readBatches, readFlows, readLogs, readOpsParts, readRisoGate, readRisoEngine, readTakeSpace, packOf, typedPackOf, canRetry, canCancel, jobIdOf, ROLE_KEYS } from '../public/v5/features/settings/ops.read.model.js';
 import { planOf, partOf, partOfKind, kindOf, PART_IDS, RUNNABLE, ACTION_KINDS, backupSummary, pruneSummary, testOutcome, stagedOutcome, followWords, stampIso, risoMadeOutcome, risoActivatedOutcome, missWords } from '../public/v5/features/settings/ops.model.js';
 import { clip, baseName, sizeText, usd, whenText, countOf, plainProblem, plainLine } from '../public/v5/features/settings/ops.text.model.js';
 import { operations as S } from '../public/v5/strings/en.operations.js';
@@ -15,7 +15,8 @@ const jobs = readJobs(state.jobs);
 const ops = readOpsParts({ backups: state.backups, vault: state.vault, lastBackup: state.lastBackup, lastSchedulerTick: state.lastTick, sleepGaps: state.sleepGaps });
 const cloud = readCloud({ budgetMinutes: 1800, reserveMinutes: 120, cloudOn: true, chosen: state.cloud.chosen, accounts: [{ slot: 1, configured: true, owner: 'fake-user-one', roles: ['render'], minutes: 600 }, { slot: 2, configured: true, owner: 'fake-user-two', roles: ['clips'], minutes: 1700 }, { slot: 3, configured: false, owner: null, roles: [], minutes: 0 }] });
 const riso = { enabled: true, engine: readRisoEngine({ activeSha: 'a1b2c3d4e5f6', createdAt: '2026-12-18T09:00:00.000Z', fileCount: 42, scratchConfigured: true }) };
-const data = { jobs, backups: ops.backups, vault: ops.vault, cloud, riso };
+const takes = readTakeSpace({ runs: [{ runId: 'rvr_old1', sizeMB: 12.4, inUse: false }, { runId: 'rvr_used', sizeMB: 9, inUse: true }, { runId: '../x', sizeMB: 9, inUse: false }, { runId: 'rvr_empty', sizeMB: 0, inUse: false }] });
+const data = { jobs, backups: ops.backups, vault: ops.vault, cloud, riso: { ...riso, takes } };
 
 test('text helpers: control characters and long runs are cleaned, a file name loses its folders, numbers that are not reported stay null', () => {
   assert.equal(clip('a\u0000b\n  c'), 'a b c');
@@ -194,7 +195,7 @@ test('every action has a plan with what it touches and what happens, and a reque
     verify: ask('backup-verify', NAME_A), restore: ask('backup-restore', NAME_A), del: ask('backup-delete', NAME_A),
     vverify: ask('vault-verify', STAMP_A), vrestore: ask('vault-restore', STAMP_A), vtrust: ask('vault-trust', STAMP_A, { trustFor: STAMP_A }), prune: ask('prune'),
     check: ask('cloud-check'), conn: ask('cloud-conn'), roles: ask('cloud-roles', { render: '2', transcribe: 1, clips: '2', voice: 3 }),
-    rupdate: ask('riso-update'), ractivate: ask('riso-activate', 'FEDCBA987654'),
+    rupdate: ask('riso-update'), ractivate: ask('riso-activate', 'FEDCBA987654'), rfree: ask('riso-free-takes'),
   };
   assert.equal(Object.keys(plans).length, ACTION_KINDS.length, 'every kind of action is covered');
   for (const [name, plan] of Object.entries(plans)) {
@@ -204,6 +205,7 @@ test('every action has a plan with what it touches and what happens, and a reque
     assert.ok(plan.request, name);
     assert.ok(Object.isFrozen(plan), name);
   }
+  assert.deepEqual(plans.rfree.request, { method: 'POST', path: '/api/riso/takes/free', body: { runIds: ['rvr_old1'] } }, 'only runs no reel uses, with takes to delete');
   assert.deepEqual(plans.run.request, { method: 'POST', path: '/api/jobs/run/research.run' });
   assert.deepEqual(plans.retry.request, { method: 'POST', path: '/api/jobs/job_fail1/retry' });
   assert.deepEqual(plans.cancel.request, { method: 'POST', path: '/api/jobs/job_wait1/cancel' });

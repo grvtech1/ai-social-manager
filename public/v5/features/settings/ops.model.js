@@ -23,7 +23,7 @@ const SLOT_SET = new Set(SLOTS);
 
 export const OPS_PATHS = Object.freeze({
   jobs: '/api/jobs', ops: '/api/ops', health: '/api/ops/health', pulse: '/api/ops/pulse', costs: '/api/costs',
-  cloud: '/api/cloud/accounts', batches: '/api/cloud/batches', flows: '/api/dataflows', logs: '/api/logs', settings: '/api/settings', riso: '/api/riso/engine',
+  cloud: '/api/cloud/accounts', batches: '/api/cloud/batches', flows: '/api/dataflows', logs: '/api/logs', settings: '/api/settings', riso: '/api/riso/engine', takes: '/api/riso/takes/space',
 });
 export const jobPath = (id) => `/api/jobs/${encodeURIComponent(id)}`;
 
@@ -101,6 +101,12 @@ const MAKERS = new Map([
   // The Riso engine pack: only while the saved Riso switch is exactly on and the app says its Riso folder is set up. Neither makes a video; Update only makes a pack.
   ['riso-update', (_target, data) => (risoReady(data)
     ? confirmed('riso', S.riso.updateTitle, S.riso.updateScope, S.riso.updateEffect, S.riso.updateConfirm, { request: post('/api/riso/engine/update'), danger: false, reread: ['riso'] }) : null)],
+  // Old voice takes: only the sound files of runs that no reel uses; the app checks each one again before it deletes.
+  ['riso-free-takes', (_target, data) => {
+    const takes = data.riso?.enabled === true ? data.riso.takes : null;
+    return takes?.count
+      ? confirmed('riso', S.riso.takesTitle, fill(S.riso.takesScope, { n: takes.count, mb: takes.mb }), S.riso.takesEffect, S.riso.takesConfirm, { request: post('/api/riso/takes/free', { runIds: takes.runIds }), danger: true, reread: ['riso'] }) : null;
+  }],
   ['riso-activate', (typed, data) => {
     const sha = typedPackOf(typed);
     return risoReady(data) && sha
@@ -109,7 +115,7 @@ const MAKERS = new Map([
 ]);
 
 const PART_OF_KIND = new Map([['job-run', 'jobs'], ['job-retry', 'jobs'], ['job-cancel', 'jobs'], ['backup-now', 'backups'], ['backup-verify', 'backups'], ['backup-restore', 'backups'], ['backup-delete', 'backups'],
-  ['vault-verify', 'vault'], ['vault-restore', 'vault'], ['vault-trust', 'vault'], ['prune', 'cleanup'], ['cloud-check', 'cloud'], ['cloud-conn', 'cloud'], ['cloud-roles', 'cloud'], ['riso-update', 'riso'], ['riso-activate', 'riso']]);
+  ['vault-verify', 'vault'], ['vault-restore', 'vault'], ['vault-trust', 'vault'], ['prune', 'cleanup'], ['cloud-check', 'cloud'], ['cloud-conn', 'cloud'], ['cloud-roles', 'cloud'], ['riso-update', 'riso'], ['riso-activate', 'riso'], ['riso-free-takes', 'riso']]);
 /** The card an action belongs to, or null for a name that is not an action. */
 export const partOfKind = (kind) => (typeof kind === 'string' ? PART_OF_KIND.get(kind) ?? null : null);
 

@@ -219,6 +219,14 @@ export function readRisoGate(answer) {
   return isObject(answer.settings.risoReels) && answer.settings.risoReels.enabled === true;
 }
 
+/** GET /api/riso/takes/space -> the runs no reel uses that still hold takes { count, mb, runIds } (50 at a time, the most the app deletes), or null (damaged). */
+export function readTakeSpace(answer) {
+  if (!isObject(answer) || !Array.isArray(answer.runs)) return null;
+  const old = answer.runs.filter((r) => isObject(r) && r.inUse === false && Number(r.sizeMB) > 0 && /^rvr_[a-z0-9]+$/.test(String(r.runId))).slice(0, 50);
+  const mb = old.length ? Math.max(1, Math.round(old.reduce((n, r) => n + Number(r.sizeMB), 0))) : 0;
+  return Object.freeze({ count: old.length, mb, runIds: Object.freeze(old.map((r) => r.runId)) });
+}
+
 /** GET /api/riso/engine -> the active pack and whether the Riso folder is set up, or null (damaged). No pack at all is a real answer. */
 export function readRisoEngine(answer) {
   if (!isObject(answer)) return null;
