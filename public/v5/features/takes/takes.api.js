@@ -1,0 +1,21 @@
+// The Takes screen's calls (src/web/api-takes.js, api-content.js, api-core.js). `api(method, path, body)` is v2's transport:
+// it returns the answer's `data` and throws an ApiError with the server's plain message and hint.
+const enc = encodeURIComponent;
+
+export const takesApi = (api) => Object.freeze({
+  takes: (id) => api('GET', `/api/content/${enc(id)}/takes`),
+  words: (id) => api('GET', `/api/content/${enc(id)}/takes/words`),
+  // The video itself, for its name, language and whether it is approved.
+  video: (id) => api('GET', `/api/content/${enc(id)}`),
+  jobs: () => api('GET', '/api/jobs'),
+  // The take's light copy for the player: { state: 'ready', url } | { state: 'making' | 'failed' | 'skipped' }.
+  proxy: (takeId) => api('POST', `/api/takes/${enc(takeId)}/proxy`, {}),
+  // The parts of a take never to use; the whole list is sent each time.
+  exclude: (takeId, ranges) => api('PUT', `/api/assets/${enc(takeId)}/exclude`, { ranges }),
+  // `again`: takes to listen to once more. Takes with no words are listened to in any case.
+  hear: (id, again) => api('POST', `/api/content/${enc(id)}/takes/transcribe`, again.length ? { again } : {}),
+  stop: (jobId) => api('POST', `/api/jobs/${enc(jobId)}/cancel`, {}),
+  choose: (id) => api('POST', `/api/content/${enc(id)}/takes/plan`, {}),
+  join: (id) => api('POST', `/api/content/${enc(id)}/takes/join`, {}),
+  remove: (takeId) => api('DELETE', `/api/assets/${enc(takeId)}`),
+});

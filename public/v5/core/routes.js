@@ -15,4 +15,5 @@ export const ROUTES = Object.freeze({
   comments: () => import('../features/comments/comments.route.js'),
   ideas: Object.assign(() => import('../features/ideas/ideas.route.js'), { onePage: true }), // its views and stories are one page
   plan: () => import('../features/plan/plan.route.js'),
+  takes: () => import('../features/takes/takes.route.js'),
 });
