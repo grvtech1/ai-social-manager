@@ -7,7 +7,7 @@ import { validatePackage } from '../src/content/package-schema.js';
 import { getIdea } from '../src/research/ideas.js';
 import { defaultSettings } from '../src/core/settings.js';
 import {
-  aiFacts, addTags, askLines, buildPackage, changes, holdFor, lockOf, paidMissing, partNote, platformsOf, savedDetails, spokenEnd, summary, tagSize, values,
+  aiFacts, addTags, askLines, buildPackage, changes, holdFor, lockOf, conflicts, drafted, keepMine, paidMissing, partNote, tagDraft, useSaved, platformsOf, savedDetails, spokenEnd, summary, tagSize, values,
 } from '../public/v5/features/post/details.model.js';
 
 const SETTINGS = defaultSettings();
@@ -97,7 +97,7 @@ test('tags: the limits are said before they are hit, and what did not fit stays 
 
 test('a draft changes only what he touched, and the app accepts the result', () => {
   const pkg = freeze(REAL());
-  const draft = { yt: true, meta: false, tags: ['one', 'two'], cover: 'New words', ctaText: 'Tell me in a comment', ctaKind: 'comment' };
+  const draft = { yt: true, meta: false, tags: tagDraft(savedDetails(pkg).tags, ['one', 'two']), cover: 'New words', ctaText: 'Tell me in a comment', ctaKind: 'comment' };
   assert.deepEqual(changes(pkg, draft), ['yt', 'meta', 'tags', 'cover', 'cta']);
   const { pkg: next, error } = buildPackage(pkg, draft);
   assert.equal(error, '');
@@ -116,7 +116,7 @@ test('a draft changes only what he touched, and the app accepts the result', () 
 test('a draft equal to what is saved is no change, and nothing is built', () => {
   const pkg = REAL();
   const s = savedDetails(pkg);
-  const same = { yt: s.yt, meta: s.meta, tags: [...s.tags], paid: false, partner: '', cover: ` ${s.cover} `, ctaText: s.ctaText, ctaKind: s.ctaKind };
+  const same = { yt: s.yt, meta: s.meta, tags: { added: [], removed: [] }, paid: false, partner: '', cover: ` ${s.cover} `, ctaText: s.ctaText, ctaKind: s.ctaKind };
   assert.deepEqual(changes(pkg, same), []);
   assert.deepEqual(buildPackage(pkg, same), { pkg: null, error: '' });
 });
@@ -249,4 +249,51 @@ test('a line left in the words with no partner saved can be taken out, and the o
   assert.equal(next.platforms.instagram.caption, clean.platforms.instagram.caption);
   assert.equal(next.platforms.youtube.description, clean.platforms.youtube.description);
   assert.equal(next.disclosures.sponsorship, null);
+});
+
+// The draft he holds while the video may change elsewhere: only what differs, each over the saved value it was made on.
+const EMPTY = Object.freeze({ draft: {}, base: {} });
+const covered = (pkg, text) => ({ ...pkg, cover: { ...pkg.cover, text } });
+
+test('a draft holds only what differs from the saved value', () => {
+  const pkg = tagged(2);
+  const on = drafted(pkg, EMPTY, { yt: true });
+  assert.deepEqual(on, { draft: { yt: true }, base: { yt: false } });
+  assert.deepEqual(drafted(pkg, on, { yt: false }), EMPTY);
+  assert.deepEqual(drafted(pkg, EMPTY, { tags: tagDraft(savedDetails(pkg).tags, ['tag 0', 'tag 1']), cover: savedDetails(pkg).cover, writeLine: true }), EMPTY);
+});
+
+test('tags are kept as added and removed ones, and go on top of the list as it is saved now', () => {
+  const tags = (list) => ({ ...tagged(0), platforms: { ...tagged(0).platforms, youtube: { ...tagged(0).platforms.youtube, tags: list } } });
+  const mine = drafted(tags(['one', 'two']), EMPTY, { tags: tagDraft(['one', 'two'], ['two', 'three']) });
+  assert.deepEqual(mine.draft.tags, { added: ['three'], removed: ['one'] });
+  const later = tags(['one', 'two', 'four']); // someone else added one meanwhile
+  assert.deepEqual(values(later, mine.draft).tags, ['two', 'four', 'three']);
+  assert.deepEqual(conflicts(later, mine), []);
+  assert.deepEqual(drafted(tags(['two', 'three']), mine, {}), EMPTY, 'saved elsewhere exactly as he had it: nothing left');
+  const full = tags(Array.from({ length: 15 }, (_, i) => `t${i}`));
+  assert.equal(buildPackage(full, { tags: { added: ['one more'], removed: [] } }).error, 'YouTube takes 15 tags here. Take one off first.');
+});
+
+test('a field whose saved value changed meanwhile is a choice between both, never a silent overwrite', () => {
+  const pkg = covered(REAL(), 'Old words');
+  const mine = drafted(pkg, EMPTY, { cover: 'My words', yt: true });
+  assert.deepEqual(conflicts(pkg, mine), []);
+  const theirs = covered(pkg, 'Their words');
+  assert.deepEqual(conflicts(theirs, drafted(theirs, mine, {})), ['cover']);
+  const kept = keepMine(theirs, mine, 'cover');
+  assert.deepEqual(conflicts(theirs, kept), []);
+  assert.equal(values(theirs, kept.draft).cover, 'My words');
+  const given = useSaved(mine, 'cover');
+  assert.deepEqual(given, { draft: { yt: true }, base: { yt: false } });
+  assert.equal(values(theirs, given.draft).cover, 'Their words');
+});
+
+test('paid partnership is one choice: the switch and the name together', () => {
+  const pkg = REAL();
+  const mine = drafted(pkg, EMPTY, { paid: true, partner: 'Acme' });
+  const theirs = withAi(pkg, { sponsorship: 'Bolt' });
+  assert.deepEqual(conflicts(theirs, mine), ['partner']);
+  assert.deepEqual(useSaved(mine, 'partner'), EMPTY);
+  assert.deepEqual(conflicts(theirs, keepMine(theirs, mine, 'partner')), []);
 });

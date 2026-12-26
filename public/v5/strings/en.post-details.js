@@ -46,6 +46,14 @@ export const BG = Object.freeze({
     added: 'Added: {tags}',
     removed: 'Removed: {tag}',
   }),
+  other: Object.freeze({
+    title: 'Changed somewhere else while you were editing. Choose before you save.',
+    row: '{label}: saved now {saved}, yours {mine}.',
+    keep: 'Keep mine',
+    use: 'Use the saved one',
+    none: 'nothing',
+    labels: Object.freeze({ yt: 'YouTube altered label', meta: 'AI label', partner: 'Paid partnership', cover: 'Words on the cover', ctaText: 'Last line', ctaKind: 'What the last line asks' }),
+  }),
   paid: Object.freeze({
     title: 'Paid partnership',
     ask: 'Someone paid for this video',

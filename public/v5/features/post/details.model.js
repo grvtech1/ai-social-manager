@@ -117,6 +117,57 @@ export function summary(pkg, on) {
   return Object.freeze({ lines: Object.freeze(lines), warnings: Object.freeze(warnings) });
 }
 
+const low = (t) => t.toLowerCase();
+const has = (list, tag) => list.some((t) => low(t) === low(tag));
+
+/** A tag draft is what he added and what he took off, so it goes on top of whatever list is saved now. */
+export const tagDraft = (saved, list) => Object.freeze({ added: list.filter((t) => !saved.includes(t)), removed: saved.filter((t) => !list.includes(t)) });
+const tagsWith = (saved, { added = [], removed = [] }) => {
+  const kept = saved.filter((t) => !has(removed, t));
+  return [...kept, ...added.filter((t) => !has(kept, t))];
+};
+
+// ---- the draft: only what differs from the saved value, each with the saved value it was made over (base) ----
+const savedOf = (s, field) => (field === 'paid' ? Boolean(s.partner) : s[field]);
+const BASED = Object.freeze(['yt', 'meta', 'paid', 'partner', 'cover', 'ctaText', 'ctaKind']);
+const PAID_FIELDS = Object.freeze(['paid', 'partner']);
+const without = (object, keys) => Object.fromEntries(Object.entries(object).filter(([k]) => !keys.includes(k)));
+const fieldsOf = (field) => (field === 'partner' ? PAID_FIELDS : [field]);
+
+/** { draft, base } after `patch`, or (with no patch) as the video stands now: what is the same as the saved value is dropped. */
+export function drafted(pkg, { draft = {}, base = {} }, patch = {}) {
+  const s = savedDetails(pkg);
+  const entries = Object.entries({ ...draft, ...patch }).map(([field, value]) => {
+    if (field === 'tags') return [field, tagDraft(s.tags, tagsWith(s.tags, value))];
+    return [field, value];
+  });
+  const kept = entries.filter(([field, value]) => {
+    if (field === 'tags') return value.added.length + value.removed.length > 0;
+    return field === 'writeLine' ? value && paidWrong(pkg) : value !== savedOf(s, field);
+  });
+  return {
+    draft: Object.fromEntries(kept),
+    base: Object.fromEntries(kept.filter(([f]) => BASED.includes(f)).map(([f]) => [f, Object.hasOwn(base, f) ? base[f] : savedOf(s, f)])),
+  };
+}
+
+/** The fields he changed whose saved value moved since: 'yt', 'meta', 'partner' (the switch and the name), 'cover', 'ctaText', 'ctaKind'. */
+export function conflicts(pkg, { draft = {}, base = {} }) {
+  const s = savedDetails(pkg);
+  const moved = BASED.filter((f) => Object.hasOwn(draft, f) && Object.hasOwn(base, f) && base[f] !== savedOf(s, f) && draft[f] !== savedOf(s, f));
+  return Object.freeze([...new Set(moved.map((f) => (PAID_FIELDS.includes(f) ? 'partner' : f)))]);
+}
+
+/** He keeps his own value: it now stands over the value saved now. */
+export function keepMine(pkg, { draft, base }, field) {
+  const s = savedDetails(pkg);
+  const mine = fieldsOf(field).filter((f) => Object.hasOwn(draft, f));
+  return { draft, base: { ...base, ...Object.fromEntries(mine.map((f) => [f, savedOf(s, f)])) } };
+}
+
+/** He takes the saved value: his change of that field is dropped. */
+export const useSaved = ({ draft, base }, field) => ({ draft: without(draft, fieldsOf(field)), base: without(base, fieldsOf(field)) });
+
 /** What the controls show: his draft over the saved values. A forced label that is on stays on. draft = only the fields he touched. */
 export function values(pkg, draft = {}) {
   const s = savedDetails(pkg);
@@ -124,7 +175,7 @@ export function values(pkg, draft = {}) {
   return Object.freeze({
     yt: forced && s.yt ? true : draft.yt ?? s.yt,
     meta: forced && s.meta ? true : draft.meta ?? s.meta,
-    tags: draft.tags ?? s.tags,
+    tags: draft.tags ? tagsWith(s.tags, draft.tags) : s.tags,
     paid: draft.paid ?? Boolean(s.partner),
     partner: draft.partner ?? s.partner,
     cover: draft.cover ?? s.cover,
@@ -209,6 +260,8 @@ function paidPatch(pkg, name) {
 }
 
 function draftError(v, changed) {
+  if (changed.includes('tags') && v.tags.length > LIMITS.tags) return BG.tags.full;
+  if (changed.includes('tags') && tagSize(v.tags) > LIMITS.tagsTogether) return BG.tags.total;
   if (changed.includes('partner') && v.paid) {
     if (!partnerOf(v)) return BG.paid.noName;
     if (/[<>]/.test(v.partner)) return BG.paid.sign;

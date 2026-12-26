@@ -459,3 +459,44 @@ test('"Add them" puts stored tags that were never posted into the box, and the s
   await p.cap('save');
   assert.equal(p.bodies[0].package.platforms.instagram.caption, 'Only words\n\n#a #b');
 });
+
+test('after Reload, a newer value is never overwritten silently: both are shown, he chooses, and the rest of the new version stays', async (t) => {
+  const p = await open(t);
+  await p.bg('toggle');
+  await p.type('cover', 'My cover words');
+  await p.key('Enter', 'mine');
+  p.refuse({ status: 409, code: 'version_stale', message: 'This video changed since you opened it.' });
+  await p.bg('save');
+  p.refuse(null);
+  p.elsewhere((d) => {
+    const pkg = d.version.package;
+    const next = { ...pkg, cover: { ...pkg.cover, text: 'Their cover words' }, platforms: { ...pkg.platforms, youtube: { ...pkg.platforms.youtube, tags: ['one', 'two', 'theirs'] } } };
+    return { ...d, item: { ...d.item, current_version_id: 'v9' }, version: { id: 'v9', version_no: 9, package: next } };
+  });
+  await p.click(button({ reload: '' }));
+  assert.match(p.slip(), /Words on the cover: saved now &quot;Their cover words&quot;, yours &quot;My cover words&quot;\./);
+  assert.match(p.slip(), /data-bg="save" disabled/);
+  await later();
+  await p.bg('save');
+  assert.equal(p.writes.length, 1, 'only the refused one');
+  await p.bg('keep-mine', { f: 'cover' });
+  assert.doesNotMatch(p.slip(), /saved now/);
+  await later();
+  await p.bg('save');
+  const [, body] = p.bodies;
+  assert.equal(body.expectedVersionId, 'v9');
+  assert.equal(body.package.cover.text, 'My cover words');
+  assert.deepEqual(body.package.platforms.youtube.tags, ['one', 'two', 'theirs', 'mine']);
+});
+
+test('"Use the saved one" drops his change of that field', async (t) => {
+  const p = await open(t);
+  await p.bg('toggle');
+  await p.type('cover', 'My cover words');
+  p.elsewhere((d) => ({ ...d, version: { ...d.version, package: { ...d.version.package, cover: { ...d.version.package.cover, text: 'Their cover words' } } } }));
+  await p.click(button({ reload: '' }));
+  await p.bg('use-saved', { f: 'cover' });
+  assert.match(p.slip(), /value="Their cover words"/);
+  assert.doesNotMatch(p.slip(), /saved now/);
+  assert.match(p.slip(), /data-bg="save" disabled/);
+});

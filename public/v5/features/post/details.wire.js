@@ -11,11 +11,11 @@ import { guardUnsaved } from '../record/leave.js';
 import { changeStep } from './caption.model.js';
 import { stoppedLine } from './decide.wire.js';
 import { settled } from './states.model.js';
-import { addTags, askLines, buildPackage, changes, lockOf, partNote, platformsOf, values } from './details.model.js';
+import { addTags, askLines, buildPackage, changes, conflicts, drafted, keepMine, lockOf, partNote, platformsOf, savedDetails, tagDraft, useSaved, values } from './details.model.js';
 import { paidLine, slipView, tagCount, tagListView } from './details.view.js';
 
 export const NOTE = 'Before it goes out, edited on the Post screen';
-const CLEAN = Object.freeze({ draft: Object.freeze({}), tagText: '', tagSay: '', error: '', stale: false });
+const CLEAN = Object.freeze({ draft: Object.freeze({}), base: Object.freeze({}), tagText: '', tagSay: '', error: '', stale: false });
 
 export function createDetailsWire({ id, view, calls, $, here, state, set, load, may, allow, ended, why, captionDirty, changed, register, signal }) {
   let ui = Object.freeze({ ...CLEAN, open: false, step: 'edit', busy: false });
@@ -29,6 +29,7 @@ export function createDetailsWire({ id, view, calls, $, here, state, set, load, 
     settled: settled(state().rows, data().states, data().closed),
   });
   const current = () => values(data().pkg, ui.draft);
+  const torn = () => conflicts(data().pkg, ui).length > 0; // a saved value moved under his: he chooses before anything is saved
   const dirty = () => Boolean(data()?.pkg) && !lock() && (changes(data().pkg, ui.draft).length > 0 || ui.tagText.trim() !== '');
   /** The one live line. quiet = heard only: what is said already stands on the screen beside the field. */
   const say = (words, { quiet = false } = {}) => {
@@ -59,7 +60,7 @@ export function createDetailsWire({ id, view, calls, $, here, state, set, load, 
     const is = dirty();
     const show = (selector, on) => { const el = $(selector); if (el) el.hidden = !on; };
     const save = $('#p-before [data-bg="save"]');
-    if (save) save.disabled = !is || ui.busy;
+    if (save) save.disabled = !is || ui.busy || torn();
     show('#p-before [data-bg="undo"]', is);
     show('#p-before .bg-unsaved', is);
     show('#p-before [data-bg="toggle"]', !is);
@@ -79,7 +80,7 @@ export function createDetailsWire({ id, view, calls, $, here, state, set, load, 
 
   /** A change of one field: kept, and the old message about the last save goes. */
   function edit(patch, extra = {}) {
-    put({ draft: Object.freeze({ ...ui.draft, ...patch }), open: true, step: 'edit', error: '', stale: false, ...extra });
+    put({ ...drafted(data().pkg, ui, patch), open: true, step: 'edit', error: '', stale: false, ...extra });
     say('');
   }
 
@@ -98,7 +99,7 @@ export function createDetailsWire({ id, view, calls, $, here, state, set, load, 
 
   function commitTags(text) {
     const got = addTags(current().tags, text);
-    edit(got.added.length ? { tags: Object.freeze(got.tags) } : {}, { tagText: got.left, tagSay: got.problem });
+    edit(got.added.length ? { tags: tagDraft(savedDetails(data().pkg).tags, got.tags) } : {}, { tagText: got.left, tagSay: got.problem });
     drawTags();
     if (got.added.length || got.problem) say([got.added.length ? fmt(BG.tags.added, { tags: got.added.join(', ') }) : '', got.problem].filter(Boolean).join(' '), { quiet: true });
     sync();
@@ -108,14 +109,14 @@ export function createDetailsWire({ id, view, calls, $, here, state, set, load, 
   function untag(index) {
     const tags = current().tags;
     if (!(index >= 0 && index < tags.length)) return;
-    edit({ tags: Object.freeze(tags.filter((_, i) => i !== index)) }, { tagSay: '' });
+    edit({ tags: tagDraft(savedDetails(data().pkg).tags, tags.filter((_, i) => i !== index)) }, { tagSay: '' });
     drawTags();
     say(fmt(BG.tags.removed, { tag: tags[index] }), { quiet: true });
     sync();
   }
 
   async function save(confirmed) {
-    if (ui.busy || !may('slip') || lock()) return;
+    if (ui.busy || !may('slip') || lock() || torn()) return;
     if (ui.tagText.trim() && !commitTags(ui.tagText)) { focus('#bg-tag'); return; }
     const { pkg, error } = buildPackage(data().pkg, ui.draft);
     const caption = pkg && changes(data().pkg, ui.draft).includes('partner') && captionDirty();
@@ -163,7 +164,7 @@ export function createDetailsWire({ id, view, calls, $, here, state, set, load, 
     try { await load(); } catch { read = false; }
     if (!here()) return;
     stay();
-    const warn = read && Boolean(data().believes.approvalId);
+    const warn = read && Boolean(data().believes.approvalId) && !torn();
     put({ busy: false, open: true, step: warn ? 'warn' : 'edit', stale: !read, error: BG.changed });
     ended({});
     redraw(warn ? '' : '#p-before [data-bg="save"]');
@@ -191,7 +192,15 @@ export function createDetailsWire({ id, view, calls, $, here, state, set, load, 
     answer(yes);
   }
 
+  /** His choice between the saved value and his own, for one field. */
+  function choose(field, mine) {
+    put({ ...(mine ? keepMine(data().pkg, ui, field) : useSaved(ui, field)), open: true, error: '' });
+    redraw(torn() ? '#p-before [data-bg="keep-mine"]' : dirty() ? '#p-before [data-bg="save"]' : '#p-before [data-bg="toggle"]');
+  }
+
   const PRESS = {
+    'keep-mine': (el) => choose(el.dataset.f, true),
+    'use-saved': (el) => choose(el.dataset.f, false),
     toggle: () => { put({ open: !ui.open }); draw(); focus('#p-before [data-bg="toggle"]'); },
     yt: () => { edit({ yt: !current().yt }); redraw('#p-before [data-bg="yt"]'); },
     meta: () => { edit({ meta: !current().meta }); redraw('#p-before [data-bg="meta"]'); },
@@ -267,6 +276,7 @@ export function createDetailsWire({ id, view, calls, $, here, state, set, load, 
   return Object.freeze({
     /** The video was read (again): another version ends the old message and question; what he changed stays. */
     afterLoad() {
+      if (data().pkg) put(drafted(data().pkg, ui)); // what is now the saved value is no change of his any more
       if (version !== data().versionId) put({ error: '', stale: false, step: leaving ? 'leave' : 'edit' });
       version = data().versionId;
       draw();

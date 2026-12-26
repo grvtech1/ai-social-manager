@@ -41,6 +41,10 @@
 .bg-cta { display: grid; grid-template-columns: minmax(0, 1fr) 160px; gap: 0 10px; }
 .bg q { quotes: '"' '"'; }
 
+.bg-other { margin: 0 0 14px; padding: 12px 14px; border: 2px solid var(--line); border-radius: 6px; }
+.bg-choice { margin-top: 10px; }
+.bg-choice p { margin: 0 0 6px; overflow-wrap: anywhere; }
+.bg-choice .acts { display: flex; flex-wrap: wrap; gap: 8px; }
 .bg-form[inert] { opacity: .55; } /* a question is open: the fields wait for its answer */
 .bg-foot { padding-top: 14px; border-top: 1.5px solid var(--line); }
 .bg-foot .say { margin-bottom: 8px; }
