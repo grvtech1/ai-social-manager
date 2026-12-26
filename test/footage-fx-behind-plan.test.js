@@ -30,7 +30,7 @@ test('without his outline nothing is put behind him', () => {
 
 test('a word on the wall: him for every frame of the part and the empty wall, and each word as he says it', () => {
   const [part] = plan([wallword({ word: 'GO UP' })('fx1', 10, 11)]).parts;
-  assert.deepEqual(part.inputs, { a: { role: 'presenter', first: part.startFrame, count: part.frames, holdLast: false }, him: { frames: 'part', wall: true } });
+  assert.deepEqual(part.inputs, { a: { role: 'presenter', first: part.startFrame, count: part.frames, holdLast: false }, him: { frames: 'part', wall: true, box: part.inputs.him.box } });
   const { behind } = part.scene;
   assert.equal(behind.kind, 'word');
   assert.equal(behind.letters.map((l) => l.ch).join(''), 'GOUP');
@@ -56,7 +56,7 @@ test('a zoom and a word on the same words make one part, and the word stays up o
 test('a page on the wall asks for the page picture and for him, and carries where its words lie', () => {
   const [part] = plan([wallpage('fx1', 10)]).parts;
   assert.equal(part.inputs.page.ref, 'report');
-  assert.deepEqual(part.inputs.him, { frames: 'part', wall: true });
+  assert.deepEqual(part.inputs.him, { frames: 'part', wall: true, box: part.inputs.him.box });
   const { behind } = part.scene;
   assert.equal(behind.kind, 'sheet');
   assert.ok(behind.scale > 0 && behind.scale <= 1 && behind.sheet.w > 500 && behind.printed.tiles.length);
@@ -98,6 +98,20 @@ function random(seed) {
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
 }
+
+test('the cut-out is told where the effect is, so it is checked there; a print shows all of him', () => {
+  const holds = (box, spot) => box.x <= spot.x && box.y <= spot.y && box.x + box.width >= spot.x + spot.w && box.y + box.height >= spot.y + spot.h;
+  const inPicture = (box) => box.x >= 0 && box.y >= 0 && box.x + box.width <= 1080 && box.y + box.height <= 1920;
+  for (const [effect, spotsOf] of [[wallword({ word: 'GO UP' }), (b) => b.letters], [wallpage, (b) => [b.sheet]]]) {
+    const [part] = plan([effect('fx1', 10, 11)]).parts;
+    const { box } = part.inputs.him;
+    assert.ok(inPicture(box), JSON.stringify(box));
+    assert.ok(spotsOf(part.scene.behind).every((spot) => holds(box, spot)), JSON.stringify(box));
+    assert.ok(box.height < 1400, 'the place of the effect, not the whole picture');
+  }
+  const [printed] = plan([freeze('fx1', 10)]).parts;
+  assert.equal(printed.inputs.him.box, undefined);
+});
 
 test('200 random stacks with other effects: each is drawn or says why, and one thing at most is behind him', () => {
   const tally = { word: 0, sheet: 0, print: 0, merged: 0 };

@@ -68,8 +68,23 @@ const grouped = (drawn) => drawn.reduce((groups, item) => {
 
 const shifted = (move, by) => ({ ...move, at: move.at - by });
 
-/** A cut-out of him in every frame of the part, or in the one the picture stops on (the render picks the sharpest of `among`). */
-const himOf = ({ behind, stop }) => (behind ? { him: { frames: 'part', wall: true } } : stop ? { him: { frames: [stop.still], among: [...stop.among], wall: true } } : {});
+const AROUND_IT = 40; // px of shadow, tape and swing round what lies on his wall
+
+/** Where the word or the sheet lies, in px of his picture: the cut-out is checked there. */
+function placeOfIt({ sheet, letters }) {
+  const spots = sheet ? [sheet] : letters;
+  const left = Math.max(0, Math.min(...spots.map((s) => s.x)) - AROUND_IT);
+  const top = Math.max(0, Math.min(...spots.map((s) => s.y)) - AROUND_IT);
+  const right = Math.min(1080, Math.max(...spots.map((s) => s.x + s.w)) + AROUND_IT);
+  const bottom = Math.min(1920, Math.max(...spots.map((s) => s.y + s.h)) + AROUND_IT);
+  return { x: left, y: top, width: right - left, height: bottom - top };
+}
+
+/**
+ * A cut-out of him in every frame of the part, with the place of the effect, or in the one the picture stops on, which
+ * shows all of him (the render picks the sharpest of `among`).
+ */
+const himOf = ({ behind, stop }) => (behind ? { him: { frames: 'part', wall: true, box: placeOfIt(behind) } } : stop ? { him: { frames: [stop.still], among: [...stop.among], wall: true } } : {});
 
 function inputsOf(hook, { startFrame, frames, change, sheet, behind, stop }) {
   if (hook === 'under') {
