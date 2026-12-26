@@ -13,11 +13,15 @@ const ownStill = (url) => ownPath(url, ['/api/takes/']) !== null;
 /** The label and the picture of the player's one Play button, by the state of the player (drawn here, and again by the route when the state changes). */
 export const vplayParts = (playing) => ({ label: playing ? E.pause : E.playVideo, icon: icon(playing ? 'pause' : 'play', { small: true }) });
 
+/** The same for the button that makes the small player large, and small again. */
+export const vzoomParts = (big) => ({ label: big ? E.zoomOut : E.zoomIn, icon: icon(big ? 'smaller' : 'bigger') });
+
 /** { url, poster (a still of the take), playing } -> the player. */
 export function previewView({ url, poster = null, playing = false }) {
   const play = vplayParts(playing);
+  const zoom = vzoomParts(false);
   return ownFile(url)
-    ? html`<div class="phone"><video class="screen" id="e-video" src="${url}"${ownStill(poster) ? html` poster="${poster}"` : ''} preload="metadata" playsinline></video><svg class="capst" id="e-cap" viewBox="0 0 1080 1920" preserveAspectRatio="xMidYMid slice" aria-hidden="true" focusable="false"></svg><button type="button" class="pzoom" id="e-vzoom" aria-pressed="false" aria-label="${E.zoomIn}"></button></div>
+    ? html`<div class="phone"><video class="screen" id="e-video" src="${url}"${ownStill(poster) ? html` poster="${poster}"` : ''} preload="metadata" playsinline></video><svg class="capst" id="e-cap" viewBox="0 0 1080 1920" preserveAspectRatio="xMidYMid slice" aria-hidden="true" focusable="false"></svg><button type="button" class="pzoom" id="e-vzoom" aria-pressed="false" aria-label="${zoom.label}">${zoom.icon}</button></div>
 <div class="vbar"><button type="button" class="pb" id="e-vplay" aria-label="${play.label}">${play.icon}</button><svg class="pg" aria-hidden="true"><rect class="bg" x="0" y="0" width="100%" height="100%" rx="2"/><rect class="fg" id="e-pg" x="0" y="0" width="0%" height="100%" rx="2"/></svg><span class="tm" id="e-vt">0:00</span></div><p class="capst-say" id="e-capsay"></p>`
     : html`<div class="phone empty"><p>${E.noVideo}</p></div>`;
 }

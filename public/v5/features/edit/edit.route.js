@@ -31,7 +31,7 @@ import { dockView, dockLine } from './dock.view.js';
 import { selectionOf, selectionCommand, stepRange } from './selection.model.js';
 import { selectionBarView } from './selection.view.js';
 import { createPointerSelect } from './pointer-select.js';
-import { previewView, previewMetaView, sideView, vplayParts } from './preview.view.js';
+import { previewView, previewMetaView, sideView, vplayParts, vzoomParts } from './preview.view.js';
 import { IDLE, startHint } from './window.model.js';
 import { windowParts } from './window.view.js';
 import { askWindow } from './edit.window.js';
@@ -569,7 +569,9 @@ export async function mount(view, route) {
   const zoomPlayer = (btn) => {
     const big = btn.getAttribute('aria-pressed') !== 'true';
     btn.setAttribute('aria-pressed', String(big));
-    btn.setAttribute('aria-label', big ? E.zoomOut : E.zoomIn);
+    const p = vzoomParts(big);
+    btn.setAttribute('aria-label', p.label);
+    btn.innerHTML = String(p.icon);
     $('#e-preview')?.classList?.toggle('big', big);
   };
   const closeDock = () => {

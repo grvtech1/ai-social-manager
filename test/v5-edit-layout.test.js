@@ -7,7 +7,8 @@ import { captionStyle } from '../public/v5/features/edit/cap.model.js';
 import { captionsLine } from '../public/v5/features/edit/cap.view.js';
 import { soundLine } from '../public/v5/features/edit/sound.model.js';
 import { slipsView } from '../public/v5/features/edit/capsound.route.js';
-import { previewView, sideView, previewMetaView } from '../public/v5/features/edit/preview.view.js';
+import { previewView, sideView, previewMetaView, vzoomParts } from '../public/v5/features/edit/preview.view.js';
+import { SPRITE } from '../public/v5/ui/icons.js';
 import { editSkeleton } from '../public/v5/features/edit/edit.view.js';
 
 const E = STRINGS.edit;
@@ -62,9 +63,12 @@ test('a platform chip that asks for a fix is a link to the Post page, where the 
   assert.doesNotMatch(plain, /<a /);
 });
 
-test('the player has a button that makes it larger on a small screen and back (named for a screen reader, pressed state shown); the one Play button stays', () => {
+test('the player has a button that makes it larger on a small screen and back (named for a screen reader, pressed state shown, arrows out and arrows in); the one Play button stays', () => {
   const out = String(previewView({ url: '/files/a.mp4', playing: false }));
-  assert.match(out, /<button type="button" class="pzoom" id="e-vzoom" aria-pressed="false" aria-label="Show the video larger"><\/button>/);
+  assert.match(out, /<button type="button" class="pzoom" id="e-vzoom" aria-pressed="false" aria-label="Show the video larger"><svg class="i" aria-hidden="true"><use href="#i-bigger"\/><\/svg><\/button>/);
+  assert.equal(vzoomParts(true).label, 'Show the video smaller');
+  assert.match(String(vzoomParts(true).icon), /href="#i-smaller"/);
+  for (const id of ['bigger', 'smaller']) assert.ok(SPRITE.includes(`<symbol id="i-${id}"`), id);
   assert.match(out, /id="e-vplay"/);
   assert.equal(E.zoomOut, 'Show the video smaller');
   assert.doesNotMatch(String(previewView({ url: '', playing: false })), /e-vzoom/, 'no video, nothing to enlarge');
