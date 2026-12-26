@@ -56,7 +56,7 @@ test('"nothing started" has three reasons, before the press and after it, in the
   assert.match(scriptsOutcome(done({ started: [], skipped: 2, waiting: 3, limit: 3 }), topics).text, /3 scripts wait for your recording, and you allow 3/);
   assert.equal(scriptsOutcome(done({ started: [], skipped: 0, waiting: 0, limit: 3 }), read([], 0)).why, 'none');
   assert.equal(scriptsOutcome(done({ started: [], skipped: 0, waiting: 0, limit: 3 }), topics).text, R.scripts.said.none, 'there was a topic and room, so the start itself failed');
-  assert.deepEqual(scriptsOutcome(done({ started: ['A "small" fix'], skipped: 1, waiting: 2, limit: 3 }), topics), { tone: 'ok', text: 'Started: “A "small" fix”. You find it on Videos.' });
+  assert.deepEqual(scriptsOutcome(done({ started: ['A "small" fix'], skipped: 1, waiting: 2, limit: 3 }), topics), { tone: 'ok', text: 'Started: “A "small" fix”.', why: 'started' });
 });
 
 test('a job that has not ended, failed or gives no usable answer is never said to be done', () => {
@@ -119,6 +119,8 @@ test('the lines of the file he chose are the lines the app reads: quotes, commas
     assert.deepEqual(mine.lines.map((l) => [l.id, l.platform, l.url]), apps.rows.map((r) => [r.content_id, r.platform, r.url]));
     assert.deepEqual([mine.links, mine.empty, mine.lines.at(-1).line], [2, 1, 4]);
   }
+  const twice = 'content_id,platform,url,url\ncnt_1,youtube,https://youtu.be/aaaaaaaaaaa,https://youtu.be/bbbbbbbbbbb';
+  assert.equal(readLinks(twice).lines[0].url, csvObjects(twice).rows[0].url, 'a name that stands twice: the same one counts as in the app');
   assert.deepEqual(linksPlan(toCsv(rows)).request, { method: 'POST', path: '/api/bundles/posted-urls', body: { csv: toCsv(rows) } });
   assert.equal(linksPlan(toCsv(rows)).direct, true, 'the lines on the page are the question');
   assert.equal(readLinks('').why, 'empty');

@@ -342,6 +342,20 @@ test('after a confirmed change focus is restored: on the button that opened it, 
   }
 });
 
+test('focus that he moves himself while a change runs stays where he put it', { timeout: 10000 }, async () => {
+  let answerNow;
+  const app = standIn({ rules: { 'POST /api/jobs/job_fail1/retry': { hold: new Promise((done) => { answerNow = done; }) } } });
+  const m = await opened(app);
+  m.press(m.dom.buttons({ ops: 'act', kind: 'job-retry', key: 'job_fail1' })[0]);
+  m.press(m.dom.buttons({ ops: 'confirm' })[0]);
+  await flush();
+  m.doc.activeElement = m.dom.buttons({ ops: 'log', key: 'job_wait1' })[0]; // he goes on to a log while the app works
+  answerNow();
+  await flush();
+  assert.equal(app.posts().length, 1);
+  assert.equal(m.active().dataset.fid, 'job-log:job_wait1', 'not pulled back to the button he pressed before');
+});
+
 test('a question for another thing of the same kind starts on Cancel again', { timeout: 10000 }, async () => {
   const m = await opened(standIn());
   const [a, b] = m.dom.buttons({ ops: 'act', kind: 'backup-delete' });

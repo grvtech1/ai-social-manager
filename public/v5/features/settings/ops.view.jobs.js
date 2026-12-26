@@ -23,6 +23,7 @@ function rowActions(row, { phone, locked, stopped }) {
   if (!phone && canRetry(row)) buttons.push(button({ act: 'act', kind: 'job-retry', key: row.id, fid: `job-retry:${row.id}`, part: 'jobs', label: S.jobs.retry, aria: fill(S.jobs.retryAria, { type: row.type }), locked }));
   if (!phone && canCancel(row)) buttons.push(button({ act: 'act', kind: 'job-cancel', key: row.id, fid: `job-cancel:${row.id}`, part: 'jobs', label: S.jobs.cancel, aria: fill(S.jobs.cancelAria, { type: row.type }), locked }));
   if (!phone) buttons.push(stopButton(row, { locked, stopped }));
+  buttons.push(stopLine(row, { stopped }));
   return buttons;
 }
 
@@ -32,7 +33,6 @@ function jobRow(row, ctx, timeZone) {
   const fields = [[H.changed, whenText(row.changed, timeZone) || S.unknown], [H.made, row.artifact || S.jobs.noArtifact], [H.tries, tries]];
   if (row.runAfter && row.phase === 'queued') fields.push([H.next, whenText(row.runAfter, timeZone) || S.unknown]);
   if (row.problem) fields.push([H.problem, row.problem]);
-  fields.push(...stopLine(row, ctx));
   return rowView({ title: row.type, chip: chip(TONE.get(row.phase) ?? 'off', phaseWord(row.phase)), fields, actions: rowActions(row, ctx) });
 }
 

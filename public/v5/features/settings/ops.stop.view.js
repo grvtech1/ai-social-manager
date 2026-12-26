@@ -1,5 +1,5 @@
-// App v5 (UI3 E1): the Stop of one job on the Jobs card. A running or waiting job either has its own Stop (a button, never on a phone), or one line that
-// says where it is stopped, or that it cannot be. Pure: a row in, markup out (core/html.js escapes every value). What stops what: ops.stop.model.js.
+// App v5 (UI3 E1): the Stop of one job on the Jobs card. A running or waiting job either has its own Stop (a button, never on a phone), or, in the same
+// place, one line that says where it is stopped, or that it cannot be. Pure: a row in, markup out (core/html.js escapes every value). What stops what: ops.stop.model.js.
 import { html } from '../../core/html.js';
 import { ROUTES } from '../../core/routes.js';
 import { opsStop as T } from '../../strings/en.ops-stop.js';
@@ -15,12 +15,11 @@ function screenWords({ screen, id }) {
   return Object.hasOwn(ROUTES, 'riso') && id ? html`<a href="#/riso/${encodeURIComponent(id)}">${T.screens.riso}</a>` : T.screens.risoOlder;
 }
 
-/** The labelled line of a row, as [[label, value]], or [] when the row has a button or has ended. */
+/** The line that stands where the Stop would be, or '' when the row has a button or has ended. */
 export function stopLine(row, { stopped } = {}) {
   const stop = stopOf(row);
-  if (stoppedHere(stop, stopped)) return [[T.label, T.stopped]];
-  if (stop?.way === 'ends') return [[T.label, T.ends]];
-  return stop?.way === 'screen' ? [[T.label, screenWords(stop)]] : [];
+  const words = stoppedHere(stop, stopped) ? T.stopped : stop?.way === 'ends' ? T.ends : stop?.way === 'screen' ? screenWords(stop) : '';
+  return words ? html`<p class="ops-stop">${words}</p>` : '';
 }
 
 /** The button that stops the run itself, or '' (the job has no stop of its own, or it was stopped a moment ago). */

@@ -23,6 +23,7 @@ const READERS = new Map([['scripts', readScriptsState], ['week', readWeekState],
 const USABLE = new Map([['scripts', Boolean], ['week', Boolean], ['jobs', Boolean], ['health', (d) => Boolean(d?.doctor)], ['costs', Boolean], ['cloud', (d) => Boolean(d?.cloud)], ['data', (d) => Boolean(d?.flows || d?.logs)], ['ops', Boolean], ['riso', Boolean]]);
 const SOURCE_OF = new Map([['scripts', 'scripts'], ['week', 'week'], ['jobs', 'jobs'], ['health', 'health'], ['costs', 'costs'], ['cloud', 'cloud'], ['data', 'data'], ['backups', 'ops'], ['vault', 'ops'], ['system', 'ops'], ['cleanup', 'jobs'], ['riso', 'riso']]);
 const FOLLOWED = new Set(['backups', 'cleanup', 'scripts', 'week']); // the cards that start a job and then read that job's phase
+const ROUTINES = new Set(['scripts', 'week']); // the cards with a routine: whether it is going already is read from the list of jobs
 const LOOKS = Object.freeze([500, 800, 1200, 2000, 3000, 4000]); // how long to wait before each look at a routine he started: about 12 seconds in all, then the card says it is still going
 const OPEN_PHASES = new Set(['queued', 'running', 'paused', 'unknown']);
 const RETRY_KINDS = new Set(['offline', 'other', 'unread']);
@@ -141,6 +142,7 @@ export function createOperationsController({ request, phone = () => false, onPho
     const id = sourceOfPart(part);
     const jobs = [];
     if (id) jobs.push(readSource(id));
+    if (ROUTINES.has(part)) jobs.push(readSource('jobs'));
     if (FOLLOWED.has(part) && state.follow[part]) jobs.push(readFollow(part, state.follow[part].id));
     await Promise.all(jobs);
   }
@@ -165,7 +167,7 @@ export function createOperationsController({ request, phone = () => false, onPho
   /** The note for a change that failed: from the code only. A prepared restore may exist even when the answer was lost. */
   function failureNote(plan, failure) {
     const kind = failure === 'untrusted' ? 'refused' : failure;
-    if (plan.kind === 'job-stop' && kind === 'refused') return note('info', 'gone', opsStop.nothingLeft);
+    if (plan.kind === 'job-stop' && kind === 'refused') return note('info', 'gone', opsStop.runs[plan.run].refused ?? opsStop.nothingLeft);
     if (RESTORES.has(plan.kind) && (kind === 'offline' || kind === 'other')) return note('error', kind, plan.kind === 'backup-restore' ? S.backups.restoreMaybe : S.vault.restoreMaybe);
     return note('error', kind, S.errors[kind] ?? S.errors.other);
   }
@@ -261,10 +263,17 @@ export function createOperationsController({ request, phone = () => false, onPho
     refresh,
     openLog,
     closeLog,
-    /** A button asked for a change: a confirm opens (a phone, or an action the app's list does not allow, opens nothing and sends nothing). */
-    ask(kind, target) {
+    /**
+     * A button asked for a change: a confirm opens (a phone, or an action the app's list does not allow, opens nothing and sends nothing). A routine is read
+     * again first, so that the numbers of its question are those of now and not of when the page was opened.
+     */
+    async ask(kind, target) {
       const part = partOfKind(kind);
       if (!alive || state.busy || !part || kind === 'vault-trust' || reading(part)) return; // the step after "not made by this app" is never asked for by a press
+      if (ROUTINES.has(part) && kind !== 'links-read') {
+        await Promise.all([readSource(part), readSource('jobs')]);
+        if (!alive || state.busy) return;
+      }
       const plan = planFor(kind, target);
       if (!plan) {
         const words = missWords(kind, target);

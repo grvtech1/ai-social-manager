@@ -1,7 +1,6 @@
 // App v5: the words for stopping what runs in the background (Settings > Operations, the Jobs card). Its own file, apart from en.operations.js.
 // Same rules as en.js: plain words, what happens and what stays. Pure: no imports.
 export const opsStop = Object.freeze({
-  label: 'To stop it',
   ends: 'This cannot be stopped. It ends by itself.',
   stopped: 'You stopped this. It leaves the running jobs by itself.',
   aria: '{button}: {type}',
@@ -43,6 +42,7 @@ export const opsStop = Object.freeze({
       confirm: 'Take it out',
       keep: 'Keep the plan',
       said: 'Taken out of the plan. Nothing was posted.',
+      refused: 'The app did not take it out: it is on its way already, or it has ended. Open the video on Videos to see.',
     }),
   }),
   unclear: 'The app took this, but did not say that it stopped. Press Refresh to see.',

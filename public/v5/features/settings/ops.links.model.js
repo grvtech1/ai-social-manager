@@ -45,7 +45,7 @@ export function readLinks(text) {
   const [header = [], ...rows] = cellsOf(text);
   if (COLUMNS.some((name) => !header.includes(name))) return bad('other');
   if (rows.length >= MAX_ROWS) return bad('big');
-  const at = (row, name) => (row[header.indexOf(name)] ?? '').trim();
+  const at = (row, name) => (row[header.lastIndexOf(name)] ?? '').trim(); // a name that stands twice: the last one counts, as in the app
   const lines = rows.map((row, i) => Object.freeze({ line: i + 2, id: at(row, 'content_id'), title: clip(at(row, 'title'), 90), platform: at(row, 'platform'), url: at(row, 'url') }));
   const links = lines.filter((l) => l.url).length;
   return Object.freeze({ ok: true, lines: Object.freeze(lines), links, empty: lines.length - links });

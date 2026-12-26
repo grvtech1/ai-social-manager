@@ -21,6 +21,17 @@ export const todayIn = (now, timeZone) => new Intl.DateTimeFormat('en-CA', { tim
 
 const post = (path, body) => Object.freeze({ method: 'POST', path, ...(body === undefined ? {} : { body: Object.freeze(body) }) });
 
+// ---------- is it going already? ----------
+const JOB_OF = new Map([['scripts', 'planning.autodraft'], ['week', 'export.weekly_bundle']]);
+const OPEN = new Set(['queued', 'running', 'paused']);
+const ENDED = new Set(['succeeded', 'failed', 'cancelled']);
+export const isOpen = (phase) => OPEN.has(phase);
+/**
+ * True while the routine of a card waits or runs, whoever started it. It is not started a second time then: a second folder job would empty the list of links
+ * again. `follow` = the job that was started here, read by itself: when it has ended, its row in the list is only older.
+ */
+export const isGoing = (part, jobs, follow = null) => Boolean(jobs?.rows.some((r) => r.type === JOB_OF.get(part) && isOpen(r.phase) && !(r.id === follow?.id && ENDED.has(follow.phase))));
+
 // ---------- the scripts of the plan ----------
 /** The days the job looks at: today and the days ahead that are set, or null when the settings do not say. */
 export function planDays(settings, now = new Date()) {
@@ -57,7 +68,7 @@ export const scriptsLine = (s) => topicsLine(s);
 /** The question before the scripts: the number first, then what follows a script and what it uses. */
 export function scriptsPlan(data) {
   const s = data?.scripts;
-  if (!s?.starts) return null;
+  if (!s?.starts || isGoing('scripts', data.jobs)) return null;
   const where = data.cloud?.cloudOn === true ? W.ask.cloud : data.cloud?.cloudOn === false ? W.ask.laptop : W.ask.either;
   return {
     part: 'scripts', title: plural(s.starts, W.ask.title), scope: scriptsNumbers(s), effect: [W.ask.sent, W.ask.after, where, W.ask.never].join(' '),
@@ -93,7 +104,7 @@ export function readWeek({ settings, bundles, approved }, now = new Date()) {
 
 export function weekPlan(data) {
   const w = data?.week;
-  if (!w?.ready) return null;
+  if (!w?.ready || isGoing('week', data.jobs)) return null;
   return {
     part: 'week', title: fill(F.ask.title, { range: rangeOf(w.start, w.end) }), scope: plural(w.ready, F.ask.scope), effect: w.again ? `${F.ask.effect} ${F.ask.again}` : F.ask.effect,
     confirmLabel: F.ask.confirm, cancelLabel: R.keep, danger: false, request: post('/api/bundles/weekly'), reread: Object.freeze([]),
@@ -127,7 +138,7 @@ export function scriptsOutcome(follow, now = null) {
   const { started, waiting, limit } = isObject(follow.result) ? follow.result : {};
   if (!Array.isArray(started) || countOf(waiting) === null || countOf(limit) === null) return say('info', R.unclear);
   const titles = started.map((t) => clip(t, 90) || R.noName);
-  if (titles.length) return say('ok', plural(titles.length, W.said.started, { list: quoted(titles) }));
+  if (titles.length) return say('ok', fill(W.said.started, { list: quoted(titles) }), { why: 'started' });
   const blocked = scriptsBlocked({ limit, waiting, topics: now?.topics ?? [] });
   return blocked ? say('info', blocked.text, { why: blocked.why }) : say('info', W.said.none); // topics are there and there was room: each start failed, and the log says why
 }

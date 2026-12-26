@@ -41,11 +41,15 @@ export function mountOperations({ view, doc, request, listen, isAlive, reload = 
     return card ? { fid: fidOf(el), part: card.dataset.region } : null;
   }
 
-  function settle(box, state, mine) {
+  function settle(box, state, mine, held) {
     const key = state.confirm ? `${state.confirm.kind}:${state.confirm.part}:${JSON.stringify(state.confirm.target ?? null)}` : null; // a question about another thing starts on Cancel again
     if (key && key !== drawnConfirm) want = { fid: `cancel:${state.confirm.part}`, part: state.confirm.part };
     drawnConfirm = key;
-    if (!want || !mine || state.busy) return; // while a change runs the card is drawn again: focus is restored once it has settled
+    if (!want || !mine) return;
+    if (state.busy) { // while a change runs the card is drawn again: focus is restored once it has settled, unless he has moved it himself meanwhile
+      if (held?.fid && held.fid !== want.fid && findFid(box, held.fid)) want = held; // the button of the answered question is gone, so it never counts as moved
+      return;
+    }
     const card = regionOf(box, want.part);
     const el = findFid(box, want.fid) ?? (card && !card.hidden ? card : null); // never a card that is not on the page
     if (!el) return; // the card is still being changed: focus goes there once it has settled
@@ -73,7 +77,7 @@ export function mountOperations({ view, doc, request, listen, isAlive, reload = 
       cache.set(name, markup);
     }
     if (held && !want && (!doc.activeElement || doc.activeElement === doc.body)) want = held; // what had focus was drawn again: focus goes back to it
-    settle(box, state, mine);
+    settle(box, state, mine, held);
   }
   const stopListening = ctl.subscribe(paint);
 

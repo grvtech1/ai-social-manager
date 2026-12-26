@@ -54,10 +54,10 @@ test('a run on Kaggle has its own Stop and no "Cancel job"; what cannot be stopp
 });
 
 test('a paper reel that is being made says where it is stopped: its own page when this look has it, else the look that does', () => {
-  const [[label, value]] = stopLine({ id: 'job_a1', type: 'riso.render', phase: 'running', target: 'rep_1' });
-  assert.equal(label, T.label);
-  if (Object.hasOwn(ROUTES, 'riso')) assert.equal(String(value), `<a href="#/riso/rep_1">${T.screens.riso}</a>`);
-  else assert.equal(value, T.screens.risoOlder);
+  const line = String(stopLine({ id: 'job_a1', type: 'riso.render', phase: 'running', target: 'rep_1' }));
+  const words = Object.hasOwn(ROUTES, 'riso') ? `<a href="#/riso/rep_1">${T.screens.riso}</a>` : T.screens.risoOlder;
+  assert.equal(line, `<p class="ops-stop">${words}</p>`);
+  assert.equal(stopLine({ id: 'job_a1', type: 'riso.render', phase: 'succeeded', target: 'rep_1' }), '', 'a job that has ended says nothing');
 });
 
 test('the question comes first; one yes sends one request to the run; the row then says it was stopped, also when its next job has another id', async () => {
@@ -92,6 +92,13 @@ test('a run that has ended meanwhile, an answer that does not say "stopped", and
   lost.ctl.ask('job-stop', 'job_clip1');
   await lost.ctl.confirmYes();
   assert.match(lost.ctl.state().notes.jobs.text, /may or may not have done this/);
+});
+
+test('a post that the app does not take out is not called ended: it may be on its way', async () => {
+  const { ctl } = await open({ rules: { 'POST /api/posts/post_1/cancel': { throw: refusal('conflict', 409) } } });
+  ctl.ask('job-stop', 'job_post1');
+  await ctl.confirmYes();
+  assert.equal(ctl.state().notes.jobs.text, T.runs.post.refused);
 });
 
 test('a phone is offered no Stop and sends none', async () => {

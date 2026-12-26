@@ -7,7 +7,7 @@ import { opsRoutines as R } from '../../strings/en.ops-routines.js';
 import { fieldHref } from './settings.model.js';
 import { fill, plural, whenText } from './ops.text.model.js';
 import { platformName, readLinks } from './ops.links.model.js';
-import { rangeOf, scriptsBlocked, scriptsLine, scriptsOutcome, weekOutcome } from './ops.routines.model.js';
+import { isGoing, isOpen, rangeOf, scriptsBlocked, scriptsLine, scriptsOutcome, weekOutcome } from './ops.routines.model.js';
 import { button, confirmView, headView, laptopLine, lineView, messageView, stateLine } from './ops.view.parts.js';
 
 const W = R.scripts;
@@ -16,12 +16,16 @@ const L = F.links;
 const TOPICS_SHOWN = 8;
 const LINES_SHOWN = 30;
 const link = (href, text) => html`<a href="${href}">${text}</a>`;
-/** What helps when nothing could start. How many scripts may wait has no place on any screen yet, so there is no link for it. */
-const WHERE_TO = new Map([['enough', link('#/record', W.record)], ['none', link('#/calendar', W.calendar)]]);
+/** Where he goes next. How many scripts may wait has no place on any screen yet, so there is no link for it. */
+const WHERE_TO = new Map([['started', link('#/videos', F.videos)], ['enough', link('#/record', W.record)], ['none', link('#/calendar', W.calendar)]]);
 
-/** What the card says about the job that was started here: while it runs, and how it ended. */
-function saidView(state, part, outcome) {
+const going = (state, part) => isGoing(part, state.src.jobs.data, state.follow[part]);
+const STILL = Object.freeze({ tone: 'info', text: R.still });
+
+/** What the card says about its job: while it runs (also when the app started it by itself), and how the one that was started here ended. */
+function saidView(state, part, ended) {
   if (state.busy?.part === part) return html`<p class="ops-msg" role="status" data-tone="info">${R.working}</p>`;
+  const outcome = going(state, part) && !isOpen(state.follow[part]?.phase) ? STILL : ended;
   if (!outcome) return '';
   const more = WHERE_TO.get(outcome.why);
   return html`<p class="ops-msg" role="${outcome.tone === 'error' ? 'alert' : 'status'}" data-tone="${outcome.tone}">${outcome.text}${more ? html` ${more}` : ''}</p>`;
@@ -46,7 +50,7 @@ export function scriptsView(state, { phone }) {
   return card(state, 'scripts', W.sub, (s, locked) => {
     const blocked = scriptsBlocked(s);
     const start = blocked ? html`<p>${blocked.text} ${WHERE_TO.get(blocked.why)}</p>`
-      : phone ? laptopLine()
+      : phone ? laptopLine() : going(state, 'scripts') ? ''
         : html`<div class="ops-act">${button({ act: 'act', kind: 'scripts-write', fid: 'scripts-write', part: 'scripts', label: W.button, primary: true, small: false, locked })}</div>`;
     const auto = html`<p class="set-hint">${s.byItself ? W.byItself : W.notByItself} ${link(fieldHref('production.autoDraftDaysAhead'), W.setting)}</p>`;
     return html`${blocked?.why === 'none' ? '' : lineView('scripts', scriptsLine(s))}${topicList(s.topics)}${start}${messageView(state.notes.scripts, 'scripts')}${saidView(state, 'scripts', scriptsOutcome(state.follow.scripts, s))}${state.confirm?.part === 'scripts' ? confirmView(state.confirm) : ''}${auto}`;
@@ -95,7 +99,7 @@ export function weekView(state, ctx) {
   const { phone } = ctx;
   return card(state, 'week', F.sub, (w, locked) => {
     const start = !w.ready ? html`<p>${F.nothing} ${link('#/videos', F.videos)}</p>`
-      : html`${lineView('week', plural(w.ready, F.ready))}${phone ? laptopLine() : html`<div class="ops-act">${button({ act: 'act', kind: 'week-make', fid: 'week-make', part: 'week', label: F.button, primary: true, small: false, locked })}</div>`}`;
+      : html`${lineView('week', plural(w.ready, F.ready))}${phone ? laptopLine() : going(state, 'week') ? '' : html`<div class="ops-act">${button({ act: 'act', kind: 'week-make', fid: 'week-make', part: 'week', label: F.button, primary: true, small: false, locked })}</div>`}`;
     const auto = html`<p class="set-hint">${w.auto ? fill(F.auto, w.auto) : F.notAuto} ${link(fieldHref('export.weeklyBundle'), F.setting)}</p>`;
     return html`${start}${messageView(state.notes.week, 'week')}${saidView(state, 'week', weekOutcome(state.follow.week))}${state.confirm?.part === 'week' ? confirmView(state.confirm) : ''}${auto}${foldersView(w.folders, ctx)}${phone ? '' : linksView(state, ctx, locked)}`;
   });

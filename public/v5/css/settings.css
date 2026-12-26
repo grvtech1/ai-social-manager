@@ -276,7 +276,9 @@ textarea.set-in { min-height: 96px; resize: vertical; }
 .ops-log { margin-top: 14px; padding: 12px; border: 1px solid var(--line); border-radius: var(--r-ctl); background: var(--well); max-width: 760px; }
 .ops-log h4:focus { outline: 2px solid var(--ink); outline-offset: 2px; }
 .ops-laptop { margin: 8px 0; font-weight: 700; }
+.ops-stop { flex: 1 1 200px; align-self: center; margin: 0; font-size: 13.5px; min-width: 0; overflow-wrap: anywhere; } /* stands where the Stop button of a job would be */
 .ops-card a { overflow-wrap: anywhere; }
+.ops-card a, .set-ctl .set-hint a { text-decoration: underline; text-underline-offset: 3px; }
 /* The two routines he starts by hand. A folder of a week is drawn as one: its days stand on the tab. The lines of a file he chose lie on a sheet until they are sent. */
 .rt-list, .rt-links, .rt-folders { list-style: none; display: grid; gap: 4px; margin: 6px 0 10px; padding: 0; max-width: 70ch; min-width: 0; }
 .rt-list li, .rt-links li, .rt-in p { min-width: 0; overflow-wrap: anywhere; }
@@ -285,14 +287,15 @@ textarea.set-in { min-height: 96px; resize: vertical; }
 .ops-card .rt-tab { display: inline-block; margin: 0; padding: 6px 16px 5px; border-radius: 9px 9px 0 0; background: var(--desk); font-size: 14px; font-weight: 900; }
 .rt-in { padding: 10px 14px; border-radius: 0 var(--r-ctl) var(--r-ctl) var(--r-ctl); background: var(--desk); }
 .rt-in p { margin: 0 0 4px; }
-.rt-in .rt-list { margin: 0; }
+.rt-in .rt-list, .ops-msg .rt-list { margin-bottom: 0; }
 .rt-path { font-size: 13px; overflow-wrap: anywhere; user-select: all; }
 .rt-more { margin: 10px 0; max-width: 760px; }
-.rt-more summary { min-height: 40px; display: flex; align-items: center; font-weight: 700; cursor: pointer; }
+.rt-more summary { padding: 11px 0; font-weight: 700; cursor: pointer; }
 .rt-file { position: relative; }
 .rt-file input { position: absolute; inset: 0; opacity: 0; cursor: pointer; font-size: 0; }
 .rt-file:focus-within { outline: 3px solid var(--ink); outline-offset: 2px; }
 .rt-sheet { margin: 10px 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--r); background: var(--card); box-shadow: var(--sh-flat); max-width: 760px; }
+.rt-links { max-width: none; }
 .rt-links li { padding: 6px 0; border-bottom: 1px solid var(--line); }
 .rt-url { display: block; font-size: 13px; color: var(--ink2); }
 @media (max-width: 640px) {

@@ -16,6 +16,11 @@ const NEW_JOB = 'GET /api/jobs/job_new4';
 const job = (status, result = null) => ({ job: { id: 'job_new4', type: 'planning.autodraft', status, attempts: 1, max_attempts: 1, last_error: null, result }, events: [] });
 /** Answers one after the other; the last one stays. */
 const inTurn = (...answers) => { let n = 0; return { answer: () => answers[Math.min(n++, answers.length - 1)] }; };
+/** The same for the job he started; the list of jobs then says the same phase. */
+const jobTurns = (...answers) => {
+  const turns = inTurn(...answers);
+  return { answer: (_body, s) => { const got = turns.answer(); s.jobs = s.jobs.map((j) => (j.id === got.job.id ? { ...j, status: got.job.status } : j)); return got; } };
+};
 
 async function open({ rules = {}, state = {}, phone = false } = {}) {
   const app = standIn({ rules, state: freshState(state) });
@@ -36,35 +41,61 @@ test('opening reads the plan, the waiting scripts, the videos with his OK and th
   assert.match(card('scripts'), /have 2 topics without a video/);
   assert.match(card('scripts'), /Made-up topic A/);
   assert.match(card('scripts'), /class="btn k"[^>]*data-kind="scripts-write"[^>]*>Write the scripts of my plan now</);
-  assert.match(card('week'), /1 video has your OK and can go into the folder/);
+  assert.match(card('week'), /1 video has your OK\./);
   assert.match(card('week'), /class="btn k"[^>]*data-kind="week-make"[^>]*>Make this week(?:'|&#39;|&#x27;)s folder now</);
   assert.match(card('week'), /every Sunday at 19:00/);
   assert.deepEqual(sent(), []);
 });
 
 test('the scripts: the number comes first in the question, a yes is one request, and the card then says the titles', async () => {
-  const { ctl, card, sent, waits } = await open({ rules: { [NEW_JOB]: inTurn(job('queued'), job('running'), job('succeeded', { started: ['Made-up topic A'], skipped: 1, waiting: 2, limit: 3 })) } });
-  ctl.ask('scripts-write');
+  const { ctl, card, sent, waits } = await open({ rules: { [NEW_JOB]: jobTurns(job('queued'), job('running'), job('succeeded', { started: ['Made-up topic A'], skipped: 1, waiting: 2, limit: 3 })) } });
+  await ctl.ask('scripts-write');
   assert.match(ctl.state().confirm.words.scope, /^The next 3 days of your plan, today included, have 2 topics without a video\. 1 script is written now: 2 already wait for your recording, and you allow 3\.$/);
   assert.deepEqual(sent(), [], 'the question sends nothing');
   await Promise.all([ctl.confirmYes(), ctl.confirmYes()]);
   assert.deepEqual(sent(), [['POST', '/api/jobs/run/planning.autodraft', undefined]]);
   assert.equal(waits.length, 3, 'it looks again until the job has ended, and not longer');
-  assert.match(card('scripts'), /Started: “Made-up topic A”\. You find it on Videos\./);
+  assert.match(card('scripts'), /Started: “Made-up topic A”\. <a href="#\/videos">Open Videos<\/a>/);
   assert.equal(ctl.state().busy, null);
 });
 
 test('a job that takes longer is said to be still going, never to be done; Refresh looks again', async () => {
-  const { ctl, card, waits, app } = await open({ rules: { [NEW_JOB]: inTurn(...Array.from({ length: 6 }, () => job('running')), job('succeeded', { started: [], skipped: 2, waiting: 3, limit: 3 })) } });
-  ctl.ask('scripts-write');
+  const { ctl, card, waits, app } = await open({ rules: { [NEW_JOB]: jobTurns(...Array.from({ length: 6 }, () => job('running')), job('succeeded', { started: [], skipped: 2, waiting: 3, limit: 3 })) } });
+  await ctl.ask('scripts-write');
   await ctl.confirmYes();
   assert.equal(waits.length, 6);
   assert.ok(waits.reduce((a, b) => a + b, 0) <= 15_000, 'some seconds, never for ever');
   assert.ok(card('scripts').includes(R.still));
+  assert.ok(!card('scripts').includes('scripts-write'), 'no second start while it runs');
   app.calls.length = 0;
   await ctl.refresh('scripts');
   assert.match(card('scripts'), /3 scripts wait for your recording, and you allow 3\. <a href="#\/record">Record one of them<\/a>/, 'the reason, with what helps');
   assert.ok(app.calls.every(([m]) => m === 'GET'));
+});
+
+test('the question has the numbers of now, not those of when the page was opened', async () => {
+  const two = [{ id: 'a' }, { id: 'b' }];
+  const { ctl, card, sent } = await open({ rules: { 'GET /api/content?state=scripted': inTurn(two, [...two, { id: 'c' }]) } });
+  assert.match(card('scripts'), /scripts-write/);
+  await ctl.ask('scripts-write');
+  assert.equal(ctl.state().confirm, null, 'the app has written one by itself since: no room is left, so nothing is asked');
+  assert.match(card('scripts'), /3 scripts wait for your recording, and you allow 3/);
+  assert.deepEqual(sent(), []);
+});
+
+test('a routine that waits or runs already is not started a second time, whoever started it; Refresh gives the button back when it has ended', async () => {
+  for (const [part, kind, type] of [['week', 'week-make', 'export.weekly_bundle'], ['scripts', 'scripts-write', 'planning.autodraft']]) {
+    const row = (status) => [{ id: 'job_own1', type, status, attempts: 1, max_attempts: 3, run_after: null, updated_at: '2026-12-27T01:00:00.000Z', last_error: null, result: null }];
+    const { ctl, card, sent } = await open({ rules: { 'GET /api/jobs': inTurn(row('running'), row('queued'), row('succeeded')) } });
+    assert.ok(card(part).includes(R.still), part);
+    assert.ok(!card(part).includes(kind), `${part}: no button while it runs`);
+    await ctl.ask(kind);
+    assert.equal(ctl.state().confirm, null);
+    assert.deepEqual(sent(), []);
+    await ctl.refresh(part);
+    assert.ok(card(part).includes(kind), `${part}: the button is back`);
+    assert.ok(!card(part).includes(R.still));
+  }
 });
 
 test('when nothing would start there is no button, but the reason and what helps', async () => {
@@ -76,7 +107,7 @@ test('when nothing would start there is no button, but the reason and what helps
   assert.match(full.card('scripts'), /2 scripts wait for your recording, and you allow 2\. <a href="#\/record">Record one of them<\/a>/);
   const empty = await open({ state: { plan: [] } });
   assert.match(empty.card('scripts'), /no planned day has a topic without a video[\s\S]*href="#\/calendar"/);
-  empty.ctl.ask('scripts-write');
+  await empty.ctl.ask('scripts-write');
   assert.equal(empty.ctl.state().confirm, null);
   const none = await open({ state: { content: [] } });
   assert.doesNotMatch(none.card('week'), /week-make/);
@@ -87,9 +118,9 @@ test('the folder: the question says it is a copy and that nothing is posted; aft
   const made = { period_start: '2026-12-28', period_end: '2027-01-03', created_at: '2026-12-27T01:00:00.000Z', data: { dir: '/made-up/exports/week_2026-12-28', videos: 2, spare: 1, problems: ['Made-up C: The approved content no longer matches what was reviewed'] } };
   const { ctl, card, sent } = await open({ rules: {
     'POST /api/bundles/weekly': { answer: (_b, s) => { s.bundles = [made, ...s.bundles]; return { id: 'job_new4', type: 'export.weekly_bundle', status: 'queued' }; } },
-    [NEW_JOB]: inTurn(job('succeeded', made.data)),
+    [NEW_JOB]: jobTurns(job('succeeded', made.data)),
   } });
-  ctl.ask('week-make');
+  await ctl.ask('week-make');
   assert.match(ctl.state().confirm.words.effect, /copies them into one folder on this laptop[\s\S]*Nothing is posted/);
   await ctl.confirmYes();
   assert.deepEqual(sent(), [['POST', '/api/bundles/weekly', undefined]]);
@@ -144,7 +175,7 @@ test('a phone sees the numbers and starts nothing; the place of the folder stays
   const m = card('scripts') + card('week');
   assert.match(m, /have 2 topics without a video/);
   assert.doesNotMatch(m, /data-kind=|type="file"|made-up\/exports/);
-  for (const kind of ['scripts-write', 'week-make']) ctl.ask(kind);
+  for (const kind of ['scripts-write', 'week-make']) await ctl.ask(kind);
   ctl.ask('links-read', CSV);
   await ctl.confirmYes();
   assert.deepEqual(sent(), []);
