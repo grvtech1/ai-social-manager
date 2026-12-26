@@ -42,6 +42,14 @@ export async function makePicture({ video, file, at }) {
   }
 }
 
+const running = new Map(); // file -> its work: Check drawn again while the pictures are being made waits for the same work
+
+function once(make, job) {
+  const now = running.get(job.file) ?? Promise.resolve(make(job)).finally(() => running.delete(job.file));
+  running.set(job.file, now);
+  return now;
+}
+
 /** Makes at most PICTURE.most missing pictures, PICTURE.atOnce at a time; answers the files that could not be made. */
 export async function makePictures(jobs, { log, make = makePicture } = {}) {
   const wanted = [...new Map(jobs.map((job) => [job.file, job])).values()].slice(0, PICTURE.most);
@@ -49,7 +57,7 @@ export async function makePictures(jobs, { log, make = makePicture } = {}) {
   const worker = async (from) => {
     for (let i = from; i < wanted.length; i += PICTURE.atOnce) {
       try {
-        await make(wanted[i]);
+        await once(make, wanted[i]);
       } catch (err) {
         log?.warn?.(`repeat check: a picture could not be made: ${String(err?.message ?? err).slice(0, 160)}`);
         failed.add(wanted[i].file);

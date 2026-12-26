@@ -82,6 +82,22 @@ test('at most two pictures are made at a time, and at most ten in all', async ()
   assert.deepEqual([most, made, failed.size], [2, 10, 0]);
 });
 
+test('a second ask while the pictures are being made waits for the same work', async () => {
+  const jobs = Array.from({ length: 4 }, (_, i) => ({ file: `twice${i}` }));
+  let made = 0;
+  const make = async ({ file }) => {
+    made += 1;
+    await new Promise((r) => { setTimeout(r, 5); });
+    if (file === 'twice1') throw new Error('no picture');
+  };
+  const log = { warn: () => {} };
+  const both = await Promise.all([makePictures(jobs, { make, log }), makePictures(jobs, { make, log })]);
+  assert.equal(made, 4, 'each picture once');
+  assert.deepEqual(both.map((failed) => [...failed]), [['twice1'], ['twice1']], 'both are told what could not be made');
+  await makePictures([{ file: 'twice1' }], { make, log });
+  assert.equal(made, 5, 'asked again later, it is tried again');
+});
+
 test('it is in the server', () => {
   const server = fs.readFileSync(new URL('../src/server.js', import.meta.url), 'utf8');
   assert.match(server, /registerSeen\(router, ctx\)/);
