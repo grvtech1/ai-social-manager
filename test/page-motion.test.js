@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { Resvg } from '@resvg/resvg-js';
+import { drawPage } from '../src/media/page-pixels.js';
 import { camAt, cameraFacts, cardEntry, fitCardToPage, pageGeometry, planCamera, renderPageClip, resolvePageSpec, toScreen } from '../src/media/page-motion.js';
 import { cardStyle } from '../src/media/card-style.js';
 import { probe } from '../src/media/ffmpeg.js';
@@ -296,4 +297,17 @@ test('renderPageClip: renders the clip at its size and length, with the highligh
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('drawPage: the half-size copy of a new still is never enlarged; a still captured before is drawn as before', () => {
+  const plain = (side, tone) => ({ rgba: Buffer.alloc(side * side * 4, tone), w: side, h: side });
+  const used = (scale, z) => {
+    const dst = Buffer.alloc(8 * 8 * 4);
+    drawPage(dst, 8, 8, { full: plain(64, 200), half: plain(32, 100), scale }, { cx: 10, cy: 10, z }, { view: { x: 0, y: 0, w: 8, h: 8 }, focus: { x: 4, y: 4 } }, 0, 1, []);
+    return dst[0] === 100 ? 'half' : 'full';
+  };
+  assert.equal(used(2, 1.3), 'half');
+  assert.equal(used(2, 1.5), 'full');
+  assert.equal(used(3, 1.4), 'half');
+  assert.equal(used(3, 1.6), 'full', 'the half copy holds 1.5 picture pixels for each page pixel: at 1.6 it would be enlarged');
 });

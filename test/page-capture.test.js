@@ -10,6 +10,7 @@ import { pathToFileURL } from 'node:url';
 import { PassThrough } from 'node:stream';
 import { CdpClient, PipeTransport, clearBrowserLeftovers, locateBrowser } from '../src/media/cdp.js';
 import { compactCapture, requestVerdict, capturePage, isBotWall } from '../src/media/page-capture.js';
+import { decodeRgba, pngSize } from '../src/media/page-pixels.js';
 
 test('locateBrowser: ASM_BROWSER first, then Edge, then Chrome; null when none', () => {
   const have = (files) => (p) => files.includes(p);
@@ -144,7 +145,7 @@ test('capturePage (live browser): a page still with every word and its box, cook
     const out = path.join(dir, 'still.png');
     const r = await capturePage({ url: pathToFileURL(html).href, out, top: 'Claude submitted fake', height: 600, verifyUrl: async () => {}, allowFile: true });
     assert.ok(fs.statSync(out).size > 1000);
-    assert.equal(r.meta.scale, 2);
+    assert.equal(r.meta.scale, 3);
     const text = r.meta.words.map((w) => w[0]).join(' ');
     assert.match(text, /The tip was flagged as spam and never reached investigators/);
     assert.ok(!/We use cookies/.test(text), 'the cookie banner is gone');
@@ -173,4 +174,33 @@ test('isBotWall: a bot check or block page in few words is caught; an article th
   assert.equal(isBotWall({ title: 'Bank outage', words: words(article) }), false, 'a real article region holds many more words');
   assert.equal(isBotWall({ title: 'x', words: [{ text: 'captcha' }] }), true, 'words as { text }');
   assert.equal(isBotWall({}), false);
+});
+
+// Windows draws text for a screen with coloured sub-pixel edges; on a video that is a red and blue fringe.
+test('capturePage (live browser): black text is three times the size and has no coloured edges', { skip: !LIVE && 'set ASM_TEST_BROWSER=1 with Edge or Chrome installed' }, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'asm-cap-'));
+  try {
+    const html = path.join(dir, 'page.html');
+    const line = 'The quick brown fox jumps over the lazy dog while the small kettle boils. ';
+    fs.writeFileSync(html, `<!doctype html><html><body style="margin:0;padding:20px;background:#fff;color:#000;font:16px/1.5 'Segoe UI',Arial">
+      <h1>A made-up page about kettles</h1><p>${line.repeat(12)}</p></body></html>`);
+    const out = path.join(dir, 'still.png');
+    const r = await capturePage({ url: pathToFileURL(html).href, out, height: 300, verifyUrl: async () => {}, allowFile: true });
+    const size = pngSize(out);
+    assert.deepEqual(size, { w: 2700, h: 900 }, 'three picture pixels for each page pixel');
+    assert.equal(r.meta.scale, 3);
+    const rgba = await decodeRgba(out, size);
+    let edge = 0;
+    let coloured = 0;
+    for (let i = 0; i < rgba.length; i += 4) {
+      const light = (rgba[i] + rgba[i + 1] + rgba[i + 2]) / 3;
+      if (light < 20 || light > 235) continue;
+      edge += 1;
+      if (Math.abs(rgba[i] - rgba[i + 2]) > 24) coloured += 1;
+    }
+    assert.ok(edge > 1000, `there is text on the picture (${edge} half-tone pixels)`);
+    assert.ok(coloured <= edge * 0.02, `${coloured} of ${edge} half-tone edge pixels are coloured`);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  }
 });
