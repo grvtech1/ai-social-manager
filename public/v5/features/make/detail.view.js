@@ -15,6 +15,9 @@ import { freshView, previewTag, sourceView } from './preview.view.js';
 import { optionsView } from './options.view.js';
 import { makeReturn } from '../../core/return-target.js';
 import { offAttr } from './off.js';
+import { boxWords } from './clip-words.model.js';
+import { clipExtraView } from './clip-words.view.js';
+import { fileButton } from './line-file.view.js';
 
 const M = STRINGS.make;
 const langOf = (lang) => (lang ? html` lang="${lang}"` : '');
@@ -46,16 +49,16 @@ function shotBox(state, line) {
 <div class="mk-info"><h3 id="mk-sel-h">${fmt(M.shotTitle, { n: line.n })} <span class="mk-span-t">${spanText(line)}</span></h3><p class="mk-line"${langOf(state.lang)}>“${line.text}”</p>${whyView(line)}${made ? html`<p class="mk-why mk-made">${made}</p>` : ''}${card.previewOnly ? html`<p class="mk-why">${previewTag(true)}</p>` : ''}${watchView(card, state.canWrite)}${freshView(card)}${sourceView(card)}</div></div>`;
 }
 
-/** An AI clip line the script wrote no shot for: the box he writes what the clip shows in (above the Make button). */
-function shotTextBox(state, line, shotTexts, shotNotes) {
+/** An AI clip line: the box with what the clip shows, above the Make button: the words written with the script until he changes them. */
+function shotTextBox(state, line, shotTexts, shotNotes, clipInfo) {
   const shot = line.look === 'clip' ? shotOf(state, line.lineId, 'clip') : null;
-  if (!shot?.needsShot || ['queued', 'making', 'paused'].includes(shot.state)) return '';
+  if (line.look !== 'clip' || ['queued', 'making', 'paused'].includes(shot?.state)) return '';
   // W1.4: kept typing came back. This box has no saved version (the words only go out with Make this shot), so the button clears it.
   const note = shotNotes[line.lineId] === 'restored'
     ? html`<div class="confirm draft-note" role="status"><b>${STRINGS.draft.restored}</b><div class="acts"><button type="button" class="btn sm" data-shotdraft="discard">${STRINGS.draft.discardTyping}</button></div></div>` : '';
   return html`<div class="mk-shottext">${note}<label for="mk-shot-text">${M.clipShotLabel}</label>
 <p class="mk-why" id="mk-shot-hint">${M.clipShotHint}</p>
-<textarea id="mk-shot-text" class="mk-ta" rows="3" maxlength="1000" data-shottext="${line.lineId}" aria-describedby="mk-shot-hint"${offAttr(!state.canWrite)}>${shotTexts[line.lineId] ?? ''}</textarea></div>`;
+<textarea id="mk-shot-text" class="mk-ta" rows="3" maxlength="1000" data-shottext="${line.lineId}" aria-describedby="mk-shot-hint"${offAttr(!state.canWrite)}>${boxWords(clipInfo?.versionId === state.versionId ? clipInfo : null, line.lineId, shotTexts[line.lineId])}</textarea></div>`;
 }
 
 /** A made AI clip is watched in its own tab (a plain link: nothing plays by itself). */
@@ -96,14 +99,14 @@ function reuseView(state, line, { busy, reuseFrom }) {
   return html`<div class="mk-reuse">${start}<button type="button" class="btn sm" data-act="${b.act}"${offAttr(b.off, busy)}>${b.label}</button></div>`;
 }
 
-function sideBox(state, line, { session, busy, error, remaking, shotTexts, shotNotes, wait, savedNow, reuseFrom, draft, back }) {
+function sideBox(state, line, { session, busy, error, remaking, shotTexts, shotNotes, wait, savedNow, reuseFrom, draft, back, clipInfo, clipCopy, fileDone }) {
   const b = sideButtons(state, line, session);
   const phone = !state.canWrite;
   const remakeWait = b.remake.disabled || busy || remaking === line.lineId;
   const remake = b.remake.hidden ? '' : html`<button type="button" class="btn sm" data-act="remake"${offAttr(phone, remakeWait)}${b.remakeSeen ? html` aria-describedby="${b.remakeSeen}"` : ''}>${icon('redo', { small: true })}${remaking === line.lineId ? M.remaking : b.remake.label}</button>
 ${b.remakeWhy && state.canWrite ? html`<p class="mk-why" id="mk-remake-why">${b.remakeWhy}</p>` : ''}${b.pageHref ? html`<a class="btn sm" href="${b.pageHref}">${PAGECARD.title}</a>` : ''}`;
-  return html`<div class="box mk-side">${b.laptop ? html`<p class="mk-laptop" role="status">${b.laptop}</p>` : ''}${shotTextBox(state, line, shotTexts, shotNotes)}${choiceView(state, line, { busy, draft })}
-${remake}${waitView(wait)}${fullView(state, line, { busy, savedNow, back, draft })}${reuseView(state, line, { busy, reuseFrom })}${playsRecording(line) ? recordingsLink() : ''}
+  return html`<div class="box mk-side">${b.laptop ? html`<p class="mk-laptop" role="status">${b.laptop}</p>` : ''}${shotTextBox(state, line, shotTexts, shotNotes, clipInfo)}${choiceView(state, line, { busy, draft })}
+${remake}${waitView(wait)}${clipExtraView(state, line, { clipInfo, clipCopy })}${fullView(state, line, { busy, savedNow, back, draft })}${reuseView(state, line, { busy, reuseFrom })}${playsRecording(line) ? recordingsLink() : ''}${fileButton(state, line, fileDone?.lineId === line.lineId ? fileDone.text : '')}
 <button type="button" class="btn sm q" data-act="undo"${offAttr(phone, b.undo.disabled || busy)}>${icon('undo', { small: true })}${b.undo.label}</button>
 ${watchLink(state, line)}<p class="mk-note">${b.note}</p>${b.makeNote ? html`<p class="mk-note mk-paper-run">${b.makeNote}</p>` : ''}${errorView(error)}</div>`;
 }
@@ -112,12 +115,12 @@ ${watchLink(state, line)}<p class="mk-note">${b.note}</p>${b.makeNote ? html`<p 
 export const errorView = (error) => (error?.message ? html`<p class="mk-err" role="alert">${icon('warn', { small: true })}<span>${error.message} <span class="mk-fix"><b>${M.state.fix}</b> ${error.fix || M.fixGeneric}</span></span></p>` : '');
 
 /** ui = { session: { changes, mixPickId }, busy, error ({ where: 'shot', message, fix }), remaking (lineId), shotTexts, shotNotes ({ lineId: 'restored' }), wait ({ lineId, message, fix }), savedNow ([lineId]: saved in this visit), reuseFrom ({ lineId: the seconds he typed for the clip }), threeAction ({ lineId: 'word' | 'repair' }: his choice for a 3D shot, not made yet) }. */
-export function detailView(state, line, { session = {}, busy = false, error = null, remaking = null, shotTexts = {}, shotNotes = {}, wait = null, savedNow = [], reuseFrom = {}, threeAction = {} } = {}) {
+export function detailView(state, line, { session = {}, busy = false, error = null, remaking = null, shotTexts = {}, shotNotes = {}, wait = null, savedNow = [], reuseFrom = {}, threeAction = {}, clipInfo = null, clipCopy = null, fileDone = null } = {}) {
   if (!line) return '';
   const mine = error?.where === 'shot' ? error : null;
   // A sentence that sends him to a Settings switch remembers this video and this shot, so Settings can bring him back to it (U1a).
   const back = makeReturn({ route: 'make', id: state.id, shot: line.lineId, n: line.n });
   return html`<section class="mk-sel" aria-labelledby="mk-sel-h">${shotBox(state, line)}
 <div class="box mk-optbox"><h3>${M.showAs}</h3>${optionsView(panelTiles(state, line), { lang: state.lang, busy, back })}</div>
-${sideBox(state, line, { session, busy, error: mine, remaking, shotTexts, shotNotes, wait: wait?.lineId === line.lineId ? wait : null, savedNow, reuseFrom, draft: threeAction[line.lineId], back })}</section>`;
+${sideBox(state, line, { session, busy, error: mine, remaking, shotTexts, shotNotes, wait: wait?.lineId === line.lineId ? wait : null, savedNow, reuseFrom, draft: threeAction[line.lineId], back, clipInfo, clipCopy, fileDone })}</section>`;
 }

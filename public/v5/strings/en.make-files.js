@@ -69,8 +69,6 @@ export const OWN_FILE = Object.freeze({
 });
 
 export const CLIP_WORDS = Object.freeze({
-  label: 'What the clip shows',
-  hint: 'Who or what, doing what, where. No names or web addresses.',
   model: 'Made with {name}. One choice for all videos:',
   settings: 'Settings, AI clips',
   time: 'About {n} minutes of your free Kaggle GPU for this shot.',

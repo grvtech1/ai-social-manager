@@ -15,6 +15,7 @@ import { detailView } from './detail.view.js';
 import { stateView, bandsView } from './states.view.js';
 import { playView } from './play.view.js';
 import { offAttr } from './off.js';
+import { triesFootView, triesHeadView, triesListView } from './tries.view.js';
 
 const M = STRINGS.make;
 const MAKE_STAGE = 1; // Script, Make or Record, Edit, Check, Post
@@ -53,6 +54,7 @@ export function makePageView(state, ui = {}) {
   const line = selectedLine(state, ui.selected);
   return html`<div class="wrap make-page">${top}${headView(state, ui)}${bandsView(state, ui)}${looksBarView(state, ui)}
 ${boardView(state, { selected: line?.lineId ?? null, peaks: ui.peaks ?? null, busy: ui.busy === true })}
+${triesHeadView(state, ui.tries)}${triesListView(state, ui.tries)}${triesFootView(state, ui.tries)}
 ${detailView(state, line, ui)}<p class="mk-keys">${M.keys}</p>
 ${ui.playOpen ? playView(state, { index: ui.playIndex ?? 0, t: ui.playT ?? 0, playing: ui.playing === true }) : ''}</div>`;
 }

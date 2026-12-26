@@ -22,11 +22,14 @@ import { createDraftWriter } from '../../core/draft-writer.js';
 import { createShotDrafts } from './shot-drafts.js';
 import { chooseFiles } from './choose-files.js';
 import { createStart } from './start.flow.js';
+import { createLineFile } from './line-file.actions.js';
+import { createTries } from './tries.actions.js';
+import { createClipWords } from './clip-words.actions.js';
 import { focusInPlace } from '../../core/focus-in-place.js';
 
 const M = STRINGS.make;
 const ID = /^[\w-]{1,80}$/;
-const CLICKABLE = '[data-shot],[data-seg],[data-fix],[data-look],[data-mode],[data-one],[data-undo],[data-retry],[data-act],[data-shotdraft],[data-start],[data-startask]';
+const CLICKABLE = '[data-shot],[data-seg],[data-fix],[data-look],[data-mode],[data-one],[data-undo],[data-retry],[data-act],[data-shotdraft],[data-start],[data-startask],[data-lf],[data-tries],[data-cw]';
 const START_FOCUS = Object.freeze({ safe: '[data-startask="no"]', opener: '[data-start="ask"]', status: '#ms-say' }); // where the start panel's question puts the focus
 const FIRST_UI = Object.freeze({ selected: null, peaks: null, oneOpen: false, note: null, busy: false, error: null, confirm: null, recapture: [], session: { changes: [], mixPickId: null }, remaking: null, wait: null, masterJobs: {}, savedNow: [], reuseFrom: {}, threeAction: {}, pollError: '', pollFix: '', playOpen: false, playing: false, playIndex: 0, playT: 0, playMarkT: 0 });
 const plainPage = (text) => String(html`<div class="wrap make-page"><div class="board-state" role="alert"><span>${text}</span><a class="btn sm" href="#/videos">${M.back}</a></div></div>`);
@@ -83,7 +86,11 @@ function createContext(view, id, { call = api, shot = null } = {}) {
   ctx.flushDrafts = () => writer.flush();
   ctx.shotDrafts = createShotDrafts({ drafts, writer, id });
   ctx.drawer = createDrawer(view, ctx);
-  ctx.draw = () => ctx.drawer.draw();
+  ctx.lineFile = createLineFile(ctx);
+  ctx.tries = createTries(ctx);
+  ctx.clipWords = createClipWords(ctx);
+  // After a draw, what the screen now needs and has not read yet is read (each once for a version of the video).
+  ctx.draw = () => { ctx.drawer.draw(); ctx.clipWords.wanted(); ctx.tries.wanted(); };
   ctx.actions = createActions(ctx);
   ctx.player = createPlayer(ctx);
   ctx.voiceWords = createVoiceWords(ctx);
@@ -167,6 +174,12 @@ export function createEvents(ctx, loader) {
     else if ('retry' in d) actions.remake(d.retry);
     else ACTS[d.act]?.();
   }
+  const FILE_ACTS = Object.freeze({
+    open: () => ctx.lineFile.open(selectedLine(ctx.state, ctx.ui.selected).lineId), close: () => ctx.lineFile.close(), again: () => ctx.lineFile.again(),
+    send: () => ctx.lineFile.send(), yes: () => ctx.lineFile.send(true), keep: () => ctx.lineFile.keep(),
+    'at-start': () => ctx.lineFile.atPlayer('start'), 'at-end': () => ctx.lineFile.atPlayer('end'),
+  });
+  const TRY_ACTS = Object.freeze({ show: () => ctx.tries.show(true), hide: () => ctx.tries.show(false), use: () => ctx.tries.use(), yes: () => ctx.tries.use(true), keep: () => ctx.tries.keep() });
   const allow = createWriteGuard();
   function onClick(ev) {
     const el = ev.target.closest(CLICKABLE);
@@ -174,6 +187,9 @@ export function createEvents(ctx, loader) {
     if (el.dataset.act === 'reload') { loader.start(); return; }
     if (!ctx.state) return;
     const d = el.dataset;
+    if (d.lf) { FILE_ACTS[d.lf]?.(); return; }
+    if (d.tries) { TRY_ACTS[d.tries]?.(); return; }
+    if (d.cw) { ctx.clipWords.copy(); return; }
     if (d.startask) { if (d.startask !== 'go' || allow('start')) ctx.start.answer(d.startask); return; }
     if (d.start) { ctx.start.act(d.start); return; }
     const line = selectedLine(ctx.state, ctx.ui.selected)?.lineId;
@@ -184,6 +200,7 @@ export function createEvents(ctx, loader) {
   }
   function onKey(ev) {
     if (!ctx.state || ctx.ui.playOpen) return; // the preview's own keys listen on the document (make.play.js)
+    if (ev.target.closest?.('dialog')) return; // the file dialog closes itself on Escape (its cancel event)
     if (ev.key === 'Escape' && ev.target.closest?.('.ms-ask') && ctx.start.escape()) { ev.preventDefault(); return; }
     if (ev.key === 'Escape' && ctx.ui.oneOpen) { ev.preventDefault(); closeOne(); return; }
     if (ev.key === 'Escape' && ctx.ui.confirm) { ev.preventDefault(); actions.cancelApply(); return; }
@@ -212,8 +229,22 @@ export async function mount(view, route, deps = {}) {
     if (from && ctx.state) ctx.actions.typeFrom(from.dataset.reusefrom, from.value);
     const word = ev.target.closest?.('[data-vw]'); // the spelling of a word the voice stopped on
     if (word && ctx.state) ctx.voiceWords.type(word.dataset.vw, word.value);
+    const own = ev.target.closest?.('input[data-lffield]'); // where his file starts and ends (no redraw)
+    if (own && ctx.state) ctx.lineFile.field(own.dataset.lffield, own.value);
   }, { signal: ctx.signal });
-  view.addEventListener('change', (ev) => { const voice = ev.target.dataset?.startvoice; if (voice && ctx.state) ctx.start.pick(voice); }, { signal: ctx.signal });
+  view.addEventListener('change', (ev) => {
+    const d = ev.target.dataset ?? {};
+    if (!ctx.state) return;
+    if (d.startvoice) ctx.start.pick(d.startvoice);
+    else if (d.lfpick) ctx.lineFile.pick(d.lfpick);
+    else if (d.trypick) ctx.tries.pick(d.trypick, ev.target.value);
+    else if (d.lffield === 'name' || d.lffield === 'fit') { ctx.lineFile.field(d.lffield, ev.target.value); ctx.draw(); }
+  }, { signal: ctx.signal });
+  // These three do not bubble, so they are caught on the way down: the player's length, and Escape or a close of the dialog.
+  const caught = { capture: true, signal: ctx.signal };
+  view.addEventListener('loadedmetadata', (ev) => { if (ev.target.matches?.('.lf-video')) ctx.lineFile.measured(ev.target.duration); }, caught);
+  view.addEventListener('cancel', (ev) => { if (ev.target.id === 'lf-dlg') { ev.preventDefault(); ctx.lineFile.close(); } }, caught);
+  view.addEventListener('close', (ev) => { if (ev.target.id === 'lf-dlg') ctx.lineFile.closed(); }, caught);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) ctx.poller.kick(); }, { signal: ctx.signal });
   window.addEventListener('pagehide', () => ctx.flushDrafts(), { signal: ctx.signal }); // the page is closing: keep the last words now
   loader.start();
