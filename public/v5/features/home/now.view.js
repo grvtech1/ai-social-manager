@@ -65,7 +65,7 @@ function rowView(item, manual) {
   return html`<li>${stop ? html`<span class="hf paper">${icon('pause')}</span>` : html`<span class="${frameClass(item)}">${pictureView(item)}</span>`}<div><b${langOf(item)}>${stop ? words.title : item.title}</b><p>${words.line}</p></div><a class="btn" href="${hrefOf(item)}" data-focus="after:${item.key}">${words.button}${stop ? '' : html`<span class="sr">: ${item.title}</span>`}</a></li>`;
 }
 
-const NEEDS_HIM = Object.freeze(['stopped', 'fix', 'check', 'failed', 'review']); // the kinds of the Videos tab "Needs you" (and the stop)
+const NEEDS_HIM = Object.freeze(['stopped', 'fix', 'check', 'failed', 'review', 'plan']); // the kinds of the Videos tab "Needs you" (and the stop)
 const TAB = Object.freeze({ ready: 'ready', ideas: 'drafts' });
 
 function listView(name, { items, count }, { note, all, manual }) {

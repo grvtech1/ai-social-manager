@@ -1,7 +1,8 @@
 // App v5 (UI3 D1b): how the Post screen uses the three decisions about the whole video. Kept out of post.route.js so it can run under
 // test with a stand-in for the page. The OK for a video is the Review screen's own Approve box (features/approve/), with a question
 // first; Reject and Cancel video are decide.flow.js. $ = look up an element of the screen, here() = this screen is still shown,
-// state() = the screen's data, load() = read the video again, blocked() = something else is on its way, captionDirty() = typed, not saved.
+// state() = the screen's data, load() = read the video again, blocked() = something else is on its way, captionDirty() = typed, not saved,
+// unsaved() = why another part of the screen holds the OK ('' = it does not).
 import { approveSlot } from '../approve/approve.slot.js';
 import { reviewModel } from '../review/review.model.js';
 import { STRINGS, fmt } from '../../strings/en.js';
@@ -15,7 +16,7 @@ import { anyInFlight } from './post.gate.js';
 import { panelView, actsView } from './decide.view.js';
 import { focusInPlace } from '../../core/focus-in-place.js';
 
-export function createDecideWire({ id, api, $, here, state, load, blocked = () => false, captionDirty = () => false }) {
+export function createDecideWire({ id, api, $, here, state, load, blocked = () => false, captionDirty = () => false, unsaved = () => '' }) {
   let slot = null;
   let approving = false;
   let memory;
@@ -59,7 +60,7 @@ export function createDecideWire({ id, api, $, here, state, load, blocked = () =
     if (!el) return;
     slot = approveSlot.mount(el, {
       detail: detail(), api, memo, ask: true, reload: afterApprove,
-      blocked: () => (captionDirty() ? D.saveCaption : blocked() || flow.state().busy ? D.busyElsewhere : ''),
+      blocked: () => unsaved() || (captionDirty() ? D.saveCaption : blocked() || flow.state().busy ? D.busyElsewhere : ''),
       onBusy: (on) => { approving = on; },
     });
   }

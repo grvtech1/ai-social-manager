@@ -1,7 +1,7 @@
 // An AI-voice video is never made from a picture plan that was not approved in exactly that form. Every way a render gets
 // queued is tried on four videos: an AI-voice video with no approved plan (held), one whose plan is approved (allowed; a
-// change to a scene takes the approval back, so it waits again until he approves), one approved before the hash existed,
-// and an ordinary video (both exactly as before this change).
+// change to a scene takes the approval back, so it waits again until he approves), one approved before the hash existed
+// (the same), and an ordinary video (exactly as before).
 import './env.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -90,12 +90,14 @@ for (const p of PATHS) {
       assert.equal(renderJobs(b.db, b.id).length, 1, 'approved plan: made as before');
       assert.equal(planApproved(b.pkg()), true, 'the approval still counts');
     }
-    // 3. AI-voice video approved before the hash existed, and 4. an ordinary video: exactly as before
-    for (const [name, opts] of [['old', { fullAi: true, approved: 'old' }], ['plain', {}]]) {
-      const c = planVideo({ name: `hold-${name}`, ...opts });
-      await run(p, c);
-      assert.equal(renderJobs(c.db, c.id).length, 1, `${name}: unchanged from before`);
-    }
+    // 3. AI-voice video approved before the hash existed: a change to a scene ends that approval too
+    const c = planVideo({ name: 'hold-old', fullAi: true, approved: 'old' });
+    await run(p, c);
+    assert.equal(renderJobs(c.db, c.id).length, p.plan ? 0 : 1, 'old approval');
+    // 4. an ordinary video: exactly as before
+    const d = planVideo({ name: 'hold-plain' });
+    await run(p, d);
+    assert.equal(renderJobs(d.db, d.id).length, 1, 'plain: unchanged from before');
   });
 }
 

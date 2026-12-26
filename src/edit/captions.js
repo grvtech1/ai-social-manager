@@ -1,30 +1,60 @@
 // Captions from what he said (Editor v2): each kept line shows the script's own words — his spelling of the
 // Hinglish ("jhoothi", never the recogniser's "jhuthi"), his punctuation — each timed by the word he was heard
 // saying in the joined clip. A script word the recogniser missed or misheard ("partner CJ" for "personal cheez")
-// keeps the script's spelling and takes its time from the words around it. Pure: the script, where each line
-// landed and the joined clip's words in; per point, timed words out.
+// keeps the script's spelling and takes its time from the words around it. A word he cut is not shown: its line
+// says so (`unsaid`, src/edit/cut-captions.js). Pure: the script, where each line landed and the joined clip's words
+// in; per point, timed words out.
 import { tokensOf } from './tokens.js';
 import { sentences } from './lines.js';
 import { findTellings } from './align.js';
 
 const r3 = (x) => Math.round(x * 1000) / 1000;
 
-/** A sentence's words as shown (punctuation stays on its word), each with its matching tokens (maybe none). */
-const shownWords = (text) => String(text).split(/\s+/).filter(Boolean).map((w) => ({ text: w, tokens: tokensOf(w) }));
+const END_MARK = /[.!?…।॥]+["'”’)\]]*$/u;
+const SOFT_END = /[,;:–—-]+$/u;
+const SOFT_START = /^(?:[,;:–—]|-(?!\d))+/u; // never the minus of a number
+
+/** A sentence's words as written (punctuation stays on its word). */
+export const scriptWordsOf = (text) => String(text).split(/\s+/).filter(Boolean);
+
+/**
+ * The words of a sentence still shown once `unsaid` ([{ at, word }], a word only while it still stands at its place)
+ * are gone: the last word's end mark moves to the new last word, and nothing starts or ends on a comma or a dash.
+ */
+export function saidTexts(text, unsaid) {
+  const all = scriptWordsOf(text);
+  const gone = new Set((unsaid ?? []).filter((u) => all[u.at] === u.word).map((u) => u.at));
+  if (!gone.size) return all;
+  const kept = all.filter((_, i) => !gone.has(i));
+  while (kept.length && gone.has(0) && !kept[0].replace(SOFT_START, '')) kept.shift();
+  const first = gone.has(0) && kept.length ? [kept[0].replace(SOFT_START, ''), ...kept.slice(1)] : kept;
+  if (!gone.has(all.length - 1)) return first;
+  const body = first.slice(0, first.findLastIndex((w) => w.replace(SOFT_END, '')) + 1);
+  if (!body.length) return body;
+  const mark = all.at(-1).match(END_MARK)?.[0];
+  const end = body.at(-1).replace(SOFT_END, '');
+  return [...body.slice(0, -1), mark ? `${end.replace(END_MARK, '')}${mark}` : end];
+}
+
+/** Which heard words say which words as written: { flat: [{ t, wi }], tokens: [{ t, s, e, hi }], pairs: [[flat, token]] }. */
+export function lineUp(texts, heard) {
+  const flat = texts.flatMap((text, wi) => tokensOf(text).map((t) => ({ t, wi })));
+  const tokens = heard.flatMap((h, hi) => tokensOf(h.text).map((t) => ({ t, s: h.start, e: h.end, hi })));
+  const best = flat.length && tokens.length ? findTellings(flat.map((x) => x.t), tokens, { minCoverage: 0, max: 1, maxGap: 30 })[0] : null;
+  return { flat, tokens, pairs: best?.pairs ?? [] };
+}
 
 /**
  * One line's shown words timed: matched words take their heard word's time; the rest share the time between their
  * matched neighbours by letters (the line's own start and end at its edges). Times never go back.
  */
 function timeLine(text, line, heard) {
-  const shown = shownWords(text);
-  const flat = shown.flatMap((w, wi) => w.tokens.map((t) => ({ t, wi })));
-  const tokenWords = heard.flatMap((h, hi) => tokensOf(h.text).map((t) => ({ t, s: h.start, e: h.end, hi })));
-  const best = flat.length && tokenWords.length ? findTellings(flat.map((x) => x.t), tokenWords, { minCoverage: 0, max: 1, maxGap: 30 })[0] : null;
+  const shown = saidTexts(text, line.unsaid).map((w) => ({ text: w }));
+  const { flat, tokens, pairs } = lineUp(shown.map((w) => w.text), heard);
   const times = shown.map(() => null);
-  for (const [li, wi] of best?.pairs ?? []) {
+  for (const [li, wi] of pairs) {
     const w = flat[li].wi;
-    const h = tokenWords[wi];
+    const h = tokens[wi];
     times[w] = times[w] ? { start: Math.min(times[w].start, h.s), end: Math.max(times[w].end, h.e) } : { start: h.s, end: h.e };
   }
   // Unmatched words share the time between matched neighbours, by their letters.

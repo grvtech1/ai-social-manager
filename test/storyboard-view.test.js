@@ -53,7 +53,7 @@ test('planHeld: only an AI-voice video whose plan is not approved is held', () =
   assert.match(PLAN_WAIT, /picture plan/);
 });
 
-test('restampApproval: the plan the approval started keeps counting; an unapproved or old one is left alone', () => {
+test('restampApproval: the plan the approval started keeps counting; an unapproved one is left alone', () => {
   const ok = aiVoice(approve(board(base())));
   const attached = withScene(ok, 3, { broll: { kind: 'ai', assetId: 'ast_x', prompt: 'A desk.' } });
   assert.equal(planApproved(attached), false);
@@ -61,7 +61,9 @@ test('restampApproval: the plan the approval started keeps counting; an unapprov
   const unapproved = aiVoice(board(base()));
   assert.equal(restampApproval(unapproved, withScene(unapproved, 3, { layout: 'split' })).storyboard.approvedHash, undefined);
   const old = aiVoice(board(base(), '2026-12-25T11:00:00.000Z'));
-  assert.equal(restampApproval(old, withScene(old, 3, { layout: 'split' })).storyboard.approvedHash, undefined);
+  // an approval from before the hash: the clips it started keep counting, and it is hashed from then on
+  const back = restampApproval(old, withScene(old, 3, { layout: 'split' }));
+  assert.deepEqual([planApproved(back), Boolean(back.storyboard.approvedHash)], [true, true]);
 });
 
 const measured = (pkg, each = 4) => ({ measured: true, scenes: pkg.scenes.map((s, i) => ({ id: s.id, start: i * each, end: (i + 1) * each })) });

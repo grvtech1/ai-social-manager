@@ -6,7 +6,7 @@
 import { z } from 'zod';
 import { UNTRUSTED_RULE, untrusted } from '../ai/llm.js';
 import { STORY_KINDS } from './package-schema.js';
-import { assertUnchanged, editablePackage, noteChange, saveAndRender } from './presenter-actions.js';
+import { assertUnchanged, editablePackage, noteChange, samePlan, saveAndRender } from './presenter-actions.js';
 import { applyChoice, resolvePage } from './storyboard-job.js';
 import { checkChoice, pointContexts, ruleChoice } from '../scripting/storyboard.js';
 import { evidenceByIds } from '../research/evidence.js';
@@ -128,6 +128,7 @@ export async function applyOps({ db, settings, contentId, pkg, startVersion, ops
     return c ? { ...s, kind: c.kind, by: 'owner', why: truncate(why, 200), notes: [] } : s;
   }) } : undefined;
   assertUnchanged(db, contentId, startVersion, 'The script changed while your change was being made: ask again');
+  if (samePlan(pkg, next)) return { changed, errors, saved: { unchanged: true } };
   const saved = saveAndRender(db, settings, contentId, sb ? { ...next, storyboard: sb } : next, truncate(note, 120));
   return { changed, errors, saved };
 }

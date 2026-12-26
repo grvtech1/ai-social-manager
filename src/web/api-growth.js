@@ -22,7 +22,7 @@ import { ruleDef } from '../learning/registry.js';
 import { dailyBrief } from '../planning/brief.js';
 import { createYoutubePublic } from '../research/youtube-public.js';
 import { getItem } from '../content/store.js';
-import { createCorrection, draftReply, importComments, listComments, queueReplySend, topicFromComment, updateComment } from '../community/comments.js';
+import { countWaiting, createCorrection, draftReply, importComments, listComments, queueReplySend, topicFromComment, updateComment } from '../community/comments.js';
 import { isRuleTarget, keywordDmList, keywordDmView, normalizeKeywords, runKeywordDms, saveDmOffer, saveKeywordRule } from '../community/keyword-dm.js';
 import { AppError, conflict, invalid, notFound } from '../core/errors.js';
 import { parseJson, zonedTimeToUtc } from '../core/util.js';
@@ -243,7 +243,8 @@ export function registerGrowth(router, ctx) {
 
   // ---- community ----
   // Each row also says needsCheck: a reply the app was interrupted sending, or whose last send may have gone out (check the platform before sending again).
-  router.get('/api/comments', (req, res, p, url) => ok(res, listComments(db, url.searchParams.get('status'))));
+  router.get('/api/comments', (req, res, p, url) => ok(res, listComments(db, url.searchParams.get('status'), { waiting: url.searchParams.get('waiting') === '1' })));
+  router.get('/api/comments/waiting', (req, res) => ok(res, countWaiting(db)));
   router.post('/api/comments/import', async (req, res) => ok(res, importComments(db, await readJson(req, 500_000)), 201));
   router.post('/api/comments/fetch', (req, res) => ok(res, enqueue(db, { type: 'community.fetch', idempotencyKey: `manual:comments:${Date.now()}` })));
   router.post('/api/comments/:id/draft', async (req, res, { id }) => ok(res, await draftReply({ db, secrets, settings: getSettings(), commentId: id })));

@@ -50,7 +50,7 @@ export function openVeoClip(item, d, scene, done) {
         if (!root.querySelector('[name=rules]').checked) throw new Error('Confirm the clip shows no real people, brands or app screens');
         const assetId = file ? (await uploadAiClip(file, item.id)).id : reuse;
         const r = await api('POST', `/api/content/${item.id}/clips`, { sceneId: scene.id, kind: 'ai', assetId, prompt: prompt.value });
-        toast(r.waitingFor ? `Saved — waiting for ${r.waitingFor}` : 'AI clip added — rendering (labelled as AI)');
+        toast(r.unchanged ? 'Nothing changed' : r.waitingFor ? `Saved — waiting for ${r.waitingFor}` : 'AI clip added — rendering (labelled as AI)');
         close();
         await done();
       });

@@ -215,6 +215,6 @@ export function takeBackRestored(db, contentId, { runId = null, versionId = null
   const sameRun = Boolean(runId) && w && !w.failed && w.runId === runId;
   const sameRender = Boolean(versionId) && version.id === versionId;
   if (!sameRun && !sameRender) return { queued: null, step: null };
-  takeBack(db, contentId, version, w, `This copy was restored while ${RESTORED_WORDS[sameRun ? w.kind : 'render']}. Approve the picture plan again.`);
+  takeBack(db, contentId, version, sameRun ? w : null, `This copy was restored while ${RESTORED_WORDS[sameRun ? w.kind : 'render']}. Approve the picture plan again.`);
   return { queued: null, step: 'failed' };
 }

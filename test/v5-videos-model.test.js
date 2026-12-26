@@ -177,3 +177,14 @@ test('the shared stages and counts are untouched: a failed video is still "editi
   assert.ok(STAGES.includes('editing'));
   assert.deepEqual(makingJobs(videos[1]).map((j) => j.status), ['queued']);
 });
+
+test('a picture plan that waits for his OK is under Needs you and opens the plan; Home offers the same', async () => {
+  const data = { items: [item('a', 'scripted', { planWaits: true })] };
+  const row = only(data, 'needs');
+  assert.deepEqual([row.note, row.tone, row.to, row.action], ['Picture plan waits for your OK', 'warn', 'plan', 'See the plan']);
+  const { nextItems } = await import('../public/v5/features/home/next.model.js');
+  const [first] = nextItems({ videos: buildVideos(data) });
+  assert.deepEqual([first.kind, first.to], ['plan', 'plan']);
+  const remade = rowsOf(page({ items: [item('a', 'scripted', { planWaits: true })], jobs: [job('a', 'running', 'content.storyboard')] }, { tab: 'needs' }));
+  assert.equal(remade.length, 0, 'while the plan is made again it waits for the app, not for him');
+});

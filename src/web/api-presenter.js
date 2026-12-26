@@ -7,6 +7,7 @@ import { measureTake, takeVerdict } from '../media/take-check.js';
 import { newId, parseJson, safeFilename } from '../core/util.js';
 import { paths } from '../config.js';
 import { currentVersion } from '../content/store.js';
+import { assertPlanSeen } from '../content/plan-approval.js';
 import { PRESENTER_KIND, setPresenter, setSceneClip, setSceneMotion, setScenePage, recordingNeededFor, hasOwnNarration } from '../content/presenter-actions.js';
 import { setBroll } from '../content/presenter.js';
 import { capturePageAsset, isBotWall } from '../media/page-capture.js';
@@ -111,6 +112,7 @@ export function registerPresenter(router, ctx) {
 
   router.post('/api/content/:id/clips', async (req, res, { id }) => {
     const b = await readJson(req);
+    assertPlanSeen(currentVersion(db, id) ?? {}, b.versionId);
     ok(res, setSceneClip(db, getSettings(), id, { sceneId: String(b.sceneId ?? ''), kind: String(b.kind ?? ''), assetId: b.assetId || null, prompt: b.prompt ? String(b.prompt).slice(0, AI_PROMPT_MAX) : null }));
   });
 
@@ -143,6 +145,7 @@ export function registerPresenter(router, ctx) {
   // Use a captured page as the scene's clip, with the lines it highlights.
   router.post('/api/content/:id/clips/page', async (req, res, { id }) => {
     const b = await readJson(req);
+    assertPlanSeen(currentVersion(db, id) ?? {}, b.versionId);
     ok(res, setScenePage(db, getSettings(), id, { sceneId: String(b.sceneId ?? ''), assetId: String(b.assetId ?? ''), page: b.page ?? {}, show: b.show ? String(b.show) : null }));
   });
 
@@ -163,6 +166,7 @@ export function registerPresenter(router, ctx) {
   // Use a motion card as the scene's clip.
   router.post('/api/content/:id/clips/motion', async (req, res, { id }) => {
     const b = await readJson(req);
+    assertPlanSeen(currentVersion(db, id) ?? {}, b.versionId);
     ok(res, setSceneMotion(db, getSettings(), id, { sceneId: String(b.sceneId ?? ''), motion: b.motion ?? {}, show: b.show ? String(b.show) : null }));
   });
 

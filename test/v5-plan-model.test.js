@@ -32,7 +32,7 @@ test('the states of the plan: none, making, failed, ready, changed, look, approv
   const failed = planOf(answer({ storyboard: null, job: { id: 'j', status: 'failed', error: 'The AI did not answer.', result: null, at: MADE } }));
   assert.deepEqual([failed.state, failed.button.label, failed.button.on, failed.note], ['failed', 'Make the plan again', true, 'The AI did not answer.']);
   const later = planOf(answer({ job: { id: 'j', status: 'failed', error: 'Not now.', result: null, at: '2026-12-25T11:00:00.000Z' } }));
-  assert.equal(later.state, 'failed', 'a plan exists but the last try to make it again failed');
+  assert.deepEqual([later.state, later.warn.includes('Not now.')], ['ready', true], 'a plan exists: it keeps its state, the failed try is one line');
   assert.equal(planOf(answer({ job: { id: 'j', status: 'failed', error: 'old', result: null, at: '2026-12-25T09:00:00.000Z' } })).state, 'ready', 'an old failure does not hide the plan he has');
   const ready = planOf(answer());
   assert.deepEqual([ready.state, ready.button.label, ready.button.on, ready.versionId], ['ready', 'Approve the plan', true, 'ver_1']);
@@ -42,9 +42,9 @@ test('the states of the plan: none, making, failed, ready, changed, look, approv
   assert.deepEqual([look.state, look.button.label, look.button.on, look.button.why, look.pagesToLook.map((p) => p.n)], ['look', 'Look at the page first', false, PLAN.note.look, [2]]);
   assert.equal(planOf(answer({ points: [point(1), point(2, { kind: 'page', page: page(true) })] })).state, 'ready', 'a page he looked at');
   const approved = planOf(withPlan({ approved: true }));
-  assert.deepEqual([approved.state, approved.button.label, approved.button.on, approved.button.go, approved.ask, approved.tools.on], ['approved', 'Plan approved. Open Make', true, 'make', null, false]);
+  assert.deepEqual([approved.state, approved.button.label, approved.button.on, approved.button.go, approved.ask, approved.tools.on], ['approved', 'Plan approved. Open Make', true, 'make', null, true]);
   const working = planOf(answer({ video: { locked: null, working: true, finished: false } }));
-  assert.deepEqual([working.state, working.button.on, working.button.why, working.tools.on], ['working', false, 'The video is being made. Stop it in Make first.', false]);
+  assert.deepEqual([working.state, working.button.on, working.button.why, working.tools.on], ['working', false, 'Work on this video is running. Wait for it to end, or stop it in Make.', false]);
   const locked = planOf(answer({ video: { locked: 'scheduled', working: false, finished: false } }));
   assert.deepEqual([locked.state, locked.button.on], ['locked', false]);
   assert.match(locked.note, /This video is scheduled\. Edit the script first/);
@@ -153,8 +153,8 @@ test('what the answer of approve means', () => {
   assert.equal(approveOutcome(undefined).text, 'Plan approved.');
 });
 
-test('a refused approve: 409 says look again and asks to read the plan again; other refusals keep the server\'s words', () => {
-  assert.deepEqual(approveError(Object.assign(new Error('This page shows an older version of the script. Reload.'), { status: 409 })), { tone: 'attention', text: 'The plan changed while you looked. Look again.', reload: true });
+test('a refused approve: an older plan says look again and asks to read the plan again; other refusals keep the server\'s words', () => {
+  assert.deepEqual(approveError(Object.assign(new Error('This page shows an older version of the script. Reload.'), { status: 409, code: 'plan_outdated' })), { tone: 'attention', text: 'The plan changed while you looked. Look again.', reload: true });
   const page = approveError(Object.assign(new Error('Look over the captured page first.'), { status: 422, hint: 'Then try again.' }));
   assert.deepEqual([page.text, page.reload], ['Look over the captured page first. Then try again.', false]);
   assert.equal(approveError(null).text, 'Something went wrong.');
@@ -247,7 +247,7 @@ test('a run the approval did not start is going: the button is off and says whic
   }
   const refused = approveError(Object.assign(new Error(words), { status: 409, code: 'run_going' }));
   assert.deepEqual([refused.reload, refused.text], [false, words]);
-  assert.equal(approveError(Object.assign(new Error('x'), { status: 409 })).reload, true, 'any other 409 is still an older version');
+  assert.equal(approveError(Object.assign(new Error('x'), { status: 409, code: 'plan_outdated' })).reload, true, 'an older version');
 });
 
 test('an answer that says it could not start something is not "Approved"', () => {

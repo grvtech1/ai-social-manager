@@ -18,6 +18,7 @@ import { readTakes } from '../riso/pick/takes-read.js';
 import { localTools } from '../core/local-tools.js';
 import { paths } from '../config.js';
 import { AppError } from '../core/errors.js';
+import { renameHeld } from '../core/rename-held.js';
 import { stripAbsPaths } from '../core/strip-paths.js';
 import { sha256File } from '../core/util.js';
 
@@ -120,7 +121,7 @@ export async function risoPickJob(payload, ctx, opts = {}) {
     }
 
     // Rule 3: rename temp → final (atomic-ish)
-    fs.renameSync(tmpPickDir, finalDir);
+    renameHeld(tmpPickDir, finalDir);
 
     // 9. Compute file SHAs for the result
     const picksFile = path.join(finalDir, `picks_${tag}.json`);

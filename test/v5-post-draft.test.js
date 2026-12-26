@@ -11,10 +11,10 @@ import { STRINGS } from '../public/v5/strings/en.js';
 const PKG = Object.freeze({
   platforms: Object.freeze({
     youtube: Object.freeze({ title: 'Saved title', description: 'Saved description' }),
-    instagram: Object.freeze({ caption: 'Saved caption', hashtags: Object.freeze(['#one', '#two']) }),
+    instagram: Object.freeze({ caption: 'Saved caption\n\n#one #two', hashtags: Object.freeze(['#one', '#two']) }),
   }),
 });
-const NEWER = Object.freeze({ platforms: { ...PKG.platforms, instagram: { caption: 'Edited on the laptop', hashtags: ['#one', '#two'] } } });
+const NEWER = Object.freeze({ platforms: { ...PKG.platforms, instagram: { caption: 'Edited on the laptop\n\n#one #two', hashtags: ['#one', '#two'] } } });
 
 function setup() {
   const map = new Map();

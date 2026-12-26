@@ -3,6 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { AppError } from '../../core/errors.js';
+import { renameHeld } from '../../core/rename-held.js';
 import { safeParseEpisodeManifest } from '../episode/manifest-schema.js';
 import { scriptMarkdown } from './lines.js';
 
@@ -83,6 +84,6 @@ export function writeDraft(reelsRoot, episode, { lines, units }) {
 export function publishDraft(reelsRoot, draft, slug) {
   const reelDir = path.join(reelsRoot, slug);
   if (fs.existsSync(reelDir)) throw exists();
-  fs.renameSync(draft, reelDir);
+  renameHeld(draft, reelDir);
   return reelDir;
 }

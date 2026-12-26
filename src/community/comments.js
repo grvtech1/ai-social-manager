@@ -29,6 +29,7 @@ export async function fetchComments({ db, secrets, settings, log = () => {} }) {
   if (!settings.community.fetchComments) return { skipped: 'comment fetching is off (Setup → Advanced)' };
   const posts = db.all("SELECT * FROM posts WHERE state = 'published' AND remote_id IS NOT NULL AND published_at >= ?", new Date(Date.now() - 30 * 86400_000).toISOString());
   let added = 0;
+  let failed = 0; // videos whose comments could not be read: "no new comments" must not hide that
   for (const post of posts) {
     if (getAccount(db, post.platform).status !== 'connected') continue;
     try {
@@ -40,32 +41,41 @@ export async function fetchComments({ db, secrets, settings, log = () => {} }) {
       } else continue;
       for (const c of items) if (insertComment(db, { ...c, platform: post.platform, postId: post.id, source: 'api' })) added += 1;
     } catch (err) {
+      failed += 1;
       log(`comments for ${post.platform} ${post.remote_id}: ${err.message}`, null, 'warn');
     }
   }
-  return { added };
+  return { added, failed };
 }
+
+const IMPORT_MAX = 500;
+// "name: words". A name is one word, an @handle, or up to four words that each begin like a name, so that
+// "Which is better: A or B?" stays one comment.
+const NAMED_LINE = /^(@[^\s:]{1,39}|[^\s:?!]{1,40}|[\p{Lu}\p{Lo}][^\s:?!]{0,30}(?: [\p{Lu}\p{Lo}\p{N}][^\s:?!]{0,30}){1,3}):\s+(.+)$/u;
 
 /** Paste comments when the API is not connected: one per line, optional "author: text". */
 export function importComments(db, { platform, postId = null, text }) {
   if (!['youtube', 'instagram'].includes(platform)) throw invalid('Choose a platform');
-  const lines = String(text ?? '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean).slice(0, 500);
+  const all = String(text ?? '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  const lines = all.slice(0, IMPORT_MAX);
   let added = 0;
   for (const line of lines) {
-    const m = line.match(/^([^:]{1,40}):\s+(.+)$/);
+    const m = line.match(NAMED_LINE);
     if (insertComment(db, { platform, postId, author: m ? m[1] : null, text: m ? m[2] : line, source: 'manual_import', remoteId: `manual:${newId('m')}` })) added += 1;
   }
-  return { added };
+  return { added, left: all.length - lines.length };
 }
 
-const TEMPLATES = {
+export const TEMPLATES = {
   question: 'Good question! Short answer: [your answer]. I may turn this into a full video — thanks for asking.',
   correction: 'Thanks for flagging this — I\'m checking the source now and will post a correction if it\'s wrong.',
   praise: 'Thank you! Glad it was useful.',
   other: 'Thanks for watching!',
 };
 
-export const replySchema = z.object({ reply: z.string().min(2).max(500), needsHumanFacts: z.boolean() });
+/** A reply is cut at this length when it is saved (updateComment); the page refuses a longer one instead. */
+export const REPLY_MAX = 500;
+export const replySchema = z.object({ reply: z.string().min(2).max(REPLY_MAX), needsHumanFacts: z.boolean() });
 export const REPLY_SCHEMA_NAME = 'reply.v1';
 // The permission each platform needs to post a reply (reading YouTube comments needs none of these).
 const REPLY_SCOPE = Object.freeze({ youtube: YOUTUBE_SCOPES.comments, instagram: 'instagram_business_manage_comments' });
@@ -103,6 +113,7 @@ export function replyPrompt(db, settings, c) {
 
 /** A reply draft into the comment, waiting for his approval (never sent from here). A send that began while the draft was written is not reopened. */
 export function saveReplyDraft(db, commentId, reply) {
+  if (sendWaiting(db, commentId)) return; // a reply on its way keeps its words
   db.run("UPDATE comments SET draft_reply = ?, status = 'drafted' WHERE id = ? AND status NOT IN ('sending', 'sent')", reply, commentId);
 }
 
@@ -110,16 +121,19 @@ export async function draftReply({ db, secrets, settings, commentId, jobId = nul
   const c = replyableComment(db, commentId);
   let reply = TEMPLATES[c.category] ?? TEMPLATES.other;
   let method = 'template';
+  let needsHumanFacts = true;
   if (aiConfigured(settings) && !getOps(db).paused.paidGeneration) {
     const res = await structuredCall({
       db, secrets, settings, task: 'comments', schemaName: REPLY_SCHEMA_NAME, schema: replySchema, effort: 'low', jobId,
       ...replyPrompt(db, settings, c),
     });
     reply = res.data.reply;
+    needsHumanFacts = res.data.needsHumanFacts === true;
     method = `ai:${res.provider}`;
   }
   saveReplyDraft(db, commentId, reply);
-  return { reply, method };
+  // The standard text is a frame with gaps, never a finished answer; an AI says itself when it was not sure.
+  return { reply, method, needsHumanFacts };
 }
 
 export function updateComment(db, id, { status, draft_reply: draft }, { actor = 'user' } = {}) {
@@ -130,13 +144,14 @@ export function updateComment(db, id, { status, draft_reply: draft }, { actor = 
   // That is the only change a sending reply accepts; a sent one accepts none.
   const markedSent = status === 'sent' && ['approved', 'sending'].includes(c.status);
   if (!(markedSent && c.status === 'sending')) assertNotSendingOrSent(c);
+  if (!(markedSent && c.status === 'sending') && sendWaiting(db, id)) throw conflict('This reply is waiting to be sent. Stop it with "Do not send" first, then change it.');
   if (status === 'sent' && !markedSent) throw conflict('Only an approved reply can be marked as sent');
   // An approved reply may be marked sent only when the app itself has reason to think it went out (a try that may have posted). Otherwise a stray press
   // would close a reply that was never sent, and a reply he never made would be shown as answered.
   if (markedSent && c.status === 'approved' && !needsCheck(c, sendAttempts(db, id).last)) throw conflict('This reply cannot be marked as sent: nothing shows that it went out. Send it first, or reply in the platform app.');
   if (status === 'approved' && !(draft ?? c.draft_reply)) throw invalid('Write a reply before approving it');
   return db.tx(() => {
-    db.run('UPDATE comments SET status = COALESCE(?, status), draft_reply = COALESCE(?, draft_reply) WHERE id = ?', status ?? null, draft === undefined ? null : truncate(String(draft), 500), id);
+    db.run('UPDATE comments SET status = COALESCE(?, status), draft_reply = COALESCE(?, draft_reply) WHERE id = ?', status ?? null, draft === undefined ? null : truncate(String(draft), REPLY_MAX), id);
     if (markedSent) db.audit(actor, 'comment.send_confirmed', id, { via: 'marked_sent', platform: c.platform });
     return db.get('SELECT * FROM comments WHERE id = ?', id);
   });
@@ -250,6 +265,12 @@ export function queueReplySend(db, commentId, body = {}, { actor = 'user' } = {}
   });
 }
 
+/** A send job for this comment that has not finished: queued, paused or running. */
+function sendWaiting(db, commentId) {
+  const { last } = sendAttempts(db, commentId);
+  return Boolean(last && ACTIVE_JOB.includes(last.status));
+}
+
 /** The newest earlier send job of a comment (null when none) and the number the next attempt would have. */
 function sendAttempts(db, commentId) {
   let last = null;
@@ -271,15 +292,38 @@ function needsCheck(c, last) {
 /**
  * GET /api/comments: the rows as stored, each with needsCheck (the inbox asks him to check the platform before sending again) and lastSendJobId, the try
  * that check is about (null when the row needs no check, or when no send job exists): the page sends it back to confirm that it is the try he checked.
+ * `waiting` (?waiting=1, the v5 Comments screen): only what is still open, so answered ones never push an old question out of the 200; each row also
+ * says whether its reply is queued (sendJob) and how long a reply may be (replyLimit).
  */
-export function listComments(db, status = null) {
-  const rows = status ? db.all('SELECT * FROM comments WHERE status = ? ORDER BY fetched_at DESC LIMIT 200', status) : db.all("SELECT * FROM comments WHERE status != 'ignored' ORDER BY fetched_at DESC LIMIT 200");
+export function listComments(db, status = null, { waiting = false } = {}) {
+  let rows;
+  // Flagged ones last: spam must never push an older real question out of the 200.
+  if (waiting) rows = db.all(`SELECT * FROM comments WHERE ${OPEN_SQL} ORDER BY (status = 'flagged' OR COALESCE(category, '') IN ('spam', 'sensitive')), fetched_at DESC LIMIT 200`);
+  else rows = status ? db.all('SELECT * FROM comments WHERE status = ? ORDER BY fetched_at DESC LIMIT 200', status) : db.all("SELECT * FROM comments WHERE status != 'ignored' ORDER BY fetched_at DESC LIMIT 200");
   return rows.map((c) => {
     const checkable = ['approved', 'sending'].includes(c.status) && c.source === 'api' && Boolean(c.remote_comment_id);
     const { last } = checkable ? sendAttempts(db, c.id) : { last: null };
     const flagged = checkable && needsCheck(c, last);
-    return { ...c, needsCheck: flagged, lastSendJobId: flagged ? (last?.id ?? null) : null };
+    const row = { ...c, needsCheck: flagged, lastSendJobId: flagged ? (last?.id ?? null) : null };
+    if (!waiting) return row;
+    const active = last && ACTIVE_JOB.includes(last.status) ? last : null;
+    return { ...row, sendJob: active?.status ?? null, sendJobId: active?.id ?? null, replyLimit: REPLY_MAX, standardDraft: Object.values(TEMPLATES).includes(c.draft_reply) };
   });
+}
+
+// What is still his to answer: new, drafted, flagged, and a reply the app has not finished sending (only a fetched comment can be sent).
+const OPEN_SQL = "(status IN ('new', 'drafted', 'flagged') OR (status IN ('approved', 'sending') AND source = 'api' AND remote_comment_id IS NOT NULL))";
+
+/** GET /api/comments/waiting, the line on Home: how many wait for an answer (not the flagged, not the queued), how many say something is wrong, the last look. */
+export function countWaiting(db) {
+  const rows = db.all(`SELECT category, status, COUNT(*) AS n FROM comments WHERE ${OPEN_SQL} AND id NOT IN (
+      SELECT json_extract(payload_json, '$.commentId') FROM jobs WHERE type = 'community.send_reply' AND status IN ('queued', 'running', 'paused')
+      AND json_extract(payload_json, '$.commentId') IS NOT NULL) GROUP BY category, status`);
+  const asking = rows.filter((r) => r.status !== 'flagged' && !['spam', 'sensitive'].includes(r.category));
+  const total = (list) => list.reduce((sum, r) => sum + r.n, 0);
+  // ORDER BY updated_at keeps this on the (type, status, updated_at) index; MAX(finished_at) walked every finished job.
+  const looked = db.get("SELECT finished_at AS at FROM jobs WHERE type = 'community.fetch' AND status = 'succeeded' ORDER BY updated_at DESC LIMIT 1");
+  return { waiting: total(asking), wrong: total(asking.filter((r) => r.category === 'correction')), lastLookedAt: looked?.at ?? null };
 }
 
 export function topicFromComment(db, settings, commentId) {

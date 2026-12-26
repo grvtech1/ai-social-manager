@@ -44,5 +44,5 @@ test('a refused call throws what the server said (an older version: 409)', async
 
 test('the answer of the calls is frozen: a screen cannot add a call', () => {
   assert.ok(Object.isFrozen(planApi(async () => ({}))));
-  assert.deepEqual(Object.keys(planApi(async () => ({}))).sort(), ['approve', 'make', 'read']);
+  assert.deepEqual(Object.keys(planApi(async () => ({}))).sort(), ['approve', 'card', 'clip', 'looked', 'make', 'move', 'page', 'place', 'read', 'takeOut', 'video']);
 });
