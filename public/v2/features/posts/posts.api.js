@@ -207,7 +207,7 @@ export function captionCounts({ caption = '', hashtags = [] } = {}) {
   return Object.freeze({ chars, tags, withTags, overCaption: chars > LIMITS.captionMax, overInstagram: withTags > LIMITS.captionWithTagsMax, tagsFull: tags >= LIMITS.hashtagsMax });
 }
 
-const TAG_BODY = /^[\p{L}\p{N}_]{2,40}$/u;
+const TAG_BODY = /^[\p{L}\p{N}_][\p{L}\p{M}\p{N}_]{1,39}$/u;
 
 /** { tags } with the new hashtag at the end, or { tags (unchanged), error }. The same rules as spec.js: letters, digits or _, 2 to 40, five at most. */
 export function addTag(tags, input) {

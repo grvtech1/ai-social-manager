@@ -102,7 +102,7 @@ const sourceSchema = z.object({
 });
 
 const hashtag = z.string().trim().transform((s) => s.replace(/^#+/, ''))
-  .refine((s) => /^[\p{L}\p{N}_]{2,40}$/u.test(s), 'hashtags are letters, digits or _ (2-40)')
+  .refine((s) => /^[\p{L}\p{N}_][\p{L}\p{M}\p{N}_]{1,39}$/u.test(s), 'hashtags are letters, digits or _ (2-40)')
   .transform((s) => `#${s}`);
 
 export const imagePostSchema = z.object({

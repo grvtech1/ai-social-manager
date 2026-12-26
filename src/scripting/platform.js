@@ -53,7 +53,7 @@ export function youtubeMeta({ title, question, takeaway, body = null, sources, d
 }
 
 export function instagramMeta({ hook, takeaway, body = null, cta, sources, disclosures, hashtags, maxHashtags }) {
-  const tags = [...new Set(hashtags.filter((h) => /^#[\p{L}\p{N}_]{1,60}$/u.test(h)))].slice(0, maxHashtags);
+  const tags = [...new Set(hashtags.filter((h) => /^#[\p{L}\p{N}_][\p{L}\p{M}\p{N}_]{0,59}$/u.test(h)))].slice(0, maxHashtags);
   const lines = [clean(hook), '', clean(body ?? takeaway), '', clean(cta)];
   if (sources.length) lines.push('', `Sources: ${[...new Set(sources.map((s) => (s.linkTrusted === false ? clean(s.publisher) : `${clean(s.publisher)} (${sourceDomain(s.url)})`)))].join(', ')}`);
   const disc = disclosureLines(disclosures);

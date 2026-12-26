@@ -28,6 +28,8 @@ function rewriteDisclosureBlock(text, before, after, max) {
   return `${body.length > room ? `${body.slice(0, Math.max(0, room - 1)).trimEnd()}…` : body}${tail}`;
 }
 
+const needsAiInfo = (d) => Boolean(d.syntheticVoice || d.aiGeneratedVisuals || d.syntheticPresenter || d.syntheticVideo);
+
 /**
  * Return a copy of the package with new disclosure facts, the description/caption disclosure
  * lines rewritten, and the YouTube "altered or synthetic" and Instagram "AI info" flags set.
@@ -51,7 +53,8 @@ export function withDisclosures(pkg, patch) {
       instagram: {
         ...ig,
         caption: rewriteDisclosureBlock(ig.caption, before, after, 2200),
-        isAiGenerated: Boolean(after.syntheticVoice || after.aiGeneratedVisuals || after.syntheticPresenter || after.syntheticVideo),
+        // The same rule: a label he put on by hand stays.
+        isAiGenerated: needsAiInfo(after) || (ig.isAiGenerated && !needsAiInfo(before)),
       },
     },
   };
