@@ -130,3 +130,7 @@ button.fxtag:hover { background: var(--card); transform: rotate(-1deg); }
   .edit-page.fxopen .epv .vbar > :not(#e-vplay) { display: none; }
 }
 @media (prefers-reduced-motion: reduce) { .fxc img, button.fxtag:hover { transition: none; transform: none; } }
+/* A fourth tab (Effects) does not fit a 320 px phone in one row: the row wraps, so the page never gets wider. */
+@media (max-width: 360px) {
+  .edoc .tools .seg { flex-wrap: wrap; max-width: 100%; }
+}

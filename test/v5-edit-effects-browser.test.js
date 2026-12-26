@@ -318,7 +318,7 @@ test('effects on the Edit screen', { skip, timeout: 870_000 }, async (t) => {
     const first = offered[0];
     await page.guards(1440);
     assert.deepEqual((await evalJs(TARGETS)).filter((x) => x.h < 39.5), [], 'controls of 40 px');
-    assert.ok(await evalJs(`[...document.querySelectorAll('.fxs img')].every((i) => i.complete && i.naturalWidth > 0)`), 'every small picture is there');
+    await wait(`[...document.querySelectorAll('.fxs img')].every((i) => i.complete && i.naturalWidth > 0)`, 20_000); // every small picture is there
     await shot('suggest-1440');
     await page.key('Enter', 'Enter', 13); // See it on the first slip
     await playing();
