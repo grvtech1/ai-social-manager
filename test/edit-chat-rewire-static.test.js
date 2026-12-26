@@ -45,16 +45,18 @@ try {
   before = execFileSync('git', ['show', `${OLD_COMMIT}:src/content/edit-chat.js`], { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 1024 * 1024 }).replace(/\r\n/g, '\n');
 } catch { /* a clone without that commit: the identity proof below is skipped */ }
 
-test('FLAG OFF IDENTITY: edit-chat.js differs from the code before this phase by the import and the one early return, nothing else', { skip: before === null && `git or commit ${OLD_COMMIT} is not available here` }, () => {
+test('FLAG OFF IDENTITY: edit-chat.js differs from the code before this phase by the import, the one early return and the unchanged-plan answer (Dec 2026), nothing else', { skip: before === null && `git or commit ${OLD_COMMIT} is not available here` }, () => {
   const now = read(file('edit-chat.js')).split('\n');
   const was = before.split('\n');
   assert.deepEqual(now.filter((line) => !was.includes(line)), [
+    "import { assertUnchanged, editablePackage, noteChange, samePlan, saveAndRender } from './presenter-actions.js';",
     "import { chatToDraft } from './edit-chat-draft.js';",
+    '  if (samePlan(pkg, next)) return { changed, errors, saved: { unchanged: true } };', // Picture plan: a chat request that changes nothing takes back no approval
     '  // R5 P4: with the switch on, the request goes into the editor draft or becomes a proposal: no version, no render (edit-chat-draft.js).',
     '  if (settings.aiEdit?.proposals === true) return chatToDraft({ db, settings, contentId, request, parseRequest });',
   ]);
-  assert.deepEqual(was.filter((line) => !now.includes(line)), [], 'no line of the old file is gone or changed');
-  assert.equal(now.length, was.length + 3, 'three lines added, none moved out');
+  assert.deepEqual(was.filter((line) => !now.includes(line)), ["import { assertUnchanged, editablePackage, noteChange, saveAndRender } from './presenter-actions.js';"], 'only the import line of the old file changed');
+  assert.equal(now.length, was.length + 4, 'four lines added, none moved out');
   const branch = now.findIndex((l) => l.includes('chatToDraft({'));
   const guard = now.findIndex((l) => l.includes('request.length < 3'));
   const firstWork = now.findIndex((l, i) => i > guard && l.includes('editablePackage(db, contentId)') && l.includes('const pkg'));
