@@ -110,5 +110,5 @@ test('the panel keeps saying why there is no live picture, and that effects are 
 test('with the panel open on a narrow screen Play and Pause stay: only the rest of the bar goes', () => {
   const css = fs.readFileSync(new URL('../public/v5/css/effects.css', import.meta.url), 'utf8');
   assert.doesNotMatch(css, /\.epv \.vbar[^>{]*\{ display: none/);
-  assert.match(css, /\.edit-page\.fxopen \.epv \.vbar > :not\(#e-vplay\) \{ display: none; \}/);
+  assert.match(css, /\.edit-page:is\(\.fxopen, \.csopen\) \.epv \.vbar > :not\(#e-vplay\) \{ display: none; \}/);
 });
