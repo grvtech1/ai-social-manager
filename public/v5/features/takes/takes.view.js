@@ -3,6 +3,7 @@ import { TAKES } from '../../strings/en.takes.js';
 import { html } from '../../core/html.js';
 import { icon } from '../../ui/icons.js';
 import { askView, stripView } from './strip.view.js';
+import { linesView } from './lines.view.js';
 
 const enc = encodeURIComponent;
 
@@ -41,5 +42,5 @@ const ways = (model, ui) => {
 
 export function bodyView(model, ui) {
   if (!model.strips.length) return html`${notices(model, ui)}<div class="tk-empty"><p><b>${TAKES.empty}</b> ${TAKES.emptyNext}</p><a class="btn k" href="#/record/${enc(ui.id)}">${TAKES.record}</a></div>`;
-  return html`${ways(model, ui)}${notices(model, ui)}<ol class="tk-sheet">${model.strips.map((s) => stripView(s, model, ui))}</ol>`;
+  return html`${ways(model, ui)}${notices(model, ui)}${linesView(model.lines, ui)}<ol class="tk-sheet">${model.strips.map((s) => stripView(s, model, ui))}</ol>`;
 }

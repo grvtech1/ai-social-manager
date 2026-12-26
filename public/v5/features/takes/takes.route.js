@@ -10,6 +10,8 @@ import { EMPTY, createTakesReader } from './takes.data.js';
 import { takesModel } from './takes.model.js';
 import { bodyView, errorView, loadingView, topView } from './takes.view.js';
 import { createTakesActions } from './takes.actions.js';
+import { linesModel } from './lines.model.js';
+import { createLinesActions } from './lines.actions.js';
 import { markingSaid } from './strip.view.js';
 import { createTakePlayer } from './takes.player.js';
 import { retryFrame } from './takes.frames.js';
@@ -30,7 +32,7 @@ export async function mount(view, route, { apiCall = api } = {}) {
   let timer = null;
   let data = EMPTY;
   let model = null;
-  let ui = Object.freeze({ id, open: undefined, ask: null, busy: false, marking: null, said: null });
+  let ui = Object.freeze({ id, open: undefined, ask: null, busy: false, marking: null, said: null, draft: null, draftFailed: '', choosing: null, lineSaid: null });
 
   view.innerHTML = String(html`<div class="wrap tk-page"><div data-slot="top"></div><p class="sr" role="status" aria-live="polite" data-slot="live"></p><div data-slot="body"></div></div>`);
   const slot = (name) => view.querySelector(`[data-slot="${name}"]`);
@@ -44,11 +46,14 @@ export async function mount(view, route, { apiCall = api } = {}) {
 
   function draw() {
     if (gone || !model) return;
+    model = { ...model, lines: linesModel({ answer: data.answer, strips: model.strips, draft: ui.draft, choosing: ui.choosing }) };
     drawTop(String(topView(data.video)));
     redraw(String(bodyView(model, ui)));
-    player.place(model.strips.find((s) => s.id === ui.open) ?? null);
+    // The one player: beside the words he is choosing from, else in the open strip.
+    const shown = model.lines?.chooser?.take?.id ?? ui.open;
+    player.place(model.strips.find((s) => s.id === shown) ?? null);
     const marked = ui.marking ? markingSaid(model.strips.find((s) => s.id === ui.marking.take), ui.marking) : '';
-    const said = ui.said?.text || marked || model.work?.text || '';
+    const said = ui.lineSaid?.text || (ui.choosing && model.lines?.chooser?.verdict.text) || ui.said?.text || marked || model.work?.text || '';
     if (live.textContent !== said) live.textContent = said;
     view.removeAttribute('aria-busy');
   }
@@ -66,7 +71,8 @@ export async function mount(view, route, { apiCall = api } = {}) {
     const askGone = ui.ask && ((ui.ask.take && !asked) || (ui.ask.kind === 'remove' && !asked?.canRemove) || (ui.ask.kind === 'hear' && !asked?.canHear)
       || (ui.ask.kind === 'choose' && !model.choice) || (ui.ask.kind === 'join' && !model.notInVideo));
     const markGone = ui.marking && (wordsChanged || !has(ui.marking.take));
-    ui = Object.freeze({ ...ui, open, ask: askGone ? null : ui.ask, marking: markGone ? null : ui.marking });
+    // His two words are places in the words as they were: new words end the choosing.
+    ui = Object.freeze({ ...ui, open, ask: askGone ? null : ui.ask, marking: markGone ? null : ui.marking, choosing: wordsChanged ? null : ui.choosing });
   }
 
   /** Reads and draws. false = it could not be read (the page says why; on a quiet read what is on screen stays). */
@@ -77,6 +83,7 @@ export async function mount(view, route, { apiCall = api } = {}) {
       if (gone || !next) return false;
       rebuild(next);
       draw();
+      await lines.sync();
     } catch (err) {
       if (gone) return false;
       if (quiet && model) { wait(); return false; }
@@ -103,16 +110,24 @@ export async function mount(view, route, { apiCall = api } = {}) {
     seek: (seconds) => player.seek(seconds),
   });
 
+  const lines = createLinesActions({
+    id, calls, focus, setUi,
+    get: () => ({ model, data, ui }),
+    hear: (start, end) => player.seek(start, end),
+  });
+
   view.addEventListener('click', (ev) => {
     const el = ev.target.closest('[data-act]');
     if (!el || el.disabled) return;
     if (el.dataset.act === 'retry') { body.innerHTML = loadingView(); load(); return; }
+    if (lines.has(el.dataset.act)) { lines.run(el.dataset.act, el.dataset); return; }
     actions.run(el.dataset.act, el.dataset);
   }, { signal: stop.signal });
   body.addEventListener('error', (ev) => retryFrame(ev.target), { capture: true, signal: stop.signal }); // an image error does not bubble
   view.addEventListener('keydown', (ev) => {
     if (ev.key !== 'Escape') return;
     if (ui.ask) actions.run('ask-no', {});
+    else if (ui.choosing) lines.close();
     else if (ui.marking) actions.run('mark-stop', { take: ui.marking.take });
   }, { signal: stop.signal });
 
