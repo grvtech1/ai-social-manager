@@ -5,6 +5,7 @@ import { canonicalJson, newId, nowIso, parseJson, sha256, sha256File } from '../
 import { conflict, invalid, notFound } from '../core/errors.js';
 import { transition } from './states.js';
 import { validatePackage } from './package-schema.js';
+import { settleApproval } from './plan-approval.js';
 import { withCreatorReview } from '../qc/creator-review.js';
 import { withCurrentHumanPolicy } from '../qc/human-policy.js';
 import { TYPED_OVERRIDABLE, UNEXPLAINED_FAIL, validateOverrides, blockingFails, acceptAll, isTasteCheck, isOwnerReviewCheck } from '../qc/override.js';
@@ -58,6 +59,12 @@ export function currentVersion(db, contentId) {
 const isObject = (x) => Boolean(x) && typeof x === 'object' && !Array.isArray(x);
 const wholeShape = (pkg) => pkg.scenes.every(isObject) && (pkg.hooks === undefined || (Array.isArray(pkg.hooks) && pkg.hooks.every(isObject)));
 
+/** The package of the version a new one follows, read only when the new one carries an approval. */
+function approvedBefore(db, item, next) {
+  if (!next.fullAi || !next.storyboard?.approvedAt) return null;
+  return parseJson(db.get('SELECT package_json FROM content_versions WHERE id = ?', item.current_version_id)?.package_json, null);
+}
+
 /**
  * Store a new immutable version. Any active approval is revoked, scheduled posts for older
  * versions are cancelled and the item returns to 'scripted' so it must be rendered, checked
@@ -68,9 +75,9 @@ export function addVersion(db, contentId, pkg, { createdBy, note = null, actor =
   // A hook he chose whose answer an edit removed is flagged payoff_deleted (never changed for him): src/content/hook-answer.js.
   const check = validatePackage(Array.isArray(pkg?.scenes) && wholeShape(pkg) ? withDelivery(flagPackage(pkg)) : pkg);
   if (!check.ok) throw invalid('The content package is invalid', check.issues);
-  const value = check.value;
   return db.tx(() => {
     const item = getItem(db, contentId);
+    const value = settleApproval(approvedBefore(db, item, check.value), check.value);
     const inFlight = db.get("SELECT platform, state FROM posts WHERE content_id = ? AND state IN ('uploading', 'needs_reconciliation', 'scheduled_remote', 'processing_remote')", contentId);
     if (inFlight) {
       throw conflict(

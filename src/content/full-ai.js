@@ -23,7 +23,7 @@ import { AppError, conflict, invalid, notFound } from '../core/errors.js';
 import { nowIso, parseJson } from '../core/util.js';
 
 export { voiceNeeded };
-const withoutApproval = ({ approvedAt, approvedHash, waiting, ...rest }) => ({ ...rest, approvedAt: null });
+const withoutApproval = ({ approvedAt, approvedHash, over, waiting, ...rest }) => ({ ...rest, approvedAt: null });
 /**
  * Start the "Poori AI video" pipeline for a scripted item.
  *

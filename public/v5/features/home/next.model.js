@@ -32,6 +32,7 @@ export function oneItem(video) {
   if (!OFFERED[tabOf(video)]) return null;
   const tap = tapOf(video);
   if (tap) return failedItem(video, tap);
+  if (video.planWaits && tabOf(video) === 'needs' && stageOf(video) !== 'review') return itemOf(video, 'plan', { to: 'plan' });
   const { kind } = nextAction({ videos: [video] });
   if (kind === 'none') return null;
   // A check is of one version and one make of it: a video that was made again is new to watch, so an old "Later" does not hide it.

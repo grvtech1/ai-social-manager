@@ -181,7 +181,7 @@ export function openMotionPicker(item, d, scene, done) {
       });
       $('[data-save]').onclick = (e) => act(e.target, async () => {
         const r = await api('POST', `/api/content/${item.id}/clips/motion`, body());
-        toast(r.waitingFor ? `Saved — waiting for ${r.waitingFor}` : 'Motion card added — rendering with it now');
+        toast(r.unchanged ? 'Nothing changed' : r.waitingFor ? `Saved — waiting for ${r.waitingFor}` : 'Motion card added — rendering with it now');
         close();
         await done();
       });

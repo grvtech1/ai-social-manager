@@ -6,9 +6,10 @@ import { CAL } from '../strings/en.calendar.js';
 import { PIC } from '../strings/en.pictures.js';
 import { COM } from '../strings/en.comments.js';
 import { IDEAS } from '../strings/en.ideas.js';
+import { PLAN } from '../strings/en.plan.js';
 
 const [script, , edit, review, post] = STRINGS.post.stageNames; // the step bar's own words for the screens that make one video
-const NAMES = new Map(Object.entries({ home: W.nav.home, videos: W.nav.videos, results: W.nav.results, calendar: CAL.title, pictures: PIC.navTitle, comments: COM.title, ideas: IDEAS.title, settings: W.nav.settings, script, make: STRINGS.shell.make, record: RECORD.tab, edit, review, post }));
+const NAMES = new Map(Object.entries({ home: W.nav.home, videos: W.nav.videos, results: W.nav.results, calendar: CAL.title, pictures: PIC.navTitle, comments: COM.title, ideas: IDEAS.title, settings: W.nav.settings, script, make: STRINGS.shell.make, record: RECORD.tab, edit, review, post, plan: PLAN.title }));
 
 /** The title for a route name; the app's name alone for a name it does not know (a page that could not open). */
 export const pageTitle = (name) => (NAMES.has(name) ? `${NAMES.get(name)} · ${STRINGS.app.name}` : STRINGS.app.name);

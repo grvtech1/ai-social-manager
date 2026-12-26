@@ -9,6 +9,7 @@ import { detailView } from '../public/v5/features/make/detail.view.js';
 import { nextState, APPLY_LOOKS } from '../public/v5/features/make/next.model.js';
 import { optionTiles } from '../public/v5/features/make/shot.model.js';
 import { heavyNotMade, shotCards } from '../public/v5/features/make/board.model.js';
+import { shotCardView } from '../public/v5/features/make/board.view.js';
 import { makeApi } from '../public/v5/features/make/make.api.js';
 import { createActions } from '../public/v5/features/make/make.actions.js';
 import { focusKey } from '../public/v5/features/make/make.draw.js';
@@ -247,4 +248,17 @@ test('Make the rest carries on after any other refusal too, then shows the first
   await s.actions.makeRest();
   assert.deepEqual(asked, idsOf(state, 1, 2, 3));
   assert.deepEqual([s.box.ui.error?.message, s.box.ui.error?.fix], [`Refused ${state.lines[1].lineId}`, 'Wait for one to finish.']);
+});
+
+test('a Paper drawing he chose that has no still of its own says its picture is only a sample', () => {
+  const state = make((m) => {
+    m.lines[1].look = 'riso';
+    m.lines[1].frame = { kind: 'sample', url: '/v5/looks/riso.jpg', text: null, real: false };
+    m.shots = [...m.shots.filter((s) => s.lineId !== m.lines[1].lineId), shot(m.lines[1].lineId, { look: 'riso', needsShot: false, pick: { route: 'riso-still', url: CLIP_URL } })];
+    return m;
+  });
+  const card = shotCards(state)[1];
+  assert.equal(card.sample, true);
+  assert.match(textOf(shotCardView(card)), /Sample of this style/);
+  assert.equal(shotCards(make())[1].sample, false, 'only a picked drawing');
 });
