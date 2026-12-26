@@ -107,7 +107,7 @@ button.fxtag:hover { background: var(--card); transform: rotate(-1deg); }
 .fxs:nth-child(even) { transform: rotate(.35deg); }
 .fxs img { float: right; width: 108px; height: auto; margin: 0 0 6px 10px; border: 3px solid var(--card); box-shadow: var(--sh-flat); }
 .fxs-words { margin-bottom: 4px; }
-.fxs-words q { overflow-wrap: anywhere; }
+.fxs-words q { display: block; overflow-wrap: anywhere; color: var(--muted, inherit); }
 .fxs-why { font-size: var(--fs-help); }
 .fxs .fxp-acts { clear: both; margin-top: 8px; }
 

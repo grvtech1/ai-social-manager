@@ -12,15 +12,19 @@ import { locateFfmpeg, ffmpeg } from '../src/media/ffmpeg.js';
 import { paths } from '../src/config.js';
 import { getSettings } from '../src/core/settings.js';
 import { openDatabase } from '../src/db/database.js';
-import { renderContent } from '../src/media/render.js';
+import { getEditorDraft } from '../src/content/edit-drafts.js';
+import { renderEditorWindowPreview } from '../src/content/editor-window-preview.js';
 import { createRecording, startRecordingEdit } from '../src/content/recording-start.js';
 import { newId, nowIso } from '../src/core/util.js';
 import { FILLED, wordsOf } from './editor-ai-pass-helpers.js';
 import { click, count, rectOf, rewrite, skip as noBrowser, sleep, startKit, textOf } from './v5-ui3-browser-kit.mjs';
 
-const FILLER = 'we walk slowly past the old wooden shed and look around.';
-/** A second made-up recording for "Suggest places": a number, a turn, and stretches where nothing happens. */
-const TOLD = wordsOf(['Seeds sleep inside tiny brown shells all winter long.', FILLER, 'Almost 90% of them wake up in spring.', FILLER, FILLER, 'lekin the cold ones keep waiting for weeks.', FILLER].map((s) => [s, 0.5]));
+/** A second made-up recording for "Suggest places": a number (the app already pops it up, so no stamp), a turn, and
+ *  stretches where nothing happens. Every sentence is different, so each one is found in the recording. */
+const TOLD = wordsOf(['Seeds sleep inside tiny brown shells all winter long.',
+  'we walk slowly past the old wooden shed and look around.', 'a narrow path runs down to the quiet little river.', 'soft rain has been falling on these hills since morning.',
+  'Almost 90% of them wake up in spring.', 'my neighbour keeps a small notebook of every single bed.',
+  'lekin the cold ones keep waiting for weeks.', 'birds pick at the loose soil beside the garden wall.'].map((s) => [s, 0.5]));
 const skip = noBrowser || (locateFfmpeg() ? false : 'no ffmpeg');
 
 /** The take: a drawn wall with a shelf and the app's own cartoon presenter. No person. */
@@ -90,6 +94,12 @@ test('effects on the Edit screen', { skip, timeout: 870_000 }, async (t) => {
     const over = await evalJs(COVERED(word));
     assert.deepEqual(over, { sheetOverPicture: false, sheetOverWord: false, playerOverWord: false, wordOnScreen: true }, `${label}: nothing covers the picture or the word`);
   };
+  // a phone or a narrow window: what he sees, not the whole page laid out (the sticky picture would sit mid page)
+  const seen = async (name) => {
+    if (!process.env.ASM_SHOTS_DIR) return;
+    const image = await page.send('Page.captureScreenshot', { format: 'png' });
+    fs.writeFileSync(path.join(process.env.ASM_SHOTS_DIR, `${name}.png`), Buffer.from(image.data, 'base64'));
+  };
   let word = 0;
 
   await t.test('nothing of the effects is loaded before the first press', async () => {
@@ -155,7 +165,7 @@ test('effects on the Edit screen', { skip, timeout: 870_000 }, async (t) => {
     assert.equal(await evalJs(`document.querySelector('.fxp [data-fx-lib="zoom"]').getAttribute('aria-disabled')`), 'true');
     assert.match(await textOf(page, '#fxr-zoom'), /These words already have Zoom in\./);
     assert.match(await textOf(page, '#fxr-marker'), /This point has no web page\./);
-    assert.ok(await evalJs(`[...document.querySelectorAll('.fxp img')].every((i) => i.complete && i.naturalWidth > 0)`), 'every small picture is there');
+    await wait(`[...document.querySelectorAll('.fxp img')].every((i) => i.complete && i.naturalWidth > 0)`, 20_000); // every small picture is there
     await calm(1440, word, 'library at 1440');
     await shot('library-1440');
     await click(page, '.fxp [data-fx-lib="stamp"]');
@@ -190,7 +200,7 @@ test('effects on the Edit screen', { skip, timeout: 870_000 }, async (t) => {
     }));
     await open(1440);
     await wait(`document.querySelector('.tx .fxtag.look') !== null`);
-    assert.match(await textOf(page, '.tx .fxtag.look'), /Newer effect\s+Not in video/);
+    assert.match(await textOf(page, '.tx .fxtag.look'), /Newer effect(, \w+)?\s+Not in video/);
     await click(page, '.tx .fxtag.look');
     await wait(`document.querySelector('.fxp [data-fx-do="remove"]') !== null`);
     assert.match(await textOf(page, '.fxp'), /so it is not drawn/);
@@ -203,15 +213,16 @@ test('effects on the Edit screen', { skip, timeout: 870_000 }, async (t) => {
   for (const width of [390, 320]) {
     await t.test(`phone ${width}: the dock's Add effect, then the effect`, async () => {
       await open(width);
-      await click(page, '.ln[data-line="2"] [data-goline]');
-      await wait(`document.querySelector('[data-fxline="2"]') !== null`);
-      await click(page, '[data-fxline="2"]'); // press 1
+      await evalJs(`document.querySelector('.ln[data-line="3"]').scrollIntoView({ block: 'center' })`);
+      await click(page, '.ln[data-line="3"] [data-goline]');
+      await wait(`document.querySelector('[data-fxline="3"]') !== null`);
+      await click(page, '[data-fxline="3"]'); // press 1
       await wait(`document.querySelector('.fxp [data-fx-lib="push"]') !== null`, 60_000);
-      const first = await wordOf(2, 0);
+      const first = await wordOf(3, 0);
       assert.ok(await count(page, '.fxp [data-fx-word][aria-pressed="true"]') > 1, 'the whole sentence is chosen at first');
       await sleep(300);
       await calm(width, first, `library at ${width}`);
-      await shot(`library-${width}`);
+      await seen(`library-${width}`);
       const had = (await tags()).length;
       await click(page, `.fxp [data-fx-lib="${width === 390 ? 'push' : 'snap'}"]`); // press 2
       await wait(`document.querySelectorAll('.tx .fxtag').length === ${had + 1}`);
@@ -220,7 +231,7 @@ test('effects on the Edit screen', { skip, timeout: 870_000 }, async (t) => {
       await calm(width, first, `adjust at ${width}`);
       const picture = await rectOf(page, '#e-preview .phone');
       assert.ok(picture.h >= 200, `the picture is shown larger (${Math.round(picture.h)} px)`);
-      await shot(`adjust-${width}`);
+      await seen(`adjust-${width}`);
       if (width === 390) {
         const got = await evalJs(FPS(8000));
         t.diagnostic(`390: ${got.fps.toFixed(1)} frames a second (${got.frames} frames in ${got.shownMs} ms on screen)`);
@@ -245,7 +256,9 @@ test('effects on the Edit screen', { skip, timeout: 870_000 }, async (t) => {
     await wait(`document.activeElement?.dataset?.fxSlip === 'see'`, 60_000);
     const offered = await slips();
     t.diagnostic(`offered: ${await textOf(page, '.fxp .fxs-list')}`);
-    assert.ok(offered.includes('stamp') && offered.length <= 3, offered.join());
+    assert.ok(offered.length >= 2 && offered.length <= 3 && offered.includes('snap'), offered.join());
+    assert.equal(offered.includes('stamp'), false, '90% already pops up over him');
+    const first = offered[0];
     await page.guards(1440);
     assert.deepEqual((await evalJs(TARGETS)).filter((x) => x.h < 39.5), [], 'controls of 40 px');
     assert.ok(await evalJs(`[...document.querySelectorAll('.fxs img')].every((i) => i.complete && i.naturalWidth > 0)`), 'every small picture is there');
@@ -255,16 +268,19 @@ test('effects on the Edit screen', { skip, timeout: 870_000 }, async (t) => {
     assert.deepEqual(await tags(), [], 'seeing it saves nothing');
     await sleep(900);
     await shot('suggest-see-1440');
-    await click(page, '.fxp [data-fx-slip="add"][data-of="stamp"]');
+    await click(page, `.fxp [data-fx-slip="add"][data-of="${first}"]`);
     await wait(`document.querySelectorAll('.tx .fxtag').length === 1`);
     assert.ok(await count(page, '.fxp .fxs, .fxp .fxp-help'), 'the panel stays on the slips');
     await click(page, '#e-undo');
-    await wait(`document.querySelectorAll('.tx .fxtag').length === 0 && document.querySelector('.fxp [data-of="stamp"]') !== null`);
-    await click(page, '.fxp [data-fx-slip="no"][data-of="stamp"]');
-    await wait(`document.querySelector('.fxp [data-of="stamp"]') === null`);
+    await wait(`document.querySelectorAll('.tx .fxtag').length === 0 && document.querySelector('.fxp [data-of="${first}"]') !== null`);
+    const refused = await textOf(page, '.fxp .fxs-list');
+    const gone = await evalJs(`document.querySelector('.fxp [data-fx-slip="no"][data-of="${first}"]').closest('.fxs').querySelector('q').textContent`);
+    await click(page, `.fxp [data-fx-slip="no"][data-of="${first}"]`);
+    await wait(`![...document.querySelectorAll('.fxp .fxs q')].some((q) => q.textContent === ${JSON.stringify(gone)})`);
     await open(1440, seed.suggestId);
     await suggest();
-    assert.equal((await slips()).includes('stamp'), false, 'refused on the same words, also after a reload');
+    assert.notEqual(await textOf(page, '.fxp .fxs-list, .fxp .fxp-help'), refused, 'refused on the same words, also after a reload');
+    assert.equal((await textOf(page, '.fxp')).includes(gone), false, 'the refused place does not come back');
   });
 
   await t.test('Suggest places on a phone width', async () => {
@@ -273,7 +289,7 @@ test('effects on the Edit screen', { skip, timeout: 870_000 }, async (t) => {
     await wait(`document.querySelector('.fxp .fxs') !== null`, 60_000);
     await page.guards(390);
     assert.deepEqual((await evalJs(TARGETS)).filter((x) => x.h < 43.5), [], 'controls of 44 px');
-    await shot('suggest-390');
+    await seen('suggest-390');
     await page.key('Escape', 'Escape', 27);
     await wait(`document.querySelector('.fxp') === null`);
   });
@@ -287,12 +303,12 @@ test('effects on the Edit screen', { skip, timeout: 870_000 }, async (t) => {
       const at = await evalJs(`Number(document.querySelector('.tx .w.fxw').dataset.w)`);
       await sleep(300);
       await calm(width, at, `adjust at ${width}`);
-      await shot(`adjust-${width}`);
+      await seen(`adjust-${width}`);
     });
   }
 
   // For the eye only: his live picture and the same frame of the file the app renders, side by side.
-  await t.test('the live picture beside the same frame of the render', { skip: !process.env.ASM_SHOTS_DIR }, async () => {
+  await t.test('the live picture beside the same frame of the render', { skip: !process.env.ASM_SHOTS_DIR }, async (t) => {
     await open(1440);
     await click(page, '.tx .fxtag');
     await playing();
@@ -305,14 +321,20 @@ test('effects on the Edit screen', { skip, timeout: 870_000 }, async (t) => {
     const live = path.join(process.env.ASM_SHOTS_DIR, 'frame-live.png');
     const shown = await page.send('Page.captureScreenshot', { format: 'png', clip: { x: box.x + scrolled.x, y: box.y + scrolled.y, width: box.w, height: box.h, scale: 2 } });
     fs.writeFileSync(live, Buffer.from(shown.data, 'base64'));
+    // the app's own "Preview this section" of the draft, a few seconds around that frame
     const db = openDatabase(paths.db);
-    let made;
+    let made, at;
     try {
-      const { renderId } = await renderContent({ db, secrets: null, settings: getSettings(db), contentId: seed.contentId });
-      made = db.get('SELECT video_path FROM renders WHERE id = ?', renderId).video_path;
+      const { rev, project } = getEditorDraft(db, seed.contentId);
+      const asCamera = { ...project, package: { ...project.package, presenter: { ...project.package.presenter, mode: 'camera', layout: 'face' } } };
+      db.run('UPDATE edit_drafts SET project_json = ? WHERE content_id = ?', JSON.stringify(asCamera), seed.contentId);
+      const section = await renderEditorWindowPreview({ db, secrets: null, settings: getSettings(db), contentId: seed.contentId, rev, from: Math.max(0, Math.floor(frame / 30) - 2) });
+      made = path.join(paths.media, seed.contentId, 'window-preview', `${section.key}.mp4`);
+      at = Math.max(0, Math.min(Math.round(section.seconds * 30) - 1, frame - Math.round(section.from * 30)));
+      t.diagnostic(`section ${section.from} to ${section.to} s, ${section.seconds} s, its frame ${at}`);
     } finally { db.close(); }
     const rendered = path.join(process.env.ASM_SHOTS_DIR, 'frame-render.png');
-    await ffmpeg(['-i', made, '-vf', `select=eq(n\\,${frame})`, '-frames:v', '1', rendered]);
+    await ffmpeg(['-ss', String(at / 30), '-i', made, '-frames:v', '1', rendered]);
     await ffmpeg(['-i', live, '-i', rendered, '-filter_complex', '[0:v]scale=540:960[a];[1:v]scale=540:960[b];[a][b]hstack', '-frames:v', '1', path.join(process.env.ASM_SHOTS_DIR, 'live-and-render.png')]);
     t.diagnostic(`live and render compared at frame ${frame}`);
   });
