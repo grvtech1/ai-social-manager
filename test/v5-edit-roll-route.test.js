@@ -113,3 +113,15 @@ test('one take: the page asks the server for exactly what it asked before', asyn
     [command, ['rev', 'command']], [`/api/content/${ID}/editor/undo`, ['rev']],
   ]);
 });
+
+test('Preview this section and Compare takes name no screen take: a time of the finished video, and the sentence', async (t) => {
+  const page = await several(t);
+  await page.click({}, { id: 'e-winbtn' });
+  const section = page.writes.find((w) => w.path.endsWith('/window-preview'));
+  assert.deepEqual(Object.keys(section.body), ['rev', 'from']);
+  await page.click({ lineAction: 'compare' });
+  const compare = page.writes.find((w) => w.path.endsWith('/line-actions/compare'));
+  assert.deepEqual(Object.keys(compare.body), ['rev', 'lineId']);
+  const slots = [...page.places.values()].map((p) => p.innerHTML).join('\n');
+  assert.doesNotMatch(slots, /takes\/roll|assets\/roll|takeId=roll/);
+});
