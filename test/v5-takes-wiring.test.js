@@ -18,11 +18,13 @@ const STRIP = Object.freeze({
   words: [{ text: 'one', start: 0, end: 0.5 }, { text: 'two', start: 1, end: 1.5 }, { text: 'three', start: 2, end: 2.5 }],
 });
 
-function rig({ strip = STRIP, answers = {}, reread = null } = {}) {
+// server: the takes a read of the list answers with (writes are recorded in `calls`; reads are not).
+function rig({ strip = STRIP, answers = {}, reread = null, server = () => [strip] } = {}) {
   const calls = [];
-  const state = { model: { strips: [strip], planAt: 'P1' }, ui: { open: 'ast_a', ask: null, busy: false, marking: null, said: null } };
+  const state = { model: { strips: [strip], planAt: 'P1', choice: { text: 'old' }, notInVideo: true }, ui: { open: 'ast_a', ask: null, busy: false, marking: null, said: null } };
   const log = { focus: [], changed: [], seek: [], loads: 0 };
-  const api = takesApi((method, path, body) => {
+  const api = takesApi(async (method, path, body) => {
+    if (method === 'GET') return { takes: server() };
     calls.push({ method, path, body });
     return answers[`${method} ${path}`]?.() ?? Promise.resolve({});
   });
@@ -48,7 +50,7 @@ test('a double press writes once; the buttons come back only after the screen ha
   assert.equal(calls.length, 1);
   slow.resolve({});
   await first;
-  assert.deepEqual([log.loads, state.ui.busy, log.changed], [2, false, [{ planAt: 'P1', excludes: { ast_a: [{ from: 1, to: 2 }] } }]]);
+  assert.deepEqual([log.loads, state.ui.busy, log.changed], [1, false, [{ planAt: 'P1', excludes: { ast_a: [{ from: 1, to: 2 }] } }]]);
 });
 
 test('leaving out a used take asks first and keeps the parts already marked; keep it changes nothing', async () => {
@@ -91,23 +93,51 @@ test('marking by first and last word, in either order, sends one more part; the 
 });
 
 test('what is left out is read again before it is changed: a part marked meanwhile is never erased', async () => {
-  const newer = (state) => { state.model = { ...state.model, strips: [{ ...STRIP, exclude: [{ from: 5, to: 6 }, { from: 1, to: 2 }] }] }; return true; };
-  const marked = rig({ reread: newer });
+  const newer = () => [{ ...STRIP, exclude: [{ from: 5, to: 6 }, { from: 1, to: 2 }] }];
+  const marked = rig({ server: newer });
   marked.actions.run('mark', { take: 'ast_a' });
   marked.actions.run('word', { take: 'ast_a', i: '2', start: '2' });
   await marked.actions.run('mark-save', { take: 'ast_a' });
   assert.deepEqual(marked.calls[0].body.ranges, [{ from: 5, to: 6 }, { from: 1, to: 2 }, { from: 2, to: 2.5 }]);
-  const back = rig({ reread: newer });
+  const back = rig({ server: newer });
   await back.actions.run('part-back', { take: 'ast_a', i: '0' });
   assert.deepEqual(back.calls[0].body.ranges, [{ from: 5, to: 6 }], 'the part he pressed, found by its times');
-  const unread = rig({ reread: () => false });
+  const unread = rig({ server: () => { throw new Error('offline'); } });
   await unread.actions.run('back', { take: 'ast_a' });
   assert.deepEqual([unread.calls.length, unread.state.ui.said.text, unread.state.ui.busy], [0, TAKES.noAnswer, false]);
 });
 
+test('a mark is written even when he leaves at once (the screen no longer reads for itself)', async () => {
+  const left = rig({ reread: () => false });
+  left.actions.run('mark', { take: 'ast_a' });
+  assert.deepEqual(left.log.focus, ['word:ast_a:0'], 'marking starts on the first word');
+  left.actions.run('word', { take: 'ast_a', i: '2', start: '2' });
+  await left.actions.run('mark-save', { take: 'ast_a' });
+  assert.equal(left.calls[0].body.ranges.length, 2);
+});
+
+test('choose, put in and hearing again are asked in the words of what the server has now', async () => {
+  for (const act of ['choose', 'join']) {
+    const slow = deferred();
+    const fresh = rig({ reread: () => slow.promise });
+    const asked = fresh.actions.run(act, {});
+    fresh.actions.run(act, {});
+    assert.deepEqual([fresh.state.ui.ask, fresh.state.ui.busy, fresh.log.loads], [null, true, 1], act);
+    slow.resolve(true);
+    await asked;
+    assert.deepEqual([fresh.state.ui.ask.kind, fresh.state.ui.busy, fresh.log.focus], [act, false, ['ask-no']]);
+    const gone = rig({ reread: (state) => { state.model = { ...state.model, choice: null, notInVideo: false }; return true; } });
+    await gone.actions.run(act, {});
+    assert.equal(gone.state.ui.ask, null, 'nothing left to ask about');
+    const unread = rig({ reread: () => false });
+    await unread.actions.run(act, {});
+    assert.deepEqual([unread.state.ui.ask, unread.state.ui.said.text, unread.state.ui.busy], [null, TAKES.noAnswer, false]);
+  }
+});
+
 test('hearing again replaces words, so it asks; a take with no words is sent at once, with no names', async () => {
   const has = rig();
-  has.actions.run('hear', { take: 'ast_a' });
+  await has.actions.run('hear', { take: 'ast_a' });
   assert.equal(has.calls.length, 0);
   await has.actions.run('ask-yes', {});
   assert.deepEqual(has.calls[0], { method: 'POST', path: '/api/content/cnt_1/takes/transcribe', body: { again: ['ast_a'] } });
@@ -120,7 +150,7 @@ test('hearing again replaces words, so it asks; a take with no words is sent at 
 test('remove, choose and put in: nothing is sent before his yes', async () => {
   for (const [act, data, call] of [['remove', { take: 'ast_a' }, 'DELETE /api/assets/ast_a'], ['choose', {}, 'POST /api/content/cnt_1/takes/plan'], ['join', {}, 'POST /api/content/cnt_1/takes/join']]) {
     const { actions, calls, state } = rig();
-    actions.run(act, data);
+    await actions.run(act, data);
     assert.equal(calls.length, 0, act);
     assert.equal(state.ui.ask.kind, act);
     await actions.run('ask-yes', {});

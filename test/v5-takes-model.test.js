@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { takesModel } from '../public/v5/features/takes/takes.model.js';
-import { numbersText, partFor, partsOf, withOut, withPart, withoutOut, withoutPart, wordsOf, MAX_PARTS } from '../public/v5/features/takes/marks.model.js';
+import { numbersText, partFor, partsOf, partsUnder, withOut, withPart, withoutOut, withoutPart, wordsOf, MAX_PARTS } from '../public/v5/features/takes/marks.model.js';
 
 const said = (text) => text.split(' ').map((w, i) => ({ text: w, start: i, end: i + 0.8 }));
 const take = (id, extra = {}) => ({
@@ -159,4 +159,25 @@ test('numbers are said as runs', () => {
   assert.equal(numbersText([1, 2, 3, 4]), '1 to 4');
   assert.equal(numbersText([1, 2, 3, 4, 6]), '1 to 4 and 6');
   assert.equal(numbersText([1, 3, 5]), '1, 3 and 5');
+});
+
+test('a short word he marked, or one between two lines, still counts while it plays; one cut out does not', () => {
+  const plan = { ...PLAN, pieces: [{ takeId: 'ast_b', start: 0, end: 5.8, lineIds: [], cutouts: [] }] };
+  const choiceOf = (range, over = {}, shift = 0) => takesModel({
+    answer: answerOf({ plan: { ...plan, ...over }, takes: [take('ast_a'), take('ast_b', { exclude: [range] })] }),
+    words: { lines: 4, takes: [{ id: 'ast_b', words: said('one two'), says: [1], shift }] }, jobs: [], video: {}, changed: null,
+  }).choice;
+  assert.match(choiceOf({ from: 0.5, to: 0.68 }).text, /still uses a part you left out/, 'a word of 0.18 s');
+  assert.match(choiceOf({ from: 1.85, to: 1.98 }).text, /still uses/, 'between two lines of one piece');
+  assert.equal(choiceOf({ from: 1.85, to: 1.98 }, { pieces: [{ ...plan.pieces[0], cutouts: [{ start: 1.85, end: 1.98 }] }] }), null, 'already cut out');
+  assert.equal(choiceOf({ from: 5.83, to: 6.01 }), null);
+  assert.match(choiceOf({ from: 5.83, to: 6.01 }, {}, 0.15).text, /still uses/, 'an older transcript: its clock runs behind the file\'s');
+  assert.equal(partsUnder([{ start: 0, end: 2 }], { from: 1, to: 1.18 }).length, 1);
+  assert.equal(partsUnder([{ start: 0, end: 2 }], { from: 1.95, to: 2.5 }).length, 0, 'only touching');
+});
+
+test('a choice made point by point is never offered to the video while it uses a left out part: that join keeps it', () => {
+  const points = { engine: 'points', madeAt: PLAN.madeAt, points: [{ sceneId: 'hook', takeId: 'ast_b', start: 0, end: 4 }] };
+  const m = model({ joined: null, plan: points, takes: [take('ast_a'), take('ast_b', { exclude: [{ from: 1, to: 2 }] })] });
+  assert.deepEqual([Boolean(m.choice), m.notInVideo], [true, false]);
 });

@@ -14,13 +14,12 @@ const linesSaid = (scenes, id, words) => storyPlan({ scenes, takes: [{ id, words
   .flatMap((line, i) => (line.status === 'kept' ? [i + 1] : []));
 
 // A marked part is stored on the take's own (file) clock; words timed on its sound alone are moved onto it.
-async function wordsOf(take, transcript) {
-  const shift = await transcriptShift(take, transcript);
+function wordsOf(transcript, shift) {
   const on = (t) => Math.round((t + shift) * 1000) / 1000;
   return transcript.words.slice(0, MAX_STORY_WORDS).map(({ text, start, end }) => ({ text, start: on(start), end: on(end) }));
 }
 
-/** { lines: how many the script has, takes: [{ id, words: [{ text, start, end }], says: [numbers] | null (no words, or too many to read) }] } */
+/** { lines: how many the script has, takes: [{ id, words: [{ text, start, end }], says: [numbers] | null (no words, or too many to read), shift: seconds its transcript runs behind the file }] } */
 export async function takeWords(db, contentId) {
   const version = currentVersion(db, contentId);
   if (!version) throw conflict('There is no script yet');
@@ -29,11 +28,13 @@ export async function takeWords(db, contentId) {
   const takes = await Promise.all(takesOf(db, contentId).map(async (take) => {
     const transcript = savedTranscript(take);
     const words = transcript?.words ?? [];
+    const shift = transcript ? await transcriptShift(take, transcript) : 0;
     const readable = lines > 0 && words.length > 0 && words.length <= MAX_STORY_WORDS;
     return {
       id: take.id,
-      words: transcript ? await wordsOf(take, transcript) : [],
+      words: transcript ? wordsOf(transcript, shift) : [],
       says: readable ? linesSaid(scenes, take.id, words) : null,
+      shift,
     };
   }));
   return { lines, takes };

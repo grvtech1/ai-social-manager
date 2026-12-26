@@ -10,6 +10,7 @@ import { EMPTY, createTakesReader } from './takes.data.js';
 import { takesModel } from './takes.model.js';
 import { bodyView, errorView, loadingView, topView } from './takes.view.js';
 import { createTakesActions } from './takes.actions.js';
+import { markingSaid } from './strip.view.js';
 import { createTakePlayer } from './takes.player.js';
 import { retryFrame } from './takes.frames.js';
 
@@ -46,7 +47,8 @@ export async function mount(view, route, { apiCall = api } = {}) {
     drawTop(String(topView(data.video)));
     redraw(String(bodyView(model, ui)));
     player.place(model.strips.find((s) => s.id === ui.open) ?? null);
-    const said = ui.said?.text || model.work?.text || '';
+    const marked = ui.marking ? markingSaid(model.strips.find((s) => s.id === ui.marking.take), ui.marking) : '';
+    const said = ui.said?.text || marked || model.work?.text || '';
     if (live.textContent !== said) live.textContent = said;
     view.removeAttribute('aria-busy');
   }

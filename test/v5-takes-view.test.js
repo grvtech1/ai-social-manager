@@ -110,3 +110,10 @@ test('no takes: one line and the way to record; the top names the video and goes
   assert.match(top, /A &lt;garden&gt; video/);
   assert.match(String(errorView({ message: 'No', fix: 'Again' })), /data-act="retry"/);
 });
+
+test('a closed strip says where the sound goes beside "Write down its words", before he presses', () => {
+  const out = page(model({ takes: [take('ast_a'), take('ast_b', { transcript: null })] }));
+  const strip = out.split('data-strip="ast_b"')[1].split('</article>')[0];
+  assert.match(strip, /data-act="hear"/);
+  assert.match(strip, /Kaggle/);
+});

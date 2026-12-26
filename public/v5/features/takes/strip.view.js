@@ -78,6 +78,14 @@ function questionFor(ui, strip, model) {
   return askView(ui, { text: fmt(TAKES.askRemove, { take: strip.label, name: strip.name }), yes: TAKES.askRemoveYes, no: TAKES.askRemoveNo });
 }
 
+/** What the marking asks for now, for someone who does not see the bar: '' when he is not marking. */
+export function markingSaid(strip, marking) {
+  if (!strip || !marking) return '';
+  if (marking.first === null) return TAKES.markFirst;
+  const text = fmt(TAKES.markPicked, { text: partText(strip.words, partFor(strip.words, marking.first, marking.last ?? marking.first)) });
+  return marking.last === null ? `${text} ${TAKES.markLast}` : text;
+}
+
 /** Hearing again, leaving out and removing: only what the app can do today, with the reason when it cannot. */
 function actions(ui, strip, model) {
   const open = ui.open === strip.id;
@@ -89,7 +97,9 @@ function actions(ui, strip, model) {
   const hearNow = !strip.hasWords && strip.canHear && asking !== 'hear' ? button(ui, 'hear', strip.id, TAKES.hearFirst) : '';
   // Listening to a take with no words listens to every such take: said before he presses.
   const also = hearNow && model.unheardCount > 1 ? html`<p class="tk-note">${TAKES.hearAlso}</p>` : '';
-  if (!open) return html`<div class="tk-acts">${listen}${hearNow}${toggle}</div>${also}`;
+  // Closed, with no question after the press: where the sound goes is said here, before he presses.
+  const goes = hearNow ? [strip.where, model.unheardCount > 1 ? TAKES.hearAlso : ''].filter(Boolean).join(' ') : '';
+  if (!open) return html`<div class="tk-acts">${listen}${hearNow}${toggle}</div>${goes ? html`<p class="tk-note">${goes}</p>` : ''}`;
   const hear = strip.canHear && asking !== 'hear' ? button(ui, 'hear', strip.id, strip.hasWords ? TAKES.hear : TAKES.hearFirst) : '';
   const where = strip.canHear ? strip.where : model.busy ? '' : strip.hearWhy;
   const remove = strip.canRemove && asking !== 'remove' ? button(ui, 'remove', strip.id, TAKES.remove, { cls: 'link tk-remove' }) : '';

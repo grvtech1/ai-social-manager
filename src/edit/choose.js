@@ -8,6 +8,9 @@ import { tokenSim } from './tokens.js';
 import { changeIn, cutBeside, toLastWord, turningWords, wholeNumbers } from './meaning.js';
 import { isNumberWord } from './spoken-numbers.js';
 
+// Why a cut-out he marked "do not use" was made: cut.js takes such a part out whole.
+export const MARKED_WHY = 'marked not to use';
+
 // Fillers and restarts he says (Hinglish and English), as normalised tokens.
 export const FILLERS = new Set(['um', 'umm', 'uh', 'uhh', 'hmm', 'aa', 'aaa', 'ah', 'eh', 'matlab', 'basically', 'sorry', 'wait', 'dobara', 'retake', 'phirse', 'chalo', 'haan', 'acha', 'achha', 'ok', 'okay']); // hinglish-ok: filler-word detection list for transcript analysis — these are words the speaker says, not UI strings
 
@@ -37,16 +40,45 @@ const BY_PLACE = Object.freeze({ min: 0.5, max: 2, minWords: 6 });
 // His speaking rate the script is timed by (src/scripting/fb-cut.js WORDS_PER_SECOND: the same number).
 const WORDS_PER_SECOND = 2.6;
 
+// Whether a word touches a part he left out (1 ms of slack: two clocks are compared after rounding).
+const touches = (w, x) => w.s < x.to - 0.001 && w.e > x.from + 0.001;
+
+/**
+ * The indices of a take's words he marked "do not use": take.marked, else take.exclude. They differ only at a join,
+ * where exclude also holds Edit's trims: those choose another telling, and a line with no other keeps playing
+ * (caption-follow.js counts on that).
+ */
+const markedOf = (take) => new Set(take.words.flatMap((w, k) => ((take.marked ?? take.exclude ?? []).some((x) => touches(w, x)) ? [k] : [])));
+
+/**
+ * The piece with every marked word inside it cut out, run by run. A word is left to play only by not being marked: the
+ * other cut-outs are placed by sound and can miss, and a piece can cross words nobody chose (one word between two lines).
+ */
+function withMarkedCut(piece, words, marked) {
+  const runs = [];
+  words.forEach((w, k) => {
+    if (!marked.has(k) || !touches(w, { from: piece.start, to: piece.end })) return;
+    const last = runs.at(-1);
+    if (last && last.at(-1) === k - 1) last.push(k);
+    else runs.push([k]);
+  });
+  if (!runs.length) return piece;
+  const cuts = runs.map((run) => ({ start: Math.max(piece.start, words[run[0]].s), end: Math.min(piece.end, words[run.at(-1)].e), text: run.map((k) => words[k].t).join(' '), why: MARKED_WHY }));
+  // A cut wholly inside one of these says nothing more (one that can also be cut the other way stays).
+  const others = piece.cutouts.filter((c) => c.alt || !cuts.some((m) => m.start <= c.start && m.end >= c.end));
+  return { ...piece, cutouts: [...others, ...cuts].sort((a, b) => a.start - b.start) };
+}
+
 /**
  * A telling matched again in any order (see OTHER_ORDER): with enough of the line it is usable, all of its words his
  * (nothing inside it is cut as a slip: his own order is not a slip); else the telling as it was.
  */
-function inOtherOrder(t, line, words) {
+function inOtherOrder(t, line, words, marked) {
   let from = t.i0;
   let to = t.i1;
   while (from > 0 && t.i0 - from < OTHER_ORDER_WORDS && t.start - words[from - 1].e <= OTHER_ORDER_SECONDS) from -= 1;
   while (to < words.length - 1 && to - t.i1 < OTHER_ORDER_WORDS && words[to + 1].s - t.end <= OTHER_ORDER_SECONDS) to += 1;
-  const free = new Set(Array.from({ length: to - from + 1 }, (_, k) => from + k));
+  const free = new Set(Array.from({ length: to - from + 1 }, (_, k) => from + k).filter((w) => !marked.has(w)));
   const pairs = [];
   let sum = 0;
   line.tokens.forEach((tok, l) => {
@@ -146,14 +178,15 @@ function withEdges(t, line, words, taken) {
 /**
  * A missing line kept by its place between its two kept neighbours (see BY_PLACE), or null. Only a line long enough to
  * tell from an aside (BY_PLACE.minWords), and only when at least one of its own words (not a short common one) was
- * heard there: an aside of the same length shares none.
+ * heard there: an aside of the same length shares none. Words he marked "do not use" are not heard there.
  */
-function byItsPlace(line, prev, next, words) {
+function byItsPlace(line, prev, next, words, marked) {
   if (!prev || !next || prev.take !== next.take || next.start <= prev.end || line.tokens.length < BY_PLACE.minWords) return null;
-  const ix = words.map((w, k) => k).filter((k) => k > prev.i1 && k < next.i0);
+  const ix = words.map((w, k) => k).filter((k) => k > prev.i1 && k < next.i0 && !marked.has(k));
   if (!ix.length) return null;
   const [i0, i1] = [ix[0], ix[ix.length - 1]];
-  const said = words[i1].e - words[i0].s;
+  const cut = [...marked].filter((k) => k > i0 && k < i1).reduce((n, k) => n + words[k].e - words[k].s, 0);
+  const said = words[i1].e - words[i0].s - cut;
   const expected = line.tokens.length / WORDS_PER_SECOND;
   if (said < expected * BY_PLACE.min || said > expected * BY_PLACE.max) return null;
   const own = line.tokens.filter((t) => t.length >= 4);
@@ -171,13 +204,14 @@ function byItsPlace(line, prev, next, words) {
 export function chooseStory(lines, takes, { drop = new Set(), leave = new Set(), choices = [] } = {}) {
   const wordsOf = new Map(takes.map((t) => [t.id, t.words]));
   const excluded = (take, s, e) => (take.exclude ?? []).some((x) => s < x.to && e > x.from);
+  const marked = new Map(takes.map((t) => [t.id, markedOf(t)]));
   // Every telling of every line, with its score; a later telling of a line in the same take ranks as a retake.
   // Down to 30 % of the line: such a part is never used (ELIGIBLE), but it shows a false start for what it is.
   const found = lines.map((line) => takes.flatMap((take) => findTellings(line.tokens, take.words, { minCoverage: 0.3 }).map((t) => ({ ...t, take: take.id }))));
   // Whose words are whose: a telling is never run on into the words of another one.
   const holders = new Map(takes.map((take) => [take.id, new Map()]));
   for (const t of found.flat()) if (t.coverage >= ELIGIBLE) for (let w = t.i0; w <= t.i1; w += 1) holders.get(t.take).set(w, [...(holders.get(t.take).get(w) ?? []), t]);
-  const heldBeside = (t) => ({ has: (w) => (holders.get(t.take).get(w) ?? []).some((o) => o !== t) });
+  const heldBeside = (t) => ({ has: (w) => marked.get(t.take).has(w) || (holders.get(t.take).get(w) ?? []).some((o) => o !== t) });
   const candidates = lines.map((line, i) => {
     const all = found[i].map((t) => wholeNumbers(toLastWord(t, line, wordsOf.get(t.take), heldBeside(t)), line, wordsOf.get(t.take), heldBeside(t)))
       .filter((t) => !excluded(takes.find((take) => take.id === t.take), t.start, t.end));
@@ -186,7 +220,7 @@ export function chooseStory(lines, takes, { drop = new Set(), leave = new Set(),
       own.forEach((t, k) => { t.retakeRank = own.length > 1 ? k / (own.length - 1) : 0; });
     }
     // Nothing in order holds enough of the line: perhaps he said it in his own order.
-    const tellings = all.some((t) => t.coverage >= ELIGIBLE) ? all : all.map((t) => inOtherOrder(t, line, wordsOf.get(t.take)));
+    const tellings = all.some((t) => t.coverage >= ELIGIBLE) ? all : all.map((t) => inOtherOrder(t, line, wordsOf.get(t.take), marked.get(t.take)));
     return tellings.map((t) => ({ ...t, score: scoreOf(t, line, wordsOf.get(t.take)), change: t.coverage >= ELIGIBLE ? changeIn(t, line, wordsOf.get(t.take)) : null }));
   });
   const usable = candidates.map((c) => c.filter((t) => t.coverage >= ELIGIBLE));
@@ -232,7 +266,7 @@ export function chooseStory(lines, takes, { drop = new Set(), leave = new Set(),
   }
   lines.forEach((line, i) => {
     if (chosen[i] || selected.has(line.id) || drop.has(line.id) || leave.has(line.id) || i === 0 || i === lines.length - 1) return;
-    chosen[i] = byItsPlace(line, chosen[i - 1], chosen[i + 1], wordsOf.get(chosen[i - 1]?.take) ?? []);
+    chosen[i] = byItsPlace(line, chosen[i - 1], chosen[i + 1], wordsOf.get(chosen[i - 1]?.take) ?? [], marked.get(chosen[i - 1]?.take) ?? new Set());
   });
   // "... free | ads nahi hai": the first line never borrows the next one's "hai", or both lines play the same words.
   chosen.forEach((t, i) => {
@@ -248,7 +282,9 @@ export function chooseStory(lines, takes, { drop = new Set(), leave = new Set(),
   chosen.forEach((t) => { if (t) for (let w = t.i0; w <= t.i1; w += 1) taken.get(t.take).add(w); });
   chosen.forEach((t, i) => {
     if (!t) return;
-    const edged = wholeNumbers(withEdges(t, lines[i], wordsOf.get(t.take), taken.get(t.take)), lines[i], wordsOf.get(t.take), { has: (w) => (w < t.i0 || w > t.i1) && taken.get(t.take).has(w) });
+    // Never run on into another line's words, nor into a word he marked "do not use".
+    const blocked = { has: (w) => taken.get(t.take).has(w) || marked.get(t.take).has(w) };
+    const edged = wholeNumbers(withEdges(t, lines[i], wordsOf.get(t.take), blocked), lines[i], wordsOf.get(t.take), { has: (w) => (w < t.i0 || w > t.i1) && blocked.has(w) });
     for (let w = edged.i0; w <= edged.i1; w += 1) taken.get(t.take).add(w);
     chosen[i] = edged;
   });
@@ -321,8 +357,9 @@ export function chooseStory(lines, takes, { drop = new Set(), leave = new Set(),
       pieces.push({ take: t.take, start: t.start, end: t.end, lineIds: [lines[i].id], cutouts });
     }
   });
+  const cutPieces = pieces.map((p) => withMarkedCut(p, wordsOf.get(p.take), marked.get(p.take)));
   // One word between two lines stays in the video ("free hai | nahi | aaj hi try karo"): then it was added, not cut.
-  const plays = (take, { start, end }) => pieces.some((p) => p.take === take && p.start <= start && p.end >= end && !p.cutouts.some((c) => c.start <= start && c.end >= end));
+  const plays = (take, { start, end }) => cutPieces.some((p) => p.take === take && p.start <= start && p.end >= end && !p.cutouts.some((c) => c.start <= start && c.end >= end));
   const noted = planLines.map((l, i) => {
     if (l.check?.start === undefined) return l;
     const { start, end, ...check } = l.check;
@@ -330,7 +367,7 @@ export function chooseStory(lines, takes, { drop = new Set(), leave = new Set(),
     if (before?.take === l.take && before.check?.start === start) return Object.fromEntries(Object.entries(l).filter(([k]) => k !== 'check'));
     return { ...l, check: plays(l.take, { start, end }) ? { ...check, kind: 'added' } : check };
   });
-  return { lines: noted, leftOut, pieces };
+  return { lines: noted, leftOut, pieces: cutPieces };
 }
 
 /** chooseStory for takes given as transcripts: [{ id, words: [{ text, start, end }], exclude? }] (the app's saved words). */
@@ -338,6 +375,7 @@ export function chooseStoryFromTranscripts(lines, takes, tokensOf, opts = {}) {
   return chooseStory(lines, takes.map((take) => ({
     id: take.id,
     exclude: take.exclude ?? [],
+    ...(take.marked ? { marked: take.marked } : {}),
     words: take.words.flatMap((w) => {
       const toks = tokensOf(w.text);
       const stop = /[.?!,;।॥]$/.test(String(w.text).trim());

@@ -17,6 +17,17 @@ function usedOf(plan) {
   return { unit: lines ? 'line' : 'point', parts: rows.filter((r) => r.kept && r.takeId) };
 }
 
+/** What plays of the takes: each piece without its cut-outs (a choice made point by point: the used parts). */
+function playsOf(plan, used) {
+  if (!plan?.pieces?.length) return used.parts;
+  return plan.pieces.flatMap((piece) => {
+    const cuts = [...(piece.cutouts ?? [])].sort((a, b) => a.start - b.start);
+    let from = piece.start;
+    const spans = cuts.map((c) => { const span = { takeId: piece.takeId, start: from, end: c.start }; from = Math.max(from, c.end); return span; });
+    return [...spans, { takeId: piece.takeId, start: from, end: piece.end }].filter((s) => s.end > s.start);
+  });
+}
+
 function soundOf(take) {
   if (!take.measured) return '';
   const missed = take.transcript && take.unheard?.seconds >= MISSED_FROM ? fmt(TAKES.soundMissed, { n: Math.round(take.unheard.seconds) }) : '';
@@ -96,18 +107,25 @@ const changedSince = (changed, plan, takes) => changed?.planAt === plan.madeAt
  * Why the choice of takes is old, or null; nothing is asked of him while work runs. `changed`: { planAt, excludes: { take id:
  * ranges } } as they were before his first change on this screen after that choice.
  */
-function choiceOf({ answer, active, used, changed }) {
+function choiceOf({ answer, words, active, used, changed }) {
   const { plan, takes, jobs } = answer;
   if (active.length) return null;
   // Words but no choice (the automatic run was stopped, or takes were added by hand): the way to choose.
   if (!plan) return takes.some((t) => t.transcript) ? Object.freeze({ text: TAKES.notChosen, first: true }) : null;
   const after = (at) => Boolean(at) && at > plan.madeAt;
-  const leftOut = used.parts.some((p) => (takes.find((t) => t.id === p.takeId)?.exclude ?? []).some((r) => partsUnder([p], r).length));
+  // A mark is on the file's clock, a plan on the transcript's (an older transcript's runs a little behind).
+  const plays = playsOf(plan, used);
+  const leftOut = takes.some((t) => {
+    const shift = words?.takes?.find((w) => w.id === t.id)?.shift ?? 0;
+    const own = plays.filter((p) => p.takeId === t.id);
+    return (t.exclude ?? []).some((r) => partsUnder(own, { from: r.from - shift, to: r.to - shift }).length);
+  });
   const newer = takes.some((t) => after(t.createdAt) && t.transcript && !(t.exclude ?? []).some((r) => isWhole(r, t.seconds)));
   const heard = jobs?.transcribe?.status === 'succeeded' && jobs.transcribe.result?.transcribed > 0 && after(jobs.transcribe.at);
   const text = (leftOut && TAKES.oldPart) || (newer && TAKES.oldNew) || (heard && TAKES.oldHeard) || (changedSince(changed, plan, takes) && TAKES.oldChanged);
-  // stuck: it still uses a left out part, and choosing again does not always cure that.
-  return text ? Object.freeze({ text, stuck: Boolean(leftOut) }) : null;
+  // stuck: it still uses a left out part. Line by line, the video can be offered too (its join reads what is left out);
+  // a choice made point by point is joined as it stands, so never then.
+  return text ? Object.freeze({ text, stuck: Boolean(leftOut) && plan.engine === 'lines' }) : null;
 }
 
 /** id: the video; answer: GET .../takes; words: GET .../takes/words (or null); jobs: GET /api/jobs; video: { approved, finished }. */
@@ -119,7 +137,7 @@ export function takesModel({ id = null, answer, words, jobs, video, changed, kee
   // The one put on top when the screen opened stays there: nothing moves under his hand.
   const first = strips.length ? strips.find((s) => s.id === keepFirst) ?? firstOf(strips) : null;
   const finished = Boolean(video?.finished);
-  const choice = finished ? null : choiceOf({ answer, active, used, changed });
+  const choice = finished ? null : choiceOf({ answer, words, active, used, changed });
   const { plan, joined } = answer;
   // A stuck choice can still be put in: the join reads what is left out (story-plan.js planStoryJoin).
   const waits = Boolean(plan) && !finished && (!choice || choice.stuck) && !active.length && !(joined && joined.madeAt >= plan.madeAt);
