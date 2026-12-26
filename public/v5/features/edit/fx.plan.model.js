@@ -14,6 +14,7 @@ const HEAD_DOWN = 560 / 1920; // render.js: the neck when only the head top was 
 const HEAD_SIDES = Object.freeze({ left: 0.25, right: 0.75 }); // the head's width is not kept with a video: the middle half
 const HOOK_SECONDS = 5; // the opening title stays this long at most
 const MOVING = new Set(['stock', 'recording', 'ai']);
+const PAGES = new Set(['page', 'wallpage']); // they stand in for the page card of their point
 
 /** The kept words with their place in the video: [{ w, start, end }] in seconds, in order. */
 export function keptWords(doc, clock) {
@@ -132,17 +133,17 @@ export function previewPlan(engine, { doc, clock, pkg, settings, headTopY = 0, p
   const printed = printedOn(effects, pkg, pageData, pageFailed);
   const run = (replaced, aim) => {
     const pages = layout.covers.filter((c) => !replaced.has(c.cardOf)).map(({ startFrame, frames: long }) => ({ startFrame, frames: long }));
-    const clip = { frames, presenter: true, cuts: changesOfPicture(cuts, pages, frames), zooms, pages, splits: layout.splits, soundFrames: [], ...(face ? { him: face.him } : {}) };
+    const clip = { frames, presenter: true, cuts: changesOfPicture(cuts, pages, frames), zooms, pages, splits: layout.splits, soundFrames: [], cutOut: Boolean(settings?.production?.footageHim), ...(face ? { him: face.him } : {}) };
     return { ...engine.planFootage({ clip, words, effects: printed.effects, face: aim, busy: layout.busy }, engine.effects), clip };
   };
   const eyes = face?.eyes ?? { x: 0.5, y: EYES_BY_DEFAULT };
-  const sceneOf = (part) => printed.effects.find((e) => part.id.split('+').includes(e.id) && e.effect === 'page')?.anchor.sceneId;
+  const sceneOf = (part) => printed.effects.find((e) => part.id.split('+').includes(e.id) && PAGES.has(e.effect))?.anchor.sceneId;
   const scenesWithPage = (planned) => new Set(planned.parts.filter((p) => p.inputs.page).map(sceneOf));
-  let replaced = new Set(printed.effects.filter((e) => e.effect === 'page' && e.page).map((e) => e.anchor.sceneId));
+  let replaced = new Set(printed.effects.filter((e) => PAGES.has(e.effect) && e.page).map((e) => e.anchor.sceneId));
   let planned = run(replaced, eyes);
   let why = [];
   if (scenesWithPage(planned).size !== replaced.size) { // a close-up was refused: its card is a page like before
-    why = planned.notes.filter((n) => !n.drawn && n.effect === 'page');
+    why = planned.notes.filter((n) => !n.drawn && PAGES.has(n.effect));
     replaced = scenesWithPage(planned);
     planned = run(replaced, eyes);
   }

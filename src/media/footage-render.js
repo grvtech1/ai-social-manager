@@ -11,6 +11,7 @@ import { openDrawing, BROWSER_GONE } from './footage-render-browser.js';
 import { assertJobActive, jobSignal } from '../core/job-context.js';
 import { sourceFrame } from '../footage-fx/frames.js';
 import { frameReader, partWriter, stillPicture } from './footage-render-frames.js';
+import { onSharpest } from './footage-still.js';
 
 // Free commit memory before the drawing browser is opened. Measured 26 Dec 2026 on a 14 s sample at 1080 x 1920 (page
 // close-up, two marker lines, two zooms, a whip), the browser processes read once a second: at most 788 MB committed.
@@ -61,7 +62,7 @@ export async function extrasOf(part, files) {
   const file = part.inputs.page ? files.pages?.[part.inputs.page.ref] : null;
   if (part.inputs.page && !file) throw plain(NOT_READY, 'no page picture');
   const sheet = file ? await stillPicture(file).catch(() => { throw plain(NOT_READY, 'the page picture cannot be read'); }) : null;
-  return { sheet, font: part.scene.stamps || part.scene.tags ? fs.readFileSync(STAMP_FONT) : null };
+  return { sheet, font: part.scene.stamps || part.scene.tags || part.scene.behind?.letters ? fs.readFileSync(STAMP_FONT) : null };
 }
 
 /** The video inputs of a part with their files, and the size they share. `files` goes by role: { presenter, joined, pages }. */
@@ -178,8 +179,10 @@ async function renderNow({ parts, files, dir, signal = jobSignal(), onProgress =
 
   const results = [];
   try {
-    hims = await cutOuts(parts, files, { signal, stopIfAsked, log });
-    for (const part of parts) results.push(await renderOne(part));
+    const chosen = []; // a print stops on the sharpest frame near its word: chosen before he is cut out of it
+    for (const part of parts) chosen.push(await onSharpest(part, files.presenter, { stopIfAsked, log }));
+    hims = await cutOuts(chosen, files, { signal, stopIfAsked, log });
+    for (const part of chosen) results.push(await renderOne(part));
     return results;
   } catch (error) {
     for (const made of results) if (made.file) fs.rmSync(made.file, { force: true });

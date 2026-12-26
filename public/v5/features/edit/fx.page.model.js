@@ -4,7 +4,7 @@
 import { FX } from '../../strings/en.effects.js';
 
 const MARKS = new Set(['marker', 'circle']); // they ink the marked words; a page close-up shows them
-const PRINTED = new Set(['page', ...MARKS]);
+const PRINTED = new Set(['page', 'wallpage', ...MARKS]);
 const WORDS_MOST = 25; // core/page-layout.js PAGE_RULES.wordsMost: a close-up holds no more
 const SENTENCE_END = /[.!?…]["'”’)\]]*$/;
 export const BLURRED = 'That passage holds something that is blurred on this page, so the close-up is not drawn.';

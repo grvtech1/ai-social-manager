@@ -129,7 +129,7 @@ export function createEffects({ root, api, state, send, onNotes = () => {}, sign
     const shown = auto === null ? recipe : { ...recipe, controls: { ...recipe.controls, word: { ...recipe.controls.word, start: auto } } };
     const note = noteFor(notes(), item.id);
     const scene = (s.pkg.scenes ?? []).find((x) => x.id === stored().find((e) => e.id === item.id)?.anchor.sceneId);
-    const needsPage = ['page', 'marker', 'circle'].includes(item.effect);
+    const needsPage = ['page', 'wallpage', 'marker', 'circle'].includes(item.effect);
     return panelView({
       title: nameOf(item.effect),
       on: onWords(doc, { firstWord: item.fromWord, lastWord: item.toWord }),

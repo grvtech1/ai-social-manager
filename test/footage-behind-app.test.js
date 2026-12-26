@@ -1,0 +1,38 @@
+// The switch of the effects that go behind him: off, nothing changes anywhere; on, they are planned from this video.
+import './helpers.js';
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { footageState, planOn } from '../src/media/footage-effects.js';
+import { settingsSchema } from '../src/core/settings.js';
+import { ON_PAGE, WORDS, anchor, clip } from './footage-fx-helpers.js';
+
+const effect = (id, name, word, params = {}, more = {}) => ({ id, effect: name, v: 1, anchor: anchor(word), params, by: 'owner', ...more });
+const pkg = (...effects) => ({ editSettings: { effects } });
+const state = (footageHim, ...effects) => footageState({ production: { footageEffects: true, footageHim } }, pkg(...effects));
+const SHAPE = { headTop: 0.27, neck: 0.56, faceX: 0.5, head: { left: 0.29, right: 0.71, top: 0.27, bottom: 0.56 } };
+const CARD = { cardOf: 's1', x: 0, y: 0, start: 2, end: 9 };
+
+test('the switch is off unless it is set', () => {
+  assert.equal(settingsSchema.shape.production.shape.footageHim.parse(undefined), false);
+});
+
+test('switched off the fingerprint is what it was; switched on only a video with such an effect changes', () => {
+  const zoom = effect('fx1', 'zoom', 10);
+  const word = effect('fx2', 'wallword', 20, { word: 'GO' });
+  assert.deepEqual(state(true, zoom), state(false, zoom));
+  assert.equal(Object.hasOwn(state(false, zoom, word), 'him'), false);
+  assert.equal(state(true, zoom, word).him, true);
+});
+
+test('switched off a page on the wall leaves the page card of its point as it was', () => {
+  const sheet = effect('fx1', 'wallpage', 10, {}, ON_PAGE);
+  const plan = (cutOut, effects) => planOn({ words: WORDS, effects, clip: clip({ presenter: true, zooms: [], splits: [], cuts: [] }), overlays: [CARD], shape: SHAPE, cutOut });
+  const off = plan(false, [sheet, effect('fx2', 'zoom', 40)]);
+  assert.deepEqual(off.parts, plan(false, [effect('fx2', 'zoom', 40)]).parts);
+  assert.deepEqual(off.replaced, []);
+  assert.match(off.notes.find((n) => n.id === 'fx1').message, /switched off/);
+  const on = plan(true, [sheet]);
+  assert.deepEqual(on.replaced, ['s1'], on.notes.map((n) => n.message).join(' '));
+  assert.equal(on.parts[0].cardOf, 's1');
+  assert.equal(on.parts[0].inputs.him.frames, 'part');
+});
