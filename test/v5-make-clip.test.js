@@ -63,9 +63,9 @@ test('the text box: labelled "What the clip shows", with its hint, above the Mak
   assert.doesNotMatch(markup, /[\u{1F300}-\u{1FAFF}☀-➿]/u, 'no emoji');
 });
 
-test('no text box when the script wrote the shot, when the look is not AI clip, or while the clip is being made', () => {
+test('no text box when the look is not AI clip, or while the clip is being made', () => {
   const no = (state) => assert.doesNotMatch(view(state), /mk-shot-text/);
-  no(withClip({ needsShot: false }));
+  assert.match(view(withClip({ needsShot: false })), /mk-shot-text/, 'a shot the script wrote can be changed too');
   no(withClip({ state: 'queued' }));
   no(withClip({ state: 'making' }));
   no(make((m) => { m.lines[1].look = 'face'; return m; }));
@@ -158,10 +158,14 @@ test('a clip line with nothing typed sends no text (the server then says what is
   const s = screen(withClip());
   await s.actions.remake(lineOf(withClip()).lineId);
   assert.deepEqual(s.sent[0].slice(2), [null, null, 'ver_makefixture01']);
-  const other = screen(withClip({ needsShot: false }));
-  other.actions.typeShot(lineOf(withClip()).lineId, 'ignored words for a clip that has its shot');
-  await other.actions.remake(lineOf(withClip()).lineId);
-  assert.deepEqual(other.sent[0].slice(2), [null, null, 'ver_makefixture01'], 'the script already wrote the shot');
+  const written = screen(withClip({ needsShot: false }));
+  written.actions.typeShot(lineOf(withClip()).lineId, 'Other words for a clip that has its shot');
+  await written.actions.remake(lineOf(withClip()).lineId);
+  assert.deepEqual(written.sent[0].slice(2), [null, 'Other words for a clip that has its shot', 'ver_makefixture01'], 'his words win over the words of the script');
+  const face = screen(make((m) => { m.lines[1].look = 'face'; return m; }));
+  face.actions.typeShot(lineOf(withClip()).lineId, 'words typed before the look changed');
+  await face.actions.remake(lineOf(withClip()).lineId);
+  assert.equal(face.sent[0][3], null, 'another look never sends text');
 });
 
 test('Make the rest leaves out a clip line that still needs its shot written', () => {
