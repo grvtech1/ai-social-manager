@@ -56,6 +56,7 @@ import { isTasteCheck, qcCleared, acceptView, tickState, privacyState, findingOf
 import { PRIVACY_CHECK, privacyGroups } from '../qc/privacy-confirm.js';
 import { keywordDmView } from '../community/keyword-dm.js';
 import { LINES_ENGINE, undecided } from '../content/story-plan.js';
+import { assetUses, usedWords } from '../content/asset-uses.js';
 
 // The words the Studio list shows while a step of AI Edit is queued or running for a video.
 const AI_EDIT_STEP = Object.freeze({ 'takes.transcribe': 'transcribing', 'takes.plan': 'choosing', 'takes.join': 'joining' });
@@ -701,6 +702,10 @@ export function registerContent(router, ctx) {
     if (!a) throw notFound('Asset');
     const used = db.all('SELECT package_json FROM content_versions').some((v) => v.package_json.includes(id));
     if (used) throw invalid('This asset is used in a content version and is kept for the audit trail');
+    // A picture post, unsaved Edit work and Settings keep a file by its id too: deleting it there would break them.
+    // A saved clip of a video ('made') can still be removed by who asks for it, as before; Your files does not offer it.
+    const elsewhere = assetUses(db, [id]).get(id).filter((use) => use.type !== 'made');
+    if (elsewhere.length) throw invalid(`This file is used in ${usedWords(elsewhere)}, so it is kept`);
     // Only a file inside the app's uploads is removed (a stored path is not trusted on its own).
     if (insideDir(paths.uploads, a.path)) fs.rmSync(a.path, { force: true });
     // A saved 3D shot's own sound (<id>.stem.wav and its receipt) sits beside it and goes with it.

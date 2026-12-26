@@ -9,9 +9,10 @@ import { IDEAS } from '../strings/en.ideas.js';
 import { PLAN } from '../strings/en.plan.js';
 import { TAKES } from '../strings/en.takes.js';
 import { LEARN } from '../strings/en.learned.js';
+import { FILES } from '../strings/en.files.js';
 
 const [script, , edit, review, post] = STRINGS.post.stageNames; // the step bar's own words for the screens that make one video
-const NAMES = new Map(Object.entries({ home: W.nav.home, videos: W.nav.videos, results: W.nav.results, calendar: CAL.title, pictures: PIC.navTitle, comments: COM.title, ideas: IDEAS.title, settings: W.nav.settings, script, make: STRINGS.shell.make, record: RECORD.tab, edit, review, post, plan: PLAN.title, takes: TAKES.navTitle, learned: LEARN.title }));
+const NAMES = new Map(Object.entries({ home: W.nav.home, videos: W.nav.videos, results: W.nav.results, calendar: CAL.title, pictures: PIC.navTitle, comments: COM.title, ideas: IDEAS.title, settings: W.nav.settings, script, make: STRINGS.shell.make, record: RECORD.tab, edit, review, post, plan: PLAN.title, takes: TAKES.navTitle, learned: LEARN.title, files: FILES.title }));
 
 /** The title for a route name; the app's name alone for a name it does not know (a page that could not open). */
 export const pageTitle = (name) => (NAMES.has(name) ? `${NAMES.get(name)} · ${STRINGS.app.name}` : STRINGS.app.name);

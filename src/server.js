@@ -51,6 +51,7 @@ import { registerShotsMake } from './web/api-shots-make.js';
 import { registerColdOpen } from './web/api-cold-open.js';
 import { registerWaveform } from './web/api-waveform.js';
 import { registerScreenRecord } from './web/api-screen-record.js';
+import { registerFiles } from './web/api-files.js';
 import { registerScreen } from './web/api-screen.js';
 import { registerAiHealth } from './web/api-ai-health.js';
 import { registerPreflight } from './web/api-preflight.js';
@@ -245,6 +246,7 @@ async function main() {
   registerColdOpen(router, ctx);
   registerWaveform(router, ctx);
   registerScreenRecord(router, ctx);
+  registerFiles(router, ctx);
   registerScreen(router, ctx);
   registerAiHealth(router, ctx);
   const preflightChecks = registerPreflight(router, ctx);

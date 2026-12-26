@@ -17,4 +17,5 @@ export const ROUTES = Object.freeze({
   plan: () => import('../features/plan/plan.route.js'),
   takes: () => import('../features/takes/takes.route.js'),
   learned: () => import('../features/learned/learned.route.js'),
+  files: Object.assign(() => import('../features/files/files.route.js'), { onePage: true }), // its dividers and search are one page
 });

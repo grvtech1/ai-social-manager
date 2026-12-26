@@ -68,7 +68,7 @@ export const CS = Object.freeze({
   loadingTunes: 'Loading your music.',
   tunesFailed: 'Your music could not be loaded.',
   again: 'Try again',
-  noTunes: 'No tunes in your library yet. Add one in the older screens: open the video there, press Add narration or media, and choose Music.',
+  noTunes: 'No tunes in your library yet. Add one in Your files, then come back.',
   missing: 'The file is not on this laptop any more.',
   gone: 'A tune that is not in your library any more',
   only: 'only for {names}',

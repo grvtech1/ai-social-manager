@@ -33,6 +33,7 @@ import { recordChoices } from '../record/chooser.model.js';
 import { chooserView } from '../record/chooser.view.js';
 import { buildStrip, dayLine } from './week.model.js';
 import { calendarLink, weekView } from './week.view.js';
+import { filesLink } from '../files/way-in.view.js';
 
 const storage = browserStorage();
 let later = readLater(storage); // the keys of the items he put off, oldest press first: a reload keeps them
@@ -44,7 +45,7 @@ const putOff = (keys) => {
 const HAS_VIDEO = new Set(['review', 'post']); // the screens an item opens when it has a finished video: only then is its length asked for
 
 const PAGE = html`<div class="wrap hm"><div class="day" id="day"><p class="date" id="day-slot"></p><div id="prompt-slot"></div><div class="posting" id="posting-slot"></div></div><div id="band-slot"></div><div id="comments-slot"></div>
-<div class="desk"><div id="now-slot"></div><p class="sr" id="now-say" role="status"></p><div id="pile-slot"></div></div><div class="wk" id="week-slot"></div>
+<div class="desk"><div id="now-slot"></div><p class="sr" id="now-say" role="status"></p><div id="pile-slot"></div></div><div class="wk" id="week-slot"></div>${filesLink()}
 <div class="hgrid"><div class="hmain" id="after-slot"></div>
 <div class="rail"><div id="work-slot"></div><div id="record-slot"></div><div id="pics-slot"></div><div id="days-slot"></div></div></div></div>`;
 
