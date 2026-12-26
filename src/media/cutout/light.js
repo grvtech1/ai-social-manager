@@ -15,6 +15,8 @@ const ENOUGH = 0.15; // this much wall near a place is enough to go by the near 
 const LIGHT = [0.7, 1.3]; // one place does not change more than this against the whole wall
 const EXPOSURE = [0.35, 2.8]; // and the whole wall not more than this: the camera makes the picture darker or brighter
 const TOP = 0.25; // the part of the picture the camera's movement is read from: wall, seldom him
+/** Below this the two pictures have too little in common to say how the camera moved (0.8 to 1 in the pictures of the trial). */
+export const LEAST_SURE = 0.12;
 
 const within = ([least, most], v) => Math.min(most, Math.max(least, v));
 const total = (plane) => plane.reduce((a, v) => a + v, 0);
@@ -75,7 +77,7 @@ export function matchLight(wall, picture, him) {
   const small = smallSize(size);
   const coarse = less(small, COARSE);
   const first = cameraShift(wall.camera, cameraOf(picture, size, him, wall.mixed));
-  const start = { dx: first.dx / SMALL, dy: first.dy / SMALL };
+  const start = first.response < LEAST_SURE ? { dx: 0, dy: 0 } : { dx: first.dx / SMALL, dy: first.dy / SMALL }; // a plain wall: as if on a tripod
   const count = small.width * small.height;
   const seen = shrink(picture, { ...size, step: 4, planes: 3 }, small);
   const above = Math.ceil(wall.mixed / SMALL) * small.width;

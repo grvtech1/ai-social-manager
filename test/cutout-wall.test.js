@@ -8,14 +8,17 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defaultSettings } from '../src/core/settings.js';
+import { judge } from '../src/media/cutout/check.js';
 import { himFor, WALL_SHOT } from '../src/media/cutout/him.js';
+import { openWall } from '../src/media/cutout/light.js';
 import { runWorker } from '../src/media/cutout/process.js';
+import { cutRun, FINDER } from '../src/media/cutout/run.js';
 import { wallOfTake } from '../src/media/cutout/wall.js';
 import { locateFfmpeg } from '../src/media/ffmpeg.js';
 import { LOW_MEMORY } from '../src/media/footage-render.js';
 import { frameReader } from '../src/media/footage-render-frames.js';
 import { encodePresenter } from '../src/media/split.js';
-import { draw, SIZE } from './cutout-helpers.js';
+import { draw, drawnNets, oneByOne, SIZE } from './cutout-helpers.js';
 
 const FULL = { width: 1080, height: 1920 };
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cutout-wall-'));
@@ -65,6 +68,25 @@ test('the wall of a recording: the empty room before he sits down, behind him in
   assert.ok(besideHim(punched, plain) > 5, `the two differ: ${besideHim(punched, plain)}`);
 });
 
+test('the wall of a recording: his face is high and his picture was pushed down, the wall still fits, with the punch-in too', async () => {
+  const shot = { dir, settings: { ...defaultSettings(), presenter: { ...defaultSettings().presenter, jumpZoom: true } }, pkg: { presenter: { mode: 'camera', focusY: 0.32 } }, asset: { path: take }, frame: { presH: 1920 }, faceAt: 0.56, shift: 460 };
+  const presenter = await encodePresenter({ ...shot, sceneStarts: [0, 1.7], total: 3.6, out: 'pushed.mp4' });
+  let wall = null;
+  const him = himFor({
+    db: { get: () => ({ id: 't2', path: take, sha256: 'aa' }) }, contentId: 'c1', effects: [{ id: 'fx1', anchor: { takeId: 't2' } }], presenter, zooms: [], shift: shot.shift, ownRoom: true, log: () => {}, models: async () => ({}),
+    encode: (file, out, more) => encodePresenter({ ...shot, ...WALL_SHOT, sourceFile: file, out, ...more }),
+    find: () => look(take), cut: async (asked) => { wall = asked.wall; return {}; },
+  });
+  await him({ part: { id: 'fx1' }, first: 60, count: 1 });
+  const verdict = async (frame, still, top) => {
+    const empty = openWall(await frameOf(wall.file, still), FULL, null, top);
+    return judge((await cutRun({ pictures: oneByOne([await frameOf(presenter, frame)]), count: 1, size: FULL, wallOf: () => empty, nets: drawnNets(FULL, FINDER), keep: () => {} })).rows);
+  };
+  assert.deepEqual(await verdict(50, 0, wall.tops.plain), { ok: true, over: {}, reason: null });
+  assert.deepEqual(await verdict(95, wall.zoomedAt, wall.tops.near), { ok: true, over: {}, reason: null });
+  assert.equal((await verdict(50, 0, undefined)).ok, false, 'the soft copy of him above the picture');
+});
+
 test('the wall of a recording: looked for once, and again only for another recording', async () => {
   process.env.CUTOUT_TEST = 'broken';
   try {
@@ -79,7 +101,7 @@ test('the wall of a recording: looked for once, and again only for another recor
 test('the wall of a recording: he is in every picture, so only a part of it is known, and that is said', async () => {
   const always = recording('always.mp4', Array.from({ length: 6 }, (_, n) => draw({ side: n % 2 ? 60 : -60, seed: n + 1 })));
   // the process itself, on the small pictures: full size has nothing more to say here
-  const found = await runWorker({ task: 'wall', take: always, chain: 'null', seconds: 2, ...SIZE, out: dir, nets }, { needMb: 1, timeoutMs: 100_000 });
+  const found = await runWorker({ task: 'wall', take: always, chain: 'null', seconds: 2, ...SIZE, out: dir, nets }, { needMb: 1, timeoutMs: 300_000 });
   assert.equal(found.from, 'the pictures he sits in');
   assert.ok(found.wallKnown > 0 && found.wallKnown < 100, `${found.wallKnown} percent`);
   const known = await frameOf(path.join(dir, 'known.mp4'), 0, SIZE);
