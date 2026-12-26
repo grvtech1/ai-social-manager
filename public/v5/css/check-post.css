@@ -23,3 +23,13 @@
 .cl-quote { margin: 0; padding: 10px 12px; border-radius: var(--r-ctl); background: var(--well); }
 .cl-page { display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; font-size: var(--fs-help); color: var(--ink2); }
 .cl-page .tlink { display: inline-flex; align-items: center; min-height: 44px; font-weight: 700; }
+
+/* "Put a new cover on it" (features/post/live-cover.view.js): one line for a live post under "Your posts", then the question with the picture that would go. */
+.live { display: grid; gap: 6px; margin: 0 0 14px; }
+.live-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; font-size: var(--fs-body); }
+.live-line .btn, .live-ask .acts .btn { min-height: 44px; }
+.live-note { font-size: var(--fs-help); color: var(--ink2); }
+.live-ask { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 16px; }
+.live-ask > div { flex: 1 1 220px; display: grid; gap: 6px; justify-items: start; min-width: 0; }
+.live-pic { width: auto; max-width: 132px; max-height: 210px; border: 5px solid #fff; box-shadow: var(--sh); background: var(--well); }
+.live-ask .tlink { min-height: 44px; font-weight: 700; }
