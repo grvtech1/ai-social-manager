@@ -18,6 +18,9 @@ const wordsIn = (text) => clean(text).split(' ').filter(Boolean);
 
 export const captionLineEdits = (pkg) => pkg.editSettings?.captions?.lines ?? [];
 
+/** Could his caption words not be placed in this render? Only a voice joined sentence by sentence knows where each one is said. */
+export const captionsUnplaced = (pkg, timing) => captionLineEdits(pkg).length > 0 && !pkg.editSettings.captions.cues && timing?.sentenceTiming !== 'heard';
+
 /** Whether the sentence an entry was made for is still in the plan under its own id. */
 const atHome = (edit, plan) => plan.some((l) => l.id === edit.lineId && keyOf(l.text) === keyOf(edit.was));
 
@@ -31,6 +34,13 @@ export const editFor = (edits, line, plan) => edits.find((e) => keyOf(e.was) ===
 const NOWHERE = Object.freeze([Object.freeze({ takeId: '', in: 0, out: 0 })]);
 const planMarker = (plan, wordsByTake) => (text, lineId) => markUnsaid([{ id: lineId, text }], { told: plan.lines, wordCuts: plan.wordCuts, wordsByTake, segments: NOWHERE })[0].unsaid ?? [];
 const shownText = (text, unsaid) => saidTexts(text, unsaid).join(' ');
+
+/** Which words of his own text leave the screen with the cuts (unsaidOf(text)): never one he added himself, unless he only wrote a word that is cut now another way. */
+function unsaidIn(edit, unsaidOf) {
+  const gone = new Set(unsaidOf(edit.from).map((u) => keyOf(u.word)));
+  const added = diffWords(edit.from, edit.text).filter((d) => d.op !== 'removed').map((d) => d.op === 'added');
+  return unsaidOf(edit.text).filter((u) => !added[u.at] || gone.has(keyOf(u.word)));
+}
 
 /** Is the caption he typed still right? Not when a word he replaced is cut now, or a word that was cut is said again. */
 function needsCheck(edit, line, unsaidOf) {
@@ -62,14 +72,14 @@ export function captionLinesFor(pkg, wordsByTake = {}) {
     const hide = edit.hide ? { hide: true } : {};
     if (!edit.text) return { id: line.id, text: said, said, ...hide };
     const mark = diffWords(edit.from, edit.text).filter((d) => d.op === 'added').map((d) => d.text).join(' ');
-    return { id: line.id, text: shownText(edit.text, unsaidOf(edit.text, line.id)), said, mark, ...hide, ...(needsCheck(edit, line, unsaidOf) ? { check: true } : {}) };
+    return { id: line.id, text: shownText(edit.text, unsaidIn(edit, (text) => unsaidOf(text, line.id))), said, mark, ...hide, ...(needsCheck(edit, line, unsaidOf) ? { check: true } : {}) };
   });
   const unused = edits.filter((e) => !plan.lines.some((l) => editFor([e], l, plan.lines)));
   return { lines, ...(unused.length ? { unused: unused.map((e) => ({ lineId: e.lineId, text: e.text ?? '' })) } : {}) };
 }
 
 /**
- * caption.line: { lineId, text } sets what the sentence shows (null, or the script's own words: back to the voice's caption);
+ * caption.line: { lineId, text } sets what the sentence shows (null: back to the voice's caption);
  * { lineId, hide } takes its caption off the screen, or puts it back. takeWords: the saved words of the sentence's take.
  */
 export function applyCaptionLine(pkg, { lineId, text, hide }, { takeWords = [] } = {}) {
@@ -85,10 +95,10 @@ export function applyCaptionLine(pkg, { lineId, text, hide }, { takeWords = [] }
   const from = shownText(line.text, planMarker(plan, { [line.takeId]: takeWords })(line.text, line.id));
   const typed = text === undefined ? null : clean(text ?? '');
   if (text != null && !typed) throw invalid('Type what the caption shall say.', 'To show no caption for this sentence, press Hide caption.');
-  const words = typed === null ? { ...(old?.text ? { from: old.from, text: old.text } : {}) } : typed && typed !== from ? { from, text: typed } : {};
+  const words = typed === null ? { ...(old?.text ? { from: old.from, text: old.text } : {}) } : typed ? { from, text: typed } : {};
   const hidden = hide === undefined ? Boolean(old?.hide) : hide;
   const next = { lineId, was: line.text, ...words, ...(hidden ? { hide: true } : {}) };
-  const others = edits.filter((e) => e !== old);
+  const others = edits.filter((e) => e !== old && e !== orphan); // the words it had before its script changed make room
   return withLines(pkg, next.text || next.hide ? [...others, next] : others);
 }
 
@@ -109,8 +119,9 @@ export function withCaptions(lines, pkg, mark) {
   return lines.map((line) => {
     const text = line.text ?? plan.find((l) => l.id === line.id)?.text;
     const edit = line.caption || !text ? null : editFor(edits, { id: line.id, text }, plan);
-    if (!edit) return line;
-    if (edit.hide) return { ...line, caption: { hide: true } };
-    return { ...line, caption: { text: edit.text, unsaid: mark([{ ...line, text: edit.text, unsaid: undefined }])[0].unsaid ?? [] } };
+    if (edit?.hide) return { ...line, caption: { hide: true } };
+    if (!edit?.text) return line;
+    const unsaidOf = (words) => mark([{ ...line, text: words, unsaid: undefined }])[0].unsaid ?? [];
+    return { ...line, caption: { text: edit.text, unsaid: unsaidIn(edit, unsaidOf) } };
   });
 }

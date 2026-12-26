@@ -8,7 +8,7 @@ import path from 'node:path';
 import { paths } from '../src/config.js';
 import { newId, parseJson } from '../src/core/util.js';
 import { applyEditorCommand } from '../src/content/edit-project.js';
-import { captionLinesFor } from '../src/content/caption-lines.js';
+import { captionLinesFor, captionsUnplaced } from '../src/content/caption-lines.js';
 import { joinedCaptionWords, markedLines, withMarkedLines } from '../src/content/caption-words.js';
 import { withChanged } from '../src/edit/captions.js';
 import { commandEditorDraft, getEditorDraft } from '../src/content/edit-drafts.js';
@@ -89,6 +89,26 @@ test('a fix stays when words around it are cut, and the cut words leave it', asy
   assert.deepEqual([shown.text, shown.mark, shown.check], ['Claude ne police ko 1 tip bhej di.', '1', undefined]);
 });
 
+test('a word he cut from the voice and types himself stays on screen, also when another word is cut later', async () => {
+  const f = fixture();
+  const line = f.lineOf('Claude ne');
+  const cut = (word) => f.send({ type: 'words.cut', takeId: f.takeA, ranges: [{ firstWord: at(word), lastWord: at(word) }], cut: true });
+  cut('fake');
+  f.send({ type: 'caption.line', lineId: line.id, text: 'Claude ne police ko ek fake tip bhej di.' });
+  assert.deepEqual([f.screen().lines[0].text, f.screen().lines[0].mark], ['Claude ne police ko ek fake tip bhej di.', 'fake']);
+  assert.ok(caption((await joined(f)).out).startsWith('Claude ne police ko ek fake tip bhej di.'));
+  cut('ko');
+  assert.equal(f.screen().lines[0].text, 'Claude ne police ek fake tip bhej di.');
+  assert.ok(caption((await joined(f)).out).startsWith('Claude ne police ek fake tip bhej di.'));
+});
+
+test('a word he only wrote another way leaves the screen when it is cut, and he is asked to check', () => {
+  const f = fixture();
+  f.send({ type: 'caption.line', lineId: f.lineOf('Claude ne').id, text: 'Claude ne police ko ek FAKE, tip bhej di.' });
+  f.send({ type: 'words.cut', takeId: f.takeA, ranges: [{ firstWord: at('fake'), lastWord: at('fake') }], cut: true });
+  assert.deepEqual([f.screen().lines[0].text, f.screen().lines[0].check], ['Claude ne police ko ek tip bhej di.', true]);
+});
+
 test('when the word he replaced is cut, the screen asks him to check the caption; put back, it does not', () => {
   const f = fixture();
   const line = f.lineOf('Claude ne');
@@ -147,9 +167,13 @@ test('his words come back when a hidden caption is shown again; put back takes t
   assert.equal(f.screen().lines[0].mark, undefined);
 });
 
-test('typing what the caption says already changes nothing', () => {
+test('the words of the script typed by him are his words: a video that shows what he was heard saying needs them kept', async () => {
   const f = fixture();
-  assert.equal(f.send({ type: 'caption.line', lineId: f.lineOf('Claude ne').id, text: `  ${LINES[0]} ` }).editSettings, undefined);
+  f.send({ type: 'caption.line', lineId: f.lineOf('Claude ne').id, text: `  ${LINES[0]} ` });
+  assert.deepEqual(f.pkg().editSettings.captions.lines.map((l) => l.text), [LINES[0]]);
+  const { out } = await joined(f);
+  const heard = [{ text: 'cloud', start: out.onScreen[0].changed[0].start + 0.1, end: out.onScreen[0].changed[0].start + 0.3 }];
+  assert.ok(textOf(withChanged(heard, out.onScreen[0].changed)).startsWith('Claude ne'));
 });
 
 test('two sentences with the same words are changed one at a time', () => {
@@ -172,6 +196,21 @@ test('a sentence whose script changed does not get the old fix, and the screen i
   assert.deepEqual(told.unused, [{ lineId: line.id, text: 'My own words' }]);
   const after = applyEditorCommand({ package: rewritten }, { type: 'caption.line', lineId: line.id, text: null }).project.package;
   assert.equal(captionLinesFor(after).unused, undefined, 'one press puts it away');
+  const send = (p, command) => applyEditorCommand({ package: p }, { type: 'caption.line', lineId: line.id, ...command }).project.package;
+  const again = send(rewritten, { text: 'Newer words' });
+  assert.deepEqual([captionLinesFor(again).lines.find((l) => l.id === line.id).text, captionLinesFor(again).unused], ['Newer words', undefined], 'new words for the sentence take the place of the old ones');
+  assert.equal(captionLinesFor(send(again, { text: null })).lines.find((l) => l.id === line.id).text, 'A whole new sentence here', 'put back is about the words that stand there');
+});
+
+test('the render says his captions could not be placed only when that is so, not when the changed sentence is left out', () => {
+  const project = baseProject();
+  const { id } = project.package.takePlan.lines.find((l) => l.status === 'kept');
+  const { package: pkg } = applyEditorCommand(project, { type: 'caption.line', lineId: id, text: 'My own words' }).project;
+  assert.equal(captionsUnplaced(pkg, { sentenceTiming: 'heard', onScreen: null }), false, 'joined sentence by sentence: the sentence is simply not in the video');
+  assert.equal(captionsUnplaced(pkg, { sentenceTiming: 'pauses' }), true);
+  assert.equal(captionsUnplaced(pkg, undefined), true);
+  assert.equal(captionsUnplaced(project.package, undefined), false, 'nothing was changed');
+  assert.equal(captionsUnplaced({ editSettings: { captions: { lines: [{}], cues: [{}] } } }, undefined), false, 'a list made by hand is shown instead');
 });
 
 test('refused: an unknown sentence, empty words, and a video with a caption list made by hand', () => {

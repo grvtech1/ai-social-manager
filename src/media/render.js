@@ -24,7 +24,7 @@ import { BEAT_FPS, beatBottom, beatFrames, depthTitle, placeBeats, sceneBeats, s
 import { faceExtentForCue, silhouette } from './silhouette.js';
 import { withEditSettings, editedCaptionCues } from './edit-settings.js';
 import { projectedCaptionPackage } from '../content/caption-anchor-context.js';
-import { captionLineEdits } from '../content/caption-lines.js';
+import { captionsUnplaced } from '../content/caption-lines.js';
 import { withChanged } from '../edit/captions.js';
 import { hitSound, audioMixGraph, bedGain, LIMITER, placeSounds, VOICE_STEREO, voiceLift } from './audio-mix.js';
 import { shotPlay, shotSoundKey, stemSounds, storedFingerprint } from './shot-stem.js';
@@ -1893,7 +1893,7 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
       if (sw) return at(wordTimedCues(chunks, sw, sc.end));
       return at(audio.words?.[i]?.length ? wordTimedCues(chunks, audio.words[i], sc.end) : timeChunks(chunks, sc.start, sc.speech));
     });
-    const overrideIssues = captionLineEdits(pkg).length && !onScreen && !pkg.editSettings.captions.cues ? [{ text: 'Your own caption words', reason: 'the captions you changed could not be placed on this video, so it shows the words of the script', severity: 'warn' }] : [];
+    const overrideIssues = captionsUnplaced(pkg, audio.timing) ? [{ text: 'Your own caption words', reason: 'the captions you changed could not be placed on this video, so it shows the words of the script', severity: 'warn' }] : [];
     const projected = projectedCaptionPackage(pkg, presenterAsset, total, { log, preview: preview || isRange }); // hand-made captions on the clip rendered; a caption it cannot place stops an export
     overrideIssues.push(...projected.issues);
     cues = editedCaptionCues(cues,projected.pkg,total,overrideIssues).map((cue) => {
