@@ -4,6 +4,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { drawFootage, footageState, planOn } from '../src/media/footage-effects.js';
 import { withoutHim } from '../src/media/footage-render.js';
+import { fileURLToPath } from 'node:url';
+import { himFor } from '../src/media/cutout/him.js';
 import { settingsSchema } from '../src/core/settings.js';
 import { ON_PAGE, WORDS, anchor, clip } from './footage-fx-helpers.js';
 
@@ -39,6 +41,14 @@ test('switched off a page on the wall leaves the page card of its point as it wa
 });
 
 const STACK = () => planOn({ words: WORDS, effects: [effect('fx1', 'zoom', 10, { sound: true }), effect('fx2', 'wallword', 12, { word: 'GO' })], clip: clip({ presenter: true, zooms: [], splits: [], cuts: [] }), shape: SHAPE, cutOut: true }).parts[0];
+
+test('the wall is that of the recording of the effect behind him, not of another one that shares its part', async () => {
+  const on = (id, takeId) => ({ id, anchor: { takeId } });
+  const here = fileURLToPath(import.meta.url); // any file that is there
+  const db = { get: (_sql, id) => ({ id, path: here, sha256: id }) };
+  const him = himFor({ db, contentId: 'vid', effects: [on('fx1', 'take_a'), on('fx2', 'take_b')], ownRoom: true, find: async ({ hash }) => ({ failed: hash }) });
+  assert.deepEqual(await him({ part: { id: 'fx1+fx2', behindId: 'fx2', inputs: { him: {} } }, first: 0, count: 1 }), { failed: 'take_b' });
+});
 
 test('he cannot be cut out: the part is drawn without what goes behind him, and only that effect says why', async () => {
   const part = STACK();

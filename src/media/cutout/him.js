@@ -29,7 +29,8 @@ export function himFor({ db, contentId, effects, presenter, encode, zooms, ownRo
   };
   return async ({ part, first, count, signal }) => {
     if (!ownRoom) return { failed: NOT_HIS_ROOM };
-    const { takeId } = effects.find((e) => part.id.split('+').includes(e.id)).anchor;
+    const ids = part.behindId ? [part.behindId] : part.id.split('+'); // the effect behind him, not a zoom that shares the part
+    const { takeId } = effects.find((e) => ids.includes(e.id)).anchor;
     const take = db.get("SELECT id, path, sha256 FROM assets WHERE id = ? AND content_id = ? AND kind = 'take_video'", takeId, contentId);
     if (!take || !fs.existsSync(take.path)) return { failed: NO_TAKE };
     const wall = walls.get(take.id) ?? await wallFor(take, signal);
