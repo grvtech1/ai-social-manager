@@ -200,13 +200,6 @@ function byItsPlace(line, prev, next, words, marked) {
 }
 
 /**
- * The plan: { lines: [{ id, sceneId, text, status: 'kept' | 'missing' | 'dropped', take?, start?, end?, coverage?, why, check? }],
- * leftOut: [{ lineId, take, start, end, why }], pieces: [{ take, start, end, lineIds, cutouts: [{ start, end, text, why }] }] }.
- * lines: scriptLines(pkg); takes: [{ id, words: [{ t, s, e }] (tokens, in time order), exclude?: [{ from, to }] }];
- * drop: ids of lines he left out although a take holds them — never chosen ('dropped', with where its best telling
- * is, to play it), so a piece around one is cut in two and its words are never joined.
- */
-/**
  * The tellings of a line pinned to a place, with the one at that place: the search stops at the first 4 places its words
  * are said, and a small word said alone ("और" after a pause) has more. None inside the pin: its words alone are searched.
  */
@@ -219,6 +212,13 @@ function atItsPlace(found, line, take, pin) {
   return [...found, ...there.map((t) => ({ ...t, i0: moved(t.i0), i1: moved(t.i1), pairs: t.pairs.map(([l, w]) => [l, moved(w)]), inserted: t.inserted.map(moved), misheard: t.misheard.map(moved) }))];
 }
 
+/**
+ * The plan: { lines: [{ id, sceneId, text, status: 'kept' | 'missing' | 'dropped', take?, start?, end?, coverage?, why, check? }],
+ * leftOut: [{ lineId, take, start, end, why }], pieces: [{ take, start, end, lineIds, cutouts: [{ start, end, text, why }] }] }.
+ * lines: scriptLines(pkg); takes: [{ id, words: [{ t, s, e }] (tokens, in time order), exclude?: [{ from, to }] }];
+ * drop: ids of lines he left out although a take holds them — never chosen ('dropped', with where its best telling
+ * is, to play it), so a piece around one is cut in two and its words are never joined.
+ */
 export function chooseStory(lines, takes, { drop = new Set(), leave = new Set(), choices = [] } = {}) {
   const wordsOf = new Map(takes.map((t) => [t.id, t.words]));
   const excluded = (take, s, e) => (take.exclude ?? []).some((x) => s < x.to && e > x.from);
