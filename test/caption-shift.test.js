@@ -142,7 +142,7 @@ test('beside the caption: Earlier and Later, and under it how far it stands; the
   const plain = String(onScreenView(row));
   assert.match(plain, /data-cs="earlier"[^>]*>Earlier</);
   assert.match(plain, /data-cs="later"[^>]*>Later</);
-  assert.match(plain, /Shows as it is spoken\. Your voice stays as it is\./);
+  assert.match(plain, /Shows as it is spoken\.<span class="cap-voice"> Your voice stays as it is\.<\/span>/);
   assert.match(String(onScreenView({ ...row, shift: -2 })), /Shows 0\.2 s earlier\./);
   assert.match(String(onScreenView({ ...row, shift: 5 })), /Shows 0\.5 s later\./);
   assert.match(String(onScreenView({ ...row, shift: 5 })), /data-cs="later"[^>]*aria-disabled="true"/);

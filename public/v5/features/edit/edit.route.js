@@ -21,7 +21,7 @@ import { FIRST } from '../../strings/en.first.js';
 import { createWriteGuard, lostReply } from '../../core/write-guard.js';
 import { createQueue, editPresses, pressWatch } from './edit.queue.js';
 import { createLoose } from './loose.route.js';
-import { keepPlace } from './doc.place.js';
+import { redraw } from './doc.redraw.js';
 import { entryOf, addPending, dropPending, hasPending, replay } from './pending.model.js';
 import { diffDocView, applyOps } from './doc.patch.js';
 import { createQuestions } from './edit.questions.js';
@@ -115,11 +115,11 @@ export async function mount(view, route) {
     }
     return { line: ui.sel.line };
   };
-  const into = (sel, markup) => {
+  const into = (sel, markup, put = (slot, text) => { slot.innerHTML = text; }) => {
     const slot = $(sel);
     if (!slot) return;
     const key = slot.contains(document.activeElement) ? focusKey(document.activeElement) : null;
-    slot.innerHTML = String(markup);
+    put(slot, String(markup));
     if (key) focusTarget(slot, key)?.focus({ preventScroll: true }); // a level button gone off at its limit: its row's other button
   };
   // The top row (with the status chip's persistent nodes) is drawn once; after that only the chip's nodes that differ are written.
@@ -170,7 +170,7 @@ export async function mount(view, route) {
     const patched = ops && applyOps(slot, ops);
     if (patched) { if (docDrawn.rev !== s.draft.rev) lineActions.draw(); } // the sentence tools keep their own history and lock: the draft moved on
     else {
-      cs.typing(() => keepPlace(slot, { from: docDrawn?.args.doc ?? doc, to: doc, draw: () => into('#e-doc', docView(doc, args)) }));
+      cs.typing(() => into('#e-doc', docView(doc, args), (el, markup) => redraw(el, markup, { from: docDrawn?.args.doc ?? doc, to: doc })));
       const k = ui.dockOpen ? dockLine(doc, args.selected) : null;
       if (k !== null) lineActions.focusLine(doc.lines[k].id); // the sentence tools are the chosen sentence's
       lineActions.draw(); // the slot is new

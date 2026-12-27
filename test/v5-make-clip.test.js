@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { fromMake, mediaPath } from '../public/v5/features/make/make.data.js';
 import { detailView } from '../public/v5/features/make/detail.view.js';
+import { headView, orView } from '../public/v5/features/make/make.view.js';
 import { nextState, APPLY_LOOKS } from '../public/v5/features/make/next.model.js';
 import { optionTiles } from '../public/v5/features/make/shot.model.js';
 import { heavyNotMade, shotCards } from '../public/v5/features/make/board.model.js';
@@ -206,6 +207,16 @@ test('Make the rest starts no AI clip while one is queued or making (one run at 
     const state = onlyLooks({ 1: 'clip', 2: 'clip', 3: 'screen' }, { [onlyLooks({}).lines[1].lineId]: { state: active } });
     assert.deepEqual(heavyNotMade(state).map((c) => c.lineId), idsOf(state, 3), active);
   }
+});
+
+test('Make the rest says before the press that an AI clip goes to Kaggle and uses his free hours; without a clip it says nothing', () => {
+  const said = /Shot 2 is an AI clip: it is made on Kaggle and uses your free hours there\./;
+  const made = (looks) => { const s = onlyLooks(looks, { [onlyLooks({}).lines[0].lineId]: { state: 'ready' } }); return String(headView(s)); };
+  assert.match(made({ 0: 'screen', 1: 'clip', 3: 'screen' }), /data-act="rest"/);
+  assert.match(textOf(made({ 0: 'screen', 1: 'clip', 3: 'screen' })), said);
+  assert.doesNotMatch(made({ 0: 'screen', 1: 'screen', 3: 'screen' }), /Kaggle/);
+  const none = make((m) => { m.lines.forEach((l, i) => { l.look = i === 1 ? 'clip' : null; }); m.availability.clip = { available: true, reason: 'Ready.', fix: '', waits: 'none' }; m.shots = []; return m; });
+  if (String(orView(none))) assert.match(textOf(orView(none)), said, 'the small button while nothing is made says it too');
 });
 
 function restScreen(state, remake) {

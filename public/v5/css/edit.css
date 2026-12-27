@@ -141,6 +141,7 @@
 .tx .ln { border-radius: var(--r-ctl); padding: 0 6px; margin: 0 -6px; }
 /* a long transcript: rows outside the screen are not laid out or painted until they come near (still found by Find, focusable and reachable by Tab); 62px is about two lines, remembered per row once seen. The clip margin keeps the larger tap areas of the time and look buttons (.ts::after, .tag::after) inside the row. */
 .tx .ln { content-visibility: auto; contain-intrinsic-size: auto 62px; overflow-clip-margin: 10px; }
+.tx .ln.whole { content-visibility: visible; } /* for a moment, when it is drawn anew above the sentence he is at (doc.redraw.js) */
 .tx .ln + .ln, .tx .edock + .ln, .tx .esel + .ln { margin-top: 8px; }
 .tx .ln.focus { background: var(--warn-soft); }
 .tx .ts { position: relative; font-family: Mono, monospace; font-size: var(--fs-min); color: var(--faint); margin-right: 8px; vertical-align: 2px; min-width: 30px; display: inline-block; text-align: left; }

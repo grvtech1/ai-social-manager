@@ -26,7 +26,7 @@ export function onScreenView(row, { hand = false, locked = false } = {}) {
   return html`<div class="capline"><label class="sh" for="e-cap-text">${CS.onScreen}</label>
 <textarea id="e-cap-text" rows="1" maxlength="400" spellcheck="false" aria-label="${CS.onScreenField}" aria-describedby="e-cap-help" data-cap-row="${row.id}">${row.text}</textarea>
 <div class="cap-acts"><button type="button" class="btn sm k" id="e-cap-save" data-cs="save"${row.check ? '' : html` hidden`}>${row.check ? CS.keep : CS.save}</button>${back}<button type="button" class="btn sm" id="e-cap-hide" data-cs="hide">${CS.hide}</button>${move}</div>
-<p class="cap-help${row.check ? ' warn' : ''}" id="e-cap-help">${row.check ? CS.checkWhy : `${fmt(CS.shows, { how: shiftWords(shift) })} ${CS.voiceStays}`}</p></div>`;
+<p class="cap-help${row.check ? ' warn' : ''}" id="e-cap-help">${row.check ? CS.checkWhy : html`${fmt(CS.shows, { how: shiftWords(shift) })}<span class="cap-voice"> ${CS.voiceStays}</span>`}</p></div>`;
 }
 
 /** The line of the Captions slip under the player: "Bold yellow, auto place". */

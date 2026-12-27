@@ -15,6 +15,8 @@ const chosen = '(() => document.querySelector("#ai-model")?.value)()';
 test('the newer free model: said, pressed, marked as not saved; nothing is written', { skip }, async (t) => {
   const { page, shot } = await startKit(t);
   await intercept(page, '*/api/ai/models*', () => okJson(LIST));
+  // the second width leaves the page with the change still marked: Chrome asks before it goes, and this test says yes
+  page.on('Page.javascriptDialogOpening', () => { page.send('Page.handleJavaScriptDialog', { accept: true }).catch(() => {}); });
   for (const width of [1440, 390]) {
     await page.size(width);
     await page.go('#/settings/ai', '!!document.querySelector(\'[data-ai="choice"]\')');

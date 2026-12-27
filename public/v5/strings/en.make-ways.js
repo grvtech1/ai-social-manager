@@ -28,6 +28,7 @@ export const WAYS = Object.freeze({
     recordVoice: 'Record your voice',
   }),
   goShot: 'Go to shot {n}',
+  restClip: 'Shot {n} is an AI clip: it is made on Kaggle and uses your free hours there.', // under Make the rest, when it would start one
   own: 'Your own voice, from your recording',
   ownShort: 'Your voice',
   clipVoice: 'The voice in your clip',

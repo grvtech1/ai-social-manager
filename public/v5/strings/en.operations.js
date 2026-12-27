@@ -15,7 +15,7 @@ export const operations = Object.freeze({
   updated: Object.freeze({ text: 'Updated {ago}', now: 'just now', min: '{n} min ago', hours: '{n} h ago', again: 'Look again' }),
   /** The three sheets of the page. */
   sheets: Object.freeze({ now: 'What the app is doing', start: 'Things you can start by hand', look: 'Look it up' }),
-  startSub: 'Every button here asks before it changes something.',
+  startSub: 'Every button here asks first. Only reading in your links saves at once.',
   unknown: 'Not known',
   notReported: 'Not reported',
   none: 'None',
@@ -247,7 +247,7 @@ export const operations = Object.freeze({
     level: Object.freeze({ error: 'Error', warn: 'Warning', info: 'Note' }),
   }),
   backups: Object.freeze({
-    does: 'Copies your settings, scripts and recordings into one file on this laptop.',
+    does: 'Copies your settings and scripts into one file on this laptop. Your recordings go into it too, or into your backup folder when you have chosen one.',
     sub: 'Videos made by the app are not in it: they can be made again. Keys and sign-ins are not in it either, so add them again after a restore on another PC.',
     newest: 'Newest: {when}. {n} on this laptop.',
     newestOne: 'Newest: {when}. 1 on this laptop.',

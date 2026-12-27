@@ -257,8 +257,7 @@ describe('v5 Edit: instant and smooth, in the browser', { skip }, () => {
     await openEdit(ids.long2);
     for (const i of await evalJs('[...document.querySelectorAll(".ln:not(.retake):not(.dropped)")].slice(0, 6).map((l) => Number(l.querySelector("button.w:not(.cut)").dataset.w))')) await click(`[data-w="${i}"]`);
     await wait('document.querySelector(".saved").innerText.includes("Saved in your draft")');
-    // (a row drawn again brings its old height along as a style: doc.place.js; that is not what the text shows)
-    const read = () => evalJs('document.querySelector(".tx").innerHTML.replace(/ style="[^"]*"/g, "").replace(/\\s+/g, " ")');
+    const read = () => evalJs('document.querySelector(".tx").innerHTML.replace(/\\s+/g, " ")');
     const patched = await read();
     await click('[data-tab="cuts"]');
     await click('[data-tab="all"]');
