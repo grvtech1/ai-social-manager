@@ -75,6 +75,7 @@ test('UI3 step 5a: Videos, Home "Later", Results and Settings', { skip, timeout:
         assert.ok(await inView(page, '#res-next-title'), 'the answer is on the first screen');
         assert.ok(await count(page, '.res-kind') >= 2);
         await shot(`step5a-results-${width}`);
+        await page.evalJs('document.querySelectorAll(".res-fold").forEach((d) => { d.open = true; })'); // the later parts are folded now
         const pick = (n) => `.res-video:nth-child(${n}) [data-pick]`;
         await click(page, pick(1));
         assert.ok((await textOf(page, '#res-pick-bar')).includes(A.one));
@@ -99,10 +100,9 @@ test('UI3 step 5a: Videos, Home "Later", Results and Settings', { skip, timeout:
       const changed = await rewrite(page, '*/api/analytics/summary*', (s) => ({ ...s, posts: twoKinds(s).posts.slice(0, 6), byTopic: [], byOpening: [] }));
       try {
         await page.go('#/results', 'document.querySelector("[data-lead]") !== null');
-        // Polish round (27 Dec): when neither a best video nor a next step can be named, one sheet says it once.
+        // Polish round (27 Dec): the first sheet says why no best video is named; what to make next keeps its own words beside it.
         assert.equal(await textOf(page, '[data-lead]'), STRINGS.results.top.noName);
-        assert.ok((await textOf(page, '.res-best-none p')).length > 10, 'what is missing is said');
-        assert.equal(await count(page, '.res-kind, .res-next'), 0, 'no invented lead');
+        assert.equal(await textOf(page, '#res-next-title'), N.few);
         await shot(`step5a-results-few-${width}`);
       } finally { await changed.off(); }
     });
