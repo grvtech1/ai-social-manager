@@ -10,6 +10,7 @@ import { visualSchema } from '../content/package-schema.js';
 import { addVersion, createContentItem, currentVersion, getItem } from '../content/store.js';
 import { enqueue } from '../jobs/queue.js';
 import { holdForPlan } from '../content/presenter-actions.js';
+import { withJoinedClip } from '../content/editor-source.js';
 import { assertNotFinished } from '../content/finished-reel.js';
 import { CHANGE_IN_EDIT, isRecordingOrigin } from '../content/recording-origin.js';
 import { conflict, invalid, MissingRequirementError } from '../core/errors.js';
@@ -110,7 +111,7 @@ export function withRewrittenScene(pkg, idx, data) {
 /** A rewrite's result: the new version, then the render. */
 export function applySceneRewrite(db, contentId, next, { createdBy, note }) {
   assertNotFinished(db, contentId);
-  const v = addVersion(db, contentId, next, { createdBy, note, actor: 'owner' });
+  const v = addVersion(db, contentId, withJoinedClip(db, currentVersion(db, contentId), next), { createdBy, note, actor: 'owner' });
   // The saved package, not `next`: saving is where an old approval ends.
   if (!holdForPlan(db, contentId, currentVersion(db, contentId).package)) enqueue(db, { type: 'content.render', payload: { contentId, chain: true }, idempotencyKey: `render:${v.id}`, maxAttempts: 2 });
   return v;

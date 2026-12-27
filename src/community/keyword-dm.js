@@ -9,6 +9,7 @@ import { classifyComment } from './classify.js';
 import { AppError, invalid, notFound, MissingRequirementError } from '../core/errors.js';
 import { newId, nowIso, parseJson, truncate } from '../core/util.js';
 import { currentVersion, addVersion, getItem } from '../content/store.js';
+import { withJoinedClip } from '../content/editor-source.js';
 import { finishedReelOf } from '../content/finished-reel.js';
 
 const COMMENT_SCOPE = 'instagram_business_manage_comments';
@@ -257,7 +258,13 @@ export function captionLine(db, kdm, item, contentId) {
               instagram: { ...ver.package.platforms.instagram, caption: newCaption },
             },
           };
-          addVersion(db, contentId, newPkg, { createdBy: 'auto-dm', note: 'Added Comment → DM caption CTA' });
+          try {
+            addVersion(db, contentId, withJoinedClip(db, ver, newPkg), { createdBy: 'auto-dm', note: 'Added Comment → DM caption CTA' });
+          } catch (err) {
+            if (err.status !== 409) throw err;
+            // The rule is saved either way: only the caption waits, so that no version is made from the clip before his cuts.
+            captionNote = 'Caption unchanged: your cuts from Edit are not joined yet. Add the line when that is done.';
+          }
         }
       }
     }
