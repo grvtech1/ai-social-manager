@@ -23,29 +23,31 @@ function selectorOf(el) {
  */
 export function mountAi({ view, doc, request, store, aiPause, listen, isAlive, phone, onPhone, onStaged, saving, reload = () => doc.defaultView?.location?.reload?.() }) {
   const ctl = createAiController({ request, store, aiPause, phone, onPhone, onStaged, saving });
-  const slot = () => view.querySelector('[data-slot="ai"]');
+  // Two slots: the answer with the choice, and inside "More options" the switches with the free AIs.
+  const SLOTS = [['main', '[data-slot="ai"]'], ['more', '[data-slot="ai-more"]']];
+  const slot = () => view.querySelector(SLOTS[0][1]);
+  const boxes = () => SLOTS.map(([part, selector]) => [part, view.querySelector(selector)]).filter(([, box]) => box);
+  const holds = (el) => boxes().some(([, box]) => box.contains(el));
+  const findIn = (selector) => boxes().map(([, box]) => box.querySelector(selector)).find(Boolean) ?? null;
 
   function paint() {
-    const box = slot();
-    if (!box || !isAlive()) return;
+    if (!slot() || !isAlive()) return;
     const active = doc.activeElement;
-    const keep = active && box.contains(active) ? selectorOf(active) : null; // a control of this part has focus: it gets it back
-    box.innerHTML = String(aiView(ctl.view(), { phone: phone() }));
-    if (keep) (box.querySelector(keep) ?? box.querySelector('[data-ai="model"]'))?.focus?.();
+    const keep = active && holds(active) ? selectorOf(active) : null; // a control of this part has focus: it gets it back
+    for (const [part, box] of boxes()) box.innerHTML = String(aiView(ctl.view(), { phone: phone(), part }));
+    if (keep) (findIn(keep) ?? findIn('[data-ai="model"]'))?.focus?.();
   }
   const stopListening = ctl.subscribe(paint);
 
   listen('change', (ev) => {
     const el = ev.target?.closest?.('[data-ai]');
-    const box = slot();
-    if (!el || !box || !box.contains(el) || !isAlive()) return;
+    if (!el || !holds(el) || !isAlive()) return;
     if (el.dataset.ai === 'choice') ctl.pick(el.value);
     else if (el.dataset.ai === 'model') ctl.pickModel(el.value);
   });
   listen('click', (ev) => {
     const el = ev.target?.closest?.('[data-ai]');
-    const box = slot();
-    if (!el || !box || !box.contains(el) || !isAlive()) return;
+    if (!el || !holds(el) || !isAlive()) return;
     if (el.dataset.ai === 'refresh') ctl.refresh();
     else if (el.dataset.ai === 'newer') ctl.pickModel(ctl.view().chooser.model?.newer);
     else if (el.dataset.ai === 'flip') ctl.flip(el.dataset.id);
@@ -55,6 +57,14 @@ export function mountAi({ view, doc, request, store, aiPause, listen, isAlive, p
   return {
     show() { if (slot()) ctl.load(); },
     redraw: paint,
+    /** A link or the search named one of the switches: its fold opens and it has the focus. Nothing is switched. */
+    reveal(id) {
+      const fold = view.querySelector('#ai-more');
+      if (fold) fold.open = true;
+      const el = view.querySelector(`#ai-sw-${Object.hasOwn(SWITCHES, id) ? id : 'none'}`) ?? view.querySelector('#set-g-ai');
+      el?.scrollIntoView?.({ block: 'center' });
+      el?.focus?.({ preventScroll: true });
+    },
     switching: () => ctl.switching(),
     cancelPick: () => ctl.cancelPick(),
     destroy() { stopListening(); ctl.destroy(); },

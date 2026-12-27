@@ -34,9 +34,9 @@ function clipsView(choices, picked, off) {
 const question = (q, busy) => askView({ name: 'ms-ask', attr: 'startask', title: q.title, lines: q.lines, keep: S.keep, confirm: q.yes, working: S.working, busy });
 
 /** What stopped, first thing in the panel: the step, why, what it means, and the one way on. "Start again" has no button here: it is the panel's own, below. */
-function stoppedView(stop, id) {
+function stoppedView(stop, id, quiet) {
   if (!stop) return '';
-  const button = { words: html`<button type="button" class="btn y" data-start="words">${S.stopped.words}</button>`, plan: planLink(id, 'btn y'), check: checkLink(id, 'btn y'), again: '' }[stop.go];
+  const button = { words: html`<button type="button" class="btn${quiet ? '' : ' y'}" data-start="words">${S.stopped.words}</button>`, plan: planLink(id, 'btn y'), check: checkLink(id, 'btn y'), again: '' }[stop.go];
   const jobs = stop.log ? html` <a class="tlink" href="#/settings/operations?field=jobs">${S.stopped.jobs}</a>` : '';
   return html`<div class="ms-stopped"><h4>${stop.title}</h4><p>${stop.why}${jobs}</p><p>${linked(stop.means)}</p>${button}</div>`;
 }
@@ -58,7 +58,7 @@ function voiceView(ui, state) {
   const clips = clipChoices(ui.data.options);
   const go = ui.ask.asking ? question(voiceQuestion(ui.ask.asking.voice, ui.data.options, ui.data.detail, ui.ask.asking.clips), ui.ask.busy)
     : html`<button type="button" class="btn${stop && stop.go !== 'again' ? '' : ' y'}" data-start="ask"${offAttr(false, held || !voice || shut !== '')}${shut ? html` aria-describedby="ms-shut"` : ''}>${steps ? V.again : V.go}</button>${shut ? html`<p class="ms-line warn" id="ms-shut">${shut}</p>` : ''}`;
-  return html`${stoppedView(stop, state.id)}<p class="ms-line">${V.lead}</p>${ui.data.options?.humanOnly === true ? html`<p class="ms-line warn">${linked(fmt(V.humanOnly, { rules: SETTINGS.groups.rules }))}</p>` : ''}
+  return html`${stoppedView(stop, state.id, ui.quiet)}<p class="ms-line">${V.lead}</p>${ui.data.options?.humanOnly === true ? html`<p class="ms-line warn">${linked(fmt(V.humanOnly, { rules: SETTINGS.groups.rules }))}</p>` : ''}
 <div class="ms-choose"><div><fieldset class="ms-voices"><legend>${V.pick}</legend>${ready}</fieldset>${notReadyView(voices.filter((v) => !v.ready), (v) => html`<b class="mk-nrn">${v.name}</b>`)}</div>${clipsView(clips, chosenClips(clips, ui.clips)?.id ?? '', held || Boolean(ui.ask.asking))}</div>
 ${go}${steps ? stepsView(steps, { id: state.id, stopping: ui.stopping, stopError: ui.stopError }) : ''}`;
 }
@@ -86,14 +86,16 @@ const slot = (ui, state) => html`<div id="ms-body" tabindex="-1"${ui.open ? html
 
 /**
  * ui = createStart().state(): { open: '' | 'voice' | 'animated', loading, error, data, peek, picked, clips, ask, stopping, stopError }. state = the Make state.
- * While nothing is made: the three ways as prints, under the head's question. After that: one quiet row.
+ * unfolded = the fold stood open at the last draw: it stays open when he closes a way inside it.
+ * While nothing is made: the three ways as prints, under the head's question. After that: one folded line under the shots,
+ * open while a way is in use or the app has just answered a press.
  */
 export function startView(ui, state) {
   if (nothingStarted(state)) {
     const read = { detail: ui.data.detail ?? ui.peek?.detail ?? null, animated: ui.data.animated ?? ui.peek?.animated ?? null };
-    return html`<section class="mk-choose" aria-labelledby="mk-how">${chooseView(chooseCards(state, read), ui.open)}<div class="mk-slip${ui.open ? ' open' : ''}">${slot(ui, state)}</div></section>`;
+    return html`<section class="mk-choose" aria-labelledby="mk-how">${chooseView(chooseCards(state, read), ui.open || (ui.quiet ? 'words' : ''))}<div class="mk-slip${ui.open ? ' open' : ''}">${slot(ui, state)}</div></section>`;
   }
   const way = (key, label) => html`<button type="button" class="btn sm" data-start="${key}" aria-expanded="${ui.open === key ? 'true' : 'false'}" aria-controls="ms-body"${offAttr(!state.canWrite)}>${label}</button>`;
-  return html`<section class="mk-startbox" aria-labelledby="ms-h"><div class="ms-head"><h3 id="ms-h">${S.title}</h3><div class="ms-ways">${way('voice', V.open)}${way('animated', A.open)}<a class="btn sm" href="#/record/${encodeURIComponent(state.id)}">${ENTRY.make}</a></div>${state.canWrite ? '' : html`<p class="mk-why">${STRINGS.make.laptop}</p>`}</div>
-${slot(ui, state)}</section>`;
+  return html`<details class="mk-startbox"${ui.open || ui.ask.said || ui.unfolded ? html` open` : ''}><summary><h3 id="ms-h">${S.title}</h3></summary><div class="ms-head"><div class="ms-ways" role="group" aria-labelledby="ms-h">${way('voice', V.open)}${way('animated', A.open)}<a class="btn sm" href="#/record/${encodeURIComponent(state.id)}">${ENTRY.make}</a></div>${state.canWrite ? '' : html`<p class="mk-why">${STRINGS.make.laptop}</p>`}</div>
+${slot(ui, state)}</details>`;
 }

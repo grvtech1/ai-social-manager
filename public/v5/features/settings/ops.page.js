@@ -7,6 +7,7 @@
 import { createOperationsController } from './ops.ctl.js';
 import { frameView, regionViews } from './ops.view.js';
 import { partOf } from './ops.model.js';
+import { needsOf } from './ops.needs.model.js';
 import { MAX_CHARS } from './ops.links.model.js';
 import { ROLE_KEYS } from './ops.read.model.js';
 import { focusInPlace } from '../../core/focus-in-place.js';
@@ -36,6 +37,7 @@ export function mountOperations({ view, doc, request, listen, isAlive, reload = 
   let logOpener = null; // the Log button that opened the log
   let drawnConfirm = null; // which question is on screen
   let picks = NO_PICKS; // which details are open, and choices being made (not sent): which copy, which account for each job, the pack name typed, the file of links
+  let raised = new Set(); // the rows that needed him: they stand at the top and stay there until he leaves this section
   let noted = null; // the answer about links that was last shown
 
   const regionOf = (box, name) => all(box, '[data-region]').find((el) => el.dataset.region === name) ?? null;
@@ -82,8 +84,16 @@ export function mountOperations({ view, doc, request, listen, isAlive, reload = 
       el.hidden = markup === ''; // a card with nothing to say (the Riso card while its switch is off) is not on the page at all
       cache.set(name, markup);
     }
+    raise(box, state);
     if (held && !want && (!doc.activeElement || doc.activeElement === doc.body)) want = held; // what had focus was drawn again: focus goes back to it
     settle(box, state, mine, held);
+  }
+  /** A row that needs him comes up out of its fold, to the place under the first sentence. */
+  function raise(box, state) {
+    raised = new Set([...raised, ...needsOf(state, { now: now(), timeZone }).parts]);
+    const place = box.querySelector('[data-needs]');
+    if (!place) return;
+    for (const id of raised) { const row = regionOf(box, id); if (row && row.parentElement !== place) place.append(row); }
   }
   const stopListening = ctl.subscribe(paint);
 
@@ -98,6 +108,9 @@ export function mountOperations({ view, doc, request, listen, isAlive, reload = 
     return kind === 'riso-activate' ? valueOf(box, '#ops-riso-sha') : el.dataset.key ?? null;
   };
 
+  /** The question is about the file it was asked for: another file, or none, closes it. */
+  const dropLinksQuestion = () => { if (ctl.state().confirm?.part === 'links') ctl.cancelConfirm(); };
+
   /** The file of links he chose: read here only to show its lines. Nothing is sent. */
   async function takeLinks(file) {
     if (!file) return;
@@ -106,6 +119,7 @@ export function mountOperations({ view, doc, request, listen, isAlive, reload = 
     try { links = file.size > MAX_CHARS ? { name, why: 'big' } : { name, text: await file.text() }; } catch (err) { /* open in another program: the page says so */ }
     if (!isAlive()) return;
     picks = { ...picks, links };
+    dropLinksQuestion();
     want = { fid: 'links-head', part: 'links' };
     paint();
   }
@@ -127,7 +141,7 @@ export function mountOperations({ view, doc, request, listen, isAlive, reload = 
       case 'confirm': want = opener ?? { fid: null, part }; ctl.confirmYes(); break;
       case 'log': logOpener = { fid: fidOf(el), part }; want = { fid: 'log-head', part }; ctl.openLog(el.dataset.key); break;
       case 'close-log': want = logOpener ?? { fid: null, part }; ctl.closeLog(); break;
-      case 'drop-links': want = { fid: 'links-file', part }; picks = { ...picks, links: null }; paint(); break;
+      case 'drop-links': picks = { ...picks, links: null }; dropLinksQuestion(); want = { fid: 'links-file', part }; paint(); break;
       default: break;
     }
   });
@@ -158,6 +172,8 @@ export function mountOperations({ view, doc, request, listen, isAlive, reload = 
     const part = partOf(field);
     if (part && part !== 'jobs' && slot()) { unfold(part, true); paint(); }
     const card = part && slot() ? regionOf(slot(), part) : null;
+    const fold = card?.closest?.('details');
+    if (fold) fold.open = true;
     if (card && !card.hidden) { card.scrollIntoView?.({ block: 'start' }); card.focus?.({ preventScroll: true }); }
   }
 
@@ -178,7 +194,7 @@ export function mountOperations({ view, doc, request, listen, isAlive, reload = 
     },
     reveal,
     redraw: paint,
-    wipe() { onScreen = false; picks = NO_PICKS; want = null; opener = null; ctl.wipe(); ctl.closeLog(); paint(); },
+    wipe() { onScreen = false; framed = null; raised = new Set(); picks = NO_PICKS; want = null; opener = null; ctl.wipe(); ctl.closeLog(); paint(); },
     destroy() { stopLooking(); doc.removeEventListener?.('visibilitychange', cameBack); stopListening(); ctl.destroy(); },
   };
 }

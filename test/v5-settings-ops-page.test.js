@@ -452,3 +452,25 @@ test('a picker that has focus while its card is drawn again keeps it (not just t
   assert.equal(m.active().dataset?.opsPick, 'role');
   assert.equal(m.active().dataset?.role, select.dataset.role);
 });
+
+test('the question about the links belongs to the file it was asked for: another file, or none, closes it and nothing is sent', { timeout: 10000 }, async () => {
+  const line = (id) => `content_id,title,platform,url\n${id},A video,youtube,https://youtu.be/${id.padEnd(11, 'A')}\n`;
+  const file = (id) => ({ name: `${id}.csv`, size: 90, text: async () => line(id) });
+  const app = standIn();
+  const m = await opened(app);
+  const choose = async (id) => { m.fire('change', { target: m.dom.all().find((n) => n.dataset.opsPick === 'links') ?? { closest: () => null } }); await flush(); void id; };
+  const pick = m.dom.all().find((n) => n.dataset.opsPick === 'links');
+  pick.files = [file('cnt_a')];
+  await choose('cnt_a');
+  m.press(m.one('links-read'));
+  assert.equal(m.dom.buttons({ ops: 'confirm', part: 'links' }).length, 1);
+  const again = m.dom.all().find((n) => n.dataset.opsPick === 'links');
+  again.files = [file('cnt_b')];
+  await choose('cnt_b');
+  assert.equal(m.dom.buttons({ ops: 'confirm', part: 'links' }).length, 0, 'another file: the old question is closed');
+  m.press(m.one('links-read'));
+  m.press(m.dom.buttons({ ops: 'drop-links' })[0]);
+  await flush();
+  assert.equal(m.dom.buttons({ ops: 'confirm', part: 'links' }).length, 0, 'no file: no question');
+  assert.deepEqual(app.posts(), []);
+});

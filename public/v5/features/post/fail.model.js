@@ -80,11 +80,15 @@ function freeAgain(ms, message, platform) {
   return zonedMs(next, '00:00', zone);
 }
 
-/** A used-up limit: { say, help, free, wait }. free = when it starts again (0 = it has, or no time is known), wait = not now. */
-function limitWords(row, message, { tz, now }, values) {
+/**
+ * A used-up limit: { say, help, free, wait }. free = when it starts again (0 = it has, or no time is known), wait = not now.
+ * looked = the row's time is his last look at the platform: when the limit was used up is not known, so nothing is held.
+ */
+function limitWords(row, message, { tz, now, looked }, values) {
+  if (looked) return { say: fmt(F.limit.saidLooked, values), help: '', free: 0, wait: false };
   const ms = Date.parse(row?.updated_at ?? '');
   const free = Number.isFinite(ms) ? freeAgain(ms, message, row.platform) : NaN;
-  if (free <= now) return { say: fmt(F.limit.saidBefore, values), help: F.limit.helpFree, free: 0, wait: false };
+  if (free <= now) return { say: fmt(F.limit.saidBefore, values), help: '', free: 0, wait: false };
   const parts = Number.isFinite(free) ? whenParts(localParts(free, tz), { now, tz }) : null;
   const today = parts && localParts(free, tz).date === localParts(now, tz).date;
   return { say: fmt(F.limit.say, values), help: today ? fmt(F.limit.helpToday, { time: parts.time }) : F.limit.help, free: free || 0, wait: true };
@@ -114,7 +118,7 @@ export function failOf(row, { tz, now = Date.now(), out = false, byHand = false 
   if (!message) return done('none', fmt(F.none, values));
   const cause = CAUSES.find(([, re]) => re.test(message))?.[0];
   if (cause === 'limit') {
-    const limit = limitWords(row, message, { tz, now }, values);
+    const limit = limitWords(row, message, { tz, now, looked }, values);
     return done(cause, limit.say, limit.help, '', { free: limit.free, wait: limit.wait });
   }
   if (cause) {

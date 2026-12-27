@@ -115,13 +115,14 @@ export function afterView(after) {
 
 /**
  * Under the posts: uploading by hand is the rare way, so its buttons stand in one folded line that says what it is. The open
- * question and a failure stay outside it; it stands open while one of its buttons is asking or working, or a folder is named.
+ * question and a failure stay outside it; it stands open while one of its buttons is asking or working, a folder is named, or the
+ * app sends nothing itself (then it is the only way).
  */
 export function byHandView(after) {
   const { state } = after;
   const inside = html`${manualBlock(after)}${exportBlock(after, after.canExport)}`;
   if (!String(inside)) return afterView(after);
   const own = state.action?.kind === 'export' || (state.action?.kind === 'postedMyself' && !state.action.postId);
-  const open = Boolean(after.unfolded || state.folder || (own && (state.step || state.busy || state.error)));
+  const open = Boolean(after.exportOnly || after.unfolded || state.folder || (own && (state.step || state.busy || state.error)));
   return html`${outside(after)}<details class="by-hand pa-hand"${open ? html` open` : ''}><summary>${A.upload.heading}</summary><p class="d">${A.upload.say}</p>${inside}</details>`;
 }

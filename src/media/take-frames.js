@@ -6,6 +6,7 @@ import path from 'node:path';
 import { paths } from '../config.js';
 import { ffmpeg } from './ffmpeg.js';
 import { insideDir } from '../core/safe-paths.js';
+import { sha256 } from '../core/util.js';
 import { AppError } from '../core/errors.js';
 
 const MAX_PER_TAKE = 120;
@@ -32,14 +33,15 @@ export function takeFramesDir(takeId) {
   return insideDir(root(), path.join(dir, 'x.jpg')) ? dir : null;
 }
 
-/** The still of `take` ({ id, path }) at `t` seconds: its file, made the first time it is asked for. */
-export function takeFrame(take, t, shape = UPRIGHT) {
+/** The still of `take` ({ id, path }) at `t` seconds: its file, made the first time it is asked for. `copy`: `path` is a changed copy of it (its name says which), so its stills are not those of the original. */
+export function takeFrame(take, t, shape = UPRIGHT, { copy = false } = {}) {
   // To a tenth of a second: a still for every millisecond would be the same picture made again.
   const ms = Math.max(0, Math.round(t * 10) * 100);
   const dir = takeFramesDir(take.id);
   if (!dir) return Promise.reject(new AppError('invalid', 'Not a take of this app', { status: 404 }));
-  const file = path.join(dir, `${ms}.jpg`);
+  const file = path.join(dir, `${ms}${copy ? `-${sha256(path.basename(take.path)).slice(0, 8)}` : ''}.jpg`);
   if (fs.existsSync(file)) return Promise.resolve(file);
+  if (!fs.existsSync(take.path)) return Promise.reject(new AppError('not_found', 'The file of this take is gone', { status: 404 }));
   if (pending >= MAX_PENDING) return Promise.reject(new AppError('busy', 'Too many stills asked for at once: try again in a moment', { status: 503 }));
   pending += 1;
   const job = queue.then(async () => {

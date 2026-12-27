@@ -77,13 +77,31 @@ export function scriptsPlan(data) {
 }
 
 // ---------- the folder of the week ----------
+// Why a video did not get into the folder: the app's own reasons (src/publishing/export.js, src/content/store.js), said as what he can do about it.
+const LEFT_OUT = Object.freeze([
+  [/only approved content|no active approval/i, F.why.noOk],
+  [/cover was changed/i, F.why.cover],
+  [/quality requirements/i, F.why.checks],
+  [/file is missing/i, F.why.file],
+  [/no longer matches|does not match|changed (on disk|while)/i, F.why.changed],
+  [/ENOSPC|no space left/i, F.why.disk],
+]);
+const SYSTEM_ERROR = /: (?=E[A-Z]{3,}: )/; // an error of Windows has a ": " of its own, so the title ends before it
+/** "A title: a reason of the app" -> { title, why }, or null for anything else. */
+function leftOutOf(raw) {
+  if (typeof raw !== 'string') return null;
+  const cut = SYSTEM_ERROR.exec(raw)?.index ?? raw.lastIndexOf(': ');
+  const title = plainLine(cut > 0 ? raw.slice(0, cut) : raw);
+  return title ? Object.freeze({ title, why: LEFT_OUT.find(([re]) => re.test(raw.slice(cut + 1)))?.[1] ?? F.why.other }) : null;
+}
+
 function folderOf(row) {
   const d = isObject(row?.data) ? row.data : null;
   const start = dayOf(row?.period_start);
   const end = dayOf(row?.period_end);
   const dir = clip(d?.dir, 300);
   if (!start || !end || !dir) return null;
-  const problems = (Array.isArray(d.problems) ? d.problems : []).slice(0, 20).map(plainLine).filter(Boolean);
+  const problems = (Array.isArray(d.problems) ? d.problems : []).slice(0, 20).map(leftOutOf).filter(Boolean);
   return Object.freeze({ start, end, dir, videos: countOf(d.videos), spare: countOf(d.spare) ?? 0, problems: Object.freeze(problems), made: isoOf(row.created_at) });
 }
 
@@ -111,11 +129,11 @@ export function weekPlan(data) {
   };
 }
 
-/** The links of a file he chose, as they were shown: sent with one press (`direct`: the lines on the page are the question), or null when there is none. */
+/** The links of a file he chose, as they were shown, with the question that comes first, or null when there is none. */
 export function linksPlan(text) {
   const read = readLinks(text);
   return read.ok && read.links
-    ? { part: 'links', title: F.links.title, scope: '', effect: '', confirmLabel: '', cancelLabel: '', danger: false, direct: true, lines: read.lines, request: post('/api/bundles/posted-urls', { csv: text }), reread: Object.freeze(['week']) } : null;
+    ? { part: 'links', title: plural(read.links, F.links.ask), scope: plural(read.links, F.links.scope), effect: F.links.note, confirmLabel: plural(read.links, F.links.send), cancelLabel: R.keep, danger: false, lines: read.lines, request: post('/api/bundles/posted-urls', { csv: text }), reread: Object.freeze(['week']) } : null;
 }
 
 // ---------- what the job said ----------

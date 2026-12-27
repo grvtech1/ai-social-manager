@@ -32,9 +32,9 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
  * state() -> { s, doc, clock, range (the words selected in the text, or null) }; send(command or list, after, refused(text)):
  * one step in the page's queue; asked(command) -> the same command in the takes' own numbers, or it throws why not;
  * player: { video(), now(), seek(t), stop() }; only: play.only.js; onOpen(): the other panels close; onMarks(): the words and
- * the timeline are drawn anew; onShown(): the player shows his files in another way; unselect(): the selection in the text goes away.
+ * the timeline are drawn anew; onBlack(): the black button came to the panel or left it (black()); onShown(): the player shows his files in another way; unselect(): the selection in the text goes away; stand(word): the one that begins at this word is the one he is at.
  */
-export function createOver({ root, api, id, state, send, asked, player, only, onOpen = () => {}, onMarks = () => {}, onShown = () => {}, unselect = () => {}, signal, win = globalThis, now = () => Date.now(), makeAdder = createAdder, makeStage = createOverStage }) {
+export function createOver({ root, api, id, state, send, asked, player, only, onOpen = () => {}, onMarks = () => {}, onBlack = () => {}, onShown = () => {}, unselect = () => {}, stand = () => {}, signal, win = globalThis, now = () => Date.now(), makeAdder = createAdder, makeStage = createOverStage }) {
   const $ = (sel) => root.querySelector(sel);
   const page = win.document;
   let ui = CLOSED;
@@ -42,11 +42,13 @@ export function createOver({ root, api, id, state, send, asked, player, only, on
   let plan = null; // what the player shows of his files
   let putting = false; // a file is on its way onto the words
   let soon = 0; // it plays once as soon as the file can be seen, at the latest then
+  let going = false; // the player goes to the words when they are drawn next
   let held = null; // the strip of the clip under his finger: { strip, grab }
   let timer = null;
   let adder = null; // "Bring in a new one", while he chooses
   let cannotPlay = new Set(); // clips this browser does not play
   let marked = '';
+  let dark = false; // the panel had the black button at the last drawing
   let focus = null;
   let drawn = { slot: null, markup: '', mode: null };
   const set = (patch) => { ui = { ...ui, ...patch }; };
@@ -75,6 +77,8 @@ export function createOver({ root, api, id, state, send, asked, player, only, on
   const waits = () => ui.mode === 'words' || (ui.mode === 'choose' && Boolean(files.list().taken));
   /** ... for the one that is there, which goes to them when he says so. */
   const moving = () => ui.mode === 'words' && Boolean(mine());
+  /** The panel has the black button now. */
+  const black = () => ui.mode === 'adjust' || moving() || (ui.mode === 'choose' && web.form().open);
   /** The words the open list of files is for: they are marked in the text. */
   const chosen = () => (ui.mode === 'choose' && ui.words ? Array.from({ length: ui.words.toWord - ui.words.fromWord + 1 }, (_, k) => ui.words.fromWord + k) : []);
 
@@ -168,12 +172,13 @@ export function createOver({ root, api, id, state, send, asked, player, only, on
     const used = [...new Set(doc.inserts.filter(isOver).map((x) => x.file.assetId))];
     if (used.length) files.need(used);
     show();
-    if (ui.mode === 'adjust' && soon) standIn(mine());
+    if (going && mine()) { going = false; standIn(mine()); }
     adding(ui.mode === 'choose' && !waits());
     drawPanel();
     playSoon();
     const seen = JSON.stringify([marksOf(doc, files.known()), chosen()]);
     if (seen !== marked) { marked = seen; onMarks(); }
+    if (black() !== dark) { dark = black(); onBlack(); }
   }
 
   // ---- opening and closing ----
@@ -249,7 +254,7 @@ export function createOver({ root, api, id, state, send, asked, player, only, on
     putting = true;
     Promise.resolve(send(command, after, (text) => set({ say: text }))).finally(() => { putting = false; draw(); });
   };
-  const settled = (at, say) => { set({ mode: 'adjust', at, words: null, say, why: '' }); focus = FIRST.adjust; playOnce(); };
+  const settled = (at, say) => { set({ mode: 'adjust', at, words: null, say, why: '' }); focus = FIRST.adjust; going = true; stand(at); playOnce(); };
 
   function choose(assetId) {
     const { words } = ui;
@@ -337,6 +342,8 @@ export function createOver({ root, api, id, state, send, asked, player, only, on
     if ('ovFind' in d) files.find(ev.target.value);
     else if (d.ovWeb) web.type(d.ovWeb, ev.target.value);
   });
+  // a small picture that cannot be read leaves its empty paper, not the browser's broken mark
+  root.addEventListener('error', ({ target }) => { if (target?.closest?.('.ovp, .ov-print')) target.remove(); }, { signal, capture: true });
   signal.addEventListener('abort', () => { save(); adder?.destroy(); }, { once: true });
 
   // ---- presses and keys ----
@@ -436,6 +443,6 @@ export function createOver({ root, api, id, state, send, asked, player, only, on
     flush: save,
     unsaved: () => (timer === null ? 0 : 1),
     /** While something of his plays or is asked here, the black button of the screen is quiet. */
-    black: () => ui.mode === 'adjust' || moving(),
+    black,
   });
 }

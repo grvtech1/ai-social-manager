@@ -41,7 +41,7 @@ function seedPackets() {
 
 const FLAGS = ['-an', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-pix_fmt', 'yuv420p', '-g', '30'];
 
-/** Draws them into `dir`: { planner, sprouts, short, list, packets } with { file, seconds } each. */
+/** Draws them into `dir`: { planner, sprouts, shortleaf, list, packets } with { file, seconds } each. */
 export async function gardenFiles(dir) {
   fs.mkdirSync(dir, { recursive: true });
   const png = (name, drawing) => { const file = path.join(dir, name); fs.writeFileSync(file, svgToPng(drawing)); return file; };
@@ -57,7 +57,7 @@ export async function gardenFiles(dir) {
   const short = path.join(dir, 'first leaf.mp4');
   await ffmpeg(['-ss', '3', '-i', grown, '-t', '1.5', ...FLAGS, short]);
   return Object.freeze({
-    planner: { file: planner, seconds: 14 }, sprouts: { file: grown, seconds: 9 }, short: { file: short, seconds: 1.5 },
+    planner: { file: planner, seconds: 14 }, sprouts: { file: grown, seconds: 9 }, shortleaf: { file: short, seconds: 1.5 },
     list: { file: png('sowing list.png', sowingList()), seconds: null }, packets: { file: png('seed packets.png', seedPackets()), seconds: null },
   });
 }
@@ -99,15 +99,17 @@ export async function spokenTalk(dir, talk = GARDEN_TALK) {
   return { wav, seconds, words: words.map((w, i) => ({ text: w.text, start: r3(w.start), end: r3(Math.min(w.start + 0.08 + w.text.length * 0.075, words[i + 1]?.start ?? seconds)) })) };
 }
 
-/** His recording, drawn: the cartoon presenter of the app in front of a shelf, with a quiet tone in place of a voice, or with `voice` (a sound file). */
+const pot = (x, y, size, colour, leaf) => `<g transform="translate(${x} ${y}) scale(${size})">${rect(0, 0, 86, 74, colour, 6)}<path d="M43 0 q-46 -70 -8 -120 q40 44 8 120 Z" fill="${leaf}"/><path d="M43 0 q52 -58 66 -96 q-60 10 -66 96 Z" fill="${leaf}"/></g>`;
+const wall = () => svg(540, 960, `${rect(0, 0, 540, 960, '#EFE6D0')}${rect(0, 196, 540, 11, '#8A7A58')}${pot(36, 140, 0.75, '#C0342B', '#4F8F4A')}${pot(150, 140, 0.75, '#1F2A5C', '#6FA35F')}${pot(410, 140, 0.75, '#E08A1E', '#4F8F4A')}`);
+const table = () => svg(540, 960, `${rect(0, 700, 540, 260, '#C49A6C')}${rect(0, 700, 540, 14, '#DDB88A')}<path d="M0 790 H540 M0 880 H540" stroke="#B4895B" stroke-width="3"/><g transform="rotate(-5 160 800)">${rect(64, 752, 190, 122, '#FBF6E8', 4)}<path d="M84 782 H232 M84 806 H232 M84 830 H190" stroke="#C9BFA4" stroke-width="4"/></g>${pot(396, 724, 1, '#C0342B', '#4F8F4A')}`);
+
+/** His recording, drawn: the cartoon presenter of the app at a table, his face where the app expects one (settings.presenter.focusY), with a quiet tone in place of a voice, or with `voice` (a sound file). */
 export async function presenterTake(file, seconds, { voice = null } = {}) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  const wall = path.join(path.dirname(file), 'wall.png');
-  const pot = (x, colour, leaf) => `${rect(x, 236, 86, 74, colour, 6)}<path d="M${x + 43} 236 q-46 -70 -8 -120 q40 44 8 120 Z" fill="${leaf}"/><path d="M${x + 43} 236 q52 -58 66 -96 q-60 10 -66 96 Z" fill="${leaf}"/>`;
-  fs.writeFileSync(wall, svgToPng(svg(540, 960, `${rect(0, 0, 540, 960, '#EFE6D0')}${rect(0, 310, 540, 12, '#8A7A58')}${pot(50, '#C0342B', '#4F8F4A')}${pot(190, '#1F2A5C', '#6FA35F')}${pot(400, '#E08A1E', '#4F8F4A')}`)));
-  await ffmpeg(['-loop', '1', '-framerate', '30', '-t', String(seconds), '-i', wall, '-i', path.resolve('public/v5/look/me.webp'), ...(voice ? ['-i', voice] : ['-f', 'lavfi', '-i', `sine=frequency=170:duration=${seconds},volume=0.4,tremolo=f=3:d=0.8`]),
-    '-filter_complex', '[1:v]scale=580:-2[me];[0:v][me]overlay=-20:H-h+14+5*sin(2.6*t):eval=frame,format=yuv420p[v]', '-map', '[v]', '-map', '2:a', ...(voice ? ['-af', 'apad'] : []), '-t', String(seconds), '-c:v', 'libx264', '-preset', 'veryfast', '-g', '15', '-c:a', 'aac', file]);
-  fs.rmSync(wall);
+  const parts = [['wall.png', wall()], ['table.png', table()]].map(([name, drawing]) => { const at = path.join(path.dirname(file), name); fs.writeFileSync(at, svgToPng(drawing)); return at; });
+  await ffmpeg([...parts.flatMap((at) => ['-loop', '1', '-framerate', '30', '-t', String(seconds), '-i', at]), '-i', path.resolve('public/v5/look/me.webp'), ...(voice ? ['-i', voice] : ['-f', 'lavfi', '-i', `sine=frequency=170:duration=${seconds},volume=0.4,tremolo=f=3:d=0.8`]),
+    '-filter_complex', '[2:v]scale=700:-2[me];[0:v][me]overlay=-80:207+5*sin(2.6*t):eval=frame[him];[him][1:v]overlay=0:0,format=yuv420p[v]', '-map', '[v]', '-map', '3:a', ...(voice ? ['-af', 'apad'] : []), '-t', String(seconds), '-c:v', 'libx264', '-preset', 'veryfast', '-g', '15', '-c:a', 'aac', file]);
+  for (const at of parts) fs.rmSync(at);
   return file;
 }
 

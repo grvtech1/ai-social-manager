@@ -2,6 +2,7 @@
 // so a card shows "N of M checks". Choosing another hook is a new version: it takes the OK away (src/web/api-hooks.js).
 import { STRINGS, fmt } from '../../strings/en.js';
 import { checksText } from '../home/home.model.js';
+import { HOOK_ADVICE as A } from '../../strings/en.hook-advice.js';
 
 const H = STRINGS.script.hooks;
 const NO_EVIDENCE_ACTION = 'capture_evidence';
@@ -21,14 +22,35 @@ export const needsOk = (state, index) => state.approval.approved && !inUse(state
 export const hookUndoNeedsOk = (state) => Boolean(state.approval.approved && state.hookPick?.undoId);
 
 /**
+ * The AI PICK mark and the check counts can disagree: the writer chose by judgment, the checks are the app's own rules. Then one
+ * line says which hook to take and why. { take: the index to take, or null to keep the pick; text } — null when the pick is not
+ * beaten, when he chose the hook himself (no AI PICK), when there are no numbers to compare, or when neither it nor a better one
+ * is supported (the cards say what is missing).
+ */
+export function hookAdvice(state) {
+  const pick = state.hooks.find((h) => h.chosen);
+  if (!pick || pick.checksPassed === null || !hookNote(state)) return null;
+  const more = state.hooks.filter((h) => h.checksPassed > pick.checksPassed);
+  if (!more.length) return null;
+  const good = [...more].sort((a, b) => b.checksPassed - a.checksPassed).find((h) => h.supported !== false) ?? null;
+  if (!good && pick.supported === false) return null;
+  const keep = more.every((h) => unsupportedBy(h) === 'no_answer') ? A.keep : A.keepOther;
+  const list = (pick.misses ?? []).map((id) => A.miss[id]).filter(Boolean).join(', ');
+  const words = { a: pick.checksPassed, t: pick.checksTotal, misses: list ? fmt(A.misses, { list }) : '', b: good?.checksPassed };
+  return Object.freeze({ take: good ? good.index : null, text: fmt(good ? A.take : keep, words) });
+}
+
+/**
  * The 3 cards: the words, the one reason line, "N of M checks", whether it is the one in use (`on`) and whether picking it asks first.
  * answersIt: the one in use is answered by the script while another card is not, which is why it can be the pick with fewer checks.
  * The one in use leaves out a reason the AI PICK note above the cards already says.
  */
 export function hookCards(state) {
   const someUnanswered = state.hooks.some((h) => unsupportedBy(h) === 'no_answer');
+  const take = hookAdvice(state)?.take ?? null;
   return Object.freeze(state.hooks.map((h) => Object.freeze({
     index: h.index,
+    take: h.index === take,
     text: h.text,
     why: h.chosen && h.rationale === state.hookPick?.reason ? '' : h.rationale,
     answersIt: Boolean(h.chosen && h.supported !== false && someUnanswered),

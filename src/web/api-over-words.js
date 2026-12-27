@@ -6,6 +6,7 @@ import { invalid, notFound } from '../core/errors.js';
 import { isMoving } from '../content/edit-inserts.js';
 import { overChoices } from '../content/over-files.js';
 import { fileHere } from '../content/over-words.js';
+import { screenSourcePath } from '../media/screen-analyze.js';
 import { takeFrame, WHOLE_STILL } from '../media/take-frames.js';
 import { mediaUrl, ok, serveFile } from './http.js';
 
@@ -20,10 +21,11 @@ export function registerOverWords(router, { db, getSettings }) {
 
   // A still of a clip at `t` seconds, its whole picture: for the list of his files and the strip of a clip's parts. Made once, then served.
   router.get('/api/files/:id/still', async (req, res, { id }, url) => {
-    const clip = db.get('SELECT id, kind, path FROM assets WHERE id = ?', id);
+    const clip = db.get('SELECT * FROM assets WHERE id = ?', id);
     if (!clip || !isMoving(clip.kind) || !fileHere(clip.path)) throw notFound('Clip');
     const t = Number(url.searchParams.get('t') ?? 0);
     if (!(t >= 0 && t <= LONGEST)) throw invalid('A time inside the clip');
-    serveFile(req, res, await takeFrame(clip, t, WHOLE_STILL), path.join(paths.media, 'take-frames'));
+    const file = clip.kind === 'screen_recording' ? screenSourcePath(clip, getSettings()) : clip.path; // what was hidden on his screen stays hidden
+    serveFile(req, res, await takeFrame({ id, path: file }, t, WHOLE_STILL, { copy: file !== clip.path }), path.join(paths.media, 'take-frames'));
   });
 }

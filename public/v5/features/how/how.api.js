@@ -13,6 +13,7 @@ export const howApi = (api) => Object.freeze({
   draft: (id) => api('GET', `/api/content/${enc(id)}/editor`),
   draftReset: (id, rev) => api('POST', `/api/content/${enc(id)}/editor/reset`, { rev }),
   video: (id) => api('GET', `/api/content/${enc(id)}`),
+  takes: (id) => api('GET', `/api/content/${enc(id)}/takes`), // only for a first frame, when nothing else gives one
   // What the press would start: saves nothing.
   check: (id, body) => api('POST', `/api/content/${enc(id)}/how/check`, body),
   save: (id, body) => api('PUT', `/api/content/${enc(id)}/how`, body),

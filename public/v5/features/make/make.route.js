@@ -32,7 +32,7 @@ const M = STRINGS.make;
 const ID = /^[\w-]{1,80}$/;
 const CLICKABLE = '[data-shot],[data-seg],[data-fix],[data-look],[data-mode],[data-one],[data-undo],[data-retry],[data-act],[data-shotdraft],[data-start],[data-startask],[data-lf],[data-tries],[data-cw]';
 const START_FOCUS = Object.freeze({ safe: '[data-startask="no"]', opener: '[data-start="ask"]', status: '#ms-say', panel: '#ms-body' }); // where the start panel puts the focus
-const FIRST_UI = Object.freeze({ selected: null, peaks: null, oneOpen: false, note: null, busy: false, error: null, confirm: null, recapture: [], session: { changes: [], mixPickId: null }, remaking: null, wait: null, masterJobs: {}, savedNow: [], reuseFrom: {}, threeAction: {}, pollError: '', pollFix: '', playOpen: false, playing: false, playIndex: 0, playT: 0, playMarkT: 0 });
+const FIRST_UI = Object.freeze({ selected: null, shotsOpen: false, peaks: null, oneOpen: false, note: null, busy: false, error: null, confirm: null, recapture: [], session: { changes: [], mixPickId: null }, remaking: null, wait: null, masterJobs: {}, savedNow: [], reuseFrom: {}, threeAction: {}, pollError: '', pollFix: '', playOpen: false, playing: false, playIndex: 0, playT: 0, playMarkT: 0 });
 /** A card was pressed: its panel opens under all three, so it is scrolled to, once when it opens and once more when its words are in. */
 function inSight(ctx, shown) {
   const { open, loading } = ctx.start.state();
@@ -83,7 +83,7 @@ function createContext(view, id, { call = api, shot = null } = {}) {
     go: (hash) => { window.location.hash = hash; },
     here: () => box.alive && view.querySelector('.make-page') !== null,
     $: (sel) => view.querySelector(sel),
-    adopt: (state, preflight) => { box.state = state; box.preflight = preflight; box.ui = { ...FIRST_UI, selected: hintedSelection(state, hint) }; hint = null; },
+    adopt: (state, preflight) => { box.state = state; box.preflight = preflight; box.ui = { ...FIRST_UI, selected: hintedSelection(state, hint), shotsOpen: state.lines.some((l) => l.lineId === hint) }; hint = null; },
   };
   wireRefresh(ctx, box);
   // W1.4: the words he types in "What the clip shows" are kept in the browser until the shot is sent.
@@ -134,8 +134,8 @@ function createLoader(ctx) {
       ctx.set(ctx.shotDrafts.restore(s.lines)); // typing kept from before, with its notice
       ctx.drawer.mountShell();
       ctx.draw();
-      // Opened on a shot a return link named (not the first one): bring its card into view, as choosing it by hand does.
-      if (ctx.ui.selected && ctx.ui.selected !== s.lines[0]?.lineId) ctx.$(`[data-shot="${CSS.escape(ctx.ui.selected)}"]`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      // Opened on a shot a return link named (not the first one, or one under the three ways): bring its card into view, as choosing it by hand does.
+      if (ctx.ui.selected && (ctx.ui.shotsOpen || ctx.ui.selected !== s.lines[0]?.lineId)) ctx.$(`[data-shot="${CSS.escape(ctx.ui.selected)}"]`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
       ctx.poller.resume(); // Try again after a stop starts the polling over
       loadWave(ctx);
       ctx.voiceWords.load(); // W0.3: the words a ZONOS voice run stopped on (nothing when there are none)
@@ -154,7 +154,7 @@ export function createEvents(ctx, loader) {
   const { actions, player } = ctx;
   function select(lineId, { focus = false } = {}) {
     if (!ctx.state.lines.some((l) => l.lineId === lineId)) return;
-    ctx.set({ selected: lineId, wait: null, error: ctx.ui.error?.where === 'shot' ? null : ctx.ui.error });
+    ctx.set({ selected: lineId, shotsOpen: true, wait: null, error: ctx.ui.error?.where === 'shot' ? null : ctx.ui.error });
     ctx.draw();
     const card = ctx.$(`[data-shot="${CSS.escape(lineId)}"]`);
     if (focus) card?.focus({ preventScroll: true });
@@ -170,6 +170,7 @@ export function createEvents(ctx, loader) {
     rest: () => actions.makeRest(), plan: () => actions.plan(), 'one-cancel': closeOne,
     next: () => actions.next(), 'apply-confirm': () => actions.apply(true), 'apply-cancel': () => actions.cancelApply(),
     'vw-save': () => ctx.voiceWords.save(), 'vw-dismiss': () => ctx.voiceWords.dismiss(),
+    shots: () => { ctx.set({ shotsOpen: !ctx.ui.shotsOpen }); ctx.draw(); },
   });
   function route(d) {
     if ('shot' in d) select(d.shot);

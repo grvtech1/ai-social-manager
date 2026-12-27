@@ -149,6 +149,10 @@ html:has(.res-pick-bar:not(:empty)) { scroll-padding-bottom: 8rem; }
 /* Polish round: the page opens with a result (the best video, and beside it what to make next); the rest is one line each. */
 .res-top { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--gap); margin-top: 30px; }
 .res-top > section { margin-top: 0; }
+/* the page's name, in the air above the first card: the best video stays where it was */
+.results h1.res-title { margin: -11px 0 -5px; font-size: 26px; }
+.res-title + .res-top { margin-top: 6px; }
+.res-title + .res-top .res-best::before { left: auto; right: 34px; } /* the tape leaves the name clear */
 .res-best { position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--inset); align-content: start; align-items: start; padding: 30px var(--inset) var(--inset); background: var(--card); box-shadow: var(--sh); }
 .res-best::before { content: ''; position: absolute; left: 34px; top: -14px; width: 100px; height: 28px; background: rgba(236,219,150,.82); box-shadow: 0 1px 2px rgba(60,42,14,.25); transform: rotate(-2deg); }
 .res-best-none { grid-template-columns: minmax(0, 1fr); }
@@ -157,7 +161,7 @@ html:has(.res-pick-bar:not(:empty)) { scroll-padding-bottom: 8rem; }
 .res-best-pic { display: grid; place-items: center; width: 144px; aspect-ratio: 9 / 16; overflow: hidden; padding: 7px 7px 18px; background: var(--cream); box-shadow: var(--sh-flat); transform: rotate(-1.4deg); color: inherit; text-align: center; text-decoration: none; font-size: var(--fs-help); font-weight: 800; }
 .res-best-pic img { width: 100%; height: 100%; object-fit: cover; }
 /* The big line lies on the sheet itself: the paper strip of a headline belongs on the wood. */
-.results .res-best h1 { width: auto; margin: 8px 0 12px; padding: 0; background: none; box-shadow: none; transform: none; font-size: clamp(26px, 3vw, 34px); }
+.results .res-best h2 { width: auto; margin: 8px 0 12px; padding: 0; background: none; box-shadow: none; transform: none; font-size: clamp(26px, 3vw, 34px); line-height: 1.1; }
 .res-best-name { font-size: var(--fs-body); }
 .res-best-name .link { display: inline-flex; align-items: center; min-height: 44px; }
 .res-best-name small { margin-top: 0; }

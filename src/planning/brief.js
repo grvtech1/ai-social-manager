@@ -20,6 +20,9 @@ const STALE_NEWS_DAYS = 2;
 // Days by his calendar, not by hours: a video posted at 23:45 is yesterday's at 09:30.
 const dayOf = (d, tz) => new Intl.DateTimeFormat('en-CA', { timeZone: tz }).format(d);
 const daysAgo = (iso, now, tz) => Math.round((Date.parse(dayOf(now, tz)) - Date.parse(dayOf(new Date(iso), tz))) / (24 * HOUR));
+// "18:30" (the setting) as the app says a time: "6:30 pm".
+const clock12 = (hhmm) => String(hhmm).replace(/^(\d{1,2}):(\d{2})$/, (_, h, m) => `${Number(h) % 12 || 12}:${m} ${Number(h) < 12 ? 'am' : 'pm'}`);
+const clock24 = (d, tz) => new Intl.DateTimeFormat('en-GB', { timeZone: tz, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(d);
 const timeIn = (iso, tz) => new Intl.DateTimeFormat('en-IN', { timeZone: tz, weekday: 'short', hour: 'numeric', minute: '2-digit' }).format(new Date(iso));
 
 /** Why a topic is trending, in a few words, from its stored trend (trending.js), or null. */
@@ -37,7 +40,7 @@ function lastVideo(db, now, tz) {
   if (!v || now.getTime() - Date.parse(v.publishedAt) < 2 * HOUR) return null;
   const days = daysAgo(v.publishedAt, now, tz);
   const when = days === 0 ? "Today's video" : days === 1 ? "Yesterday's video" : `Last video (${days} day${days === 1 ? '' : 's'} ago)`;
-  const views = ['youtube', 'instagram', 'facebook'].map((p) => (Number.isFinite(v.platforms[p]?.views) ? `${{ youtube: 'YT', instagram: 'IG', facebook: 'FB' }[p]} ${v.platforms[p].views}` : null)).filter(Boolean).join(' · ');
+  const views = ['youtube', 'instagram', 'facebook'].map((p) => (Number.isFinite(v.platforms[p]?.views) ? `${{ youtube: 'YouTube', instagram: 'Instagram', facebook: 'Facebook' }[p]} ${v.platforms[p].views}` : null)).filter(Boolean).join(', ');
   return { key: 'last', icon: '📊', title: when, lines: [`"${v.title}"${views ? `: ${views}` : ''}`, v.verdict.text], href: '#/analytics' };
 }
 
@@ -90,7 +93,8 @@ function postWhen(db, settings, now) {
     const after = new Date(Date.parse(last) + SPACING_HOURS * HOUR).toISOString();
     return { key: 'when', icon: '🕖', title: 'When to post', lines: [`Last video went out ${timeIn(last, tz)}: next after ${timeIn(after, tz)} (one a day).`] };
   }
-  return { key: 'when', icon: '🕖', title: 'When to post', lines: [`Today around ${usual} (your usual time), one video.`] };
+  const day = clock24(now, tz) < usual.padStart(5, '0') ? 'Today' : 'Tomorrow';
+  return { key: 'when', icon: '🕖', title: 'When to post', lines: [`${day} around ${clock12(usual)} (your usual time), one video.`] };
 }
 
 /** Posts of the last ten days with no number where one should be by now. */

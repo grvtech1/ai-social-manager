@@ -384,7 +384,7 @@ export async function mount(view, route) {
     if (what === 'tags') {
       const toggle = $('#p-before [data-bg="toggle"]');
       if (toggle?.getAttribute('aria-expanded') !== 'true') toggle?.click();
-      return toggle?.focus();
+      return (toggle?.hidden ? $('#bg-tag') : toggle)?.focus(); // a slip with unsaved changes stands open and has no button to close it
     }
     set({ open: 'caption', tab: key === 'youtube' ? 'youtube' : 'instagram', capStep: 'edit', capError: '' });
     drawPlan(); drawCaption(); $(`[data-tab="${st.tab}"]`)?.focus();

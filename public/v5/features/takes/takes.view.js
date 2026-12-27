@@ -43,5 +43,8 @@ const ways = (model, ui) => {
 
 export function bodyView(model, ui) {
   if (!model.strips.length) return html`${notices(model, ui)}<div class="tk-empty"><p><b>${TAKES.empty}</b> ${TAKES.emptyNext}</p><a class="btn k" href="#/record/${enc(ui.id)}">${TAKES.recordFirst}</a></div>`;
-  return html`${notices(model, ui)}${ways(model, ui)}${linesView(model.lines, ui)}<ol class="tk-sheet">${model.strips.map((s) => stripView(s, model, ui))}</ol>`;
+  const sheet = html`<ol class="tk-sheet">${model.strips.map((s) => stripView(s, model, ui))}</ol>`;
+  const lines = linesView(model.lines, ui);
+  // The takes stand first, so one is in the first screen of a phone; the lines table does when a line has no take (the thing to act on).
+  return html`${notices(model, ui)}${ways(model, ui)}${model.lines?.missing ? html`${lines}${sheet}` : html`${sheet}${lines}`}`;
 }

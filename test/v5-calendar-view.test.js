@@ -34,6 +34,14 @@ test('the week is seven buttons with a name each, one in the tab order, none ins
   assert.doesNotMatch(out, /style=/);
 });
 
+test('a video with a picture shows it; one without gets no slip, its title stands right beside it', () => {
+  const week = (over) => s(weekView(build({ videos: buildVideos({ items: [{ ...item('a', 'Clip a'), ...over }], posts: [post('a', '2026-12-25T13:00:00Z')] }) }), { focus: '2026-12-23' }));
+  assert.match(week({ coverUrl: '/files/a/cover.png' }), /<span class="cal-pic" aria-hidden="true"><img src="\/files\/a\/cover\.png"/);
+  const bare = week({ coverUrl: null });
+  assert.doesNotMatch(bare, /cal-pic/);
+  assert.equal((bare.match(/>Clip a</g) ?? []).length, 1);
+});
+
 test('a day shows at most three lines and says how many more there are', () => {
   const plans = ['a', 'b', 'c', 'd'].map((id, i) => slot(id, '2026-12-24', { slot_index: i }));
   const out = s(weekView(build({ plans }), { focus: '2026-12-24' }));

@@ -18,6 +18,9 @@ import { planVideo } from './plan-hold-helpers.js';
 
 process.env.ASM_NO_WORKER = '1'; // the server inherits it: every job this test causes stays queued
 
+/** With nothing made the shot board and its voice row wait under "Or go shot by shot": a press opens them. */
+const openShots = async (page) => { if (await count(page, '.mk-fold[aria-expanded="false"]')) await click(page, '.mk-fold'); };
+
 const LINES = [
   'Token kya hota hai, ek minute mein samjho.',
   'AI tumhare words ko chote pieces mein todta hai, aur har piece ka ek number hota hai.',
@@ -146,6 +149,7 @@ test('before the voice is made: what stopped, and watching the plan', { skip, ti
         answerNow = options;
         await page.size(width);
         await page.go(`#/make/${id}`, 'document.querySelector(".mk-startbox, .mk-way") !== null');
+        await openShots(page);
         await click(page, '.mk-vfix [data-start="aivoice"]');
         await page.wait('document.querySelector(".ms-stopped") !== null');
         assert.equal(await focused(page), 'div#ms-body', `${name}: the focus came to the panel`);
@@ -237,6 +241,7 @@ test('before the voice is made: what stopped, and watching the plan', { skip, ti
     for (const width of [1440, 390]) {
       await page.size(width);
       await page.go(`#/make/${id}`, 'document.querySelector(".mk-startbox, .mk-way") !== null');
+      await openShots(page);
       await click(page, '[data-start="aivoice"]');
       await page.wait('document.querySelectorAll("[data-startclips]").length === 4');
       assert.equal(await page.evalJs('document.querySelector("[data-startclips]:checked").value'), 'none');

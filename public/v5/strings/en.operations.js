@@ -15,7 +15,26 @@ export const operations = Object.freeze({
   updated: Object.freeze({ text: 'Updated {ago}', now: 'just now', min: '{n} min ago', hours: '{n} h ago', again: 'Look again' }),
   /** The three sheets of the page. */
   sheets: Object.freeze({ now: 'What the app is doing', start: 'Things you can start by hand', look: 'Look it up' }),
-  startSub: 'Every button here asks first. Only reading in your links saves at once.',
+  /** The two folded sheets say what is inside. */
+  inside: Object.freeze({
+    start: 'Write scripts, make the folder of a week, save a backup, look for ideas, delete old files. Every button asks first.',
+    look: 'Connections, the second backup copy, what it cost, the Kaggle accounts, the log.',
+  }),
+  /** The first sentence: how things are (ops.needs.model.js). */
+  needs: Object.freeze({
+    fine: 'Everything works.',
+    notBroken: 'Nothing is broken.',
+    lastBackup: 'The last backup was made {when}.',
+    noBackup: 'There is no backup yet.',
+    backupFailed: 'The last backup did not work.',
+    oldBackup: 'The newest backup is from {when}. Save a new one.',
+    noKey: '{name} has no key yet.',
+    cure: Object.freeze({ keys: 'Open the AI keys', voice: 'Open the keys', accounts: 'Open your accounts', safety: 'Open Stop and pause' }),
+    disk: 'The disk of this laptop is almost full.',
+    vault: 'The backup copy away from this laptop needs you.',
+    unread: 'Not everything could be read, so it is not known whether all is well.',
+    more: Object.freeze({ one: '1 more thing needs you.', other: '{n} more things need you.' }),
+  }),
   unknown: 'Not known',
   notReported: 'Not reported',
   none: 'None',
@@ -126,7 +145,7 @@ export const operations = Object.freeze({
   /** What goes on now (ops.board.model.js). */
   board: Object.freeze({
     line: Object.freeze({
-      failed: Object.freeze({ one: '1 did not finish.', other: '{n} did not finish.' }),
+      failed: Object.freeze({ one: '1 piece of work did not finish.', other: '{n} pieces of work did not finish.' }),
       running: Object.freeze({ one: '1 runs now.', other: '{n} run now.' }),
       waiting: Object.freeze({ one: '1 waits.', other: '{n} wait.' }),
     }),

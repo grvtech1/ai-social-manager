@@ -58,12 +58,13 @@ test('the brief: the last video and why, a trend first, the prayog side, stale n
     assert.equal(b.date, '2026-10-20');
     assert.deepEqual(b.sections.map((s) => s.key), ['last', 'make', 'learn', 'waiting', 'when', 'comments']);
     assert.equal(part('last').title, "Yesterday's video");
-    assert.equal(part('last').lines[0], '"LTX-2.5: free AI video": IG 129');
+    // release 11: the brief says the platform's name and the time as the app does (he read "IG 129" and "18:30" as codes)
+  assert.equal(part('last').lines[0], '"LTX-2.5: free AI video": Instagram 129');
     assert.match(part('last').lines[1], /Early viewing signal: 78% swiped in the first 3 s on Instagram/);
     assert.equal(part('make').lines[0], 'iPhone 17 Pro price cut in India (Google India: 20K+ searches)', 'a trend comes first');
     assert.equal(part('learn').lines[0], 'Next new script: Hook: your gain (experiment "Hook: aapka fayda vs hairani").');
     assert.match(part('waiting').lines[0], /^iPhone 18 Pro: 45 ghante wali battery \(approved 3 days ago: news is getting old/);
-    assert.match(part('when').lines[0], /^Today around 18:30/, 'the last post was a day ago');
+    assert.match(part('when').lines[0], /^Today around 6:30 pm/, 'the last post was a day ago');
     assert.match(part('comments').lines[0], /Comments are off: Setup \(⚙\) → Advanced → turn on "Fetch comments twice a day"/);
   } finally {
     db.close();
@@ -185,7 +186,18 @@ test('09:00: the brief is kept as a report, and the phone message shows each par
     const brief = JSON.parse(row.data_json);
     const text = alertText([{ kind: 'daily_brief', brief }]);
     assert.match(text, /^☀️ <b>Today's plan<\/b> \(2026-10-20\)/);
-    assert.match(text, /📊 <b>Yesterday's video<\/b>\n• "AI &lt;b&gt;bold&lt;\/b&gt; &amp; co": IG 40/);
+    assert.match(text, /📊 <b>Yesterday's video<\/b>\n• "AI &lt;b&gt;bold&lt;\/b&gt; &amp; co": Instagram 40/);
+  } finally {
+    db.close();
+  }
+});
+
+test('when to post: after the usual time it is tomorrow', () => {
+  const db = freshDb('brief-late');
+  try {
+    const when = (at) => dailyBrief(db, settingsFor(db, {}), { now: new Date(at) }).sections.find((s) => s.key === 'when').lines[0];
+    assert.match(when('2026-10-20T12:59:00.000Z'), /^Today around 6:30 pm/, '6:29 pm in India');
+    assert.match(when('2026-10-20T17:00:00.000Z'), /^Tomorrow around 6:30 pm/, '10:30 pm in India');
   } finally {
     db.close();
   }

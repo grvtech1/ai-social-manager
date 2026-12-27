@@ -126,6 +126,12 @@ test('takeFrame: a still of a take at a time, made once and kept; several asked 
   fs.rmSync(takeFramesDir(id), { recursive: true, force: true });
 });
 
+test('takeFrame: a take whose file is gone is refused at once, without FFmpeg and without a folder', async () => {
+  const id = 'ast_gone0000000000001';
+  await assert.rejects(takeFrame({ id, path: path.join(paths.uploads, 'gone.webm') }, 0), (err) => err.status === 404 && /file of this take is gone/.test(err.message));
+  assert.equal(fs.existsSync(takeFramesDir(id)), false);
+});
+
 test('takeFramesDir: only an id the app makes names a stills folder (a restored backup cannot point it elsewhere)', async () => {
   assert.ok(takeFramesDir('ast_0mv9xj3t22c99c8aef5'));
   for (const bad of ['x/../../..', '..', 'ast_../..', 'AST_ABCDEFG', 'ast_', '', 'ast_abc\\..\\..', 'ast_abcdefg/x']) assert.equal(takeFramesDir(bad), null, bad);

@@ -107,7 +107,7 @@ async function fromHome(b, server, width) {
     await send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 });
   }
   await wait('location.hash === "#/results" && !!document.querySelector("#res-ranks")');
-  assert.match(await js('document.querySelector("h1").textContent'), /views on |No best video/); // the headline says the state
+  assert.match(await js('document.querySelector("[data-lead]").textContent'), /views on |No best video/); // the answer says the state (release 11: the page's name is the h1)
   assert.equal(await js(`document.querySelectorAll('${link}').length`), 1);
   assert.equal(await js('document.querySelector("[data-platform][aria-pressed=true]").dataset.platform'), 'youtube');
 }

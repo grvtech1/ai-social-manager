@@ -5,15 +5,14 @@
 export const ai = Object.freeze({
   fileOnly: 'This is set on the laptop, in a file. It cannot be changed here.', // under a setting the app only lets the laptop's own file change
   cards: Object.freeze({
-    free: Object.freeze({ title: 'Free AIs', sub: 'These run after the main AI, or when it is busy. Each one needs its own key, saved under Accounts.' }),
+    free: Object.freeze({ title: 'Free AIs', sub: 'Each one needs its own key, saved under Accounts. The list below says which one does which task.' }),
     tasks: Object.freeze({ title: 'Which AI does each task', sub: 'If the chosen AI is busy, the next free AI runs and the job records which one wrote it.' }),
     spending: Object.freeze({ title: 'Spending limits', sub: 'Paid calls above these limits are refused.' }),
     advanced: Object.freeze({ title: 'Advanced', sub: 'Most people never change these. The Claude settings show only while Claude is the main AI.' }),
   }),
   main: Object.freeze({
     title: 'Main AI',
-    sub: 'This AI writes your scripts. The list of models comes from your own key. Picking one changes nothing until you press Save.',
-    money: 'ChatGPT and Claude cost money for every use. Gemini costs money unless your key is on the free plan. The AI on this PC and "No AI" are free.',
+    sub: 'For everything that has no free AI of its own. Picking another one changes nothing until you press Save.',
     costs: 'Costs money',
     free: 'Free',
     staged: 'Not saved yet. Press Save to use it.',
@@ -22,6 +21,37 @@ export const ai = Object.freeze({
     unknownKey: 'Key not checked',
     newer: 'A newer free model is ready: {model}.',
     useNewer: 'Use it',
+  }),
+  // The answer at the top: which AI writes his scripts, is it free, does it work (ai.model.js writerOf follows the app's own order).
+  answer: Object.freeze({
+    free: '{name} writes your scripts. It is free, and its key {works}.',
+    paid: '{name} writes your scripts. It costs money for every use, and its key {works}.',
+    works: Object.freeze({ live: 'works', saved: 'is saved' }),
+    unchecked: '{name} is set to write your scripts. Its key was not checked.',
+    spent: '{name} writes your scripts, but it has used up its free calls of today. It goes on tomorrow, or the next free AI helps out.',
+    instead: '{main} is the main AI, but the free AI picked for scripts comes first.',
+    change: 'Change who writes scripts',
+    local: 'The AI on this PC writes your scripts. It is free, and nothing is sent. It must be running when a script is written.',
+    none: 'No AI writes your scripts now. The app can only fill in a fixed pattern, in English. It is free, and nothing is sent.',
+    stuck: 'No AI can write a script now: none of the free AIs has a key.',
+    noKey: 'No AI can write a script now: the main AI has no key.',
+  }),
+  fold: Object.freeze({ title: 'More AI settings', inside: 'Ask for changes in Edit, the free AIs, who does which task, spending limits' }),
+  // The switch "aiEdit.proposals": what he asks for in Edit comes back as a list to tick (src/web/api-editor-propose.js).
+  changes: Object.freeze({
+    title: 'Ask for changes',
+    label: 'Ask for changes in Edit',
+    help: 'In Edit you write in your own words what should be different. The app answers with a list of changes: you tick the ones you want, and they go into your draft. One Undo takes them back. No video is made or posted.',
+    needsFree: 'Not possible while the AI for editing is the main AI, because that can cost money.',
+    savedOn: 'Ask for changes is on. You find it in Edit.',
+    savedOff: 'Ask for changes is off.',
+    reader: Object.freeze({
+      google: 'Your wish and the words of the video go to Google\'s free AI as text, never the picture or the sound.',
+      here: 'The AI on this computer reads your words. Nothing is sent.',
+      noKey: 'It needs a free Gemini key, and none is saved.',
+      billed: 'It does not work now: your Gemini key has billing on, and this uses only free AI.',
+      unknown: 'Only Google\'s free AI or the AI on this computer reads your words, as text, never the picture or the sound.',
+    }),
   }),
   legs: Object.freeze({ title: 'Free AIs and their keys', empty: 'The state of the keys could not be read, so they are not listed as saved or missing.' }),
   keys: Object.freeze({ line: 'Keys are saved under Accounts.', link: 'Open the AI keys' }),
@@ -47,5 +77,5 @@ export const ai = Object.freeze({
     differs: 'The app did not keep this change. What is shown is what the app reports now.',
   }),
   said: Object.freeze({ refreshed: 'The list of models is up to date.' }),
-  phone: Object.freeze({ title: 'Main AI', model: 'Model', none: 'Not set' }),
+  phone: Object.freeze({ title: 'Main AI', switches: 'Switches', model: 'Model', none: 'Not set' }),
 });

@@ -119,7 +119,6 @@ test('every paid AI says "Costs money" next to its name, and the free ones say "
   for (const id of ['openai', 'anthropic']) assert.match(labels[id], new RegExp(`data-tone="paid">${A.main.costs}<`), `${id} costs money`);
   for (const id of ['gemini', 'local', 'template']) { assert.doesNotMatch(labels[id], /Costs money/, id); assert.match(labels[id], />Free</, id); }
   assert.match(labels.gemini, /In use now/);
-  assert.match(html, /ChatGPT and Claude cost money for every use\./);
 });
 
 test('Gemini costs money unless its key is on the free plan', async () => {
@@ -129,9 +128,9 @@ test('Gemini costs money unless its key is on the free plan', async () => {
   assert.match(html.match(/<label class="set-opt ai-choice">(?:(?!<\/label>)[\s\S])*value="gemini"[\s\S]*?<\/label>/)[0], /Costs money/);
 });
 
-test('the chooser is a group of radio buttons with one checked, a legend, and every radio has a description', async () => {
+test('the chooser is a group of radio buttons with one checked, named by the heading, and every radio has a description', async () => {
   const { html } = await drawn();
-  assert.match(html, /<fieldset class="set-seg ai-choices"[^>]*><legend class="set-label">Main AI<\/legend>/);
+  assert.match(html, /<h3 id="ai-main-h">Main AI<\/h3>[\s\S]*<fieldset class="set-seg ai-choices" aria-labelledby="ai-main-h"/);
   const radios = html.match(/<input type="radio"[^>]*>/g);
   assert.equal(radios.length, 5);
   assert.deepEqual(radios.filter((t) => /\schecked/.test(t)).map((t) => attrsOf(t).value), ['gemini']);
@@ -226,7 +225,7 @@ test('the four free AIs: name, key state, place in the order, public-only mark a
 });
 
 // ---------- the three switches ----------
-test('three switches, each saying that it saves at once, with its state in aria-checked and its older words', async () => {
+test('three switches, each saying that it saves at once, with its state in aria-checked and its words', async () => {
   const { html } = await drawn();
   for (const id of ['suggest', 'pacing', 'design']) {
     const tag = html.match(new RegExp(`<button[^>]*id="ai-sw-${id}"[^>]*>`))[0];
@@ -239,7 +238,7 @@ test('three switches, each saying that it saves at once, with its state in aria-
     assert.ok(html.includes(switchWords(id).label), `${id} label`);
   }
   assert.equal([...html.matchAll(/Saves as soon as you switch it\. No Save needed\./g)].length, 3);
-  assert.match(html, /Suggest edits \(beta\)/);
+  assert.match(html, /Ask for changes in Edit/);
   assert.match(html, /Design tools for image posts/);
 });
 
@@ -264,12 +263,12 @@ test('while a switch saves, it is busy and every switch is unavailable (one at a
   await pending;
 });
 
-test('Suggest edits explains why it cannot be turned on while AI Edit uses the main AI', async () => {
+test('Ask for changes explains why it cannot be turned on while AI Edit uses the main AI', async () => {
   const settings = SETTINGS();
   settings.aiEdit.ai = 'main';
   const { html } = await drawn({ settings });
   assert.match(html.match(/<button[^>]*id="ai-sw-suggest"[^>]*>/)[0], /aria-disabled="true"/);
-  assert.match(html, /Requires AI Edit set to Free or Local/);
+  assert.match(html, /Not possible while the AI for editing is the main AI/);
   assert.match(html.match(/<button[^>]*id="ai-sw-suggest"[^>]*>/)[0], /aria-describedby="[^"]*ai-sw-suggest-why/);
 });
 
@@ -295,7 +294,7 @@ test('a phone gets words only: the saved AI, its model and the three switches; n
   const words = text(html);
   assert.match(words, /Main AI Gemini \(Google\)/);
   assert.match(words, /Model Gemini 3\.8 Flash/);
-  assert.match(words, /Suggest edits \(beta\) Off/);
+  assert.match(words, /Ask for changes in Edit Off/);
   assert.match(words, /Show pacing hints in the editor On/);
   assert.match(words, /Design tools for image posts Off/);
 });

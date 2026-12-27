@@ -70,3 +70,13 @@ test('GET /looks answers the hooks without answers by default and with them for 
   assert.ok((await get(f, '?hooks=answers')).hooks.every((h) => typeof h.supported === 'boolean' && 'why' in h));
   assert.ok((await get(f, '?hooks=other')).hooks.every((h) => !('supported' in h)));
 });
+
+test('looksView with hookAnswers names the checks a hook misses, as many as it did not pass', () => {
+  const f = setup();
+  const view = looksView(f.ctx, f.item.id, { canWrite: true, hookAnswers: true });
+  for (const h of view.hooks) {
+    assert.equal(h.misses.length, h.checksTotal - h.checksPassed);
+    assert.ok(h.misses.every((id) => id.startsWith('hook.')), h.misses.join());
+  }
+  assert.ok(view.hooks.some((h) => h.misses.length > 0), 'the long hook of this fixture misses at least its length');
+});

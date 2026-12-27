@@ -36,24 +36,25 @@ function fakeApp({ hold = null } = {}) {
 function rig({ phone = false, app = fakeApp(), withSlot = true } = {}) {
   const doc = { activeElement: null, body: { name: 'body' } };
   doc.activeElement = doc.body;
-  let nodes = [];
   const make = (props) => {
     const node = { ...props, focused: 0, closest: (sel) => (sel === '[data-ai]' && props.dataset.ai ? node : null), focus() { node.focused += 1; doc.activeElement = node; } };
     return node;
   };
-  const box = {
-    html: '',
+  /** A slot of the page. There are two: the answer with the choice, and the part inside "More options". */
+  const makeBox = () => ({
+    html: '', nodes: [],
     get innerHTML() { return this.html; },
     set innerHTML(value) {
-      if (nodes.includes(doc.activeElement)) doc.activeElement = doc.body; // the element that had focus is gone
+      if (this.nodes.includes(doc.activeElement)) doc.activeElement = doc.body; // the element that had focus is gone
       this.html = value;
-      nodes = [];
+      this.nodes = [];
       for (const m of String(value).matchAll(/<(?:input|select|button)\b[^>]*data-ai="(\w+)"[^>]*>/g)) {
-        nodes.push(make({ dataset: { ai: m[1], id: m[0].match(/data-id="(\w+)"/)?.[1] }, value: m[0].match(/\svalue="([^"]*)"/)?.[1] ?? '', tag: m[0] }));
+        this.nodes.push(make({ dataset: { ai: m[1], id: m[0].match(/data-id="(\w+)"/)?.[1] }, value: m[0].match(/\svalue="([^"]*)"/)?.[1] ?? '', tag: m[0] }));
       }
     },
-    contains: (n) => nodes.includes(n),
+    contains(n) { return this.nodes.includes(n); },
     querySelector(sel) {
+      const { nodes } = this;
       let m = sel.match(/^\[data-ai="choice"\]\[value="(\w+)"\]$/);
       if (m) return nodes.find((n) => n.dataset.ai === 'choice' && n.value === m[1]) ?? null;
       m = sel.match(/^\[data-ai="flip"\]\[data-id="(\w+)"\]$/);
@@ -61,9 +62,12 @@ function rig({ phone = false, app = fakeApp(), withSlot = true } = {}) {
       m = sel.match(/^\[data-ai="(model|refresh)"\]$/);
       return m ? nodes.find((n) => n.dataset.ai === m[1]) ?? null : null;
     },
-  };
+  });
+  const slots = [makeBox(), makeBox()];
+  const nodesNow = () => slots.flatMap((s) => s.nodes);
+  const box = { get innerHTML() { return slots.map((s) => s.html).join(''); } };
   const handlers = { change: [], click: [] };
-  const view = { querySelector: (sel) => (sel === '[data-slot="ai"]' && withSlot ? box : null) };
+  const view = { querySelector: (sel) => (!withSlot ? null : sel === '[data-slot="ai"]' ? slots[0] : sel === '[data-slot="ai-more"]' ? slots[1] : null) };
   const store = createEditStore({ settings: app.live, memory: {} });
   const state = { alive: true, phone, phoneSeen: 0, staged: 0, reloads: 0 };
   const ai = mountAi({
@@ -71,9 +75,9 @@ function rig({ phone = false, app = fakeApp(), withSlot = true } = {}) {
     listen: (type, fn) => handlers[type].push(fn),
     phone: () => state.phone, onPhone: () => { state.phone = true; state.phoneSeen += 1; }, onStaged: () => { state.staged += 1; },
   });
-  const node = (kind, pick) => nodes.find((n) => n.dataset?.ai === kind && (pick === undefined || n.value === pick || n.dataset.id === pick));
+  const node = (kind, pick) => nodesNow().find((n) => n.dataset?.ai === kind && (pick === undefined || n.value === pick || n.dataset.id === pick));
   return {
-    app, doc, box, ai, state, store, node, nodes: () => nodes,
+    app, doc, box, ai, state, store, node, nodes: nodesNow,
     change: (el, value) => { if (value !== undefined) el.value = value; for (const fn of handlers.change) fn({ target: el }); },
     click: (el) => { el.focus(); for (const fn of handlers.click) fn({ target: el }); },
     fire: (el) => { for (const fn of handlers.click) fn({ target: el }); },

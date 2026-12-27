@@ -45,3 +45,15 @@ export async function stillOf(screen, mode, doc) {
   if (mode === 'photo') return file ? picture(file.url, doc) : null;
   return (mode === 'camera' || mode === 'avatar') && file ? frameOf(file.url, doc) : null;
 }
+
+/**
+ * This video's own first frame, for the drawing when the chosen presenter has no file: of the made video, else of the first
+ * take that has stills (`takes()` asks for them only then), else null. `detail` = GET /api/content/:id.
+ */
+export async function ownFrame(detail, takes, doc) {
+  const made = detail?.urls?.video;
+  if (made) return frameOf(made, doc);
+  const answer = await takes().catch(() => null);
+  const take = (answer?.takes ?? []).find((t) => t.measured === true);
+  return take ? picture(`/api/takes/${encodeURIComponent(take.id)}/frame?t=0.5`, doc) : null;
+}

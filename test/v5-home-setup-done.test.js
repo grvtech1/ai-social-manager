@@ -52,16 +52,17 @@ test('loadSetupDone: a paired phone is refused the phone page, and that itself s
   assert.equal(await loadSetupDone(api({ ...answers(PHONE), '/api/accounts': new Error('down') })), null);
 });
 
-test('the head of the setup list says how many are done, and nothing once all six are', () => {
+// Release 11: "needs 2 things" beside "4 of 6 done" read as two answers to one question. With lines of his own the list has
+// that one number and says the six steps in words; the count stands only when no line is his (a technician's).
+test('the setup list has one number: his lines, or the six steps when none is his, and nothing once all six are done', () => {
   const rows = preflightRows({ checks: [{ id: 'd', level: 'warn', message: 'Disk low', fix: '' }] });
-  const some = String(bandView(rows, { done: 4, total: 6 }));
-  const [chip, list] = some.split('</summary>');
-  assert.doesNotMatch(chip, /of 6/, 'the chip keeps its own count');
-  assert.ok(list.indexOf('4 of 6 done') > -1 && list.indexOf('4 of 6 done') < list.indexOf('class="band-row '), 'above the rows');
-  assert.match(list, /Brand, accounts, voice and phone: 4 of 6 done/);
+  const [chip, list] = String(bandView(rows, { done: 4, total: 6 })).split('</summary>');
+  assert.match(chip, /Setup needs 1 thing/);
+  assert.doesNotMatch(chip + list, /of 6/);
+  assert.match(list, /Brand, accounts, voice and phone are not all set up yet\. <a class="tlink" href="#\/settings">Finish in Settings<\/a>/);
   assert.equal((list.match(/class="band-row /g) ?? []).length, 1, 'the list is as it was');
-  assert.doesNotMatch(String(bandView(rows, { done: 6, total: 6 })), /of 6/);
-  assert.doesNotMatch(String(bandView(rows, null)), /of 6/);
-  assert.doesNotMatch(String(bandView(rows)), /of 6/);
+  const tech = preflightRows({ checks: [{ id: 'whisper', level: 'warn', message: 'Offline speech reading is not set up', fix: '' }] });
+  assert.match(String(bandView(tech, { done: 4, total: 6 })), /Brand, accounts, voice and phone: 4 of 6 done/);
+  for (const done of [{ done: 6, total: 6 }, null, undefined]) assert.doesNotMatch(String(bandView(rows, done)), /of 6|not all set up/);
   assert.equal(String(bandView([], { done: 4, total: 6 })), '', 'no list, no head');
 });

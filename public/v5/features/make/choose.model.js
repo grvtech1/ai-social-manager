@@ -8,7 +8,7 @@ import { INSTANT, hasActiveShot, shotCards } from './board.model.js';
 import { animatedStop, startStop } from './start.model.js';
 
 /** The video's own states that only exist once a video was made. */
-const PAST_SCRIPT = new Set(['rendered', 'review_required', 'approved', 'scheduled', 'uploading', 'published', 'failed', 'rejected']);
+export const PAST_SCRIPT = new Set(['rendered', 'review_required', 'approved', 'scheduled', 'uploading', 'published', 'failed', 'rejected']);
 
 /**
  * Nothing of the video is made: no voice (his clip's own sound counts), no takes to cut, no shot that took work and none on its way.
@@ -59,7 +59,8 @@ const BUILD = Object.freeze({
  */
 export function chooseCards(state, { detail = null, animated = null } = {}) {
   const fit = fitting(state);
-  const list = [fit, ...KEYS.filter((k) => k !== fit)].map((key) => ({ key, fits: key === fit, ...BUILD[key](state, { detail, animated }) }));
+  const fitsNone = state.presenter === 'photo' || state.presenter === 'avatar'; // a script for a photo or an avatar is for none of the three
+  const list = [fit, ...KEYS.filter((k) => k !== fit)].map((key) => ({ key, fits: key === fit && !fitsNone, ...BUILD[key](state, { detail, animated }) }));
   const main = list.findIndex((c) => c.href || c.act || c.lead);
   return Object.freeze(list.map((c, i) => Object.freeze({ ...c, main: i === main })));
 }

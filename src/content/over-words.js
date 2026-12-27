@@ -2,7 +2,7 @@
 // over his words, and at which words of the video they may. The change of the draft itself is pure (edit-inserts.js).
 import fs from 'node:fs';
 import { paths } from '../config.js';
-import { insideDir } from '../core/safe-paths.js';
+import { insideDir, isNetworkPath } from '../core/safe-paths.js';
 import { parseJson } from '../core/util.js';
 import { invalid } from '../core/errors.js';
 import { probe } from '../media/ffmpeg.js';
@@ -16,7 +16,7 @@ import { secondsOf } from './files-list.js';
 const KINDS = new Set([...OVER_KINDS.clip, ...OVER_KINDS.picture]);
 
 /** True when a stored path is a file inside the app's own folder (a link that leads out of it is not). */
-export const fileHere = (file) => Boolean(file) && fs.existsSync(file) && insideDir(paths.data, fs.realpathSync(file)) && fs.statSync(file).isFile();
+export const fileHere = (file) => Boolean(file) && !isNetworkPath(file) && fs.existsSync(file) && insideDir(paths.data, fs.realpathSync(file)) && fs.statSync(file).isFile();
 
 /** The server's look at the file of an insert: { id, moving, seconds }, or a refusal in words. `measured`: lengths read just now, by id. */
 export function overFile(db, contentId, assetId, measured = {}) {
@@ -58,12 +58,15 @@ export function placeReader({ db, settings, pkg: saved }) {
   const pkg = withHisTakes(saved);
   const kept = pkg.scenes.flatMap((s) => (pkg.takePlan?.lines ?? []).filter((l) => l.sceneId === s.id && l.status === 'kept' && l.end > l.start));
   const under = (insert) => kept.filter((l) => l.takeId === insert.takeId && l.start < insert.to - EPS && l.end > insert.from + EPS);
+  /** Seconds the video plays of a take from `from` to `to`: without its cut words, and shorter where he made them faster. */
+  const played = (takeId, from, to) => {
+    const uncut = (a, b) => wordCutsOf(pkg.takePlan, takeId).reduce((left, r) => left - Math.max(0, Math.min(r.to, b) - Math.max(r.from, a)), Math.max(0, b - a));
+    const fast = (pkg.takePlan.speedRanges ?? []).filter((r) => r.takeId === takeId);
+    return fast.reduce((left, r) => left - uncut(Math.max(r.from, from), Math.min(r.to, to)) * (1 - 1 / r.speed), uncut(from, to));
+  };
   /** Seconds of kept words before the insert. The pauses between them add a little: the render counts the real frames. */
-  const before = (insert, first) => kept.slice(0, kept.indexOf(first) + 1).reduce((sum, line) => {
-    const to = line === first ? Math.max(line.start, insert.from) : line.end;
-    const cut = wordCutsOf(pkg.takePlan, line.takeId).reduce((t, r) => t + Math.max(0, Math.min(r.to, to) - Math.max(r.from, line.start)), 0);
-    return sum + (to - line.start) - cut;
-  }, 0);
+  const before = (insert, first) => kept.slice(0, kept.indexOf(first) + 1)
+    .reduce((sum, line) => sum + played(line.takeId, line.start, line === first ? Math.max(line.start, insert.from) : line.end), 0);
   return (insert) => {
     if (chooseLayout(db, settings, pkg) === 'split') return 'split-video';
     const lines = under(insert);

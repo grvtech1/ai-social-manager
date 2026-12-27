@@ -14,6 +14,7 @@
 .script-page .shead .line { color: var(--ink2); font-size: var(--fs-body); margin-top: 4px; }
 .script-page .shead .acts { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; max-width: 100%; }
 .script-page .shead .why { max-width: 420px; text-align: right; }
+.script-page .shead .acts .link { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; } /* the other way: text under the one button */
 .script-page .made { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); }
 .script-page .made b { color: var(--ink); }
 
@@ -36,6 +37,9 @@
 .script-page .hk .why { font-size: var(--fs-help); color: var(--muted); }
 .script-page .hk .mine { grid-column: 1 / -1; justify-self: start; padding: 2px 8px; border-radius: var(--r); background: var(--yellow); font-size: var(--fs-help); font-weight: 700; color: var(--ink); }
 .script-page .hk .late { grid-column: 1 / -1; font-size: var(--fs-help); font-weight: 700; color: var(--warn-ink); }
+/* the AI PICK and the check counts disagree: one line says which to take, and that card carries the mark */
+.script-page .hk-advice { margin-top: 8px; font-size: var(--fs-help); font-weight: 700; color: var(--ink2); }
+.script-page .hk .take { grid-column: 1 / -1; justify-self: start; padding: 2px 8px; border: 1.5px solid var(--ink); border-radius: var(--r); font-size: var(--fs-help); font-weight: 700; color: var(--ink); }
 .script-page .hk.on { border: 2.5px solid var(--ink); padding: 11px 13px; background: var(--cream); }
 .script-page .hk[disabled] { cursor: not-allowed; opacity: .75; }
 .script-page .hpanel .confirm, .script-page .lpanel .confirm, .script-page .sstate .confirm { margin-top: 10px; }

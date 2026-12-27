@@ -156,16 +156,17 @@ export function createAdder({ page, dialog, calls, say, added, target = () => nu
     }
   }
 
-  dialog.addEventListener('submit', (ev) => { ev.preventDefault(); send(ev.target); });
-  dialog.addEventListener('change', (ev) => { const form = ev.target.closest('form'); if (form) { showFields(form); settle(form); } });
-  dialog.addEventListener('input', (ev) => { const form = ev.target.closest('form'); if (form) settle(form); });
+  const gone = new AbortController(); // the dialog stays in the page when this one goes
+  dialog.addEventListener('submit', (ev) => { ev.preventDefault(); send(ev.target); }, { signal: gone.signal });
+  dialog.addEventListener('change', (ev) => { const form = ev.target.closest('form'); if (form) { showFields(form); settle(form); } }, { signal: gone.signal });
+  dialog.addEventListener('input', (ev) => { const form = ev.target.closest('form'); if (form) settle(form); }, { signal: gone.signal });
   dialog.addEventListener('click', (ev) => {
     if (sending) return;
     if (ev.target.closest('[data-again]')) { close(); choose(); } else if (ev.target.closest('[data-skip]')) { queue = queue.slice(1); next(); }
     else if (ev.target.closest('[data-go]')) next(); else if (ev.target.closest('[data-cancel]')) close();
-  });
+  }, { signal: gone.signal });
   // Esc leaves the form, never an upload that is on its way.
-  dialog.addEventListener('cancel', (ev) => { ev.preventDefault(); if (!sending) close(); });
+  dialog.addEventListener('cancel', (ev) => { ev.preventDefault(); if (!sending) close(); }, { signal: gone.signal });
 
   const hasFiles = (ev) => [...(ev.dataTransfer?.types ?? [])].includes('Files');
   const marked = (on) => page.classList.toggle('dropping', on);
@@ -194,6 +195,7 @@ export function createAdder({ page, dialog, calls, say, added, target = () => nu
       release();
       if (dialog.open) dialog.close();
       field.remove();
+      gone.abort();
     },
   });
 }

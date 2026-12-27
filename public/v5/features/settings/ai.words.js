@@ -2,6 +2,7 @@
 // field's key; the picks of a task use settingsA.ai.taskOptions), so the two looks cannot name a field differently. Not a model file: it reads
 // the older strings (the models stay free of them). Own names only: a value such as 'constructor' must not find a function on the prototype.
 import { STRINGS as V2 } from '../../../v2/strings/en.js';
+import { ai as A } from '../../strings/en.ai.js';
 import { AI_DEFS } from './ai.model.js';
 
 const FIELDS = V2.settingsA.ai.fields;
@@ -36,7 +37,7 @@ export function aiLabelsIn(text) {
 }
 
 const SWITCH_WORDS = Object.freeze({
-  suggest: V2.settingsA.ai.suggest, // title, label, help, needsFree, savedOn, savedOff
+  suggest: A.changes, // its own words here: the list to tick stands in Edit of this look (title, label, help, needsFree, savedOn, savedOff)
   pacing: V2.settingsA.ai.pacing, // title, label, help, savedOn, savedOff
   design: V2.posts.design.settings, // title, label, help, savedOn, savedOff
 });

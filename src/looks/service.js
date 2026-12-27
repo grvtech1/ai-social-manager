@@ -92,7 +92,8 @@ function hooksOf(db, pkg, answers) {
     if (!answers) return Object.freeze(base);
     const offer = hookOffer(hook.text, { units, evidence, lang, angle: ANGLE_OF[hook.angle] ?? 'result' });
     const line = units.find((u) => u.id === (offer.answerRef?.sceneId ?? null));
-    return Object.freeze({ ...base, answer: line ? line.text.slice(0, 160) : null, supported: offer.supported, why: offer.why });
+    const misses = Object.freeze(checks.filter((c) => c.status !== 'pass').map((c) => c.id));
+    return Object.freeze({ ...base, misses, answer: line ? line.text.slice(0, 160) : null, supported: offer.supported, why: offer.why });
   }));
 }
 

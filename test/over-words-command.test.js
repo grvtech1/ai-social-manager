@@ -219,6 +219,12 @@ test('the first second is counted in the finished video: words cut before it do 
   refused(overWorld({ lines: { 'hook:1': { status: 'dropped' } } }), setOver(8, 10, over('ast_clip')), /The first second of the video/);
 });
 
+test('the first second is counted at the speed he gave the words', () => {
+  const fast = (pkg) => ({ ...pkg, takePlan: { ...pkg.takePlan, speedRanges: [{ takeId: 'tk_a', firstWord: 0, lastWord: 3, from: 0, to: 1.9, speed: 1.25 }] } });
+  refused(overWorld({ change: fast }), setOver(2, 5, over('ast_clip')), /The first second of the video/);
+  assert.ok(send(overWorld({ change: fast }), setOver(3, 5, over('ast_clip'))), '1.5 s of his words last 1.2 s');
+});
+
 test('the place is asked for every step that would store it, not for taking it off', () => {
   const w = overWorld({ scenes: SPLIT_S2, inserts: [overInsert(18, 20, over('ast_clip'))] }); // the point was made split later
   assert.equal(insertsOf(send(w, clear(18))), undefined);

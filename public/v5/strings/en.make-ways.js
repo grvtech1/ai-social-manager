@@ -32,6 +32,11 @@ export const WAYS = Object.freeze({
   own: 'Your own voice, from your recording',
   ownShort: 'Your voice',
   clipVoice: 'The voice in your clip',
+  ownLater: 'Your own voice comes with your recording',
+  avatarLater: 'The voice comes with your avatar clip',
+  inNoLook: '{lines}, no look yet', // what the folded "Or go shot by shot" holds
+  inSomeLook: '{lines}, {n} with no look yet',
+  inAllLook: '{lines}, each with a look',
   working: 'The app is working on this video now.',
   hasScript: 'Your script has {lines}, about {s} seconds.',
   nextEdit: 'Next: Edit',

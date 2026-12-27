@@ -44,7 +44,10 @@ const floatView = (card) => html`<g class="hs-float hs-c-${card}"><rect class="h
 /** The captions: a strip with two ink lines, on the seam of a half screen, else low over his chest. */
 const captionView = (at) => html`<g class="hs-cap"><rect x="200" y="${r(at - 62)}" width="680" height="124"/><path class="hs-pen fat" d="M270 ${r(at - 16)}H810"/><path class="hs-pen" d="M360 ${r(at + 28)}H720"/></g>`;
 
-export const sketchView = (sketch, still = null) => html`<svg class="hs-frame" viewBox="0 0 ${FRAME_W} ${FRAME_H}" role="img" aria-label="${sketch.sentence}">${sketch.picture ? pictureView(sketch) : ''}${sketch.him ? himView(sketch, still) : ''}${sketch.float ? floatView(sketch.card) : ''}${sketch.seam ? html`<path class="hs-seam" d="M0 ${r(sketch.seam)}H${FRAME_W}"/>` : ''}${captionView(sketch.seam ?? CAPTION_LOW)}</svg>`;
+/** `scene` = this video's own first frame, for a video with nobody in the picture: it has its captions, so none are drawn over it. */
+export const sketchView = (sketch, still = null, scene = null) => (scene && sketch.kind === 'alone'
+  ? html`<svg class="hs-frame" viewBox="0 0 ${FRAME_W} ${FRAME_H}" role="img" aria-label="${sketch.sentence}"><image class="hs-scene" href="${scene.url}" x="0" y="0" width="${FRAME_W}" height="${FRAME_H}" preserveAspectRatio="xMidYMid slice"/></svg>`
+  : html`<svg class="hs-frame" viewBox="0 0 ${FRAME_W} ${FRAME_H}" role="img" aria-label="${sketch.sentence}">${sketch.picture ? pictureView(sketch) : ''}${sketch.him ? himView(sketch, still) : ''}${sketch.float ? floatView(sketch.card) : ''}${sketch.seam ? html`<path class="hs-seam" d="M0 ${r(sketch.seam)}H${FRAME_W}"/>` : ''}${captionView(sketch.seam ?? CAPTION_LOW)}</svg>`);
 
 /** A card style as a small print: its paper, its band and two lines of ink. */
 export const cardPrint = (style) => html`<svg class="hs-print hs-c-${style}" viewBox="0 0 90 120" aria-hidden="true" focusable="false"><rect class="hs-ground" width="90" height="120"/><rect class="hs-accent" width="90" height="38"/><rect class="hs-sheet" x="9" y="52" width="72" height="56"/><path class="hs-pen" d="M19 70H71M19 84H63M19 98H55"/></svg>`;

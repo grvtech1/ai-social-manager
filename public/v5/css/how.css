@@ -1,7 +1,6 @@
 /* "How it looks" (#/how/<video>): the drawing of the frame is a print taped on the desk, ink on paper with his still in it;
    the choices are slips beside it, the chosen words under the marker; one strip at the foot holds the press. No style attributes. */
 .hw-page { padding-bottom: 0; }
-.hw-top { grid-template-columns: auto minmax(0, 1fr); }
 .hw-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 10px 18px; padding: 0 0 22px; }
 .hw-head h2 { padding: 3px 14px 6px; background: var(--card); box-shadow: var(--sh-flat); transform: rotate(-.5deg); font-size: 28px; font-weight: 900; letter-spacing: -.03em; line-height: 1.05; }
 .hw-head p { padding: 6px 12px; background: var(--card); box-shadow: var(--sh-flat); }

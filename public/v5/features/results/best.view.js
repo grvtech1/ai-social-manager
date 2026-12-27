@@ -26,12 +26,12 @@ function missing({ kind, have, need }) {
 /** `start`: nothing else on the page leads on, so this sheet holds the black button. */
 export function bestView(m, { start = false } = {}) {
   if (m.kind !== 'best') {
-    return html`<section class="res-best res-best-none"><div><h1 data-lead tabindex="-1">${T.noName}</h1><p>${missing(m)}</p>
+    return html`<section class="res-best res-best-none"><div><h2 data-lead tabindex="-1">${T.noName}</h2><p>${missing(m)}</p>
       ${start ? html`<a class="btn y" href="#/home">${STRINGS.results.next.start}</a>` : ''}</div></section>`;
   }
   const href = `#/post/${encodeURIComponent(m.id)}`;
   return html`<section class="res-best">
     <div class="res-best-pic" aria-hidden="true" data-best-pic="${m.id}"><span${lang(m.title)}>${m.title}</span></div>
-    <div><p class="res-kicker">${T.kicker}</p><h1 data-lead tabindex="-1">${headline(m)}</h1>
+    <div><p class="res-kicker">${T.kicker}</p><h2 data-lead tabindex="-1">${headline(m)}</h2>
       <p class="res-best-name"><a class="link" href="${href}"${lang(m.title)}>${m.title}</a> <small>${day(m.publishedAt)}</small></p></div></section>`;
 }

@@ -102,6 +102,23 @@ test('a photo that needs a credit brings it once into both texts, also when it i
   assert.deepEqual(off.texts, before.texts);
 });
 
+test('a photo the app fetched from Wikimedia Commons brings the credit that came with it, licence once', () => {
+  const w = overWorld({ change: quiet });
+  addFile(w.db, null, 'ast_wiki', 'image', { origin: 'wikimedia', rights: 'cc', license: 'CC BY-SA 4.0', attribution: 'Photo: B. Maker, CC BY-SA 4.0 · Wikimedia Commons' });
+  addFile(w.db, null, 'ast_photo', 'image', { rights: 'cc', license: 'CC BY 4.0', attribution: 'A. Maker' });
+  assert.deepEqual(save(w, setOver(4, 8, over('ast_wiki'))).says('Credit: B. Maker, CC BY-SA 4.0 · Wikimedia Commons'), [1, 1]);
+  const both = save(w, setOver(12, 14, over('ast_photo')));
+  assert.deepEqual(both.says('Credit: B. Maker, CC BY-SA 4.0 · Wikimedia Commons; A. Maker (CC BY 4.0)'), [1, 1]);
+});
+
+test('the credits of five photos are all there: none is cut off', () => {
+  const w = overWorld({ change: quiet });
+  const names = Array.from({ length: 5 }, (_, k) => `Maker number ${k} with a long name, CC BY-SA 4.0 · Wikimedia Commons`);
+  names.forEach((name, k) => addFile(w.db, null, `ast_wiki${k}`, 'image', { origin: 'wikimedia', rights: 'cc', license: 'CC BY-SA 4.0', attribution: `Photo: ${name}` }));
+  const got = save(w, ...names.map((_, k) => setOver(3 + k * 3, 4 + k * 3, over(`ast_wiki${k}`))));
+  assert.deepEqual(got.says(`Credit: ${names.join('; ')}`), [1, 1]);
+});
+
 test('a photo of his own with a name written on it brings no credit', () => {
   const w = overWorld({ change: quiet });
   addFile(w.db, null, 'ast_mine', 'image', { rights: 'owned', attribution: 'Me' });

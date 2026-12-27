@@ -149,7 +149,9 @@ function jumpsView(group) {
   const parts = W.jumps[group.id] ?? group.cards.map((c) => [`set-c-${c.id}`, cardTitle(c)]);
   return parts.length < MANY ? '' : html`<ul class="set-jumps" aria-label="${W.jumpsLabel}">${parts.map(([id, label]) => html`<li><button type="button" class="tlink" data-jump="${id}">${label}</button></li>`)}</ul>`;
 }
-const panelView = (group, ctx, current) => html`<section class="set-panel" id="set-p-${group.id}" aria-labelledby="set-g-${group.id}"${flag('hidden', group.id !== current)}><h2 id="set-g-${group.id}" tabindex="-1">${W.groups[group.id]}</h2>${jumpsView(group)}${aboutView(group.id, ctx.readOnly)}${liveSlot(group)}${group.cards.map((c) => html`${cardView(c, ctx)}${SLOT_AFTER.get(c.id) ?? ''}`)}</section>`;
+/** The AI section asks one thing: who writes. Everything else of it is behind one fold (the switches and the free AIs in a slot of their own). */
+const aiPanel = (group, ctx) => html`${liveSlot(group)}<details class="set-fold" id="ai-more"><summary><span class="fold-w"><b>${AI.fold.title}</b><span class="set-hint">${AI.fold.inside}</span></span></summary>${aboutView('ai', ctx.readOnly)}<div class="ai-slot" data-slot="ai-more"></div>${group.cards.map((c) => cardView(c, ctx))}</details>`;
+const panelView = (group, ctx, current) => html`<section class="set-panel" id="set-p-${group.id}" aria-labelledby="set-g-${group.id}"${flag('hidden', group.id !== current)}><h2 id="set-g-${group.id}" tabindex="-1">${W.groups[group.id]}</h2>${group.id === 'ai' ? aiPanel(group, ctx) : html`${jumpsView(group)}${aboutView(group.id, ctx.readOnly)}${liveSlot(group)}${group.cards.map((c) => html`${cardView(c, ctx)}${SLOT_AFTER.get(c.id) ?? ''}`)}`}</section>`;
 
 const here = (on) => (on ? raw(' aria-current="true"') : '');
 const slip = (id, current) => html`<li><button type="button" class="set-go" data-go="${id}" aria-controls="set-p-${id}"${here(id === current)}><b>${W.groups[id]}</b><span>${W.inside[id]}</span></button></li>`;
@@ -171,12 +173,14 @@ export const problemsNote = (problems) => (Array.isArray(problems) && problems.l
  * The save bar and the status line (what happened to the last save). `status`: { text, tone: ok | error }. While something is unsaved the bar holds
  * the count, the two buttons and, under them, the status (one small bar, so it never hides much of the page). With nothing unsaved the status is
  * one quiet line. A read-only page has no buttons at all, whatever is waiting: only the status line.
+ * `elsewhere` = the section the changes stand in, while a section that works at once is open: one line instead of the bar.
  * `back` (an accepted return target): a second button, Save and go back, next to Save.
  */
-export function barView({ count = 0, status = null, readOnly = false, back = null, busy = false }) {
+export function barView({ count = 0, status = null, readOnly = false, back = null, busy = false, elsewhere = null }) {
   const off = busy ? html` disabled aria-busy="true"` : '';
   const line = status ? html`<p class="set-status" id="set-status" tabindex="-1" data-tone="${status.tone}">${status.text}</p>` : '';
   if (readOnly || !Number.isInteger(count) || count <= 0) return line;
+  if (elsewhere) return html`${line}<p class="set-elsewhere">${plural(count, W.bar.elsewhere)} <button type="button" class="tlink" data-go="${elsewhere}">${W.bar.goThere}</button></p>`; // this section works at once: no Save here
   return html`<div class="set-savebar" role="region" aria-label="${W.bar.region}"><p class="set-count">${plural(count, W.bar.unsaved)}</p><div class="set-act"><span class="set-keys">${W.bar.keys}</span><button type="button" class="btn" data-act="discard"${off}>${plural(count, W.bar.discard)}</button>${back ? html`<button type="button" class="btn" data-act="save-back"${off}>${RW.saveGo}</button>` : ''}<button type="button" class="btn k" data-act="save"${off}>${W.bar.save}</button></div>${line}</div>`;
 }
 

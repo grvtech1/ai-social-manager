@@ -11,7 +11,7 @@ import { paths } from '../src/config.js';
 import { newId, nowIso } from '../src/core/util.js';
 import { applyEditorDraft, commandEditorDraft, getEditorDraft } from '../src/content/edit-drafts.js';
 import { OVER_DRAW_VERSION, overState } from '../src/media/over-draw.js';
-import { canReuseRender, renderFingerprints } from '../src/media/render.js';
+import { canReuseRender, renderContent, renderFingerprints } from '../src/media/render.js';
 import { addFile, fileRender, over, overInsert, overWorld, setOver } from './over-words-fixture.js';
 
 const key = (w, extra = {}) => overState({ db: w.db, version: w.now(), pkg: w.now().package, ...extra });
@@ -66,6 +66,16 @@ test('approved, and the row of the file says something else since: the recorded 
   w.db.run("UPDATE assets SET sha256 = 'another' WHERE id = 'ast_clip'");
   assert.deepEqual(key(w), made);
   assert.deepEqual(prints(w), before);
+});
+
+test('approved, and the file is gone from this computer since: its finished video is used again, and a new export is refused', async () => {
+  const w = overWorld({ inserts: [insert()] });
+  finished(w, { key: key(w), drawn: [] });
+  approve(w);
+  w.db.run("UPDATE assets SET path = path || '.gone' WHERE id = 'ast_clip'");
+  const make = (extra = {}) => renderContent({ db: w.db, secrets: null, settings: settingsFor(w.db), contentId: w.item.id, ...extra });
+  assert.equal((await make()).reused, true);
+  await assert.rejects(make({ force: true }), /is gone from this computer/);
 });
 
 test('approved with a finished video that has none of them: nothing is drawn into it, whatever its package says', () => {

@@ -92,7 +92,7 @@ function toRow(video, workerPaused) {
   const at = whenOf(video, place.tab);
   const platforms = place.tab === 'posted' ? Object.keys(PLATFORM_NAME).filter((k) => video.posts.some((p) => p.platform === k && p.state === 'published')) : [];
   return Object.freeze({
-    ...place, id: video.id, title: video.title, lang: video.lang, coverUrl: video.coverUrl, at, date: inWords(DAY, at), platforms: Object.freeze(platforms),
+    ...place, id: video.id, title: video.title, lang: video.lang, coverUrl: video.coverUrl, frameUrl: video.frameUrl, at, date: inWords(DAY, at), platforms: Object.freeze(platforms),
   });
 }
 

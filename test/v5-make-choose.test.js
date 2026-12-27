@@ -95,7 +95,7 @@ test('the head of an unmade video asks the question; no count, no grey Next', ()
   assert.ok(text(out).includes('Nothing is made yet'));
   assert.doesNotMatch(text(out), /0 of|Next: Check|ready/);
   assert.doesNotMatch(out, /disabled/);
-  const or = String(orView(nothing()));
+  const or = String(orView(nothing(), { shotsOpen: true }));
   assert.ok(text(or).includes(W.or));
   assert.doesNotMatch(or, /data-act="play"/, 'there is nothing to play until the first shot is there');
   assert.match(or, /#\/captions\//);
@@ -109,12 +109,12 @@ test('lines on looks that need no work leave the video unmade: the question stay
     assert.equal(nothingStarted(state), true, `${look} lines are there at once; nothing was made for them`);
     assert.ok(text(String(headView(state))).includes(W.question));
     assert.equal(cards(state).includes('mk-way'), true);
-    const or = String(orView(state));
+    const or = String(orView(state, { shotsOpen: true }));
     assert.equal(nextState(state).can, true);
     assert.match(or, /<button type="button" class="btn sm" data-act="next"/, 'the looks can still go into the video, quietly');
     assert.equal(black(or), 0);
   }
-  assert.doesNotMatch(String(orView(nothing())), /data-act="next"/, 'no grey Next while something is missing');
+  assert.doesNotMatch(String(orView(nothing(), { shotsOpen: true })), /data-act="next"/, 'no grey Next while something is missing');
 });
 
 test('a voice, his own clip, his takes, a made shot or a video past its script is something made', () => {
@@ -147,6 +147,19 @@ test('the animated card that is not set up says what it needs, on the card and i
   assert.ok(text(out).includes(S.animated.needs));
   const panel = String(startView({ ...CLOSED, open: 'animated', data: { ...read, options: null } }, make()));
   assert.ok(text(panel).includes(S.animated.needs), 'the same words in the panel of a video with shots');
+  const small = out.match(/<li class="mk-way w-animated[^"]*">.*?<\/li>/s)[0];
+  assert.match(small, /class="mk-way w-animated small"/, 'nothing can be pressed on it, so it takes little room');
+  assert.doesNotMatch(small, /<img |<button|<a /);
+  assert.ok(!text(small).includes(W.animated.what), 'no promise of a way that cannot be taken');
+});
+
+test('a photo or an avatar script is not "written for" any of the three ways', () => {
+  for (const presenter of ['photo', 'avatar']) {
+    const list = chooseCards(nothing((m) => ({ ...m, madeAs: 'face', presenter })));
+    assert.deepEqual(list.map((c) => c.fits), [false, false, false], presenter);
+    assert.equal(list.filter((c) => c.main).length, 1, 'still one black button');
+  }
+  assert.equal(chooseCards(nothing((m) => ({ ...m, madeAs: 'face', presenter: 'camera' })))[0].fits, true);
 });
 
 test('partly made: no grey Next; one black button goes on, and the sentence says what is missing', () => {

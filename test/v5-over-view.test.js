@@ -65,7 +65,7 @@ test('a clip longer than the words has a strip with the part that plays', () => 
 test('a clip as long as the words has no strip, a picture has none either', () => {
   assert.doesNotMatch(String(adjust({ item: { ...CLIP, seconds: 3.4 } })), /role="slider"/);
   assert.doesNotMatch(String(adjust({ item: PICTURE })), /role="slider"/);
-  assert.match(text(adjust({ item: PICTURE })), /Your picture over these words .* The picture grows very slowly/);
+  assert.match(text(adjust({ item: PICTURE })), /Your picture Close .* The picture grows very slowly/);
 });
 
 test('a clip shorter than the words is said before the video is made, with the press that helps', () => {

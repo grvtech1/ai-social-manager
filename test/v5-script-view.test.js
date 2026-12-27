@@ -280,11 +280,11 @@ test('scriptView: a face video says "Your face video"; no script / writing / fai
   assert.match(String(scriptView(fromLooks(null), {}, { id: 'c' })), /This script could not be read/);
 });
 
-test('phone (canWrite false): every tag, hook card and Next is disabled and "Change this at the laptop" is said once; reading still works', () => {
+test('phone (canWrite false): every tag and hook card is disabled, Make can be looked at, and "Change this at the laptop" is said once; reading still works', () => {
   const out = String(scriptView(state({ canWrite: false }), {}, { id: 'c' }));
   assert.equal((out.match(/data-tag="[^"]+"[^>]* disabled/g) ?? []).length, 8, 'all 8 lines');
   assert.equal((out.match(/data-hook="\d"[^>]* disabled/g) ?? []).length, 3);
-  assert.match(out, /data-act="next" disabled/);
+  assert.match(out, /<a class="btn" href="#\/make\/c">See it in Make<\/a>/);
   assert.match(out, /id="ask-text"[^>]* disabled/);
   assert.equal((out.match(/Change this at the laptop/g) ?? []).length, 1);
   assert.match(out, /Gemini ab aapka kaam khud karega\? Free mein\./);

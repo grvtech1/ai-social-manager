@@ -30,12 +30,12 @@ const svg = async (dir, name, w, h, inside) => {
   fs.writeFileSync(file, await svgToPngAsync(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}">${inside}</svg>`));
   return file;
 };
-/** How many px wide and high (of 1080x1920) the red part of frame k is. */
+/** How many px wide and high (of 1080x1920) the picture's own red is in frame k. The wash behind it is a quarter darker and does not count. */
 function redPart({ buf }, k = 0) {
   const on = [];
   for (let y = 0; y < 320; y += 1) for (let x = 0; x < 180; x += 1) {
     const c = colourIn(buf, k, { x: x * 6, y: y * 6, w: 6, h: 6 });
-    if (Math.hypot(c[0] - RED[0], c[1] - RED[1], c[2] - RED[2]) < 60) on.push([x, y]);
+    if (Math.hypot(c[0] - RED[0], c[1] - RED[1], c[2] - RED[2]) < 40) on.push([x, y]);
   }
   const side = (i) => (Math.max(...on.map((p) => p[i])) - Math.min(...on.map((p) => p[i])) + 1) * 6;
   return { w: side(0), h: side(1) };
@@ -73,7 +73,7 @@ test('a clip whose pictures come unevenly begins with the one a player shows at 
   assert.ok(seen.indexOf(151) >= 5 && seen.indexOf(151) <= 7, `the next one comes at 1.7 s: ${seen}`);
 });
 
-test('a wide picture is shown whole over a soft fill of itself, a tall one fills the video; a circle stays a circle', { skip }, async (t) => {
+test('a wide picture is shown whole over a wash of its own colours, a tall one fills the video; a circle stays a circle', { skip }, async (t) => {
   const dir = folder(t);
   const circle = (w, h) => `<rect width="${w}" height="${h}" fill="rgb(${GREEN})"/><circle cx="${w / 2}" cy="${h / 2}" r="${w / 5}" fill="rgb(${RED})"/>`;
   for (const [w, h] of [[1600, 900], [1080, 2300], [1000, 1000]]) {
@@ -83,7 +83,17 @@ test('a wide picture is shown whole over a soft fill of itself, a tall one fills
     assert.ok(Math.abs(wide - 432) <= 18, `${w}x${h}: its full width is the width of the video: ${wide}`);
     const corners = [[0, 0], [1050, 0], [0, 1890], [1050, 1890]].map(([x, y]) => colourIn(at.buf, FRAMES - 1, { x, y, w: 30, h: 30 }));
     assert.ok(corners.every((c) => c[1] > 60), `${w}x${h}: no black edge: ${JSON.stringify(corners)}`);
+    if (w >= h) for (const c of corners) near(c, `${w}x${h}: the wash, a quarter darker`, GREEN.map((v) => v * 0.75), 14);
   }
+});
+
+test('the wash behind it goes from colour to colour without a step', { skip }, async (t) => {
+  const dir = folder(t);
+  const halves = '<rect width="1600" height="900" fill="rgb(224, 140, 20)"/><rect x="800" width="800" height="900" fill="rgb(40, 110, 80)"/>';
+  const { buf } = await read(dir, await piece(dir, { file: await svg(dir, 'halves.png', 1600, 900, halves) }));
+  const row = Array.from({ length: 90 }, (_, k) => colourIn(buf, FRAMES - 1, { x: k * 12, y: 300, w: 12, h: 12 }));
+  const steps = row.slice(1).map((c, k) => Math.max(...c.map((v, i) => Math.abs(v - row[k][i]))));
+  assert.ok(Math.max(...steps) <= 14, `12 px further on the colour is ${Math.max(...steps)} away at x = ${12 * (1 + steps.indexOf(Math.max(...steps)))}: ${steps}`);
 });
 
 test('a picture grows slowly and evenly; it begins whole and ends at its full width', { skip }, async (t) => {

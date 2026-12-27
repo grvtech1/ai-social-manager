@@ -1,6 +1,7 @@
 // Script stage: choose AI or template drafting, apply the planned experiment, store a version.
 import { z } from 'zod';
 import { aiConfigured, structuredCall, untrusted, UNTRUSTED_RULE } from '../ai/llm.js';
+import { PRIVACY } from '../ai/egress-guard.js';
 import { visualSchema, BEAT_KINDS, CLAIM_TYPES, cueWords } from '../content/package-schema.js';
 import { measuredPace } from '../content/pace.js';
 import { addVersion, currentVersion, getItem, getVersion } from '../content/store.js';
@@ -363,7 +364,9 @@ export async function scriptContent({ db, secrets, settings, contentId, jobId = 
   let pkg;
   let createdBy;
   let swap = null; // the hook swap the AI made in this draft (null: none; recorded for Undo once the version is stored)
-  if (aiConfigured(settings, secrets)) {
+  // Groq and Cloudflare take public work only: a script from public facts, never his own request or a viewer's question.
+  const privacyClass = instructions || topic?.origin === 'audience_question' ? PRIVACY.PRIVATE : PRIVACY.PUBLIC;
+  if (aiConfigured(settings, secrets, { privacyClass, task: 'script' })) {
     const draft = await prepareAiDraft({ db, secrets, settings, ctx, jobId, log, instructions });
     const { system, user } = draft;
     // A draft from public facts is public work; his EDITOR REQUEST in the prompt makes it private (src/ai/egress-guard.js).

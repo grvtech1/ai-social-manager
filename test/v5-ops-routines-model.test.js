@@ -101,6 +101,8 @@ test('the week: the seven days from tomorrow, the videos with his OK, one line f
   assert.deepEqual([week.start, week.end, week.ready, week.again], ['2026-12-28', '2027-01-03', 2, true]);
   assert.deepEqual(week.folders.map((f) => [f.start, f.videos]), [['2026-12-28', 2], ['2026-12-21', 2]], 'made twice is one folder, as it was made last');
   assert.deepEqual(week.auto, { day: 'every Sunday', time: '19:00' });
+  const full = readWeek({ settings: settings(), bundles: [bundle('2026-12-28', { problems: ['Five tools: one for each day: ENOSPC: no space left on device, copyfile \'a\' -> \'b\''] })], approved: [ok('a')] }, NOW).folders[0].problems[0];
+  assert.deepEqual(full, { title: 'Five tools: one for each day', why: 'The disk of this laptop was full. Free some space, then make the folder again.' });
   const plan = weekPlan({ week, jobs: IDLE });
   assert.equal(weekPlan({ week, jobs: null }), null, 'a second folder job would empty the list of links again');
   assert.equal(plan.title, 'Make the folder for Mon 28 Dec to Sun 3 Jan?');
@@ -125,7 +127,10 @@ test('the lines of the file he chose are the lines the app reads: quotes, commas
   const twice = 'content_id,platform,url,url\ncnt_1,youtube,https://youtu.be/aaaaaaaaaaa,https://youtu.be/bbbbbbbbbbb';
   assert.equal(readLinks(twice).lines[0].url, csvObjects(twice).rows[0].url, 'a name that stands twice: the same one counts as in the app');
   assert.deepEqual(linksPlan(toCsv(rows)).request, { method: 'POST', path: '/api/bundles/posted-urls', body: { csv: toCsv(rows) } });
-  assert.equal(linksPlan(toCsv(rows)).direct, true, 'the lines on the page are the question');
+  const ask = linksPlan(toCsv(rows));
+  assert.match(ask.title, /^Note (this link|these \d+ links)\?$/, 'it asks like every other button here');
+  assert.match(ask.effect, /only notes that these videos are live/);
+  assert.equal(ask.direct, undefined);
   assert.equal(readLinks('').why, 'empty');
   assert.equal(readLinks('Title,Link\nx,y').why, 'other');
   assert.equal(readLinks('x'.repeat(MAX_CHARS + 1)).why, 'big');

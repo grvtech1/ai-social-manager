@@ -71,6 +71,7 @@ function shortView(item, part, need, fewer) {
   return html`<div class="ov-short"><p>${says}</p>${help}</div>`;
 }
 
+const SPREAD = 220; // px: the wash behind a file goes on past the edge, or its blur would let the paper in
 /** One place as a small picture of the video: his still, with the file where it would stand. */
 function placePicture(key, { him, file, size, lay, whole }) {
   const [still, pic] = [ownPicture(him), ownPicture(file)];
@@ -83,7 +84,7 @@ function placePicture(key, { him, file, size, lay, whole }) {
   }
   const wide = size.iw / size.ih > 0.75 || whole;
   const box = key === 'above' ? lay.half.clipH : 1920;
-  const over = html`<rect class="ov-blank" x="0" y="0" width="1080" height="${box}"/>${wide ? html`<g class="ov-soft">${image(pic, 0, 0, 1080, box, 'xMidYMid slice')}</g>` : ''}${image(pic, 0, 0, 1080, box, wide ? 'xMidYMid meet' : 'xMidYMid slice')}`;
+  const over = html`<rect class="ov-blank" x="0" y="0" width="1080" height="${box}"/>${wide ? html`<svg width="1080" height="${box}"><g class="ov-soft">${image(pic, -SPREAD, -SPREAD, 1080 + 2 * SPREAD, box + 2 * SPREAD, 'xMidYMid slice')}</g></svg>` : ''}${image(pic, 0, 0, 1080, box, wide ? 'xMidYMid meet' : 'xMidYMid slice')}`;
   if (key === 'full') return over;
   const row = Math.min(1100, Math.max(0, 1920 * lay.faceY - lay.half.presH * lay.half.faceAt));
   return html`<svg x="0" y="${lay.half.seamY}" width="1080" height="${lay.half.presH}" viewBox="0 ${row} 1080 ${lay.half.presH}">${all}</svg>${over}`;
@@ -111,7 +112,7 @@ ${placesView(places, place, drawn)}<p class="fxp-help">${about}</p>
 
 /** While he chooses words in the text, for a new one or to `move` the one that is there. head.on: the words he has chosen; `why`: what is in the way of them. */
 export const wordsView = (head, { move = false, why = '' } = {}) => sheet({ title: move ? OVER.move : OVER.title, ...head, note: why }, html`<p>${move ? OVER.moveHow : OVER.pick}</p>
-${move ? html`<div class="fxp-acts"><button type="button" class="btn sm k" data-ov-do="here"${head.on && !why ? '' : html` aria-disabled="true"`}>${OVER.moveHere}</button><button type="button" class="btn sm" data-ov-do="stay">${OVER.moveStop}</button></div>` : ''}`);
+${move ? html`<div class="fxp-acts"><button type="button" class="btn sm" data-ov-do="here"${head.on && !why ? '' : html` aria-disabled="true"`}>${OVER.moveHere}</button><button type="button" class="btn sm" data-ov-do="stay">${OVER.moveStop}</button></div>` : ''}`);
 
 /** The file is gone, or (with `move`) all its words are cut: only what still helps. */
 export const lostView = (head, why, { move = false } = {}) => sheet({ title: OVER.title, ...head, note: why }, html`<div class="fxp-acts">${move ? html`<button type="button" class="btn sm k" data-ov-do="move">${OVER.move}</button>` : html`<button type="button" class="btn sm k" data-ov-do="other">${OVER.other}</button>`}<button type="button" class="link fxp-remove" data-ov-do="off">${OVER.off}</button></div>`);

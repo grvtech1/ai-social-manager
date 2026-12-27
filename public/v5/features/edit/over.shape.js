@@ -6,6 +6,7 @@ export const GROW = 0.035; // how much a picture grows while it stands: the app'
 export const PAPER = '#F7F2E6';
 export const EDGE = 22; // px of paper round the print
 export const TURN = -2; // degrees: as a print lies on a desk
+export const WASH = Object.freeze({ w: 6, dark: 0.25 }); // behind a file shown whole: its own colours from a copy 6 px wide, so no shape of it is seen twice, a quarter darker
 export const PRINT_FOCUS = 0.3; // what stays of a taller file in a print: its upper part, where a face or the head of a page is
 // The most of a file that filling the box may cut away: a phone's own 20:9 picture fills the video, a square one is shown whole.
 const MOST_CUT = 0.22;

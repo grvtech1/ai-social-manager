@@ -7,9 +7,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { paths } from '../src/config.js';
 import { OVER_PAGE } from '../src/content/over-files.js';
-import { PLACE_WORDS } from '../src/content/over-words.js';
+import { fileHere, PLACE_WORDS } from '../src/content/over-words.js';
 import { commandEditorDraft, getEditorDraft } from '../src/content/edit-drafts.js';
 import { ffmpeg } from '../src/media/ffmpeg.js';
+import { SCREEN_ANALYSIS_VERSION } from '../src/media/screen-analyze.js';
 import { takeFramesDir } from '../src/media/take-frames.js';
 import { createRouter } from '../src/web/http.js';
 import { registerOverWords } from '../src/web/api-over-words.js';
@@ -117,6 +118,35 @@ test('where it can stand: the measures of this video, and no print when there is
   assert.equal(high.lay.faceY, 0.41);
   assert.equal(high.lay.zone.y + high.lay.zone.h, 530, 'it ends above his head');
   assert.match(high.places.find((p) => p.key === 'print').why, /space above your head/);
+  // the video moves a high face down; the player shows the recording: there the space ends that much higher, over his head
+  const px = Math.round((0.56 - w.settings.presenter.focusY) * 1920);
+  assert.equal(px, 307);
+  const down = usual.lay.zone.y + usual.lay.zone.h;
+  assert.ok(Math.abs(down - (0.56 * 1920 - 330 - 30 - px)) <= 2 && usual.lay.zone.y === 40, `it ends at ${down}`);
+  fileRender(w, { presenter: { faceY: 0.56, faceYInTake: 0.46, headTopY: 700 } });
+  const studio = await ask(w);
+  assert.deepEqual([studio.lay.faceY, studio.lay.zone.y + studio.lay.zone.h], [0.46, 670 - 192], 'moved down in the studio: the same');
+});
+
+test('a still of his screen shows what the video shows: the copy without the hidden parts, never the recording itself', { skip: skipUnlessFfmpeg() }, async () => {
+  const w = overWorld();
+  const made = async (name, size) => {
+    const file = path.join(paths.uploads, name);
+    await ffmpeg(['-y', '-v', 'error', '-f', 'lavfi', '-i', `testsrc2=size=${size}:rate=10:duration=2`, '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', file]);
+    return file;
+  };
+  const [raw, clean] = [await made('screen-raw.mp4', '360x360'), await made('ast_screen01.clean-1.mp4', '640x360')];
+  const scan = { v: SCREEN_ANALYSIS_VERSION, sha: 'sha-ast_screen01', clean: { file: clean, blurred: 1 }, privacy: { blurs: [{}] } };
+  addFile(w.db, null, 'ast_screen01', 'screen_recording', { file: raw, onDisk: false, seconds: 2, meta: { screen: scan } });
+  assert.deepEqual(jpegSize((await fetchStill(w, '/api/files/ast_screen01/still?t=1')).body), { w: 320, h: 180 });
+  fs.rmSync(clean);
+  assert.equal((await fetchStill(w, '/api/files/ast_screen01/still?t=0.5')).status >= 400, true, 'no copy that hides it: no picture');
+});
+
+test('a file on another computer is not even looked for', (t) => {
+  const looked = t.mock.method(fs, 'existsSync', () => true);
+  assert.equal(fileHere(String.raw`\\another-computer\share\clip.mp4`), false);
+  assert.equal(looked.mock.callCount(), 0);
 });
 
 test('an unknown video is not found', async () => {

@@ -26,7 +26,7 @@ const sentClass = (fetch, task) => {
 
 test('the four public call sites declare privacyClass "public" (research summary, idea drafts, script, image post)', () => {
   for (const [file, task] of [['research/extract.js', 'extract'], ['research/idea-refill.js', 'ideas'], ['scripting/generate.js', 'script'], ['imageposts/generate.js', 'imagepost']]) {
-    const call = source(file).split('\n').find((line) => line.includes(`task: '${task}'`));
+    const call = source(file).split('\n').find((line) => line.includes(`task: '${task}'`) && !line.includes('aiConfigured('));
     assert.ok(call, `${file}: the ${task} call`);
     assert.match(call, /privacyClass: 'public'/, file);
   }
@@ -63,6 +63,20 @@ test('a script draft from public facts is public; with his own request it is pri
   const mine = createContentItem(db, { title: 'What is RAG 2', series: 'ai-in-30', pillar: 'tutorial' });
   await assert.rejects(scriptContent({ db, secrets, settings, contentId: mine.id, instructions: 'mention my course' }));
   assert.equal(sentClass(fetch, 'script'), 'private');
+});
+
+test('Groq as the only AI writes a script from public facts; his own request never goes there', async (t) => {
+  const db = freshDb();
+  const settings = settingsFor(db, { ai: { cacheResponses: false, taskProviders: { script: 'groq' } } });
+  const secrets = fakeSecrets(['groq_api_key']);
+  const fetch = routedFetch([['api.groq.com', notJson]]);
+  t.mock.method(globalThis, 'fetch', fetch);
+  const script = (title, instructions) => scriptContent({ db, secrets, settings, contentId: createContentItem(db, { title, series: 'ai-in-30', pillar: 'tutorial' }).id, instructions }).catch(() => {});
+  await script('What is RAG', null);
+  const asked = fetch.requests.length;
+  assert.ok(asked > 0, 'the settings page says Groq writes his scripts');
+  await script('What is RAG 2', 'mention my course');
+  assert.equal(fetch.requests.length, asked);
 });
 
 const workAnswer = {
