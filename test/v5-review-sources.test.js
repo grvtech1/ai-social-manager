@@ -204,7 +204,7 @@ test('on an approved or scheduled video nothing follows the new checks here, so 
   assert.match(h.html, /can hold the post/);
   const after = harness(clean, { followed: false, done: true });
   assert.match(after.html, /can hold the post/);
-  assert.match(after.html, /comes back to Review/);
+  assert.match(after.html, /comes back to Check/);
   assert.match(after.html, /href="#\/post\/c1"/);
   const followed = harness(clean, { done: true });
   assert.doesNotMatch(followed.html, /hold the post|#\/post\//);

@@ -37,7 +37,7 @@ async function prepare(db, seed) {
     await clipFor(db, id, await drawnClip(id, DRAWN));
     return id;
   };
-  const ids = { ready: await made(), scheduled: await made(), posted: await made(), failed: await made(), ended: await made() };
+  const ids = { ready: await made(), scheduled: await made(), posted: await made(), failed: await made(), signIn: await made(), refused: await made(), ended: await made() };
   const clean = seed.review.camera.open;
   const warned = seed.review.avatar.open;
   const never = seed.review.narration.open;
@@ -55,8 +55,17 @@ async function prepare(db, seed) {
     db.run('INSERT INTO metric_observations (post_id, platform, metric, value, collected_at, post_age_hours, snapshot_label, source) VALUES (?, ?, ?, ?, ?, 2, ?, ?)',
       `pst-${ids.posted}-${platform}`, platform, 'views', views, new Date(Date.now() - 7_300_000).toISOString(), 'live', 'fixture');
   }
-  addPosts(db, ids.failed, [out('instagram'), ['youtube', 'failed', { at: dayOf(21) }]]);
-  db.run("UPDATE content_items SET state = 'failed' WHERE id = ?", ids.failed);
+  // three failed posts, one cause each: the day's limit, a sign-in that ran out, and a refusal the app does not know
+  const anHourAgo = new Date(Date.now() - 3_600_000).toISOString();
+  for (const [id, said] of [
+    [ids.failed, 'YouTube upload failed: quotaExceeded \u2014 The request cannot be completed because you have exceeded your quota.'],
+    [ids.signIn, 'YouTube access expired'],
+    [ids.refused, 'YouTube upload failed: forbiddenPrivacy \u2014 The privacy setting is not allowed for this channel.'],
+  ]) {
+    addPosts(db, id, [out('instagram'), ['youtube', 'failed', { at: dayOf(21) }]]);
+    db.run('UPDATE posts SET last_error = ?, updated_at = ? WHERE id = ?', said, anHourAgo, `pst-${id}-youtube`);
+    db.run("UPDATE content_items SET state = 'failed' WHERE id = ?", id);
+  }
   db.run("UPDATE approvals SET revoked_at = ?, revoked_reason = 'superseded by v2' WHERE content_id = ?", dayOf(22), ids.ended);
   db.run("UPDATE content_items SET state = 'review_required', approved_version_id = NULL WHERE id = ?", ids.ended);
 
@@ -118,6 +127,19 @@ test('Check and Post: each state says itself, with at most one black button in t
   await check(ids.clean, 390);
   assert.match((await black())[0], /^Tick your \d+ checks$/, 'on the phone the black button leads to the boxes');
 
+  // with warnings the phone's button names them first; after they were on the screen it counts the ticks
+  const tick = () => textOf(page, '.rv-tick');
+  await check(ids.warned, 390);
+  assert.equal(await tick(), 'See 3 warnings');
+  await page.evalJs('document.querySelector(".rv-tick").focus()');
+  await page.key('Enter', 'Enter', 13);
+  await page.wait('/^Tick your \\d+ checks$/.test(document.querySelector(".rv-tick").textContent)');
+  assert.ok(await page.evalJs('(() => { const r = document.querySelector(".rv-problems li:last-child").getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; })()'), 'the press lands on the warnings');
+  await check(ids.warned, 390); // and by scrolling alone, with no press
+  await page.evalJs('window.scrollTo(0, 0)');
+  await page.evalJs('document.querySelector(".rv-problems li:last-child").scrollIntoView({ block: "center" })');
+  await page.wait('/^Tick your \\d+ checks$/.test(document.querySelector(".rv-tick").textContent)');
+
   await each(post, 'post-never', ids.never, async () => {
     assert.equal(await h2(), 'Check this video first');
     assert.deepEqual(await black(), ['Open Check']);
@@ -138,10 +160,34 @@ test('Check and Post: each state says itself, with at most one black button in t
     assert.match(await textOf(page, '#p-states'), /1,208 views, 2 h ago/);
     assert.equal(await count(page, '#p-states a[target="_blank"]'), 3);
     assert.deepEqual(await black(), []);
+    assert.equal(await textOf(page, '#p-before h3'), 'How it went out');
+    assert.equal(await count(page, '#p-before [data-bg="toggle"]'), 0, 'nothing to press on a video every platform has');
+    assert.match(await textOf(page, '#p-states'), /Instagram lets you change the cover only in its own app\./);
   });
-  await each(post, 'post-failed', ids.failed, async () => {
+  const failed = async (name, id, says, lead) => each(post, name, id, async () => {
     assert.match(await h2(), /^YouTube did not post\./);
+    assert.match(await textOf(page, '#p-states .pl-why'), says);
+    assert.deepEqual(await black(), [lead], 'one button leads, and the post bar is not black beside it');
+    assert.doesNotMatch(await textOf(page, '#p-before'), /Facebook: marked/, 'a platform this video does not go to is not named');
+    assert.equal(await page.evalJs('document.querySelector("#p-states details.pa-more").open'), false);
   });
+  await failed('post-failed-limit', ids.failed, /limit for posting is used up for today\. It failed today at /, 'Try again');
+  await failed('post-failed-signin', ids.signIn, /The YouTube sign-in ran out\./, 'Connect again');
+  await failed('post-failed-refused', ids.refused, /YouTube said: "The privacy setting is not allowed for this channel\."/, 'Try again');
+
+  // the other buttons of a failed post: under More, opened by keyboard, and it stays open while one of them asks
+  await post(ids.failed, 390);
+  await page.evalJs('document.querySelector("#p-states details.pa-more summary").focus()');
+  await page.key('Enter', 'Enter', 13);
+  await page.wait('document.querySelector("#p-states details.pa-more").open');
+  const low = await page.evalJs('[...document.querySelectorAll("#p-states details.pa-more summary, #p-states details.pa-more .pa-btn")].filter((e) => e.getBoundingClientRect().height < 44).map((e) => e.textContent)');
+  assert.deepEqual(low, [], 'controls under 44 px');
+  await page.evalJs('document.querySelector(\'#p-states [data-after="cancelPost"]\').click()');
+  await page.wait('document.activeElement?.dataset.after === "no"');
+  assert.equal(await page.evalJs('document.querySelector("#p-states details.pa-more").open'), true);
+  await shot('post-failed-more-390');
+  await page.key('Enter', 'Enter', 13); // the safe answer
+  await page.wait('document.activeElement?.dataset.after === "cancelPost"');
   await each(post, 'post-ended', ids.ended, async () => {
     assert.equal(await h2(), 'Approve this video again');
     assert.match(await textOf(page, '.phead .line'), /changed after your approval/);

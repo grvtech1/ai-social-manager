@@ -87,7 +87,7 @@ test('the Post screen says what each post is doing, and the Posted column opens 
 
   const held = await read(seed.held);
   assert.deepEqual(held.words, ['Approval needed again']);
-  assert.deepEqual(held.lines, ['Something changed after your approval. Look at the video and approve again in Review.']);
+  assert.deepEqual(held.lines, ['Something changed after your approval. Look at the video and approve again in Check.']);
   assert.equal(held.button, 'none', 'no OK: the button is not there until it can be pressed');
   assert.equal(held.review, `#/review/${seed.held}`, 'the held line links to Review');
 

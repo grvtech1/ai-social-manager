@@ -167,7 +167,7 @@ test('no sentence sends him to Publishing tools any more: its two buttons are on
   const all = JSON.stringify(STRINGS);
   assert.doesNotMatch(all, /Publishing tools|use the older app/);
   assert.equal(STRINGS.postStates.needs_reconciliation.todo, 'The app has not confirmed it yet. Do not post it a second time. Look here again later.');
-  assert.equal(STRINGS.postStates.stuck, 'Approve it in Review first. Then press Cancel this post and post it again.');
+  assert.equal(STRINGS.postStates.stuck, 'Approve it in Check first. Then press Cancel this post and post it again.');
   assert.equal(STRINGS.postStates.stuckApproved, 'It will not go out like this. Press Cancel this post, then post it again.');
   const out = String(statesView([{ key: 'instagram', name: 'Instagram', todo: STRINGS.postStates.stuck, word: 'Queued', tone: 'warn' }]));
   assert.equal(anchors(out).length, 0);

@@ -61,15 +61,15 @@ test('an unknown upload asks him to look only when the app cannot tell', () => {
 test('a state the app does not know says it needs attention', () => {
   const entry = one(post({ state: 'something_new' }), { itemState: 'review_required' });
   assert.equal(entry.word, 'Needs attention');
-  assert.equal(entry.todo, 'Open Review to see what happened.');
+  assert.equal(entry.todo, 'Open Check to see what happened.');
 });
 
 test('a held post says what changed, in the app’s own words', () => {
   const held = (reason) => one(post({ state: 'held_for_review' }), { approvals: [revoked(reason)], currentApprovalId: null, itemState: 'review_required' }).todo;
-  assert.equal(held('cover changed after approval'), 'The cover changed after your approval. Look at it and approve again in Review.');
-  assert.equal(held('quality checks changed before publishing'), 'The quality checks changed after your approval. Look at the video and approve again in Review.');
-  assert.equal(held('sources changed before publishing'), 'A source changed after your approval. Check the sources and approve again in Review.');
-  assert.equal(held('something else'), 'Something changed after your approval. Look at the video and approve again in Review.');
+  assert.equal(held('cover changed after approval'), 'The cover changed after your approval. Look at it and approve again in Check.');
+  assert.equal(held('quality checks changed before publishing'), 'The quality checks changed after your approval. Look at the video and approve again in Check.');
+  assert.equal(held('sources changed before publishing'), 'A source changed after your approval. Check the sources and approve again in Check.');
+  assert.equal(held('something else'), 'Something changed after your approval. Look at the video and approve again in Check.');
 });
 
 test('after the new approval, a held post says to send it, not to approve again', () => {
@@ -90,7 +90,7 @@ test('a queued post whose approval was taken back names the way out: the server 
     const taken = one(post({ state }), { approvals: [revoked('cover changed after approval')], currentApprovalId: null, itemState: 'review_required' });
     // Approve FIRST: cancelling the last queued post moves the video to "approved", where approving is refused (publisher.js cancelPost).
     // The Cancel this post button is offered only after the new approval (after-post.model.js), for that reason.
-    assert.equal(taken.todo, 'It will not go out until you approve the video again. Approve it in Review, then press Cancel this post and post it again.');
+    assert.equal(taken.todo, 'It will not go out until you approve the video again. Approve it in Check, then press Cancel this post and post it again.');
     assert.equal(taken.act.primary, null);
     const again = one(post({ state }), { approvals: [revoked('cover changed after approval')], currentApprovalId: 'a2' });
     assert.equal(again.todo, 'It will not go out like this. Press Cancel this post, then post it again.');
@@ -111,7 +111,7 @@ test('after another platform has published, a held or ended post does not ask fo
 test('an ended post without an approval says to approve first; a cancelled video says it will not go out', () => {
   for (const state of ['failed', 'missed', 'cancelled']) {
     const entry = one(post({ state }), { currentApprovalId: null, itemState: 'review_required' });
-    assert.equal(entry.todo, 'It did not go out. Approve the video in Review, then post it again.', state);
+    assert.equal(entry.todo, 'It did not go out. Approve the video in Check, then post it again.', state);
     const gone = one(post({ state }), { currentApprovalId: null, itemState: 'cancelled' });
     assert.equal(gone.todo, 'It will not go out. This video was cancelled.', state);
     assert.equal(gone.open, false, state);
@@ -181,11 +181,12 @@ test('an upload that is not finished is not called scheduled', () => {
   }
 });
 
-test('the server’s hint and error text are never shown', () => {
+test('the server’s hint is never shown; its error text only as the reason of a failed post (fail.model.js)', () => {
   for (const state of POST_STATES) {
     const entries = statesOf([post({ state, recovery_hint: 'HINT-TEXT', last_error: 'ERROR-TEXT' })]);
     const markup = String(statesView(entries));
-    assert.ok(!markup.includes('HINT-TEXT') && !markup.includes('ERROR-TEXT'), state);
+    assert.ok(!markup.includes('HINT-TEXT'), state);
+    assert.equal(markup.includes('ERROR-TEXT'), state === 'failed', state);
   }
 });
 
@@ -330,7 +331,7 @@ test('held, approve-first and unknown sentences link to this video in Review', (
     statesOf([post({ state: 'failed' })], { currentApprovalId: null, itemState: 'review_required' }),
     statesOf([post({ state: 'something_new' })], { itemState: 'review_required' }),
   ];
-  for (const entries of rows) assert.match(linkedPanel(entries), /<a class="tlink" href="#\/review\/c1">Review<\/a>/);
+  for (const entries of rows) assert.match(linkedPanel(entries), /<a class="tlink" href="#\/review\/c1">Check<\/a>/);
 });
 
 test('the paused sentence links to the Safety settings', () => {
@@ -339,7 +340,7 @@ test('the paused sentence links to the Safety settings', () => {
 
 test('the reason under the post button links to Review when there is no OK', () => {
   const action = mainAction({ rows: [{ key: 'youtube', on: true, canPost: true }], tz: TZ, approvalId: null });
-  assert.match(String(goView({ line: '', action, id: 'c1' })), /Approve it in <a class="tlink" href="#\/review\/c1">Review<\/a> first\./);
+  assert.match(String(goView({ line: '', action, id: 'c1' })), /Approve it in <a class="tlink" href="#\/review\/c1">Check<\/a> first\./);
 });
 
 test('each entry says which post it is about', () => {
@@ -382,4 +383,7 @@ test('the reason under the post button links to Review only while the video wait
 test('only the whole word Review becomes a link', () => {
   for (const text of ['Reviewed by you.', 'Two Reviews are open.', 'PreReview']) assert.doesNotMatch(String(pointed(text, 'c1')), /<a /, text);
   assert.equal(String(pointed('Reviewed. Open Review to see.', 'c1')), 'Reviewed. Open <a class="tlink" href="#/review/c1">Review</a> to see.');
+  // "Check" is the screen only after "in", "to" or "Open"; as a verb it is not linked
+  assert.doesNotMatch(String(pointed('Check the platform before you try again.', 'c1')), /<a /);
+  assert.equal(String(pointed('Check it. Then approve it in Check.', 'c1')), 'Check it. Then approve it in <a class="tlink" href="#/review/c1">Check</a>.');
 });
