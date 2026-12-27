@@ -99,7 +99,7 @@ test('new saved version makes draft stale; explicit reset rebases without touchi
   const current=currentVersion(db,item.id);
   const newer=addVersion(db,item.id,{...current.package,cardStyle:'neo'},{createdBy:'test'});
   assert.equal(getEditorDraft(db,item.id).stale,true);
-  assert.throws(()=>commandEditorDraft(db,item.id,d.rev,move),/newer saved version/);
+  assert.throws(()=>commandEditorDraft(db,item.id,d.rev,move),/card colour also changed on another screen/);
   d=resetEditorDraft(db,item.id,d.rev);
   assert.equal(d.baseVersionId,newer.id);
   assert.equal(d.project.package.cardStyle,'neo');

@@ -194,10 +194,12 @@ test('kept preview: numbers read back from window.json are checked; anything els
 
 test('guards: a draft made on an older version is a 409 that says to reset it (found on real data, 13 Dec)', async () => {
   const f = windowFixture();
-  addVersion(f.db, f.item.id, currentVersion(f.db, f.item.id).package, { createdBy: 'test' });
+  const mine = commandEditorDraft(f.db, f.item.id, getEditorDraft(f.db, f.item.id).rev, { type: 'music.set', volumeDb: -12 });
+  const saved = currentVersion(f.db, f.item.id).package; // then both changed the music: the draft cannot follow
+  addVersion(f.db, f.item.id, { ...saved, editSettings: { ...saved.editSettings, music: { volumeDb: -30 } } }, { createdBy: 'test' });
   assert.equal(getEditorDraft(f.db, f.item.id).stale, true);
   const { calls, deps } = stubs(f);
-  await assert.rejects(run(f, deps), (err) => err.status === 409 && /newer saved version/i.test(err.message) && /reset/i.test(err.hint));
+  await assert.rejects(run(f, deps, { rev: mine.rev }), (err) => err.status === 409 && /newer saved version/i.test(err.message) && /reset/i.test(err.hint));
   assert.equal(calls.plan, 0);
 });
 

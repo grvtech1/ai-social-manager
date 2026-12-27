@@ -143,7 +143,7 @@ export async function mount(view, route) {
     stale: s.draft.stale,
     finishedVideo: s.draft.finishedVideo,
   })); };
-  const drawBands = () => into('#e-bands', bandsView({ staleWords: ui.staleWords || doc.stale || Boolean(s.take.stale), staleVersion: s.draft.stale, editExists: s.editExists, renderBlock: s.renderBlock, resetBusy: ui.resetBusy }));
+  const drawBands = () => into('#e-bands', bandsView({ staleWords: ui.staleWords || doc.stale || Boolean(s.take.stale), staleVersion: s.draft.stale, carried: s.draft.carried, conflicts: s.draft.conflicts, editExists: s.editExists, renderBlock: s.renderBlock, resetBusy: ui.resetBusy }));
   // The Reset question is a native <dialog> opened with showModal(); it is drawn only when it opens or closes (drawing the page again would close it).
   const drawDialog = () => {
     into('#e-dialog', ui.leaveAsk ? leaveDialogView() : ui.resetAsk ? resetDialogView() : html``);
@@ -394,7 +394,9 @@ export async function mount(view, route) {
         const answered = Number.isInteger(err?.status);
         const wordsChanged = err?.message === E.staleWords;
         if (wordsChanged) set({ staleWords: true });
-        if (!answered || lostReply(err) || (err?.status === 409 && /changed in another window|revision/i.test(err?.message ?? ''))) await readAgain();
+        // Another screen saved a version (draft-follow.js): the step counted with what the video held before, so it is not offered again.
+        const elsewhere = err?.status === 409 && /changed on another screen/i.test(err?.message ?? '');
+        if (!answered || lostReply(err) || elsewhere || (err?.status === 409 && /changed in another window|revision/i.test(err?.message ?? ''))) await readAgain();
         if (!here()) return;
         if (!answered || lostReply(err)) {
           set({ unsure: true });
@@ -404,7 +406,7 @@ export async function mount(view, route) {
         }
         if (onError?.(err)) { fail({ task: null, step: true, notChange: true }); return; }
         set({ docError: fmt(E.failed, { why: why(err) }) });
-        fail({ task: retry && !wordsChanged ? task : null, step: wordsChanged, words, mark });
+        fail({ task: retry && !wordsChanged && !elsewhere ? task : null, step: wordsChanged, words, mark });
       } finally {
         if (lastMark === mark) lastMark = null;
         if (pressing()) await pressing(); // never draws a button away under his finger

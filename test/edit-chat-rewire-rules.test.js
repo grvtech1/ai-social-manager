@@ -157,12 +157,12 @@ test('a takes request (his pace) on a live video is refused the same way', async
 
 test('a newer saved version than the draft: the plain message, nothing applied, no version made by the chat', async () => {
   const f = storyboardVideo();
-  const before = draftOf(f);
-  addVersion(f.db, f.contentId, { ...f.version.package, hook: 'another hook' }, { createdBy: 'user' });
+  const before = commandEditorDraft(f.db, f.contentId, draftOf(f).rev, { type: 'style.set', cardStyle: 'neo' });
+  addVersion(f.db, f.contentId, { ...f.version.package, cardStyle: 'pink' }, { createdBy: 'user' }); // both changed the card colour: the draft cannot follow
   await assert.rejects(say(f, 'point 2 full screen'), (e) => e.status === 409 && /A newer saved version is available/.test(e.message) && /Reset the draft/.test(e.hint));
   assert.equal(f.db.get('SELECT rev, cursor FROM edit_drafts WHERE content_id = ?', f.contentId).rev, before.rev);
   assert.equal(f.db.get('SELECT COUNT(*) AS n FROM content_versions WHERE content_id = ?', f.contentId).n, 2, 'only the one the test made');
-  assert.equal(getEditorDraft(f.db, f.contentId).history.length, 0);
+  assert.equal(getEditorDraft(f.db, f.contentId).history.length, 1);
 });
 
 test('the batch is written against the revision the chat read: a draft that moved on is a conflict and nothing of the batch is applied (compare-and-swap)', async () => {

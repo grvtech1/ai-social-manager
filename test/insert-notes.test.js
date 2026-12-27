@@ -196,8 +196,8 @@ test('the draft carries the notes (read and after a command), and saves none of 
 
 test('a stale draft (made on an older version) has no notes: the screen shows the current version, not the draft', () => {
   const w = world({ layout: 'split' });
-  getEditorDraft(w.db, w.item.id);
-  addVersion(w.db, w.item.id, { ...w.pkg }, { createdBy: 'test' });
+  commandEditorDraft(w.db, w.item.id, getEditorDraft(w.db, w.item.id).rev, { type: 'style.set', cardStyle: 'neo' });
+  addVersion(w.db, w.item.id, { ...w.pkg, cardStyle: 'pink' }, { createdBy: 'test' }); // both changed the card colour: the draft stays behind
   const stale = getEditorDraft(w.db, w.item.id);
   assert.equal(stale.stale, true);
   assert.equal('insertNotes' in stale, false);

@@ -3,6 +3,7 @@ import { applyEditorCommand, createEditProject, parseEditorCommand, sameProject 
 import fs from 'node:fs';
 import { addVersion, currentVersion, getItem, getVersion, latestRender } from './store.js';
 import { editorCaptions } from './editor-preview.js';
+import { followVersion, refusalOf } from './draft-follow.js';
 import { waitingFor } from './presenter-actions.js';
 import { editorSourcePackage } from './editor-source.js';
 import { editorSource } from './editor-source.js';
@@ -131,19 +132,24 @@ export function assertEditSaved(db, id) {
 export function getEditorDraft(db, id) {
   return db.tx(() => {
     const version = requireVersion(db, id);
-    return decode(readRow(db, id) ?? createRow(db, id, version), version, db);
+    const { row, said } = followVersion(db, readRow(db, id) ?? createRow(db, id, version), version); // a version from another screen
+    return { ...decode(row, version, db), ...said };
   });
 }
 
-function checkedRow(db, id, rev, { allowStale = false, allowDamaged = false } = {}) {
+/** `said` goes into the answer of the step (draft-follow.js). */
+function checkedRow(db, id, rev, { allowStale = false, allowDamaged = false, cleanOnly = false, commands = [] } = {}) {
   if (!Number.isSafeInteger(rev) || rev < 0) throw invalid('Send the revision of the draft you opened');
   const version = requireVersion(db, id);
-  const row = readRow(db, id);
-  if (!row) throw conflict('Open the editor draft first');
-  if (row.rev !== rev) throw conflict('This draft changed in another window', 'Reload the draft before editing again. Your saved work has not been overwritten.');
-  if (!allowStale && row.base_version_id !== version.id) throw conflict('A newer saved version is available', 'Reset this draft to the new version, or keep it open while you inspect your saved history.');
+  const found = readRow(db, id);
+  if (!found) throw conflict('Open the editor draft first');
+  if (found.rev !== rev) throw conflict('This draft changed in another window', 'Reload the draft before editing again. Your saved work has not been overwritten.');
+  const { row, said, reread } = allowStale ? { row: found, said: {} } : followVersion(db, found, version, { cleanOnly, commands });
+  // The throw takes the move back with it: the next read makes it again and says what happened.
+  if (reread) throw conflict('This video was changed on another screen', 'Check the page, then do this again. Nothing of yours is lost.');
+  if (!allowStale && row.base_version_id !== version.id) throw conflict(refusalOf(said.conflicts), 'Reset this draft to the new version, or keep it open while you inspect your saved history.');
   if (!allowDamaged) decode(row, version);
-  return { row, version };
+  return { row, version, said };
 }
 
 function persist(db, id, row, project, commands, cursor, extra = {}) {
@@ -252,10 +258,10 @@ function applyChecked(db, id, project, command, prepared, author = 'owner') {
 export function commandEditorDraft(db, id, rev, input, prepared = {}) {
   const command = parseEditorCommand(input);
   return db.tx(() => {
-    const { row } = checkedRow(db, id, rev);
+    const { row, said } = checkedRow(db, id, rev, { commands: [command] });
     const project = JSON.parse(row.project_json);
     const result = applyChecked(db, id, project, command, prepared);
-    if (sameProject(project, result.project)) return decode(row, requireVersion(db, id), db);
+    if (sameProject(project, result.project)) return { ...decode(row, requireVersion(db, id), db), ...said };
     const commands = logged(JSON.parse(row.commands_json), row.cursor, result.command, project, result.project);
     const draft = persist(db, id, row, result.project, commands, commands.length);
     // [slice3-relink] For asset.relink: include both asset ids and sha256 hashes in the audit
@@ -274,7 +280,7 @@ export function commandEditorDraft(db, id, rev, input, prepared = {}) {
     } else {
       db.audit('owner', 'editor.command', id, { type: command.type, rev: draft.rev });
     }
-    return draft;
+    return { ...draft, ...said };
   });
 }
 
@@ -302,9 +308,9 @@ export function commandsEditorDraft(db, id, input, { kind = null, summary = null
   // `kind` marks the AI first pass and its inverse (editor-ai-pass.js); it is a server argument, never read from `input`.
   if (kind !== null && !BATCH_KINDS.includes(kind)) throw invalid('Unknown batch kind');
   return db.tx(() => {
-    const { row } = checkedRow(db, id, input.expectedRev);
+    const { row, said } = checkedRow(db, id, input.expectedRev, { commands });
     const steps = applyBatch(db, id, JSON.parse(row.project_json), commands, by);
-    if (!steps.length) return decode(row, requireVersion(db, id), db);
+    if (!steps.length) return { ...decode(row, requireVersion(db, id), db), ...said };
     const project = steps.at(-1).after;
     const batch = batchEntry(steps, { by, why, at: nowIso(), batchId: newId('bat'), kind });
     const entry = ['cleanup','line-cut','line-cut-undo'].includes(kind) ? { ...batch, summary } : batch;
@@ -312,7 +318,7 @@ export function commandsEditorDraft(db, id, input, { kind = null, summary = null
     if (kind === 'cleanup' && history.length !== row.cursor + 1) throw conflict('Apply your changes first so you can undo the whole clean up.');
     const draft = persist(db, id, row, project, history, history.length);
     db.audit(by, 'editor.batch', id, { types: entry.batch.kinds, by, rev: draft.rev, ...(kind ? { kind } : {}) });
-    return draft;
+    return { ...draft, ...said };
   });
 }
 
@@ -393,17 +399,17 @@ function clipAsset(db,id,pkg,sceneId) {
 
 function travel(db, id, rev, direction) {
   return db.tx(() => {
-    const { row, version } = checkedRow(db, id, rev);
+    const { row, version, said } = checkedRow(db, id, rev);
     const commands = JSON.parse(row.commands_json);
     const move = moveCursor(commands, row.cursor, direction);
-    if (!move) return decode(row, version, db);
+    if (!move) return { ...decode(row, version, db), ...said };
     // the step he stands on after Undo or Redo is closed: a slider move after it is its own step
     const log = commands.map((entry, i) => (i === move.cursor - 1 ? { ...entry, sealed: true } : entry));
     const draft = persist(db, id, row, move.project, log, move.cursor);
     const cleanup = commands[Math.min(row.cursor, move.cursor)]?.kind === 'cleanup';
     const marker = cleanup ? { kind: direction < 0 ? 'cleanup-undo' : 'cleanup' } : {};
     db.audit('owner', direction < 0 ? 'editor.undo' : 'editor.redo', id, { rev: draft.rev, ...marker });
-    return draft;
+    return { ...draft, ...said };
   });
 }
 export const undoEditorDraft = (db,id,rev) => travel(db,id,rev,-1);
@@ -476,7 +482,7 @@ export function applyEditorDraft(db,settings,id,rev) {
 
 export function restoreEditorVersion(db,settings,id,rev,versionId) {
   return db.tx(() => {
-    const { row,version:previous } = checkedRow(db,id,rev);
+    const { row,version:previous } = checkedRow(db,id,rev,{ cleanOnly:true });
     assertEditableState(db,id);
     assertNoMutatingJob(db,id);
     if (decode(row,previous).dirty) throw conflict('Apply or reset your saved draft before restoring a version');

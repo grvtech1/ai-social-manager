@@ -136,7 +136,7 @@ test('Edit is told what the last render left out, only for an effect still as it
   s.db.run("INSERT INTO renders (id, content_id, version_id, status, fingerprint, dir, created_at, timings_json) VALUES ('rnd_fx', ?, ?, 'succeeded', 'f', 'd', ?, ?)", s.item.id, version.id, nowIso(), JSON.stringify({ footageNotes: [left] }));
   assert.deepEqual(notes(), [left]);
   addVersion(s.db, s.item.id, { ...version.package, editSettings: { effects: [{ ...ZOOM, params: { size: 'soft' } }] } }, { createdBy: 'test' });
-  assert.equal(notes(), undefined, 'another version: its own render has not spoken yet');
+  assert.ok((notes() ?? []).every((n) => n.message !== left.message), 'another version: its own render has not spoken yet');
 });
 
 // Made-up measurements of him and made-up pages: no person, no real page.
