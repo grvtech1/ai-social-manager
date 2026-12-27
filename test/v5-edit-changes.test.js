@@ -156,13 +156,12 @@ test('the Sound panel draws the speed beside the pauses, and nothing for a video
 // ---- the ways out of a sentence ----
 const dockOf = (video) => String(dockView({ doc, selected: { line: 0 }, video }));
 
-test('a sentence leads to a web page on it and to his files; with changes not saved the page waits for Next', () => {
+test('a sentence leads to a web page on it; with changes not saved the page waits for Next', () => {
   const video = { id: 'cnt_1', lines: PKG.takePlan.lines, unsaved: false };
   assert.match(dockOf(video), /href="#\/page\/cnt_1\/s1\?from=edit"[^>]*>Show a web page</);
-  assert.match(dockOf(video), /href="#\/files"[^>]*>Your files</);
+  assert.doesNotMatch(dockOf(video), /#\/files/, 'his files stand over the words from "Show over these words", so no link leads away to them');
   const waiting = dockOf({ ...video, unsaved: true });
   assert.doesNotMatch(waiting, /#\/page\//);
   assert.match(waiting, /Web page: press Next first/);
-  assert.match(waiting, /href="#\/files"/);
-  assert.doesNotMatch(dockOf(null), /#\/files|#\/page/);
+  assert.doesNotMatch(dockOf(null), /#\/page/);
 });

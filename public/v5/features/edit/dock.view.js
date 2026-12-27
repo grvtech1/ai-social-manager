@@ -18,15 +18,14 @@ const E = STRINGS.edit;
 export const dockLine = (doc, selected) => speedLine(doc, selected)?.k ?? null;
 
 /**
- * From this sentence to a real web page on it and to his files, in the row the sentence tools have. A saved page makes a new version of the video, which
+ * From this sentence to a real web page on it, in the row the sentence tools have. A saved page makes a new version of the video, which
  * changes not yet saved here could not follow: with `unsaved` the page waits for Next. video: { id, lines (the take plan's, each with its sceneId), unsaved }.
  */
 function waysView(line, video) {
   if (!video?.id) return '';
   const scene = video.lines?.find((l) => l.id === line.id)?.sceneId;
-  const page = !scene ? '' : video.unsaved ? html`<span class="muted dock-way">${WAYS.pageLater}</span>`
+  return !scene ? '' : video.unsaved ? html`<span class="muted dock-way">${WAYS.pageLater}</span>`
     : html`<a class="link dock-way" href="#/page/${encodeURIComponent(video.id)}/${encodeURIComponent(scene)}?from=edit">${WAYS.page}</a>`;
-  return html`${page}<a class="link dock-way" href="#/files">${WAYS.files}</a>`;
 }
 
 /** { doc, selected: { insert: n } | { line: k } | null, notes, onScreen, over } -> the dock, or '' when no sentence is chosen. `onScreen`: its first row, the caption of the sentence (cap.view.js). `notes`: why a card is not in the video (the notes the draft carries). `over`: { marks, cards } (over.tags.view.js overRow). */

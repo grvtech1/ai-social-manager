@@ -42,6 +42,14 @@ test('the pass is one batch by the AI of at most 12 commands: the word cuts, the
   assert.match(summary.text, /^\d+ pauses and fillers \(\d+(\.\d)? s\), \d inserts?$/);
 });
 
+test('where text cards are not drawn in the video, the pass adds none', () => {
+  const f = recording();
+  const { draft, summary } = runAiPass(f.db, { ...f.settings, production: { ...f.settings.production, editorCards: false } }, f.id, f.draft.rev);
+  assert.equal(summary.cuts, 2);
+  assert.equal(summary.inserts, 0);
+  assert.equal(draft.project.package.editSettings?.inserts, undefined);
+});
+
 test('"Undo AI edit" right after the pass is a plain undo: the project is the base again, exactly', () => {
   const f = recording();
   const passed = runAiPass(f.db, f.settings, f.id, f.draft.rev).draft;

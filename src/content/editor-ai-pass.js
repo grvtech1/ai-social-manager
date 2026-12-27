@@ -74,7 +74,8 @@ export function runAiPass(db, settings, id, rev) {
   const { takeId, words } = mainTake(db, id, kept);
   const { scenes, transcript } = directorInput(words, kept.filter((l) => l.takeId === takeId));
   const { commands, summary, why } = aiFirstPass({
-    takeId, words, lines: plan.lines, proposals: proposeInstances(scenes, transcript), rules: scaledRules(pauseScalesOf(plan, settings).face).face,
+    takeId, words, lines: plan.lines, rules: scaledRules(pauseScalesOf(plan, settings).face).face,
+    proposals: settings.production.editorCards ? proposeInstances(scenes, transcript) : [], // no card that would not be in the video
   });
   if (!commands.length) return { draft, summary };
   return { draft: commandsEditorDraft(db, id, { commands, by: 'ai', why, expectedRev: rev }, { kind: AI_PASS_KIND }), summary };

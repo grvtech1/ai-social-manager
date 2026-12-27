@@ -26,7 +26,7 @@ const NAMES = {
 };
 const SETTING_NAMES = {
   captions: 'the captions', captionOverride: 'the captions', music: 'the music', sfx: 'the sound effects', mix: 'the sound levels',
-  inserts: 'the cards on your words', effects: 'the effects', transforms: 'the motion cards',
+  inserts: 'what stands over your words', effects: 'the effects', transforms: 'the motion cards',
 };
 const OTHER = 'this video';
 

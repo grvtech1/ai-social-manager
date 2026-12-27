@@ -6,7 +6,6 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { STRINGS } from '../public/v5/strings/en.js';
 import { buildDoc } from '../public/v5/features/edit/doc.model.js';
 import { outputClock } from '../public/v5/features/edit/clock.model.js';
 import { dockView } from '../public/v5/features/edit/dock.view.js';
@@ -14,7 +13,6 @@ import { noteLine } from '../public/v5/features/edit/insert-note.model.js';
 import { screenState, withDraft } from '../public/v5/features/edit/edit.data.js';
 import { PKG, TAKE, RULES, TAKE_ID, WORDS, deepFreeze } from './v5-edit-fixture.js';
 
-const E = STRINGS.edit;
 const doc = buildDoc({ pkg: PKG, take: TAKE, rules: RULES });
 const clock = outputClock(doc, { rules: RULES, speed: 1 });
 const [first, second] = doc.inserts;

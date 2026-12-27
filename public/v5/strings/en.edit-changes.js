@@ -131,5 +131,4 @@ export const CHANGES = Object.freeze({
 export const WAYS = Object.freeze({
   page: 'Show a web page',
   pageLater: 'Web page: press Next first',
-  files: 'Your files',
 });
