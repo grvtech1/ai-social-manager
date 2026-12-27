@@ -28,6 +28,7 @@ import { createQuestions } from './edit.questions.js';
 import { createFirst } from './first.route.js';
 import { guardUnsaved } from '../record/leave.js';
 import { leaveGuard } from '../../../v2/core/leave-guard.js';
+import { isLaptopHost } from '../../../v2/shared/laptop-host.js';
 import { docView } from './doc.view.js';
 import { timelineView } from './timeline.view.js';
 import { dockView, dockLine } from './dock.view.js';
@@ -464,7 +465,7 @@ export async function mount(view, route) {
   const past = createChanges({ root: view, api: door, calls, id, signal: stop.signal, state: () => ({ s, doc }), run, blocked, apply: applyDraft, readAgain, flush: () => flush(), mark: () => lastMark, failed: (m) => failedMarks.has(m),
     skipped: () => set({ headError: E.undoSkipped }), travelled: () => set({ fails: ui.fails.map((f) => ({ ...f, task: null })) }), onOpen: () => { part.close(); fx.close(); cs.close({ focus: false }); ask.close(); ov.close(); }, only, stopPlay: () => player?.stop() });
   // "Ask for changes": his wish in his own words, the answer as a list he ticks: ask.route.js.
-  const ask = createAsk({ root: view, api: door, id, signal: stop.signal, state: () => ({ s, doc, clock }), run, blocked, apply: applyDraft, readAgain, only, stopPlay: () => player?.stop(), touched: () => touched, undo: () => past.travel('undo'), quiet: () => first.black(),
+  const ask = createAsk({ root: view, api: door, id, signal: stop.signal, state: () => ({ s, doc, clock }), run, blocked, apply: applyDraft, readAgain, only, laptop: isLaptopHost(window.location.hostname), stopPlay: () => player?.stop(), touched: () => touched, undo: () => past.travel('undo'), quiet: () => first.black(),
     onOpen: () => { closeMore(); part.close(); fx.close(); cs.close({ focus: false }); past.close(); ov.close(); lineActions.close(); }, onMarks: () => drawDoc(), onHead: () => drawHead() });
   // Under his video: a part of it alone, what the last change touched (play-part.route.js), and a few seconds of the real video (window.route.js).
   const part = createPlayPart({ root: view, signal: stop.signal, state: () => ({ doc, clock }), only, stopPlay: () => player?.stop(), touched: () => touched, onOpen: () => { fx.close(); cs.close({ focus: false }); past.close(); ov.close(); ask.close(); set({ range: null }); }, onMarks: () => drawDoc() });

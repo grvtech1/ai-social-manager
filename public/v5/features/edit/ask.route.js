@@ -6,7 +6,9 @@ import { makeReturn, withReturn } from '../../core/return-target.js';
 import { lostReply } from '../../core/write-guard.js';
 import { ASK as A } from '../../strings/en.ask.js';
 import { SUGGEST_LIMITS, checkRequest } from '../../../js/editor-suggest-model.js';
-import { askItems, errorText, failedText, firstTicks, hinder, leftOver, misfitsOf, phaseOf, replyOf, wishesFor } from './ask.model.js';
+import { loadKeys, readSettings, saveSwitch } from '../settings/ai.api.js';
+import { keySetOf, switchPatch, switchState } from '../settings/ai.model.js';
+import { askItems, errorText, failedText, firstTicks, hinder, leftOver, misfitsOf, offerOf, phaseOf, replyOf, wishesFor } from './ask.model.js';
 import { askLine, askPanel } from './ask.view.js';
 import { createWatch } from './ask.watch.js';
 import { bringInSight, bringWhole } from './in-sight.js';
@@ -16,15 +18,16 @@ const BESIDE = 1; // s heard before and after a place
 const OPEN = Object.freeze({ list: 'h2', form: '#e-ask-text' });
 
 /**
- * state() -> { s, doc, clock }; run(task, opts): the page's queue; blocked(): the draft is of an older version; apply(draft); readAgain(): the draft is read from the server; only: play.only.js; touched(): the
+ * state() -> { s, doc, clock }; run(task, opts): the page's queue; blocked(): the draft is of an older version; apply(draft); readAgain(): the draft is read from the server; only: play.only.js; laptop: this page may change a setting (the phone may not); touched(): the
  * words of the last change; undo(); quiet(): another question has the black button; onOpen(): the other panels close; onMarks(): the words are drawn anew;
  * onHead(): the head is drawn anew (which button is black).
  */
-export function createAsk({ root, api, id, signal, state, run, blocked, apply, readAgain, only, stopPlay = () => {}, touched = () => null, undo = () => {}, quiet = () => false, onOpen = () => {}, onMarks = () => {}, onHead = () => {}, win = globalThis, now = Date.now }) {
+export function createAsk({ root, api, id, signal, state, run, blocked, apply, readAgain, only, laptop = true, stopPlay = () => {}, touched = () => null, undo = () => {}, quiet = () => false, onOpen = () => {}, onMarks = () => {}, onHead = () => {}, win = globalThis, now = Date.now }) {
   const $ = (sel) => root.querySelector(sel);
   const base = `/api/content/${encodeURIComponent(id)}/editor`;
   let shown = false;
   let on = null; // the switch, as the settings and then the server say; null: not looked at yet
+  let keys; // while it is off: the names of his saved keys, which say who would read his words; null: they could not be read
   let view = null; // the server's last answer
   let gone = ''; // the list the server would not take any more, though it may still call it ready (his words were heard anew)
   let text = ''; // his wish, as it stands in the box
@@ -44,6 +47,7 @@ export function createAsk({ root, api, id, signal, state, run, blocked, apply, r
   const items = () => (phase() === 'ready' ? askItems(view, facts()).map((it) => (only.can() ? it : { ...it, play: null })) : []);
   const answerNow = () => `${view?.id} ${phase()}`;
   const stops = () => hinder({ enabled: on, reader: view?.reader, canWrite: view?.canWrite });
+  const offer = () => (on === false ? offerOf({ settings: state().s.raw.settings, keys, laptop }) : null);
   const tell = (words) => { win.setTimeout(() => { const line = $('#e-asksay'); if (line && !signal?.aborted) line.textContent = words; }, 30); };
   const report = (words, bad = false) => { say = { text: words, bad }; tell(words); };
   const playing = () => { const key = only.key(); return typeof key === 'string' && key.startsWith('ask:') ? Number(key.slice(4)) : null; };
@@ -64,7 +68,7 @@ export function createAsk({ root, api, id, signal, state, run, blocked, apply, r
       if (phase() === 'asking') watch.next(); else { watch.stop(); late = false; if (was === 'asking') came(); }
     } catch (err) {
       if (signal?.aborted) return;
-      if (err?.code === 'suggest_not_enabled') { on = false; watch.stop(); } else if (view && phase() === 'asking') watch.next(); // one look got lost: the next one comes
+      if (err?.code === 'suggest_not_enabled') { watch.stop(); off(); } else if (view && phase() === 'asking') watch.next(); // one look got lost: the next one comes
       else if (shown) report(errorText(err), true);
     }
     draw();
@@ -75,6 +79,28 @@ export function createAsk({ root, api, id, signal, state, run, blocked, apply, r
     fillBox();
     if (is === 'failed') report(A.failed.replace('{why}', () => failedText(view.error)), true);
     else { say = null; const n = items().length; tell(is === 'ready' ? (n ? (n === 1 ? A.lineReadyOne : A.lineReadyMany.replace('{n}', String(n))) : A.empty) : is === 'stale' ? A.stale : ''); }
+  }
+
+  /** While the switch is off: his keys say which AI would read his words, so their names are read, as Settings does. */
+  async function look() {
+    if (keys !== undefined || !laptop) return;
+    const list = await loadKeys(api);
+    keys = list === null ? null : keySetOf(list);
+    draw();
+  }
+  /** It was switched off somewhere else meanwhile. */
+  function off() { on = false; if (shown) look(); }
+  /** The switch, saved as Settings saves it: one small change, and then the app is asked what is true now. */
+  async function turnOn() {
+    if (busy) return;
+    busy = true; say = null; draw();
+    let why = A.notKept;
+    try { await saveSwitch(api, switchPatch('suggest', true)); } catch (err) { why = errorText(err); }
+    const now = await readSettings(api).catch(() => null);
+    if (signal?.aborted) return;
+    busy = false;
+    on = switchState('suggest', now?.settings).on;
+    if (on) { report(A.isOn); await read(); if (shown) bringWhole($('#e-ask'), win); toPanel(); } else { report(A.notOn.replace('{why}', () => (now ? why : A.noAnswer)), true); draw(); }
   }
 
   const wishNow = () => $('#e-ask-text')?.value ?? text;
@@ -94,7 +120,7 @@ export function createAsk({ root, api, id, signal, state, run, blocked, apply, r
         tell(A.working);
         watch.stop(); late = false; watch.next();
       } catch (err) {
-        if (err?.code === 'suggest_not_enabled') on = false; else report(errorText(err), true);
+        if (err?.code === 'suggest_not_enabled') off(); else report(errorText(err), true);
       }
     }, { readOnly: true }).finally(() => { busy = false; settle('h2'); });
   }
@@ -140,7 +166,7 @@ export function createAsk({ root, api, id, signal, state, run, blocked, apply, r
   async function refused(err, n = 0) {
     const misfits = misfitsOf(err);
     if (misfits.size) { picked = { ...picked, misfits, ticks: new Set([...picked.ticks].filter((i) => !misfits.has(i))) }; say = null; tell([...misfits.values()][0]); return false; }
-    if (err?.code === 'suggest_not_enabled') { on = false; return false; }
+    if (err?.code === 'suggest_not_enabled') { off(); return false; }
     if (err?.code === 'suggest_stale') gone = view.id;
     if (['suggest_stale', 'suggest_used'].includes(err?.code)) await readAgain();
     await read({ inTurn: true });
@@ -196,6 +222,7 @@ export function createAsk({ root, api, id, signal, state, run, blocked, apply, r
     const is = phase();
     if (is === 'asking' && on) return askPanel({ wait: { wish: view.request, late }, say });
     const list = items();
+    if (on === false && !list.length) return askPanel({ offer: { ...cured(offer()), main: !quiet(), busy }, say });
     if (stop && !list.length) return askPanel({ hinder: cured(stop) });
     if (list.length) return askPanel({ say, list: { items: list, ticks: ticksNow(), misfits: picked.misfits, playing: playing(), off: view.canWrite === false ? { text: A.phone, href: '' } : cured(stop), busy, main: !quiet(), left: leftOver(view) } });
     const old = say ? null : is === 'failed' ? { text: A.failed.replace('{why}', () => failedText(view.error)), bad: true } : is === 'stale' ? { text: A.stale, bad: false } : null;
@@ -240,11 +267,13 @@ export function createAsk({ root, api, id, signal, state, run, blocked, apply, r
       say = null;
       fillBox();
       draw();
-      if (on === null || (on && !view)) read();
+      if (on === false) look(); else if (on === null || !view) read();
       bringWhole($('#e-ask'), win);
     }
-    $(`#e-ask ${stops() || items().length || phase() === 'asking' ? OPEN.list : OPEN.form}`)?.focus?.({ preventScroll: true });
+    toPanel();
   }
+  /** The keyboard goes to the box he writes in, or to the name of the panel when there is something else to read first. */
+  function toPanel() { if (shown && !signal?.aborted) $(`#e-ask ${stops() || items().length || phase() === 'asking' ? OPEN.list : OPEN.form}`)?.focus?.({ preventScroll: true }); }
   function close({ focus = false } = {}) {
     if (!shown) return;
     text = wishNow();
@@ -260,7 +289,7 @@ export function createAsk({ root, api, id, signal, state, run, blocked, apply, r
     $('#e-ask-text')?.focus?.({ preventScroll: true });
   }
 
-  const DO = Object.freeze({ open, show: open, close: () => close({ focus: true }), send, wish, do: use, none, look: () => { late = false; read(); }, play: (n) => play(Number(n)), hear: () => { const words = touched(); if (words) only.start('changed', words, { beside: BESIDE }); }, undo: () => undo()?.then(() => { if (!$('#e-ask')?.contains(win.document?.activeElement)) settle('h2'); }) });
+  const DO = Object.freeze({ open, show: open, close: () => close({ focus: true }), on: turnOn, send, wish, do: use, none, look: () => { late = false; read(); }, play: (n) => play(Number(n)), hear: () => { const words = touched(); if (words) only.start('changed', words, { beside: BESIDE }); }, undo: () => undo()?.then(() => { if (!$('#e-ask')?.contains(win.document?.activeElement)) settle('h2'); }) });
   root.addEventListener('click', (ev) => {
     const t = ev.target.closest?.('button');
     const want = t?.dataset?.askfor;
@@ -287,6 +316,6 @@ export function createAsk({ root, api, id, signal, state, run, blocked, apply, r
     playing() { if (!shown) return; if (playing() === null && marked.length) mark([]); draw(); },
     marked: () => marked,
     /** While he asks or ticks here, the black button of the screen is quiet. */
-    black: () => shown && !stops() && phase() !== 'asking' && !(done && done.rev === rev()),
+    black: () => shown && (offer()?.can || !stops()) && phase() !== 'asking' && !(done && done.rev === rev()),
   });
 }

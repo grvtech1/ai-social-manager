@@ -103,6 +103,19 @@ test('it says what is true for the AI that would read his words; without a key f
   }
 });
 
+test('switched off in another window meanwhile: the panel offers the switch, and his wish still stands in the box after it', async (t) => {
+  const { p } = await screen(t, { aiEdit: { proposals: true } });
+  await p.click({ askfor: 'open' });
+  p.node('#e-ask-text').value = 'Cut what I say twice';
+  p.refuseWrite(1, 404, { code: 'suggest_not_enabled', message: 'Off' });
+  await p.click({ askfor: 'send' });
+  assert.match(panel(p), SWITCH);
+  assert.doesNotMatch(panel(p), /<textarea/);
+  await p.click({ askfor: 'on' });
+  assert.match(panel(p), /<textarea id="e-ask-text"/);
+  assert.equal(p.node('#e-ask-text').value, 'Cut what I say twice');
+});
+
 test('on the phone the switch cannot be changed: it says that asking works on the laptop', async (t) => {
   const { p } = await screen(t, { hostname: '192.168.1.20' });
   await p.click({ askfor: 'open' });

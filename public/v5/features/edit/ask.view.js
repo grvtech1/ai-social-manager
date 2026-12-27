@@ -42,18 +42,20 @@ function listView({ items, ticks, misfits, playing, off, busy, main, left }) {
   return html`<p class="afc-count"><b>${count(items.length, A.one, A.many)}</b>${off ? '' : html` <span class="fxp-help">${A.still}</span>`}</p><ol class="afc-list">${rows}</ol>${left.cut ? html`<p class="fxp-help">${A.cut}</p>` : ''}${foldView(left.reasons)}${acts}`;
 }
 
+const offerView = ({ text, href, can, main, busy }) => html`<p class="afc-off">${text}</p>${can ? press('on', busy ? A.turningOn : A.turnOn, { main, small: false, busy }) : cureView(href)}`;
+
 const waitView = ({ wish, late }) => html`<p class="afc-wait"><b>${late ? A.slow : A.working}</b></p>${wish ? html`<p class="fxp-on">${fmt(A.workingFor, { wish })}</p>` : ''}<p class="fxp-help">${A.workingNote}</p>${late ? press('look', A.look) : ''}`;
 
 const doneView = ({ n, undo, play }) => html`<div class="afc-done"><p><b>${count(n, A.doneOne, A.doneMany)}</b></p><div class="afc-acts">${play ? press('hear', A.playChanged) : ''}${undo ? press('undo', A.undo) : ''}</div></div>`;
 
 /**
- * hinder: { text, href } when he cannot ask here now; say: { text, bad } what the last press did; done: { n, undo, play } after "Do these"; wait: { wish, late };
+ * offer: { text, href, can, main, busy } while the switch is off, with the switch when he can turn it on (offerOf); hinder: { text, href } when he cannot ask here now; say: { text, bad } what the last press did; done: { n, undo, play } after "Do these"; wait: { wish, late };
  * empty: { reply, left } an answer with nothing in it; list, form: see above. Only what is given is drawn. What comes and goes over the form stands in one
  * element, so that the box he types in stays the same one (core/draw-parts.js goes by place).
  */
-export function askPanel({ hinder = null, say = null, done = null, wait = null, empty = null, list = null, form = null }) {
+export function askPanel({ offer = null, hinder = null, say = null, done = null, wait = null, empty = null, list = null, form = null }) {
   return html`<section class="fxp ask" aria-labelledby="e-ask-title"><div class="fxp-head"><h2 id="e-ask-title" tabindex="-1">${A.title}</h2>${press('close', A.close)}</div>
-<div class="afc-now">${hinder ? html`<p class="afc-off">${hinder.text}</p>${cureView(hinder.href)}` : ''}${say ? html`<p class="say${say.bad ? ' bad' : ''}">${say.text}</p>` : ''}${done ? doneView(done) : ''}${wait ? waitView(wait) : ''}${empty ? html`<p><b>${A.empty}</b></p>${empty.reply ? html`<p>${empty.reply}</p>` : ''}${foldView(empty.left.reasons)}` : ''}</div>${list ? listView(list) : ''}${form ? formView(form) : ''}</section>`;
+<div class="afc-now">${offer ? offerView(offer) : ''}${hinder ? html`<p class="afc-off">${hinder.text}</p>${cureView(hinder.href)}` : ''}${say ? html`<p class="say${say.bad ? ' bad' : ''}">${say.text}</p>` : ''}${done ? doneView(done) : ''}${wait ? waitView(wait) : ''}${empty ? html`<p><b>${A.empty}</b></p>${empty.reply ? html`<p>${empty.reply}</p>` : ''}${foldView(empty.left.reasons)}` : ''}</div>${list ? listView(list) : ''}${form ? formView(form) : ''}</section>`;
 }
 
 /** The line over the text while the panel is closed: only when there is something to know. phase: asking, ready (n items), failed or stale. */
