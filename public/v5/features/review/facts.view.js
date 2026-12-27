@@ -11,7 +11,7 @@ export const factsFrame = () => html`<h3 class="sh">${T.title}</h3>
   <p class="sf-help">${T.help}</p>
   <form class="sf-form" data-facts-form novalidate>
     <label for="rv-facts-url">${T.field}</label>
-    <input id="rv-facts-url" type="url" inputmode="url" maxlength="500" autocomplete="off" spellcheck="false">
+    <input id="rv-facts-url" type="url" inputmode="url" maxlength="2000" autocomplete="off" spellcheck="false">
     <button type="submit" class="btn" data-facts-go>${T.button}</button>
   </form>
   <p class="sf-say" role="status" tabindex="-1" data-facts-say></p>

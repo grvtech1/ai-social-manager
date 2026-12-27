@@ -18,10 +18,11 @@ import { fetchPage } from '../research/fetch.js';
 import { factsOnPage, howMany } from '../research/said-facts.js';
 import { ok, readJson } from './http.js';
 
-const Body = z.object({ url: z.string().trim().max(500).refine(isHttpUrl) }).strict();
+const Body = z.object({ url: z.string().trim().max(2000).refine(isHttpUrl) }).strict(); // the field takes as many (facts.view.js)
 const PRIVATE = new Set(['blocked_address', 'blocked_port']);
 const OFFER_DAYS = 60;
-const OFFER_PAGES = 60; // the newest pages: reading 60 takes about a quarter of a second
+const OFFER_PAGES = 60; // the newest pages, each only to OFFER_TEXT: the app answers nobody else while it reads them
+const OFFER_TEXT = 20_000; // letters: enough to know the page he read
 const TEXT_PAGE = /^\s*(text\/(html|plain)|application\/xhtml\+xml)\b/i;
 
 function recordingOf(db, id) {
@@ -35,7 +36,7 @@ function offerOf(db, facts) {
   if (facts.length < 2) return null;
   const since = new Date(Date.now() - OFFER_DAYS * 86_400_000).toISOString();
   const rows = db.all("SELECT url, title, excerpt FROM evidence WHERE status = 'active' AND excerpt IS NOT NULL AND retrieved_at >= ? ORDER BY retrieved_at DESC LIMIT ?", since, OFFER_PAGES);
-  const best = rows.map((r) => ({ url: r.url, title: r.title, has: howMany(facts, r.excerpt) }))
+  const best = rows.map((r) => ({ url: r.url, title: r.title, has: howMany(facts, r.excerpt.slice(0, OFFER_TEXT)) }))
     .reduce((top, r) => (r.has > (top?.has ?? 1) ? r : top), null);
   return best ? { url: best.url, title: best.title } : null;
 }
@@ -88,7 +89,7 @@ export function registerSaidFacts(router, { db }) {
 
   router.post(base, async (req, res, { id }) => {
     if (!recordingOf(db, id)) throw invalid('This video is not made from your recording.');
-    const parsed = Body.safeParse(await readJson(req, 2048));
+    const parsed = Body.safeParse(await readJson(req, 8192));
     if (!parsed.success) return ok(res, { ...answer(db, id), problem: 'address' });
     const { page, problem } = await readPage(parsed.data.url);
     if (problem) return ok(res, { ...answer(db, id), problem });

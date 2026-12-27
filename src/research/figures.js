@@ -13,8 +13,10 @@ const latinDigits = (text) => {
 };
 // A text with no Devanagari is not searched for Hindi dates at all.
 const hindiDates = (s) => (DEVANAGARI.test(s) ? [HI_DAY_MONTH, HI_MONTH_DAY] : []);
-const HI_END = String.raw`(?![\u0900-\u097F])`;
-const HI_SIZES = [['लाख', 'lakh'], ['करो(?:ड़?|\u095C)', 'crore'], ['ह(?:ज़?|\u095B)ार', 'thousand'], ['प्रतिशत', 'percent']]; // hinglish-ok: words read in scripts, not UI text
+const HI_END = String.raw`(?![\u0900-\u0963\u0970-\u097F])`; // the full stop । (\u0964) ends a word, it is no letter
+// अरब is a billion, but "15 अरब देश" are Arab countries.
+const HI_SIZES = [['लाख', 'lakh'], ['करो(?:ड़?|\u095C)', 'crore'], ['ह(?:ज़?|\u095B)ार', 'thousand'], ['मिलियन', 'million'], ['बिलियन', 'billion'], [String.raw`अरब(?!\s+(?:देश|मुल्क|अमीरात))`, 'billion'],
+  ['प्रतिशत', 'percent'], ['पर्?से(?:ं|न्)ट', 'percent'], ['(?:फ\u093C?|\u095E)ीसदी?', 'percent']]; // hinglish-ok: words read in scripts, not UI text
 const HI_SIZE = HI_SIZES.map(([hi]) => hi).join('|');
 const hiSize = (word) => HI_SIZES.find(([hi]) => new RegExp(`^(?:${hi})$`).test(word))?.[1];
 const HI_MONTHS = ['जनवरी', '(?:फ़?|\u095E)रवरी', 'मार्च', 'अप्र[ैे]ल', 'मई', 'जून', 'जुलाई', 'अगस्त', 'सित(?:ं|म्)बर', 'अक्[टत]ूबर', 'नव(?:ं|म्)बर', 'दिस(?:ं|म्)बर']; // hinglish-ok: month names read in scripts, not UI text
@@ -22,7 +24,7 @@ const HI_MONTH_RE = `(${HI_MONTHS.join('|')})`;
 // A month only beside a day number. A number that carries a size or a decimal after the month is a figure, not a day.
 const HI_DAY = '(3[01]|[12]\\d|0?[1-9])';
 const HI_DAY_MONTH = new RegExp(String.raw`(?<![\d.,₹$€£])${HI_DAY}\s*${HI_MONTH_RE}${HI_END}(?:,?\s*(\d{4})(?!\d))?`, 'g');
-const HI_MONTH_DAY = new RegExp(String.raw`(?<![\u0900-\u097F])${HI_MONTH_RE}\s*${HI_DAY}(?![\d%]|[.,]\d|\s?(?:${HI_SIZE}|lakh|crore|million|billion))(?:,?\s*(\d{4})(?!\d))?`, 'g');
+const HI_MONTH_DAY = new RegExp(String.raw`(?<![\u0900-\u0963\u0970-\u097F])${HI_MONTH_RE}\s*${HI_DAY}(?![\d%]|[.,]\d|\s?(?:${HI_SIZE}|lakh|crore|million|billion))(?:,?\s*(\d{4})(?!\d))?`, 'g');
 
 const MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
 const MONTH_RE = '(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\\.?';
@@ -56,7 +58,14 @@ const UNIT_WORDS = {
   $: ['डॉलर', 'डालर', 'dollar', 'dollars', 'usd'], // hinglish-ok: unit-word list for parsing figure text
   x: ['guna', 'times'],
 };
-const UNIT_OF = Object.fromEntries(Object.entries(UNIT_WORDS).flatMap(([unit, ws]) => ws.map((w) => [w, unit])));
+// The same units in Hindi letters, written without a nukta (हफ्ते and हफ़्ते are one word).
+const HI_UNIT_WORDS = {
+  h: ['घंटा', 'घंटे', 'घंटों', 'घण्टा', 'घण्टे', 'घण्टों'], min: ['मिनट', 'मिनटों', 'मिनिट'], s: ['सेकंड', 'सेकेंड', 'सेकण्ड', 'सेकेण्ड'], // hinglish-ok: unit words read in scripts, not UI text
+  day: ['दिन', 'दिनों'], week: ['हफ्ता', 'हफ्ते', 'हफ्तों', 'सप्ताह'], month: ['महीना', 'महीने', 'महीनों', 'माह'], year: ['साल', 'सालों', 'वर्ष', 'वर्षों'], // hinglish-ok: unit words read in scripts, not UI text
+  gb: ['जीबी'], tb: ['टीबी'], mb: ['एमबी'], mp: ['मेगापिक्सल', 'मेगापिक्सेल'], mah: ['एमएएच'], tokens: ['टोकन', 'टोकन्स'], pt: ['पॉइंट', 'पॉइंट्स'], x: ['गुना', 'गुणा'], // hinglish-ok: unit words read in scripts, not UI text
+};
+const UNIT_OF = Object.fromEntries([...Object.entries(UNIT_WORDS), ...Object.entries(HI_UNIT_WORDS)].flatMap(([unit, ws]) => ws.map((w) => [w, unit])));
+const noNukta = (word) => word.normalize('NFD').replace(/\u093C/g, '');
 
 const monthOf = (word) => {
   const hindi = !DEVANAGARI.test(word) ? -1 : HI_MONTHS.findIndex((m) => new RegExp(`^(?:${m})$`).test(word));
@@ -88,11 +97,11 @@ const ONES = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'ei
 const TENS = ['twenty', 'thirty', 'forty', 'fifty', 'sixty', 'seventy', 'eighty', 'ninety'];
 const SPELLED = new RegExp(`\\b(?:(${TENS.join('|')})(?:[\\s-](${ONES.slice(1, 10).join('|')}))?|(${ONES.join('|')}))\\b`, 'gi');
 
-/** The unit word right after a figure ("hours" in "34 hours"): { unit, raw } or null. */
+/** The unit word right after a figure ("hours" in "34 hours"): { unit, raw, hindi } (hindi: written in Hindi letters) or null. */
 function unitAfter(s, end) {
-  const m = s.slice(end, end + 16).match(/^[\s-]?([a-z]+|[\u0900-\u097F]+)/i);
-  const unit = m && UNIT_OF[m[1].toLowerCase()];
-  return unit ? { unit, raw: m[0] } : null;
+  const m = s.slice(end, end + 16).match(/^[\s-]?(?:([a-z]+)|([\u0900-\u0963\u0970-\u097F]+))/i);
+  const unit = m && UNIT_OF[m[1] ? m[1].toLowerCase() : noNukta(m[2])];
+  return unit ? { unit, raw: m[0], hindi: !!m[2] } : null;
 }
 
 // The word right after a position, as the thing a figure counts ("users" of "5 million users"): lower case, a plural s cut.
@@ -105,10 +114,13 @@ const nextWord = (s, end) => {
 const prevWord = (s, at) => s.slice(Math.max(0, at - 20), at).match(/([a-z]+)\.?[\s,-]*$/i)?.[1].toLowerCase() ?? '';
 
 // Hindi words after a year that count nothing ("2019 में", "2025 आया"), and the words for "year" before one ("साल 2025"). Only the year rule reads them.
-const HI_NOT_COUNTED = new Set(['में', 'मे', 'से', 'तक', 'के', 'का', 'की', 'को', 'ने', 'पर', 'पे', 'और', 'या', 'भी', 'ही', 'तो', 'है', 'हैं', 'हो', 'था', 'थी', 'थे', 'वाला', 'वाली', 'वाले', 'आ', 'आया', 'आई', 'आए', 'आने', 'गया', 'गई', 'गए', 'चल', 'शुरू', 'शुरु', 'खत्म', 'ख़त्म', '\u0959त्म', 'यानी', 'कि', 'जो', 'जब', 'तब', 'अब', 'यह', 'ये', 'वह', 'वो', 'हम', 'मैं', 'आप', 'लेकिन', 'मगर', 'नहीं']);
+const HI_NOT_COUNTED = new Set(['में', 'मे', 'से', 'तक', 'के', 'का', 'की', 'को', 'ने', 'पर', 'पे', 'और', 'या', 'भी', 'ही', 'तो', 'है', 'हैं', 'हो', 'था', 'थी', 'थे', 'वाला', 'वाली', 'वाले', 'आ', 'आया', 'आई', 'आए', 'आने', 'गया', 'गई', 'गए', 'चल', 'शुरू', 'शुरु', 'खत्म', 'ख़त्म', '\u0959त्म', 'यानी', 'कि', 'जो', 'जब', 'तब', 'अब', 'यह', 'ये', 'वह', 'वो', 'हम', 'मैं', 'आप', 'लेकिन', 'मगर', 'नहीं', 'सबसे', 'बहुत', 'बस', 'एक', 'जैसा', 'जैसे', 'जैसी']);
 const HI_YEAR = new Set(['साल', 'सन', 'सन्', 'वर्ष']);
+// 2010 to 2039 before a Hindi word is that year ("2026 बस आने वाला है", "2025 साल में"), never a count of it.
+const RECENT = /^20[1-3]\d$/;
 /** The Hindi word a bare figure counts ("लोगों" of "2000 लोगों"), or ''. */
 function hindiCounted(s, at, end) {
+  if (RECENT.test(s.slice(at, end))) return '';
   const after = s.slice(end, end + 30).match(/^[\s-]?([\u0900-\u0963\u0970-\u097F]+)/)?.[1];
   const before = s.slice(Math.max(0, at - 14), at).match(/([\u0900-\u0963\u0970-\u097F]+)[\s,-]*$/)?.[1];
   const dated = before && (HI_YEAR.has(before) || monthOf(before) >= 0);
@@ -137,7 +149,8 @@ export const rsGoesOn = (text, at) => {
 
 /**
  * Every figure in a text, single digits and years too: [{ text, label, digits, index, value, unit, decimals, size, next }].
- * next is the word it counts ("user" of "5 million users"), or ''; hindiNext: the same in Hindi letters, read only to tell a year from a count.
+ * next is the word it counts ("user" of "5 million users"), or ''; hindiNext: the same in Hindi letters, read only to tell a year from a count;
+ * hindiUnit: its unit is a word in Hindi letters ("3 महीने"), which next cannot say.
  * label is the figure with its unit word ("9 h"); spelled: also numbers written as words, as pages do for small ones
  * ("nine hours" is 9 hours).
  */
@@ -155,11 +168,12 @@ export function figuresIn(text, { spelled = false } = {}) {
     const digits = m[2].replace(/,/g, '');
     const word = m[6] ? hiSize(m[6]) : (m[3] ?? m[4] ?? m[5] ?? '').toLowerCase().replace(/\s+/g, '');
     const size = SIZE[word] ?? 1;
-    const after = unitAfter(s, m.index + m[0].length);
+    const counted = unitAfter(s, m.index + m[0].length);
+    const after = counted?.hindi && counted.unit === 'year' && RECENT.test(m[0]) ? null : counted;
     const rs = !m[1] && RS_BEFORE.test(s.slice(Math.max(0, m.index - 5), m.index)); // "Rs 9,000" is ₹9,000
     const unit = m[1] ?? (rs ? '₹' : PERCENT.has(word) ? '%' : word === 'x' ? 'x' : after?.unit ?? '');
     const label = `${m[0]}${after && !m[1] && !word ? after.raw : ''}`.trim();
-    out.push({ text: m[0].trim(), label, digits, index: m.index, value: Number(digits) * size, unit, decimals: digits.split('.')[1]?.length ?? 0, size, next: nextWord(s, m.index + m[0].length), prev: prevWord(s, m.index), hindiNext: hindi ? hindiCounted(s, m.index, m.index + m[0].length) : '' });
+    out.push({ text: m[0].trim(), label, digits, index: m.index, value: Number(digits) * size, unit, decimals: digits.split('.')[1]?.length ?? 0, size, next: nextWord(s, m.index + m[0].length), prev: prevWord(s, m.index), hindiNext: hindi ? hindiCounted(s, m.index, m.index + m[0].length) : '', hindiUnit: !!after?.hindi });
   }
   if (spelled) {
     for (const m of s.matchAll(SPELLED)) {
@@ -231,8 +245,8 @@ const RATE_BASE = new RegExp(`^${RATE_EQ}${RATE_TO}`, 'i');
 export function numbersIn(text, { counted = false } = {}) {
   const s = String(text ?? '');
   const rateBase = (f) => f.digits === '1' && RATE_BASE.test(s.slice(f.index + f.text.length)); // the "$1" of "$1 = ₹94.96" is a rate's base, not a price
-  const marked = (f) => f.size > 1 || /(?:%|per\s?cent|pratishat|fisadi|feesadi|प्रतिशत)$/i.test(f.text) || /\dx$/i.test(f.text) || (/^[₹$€£]/.test(f.text) && !rateBase(f)); // a size, a percent, a price or a multiplier says what the digit counts
-  return figuresIn(text).filter((f) => f.digits && !isYear(f) && (f.digits.replace('.', '').length >= 2 || marked(f) || f.unit === '₹' || (counted && countedWord(f.next))));
+  const marked = (f) => f.size > 1 || f.unit === '%' || /(?:%|per\s?cent)$/i.test(f.text) || /\dx$/i.test(f.text) || (/^[₹$€£]/.test(f.text) && !rateBase(f)); // a size, a percent, a price or a multiplier says what the digit counts
+  return figuresIn(text).filter((f) => f.digits && !isYear(f) && (f.digits.replace('.', '').length >= 2 || marked(f) || f.unit === '₹' || (counted && (countedWord(f.next) || f.hindiUnit))));
 }
 
 // equal values are near (also two infinities); an infinite value is near no finite one

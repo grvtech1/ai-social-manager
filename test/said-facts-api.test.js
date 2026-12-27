@@ -1,5 +1,6 @@
 // GET and POST /api/content/:id/said-facts (src/web/api-said-facts.js): one press reads one page with the guarded reader,
 // each fact is on a page or it is not, nothing about the video changes. The network is a stand-in: no test reaches it.
+import fs from 'node:fs';
 import { fakeRenderAndQc, freshDb, settingsFor } from './helpers.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -162,6 +163,16 @@ test('words that are no web address are asked for again, and nothing is read', a
   const calls = api(db);
   for (const url of ['', 'the lumo news page', 'file:///etc/passwd', 'ftp://example.com/x']) assert.equal((await calls.post(id, url)).problem, 'address', url);
   assert.equal(net.mock.callCount(), 0);
+});
+
+test('a long link is read whole: the field takes as many letters as the app does', async (t) => {
+  const db = freshDb();
+  const { id } = recordingVideo(db);
+  const long = `${PAGE}?ref=${'a'.repeat(1900)}`;
+  serve(t, { [long]: PAGE_HTML });
+  assert.equal((await api(db).post(id, long)).page.url, long);
+  const field = fs.readFileSync(new URL('../public/v5/features/review/facts.view.js', import.meta.url), 'utf8');
+  assert.match(field, /inputmode="url" maxlength="2000"/);
 });
 
 test('a page read lately with 2 or more of his facts is offered until one is checked', async (t) => {
