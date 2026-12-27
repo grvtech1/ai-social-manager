@@ -57,7 +57,8 @@ async function prepare(db) {
 }
 
 const q = JSON.stringify;
-const option = (name, value) => `input[name="${name}"][value="${value}"] ~ span`;
+// the whole choice (its label): the radio itself is a dot of one pixel that lies in the middle of it, so a press there is a press on the choice
+const option = (name, value) => `label.hw-opt:has(input[name="${name}"][value="${value}"])`;
 
 test('how it looks: the drawing follows each choice and one press saves them all', { skip, timeout: 600_000 }, async (t) => {
   const kit = await startKit(t, { prepare });
